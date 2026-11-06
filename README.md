@@ -24,6 +24,24 @@ cd rune-intui && cargo run --bin showcase                          # open the wi
 cargo run --bin showcase -- --snap out.png --scene radios-dark --scale 2   # render one section headless
 ```
 
+On macOS the showcase uses a Jewel-style decorated window: a transparent title bar with the
+content under it, the traffic lights inside a 40 dp bar, the project-colour gradient, a dropdown,
+a centred title and a theme button that cycles Light (dark header), Light (light header) and Dark.
+Only the bar's empty space drags the window.
+
+![Decorated title bar](docs/img/showcase-titlebar.png)
+
+### IntelliJ Platform icons
+
+`rune-intui/src/ruwel/icons.rs` reads icons from the official IntelliJ Platform icons JAR
+(`com.jetbrains.intellij.platform:icons`, the version Jewel 0.42 uses), which `setup.sh` fetches.
+It follows Jewel's newer icon path: a key is a new-UI path such as `expui/general/settings.svg`,
+and dark themes use the `_dark` sibling. A missing `_dark` file is an error, as in Jewel.
+
+- `build.rs` embeds the icons listed in `rune-intui/icons.txt` at build time, so they also work on the web.
+- Natively, `icons::Jar` reads any other icon from the JAR on demand.
+- Not implemented yet: size variants (`@20x20`), stroke variants and colour patching.
+
 The same showcase runs in the browser, compiled to wasm and drawn by Rune through WebGPU:
 
 ```sh

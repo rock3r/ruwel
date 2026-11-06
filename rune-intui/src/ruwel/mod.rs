@@ -1,5 +1,6 @@
 pub mod button;
 pub mod checkbox;
+pub mod icons;
 pub mod interaction;
 pub mod link;
 pub mod showcase;
@@ -8,6 +9,7 @@ pub mod theme;
 
 pub use button::{ButtonKind, button};
 pub use checkbox::{checkbox, radio};
+pub use icons::Icons;
 pub use interaction::{Flags, HasIx, Ix, interactive};
 pub use link::link;
 pub use text_field::text_field;

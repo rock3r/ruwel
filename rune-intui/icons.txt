@@ -1,0 +1,10 @@
+# IntelliJ Platform (new UI) icons that Ruwel embeds from the official icons JAR at build time.
+# One path per line; the `_dark` variant is embedded too when the JAR has it.
+expui/general/chevronDown.svg
+expui/general/settings.svg
+expui/general/layout.svg
+expui/general/edit.svg
+expui/ide/externalLink.svg
+expui/meetNewUi/lightTheme.svg
+expui/meetNewUi/darkTheme.svg
+expui/toolwindows/palette.svg
