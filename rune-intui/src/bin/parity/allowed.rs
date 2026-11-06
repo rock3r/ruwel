@@ -1,0 +1,525 @@
+//! Allowed differences: the divergences from Jewel that we know about, each with a reason and an
+//! owning issue. The data lives in `parity/allowed_differences.json`; README.md explains the format.
+//!
+//! The comparator turns every check into an `Observed` value and asks a `Ledger` whether it passes.
+//! An entry applies only to the exact check it names, and only when that check fails without it.
+//! Every entry must apply in every run: an entry that matched nothing, or that the check no longer
+//! needs, fails the run, so fixed divergences are removed from the file and not kept by accident.
+//!
+//! Shims are allowances that live in Ruwel's source code (a constant that bends Ruwel towards
+//! Jewel). The comparator cannot apply them, so it checks that each recorded shim still exists in
+//! the source with the recorded value, and that every `*_SHIM` constant in the source is recorded.
+use serde_json::{Map, Value, json};
+use std::fmt;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Check { Tree, Behaviour, Pixels, Tokens }
+
+impl Check {
+    fn parse(s: &str) -> Option<Check> {
+        Some(match s { "tree" => Check::Tree, "behaviour" => Check::Behaviour, "pixels" => Check::Pixels, "tokens" => Check::Tokens, _ => return None })
+    }
+    pub fn name(self) -> &'static str {
+        match self { Check::Tree => "tree", Check::Behaviour => "behaviour", Check::Pixels => "pixels", Check::Tokens => "tokens" }
+    }
+}
+
+/// What a check looks at. Each check kind uses a fixed set of keys; build targets with the
+/// constructors so that parsed entries and observed checks compare equal.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Target { pub check: Check, pub component: Option<String>, pub scene: Option<String>, pub scenario: Option<String>, pub step: Option<u64>, pub field: String }
+
+impl Target {
+    fn new(check: Check, field: &str) -> Target { Target { check, component: None, scene: None, scenario: None, step: None, field: field.into() } }
+    /// A field of a keyed node in the semantics tree: role, name, disabled or bounds.
+    pub fn tree(component: &str, field: &str) -> Target { Target { component: Some(component.into()), ..Target::new(Check::Tree, field) } }
+    /// An observed field after one step (1-based) of a shared scenario.
+    pub fn behaviour(scenario: &str, step: u64, field: &str) -> Target {
+        Target { scenario: Some(scenario.into()), step: Some(step), ..Target::new(Check::Behaviour, field) }
+    }
+    /// A pixel metric (chrome_ratio or text_mean_delta) of one control in one scene.
+    pub fn pixels(component: &str, scene: &str, field: &str) -> Target {
+        Target { component: Some(component.into()), scene: Some(scene.into()), ..Target::new(Check::Pixels, field) }
+    }
+    /// A styling token of a component.
+    pub fn tokens(component: &str, field: &str) -> Target { Target { component: Some(component.into()), ..Target::new(Check::Tokens, field) } }
+
+    pub fn to_json(&self) -> Value {
+        let mut m = Map::new();
+        if let Some(c) = &self.component { m.insert("component".into(), json!(c)); }
+        if let Some(s) = &self.scene { m.insert("scene".into(), json!(s)); }
+        if let Some(s) = &self.scenario { m.insert("scenario".into(), json!(s)); }
+        if let Some(s) = self.step { m.insert("step".into(), json!(s)); }
+        m.insert("field".into(), json!(self.field));
+        Value::Object(m)
+    }
+}
+
+impl fmt::Display for Target {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}", self.check.name())?;
+        if let Some(s) = &self.scenario { write!(f, " {s}")?; }
+        if let Some(s) = self.step { write!(f, " step {s}")?; }
+        if let Some(s) = &self.scene { write!(f, " {s}")?; }
+        if let Some(c) = &self.component { write!(f, " {c}")?; }
+        write!(f, ".{}", self.field)
+    }
+}
+
+/// What an entry allows.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Allow {
+    /// A pixel metric may go up to this value instead of the generic budget.
+    Max(f64),
+    /// Bounds may differ by up to this many points instead of the generic tolerance.
+    TolerancePt(f64),
+    /// Rune must show exactly this value. If Rune changes, the entry stops applying and the check fails.
+    Rune(Value),
+}
+
+impl Allow {
+    fn to_json(&self) -> Value {
+        match self { Allow::Max(m) => json!({"max": m}), Allow::TolerancePt(t) => json!({"tolerance_pt": t}), Allow::Rune(v) => json!({"rune": v}) }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Entry { pub id: String, pub target: Target, pub allow: Allow, pub reason: String, pub owner: String }
+
+#[derive(Clone, Debug)]
+pub struct Shim { pub id: String, pub constant: String, pub file: String, pub value: f64, pub reason: String, pub owner: String }
+
+#[derive(Clone, Debug, Default)]
+pub struct Allowances { pub entries: Vec<Entry>, pub shims: Vec<Shim> }
+
+pub fn load(path: &std::path::Path) -> Result<Allowances, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: cannot read: {e}", path.display()))?;
+    parse(&text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn only_keys(o: &Map<String, Value>, allowed: &[&str], ctx: &str) -> Result<(), String> {
+    match o.keys().find(|k| !allowed.contains(&k.as_str())) {
+        Some(k) => Err(format!("{ctx}: unknown key {k:?} (expected one of: {})", allowed.join(", "))),
+        None => Ok(()),
+    }
+}
+
+fn string(o: &Map<String, Value>, key: &str, ctx: &str) -> Result<String, String> {
+    match o.get(key) {
+        Some(Value::String(s)) if !s.trim().is_empty() => Ok(s.clone()),
+        Some(Value::String(_)) => Err(format!("{ctx}: {key:?} is empty")),
+        Some(_) => Err(format!("{ctx}: {key:?} must be a string")),
+        None => Err(format!("{ctx}: {key:?} is missing")),
+    }
+}
+
+fn id(o: &Map<String, Value>, ctx: &str) -> Result<String, String> {
+    let id = string(o, "id", ctx)?;
+    if !id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+        return Err(format!("{ctx}: \"id\" {id:?} must use only a-z, 0-9 and '-'"));
+    }
+    Ok(id)
+}
+
+fn reason(o: &Map<String, Value>, ctx: &str) -> Result<String, String> {
+    let r = string(o, "reason", ctx)?;
+    if r.contains('\n') { return Err(format!("{ctx}: \"reason\" must be one line")); }
+    Ok(r)
+}
+
+/// `#12` (an issue in this repository) or `owner/repo#12`.
+fn owner(o: &Map<String, Value>, ctx: &str) -> Result<String, String> {
+    let s = string(o, "owner", ctx)?;
+    let ok = match s.split_once('#') {
+        Some((repo, n)) => !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())
+            && (repo.is_empty() || repo.split('/').count() == 2 && repo.split('/').all(|p| !p.is_empty())),
+        None => false,
+    };
+    if !ok { return Err(format!("{ctx}: \"owner\" {s:?} must be an issue reference such as \"#2\" or \"anomalyco/rune#107\"")); }
+    Ok(s)
+}
+
+fn number(v: &Value, what: &str, ctx: &str) -> Result<f64, String> {
+    match v.as_f64() { Some(x) if x >= 0.0 => Ok(x), _ => Err(format!("{ctx}: {what} must be a number >= 0")) }
+}
+
+fn parse_target(check: Check, t: &Value, ctx: &str) -> Result<Target, String> {
+    let ctx = &format!("{ctx}, target");
+    let o = t.as_object().ok_or(format!("{ctx}: must be an object"))?;
+    let field = string(o, "field", ctx)?;
+    let one_of = |names: &[&str]| -> Result<(), String> {
+        if names.contains(&field.as_str()) { Ok(()) } else { Err(format!("{ctx}: \"field\" {field:?} is not a {} field (expected one of: {})", check.name(), names.join(", "))) }
+    };
+    Ok(match check {
+        Check::Tree => {
+            only_keys(o, &["component", "field"], ctx)?;
+            one_of(&["role", "name", "disabled", "bounds"])?;
+            Target::tree(&string(o, "component", ctx)?, &field)
+        }
+        Check::Behaviour => {
+            only_keys(o, &["scenario", "step", "field"], ctx)?;
+            let step = match o.get("step") {
+                Some(v) => v.as_u64().filter(|s| *s >= 1).ok_or(format!("{ctx}: \"step\" must be a whole number from 1 (the first step)"))?,
+                None => return Err(format!("{ctx}: \"step\" is missing")),
+            };
+            Target::behaviour(&string(o, "scenario", ctx)?, step, &field)
+        }
+        Check::Pixels => {
+            only_keys(o, &["component", "scene", "field"], ctx)?;
+            one_of(&["chrome_ratio", "text_mean_delta"])?;
+            Target::pixels(&string(o, "component", ctx)?, &string(o, "scene", ctx)?, &field)
+        }
+        Check::Tokens => {
+            only_keys(o, &["component", "field"], ctx)?;
+            Target::tokens(&string(o, "component", ctx)?, &field)
+        }
+    })
+}
+
+fn parse_allow(target: &Target, a: &Value, ctx: &str) -> Result<Allow, String> {
+    let ctx = &format!("{ctx}, allow");
+    let o = a.as_object().ok_or(format!("{ctx}: must be an object"))?;
+    let expected: &[&str] = match (target.check, target.field.as_str()) {
+        (Check::Pixels, _) => &["max"],
+        (Check::Tree, "bounds") => &["tolerance_pt", "rune"],
+        _ => &["rune"],
+    };
+    only_keys(o, expected, ctx)?;
+    if o.len() != 1 { return Err(format!("{ctx}: must have exactly one of: {}", expected.join(", "))); }
+    let (k, v) = o.iter().next().unwrap();
+    Ok(match k.as_str() {
+        "max" => Allow::Max(number(v, "\"max\"", ctx)?),
+        "tolerance_pt" => Allow::TolerancePt(number(v, "\"tolerance_pt\"", ctx)?),
+        _ => {
+            if target.field == "bounds" && !v.as_array().is_some_and(|a| a.len() == 4 && a.iter().all(Value::is_number)) {
+                return Err(format!("{ctx}: \"rune\" bounds must be [x, y, width, height]"));
+            }
+            Allow::Rune(v.clone())
+        }
+    })
+}
+
+/// Parses and validates the whole file. Errors name the entry and say what is wrong.
+pub fn parse(text: &str) -> Result<Allowances, String> {
+    let v: Value = serde_json::from_str(text).map_err(|e| format!("not valid JSON: {e}"))?;
+    let top = v.as_object().ok_or("the top level must be an object with \"version\", \"entries\" and \"shims\"")?;
+    only_keys(top, &["$comment", "version", "entries", "shims"], "the top level")?;
+    if top.get("version") != Some(&json!(1)) { return Err("\"version\" must be 1".into()); }
+    let list = |key: &str| -> Result<Vec<Value>, String> {
+        match top.get(key) { None => Ok(vec![]), Some(Value::Array(a)) => Ok(a.clone()), Some(_) => Err(format!("{key:?} must be an array")) }
+    };
+    let mut out = Allowances::default();
+    for (i, e) in list("entries")?.iter().enumerate() {
+        let ctx = format!("entry {}", i + 1);
+        let o = e.as_object().ok_or(format!("{ctx}: must be an object"))?;
+        let id = id(o, &ctx)?;
+        let ctx = format!("entry {} ({id})", i + 1);
+        only_keys(o, &["id", "check", "target", "allow", "reason", "owner"], &ctx)?;
+        let check_name = string(o, "check", &ctx)?;
+        let check = Check::parse(&check_name).ok_or(format!("{ctx}: \"check\" {check_name:?} must be one of: tree, behaviour, pixels, tokens"))?;
+        let target = parse_target(check, o.get("target").ok_or(format!("{ctx}: \"target\" is missing"))?, &ctx)?;
+        let allow = parse_allow(&target, o.get("allow").ok_or(format!("{ctx}: \"allow\" is missing"))?, &ctx)?;
+        if let Some(other) = out.entries.iter().find(|x| x.target == target) {
+            return Err(format!("{ctx}: same target as entry {:?} ({target}); merge them", other.id));
+        }
+        out.entries.push(Entry { id, target, allow, reason: reason(o, &ctx)?, owner: owner(o, &ctx)? });
+    }
+    for (i, s) in list("shims")?.iter().enumerate() {
+        let ctx = format!("shim {}", i + 1);
+        let o = s.as_object().ok_or(format!("{ctx}: must be an object"))?;
+        let id = id(o, &ctx)?;
+        let ctx = format!("shim {} ({id})", i + 1);
+        only_keys(o, &["id", "constant", "file", "value", "reason", "owner"], &ctx)?;
+        let value = o.get("value").and_then(Value::as_f64).ok_or(format!("{ctx}: \"value\" must be a number"))?;
+        out.shims.push(Shim { id, constant: string(o, "constant", &ctx)?, file: string(o, "file", &ctx)?, value,
+            reason: reason(o, &ctx)?, owner: owner(o, &ctx)? });
+    }
+    let mut ids: Vec<&str> = out.entries.iter().map(|e| e.id.as_str()).chain(out.shims.iter().map(|s| s.id.as_str())).collect();
+    ids.sort();
+    if let Some(w) = ids.windows(2).find(|w| w[0] == w[1]) { return Err(format!("id {:?} is used twice", w[0])); }
+    Ok(out)
+}
+
+/// One measured check, before allowances.
+#[derive(Clone, Debug)]
+pub enum Measure {
+    /// Jewel and Rune must be equal.
+    Exact { jewel: Value, rune: Value },
+    /// Every bound within `tolerance` points.
+    Bounds { jewel: [f64; 4], rune: [f64; 4], tolerance: f64 },
+    /// `value` must not exceed `budget`.
+    Metric { value: f64, budget: f64 },
+}
+
+impl Measure {
+    fn passes(&self, allow: Option<&Allow>) -> bool {
+        let within = |a: &[f64; 4], b: &[f64; 4], t: f64| (0..4).all(|i| (a[i] - b[i]).abs() <= t);
+        match (self, allow) {
+            (Measure::Exact { jewel, rune }, None) => jewel == rune,
+            (Measure::Exact { rune, .. }, Some(Allow::Rune(v))) => rune == v,
+            (Measure::Bounds { jewel, rune, tolerance }, None) => within(jewel, rune, *tolerance),
+            (Measure::Bounds { jewel, rune, .. }, Some(Allow::TolerancePt(t))) => within(jewel, rune, *t),
+            (Measure::Bounds { rune, .. }, Some(Allow::Rune(v))) => {
+                let want: Vec<f64> = v.as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
+                want.len() == 4 && (0..4).all(|i| (want[i] - rune[i]).abs() <= 0.01)
+            }
+            (Measure::Metric { value, budget }, None) => value <= budget,
+            (Measure::Metric { value, .. }, Some(Allow::Max(m))) => value <= m,
+            // The entry's allowance does not fit this measure, so it cannot help.
+            _ => false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Use { Applied, NotNeeded, Insufficient }
+
+/// The result of one check after allowances. `allowed_by` names the entry that made it pass.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Verdict { pub ok: bool, pub allowed_by: Option<String> }
+
+/// Applies entries to checks and remembers which entries were used, for the report.
+pub struct Ledger<'a> { entries: &'a [Entry], uses: Vec<Vec<(Use, String)>> }
+
+impl<'a> Ledger<'a> {
+    pub fn new(entries: &'a [Entry]) -> Ledger<'a> { Ledger { entries, uses: vec![vec![]; entries.len()] } }
+
+    pub fn judge(&mut self, target: &Target, measure: &Measure) -> Verdict {
+        let alone = measure.passes(None);
+        let Some(i) = self.entries.iter().position(|e| e.target == *target) else { return Verdict { ok: alone, allowed_by: None } };
+        let e = &self.entries[i];
+        let (use_, v) = if alone {
+            (Use::NotNeeded, Verdict { ok: true, allowed_by: None })
+        } else if measure.passes(Some(&e.allow)) {
+            (Use::Applied, Verdict { ok: true, allowed_by: Some(e.id.clone()) })
+        } else {
+            (Use::Insufficient, Verdict { ok: false, allowed_by: None })
+        };
+        self.uses[i].push((use_, target.to_string()));
+        v
+    }
+
+    /// One report item per entry. Only an entry that was applied is ok.
+    pub fn report(&self) -> Vec<Value> {
+        self.entries.iter().zip(&self.uses).map(|(e, uses)| {
+            let has = |u: Use| uses.iter().any(|(x, _)| *x == u);
+            let (ok, status) = if has(Use::Insufficient) {
+                (false, "insufficient: the check fails even with this entry; Rune changed, so look again and update or remove it")
+            } else if has(Use::Applied) {
+                (true, "applied")
+            } else if has(Use::NotNeeded) {
+                (false, "stale: the check passes without this entry; remove it")
+            } else {
+                (false, "stale: matched no check in this run; remove it or fix its target")
+            };
+            json!({"id": e.id, "check": e.target.check.name(), "target": e.target.to_json(), "allow": e.allow.to_json(),
+                "reason": e.reason, "owner": e.owner, "ok": ok, "status": status, "at": uses.iter().map(|(_, t)| t).collect::<Vec<_>>()})
+        }).collect()
+    }
+}
+
+/// The value of `const NAME: Type = value;` in `text`, if NAME is declared there.
+fn const_value(text: &str, name: &str) -> Option<Option<f64>> {
+    let decl = format!("const {name}:");
+    let line = text.lines().find(|l| l.trim_start().trim_start_matches("pub ").trim_start_matches("pub(crate) ").starts_with(&decl))?;
+    let v = line.split_once('=').map(|(_, r)| r.trim().trim_end_matches(';').trim());
+    Some(v.and_then(|v| v.parse::<f64>().ok()))
+}
+
+/// Names of every `*_SHIM` constant declared in `text`.
+fn shim_names(text: &str) -> Vec<String> {
+    text.lines().filter_map(|l| {
+        let rest = l.trim_start().trim_start_matches("pub ").trim_start_matches("pub(crate) ").strip_prefix("const ")?;
+        let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+        name.ends_with("_SHIM").then_some(name)
+    }).collect()
+}
+
+/// Checks recorded shims against the sources, given as (path from the repository root, text).
+/// A recorded shim must exist with the recorded value; every `*_SHIM` constant must be recorded.
+pub fn check_shims(shims: &[Shim], sources: &[(String, String)]) -> Vec<Value> {
+    let mut out: Vec<Value> = shims.iter().map(|s| {
+        let found = sources.iter().find(|(p, _)| *p == s.file).map(|(_, t)| const_value(t, &s.constant));
+        let (ok, status) = match found {
+            None => (false, format!("stale: {} not found", s.file)),
+            Some(None) => (false, format!("stale: {} is not declared in {}; remove this shim", s.constant, s.file)),
+            Some(Some(None)) => (false, format!("{} has a value that is not a plain number", s.constant)),
+            Some(Some(Some(v))) if (v - s.value).abs() > 1e-9 => (false, format!("value in source is {v}, recorded {}; update the file", s.value)),
+            Some(Some(Some(_))) => (true, "present in source".to_string()),
+        };
+        json!({"id": s.id, "constant": s.constant, "file": s.file, "value": s.value, "reason": s.reason, "owner": s.owner, "ok": ok, "status": status})
+    }).collect();
+    for (path, text) in sources {
+        for name in shim_names(text) {
+            if !shims.iter().any(|s| s.constant == name && s.file == *path) {
+                out.push(json!({"constant": name, "file": path, "ok": false,
+                    "status": "not recorded: add it to parity/allowed_differences.json under \"shims\", with a reason and an owner"}));
+            }
+        }
+    }
+    out
+}
+
+/// How the report writes a pixel metric: at full precision. An allowance copied from the report
+/// then accepts the same capture. A rounded value can be lower than the measurement (24 bad pixels
+/// of 1159 is 0.020707..., which would round to 0.0207) and would fail as insufficient.
+pub fn metric_json(value: f64) -> Value { json!(value) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(entries: Value) -> String { json!({"version": 1, "entries": entries}).to_string() }
+    fn ring_entry(max: f64) -> Value {
+        json!({"id": "ring-corners", "check": "pixels", "target": {"component": "ok", "scene": "ok_pressed", "field": "chrome_ratio"},
+            "allow": {"max": max}, "reason": "Rune grows the focus ring radius differently.", "owner": "#5"})
+    }
+    fn ring() -> Target { Target::pixels("ok", "ok_pressed", "chrome_ratio") }
+    const OVER: Measure = Measure::Metric { value: 0.0207, budget: 0.02 };
+
+    #[test]
+    fn recorded_difference_passes_and_is_reported() {
+        let a = parse(&file(json!([ring_entry(0.03)]))).unwrap();
+        let mut l = Ledger::new(&a.entries);
+        assert_eq!(l.judge(&ring(), &OVER), Verdict { ok: true, allowed_by: Some("ring-corners".into()) });
+        let r = l.report();
+        assert_eq!(r[0]["ok"], json!(true));
+        assert_eq!(r[0]["status"], json!("applied"));
+        assert_eq!(r[0]["at"], json!(["pixels ok_pressed ok.chrome_ratio"]));
+    }
+
+    #[test]
+    fn allowance_copied_from_the_report_accepts_the_same_capture() {
+        let value = 24.0 / 1159.0;
+        let reported = metric_json(value).as_f64().unwrap();
+        let a = parse(&file(json!([ring_entry(reported)]))).unwrap();
+        let measure = Measure::Metric { value, budget: 0.02 };
+        assert!(Ledger::new(&a.entries).judge(&ring(), &measure).ok);
+        // The rounded value the report used to write would not accept it.
+        let a = parse(&file(json!([ring_entry(0.0207)]))).unwrap();
+        assert!(!Ledger::new(&a.entries).judge(&ring(), &measure).ok);
+    }
+
+    #[test]
+    fn same_difference_without_an_entry_fails() {
+        let a = parse(&file(json!([]))).unwrap();
+        assert!(!Ledger::new(&a.entries).judge(&ring(), &OVER).ok);
+        // An entry for another control does not cover it either.
+        let a = parse(&file(json!([ring_entry(0.03)]))).unwrap();
+        assert!(!Ledger::new(&a.entries).judge(&Target::pixels("cancel", "ok_pressed", "chrome_ratio"), &OVER).ok);
+    }
+
+    #[test]
+    fn entry_that_matches_nothing_is_stale() {
+        let a = parse(&file(json!([ring_entry(0.03)]))).unwrap();
+        let mut l = Ledger::new(&a.entries);
+        l.judge(&Target::pixels("cancel", "normal", "chrome_ratio"), &Measure::Metric { value: 0.0, budget: 0.02 });
+        let r = l.report();
+        assert_eq!(r[0]["ok"], json!(false));
+        assert!(r[0]["status"].as_str().unwrap().starts_with("stale: matched no check"));
+    }
+
+    #[test]
+    fn entry_the_check_no_longer_needs_is_stale() {
+        let a = parse(&file(json!([ring_entry(0.03)]))).unwrap();
+        let mut l = Ledger::new(&a.entries);
+        assert!(l.judge(&ring(), &Measure::Metric { value: 0.01, budget: 0.02 }).ok);
+        let r = l.report();
+        assert_eq!(r[0]["ok"], json!(false));
+        assert!(r[0]["status"].as_str().unwrap().starts_with("stale: the check passes without"));
+    }
+
+    #[test]
+    fn difference_larger_than_recorded_fails() {
+        let a = parse(&file(json!([ring_entry(0.021)]))).unwrap();
+        let mut l = Ledger::new(&a.entries);
+        assert!(!l.judge(&ring(), &Measure::Metric { value: 0.05, budget: 0.02 }).ok);
+        assert_eq!(l.report()[0]["ok"], json!(false));
+    }
+
+    #[test]
+    fn exact_rune_value_applies_only_to_that_value() {
+        let a = parse(&file(json!([{"id": "enter", "check": "behaviour", "target": {"scenario": "click_and_keyboard", "step": 4, "field": "ok_clicks"},
+            "allow": {"rune": 0}, "reason": "Rune sends Return to the default button.", "owner": "#5"}]))).unwrap();
+        let t = Target::behaviour("click_and_keyboard", 4, "ok_clicks");
+        assert!(Ledger::new(&a.entries).judge(&t, &Measure::Exact { jewel: json!(1), rune: json!(0) }).ok);
+        assert!(!Ledger::new(&a.entries).judge(&t, &Measure::Exact { jewel: json!(1), rune: json!(2) }).ok);
+        // Another step is not covered.
+        assert!(!Ledger::new(&a.entries).judge(&Target::behaviour("click_and_keyboard", 5, "ok_clicks"), &Measure::Exact { jewel: json!(1), rune: json!(0) }).ok);
+    }
+
+    #[test]
+    fn bounds_tolerance_and_exact_bounds() {
+        let m = Measure::Bounds { jewel: [16.0, 16.0, 72.0, 28.0], rune: [16.0, 16.0, 73.0, 28.0], tolerance: 0.5 };
+        let t = Target::tree("ok", "bounds");
+        assert!(!Ledger::new(&[]).judge(&t, &m).ok);
+        for allow in [json!({"tolerance_pt": 1.0}), json!({"rune": [16, 16, 73, 28]})] {
+            let a = parse(&file(json!([{"id": "w", "check": "tree", "target": {"component": "ok", "field": "bounds"}, "allow": allow,
+                "reason": "Rune measures the label 1 pt wider.", "owner": "anomalyco/rune#1"}]))).unwrap();
+            assert!(Ledger::new(&a.entries).judge(&t, &m).ok, "{allow}");
+        }
+    }
+
+    fn err(text: &str) -> String { parse(text).unwrap_err() }
+
+    #[test]
+    fn malformed_files_fail_with_a_clear_message() {
+        assert!(err("{ \"version\": 1, ").starts_with("not valid JSON"));
+        assert_eq!(err("{\"entries\": []}"), "\"version\" must be 1");
+        let mut e = ring_entry(0.03);
+        e.as_object_mut().unwrap().remove("reason");
+        assert_eq!(err(&file(json!([e]))), "entry 1 (ring-corners): \"reason\" is missing");
+        let mut e = ring_entry(0.03);
+        e["check"] = json!("pixel");
+        assert_eq!(err(&file(json!([e]))), "entry 1 (ring-corners): \"check\" \"pixel\" must be one of: tree, behaviour, pixels, tokens");
+        let mut e = ring_entry(0.03);
+        e["allow"] = json!({"rune": 1});
+        assert_eq!(err(&file(json!([e]))), "entry 1 (ring-corners), allow: unknown key \"rune\" (expected one of: max)");
+        let mut e = ring_entry(0.03);
+        e["target"]["field"] = json!("chrome");
+        assert!(err(&file(json!([e]))).contains("\"field\" \"chrome\" is not a pixels field"));
+        let mut e = ring_entry(0.03);
+        e["owner"] = json!("epic 5");
+        assert!(err(&file(json!([e]))).contains("\"owner\" \"epic 5\" must be an issue reference"));
+        let mut e = ring_entry(0.03);
+        e["reasons"] = json!("typo");
+        assert!(err(&file(json!([e]))).contains("unknown key \"reasons\""));
+        let mut e2 = ring_entry(0.04);
+        e2["id"] = json!("ring-2");
+        assert!(err(&file(json!([ring_entry(0.03), e2]))).contains("same target as entry \"ring-corners\""));
+        let mut e2 = ring_entry(0.04);
+        e2["target"]["scene"] = json!("normal");
+        assert_eq!(err(&file(json!([ring_entry(0.03), e2]))), "id \"ring-corners\" is used twice");
+    }
+
+    fn shim() -> Shim {
+        Shim { id: "baseline".into(), constant: "BASELINE_SHIM".into(), file: "src/theme.rs".into(), value: 0.5, reason: "r".into(), owner: "#2".into() }
+    }
+
+    #[test]
+    fn recorded_shim_must_exist_with_its_value() {
+        let src = |t: &str| vec![("src/theme.rs".to_string(), t.to_string())];
+        assert_eq!(check_shims(&[shim()], &src("pub const BASELINE_SHIM: f32 = 0.5;"))[0]["ok"], json!(true));
+        assert_eq!(check_shims(&[shim()], &src("pub const BASELINE_SHIM: f32 = 1.0;"))[0]["ok"], json!(false));
+        let gone = check_shims(&[shim()], &src("// BASELINE_SHIM was removed"));
+        assert_eq!(gone[0]["ok"], json!(false));
+        assert!(gone[0]["status"].as_str().unwrap().starts_with("stale"));
+    }
+
+    #[test]
+    fn unrecorded_shim_fails() {
+        let r = check_shims(&[], &[("src/a.rs".into(), "const PADDING_SHIM: f32 = 1.0;".into())]);
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0]["ok"], json!(false));
+        assert_eq!(r[0]["constant"], json!("PADDING_SHIM"));
+    }
+
+    /// The real file parses, and every shim it records is present in Ruwel's sources.
+    #[test]
+    fn repository_file_is_valid_and_its_shims_are_present() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let a = load(&root.join("parity/allowed_differences.json")).unwrap();
+        let r = check_shims(&a.shims, &crate::shim_sources(&root));
+        assert!(r.iter().all(|x| x["ok"] == json!(true)), "{}", serde_json::to_string_pretty(&r).unwrap());
+    }
+}

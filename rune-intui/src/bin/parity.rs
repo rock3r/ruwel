@@ -3,8 +3,29 @@
 //! tight tolerance) and "text" (label rect: glyph rasterizers differ, so a looser perceptual budget).
 //! Tree: keyed nodes must agree on role, name, disabled and bounds (±0.5 pt).
 //! Behaviour: scenario observations must be equal. Writes out/report.json and diff heatmaps.
+//! Known differences come from parity/allowed_differences.json (see `allowed`); every entry there
+//! must apply in the run, or the run fails.
 use serde_json::{Value, json};
-use std::{fs::File, path::Path};
+use std::{fs::File, path::{Path, PathBuf}};
+
+#[path = "parity/allowed.rs"]
+mod allowed;
+use allowed::{Ledger, Measure, Target};
+
+/// Ruwel sources that may declare `*_SHIM` constants, as (path from the repository root, text).
+/// The comparator's own sources are left out: their tests contain example shims.
+fn shim_sources(repo: &Path) -> Vec<(String, String)> {
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
+            let p = e.unwrap().path();
+            if p.is_dir() { if !p.ends_with("bin") { walk(&p, out); } } else if p.extension().is_some_and(|x| x == "rs") { out.push(p); }
+        }
+    }
+    let mut files = vec![];
+    walk(&repo.join("rune-intui/src"), &mut files);
+    files.sort();
+    files.iter().map(|p| (p.strip_prefix(repo).unwrap().to_string_lossy().replace('\\', "/"), std::fs::read_to_string(p).unwrap())).collect()
+}
 
 struct Img { w: usize, h: usize, px: Vec<[u8; 4]> }
 fn load(p: &Path) -> Img {
@@ -40,14 +61,18 @@ fn bounds(v: &Value) -> [f64; 4] { let a: Vec<f64> = v.as_array().unwrap().iter(
 
 const CHROME_TOL: u8 = 3;      // colour channels, 0-255: fills/borders must match the palette
 const CHROME_BUDGET: f64 = 0.02; // share of chrome pixels allowed over CHROME_TOL (corner AA)
-const TEXT_MEAN_BUDGET: f64 = 12.0;
-const MARGIN_PT: f64 = 3.5; // focus ring reach (expand 1.5 + half stroke 1) + 1 pt AA // mean channel delta over the label rect
+const TEXT_MEAN_BUDGET: f64 = 12.0; // mean channel delta over the label rect
+const BOUNDS_TOL_PT: f64 = 0.5;
+const MARGIN_PT: f64 = 3.5; // focus ring reach (expand 1.5 + half stroke 1) + 1 pt AA
 
 // The fixture this comparator reads (out/<side>/<fixture>/, scenarios/<fixture>/).
 const FIXTURE: &str = "buttons";
 
 fn main() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../out");
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let root = repo.join("out");
+    let allowances = allowed::load(&repo.join("parity/allowed_differences.json")).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) });
+    let mut ledger = Ledger::new(&allowances.entries);
     let (jt, rt): (Value, Value) = (
         serde_json::from_reader(File::open(root.join(format!("jewel/{FIXTURE}/normal.tree.json"))).unwrap()).unwrap(),
         serde_json::from_reader(File::open(root.join(format!("rune/{FIXTURE}/normal.tree.json"))).unwrap()).unwrap());
@@ -58,18 +83,29 @@ fn main() {
     let mut tree = vec![];
     for j in &jn {
         let r = rn.iter().find(|r| r.key == j.key);
+        let mut allowed_by = vec![];
         let issues: Vec<String> = match r {
             None => vec!["missing in Rune".into()],
             Some(r) => {
+                let fields = [
+                    ("role", Measure::Exact { jewel: json!(j.role), rune: json!(r.role) }),
+                    ("name", Measure::Exact { jewel: json!(j.name), rune: json!(r.name) }),
+                    ("disabled", Measure::Exact { jewel: json!(j.disabled), rune: json!(r.disabled) }),
+                    ("bounds", Measure::Bounds { jewel: j.b, rune: r.b, tolerance: BOUNDS_TOL_PT }),
+                ];
                 let mut v = vec![];
-                if r.role != j.role { v.push(format!("role {} != {}", r.role, j.role)); }
-                if r.name != j.name { v.push(format!("name {:?} != {:?}", r.name, j.name)); }
-                if r.disabled != j.disabled { v.push(format!("disabled {} != {}", r.disabled, j.disabled)); }
-                if (0..4).any(|i| (r.b[i] - j.b[i]).abs() > 0.5) { v.push(format!("bounds {:?} != {:?}", r.b, j.b)); }
+                for (field, m) in fields {
+                    let verdict = ledger.judge(&Target::tree(&j.key, field), &m);
+                    allowed_by.extend(verdict.allowed_by);
+                    if !verdict.ok {
+                        v.push(match m { Measure::Exact { jewel, rune } => format!("{field} {rune} != {jewel}"),
+                            _ => format!("{field} {:?} != {:?}", r.b, j.b) });
+                    }
+                }
                 v
             }
         };
-        tree.push(json!({"key": j.key, "ok": issues.is_empty(), "issues": issues}));
+        tree.push(json!({"key": j.key, "ok": issues.is_empty(), "issues": issues, "allowed": allowed_by}));
     }
 
     for r in &rn {
@@ -146,9 +182,12 @@ fn main() {
             }
             let chrome_ratio = cbad as f64 / cn.max(1) as f64;
             let text_mean = tsum / tn.max(1) as f64;
-            controls.push(json!({"key": n.key, "chrome_px": cn, "chrome_over_tol": cbad, "chrome_ratio": (chrome_ratio * 1e4).round() / 1e4,
-                "text_mean_delta": (text_mean * 100.0).round() / 100.0, "text_max_delta": tmax, "text_diag": text_diag,
-                "ok": chrome_ratio <= CHROME_BUDGET && text_mean <= TEXT_MEAN_BUDGET}));
+            let chrome = ledger.judge(&Target::pixels(&n.key, s, "chrome_ratio"), &Measure::Metric { value: chrome_ratio, budget: CHROME_BUDGET });
+            let text = ledger.judge(&Target::pixels(&n.key, s, "text_mean_delta"), &Measure::Metric { value: text_mean, budget: TEXT_MEAN_BUDGET });
+            let allowed_by: Vec<String> = chrome.allowed_by.into_iter().chain(text.allowed_by).collect();
+            controls.push(json!({"key": n.key, "chrome_px": cn, "chrome_over_tol": cbad, "chrome_ratio": allowed::metric_json(chrome_ratio),
+                "text_mean_delta": allowed::metric_json(text_mean), "text_max_delta": tmax, "text_diag": text_diag,
+                "allowed": allowed_by, "ok": chrome.ok && text.ok}));
         }
         let f = File::create(root.join(format!("diff_{s}.png"))).unwrap();
         let mut e = png::Encoder::new(f, a.w as u32, a.h as u32);
@@ -175,20 +214,36 @@ fn main() {
         for (i, (jo, ro)) in j.iter().zip(r).enumerate() {
             let jo = jo.as_object().unwrap();
             if jo.is_empty() { behaviour.push(json!({"scenario": name, "step": i + 1, "ok": false, "issues": ["oracle observed nothing"]})); continue; }
+            let mut allowed_by = vec![];
             let issues: Vec<String> = jo.iter().filter_map(|(k, jv)| match ro.get(k) {
                 None => Some(format!("{k}: missing on Rune side")),
-                Some(rv) if rv != jv => Some(format!("{k}: jewel {jv}, rune {rv}")),
-                _ => None,
+                Some(rv) => {
+                    let verdict = ledger.judge(&Target::behaviour(name, i as u64 + 1, k), &Measure::Exact { jewel: jv.clone(), rune: rv.clone() });
+                    allowed_by.extend(verdict.allowed_by);
+                    (!verdict.ok).then(|| format!("{k}: jewel {jv}, rune {rv}"))
+                }
             }).collect();
-            behaviour.push(json!({"scenario": name, "step": i + 1, "op": steps[i], "ok": issues.is_empty(), "issues": issues}));
+            behaviour.push(json!({"scenario": name, "step": i + 1, "op": steps[i], "ok": issues.is_empty(), "issues": issues, "allowed": allowed_by}));
         }
     }
 
+    let entries = ledger.report();
+    let shims = allowed::check_shims(&allowances.shims, &shim_sources(&repo));
     let report = json!({"tree": tree, "visual": visual, "behaviour": behaviour,
-        "budgets": {"chrome_tol": CHROME_TOL, "chrome_budget": CHROME_BUDGET, "text_mean_budget": TEXT_MEAN_BUDGET}});
+        "allowed_differences": entries, "shims": shims,
+        "budgets": {"chrome_tol": CHROME_TOL, "chrome_budget": CHROME_BUDGET, "text_mean_budget": TEXT_MEAN_BUDGET, "bounds_tol_pt": BOUNDS_TOL_PT}});
     std::fs::write(root.join("report.json"), serde_json::to_string_pretty(&report).unwrap()).unwrap();
     let fails = report.to_string().matches("\"ok\":false").count();
     println!("{}", serde_json::to_string_pretty(&report).unwrap());
+    println!("ALLOWED DIFFERENCES (parity/allowed_differences.json): {} entries, {} shims", entries.len(), shims.len());
+    for e in &entries {
+        println!("  {} {} [{}] {} ({}): {}", if e["ok"] == true { "ok  " } else { "FAIL" }, e["id"].as_str().unwrap(), e["at"].as_array().unwrap().iter()
+            .map(|t| t.as_str().unwrap()).collect::<Vec<_>>().join(", "), e["reason"].as_str().unwrap(), e["owner"].as_str().unwrap(), e["status"].as_str().unwrap());
+    }
+    for s in &shims {
+        println!("  {} shim {} in {}: {} ({}): {}", if s["ok"] == true { "ok  " } else { "FAIL" }, s["constant"].as_str().unwrap(), s["file"].as_str().unwrap(),
+            s["reason"].as_str().unwrap_or("-"), s["owner"].as_str().unwrap_or("-"), s["status"].as_str().unwrap());
+    }
     println!("FAILED CHECKS: {fails}");
     if fails > 0 { std::process::exit(1); }
 }

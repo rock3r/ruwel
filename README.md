@@ -97,6 +97,45 @@ does not move your mouse.
 Results go to `out/`, one directory per fixture under `out/jewel`, `out/jewel_screen` and `out/rune`:
 `report.json` holds every check, and `diff_*.png` are per-state heatmaps.
 
+## Allowed differences
+
+`parity/allowed_differences.json` lists the differences from Jewel that we know about and accept for
+now. Each one has a reason and an owning issue. Generic budgets (chrome tolerance, text budget,
+±0.5 pt bounds) stay in `parity.rs`; a divergence of one control in one place goes in this file.
+
+An entry applies only to the check it names, and only when that check fails without it. The
+comparator lists every entry in `report.json` (`allowed_differences`) and in its output. It fails the
+run if an entry is stale (it matched no check, or the check now passes without it) or insufficient
+(the check fails even with it). When a difference is fixed, remove its entry.
+
+```json
+{
+  "id": "ok-ring-corners",
+  "check": "pixels",
+  "target": { "component": "ok", "scene": "ok_pressed", "field": "chrome_ratio" },
+  "allow": { "max": 0.025 },
+  "reason": "Rune does not grow the focus ring's corner radius by its offset, as Jewel does.",
+  "owner": "#5"
+}
+```
+
+| `check` | `target` keys | `field` | `allow` |
+| --- | --- | --- | --- |
+| `tree` | `component`, `field` | `role`, `name`, `disabled`, `bounds` | `{"rune": value}`; for `bounds` also `{"tolerance_pt": n}` |
+| `behaviour` | `scenario`, `step` (1-based), `field` | an observed field | `{"rune": value}` |
+| `pixels` | `component`, `scene`, `field` | `chrome_ratio`, `text_mean_delta` | `{"max": n}` |
+| `tokens` | `component`, `field` | a token name | `{"rune": value}` (no token check yet, so an entry here fails as stale) |
+
+`{"rune": value}` means Rune must show exactly that value. If Rune changes, the entry stops
+applying and the check fails, so someone looks at it again. `owner` is `#N` or `owner/repo#N`. To
+add an entry: run the harness, find the failing check in `report.json`, copy its component, scene
+or step and field into `target`, and allow no more than what you measured.
+
+`shims` records constants in Ruwel's code that bend Ruwel towards Jewel, such as `BASELINE_SHIM`.
+The comparator cannot apply these, so it checks that each one is still declared with the recorded
+value, and that every `*_SHIM` constant under `rune-intui/src` is recorded. `cargo test` checks the
+file and the shims too, so a malformed file fails without macOS.
+
 ## Layout
 
 ```
@@ -105,6 +144,7 @@ rune-intui/                  the ruwel component library (src/ruwel), the parity
 jewel-oracle/                Jewel 0.42 oracle: the fixtures (src/main/kotlin/fixtures), renders, semantics, behaviour,
                              and the on-screen oracle (src/main/kotlin/ring)
 scenarios/<fixture>/*.json   shared scenarios, read by both runners
+parity/allowed_differences.json  known differences from Jewel, with reasons and owners (see above)
 scenarios/to_rune_script.py  turns a scenario into a Rune headless script
 capture_goldens.sh           captures on-screen Jewel goldens twice; fails unless both captures match
 run_parity.sh                runs everything and compares

@@ -1,0 +1,15 @@
+{
+  "$comment": "Known differences from Jewel. Every entry must apply in every run, or the comparator fails. See README.md, 'Allowed differences'.",
+  "version": 1,
+  "entries": [],
+  "shims": [
+    {
+      "id": "text-baseline",
+      "constant": "BASELINE_SHIM",
+      "file": "rune-intui/src/ruwel/theme.rs",
+      "value": 0.5,
+      "reason": "Compose places Inter's baseline 0.5 pt lower than Rune in the same 16 pt line box, and Rune's TextStyle has no leading-distribution option yet.",
+      "owner": "anomalyco/rune#107"
+    }
+  ]
+}
