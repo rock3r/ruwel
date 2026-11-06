@@ -2,6 +2,7 @@ pub mod button;
 pub mod checkbox;
 pub mod interaction;
 pub mod link;
+pub mod showcase;
 pub mod text_field;
 pub mod theme;
 

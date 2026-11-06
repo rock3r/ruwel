@@ -7,6 +7,7 @@ publish = false
 [lib]
 name = "ruwel"
 path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
 
 [workspace]
 
@@ -25,3 +26,6 @@ path = "src/bin/parity.rs"
 [[bin]]
 name = "showcase"
 path = "src/bin/showcase.rs"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"

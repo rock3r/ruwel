@@ -2567,6 +2567,7 @@ dependencies = [
  "png 0.17.16",
  "rune",
  "serde_json",
+ "wasm-bindgen",
 ]
 
 [[package]]

@@ -24,6 +24,17 @@ cd rune-intui && cargo run --bin showcase                          # open the wi
 cargo run --bin showcase -- --snap out.png --scene radios-dark --scale 2   # render one section headless
 ```
 
+The same showcase runs in the browser, compiled to wasm and drawn by Rune through WebGPU:
+
+```sh
+./web.sh                                  # writes out/web (about 2.9 MB of wasm, gzipped)
+python3 -m http.server 8000 -d out/web    # then open http://localhost:8000 in Chrome or Edge
+```
+
+`web.sh` needs a rustup toolchain with the `wasm32-unknown-unknown` target, and
+`wasm-bindgen-cli` 0.2.129. On macOS with Homebrew's Rust, `brew install rustup` adds a keg-only
+rustup that does not replace your `cargo`; `web.sh` uses it when it is there.
+
 ![Checkboxes, light](docs/img/showcase-checkboxes-light.png)
 ![Checkboxes, dark](docs/img/showcase-checkboxes-dark.png)
 
