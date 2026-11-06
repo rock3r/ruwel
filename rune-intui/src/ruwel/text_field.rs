@@ -1,23 +1,31 @@
-//! TextField (Jewel's IntUiTextFieldStyling.kt): 144x28 dp minimum, 4 dp corners, 1 dp border,
-//! 9 dp horizontal padding, and a 2 dp focus outline over the focused border.
-use super::{BODY, Theme};
+//! TextField (Jewel's `TextField.kt`, styled by `theme.text_field`): a bordered field with a focus
+//! outline over the focused border.
+use super::Theme;
 use rune::{El, TextEdit, row, text_input};
 
-pub fn text_field<S: 'static>(t: Theme, key: &'static str, edit: &TextEdit, placeholder: &'static str,
+pub fn text_field<S: 'static>(t: &Theme, key: &'static str, edit: &TextEdit, placeholder: &'static str,
                               enabled: bool, access: fn(&mut S) -> &mut TextEdit) -> El {
     let focused = edit.focused && enabled;
-    let (bg, border, content, hint) = if t.dark {
-        (t.gray(2), if !enabled { t.gray(5) } else if focused { t.blue(6) } else { t.gray(5) },
-         if enabled { t.gray(12) } else { t.gray(7) }, t.gray(7))
+    let (c, m) = (&t.text_field.colors, &t.text_field.metrics);
+    // TextFieldColors: disabled > focused > normal. Rune's text input has no hover or press state.
+    let (bg, border, content, caret) = if !enabled {
+        (c.background_disabled, c.border_disabled, c.content_disabled, c.caret_disabled)
+    } else if focused {
+        (Some(c.background_focused), c.border_focused, c.content_focused, c.caret_focused)
     } else {
-        (t.gray(14), if !enabled { t.gray(11) } else if focused { t.blue(4) } else { t.gray(9) },
-         if enabled { t.gray(1) } else { t.gray(8) }, t.gray(8))
+        (Some(c.background), c.border, c.content, c.caret)
     };
-    let input = text_input(edit, BODY).key(key).on_edit(move |s: &mut S| access(s))
-        .placeholder(placeholder, hint).color(content).caret(content, t.blue(if t.dark { 3 } else { 11 }))
+    // Jewel's disabled background is unspecified. Ruwel keeps the normal background, as the spike
+    // did; the text field's own issue checks this against Jewel's pixels.
+    let bg = bg.unwrap_or(c.background);
+    let input = text_input(edit, t.body()).key(key).on_edit(move |s: &mut S| access(s))
+        .placeholder(placeholder, c.placeholder).color(content).caret(caret, t.extras.text_selection_background)
         .disabled(!enabled).w_full();
-    let mut f = row().min_w(144.0).min_h(28.0).px(9.0).radius(4.0).fill(bg).border(1.0, border).center_y()
+    let p = &m.content_padding;
+    let mut f = row().min_w(m.min_size.width).min_h(m.min_size.height).pl(p.start).pr(p.end).pt(p.top).pb(p.bottom)
+        .radius(m.corner_size).fill(bg).border(m.border_width, border).center_y()
         .child(input);
-    if focused { f = f.outline(2.0, -1.0, t.focus()); }
+    // The focus outline is centred on the border.
+    if focused { let w = t.global_metrics.outline_width; f = f.outline(w, -w / 2.0, t.global_colors.outlines.focused); }
     f
 }

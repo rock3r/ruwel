@@ -6,9 +6,17 @@
     {
       "id": "text-baseline",
       "constant": "BASELINE_SHIM",
-      "file": "rune-intui/src/ruwel/theme.rs",
+      "file": "rune-intui/src/ruwel/theme/mod.rs",
       "value": 0.5,
       "reason": "Compose places Inter's baseline 0.5 pt lower than Rune in the same 16 pt line box, and Rune's TextStyle has no leading-distribution option yet.",
+      "owner": "anomalyco/rune#107"
+    },
+    {
+      "id": "text-line-trim",
+      "constant": "LINE_TRIM_SHIM",
+      "file": "rune-intui/src/ruwel/theme/global.rs",
+      "value": 1.0,
+      "reason": "Compose trims the leading of a single line (LineHeightStyle Trim.Both), so Inter 13 sp with a 17 sp line height takes 16 dp; Rune cannot trim a line box, so Ruwel gives Rune a line box 1 pt smaller.",
       "owner": "anomalyco/rune#107"
     }
   ]

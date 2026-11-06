@@ -156,6 +156,22 @@ class StylingDumpTest {
         assertEquals(docs.getValue(StylingVariant.Light), again)
     }
 
+    // Ruwel's `cargo test` compares its theme tokens with the copy in parity/jewel_styling/, so that
+    // copy must stay equal to what this Jewel version dumps.
+    @Test
+    fun committedCopyMatchesAFreshDump() {
+        val dir = java.io.File("../parity/jewel_styling")
+        for (v in StylingVariant.entries) {
+            val file = dir.resolve(v.fileName)
+            assertTrue(file.isFile, "${file.path} is missing")
+            assertEquals(
+                docs.getValue(v),
+                Json.parseToJsonElement(file.readText()).jsonObject,
+                "${file.path} differs from a fresh dump. Update it: ./gradlew dumpStyling -PoutDir=../parity/jewel_styling",
+            )
+        }
+    }
+
     @Test
     fun unknownTypesAreListedNotDropped() {
         val flat = StylingFlattener()

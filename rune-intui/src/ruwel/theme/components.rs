@@ -1,0 +1,323 @@
+//! Styles of the spike components: Jewel's `IntUiButtonStyling.kt`, `IntUiCheckboxStyling.kt`,
+//! `IntUiRadioButtonStyling.kt`, `IntUiLinkStyling.kt`, `IntUiTextFieldStyling.kt` and
+//! `IntUiIconButtonStyling.kt`. Each constructor follows its Kotlin factory, default by default.
+use super::palette::Palette;
+use super::tokens::{IconKey, Padding, Size, StrokeAlignment, UnderlineBehavior, tokens};
+use rune::Color;
+
+tokens! {
+    /// Jewel's `ButtonColors`. Backgrounds are brushes in Jewel; Ruwel supports solid colours.
+    pub struct ButtonColors {
+        background: Option<Color>, background_disabled: Option<Color>, background_focused: Option<Color>,
+        background_pressed: Option<Color>, background_hovered: Option<Color>,
+        content: Color, content_disabled: Color, content_focused: Color, content_pressed: Color, content_hovered: Color,
+        border: Color, border_disabled: Color, border_focused: Color, border_pressed: Color, border_hovered: Color,
+    }
+    /// Jewel's `ButtonMetrics`.
+    pub struct ButtonMetrics {
+        corner_size: f32, padding: Padding, min_size: Size, border_width: f32,
+        /// How far the focus outline's shape grows past the button. Unspecified means 0.
+        focus_outline_expand: Option<f32>,
+    }
+    /// Jewel's `ButtonStyle`.
+    pub struct ButtonStyle { colors: ButtonColors, metrics: ButtonMetrics, focus_outline_alignment: StrokeAlignment }
+    /// `JewelTheme.defaultButtonStyle` and `JewelTheme.outlinedButtonStyle`.
+    pub struct ButtonStyles { default: ButtonStyle, outlined: ButtonStyle }
+
+    /// Jewel's `CheckboxColors`. An unspecified content colour falls back to the theme's content colour.
+    pub struct CheckboxColors { content: Option<Color>, content_disabled: Color, content_selected: Option<Color> }
+    /// Jewel's `CheckboxMetrics`.
+    pub struct CheckboxMetrics {
+        checkbox_size: Size,
+        outline_corner_size: f32, outline_focused_corner_size: f32,
+        outline_selected_corner_size: f32, outline_selected_focused_corner_size: f32,
+        outline_size: Size, outline_focused_size: Size, outline_selected_size: Size, outline_selected_focused_size: Size,
+        icon_content_gap: f32,
+    }
+    /// Jewel's `CheckboxIcons`.
+    pub struct CheckboxIcons { checkbox: IconKey }
+    /// Jewel's `CheckboxStyle`.
+    pub struct CheckboxStyle { colors: CheckboxColors, metrics: CheckboxMetrics, icons: CheckboxIcons }
+
+    /// Jewel's `RadioButtonColors`. An unspecified content colour falls back to the theme's content colour.
+    pub struct RadioButtonColors {
+        content: Option<Color>, content_hovered: Option<Color>, content_disabled: Color,
+        content_selected: Option<Color>, content_selected_hovered: Option<Color>, content_selected_disabled: Color,
+    }
+    /// Jewel's `RadioButtonMetrics`.
+    pub struct RadioButtonMetrics {
+        radio_button_size: Size, outline_size: Size, outline_focused_size: Size,
+        outline_selected_size: Size, outline_selected_focused_size: Size, icon_content_gap: f32,
+    }
+    /// Jewel's `RadioButtonIcons`.
+    pub struct RadioButtonIcons { radio_button: IconKey }
+    /// Jewel's `RadioButtonStyle`.
+    pub struct RadioButtonStyle { colors: RadioButtonColors, metrics: RadioButtonMetrics, icons: RadioButtonIcons }
+
+    /// Jewel's `LinkColors`.
+    pub struct LinkColors {
+        content: Color, content_disabled: Color, content_focused: Color, content_pressed: Color, content_hovered: Color,
+        content_visited: Color,
+    }
+    /// Jewel's `LinkMetrics`.
+    pub struct LinkMetrics { focus_halo_corner_size: f32, text_icon_gap: f32, icon_size: Size }
+    /// Jewel's `LinkIcons`.
+    pub struct LinkIcons { dropdown_chevron: IconKey, external_link: IconKey }
+    /// Jewel's `LinkStyle`.
+    pub struct LinkStyle { colors: LinkColors, metrics: LinkMetrics, icons: LinkIcons, underline_behavior: UnderlineBehavior }
+
+    /// Jewel's `IconButtonColors`.
+    pub struct IconButtonColors {
+        foreground_selected_activated: Option<Color>,
+        background: Option<Color>, background_disabled: Option<Color>, background_selected: Option<Color>,
+        background_selected_activated: Option<Color>, background_focused: Option<Color>, background_pressed: Option<Color>,
+        background_hovered: Option<Color>,
+        border: Option<Color>, border_disabled: Option<Color>, border_selected: Option<Color>,
+        border_selected_activated: Option<Color>, border_focused: Option<Color>, border_pressed: Option<Color>,
+        border_hovered: Option<Color>,
+    }
+    /// Jewel's `IconButtonMetrics`.
+    pub struct IconButtonMetrics { corner_size: f32, border_width: f32, padding: Padding, min_size: Size }
+    /// Jewel's `IconButtonStyle`.
+    pub struct IconButtonStyle { colors: IconButtonColors, metrics: IconButtonMetrics }
+
+    /// Jewel's `TextFieldColors`.
+    pub struct TextFieldColors {
+        background: Color, background_disabled: Option<Color>, background_focused: Color, background_pressed: Color,
+        background_hovered: Color,
+        content: Color, content_disabled: Color, content_focused: Color, content_pressed: Color, content_hovered: Color,
+        border: Color, border_disabled: Color, border_focused: Color, border_pressed: Color, border_hovered: Color,
+        caret: Color, caret_disabled: Color, caret_focused: Color, caret_pressed: Color, caret_hovered: Color,
+        placeholder: Color,
+    }
+    /// Jewel's `TextFieldMetrics`.
+    pub struct TextFieldMetrics { corner_size: f32, content_padding: Padding, min_size: Size, border_width: f32 }
+    /// Jewel's `TextFieldStyle`.
+    pub struct TextFieldStyle { colors: TextFieldColors, metrics: TextFieldMetrics, icon_button_style: IconButtonStyle }
+}
+
+impl ButtonMetrics {
+    /// `ButtonMetrics.default()`.
+    pub fn default_button() -> ButtonMetrics {
+        ButtonMetrics { corner_size: 4.0, padding: Padding::hv(12.0, 6.0), min_size: Size::new(72.0, 28.0), border_width: 1.0,
+            focus_outline_expand: Some(1.5) }
+    }
+    /// `ButtonMetrics.outlined()`.
+    pub fn outlined() -> ButtonMetrics { ButtonMetrics { focus_outline_expand: None, ..ButtonMetrics::default_button() } }
+}
+
+impl ButtonColors {
+    /// `ButtonColors.Default.light()`.
+    pub fn default_light(p: &Palette) -> ButtonColors {
+        let (border, border_focused) = (p.blue(4), p.gray(14));
+        ButtonColors {
+            background: Some(p.blue(4)), background_disabled: None, background_focused: Some(p.blue(4)),
+            background_pressed: Some(p.blue(2)), background_hovered: Some(p.blue(3)),
+            content: p.gray(14), content_disabled: p.gray(8), content_focused: p.gray(14), content_pressed: p.gray(14),
+            content_hovered: p.gray(14),
+            border, border_disabled: p.gray(11), border_focused, border_pressed: border_focused, border_hovered: border,
+        }
+    }
+    /// `ButtonColors.Default.dark()`.
+    pub fn default_dark(p: &Palette) -> ButtonColors {
+        let (border, border_focused) = (p.blue(6), p.gray(1));
+        ButtonColors {
+            background: Some(p.blue(6)), background_disabled: None, background_focused: Some(p.blue(6)),
+            background_pressed: Some(p.blue(4)), background_hovered: Some(p.blue(5)),
+            content: p.gray(14), content_disabled: p.gray(6), content_focused: p.gray(14), content_pressed: p.gray(14),
+            content_hovered: p.gray(14),
+            border, border_disabled: p.gray(4), border_focused, border_pressed: border_focused, border_hovered: border,
+        }
+    }
+    /// `ButtonColors.Outlined.light()`.
+    pub fn outlined_light(p: &Palette) -> ButtonColors {
+        let (background, content) = (Some(p.gray(14)), p.gray(1));
+        ButtonColors {
+            background, background_disabled: None, background_focused: background, background_pressed: Some(p.gray(13)),
+            background_hovered: background,
+            content, content_disabled: p.gray(8), content_focused: content, content_pressed: content, content_hovered: content,
+            border: p.gray(9), border_disabled: p.gray(11), border_focused: p.blue(4), border_pressed: p.gray(7), border_hovered: p.gray(8),
+        }
+    }
+    /// `ButtonColors.Outlined.dark()`. Jewel leaves the hovered background unspecified here (see
+    /// docs/JEWEL_FINDINGS.md), so a hovered dark outlined button draws no fill.
+    pub fn outlined_dark(p: &Palette) -> ButtonColors {
+        let (background, content) = (Some(Color::TRANSPARENT), p.gray(12));
+        ButtonColors {
+            background, background_disabled: None, background_focused: background, background_pressed: Some(p.gray(2)),
+            background_hovered: None,
+            content, content_disabled: p.gray(6), content_focused: content, content_pressed: content, content_hovered: content,
+            border: p.gray(5), border_disabled: p.gray(4), border_focused: p.gray(2), border_pressed: p.gray(7), border_hovered: p.gray(7),
+        }
+    }
+}
+
+impl ButtonStyles {
+    pub fn light(p: &Palette) -> ButtonStyles {
+        ButtonStyles {
+            default: ButtonStyle { colors: ButtonColors::default_light(p), metrics: ButtonMetrics::default_button(),
+                focus_outline_alignment: StrokeAlignment::Center },
+            outlined: ButtonStyle { colors: ButtonColors::outlined_light(p), metrics: ButtonMetrics::outlined(),
+                focus_outline_alignment: StrokeAlignment::Center },
+        }
+    }
+    pub fn dark(p: &Palette) -> ButtonStyles {
+        ButtonStyles {
+            default: ButtonStyle { colors: ButtonColors::default_dark(p), metrics: ButtonMetrics::default_button(),
+                focus_outline_alignment: StrokeAlignment::Center },
+            outlined: ButtonStyle { colors: ButtonColors::outlined_dark(p), metrics: ButtonMetrics::outlined(),
+                focus_outline_alignment: StrokeAlignment::Center },
+        }
+    }
+}
+
+impl CheckboxMetrics {
+    /// `CheckboxMetrics.defaults()`.
+    pub fn defaults() -> CheckboxMetrics {
+        let (corner, selected_corner) = (3.0, 4.5);
+        let (outline, selected) = (Size::new(16.0, 16.0), Size::new(20.0, 20.0));
+        CheckboxMetrics {
+            checkbox_size: Size::new(24.0, 24.0),
+            outline_corner_size: corner, outline_focused_corner_size: corner,
+            outline_selected_corner_size: selected_corner, outline_selected_focused_corner_size: selected_corner,
+            outline_size: outline.clone(), outline_focused_size: outline,
+            outline_selected_size: selected.clone(), outline_selected_focused_size: selected,
+            icon_content_gap: 5.0,
+        }
+    }
+}
+
+impl CheckboxStyle {
+    /// `CheckboxStyle.light()`.
+    pub fn light(p: &Palette) -> CheckboxStyle {
+        CheckboxStyle {
+            colors: CheckboxColors { content: None, content_disabled: p.gray(8), content_selected: None },
+            metrics: CheckboxMetrics::defaults(),
+            icons: CheckboxIcons { checkbox: IconKey::same("com/intellij/ide/ui/laf/icons/intellij/checkBox.svg") },
+        }
+    }
+    /// `CheckboxStyle.dark()`.
+    pub fn dark(p: &Palette) -> CheckboxStyle {
+        CheckboxStyle {
+            colors: CheckboxColors { content: None, content_disabled: p.gray(7), content_selected: None },
+            metrics: CheckboxMetrics::defaults(),
+            icons: CheckboxIcons { checkbox: IconKey::same("com/intellij/ide/ui/laf/icons/darcula/checkBox.svg") },
+        }
+    }
+}
+
+impl RadioButtonMetrics {
+    /// `RadioButtonMetrics.defaults()`.
+    pub fn defaults() -> RadioButtonMetrics {
+        let (outline, selected) = (Size::new(17.0, 17.0), Size::new(22.0, 22.0));
+        RadioButtonMetrics {
+            radio_button_size: Size::new(24.0, 24.0), outline_size: outline.clone(), outline_focused_size: outline,
+            outline_selected_size: selected.clone(), outline_selected_focused_size: selected, icon_content_gap: 4.0,
+        }
+    }
+}
+
+impl RadioButtonColors {
+    fn new(content_disabled: Color) -> RadioButtonColors {
+        RadioButtonColors { content: None, content_hovered: None, content_disabled, content_selected: None,
+            content_selected_hovered: None, content_selected_disabled: content_disabled }
+    }
+}
+
+impl RadioButtonStyle {
+    /// `RadioButtonStyle.light()`.
+    pub fn light(p: &Palette) -> RadioButtonStyle {
+        RadioButtonStyle { colors: RadioButtonColors::new(p.gray(8)), metrics: RadioButtonMetrics::defaults(),
+            icons: RadioButtonIcons { radio_button: IconKey::same("com/intellij/ide/ui/laf/icons/intellij/radio.svg") } }
+    }
+    /// `RadioButtonStyle.dark()`. The disabled label is gray 8 here, where the checkbox uses gray 7.
+    pub fn dark(p: &Palette) -> RadioButtonStyle {
+        RadioButtonStyle { colors: RadioButtonColors::new(p.gray(8)), metrics: RadioButtonMetrics::defaults(),
+            icons: RadioButtonIcons { radio_button: IconKey::same("com/intellij/ide/ui/laf/icons/darcula/radio.svg") } }
+    }
+}
+
+impl LinkColors {
+    fn new(content: Color, content_disabled: Color) -> LinkColors {
+        LinkColors { content, content_disabled, content_focused: content, content_pressed: content, content_hovered: content,
+            content_visited: content }
+    }
+}
+
+impl LinkStyle {
+    fn new(colors: LinkColors) -> LinkStyle {
+        LinkStyle {
+            colors,
+            metrics: LinkMetrics { focus_halo_corner_size: 2.0, text_icon_gap: 0.0, icon_size: Size::new(16.0, 16.0) },
+            icons: LinkIcons {
+                dropdown_chevron: IconKey::new("general/chevron-down.svg", "expui/general/chevronDown.svg"),
+                external_link: IconKey::new("ide/external_link_arrow.svg", "expui/ide/externalLink.svg"),
+            },
+            underline_behavior: UnderlineBehavior::ShowOnHover,
+        }
+    }
+    /// `LinkStyle.light()`.
+    pub fn light(p: &Palette) -> LinkStyle { LinkStyle::new(LinkColors::new(p.blue(2), p.gray(8))) }
+    /// `LinkStyle.dark()`.
+    pub fn dark(p: &Palette) -> LinkStyle { LinkStyle::new(LinkColors::new(p.blue(9), p.gray(7))) }
+}
+
+impl IconButtonMetrics {
+    /// `IconButtonMetrics.defaults()`.
+    pub fn defaults() -> IconButtonMetrics {
+        IconButtonMetrics { corner_size: 4.0, border_width: 1.0, padding: Padding::all(0.0), min_size: Size::new(24.0, 24.0) }
+    }
+}
+
+impl IconButtonColors {
+    /// Every colour unspecified except the selected-and-activated foreground.
+    pub fn transparent(foreground_selected_activated: Option<Color>) -> IconButtonColors {
+        IconButtonColors {
+            foreground_selected_activated,
+            background: None, background_disabled: None, background_selected: None, background_selected_activated: None,
+            background_focused: None, background_pressed: None, background_hovered: None,
+            border: None, border_disabled: None, border_selected: None, border_selected_activated: None, border_focused: None,
+            border_pressed: None, border_hovered: None,
+        }
+    }
+}
+
+impl TextFieldColors {
+    #[allow(clippy::too_many_arguments)]
+    fn new(background: Color, content: Color, content_disabled: Color, border: Color, border_disabled: Color,
+           border_focused: Color, placeholder: Color) -> TextFieldColors {
+        TextFieldColors {
+            background, background_disabled: None, background_focused: background, background_pressed: background,
+            background_hovered: background,
+            content, content_disabled, content_focused: content, content_pressed: content, content_hovered: content,
+            border, border_disabled, border_focused, border_pressed: border, border_hovered: border,
+            caret: content, caret_disabled: content, caret_focused: content, caret_pressed: content, caret_hovered: content,
+            placeholder,
+        }
+    }
+    /// `TextFieldColors.light()`.
+    pub fn light(p: &Palette) -> TextFieldColors {
+        TextFieldColors::new(p.gray(14), p.gray(1), p.gray(8), p.gray(9), p.gray(11), p.blue(4), p.gray(8))
+    }
+    /// `TextFieldColors.dark()`.
+    pub fn dark(p: &Palette) -> TextFieldColors {
+        TextFieldColors::new(p.gray(2), p.gray(12), p.gray(7), p.gray(5), p.gray(5), p.blue(6), p.gray(7))
+    }
+}
+
+impl TextFieldStyle {
+    fn new(p: &Palette, colors: TextFieldColors) -> TextFieldStyle {
+        TextFieldStyle {
+            colors,
+            metrics: TextFieldMetrics { corner_size: 4.0, content_padding: Padding::hv(9.0, 0.0), min_size: Size::new(144.0, 28.0),
+                border_width: 1.0 },
+            // Jewel clears every background of the field's icon button; borders follow them.
+            icon_button_style: IconButtonStyle { colors: IconButtonColors::transparent(Some(p.gray(14))),
+                metrics: IconButtonMetrics::defaults() },
+        }
+    }
+    /// `TextFieldStyle.light()`.
+    pub fn light(p: &Palette) -> TextFieldStyle { TextFieldStyle::new(p, TextFieldColors::light(p)) }
+    /// `TextFieldStyle.dark()`.
+    pub fn dark(p: &Palette) -> TextFieldStyle { TextFieldStyle::new(p, TextFieldColors::dark(p)) }
+}

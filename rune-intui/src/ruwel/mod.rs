@@ -13,4 +13,4 @@ pub use icons::Icons;
 pub use interaction::{Flags, HasIx, Ix, interactive};
 pub use link::link;
 pub use text_field::text_field;
-pub use theme::{BASELINE_SHIM, BODY, Theme};
+pub use theme::{BASELINE_SHIM, Theme};

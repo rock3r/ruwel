@@ -3,8 +3,12 @@
 //! tight tolerance) and "text" (label rect: glyph rasterizers differ, so a looser perceptual budget).
 //! Tree: keyed nodes must agree on role, name, disabled and bounds (±0.5 pt).
 //! Behaviour: scenario observations must be equal. Writes out/report.json and diff heatmaps.
+//! Tokens: every value in Jewel's styling dump must equal Ruwel's theme token with the same key, for
+//! each theme, and the dump copy in parity/jewel_styling/ must equal the fresh dump in out/jewel/.
 //! Known differences come from parity/allowed_differences.json (see `allowed`); every entry there
 //! must apply in the run, or the run fails.
+use ruwel::Theme;
+use ruwel::theme::compare::{self, Dump};
 use serde_json::{Value, json};
 use std::{fs::File, path::{Path, PathBuf}};
 
@@ -227,9 +231,11 @@ fn main() {
         }
     }
 
+    let themes: Vec<(&str, Theme)> = Theme::VARIANTS.iter().map(|(id, f)| (*id, f())).collect();
+    let tokens = token_checks(&root, &repo, &themes, &mut ledger);
     let entries = ledger.report();
     let shims = allowed::check_shims(&allowances.shims, &shim_sources(&repo));
-    let report = json!({"tree": tree, "visual": visual, "behaviour": behaviour,
+    let report = json!({"tree": tree, "visual": visual, "behaviour": behaviour, "tokens": tokens,
         "allowed_differences": entries, "shims": shims,
         "budgets": {"chrome_tol": CHROME_TOL, "chrome_budget": CHROME_BUDGET, "text_mean_budget": TEXT_MEAN_BUDGET, "bounds_tol_pt": BOUNDS_TOL_PT}});
     std::fs::write(root.join("report.json"), serde_json::to_string_pretty(&report).unwrap()).unwrap();
@@ -246,4 +252,124 @@ fn main() {
     }
     println!("FAILED CHECKS: {fails}");
     if fails > 0 { std::process::exit(1); }
+}
+
+/// Token checks for every theme: the committed dump copy against the fresh dump from
+/// `./gradlew dumpStyling` (run_parity.sh writes it to out/jewel/), then every key of the fresh dump
+/// against Ruwel's token. A different value can be an allowed difference: a `tokens` entry whose
+/// `component` is the theme id and whose `field` is the dump key.
+fn token_checks(out: &Path, repo: &Path, themes: &[(&str, Theme)], ledger: &mut Ledger) -> Vec<Value> {
+    let mut checks = vec![];
+    for (id, theme) in themes {
+        let file = format!("styling_{id}.json");
+        let read = |p: PathBuf| std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()));
+        let (fresh, committed) = match (read(out.join("jewel").join(&file)), read(repo.join("parity/jewel_styling").join(&file))) {
+            (Ok(f), Ok(c)) => (f, c),
+            (Err(e), _) | (_, Err(e)) => {
+                checks.push(json!({"theme": id, "check": "dump", "ok": false, "issues": [format!("{e} (run ./gradlew dumpStyling in jewel-oracle/)")]}));
+                continue;
+            }
+        };
+        let same = serde_json::from_str::<Value>(&fresh).ok() == serde_json::from_str::<Value>(&committed).ok();
+        let stale = format!("parity/jewel_styling/{file} differs from a fresh dump; update it: cd jewel-oracle && ./gradlew dumpStyling -PoutDir=../parity/jewel_styling");
+        checks.push(json!({"theme": id, "check": "committed copy", "ok": same, "issues": if same { vec![] } else { vec![stale] }}));
+        let dump = match Dump::parse(&fresh) {
+            Ok(d) => d,
+            Err(e) => { checks.push(json!({"theme": id, "check": "tokens", "ok": false, "issues": [format!("out/jewel/{file}: {e}")]})); continue; }
+        };
+        let mut issues: Vec<String> = dump.unsupported.iter().map(|u| format!("the dump could not write {u}")).collect();
+        let mut allowed_by = vec![];
+        for d in compare::differences(theme, &dump) {
+            match (&d.jewel, &d.ruwel) {
+                (Some(jewel), Some(rune)) => {
+                    let v = ledger.judge(&Target::tokens(id, &d.key), &Measure::Exact { jewel: jewel.clone(), rune: rune.clone() });
+                    if !v.ok { issues.push(d.to_string()); }
+                    allowed_by.extend(v.allowed_by);
+                }
+                // A missing token, or a token Jewel does not have, cannot be allowed.
+                _ => issues.push(d.to_string()),
+            }
+        }
+        checks.push(json!({"theme": id, "check": "tokens", "checked": dump.values.len(), "ok": issues.is_empty(),
+            "issues": issues, "allowed": allowed_by}));
+    }
+    checks
+}
+
+#[cfg(test)]
+mod token_tests {
+    use super::*;
+
+    fn repo() -> PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join("..") }
+
+    /// Runs the token checks with the committed dump as the fresh one, after `edit` changes the dark dump.
+    fn run(themes: &[(&str, Theme)], entries: &[allowed::Entry], edit: impl Fn(&mut Value)) -> (Vec<Value>, Vec<Value>) {
+        let out = std::env::temp_dir().join(format!("ruwel-tokens-{}-{:?}", std::process::id(), std::thread::current().id()));
+        std::fs::create_dir_all(out.join("jewel")).unwrap();
+        for (id, _) in Theme::VARIANTS {
+            let file = format!("styling_{id}.json");
+            let mut v: Value = serde_json::from_str(&std::fs::read_to_string(repo().join("parity/jewel_styling").join(&file)).unwrap()).unwrap();
+            if id == "dark" { edit(&mut v); }
+            std::fs::write(out.join("jewel").join(&file), v.to_string()).unwrap();
+        }
+        let mut ledger = Ledger::new(entries);
+        let checks = token_checks(&out, &repo(), themes, &mut ledger);
+        std::fs::remove_dir_all(&out).unwrap();
+        (checks, ledger.report())
+    }
+    fn themes() -> Vec<(&'static str, Theme)> { Theme::VARIANTS.iter().map(|(id, f)| (*id, f())).collect() }
+    fn failed(checks: &[Value]) -> Vec<String> {
+        checks.iter().filter(|c| c["ok"] == false).map(|c| format!("{} {}: {}", c["theme"], c["check"], c["issues"])).collect()
+    }
+
+    /// The token comparison on the committed dump, with the repository's allowed differences: what
+    /// `cargo test` checks without Gradle.
+    #[test]
+    fn every_theme_matches_jewels_dump() {
+        let allowances = allowed::load(&repo().join("parity/allowed_differences.json")).unwrap();
+        let (checks, report) = run(&themes(), &allowances.entries, |_| {});
+        assert_eq!(checks.len(), 6);
+        assert!(failed(&checks).is_empty(), "{:#?}", failed(&checks));
+        for e in report.iter().filter(|e| e["check"] == "tokens") { assert_eq!(e["ok"], true, "{e}"); }
+    }
+
+    #[test]
+    fn a_changed_ruwel_token_fails() {
+        let mut t = themes();
+        t[1].1.radio_button.colors.content_disabled = t[1].1.palette.gray(7);
+        let (checks, _) = run(&t, &[], |_| {});
+        assert_eq!(failed(&checks), vec![r##""dark" "tokens": ["radioButton.colors.contentDisabled: Jewel \"#868A91FF\", Ruwel \"#6F737AFF\""]"##]);
+    }
+
+    #[test]
+    fn a_changed_jewel_value_fails_twice() {
+        let (checks, _) = run(&themes(), &[], |v| v["values"]["textField.metrics.minSize.width"] = json!(150.0));
+        let f = failed(&checks);
+        assert_eq!(f.len(), 2, "{f:?}");
+        assert!(f[0].starts_with(r#""dark" "committed copy""#), "{f:?}");
+        assert!(f[1].contains("textField.metrics.minSize.width: Jewel 150.0, Ruwel 144.0"), "{f:?}");
+    }
+
+    #[test]
+    fn a_recorded_token_difference_applies_only_while_needed() {
+        let file = |rune: &str| format!(r##"{{"version": 1, "entries": [{{"id": "dark-outlined-bg", "check": "tokens",
+            "target": {{"component": "dark", "field": "button.outlined.colors.background"}}, "allow": {{"rune": "{rune}"}},
+            "reason": "A test.", "owner": "#19"}}], "shims": []}}"##);
+        let mut t = themes();
+        t[1].1.button.outlined.colors.background = Some(t[1].1.palette.gray(2));
+        let entries = allowed::parse(&file("#2B2D30FF")).unwrap().entries;
+        let (checks, report) = run(&t, &entries, |_| {});
+        assert!(failed(&checks).is_empty(), "{:?}", failed(&checks));
+        assert_eq!((report[0]["ok"].clone(), report[0]["status"].clone()), (json!(true), json!("applied")));
+        // Ruwel changed again: the entry no longer covers it.
+        let entries = allowed::parse(&file("#393B40FF")).unwrap().entries;
+        let (checks, report) = run(&t, &entries, |_| {});
+        assert_eq!(failed(&checks).len(), 1);
+        assert_eq!(report[0]["ok"], false);
+        // Ruwel matches Jewel again: the entry is stale.
+        let entries = allowed::parse(&file("#2B2D30FF")).unwrap().entries;
+        let (checks, report) = run(&themes(), &entries, |_| {});
+        assert!(failed(&checks).is_empty());
+        assert_eq!(report[0]["ok"], false, "{}", report[0]);
+    }
 }

@@ -31,6 +31,107 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### Title bar icon buttons swap the hovered and pressed backgrounds
+
+- **Status:** open, not reported upstream yet
+- **Found by:** the cloud session for #19 (theme tokens), 2026-11-06
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** `decorated-window/src/main/kotlin/org/jetbrains/jewel/intui/window/styling/IntUiTitleBarStyling.kt`, `titleBarIconButtonStyle`, lines 211 and 212
+- **Certainty:** read in source; the styling dump shows the same values
+
+**What happens.** `titleBarIconButtonStyle(hoveredBackground, pressedBackground, …)` sets
+`backgroundPressed = hoveredBackground` and `backgroundHovered = pressedBackground`. With the light
+header, a hovered title bar icon button is `#DFE1E5` and a pressed one is `#EBECF0`, the opposite of
+`TitleBarColors.iconButtonHoveredBackground` (`#EBECF0`) and `iconButtonPressedBackground` (`#DFE1E5`).
+The pane buttons (minimize, maximize, close) have the same swap: a hovered close button is
+`#F1707A` and a pressed one is `#E81123`.
+
+**What should happen.** Hovered should use the hovered colour and pressed the pressed colour.
+
+**How we found it.** The token comparison (#19): `titleBar.iconButtonStyle.colors.backgroundHovered`
+differs from `titleBar.colors.iconButtonHoveredBackground` in `styling_light_header.json`.
+
+**Minimal repro.** Print `TitleBarStyle.lightWithLightHeader().iconButtonStyle.colors.backgroundHovered`
+inside an `IntUiTheme`.
+
+**Effect on Ruwel.** Ruwel keeps the swap (`theme/window.rs`), because Jewel is the oracle. The
+showcase's theme button follows it.
+
+### Dark title bar icon buttons use the light palette
+
+- **Status:** open, not reported upstream yet
+- **Found by:** the cloud session for #19 (theme tokens), 2026-11-06
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** `IntUiTitleBarStyling.kt`, `TitleBarColors.dark()`, lines 317 and 318
+- **Certainty:** read in source; the styling dump shows the same value
+
+**What happens.** `iconButtonHoveredBackground` and `iconButtonPressedBackground` default to
+`IntUiLightTheme.colors.gray(3)` (`#383A42`) in the dark title bar colours.
+
+**What should happen.** Most likely `IntUiDarkTheme.colors.gray(3)` (`#393B40`), as every other
+dark default uses the dark palette.
+
+**How we found it.** Writing Ruwel's dark title bar from the Kotlin source; `#383A42` is not in the
+dark palette.
+
+**Minimal repro.** Print `TitleBarColors.dark().iconButtonHoveredBackground`.
+
+**Effect on Ruwel.** Ruwel uses the light palette's gray 3 here too.
+
+### The editor line height is computed from Inter, not JetBrains Mono
+
+- **Status:** open, not reported upstream yet
+- **Found by:** the cloud session for #19 (theme tokens), 2026-11-06
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** `int-ui/int-ui-standalone/src/main/kotlin/org/jetbrains/jewel/intui/standalone/theme/TextStyles.kt`, `computeJetBrainsMonoLineHeightPx`, line 427
+- **Certainty:** read in source
+
+**What happens.** The function that computes the editor and console line height loads
+`fonts/inter/Inter-Regular.ttf`, the same file as the Inter function.
+
+**What should happen.** It should load the JetBrains Mono font file, as its name says.
+
+**How we found it.** Checking where the dump's `editorTextStyle.lineHeight` (18) comes from.
+
+**Minimal repro.** Read the function; or compare `createEditorTextStyle().lineHeight` with the
+metrics of JetBrains Mono 13.
+
+**Effect on Ruwel.** None yet. Ruwel's editor text style has Jewel's value (18 sp).
+
+### Int UI standalone defaults that differ from the IDE theme
+
+- **Status:** open, not reported upstream yet
+- **Found by:** the cloud session for #19 (theme tokens), 2026-11-06
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** `IntUiGlobalColors.kt`, `IntUiButtonStyling.kt` and `IntUiCheckboxStyling.kt` in
+  `int-ui/int-ui-standalone/`; the IDE values are in `platform/platform-resources/src/themes/expUI/`
+- **Certainty:** read in source; the styling dump shows the Jewel side
+
+**What happens.** These Jewel defaults differ from `expUI_light.theme.json` and
+`expUI_dark.theme.json`, from which Jewel generates its palettes:
+
+| Value | Jewel | IDE theme |
+| --- | --- | --- |
+| `globalColors.text.warning`, light | text normal, `#000000` | `Label.warningForeground` Yellow1, `#A46704` |
+| `globalColors.text.warning`, dark | text normal, `#DFE1E5` | `Label.warningForeground` Yellow5, `#BA9752` |
+| `globalColors.outlines.focusedError`, dark | red 4, `#7A4343` | `Component.errorFocusColor` Red5, `#9C4E4E` |
+| `globalColors.outlines.error`, dark | red 2, `#472B2B` | `Component.inactiveErrorFocusColor` Red3, `#5E3838` |
+| `button.outlined.colors.borderFocused`, light | blue 4, `#3574F0` | `Button.focusedBorderColor` Gray14, `#FFFFFF` |
+| `checkbox.metrics.iconContentGap` | 5 dp | `CheckBox.textIconGap` 4 |
+
+The dark outlined button's focused border matches the IDE (`Gray2`), so light and dark disagree
+with each other too.
+
+**What should happen.** The same values as the IDE, or a recorded reason for each difference.
+
+**How we found it.** A script that maps each IDE key to its dump key and compares the resolved
+colours (described in rock3r/ruwel#19's PR).
+
+**Minimal repro.** Compare the dump (`./gradlew dumpStyling` in `jewel-oracle/`) with the theme
+JSON files named above.
+
+**Effect on Ruwel.** Ruwel follows Jewel for every value in the table.
+
 ### Dark outlined button has no hover background
 
 - **Status:** open, not reported upstream yet

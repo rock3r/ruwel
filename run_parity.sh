@@ -10,6 +10,8 @@ if [ -z "${JAVA_HOME:-}" ]; then
 fi
 if [ "${1:-}" != "--skip-jewel" ]; then
   (cd "$H/jewel-oracle" && ./gradlew -q run --args="$H/out/jewel $H/scenarios")
+  # Jewel's styling values, which the comparator checks Ruwel's theme tokens against.
+  (cd "$H/jewel-oracle" && ./gradlew -q dumpStyling -PoutDir="$H/out/jewel")
   # Goldens for real-input frames: real Jewel windows on screen (opens brief always-on-top windows).
   "$H/capture_goldens.sh"
 fi

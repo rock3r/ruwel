@@ -16,8 +16,9 @@ Jewel is always the oracle. The harness compares Rune with Jewel in three ways:
 
 `rune-intui/src/ruwel/showcase.rs` is a small app in the style of Jewel's standalone sample. It shows
 buttons, checkboxes, radio buttons, links and text fields in the light and dark Int UI themes. The
-components live in the `ruwel` library (`rune-intui/src/ruwel/`) and take their metrics and colours
-from Jewel's Int UI styling. The same code runs as a native window and in the browser.
+components live in the `ruwel` library (`rune-intui/src/ruwel/`) and take every metric and colour
+from the theme (`rune-intui/src/ruwel/theme/`), whose tokens are checked against Jewel's Int UI
+styling. See [docs/THEME.md](docs/THEME.md). The same code runs as a native window and in the browser.
 
 ### Desktop (macOS)
 
@@ -124,7 +125,7 @@ run if an entry is stale (it matched no check, or the check now passes without i
 | `tree` | `component`, `field` | `role`, `name`, `disabled`, `bounds` | `{"rune": value}`; for `bounds` also `{"tolerance_pt": n}` |
 | `behaviour` | `scenario`, `step` (1-based), `field` | an observed field | `{"rune": value}` |
 | `pixels` | `component`, `scene`, `field` | `chrome_ratio`, `text_mean_delta` | `{"max": n}` |
-| `tokens` | `component`, `field` | a token name | `{"rune": value}` (no token check yet, so an entry here fails as stale) |
+| `tokens` | `component` (the theme: `light`, `dark` or `light_header`), `field` | a key of Jewel's styling dump | `{"rune": value}`, written as the dump writes it (see [docs/THEME.md](docs/THEME.md)) |
 
 `{"rune": value}` means Rune must show exactly that value. If Rune changes, the entry stops
 applying and the check fails, so someone looks at it again. `owner` is `#N` or `owner/repo#N`. To
@@ -143,6 +144,7 @@ rune-intui/                  the ruwel component library (src/ruwel), the parity
                              src/main.rs), the scenario runner (src/tests.rs), the comparator and the showcase (src/bin)
 jewel-oracle/                Jewel 0.42 oracle: the fixtures (src/main/kotlin/fixtures), renders, semantics, behaviour,
                              and the on-screen oracle (src/main/kotlin/ring)
+parity/jewel_styling/        a copy of Jewel's styling dump, which `cargo test` compares Ruwel's theme tokens with
 scenarios/<fixture>/*.json   shared scenarios, read by both runners
 parity/allowed_differences.json  known differences from Jewel, with reasons and owners (see above)
 scenarios/to_rune_script.py  turns a scenario into a Rune headless script
@@ -153,6 +155,7 @@ rune-on_focus_change.patch   prototype of El::on_focus_change, the Rune API this
 PLAN.md                      the plan, as reviewed by Astra (GPT-6 Astra, through Pioneer)
 docs/                        findings sent to Astra for co-review, and ADDING_A_COMPONENT.md
 docs/JEWEL_FINDINGS.md       bugs and test gaps found in Jewel itself
+docs/THEME.md                Ruwel's themes and tokens, and how they are compared with Jewel
 docs/CI.md                   the nightly CI run
 AGENTS.md                    how agents work on this repo
 ```

@@ -30,7 +30,7 @@ same files at the same time.
 
 - Assign the issue to yourself on GitHub and say so in the issue before you start.
 - Branches: `<agent>/<issue>-<slug>`.
-- Shared files have one owner, the coordinator: `rune-intui/src/ruwel/theme.rs`, `interaction.rs`, the harness
+- Shared files have one owner, the coordinator: `rune-intui/src/ruwel/theme/`, `interaction.rs`, the harness
   core (`rune-intui/src/bin/parity.rs`, `rune-intui/src/tests.rs`, `run_parity.sh`,
   `capture_goldens.sh`, the oracle's `Main.kt` and `ring/`), and the list of allowed differences.
   To change one, ask the coordinator in the issue.

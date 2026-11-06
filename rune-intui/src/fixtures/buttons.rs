@@ -18,11 +18,11 @@ impl HasIx for State {
 }
 
 pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
-    let t = Theme::LIGHT;
+    let t = &Theme::light();
     // Compose leaves focus alone when a press lands on anything that isn't focusable (a disabled
     // button, empty space). Rune blurs on a press with no target before it reads
     // `preserve_focus_on_press`, so the root becomes an inert press target that keeps focus.
-    col().w_full().h_full().fill(t.gray(14)).padding(16.0).gap(12.0)
+    col().w_full().h_full().fill(t.palette.gray(14)).padding(16.0).gap(12.0)
         .on_press(|_: &mut State| {}).preserve_focus_on_press(true)
         .child(row().gap(8.0)
             .child(button(s, t, "ok", "OK", ButtonKind::Default, true, |s| s.clicks_ok += 1))

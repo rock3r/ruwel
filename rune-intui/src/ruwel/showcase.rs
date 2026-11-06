@@ -2,7 +2,7 @@
 //! standalone sample. Runs natively (`cargo run --bin showcase`) and in the browser (the wasm
 //! `start` export in lib.rs).
 
-use super::{BASELINE_SHIM, BODY, ButtonKind, HasIx, Icons, Ix, Theme, button, checkbox, interactive, link, radio, text_field};
+use super::{BASELINE_SHIM, ButtonKind, HasIx, Icons, Ix, Theme, button, checkbox, interactive, link, radio, text_field};
 use rune::{App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
 const SECTIONS: [&str; 5] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Text fields"];
@@ -42,9 +42,9 @@ fn locked_edit(s: &mut App) -> &mut TextEdit { &mut s.locked }
 
 fn times(what: &str, n: u32) -> String { format!("{what} {n} {}", if n == 1 { "time" } else { "times" }) }
 
-fn caption(t: Theme, s: String) -> El { text(s).font(BODY).color(t.text_info()).offset(0.0, BASELINE_SHIM) }
+fn caption(t: &Theme, s: String) -> El { text(s).font(t.body()).color(t.global_colors.text.info).offset(0.0, BASELINE_SHIM) }
 
-fn demo(s: &App, t: Theme, scale: f32) -> El {
+fn demo(s: &App, t: &Theme, scale: f32) -> El {
     let body = col().gap(12.0);
     match s.section {
         0 => body
@@ -68,7 +68,7 @@ fn demo(s: &App, t: Theme, scale: f32) -> El {
         3 => body
             .child(row().gap(2.0).center_y()
                 .child(link(s, t, "lnk_docs", "Open the documentation", true, |s| s.link_clicks += 1))
-                .child(icon(s, "expui/ide/externalLink.svg", t.dark, 16.0, scale)))
+                .child(icon(s, t.link.icons.external_link.new_ui_path, t.is_dark, t.link.metrics.icon_size.width, scale)))
             .child(link(s, t, "lnk_off", "Disabled link", false, |_| {}))
             .child(caption(t, times("Link opened", s.link_clicks))),
         _ => body
@@ -77,15 +77,16 @@ fn demo(s: &App, t: Theme, scale: f32) -> El {
     }
 }
 
-fn nav_item(s: &App, t: Theme, i: usize) -> El {
+fn nav_item(s: &App, t: &Theme, i: usize) -> El {
     let key = ["nav0", "nav1", "nav2", "nav3", "nav4"][i];
     let selected = s.section == i;
     let hovered = s.ix.hovered == Some(key);
     // Jewel's list selection: blue 11 (light) / blue 2 (dark); hover: gray 12 / gray 3.
-    let bg = if selected { Some(if t.dark { t.blue(2) } else { t.blue(11) }) }
-        else if hovered { Some(if t.dark { t.gray(3) } else { t.gray(12) }) } else { None };
+    let p = t.palette;
+    let bg = if selected { Some(if t.is_dark { p.blue(2) } else { p.blue(11) }) }
+        else if hovered { Some(if t.is_dark { p.gray(3) } else { p.gray(12) }) } else { None };
     let mut r = row().key(key).role("tab").label(SECTIONS[i]).checked(selected).h(28.0).px(10.0).radius(4.0).center_y()
-        .child(text(SECTIONS[i]).font(BODY).color(t.text()).offset(0.0, BASELINE_SHIM))
+        .child(text(SECTIONS[i]).font(t.body()).color(t.content_color).offset(0.0, BASELINE_SHIM))
         .on_hover_change(move |s: &mut App, inside, tx| {
             tx.instant();
             if inside { s.ix.hovered = Some(key) } else if s.ix.hovered == Some(key) { s.ix.hovered = None }
@@ -99,18 +100,16 @@ fn icon(s: &App, path: &str, dark: bool, size: f32, scale: f32) -> El {
     match &s.icons { Some(i) => i.icon(path, dark, size, scale), None => el().size(size, size) }
 }
 
-/// Jewel's IntUiTitleBarStyling colours for each header mode.
-struct Bar { bg: Color, content: Color, border: Color, project: Color, dark: bool, hover: Color, pressed: Color, drop_hover: Color }
-fn bar(mode: Mode) -> Bar {
-    let h = |x: &str| rune::color::hex(x).expect("hex");
-    match mode {
-        Mode::Light => Bar { bg: h("#27282E"), content: h("#EBECF0"), border: h("#494B57"), project: h("#654B40"), dark: true,
-            hover: h("#383A42"), pressed: h("#383A42"), drop_hover: Color::WHITE.alpha(0.1) },
-        Mode::LightHeader => Bar { bg: h("#F7F8FA"), content: h("#000000"), border: h("#DFE1E5"), project: h("#F5D4C1"), dark: false,
-            hover: h("#EBECF0"), pressed: h("#DFE1E5"), drop_hover: Color::BLACK.alpha(0.05) },
-        Mode::Dark => Bar { bg: h("#2B2D30"), content: h("#DFE1E5"), border: h("#43454A"), project: h("#654B40"), dark: true,
-            hover: h("#383A42"), pressed: h("#383A42"), drop_hover: Color::WHITE.alpha(0.1) },
-    }
+/// The theme for each mode. Light has Jewel's dark header; LightHeader is the same light theme with
+/// `TitleBarStyle.lightWithLightHeader()`.
+fn theme(mode: Mode) -> Theme {
+    match mode { Mode::Light => Theme::light(), Mode::LightHeader => Theme::light_with_light_header(), Mode::Dark => Theme::dark() }
+}
+
+/// The project colour in the title bar gradient. It is the app's own value (Jewel's standalone
+/// sample picks it per project), so it is not part of the theme.
+fn project_color(mode: Mode) -> Color {
+    rune::color::hex(if mode == Mode::LightHeader { "#F5D4C1" } else { "#654B40" }).expect("hex")
 }
 
 /// Space the macOS traffic lights take (Chrome places them at 14, 13; three 14 pt buttons, 23 pt apart).
@@ -118,50 +117,60 @@ const LEFT_INSET: f32 = if cfg!(target_os = "macos") { 80.0 } else { 8.0 };
 
 /// Jewel's DecoratedWindow title bar: 40 dp, a project-colour gradient from x = -100 to 400 dp,
 /// a dropdown on the left, the title centred on the whole window, icon buttons on the right.
-fn title_bar(s: &App, scale: f32) -> El {
-    let b = bar(s.mode);
+fn title_bar(s: &App, t: &Theme, scale: f32) -> El {
+    let tb = &t.title_bar;
+    let (c, m, d) = (&tb.colors, &tb.metrics, &tb.dropdown_style);
+    // Icons on a dark title bar use their dark variants.
+    let dark_icons = c.background.luminance() < 0.5;
     let drop_f = s.ix.flags("tb_view", true);
     let dropdown = interactive::<App>(row().key("tb_view").role("button").label("Components").focusable(true).no_focus_ring()
-        .h(30.0).pl(10.0).radius(6.0).gap(4.0).center_y()
-        .child(icon(s, "expui/toolwindows/palette.svg", b.dark, 20.0, scale))
-        .child(text("Components").font(BODY).color(b.content).offset(0.0, BASELINE_SHIM))
-        .child(row().size(20.0, 24.0).center().child(icon(s, "expui/general/chevronDown.svg", b.dark, 16.0, scale))), "tb_view", true);
-    let dropdown = if drop_f.hovered || drop_f.pressed { dropdown.fill(b.drop_hover) } else { dropdown };
+        .h(d.metrics.min_size.height).pl(d.metrics.content_padding.start).radius(d.metrics.corner_size).gap(4.0).center_y()
+        .child(icon(s, "expui/toolwindows/palette.svg", dark_icons, 20.0, scale))
+        .child(text("Components").font(t.body()).color(d.colors.content).offset(0.0, BASELINE_SHIM))
+        .child(row().size(d.metrics.arrow_min_size.width, d.metrics.arrow_min_size.height).center()
+            .child(icon(s, d.icons.chevron_down.new_ui_path, dark_icons, 16.0, scale))), "tb_view", true);
+    let dropdown = if drop_f.pressed { dropdown.fill(d.colors.background_pressed) }
+        else if drop_f.hovered { dropdown.fill(d.colors.background_hovered) } else { dropdown };
     let theme_f = s.ix.flags("tb_theme", true);
     let next = match s.mode { Mode::Light => "Light with light header", Mode::LightHeader => "Dark", Mode::Dark => "Light" };
     let mut theme = row().key("tb_theme").role("button").label(next).focusable(true).no_focus_ring()
         .size(30.0, 30.0).radius(4.0).center()
-        .child(icon(s, if s.mode == Mode::Dark { "expui/meetNewUi/darkTheme.svg" } else { "expui/meetNewUi/lightTheme.svg" }, b.dark, 20.0, scale))
+        .child(icon(s, if s.mode == Mode::Dark { "expui/meetNewUi/darkTheme.svg" } else { "expui/meetNewUi/lightTheme.svg" }, dark_icons, 20.0, scale))
         .on_press_tx(|s: &mut App, tx| { tx.instant(); s.mode = match s.mode { Mode::Light => Mode::LightHeader, Mode::LightHeader => Mode::Dark, Mode::Dark => Mode::Light } });
-    if theme_f.pressed { theme = theme.fill(b.pressed) } else if theme_f.hovered { theme = theme.fill(b.hover) }
+    // Jewel's title bar icon button style (its hovered and pressed colours are swapped; see
+    // docs/JEWEL_FINDINGS.md). Ruwel follows Jewel.
+    let ib = &tb.icon_button_style.colors;
+    let theme_bg = if theme_f.pressed { ib.background_pressed } else if theme_f.hovered { ib.background_hovered } else { ib.background };
+    if let Some(bg) = theme_bg { theme = theme.fill(bg) }
     let theme = interactive::<App>(theme, "tb_theme", true);
-    row().h(40.0).w_full().fill(b.bg).window_drag().center_y().pl(LEFT_INSET).pr(5.0)
+    let h = m.height;
+    row().h(h).w_full().fill(c.background).window_drag().center_y().pl(LEFT_INSET).pr(5.0)
         // Gradient layer and centred title sit behind the controls and take no input.
-        .child(el().absolute(-100.0, 0.0).w(500.0).h(40.0).inert()
-            .linear_gradient(std::f32::consts::FRAC_PI_2, [(0.0, b.bg), (0.5, b.project), (1.0, b.bg)]))
-        .child(row().absolute(0.0, 0.0).w_full().h(40.0).center().inert()
-            .child(text("Ruwel showcase").font(BODY).color(b.content).offset(0.0, BASELINE_SHIM)))
+        .child(el().absolute(m.gradient_start_x, 0.0).w(m.gradient_end_x - m.gradient_start_x).h(h).inert()
+            .linear_gradient(std::f32::consts::FRAC_PI_2, [(0.0, c.background), (0.5, project_color(s.mode)), (1.0, c.background)]))
+        .child(row().absolute(0.0, 0.0).w_full().h(h).center().inert()
+            .child(text("Ruwel showcase").font(t.body()).color(c.content).offset(0.0, BASELINE_SHIM)))
         .child(dropdown)
         .child(el().grow(1.0))
-        .child(row().size(40.0, 40.0).center().child(theme))
+        .child(row().size(h, h).center().child(theme))
 }
 
 fn view(s: &App, cx: &mut Cx<App>) -> El {
-    let t = Theme { dark: s.mode == Mode::Dark };
-    let divider = if t.dark { t.gray(1) } else { t.gray(12) };
+    let t = &theme(s.mode);
+    let panel = t.global_colors.panel_background;
     let scale = cx.env().scale;
-    let title_bar = col().w_full().child(title_bar(s, scale)).child(el().h(1.0).w_full().fill(bar(s.mode).border));
-    let nav = col().w(180.0).h_full().padding(8.0).gap(2.0).fill(t.panel())
+    let title_bar = col().w_full().child(title_bar(s, t, scale)).child(el().h(1.0).w_full().fill(t.title_bar.colors.border));
+    let nav = col().w(180.0).h_full().padding(8.0).gap(2.0).fill(panel)
         .children((0..SECTIONS.len()).map(|i| nav_item(s, t, i)));
-    let content = col().grow(1.0).h_full().padding(24.0).gap(24.0).fill(t.panel())
-        .child(text(SECTIONS[s.section]).font(H1).color(t.text()))
+    let content = col().grow(1.0).h_full().padding(24.0).gap(24.0).fill(panel)
+        .child(text(SECTIONS[s.section]).font(H1).color(t.content_color))
         .child(demo(s, t, cx.env().scale));
     // Compose keeps focus when a press lands on nothing focusable; the root opts in (see the fixture).
-    col().w_full().h_full().fill(t.panel()).on_press(|_: &mut App| {}).preserve_focus_on_press(true)
+    col().w_full().h_full().fill(panel).on_press(|_: &mut App| {}).preserve_focus_on_press(true)
         .child(title_bar)
         .child(row().grow(1.0).w_full().min_h(0.0)
             .child(nav)
-            .child(el().w(1.0).h_full().fill(divider))
+            .child(el().w(1.0).h_full().fill(t.global_colors.borders.normal))
             .child(content))
 }
 
