@@ -4,6 +4,10 @@ version = "0.0.1"
 edition = "2024"
 publish = false
 
+[lib]
+name = "ruwel"
+path = "src/lib.rs"
+
 [workspace]
 
 [dependencies]
@@ -17,3 +21,7 @@ serde_json = "1"
 [[bin]]
 name = "parity"
 path = "src/bin/parity.rs"
+
+[[bin]]
+name = "showcase"
+path = "src/bin/showcase.rs"

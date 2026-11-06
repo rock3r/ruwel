@@ -12,6 +12,21 @@ Jewel is always the oracle. The harness compares Rune with Jewel in three ways:
 | Behaviour: clicks and focus after every step of a shared scenario | Compose test input | Rune `Runtime` (pointer, Tab, keys) |
 | Pixels: per control, chrome strict and text budgeted | A real Jewel window on screen, captured twice | Rune headless `--snap`, driven by the same scenario |
 
+## Showcase
+
+`rune-intui/src/bin/showcase.rs` is a small app in the style of Jewel's standalone sample. It shows
+buttons, checkboxes, radio buttons, links and text fields, in the light and dark Int UI themes. The
+components live in the `ruwel` library (`rune-intui/src/ruwel/`) and take their metrics and colours
+from Jewel's Int UI styling.
+
+```sh
+cd rune-intui && cargo run --bin showcase                          # open the window
+cargo run --bin showcase -- --snap out.png --scene radios-dark --scale 2   # render one section headless
+```
+
+![Checkboxes, light](docs/img/showcase-checkboxes-light.png)
+![Checkboxes, dark](docs/img/showcase-checkboxes-dark.png)
+
 ## Requirements
 
 - macOS with a display. The pixel goldens come from real on-screen windows. The terminal that runs
@@ -36,7 +51,8 @@ Results go to `out/`: `report.json` holds every check, and `diff_*.png` are per-
 ## Layout
 
 ```
-rune-intui/                  the Rune port, the scenario runner (src/tests.rs) and the comparator (src/bin/parity.rs)
+rune-intui/                  the ruwel component library (src/ruwel), the parity fixture (src/main.rs),
+                             the scenario runner (src/tests.rs), the comparator and the showcase (src/bin)
 jewel-oracle/                Jewel 0.42 oracle: renders, semantics, behaviour, and the on-screen oracle (src/main/kotlin/ring)
 scenarios/*.json             shared scenarios, read by both runners
 scenarios/to_rune_script.py  turns a scenario into a Rune headless script

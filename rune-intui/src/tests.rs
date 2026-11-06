@@ -19,7 +19,7 @@ fn point(rt: &Runtime<State>, step: &Value) -> (f32, f32) {
 fn observe(rt: &Runtime<State>) -> Value {
     let focused = rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key);
     json!({"clicks_ok": rt.state.clicks_ok, "clicks_cancel": rt.state.clicks_cancel, "focused": focused,
-           "pressed": rt.state.pressed, "hovered": rt.state.hovered})
+           "pressed": rt.state.ix.pressed, "hovered": rt.state.ix.hovered})
 }
 
 pub fn run(sc: &Value) -> Vec<Value> {
@@ -67,10 +67,10 @@ fn a_real_press_drives_the_pressed_style_and_focus() {
     rt.frame(0.0);
     let (x, y) = rt.find("ok").unwrap();
     rt.pointer_move(x, y); rt.pointer_down(x, y); settle(&mut rt);
-    assert_eq!(rt.state.pressed, Some("ok"), "pointer held inside: pressed");
-    assert_eq!(rt.state.focused, Some("ok"), "a press focuses the button, as in Jewel");
+    assert_eq!(rt.state.ix.pressed, Some("ok"), "pointer held inside: pressed");
+    assert_eq!(rt.state.ix.focused, Some("ok"), "a press focuses the button, as in Jewel");
     rt.pointer_move(2.0, 2.0); settle(&mut rt);
-    assert_eq!(rt.state.pressed, None, "dragging out cancels the press");
+    assert_eq!(rt.state.ix.pressed, None, "dragging out cancels the press");
     rt.pointer_up(2.0, 2.0); settle(&mut rt);
     assert_eq!(rt.state.clicks_ok, 0, "release outside does not click");
 }
