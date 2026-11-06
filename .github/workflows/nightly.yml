@@ -169,7 +169,7 @@ jobs:
       - name: Tests for the CI scripts
         run: |
           set +e
-          python3 -m unittest discover -s ci 2>&1 | tee out-ci-tests.log; s=${PIPESTATUS[0]}
+          { python3 -m unittest discover -s ci && python3 -m unittest discover -s tools; } 2>&1 | tee out-ci-tests.log; s=${PIPESTATUS[0]}
           echo "step=ci-script-tests status=$s" >> nightly-status.txt
 
       # The oracle's own tests run headless (Skia software rendering); no display needed.

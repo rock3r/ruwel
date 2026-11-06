@@ -37,6 +37,8 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.jetbrains.jewel.foundation.LocalDisabledAppearanceValues
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.intui.standalone.Inter
@@ -335,7 +337,15 @@ fun writeStylingFiles(outDir: File): List<File> {
     }
 }
 
+/** The provenance record of the styling dump, next to the headless oracle's own in the same directory. */
+const val STYLING_PROVENANCE = "styling.provenance.json"
+
 fun main(args: Array<String>) {
     val outDir = File(args.firstOrNull() ?: "out/jewel")
-    for (file in writeStylingFiles(outDir)) println("wrote ${file.path}")
+    // Written last, so a dump that fails part way leaves no record and --skip-jewel refuses to reuse it.
+    File(outDir, STYLING_PROVENANCE).delete()
+    val files = writeStylingFiles(outDir)
+    for (file in files) println("wrote ${file.path}")
+    oracle.writeProvenance(outDir, File(oracle.repoRoot(), "scenarios"), "styling", null, "no pixels: values only", emptyList(),
+        buildJsonObject { put("api", "none: values only") }, outputs = files, fileName = STYLING_PROVENANCE)
 }

@@ -39,6 +39,38 @@ class NightlySummaryTest(unittest.TestCase):
         self.assertIn("| build | pass |", s)
         self.assertIn("| parity-harness | FAIL (exit 1) |", s)
 
+    def test_provenance_line(self):
+        (self.dir / "report.json").write_text(json.dumps({"provenance": {
+            "jewel": {"versions": {"jewel": "0.42.0-263.7307.200", "compose": "1.12.1"},
+                      "git": {"commit": "0123456789abcdef", "dirty": False},
+                      "jdk": {"version": "25.0.1+8"}, "os": {"name": "Mac OS X", "version": "15.1"}},
+            "jewel_screen": {"renderer": {"api": "METAL"}, "display": {"scale": 2.0}},
+            "rune": {"rune": {"revision": "781e2b6aaaa", "patch_applied": True},
+                     "git": {"commit": "fedcba9876", "dirty": True},
+                     "gpu": {"name": "Apple M2 Max", "backend": "Metal"}, "display": {"scale": 2.0}},
+        }}))
+        self.assertIn(
+            "Provenance: Jewel 0.42.0-263.7307.200, Compose 1.12.1 (oracle 0123456, JDK 25.0.1+8, Mac OS X 15.1,"
+            " on screen METAL at 2.0x) vs Rune 781e2b6 with patch (Ruwel fedcba9+dirty, Apple M2 Max Metal, 2.0x).",
+            run(self.dir))
+
+    def test_provenance_line_without_on_screen_record_or_gpu(self):
+        (self.dir / "report.json").write_text(json.dumps({"provenance": {
+            "jewel": {"versions": {"jewel": "0.42", "compose": "1.12"}, "git": {"commit": "abcdef0123", "dirty": True},
+                      "jdk": {"version": "25"}, "os": {"name": "Linux", "version": "6.1"}},
+            "jewel_screen": None,
+            "rune": {"rune": {"revision": "781e2b6", "patch_applied": None}, "git": {"commit": "1234567"}, "gpu": None,
+                     "display": {"scale": 2.0}},
+        }}))
+        self.assertIn(
+            "Provenance: Jewel 0.42, Compose 1.12 (oracle abcdef0+dirty, JDK 25, Linux 6.1, no on-screen record)"
+            " vs Rune 781e2b6 (Ruwel 1234567, GPU unknown, 2.0x).",
+            run(self.dir))
+
+    def test_provenance_not_recorded(self):
+        (self.dir / "report.json").write_text(json.dumps({"tree": []}))
+        self.assertIn("Provenance: not recorded.", run(self.dir))
+
     def test_missing_report_is_not_a_pass(self):
         self.assertIn("no report.json", run(self.dir))
 

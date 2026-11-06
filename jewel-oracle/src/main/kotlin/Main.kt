@@ -57,7 +57,10 @@ fun main(args: Array<String>) {
     val only = args.drop(2)
     require(only.all { n -> FIXTURES.any { it.name == n } }) { "unknown fixture in $only" }
     require(FIXTURES.map { it.name }.toSet().size == FIXTURES.size) { "a fixture name is registered twice" }
-    for (fixture in FIXTURES.filter { only.isEmpty() || it.name in only }) {
+    // Written last, so a run that fails part way leaves no record and --skip-jewel refuses to reuse it.
+    File(outRoot, "provenance.json").delete()
+    val fixtures = FIXTURES.filter { only.isEmpty() || it.name in only }
+    for (fixture in fixtures) {
         val out = File(outRoot, fixture.name).apply { mkdirs() }
         require(fixture.scenes.any { it.name == "normal" }) { "fixture ${fixture.name} needs a \"normal\" scene: the tree is dumped from it" }
         for (scene in fixture.scenes) {
@@ -85,6 +88,8 @@ fun main(args: Array<String>) {
             File(out, "steps_$name.json").writeText(Json { prettyPrint = true }.encodeToString(JsonElement.serializer(), observations))
         }
     }
+    writeProvenance(outRoot, scenarioRoot, "headless", SCALE.toDouble(), "Compose test density", fixtures.map { it.name },
+        buildJsonObject { put("api", "SOFTWARE"); put("info", "Skia CPU raster in runSkikoComposeUiTest, no GPU") })
     println("wrote ${outRoot.absolutePath}")
 }
 

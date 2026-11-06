@@ -34,6 +34,8 @@ import kotlinx.serialization.json.*
 import fixtures.FIXTURES
 import fixtures.Fixture
 import oracle.scenarioFiles
+import oracle.requireCurrentHeadlessRun
+import oracle.writeProvenance
 
 private class Synthetic(private val root: java.awt.Container) {
     var x = 0; var y = 0
@@ -83,6 +85,22 @@ private fun centres(tree: JsonObject, into: MutableMap<String, Pair<Int, Int>> =
     return into
 }
 
+/**
+ * The renderer of a window: Compose's render API, plus Skiko's description of the GPU and backend
+ * when the window's Skia layer offers one (`getRenderInfo`, read reflectively: it is not public API).
+ */
+private fun rendererOf(window: androidx.compose.ui.awt.ComposeWindow): JsonObject {
+    fun find(c: Component): String? {
+        c.javaClass.methods.firstOrNull { it.name == "getRenderInfo" && it.parameterCount == 0 }
+            ?.let { m -> runCatching { m.invoke(c)?.toString() }.getOrNull()?.let { return it } }
+        return (c as? java.awt.Container)?.components?.firstNotNullOfOrNull(::find)
+    }
+    return buildJsonObject {
+        put("api", window.renderApi.toString())
+        put("info", find(window)?.lines()?.filter { it.isNotBlank() }?.joinToString("; ") { it.trim() })
+    }
+}
+
 /** One window: a scenario (or a forced-state scene as a one-step scenario) of one fixture. */
 private class Run(val fixture: Fixture, val keys: Map<String, Pair<Int, Int>>, val scenario: JsonObject)
 
@@ -90,6 +108,9 @@ fun main(args: Array<String>) {
     val outRoot = File(args[0])
     val scenarioRoot = File(args[1])
     val jewelOut = File(args[2])
+    requireCurrentHeadlessRun(jewelOut, scenarioRoot)
+    // The semantics trees the control positions come from, recorded so the check sees later changes.
+    val consumed = oracle.consumedFiles(outRoot, FIXTURES.map { File(jewelOut, "${it.name}/normal.tree.json") })
     val scenarios = FIXTURES.flatMap { fixture ->
         val keys = centres(Json.parseToJsonElement(File(jewelOut, "${fixture.name}/normal.tree.json").readText()).jsonObject)
         File(outRoot, fixture.name).mkdirs()
@@ -103,9 +124,17 @@ fun main(args: Array<String>) {
                 Json.parseToJsonElement("""{"steps":[{$step,"snap":"${scene.name}"}]}""").jsonObject
             }).map { Run(fixture, keys, it) }
     }
+    // Written when the last window closes, so a capture that fails part way leaves no record.
+    File(outRoot, "provenance.json").delete()
+    var renderer: JsonObject? = null
+    var scale: Double? = null
     application {
         var index by remember { mutableStateOf(0) }
-        if (index >= scenarios.size) { exitApplication(); return@application }
+        if (index >= scenarios.size) {
+            writeProvenance(outRoot, scenarioRoot, "on_screen", scale, "screen transform of the oracle window",
+                FIXTURES.map { it.name }, renderer ?: buildJsonObject { put("api", "none: no frame was captured") }, consumed)
+            exitApplication(); return@application
+        }
         key(index) {
             // Open away from the real cursor, so real OS mouse events can't mix with synthetic ones.
             val pos = remember {
@@ -152,6 +181,10 @@ fun main(args: Array<String>) {
                             if (api != expected || img.width != w * 2 || img.height != h * 2) {
                                 System.err.println("bad golden $snap: renderApi=$api (want $expected), ${img.width}x${img.height} (want ${w * 2}x${h * 2})")
                                 kotlin.system.exitProcess(2)
+                            }
+                            if (renderer == null) {
+                                renderer = rendererOf(window)
+                                scale = window.graphicsConfiguration.defaultTransform.scaleX
                             }
                             ImageIO.write(img, "png", File(out, "$snap.png"))
                             File(out, "$snap.json").writeText(

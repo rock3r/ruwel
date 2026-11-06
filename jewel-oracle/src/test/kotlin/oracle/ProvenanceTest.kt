@@ -1,0 +1,104 @@
+package oracle
+
+import java.io.File
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.*
+
+class ProvenanceTest {
+    private val root = repoRoot()
+
+    /** `./run_parity.sh --skip-jewel` checks the oracle's record with tools/provenance.py: both must hash alike. */
+    @Test
+    fun theOracleHashesItsInputsAsToolsProvenancePyDoes() {
+        val p = ProcessBuilder("python3", File(root, "tools/provenance.py").path, "hash", "--files", "--root", root.path)
+            .redirectErrorStream(true).start()
+        val lines = p.inputStream.bufferedReader().readLines()
+        assertEquals(0, p.waitFor(), lines.joinToString("\n"))
+        val inputs = oracleInputs(root)
+        assertEquals(inputs.map { (path, h) -> "$h  $path" } + combinedHash(inputs), lines)
+        assertTrue(inputs.keys.any { it.startsWith("scenarios/") && it.endsWith(".json") }, "scenarios are inputs")
+        assertTrue("jewel-oracle/src/main/kotlin/Main.kt" in inputs, "oracle sources are inputs")
+    }
+
+    @Test
+    fun aChangedScenarioChangesTheHash() {
+        val dir = Files.createTempDirectory("prov").toFile()
+        File(dir, "scenarios/buttons").mkdirs()
+        File(dir, "scenarios/buttons/a.json").writeText("{}")
+        File(dir, "scenarios/to_rune_script.py").writeText("# not an oracle input")
+        File(dir, "scenarios/buttons/.DS_Store").writeText("hidden")
+        val before = oracleInputs(dir)
+        assertEquals(listOf("scenarios/buttons/a.json"), before.keys.toList())
+        File(dir, "scenarios/buttons/a.json").writeText("{\"steps\":[]}")
+        assertNotEquals(combinedHash(before), combinedHash(oracleInputs(dir)))
+    }
+
+    @Test
+    fun theScenarioDirectoryTheRunReadIsHashedUnderScenarios() {
+        val other = Files.createTempDirectory("scenarios").toFile()
+        File(root, "scenarios").copyRecursively(other)
+        val edited = File(other, "buttons").listFiles { f -> f.extension == "json" }!!.minBy { it.name }
+        edited.appendText("\n")
+        val canonical = oracleInputs(root)
+        val used = oracleInputs(root, other)
+        assertEquals(canonical.keys, used.keys)
+        assertEquals(setOf("scenarios/buttons/${edited.name}"), canonical.keys.filter { canonical[it] != used[it] }.toSet())
+    }
+
+    @Test
+    fun theOnScreenOracleRefusesStaleOrMissingHeadlessOutputs() {
+        val jewelOut = Files.createTempDirectory("jewel").toFile()
+        assertFailsWith<IllegalArgumentException> { requireCurrentHeadlessRun(jewelOut, File(root, "scenarios")) }
+        writeProvenance(jewelOut, File(root, "scenarios"), "headless", 2.0, "test", listOf("buttons"), buildJsonObject { put("api", "SOFTWARE") })
+        requireCurrentHeadlessRun(jewelOut, File(root, "scenarios"))
+        // The same headless outputs, against scenarios edited since that run.
+        val edited = Files.createTempDirectory("scenarios").toFile()
+        File(root, "scenarios").copyRecursively(edited)
+        File(edited, "buttons").listFiles { f -> f.extension == "json" }!!.first().appendText("\n")
+        val e = assertFailsWith<IllegalArgumentException> { requireCurrentHeadlessRun(jewelOut, edited) }
+        assertTrue("stale" in e.message!!, e.message)
+    }
+
+    @Test
+    fun theStylingDumpWritesItsOwnRecordAndPinsItsFiles() {
+        val dir = Files.createTempDirectory("styling").toFile()
+        styling.main(arrayOf(dir.path))
+        val rec = Json.parseToJsonElement(File(dir, styling.STYLING_PROVENANCE).readText()).jsonObject
+        assertEquals("styling", rec["kind"]!!.jsonPrimitive.content)
+        assertEquals(combinedHash(oracleInputs(root)), rec["inputs_sha256"]!!.jsonPrimitive.content)
+        val outputs = rec["outputs"]!!.jsonObject
+        assertEquals(styling.StylingVariant.entries.map { it.fileName }.sorted(), outputs.keys.toList())
+        for ((name, h) in outputs) assertEquals(sha256(File(dir, name).readBytes()), h.jsonPrimitive.content)
+        assertTrue(!File(dir, "provenance.json").exists(), "the oracle run's record is not the styling dump's")
+    }
+
+    @Test
+    fun consumedPathsAreRelativeToTheParentOfTheOutputDirectory() {
+        val base = Files.createTempDirectory("consumed").toFile()
+        val sibling = File(base, "out/jewel/buttons/normal.tree.json").apply { parentFile.mkdirs(); writeText("{}") }
+        val elsewhere = File(base, "reference/jewel/buttons/normal.tree.json").apply { parentFile.mkdirs(); writeText("{}") }
+        val consumed = consumedFiles(File(base, "out/jewel_screen_a"), listOf(sibling, elsewhere))
+        assertEquals(listOf("jewel/buttons/normal.tree.json", "../reference/jewel/buttons/normal.tree.json"), consumed.keys.toList())
+        assertEquals(sha256("{}".toByteArray()), consumed.values.first())
+    }
+
+    @Test
+    fun writesTheRecord() {
+        val dir = Files.createTempDirectory("prov").toFile()
+        writeProvenance(dir, File(root, "scenarios"), "headless", 2.0, "test", listOf("buttons"), buildJsonObject { put("api", "SOFTWARE") })
+        val rec = Json.parseToJsonElement(File(dir, "provenance.json").readText()).jsonObject
+        val versions = rec["versions"]!!.jsonObject
+        val declared = Regex("jewel-int-ui-standalone:([^\"]+)").find(File(root, "jewel-oracle/build.gradle.kts").readText())!!.groupValues[1]
+        assertEquals(declared, versions["jewel"]!!.jsonPrimitive.content)
+        assertTrue(versions["compose"]!!.jsonPrimitive.content.isNotEmpty())
+        assertEquals(combinedHash(oracleInputs(root)), rec["inputs_sha256"]!!.jsonPrimitive.content)
+        assertEquals(2.0, rec["display"]!!.jsonObject["scale"]!!.jsonPrimitive.double)
+        assertTrue(rec["fonts"]!!.jsonObject.keys.any { it.endsWith("fonts/inter/Inter-Regular.ttf") }, "Jewel's Inter is hashed")
+        for (k in listOf("time", "git", "jdk", "os", "renderer", "fixtures", "scenario_root", "consumed")) assertTrue(k in rec, "has $k")
+    }
+}

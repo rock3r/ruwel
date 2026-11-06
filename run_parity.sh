@@ -1,6 +1,9 @@
 #!/bin/sh
 # Regenerates both sides and compares them; exits non-zero on any failed check.
 # Usage: ./run_parity.sh [--skip-jewel]
+# --skip-jewel reuses out/jewel (oracle run and styling dump) and out/jewel_screen. It prints their
+# provenance and fails if the oracle sources or scenarios changed since the runs that made them
+# (tools/provenance.py check).
 set -eu
 H=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$H/out/jewel" "$H/out/rune"
@@ -8,7 +11,14 @@ mkdir -p "$H/out/jewel" "$H/out/rune"
 if [ -z "${JAVA_HOME:-}" ]; then
   JAVA_HOME=$(ls -d "$HOME"/.gradle/jdks/*/jdk-*/Contents/Home 2>/dev/null | head -1); export JAVA_HOME
 fi
-if [ "${1:-}" != "--skip-jewel" ]; then
+if [ "${1:-}" = "--skip-jewel" ]; then
+  stale=0
+  for r in jewel/provenance.json jewel/styling.provenance.json jewel_screen/provenance.json; do
+    python3 "$H/tools/provenance.py" check "$H/out/$r" || stale=1
+  done
+  [ $stale -eq 0 ] || exit 1
+else
+  # Each oracle run also writes provenance.json next to its outputs.
   (cd "$H/jewel-oracle" && ./gradlew -q run --args="$H/out/jewel $H/scenarios")
   # Jewel's styling values, which the comparator checks Ruwel's theme tokens against.
   (cd "$H/jewel-oracle" && ./gradlew -q dumpStyling -PoutDir="$H/out/jewel")
@@ -36,6 +46,7 @@ for fx in $($B --list-fixtures); do
     done
   done
 done
+python3 "$H/tools/provenance.py" rune --out "$H/out/rune/provenance.json" --bin "$B" --scale 2
 # Per-step observations through Rune's Runtime (pointer hit-testing, Tab traversal, key routing).
 cargo test -q
 if cargo run -q --bin parity > "$H/out/parity.log"; then status=0; else status=$?; fi

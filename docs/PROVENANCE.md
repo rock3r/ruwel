@@ -1,0 +1,147 @@
+# Provenance of parity runs
+
+Every run that writes parity outputs also writes a `provenance.json` next to them. The record says
+which sources, which versions and which machine made the outputs. With it, `./run_parity.sh
+--skip-jewel` can refuse to reuse Jewel outputs that no longer match the oracle sources, and the
+report says what was compared with what.
+
+```mermaid
+flowchart LR
+  subgraph full["./run_parity.sh"]
+    G["Gradle run<br/>(headless oracle)"] --> PJ["out/jewel/provenance.json"]
+    C["capture_goldens.sh<br/>(on-screen oracle)"] --> PS["out/jewel_screen/provenance.json"]
+  end
+  subgraph skip["./run_parity.sh --skip-jewel"]
+    K["tools/provenance.py check<br/>prints both records, hashes the inputs again"]
+  end
+  PJ --> K
+  PS --> K
+  R["Rune renders"] --> PR["out/rune/provenance.json<br/>(tools/provenance.py rune)"]
+  PJ & PS & PR --> P["parity comparator"] --> RJ["report.json: provenance"] --> N["ci/nightly_summary.py<br/>one line"]
+```
+
+## Where the records come from
+
+| Record | Written by | When |
+| --- | --- | --- |
+| `out/jewel/provenance.json` | `jewel-oracle/src/main/kotlin/Provenance.kt`, called by `Main.kt` | at the end of the Gradle `run` (the headless oracle) |
+| `out/jewel/styling.provenance.json` | `styling/StylingDump.kt`, the `dumpStyling` task | after the styling dump; it also pins the `styling_*.json` files it wrote (`outputs`) |
+| `out/jewel_screen/provenance.json` | the same code, called by `ring/OnScreenOracle.kt` | when the last on-screen window closes; `capture_goldens.sh` keeps the record of the first of its two captures |
+| `out/rune/provenance.json` | `tools/provenance.py rune`, called by `run_parity.sh` | after the Rune renders |
+
+An oracle run deletes its old record first and writes the new one last. A run that fails part way
+therefore leaves no record, and `--skip-jewel` refuses to reuse its outputs.
+
+## What a Jewel record holds
+
+| Field | Content |
+| --- | --- |
+| `kind` | `headless` (the Compose test runner) or `on_screen` (real windows) |
+| `time` | when the run finished, in UTC |
+| `fixtures` | the fixtures the run wrote |
+| `scenario_root` | the scenario directory the run read |
+| `consumed` | other oracle outputs the run read, with their sha256: for the on-screen oracle, the headless `normal.tree.json` files it takes control positions from |
+| `outputs` | files the run wrote that the check pins, with their sha256: for the styling dump, its `styling_*.json` files |
+| `versions` | Jewel, Compose (`ui-desktop`), Skiko and the Kotlin standard library, read from the jars on the oracle's classpath |
+| `git` | the repository commit, and `dirty`: whether the oracle sources or scenarios had uncommitted changes |
+| `inputs`, `inputs_sha256` | the sha256 of every oracle input, and one hash over all of them (see below) |
+| `jdk`, `os` | JDK version, vendor and VM; OS name, version and architecture |
+| `display` | the scale the pixels were made at, and where that number comes from |
+| `renderer` | `api`: `SOFTWARE` for the headless runner, Compose's render API (`METAL` on macOS) for the on-screen oracle; `info`: Skiko's description of the GPU and backend, when the window offers one |
+| `fonts` | the sha256 of every font file in the jars on the classpath, Jewel's Inter and JetBrains Mono (`fonts/inter/`, `fonts/jetbrains-mono/`) |
+
+The Rune record holds the same kind of facts: `git`, `rune.revision` (the `vendor/rune` commit),
+`rune.patch_applied` (whether `rune-on_focus_change.patch` is applied: `true`, `false` or `null` when
+unknown), `rustc`, `os`, `gpu` (the adapter Rune's headless renderer picks, from `rune-intui
+--gpu-info`; `null` without a usable GPU), `display.scale` and `fonts` (Rune's bundled fonts in
+`vendor/rune/crates/rune/assets/`).
+
+### Fields only the on-screen oracle on macOS fills
+
+The headless oracle and the Rune side run anywhere. These fields have their real value only in
+`out/jewel_screen/provenance.json`, written on macOS with a display, so only the nightly run on the
+Mac runner checks them:
+
+- `renderer.api` = `METAL` and `renderer.info` (the GPU Skiko renders on);
+- `display.scale` from the window's screen transform (2.0 on a Retina display), not from a setting;
+- `os` for the machine the goldens come from.
+
+## The oracle inputs
+
+The oracle inputs are the files that decide what the oracle writes:
+
+- `jewel-oracle/build.gradle.kts`, `jewel-oracle/settings.gradle.kts` and
+  `jewel-oracle/gradle/wrapper/gradle-wrapper.properties`;
+- every file in `jewel-oracle/src/main/`;
+- every `scenarios/**/*.json`.
+
+Hidden files (such as `.DS_Store`), the oracle's tests and `scenarios/to_rune_script.py` (Rune side
+only) are not inputs. `inputs_sha256` is the sha256 of the `sha256sum`-style lines
+`<sha256>  <path>\n`, sorted by path, so you can check it by hand.
+
+The Kotlin oracle and `tools/provenance.py` both list these files. `ORACLE_INPUTS` in the two files
+must stay the same; the oracle's test `ProvenanceTest` fails if their hashes differ.
+
+## Reusing Jewel outputs
+
+`./run_parity.sh --skip-jewel` runs `tools/provenance.py check` on the three Jewel records (oracle
+run, styling dump, on-screen oracle) before it does anything else. For each one it prints where the outputs came from, hashes the inputs again and
+compares:
+
+```
+Reusing out/jewel:
+  made 2026-11-06T12:00:00Z by the headless oracle: Jewel 0.42.0-263.7307.200, Compose 1.12.1, JDK 25.0.1
+  on Mac OS X 15.1 aarch64, scale 2.0, renderer SOFTWARE (Skia CPU raster in runSkikoComposeUiTest, no GPU)
+  oracle commit 0123456789ab, 34 font files hashed
+ERROR: the oracle sources or scenarios changed since that run, so the Jewel outputs in out/jewel are stale:
+  changed: scenarios/buttons/press_and_hover.json
+Run ./run_parity.sh without --skip-jewel to make them again.
+```
+
+The script stops with exit code 1 if a record is missing or any input was changed, added or removed.
+Commits alone do not matter: only the content of the inputs is compared.
+
+Two more cases fail the check:
+
+- **A run on other scenarios.** The oracle hashes the scenario directory it was given, under the
+  `scenarios/` names. If that directory differs from the repository's `scenarios/`, the check lists
+  the files that differ.
+- **Changed semantics trees.** The on-screen oracle clicks and hovers at control positions from
+  `out/jewel/<fixture>/normal.tree.json`. Its record hashes those trees, and the check fails if a
+  later headless run changed them. The on-screen oracle also refuses to start when the headless
+  outputs are missing or were made from other oracle sources or scenarios.
+- **A stale styling dump.** `dumpStyling` is a separate task, so rerunning only the headless oracle
+  would leave old `styling_*.json` files beside a current record. The styling dump has its own
+  record, which fails when its inputs changed; it also fails when a `styling_*.json` file it wrote
+  was changed or removed.
+- **A run with a fixture filter** (`gradlew run --args="<out> <scenarios> buttons"`). It rewrites
+  the record, but leaves the other fixtures' outputs as they were. The check fails if the output
+  directory holds a fixture directory that the record's `fixtures` does not list.
+
+To see the current hash and the file list:
+
+```sh
+python3 tools/provenance.py hash --files
+python3 tools/provenance.py check out/jewel/provenance.json
+```
+
+## In the report and the nightly summary
+
+The comparator copies the four records into `report.json` under `provenance.jewel`,
+`provenance.jewel_styling`, `provenance.jewel_screen` and `provenance.rune` (`null` when a record is
+missing).
+`ci/nightly_summary.py` prints them as one line, for example:
+
+```
+Provenance: Jewel 0.42.0-263.7307.200, Compose 1.12.1 (oracle 0123456, JDK 25.0.1, Mac OS X 15.1, on screen METAL at 2.0x) vs Rune 781e2b6 with patch (Ruwel fedcba9, Apple M2 Max Metal, 2.0x).
+```
+
+## Tests
+
+- `tools/test_provenance.py`: the check passes on unchanged inputs and fails on an edited oracle
+  source, build file or scenario, on added and removed scenarios and on a missing record. It also
+  runs the real `run_parity.sh --skip-jewel` in a copy of the repository and edits an input after a
+  run. Run it with `python3 -m unittest discover -s tools`.
+- `jewel-oracle/src/test/kotlin/oracle/ProvenanceTest.kt`: the oracle hashes its inputs exactly as
+  `tools/provenance.py` does, and writes every field (`./gradlew test`).
+- `ci/test_nightly_summary.py`: the one-line summary.

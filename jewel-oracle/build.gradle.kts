@@ -41,9 +41,13 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
     systemProperty("java.awt.headless", "true")
+    systemProperty("oracle.repoRoot", rootDir.parentFile.path)
 }
 
 application { mainClass.set("oracle.MainKt") }
+
+// Provenance.kt hashes the oracle sources and scenarios relative to the repository root.
+tasks.withType<JavaExec>().configureEach { systemProperty("oracle.repoRoot", rootDir.parentFile.path) }
 
 tasks.register<JavaExec>("ringProbe") {
     classpath = sourceSets["main"].runtimeClasspath

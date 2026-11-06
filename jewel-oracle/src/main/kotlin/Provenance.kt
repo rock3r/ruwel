@@ -1,0 +1,170 @@
+// Provenance of an oracle run: which inputs and which machine made a set of Jewel outputs.
+// Every oracle run writes <out>/provenance.json. `./run_parity.sh --skip-jewel` reads it back with
+// tools/provenance.py, which hashes the inputs by the same rules and fails if they changed.
+package oracle
+
+import java.io.File
+import java.security.MessageDigest
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import java.util.jar.JarFile
+import kotlinx.serialization.json.*
+
+/**
+ * The files that decide what the oracle writes: (path relative to the repository root, file suffix
+ * a directory keeps, or null for every file). Keep in step with ORACLE_INPUTS in tools/provenance.py.
+ */
+val ORACLE_INPUTS = listOf(
+    "jewel-oracle/build.gradle.kts" to null,
+    "jewel-oracle/settings.gradle.kts" to null,
+    "jewel-oracle/gradle/wrapper/gradle-wrapper.properties" to null,
+    "jewel-oracle/src/main" to null,
+    "scenarios" to ".json",
+)
+
+/** The repository root: set by Gradle (`oracle.repoRoot`), else the parent of the working directory. */
+fun repoRoot(): File =
+    File(System.getProperty("oracle.repoRoot") ?: File(System.getProperty("user.dir")).absoluteFile.parent).absoluteFile
+
+private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
+fun sha256(bytes: ByteArray): String = hex(MessageDigest.getInstance("SHA-256").digest(bytes))
+
+/**
+ * Relative path to sha256 of every oracle input, sorted by path. Hidden files are skipped.
+ * [scenarioRoot] is the scenario directory the run read; its files are listed under `scenarios/`,
+ * so a run on other scenarios records their content, and the check against the repository's
+ * scenarios fails where they differ.
+ */
+fun oracleInputs(root: File = repoRoot(), scenarioRoot: File = File(root, "scenarios")): Map<String, String> {
+    val out = sortedMapOf<String, String>()
+    for ((rel, suffix) in ORACLE_INPUTS) {
+        val p = if (rel == "scenarios") scenarioRoot else File(root, rel)
+        if (p.isFile) out[rel] = sha256(p.readBytes())
+        else if (p.isDirectory) p.walkTopDown()
+            .onEnter { it == p || !it.name.startsWith(".") }
+            .filter { it.isFile && !it.name.startsWith(".") && (suffix == null || it.name.endsWith(suffix)) }
+            .forEach { out["$rel/${it.relativeTo(p).invariantSeparatorsPath}"] = sha256(it.readBytes()) }
+    }
+    return out
+}
+
+/** One hash for all inputs: the sha256 of `sha256sum`-style lines, sorted by path. */
+fun combinedHash(inputs: Map<String, String>): String =
+    sha256(inputs.toSortedMap().entries.joinToString("") { (p, h) -> "$h  $p\n" }.toByteArray())
+
+private fun git(root: File, vararg args: String): String? = runCatching {
+    val p = ProcessBuilder("git", "-C", root.path, *args).redirectErrorStream(false).start()
+    val text = p.inputStream.bufferedReader().readText().trim()
+    if (p.waitFor() == 0) text else null
+}.getOrNull()
+
+/** Jars on the runtime classpath. */
+private fun classpathJars(): List<File> =
+    System.getProperty("java.class.path").split(File.pathSeparator).map(::File).filter { it.isFile && it.name.endsWith(".jar") }
+
+/**
+ * The version of an artifact on the classpath, read from Gradle's cache layout
+ * (.../<group>/<artifact>/<version>/<hash>/<artifact>-<version>.jar), else from the file name.
+ */
+private fun artifactVersion(group: String, artifact: String): String? {
+    for (jar in classpathJars()) {
+        val parts = jar.absolutePath.split(File.separator)
+        val i = parts.indexOf(group)
+        if (i >= 0 && parts.getOrNull(i + 1) == artifact) return parts.getOrNull(i + 2)
+    }
+    return classpathJars().firstNotNullOfOrNull { Regex("^${Regex.escape(artifact)}-(\\d[^/]*)\\.jar$").find(it.name)?.groupValues?.get(1) }
+}
+
+/** sha256 of every font file bundled in a classpath jar, such as Jewel's Inter (/fonts/inter/). */
+private fun fontHashes(): Map<String, String> {
+    val out = sortedMapOf<String, String>()
+    for (jar in classpathJars()) runCatching {
+        JarFile(jar).use { jf ->
+            for (e in jf.entries()) {
+                val n = e.name.lowercase()
+                if (!e.isDirectory && (n.endsWith(".ttf") || n.endsWith(".otf") || n.endsWith(".ttc"))) {
+                    out["${jar.name}!/${e.name}"] = sha256(jf.getInputStream(e).readBytes())
+                }
+            }
+        }
+    }
+    return out
+}
+
+/**
+ * Writes <out>/provenance.json. [scenarioRoot] is the scenario directory the run read; [kind] is
+ * "headless" (the test runner) or "on_screen"; [fixtures] are the fixtures the run wrote (the check
+ * refuses fixture outputs a run did not write); [scale] and [renderer] say how the pixels were made.
+ * [consumed] are other oracle outputs the run read (path relative to the parent of [out], sha256),
+ * and [outputs] are files the run wrote in [out] that the check should pin: the check fails if
+ * either changed after the run. [fileName] names the record, for a second record in the same [out].
+ */
+fun writeProvenance(out: File, scenarioRoot: File, kind: String, scale: Double?, scaleSource: String, fixtures: List<String>, renderer: JsonObject,
+                    consumed: Map<String, String> = emptyMap(), outputs: List<File> = emptyList(), fileName: String = "provenance.json") {
+    val root = repoRoot()
+    val inputs = oracleInputs(root, scenarioRoot)
+    val dirty = git(root, "status", "--porcelain", "--", *ORACLE_INPUTS.map { it.first }.toTypedArray())
+    val record = buildJsonObject {
+        put("side", "jewel")
+        put("kind", kind)
+        put("time", Instant.now().truncatedTo(ChronoUnit.SECONDS).toString())
+        putJsonArray("fixtures") { fixtures.forEach { add(it) } }
+        putJsonObject("versions") {
+            put("jewel", artifactVersion("org.jetbrains.jewel", "jewel-int-ui-standalone"))
+            put("compose", artifactVersion("org.jetbrains.compose.ui", "ui-desktop"))
+            put("skiko", artifactVersion("org.jetbrains.skiko", "skiko-awt"))
+            put("kotlin_stdlib", KotlinVersion.CURRENT.toString())
+        }
+        putJsonObject("git") {
+            put("commit", git(root, "rev-parse", "HEAD"))
+            put("dirty", dirty?.let { it.isNotEmpty() })
+        }
+        put("scenario_root", scenarioRoot.absoluteFile.normalize().path)
+        put("inputs_sha256", combinedHash(inputs))
+        putJsonObject("inputs") { inputs.forEach { (p, h) -> put(p, h) } }
+        putJsonObject("jdk") {
+            put("version", System.getProperty("java.runtime.version") ?: System.getProperty("java.version"))
+            put("vendor", System.getProperty("java.vendor"))
+            put("vm", System.getProperty("java.vm.name"))
+        }
+        putJsonObject("os") {
+            put("name", System.getProperty("os.name"))
+            put("version", System.getProperty("os.version"))
+            put("arch", System.getProperty("os.arch"))
+        }
+        putJsonObject("display") { put("scale", scale); put("source", scaleSource) }
+        put("renderer", renderer)
+        putJsonObject("fonts") { fontHashes().forEach { (p, h) -> put(p, h) } }
+        putJsonObject("consumed") { consumed.toSortedMap().forEach { (p, h) -> put(p, h) } }
+        putJsonObject("outputs") { outputs.sortedBy { it.name }.forEach { put(it.relativeTo(out).invariantSeparatorsPath, sha256(it.readBytes())) } }
+    }
+    out.mkdirs()
+    File(out, fileName).writeText(Json { prettyPrint = true }.encodeToString(JsonObject.serializer(), record) + "\n")
+}
+
+/**
+ * Fails unless [jewelOut] holds a headless run made from the current oracle inputs. The on-screen
+ * oracle takes control positions from that run's semantics trees, so stale trees would put its
+ * clicks and hovers on the wrong controls.
+ */
+fun requireCurrentHeadlessRun(jewelOut: File, scenarioRoot: File) {
+    val f = File(jewelOut, "provenance.json")
+    require(f.isFile) { "$f is missing: run the headless oracle (gradlew run) before the on-screen oracle" }
+    val stored = Json.parseToJsonElement(f.readText()).jsonObject["inputs_sha256"]?.jsonPrimitive?.contentOrNull
+    require(stored == combinedHash(oracleInputs(repoRoot(), scenarioRoot))) {
+        "the headless outputs in $jewelOut are stale: the oracle sources or scenarios changed since that run. " +
+            "Run the headless oracle (gradlew run) again before the on-screen oracle"
+    }
+}
+
+/**
+ * The `consumed` entries of a record in [out]: each file's path relative to the parent of [out]
+ * (where tools/provenance.py resolves it; it may start with `..`), with its sha256.
+ */
+fun consumedFiles(out: File, files: List<File>): Map<String, String> {
+    val parent = out.absoluteFile.normalize().parentFile
+    return files.associate { f ->
+        val file = f.absoluteFile.normalize()
+        file.relativeTo(parent).invariantSeparatorsPath to sha256(file.readBytes())
+    }
+}

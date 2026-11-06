@@ -231,12 +231,17 @@ fn main() {
         }
     }
 
+    // Which runs made the outputs compared here (tools/provenance.py, Provenance.kt); null if not recorded.
+    let provenance = |record: &str| -> Value { std::fs::read_to_string(root.join(record)).ok()
+        .and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null) };
     let themes: Vec<(&str, Theme)> = Theme::VARIANTS.iter().map(|(id, f)| (*id, f())).collect();
     let tokens = token_checks(&root, &repo, &themes, &mut ledger);
     let entries = ledger.report();
     let shims = allowed::check_shims(&allowances.shims, &shim_sources(&repo));
     let report = json!({"tree": tree, "visual": visual, "behaviour": behaviour, "tokens": tokens,
         "allowed_differences": entries, "shims": shims,
+        "provenance": {"jewel": provenance("jewel/provenance.json"), "jewel_styling": provenance("jewel/styling.provenance.json"),
+            "jewel_screen": provenance("jewel_screen/provenance.json"), "rune": provenance("rune/provenance.json")},
         "budgets": {"chrome_tol": CHROME_TOL, "chrome_budget": CHROME_BUDGET, "text_mean_budget": TEXT_MEAN_BUDGET, "bounds_tol_pt": BOUNDS_TOL_PT}});
     std::fs::write(root.join("report.json"), serde_json::to_string_pretty(&report).unwrap()).unwrap();
     let fails = report.to_string().matches("\"ok\":false").count();

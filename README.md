@@ -91,12 +91,15 @@ and dark themes use the `_dark` sibling. A missing `_dark` file is an error, as 
 ./run_parity.sh     # render both sides, compare, exit 1 on any failed check
 ```
 
-`./run_parity.sh --skip-jewel` reuses the Jewel outputs from the last full run. While the goldens are
+`./run_parity.sh --skip-jewel` reuses the Jewel outputs from the last full run. It prints which run
+made them and stops if the oracle sources or scenarios changed since then (see
+[docs/PROVENANCE.md](docs/PROVENANCE.md)). While the goldens are
 captured, small always-on-top windows open for a few seconds. Input is synthetic, so the harness
 does not move your mouse.
 
 Results go to `out/`, one directory per fixture under `out/jewel`, `out/jewel_screen` and `out/rune`:
-`report.json` holds every check, and `diff_*.png` are per-state heatmaps.
+`report.json` holds every check and the provenance of both sides, and `diff_*.png` are per-state
+heatmaps. Each of `out/jewel`, `out/jewel_screen` and `out/rune` has a `provenance.json`.
 
 ## Allowed differences
 
@@ -151,6 +154,7 @@ scenarios/to_rune_script.py  turns a scenario into a Rune headless script
 capture_goldens.sh           captures on-screen Jewel goldens twice; fails unless both captures match
 run_parity.sh                runs everything and compares
 tools/ring_ideal.py          scores focus-ring corners against the ring's exact geometry
+tools/provenance.py          checks the provenance of reused Jewel outputs; writes the Rune side's record
 rune-on_focus_change.patch   prototype of El::on_focus_change, the Rune API this port needs
 PLAN.md                      the plan, as reviewed by Astra (GPT-6 Astra, through Pioneer)
 docs/                        findings sent to Astra for co-review, and ADDING_A_COMPONENT.md

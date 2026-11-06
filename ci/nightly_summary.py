@@ -43,6 +43,43 @@ def failed_checks(report):
     return out
 
 
+def short(commit):
+    return str(commit)[:7] if commit else "?"
+
+
+def provenance_line(report):
+    """One line on which runs made the compared outputs, from report["provenance"]."""
+    p = report.get("provenance") or {}
+    jewel, screen, rune = (p.get(k) or {} for k in ("jewel", "jewel_screen", "rune"))
+    if not (jewel or screen or rune):
+        return "Provenance: not recorded."
+    if jewel or screen:
+        j = jewel or screen
+        v, git, jdk, os_ = (j.get(k) or {} for k in ("versions", "git", "jdk", "os"))
+        dirty = "+dirty" if git.get("dirty") else ""
+        jewel_part = (f"Jewel {v.get('jewel', '?')}, Compose {v.get('compose', '?')}"
+                      f" (oracle {short(git.get('commit'))}{dirty}, JDK {jdk.get('version', '?')},"
+                      f" {os_.get('name', '?')} {os_.get('version', '?')}")
+        if screen:
+            r = screen.get("renderer") or {}
+            jewel_part += f", on screen {r.get('api', '?')} at {(screen.get('display') or {}).get('scale', '?')}x"
+        else:
+            jewel_part += ", no on-screen record"
+        jewel_part += ")"
+    else:
+        jewel_part = "Jewel not recorded"
+    if rune:
+        r, git, gpu = (rune.get(k) or {} for k in ("rune", "git", "gpu"))
+        patch = {True: " with patch", False: " without patch"}.get(r.get("patch_applied"), "")
+        dirty = "+dirty" if git.get("dirty") else ""
+        gpu_s = f"{gpu.get('name', '?')} {gpu.get('backend', '')}".strip() if gpu else "GPU unknown"
+        rune_part = (f"Rune {short(r.get('revision'))}{patch} (Ruwel {short(git.get('commit'))}{dirty}, {gpu_s},"
+                     f" {(rune.get('display') or {}).get('scale', '?')}x)")
+    else:
+        rune_part = "Rune not recorded"
+    return f"Provenance: {jewel_part} vs {rune_part}."
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -62,6 +99,7 @@ def main():
         )
         fails = failed_checks(report)
         lines.append(f"Parity: {total - len(fails)} of {total} checks pass.")
+        lines += ["", provenance_line(report)]
         if fails:
             lines += ["", "Failed checks:", ""] + [f"- {f}" for f in fails[:40]]
             if len(fails) > 40:

@@ -13,7 +13,7 @@ nightly run.
 | Job | Runner | Steps |
 | --- | --- | --- |
 | `gate` | GitHub-hosted Ubuntu | Decides whether to run, as above. |
-| `linux-and-web` | GitHub-hosted Ubuntu | Tests for the CI scripts. The Jewel oracle's own tests, headless. The web build, with its size in the summary. The native Linux build and unit tests, for information only until epic #15. |
+| `linux-and-web` | GitHub-hosted Ubuntu | Tests for the CI scripts and `tools/`. The Jewel oracle's own tests, headless. The web build, with its size in the summary. The native Linux build and unit tests, for information only until epic #15. |
 | `macos-parity` | the test Mac, in a logged-in desktop session | Only `./run_parity.sh`: the parity harness against real Jewel (tree, behaviour and pixels, with on-screen goldens captured twice). It builds Ruwel and runs its unit tests as part of the harness. |
 
 The self-hosted Mac runner runs only what GitHub's runners cannot: the harness with on-screen Jewel
@@ -25,7 +25,8 @@ artefact. The last step of each job fails the job if any step failed.
 ## What a failed run leaves
 
 - **The run summary** lists every step with pass or fail, the number of parity checks that pass,
-  and each failed check (tree, pixels or behaviour) in one line.
+  each failed check (tree, pixels or behaviour) in one line, and one line on which Jewel and Rune
+  runs made the outputs (see `docs/PROVENANCE.md`).
 - **Artefacts**, kept for 30 days: `report.json`, the `diff_*.png` heatmaps, the trees, the Jewel
   and Rune renders, the on-screen goldens, and the build, harness and capture logs.
 

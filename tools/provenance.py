@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Provenance of parity runs: which inputs and which machine made a set of outputs.
+
+Usage:
+  provenance.py hash  [--root DIR]               print the hash of the oracle inputs
+  provenance.py check PROVENANCE_JSON [--root DIR]
+      Print where a set of Jewel outputs came from. Exit 1 if the record is missing, or if the
+      oracle sources or scenarios changed since that run.
+  provenance.py rune --out FILE [--bin RUNE_INTUI] [--scale S] [--root DIR]
+      Write the provenance of the Rune outputs.
+
+The oracle inputs are the files that decide what the Jewel oracle writes: its build files, its
+sources (jewel-oracle/src/main) and the scenarios (scenarios/**/*.json). The oracle writes the same
+hash into its own provenance.json (jewel-oracle/src/main/kotlin/Provenance.kt); the two must use the
+same rules, and the oracle's tests check that they agree.
+"""
+import argparse
+import datetime
+import hashlib
+import json
+import pathlib
+import platform
+import shutil
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+# (path relative to the repository root, file suffix a directory keeps; None keeps every file).
+# Keep in step with ORACLE_INPUTS in jewel-oracle/src/main/kotlin/Provenance.kt.
+ORACLE_INPUTS = [
+    ("jewel-oracle/build.gradle.kts", None),
+    ("jewel-oracle/settings.gradle.kts", None),
+    ("jewel-oracle/gradle/wrapper/gradle-wrapper.properties", None),
+    ("jewel-oracle/src/main", None),
+    ("scenarios", ".json"),
+]
+
+PATCH = "rune-on_focus_change.patch"
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 16), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def oracle_inputs(root=ROOT):
+    """{relative path: sha256} of every oracle input. Hidden files (such as .DS_Store) are skipped."""
+    root = pathlib.Path(root)
+    out = {}
+    for rel, suffix in ORACLE_INPUTS:
+        p = root / rel
+        if p.is_file():
+            out[rel] = sha256(p)
+        elif p.is_dir():
+            for f in p.rglob("*"):
+                parts = f.relative_to(root).parts
+                if not f.is_file() or any(x.startswith(".") for x in parts):
+                    continue
+                if suffix and not f.name.endswith(suffix):
+                    continue
+                out["/".join(parts)] = sha256(f)
+    return dict(sorted(out.items()))
+
+
+def combined(inputs):
+    """One hash for all inputs: the sha256 of `sha256sum`-style lines, sorted by path."""
+    return hashlib.sha256("".join(f"{h}  {p}\n" for p, h in sorted(inputs.items())).encode()).hexdigest()
+
+
+def describe(rec):
+    """Two or three lines that say which run made a set of outputs."""
+    v, jdk, os_, disp, rend, git = (rec.get(k) or {} for k in ("versions", "jdk", "os", "display", "renderer", "git"))
+    lines = [
+        f"made {rec.get('time', '?')} by the {str(rec.get('kind', '?')).replace('_', '-')} oracle: Jewel {v.get('jewel', '?')},"
+        f" Compose {v.get('compose', '?')}, JDK {jdk.get('version', '?')}",
+        f"on {os_.get('name', '?')} {os_.get('version', '?')} {os_.get('arch', '')}".rstrip()
+        + f", scale {disp.get('scale', '?')}, renderer {rend.get('api', '?')}"
+        + (f" ({rend['info']})" if rend.get("info") else ""),
+        f"oracle commit {str(git.get('commit') or '?')[:12]}{' with uncommitted changes' if git.get('dirty') else ''},"
+        f" {len(rec.get('fonts') or {})} font files hashed, fixtures: {', '.join(rec.get('fixtures') or []) or 'none'}",
+    ]
+    return lines
+
+
+def diff(stored, fresh):
+    out = []
+    for p in sorted(set(stored) | set(fresh)):
+        if p not in fresh:
+            out.append(f"removed: {p}")
+        elif p not in stored:
+            out.append(f"added:   {p}")
+        elif stored[p] != fresh[p]:
+            out.append(f"changed: {p}")
+    return out
+
+
+def check(path, root=ROOT, out=sys.stdout):
+    """Prints the provenance of a set of Jewel outputs. Returns 0 if they are still current, else 1."""
+    path = pathlib.Path(path)
+    if not path.exists():
+        print(f"{path}: no provenance record. These Jewel outputs were made before provenance was"
+              " recorded, or by hand, so nothing says which oracle sources made them.\n"
+              "Run ./run_parity.sh without --skip-jewel to make them again.", file=out)
+        return 1
+    rec = json.loads(path.read_text())
+    print(f"Reusing {path.parent} ({path.name}):", file=out)
+    for line in describe(rec):
+        print(f"  {line}", file=out)
+    # A run with a fixture filter rewrites the record but leaves other fixtures' outputs as they were.
+    # The styling dump (styling.provenance.json) writes values, not fixture directories.
+    written = set(rec.get("fixtures") or [])
+    unrecorded = [] if rec.get("kind") == "styling" else sorted(
+        d.name for d in path.parent.iterdir() if d.is_dir() and d.name not in written)
+    if unrecorded:
+        print(f"ERROR: {path.parent} holds outputs that the recorded run did not write, so nothing says"
+              f" which oracle sources made them: {', '.join(unrecorded)}. The recorded run wrote only:"
+              f" {', '.join(sorted(written)) or 'nothing'}.", file=out)
+        print("Run ./run_parity.sh without --skip-jewel to make them again.", file=out)
+        return 1
+    fresh = oracle_inputs(root)
+    stored = rec.get("inputs")
+    changes = diff(stored, fresh) if stored is not None else []
+    if changes or rec.get("inputs_sha256") != combined(fresh):
+        print(f"ERROR: the oracle sources or scenarios changed since that run, so the Jewel outputs in"
+              f" {path.parent} are stale:", file=out)
+        for c in changes or ["(the stored hash does not match; the record has no file list)"]:
+            print(f"  {c}", file=out)
+        print("Run ./run_parity.sh without --skip-jewel to make them again.", file=out)
+        return 1
+    # Other oracle outputs the run read, such as the headless semantics trees the on-screen oracle
+    # takes control positions from. Paths are relative to the parent of the output directory.
+    moved = [rel for rel, h in sorted((rec.get("consumed") or {}).items()) if not same(path.parent.parent / rel, h)]
+    if moved:
+        print(f"ERROR: the outputs in {path.parent} were made from other oracle outputs that changed or"
+              f" disappeared since: {', '.join(moved)}.", file=out)
+        print("Run ./run_parity.sh without --skip-jewel to make them again.", file=out)
+        return 1
+    # Files the run wrote and pinned in its record, such as the styling dump's styling_*.json.
+    edited = [rel for rel, h in sorted((rec.get("outputs") or {}).items()) if not same(path.parent / rel, h)]
+    if edited:
+        print(f"ERROR: outputs in {path.parent} changed or disappeared since the run that made them:"
+              f" {', '.join(edited)}.", file=out)
+        print("Run ./run_parity.sh without --skip-jewel to make them again.", file=out)
+        return 1
+    print(f"  oracle sources and scenarios unchanged since that run (sha256 {combined(fresh)[:12]})", file=out)
+    return 0
+
+
+def same(f, h):
+    return f.is_file() and sha256(f) == h
+
+
+def git(root, *args):
+    try:
+        r = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=30)
+        return r.stdout.strip() if r.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def os_info():
+    name, version = platform.system(), platform.release()
+    if name == "Darwin" and platform.mac_ver()[0]:
+        name, version = "macOS", platform.mac_ver()[0]
+    return {"name": name, "version": version, "arch": platform.machine()}
+
+
+def patch_applied(root):
+    """True if the Rune patch is applied in vendor/rune, False if it is not, None if unknown."""
+    rune, patch = root / "vendor/rune", root / PATCH
+    if not (rune / ".git").exists() or not patch.exists():
+        return None
+    if git(rune, "apply", "--reverse", "--check", str(patch)) is not None:
+        return True
+    if git(rune, "apply", "--check", str(patch)) is not None:
+        return False
+    return None
+
+
+def gpu_info(binary):
+    """The adapter Rune's headless renderer picks, from `rune-intui --gpu-info`, or None."""
+    if not binary:
+        return None
+    try:
+        r = subprocess.run([str(binary), "--gpu-info"], capture_output=True, text=True, timeout=120)
+        return json.loads(r.stdout) if r.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def rune_record(root=ROOT, binary=None, scale=2.0):
+    root = pathlib.Path(root)
+    rune = root / "vendor/rune"
+    rustc = subprocess.run(["rustc", "-V"], capture_output=True, text=True).stdout.strip() if shutil.which("rustc") else None
+    fonts = {str(f.relative_to(root)): sha256(f) for f in sorted((rune / "crates/rune/assets").glob("*.tt[fc]"))}
+    return {
+        "side": "rune",
+        "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "git": {"commit": git(root, "rev-parse", "HEAD"),
+                "dirty": bool(git(root, "status", "--porcelain", "--", "rune-intui", "scenarios", PATCH))},
+        "rune": {"revision": git(rune, "rev-parse", "HEAD"), "patch": PATCH, "patch_applied": patch_applied(root)},
+        "rustc": rustc,
+        "os": os_info(),
+        "gpu": gpu_info(binary),
+        "display": {"scale": scale, "source": "rune-intui --scale (headless)"},
+        "fonts": fonts,
+    }
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    h = sub.add_parser("hash")
+    h.add_argument("--root", default=ROOT, type=pathlib.Path)
+    h.add_argument("--files", action="store_true", help="print every input with its hash")
+    c = sub.add_parser("check")
+    c.add_argument("provenance")
+    c.add_argument("--root", default=ROOT, type=pathlib.Path)
+    r = sub.add_parser("rune")
+    r.add_argument("--out", required=True, type=pathlib.Path)
+    r.add_argument("--bin")
+    r.add_argument("--scale", type=float, default=2.0)
+    r.add_argument("--root", default=ROOT, type=pathlib.Path)
+    a = ap.parse_args(argv)
+    if a.cmd == "hash":
+        inputs = oracle_inputs(a.root)
+        if a.files:
+            for p, s in inputs.items():
+                print(f"{s}  {p}")
+        print(combined(inputs))
+        return 0
+    if a.cmd == "check":
+        return check(a.provenance, a.root)
+    a.out.parent.mkdir(parents=True, exist_ok=True)
+    a.out.write_text(json.dumps(rune_record(a.root, a.bin, a.scale), indent=2) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
