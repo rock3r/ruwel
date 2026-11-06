@@ -1,6 +1,6 @@
 //! The showcase's Icons page: how a request picks its file. Each row shows the same icon asked
 //! for in different ways, with the file it resolved to underneath.
-use super::super::{BASELINE_SHIM, Icons, Theme};
+use super::super::{BASELINE_SHIM, Icons, SvgPatcher, Theme};
 use rune::{El, col, el, row, text};
 
 struct Ask<'a> { label: &'a str, path: &'a str, size: f32, scale: f32, sized: bool }
@@ -45,4 +45,32 @@ pub fn page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
         .child(row().gap(8.0)
             .child(cell(icons, t, 200.0, Ask { label: "At this display's scale", path: bitmap, size: 16.0, scale, sized: false }))
             .child(cell(icons, t, 200.0, Ask { label: "At 1x", path: bitmap, size: 16.0, scale: 1.0, sized: false })))
+}
+
+/// One patched icon: the icon, the operation in words, and the code that builds it.
+fn patched(icons: Option<&Icons>, t: &Theme, label: &str, code: &str, patcher: &SvgPatcher, scale: f32) -> El {
+    let image = match icons { Some(i) => i.icon_patched(SETTINGS, t.is_dark, 20.0, scale, patcher), None => el().size(20.0, 20.0) };
+    row().gap(12.0).center_y()
+        .child(row().size(24.0, 24.0).center().child(image))
+        .child(col().gap(2.0)
+            .child(text(label.to_string()).font(t.body()).color(t.global_colors.text.normal).offset(0.0, BASELINE_SHIM))
+            .child(text(code.to_string()).font(t.body()).color(t.global_colors.text.info).offset(0.0, BASELINE_SHIM)))
+}
+
+const SETTINGS: &str = "expui/general/settings.svg";
+
+/// The Icon patching page: `settings.svg` through one SVG patcher per row.
+pub fn patching_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
+    let p = SvgPatcher::new;
+    col().gap(10.0)
+        .child(heading(t, "settings.svg through one patcher per row."))
+        .child(patched(icons, t, "No patch: #6C707E in light, #CED0D6 in dark", "SvgPatcher::new()", &p(), scale))
+        .child(patched(icons, t, "Recolour #6C707E only (the dark icon keeps its colour)",
+            "replace_if_matches(\"fill\", \"#6c707e\", \"#3574F0\")", &p().replace_if_matches("fill", "#6c707e", "#3574F0"), scale))
+        .child(patched(icons, t, "Recolour every fill but none",
+            "replace_unless_matches(\"fill\", \"none\", \"#DB3B4B\")", &p().replace_unless_matches("fill", "none", "#DB3B4B"), scale))
+        .child(patched(icons, t, "A colour with alpha becomes fill plus fill-opacity",
+            "replace_unless_matches(\"fill\", \"none\", \"#3574F080\")", &p().replace_unless_matches("fill", "none", "#3574F080"), scale))
+        .child(patched(icons, t, "Add a stroke where there is none",
+            "add(\"stroke\", \"#DB3B4B\").add(\"stroke-width\", \"1\")", &p().add("stroke", "#DB3B4B").add("stroke-width", "1"), scale))
 }

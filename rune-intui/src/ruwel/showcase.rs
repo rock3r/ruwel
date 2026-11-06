@@ -7,7 +7,7 @@ use rune::{App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, Tex
 
 mod icons;
 
-const SECTIONS: [&str; 6] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Text fields", "Icons"];
+const SECTIONS: [&str; 7] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Text fields", "Icons", "Icon patching"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -76,12 +76,13 @@ fn demo(s: &App, t: &Theme, scale: f32) -> El {
         4 => body
             .child(row().w(240.0).child(text_field::<App>(t, "tf_name", &s.name, "Your name", true, name_edit)))
             .child(row().w(240.0).child(text_field::<App>(t, "tf_locked", &s.locked, "", false, locked_edit))),
-        _ => body.child(icons::page(s.icons.as_ref(), t, scale)),
+        5 => body.child(icons::page(s.icons.as_ref(), t, scale)),
+        _ => body.child(icons::patching_page(s.icons.as_ref(), t, scale)),
     }
 }
 
 fn nav_item(s: &App, t: &Theme, i: usize) -> El {
-    let key = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5"][i];
+    let key = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6"][i];
     let selected = s.section == i;
     let hovered = s.ix.hovered == Some(key);
     // Jewel's list selection: blue 11 (light) / blue 2 (dark); hover: gray 12 / gray 3.
@@ -187,6 +188,7 @@ pub fn run() {
             ("fields-dark", |s| { s.section = 4; s.mode = Mode::Dark }),
             ("links-lightheader", |s| { s.section = 3; s.mode = Mode::LightHeader }),
             ("icons", |s| s.section = 5), ("icons-dark", |s| { s.section = 5; s.mode = Mode::Dark }),
+            ("patching", |s| s.section = 6), ("patching-dark", |s| { s.section = 6; s.mode = Mode::Dark }),
         ],
         setup: Some(|s, waker| s.icons = Some(Icons::new(waker))),
         ..AppSpec::new("Ruwel showcase", (720.0, 420.0), App::default, view)

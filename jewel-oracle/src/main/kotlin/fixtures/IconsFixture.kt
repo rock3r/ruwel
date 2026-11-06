@@ -8,6 +8,9 @@
 // against explicit expected files in rune-intui/tests/icons_render.rs.
 package fixtures
 
+import com.intellij.platform.icons.design.SvgPatcherDesigner
+import com.intellij.platform.icons.modifiers.IconModifier
+import com.intellij.platform.icons.modifiers.patchSvg
 import com.intellij.platform.icons.scale.factor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -24,7 +27,7 @@ import org.jetbrains.jewel.ui.component.Icon
 object IconsFixture : Fixture {
     override val name = "icons"
     override val width = 200
-    override val height = 96
+    override val height = 192
 
     override val scenes = listOf(Scene("normal"))
 
@@ -60,11 +63,39 @@ object IconsFixture : Fixture {
         }
     }
 
+    /** The patched cells, in the same order and with the same operations as the Rune fixture's PATCHED. */
+    private val patched: List<Pair<String, SvgPatcherDesigner.() -> Unit>> = listOf(
+        "replace" to { replaceIfMatches("fill", "#6c707e", "#3574F0") },
+        "unless" to { replaceUnlessMatches("fill", "none", "#DB3B4B") },
+        "alpha" to { replaceUnlessMatches("fill", "none", "#3574F080") },
+        "remove" to { remove("fill"); add("fill", "#3574F0") },
+        "add" to { add("stroke", "#DB3B4B"); add("stroke-width", "1") },
+    )
+
+    @Composable
+    private fun Patched(theme: String) {
+        Row(
+            Modifier.fillMaxWidth().height(48.dp).background(JewelTheme.globalColors.panelBackground).padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for ((cell, patch) in patched) {
+                val key = "${theme}_patch_$cell"
+                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                    Icon(contentDescription = key, modifier = Modifier.testTag(key)) {
+                        image(SETTINGS, IconsFixture::class.java.classLoader, IconModifier.patchSvg(patch))
+                    }
+                }
+            }
+        }
+    }
+
     @Composable
     override fun Content() {
         Column(Modifier.fillMaxSize()) {
             IntUiTheme(isDark = false) { Cells("light") }
             IntUiTheme(isDark = true) { Cells("dark") }
+            IntUiTheme(isDark = false) { Patched("light") }
+            IntUiTheme(isDark = true) { Patched("dark") }
         }
     }
 

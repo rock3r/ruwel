@@ -31,6 +31,56 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### SVG patcher: path filters are never applied, by Jewel or by the platform
+
+- **Status:** open, not reported upstream yet
+- **Found by:** an agent, 2026-11-07, while working on #30
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/icon/ComposeImageResourceProvider.kt` (`DefaultSvgPatcher.patch`); in the platform, `platform/icons-impl/intellij/src/com/intellij/platform/icons/impl/intellij/rendering/Convertors.kt` (`ProxySvgAttributePatcher`)
+- **Certainty:** read in source
+
+**What happens.** `SvgPatcherDesigner.filter(path) { ... }` stores its operations in
+`DefaultSvgPatcher.filteredOperations`, and no renderer reads that list. Jewel applies only
+`operations`. The platform's Swing frontend does the same, with the comment "TODO Support filtered
+operations - not possible with current IJ svg loader". So this is a gap in the platform as a whole,
+not only in Jewel. Nothing in the platform defines which elements a filter `path` selects, and no
+code or test calls `filter`.
+
+**What should happen.** Either both frontends apply filtered operations to the elements the path
+selects, with that selection documented, or the API does not offer `filter` until they do.
+
+**How we found it.** Reading every user of `filteredOperations` while writing #30's reference.
+
+**Minimal repro.** Patch any icon with `filter("svg/path") { replace("fill", "#FF0000") }`: Jewel
+and the IDE draw it unchanged.
+
+**Effect on Ruwel.** Ruwel's `SvgPatcher::filter` records the operations and does not apply them,
+like the platform (`docs/icons.md`).
+
+### SVG patcher: `set` never overwrites, because the designer records it as `add`
+
+- **Status:** open, not reported upstream yet
+- **Found by:** an agent, 2026-11-07, while working on #30
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** `platform/icons-impl/src/com/intellij/platform/icons/impl/patchers/SvgPatcherDesigner.kt`, `DefaultSvgPatcherDesigner.set`
+- **Certainty:** read in source
+
+**What happens.** `set(name, value)` adds an operation of kind `Add`, exactly as `add(name, value)`
+does. Both Jewel and the Swing frontend apply `Add` only to elements that do not have the
+attribute, so `set` cannot change a value an element already has. The `Set` operation kind, which
+both frontends apply unconditionally, is never created.
+
+**What should happen.** `set` most likely should record a `Set` operation, so that it writes the
+value whether or not the attribute is there, as its name says.
+
+**How we found it.** Reading `DefaultSvgPatcherDesigner` while writing #30's reference.
+
+**Minimal repro.** Patch `expui/general/settings.svg` with `set("fill", "#FF0000")`: nothing
+changes. The path keeps its `#6C707E` fill, and the root `<svg>` keeps its `fill="none"`.
+
+**Effect on Ruwel.** Ruwel's `SvgPatcher::set` behaves as the platform does (the same as `add`),
+documented in `docs/icons.md`. If the platform fixes it, Ruwel follows.
+
 ### New-API icons crash on dispose in a standalone app: two coroutines libraries on the classpath
 
 - **Status:** open, not reported upstream yet

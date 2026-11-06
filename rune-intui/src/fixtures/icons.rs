@@ -12,10 +12,12 @@
 //! The `reference` scene draws the expected file of every cell directly, without resolution
 //! (the explicit expected result #11 asks for where Jewel's renderer cannot be the oracle).
 //! `tests/icons_render.rs` compares the two scenes at 1x and 2x.
+//!
+//! Two more rows, light and dark, draw `settings.svg` through one SVG patcher each (see `PATCHED`).
 
 use super::Spec;
 use rune::{Cx, El, col, row};
-use ruwel::{HasIx, Icons, Ix, Theme};
+use ruwel::{HasIx, Icons, Ix, SvgPatcher, Theme};
 use serde_json::{Map, Value};
 use std::sync::Arc;
 
@@ -88,14 +90,50 @@ fn cells(s: &State, dark: bool, scale: f32) -> El {
     }))
 }
 
+/// The patched cells (#30): `settings.svg` at 16 pt with one patcher each, in a light and a dark
+/// row. Both themes' files paint the icon with a `fill` on a `<path>` (`#6C707E` light, `#CED0D6`
+/// dark) under a root `<svg fill="none">`. Jewel applies these operations, so it is the oracle.
+pub const PATCHED: [&str; 5] = ["replace", "unless", "alpha", "remove", "add"];
+
+pub fn patcher(cell: &str) -> SvgPatcher {
+    let p = SvgPatcher::new();
+    match cell {
+        // Matches only the light file's colour: the dark row stays as it is.
+        "replace" => p.replace_if_matches("fill", "#6c707e", "#3574F0"),
+        // Every fill but the root's `none`.
+        "unless" => p.replace_unless_matches("fill", "none", "#DB3B4B"),
+        // A colour with alpha: written as `fill="#3574f0" fill-opacity="0.5019608"`.
+        "alpha" => p.replace_unless_matches("fill", "none", "#3574F080"),
+        // Removes every fill, then adds one to every element that has none: the root and the path
+        // both end up blue. (Black, the default after a plain remove, would make the parity check
+        // measure anti-aliasing contrast rather than the patch.)
+        "remove" => p.remove("fill").add("fill", "#3574F0"),
+        // A stroke on the root, which the path inherits.
+        "add" => p.add("stroke", "#DB3B4B").add("stroke-width", "1"),
+        _ => unreachable!("unknown patched cell {cell}"),
+    }
+}
+
+fn patched(s: &State, dark: bool, scale: f32) -> El {
+    let theme = if dark { "dark" } else { "light" };
+    let t = if dark { Theme::dark() } else { Theme::light() };
+    row().h(48.0).w_full().fill(t.global_colors.panel_background).padding(12.0).gap(8.0).children(PATCHED.iter().map(|&cell| {
+        let key: &'static str = Box::leak(format!("{theme}_patch_{cell}").into_boxed_str());
+        let icon = s.icons.icon_patched(SETTINGS, dark, 16.0, scale, &patcher(cell));
+        row().size(24.0, 24.0).center().child(icon.key(key).role("image").label(key))
+    }))
+}
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let scale = cx.env().scale;
-    col().w_full().h_full().child(cells(s, false, scale)).child(cells(s, true, scale))
+    col().w_full().h_full()
+        .child(cells(s, false, scale)).child(cells(s, true, scale))
+        .child(patched(s, false, scale)).child(patched(s, true, scale))
 }
 
 impl Spec for State {
     const NAME: &'static str = "icons";
-    const SIZE: (f32, f32) = (200.0, 96.0);
+    const SIZE: (f32, f32) = (200.0, 192.0);
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[
         ("normal", |_| {}),
         ("reference", |s| s.reference = true),

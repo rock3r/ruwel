@@ -39,7 +39,7 @@ fn load(p: &Path) -> Img {
     Img { w: info.width, rgba: buf }
 }
 
-/// The 24 pt cell of `cell` in the light (row 0) or dark (row 1) row, in device pixels.
+/// The 24 pt cell of `cell` in a row (0 light, 1 dark, 2 light patched, 3 dark patched), in device pixels.
 fn cell(img: &Img, row: u32, cell: usize, scale: u32) -> Vec<[u8; 4]> {
     let (x0, y0) = ((12 + 32 * cell as u32) * scale, (48 * row + 12) * scale);
     let mut px = Vec::new();
@@ -86,5 +86,38 @@ fn the_size_variant_and_the_retina_bitmap_change_the_pixels() {
         let (b1, b2) = (cell(&one, row, 4, 1), cell(&two, row, 4, 2));
         let upscaled: Vec<[u8; 4]> = (0..48 * 48).map(|i| b1[(i / 48 / 2) * 24 + (i % 48) / 2]).collect();
         assert!(upscaled != b2, "row {row}: 2x draws the 1x bitmap, not resumeScaled@2x");
+    }
+}
+
+/// The patched rows (#30): light is row 2, dark is row 3; cells in the order of the fixture's PATCHED.
+const PATCHED: [&str; 5] = ["replace", "unless", "alpha", "remove", "add"];
+
+/// The colour of the cell's most saturated pixel: what a patch painted the icon with.
+fn ink_colour(px: &[[u8; 4]]) -> [u8; 3] {
+    let p = px.iter().max_by_key(|p| p[..3].iter().max().unwrap() - p[..3].iter().min().unwrap()).unwrap();
+    [p[0], p[1], p[2]]
+}
+
+#[test]
+fn patches_recolour_the_icon_and_a_condition_that_does_not_match_changes_nothing() {
+    for scale in [1, 2] {
+        let img = snap("normal", scale);
+        let (light, dark) = (cell(&img, 0, 0, scale), cell(&img, 1, 0, scale));
+        for (i, name) in PATCHED.iter().enumerate() {
+            let (pl, pd) = (cell(&img, 2, i, scale), cell(&img, 3, i, scale));
+            assert!(pl != light, "{name} at {scale}x: the light patch changes nothing");
+            // `replace` matches only the light file's #6C707E, so the dark icon is drawn as it is.
+            if *name == "replace" {
+                assert!(pd == dark, "replace at {scale}x: the dark row should be untouched");
+            } else {
+                assert!(pd != dark, "{name} at {scale}x: the dark patch changes nothing");
+            }
+        }
+        // Blue (#3574F0) from replace and remove-then-add, red (#DB3B4B) from unless.
+        let blue = |c: [u8; 3]| c[2] > 200 && c[0] < 100;
+        let red = |c: [u8; 3]| c[0] > 180 && c[2] < 120;
+        assert!(blue(ink_colour(&cell(&img, 2, 0, scale))), "replace is not blue at {scale}x");
+        assert!(red(ink_colour(&cell(&img, 2, 1, scale))), "unless is not red at {scale}x");
+        assert!(blue(ink_colour(&cell(&img, 2, 3, scale))), "remove then add is not blue at {scale}x");
     }
 }

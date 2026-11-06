@@ -59,6 +59,44 @@ Ruwel read.
 has no variant for that size, it scales the icon, as `icon` does. `icon` never uses size variants,
 so it draws what Jewel draws.
 
+## Patch an icon's colours
+
+An `SvgPatcher` rewrites attributes of an SVG icon before Ruwel draws it. Build one, then call
+`icon_patched` instead of `icon`:
+
+```rust
+let blue = SvgPatcher::new().replace_if_matches("fill", "#6C707E", "#3574F0");
+icons.icon_patched("expui/general/settings.svg", theme.is_dark, 16.0, scale, &blue)
+```
+
+A patcher is a list of operations. Ruwel applies them in order to every element of the SVG:
+
+| Operation | What it does to an element |
+| --- | --- |
+| `replace(name, value)` | Rewrites the attribute if the element has it. It never adds one, so an element that inherits the attribute keeps inheriting it. |
+| `replace_if_matches(name, expected, value)` | Rewrites it only if its value matches `expected`. |
+| `replace_unless_matches(name, expected, value)` | Rewrites it only if its value does not match `expected`. |
+| `remove(name)` | Deletes the attribute. |
+| `remove_if_matches(name, expected)`, `remove_unless_matches(name, expected)` | Delete it only if its value matches, or does not match, `expected`. |
+| `add(name, value)` | Writes the attribute if the element does not have it. |
+| `set(name, value)` | Does the same as `add`, as in the IntelliJ Platform. It does not overwrite a value. |
+
+Colour attributes such as `fill` and `stroke` compare as colours: `#fff` matches `#FFFFFF`, and
+any alpha is ignored. Other values, such as `url(#Gradient)`, must match exactly. A colour with
+alpha, such as `#3574F080`, is written as two attributes: `fill="#3574f0"` and
+`fill-opacity="0.5019608"`. `combine_with` joins two patchers; the first one's operations run
+first. Patchers apply to SVG icons only. Bitmaps are drawn as they are.
+
+`filter(path, ...)` records operations for one part of the SVG, but Ruwel does not apply them.
+The IntelliJ Platform does not apply them either, and it does not define which elements a
+filter path selects.
+
+The showcase's Icon patching page draws `settings.svg` through each kind of operation:
+
+| Light | Dark |
+| --- | --- |
+| ![The showcase's Icon patching page, light theme](img/icon-patching-light.png) | ![The showcase's Icon patching page, dark theme](img/icon-patching-dark.png) |
+
 ## Where icons come from
 
 `Icons::new` reads from two places, in this order:
@@ -74,9 +112,10 @@ To read from other places, implement `IconSource` and pass your sources to
 
 ## Caching
 
-Each request is resolved and rasterized once. Asking again with the same path, theme, size and
-scale reuses the result, even when the file is missing. A new theme, size or scale is a new
-request, so changing the theme or moving the window to another display shows the right file.
+Each request is resolved and rasterized once. Asking again with the same path, theme, size,
+scale and patcher reuses the result, even when the file is missing. A new theme, size, scale or
+patcher is a new request, so changing the theme or moving the window to another display shows
+the right file.
 
 ## Differences from Jewel
 
@@ -95,3 +134,8 @@ The `icons` parity fixture draws five requests in a light row and a dark row. It
   cells, the fixture's `reference` scene draws the file that each request should read, as
   written out from IntelliJ's rules. `rune-intui/tests/icons_render.rs` renders both scenes at 1x
   and at 2x and checks that every cell matches its expected file pixel for pixel.
+- **Patching.** Two more rows draw `settings.svg` through five patchers, in light and dark. Jewel
+  applies the same operations, so the parity run compares these cells with Jewel. The rendering
+  test also checks that each patch changes the icon, except the light-only `replace` in the dark
+  row, which must leave it exactly as it was. The patcher's own rules are unit tests in
+  `rune-intui/src/ruwel/icons/patch.rs`.

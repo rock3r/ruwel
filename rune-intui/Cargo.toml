@@ -21,6 +21,7 @@ window-chrome-patch = []
 png = "0.17"
 serde_json = "1"
 rune = { path = "../vendor/rune/crates/rune" }
+quick-xml = "0.42.0"
 
 [dev-dependencies]
 serde_json = "1"

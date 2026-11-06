@@ -3,7 +3,8 @@
 //! (`ImageDescriptor.kt` in `platform/util/ui`, at the revision of the pinned icons JAR): the
 //! `_dark` sibling in the dark theme, `@2x` files on HiDPI displays, size variants such as
 //! `settings@20x20.svg` when a size is asked for explicitly, and the light file when a dark one
-//! is missing. Stroke variants (#29) and colour patching (#28) are not implemented yet.
+//! is missing. [`Icons::icon_patched`] rewrites an SVG's attributes first ([`SvgPatcher`]). Stroke
+//! variants (#29) and theme colours (#28) are not implemented yet.
 //!
 //! Jewel's standalone renderer resolves only `_dark` and stroke files, and fails when a `_dark`
 //! file is missing, so it is not the reference for this part.
@@ -11,6 +12,8 @@ use rune::{El, Image, ImageCache, Waker, el};
 use std::{cell::RefCell, collections::HashMap, sync::Arc};
 
 mod embedded { include!(concat!(env!("OUT_DIR"), "/icons_gen.rs")); }
+pub mod patch;
+pub use patch::SvgPatcher;
 
 /// Where icon bytes come from.
 pub trait IconSource { fn bytes(&self, path: &str) -> Option<Arc<[u8]>>; }
@@ -100,11 +103,11 @@ pub fn svg_size(bytes: &[u8]) -> Option<(f32, f32)> {
 #[derive(Clone, Debug)]
 pub struct Resolved { pub path: String, pub bytes: Arc<[u8]> }
 
-type Key = (String, bool, bool, u32, u32);
+type Key = (String, bool, bool, u32, u32, Option<SvgPatcher>);
 
-/// Rasterizes icons through Rune's image cache. Each request (path, theme, size, scale and
-/// whether a size variant was asked for) is resolved and rasterized once, then reused; a change
-/// of theme, size or scale is a new request.
+/// Rasterizes icons through Rune's image cache. Each request (path, theme, size, scale, whether a
+/// size variant was asked for, and the patcher) is resolved and rasterized once, then reused; a
+/// change of theme, size, scale or patcher is a new request.
 pub struct Icons {
     cache: ImageCache,
     sources: Vec<Box<dyn IconSource>>,
@@ -147,17 +150,26 @@ impl Icons {
 
     /// An element `size` points square showing the icon, scaled to that size. Empty while it
     /// decodes, or if missing.
-    pub fn icon(&self, path: &str, dark: bool, size: f32, scale: f32) -> El { self.draw(path, dark, size, scale, false) }
+    pub fn icon(&self, path: &str, dark: bool, size: f32, scale: f32) -> El { self.draw(path, dark, size, scale, false, None) }
 
     /// Like [`Icons::icon`], but uses the size variant made for `size` when the JAR has one
     /// (`settings@20x20.svg` for `settings.svg` at 20 points), as IntelliJ's toolbars do.
-    pub fn icon_sized(&self, path: &str, dark: bool, size: f32, scale: f32) -> El { self.draw(path, dark, size, scale, true) }
+    pub fn icon_sized(&self, path: &str, dark: bool, size: f32, scale: f32) -> El { self.draw(path, dark, size, scale, true, None) }
 
-    fn draw(&self, path: &str, dark: bool, size: f32, scale: f32, sized: bool) -> El {
-        let key = (path.to_string(), dark, sized, size.to_bits(), scale.to_bits());
+    /// Like [`Icons::icon`], with `patcher` applied to the SVG before it is rasterized. Bitmaps
+    /// are drawn as they are, as in the platform.
+    pub fn icon_patched(&self, path: &str, dark: bool, size: f32, scale: f32, patcher: &SvgPatcher) -> El {
+        self.draw(path, dark, size, scale, false, Some(patcher))
+    }
+
+    fn draw(&self, path: &str, dark: bool, size: f32, scale: f32, sized: bool, patcher: Option<&SvgPatcher>) -> El {
+        let key = (path.to_string(), dark, sized, size.to_bits(), scale.to_bits(), patcher.cloned());
         let image = self.loaded.borrow_mut().entry(key)
             .or_insert_with(|| self.resolve(path, dark, size, scale, sized).map(|r| {
-                if r.path.ends_with(".svg") { self.cache.svg(r.bytes, size, scale) } else { self.cache.load(r.bytes) }
+                if !r.path.ends_with(".svg") { return self.cache.load(r.bytes) }
+                // An SVG the patcher cannot parse is drawn unpatched rather than not at all.
+                let bytes = patcher.and_then(|p| p.apply(&r.bytes)).map_or(r.bytes, Arc::from);
+                self.cache.svg(bytes, size, scale)
             }))
             .clone();
         #[cfg(not(target_arch = "wasm32"))]
