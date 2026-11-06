@@ -1,0 +1,34 @@
+// A component fixture for the oracles. Main.kt (renders, trees, scenario observations) and the
+// on-screen oracle (ring/OnScreenOracle.kt) read every fixture from Registry.kt. The Rune side
+// declares the same fixture in rune-intui/src/fixtures/. See docs/ADDING_A_COMPONENT.md.
+package fixtures
+
+import androidx.compose.runtime.Composable
+import kotlinx.serialization.json.JsonObjectBuilder
+
+interface Fixture {
+    /** Directory name in scenarios/ and out/; the Rune fixture has the same name. */
+    val name: String
+
+    /** Window size in dp. */
+    val width: Int get() = 240
+    val height: Int get() = 112
+
+    /** Forced-state scenes. One must be named "normal": the semantics tree is dumped from it. */
+    val scenes: List<Scene>
+
+    /** The controls, in the Int UI theme. Every control the harness checks has a testTag key. */
+    @Composable fun Content()
+
+    /** Clears the fixture's counters before a scenario. */
+    fun reset()
+
+    /** Fixture-specific fields of a scenario observation (the runner adds "focused"). */
+    fun observe(into: JsonObjectBuilder)
+}
+
+/**
+ * A forced-state scene: the pointer rests on the centre of [key] (hovered), and is pressed there
+ * when [press] is true. With no [key], the pointer stays outside the fixture.
+ */
+class Scene(val name: String, val key: String? = null, val press: Boolean = false)

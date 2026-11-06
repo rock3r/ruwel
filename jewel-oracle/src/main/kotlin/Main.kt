@@ -1,53 +1,25 @@
-// Oracle: renders the same fixture as rune-intui with the real Jewel (Int UI standalone, light),
-// on Compose's virtual clock, and dumps a PNG plus a normalized semantics tree per scene.
+// Oracle: renders every fixture in fixtures/Registry.kt with the real Jewel (Int UI standalone),
+// on Compose's virtual clock, and dumps a PNG per forced-state scene, a normalized semantics tree,
+// and per-step observations of every shared scenario.
+// Usage: run <out> <scenarios> [fixture...]. Writes <out>/<fixture>/; reads <scenarios>/<fixture>/*.json.
 @file:OptIn(ExperimentalTestApi::class)
 
 package oracle
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toAwtImage
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
+import fixtures.FIXTURES
+import fixtures.Fixture
 import java.io.File
 import kotlinx.serialization.json.*
 import javax.imageio.ImageIO
-import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
-import org.jetbrains.jewel.ui.component.DefaultButton
-import org.jetbrains.jewel.ui.component.OutlinedButton
-import org.jetbrains.jewel.ui.component.Text
 
-const val W = 240
-const val H = 112
 const val SCALE = 2f
-
-var clicksOk = 0
-var clicksCancel = 0
-
-@Composable
-fun Fixture() {
-    IntUiTheme(isDark = false) {
-        Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.White).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DefaultButton({ clicksOk++ }, Modifier.testTag("ok")) { Text("OK") }
-                OutlinedButton({ clicksCancel++ }, Modifier.testTag("cancel")) { Text("Cancel") }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DefaultButton({}, Modifier.testTag("ok_disabled"), enabled = false) { Text("OK") }
-                OutlinedButton({}, Modifier.testTag("cancel_disabled"), enabled = false) { Text("Cancel") }
-            }
-        }
-    }
-}
 
 /** Normalized node: same shape the comparator builds from Rune's accessibility JSON. */
 fun SemanticsNode.toJson(sb: StringBuilder) {
@@ -67,49 +39,60 @@ fun SemanticsNode.toJson(sb: StringBuilder) {
     sb.append("]}")
 }
 
-fun main(args: Array<String>) {
-    val out = File(args.getOrElse(0) { "out/jewel" }).apply { mkdirs() }
-    // scene name -> (testTag, action)
-    val scenes: List<Pair<String, (ComposeUiTest) -> Unit>> = listOf(
-        "normal" to { _ -> },
-        "ok_hovered" to { t -> t.onNodeWithTag("ok").performMouseInput { moveTo(center) } },
-        "ok_pressed" to { t -> t.onNodeWithTag("ok").performMouseInput { moveTo(center); press() } },
-        "cancel_hovered" to { t -> t.onNodeWithTag("cancel").performMouseInput { moveTo(center) } },
-        "cancel_pressed" to { t -> t.onNodeWithTag("cancel").performMouseInput { moveTo(center); press() } },
-    )
-    for ((name, act) in scenes) {
-        runSkikoComposeUiTest(size = androidx.compose.ui.geometry.Size(W * SCALE, H * SCALE), density = Density(SCALE)) {
-            setContent { Fixture() }
-            waitForIdle()
-            act(this)
-            mainClock.advanceTimeBy(1000)
-            waitForIdle()
-            val img = onRoot().captureToImage().toAwtImage()
-            ImageIO.write(img, "png", File(out, "$name.png"))
-            if (name == "normal") {
-                val sb = StringBuilder()
-                onRoot(useUnmergedTree = false).fetchSemanticsNode().toJson(sb)
-                File(out, "normal.tree.json").writeText(sb.toString())
-            }
-        }
+/** Scenario files of [fixture], in name order. Fails on scenario files no fixture would read. */
+fun scenarioFiles(scenarioRoot: File, fixture: Fixture): List<File> {
+    for (f in scenarioRoot.listFiles()!!) {
+        require(!f.isDirectory || FIXTURES.any { it.name == f.name }) { "scenarios/${f.name}/ has no fixture of that name in fixtures/Registry.kt" }
+        require(f.isDirectory || f.extension != "json") { "scenarios/${f.name} must be in a fixture directory: scenarios/<fixture>/${f.name}" }
     }
-    // Behaviour oracle: interpret every shared scenario through Compose test input (pointer at
-    // coordinates, real key events), observe after every step, and capture `snap` steps.
-    val scenarioDir = File(args.getOrElse(1) { "../scenarios" })
-    for (file in scenarioDir.listFiles { f -> f.extension == "json" }!!.sortedBy { it.name }) {
-        val sc = Json.parseToJsonElement(file.readText()).jsonObject
-        val name = sc["name"]!!.jsonPrimitive.content
-        val observations = JsonArray(runScenario(sc["steps"]!!.jsonArray, out))
-        File(out, "steps_$name.json").writeText(Json { prettyPrint = true }.encodeToString(JsonElement.serializer(), observations))
-    }
-    println("wrote ${out.absolutePath}")
+    return File(scenarioRoot, fixture.name).listFiles { f -> f.extension == "json" }.orEmpty().sortedBy { it.name }
 }
 
-fun runScenario(steps: JsonArray, out: File): List<JsonElement> {
+fun runComposeTest(fixture: Fixture, block: ComposeUiTest.() -> Unit) =
+    runSkikoComposeUiTest(size = androidx.compose.ui.geometry.Size(fixture.width * SCALE, fixture.height * SCALE), density = Density(SCALE), block = block)
+
+fun main(args: Array<String>) {
+    val outRoot = File(args.getOrElse(0) { "out/jewel" })
+    val scenarioRoot = File(args.getOrElse(1) { "../scenarios" })
+    val only = args.drop(2)
+    require(only.all { n -> FIXTURES.any { it.name == n } }) { "unknown fixture in $only" }
+    require(FIXTURES.map { it.name }.toSet().size == FIXTURES.size) { "a fixture name is registered twice" }
+    for (fixture in FIXTURES.filter { only.isEmpty() || it.name in only }) {
+        val out = File(outRoot, fixture.name).apply { mkdirs() }
+        require(fixture.scenes.any { it.name == "normal" }) { "fixture ${fixture.name} needs a \"normal\" scene: the tree is dumped from it" }
+        for (scene in fixture.scenes) {
+            runComposeTest(fixture) {
+                setContent { fixture.Content() }
+                waitForIdle()
+                scene.key?.let { k -> onNodeWithTag(k).performMouseInput { moveTo(center); if (scene.press) press() } }
+                mainClock.advanceTimeBy(1000)
+                waitForIdle()
+                val img = onRoot().captureToImage().toAwtImage()
+                ImageIO.write(img, "png", File(out, "${scene.name}.png"))
+                if (scene.name == "normal") {
+                    val sb = StringBuilder()
+                    onRoot(useUnmergedTree = false).fetchSemanticsNode().toJson(sb)
+                    File(out, "normal.tree.json").writeText(sb.toString())
+                }
+            }
+        }
+        // Behaviour oracle: interpret every shared scenario through Compose test input (pointer at
+        // coordinates, real key events), observe after every step, and capture `snap` steps.
+        for (file in scenarioFiles(scenarioRoot, fixture)) {
+            val sc = Json.parseToJsonElement(file.readText()).jsonObject
+            val name = sc["name"]!!.jsonPrimitive.content
+            val observations = JsonArray(runScenario(fixture, sc["steps"]!!.jsonArray, out))
+            File(out, "steps_$name.json").writeText(Json { prettyPrint = true }.encodeToString(JsonElement.serializer(), observations))
+        }
+    }
+    println("wrote ${outRoot.absolutePath}")
+}
+
+fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement> {
     val obs = mutableListOf<JsonElement>()
-    runSkikoComposeUiTest(size = androidx.compose.ui.geometry.Size(W * SCALE, H * SCALE), density = Density(SCALE)) {
-        clicksOk = 0; clicksCancel = 0
-        setContent { Fixture() }
+    runComposeTest(fixture) {
+        fixture.reset()
+        setContent { fixture.Content() }
         waitForIdle()
         fun point(step: JsonObject): Offset {
             step["key"]?.jsonPrimitive?.content?.let { k ->
@@ -141,7 +124,7 @@ fun runScenario(steps: JsonArray, out: File): List<JsonElement> {
             val focused = onAllNodes(isFocused()).fetchSemanticsNodes()
                 .firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.TestTag) }
             obs += buildJsonObject {
-                put("clicks_ok", clicksOk); put("clicks_cancel", clicksCancel); put("focused", focused)
+                fixture.observe(this); put("focused", focused)
             }
             step["snap"]?.jsonPrimitive?.content?.let { snap ->
                 ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(out, "$snap.png"))

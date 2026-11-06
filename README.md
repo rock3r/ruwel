@@ -94,22 +94,24 @@ and dark themes use the `_dark` sibling. A missing `_dark` file is an error, as 
 captured, small always-on-top windows open for a few seconds. Input is synthetic, so the harness
 does not move your mouse.
 
-Results go to `out/`: `report.json` holds every check, and `diff_*.png` are per-state heatmaps.
+Results go to `out/`, one directory per fixture under `out/jewel`, `out/jewel_screen` and `out/rune`:
+`report.json` holds every check, and `diff_*.png` are per-state heatmaps.
 
 ## Layout
 
 ```
-rune-intui/                  the ruwel component library (src/ruwel), the parity fixture (src/main.rs),
-                             the scenario runner (src/tests.rs), the comparator and the showcase (src/bin)
-jewel-oracle/                Jewel 0.42 oracle: renders, semantics, behaviour, and the on-screen oracle (src/main/kotlin/ring)
-scenarios/*.json             shared scenarios, read by both runners
+rune-intui/                  the ruwel component library (src/ruwel), the parity fixtures (src/fixtures, run by
+                             src/main.rs), the scenario runner (src/tests.rs), the comparator and the showcase (src/bin)
+jewel-oracle/                Jewel 0.42 oracle: the fixtures (src/main/kotlin/fixtures), renders, semantics, behaviour,
+                             and the on-screen oracle (src/main/kotlin/ring)
+scenarios/<fixture>/*.json   shared scenarios, read by both runners
 scenarios/to_rune_script.py  turns a scenario into a Rune headless script
 capture_goldens.sh           captures on-screen Jewel goldens twice; fails unless both captures match
 run_parity.sh                runs everything and compares
 tools/ring_ideal.py          scores focus-ring corners against the ring's exact geometry
 rune-on_focus_change.patch   prototype of El::on_focus_change, the Rune API this port needs
 PLAN.md                      the plan, as reviewed by Astra (GPT-6 Astra, through Pioneer)
-docs/                        findings sent to Astra for co-review
+docs/                        findings sent to Astra for co-review, and ADDING_A_COMPONENT.md
 docs/JEWEL_FINDINGS.md       bugs and test gaps found in Jewel itself
 docs/CI.md                   the nightly CI run
 AGENTS.md                    how agents work on this repo

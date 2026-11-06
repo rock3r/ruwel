@@ -43,11 +43,14 @@ const CHROME_BUDGET: f64 = 0.02; // share of chrome pixels allowed over CHROME_T
 const TEXT_MEAN_BUDGET: f64 = 12.0;
 const MARGIN_PT: f64 = 3.5; // focus ring reach (expand 1.5 + half stroke 1) + 1 pt AA // mean channel delta over the label rect
 
+// The fixture this comparator reads (out/<side>/<fixture>/, scenarios/<fixture>/).
+const FIXTURE: &str = "buttons";
+
 fn main() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../out");
     let (jt, rt): (Value, Value) = (
-        serde_json::from_reader(File::open(root.join("jewel/normal.tree.json")).unwrap()).unwrap(),
-        serde_json::from_reader(File::open(root.join("rune/normal.tree.json")).unwrap()).unwrap());
+        serde_json::from_reader(File::open(root.join(format!("jewel/{FIXTURE}/normal.tree.json"))).unwrap()).unwrap(),
+        serde_json::from_reader(File::open(root.join(format!("rune/{FIXTURE}/normal.tree.json"))).unwrap()).unwrap());
     let (mut jn, mut rn, mut labels) = (vec![], vec![], vec![]);
     jewel_nodes(&jt, &mut jn);
     rune_nodes(&rt["accessibility"], &mut rn, &mut labels);
@@ -79,7 +82,7 @@ fn main() {
     // Forced-state scenes (resolver checks) plus every `snap` step of the shared scenarios
     // (real input on both sides).
     let mut scenes: Vec<String> = ["normal", "ok_hovered", "ok_pressed", "cancel_hovered", "cancel_pressed"].map(String::from).to_vec();
-    let scen_dir = root.join("../scenarios");
+    let scen_dir = root.join("../scenarios").join(FIXTURE);
     let mut scenarios: Vec<Value> = vec![];
     for e in std::fs::read_dir(&scen_dir).unwrap() {
         let p = e.unwrap().path();
@@ -94,8 +97,8 @@ fn main() {
     for s in scenes.iter().map(String::as_str) {
         // Every visual golden is real Jewel as shown on screen (Compose's GPU path), captured by
         // the on-screen oracle. The test runner's software render is not used for pixels.
-        let golden = format!("jewel_screen/{s}.png");
-        let (a, b) = (load(&root.join(golden)), load(&root.join(format!("rune/{s}.png"))));
+        let golden = format!("jewel_screen/{FIXTURE}/{s}.png");
+        let (a, b) = (load(&root.join(golden)), load(&root.join(format!("rune/{FIXTURE}/{s}.png"))));
         assert_eq!((a.w, a.h), (b.w, b.h), "{s}: size differs");
         let scale = a.w as f64 / 240.0;
         let mut heat = vec![0u8; a.w * a.h * 3];
@@ -160,7 +163,7 @@ fn main() {
     let mut behaviour = vec![];
     for sc in &scenarios {
         let name = sc["name"].as_str().unwrap();
-        let load = |side: &str| -> Value { serde_json::from_reader(File::open(root.join(format!("{side}/steps_{name}.json")))
+        let load = |side: &str| -> Value { serde_json::from_reader(File::open(root.join(format!("{side}/{FIXTURE}/steps_{name}.json")))
             .unwrap_or_else(|e| panic!("{side} steps for {name}: {e}"))).unwrap() };
         let (j, r) = (load("jewel"), load("rune"));
         let (j, r) = (j.as_array().unwrap(), r.as_array().unwrap());

@@ -1,8 +1,9 @@
-// On-screen oracle: plays each shared scenario in a real Jewel window (Compose's normal GPU
-// path, Metal on macOS) and captures every `snap` step from the screen. Input is synthetic AWT
-// events dispatched into the window, as Spectre's SyntheticRobotAdapter does, so the user's
-// mouse and keyboard are never touched. Element centres come from Jewel's own semantics tree
-// (out/jewel/normal.tree.json). Writes <out>/<snap>.png.
+// On-screen oracle: for every fixture in fixtures/Registry.kt, plays each shared scenario and each
+// forced-state scene in a real Jewel window (Compose's normal GPU path, Metal on macOS) and
+// captures every `snap` step from the screen. Input is synthetic AWT events dispatched into the
+// window, as Spectre's SyntheticRobotAdapter does, so the user's mouse and keyboard are never
+// touched. Element centres come from Jewel's own semantics tree (<jewel out>/<fixture>/normal.tree.json).
+// Usage: onScreenOracle <out> <scenarios> <jewel out>. Writes <out>/<fixture>/<snap>.png.
 package ring
 
 import androidx.compose.foundation.background
@@ -30,7 +31,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
-import oracle.Fixture
+import fixtures.FIXTURES
+import fixtures.Fixture
+import oracle.scenarioFiles
 
 private class Synthetic(private val root: java.awt.Container) {
     var x = 0; var y = 0
@@ -80,21 +83,26 @@ private fun centres(tree: JsonObject, into: MutableMap<String, Pair<Int, Int>> =
     return into
 }
 
+/** One window: a scenario (or a forced-state scene as a one-step scenario) of one fixture. */
+private class Run(val fixture: Fixture, val keys: Map<String, Pair<Int, Int>>, val scenario: JsonObject)
+
 fun main(args: Array<String>) {
-    val out = File(args[0]).apply { mkdirs() }
-    val scenarioDir = File(args[1])
-    val keys = centres(Json.parseToJsonElement(File(args[2]).readText()).jsonObject)
-    val scenarios = scenarioDir.listFiles { f -> f.extension == "json" }!!.sortedBy { it.name }
-        .map { Json.parseToJsonElement(it.readText()).jsonObject }
-        .filter { sc -> sc["steps"]!!.jsonArray.any { it.jsonObject.containsKey("snap") } } +
-        // Goldens for the single-state scenes, each from a fresh window driven the same way.
-        listOf(
-            """{"steps":[{"op":"move","at":[2,2],"snap":"normal"}]}""",
-            """{"steps":[{"op":"move","key":"ok","snap":"ok_hovered"}]}""",
-            """{"steps":[{"op":"down","key":"ok","snap":"ok_pressed"}]}""",
-            """{"steps":[{"op":"move","key":"cancel","snap":"cancel_hovered"}]}""",
-            """{"steps":[{"op":"down","key":"cancel","snap":"cancel_pressed"}]}""",
-        ).map { Json.parseToJsonElement(it).jsonObject }
+    val outRoot = File(args[0])
+    val scenarioRoot = File(args[1])
+    val jewelOut = File(args[2])
+    val scenarios = FIXTURES.flatMap { fixture ->
+        val keys = centres(Json.parseToJsonElement(File(jewelOut, "${fixture.name}/normal.tree.json").readText()).jsonObject)
+        File(outRoot, fixture.name).mkdirs()
+        (scenarioFiles(scenarioRoot, fixture)
+            .map { Json.parseToJsonElement(it.readText()).jsonObject }
+            .filter { sc -> sc["steps"]!!.jsonArray.any { it.jsonObject.containsKey("snap") } } +
+            // Goldens for the forced-state scenes, each from a fresh window driven the same way.
+            // A scene with no key parks the pointer at (2, 2), outside every control.
+            fixture.scenes.map { scene ->
+                val step = scene.key?.let { k -> """"op":"${if (scene.press) "down" else "move"}","key":"$k"""" } ?: """"op":"move","at":[2,2]"""
+                Json.parseToJsonElement("""{"steps":[{$step,"snap":"${scene.name}"}]}""").jsonObject
+            }).map { Run(fixture, keys, it) }
+    }
     application {
         var index by remember { mutableStateOf(0) }
         if (index >= scenarios.size) { exitApplication(); return@application }
@@ -103,19 +111,22 @@ fun main(args: Array<String>) {
             val pos = remember {
                 val cursor = java.awt.MouseInfo.getPointerInfo()?.location ?: java.awt.Point(0, 0)
                 val screen = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
-                val x = if (cursor.x < screen.centerX) screen.maxX.toInt() - 300 else screen.x + 60
-                val y = if (cursor.y < screen.centerY) screen.maxY.toInt() - 180 else screen.y + 60
+                val x = if (cursor.x < screen.centerX) screen.maxX.toInt() - scenarios[index].fixture.width - 60 else screen.x + 60
+                val y = if (cursor.y < screen.centerY) screen.maxY.toInt() - scenarios[index].fixture.height - 68 else screen.y + 60
                 WindowPosition(x.dp, y.dp)
             }
-            val state = rememberWindowState(position = pos, size = DpSize(240.dp, 112.dp))
+            val run = scenarios[index]
+            val (w, h) = run.fixture.width to run.fixture.height
+            val out = File(outRoot, run.fixture.name)
+            val state = rememberWindowState(position = pos, size = DpSize(w.dp, h.dp))
             Window(onCloseRequest = ::exitApplication, state = state, undecorated = true, alwaysOnTop = true, resizable = false, title = "jewel-oracle") {
-                Box(Modifier.fillMaxSize().background(Color.White)) { Fixture() }
+                Box(Modifier.fillMaxSize().background(Color.White)) { run.fixture.Content() }
                 LaunchedEffect(Unit) {
                     delay(800)
                     val input = Synthetic(window.contentPane)
-                    for (el in scenarios[index]["steps"]!!.jsonArray) {
+                    for (el in run.scenario["steps"]!!.jsonArray) {
                         val step = el.jsonObject
-                        val (px, py) = step["key"]?.jsonPrimitive?.content?.let { keys.getValue(it) }
+                        val (px, py) = step["key"]?.jsonPrimitive?.content?.let { run.keys.getValue(it) }
                             ?: step["at"]?.jsonArray?.let { it[0].jsonPrimitive.int to it[1].jsonPrimitive.int } ?: (input.x to input.y)
                         when (step["op"]!!.jsonPrimitive.content) {
                             "move" -> input.move(px, py)
@@ -132,14 +143,14 @@ fun main(args: Array<String>) {
                         step["snap"]?.jsonPrimitive?.content?.let { snap ->
                             val img = withContext(Dispatchers.IO) {
                                 val p = window.contentPane.locationOnScreen
-                                Robot().createMultiResolutionScreenCapture(Rectangle(p.x, p.y, 240, 112))
+                                Robot().createMultiResolutionScreenCapture(Rectangle(p.x, p.y, w, h))
                                     .resolutionVariants.maxByOrNull { it.getWidth(null) } as BufferedImage
                             }
                             // Goldens must come from the GPU path at 2x; anything else is a bad golden, not a pass.
                             val api = window.renderApi.toString()
                             val expected = System.getProperty("oracle.renderApi", "METAL")
-                            if (api != expected || img.width != 480 || img.height != 224) {
-                                System.err.println("bad golden $snap: renderApi=$api (want $expected), ${img.width}x${img.height} (want 480x224)")
+                            if (api != expected || img.width != w * 2 || img.height != h * 2) {
+                                System.err.println("bad golden $snap: renderApi=$api (want $expected), ${img.width}x${img.height} (want ${w * 2}x${h * 2})")
                                 kotlin.system.exitProcess(2)
                             }
                             ImageIO.write(img, "png", File(out, "$snap.png"))

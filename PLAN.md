@@ -14,7 +14,7 @@ every Rune component must pass parity checks against the Jewel component it repl
 - `jewel-oracle/`: renders the same fixture with published Jewel 0.42.0-263.7307.200 on Compose's
   virtual clock (runSkikoComposeUiTest, 2x density), dumps PNGs, a normalized semantics tree, and
   runs the behaviour scenario.
-- `scenarios/click_and_keyboard.json`: shared behaviour scenario. The Rune runner interprets the JSON
+- `scenarios/buttons/click_and_keyboard.json`: shared behaviour scenario. The Rune runner interprets the JSON
   (`rune-intui/src/tests.rs`). The Jewel runner currently mirrors it by hand (to be replaced by a
   JSON interpreter).
 - `rune-intui/src/bin/parity.rs`: comparator. Per keyed control it separates "chrome" pixels
