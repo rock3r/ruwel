@@ -14,5 +14,5 @@ pub fn link<S: HasIx>(s: &S, t: Theme, key: &'static str, label: &'static str, e
     // Focus halo: a 2 dp outline with 2 dp corners.
     if f.focused && enabled { l = l.radius(2.0).outline(2.0, 1.0, t.focus()); }
     let l = interactive::<S>(l, key, enabled);
-    if enabled { l.on_press(on_click) } else { l }
+    if enabled { l.on_press_tx(move |s: &mut S, tx| { tx.instant(); on_click(s) }) } else { l }
 }

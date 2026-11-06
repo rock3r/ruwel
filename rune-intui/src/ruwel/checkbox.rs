@@ -42,7 +42,7 @@ pub fn checkbox<S: HasIx>(s: &S, t: Theme, key: &'static str, label: &'static st
     let r = row().key(key).role("checkbox").label(label).checked(checked).focusable(enabled).disabled(!enabled)
         .no_focus_ring().gap(5.0).center_y().child(cell).child(label_el(t, label, enabled));
     let r = interactive::<S>(r, key, enabled);
-    if enabled { r.on_press(on_toggle) } else { r }
+    if enabled { r.on_press_tx(move |s: &mut S, tx| { tx.instant(); on_toggle(s) }) } else { r }
 }
 
 /// A Jewel radio button: a 16 dp circle in a 24 dp cell, a 6 dp dot when selected, 4 dp gap.
@@ -62,5 +62,5 @@ pub fn radio<S: HasIx>(s: &S, t: Theme, key: &'static str, label: &'static str, 
     let r = row().key(key).role("radio").label(label).checked(selected).focusable(enabled).disabled(!enabled)
         .no_focus_ring().gap(4.0).center_y().child(cell).child(label_el(t, label, enabled));
     let r = interactive::<S>(r, key, enabled);
-    if enabled { r.on_press(on_select) } else { r }
+    if enabled { r.on_press_tx(move |s: &mut S, tx| { tx.instant(); on_select(s) }) } else { r }
 }

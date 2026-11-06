@@ -86,10 +86,11 @@ fn nav_item(s: &App, t: Theme, i: usize) -> El {
         else if hovered { Some(if t.dark { t.gray(3) } else { t.gray(12) }) } else { None };
     let mut r = row().key(key).role("tab").label(SECTIONS[i]).checked(selected).h(28.0).px(10.0).radius(4.0).center_y()
         .child(text(SECTIONS[i]).font(BODY).color(t.text()).offset(0.0, BASELINE_SHIM))
-        .on_hover_change(move |s: &mut App, inside, _| {
+        .on_hover_change(move |s: &mut App, inside, tx| {
+            tx.instant();
             if inside { s.ix.hovered = Some(key) } else if s.ix.hovered == Some(key) { s.ix.hovered = None }
         })
-        .on_press(move |s: &mut App| s.section = i);
+        .on_press_tx(move |s: &mut App, tx| { tx.instant(); s.section = i });
     if let Some(bg) = bg { r = r.fill(bg); }
     r
 }
@@ -131,7 +132,7 @@ fn title_bar(s: &App, scale: f32) -> El {
     let mut theme = row().key("tb_theme").role("button").label(next).focusable(true).no_focus_ring()
         .size(30.0, 30.0).radius(4.0).center()
         .child(icon(s, if s.mode == Mode::Dark { "expui/meetNewUi/darkTheme.svg" } else { "expui/meetNewUi/lightTheme.svg" }, b.dark, 20.0, scale))
-        .on_press(|s: &mut App| s.mode = match s.mode { Mode::Light => Mode::LightHeader, Mode::LightHeader => Mode::Dark, Mode::Dark => Mode::Light });
+        .on_press_tx(|s: &mut App, tx| { tx.instant(); s.mode = match s.mode { Mode::Light => Mode::LightHeader, Mode::LightHeader => Mode::Dark, Mode::Dark => Mode::Light } });
     if theme_f.pressed { theme = theme.fill(b.pressed) } else if theme_f.hovered { theme = theme.fill(b.hover) }
     let theme = interactive::<App>(theme, "tb_theme", true);
     row().h(40.0).w_full().fill(b.bg).window_drag().center_y().pl(LEFT_INSET).pr(5.0)

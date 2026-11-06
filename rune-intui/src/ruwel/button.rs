@@ -56,10 +56,11 @@ pub fn button<S: HasIx>(s: &S, t: Theme, key: &'static str, label: &'static str,
     if let Some(bg) = cs.bg[i] { b = b.fill(bg); }
     let b = interactive::<S>(b, key, enabled);
     if !enabled { return b; }
-    b.on_press(on_click).on_key(move |s: &mut S, ev, tx| {
+    b.on_press_tx(move |s: &mut S, tx| { tx.instant(); on_click(s) }).on_key(move |s: &mut S, ev, tx| {
         // Compose activates the focused button on Enter; Rune sends Return to the window's
         // default button (AppKit), so the button claims it. Auto-repeat must not re-click.
         if !matches!(ev.key, rune::Key::Enter) { return false; }
+        tx.instant();
         if !tx.key_repeat() { on_click(s); }
         true
     })
