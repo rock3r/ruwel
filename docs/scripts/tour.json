@@ -1,0 +1,16 @@
+{"events": [
+ {"t": 0.6, "type": "move", "x": 330, "y": 300},
+ {"t": 1.0, "type": "move", "key": "ok"}, {"t": 1.3, "type": "tap", "key": "ok"},
+ {"t": 1.9, "type": "tap", "key": "ok"},
+ {"t": 2.6, "type": "move", "key": "nav1"}, {"t": 2.9, "type": "tap", "key": "nav1"},
+ {"t": 3.5, "type": "move", "key": "cb_beta"}, {"t": 3.8, "type": "tap", "key": "cb_beta"},
+ {"t": 4.6, "type": "move", "key": "nav2"}, {"t": 4.9, "type": "tap", "key": "nav2"},
+ {"t": 5.5, "type": "move", "key": "r_large"}, {"t": 5.8, "type": "tap", "key": "r_large"},
+ {"t": 6.6, "type": "move", "key": "nav4"}, {"t": 6.9, "type": "tap", "key": "nav4"},
+ {"t": 7.5, "type": "tap", "key": "tf_name"}, {"t": 7.8, "type": "type", "text": "Hello, Ruwel"},
+ {"t": 9.2, "type": "move", "key": "tb_theme"}, {"t": 9.5, "type": "tap", "key": "tb_theme"},
+ {"t": 10.5, "type": "tap", "key": "tb_theme"},
+ {"t": 11.3, "type": "move", "key": "nav3"}, {"t": 11.6, "type": "tap", "key": "nav3"},
+ {"t": 12.3, "type": "move", "key": "lnk_docs"}, {"t": 12.6, "type": "tap", "key": "lnk_docs"},
+ {"t": 13.8, "type": "mark", "name": "end"}
+]}

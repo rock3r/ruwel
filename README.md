@@ -14,22 +14,55 @@ Jewel is always the oracle. The harness compares Rune with Jewel in three ways:
 
 ## Showcase
 
-`rune-intui/src/bin/showcase.rs` is a small app in the style of Jewel's standalone sample. It shows
-buttons, checkboxes, radio buttons, links and text fields, in the light and dark Int UI themes. The
+`rune-intui/src/ruwel/showcase.rs` is a small app in the style of Jewel's standalone sample. It shows
+buttons, checkboxes, radio buttons, links and text fields in the light and dark Int UI themes. The
 components live in the `ruwel` library (`rune-intui/src/ruwel/`) and take their metrics and colours
-from Jewel's Int UI styling.
+from Jewel's Int UI styling. The same code runs as a native window and in the browser.
+
+### Desktop (macOS)
+
+| Light | Dark |
+| --- | --- |
+| ![Ruwel showcase on macOS, light theme](docs/img/desktop-light.png) | ![Ruwel showcase on macOS, dark theme](docs/img/desktop-dark.png) |
+
+![Ruwel showcase tour on the desktop](docs/img/desktop-tour.gif)
+
+The screenshots are captures of the native window. The tour ([MP4](docs/media/desktop-tour.mp4)) is
+rendered by Rune's headless renderer, which is the renderer the window uses, from the scripted
+session in `docs/scripts/tour.json`. The traffic lights are drawn on top, where the app places them.
+A live screen recording would show the macOS "window sharing" badge in their place.
+
+On macOS the window is a Jewel-style decorated window: a transparent title bar with the content
+under it, the traffic lights inside a 40 dp bar, the project-colour gradient, a dropdown, a centred
+title and a theme button that cycles Light (dark header), Light (light header) and Dark. Only the
+bar's empty space drags the window.
 
 ```sh
-cd rune-intui && cargo run --bin showcase                          # open the window
-cargo run --bin showcase -- --snap out.png --scene radios-dark --scale 2   # render one section headless
+cd rune-intui && cargo run --bin showcase                                   # open the window
+cargo run --bin showcase -- --snap out.png --scene radios-dark --scale 2    # render one section headless
+cargo run --bin showcase -- --script ../docs/scripts/tour.json --video tour.mp4 --scale 2 --pointer
 ```
 
-On macOS the showcase uses a Jewel-style decorated window: a transparent title bar with the
-content under it, the traffic lights inside a 40 dp bar, the project-colour gradient, a dropdown,
-a centred title and a theme button that cycles Light (dark header), Light (light header) and Dark.
-Only the bar's empty space drags the window.
+### Web (Chrome, WebGPU)
 
-![Decorated title bar](docs/img/showcase-titlebar.png)
+| Light | Dark |
+| --- | --- |
+| ![Ruwel showcase in Chrome, light theme](docs/img/web-light.png) | ![Ruwel showcase in Chrome, dark theme](docs/img/web-dark.png) |
+
+![Ruwel showcase tour in the browser](docs/img/web-tour.gif)
+
+These are frames of Chrome's WebGPU canvas, recorded while clicking through the page
+([MP4](docs/media/web-tour.mp4)). The browser has no traffic lights, so the title bar content starts
+at the left edge.
+
+```sh
+./web.sh                                  # writes out/web (about 3.2 MB of wasm, gzipped)
+python3 -m http.server 8000 -d out/web    # then open http://localhost:8000 in Chrome or Edge
+```
+
+`web.sh` needs a rustup toolchain with the `wasm32-unknown-unknown` target, and
+`wasm-bindgen-cli` 0.2.129. On macOS with Homebrew's Rust, `brew install rustup` adds a keg-only
+rustup that does not replace your `cargo`; `web.sh` uses it when it is there.
 
 ### IntelliJ Platform icons
 
@@ -41,20 +74,6 @@ and dark themes use the `_dark` sibling. A missing `_dark` file is an error, as 
 - `build.rs` embeds the icons listed in `rune-intui/icons.txt` at build time, so they also work on the web.
 - Natively, `icons::Jar` reads any other icon from the JAR on demand.
 - Not implemented yet: size variants (`@20x20`), stroke variants and colour patching.
-
-The same showcase runs in the browser, compiled to wasm and drawn by Rune through WebGPU:
-
-```sh
-./web.sh                                  # writes out/web (about 2.9 MB of wasm, gzipped)
-python3 -m http.server 8000 -d out/web    # then open http://localhost:8000 in Chrome or Edge
-```
-
-`web.sh` needs a rustup toolchain with the `wasm32-unknown-unknown` target, and
-`wasm-bindgen-cli` 0.2.129. On macOS with Homebrew's Rust, `brew install rustup` adds a keg-only
-rustup that does not replace your `cargo`; `web.sh` uses it when it is there.
-
-![Checkboxes, light](docs/img/showcase-checkboxes-light.png)
-![Checkboxes, dark](docs/img/showcase-checkboxes-dark.png)
 
 ## Requirements
 
