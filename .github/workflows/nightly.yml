@@ -148,6 +148,14 @@ jobs:
       - name: Cache Gradle (and the provisioned JDK 25)
         uses: gradle/actions/setup-gradle@v4
 
+      # Install the toolchain and its components once, before any build. Otherwise parallel rustc
+      # processes each try to install rust-src at the same time and the download collides (#40).
+      - name: Rust toolchain
+        run: |
+          rustup show active-toolchain || rustup toolchain install stable
+          rustup component add rust-src
+          rustup target add wasm32-unknown-unknown
+
       - name: System libraries for a native Rune build
         run: |
           sudo apt-get update -q
@@ -175,7 +183,6 @@ jobs:
       - name: Web build
         run: |
           set +e
-          rustup target add wasm32-unknown-unknown
           v=$(grep -A1 '^name = "wasm-bindgen"$' rune-intui/Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
           if [ "$(wasm-bindgen --version 2>/dev/null | cut -d' ' -f2)" != "$v" ]; then
             cargo install -q --locked wasm-bindgen-cli --version "$v"
