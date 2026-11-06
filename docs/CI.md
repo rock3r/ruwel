@@ -1,0 +1,72 @@
+# Continuous integration
+
+Ruwel has one CI workflow: a full pass over `main` once a night. It does not run on PRs or on
+pushes. Two agents push all day, and the full pass is expensive, so PRs rely on the local quality
+gate in `AGENTS.md` instead.
+
+## What the nightly run does
+
+The workflow is `.github/workflows/nightly.yml`. It starts at 01:00 UTC, or by hand from the
+Actions tab. A scheduled run stops early when `main` is at the same commit as the last successful
+nightly run.
+
+| Job | Runner | Steps |
+| --- | --- | --- |
+| `gate` | GitHub-hosted Ubuntu | Decides whether to run, as above. |
+| `linux-and-web` | GitHub-hosted Ubuntu | Tests for the CI scripts. The Jewel oracle's own tests, headless. The web build, with its size in the summary. The native Linux build and unit tests, for information only until epic #15. |
+| `macos-parity` | the test Mac, in a logged-in desktop session | Only `./run_parity.sh`: the parity harness against real Jewel (tree, behaviour and pixels, with on-screen goldens captured twice). It builds Ruwel and runs its unit tests as part of the harness. |
+
+The self-hosted Mac runner runs only what GitHub's runners cannot: the harness with on-screen Jewel
+goldens. Everything else runs on GitHub's hosted Ubuntu runners.
+
+Each step records its exit code and lets the job continue, so a failure still produces every
+artefact. The last step of each job fails the job if any step failed.
+
+## What a failed run leaves
+
+- **The run summary** lists every step with pass or fail, the number of parity checks that pass,
+  and each failed check (tree, pixels or behaviour) in one line.
+- **Artefacts**, kept for 30 days: `report.json`, the `diff_*.png` heatmaps, the trees, the Jewel
+  and Rune renders, the on-screen goldens, and the build, harness and capture logs.
+
+Each morning, or when the owner asks, the coordinator reads the latest nightly result, opens an issue for each
+failure, and the failures are fixed like any other issue.
+
+## Caching
+
+- `vendor/` (the Rune checkout and the icons JAR), keyed on `setup.sh` and the Rune patch.
+- Cargo registry, git dependencies and `target/`, through `Swatinem/rust-cache`. On Ubuntu this also
+  keeps `wasm-bindgen-cli`.
+- Gradle caches and the JDK 25 that Gradle provisions, through `gradle/actions/setup-gradle`.
+
+## Runners
+
+Two kinds of runner run the nightly workflow:
+
+- **GitHub-hosted `ubuntu-latest`** for every job that does not need a desktop.
+- **One self-hosted Mac runner** with the labels `self-hosted, macOS, ARM64, ruwel-gui`, on
+  the test Mac. It is registered only for `rock3r/ruwel` and is separate from any runner that other
+  repositories use.
+
+**The Mac runner cannot be a background service.** The pixel goldens are captures of real Jewel
+windows, drawn by Metal. A launchd daemon has no window server session, so it can neither open those
+windows nor capture them. The runner runs as a LaunchAgent in the desktop session of a user who
+stays logged in, and that user's runner has the Screen Recording permission, granted once in System
+Settings.
+
+### Set up the Mac runner
+
+1. On the Mac, logged in at the desktop as the user who stays logged in, run
+   `./ci/setup-mac-runner.sh` from a checkout of this repository. It needs `gh` with admin rights on
+   `rock3r/ruwel`. It installs the runner in `~/actions-runner-ruwel` and a LaunchAgent that starts
+   it with the desktop session.
+2. Start the Nightly workflow by hand from the Actions tab while you are at the Mac. The first
+   on-screen capture makes macOS ask for the Screen Recording permission. Allow it. If no prompt
+   appears and the capture fails, add the process that the capture log names in System Settings >
+   Privacy & Security > Screen & System Audio Recording, then run the workflow again.
+
+This has not been tried yet: which process macOS asks about (the runner, Java or the terminal) is
+not checked.
+
+Only `main` runs on the Mac runner: the workflow has no `pull_request` trigger, so code from a PR
+never runs on it.

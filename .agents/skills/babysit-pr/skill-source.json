@@ -1,0 +1,6 @@
+{
+  "attribution": "Vendored from rock3r/babysit-pr-skill under Apache-2.0, with one local change: the pr_checks_expected setting, for repositories that run no CI on PRs. Ruwel settings live in config.json and references/addendum.md.",
+  "source": "https://github.com/rock3r/babysit-pr-skill",
+  "tag": "v2.2.1",
+  "commit": "2ad7bcf942dd2026370da45e1df95bd49e90268a"
+}

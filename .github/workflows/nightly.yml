@@ -1,0 +1,217 @@
+# One full pass over main, once a night. There is no per-PR or per-commit CI on purpose: two agents
+# push all day, and every run here is expensive. See docs/CI.md.
+name: Nightly
+
+on:
+  schedule:
+    - cron: "0 1 * * *" # 01:00 UTC: 02:00 in Italy in winter, 03:00 in summer
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Run even if main has not changed since the last green nightly"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: "1"
+
+jobs:
+  # Skips a scheduled run when main is at the same commit as the last successful nightly.
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force }}" = "true" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          last=$(gh api "repos/${{ github.repository }}/actions/workflows/nightly.yml/runs?branch=main&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // ""')
+          if [ "$last" = "${{ github.sha }}" ]; then
+            echo "main is still at $last, which already passed. Skipping." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Needs a runner inside a logged-in macOS desktop session with the Screen Recording permission:
+  # the pixel goldens are captures of real Jewel windows (Metal), not test-runner renders.
+  macos-parity:
+    needs: gate
+    # The self-hosted runner is a persistent desktop session: never run branch code on it, even when
+    # someone picks another branch for a manual run.
+    if: needs.gate.outputs.run == 'true' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, macOS, ARM64, ruwel-gui]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Rune checkout and icons JAR
+        uses: actions/cache@v4
+        with:
+          path: vendor
+          key: vendor-${{ runner.os }}-${{ hashFiles('setup.sh', 'rune-on_focus_change.patch') }}
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rune-intui
+          shared-key: nightly-macos
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21" # starts Gradle; Gradle provisions JDK 25 for the oracle
+
+      - name: Cache Gradle (and the provisioned JDK 25)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Set up Rune and icons
+        run: ./setup.sh
+
+      # Only what GitHub's runners cannot do runs here. run_parity.sh builds Ruwel, runs its unit
+      # tests and the scenario runner, captures on-screen Jewel goldens and compares everything.
+      - name: Parity harness against real Jewel (tree, behaviour, pixels, on-screen goldens)
+        run: |
+          set +e
+          ./run_parity.sh 2>&1 | tee out-parity.log; s=${PIPESTATUS[0]}
+          echo "step=parity-harness status=$s" >> nightly-status.txt
+
+      - name: Summary
+        if: always()
+        run: python3 ci/nightly_summary.py out nightly-status.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload artefacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-parity-${{ github.run_number }}
+          retention-days: 30
+          if-no-files-found: warn
+          path: |
+            nightly-status.txt
+            out-parity.log
+            out/report.json
+            out/parity.log
+            out/capture_*.log
+            out/diff_*.png
+            out/**/*.tree.json
+            out/jewel/
+            out/jewel_screen/
+            out/rune/
+
+      - name: Fail if any step failed
+        if: always()
+        run: test -s nightly-status.txt && ! grep -qv 'status=0$' nightly-status.txt
+
+  linux-and-web:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Rune checkout and icons JAR
+        uses: actions/cache@v4
+        with:
+          path: vendor
+          key: vendor-${{ runner.os }}-${{ hashFiles('setup.sh', 'rune-on_focus_change.patch') }}
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rune-intui
+          shared-key: nightly-linux
+          cache-bin: true # keeps wasm-bindgen-cli between runs
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21" # starts Gradle; Gradle provisions JDK 25 for the oracle
+
+      - name: Cache Gradle (and the provisioned JDK 25)
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: System libraries for a native Rune build
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends pkg-config libxkbcommon-dev libwayland-dev \
+            libx11-dev libxcursor-dev libxrandr-dev libxi-dev libvulkan-dev mesa-vulkan-drivers \
+            libfontconfig-dev libasound2-dev
+
+      - name: Set up Rune and icons
+        run: ./setup.sh
+
+      - name: Tests for the CI scripts
+        run: |
+          set +e
+          python3 -m unittest discover -s ci 2>&1 | tee out-ci-tests.log; s=${PIPESTATUS[0]}
+          echo "step=ci-script-tests status=$s" >> nightly-status.txt
+
+      # The oracle's own tests run headless (Skia software rendering); no display needed.
+      - name: Jewel oracle tests (headless)
+        working-directory: jewel-oracle
+        run: |
+          set +e
+          ./gradlew --no-daemon test 2>&1 | tee ../out-oracle-tests.log; s=${PIPESTATUS[0]}
+          echo "step=oracle-tests status=$s" >> ../nightly-status.txt
+
+      - name: Web build
+        run: |
+          set +e
+          rustup target add wasm32-unknown-unknown
+          v=$(grep -A1 '^name = "wasm-bindgen"$' rune-intui/Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          if [ "$(wasm-bindgen --version 2>/dev/null | cut -d' ' -f2)" != "$v" ]; then
+            cargo install -q --locked wasm-bindgen-cli --version "$v"
+          fi
+          ./web.sh 2>&1 | tee out-web.log; s=${PIPESTATUS[0]}
+          echo "step=web-build status=$s" >> nightly-status.txt
+          if [ $s -eq 0 ]; then
+            echo "Web build size: $(du -sh out/web | cut -f1) on disk, wasm gzipped $(gzip -c out/web/*.wasm | wc -c | awk '{printf "%.1f MB", $1/1048576}')" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Linux is not supported yet (epic #15). This step reports, but does not fail the nightly.
+      - name: Native build and unit tests on Linux (informational until #15)
+        continue-on-error: true
+        working-directory: rune-intui
+        run: |
+          set +e
+          cargo build --all-targets 2>&1 | tee ../out-linux-build.log; s=${PIPESTATUS[0]}
+          [ $s -eq 0 ] && { cargo test 2>&1 | tee -a ../out-linux-build.log; s=${PIPESTATUS[0]}; }
+          echo "Linux native build and unit tests (informational): exit $s" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Summary
+        if: always()
+        run: python3 ci/nightly_summary.py out nightly-status.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload artefacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-and-web-${{ github.run_number }}
+          retention-days: 30
+          if-no-files-found: warn
+          path: |
+            nightly-status.txt
+            out-*.log
+            jewel-oracle/build/reports/tests/
+
+      - name: Fail if any step failed
+        if: always()
+        run: test -s nightly-status.txt && ! grep -qv 'status=0$' nightly-status.txt

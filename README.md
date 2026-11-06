@@ -110,6 +110,9 @@ tools/ring_ideal.py          scores focus-ring corners against the ring's exact 
 rune-on_focus_change.patch   prototype of El::on_focus_change, the Rune API this port needs
 PLAN.md                      the plan, as reviewed by Astra (GPT-6 Astra, through Pioneer)
 docs/                        findings sent to Astra for co-review
+docs/JEWEL_FINDINGS.md       bugs and test gaps found in Jewel itself
+docs/CI.md                   the nightly CI run
+AGENTS.md                    how agents work on this repo
 ```
 
 ## Status

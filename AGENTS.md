@@ -1,0 +1,61 @@
+# Working on Ruwel
+
+Ruwel is Jewel's Int UI on Rune. Read `README.md` and `PLAN.md` first. The roadmap is issue #1 on
+rock3r/ruwel; each epic is a sub-issue.
+
+## Rules for every change
+
+- **Jewel is the oracle.** Colours, metrics, states and behaviour must match Int UI as Jewel renders
+  it. A difference from Jewel is allowed only when it is recorded, with the reason and the owning
+  epic. A difference that is not recorded is a bug.
+- **One issue per PR, and small PRs.** Epics are too big for one PR. Split an epic into sub-issues
+  and open one PR per sub-issue.
+- **Tests that would fail without the change.** Every component or fix adds or extends parity checks
+  (tree, behaviour, pixels) and visual tests. A change without such a test is not done.
+- **Every feature also ships:**
+  1. a page or section in the showcase (`rune-intui/src/ruwel/showcase.rs`), with Jewel's
+     standalone sample as the reference;
+  2. documentation: a user guide, and an architecture guide where the design needs one, with
+     diagrams and screenshots or video. Run the documents through publish-spec
+     (https://github.com/rock3r/publish-spec) to remove filler.
+- **Bugs in Jewel itself** go in `docs/JEWEL_FINDINGS.md`, not in Ruwel's issue list.
+- **Writing:** plain English for readers who are not native speakers. Commit messages are plain
+  sentences, without prefixes such as `feat:` or `fix:`.
+
+## Who works on what
+
+Two agents work in parallel. One of them is the coordinator.
+They agree in the issue on who takes which issue before starting, so they never edit the
+same files at the same time.
+
+- Assign the issue to yourself on GitHub and say so in the issue before you start.
+- Branches: `<agent>/<issue>-<slug>`.
+- Shared files have one owner, the coordinator: `rune-intui/src/ruwel/theme.rs`, `interaction.rs`, the harness
+  core (`rune-intui/src/bin/parity.rs`, `rune-intui/src/tests.rs`, `run_parity.sh`,
+  `capture_goldens.sh`, the oracle's `Main.kt` and `ring/`), and the list of allowed differences.
+  To change one, ask the coordinator in the issue.
+- A component owns its own files: its module in `rune-intui/src/ruwel/`, its oracle fixture in
+  `jewel-oracle/`, and its scenarios in `scenarios/`.
+
+## Quality gate
+
+Run this on the PR head before every push:
+
+```sh
+./setup.sh                       # once per checkout
+(cd rune-intui && cargo test)
+./run_parity.sh                  # macOS with a display; needs the Screen Recording permission
+```
+
+If you cannot run `./run_parity.sh` (no display, not macOS), say so in the PR description.
+
+## Pull requests
+
+- Use the babysit-pr skill (`.agents/skills/babysit-pr/`) on every PR you open. Its Ruwel addendum
+  is in `references/addendum.md`.
+- Codex reviews every PR. If the review does not start, comment `@codex review`.
+- Address every review comment before asking the owner to merge. Only the owner merges.
+
+## CI
+
+There is no CI on PRs. One nightly workflow runs the full pass on `main`. See `docs/CI.md`.
