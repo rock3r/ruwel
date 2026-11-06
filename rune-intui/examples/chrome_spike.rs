@@ -14,7 +14,7 @@
 //! are not checked against Jewel's icons or metrics yet (epic #4 owns that).
 
 use rune::{App as RuneApp, AppSpec, Chrome, Color, Cx, El, WindowOptions, col, el, row, text};
-use ruwel::{BASELINE_SHIM, BODY, HasIx, Ix, Theme, interactive};
+use ruwel::{BASELINE_SHIM, HasIx, Ix, Theme, interactive};
 
 #[derive(Default)]
 struct App {
@@ -101,7 +101,7 @@ fn title_bar(s: &App, cx: &Cx<App>) -> El {
     let native_controls = cfg!(target_os = "macos");
     let left = if native_controls { 80.0 } else { 8.0 };
     let max = if maximized(s, cx) { Control::Restore } else { Control::Maximize };
-    let title = text("Ruwel chrome spike").font(BODY).color(if s.active { b.content } else { b.inactive }).offset(0.0, BASELINE_SHIM);
+    let title = text("Ruwel chrome spike").font(Theme::dark().body()).color(if s.active { b.content } else { b.inactive }).offset(0.0, BASELINE_SHIM);
     // Jewel's TitleBarOnLinux lays the controls out at the end: minimise, maximise, close.
     let controls = (!native_controls).then(|| row()
         .child(control(s, Control::Minimize))
@@ -139,19 +139,19 @@ fn resize_edges(maximized: bool) -> Vec<El> {
 fn resize_edges(_: bool) -> Vec<El> { Vec::new() }
 
 fn view(s: &App, cx: &mut Cx<App>) -> El {
-    let t = Theme::DARK;
+    let t = Theme::dark();
     let b = bar();
     let maximized = maximized(s, cx);
-    let body = col().grow(1.0).w_full().padding(24.0).gap(8.0).fill(t.panel())
-        .child(text("Drag the bar. Double-click it. Right-click it for the window menu.").font(BODY).color(t.text()))
+    let body = col().grow(1.0).w_full().padding(24.0).gap(8.0).fill(t.global_colors.panel_background)
+        .child(text("Drag the bar. Double-click it. Right-click it for the window menu.").font(t.body()).color(t.global_colors.text.normal))
         .child(text(if cfg!(feature = "window-chrome-patch") { "Built with rune-window-chrome.patch." }
             else { "Built against unpatched Rune: minimise, maximise, resize and the menu do nothing." })
-            .font(BODY).color(t.text_info()));
+            .font(t.body()).color(t.global_colors.text.info));
     // Jewel's DecoratedWindow on Linux: a 1 dp border in the window's active or inactive colour,
     // dropped while maximised.
     let border = if maximized || cfg!(target_os = "macos") { 0.0 } else { 1.0 };
     let border_color = if s.active { b.border } else { b.border.alpha(0.6) };
-    col().w_full().h_full().fill(t.panel()).border(border, border_color).padding(border)
+    col().w_full().h_full().fill(t.global_colors.panel_background).border(border, border_color).padding(border)
         .on_window_focus(|s: &mut App, focused, _| s.active = focused)
         .child(title_bar(s, cx))
         .child(el().h(1.0).w_full().fill(b.border))

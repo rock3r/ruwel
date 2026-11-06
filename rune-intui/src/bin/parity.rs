@@ -56,7 +56,9 @@ fn rune_nodes(v: &Value, out: &mut Vec<Node>, label: &mut Vec<(String, [f64; 4])
 }
 fn jewel_nodes(v: &Value, out: &mut Vec<Node>) {
     if let Some(k) = v["key"].as_str() {
-        out.push(Node { key: k.into(), role: v["role"].as_str().unwrap_or("").into(), name: v["text"].as_str().unwrap_or("").into(),
+        // The accessible name: the node's text, or its content description when it has no text (icons).
+        let name = v["text"].as_str().or_else(|| v["description"].as_str()).unwrap_or("");
+        out.push(Node { key: k.into(), role: v["role"].as_str().unwrap_or("").into(), name: name.into(),
             disabled: v["disabled"].as_bool().unwrap_or(false), b: bounds(&v["bounds"]) });
     }
     for c in v["children"].as_array().into_iter().flatten() { jewel_nodes(c, out); }
@@ -69,22 +71,57 @@ const TEXT_MEAN_BUDGET: f64 = 12.0; // mean channel delta over the label rect
 const BOUNDS_TOL_PT: f64 = 0.5;
 const MARGIN_PT: f64 = 3.5; // focus ring reach (expand 1.5 + half stroke 1) + 1 pt AA
 
-// The fixture this comparator reads (out/<side>/<fixture>/, scenarios/<fixture>/).
-const FIXTURE: &str = "buttons";
+/// The fixtures to compare: every directory under `out/jewel/` with a `fixture.json` (the oracle
+/// writes one per fixture in its registry: name, window size in dp, forced-state scenes). A fixture
+/// that only one side produced is a failed check, so a fixture can never be skipped silently.
+/// Scenes that only Rune renders (such as an expected-files `reference` scene) are not compared here.
+fn fixture_list(root: &Path) -> (Vec<(String, Value)>, Vec<Value>) {
+    let dirs = |side: &str, marker: &str| -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(root.join(side)).into_iter().flatten().flatten()
+            .filter(|e| e.path().join(marker).is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        v.sort();
+        v
+    };
+    let (jewel, rune) = (dirs("jewel", "fixture.json"), dirs("rune", "normal.tree.json"));
+    let mut issues = vec![];
+    for r in rune.iter().filter(|r| !jewel.contains(r)) {
+        issues.push(json!({"fixture": r, "key": "<fixture>", "ok": false, "issues": ["Rune output exists but the Jewel oracle wrote no fixture.json for it"]}));
+    }
+    let mut list = vec![];
+    for j in &jewel {
+        if !rune.contains(j) {
+            issues.push(json!({"fixture": j, "key": "<fixture>", "ok": false, "issues": ["the Jewel oracle wrote it but Rune produced no output"]}));
+            continue;
+        }
+        let m: Value = serde_json::from_reader(File::open(root.join("jewel").join(j).join("fixture.json")).unwrap()).unwrap();
+        list.push((j.clone(), m));
+    }
+    if jewel.is_empty() { issues.push(json!({"fixture": null, "key": "<fixture>", "ok": false, "issues": ["the Jewel oracle wrote no fixtures"]})); }
+    (list, issues)
+}
 
 fn main() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let root = repo.join("out");
     let allowances = allowed::load(&repo.join("parity/allowed_differences.json")).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) });
     let mut ledger = Ledger::new(&allowances.entries);
+    let (fixtures, fixture_issues) = fixture_list(&root);
+    let (mut tree, mut visual, mut behaviour) = (fixture_issues, vec![], vec![]);
+    let mut seen_keys: Vec<String> = vec![];
+    for (fx, manifest) in &fixtures {
+    let fx = fx.as_str();
     let (jt, rt): (Value, Value) = (
-        serde_json::from_reader(File::open(root.join(format!("jewel/{FIXTURE}/normal.tree.json"))).unwrap()).unwrap(),
-        serde_json::from_reader(File::open(root.join(format!("rune/{FIXTURE}/normal.tree.json"))).unwrap()).unwrap());
+        serde_json::from_reader(File::open(root.join(format!("jewel/{fx}/normal.tree.json"))).unwrap()).unwrap(),
+        serde_json::from_reader(File::open(root.join(format!("rune/{fx}/normal.tree.json"))).unwrap()).unwrap());
     let (mut jn, mut rn, mut labels) = (vec![], vec![], vec![]);
     jewel_nodes(&jt, &mut jn);
     rune_nodes(&rt["accessibility"], &mut rn, &mut labels);
 
-    let mut tree = vec![];
+    // Allowed differences name a control by its key alone, so keys must be unique across fixtures.
+    for j in &jn {
+        if seen_keys.contains(&j.key) { tree.push(json!({"fixture": fx, "key": j.key, "ok": false, "issues": ["key used by another fixture"]})); }
+        seen_keys.push(j.key.clone());
+    }
     for j in &jn {
         let r = rn.iter().find(|r| r.key == j.key);
         let mut allowed_by = vec![];
@@ -109,20 +146,20 @@ fn main() {
                 v
             }
         };
-        tree.push(json!({"key": j.key, "ok": issues.is_empty(), "issues": issues, "allowed": allowed_by}));
+        tree.push(json!({"fixture": fx, "key": j.key, "ok": issues.is_empty(), "issues": issues, "allowed": allowed_by}));
     }
 
     for r in &rn {
         if !jn.iter().any(|j| j.key == r.key) {
-            tree.push(json!({"key": r.key, "ok": false, "issues": ["extra in Rune, absent from the Jewel oracle"]}));
+            tree.push(json!({"fixture": fx, "key": r.key, "ok": false, "issues": ["extra in Rune, absent from the Jewel oracle"]}));
         }
     }
-    if jn.is_empty() { tree.push(json!({"key": "<oracle>", "ok": false, "issues": ["oracle has no keyed nodes"]})); }
+    if jn.is_empty() { tree.push(json!({"fixture": fx, "key": "<oracle>", "ok": false, "issues": ["oracle has no keyed nodes"]})); }
 
     // Forced-state scenes (resolver checks) plus every `snap` step of the shared scenarios
     // (real input on both sides).
-    let mut scenes: Vec<String> = ["normal", "ok_hovered", "ok_pressed", "cancel_hovered", "cancel_pressed"].map(String::from).to_vec();
-    let scen_dir = root.join("../scenarios").join(FIXTURE);
+    let mut scenes: Vec<String> = manifest["scenes"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
+    let scen_dir = root.join("../scenarios").join(fx);
     let mut scenarios: Vec<Value> = vec![];
     for e in std::fs::read_dir(&scen_dir).unwrap() {
         let p = e.unwrap().path();
@@ -132,15 +169,14 @@ fn main() {
             scenarios.push(sc);
         }
     }
-    assert!(!scenarios.is_empty(), "no scenarios");
-    let mut visual = vec![];
+    assert!(!scenarios.is_empty(), "{fx}: no scenarios");
     for s in scenes.iter().map(String::as_str) {
         // Every visual golden is real Jewel as shown on screen (Compose's GPU path), captured by
         // the on-screen oracle. The test runner's software render is not used for pixels.
-        let golden = format!("jewel_screen/{FIXTURE}/{s}.png");
-        let (a, b) = (load(&root.join(golden)), load(&root.join(format!("rune/{FIXTURE}/{s}.png"))));
+        let golden = format!("jewel_screen/{fx}/{s}.png");
+        let (a, b) = (load(&root.join(golden)), load(&root.join(format!("rune/{fx}/{s}.png"))));
         assert_eq!((a.w, a.h), (b.w, b.h), "{s}: size differs");
-        let scale = a.w as f64 / 240.0;
+        let scale = a.w as f64 / manifest["width"].as_f64().unwrap();
         let mut heat = vec![0u8; a.w * a.h * 3];
         let mut controls = vec![];
         for n in &jn {
@@ -193,31 +229,30 @@ fn main() {
                 "text_mean_delta": allowed::metric_json(text_mean), "text_max_delta": tmax, "text_diag": text_diag,
                 "allowed": allowed_by, "ok": chrome.ok && text.ok}));
         }
-        let f = File::create(root.join(format!("diff_{s}.png"))).unwrap();
+        let f = File::create(root.join(format!("diff_{fx}_{s}.png"))).unwrap();
         let mut e = png::Encoder::new(f, a.w as u32, a.h as u32);
         e.set_color(png::ColorType::Rgb); e.set_depth(png::BitDepth::Eight);
         e.write_header().unwrap().write_image_data(&heat).unwrap();
         let all = a.px.iter().zip(&b.px).filter(|(x, y)| delta(**x, **y) > CHROME_TOL).count();
-        visual.push(json!({"scene": s, "px_over_tol": all, "px_total": a.w * a.h, "controls": controls}));
+        visual.push(json!({"fixture": fx, "scene": s, "px_over_tol": all, "px_total": a.w * a.h, "controls": controls}));
     }
 
     // Behaviour: every field the oracle observes must exist on the Rune side and be equal,
     // after every step. A missing field or step count mismatch is a failure, never a pass.
-    let mut behaviour = vec![];
     for sc in &scenarios {
         let name = sc["name"].as_str().unwrap();
-        let load = |side: &str| -> Value { serde_json::from_reader(File::open(root.join(format!("{side}/{FIXTURE}/steps_{name}.json")))
+        let load = |side: &str| -> Value { serde_json::from_reader(File::open(root.join(format!("{side}/{fx}/steps_{name}.json")))
             .unwrap_or_else(|e| panic!("{side} steps for {name}: {e}"))).unwrap() };
         let (j, r) = (load("jewel"), load("rune"));
         let (j, r) = (j.as_array().unwrap(), r.as_array().unwrap());
         let steps = sc["steps"].as_array().unwrap();
         if j.len() != steps.len() || r.len() != steps.len() {
-            behaviour.push(json!({"scenario": name, "step": null, "ok": false, "issues": [format!("step counts: scenario {}, jewel {}, rune {}", steps.len(), j.len(), r.len())]}));
+            behaviour.push(json!({"fixture": fx, "scenario": name, "step": null, "ok": false, "issues": [format!("step counts: scenario {}, jewel {}, rune {}", steps.len(), j.len(), r.len())]}));
             continue;
         }
         for (i, (jo, ro)) in j.iter().zip(r).enumerate() {
             let jo = jo.as_object().unwrap();
-            if jo.is_empty() { behaviour.push(json!({"scenario": name, "step": i + 1, "ok": false, "issues": ["oracle observed nothing"]})); continue; }
+            if jo.is_empty() { behaviour.push(json!({"fixture": fx, "scenario": name, "step": i + 1, "ok": false, "issues": ["oracle observed nothing"]})); continue; }
             let mut allowed_by = vec![];
             let issues: Vec<String> = jo.iter().filter_map(|(k, jv)| match ro.get(k) {
                 None => Some(format!("{k}: missing on Rune side")),
@@ -227,8 +262,9 @@ fn main() {
                     (!verdict.ok).then(|| format!("{k}: jewel {jv}, rune {rv}"))
                 }
             }).collect();
-            behaviour.push(json!({"scenario": name, "step": i + 1, "op": steps[i], "ok": issues.is_empty(), "issues": issues, "allowed": allowed_by}));
+            behaviour.push(json!({"fixture": fx, "scenario": name, "step": i + 1, "op": steps[i], "ok": issues.is_empty(), "issues": issues, "allowed": allowed_by}));
         }
+    }
     }
 
     // Which runs made the outputs compared here (tools/provenance.py, Provenance.kt); null if not recorded.
@@ -376,5 +412,62 @@ mod token_tests {
         let (checks, report) = run(&themes(), &entries, |_| {});
         assert!(failed(&checks).is_empty());
         assert_eq!(report[0]["ok"], false, "{}", report[0]);
+    }
+}
+
+#[cfg(test)]
+mod fixture_list_tests {
+    use super::*;
+
+    /// A fresh `out/` with the given Jewel fixtures (fixture.json) and Rune fixtures (normal.tree.json).
+    fn out(jewel: &[&str], rune: &[&str]) -> PathBuf {
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let root = std::env::temp_dir().join(format!("ruwel-fixture-list-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
+        let _ = std::fs::remove_dir_all(&root);
+        for j in jewel {
+            std::fs::create_dir_all(root.join("jewel").join(j)).unwrap();
+            std::fs::write(root.join("jewel").join(j).join("fixture.json"), json!({"name": j, "width": 200, "height": 96, "scenes": ["normal"]}).to_string()).unwrap();
+        }
+        for r in rune {
+            std::fs::create_dir_all(root.join("rune").join(r)).unwrap();
+            std::fs::write(root.join("rune").join(r).join("normal.tree.json"), "{}").unwrap();
+        }
+        root
+    }
+    fn names(l: &[(String, Value)]) -> Vec<&str> { l.iter().map(|(n, _)| n.as_str()).collect() }
+
+    #[test]
+    fn every_fixture_on_both_sides_is_compared() {
+        let (list, issues) = fixture_list(&out(&["icons", "buttons"], &["buttons", "icons"]));
+        assert_eq!(names(&list), ["buttons", "icons"]);
+        assert_eq!(list[1].1["width"], json!(200));
+        assert!(issues.is_empty());
+    }
+
+    #[test]
+    fn a_fixture_only_one_side_produced_fails() {
+        let (list, issues) = fixture_list(&out(&["buttons", "icons"], &["buttons", "lists"]));
+        assert_eq!(names(&list), ["buttons"]);
+        let failed: Vec<&str> = issues.iter().map(|i| i["fixture"].as_str().unwrap()).collect();
+        assert_eq!(failed, ["lists", "icons"]);
+        assert!(issues.iter().all(|i| i["ok"] == json!(false)));
+    }
+
+    #[test]
+    fn a_jewel_node_without_text_is_named_by_its_content_description() {
+        let tree = json!({"key": null, "children": [
+            {"key": "light_settings16", "role": null, "text": null, "description": "light_settings16", "disabled": false, "bounds": [0, 0, 16, 16], "children": []},
+            {"key": "ok", "role": "button", "text": "OK", "description": "ignored", "disabled": false, "bounds": [0, 0, 72, 28], "children": []}]});
+        let mut nodes = vec![];
+        jewel_nodes(&tree, &mut nodes);
+        assert_eq!(nodes.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(), ["light_settings16", "OK"]);
+    }
+
+    #[test]
+    fn no_oracle_output_fails() {
+        let (list, issues) = fixture_list(&out(&[], &[]));
+        assert!(list.is_empty());
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0]["ok"], json!(false));
     }
 }

@@ -26,12 +26,15 @@ fun SemanticsNode.toJson(sb: StringBuilder) {
     val c = config
     val tag = c.getOrNull(SemanticsProperties.TestTag)
     val text = c.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
+    // Compose's accessible name for nodes with no text, such as icons.
+    val description = c.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ")
     val role = c.getOrNull(SemanticsProperties.Role)?.toString()?.lowercase()
     val disabled = c.contains(SemanticsProperties.Disabled)
     val b = boundsInRoot
     sb.append("{\"key\":").append(tag?.let { "\"$it\"" } ?: "null")
         .append(",\"role\":").append(role?.let { "\"$it\"" } ?: "null")
-        .append(",\"text\":").append(text?.let { "\"$it\"" } ?: "null")
+        .append(",\"text\":").append(text?.let { JsonPrimitive(it).toString() } ?: "null")
+        .append(",\"description\":").append(description?.let { JsonPrimitive(it).toString() } ?: "null")
         .append(",\"disabled\":").append(disabled)
         .append(",\"bounds\":[${b.left / SCALE},${b.top / SCALE},${b.width / SCALE},${b.height / SCALE}]")
         .append(",\"children\":[")
@@ -63,6 +66,11 @@ fun main(args: Array<String>) {
     for (fixture in fixtures) {
         val out = File(outRoot, fixture.name).apply { mkdirs() }
         require(fixture.scenes.any { it.name == "normal" }) { "fixture ${fixture.name} needs a \"normal\" scene: the tree is dumped from it" }
+        // What the comparator compares for this fixture: its window size and its forced-state scenes.
+        File(out, "fixture.json").writeText(buildJsonObject {
+            put("name", fixture.name); put("width", fixture.width); put("height", fixture.height)
+            putJsonArray("scenes") { fixture.scenes.forEach { add(it.name) } }
+        }.toString())
         for (scene in fixture.scenes) {
             runComposeTest(fixture) {
                 setContent { fixture.Content() }
