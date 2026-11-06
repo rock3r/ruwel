@@ -1,0 +1,677 @@
+diff --git a/changelog/unreleased/2026-11-06-borderless-window-chrome.md b/changelog/unreleased/2026-11-06-borderless-window-chrome.md
+new file mode 100644
+index 00000000..18789b7b
+--- /dev/null
++++ b/changelog/unreleased/2026-11-06-borderless-window-chrome.md
+@@ -0,0 +1 @@
++- **Borderless windows on Windows and Linux can draw their own frame.** `El::window_resize(WindowEdge)` resizes the window from that edge, with the edge's resize cursor (`Cursor::WindowResize`). A secondary press on a `.window_drag()` region's empty space opens the system's window menu (Windows, Wayland). `Tx::toggle_maximize` maximizes or restores the window, and `Cx::window_maximized` reports it. `Tx::minimize` now minimizes a borderless Windows or Linux window. `TitlebarAction` has two new variants, `Resize` and `WindowMenu`.
+diff --git a/crates/rune/src/cursor.rs b/crates/rune/src/cursor.rs
+index 75e9fbc5..b0141ceb 100644
+--- a/crates/rune/src/cursor.rs
++++ b/crates/rune/src/cursor.rs
+@@ -25,6 +25,9 @@ pub enum Cursor {
+     ResizeRow,
+     /// A precise-selection cross (CSS `crosshair`), for picking a point or dragging out a rect.
+     Crosshair,
++    /// A window border's resize cursor for that edge or corner (CSS `n-resize`, `nw-resize` and
++    /// so on), as `.window_resize()` shows.
++    WindowResize(crate::WindowEdge),
+     /// No OS cursor (CSS `none`), for views that draw their own. It shows again as soon as the
+     /// pointer leaves the element or the window, the element goes away, or the host loses the
+     /// pointer: a window losing focus, an overlay hiding.
+diff --git a/crates/rune/src/cursor/os.rs b/crates/rune/src/cursor/os.rs
+index d72f1266..aec799c4 100644
+--- a/crates/rune/src/cursor/os.rs
++++ b/crates/rune/src/cursor/os.rs
+@@ -177,6 +177,16 @@ fn icon(c: Cursor) -> CursorIcon {
+         Cursor::ResizeColumn => CursorIcon::ColResize,
+         Cursor::ResizeRow => CursorIcon::RowResize,
+         Cursor::Crosshair => CursorIcon::Crosshair,
++        Cursor::WindowResize(edge) => match edge {
++            crate::WindowEdge::North => CursorIcon::NResize,
++            crate::WindowEdge::South => CursorIcon::SResize,
++            crate::WindowEdge::East => CursorIcon::EResize,
++            crate::WindowEdge::West => CursorIcon::WResize,
++            crate::WindowEdge::NorthEast => CursorIcon::NeResize,
++            crate::WindowEdge::NorthWest => CursorIcon::NwResize,
++            crate::WindowEdge::SouthEast => CursorIcon::SeResize,
++            crate::WindowEdge::SouthWest => CursorIcon::SwResize,
++        },
+     }
+ }
+ 
+diff --git a/crates/rune/src/desktop/window.rs b/crates/rune/src/desktop/window.rs
+index ea6031f7..95039462 100644
+--- a/crates/rune/src/desktop/window.rs
++++ b/crates/rune/src/desktop/window.rs
+@@ -291,6 +291,7 @@ impl<S: 'static> Member for Window<S> {
+         for _ in 0..8 {
+             // A headless desktop draws no Dock to minimize into (`requests.minimize` too).
+             self.rt.minimize_request = false;
++            self.rt.maximize_request = false;
+             match self.rt.shell_request.take() {
+                 Some(Shell::Close) => self.close(),
+                 Some(Shell::Quit) | None => {}
+diff --git a/crates/rune/src/el.rs b/crates/rune/src/el.rs
+index 90a7cfc7..76860aac 100644
+--- a/crates/rune/src/el.rs
++++ b/crates/rune/src/el.rs
+@@ -489,6 +489,8 @@ pub struct El {
+     pub(crate) glide: Option<crate::growth::FoldGlide>,
+     pub(crate) input: Option<Box<InputSpec>>,
+     pub(crate) window_drag: bool,
++    /// `El::window_resize`.
++    pub(crate) window_resize: Option<crate::WindowEdge>,
+     /// `El::ime_cursor`.
+     pub(crate) ime_cursor: bool,
+     pub(crate) scale: f32,
+@@ -555,6 +557,7 @@ fn base(dir: FlexDirection) -> El {
+         glide: None,
+         input: None,
+         window_drag: false,
++        window_resize: None,
+         ime_cursor: false,
+         scale: 1.0,
+         time_scale: 1.0,
+diff --git a/crates/rune/src/el/layout.rs b/crates/rune/src/el/layout.rs
+index 8d02e802..4c0654ca 100644
+--- a/crates/rune/src/el/layout.rs
++++ b/crates/rune/src/el/layout.rs
+@@ -279,6 +279,14 @@ impl El {
+         self.window_drag = true;
+         self
+     }
++    /// Pressing this element resizes the window from `edge`, as a native frame's border does,
++    /// for windows that draw their own frame (`WindowOptions::borderless`). It shows the edge's
++    /// resize cursor unless it sets its own. Windows and Linux; macOS ignores the press.
++    pub fn window_resize(mut self, edge: crate::WindowEdge) -> Self {
++        self.window_resize = Some(edge);
++        if self.handlers.cursor.is_none() { self.handlers.cursor = Some(edge.cursor()); }
++        self
++    }
+     /// The caret of an editor the app draws itself rather than with `text_input`: while this
+     /// element is drawn and no text field has focus, the window turns its input method on (dead
+     /// keys, CJK, the emoji picker, dictation), places the candidate window at this element's
+diff --git a/crates/rune/src/el/tx.rs b/crates/rune/src/el/tx.rs
+index cce15f37..24d07317 100644
+--- a/crates/rune/src/el/tx.rs
++++ b/crates/rune/src/el/tx.rs
+@@ -56,6 +56,8 @@ pub struct Tx {
+     pub(crate) wakes: Vec<std::time::Duration>,
+     pub(crate) shell: Option<Shell>,
+     pub(crate) minimize: bool,
++    /// `Tx::toggle_maximize`.
++    pub(crate) toggle_maximize: bool,
+     /// `Tx::drop_point`.
+     pub(crate) drop_point: Option<PointerEvent>,
+     pub(crate) title: Option<String>,
+@@ -194,13 +196,22 @@ impl Tx {
+ 
+     /// Minimize this window after this handler, as its minimize button would (winit's
+     /// `set_minimized` off macOS). Does nothing (logging in debug builds) where a window
+-    /// can't minimize: an overlay, a panel or launcher, a borderless window, or one without a
+-    /// minimize button.
++    /// can't minimize: an overlay, a panel or launcher, a borderless macOS window, or one
++    /// without a minimize button. A borderless Windows or Linux window minimizes, so a title
++    /// bar the app draws can have a minimize button.
+     /// A close or quit asked in the same change wins.
+     pub fn minimize(&mut self) {
+         self.minimize = true;
+     }
+ 
++    /// Maximize this window after this handler, or restore it when it is maximized, as a
++    /// maximize button does. [`Cx::window_maximized`](crate::Cx::window_maximized) reports the
++    /// result. Windows and Linux; macOS and headless runs ignore it (macOS zooms from its own
++    /// green button).
++    pub fn toggle_maximize(&mut self) {
++        self.toggle_maximize = true;
++    }
++
+     /// Set this window's title after this handler, in its title bar and the Window menu. The
+     /// window starts with `AppSpec`'s title and keeps the last one set when it's closed and
+     /// opened again. Headless `--tree` output shows it as `"title"`. An overlay has no title.
+diff --git a/crates/rune/src/lib.rs b/crates/rune/src/lib.rs
+index 753542ac..c98361ed 100644
+--- a/crates/rune/src/lib.rs
++++ b/crates/rune/src/lib.rs
+@@ -303,6 +303,7 @@ pub use tok::OpticalSize;
+ pub use tok::TextStyle;
+ pub use tooling::AppSpec;
+ pub use tooling::Chrome;
++pub use tooling::WindowEdge;
+ pub use tooling::extra_args;
+ pub use tooling::is_headless;
+ pub use tooling::run;
+diff --git a/crates/rune/src/platform/layer_shell.rs b/crates/rune/src/platform/layer_shell.rs
+index 29e67b66..5b28653a 100644
+--- a/crates/rune/src/platform/layer_shell.rs
++++ b/crates/rune/src/platform/layer_shell.rs
+@@ -278,6 +278,16 @@ fn shape(c: crate::el::Cursor) -> Shape {
+         Cursor::ResizeColumn => Shape::ColResize,
+         Cursor::ResizeRow => Shape::RowResize,
+         Cursor::Crosshair => Shape::Crosshair,
++        Cursor::WindowResize(edge) => match edge {
++            crate::WindowEdge::North => Shape::NResize,
++            crate::WindowEdge::South => Shape::SResize,
++            crate::WindowEdge::East => Shape::EResize,
++            crate::WindowEdge::West => Shape::WResize,
++            crate::WindowEdge::NorthEast => Shape::NeResize,
++            crate::WindowEdge::NorthWest => Shape::NwResize,
++            crate::WindowEdge::SouthEast => Shape::SeResize,
++            crate::WindowEdge::SouthWest => Shape::SwResize,
++        },
+     }
+ }
+ impl Dispatch<WlSurface, ()> for State {
+diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
+index 91f9a3ab..6a7d36e4 100644
+--- a/crates/rune/src/runtime.rs
++++ b/crates/rune/src/runtime.rs
+@@ -387,6 +387,8 @@ pub struct Runtime<S: 'static> {
+     pub reduced_motion: bool,
+     system_reduced_motion: bool,
+     titlebar_inset: f32,
++    /// What [`Cx::window_maximized`] reports.
++    window_maximized: bool,
+     system_accent: crate::SystemAccent,
+     scroll_bars: system_settings::ScrollBarHost,
+     pub time_scale: f32,
+@@ -661,6 +663,8 @@ pub struct Runtime<S: 'static> {
+     pub shell_request: Option<Shell>,
+     /// A handler or `update` asked to minimize the window (`Tx::minimize`); the shell takes it.
+     pub(crate) minimize_request: bool,
++    /// `Tx::toggle_maximize`, for the shell.
++    pub(crate) maximize_request: bool,
+     /// Links handlers asked to open that this runtime left unopened (`Runtime::take_url_requests`).
+     pub(crate) url_requests: Vec<String>,
+     /// True when attached to a live window, overlay or web canvas, not a headless or scripted run.
+@@ -814,6 +818,7 @@ impl<S: 'static> Runtime<S> {
+             reduced_motion: false,
+             system_reduced_motion: false,
+             titlebar_inset: 0.0,
++            window_maximized: false,
+             system_accent: crate::SystemAccent::DEFAULT,
+             scroll_bars: Default::default(),
+             time_scale: 1.0,
+@@ -983,6 +988,7 @@ impl<S: 'static> Runtime<S> {
+             clipboard: None,
+             shell_request: None,
+             minimize_request: false,
++            maximize_request: false,
+             url_requests: Vec::new(),
+             open_urls_natively: false,
+             popups: Default::default(),
+diff --git a/crates/rune/src/runtime/commit.rs b/crates/rune/src/runtime/commit.rs
+index 29f009dd..17c7fd33 100644
+--- a/crates/rune/src/runtime/commit.rs
++++ b/crates/rune/src/runtime/commit.rs
+@@ -14,6 +14,7 @@ pub(super) struct Measurement<'a, S: 'static> {
+     pub(super) fit_height: bool,
+     pub(super) system_reduced_motion: bool,
+     pub(super) titlebar_inset: f32,
++    pub(super) window_maximized: bool,
+     pub(super) system_accent: crate::SystemAccent,
+     pub(super) system_scroll_bars: crate::platform::scroll_bars::SystemScrollBars,
+     pub(super) reduced_motion: bool,
+diff --git a/crates/rune/src/runtime/commit/flatten.rs b/crates/rune/src/runtime/commit/flatten.rs
+index 2d1ee1f6..dc35c090 100644
+--- a/crates/rune/src/runtime/commit/flatten.rs
++++ b/crates/rune/src/runtime/commit/flatten.rs
+@@ -384,6 +384,7 @@ fn flatten_owned(
+         glide,
+         input,
+         window_drag,
++        window_resize,
+         ime_cursor,
+         scale: static_scale,
+         time_scale,
+@@ -490,6 +491,7 @@ fn flatten_owned(
+         virtual_mount,
+         selection_group,
+         window_drag,
++        window_resize,
+         ime_cursor,
+         moved_stub: false,
+     });
+@@ -699,6 +701,7 @@ fn flatten_ref(
+         virtual_mount: el.virtual_mount,
+         selection_group: el.selection_group,
+         window_drag: el.window_drag,
++        window_resize: el.window_resize,
+         ime_cursor: el.ime_cursor,
+         moved_stub: false,
+     });
+diff --git a/crates/rune/src/runtime/commit/measure.rs b/crates/rune/src/runtime/commit/measure.rs
+index 4833233f..abb43558 100644
+--- a/crates/rune/src/runtime/commit/measure.rs
++++ b/crates/rune/src/runtime/commit/measure.rs
+@@ -55,6 +55,7 @@ impl<S: 'static> Runtime<S> {
+             fit_height: self.fit_height,
+             system_reduced_motion: self.system_reduced_motion,
+             titlebar_inset: self.titlebar_inset,
++            window_maximized: self.window_maximized,
+             system_accent: self.system_accent,
+             system_scroll_bars: self.scroll_bars.state,
+             reduced_motion: self.reduced_motion,
+@@ -342,6 +343,7 @@ impl<S: 'static> Measurement<'_, S> {
+         let fresh_cx = |this: &Self| Cx::<S> {
+             env: this.env,
+             titlebar_inset: this.titlebar_inset,
++            window_maximized: this.window_maximized,
+             system_accent: this.system_accent,
+             system_scroll_bars: this.system_scroll_bars,
+             system_reduced_motion: this.system_reduced_motion,
+diff --git a/crates/rune/src/runtime/commit/memo_reuse.rs b/crates/rune/src/runtime/commit/memo_reuse.rs
+index e43f5db0..28e84483 100644
+--- a/crates/rune/src/runtime/commit/memo_reuse.rs
++++ b/crates/rune/src/runtime/commit/memo_reuse.rs
+@@ -405,6 +405,7 @@ pub(super) fn same_root_el(el: &El, built: &crate::memo::Built) -> bool {
+         glide,
+         input,
+         window_drag,
++        window_resize,
+         ime_cursor,
+         scale,
+         time_scale,
+@@ -458,6 +459,7 @@ pub(super) fn same_root_el(el: &El, built: &crate::memo::Built) -> bool {
+         && el.input.is_none()
+         && input.is_none()
+         && el.window_drag == *window_drag
++        && el.window_resize == *window_resize
+         && el.ime_cursor == *ime_cursor
+         && el.scale == *scale
+         && el.time_scale == *time_scale
+diff --git a/crates/rune/src/runtime/cx.rs b/crates/rune/src/runtime/cx.rs
+index ebc499f7..c70b5bac 100644
+--- a/crates/rune/src/runtime/cx.rs
++++ b/crates/rune/src/runtime/cx.rs
+@@ -33,6 +33,7 @@ pub fn commit_generation() -> u64 {
+ pub struct Cx<S> {
+     pub(super) env: Env,
+     pub(super) titlebar_inset: f32,
++    pub(super) window_maximized: bool,
+     pub(super) system_accent: crate::SystemAccent,
+     pub(super) system_scroll_bars: crate::platform::scroll_bars::SystemScrollBars,
+     pub(super) system_reduced_motion: bool,
+@@ -48,7 +49,7 @@ pub struct Cx<S> {
+ impl<S> Cx<S> {
+     pub(crate) fn retype<T>(&self) -> Cx<T> {
+         Cx {
+-            env: self.env, titlebar_inset: self.titlebar_inset, system_accent: self.system_accent,
++            env: self.env, titlebar_inset: self.titlebar_inset, window_maximized: self.window_maximized, system_accent: self.system_accent,
+             system_scroll_bars: self.system_scroll_bars,
+             system_reduced_motion: self.system_reduced_motion, reduced_motion: self.reduced_motion, time_scale: self.time_scale,
+             caret: self.caret.clone(), caret_read: self.caret_read.clone(),
+@@ -99,6 +100,13 @@ impl<S> Cx<S> {
+     pub fn titlebar_inset(&self) -> f32 {
+         self.titlebar_inset
+     }
++    /// Whether the window is maximised, for a title bar that draws its own maximise and restore
++    /// button. The view re-runs when it changes, however it changed (the button, a double
++    /// click, a keyboard shortcut, snapping). Always false on macOS, where the green button
++    /// zooms, and headless.
++    pub fn window_maximized(&self) -> bool {
++        self.window_maximized
++    }
+     /// The user's accent colour (System Settings › Appearance on macOS) for this window's
+     /// appearance, [`SystemAccent::DEFAULT`](crate::SystemAccent::DEFAULT)'s blue elsewhere and
+     /// headless. The view re-runs, memos included, when the user picks another accent.
+diff --git a/crates/rune/src/runtime/frame.rs b/crates/rune/src/runtime/frame.rs
+index 79ad3e28..8557da22 100644
+--- a/crates/rune/src/runtime/frame.rs
++++ b/crates/rune/src/runtime/frame.rs
+@@ -160,6 +160,7 @@ impl<S: 'static> Runtime<S> {
+         self.run_pick_reads(tx);
+         self.shell_request = self.shell_request.max(tx.shell.take());
+         self.minimize_request |= std::mem::take(&mut tx.minimize);
++        self.maximize_request |= std::mem::take(&mut tx.toggle_maximize);
+         self.latch_playground(tx);
+         if !tx.open_urls.is_empty() { self.open_urls(std::mem::take(&mut tx.open_urls)); }
+         if std::mem::take(&mut tx.clear_secret) {
+diff --git a/crates/rune/src/runtime/input/action.rs b/crates/rune/src/runtime/input/action.rs
+index d6313ea5..b39a7b5c 100644
+--- a/crates/rune/src/runtime/input/action.rs
++++ b/crates/rune/src/runtime/input/action.rs
+@@ -197,6 +197,7 @@ pub(super) fn merge(tx: &mut Tx, one: Tx) {
+     if one.copy.is_some() { tx.copy = one.copy; }
+     tx.shell = tx.shell.max(one.shell);
+     tx.minimize |= one.minimize;
++    tx.toggle_maximize |= one.toggle_maximize;
+     if one.title.is_some() { tx.title = one.title; }
+     tx.playground.extend(one.playground);
+     tx.open_urls.extend(one.open_urls);
+diff --git a/crates/rune/src/runtime/input/hit.rs b/crates/rune/src/runtime/input/hit.rs
+index c83d2751..555da1bc 100644
+--- a/crates/rune/src/runtime/input/hit.rs
++++ b/crates/rune/src/runtime/input/hit.rs
+@@ -150,7 +150,7 @@ impl<S: 'static> Runtime<S> {
+             let n = &self.nodes[i];
+             // A secondary-only child must not obscure primary input or background blur.
+             (!self.subtree_exiting(i) && self.allowed(i) && (n.has_primary_handler() || n.input.is_some() || n.role == "textbox"
+-                || (n.role == "button" && n.vis.hit) || n.window_drag || n.focus.enabled || n.handlers.modal.is_some()
++                || (n.role == "button" && n.vis.hit) || n.window_drag || n.window_resize.is_some() || n.focus.enabled || n.handlers.modal.is_some()
+                 || self.is_selectable(i))).then_some(i)
+         })
+     }
+@@ -198,7 +198,7 @@ impl<S: 'static> Runtime<S> {
+         let s = self.env.scale;
+         let n = &self.nodes[i];
+         let hits_before = self.hits.len();
+-        if (n.vis.hit || n.handlers.get().is_some_and(crate::el::Handlers::takes_hit) || n.input.is_some() || n.role == "textbox" || n.window_drag || n.focus.get().is_some_and(|f| f.enabled)
++        if (n.vis.hit || n.handlers.get().is_some_and(crate::el::Handlers::takes_hit) || n.input.is_some() || n.role == "textbox" || n.window_drag || n.window_resize.is_some() || n.focus.get().is_some_and(|f| f.enabled)
+             || n.text.as_ref().is_some_and(|t| t.selectable))
+             && !self.subtree_exiting(i)
+             && self.allowed(i) && effective_opacity > 0.001 && visible
+diff --git a/crates/rune/src/runtime/input/pointer.rs b/crates/rune/src/runtime/input/pointer.rs
+index 14bca743..fec935d8 100644
+--- a/crates/rune/src/runtime/input/pointer.rs
++++ b/crates/rune/src/runtime/input/pointer.rs
+@@ -194,6 +194,13 @@ impl<S: 'static> Runtime<S> {
+         let pending = self.last_press.take();
+         let now = self.now_clock();
+         let n = &self.nodes[ti];
++        if let Some(edge) = n.window_resize {
++            self.titlebar.action = Some(TitlebarAction::Resize(edge));
++            if self.focused.is_some() {
++                self.queue.push(Action::Blur);
++            }
++            return;
++        }
+         if n.window_drag && n.handlers.on_press.is_none() && n.handlers.on_double_press.is_none() && n.handlers.on_drag.is_none() && n.handlers.drag_out.is_none() && self.textbox_input(ti).is_none() {
+             self.titlebar.press_region(now, x, y, self.double_click_interval);
+             if self.focused.is_some() {
+diff --git a/crates/rune/src/runtime/input/secondary.rs b/crates/rune/src/runtime/input/secondary.rs
+index 11076398..df2cd510 100644
+--- a/crates/rune/src/runtime/input/secondary.rs
++++ b/crates/rune/src/runtime/input/secondary.rs
+@@ -28,6 +28,12 @@ impl<S: 'static> Runtime<S> {
+         self.keyboard_focus = false;
+         self.dismiss_help();
+         self.secondary_capture = self.secondary_target(x, y).map(str::to_owned);
++        // A title bar's empty space opens the system's window menu, as a native one does.
++        if self.secondary_capture.is_none()
++            && self.primary_target(x, y).is_some_and(|t| self.nodes[t].window_drag && !self.nodes[t].has_primary_handler())
++        {
++            self.titlebar.action = Some(TitlebarAction::WindowMenu);
++        }
+         let i = self.secondary_capture.as_ref().and_then(|p| self.nodes.iter().position(|n| &n.path == p));
+         self.secondary_link_down(i, x, y);
+     }
+diff --git a/crates/rune/src/runtime/system_settings.rs b/crates/rune/src/runtime/system_settings.rs
+index ba3cd72a..1ae8fa5a 100644
+--- a/crates/rune/src/runtime/system_settings.rs
++++ b/crates/rune/src/runtime/system_settings.rs
+@@ -28,6 +28,15 @@ impl<S: 'static> Runtime<S> {
+         }
+     }
+ 
++    /// What [`Cx::window_maximized`] reports. Native Windows and Linux windows set it on every
++    /// resize; a change re-runs the view.
++    pub fn set_window_maximized(&mut self, maximized: bool) {
++        if maximized != self.window_maximized {
++            self.window_maximized = maximized;
++            self.dirty = true;
++        }
++    }
++
+     /// What [`Cx::titlebar_inset`] reports. Native macOS windows set it from AppKit's buttons on
+     /// every resize, full screen included; a change re-runs the view.
+     pub fn set_titlebar_inset(&mut self, points: f32) {
+diff --git a/crates/rune/src/runtime/tests/pointer_hit.rs b/crates/rune/src/runtime/tests/pointer_hit.rs
+index 967e8d26..563e18f9 100644
+--- a/crates/rune/src/runtime/tests/pointer_hit.rs
++++ b/crates/rune/src/runtime/tests/pointer_hit.rs
+@@ -355,6 +355,70 @@ fn presses_on_a_window_drag_region_move_the_window_but_not_its_buttons() {
+     assert_eq!(rt.state.pressed, 1, "the button inside the title bar still presses");
+ }
+ 
++#[test]
++fn window_resize_edges_resize_and_a_title_bar_opens_the_window_menu() {
++    use crate::WindowEdge;
++    struct State { pressed: u32, menus: u32 }
++    fn view(_: &State, _: &mut Cx<State>) -> El {
++        col().size(200.0, 200.0)
++            .child(el().key("top").size(200.0, 4.0).window_resize(WindowEdge::North))
++            .child(crate::el::row().key("titlebar").size(200.0, 40.0).window_drag()
++                .child(el().key("button").size(40.0, 40.0).on_press(|s: &mut State| s.pressed += 1))
++                .child(el().key("menu").size(40.0, 40.0).on_secondary_press(|s: &mut State, _, _| s.menus += 1)))
++            .child(el().key("corner").size(8.0, 8.0).window_resize(WindowEdge::SouthEast).cursor(crate::Cursor::Crosshair))
++    }
++    let mut rt = Runtime::new(State { pressed: 0, menus: 0 }, view, (200.0, 200.0), Env::new(true, 1.0));
++    rt.frame(0.0);
++    let press = |rt: &mut Runtime<State>, x: f32, y: f32| {
++        rt.pointer_move(x, y);
++        rt.pointer_down(x, y);
++        let action = rt.take_titlebar_action();
++        rt.pointer_up(x, y);
++        action
++    };
++    assert_eq!(press(&mut rt, 100.0, 2.0), Some(TitlebarAction::Resize(WindowEdge::North)));
++    assert_eq!(press(&mut rt, 4.0, 48.0), Some(TitlebarAction::Resize(WindowEdge::SouthEast)));
++    assert_eq!(press(&mut rt, 150.0, 20.0), Some(TitlebarAction::Drag), "the bar still drags");
++    assert_eq!(press(&mut rt, 20.0, 20.0), None, "a button in the bar keeps its press");
++    rt.pointer_move(100.0, 2.0);
++    rt.frame(1.0 / 120.0);
++    assert_eq!(rt.cursor(), crate::Cursor::WindowResize(WindowEdge::North), "an edge shows its resize cursor");
++    rt.pointer_move(4.0, 48.0);
++    rt.frame(2.0 / 120.0);
++    assert_eq!(rt.cursor(), crate::Cursor::Crosshair, "an element's own cursor wins");
++    let secondary = |rt: &mut Runtime<State>, x: f32, y: f32| {
++        rt.pointer_move(x, y);
++        rt.secondary_down(x, y);
++        let action = rt.take_titlebar_action();
++        rt.secondary_up(x, y);
++        action
++    };
++    assert_eq!(secondary(&mut rt, 150.0, 20.0), Some(TitlebarAction::WindowMenu), "empty bar space: the system menu");
++    assert_eq!(secondary(&mut rt, 20.0, 20.0), None, "a button in the bar is not empty space");
++    assert_eq!(secondary(&mut rt, 60.0, 20.0), None, "the app's own context menu wins");
++    rt.frame(3.0 / 120.0);
++    assert_eq!((rt.state.pressed, rt.state.menus), (1, 1));
++}
++
++#[test]
++fn toggle_maximize_reaches_the_shell_and_the_view_reads_the_maximized_state() {
++    fn view(_: &u32, cx: &mut Cx<u32>) -> El {
++        let label = if cx.window_maximized() { "restore" } else { "maximize" };
++        col().size(200.0, 200.0).child(el().key(label).size(40.0, 40.0).on_press_tx(|s: &mut u32, tx: &mut Tx| { *s += 1; tx.toggle_maximize(); }))
++    }
++    let mut rt = Runtime::new(0u32, view, (200.0, 200.0), Env::new(true, 1.0));
++    rt.frame(0.0);
++    assert!(rt.presented("maximize").is_some());
++    rt.pointer_move(20.0, 20.0);
++    rt.pointer_down(20.0, 20.0);
++    rt.pointer_up(20.0, 20.0);
++    rt.frame(1.0 / 120.0);
++    assert!(std::mem::take(&mut rt.maximize_request), "the handler's toggle is latched for the shell");
++    rt.set_window_maximized(true);
++    rt.frame(2.0 / 120.0);
++    assert!(rt.presented("restore").is_some(), "the view re-runs when the window maximizes");
++}
++
+ #[test]
+ fn a_double_press_on_nothing_in_the_native_titlebar_band_takes_the_titlebar_action() {
+     fn view(_: &(), _: &mut Cx<()>) -> El {
+diff --git a/crates/rune/src/runtime/types.rs b/crates/rune/src/runtime/types.rs
+index 199dbc15..a976d9c9 100644
+--- a/crates/rune/src/runtime/types.rs
++++ b/crates/rune/src/runtime/types.rs
+@@ -130,6 +130,7 @@ pub(crate) struct Node {
+     /// `El::selection_group`.
+     pub(super) selection_group: bool,
+     pub(super) window_drag: bool,
++    pub(super) window_resize: Option<crate::WindowEdge>,
+     pub(super) ime_cursor: bool,
+     /// Placeholder left in `self.nodes` after `try_reuse_memo` moves a node into the new pass.
+     pub(super) moved_stub: bool,
+@@ -193,6 +194,7 @@ impl Node {
+             virtual_mount: false,
+             selection_group: false,
+             window_drag: false,
++            window_resize: None,
+             ime_cursor: false,
+             moved_stub: true,
+         }
+@@ -431,6 +433,12 @@ pub enum TitlebarAction {
+     Drag,
+     /// The titlebar double-click action (zoom, minimise or nothing, per system setting).
+     DoubleClick,
++    /// Resize the window from this edge with the pointer (`.window_resize()`); the system
++    /// tracks the drag.
++    Resize(crate::WindowEdge),
++    /// Show the system's window menu at the pointer (a secondary press on a `.window_drag()`
++    /// region).
++    WindowMenu,
+ }
+ 
+ #[derive(Clone, Copy, Debug, Default)]
+diff --git a/crates/rune/src/tooling.rs b/crates/rune/src/tooling.rs
+index 5fe49010..3060787b 100644
+--- a/crates/rune/src/tooling.rs
++++ b/crates/rune/src/tooling.rs
+@@ -108,6 +108,29 @@ impl Default for Chrome {
+     }
+ }
+ 
++/// The edge or corner a `.window_resize()` element resizes the window from, as a native
++/// frame's border does. Windows and Linux (X11 and Wayland) only: macOS has no API to start a
++/// resize, and its borderless windows resize from their native edges anyway.
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
++pub enum WindowEdge {
++    North,
++    South,
++    East,
++    West,
++    NorthEast,
++    NorthWest,
++    SouthEast,
++    SouthWest,
++}
++
++impl WindowEdge {
++    /// The resize cursor for this edge, which `.window_resize()` shows unless the element sets
++    /// its own.
++    pub fn cursor(self) -> crate::Cursor {
++        crate::Cursor::WindowResize(self)
++    }
++}
++
+ static EXTRA: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+ static APP_ID: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+ 
+diff --git a/crates/rune/src/window.rs b/crates/rune/src/window.rs
+index c942850c..b6c0769f 100644
+--- a/crates/rune/src/window.rs
++++ b/crates/rune/src/window.rs
+@@ -691,6 +691,20 @@ fn place_chrome(window: &Window, chrome: Chrome) -> f32 {
+     }
+ }
+ 
++fn resize_direction(edge: crate::WindowEdge) -> winit::window::ResizeDirection {
++    use winit::window::ResizeDirection as D;
++    match edge {
++        crate::WindowEdge::North => D::North,
++        crate::WindowEdge::South => D::South,
++        crate::WindowEdge::East => D::East,
++        crate::WindowEdge::West => D::West,
++        crate::WindowEdge::NorthEast => D::NorthEast,
++        crate::WindowEdge::NorthWest => D::NorthWest,
++        crate::WindowEdge::SouthEast => D::SouthEast,
++        crate::WindowEdge::SouthWest => D::SouthWest,
++    }
++}
++
+ fn titlebar_double_click(window: &Window) {
+     #[cfg(target_os = "macos")]
+     mac::titlebar_double_click(window);
+diff --git a/crates/rune/src/window/events.rs b/crates/rune/src/window/events.rs
+index 7487961a..760e4379 100644
+--- a/crates/rune/src/window/events.rs
++++ b/crates/rune/src/window/events.rs
+@@ -253,6 +253,8 @@ impl<S: 'static> Host<S> {
+             }
+             WindowEvent::Resized(size) => {
+                 rt.set_titlebar_inset(place_chrome(&l.window, chrome));
++                // winit sends no event for maximize itself; every maximize and restore resizes.
++                rt.set_window_maximized(!cfg!(target_os = "macos") && l.window.is_maximized());
+                 let was_live = rt.live_visible();
+                 rt.set_live_visible(l.visible && !l.occluded && size.width > 0 && size.height > 0 && !l.minimized());
+                 // Restored where no occlusion event says so (Windows): as uncovering does, the
+@@ -486,7 +488,10 @@ impl<S: 'static> Host<S> {
+                                     let _ = l.window.drag_window();
+                                 }
+                                 Some(TitlebarAction::DoubleClick) => titlebar_double_click(&l.window),
+-                                None => {}
++                                Some(TitlebarAction::Resize(edge)) => {
++                                    let _ = l.window.drag_resize_window(resize_direction(edge));
++                                }
++                                Some(TitlebarAction::WindowMenu) | None => {}
+                             }
+                         }
+                         (ElementState::Released, false) => rt.pointer_up(x, y),
+@@ -498,7 +503,13 @@ impl<S: 'static> Host<S> {
+             WindowEvent::MouseInput { state, button: MouseButton::Right, .. } => {
+                 if let Some((x, y)) = rt.pointer() {
+                     match state {
+-                        ElementState::Pressed => rt.secondary_down(x, y),
++                        ElementState::Pressed => {
++                            rt.secondary_down(x, y);
++                            // Wayland's menu needs this press's serial: show it inside the press.
++                            if rt.take_titlebar_action() == Some(TitlebarAction::WindowMenu) {
++                                l.window.show_window_menu(winit::dpi::LogicalPosition::new(x, y));
++                            }
++                        }
+                         ElementState::Released => rt.secondary_up(x, y),
+                     }
+                 }
+diff --git a/crates/rune/src/window/lifecycle.rs b/crates/rune/src/window/lifecycle.rs
+index b3b884b0..6d111afe 100644
+--- a/crates/rune/src/window/lifecycle.rs
++++ b/crates/rune/src/window/lifecycle.rs
+@@ -185,6 +185,7 @@ impl<S: 'static> Host<S> {
+         self.show_title();
+         for _ in 0..8 {
+             let minimize = std::mem::take(&mut self.rt.minimize_request);
++            if std::mem::take(&mut self.rt.maximize_request) { self.toggle_maximize(); }
+             match self.rt.shell_request.take() {
+                 Some(Shell::Quit) => {
+                     self.popup.cancel(&mut self.rt);
+@@ -212,7 +213,7 @@ impl<S: 'static> Host<S> {
+             if self.file_dialog.open(&mut self.rt, window.map(|w| &**w)) && let Some(w) = window { w.request_redraw(); }
+             // A callback that ran (a menu that couldn't open) may have asked to close, quit or
+             // minimize.
+-            if self.rt.shell_request.is_none() && !self.rt.minimize_request { return; }
++            if self.rt.shell_request.is_none() && !self.rt.minimize_request && !self.rt.maximize_request { return; }
+         }
+     }
+ 
+diff --git a/crates/rune/src/window/shell_requests.rs b/crates/rune/src/window/shell_requests.rs
+index 59e8f5c3..01035c73 100644
+--- a/crates/rune/src/window/shell_requests.rs
++++ b/crates/rune/src/window/shell_requests.rs
+@@ -16,8 +16,9 @@ impl<S: 'static> Host<S> {
+         let Some(w) = self.win.as_mut().filter(|w| w.visible) else { return minimize_ignored("a hidden window") };
+         #[cfg(target_os = "macos")]
+         if w.native.panel.is_some() || launcher { return minimize_ignored("a panel"); }
+-        // Off macOS winit reports a minimize button on a borderless window too.
+-        if self.options.borderless || !w.window.enabled_buttons().contains(winit::window::WindowButtons::MINIMIZE) {
++        // A borderless macOS window has no miniaturize button to act through. Elsewhere winit
++        // minimizes a borderless window, whose title bar the app draws.
++        if (cfg!(target_os = "macos") && self.options.borderless) || !w.window.enabled_buttons().contains(winit::window::WindowButtons::MINIMIZE) {
+             return minimize_ignored("a window without a minimize button");
+         }
+         #[cfg(target_os = "macos")]
+@@ -25,6 +26,13 @@ impl<S: 'static> Host<S> {
+         w.window.set_minimized(true);
+     }
+ 
++    /// `Tx::toggle_maximize`: maximize or restore a shown Windows or Linux window.
++    pub(super) fn toggle_maximize(&mut self) {
++        let Some(w) = self.win.as_ref().filter(|w| w.visible) else { return };
++        if cfg!(target_os = "macos") || !w.window.is_resizable() { return; }
++        w.window.set_maximized(!w.window.is_maximized());
++    }
++
+     /// `Tx::set_title`: shows a title set since the window last showed one, hidden or covered
+     /// as it may be. A window created later opens with the current title (`try_create`).
+     pub(super) fn show_title(&mut self) {
