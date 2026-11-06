@@ -1,0 +1,191 @@
+//! Parity comparator: Jewel oracle (out/jewel) vs Rune port (out/rune).
+//! Visual: per keyed control, splits pixels into "chrome" (fill, border, corners: must match within a
+//! tight tolerance) and "text" (label rect: glyph rasterizers differ, so a looser perceptual budget).
+//! Tree: keyed nodes must agree on role, name, disabled and bounds (±0.5 pt).
+//! Behaviour: scenario observations must be equal. Writes out/report.json and diff heatmaps.
+use serde_json::{Value, json};
+use std::{fs::File, path::Path};
+
+struct Img { w: usize, h: usize, px: Vec<[u8; 4]> }
+fn load(p: &Path) -> Img {
+    let dec = png::Decoder::new(File::open(p).unwrap_or_else(|e| panic!("{}: {e}", p.display())));
+    let mut r = dec.read_info().unwrap();
+    let mut buf = vec![0; r.output_buffer_size()];
+    let info = r.next_frame(&mut buf).unwrap();
+    let ch = info.color_type.samples();
+    let px = buf[..info.buffer_size()].chunks(ch).map(|c| match ch { 4 => [c[0], c[1], c[2], c[3]], 3 => [c[0], c[1], c[2], 255], _ => [c[0], c[0], c[0], 255] }).collect();
+    Img { w: info.width as usize, h: info.height as usize, px }
+}
+fn delta(a: [u8; 4], b: [u8; 4]) -> u8 { (0..3).map(|i| a[i].abs_diff(b[i])).max().unwrap() }
+
+#[derive(Clone)]
+struct Node { key: String, role: String, name: String, disabled: bool, b: [f64; 4] }
+fn rune_nodes(v: &Value, out: &mut Vec<Node>, label: &mut Vec<(String, [f64; 4])>) {
+    if let Some(k) = v["key"].as_str() {
+        let kids = v["children"].as_array().cloned().unwrap_or_default();
+        if let Some(l) = kids.iter().find(|c| c["role"] == "label") { label.push((k.into(), bounds(&l["bounds"]))); }
+        out.push(Node { key: k.into(), role: v["role"].as_str().unwrap_or("").into(), name: v["name"].as_str().unwrap_or("").into(),
+            disabled: v["states"].as_array().is_some_and(|s| s.iter().any(|x| x == "disabled")), b: bounds(&v["bounds"]) });
+    }
+    for c in v["children"].as_array().into_iter().flatten() { rune_nodes(c, out, label); }
+}
+fn jewel_nodes(v: &Value, out: &mut Vec<Node>) {
+    if let Some(k) = v["key"].as_str() {
+        out.push(Node { key: k.into(), role: v["role"].as_str().unwrap_or("").into(), name: v["text"].as_str().unwrap_or("").into(),
+            disabled: v["disabled"].as_bool().unwrap_or(false), b: bounds(&v["bounds"]) });
+    }
+    for c in v["children"].as_array().into_iter().flatten() { jewel_nodes(c, out); }
+}
+fn bounds(v: &Value) -> [f64; 4] { let a: Vec<f64> = v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect(); [a[0], a[1], a[2], a[3]] }
+
+const CHROME_TOL: u8 = 3;      // colour channels, 0-255: fills/borders must match the palette
+const CHROME_BUDGET: f64 = 0.02; // share of chrome pixels allowed over CHROME_TOL (corner AA)
+const TEXT_MEAN_BUDGET: f64 = 12.0;
+const MARGIN_PT: f64 = 3.5; // focus ring reach (expand 1.5 + half stroke 1) + 1 pt AA // mean channel delta over the label rect
+
+fn main() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../out");
+    let (jt, rt): (Value, Value) = (
+        serde_json::from_reader(File::open(root.join("jewel/normal.tree.json")).unwrap()).unwrap(),
+        serde_json::from_reader(File::open(root.join("rune/normal.tree.json")).unwrap()).unwrap());
+    let (mut jn, mut rn, mut labels) = (vec![], vec![], vec![]);
+    jewel_nodes(&jt, &mut jn);
+    rune_nodes(&rt["accessibility"], &mut rn, &mut labels);
+
+    let mut tree = vec![];
+    for j in &jn {
+        let r = rn.iter().find(|r| r.key == j.key);
+        let issues: Vec<String> = match r {
+            None => vec!["missing in Rune".into()],
+            Some(r) => {
+                let mut v = vec![];
+                if r.role != j.role { v.push(format!("role {} != {}", r.role, j.role)); }
+                if r.name != j.name { v.push(format!("name {:?} != {:?}", r.name, j.name)); }
+                if r.disabled != j.disabled { v.push(format!("disabled {} != {}", r.disabled, j.disabled)); }
+                if (0..4).any(|i| (r.b[i] - j.b[i]).abs() > 0.5) { v.push(format!("bounds {:?} != {:?}", r.b, j.b)); }
+                v
+            }
+        };
+        tree.push(json!({"key": j.key, "ok": issues.is_empty(), "issues": issues}));
+    }
+
+    for r in &rn {
+        if !jn.iter().any(|j| j.key == r.key) {
+            tree.push(json!({"key": r.key, "ok": false, "issues": ["extra in Rune, absent from the Jewel oracle"]}));
+        }
+    }
+    if jn.is_empty() { tree.push(json!({"key": "<oracle>", "ok": false, "issues": ["oracle has no keyed nodes"]})); }
+
+    // Forced-state scenes (resolver checks) plus every `snap` step of the shared scenarios
+    // (real input on both sides).
+    let mut scenes: Vec<String> = ["normal", "ok_hovered", "ok_pressed", "cancel_hovered", "cancel_pressed"].map(String::from).to_vec();
+    let scen_dir = root.join("../scenarios");
+    let mut scenarios: Vec<Value> = vec![];
+    for e in std::fs::read_dir(&scen_dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.extension().is_some_and(|x| x == "json") {
+            let sc: Value = serde_json::from_reader(File::open(&p).unwrap()).unwrap();
+            for st in sc["steps"].as_array().unwrap() { if let Some(n) = st["snap"].as_str() { scenes.push(n.into()); } }
+            scenarios.push(sc);
+        }
+    }
+    assert!(!scenarios.is_empty(), "no scenarios");
+    let mut visual = vec![];
+    for s in scenes.iter().map(String::as_str) {
+        // Every visual golden is real Jewel as shown on screen (Compose's GPU path), captured by
+        // the on-screen oracle. The test runner's software render is not used for pixels.
+        let golden = format!("jewel_screen/{s}.png");
+        let (a, b) = (load(&root.join(golden)), load(&root.join(format!("rune/{s}.png"))));
+        assert_eq!((a.w, a.h), (b.w, b.h), "{s}: size differs");
+        let scale = a.w as f64 / 240.0;
+        let mut heat = vec![0u8; a.w * a.h * 3];
+        let mut controls = vec![];
+        for n in &jn {
+            let lab = labels.iter().find(|(k, _)| *k == n.key).map(|(_, b)| *b);
+            let (mut cn, mut cbad, mut tn, mut tsum, mut tmax) = (0usize, 0usize, 0usize, 0f64, 0u8);
+            let px = |v: f64| (v * scale).round() as usize;
+            for y in px(n.b[1]).saturating_sub(px(MARGIN_PT))..(px(n.b[1] + n.b[3]) + px(MARGIN_PT)).min(a.h) {
+                for x in px(n.b[0]).saturating_sub(px(MARGIN_PT))..(px(n.b[0] + n.b[2]) + px(MARGIN_PT)).min(a.w) {
+                    let i = y * a.w + x;
+                    let d = delta(a.px[i], b.px[i]);
+                    let (fx, fy) = (x as f64 / scale, y as f64 / scale);
+                    let in_text = lab.is_some_and(|l| fx >= l[0] - 1.0 && fx < l[0] + l[2] + 1.0 && fy >= l[1] && fy < l[1] + l[3]);
+                    if in_text { tn += 1; tsum += d as f64; tmax = tmax.max(d); } else { cn += 1; if d > CHROME_TOL { cbad += 1; } }
+                    heat[i * 3] = d.saturating_mul(4); heat[i * 3 + 1] = if in_text { 60 } else { 0 };
+                }
+            }
+            // Text diagnostics: ink centroid (weighted by distance from the fill colour) and ink mass,
+            // so "glyphs sit in a different place" separates from "glyphs rasterize differently".
+            let mut text_diag = json!(null);
+            if let Some(l) = lab {
+                let (x0, y0, x1, y1) = (px((l[0] - 2.0).max(0.0)), px(l[1].max(0.0)), px(l[0] + l[2] + 2.0).min(a.w), px(l[1] + l[3]).min(a.h));
+                let bg_at = |im: &Img| im.px[px(n.b[1] + n.b[3] / 2.0) * a.w + px(n.b[0]) + 6];
+                let ink = |im: &Img| {
+                    let bg = bg_at(im);
+                    let (mut m, mut sx, mut sy) = (0f64, 0f64, 0f64);
+                    for y in y0..y1 { for x in x0..x1 { let w = delta(im.px[y * a.w + x], bg) as f64; m += w; sx += w * x as f64; sy += w * y as f64; } }
+                    (m, sx / m.max(1.0), sy / m.max(1.0))
+                };
+                let ((ma, xa, ya), (mb, xb, yb)) = (ink(&a), ink(&b));
+                let mut best = (0i32, 0i32, f64::MAX);
+                for dy in -3i32..=3 { for dx in -3i32..=3 {
+                    let mut sum = 0f64; let mut n_ = 0f64;
+                    for y in y0..y1 { for x in x0..x1 {
+                        let (xx, yy) = (x as i32 + dx, y as i32 + dy);
+                        if xx < 0 || yy < 0 || xx as usize >= a.w || yy as usize >= a.h { continue; }
+                        sum += delta(a.px[y * a.w + x], b.px[yy as usize * a.w + xx as usize]) as f64; n_ += 1.0;
+                    }}
+                    if sum / n_ < best.2 { best = (dx, dy, sum / n_); }
+                }}
+                text_diag = json!({"centroid_dx_px": ((xb - xa) * 100.0).round() / 100.0, "centroid_dy_px": ((yb - ya) * 100.0).round() / 100.0,
+                    "ink_ratio_rune_over_jewel": (mb / ma.max(1.0) * 1000.0).round() / 1000.0,
+                    "best_int_shift_px": [best.0, best.1], "mean_delta_at_best_shift": (best.2 * 100.0).round() / 100.0});
+            }
+            let chrome_ratio = cbad as f64 / cn.max(1) as f64;
+            let text_mean = tsum / tn.max(1) as f64;
+            controls.push(json!({"key": n.key, "chrome_px": cn, "chrome_over_tol": cbad, "chrome_ratio": (chrome_ratio * 1e4).round() / 1e4,
+                "text_mean_delta": (text_mean * 100.0).round() / 100.0, "text_max_delta": tmax, "text_diag": text_diag,
+                "ok": chrome_ratio <= CHROME_BUDGET && text_mean <= TEXT_MEAN_BUDGET}));
+        }
+        let f = File::create(root.join(format!("diff_{s}.png"))).unwrap();
+        let mut e = png::Encoder::new(f, a.w as u32, a.h as u32);
+        e.set_color(png::ColorType::Rgb); e.set_depth(png::BitDepth::Eight);
+        e.write_header().unwrap().write_image_data(&heat).unwrap();
+        let all = a.px.iter().zip(&b.px).filter(|(x, y)| delta(**x, **y) > CHROME_TOL).count();
+        visual.push(json!({"scene": s, "px_over_tol": all, "px_total": a.w * a.h, "controls": controls}));
+    }
+
+    // Behaviour: every field the oracle observes must exist on the Rune side and be equal,
+    // after every step. A missing field or step count mismatch is a failure, never a pass.
+    let mut behaviour = vec![];
+    for sc in &scenarios {
+        let name = sc["name"].as_str().unwrap();
+        let load = |side: &str| -> Value { serde_json::from_reader(File::open(root.join(format!("{side}/steps_{name}.json")))
+            .unwrap_or_else(|e| panic!("{side} steps for {name}: {e}"))).unwrap() };
+        let (j, r) = (load("jewel"), load("rune"));
+        let (j, r) = (j.as_array().unwrap(), r.as_array().unwrap());
+        let steps = sc["steps"].as_array().unwrap();
+        if j.len() != steps.len() || r.len() != steps.len() {
+            behaviour.push(json!({"scenario": name, "step": null, "ok": false, "issues": [format!("step counts: scenario {}, jewel {}, rune {}", steps.len(), j.len(), r.len())]}));
+            continue;
+        }
+        for (i, (jo, ro)) in j.iter().zip(r).enumerate() {
+            let jo = jo.as_object().unwrap();
+            if jo.is_empty() { behaviour.push(json!({"scenario": name, "step": i + 1, "ok": false, "issues": ["oracle observed nothing"]})); continue; }
+            let issues: Vec<String> = jo.iter().filter_map(|(k, jv)| match ro.get(k) {
+                None => Some(format!("{k}: missing on Rune side")),
+                Some(rv) if rv != jv => Some(format!("{k}: jewel {jv}, rune {rv}")),
+                _ => None,
+            }).collect();
+            behaviour.push(json!({"scenario": name, "step": i + 1, "op": steps[i], "ok": issues.is_empty(), "issues": issues}));
+        }
+    }
+
+    let report = json!({"tree": tree, "visual": visual, "behaviour": behaviour,
+        "budgets": {"chrome_tol": CHROME_TOL, "chrome_budget": CHROME_BUDGET, "text_mean_budget": TEXT_MEAN_BUDGET}});
+    std::fs::write(root.join("report.json"), serde_json::to_string_pretty(&report).unwrap()).unwrap();
+    let fails = report.to_string().matches("\"ok\":false").count();
+    println!("{}", serde_json::to_string_pretty(&report).unwrap());
+    println!("FAILED CHECKS: {fails}");
+    if fails > 0 { std::process::exit(1); }
+}

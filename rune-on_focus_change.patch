@@ -1,0 +1,108 @@
+diff --git a/crates/rune/src/el/handler_set.rs b/crates/rune/src/el/handler_set.rs
+index 1377dbc..d407be9 100644
+--- a/crates/rune/src/el/handler_set.rs
++++ b/crates/rune/src/el/handler_set.rs
+@@ -17,6 +17,8 @@ pub(crate) struct Handlers {
+     pub on_secondary_press: Option<PointerFn>,
+     pub on_hover: Option<PressFn>,
+     pub on_hover_change: Option<WindowFocusFn>,
++    /// `El::on_focus_change`: this element gained (`true`) or lost (`false`) focus.
++    pub on_focus_change: Option<WindowFocusFn>,
+     /// Seconds the pointer must stay inside, then outside, before `on_hover_change` hears it.
+     pub hover_delay: [f32; 2],
+     pub on_pointer_move: Option<PointerFn>,
+@@ -97,6 +99,7 @@ impl Empty for Handlers {
+         on_secondary_press: None,
+         on_hover: None,
+         on_hover_change: None,
++        on_focus_change: None,
+         hover_delay: [0.0; 2],
+         on_pointer_move: None,
+         gestures: None,
+diff --git a/crates/rune/src/el/layout.rs b/crates/rune/src/el/layout.rs
+index 0329263..8d02e80 100644
+--- a/crates/rune/src/el/layout.rs
++++ b/crates/rune/src/el/layout.rs
+@@ -352,6 +352,13 @@ impl El {
+         { self.handlers.sites.hover_change = Some(std::panic::Location::caller()); }
+         self
+     }
++    /// Called with `true` when this element gains focus (from the keyboard, a pointer press or
++    /// a request) and `false` when it loses it. Lets a control style itself from its focus,
++    /// as a state-driven design system (Jewel's Int UI) does. Not a hit target.
++    pub fn on_focus_change<S: 'static>(mut self, f: impl Fn(&mut S, bool, &mut Tx) + 'static) -> Self {
++        self.handlers.on_focus_change = Some(Rc::new(move |s, focused, tx| f(downcast::<S>(s), focused, tx)));
++        self
++    }
+     /// [`El::on_hover_change`] for a component that doesn't read the app's state.
+     #[track_caller]
+     pub fn on_hover_change_any(mut self, f: impl Fn(bool, &mut Tx) + 'static) -> Self {
+diff --git a/crates/rune/src/runtime/commit/memo_reuse.rs b/crates/rune/src/runtime/commit/memo_reuse.rs
+index 8a8c414..e43f5db 100644
+--- a/crates/rune/src/runtime/commit/memo_reuse.rs
++++ b/crates/rune/src/runtime/commit/memo_reuse.rs
+@@ -285,6 +285,7 @@ fn same_handlers(
+         on_secondary_press,
+         on_hover,
+         on_hover_change,
++        on_focus_change,
+         hover_delay,
+         on_pointer_move,
+         gestures,
+@@ -322,6 +323,7 @@ fn same_handlers(
+         && opt_rc_eq(&a.on_secondary_press, on_secondary_press)
+         && opt_rc_eq(&a.on_hover, on_hover)
+         && opt_rc_eq(&a.on_hover_change, on_hover_change)
++        && opt_rc_eq(&a.on_focus_change, on_focus_change)
+         && a.hover_delay == *hover_delay
+         && opt_rc_eq(&a.on_pointer_move, on_pointer_move)
+         && same_gestures(&a.gestures, gestures)
+diff --git a/crates/rune/src/runtime/input/action.rs b/crates/rune/src/runtime/input/action.rs
+index 655abf6..d6313ea 100644
+--- a/crates/rune/src/runtime/input/action.rs
++++ b/crates/rune/src/runtime/input/action.rs
+@@ -13,6 +13,8 @@ pub(super) enum Action {
+     PointerMove(String, PointerEvent),
+     Hover(String),
+     HoverChange(String, bool),
++    /// `El::on_focus_change`.
++    FocusChange(String, bool),
+     /// `El::on_selection_change`.
+     SelectionChange(String, crate::SelectionChange),
+     AtBottom(String, bool),
+@@ -110,6 +112,7 @@ pub(super) fn live_only_handler(action: &Action) -> Option<&'static str> {
+         Action::PointerMove(..) => "on_pointer_move_local",
+         Action::Hover(_) => "on_hover",
+         Action::HoverChange(..) => "on_hover_change",
++        Action::FocusChange(..) => "on_focus_change",
+         Action::SelectionChange(..) => "on_selection_change",
+         Action::Press(..) => "on_press",
+         Action::DoublePress(_) => "on_double_press",
+@@ -370,6 +373,11 @@ impl<S: 'static> Runtime<S> {
+                 f(states!(self), inside, &mut one);
+                 true
+             }
++            Action::FocusChange(path, focused) => {
++                let Some(f) = self.node(&path).and_then(|n| n.handlers.on_focus_change.clone()) else { return false };
++                f(states!(self), focused, &mut one);
++                true
++            }
+             Action::SelectionChange(path, change) => {
+                 let Some(f) = self.node(&path).and_then(|n| n.handlers.on_selection_change.clone()) else { return false };
+                 f(states!(self), &change, &mut one);
+diff --git a/crates/rune/src/runtime/input/focus.rs b/crates/rune/src/runtime/input/focus.rs
+index fdd278e..142095b 100644
+--- a/crates/rune/src/runtime/input/focus.rs
++++ b/crates/rune/src/runtime/input/focus.rs
+@@ -166,6 +166,11 @@ impl<S: 'static> Runtime<S> {
+         crate::el::Outline { width: 3.0, offset: 0.0, color: self.system_accent.focus(self.env.system_dark) }
+     }
+     pub(super) fn set_focus(&mut self, path: Option<String>, keyboard: bool) -> bool {
++        if self.focused != path {
++            let wants = |s: &Self, p: &str| s.node(p).is_some_and(|n| n.handlers.on_focus_change.is_some());
++            if let Some(old) = self.focused.clone().filter(|p| wants(self, p)) { self.queue.push(Action::FocusChange(old, false)); }
++            if let Some(new) = path.clone().filter(|p| wants(self, p)) { self.queue.push(Action::FocusChange(new, true)); }
++        }
+         self.input_click.on_focus_change(path.as_deref());
+         if self.focused != path { self.ime_area = None; self.ime_reset = true; self.blur_links(); self.hover_focus = false; }
+         // Tabbing away or into a field takes the selection's keyboard; a hovered row doesn't.

@@ -1,0 +1,158 @@
+// On-screen oracle: plays each shared scenario in a real Jewel window (Compose's normal GPU
+// path, Metal on macOS) and captures every `snap` step from the screen. Input is synthetic AWT
+// events dispatched into the window, as Spectre's SyntheticRobotAdapter does, so the user's
+// mouse and keyboard are never touched. Element centres come from Jewel's own semantics tree
+// (out/jewel/normal.tree.json). Writes <out>/<snap>.png.
+package ring
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPosition
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import java.awt.Component
+import java.awt.Rectangle
+import java.awt.Robot
+import java.awt.event.InputEvent
+import java.awt.event.KeyEvent
+import java.awt.event.MouseEvent
+import java.awt.image.BufferedImage
+import java.io.File
+import javax.imageio.ImageIO
+import javax.swing.SwingUtilities
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.*
+import oracle.Fixture
+
+private class Synthetic(private val root: java.awt.Container) {
+    var x = 0; var y = 0
+    private var grab: Component? = null
+    private var pressAt: Pair<Int, Int>? = null
+    private fun target(px: Int, py: Int) = SwingUtilities.getDeepestComponentAt(root, px, py) ?: root
+    private fun send(c: Component, id: Int, px: Int, py: Int, mods: Int, button: Int, clicks: Int = 0) {
+        val p = SwingUtilities.convertPoint(root, px, py, c)
+        c.dispatchEvent(MouseEvent(c, id, System.currentTimeMillis(), mods, p.x, p.y, clicks, false, button))
+    }
+    fun move(px: Int, py: Int) {
+        x = px; y = py
+        val g = grab
+        if (g != null) send(g, MouseEvent.MOUSE_DRAGGED, px, py, InputEvent.BUTTON1_DOWN_MASK, MouseEvent.NOBUTTON)
+        else send(target(px, py), MouseEvent.MOUSE_MOVED, px, py, 0, MouseEvent.NOBUTTON)
+    }
+    fun down(px: Int, py: Int) {
+        move(px, py)
+        val c = target(px, py); grab = c; pressAt = px to py
+        send(c, MouseEvent.MOUSE_PRESSED, px, py, InputEvent.BUTTON1_DOWN_MASK, MouseEvent.BUTTON1, 1)
+    }
+    fun up(px: Int, py: Int) {
+        move(px, py)
+        val c = grab ?: target(px, py)
+        send(c, MouseEvent.MOUSE_RELEASED, px, py, 0, MouseEvent.BUTTON1, 1)
+        if (pressAt == (px to py)) send(c, MouseEvent.MOUSE_CLICKED, px, py, 0, MouseEvent.BUTTON1, 1)
+        grab = null; pressAt = null
+    }
+    fun key(code: Int, ch: Char) {
+        // As Spectre's SyntheticRobotAdapter: redispatch through the focus manager so a key reaches
+        // the component even when AWT has no focus owner (dispatchEvent can redirect or drop it).
+        val kfm = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager()
+        val c = kfm.focusOwner ?: target(x, y)
+        val t = System.currentTimeMillis()
+        kfm.redispatchEvent(c, KeyEvent(c, KeyEvent.KEY_PRESSED, t, 0, code, ch))
+        if (ch != KeyEvent.CHAR_UNDEFINED) kfm.redispatchEvent(c, KeyEvent(c, KeyEvent.KEY_TYPED, t, 0, KeyEvent.VK_UNDEFINED, ch))
+        kfm.redispatchEvent(c, KeyEvent(c, KeyEvent.KEY_RELEASED, t, 0, code, ch))
+    }
+}
+
+private fun centres(tree: JsonObject, into: MutableMap<String, Pair<Int, Int>> = mutableMapOf()): Map<String, Pair<Int, Int>> {
+    tree["key"]?.jsonPrimitive?.contentOrNull?.let { k ->
+        val b = tree["bounds"]!!.jsonArray.map { it.jsonPrimitive.float }
+        into[k] = (b[0] + b[2] / 2).toInt() to (b[1] + b[3] / 2).toInt()
+    }
+    tree["children"]?.jsonArray?.forEach { centres(it.jsonObject, into) }
+    return into
+}
+
+fun main(args: Array<String>) {
+    val out = File(args[0]).apply { mkdirs() }
+    val scenarioDir = File(args[1])
+    val keys = centres(Json.parseToJsonElement(File(args[2]).readText()).jsonObject)
+    val scenarios = scenarioDir.listFiles { f -> f.extension == "json" }!!.sortedBy { it.name }
+        .map { Json.parseToJsonElement(it.readText()).jsonObject }
+        .filter { sc -> sc["steps"]!!.jsonArray.any { it.jsonObject.containsKey("snap") } } +
+        // Goldens for the single-state scenes, each from a fresh window driven the same way.
+        listOf(
+            """{"steps":[{"op":"move","at":[2,2],"snap":"normal"}]}""",
+            """{"steps":[{"op":"move","key":"ok","snap":"ok_hovered"}]}""",
+            """{"steps":[{"op":"down","key":"ok","snap":"ok_pressed"}]}""",
+            """{"steps":[{"op":"move","key":"cancel","snap":"cancel_hovered"}]}""",
+            """{"steps":[{"op":"down","key":"cancel","snap":"cancel_pressed"}]}""",
+        ).map { Json.parseToJsonElement(it).jsonObject }
+    application {
+        var index by remember { mutableStateOf(0) }
+        if (index >= scenarios.size) { exitApplication(); return@application }
+        key(index) {
+            // Open away from the real cursor, so real OS mouse events can't mix with synthetic ones.
+            val pos = remember {
+                val cursor = java.awt.MouseInfo.getPointerInfo()?.location ?: java.awt.Point(0, 0)
+                val screen = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+                val x = if (cursor.x < screen.centerX) screen.maxX.toInt() - 300 else screen.x + 60
+                val y = if (cursor.y < screen.centerY) screen.maxY.toInt() - 180 else screen.y + 60
+                WindowPosition(x.dp, y.dp)
+            }
+            val state = rememberWindowState(position = pos, size = DpSize(240.dp, 112.dp))
+            Window(onCloseRequest = ::exitApplication, state = state, undecorated = true, alwaysOnTop = true, resizable = false, title = "jewel-oracle") {
+                Box(Modifier.fillMaxSize().background(Color.White)) { Fixture() }
+                LaunchedEffect(Unit) {
+                    delay(800)
+                    val input = Synthetic(window.contentPane)
+                    for (el in scenarios[index]["steps"]!!.jsonArray) {
+                        val step = el.jsonObject
+                        val (px, py) = step["key"]?.jsonPrimitive?.content?.let { keys.getValue(it) }
+                            ?: step["at"]?.jsonArray?.let { it[0].jsonPrimitive.int to it[1].jsonPrimitive.int } ?: (input.x to input.y)
+                        when (step["op"]!!.jsonPrimitive.content) {
+                            "move" -> input.move(px, py)
+                            "down" -> input.down(px, py)
+                            "up" -> input.up(px, py)
+                            "click" -> { input.down(px, py); input.up(px, py) }
+                            "key" -> when (step["name"]!!.jsonPrimitive.content) {
+                                "Tab" -> input.key(KeyEvent.VK_TAB, '\t')
+                                "Space" -> input.key(KeyEvent.VK_SPACE, ' ')
+                                "Enter" -> input.key(KeyEvent.VK_ENTER, '\n')
+                            }
+                        }
+                        delay(500)
+                        step["snap"]?.jsonPrimitive?.content?.let { snap ->
+                            val img = withContext(Dispatchers.IO) {
+                                val p = window.contentPane.locationOnScreen
+                                Robot().createMultiResolutionScreenCapture(Rectangle(p.x, p.y, 240, 112))
+                                    .resolutionVariants.maxByOrNull { it.getWidth(null) } as BufferedImage
+                            }
+                            // Goldens must come from the GPU path at 2x; anything else is a bad golden, not a pass.
+                            val api = window.renderApi.toString()
+                            val expected = System.getProperty("oracle.renderApi", "METAL")
+                            if (api != expected || img.width != 480 || img.height != 224) {
+                                System.err.println("bad golden $snap: renderApi=$api (want $expected), ${img.width}x${img.height} (want 480x224)")
+                                kotlin.system.exitProcess(2)
+                            }
+                            ImageIO.write(img, "png", File(out, "$snap.png"))
+                            File(out, "$snap.json").writeText(
+                                "{\"renderApi\":\"$api\",\"width\":${img.width},\"height\":${img.height}," +
+                                    "\"os\":\"${System.getProperty("os.name")} ${System.getProperty("os.version")}\"," +
+                                    "\"jvm\":\"${System.getProperty("java.version")}\"}")
+                            println("snap $snap ${img.width}x${img.height} renderApi=$api")
+                        }
+                    }
+                    index++
+                }
+            }
+        }
+    }
+}

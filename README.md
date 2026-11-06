@@ -1,0 +1,53 @@
+# Ruwel
+
+Ruwel is a spike that ports Jewel's Int UI buttons to [Rune](https://github.com/anomalyco/rune),
+a Rust GPU UI framework. It also contains the parity harness that checks the port against real
+Jewel. It is not a port of Jewel. It exists to show that the approach and the tests work.
+
+Jewel is always the oracle. The harness compares Rune with Jewel in three ways:
+
+| Check | Jewel side | Rune side |
+| --- | --- | --- |
+| Tree: role, name, disabled, bounds (±0.5 pt) | Compose semantics | Rune's AccessKit tree (`--tree`) |
+| Behaviour: clicks and focus after every step of a shared scenario | Compose test input | Rune `Runtime` (pointer, Tab, keys) |
+| Pixels: per control, chrome strict and text budgeted | A real Jewel window on screen, captured twice | Rune headless `--snap`, driven by the same scenario |
+
+## Requirements
+
+- macOS with a display. The pixel goldens come from real on-screen windows. The terminal that runs
+  the harness needs the Screen Recording permission.
+- Rust (stable) and Cargo.
+- A JDK of any version to start Gradle. Gradle provisions JDK 25, which Jewel 0.42 needs.
+- ImageMagick (`magick`) and Python 3.
+
+## Run it
+
+```sh
+./setup.sh          # clone Rune at 781e2b6 into vendor/ and apply rune-on_focus_change.patch
+./run_parity.sh     # render both sides, compare, exit 1 on any failed check
+```
+
+`./run_parity.sh --skip-jewel` reuses the Jewel outputs from the last full run. While the goldens are
+captured, small always-on-top windows open for a few seconds. Input is synthetic, so the harness
+does not move your mouse.
+
+Results go to `out/`: `report.json` holds every check, and `diff_*.png` are per-state heatmaps.
+
+## Layout
+
+```
+rune-intui/                  the Rune port, the scenario runner (src/tests.rs) and the comparator (src/bin/parity.rs)
+jewel-oracle/                Jewel 0.42 oracle: renders, semantics, behaviour, and the on-screen oracle (src/main/kotlin/ring)
+scenarios/*.json             shared scenarios, read by both runners
+scenarios/to_rune_script.py  turns a scenario into a Rune headless script
+capture_goldens.sh           captures on-screen Jewel goldens twice; fails unless both captures match
+run_parity.sh                runs everything and compares
+tools/ring_ideal.py          scores focus-ring corners against the ring's exact geometry
+rune-on_focus_change.patch   prototype of El::on_focus_change, the Rune API this port needs
+PLAN.md                      the plan, as reviewed by Astra (GPT-6 Astra, through Pioneer)
+docs/                        findings sent to Astra for co-review
+```
+
+## Status
+
+All 58 checks pass on macOS (Apple silicon, 2× scale). Windows and Linux have not been run.

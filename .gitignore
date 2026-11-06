@@ -1,0 +1,7 @@
+vendor/
+out/
+target/
+.gradle/
+build/
+.kotlin/
+*.log

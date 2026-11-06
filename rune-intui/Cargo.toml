@@ -1,0 +1,19 @@
+[package]
+name = "rune-intui"
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+png = "0.17"
+serde_json = "1"
+rune = { path = "../vendor/rune/crates/rune" }
+
+[dev-dependencies]
+serde_json = "1"
+
+[[bin]]
+name = "parity"
+path = "src/bin/parity.rs"

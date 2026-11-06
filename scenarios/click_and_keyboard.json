@@ -1,0 +1,15 @@
+{
+  "name": "click_and_keyboard",
+  "doc": "Pointer and keyboard activation. Each runner interprets these steps itself and records an observation after every step.",
+  "steps": [
+    {"op": "click", "key": "ok"},
+    {"op": "click", "key": "ok_disabled"},
+    {"op": "down", "key": "cancel"},
+    {"op": "move", "at": [2, 2]},
+    {"op": "up", "at": [2, 2]},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Space"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Enter"}
+  ]
+}
