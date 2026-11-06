@@ -1,22 +1,22 @@
-//! IntelliJ Platform icons, read from the official icons JAR the way Jewel's newer icon path
-//! does: a key is a new-UI path such as `expui/general/settings.svg`, and the dark theme uses
-//! the `_dark` sibling (`expui/general/settings_dark.svg`). As in Jewel, a missing `_dark` file
-//! is an error, not a fall-back to the light one. Size variants (`@20x20`), stroke variants and
-//! colour patching are not implemented yet.
+//! IntelliJ Platform icons, read from the official icons JAR. A key is a new-UI path such as
+//! `expui/general/settings.svg`. Which file a request reads follows IntelliJ's own resolution
+//! (`ImageDescriptor.kt` in `platform/util/ui`, at the revision of the pinned icons JAR): the
+//! `_dark` sibling in the dark theme, `@2x` files on HiDPI displays, size variants such as
+//! `settings@20x20.svg` when a size is asked for explicitly, and the light file when a dark one
+//! is missing. Stroke variants (#29) and colour patching (#28) are not implemented yet.
+//!
+//! Jewel's standalone renderer resolves only `_dark` and stroke files, and fails when a `_dark`
+//! file is missing, so it is not the reference for this part.
 use rune::{El, Image, ImageCache, Waker, el};
 use std::{cell::RefCell, collections::HashMap, sync::Arc};
 
 mod embedded { include!(concat!(env!("OUT_DIR"), "/icons_gen.rs")); }
 
-/// Jewel's PathImageResourceLocation rule for the dark variant.
-pub fn variant_path(path: &str, dark: bool) -> String {
-    match (dark, path.strip_suffix(".svg")) { (true, Some(stem)) => format!("{stem}_dark.svg"), _ => path.to_string() }
-}
-
-/// Where icon SVG bytes come from.
+/// Where icon bytes come from.
 pub trait IconSource { fn bytes(&self, path: &str) -> Option<Arc<[u8]>>; }
 
-/// The icons listed in `icons.txt`, embedded at build time from the official JAR. Works on web.
+/// The icons listed in `icons.txt` and their variant files, embedded at build time from the
+/// official JAR. Works on web.
 pub struct Embedded;
 impl IconSource for Embedded {
     fn bytes(&self, path: &str) -> Option<Arc<[u8]>> {
@@ -46,11 +46,70 @@ impl IconSource for Jar {
     }
 }
 
-/// Rasterizes icons through Rune's image cache and keeps the handles alive between frames.
+/// The JAR that setup.sh fetches.
+#[cfg(not(target_arch = "wasm32"))]
+pub const JAR_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../vendor/icons/icons-263.7307.200.jar");
+
+/// The files to try for an icon, most preferred first, as in IntelliJ's
+/// `createImageDescriptorTransformListWithSizeSpecialization` and `createImageDescriptorList`.
+/// `scale` is device pixels per point; any scale other than 1 prefers `@2x` files. `sized` is the
+/// size, in points, of the size variant to try first (`@20x20`); it applies to SVG files only.
+pub fn candidates(path: &str, dark: bool, scale: f32, sized: Option<(u32, u32)>) -> Vec<String> {
+    let Some((stem, ext)) = path.rsplit_once('.') else { return vec![path.to_string()] };
+    let svg = ext == "svg";
+    let retina = scale != 1.0;
+    let mut suffixes: Vec<String> = Vec::new();
+    if let (true, Some((w, h))) = (svg, sized) {
+        if dark { suffixes.push(format!("@{w}x{h}_dark")); }
+        suffixes.push(format!("@{w}x{h}"));
+    }
+    let variant = |dark: bool| -> &'static [&'static str] {
+        match (dark, retina) {
+            (true, true) => &["@2x_dark", "_dark@2x", "_dark"],
+            (true, false) => &["_dark", "_dark@2x", "@2x_dark"],
+            (false, true) => &["@2x", ""],
+            (false, false) => &["", "@2x"],
+        }
+    };
+    suffixes.extend(variant(dark).iter().map(|s| s.to_string()));
+    // Without a dark file, IntelliJ falls back to the light one.
+    if dark { suffixes.extend(variant(false).iter().map(|s| s.to_string())); }
+    let mut out: Vec<String> = Vec::new();
+    for s in suffixes {
+        let p = format!("{stem}{s}.{ext}");
+        if !out.contains(&p) { out.push(p); }
+    }
+    out
+}
+
+/// The `width` and `height` of an SVG's root element, in points.
+pub fn svg_size(bytes: &[u8]) -> Option<(f32, f32)> {
+    let s = std::str::from_utf8(bytes).ok()?;
+    let start = s.find("<svg")?;
+    let tag = &s[start..start + s[start..].find('>')?];
+    let attr = |name: &str| {
+        let prefix = format!("{name}=\"");
+        tag.split_whitespace().find_map(|t| t.strip_prefix(prefix.as_str()))
+            .and_then(|v| v.split('"').next())
+            .and_then(|v| v.trim_end_matches("px").parse::<f32>().ok())
+    };
+    Some((attr("width")?, attr("height")?))
+}
+
+/// The file an icon request resolved to, and its bytes.
+#[derive(Clone, Debug)]
+pub struct Resolved { pub path: String, pub bytes: Arc<[u8]> }
+
+type Key = (String, bool, bool, u32, u32);
+
+/// Rasterizes icons through Rune's image cache. Each request (path, theme, size, scale and
+/// whether a size variant was asked for) is resolved and rasterized once, then reused; a change
+/// of theme, size or scale is a new request.
 pub struct Icons {
     cache: ImageCache,
     sources: Vec<Box<dyn IconSource>>,
-    loaded: RefCell<HashMap<(String, u32, u32), Image>>,
+    loaded: RefCell<HashMap<Key, Option<Image>>>,
+    blocking: bool,
 }
 
 impl Icons {
@@ -58,30 +117,155 @@ impl Icons {
     pub fn new(waker: Waker) -> Icons {
         let mut sources: Vec<Box<dyn IconSource>> = vec![Box::new(Embedded)];
         #[cfg(not(target_arch = "wasm32"))]
-        if let Ok(jar) = Jar::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../vendor/icons/icons-263.7307.200.jar")) {
-            sources.push(Box::new(jar));
-        }
-        Icons { cache: ImageCache::new(waker), sources, loaded: RefCell::new(HashMap::new()) }
+        if let Ok(jar) = Jar::open(JAR_PATH) { sources.push(Box::new(jar)); }
+        Icons::with_sources(waker, sources)
     }
 
-    /// The SVG bytes for `path` in the given theme, or None when the JAR has no such file.
-    pub fn bytes(&self, path: &str, dark: bool) -> Option<Arc<[u8]>> {
-        let p = variant_path(path, dark);
-        self.sources.iter().find_map(|s| s.bytes(&p))
+    /// Icons read from `sources`, in order.
+    pub fn with_sources(waker: Waker, sources: Vec<Box<dyn IconSource>>) -> Icons {
+        Icons { cache: ImageCache::new(waker), sources, loaded: RefCell::new(HashMap::new()), blocking: false }
     }
 
-    /// An element `size` points square showing the icon. Empty while it decodes, or if missing.
-    pub fn icon(&self, path: &str, dark: bool, size: f32, scale: f32) -> El {
-        let key = (variant_path(path, dark), size.to_bits(), scale.to_bits());
-        let mut loaded = self.loaded.borrow_mut();
-        let image = match loaded.get(&key) {
-            Some(i) => Some(i.clone()),
-            None => self.bytes(path, dark).map(|b| {
-                let i = self.cache.svg(b, size, scale);
-                loaded.insert(key, i.clone());
-                i
-            }),
-        };
+    /// Makes every draw wait until its icon is decoded, so a headless frame (a parity fixture,
+    /// a test) shows the icon in its first frame. Native only; apps rely on the waker instead.
+    pub fn blocking(mut self) -> Icons { self.blocking = true; self }
+
+    fn read(&self, path: &str) -> Option<Arc<[u8]>> { self.sources.iter().find_map(|s| s.bytes(path)) }
+
+    /// The file a request reads, or None when no candidate exists. With `sized`, an SVG drawn at
+    /// a size other than its own first tries the variant made for that size.
+    pub fn resolve(&self, path: &str, dark: bool, size: f32, scale: f32, sized: bool) -> Option<Resolved> {
+        let custom = if sized && path.ends_with(".svg") {
+            self.read(path).as_deref().and_then(svg_size).and_then(|(w, h)| {
+                let k = size / w;
+                (k != 1.0).then(|| ((w * k) as u32, (h * k) as u32))
+            })
+        } else { None };
+        candidates(path, dark, scale, custom).into_iter()
+            .find_map(|p| self.read(&p).map(|bytes| Resolved { path: p, bytes }))
+    }
+
+    /// An element `size` points square showing the icon, scaled to that size. Empty while it
+    /// decodes, or if missing.
+    pub fn icon(&self, path: &str, dark: bool, size: f32, scale: f32) -> El { self.draw(path, dark, size, scale, false) }
+
+    /// Like [`Icons::icon`], but uses the size variant made for `size` when the JAR has one
+    /// (`settings@20x20.svg` for `settings.svg` at 20 points), as IntelliJ's toolbars do.
+    pub fn icon_sized(&self, path: &str, dark: bool, size: f32, scale: f32) -> El { self.draw(path, dark, size, scale, true) }
+
+    fn draw(&self, path: &str, dark: bool, size: f32, scale: f32, sized: bool) -> El {
+        let key = (path.to_string(), dark, sized, size.to_bits(), scale.to_bits());
+        let image = self.loaded.borrow_mut().entry(key)
+            .or_insert_with(|| self.resolve(path, dark, size, scale, sized).map(|r| {
+                if r.path.ends_with(".svg") { self.cache.svg(r.bytes, size, scale) } else { self.cache.load(r.bytes) }
+            }))
+            .clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let (true, Some(i)) = (self.blocking, &image) { let _ = i.wait(); }
         match image { Some(i) => el().size(size, size).pixels(i.pixels()), None => el().size(size, size) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn c(path: &str, dark: bool, scale: f32, sized: Option<(u32, u32)>) -> Vec<String> { candidates(path, dark, scale, sized) }
+
+    #[test]
+    fn light_prefers_the_plain_file_at_1x_and_at_2x_the_retina_file() {
+        assert_eq!(c("a/b.svg", false, 1.0, None), ["a/b.svg", "a/b@2x.svg"]);
+        assert_eq!(c("a/b.svg", false, 2.0, None), ["a/b@2x.svg", "a/b.svg"]);
+    }
+
+    #[test]
+    fn dark_tries_every_dark_spelling_then_falls_back_to_light() {
+        assert_eq!(c("b.svg", true, 1.0, None), ["b_dark.svg", "b_dark@2x.svg", "b@2x_dark.svg", "b.svg", "b@2x.svg"]);
+        assert_eq!(c("b.svg", true, 2.0, None), ["b@2x_dark.svg", "b_dark@2x.svg", "b_dark.svg", "b@2x.svg", "b.svg"]);
+    }
+
+    #[test]
+    fn a_size_variant_comes_first_and_only_for_svg() {
+        assert_eq!(c("b.svg", true, 2.0, Some((20, 20)))[..3], ["b@20x20_dark.svg", "b@20x20.svg", "b@2x_dark.svg"]);
+        assert_eq!(c("b.svg", false, 1.0, Some((20, 20)))[..2], ["b@20x20.svg", "b.svg"]);
+        assert_eq!(c("b.png", false, 1.0, Some((20, 20))), ["b.png", "b@2x.png"]);
+    }
+
+    #[test]
+    fn reads_the_svg_root_size() {
+        assert_eq!(svg_size(br#"<!-- c --><svg width="16" height="20px" viewBox="0 0 16 20">"#), Some((16.0, 20.0)));
+        assert_eq!(svg_size(b"<svg viewBox=\"0 0 16 16\">"), None);
+    }
+
+    fn waker() -> Waker { Arc::new(|| {}) }
+
+    fn jar() -> Icons { Icons::with_sources(waker(), vec![Box::new(Jar::open(JAR_PATH).expect("run ./setup.sh first"))]) }
+
+    fn resolved(i: &Icons, path: &str, dark: bool, size: f32, scale: f32, sized: bool) -> String {
+        i.resolve(path, dark, size, scale, sized).expect("resolves").path
+    }
+
+    #[test]
+    fn the_official_jar_resolves_size_variants_only_when_asked() {
+        let i = jar();
+        let p = "expui/general/settings.svg";
+        assert_eq!(resolved(&i, p, true, 20.0, 2.0, true), "expui/general/settings@20x20_dark.svg");
+        assert_eq!(resolved(&i, p, false, 20.0, 1.0, true), "expui/general/settings@20x20.svg");
+        assert_eq!(resolved(&i, p, true, 20.0, 2.0, false), "expui/general/settings_dark.svg");
+        // Asked at its own size, there is no size variant to look for.
+        assert_eq!(resolved(&i, p, false, 16.0, 2.0, true), "expui/general/settings.svg");
+        // No @14x14 file: the icon itself, scaled.
+        assert_eq!(resolved(&i, p, false, 14.0, 2.0, true), "expui/general/settings.svg");
+    }
+
+    #[test]
+    fn the_official_jar_picks_retina_bitmaps_on_hidpi() {
+        let i = jar();
+        let p = "expui/remoteServers/resumeScaled.png";
+        assert_eq!(resolved(&i, p, false, 16.0, 1.0, false), "expui/remoteServers/resumeScaled.png");
+        assert_eq!(resolved(&i, p, false, 16.0, 2.0, false), "expui/remoteServers/resumeScaled@2x.png");
+        assert_eq!(resolved(&i, p, true, 16.0, 1.0, false), "expui/remoteServers/resumeScaled_dark.png");
+        assert_eq!(resolved(&i, p, true, 16.0, 1.5, false), "expui/remoteServers/resumeScaled@2x_dark.png");
+    }
+
+    struct Counting(HashMap<&'static str, &'static [u8]>, Arc<AtomicUsize>);
+    impl IconSource for Counting {
+        fn bytes(&self, path: &str) -> Option<Arc<[u8]>> {
+            self.1.fetch_add(1, Ordering::SeqCst);
+            self.0.get(path).map(|b| Arc::from(*b))
+        }
+    }
+
+    const SVG: &[u8] = br#"<svg width="16" height="16" viewBox="0 0 16 16"><rect width="16" height="16"/></svg>"#;
+
+    #[test]
+    fn a_dark_request_without_a_dark_file_uses_the_light_one() {
+        let i = Icons::with_sources(waker(), vec![Box::new(Counting(HashMap::from([("x.svg", SVG)]), Arc::default()))]);
+        assert_eq!(resolved(&i, "x.svg", true, 16.0, 2.0, false), "x.svg");
+        assert!(i.resolve("missing.svg", true, 16.0, 2.0, false).is_none());
+    }
+
+    #[test]
+    fn each_request_is_resolved_once_and_a_new_scale_or_theme_resolves_again() {
+        let reads = Arc::new(AtomicUsize::new(0));
+        let files = HashMap::from([("x.svg", SVG), ("x_dark.svg", SVG)]);
+        let i = Icons::with_sources(waker(), vec![Box::new(Counting(files, reads.clone()))]);
+        let n = || reads.load(Ordering::SeqCst);
+        let _ = i.icon("x.svg", false, 16.0, 2.0);
+        let first = n();
+        assert!(first > 0);
+        let _ = i.icon("x.svg", false, 16.0, 2.0);
+        assert_eq!(n(), first, "the second identical request reads nothing");
+        let _ = i.icon("x.svg", false, 16.0, 1.0);
+        assert!(n() > first, "a new scale is a new request");
+        let after_scale = n();
+        let _ = i.icon("x.svg", true, 16.0, 1.0);
+        assert!(n() > after_scale, "a new theme is a new request");
+        // Missing icons are remembered too, so they are not looked up on every frame.
+        let _ = i.icon("missing.svg", false, 16.0, 1.0);
+        let missed = n();
+        let _ = i.icon("missing.svg", false, 16.0, 1.0);
+        assert_eq!(n(), missed);
     }
 }

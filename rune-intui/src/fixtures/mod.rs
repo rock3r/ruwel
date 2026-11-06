@@ -54,6 +54,7 @@ macro_rules! registry {
 
 registry! {
     buttons,
+    icons,
 }
 
 pub fn find(name: &str) -> Option<&'static Fixture> { ALL.iter().find(|f| f.name == name) }

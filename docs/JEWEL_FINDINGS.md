@@ -31,6 +31,59 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### New-API icons crash on dispose in a standalone app: two coroutines libraries on the classpath
+
+- **Status:** open, not reported upstream yet
+- **Found by:** an agent, 2026-11-06, while working on #27
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** the published POM of `com.jetbrains.intellij.platform:icons-api:263.7307.200`, which
+  `jewel-ui` and `jewel-int-ui-standalone` depend on
+- **Certainty:** measured (the oracle crashed until the workaround below)
+
+**What happens.** `icons-api` depends on IntelliJ's fork of coroutines,
+`org.jetbrains.intellij.deps.kotlinx:kotlinx-coroutines-core-jvm:1.11.0-intellij-1`. Compose for
+Desktop depends on `org.jetbrains.kotlinx:kotlinx-coroutines-core` 1.9.0. The two have different
+group IDs, so Gradle keeps both on the classpath, and the 1.9 classes win. When a new-API `Icon`
+leaves the composition, `IconRenderNode.onDetach` (`RendererBasedIconPainter.kt:64`) throws
+`NoSuchMethodError: Job.cancel$default`.
+
+**What should happen.** A standalone Jewel app should get one coroutines library that Jewel's
+icon renderer works with, without manual version alignment.
+
+**How we found it.** The headless oracle run of the `icons` fixture: rendering worked, and
+disposing the composition at the end of the run crashed.
+
+**Minimal repro.** In `jewel-oracle/`, remove the `kotlinx-coroutines` alignment block from
+`build.gradle.kts`, then run `./gradlew run` with the `icons` fixture registered.
+
+**Effect on Ruwel.** None on Ruwel itself. The oracle's `build.gradle.kts` aligns every
+`org.jetbrains.kotlinx:kotlinx-coroutines-*` dependency with 1.11.0.
+
+### New-API icons: no @2x or size variants, and a missing dark file fails
+
+- **Status:** open, not reported upstream yet
+- **Found by:** an agent, 2026-11-06, while working on #27
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/icon/PathImageResourceLocation.kt`, `resolve`
+- **Certainty:** read in source
+
+**What happens.** For a new-API icon, Jewel reads only the base file, its `_dark` sibling or its
+`_stroke` variant. It never reads `@2x` files or size variants such as `@20x20`, and it throws
+"Resource not found" when the dark theme asks for an icon that has no `_dark` file.
+
+**What should happen.** The IntelliJ Platform resolves the same paths through
+`platform/util/ui/src/com/intellij/ui/icons/ImageDescriptor.kt`: `@2x` files on HiDPI displays,
+size variants when a custom size is asked for, and the light file when there is no dark one.
+
+**How we found it.** Reading both resolvers while writing #27's reference list of candidate files.
+
+**Minimal repro.** Show `expui/remoteServers/resumeScaled.png` with Jewel's new-API `Icon` on a 2x
+display: it draws the 1x bitmap, not `resumeScaled@2x.png`.
+
+**Effect on Ruwel.** Ruwel follows the IntelliJ Platform, not Jewel, for which file to read (see
+`docs/icons.md`). `Icons::icon` never uses size variants, so it draws what Jewel draws wherever
+Jewel succeeds; `Icons::icon_sized` is opt-in. Jewel is not the oracle for file selection.
+
 ### Title bar icon buttons swap the hovered and pressed backgrounds
 
 - **Status:** open, not reported upstream yet

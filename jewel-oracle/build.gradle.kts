@@ -14,9 +14,21 @@ repositories {
 
 kotlin { jvmToolchain(25) }
 
+// Jewel's new-API icon renderer is compiled against coroutines 1.11 (IntelliJ's fork, through
+// icons-api), while Compose brings kotlinx-coroutines 1.9. Both land on the classpath, the 1.9
+// classes win, and disposing an icon throws NoSuchMethodError (Job.cancel$default). Align
+// kotlinx-coroutines with 1.11.
+configurations.all {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "org.jetbrains.kotlinx" && requested.name.startsWith("kotlinx-coroutines-")) useVersion("1.11.0")
+    }
+}
+
 dependencies {
     implementation(compose.desktop.currentOs) { exclude(group = "org.jetbrains.compose.material") }
     implementation("org.jetbrains.jewel:jewel-int-ui-standalone:0.42.0-263.7307.200")
+    // The IntelliJ Platform icons JAR (setup.sh fetches it), for the icons fixture.
+    implementation(files("../vendor/icons/icons-263.7307.200.jar"))
     @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
     implementation(compose.uiTest)
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")

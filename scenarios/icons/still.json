@@ -1,0 +1,7 @@
+{
+  "name": "still",
+  "doc": "Icons take no input. The pointer moves into an empty corner and the frame is captured on both sides, so the on-screen goldens include the icons as Jewel draws them on screen.",
+  "steps": [
+    {"op": "move", "at": [196, 2], "snap": "real_still"}
+  ]
+}
