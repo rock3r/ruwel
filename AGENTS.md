@@ -54,7 +54,8 @@ If you cannot run `./run_parity.sh` (no display, not macOS), say so in the PR de
 - Use the babysit-pr skill (`.agents/skills/babysit-pr/`) on every PR you open. Its Ruwel addendum
   is in `references/addendum.md`.
 - Codex reviews every PR. If the review does not start, comment `@codex review`.
-- Address every review comment before asking the owner to merge. Only the owner merges.
+- Address every review comment. The coordinator merges a PR, with a squash merge, as soon as
+  the babysit-pr watcher reports it ready to merge. Nobody else merges.
 
 ## CI
 
