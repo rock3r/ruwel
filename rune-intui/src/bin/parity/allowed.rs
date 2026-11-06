@@ -37,7 +37,7 @@ impl Target {
     pub fn behaviour(scenario: &str, step: u64, field: &str) -> Target {
         Target { scenario: Some(scenario.into()), step: Some(step), ..Target::new(Check::Behaviour, field) }
     }
-    /// A pixel metric (chrome_ratio or text_mean_delta) of one control in one scene.
+    /// A pixel metric (chrome_ratio, text_mean_delta or image_mean_delta) of one control in one scene.
     pub fn pixels(component: &str, scene: &str, field: &str) -> Target {
         Target { component: Some(component.into()), scene: Some(scene.into()), ..Target::new(Check::Pixels, field) }
     }
@@ -166,7 +166,7 @@ fn parse_target(check: Check, t: &Value, ctx: &str) -> Result<Target, String> {
         }
         Check::Pixels => {
             only_keys(o, &["component", "scene", "field"], ctx)?;
-            one_of(&["chrome_ratio", "text_mean_delta"])?;
+            one_of(&["chrome_ratio", "text_mean_delta", "image_mean_delta"])?;
             Target::pixels(&string(o, "component", ctx)?, &string(o, "scene", ctx)?, &field)
         }
         Check::Tokens => {

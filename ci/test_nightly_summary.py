@@ -29,8 +29,13 @@ class NightlySummaryTest(unittest.TestCase):
         s = run(self.dir)
         self.assertIn("Parity: 2 of 5 checks pass.", s)
         self.assertIn("tree `cancel`: bounds", s)
-        self.assertIn("pixels `normal` / `cancel`", s)
+        self.assertIn("pixels `/normal` / `cancel`", s)
         self.assertIn("behaviour `click` step 2: focus", s)
+
+    def test_image_controls_report_their_mean_delta(self):
+        (self.dir / "report.json").write_text(json.dumps({"visual": [{"fixture": "icons", "scene": "normal", "controls": [
+            {"key": "light_add20", "rule": "image", "ok": False, "image_mean_delta": 7.25}]}]}))
+        self.assertIn("pixels `icons/normal` / `light_add20`: image mean delta 7.25", run(self.dir))
 
     def test_reports_failed_steps(self):
         st = self.dir / "status.txt"

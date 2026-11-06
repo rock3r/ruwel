@@ -68,6 +68,15 @@ fn bounds(v: &Value) -> [f64; 4] { let a: Vec<f64> = v.as_array().unwrap().iter(
 const CHROME_TOL: u8 = 3;      // colour channels, 0-255: fills/borders must match the palette
 const CHROME_BUDGET: f64 = 0.02; // share of chrome pixels allowed over CHROME_TOL (corner AA)
 const TEXT_MEAN_BUDGET: f64 = 12.0; // mean channel delta over the label rect
+// Mean channel delta over an image control's box (icons). An icon is almost all antialiased edge,
+// so the chrome rule (share of pixels over CHROME_TOL) fails on any rasterizer difference; a mean,
+// as for text, measures how far the drawings are apart instead.
+const IMAGE_MEAN_BUDGET: f64 = 1.0; // same file on both sides: 0.49-0.76 (nightly 42297562318); smallest real difference (@2x bitmap): 1.86
+
+/// How a control's pixels are judged.
+#[derive(Debug, PartialEq)]
+enum PixelRule { ChromeAndText, Image }
+fn pixel_rule(role: &str) -> PixelRule { if role == "image" { PixelRule::Image } else { PixelRule::ChromeAndText } }
 const BOUNDS_TOL_PT: f64 = 0.5;
 const MARGIN_PT: f64 = 3.5; // focus ring reach (expand 1.5 + half stroke 1) + 1 pt AA
 
@@ -98,6 +107,70 @@ fn fixture_list(root: &Path) -> (Vec<(String, Value)>, Vec<Value>) {
     }
     if jewel.is_empty() { issues.push(json!({"fixture": null, "key": "<fixture>", "ok": false, "issues": ["the Jewel oracle wrote no fixtures"]})); }
     (list, issues)
+}
+
+/// Judges one control's pixels in one scene (Jewel golden `a`, Rune render `b`) and returns its
+/// report entry. Image controls use the image rule; others the chrome and text rules. Writes the
+/// control's box into the `heat` diff image.
+#[allow(clippy::too_many_arguments)]
+fn judge_control(n: &Node, labels: &[(String, [f64; 4])], a: &Img, b: &Img, scale: f64, s: &str, ledger: &mut Ledger, heat: &mut [u8]) -> Value {
+    let image = pixel_rule(&n.role) == PixelRule::Image;
+    let lab = if image { None } else { labels.iter().find(|(k, _)| *k == n.key).map(|(_, b)| *b) };
+    let (mut cn, mut cbad, mut tn, mut tsum, mut tmax) = (0usize, 0usize, 0usize, 0f64, 0u8);
+    let (mut im_n, mut im_sum, mut im_max) = (0usize, 0f64, 0u8);
+    let px = |v: f64| (v * scale).round() as usize;
+    for y in px(n.b[1]).saturating_sub(px(MARGIN_PT))..(px(n.b[1] + n.b[3]) + px(MARGIN_PT)).min(a.h) {
+        for x in px(n.b[0]).saturating_sub(px(MARGIN_PT))..(px(n.b[0] + n.b[2]) + px(MARGIN_PT)).min(a.w) {
+            let i = y * a.w + x;
+            let d = delta(a.px[i], b.px[i]);
+            let (fx, fy) = (x as f64 / scale, y as f64 / scale);
+            let in_text = lab.is_some_and(|l| fx >= l[0] - 1.0 && fx < l[0] + l[2] + 1.0 && fy >= l[1] && fy < l[1] + l[3]);
+            if image { im_n += 1; im_sum += d as f64; im_max = im_max.max(d); }
+            else if in_text { tn += 1; tsum += d as f64; tmax = tmax.max(d); } else { cn += 1; if d > CHROME_TOL { cbad += 1; } }
+            heat[i * 3] = d.saturating_mul(4); heat[i * 3 + 1] = if in_text { 60 } else { 0 };
+        }
+    }
+    // Text diagnostics: ink centroid (weighted by distance from the fill colour) and ink mass,
+    // so "glyphs sit in a different place" separates from "glyphs rasterize differently".
+    let mut text_diag = json!(null);
+    if let Some(l) = lab {
+        let (x0, y0, x1, y1) = (px((l[0] - 2.0).max(0.0)), px(l[1].max(0.0)), px(l[0] + l[2] + 2.0).min(a.w), px(l[1] + l[3]).min(a.h));
+        let bg_at = |im: &Img| im.px[px(n.b[1] + n.b[3] / 2.0) * a.w + px(n.b[0]) + 6];
+        let ink = |im: &Img| {
+            let bg = bg_at(im);
+            let (mut m, mut sx, mut sy) = (0f64, 0f64, 0f64);
+            for y in y0..y1 { for x in x0..x1 { let w = delta(im.px[y * a.w + x], bg) as f64; m += w; sx += w * x as f64; sy += w * y as f64; } }
+            (m, sx / m.max(1.0), sy / m.max(1.0))
+        };
+        let ((ma, xa, ya), (mb, xb, yb)) = (ink(&a), ink(&b));
+        let mut best = (0i32, 0i32, f64::MAX);
+        for dy in -3i32..=3 { for dx in -3i32..=3 {
+            let mut sum = 0f64; let mut n_ = 0f64;
+            for y in y0..y1 { for x in x0..x1 {
+                let (xx, yy) = (x as i32 + dx, y as i32 + dy);
+                if xx < 0 || yy < 0 || xx as usize >= a.w || yy as usize >= a.h { continue; }
+                sum += delta(a.px[y * a.w + x], b.px[yy as usize * a.w + xx as usize]) as f64; n_ += 1.0;
+            }}
+            if sum / n_ < best.2 { best = (dx, dy, sum / n_); }
+        }}
+        text_diag = json!({"centroid_dx_px": ((xb - xa) * 100.0).round() / 100.0, "centroid_dy_px": ((yb - ya) * 100.0).round() / 100.0,
+            "ink_ratio_rune_over_jewel": (mb / ma.max(1.0) * 1000.0).round() / 1000.0,
+            "best_int_shift_px": [best.0, best.1], "mean_delta_at_best_shift": (best.2 * 100.0).round() / 100.0});
+    }
+    if image {
+        let mean = im_sum / im_n.max(1) as f64;
+        let v = ledger.judge(&Target::pixels(&n.key, s, "image_mean_delta"), &Measure::Metric { value: mean, budget: IMAGE_MEAN_BUDGET });
+        return json!({"key": n.key, "rule": "image", "image_px": im_n, "image_mean_delta": allowed::metric_json(mean),
+            "image_max_delta": im_max, "allowed": v.allowed_by.into_iter().collect::<Vec<_>>(), "ok": v.ok});
+    }
+    let chrome_ratio = cbad as f64 / cn.max(1) as f64;
+    let text_mean = tsum / tn.max(1) as f64;
+    let chrome = ledger.judge(&Target::pixels(&n.key, s, "chrome_ratio"), &Measure::Metric { value: chrome_ratio, budget: CHROME_BUDGET });
+    let text = ledger.judge(&Target::pixels(&n.key, s, "text_mean_delta"), &Measure::Metric { value: text_mean, budget: TEXT_MEAN_BUDGET });
+    let allowed_by: Vec<String> = chrome.allowed_by.into_iter().chain(text.allowed_by).collect();
+    json!({"key": n.key, "rule": "chrome_and_text", "chrome_px": cn, "chrome_over_tol": cbad, "chrome_ratio": allowed::metric_json(chrome_ratio),
+        "text_mean_delta": allowed::metric_json(text_mean), "text_max_delta": tmax, "text_diag": text_diag,
+        "allowed": allowed_by, "ok": chrome.ok && text.ok})
 }
 
 fn main() {
@@ -179,56 +252,7 @@ fn main() {
         let scale = a.w as f64 / manifest["width"].as_f64().unwrap();
         let mut heat = vec![0u8; a.w * a.h * 3];
         let mut controls = vec![];
-        for n in &jn {
-            let lab = labels.iter().find(|(k, _)| *k == n.key).map(|(_, b)| *b);
-            let (mut cn, mut cbad, mut tn, mut tsum, mut tmax) = (0usize, 0usize, 0usize, 0f64, 0u8);
-            let px = |v: f64| (v * scale).round() as usize;
-            for y in px(n.b[1]).saturating_sub(px(MARGIN_PT))..(px(n.b[1] + n.b[3]) + px(MARGIN_PT)).min(a.h) {
-                for x in px(n.b[0]).saturating_sub(px(MARGIN_PT))..(px(n.b[0] + n.b[2]) + px(MARGIN_PT)).min(a.w) {
-                    let i = y * a.w + x;
-                    let d = delta(a.px[i], b.px[i]);
-                    let (fx, fy) = (x as f64 / scale, y as f64 / scale);
-                    let in_text = lab.is_some_and(|l| fx >= l[0] - 1.0 && fx < l[0] + l[2] + 1.0 && fy >= l[1] && fy < l[1] + l[3]);
-                    if in_text { tn += 1; tsum += d as f64; tmax = tmax.max(d); } else { cn += 1; if d > CHROME_TOL { cbad += 1; } }
-                    heat[i * 3] = d.saturating_mul(4); heat[i * 3 + 1] = if in_text { 60 } else { 0 };
-                }
-            }
-            // Text diagnostics: ink centroid (weighted by distance from the fill colour) and ink mass,
-            // so "glyphs sit in a different place" separates from "glyphs rasterize differently".
-            let mut text_diag = json!(null);
-            if let Some(l) = lab {
-                let (x0, y0, x1, y1) = (px((l[0] - 2.0).max(0.0)), px(l[1].max(0.0)), px(l[0] + l[2] + 2.0).min(a.w), px(l[1] + l[3]).min(a.h));
-                let bg_at = |im: &Img| im.px[px(n.b[1] + n.b[3] / 2.0) * a.w + px(n.b[0]) + 6];
-                let ink = |im: &Img| {
-                    let bg = bg_at(im);
-                    let (mut m, mut sx, mut sy) = (0f64, 0f64, 0f64);
-                    for y in y0..y1 { for x in x0..x1 { let w = delta(im.px[y * a.w + x], bg) as f64; m += w; sx += w * x as f64; sy += w * y as f64; } }
-                    (m, sx / m.max(1.0), sy / m.max(1.0))
-                };
-                let ((ma, xa, ya), (mb, xb, yb)) = (ink(&a), ink(&b));
-                let mut best = (0i32, 0i32, f64::MAX);
-                for dy in -3i32..=3 { for dx in -3i32..=3 {
-                    let mut sum = 0f64; let mut n_ = 0f64;
-                    for y in y0..y1 { for x in x0..x1 {
-                        let (xx, yy) = (x as i32 + dx, y as i32 + dy);
-                        if xx < 0 || yy < 0 || xx as usize >= a.w || yy as usize >= a.h { continue; }
-                        sum += delta(a.px[y * a.w + x], b.px[yy as usize * a.w + xx as usize]) as f64; n_ += 1.0;
-                    }}
-                    if sum / n_ < best.2 { best = (dx, dy, sum / n_); }
-                }}
-                text_diag = json!({"centroid_dx_px": ((xb - xa) * 100.0).round() / 100.0, "centroid_dy_px": ((yb - ya) * 100.0).round() / 100.0,
-                    "ink_ratio_rune_over_jewel": (mb / ma.max(1.0) * 1000.0).round() / 1000.0,
-                    "best_int_shift_px": [best.0, best.1], "mean_delta_at_best_shift": (best.2 * 100.0).round() / 100.0});
-            }
-            let chrome_ratio = cbad as f64 / cn.max(1) as f64;
-            let text_mean = tsum / tn.max(1) as f64;
-            let chrome = ledger.judge(&Target::pixels(&n.key, s, "chrome_ratio"), &Measure::Metric { value: chrome_ratio, budget: CHROME_BUDGET });
-            let text = ledger.judge(&Target::pixels(&n.key, s, "text_mean_delta"), &Measure::Metric { value: text_mean, budget: TEXT_MEAN_BUDGET });
-            let allowed_by: Vec<String> = chrome.allowed_by.into_iter().chain(text.allowed_by).collect();
-            controls.push(json!({"key": n.key, "chrome_px": cn, "chrome_over_tol": cbad, "chrome_ratio": allowed::metric_json(chrome_ratio),
-                "text_mean_delta": allowed::metric_json(text_mean), "text_max_delta": tmax, "text_diag": text_diag,
-                "allowed": allowed_by, "ok": chrome.ok && text.ok}));
-        }
+        for n in &jn { controls.push(judge_control(n, &labels, &a, &b, scale, s, &mut ledger, &mut heat)); }
         let f = File::create(root.join(format!("diff_{fx}_{s}.png"))).unwrap();
         let mut e = png::Encoder::new(f, a.w as u32, a.h as u32);
         e.set_color(png::ColorType::Rgb); e.set_depth(png::BitDepth::Eight);
@@ -278,7 +302,7 @@ fn main() {
         "allowed_differences": entries, "shims": shims,
         "provenance": {"jewel": provenance("jewel/provenance.json"), "jewel_styling": provenance("jewel/styling.provenance.json"),
             "jewel_screen": provenance("jewel_screen/provenance.json"), "rune": provenance("rune/provenance.json")},
-        "budgets": {"chrome_tol": CHROME_TOL, "chrome_budget": CHROME_BUDGET, "text_mean_budget": TEXT_MEAN_BUDGET, "bounds_tol_pt": BOUNDS_TOL_PT}});
+        "budgets": {"chrome_tol": CHROME_TOL, "chrome_budget": CHROME_BUDGET, "text_mean_budget": TEXT_MEAN_BUDGET, "image_mean_budget": IMAGE_MEAN_BUDGET, "bounds_tol_pt": BOUNDS_TOL_PT}});
     std::fs::write(root.join("report.json"), serde_json::to_string_pretty(&report).unwrap()).unwrap();
     let fails = report.to_string().matches("\"ok\":false").count();
     println!("{}", serde_json::to_string_pretty(&report).unwrap());
@@ -461,6 +485,49 @@ mod fixture_list_tests {
         let mut nodes = vec![];
         jewel_nodes(&tree, &mut nodes);
         assert_eq!(nodes.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(), ["light_settings16", "OK"]);
+    }
+
+    /// A 40x40 white image, and a copy with `count` pixels inside the box (10..20, 10..20) changed by `by`.
+    fn pair(count: usize, by: u8) -> (Img, Img) {
+        let white = Img { w: 40, h: 40, px: vec![[255, 255, 255, 255]; 1600] };
+        let mut changed = Img { w: 40, h: 40, px: white.px.clone() };
+        for k in 0..count { let (x, y) = (10 + k % 10, 10 + k / 10); changed.px[y * 40 + x] = [255 - by, 255 - by, 255 - by, 255]; }
+        (white, changed)
+    }
+    fn node(role: &str) -> Node { Node { key: "c".into(), role: role.into(), name: "c".into(), disabled: false, b: [10.0, 10.0, 10.0, 10.0] } }
+    fn verdict(role: &str, (a, b): (Img, Img)) -> Value {
+        let allowances = allowed::parse(&json!({"version": 1, "entries": []}).to_string()).unwrap();
+        let mut ledger = Ledger::new(&allowances.entries);
+        let mut heat = vec![0u8; 40 * 40 * 3];
+        judge_control(&node(role), &[], &a, &b, 1.0, "normal", &mut ledger, &mut heat)
+    }
+
+    #[test]
+    fn small_antialiasing_differences_pass_the_image_rule_but_not_the_chrome_rule() {
+        // 10 of the 18x18 box pixels (box plus margin) differ by 30: a 3% chrome ratio, a 0.93 mean.
+        let image = verdict("image", pair(10, 30));
+        assert_eq!(image["rule"], json!("image"));
+        assert!(image["image_mean_delta"].as_f64().unwrap() < IMAGE_MEAN_BUDGET);
+        assert_eq!(image["ok"], json!(true));
+        let button = verdict("button", pair(10, 30));
+        assert_eq!(button["rule"], json!("chrome_and_text"));
+        assert_eq!(button["ok"], json!(false));
+    }
+
+    #[test]
+    fn a_different_drawing_fails_the_image_rule() {
+        // 20 pixels differ by 100: a mean of about 6, like an icon drawn from another file.
+        let image = verdict("image", pair(20, 100));
+        assert!(image["image_mean_delta"].as_f64().unwrap() > IMAGE_MEAN_BUDGET);
+        assert_eq!(image["ok"], json!(false));
+        assert_eq!(verdict("image", pair(0, 0))["ok"], json!(true));
+    }
+
+    #[test]
+    fn image_controls_use_the_image_rule() {
+        assert_eq!(pixel_rule("image"), PixelRule::Image);
+        assert_eq!(pixel_rule("button"), PixelRule::ChromeAndText);
+        assert_eq!(pixel_rule(""), PixelRule::ChromeAndText);
     }
 
     #[test]

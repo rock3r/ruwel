@@ -33,10 +33,14 @@ def failed_checks(report):
     for v in report.get("visual", []):
         for c in v.get("controls", []):
             if not c.get("ok"):
-                out.append(
-                    f"pixels `{v.get('scene')}` / `{c.get('key')}`: chrome {c.get('chrome_ratio', 0):.2%} over tolerance,"
-                    f" text mean delta {c.get('text_mean_delta')}"
-                )
+                where = f"pixels `{v.get('fixture', '')}/{v.get('scene')}` / `{c.get('key')}`"
+                if c.get("rule") == "image":
+                    out.append(f"{where}: image mean delta {c.get('image_mean_delta', 0):.2f}")
+                else:
+                    out.append(
+                        f"{where}: chrome {c.get('chrome_ratio', 0):.2%} over tolerance,"
+                        f" text mean delta {c.get('text_mean_delta')}"
+                    )
     for b in report.get("behaviour", []):
         if not b.get("ok"):
             out.append(f"behaviour `{b.get('scenario')}` step {b.get('step')}: {'; '.join(b.get('issues', []))}")
