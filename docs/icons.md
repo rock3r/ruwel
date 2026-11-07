@@ -97,6 +97,41 @@ The showcase's Icon patching page draws `settings.svg` through each kind of oper
 | --- | --- |
 | ![The showcase's Icon patching page, light theme](img/icon-patching-light.png) | ![The showcase's Icon patching page, dark theme](img/icon-patching-dark.png) |
 
+## Lay out an icon
+
+An `IconLayout` gives an icon margins and a scale before Ruwel draws it, as the layout modifiers
+of the new icon API do. Build one, then call `icon_laid_out`:
+
+```rust
+let layout = IconLayout::new().margin(Dp(2.0), Dp(1.0), Dp(3.0), Px(4));
+icons.icon_laid_out("expui/general/settings.svg", theme.is_dark, &layout, None, scale)
+```
+
+The icon takes the space of its image plus its margins. Its image size is the SVG's own size,
+16 pt when the SVG has none, times its scale:
+
+| Modifier | What it does |
+| --- | --- |
+| `margin(left, top, right, bottom)` | Adds space around the image. A margin is in points (`Dp`) or device pixels (`Px`). |
+| `scale(IconScale::Factor(f))` | Draws the image `f` times its size. |
+| `scale(IconScale::FitArea { width, height, relative })` | The icon takes the area; the image grows or shrinks to the largest size that fits it, keeping its proportions. |
+| `scale(IconScale::FillArea { width, height, relative })` | The icon takes the area. The image is scaled as the IntelliJ Platform computes it, which shrinks it instead of filling the area (see `docs/JEWEL_FINDINGS.md`). |
+| `align(...)` | Has no effect on a single icon, as in the platform: an icon moves within a slot, and only layered icons have slots. |
+
+With `relative`, the area also grows with a scale passed to the whole icon. The fourth argument
+of `icon_laid_out` is that scale: like `Icon(scale = ...)` in Jewel, it multiplies the image and
+the margins.
+
+Ruwel measures in device pixels and rounds each length as the platform does, half up. At 1.5x, a
+1 pt margin is 1.5 px and rounds to 2 px, so the icon lands on the same pixels as in the IDE.
+
+The showcase's Icon layout page draws `settings.svg` through each modifier. A frame shows the
+space the icon takes:
+
+| Light | Dark |
+| --- | --- |
+| ![The showcase's Icon layout page, light theme](img/icon-layout-light.png) | ![The showcase's Icon layout page, dark theme](img/icon-layout-dark.png) |
+
 ## Draw icons as the theme does
 
 A theme can change icons in two ways: it can replace an icon's path with another, and it can
@@ -192,6 +227,11 @@ The `icons` parity fixture draws five requests in a light row and a dark row. It
   components with Jewel's `CheckboxRow` and `RadioButtonRow`. The comparator judges each control's
   glyph, the cell of Jewel's `checkboxSize` or `radioButtonSize` at the start of the row, by the
   image rule, and its label by the text rule.
+- **Layout.** A row draws `settings.svg` through a margin, a factor, a fit area, a fill area, a
+  scale of the whole icon, and an align. Jewel's new-API `Icon` draws the same cells, so the parity
+  run compares their sizes in the tree and their pixels. The rendering test also checks, at 1.25x
+  and 1.5x, that each image lands in the box worked out by hand from the platform's rules. The
+  arithmetic is unit-tested in `rune-intui/src/ruwel/icons/layout.rs`.
 - **Theme icon data.** The last two rows draw checkbox and radio icons through Int UI's hints,
   light and dark. Jewel draws the same paths through its classic `Icon(key)`, which applies the
   same icon data, so the parity run compares them. The rendering test checks the light palette's

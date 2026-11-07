@@ -408,3 +408,31 @@ capture the window and compare the 48 px glyph with its vertical mirror.
 
 **Effect on Ruwel.** Ruwel draws the glyphs symmetrically, as the SVGs describe. The eight focused
 radio cells in the parity run are recorded in `parity/allowed_differences.json`, owned by #5.
+
+### Icon layout: fill area shrinks the icon instead of filling the area
+
+- **Status:** open, not reported upstream yet. This is a bug in the IntelliJ Platform's icon pipeline, not in Jewel: Jewel shows it because it uses the platform's code.
+- **Found by:** an agent, 2026-11-07, while working on #67 (part of #31)
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** IntelliJ Platform, `platform/icons-impl/src/com/intellij/platform/icons/impl/design/DefaultScale.kt` at `idea/263.7307.200`, `DefaultFillAreaScale.toFactor`, line 76 (`val widthFactor = originalWidth / realWidth`) and the height factor below it
+- **Certainty:** read in source and measured in Jewel
+
+**What happens.** `DefaultFitAreaScale` computes its factor as the area divided by the icon,
+`realWidth / originalWidth`, and takes the smaller one. `DefaultFillAreaScale` divides the other
+way, `originalWidth / realWidth`, and takes the larger one. So a 16 pt icon with
+`fillArea(24.dp, 20.dp)` at 2x gets the factor max(32/48, 32/40) = 0.8 and is drawn 13 pt across,
+smaller than the area it should fill. Jewel's `Icon` draws exactly that.
+
+**What should happen.** A fill area should scale the icon by the larger of `realWidth / originalWidth`
+and `realHeight / originalHeight`, so that it covers the area: 1.5 in this example.
+
+**How we found it.** While we ported the layout modifiers, we saw the inverted division in
+`DefaultScale.kt`. The icons fixture's `light_layout_fill` cell then showed Jewel drawing the icon
+about 22 px across in a 48 x 40 px area.
+
+**Minimal repro.** Draw `expui/general/settings.svg` with `Icon(...) { image(path, loader,
+IconModifier.scale(fillArea(24.dp, 20.dp))) }`: the icon is drawn smaller than with no modifier.
+
+**Effect on Ruwel.** Ruwel computes the fill factor the same way on purpose, so that it draws
+what the IDE and Jewel draw, and a test in `rune-intui/src/ruwel/icons/layout.rs` pins it. If
+JetBrains fixes the platform, Ruwel follows.

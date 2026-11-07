@@ -12,8 +12,10 @@ use rune::{El, Image, ImageCache, Waker, el};
 use std::{cell::RefCell, collections::HashMap, sync::Arc};
 
 mod embedded { include!(concat!(env!("OUT_DIR"), "/icons_gen.rs")); }
+pub mod layout;
 pub mod patch;
 pub mod theme_data;
+pub use layout::{Horizontal, IconAlign, IconLayout, IconScale, IconUnit, Placed, Vertical};
 pub use patch::SvgPatcher;
 pub use theme_data::{IconHints, ThemeIconData};
 
@@ -114,6 +116,9 @@ pub struct Icons {
     cache: ImageCache,
     sources: Vec<Box<dyn IconSource>>,
     loaded: RefCell<HashMap<Key, Option<Image>>>,
+    /// The intrinsic size, in points, of each laid-out request (path, theme, scale), so a redraw
+    /// does not read the file again.
+    sizes: RefCell<HashMap<(String, bool, u32), (f32, f32)>>,
     blocking: bool,
 }
 
@@ -128,7 +133,7 @@ impl Icons {
 
     /// Icons read from `sources`, in order.
     pub fn with_sources(waker: Waker, sources: Vec<Box<dyn IconSource>>) -> Icons {
-        Icons { cache: ImageCache::new(waker), sources, loaded: RefCell::new(HashMap::new()), blocking: false }
+        Icons { cache: ImageCache::new(waker), sources, loaded: RefCell::new(HashMap::new()), sizes: RefCell::new(HashMap::new()), blocking: false }
     }
 
     /// Makes every draw wait until its icon is decoded, so a headless frame (a parity fixture,
@@ -162,6 +167,22 @@ impl Icons {
     /// are drawn as they are, as in the platform.
     pub fn icon_patched(&self, path: &str, dark: bool, size: f32, scale: f32, patcher: &SvgPatcher) -> El {
         self.draw(path, dark, size, scale, false, Some(patcher))
+    }
+
+    /// An icon drawn with layout modifiers, as Jewel's new-API `Icon` draws one layer: the icon
+    /// takes the space its margins and scale give it, and the image sits at its margins (see
+    /// `icons::layout`). `icon_scale` is the scale passed to the whole icon. The icon is measured
+    /// in device pixels and rounded as the platform rounds, then drawn at `scale`.
+    pub fn icon_laid_out(&self, path: &str, dark: bool, layout: &IconLayout, icon_scale: Option<IconScale>, scale: f32) -> El {
+        let (w, h) = *self.sizes.borrow_mut().entry((path.to_string(), dark, scale.to_bits())).or_insert_with(|| {
+            self.resolve(path, dark, 16.0, scale, false)
+                .filter(|r| r.path.ends_with(".svg")).and_then(|r| svg_size(&r.bytes)).unwrap_or((16.0, 16.0))
+        });
+        let p = layout.place(w as f64, h as f64, scale, icon_scale);
+        let pt = |px: i32| px as f32 / scale;
+        let image = self.draw(path, dark, pt(p.image[2].max(p.image[3])), scale, false, None)
+            .size(pt(p.image[2]), pt(p.image[3])).absolute(pt(p.image[0]), pt(p.image[1]));
+        el().size(pt(p.width), pt(p.height)).child(image)
     }
 
     /// An icon as a theme draws it: `hints` (from the theme's icon data) may read another file
@@ -280,6 +301,21 @@ mod tests {
         let i = Icons::with_sources(waker(), vec![Box::new(Counting(HashMap::from([("x.svg", SVG)]), Arc::default()))]);
         assert_eq!(resolved(&i, "x.svg", true, 16.0, 2.0, false), "x.svg");
         assert!(i.resolve("missing.svg", true, 16.0, 2.0, false).is_none());
+    }
+
+    #[test]
+    fn a_laid_out_icon_reads_its_file_once() {
+        let reads = Arc::new(AtomicUsize::new(0));
+        let i = Icons::with_sources(waker(), vec![Box::new(Counting(HashMap::from([("x.svg", SVG)]), reads.clone()))]);
+        let n = || reads.load(Ordering::SeqCst);
+        let layout = IconLayout::new().scale(IconScale::Factor(1.5));
+        let _ = i.icon_laid_out("x.svg", false, &layout, None, 2.0);
+        let first = n();
+        assert!(first > 0);
+        let _ = i.icon_laid_out("x.svg", false, &layout, None, 2.0);
+        assert_eq!(n(), first, "a redraw reads nothing: the size and the raster are cached");
+        let _ = i.icon_laid_out("x.svg", false, &layout, None, 1.0);
+        assert!(n() > first, "a new scale is a new request");
     }
 
     #[test]

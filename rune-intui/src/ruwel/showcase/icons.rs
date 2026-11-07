@@ -1,7 +1,7 @@
 //! The showcase's Icons page: how a request picks its file. Each row shows the same icon asked
 //! for in different ways, with the file it resolved to underneath. The Icon patching page draws one
 //! icon through SVG patchers, and the Theme icons page draws icons through the theme's icon data.
-use super::super::{BASELINE_SHIM, IconHints, Icons, SvgPatcher, Theme};
+use super::super::{BASELINE_SHIM, IconHints, IconLayout, IconScale, IconUnit, Icons, SvgPatcher, Theme};
 use rune::{El, col, el, row, text};
 
 struct Ask<'a> { label: &'a str, path: &'a str, size: f32, scale: f32, sized: bool }
@@ -111,4 +111,31 @@ fn themed(icons: Option<&Icons>, t: &Theme, folder: &str, scale: f32) -> El {
             .child(cell("radio", "radio.svg"))
             .child(cell("radioSelected", "radioSelected.svg"))
             .child(cell("radioDisabled", "radioDisabled.svg")))
+}
+
+/// The Icon layout page: `settings.svg` through each layout modifier. A thin frame shows the
+/// space the icon takes, so margins and areas are visible.
+pub fn layout_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
+    use IconUnit::{Dp, Px};
+    let row_of = |label: &str, code: &str, layout: IconLayout, icon_scale: Option<IconScale>| {
+        let image = match icons {
+            Some(i) => i.icon_laid_out(SETTINGS, t.is_dark, &layout, icon_scale, scale),
+            None => el().size(16.0, 16.0),
+        };
+        row().gap(12.0).center_y()
+            .child(row().size(40.0, 40.0).center().child(el().border(1.0, t.global_colors.borders.normal).child(image)))
+            .child(col().gap(2.0)
+                .child(text(label.to_string()).font(t.body()).color(t.global_colors.text.normal).offset(0.0, BASELINE_SHIM))
+                .child(text(code.to_string()).font(t.body()).color(t.global_colors.text.info).offset(0.0, BASELINE_SHIM)))
+    };
+    col().gap(10.0)
+        .child(heading(t, "One layout modifier per row. The frame shows the space the icon takes."))
+        .child(row_of("No modifier: the SVG's 16 pt", "IconLayout::new()", IconLayout::new(), None))
+        .child(row_of("Margins: 2, 1, 3 pt and 4 px", "margin(Dp(2.0), Dp(1.0), Dp(3.0), Px(4))",
+            IconLayout::new().margin(Dp(2.0), Dp(1.0), Dp(3.0), Px(4)), None))
+        .child(row_of("A factor scales the icon", "scale(Factor(1.25))", IconLayout::new().scale(IconScale::Factor(1.25)), None))
+        .child(row_of("Fit area: the largest size that fits 24 x 20 pt", "scale(FitArea { 24 pt, 20 pt })",
+            IconLayout::new().scale(IconScale::FitArea { width: Dp(24.0), height: Dp(20.0), relative: true }), None))
+        .child(row_of("Fill area: shrinks, as the platform computes it", "scale(FillArea { 24 pt, 20 pt })",
+            IconLayout::new().scale(IconScale::FillArea { width: Dp(24.0), height: Dp(20.0), relative: true }), None))
 }

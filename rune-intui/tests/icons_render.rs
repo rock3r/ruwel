@@ -168,3 +168,51 @@ fn a_theme_switch_patches_a_cached_icon_again() {
         assert!(first == again, "{scale}x: switching back does not draw the first icon again");
     }
 }
+
+/// Renders the `normal` scene at a fractional `scale` ("1.25", "1.5").
+fn snap_at(scale: &str) -> Img {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("icons_layout_{scale}_{}_{n}.png", std::process::id()));
+    let status = Command::new(BIN).args(["--fixture", "icons", "--scene", "normal", "--scale", scale, "--snap"]).arg(&out)
+        .status().expect("run the fixture");
+    assert!(status.success(), "snap at {scale}x failed");
+    let img = load(&out);
+    let _ = std::fs::remove_file(&out);
+    img
+}
+
+#[test]
+fn layout_modifiers_place_the_icon_where_the_platform_does_at_fractional_scales() {
+    // #67. The layout row's cells start at (12 + 40 i, 300) pt. For each display scale, the image
+    // box of each cell in device pixels (x, y, width, height), worked out by hand from the
+    // platform's rules (`LayerLayout`, `IconUnit.asPixels`, Kotlin's round-half-up):
+    // - margin 2, 1, 3 dp and 4 px: the image starts at the rounded left and top margins;
+    // - factor 1.25: the 16 pt image's rounded pixel size times 1.25;
+    // - fit area 24 x 20 pt: the image grows by min(area / image), 1.25;
+    // - fill area 24 x 20 pt: the image shrinks by max(image / area), 0.8, as the platform divides;
+    // - a 2 dp margin under an icon scale of 1.5: margins and image measured at context scale 1.5.
+    let cases: [(&str, f32, [[u32; 4]; 5]); 2] = [
+        ("1.25", 1.25, [[3, 1, 20, 20], [0, 0, 25, 25], [0, 0, 25, 25], [0, 0, 16, 16], [4, 4, 30, 30]]),
+        ("1.5", 1.5, [[3, 2, 24, 24], [0, 0, 30, 30], [0, 0, 30, 30], [0, 0, 19, 19], [5, 5, 36, 36]]),
+    ];
+    for (arg, scale, boxes) in cases {
+        let img = snap_at(arg);
+        let at = |x: u32, y: u32| { let i = ((y * img.w + x) * 4) as usize; [img.rgba[i], img.rgba[i + 1], img.rgba[i + 2]] };
+        for (i, b) in boxes.iter().enumerate() {
+            let (x0, y0) = (((12 + 40 * i) as f32 * scale) as u32, (300.0 * scale) as u32);
+            let bg = at(x0 + (31.0 * scale) as u32, y0 + (31.0 * scale) as u32);
+            let ink = |p: [u8; 3]| p.iter().zip(bg).any(|(a, b)| a.abs_diff(b) > 40);
+            let (mut lo, mut hi) = ([u32::MAX; 2], [0u32; 2]);
+            for y in y0..y0 + (32.0 * scale) as u32 { for x in x0..x0 + (32.0 * scale) as u32 {
+                if ink(at(x, y)) { lo = [lo[0].min(x - x0), lo[1].min(y - y0)]; hi = [hi[0].max(x - x0 + 1), hi[1].max(y - y0 + 1)]; }
+            }}
+            assert!(lo[0] >= b[0] && lo[1] >= b[1] && hi[0] <= b[0] + b[2] && hi[1] <= b[1] + b[3],
+                "cell {i} at {arg}x: ink {lo:?}..{hi:?} leaves the box {b:?}");
+            // settings.svg fills most of its 16 pt box (its viewBox leaves about 1.5 pt clear on each side):
+            // the ink spans at least 75% of the image box.
+            assert!((hi[0] - lo[0]) as f32 >= 0.75 * b[2] as f32 && (hi[1] - lo[1]) as f32 >= 0.75 * b[3] as f32,
+                "cell {i} at {arg}x: ink {lo:?}..{hi:?} is smaller than the box {b:?}");
+        }
+    }
+}

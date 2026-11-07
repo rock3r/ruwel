@@ -12,7 +12,16 @@
 package fixtures
 
 import com.intellij.platform.icons.design.SvgPatcherDesigner
+import com.intellij.platform.icons.design.dp as idp
+import com.intellij.platform.icons.design.px as ipx
 import com.intellij.platform.icons.modifiers.IconModifier
+import com.intellij.platform.icons.design.IconAlign
+import com.intellij.platform.icons.modifiers.align
+import com.intellij.platform.icons.modifiers.margin
+import com.intellij.platform.icons.modifiers.scale
+import com.intellij.platform.icons.scale.IconScale
+import com.intellij.platform.icons.scale.fillArea
+import com.intellij.platform.icons.scale.fitArea
 import com.intellij.platform.icons.modifiers.patchSvg
 import com.intellij.platform.icons.scale.factor
 import androidx.compose.foundation.background
@@ -30,8 +39,8 @@ import org.jetbrains.jewel.ui.icon.PathIconKey
 
 object IconsFixture : Fixture {
     override val name = "icons"
-    override val width = 200
-    override val height = 288
+    override val width = 264
+    override val height = 344
 
     override val scenes = listOf(Scene("normal"))
 
@@ -115,6 +124,34 @@ object IconsFixture : Fixture {
         }
     }
 
+    /** The layout cells (#67), in the same order and with the same modifiers as the Rune fixture's LAID_OUT. */
+    private val laidOut: List<Triple<String, IconModifier, IconScale?>> = listOf(
+        Triple("margin", IconModifier.margin(2.idp, 1.idp, 3.idp, 4.ipx), null),
+        Triple("factor", IconModifier.scale(factor(1.25f)), null),
+        Triple("fit", IconModifier.scale(fitArea(24.idp, 20.idp)), null),
+        Triple("fill", IconModifier.scale(fillArea(24.idp, 20.idp)), null),
+        Triple("icon_scale", IconModifier.margin(2.idp), factor(1.5f)),
+        // A single icon has no slot, so align changes nothing: the same as margin(2.idp) alone.
+        Triple("align", IconModifier.margin(2.idp).align(IconAlign.BottomRight), null),
+    )
+
+    @Composable
+    private fun LaidOut() {
+        Row(
+            Modifier.fillMaxWidth().height(56.dp).background(JewelTheme.globalColors.panelBackground).padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for ((cell, modifier, iconScale) in laidOut) {
+                val key = "light_layout_$cell"
+                Box(Modifier.size(32.dp), contentAlignment = Alignment.TopStart) {
+                    Icon(contentDescription = key, modifier = Modifier.testTag(key), scale = iconScale) {
+                        image(SETTINGS, IconsFixture::class.java.classLoader, modifier)
+                    }
+                }
+            }
+        }
+    }
+
     @Composable
     override fun Content() {
         Column(Modifier.fillMaxSize()) {
@@ -124,6 +161,7 @@ object IconsFixture : Fixture {
             IntUiTheme(isDark = true) { Patched("dark") }
             IntUiTheme(isDark = false) { Themed("light", "intellij") }
             IntUiTheme(isDark = true) { Themed("dark", "darcula") }
+            IntUiTheme(isDark = false) { LaidOut() }
         }
     }
 

@@ -17,10 +17,10 @@
 //! The last two draw checkbox and radio icons through Int UI's theme icon data (see `THEMED`).
 
 use super::Spec;
-use rune::{Cx, El, col, row};
+use rune::{Cx, El, col, el, row};
 use ruwel::icons::theme_data::INT_UI_LIGHT;
 use ruwel::theme::palette;
-use ruwel::{HasIx, IconHints, Icons, Ix, SvgPatcher, Theme, ThemeIconData};
+use ruwel::{HasIx, Horizontal, IconAlign, IconHints, IconLayout, IconScale, IconUnit, Vertical, Icons, Ix, SvgPatcher, Theme, ThemeIconData};
 use serde_json::{Map, Value};
 use std::sync::Arc;
 
@@ -177,6 +177,31 @@ fn theme_switch(s: &State, scale: f32) -> El {
         .children(hints.iter().map(|h| row().size(24.0, 24.0).center().child(s.icons.icon_themed(&path, h, 24.0, scale))))
 }
 
+/// The layout cells (#67): `settings.svg` through one layout modifier each, in a 32 pt box, at its
+/// top-left corner as Jewel's `Icon` sits in its `Box`. The last cell scales the whole icon.
+pub fn laid_out() -> [(&'static str, IconLayout, Option<IconScale>); 6] {
+    use IconUnit::{Dp, Px};
+    [
+        ("margin", IconLayout::new().margin(Dp(2.0), Dp(1.0), Dp(3.0), Px(4)), None),
+        ("factor", IconLayout::new().scale(IconScale::Factor(1.25)), None),
+        ("fit", IconLayout::new().scale(IconScale::FitArea { width: Dp(24.0), height: Dp(20.0), relative: true }), None),
+        ("fill", IconLayout::new().scale(IconScale::FillArea { width: Dp(24.0), height: Dp(20.0), relative: true }), None),
+        ("icon_scale", IconLayout::new().margin(Dp(2.0), Dp(2.0), Dp(2.0), Dp(2.0)), Some(IconScale::Factor(1.5))),
+        // A single icon has no slot, so align changes nothing (moved to #32 with the layers).
+        ("align", IconLayout::new().margin(Dp(2.0), Dp(2.0), Dp(2.0), Dp(2.0))
+            .align(IconAlign { vertical: Vertical::Bottom, horizontal: Horizontal::Right }), None),
+    ]
+}
+
+fn layout_row(s: &State, scale: f32) -> El {
+    let t = Theme::light();
+    row().h(56.0).w_full().fill(t.global_colors.panel_background).padding(12.0).gap(8.0).children(laid_out().into_iter().map(|(cell, layout, icon_scale)| {
+        let key: &'static str = Box::leak(format!("light_layout_{cell}").into_boxed_str());
+        let icon = s.icons.icon_laid_out(SETTINGS, false, &layout, icon_scale, scale);
+        el().size(32.0, 32.0).child(icon.key(key).role("image").label(key))
+    }))
+}
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let scale = cx.env().scale;
     if s.theme_switch { return col().w_full().h_full().child(theme_switch(s, scale)); }
@@ -185,11 +210,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(cells(s, false, scale)).child(cells(s, true, scale))
         .child(patched(s, false, scale)).child(patched(s, true, scale))
         .child(themed(s, false, scale)).child(themed(s, true, scale))
+        .child(layout_row(s, scale))
 }
 
 impl Spec for State {
     const NAME: &'static str = "icons";
-    const SIZE: (f32, f32) = (200.0, 288.0);
+    const SIZE: (f32, f32) = (264.0, 344.0);
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[
         ("normal", |_| {}),
         ("reference", |s| s.reference = true),
