@@ -121,3 +121,19 @@ fn patches_recolour_the_icon_and_a_condition_that_does_not_match_changes_nothing
         assert!(blue(ink_colour(&cell(&img, 2, 3, scale))), "remove then add is not blue at {scale}x");
     }
 }
+
+/// Pixels the red stroke dominates: red well above blue.
+fn red_ink(px: &[[u8; 4]]) -> usize { px.iter().filter(|p| p[0] as i32 - p[2] as i32 > 60).count() }
+
+#[test]
+fn the_showcase_stroke_is_thinner_than_a_one_unit_stroke() {
+    // The showcase's Icon patching page adds a half-unit stroke, so it outlines the icon rather
+    // than covering it. Cells: the plain icon, the showcase's patcher, the fixture's one-unit stroke.
+    for scale in [1, 2] {
+        let img = snap("showcase-stroke", scale);
+        let (plain, half, one) = (cell(&img, 0, 0, scale), cell(&img, 0, 1, scale), cell(&img, 0, 2, scale));
+        assert_eq!(red_ink(&plain), 0, "{scale}x: the plain icon has red ink");
+        assert!(red_ink(&half) > 0, "{scale}x: the showcase's patcher draws no stroke");
+        assert!(red_ink(&half) < red_ink(&one), "{scale}x: the showcase's stroke ({}) is not thinner than one unit ({})", red_ink(&half), red_ink(&one));
+    }
+}

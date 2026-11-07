@@ -5,7 +5,7 @@
 use super::{BASELINE_SHIM, ButtonKind, HasIx, Icons, Ix, Theme, button, checkbox, interactive, link, radio, text_field};
 use rune::{App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
-mod icons;
+pub mod icons;
 
 const SECTIONS: [&str; 7] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Text fields", "Icons", "Icon patching"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };

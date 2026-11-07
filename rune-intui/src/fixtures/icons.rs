@@ -26,12 +26,14 @@ pub struct State {
     pub icons: Icons,
     /// Draw the expected files directly instead of resolving the requests.
     pub reference: bool,
+    /// Draw only the showcase's added stroke next to the plain icon and a one-unit stroke.
+    pub showcase_stroke: bool,
 }
 
 impl Default for State {
     fn default() -> Self {
         // Headless frames have no waker to repaint after decoding, so each draw waits instead.
-        State { ix: Ix::default(), icons: Icons::new(Arc::new(|| {})).blocking(), reference: false }
+        State { ix: Ix::default(), icons: Icons::new(Arc::new(|| {})).blocking(), reference: false, showcase_stroke: false }
     }
 }
 
@@ -124,8 +126,18 @@ fn patched(s: &State, dark: bool, scale: f32) -> El {
     }))
 }
 
+/// The showcase's added stroke (`showcase::icons::added_stroke`) between the plain icon and the
+/// fixture's one-unit stroke, light, at 16 pt. Not a parity scene: `tests/icons_render.rs` uses it.
+fn showcase_stroke(s: &State, scale: f32) -> El {
+    let t = Theme::light();
+    let cells = [SvgPatcher::new(), ruwel::showcase::icons::added_stroke(), patcher("add")];
+    row().h(48.0).w_full().fill(t.global_colors.panel_background).padding(12.0).gap(8.0)
+        .children(cells.iter().map(|p| row().size(24.0, 24.0).center().child(s.icons.icon_patched(SETTINGS, false, 16.0, scale, p))))
+}
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let scale = cx.env().scale;
+    if s.showcase_stroke { return col().w_full().h_full().child(showcase_stroke(s, scale)); }
     col().w_full().h_full()
         .child(cells(s, false, scale)).child(cells(s, true, scale))
         .child(patched(s, false, scale)).child(patched(s, true, scale))
@@ -137,6 +149,7 @@ impl Spec for State {
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[
         ("normal", |_| {}),
         ("reference", |s| s.reference = true),
+        ("showcase-stroke", |s| s.showcase_stroke = true),
     ];
     fn view(s: &Self, cx: &mut Cx<Self>) -> El { view(s, cx) }
     fn observe(&self, _into: &mut Map<String, Value>) {}

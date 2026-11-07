@@ -139,3 +139,6 @@ The `icons` parity fixture draws five requests in a light row and a dark row. It
   test also checks that each patch changes the icon, except the light-only `replace` in the dark
   row, which must leave it exactly as it was. The patcher's own rules are unit tests in
   `rune-intui/src/ruwel/icons/patch.rs`.
+- **The showcase's stroke.** The Icon patching page adds a half-unit stroke. The fixture's
+  `showcase-stroke` scene draws it beside a one-unit stroke, and the rendering test checks that
+  it is thinner. Jewel does not render this scene.

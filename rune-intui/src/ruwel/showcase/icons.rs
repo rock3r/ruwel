@@ -59,6 +59,10 @@ fn patched(icons: Option<&Icons>, t: &Theme, label: &str, code: &str, patcher: &
 
 const SETTINGS: &str = "expui/general/settings.svg";
 
+/// The Icon patching page's last row: a half-unit stroke that outlines the icon without covering
+/// its shape. `tests/icons_render.rs` checks that it stays thinner than a one-unit stroke.
+pub fn added_stroke() -> SvgPatcher { SvgPatcher::new().add("stroke", "#DB3B4B").add("stroke-width", "0.5") }
+
 /// The Icon patching page: `settings.svg` through one SVG patcher per row.
 pub fn patching_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
     let p = SvgPatcher::new;
@@ -72,5 +76,5 @@ pub fn patching_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
         .child(patched(icons, t, "A colour with alpha becomes fill plus fill-opacity",
             "replace_unless_matches(\"fill\", \"none\", \"#3574F080\")", &p().replace_unless_matches("fill", "none", "#3574F080"), scale))
         .child(patched(icons, t, "Add a stroke where there is none",
-            "add(\"stroke\", \"#DB3B4B\").add(\"stroke-width\", \"1\")", &p().add("stroke", "#DB3B4B").add("stroke-width", "1"), scale))
+            "add(\"stroke\", \"#DB3B4B\").add(\"stroke-width\", \"0.5\")", &added_stroke(), scale))
 }
