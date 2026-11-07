@@ -16,6 +16,33 @@ if [ ! -s "$ICONS_JAR" ]; then
     "https://www.jetbrains.com/intellij-repository/releases/com/jetbrains/intellij/platform/icons/$ICONS_V/icons-$ICONS_V.jar"
   echo "Fetched icons-$ICONS_V.jar."
 fi
+# Jewel's Int UI standalone JAR, at the version the oracle depends on (read from
+# jewel-oracle/build.gradle.kts, so there is one version to change). Ruwel embeds the checkbox and
+# radio SVGs listed in rune-intui/jewel-icons.txt from it. JEWEL_SHA256 is the JAR at that version:
+# a new version fails here until the checksum is updated with it.
+JEWEL_V=$(sed -n 's/.*"org\.jetbrains\.jewel:jewel-int-ui-standalone:\([^"]*\)".*/\1/p' "$H/jewel-oracle/build.gradle.kts")
+JEWEL_SHA256=90ee74d1f6ae001d8e695c4d314e839d7022c2006366253791b33071085fac97
+JEWEL_DIR="$H/vendor/jewel"
+JEWEL_JAR="$JEWEL_DIR/jewel-int-ui-standalone.jar"
+if [ -z "$JEWEL_V" ]; then
+  echo "No jewel-int-ui-standalone version in jewel-oracle/build.gradle.kts." >&2
+  exit 1
+fi
+if [ ! -s "$JEWEL_JAR" ] || [ "$(cat "$JEWEL_DIR/version" 2>/dev/null)" != "$JEWEL_V" ]; then
+  mkdir -p "$JEWEL_DIR"
+  curl -sL --fail -o "$JEWEL_JAR.part" \
+    "https://repo1.maven.org/maven2/org/jetbrains/jewel/jewel-int-ui-standalone/$JEWEL_V/jewel-int-ui-standalone-$JEWEL_V.jar"
+  if command -v sha256sum >/dev/null 2>&1; then SUM=$(sha256sum "$JEWEL_JAR.part"); else SUM=$(shasum -a 256 "$JEWEL_JAR.part"); fi
+  SUM=${SUM%% *}
+  if [ "$SUM" != "$JEWEL_SHA256" ]; then
+    rm -f "$JEWEL_JAR.part"
+    echo "jewel-int-ui-standalone-$JEWEL_V.jar has sha256 $SUM, expected $JEWEL_SHA256." >&2
+    exit 1
+  fi
+  mv "$JEWEL_JAR.part" "$JEWEL_JAR"
+  echo "$JEWEL_V" > "$JEWEL_DIR/version"
+  echo "Fetched jewel-int-ui-standalone-$JEWEL_V.jar."
+fi
 cd "$H/vendor/rune"
 git fetch -q origin
 git checkout -q "$REV"

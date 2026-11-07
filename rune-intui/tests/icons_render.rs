@@ -137,3 +137,34 @@ fn the_showcase_stroke_is_thinner_than_a_one_unit_stroke() {
         assert!(red_ink(&half) < red_ink(&one), "{scale}x: the showcase's stroke ({}) is not thinner than one unit ({})", red_ink(&half), red_ink(&one));
     }
 }
+
+/// The pixel at the centre of a cell: inside the checkbox and radio icons' box.
+fn centre(px: &[[u8; 4]], scale: u32) -> [u8; 3] { let p = px[(12 * scale * 24 * scale + 12 * scale) as usize]; [p[0], p[1], p[2]] }
+
+#[test]
+fn themed_checkboxes_get_the_light_palette_and_dark_keeps_the_files_colours() {
+    // #28: rows 4 (light) and 5 (dark), cells in the order of the fixture's THEMED. Both themes read
+    // the themes/expUI/icons/dark/ files; only Int UI light declares a palette for them.
+    for scale in [1, 2] {
+        let img = snap("normal", scale);
+        // checkBox: Checkbox.Background.Default is Gray14 in light; the file's own fill is #2B2D30.
+        assert_eq!(centre(&cell(&img, 4, 0, scale), scale), [0xFF, 0xFF, 0xFF], "light checkBox at {scale}x");
+        assert_eq!(centre(&cell(&img, 5, 0, scale), scale), [0x2B, 0x2D, 0x30], "dark checkBox at {scale}x");
+        // checkBoxDisabled: Checkbox.Background.Disabled is Gray13 (#F7F8FA) in light.
+        assert_eq!(centre(&cell(&img, 4, 3, scale), scale), [0xF7, 0xF8, 0xFA], "light checkBoxDisabled at {scale}x");
+        assert_ne!(centre(&cell(&img, 5, 3, scale), scale), [0xF7, 0xF8, 0xFA], "dark checkBoxDisabled at {scale}x");
+    }
+}
+
+#[test]
+fn a_theme_switch_patches_a_cached_icon_again() {
+    // The same request under Int UI light, a palette with a red box, and Int UI light again,
+    // through one cache: the second must be red, and the third must match the first.
+    for scale in [1, 2] {
+        let img = snap("theme-switch", scale);
+        let (first, red, again) = (cell(&img, 0, 0, scale), cell(&img, 0, 1, scale), cell(&img, 0, 2, scale));
+        assert_eq!(centre(&first, scale), [0xFF, 0xFF, 0xFF], "{scale}x: Int UI light's box is not Gray14");
+        assert_eq!(centre(&red, scale), [0xDB, 0x3B, 0x4B], "{scale}x: the switched theme's box is not Red4");
+        assert!(first == again, "{scale}x: switching back does not draw the first icon again");
+    }
+}

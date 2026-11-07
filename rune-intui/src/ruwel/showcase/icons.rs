@@ -1,6 +1,7 @@
 //! The showcase's Icons page: how a request picks its file. Each row shows the same icon asked
-//! for in different ways, with the file it resolved to underneath.
-use super::super::{BASELINE_SHIM, Icons, SvgPatcher, Theme};
+//! for in different ways, with the file it resolved to underneath. The Icon patching page draws one
+//! icon through SVG patchers, and the Theme icons page draws icons through the theme's icon data.
+use super::super::{BASELINE_SHIM, IconHints, Icons, SvgPatcher, Theme};
 use rune::{El, col, el, row, text};
 
 struct Ask<'a> { label: &'a str, path: &'a str, size: f32, scale: f32, sized: bool }
@@ -77,4 +78,37 @@ pub fn patching_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
             "replace_unless_matches(\"fill\", \"none\", \"#3574F080\")", &p().replace_unless_matches("fill", "none", "#3574F080"), scale))
         .child(patched(icons, t, "Add a stroke where there is none",
             "add(\"stroke\", \"#DB3B4B\").add(\"stroke-width\", \"0.5\")", &added_stroke(), scale))
+}
+
+/// The Theme icons page: checkbox and radio icons asked for by the path the theme's look-and-feel
+/// folder gives them, drawn through Int UI's icon data. Both themes read the new UI's files; the
+/// light theme recolours them with its palette.
+pub fn theme_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
+    let (folder, note) = if t.is_dark {
+        ("darcula", "Dark: darcula/ paths read the new UI's files, drawn in their own colours")
+    } else {
+        ("intellij", "Light: intellij/ paths read the new UI's files, recoloured with the light palette")
+    };
+    col().gap(10.0)
+        .child(heading(t, note))
+        .child(themed(icons, t, folder, scale))
+}
+
+fn themed(icons: Option<&Icons>, t: &Theme, folder: &str, scale: f32) -> El {
+    let hints = IconHints::int_ui(t.is_dark);
+    let cell = |file: &str, label: &str| {
+        let path = format!("com/intellij/ide/ui/laf/icons/{folder}/{file}.svg");
+        let image = match icons { Some(i) => i.icon_themed(&path, &hints, 24.0, scale), None => el().size(24.0, 24.0) };
+        col().w(150.0).gap(2.0).child(row().h(24.0).center_y().child(image))
+            .child(text(label.to_string()).font(t.body()).color(t.global_colors.text.info).offset(0.0, BASELINE_SHIM))
+    };
+    col().gap(8.0)
+        .child(row().gap(8.0)
+            .child(cell("checkBox", "checkBox.svg"))
+            .child(cell("checkBoxSelected", "checkBoxSelected.svg"))
+            .child(cell("checkBoxDisabled", "checkBoxDisabled.svg")))
+        .child(row().gap(8.0)
+            .child(cell("radio", "radio.svg"))
+            .child(cell("radioSelected", "radioSelected.svg"))
+            .child(cell("radioDisabled", "radioDisabled.svg")))
 }

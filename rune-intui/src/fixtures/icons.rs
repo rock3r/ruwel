@@ -14,10 +14,13 @@
 //! `tests/icons_render.rs` compares the two scenes at 1x and 2x.
 //!
 //! Two more rows, light and dark, draw `settings.svg` through one SVG patcher each (see `PATCHED`).
+//! The last two draw checkbox and radio icons through Int UI's theme icon data (see `THEMED`).
 
 use super::Spec;
 use rune::{Cx, El, col, row};
-use ruwel::{HasIx, Icons, Ix, SvgPatcher, Theme};
+use ruwel::icons::theme_data::INT_UI_LIGHT;
+use ruwel::theme::palette;
+use ruwel::{HasIx, IconHints, Icons, Ix, SvgPatcher, Theme, ThemeIconData};
 use serde_json::{Map, Value};
 use std::sync::Arc;
 
@@ -28,12 +31,14 @@ pub struct State {
     pub reference: bool,
     /// Draw only the showcase's added stroke next to the plain icon and a one-unit stroke.
     pub showcase_stroke: bool,
+    /// Draw only the theme switch row (see `theme_switch`).
+    pub theme_switch: bool,
 }
 
 impl Default for State {
     fn default() -> Self {
         // Headless frames have no waker to repaint after decoding, so each draw waits instead.
-        State { ix: Ix::default(), icons: Icons::new(Arc::new(|| {})).blocking(), reference: false, showcase_stroke: false }
+        State { ix: Ix::default(), icons: Icons::new(Arc::new(|| {})).blocking(), reference: false, showcase_stroke: false, theme_switch: false }
     }
 }
 
@@ -135,21 +140,61 @@ fn showcase_stroke(s: &State, scale: f32) -> El {
         .children(cells.iter().map(|p| row().size(24.0, 24.0).center().child(s.icons.icon_patched(SETTINGS, false, 16.0, scale, p))))
 }
 
+/// The themed cells (#28): checkbox and radio icons by the path each theme's laf folder gives them,
+/// read and recoloured through the theme's icon data, as Jewel's classic `Icon(key)` does.
+pub const THEMED: [&str; 5] = ["checkBox", "checkBoxSelected", "checkBoxSelectedFocused", "checkBoxDisabled", "radioSelected"];
+
+/// The path a themed cell asks for: the light theme's `intellij/` folder or the dark theme's `darcula/`.
+pub fn themed_path(file: &str, dark: bool) -> String {
+    format!("com/intellij/ide/ui/laf/icons/{}/{file}.svg", if dark { "darcula" } else { "intellij" })
+}
+
+fn themed(s: &State, dark: bool, scale: f32) -> El {
+    let theme = if dark { "dark" } else { "light" };
+    let t = if dark { Theme::dark() } else { Theme::light() };
+    let hints = IconHints::int_ui(dark);
+    row().h(48.0).w_full().fill(t.global_colors.panel_background).padding(12.0).gap(8.0).children(THEMED.iter().map(|&file| {
+        let key: &'static str = Box::leak(format!("{theme}_theme_{file}").into_boxed_str());
+        let icon = s.icons.icon_themed(&themed_path(file, dark), &hints, 24.0, scale);
+        row().size(24.0, 24.0).center().child(icon.key(key).role("image").label(key))
+    }))
+}
+
+/// Int UI light with one change: the unchecked box is filled with Red4 instead of Gray14.
+const RED_BOX: ThemeIconData = ThemeIconData {
+    overrides: INT_UI_LIGHT.overrides,
+    color_palette: &[("Checkbox.Background.Default", "Red4"), ("Checkbox.Border.Default", "Gray8")],
+};
+
+/// A theme switch on a cached icon: the same request for `checkBox.svg` under Int UI light, then
+/// under [`RED_BOX`], then under Int UI light again, all through one icon cache. Not a parity scene:
+/// `tests/icons_render.rs` uses it.
+fn theme_switch(s: &State, scale: f32) -> El {
+    let t = Theme::light();
+    let path = themed_path("checkBox", false);
+    let hints = [IconHints::int_ui(false), IconHints::new(false, &RED_BOX, &palette::LIGHT), IconHints::int_ui(false)];
+    row().h(48.0).w_full().fill(t.global_colors.panel_background).padding(12.0).gap(8.0)
+        .children(hints.iter().map(|h| row().size(24.0, 24.0).center().child(s.icons.icon_themed(&path, h, 24.0, scale))))
+}
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let scale = cx.env().scale;
+    if s.theme_switch { return col().w_full().h_full().child(theme_switch(s, scale)); }
     if s.showcase_stroke { return col().w_full().h_full().child(showcase_stroke(s, scale)); }
     col().w_full().h_full()
         .child(cells(s, false, scale)).child(cells(s, true, scale))
         .child(patched(s, false, scale)).child(patched(s, true, scale))
+        .child(themed(s, false, scale)).child(themed(s, true, scale))
 }
 
 impl Spec for State {
     const NAME: &'static str = "icons";
-    const SIZE: (f32, f32) = (200.0, 192.0);
+    const SIZE: (f32, f32) = (200.0, 288.0);
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[
         ("normal", |_| {}),
         ("reference", |s| s.reference = true),
         ("showcase-stroke", |s| s.showcase_stroke = true),
+        ("theme-switch", |s| s.theme_switch = true),
     ];
     fn view(s: &Self, cx: &mut Cx<Self>) -> El { view(s, cx) }
     fn observe(&self, _into: &mut Map<String, Value>) {}

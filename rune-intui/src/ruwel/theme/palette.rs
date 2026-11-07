@@ -30,6 +30,19 @@ impl Palette {
     pub fn orange(&self, i: usize) -> Color { at(self.orange, "orange", i) }
     pub fn purple(&self, i: usize) -> Color { at(self.purple, "purple", i) }
     pub fn teal(&self, i: usize) -> Color { at(self.teal, "teal", i) }
+
+    /// A colour by the name Jewel's `ThemeColorPalette.rawMap` gives it (`Gray14`, `Blue4`), as
+    /// theme icon palettes refer to it. None for a name that is not a ramp entry.
+    pub fn named(&self, name: &str) -> Option<Color> {
+        let split = name.find(|c: char| c.is_ascii_digit())?;
+        let (ramp, i) = (&name[..split], name[split..].parse::<usize>().ok()?);
+        let ramp = match ramp {
+            "Gray" => self.gray, "Blue" => self.blue, "Green" => self.green, "Yellow" => self.yellow,
+            "Red" => self.red, "Orange" => self.orange, "Purple" => self.purple, "Teal" => self.teal,
+            _ => return None,
+        };
+        rune::color::hex(ramp.get(i.checked_sub(1)?)?)
+    }
 }
 
 /// Jewel's `DefaultColorPalette.Light`.

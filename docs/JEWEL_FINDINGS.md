@@ -81,6 +81,82 @@ changes. The path keeps its `#6C707E` fill, and the root `<svg>` keeps its `fill
 **Effect on Ruwel.** Ruwel's `SvgPatcher::set` behaves as the platform does (the same as `add`),
 documented in `docs/icons.md`. If the platform fixes it, Ruwel follows.
 
+### Icon palette by colour: short hex colours read each digit as a whole channel
+
+- **Status:** open, not reported upstream yet
+- **Found by:** an agent, 2026-11-07, while working on #28
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** `platform/jewel/ui/src/main/kotlin/org/jetbrains/jewel/ui/painter/hints/ColorBasedPaletteReplacement.kt`, `fromHexOrNull`
+- **Certainty:** read in source
+
+**What happens.** To match an SVG colour against the theme's palette, Jewel parses `#rgb` and
+`#rgba` with one hex digit per channel and no doubling, so `#fff` becomes red, green and blue 15
+rather than 255. A short colour in an icon therefore never matches the palette entry for the same
+colour written in full, and the icon keeps it.
+
+**What should happen.** `#fff` should read as `#ffffff`, as in CSS and SVG, and match the entry.
+
+**How we found it.** While we wrote the palette patching for #28, we read how `ColorBasedPaletteReplacement` parses an SVG colour.
+
+**Minimal repro.** `fromHexOrNull("#fff", 1f)` returns a colour with red, green and blue 15.
+
+**Effect on Ruwel.** Ruwel reads short colours the same way when it patches by colour. None of
+the IntelliJ default palette colours can be written in three digits, so no icon is affected
+today; the difference would show only if one were. If Jewel fixes it, Ruwel follows.
+
+### Icon palette: the `Tree.iconColor` key itself is never applied
+
+- **Status:** open, not reported upstream yet
+- **Found by:** an agent, 2026-11-07, while working on #28
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** `platform/jewel/ui/src/main/kotlin/org/jetbrains/jewel/ui/painter/PalettePainterHintsProvider.kt`, `selectMap`
+- **Certainty:** read in source
+
+**What happens.** `selectMap` sends a palette key to the tree arrows' palette only when it starts
+with `Tree.iconColor.` (with the dot). The IntelliJ default palette's own keys are
+`Tree.iconColor` and `Tree.iconColor.Dark`, so a theme that sets `Tree.iconColor` changes
+nothing, and only the `.Dark` spelling (or any other suffix) reaches the tree arrows.
+
+**What should happen.** `Tree.iconColor` should recolour the tree arrows' `#808080` (light) or
+`#AFB1B3` (dark), as its name in the default palette suggests.
+
+**How we found it.** While we wrote the palette patching for #28, we read how `PalettePainterHintsProvider` sorts palette keys.
+
+**Minimal repro.** A theme whose icon palette is `"Tree.iconColor": "#FF0000"`: `treeCollapsed.svg`
+keeps its colour. With `"Tree.iconColor.Dark": "#FF0000"` it turns red.
+
+**Effect on Ruwel.** Ruwel selects palettes the same way. Int UI's own palette has no tree keys,
+so Int UI is not affected. If Jewel fixes it, Ruwel follows.
+
+### Icon palette: keys written as colours are accepted but never applied
+
+- **Status:** open, not reported upstream yet
+- **Found by:** an agent, 2026-11-07, while working on #28 (raised in the review of PR #61)
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** `platform/jewel/ui/src/main/kotlin/org/jetbrains/jewel/ui/painter/PalettePainterHintsProvider.kt`, `selectMap` and `resolveKeyColor`
+- **Certainty:** read in source
+
+**What happens.** `selectMap` sends a palette key that starts with `#` to the palette for
+ordinary icons, as if a theme could recolour a colour directly. `resolveKeyColor` then looks the
+key up in IntelliJ's default palette, which has only names such as `Actions.Red`. It finds
+nothing for `#6C707E`, so the entry is dropped and the colour is never replaced.
+
+**What should happen.** A key that is a colour should be parsed as that colour, so that
+`"#6C707E": "Blue4"` recolours every `#6C707E` in an icon. The IntelliJ Platform does this:
+`UITheme.toColorString` (`platform/platform-impl/src/com/intellij/ide/ui/UITheme.kt`) returns the
+key itself when no palette has an entry for it, and `UiThemePaletteScopeManager` puts `#` keys in
+the palette for ordinary icons.
+
+**How we found it.** Codex's review of PR #61 asked why Ruwel drops these keys, and we traced the
+drop to Jewel's `resolveKeyColor`.
+
+**Minimal repro.** Give a theme the icon palette `"#6C707E": "#3574F0"` and draw
+`expui/general/settings.svg`: the icon keeps its grey.
+
+**Effect on Ruwel.** Ruwel drops these keys in the same way, and a unit test in
+`rune-intui/src/ruwel/icons/theme_data.rs` pins the behaviour. Int UI's palette has no such keys,
+so Int UI is not affected. If Jewel fixes it, Ruwel follows.
+
 ### New-API icons crash on dispose in a standalone app: two coroutines libraries on the classpath
 
 - **Status:** open, not reported upstream yet

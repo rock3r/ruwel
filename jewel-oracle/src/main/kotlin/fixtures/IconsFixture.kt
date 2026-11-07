@@ -6,6 +6,9 @@
 // "settings16" cells only. The other cells use the same requests, and the differences Jewel's
 // renderer causes there are recorded in parity/allowed_differences.json. Ruwel checks those cells
 // against explicit expected files in rune-intui/tests/icons_render.rs.
+//
+// The last two rows draw checkbox and radio icons through Jewel's classic Icon(key), which applies
+// the theme's icon data (path overrides and palette) the way Jewel's own Checkbox does.
 package fixtures
 
 import com.intellij.platform.icons.design.SvgPatcherDesigner
@@ -23,11 +26,12 @@ import kotlinx.serialization.json.JsonObjectBuilder
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
 import org.jetbrains.jewel.ui.component.Icon
+import org.jetbrains.jewel.ui.icon.PathIconKey
 
 object IconsFixture : Fixture {
     override val name = "icons"
     override val width = 200
-    override val height = 192
+    override val height = 288
 
     override val scenes = listOf(Scene("normal"))
 
@@ -89,6 +93,28 @@ object IconsFixture : Fixture {
         }
     }
 
+    /** The themed cells, as the Rune fixture's THEMED: the file name under each theme's laf folder. */
+    private val themed = listOf("checkBox", "checkBoxSelected", "checkBoxSelectedFocused", "checkBoxDisabled", "radioSelected")
+
+    @Composable
+    private fun Themed(theme: String, folder: String) {
+        Row(
+            Modifier.fillMaxWidth().height(48.dp).background(JewelTheme.globalColors.panelBackground).padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (file in themed) {
+                val key = "${theme}_theme_$file"
+                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                    Icon(
+                        key = PathIconKey("com/intellij/ide/ui/laf/icons/$folder/$file.svg", IconsFixture::class.java),
+                        contentDescription = key,
+                        modifier = Modifier.testTag(key).size(24.dp),
+                    )
+                }
+            }
+        }
+    }
+
     @Composable
     override fun Content() {
         Column(Modifier.fillMaxSize()) {
@@ -96,6 +122,8 @@ object IconsFixture : Fixture {
             IntUiTheme(isDark = true) { Cells("dark") }
             IntUiTheme(isDark = false) { Patched("light") }
             IntUiTheme(isDark = true) { Patched("dark") }
+            IntUiTheme(isDark = false) { Themed("light", "intellij") }
+            IntUiTheme(isDark = true) { Themed("dark", "darcula") }
         }
     }
 

@@ -97,13 +97,54 @@ The showcase's Icon patching page draws `settings.svg` through each kind of oper
 | --- | --- |
 | ![The showcase's Icon patching page, light theme](img/icon-patching-light.png) | ![The showcase's Icon patching page, dark theme](img/icon-patching-dark.png) |
 
+## Draw icons as the theme does
+
+A theme can change icons in two ways: it can replace an icon's path with another, and it can
+recolour icons with its palette. Jewel calls both the theme's icon data. Ruwel has Int UI's
+(`INT_UI_LIGHT` and `INT_UI_DARK`). To draw an icon through it, call `icon_themed` with the
+theme's `IconHints`:
+
+```rust
+let hints = IconHints::int_ui(theme.is_dark);
+icons.icon_themed("com/intellij/ide/ui/laf/icons/intellij/checkBox.svg", &hints, 24.0, scale)
+```
+
+Ruwel applies the hints as Jewel's standalone theme does:
+
+1. **Path override.** If the theme overrides the path, Ruwel reads the replacement file instead.
+   Int UI sends the old checkbox and radio paths (`laf/icons/intellij/` in light,
+   `laf/icons/darcula/` in dark) to the new UI's files under `themes/expUI/icons/dark/`.
+2. **Palette.** The original path decides how the file is recoloured:
+   - Checkbox and radio icons are recoloured by the `id` of each element. An element with the id
+     `Checkbox.Background.Default_Checkbox.Border.Default` gets the theme's colour for the first
+     key as its fill and for the second as its stroke.
+   - The tree arrows (`treeCollapsed.svg`, `treeExpanded.svg`) and all other icons are recoloured
+     by colour. A palette entry such as `Actions.Red` replaces IntelliJ's default red (`#DB5860`
+     in light, `#C75450` in dark) wherever an icon uses it.
+
+Int UI light recolours the checkbox and radio files with its light palette. Int UI dark declares
+no palette, so the dark files keep their own colours. The showcase's Theme icons page shows both:
+
+| Light | Dark |
+| --- | --- |
+| ![The showcase's Theme icons page, light theme](img/theme-icons-light.png) | ![The showcase's Theme icons page, dark theme](img/theme-icons-dark.png) |
+
+Ruwel's `checkbox` and `radio` components do not use these icons yet: they draw the same shapes
+with the same colours from the theme.
+
+For another theme, describe its icon data in a `ThemeIconData` and build the hints with
+`IconHints::new(dark, &data, &palette)`. Palette values are colour names from the theme's palette
+(`Gray14`, `Blue4`) or hex colours (`#RRGGBBAA`).
+
 ## Where icons come from
 
 `Icons::new` reads from two places, in this order:
 
 1. **Embedded icons.** The build copies every icon listed in `rune-intui/icons.txt` into the
-   program, together with its variant files. These icons work on every target, the web included.
-   To embed another icon, add its path to that file.
+   program, together with its variant files, and every file listed in
+   `rune-intui/jewel-icons.txt` from Jewel's Int UI standalone JAR (the checkbox and radio icons).
+   These icons work on every target, the web included. To embed another icon, add its path to the
+   file for its JAR.
 2. **The icons JAR.** On desktop, Ruwel reads every other icon from the JAR that `setup.sh`
    downloads.
 
@@ -113,9 +154,9 @@ To read from other places, implement `IconSource` and pass your sources to
 ## Caching
 
 Each request is resolved and rasterized once. Asking again with the same path, theme, size,
-scale and patcher reuses the result, even when the file is missing. A new theme, size, scale or
-patcher is a new request, so changing the theme or moving the window to another display shows
-the right file.
+scale, patcher and theme hints reuses the result, even when the file is missing. A change to any
+of them is a new request, so changing the theme recolours a themed icon, and moving the window to
+another display shows the right file.
 
 ## Differences from Jewel
 
@@ -139,6 +180,13 @@ The `icons` parity fixture draws five requests in a light row and a dark row. It
   test also checks that each patch changes the icon, except the light-only `replace` in the dark
   row, which must leave it exactly as it was. The patcher's own rules are unit tests in
   `rune-intui/src/ruwel/icons/patch.rs`.
-- **The showcase's stroke.** The Icon patching page adds a half-unit stroke. The fixture's
-  `showcase-stroke` scene draws it beside a one-unit stroke, and the rendering test checks that
-  it is thinner. Jewel does not render this scene.
+- **Theme icon data.** The last two rows draw checkbox and radio icons through Int UI's hints,
+  light and dark. Jewel draws the same paths through its classic `Icon(key)`, which applies the
+  same icon data, so the parity run compares them. The rendering test checks the light palette's
+  colours and the dark files' own colours. The fixture's `theme-switch` scene draws one icon under
+  three sets of hints through one cache, and the test checks that each draws its own colours. The
+  hints' rules are unit tests in `rune-intui/src/ruwel/icons/theme_data.rs`.
+- **The showcase's stroke is checked too.** The Icon patching page adds a stroke half a unit wide. The fixture's
+  `showcase-stroke` scene draws that stroke next to a stroke one unit wide, and the rendering test
+  checks that the showcase's stroke is the thinner of the two. Only Ruwel renders this scene, so
+  the parity run does not compare it with Jewel.

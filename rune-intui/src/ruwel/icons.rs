@@ -13,7 +13,9 @@ use std::{cell::RefCell, collections::HashMap, sync::Arc};
 
 mod embedded { include!(concat!(env!("OUT_DIR"), "/icons_gen.rs")); }
 pub mod patch;
+pub mod theme_data;
 pub use patch::SvgPatcher;
+pub use theme_data::{IconHints, ThemeIconData};
 
 /// Where icon bytes come from.
 pub trait IconSource { fn bytes(&self, path: &str) -> Option<Arc<[u8]>>; }
@@ -103,7 +105,7 @@ pub fn svg_size(bytes: &[u8]) -> Option<(f32, f32)> {
 #[derive(Clone, Debug)]
 pub struct Resolved { pub path: String, pub bytes: Arc<[u8]> }
 
-type Key = (String, bool, bool, u32, u32, Option<SvgPatcher>);
+type Key = (String, bool, bool, u32, u32, Option<SvgPatcher>, Option<IconHints>);
 
 /// Rasterizes icons through Rune's image cache. Each request (path, theme, size, scale, whether a
 /// size variant was asked for, and the patcher) is resolved and rasterized once, then reused; a
@@ -162,13 +164,29 @@ impl Icons {
         self.draw(path, dark, size, scale, false, Some(patcher))
     }
 
+    /// An icon as a theme draws it: `hints` (from the theme's icon data) may read another file
+    /// for `path` and recolour it with the theme's palette. The cache keeps one rasterization per
+    /// set of hints, so switching the theme patches an icon again.
+    pub fn icon_themed(&self, path: &str, hints: &IconHints, size: f32, scale: f32) -> El {
+        self.draw_with(path, hints.is_dark(), size, scale, false, None, Some(hints))
+    }
+
     fn draw(&self, path: &str, dark: bool, size: f32, scale: f32, sized: bool, patcher: Option<&SvgPatcher>) -> El {
-        let key = (path.to_string(), dark, sized, size.to_bits(), scale.to_bits(), patcher.cloned());
+        self.draw_with(path, dark, size, scale, sized, patcher, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_with(&self, path: &str, dark: bool, size: f32, scale: f32, sized: bool, patcher: Option<&SvgPatcher>,
+                 hints: Option<&IconHints>) -> El {
+        let key = (path.to_string(), dark, sized, size.to_bits(), scale.to_bits(), patcher.cloned(), hints.cloned());
+        let read = hints.map_or(path, |h| h.path(path));
         let image = self.loaded.borrow_mut().entry(key)
-            .or_insert_with(|| self.resolve(path, dark, size, scale, sized).map(|r| {
+            .or_insert_with(|| self.resolve(read, dark, size, scale, sized).map(|r| {
                 if !r.path.ends_with(".svg") { return self.cache.load(r.bytes) }
-                // An SVG the patcher cannot parse is drawn unpatched rather than not at all.
-                let bytes = patcher.and_then(|p| p.apply(&r.bytes)).map_or(r.bytes, Arc::from);
+                // The theme's palette picks by the path asked for, as Jewel's hints do. An SVG that
+                // cannot be parsed is drawn unpatched rather than not at all.
+                let bytes = hints.and_then(|h| h.patch(path, &r.bytes)).map_or(r.bytes, Arc::from);
+                let bytes = patcher.and_then(|p| p.apply(&bytes)).map_or(bytes, Arc::from);
                 self.cache.svg(bytes, size, scale)
             }))
             .clone();
@@ -279,5 +297,20 @@ mod tests {
         let missed = n();
         let _ = i.icon("missing.svg", false, 16.0, 1.0);
         assert_eq!(n(), missed);
+    }
+
+    #[test]
+    fn new_theme_hints_resolve_and_patch_a_cached_icon_again() {
+        let reads = Arc::new(AtomicUsize::new(0));
+        let i = Icons::with_sources(waker(), vec![Box::new(Counting(HashMap::from([("x.svg", SVG)]), reads.clone()))]);
+        let n = || reads.load(Ordering::SeqCst);
+        const RED: ThemeIconData = ThemeIconData { overrides: &[], color_palette: &[("Actions.Red", "#FF0000")] };
+        let (plain, red) = (IconHints::int_ui(false), IconHints::new(false, &RED, &crate::theme::palette::LIGHT));
+        let _ = i.icon_themed("x.svg", &plain, 16.0, 1.0);
+        let first = n();
+        let _ = i.icon_themed("x.svg", &plain, 16.0, 1.0);
+        assert_eq!(n(), first, "the same hints reuse the cached icon");
+        let _ = i.icon_themed("x.svg", &red, 16.0, 1.0);
+        assert!(n() > first, "other hints with the same darkness are a new request");
     }
 }

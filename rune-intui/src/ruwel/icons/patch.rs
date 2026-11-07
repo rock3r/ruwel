@@ -84,44 +84,51 @@ impl SvgPatcher {
 
     /// Applies the operations to every element of `svg`. Returns None when `svg` is not UTF-8 XML.
     pub fn apply(&self, svg: &[u8]) -> Option<Vec<u8>> {
-        let mut reader = Reader::from_str(std::str::from_utf8(svg).ok()?);
-        let mut writer = Writer::new(Vec::with_capacity(svg.len()));
-        loop {
-            let event = match reader.read_event().ok()? {
-                Event::Eof => break,
-                Event::Start(e) => Event::Start(self.patch_element(e)?),
-                Event::Empty(e) => Event::Empty(self.patch_element(e)?),
-                other => other,
-            };
-            writer.write_event(event).ok()?;
-        }
-        Some(writer.into_inner())
-    }
-
-    fn patch_element<'a>(&self, e: BytesStart<'a>) -> Option<BytesStart<'a>> {
-        let mut attrs = Attrs(Vec::new());
-        for a in e.attributes() {
-            let a = a.ok()?;
-            let name = a.key.as_ref().to_string();
-            attrs.0.push((name, a.normalized_value(XmlVersion::Implicit1_0).ok()?.into_owned()));
-        }
-        let before = attrs.0.clone();
-        for op in &self.ops { op.apply(&mut attrs); }
-        if attrs.0 == before { return Some(e); }
-        let mut out = BytesStart::new(e.name().as_ref().to_string());
-        for (k, v) in &attrs.0 { out.push_attribute((k.as_str(), v.as_str())); }
-        Some(out)
+        rewrite(svg, |attrs| for op in &self.ops { op.apply(attrs) })
     }
 }
 
+/// Calls `patch` on the attributes of every element of `svg`, in document order, and writes the
+/// elements it changed. Everything else passes through byte for byte. None when `svg` is not
+/// UTF-8 XML.
+pub(super) fn rewrite(svg: &[u8], patch: impl Fn(&mut Attrs)) -> Option<Vec<u8>> {
+    let mut reader = Reader::from_str(std::str::from_utf8(svg).ok()?);
+    let mut writer = Writer::new(Vec::with_capacity(svg.len()));
+    loop {
+        let event = match reader.read_event().ok()? {
+            Event::Eof => break,
+            Event::Start(e) => Event::Start(patch_element(e, &patch)?),
+            Event::Empty(e) => Event::Empty(patch_element(e, &patch)?),
+            other => other,
+        };
+        writer.write_event(event).ok()?;
+    }
+    Some(writer.into_inner())
+}
+
+fn patch_element<'a>(e: BytesStart<'a>, patch: &impl Fn(&mut Attrs)) -> Option<BytesStart<'a>> {
+    let mut attrs = Attrs(Vec::new());
+    for a in e.attributes() {
+        let a = a.ok()?;
+        let name = a.key.as_ref().to_string();
+        attrs.0.push((name, a.normalized_value(XmlVersion::Implicit1_0).ok()?.into_owned()));
+    }
+    let before = attrs.0.clone();
+    patch(&mut attrs);
+    if attrs.0 == before { return Some(e); }
+    let mut out = BytesStart::new(e.name().as_ref().to_string());
+    for (k, v) in &attrs.0 { out.push_attribute((k.as_str(), v.as_str())); }
+    Some(out)
+}
+
 /// An element's attributes, in document order.
-struct Attrs(Vec<(String, String)>);
+pub(super) struct Attrs(Vec<(String, String)>);
 impl Attrs {
-    fn get(&self, name: &str) -> Option<&str> { self.0.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str()) }
-    fn set(&mut self, name: &str, value: String) {
+    pub(super) fn get(&self, name: &str) -> Option<&str> { self.0.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str()) }
+    pub(super) fn set(&mut self, name: &str, value: String) {
         match self.0.iter_mut().find(|(k, _)| k == name) { Some(slot) => slot.1 = value, None => self.0.push((name.into(), value)) }
     }
-    fn remove(&mut self, name: &str) { self.0.retain(|(k, _)| k != name); }
+    pub(super) fn remove(&mut self, name: &str) { self.0.retain(|(k, _)| k != name); }
 
     /// `writeSvgAttribute`: a `#rrggbbaa` colour goes into a colour attribute as `#rrggbb` plus its
     /// paired opacity; an opaque colour drops the opacity the element was authored with.
@@ -194,7 +201,7 @@ fn opaque_hex_and_alpha(v: &str) -> Option<(String, u8)> {
 
 /// A Float as Kotlin's `Float.toString()` writes it for the values an alpha can take (always with
 /// a decimal point: `0.0`, `0.5`, `0.003921569`).
-fn kotlin_float(f: f32) -> String {
+pub(super) fn kotlin_float(f: f32) -> String {
     let s = format!("{f}");
     if s.contains('.') { s } else { format!("{s}.0") }
 }
