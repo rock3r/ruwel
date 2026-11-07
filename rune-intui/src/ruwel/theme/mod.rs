@@ -15,7 +15,6 @@
 pub mod compare;
 pub mod components;
 pub mod global;
-pub mod icon_art;
 pub mod palette;
 #[cfg(test)]
 mod state_table;
@@ -33,18 +32,8 @@ use serde_json::Value;
 use tokens::tokens;
 
 tokens! {
-    /// The colours of the checkbox and radio button icons. Jewel draws these from SVG icons and
-    /// patches the light theme's colours through `IntUiLightTheme.iconData.colorPalette`; the dark
-    /// theme uses the SVGs' own colours. Fields are named after the palette keys
-    /// (`Checkbox.Background.Default` is `background_default`). Not in the styling dump.
-    pub struct CheckboxIconColors {
-        background_default: Color, border_default: Color, foreground_selected: Color, background_selected: Color,
-        border_selected: Color, focus_wide: Color, foreground_disabled: Color, background_disabled: Color,
-        border_disabled: Color,
-    }
     /// Values that Ruwel needs and Jewel's styling dump has no key for. The comparison skips them.
     pub struct Extras {
-        checkbox_icons: CheckboxIconColors,
         /// Rune's text selection colour. Jewel standalone keeps Compose's default selection colours.
         text_selection_background: Color,
     }
@@ -125,11 +114,6 @@ impl Theme {
             decorated_window: DecoratedWindowStyle::light(),
             title_bar: TitleBarStyle::light(p),
             extras: Extras {
-                checkbox_icons: CheckboxIconColors {
-                    background_default: p.gray(14), border_default: p.gray(8), foreground_selected: p.gray(14),
-                    background_selected: p.blue(4), border_selected: p.blue(4), focus_wide: p.blue(4),
-                    foreground_disabled: p.gray(9), background_disabled: p.gray(13), border_disabled: p.gray(11),
-                },
                 text_selection_background: p.blue(11),
             },
         }
@@ -144,7 +128,6 @@ impl Theme {
     pub fn dark() -> Theme {
         let p = &palette::DARK;
         let global_colors = GlobalColors::dark(p);
-        let svg = |s: &str| rune::color::hex(s).expect("valid hex");
         Theme {
             name: "IntUI Dark", is_dark: true, palette: p,
             content_color: global_colors.text.normal,
@@ -161,12 +144,6 @@ impl Theme {
             decorated_window: DecoratedWindowStyle::dark(),
             title_bar: TitleBarStyle::dark(p),
             extras: Extras {
-                // The colours drawn in the dark checkBox*.svg and radio*.svg icons.
-                checkbox_icons: CheckboxIconColors {
-                    background_default: svg("#2B2D30"), border_default: svg("#5A5D63"), foreground_selected: svg("#FFFFFF"),
-                    background_selected: svg("#3574F0"), border_selected: svg("#3574F0"), focus_wide: svg("#3574F0"),
-                    foreground_disabled: svg("#6F737A"), background_disabled: svg("#393B40"), border_disabled: svg("#5A5D63"),
-                },
                 text_selection_background: p.blue(3),
             },
         }

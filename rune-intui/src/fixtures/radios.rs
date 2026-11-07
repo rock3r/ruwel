@@ -3,17 +3,19 @@
 
 use super::Spec;
 use rune::{Cx, El, col, row};
-use ruwel::{ComponentState, HasIx, Ix, Theme, radio};
+use ruwel::{ComponentState, HasIx, Icons, Ix, Theme, radio};
 use serde_json::{Map, Value};
+use std::sync::Arc;
 
 pub struct State {
     pub ix: Ix,
+    pub icons: Icons,
     /// The selected option of each block's group: "a" or "b".
     pub selected: &'static str,
     pub dark_selected: &'static str,
 }
 impl Default for State {
-    fn default() -> Self { State { ix: Ix::default(), selected: "b", dark_selected: "b" } }
+    fn default() -> Self { State { ix: Ix::default(), icons: Icons::new(Arc::new(|| {})).blocking(), selected: "b", dark_selected: "b" } }
 }
 impl HasIx for State {
     fn ix(&self) -> &Ix { &self.ix }
@@ -21,23 +23,24 @@ impl HasIx for State {
 }
 
 /// One theme's block: a two-option group, then a disabled unselected and a disabled selected radio.
-fn block(s: &State, dark: bool) -> El {
+fn block(s: &State, dark: bool, scale: f32) -> El {
     let t = &if dark { Theme::dark() } else { Theme::light() };
     let sel = if dark { s.dark_selected } else { s.selected };
     let k = |key: &'static str, dark_key: &'static str| if dark { dark_key } else { key };
     col().w_full().h(132.0).fill(t.global_colors.panel_background).padding(12.0).gap(4.0)
-        .child(row().child(radio(s, t, k("r_a", "dark_r_a"), "Option A", sel == "a", true,
+        .child(row().child(radio(s, t, &s.icons, scale, k("r_a", "dark_r_a"), "Option A", sel == "a", true,
             if dark { |s: &mut State| s.dark_selected = "a" } else { |s: &mut State| s.selected = "a" })))
-        .child(row().child(radio(s, t, k("r_b", "dark_r_b"), "Option B", sel == "b", true,
+        .child(row().child(radio(s, t, &s.icons, scale, k("r_b", "dark_r_b"), "Option B", sel == "b", true,
             if dark { |s: &mut State| s.dark_selected = "b" } else { |s: &mut State| s.selected = "b" })))
-        .child(row().child(radio(s, t, k("r_off_disabled", "dark_r_off_disabled"), "Disabled", false, false, |_| {})))
-        .child(row().child(radio(s, t, k("r_on_disabled", "dark_r_on_disabled"), "Disabled, selected", true, false, |_| {})))
+        .child(row().child(radio(s, t, &s.icons, scale, k("r_off_disabled", "dark_r_off_disabled"), "Disabled", false, false, |_| {})))
+        .child(row().child(radio(s, t, &s.icons, scale, k("r_on_disabled", "dark_r_on_disabled"), "Disabled, selected", true, false, |_| {})))
 }
 
-pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let scale = cx.env().scale;
     // As in the buttons fixture: a press on a disabled control or on empty space keeps focus.
     col().w_full().h_full().on_press(|_: &mut State| {}).preserve_focus_on_press(true)
-        .child(block(s, false)).child(block(s, true))
+        .child(block(s, false, scale)).child(block(s, true, scale))
 }
 
 fn force(s: &mut State, key: &'static str, f: ComponentState) { s.ix.forced = Some((key, f)); }

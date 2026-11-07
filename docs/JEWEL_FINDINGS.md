@@ -381,3 +381,30 @@ canvas, with Skia's software renderer. The extra pixels appear without any Jewel
 
 **Effect on Ruwel.** All pixel goldens are captures of real Jewel windows on the GPU path
 (`capture_goldens.sh`), never test-runner renders.
+
+### Radio button glyphs rasterize with a thinner bottom arc on screen
+
+- **Status:** not a Jewel bug (kept here so nobody files it again)
+- **Found by:** an agent, 2026-11-07, in the on-screen run of #66 (part of #28)
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** Skia's Metal rasterizer, which Jewel's standalone windows use. The SVGs are symmetric.
+- **Certainty:** measured
+
+**What happens.** On screen at 2x, Jewel draws the focused radio glyphs (`radioFocused.svg` and
+`radioSelectedFocused.svg`) with their bottom arc 0.2 to 0.3 px thinner than their top arc. Mirrored
+top to bottom, Jewel's glyph differs from itself by a mean of 1.26, where Ruwel's differs by 0.14 to
+0.27. For example, the pixel at (14, 6) is 190 and its mirror at (14, 41) is 218, where Ruwel draws
+182 at both. Jewel also lets 4 to 6% of the colour bleed into the pixel past an edge that falls
+exactly on a pixel boundary, where Ruwel fills only the pixels inside the edge.
+
+**What should happen.** A symmetric SVG should rasterize symmetrically.
+
+**How we found it.** The `radios` fixture's glyph check (image rule, budget 1.0) failed only on
+the focused radios: 1.02 to 1.03 unselected and 1.68 to 1.69 selected. The fill colours and the
+edge positions are the same on both sides, so the coordinator compared each glyph with its mirror image.
+
+**Minimal repro.** Draw `radioSelectedFocused.svg` at 24 pt in a Jewel window on a 2x display,
+capture the window and compare the 48 px glyph with its vertical mirror.
+
+**Effect on Ruwel.** Ruwel draws the glyphs symmetrically, as the SVGs describe. The eight focused
+radio cells in the parity run are recorded in `parity/allowed_differences.json`, owned by #5.

@@ -1,51 +1,61 @@
 //! Checkbox and RadioButton (Jewel's `Checkbox.kt` and `RadioButton.kt`, styled by `theme.checkbox`
-//! and `theme.radio_button`). The boxes follow the `checkBox*.svg` and `radio*.svg` icons Jewel draws
-//! (geometry in `theme::icon_art`, colours in `theme.extras.checkbox_icons`).
-use super::theme::{CheckboxIconColors, icon_art};
-use super::{BASELINE_SHIM, ComponentState, HasIx, Theme, interactive};
-use rune::{Color, El, Shape, el, row, text};
-
-struct BoxColors { bg: Color, border: Color, mark: Color }
-
-/// The icon colours for a state: `Checkbox.{Background,Border,Foreground}.{Default,Selected,Disabled}`.
-fn box_colors(c: &CheckboxIconColors, s: ComponentState) -> BoxColors {
-    match (s.enabled, s.is_selected_or_indeterminate()) {
-        (true, true) => BoxColors { bg: c.background_selected, border: c.border_selected, mark: c.foreground_selected },
-        (true, false) => BoxColors { bg: c.background_default, border: c.border_default, mark: c.background_default },
-        (false, _) => BoxColors { bg: c.background_disabled, border: c.border_disabled, mark: c.foreground_disabled },
-    }
-}
+//! and `theme.radio_button`). The box and the circle are the IntelliJ Platform's `checkBox*.svg` and
+//! `radio*.svg` icons, drawn through the theme's icon data as Jewel draws them: the theme's path
+//! overrides send the old `laf/icons` paths to the new UI's files, and the light theme recolours
+//! them with its palette (see `icons::theme_data`).
+use super::icons::IconHints;
+use super::{BASELINE_SHIM, ComponentState, HasIx, Icons, Theme, interactive};
+use rune::{Color, El, row, text};
 
 fn label_el(t: &Theme, label: &'static str, color: Color) -> El {
     text(label).font(t.body()).color(color).offset(0.0, BASELINE_SHIM)
 }
 
-/// A Jewel checkbox: the box in its icon cell, then the label.
-pub fn checkbox<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, checked: bool,
-                          enabled: bool, on_toggle: fn(&mut S)) -> El {
+/// The state suffix Jewel's `Stateful` painter hint adds to an icon's file name: `Disabled` when
+/// disabled, otherwise `Focused`, `Pressed` or `Hovered`, in that order, or nothing at rest.
+fn stateful_suffix(s: ComponentState) -> &'static str {
+    if !s.enabled { "Disabled" }
+    else if s.focused { "Focused" }
+    else if s.pressed { "Pressed" }
+    else if s.hovered { "Hovered" }
+    else { "" }
+}
+
+/// The files Jewel's `ResourcePainterProvider` tries for `base` with these suffix hints, in order.
+/// Each hint either applies or not, and earlier hints weigh more: with hints A and B the order is
+/// AB, A, B, none. `checkBox.svg` with `Selected` and `Focused` tries `checkBoxSelectedFocused.svg`,
+/// `checkBoxSelected.svg`, `checkBoxFocused.svg` and `checkBox.svg`.
+fn candidates(base: &str, suffixes: &[&str]) -> Vec<String> {
+    let (stem, ext) = base.rsplit_once('.').unwrap_or((base, ""));
+    let mut names = vec![String::new()];
+    for s in suffixes.iter().filter(|s| !s.is_empty()) {
+        names = names.into_iter().flat_map(|n| [format!("{n}{s}"), n]).collect();
+    }
+    names.into_iter().map(|n| format!("{stem}{n}.{ext}")).collect()
+}
+
+/// The first candidate that exists, read through the theme's path overrides (as Jewel's
+/// `PathOverride` hint does) or as it is.
+fn pick(icons: &Icons, hints: &IconHints, base: &str, suffixes: &[&str], size: f32, scale: f32) -> String {
+    let all = candidates(base, suffixes);
+    let exists = |p: &str| icons.resolve(hints.path(p), hints.is_dark(), size, scale, false).is_some()
+        || icons.resolve(p, hints.is_dark(), size, scale, false).is_some();
+    all.iter().find(|p| exists(p)).cloned().unwrap_or_else(|| all.last().cloned().unwrap_or_default())
+}
+
+/// The theme's icon hints. Ruwel's themes are Int UI's, whose icon data depends only on darkness.
+fn hints(t: &Theme) -> IconHints { IconHints::int_ui(t.is_dark) }
+
+/// A Jewel checkbox: the `checkBox*.svg` icon in its cell, then the label.
+#[allow(clippy::too_many_arguments)]
+pub fn checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+                          checked: bool, enabled: bool, on_toggle: fn(&mut S)) -> El {
     let f = s.ix().state(key, enabled).with_selected(checked);
     let (m, cs) = (&t.checkbox.metrics, &t.checkbox.colors);
-    let c = box_colors(&t.extras.checkbox_icons, f);
-    let focus = f.focused && enabled;
-    let ring = t.extras.checkbox_icons.focus_wide;
-    let w = icon_art::FOCUS_WIDTH;
-    // Unchecked + focused (checkBoxFocused.svg): a larger box whose wider border is the focus colour.
-    let (size, corner, border, border_color) = if focus && !checked {
-        (icon_art::CHECKBOX_FOCUSED_BOX, icon_art::CHECKBOX_FOCUSED_CORNER, w, ring)
-    } else {
-        (icon_art::CHECKBOX_BOX, icon_art::CHECKBOX_CORNER, icon_art::BORDER_WIDTH, c.border)
-    };
-    let mut bx = el().size(size, size).radius(corner).fill(c.bg).border(border, border_color);
-    if checked {
-        bx = bx.shape(Shape::new().stroke(icon_art::CHECK_MARK.to_vec(), icon_art::CHECK_MARK_WIDTH, c.mark));
-        // Checked + focused (checkBoxSelectedFocused.svg): a ring around the box, with the SVG's own
-        // corner (see icon_art::CHECKBOX_RING).
-        if focus {
-            let r = icon_art::CHECKBOX_RING;
-            bx = el().size(r, r).radius(icon_art::CHECKBOX_RING_CORNER).border(w, ring).center().child(bx);
-        }
-    }
-    let cell = row().size(m.checkbox_size.width, m.checkbox_size.height).center().child(bx);
+    let size = m.checkbox_size.width;
+    let h = hints(t);
+    let path = pick(icons, &h, t.checkbox.icons.checkbox.new_ui_path, &[if checked { "Selected" } else { "" }, stateful_suffix(f)], size, scale);
+    let cell = row().size(m.checkbox_size.width, m.checkbox_size.height).child(icons.icon_themed(&path, &h, size, scale));
     let content = cs.content_for(f).unwrap_or(t.content_color);
     let r = row().key(key).role("checkbox").label(label).checked(checked).focusable(enabled).disabled(!enabled)
         .no_focus_ring().gap(m.icon_content_gap).center_y().child(cell).child(label_el(t, label, content));
@@ -53,30 +63,16 @@ pub fn checkbox<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static s
     if enabled { r.on_press_tx(move |s: &mut S, tx| { tx.instant(); on_toggle(s) }) } else { r }
 }
 
-/// A Jewel radio button: the circle in its icon cell, a dot when selected, then the label.
-pub fn radio<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, selected: bool,
-                       enabled: bool, on_select: fn(&mut S)) -> El {
+/// A Jewel radio button: the `radio*.svg` icon in its cell, then the label.
+#[allow(clippy::too_many_arguments)]
+pub fn radio<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+                       selected: bool, enabled: bool, on_select: fn(&mut S)) -> El {
     let f = s.ix().state(key, enabled).with_selected(selected);
     let (m, cs) = (&t.radio_button.metrics, &t.radio_button.colors);
-    let c = box_colors(&t.extras.checkbox_icons, f);
-    let focus = f.focused && enabled;
-    let ring = t.extras.checkbox_icons.focus_wide;
-    let w = icon_art::FOCUS_WIDTH;
-    // Unselected + focused (radioFocused.svg): a larger circle whose wider border is the focus colour.
-    let (d, border, border_color) = if focus && !selected {
-        (icon_art::RADIO_FOCUSED_DIAMETER, w, ring)
-    } else {
-        (icon_art::RADIO_DIAMETER, icon_art::BORDER_WIDTH, c.border)
-    };
-    let mut dot = el().size(d, d).radius(d / 2.0).fill(c.bg).center().border(border, border_color);
-    if selected {
-        let r = icon_art::RADIO_DOT;
-        dot = dot.child(el().size(r, r).radius(r / 2.0).fill(c.mark));
-        // Selected + focused (radioSelectedFocused.svg): a ring, its stroke centred on the
-        // outlineSelectedFocusedSize circle.
-        if focus { dot = dot.outline(w, (m.outline_selected_focused_size.width - d) / 2.0 - w / 2.0, ring); }
-    }
-    let cell = row().size(m.radio_button_size.width, m.radio_button_size.height).center().child(dot);
+    let size = m.radio_button_size.width;
+    let h = hints(t);
+    let path = pick(icons, &h, t.radio_button.icons.radio_button.new_ui_path, &[if selected { "Selected" } else { "" }, stateful_suffix(f)], size, scale);
+    let cell = row().size(m.radio_button_size.width, m.radio_button_size.height).child(icons.icon_themed(&path, &h, size, scale));
     let content = cs.content_for(f).unwrap_or(t.content_color);
     let r = row().key(key).role("radio").label(label).checked(selected).focusable(enabled).disabled(!enabled)
         .no_focus_ring().gap(m.icon_content_gap).center_y().child(cell).child(label_el(t, label, content));
@@ -89,18 +85,22 @@ mod tests {
     use super::*;
     use crate::ruwel::{ComponentState, Ix};
     use rune::{Cx, Env, Runtime, col};
+    use std::sync::Arc;
 
-    #[derive(Default)]
-    struct S { ix: Ix, dark: bool }
+    struct S { ix: Ix, dark: bool, icons: Icons }
+    impl Default for S {
+        fn default() -> Self { S { ix: Ix::default(), dark: false, icons: Icons::new(Arc::new(|| {})).blocking() } }
+    }
     impl HasIx for S {
         fn ix(&self) -> &Ix { &self.ix }
         fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let t = if s.dark { Theme::dark() } else { Theme::light() };
-        col().child(radio(s, &t, "r_off", "Radio off", false, false, |_| {}))
-            .child(radio(s, &t, "r_on_off", "Radio on off", true, false, |_| {}))
-            .child(checkbox(s, &t, "cb_off", "Checkbox off", false, false, |_| {}))
+        let i = &s.icons;
+        col().child(radio(s, &t, i, 2.0, "r_off", "Radio off", false, false, |_| {}))
+            .child(radio(s, &t, i, 2.0, "r_on_off", "Radio on off", true, false, |_| {}))
+            .child(checkbox(s, &t, i, 2.0, "cb_off", "Checkbox off", false, false, |_| {}))
     }
     /// The colour Rune draws each label with, by label text.
     fn label_colors(dark: bool) -> Vec<(String, String)> {
@@ -109,43 +109,57 @@ mod tests {
         rt.elements().into_iter().filter_map(|e| Some((e.text?, e.text_color?.hex().to_uppercase()))).collect()
     }
 
-    /// The width and corner radius of the box, circle or focus ring drawn for `key` (the element
-    /// inside its 24 pt icon cell), with `focused` forced on or off. `cb_on` is a checked checkbox.
-    fn icon(key: &'static str, focused: bool) -> (f32, f32) {
-        fn icons(s: &S, _: &mut Cx<S>) -> El {
-            let t = Theme::light();
-            col().child(radio(s, &t, "r", "Radio", false, true, |_| {}))
-                .child(checkbox(s, &t, "cb", "Checkbox", false, true, |_| {}))
-                .child(checkbox(s, &t, "cb_on", "Checked", true, true, |_| {}))
+    #[test]
+    fn candidates_follow_jewels_hint_order() {
+        assert_eq!(candidates("a/checkBox.svg", &["Selected", "Focused"]),
+            ["a/checkBoxSelectedFocused.svg", "a/checkBoxSelected.svg", "a/checkBoxFocused.svg", "a/checkBox.svg"]);
+        assert_eq!(candidates("a/radio.svg", &["", "Hovered"]), ["a/radioHovered.svg", "a/radio.svg"]);
+        assert_eq!(candidates("a/radio.svg", &["", ""]), ["a/radio.svg"]);
+    }
+
+    /// The new UI's file each state reads. Hovered and pressed have no files of their own and fall
+    /// back to the icon at rest, as in Jewel.
+    #[test]
+    fn each_state_reads_the_new_ui_file_jewel_reads() {
+        let icons = Icons::new(Arc::new(|| {})).blocking();
+        let st = |enabled, focused, pressed, hovered| ComponentState { enabled, focused, pressed, hovered, ..Default::default() };
+        for dark in [false, true] {
+            let t = if dark { Theme::dark() } else { Theme::light() };
+            let h = hints(&t);
+            let cb = t.checkbox.icons.checkbox.new_ui_path;
+            let read = |base: &str, sel: bool, s: ComponentState| {
+                let p = pick(&icons, &h, base, &[if sel { "Selected" } else { "" }, stateful_suffix(s)], 24.0, 2.0);
+                h.path(&p).rsplit('/').next().unwrap().to_string()
+            };
+            assert_eq!(read(cb, false, st(true, false, false, false)), "checkBox.svg");
+            assert_eq!(read(cb, true, st(true, false, false, true)), "checkBoxSelected.svg");
+            assert_eq!(read(cb, false, st(true, true, true, true)), "checkBoxFocused.svg");
+            assert_eq!(read(cb, true, st(true, true, false, false)), "checkBoxSelectedFocused.svg");
+            assert_eq!(read(cb, true, st(false, false, false, false)), "checkBoxSelectedDisabled.svg");
+            let r = t.radio_button.icons.radio_button.new_ui_path;
+            assert_eq!(read(r, true, st(true, true, true, false)), "radioSelectedFocused.svg");
+            assert_eq!(read(r, false, st(false, false, false, false)), "radioDisabled.svg");
+            assert!(h.path(&pick(&icons, &h, cb, &["", ""], 24.0, 2.0)).starts_with("themes/expUI/icons/dark/"), "dark {dark}");
         }
-        let mut rt = Runtime::new(S::default(), icons, (240.0, 112.0), Env::new(false, 2.0));
-        if focused { rt.state.ix.forced = Some((key, ComponentState { focused: true, ..Default::default() })); }
-        rt.frame(0.0);
-        let els = rt.elements();
-        let row = els.iter().position(|e| e.key.as_deref() == Some(key)).unwrap();
-        let cell = els.iter().position(|e| e.parent == Some(row)).unwrap();
-        let e = els.iter().find(|e| e.parent == Some(cell)).unwrap();
-        (e.rect[2], e.radius)
-    }
-    fn icon_width(key: &'static str, focused: bool) -> f32 { icon(key, focused).0 }
-
-    /// The sizes come from the SVGs, whose strokes are centred on the shape's edge: `radio.svg` is a
-    /// circle of radius 8 with a 1 pt stroke (17 pt across), `radioFocused.svg` one of radius 8.5
-    /// with a 2 pt stroke (19 pt), and `checkBoxFocused.svg` a 16 pt box with a 2 pt stroke (18 pt).
-    #[test]
-    fn boxes_and_circles_have_the_svg_icons_outer_size() {
-        assert_eq!(icon_width("r", false), 17.0);
-        assert_eq!(icon_width("r", true), 19.0);
-        assert_eq!(icon_width("cb", false), 16.0);
-        assert_eq!(icon_width("cb", true), 18.0);
     }
 
-    /// `checkBoxSelectedFocused.svg` rings the checked box with a rect 20 pt across, `rx="4.5"` and a
-    /// 2 pt stroke: 22 pt across with a 5.5 pt outer corner. An outline on the box would round it to 6.
+    /// The glyph follows the window's scale: drawn at 1x and then at 2x through the same icons, it
+    /// is rasterized again at 48 px, and the 2x frame does not reuse the 24 px raster.
     #[test]
-    fn the_checked_focus_ring_has_the_svg_corner() {
-        assert_eq!(icon("cb_on", false), (16.0, 3.0));
-        assert_eq!(icon("cb_on", true), (22.0, 5.5));
+    fn a_new_scale_rasterizes_the_glyph_again() {
+        let icons = Icons::new(Arc::new(|| {})).blocking();
+        let s = S::default();
+        let t = Theme::light();
+        let glyphs = |scale: f32| -> Vec<[u32; 2]> {
+            let _ = checkbox(&s, &t, &icons, scale, "cb", "Box", true, true, |_| {});
+            let mut v: Vec<[u32; 2]> = icons.rasters().into_iter()
+                .filter(|(p, sc, _)| p.ends_with("checkBoxSelected.svg") && *sc == scale).map(|(_, _, px)| px).collect();
+            v.sort();
+            v
+        };
+        assert_eq!(glyphs(1.0), [[24, 24]]);
+        assert_eq!(glyphs(2.0), [[48, 48]]);
+        assert_eq!(glyphs(1.0), [[24, 24]], "going back to 1x reuses the 1x raster");
     }
 
     /// Jewel's dark radio button draws disabled labels in gray 8 and the dark checkbox in gray 7.

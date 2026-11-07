@@ -37,7 +37,8 @@ impl Target {
     pub fn behaviour(scenario: &str, step: u64, field: &str) -> Target {
         Target { scenario: Some(scenario.into()), step: Some(step), ..Target::new(Check::Behaviour, field) }
     }
-    /// A pixel metric (chrome_ratio, text_mean_delta or image_mean_delta) of one control in one scene.
+    /// A pixel metric (chrome_ratio, text_mean_delta, image_mean_delta or glyph_mean_delta) of one
+    /// control in one scene.
     pub fn pixels(component: &str, scene: &str, field: &str) -> Target {
         Target { component: Some(component.into()), scene: Some(scene.into()), ..Target::new(Check::Pixels, field) }
     }
@@ -166,7 +167,7 @@ fn parse_target(check: Check, t: &Value, ctx: &str) -> Result<Target, String> {
         }
         Check::Pixels => {
             only_keys(o, &["component", "scene", "field"], ctx)?;
-            one_of(&["chrome_ratio", "text_mean_delta", "image_mean_delta"])?;
+            one_of(&["chrome_ratio", "text_mean_delta", "image_mean_delta", "glyph_mean_delta"])?;
             Target::pixels(&string(o, "component", ctx)?, &string(o, "scene", ctx)?, &field)
         }
         Check::Tokens => {
@@ -386,6 +387,20 @@ mod tests {
         assert_eq!(r[0]["ok"], json!(true));
         assert_eq!(r[0]["status"], json!("applied"));
         assert_eq!(r[0]["at"], json!(["pixels ok_pressed ok.chrome_ratio"]));
+    }
+
+    #[test]
+    fn every_pixel_metric_can_be_allowed_and_others_are_rejected() {
+        for field in ["chrome_ratio", "text_mean_delta", "image_mean_delta", "glyph_mean_delta"] {
+            let entry = json!({"id": "e", "check": "pixels", "target": {"component": "r_b", "scene": "r_b_pressed", "field": field},
+                "allow": {"max": 1.7}, "reason": "Measured.", "owner": "#28"});
+            let a = parse(&file(json!([entry]))).unwrap_or_else(|e| panic!("{field}: {e}"));
+            let over = Measure::Metric { value: 1.68, budget: 1.0 };
+            assert!(Ledger::new(&a.entries).judge(&Target::pixels("r_b", "r_b_pressed", field), &over).ok, "{field}");
+        }
+        let bad = json!({"id": "e", "check": "pixels", "target": {"component": "r_b", "scene": "r_b_pressed", "field": "glyph_max_delta"},
+            "allow": {"max": 60.0}, "reason": "Measured.", "owner": "#28"});
+        assert!(parse(&file(json!([bad]))).is_err());
     }
 
     #[test]

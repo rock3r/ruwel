@@ -123,17 +123,13 @@ difference needs fails as stale. The format is the same as for the other checks 
 
 - **The palette.** The dump has the colours the palette resolves to, not the palette itself.
   `theme/palette.rs` is a copy of Jewel's generated `DefaultColorPalette.Light` and `.Dark`.
-- **`extras.checkbox_icons`.** Jewel draws checkboxes and radio buttons with SVG icons. The light
-  theme patches the icon colours through `IntUiLightTheme.iconData.colorPalette`; the dark theme
-  uses the SVGs' own colours. The field names follow the palette keys
-  (`Checkbox.Background.Default` is `background_default`).
 - **`extras.text_selection_background`.** Jewel standalone keeps Compose's default selection
-  colours; Ruwel uses a palette blue.
-- **`theme/icon_art.rs`.** The geometry of the checkbox and radio icons (the check mark, the dot),
-  which Ruwel draws as shapes.
+  colours; Ruwel uses a palette blue. It is not compared with Jewel yet.
 
-These are not compared with Jewel yet. Comparing them needs the dump to include `iconData` and a
-pixel check of the icons.
+Checkboxes and radio buttons draw Jewel's SVG icons through the theme's icon data
+(`icons::theme_data`, see `docs/icons.md`), so their colours and geometry come from the icons and
+the Int UI icon palette, not from theme values. The `checkboxes` and `radios` parity fixtures
+compare them with Jewel's pixels.
 
 ## Rune adjustments
 

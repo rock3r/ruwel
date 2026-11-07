@@ -169,6 +169,118 @@
       },
       "reason": "At 2x Ruwel draws resumeScaled@2x.png, as the IntelliJ Platform does on HiDPI displays; Jewel's standalone renderer never reads @2x files and upscales the 1x bitmap (docs/JEWEL_FINDINGS.md).",
       "owner": "#27"
+    },
+    {
+      "id": "radios-r-a-pressed-glyph",
+      "check": "pixels",
+      "target": {
+        "component": "r_a",
+        "scene": "r_a_pressed",
+        "field": "glyph_mean_delta"
+      },
+      "allow": {
+        "max": 1.03
+      },
+      "reason": "Both sides rasterize the same radio SVG, with the same fill colours and the same edge pixels. On screen, Jewel's Skia/Metal rasterizer lets 4-6% of the colour bleed past edges that fall exactly on a pixel boundary and draws the bottom arc 0.2-0.3 px thinner than the top; Ruwel draws the glyph symmetrically, as the SVG describes (docs/JEWEL_FINDINGS.md).",
+      "owner": "#5"
+    },
+    {
+      "id": "radios-r-b-pressed-glyph",
+      "check": "pixels",
+      "target": {
+        "component": "r_b",
+        "scene": "r_b_pressed",
+        "field": "glyph_mean_delta"
+      },
+      "allow": {
+        "max": 1.69
+      },
+      "reason": "Both sides rasterize the same radio SVG, with the same fill colours and the same edge pixels. On screen, Jewel's Skia/Metal rasterizer lets 4-6% of the colour bleed past edges that fall exactly on a pixel boundary and draws the bottom arc 0.2-0.3 px thinner than the top; Ruwel draws the glyph symmetrically, as the SVG describes (docs/JEWEL_FINDINGS.md).",
+      "owner": "#5"
+    },
+    {
+      "id": "radios-dark-r-a-pressed-glyph",
+      "check": "pixels",
+      "target": {
+        "component": "dark_r_a",
+        "scene": "dark_r_a_pressed",
+        "field": "glyph_mean_delta"
+      },
+      "allow": {
+        "max": 1.02
+      },
+      "reason": "Both sides rasterize the same radio SVG, with the same fill colours and the same edge pixels. On screen, Jewel's Skia/Metal rasterizer lets 4-6% of the colour bleed past edges that fall exactly on a pixel boundary and draws the bottom arc 0.2-0.3 px thinner than the top; Ruwel draws the glyph symmetrically, as the SVG describes (docs/JEWEL_FINDINGS.md).",
+      "owner": "#5"
+    },
+    {
+      "id": "radios-dark-r-b-pressed-glyph",
+      "check": "pixels",
+      "target": {
+        "component": "dark_r_b",
+        "scene": "dark_r_b_pressed",
+        "field": "glyph_mean_delta"
+      },
+      "allow": {
+        "max": 1.68
+      },
+      "reason": "Both sides rasterize the same radio SVG, with the same fill colours and the same edge pixels. On screen, Jewel's Skia/Metal rasterizer lets 4-6% of the colour bleed past edges that fall exactly on a pixel boundary and draws the bottom arc 0.2-0.3 px thinner than the top; Ruwel draws the glyph symmetrically, as the SVG describes (docs/JEWEL_FINDINGS.md).",
+      "owner": "#5"
+    },
+    {
+      "id": "radios-real-r-a-down-r-a-glyph",
+      "check": "pixels",
+      "target": {
+        "component": "r_a",
+        "scene": "real_r_a_down",
+        "field": "glyph_mean_delta"
+      },
+      "allow": {
+        "max": 1.03
+      },
+      "reason": "Both sides rasterize the same radio SVG, with the same fill colours and the same edge pixels. On screen, Jewel's Skia/Metal rasterizer lets 4-6% of the colour bleed past edges that fall exactly on a pixel boundary and draws the bottom arc 0.2-0.3 px thinner than the top; Ruwel draws the glyph symmetrically, as the SVG describes (docs/JEWEL_FINDINGS.md).",
+      "owner": "#5"
+    },
+    {
+      "id": "radios-real-r-a-selected-r-a-glyph",
+      "check": "pixels",
+      "target": {
+        "component": "r_a",
+        "scene": "real_r_a_selected",
+        "field": "glyph_mean_delta"
+      },
+      "allow": {
+        "max": 1.69
+      },
+      "reason": "Both sides rasterize the same radio SVG, with the same fill colours and the same edge pixels. On screen, Jewel's Skia/Metal rasterizer lets 4-6% of the colour bleed past edges that fall exactly on a pixel boundary and draws the bottom arc 0.2-0.3 px thinner than the top; Ruwel draws the glyph symmetrically, as the SVG describes (docs/JEWEL_FINDINGS.md).",
+      "owner": "#5"
+    },
+    {
+      "id": "radios-real-dark-r-a-hover-r-a-glyph",
+      "check": "pixels",
+      "target": {
+        "component": "r_a",
+        "scene": "real_dark_r_a_hover",
+        "field": "glyph_mean_delta"
+      },
+      "allow": {
+        "max": 1.69
+      },
+      "reason": "Both sides rasterize the same radio SVG, with the same fill colours and the same edge pixels. On screen, Jewel's Skia/Metal rasterizer lets 4-6% of the colour bleed past edges that fall exactly on a pixel boundary and draws the bottom arc 0.2-0.3 px thinner than the top; Ruwel draws the glyph symmetrically, as the SVG describes (docs/JEWEL_FINDINGS.md).",
+      "owner": "#5"
+    },
+    {
+      "id": "radios-real-dark-r-a-selected-dark-r-a-glyph",
+      "check": "pixels",
+      "target": {
+        "component": "dark_r_a",
+        "scene": "real_dark_r_a_selected",
+        "field": "glyph_mean_delta"
+      },
+      "allow": {
+        "max": 1.68
+      },
+      "reason": "Both sides rasterize the same radio SVG, with the same fill colours and the same edge pixels. On screen, Jewel's Skia/Metal rasterizer lets 4-6% of the colour bleed past edges that fall exactly on a pixel boundary and draws the bottom arc 0.2-0.3 px thinner than the top; Ruwel draws the glyph symmetrically, as the SVG describes (docs/JEWEL_FINDINGS.md).",
+      "owner": "#5"
     }
   ],
   "shims": [

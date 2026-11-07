@@ -49,6 +49,9 @@ fn caption(t: &Theme, s: String) -> El { text(s).font(t.body()).color(t.global_c
 
 fn demo(s: &App, t: &Theme, scale: f32) -> El {
     let body = col().gap(12.0);
+    // The window's icons exist from setup on; before it, the checkboxes and radios draw empty cells.
+    let none;
+    let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
     match s.section {
         0 => body
             .child(row().gap(8.0)
@@ -59,15 +62,15 @@ fn demo(s: &App, t: &Theme, scale: f32) -> El {
                 .child(button(s, t, "cancel_off", "Cancel", ButtonKind::Outlined, false, |_| {})))
             .child(caption(t, times("Clicked", s.clicks))),
         1 => body
-            .child(checkbox(s, t, "cb_updates", "Check for updates", s.checks[0], true, |s| s.checks[0] = !s.checks[0]))
-            .child(checkbox(s, t, "cb_beta", "Include beta versions", s.checks[1], true, |s| s.checks[1] = !s.checks[1]))
-            .child(checkbox(s, t, "cb_on_off", "Disabled, checked", true, false, |_| {}))
-            .child(checkbox(s, t, "cb_off_off", "Disabled, unchecked", false, false, |_| {})),
+            .child(checkbox(s, t, icons, scale, "cb_updates", "Check for updates", s.checks[0], true, |s| s.checks[0] = !s.checks[0]))
+            .child(checkbox(s, t, icons, scale, "cb_beta", "Include beta versions", s.checks[1], true, |s| s.checks[1] = !s.checks[1]))
+            .child(checkbox(s, t, icons, scale, "cb_on_off", "Disabled, checked", true, false, |_| {}))
+            .child(checkbox(s, t, icons, scale, "cb_off_off", "Disabled, unchecked", false, false, |_| {})),
         2 => body
-            .child(radio(s, t, "r_small", "Small", s.choice == 0, true, |s| s.choice = 0))
-            .child(radio(s, t, "r_medium", "Medium", s.choice == 1, true, |s| s.choice = 1))
-            .child(radio(s, t, "r_large", "Large", s.choice == 2, true, |s| s.choice = 2))
-            .child(radio(s, t, "r_off", "Disabled", false, false, |_| {})),
+            .child(radio(s, t, icons, scale, "r_small", "Small", s.choice == 0, true, |s| s.choice = 0))
+            .child(radio(s, t, icons, scale, "r_medium", "Medium", s.choice == 1, true, |s| s.choice = 1))
+            .child(radio(s, t, icons, scale, "r_large", "Large", s.choice == 2, true, |s| s.choice = 2))
+            .child(radio(s, t, icons, scale, "r_off", "Disabled", false, false, |_| {})),
         3 => body
             .child(row().gap(2.0).center_y()
                 .child(link(s, t, "lnk_docs", "Open the documentation", true, |s| s.link_clicks += 1))

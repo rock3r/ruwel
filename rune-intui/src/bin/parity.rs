@@ -81,6 +81,25 @@ const IMAGE_MEAN_BUDGET: f64 = 1.0; // same file on both sides: 0.49-0.76 (night
 #[derive(Debug, PartialEq)]
 enum PixelRule { ChromeAndText, Image }
 fn pixel_rule(role: &str) -> PixelRule { if role == "image" { PixelRule::Image } else { PixelRule::ChromeAndText } }
+
+/// The side of the icon cell that checkboxes and radio buttons draw their SVG glyph in, by role, in
+/// pt. Neither tree gives the glyph bounds of its own, so the size is Jewel's metric from the styling
+/// dump: `checkbox.metrics.checkboxSize` and `radioButton.metrics.radioButtonSize`. Jewel's
+/// `CheckboxImpl` and `RadioButtonImpl` put the cell at the start of the row, centred vertically.
+/// The glyph is judged by the image rule, as an icon is: both sides rasterize the same SVG.
+#[derive(Clone, Copy, Debug, Default)]
+struct Glyphs { checkbox: Option<f64>, radio: Option<f64> }
+impl Glyphs {
+    fn from_dump(dump: &Value) -> Glyphs {
+        let v = |k: &str| dump["values"][k].as_f64().or_else(|| dump[k].as_f64());
+        Glyphs { checkbox: v("checkbox.metrics.checkboxSize.width"), radio: v("radioButton.metrics.radioButtonSize.width") }
+    }
+    /// The glyph's box for a control of `role` with row bounds `b`, or None for other roles.
+    fn rect(&self, role: &str, b: [f64; 4]) -> Option<[f64; 4]> {
+        let side = match role { "checkbox" => self.checkbox, "radiobutton" => self.radio, _ => None }?;
+        Some([b[0], b[1] + (b[3] - side) / 2.0, side, side])
+    }
+}
 const BOUNDS_TOL_PT: f64 = 0.5;
 const MARGIN_PT: f64 = 3.5; // focus ring reach (expand 1.5 + half stroke 1) + 1 pt AA
 
@@ -117,11 +136,13 @@ fn fixture_list(root: &Path) -> (Vec<(String, Value)>, Vec<Value>) {
 /// report entry. Image controls use the image rule; others the chrome and text rules. Writes the
 /// control's box into the `heat` diff image.
 #[allow(clippy::too_many_arguments)]
-fn judge_control(n: &Node, labels: &[(String, [f64; 4])], a: &Img, b: &Img, scale: f64, s: &str, ledger: &mut Ledger, heat: &mut [u8]) -> Value {
+fn judge_control(n: &Node, labels: &[(String, [f64; 4])], glyphs: &Glyphs, a: &Img, b: &Img, scale: f64, s: &str, ledger: &mut Ledger, heat: &mut [u8]) -> Value {
     let image = pixel_rule(&n.role) == PixelRule::Image;
     let lab = if image { None } else { labels.iter().find(|(k, _)| *k == n.key).map(|(_, b)| *b) };
+    let glyph = if image { None } else { glyphs.rect(&n.role, n.b) };
     let (mut cn, mut cbad, mut tn, mut tsum, mut tmax) = (0usize, 0usize, 0usize, 0f64, 0u8);
     let (mut im_n, mut im_sum, mut im_max) = (0usize, 0f64, 0u8);
+    let (mut gn, mut gsum, mut gmax) = (0usize, 0f64, 0u8);
     let px = |v: f64| (v * scale).round() as usize;
     for y in px(n.b[1]).saturating_sub(px(MARGIN_PT))..(px(n.b[1] + n.b[3]) + px(MARGIN_PT)).min(a.h) {
         for x in px(n.b[0]).saturating_sub(px(MARGIN_PT))..(px(n.b[0] + n.b[2]) + px(MARGIN_PT)).min(a.w) {
@@ -129,7 +150,9 @@ fn judge_control(n: &Node, labels: &[(String, [f64; 4])], a: &Img, b: &Img, scal
             let d = delta(a.px[i], b.px[i]);
             let (fx, fy) = (x as f64 / scale, y as f64 / scale);
             let in_text = lab.is_some_and(|l| fx >= l[0] - 1.0 && fx < l[0] + l[2] + 1.0 && fy >= l[1] && fy < l[1] + l[3]);
+            let in_glyph = glyph.is_some_and(|g| fx >= g[0] && fx < g[0] + g[2] && fy >= g[1] && fy < g[1] + g[3]);
             if image { im_n += 1; im_sum += d as f64; im_max = im_max.max(d); }
+            else if in_glyph { gn += 1; gsum += d as f64; gmax = gmax.max(d); }
             else if in_text { tn += 1; tsum += d as f64; tmax = tmax.max(d); } else { cn += 1; if d > CHROME_TOL { cbad += 1; } }
             heat[i * 3] = d.saturating_mul(4); heat[i * 3 + 1] = if in_text { 60 } else { 0 };
         }
@@ -171,10 +194,23 @@ fn judge_control(n: &Node, labels: &[(String, [f64; 4])], a: &Img, b: &Img, scal
     let text_mean = tsum / tn.max(1) as f64;
     let chrome = ledger.judge(&Target::pixels(&n.key, s, "chrome_ratio"), &Measure::Metric { value: chrome_ratio, budget: CHROME_BUDGET });
     let text = ledger.judge(&Target::pixels(&n.key, s, "text_mean_delta"), &Measure::Metric { value: text_mean, budget: TEXT_MEAN_BUDGET });
-    let allowed_by: Vec<String> = chrome.allowed_by.into_iter().chain(text.allowed_by).collect();
-    json!({"key": n.key, "rule": "chrome_and_text", "chrome_px": cn, "chrome_over_tol": cbad, "chrome_ratio": allowed::metric_json(chrome_ratio),
-        "text_mean_delta": allowed::metric_json(text_mean), "text_max_delta": tmax, "text_diag": text_diag,
-        "allowed": allowed_by, "ok": chrome.ok && text.ok})
+    let mut allowed_by: Vec<String> = chrome.allowed_by.into_iter().chain(text.allowed_by).collect();
+    let mut out = json!({"key": n.key, "rule": "chrome_and_text", "chrome_px": cn, "chrome_over_tol": cbad, "chrome_ratio": allowed::metric_json(chrome_ratio),
+        "text_mean_delta": allowed::metric_json(text_mean), "text_max_delta": tmax, "text_diag": text_diag});
+    let mut ok = chrome.ok && text.ok;
+    if glyph.is_some() {
+        let mean = gsum / gn.max(1) as f64;
+        let g = ledger.judge(&Target::pixels(&n.key, s, "glyph_mean_delta"), &Measure::Metric { value: mean, budget: IMAGE_MEAN_BUDGET });
+        out["rule"] = json!("glyph_chrome_and_text");
+        out["glyph_px"] = json!(gn);
+        out["glyph_mean_delta"] = allowed::metric_json(mean);
+        out["glyph_max_delta"] = json!(gmax);
+        allowed_by.extend(g.allowed_by);
+        ok = ok && g.ok;
+    }
+    out["allowed"] = json!(allowed_by);
+    out["ok"] = json!(ok);
+    out
 }
 
 fn main() {
@@ -182,6 +218,10 @@ fn main() {
     let root = repo.join("out");
     let allowances = allowed::load(&repo.join("parity/allowed_differences.json")).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) });
     let mut ledger = Ledger::new(&allowances.entries);
+    // The glyph sizes from the fresh dump. Without it the token checks below fail, so the glyphs
+    // falling back to the chrome rule cannot pass a run on their own.
+    let glyphs = std::fs::read_to_string(root.join("jewel/styling_light.json")).ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok()).map_or_else(Glyphs::default, |d| Glyphs::from_dump(&d));
     let (fixtures, fixture_issues) = fixture_list(&root);
     let (mut tree, mut visual, mut behaviour) = (fixture_issues, vec![], vec![]);
     let mut seen_keys: Vec<String> = vec![];
@@ -256,7 +296,7 @@ fn main() {
         let scale = a.w as f64 / manifest["width"].as_f64().unwrap();
         let mut heat = vec![0u8; a.w * a.h * 3];
         let mut controls = vec![];
-        for n in &jn { controls.push(judge_control(n, &labels, &a, &b, scale, s, &mut ledger, &mut heat)); }
+        for n in &jn { controls.push(judge_control(n, &labels, &glyphs, &a, &b, scale, s, &mut ledger, &mut heat)); }
         let f = File::create(root.join(format!("diff_{fx}_{s}.png"))).unwrap();
         let mut e = png::Encoder::new(f, a.w as u32, a.h as u32);
         e.set_color(png::ColorType::Rgb); e.set_depth(png::BitDepth::Eight);
@@ -444,6 +484,69 @@ mod token_tests {
 }
 
 #[cfg(test)]
+mod glyph_tests {
+    use super::*;
+
+    /// A checkbox row at (10, 10), 100 x 24 pt at scale 1, whose glyph cell is the first 24 pt and
+    /// whose label is the box (40, 14, 60, 16). `edit` changes the Rune render.
+    fn verdict(role: &str, edit: impl Fn(&mut Img)) -> Value {
+        let white = Img { w: 120, h: 44, px: vec![[255, 255, 255, 255]; 120 * 44] };
+        let mut rune = Img { w: 120, h: 44, px: white.px.clone() };
+        edit(&mut rune);
+        let allowances = allowed::parse(&json!({"version": 1, "entries": []}).to_string()).unwrap();
+        let mut ledger = Ledger::new(&allowances.entries);
+        let mut heat = vec![0u8; 120 * 44 * 3];
+        let n = Node { key: "cb".into(), role: role.into(), name: "cb".into(), disabled: false, b: [10.0, 10.0, 100.0, 24.0] };
+        let labels = [("cb".to_string(), [40.0, 14.0, 60.0, 16.0])];
+        judge_control(&n, &labels, &Glyphs { checkbox: Some(24.0), radio: Some(24.0) }, &white, &rune, 1.0, "normal", &mut ledger, &mut heat)
+    }
+    /// Changes `count` pixels of the box starting at (x, y), 10 pixels a row, by `by`.
+    fn mark(img: &mut Img, x: usize, y: usize, count: usize, by: u8) {
+        for k in 0..count { let (xx, yy) = (x + k % 10, y + k / 10); img.px[yy * img.w + xx] = [255 - by, 255 - by, 255 - by, 255]; }
+    }
+
+    #[test]
+    fn checkbox_and_radio_glyphs_are_judged_as_images() {
+        // 60 glyph pixels differ by 8, as anti-aliasing along a curve: a mean of 0.83 over the 576
+        // glyph pixels, but 2.6% of the row's pixels over the chrome tolerance.
+        for role in ["checkbox", "radiobutton"] {
+            let v = verdict(role, |im| mark(im, 12, 12, 60, 8));
+            assert_eq!(v["rule"], json!("glyph_chrome_and_text"), "{role}");
+            assert!(v["glyph_mean_delta"].as_f64().unwrap() < IMAGE_MEAN_BUDGET, "{v}");
+            assert_eq!(v["ok"], json!(true), "{v}");
+        }
+        // The same pixels judged as chrome, as for a button, fail.
+        assert_eq!(verdict("button", |im| mark(im, 12, 12, 60, 8))["ok"], json!(false));
+    }
+
+    #[test]
+    fn a_wrong_glyph_with_the_right_label_fails() {
+        // 100 glyph pixels differ by 100, as a glyph from another file: a mean of about 17.
+        let v = verdict("checkbox", |im| mark(im, 12, 12, 100, 100));
+        assert!(v["glyph_mean_delta"].as_f64().unwrap() > IMAGE_MEAN_BUDGET, "{v}");
+        assert!(v["text_mean_delta"].as_f64().unwrap() < TEXT_MEAN_BUDGET, "{v}");
+        assert_eq!(v["ok"], json!(false));
+    }
+
+    #[test]
+    fn a_wrong_label_with_the_right_glyph_fails() {
+        // Every label pixel differs by 40: a text mean of 40, over the budget of 12.
+        let v = verdict("radiobutton", |im| for y in 14..30 { for x in 39..101 { im.px[y * 120 + x] = [215, 215, 215, 255]; } });
+        assert_eq!(v["glyph_mean_delta"].as_f64().unwrap(), 0.0, "{v}");
+        assert!(v["text_mean_delta"].as_f64().unwrap() > TEXT_MEAN_BUDGET, "{v}");
+        assert_eq!(v["ok"], json!(false));
+    }
+
+    #[test]
+    fn the_glyph_size_comes_from_jewels_metrics() {
+        let g = Glyphs::from_dump(&json!({"values": {"checkbox.metrics.checkboxSize.width": 24.0, "radioButton.metrics.radioButtonSize.width": 20.0}}));
+        assert_eq!(g.rect("checkbox", [10.0, 10.0, 100.0, 30.0]), Some([10.0, 13.0, 24.0, 24.0]));
+        assert_eq!(g.rect("radiobutton", [0.0, 0.0, 50.0, 24.0]), Some([0.0, 2.0, 20.0, 20.0]));
+        assert_eq!(g.rect("button", [0.0, 0.0, 50.0, 24.0]), None);
+    }
+}
+
+#[cfg(test)]
 mod role_tests {
     use super::*;
 
@@ -517,7 +620,7 @@ mod fixture_list_tests {
         let allowances = allowed::parse(&json!({"version": 1, "entries": []}).to_string()).unwrap();
         let mut ledger = Ledger::new(&allowances.entries);
         let mut heat = vec![0u8; 40 * 40 * 3];
-        judge_control(&node(role), &[], &a, &b, 1.0, "normal", &mut ledger, &mut heat)
+        judge_control(&node(role), &[], &Glyphs::default(), &a, &b, 1.0, "normal", &mut ledger, &mut heat)
     }
 
     #[test]

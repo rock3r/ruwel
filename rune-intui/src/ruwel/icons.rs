@@ -171,6 +171,12 @@ impl Icons {
         self.draw_with(path, hints.is_dark(), size, scale, false, None, Some(hints))
     }
 
+    /// The cached rasters: each request's path, scale and pixel size, once decoded.
+    #[cfg(test)]
+    pub(crate) fn rasters(&self) -> Vec<(String, f32, [u32; 2])> {
+        self.loaded.borrow().iter().filter_map(|(k, i)| Some((k.0.clone(), f32::from_bits(k.4), i.as_ref()?.size()?))).collect()
+    }
+
     fn draw(&self, path: &str, dark: bool, size: f32, scale: f32, sized: bool, patcher: Option<&SvgPatcher>) -> El {
         self.draw_with(path, dark, size, scale, sized, patcher, None)
     }

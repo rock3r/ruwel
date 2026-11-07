@@ -129,8 +129,16 @@ no palette, so the dark files keep their own colours. The showcase's Theme icons
 | --- | --- |
 | ![The showcase's Theme icons page, light theme](img/theme-icons-light.png) | ![The showcase's Theme icons page, dark theme](img/theme-icons-dark.png) |
 
-Ruwel's `checkbox` and `radio` components do not use these icons yet: they draw the same shapes
-with the same colours from the theme.
+Ruwel's `checkbox` and `radio` components draw these icons. Like Jewel's painter, they add
+suffixes to the theme's icon path for the control's state and try the files in Jewel's order:
+`Selected`, then `Focused`, `Pressed`, `Hovered` or `Disabled`. A focused checked checkbox tries
+`checkBoxSelectedFocused.svg`, then `checkBoxSelected.svg`, `checkBoxFocused.svg` and
+`checkBox.svg`. There are no hovered or pressed files, so those states draw the icon at rest, as
+in Jewel. Both components take the window's `Icons` and scale:
+
+```rust
+checkbox(s, theme, icons, cx.env().scale, "updates", "Check for updates", checked, true, toggle)
+```
 
 For another theme, describe its icon data in a `ThemeIconData` and build the hints with
 `IconHints::new(dark, &data, &palette)`. Palette values are colour names from the theme's palette
@@ -180,6 +188,10 @@ The `icons` parity fixture draws five requests in a light row and a dark row. It
   test also checks that each patch changes the icon, except the light-only `replace` in the dark
   row, which must leave it exactly as it was. The patcher's own rules are unit tests in
   `rune-intui/src/ruwel/icons/patch.rs`.
+- **Checkboxes and radio buttons.** The `checkboxes` and `radios` fixtures compare the
+  components with Jewel's `CheckboxRow` and `RadioButtonRow`. The comparator judges each control's
+  glyph, the cell of Jewel's `checkboxSize` or `radioButtonSize` at the start of the row, by the
+  image rule, and its label by the text rule.
 - **Theme icon data.** The last two rows draw checkbox and radio icons through Int UI's hints,
   light and dark. Jewel draws the same paths through its classic `Icon(key)`, which applies the
   same icon data, so the parity run compares them. The rendering test checks the light palette's

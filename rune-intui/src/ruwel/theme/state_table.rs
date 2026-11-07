@@ -171,12 +171,13 @@ impl HasIx for S {
 fn view(s: &S, _: &mut Cx<S>) -> El {
     let t = if s.dark { Theme::dark() } else { Theme::light() };
     let enabled = s.ix.forced.is_none_or(|(_, f)| f.enabled);
+    let icons = crate::ruwel::Icons::new(std::sync::Arc::new(|| {})).blocking();
     let root = col()
         .child(button(s, &t, "ok", "OK", ButtonKind::Default, enabled, |_| {}))
         .child(button(s, &t, "cancel", "Cancel", ButtonKind::Outlined, enabled, |_| {}))
         .child(link(s, &t, "lnk", "Link", enabled, |_| {}))
-        .child(checkbox(s, &t, "cb", "Box", s.checked, enabled, |_| {}))
-        .child(radio(s, &t, "rb", "Radio", s.checked, enabled, |_| {}));
+        .child(checkbox(s, &t, &icons, 2.0, "cb", "Box", s.checked, enabled, |_| {}))
+        .child(radio(s, &t, &icons, 2.0, "rb", "Radio", s.checked, enabled, |_| {}));
     track_window_activation::<S>(root)
 }
 
