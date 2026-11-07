@@ -17,7 +17,8 @@
 //!    each child its whole box. A layout's scale multiplies the scale of everything inside it.
 //!
 //! A layout or a nested icon passes its tint down to the images inside it, which can set their
-//! own (`DefaultRenderingContext.adjustTo`). Alpha is not passed down.
+//! own (`DefaultRenderingContext.adjustTo`). A stroke is passed down the same way. Alpha is not
+//! passed down.
 //!
 //! A shape is a filled circle or rectangle in a colour of its own: no tint, alpha or scale
 //! modifier changes how it is painted, only where it sits. With a cutout margin it first clears
@@ -252,12 +253,24 @@ pub struct Drawn { pub ink: Ink, pub layout: IconLayout, pub rect: [i32; 4] }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Composed { pub width: i32, pub height: i32, pub drawn: Vec<Drawn> }
 
-fn build(layer: &IconLayer, inherited: Option<Tint>, size_of: &dyn Fn(&str) -> (f64, f64)) -> Node {
+/// The image modifiers a layout or nested icon passes down to the images inside it.
+#[derive(Clone, Copy, Default)]
+struct Inherited { tint: Option<Tint>, stroke: Option<[u8; 4]> }
+
+impl Inherited {
+    /// The modifiers `layout` passes on: its own where it sets them, else those it was given.
+    fn through(self, layout: &IconLayout) -> Inherited {
+        Inherited { tint: layout.tint.or(self.tint), stroke: layout.stroke.or(self.stroke) }
+    }
+}
+
+fn build(layer: &IconLayer, inherited: Inherited, size_of: &dyn Fn(&str) -> (f64, f64)) -> Node {
     match layer {
         IconLayer::Image { path, layout } => {
             let (w, h) = size_of(path);
             let mut layout = *layout;
-            layout.tint = layout.tint.or(inherited);
+            layout.tint = layout.tint.or(inherited.tint);
+            layout.stroke = layout.stroke.or(inherited.stroke);
             Node { lay: Lay::new(&layout, Compound::unit(IconUnit::Dp(w)), Compound::unit(IconUnit::Dp(h))), kind: Kind::Image(path.clone()) }
         }
         IconLayer::Spacer { layout } =>
@@ -267,7 +280,7 @@ fn build(layer: &IconLayer, inherited: Option<Tint>, size_of: &dyn Fn(&str) -> (
             Node { lay: Lay::new(layout, Compound::unit(w), Compound::unit(h)), kind: Kind::Shape(*color, *shape) }
         }
         IconLayer::Layout { direction, children, layout } => {
-            let children: Vec<Node> = children.iter().map(|c| build(c, layout.tint.or(inherited), size_of)).collect();
+            let children: Vec<Node> = children.iter().map(|c| build(c, inherited.through(layout), size_of)).collect();
             let consumed: Vec<(Compound, Compound)> = children.iter().map(|c| c.lay.consumed_compound()).collect();
             let (ws, hs): (Vec<Compound>, Vec<Compound>) = consumed.into_iter().unzip();
             let sum = |v: Vec<Compound>| v.iter().fold(Compound::zero(), |acc, c| acc.plus(c));
@@ -279,7 +292,7 @@ fn build(layer: &IconLayer, inherited: Option<Tint>, size_of: &dyn Fn(&str) -> (
             Node { lay: Lay::new(layout, w, h), kind: Kind::Layout(*direction, children) }
         }
         IconLayer::Icon { layers, layout } => {
-            let children: Vec<Node> = layers.iter().map(|c| build(c, layout.tint.or(inherited), size_of)).collect();
+            let children: Vec<Node> = layers.iter().map(|c| build(c, inherited.through(layout), size_of)).collect();
             let (w, h) = largest(&children);
             Node { lay: Lay::new(layout, w, h), kind: Kind::Icon(children) }
         }
@@ -361,7 +374,7 @@ fn shape_ink(color: [u8; 4], shape: Shape, lay: &Lay, c: &Ctx) -> Drawn {
 /// whole icon (`Scaling.resolve`, then `DefaultIconRenderer.render`, as Jewel's `Icon` draws).
 /// `size_of` gives an image file's own size in points.
 pub fn compose(layers: &[IconLayer], density: f32, icon_scale: Option<IconScale>, size_of: &dyn Fn(&str) -> (f64, f64)) -> Composed {
-    let nodes: Vec<Node> = layers.iter().map(|l| build(l, None, size_of)).collect();
+    let nodes: Vec<Node> = layers.iter().map(|l| build(l, Inherited::default(), size_of)).collect();
     let (ow, oh) = used(&nodes, Scaling { density, context: 1.0 });
     let f = icon_scale.map_or(1.0, |sc| sc.factor(density, ow, oh, 1.0));
     let root = Ctx { scaling: Scaling { density, context: f }, x: 0, y: 0, slot_width: None, slot_height: None };
@@ -477,6 +490,14 @@ mod tests {
         let c = compose(&[row], 1.25, Some(IconScale::Factor(1.5)), &size_of);
         assert_eq!((c.width, c.height), (30, 15));
         assert_eq!(rects(&c), [[0, 0, 15, 15], [15, 0, 15, 15]]);
+    }
+
+    #[test]
+    fn a_layout_stroke_reaches_its_images_unless_they_set_their_own() {
+        let (orange, blue) = ([0xE0, 0x88, 0x55, 0xFF], [0x35, 0x74, 0xF0, 0xFF]);
+        let row = IconLayer::row(IconLayout::new().stroke(orange), vec![img(A), IconLayer::image(B, IconLayout::new().stroke(blue))]);
+        let c = compose(&[IconLayer::icon(IconLayout::new(), vec![row])], 1.0, None, &size_of);
+        assert_eq!(c.drawn.iter().map(|d| d.layout.stroke).collect::<Vec<_>>(), [Some(orange), Some(blue)]);
     }
 
     #[test]

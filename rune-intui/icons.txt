@@ -1,6 +1,6 @@
 # IntelliJ Platform (new UI) icons that Ruwel embeds from the official icons JAR at build time.
 # One path per line. The variant files are embedded too when the JAR has them: `_dark`, `@2x`
-# (and its dark spellings) and size variants such as `@20x20`.
+# (and its dark spellings), size variants such as `@20x20` and the stroke variant `_stroke`.
 expui/general/chevronDown.svg
 expui/general/settings.svg
 expui/general/layout.svg
@@ -12,3 +12,5 @@ expui/meetNewUi/darkTheme.svg
 expui/toolwindows/palette.svg
 expui/remoteServers/resumeScaled.png
 expui/nodes/class.svg
+expui/run/run.svg
+expui/run/stop.svg

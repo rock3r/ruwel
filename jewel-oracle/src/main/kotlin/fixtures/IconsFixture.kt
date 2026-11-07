@@ -22,6 +22,7 @@ import com.intellij.platform.icons.design.circle
 import com.intellij.platform.icons.design.rectangle
 import com.intellij.platform.icons.design.sRGB
 import com.intellij.platform.icons.modifiers.cutoutMargin
+import com.intellij.platform.icons.modifiers.stroke
 import com.intellij.platform.icons.iconDescriptor
 import com.intellij.platform.icons.modifiers.align
 import com.intellij.platform.icons.modifiers.alpha
@@ -52,7 +53,7 @@ import androidx.compose.ui.graphics.Color
 object IconsFixture : Fixture {
     override val name = "icons"
     override val width = 264
-    override val height = 664
+    override val height = 776
 
     override val scenes = listOf(Scene("normal"))
 
@@ -280,6 +281,39 @@ object IconsFixture : Fixture {
         }, factor(1.5f)),
     )
 
+    private const val RUN = "expui/run/run.svg"
+    private const val STOP = "expui/run/stop.svg"
+
+    /** The stroke cells (#29), as the Rune fixture's stroke_cells. */
+    private val strokes: List<Pair<String, IconDesigner.() -> Unit>> = listOf(
+        "run" to { image(RUN, IconsFixture::class.java.classLoader, IconModifier.stroke(sRGB("#3574F0"))) },
+        "settings" to { image(SETTINGS, IconsFixture::class.java.classLoader, IconModifier.stroke(sRGB("#DB3B4B"))) },
+        "class" to { image(CLASS, IconsFixture::class.java.classLoader, IconModifier.stroke(sRGB("#208A3C"))) },
+        "run_white" to { image(RUN, IconsFixture::class.java.classLoader, IconModifier.stroke(sRGB("#FFFFFF"))) },
+        "row" to {
+            row(IconModifier.stroke(sRGB("#E08855"))) {
+                image(STOP, IconsFixture::class.java.classLoader)
+                image(SETTINGS, IconsFixture::class.java.classLoader)
+            }
+        },
+        "faded" to { image(SETTINGS, IconsFixture::class.java.classLoader, IconModifier.stroke(sRGB("#3574F0")).alpha(0.5f)) },
+    )
+
+    @Composable
+    private fun Strokes(theme: String) {
+        Row(
+            Modifier.fillMaxWidth().height(56.dp).background(JewelTheme.globalColors.panelBackground).padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for ((cell, design) in strokes) {
+                val key = "${theme}_stroke_$cell"
+                Box(Modifier.size(32.dp), contentAlignment = Alignment.TopStart) {
+                    Icon(contentDescription = key, modifier = Modifier.testTag(key)) { design() }
+                }
+            }
+        }
+    }
+
     @Composable
     private fun Shapes(theme: String) {
         Row(
@@ -341,6 +375,8 @@ object IconsFixture : Fixture {
             IntUiTheme(isDark = false) { Layered2() }
             IntUiTheme(isDark = false) { Shapes("light") }
             IntUiTheme(isDark = true) { Shapes("dark") }
+            IntUiTheme(isDark = false) { Strokes("light") }
+            IntUiTheme(isDark = true) { Strokes("dark") }
         }
     }
 

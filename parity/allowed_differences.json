@@ -337,6 +337,34 @@
       },
       "reason": "class.svg at 1.5x (48 px) and the badge are drawn at the same pixels and sizes as Jewel; the difference is edge antialiasing (resvg against Skia on screen), mostly on the class.svg glyph. Headless the cell is 0.79/0.80; on screen 1.029/1.048 (docs/icons.md, How icon rendering is tested).",
       "owner": "#74"
+    },
+    {
+      "id": "icons-light-stroke-class-normal",
+      "check": "pixels",
+      "target": {
+        "component": "light_stroke_class",
+        "scene": "normal",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 1.05
+      },
+      "reason": "class.svg stroked in green is drawn at the same pixels and in the same colours as Jewel, and its fill is transparent on both sides; the difference is edge antialiasing (resvg against Skia) on the ring and the C, where green meets the light panel. 1.0198 headless and on screen; the dark cell is 0.44 (docs/icons.md, How icon rendering is tested).",
+      "owner": "#29"
+    },
+    {
+      "id": "icons-light-stroke-class-real-still",
+      "check": "pixels",
+      "target": {
+        "component": "light_stroke_class",
+        "scene": "real_still",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 1.05
+      },
+      "reason": "class.svg stroked in green is drawn at the same pixels and in the same colours as Jewel, and its fill is transparent on both sides; the difference is edge antialiasing (resvg against Skia) on the ring and the C, where green meets the light panel. 1.0198 headless and on screen; the dark cell is 0.44 (docs/icons.md, How icon rendering is tested).",
+      "owner": "#29"
     }
   ],
   "shims": [

@@ -4,8 +4,8 @@
 //! `_dark` sibling in the dark theme, `@2x` files on HiDPI displays, size variants such as
 //! `settings@20x20.svg` when a size is asked for explicitly, and the light file when a dark one
 //! is missing. [`Icons::icon_patched`] rewrites an SVG's attributes first ([`SvgPatcher`]), and
-//! [`Icons::icon_themed`] applies a theme's icon data ([`IconHints`]). Stroke variants (#29) are
-//! not implemented yet. docs/ICONS_ARCHITECTURE.md describes how the pieces fit together.
+//! [`Icons::icon_themed`] applies a theme's icon data ([`IconHints`]). A stroked icon (`stroke`
+//! in [`IconLayout`]) reads its `_stroke` variant and is drawn as an outline (`icons::stroke`). docs/ICONS_ARCHITECTURE.md describes how the pieces fit together.
 //!
 //! Jewel's standalone renderer resolves only `_dark` and stroke files, and fails when a `_dark`
 //! file is missing, so it is not the reference for this part.
@@ -17,6 +17,7 @@ pub mod layers;
 pub mod layout;
 pub mod paint;
 pub mod patch;
+pub mod stroke;
 pub mod theme_data;
 pub use layers::{Composed, Direction, Drawn, IconLayer, Ink, Shape};
 pub use layout::{Horizontal, IconAlign, IconLayout, IconScale, IconUnit, Placed, Vertical};
@@ -67,6 +68,17 @@ pub const JAR_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../vendor/icons
 /// `scale` is device pixels per point; any scale other than 1 prefers `@2x` files. `sized` is the
 /// size, in points, of the size variant to try first (`@20x20`); it applies to SVG files only.
 pub fn candidates(path: &str, dark: bool, scale: f32, sized: Option<(u32, u32)>) -> Vec<String> {
+    candidates_with(path, dark, scale, sized, false)
+}
+
+/// The files to try for a stroked icon: its size variant when one was asked for, then its
+/// hand-drawn stroke variant (`run_stroke.svg`), then the light files, as `createImageDescriptorList`
+/// does with `isStroke`. A stroked icon reads light artwork in every theme.
+pub fn stroke_candidates(path: &str, scale: f32, sized: Option<(u32, u32)>) -> Vec<String> {
+    candidates_with(path, false, scale, sized, true)
+}
+
+fn candidates_with(path: &str, dark: bool, scale: f32, sized: Option<(u32, u32)>, stroke: bool) -> Vec<String> {
     let Some((stem, ext)) = path.rsplit_once('.') else { return vec![path.to_string()] };
     let svg = ext == "svg";
     let retina = scale != 1.0;
@@ -75,6 +87,7 @@ pub fn candidates(path: &str, dark: bool, scale: f32, sized: Option<(u32, u32)>)
         if dark { suffixes.push(format!("@{w}x{h}_dark")); }
         suffixes.push(format!("@{w}x{h}"));
     }
+    if stroke { suffixes.push(stroke::SUFFIX.to_string()); }
     let variant = |dark: bool| -> &'static [&'static str] {
         match (dark, retina) {
             (true, true) => &["@2x_dark", "_dark@2x", "_dark"],
@@ -144,7 +157,7 @@ enum Ink2 { Circle(f32, f32, f32), Rect([i32; 4]) }
 #[derive(Clone, Debug)]
 pub struct Resolved { pub path: String, pub bytes: Arc<[u8]> }
 
-type Key = (String, bool, bool, u32, u32, Option<SvgPatcher>, Option<IconHints>);
+type Key = (String, bool, bool, u32, u32, Option<SvgPatcher>, Option<IconHints>, Option<[u8; 4]>);
 
 /// Rasterizes icons through Rune's image cache. Each request (path, theme, size, scale, whether a
 /// size variant was asked for, and the patcher) is resolved and rasterized once, then reused; a
@@ -157,8 +170,8 @@ pub struct Icons {
     /// does not read the file again.
     sizes: RefCell<HashMap<(String, bool, u32), (f32, f32)>>,
     /// Painted rasters: path, theme, size in device pixels, display scale bits (which picks the
-    /// file, such as `@2x`), tint and alpha bits.
-    painted: RefCell<HashMap<(String, bool, u32, u32, Option<Tint>, u32), Option<Image>>>,
+    /// file, such as `@2x`), tint, alpha bits and stroke.
+    painted: RefCell<HashMap<(String, bool, u32, u32, Option<Tint>, u32, Option<[u8; 4]>), Option<Image>>>,
     /// Icons with shape layers, painted whole on the CPU: the laid-out icon (as text), theme and
     /// display scale bits.
     composited: RefCell<HashMap<(String, bool, u32), Option<Image>>>,
@@ -188,13 +201,18 @@ impl Icons {
     /// The file a request reads, or None when no candidate exists. With `sized`, an SVG drawn at
     /// a size other than its own first tries the variant made for that size.
     pub fn resolve(&self, path: &str, dark: bool, size: f32, scale: f32, sized: bool) -> Option<Resolved> {
+        self.resolve_with(path, dark, size, scale, sized, false)
+    }
+
+    fn resolve_with(&self, path: &str, dark: bool, size: f32, scale: f32, sized: bool, stroked: bool) -> Option<Resolved> {
         let custom = if sized && path.ends_with(".svg") {
             self.read(path).as_deref().and_then(svg_size).and_then(|(w, h)| {
                 let k = size / w;
                 (k != 1.0).then(|| ((w * k) as u32, (h * k) as u32))
             })
         } else { None };
-        candidates(path, dark, scale, custom).into_iter()
+        let list = if stroked { stroke_candidates(path, scale, custom) } else { candidates(path, dark, scale, custom) };
+        list.into_iter()
             .find_map(|p| self.read(&p).map(|bytes| Resolved { path: p, bytes }))
     }
 
@@ -236,7 +254,8 @@ impl Icons {
             let Ink::Image(path) = &d.ink else { return None };
             let [x, y, w, h] = d.rect;
             let size = pt(w.max(h));
-            let image = if d.layout.painted() { self.draw_painted(path, dark, size, scale, &d.layout) } else { self.draw(path, dark, size, scale, false, None) };
+            let image = if d.layout.painted() { self.draw_painted(path, dark, size, scale, &d.layout) }
+                else { self.draw_with(path, dark, size, scale, false, None, None, d.layout.stroke) };
             Some(image.size(pt(w), pt(h)).absolute(pt(x), pt(y)))
         }))
     }
@@ -282,7 +301,7 @@ impl Icons {
                     if w <= 0 || h <= 0 { continue }
                     let size = w.max(h) as f32 / scale;
                     let px = (size * scale).ceil().clamp(1.0, 1024.0) as u32;
-                    let Some(r) = self.resolve(path, dark, size, scale, false) else { continue };
+                    let Some(r) = self.source(path, dark, size, scale, false, None, None, d.layout.stroke) else { continue };
                     let raster = if r.path.ends_with(".svg") { svg_rgba(&r.bytes, px) } else { png_rgba(&r.bytes) };
                     let Some((iw, ih, mut rgba)) = raster else { continue };
                     if d.layout.painted() { paint::paint(&mut rgba, d.layout.tint, d.layout.alpha.unwrap_or(1.0)) }
@@ -325,9 +344,9 @@ impl Icons {
     fn draw_painted(&self, path: &str, dark: bool, size: f32, scale: f32, layout: &IconLayout) -> El {
         let px = (size * scale).ceil().clamp(1.0, 1024.0) as u32;
         let alpha = layout.alpha.unwrap_or(1.0);
-        let key = (path.to_string(), dark, px, scale.to_bits(), layout.tint, alpha.to_bits());
+        let key = (path.to_string(), dark, px, scale.to_bits(), layout.tint, alpha.to_bits(), layout.stroke);
         let image = self.painted.borrow_mut().entry(key).or_insert_with(|| {
-            let r = self.resolve(path, dark, size, scale, false)?;
+            let r = self.source(path, dark, size, scale, false, None, None, layout.stroke)?;
             let (w, h, mut rgba) = if r.path.ends_with(".svg") { svg_rgba(&r.bytes, px)? } else { png_rgba(&r.bytes)? };
             paint::paint(&mut rgba, layout.tint, alpha);
             Some(self.cache.rgba(w, h, rgba))
@@ -341,7 +360,7 @@ impl Icons {
     /// for `path` and recolour it with the theme's palette. The cache keeps one rasterization per
     /// set of hints, so switching the theme patches an icon again.
     pub fn icon_themed(&self, path: &str, hints: &IconHints, size: f32, scale: f32) -> El {
-        self.draw_with(path, hints.is_dark(), size, scale, false, None, Some(hints))
+        self.draw_with(path, hints.is_dark(), size, scale, false, None, Some(hints), None)
     }
 
     /// The cached rasters: each request's path, scale and pixel size, once decoded.
@@ -351,22 +370,34 @@ impl Icons {
     }
 
     fn draw(&self, path: &str, dark: bool, size: f32, scale: f32, sized: bool, patcher: Option<&SvgPatcher>) -> El {
-        self.draw_with(path, dark, size, scale, sized, patcher, None)
+        self.draw_with(path, dark, size, scale, sized, patcher, None, None)
+    }
+
+    /// The file a request reads, with its SVG patched: the theme's hints first, then `patcher`,
+    /// then the stroke patch, in the platform's order. The theme's palette picks by the path asked
+    /// for, as Jewel's hints do. A stroke patch follows the file that was read: a hand-drawn stroke
+    /// variant is recoloured, a base file reduced to an outline (`icons::stroke`). An SVG that
+    /// cannot be parsed is drawn unpatched rather than not at all.
+    #[allow(clippy::too_many_arguments)]
+    fn source(&self, path: &str, dark: bool, size: f32, scale: f32, sized: bool, patcher: Option<&SvgPatcher>,
+              hints: Option<&IconHints>, stroke: Option<[u8; 4]>) -> Option<Resolved> {
+        let read = hints.map_or(path, |h| h.path(path));
+        let r = self.resolve_with(read, dark, size, scale, sized, stroke.is_some())?;
+        if !r.path.ends_with(".svg") { return Some(r) }
+        let bytes = hints.and_then(|h| h.patch(path, &r.bytes)).map_or(r.bytes, Arc::from);
+        let bytes = patcher.and_then(|p| p.apply(&bytes)).map_or(bytes, Arc::from);
+        let stroker = stroke.map(|c| if stroke::is_variant(&r.path) { stroke::authored(c) } else { stroke::palette(c) });
+        let bytes = stroker.and_then(|p| p.apply(&bytes)).map_or(bytes, Arc::from);
+        Some(Resolved { path: r.path, bytes })
     }
 
     #[allow(clippy::too_many_arguments)]
     fn draw_with(&self, path: &str, dark: bool, size: f32, scale: f32, sized: bool, patcher: Option<&SvgPatcher>,
-                 hints: Option<&IconHints>) -> El {
-        let key = (path.to_string(), dark, sized, size.to_bits(), scale.to_bits(), patcher.cloned(), hints.cloned());
-        let read = hints.map_or(path, |h| h.path(path));
+                 hints: Option<&IconHints>, stroke: Option<[u8; 4]>) -> El {
+        let key = (path.to_string(), dark, sized, size.to_bits(), scale.to_bits(), patcher.cloned(), hints.cloned(), stroke);
         let image = self.loaded.borrow_mut().entry(key)
-            .or_insert_with(|| self.resolve(read, dark, size, scale, sized).map(|r| {
-                if !r.path.ends_with(".svg") { return self.cache.load(r.bytes) }
-                // The theme's palette picks by the path asked for, as Jewel's hints do. An SVG that
-                // cannot be parsed is drawn unpatched rather than not at all.
-                let bytes = hints.and_then(|h| h.patch(path, &r.bytes)).map_or(r.bytes, Arc::from);
-                let bytes = patcher.and_then(|p| p.apply(&bytes)).map_or(bytes, Arc::from);
-                self.cache.svg(bytes, size, scale)
+            .or_insert_with(|| self.source(path, dark, size, scale, sized, patcher, hints, stroke).map(|r| {
+                if r.path.ends_with(".svg") { self.cache.svg(r.bytes, size, scale) } else { self.cache.load(r.bytes) }
             }))
             .clone();
         #[cfg(not(target_arch = "wasm32"))]
@@ -392,6 +423,13 @@ mod tests {
     fn dark_tries_every_dark_spelling_then_falls_back_to_light() {
         assert_eq!(c("b.svg", true, 1.0, None), ["b_dark.svg", "b_dark@2x.svg", "b@2x_dark.svg", "b.svg", "b@2x.svg"]);
         assert_eq!(c("b.svg", true, 2.0, None), ["b@2x_dark.svg", "b_dark@2x.svg", "b_dark.svg", "b@2x.svg", "b.svg"]);
+    }
+
+    #[test]
+    fn a_stroked_icon_tries_its_stroke_variant_then_light_files_in_every_theme() {
+        assert_eq!(stroke_candidates("a/run.svg", 1.0, None), ["a/run_stroke.svg", "a/run.svg", "a/run@2x.svg"]);
+        assert_eq!(stroke_candidates("a/run.svg", 2.0, None), ["a/run_stroke.svg", "a/run@2x.svg", "a/run.svg"]);
+        assert_eq!(stroke_candidates("a/run.svg", 2.0, Some((20, 20)))[..2], ["a/run@20x20.svg", "a/run_stroke.svg"]);
     }
 
     #[test]

@@ -230,3 +230,28 @@ pub fn shapes_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
         .child(row_of("Shapes alone: the icon is as big as the shape", "shape(red, circle(4 pt))",
             vec![IconLayer::shape(RED, IconShape::circle(Dp(4.0)), plain())]))
 }
+
+/// Stroked icons (#29): the same icons drawn as one-colour outlines.
+pub fn stroke_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
+    const RUN: &str = "expui/run/run.svg";
+    const STOP: &str = "expui/run/stop.svg";
+    const CLASS: &str = "expui/nodes/class.svg";
+    // The theme's normal text colour, so the outline reads as text does.
+    let ink = Tint::hex(&t.global_colors.text.normal.hex(), BlendMode::SrcIn).map_or([0, 0, 0, 0xFF], |t| t.color);
+    let row_of = |label: &str, path: &str| {
+        let draw = |layout: IconLayout| match icons {
+            Some(i) => i.icon_laid_out(path, t.is_dark, &layout, Some(IconScale::Factor(1.5)), scale),
+            None => el().size(24.0, 24.0),
+        };
+        row().gap(12.0).center_y()
+            .child(row().size(40.0, 32.0).center().child(draw(IconLayout::new())))
+            .child(row().size(40.0, 32.0).center().child(draw(IconLayout::new().stroke(ink))))
+            .child(text(label.to_string()).font(t.body()).color(t.global_colors.text.normal).offset(0.0, BASELINE_SHIM))
+    };
+    col().gap(8.0)
+        .child(heading(t, "Each icon as it is, then with stroke(color) in the theme's text colour, at 1.5x."))
+        .child(row_of("run.svg: Ruwel reads the hand-drawn run_stroke.svg", RUN))
+        .child(row_of("stop.svg: Ruwel reads the hand-drawn stop_stroke.svg", STOP))
+        .child(row_of("settings.svg: the grey becomes the stroke colour", SETTINGS))
+        .child(row_of("class.svg: the light fill goes, the blue takes the stroke colour", CLASS))
+}

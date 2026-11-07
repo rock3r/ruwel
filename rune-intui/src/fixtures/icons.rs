@@ -16,7 +16,8 @@
 //! Two more rows, light and dark, draw `settings.svg` through one SVG patcher each (see `PATCHED`).
 //! Then checkbox and radio icons through Int UI's theme icon data (see `THEMED`), layout modifiers
 //! (`laid_out`), paint modifiers (`painted_cells`), layered icons (`layered_cells`,
-//! `layered_cells_2`) and shapes and badges, light and dark (`shape_cells`).
+//! `layered_cells_2`), shapes and badges, light and dark (`shape_cells`), and stroked icons, light
+//! and dark (`stroke_cells`).
 
 use super::Spec;
 use rune::{Cx, El, col, el, row};
@@ -327,6 +328,42 @@ fn shape_row(s: &State, dark: bool, scale: f32) -> El {
     }))
 }
 
+/// The stroke cells (#29): icons drawn as one-colour outlines. Each cell is (key suffix, layers).
+/// The dark row draws the same cells: a stroked icon reads light artwork in every theme.
+pub fn stroke_cells() -> Vec<(&'static str, Vec<IconLayer>)> {
+    const RUN: &str = "expui/run/run.svg";
+    const STOP: &str = "expui/run/stop.svg";
+    const RED: [u8; 4] = [0xDB, 0x3B, 0x4B, 0xFF];
+    const BLUE: [u8; 4] = [0x35, 0x74, 0xF0, 0xFF];
+    const GREEN: [u8; 4] = [0x20, 0x8A, 0x3C, 0xFF];
+    const ORANGE: [u8; 4] = [0xE0, 0x88, 0x55, 0xFF];
+    let plain = IconLayout::new;
+    vec![
+        // run.svg has a hand-drawn run_stroke.svg, drawn in white: its white becomes blue.
+        ("run", vec![IconLayer::image(RUN, plain().stroke(BLUE))]),
+        // settings.svg has no stroke variant: its grey (a foreground tint) becomes red.
+        ("settings", vec![IconLayer::image(SETTINGS, plain().stroke(RED))]),
+        // class.svg: its light fill (a background tint) becomes transparent, its blue becomes green.
+        ("class", vec![IconLayer::image(CLASS, plain().stroke(GREEN))]),
+        // A white stroke leaves the hand-drawn variant exactly as it was drawn.
+        ("run_white", vec![IconLayer::image(RUN, plain().stroke([0xFF; 4]))]),
+        // A stroke on a row reaches both images: stop.svg's variant and settings.svg's outline.
+        ("row", vec![IconLayer::row(plain().stroke(ORANGE), vec![IconLayer::image(STOP, plain()), IconLayer::image(SETTINGS, plain())])]),
+        // A stroke and an alpha together: the outline, then faded.
+        ("faded", vec![IconLayer::image(SETTINGS, plain().stroke(BLUE).alpha(0.5))]),
+    ]
+}
+
+fn stroke_row(s: &State, dark: bool, scale: f32) -> El {
+    let theme = if dark { "dark" } else { "light" };
+    let t = if dark { Theme::dark() } else { Theme::light() };
+    row().h(56.0).w_full().fill(t.global_colors.panel_background).padding(12.0).gap(8.0).children(stroke_cells().into_iter().map(|(cell, layers)| {
+        let key: &'static str = Box::leak(format!("{theme}_stroke_{cell}").into_boxed_str());
+        let icon = s.icons.icon_layered(&layers, dark, None, scale);
+        el().size(32.0, 32.0).child(icon.key(key).role("image").label(key))
+    }))
+}
+
 fn layered_row(s: &State, scale: f32) -> El {
     let t = Theme::light();
     row().h(56.0).w_full().fill(t.global_colors.panel_background).padding(12.0).gap(8.0).children(layered_cells().into_iter().map(|(cell, layers)| {
@@ -357,11 +394,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(paint_row(s, false, scale)).child(paint_row(s, true, scale))
         .child(layered_row(s, scale)).child(layered_row_2(s, scale))
         .child(shape_row(s, false, scale)).child(shape_row(s, true, scale))
+        .child(stroke_row(s, false, scale)).child(stroke_row(s, true, scale))
 }
 
 impl Spec for State {
     const NAME: &'static str = "icons";
-    const SIZE: (f32, f32) = (264.0, 664.0);
+    const SIZE: (f32, f32) = (264.0, 776.0);
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[
         ("normal", |_| {}),
         ("reference", |s| s.reference = true),

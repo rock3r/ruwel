@@ -94,6 +94,9 @@ pub struct IconLayout {
     /// `cutoutMargin(size)`: a shape layer first clears the layers below it this far around
     /// itself (see `icons::layers`). The platform ignores it on images, and so does Ruwel.
     pub cutout: Option<IconUnit>,
+    /// `stroke(color)`: draws the image as a one-colour outline (see `icons::stroke`). Straight-alpha
+    /// sRGB.
+    pub stroke: Option<[u8; 4]>,
 }
 
 /// Where an icon is drawn, in device pixels: the size of the whole icon, and the image's box in it.
@@ -116,6 +119,8 @@ impl IconLayout {
     pub fn tint(mut self, tint: super::paint::Tint) -> IconLayout { self.tint = Some(tint); self }
     /// `cutoutMargin(size)`.
     pub fn cutout(mut self, size: IconUnit) -> IconLayout { self.cutout = Some(size); self }
+    /// `stroke(color)`.
+    pub fn stroke(mut self, color: [u8; 4]) -> IconLayout { self.stroke = Some(color); self }
     /// Whether the icon's pixels are painted (tinted or faded) before drawing.
     pub fn painted(&self) -> bool { self.tint.is_some() || self.alpha.is_some_and(|a| a != 1.0) }
 

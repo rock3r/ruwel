@@ -31,12 +31,14 @@ flowchart LR
 1. `Icons::resolve` turns the path into an ordered list of files to try. Theme hints
    can first replace the path (`IconHints::path`). Then `candidates()` lists the `_dark` file in
    the dark theme, `@2x` files on HiDPI displays and, when a size was asked for explicitly, size
-   variants such as `settings@20x20.svg`. The rules come from `ImageDescriptor.kt` in the platform.
+   variants such as `settings@20x20.svg`. For a stroked icon, `stroke_candidates()` puts the
+   hand-drawn `_stroke` variant first and lists only light files, in every theme. The rules come from
+   `ImageDescriptor.kt` in the platform.
 2. Ruwel looks up each candidate in the icon sources, in order, and reads the first file that
    exists.
-3. When the file is an SVG, the theme's palette (`theme_data.rs`) and then any `SvgPatcher`
-   (`patch.rs`) rewrite its attributes before it is rasterized. Ruwel draws bitmaps as they are,
-   as the platform does.
+3. When the file is an SVG, Ruwel rewrites its attributes before rasterizing it: first with the
+   theme's palette (`theme_data.rs`), then with any `SvgPatcher` (`patch.rs`), and last with the
+   stroke patch (`stroke.rs`). Ruwel draws bitmaps as they are, as the platform does.
 4. A plain icon goes to Rune's `ImageCache`, which rasterizes SVGs with resvg on
    decoder threads. An icon whose pixels must change after rasterizing, such as a tinted icon, a
    faded icon or an icon with a shape layer, is rasterized on the CPU instead (see
@@ -113,9 +115,9 @@ placed at its box, and the icon clips them only when one reaches past its edge.
 
 | Cache | Key | Holds |
 | --- | --- | --- |
-| `loaded` | path, theme, whether a size variant was asked for, size, scale, patcher, theme hints | Rune `Image`s from the image cache |
+| `loaded` | path, theme, whether a size variant was asked for, size, scale, patcher, theme hints, stroke | Rune `Image`s from the image cache |
 | `sizes` | path, theme, scale | an image's own size in points, for layout |
-| `painted` | path, theme, size in device pixels, scale, tint, alpha | tinted or faded rasters |
+| `painted` | path, theme, size in device pixels, scale, tint, alpha, stroke | tinted or faded rasters |
 | `composited` | the laid-out icon, theme, scale | whole icons with shape layers |
 
 A change of theme, scale, patcher or hints is a new key, so switching the theme patches an icon
@@ -143,7 +145,6 @@ in the box worked out by hand from the platform's rules. Details are in
 
 The open icon issues of #11 fit in at these points:
 
-- Stroke icons (#29) will need new candidates, or a patch step, for the stroke variants.
 - Animated and deferred icons (#33) will need a request that redraws over time. A deferred icon
   will also need something to show until its raster is ready.
 - Typed icon keys and app icon sources (#34) will add `IconSource` implementations and a key type

@@ -8,7 +8,7 @@ use rune::{App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, Tex
 
 pub mod icons;
 
-const SECTIONS: [&str; 12] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes"];
+const SECTIONS: [&str; 13] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -86,12 +86,13 @@ fn demo(s: &App, t: &Theme, scale: f32) -> El {
         8 => body.child(icons::layout_page(s.icons.as_ref(), t, scale)),
         9 => body.child(icons::paint_page(s.icons.as_ref(), t, scale)),
         10 => body.child(icons::layers_page(s.icons.as_ref(), t, scale)),
-        _ => body.child(icons::shapes_page(s.icons.as_ref(), t, scale)),
+        11 => body.child(icons::shapes_page(s.icons.as_ref(), t, scale)),
+        _ => body.child(icons::stroke_page(s.icons.as_ref(), t, scale)),
     }
 }
 
 fn nav_item(s: &App, t: &Theme, i: usize) -> El {
-    let key = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11"][i];
+    let key = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12"][i];
     let selected = s.section == i;
     let hovered = s.ix.hovered == Some(key);
     // Jewel's list selection: blue 11 (light) / blue 2 (dark); hover: gray 12 / gray 3.
@@ -175,8 +176,9 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
     let panel = t.global_colors.panel_background;
     let scale = cx.env().scale;
     let title_bar = col().w_full().child(title_bar(s, t, scale)).child(el().h(1.0).w_full().fill(t.title_bar.colors.border));
-    let nav = col().w(180.0).h_full().padding(8.0).gap(2.0).fill(panel)
-        .children((0..SECTIONS.len()).map(|i| nav_item(s, t, i)));
+    // The sections outgrow a short window, so the list scrolls.
+    let nav = col().key("nav").w(180.0).h_full().fill(panel).scroll(rune::ScrollSpec { stick_bottom: false })
+        .child(col().w_full().padding(8.0).gap(2.0).children((0..SECTIONS.len()).map(|i| nav_item(s, t, i))));
     let content = col().grow(1.0).h_full().padding(24.0).gap(24.0).fill(panel)
         .child(text(SECTIONS[s.section]).font(H1).color(t.content_color))
         .child(demo(s, t, cx.env().scale));
@@ -206,6 +208,7 @@ pub fn run() {
             ("icon-paint", |s| s.section = 9), ("icon-paint-dark", |s| { s.section = 9; s.mode = Mode::Dark }),
             ("icon-layers", |s| s.section = 10), ("icon-layers-dark", |s| { s.section = 10; s.mode = Mode::Dark }),
             ("icon-shapes", |s| s.section = 11), ("icon-shapes-dark", |s| { s.section = 11; s.mode = Mode::Dark }),
+            ("icon-stroke", |s| s.section = 12), ("icon-stroke-dark", |s| { s.section = 12; s.mode = Mode::Dark }),
         ],
         setup: Some(|s, waker| s.icons = Some(Icons::new(waker))),
         ..AppSpec::new("Ruwel showcase", (720.0, 420.0), App::default, view)

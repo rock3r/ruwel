@@ -334,3 +334,33 @@ fn badges_clear_their_cutout_down_to_the_panel_in_both_themes() {
         }
     }
 }
+
+#[test]
+fn stroked_icons_are_outlines_in_the_stroke_colour_in_both_themes() {
+    // #29. The stroke rows' cells start at (12 + 40 i, 676) pt in the light row and 732 pt in the
+    // dark one. Both rows read light artwork, so the colours are the same in both:
+    // - run (cell 0): run_stroke.svg, its white made blue; run.svg itself is green, with no blue;
+    // - settings (cell 1): settings.svg's grey made red;
+    // - class (cell 2): its light fill made transparent and its blue made green, so the ring's
+    //   inside, left of the glyph at (3.4, 8) pt, shows the panel.
+    let blue = |p: [u8; 3]| p[2] as i32 - p[0] as i32 > 60 && p[2] as i32 - p[1] as i32 > 30;
+    let red = |p: [u8; 3]| p[0] as i32 - p[2] as i32 > 60 && p[0] as i32 - p[1] as i32 > 60;
+    let green = |p: [u8; 3]| p[1] as i32 - p[0] as i32 > 40 && p[1] as i32 - p[2] as i32 > 30;
+    for (arg, scale) in [("1", 1.0f32), ("2", 2.0)] {
+        let img = snap_at(arg);
+        let at = |x: u32, y: u32| { let i = ((y * img.w + x) * 4) as usize; [img.rgba[i], img.rgba[i + 1], img.rgba[i + 2]] };
+        for row in [676.0, 732.0] {
+            let origin = |i: usize| (((12 + 40 * i) as f32 * scale) as u32, (row * scale) as u32);
+            let cell = |i: usize| { let (x0, y0) = origin(i); let n = (16.0 * scale) as u32;
+                (0..n).flat_map(move |y| (0..n).map(move |x| (x0 + x, y0 + y))).map(|(x, y)| at(x, y)).collect::<Vec<_>>() };
+            let count = |i: usize, f: &dyn Fn([u8; 3]) -> bool| cell(i).into_iter().filter(|p| f(*p)).count();
+            assert!(count(0, &blue) > 10 && count(0, &green) == 0, "{arg}x row {row}: run is not a blue outline");
+            assert!(count(1, &red) > 10, "{arg}x row {row}: settings is not red");
+            assert!(count(2, &green) > 10 && count(2, &blue) == 0, "{arg}x row {row}: class is not green");
+            let (x0, y0) = origin(2);
+            let bg = at(x0 + (31.0 * scale) as u32, y0 + (31.0 * scale) as u32);
+            let inside = at(x0 + (3.4 * scale) as u32, y0 + (8.0 * scale) as u32);
+            assert!(inside.iter().zip(bg).all(|(a, b)| a.abs_diff(b) <= 4), "{arg}x row {row}: class's fill is {inside:?}, not the panel {bg:?}");
+        }
+    }
+}

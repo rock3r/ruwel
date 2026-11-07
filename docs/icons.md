@@ -38,6 +38,9 @@ IntelliJ:
 Any display scale other than 1 counts as HiDPI. When an icon has no dark file, the dark theme
 shows the light one.
 
+The table does not apply to an icon drawn with a stroke. Ruwel tries other files for it, and
+[Draw an icon as an outline](#draw-an-icon-as-an-outline) lists them.
+
 ### Size variants
 
 Some icons have a second drawing for a larger size. For example, `settings@20x20.svg` is the
@@ -165,6 +168,47 @@ The showcase's Icon paint page draws `class.svg` faded and in each blend mode:
 | Light | Dark |
 | --- | --- |
 | ![The showcase's Icon paint page, light theme](img/icon-paint-light.png) | ![The showcase's Icon paint page, dark theme](img/icon-paint-dark.png) |
+
+## Draw an icon as an outline
+
+`IconLayout::stroke(color)` draws an icon as an outline in one colour, as the new icon API's
+`stroke(color)` modifier does. The colour is RGBA, with straight alpha:
+
+```rust
+const TEXT: [u8; 4] = [0x00, 0x00, 0x00, 0xFF];
+let outline = IconLayout::new().stroke(TEXT);
+icons.icon_laid_out("expui/run/run.svg", theme.is_dark, &outline, None, scale)
+```
+
+A stroked icon reads its files in a different order:
+
+1. Its hand-drawn stroke variant, such as `run_stroke.svg` for `run.svg`. Only some icons have
+   one, mostly the run and debug actions.
+2. When the icon has no such variant, Ruwel tries its light files, in the same order as the light
+   rows of the table in [Which file Ruwel reads](#which-file-ruwel-reads).
+
+A stroked icon reads light files in the dark theme too. The stroke colours are defined for the
+light files, so the stroke colour comes from the theme instead of the file.
+
+Ruwel then patches the SVG, after any patcher of your own:
+
+- In a stroke variant, which is drawn in white, white becomes the stroke colour. Opaque white
+  changes nothing.
+- In any other file, the icon's light background colours, such as `#E7EFFD`, become transparent.
+  Its foreground colours, such as the grey `#6C707E` and the blue `#3574F0`, become the stroke
+  colour. Colours that are in neither list keep their own colour. The lists are the IntelliJ
+  Platform's (`StrokePatcher.kt`), and Ruwel copies them in
+  `rune-intui/src/ruwel/icons/stroke.rs`.
+
+A stroke on a row, column, box or nested icon passes down to the images inside it, as a tint does.
+It works with `alpha` and `tint`, which apply to the outline.
+
+The showcase's Icon stroke page draws four icons as they are and stroked in the theme's text
+colour:
+
+| Light | Dark |
+| --- | --- |
+| ![The showcase's Icon stroke page, light theme](img/icon-stroke-light.png) | ![The showcase's Icon stroke page, dark theme](img/icon-stroke-dark.png) |
 
 ## Layer an icon
 
@@ -378,6 +422,17 @@ The `icons` parity fixture draws five requests in a light row and a dark row. It
   Skia antialias the edges of the glyph differently. Most of the difference is on `class.svg`, and
   it is the same when Ruwel draws the image without the badge. Headless, the cell differs by 0.8;
   on screen it differs by up to 1.05, so `parity/allowed_differences.json` allows up to 1.08.
+- **Stroke.** Two rows, light and dark, stroke `run.svg` (which has a hand-drawn variant) in blue
+  and in white, `settings.svg` in red, `class.svg` in green, a row of `stop.svg` and `settings.svg`
+  in orange, and `settings.svg` stroked and faded. Jewel draws the same icons, so the parity run
+  compares them. The rendering test checks, in both themes at 1x and 2x, that `run.svg` is a blue
+  outline with no green, that `settings.svg` is red, and that `class.svg` is green with a
+  transparent fill. The patches and the order of files are unit-tested in
+  `rune-intui/src/ruwel/icons/stroke.rs` and `rune-intui/src/ruwel/icons.rs`. In the light row,
+  the green outline of `class.svg` sits on the light panel, where resvg and Skia antialias the
+  edges of the ring and the glyph differently. The fill is transparent on both sides, and the
+  colours and sizes match. The cell differs by 1.02, so `parity/allowed_differences.json` allows
+  up to 1.05; the same cell in the dark row differs by 0.44.
 - **Theme icon data.** Two rows, one light and one dark, draw checkbox and radio icons through
   Int UI's hints. Jewel draws the same paths through its classic `Icon(key)`, which applies the
   same icon data, so the parity run compares them. The rendering test checks the light palette's

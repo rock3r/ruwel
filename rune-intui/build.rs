@@ -1,8 +1,8 @@
 //! Embeds the icons listed in icons.txt from the official IntelliJ Platform icons JAR, and those
 //! listed in jewel-icons.txt from Jewel's Int UI standalone JAR (both fetched by setup.sh), so
 //! Ruwel has them on every target, the web included. Each icon from icons.txt brings its variant
-//! files with it: `_dark`, `@2x` (with its dark spellings) and size variants such as `@20x20`.
-//! Stroke variants are left out until stroke rendering lands (#29). Jewel's checkbox and radio
+//! files with it: `_dark`, `@2x` (with its dark spellings), size variants such as `@20x20` and the
+//! hand-drawn stroke variant `_stroke`. Jewel's checkbox and radio
 //! icons have no variant files; each listed path is embedded as it is.
 use std::{env, fs, io::Read, path::{Path, PathBuf}};
 
@@ -25,7 +25,7 @@ fn is_variant(name: &str, stem: &str, ext: &str) -> bool {
     let Some(rest) = name.strip_prefix(stem).and_then(|r| r.strip_suffix(ext)).and_then(|r| r.strip_suffix('.')) else {
         return false;
     };
-    matches!(without_size(rest), "" | "_dark" | "@2x" | "@2x_dark" | "_dark@2x")
+    matches!(without_size(rest), "" | "_dark" | "@2x" | "@2x_dark" | "_dark@2x" | "_stroke")
 }
 
 fn main() {
