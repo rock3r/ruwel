@@ -279,3 +279,58 @@ fn layered_icons_place_each_layer_where_the_platform_does() {
         }
     }
 }
+
+#[test]
+fn badges_clear_their_cutout_down_to_the_panel_in_both_themes() {
+    // #74. The shape rows' cells start at (12 + 40 i, 564) pt in the light row and 620 pt in the
+    // dark one. Worked out by hand from `ShapeIconLayerRenderer` and `LayerLayout.placement`, in
+    // device pixels from the cell's corner, over the 16 pt settings.svg:
+    // - badge (cell 2): the default badge, a 2.8 pt circle at the top right, clearing a 1.2 pt
+    //   margin rounded to whole pixels: (centre, radius, cleared radius);
+    // - badge_rect (cell 3): a 6 x 4 pt rectangle at the bottom left, clearing 1 pt around it:
+    //   (rectangle, cleared rectangle), each (x, y, width, height).
+    type Case = (&'static str, f32, ([f32; 2], f32, f32), ([i32; 4], [i32; 4]));
+    let cases: [Case; 3] = [
+        ("1", 1.0, ([13.0, 3.0], 2.8, 3.8), ([0, 12, 6, 4], [-1, 11, 8, 6])),
+        ("2", 2.0, ([27.0, 6.0], 5.6, 7.6), ([0, 24, 12, 8], [-2, 22, 16, 12])),
+        ("1.25", 1.25, ([17.0, 4.0], 3.5, 5.5), ([0, 15, 8, 5], [-1, 14, 11, 8])),
+    ];
+    for (arg, scale, (centre, r, clear), (rect, cleared)) in cases {
+        let img = snap_at(arg);
+        let at = |x: i32, y: i32| { let i = ((y as u32 * img.w + x as u32) * 4) as usize; [img.rgba[i], img.rgba[i + 1], img.rgba[i + 2]] };
+        for row in [564.0, 620.0] {
+            let origin = |i: usize| (((12 + 40 * i) as f32 * scale) as i32, (row * scale) as i32);
+            let (bx, by) = origin(2);
+            let bg = at(bx + (31.0 * scale) as i32, by + (31.0 * scale) as i32);
+            let panel = |p: [u8; 3]| p.iter().zip(bg).all(|(a, b)| a.abs_diff(b) <= 4);
+            let icon = (16.0 * scale).round() as i32;
+
+            // The badge is red, and every pixel wholly between it and its cleared circle shows the panel.
+            let red = at(bx + centre[0] as i32, by + centre[1] as i32);
+            assert!(red[0] as i32 - red[2] as i32 > 60, "{arg}x row {row}: the badge's centre is {red:?}, not red");
+            let mut ring = 0;
+            for y in 0..icon { for x in 0..icon {
+                let d = ((x as f32 + 0.5 - centre[0]).powi(2) + (y as f32 + 0.5 - centre[1]).powi(2)).sqrt();
+                if d >= r + 0.71 && d <= clear - 0.71 {
+                    ring += 1;
+                    assert!(panel(at(bx + x, by + y)), "{arg}x row {row}: ({x}, {y}) in the badge's cutout is {:?}, not the panel {bg:?}", at(bx + x, by + y));
+                }
+            }}
+            assert!(scale < 1.5 || ring > 0, "{arg}x: no pixel lies wholly in the cutout ring");
+
+            // The rectangle is blue; the cleared rectangle around it, inside the icon, shows the panel.
+            let (rx, ry) = origin(3);
+            let [x0, y0, w, h] = rect;
+            let blue = at(rx + x0 + w / 2, ry + y0 + h / 2);
+            assert!(blue[2] as i32 - blue[0] as i32 > 60, "{arg}x row {row}: the rectangle badge is {blue:?}, not blue");
+            let [cx, cy, cw, ch] = cleared;
+            let mut margin = 0;
+            for y in cy.max(0)..(cy + ch).min(icon) { for x in cx.max(0)..(cx + cw).min(icon) {
+                if x >= x0 && x < x0 + w && y >= y0 && y < y0 + h { continue }
+                margin += 1;
+                assert!(panel(at(rx + x, ry + y)), "{arg}x row {row}: ({x}, {y}) in the rectangle's cutout is {:?}, not the panel {bg:?}", at(rx + x, ry + y));
+            }}
+            assert!(margin > 0);
+        }
+    }
+}

@@ -491,3 +491,50 @@ with two 16 pt icons: only the first one appears.
 **Effect on Ruwel.** Ruwel moves the children the same way on purpose, so that it draws what the
 IDE and Jewel draw. A unit test in `rune-intui/src/ruwel/icons/layers.rs` pins this. If JetBrains
 fixes the platform, Ruwel follows.
+
+### Icon shapes: a shape's scale modifier changes its space but not its size
+
+- **Status:** open, not reported upstream yet. This is in the IntelliJ Platform's icon pipeline, not in Jewel: Jewel shows it because it uses the platform's code.
+- **Found by:** an agent, 2026-11-07, while working on #74 (part of #32)
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** IntelliJ Platform, `platform/icons-impl/src/com/intellij/platform/icons/impl/rendering/layers/ShapeIconLayerRenderer.kt` at `idea/263.7307.200`, `render`: the shape is placed with `layout.placement(paintingContext)` (line 31), which applies the scale modifier, but the circle's radius (line 35) and the rectangle's sides (lines 56 and 57) are measured from the shape itself at the context's scaling, and `placement.scale` is never used
+- **Certainty:** read in source; not measured on screen
+
+**What happens.** `shape(color, rectangle(4.dp, 4.dp), IconModifier.scale(factor(2f)))` takes
+8 pt of space in its icon or row, but the rectangle is painted 4 pt square in the corner of that
+space. A circle behaves the same way.
+
+**What should happen.** Either the shape is painted at its scaled size, as an image is, or the
+scale does not change the space it takes.
+
+**How we found it.** We read the renderer while porting shape layers.
+
+**Minimal repro.** Draw `Icon(...) { row { shape(red, rectangle(4.dp, 4.dp), IconModifier.scale(factor(2f))); image(class) } }`:
+`class.svg` starts 8 pt in, after a 4 pt rectangle and a 4 pt gap.
+
+**Effect on Ruwel.** Ruwel does the same on purpose, so that it draws what the IDE and Jewel
+draw. A unit test in `rune-intui/src/ruwel/icons/layers.rs` pins this. If JetBrains changes the
+platform, Ruwel follows.
+
+### Icon shapes: an image ignores its cutout margin
+
+- **Status:** open, not reported upstream yet. This is in the IntelliJ Platform's icon pipeline, not in Jewel.
+- **Found by:** an agent, 2026-11-07, while working on #74 (part of #32)
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** IntelliJ Platform at `idea/263.7307.200`. `platform/icons-impl/src/com/intellij/platform/icons/impl/modifiers/CutoutMarginModifier.kt`, lines 9 and 10, says that image layers support a cutout margin and clear a rectangle around the image. But `BaseImageIconLayerRenderer.render` in `platform/icons-impl/src/com/intellij/platform/icons/impl/rendering/layers/ImageIconLayerRenderer.kt` (lines 31 to 42) only draws the image and never reads `layout.cutoutMargin`. Only `ShapeIconLayerRenderer` clears anything.
+- **Certainty:** read in source; not measured on screen
+
+**What happens.** `image(path, IconModifier.cutoutMargin(2.dp))` draws the image as if the margin
+were not there. The layers under it are not cleared.
+
+**What should happen.** As the modifier's documentation says, the image should first clear a
+rectangle that is `size` larger than the image on each side. Or the documentation should say that only shapes have
+a cutout.
+
+**How we found it.** We read the renderers while porting `cutoutMargin`.
+
+**Minimal repro.** Draw `Icon(...) { image(settings); image(class, half.align(BottomRight).cutoutMargin(2.dp)) }`:
+the gear shows through around the small icon.
+
+**Effect on Ruwel.** Ruwel ignores the cutout on images too, so that it draws what the IDE and
+Jewel draw.

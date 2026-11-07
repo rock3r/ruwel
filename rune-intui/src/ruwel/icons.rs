@@ -17,7 +17,7 @@ pub mod layout;
 pub mod paint;
 pub mod patch;
 pub mod theme_data;
-pub use layers::{Composed, Direction, Drawn, IconLayer};
+pub use layers::{Composed, Direction, Drawn, IconLayer, Ink, Shape};
 pub use layout::{Horizontal, IconAlign, IconLayout, IconScale, IconUnit, Placed, Vertical};
 pub use paint::{BlendMode, Tint};
 pub use patch::SvgPatcher;
@@ -136,6 +136,9 @@ fn png_rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     Some((info.width, info.height, rgba))
 }
 
+/// A shape to fill on the CPU: a circle's centre and radius, or a rectangle, in device pixels.
+enum Ink2 { Circle(f32, f32, f32), Rect([i32; 4]) }
+
 /// The file an icon request resolved to, and its bytes.
 #[derive(Clone, Debug)]
 pub struct Resolved { pub path: String, pub bytes: Arc<[u8]> }
@@ -155,6 +158,9 @@ pub struct Icons {
     /// Painted rasters: path, theme, size in device pixels, display scale bits (which picks the
     /// file, such as `@2x`), tint and alpha bits.
     painted: RefCell<HashMap<(String, bool, u32, u32, Option<Tint>, u32), Option<Image>>>,
+    /// Icons with shape layers, painted whole on the CPU: the laid-out icon (as text), theme and
+    /// display scale bits.
+    composited: RefCell<HashMap<(String, bool, u32), Option<Image>>>,
     blocking: bool,
 }
 
@@ -169,7 +175,7 @@ impl Icons {
 
     /// Icons read from `sources`, in order.
     pub fn with_sources(waker: Waker, sources: Vec<Box<dyn IconSource>>) -> Icons {
-        Icons { cache: ImageCache::new(waker), sources, loaded: RefCell::new(HashMap::new()), sizes: RefCell::new(HashMap::new()), painted: RefCell::new(HashMap::new()), blocking: false }
+        Icons { cache: ImageCache::new(waker), sources, loaded: RefCell::new(HashMap::new()), sizes: RefCell::new(HashMap::new()), painted: RefCell::new(HashMap::new()), composited: RefCell::new(HashMap::new()), blocking: false }
     }
 
     /// Makes every draw wait until its icon is decoded, so a headless frame (a parity fixture,
@@ -214,20 +220,92 @@ impl Icons {
     }
 
     /// An icon made of several layers, as Jewel's new-API `Icon` draws one built with `image`,
-    /// `icon`, `box`, `row`, `column` and `spacer` (see `icons::layers`). Images that reach past
-    /// the icon's box are cut at its edge, as the platform paints the icon in a layer of its size.
+    /// `icon`, `box`, `row`, `column`, `spacer`, `shape` and `badge` (see `icons::layers`).
+    /// Images that reach past the icon's box are cut at its edge, as the platform paints the icon
+    /// in a layer of its size. An icon with a shape is painted whole on the CPU, so that a
+    /// cutout can clear the layers under it (see [`Icons::composited`]).
     pub fn icon_layered(&self, layers: &[IconLayer], dark: bool, icon_scale: Option<IconScale>, scale: f32) -> El {
         let c = layers::compose(layers, scale, icon_scale, &|path| self.intrinsic(path, dark, scale));
+        if c.drawn.iter().any(|d| d.ink.is_shape()) { return self.composited(&c, dark, scale) }
         let pt = |px: i32| px as f32 / scale;
-        let overflows = c.images.iter().any(|d| d.rect[0] + d.rect[2] > c.width || d.rect[1] + d.rect[3] > c.height);
+        let overflows = c.drawn.iter().any(|d| d.rect[0] + d.rect[2] > c.width || d.rect[1] + d.rect[3] > c.height);
         let root = el().size(pt(c.width), pt(c.height));
         let root = if overflows { root.clip_rounded(0.0) } else { root };
-        root.children(c.images.iter().map(|d| {
+        root.children(c.drawn.iter().filter_map(|d| {
+            let Ink::Image(path) = &d.ink else { return None };
             let [x, y, w, h] = d.rect;
             let size = pt(w.max(h));
-            let image = if d.layout.painted() { self.draw_painted(&d.path, dark, size, scale, &d.layout) } else { self.draw(&d.path, dark, size, scale, false, None) };
-            image.size(pt(w), pt(h)).absolute(pt(x), pt(y))
+            let image = if d.layout.painted() { self.draw_painted(path, dark, size, scale, &d.layout) } else { self.draw(path, dark, size, scale, false, None) };
+            Some(image.size(pt(w), pt(h)).absolute(pt(x), pt(y)))
         }))
+    }
+
+    /// A laid-out icon painted into one raster the size of the icon, as Jewel paints a layered
+    /// icon into a save layer: each image rasterized as [`Icons::draw_painted`] rasterizes it and
+    /// drawn into its box, each shape filled with antialiasing after clearing its cutout. The
+    /// clear reaches only the layers painted before it, so the window behind shows through.
+    fn composited(&self, c: &Composed, dark: bool, scale: f32) -> El {
+        let (w, h) = (c.width as f32 / scale, c.height as f32 / scale);
+        let key = (format!("{c:?}"), dark, scale.to_bits());
+        let image = self.composited.borrow_mut().entry(key).or_insert_with(|| {
+            let rgba = self.paint_layers(c, dark, scale)?;
+            Some(self.cache.rgba(c.width as u32, c.height as u32, rgba))
+        }).clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let (true, Some(i)) = (self.blocking, &image) { let _ = i.wait(); }
+        match image { Some(i) => el().size(w, h).pixels(i.pixels()), None => el().size(w, h) }
+    }
+
+    /// The pixels of [`Icons::composited`], as straight-alpha sRGB RGBA8.
+    fn paint_layers(&self, c: &Composed, dark: bool, scale: f32) -> Option<Vec<u8>> {
+        use resvg::tiny_skia as sk;
+        let mut canvas = sk::Pixmap::new(c.width.max(0) as u32, c.height.max(0) as u32)?;
+        let fill = |canvas: &mut sk::Pixmap, color: [u8; 4], mode: sk::BlendMode, shape: Ink2| {
+            let mut paint = sk::Paint::default();
+            paint.set_color_rgba8(color[0], color[1], color[2], color[3]);
+            paint.anti_alias = true;
+            paint.blend_mode = mode;
+            match shape {
+                Ink2::Circle(x, y, r) => if let Some(path) = sk::PathBuilder::from_circle(x, y, r) {
+                    canvas.fill_path(&path, &paint, sk::FillRule::Winding, sk::Transform::identity(), None);
+                },
+                Ink2::Rect([x, y, w, h]) => if let Some(rect) = sk::Rect::from_xywh(x as f32, y as f32, w as f32, h as f32) {
+                    canvas.fill_rect(rect, &paint, sk::Transform::identity(), None);
+                },
+            }
+        };
+        for d in &c.drawn {
+            match &d.ink {
+                Ink::Image(path) => {
+                    let [x, y, w, h] = d.rect;
+                    if w <= 0 || h <= 0 { continue }
+                    let size = w.max(h) as f32 / scale;
+                    let px = (size * scale).ceil().clamp(1.0, 1024.0) as u32;
+                    let Some(r) = self.resolve(path, dark, size, scale, false) else { continue };
+                    let raster = if r.path.ends_with(".svg") { svg_rgba(&r.bytes, px) } else { png_rgba(&r.bytes) };
+                    let Some((iw, ih, mut rgba)) = raster else { continue };
+                    if d.layout.painted() { paint::paint(&mut rgba, d.layout.tint, d.layout.alpha.unwrap_or(1.0)) }
+                    let Some(mut src) = sk::Pixmap::new(iw, ih) else { continue };
+                    for (p, s) in src.pixels_mut().iter_mut().zip(rgba.as_chunks::<4>().0) {
+                        *p = sk::ColorU8::from_rgba(s[0], s[1], s[2], s[3]).premultiply();
+                    }
+                    // Jewel draws the raster into the layer's box with bilinear filtering.
+                    let t = sk::Transform::from_row(w as f32 / iw as f32, 0.0, 0.0, h as f32 / ih as f32, x as f32, y as f32);
+                    let quality = if (iw, ih) == (w as u32, h as u32) { sk::FilterQuality::Nearest } else { sk::FilterQuality::Bilinear };
+                    canvas.draw_pixmap(0, 0, src.as_ref(), &sk::PixmapPaint { quality, ..Default::default() }, t, None);
+                }
+                Ink::Circle { color, center: [x, y], radius, clear } => {
+                    let (x, y) = (*x as f32, *y as f32);
+                    if let Some(r) = clear { fill(&mut canvas, *color, sk::BlendMode::Clear, Ink2::Circle(x, y, *r)) }
+                    fill(&mut canvas, *color, sk::BlendMode::SourceOver, Ink2::Circle(x, y, *radius));
+                }
+                Ink::Rect { color, clear } => {
+                    if let Some(r) = clear { fill(&mut canvas, *color, sk::BlendMode::Clear, Ink2::Rect(*r)) }
+                    fill(&mut canvas, *color, sk::BlendMode::SourceOver, Ink2::Rect(d.rect));
+                }
+            }
+        }
+        Some(canvas.pixels().iter().flat_map(|p| { let c = p.demultiply(); [c.red(), c.green(), c.blue(), c.alpha()] }).collect())
     }
 
     /// An image's own size in points: its SVG size, or 16 for bitmaps and files without one

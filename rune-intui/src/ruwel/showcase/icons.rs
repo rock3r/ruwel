@@ -1,7 +1,7 @@
 //! The showcase's Icons page: how a request picks its file. Each row shows the same icon asked
 //! for in different ways, with the file it resolved to underneath. The Icon patching page draws one
 //! icon through SVG patchers, and the Theme icons page draws icons through the theme's icon data.
-use super::super::{BASELINE_SHIM, BlendMode, Horizontal, IconAlign, IconHints, IconLayer, IconLayout, IconScale, IconUnit, Icons, SvgPatcher, Theme, Tint, Vertical};
+use super::super::{BASELINE_SHIM, BlendMode, Horizontal, IconAlign, IconHints, IconLayer, IconLayout, IconScale, IconShape, IconUnit, Icons, SvgPatcher, Theme, Tint, Vertical};
 use rune::{El, col, el, row, text};
 
 struct Ask<'a> { label: &'a str, path: &'a str, size: f32, scale: f32, sized: bool }
@@ -197,4 +197,36 @@ pub fn layers_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
         .child(row_of("A box with 2 pt margins, class top-right", "boxed(margin(2 pt), [image, image(half.align(TopRight))])",
             vec![IconLayer::boxed(IconLayout::new().margin(Dp(2.0), Dp(2.0), Dp(2.0), Dp(2.0)), vec![IconLayer::image(SETTINGS, plain()),
                 IconLayer::image(CLASS, half().align(at(Vertical::Top, Horizontal::Right)))])]))
+}
+
+/// Shape layers and badges (#74): a badge clears a margin of the icon under it, so the panel
+/// shows between them.
+pub fn shapes_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
+    use IconUnit::Dp;
+    const RED: [u8; 4] = [0xDB, 0x3B, 0x4B, 0xFF];
+    const BLUE: [u8; 4] = [0x35, 0x74, 0xF0, 0xFF];
+    const GREEN: [u8; 4] = [0x20, 0x8A, 0x3C, 0xFF];
+    let plain = IconLayout::new;
+    let at = |vertical, horizontal| IconAlign { vertical, horizontal };
+    let row_of = |label: &str, code: &str, layers: Vec<IconLayer>| {
+        let image = match icons {
+            Some(i) => i.icon_layered(&layers, t.is_dark, Some(IconScale::Factor(1.5)), scale),
+            None => el().size(24.0, 24.0),
+        };
+        row().gap(12.0).center_y()
+            .child(row().size(48.0, 40.0).center().child(image))
+            .child(col().gap(2.0)
+                .child(text(label.to_string()).font(t.body()).color(t.global_colors.text.normal).offset(0.0, BASELINE_SHIM))
+                .child(text(code.to_string()).font(t.body()).color(t.global_colors.text.info).offset(0.0, BASELINE_SHIM)))
+    };
+    col().gap(8.0)
+        .child(heading(t, "Shapes and badges at 1.5x. A cutout clears the icon under the badge."))
+        .child(row_of("The default badge: a 2.8 pt circle, top right, 1.2 pt cutout", "[image(settings), default_badge(red)]",
+            vec![IconLayer::image(SETTINGS, plain()), IconLayer::default_badge(RED)]))
+        .child(row_of("A rectangle badge at the bottom left, 1 pt cutout", "badge(blue, rectangle(6, 4 pt), BottomLeft, 1 pt)",
+            vec![IconLayer::image(SETTINGS, plain()), IconLayer::badge(BLUE, IconShape::rectangle(Dp(6.0), Dp(4.0)), at(Vertical::Bottom, Horizontal::Left), Dp(1.0), plain())]))
+        .child(row_of("A circle centred over the icon, 1.5 pt cutout", "shape(green, circle(3 pt), align(Center).cutout(1.5 pt))",
+            vec![IconLayer::image(SETTINGS, plain()), IconLayer::shape(GREEN, IconShape::circle(Dp(3.0)), plain().align(at(Vertical::Center, Horizontal::Center)).cutout(Dp(1.5)))]))
+        .child(row_of("Shapes alone: the icon is as big as the shape", "shape(red, circle(4 pt))",
+            vec![IconLayer::shape(RED, IconShape::circle(Dp(4.0)), plain())]))
 }

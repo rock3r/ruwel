@@ -214,6 +214,50 @@ The showcase's Icon layers page draws a few layered icons at 1.5x:
 | --- | --- |
 | ![The showcase's Icon layers page, light theme](img/icon-layers-light.png) | ![The showcase's Icon layers page, dark theme](img/icon-layers-dark.png) |
 
+## Add shapes and badges
+
+A layer can be a filled circle or rectangle. A badge is a shape in a corner of the icon, with a
+gap around it so that it stands apart from the image under it:
+
+```rust
+const RED: [u8; 4] = [0xDB, 0x3B, 0x4B, 0xFF];
+let layers = vec![
+    IconLayer::image("expui/general/settings.svg", IconLayout::new()),
+    IconLayer::default_badge(RED),
+];
+icons.icon_layered(&layers, theme.is_dark, None, scale)
+```
+
+| Layer | What it does |
+| --- | --- |
+| `IconLayer::shape(color, shape, layout)` | Fills `IconShape::circle(radius)` or `IconShape::rectangle(width, height)` with `color`. |
+| `IconLayer::badge(color, shape, align, cutout, layout)` | A shape with `align` and a cutout of `cutout`. |
+| `IconLayer::default_badge(color)` | The platform's default badge: a circle of radius 2.8 pt at the top right, with a 1.2 pt cutout. |
+
+The colour is RGBA, with straight alpha. It stays the same in the light and dark themes.
+
+A shape takes space and aligns like an image. Three modifiers work differently on a shape:
+
+- `IconLayout::cutout(size)` clears the layers painted before the shape, `size` beyond its edge,
+  and then the shape is filled. The clear goes down to whatever is behind the icon, such as the
+  panel. Ruwel rounds the margin to whole pixels: a circle's radius grows by the rounded margin,
+  and a rectangle grows by it on each side. A rectangle clears only when the margin is positive.
+  The platform ignores a cutout on an image, and so does Ruwel (see `docs/JEWEL_FINDINGS.md`).
+- A tint or alpha modifier does not change a shape, which is always painted in its own colour. A
+  tint that a row, column, box or nested icon passes down does not reach it either.
+- A scale modifier on the shape changes the space the shape takes, but Ruwel paints the shape at
+  its own size, as the platform does (see `docs/JEWEL_FINDINGS.md`). A scale on the whole icon,
+  or on a layout around the shape, does scale the shape.
+
+Ruwel paints an icon with a shape on the CPU, as one image the size of the icon, so that a
+cutout can clear the layers under it. It caches the result per icon, theme and display scale.
+
+The showcase's Icon shapes page draws a few badges at 1.5x:
+
+| Light | Dark |
+| --- | --- |
+| ![The showcase's Icon shapes page, light theme](img/icon-shapes-light.png) | ![The showcase's Icon shapes page, dark theme](img/icon-shapes-dark.png) |
+
 ## Draw icons as the theme does
 
 A theme can change icons in two ways: it can replace an icon's path with another, and it can
@@ -323,6 +367,16 @@ The `icons` parity fixture draws five requests in a light row and a dark row. It
   the parity run compares them. The rendering test also checks, at 1x, 2x and 1.25x, that the
   small `class.svg` in each icon lands in the box worked out by hand from the platform's rules.
   The layout arithmetic is unit-tested in `rune-intui/src/ruwel/icons/layers.rs`.
+- **Shapes.** Two rows, light and dark, draw a circle and a rectangle on their own, the default
+  badge, a translucent rectangle badge, a circle with a cutout, and a badge under a scale of the
+  whole icon. Jewel draws the same icons, so the parity run compares them. The rendering test
+  also checks, at 1x, 2x and 1.25x, that each badge is filled with its own colour and that the area
+  between the badge and the edge of its cutout shows the panel. The cutout geometry is unit-tested
+  in `rune-intui/src/ruwel/icons/layers.rs`. In the badge cell scaled by 1.5, `class.svg` is 48 px.
+  Ruwel draws it and the badge at the same pixels and sizes as Jewel, but resvg and Jewel's on-screen
+  Skia antialias the edges of the glyph differently. Most of the difference is on `class.svg`, and
+  it is the same when Ruwel draws the image without the badge. Headless, the cell differs by 0.8;
+  on screen it differs by up to 1.05, so `parity/allowed_differences.json` allows up to 1.08.
 - **Theme icon data.** Two rows, one light and one dark, draw checkbox and radio icons through
   Int UI's hints. Jewel draws the same paths through its classic `Icon(key)`, which applies the
   same icon data, so the parity run compares them. The rendering test checks the light palette's

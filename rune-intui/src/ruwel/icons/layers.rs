@@ -1,8 +1,8 @@
-//! Layered icons: several layers stacked in one icon, and the `box`, `row`, `column`, `spacer` and
-//! nested `icon` layers of the new icon API. This is how the IntelliJ Platform's renderers at
-//! 263.7307.200 compose layers (`DefaultIconRenderer`, `LayoutIconLayerRenderer`,
-//! `NestedIconLayerRenderer` and `SpacerIconLayerRenderer` in `platform/icons-impl`), which Jewel's
-//! standalone `Icon` uses too.
+//! Layered icons: several layers stacked in one icon, and the `box`, `row`, `column`, `spacer`,
+//! nested `icon` and `shape` layers of the new icon API. This is how the IntelliJ Platform's
+//! renderers at 263.7307.200 compose layers (`DefaultIconRenderer`, `LayoutIconLayerRenderer`,
+//! `NestedIconLayerRenderer`, `SpacerIconLayerRenderer` and `ShapeIconLayerRenderer` in
+//! `platform/icons-impl`), which Jewel's standalone `Icon` uses too.
 //!
 //! An icon is measured in two passes, as in the platform:
 //!
@@ -18,8 +18,14 @@
 //!
 //! A layout or a nested icon passes its tint down to the images inside it, which can set their
 //! own (`DefaultRenderingContext.adjustTo`). Alpha is not passed down.
+//!
+//! A shape is a filled circle or rectangle in a colour of its own: no tint, alpha or scale
+//! modifier changes how it is painted, only where it sits. With a cutout margin it first clears
+//! the layers painted before it, a margin wider than itself, which is how a badge stands apart
+//! from the icon under it (`IconDesigner.badge`). The icon is painted in a layer of its own, so a
+//! cutout shows what is behind the icon, never a hole through it.
 
-use super::layout::{Horizontal, IconLayout, IconScale, IconUnit, Scaling, Vertical, round};
+use super::layout::{Horizontal, IconAlign, IconLayout, IconScale, IconUnit, Scaling, Vertical, round};
 use super::paint::Tint;
 
 /// One layer of an icon.
@@ -33,7 +39,37 @@ pub enum IconLayer {
     Layout { direction: Direction, children: Vec<IconLayer>, layout: IconLayout },
     /// `spacer(modifier)`: one point square, draws nothing.
     Spacer { layout: IconLayout },
+    /// `shape(color, shape, modifier)`: a filled circle or rectangle. `color` is straight-alpha
+    /// sRGB.
+    Shape { color: [u8; 4], shape: Shape, layout: IconLayout },
 }
+
+/// The shape of a shape layer (`Shape`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shape {
+    /// `circle(radius)`.
+    Circle { radius: IconUnit },
+    /// `rectangle(width, height)`.
+    Rectangle { width: IconUnit, height: IconUnit },
+}
+
+impl Shape {
+    /// `circle(radius)`.
+    pub fn circle(radius: IconUnit) -> Shape { Shape::Circle { radius } }
+    /// `rectangle(width, height)`.
+    pub fn rectangle(width: IconUnit, height: IconUnit) -> Shape { Shape::Rectangle { width, height } }
+
+    /// Its size before any modifier: twice the radius, or the rectangle's sides.
+    fn size(self) -> (IconUnit, IconUnit) {
+        match self {
+            Shape::Circle { radius } => { let d = twice(radius); (d, d) }
+            Shape::Rectangle { width, height } => (width, height),
+        }
+    }
+}
+
+/// `IconUnit.times(2)`.
+fn twice(u: IconUnit) -> IconUnit { match u { IconUnit::Dp(v) => IconUnit::Dp(v * 2.0), IconUnit::Px(v) => IconUnit::Px(v * 2) } }
 
 /// How a layout layer arranges its children (`LayoutIconLayer.LayoutDirection`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +88,19 @@ impl IconLayer {
     pub fn boxed(layout: IconLayout, children: Vec<IconLayer>) -> IconLayer { IconLayer::Layout { direction: Direction::Box, children, layout } }
     /// `spacer(modifier)`.
     pub fn spacer(layout: IconLayout) -> IconLayer { IconLayer::Spacer { layout } }
+    /// `shape(color, shape, modifier)`.
+    pub fn shape(color: [u8; 4], shape: Shape, layout: IconLayout) -> IconLayer { IconLayer::Shape { color, shape, layout } }
+    /// `badge(color, shape, align, cutout, modifier)`: a shape aligned in its slot, clearing a
+    /// margin of `cutout` around itself.
+    pub fn badge(color: [u8; 4], shape: Shape, align: IconAlign, cutout: IconUnit, layout: IconLayout) -> IconLayer {
+        IconLayer::shape(color, shape, layout.align(align).cutout(cutout))
+    }
+    /// `badge(color)` with the platform's defaults: a circle of radius 2.8 points at the top
+    /// right, clearing 1.2 points around it.
+    pub fn default_badge(color: [u8; 4]) -> IconLayer {
+        let top_right = IconAlign { vertical: Vertical::Top, horizontal: Horizontal::Right };
+        IconLayer::badge(color, Shape::circle(IconUnit::Dp(2.8)), top_right, IconUnit::Dp(1.2), IconLayout::new())
+    }
 }
 
 /// `CompoundSize`: a length in pixels and points, plus nested sizes that are added and a set of
@@ -177,16 +226,31 @@ impl Ctx {
 struct Node { lay: Lay, kind: Kind }
 
 #[derive(Clone, Debug)]
-enum Kind { Image(String), Spacer, Layout(Direction, Vec<Node>), Icon(Vec<Node>) }
+enum Kind { Image(String), Spacer, Layout(Direction, Vec<Node>), Icon(Vec<Node>), Shape([u8; 4], Shape) }
 
-/// One image of a laid-out icon: its file, its layout modifiers (with any tint passed down) and its
-/// box in device pixels, from the icon's top-left corner.
+/// What one painted layer puts down, in device pixels from the icon's top-left corner.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Drawn { pub path: String, pub layout: IconLayout, pub rect: [i32; 4] }
+pub enum Ink {
+    /// An icon file, drawn into the layer's box.
+    Image(String),
+    /// A filled circle, and the circle it first clears when it has a cutout margin.
+    Circle { color: [u8; 4], center: [i32; 2], radius: f32, clear: Option<f32> },
+    /// A filled rectangle (the layer's box), and the rectangle it first clears.
+    Rect { color: [u8; 4], clear: Option<[i32; 4]> },
+}
 
-/// A laid-out icon: its size in device pixels and its images, in painting order.
+impl Ink {
+    pub fn is_shape(&self) -> bool { !matches!(self, Ink::Image(_)) }
+}
+
+/// One painted layer of a laid-out icon: what it paints, its layout modifiers (with any tint
+/// passed down) and its box in device pixels, from the icon's top-left corner.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Composed { pub width: i32, pub height: i32, pub images: Vec<Drawn> }
+pub struct Drawn { pub ink: Ink, pub layout: IconLayout, pub rect: [i32; 4] }
+
+/// A laid-out icon: its size in device pixels and its painted layers, in painting order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Composed { pub width: i32, pub height: i32, pub drawn: Vec<Drawn> }
 
 fn build(layer: &IconLayer, inherited: Option<Tint>, size_of: &dyn Fn(&str) -> (f64, f64)) -> Node {
     match layer {
@@ -198,6 +262,10 @@ fn build(layer: &IconLayer, inherited: Option<Tint>, size_of: &dyn Fn(&str) -> (
         }
         IconLayer::Spacer { layout } =>
             Node { lay: Lay::new(layout, Compound::unit(IconUnit::Dp(1.0)), Compound::unit(IconUnit::Dp(1.0))), kind: Kind::Spacer },
+        IconLayer::Shape { color, shape, layout } => {
+            let (w, h) = shape.size();
+            Node { lay: Lay::new(layout, Compound::unit(w), Compound::unit(h)), kind: Kind::Shape(*color, *shape) }
+        }
         IconLayer::Layout { direction, children, layout } => {
             let children: Vec<Node> = children.iter().map(|c| build(c, layout.tint.or(inherited), size_of)).collect();
             let consumed: Vec<(Compound, Compound)> = children.iter().map(|c| c.lay.consumed_compound()).collect();
@@ -237,8 +305,9 @@ fn render_icon(layers: &[Node], c: &Ctx, out: &mut Vec<Drawn>) {
 
 fn render(node: &Node, c: &Ctx, out: &mut Vec<Drawn>) {
     match &node.kind {
-        Kind::Image(path) => out.push(Drawn { path: path.clone(), layout: node.lay.layout, rect: node.lay.placement(c).0 }),
+        Kind::Image(path) => out.push(Drawn { ink: Ink::Image(path.clone()), layout: node.lay.layout, rect: node.lay.placement(c).0 }),
         Kind::Spacer => {}
+        Kind::Shape(color, shape) => out.push(shape_ink(*color, *shape, &node.lay, c)),
         Kind::Icon(layers) => {
             let ([x, y, ..], scale) = node.lay.placement(c);
             render_icon(layers, &c.nested(Some(x), Some(y), None, None, scale), out);
@@ -262,6 +331,32 @@ fn render(node: &Node, c: &Ctx, out: &mut Vec<Drawn>) {
     }
 }
 
+/// `ShapeIconLayerRenderer.render`. The shape sits at its placement's corner but keeps its own
+/// size at the context's scaling: a scale modifier moves nothing but the space it takes. A circle
+/// is centred a rounded radius from the corner; its cutout widens the radius by the rounded margin
+/// (any margin but zero). A rectangle's cutout (a positive margin) grows it by the rounded margin
+/// on the left and top and by the rounded double margin in all.
+fn shape_ink(color: [u8; 4], shape: Shape, lay: &Lay, c: &Ctx) -> Drawn {
+    let s = c.scaling;
+    let ([x, y, ..], _) = lay.placement(c);
+    let margin = lay.layout.cutout.map_or(0.0, |u| u.fractional(s));
+    let (ink, rect) = match shape {
+        Shape::Circle { radius } => {
+            let r = radius.fractional(s);
+            let rr = round(r);
+            let clear = (margin != 0.0).then(|| r + round(margin) as f32);
+            (Ink::Circle { color, center: [x + rr, y + rr], radius: r, clear }, [x, y, 2 * rr, 2 * rr])
+        }
+        Shape::Rectangle { width, height } => {
+            let (w, h) = (width.pixels(s), height.pixels(s));
+            let (m, m2) = (round(margin), round(margin + margin));
+            let clear = (margin > 0.0).then_some([x - m, y - m, w + m2, h + m2]);
+            (Ink::Rect { color, clear }, [x, y, w, h])
+        }
+    };
+    Drawn { ink, layout: lay.layout, rect }
+}
+
 /// Lays out an icon made of `layers` on a display of `density`, with `icon_scale` passed to the
 /// whole icon (`Scaling.resolve`, then `DefaultIconRenderer.render`, as Jewel's `Icon` draws).
 /// `size_of` gives an image file's own size in points.
@@ -270,9 +365,9 @@ pub fn compose(layers: &[IconLayer], density: f32, icon_scale: Option<IconScale>
     let (ow, oh) = used(&nodes, Scaling { density, context: 1.0 });
     let f = icon_scale.map_or(1.0, |sc| sc.factor(density, ow, oh, 1.0));
     let root = Ctx { scaling: Scaling { density, context: f }, x: 0, y: 0, slot_width: None, slot_height: None };
-    let mut images = Vec::new();
-    render_icon(&nodes, &root, &mut images);
-    Composed { width: round(ow as f32 * f), height: round(oh as f32 * f), images }
+    let mut drawn = Vec::new();
+    render_icon(&nodes, &root, &mut drawn);
+    Composed { width: round(ow as f32 * f), height: round(oh as f32 * f), drawn }
 }
 
 #[cfg(test)]
@@ -284,7 +379,7 @@ mod tests {
     const B: &str = "b.svg";
     /// `a.svg` is 16 points square, `b.svg` 8.
     fn size_of(path: &str) -> (f64, f64) { if path == B { (8.0, 8.0) } else { (16.0, 16.0) } }
-    fn rects(c: &Composed) -> Vec<[i32; 4]> { c.images.iter().map(|d| d.rect).collect() }
+    fn rects(c: &Composed) -> Vec<[i32; 4]> { c.drawn.iter().map(|d| d.rect).collect() }
     fn img(path: &str) -> IconLayer { IconLayer::image(path, IconLayout::new()) }
     fn aligned(path: &str, vertical: Vertical, horizontal: Horizontal) -> IconLayer {
         IconLayer::image(path, IconLayout::new().align(super::super::IconAlign { vertical, horizontal }))
@@ -390,7 +485,45 @@ mod tests {
         let blue = Tint::hex("#3574F0", super::super::BlendMode::SrcIn).unwrap();
         let row = IconLayer::row(IconLayout::new().tint(red).alpha(0.5), vec![img(A), IconLayer::image(B, IconLayout::new().tint(blue))]);
         let c = compose(&[row], 1.0, None, &size_of);
-        assert_eq!(c.images.iter().map(|d| d.layout.tint).collect::<Vec<_>>(), [Some(red), Some(blue)]);
-        assert!(c.images.iter().all(|d| d.layout.alpha.is_none()), "alpha is not passed down");
+        assert_eq!(c.drawn.iter().map(|d| d.layout.tint).collect::<Vec<_>>(), [Some(red), Some(blue)]);
+        assert!(c.drawn.iter().all(|d| d.layout.alpha.is_none()), "alpha is not passed down");
+    }
+
+    const RED: [u8; 4] = [0xDB, 0x3B, 0x4B, 0xFF];
+
+    #[test]
+    fn a_badge_sits_top_right_and_clears_a_rounded_margin_around_itself() {
+        let c = compose(&[img(A), IconLayer::default_badge(RED)], 2.0, None, &size_of);
+        // 2.8 points of radius is 5.6 px: the shape takes 11 px, so Right moves it to 32 - 11.
+        // Its centre is a rounded 6 px from that corner; the 2.4 px cutout rounds to 2.
+        assert_eq!((c.width, c.height), (32, 32));
+        assert_eq!(c.drawn[1].ink, Ink::Circle { color: RED, center: [27, 6], radius: 5.6, clear: Some(7.6) });
+    }
+
+    #[test]
+    fn a_rectangle_clears_its_rounded_margin_on_each_side() {
+        let shape = |cutout: f64| IconLayer::shape(RED, Shape::rectangle(Dp(4.0), Dp(2.0)), IconLayout::new().margin(Dp(2.0), Dp(2.0), Dp(0.0), Dp(0.0)).cutout(Dp(cutout)));
+        // At 1.5x: 6 x 3 px at (3, 3). A 1.5 px margin rounds to 2 on the left and top, and the
+        // double margin, 3 px, is what the rectangle grows by in all.
+        let c = compose(&[img(A), shape(1.0)], 1.5, None, &size_of);
+        assert_eq!(c.drawn[1].ink, Ink::Rect { color: RED, clear: Some([1, 1, 9, 6]) });
+        assert_eq!(c.drawn[1].rect, [3, 3, 6, 3]);
+        // A rectangle clears only for a positive margin, a circle for any margin but zero.
+        assert_eq!(compose(&[shape(-1.0)], 1.0, None, &size_of).drawn[0].ink, Ink::Rect { color: RED, clear: None });
+        let circle = |cutout: f64| IconLayer::shape(RED, Shape::circle(Dp(3.0)), IconLayout::new().cutout(Dp(cutout)));
+        assert!(matches!(compose(&[circle(-1.0)], 1.0, None, &size_of).drawn[0].ink, Ink::Circle { clear: Some(2.0), .. }));
+        assert!(matches!(compose(&[circle(0.0)], 1.0, None, &size_of).drawn[0].ink, Ink::Circle { clear: None, .. }));
+    }
+
+    #[test]
+    fn a_shape_ignores_tint_and_scale_when_painted_but_takes_scaled_space() {
+        let red = Tint::hex("#3574F0", super::super::BlendMode::SrcIn).unwrap();
+        let scaled = IconLayout::new().scale(IconScale::Factor(2.0));
+        let row = IconLayer::row(IconLayout::new().tint(red), vec![IconLayer::shape(RED, Shape::rectangle(Dp(4.0), Dp(4.0)), scaled), img(B)]);
+        let c = compose(&[row], 1.0, None, &size_of);
+        // The shape takes 8 points of the row but paints 4; the row tint does not reach it.
+        assert_eq!((c.width, c.height), (16, 8));
+        assert_eq!((c.drawn[0].rect, c.drawn[0].layout.tint), ([0, 0, 4, 4], None));
+        assert_eq!(c.drawn[1].rect, [8, 0, 8, 8]);
     }
 }

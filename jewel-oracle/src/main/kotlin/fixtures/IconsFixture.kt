@@ -17,6 +17,11 @@ import com.intellij.platform.icons.design.px as ipx
 import com.intellij.platform.icons.modifiers.IconModifier
 import com.intellij.platform.icons.design.IconAlign
 import com.intellij.platform.icons.design.IconDesigner
+import com.intellij.platform.icons.design.badge
+import com.intellij.platform.icons.design.circle
+import com.intellij.platform.icons.design.rectangle
+import com.intellij.platform.icons.design.sRGB
+import com.intellij.platform.icons.modifiers.cutoutMargin
 import com.intellij.platform.icons.iconDescriptor
 import com.intellij.platform.icons.modifiers.align
 import com.intellij.platform.icons.modifiers.alpha
@@ -47,7 +52,7 @@ import androidx.compose.ui.graphics.Color
 object IconsFixture : Fixture {
     override val name = "icons"
     override val width = 264
-    override val height = 552
+    override val height = 664
 
     override val scenes = listOf(Scene("normal"))
 
@@ -253,6 +258,43 @@ object IconsFixture : Fixture {
         }, factor(1.5f)),
     )
 
+    /** The shape cells (#74), as the Rune fixture's shape_cells: (key suffix, layers, scale of the whole icon). */
+    private val shapes: List<Triple<String, IconDesigner.() -> Unit, IconScale?>> = listOf(
+        Triple("circle", { shape(sRGB("#DB3B4B"), circle(4.idp)) }, null),
+        Triple("rect", { shape(sRGB("#3574F0"), rectangle(10.idp, 6.idp), IconModifier.margin(1.idp)) }, null),
+        Triple("badge", {
+            image(SETTINGS, IconsFixture::class.java.classLoader)
+            badge(sRGB("#DB3B4B"))
+        }, null),
+        Triple("badge_rect", {
+            image(SETTINGS, IconsFixture::class.java.classLoader)
+            badge(sRGB("#3574F0B3"), rectangle(6.idp, 4.idp), IconAlign.BottomLeft, 1.idp)
+        }, null),
+        Triple("cutout", {
+            image(SETTINGS, IconsFixture::class.java.classLoader)
+            shape(sRGB("#208A3C"), circle(3.idp), IconModifier.align(IconAlign.Center).cutoutMargin(1.5.idp))
+        }, null),
+        Triple("scaled_badge", {
+            image(CLASS, IconsFixture::class.java.classLoader)
+            badge(sRGB("#E08855"))
+        }, factor(1.5f)),
+    )
+
+    @Composable
+    private fun Shapes(theme: String) {
+        Row(
+            Modifier.fillMaxWidth().height(56.dp).background(JewelTheme.globalColors.panelBackground).padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for ((cell, design, iconScale) in shapes) {
+                val key = "${theme}_shapes_$cell"
+                Box(Modifier.size(32.dp), contentAlignment = Alignment.TopStart) {
+                    Icon(contentDescription = key, modifier = Modifier.testTag(key), scale = iconScale) { design() }
+                }
+            }
+        }
+    }
+
     @Composable
     private fun Layered2() {
         Row(
@@ -297,6 +339,8 @@ object IconsFixture : Fixture {
             IntUiTheme(isDark = true) { Painted("dark") }
             IntUiTheme(isDark = false) { Layered() }
             IntUiTheme(isDark = false) { Layered2() }
+            IntUiTheme(isDark = false) { Shapes("light") }
+            IntUiTheme(isDark = true) { Shapes("dark") }
         }
     }
 

@@ -91,6 +91,9 @@ pub struct IconLayout {
     pub alpha: Option<f32>,
     /// `colorFilter(ColorFilter.tint(color, blendMode))`.
     pub tint: Option<super::paint::Tint>,
+    /// `cutoutMargin(size)`: a shape layer first clears the layers below it this far around
+    /// itself (see `icons::layers`). The platform ignores it on images, and so does Ruwel.
+    pub cutout: Option<IconUnit>,
 }
 
 /// Where an icon is drawn, in device pixels: the size of the whole icon, and the image's box in it.
@@ -111,6 +114,8 @@ impl IconLayout {
     pub fn alpha(mut self, alpha: f32) -> IconLayout { self.alpha = Some(alpha); self }
     /// `colorFilter(ColorFilter.tint(color, blendMode))`.
     pub fn tint(mut self, tint: super::paint::Tint) -> IconLayout { self.tint = Some(tint); self }
+    /// `cutoutMargin(size)`.
+    pub fn cutout(mut self, size: IconUnit) -> IconLayout { self.cutout = Some(size); self }
     /// Whether the icon's pixels are painted (tinted or faded) before drawing.
     pub fn painted(&self) -> bool { self.tint.is_some() || self.alpha.is_some_and(|a| a != 1.0) }
 
@@ -121,7 +126,7 @@ impl IconLayout {
     /// `icons::layers::compose` lays out any icon.
     pub fn place(&self, w: f64, h: f64, density: f32, icon_scale: Option<IconScale>) -> Placed {
         let c = super::layers::compose(&[super::layers::IconLayer::image("", *self)], density, icon_scale, &|_| (w, h));
-        Placed { width: c.width, height: c.height, image: c.images[0].rect }
+        Placed { width: c.width, height: c.height, image: c.drawn[0].rect }
     }
 }
 

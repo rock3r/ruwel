@@ -15,14 +15,14 @@
 //!
 //! Two more rows, light and dark, draw `settings.svg` through one SVG patcher each (see `PATCHED`).
 //! Then checkbox and radio icons through Int UI's theme icon data (see `THEMED`), layout modifiers
-//! (`laid_out`), paint modifiers (`painted_cells`) and layered icons (`layered_cells`,
-//! `layered_cells_2`).
+//! (`laid_out`), paint modifiers (`painted_cells`), layered icons (`layered_cells`,
+//! `layered_cells_2`) and shapes and badges, light and dark (`shape_cells`).
 
 use super::Spec;
 use rune::{Cx, El, col, el, row};
 use ruwel::icons::theme_data::INT_UI_LIGHT;
 use ruwel::theme::palette;
-use ruwel::{BlendMode, HasIx, Horizontal, Tint, IconAlign, IconHints, IconLayer, IconLayout, IconScale, IconUnit, Vertical, Icons, Ix, SvgPatcher, Theme, ThemeIconData};
+use ruwel::{BlendMode, HasIx, Horizontal, Tint, IconAlign, IconHints, IconLayer, IconLayout, IconShape, IconScale, IconUnit, Vertical, Icons, Ix, SvgPatcher, Theme, ThemeIconData};
 use serde_json::{Map, Value};
 use std::sync::Arc;
 
@@ -287,6 +287,46 @@ pub fn layered_cells_2() -> Vec<(&'static str, Vec<IconLayer>, Option<IconScale>
     ]
 }
 
+/// The shape cells (#74): shapes alone, badges and a cutout over an icon, and a badge under a
+/// scale for the whole icon. Each cell is (key suffix, layers, scale of the whole icon). The
+/// colours are the shape's own, in both themes; the icons under them follow the theme.
+pub fn shape_cells() -> Vec<(&'static str, Vec<IconLayer>, Option<IconScale>)> {
+    use IconUnit::Dp;
+    const RED: [u8; 4] = [0xDB, 0x3B, 0x4B, 0xFF];
+    const BLUE: [u8; 4] = [0x35, 0x74, 0xF0, 0xFF];
+    const GREEN: [u8; 4] = [0x20, 0x8A, 0x3C, 0xFF];
+    const ORANGE: [u8; 4] = [0xE0, 0x88, 0x55, 0xFF];
+    let plain = IconLayout::new;
+    let at = |vertical, horizontal| IconAlign { vertical, horizontal };
+    vec![
+        // A circle alone: the icon is 8 pt, the circle's diameter.
+        ("circle", vec![IconLayer::shape(RED, IconShape::circle(Dp(4.0)), plain())], None),
+        // A rectangle alone, at its margins.
+        ("rect", vec![IconLayer::shape(BLUE, IconShape::rectangle(Dp(10.0), Dp(6.0)), IconLayout::new().margin(Dp(1.0), Dp(1.0), Dp(1.0), Dp(1.0)))], None),
+        // The platform's default badge: a 2.8 pt circle at the top right, clearing 1.2 pt of the gear.
+        ("badge", vec![IconLayer::image(SETTINGS, plain()), IconLayer::default_badge(RED)], None),
+        // A translucent rectangle badge at the bottom left: the cutout clears the gear, and the
+        // panel shows through the badge.
+        ("badge_rect", vec![IconLayer::image(SETTINGS, plain()), IconLayer::badge([0x35, 0x74, 0xF0, 0xB3], IconShape::rectangle(Dp(6.0), Dp(4.0)),
+            at(Vertical::Bottom, Horizontal::Left), Dp(1.0), plain())], None),
+        // A circle centred over the gear with a fractional cutout.
+        ("cutout", vec![IconLayer::image(SETTINGS, plain()), IconLayer::shape(GREEN, IconShape::circle(Dp(3.0)),
+            IconLayout::new().align(at(Vertical::Center, Horizontal::Center)).cutout(Dp(1.5)))], None),
+        // A default badge on class.svg, the whole icon scaled by 1.5: radius and cutout scale too.
+        ("scaled_badge", vec![IconLayer::image(CLASS, plain()), IconLayer::default_badge(ORANGE)], Some(IconScale::Factor(1.5))),
+    ]
+}
+
+fn shape_row(s: &State, dark: bool, scale: f32) -> El {
+    let theme = if dark { "dark" } else { "light" };
+    let t = if dark { Theme::dark() } else { Theme::light() };
+    row().h(56.0).w_full().fill(t.global_colors.panel_background).padding(12.0).gap(8.0).children(shape_cells().into_iter().map(|(cell, layers, icon_scale)| {
+        let key: &'static str = Box::leak(format!("{theme}_shapes_{cell}").into_boxed_str());
+        let icon = s.icons.icon_layered(&layers, dark, icon_scale, scale);
+        el().size(32.0, 32.0).child(icon.key(key).role("image").label(key))
+    }))
+}
+
 fn layered_row(s: &State, scale: f32) -> El {
     let t = Theme::light();
     row().h(56.0).w_full().fill(t.global_colors.panel_background).padding(12.0).gap(8.0).children(layered_cells().into_iter().map(|(cell, layers)| {
@@ -316,11 +356,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(layout_row(s, scale))
         .child(paint_row(s, false, scale)).child(paint_row(s, true, scale))
         .child(layered_row(s, scale)).child(layered_row_2(s, scale))
+        .child(shape_row(s, false, scale)).child(shape_row(s, true, scale))
 }
 
 impl Spec for State {
     const NAME: &'static str = "icons";
-    const SIZE: (f32, f32) = (264.0, 552.0);
+    const SIZE: (f32, f32) = (264.0, 664.0);
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[
         ("normal", |_| {}),
         ("reference", |s| s.reference = true),

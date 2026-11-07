@@ -8,7 +8,7 @@ use rune::{App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, Tex
 
 pub mod icons;
 
-const SECTIONS: [&str; 11] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers"];
+const SECTIONS: [&str; 12] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -85,12 +85,13 @@ fn demo(s: &App, t: &Theme, scale: f32) -> El {
         7 => body.child(icons::theme_page(s.icons.as_ref(), t, scale)),
         8 => body.child(icons::layout_page(s.icons.as_ref(), t, scale)),
         9 => body.child(icons::paint_page(s.icons.as_ref(), t, scale)),
-        _ => body.child(icons::layers_page(s.icons.as_ref(), t, scale)),
+        10 => body.child(icons::layers_page(s.icons.as_ref(), t, scale)),
+        _ => body.child(icons::shapes_page(s.icons.as_ref(), t, scale)),
     }
 }
 
 fn nav_item(s: &App, t: &Theme, i: usize) -> El {
-    let key = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10"][i];
+    let key = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11"][i];
     let selected = s.section == i;
     let hovered = s.ix.hovered == Some(key);
     // Jewel's list selection: blue 11 (light) / blue 2 (dark); hover: gray 12 / gray 3.
@@ -204,6 +205,7 @@ pub fn run() {
             ("icon-layout", |s| s.section = 8), ("icon-layout-dark", |s| { s.section = 8; s.mode = Mode::Dark }),
             ("icon-paint", |s| s.section = 9), ("icon-paint-dark", |s| { s.section = 9; s.mode = Mode::Dark }),
             ("icon-layers", |s| s.section = 10), ("icon-layers-dark", |s| { s.section = 10; s.mode = Mode::Dark }),
+            ("icon-shapes", |s| s.section = 11), ("icon-shapes-dark", |s| { s.section = 11; s.mode = Mode::Dark }),
         ],
         setup: Some(|s, waker| s.icons = Some(Icons::new(waker))),
         ..AppSpec::new("Ruwel showcase", (720.0, 420.0), App::default, view)
