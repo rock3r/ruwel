@@ -1,0 +1,155 @@
+@file:OptIn(ExperimentalTestApi::class)
+
+package ring
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.*
+import fixtures.ButtonsFixture
+import fixtures.ControlState
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.*
+import oracle.SCALE
+import oracle.repoRoot
+import oracle.runComposeTest
+import androidx.compose.foundation.interaction.HoverInteraction
+import androidx.compose.foundation.interaction.PressInteraction
+
+class StateCheckTest {
+    private val controls = mapOf(
+        "ok" to Control(16f, 16f, 60f, 24f, disabled = false),
+        "cancel" to Control(84f, 16f, 70f, 24f, disabled = false),
+        "ok_disabled" to Control(16f, 52f, 60f, 24f, disabled = true),
+    )
+    private val tracked = controls.keys
+
+    private fun state(hovered: Boolean = false, pressed: Boolean = false) = ControlState().apply {
+        if (hovered) record(HoverInteraction.Enter())
+        if (pressed) record(PressInteraction.Press(Offset.Zero))
+    }
+
+    private fun idle() = tracked.associateWith { state() }
+
+    @Test
+    fun aHoverStepFailsWhenJewelDoesNotShowTheControlHovered() {
+        // The step moves to ok's centre, but the pointer really stayed outside: nothing is hovered.
+        val expected = expectedState("move", controls.getValue("ok").centre, false, controls, tracked, false, null)
+        val wrong = stateMismatches(expected, idle())
+        assertEquals(1, wrong.size, wrong.toString())
+        assertTrue(wrong[0].startsWith("ok should be hovered"), wrong[0])
+    }
+
+    @Test
+    fun aHoverStepPassesWhenJewelShowsTheControlHovered() {
+        val expected = expectedState("move", controls.getValue("ok").centre, false, controls, tracked, false, null)
+        assertEquals(emptyList(), stateMismatches(expected, idle() + ("ok" to state(hovered = true))))
+    }
+
+    @Test
+    fun aStrayHoverOrPressFails() {
+        val outside = expectedState("up", 2 to 2, false, controls, tracked, false, null)
+        assertTrue(stateMismatches(outside, idle() + ("cancel" to state(hovered = true))).single().startsWith("cancel should not be hovered"))
+        assertTrue(stateMismatches(outside, idle() + ("ok" to state(pressed = true))).single().startsWith("ok should not be pressed"))
+    }
+
+    @Test
+    fun aDownStepExpectsThePressAndADisabledControlExpectsNothing() {
+        val down = expectedState("down", controls.getValue("ok").centre, true, controls, tracked, false, null)
+        assertEquals(setOf("ok"), down.pressed)
+        assertTrue(stateMismatches(down, idle() + ("ok" to state(hovered = true))).single().startsWith("ok should be pressed"))
+        val disabled = expectedState("down", controls.getValue("ok_disabled").centre, true, controls, tracked, false, null)
+        assertEquals(emptySet(), disabled.hovered)
+        assertEquals(emptySet(), disabled.pressed)
+    }
+
+    @Test
+    fun aHeldButtonLeavesThePressUnchecked() {
+        val drag = expectedState("move", 2 to 2, true, controls, tracked, false, null)
+        assertEquals(null, drag.pressed)
+        assertEquals(emptyList(), stateMismatches(drag, idle() + ("ok" to state(pressed = true))))
+    }
+
+    @Test
+    fun focusIsCheckedOnlyWhenKnown() {
+        val focused = ControlState().apply { record(androidx.compose.foundation.interaction.FocusInteraction.Focus()) }
+        val unknown = expectedState("move", 2 to 2, false, controls, tracked, false, null)
+        assertEquals(emptyList(), stateMismatches(unknown, idle() + ("ok" to focused)))
+        val none = expectedState("move", 2 to 2, false, controls, tracked, true, null)
+        assertTrue(stateMismatches(none, idle() + ("ok" to focused)).single().startsWith("ok should not be focused"))
+        val ok = expectedState("move", 2 to 2, false, controls, tracked, true, "ok")
+        assertEquals(emptyList(), stateMismatches(ok, idle() + ("ok" to focused)))
+    }
+
+    /**
+     * Real Jewel, headless: every step of every buttons scenario and every forced-state scene,
+     * driven as the on-screen oracle drives it, leaves the controls in the state the check expects.
+     * Then the same hover step, with the pointer left outside the control, fails the check.
+     */
+    @Test
+    fun realJewelButtonsReachTheStatesTheStepsIntend() {
+        val fixture = ButtonsFixture
+        val scenarios = File(repoRoot(), "scenarios/buttons").listFiles { f -> f.extension == "json" }!!.sortedBy { it.name }
+            .map { Json.parseToJsonElement(it.readText()).jsonObject["steps"]!!.jsonArray.map { s -> s.jsonObject } }
+        val scenes = fixture.scenes.map { scene ->
+            val op = if (scene.press) "down" else "move"
+            listOf(buildJsonObject {
+                put("op", op)
+                scene.key?.let { put("key", it) } ?: putJsonArray("at") { add(2); add(2) }
+            }) to scene.key?.takeIf { scene.press }
+        }
+        val runs = scenarios.map { it to null as String? } + scenes
+        for ((index, run) in runs.withIndex()) {
+            val (steps, sceneFocus) = run
+            runComposeTest(fixture) {
+                fixture.reset()
+                setContent { fixture.Content() }
+                waitForIdle()
+                val controls = fixture.states.snapshot().keys.associateWith { k ->
+                    val b = onNodeWithTag(k).fetchSemanticsNode()
+                    Control(b.boundsInRoot.left / SCALE, b.boundsInRoot.top / SCALE, b.boundsInRoot.width / SCALE,
+                        b.boundsInRoot.height / SCALE, b.config.contains(SemanticsProperties.Disabled))
+                }
+                var pointer: Pair<Int, Int>? = null
+                var held = false
+                for ((i, step) in steps.withIndex()) {
+                    val op = step["op"]!!.jsonPrimitive.content
+                    if (op != "key") {
+                        pointer = step["key"]?.jsonPrimitive?.content?.let { controls.getValue(it).centre }
+                            ?: step["at"]!!.jsonArray.let { it[0].jsonPrimitive.int to it[1].jsonPrimitive.int }
+                        val p = Offset(pointer.first * SCALE, pointer.second * SCALE)
+                        onRoot().performMouseInput {
+                            moveTo(p)
+                            when (op) { "down" -> press(); "up" -> release(); "click" -> { press(); release() } }
+                        }
+                        held = when (op) { "down" -> true; "up", "click" -> false; else -> held }
+                    } else {
+                        val key = when (step["name"]!!.jsonPrimitive.content) {
+                            "Tab" -> androidx.compose.ui.input.key.Key.Tab
+                            "Space" -> androidx.compose.ui.input.key.Key.Spacebar
+                            else -> androidx.compose.ui.input.key.Key.Enter
+                        }
+                        onRoot().performKeyInput { pressKey(key) }
+                    }
+                    mainClock.advanceTimeBy(500)
+                    waitForIdle()
+                    // The headless oracle's own focus observation, as the on-screen oracle reads it.
+                    val focus = if (index < scenarios.size) onAllNodes(isFocused()).fetchSemanticsNodes()
+                        .firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.TestTag) } else sceneFocus
+                    val expected = expectedState(op, pointer, held, controls, controls.keys, true, focus)
+                    assertEquals(emptyList(), stateMismatches(expected, fixture.states.snapshot()), "run $index step ${i + 1}: $step")
+                }
+                // The done condition of issue #23: a step that means to hover ok, while the pointer
+                // is really outside it, fails the check.
+                onRoot().performMouseInput { moveTo(Offset(2 * SCALE, 2 * SCALE)) }
+                mainClock.advanceTimeBy(500)
+                waitForIdle()
+                val wantHover = expectedState("move", controls.getValue("ok").centre, held, controls, controls.keys, false, null)
+                assertTrue(stateMismatches(wantHover, fixture.states.snapshot()).any { it.startsWith("ok should be hovered") })
+            }
+        }
+    }
+}

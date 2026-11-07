@@ -40,7 +40,7 @@ therefore leaves no record, and `--skip-jewel` refuses to reuse its outputs.
 | `time` | when the run finished, in UTC |
 | `fixtures` | the fixtures the run wrote |
 | `scenario_root` | the scenario directory the run read |
-| `consumed` | other oracle outputs the run read, with their sha256: for the on-screen oracle, the headless `normal.tree.json` files it takes control positions from |
+| `consumed` | other oracle outputs the run read, with their sha256: for the on-screen oracle, the headless `normal.tree.json` files it takes control positions from, and the `steps_*.json` files it takes the expected focus from |
 | `outputs` | files the run wrote that the check pins, with their sha256: for the styling dump, its `styling_*.json` files |
 | `versions` | Jewel, Compose (`ui-desktop`), Skiko and the Kotlin standard library, read from the jars on the oracle's classpath |
 | `git` | the repository commit, and `dirty`: whether the oracle sources or scenarios had uncommitted changes |
@@ -107,8 +107,9 @@ Two more cases fail the check:
   `scenarios/` names. If that directory differs from the repository's `scenarios/`, the check lists
   the files that differ.
 - **Changed semantics trees.** The on-screen oracle clicks and hovers at control positions from
-  `out/jewel/<fixture>/normal.tree.json`. Its record hashes those trees, and the check fails if a
-  later headless run changed them. The on-screen oracle also refuses to start when the headless
+  `out/jewel/<fixture>/normal.tree.json`, and checks focus against the headless
+  `steps_*.json` observations. Its record hashes those files, and the check fails if a later
+  headless run changed them. The on-screen oracle also refuses to start when the headless
   outputs are missing or were made from other oracle sources or scenarios.
 - **A stale styling dump.** `dumpStyling` is a separate task, so rerunning only the headless oracle
   would leave old `styling_*.json` files beside a current record. The styling dump has its own

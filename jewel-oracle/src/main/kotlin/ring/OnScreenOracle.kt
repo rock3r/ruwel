@@ -3,6 +3,8 @@
 // captures every `snap` step from the screen. Input is synthetic AWT events dispatched into the
 // window, as Spectre's SyntheticRobotAdapter does, so the user's mouse and keyboard are never
 // touched. Element centres come from Jewel's own semantics tree (<jewel out>/<fixture>/normal.tree.json).
+// Before each capture it checks that the fixture's tracked controls are hovered, pressed and focused
+// as the step intends (StateCheck.kt), and fails with "bad golden" when they are not.
 // Usage: onScreenOracle <out> <scenarios> <jewel out>. Writes <out>/<fixture>/<snap>.png.
 package ring
 
@@ -39,6 +41,9 @@ import oracle.writeProvenance
 
 private class Synthetic(private val root: java.awt.Container) {
     var x = 0; var y = 0
+    /** Where the pointer is after the last pointer event, or null before the first one. */
+    var pointer: Pair<Int, Int>? = null; private set
+    val held get() = grab != null
     private var grab: Component? = null
     private var pressAt: Pair<Int, Int>? = null
     private fun target(px: Int, py: Int) = SwingUtilities.getDeepestComponentAt(root, px, py) ?: root
@@ -47,7 +52,7 @@ private class Synthetic(private val root: java.awt.Container) {
         c.dispatchEvent(MouseEvent(c, id, System.currentTimeMillis(), mods, p.x, p.y, clicks, false, button))
     }
     fun move(px: Int, py: Int) {
-        x = px; y = py
+        x = px; y = py; pointer = px to py
         val g = grab
         if (g != null) send(g, MouseEvent.MOUSE_DRAGGED, px, py, InputEvent.BUTTON1_DOWN_MASK, MouseEvent.NOBUTTON)
         else send(target(px, py), MouseEvent.MOUSE_MOVED, px, py, 0, MouseEvent.NOBUTTON)
@@ -76,12 +81,12 @@ private class Synthetic(private val root: java.awt.Container) {
     }
 }
 
-private fun centres(tree: JsonObject, into: MutableMap<String, Pair<Int, Int>> = mutableMapOf()): Map<String, Pair<Int, Int>> {
+private fun controls(tree: JsonObject, into: MutableMap<String, Control> = mutableMapOf()): Map<String, Control> {
     tree["key"]?.jsonPrimitive?.contentOrNull?.let { k ->
         val b = tree["bounds"]!!.jsonArray.map { it.jsonPrimitive.float }
-        into[k] = (b[0] + b[2] / 2).toInt() to (b[1] + b[3] / 2).toInt()
+        into[k] = Control(b[0], b[1], b[2], b[3], tree["disabled"]?.jsonPrimitive?.boolean == true)
     }
-    tree["children"]?.jsonArray?.forEach { centres(it.jsonObject, into) }
+    tree["children"]?.jsonArray?.forEach { controls(it.jsonObject, into) }
     return into
 }
 
@@ -101,8 +106,11 @@ private fun rendererOf(window: androidx.compose.ui.awt.ComposeWindow): JsonObjec
     }
 }
 
-/** One window: a scenario (or a forced-state scene as a one-step scenario) of one fixture. */
-private class Run(val fixture: Fixture, val keys: Map<String, Pair<Int, Int>>, val scenario: JsonObject)
+/**
+ * One window: a scenario (or a forced-state scene as a one-step scenario) of one fixture. [focus]
+ * holds, for each step, whether the expected focus is known and which key it is (null: none).
+ */
+private class Run(val fixture: Fixture, val controls: Map<String, Control>, val scenario: JsonObject, val focus: List<Pair<Boolean, String?>>)
 
 fun main(args: Array<String>) {
     val outRoot = File(args[0])
@@ -110,20 +118,30 @@ fun main(args: Array<String>) {
     val jewelOut = File(args[2])
     requireCurrentHeadlessRun(jewelOut, scenarioRoot)
     // The semantics trees the control positions come from, recorded so the check sees later changes.
-    val consumed = oracle.consumedFiles(outRoot, FIXTURES.map { File(jewelOut, "${it.name}/normal.tree.json") })
+    // The headless observations that the state check takes the expected focus from.
+    val observations = mutableListOf<File>()
     val scenarios = FIXTURES.flatMap { fixture ->
-        val keys = centres(Json.parseToJsonElement(File(jewelOut, "${fixture.name}/normal.tree.json").readText()).jsonObject)
+        val controls = controls(Json.parseToJsonElement(File(jewelOut, "${fixture.name}/normal.tree.json").readText()).jsonObject)
         File(outRoot, fixture.name).mkdirs()
-        (scenarioFiles(scenarioRoot, fixture)
+        scenarioFiles(scenarioRoot, fixture)
             .map { Json.parseToJsonElement(it.readText()).jsonObject }
-            .filter { sc -> sc["steps"]!!.jsonArray.any { it.jsonObject.containsKey("snap") } } +
+            .filter { sc -> sc["steps"]!!.jsonArray.any { it.jsonObject.containsKey("snap") } }
+            .map { sc ->
+                // The headless run's focus after each step: both runs are Jewel, so they must agree.
+                val f = File(jewelOut, "${fixture.name}/steps_${sc["name"]!!.jsonPrimitive.content}.json").also { observations += it }
+                val focus = Json.parseToJsonElement(f.readText()).jsonArray.map { true to it.jsonObject["focused"]?.jsonPrimitive?.contentOrNull }
+                Run(fixture, controls, sc, focus)
+            } +
             // Goldens for the forced-state scenes, each from a fresh window driven the same way.
-            // A scene with no key parks the pointer at (2, 2), outside every control.
+            // A scene with no key parks the pointer at (2, 2), outside every control. A Jewel press
+            // also focuses, so a pressed scene expects its control focused, and any other scene none.
             fixture.scenes.map { scene ->
                 val step = scene.key?.let { k -> """"op":"${if (scene.press) "down" else "move"}","key":"$k"""" } ?: """"op":"move","at":[2,2]"""
-                Json.parseToJsonElement("""{"steps":[{$step,"snap":"${scene.name}"}]}""").jsonObject
-            }).map { Run(fixture, keys, it) }
+                Run(fixture, controls, Json.parseToJsonElement("""{"steps":[{$step,"snap":"${scene.name}"}]}""").jsonObject,
+                    listOf(true to scene.key?.takeIf { scene.press }))
+            }
     }
+    val consumed = oracle.consumedFiles(outRoot, FIXTURES.map { File(jewelOut, "${it.name}/normal.tree.json") } + observations)
     // Written when the last window closes, so a capture that fails part way leaves no record.
     File(outRoot, "provenance.json").delete()
     var renderer: JsonObject? = null
@@ -153,9 +171,9 @@ fun main(args: Array<String>) {
                 LaunchedEffect(Unit) {
                     delay(800)
                     val input = Synthetic(window.contentPane)
-                    for (el in run.scenario["steps"]!!.jsonArray) {
+                    for ((i, el) in run.scenario["steps"]!!.jsonArray.withIndex()) {
                         val step = el.jsonObject
-                        val (px, py) = step["key"]?.jsonPrimitive?.content?.let { run.keys.getValue(it) }
+                        val (px, py) = step["key"]?.jsonPrimitive?.content?.let { run.controls.getValue(it).centre }
                             ?: step["at"]?.jsonArray?.let { it[0].jsonPrimitive.int to it[1].jsonPrimitive.int } ?: (input.x to input.y)
                         when (step["op"]!!.jsonPrimitive.content) {
                             "move" -> input.move(px, py)
@@ -170,6 +188,17 @@ fun main(args: Array<String>) {
                         }
                         delay(500)
                         step["snap"]?.jsonPrimitive?.content?.let { snap ->
+                            // The golden must show the state the step intends, as Jewel really holds it.
+                            run.fixture.states?.snapshot()?.takeIf { it.isNotEmpty() }?.let { actual ->
+                                val (focusKnown, focus) = run.focus.getOrElse(i) { false to null }
+                                val expected = expectedState(step["op"]!!.jsonPrimitive.content, input.pointer, input.held,
+                                    run.controls, actual.keys, focusKnown, focus)
+                                val wrong = stateMismatches(expected, actual)
+                                if (wrong.isNotEmpty()) {
+                                    System.err.println("bad golden $snap: Jewel is not in the state the step intends: ${wrong.joinToString("; ")}")
+                                    kotlin.system.exitProcess(2)
+                                }
+                            }
                             val img = withContext(Dispatchers.IO) {
                                 val p = window.contentPane.locationOnScreen
                                 Robot().createMultiResolutionScreenCapture(Rectangle(p.x, p.y, w, h))

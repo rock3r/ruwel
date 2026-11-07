@@ -27,6 +27,8 @@ object ButtonsFixture : Fixture {
         Scene("cancel_pressed", "cancel", press = true),
     )
 
+    override val states = ControlStates()
+
     var clicksOk = 0
     var clicksCancel = 0
 
@@ -36,12 +38,12 @@ object ButtonsFixture : Fixture {
             Column(Modifier.fillMaxSize().background(Color.White).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DefaultButton({ clicksOk++ }, Modifier.testTag("ok")) { Text("OK") }
-                    OutlinedButton({ clicksCancel++ }, Modifier.testTag("cancel")) { Text("Cancel") }
+                    DefaultButton({ clicksOk++ }, Modifier.testTag("ok"), interactionSource = states.source("ok")) { Text("OK") }
+                    OutlinedButton({ clicksCancel++ }, Modifier.testTag("cancel"), interactionSource = states.source("cancel")) { Text("Cancel") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DefaultButton({}, Modifier.testTag("ok_disabled"), enabled = false) { Text("OK") }
-                    OutlinedButton({}, Modifier.testTag("cancel_disabled"), enabled = false) { Text("Cancel") }
+                    DefaultButton({}, Modifier.testTag("ok_disabled"), enabled = false, interactionSource = states.source("ok_disabled")) { Text("OK") }
+                    OutlinedButton({}, Modifier.testTag("cancel_disabled"), enabled = false, interactionSource = states.source("cancel_disabled")) { Text("Cancel") }
                 }
             }
         }

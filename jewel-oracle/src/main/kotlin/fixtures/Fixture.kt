@@ -25,6 +25,12 @@ interface Fixture {
 
     /** Fixture-specific fields of a scenario observation (the runner adds "focused"). */
     fun observe(into: JsonObjectBuilder)
+
+    /**
+     * The controls whose hover, press and focus the on-screen oracle checks before each capture.
+     * A fixture with interactive controls passes `states.source(key)` as their interactionSource.
+     */
+    val states: ControlStates? get() = null
 }
 
 /**

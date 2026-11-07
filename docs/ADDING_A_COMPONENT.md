@@ -28,6 +28,9 @@ Add `jewel-oracle/src/main/kotlin/fixtures/<Name>Fixture.kt` with an `object` th
   key with `Modifier.testTag("<key>")`.
 - `reset()` and `observe()`: the counters that scenarios check, such as clicks. The runner adds
   `focused` itself.
+- `states`: give the fixture `override val states = ControlStates()`, and pass
+  `interactionSource = states.source("<key>")` to every interactive control. The on-screen oracle
+  reads these states before each capture (see "The state check" below).
 
 Then add one line to `Registry.kt`:
 
@@ -37,6 +40,29 @@ val FIXTURES: List<Fixture> = listOf(
     CheckboxesFixture,   // new
 )
 ```
+
+### The state check
+
+The on-screen oracle checks that Jewel really reached the state that a step intends before it
+captures the step. A capture of the wrong state would be a wrong golden, so the check fails the
+capture with `bad golden <frame>` and says which control is in the wrong state.
+
+Each tracked control records its hover, press and focus from the interactions that Jewel emits.
+The oracle reduces them as Jewel's `ButtonState` does. The code is in
+`jewel-oracle/src/main/kotlin/fixtures/ControlStates.kt` and `ring/StateCheck.kt`.
+
+| State | What the step intends |
+| --- | --- |
+| Hovered | The enabled controls under the pointer. A step at a `key` puts the pointer on the centre of that control, so the control must be hovered. A step at a point outside every control leaves no control hovered. |
+| Pressed | After `down`, the enabled controls under the pointer. After `up` and `click`, none. After `move` or `key` with no button held, none. While the button is still held, the oracle does not check the press. |
+| Focused | For a scenario step, the control that the headless oracle saw focused after the same step (`steps_<scenario>.json`). For a forced-state scene, the pressed control, because a Jewel press also focuses; for any other scene, none. |
+
+For example, a step `{"op": "move", "key": "ok", "snap": "real_ok_hover"}` fails the capture if
+the pointer did not land on `ok`, because Jewel then does not show `ok` as hovered. The tests are
+in `jewel-oracle/src/test/kotlin/ring/StateCheckTest.kt`. One of them plays every buttons scenario
+and scene against real Jewel, headless.
+
+A fixture without `states`, such as the icons fixture, has no interactive controls and is not checked.
 
 ## 2. The Rune fixture
 
