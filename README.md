@@ -10,7 +10,7 @@ Jewel is always the oracle. The harness compares Rune with Jewel in three ways:
 | --- | --- | --- |
 | Tree: role, name, disabled, bounds (±0.5 pt) | Compose semantics | Rune's AccessKit tree (`--tree`) |
 | Behaviour: clicks and focus after every step of a shared scenario | Compose test input | Rune `Runtime` (pointer, Tab, keys) |
-| Pixels: per control, chrome strict and text budgeted | A real Jewel window on screen, captured twice | Rune headless `--snap`, driven by the same scenario |
+| Pixels: per control, chrome strict, text budgeted, text colour strict | A real Jewel window on screen, captured twice | Rune headless `--snap`, driven by the same scenario |
 
 ## Showcase
 
@@ -102,6 +102,30 @@ Results go to `out/`, one directory per fixture under `out/jewel`, `out/jewel_sc
 `report.json` holds every check and the provenance of both sides, and `diff_*.png` are per-state
 heatmaps. Each of `out/jewel`, `out/jewel_screen` and `out/rune` has a `provenance.json`.
 
+## How pixels are judged
+
+The comparator judges each keyed control in each scene by the metrics below. All of them are in
+`out/report.json`, and the budgets are in `rune-intui/src/bin/parity.rs`.
+
+| Metric | Pixels | Passes when |
+| --- | --- | --- |
+| `chrome_ratio` | The control's box outside the label and the glyph: fill, border, focus ring | At most 2% of the pixels differ by more than 3 in a colour channel. |
+| `text_mean_delta` | The label box | The mean channel difference is at most 12. Text rasterizers differ, so this budget is loose. |
+| `text_ink_delta` | The ink of the label: the 10% of label pixels furthest from the label's background | The median ink colour on the two sides differs by at most 4 in each channel. |
+| `glyph_mean_delta` | The checkbox or radio glyph cell | The mean channel difference is at most 1. |
+| `image_mean_delta` | An icon's box | The mean channel difference is at most 1. |
+
+`text_ink_delta` exists because the text mean cannot see a wrong text colour. The label box is
+mostly background, so a label drawn in gray 7 instead of gray 8 moves the text mean only from about
+2.6 to 6.5, under its budget of 12. The ink check takes, on each side, the label pixels that differ
+most from the background (the most common colour in the label box). It compares the median colour of
+those pixels, so anti-aliased edges do not change it. The report also shows both ink colours, as
+`text_ink_jewel` and `text_ink_rune`.
+
+The tolerance of 4 was calibrated on this Mac (Apple M1 Max, 2x on-screen goldens). On correct
+renders, every text control of every current fixture measures 0: 264 controls in 40 scenes. With
+the dark disabled radio label drawn in gray 7 instead of gray 8, the label measures 23.
+
 ## Allowed differences
 
 `parity/allowed_differences.json` lists the differences from Jewel that we know about and accept for
@@ -128,7 +152,7 @@ run if an entry is stale (it matched no check, or the check now passes without i
 | --- | --- | --- | --- |
 | `tree` | `component`, `field` | `role`, `name`, `disabled`, `bounds` | `{"rune": value}`; for `bounds` also `{"tolerance_pt": n}` |
 | `behaviour` | `scenario`, `step` (1-based), `field` | an observed field | `{"rune": value}` |
-| `pixels` | `component`, `scene`, `field` | `chrome_ratio`, `text_mean_delta` | `{"max": n}` |
+| `pixels` | `component`, `scene`, `field` | `chrome_ratio`, `text_mean_delta`, `text_ink_delta`, `image_mean_delta`, `glyph_mean_delta` | `{"max": n}` |
 | `tokens` | `component` (the theme: `light`, `dark` or `light_header`), `field` | a key of Jewel's styling dump | `{"rune": value}`, written as the dump writes it (see [docs/THEME.md](docs/THEME.md)) |
 
 `{"rune": value}` means Rune must show exactly that value. If Rune changes, the entry stops

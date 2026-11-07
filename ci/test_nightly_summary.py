@@ -37,6 +37,16 @@ class NightlySummaryTest(unittest.TestCase):
             {"key": "light_add20", "rule": "image", "ok": False, "image_mean_delta": 7.25}]}]}))
         self.assertIn("pixels `icons/normal` / `light_add20`: image mean delta 7.25", run(self.dir))
 
+    def test_text_controls_report_their_ink_and_glyph_deltas(self):
+        (self.dir / "report.json").write_text(json.dumps({"visual": [{"fixture": "radios", "scene": "normal", "controls": [
+            {"key": "dark_r_off_disabled", "rule": "glyph_chrome_and_text", "ok": False, "chrome_ratio": 0.0,
+             "text_mean_delta": 6.5, "text_ink_delta": 23.0, "text_ink_jewel": [134, 138, 145],
+             "text_ink_rune": [111, 115, 122], "glyph_mean_delta": 1.25}]}]}))
+        self.assertIn(
+            "pixels `radios/normal` / `dark_r_off_disabled`: chrome 0.00% over tolerance, text mean delta 6.5,"
+            " text ink delta 23 (Jewel [134, 138, 145], Rune [111, 115, 122]), glyph mean delta 1.25",
+            run(self.dir))
+
     def test_reports_failed_steps(self):
         st = self.dir / "status.txt"
         st.write_text("step=build status=0\nstep=parity-harness status=1\n")

@@ -77,6 +77,35 @@ const TEXT_MEAN_BUDGET: f64 = 12.0; // mean channel delta over the label rect
 // as for text, measures how far the drawings are apart instead.
 const IMAGE_MEAN_BUDGET: f64 = 1.0; // same file on both sides: 0.49-0.76 (nightly 42297562318); smallest real difference (@2x bitmap): 1.86
 
+// Text ink: the colour of the glyphs themselves. The text mean above is taken over the whole label
+// box, which is mostly background, so a wrong text colour hardly moves it. On each side, the ink is
+// the TEXT_INK_SHARE of label pixels furthest from the background (the box's most common colour),
+// and its colour is the median of those pixels per channel. The two medians may differ by at most
+// TEXT_INK_TOL in any channel.
+const TEXT_INK_SHARE: f64 = 0.10;
+// Calibrated on 2x on-screen goldens (Apple M1 Max, macOS 27.2): every text control of every current
+// fixture measures 0 (264 controls over 40 scenes); the dark disabled radio label drawn with gray 7
+// instead of gray 8 measures 23 (its text mean moves only to 6.5, under TEXT_MEAN_BUDGET).
+const TEXT_INK_TOL: f64 = 4.0;
+
+/// The ink colour of the text pixels `idx` of `im`, or None when there are none: the median, per
+/// channel, of the TEXT_INK_SHARE of pixels furthest from the most common colour of `idx`.
+fn ink_colour(im: &Img, idx: &[usize]) -> Option<[u8; 3]> {
+    if idx.is_empty() { return None; }
+    let mut counts: std::collections::HashMap<[u8; 4], usize> = std::collections::HashMap::new();
+    for &i in idx { *counts.entry(im.px[i]).or_default() += 1; }
+    // The most common colour; ties go to the smallest value, so the result does not depend on the
+    // order of the hash map.
+    let bg = counts.iter().max_by(|x, y| x.1.cmp(y.1).then(y.0.cmp(x.0))).map(|(c, _)| *c).unwrap();
+    let mut far: Vec<[u8; 4]> = idx.iter().map(|&i| im.px[i]).collect();
+    far.sort_by_key(|p| (std::cmp::Reverse(delta(*p, bg)), *p));
+    far.truncate(((idx.len() as f64 * TEXT_INK_SHARE).ceil() as usize).max(1));
+    let median = |c: usize| { let mut v: Vec<u8> = far.iter().map(|p| p[c]).collect(); v.sort_unstable(); v[v.len() / 2] };
+    Some([median(0), median(1), median(2)])
+}
+/// The largest per-channel difference of two ink colours.
+fn ink_delta(a: [u8; 3], b: [u8; 3]) -> f64 { (0..3).map(|c| a[c].abs_diff(b[c])).max().unwrap() as f64 }
+
 /// How a control's pixels are judged.
 #[derive(Debug, PartialEq)]
 enum PixelRule { ChromeAndText, Image }
@@ -143,6 +172,7 @@ fn judge_control(n: &Node, labels: &[(String, [f64; 4])], glyphs: &Glyphs, a: &I
     let (mut cn, mut cbad, mut tn, mut tsum, mut tmax) = (0usize, 0usize, 0usize, 0f64, 0u8);
     let (mut im_n, mut im_sum, mut im_max) = (0usize, 0f64, 0u8);
     let (mut gn, mut gsum, mut gmax) = (0usize, 0f64, 0u8);
+    let mut text_px = vec![];
     let px = |v: f64| (v * scale).round() as usize;
     for y in px(n.b[1]).saturating_sub(px(MARGIN_PT))..(px(n.b[1] + n.b[3]) + px(MARGIN_PT)).min(a.h) {
         for x in px(n.b[0]).saturating_sub(px(MARGIN_PT))..(px(n.b[0] + n.b[2]) + px(MARGIN_PT)).min(a.w) {
@@ -153,7 +183,7 @@ fn judge_control(n: &Node, labels: &[(String, [f64; 4])], glyphs: &Glyphs, a: &I
             let in_glyph = glyph.is_some_and(|g| fx >= g[0] && fx < g[0] + g[2] && fy >= g[1] && fy < g[1] + g[3]);
             if image { im_n += 1; im_sum += d as f64; im_max = im_max.max(d); }
             else if in_glyph { gn += 1; gsum += d as f64; gmax = gmax.max(d); }
-            else if in_text { tn += 1; tsum += d as f64; tmax = tmax.max(d); } else { cn += 1; if d > CHROME_TOL { cbad += 1; } }
+            else if in_text { tn += 1; tsum += d as f64; tmax = tmax.max(d); text_px.push(i); } else { cn += 1; if d > CHROME_TOL { cbad += 1; } }
             heat[i * 3] = d.saturating_mul(4); heat[i * 3 + 1] = if in_text { 60 } else { 0 };
         }
     }
@@ -198,6 +228,15 @@ fn judge_control(n: &Node, labels: &[(String, [f64; 4])], glyphs: &Glyphs, a: &I
     let mut out = json!({"key": n.key, "rule": "chrome_and_text", "chrome_px": cn, "chrome_over_tol": cbad, "chrome_ratio": allowed::metric_json(chrome_ratio),
         "text_mean_delta": allowed::metric_json(text_mean), "text_max_delta": tmax, "text_diag": text_diag});
     let mut ok = chrome.ok && text.ok;
+    if let (Some(ja), Some(rb)) = (ink_colour(a, &text_px), ink_colour(b, &text_px)) {
+        let d = ink_delta(ja, rb);
+        let v = ledger.judge(&Target::pixels(&n.key, s, "text_ink_delta"), &Measure::Metric { value: d, budget: TEXT_INK_TOL });
+        out["text_ink_delta"] = allowed::metric_json(d);
+        out["text_ink_jewel"] = json!(ja);
+        out["text_ink_rune"] = json!(rb);
+        allowed_by.extend(v.allowed_by);
+        ok = ok && v.ok;
+    }
     if glyph.is_some() {
         let mean = gsum / gn.max(1) as f64;
         let g = ledger.judge(&Target::pixels(&n.key, s, "glyph_mean_delta"), &Measure::Metric { value: mean, budget: IMAGE_MEAN_BUDGET });
@@ -346,7 +385,7 @@ fn main() {
         "allowed_differences": entries, "shims": shims,
         "provenance": {"jewel": provenance("jewel/provenance.json"), "jewel_styling": provenance("jewel/styling.provenance.json"),
             "jewel_screen": provenance("jewel_screen/provenance.json"), "rune": provenance("rune/provenance.json")},
-        "budgets": {"chrome_tol": CHROME_TOL, "chrome_budget": CHROME_BUDGET, "text_mean_budget": TEXT_MEAN_BUDGET, "image_mean_budget": IMAGE_MEAN_BUDGET, "bounds_tol_pt": BOUNDS_TOL_PT}});
+        "budgets": {"chrome_tol": CHROME_TOL, "chrome_budget": CHROME_BUDGET, "text_mean_budget": TEXT_MEAN_BUDGET, "text_ink_tol": TEXT_INK_TOL, "text_ink_share": TEXT_INK_SHARE, "image_mean_budget": IMAGE_MEAN_BUDGET, "bounds_tol_pt": BOUNDS_TOL_PT}});
     std::fs::write(root.join("report.json"), serde_json::to_string_pretty(&report).unwrap()).unwrap();
     let fails = report.to_string().matches("\"ok\":false").count();
     println!("{}", serde_json::to_string_pretty(&report).unwrap());
@@ -543,6 +582,82 @@ mod glyph_tests {
         assert_eq!(g.rect("checkbox", [10.0, 10.0, 100.0, 30.0]), Some([10.0, 13.0, 24.0, 24.0]));
         assert_eq!(g.rect("radiobutton", [0.0, 0.0, 50.0, 24.0]), Some([0.0, 2.0, 20.0, 20.0]));
         assert_eq!(g.rect("button", [0.0, 0.0, 50.0, 24.0]), None);
+    }
+}
+
+#[cfg(test)]
+mod text_ink_tests {
+    use super::*;
+
+    const BG: [u8; 4] = [43, 45, 48, 255]; // Int UI dark panel
+    const GRAY_8: [u8; 3] = [134, 138, 145];
+    const GRAY_7: [u8; 3] = [111, 115, 122];
+
+    fn mix(ink: [u8; 3], share: f64) -> [u8; 4] {
+        let m = |c: usize| (BG[c] as f64 + (ink[c] as f64 - BG[c] as f64) * share).round() as u8;
+        [m(0), m(1), m(2), 255]
+    }
+    /// A 120 x 44 image on the dark background with "text" in the label box (20, 14, 80, 16) at
+    /// scale 1: 8 stems, each 2 pixels of solid `ink` with one anti-aliased column on each side at
+    /// `aa` coverage, 12 rows high.
+    fn text(ink: [u8; 3], aa: f64) -> Img {
+        let mut im = Img { w: 120, h: 44, px: vec![BG; 120 * 44] };
+        for k in 0..8 {
+            let x = 24 + k * 9;
+            for y in 16..28 {
+                im.px[y * 120 + x] = mix(ink, aa);
+                im.px[y * 120 + x + 1] = mix(ink, 1.0);
+                im.px[y * 120 + x + 2] = mix(ink, 1.0);
+                im.px[y * 120 + x + 3] = mix(ink, 1.0 - aa);
+            }
+        }
+        im
+    }
+    fn verdict(jewel: &Img, rune: &Img) -> Value {
+        let allowances = allowed::parse(&json!({"version": 1, "entries": []}).to_string()).unwrap();
+        let mut ledger = Ledger::new(&allowances.entries);
+        let mut heat = vec![0u8; 120 * 44 * 3];
+        let n = Node { key: "b".into(), role: "button".into(), name: "b".into(), disabled: true, b: [10.0, 10.0, 100.0, 24.0] };
+        let labels = [("b".to_string(), [20.0, 14.0, 80.0, 16.0])];
+        judge_control(&n, &labels, &Glyphs::default(), jewel, rune, 1.0, "normal", &mut ledger, &mut heat)
+    }
+
+    #[test]
+    fn the_right_text_colour_passes() {
+        let v = verdict(&text(GRAY_8, 0.4), &text(GRAY_8, 0.4));
+        assert_eq!(v["text_ink_delta"].as_f64(), Some(0.0), "{v}");
+        assert_eq!(v["text_ink_jewel"], json!(GRAY_8));
+        assert_eq!(v["ok"], json!(true), "{v}");
+    }
+
+    #[test]
+    fn gray_7_instead_of_gray_8_fails_the_ink_check_but_not_the_text_mean() {
+        // As in the dark disabled radio label: the text mean stays far under its budget.
+        let v = verdict(&text(GRAY_8, 0.4), &text(GRAY_7, 0.4));
+        assert_eq!(v["text_ink_delta"].as_f64(), Some(23.0), "{v}");
+        assert_eq!(v["text_ink_rune"], json!(GRAY_7));
+        assert!(v["text_mean_delta"].as_f64().unwrap() < TEXT_MEAN_BUDGET, "{v}");
+        assert_eq!(v["ok"], json!(false), "{v}");
+    }
+
+    #[test]
+    fn different_anti_aliasing_with_the_same_colour_passes() {
+        let v = verdict(&text(GRAY_8, 0.4), &text(GRAY_8, 0.15));
+        assert!(v["text_max_delta"].as_u64().unwrap() > 0, "{v}");
+        assert_eq!(v["text_ink_delta"].as_f64(), Some(0.0), "{v}");
+        assert_eq!(v["ok"], json!(true), "{v}");
+    }
+
+    #[test]
+    fn the_ink_is_the_text_not_the_background() {
+        let im = text(GRAY_8, 0.4);
+        let idx: Vec<usize> = (14..30).flat_map(|y| (20..100).map(move |x| y * 120 + x)).collect();
+        assert_eq!(ink_colour(&im, &idx), Some(GRAY_8));
+        // Dark text on a light background.
+        let mut light = Img { w: 4, h: 4, px: vec![[255, 255, 255, 255]; 16] };
+        for i in [5, 6, 9, 10] { light.px[i] = [0, 0, 0, 255]; }
+        assert_eq!(ink_colour(&light, &(0..16).collect::<Vec<_>>()), Some([0, 0, 0]));
+        assert_eq!(ink_colour(&light, &[]), None);
     }
 }
 

@@ -37,10 +37,14 @@ def failed_checks(report):
                 if c.get("rule") == "image":
                     out.append(f"{where}: image mean delta {c.get('image_mean_delta', 0):.2f}")
                 else:
-                    out.append(
-                        f"{where}: chrome {c.get('chrome_ratio', 0):.2%} over tolerance,"
-                        f" text mean delta {c.get('text_mean_delta')}"
-                    )
+                    parts = [f"chrome {c.get('chrome_ratio', 0):.2%} over tolerance",
+                             f"text mean delta {c.get('text_mean_delta')}"]
+                    if "text_ink_delta" in c:
+                        parts.append(f"text ink delta {c['text_ink_delta']:g}"
+                                     f" (Jewel {c.get('text_ink_jewel')}, Rune {c.get('text_ink_rune')})")
+                    if "glyph_mean_delta" in c:
+                        parts.append(f"glyph mean delta {c['glyph_mean_delta']:.2f}")
+                    out.append(f"{where}: {', '.join(parts)}")
     for b in report.get("behaviour", []):
         if not b.get("ok"):
             out.append(f"behaviour `{b.get('scenario')}` step {b.get('step')}: {'; '.join(b.get('issues', []))}")

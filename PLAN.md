@@ -19,7 +19,8 @@ every Rune component must pass parity checks against the Jewel component it repl
   JSON interpreter).
 - `rune-intui/src/bin/parity.rs`: comparator. Per keyed control it separates "chrome" pixels
   (fill, border, corners; tight tolerance) from "text" pixels (label rect; looser budget, plus
-  ink-centroid and best-shift diagnostics). It diffs the trees (role, name, disabled, bounds ±0.5 pt)
+  ink-centroid and best-shift diagnostics). The ink colour of the text has its own tight check
+  (`text_ink_delta`, see README.md). It diffs the trees (role, name, disabled, bounds ±0.5 pt)
   and the behaviour observations. `run_parity.sh` regenerates everything.
 
 Results so far (macOS, Apple silicon, 2x):
