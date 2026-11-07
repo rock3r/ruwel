@@ -1,0 +1,159 @@
+# How Ruwel draws icons
+
+This page explains how Ruwel's icon code is built and why. To use icons, read the user guide,
+[docs/icons.md](icons.md). The code is in `rune-intui/src/ruwel/icons.rs` and the modules under
+`rune-intui/src/ruwel/icons/`.
+
+Ruwel follows the IntelliJ Platform's icon code at the revision of the pinned icons JAR,
+263.7307.200. Jewel's standalone `Icon` runs the same platform renderers, so Jewel is the parity
+oracle for how an icon is laid out and painted. Jewel's standalone renderer reads fewer files
+than the IDE, so for which file an icon reads, Ruwel follows the platform and checks the result
+against explicit expected files.
+
+## The pipeline
+
+Every icon goes through the same steps. A request names a path, such as
+`expui/general/settings.svg`, the theme, the size and the display scale. Some requests also carry
+an SVG patcher, theme hints or layers.
+
+```mermaid
+flowchart LR
+    req["Request<br/>path, dark, size, scale"] --> res["Resolve<br/>theme override,<br/>candidates()"]
+    res --> src["Sources<br/>Embedded, then Jar"]
+    src --> patch["Patch the SVG<br/>theme palette,<br/>SvgPatcher"]
+    patch --> ras{"Rasterize"}
+    ras -- "plain icon" --> gpu["Rune ImageCache<br/>(decoder threads)"]
+    ras -- "tint, alpha<br/>or a shape" --> cpu["CPU raster<br/>resvg, paint, tiny-skia"]
+    gpu --> el["El with .pixels()"]
+    cpu --> el
+```
+
+1. `Icons::resolve` turns the path into an ordered list of files to try. Theme hints
+   can first replace the path (`IconHints::path`). Then `candidates()` lists the `_dark` file in
+   the dark theme, `@2x` files on HiDPI displays and, when a size was asked for explicitly, size
+   variants such as `settings@20x20.svg`. The rules come from `ImageDescriptor.kt` in the platform.
+2. Ruwel looks up each candidate in the icon sources, in order, and reads the first file that
+   exists.
+3. When the file is an SVG, the theme's palette (`theme_data.rs`) and then any `SvgPatcher`
+   (`patch.rs`) rewrite its attributes before it is rasterized. Ruwel draws bitmaps as they are,
+   as the platform does.
+4. A plain icon goes to Rune's `ImageCache`, which rasterizes SVGs with resvg on
+   decoder threads. An icon whose pixels must change after rasterizing, such as a tinted icon, a
+   faded icon or an icon with a shape layer, is rasterized on the CPU instead (see
+   [Painting on the CPU](#painting-on-the-cpu)).
+5. Finally, `Icons` wraps the raster in an `El`. The element is sized in points, and on a HiDPI
+   display each of its points covers several of the raster's pixels.
+
+## Where icon bytes come from
+
+`IconSource` is a trait with one method, `bytes(path)`. `Icons::new` uses two sources:
+
+| Source | What it holds | Targets |
+| --- | --- | --- |
+| `Embedded` | The icons listed in `rune-intui/icons.txt`, each with its variant files, and the Jewel icons in `jewel-icons.txt`. `build.rs` copies them from the JARs that `setup.sh` fetches. | All, the web included |
+| `Jar` | Any icon, read on demand from `vendor/icons/icons-263.7307.200.jar`. | Native only |
+
+`Icons::with_sources` takes any list of sources, which tests use to read only the JAR. Typed icon
+keys and app icon sources (#34) will add their sources through this trait.
+
+## Layout: from modifiers to device pixels
+
+An icon built with modifiers or layers is laid out before anything is drawn. The goal is to land
+on the same device pixels as the platform, so the arithmetic is the platform's, step by step:
+
+- `layout.rs` holds the units (`IconUnit::Dp` and `IconUnit::Px`), the scale rules
+  (`IconScale`), the alignment and `IconLayout`, the modifiers of one layer. It rounds as Kotlin's
+  `roundToInt` does, at the same points as the platform.
+- `layers.rs` composes several layers. A layer's size is a `Compound`, a sum of pixels and points
+  that becomes device pixels only once the density is known, as the platform's `CompoundSize`
+  does. Measuring and placing are two passes, as in the platform's `DefaultIconRenderer`.
+
+`layers::compose` returns a `Composed`: the icon's size in device pixels, and a list of `Drawn`
+entries in painting order. Each entry says what it paints (`Ink`: an image file, a circle or a
+rectangle), its modifiers and its box. A single icon with modifiers is a one-layer icon, so
+`IconLayout::place` and `Icons::icon_laid_out` go through `compose` too.
+
+```mermaid
+flowchart LR
+    layers["IconLayer tree<br/>image, row, column, box,<br/>icon, spacer, shape"] -- "build" --> nodes["Nodes<br/>(Compound sizes)"]
+    nodes -- "used(): measure" --> size["Icon size<br/>in device pixels"]
+    nodes -- "render(): place in slots" --> drawn["Drawn list<br/>(Ink, layout, box)"]
+    size --> composed["Composed"]
+    drawn --> composed
+```
+
+Where the platform has a bug, Ruwel copies it, so that it draws what the IDE and Jewel draw, and
+records it in [docs/JEWEL_FINDINGS.md](JEWEL_FINDINGS.md). Three such cases are in the layout
+code: a scaled row or column moves its children by their unscaled size, a shape's scale modifier
+changes its space but not its size, and an image ignores its cutout margin. Unit tests pin each
+one, so a platform fix shows up as a failing test.
+
+## Painting on the CPU
+
+Rune draws images on the GPU, and it has no colour filter, no blend mode that clears pixels and no
+offscreen layer. Jewel uses all three. So Ruwel changes those pixels on the CPU and then hands Rune
+a finished raster:
+
+| What | How Jewel does it | How Ruwel does it |
+| --- | --- | --- |
+| Tint and alpha | A Compose `ColorFilter.tint(color, blendMode)` and the layer's alpha, which Skia applies to the icon's pixels. | `paint.rs` applies the same blend formulas, taken from Skia's raster pipeline, to the icon's RGBA pixels (`Icons::draw_painted`). |
+| Shapes and cutouts | The icon is painted into a save layer the size of the icon. A cutout is a shape drawn with `BlendMode.Clear` inside that layer. | `Icons::composited` paints the whole icon into one tiny-skia pixmap: each image is rasterized and drawn into its box, and each shape clears its cutout, then fills. |
+
+The CPU raster of an image uses the same resvg settings as Rune's image cache, so a plain image
+has the same pixels on both paths. A headless comparison for #74 confirmed this: in the scaled
+badge cell, the part of the icon outside the badge differs from Jewel by the same amount on both
+paths.
+
+An icon without tint, alpha or shapes stays on the GPU path. Each of its images is its own `El`,
+placed at its box, and the icon clips them only when one reaches past its edge.
+
+## Caching
+
+`Icons` keeps four caches, each keyed by everything that changes the pixels:
+
+| Cache | Key | Holds |
+| --- | --- | --- |
+| `loaded` | path, theme, whether a size variant was asked for, size, scale, patcher, theme hints | Rune `Image`s from the image cache |
+| `sizes` | path, theme, scale | an image's own size in points, for layout |
+| `painted` | path, theme, size in device pixels, scale, tint, alpha | tinted or faded rasters |
+| `composited` | the laid-out icon, theme, scale | whole icons with shape layers |
+
+A change of theme, scale, patcher or hints is a new key, so switching the theme patches an icon
+again instead of reusing the old colours. Rune's `ImageCache` also deduplicates by content.
+
+`Icons::blocking` makes every draw wait until its raster is ready. Parity fixtures and tests use
+it, so the first frame already shows every icon. Apps leave it off: the waker redraws the window
+when a raster is ready.
+
+## How it is tested
+
+Each part of the pipeline has its own oracle:
+
+| Part | Oracle | Where |
+| --- | --- | --- |
+| Which file is read | Expected files written out from the platform's rules (the fixture's `reference` scene) | `rune-intui/tests/icons_render.rs` |
+| Patching, theme palettes | Jewel, which applies the same operations | the `icons` parity fixture, unit tests in `patch.rs` and `theme_data.rs` |
+| Layout, paint, layers, shapes | Jewel's new-API `Icon`, which runs the platform's renderers | the `icons` parity fixture, unit tests in `layout.rs`, `paint.rs` and `layers.rs` |
+
+The rendering tests also check, at 1x, 2x and fractional scales, that each image or shape lands
+in the box worked out by hand from the platform's rules. Details are in
+[docs/icons.md](icons.md#how-icon-rendering-is-tested).
+
+## Adding to the pipeline
+
+The open icon issues of #11 fit in at these points:
+
+- Stroke icons (#29) will need new candidates, or a patch step, for the stroke variants.
+- Animated and deferred icons (#33) will need a request that redraws over time. A deferred icon
+  will also need something to show until its raster is ready.
+- Typed icon keys and app icon sources (#34) will add `IconSource` implementations and a key type
+  that names a path for each theme.
+
+Whatever the change, keep the platform's order of steps and its rounding, and add a parity cell
+that Jewel draws too.
+
+The showcase's Icon layers and Icon shapes pages show the layout and the CPU path at work:
+
+| Icon layers, light | Icon shapes, dark |
+| --- | --- |
+| ![The showcase's Icon layers page, light theme](img/icon-layers-light.png) | ![The showcase's Icon shapes page, dark theme](img/icon-shapes-dark.png) |

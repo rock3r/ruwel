@@ -1,7 +1,8 @@
 # Icons
 
 Ruwel draws IntelliJ Platform icons from the official icons JAR, the same files Jewel and the IDE
-use. This page covers how to show an icon and which file Ruwel reads for it.
+use. This page covers how to show an icon and which file Ruwel reads for it. How the icon code is
+built, and why, is in [docs/ICONS_ARCHITECTURE.md](ICONS_ARCHITECTURE.md).
 
 ## Show an icon
 

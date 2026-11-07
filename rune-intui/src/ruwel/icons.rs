@@ -3,8 +3,9 @@
 //! (`ImageDescriptor.kt` in `platform/util/ui`, at the revision of the pinned icons JAR): the
 //! `_dark` sibling in the dark theme, `@2x` files on HiDPI displays, size variants such as
 //! `settings@20x20.svg` when a size is asked for explicitly, and the light file when a dark one
-//! is missing. [`Icons::icon_patched`] rewrites an SVG's attributes first ([`SvgPatcher`]). Stroke
-//! variants (#29) and theme colours (#28) are not implemented yet.
+//! is missing. [`Icons::icon_patched`] rewrites an SVG's attributes first ([`SvgPatcher`]), and
+//! [`Icons::icon_themed`] applies a theme's icon data ([`IconHints`]). Stroke variants (#29) are
+//! not implemented yet. docs/ICONS_ARCHITECTURE.md describes how the pieces fit together.
 //!
 //! Jewel's standalone renderer resolves only `_dark` and stroke files, and fails when a `_dark`
 //! file is missing, so it is not the reference for this part.
@@ -223,7 +224,7 @@ impl Icons {
     /// `icon`, `box`, `row`, `column`, `spacer`, `shape` and `badge` (see `icons::layers`).
     /// Images that reach past the icon's box are cut at its edge, as the platform paints the icon
     /// in a layer of its size. An icon with a shape is painted whole on the CPU, so that a
-    /// cutout can clear the layers under it (see [`Icons::composited`]).
+    /// cutout can clear the layers under it (see `Icons::composited`).
     pub fn icon_layered(&self, layers: &[IconLayer], dark: bool, icon_scale: Option<IconScale>, scale: f32) -> El {
         let c = layers::compose(layers, scale, icon_scale, &|path| self.intrinsic(path, dark, scale));
         if c.drawn.iter().any(|d| d.ink.is_shape()) { return self.composited(&c, dark, scale) }

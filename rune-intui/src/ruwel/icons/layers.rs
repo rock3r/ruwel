@@ -6,7 +6,7 @@
 //!
 //! An icon is measured in two passes, as in the platform:
 //!
-//! 1. **Space.** Every layer's size is a [`Compound`], a sum of pixels and points that is only
+//! 1. **Space.** Every layer's size is a `Compound`, a sum of pixels and points that is only
 //!    turned into device pixels once the density is known. A row adds its children's widths and
 //!    takes the largest height, a column the other way round, a box and an icon take the largest
 //!    of both.
