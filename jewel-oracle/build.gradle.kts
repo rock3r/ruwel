@@ -68,6 +68,8 @@ tasks.register<JavaExec>("onScreenOracle") {
     classpath = sourceSets["main"].runtimeClasspath
     mainClass.set("ring.OnScreenOracleKt")
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
+    // ring/ScreenCapture.kt calls CoreGraphics and the Objective-C runtime through the FFM API.
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
     args((project.findProperty("oracleArgs") as String? ?: "").split(" ").filter { it.isNotEmpty() })
 }
 

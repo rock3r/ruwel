@@ -95,7 +95,8 @@ and dark themes use the `_dark` sibling. A missing `_dark` file is an error, as 
 made them and stops if the oracle sources or scenarios changed since then (see
 [docs/PROVENANCE.md](docs/PROVENANCE.md)). While the goldens are
 captured, small always-on-top windows open for a few seconds. Input is synthetic, so the harness
-does not move your mouse.
+does not move your mouse. The capture keeps the exact pixel values that Jewel drew, with no colour
+conversion (see [docs/ON_SCREEN_CAPTURE.md](docs/ON_SCREEN_CAPTURE.md)).
 
 Results go to `out/`, one directory per fixture under `out/jewel`, `out/jewel_screen` and `out/rune`:
 `report.json` holds every check and the provenance of both sides, and `diff_*.png` are per-state

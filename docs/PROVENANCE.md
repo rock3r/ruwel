@@ -47,7 +47,7 @@ therefore leaves no record, and `--skip-jewel` refuses to reuse its outputs.
 | `inputs`, `inputs_sha256` | the sha256 of every oracle input, and one hash over all of them (see below) |
 | `jdk`, `os` | JDK version, vendor and VM; OS name, version and architecture |
 | `display` | the scale the pixels were made at, and where that number comes from |
-| `renderer` | `api`: `SOFTWARE` for the headless runner, Compose's render API (`METAL` on macOS) for the on-screen oracle; `info`: Skiko's description of the GPU and backend, when the window offers one |
+| `renderer` | `api`: `SOFTWARE` for the headless runner, Compose's render API (`METAL` on macOS) for the on-screen oracle; `info`: Skiko's description of the GPU and backend, when the window offers one; `capture` (on-screen oracle only): how the pixels were read from the screen (see `docs/ON_SCREEN_CAPTURE.md`) |
 | `fonts` | the sha256 of every font file in the jars on the classpath, Jewel's Inter and JetBrains Mono (`fonts/inter/`, `fonts/jetbrains-mono/`) |
 
 The oracle finds these jars in two ways. It reads `java.class.path`, and it also asks its class

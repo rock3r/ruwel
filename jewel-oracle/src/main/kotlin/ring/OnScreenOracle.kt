@@ -5,6 +5,8 @@
 // touched. Element centres come from Jewel's own semantics tree (<jewel out>/<fixture>/normal.tree.json).
 // Before each capture it checks that the fixture's tracked controls are hovered, pressed and focused
 // as the step intends (StateCheck.kt), and fails with "bad golden" when they are not.
+// Captures hold exactly the pixels Skia drew, with no colour conversion (ScreenCapture.kt). A first
+// window checks this: it draws known colours and fails with "bad capture" unless it reads them back.
 // Usage: onScreenOracle <out> <scenarios> <jewel out>. Writes <out>/<fixture>/<snap>.png.
 package ring
 
@@ -20,12 +22,9 @@ import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import java.awt.Component
-import java.awt.Rectangle
-import java.awt.Robot
 import java.awt.event.InputEvent
 import java.awt.event.KeyEvent
 import java.awt.event.MouseEvent
-import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
 import javax.swing.SwingUtilities
@@ -106,6 +105,67 @@ private fun rendererOf(window: androidx.compose.ui.awt.ComposeWindow): JsonObjec
     }
 }
 
+/** How the goldens are captured, for the provenance record. */
+private const val CAPTURE = "CGWindowListCreateImage of the oracle window only, Metal layer tagged with the screen's colour space, no colour conversion"
+
+/**
+ * Tags [window]'s Metal layer with its screen's colour space and has Skia draw a new frame, because
+ * the window server applies the colour space only to frames presented after it is set. Returns the
+ * colour space's ICC profile.
+ */
+private suspend fun useScreenColourSpace(window: androidx.compose.ui.awt.ComposeWindow): ByteArray {
+    val icc = ScreenCapture.useScreenColourSpace(window.windowHandle)
+    fun layers(c: Component): List<org.jetbrains.skiko.SkiaLayer> =
+        listOfNotNull(c as? org.jetbrains.skiko.SkiaLayer) + ((c as? java.awt.Container)?.components?.flatMap(::layers) ?: emptyList())
+    val found = layers(window)
+    check(found.isNotEmpty()) { "the window has no SkiaLayer to redraw" }
+    found.forEach { it.needRedraw() }
+    delay(300)
+    return icc
+}
+
+/**
+ * Captures [w] x [h] points of [window]'s content, which [useScreenColourSpace][ScreenCapture.useScreenColourSpace]
+ * tagged with [icc], and exits with [what] when the capture is in another colour space.
+ */
+private suspend fun captureExact(window: androidx.compose.ui.awt.ComposeWindow, w: Int, h: Int, icc: ByteArray, what: String) =
+    withContext(Dispatchers.IO) {
+        val p = window.contentPane.locationOnScreen
+        val c = ScreenCapture.capture(ScreenCapture.windowNumber(window.windowHandle), p.x, p.y, w, h)
+        if (c.icc == null || !c.icc.contentEquals(icc)) {
+            System.err.println("$what: the capture is not in the colour space of the window's screen, so its pixels were converted")
+            kotlin.system.exitProcess(2)
+        }
+        c.image
+    }
+
+/**
+ * The capture check: draws [ScreenCapture.CHECK_COLOURS] as 16 pt squares in a window on the real
+ * GPU path, captures it as the goldens are captured, and exits with "bad capture" unless every
+ * square reads back exactly. Then calls [done].
+ */
+@Composable
+private fun CaptureCheck(done: () -> Unit) {
+    val colours = ScreenCapture.CHECK_COLOURS
+    val state = rememberWindowState(position = WindowPosition(60.dp, 60.dp), size = DpSize((16 * colours.size).dp, 16.dp))
+    Window(onCloseRequest = {}, state = state, undecorated = true, alwaysOnTop = true, resizable = false, title = "jewel-oracle colour check") {
+        Row(Modifier.fillMaxSize()) { for (c in colours) Box(Modifier.size(16.dp).background(Color(0xFF000000 or c.toLong()))) }
+        LaunchedEffect(Unit) {
+            delay(800)
+            val icc = useScreenColourSpace(window)
+            val img = captureExact(window, 16 * colours.size, 16, icc, "bad capture")
+            val s = img.width / (16 * colours.size)
+            val wrong = ScreenCapture.colourMismatches(colours, colours.indices.map { img.getRGB(it * 16 * s + 8 * s, 8 * s) })
+            if (wrong.isNotEmpty()) {
+                System.err.println("bad capture: the screen capture changes colours: ${wrong.joinToString("; ")}")
+                kotlin.system.exitProcess(2)
+            }
+            println("capture check: ${colours.size} colours read back exactly at ${s}x")
+            done()
+        }
+    }
+}
+
 /**
  * One window: a scenario (or a forced-state scene as a one-step scenario) of one fixture. [focus]
  * holds, for each step, whether the expected focus is known and which key it is (null: none).
@@ -147,7 +207,9 @@ fun main(args: Array<String>) {
     var renderer: JsonObject? = null
     var scale: Double? = null
     application {
-        var index by remember { mutableStateOf(0) }
+        // -1: the capture check, before the first golden.
+        var index by remember { mutableStateOf(-1) }
+        if (index < 0) { CaptureCheck { index = 0 }; return@application }
         if (index >= scenarios.size) {
             writeProvenance(outRoot, scenarioRoot, "on_screen", scale, "screen transform of the oracle window",
                 FIXTURES.map { it.name }, renderer ?: buildJsonObject { put("api", "none: no frame was captured") }, consumed)
@@ -170,6 +232,7 @@ fun main(args: Array<String>) {
                 Box(Modifier.fillMaxSize().background(Color.White)) { run.fixture.Content() }
                 LaunchedEffect(Unit) {
                     delay(800)
+                    val icc = useScreenColourSpace(window)
                     val input = Synthetic(window.contentPane)
                     for ((i, el) in run.scenario["steps"]!!.jsonArray.withIndex()) {
                         val step = el.jsonObject
@@ -199,11 +262,7 @@ fun main(args: Array<String>) {
                                     kotlin.system.exitProcess(2)
                                 }
                             }
-                            val img = withContext(Dispatchers.IO) {
-                                val p = window.contentPane.locationOnScreen
-                                Robot().createMultiResolutionScreenCapture(Rectangle(p.x, p.y, w, h))
-                                    .resolutionVariants.maxByOrNull { it.getWidth(null) } as BufferedImage
-                            }
+                            val img = captureExact(window, w, h, icc, "bad golden $snap")
                             // Goldens must come from the GPU path at 2x; anything else is a bad golden, not a pass.
                             val api = window.renderApi.toString()
                             val expected = System.getProperty("oracle.renderApi", "METAL")
@@ -212,7 +271,7 @@ fun main(args: Array<String>) {
                                 kotlin.system.exitProcess(2)
                             }
                             if (renderer == null) {
-                                renderer = rendererOf(window)
+                                renderer = JsonObject(rendererOf(window) + ("capture" to JsonPrimitive(CAPTURE)))
                                 scale = window.graphicsConfiguration.defaultTransform.scaleX
                             }
                             ImageIO.write(img, "png", File(out, "$snap.png"))

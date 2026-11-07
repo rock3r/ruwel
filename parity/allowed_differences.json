@@ -25,7 +25,7 @@
         "field": "image_mean_delta"
       },
       "allow": {
-        "max": 4.331
+        "max": 4.349
       },
       "reason": "Ruwel draws the add@20x20 size variant, as IntelliJ's toolbars do; Jewel's standalone renderer never reads size variants and scales the 16 pt add.svg (docs/JEWEL_FINDINGS.md).",
       "owner": "#27"
@@ -67,7 +67,7 @@
         "field": "image_mean_delta"
       },
       "allow": {
-        "max": 11.151
+        "max": 11.169
       },
       "reason": "Ruwel draws the add@20x20 size variant, as IntelliJ's toolbars do; Jewel's standalone renderer never reads size variants and scales the 16 pt add.svg (docs/JEWEL_FINDINGS.md).",
       "owner": "#27"
@@ -109,7 +109,7 @@
         "field": "image_mean_delta"
       },
       "allow": {
-        "max": 4.331
+        "max": 4.349
       },
       "reason": "Ruwel draws the add@20x20 size variant, as IntelliJ's toolbars do; Jewel's standalone renderer never reads size variants and scales the 16 pt add.svg (docs/JEWEL_FINDINGS.md).",
       "owner": "#27"
@@ -151,7 +151,7 @@
         "field": "image_mean_delta"
       },
       "allow": {
-        "max": 11.151
+        "max": 11.169
       },
       "reason": "Ruwel draws the add@20x20 size variant, as IntelliJ's toolbars do; Jewel's standalone renderer never reads size variants and scales the 16 pt add.svg (docs/JEWEL_FINDINGS.md).",
       "owner": "#27"
