@@ -86,6 +86,10 @@ pub struct IconLayout {
     /// Used only inside a slot (see [`IconLayout::place_in`]). A single icon has none, so its
     /// align changes nothing, as in the platform and Jewel; layered icons (#32) give slots.
     pub align: Option<IconAlign>,
+    /// `alpha(...)`: multiplies the icon's coverage. 1 when unset.
+    pub alpha: Option<f32>,
+    /// `colorFilter(ColorFilter.tint(color, blendMode))`.
+    pub tint: Option<super::paint::Tint>,
 }
 
 /// Where an icon is drawn, in device pixels: the size of the whole icon, and the image's box in it.
@@ -102,6 +106,12 @@ impl IconLayout {
     pub fn scale(mut self, scale: IconScale) -> IconLayout { self.scale = Some(scale); self }
     /// `align(...)`.
     pub fn align(mut self, align: IconAlign) -> IconLayout { self.align = Some(align); self }
+    /// `alpha(...)`.
+    pub fn alpha(mut self, alpha: f32) -> IconLayout { self.alpha = Some(alpha); self }
+    /// `colorFilter(ColorFilter.tint(color, blendMode))`.
+    pub fn tint(mut self, tint: super::paint::Tint) -> IconLayout { self.tint = Some(tint); self }
+    /// Whether the icon's pixels are painted (tinted or faded) before drawing.
+    pub fn painted(&self) -> bool { self.tint.is_some() || self.alpha.is_some_and(|a| a != 1.0) }
 
     fn margins(&self) -> [IconUnit; 4] { self.margin.unwrap_or([IconUnit::Dp(0.0); 4]) }
 

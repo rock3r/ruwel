@@ -132,6 +132,39 @@ space the icon takes:
 | --- | --- |
 | ![The showcase's Icon layout page, light theme](img/icon-layout-light.png) | ![The showcase's Icon layout page, dark theme](img/icon-layout-dark.png) |
 
+## Fade and tint an icon
+
+`IconLayout` also carries an icon's alpha and tint, as the new icon API's `alpha` and
+`colorFilter(ColorFilter.tint(color, blendMode))` modifiers do:
+
+```rust
+let red = IconLayout::new().tint(Tint::hex("#DB3B4B", BlendMode::Color).unwrap());
+icons.icon_laid_out("expui/nodes/class.svg", theme.is_dark, &red, None, scale)
+```
+
+The tint colour blends with each pixel of the icon in one of six modes, then the alpha multiplies
+the result:
+
+| Mode | What the icon keeps, and what it takes from the tint |
+| --- | --- |
+| `SrcIn` | Keeps its shape and takes the tint's colour. |
+| `Hue` | Keeps its saturation and luminosity and takes the tint's hue. |
+| `Saturation` | Keeps its hue and luminosity and takes the tint's saturation. |
+| `Luminosity` | Keeps its hue and saturation and takes the tint's luminosity. |
+| `Color` | Keeps its luminosity and takes the tint's hue and saturation. |
+| `Multiply` | Multiplies its colours by the tint's. |
+
+Ruwel uses the formulas Skia uses when Jewel draws the icon. In every mode but `SrcIn`, Skia also
+blends the tint into the transparent pixels around the icon, so the icon's whole box takes the
+tint colour. Ruwel does the same; the IntelliJ Platform's Swing renderer does not (see
+`docs/JEWEL_FINDINGS.md`).
+
+The showcase's Icon paint page draws `class.svg` faded and in each blend mode:
+
+| Light | Dark |
+| --- | --- |
+| ![The showcase's Icon paint page, light theme](img/icon-paint-light.png) | ![The showcase's Icon paint page, dark theme](img/icon-paint-dark.png) |
+
 ## Draw icons as the theme does
 
 A theme can change icons in two ways: it can replace an icon's path with another, and it can
@@ -232,6 +265,10 @@ The `icons` parity fixture draws five requests in a light row and a dark row. It
   run compares their sizes in the tree and their pixels. The rendering test also checks, at 1.25x
   and 1.5x, that each image lands in the box worked out by hand from the platform's rules. The
   arithmetic is unit-tested in `rune-intui/src/ruwel/icons/layout.rs`.
+- **Paint.** Two rows, light and dark, draw `class.svg` at alpha 0.5 and with a red tint in each
+  blend mode. The parity run compares them with Jewel. The rendering test also checks two solid
+  pixels of each cell against the colours Jewel draws there, and the blend formulas are unit-tested
+  in `rune-intui/src/ruwel/icons/paint.rs`.
 - **Theme icon data.** The last two rows draw checkbox and radio icons through Int UI's hints,
   light and dark. Jewel draws the same paths through its classic `Icon(key)`, which applies the
   same icon data, so the parity run compares them. The rendering test checks the light palette's

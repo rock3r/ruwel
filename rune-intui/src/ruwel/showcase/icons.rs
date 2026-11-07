@@ -1,7 +1,7 @@
 //! The showcase's Icons page: how a request picks its file. Each row shows the same icon asked
 //! for in different ways, with the file it resolved to underneath. The Icon patching page draws one
 //! icon through SVG patchers, and the Theme icons page draws icons through the theme's icon data.
-use super::super::{BASELINE_SHIM, IconHints, IconLayout, IconScale, IconUnit, Icons, SvgPatcher, Theme};
+use super::super::{BASELINE_SHIM, BlendMode, IconHints, IconLayout, IconScale, IconUnit, Icons, SvgPatcher, Theme, Tint};
 use rune::{El, col, el, row, text};
 
 struct Ask<'a> { label: &'a str, path: &'a str, size: f32, scale: f32, sized: bool }
@@ -138,4 +138,29 @@ pub fn layout_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
             IconLayout::new().scale(IconScale::FitArea { width: Dp(24.0), height: Dp(20.0), relative: true }), None))
         .child(row_of("Fill area: shrinks, as the platform computes it", "scale(FillArea { 24 pt, 20 pt })",
             IconLayout::new().scale(IconScale::FillArea { width: Dp(24.0), height: Dp(20.0), relative: true }), None))
+}
+
+/// The Icon paint page: `class.svg` faded, then tinted red in each blend mode.
+pub fn paint_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
+    let cell = |label: &str, layout: IconLayout| {
+        let image = match icons {
+            Some(i) => i.icon_laid_out("expui/nodes/class.svg", t.is_dark, &layout.scale(IconScale::Factor(1.5)), None, scale),
+            None => el().size(24.0, 24.0),
+        };
+        col().w(96.0).gap(4.0).child(row().h(28.0).center_y().child(image))
+            .child(text(label.to_string()).font(t.body()).color(t.global_colors.text.info).offset(0.0, BASELINE_SHIM))
+    };
+    let red = |mode| IconLayout::new().tint(Tint::hex("#DB3B4B", mode).expect("valid hex"));
+    col().gap(12.0)
+        .child(heading(t, "class.svg at 1.5x: alpha 0.5, then a #DB3B4B tint in each blend mode."))
+        .child(row().gap(8.0)
+            .child(cell("No paint", IconLayout::new()))
+            .child(cell("alpha(0.5)", IconLayout::new().alpha(0.5)))
+            .child(cell("SrcIn", red(BlendMode::SrcIn)))
+            .child(cell("Hue", red(BlendMode::Hue))))
+        .child(row().gap(8.0)
+            .child(cell("Saturation", red(BlendMode::Saturation)))
+            .child(cell("Luminosity", red(BlendMode::Luminosity)))
+            .child(cell("Color", red(BlendMode::Color)))
+            .child(cell("Multiply", red(BlendMode::Multiply))))
 }

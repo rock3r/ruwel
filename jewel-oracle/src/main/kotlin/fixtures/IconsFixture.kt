@@ -17,6 +17,7 @@ import com.intellij.platform.icons.design.px as ipx
 import com.intellij.platform.icons.modifiers.IconModifier
 import com.intellij.platform.icons.design.IconAlign
 import com.intellij.platform.icons.modifiers.align
+import com.intellij.platform.icons.modifiers.alpha
 import com.intellij.platform.icons.modifiers.margin
 import com.intellij.platform.icons.modifiers.scale
 import com.intellij.platform.icons.scale.IconScale
@@ -36,11 +37,15 @@ import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.icon.PathIconKey
+import org.jetbrains.jewel.ui.icon.tintColor
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
 
 object IconsFixture : Fixture {
     override val name = "icons"
     override val width = 264
-    override val height = 344
+    override val height = 440
 
     override val scenes = listOf(Scene("normal"))
 
@@ -152,6 +157,37 @@ object IconsFixture : Fixture {
         }
     }
 
+    private const val CLASS = "expui/nodes/class.svg"
+
+    /** The paint cells (#68), in the same order as the Rune fixture's PAINTED: alpha, then a red tint in each blend mode. */
+    @OptIn(ExperimentalJewelApi::class)
+    private val painted: List<Pair<String, IconModifier>> = listOf(
+        "alpha" to IconModifier.alpha(0.5f),
+        "src_in" to IconModifier.tintColor(Color(0xFFDB3B4B), BlendMode.SrcIn),
+        "hue" to IconModifier.tintColor(Color(0xFFDB3B4B), BlendMode.Hue),
+        "saturation" to IconModifier.tintColor(Color(0xFFDB3B4B), BlendMode.Saturation),
+        "luminosity" to IconModifier.tintColor(Color(0xFFDB3B4B), BlendMode.Luminosity),
+        "color" to IconModifier.tintColor(Color(0xFFDB3B4B), BlendMode.Color),
+        "multiply" to IconModifier.tintColor(Color(0xFFDB3B4B), BlendMode.Multiply),
+    )
+
+    @Composable
+    private fun Painted(theme: String) {
+        Row(
+            Modifier.fillMaxWidth().height(48.dp).background(JewelTheme.globalColors.panelBackground).padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for ((cell, modifier) in painted) {
+                val key = "${theme}_paint_$cell"
+                Box(Modifier.size(24.dp), contentAlignment = Alignment.TopStart) {
+                    Icon(contentDescription = key, modifier = Modifier.testTag(key)) {
+                        image(CLASS, IconsFixture::class.java.classLoader, modifier)
+                    }
+                }
+            }
+        }
+    }
+
     @Composable
     override fun Content() {
         Column(Modifier.fillMaxSize()) {
@@ -162,6 +198,8 @@ object IconsFixture : Fixture {
             IntUiTheme(isDark = false) { Themed("light", "intellij") }
             IntUiTheme(isDark = true) { Themed("dark", "darcula") }
             IntUiTheme(isDark = false) { LaidOut() }
+            IntUiTheme(isDark = false) { Painted("light") }
+            IntUiTheme(isDark = true) { Painted("dark") }
         }
     }
 

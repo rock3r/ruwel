@@ -216,3 +216,30 @@ fn layout_modifiers_place_the_icon_where_the_platform_does_at_fractional_scales(
         }
     }
 }
+
+#[test]
+fn alpha_and_every_blend_mode_paint_the_colours_jewel_paints() {
+    // #68. The paint rows start at (12, 356) pt (light) and (12, 404) pt (dark), one 24 pt cell
+    // every 32 pt: alpha 0.5, then a #DB3B4B tint in SrcIn, Hue, Saturation, Luminosity, Color and
+    // Multiply. The expected values are Jewel's own pixels (its headless render at 2x), at two
+    // solid points of class.svg: the pale fill at the centre and the blue stroke at (28, 16) px.
+    let expected: [[[u8; 3]; 2]; 14] = [
+        [[239, 244, 252], [150, 182, 245]], [[219, 59, 75], [219, 59, 75]], [[253, 231, 233], [240, 53, 71]],
+        [[230, 239, 255], [61, 115, 221]], [[102, 110, 124], [51, 114, 238]], [[255, 231, 233], [221, 61, 77]],
+        [[198, 55, 74], [46, 27, 71]],
+        [[40, 47, 63], [63, 91, 148]], [[219, 59, 75], [219, 59, 75]], [[77, 37, 41], [246, 83, 99]],
+        [[1, 53, 161], [85, 138, 245]], [[97, 110, 137], [59, 113, 222]], [[158, 0, 16], [244, 84, 100]],
+        [[32, 12, 23], [72, 32, 73]],
+    ];
+    let img = snap("normal", 2);
+    let at = |x: u32, y: u32| { let i = ((y * img.w + x) * 4) as usize; [img.rgba[i], img.rgba[i + 1], img.rgba[i + 2]] };
+    for (i, want) in expected.iter().enumerate() {
+        let (row, cell) = (i / 7, i % 7);
+        let (x0, y0) = ((12 + 32 * cell as u32) * 2, (356 + 48 * row as u32) * 2);
+        for (k, (dx, dy)) in [(16, 16), (28, 16)].into_iter().enumerate() {
+            let got = at(x0 + dx, y0 + dy);
+            assert!(got.iter().zip(want[k]).all(|(a, b)| a.abs_diff(b) <= 1),
+                "row {row} cell {cell} at ({dx}, {dy}): {got:?}, Jewel draws {:?}", want[k]);
+        }
+    }
+}

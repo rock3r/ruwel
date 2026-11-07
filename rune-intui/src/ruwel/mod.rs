@@ -9,7 +9,7 @@ pub mod theme;
 
 pub use button::{ButtonKind, button};
 pub use checkbox::{checkbox, radio};
-pub use icons::{Horizontal, IconAlign, IconHints, IconLayout, IconScale, IconUnit, Icons, SvgPatcher, ThemeIconData, Vertical};
+pub use icons::{BlendMode, Horizontal, IconAlign, IconHints, IconLayout, IconScale, IconUnit, Icons, SvgPatcher, ThemeIconData, Tint, Vertical};
 pub use interaction::{ComponentState, HasIx, Ix, interactive, track_window_activation};
 pub use link::link;
 pub use text_field::text_field;

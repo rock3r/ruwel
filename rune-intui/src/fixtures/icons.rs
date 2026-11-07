@@ -20,7 +20,7 @@ use super::Spec;
 use rune::{Cx, El, col, el, row};
 use ruwel::icons::theme_data::INT_UI_LIGHT;
 use ruwel::theme::palette;
-use ruwel::{HasIx, Horizontal, IconAlign, IconHints, IconLayout, IconScale, IconUnit, Vertical, Icons, Ix, SvgPatcher, Theme, ThemeIconData};
+use ruwel::{BlendMode, HasIx, Horizontal, Tint, IconAlign, IconHints, IconLayout, IconScale, IconUnit, Vertical, Icons, Ix, SvgPatcher, Theme, ThemeIconData};
 use serde_json::{Map, Value};
 use std::sync::Arc;
 
@@ -202,6 +202,32 @@ fn layout_row(s: &State, scale: f32) -> El {
     }))
 }
 
+const CLASS: &str = "expui/nodes/class.svg";
+
+/// The paint cells (#68): `class.svg` faded to half, then tinted red in each blend mode.
+pub fn painted_cells() -> [(&'static str, IconLayout); 7] {
+    let red = |mode| IconLayout::new().tint(Tint::hex("#DB3B4B", mode).expect("valid hex"));
+    [
+        ("alpha", IconLayout::new().alpha(0.5)),
+        ("src_in", red(BlendMode::SrcIn)),
+        ("hue", red(BlendMode::Hue)),
+        ("saturation", red(BlendMode::Saturation)),
+        ("luminosity", red(BlendMode::Luminosity)),
+        ("color", red(BlendMode::Color)),
+        ("multiply", red(BlendMode::Multiply)),
+    ]
+}
+
+fn paint_row(s: &State, dark: bool, scale: f32) -> El {
+    let theme = if dark { "dark" } else { "light" };
+    let t = if dark { Theme::dark() } else { Theme::light() };
+    row().h(48.0).w_full().fill(t.global_colors.panel_background).padding(12.0).gap(8.0).children(painted_cells().into_iter().map(|(cell, layout)| {
+        let key: &'static str = Box::leak(format!("{theme}_paint_{cell}").into_boxed_str());
+        let icon = s.icons.icon_laid_out(CLASS, dark, &layout, None, scale);
+        el().size(24.0, 24.0).child(icon.key(key).role("image").label(key))
+    }))
+}
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let scale = cx.env().scale;
     if s.theme_switch { return col().w_full().h_full().child(theme_switch(s, scale)); }
@@ -211,11 +237,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(patched(s, false, scale)).child(patched(s, true, scale))
         .child(themed(s, false, scale)).child(themed(s, true, scale))
         .child(layout_row(s, scale))
+        .child(paint_row(s, false, scale)).child(paint_row(s, true, scale))
 }
 
 impl Spec for State {
     const NAME: &'static str = "icons";
-    const SIZE: (f32, f32) = (264.0, 344.0);
+    const SIZE: (f32, f32) = (264.0, 440.0);
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[
         ("normal", |_| {}),
         ("reference", |s| s.reference = true),

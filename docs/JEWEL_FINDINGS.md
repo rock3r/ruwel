@@ -436,3 +436,32 @@ IconModifier.scale(fillArea(24.dp, 20.dp))) }`: the icon is drawn smaller than w
 **Effect on Ruwel.** Ruwel computes the fill factor the same way on purpose, so that it draws
 what the IDE and Jewel draw, and a test in `rune-intui/src/ruwel/icons/layout.rs` pins it. If
 JetBrains fixes the platform, Ruwel follows.
+
+### Icon tint: Jewel and the IntelliJ Platform's Swing renderer paint different colours
+
+- **Status:** open, not reported upstream yet. Ruwel follows Jewel.
+- **Found by:** an agent, 2026-11-07, while working on #68 (part of #31)
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** Jewel's `ComposeLayerPaintingContext` and `IconUtils.toCompose()`; the IntelliJ Platform's `AwtColorFilter` in `platform/icons-impl/intellij/.../rendering/Convertors.kt` at `idea/263.7307.200`
+- **Certainty:** read in source and measured in Jewel
+
+**What happens.** The platform's `ColorFilter.tint(color, blendMode)` reaches two renderers, and
+they disagree. Jewel maps the blend mode one to one onto Compose's `BlendMode`, which Skia applies
+with the W3C compositing formulas. In every mode but `SrcIn`, that also blends the tint into the
+transparent pixels, so the icon's whole box takes the tint colour. The IDE's Swing renderer uses
+`AwtColorFilter` instead. It keeps each pixel's alpha and works in HSB: it takes the tint's hue,
+`Hue` also takes its saturation and brightness, and `Saturation` takes its saturation. The other
+four modes all paint the same colours there.
+
+**What should happen.** Both renderers should paint the same colours for the same modifier.
+
+**How we found it.** In the icons fixture's paint rows, Ruwel matched Jewel exactly on solid pixels
+in every mode, and in both the tint filled each cell's box. We then read the Swing renderer to see
+whether the IDE fills the box too, and found that it uses an HSB filter instead.
+
+**Minimal repro.** Draw `expui/nodes/class.svg` with `IconModifier.tintColor(Color(0xFFDB3B4B),
+BlendMode.Hue)` in Jewel, and with the same modifier in the IDE: Jewel shows a red box around the
+icon, and the IDE shows a red icon on a clear background.
+
+**Effect on Ruwel.** Ruwel paints the colours Jewel paints, because Jewel is the oracle. If
+JetBrains changes either renderer so that both paint the same colours, Ruwel follows that change.

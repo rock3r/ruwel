@@ -2595,6 +2595,7 @@ version = "0.0.1"
 dependencies = [
  "png 0.17.16",
  "quick-xml 0.42.0",
+ "resvg",
  "rune",
  "serde_json",
  "wasm-bindgen",

@@ -13,9 +13,11 @@ use std::{cell::RefCell, collections::HashMap, sync::Arc};
 
 mod embedded { include!(concat!(env!("OUT_DIR"), "/icons_gen.rs")); }
 pub mod layout;
+pub mod paint;
 pub mod patch;
 pub mod theme_data;
 pub use layout::{Horizontal, IconAlign, IconLayout, IconScale, IconUnit, Placed, Vertical};
+pub use paint::{BlendMode, Tint};
 pub use patch::SvgPatcher;
 pub use theme_data::{IconHints, ThemeIconData};
 
@@ -103,6 +105,35 @@ pub fn svg_size(bytes: &[u8]) -> Option<(f32, f32)> {
     Some((attr("width")?, attr("height")?))
 }
 
+/// An SVG scaled to fit `px` square, as straight-alpha sRGB RGBA8: the same rasterization as Rune's
+/// `ImageCache::svg`.
+fn svg_rgba(bytes: &[u8], px: u32) -> Option<(u32, u32, Vec<u8>)> {
+    use resvg::{tiny_skia, usvg};
+    let tree = usvg::Tree::from_data(bytes, &usvg::Options::default()).ok()?;
+    let size = tree.size();
+    let k = px as f32 / size.width().max(size.height());
+    let (w, h) = (((size.width() * k).round() as u32).clamp(1, px), ((size.height() * k).round() as u32).clamp(1, px));
+    let mut pixmap = tiny_skia::Pixmap::new(w, h)?;
+    resvg::render(&tree, tiny_skia::Transform::from_scale(k, k), &mut pixmap.as_mut());
+    Some((w, h, pixmap.pixels().iter().flat_map(|p| { let c = p.demultiply(); [c.red(), c.green(), c.blue(), c.alpha()] }).collect()))
+}
+
+/// A PNG decoded to straight-alpha sRGB RGBA8.
+fn png_rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    let mut d = png::Decoder::new(bytes);
+    d.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
+    let mut reader = d.read_info().ok()?;
+    let mut buf = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut buf).ok()?;
+    buf.truncate(info.buffer_size());
+    let rgba = match info.color_type {
+        png::ColorType::Rgba => buf,
+        png::ColorType::GrayscaleAlpha => buf.chunks_exact(2).flat_map(|c| [c[0], c[0], c[0], c[1]]).collect(),
+        _ => return None,
+    };
+    Some((info.width, info.height, rgba))
+}
+
 /// The file an icon request resolved to, and its bytes.
 #[derive(Clone, Debug)]
 pub struct Resolved { pub path: String, pub bytes: Arc<[u8]> }
@@ -119,6 +150,9 @@ pub struct Icons {
     /// The intrinsic size, in points, of each laid-out request (path, theme, scale), so a redraw
     /// does not read the file again.
     sizes: RefCell<HashMap<(String, bool, u32), (f32, f32)>>,
+    /// Painted rasters: path, theme, size in device pixels, display scale bits (which picks the
+    /// file, such as `@2x`), tint and alpha bits.
+    painted: RefCell<HashMap<(String, bool, u32, u32, Option<Tint>, u32), Option<Image>>>,
     blocking: bool,
 }
 
@@ -133,7 +167,7 @@ impl Icons {
 
     /// Icons read from `sources`, in order.
     pub fn with_sources(waker: Waker, sources: Vec<Box<dyn IconSource>>) -> Icons {
-        Icons { cache: ImageCache::new(waker), sources, loaded: RefCell::new(HashMap::new()), sizes: RefCell::new(HashMap::new()), blocking: false }
+        Icons { cache: ImageCache::new(waker), sources, loaded: RefCell::new(HashMap::new()), sizes: RefCell::new(HashMap::new()), painted: RefCell::new(HashMap::new()), blocking: false }
     }
 
     /// Makes every draw wait until its icon is decoded, so a headless frame (a parity fixture,
@@ -180,9 +214,26 @@ impl Icons {
         });
         let p = layout.place(w as f64, h as f64, scale, icon_scale);
         let pt = |px: i32| px as f32 / scale;
-        let image = self.draw(path, dark, pt(p.image[2].max(p.image[3])), scale, false, None)
-            .size(pt(p.image[2]), pt(p.image[3])).absolute(pt(p.image[0]), pt(p.image[1]));
-        el().size(pt(p.width), pt(p.height)).child(image)
+        let size = pt(p.image[2].max(p.image[3]));
+        let image = if layout.painted() { self.draw_painted(path, dark, size, scale, layout) } else { self.draw(path, dark, size, scale, false, None) };
+        el().size(pt(p.width), pt(p.height)).child(image.size(pt(p.image[2]), pt(p.image[3])).absolute(pt(p.image[0]), pt(p.image[1])))
+    }
+
+    /// The icon rasterized, tinted and faded on the CPU (`icons::paint`), then drawn as pixels:
+    /// SVGs through resvg at the size Rune's image cache would use, bitmaps decoded as they are.
+    fn draw_painted(&self, path: &str, dark: bool, size: f32, scale: f32, layout: &IconLayout) -> El {
+        let px = (size * scale).ceil().clamp(1.0, 1024.0) as u32;
+        let alpha = layout.alpha.unwrap_or(1.0);
+        let key = (path.to_string(), dark, px, scale.to_bits(), layout.tint, alpha.to_bits());
+        let image = self.painted.borrow_mut().entry(key).or_insert_with(|| {
+            let r = self.resolve(path, dark, size, scale, false)?;
+            let (w, h, mut rgba) = if r.path.ends_with(".svg") { svg_rgba(&r.bytes, px)? } else { png_rgba(&r.bytes)? };
+            paint::paint(&mut rgba, layout.tint, alpha);
+            Some(self.cache.rgba(w, h, rgba))
+        }).clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let (true, Some(i)) = (self.blocking, &image) { let _ = i.wait(); }
+        match image { Some(i) => el().size(size, size).pixels(i.pixels()), None => el().size(size, size) }
     }
 
     /// An icon as a theme draws it: `hints` (from the theme's icon data) may read another file
@@ -301,6 +352,20 @@ mod tests {
         let i = Icons::with_sources(waker(), vec![Box::new(Counting(HashMap::from([("x.svg", SVG)]), Arc::default()))]);
         assert_eq!(resolved(&i, "x.svg", true, 16.0, 2.0, false), "x.svg");
         assert!(i.resolve("missing.svg", true, 16.0, 2.0, false).is_none());
+    }
+
+    #[test]
+    fn a_painted_icon_at_another_display_scale_reads_its_own_file() {
+        // The same 32 px size two ways: 16 pt scaled by 2 on a 1x display, and 16 pt on a 2x
+        // display. The 2x request must resolve x@2x.svg rather than reuse the 1x raster.
+        const SVG2: &[u8] = br#"<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8"/></svg>"#;
+        let i = Icons::with_sources(waker(), vec![Box::new(Counting(HashMap::from([("x.svg", SVG), ("x@2x.svg", SVG2)]), Arc::default()))]).blocking();
+        let faded = IconLayout::new().alpha(0.5);
+        let _ = i.icon_laid_out("x.svg", false, &faded.scale(IconScale::Factor(2.0)), None, 1.0);
+        let _ = i.icon_laid_out("x.svg", false, &faded, None, 2.0);
+        let keys: Vec<(u32, u32)> = i.painted.borrow().keys().map(|k| (k.2, k.3)).collect();
+        assert_eq!(keys.len(), 2, "one painted raster per display scale: {keys:?}");
+        assert!(i.resolve("x.svg", false, 16.0, 2.0, false).is_some_and(|r| r.path == "x@2x.svg"));
     }
 
     #[test]

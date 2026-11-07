@@ -11,3 +11,4 @@ expui/meetNewUi/lightTheme.svg
 expui/meetNewUi/darkTheme.svg
 expui/toolwindows/palette.svg
 expui/remoteServers/resumeScaled.png
+expui/nodes/class.svg
