@@ -3,7 +3,10 @@
 // tools/provenance.py, which hashes the inputs by the same rules and fails if they changed.
 package oracle
 
+import fixtures.FIXTURES
 import java.io.File
+import java.net.URI
+import java.net.URL
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -58,27 +61,56 @@ private fun git(root: File, vararg args: String): String? = runCatching {
     if (p.waitFor() == 0) text else null
 }.getOrNull()
 
-/** Jars on the runtime classpath. */
-private fun classpathJars(): List<File> =
-    System.getProperty("java.class.path").split(File.pathSeparator).map(::File).filter { it.isFile && it.name.endsWith(".jar") }
+/**
+ * Classes whose jars the record must find: Jewel's Int UI standalone (it also holds the fonts),
+ * Compose `ui-desktop` and Skiko.
+ */
+private val ANCHOR_CLASSES = listOf(
+    "org.jetbrains.jewel.intui.standalone.IntUiTypography",
+    "androidx.compose.ui.Modifier",
+    "org.jetbrains.skiko.SkiaLayer",
+)
+
+private object Anchor
+
+/** The jar that holds a resource URL (`jar:file:/a/b.jar!/x`), or null for other URLs. */
+private fun jarOf(url: URL): File? =
+    if (url.protocol != "jar") null else runCatching { File(URI(url.path.substringBefore("!/"))) }.getOrNull()
+
+/**
+ * Jars on the runtime classpath. `java.class.path` alone is not enough: under Gradle's `test` task
+ * it can name only the test worker's own jar. So the jars are also found through the class loader:
+ * the jars of [ANCHOR_CLASSES], and every jar with a `META-INF/MANIFEST.MF`. [classPath] is the
+ * value of `java.class.path`; tests pass an empty one.
+ */
+internal fun classpathJars(classPath: String = System.getProperty("java.class.path").orEmpty()): List<File> {
+    val loader = Anchor::class.java.classLoader
+    val found = linkedSetOf<File>()
+    classPath.split(File.pathSeparator).filter { it.isNotEmpty() }.mapTo(found) { File(it).absoluteFile }
+    for (name in ANCHOR_CLASSES) runCatching {
+        Class.forName(name, false, loader).protectionDomain?.codeSource?.location?.toURI()?.let { found += File(it).absoluteFile }
+    }
+    runCatching { loader.getResources("META-INF/MANIFEST.MF").toList().mapNotNullTo(found, ::jarOf) }
+    return found.filter { it.isFile && it.name.endsWith(".jar") }
+}
 
 /**
  * The version of an artifact on the classpath, read from Gradle's cache layout
  * (.../<group>/<artifact>/<version>/<hash>/<artifact>-<version>.jar), else from the file name.
  */
-private fun artifactVersion(group: String, artifact: String): String? {
-    for (jar in classpathJars()) {
+internal fun artifactVersion(group: String, artifact: String, jars: List<File> = classpathJars()): String? {
+    for (jar in jars) {
         val parts = jar.absolutePath.split(File.separator)
         val i = parts.indexOf(group)
         if (i >= 0 && parts.getOrNull(i + 1) == artifact) return parts.getOrNull(i + 2)
     }
-    return classpathJars().firstNotNullOfOrNull { Regex("^${Regex.escape(artifact)}-(\\d[^/]*)\\.jar$").find(it.name)?.groupValues?.get(1) }
+    return jars.firstNotNullOfOrNull { Regex("^${Regex.escape(artifact)}-(\\d[^/]*)\\.jar$").find(it.name)?.groupValues?.get(1) }
 }
 
 /** sha256 of every font file bundled in a classpath jar, such as Jewel's Inter (/fonts/inter/). */
-private fun fontHashes(): Map<String, String> {
+internal fun fontHashes(jars: List<File> = classpathJars()): Map<String, String> {
     val out = sortedMapOf<String, String>()
-    for (jar in classpathJars()) runCatching {
+    for (jar in jars) runCatching {
         JarFile(jar).use { jf ->
             for (e in jf.entries()) {
                 val n = e.name.lowercase()
@@ -143,17 +175,26 @@ fun writeProvenance(out: File, scenarioRoot: File, kind: String, scale: Double?,
 }
 
 /**
- * Fails unless [jewelOut] holds a headless run made from the current oracle inputs. The on-screen
- * oracle takes control positions from that run's semantics trees, so stale trees would put its
- * clicks and hovers on the wrong controls.
+ * Fails unless [jewelOut] holds a headless run made from the current oracle inputs that wrote every
+ * fixture in [fixtures] (by default, every fixture in the registry). The on-screen oracle takes
+ * control positions from that run's semantics trees, so stale trees would put its clicks and hovers
+ * on the wrong controls. A run with a fixture filter leaves the other fixtures' trees as an older
+ * run wrote them.
  */
-fun requireCurrentHeadlessRun(jewelOut: File, scenarioRoot: File) {
+fun requireCurrentHeadlessRun(jewelOut: File, scenarioRoot: File, fixtures: List<String> = FIXTURES.map { it.name }) {
     val f = File(jewelOut, "provenance.json")
     require(f.isFile) { "$f is missing: run the headless oracle (gradlew run) before the on-screen oracle" }
-    val stored = Json.parseToJsonElement(f.readText()).jsonObject["inputs_sha256"]?.jsonPrimitive?.contentOrNull
+    val rec = Json.parseToJsonElement(f.readText()).jsonObject
+    val stored = rec["inputs_sha256"]?.jsonPrimitive?.contentOrNull
     require(stored == combinedHash(oracleInputs(repoRoot(), scenarioRoot))) {
         "the headless outputs in $jewelOut are stale: the oracle sources or scenarios changed since that run. " +
             "Run the headless oracle (gradlew run) again before the on-screen oracle"
+    }
+    val written = (rec["fixtures"] as? JsonArray).orEmpty().mapNotNull { it.jsonPrimitive.contentOrNull }.toSet()
+    val missing = fixtures.filter { it !in written }
+    require(missing.isEmpty()) {
+        "the headless run recorded in $f did not write the fixtures $missing, so their semantics trees may be stale. " +
+            "Run the headless oracle (gradlew run) without a fixture filter before the on-screen oracle"
     }
 }
 

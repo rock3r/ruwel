@@ -42,13 +42,18 @@ therefore leaves no record, and `--skip-jewel` refuses to reuse its outputs.
 | `scenario_root` | the scenario directory the run read |
 | `consumed` | other oracle outputs the run read, with their sha256: for the on-screen oracle, the headless `normal.tree.json` files it takes control positions from, and the `steps_*.json` files it takes the expected focus from |
 | `outputs` | files the run wrote that the check pins, with their sha256: for the styling dump, its `styling_*.json` files |
-| `versions` | Jewel, Compose (`ui-desktop`), Skiko and the Kotlin standard library, read from the jars on the oracle's classpath |
+| `versions` | Jewel, Compose (`ui-desktop`), Skiko and the Kotlin standard library, read from the jars on the oracle's classpath (see below) |
 | `git` | the repository commit, and `dirty`: whether the oracle sources or scenarios had uncommitted changes |
 | `inputs`, `inputs_sha256` | the sha256 of every oracle input, and one hash over all of them (see below) |
 | `jdk`, `os` | JDK version, vendor and VM; OS name, version and architecture |
 | `display` | the scale the pixels were made at, and where that number comes from |
 | `renderer` | `api`: `SOFTWARE` for the headless runner, Compose's render API (`METAL` on macOS) for the on-screen oracle; `info`: Skiko's description of the GPU and backend, when the window offers one |
 | `fonts` | the sha256 of every font file in the jars on the classpath, Jewel's Inter and JetBrains Mono (`fonts/inter/`, `fonts/jetbrains-mono/`) |
+
+The oracle finds these jars in two ways. It reads `java.class.path`, and it also asks its class
+loader: for the jars of one Jewel, one Compose and one Skiko class, and for every jar with a
+manifest. Under Gradle's `test` task, `java.class.path` may not list the dependency jars, so the
+class loader alone must find them. `ProvenanceTest` checks this with an empty `java.class.path`.
 
 The Rune record holds the same kind of facts: `git`, `rune.revision` (the `vendor/rune` commit),
 `rune.patch_applied` (whether `rune-on_focus_change.patch` is applied: `true`, `false` or `null` when
@@ -109,8 +114,11 @@ Two more cases fail the check:
 - **Changed semantics trees.** The on-screen oracle clicks and hovers at control positions from
   `out/jewel/<fixture>/normal.tree.json`, and checks focus against the headless
   `steps_*.json` observations. Its record hashes those files, and the check fails if a later
-  headless run changed them. The on-screen oracle also refuses to start when the headless
-  outputs are missing or were made from other oracle sources or scenarios.
+  headless run changed them. An on-screen record without the hash of every fixture's
+  `normal.tree.json` also fails: it can be from before these hashes were recorded. The on-screen
+  oracle also refuses to start when the headless outputs are missing, were made from other oracle
+  sources or scenarios, or come from a run that did not write every fixture in the registry (a run
+  with a fixture filter).
 - **A stale styling dump.** `dumpStyling` is a separate task, so rerunning only the headless oracle
   would leave old `styling_*.json` files beside a current record. The styling dump has its own
   record, which fails when its inputs changed; it also fails when a `styling_*.json` file it wrote
@@ -140,9 +148,9 @@ Provenance: Jewel 0.42.0-263.7307.200, Compose 1.12.1 (oracle 0123456, JDK 25.0.
 ## Tests
 
 - `tools/test_provenance.py`: the check passes on unchanged inputs and fails on an edited oracle
-  source, build file or scenario, on added and removed scenarios and on a missing record. It also
-  runs the real `run_parity.sh --skip-jewel` in a copy of the repository and edits an input after a
-  run. Run it with `python3 -m unittest discover -s tools`.
+  source, build file or scenario, on added and removed scenarios, on a missing record and on an
+  on-screen record without tree hashes. It also runs the real `run_parity.sh --skip-jewel` in a
+  copy of the repository and edits an input after a run. Run it with `python3 -m unittest discover -s tools`.
 - `jewel-oracle/src/test/kotlin/oracle/ProvenanceTest.kt`: the oracle hashes its inputs exactly as
   `tools/provenance.py` does, and writes every field (`./gradlew test`).
 - `ci/test_nightly_summary.py`: the one-line summary.

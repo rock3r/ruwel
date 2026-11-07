@@ -53,6 +53,12 @@ class Repo:
                    "inputs_sha256": provenance.combined(inputs), "inputs": inputs,
                    "jdk": {"version": "25.0.1"}, "os": {"name": "Mac OS X", "version": "15.1", "arch": "aarch64"},
                    "display": {"scale": 2.0}, "renderer": {"api": "METAL"}, "fonts": {"a.jar!/fonts/inter/Inter-Regular.ttf": "00"}}
+            if d != "jewel":
+                # The on-screen oracle records the headless semantics trees it took positions from.
+                tree = self.root / "out/jewel/buttons/normal.tree.json"
+                if not tree.exists():
+                    self.write("out/jewel/buttons/normal.tree.json", '{"key": "ok"}')
+                rec["consumed"] = {"jewel/buttons/normal.tree.json": provenance.sha256(tree)}
             self.write(f"out/{d}/provenance.json", json.dumps(rec))
             if d == "jewel":
                 # The styling dump: its own record next to the oracle run's, pinning the files it wrote.
@@ -145,6 +151,21 @@ class CheckTest(unittest.TestCase):
         code, out = self.repo.check("jewel_screen")
         self.assertEqual(1, code)
         self.assertIn("other oracle outputs that changed or disappeared since: jewel/buttons/normal.tree.json", out)
+
+    def test_an_on_screen_record_without_tree_hashes_fails(self):
+        # A record from before the on-screen oracle recorded the trees it read (#22).
+        p = self.repo.root / "out/jewel_screen/provenance.json"
+        rec = json.loads(p.read_text())
+        self.assertEqual(0, self.repo.check("jewel_screen")[0])
+        del rec["consumed"]
+        p.write_text(json.dumps(rec))
+        code, out = self.repo.check("jewel_screen")
+        self.assertEqual(1, code, out)
+        self.assertIn("does not hold the hash of the headless semantics tree of: buttons", out)
+        # Hashes of other files only, such as the headless observations, are not enough.
+        rec["consumed"] = {"jewel/buttons/steps_press_and_hover.json": "00"}
+        p.write_text(json.dumps(rec))
+        self.assertEqual(1, self.repo.check("jewel_screen")[0])
 
     def test_consumed_paths_may_leave_the_output_parent(self):
         # The on-screen oracle read trees from a directory that is not a sibling of its output.

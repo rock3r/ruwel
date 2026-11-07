@@ -133,7 +133,19 @@ def check(path, root=ROOT, out=sys.stdout):
         return 1
     # Other oracle outputs the run read, such as the headless semantics trees the on-screen oracle
     # takes control positions from. Paths are relative to the parent of the output directory.
-    moved = [rel for rel, h in sorted((rec.get("consumed") or {}).items()) if not same(path.parent.parent / rel, h)]
+    consumed = rec.get("consumed") or {}
+    if rec.get("kind") == "on_screen":
+        # An on-screen record from before the trees were recorded cannot show that its goldens used
+        # the current control positions.
+        untracked = [f for f in sorted(written)
+                     if not any(rel == f"{f}/normal.tree.json" or rel.endswith(f"/{f}/normal.tree.json") for rel in consumed)]
+        if untracked:
+            print(f"ERROR: the on-screen record {path} does not hold the hash of the headless semantics tree"
+                  f" of: {', '.join(untracked)}. It may be from before these hashes were recorded, so nothing"
+                  " says which control positions the goldens used.", file=out)
+            print("Run ./run_parity.sh without --skip-jewel to make them again.", file=out)
+            return 1
+    moved = [rel for rel, h in sorted(consumed.items()) if not same(path.parent.parent / rel, h)]
     if moved:
         print(f"ERROR: the outputs in {path.parent} were made from other oracle outputs that changed or"
               f" disappeared since: {', '.join(moved)}.", file=out)

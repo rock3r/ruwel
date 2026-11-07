@@ -1,5 +1,6 @@
 package oracle
 
+import fixtures.FIXTURES
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
@@ -54,7 +55,7 @@ class ProvenanceTest {
     fun theOnScreenOracleRefusesStaleOrMissingHeadlessOutputs() {
         val jewelOut = Files.createTempDirectory("jewel").toFile()
         assertFailsWith<IllegalArgumentException> { requireCurrentHeadlessRun(jewelOut, File(root, "scenarios")) }
-        writeProvenance(jewelOut, File(root, "scenarios"), "headless", 2.0, "test", listOf("buttons"), buildJsonObject { put("api", "SOFTWARE") })
+        writeProvenance(jewelOut, File(root, "scenarios"), "headless", 2.0, "test", FIXTURES.map { it.name }, buildJsonObject { put("api", "SOFTWARE") })
         requireCurrentHeadlessRun(jewelOut, File(root, "scenarios"))
         // The same headless outputs, against scenarios edited since that run.
         val edited = Files.createTempDirectory("scenarios").toFile()
@@ -62,6 +63,37 @@ class ProvenanceTest {
         File(edited, "buttons").listFiles { f -> f.extension == "json" }!!.first().appendText("\n")
         val e = assertFailsWith<IllegalArgumentException> { requireCurrentHeadlessRun(jewelOut, edited) }
         assertTrue("stale" in e.message!!, e.message)
+    }
+
+    /**
+     * A headless run with a fixture filter writes a current record, but the other fixtures' trees
+     * stay as an older run wrote them. The on-screen oracle plays every fixture in the registry.
+     */
+    @Test
+    fun theOnScreenOracleRefusesAHeadlessRunThatDidNotWriteEveryFixture() {
+        val scenarios = File(root, "scenarios")
+        val names = FIXTURES.map { it.name }
+        assertTrue(names.size > 1, "the registry has more than one fixture: $names")
+        val jewelOut = Files.createTempDirectory("jewel").toFile()
+        writeProvenance(jewelOut, scenarios, "headless", 2.0, "test", names.take(1), buildJsonObject { put("api", "SOFTWARE") })
+        val e = assertFailsWith<IllegalArgumentException> { requireCurrentHeadlessRun(jewelOut, scenarios) }
+        assertTrue("did not write the fixtures ${names.drop(1)}" in e.message!!, e.message)
+        writeProvenance(jewelOut, scenarios, "headless", 2.0, "test", names, buildJsonObject { put("api", "SOFTWARE") })
+        requireCurrentHeadlessRun(jewelOut, scenarios)
+    }
+
+    /**
+     * Under Gradle's `test` task, `java.class.path` can name only the test worker's jar. The jars must
+     * still be found through the class loader, so the versions and fonts do not depend on it.
+     */
+    @Test
+    fun findsTheJarsWithoutJavaClassPath() {
+        val declared = Regex("jewel-int-ui-standalone:([^\"]+)").find(File(root, "jewel-oracle/build.gradle.kts").readText())!!.groupValues[1]
+        val jars = classpathJars(classPath = "")
+        assertEquals(declared, artifactVersion("org.jetbrains.jewel", "jewel-int-ui-standalone", jars))
+        assertTrue(!artifactVersion("org.jetbrains.compose.ui", "ui-desktop", jars).isNullOrEmpty(), "Compose version in $jars")
+        assertTrue(!artifactVersion("org.jetbrains.skiko", "skiko-awt", jars).isNullOrEmpty(), "Skiko version in $jars")
+        assertTrue(fontHashes(jars).keys.any { it.endsWith("fonts/inter/Inter-Regular.ttf") }, "Jewel's Inter is hashed")
     }
 
     @Test
