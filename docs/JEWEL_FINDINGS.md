@@ -465,3 +465,29 @@ icon, and the IDE shows a red icon on a clear background.
 
 **Effect on Ruwel.** Ruwel paints the colours Jewel paints, because Jewel is the oracle. If
 JetBrains changes either renderer so that both paint the same colours, Ruwel follows that change.
+
+### Icon layers: a scaled row or column moves its children by their unscaled size
+
+- **Status:** open, not reported upstream yet. This is a bug in the IntelliJ Platform's icon pipeline, not in Jewel: Jewel shows it because it uses the platform's code.
+- **Found by:** an agent, 2026-11-07, while working on #73 (part of #32)
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** IntelliJ Platform, `platform/icons-impl/src/com/intellij/platform/icons/impl/rendering/layers/LayoutIconLayerRenderer.kt` at `idea/263.7307.200`, `render`, lines 49 (row) and 63 (column): each child is drawn in a context scaled by the layout's factor (`scale = base.scale`, lines 46 and 60), but the offset grows by `nestedRenderer.layout.consumedSpace(paintingContext.scaling)`, which is measured in the parent's context
+- **Certainty:** read in source and measured in Jewel
+
+**What happens.** A row with `scale(factor(0.5))` draws its children at half their size. Each
+child then moves the next one right by the space it takes at full size. With two 16 pt icons, the
+row is 16 pt wide: the first icon is drawn 8 pt wide at 0, and the second at 16 pt, outside the
+row, where the icon's layer cuts it off. A column does the same downwards.
+
+**What should happen.** The offset should be measured in the child's scaled context, so that the
+second icon sits at 8 pt, right after the first.
+
+**How we found it.** We read the renderer while porting layouts. The icons fixture's
+`light_layers_scaled_row` cell then showed Jewel drawing only the first, shrunken icon.
+
+**Minimal repro.** Draw `Icon(...) { row(IconModifier.scale(factor(0.5f))) { image(settings); image(class) } }`
+with two 16 pt icons: only the first one appears.
+
+**Effect on Ruwel.** Ruwel moves the children the same way on purpose, so that it draws what the
+IDE and Jewel draw. A unit test in `rune-intui/src/ruwel/icons/layers.rs` pins this. If JetBrains
+fixes the platform, Ruwel follows.

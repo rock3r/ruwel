@@ -18,14 +18,14 @@ pub enum IconUnit { Dp(f64), Px(i32) }
 
 impl IconUnit {
     /// `IconUnit.asFractionalPixels`.
-    fn fractional(self, s: Scaling) -> f32 {
+    pub(super) fn fractional(self, s: Scaling) -> f32 {
         match self {
             IconUnit::Px(v) => s.context * v as f32,
             IconUnit::Dp(v) => (s.density as f64 * s.context as f64 * v) as f32,
         }
     }
     /// `IconUnit.asPixels`.
-    fn pixels(self, s: Scaling) -> i32 { round(self.fractional(s)) }
+    pub(super) fn pixels(self, s: Scaling) -> i32 { round(self.fractional(s)) }
 }
 
 /// How a layer's or an icon's size changes.
@@ -44,7 +44,7 @@ impl IconScale {
     /// `IconScale.toFactor`. Fill area divides the icon's size by the area's, the inverse of
     /// fit area, exactly as `DefaultFillAreaScale` does at the pinned revision
     /// (docs/JEWEL_FINDINGS.md).
-    fn factor(self, density: f32, width: i32, height: i32, context: f32) -> f32 {
+    pub(super) fn factor(self, density: f32, width: i32, height: i32, context: f32) -> f32 {
         match self {
             IconScale::Factor(f) => f as f32,
             IconScale::FitArea { width: w, height: h, relative } | IconScale::FillArea { width: w, height: h, relative } => {
@@ -57,7 +57,7 @@ impl IconScale {
         }
     }
 
-    fn relative(self) -> bool {
+    pub(super) fn relative(self) -> bool {
         match self { IconScale::Factor(_) => true, IconScale::FitArea { relative, .. } | IconScale::FillArea { relative, .. } => relative }
     }
 }
@@ -72,10 +72,10 @@ pub struct IconAlign { pub vertical: Vertical, pub horizontal: Horizontal }
 
 /// The density of the display and the context scale (`DefaultScalingContext`).
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Scaling { density: f32, context: f32 }
+pub(super) struct Scaling { pub(super) density: f32, pub(super) context: f32 }
 
 /// Kotlin's `Float.roundToInt`: half rounds up (`Math.round`).
-fn round(v: f32) -> i32 { (v + 0.5).floor() as i32 }
+pub(super) fn round(v: f32) -> i32 { (v + 0.5).floor() as i32 }
 
 /// The layout modifiers of one icon layer: its margins and its scale.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -83,8 +83,9 @@ pub struct IconLayout {
     /// Left, top, right and bottom margins.
     pub margin: Option<[IconUnit; 4]>,
     pub scale: Option<IconScale>,
-    /// Used only inside a slot (see [`IconLayout::place_in`]). A single icon has none, so its
-    /// align changes nothing, as in the platform and Jewel; layered icons (#32) give slots.
+    /// Where the image sits in its slot. The icon gives each top-level layer a slot the size of
+    /// the whole icon, so a single layer moves only where its own space is larger than its image
+    /// (an area scale, or uneven margins centred); see `icons::layers`.
     pub align: Option<IconAlign>,
     /// `alpha(...)`: multiplies the icon's coverage. 1 when unset.
     pub alpha: Option<f32>,
@@ -113,57 +114,14 @@ impl IconLayout {
     /// Whether the icon's pixels are painted (tinted or faded) before drawing.
     pub fn painted(&self) -> bool { self.tint.is_some() || self.alpha.is_some_and(|a| a != 1.0) }
 
-    fn margins(&self) -> [IconUnit; 4] { self.margin.unwrap_or([IconUnit::Dp(0.0); 4]) }
-
-    /// `LayerLayout.consumedSpace(scaling)` for an image `w` x `h` points.
-    fn consumed(&self, w: f64, h: f64, s: Scaling) -> (i32, i32) {
-        // The layer's own size, as `CompoundSize`s: a factor multiplies the rounded pixel size,
-        // an area replaces it.
-        let inner = Scaling { density: s.density, context: if self.scale.is_none_or(|sc| sc.relative()) { s.context } else { 1.0 } };
-        let (iw, ih) = match self.scale {
-            Some(IconScale::Factor(f)) => (
-                round(IconUnit::Dp(w).pixels(inner) as f32 * f as f32),
-                round(IconUnit::Dp(h).pixels(inner) as f32 * f as f32),
-            ),
-            Some(IconScale::FitArea { width, height, .. }) | Some(IconScale::FillArea { width, height, .. }) =>
-                (width.pixels(inner), height.pixels(inner)),
-            None => (IconUnit::Dp(w).pixels(inner), IconUnit::Dp(h).pixels(inner)),
-        };
-        let [l, t, r, b] = self.margins();
-        (l.pixels(s) + iw.max(0) + r.pixels(s), t.pixels(s) + ih.max(0) + b.pixels(s))
-    }
+    pub(super) fn margins(&self) -> [IconUnit; 4] { self.margin.unwrap_or([IconUnit::Dp(0.0); 4]) }
 
     /// The icon's size and the image's box, for an image `w` x `h` points on a display of
-    /// `density`, with `icon_scale` passed to the whole icon (`Scaling.resolve`, then
-    /// `LayerLayout.placement` in a context with no slot, as Jewel's `Icon` draws).
+    /// `density`, with `icon_scale` passed to the whole icon: a one-layer icon, laid out as
+    /// `icons::layers::compose` lays out any icon.
     pub fn place(&self, w: f64, h: f64, density: f32, icon_scale: Option<IconScale>) -> Placed {
-        self.place_in(w, h, density, icon_scale, None)
-    }
-
-    /// Like [`IconLayout::place`], in a slot of `slot` device pixels. `LayerLayout.placement`
-    /// applies align only when the painting context has a slot; Jewel's `Icon` paints a single
-    /// icon in a context without one (`ComposeLayerPaintingContext(this, scaling = ...)`), so
-    /// [`IconLayout::place`] passes none.
-    pub fn place_in(&self, w: f64, h: f64, density: f32, icon_scale: Option<IconScale>, slot: Option<(i32, i32)>) -> Placed {
-        let (ow, oh) = self.consumed(w, h, Scaling { density, context: 1.0 });
-        let f = icon_scale.map_or(1.0, |sc| sc.factor(density, ow, oh, 1.0));
-        let (width, height) = (round(ow as f32 * f), round(oh as f32 * f));
-        let s = Scaling { density, context: f };
-        let (dw, dh) = (IconUnit::Dp(w).pixels(s), IconUnit::Dp(h).pixels(s));
-        let lf = self.scale.map_or(1.0, |sc| sc.factor(density, dw, dh, f));
-        let [l, t, r, b] = self.margins();
-        let (x, y, iw, ih) = (l.pixels(s), t.pixels(s), round(dw as f32 * lf), round(dh as f32 * lf));
-        // `LayerLayout.placement`: integer offsets from the slot, then clamped at 0.
-        let (mut dx, mut dy) = (0, 0);
-        if let (Some(a), Some((sw, sh))) = (self.align, slot) {
-            if sh > 0 {
-                dy = match a.vertical { Vertical::Center => sh / 2 - ih / 2 - y, Vertical::Bottom => sh - y - b.pixels(s) - ih, Vertical::Top => 0 };
-            }
-            if sw > 0 {
-                dx = match a.horizontal { Horizontal::Center => sw / 2 - iw / 2 - x, Horizontal::Right => sw - x - r.pixels(s) - iw, Horizontal::Left => 0 };
-            }
-        }
-        Placed { width, height, image: [(x + dx).max(0), (y + dy).max(0), iw, ih] }
+        let c = super::layers::compose(&[super::layers::IconLayer::image("", *self)], density, icon_scale, &|_| (w, h));
+        Placed { width: c.width, height: c.height, image: c.images[0].rect }
     }
 }
 
@@ -230,20 +188,11 @@ mod tests {
     const BOTTOM_RIGHT: IconAlign = IconAlign { vertical: Vertical::Bottom, horizontal: Horizontal::Right };
 
     #[test]
-    fn align_changes_nothing_for_a_single_icon_as_in_jewel() {
-        // Jewel's Icon paints a single icon without a slot, so LayerLayout.placement skips align.
+    fn bottom_right_moves_nothing_when_the_margins_fill_the_slot() {
+        // The single layer's slot is its own space, margins included: bottom-right lands where the
+        // margins already put the image (icons::layers covers the cases where align does move it).
         let plain = IconLayout::new().margin(Dp(2.0), Dp(2.0), Dp(2.0), Dp(2.0));
         assert_eq!(plain.align(BOTTOM_RIGHT).place(16.0, 16.0, 2.0, None), plain.place(16.0, 16.0, 2.0, None));
-    }
-
-    #[test]
-    fn in_a_slot_align_moves_the_image_with_integer_halves() {
-        // For #32's layers: a 32 px image in a 41 x 41 slot. Centre uses integer division
-        // (41 / 2 - 32 / 2 = 4), bottom-right keeps the far margin (41 - 0 - 0 - 32 = 9).
-        let center = IconLayout::new().align(IconAlign { vertical: Vertical::Center, horizontal: Horizontal::Center });
-        assert_eq!(center.place_in(16.0, 16.0, 2.0, None, Some((41, 41))).image, [4, 4, 32, 32]);
-        let br = IconLayout::new().margin(Dp(0.0), Dp(0.0), Dp(1.0), Dp(1.0)).align(BOTTOM_RIGHT);
-        assert_eq!(br.place_in(16.0, 16.0, 2.0, None, Some((41, 41))).image, [7, 7, 32, 32]);
     }
 
     #[test]

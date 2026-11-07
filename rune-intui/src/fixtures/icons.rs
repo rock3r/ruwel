@@ -14,13 +14,15 @@
 //! `tests/icons_render.rs` compares the two scenes at 1x and 2x.
 //!
 //! Two more rows, light and dark, draw `settings.svg` through one SVG patcher each (see `PATCHED`).
-//! The last two draw checkbox and radio icons through Int UI's theme icon data (see `THEMED`).
+//! Then checkbox and radio icons through Int UI's theme icon data (see `THEMED`), layout modifiers
+//! (`laid_out`), paint modifiers (`painted_cells`) and layered icons (`layered_cells`,
+//! `layered_cells_2`).
 
 use super::Spec;
 use rune::{Cx, El, col, el, row};
 use ruwel::icons::theme_data::INT_UI_LIGHT;
 use ruwel::theme::palette;
-use ruwel::{BlendMode, HasIx, Horizontal, Tint, IconAlign, IconHints, IconLayout, IconScale, IconUnit, Vertical, Icons, Ix, SvgPatcher, Theme, ThemeIconData};
+use ruwel::{BlendMode, HasIx, Horizontal, Tint, IconAlign, IconHints, IconLayer, IconLayout, IconScale, IconUnit, Vertical, Icons, Ix, SvgPatcher, Theme, ThemeIconData};
 use serde_json::{Map, Value};
 use std::sync::Arc;
 
@@ -187,7 +189,8 @@ pub fn laid_out() -> [(&'static str, IconLayout, Option<IconScale>); 6] {
         ("fit", IconLayout::new().scale(IconScale::FitArea { width: Dp(24.0), height: Dp(20.0), relative: true }), None),
         ("fill", IconLayout::new().scale(IconScale::FillArea { width: Dp(24.0), height: Dp(20.0), relative: true }), None),
         ("icon_scale", IconLayout::new().margin(Dp(2.0), Dp(2.0), Dp(2.0), Dp(2.0)), Some(IconScale::Factor(1.5))),
-        // A single icon has no slot, so align changes nothing (moved to #32 with the layers).
+        // The layer's slot is its own space, which its margins fill on every side: bottom-right
+        // lands where the margins already put it, and nothing moves (see `layered_cells`).
         ("align", IconLayout::new().margin(Dp(2.0), Dp(2.0), Dp(2.0), Dp(2.0))
             .align(IconAlign { vertical: Vertical::Bottom, horizontal: Horizontal::Right }), None),
     ]
@@ -228,6 +231,80 @@ fn paint_row(s: &State, dark: bool, scale: f32) -> El {
     }))
 }
 
+/// The layered cells (#73): icons of several layers, each in a 32 pt box at its top-left corner.
+/// `half` is an image at half its size, so the slots it sits in are larger than it.
+pub fn layered_cells() -> Vec<(&'static str, Vec<IconLayer>)> {
+    use IconUnit::Dp;
+    let plain = IconLayout::new;
+    let half = || IconLayout::new().scale(IconScale::Factor(0.5));
+    let at = |vertical, horizontal| IconAlign { vertical, horizontal };
+    vec![
+        // Two top-level layers: the icon is as big as settings.svg, and the half-size class.svg
+        // aligns in that 16 pt slot.
+        ("stack", vec![IconLayer::image(SETTINGS, plain()), IconLayer::image(CLASS, half().align(at(Vertical::Bottom, Horizontal::Right)))]),
+        // One layer whose space is wider than its image: centring moves it by 4 pt.
+        ("fit_center", vec![IconLayer::image(SETTINGS, IconLayout::new()
+            .scale(IconScale::FitArea { width: Dp(24.0), height: Dp(16.0), relative: true })
+            .align(at(Vertical::Center, Horizontal::Center)))]),
+        // 16 + 1 + 8 pt wide; the last child sits at the bottom of its row-high slot.
+        ("row", vec![IconLayer::row(plain(), vec![
+            IconLayer::image(SETTINGS, plain()), IconLayer::spacer(plain()), IconLayer::image(CLASS, half().align(at(Vertical::Bottom, Horizontal::Left))),
+        ])]),
+        // 16 pt wide, 8 + 16 high; the first child is centred in its column-wide slot.
+        ("column", vec![IconLayer::column(plain(), vec![
+            IconLayer::image(CLASS, half().align(at(Vertical::Top, Horizontal::Center))), IconLayer::image(SETTINGS, plain()),
+        ])]),
+        // A box with margins, its children aligned in the box.
+        ("box", vec![IconLayer::boxed(IconLayout::new().margin(Dp(2.0), Dp(2.0), Dp(2.0), Dp(2.0)), vec![
+            IconLayer::image(SETTINGS, plain()), IconLayer::image(CLASS, half().align(at(Vertical::Top, Horizontal::Right))),
+        ])]),
+        // A nested icon scaled by 1.5, which scales its own layers and their slots with it.
+        ("nested", vec![IconLayer::icon(IconLayout::new().margin(Dp(2.0), Dp(2.0), Dp(0.0), Dp(0.0)).scale(IconScale::Factor(1.5)), vec![
+            IconLayer::image(SETTINGS, plain()), IconLayer::image(CLASS, half().align(at(Vertical::Bottom, Horizontal::Right))),
+        ])]),
+    ]
+}
+
+/// The second layered row (#73): a scaled row, a tint passed down from a row, and a scale passed
+/// to a whole layered icon. Each cell is (key suffix, layers, scale of the whole icon).
+pub fn layered_cells_2() -> Vec<(&'static str, Vec<IconLayer>, Option<IconScale>)> {
+    let plain = IconLayout::new;
+    let half = || IconLayout::new().scale(IconScale::Factor(0.5));
+    let at = |vertical, horizontal| IconAlign { vertical, horizontal };
+    let red = Tint::hex("#DB3B4B", BlendMode::SrcIn).expect("valid hex");
+    let blue = Tint::hex("#3574F0", BlendMode::SrcIn).expect("valid hex");
+    vec![
+        // A row scaled by 0.5: its children draw at half size, but the second one moves by the
+        // first one's full 16 pt, as the platform measures at the row's own scaling.
+        ("scaled_row", vec![IconLayer::row(half(), vec![IconLayer::image(SETTINGS, plain()), IconLayer::image(CLASS, plain())])], None),
+        // A red tint on a column reaches settings.svg; class.svg sets its own blue one.
+        ("tinted_column", vec![IconLayer::column(IconLayout::new().tint(red), vec![
+            IconLayer::image(CLASS, half().align(at(Vertical::Top, Horizontal::Center)).tint(blue)), IconLayer::image(SETTINGS, plain()),
+        ])], None),
+        // Two top-level layers under a scale of 1.5 for the whole icon: slots grow with it.
+        ("icon_scale", vec![IconLayer::image(SETTINGS, plain()), IconLayer::image(CLASS, half().align(at(Vertical::Bottom, Horizontal::Right)))],
+            Some(IconScale::Factor(1.5))),
+    ]
+}
+
+fn layered_row(s: &State, scale: f32) -> El {
+    let t = Theme::light();
+    row().h(56.0).w_full().fill(t.global_colors.panel_background).padding(12.0).gap(8.0).children(layered_cells().into_iter().map(|(cell, layers)| {
+        let key: &'static str = Box::leak(format!("light_layers_{cell}").into_boxed_str());
+        let icon = s.icons.icon_layered(&layers, false, None, scale);
+        el().size(32.0, 32.0).child(icon.key(key).role("image").label(key))
+    }))
+}
+
+fn layered_row_2(s: &State, scale: f32) -> El {
+    let t = Theme::light();
+    row().h(56.0).w_full().fill(t.global_colors.panel_background).padding(12.0).gap(8.0).children(layered_cells_2().into_iter().map(|(cell, layers, icon_scale)| {
+        let key: &'static str = Box::leak(format!("light_layers_{cell}").into_boxed_str());
+        let icon = s.icons.icon_layered(&layers, false, icon_scale, scale);
+        el().size(32.0, 32.0).child(icon.key(key).role("image").label(key))
+    }))
+}
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let scale = cx.env().scale;
     if s.theme_switch { return col().w_full().h_full().child(theme_switch(s, scale)); }
@@ -238,11 +315,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(themed(s, false, scale)).child(themed(s, true, scale))
         .child(layout_row(s, scale))
         .child(paint_row(s, false, scale)).child(paint_row(s, true, scale))
+        .child(layered_row(s, scale)).child(layered_row_2(s, scale))
 }
 
 impl Spec for State {
     const NAME: &'static str = "icons";
-    const SIZE: (f32, f32) = (264.0, 440.0);
+    const SIZE: (f32, f32) = (264.0, 552.0);
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[
         ("normal", |_| {}),
         ("reference", |s| s.reference = true),

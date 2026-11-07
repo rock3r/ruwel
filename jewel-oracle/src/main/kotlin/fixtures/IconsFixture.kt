@@ -16,6 +16,8 @@ import com.intellij.platform.icons.design.dp as idp
 import com.intellij.platform.icons.design.px as ipx
 import com.intellij.platform.icons.modifiers.IconModifier
 import com.intellij.platform.icons.design.IconAlign
+import com.intellij.platform.icons.design.IconDesigner
+import com.intellij.platform.icons.iconDescriptor
 import com.intellij.platform.icons.modifiers.align
 import com.intellij.platform.icons.modifiers.alpha
 import com.intellij.platform.icons.modifiers.margin
@@ -45,7 +47,7 @@ import androidx.compose.ui.graphics.Color
 object IconsFixture : Fixture {
     override val name = "icons"
     override val width = 264
-    override val height = 440
+    override val height = 552
 
     override val scenes = listOf(Scene("normal"))
 
@@ -136,7 +138,7 @@ object IconsFixture : Fixture {
         Triple("fit", IconModifier.scale(fitArea(24.idp, 20.idp)), null),
         Triple("fill", IconModifier.scale(fillArea(24.idp, 20.idp)), null),
         Triple("icon_scale", IconModifier.margin(2.idp), factor(1.5f)),
-        // A single icon has no slot, so align changes nothing: the same as margin(2.idp) alone.
+        // The layer's slot is its own space, which its margins fill: bottom-right moves nothing.
         Triple("align", IconModifier.margin(2.idp).align(IconAlign.BottomRight), null),
     )
 
@@ -188,6 +190,99 @@ object IconsFixture : Fixture {
         }
     }
 
+    private val half = IconModifier.scale(factor(0.5f))
+
+    /** The layered cells (#73), in the same order and with the same layers as the Rune fixture's layered_cells. */
+    private val layered: List<Pair<String, IconDesigner.() -> Unit>> = listOf(
+        "stack" to {
+            image(SETTINGS, IconsFixture::class.java.classLoader)
+            image(CLASS, IconsFixture::class.java.classLoader, half.align(IconAlign.BottomRight))
+        },
+        "fit_center" to {
+            image(SETTINGS, IconsFixture::class.java.classLoader, IconModifier.scale(fitArea(24.idp, 16.idp)).align(IconAlign.Center))
+        },
+        "row" to {
+            row {
+                image(SETTINGS, IconsFixture::class.java.classLoader)
+                spacer()
+                image(CLASS, IconsFixture::class.java.classLoader, half.align(IconAlign.BottomLeft))
+            }
+        },
+        "column" to {
+            column {
+                image(CLASS, IconsFixture::class.java.classLoader, half.align(IconAlign.TopCenter))
+                image(SETTINGS, IconsFixture::class.java.classLoader)
+            }
+        },
+        "box" to {
+            box(IconModifier.margin(2.idp)) {
+                image(SETTINGS, IconsFixture::class.java.classLoader)
+                image(CLASS, IconsFixture::class.java.classLoader, half.align(IconAlign.TopRight))
+            }
+        },
+        "nested" to {
+            icon(
+                iconDescriptor {
+                    image(SETTINGS, IconsFixture::class.java.classLoader)
+                    image(CLASS, IconsFixture::class.java.classLoader, half.align(IconAlign.BottomRight))
+                },
+                IconModifier.margin(2.idp, 2.idp, 0.idp, 0.idp).scale(factor(1.5f)),
+            )
+        },
+    )
+
+    /** The second layered row, as the Rune fixture's layered_cells_2: (key suffix, layers, scale of the whole icon). */
+    @OptIn(ExperimentalJewelApi::class)
+    private val layered2: List<Triple<String, IconDesigner.() -> Unit, IconScale?>> = listOf(
+        Triple("scaled_row", {
+            row(half) {
+                image(SETTINGS, IconsFixture::class.java.classLoader)
+                image(CLASS, IconsFixture::class.java.classLoader)
+            }
+        }, null),
+        Triple("tinted_column", {
+            column(IconModifier.tintColor(Color(0xFFDB3B4B), BlendMode.SrcIn)) {
+                image(CLASS, IconsFixture::class.java.classLoader,
+                    half.align(IconAlign.TopCenter).tintColor(Color(0xFF3574F0), BlendMode.SrcIn))
+                image(SETTINGS, IconsFixture::class.java.classLoader)
+            }
+        }, null),
+        Triple("icon_scale", {
+            image(SETTINGS, IconsFixture::class.java.classLoader)
+            image(CLASS, IconsFixture::class.java.classLoader, half.align(IconAlign.BottomRight))
+        }, factor(1.5f)),
+    )
+
+    @Composable
+    private fun Layered2() {
+        Row(
+            Modifier.fillMaxWidth().height(56.dp).background(JewelTheme.globalColors.panelBackground).padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for ((cell, design, iconScale) in layered2) {
+                val key = "light_layers_$cell"
+                Box(Modifier.size(32.dp), contentAlignment = Alignment.TopStart) {
+                    Icon(contentDescription = key, modifier = Modifier.testTag(key), scale = iconScale) { design() }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun Layered() {
+        Row(
+            Modifier.fillMaxWidth().height(56.dp).background(JewelTheme.globalColors.panelBackground).padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for ((cell, design) in layered) {
+                val key = "light_layers_$cell"
+                Box(Modifier.size(32.dp), contentAlignment = Alignment.TopStart) {
+                    Icon(contentDescription = key, modifier = Modifier.testTag(key)) { design() }
+                }
+            }
+        }
+    }
+
     @Composable
     override fun Content() {
         Column(Modifier.fillMaxSize()) {
@@ -200,6 +295,8 @@ object IconsFixture : Fixture {
             IntUiTheme(isDark = false) { LaidOut() }
             IntUiTheme(isDark = false) { Painted("light") }
             IntUiTheme(isDark = true) { Painted("dark") }
+            IntUiTheme(isDark = false) { Layered() }
+            IntUiTheme(isDark = false) { Layered2() }
         }
     }
 

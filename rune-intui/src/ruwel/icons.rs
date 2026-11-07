@@ -12,10 +12,12 @@ use rune::{El, Image, ImageCache, Waker, el};
 use std::{cell::RefCell, collections::HashMap, sync::Arc};
 
 mod embedded { include!(concat!(env!("OUT_DIR"), "/icons_gen.rs")); }
+pub mod layers;
 pub mod layout;
 pub mod paint;
 pub mod patch;
 pub mod theme_data;
+pub use layers::{Composed, Direction, Drawn, IconLayer};
 pub use layout::{Horizontal, IconAlign, IconLayout, IconScale, IconUnit, Placed, Vertical};
 pub use paint::{BlendMode, Tint};
 pub use patch::SvgPatcher;
@@ -208,15 +210,35 @@ impl Icons {
     /// `icons::layout`). `icon_scale` is the scale passed to the whole icon. The icon is measured
     /// in device pixels and rounded as the platform rounds, then drawn at `scale`.
     pub fn icon_laid_out(&self, path: &str, dark: bool, layout: &IconLayout, icon_scale: Option<IconScale>, scale: f32) -> El {
+        self.icon_layered(&[IconLayer::image(path, *layout)], dark, icon_scale, scale)
+    }
+
+    /// An icon made of several layers, as Jewel's new-API `Icon` draws one built with `image`,
+    /// `icon`, `box`, `row`, `column` and `spacer` (see `icons::layers`). Images that reach past
+    /// the icon's box are cut at its edge, as the platform paints the icon in a layer of its size.
+    pub fn icon_layered(&self, layers: &[IconLayer], dark: bool, icon_scale: Option<IconScale>, scale: f32) -> El {
+        let c = layers::compose(layers, scale, icon_scale, &|path| self.intrinsic(path, dark, scale));
+        let pt = |px: i32| px as f32 / scale;
+        let overflows = c.images.iter().any(|d| d.rect[0] + d.rect[2] > c.width || d.rect[1] + d.rect[3] > c.height);
+        let root = el().size(pt(c.width), pt(c.height));
+        let root = if overflows { root.clip_rounded(0.0) } else { root };
+        root.children(c.images.iter().map(|d| {
+            let [x, y, w, h] = d.rect;
+            let size = pt(w.max(h));
+            let image = if d.layout.painted() { self.draw_painted(&d.path, dark, size, scale, &d.layout) } else { self.draw(&d.path, dark, size, scale, false, None) };
+            image.size(pt(w), pt(h)).absolute(pt(x), pt(y))
+        }))
+    }
+
+    /// An image's own size in points: its SVG size, or 16 for bitmaps and files without one
+    /// (`BaseImageIconLayerRenderer`). Cached per path, theme and scale, so a redraw does not read
+    /// the file again.
+    fn intrinsic(&self, path: &str, dark: bool, scale: f32) -> (f64, f64) {
         let (w, h) = *self.sizes.borrow_mut().entry((path.to_string(), dark, scale.to_bits())).or_insert_with(|| {
             self.resolve(path, dark, 16.0, scale, false)
                 .filter(|r| r.path.ends_with(".svg")).and_then(|r| svg_size(&r.bytes)).unwrap_or((16.0, 16.0))
         });
-        let p = layout.place(w as f64, h as f64, scale, icon_scale);
-        let pt = |px: i32| px as f32 / scale;
-        let size = pt(p.image[2].max(p.image[3]));
-        let image = if layout.painted() { self.draw_painted(path, dark, size, scale, layout) } else { self.draw(path, dark, size, scale, false, None) };
-        el().size(pt(p.width), pt(p.height)).child(image.size(pt(p.image[2]), pt(p.image[3])).absolute(pt(p.image[0]), pt(p.image[1])))
+        (w as f64, h as f64)
     }
 
     /// The icon rasterized, tinted and faded on the CPU (`icons::paint`), then drawn as pixels:

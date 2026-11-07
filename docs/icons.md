@@ -116,7 +116,7 @@ The icon takes the space of its image plus its margins. Its image size is the SV
 | `scale(IconScale::Factor(f))` | Draws the image `f` times its size. |
 | `scale(IconScale::FitArea { width, height, relative })` | The icon takes the area; the image grows or shrinks to the largest size that fits it, keeping its proportions. |
 | `scale(IconScale::FillArea { width, height, relative })` | The icon takes the area. The image is scaled as the IntelliJ Platform computes it, which shrinks it instead of filling the area (see `docs/JEWEL_FINDINGS.md`). |
-| `align(...)` | Has no effect on a single icon, as in the platform: an icon moves within a slot, and only layered icons have slots. |
+| `align(...)` | Moves the image within its slot. A single icon's slot is its own space, so align moves the image only when that space is larger than the image: in a fit area, or with uneven margins and a centre align. See [Layer an icon](#layer-an-icon). |
 
 With `relative`, the area also grows with a scale passed to the whole icon. The fourth argument
 of `icon_laid_out` is that scale: like `Icon(scale = ...)` in Jewel, it multiplies the image and
@@ -164,6 +164,55 @@ The showcase's Icon paint page draws `class.svg` faded and in each blend mode:
 | Light | Dark |
 | --- | --- |
 | ![The showcase's Icon paint page, light theme](img/icon-paint-light.png) | ![The showcase's Icon paint page, dark theme](img/icon-paint-dark.png) |
+
+## Layer an icon
+
+An icon can be made of several layers, as an icon built with the new icon API's designer. Pass
+the layers to `icon_layered`:
+
+```rust
+let half = || IconLayout::new().scale(IconScale::Factor(0.5));
+let bottom_right = IconAlign { vertical: Vertical::Bottom, horizontal: Horizontal::Right };
+let layers = vec![
+    IconLayer::image("expui/general/settings.svg", IconLayout::new()),
+    IconLayer::image("expui/nodes/class.svg", half().align(bottom_right)),
+];
+icons.icon_layered(&layers, theme.is_dark, None, scale)
+```
+
+Each layer has an `IconLayout`, with the modifiers described in [Lay out an icon](#lay-out-an-icon):
+
+| Layer | What it does |
+| --- | --- |
+| `IconLayer::image(path, layout)` | Draws an icon file. |
+| `IconLayer::row(layout, children)` | Places its children side by side. It is as wide as their widths added up and as high as the highest. |
+| `IconLayer::column(layout, children)` | Places its children one under another. It is as high as their heights added up and as wide as the widest. |
+| `IconLayer::boxed(layout, children)` | Stacks its children. It is as big as the largest. |
+| `IconLayer::spacer(layout)` | Takes 1 pt square in a row or column, and draws nothing. |
+| `IconLayer::icon(layout, layers)` | Draws another layered icon, measured as a whole. |
+
+The icon is as big as its largest top-level layer. Each layer is drawn in a slot, and its
+`align` moves it within that slot:
+
+- Every top-level layer gets a slot the size of the whole icon. That is how a small layer sits
+  in a corner of a larger one.
+- A row gives each child a slot as high as the row. Each child starts where the previous one
+  ends, so only the vertical align has an effect.
+- A column gives each child a slot as wide as the column, so only the horizontal align has an
+  effect.
+- A box gives each child a slot as big as the box.
+
+A scale on a row, column, box or nested icon also scales everything inside it. In a scaled row
+or column, the IntelliJ Platform moves each child by the space the previous one takes before the
+scale. Ruwel does the same, so a child can land outside the row (see `docs/JEWEL_FINDINGS.md`). Ruwel cuts every layer at the
+icon's edge, as the platform does. A tint on a row, column, box or nested icon passes down to the
+images inside it unless they have their own. Alpha does not pass down.
+
+The showcase's Icon layers page draws a few layered icons at 1.5x:
+
+| Light | Dark |
+| --- | --- |
+| ![The showcase's Icon layers page, light theme](img/icon-layers-light.png) | ![The showcase's Icon layers page, dark theme](img/icon-layers-dark.png) |
 
 ## Draw icons as the theme does
 
@@ -261,7 +310,7 @@ The `icons` parity fixture draws five requests in a light row and a dark row. It
   glyph, the cell of Jewel's `checkboxSize` or `radioButtonSize` at the start of the row, by the
   image rule, and its label by the text rule.
 - **Layout.** A row draws `settings.svg` through a margin, a factor, a fit area, a fill area, a
-  scale of the whole icon, and an align. Jewel's new-API `Icon` draws the same cells, so the parity
+  scale of the whole icon, and a bottom-right align that the margins leave no room to move. Jewel's new-API `Icon` draws the same cells, so the parity
   run compares their sizes in the tree and their pixels. The rendering test also checks, at 1.25x
   and 1.5x, that each image lands in the box worked out by hand from the platform's rules. The
   arithmetic is unit-tested in `rune-intui/src/ruwel/icons/layout.rs`.
@@ -269,7 +318,12 @@ The `icons` parity fixture draws five requests in a light row and a dark row. It
   blend mode. The parity run compares them with Jewel. The rendering test also checks two solid
   pixels of each cell against the colours Jewel draws there, and the blend formulas are unit-tested
   in `rune-intui/src/ruwel/icons/paint.rs`.
-- **Theme icon data.** The last two rows draw checkbox and radio icons through Int UI's hints,
+- **Layers.** A row draws six layered icons: two top-level layers, one layer centred in a fit
+  area, a row, a column, a box, and a nested icon scaled by 1.5. Jewel draws the same icons, so
+  the parity run compares them. The rendering test also checks, at 1x, 2x and 1.25x, that the
+  small `class.svg` in each icon lands in the box worked out by hand from the platform's rules.
+  The layout arithmetic is unit-tested in `rune-intui/src/ruwel/icons/layers.rs`.
+- **Theme icon data.** Two rows draw checkbox and radio icons through Int UI's hints,
   light and dark. Jewel draws the same paths through its classic `Icon(key)`, which applies the
   same icon data, so the parity run compares them. The rendering test checks the light palette's
   colours and the dark files' own colours. The fixture's `theme-switch` scene draws one icon under

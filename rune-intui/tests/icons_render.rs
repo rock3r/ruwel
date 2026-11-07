@@ -243,3 +243,39 @@ fn alpha_and_every_blend_mode_paint_the_colours_jewel_paints() {
         }
     }
 }
+
+#[test]
+fn layered_icons_place_each_layer_where_the_platform_does() {
+    // #73. The layered row's cells start at (12 + 40 i, 452) pt. In each cell the half-size
+    // class.svg is the only blue ink; the expected box of that image (x, y, width, height, in
+    // device pixels) is worked out by hand from the platform's rules (`DefaultIconRenderer`,
+    // `LayoutIconLayerRenderer`, `NestedIconLayerRenderer`, `LayerLayout.placement`):
+    // - stack: bottom-right in the 16 pt slot of the whole icon;
+    // - row: after settings.svg and a 1 pt spacer, at the bottom of the row-high slot;
+    // - column: centred in the column-wide slot, above settings.svg;
+    // - box: top-right in the box, inside its 2 pt margins;
+    // - nested: an icon at a 2 pt margin, scaled 1.5 with its slot.
+    // fit_center has no class.svg: there the box is settings.svg's, centred in a 24 x 16 pt area.
+    let cases: [(&str, f32, [[u32; 4]; 6]); 3] = [
+        ("1", 1.0, [[8, 8, 8, 8], [4, 0, 16, 16], [17, 8, 8, 8], [4, 0, 8, 8], [10, 2, 8, 8], [14, 14, 12, 12]]),
+        ("2", 2.0, [[16, 16, 16, 16], [8, 0, 32, 32], [34, 16, 16, 16], [8, 0, 16, 16], [20, 4, 16, 16], [28, 28, 24, 24]]),
+        ("1.25", 1.25, [[10, 10, 10, 10], [5, 0, 20, 20], [21, 10, 10, 10], [5, 0, 10, 10], [13, 3, 10, 10], [18, 18, 15, 15]]),
+    ];
+    for (arg, scale, boxes) in cases {
+        let img = snap_at(arg);
+        let at = |x: u32, y: u32| { let i = ((y * img.w + x) * 4) as usize; [img.rgba[i], img.rgba[i + 1], img.rgba[i + 2]] };
+        for (i, b) in boxes.iter().enumerate() {
+            let (x0, y0) = (((12 + 40 * i) as f32 * scale) as u32, (452.0 * scale) as u32);
+            let bg = at(x0 + (31.0 * scale) as u32, y0 + (31.0 * scale) as u32);
+            let ink = |p: [u8; 3]| if i == 1 { p.iter().zip(bg).any(|(a, b)| a.abs_diff(b) > 40) } else { p[2] as i32 - p[0] as i32 > 60 };
+            let (mut lo, mut hi) = ([u32::MAX; 2], [0u32; 2]);
+            for y in y0..y0 + (32.0 * scale) as u32 { for x in x0..x0 + (32.0 * scale) as u32 {
+                if ink(at(x, y)) { lo = [lo[0].min(x - x0), lo[1].min(y - y0)]; hi = [hi[0].max(x - x0 + 1), hi[1].max(y - y0 + 1)]; }
+            }}
+            assert!(lo[0] >= b[0] && lo[1] >= b[1] && hi[0] <= b[0] + b[2] && hi[1] <= b[1] + b[3],
+                "cell {i} at {arg}x: ink {lo:?}..{hi:?} leaves the box {b:?}");
+            assert!((hi[0] - lo[0]) as f32 >= 0.6 * b[2] as f32 && (hi[1] - lo[1]) as f32 >= 0.6 * b[3] as f32,
+                "cell {i} at {arg}x: ink {lo:?}..{hi:?} is smaller than the box {b:?}");
+        }
+    }
+}

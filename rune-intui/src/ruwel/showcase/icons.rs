@@ -1,7 +1,7 @@
 //! The showcase's Icons page: how a request picks its file. Each row shows the same icon asked
 //! for in different ways, with the file it resolved to underneath. The Icon patching page draws one
 //! icon through SVG patchers, and the Theme icons page draws icons through the theme's icon data.
-use super::super::{BASELINE_SHIM, BlendMode, IconHints, IconLayout, IconScale, IconUnit, Icons, SvgPatcher, Theme, Tint};
+use super::super::{BASELINE_SHIM, BlendMode, Horizontal, IconAlign, IconHints, IconLayer, IconLayout, IconScale, IconUnit, Icons, SvgPatcher, Theme, Tint, Vertical};
 use rune::{El, col, el, row, text};
 
 struct Ask<'a> { label: &'a str, path: &'a str, size: f32, scale: f32, sized: bool }
@@ -163,4 +163,38 @@ pub fn paint_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
             .child(cell("Luminosity", red(BlendMode::Luminosity)))
             .child(cell("Color", red(BlendMode::Color)))
             .child(cell("Multiply", red(BlendMode::Multiply))))
+}
+
+/// The Icon layers page: icons made of several layers, at 1.5x. A thin frame shows the space each
+/// icon takes; the small class icon is drawn at half its size, so it has room to align.
+pub fn layers_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
+    use IconUnit::Dp;
+    const CLASS: &str = "expui/nodes/class.svg";
+    let plain = IconLayout::new;
+    let half = || IconLayout::new().scale(IconScale::Factor(0.5));
+    let at = |vertical, horizontal| IconAlign { vertical, horizontal };
+    let row_of = |label: &str, code: &str, layers: Vec<IconLayer>| {
+        let image = match icons {
+            Some(i) => i.icon_layered(&layers, t.is_dark, Some(IconScale::Factor(1.5)), scale),
+            None => el().size(24.0, 24.0),
+        };
+        row().gap(12.0).center_y()
+            .child(row().size(48.0, 40.0).center().child(el().border(1.0, t.global_colors.borders.normal).child(image)))
+            .child(col().gap(2.0)
+                .child(text(label.to_string()).font(t.body()).color(t.global_colors.text.normal).offset(0.0, BASELINE_SHIM))
+                .child(text(code.to_string()).font(t.body()).color(t.global_colors.text.info).offset(0.0, BASELINE_SHIM)))
+    };
+    col().gap(8.0)
+        .child(heading(t, "Layered icons at 1.5x. The frame shows the space each icon takes."))
+        .child(row_of("Two layers: the second aligns in the icon's slot", "[image(settings), image(class, half.align(BottomRight))]",
+            vec![IconLayer::image(SETTINGS, plain()), IconLayer::image(CLASS, half().align(at(Vertical::Bottom, Horizontal::Right)))]))
+        .child(row_of("A row: settings, a 1 pt spacer, class at the bottom", "row([image, spacer, image(half.align(BottomLeft))])",
+            vec![IconLayer::row(plain(), vec![IconLayer::image(SETTINGS, plain()), IconLayer::spacer(plain()),
+                IconLayer::image(CLASS, half().align(at(Vertical::Bottom, Horizontal::Left)))])]))
+        .child(row_of("A column: class centred above settings", "column([image(half.align(TopCenter)), image])",
+            vec![IconLayer::column(plain(), vec![IconLayer::image(CLASS, half().align(at(Vertical::Top, Horizontal::Center))),
+                IconLayer::image(SETTINGS, plain())])]))
+        .child(row_of("A box with 2 pt margins, class top-right", "boxed(margin(2 pt), [image, image(half.align(TopRight))])",
+            vec![IconLayer::boxed(IconLayout::new().margin(Dp(2.0), Dp(2.0), Dp(2.0), Dp(2.0)), vec![IconLayer::image(SETTINGS, plain()),
+                IconLayer::image(CLASS, half().align(at(Vertical::Top, Horizontal::Right)))])]))
 }
