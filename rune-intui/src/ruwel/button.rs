@@ -1,7 +1,7 @@
 //! DefaultButton and OutlinedButton (Jewel's `Button.kt`, styled by `theme.button`).
-use super::{BASELINE_SHIM, Flags, HasIx, Theme, interactive};
-use super::theme::{ButtonColors, ButtonStyle, StrokeAlignment};
-use rune::{Color, El, row, text};
+use super::{BASELINE_SHIM, HasIx, Theme, interactive};
+use super::theme::{ButtonStyle, StrokeAlignment};
+use rune::{El, row, text};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ButtonKind { Default, Outlined }
@@ -13,33 +13,17 @@ impl ButtonKind {
     }
 }
 
-/// `ButtonColors.backgroundFor` and `contentFor`, through FocusableComponentState.chooseValue:
-/// disabled > pressed > hovered > focused > normal.
-fn background_and_content(c: &ButtonColors, s: Flags) -> (Option<Color>, Color) {
-    if !s.enabled { (c.background_disabled, c.content_disabled) }
-    else if s.pressed { (c.background_pressed, c.content_pressed) }
-    else if s.hovered { (c.background_hovered, c.content_hovered) }
-    else if s.focused { (c.background_focused, c.content_focused) }
-    else { (c.background, c.content) }
-}
-
-/// `ButtonColors.borderFor`: disabled > focused > pressed > hovered > normal (differs on purpose).
-fn border(c: &ButtonColors, s: Flags) -> Color {
-    if !s.enabled { c.border_disabled } else if s.focused { c.border_focused } else if s.pressed { c.border_pressed }
-    else if s.hovered { c.border_hovered } else { c.border }
-}
-
 /// A Jewel button, sized and coloured by `kind`'s style in `t`.
 pub fn button<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, kind: ButtonKind,
                         enabled: bool, on_click: fn(&mut S)) -> El {
-    let st = s.ix().flags(key, enabled);
+    let st = s.ix().state(key, enabled);
     let style = kind.style(t);
     let (m, c) = (&style.metrics, &style.colors);
-    let (bg, content) = background_and_content(c, st);
+    let (bg, content) = (c.background_for(st), c.content_for(st));
     let mut b = row().key(key).role("button").label(label).focusable(enabled).disabled(!enabled)
         .min_w(m.min_size.width).min_h(m.min_size.height)
         .pl(m.padding.start).pr(m.padding.end).pt(m.padding.top).pb(m.padding.bottom)
-        .radius(m.corner_size).border(m.border_width, border(c, st))
+        .radius(m.corner_size).border(m.border_width, c.border_for(st))
         .center().no_focus_ring()
         .child(text(label).font(t.body()).color(content).offset(0.0, BASELINE_SHIM));
     if st.focused && enabled {

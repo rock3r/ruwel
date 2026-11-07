@@ -3,7 +3,7 @@
 
 use super::Spec;
 use rune::{Cx, El, col, row};
-use ruwel::{ButtonKind, Flags, HasIx, Ix, Theme, button};
+use ruwel::{ButtonKind, ComponentState, HasIx, Ix, Theme, button};
 use serde_json::{Map, Value};
 
 #[derive(Default)]
@@ -32,17 +32,17 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
             .child(button(s, t, "cancel_disabled", "Cancel", ButtonKind::Outlined, false, |_| {})))
 }
 
-fn force(s: &mut State, key: &'static str, f: Flags) { s.ix.forced = Some((key, f)); }
+fn force(s: &mut State, key: &'static str, f: ComponentState) { s.ix.forced = Some((key, f)); }
 
 impl Spec for State {
     const NAME: &'static str = "buttons";
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[
         ("normal", |_| {}),
-        ("ok_hovered", |s| force(s, "ok", Flags { hovered: true, ..Default::default() })),
+        ("ok_hovered", |s| force(s, "ok", ComponentState { hovered: true, ..Default::default() })),
         // A mouse press in Jewel also focuses the button, so "pressed" is pressed+hovered+focused.
-        ("ok_pressed", |s| force(s, "ok", Flags { hovered: true, pressed: true, focused: true, ..Default::default() })),
-        ("cancel_hovered", |s| force(s, "cancel", Flags { hovered: true, ..Default::default() })),
-        ("cancel_pressed", |s| force(s, "cancel", Flags { hovered: true, pressed: true, focused: true, ..Default::default() })),
+        ("ok_pressed", |s| force(s, "ok", ComponentState { hovered: true, pressed: true, focused: true, ..Default::default() })),
+        ("cancel_hovered", |s| force(s, "cancel", ComponentState { hovered: true, ..Default::default() })),
+        ("cancel_pressed", |s| force(s, "cancel", ComponentState { hovered: true, pressed: true, focused: true, ..Default::default() })),
     ];
     fn view(s: &Self, cx: &mut Cx<Self>) -> El { view(s, cx) }
     fn observe(&self, into: &mut Map<String, Value>) {

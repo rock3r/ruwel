@@ -160,6 +160,7 @@ PLAN.md                      the plan, as reviewed by Astra (GPT-6 Astra, throug
 docs/                        findings sent to Astra for co-review, and ADDING_A_COMPONENT.md
 docs/JEWEL_FINDINGS.md       bugs and test gaps found in Jewel itself
 docs/THEME.md                Ruwel's themes and tokens, and how they are compared with Jewel
+docs/STATE.md                component state, the two priority rules and window activation
 docs/CI.md                   the nightly CI run
 AGENTS.md                    how agents work on this repo
 ```

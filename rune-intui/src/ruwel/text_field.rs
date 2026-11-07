@@ -1,23 +1,20 @@
 //! TextField (Jewel's `TextField.kt`, styled by `theme.text_field`): a bordered field with a focus
 //! outline over the focused border.
-use super::Theme;
+use super::{ComponentState, Theme};
 use rune::{El, TextEdit, row, text_input};
 
 pub fn text_field<S: 'static>(t: &Theme, key: &'static str, edit: &TextEdit, placeholder: &'static str,
                               enabled: bool, access: fn(&mut S) -> &mut TextEdit) -> El {
     let focused = edit.focused && enabled;
     let (c, m) = (&t.text_field.colors, &t.text_field.metrics);
-    // TextFieldColors: disabled > focused > normal. Rune's text input has no hover or press state.
-    let (bg, border, content, caret) = if !enabled {
-        (c.background_disabled, c.border_disabled, c.content_disabled, c.caret_disabled)
-    } else if focused {
-        (Some(c.background_focused), c.border_focused, c.content_focused, c.caret_focused)
-    } else {
-        (Some(c.background), c.border, c.content, c.caret)
-    };
+    // Rune's text input reports focus but not hover or press, so those stay false. Window
+    // activation does not change any text field colour in Jewel (every `active` value is the
+    // normal one), so it is not read here.
+    let st = ComponentState { enabled, focused, ..ComponentState::default() };
+    let (border, content, caret) = (c.border_for(st), c.content_for(st), c.caret_for(st));
     // Jewel's disabled background is unspecified. Ruwel keeps the normal background, as the spike
     // did; the text field's own issue checks this against Jewel's pixels.
-    let bg = bg.unwrap_or(c.background);
+    let bg = c.background_for(st).unwrap_or(c.background);
     let input = text_input(edit, t.body()).key(key).on_edit(move |s: &mut S| access(s))
         .placeholder(placeholder, c.placeholder).color(content).caret(caret, t.extras.text_selection_background)
         .disabled(!enabled).w_full();

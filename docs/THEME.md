@@ -34,6 +34,9 @@ button(s, &t, "ok", "OK", ButtonKind::Default, true, |s| s.clicks += 1);
 | `decorated_window`, `title_bar` | `LocalDecoratedWindowStyle`, `LocalTitleBarStyle` |
 | `extras` | values Ruwel needs that Jewel's styling has no key for (see below) |
 
+A component picks the colour for its current state (hovered, pressed, an inactive window, and so on)
+through its colour struct's `*_for` methods. See [STATE.md](STATE.md).
+
 ## Changing a value
 
 Every value that an app can set on its own in Jewel is a separate field in Ruwel, even where two

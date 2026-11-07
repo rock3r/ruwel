@@ -72,7 +72,7 @@ Add `rune-intui/src/fixtures/<name>.rs` with a `State` that implements `Spec` (s
 - `NAME`: the same name as the Jewel fixture.
 - `SIZE`: the same size in points, if it is not 240 × 112.
 - `SCENES`: the same scene names as the Jewel side. Here a scene forces a control's state, for
-  example `force(s, "ok", Flags { hovered: true, ..Default::default() })`. A Jewel press also
+  example `force(s, "ok", ComponentState { hovered: true, ..Default::default() })`. A Jewel press also
   focuses, so a pressed scene sets `hovered`, `pressed` and `focused`.
 - `view`: the Ruwel controls, in the same layout, with the same keys.
 - `observe`: the same counters, with the same field names, as the Jewel `observe`.

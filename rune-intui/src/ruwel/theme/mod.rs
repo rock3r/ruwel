@@ -17,6 +17,8 @@ pub mod components;
 pub mod global;
 pub mod icon_art;
 pub mod palette;
+#[cfg(test)]
+mod state_table;
 pub mod tokens;
 pub mod window;
 

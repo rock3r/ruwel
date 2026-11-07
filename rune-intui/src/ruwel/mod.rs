@@ -10,7 +10,7 @@ pub mod theme;
 pub use button::{ButtonKind, button};
 pub use checkbox::{checkbox, radio};
 pub use icons::{Icons, SvgPatcher};
-pub use interaction::{Flags, HasIx, Ix, interactive};
+pub use interaction::{ComponentState, HasIx, Ix, interactive, track_window_activation};
 pub use link::link;
 pub use text_field::text_field;
 pub use theme::{BASELINE_SHIM, Theme};

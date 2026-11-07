@@ -3,6 +3,7 @@
 //! `IntUiIconButtonStyling.kt`. Each constructor follows its Kotlin factory, default by default.
 use super::palette::Palette;
 use super::tokens::{IconKey, Padding, Size, StrokeAlignment, UnderlineBehavior, tokens};
+use crate::ruwel::interaction::ComponentState;
 use rune::Color;
 
 tokens! {
@@ -152,6 +153,22 @@ impl ButtonColors {
     }
 }
 
+impl ButtonColors {
+    /// `ButtonColors.backgroundFor`. `None` draws no fill.
+    pub fn background_for(&self, s: ComponentState) -> Option<Color> {
+        s.choose(self.background, self.background_disabled, self.background_focused, self.background_pressed,
+            self.background_hovered, self.background)
+    }
+    /// `ButtonColors.contentFor`.
+    pub fn content_for(&self, s: ComponentState) -> Color {
+        s.choose(self.content, self.content_disabled, self.content_focused, self.content_pressed, self.content_hovered, self.content)
+    }
+    /// `ButtonColors.borderFor`: the border rule, where focus comes before press and hover.
+    pub fn border_for(&self, s: ComponentState) -> Color {
+        s.choose_border(self.border, self.border_disabled, self.border_focused, self.border_pressed, self.border_hovered)
+    }
+}
+
 impl ButtonStyles {
     pub fn light(p: &Palette) -> ButtonStyles {
         ButtonStyles {
@@ -184,6 +201,14 @@ impl CheckboxMetrics {
             outline_selected_size: selected.clone(), outline_selected_focused_size: selected,
             icon_content_gap: 5.0,
         }
+    }
+}
+
+impl CheckboxColors {
+    /// `CheckboxColors.contentFor`: disabled, then selected (only `On`, not indeterminate), then
+    /// normal. `None` means the theme's content colour.
+    pub fn content_for(&self, s: ComponentState) -> Option<Color> {
+        if !s.enabled { Some(self.content_disabled) } else if s.selected && !s.indeterminate { self.content_selected } else { self.content }
     }
 }
 
@@ -224,6 +249,18 @@ impl RadioButtonColors {
     }
 }
 
+impl RadioButtonColors {
+    /// `RadioButtonColors.contentFor`. `None` means the theme's content colour.
+    pub fn content_for(&self, s: ComponentState) -> Option<Color> {
+        if !s.enabled && s.selected { Some(self.content_selected_disabled) }
+        else if !s.enabled { Some(self.content_disabled) }
+        else if s.selected && s.hovered { self.content_selected_hovered }
+        else if s.selected { self.content_selected }
+        else if s.hovered { self.content_hovered }
+        else { self.content }
+    }
+}
+
 impl RadioButtonStyle {
     /// `RadioButtonStyle.light()`.
     pub fn light(p: &Palette) -> RadioButtonStyle {
@@ -241,6 +278,13 @@ impl LinkColors {
     fn new(content: Color, content_disabled: Color) -> LinkColors {
         LinkColors { content, content_disabled, content_focused: content, content_pressed: content, content_hovered: content,
             content_visited: content }
+    }
+}
+
+impl LinkColors {
+    /// `LinkColors.contentFor`. Ruwel has no visited state yet, so `contentVisited` is never chosen.
+    pub fn content_for(&self, s: ComponentState) -> Color {
+        s.choose(self.content, self.content_disabled, self.content_focused, self.content_pressed, self.content_hovered, self.content)
     }
 }
 
@@ -302,6 +346,27 @@ impl TextFieldColors {
     /// `TextFieldColors.dark()`.
     pub fn dark(p: &Palette) -> TextFieldColors {
         TextFieldColors::new(p.gray(2), p.gray(12), p.gray(7), p.gray(5), p.gray(5), p.blue(6), p.gray(7))
+    }
+}
+
+impl TextFieldColors {
+    /// `InputFieldColors.backgroundFor`. `None` (an unspecified disabled background) is for the
+    /// caller to resolve.
+    pub fn background_for(&self, s: ComponentState) -> Option<Color> {
+        s.choose(Some(self.background), self.background_disabled, Some(self.background_focused), Some(self.background_pressed),
+            Some(self.background_hovered), Some(self.background))
+    }
+    /// `InputFieldColors.contentFor`.
+    pub fn content_for(&self, s: ComponentState) -> Color {
+        s.choose(self.content, self.content_disabled, self.content_focused, self.content_pressed, self.content_hovered, self.content)
+    }
+    /// `InputFieldColors.borderFor`. Unlike buttons, a text field uses the first rule here.
+    pub fn border_for(&self, s: ComponentState) -> Color {
+        s.choose(self.border, self.border_disabled, self.border_focused, self.border_pressed, self.border_hovered, self.border)
+    }
+    /// `InputFieldColors.caretFor`.
+    pub fn caret_for(&self, s: ComponentState) -> Color {
+        s.choose(self.caret, self.caret_disabled, self.caret_focused, self.caret_pressed, self.caret_hovered, self.caret)
     }
 }
 

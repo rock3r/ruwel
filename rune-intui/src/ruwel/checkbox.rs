@@ -2,14 +2,14 @@
 //! and `theme.radio_button`). The boxes follow the `checkBox*.svg` and `radio*.svg` icons Jewel draws
 //! (geometry in `theme::icon_art`, colours in `theme.extras.checkbox_icons`).
 use super::theme::{CheckboxIconColors, icon_art};
-use super::{BASELINE_SHIM, HasIx, Theme, interactive};
+use super::{BASELINE_SHIM, ComponentState, HasIx, Theme, interactive};
 use rune::{Color, El, Shape, el, row, text};
 
 struct BoxColors { bg: Color, border: Color, mark: Color }
 
 /// The icon colours for a state: `Checkbox.{Background,Border,Foreground}.{Default,Selected,Disabled}`.
-fn box_colors(c: &CheckboxIconColors, checked: bool, enabled: bool) -> BoxColors {
-    match (enabled, checked) {
+fn box_colors(c: &CheckboxIconColors, s: ComponentState) -> BoxColors {
+    match (s.enabled, s.is_selected_or_indeterminate()) {
         (true, true) => BoxColors { bg: c.background_selected, border: c.border_selected, mark: c.foreground_selected },
         (true, false) => BoxColors { bg: c.background_default, border: c.border_default, mark: c.background_default },
         (false, _) => BoxColors { bg: c.background_disabled, border: c.border_disabled, mark: c.foreground_disabled },
@@ -23,9 +23,9 @@ fn label_el(t: &Theme, label: &'static str, color: Color) -> El {
 /// A Jewel checkbox: the box in its icon cell, then the label.
 pub fn checkbox<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, checked: bool,
                           enabled: bool, on_toggle: fn(&mut S)) -> El {
-    let f = s.ix().flags(key, enabled);
+    let f = s.ix().state(key, enabled).with_selected(checked);
     let (m, cs) = (&t.checkbox.metrics, &t.checkbox.colors);
-    let c = box_colors(&t.extras.checkbox_icons, checked, enabled);
+    let c = box_colors(&t.extras.checkbox_icons, f);
     let focus = f.focused && enabled;
     let ring = t.extras.checkbox_icons.focus_wide;
     let w = t.global_metrics.outline_width;
@@ -41,8 +41,7 @@ pub fn checkbox<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static s
         if focus { bx = bx.outline(w, (m.outline_selected_focused_size.width - size.width) / 2.0 - w / 2.0, ring); }
     }
     let cell = row().size(m.checkbox_size.width, m.checkbox_size.height).center().child(bx);
-    let content = if !enabled { cs.content_disabled }
-        else { (if checked { cs.content_selected } else { cs.content }).unwrap_or(t.content_color) };
+    let content = cs.content_for(f).unwrap_or(t.content_color);
     let r = row().key(key).role("checkbox").label(label).checked(checked).focusable(enabled).disabled(!enabled)
         .no_focus_ring().gap(m.icon_content_gap).center_y().child(cell).child(label_el(t, label, content));
     let r = interactive::<S>(r, key, enabled);
@@ -52,9 +51,9 @@ pub fn checkbox<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static s
 /// A Jewel radio button: the circle in its icon cell, a dot when selected, then the label.
 pub fn radio<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, selected: bool,
                        enabled: bool, on_select: fn(&mut S)) -> El {
-    let f = s.ix().flags(key, enabled);
+    let f = s.ix().state(key, enabled).with_selected(selected);
     let (m, cs) = (&t.radio_button.metrics, &t.radio_button.colors);
-    let c = box_colors(&t.extras.checkbox_icons, selected, enabled);
+    let c = box_colors(&t.extras.checkbox_icons, f);
     let focus = f.focused && enabled;
     let ring = t.extras.checkbox_icons.focus_wide;
     let w = t.global_metrics.outline_width;
@@ -69,14 +68,7 @@ pub fn radio<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str,
         if focus { dot = dot.outline(w, (m.outline_selected_focused_size.width - d) / 2.0 - w / 2.0, ring); }
     }
     let cell = row().size(m.radio_button_size.width, m.radio_button_size.height).center().child(dot);
-    let content = match (enabled, selected, f.hovered) {
-        (false, false, _) => cs.content_disabled,
-        (false, true, _) => cs.content_selected_disabled,
-        (true, false, false) => cs.content.unwrap_or(t.content_color),
-        (true, false, true) => cs.content_hovered.unwrap_or(t.content_color),
-        (true, true, false) => cs.content_selected.unwrap_or(t.content_color),
-        (true, true, true) => cs.content_selected_hovered.unwrap_or(t.content_color),
-    };
+    let content = cs.content_for(f).unwrap_or(t.content_color);
     let r = row().key(key).role("radio").label(label).checked(selected).focusable(enabled).disabled(!enabled)
         .no_focus_ring().gap(m.icon_content_gap).center_y().child(cell).child(label_el(t, label, content));
     let r = interactive::<S>(r, key, enabled);

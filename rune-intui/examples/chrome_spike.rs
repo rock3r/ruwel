@@ -70,7 +70,7 @@ fn control(s: &App, c: Control) -> El {
         Control::Close => ("ctl_close", "Close"),
     };
     let b = bar();
-    let f = s.ix.flags(key, true);
+    let f = s.ix.state(key, true);
     let hover = if c == Control::Close { b.close_hover } else { b.hover };
     let ink = if !s.active { b.inactive } else if f.hovered && c == Control::Close { Color::WHITE } else { b.content };
     let mut button = row().key(key).role("button").label(label).focusable(false)

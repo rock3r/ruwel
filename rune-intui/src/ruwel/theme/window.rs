@@ -84,6 +84,16 @@ tokens! {
     pub struct MenuStyle { is_dark: bool, colors: MenuColors, metrics: MenuMetrics, icons: MenuIcons }
 }
 
+impl DecoratedWindowColors {
+    /// `DecoratedWindowColors.borderFor`: the inactive border while the window is not active.
+    pub fn border_for(&self, active: bool) -> Color { if active { self.border } else { self.border_inactive } }
+}
+
+impl TitleBarColors {
+    /// `TitleBarColors.backgroundFor`: the inactive background while the window is not active.
+    pub fn background_for(&self, active: bool) -> Color { if active { self.background } else { self.inactive_background } }
+}
+
 impl DecoratedWindowStyle {
     fn new(border: Color) -> DecoratedWindowStyle {
         DecoratedWindowStyle { colors: DecoratedWindowColors { border, border_inactive: border },

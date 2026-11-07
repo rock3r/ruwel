@@ -2,7 +2,8 @@
 //! standalone sample. Runs natively (`cargo run --bin showcase`) and in the browser (the wasm
 //! `start` export in lib.rs).
 
-use super::{BASELINE_SHIM, ButtonKind, HasIx, Icons, Ix, Theme, button, checkbox, interactive, link, radio, text_field};
+use super::{BASELINE_SHIM, ButtonKind, HasIx, Icons, Ix, Theme, button, checkbox, interactive, link, radio, text_field,
+            track_window_activation};
 use rune::{App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
 pub mod icons;
@@ -126,7 +127,7 @@ fn title_bar(s: &App, t: &Theme, scale: f32) -> El {
     let (c, m, d) = (&tb.colors, &tb.metrics, &tb.dropdown_style);
     // Icons on a dark title bar use their dark variants.
     let dark_icons = c.background.luminance() < 0.5;
-    let drop_f = s.ix.flags("tb_view", true);
+    let drop_f = s.ix.state("tb_view", true);
     let dropdown = interactive::<App>(row().key("tb_view").role("button").label("Components").focusable(true).no_focus_ring()
         .h(d.metrics.min_size.height).pl(d.metrics.content_padding.start).radius(d.metrics.corner_size).gap(4.0).center_y()
         .child(icon(s, "expui/toolwindows/palette.svg", dark_icons, 20.0, scale))
@@ -135,7 +136,7 @@ fn title_bar(s: &App, t: &Theme, scale: f32) -> El {
             .child(icon(s, d.icons.chevron_down.new_ui_path, dark_icons, 16.0, scale))), "tb_view", true);
     let dropdown = if drop_f.pressed { dropdown.fill(d.colors.background_pressed) }
         else if drop_f.hovered { dropdown.fill(d.colors.background_hovered) } else { dropdown };
-    let theme_f = s.ix.flags("tb_theme", true);
+    let theme_f = s.ix.state("tb_theme", true);
     let next = match s.mode { Mode::Light => "Light with light header", Mode::LightHeader => "Dark", Mode::Dark => "Light" };
     let mut theme = row().key("tb_theme").role("button").label(next).focusable(true).no_focus_ring()
         .size(30.0, 30.0).radius(4.0).center()
@@ -148,10 +149,12 @@ fn title_bar(s: &App, t: &Theme, scale: f32) -> El {
     if let Some(bg) = theme_bg { theme = theme.fill(bg) }
     let theme = interactive::<App>(theme, "tb_theme", true);
     let h = m.height;
-    row().h(h).w_full().fill(c.background).window_drag().center_y().pl(LEFT_INSET).pr(5.0)
+    // Jewel's TitleBarColors.backgroundFor: the inactive background while the window is not active.
+    let bg = c.background_for(s.ix.window_active);
+    row().h(h).w_full().fill(bg).window_drag().center_y().pl(LEFT_INSET).pr(5.0)
         // Gradient layer and centred title sit behind the controls and take no input.
         .child(el().absolute(m.gradient_start_x, 0.0).w(m.gradient_end_x - m.gradient_start_x).h(h).inert()
-            .linear_gradient(std::f32::consts::FRAC_PI_2, [(0.0, c.background), (0.5, project_color(s.mode)), (1.0, c.background)]))
+            .linear_gradient(std::f32::consts::FRAC_PI_2, [(0.0, bg), (0.5, project_color(s.mode)), (1.0, bg)]))
         .child(row().absolute(0.0, 0.0).w_full().h(h).center().inert()
             .child(text("Ruwel showcase").font(t.body()).color(c.content).offset(0.0, BASELINE_SHIM)))
         .child(dropdown)
@@ -170,7 +173,8 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
         .child(text(SECTIONS[s.section]).font(H1).color(t.content_color))
         .child(demo(s, t, cx.env().scale));
     // Compose keeps focus when a press lands on nothing focusable; the root opts in (see the fixture).
-    col().w_full().h_full().fill(panel).on_press(|_: &mut App| {}).preserve_focus_on_press(true)
+    let root = col().w_full().h_full().fill(panel).on_press(|_: &mut App| {}).preserve_focus_on_press(true);
+    track_window_activation::<App>(root)
         .child(title_bar)
         .child(row().grow(1.0).w_full().min_h(0.0)
             .child(nav)
@@ -198,4 +202,33 @@ pub fn run() {
     RuneApp::new(spec)
         .chrome(Chrome { full_size_content: true, traffic_lights: Some((14.0, 13.0)), drag_regions: true })
         .run();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Env, Runtime};
+
+    /// The colours of the 40 dp rows at the top of the window: the title bar.
+    fn title_bar_fills(rt: &Runtime<App>) -> Vec<Color> {
+        rt.elements().into_iter().filter(|e| e.rect[1] == 0.0 && e.rect[3] == 40.0).map(|e| e.fill).collect()
+    }
+
+    /// Jewel's title bar draws `inactiveBackground` while the window is not active.
+    #[test]
+    fn the_title_bar_uses_the_inactive_background_in_an_inactive_window() {
+        for mode in [Mode::Light, Mode::LightHeader, Mode::Dark] {
+            let c = theme(mode).title_bar.colors;
+            let mut rt = Runtime::new(App { mode, ..App::default() }, view, (720.0, 420.0), Env::new(false, 2.0));
+            rt.frame(0.0);
+            assert!(title_bar_fills(&rt).contains(&c.background), "{:?}", title_bar_fills(&rt));
+            rt.window_focus(false);
+            rt.frame(0.016);
+            let fills = title_bar_fills(&rt);
+            assert!(fills.contains(&c.inactive_background) && !fills.contains(&c.background), "{fills:?}");
+            rt.window_focus(true);
+            rt.frame(0.032);
+            assert!(title_bar_fills(&rt).contains(&c.background));
+        }
+    }
 }

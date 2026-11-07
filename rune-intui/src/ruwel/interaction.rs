@@ -1,18 +1,75 @@
-//! Jewel-style interaction state (hovered, pressed, focused) for Rune elements.
+//! Jewel-style interaction state for Rune elements: one [`ComponentState`] per component, and the two
+//! rules that turn it into colours.
 //!
 //! Rune keeps hover and press as paint overlays and draws a keyboard-only focus ring; Jewel
 //! resolves every colour from a state struct. So Ruwel components keep the flags in app state
 //! (`Ix`, reached through `HasIx`) and re-run the view when they change. Focus needs
-//! `El::on_focus_change`, from the Rune patch in this repository.
+//! `El::on_focus_change`, from the Rune patch in this repository. Window activation comes from
+//! Rune's `El::on_window_focus` on the root (see [`track_window_activation`]).
 //!
 //! Int UI does not animate state changes, so every Ruwel handler commits with `Tx::instant()`:
 //! Rune would otherwise move layout on springs and cross-fade content that mounts or unmounts.
+//!
+//! See `docs/STATE.md` for the state model and how it maps to Jewel's.
 use rune::El;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct Flags { pub enabled: bool, pub focused: bool, pub pressed: bool, pub hovered: bool }
+/// The state of one component: Jewel's `CommonStateBitMask` (`foundation/.../state/`) as a struct.
+///
+/// `active` is the window activation that Jewel's `Modifier.trackWindowActivation` provides
+/// (`foundation/.../modifier/Activation.kt`). `selected` and `indeterminate` are set by the
+/// component (a checkbox's toggle state, a radio button's selection), not by `Ix`.
+///
+/// The default is Jewel's `ButtonState.of()`: enabled and active, nothing else.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ComponentState {
+    pub enabled: bool,
+    pub focused: bool,
+    pub hovered: bool,
+    pub pressed: bool,
+    pub active: bool,
+    pub selected: bool,
+    pub indeterminate: bool,
+}
 
-#[derive(Default, Debug)]
+impl Default for ComponentState {
+    fn default() -> Self {
+        ComponentState { enabled: true, focused: false, hovered: false, pressed: false, active: true, selected: false, indeterminate: false }
+    }
+}
+
+impl ComponentState {
+    /// Rule 1, for backgrounds, content and most other values: Jewel's
+    /// `FocusableComponentState.chooseValue`. Priority: disabled, pressed, hovered, focused, active,
+    /// normal. Ruwel has no Swing compatibility mode, so pressed and hovered always count.
+    pub fn choose<T>(self, normal: T, disabled: T, focused: T, pressed: T, hovered: T, active: T) -> T {
+        if !self.enabled { disabled }
+        else if self.pressed { pressed }
+        else if self.hovered { hovered }
+        else if self.focused { focused }
+        else if self.active { active }
+        else { normal }
+    }
+
+    /// Rule 2, for button borders: Jewel's `ButtonColors.borderFor` outside Swing compatibility mode.
+    /// Priority: disabled, focused, pressed, hovered, normal. Focus wins over press and hover here,
+    /// so a focused button keeps its focused border while the pointer is on it. Window activation
+    /// does not take part.
+    pub fn choose_border<T>(self, normal: T, disabled: T, focused: T, pressed: T, hovered: T) -> T {
+        if !self.enabled { disabled }
+        else if self.focused { focused }
+        else if self.pressed { pressed }
+        else if self.hovered { hovered }
+        else { normal }
+    }
+
+    /// Jewel's `isSelectedOrIndeterminate`, which picks the checkbox's selected outline.
+    pub fn is_selected_or_indeterminate(self) -> bool { self.selected || self.indeterminate }
+
+    /// This state with `selected` set, as a checkbox or radio button reports it.
+    pub fn with_selected(self, selected: bool) -> Self { ComponentState { selected, ..self } }
+}
+
+#[derive(Debug)]
 pub struct Ix {
     pub hovered: Option<&'static str>,
     pub pressed: Option<&'static str>,
@@ -20,25 +77,44 @@ pub struct Ix {
     /// A held press whose pointer has left the element. Rune keeps hover until release;
     /// Compose drops it when the pointer leaves, so hover is masked while this is set.
     pub press_left: Option<&'static str>,
-    /// Forces one element's flags, for fixtures that check colour resolution alone.
-    pub forced: Option<(&'static str, Flags)>,
+    /// Whether the window is the active (key) window. True until the platform says otherwise, so
+    /// headless runs, which never report window focus, draw an active window.
+    pub window_active: bool,
+    /// Forces one element's state, for fixtures that check colour resolution alone.
+    pub forced: Option<(&'static str, ComponentState)>,
+}
+
+impl Default for Ix {
+    fn default() -> Self {
+        Ix { hovered: None, pressed: None, focused: None, press_left: None, window_active: true, forced: None }
+    }
 }
 
 impl Ix {
-    pub fn flags(&self, key: &'static str, enabled: bool) -> Flags {
+    /// The state of the element `key`. `selected` and `indeterminate` are left false: the component sets them.
+    pub fn state(&self, key: &'static str, enabled: bool) -> ComponentState {
         match self.forced {
-            Some((k, f)) if k == key => Flags { enabled, ..f },
-            _ => Flags {
+            Some((k, f)) if k == key => ComponentState { enabled, active: f.active && self.window_active, ..f },
+            _ => ComponentState {
                 enabled,
                 hovered: self.hovered == Some(key) && self.press_left != Some(key),
                 pressed: self.pressed == Some(key),
                 focused: self.focused == Some(key),
+                active: self.window_active,
+                selected: false,
+                indeterminate: false,
             },
         }
     }
 }
 
 pub trait HasIx: 'static { fn ix(&self) -> &Ix; fn ix_mut(&mut self) -> &mut Ix; }
+
+/// Jewel's `Modifier.trackWindowActivation`: put this on the root element, and `Ix::window_active`
+/// follows the native window's activation.
+pub fn track_window_activation<S: HasIx>(root: El) -> El {
+    root.on_window_focus(|s: &mut S, active, tx| { tx.instant(); s.ix_mut().window_active = active; })
+}
 
 /// Wires hover, press (pointer down inside; leaving cancels) and focus into `Ix` for `key`.
 pub fn interactive<S: HasIx>(el: El, key: &'static str, enabled: bool) -> El {
@@ -60,4 +136,48 @@ pub fn interactive<S: HasIx>(el: El, key: &'static str, enabled: bool) -> El {
             let ix = s.ix_mut();
             if focused { ix.focused = Some(key) } else if ix.focused == Some(key) { ix.focused = None }
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every combination of the five flags that the rules read, in a fixed order.
+    fn all() -> impl Iterator<Item = ComponentState> {
+        (0..32u8).map(|b| ComponentState {
+            enabled: b & 1 != 0, focused: b & 2 != 0, hovered: b & 4 != 0, pressed: b & 8 != 0, active: b & 16 != 0,
+            ..ComponentState::default()
+        })
+    }
+
+    #[test]
+    fn choose_follows_jewels_choose_value() {
+        for s in all() {
+            let want = if !s.enabled { "disabled" } else if s.pressed { "pressed" } else if s.hovered { "hovered" }
+                else if s.focused { "focused" } else if s.active { "active" } else { "normal" };
+            assert_eq!(s.choose("normal", "disabled", "focused", "pressed", "hovered", "active"), want, "{s:?}");
+        }
+    }
+
+    #[test]
+    fn choose_border_puts_focus_before_press_and_hover() {
+        for s in all() {
+            let want = if !s.enabled { "disabled" } else if s.focused { "focused" } else if s.pressed { "pressed" }
+                else if s.hovered { "hovered" } else { "normal" };
+            assert_eq!(s.choose_border("normal", "disabled", "focused", "pressed", "hovered"), want, "{s:?}");
+        }
+    }
+
+    #[test]
+    fn ix_reports_window_activation_and_keeps_it_through_forced_states() {
+        let mut ix = Ix::default();
+        assert!(ix.state("a", true).active, "a new Ix is an active window");
+        ix.window_active = false;
+        ix.hovered = Some("a");
+        let s = ix.state("a", true);
+        assert!(!s.active && s.hovered && s.enabled);
+        ix.forced = Some(("a", ComponentState { pressed: true, ..Default::default() }));
+        let s = ix.state("a", false);
+        assert!(!s.active && s.pressed && !s.enabled && !s.hovered);
+    }
 }
