@@ -1,0 +1,11 @@
+{
+  "name": "press_and_hover",
+  "doc": "Real pointer interaction on the light and the dark checkboxes. Steps with `snap` are captured as images on both sides and compared.",
+  "steps": [
+    {"op": "move", "key": "cb_off", "snap": "real_cb_off_hover"},
+    {"op": "down", "key": "cb_off", "snap": "real_cb_off_down"},
+    {"op": "up", "key": "cb_off", "snap": "real_cb_off_checked"},
+    {"op": "move", "key": "dark_cb_on", "snap": "real_dark_cb_on_hover"},
+    {"op": "click", "key": "dark_cb_on", "snap": "real_dark_cb_on_unchecked"}
+  ]
+}

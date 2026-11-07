@@ -4,4 +4,6 @@ package fixtures
 val FIXTURES: List<Fixture> = listOf(
     ButtonsFixture,
     IconsFixture,
+    CheckboxesFixture,
+    RadiosFixture,
 )

@@ -1,0 +1,11 @@
+{
+  "name": "press_and_hover",
+  "doc": "Real pointer interaction on the light and the dark radio buttons. Steps with `snap` are captured as images on both sides and compared.",
+  "steps": [
+    {"op": "move", "key": "r_a", "snap": "real_r_a_hover"},
+    {"op": "down", "key": "r_a", "snap": "real_r_a_down"},
+    {"op": "up", "key": "r_a", "snap": "real_r_a_selected"},
+    {"op": "move", "key": "dark_r_a", "snap": "real_dark_r_a_hover"},
+    {"op": "click", "key": "dark_r_a", "snap": "real_dark_r_a_selected"}
+  ]
+}

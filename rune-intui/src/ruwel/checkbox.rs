@@ -28,17 +28,22 @@ pub fn checkbox<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static s
     let c = box_colors(&t.extras.checkbox_icons, f);
     let focus = f.focused && enabled;
     let ring = t.extras.checkbox_icons.focus_wide;
-    let w = t.global_metrics.outline_width;
-    let size = if focus { &m.outline_focused_size } else { &m.outline_size };
-    let corner = if focus { m.outline_focused_corner_size } else { m.outline_corner_size };
-    let mut bx = el().size(size.width, size.height).radius(corner).fill(c.bg)
-        // Unchecked + focused (checkBoxFocused.svg): the border becomes the focus colour, as wide as an outline.
-        .border(if focus && !checked { w } else { icon_art::BORDER_WIDTH }, if focus && !checked { ring } else { c.border });
+    let w = icon_art::FOCUS_WIDTH;
+    // Unchecked + focused (checkBoxFocused.svg): a larger box whose wider border is the focus colour.
+    let (size, corner, border, border_color) = if focus && !checked {
+        (icon_art::CHECKBOX_FOCUSED_BOX, icon_art::CHECKBOX_FOCUSED_CORNER, w, ring)
+    } else {
+        (icon_art::CHECKBOX_BOX, icon_art::CHECKBOX_CORNER, icon_art::BORDER_WIDTH, c.border)
+    };
+    let mut bx = el().size(size, size).radius(corner).fill(c.bg).border(border, border_color);
     if checked {
         bx = bx.shape(Shape::new().stroke(icon_art::CHECK_MARK.to_vec(), icon_art::CHECK_MARK_WIDTH, c.mark));
-        // Checked + focused (checkBoxSelectedFocused.svg): a ring around the box, its stroke centred
-        // on the outlineSelectedFocusedSize rectangle.
-        if focus { bx = bx.outline(w, (m.outline_selected_focused_size.width - size.width) / 2.0 - w / 2.0, ring); }
+        // Checked + focused (checkBoxSelectedFocused.svg): a ring around the box, with the SVG's own
+        // corner (see icon_art::CHECKBOX_RING).
+        if focus {
+            let r = icon_art::CHECKBOX_RING;
+            bx = el().size(r, r).radius(icon_art::CHECKBOX_RING_CORNER).border(w, ring).center().child(bx);
+        }
     }
     let cell = row().size(m.checkbox_size.width, m.checkbox_size.height).center().child(bx);
     let content = cs.content_for(f).unwrap_or(t.content_color);
@@ -56,10 +61,14 @@ pub fn radio<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str,
     let c = box_colors(&t.extras.checkbox_icons, f);
     let focus = f.focused && enabled;
     let ring = t.extras.checkbox_icons.focus_wide;
-    let w = t.global_metrics.outline_width;
-    let d = icon_art::RADIO_DIAMETER;
-    let mut dot = el().size(d, d).radius(d / 2.0).fill(c.bg).center()
-        .border(if focus && !selected { w } else { icon_art::BORDER_WIDTH }, if focus && !selected { ring } else { c.border });
+    let w = icon_art::FOCUS_WIDTH;
+    // Unselected + focused (radioFocused.svg): a larger circle whose wider border is the focus colour.
+    let (d, border, border_color) = if focus && !selected {
+        (icon_art::RADIO_FOCUSED_DIAMETER, w, ring)
+    } else {
+        (icon_art::RADIO_DIAMETER, icon_art::BORDER_WIDTH, c.border)
+    };
+    let mut dot = el().size(d, d).radius(d / 2.0).fill(c.bg).center().border(border, border_color);
     if selected {
         let r = icon_art::RADIO_DOT;
         dot = dot.child(el().size(r, r).radius(r / 2.0).fill(c.mark));
@@ -78,7 +87,7 @@ pub fn radio<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ruwel::Ix;
+    use crate::ruwel::{ComponentState, Ix};
     use rune::{Cx, Env, Runtime, col};
 
     #[derive(Default)]
@@ -98,6 +107,45 @@ mod tests {
         let mut rt = Runtime::new(S { dark, ..S::default() }, view, (240.0, 112.0), Env::new(false, 2.0));
         rt.frame(0.0);
         rt.elements().into_iter().filter_map(|e| Some((e.text?, e.text_color?.hex().to_uppercase()))).collect()
+    }
+
+    /// The width and corner radius of the box, circle or focus ring drawn for `key` (the element
+    /// inside its 24 pt icon cell), with `focused` forced on or off. `cb_on` is a checked checkbox.
+    fn icon(key: &'static str, focused: bool) -> (f32, f32) {
+        fn icons(s: &S, _: &mut Cx<S>) -> El {
+            let t = Theme::light();
+            col().child(radio(s, &t, "r", "Radio", false, true, |_| {}))
+                .child(checkbox(s, &t, "cb", "Checkbox", false, true, |_| {}))
+                .child(checkbox(s, &t, "cb_on", "Checked", true, true, |_| {}))
+        }
+        let mut rt = Runtime::new(S::default(), icons, (240.0, 112.0), Env::new(false, 2.0));
+        if focused { rt.state.ix.forced = Some((key, ComponentState { focused: true, ..Default::default() })); }
+        rt.frame(0.0);
+        let els = rt.elements();
+        let row = els.iter().position(|e| e.key.as_deref() == Some(key)).unwrap();
+        let cell = els.iter().position(|e| e.parent == Some(row)).unwrap();
+        let e = els.iter().find(|e| e.parent == Some(cell)).unwrap();
+        (e.rect[2], e.radius)
+    }
+    fn icon_width(key: &'static str, focused: bool) -> f32 { icon(key, focused).0 }
+
+    /// The sizes come from the SVGs, whose strokes are centred on the shape's edge: `radio.svg` is a
+    /// circle of radius 8 with a 1 pt stroke (17 pt across), `radioFocused.svg` one of radius 8.5
+    /// with a 2 pt stroke (19 pt), and `checkBoxFocused.svg` a 16 pt box with a 2 pt stroke (18 pt).
+    #[test]
+    fn boxes_and_circles_have_the_svg_icons_outer_size() {
+        assert_eq!(icon_width("r", false), 17.0);
+        assert_eq!(icon_width("r", true), 19.0);
+        assert_eq!(icon_width("cb", false), 16.0);
+        assert_eq!(icon_width("cb", true), 18.0);
+    }
+
+    /// `checkBoxSelectedFocused.svg` rings the checked box with a rect 20 pt across, `rx="4.5"` and a
+    /// 2 pt stroke: 22 pt across with a 5.5 pt outer corner. An outline on the box would round it to 6.
+    #[test]
+    fn the_checked_focus_ring_has_the_svg_corner() {
+        assert_eq!(icon("cb_on", false), (16.0, 3.0));
+        assert_eq!(icon("cb_on", true), (22.0, 5.5));
     }
 
     /// Jewel's dark radio button draws disabled labels in gray 8 and the dark checkbox in gray 7.

@@ -1,0 +1,11 @@
+{
+  "name": "click_and_keyboard",
+  "doc": "Pointer and keyboard selection. A disabled radio button ignores clicks. Each runner records an observation after every step.",
+  "steps": [
+    {"op": "click", "key": "r_a"},
+    {"op": "click", "key": "r_off_disabled"},
+    {"op": "click", "key": "r_b"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Space"}
+  ]
+}

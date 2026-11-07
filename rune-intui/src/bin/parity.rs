@@ -49,7 +49,7 @@ fn rune_nodes(v: &Value, out: &mut Vec<Node>, label: &mut Vec<(String, [f64; 4])
     if let Some(k) = v["key"].as_str() {
         let kids = v["children"].as_array().cloned().unwrap_or_default();
         if let Some(l) = kids.iter().find(|c| c["role"] == "label") { label.push((k.into(), bounds(&l["bounds"]))); }
-        out.push(Node { key: k.into(), role: v["role"].as_str().unwrap_or("").into(), name: v["name"].as_str().unwrap_or("").into(),
+        out.push(Node { key: k.into(), role: role(&v["role"]), name: v["name"].as_str().unwrap_or("").into(),
             disabled: v["states"].as_array().is_some_and(|s| s.iter().any(|x| x == "disabled")), b: bounds(&v["bounds"]) });
     }
     for c in v["children"].as_array().into_iter().flatten() { rune_nodes(c, out, label); }
@@ -58,11 +58,15 @@ fn jewel_nodes(v: &Value, out: &mut Vec<Node>) {
     if let Some(k) = v["key"].as_str() {
         // The accessible name: the node's text, or its content description when it has no text (icons).
         let name = v["text"].as_str().or_else(|| v["description"].as_str()).unwrap_or("");
-        out.push(Node { key: k.into(), role: v["role"].as_str().unwrap_or("").into(), name: name.into(),
+        out.push(Node { key: k.into(), role: role(&v["role"]), name: name.into(),
             disabled: v["disabled"].as_bool().unwrap_or(false), b: bounds(&v["bounds"]) });
     }
     for c in v["children"].as_array().into_iter().flatten() { jewel_nodes(c, out); }
 }
+/// A role as both sides can compare it: lowercase, without `-` or `_`. Rune's tree writes AccessKit's
+/// role names (`check-box`, `radio-button`) and the oracle writes Compose's (`checkbox`,
+/// `radiobutton`); only the spelling differs.
+fn role(v: &Value) -> String { v.as_str().unwrap_or("").chars().filter(|c| *c != '-' && *c != '_').flat_map(char::to_lowercase).collect() }
 fn bounds(v: &Value) -> [f64; 4] { let a: Vec<f64> = v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect(); [a[0], a[1], a[2], a[3]] }
 
 const CHROME_TOL: u8 = 3;      // colour channels, 0-255: fills/borders must match the palette
@@ -436,6 +440,20 @@ mod token_tests {
         let (checks, report) = run(&themes(), &entries, |_| {});
         assert!(failed(&checks).is_empty());
         assert_eq!(report[0]["ok"], false, "{}", report[0]);
+    }
+}
+
+#[cfg(test)]
+mod role_tests {
+    use super::*;
+
+    #[test]
+    fn roles_compare_without_case_dashes_or_underscores() {
+        assert_eq!(role(&json!("check-box")), role(&json!("checkbox")));
+        assert_eq!(role(&json!("radio-button")), role(&json!("RadioButton")));
+        assert_eq!(role(&json!("radio_button")), role(&json!("radiobutton")));
+        assert_ne!(role(&json!("checkbox")), role(&json!("radiobutton")));
+        assert_eq!(role(&Value::Null), "");
     }
 }
 

@@ -1,0 +1,13 @@
+{
+  "name": "click_and_keyboard",
+  "doc": "Pointer and keyboard toggling. A disabled checkbox ignores clicks. Each runner records an observation after every step.",
+  "steps": [
+    {"op": "click", "key": "cb_off"},
+    {"op": "click", "key": "cb_off_disabled"},
+    {"op": "click", "key": "cb_on"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Space"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Space"}
+  ]
+}
