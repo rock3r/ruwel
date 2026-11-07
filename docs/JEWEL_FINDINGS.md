@@ -49,7 +49,7 @@ code or test calls `filter`.
 **What should happen.** Either both frontends apply filtered operations to the elements the path
 selects, with that selection documented, or the API does not offer `filter` until they do.
 
-**How we found it.** Reading every user of `filteredOperations` while writing #30's reference.
+**How we found it.** We read every user of `filteredOperations` while writing #30's reference.
 
 **Minimal repro.** Patch any icon with `filter("svg/path") { replace("fill", "#FF0000") }`: Jewel
 and the IDE draw it unchanged.
@@ -73,7 +73,7 @@ both frontends apply unconditionally, is never created.
 **What should happen.** `set` most likely should record a `Set` operation, so that it writes the
 value whether or not the attribute is there, as its name says.
 
-**How we found it.** Reading `DefaultSvgPatcherDesigner` while writing #30's reference.
+**How we found it.** We read `DefaultSvgPatcherDesigner` while writing #30's reference.
 
 **Minimal repro.** Patch `expui/general/settings.svg` with `set("fill", "#FF0000")`: nothing
 changes. The path keeps its `#6C707E` fill, and the root `<svg>` keeps its `fill="none"`.
@@ -176,8 +176,8 @@ leaves the composition, `IconRenderNode.onDetach` (`RendererBasedIconPainter.kt:
 **What should happen.** A standalone Jewel app should get one coroutines library that Jewel's
 icon renderer works with, without manual version alignment.
 
-**How we found it.** The headless oracle run of the `icons` fixture: rendering worked, and
-disposing the composition at the end of the run crashed.
+**How we found it.** We ran the `icons` fixture through the headless oracle. Rendering worked,
+and disposing the composition at the end of the run crashed.
 
 **Minimal repro.** In `jewel-oracle/`, remove the `kotlinx-coroutines` alignment block from
 `build.gradle.kts`, then run `./gradlew run` with the `icons` fixture registered.
@@ -201,7 +201,7 @@ disposing the composition at the end of the run crashed.
 `platform/util/ui/src/com/intellij/ui/icons/ImageDescriptor.kt`: `@2x` files on HiDPI displays,
 size variants when a custom size is asked for, and the light file when there is no dark one.
 
-**How we found it.** Reading both resolvers while writing #27's reference list of candidate files.
+**How we found it.** We read both resolvers while writing #27's reference list of candidate files.
 
 **Minimal repro.** Show `expui/remoteServers/resumeScaled.png` with Jewel's new-API `Icon` on a 2x
 display: it draws the 1x bitmap, not `resumeScaled@2x.png`.
@@ -250,8 +250,8 @@ showcase's theme button follows it.
 **What should happen.** Most likely `IntUiDarkTheme.colors.gray(3)` (`#393B40`), as every other
 dark default uses the dark palette.
 
-**How we found it.** Writing Ruwel's dark title bar from the Kotlin source; `#383A42` is not in the
-dark palette.
+**How we found it.** We wrote Ruwel's dark title bar from the Kotlin source and saw that `#383A42`
+is not in the dark palette.
 
 **Minimal repro.** Print `TitleBarColors.dark().iconButtonHoveredBackground`.
 
@@ -270,7 +270,7 @@ dark palette.
 
 **What should happen.** It should load the JetBrains Mono font file, as its name says.
 
-**How we found it.** Checking where the dump's `editorTextStyle.lineHeight` (18) comes from.
+**How we found it.** We checked where the dump's `editorTextStyle.lineHeight` (18) comes from.
 
 **Minimal repro.** Read the function; or compare `createEditorTextStyle().lineHeight` with the
 metrics of JetBrains Mono 13.
@@ -351,7 +351,7 @@ theme sets `Button.startBackground` and `endBackground` to `Gray2` (`#2B2D30`).
 On the default panel background (also `#2B2D30`) both look the same; on any other background they do
 not.
 
-**How we found it.** The styling dump, compared with `expUI_dark.theme.json`.
+**How we found it.** We compared the styling dump with `expUI_dark.theme.json`.
 
 **Minimal repro.** Place a dark outlined button on a background other than `#2B2D30`, in Jewel
 standalone and in the IDE.

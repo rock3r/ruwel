@@ -200,7 +200,7 @@ The icon is as big as its largest top-level layer. Each layer is drawn in a slot
   ends, so only the vertical align has an effect.
 - A column gives each child a slot as wide as the column, so only the horizontal align has an
   effect.
-- A box gives each child a slot as big as the box.
+- A box gives each child a slot the size of the whole box, so both aligns have an effect.
 
 A scale on a row, column, box or nested icon also scales everything inside it. In a scaled row
 or column, the IntelliJ Platform moves each child by the space the previous one takes before the
@@ -323,8 +323,8 @@ The `icons` parity fixture draws five requests in a light row and a dark row. It
   the parity run compares them. The rendering test also checks, at 1x, 2x and 1.25x, that the
   small `class.svg` in each icon lands in the box worked out by hand from the platform's rules.
   The layout arithmetic is unit-tested in `rune-intui/src/ruwel/icons/layers.rs`.
-- **Theme icon data.** Two rows draw checkbox and radio icons through Int UI's hints,
-  light and dark. Jewel draws the same paths through its classic `Icon(key)`, which applies the
+- **Theme icon data.** Two rows, one light and one dark, draw checkbox and radio icons through
+  Int UI's hints. Jewel draws the same paths through its classic `Icon(key)`, which applies the
   same icon data, so the parity run compares them. The rendering test checks the light palette's
   colours and the dark files' own colours. The fixture's `theme-switch` scene draws one icon under
   three sets of hints through one cache, and the test checks that each draws its own colours. The
