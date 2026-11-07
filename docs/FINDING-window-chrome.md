@@ -5,6 +5,8 @@
 A title bar that matches Int UI needs changes in Rune on every platform. winit 0.30.13, which Rune
 uses, already does much of the work, but Rune does not pass it through. Issue #71 ran every claim of
 this finding on a real desktop: Windows 11, GNOME (Mutter) on Wayland and on Xwayland, and macOS.
+Later runs checked Linux again on a physical display at 133 % and 200 %, and on KWin, Sway and
+xfwm4.
 
 - **Rune today.** A borderless window (`WindowOptions { borderless: true }`) with a `.window_drag()`
   bar can be dragged, double-clicked to maximise and restore, and closed. Nothing else works: Rune
@@ -13,7 +15,8 @@ this finding on a real desktop: Windows 11, GNOME (Mutter) on Wayland and on Xwa
   Linux back ends.
 - **`rune-window-chrome.patch`** passes through what winit already has: resize from the edges, the
   window menu, maximise and restore, minimise, and the maximised state. It works on Windows 11, on
-  Wayland and on X11 (details in the platform sections).
+  Wayland (Mutter, KWin, Sway) and on X11 (Mutter, xfwm4). Details are in the platform sections.
+  Sway has no maximise, minimise or window menu, so those buttons do nothing there.
 - **Windows can keep its native caption buttons.** A window whose content reaches the top edge can
   keep Windows' own minimise, maximise and close buttons and the Snap layouts flyout over a wgpu
   surface. The surface must be transparent under the buttons. This was measured with a test program.
@@ -21,13 +24,16 @@ this finding on a real desktop: Windows 11, GNOME (Mutter) on Wayland and on Xwa
   (Rune #? (proposal 3)), instead of making them draw their own.
 - **GNOME has no native buttons for this kind of window.** Mutter offers no server-side
   decorations, so the app must draw its own buttons, as GTK4 apps do. Ruwel draws them on Linux.
+  KWin drops its own frame when winit asks for client-side mode. Sway does not while a window is
+  tiled: it draws its own title bar above the app's bar (Rune #? (proposal 5)).
 - **macOS keeps the native traffic lights** in Ruwel's transparent title bar mode. The
   window's represented file (the proxy icon next to the title) is not reachable through Rune, and it
   cannot show at all while Rune hides the title (Rune #? (proposal 6)).
-- **Two Rune bugs showed up during the measurements.** On Wayland, Rune does not draw a new frame
-  after a resize that the compositor starts, until the next input event. A touch drag on the title
-  bar never starts, because Rune's touch path never asks for a drag. Both are below, in
-  "Rune bugs found while measuring".
+- **One Rune bug showed up during the measurements.** A touch drag on the title bar never starts,
+  because Rune's touch path never asks for a drag. It is below, in "Rune bugs found while
+  measuring". The first Linux run also found a Wayland redraw stall after a compositor-driven
+  resize. It is not a Rune bug: it happened only under Mutter's headless virtual monitor, and not on
+  a physical display, on KWin, on Sway or on xfwm4 (see "Notes on the spike").
 
 **How JetBrains Runtime does it on Windows** [source], read in JetBrains Runtime (JBR) at commit
 `bca6c8a613c3`. JBR does not keep Windows' native caption buttons. It paints its own:
@@ -69,6 +75,10 @@ reason.
 | **Windows** | Windows 11 Pro build 26300 (`ver` 10.0.26300.9818). Two displays at different scales; only one, 2560 × 1440 at 100 % (96 DPI, taskbar 48 px), was reachable during the run. NVIDIA GeForce RTX 3080 Ti, DX12. Rust stable 1.99.1. Ruwel `e164815`, Rune `781e2b6` from `./setup.sh`, winit 0.30.13, wgpu 30.0.1. | A PowerShell agent on the interactive desktop: `CopyFromScreen` for screenshots, `mouse_event` and `keybd_event` for input, and `SendMessage(WM_NCHITTEST)`, `GetWindowRect`, `GetClientRect`, `GetWindowLongPtr`, `IsZoomed`, `IsIconic` and `DwmGetWindowAttribute` for state. All coordinates are physical pixels. |
 | **Wayland** | Ubuntu 26.04.1, kernel 7.0.0-43, Intel UHD 630 with Mesa 26.0.8 (Vulkan). A separate headless GNOME Shell 50.1 / Mutter 50.1 (`gnome-shell --wayland --headless --virtual-monitor 1600x1000`, vanilla GNOME mode, scale 1). Rune `781e2b6`, winit 0.30.13. | Synthetic pointer, keyboard and touchscreen events from Clutter virtual devices inside that compositor. Mutter's own window state through `org.gnome.Shell.Eval`. Every Wayland request in `WAYLAND_DEBUG=1` logs. Screenshots with `Shell.Screenshot`. |
 | **X11** | Xwayland under the same headless Mutter 50.1, with Mutter as the X11 window manager. It is not a native X11 window manager. | The same input and screenshots, plus `xprop` and `XFixesGetCursorImage`. |
+| **Physical display** | The owner's real GNOME session on the same machine. Ubuntu 26.04.1, GNOME Shell / Mutter 50.1 in Ubuntu mode, with the Tiling Assistant extension (version 54) enabled. Mesa 26.0.8, Xwayland 24.1.10. One portable 16" display on DP-2, 2560 × 1440 at 59.998 Hz. Scale 133 % (Mutter's own choice) and 200 % (set for the test, then restored). The same Rune and winit, both builds. | No pointer or keyboard input. A test-only timer in the spike called `Tx::toggle_maximize` every 4 s. On X11, Mutter got `_NET_WM_STATE` client messages for the test window. `WAYLAND_DEBUG=1` logs, the spike's own frame log, `xprop`, and window-only `xwd` captures on X11. No Wayland screenshots. |
+| **KWin** | The same machine. KWin 6.6.6 (`kwin_wayland --virtual`, 1600 × 1000, scale 1), with its own runtime directory and D-Bus session, and without the Plasma shell. | KWin's fake input, KWin scripts for window state, maximise and quick tile, and KWin's screenshot API. `WAYLAND_DEBUG=1`, and a small probe window that prints the decoded states of each `configure`. |
+| **Sway** | The same machine. Sway 1.11 with wlroots 0.19.2, headless back end, one 1600 × 1000 output, no bar. | A virtual pointer (`zwlr_virtual_pointer_v1`), `swaymsg` for commands and window state, and screen copies (`zwlr_screencopy_manager_v1`). `WAYLAND_DEBUG=1` and the same probe window. |
+| **xfwm4** | The same machine. xfwm4 4.20.0 with its compositor off, on Xvfb 21.1.22 (1600 × 1000). Mesa drew through its software path. | XTest on that Xvfb display only, `xprop`, `xwininfo`, cursor names from `XFixesGetCursorImage`, and screenshots of the Xvfb root. |
 | **macOS** | macOS 27.2 (build 26B123). Rune `781e2b6` from `./setup.sh`, winit 0.30.13. | A scratch crate that depends on `vendor/rune` and `objc2`. Synthetic events through `CGEventPost`. Window frames through `CGWindowListCopyWindowInfo`. |
 | **Linux build** | The Linux machine without a display used for issue #39, with Mesa's lavapipe Vulkan driver. | Builds, unit tests and headless renders only. |
 
@@ -236,11 +246,11 @@ Every row below was run on the **X11** set-up (Xwayland under Mutter 50.1) with
 | Minimise button | **no**: Mutter `minimized` stayed false | works: `minimized` = true, `WM_STATE` Iconic, `_NET_WM_STATE_HIDDEN` | – |
 | Maximise and restore button | **no**: no change | works: `_NET_WM_STATE_MAXIMIZED_HORZ, _MAXIMIZED_VERT`, frame 0,32 1600 × 968; restore goes back to `FOCUSED` only | – |
 | Icon follows the OS state | **no** read-out | "restore" after Super+Up, "maximise" after Super+Down, and `_NET_WM_STATE` matches | – |
-| Redraw after a compositor-driven resize | – | drawn at once after Mutter-side `maximize()` / `unmaximize()` with no input to the app; settled by about 800 ms (pixel probes at 100–1500 ms) | – |
+| Redraw after a compositor-driven resize | – | drawn at once after Mutter-side `maximize()` / `unmaximize()` with no input to the app; settled by about 800 ms (pixel probes at 100–1500 ms). On the physical display, the X server's copy of the window sometimes stayed on a mid-animation frame (see below). | – |
 | Resize from the edges | **no**: no change from a drag at the right edge | works from all 8 edges and corners: each 40 px drag resized in the right direction | – |
 | Resize cursors | **no** diagonal cursors in `rune::Cursor` [source] | `Cursor::WindowResize(edge)`: `n-resize`, `s-resize`, `e-resize`, `w-resize`, `nw-resize`, `ne-resize`, `sw-resize`, `se-resize` (`XFixesGetCursorImage().name`) | – |
-| Window menu on right-click | **no** menu | **no** menu: winit's X11 `show_window_menu` is empty [source] | Rune #? (proposal 5): `_GTK_SHOW_WINDOW_MENU`, measured to work on Mutter |
-| Tiled states | Super+Left gave `_NET_WM_STATE = MAXIMIZED_VERT, FOCUSED` and `_GTK_EDGE_CONSTRAINTS = 89` (top, bottom and left tiled, right resizable, in GTK's bit layout) (`xprop`); winit does not read it [source] | – | Rune #? (proposal 5) |
+| Window menu on right-click | **no** menu | **no** menu: winit's X11 `show_window_menu` is empty [source] | Rune #? (proposal 5): `_GTK_SHOW_WINDOW_MENU`, measured to work on Mutter and xfwm4 |
+| Tiled states | Super+Left gave `_NET_WM_STATE = MAXIMIZED_VERT, FOCUSED` and `_GTK_EDGE_CONSTRAINTS = 89` (top, bottom and left tiled, right resizable, in GTK's bit layout) (`xprop`); winit does not read it [source]. On the physical display: 170 while restored (all four edges resizable) and 85 while maximised (all four edges tiled). | – | Rune #? (proposal 5) |
 | Touch drag on the bar | **no**: the window did not move (virtual touchscreen) | – | Rune bug, below |
 | 1 dp border, active and inactive | – | active: 1 px `#43454A`, title `#DFE1E5`; inactive: 1 px `#393B40`, title `#6F737A`; maximised: no border (pixel rows of window-only screenshots) | – |
 | Shadow | – | Mutter draws a drop shadow around the borderless window: the desktop next to the border is `#022F6A` against `#023C88` further out | – |
@@ -251,6 +261,38 @@ message sent by hand to the root window (`window` = the spike, `message_type` =
 `_GTK_SHOW_WINDOW_MENU`, `format` 32, `data` = [2, x_root, y_root], with
 `SubstructureRedirect|SubstructureNotify`, after `XUngrabPointer`) opened Mutter's window menu at
 that point. Escape closed it and the spike kept focus.
+
+### xfwm4
+
+Every row below was run on the **xfwm4** set-up with the patched build, unless it says otherwise.
+The unpatched build matches the "Today" column above: drag and double-click work, and the other
+buttons, the edges and right-click do nothing.
+
+| Feature | Result on xfwm4 4.20.0 |
+| --- | --- |
+| No frame | works: `_MOTIF_WM_HINTS` asks for no decorations, `_NET_FRAME_EXTENTS` is 0, 0, 0, 0 |
+| Drag, double-click | work (both builds) |
+| Resize from the edges, cursors | works from all 8 edges and corners, with `n-resize` … `se-resize` |
+| Maximise, restore, minimise buttons | work: `_NET_WM_STATE_MAXIMIZED_HORZ, _VERT`; `WM_STATE` Iconic and `_NET_WM_STATE_HIDDEN` |
+| Window menu on right-click | **no** menu, as on Mutter |
+| `_GTK_SHOW_WINDOW_MENU` by hand | listed in `_NET_SUPPORTED`. The same client message as on Mutter opened xfwm4's window menu at the point. Escape closed it. |
+| Tiled states | after a drag to the left screen edge tiled the window to 800 × 1000: **no** `_GTK_EDGE_CONSTRAINTS` (xfwm4 does not list it in `_NET_SUPPORTED`), and `_NET_WM_STATE` is only `_NET_WM_STATE_FOCUSED` |
+| Redraw after a window-manager maximise or restore | new layout drawn 25–29 ms after the `_NET_WM_STATE` message, in 6 of 6 trials, pointer outside the window |
+
+### Open question: a window image left mid-animation (physical display)
+
+**This is an observation, not a bug report. It was not confirmed by eye.** On the physical display,
+Mutter maximised and restored the patched spike on Xwayland in answer to `_NET_WM_STATE` messages.
+In 9 of 24 transitions, the X server's copy of the window (read with `xwd -id`) was still a
+mid-animation frame 4 s later: the controls short of the right edge, or the close button cut off and
+the border half drawn. By scale: 8 of 14 at 133 % and 1 of 10 at 200 %. The unpatched build has no
+animation, and it settled in 20 of 20.
+
+In the 10-transition run at 133 %, the spike's own frame log shows that Rune drew 48 to 50 frames
+over 763–778 ms in each transition and ended at the final layout. So the last frames did not reach
+the X server's copy of the window. `MESA_VK_WSI_PRESENT_MODE=mailbox` did not change this. `xwd`
+reads the X server's copy, and Mutter may show a newer buffer on screen. The headless run used
+Mutter's own screenshots and saw no such image.
 
 ## Wayland
 
@@ -266,9 +308,9 @@ patched, with `WAYLAND_DEBUG=1`.
 | Double-click to maximise and restore | works: `set_maximized()`, later `unset_maximized()`; Mutter `is_maximized` toggled each time | – | – |
 | Close button | works: surface destroyed, process exited | same (both builds) | – |
 | Minimise button | **no**: no `set_minimized` | works: `set_minimized()`, Mutter `minimized` = true. Mutter lists 4 entries in `xdg_toplevel.wm_capabilities`, which with `xdg_wm_base` v7 are window menu, maximise, full screen and minimise (the array contents are read from its length, not decoded) | – |
-| Maximise and restore button | **no** request; only the app's own guess flips the icon | `set_maximized()` → frame 0,32 1600 × 968; `unset_maximized()` → 640 × 400 | redraw stall, below |
+| Maximise and restore button | **no** request; only the app's own guess flips the icon | `set_maximized()` → frame 0,32 1600 × 968; `unset_maximized()` → 640 × 400 | – |
 | Icon follows the OS state | **no** read-out | "restore" after Super+Up, "maximise" after Super+Down | – |
-| Redraw after a compositor-driven resize | **no**: right after a double-click maximise, the screen still showed the small window | **no** in 7 of 8 Mutter-side maximises (see "Rune bugs") | Rune bug, below |
+| Redraw after a compositor-driven resize | **no** on headless Mutter: right after a double-click maximise, the screen still showed the small window | **no** on headless Mutter in 7 of 8 Mutter-side maximises. On the physical display, after maximises and restores that the app asked for, a new frame followed every size change within 7.6–42 ms. | not a Rune bug: headless Mutter only (see "Notes on the spike") |
 | Resize from the edges | **no**: arrow cursor, no request, no size change at the right edge or 3 px outside it; Mutter adds no invisible resize border around this surface | works from all 8 edges and corners: `xdg_toplevel.resize` with edges 1 (N), 2 (S), 4 (W), 5 (NW), 6 (SW), 8 (E), 9 (NE), 10 (SE) | – |
 | Resize cursors | – | `wp_cursor_shape_device_v1.set_shape`: n 19, ne 20, e 18, se 23, s 22, sw 24, w 25, nw 21 (`n_resize` … `nw_resize`) | – |
 | Window menu on right-click | **no**: no request, no menu | `xdg_toplevel.show_window_menu(wl_seat, serial, 120, 20)`; Mutter's menu opened at the pointer with 9 items; its "Maximize" item maximised the window | – |
@@ -280,6 +322,39 @@ patched, with `WAYLAND_DEBUG=1`.
 | Active window | Inactive window (another window has focus) |
 | --- | --- |
 | ![Spike on Wayland, active: 1 px border #43454A](img/chrome-linux-border-active.png) | ![Spike on Wayland, inactive: 1 px border #393B40, dimmed title](img/chrome-linux-border-inactive.png) |
+
+### KWin and Sway
+
+Every row below was run on the **KWin** and **Sway** set-ups with the patched build, unless it says
+otherwise. On both, the unpatched build matches the "Today" column above.
+
+| Feature | KWin 6.6.6 | Sway 1.11 |
+| --- | --- | --- |
+| Decoration mode (`zxdg_decoration_manager_v1`) | offered. The spike asks for client-side mode and KWin answers `configure(client_side)`: no KWin frame. A probe window that asked for server-side mode got a Breeze frame. | offered. **While the window is tiled**, Sway answers the spike's request for client-side mode with `configure(server_side)`, and draws a 25 px title bar and a 2 px border around the spike's own bar: two title bars. A floating window gets client-side mode and no Sway frame. Each switch between tiled and floating sends a new decoration `configure`. |
+| `xdg_toplevel.wm_capabilities` | window menu, maximise, full screen, minimise | **full screen only** |
+| Drag, double-click | work (both builds) | drag works on a floating window (both builds). Double-click sends `set_maximized`; nothing happens. |
+| Resize from the edges, cursors | works from all 8 edges and corners, with the same edge values and cursor shapes as on Mutter | the same, on a floating window |
+| Window menu on right-click | works: `show_window_menu`, and KWin opened its menu | **no** menu. winit sends `show_window_menu` although `wm_capabilities` does not list it. |
+| Maximise, restore, minimise buttons | work | **no**: Sway ignores `set_maximized` and `set_minimized`. The spike's icon stays "maximise", because it reads the real state. |
+| Tiled states (decoded by the probe window) | after a quick tile to the left: `activated tiled_left tiled_top tiled_bottom`; top-right quarter: `tiled_top tiled_right`. The spike keeps its border while tiled. | every tiled window: `activated tiled_left tiled_right tiled_top tiled_bottom`. The spike keeps its border inside Sway's border. |
+| Full screen | – | the spike keeps its 1 dp border and title bar, because Rune reports only "maximised" |
+| Redraw after a compositor-driven resize | first frame 7–17 ms after the `configure` in 12 of 12 maximises and restores from a KWin script, with no input to the app. Mesa used the same FIFO path (`wp_fifo_v1.set_barrier`) as on Mutter. | first frame 9–18 ms after the `configure` in 10 of 10 trials. Sway 1.11 does not offer `wp_fifo_v1`, so this does not test the FIFO path. |
+
+### Display scale
+
+Measured on the **Physical display** set-up.
+
+**At 133 %, the 1 dp border and the resize strips do not fall on whole pixels.** Mutter asks for
+scale 160/120 (`wp_fractional_scale_v1.preferred_scale(160)`). A 640 dp window gets an 853 px
+buffer, rounded down from 853.33, so Rune lays out 639.75 × 359.75 dp. The 1 dp border is 1.33
+physical px, and a 4 dp strip is 5.33 px. At 200 % every value is a whole number of pixels: the
+border is 2 px and a strip is 8 px.
+
+**Xwayland draws X11 apps at scale 2 and Mutter scales them down.** At 133 %, the X11 screen is
+3840 × 2160 (the logical size × 2) and `Xft.dpi` is 192. The spike's 1 dp border is 2 X pixels, and
+Mutter shows it at 2/3 of that size, about 1.33 physical px. Mutter's `experimental-features`
+setting is empty, so this is Mutter 50's default behaviour. At 200 %, the X11 screen is
+2560 × 1440 and the border is 2 physical px.
 
 ### Notes for Linux
 
@@ -324,42 +399,7 @@ title stayed "Represented file check".
 
 ## Rune bugs found while measuring
 
-Two Rune bugs, to file as bug reports next to the proposals. They do not depend on the patch.
-
-### On Wayland, no new frame after a compositor-driven resize until the next input
-
-**What we're trying to do.** When the compositor maximises, restores or tiles the window, the title
-bar should show the new size at once, as on X11.
-
-**What happens.** In 7 of 8 Mutter-side maximises with the pointer outside the window, the client
-acknowledged `configure(1600, 968)` at once but drew nothing for at least 4 s (the end of the
-measurement). One drew after 34 ms. All 8 restores drew within 16–35 ms. Super+Up drew by the end of
-the key combo, because the key events wake the app.
-
-The protocol log shows the cause chain (`WAYLAND_DEBUG=1`):
-
-1. Rune's last frame before the maximise asks for a frame callback
-   (`wl_surface.frame(new id wl_callback#69)`), and Mesa commits with `wp_fifo_v1.set_barrier` and
-   `wait_barrier`.
-2. Mutter does not send `wl_callback#69.done` for that frame. In one trial it came 4.05 s later, when
-   the next restore made Mutter repaint.
-3. The `configure(1600, 968)` arrives. winit sends `ack_configure`, `set_window_geometry` and
-   `wp_viewport.set_destination(1600, 968)`. Mesa creates three new 1600 × 968 swapchain buffers
-   within 9 ms, so Rune did run its `Resized` handler.
-4. No `wl_surface.attach` follows until the frame callback arrives. Then Rune draws within 5–7 ms.
-
-In the source [source]: Rune calls `request_redraw()` at the end of the `Resized` arm
-(`window/events.rs`). Every present calls `pre_present_notify()` (`draw.rs:281`), which on Wayland
-requests a frame callback. winit's Wayland event loop returns no `RedrawRequested` while
-`frame_callback_state() == FrameCallbackState::Requested` (`event_loop/mod.rs:486`).
-
-With `MESA_VK_WSI_PRESENT_MODE=mailbox`, the same build drew all 4 maximises and 4 restores within
-20–48 ms.
-
-**Missing:** a redraw for a compositor-driven resize that does not wait for a frame callback that
-Mutter withholds after a FIFO present. Two fixes are possible, and neither was tried: present with
-mailbox (or immediate) on Wayland when the surface supports it, or do not call `pre_present_notify`
-when the FIFO present already paces the frames.
+One Rune bug, to file as a bug report next to the proposals. It does not depend on the patch.
 
 ### A touch drag on the title bar never starts
 
@@ -377,6 +417,45 @@ for touch serials [source].
 
 ## Notes on the spike (not Rune bugs)
 
+### The Wayland redraw stall happened only under Mutter's headless virtual monitor
+
+**What the first run saw.** On the headless **Wayland** set-up, in 7 of 8 Mutter-side maximises
+with the pointer outside the window, the client acknowledged `configure(1600, 968)` at once but drew
+nothing for at least 4 s. One drew after 34 ms. All 8 restores drew within 16–35 ms. The protocol
+log showed why (`WAYLAND_DEBUG=1`): Rune's last frame before the maximise asked for a frame
+callback, and Mesa committed it with `wp_fifo_v1.set_barrier` and `wait_barrier`. Mutter did not
+send that callback until something else made it repaint (in one trial 4.05 s later). winit sends no
+`RedrawRequested` while a frame callback is pending (`event_loop/mod.rs:486`) [source], so Rune ran
+its `Resized` handler but drew no new frame. With `MESA_VK_WSI_PRESENT_MODE=mailbox`, all 4
+maximises and 4 restores drew within 20–48 ms.
+
+**Why it is not a Rune bug.** The stall did not happen anywhere else:
+
+- **Physical display** (real GNOME session, Mutter 50.1): 8 maximises and restores at 133 % and 8
+  at 200 %. A new frame followed every size-changing `configure` within 7.6–42 ms. Mutter answered
+  all 1,364 frame callbacks, the longest after 36 ms. Mesa used the same FIFO path as in the
+  headless run.
+- **KWin 6.6.6**: 12 of 12 maximises and restores from a KWin script drew within 7–17 ms. Mesa used
+  `wp_fifo_v1` here too.
+- **Sway 1.11**: 10 of 10 drew within 9–18 ms. Sway does not offer `wp_fifo_v1`.
+- **xfwm4 4.20.0** (X11): 6 of 6 drew within 25–29 ms.
+
+So the cause is that Mutter's headless virtual monitor does not answer a frame callback after a FIFO
+present until its next repaint. A real output answers it at the next refresh. Limit: on the
+physical display, the app asked for each maximise (`set_maximized`); a maximise started by Mutter
+(Super+Up or the window menu) was not run there, because it needs keyboard or pointer input. The
+stall does not depend on who starts the resize, but this was not measured.
+
+### In the spike: the window opens at 640 × 400 and restores to 640 × 400
+
+The spike asks for 640 × 360 dp and sets no minimum size, so Rune's default minimum of 420 × 400
+applies (`DEFAULT_MIN_SIZE` in `windows.rs`) [source]. Windows, headless Mutter and xfwm4 opened it
+at 640 × 400. KWin and Sway map it at 640 × 360, below the minimum. On the physical display, Wayland
+at both scales opened it at 640 × 360 dp, and after a maximise and restore it came back at
+640 × 400 dp. X11 does the same. Once, at 133 % on X11, the spike started at 640 × 567 dp, with
+`WM_NORMAL_HINTS` that look computed at scale 2.83 (3840 px across the 360 mm that Xwayland
+reports). Later starts were 640 × 400 dp; it did not happen again.
+
 ### In the spike: the north-east corner strip covers the close button
 
 On Wayland, at the north-east resize corner, the spike's close button shows its red hover, but a
@@ -389,7 +468,8 @@ checked.
 After a maximise or restore, the spike's controls slide to their new place and the border fades in.
 On Wayland with mailbox: 45 frames in 742 ms after the restore `configure`. On X11: the close button
 reached its place by 400 ms and the border by 800 ms. Mid-animation the close button is cut off at
-the right edge. A native title bar does not animate.
+the right edge. A native title bar does not animate. On X11 on the physical display, the X server's
+copy of the window sometimes stayed on such a mid-animation frame (see "Open question" under X11).
 
 ## What `rune-window-chrome.patch` changes
 
@@ -450,8 +530,9 @@ Known shortcuts in the patch, to fix in the real Rune PR [source]:
 `rune-intui/examples/chrome_spike.rs` asks for a 640 × 360 window with Jewel's dark title bar
 colours: a 40 dp bar, a centred title, minimise, maximise and close buttons on the right, and a
 1 dp border that is dropped while the window is maximised. The title dims when the window is
-inactive. On macOS it keeps the traffic lights. On Windows and on Mutter the window opened at
-640 × 400; the cause was not checked.
+inactive. On macOS it keeps the traffic lights. On Windows, headless Mutter and xfwm4 the window
+opened at 640 × 400, because Rune applies its default minimum size of 420 × 400 (see "Notes on the
+spike").
 
 - Without `--features window-chrome-patch` it builds against Rune as `setup.sh` leaves it. Drag,
   double-click and close work; the other buttons do nothing useful.
@@ -511,8 +592,8 @@ resized with the pointer on Windows, X11 or Wayland. winit already has
 
 **API sketch.** `El::window_resize(WindowEdge)`, handled like `.window_drag()`: the press calls
 winit's `drag_resize_window` inside the mouse-down. It sets `Cursor::WindowResize(edge)` unless the
-element has its own cursor. On macOS it does nothing. `rune-window-chrome.patch` implements this,
-and it works on Windows 11, X11 and Wayland under Mutter.
+element has its own cursor. On macOS it does nothing. `rune-window-chrome.patch` implements this. It
+works on Windows 11, on Wayland under Mutter, KWin and Sway, and on X11 under Mutter and xfwm4.
 
 ### 2. Maximise, minimise and the maximised state
 
@@ -528,8 +609,9 @@ view cannot read whether the window is maximised.
 **API sketch.** `Tx::toggle_maximize()` (or `Tx::set_maximized(bool)`) and
 `Cx::window_maximized() -> bool`, updated on each resize. `Tx::minimize()` minimises borderless
 windows off macOS. Later, `Cx::window_state()` could also report full screen and the tiled edges
-(Rune #? (proposal 5)). The patch implements the first three, and they work on Windows 11, X11 and Wayland under
-Mutter.
+(Rune #? (proposal 5)). The patch implements the first three. They work on Windows 11, on Mutter
+(Wayland and X11), on KWin and on xfwm4. Sway has no maximise or minimise and ignores both requests.
+An app needs to know this to hide the buttons (Rune #? (proposal 5)).
 
 ### 3. Native caption buttons on Windows
 
@@ -605,21 +687,37 @@ Windows 11, `with_corner_preference(Round)` added nothing visible over the shado
 
 **What we're trying to do.** Right-click on the title bar should open the window manager's window
 menu, as it does on Wayland with the patch. A window tiled to half the screen should drop its border
-and corners, as a maximised one does.
+and corners, as a maximised one does. When the window manager draws its own frame, or does not
+support maximise, minimise or the window menu, the app should hide its own title bar or those
+buttons.
 
 **Missing:**
 
 - winit's X11 `show_window_menu` is an empty function (winit `x11/window.rs:1666`) [source], so
   right-click shows nothing on X11.
-  On Mutter, a `_GTK_SHOW_WINDOW_MENU` client message sent by hand opens the menu.
+  On Mutter and on xfwm4, a `_GTK_SHOW_WINDOW_MENU` client message sent by hand opens the menu.
 - Neither back end reports tiling. On X11, Mutter sets `_GTK_EDGE_CONSTRAINTS` on a tiled window
-  (89 after Super+Left), and winit does not read it [source]. On Wayland, Mutter sends extra
-  states in `xdg_toplevel.configure` when it tiles the window, and winit keeps them internal
+  (89 after Super+Left), and winit does not read it [source]. xfwm4 sets neither
+  `_GTK_EDGE_CONSTRAINTS` nor a tiled `_NET_WM_STATE`, so on xfwm4 an X11 app cannot read the tiled
+  state at all. On Wayland, Mutter, KWin and Sway send tiled states in `xdg_toplevel.configure`
+  (KWin after a quick tile; Sway all four edges for every tiled window), and winit keeps them
+  internal [source].
+- Rune does not tell the app which decoration mode the compositor chose. Sway answers winit's
+  request for client-side mode with server-side mode while a window is tiled, and draws its own
+  title bar and border around the app's bar, so the window has two title bars. KWin and floating
+  Sway windows get client-side mode. winit's `is_decorated()` returns true on Wayland when the last
+  `configure` chose server-side mode [source], but Rune does not pass it on.
+- Rune does not tell the app what the compositor supports. Sway lists only full screen in
+  `xdg_toplevel.wm_capabilities`, but winit still sends `show_window_menu`, `set_maximized` and
+  `set_minimized`, and Sway ignores them. winit 0.30.13 does not read `wm_capabilities` at all
   [source].
 
 **API sketch.** X11: send `_GTK_SHOW_WINDOW_MENU` when the window manager lists it in
 `_NET_SUPPORTED`; otherwise do nothing. Both parts probably belong in winit first. Then report the
-tiled edges through `Cx::window_state()`. Lower priority than Rune #? (proposal 1) to
+tiled edges through `Cx::window_state()`. Also expose the negotiated decoration mode and the
+window manager's capabilities (window menu, maximise, minimise), so that an app can hide its own
+title bar when the compositor draws one, and hide the buttons the compositor does not support. On
+X11, the capabilities could come from `_NET_SUPPORTED`. Lower priority than Rune #? (proposal 1) to
 Rune #? (proposal 4).
 
 ### 6. Represented file and edited state for macOS windows
@@ -677,24 +775,30 @@ These were not measured. Nothing above depends on them being true.
 - **Native caption buttons inside Rune.** Only the `ncprobe` test program was run. Also not tested:
   a bar that is opaque except for a hole under the buttons; resize from the borders in this mode;
   resize performance with a transparent DirectComposition surface.
-- **Other Linux desktops.** KDE (KWin), Sway and native X11 window managers were not installed, and
-  installing them needs root. So it is not known whether KWin drops its server-side frame when winit
-  asks for client-side mode, or whether `_GTK_SHOW_WINDOW_MENU` works outside Mutter.
-- **A real GNOME session on a physical display, and Ubuntu mode.** All Linux input went to a separate
-  headless GNOME Shell in vanilla mode, so that it could not reach the owner's session. Ubuntu mode
-  adds the `tiling-assistant` extension, which can change what Super+Left does. The redraw stall may
-  behave differently on a physical display.
-- **Linux display scales other than 1.** The headless virtual monitor ran at scale 1 only.
+- **Other Linux desktops.** KWin 6.6.6, Sway 1.11 and xfwm4 4.20.0 were tested. Openbox and KWin on
+  X11 (`kwin_x11`) are not installed, so they were not tested. KWin ran without the Plasma shell;
+  the window menu and quick tile are KWin's own and do not need it.
+- **Input in the real GNOME session on the physical display.** The run there sent no pointer or
+  keyboard input, because it could not check which window is under the pointer. These need a person
+  at the machine: resize from the edges and corners, the resize cursors, the window menu,
+  double-click, a Super+Up maximise started by Mutter on Wayland, and Super+Left with Ubuntu's
+  Tiling Assistant extension, which can change what Super+Left does.
+- **The X11 window image left mid-animation, by eye.** Only `xwd` captures of the X server's copy
+  of the window showed it. Whether the screen shows the same image needs a check by eye: Super+Up
+  and Super+Down on the X11 window, then look at the right end of the title bar for 3 s.
+- **Other fractional Linux scales.** Only 133 % and 200 % were measured on the physical display, and
+  scale 1 on the headless Mutter. Mutter also offers 125 %, 167 %, 250 % and 267 % for that display.
+  100 % was not tested on the physical display.
 - **A physical touchscreen.** Touch came from a virtual touchscreen inside Mutter.
-- **Double-click, Super+Left/Right tiling and touch on the patched X11 build.** Not in the second
-  run's plan.
-- **The exact Wayland tiled states.** `WAYLAND_DEBUG` prints only the array length, not its contents.
+- **Double-click, Super+Left/Right tiling and touch on the patched X11 build under Mutter.** Not in
+  the second run's plan. On xfwm4, double-click and tiling by an edge drag were tested.
+- **The exact Wayland tiled states on Mutter.** `WAYLAND_DEBUG` prints only the array length, not
+  its contents. On KWin and Sway, a probe window decoded them.
 - **Hidden traffic lights in full screen.** Entering full screen would have taken over the owner's
   screen. From the source, Rune only sets the buttons' frames, so they should stay hidden [source].
   AppKit's own title bar reveal in full screen was not checked.
-- **The two candidate fixes for the Wayland redraw stall**, and whether Mutter or Mesa should repaint
-  for a pending FIFO commit (their source was not read).
-- **Why the spike animates size changes**, and why it opens at 640 × 400 for a 640 × 360 spec. Rune's
-  source was not checked for either.
+- **Why Mutter's headless virtual monitor holds back the frame callback** after a FIFO present.
+  Mutter's and Mesa's source was not read.
+- **Why the spike animates size changes.** Rune's source was not checked.
 - **The resize border size of Jewel's own undecorated Linux window**, and how Jewel's
   `TitleBarOnLinux` handles GNOME's `button-layout`. Jewel was not run on Linux.
