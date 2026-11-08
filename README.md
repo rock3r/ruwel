@@ -44,6 +44,13 @@ cargo run --bin showcase -- --snap out.png --scene radios-dark --scale 2    # re
 cargo run --bin showcase -- --script ../docs/scripts/tour.json --video tour.mp4 --scale 2 --pointer
 ```
 
+### Hot reload
+
+`./hot.sh` runs the showcase with Rune's stateful hot reload. Save an edit to a function body under
+`rune-intui/src/ruwel/` and the open window shows it in about 1.5 seconds, with its state kept. The
+`hot` feature that this needs is off in every other build. See [docs/HOT_RELOAD.md](docs/HOT_RELOAD.md)
+for which edits patch in place and which need a restart.
+
 ### Web (Chrome, WebGPU)
 
 | Light | Dark |
@@ -187,6 +194,8 @@ capture_goldens.sh           captures on-screen Jewel goldens twice; fails unles
 run_parity.sh                runs everything and compares
 tools/ring_ideal.py          scores focus-ring corners against the ring's exact geometry
 tools/provenance.py          checks the provenance of reused Jewel outputs; writes the Rune side's record
+tools/hot_reload.py          restarts rune-dev for hot.sh after an edit that cannot patch in place
+tools/hot_smoke.py           end-to-end check of hot.sh: a patch keeps state, an impl edit restarts
 rune-on_focus_change.patch   prototype of El::on_focus_change, the Rune API this port needs
 PLAN.md                      the plan, as reviewed by Astra (GPT-6 Astra, through Pioneer)
 docs/                        findings sent to Astra for co-review, and ADDING_A_COMPONENT.md
@@ -196,6 +205,8 @@ docs/STATE.md                component state, the two priority rules and window 
 docs/icons.md                the icons user guide
 docs/ICONS_ARCHITECTURE.md   how icons are resolved, laid out, painted and cached
 docs/CI.md                   the nightly CI run
+docs/HOT_RELOAD.md           hot reload for the showcase (./hot.sh)
+hot.sh                       runs the showcase with Rune's hot reload
 AGENTS.md                    how agents work on this repo
 ```
 

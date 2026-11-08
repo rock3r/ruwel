@@ -73,6 +73,17 @@ impl IconSource for Jar {
 #[cfg(not(target_arch = "wasm32"))]
 pub const JAR_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../vendor/icons/icons-263.7307.200.jar");
 
+/// The JAR to read icons from at run time: `RUWEL_ICONS_JAR` when it is set and not empty, else
+/// [`JAR_PATH`]. hot.sh sets it, because Rune's hot reload builds a copy of this crate whose
+/// `CARGO_MANIFEST_DIR` has no `../vendor` beside it.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn jar_path() -> std::path::PathBuf { jar_path_from(std::env::var_os("RUWEL_ICONS_JAR")) }
+
+#[cfg(not(target_arch = "wasm32"))]
+fn jar_path_from(var: Option<std::ffi::OsString>) -> std::path::PathBuf {
+    var.filter(|v| !v.is_empty()).map_or_else(|| JAR_PATH.into(), Into::into)
+}
+
 /// The files to try for an icon, most preferred first, as in IntelliJ's
 /// `createImageDescriptorTransformListWithSizeSpecialization` and `createImageDescriptorList`.
 /// `scale` is device pixels per point; any scale other than 1 prefers `@2x` files. `sized` is the
@@ -195,7 +206,7 @@ impl Icons {
     pub fn platform_sources() -> Vec<Box<dyn IconSource>> {
         let mut sources: Vec<Box<dyn IconSource>> = vec![Box::new(Embedded)];
         #[cfg(not(target_arch = "wasm32"))]
-        if let Ok(jar) = Jar::open(JAR_PATH) { sources.push(Box::new(jar)); }
+        if let Ok(jar) = Jar::open(jar_path()) { sources.push(Box::new(jar)); }
         sources
     }
 
@@ -474,6 +485,13 @@ mod tests {
 
     fn waker() -> Waker { Arc::new(|| {}) }
 
+    #[test]
+    fn ruwel_icons_jar_overrides_the_jar_path() {
+        assert_eq!(jar_path_from(Some("/elsewhere/icons.jar".into())), std::path::PathBuf::from("/elsewhere/icons.jar"));
+        assert_eq!(jar_path_from(None), std::path::PathBuf::from(JAR_PATH));
+        assert_eq!(jar_path_from(Some("".into())), std::path::PathBuf::from(JAR_PATH));
+    }
+
     fn jar() -> Icons { Icons::with_sources(waker(), vec![Box::new(Jar::open(JAR_PATH).expect("run ./setup.sh first"))]) }
 
     fn resolved(i: &Icons, path: &str, dark: bool, size: f32, scale: f32, sized: bool) -> String {
@@ -578,7 +596,7 @@ mod tests {
         let i = Icons::with_sources(waker(), vec![Box::new(Counting(HashMap::from([("x.svg", SVG)]), reads.clone()))]);
         let n = || reads.load(Ordering::SeqCst);
         const RED: ThemeIconData = ThemeIconData { overrides: &[], color_palette: &[("Actions.Red", "#FF0000")] };
-        let (plain, red) = (IconHints::int_ui(false), IconHints::new(false, &RED, &crate::theme::palette::LIGHT));
+        let (plain, red) = (IconHints::int_ui(false), IconHints::new(false, &RED, &crate::ruwel::theme::palette::LIGHT));
         let _ = i.icon_themed("x.svg", &plain, 16.0, 1.0);
         let first = n();
         let _ = i.icon_themed("x.svg", &plain, 16.0, 1.0);

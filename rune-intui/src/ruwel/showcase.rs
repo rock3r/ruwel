@@ -1,6 +1,10 @@
 //! Ruwel showcase: a few Int UI components on Rune, laid out like the Components view of Jewel's
 //! standalone sample. Runs natively (`cargo run --bin showcase`) and in the browser (the wasm
 //! `start` export in lib.rs).
+//!
+//! `../hot.sh` runs it with Rune's hot reload: an edit to the body of a free function here, such
+//! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
+//! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
 use super::{BASELINE_SHIM, ButtonKind, HasIx, Icons, Ix, Theme, TitleBarScope, button, checkbox, interactive, link, radio, text_field,
             title_bar as ruwel_title_bar, track_window_activation};

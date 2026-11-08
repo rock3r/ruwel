@@ -92,6 +92,23 @@ jobs:
           ./run_parity.sh 2>&1 | tee out-parity.log; s=${PIPESTATUS[0]}
           echo "step=parity-harness status=$s" >> nightly-status.txt
 
+      # The hot feature is off in every other build, so this keeps ./hot.sh from breaking unseen.
+      # It runs after the harness, so the parity build never sees the feature.
+      - name: Hot reload build check
+        working-directory: rune-intui
+        run: |
+          set +e
+          cargo check --bin showcase --features hot 2>&1 | tee ../out-hot-check.log; s=${PIPESTATUS[0]}
+          echo "step=hot-check status=$s" >> ../nightly-status.txt
+
+      # Runs ./hot.sh headless: a body edit must patch with the click count kept, and an impl
+      # edit must restart the showcase with the new code. It opens no window.
+      - name: Hot reload smoke test
+        run: |
+          set +e
+          python3 tools/hot_smoke.py --log out-hot-smoke-hotsh.log 2>&1 | tee out-hot-smoke.log; s=${PIPESTATUS[0]}
+          echo "step=hot-smoke status=$s" >> nightly-status.txt
+
       - name: Summary
         if: always()
         run: python3 ci/nightly_summary.py out nightly-status.txt >> "$GITHUB_STEP_SUMMARY"
@@ -106,6 +123,9 @@ jobs:
           path: |
             nightly-status.txt
             out-parity.log
+            out-hot-check.log
+            out-hot-smoke.log
+            out-hot-smoke-hotsh.log
             out/report.json
             out/parity.log
             out/capture_*.log

@@ -29,21 +29,29 @@ fn is_variant(name: &str, stem: &str, ext: &str) -> bool {
     matches!(without_size(rest), "" | "_dark" | "@2x" | "@2x_dark" | "_dark@2x" | "_stroke")
 }
 
+/// `default`, or the path in the environment variable `var` when it is set and not empty. hot.sh
+/// sets RUWEL_ICONS_JAR, RUWEL_JEWEL_JAR and RUWEL_JEWEL_UI_SOURCES, because Rune's hot reload
+/// builds a copy of this crate that has no ../vendor beside it.
+fn input(var: &str, default: &str) -> String {
+    println!("cargo:rerun-if-env-changed={var}");
+    let path = env::var(var).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| default.into());
+    println!("cargo:rerun-if-changed={path}");
+    path
+}
+
 fn main() {
-    let jar = env::var("RUWEL_ICONS_JAR").unwrap_or_else(|_| JAR.into());
+    let jar = input("RUWEL_ICONS_JAR", JAR);
+    let jewel_jar = input("RUWEL_JEWEL_JAR", JEWEL_JAR);
+    let jewel_ui_sources = input("RUWEL_JEWEL_UI_SOURCES", JEWEL_UI_SOURCES);
     println!("cargo:rerun-if-changed=icons.txt");
     println!("cargo:rerun-if-changed=jewel-icons.txt");
-    println!("cargo:rerun-if-changed={jar}");
-    println!("cargo:rerun-if-changed={JEWEL_JAR}");
-    println!("cargo:rerun-if-env-changed=RUWEL_ICONS_JAR");
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let mut code = String::from("pub static EMBEDDED: &[(&str, &[u8])] = &[\n");
     embed(&jar, "icons.txt", true, &out, &mut code);
-    embed(JEWEL_JAR, "jewel-icons.txt", false, &out, &mut code);
+    embed(&jewel_jar, "jewel-icons.txt", false, &out, &mut code);
     code += "];\n";
     fs::write(out.join("icons_gen.rs"), code).unwrap();
-    println!("cargo:rerun-if-changed={JEWEL_UI_SOURCES}");
-    fs::write(out.join("keys_gen.rs"), keys(&read_entry(JEWEL_UI_SOURCES, ALL_ICONS_KEYS))).unwrap();
+    fs::write(out.join("keys_gen.rs"), keys(&read_entry(&jewel_ui_sources, ALL_ICONS_KEYS))).unwrap();
 }
 
 const JEWEL_UI_SOURCES: &str = "../vendor/jewel/jewel-ui-sources.jar";

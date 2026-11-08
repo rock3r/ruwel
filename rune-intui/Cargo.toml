@@ -16,6 +16,9 @@ crate-type = ["cdylib", "rlib"]
 # Turns on the parts of examples/chrome_spike.rs that need rune-window-chrome.patch applied to
 # vendor/rune. Off by default, because setup.sh does not apply that patch.
 window-chrome-patch = []
+# Rune's stateful hot reload, for ../hot.sh only. Off by default, so normal builds, tests, the web
+# build and the parity runs never compile subsecond or dioxus-devtools. See docs/HOT_RELOAD.md.
+hot = ["rune/hot"]
 
 [dependencies]
 png = "0.17"

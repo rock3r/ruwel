@@ -14,7 +14,7 @@ nightly run.
 | --- | --- | --- |
 | `gate` | GitHub-hosted Ubuntu | Decides whether to run, as above. |
 | `linux-and-web` | GitHub-hosted Ubuntu | Tests for the CI scripts and `tools/`. The Jewel oracle's own tests, headless. The web build, with its size in the summary. The native Linux build and unit tests, for information only until epic #15. |
-| `macos-parity` | the test Mac, in a logged-in desktop session | Only `./run_parity.sh`: the parity harness against real Jewel (tree, behaviour and pixels, with on-screen goldens captured twice). It builds Ruwel and runs its unit tests as part of the harness. |
+| `macos-parity` | the test Mac, in a logged-in desktop session | `./run_parity.sh`: the parity harness against real Jewel (tree, behaviour and pixels, with on-screen goldens captured twice). It builds Ruwel and runs its unit tests as part of the harness. After it, `cargo check --bin showcase --features hot`, and `tools/hot_smoke.py`, which runs `./hot.sh` headless and checks that a body edit patches with the state kept and an `impl` edit restarts (see `docs/HOT_RELOAD.md`). |
 
 The self-hosted Mac runner runs only what GitHub's runners cannot: the harness with on-screen Jewel
 goldens. Everything else runs on GitHub's hosted Ubuntu runners.
