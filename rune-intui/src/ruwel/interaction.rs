@@ -120,6 +120,10 @@ pub fn track_window_activation<S: HasIx>(root: El) -> El {
 ///
 /// A disabled element gets none of them. In Jewel a disabled control's `hoverable` is off, so it
 /// is never hovered (the scenarios observe `hovered` on both sides).
+///
+/// `#[track_caller]`, so Rune's debug warnings about these handlers name the code that built the
+/// control, not this file. Every public control that calls it carries `#[track_caller]` too.
+#[track_caller]
 pub fn interactive<S: HasIx>(el: El, key: &'static str, enabled: bool) -> El {
     if !enabled { return el; }
     el.on_hover_change(move |s: &mut S, inside, tx| {

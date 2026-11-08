@@ -5,6 +5,9 @@
 //! out while only one fixture exists. `--list-fixtures` prints the fixture names, and
 //! `--fixture <name> --list-scenes` prints that fixture's forced-state scenes, one per line.
 //! `--gpu-info` prints the GPU adapter of Rune's headless renderer as JSON (for tools/provenance.py).
+//! `--perf-warn-canary` causes one Rune warning on purpose, on stderr. `--check-perf-warnings <log>`
+//! sorts the Rune warnings in a log of stderr and fails when the canary is missing or a warning is
+//! unexpected (see `ruwel::perf_warn`). run_parity.sh uses both.
 
 mod fixtures;
 
@@ -12,6 +15,21 @@ fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--list-fixtures") {
         for f in fixtures::ALL { println!("{}", f.name); }
+        return;
+    }
+    if args.iter().any(|a| a == "--perf-warn-canary") {
+        let _ = ruwel::perf_warn::canary();
+        return;
+    }
+    if let Some(i) = args.iter().position(|a| a == "--check-perf-warnings") {
+        let path = args.get(i + 1).unwrap_or_else(|| fail("--check-perf-warnings needs a log file"));
+        let log = std::fs::read_to_string(path).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
+        let report = ruwel::perf_warn::Report::scan(&log);
+        print!("{}", report.notes());
+        match report.verdict() {
+            Ok(()) => println!("Rune warnings: none unexpected ({} known, {} timing).", report.known.len(), report.timing.len()),
+            Err(e) => fail(&e),
+        }
         return;
     }
     if args.iter().any(|a| a == "--gpu-info") {

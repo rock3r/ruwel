@@ -1,0 +1,47 @@
+//! Clippy rejects direct calls to Rune's memo, through every path, with Ruwel's clippy.toml
+//! (docs/memo.md). Runs `cargo clippy` on the small crate in tests/clippy_ban/, which calls
+//! `rune::memo::memo`, its re-export `rune::memo`, and `rune::memo::cached`, and once more with
+//! `#[allow(clippy::disallowed_methods)]` as `ruwel::memo_pure` does.
+//!
+//! The crate builds in a target directory of its own: the one `cargo test` uses is locked while
+//! the tests run. The first run checks Rune there once; later runs reuse it.
+use std::path::Path;
+use std::process::Command;
+
+#[test]
+fn clippy_rejects_direct_calls_to_runes_memo() {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("clippy_ban");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let fixture = std::fs::read_to_string(here.join("tests/clippy_ban/fixture.rs")).unwrap();
+    std::fs::write(dir.join("src/lib.rs"), &fixture).unwrap();
+    let rune = here.join("../vendor/rune/crates/rune").canonicalize().expect("vendor/rune: run ./setup.sh");
+    std::fs::write(dir.join("Cargo.toml"), format!(
+        "[package]\nname = \"clippy-ban-fixture\"\nversion = \"0.0.0\"\nedition = \"2024\"\npublish = false\n\n\
+         [workspace]\n\n[dependencies]\nrune = {{ path = {:?} }}\n", rune.display().to_string())).unwrap();
+    // The same versions as Ruwel, so no download and no other build of Rune's dependencies.
+    std::fs::copy(here.join("Cargo.lock"), dir.join("Cargo.lock")).unwrap();
+    let out = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+        .args(["clippy", "--offline", "--quiet", "--message-format=short", "--target-dir"])
+        .arg(dir.join("target"))
+        .args(["--", "-D", "clippy::disallowed_methods"])
+        .current_dir(&dir)
+        .env("CLIPPY_CONF_DIR", here)
+        .output()
+        .expect("run cargo clippy");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "Clippy accepted the fixture:\n{stderr}");
+    let flagged: Vec<usize> = stderr.lines()
+        .filter(|l| l.contains("disallowed"))
+        .filter_map(|l| l.strip_prefix("src/lib.rs:")?.split(':').next()?.parse().ok())
+        .collect();
+    for (n, line) in fixture.lines().enumerate() {
+        let n = n + 1;
+        if let Some(what) = line.split("// REJECT ").nth(1) {
+            assert!(flagged.contains(&n), "Clippy accepted the {what} call on line {n}:\n{stderr}");
+        }
+        if let Some(what) = line.split("// ACCEPT ").nth(1) {
+            assert!(!flagged.contains(&n), "Clippy rejected the {what} call on line {n}:\n{stderr}");
+        }
+    }
+}

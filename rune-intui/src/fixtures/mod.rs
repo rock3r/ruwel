@@ -6,6 +6,9 @@ use rune::{Cx, El};
 use ruwel::HasIx;
 use serde_json::{Map, Value};
 
+/// A forced-state scene: its name and how it changes the initial state.
+pub type Scene<S> = (&'static str, fn(&mut S));
+
 /// A component fixture. The Jewel side declares the same name, size, keys and scenes in
 /// `jewel-oracle/src/main/kotlin/fixtures/`.
 pub trait Spec: HasIx + Default + Sized {
@@ -14,7 +17,7 @@ pub trait Spec: HasIx + Default + Sized {
     /// Window size in points.
     const SIZE: (f32, f32) = (240.0, 112.0);
     /// Forced-state scenes: each changes the initial state. The tree is dumped from `normal`.
-    const SCENES: &'static [(&'static str, fn(&mut Self))];
+    const SCENES: &'static [Scene<Self>];
     fn view(s: &Self, cx: &mut Cx<Self>) -> El;
     /// Fixture-specific fields of a scenario observation (the runner adds focus, press and hover).
     #[cfg_attr(not(test), allow(dead_code))]

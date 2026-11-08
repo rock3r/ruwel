@@ -14,6 +14,7 @@ impl ButtonKind {
 }
 
 /// A Jewel button, sized and coloured by `kind`'s style in `t`.
+#[track_caller]
 pub fn button<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, kind: ButtonKind,
                         enabled: bool, on_click: fn(&mut S)) -> El {
     let st = s.ix().state(key, enabled);

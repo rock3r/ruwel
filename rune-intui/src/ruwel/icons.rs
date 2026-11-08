@@ -180,6 +180,10 @@ fn png_rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
 pub struct Resolved { pub path: String, pub bytes: Arc<[u8]> }
 
 type Key = (String, bool, bool, u32, u32, Option<SvgPatcher>, Option<IconHints>, Option<[u8; 4]>);
+/// A laid-out request: path, theme and display scale bits.
+type SizeKey = (String, bool, u32);
+/// A painted raster: path, theme, size in device pixels, display scale bits, tint, alpha bits and stroke.
+type PaintKey = (String, bool, u32, u32, Option<Tint>, u32, Option<[u8; 4]>);
 
 /// Rasterizes icons through Rune's image cache. Each request (path, theme, size, scale, whether a
 /// size variant was asked for, and the patcher) is resolved and rasterized once, then reused; a
@@ -191,10 +195,10 @@ pub struct Icons {
     loaded: RefCell<HashMap<Key, Option<Image>>>,
     /// The intrinsic size, in points, of each laid-out request (path, theme, scale), so a redraw
     /// does not read the file again.
-    sizes: RefCell<HashMap<(String, bool, u32), (f32, f32)>>,
+    sizes: RefCell<HashMap<SizeKey, (f32, f32)>>,
     /// Painted rasters: path, theme, size in device pixels, display scale bits (which picks the
     /// file, such as `@2x`), tint, alpha bits and stroke.
-    painted: RefCell<HashMap<(String, bool, u32, u32, Option<Tint>, u32, Option<[u8; 4]>), Option<Image>>>,
+    painted: RefCell<HashMap<PaintKey, Option<Image>>>,
     /// Icons with shape layers, painted whole on the CPU: the laid-out icon (as text), theme and
     /// display scale bits.
     composited: RefCell<HashMap<(String, bool, u32), Option<Image>>>,
@@ -325,7 +329,7 @@ impl Icons {
         let custom = if sized && path.ends_with(".svg") {
             self.read(path).as_deref().and_then(svg_size).and_then(|(w, h)| {
                 let k = size / w;
-                (k != 1.0).then(|| ((w * k) as u32, (h * k) as u32))
+                (k != 1.0).then_some(((w * k) as u32, (h * k) as u32))
             })
         } else { None };
         let list = if stroked { stroke_candidates(path, scale, custom) } else { candidates(path, dark, scale, custom) };

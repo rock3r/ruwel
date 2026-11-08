@@ -6,8 +6,8 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use super::{BASELINE_SHIM, ButtonKind, HasIx, Icons, Ix, Theme, TitleBarScope, button, checkbox, interactive, link, radio, text_field,
-            title_bar as ruwel_title_bar, track_window_activation};
+use super::{BASELINE_SHIM, ButtonKind, HasIx, Icons, Ix, Theme, TitleBarScope, button, checkbox, interactive, link, memo_pure, radio,
+            text_field, title_bar as ruwel_title_bar, track_window_activation, view_pass};
 use rune::{App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
 pub mod icons;
@@ -102,10 +102,22 @@ fn demo(s: &App, t: &Theme, scale: f32) -> El {
     }
 }
 
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14"];
+
+/// Everything one navigation row shows: the props of its `memo_pure`.
+#[derive(Hash)]
+struct NavRow<'a> { t: &'a Theme, i: usize, selected: bool, hovered: bool }
+
+/// One navigation row, built again only when its own props change: hovering a row commits the
+/// view, and the other rows are reused.
 fn nav_item(s: &App, t: &Theme, i: usize) -> El {
-    let key = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14"][i];
-    let selected = s.section == i;
-    let hovered = s.ix.hovered == Some(key);
+    let key = NAV_KEYS[i];
+    memo_pure(key, NavRow { t, i, selected: s.section == i, hovered: s.ix.hovered == Some(key) }, nav_row)
+}
+
+/// Its handlers capture only the row's index and key, as handlers in a memoized subtree must.
+fn nav_row(&NavRow { t, i, selected, hovered }: &NavRow) -> El {
+    let key = NAV_KEYS[i];
     // Jewel's list selection: blue 11 (light) / blue 2 (dark); hover: gray 12 / gray 3.
     let p = t.palette;
     let bg = if selected { Some(if t.is_dark { p.blue(2) } else { p.blue(11) }) }
@@ -181,7 +193,9 @@ fn title_bar(s: &App, t: &Theme, scale: f32) -> El {
         .child(row().size(h, h).center().child(theme)))
 }
 
-fn view(s: &App, cx: &mut Cx<App>) -> El {
+fn view(s: &App, cx: &mut Cx<App>) -> El { view_pass(|| page(s, cx)) }
+
+fn page(s: &App, cx: &mut Cx<App>) -> El {
     let t = &theme(s.mode);
     let panel = t.global_colors.panel_background;
     let scale = cx.env().scale;
@@ -203,7 +217,9 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
 }
 
 /// The scenes for `--scene`, the headless snapshots.
-const SCENES: &[(&str, fn(&mut App))] = &[
+type Scene = (&'static str, fn(&mut App));
+
+const SCENES: &[Scene] = &[
     ("buttons", |s| s.section = 0),
     // A headless run never reports window focus, so these scenes set the inactive state
     // themselves. The title bar takes its inactive background in every theme.
@@ -317,5 +333,51 @@ mod tests {
         assert_eq!(fills(&rt), active, "the same button fills in an inactive window");
         assert_eq!(rt.state.ix.focused, Some("ok"), "OK keeps focus");
         assert!(rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|t| t.starts_with("Window inactive"))));
+    }
+
+    fn settle(rt: &mut Runtime<App>) { for _ in 0..10 { rt.frame(1.0 / 60.0); } }
+
+    /// Every scene, then the pointer across the navigation rows and a click on each, each state
+    /// checked by the shadow bypass check: the memoized rows must look as a fresh build does.
+    fn walk_with_shadow_checks() {
+        for (name, set) in SCENES {
+            let mut app = App::default();
+            set(&mut app);
+            let mut rt = Runtime::new(app, view, (720.0, 420.0), Env::new(false, 2.0));
+            rt.frame(0.0);
+            let mut shadow = crate::ruwel::memo::Shadow::new();
+            shadow.check(&mut rt).unwrap_or_else(|e| panic!("{name}: {e}"));
+            if *name != "buttons" && *name != "buttons-dark" { continue; }
+            for key in NAV_KEYS {
+                let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+                rt.pointer_move(x, y);
+                settle(&mut rt);
+                shadow.check(&mut rt).unwrap_or_else(|e| panic!("{name}, {key} hovered: {e}"));
+                rt.pointer_down(x, y);
+                rt.pointer_up(x, y);
+                settle(&mut rt);
+                shadow.check(&mut rt).unwrap_or_else(|e| panic!("{name}, {key} clicked: {e}"));
+            }
+            // A theme change reaches the memoized rows through the theme's generation.
+            let (x, y) = rt.find("tb_theme").expect("theme button");
+            rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
+            settle(&mut rt);
+            shadow.check(&mut rt).unwrap_or_else(|e| panic!("{name}, theme changed: {e}"));
+        }
+    }
+
+    #[test]
+    fn memoized_navigation_rows_match_a_fresh_build() { walk_with_shadow_checks(); }
+
+    /// The same walk prints no unexpected Rune warning. The navigation rows' hover handlers give
+    /// the known hover-rows warning, and `#[track_caller]` makes it name this file, not
+    /// `interaction.rs`.
+    #[test]
+    fn the_showcase_prints_no_unexpected_rune_warnings() {
+        let report = crate::ruwel::perf_warn::check_in_child(
+            "ruwel::showcase::tests::the_showcase_prints_no_unexpected_rune_warnings", walk_with_shadow_checks);
+        if let Some(r) = report {
+            assert!(r.known.iter().any(|l| l.contains("src/ruwel/showcase.rs")), "{:?}", r.known);
+        }
     }
 }

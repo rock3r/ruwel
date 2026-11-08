@@ -48,6 +48,7 @@ fn hints(t: &Theme) -> IconHints { IconHints::int_ui(t.is_dark) }
 
 /// A Jewel checkbox: the `checkBox*.svg` icon in its cell, then the label.
 #[allow(clippy::too_many_arguments)]
+#[track_caller]
 pub fn checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
                           checked: bool, enabled: bool, on_toggle: fn(&mut S)) -> El {
     let f = s.ix().state(key, enabled).with_selected(checked);
@@ -65,6 +66,7 @@ pub fn checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'st
 
 /// A Jewel radio button: the `radio*.svg` icon in its cell, then the label.
 #[allow(clippy::too_many_arguments)]
+#[track_caller]
 pub fn radio<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
                        selected: bool, enabled: bool, on_select: fn(&mut S)) -> El {
     let f = s.ix().state(key, enabled).with_selected(selected);

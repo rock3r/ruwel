@@ -2,6 +2,9 @@
 //! port on its virtual clock, through real input (pointer hit-testing, Tab focus traversal, key
 //! routing), and records an observation after every step for `parity` to compare with the Jewel
 //! oracle's. Writes out/rune/<fixture>/steps_<scenario>.json.
+//!
+//! After every step, the shadow bypass check (`ruwel::memo::Shadow`) builds the settled state again
+//! with every `memo_pure` bypassed and compares the elements and the pixels.
 use crate::fixtures::{self, Spec};
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Map, Value, json};
@@ -47,6 +50,8 @@ pub fn window_active(step: &Value) -> bool {
 
 pub fn run<S: Spec>(sc: &Value) -> Vec<Value> {
     let mut rt = runtime::<S>();
+    let mut shadow = ruwel::memo::Shadow::new();
+    let name = sc["name"].as_str().unwrap_or("?");
     let mut obs = vec![];
     for step in sc["steps"].as_array().unwrap() {
         match step["op"].as_str().unwrap() {
@@ -65,6 +70,7 @@ pub fn run<S: Spec>(sc: &Value) -> Vec<Value> {
         }
         settle(&mut rt);
         obs.push(observe(&rt));
+        if let Err(e) = shadow.check(&mut rt) { panic!("{}/{name}, step {}: {e}", S::NAME, obs.len()); }
     }
     obs
 }
@@ -111,4 +117,17 @@ fn every_scenario_belongs_to_a_registered_fixture() {
             assert!(p.extension().is_none_or(|x| x != "json"), "scenarios/{n} must be in a fixture directory: scenarios/<fixture>/{n}");
         }
     }
+}
+
+/// Every scenario of every fixture prints no unexpected Rune warning (`ruwel::perf_warn`).
+#[test]
+fn scenarios_print_no_unexpected_rune_warnings() {
+    ruwel::perf_warn::check_in_child("tests::scenarios_print_no_unexpected_rune_warnings", || {
+        for f in fixtures::ALL {
+            for p in json_files(&Path::new(SCENARIOS).join(f.name)) {
+                let sc: Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+                (f.scenario)(&sc);
+            }
+        }
+    });
 }

@@ -11,7 +11,12 @@
 //! ```
 //! let mut t = ruwel::Theme::light();
 //! t.button.default.colors.background_hovered = Some(t.palette.blue(5));
+//! t.touch(); // a new generation, so memoized subtrees that show the theme build again
 //! ```
+//!
+//! A theme's [`Theme::generation`] names its values, and its `Hash` uses only the generation, so a
+//! theme can be part of a [`memo_pure`](crate::memo_pure)'s props. Two themes with the same
+//! generation must hold the same values: call [`Theme::touch`] after every change.
 pub mod compare;
 pub mod components;
 pub mod global;
@@ -45,6 +50,11 @@ pub type Variant = (&'static str, fn() -> Theme);
 /// The Int UI theme in use.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
+    /// Names this theme's values: it changes whenever a value changes. The built-in themes each
+    /// have a fixed generation, so building `Theme::light()` again gives the same one.
+    /// [`Theme::touch`] gives a new one after a change. Floats cannot be hashed, so `Hash` uses
+    /// only this field.
+    pub generation: u64,
     /// `theme.name`.
     pub name: &'static str,
     /// `theme.isDark`.
@@ -99,6 +109,7 @@ impl Theme {
         let p = &palette::LIGHT;
         let global_colors = GlobalColors::light(p);
         Theme {
+            generation: Theme::LIGHT_GENERATION,
             name: "IntUI Light", is_dark: false, palette: p,
             content_color: global_colors.text.normal,
             global_colors,
@@ -121,7 +132,7 @@ impl Theme {
 
     /// Jewel's light theme with `TitleBarStyle.lightWithLightHeader()`.
     pub fn light_with_light_header() -> Theme {
-        Theme { title_bar: TitleBarStyle::light_with_light_header(&palette::LIGHT), ..Theme::light() }
+        Theme { generation: Theme::LIGHT_HEADER_GENERATION, title_bar: TitleBarStyle::light_with_light_header(&palette::LIGHT), ..Theme::light() }
     }
 
     /// Jewel's dark theme.
@@ -129,6 +140,7 @@ impl Theme {
         let p = &palette::DARK;
         let global_colors = GlobalColors::dark(p);
         Theme {
+            generation: Theme::DARK_GENERATION,
             name: "IntUI Dark", is_dark: true, palette: p,
             content_color: global_colors.text.normal,
             global_colors,
@@ -149,6 +161,18 @@ impl Theme {
         }
     }
 
+    const LIGHT_GENERATION: u64 = 1;
+    const LIGHT_HEADER_GENERATION: u64 = 2;
+    const DARK_GENERATION: u64 = 3;
+
+    /// Gives this theme a new [`Theme::generation`], unique in the process. Call it after
+    /// changing any value, so memoized subtrees that show the theme build again.
+    pub fn touch(&mut self) {
+        // Above the built-in themes' fixed generations.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1 << 32);
+        self.generation = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
     /// The themes the styling dump covers, by the dump's theme id.
     pub const VARIANTS: [Variant; 3] =
         [("light", Theme::light), ("dark", Theme::dark), ("light_header", Theme::light_with_light_header)];
@@ -163,6 +187,12 @@ impl Theme {
     pub fn body(&self) -> rune::TextStyle { self.default_text_style.to_rune() }
 }
 
+/// Only the generation: it names the values, and floats cannot be hashed. Equal themes have
+/// equal generations, so equal themes hash the same.
+impl std::hash::Hash for Theme {
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) { self.generation.hash(h) }
+}
+
 impl Default for Theme {
     fn default() -> Theme { Theme::light() }
 }
@@ -171,3 +201,36 @@ impl Default for Theme {
 /// (LineHeightStyle vs Rune's centring). Measured by the parity tool; the real fix is a
 /// leading-distribution option on Rune's TextStyle (anomalyco/rune#107).
 pub const BASELINE_SHIM: f32 = 0.5;
+
+#[cfg(test)]
+mod generation_tests {
+    use super::*;
+    use std::hash::{BuildHasher, RandomState};
+
+    #[test]
+    fn each_built_in_theme_has_its_own_fixed_generation() {
+        let hash = RandomState::new();
+        let all: Vec<Theme> = Theme::VARIANTS.iter().map(|(_, f)| f()).collect();
+        for (i, a) in all.iter().enumerate() {
+            for b in &all[i + 1..] { assert_ne!(a.generation, b.generation, "{} and {}", a.name, b.name); }
+        }
+        for (_, f) in Theme::VARIANTS {
+            assert_eq!(f(), f(), "building a theme again gives an equal theme");
+            assert_eq!(hash.hash_one(f()), hash.hash_one(f()));
+        }
+    }
+
+    #[test]
+    fn touch_gives_a_new_generation_and_hash() {
+        let hash = RandomState::new();
+        let mut t = Theme::light();
+        t.button.default.colors.background_hovered = Some(t.palette.blue(5));
+        let before = (t.generation, hash.hash_one(&t));
+        t.touch();
+        assert_ne!(t.generation, before.0);
+        assert_ne!(hash.hash_one(&t), before.1);
+        let mut u = t.clone();
+        u.touch();
+        assert_ne!(u.generation, t.generation, "every touch is unique");
+    }
+}

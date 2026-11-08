@@ -42,7 +42,7 @@ Run this on the PR head before every push:
 
 ```sh
 ./setup.sh                       # once per checkout
-(cd rune-intui && cargo test)
+(cd rune-intui && cargo clippy --all-targets -- -D warnings && cargo test)
 ./run_parity.sh                  # macOS with a display; needs the Screen Recording permission
 ```
 

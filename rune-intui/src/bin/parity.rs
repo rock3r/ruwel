@@ -224,7 +224,7 @@ fn judge_control(n: &Node, labels: &[(String, [f64; 4])], glyphs: &Glyphs, a: &I
             for y in y0..y1 { for x in x0..x1 { let w = delta(im.px[y * a.w + x], bg) as f64; m += w; sx += w * x as f64; sy += w * y as f64; } }
             (m, sx / m.max(1.0), sy / m.max(1.0))
         };
-        let ((ma, xa, ya), (mb, xb, yb)) = (ink(&a), ink(&b));
+        let ((ma, xa, ya), (mb, xb, yb)) = (ink(a), ink(b));
         let mut best = (0i32, 0i32, f64::MAX);
         for dy in -3i32..=3 { for dx in -3i32..=3 {
             let mut sum = 0f64; let mut n_ = 0f64;

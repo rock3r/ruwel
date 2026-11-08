@@ -3,6 +3,7 @@ use super::theme::UnderlineBehavior;
 use super::{BASELINE_SHIM, HasIx, Theme, interactive};
 use rune::{El, Span, text};
 
+#[track_caller]
 pub fn link<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, enabled: bool,
                       on_click: fn(&mut S)) -> El {
     let f = s.ix().state(key, enabled);

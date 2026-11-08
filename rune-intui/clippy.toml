@@ -1,0 +1,8 @@
+# Ruwel code memoizes subtrees with `ruwel::memo_pure`, never with Rune's memo directly: see
+# docs/memo.md. `memo_pure` itself allows the call with #[allow(clippy::disallowed_methods)].
+# tests/clippy_ban.rs checks that Clippy rejects both paths.
+disallowed-methods = [
+    { path = "rune::memo::memo", reason = "use ruwel::memo_pure: its render reads only its props, and debug builds check its id (docs/memo.md)" },
+    { path = "rune::memo", reason = "use ruwel::memo_pure: its render reads only its props, and debug builds check its id (docs/memo.md)" },
+    { path = "rune::memo::cached", reason = "use ruwel::memo_pure (docs/memo.md)" },
+]
