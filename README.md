@@ -87,7 +87,7 @@ and dark themes use the `_dark` sibling. A missing `_dark` file is an error, as 
 
 - macOS with a display. The pixel goldens come from real on-screen windows. The terminal that runs
   the harness needs the Screen Recording permission.
-- Rust (stable) and Cargo.
+- rustup. `rust-toolchain.toml` pins the Rust version; rustup downloads it on the first build.
 - A JDK of any version to start Gradle. Gradle provisions JDK 25, which Jewel 0.42 needs.
 - ImageMagick (`magick`) and Python 3.
 

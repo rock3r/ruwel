@@ -201,9 +201,9 @@ jobs:
       # processes each try to install rust-src at the same time and the download collides (#40).
       - name: Rust toolchain
         run: |
-          rustup show active-toolchain || rustup toolchain install stable
-          rustup component add rust-src
-          rustup target add wasm32-unknown-unknown
+          # rust-toolchain.toml pins the version, components and targets.
+          rustup toolchain install
+          rustc --version
 
       - name: System libraries for a native Rune build
         run: |
