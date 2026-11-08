@@ -17,12 +17,13 @@
 //! Then checkbox and radio icons through Int UI's theme icon data (see `THEMED`), layout modifiers
 //! (`laid_out`), paint modifiers (`painted_cells`), layered icons (`layered_cells`,
 //! `layered_cells_2`), shapes and badges, light and dark (`shape_cells`), stroked icons, light
-//! and dark (`stroke_cells`), and icons named by key, light and dark (`KEY_CELLS`).
+//! and dark (`stroke_cells`), icons named by key, light and dark (`KEY_CELLS`), and the first frame
+//! of animated icons (`animation_cells`).
 
 use super::Spec;
 use rune::{Cx, El, col, el, row};
 use ruwel::icons::theme_data::INT_UI_LIGHT;
-use ruwel::icons::{AllIconsKeys, IconKey};
+use ruwel::icons::{AllIconsKeys, AnimationFrame, IconKey};
 use ruwel::theme::palette;
 use ruwel::{BlendMode, HasIx, Horizontal, Tint, IconAlign, IconHints, IconLayer, IconLayout, IconShape, IconScale, IconUnit, Vertical, Icons, Ix, SvgPatcher, Theme, ThemeIconData};
 use serde_json::{Map, Value};
@@ -403,6 +404,38 @@ fn key_row(s: &State, dark: bool, scale: f32) -> El {
     }))
 }
 
+/// The animation cells (#33). Jewel's animator reads the wall clock, so only the first draw is
+/// the same on both sides: each first frame lasts an hour, so the moment of the capture does not
+/// matter. Each cell is (key suffix, layers).
+pub fn animation_cells() -> Vec<(&'static str, Vec<IconLayer>)> {
+    const HOUR: u64 = 3_600_000;
+    const RED: [u8; 4] = [0xDB, 0x3B, 0x4B, 0xFF];
+    let plain = IconLayout::new;
+    let right = IconAlign { vertical: Vertical::Top, horizontal: Horizontal::Right };
+    vec![
+        // The layer takes the space of its largest frame, the row of frame 1. Frame 0 shows,
+        // aligned right in that space.
+        ("frames", vec![IconLayer::animation(plain(), vec![
+            AnimationFrame::new(HOUR, vec![IconLayer::image(SETTINGS, plain().align(right))]),
+            AnimationFrame::new(HOUR, vec![IconLayer::row(plain(), vec![IconLayer::image(SETTINGS, plain()), IconLayer::image(CLASS, plain())])]),
+        ])]),
+        // A frame with a badge, painted on the CPU with its cutout.
+        ("badge", vec![IconLayer::animation(plain(), vec![
+            AnimationFrame::new(HOUR, vec![IconLayer::image(CLASS, plain()), IconLayer::default_badge(RED)]),
+            AnimationFrame::new(HOUR, vec![IconLayer::image(SETTINGS, plain())]),
+        ])]),
+    ]
+}
+
+fn animation_row(s: &State, scale: f32) -> El {
+    let t = Theme::light();
+    row().h(56.0).w_full().fill(t.global_colors.panel_background).padding(12.0).gap(8.0).children(animation_cells().into_iter().map(|(cell, layers)| {
+        let key: &'static str = Box::leak(format!("light_animation_{cell}").into_boxed_str());
+        let icon = s.icons.icon_layered(&layers, false, None, scale);
+        el().size(32.0, 32.0).child(icon.key(key).role("image").label(key))
+    }))
+}
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let scale = cx.env().scale;
     if s.theme_switch { return col().w_full().h_full().child(theme_switch(s, scale)); }
@@ -417,11 +450,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(shape_row(s, false, scale)).child(shape_row(s, true, scale))
         .child(stroke_row(s, false, scale)).child(stroke_row(s, true, scale))
         .child(key_row(s, false, scale)).child(key_row(s, true, scale))
+        .child(animation_row(s, scale))
 }
 
 impl Spec for State {
     const NAME: &'static str = "icons";
-    const SIZE: (f32, f32) = (264.0, 872.0);
+    const SIZE: (f32, f32) = (264.0, 928.0);
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[
         ("normal", |_| {}),
         ("reference", |s| s.reference = true),

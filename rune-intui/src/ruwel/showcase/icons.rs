@@ -1,7 +1,7 @@
 //! The showcase's Icons page: how a request picks its file. Each row shows the same icon asked
 //! for in different ways, with the file it resolved to underneath. The Icon patching page draws one
 //! icon through SVG patchers, and the Theme icons page draws icons through the theme's icon data.
-use super::super::icons::{AllIconsKeys, CustomLayer, DrawMode, IconKey, IconLoader, LayerCanvas};
+use super::super::icons::{AllIconsKeys, AnimationFrame, CustomLayer, DeferredIcon, DrawMode, IconKey, IconLoader, LayerCanvas};
 use super::super::{BASELINE_SHIM, BlendMode, Horizontal, IconAlign, IconHints, IconLayer, IconLayout, IconScale, IconShape, IconUnit, Icons, SvgPatcher, Theme, Tint, Vertical};
 use rune::{El, col, el, row, text};
 
@@ -338,4 +338,44 @@ pub fn keys_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
             .child(shown("app/ruwel.ppm", t.is_dark, "PPM, by the Ppm loader")))
         .child(heading(t, "A custom layer: a progress bar the app paints, under the icon in a column, at 1.5x."))
         .child(row().gap(8.0).child(progress(0.25)).child(progress(0.6)).child(progress(1.0)))
+}
+
+/// The deferred icon of the Icon animation page: a grey circle until its work, which takes 1.5
+/// seconds, gives the settings icon with a green badge.
+pub fn slow_icon() -> DeferredIcon {
+    let placeholder = vec![IconLayer::shape([0x81, 0x84, 0x94, 0xFF], IconShape::circle(IconUnit::Dp(6.0)), IconLayout::new().margin(IconUnit::Dp(2.0), IconUnit::Dp(2.0), IconUnit::Dp(0.0), IconUnit::Dp(0.0)))];
+    DeferredIcon::new(Some(placeholder), || {
+        #[cfg(not(target_arch = "wasm32"))]
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        vec![IconLayer::image(SETTINGS, IconLayout::new()), IconLayer::default_badge([0x20, 0x8A, 0x3C, 0xFF])]
+    })
+}
+
+/// Animated and deferred icons (#33).
+pub fn animation_page(icons: Option<&Icons>, deferred: &DeferredIcon, t: &Theme, scale: f32) -> El {
+    let plain = IconLayout::new;
+    let row_of = |label: &str, code: &str, layers: Vec<IconLayer>| {
+        let image = match icons {
+            Some(i) => i.icon_layered(&layers, t.is_dark, Some(IconScale::Factor(1.5)), scale),
+            None => el().size(24.0, 24.0),
+        };
+        row().gap(12.0).center_y()
+            .child(row().size(48.0, 40.0).center().child(image))
+            .child(col().gap(2.0)
+                .child(text(label.to_string()).font(t.body()).color(t.global_colors.text.normal).offset(0.0, BASELINE_SHIM))
+                .child(text(code.to_string()).font(t.body()).color(t.global_colors.text.info).offset(0.0, BASELINE_SHIM)))
+    };
+    let run = |l: IconLayout| IconLayer::image("expui/run/run.svg", l);
+    let stop = |l: IconLayout| IconLayer::image("expui/run/stop.svg", l);
+    col().gap(8.0)
+        .child(heading(t, "Animated icons move on the window's frame clock, at 1.5x."))
+        .child(row_of("Two frames, 600 ms each", "animation { frame(600) { run }; frame(600) { stop } }",
+            vec![IconLayer::animation(plain(), vec![AnimationFrame::new(600, vec![run(plain())]), AnimationFrame::new(600, vec![stop(plain())])])]))
+        .child(row_of("Each frame fades in for 300 ms, stays 700 ms and fades out for 300 ms", "frame(fadeIn = 300, stay = 700, fadeOut = 300)",
+            vec![IconLayer::animation(plain(), vec![
+                AnimationFrame::fading(300, 700, 300, vec![IconLayer::image(SETTINGS, plain())]),
+                AnimationFrame::fading(300, 700, 300, vec![IconLayer::image("expui/nodes/class.svg", plain())]),
+            ])]))
+        .child(row_of("A deferred icon: a grey circle for 1.5 s, then the result", "icon(deferredIconDescriptor(placeholder) { ... })",
+            vec![IconLayer::deferred(deferred, plain())]))
 }

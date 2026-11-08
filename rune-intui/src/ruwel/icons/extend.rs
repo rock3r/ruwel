@@ -70,6 +70,8 @@ pub struct LayerCanvas<'a> {
     pub(super) icons: &'a Icons,
     pub(super) dark: bool,
     pub(super) scale: f32,
+    /// The layer's alpha, which multiplies every drawing call (a fade's alpha).
+    pub(super) alpha: f32,
 }
 
 impl LayerCanvas<'_> {
@@ -80,40 +82,40 @@ impl LayerCanvas<'_> {
     /// `color` (straight-alpha sRGB).
     pub fn draw_circle(&mut self, color: [u8; 4], x: f32, y: f32, radius: f32, mode: DrawMode) {
         if let Some(path) = sk::PathBuilder::from_circle(x, y, radius) {
-            self.pixmap.fill_path(&path, &paint(color, mode), sk::FillRule::Winding, sk::Transform::identity(), None);
+            self.pixmap.fill_path(&path, &paint(color, mode, self.alpha), sk::FillRule::Winding, sk::Transform::identity(), None);
         }
     }
 
     /// `drawRect`: the rectangle `[x, y, width, height]` in device pixels.
     pub fn draw_rect(&mut self, color: [u8; 4], [x, y, w, h]: [i32; 4], mode: DrawMode) {
         if let Some(rect) = sk::Rect::from_xywh(x as f32, y as f32, w as f32, h as f32) {
-            self.pixmap.fill_rect(rect, &paint(color, mode), sk::Transform::identity(), None);
+            self.pixmap.fill_rect(rect, &paint(color, mode, self.alpha), sk::Transform::identity(), None);
         }
     }
 
     /// `drawImage`: an icon file, read from the icons' sources in the canvas's theme, drawn into
     /// `rect` with the tint, alpha and stroke of `layout`.
     pub fn draw_image(&mut self, path: &str, rect: [i32; 4], layout: &IconLayout) {
-        self.icons.draw_into(self.pixmap, path, rect, layout, self.dark, self.scale);
+        self.icons.draw_into(self.pixmap, path, rect, layout, self.dark, self.scale, self.alpha);
     }
 
     /// `drawImage` with pixels the layer made itself: straight-alpha sRGB RGBA8 of `width` by
     /// `height`, drawn into `rect` with bilinear filtering when it is scaled, as Jewel draws.
     pub fn draw_pixels(&mut self, width: u32, height: u32, rgba: &[u8], rect: [i32; 4]) {
-        draw_rgba(self.pixmap, width, height, rgba, rect);
+        draw_rgba(self.pixmap, width, height, rgba, rect, self.alpha);
     }
 }
 
-fn paint(color: [u8; 4], mode: DrawMode) -> sk::Paint<'static> {
+fn paint(color: [u8; 4], mode: DrawMode, alpha: f32) -> sk::Paint<'static> {
     let mut p = sk::Paint::default();
-    p.set_color_rgba8(color[0], color[1], color[2], color[3]);
+    p.set_color_rgba8(color[0], color[1], color[2], (color[3] as f32 * alpha).round() as u8);
     p.anti_alias = true;
     p.blend_mode = match mode { DrawMode::Fill => sk::BlendMode::SourceOver, DrawMode::Clear => sk::BlendMode::Clear };
     p
 }
 
 /// Draws straight-alpha RGBA8 pixels into `rect` of `canvas`.
-pub(super) fn draw_rgba(canvas: &mut sk::Pixmap, iw: u32, ih: u32, rgba: &[u8], [x, y, w, h]: [i32; 4]) {
+pub(super) fn draw_rgba(canvas: &mut sk::Pixmap, iw: u32, ih: u32, rgba: &[u8], [x, y, w, h]: [i32; 4], alpha: f32) {
     if w <= 0 || h <= 0 || rgba.len() != (iw * ih * 4) as usize { return }
     let Some(mut src) = sk::Pixmap::new(iw, ih) else { return };
     for (p, s) in src.pixels_mut().iter_mut().zip(rgba.as_chunks::<4>().0) {
@@ -121,5 +123,5 @@ pub(super) fn draw_rgba(canvas: &mut sk::Pixmap, iw: u32, ih: u32, rgba: &[u8], 
     }
     let t = sk::Transform::from_row(w as f32 / iw as f32, 0.0, 0.0, h as f32 / ih as f32, x as f32, y as f32);
     let quality = if (iw, ih) == (w as u32, h as u32) { sk::FilterQuality::Nearest } else { sk::FilterQuality::Bilinear };
-    canvas.draw_pixmap(0, 0, src.as_ref(), &sk::PixmapPaint { quality, ..Default::default() }, t, None);
+    canvas.draw_pixmap(0, 0, src.as_ref(), &sk::PixmapPaint { quality, opacity: alpha, ..Default::default() }, t, None);
 }

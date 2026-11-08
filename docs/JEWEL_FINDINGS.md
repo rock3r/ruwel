@@ -539,6 +539,34 @@ the gear shows through around the small icon.
 **Effect on Ruwel.** Ruwel ignores the cutout on images too, so that it draws what the IDE and
 Jewel draw.
 
+### Icon animation: a fading frame loses its slot, and its nested layers lose the fade
+
+- **Status:** open, not reported upstream yet. This is in the IntelliJ Platform's icon pipeline and in Jewel's painting context.
+- **Found:** 2026-11-08, while working on #33 (part of #11)
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** IntelliJ Platform at `idea/263.7307.200`. `FadingAnimatedIconFrameRenderer.render` in `platform/icons-impl/src/com/intellij/platform/icons/impl/rendering/layers/AnimatedIconLayerRenderer.kt` (line 113) calls `createNestedLayer(alpha = alpha)`. `ComposeLayerPaintingContext.createNestedLayer` in `platform/jewel/ui/src/main/kotlin/org/jetbrains/jewel/ui/icon/ComposeLayerPaintingContext.kt` (lines 53 to 71) passes the slot width, slot height and alpha it is given, which default to null, null and 1. `LayoutIconLayerRenderer` and `NestedIconLayerRenderer` create their nested layers without an alpha.
+- **Certainty:** read in source; not measured, because Jewel's animator reads the wall clock
+
+**What happens.** While a frame fades in or out, its layers are drawn in a nested layer that has
+no slot, so a layer with `align` sits at the frame's corner during the fade and jumps to its
+aligned place when the frame stops fading. The fade's alpha reaches only the frame's own layers:
+a row, column, box or nested icon in the frame creates nested layers at alpha 1, so its children
+do not fade.
+
+**What should happen.** The fade's nested layer should keep the slot of the frame, and a nested
+layer should multiply its alpha by its parent's, so that a frame fades as a whole.
+
+**How we found it.** While we ported animated icons, we read `AnimatedIconLayerRenderer` and
+`ComposeLayerPaintingContext` to see how a fade reaches the layers of a frame.
+
+**Minimal repro.** Draw `Icon(...) { animation { frame(fadeIn = 2000, stay = 2000, fadeOut = 0) { image(settings, IconModifier.align(IconAlign.TopRight)); row { image(class) } } } }`
+in a 32 dp box. During the first two seconds the gear sits at the left and the class icon is
+fully visible. Then the gear jumps to the right.
+
+**Effect on Ruwel.** Ruwel draws fades as the platform does, so its animations match Jewel's.
+Unit tests in `rune-intui/src/ruwel/icons/layers.rs` and `rune-intui/src/ruwel/icons.rs` cover
+both effects.
+
 ### SVG patcher: the IDE's Swing side does not patch the root `<svg>` element, and Jewel does
 
 - **Status:** open, not reported upstream yet. Jewel and the IntelliJ Platform's Swing frontend disagree; which one is right is not documented.

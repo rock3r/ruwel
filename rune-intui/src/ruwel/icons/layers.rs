@@ -27,6 +27,8 @@
 //! cutout shows what is behind the icon, never a hole through it.
 
 use super::layout::{Horizontal, IconAlign, IconLayout, IconScale, IconUnit, Scaling, Vertical, round};
+use super::animation::{AnimationFrame, steps};
+use super::deferred::DeferredIcon;
 use super::extend::{Custom, CustomLayer};
 use super::paint::Tint;
 
@@ -47,6 +49,11 @@ pub enum IconLayer {
     /// A layer the app paints itself (`icons::extend`): laid out by its own size, painted into its
     /// box.
     Custom { layer: Custom, layout: IconLayout },
+    /// `animation(modifier) { frames }`: one frame at a time (`icons::animation`).
+    Animation { frames: Vec<AnimationFrame>, layout: IconLayout },
+    /// `icon(deferredIconDescriptor, modifier)`: a deferred icon, drawn as a nested icon of its
+    /// placeholder until it is ready (`icons::deferred`).
+    Deferred { icon: DeferredIcon, layout: IconLayout },
 }
 
 /// The shape of a shape layer (`Shape`).
@@ -99,6 +106,10 @@ impl IconLayer {
     pub fn shape(color: [u8; 4], shape: Shape, layout: IconLayout) -> IconLayer { IconLayer::Shape { color, shape, layout } }
     /// A custom layer with its own renderer.
     pub fn custom(layer: impl CustomLayer + 'static, layout: IconLayout) -> IconLayer { IconLayer::Custom { layer: Custom::new(layer), layout } }
+    /// `animation(modifier) { frames }`.
+    pub fn animation(layout: IconLayout, frames: Vec<AnimationFrame>) -> IconLayer { IconLayer::Animation { frames, layout } }
+    /// `icon(deferredIcon, modifier)`.
+    pub fn deferred(icon: &DeferredIcon, layout: IconLayout) -> IconLayer { IconLayer::Deferred { icon: icon.clone(), layout } }
     /// `badge(color, shape, align, cutout, modifier)`: a shape aligned in its slot, clearing a
     /// margin of `cutout` around itself.
     pub fn badge(color: [u8; 4], shape: Shape, align: IconAlign, cutout: IconUnit, layout: IconLayout) -> IconLayer {
@@ -217,15 +228,16 @@ impl Lay {
 /// A painting context (`LayerPaintingContext`): the scaling, the offset a layer is placed from, and
 /// the slot it may align in.
 #[derive(Clone, Copy, Debug)]
-struct Ctx { scaling: Scaling, x: i32, y: i32, slot_width: Option<i32>, slot_height: Option<i32> }
+struct Ctx { scaling: Scaling, x: i32, y: i32, slot_width: Option<i32>, slot_height: Option<i32>, fade: Option<f32> }
 
 impl Ctx {
     /// `createNestedLayer`: an offset that is not given stays the parent's; slots are not
-    /// inherited; the scale multiplies the context scale.
+    /// inherited; the scale multiplies the context scale; the alpha is the one given, 1 unless a
+    /// fade gives its own, so a nested layer does not keep its parent's fade.
     fn nested(&self, x: Option<i32>, y: Option<i32>, slot_width: Option<i32>, slot_height: Option<i32>, scale: f32) -> Ctx {
         Ctx {
             scaling: Scaling { density: self.scaling.density, context: self.scaling.context * scale },
-            x: x.unwrap_or(self.x), y: y.unwrap_or(self.y), slot_width, slot_height,
+            x: x.unwrap_or(self.x), y: y.unwrap_or(self.y), slot_width, slot_height, fade: None,
         }
     }
 }
@@ -235,7 +247,13 @@ impl Ctx {
 struct Node { lay: Lay, kind: Kind }
 
 #[derive(Clone, Debug)]
-enum Kind { Image(String), Spacer, Layout(Direction, Vec<Node>), Icon(Vec<Node>), Shape([u8; 4], Shape), Custom(Custom) }
+enum Kind {
+    Image(String), Spacer, Layout(Direction, Vec<Node>), Icon(Vec<Node>), Shape([u8; 4], Shape), Custom(Custom),
+    /// Every frame's layers (for the space), and the frame shown with its fade alpha.
+    Animation(Vec<Vec<Node>>, Option<(usize, Option<f32>)>),
+    /// A deferred icon and the layers it draws now.
+    Deferred(DeferredIcon, Vec<Node>, bool),
+}
 
 /// What one painted layer puts down, in device pixels from the icon's top-left corner.
 #[derive(Clone, Debug, PartialEq)]
@@ -258,13 +276,36 @@ impl Ink {
 }
 
 /// One painted layer of a laid-out icon: what it paints, its layout modifiers (with any tint
-/// passed down) and its box in device pixels, from the icon's top-left corner.
+/// passed down), its box in device pixels from the icon's top-left corner, and the alpha of the
+/// fade it is drawn in, if any. The platform multiplies the alpha of each drawing call by its
+/// layer's alpha (`ComposeLayerPaintingContext`), so a fade applies to each layer on its own.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Drawn { pub ink: Ink, pub layout: IconLayout, pub rect: [i32; 4] }
+pub struct Drawn { pub ink: Ink, pub layout: IconLayout, pub rect: [i32; 4], pub fade: Option<f32> }
 
-/// A laid-out icon: its size in device pixels and its painted layers, in painting order.
+/// A laid-out icon: its size in device pixels, its painted layers in painting order, and the
+/// deferred icons it drew that are not ready yet.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Composed { pub width: i32, pub height: i32, pub drawn: Vec<Drawn> }
+pub struct Composed { pub width: i32, pub height: i32, pub drawn: Vec<Drawn>, pub pending: Vec<DeferredIcon> }
+
+/// What a laid-out icon shows at this moment: the step of each animation and the layers of each
+/// deferred icon. `Icons` answers from its clock; [`Still`] answers for time 0.
+pub trait Live {
+    /// The frame an animation shows now, and its fade alpha; None when it has no steps.
+    fn animation(&self, frames: &[AnimationFrame]) -> Option<(usize, Option<f32>)>;
+    /// The layers a deferred icon draws now, and whether they are its result.
+    fn deferred(&self, icon: &DeferredIcon) -> (Option<Vec<IconLayer>>, bool) { icon.read() }
+}
+
+/// Every animation at its first draw, and deferred icons as they are.
+pub struct Still;
+impl Live for Still {
+    fn animation(&self, frames: &[AnimationFrame]) -> Option<(usize, Option<f32>)> {
+        steps(frames).first().map(|s| (s.frame(), s.alpha(0.0)))
+    }
+}
+
+/// What painting a laid-out icon puts out.
+struct Out { drawn: Vec<Drawn>, pending: Vec<DeferredIcon> }
 
 /// The image modifiers a layout or nested icon passes down to the images inside it.
 #[derive(Clone, Copy, Default)]
@@ -277,7 +318,10 @@ impl Inherited {
     }
 }
 
-fn build(layer: &IconLayer, inherited: Inherited, size_of: &dyn Fn(&str) -> (f64, f64)) -> Node {
+/// The layout node of `layer`. `visible` is false inside an animation frame that does not show: such
+/// a frame is measured, but the animations in it do not move on and ask for no draw, as the platform
+/// only moves an animation on when it draws it.
+fn build(layer: &IconLayer, inherited: Inherited, size_of: &dyn Fn(&str) -> (f64, f64), live: &dyn Live, visible: bool) -> Node {
     match layer {
         IconLayer::Image { path, layout } => {
             let (w, h) = size_of(path);
@@ -292,12 +336,29 @@ fn build(layer: &IconLayer, inherited: Inherited, size_of: &dyn Fn(&str) -> (f64
             let (w, h) = shape.size();
             Node { lay: Lay::new(layout, Compound::unit(w), Compound::unit(h)), kind: Kind::Shape(*color, *shape) }
         }
+        IconLayer::Animation { frames, layout } => {
+            let shown = if visible { live.animation(frames) } else { None };
+            let nodes: Vec<Vec<Node>> = frames.iter().enumerate().map(|(i, f)| {
+                let drawn = visible && shown.is_some_and(|(frame, _)| frame == i);
+                f.layers.iter().map(|c| build(c, inherited.through(layout), size_of, live, drawn)).collect()
+            }).collect();
+            // `AnimatedIconLayerRenderer.applyLayout`: the largest frame, each as large as its
+            // largest layer.
+            let (ws, hs) = nodes.iter().map(|f| largest(f)).unzip();
+            Node { lay: Lay::new(layout, Compound::largest(ws), Compound::largest(hs)), kind: Kind::Animation(nodes, shown) }
+        }
+        IconLayer::Deferred { icon, layout } => {
+            let (layers, ready) = live.deferred(icon);
+            let children: Vec<Node> = layers.unwrap_or_default().iter().map(|c| build(c, inherited.through(layout), size_of, live, visible)).collect();
+            let (w, h) = largest(&children);
+            Node { lay: Lay::new(layout, w, h), kind: Kind::Deferred(icon.clone(), children, ready) }
+        }
         IconLayer::Custom { layer, layout } => {
             let (w, h) = layer.0.size();
             Node { lay: Lay::new(layout, Compound::unit(w), Compound::unit(h)), kind: Kind::Custom(layer.clone()) }
         }
         IconLayer::Layout { direction, children, layout } => {
-            let children: Vec<Node> = children.iter().map(|c| build(c, inherited.through(layout), size_of)).collect();
+            let children: Vec<Node> = children.iter().map(|c| build(c, inherited.through(layout), size_of, live, visible)).collect();
             let consumed: Vec<(Compound, Compound)> = children.iter().map(|c| c.lay.consumed_compound()).collect();
             let (ws, hs): (Vec<Compound>, Vec<Compound>) = consumed.into_iter().unzip();
             let sum = |v: Vec<Compound>| v.iter().fold(Compound::zero(), |acc, c| acc.plus(c));
@@ -309,7 +370,7 @@ fn build(layer: &IconLayer, inherited: Inherited, size_of: &dyn Fn(&str) -> (f64
             Node { lay: Lay::new(layout, w, h), kind: Kind::Layout(*direction, children) }
         }
         IconLayer::Icon { layers, layout } => {
-            let children: Vec<Node> = layers.iter().map(|c| build(c, inherited.through(layout), size_of)).collect();
+            let children: Vec<Node> = layers.iter().map(|c| build(c, inherited.through(layout), size_of, live, visible)).collect();
             let (w, h) = largest(&children);
             Node { lay: Lay::new(layout, w, h), kind: Kind::Icon(children) }
         }
@@ -328,17 +389,37 @@ fn used(layers: &[Node], s: Scaling) -> (i32, i32) {
 }
 
 /// `DefaultIconRenderer.render`: every layer in a slot the size of the whole icon.
-fn render_icon(layers: &[Node], c: &Ctx, out: &mut Vec<Drawn>) {
+fn render_icon(layers: &[Node], c: &Ctx, out: &mut Out) {
     let (w, h) = used(layers, c.scaling);
     for layer in layers { render(layer, &c.nested(None, None, Some(w), Some(h), 1.0), out) }
 }
 
-fn render(node: &Node, c: &Ctx, out: &mut Vec<Drawn>) {
+fn render(node: &Node, c: &Ctx, out: &mut Out) {
     match &node.kind {
-        Kind::Image(path) => out.push(Drawn { ink: Ink::Image(path.clone()), layout: node.lay.layout, rect: node.lay.placement(c).0 }),
+        Kind::Image(path) => out.drawn.push(Drawn { ink: Ink::Image(path.clone()), layout: node.lay.layout, rect: node.lay.placement(c).0, fade: c.fade }),
         Kind::Spacer => {}
-        Kind::Shape(color, shape) => out.push(shape_ink(*color, *shape, &node.lay, c)),
-        Kind::Custom(layer) => out.push(Drawn { ink: Ink::Custom(layer.clone()), layout: node.lay.layout, rect: node.lay.placement(c).0 }),
+        Kind::Shape(color, shape) => out.drawn.push(shape_ink(*color, *shape, &node.lay, c)),
+        Kind::Custom(layer) => out.drawn.push(Drawn { ink: Ink::Custom(layer.clone()), layout: node.lay.layout, rect: node.lay.placement(c).0, fade: c.fade }),
+        Kind::Deferred(icon, layers, ready) => {
+            // `DefaultDeferredIconRenderer.render`: each draw before it is done asks for the work.
+            // Judged by what this draw read: if the result lands after the placeholder was read,
+            // the window still waits for it and so hears that it is ready.
+            if !ready && !out.pending.contains(icon) { out.pending.push(icon.clone()) }
+            let ([x, y, ..], scale) = node.lay.placement(c);
+            render_icon(layers, &c.nested(Some(x), Some(y), None, None, scale), out);
+        }
+        Kind::Animation(frames, shown) => {
+            let Some((frame, alpha)) = *shown else { return };
+            let ([x, y, w, h], scale) = node.lay.placement(c);
+            let in_box = c.nested(Some(x), Some(y), Some(w), Some(h), scale);
+            // A fade draws the frame in a nested layer with its alpha. That layer keeps the
+            // offset but has no slot (`createNestedLayer(alpha = alpha)`).
+            let ctx = match alpha {
+                Some(alpha) => Ctx { fade: Some(alpha), ..in_box.nested(None, None, None, None, 1.0) },
+                None => in_box,
+            };
+            for layer in &frames[frame] { render(layer, &ctx, out) }
+        }
         Kind::Icon(layers) => {
             let ([x, y, ..], scale) = node.lay.placement(c);
             render_icon(layers, &c.nested(Some(x), Some(y), None, None, scale), out);
@@ -385,20 +466,26 @@ fn shape_ink(color: [u8; 4], shape: Shape, lay: &Lay, c: &Ctx) -> Drawn {
             (Ink::Rect { color, clear }, [x, y, w, h])
         }
     };
-    Drawn { ink, layout: lay.layout, rect }
+    Drawn { ink, layout: lay.layout, rect, fade: c.fade }
 }
 
 /// Lays out an icon made of `layers` on a display of `density`, with `icon_scale` passed to the
 /// whole icon (`Scaling.resolve`, then `DefaultIconRenderer.render`, as Jewel's `Icon` draws).
 /// `size_of` gives an image file's own size in points.
 pub fn compose(layers: &[IconLayer], density: f32, icon_scale: Option<IconScale>, size_of: &dyn Fn(&str) -> (f64, f64)) -> Composed {
-    let nodes: Vec<Node> = layers.iter().map(|l| build(l, Inherited::default(), size_of)).collect();
+    compose_live(layers, density, icon_scale, size_of, &Still)
+}
+
+/// [`compose`] at a moment `live` describes: which frame each animation shows and what each
+/// deferred icon draws.
+pub fn compose_live(layers: &[IconLayer], density: f32, icon_scale: Option<IconScale>, size_of: &dyn Fn(&str) -> (f64, f64), live: &dyn Live) -> Composed {
+    let nodes: Vec<Node> = layers.iter().map(|l| build(l, Inherited::default(), size_of, live, true)).collect();
     let (ow, oh) = used(&nodes, Scaling { density, context: 1.0 });
     let f = icon_scale.map_or(1.0, |sc| sc.factor(density, ow, oh, 1.0));
-    let root = Ctx { scaling: Scaling { density, context: f }, x: 0, y: 0, slot_width: None, slot_height: None };
-    let mut drawn = Vec::new();
-    render_icon(&nodes, &root, &mut drawn);
-    Composed { width: round(ow as f32 * f), height: round(oh as f32 * f), drawn }
+    let root = Ctx { scaling: Scaling { density, context: f }, x: 0, y: 0, slot_width: None, slot_height: None, fade: None };
+    let mut out = Out { drawn: Vec::new(), pending: Vec::new() };
+    render_icon(&nodes, &root, &mut out);
+    Composed { width: round(ow as f32 * f), height: round(oh as f32 * f), drawn: out.drawn, pending: out.pending }
 }
 
 #[cfg(test)]
@@ -564,5 +651,57 @@ mod tests {
         assert_eq!((c.width, c.height), (16, 8));
         assert_eq!((c.drawn[0].rect, c.drawn[0].layout.tint), ([0, 0, 4, 4], None));
         assert_eq!(c.drawn[1].rect, [8, 0, 8, 8]);
+    }
+
+    /// Shows one frame at a fixed fade, for layout tests.
+    struct At(usize, Option<f32>);
+    impl Live for At {
+        fn animation(&self, _: &[AnimationFrame]) -> Option<(usize, Option<f32>)> { Some((self.0, self.1)) }
+    }
+
+    #[test]
+    fn an_animation_takes_the_space_of_its_largest_frame_and_aligns_only_while_it_stays() {
+        use super::super::AnimationFrame;
+        let right = IconLayout::new().align(super::super::IconAlign { vertical: Vertical::Top, horizontal: Horizontal::Right });
+        let frames = vec![
+            AnimationFrame::fading(100, 1000, 0, vec![IconLayer::image(B, right)]),
+            AnimationFrame::new(1000, vec![IconLayer::row(IconLayout::new(), vec![img(A), img(A)])]),
+        ];
+        let layers = [IconLayer::animation(IconLayout::new(), frames)];
+        // 32 x 16 points: the row of frame 1, even while frame 0 shows.
+        let stay = compose_live(&layers, 1.0, None, &size_of, &At(0, None));
+        assert_eq!((stay.width, stay.height), (32, 16));
+        assert_eq!((rects(&stay), stay.drawn[0].fade), (vec![[24, 0, 8, 8]], None), "staying, it aligns right in the layer's box");
+        // While it fades the frame has no slot, so align does not move it; its alpha is the fade's.
+        let fading = compose_live(&layers, 1.0, None, &size_of, &At(0, Some(0.25)));
+        assert_eq!((rects(&fading), fading.drawn[0].fade), (vec![[0, 0, 8, 8]], Some(0.25)));
+        // A layout in a fading frame draws its children in nested layers of its own, at alpha 1.
+        let row = AnimationFrame::fading(100, 1000, 0, vec![img(A), IconLayer::row(IconLayout::new(), vec![img(B)])]);
+        let c = compose_live(&[IconLayer::animation(IconLayout::new(), vec![row])], 1.0, None, &size_of, &At(0, Some(0.25)));
+        assert_eq!(c.drawn.iter().map(|d| d.fade).collect::<Vec<_>>(), [Some(0.25), None]);
+        assert_eq!(rects(&compose_live(&layers, 1.0, None, &size_of, &At(1, None))), [[0, 0, 16, 16], [16, 0, 16, 16]]);
+        // At time 0, as Jewel's first draw: frame 0's fade in, at alpha 0.
+        assert_eq!(compose(&layers, 1.0, None, &size_of).drawn[0].fade, Some(0.0));
+    }
+
+    /// Shows `frame` of every animation and counts how many animations it was asked about.
+    struct Counting(usize, std::cell::Cell<usize>);
+    impl Live for Counting {
+        fn animation(&self, _: &[AnimationFrame]) -> Option<(usize, Option<f32>)> { self.1.set(self.1.get() + 1); Some((self.0, None)) }
+    }
+
+    #[test]
+    fn an_animation_in_a_frame_that_does_not_show_does_not_move_on() {
+        use super::super::AnimationFrame;
+        let inner = IconLayer::animation(IconLayout::new(), vec![AnimationFrame::new(100, vec![img(A)]), AnimationFrame::new(100, vec![img(B)])]);
+        let outer = [IconLayer::animation(IconLayout::new(), vec![AnimationFrame::new(1000, vec![img(B)]), AnimationFrame::new(1000, vec![inner])])];
+        // Frame 0 shows: only the outer animation is asked about, though frame 1 is measured.
+        let asked = Counting(0, std::cell::Cell::new(0));
+        let c = compose_live(&outer, 1.0, None, &size_of, &asked);
+        assert_eq!((asked.1.get(), (c.width, c.height)), (1, (16, 16)), "the hidden frame's animation still takes its space");
+        // Frame 1 shows: the nested animation is drawn, so it is asked about too.
+        let asked = Counting(1, std::cell::Cell::new(0));
+        let _ = compose_live(&outer, 1.0, None, &size_of, &asked);
+        assert_eq!(asked.1.get(), 2);
     }
 }

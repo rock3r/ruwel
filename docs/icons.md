@@ -303,6 +303,90 @@ The showcase's Icon shapes page draws a few badges at 1.5x:
 | --- | --- |
 | ![The showcase's Icon shapes page, light theme](img/icon-shapes-light.png) | ![The showcase's Icon shapes page, dark theme](img/icon-shapes-dark.png) |
 
+## Animate an icon
+
+An animation is a layer that shows one frame at a time, as the new icon API's
+`animation { frame(...) }` does. A frame stays for its duration in milliseconds, and it can fade
+in before and fade out after:
+
+```rust
+let spinner = IconLayer::animation(IconLayout::new(), vec![
+    AnimationFrame::new(600, vec![IconLayer::image("expui/run/run.svg", IconLayout::new())]),
+    AnimationFrame::fading(300, 700, 300, vec![IconLayer::image("expui/run/stop.svg", IconLayout::new())]),
+]);
+icons.icon_layered(&[spinner], theme.is_dark, None, scale)
+```
+
+The animation moves on the window's frame clock. Pass that clock to the icons in the app's poll
+hook, which Rune calls at the start of every frame:
+
+```rust
+poll: Some(|s, clock, tx| s.icons.poll(clock, tx)),
+```
+
+`poll` asks Rune to wake the window when the next step is due, and returns true when the window
+should draw again. Without the hook, an animation stays on its first frame.
+
+Ruwel moves an animation on as the IntelliJ Platform does (`AnimatedIconLayerRenderer`):
+
+- Ruwel splits each frame into up to three steps: the fade in, the frame itself, and the fade
+  out. When one of these lasts 0 ms, Ruwel leaves it out.
+- The animation moves on only when it is drawn. A draw more than a step's duration after the step
+  started shows the next step, which starts at that draw. A long pause moves the animation on by
+  one step only.
+- After each draw the animation asks for the next one: 50 ms later during a fade, and when the
+  step ends otherwise. The platform moves on only when more than the step's duration has passed,
+  so Ruwel asks for that draw 1 ms after the step ends.
+- A fade's alpha follows half a cosine, so it starts and ends slowly.
+
+The animated layer takes the space of its largest frame. The frame that shows is drawn in that
+space, as the children of a box are. Ruwel keeps where each animation is by its frames, so two
+animations with the same frames move together. An animation inside a frame that is not showing
+takes its space but does not move on, because it is not drawn.
+
+Two details of the platform's fade can look surprising, and Ruwel keeps both
+([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md)):
+
+- While a frame fades, `align` does not move its layers.
+- A fade reaches only the frame's own layers. A row, column, box or nested icon in the frame is
+  drawn at full alpha.
+
+## Show an icon that takes time to work out
+
+A deferred icon shows a placeholder until its work is done, as the IntelliJ Platform's
+`deferredIconDescriptor(placeholder) { ... }` does. Create it once, in the app's state, and draw it
+as a layer:
+
+```rust
+let icon = DeferredIcon::new(Some(vec![placeholder]), || {
+    // slow work, such as reading a file's contents
+    vec![IconLayer::image("expui/nodes/class.svg", IconLayout::new())]
+});
+icons.icon_layered(&[IconLayer::deferred(&icon, IconLayout::new())], theme.is_dark, None, scale)
+```
+
+The first draw starts the work, once. On desktop the work runs on a thread of its own. The web has
+no threads, so there the first draw queues the work and wakes the window, and the next poll runs
+it. If the work panics, the icon keeps its placeholder. When the result is ready, `poll` returns true
+in every window that drew the icon, and the next draw shows the result. The work runs once, even
+when several windows share the icon. The app's poll hook must call `icons.poll`, as for
+animations.
+
+Until the work is done, the icon is drawn as a nested icon of its placeholder, at the
+placeholder's size. Without a placeholder it draws nothing and takes no space. The result can be a
+different size, so the layout can move when it arrives.
+
+A `DeferredIcon` made again in every draw would start its work again each time. Keep it in the
+app's state, as the showcase does.
+
+The showcase's Icon animation page draws two animations and a deferred icon. These images show
+the page's first frame: the fading row is still at alpha 0, and the deferred icon shows its grey
+circle.
+
+| Light | Dark |
+| --- | --- |
+| ![The showcase's Icon animation page, light theme](img/icon-animation-light.png) | ![The showcase's Icon animation page, dark theme](img/icon-animation-dark.png) |
+
 ## Draw icons as the theme does
 
 A theme can change icons in two ways: it can replace an icon's path with another, and it can
@@ -504,7 +588,7 @@ reach a custom layer.
 Ruwel paints an icon with a custom layer on the CPU, as it paints an icon with a shape (see
 [Add shapes and badges](#add-shapes-and-badges)).
 
-The showcase has an Icon keys page. It draws three keys, the showcase's own icon in both themes, a PPM file that a custom loader decodes, and a custom layer that paints a progress bar:
+The showcase's Icon keys page shows each of these features at work. It draws three keys and the showcase's own icon in both themes. It also draws a PPM file, which a custom loader decodes, and a progress bar, which a custom layer paints.
 
 | Light | Dark |
 | --- | --- |
@@ -600,6 +684,21 @@ The `icons` parity fixture draws five requests in a light row and a dark row. It
   with their own dark files and check that app files come before the platform's. They decode a
   test format with a loader and check that its size and pixels reach the icon. They lay out a
   custom layer in a row and check its box and the pixels it paints.
+- **Animations.** A light row draws the first frame of two animations: one whose largest frame
+  is a row, and one with a badge. Jewel's animator reads the wall clock, so only the first draw is
+  the same on both sides. Each first frame lasts an hour, so the time of the capture does not
+  matter, and the parity run compares the cells. The badge cell is drawn at the same pixels and
+  sizes as Jewel, but resvg and Jewel's on-screen Skia antialias the edges of the badge's circle and
+  of `class.svg` differently. Headless the cell differs by 0.93; on screen by 1.12, so
+  `parity/allowed_differences.json` allows up to 1.15. The timelines are tested on a virtual clock
+  against the platform's rules: unit tests in `rune-intui/src/ruwel/icons/animation.rs` and
+  `rune-intui/src/ruwel/icons.rs` check the frame and the alpha at given times and when the next
+  draw is due. `rune-intui/tests/icon_timeline.rs` runs a Rune window on its virtual frame clock
+  and checks that the window draws again exactly when a step is due.
+- **Deferred icons.** A unit test holds the work until the test lets it go. The test checks that
+  the icon draws its placeholder first, that the work starts once, and that `poll` asks for a
+  draw when the result is ready. Then it checks that the next draw shows the result at its own
+  size. Jewel is not the oracle here, because its deferred icons need the IDE's resolver service.
 - **Theme icon data.** Two rows, one light and one dark, draw checkbox and radio icons through
   Int UI's hints. Jewel draws the same paths through its classic `Icon(key)`, which applies the
   same icon data, so the parity run compares them. The rendering test checks the light palette's

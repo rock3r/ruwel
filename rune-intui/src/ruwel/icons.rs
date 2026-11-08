@@ -15,6 +15,8 @@ use rune::{El, Image, ImageCache, Waker, el};
 use std::{cell::RefCell, collections::HashMap, sync::Arc};
 
 mod embedded { include!(concat!(env!("OUT_DIR"), "/icons_gen.rs")); }
+pub mod animation;
+pub mod deferred;
 pub mod extend;
 pub mod keys;
 pub mod layers;
@@ -24,6 +26,8 @@ pub mod patch;
 pub mod sources;
 pub mod stroke;
 pub mod theme_data;
+pub use animation::{AnimationFrame, FADE_REFRESH_MS};
+pub use deferred::DeferredIcon;
 pub use extend::{Custom, CustomLayer, DrawMode, IconLoader, LayerCanvas};
 pub use keys::{AllIconsKeys, IconKey};
 pub use sources::Bundle;
@@ -195,6 +199,38 @@ pub struct Icons {
     /// display scale bits.
     composited: RefCell<HashMap<(String, bool, u32), Option<Image>>>,
     blocking: bool,
+    /// The icons' clock, in ms: the frame clock `Icons::advance` was last given.
+    clock: std::cell::Cell<f64>,
+    /// When the earliest animation drawn since the last advance wants its next draw, in ms.
+    due: std::cell::Cell<Option<f64>>,
+    /// Where each animation is, by its frames (as text).
+    animations: RefCell<HashMap<String, animation::Clocked>>,
+    /// Runs deferred work, and the work waiting for the next poll on the web.
+    resolver: deferred::Resolver,
+    pending: RefCell<Vec<DeferredIcon>>,
+    waker: Waker,
+}
+
+/// What [`Icons::advance`] found: whether the window should draw again now, and how long until
+/// the next animation step is due.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tick { pub redraw: bool, pub wake_in: Option<std::time::Duration> }
+
+/// The icons' answers for one draw: each animation's step at the icons' clock, which moves the
+/// animation on as the platform's renderer does, and each deferred icon as it is now.
+struct Now<'a>(&'a Icons);
+
+impl layers::Live for Now<'_> {
+    fn animation(&self, frames: &[AnimationFrame]) -> Option<(usize, Option<f32>)> {
+        let icons = self.0;
+        let key = format!("{frames:?}");
+        let steps = animation::steps(frames);
+        let state = icons.animations.borrow().get(&key).copied();
+        let (state, shown) = animation::draw(state, &steps, icons.clock.get())?;
+        icons.animations.borrow_mut().insert(key, state);
+        icons.want_draw_at(shown.due);
+        Some((shown.frame, shown.alpha))
+    }
 }
 
 impl Icons {
@@ -219,7 +255,45 @@ impl Icons {
 
     /// Icons read from `sources`, in order.
     pub fn with_sources(waker: Waker, sources: Vec<Box<dyn IconSource>>) -> Icons {
-        Icons { cache: ImageCache::new(waker), sources, loaders: Vec::new(), loaded: RefCell::new(HashMap::new()), sizes: RefCell::new(HashMap::new()), painted: RefCell::new(HashMap::new()), composited: RefCell::new(HashMap::new()), blocking: false }
+        let resolver = deferred::Resolver { done: Arc::default(), waker: waker.clone(), in_place: cfg!(target_arch = "wasm32") };
+        Icons {
+            cache: ImageCache::new(waker.clone()), sources, loaders: Vec::new(), loaded: RefCell::new(HashMap::new()),
+            sizes: RefCell::new(HashMap::new()), painted: RefCell::new(HashMap::new()), composited: RefCell::new(HashMap::new()),
+            blocking: false, clock: std::cell::Cell::new(0.0), due: std::cell::Cell::new(None),
+            animations: RefCell::new(HashMap::new()), resolver, pending: RefCell::new(Vec::new()), waker,
+        }
+    }
+
+    /// Moves the icons' clock to `clock` seconds, the frame clock Rune passes to an app's poll
+    /// hook (virtual when headless). The window should draw again when an animation step is due
+    /// or a deferred icon became ready; otherwise `wake_in` says when the next step is due.
+    pub fn advance(&self, clock: f64) -> Tick {
+        // In ms, rounded to whole microseconds, so a wake that lands on its due time is due.
+        let now = (clock * 1_000_000.0).round() / 1000.0;
+        self.clock.set(now);
+        let ready = self.resolver.run_pending(&self.pending);
+        match self.due.get() {
+            Some(due) if due <= now => { self.due.set(None); Tick { redraw: true, wake_in: None } }
+            Some(due) => Tick { redraw: ready, wake_in: Some(std::time::Duration::from_secs_f64((due - now) / 1000.0)) },
+            None => Tick { redraw: ready, wake_in: None },
+        }
+    }
+
+    /// [`Icons::advance`] for an app's poll hook (`AppSpec::poll`): asks Rune to wake the poll when
+    /// the next animation step is due, and returns whether the window should draw again.
+    pub fn poll(&self, clock: f64, tx: &mut rune::Tx) -> bool {
+        let tick = self.advance(clock);
+        if let Some(wait) = tick.wake_in { tx.wake_after(wait) }
+        tick.redraw
+    }
+
+    /// Records that an animation wants a draw at `at` ms. An earlier time than any recorded wakes
+    /// the window, so that its next poll can schedule it.
+    fn want_draw_at(&self, at: f64) {
+        if self.due.get().is_none_or(|d| at < d) {
+            self.due.set(Some(at));
+            (self.waker)();
+        }
     }
 
     /// Makes every draw wait until its icon is decoded, so a headless frame (a parity fixture,
@@ -292,8 +366,9 @@ impl Icons {
     /// in a layer of its size. An icon with a shape is painted whole on the CPU, so that a
     /// cutout can clear the layers under it (see `Icons::composited`).
     pub fn icon_layered(&self, layers: &[IconLayer], dark: bool, icon_scale: Option<IconScale>, scale: f32) -> El {
-        let c = layers::compose(layers, scale, icon_scale, &|path| self.intrinsic(path, dark, scale));
-        if c.drawn.iter().any(|d| d.ink.needs_canvas()) { return self.composited(&c, dark, scale) }
+        let c = layers::compose_live(layers, scale, icon_scale, &|path| self.intrinsic(path, dark, scale), &Now(self));
+        for icon in &c.pending { self.resolver.start(icon, &self.pending) }
+        if c.drawn.iter().any(|d| d.ink.needs_canvas() || d.fade.is_some_and(|f| f != 1.0)) { return self.composited(&c, dark, scale) }
         let pt = |px: i32| px as f32 / scale;
         let overflows = c.drawn.iter().any(|d| d.rect[0] + d.rect[2] > c.width || d.rect[1] + d.rect[3] > c.height);
         let root = el().size(pt(c.width), pt(c.height));
@@ -314,11 +389,14 @@ impl Icons {
     /// clear reaches only the layers painted before it, so the window behind shows through.
     fn composited(&self, c: &Composed, dark: bool, scale: f32) -> El {
         let (w, h) = (c.width as f32 / scale, c.height as f32 / scale);
-        let key = (format!("{c:?}"), dark, scale.to_bits());
-        let image = self.composited.borrow_mut().entry(key).or_insert_with(|| {
+        let paint = || {
             let rgba = self.paint_layers(c, dark, scale)?;
             Some(self.cache.rgba(c.width as u32, c.height as u32, rgba))
-        }).clone();
+        };
+        // A fade has a new alpha on every step, so its rasters are not kept.
+        let image = if c.drawn.iter().any(|d| d.fade.is_some_and(|f| f != 1.0)) { paint() } else {
+            self.composited.borrow_mut().entry((format!("{c:?}"), dark, scale.to_bits())).or_insert_with(paint).clone()
+        };
         #[cfg(not(target_arch = "wasm32"))]
         if let (true, Some(i)) = (self.blocking, &image) { let _ = i.wait(); }
         match image { Some(i) => el().size(w, h).pixels(i.pixels()), None => el().size(w, h) }
@@ -327,8 +405,10 @@ impl Icons {
     /// The pixels of [`Icons::composited`], as straight-alpha sRGB RGBA8.
     fn paint_layers(&self, c: &Composed, dark: bool, scale: f32) -> Option<Vec<u8>> {
         let mut pixmap = resvg::tiny_skia::Pixmap::new(c.width.max(0) as u32, c.height.max(0) as u32)?;
-        let mut canvas = LayerCanvas { pixmap: &mut pixmap, icons: self, dark, scale };
+        let mut canvas = LayerCanvas { pixmap: &mut pixmap, icons: self, dark, scale, alpha: 1.0 };
         for d in &c.drawn {
+            // A fade multiplies the alpha of each drawing call of the layer.
+            canvas.alpha = d.fade.unwrap_or(1.0);
             match &d.ink {
                 Ink::Image(path) => canvas.draw_image(path, d.rect, &d.layout),
                 Ink::Circle { color, center: [x, y], radius, clear } => {
@@ -347,17 +427,19 @@ impl Icons {
     }
 
     /// Draws the file at `path` into `rect` of `canvas`, rasterized as [`Icons::draw_painted`]
-    /// rasterizes it, with the tint, alpha and stroke of `layout`. Jewel draws the raster into the
-    /// layer's box with bilinear filtering.
-    fn draw_into(&self, canvas: &mut resvg::tiny_skia::Pixmap, path: &str, rect: [i32; 4], layout: &IconLayout, dark: bool, scale: f32) {
+    /// rasterizes it, with the tint, alpha and stroke of `layout`, and its alpha multiplied by
+    /// `fade`. Jewel draws the raster into the layer's box with bilinear filtering.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_into(&self, canvas: &mut resvg::tiny_skia::Pixmap, path: &str, rect: [i32; 4], layout: &IconLayout, dark: bool, scale: f32, fade: f32) {
         let [_, _, w, h] = rect;
         if w <= 0 || h <= 0 { return }
         let size = w.max(h) as f32 / scale;
         let px = (size * scale).ceil().clamp(1.0, 1024.0) as u32;
         let Some(r) = self.source(path, dark, size, scale, false, None, None, layout.stroke) else { return };
         let Some((iw, ih, mut rgba)) = self.decode(&r, px) else { return };
-        if layout.painted() { paint::paint(&mut rgba, layout.tint, layout.alpha.unwrap_or(1.0)) }
-        extend::draw_rgba(canvas, iw, ih, &rgba, rect);
+        let alpha = layout.alpha.unwrap_or(1.0) * fade;
+        if layout.painted() || fade != 1.0 { paint::paint(&mut rgba, layout.tint, alpha) }
+        extend::draw_rgba(canvas, iw, ih, &rgba, rect, 1.0);
     }
 
     /// An image's own size in points: its SVG size, or 16 for bitmaps and files without one
@@ -702,5 +784,244 @@ mod tests {
         assert_eq!(at(40, 13), [0xFF, 0, 0, 0xFF], "the vertical bar");
         assert_eq!(at(34, 2)[3], 0xFF, "the icon file in the corner");
         assert_eq!(at(44, 3), [0, 0, 0, 0]);
+    }
+
+    const RED: [u8; 4] = [0xFF, 0, 0, 0xFF];
+    const BLUE: [u8; 4] = [0, 0, 0xFF, 0xFF];
+
+    fn rect(color: [u8; 4], side: i32) -> IconLayer { IconLayer::shape(color, Shape::rectangle(IconUnit::Px(side), IconUnit::Px(side)), IconLayout::new()) }
+
+    /// Draws `layers` at the icons' clock, as `icon_layered` would, and returns the composed icon
+    /// and its pixels.
+    fn draw_now(i: &Icons, layers: &[IconLayer]) -> (Composed, Vec<u8>) {
+        let c = layers::compose_live(layers, 1.0, None, &|p| i.intrinsic(p, false, 1.0), &Now(i));
+        for icon in &c.pending { i.resolver.start(icon, &i.pending) }
+        let px = i.paint_layers(&c, false, 1.0).unwrap_or_default();
+        (c, px)
+    }
+    fn pixel(px: &[u8], width: i32, x: i32, y: i32) -> [u8; 4] { px[((y * width + x) * 4) as usize..][..4].try_into().unwrap() }
+
+    #[test]
+    fn an_animation_shows_each_frame_on_the_virtual_clock_and_asks_for_its_next_draw() {
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let w = wakes.clone();
+        let i = Icons::with_sources(Arc::new(move || { w.fetch_add(1, Ordering::SeqCst); }), vec![]);
+        let anim = [IconLayer::animation(IconLayout::new(), vec![AnimationFrame::new(1000, vec![rect(RED, 4)]), AnimationFrame::new(500, vec![rect(BLUE, 4)])])];
+        let at = |t: f64| { let tick = i.advance(t); let (_, px) = draw_now(&i, &anim); (tick, pixel(&px, 4, 1, 1)) };
+        // The first draw shows frame 0 and wakes the window once, for a draw just after 1 s.
+        let (tick, color) = at(0.0);
+        assert_eq!((tick.redraw, color), (false, RED));
+        assert_eq!(wakes.load(Ordering::SeqCst), 1);
+        assert_eq!(i.advance(0.5), Tick { redraw: false, wake_in: Some(std::time::Duration::from_millis(501)) });
+        // Exactly 1 s after it started, frame 0 still shows; just after, frame 1.
+        assert_eq!(draw_now(&i, &anim).1[4..8], RED);
+        let (tick, color) = at(1.001);
+        assert_eq!((tick.redraw, color), (true, BLUE));
+        // Frame 1 started at 1.001 s and lasts 500 ms: the next draw is due at 1.502 s.
+        assert_eq!(i.advance(1.2).wake_in, Some(std::time::Duration::from_millis(302)));
+        let (tick, color) = at(1.502);
+        assert_eq!((tick.redraw, color), (true, RED), "the last frame wraps to the first");
+    }
+
+    #[test]
+    fn a_fade_multiplies_the_alpha_of_each_layer_of_the_frame() {
+        let i = Icons::with_sources(waker(), vec![]);
+        // Two overlapping rectangles, each drawn at the fade's alpha, as the platform draws each
+        // call: at alpha 0.5 the overlap is 0.75. The second sits in a row, a nested layer of its
+        // own at alpha 1, so the fade does not reach it at all.
+        let frame = vec![rect(RED, 4), rect(RED, 4)];
+        let anim = [IconLayer::animation(IconLayout::new(), vec![AnimationFrame::fading(100, 1000, 0, frame)])];
+        i.advance(0.0);
+        assert_eq!(pixel(&draw_now(&i, &anim).1, 4, 1, 1), [0, 0, 0, 0], "a fade in starts at alpha 0");
+        i.advance(0.05);
+        let both = pixel(&draw_now(&i, &anim).1, 4, 1, 1);
+        assert_eq!(both[0], 0xFF);
+        assert!((both[3] as i32 - 191).abs() <= 1, "two draws at alpha 0.5: {both:?}");
+        let nested = [IconLayer::animation(IconLayout::new(), vec![AnimationFrame::fading(100, 1000, 0, vec![IconLayer::row(IconLayout::new(), vec![rect(RED, 4)])])])];
+        assert_eq!(pixel(&draw_now(&i, &nested).1, 4, 1, 1), RED, "a layer inside a row is not faded");
+        assert!(i.advance(0.101).redraw);
+        assert_eq!(pixel(&draw_now(&i, &anim).1, 4, 1, 1), RED, "then the frame stays at full alpha");
+    }
+
+    #[test]
+    fn a_deferred_icon_draws_its_placeholder_then_its_result_after_one_more_draw() {
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let icon = DeferredIcon::new(Some(vec![rect(RED, 2)]), move || { gate.recv().unwrap(); vec![rect(BLUE, 6)] });
+        let i = Icons::with_sources(waker(), vec![]);
+        let layers = [IconLayer::deferred(&icon, IconLayout::new())];
+        i.advance(0.0);
+        let (c, px) = draw_now(&i, &layers);
+        assert_eq!(((c.width, c.height), pixel(&px, 2, 0, 0)), ((2, 2), RED), "the placeholder, at its own size");
+        assert_eq!(c.pending, std::slice::from_ref(&icon));
+        // The first draw started the work; later draws start nothing more.
+        assert!(icon.take_work().is_none());
+        let _ = draw_now(&i, &layers);
+        assert!(!i.advance(0.1).redraw, "nothing is ready yet");
+        release.send(()).unwrap();
+        let start = std::time::Instant::now();
+        while !icon.is_done() { assert!(start.elapsed().as_secs() < 5, "the work never finished"); std::thread::yield_now() }
+        while !i.resolver.done.load(Ordering::SeqCst) { std::thread::yield_now() }
+        assert!(i.advance(0.2).redraw, "a ready result asks for one more draw");
+        assert!(!i.advance(0.3).redraw);
+        let (c, px) = draw_now(&i, &layers);
+        assert_eq!(((c.width, c.height), pixel(&px, 6, 5, 5)), ((6, 6), BLUE));
+        assert!(c.pending.is_empty());
+    }
+
+    #[test]
+    fn a_deferred_icon_without_a_placeholder_takes_no_space_until_it_is_ready() {
+        let icon = DeferredIcon::new(None, || vec![rect(BLUE, 3)]);
+        let c = layers::compose(&[IconLayer::deferred(&icon, IconLayout::new())], 1.0, None, &|_| (16.0, 16.0));
+        assert_eq!((c.width, c.height, c.drawn.len()), (0, 0, 0));
+        icon.finish(vec![rect(BLUE, 3)]);
+        let c = layers::compose(&[IconLayer::deferred(&icon, IconLayout::new())], 1.0, None, &|_| (16.0, 16.0));
+        assert_eq!((c.width, c.height), (3, 3));
+    }
+
+    #[test]
+    fn an_animation_keeps_its_place_when_a_deferred_icon_in_it_is_ready() {
+        let icon = DeferredIcon::new(Some(vec![rect(RED, 2)]), || vec![rect(BLUE, 2)]);
+        let anim = [IconLayer::animation(IconLayout::new(), vec![
+            AnimationFrame::new(1000, vec![IconLayer::deferred(&icon, IconLayout::new())]),
+            AnimationFrame::new(1000, vec![rect(RED, 2)]),
+        ])];
+        let i = Icons::with_sources(waker(), vec![]);
+        i.advance(0.0);
+        let _ = draw_now(&i, &anim);
+        icon.finish(vec![rect(BLUE, 2)]);
+        i.advance(0.5);
+        let (_, px) = draw_now(&i, &anim);
+        assert_eq!(pixel(&px, 2, 0, 0), BLUE, "the result shows");
+        let states: Vec<animation::Clocked> = i.animations.borrow().values().copied().collect();
+        assert_eq!(states, [animation::Clocked { step: 0, since: 0.0 }], "one animation, still in the step it started at 0 ms");
+    }
+
+    #[test]
+    fn a_deferred_icon_shared_by_two_windows_tells_both_when_it_is_ready() {
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let runs = Arc::new(AtomicUsize::new(0));
+        let r = runs.clone();
+        let icon = DeferredIcon::new(Some(vec![rect(RED, 2)]), move || { r.fetch_add(1, Ordering::SeqCst); gate.recv().unwrap(); vec![rect(BLUE, 2)] });
+        let window = || {
+            let wakes = Arc::new(AtomicUsize::new(0));
+            let w = wakes.clone();
+            (Icons::with_sources(Arc::new(move || { w.fetch_add(1, Ordering::SeqCst); }), vec![]), wakes)
+        };
+        let ((a, a_wakes), (b, b_wakes)) = (window(), window());
+        let layers = [IconLayer::deferred(&icon, IconLayout::new())];
+        let _ = draw_now(&a, &layers);
+        let _ = draw_now(&b, &layers);
+        release.send(()).unwrap();
+        let start = std::time::Instant::now();
+        while !(a.resolver.done.load(Ordering::SeqCst) && b.resolver.done.load(Ordering::SeqCst)) {
+            assert!(start.elapsed().as_secs() < 5, "a window was never told the result is ready");
+            std::thread::yield_now();
+        }
+        assert_eq!(runs.load(Ordering::SeqCst), 1, "the work runs once");
+        assert!(a.advance(0.1).redraw && b.advance(0.1).redraw, "both windows draw again");
+        assert!(a_wakes.load(Ordering::SeqCst) >= 1 && b_wakes.load(Ordering::SeqCst) >= 1, "both windows were woken");
+        assert_eq!(pixel(&draw_now(&b, &layers).1, 2, 0, 0), BLUE);
+    }
+
+    /// Reads a deferred icon as a draw does, then lets its work finish, as when a window that
+    /// shares the icon finishes it between this draw's read and the end of the draw.
+    struct FinishesAfterRead;
+    impl layers::Live for FinishesAfterRead {
+        fn animation(&self, _: &[AnimationFrame]) -> Option<(usize, Option<f32>)> { None }
+        fn deferred(&self, icon: &DeferredIcon) -> (Option<Vec<IconLayer>>, bool) {
+            let read = icon.read();
+            icon.finish(vec![rect(BLUE, 2)]);
+            read
+        }
+    }
+
+    #[test]
+    fn a_draw_that_read_the_placeholder_hears_of_a_result_that_lands_during_it() {
+        let icon = DeferredIcon::new(Some(vec![rect(RED, 2)]), || vec![rect(BLUE, 2)]);
+        let i = Icons::with_sources(waker(), vec![]);
+        let c = layers::compose_live(&[IconLayer::deferred(&icon, IconLayout::new())], 1.0, None, &|_| (16.0, 16.0), &FinishesAfterRead);
+        assert_eq!(pixel(&i.paint_layers(&c, false, 1.0).unwrap(), 2, 0, 0), RED, "this draw shows the placeholder it read");
+        assert_eq!(c.pending, std::slice::from_ref(&icon), "so it still waits for the result");
+        for icon in &c.pending { i.resolver.start(icon, &i.pending) }
+        assert!(i.advance(0.0).redraw, "and the window draws again with the result");
+    }
+
+    /// Icons whose waker counts its calls.
+    fn counted() -> (Icons, Arc<AtomicUsize>) {
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let w = wakes.clone();
+        (Icons::with_sources(Arc::new(move || { w.fetch_add(1, Ordering::SeqCst); }), vec![]), wakes)
+    }
+
+    #[test]
+    fn on_the_web_the_first_draw_queues_the_work_once_and_wakes_the_window_to_run_it() {
+        let runs = Arc::new(AtomicUsize::new(0));
+        let r = runs.clone();
+        let icon = DeferredIcon::new(Some(vec![rect(RED, 2)]), move || { r.fetch_add(1, Ordering::SeqCst); vec![rect(BLUE, 2)] });
+        let (mut i, wakes) = counted();
+        i.resolver.in_place = true;
+        let layers = [IconLayer::deferred(&icon, IconLayout::new())];
+        let _ = draw_now(&i, &layers);
+        assert_eq!(wakes.load(Ordering::SeqCst), 1, "queuing the work wakes the window");
+        let _ = draw_now(&i, &layers);
+        assert_eq!((i.pending.borrow().len(), wakes.load(Ordering::SeqCst)), (1, 1), "a second draw queues and wakes nothing more");
+        assert_eq!(runs.load(Ordering::SeqCst), 0, "nothing runs during a draw");
+        assert!(i.advance(0.0).redraw, "the poll runs the work and asks for a draw");
+        assert_eq!((runs.load(Ordering::SeqCst), pixel(&draw_now(&i, &layers).1, 2, 0, 0)), (1, BLUE));
+    }
+
+    #[test]
+    fn on_the_web_two_windows_run_shared_work_once_and_both_hear_of_it() {
+        let runs = Arc::new(AtomicUsize::new(0));
+        let r = runs.clone();
+        let icon = DeferredIcon::new(Some(vec![rect(RED, 2)]), move || { r.fetch_add(1, Ordering::SeqCst); vec![rect(BLUE, 2)] });
+        let ((mut a, _), (mut b, b_wakes)) = (counted(), counted());
+        (a.resolver.in_place, b.resolver.in_place) = (true, true);
+        let layers = [IconLayer::deferred(&icon, IconLayout::new())];
+        let (_, _) = (draw_now(&a, &layers), draw_now(&b, &layers));
+        assert!(a.advance(0.0).redraw, "the first window's poll runs the work");
+        assert!(b_wakes.load(Ordering::SeqCst) >= 2, "the second window was woken by the result");
+        assert!(b.advance(0.0).redraw, "and draws again");
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_result_that_is_there_before_the_draw_needs_no_waiting() {
+        let icon = DeferredIcon::new(Some(vec![rect(RED, 2)]), || vec![rect(BLUE, 2)]);
+        icon.finish(vec![rect(BLUE, 2)]);
+        let (i, wakes) = counted();
+        let (c, px) = draw_now(&i, &[IconLayer::deferred(&icon, IconLayout::new())]);
+        assert_eq!((pixel(&px, 2, 0, 0), c.pending.len(), wakes.load(Ordering::SeqCst)), (BLUE, 0, 0));
+        assert!(icon.take_work().is_some(), "its own work never started");
+    }
+
+    #[test]
+    fn a_window_that_closes_while_it_waits_does_not_stop_the_others_hearing() {
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let icon = DeferredIcon::new(Some(vec![rect(RED, 2)]), move || { gate.recv().unwrap(); vec![rect(BLUE, 2)] });
+        let ((a, _), (b, _)) = (counted(), counted());
+        let layers = [IconLayer::deferred(&icon, IconLayout::new())];
+        let (_, _) = (draw_now(&a, &layers), draw_now(&b, &layers));
+        drop(a);
+        release.send(()).unwrap();
+        let start = std::time::Instant::now();
+        while !b.resolver.done.load(Ordering::SeqCst) {
+            assert!(start.elapsed().as_secs() < 5, "the open window was never told");
+            std::thread::yield_now();
+        }
+        assert!(b.advance(0.0).redraw);
+    }
+
+    #[test]
+    fn a_deferred_icon_in_a_frame_that_does_not_show_starts_nothing() {
+        let icon = DeferredIcon::new(Some(vec![rect(RED, 2)]), || vec![rect(BLUE, 2)]);
+        let anim = [IconLayer::animation(IconLayout::new(), vec![
+            AnimationFrame::new(1000, vec![rect(RED, 2)]),
+            AnimationFrame::new(1000, vec![IconLayer::deferred(&icon, IconLayout::new())]),
+        ])];
+        let (i, _) = counted();
+        i.advance(0.0);
+        let (c, _) = draw_now(&i, &anim);
+        assert!(c.pending.is_empty() && icon.take_work().is_some(), "frame 0 shows: the work does not start");
     }
 }

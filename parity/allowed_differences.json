@@ -339,6 +339,34 @@
       "owner": "#74"
     },
     {
+      "id": "icons-light-animation-badge-normal",
+      "check": "pixels",
+      "target": {
+        "component": "light_animation_badge",
+        "scene": "normal",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 1.15
+      },
+      "reason": "The first frame of an animation (class.svg and the default badge) is drawn at the same pixels and sizes as Jewel; the difference is edge antialiasing (resvg against Skia on screen) on the badge's circle and class.svg's ring and glyph, as in light_shapes_scaled_badge. Headless the cell is 0.93; on screen 1.1224 (docs/icons.md, How icon rendering is tested).",
+      "owner": "#33"
+    },
+    {
+      "id": "icons-light-animation-badge-real-still",
+      "check": "pixels",
+      "target": {
+        "component": "light_animation_badge",
+        "scene": "real_still",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 1.15
+      },
+      "reason": "The first frame of an animation (class.svg and the default badge) is drawn at the same pixels and sizes as Jewel; the difference is edge antialiasing (resvg against Skia on screen) on the badge's circle and class.svg's ring and glyph, as in light_shapes_scaled_badge. Headless the cell is 0.93; on screen 1.1224 (docs/icons.md, How icon rendering is tested).",
+      "owner": "#33"
+    },
+    {
       "id": "icons-light-stroke-class-normal",
       "check": "pixels",
       "target": {

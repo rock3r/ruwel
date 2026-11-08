@@ -67,9 +67,11 @@ An app adds its own sources in front of these with `Icons::with_app_sources`:
 
 `Icons::with_sources` takes any list of sources, which tests use to read only the JAR.
 
-Ruwel tries the sources in order and looks for every candidate in one source before it tries the
-next. So an app file replaces a platform icon at the same path in every theme and scale, and an
-app icon gets its variants only from its own source, never from the platform's. Jewel picks the files for a key with the class loader of the key's `iconClass`. Ruwel has
+`Icons` asks the first source for each file in the candidate list, in order. It asks the next
+source only when the first one has none of those files. Because of this order, an app file at a
+platform path replaces the platform icon in every theme and at every scale. An app icon also
+takes its `_dark`, `@2x` and size variants only from the app's own source, never from the
+platform's. Jewel picks the files for a key with the class loader of the key's `iconClass`. Ruwel has
 no class loaders, and the order of the sources replaces them.
 
 ## Keys
@@ -169,16 +171,54 @@ paths.
 An icon without tint, alpha or shapes stays on the GPU path. Each of its images is its own `El`,
 placed at its box, and the icon clips them only when one reaches past its edge.
 
+## Time: animations and deferred icons
+
+Rune has no clock that views can read. Its poll hook gets the frame clock instead, which is
+virtual in headless runs. So `Icons` keeps a clock of its own, which the app sets from that hook:
+
+```mermaid
+sequenceDiagram
+    participant Rune
+    participant App as App poll hook
+    participant Icons
+    participant View
+    Rune->>App: poll(clock)
+    App->>Icons: poll(clock, tx)
+    Icons-->>Rune: wake_after(next step)
+    Icons-->>App: redraw?
+    App-->>Rune: true when a step is due
+    Rune->>View: view()
+    View->>Icons: icon_layered(...)
+    Icons-->>Icons: move animations on, note the next step
+```
+
+`compose_live` asks a `Live` for what each animation and deferred icon shows. `Icons` answers from
+its clock, which moves each animation on as `AnimatedIconLayerRenderer` does, and notes when the
+next draw is due. When a draw finds a due time earlier than any noted before, `Icons` calls the
+window's waker, so that the next poll can schedule the wake. `compose` uses `Still`, which shows
+every animation at its first draw.
+
+A fade sets the alpha of the nested layer its frame is drawn in. As in Jewel's painting context,
+that alpha multiplies each drawing call of the frame's layers, and a nested layer of a row,
+column, box or nested icon starts again at alpha 1. A fading icon is painted on the CPU, and its
+rasters are not cached, because every step has another alpha.
+
+A deferred icon lists itself in `Composed::pending` while it is not ready. After the layout,
+`Icons` starts the work of each pending icon, once: on a thread on desktop, and at the next poll
+on the web. When the work is done, a flag makes the next poll return true, and the icon then
+draws its result.
+
 ## Caching
 
-`Icons` keeps four caches, each keyed by everything that changes the pixels:
+`Icons` keeps five caches, each keyed by everything that changes what it holds:
 
 | Cache | Key | Holds |
 | --- | --- | --- |
 | `loaded` | path, theme, whether a size variant was asked for, size, scale, patcher, theme hints, stroke | Rune `Image`s from the image cache |
 | `sizes` | path, theme, scale | an image's own size in points, for layout |
 | `painted` | path, theme, size in device pixels, scale, tint, alpha, stroke | tinted or faded rasters |
-| `composited` | the laid-out icon (with each custom layer's `id`), theme, scale | whole icons with shape or custom layers |
+| `composited` | the laid-out icon (with each custom layer's `id`), theme, scale | whole icons with shape or custom layers, but not those that are fading |
+| `animations` | the animation's frames | which step each animation is on, and when that step started |
 
 A change of theme, scale, patcher or hints is a new key, so switching the theme patches an icon
 again instead of reusing the old colours. Rune's `ImageCache` also deduplicates by content.
@@ -197,6 +237,8 @@ Each part of the pipeline has its own oracle:
 | Patching, theme palettes | Jewel, which applies the same operations | the `icons` parity fixture, unit tests in `patch.rs` and `theme_data.rs` |
 | Layout, paint, layers, shapes | Jewel's new-API `Icon`, which runs the platform's renderers | the `icons` parity fixture, unit tests in `layout.rs`, `paint.rs` and `layers.rs` |
 | Keys | Jewel's own `AllIconsKeys.java` and `iconKey(key)` | unit tests in `keys.rs`, the `icons` parity fixture's key rows |
+| Animations, first frame | Jewel's new-API `Icon` with `animation { }` | the `icons` parity fixture's animation row |
+| Animation and deferred timelines | The platform's rules, on a virtual clock: Jewel reads the wall clock | unit tests in `animation.rs` and `icons.rs`, `tests/icon_timeline.rs` |
 | App sources, loaders, custom layers | Hand-written expectations: Jewel has no counterpart without class loaders | unit tests in `sources.rs` and `icons.rs` |
 
 The rendering tests also check, at 1x, 2x and fractional scales, that each image or shape lands
@@ -204,9 +246,6 @@ in the box worked out by hand from the platform's rules. Details are in
 [docs/icons.md](icons.md#how-icon-rendering-is-tested).
 
 ## Adding to the pipeline
-
-Animated and deferred icons (#33), the open icon issue of #11, will need a request that redraws
-over time. A deferred icon will also need something to show until its raster is ready.
 
 An app that needs a new format or a new kind of layer does not change the pipeline: it adds an
 `IconLoader` or a `CustomLayer` (see [Extension points](#extension-points)).

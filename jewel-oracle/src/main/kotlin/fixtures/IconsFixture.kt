@@ -55,7 +55,7 @@ import androidx.compose.ui.graphics.Color
 object IconsFixture : Fixture {
     override val name = "icons"
     override val width = 264
-    override val height = 872
+    override val height = 928
 
     override val scenes = listOf(Scene("normal"))
 
@@ -168,6 +168,7 @@ object IconsFixture : Fixture {
     }
 
     private const val CLASS = "expui/nodes/class.svg"
+    private const val HOUR = 3_600_000L
 
     /** The paint cells (#68), in the same order as the Rune fixture's PAINTED: alpha, then a red tint in each blend mode. */
     @OptIn(ExperimentalJewelApi::class)
@@ -385,6 +386,48 @@ object IconsFixture : Fixture {
         }
     }
 
+    /**
+     * The animation cells (#33), as the Rune fixture's animation_cells. The animator reads the wall
+     * clock, so each first frame lasts an hour and the capture shows it whenever it happens.
+     */
+    private val animations: List<Pair<String, IconDesigner.() -> Unit>> = listOf(
+        "frames" to {
+            animation {
+                frame(HOUR) { image(SETTINGS, IconsFixture::class.java.classLoader, IconModifier.align(IconAlign.TopRight)) }
+                frame(HOUR) {
+                    row {
+                        image(SETTINGS, IconsFixture::class.java.classLoader)
+                        image(CLASS, IconsFixture::class.java.classLoader)
+                    }
+                }
+            }
+        },
+        "badge" to {
+            animation {
+                frame(HOUR) {
+                    image(CLASS, IconsFixture::class.java.classLoader)
+                    badge(sRGB("#DB3B4B"))
+                }
+                frame(HOUR) { image(SETTINGS, IconsFixture::class.java.classLoader) }
+            }
+        },
+    )
+
+    @Composable
+    private fun Animations() {
+        Row(
+            Modifier.fillMaxWidth().height(56.dp).background(JewelTheme.globalColors.panelBackground).padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for ((cell, design) in animations) {
+                val key = "light_animation_$cell"
+                Box(Modifier.size(32.dp), contentAlignment = Alignment.TopStart) {
+                    Icon(contentDescription = key, modifier = Modifier.testTag(key)) { design() }
+                }
+            }
+        }
+    }
+
     @Composable
     override fun Content() {
         Column(Modifier.fillMaxSize()) {
@@ -405,6 +448,7 @@ object IconsFixture : Fixture {
             IntUiTheme(isDark = true) { Strokes("dark") }
             IntUiTheme(isDark = false) { Keys("light") }
             IntUiTheme(isDark = true) { Keys("dark") }
+            IntUiTheme(isDark = false) { Animations() }
         }
     }
 
