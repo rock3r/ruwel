@@ -48,7 +48,47 @@ pub fn window_active(step: &Value) -> bool {
     }
 }
 
+/// Checks a scenario's held-key steps before they run, with the rules of the Jewel oracle's
+/// `checkHeldKeys` and `scenarios/to_rune_script.py`: a `key_down` of a key that is not down, a
+/// `key_repeat` (with a `count` of at least 1) only of the one key that is down, a `key_up` only of
+/// a key that is down, a `key` tap only of a key that is not held, and no key down at the end.
+/// Panics with the step's number and what is wrong.
+pub fn check_held_keys(steps: &[Value]) {
+    let mut down: Vec<&str> = Vec::new();
+    for (i, st) in steps.iter().enumerate() {
+        let (op, name) = (st["op"].as_str().unwrap_or(""), st["name"].as_str().unwrap_or(""));
+        let at = format!("step {} ({op} {name})", i + 1);
+        match op {
+            "key" => assert!(!down.contains(&name), "{at}: {name} is held down; release it with key_up first"),
+            "key_down" => {
+                assert!(!down.contains(&name), "{at}: {name} is already down");
+                down.push(name);
+            }
+            "key_repeat" => {
+                assert!(down.contains(&name), "{at}: {name} is not down; a key_repeat needs a key_down before it");
+                assert!(down.len() == 1, "{at}: {} are down; a key repeats only while it is the only key held", down.join(", "));
+                let count = st["count"].as_i64().unwrap_or_else(|| panic!("{at}: a key_repeat needs a \"count\""));
+                assert!(count >= 1, "{at}: the count must be at least 1, not {count}");
+            }
+            "key_up" => {
+                let i = down.iter().position(|k| *k == name).unwrap_or_else(|| panic!("{at}: {name} is not down; a key_up needs a key_down before it"));
+                down.remove(i);
+            }
+            _ => {}
+        }
+    }
+    assert!(down.is_empty(), "the scenario ends with {} still down; end each held key with key_up", down.join(", "));
+}
+
+/// The key a scenario step names.
+fn scenario_key(step: &Value) -> KeyEvent {
+    let key = match step["name"].as_str().unwrap() {
+        "Tab" => Key::Tab, "Space" => Key::Text(" ".into()), "Enter" => Key::Enter, n => panic!("key {n}") };
+    KeyEvent { key, mods: Mods::default() }
+}
+
 pub fn run<S: Spec>(sc: &Value) -> Vec<Value> {
+    check_held_keys(sc["steps"].as_array().unwrap());
     let mut rt = runtime::<S>();
     let mut shadow = ruwel::memo::Shadow::new();
     let name = sc["name"].as_str().unwrap_or("?");
@@ -59,11 +99,10 @@ pub fn run<S: Spec>(sc: &Value) -> Vec<Value> {
             "down" => { let (x, y) = point(&rt, step); rt.pointer_move(x, y); rt.pointer_down(x, y); }
             "up" => { let (x, y) = point(&rt, step); rt.pointer_move(x, y); rt.pointer_up(x, y); }
             "click" => { let (x, y) = point(&rt, step); rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); }
-            "key" => {
-                let key = match step["name"].as_str().unwrap() {
-                    "Tab" => Key::Tab, "Space" => Key::Text(" ".into()), "Enter" => Key::Enter, n => panic!("key {n}") };
-                rt.key(KeyEvent { key, mods: Mods::default() });
-            }
+            // A tap, and the held-key steps (#116): down, `count` auto-repeats, up.
+            "key" | "key_down" => rt.key(scenario_key(step)),
+            "key_repeat" => for _ in 0..step["count"].as_u64().unwrap() { rt.repeat_key(scenario_key(step)) },
+            "key_up" => { rt.key_up(scenario_key(step)); }
             // Another window takes focus ("inactive") or gives it back ("active").
             "window" => rt.window_focus(window_active(step)),
             op => panic!("unknown op {op}"),
@@ -130,4 +169,26 @@ fn scenarios_print_no_unexpected_rune_warnings() {
             }
         }
     });
+}
+
+/// The Rust step interpreter refuses held-key steps that do not fit, as the other runners do.
+#[test]
+fn invalid_held_key_steps_are_refused_with_a_clear_error() {
+    fn refused(json: &str) -> String {
+        let steps: Vec<Value> = serde_json::from_str(json).unwrap();
+        let err = std::panic::catch_unwind(|| check_held_keys(&steps)).expect_err("refused");
+        err.downcast_ref::<String>().cloned().unwrap_or_default()
+    }
+    let k = |op: &str, name: &str| format!(r#"{{"op":"{op}","name":"{name}"}}"#);
+    let r = |name: &str, count: i64| format!(r#"{{"op":"key_repeat","name":"{name}","count":{count}}}"#);
+    assert!(refused(&format!("[{}]", k("key_up", "Space"))).contains("Space is not down; a key_up needs a key_down before it"));
+    assert!(refused(&format!("[{}]", r("Space", 1))).contains("a key_repeat needs a key_down"));
+    assert!(refused(&format!("[{},{},{}]", k("key_down", "Space"), k("key_down", "Space"), k("key_up", "Space"))).contains("already down"));
+    assert!(refused(&format!("[{}]", k("key_down", "Enter"))).contains("still down"));
+    assert!(refused(&format!("[{},{},{}]", k("key_down", "Space"), k("key", "Space"), k("key_up", "Space"))).contains("held down"));
+    assert!(refused(&format!("[{},{},{}]", k("key_down", "Space"), r("Space", 0), k("key_up", "Space"))).contains("at least 1"));
+    assert!(refused(&format!("[{},{},{},{},{}]", k("key_down", "Space"), k("key_down", "Enter"), r("Enter", 2), k("key_up", "Enter"), k("key_up", "Space")))
+        .contains("only key held"));
+    let ok: Vec<Value> = serde_json::from_str(&format!("[{},{},{}]", k("key_down", "Space"), r("Space", 3), k("key_up", "Space"))).unwrap();
+    check_held_keys(&ok);
 }

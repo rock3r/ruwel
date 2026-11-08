@@ -1,24 +1,67 @@
 """Turns a shared scenario into a Rune headless script: one step every 0.4 s on the virtual
-clock, and a mark 0.3 s after each step that has a `snap`, for `--snap ... --at mark:NAME`."""
+clock, and a mark 0.3 s after each step that has a `snap`, for `--snap ... --at mark:NAME`.
+
+Held keys (#116): `key_down` sends the key without releasing it, `key_repeat` sends `count` auto-
+repeats of a held key (Rune's `repeat` flag), and `key_up` releases it. Rune repeats a held key only
+when the script says so, as the Jewel oracle does (jewel-oracle/src/main/kotlin/HeldKeys.kt). The
+held-key steps are checked before converting, with the same rules as the oracle's `checkHeldKeys`."""
 import json, sys
 
 KEYS = {"Tab": "Tab", "Enter": "Enter", "Space": " "}
 
+def check_held_keys(steps):
+    """Raises ValueError for a held-key step that does not fit: a key_down of a key already down, a
+    key_repeat (count at least 1) or key_up of a key that is not down, a key tap of a held key, or a
+    key still down at the end."""
+    down = set()
+    for i, st in enumerate(steps):
+        op, name = st.get("op"), st.get("name")
+        at = f"step {i + 1} ({op} {name or ''})"
+        if op == "key" and name in down:
+            raise ValueError(f"{at}: {name} is held down; release it with key_up first")
+        if op == "key_down":
+            if name in down: raise ValueError(f"{at}: {name} is already down")
+            down.add(name)
+        if op == "key_repeat":
+            if name not in down: raise ValueError(f"{at}: {name} is not down; a key_repeat needs a key_down before it")
+            if len(down) > 1: raise ValueError(f"{at}: {', '.join(sorted(down))} are down; a key repeats only while it is the only key held")
+            if "count" not in st: raise ValueError(f"{at}: a key_repeat needs a \"count\"")
+            if st["count"] < 1: raise ValueError(f"{at}: the count must be at least 1, not {st['count']}")
+        if op == "key_up":
+            if name not in down: raise ValueError(f"{at}: {name} is not down; a key_up needs a key_down before it")
+            down.remove(name)
+    if down:
+        raise ValueError(f"the scenario ends with {', '.join(sorted(down))} still down; end each held key with key_up")
+
 def convert(sc):
+    check_held_keys(sc["steps"])
     ev = []
-    for i, st in enumerate(sc["steps"]):
-        t = round(0.4 * (i + 1), 3)
+    # Each step starts 0.4 s after the previous one, or 0.1 s after the previous step's last event
+    # (its snap included) when that is later, as after a long key_repeat: Jewel's runners finish a
+    # step's repeats before they capture it or go on. Ordinary steps stay 0.4 s apart.
+    t, last = 0.0, 0.0
+    for st in sc["steps"]:
+        t = round(max(t + 0.4, last + 0.1), 3)
         where = {"key": st["key"]} if "key" in st else ({"x": st["at"][0], "y": st["at"][1]} if "at" in st else {})
         op = st["op"]
+        before = len(ev)
         if op == "move": ev.append({"t": t, "type": "move", **where})
         elif op == "down": ev += [{"t": t, "type": "move", **where}, {"t": t + 0.01, "type": "down", **where}]
         elif op == "up": ev += [{"t": t, "type": "move", **where}, {"t": t + 0.01, "type": "up", **where}]
         elif op == "click": ev.append({"t": t, "type": "tap", **where})
         elif op == "key": ev.append({"t": t, "type": "key", "name": KEYS[st["name"]]})
+        elif op == "key_down": ev.append({"t": t, "type": "key", "name": KEYS[st["name"]]})
+        elif op == "key_repeat":
+            ev += [{"t": round(t + 0.01 * j, 3), "type": "key", "name": KEYS[st["name"]], "repeat": True} for j in range(st["count"])]
+        elif op == "key_up": ev.append({"t": t, "type": "key-up", "name": KEYS[st["name"]]})
         # Another window takes focus ("inactive") or gives it back ("active").
         elif op == "window": ev.append({"t": t, "focus": {"active": True, "inactive": False}[st["state"]]})
         else: raise SystemExit(f"unknown op {op}")
-        if "snap" in st: ev.append({"t": round(t + 0.3, 3), "type": "mark", "name": st["snap"]})
+        last = max(e.get("t", t) for e in ev[before:])
+        if "snap" in st:
+            # 0.3 s after the step, or just after its last event when that is later.
+            last = round(max(t + 0.3, last + 0.05), 3)
+            ev.append({"t": last, "type": "mark", "name": st["snap"]})
     return {"events": ev}
 
 if __name__ == "__main__":

@@ -1,0 +1,53 @@
+"""Tests for to_rune_script.py: the held-key steps (#116)."""
+import unittest
+
+from to_rune_script import check_held_keys, convert
+
+
+def keys(events):
+    return [(e["type"], e.get("name"), e.get("repeat", False)) for e in events if e["type"] in ("key", "key-up")]
+
+
+class HeldKeys(unittest.TestCase):
+    def test_a_held_key_goes_down_repeats_and_comes_up(self):
+        sc = {"steps": [{"op": "key_down", "name": "Space"}, {"op": "key_repeat", "name": "Space", "count": 3}, {"op": "key_up", "name": "Space"}]}
+        self.assertEqual(keys(convert(sc)["events"]),
+                         [("key", " ", False)] + [("key", " ", True)] * 3 + [("key-up", " ", False)])
+
+    def test_a_tap_is_unchanged(self):
+        self.assertEqual(keys(convert({"steps": [{"op": "key", "name": "Enter"}]})["events"]), [("key", "Enter", False)])
+
+    def test_a_long_repeat_finishes_before_its_snap_and_the_next_step(self):
+        sc = {"steps": [{"op": "key_down", "name": "Space"},
+                        {"op": "key_repeat", "name": "Space", "count": 50, "snap": "held"},
+                        {"op": "key_up", "name": "Space"}]}
+        ev = convert(sc)["events"]
+        times = [e["t"] for e in ev]
+        self.assertEqual(times, sorted(times), "the events are in time order")
+        last_repeat = max(e["t"] for e in ev if e.get("repeat"))
+        snap = next(e["t"] for e in ev if e["type"] == "mark")
+        up = next(e["t"] for e in ev if e["type"] == "key-up")
+        self.assertLess(last_repeat, snap)
+        self.assertLess(snap, up)
+
+    def test_ordinary_steps_stay_0_4_s_apart(self):
+        ev = convert({"steps": [{"op": "key", "name": "Tab"}, {"op": "key", "name": "Space", "snap": "s"}, {"op": "key", "name": "Tab"}]})["events"]
+        self.assertEqual([e["t"] for e in ev], [0.4, 0.8, 1.1, 1.2])
+
+    def test_invalid_steps_are_refused_with_a_clear_error(self):
+        def refused(steps):
+            with self.assertRaises(ValueError) as e:
+                check_held_keys(steps)
+            return str(e.exception)
+        self.assertIn("Space is not down; a key_up needs a key_down before it", refused([{"op": "key_up", "name": "Space"}]))
+        self.assertIn("a key_repeat needs a key_down", refused([{"op": "key_repeat", "name": "Space", "count": 1}]))
+        self.assertIn("already down", refused([{"op": "key_down", "name": "Space"}] * 2 + [{"op": "key_up", "name": "Space"}]))
+        self.assertIn("still down", refused([{"op": "key_down", "name": "Enter"}]))
+        self.assertIn("held down", refused([{"op": "key_down", "name": "Space"}, {"op": "key", "name": "Space"}, {"op": "key_up", "name": "Space"}]))
+        self.assertIn("only key held", refused([{"op": "key_down", "name": "Space"}, {"op": "key_down", "name": "Enter"},
+                                                 {"op": "key_repeat", "name": "Enter", "count": 2}, {"op": "key_up", "name": "Enter"}, {"op": "key_up", "name": "Space"}]))
+        self.assertIn("at least 1", refused([{"op": "key_down", "name": "Space"}, {"op": "key_repeat", "name": "Space", "count": 0}, {"op": "key_up", "name": "Space"}]))
+
+
+if __name__ == "__main__":
+    unittest.main()

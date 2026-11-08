@@ -143,6 +143,14 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement
             val a = step["at"]!!.jsonArray
             return Offset(a[0].jsonPrimitive.float * SCALE, a[1].jsonPrimitive.float * SCALE)
         }
+        checkHeldKeys(steps)
+        val held = HeldKeys()
+        fun scenarioKey(step: JsonObject) = when (val n = step["name"]!!.jsonPrimitive.content) {
+            "Tab" -> androidx.compose.ui.input.key.Key.Tab
+            "Space" -> androidx.compose.ui.input.key.Key.Spacebar
+            "Enter" -> androidx.compose.ui.input.key.Key.Enter
+            else -> error("key $n")
+        }
         for (el in steps) {
             val step = el.jsonObject
             when (val op = step["op"]!!.jsonPrimitive.content) {
@@ -150,19 +158,27 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement
                 "down" -> { val p = point(step); onRoot().performMouseInput { moveTo(p); press() } }
                 "up" -> { val p = point(step); onRoot().performMouseInput { moveTo(p); release() } }
                 "click" -> { val p = point(step); onRoot().performMouseInput { moveTo(p); press(); release() } }
-                "key" -> {
-                    val key = when (val n = step["name"]!!.jsonPrimitive.content) {
-                        "Tab" -> androidx.compose.ui.input.key.Key.Tab
-                        "Space" -> androidx.compose.ui.input.key.Key.Spacebar
-                        "Enter" -> androidx.compose.ui.input.key.Key.Enter
-                        else -> error("key $n")
-                    }
-                    onRoot().performKeyInput { pressKey(key) }
+                "key" -> { val key = scenarioKey(step); onRoot().performKeyInput { pressKey(key) } }
+                "key_down" -> {
+                    val key = scenarioKey(step)
+                    onRoot().performKeyInput { keyDown(key) }
+                    held.down(step["name"]!!.jsonPrimitive.content, mainClock.currentTime)
+                }
+                // The test input sends the repeats itself as its clock reaches them.
+                "key_repeat" -> {
+                    val name = step["name"]!!.jsonPrimitive.content
+                    val by = held.repeat(name, step["count"]!!.jsonPrimitive.int, mainClock.currentTime)
+                    onRoot().performKeyInput { advanceEventTime(by) }
+                }
+                "key_up" -> {
+                    val key = scenarioKey(step)
+                    onRoot().performKeyInput { keyUp(key) }
+                    held.up(step["name"]!!.jsonPrimitive.content)
                 }
                 "window" -> windowFocused = windowActive(step)
                 else -> error("unknown op $op")
             }
-            mainClock.advanceTimeBy(500)
+            mainClock.advanceTimeBy(held.pause(500))
             waitForIdle()
             val focused = onAllNodes(isFocused()).fetchSemanticsNodes()
                 .firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.TestTag) }

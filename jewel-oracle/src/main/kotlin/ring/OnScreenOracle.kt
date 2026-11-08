@@ -49,6 +49,14 @@ import oracle.scenarioFiles
 import oracle.requireCurrentHeadlessRun
 import oracle.writeProvenance
 
+/** The AWT key code and character of a scenario step's key. */
+private fun awtKey(step: kotlinx.serialization.json.JsonObject): Pair<Int, Char> = when (val n = step["name"]!!.jsonPrimitive.content) {
+    "Tab" -> KeyEvent.VK_TAB to '\t'
+    "Space" -> KeyEvent.VK_SPACE to ' '
+    "Enter" -> KeyEvent.VK_ENTER to '\n'
+    else -> error("key $n")
+}
+
 private class Synthetic(private val root: java.awt.Container) {
     var x = 0; var y = 0
     /** Where the pointer is after the last pointer event, or null before the first one. */
@@ -90,15 +98,25 @@ private class Synthetic(private val root: java.awt.Container) {
         while (c != null) { if (c.keyListeners.isNotEmpty()) return c; c = c.parent }
         return target(x, y)
     }
-    fun key(code: Int, ch: Char) {
+    fun key(code: Int, ch: Char) { keyDown(code, ch); keyUp(code, ch) }
+
+    /** The key goes down: a press, and the character it types. AWT sends both again for each repeat. */
+    fun keyDown(code: Int, ch: Char) {
         // As Spectre's SyntheticRobotAdapter: redispatch through the focus manager so a key reaches
         // the component even when AWT has no focus owner (dispatchEvent can redirect or drop it).
-        val kfm = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager()
-        val c = kfm.focusOwner ?: keyTarget()
-        val t = System.currentTimeMillis()
+        val (kfm, c, t) = keyContext()
         kfm.redispatchEvent(c, KeyEvent(c, KeyEvent.KEY_PRESSED, t, 0, code, ch))
         if (ch != KeyEvent.CHAR_UNDEFINED) kfm.redispatchEvent(c, KeyEvent(c, KeyEvent.KEY_TYPED, t, 0, KeyEvent.VK_UNDEFINED, ch))
+    }
+
+    fun keyUp(code: Int, ch: Char) {
+        val (kfm, c, t) = keyContext()
         kfm.redispatchEvent(c, KeyEvent(c, KeyEvent.KEY_RELEASED, t, 0, code, ch))
+    }
+
+    private fun keyContext(): Triple<java.awt.KeyboardFocusManager, Component, Long> {
+        val kfm = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager()
+        return Triple(kfm, kfm.focusOwner ?: keyTarget(), System.currentTimeMillis())
     }
 }
 
@@ -426,6 +444,7 @@ fun main(args: Array<String>) {
                             kotlin.system.exitProcess(2)
                         }
                     }
+                    oracle.checkHeldKeys(steps)
                     val windowScenario = steps.any { it.jsonObject["op"]?.jsonPrimitive?.content == "window" }
                     if (windowScenario) Interference.intrude("${run.fixture.name}: before the scenario")
                     if (focusDriver != null) focusDriver.activate("${run.fixture.name}: before the scenario")
@@ -441,11 +460,10 @@ fun main(args: Array<String>) {
                             "down" -> input.down(px, py)
                             "up" -> input.up(px, py)
                             "click" -> { input.down(px, py); input.up(px, py) }
-                            "key" -> when (step["name"]!!.jsonPrimitive.content) {
-                                "Tab" -> input.key(KeyEvent.VK_TAB, '\t')
-                                "Space" -> input.key(KeyEvent.VK_SPACE, ' ')
-                                "Enter" -> input.key(KeyEvent.VK_ENTER, '\n')
-                            }
+                            "key" -> awtKey(step).let { (code, ch) -> input.key(code, ch) }
+                            "key_down" -> awtKey(step).let { (code, ch) -> input.keyDown(code, ch) }
+                            "key_repeat" -> awtKey(step).let { (code, ch) -> repeat(step["count"]!!.jsonPrimitive.int) { input.keyDown(code, ch) } }
+                            "key_up" -> awtKey(step).let { (code, ch) -> input.keyUp(code, ch) }
                             "window" -> {
                                 val what = step["snap"]?.jsonPrimitive?.content ?: "step ${i + 1}"
                                 wantActive = oracle.windowActive(step)

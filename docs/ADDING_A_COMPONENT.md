@@ -94,10 +94,45 @@ registry! {
 
 Add `scenarios/<name>/*.json`. Each file has a `name`, a `doc` and `steps`. A step is one of
 `move`, `down`, `up`, `click` (each at a `key` or at a point `at: [x, y]`), `key` (`Tab`,
-`Space`, `Enter`) and `window` (`"state": "inactive"` or `"active"`). A step with
+`Space`, `Enter`), the held-key steps `key_down`, `key_repeat` and `key_up` (see
+[Held keys](#held-keys)), and `window` (`"state": "inactive"` or `"active"`). A step with
 `"snap": "<frame>"` is also captured as an image on both sides and compared. See
 `scenarios/buttons/press_and_hover.json`, and `scenarios/buttons/inactive_window.json` for
 `window` steps.
+
+### Held keys
+
+Three steps hold a key down, so a scenario can test what a control does while Space or Enter is
+held (issue #116):
+
+| Step | What it does |
+| --- | --- |
+| `{"op": "key_down", "name": "Space"}` | The key goes down and stays down. |
+| `{"op": "key_repeat", "name": "Space", "count": 3}` | The held key repeats `count` times, as the OS repeats a key that is held. |
+| `{"op": "key_up", "name": "Space"}` | The key comes up. |
+
+A key repeats only at a `key_repeat` step. Each runner checks the steps before it runs them. When
+the steps do not fit together, the runner stops with an error that names the step. This happens
+when a `key_up` or a `key_repeat` names a key that is not down, or when a `key_down` names a key
+that is already down. It also happens when a `key` step taps a key that is held, when a `count` is
+below 1, and when a key is still down at the end of the scenario. A `key_repeat` also needs its key
+to be the only one held: a keyboard repeats only the last key that went down, and Compose's test
+input repeats on one clock that all held keys share.
+
+| Runner | `key_down` | `key_repeat` | `key_up` |
+| --- | --- | --- | --- |
+| Headless Jewel oracle | `keyDown` in Compose's test input | The test input's own repeats: its clock moves on to the last one asked for | `keyUp` |
+| On-screen Jewel oracle | AWT `KEY_PRESSED` and `KEY_TYPED` | `KEY_PRESSED` and `KEY_TYPED` again, as AWT sends for a held key | `KEY_RELEASED` |
+| Rune | `Runtime::key`, or `{"type": "key"}` in a script | `Runtime::repeat_key`, or `{"type": "key", "repeat": true}` | `Runtime::key_up`, or `{"type": "key-up"}` |
+
+Compose's test input repeats a held key by itself as its clock moves on: first after 500 ms, then
+every 50 ms. So while a key is held, the headless oracle pauses only 10 ms after each step instead of
+500 ms (`HeldKeys` in `jewel-oracle/src/main/kotlin/HeldKeys.kt`). Every event a step sends also
+moves that clock on, so a scenario can take only a few steps while a key is held. Before its first
+`key_repeat`, a key can stay down for about fifteen steps of a few events each. After a
+`key_repeat`, only one step fits before the `key_up`.
+
+`HeldKeysTest` checks both limits, and that a held Space activates a Jewel button once.
 
 A `window` step makes the window inactive, as when another window takes focus, or active again:
 
