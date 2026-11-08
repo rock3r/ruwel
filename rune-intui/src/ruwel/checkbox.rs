@@ -1,5 +1,7 @@
 //! Checkbox and RadioButton (Jewel's `Checkbox.kt` and `RadioButton.kt`, styled by `theme.checkbox`
-//! and `theme.radio_button`). The box and the circle are the IntelliJ Platform's `checkBox*.svg` and
+//! and `theme.radio_button`). `checkbox` is Jewel's `CheckboxRow`, `bare_checkbox` its `Checkbox`
+//! without a label, and `tri_state_checkbox` and `bare_tri_state_checkbox` its `TriStateCheckboxRow`
+//! and `TriStateCheckbox`, whose state can also be indeterminate. The box and the circle are the IntelliJ Platform's `checkBox*.svg` and
 //! `radio*.svg` icons, drawn through the theme's icon data as Jewel draws them: the theme's path
 //! overrides send the old `laf/icons` paths to the new UI's files, and the light theme recolours
 //! them with its palette (see `icons::theme_data`).
@@ -46,22 +48,103 @@ fn pick(icons: &Icons, hints: &IconHints, base: &str, suffixes: &[&str], size: f
 /// The theme's icon hints. Ruwel's themes are Int UI's, whose icon data depends only on darkness.
 fn hints(t: &Theme) -> IconHints { IconHints::int_ui(t.is_dark) }
 
-/// A Jewel checkbox: the `checkBox*.svg` icon in its cell, then the label.
+/// A checkbox's state (Compose's `ToggleableState`): on, off, or indeterminate, which a checkbox
+/// shows when some of what it controls is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToggleableState { On, Off, Indeterminate }
+
+impl From<bool> for ToggleableState {
+    fn from(on: bool) -> Self { if on { ToggleableState::On } else { ToggleableState::Off } }
+}
+
+/// The file suffix hints Jewel's checkbox passes, in order: `Indeterminate` for that state, then
+/// `Selected` for on and indeterminate, then the state suffix (`CheckboxImpl`).
+fn checkbox_suffixes(state: ToggleableState, f: ComponentState) -> [&'static str; 3] {
+    [
+        if state == ToggleableState::Indeterminate { "Indeterminate" } else { "" },
+        if state == ToggleableState::Off { "" } else { "Selected" },
+        stateful_suffix(f),
+    ]
+}
+
+/// A Jewel checkbox in any state, with a label (`TriStateCheckboxRow`) or without (`TriStateCheckbox`).
+/// Without one, `label` is only the accessibility name. Activation calls `on_click`; the app decides
+/// the next state, as in Jewel.
+#[allow(clippy::too_many_arguments)]
+#[track_caller]
+fn checkbox_impl<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+                           shows_label: bool, state: ToggleableState, enabled: bool, on_click: fn(&mut S)) -> El {
+    let mut f = s.ix().state(key, enabled).with_selected(state != ToggleableState::Off);
+    f.indeterminate = state == ToggleableState::Indeterminate;
+    let (m, cs) = (&t.checkbox.metrics, &t.checkbox.colors);
+    let size = m.checkbox_size.width;
+    let h = hints(t);
+    let path = pick(icons, &h, t.checkbox.icons.checkbox.new_ui_path, &checkbox_suffixes(state, f), size, scale);
+    let cell = row().size(m.checkbox_size.width, m.checkbox_size.height).child(icons.icon_themed(&path, &h, size, scale));
+    let r = row().key(key).role("checkbox").label(label).focusable(enabled).disabled(!enabled).no_focus_ring().center_y();
+    let r = match state { ToggleableState::Indeterminate => r.checked_mixed(), _ => r.checked(state == ToggleableState::On) };
+    let r = if shows_label {
+        let content = cs.content_for(f).unwrap_or(t.content_color);
+        r.gap(m.icon_content_gap).child(cell).child(label_el(t, label, content))
+    } else {
+        r.child(cell)
+    };
+    let r = interactive::<S>(r, key, enabled);
+    if !enabled { return r }
+    r.on_press_tx(move |s: &mut S, tx| { tx.instant(); on_click(s) })
+        // The keyboard, as Compose's `triStateToggleable`: Space or Enter going down presses the
+        // checkbox, its repeats do nothing, and its release activates it if the checkbox still
+        // holds that press and still has focus. Rune sends a release to the element that took the
+        // press, so a press whose focus moved on ends here without activating, as in Jewel.
+        // Taking the key here keeps Rune from pressing the checkbox on the way down.
+        .on_key(move |s: &mut S, k, tx| {
+            if !activates(k) { return false }
+            if !tx.key_repeat() { tx.instant(); s.ix_mut().pressed = Some(key) }
+            true
+        })
+        .on_key_up(move |s: &mut S, k, tx| {
+            if !activates(k) || s.ix().pressed != Some(key) { return false }
+            tx.instant();
+            s.ix_mut().pressed = None;
+            if tx.focused() == Some(key) { on_click(s) }
+            true
+        })
+}
+
+/// Whether a key presses a checkbox: Space or Enter, as Compose's clickable takes them.
+fn activates(k: &rune::KeyEvent) -> bool { matches!(&k.key, rune::Key::Enter) || matches!(&k.key, rune::Key::Text(t) if t == " ") }
+
+/// A Jewel checkbox (`CheckboxRow`): the `checkBox*.svg` icon in its cell, then the label.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
                           checked: bool, enabled: bool, on_toggle: fn(&mut S)) -> El {
-    let f = s.ix().state(key, enabled).with_selected(checked);
-    let (m, cs) = (&t.checkbox.metrics, &t.checkbox.colors);
-    let size = m.checkbox_size.width;
-    let h = hints(t);
-    let path = pick(icons, &h, t.checkbox.icons.checkbox.new_ui_path, &[if checked { "Selected" } else { "" }, stateful_suffix(f)], size, scale);
-    let cell = row().size(m.checkbox_size.width, m.checkbox_size.height).child(icons.icon_themed(&path, &h, size, scale));
-    let content = cs.content_for(f).unwrap_or(t.content_color);
-    let r = row().key(key).role("checkbox").label(label).checked(checked).focusable(enabled).disabled(!enabled)
-        .no_focus_ring().gap(m.icon_content_gap).center_y().child(cell).child(label_el(t, label, content));
-    let r = interactive::<S>(r, key, enabled);
-    if enabled { r.on_press_tx(move |s: &mut S, tx| { tx.instant(); on_toggle(s) }) } else { r }
+    checkbox_impl(s, t, icons, scale, key, label, true, checked.into(), enabled, on_toggle)
+}
+
+/// A Jewel checkbox without a label (`Checkbox`): the icon in its cell. `label` names it for
+/// accessibility only.
+#[allow(clippy::too_many_arguments)]
+#[track_caller]
+pub fn bare_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+                               checked: bool, enabled: bool, on_toggle: fn(&mut S)) -> El {
+    checkbox_impl(s, t, icons, scale, key, label, false, checked.into(), enabled, on_toggle)
+}
+
+/// A Jewel checkbox that can also be indeterminate (`TriStateCheckboxRow`), with its label.
+#[allow(clippy::too_many_arguments)]
+#[track_caller]
+pub fn tri_state_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+                                    state: ToggleableState, enabled: bool, on_click: fn(&mut S)) -> El {
+    checkbox_impl(s, t, icons, scale, key, label, true, state, enabled, on_click)
+}
+
+/// A Jewel checkbox that can also be indeterminate, without a label (`TriStateCheckbox`).
+#[allow(clippy::too_many_arguments)]
+#[track_caller]
+pub fn bare_tri_state_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+                                         state: ToggleableState, enabled: bool, on_click: fn(&mut S)) -> El {
+    checkbox_impl(s, t, icons, scale, key, label, false, state, enabled, on_click)
 }
 
 /// A Jewel radio button: the `radio*.svg` icon in its cell, then the label.
@@ -138,6 +221,15 @@ mod tests {
             assert_eq!(read(cb, false, st(true, true, true, true)), "checkBoxFocused.svg");
             assert_eq!(read(cb, true, st(true, true, false, false)), "checkBoxSelectedFocused.svg");
             assert_eq!(read(cb, true, st(false, false, false, false)), "checkBoxSelectedDisabled.svg");
+            let tri = |state, s: ComponentState| {
+                let p = pick(&icons, &h, cb, &checkbox_suffixes(state, s), 24.0, 2.0);
+                h.path(&p).rsplit('/').next().unwrap().to_string()
+            };
+            assert_eq!(tri(ToggleableState::Indeterminate, st(true, false, false, false)), "checkBoxIndeterminateSelected.svg");
+            assert_eq!(tri(ToggleableState::Indeterminate, st(true, true, false, true)), "checkBoxIndeterminateSelectedFocused.svg");
+            assert_eq!(tri(ToggleableState::Indeterminate, st(false, false, false, false)), "checkBoxIndeterminateSelectedDisabled.svg");
+            assert_eq!(tri(ToggleableState::On, st(true, true, false, false)), "checkBoxSelectedFocused.svg");
+            assert_eq!(tri(ToggleableState::Off, st(true, false, false, false)), "checkBox.svg");
             let r = t.radio_button.icons.radio_button.new_ui_path;
             assert_eq!(read(r, true, st(true, true, true, false)), "radioSelectedFocused.svg");
             assert_eq!(read(r, false, st(false, false, false, false)), "radioDisabled.svg");
@@ -175,5 +267,49 @@ mod tests {
         ]);
         let light = label_colors(false);
         assert!(light.iter().all(|(_, c)| c == "#A8ADBDFF"), "{light:?}");
+    }
+
+    /// Two checkboxes that count their activations.
+    #[derive(Default)]
+    struct Two { ix: Ix, icons: Option<Icons>, a: u32, b: u32 }
+    impl HasIx for Two {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+    fn two(s: &Two, _: &mut Cx<Two>) -> El {
+        let t = Theme::light();
+        let i = s.icons.as_ref().unwrap();
+        col().child(checkbox(s, &t, i, 1.0, "a", "A", s.a % 2 == 1, true, |s| s.a += 1))
+            .child(checkbox(s, &t, i, 1.0, "b", "B", s.b % 2 == 1, true, |s| s.b += 1))
+    }
+    fn key(name: &str) -> rune::KeyEvent {
+        let key = match name { "Tab" => rune::Key::Tab, "Enter" => rune::Key::Enter, _ => rune::Key::Text(" ".into()) };
+        rune::KeyEvent { key, mods: rune::Mods::default() }
+    }
+
+    #[test]
+    fn space_and_enter_press_on_the_way_down_and_activate_once_on_release() {
+        let state = Two { icons: Some(Icons::new(Arc::new(|| {})).blocking()), ..Two::default() };
+        let mut rt = Runtime::new(state, two, (240.0, 112.0), Env::new(false, 1.0));
+        rt.frame(0.0);
+        let step = |rt: &mut Runtime<Two>, f: &dyn Fn(&mut Runtime<Two>)| { f(rt); rt.frame(1.0 / 60.0); };
+        step(&mut rt, &|rt| rt.key(key("Tab")));
+        for name in ["Space", "Enter"] {
+            let before = rt.state.a;
+            step(&mut rt, &|rt| rt.key(key(name)));
+            assert_eq!((rt.state.a, rt.state.ix.pressed), (before, Some("a")), "{name} down presses and does not activate");
+            for _ in 0..3 { step(&mut rt, &|rt| rt.repeat_key(key(name))); }
+            assert_eq!(rt.state.a, before, "{name} repeats do nothing");
+            step(&mut rt, &|rt| { rt.key_up(key(name)); });
+            assert_eq!((rt.state.a, rt.state.ix.pressed), (before + 1, None), "{name} release activates once");
+        }
+        // Focus moves on while Space is down: neither checkbox activates.
+        let (a, b) = (rt.state.a, rt.state.b);
+        step(&mut rt, &|rt| rt.key(key("Space")));
+        step(&mut rt, &|rt| rt.key(key("Tab")));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.ix.pressed, None, "moving focus on ends the press: nothing shows pressed");
+        step(&mut rt, &|rt| { rt.key_up(key("Space")); });
+        assert_eq!((rt.state.a, rt.state.b, rt.state.ix.pressed), (a, b, None), "the release ends the press without activating");
     }
 }

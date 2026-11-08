@@ -142,6 +142,12 @@ pub fn interactive<S: HasIx>(el: El, key: &'static str, enabled: bool) -> El {
             tx.instant();
             let ix = s.ix_mut();
             if focused { ix.focused = Some(key) } else if ix.focused == Some(key) { ix.focused = None }
+            // Losing focus ends a press this element holds, as Compose cancels a key press when
+            // focus moves on: a control does not stay pressed after Tab while Space is down.
+            if !focused {
+                if ix.pressed == Some(key) { ix.pressed = None }
+                if ix.press_left == Some(key) { ix.press_left = None }
+            }
         })
 }
 

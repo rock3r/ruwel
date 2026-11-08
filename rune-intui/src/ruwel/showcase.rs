@@ -6,8 +6,8 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use super::{BASELINE_SHIM, ButtonKind, HasIx, Icons, Ix, Theme, TitleBarScope, button, checkbox, interactive, link, memo_pure, radio,
-            text_field, title_bar as ruwel_title_bar, track_window_activation, view_pass};
+use super::{BASELINE_SHIM, ButtonKind, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, button, checkbox, interactive, link,
+            memo_pure, radio, text_field, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
 use rune::{App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
 pub mod icons;
@@ -25,7 +25,8 @@ struct App {
     mode: Mode,
     section: usize,
     clicks: u32,
-    checks: [bool; 2],
+    /// The two options under "Select all", then the checkbox without a label.
+    checks: [bool; 3],
     choice: usize,
     link_clicks: u32,
     name: TextEdit,
@@ -36,7 +37,7 @@ struct App {
 
 impl Default for App {
     fn default() -> Self {
-        App { ix: Ix::default(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false], choice: 0, link_clicks: 0,
+        App { ix: Ix::default(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, link_clicks: 0,
               name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), deferred: icons::slow_icon() }
     }
 }
@@ -48,6 +49,11 @@ impl HasIx for App {
 
 fn name_edit(s: &mut App) -> &mut TextEdit { &mut s.name }
 fn locked_edit(s: &mut App) -> &mut TextEdit { &mut s.locked }
+
+/// The state of "Select all": on when both options are, off when neither is, else indeterminate.
+fn all_state(checks: &[bool; 3]) -> ToggleableState {
+    match (checks[0], checks[1]) { (true, true) => ToggleableState::On, (false, false) => ToggleableState::Off, _ => ToggleableState::Indeterminate }
+}
 
 fn times(what: &str, n: u32) -> String { format!("{what} {n} {}", if n == 1 { "time" } else { "times" }) }
 
@@ -71,10 +77,18 @@ fn demo(s: &App, t: &Theme, scale: f32) -> El {
             .child(caption(t, if s.ix.window_active { "Window active".into() }
                 else { "Window inactive: only the title bar changes colour".into() })),
         1 => body
-            .child(checkbox(s, t, icons, scale, "cb_updates", "Check for updates", s.checks[0], true, |s| s.checks[0] = !s.checks[0]))
-            .child(checkbox(s, t, icons, scale, "cb_beta", "Include beta versions", s.checks[1], true, |s| s.checks[1] = !s.checks[1]))
+            // A three-state checkbox over two options: indeterminate when only one is on, and a
+            // click turns both on, or both off when both already are.
+            .child(tri_state_checkbox(s, t, icons, scale, "cb_all", "Select all", all_state(&s.checks), true,
+                |s| { let on = !(s.checks[0] && s.checks[1]); s.checks[0] = on; s.checks[1] = on; }))
+            .child(row().pl(24.0).child(checkbox(s, t, icons, scale, "cb_updates", "Check for updates", s.checks[0], true, |s| s.checks[0] = !s.checks[0])))
+            .child(row().pl(24.0).child(checkbox(s, t, icons, scale, "cb_beta", "Include beta versions", s.checks[1], true, |s| s.checks[1] = !s.checks[1])))
             .child(checkbox(s, t, icons, scale, "cb_on_off", "Disabled, checked", true, false, |_| {}))
-            .child(checkbox(s, t, icons, scale, "cb_off_off", "Disabled, unchecked", false, false, |_| {})),
+            .child(checkbox(s, t, icons, scale, "cb_off_off", "Disabled, unchecked", false, false, |_| {}))
+            .child(tri_state_checkbox(s, t, icons, scale, "cb_mixed_off", "Disabled, some selected", ToggleableState::Indeterminate, false, |_| {}))
+            .child(row().gap(8.0).center_y()
+                .child(bare_checkbox(s, t, icons, scale, "cb_bare", "A checkbox without a label", s.checks[2], true, |s| s.checks[2] = !s.checks[2]))
+                .child(caption(t, "A checkbox without a label (Checkbox)".into()))),
         2 => body
             .child(radio(s, t, icons, scale, "r_small", "Small", s.choice == 0, true, |s| s.choice = 0))
             .child(radio(s, t, icons, scale, "r_medium", "Medium", s.choice == 1, true, |s| s.choice = 1))

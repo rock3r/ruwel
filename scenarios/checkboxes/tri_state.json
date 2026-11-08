@@ -1,0 +1,18 @@
+{
+  "name": "tri_state",
+  "doc": "The three-state checkboxes and the checkboxes without labels. Clicks step the three-state checkbox through on, off and indeterminate; Space presses the focused checkbox without a label; a disabled indeterminate checkbox ignores clicks. Steps with `snap` are captured as images on both sides and compared.",
+  "steps": [
+    { "op": "move", "key": "cb_tri", "snap": "real_cb_tri_hover" },
+    { "op": "down", "key": "cb_tri", "snap": "real_cb_tri_down" },
+    { "op": "up", "key": "cb_tri", "snap": "real_cb_tri_on" },
+    { "op": "click", "key": "cb_tri" },
+    { "op": "click", "key": "cb_tri", "snap": "real_cb_tri_indeterminate" },
+    { "op": "click", "key": "cb_tri_disabled" },
+    { "op": "click", "key": "dark_cb_tri", "snap": "real_dark_cb_tri_on" },
+    { "op": "click", "key": "cb_bare" },
+    { "op": "key", "name": "Space" },
+    { "op": "key", "name": "Tab" },
+    { "op": "key", "name": "Space", "snap": "real_cb_bare_tri_on" },
+    { "op": "click", "key": "dark_cb_bare_tri" }
+  ]
+}
