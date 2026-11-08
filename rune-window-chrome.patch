@@ -74,7 +74,7 @@ index 90a7cfc7..76860aac 100644
          scale: 1.0,
          time_scale: 1.0,
 diff --git a/crates/rune/src/el/layout.rs b/crates/rune/src/el/layout.rs
-index 8d02e802..4c0654ca 100644
+index 0329263a..c66adccb 100644
 --- a/crates/rune/src/el/layout.rs
 +++ b/crates/rune/src/el/layout.rs
 @@ -279,6 +279,14 @@ impl El {
@@ -262,10 +262,10 @@ index 4833233f..abb43558 100644
              system_scroll_bars: this.system_scroll_bars,
              system_reduced_motion: this.system_reduced_motion,
 diff --git a/crates/rune/src/runtime/commit/memo_reuse.rs b/crates/rune/src/runtime/commit/memo_reuse.rs
-index e43f5db0..28e84483 100644
+index 8a8c4144..d19d7a89 100644
 --- a/crates/rune/src/runtime/commit/memo_reuse.rs
 +++ b/crates/rune/src/runtime/commit/memo_reuse.rs
-@@ -405,6 +405,7 @@ pub(super) fn same_root_el(el: &El, built: &crate::memo::Built) -> bool {
+@@ -403,6 +403,7 @@ pub(super) fn same_root_el(el: &El, built: &crate::memo::Built) -> bool {
          glide,
          input,
          window_drag,
@@ -273,7 +273,7 @@ index e43f5db0..28e84483 100644
          ime_cursor,
          scale,
          time_scale,
-@@ -458,6 +459,7 @@ pub(super) fn same_root_el(el: &El, built: &crate::memo::Built) -> bool {
+@@ -456,6 +457,7 @@ pub(super) fn same_root_el(el: &El, built: &crate::memo::Built) -> bool {
          && el.input.is_none()
          && input.is_none()
          && el.window_drag == *window_drag
@@ -329,10 +329,10 @@ index 79ad3e28..8557da22 100644
          if !tx.open_urls.is_empty() { self.open_urls(std::mem::take(&mut tx.open_urls)); }
          if std::mem::take(&mut tx.clear_secret) {
 diff --git a/crates/rune/src/runtime/input/action.rs b/crates/rune/src/runtime/input/action.rs
-index d6313ea5..b39a7b5c 100644
+index 655abf6f..3bbb5ace 100644
 --- a/crates/rune/src/runtime/input/action.rs
 +++ b/crates/rune/src/runtime/input/action.rs
-@@ -197,6 +197,7 @@ pub(super) fn merge(tx: &mut Tx, one: Tx) {
+@@ -194,6 +194,7 @@ pub(super) fn merge(tx: &mut Tx, one: Tx) {
      if one.copy.is_some() { tx.copy = one.copy; }
      tx.shell = tx.shell.max(one.shell);
      tx.minimize |= one.minimize;
@@ -398,19 +398,21 @@ index 11076398..df2cd510 100644
          self.secondary_link_down(i, x, y);
      }
 diff --git a/crates/rune/src/runtime/system_settings.rs b/crates/rune/src/runtime/system_settings.rs
-index ba3cd72a..1ae8fa5a 100644
+index ba3cd72a..d942fd61 100644
 --- a/crates/rune/src/runtime/system_settings.rs
 +++ b/crates/rune/src/runtime/system_settings.rs
-@@ -28,6 +28,15 @@ impl<S: 'static> Runtime<S> {
+@@ -28,6 +28,17 @@ impl<S: 'static> Runtime<S> {
          }
      }
  
 +    /// What [`Cx::window_maximized`] reports. Native Windows and Linux windows set it on every
-+    /// resize; a change re-runs the view.
++    /// resize; a change re-runs the view. The new layout lands at once, as a native frame's
++    /// does: a view that re-runs in the same commit as a resize would otherwise spring from the
++    /// old size to the new one.
 +    pub fn set_window_maximized(&mut self, maximized: bool) {
 +        if maximized != self.window_maximized {
 +            self.window_maximized = maximized;
-+            self.dirty = true;
++            self.settle_all();
 +        }
 +    }
 +
@@ -418,10 +420,10 @@ index ba3cd72a..1ae8fa5a 100644
      /// every resize, full screen included; a change re-runs the view.
      pub fn set_titlebar_inset(&mut self, points: f32) {
 diff --git a/crates/rune/src/runtime/tests/pointer_hit.rs b/crates/rune/src/runtime/tests/pointer_hit.rs
-index 967e8d26..563e18f9 100644
+index 967e8d26..852258fc 100644
 --- a/crates/rune/src/runtime/tests/pointer_hit.rs
 +++ b/crates/rune/src/runtime/tests/pointer_hit.rs
-@@ -355,6 +355,70 @@ fn presses_on_a_window_drag_region_move_the_window_but_not_its_buttons() {
+@@ -355,6 +355,92 @@ fn presses_on_a_window_drag_region_move_the_window_but_not_its_buttons() {
      assert_eq!(rt.state.pressed, 1, "the button inside the title bar still presses");
  }
  
@@ -487,6 +489,28 @@ index 967e8d26..563e18f9 100644
 +    rt.set_window_maximized(true);
 +    rt.frame(2.0 / 120.0);
 +    assert!(rt.presented("restore").is_some(), "the view re-runs when the window maximizes");
++}
++
++#[test]
++fn a_maximize_lands_its_layout_with_the_resize_as_a_native_frame_does() {
++    // The maximized state re-runs the view in the same commit as the resize. Without settling,
++    // every element that stays would spring from the old layout to the new one for most of a
++    // second.
++    fn view(_: &(), cx: &mut Cx<()>) -> El {
++        let label = if cx.window_maximized() { "Restore" } else { "Maximize" };
++        crate::el::row().child(crate::el::spacer()).child(el().key("ctl_max").label(label).size(40.0, 40.0))
++    }
++    let mut rt = Runtime::new((), view, (200.0, 200.0), Env::new(true, 1.0));
++    rt.frame(0.0);
++    assert_eq!(rt.presented("ctl_max").unwrap().0[0], 160.0);
++    rt.set_viewport((600.0, 400.0), 1.0);
++    rt.set_window_maximized(true);
++    rt.frame(1.0 / 120.0);
++    assert_eq!(rt.presented("ctl_max").unwrap().0[0], 560.0, "the button is at the new right edge in the first frame");
++    rt.set_viewport((200.0, 200.0), 1.0);
++    rt.set_window_maximized(false);
++    rt.frame(2.0 / 120.0);
++    assert_eq!(rt.presented("ctl_max").unwrap().0[0], 160.0, "and back at once on restore");
 +}
 +
  #[test]
@@ -560,10 +584,28 @@ index 5fe49010..3060787b 100644
  static APP_ID: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
  
 diff --git a/crates/rune/src/window.rs b/crates/rune/src/window.rs
-index c942850c..b6c0769f 100644
+index c942850c..3125f19d 100644
 --- a/crates/rune/src/window.rs
 +++ b/crates/rune/src/window.rs
-@@ -691,6 +691,20 @@ fn place_chrome(window: &Window, chrome: Chrome) -> f32 {
+@@ -371,6 +371,9 @@ struct Host<S: 'static> {
+     comp: Option<Box<dyn Compositor<S>>>,
+     #[cfg_attr(target_os = "macos", allow(dead_code))]
+     wayland: bool,
++    /// Until when the loop wakes every frame after an X11 maximize, restore or minimize
++    /// request (`shell_requests::WM_ANSWER`).
++    state_wait: Option<Instant>,
+     /// The window's frame moving to where a handler asked (`Tx::resize_window`), top-down
+     /// screen points on the host's frame clock. macOS only; elsewhere frames change at once.
+     frame_anim: Option<crate::window::frame::FrameAnim>,
+@@ -510,6 +513,7 @@ impl<S: 'static> Host<S> {
+             ime_allowed: false,
+             comp,
+             wayland,
++            state_wait: None,
+             frame_anim: None,
+             frame_origin: None,
+             frame_jump: None,
+@@ -691,6 +695,20 @@ fn place_chrome(window: &Window, chrome: Chrome) -> f32 {
      }
  }
  
@@ -584,6 +626,26 @@ index c942850c..b6c0769f 100644
  fn titlebar_double_click(window: &Window) {
      #[cfg(target_os = "macos")]
      mac::titlebar_double_click(window);
+diff --git a/crates/rune/src/window/any_host.rs b/crates/rune/src/window/any_host.rs
+index 295da0eb..c2fe0a46 100644
+--- a/crates/rune/src/window/any_host.rs
++++ b/crates/rune/src/window/any_host.rs
+@@ -86,6 +86,7 @@ impl<S: 'static> AnyHost for Host<S> {
+                 w.window.request_redraw();
+             }
+         }
++        if self.state_wait.is_some_and(|until| until <= Instant::now()) { self.state_wait = None; }
+         let launcher = self.launcher();
+         if let Some(w) = &mut self.win && w.retry.is_some_and(|retry| retry <= Instant::now()) {
+             w.retry = None;
+@@ -146,6 +147,7 @@ impl<S: 'static> AnyHost for Host<S> {
+             .chain(win.and_then(|w| w.first_frame.ready_deadline()))
+             .chain(win.and_then(Win::cloak_deadline))
+             .chain(win.and_then(|w| w.retry))
++            .chain(self.state_wait.map(|until| (Instant::now() + TIMER_FRAME).min(until)))
+             .chain(win.filter(|w| !w.visible).and_then(|w| w.hidden_pace.deadline()))
+             .chain(self.files.pointer.as_ref().filter(|_| win.is_some_and(|w| w.visible)).map(|_| Instant::now() + DROP_SAMPLE))
+             .chain(win.filter(|w| w.visible).and_then(|w| w.cursor.reassert_at(Instant::now())))
 diff --git a/crates/rune/src/window/events.rs b/crates/rune/src/window/events.rs
 index 7487961a..760e4379 100644
 --- a/crates/rune/src/window/events.rs
@@ -646,10 +708,25 @@ index b3b884b0..6d111afe 100644
      }
  
 diff --git a/crates/rune/src/window/shell_requests.rs b/crates/rune/src/window/shell_requests.rs
-index 59e8f5c3..01035c73 100644
+index 59e8f5c3..55df41fa 100644
 --- a/crates/rune/src/window/shell_requests.rs
 +++ b/crates/rune/src/window/shell_requests.rs
-@@ -16,8 +16,9 @@ impl<S: 'static> Host<S> {
+@@ -2,6 +2,14 @@
+ //! minimizing it and showing the title they set.
+ use super::*;
+ 
++/// How long the loop keeps waking after the app asks an X11 window manager to maximize,
++/// restore or minimize its window. Mesa's Vulkan swapchain thread waits for present events on
++/// the app's own X connection. When the window manager's answer (a `ConfigureNotify`, a
++/// `_NET_WM_STATE` change) arrives during that wait, the thread reads it into xcb's queue, the
++/// socket never turns readable, and winit's loop sleeps on it until some other input arrives.
++/// A timed wake lets winit find the queued event (it checks `XPending` before each wait).
++pub(super) const WM_ANSWER: Duration = Duration::from_secs(1);
++
+ fn minimize_ignored(what: &str) {
+     if cfg!(debug_assertions) { eprintln!("rune: minimize ignored: {what} can't minimize"); }
+ }
+@@ -16,13 +24,30 @@ impl<S: 'static> Host<S> {
          let Some(w) = self.win.as_mut().filter(|w| w.visible) else { return minimize_ignored("a hidden window") };
          #[cfg(target_os = "macos")]
          if w.native.panel.is_some() || launcher { return minimize_ignored("a panel"); }
@@ -661,17 +738,24 @@ index 59e8f5c3..01035c73 100644
              return minimize_ignored("a window without a minimize button");
          }
          #[cfg(target_os = "macos")]
-@@ -25,6 +26,13 @@ impl<S: 'static> Host<S> {
+         { w.native.prime = 0; }
          w.window.set_minimized(true);
-     }
- 
++        self.await_wm_answer();
++    }
++
 +    /// `Tx::toggle_maximize`: maximize or restore a shown Windows or Linux window.
 +    pub(super) fn toggle_maximize(&mut self) {
 +        let Some(w) = self.win.as_ref().filter(|w| w.visible) else { return };
 +        if cfg!(target_os = "macos") || !w.window.is_resizable() { return; }
 +        w.window.set_maximized(!w.window.is_maximized());
++        self.await_wm_answer();
 +    }
 +
++    /// X11 only: wake every frame for `WM_ANSWER`, so the window manager's answer is read.
++    fn await_wm_answer(&mut self) {
++        if cfg!(all(unix, not(target_os = "macos"))) && !self.wayland {
++            self.state_wait = Some(Instant::now() + WM_ANSWER);
++        }
+     }
+ 
      /// `Tx::set_title`: shows a title set since the window last showed one, hidden or covered
-     /// as it may be. A window created later opens with the current title (`try_create`).
-     pub(super) fn show_title(&mut self) {
