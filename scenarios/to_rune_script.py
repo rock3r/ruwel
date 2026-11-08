@@ -49,7 +49,8 @@ def convert(sc):
         elif op == "down": ev += [{"t": t, "type": "move", **where}, {"t": t + 0.01, "type": "down", **where}]
         elif op == "up": ev += [{"t": t, "type": "move", **where}, {"t": t + 0.01, "type": "up", **where}]
         elif op == "click": ev.append({"t": t, "type": "tap", **where})
-        elif op == "key": ev.append({"t": t, "type": "key", "name": KEYS[st["name"]]})
+        # A tap goes down and comes up, as Compose's `pressKey` does.
+        elif op == "key": ev += [{"t": t, "type": "key", "name": KEYS[st["name"]]}, {"t": round(t + 0.01, 3), "type": "key-up", "name": KEYS[st["name"]]}]
         elif op == "key_down": ev.append({"t": t, "type": "key", "name": KEYS[st["name"]]})
         elif op == "key_repeat":
             ev += [{"t": round(t + 0.01 * j, 3), "type": "key", "name": KEYS[st["name"]], "repeat": True} for j in range(st["count"])]

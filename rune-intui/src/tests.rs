@@ -100,7 +100,10 @@ pub fn run<S: Spec>(sc: &Value) -> Vec<Value> {
             "up" => { let (x, y) = point(&rt, step); rt.pointer_move(x, y); rt.pointer_up(x, y); }
             "click" => { let (x, y) = point(&rt, step); rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); }
             // A tap, and the held-key steps (#116): down, `count` auto-repeats, up.
-            "key" | "key_down" => rt.key(scenario_key(step)),
+            // A tap goes down and comes up, as Compose's `pressKey` does; a control that activates
+            // on release needs the release.
+            "key" => { rt.key(scenario_key(step)); rt.key_up(scenario_key(step)); }
+            "key_down" => rt.key(scenario_key(step)),
             "key_repeat" => for _ in 0..step["count"].as_u64().unwrap() { rt.repeat_key(scenario_key(step)) },
             "key_up" => { rt.key_up(scenario_key(step)); }
             // Another window takes focus ("inactive") or gives it back ("active").
@@ -191,4 +194,31 @@ fn invalid_held_key_steps_are_refused_with_a_clear_error() {
         .contains("only key held"));
     let ok: Vec<Value> = serde_json::from_str(&format!("[{},{},{}]", k("key_down", "Space"), r("Space", 3), k("key_up", "Space"))).unwrap();
     check_held_keys(&ok);
+}
+
+/// A control that activates when its key comes up, as a checkbox does in Jewel.
+#[derive(Default)]
+struct OnRelease { ix: ruwel::Ix, activations: u32 }
+impl ruwel::HasIx for OnRelease {
+    fn ix(&self) -> &ruwel::Ix { &self.ix }
+    fn ix_mut(&mut self) -> &mut ruwel::Ix { &mut self.ix }
+}
+impl Spec for OnRelease {
+    const NAME: &'static str = "on_release_test";
+    const SCENES: &'static [fixtures::Scene<Self>] = &[("normal", |_| {})];
+    fn view(_: &Self, _: &mut rune::Cx<Self>) -> rune::El {
+        rune::col().child(rune::el().key("c").size(40.0, 20.0).focusable(true)
+            .on_key_up(|s: &mut OnRelease, k, _| { if k.key == Key::Text(" ".into()) { s.activations += 1; true } else { false } }))
+    }
+    fn observe(&self, into: &mut Map<String, Value>) { into.insert("activations".into(), self.activations.into()); }
+}
+
+/// A `key` step is a tap, as Compose's `pressKey`: the key goes down and comes up, so a control
+/// that activates on release activates once.
+#[test]
+fn a_key_tap_goes_down_and_comes_up() {
+    let sc = json!({ "steps": [{ "op": "key", "name": "Tab" }, { "op": "key", "name": "Space" }] });
+    let obs = run::<OnRelease>(&sc);
+    assert_eq!(obs.last().unwrap()["focused"], json!("c"));
+    assert_eq!(obs.last().unwrap()["activations"], json!(1));
 }

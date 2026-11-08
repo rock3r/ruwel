@@ -14,8 +14,8 @@ class HeldKeys(unittest.TestCase):
         self.assertEqual(keys(convert(sc)["events"]),
                          [("key", " ", False)] + [("key", " ", True)] * 3 + [("key-up", " ", False)])
 
-    def test_a_tap_is_unchanged(self):
-        self.assertEqual(keys(convert({"steps": [{"op": "key", "name": "Enter"}]})["events"]), [("key", "Enter", False)])
+    def test_a_tap_goes_down_and_comes_up(self):
+        self.assertEqual(keys(convert({"steps": [{"op": "key", "name": "Enter"}]})["events"]), [("key", "Enter", False), ("key-up", "Enter", False)])
 
     def test_a_long_repeat_finishes_before_its_snap_and_the_next_step(self):
         sc = {"steps": [{"op": "key_down", "name": "Space"},
@@ -32,7 +32,7 @@ class HeldKeys(unittest.TestCase):
 
     def test_ordinary_steps_stay_0_4_s_apart(self):
         ev = convert({"steps": [{"op": "key", "name": "Tab"}, {"op": "key", "name": "Space", "snap": "s"}, {"op": "key", "name": "Tab"}]})["events"]
-        self.assertEqual([e["t"] for e in ev], [0.4, 0.8, 1.1, 1.2])
+        self.assertEqual([e["t"] for e in ev if e["type"] != "key-up"], [0.4, 0.8, 1.1, 1.2])
 
     def test_invalid_steps_are_refused_with_a_clear_error(self):
         def refused(steps):
