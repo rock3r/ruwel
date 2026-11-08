@@ -15,6 +15,8 @@ def convert(sc):
         elif op == "up": ev += [{"t": t, "type": "move", **where}, {"t": t + 0.01, "type": "up", **where}]
         elif op == "click": ev.append({"t": t, "type": "tap", **where})
         elif op == "key": ev.append({"t": t, "type": "key", "name": KEYS[st["name"]]})
+        # Another window takes focus ("inactive") or gives it back ("active").
+        elif op == "window": ev.append({"t": t, "focus": {"active": True, "inactive": False}[st["state"]]})
         else: raise SystemExit(f"unknown op {op}")
         if "snap" in st: ev.append({"t": round(t + 0.3, 3), "type": "mark", "name": st["snap"]})
     return {"events": ev}

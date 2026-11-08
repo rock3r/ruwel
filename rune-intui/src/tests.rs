@@ -30,8 +30,19 @@ fn observe<S: Spec>(rt: &Runtime<S>) -> Value {
     let ix = rt.state.ix();
     o.insert("focused".into(), json!(rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key)));
     o.insert("pressed".into(), json!(ix.pressed));
-    o.insert("hovered".into(), json!(ix.hovered));
+    // Hover as the component draws it: a press that has left its element does not hover it.
+    o.insert("hovered".into(), json!(ix.hovered.filter(|k| ix.press_left != Some(*k))));
+    o.insert("window_active".into(), json!(ix.window_active));
     Value::Object(o)
+}
+
+/// The window activation that a `{"op": "window", "state": ...}` step asks for.
+pub fn window_active(step: &Value) -> bool {
+    match step["state"].as_str() {
+        Some("active") => true,
+        Some("inactive") => false,
+        s => panic!("a window step needs \"state\": \"active\" or \"inactive\", not {s:?}"),
+    }
 }
 
 pub fn run<S: Spec>(sc: &Value) -> Vec<Value> {
@@ -48,6 +59,8 @@ pub fn run<S: Spec>(sc: &Value) -> Vec<Value> {
                     "Tab" => Key::Tab, "Space" => Key::Text(" ".into()), "Enter" => Key::Enter, n => panic!("key {n}") };
                 rt.key(KeyEvent { key, mods: Mods::default() });
             }
+            // Another window takes focus ("inactive") or gives it back ("active").
+            "window" => rt.window_focus(window_active(step)),
             op => panic!("unknown op {op}"),
         }
         settle(&mut rt);

@@ -365,6 +365,48 @@
       },
       "reason": "class.svg stroked in green is drawn at the same pixels and in the same colours as Jewel, and its fill is transparent on both sides; the difference is edge antialiasing (resvg against Skia) on the ring and the C, where green meets the light panel. 1.0198 headless and on screen; the dark cell is 0.44 (docs/icons.md, How icon rendering is tested).",
       "owner": "#29"
+    },
+    {
+      "id": "inactive-window-ends-hover-observed",
+      "check": "behaviour",
+      "target": {
+        "scenario": "inactive_window",
+        "step": 2,
+        "field": "hovered"
+      },
+      "allow": {
+        "rune": null
+      },
+      "reason": "Rune ends hover when its window loses focus (Runtime::window_focus calls cancel_pointer, which makes the pointer leave). Compose treats the loss as temporary and keeps hover, so Jewel still draws OK hovered in the inactive window. Ruwel cannot keep it: Rune reports the hover exit before the window focus change, the same way it reports a pointer that leaves the window (docs/STATE.md).",
+      "owner": "#59"
+    },
+    {
+      "id": "inactive-window-ends-hover-chrome",
+      "check": "pixels",
+      "target": {
+        "component": "ok",
+        "scene": "inactive_ok_focused_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.615
+      },
+      "reason": "Rune ends hover when its window loses focus (Runtime::window_focus calls cancel_pointer, which makes the pointer leave). Compose treats the loss as temporary and keeps hover, so Jewel still draws OK hovered in the inactive window. Ruwel cannot keep it: Rune reports the hover exit before the window focus change, the same way it reports a pointer that leaves the window (docs/STATE.md). Measured on screen at 2x: 0.6126.",
+      "owner": "#59"
+    },
+    {
+      "id": "inactive-window-ends-hover-text",
+      "check": "pixels",
+      "target": {
+        "component": "ok",
+        "scene": "inactive_ok_focused_hovered",
+        "field": "text_mean_delta"
+      },
+      "allow": {
+        "max": 25.85
+      },
+      "reason": "Rune ends hover when its window loses focus (Runtime::window_focus calls cancel_pointer, which makes the pointer leave). Compose treats the loss as temporary and keeps hover, so Jewel still draws OK hovered in the inactive window. Ruwel cannot keep it: Rune reports the hover exit before the window focus change, the same way it reports a pointer that leaves the window (docs/STATE.md). Measured on screen at 2x: 25.812.",
+      "owner": "#59"
     }
   ],
   "shims": [

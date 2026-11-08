@@ -93,9 +93,32 @@ registry! {
 ## 3. Scenarios
 
 Add `scenarios/<name>/*.json`. Each file has a `name`, a `doc` and `steps`. A step is one of
-`move`, `down`, `up`, `click` (each at a `key` or at a point `at: [x, y]`) and `key` (`Tab`,
-`Space`, `Enter`). A step with `"snap": "<frame>"` is also captured as an image on both sides and
-compared. See `scenarios/buttons/press_and_hover.json`.
+`move`, `down`, `up`, `click` (each at a `key` or at a point `at: [x, y]`), `key` (`Tab`,
+`Space`, `Enter`) and `window` (`"state": "inactive"` or `"active"`). A step with
+`"snap": "<frame>"` is also captured as an image on both sides and compared. See
+`scenarios/buttons/press_and_hover.json`, and `scenarios/buttons/inactive_window.json` for
+`window` steps.
+
+A `window` step makes the window inactive, as when another window takes focus, or active again:
+
+| Runner | Inactive | Active |
+| --- | --- | --- |
+| Headless Jewel oracle | `LocalWindowInfo.isWindowFocused` is false | It is true again |
+| On-screen Jewel oracle | A separate helper app (`ring/FocusHelper.kt`) comes to the front | The helper quits, and the oracle window comes to the front again |
+| Rune | `Runtime::window_focus(false)`, or `{"focus": false}` in a script | `window_focus(true)` |
+
+On screen, a scenario with a `window` step first makes the oracle window active, which brings the
+oracle to the front. Before each capture the oracle checks that the window is as active as the
+last `window` step left it.
+
+The helper must be another app. AWT reports a focus move to another window of the same app as a
+permanent focus loss, and Compose then clears its focus. When the whole app goes to the back, AWT
+reports a temporary loss, and Compose keeps its focus, as when a person switches to another app.
+For the same reason, the oracle never calls `requestFocus()` on its window: that moves the AWT focus
+away from Compose's canvas, which is also a permanent loss.
+
+After every step both runners also observe `window_active` and, for fixtures that track their
+controls, `hovered`: the enabled control under the pointer that Jewel shows hovered.
 
 Both runners check the layout: a directory in `scenarios/` with no fixture of that name, or a
 scenario file directly in `scenarios/`, is an error.

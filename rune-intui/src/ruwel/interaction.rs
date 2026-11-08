@@ -117,14 +117,17 @@ pub fn track_window_activation<S: HasIx>(root: El) -> El {
 }
 
 /// Wires hover, press (pointer down inside; leaving cancels) and focus into `Ix` for `key`.
+///
+/// A disabled element gets none of them. In Jewel a disabled control's `hoverable` is off, so it
+/// is never hovered (the scenarios observe `hovered` on both sides).
 pub fn interactive<S: HasIx>(el: El, key: &'static str, enabled: bool) -> El {
-    let el = el.on_hover_change(move |s: &mut S, inside, tx| {
-        tx.instant();
-        let ix = s.ix_mut();
-        if inside { ix.hovered = Some(key) } else if ix.hovered == Some(key) { ix.hovered = None }
-    });
     if !enabled { return el; }
-    el.on_drag(move |s: &mut S, d, tx| {
+    el.on_hover_change(move |s: &mut S, inside, tx| {
+            tx.instant();
+            let ix = s.ix_mut();
+            if inside { ix.hovered = Some(key) } else if ix.hovered == Some(key) { ix.hovered = None }
+        })
+        .on_drag(move |s: &mut S, d, tx| {
             tx.instant();
             let inside = d.x >= 0.0 && d.y >= 0.0 && d.x <= d.w && d.y <= d.h;
             let ix = s.ix_mut();

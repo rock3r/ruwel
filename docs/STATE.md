@@ -82,12 +82,32 @@ The spike components do not change. Every spike style passes its normal colour a
 their `Active` bit. Ruwel still feeds window activation into `ComponentState::active`, so a future
 component whose style has a different active colour gets it without new wiring.
 
+### Buttons in an inactive window
+
+An inactive window draws the buttons as an active window does. A focused button keeps its focus
+ring. The one difference from Jewel is hover: Ruwel ends it when the window loses focus.
+
+| What | Jewel | Ruwel | How it was checked |
+| --- | --- | --- | --- |
+| Button colours | Unchanged | Unchanged | Source: every button style passes its normal colour as the `active` value. Parity scenario `scenarios/buttons/inactive_window.json`. |
+| Focus and focus ring | Kept | Kept | Source: Compose's `ComposeSceneMediator.focusLost` does not release focus when the loss is temporary, and AWT reports the deactivation of the whole app as temporary. On screen at 2x, Jewel's OK stays focused while another app is in front, and after the oracle comes back. Rune keeps element focus in `Runtime::window_focus(false)`. The parity scenario observes `focused` after every step. |
+| Hover on the element under the pointer | Kept | Ended | Source: Compose sends no hover exit on a focus loss. On screen and headless, Jewel's OK stays hovered. Rune's `window_focus(false)` makes the pointer leave the window, so the hover ends. |
+| Hover after the pointer moves | Follows the pointer | Follows the pointer | Parity scenario: the pointer moves to Cancel while the window is inactive. |
+
+Ruwel cannot keep the hover. Rune reports the hover exit before it reports the window focus
+change, in the same way as for a pointer that leaves the window. So Ruwel cannot tell the two apart
+when the exit arrives. The difference is recorded in `parity/allowed_differences.json` as the
+`inactive-window-ends-hover-*` entries (issue #59). A fix needs Rune to keep the pointer, or to
+report the focus change first.
+
+To see it, open the showcase, focus OK with Tab and click another window. The Buttons page then
+says that the window is inactive. `cargo run --bin showcase -- --snap out.png --scene buttons-inactive`
+draws the same page headless.
+
 These things are not covered yet:
 
-- No parity scenario compares an inactive Ruwel window with an inactive Jewel window. That is the
-  second part of issue #20, and it needs oracle and harness changes.
-- Rune ends hover when the window loses focus. Compose keeps focus through a temporary focus loss.
-  Whether Compose also keeps hover in an inactive window is not checked.
+- The title bar's inactive colour has no parity scenario: the buttons fixture has no title bar.
+  The showcase tests check it against Jewel's styling dump.
 - Compose hides a focused text field's caret while the window is inactive. Ruwel does not check
   this yet.
 
@@ -96,7 +116,9 @@ These things are not covered yet:
 | Test | What it checks |
 | --- | --- |
 | `theme::state_table` | Each table row is one state combination with the dump key Jewel picks. The tests compare Ruwel's colour with the dump value, for every theme and every spike component, for both active and inactive windows. One test draws the buttons, link, checkbox and radio button in every forced state and checks the drawn fill and text colour. |
-| `showcase::tests` | The showcase drawn headless: the title bar fill changes to `inactiveBackground` when Rune reports that the window lost focus, and back when it regains focus, in all three themes. |
+| `showcase::tests` | The showcase drawn headless: the title bar fill changes to `inactiveBackground` when Rune reports that the window lost focus, and back when it regains focus, in all three themes. The button fills and OK's focus stay the same in an inactive window. |
+| `fixtures::buttons::tests` | The inactive-window scenario through Rune's `Runtime`: OK keeps focus, hover ends when the window loses focus and follows the pointer afterwards, and `window_active` follows each `window` step. |
+| Parity scenario `buttons/inactive_window` | Tree, behaviour and pixels against Jewel, headless and on screen: focus OK with a click, deactivate, capture, move to Cancel, capture, reactivate, capture. |
 | `interaction::tests` | The two rules over all 32 combinations of enabled, focused, hovered, pressed and active, and how `Ix` reports window activation. |
 
 The table rows are Jewel's `when` blocks written out, not generated from Ruwel's code. A change to

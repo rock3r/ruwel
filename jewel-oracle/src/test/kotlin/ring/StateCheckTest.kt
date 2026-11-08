@@ -16,6 +16,11 @@ import kotlinx.serialization.json.*
 import oracle.SCALE
 import oracle.repoRoot
 import oracle.runComposeTest
+import oracle.WindowFocus
+import oracle.windowActive
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.interaction.HoverInteraction
 import androidx.compose.foundation.interaction.PressInteraction
 
@@ -106,7 +111,8 @@ class StateCheckTest {
             val (steps, sceneFocus) = run
             runComposeTest(fixture) {
                 fixture.reset()
-                setContent { fixture.Content() }
+                var windowFocused by mutableStateOf(true)
+                setContent { WindowFocus(windowFocused) { fixture.Content() } }
                 waitForIdle()
                 val controls = fixture.states.snapshot().keys.associateWith { k ->
                     val b = onNodeWithTag(k).fetchSemanticsNode()
@@ -117,7 +123,10 @@ class StateCheckTest {
                 var held = false
                 for ((i, step) in steps.withIndex()) {
                     val op = step["op"]!!.jsonPrimitive.content
-                    if (op != "key") {
+                    if (op == "window") {
+                        // The pointer stays where it was, as on screen.
+                        windowFocused = windowActive(step)
+                    } else if (op != "key") {
                         pointer = step["key"]?.jsonPrimitive?.content?.let { controls.getValue(it).centre }
                             ?: step["at"]!!.jsonArray.let { it[0].jsonPrimitive.int to it[1].jsonPrimitive.int }
                         val p = Offset(pointer.first * SCALE, pointer.second * SCALE)

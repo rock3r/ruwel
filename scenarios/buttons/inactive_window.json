@@ -1,0 +1,10 @@
+{
+  "name": "inactive_window",
+  "doc": "Buttons in an inactive window (issue #59). A click focuses OK and leaves the pointer on it. Then another window takes focus: Jewel keeps OK's focus ring and its hover, and the buttons keep their colours. The pointer moves to Cancel while the window is inactive, then the window becomes active again.",
+  "steps": [
+    {"op": "click", "key": "ok"},
+    {"op": "window", "state": "inactive", "snap": "inactive_ok_focused_hovered"},
+    {"op": "move", "key": "cancel", "snap": "inactive_cancel_hover_ok_focused"},
+    {"op": "window", "state": "active", "snap": "active_cancel_hover_ok_focused"}
+  ]
+}

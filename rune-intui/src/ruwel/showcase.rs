@@ -60,7 +60,10 @@ fn demo(s: &App, t: &Theme, scale: f32) -> El {
             .child(row().gap(8.0)
                 .child(button(s, t, "ok_off", "OK", ButtonKind::Default, false, |_| {}))
                 .child(button(s, t, "cancel_off", "Cancel", ButtonKind::Outlined, false, |_| {})))
-            .child(caption(t, times("Clicked", s.clicks))),
+            .child(caption(t, times("Clicked", s.clicks)))
+            // Jewel's buttons look the same in an inactive window: only the title bar changes.
+            .child(caption(t, if s.ix.window_active { "Window active".into() }
+                else { "Window inactive: the buttons keep their colours and focus ring".into() })),
         1 => body
             .child(checkbox(s, t, icons, scale, "cb_updates", "Check for updates", s.checks[0], true, |s| s.checks[0] = !s.checks[0]))
             .child(checkbox(s, t, icons, scale, "cb_beta", "Include beta versions", s.checks[1], true, |s| s.checks[1] = !s.checks[1]))
@@ -195,7 +198,10 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
 pub fn run() {
     let spec = AppSpec::<App> {
         scenes: &[
-            ("buttons", |s| s.section = 0), ("checkboxes", |s| s.section = 1), ("radios", |s| s.section = 2),
+            ("buttons", |s| s.section = 0),
+            // A headless run never reports window focus, so this scene sets the inactive state itself.
+            ("buttons-inactive", |s| { s.section = 0; s.ix.window_active = false; s.ix.focused = Some("ok") }),
+            ("checkboxes", |s| s.section = 1), ("radios", |s| s.section = 2),
             ("links", |s| s.section = 3), ("fields", |s| s.section = 4),
             ("buttons-dark", |s| { s.section = 0; s.mode = Mode::Dark }), ("checkboxes-dark", |s| { s.section = 1; s.mode = Mode::Dark }),
             ("radios-dark", |s| { s.section = 2; s.mode = Mode::Dark }), ("links-dark", |s| { s.section = 3; s.mode = Mode::Dark }),
@@ -246,5 +252,27 @@ mod tests {
             rt.frame(0.032);
             assert!(title_bar_fills(&rt).contains(&c.background));
         }
+    }
+
+    /// The Buttons page in an inactive window: the buttons keep their fills and OK keeps focus,
+    /// as in Jewel, and the caption says that the window is inactive.
+    #[test]
+    fn buttons_look_the_same_in_an_inactive_window() {
+        let fills = |rt: &Runtime<App>| -> Vec<Color> {
+            ["ok", "cancel", "ok_off", "cancel_off"].iter().map(|k| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(*k)).unwrap().fill).collect()
+        };
+        let mut rt = Runtime::new(App::default(), view, (720.0, 420.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        let (x, y) = rt.find("ok").unwrap();
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
+        rt.pointer_move(2.0, 200.0);
+        for i in 1..10 { rt.frame(i as f64 / 60.0); }
+        let active = fills(&rt);
+        assert_eq!(rt.state.ix.focused, Some("ok"));
+        rt.window_focus(false);
+        for i in 10..20 { rt.frame(i as f64 / 60.0); }
+        assert_eq!(fills(&rt), active, "the same button fills in an inactive window");
+        assert_eq!(rt.state.ix.focused, Some("ok"), "OK keeps focus");
+        assert!(rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|t| t.starts_with("Window inactive"))));
     }
 }

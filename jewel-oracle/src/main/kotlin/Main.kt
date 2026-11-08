@@ -6,7 +6,15 @@
 
 package oracle
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -101,11 +109,32 @@ fun main(args: Array<String>) {
     println("wrote ${outRoot.absolutePath}")
 }
 
+/**
+ * [content] with [LocalWindowInfo] reporting [focused]: the headless form of another window taking
+ * focus. The test host's own window info always reports a focused window. Compose reads
+ * `isWindowFocused` only for text fields (the caret and the text toolbar), so focus and hover are
+ * not touched, as on screen, where Compose treats the loss as temporary.
+ */
+@Composable
+fun WindowFocus(focused: Boolean, content: @Composable () -> Unit) {
+    val outer = LocalWindowInfo.current
+    val info = remember(outer, focused) { object : WindowInfo by outer { override val isWindowFocused = focused } }
+    CompositionLocalProvider(LocalWindowInfo provides info, content = content)
+}
+
+/** The window activation that a `{"op": "window", "state": ...}` step asks for. */
+fun windowActive(step: JsonObject): Boolean = when (val s = step["state"]?.jsonPrimitive?.content) {
+    "active" -> true
+    "inactive" -> false
+    else -> error("a window step needs \"state\": \"active\" or \"inactive\", not $s")
+}
+
 fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement> {
     val obs = mutableListOf<JsonElement>()
     runComposeTest(fixture) {
         fixture.reset()
-        setContent { fixture.Content() }
+        var windowFocused by mutableStateOf(true)
+        setContent { WindowFocus(windowFocused) { fixture.Content() } }
         waitForIdle()
         fun point(step: JsonObject): Offset {
             step["key"]?.jsonPrimitive?.content?.let { k ->
@@ -130,6 +159,7 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement
                     }
                     onRoot().performKeyInput { pressKey(key) }
                 }
+                "window" -> windowFocused = windowActive(step)
                 else -> error("unknown op $op")
             }
             mainClock.advanceTimeBy(500)
@@ -138,6 +168,11 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement
                 .firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.TestTag) }
             obs += buildJsonObject {
                 fixture.observe(this); put("focused", focused)
+                put("window_active", windowFocused)
+                // The tracked control that Jewel shows hovered, for fixtures that track their controls.
+                fixture.states?.snapshot()?.takeIf { it.isNotEmpty() }?.let { states ->
+                    put("hovered", states.toSortedMap().entries.firstOrNull { it.value.hovered }?.key)
+                }
             }
             step["snap"]?.jsonPrimitive?.content?.let { snap ->
                 ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(out, "$snap.png"))

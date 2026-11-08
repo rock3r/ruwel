@@ -3,7 +3,7 @@
 
 use super::Spec;
 use rune::{Cx, El, col, row};
-use ruwel::{ButtonKind, ComponentState, HasIx, Ix, Theme, button};
+use ruwel::{ButtonKind, ComponentState, HasIx, Ix, Theme, button, track_window_activation};
 use serde_json::{Map, Value};
 
 #[derive(Default)]
@@ -22,8 +22,10 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
     // Compose leaves focus alone when a press lands on anything that isn't focusable (a disabled
     // button, empty space). Rune blurs on a press with no target before it reads
     // `preserve_focus_on_press`, so the root becomes an inert press target that keeps focus.
-    col().w_full().h_full().fill(t.palette.gray(14)).padding(16.0).gap(12.0)
-        .on_press(|_: &mut State| {}).preserve_focus_on_press(true)
+    // The root also follows window activation, as Jewel's windows do (scenarios/buttons/inactive_window.json).
+    let root = col().w_full().h_full().fill(t.palette.gray(14)).padding(16.0).gap(12.0)
+        .on_press(|_: &mut State| {}).preserve_focus_on_press(true);
+    track_window_activation::<State>(root)
         .child(row().gap(8.0)
             .child(button(s, t, "ok", "OK", ButtonKind::Default, true, |s| s.clicks_ok += 1))
             .child(button(s, t, "cancel", "Cancel", ButtonKind::Outlined, true, |s| s.clicks_cancel += 1)))
@@ -67,5 +69,20 @@ mod tests {
         assert_eq!(rt.state.ix.pressed, None, "dragging out cancels the press");
         rt.pointer_up(2.0, 2.0); settle(&mut rt);
         assert_eq!(rt.state.clicks_ok, 0, "release outside does not click");
+    }
+
+    /// The inactive-window scenario through Rune's `Runtime`: the window step reaches the fixture,
+    /// and OK keeps its focus while the window is inactive, as in Jewel. Rune ends hover when the
+    /// window loses focus; Jewel keeps it. That difference is recorded as
+    /// `inactive-window-ends-hover` in parity/allowed_differences.json.
+    #[test]
+    fn an_inactive_window_keeps_focus_and_ends_hover() {
+        let sc: Value = serde_json::from_str(include_str!("../../../scenarios/buttons/inactive_window.json")).unwrap();
+        let obs = crate::tests::run::<State>(&sc);
+        let at = |i: usize, k: &str| obs[i][k].clone();
+        assert_eq!((at(0, "focused"), at(0, "hovered"), at(0, "window_active")), ("ok".into(), "ok".into(), true.into()), "after the click");
+        assert_eq!((at(1, "focused"), at(1, "hovered"), at(1, "window_active")), ("ok".into(), Value::Null, false.into()), "inactive");
+        assert_eq!((at(2, "focused"), at(2, "hovered"), at(2, "window_active")), ("ok".into(), "cancel".into(), false.into()), "inactive, on Cancel");
+        assert_eq!((at(3, "focused"), at(3, "hovered"), at(3, "window_active")), ("ok".into(), "cancel".into(), true.into()), "active again");
     }
 }
