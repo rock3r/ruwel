@@ -28,15 +28,15 @@ cause of the Wayland stall in Mutter.
   keep Windows' own minimise, maximise and close buttons and the Snap layouts flyout over a wgpu
   surface. The surface must be transparent under the buttons. This was measured with a test program,
   at 100 %, 125 %, 150 % and 200 %. It was not run inside Rune. So Rune should give apps the native buttons on Windows
-  (Rune #? (proposal 3)), instead of making them draw their own.
+  ([anomalyco/rune#311](https://github.com/anomalyco/rune/issues/311)), instead of making them draw their own.
 - **GNOME has no native buttons for this kind of window.** Mutter offers no server-side
   decorations, so the app must draw its own buttons, as GTK4 apps do. Ruwel draws them on Linux.
   KWin drops its own frame when winit asks for client-side mode. Sway does not while a window is
-  tiled: it draws its own title bar above the app's bar (Rune #? (proposal 5)). Hyprland also
+  tiled: it draws its own title bar above the app's bar ([anomalyco/rune#313](https://github.com/anomalyco/rune/issues/313)). Hyprland also
   answers with server-side mode, but draws only a 2 px border.
 - **macOS keeps the native traffic lights** in Ruwel's transparent title bar mode. The
   window's represented file (the proxy icon next to the title) is not reachable through Rune, and it
-  cannot show at all while Rune hides the title (Rune #? (proposal 6)). When an app sets the file
+  cannot show at all while Rune hides the title ([anomalyco/rune#314](https://github.com/anomalyco/rune/issues/314)). When an app sets the file
   through AppKit, a titled Rune window shows AppKit's path menu from the proxy icon, as a plain
   AppKit window does. In full screen, AppKit places the traffic lights itself, and buttons that the
   app hid stay hidden.
@@ -65,7 +65,7 @@ cause of the Wayland stall in Mutter.
 - It finds app controls in the bar for each mouse event (`Component.java:10559-10567`, and
   `forceHitTest` in `Window.java:3988-3994`).
 
-So Jewel on Windows shows JBR's painted buttons. Rune #? (proposal 3), native buttons over the GPU
+So Jewel on Windows shows JBR's painted buttons. [anomalyco/rune#311](https://github.com/anomalyco/rune/issues/311), native buttons over the GPU
 surface, is therefore more native than JBR. Pixel parity with Jewel would instead mean painting
 buttons like JBR's. Which of the two Ruwel wants on Windows is a design decision for epic #4. On
 Linux, Jewel draws its own buttons and a 1 dp border (`TitleBar.Linux.kt`, `DecoratedWindow.kt`)
@@ -169,13 +169,13 @@ monitor, are in "Display scale and moving between monitors", below.
 | Minimise button | **no**: `IsIconic` stayed false | works: `IsIconic` true | – |
 | Maximise and restore button | **no**: the window did not change; only the app's own guess flipped the icon to "restore" | works: maximised (client 2560 × 1392), then back to 640 × 400 | – |
 | Icon follows the OS state | **no** read-out | `Cx::window_maximized()`: "restore" glyph after the button and after Win+Up; "maximise" glyph after restore and after Win+Down; a snapped half-screen window is not maximised and keeps the "maximise" glyph | – |
-| Resize from the edges | **no**: `WM_NCHITTEST` answered `HTCLIENT` at all 17 points tested inside the window (corners, 0–5 px from each edge, bar, body); drags from the edge pixels did not resize | `.window_resize(WindowEdge)` works from all four edges and the SE and NW corners (W 640 → 740 wide; S 400 → 450 high; and so on); a drag 6 px from the edge did nothing; `WM_NCHITTEST` still answers `HTCLIENT`, because the strips are inside the content | native hit testing (Rune #? (proposal 3)) |
+| Resize from the edges | **no**: `WM_NCHITTEST` answered `HTCLIENT` at all 17 points tested inside the window (corners, 0–5 px from each edge, bar, body); drags from the edge pixels did not resize | `.window_resize(WindowEdge)` works from all four edges and the SE and NW corners (W 640 → 740 wide; S 400 → 450 high; and so on); a drag 6 px from the edge did nothing; `WM_NCHITTEST` still answers `HTCLIENT`, because the strips are inside the content | native hit testing ([anomalyco/rune#311](https://github.com/anomalyco/rune/issues/311)) |
 | Resize border of a normal decorated window | `HTLEFT` on the 8 px left of the visible content (7 px invisible border + 1 px), `HTNOWHERE` beyond; `DWMWA_EXTENDED_FRAME_BOUNDS` puts the visible edge 7 px inside the window rect (at 100 % only) | – | – |
 | System menu, Alt+Space | `WM_SYSCOMMAND SC_KEYMENU` and a posted `WM_SYSKEYDOWN` space (what Alt+Space sends) opened the system menu: Restore, Move, Size, Minimise, Maximise, Close; Minimise from it worked | – | – |
 | System menu, right-click on the bar | **no**: nothing opened | opened at the pointer on empty bar space; no menu on the maximise button | – |
-| Snap layouts flyout | **no** after 2.5 s hover: `WM_NCHITTEST` answers `HTCLIENT` there | **no** | Rune #? (proposal 3) |
-| Drop shadow and rounded corners | none: square corners, no shadow, no system border (pixel columns across each edge over a white and a black window, with `ncprobe hook`, below) | – | Rune #? (proposal 4) |
-| Native caption buttons | not possible with a borderless window | not in the patch | Rune #? (proposal 3): measured to work with a test program, below |
+| Snap layouts flyout | **no** after 2.5 s hover: `WM_NCHITTEST` answers `HTCLIENT` there | **no** | [anomalyco/rune#311](https://github.com/anomalyco/rune/issues/311) |
+| Drop shadow and rounded corners | none: square corners, no shadow, no system border (pixel columns across each edge over a white and a black window, with `ncprobe hook`, below) | – | [anomalyco/rune#312](https://github.com/anomalyco/rune/issues/312) |
+| Native caption buttons | not possible with a borderless window | not in the patch | [anomalyco/rune#311](https://github.com/anomalyco/rune/issues/311): measured to work with a test program, below |
 
 ### Notes
 
@@ -211,7 +211,7 @@ monitor, are in "Display scale and moving between monitors", below.
   `ncprobe native` window's client went from 1600 × 958 at 200 % to 800 × 510 at 100 % (800 × 479
   expected), then to 1600 × 1078 back at 200 %: one caption height more on each move. The cause,
   read in winit [source]: its `WM_DPICHANGED` handler adds the caption height that `adjust_rect`
-  expects, but the subclass removed the caption in `WM_NCCALCSIZE`. Rune #? (proposal 3) must
+  expects, but the subclass removed the caption in `WM_NCCALCSIZE`. [anomalyco/rune#311](https://github.com/anomalyco/rune/issues/311) must
   handle this.
 - **A message hook cannot answer `WM_NCHITTEST`.** After 40 pointer moves and a click, winit's
   `with_msg_hook` had seen `WM_MOUSEMOVE` 45 times and `WM_NCHITTEST` 0 times. A `SetWindowSubclass`
@@ -274,7 +274,7 @@ The visible native buttons (last row of the table) behave as on any window:
 | Click minimise, maximise, restore, close | minimised; maximised (the glyph changes to restore); restored to 300,200; closed |
 | Hover restore while maximised | highlight and the Snap layouts flyout |
 
-Not run in this mode, because it needs Rune #? (proposal 3) to exist first: native buttons inside a
+Not run in this mode, because it needs [anomalyco/rune#311](https://github.com/anomalyco/rune/issues/311) to exist first: native buttons inside a
 Rune window, resize from the borders, and resize performance with a transparent DirectComposition
 surface. In the screenshots of this mode, the window's top corners were round. Its shadow was not
 checked.
@@ -286,7 +286,7 @@ on screen. DWM still drew the buttons, but `DwmDefWindowProc` stopped answering 
 `HTCAPTION`), so the buttons did nothing. A 48 px frame margin did not help. Leaving the client top
 at the window top fixed it: `HTMAXBUTTON` on y = 0–25, and all buttons work. The same happened at
 200 %. So the app must lay out its bar lower by the inset while the window is maximised. It needs
-the maximised state for that (Rune #? (proposal 2)). It must also extend the DWM frame by the same
+the maximised state for that ([anomalyco/rune#310](https://github.com/anomalyco/rune/issues/310)). It must also extend the DWM frame by the same
 inset (see below).
 
 ### An opaque bar with a hole under the buttons
@@ -341,7 +341,7 @@ the system.** The inset is
 `GetSystemMetricsForDpi(SM_CYSIZEFRAME) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER)` for the
 window's DPI (4 + 4, 4 + 5, 5 + 6 and 5 + 8). A drag by the bar to the other monitor works in both
 directions. Win+Shift+Arrow does not: a maximised Rune window then draws at the wrong size
-(Rune #? (bug 2), with or without the patch), and a restored window lands across the two monitors
+([anomalyco/rune#316](https://github.com/anomalyco/rune/issues/316), with or without the patch), and a restored window lands across the two monitors
 (a winit 0.30.13 bug, see Notes).
 
 The 125 % and 150 % runs changed the scale of the 200 % display only. A separate controller process
@@ -412,9 +412,9 @@ Moves between the monitors:
 | --- | --- | --- |
 | Drag by the bar | correct size and scale both ways; edges and buttons work at once | correct |
 | Win+Shift+Arrow, restored window | **wrong place**: across both monitors, at 125 %, 150 % and 200 % (see Notes) | **the same** with winit 0.30.13; correct with winit 0.31.0-beta.4 |
-| Win+Shift+Arrow, maximised window | **wrong content size** (Rune #? (bug 2)), at 125 %, 150 % and 200 %, patched and unpatched. Win+Down then gives a correct 640 × 400 window. With the 2-line fix in the bug report, correct both ways | correct both ways: the content fills the client, bar 40 or 80 px |
+| Win+Shift+Arrow, maximised window | **wrong content size** ([anomalyco/rune#316](https://github.com/anomalyco/rune/issues/316)), at 125 %, 150 % and 200 %, patched and unpatched. Win+Down then gives a correct 640 × 400 window. With the 2-line fix in the bug report, correct both ways | correct both ways: the content fills the client, bar 40 or 80 px |
 
-**Maximised moves between monitors, in detail (Rune #? (bug 2)).** From 200 % to 100 %, the
+**Maximised moves between monitors, in detail ([anomalyco/rune#316](https://github.com/anomalyco/rune/issues/316)).** From 200 % to 100 %, the
 window and its client were right (window rect −8,−8, client 2560 × 1392). But Rune drew a
 1280 × 696 px frame in the top-left corner, and the rest of the window was black. The drawn
 restore button was in the black part and did nothing. From 100 % to 200 %, Rune laid out 3840 dp
@@ -445,9 +445,9 @@ Every row below was run on the **X11** set-up (Xwayland under Mutter 50.1) with
 | Double-click, keyboard tiling, touch | double-click works (above) | under headless Mutter: double-click maximised and restored in 8 of 8. Super+Left and Super+Right tiled the window to 800 × 968 at each side; Super+Up and Super+Down maximised and restored. A touch tap on the maximise button maximised the window. In the first version of the patch, Rune then often stopped drawing (stall A below). | – |
 | Resize from the edges | **no**: no change from a drag at the right edge | works from all 8 edges and corners: each 40 px drag resized in the right direction | – |
 | Resize cursors | **no** diagonal cursors in `rune::Cursor` [source] | `Cursor::WindowResize(edge)`: `n-resize`, `s-resize`, `e-resize`, `w-resize`, `nw-resize`, `ne-resize`, `sw-resize`, `se-resize` (`XFixesGetCursorImage().name`) | – |
-| Window menu on right-click | **no** menu | **no** menu: winit's X11 `show_window_menu` is empty [source] | Rune #? (proposal 5): `_GTK_SHOW_WINDOW_MENU`, measured to work on Mutter, xfwm4 and KWin X11, not on Openbox |
-| Tiled states | Super+Left gave `_NET_WM_STATE = MAXIMIZED_VERT, FOCUSED` and `_GTK_EDGE_CONSTRAINTS = 89` (top, bottom and left tiled, right resizable, in GTK's bit layout) (`xprop`); winit does not read it [source]. On the physical display: 170 while restored (all four edges resizable) and 85 while maximised (all four edges tiled). | the same values with the patch under headless Mutter: 89 after Super+Left, 149 after Super+Right (top, right and bottom tiled, left resizable), 85 maximised, 170 restored. The spike still draws its border while tiled. | Rune #? (proposal 5) |
-| Touch drag on the bar | **no**: the window did not move (virtual touchscreen) | – | Rune #? (bug 1) |
+| Window menu on right-click | **no** menu | **no** menu: winit's X11 `show_window_menu` is empty [source] | [anomalyco/rune#313](https://github.com/anomalyco/rune/issues/313): `_GTK_SHOW_WINDOW_MENU`, measured to work on Mutter, xfwm4 and KWin X11, not on Openbox |
+| Tiled states | Super+Left gave `_NET_WM_STATE = MAXIMIZED_VERT, FOCUSED` and `_GTK_EDGE_CONSTRAINTS = 89` (top, bottom and left tiled, right resizable, in GTK's bit layout) (`xprop`); winit does not read it [source]. On the physical display: 170 while restored (all four edges resizable) and 85 while maximised (all four edges tiled). | the same values with the patch under headless Mutter: 89 after Super+Left, 149 after Super+Right (top, right and bottom tiled, left resizable), 85 maximised, 170 restored. The spike still draws its border while tiled. | [anomalyco/rune#313](https://github.com/anomalyco/rune/issues/313) |
+| Touch drag on the bar | **no**: the window did not move (virtual touchscreen) | – | [anomalyco/rune#315](https://github.com/anomalyco/rune/issues/315) |
 | 1 dp border, active and inactive | – | active: 1 px `#43454A`, title `#DFE1E5`; inactive: 1 px `#393B40`, title `#6F737A`; maximised: no border (pixel rows of window-only screenshots) | – |
 | Shadow | – | Mutter draws a drop shadow around the borderless window: the desktop next to the border is `#022F6A` against `#023C88` further out | – |
 
@@ -567,7 +567,7 @@ patched, with `WAYLAND_DEBUG=1`.
 | No frame | works: no frame and no shadow from anyone; Mutter `decorated` = false | same (both builds were started) | – |
 | Server-side decorations | Mutter offers no `zxdg_decoration_manager_v1` global, so there is nothing to negotiate (read-only `wl_registry` probe on the headless compositor and on a real GNOME session on the same machine; both list the same 40 interfaces) | – | – |
 | Drag from empty bar space | works: `xdg_toplevel.move(wl_seat, 3)`, frame 480,336 → 580,436 | – | – |
-| Touch drag on the bar | **no**: the client got `wl_touch.down` and `motion`, sent no `move`, and the window did not move (virtual touchscreen) | – | Rune #? (bug 1) |
+| Touch drag on the bar | **no**: the client got `wl_touch.down` and `motion`, sent no `move`, and the window did not move (virtual touchscreen) | – | [anomalyco/rune#315](https://github.com/anomalyco/rune/issues/315) |
 | Double-click to maximise and restore | works: `set_maximized()`, later `unset_maximized()`; Mutter `is_maximized` toggled each time | – | – |
 | Close button | works: surface destroyed, process exited | same (both builds) | – |
 | Minimise button | **no**: no `set_minimized` | works: `set_minimized()`, Mutter `minimized` = true. Mutter's `xdg_toplevel.wm_capabilities`, decoded by the probe window: `window_menu maximize fullscreen minimize` | – |
@@ -577,7 +577,7 @@ patched, with `WAYLAND_DEBUG=1`.
 | Resize from the edges | **no**: arrow cursor, no request, no size change at the right edge or 3 px outside it; Mutter adds no invisible resize border around this surface | works from all 8 edges and corners: `xdg_toplevel.resize` with edges 1 (N), 2 (S), 4 (W), 5 (NW), 6 (SW), 8 (E), 9 (NE), 10 (SE) | – |
 | Resize cursors | – | `wp_cursor_shape_device_v1.set_shape`: n 19, ne 20, e 18, se 23, s 22, sw 24, w 25, nw 21 (`n_resize` … `nw_resize`) | – |
 | Window menu on right-click | **no**: no request, no menu | `xdg_toplevel.show_window_menu(wl_seat, serial, 120, 20)`; Mutter's menu opened at the pointer with 9 items; its "Maximize" item maximised the window | – |
-| Tiled states | Super+Left tiled the window (frame 0,32 800 × 968); `configure` then carried 4 states instead of 1 (`array[16]` against `array[4]`); the app still drew its border. winit has no public API for them [source]. The exact states, decoded by a probe window bound to `xdg_wm_base` version 7, are in the table below. | – | Rune #? (proposal 5) |
+| Tiled states | Super+Left tiled the window (frame 0,32 800 × 968); `configure` then carried 4 states instead of 1 (`array[16]` against `array[4]`); the app still drew its border. winit has no public API for them [source]. The exact states, decoded by a probe window bound to `xdg_wm_base` version 7, are in the table below. | – | [anomalyco/rune#313](https://github.com/anomalyco/rune/issues/313) |
 | 1 dp border, active and inactive | – | the same colours as on X11; no border when maximised | – |
 | Shadow outside the window | – | none: `#023C88` right next to the border. On Wayland a shadow is the client's job. | – |
 | Window position | no request gives a position; Mutter places the window (protocol log) | – | – |
@@ -825,11 +825,9 @@ A floating window cannot enter full screen (`AXFullScreen` failed with error -25
 
 ## Rune bugs found while measuring
 
-Two Rune bugs, to file as bug reports next to the proposals. "Rune #? (bug N)" refers to bug N
-below. Each one becomes a real anomalyco/rune issue number when the report is filed. Neither bug
-depends on `rune-window-chrome.patch`.
+Two Rune bugs, filed on 2026-11-08 as anomalyco/rune#315 and #316. Neither bug depends on `rune-window-chrome.patch`.
 
-### 1. A touch drag on the title bar never starts
+### 1. A touch drag on the title bar never starts ([anomalyco/rune#315](https://github.com/anomalyco/rune/issues/315))
 
 **What we're trying to do.** On a touchscreen, dragging the title bar with a finger should move the
 window, as it does with the pointer.
@@ -843,7 +841,7 @@ second blocker: `drag_window` uses the latest pointer button serial, with a TODO
 Wayland and on X11. On Wayland the client got `wl_touch.down` and `motion`, and sent no
 `xdg_toplevel.move`.
 
-### 2. A maximised window moved to a monitor with another scale draws at the wrong size
+### 2. A maximised window moved to a monitor with another scale draws at the wrong size ([anomalyco/rune#316](https://github.com/anomalyco/rune/issues/316))
 
 **What we're trying to do.** On Windows, a maximised window that moves to a monitor with another
 scale (Win+Shift+Left or Win+Shift+Right) should fill the new monitor and lay out at the new
@@ -1121,13 +1119,9 @@ They show the layout only: the headless renderer draws no OS window.
 
 ## Proposed Rune issues
 
-The coordinator files these on anomalyco/rune after review. They are in the order Ruwel needs
-them. Each one says what we are trying to do, what is missing, an API sketch and the measured facts
-behind it. "Rune #? (proposal N)" refers to proposal N below. Each one becomes a real
-anomalyco/rune issue number when the proposal is filed. The full measurements are in the platform
-sections above.
+Filed on anomalyco/rune on 2026-11-08 as anomalyco/rune#309 to #314, in the order Ruwel needs them. Each one says what we are trying to do, what is missing, an API sketch and the measured facts behind it. The full measurements are in the platform sections above.
 
-### 1. Resize a borderless window from edges the app draws
+### 1. Resize a borderless window from edges the app draws ([anomalyco/rune#309](https://github.com/anomalyco/rune/issues/309))
 
 **What we're trying to do.** Our app draws its own title bar in a borderless window. The window
 should still resize from its edges, like any other window.
@@ -1143,7 +1137,7 @@ winit's `drag_resize_window` inside the mouse-down event. The element shows
 on Wayland (Mutter, KWin, Sway) and on X11 (Mutter, xfwm4, Openbox, KWin). The 8 resize cursors
 were right on every Linux window manager tested.
 
-### 2. Maximise, minimise and the maximised state
+### 2. Maximise, minimise and the maximised state ([anomalyco/rune#310](https://github.com/anomalyco/rune/issues/310))
 
 **What we're trying to do.** Our title bar has its own minimise and maximise buttons. The maximise
 icon must follow the real window state, however it changed: the button, a double-click, a keyboard
@@ -1155,13 +1149,13 @@ view cannot read whether the window is maximised.
 **API sketch.** `Tx::toggle_maximize()` (or `Tx::set_maximized(bool)`), and
 `Cx::window_maximized() -> bool`, updated on each resize. `Tx::minimize()` also minimises
 borderless windows, except on macOS. Later, `Cx::window_state()` can also report full screen and
-the tiled edges (Rune #? (proposal 5)).
+the tiled edges ([anomalyco/rune#313](https://github.com/anomalyco/rune/issues/313)).
 
 **Evidence.** A prototype of these calls worked on Windows 11, on Mutter (Wayland and X11), on KWin
 (Wayland and X11), on xfwm4 and on Openbox. The icon followed the buttons, double-clicks, keyboard
-shortcuts and window manager actions. Sway ignores both requests (Rune #? (proposal 5)).
+shortcuts and window manager actions. Sway ignores both requests ([anomalyco/rune#313](https://github.com/anomalyco/rune/issues/313)).
 
-### 3. Native caption buttons on Windows
+### 3. Native caption buttons on Windows ([anomalyco/rune#311](https://github.com/anomalyco/rune/issues/311))
 
 **What we're trying to do.** On Windows, the app's content should reach the top edge of the window
 and still keep Windows' own minimise, maximise and close buttons, with their hover, press,
@@ -1178,7 +1172,7 @@ tooltips and the Snap layouts flyout. The app draws the rest of the title bar.
 3. A surface that is transparent at least under the buttons: `DxgiFromVisual`, premultiplied alpha
    and no redirection bitmap.
 4. The caption colour, through `DWMWA_CAPTION_COLOR` and `DWMWA_USE_IMMERSIVE_DARK_MODE`.
-5. The maximised state (Rune #? (proposal 2)). While maximised, the app moves its bar down by the
+5. The maximised state ([anomalyco/rune#310](https://github.com/anomalyco/rune/issues/310)). While maximised, the app moves its bar down by the
    frame inset, `GetSystemMetricsForDpi(SM_CYSIZEFRAME) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER)`
    for the window's DPI.
 6. The button rectangle. While maximised, `DWMWA_CAPTION_BUTTON_BOUNDS` ignores the frame inset,
@@ -1190,18 +1184,18 @@ tooltips and the Snap layouts flyout. The app draws the rest of the title bar.
 Windows, when it is on, Rune sets up the window as above and reports the corrected button
 rectangle, for example `Cx::caption_buttons() -> Rect`. On macOS, when it is off, Rune passes
 winit's `with_titlebar_buttons_hidden(true)`. On Linux it is ignored, and the app draws its own
-buttons (Rune #? (proposal 1), Rune #? (proposal 2)).
+buttons ([anomalyco/rune#309](https://github.com/anomalyco/rune/issues/309), [anomalyco/rune#310](https://github.com/anomalyco/rune/issues/310)).
 
 **Evidence.** A test program on winit 0.30.13 and wgpu 30.0.1 (DX12) showed working native buttons
 on Windows 11 at 100 %, 125 %, 150 % and 200 %. They worked under a fully transparent bar, and
 under an opaque bar with a transparent hole (100 % and 200 %). The maximised frame inset was 8, 9,
 11 and 13 px, and the raw button bounds were 8 px (100 %) and 13 px (200 %) too high.
 
-### 4. Shadow and corners for borderless windows on Windows
+### 4. Shadow and corners for borderless windows on Windows ([anomalyco/rune#312](https://github.com/anomalyco/rune/issues/312))
 
 **What we're trying to do.** A borderless window on Windows 11 should keep the system shadow and
 rounded corners, like every other window. This matters only for apps that do not use the native
-caption buttons of Rune #? (proposal 3).
+caption buttons of [anomalyco/rune#311](https://github.com/anomalyco/rune/issues/311).
 
 **Missing:** Rune has no option for winit's `with_undecorated_shadow(true)`, so a borderless
 window has square corners and no shadow.
@@ -1214,7 +1208,7 @@ system border (1 px at 100 %, 2 px at 200 %). The client area then starts 1 px d
 bottom row, and at 200 % the border also covers its top row. `with_corner_preference(Round)` added
 nothing visible.
 
-### 5. Window menu on X11, and tiled states on X11 and Wayland
+### 5. Window menu on X11, and tiled states on X11 and Wayland ([anomalyco/rune#313](https://github.com/anomalyco/rune/issues/313))
 
 **What we're trying to do.** Right-click on the title bar should open the window manager's window
 menu on X11 too. A tiled window should drop its border, as a maximised one does. When the
@@ -1234,7 +1228,7 @@ should hide its own title bar or those buttons.
 `_NET_SUPPORTED`, and otherwise do nothing. Report the tiled edges through `Cx::window_state()`.
 Expose the decoration mode and the capabilities (window menu, maximise, minimise); on X11 they can
 come from `_NET_SUPPORTED`. Parts of this probably belong in winit first. Lower priority than
-Rune #? (proposal 1) to Rune #? (proposal 4).
+[anomalyco/rune#309](https://github.com/anomalyco/rune/issues/309) to [anomalyco/rune#312](https://github.com/anomalyco/rune/issues/312).
 
 **Evidence.**
 
@@ -1247,7 +1241,7 @@ Rune #? (proposal 1) to Rune #? (proposal 4).
   `fullscreen maximize`. Hyprland reports `maximized` and all four `tiled_*` states for every
   window.
 
-### 6. Represented file and edited state for macOS windows
+### 6. Represented file and edited state for macOS windows ([anomalyco/rune#314](https://github.com/anomalyco/rune/issues/314))
 
 **What we're trying to do.** A document-based app shows the file that a window edits in the title
 bar, as other Mac apps do: the proxy icon next to the title, with its path menu and drag, and a dot
