@@ -539,6 +539,17 @@ The `icons` parity fixture draws five requests in a light row and a dark row. It
   test also checks that each patch changes the icon, except the light-only `replace` in the dark
   row, which must leave it exactly as it was. The patcher's own rules are unit tests in
   `rune-intui/src/ruwel/icons/patch.rs`.
+- **Against the IDE's Swing renderer.** The IDE's Swing side draws icons with JSVG through the
+  platform's SVG loader, which patches attributes with its own code. The oracle's `renderJsvg`
+  task (`jewel-oracle/src/jsvg/kotlin/JsvgRender.kt`) draws the five patched cells, light and dark,
+  at 1x and 2x, through that loader. `rune-intui/tests/jsvg_patched.rs` then draws them with
+  Ruwel's patcher and compares. At 2x each cell is within 1.2 of JSVG, which is the difference
+  between how resvg and JSVG antialias edges. The same icon without its patch is at least 10 away,
+  so the test fails at 3.0. It does not judge 1x, where a 16 px icon is mostly edges. A sixth
+  cell, a plain `remove("fill")`, shows that the Swing side does not patch the root `<svg>`
+  element and Jewel does ([JEWEL_FINDINGS.md](JEWEL_FINDINGS.md)), and the test checks that
+  difference. Without the renders the test says so and passes. With `RUWEL_REQUIRE_JSVG=1`, as the
+  nightly job runs it, it fails instead. JSVG is a reference: Jewel stays the oracle.
 - **Checkboxes and radio buttons.** The `checkboxes` and `radios` fixtures compare the
   components with Jewel's `CheckboxRow` and `RadioButtonRow`. The comparator judges each control's
   glyph, the cell of Jewel's `checkboxSize` or `radioButtonSize` at the start of the row, by the

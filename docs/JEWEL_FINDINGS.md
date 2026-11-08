@@ -538,3 +538,33 @@ the gear shows through around the small icon.
 
 **Effect on Ruwel.** Ruwel ignores the cutout on images too, so that it draws what the IDE and
 Jewel draw.
+
+### SVG patcher: the IDE's Swing side does not patch the root `<svg>` element, and Jewel does
+
+- **Status:** open, not reported upstream yet. Jewel and the IntelliJ Platform's Swing frontend disagree; which one is right is not documented.
+- **Found:** 2026-11-08, while working on #56 (part of #11)
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** IntelliJ Platform at `idea/263.7307.200`. `pushRootElement` in `platform/util/ui/src/com/intellij/ui/svg/JSvgDocumentFactory.kt` reads the root's attributes with `attributeMutator = null`, so the colour patcher sees only the root's descendants. Jewel's `DefaultSvgPatcher.patch` in `platform/jewel/ui/src/main/kotlin/org/jetbrains/jewel/ui/icon/ComposeImageResourceProvider.kt` starts at `document.documentElement`, the root.
+- **Certainty:** measured. We drew the cells through the platform's own SVG loader with the oracle's `renderJsvg` task, and `rune-intui/tests/jsvg_patched.rs` checks the result.
+
+**What happens.** A patch that changes an attribute of the root `<svg>` element works in Jewel and
+does nothing in the IDE's Swing side. Most new-UI icons set `fill="none"` on the root, so
+`remove("fill")` alone shows the difference: Jewel removes it from the root and from the path, and
+the path is drawn in SVG's default black. The IDE removes it from the path only, the path inherits
+the root's `none`, and nothing is drawn.
+
+**What should happen.** Both frontends should patch the same elements, so that an icon patched for
+a plugin looks the same in Swing and in Compose. The Swing loader's comment says it skips the root
+to keep an older contract, so it may be Jewel that should change.
+
+**How we found it.** We read the Swing loader to learn how it hands attributes to a patcher, and
+saw that it skips the root. To confirm it, we drew `settings.svg` with a plain `remove("fill")`
+through that loader. Both the light and the dark file came out empty.
+
+**Minimal repro.** Run `./gradlew renderJsvg` in `jewel-oracle`. The file
+`out/jsvg/light_remove_only_2x.png` is empty, while a Jewel `Icon` with the same patch draws a
+black gear.
+
+**Effect on Ruwel.** Ruwel follows Jewel, the parity oracle, and patches the root. The five patched
+cells of the icons fixture do not depend on the root, so Ruwel matches the Swing side on all of
+them. `jsvg_patched.rs` asserts the `remove_only` difference, so a change on either side shows up.

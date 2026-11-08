@@ -94,3 +94,21 @@ tasks.register<JavaExec>("dumpStyling") {
     systemProperty("java.awt.headless", "true")
     args(project.findProperty("outDir") ?: rootProject.file("../out/jewel").path)
 }
+
+// The patched icon cells drawn as the IDE's Swing side draws them, through the IntelliJ Platform's
+// SVG loader (util-ui, which brings JSVG), for rune-intui/tests/jsvg_patched.rs (issue #56). A
+// source set of its own, so util-ui never reaches the oracle's classpath.
+// Usage: ./gradlew renderJsvg -PoutDir=<dir>   (default: ../out/jsvg)
+val jsvg: SourceSet by sourceSets.creating {
+    compileClasspath += sourceSets["main"].compileClasspath
+    runtimeClasspath += sourceSets["main"].runtimeClasspath
+}
+dependencies { "jsvgImplementation"("com.jetbrains.intellij.platform:util-ui:263.7307.200") }
+
+tasks.register<JavaExec>("renderJsvg") {
+    classpath = jsvg.runtimeClasspath
+    mainClass.set("JsvgRenderKt")
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
+    systemProperty("java.awt.headless", "true")
+    args(project.findProperty("outDir") ?: rootProject.file("../out/jsvg").path)
+}

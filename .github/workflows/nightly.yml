@@ -92,6 +92,18 @@ jobs:
           ./run_parity.sh 2>&1 | tee out-parity.log; s=${PIPESTATUS[0]}
           echo "step=parity-harness status=$s" >> nightly-status.txt
 
+      # The patched icon cells drawn by the IDE's Swing renderer (JSVG), then compared with Ruwel's
+      # (#56). RUWEL_REQUIRE_JSVG makes the test fail when the renders are missing.
+      - name: Patched icons against the IDE's Swing renderer
+        run: |
+          set +e
+          if [ -z "${JAVA_HOME:-}" ]; then JAVA_HOME=$(ls -d "$HOME"/.gradle/jdks/*/jdk-*/Contents/Home 2>/dev/null | head -1); export JAVA_HOME; fi
+          (cd jewel-oracle && ./gradlew --no-daemon -q renderJsvg -PoutDir=../out/jsvg) 2>&1 | tee out-jsvg.log; s=${PIPESTATUS[0]}
+          if [ $s -eq 0 ]; then
+            (cd rune-intui && RUWEL_REQUIRE_JSVG=1 cargo test --test jsvg_patched -- --nocapture) 2>&1 | tee -a out-jsvg.log; s=${PIPESTATUS[0]}
+          fi
+          echo "step=jsvg-patched status=$s" >> nightly-status.txt
+
       # The hot feature is off in every other build, so this keeps ./hot.sh from breaking unseen.
       # It runs after the harness, so the parity build never sees the feature.
       - name: Hot reload build check
@@ -126,6 +138,8 @@ jobs:
             out-hot-check.log
             out-hot-smoke.log
             out-hot-smoke-hotsh.log
+            out-jsvg.log
+            out/jsvg/
             out/report.json
             out/parity.log
             out/capture_*.log
