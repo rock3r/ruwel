@@ -19,14 +19,15 @@ class Expected(val hovered: Set<String>, val pressed: Set<String>?, val focusKno
 
 /**
  * What a step intends, from its op, the pointer position after it (null before the first pointer
- * event), and whether the button is still held from an earlier `down`.
+ * event), and whether the pointer button or a key is still held from an earlier `down` or `key_down`.
  *
  * - Hovered: the enabled tracked controls under the pointer. A step at a control's key puts the
  *   pointer on its centre, so that control must be hovered. A step at a point outside every
  *   control leaves none hovered.
  * - Pressed: after `down`, the enabled tracked controls under the pointer. After `up` and `click`,
- *   none. After `move` or `key` with no button held, none. While the button is held, a `move` or a
- *   `key` is not checked: whether Jewel keeps the press then is behaviour, not intent.
+ *   none. After any other step with nothing held, none. While the pointer button or a key from
+ *   `key_down` is held ([held] is true), it is not checked: whether Jewel shows a press then (for
+ *   example a checkbox while Space is down) is behaviour, not intent.
  * - Focus: [focus] from the headless run of the same step, or a rule for forced-state scenes.
  */
 fun expectedState(
@@ -46,6 +47,18 @@ fun expectedState(
         else -> if (held) null else emptySet()
     }
     return Expected(under, pressed, focusKnown, focus?.takeIf { it in tracked })
+}
+
+/**
+ * The keys a scenario holds down: added by `key_down`, removed by `key_up`. A `key` tap goes down
+ * and up in one step, so it never stays here. While any key is held, [expectedState] gets
+ * `held = true` and leaves the press unchecked.
+ */
+class HeldKeyCodes {
+    private val down = mutableSetOf<Int>()
+    val any get() = down.isNotEmpty()
+    fun down(code: Int) { down += code }
+    fun up(code: Int) { down -= code }
 }
 
 /** Each way the real [actual] states differ from [expected], one line per control and state. */

@@ -62,6 +62,9 @@ private class Synthetic(private val root: java.awt.Container) {
     /** Where the pointer is after the last pointer event, or null before the first one. */
     var pointer: Pair<Int, Int>? = null; private set
     val held get() = grab != null
+    /** Whether a key from a `key_down` is still down (no `key_up` yet). */
+    val keyHeld get() = keysDown.any
+    private val keysDown = HeldKeyCodes()
     private var grab: Component? = null
     private var pressAt: Pair<Int, Int>? = null
     private fun target(px: Int, py: Int) = SwingUtilities.getDeepestComponentAt(root, px, py) ?: root
@@ -102,6 +105,7 @@ private class Synthetic(private val root: java.awt.Container) {
 
     /** The key goes down: a press, and the character it types. AWT sends both again for each repeat. */
     fun keyDown(code: Int, ch: Char) {
+        keysDown.down(code)
         // As Spectre's SyntheticRobotAdapter: redispatch through the focus manager so a key reaches
         // the component even when AWT has no focus owner (dispatchEvent can redirect or drop it).
         val (kfm, c, t) = keyContext()
@@ -110,6 +114,7 @@ private class Synthetic(private val root: java.awt.Container) {
     }
 
     fun keyUp(code: Int, ch: Char) {
+        keysDown.up(code)
         val (kfm, c, t) = keyContext()
         kfm.redispatchEvent(c, KeyEvent(c, KeyEvent.KEY_RELEASED, t, 0, code, ch))
     }
@@ -502,7 +507,7 @@ fun main(args: Array<String>) {
                                 // The golden must show the state the step intends, as Jewel really holds it.
                                 run.fixture.states?.snapshot()?.takeIf { it.isNotEmpty() }?.let { actual ->
                                     val (focusKnown, focus) = run.focus.getOrElse(i) { false to null }
-                                    val expected = expectedState(step["op"]!!.jsonPrimitive.content, input.pointer, input.held,
+                                    val expected = expectedState(step["op"]!!.jsonPrimitive.content, input.pointer, input.held || input.keyHeld,
                                         run.controls, actual.keys, focusKnown, focus)
                                     val wrong = stateMismatches(expected, actual)
                                     if (wrong.isNotEmpty()) {

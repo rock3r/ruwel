@@ -79,6 +79,27 @@ class StateCheckTest {
     }
 
     @Test
+    fun aHeldKeyLeavesThePressUncheckedAndItsReleaseExpectsNone() {
+        // The on-screen oracle passes held = pointer held || keys.any, as here.
+        val keys = HeldKeyCodes()
+        val space = java.awt.event.KeyEvent.VK_SPACE
+        fun step(op: String) = expectedState(op, null, keys.any, controls, tracked, false, null)
+        val pressedOk = idle() + ("ok" to state(pressed = true))
+        // A checkbox shows the press while Space is down: not checked.
+        keys.down(space)
+        assertEquals(emptyList(), stateMismatches(step("key_down"), pressedOk))
+        assertEquals(emptyList(), stateMismatches(step("key_repeat"), pressedOk))
+        // A Tab tap while Space is still down: still held, still not checked.
+        assertEquals(null, step("key").pressed)
+        // After key_up nothing is held, so a press left behind is a bad golden.
+        keys.up(space)
+        assertTrue(stateMismatches(step("key_up"), pressedOk).single().startsWith("ok should not be pressed"))
+        // A key that never went down does not count as held.
+        keys.up(java.awt.event.KeyEvent.VK_ENTER)
+        assertEquals(emptySet(), step("move").pressed)
+    }
+
+    @Test
     fun focusIsCheckedOnlyWhenKnown() {
         val focused = ControlState().apply { record(androidx.compose.foundation.interaction.FocusInteraction.Focus()) }
         val unknown = expectedState("move", 2 to 2, false, controls, tracked, false, null)
