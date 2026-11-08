@@ -39,9 +39,19 @@ dependencies {
 }
 
 tasks.test {
-    useJUnitPlatform()
+    useJUnitPlatform { excludeTags("on-screen") }
     systemProperty("java.awt.headless", "true")
     systemProperty("oracle.repoRoot", rootDir.parentFile.path)
+}
+
+// Tests that open real windows and bring other apps to the front (tag "on-screen"). They need a
+// display, and skip themselves when there is none. run_parity.sh runs them before the capture.
+tasks.register<Test>("onScreenTest") {
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform { includeTags("on-screen") }
+    systemProperty("oracle.repoRoot", rootDir.parentFile.path)
+    outputs.upToDateWhen { false }
 }
 
 application { mainClass.set("oracle.MainKt") }
@@ -70,6 +80,8 @@ tasks.register<JavaExec>("onScreenOracle") {
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
     // ring/ScreenCapture.kt calls CoreGraphics and the Objective-C runtime through the FFM API.
     jvmArgs("--enable-native-access=ALL-UNNAMED")
+    // -PoracleInterfere=true: intruder apps come to the front during the run (issue #88).
+    (project.findProperty("oracleInterfere") as String?)?.let { systemProperty("oracle.interfere", it) }
     args((project.findProperty("oracleArgs") as String? ?: "").split(" ").filter { it.isNotEmpty() })
 }
 

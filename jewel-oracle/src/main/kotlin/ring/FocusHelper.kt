@@ -22,8 +22,15 @@ fun main(args: Array<String>) {
     }
     frame.toFront()
     frame.requestFocus()
-    repeat(60) {
+    repeat(60) { i ->
         if (frame.isFocused) { println("focused"); System.out.flush(); System.`in`.read(); kotlin.system.exitProcess(0) }
+        // macOS activates a new app when it starts. If another app took the front at that moment,
+        // this app asks macOS to activate it, as the oracle does (WindowFocusDriver.activate).
+        if (i % 20 == 19) {
+            val d = if (java.awt.Desktop.isDesktopSupported()) java.awt.Desktop.getDesktop() else null
+            if (d?.isSupported(java.awt.Desktop.Action.APP_REQUEST_FOREGROUND) == true) d.requestForeground(true)
+            frame.toFront()
+        }
         Thread.sleep(50)
     }
     println("not focused")

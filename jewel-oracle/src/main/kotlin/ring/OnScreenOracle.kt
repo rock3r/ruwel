@@ -8,8 +8,10 @@
 // Captures hold exactly the pixels Skia drew, with no colour conversion (ScreenCapture.kt). A first
 // window checks this: it draws known colours and fails with "bad capture" unless it reads them back.
 // A `{"op": "window"}` step makes the oracle window inactive (a separate helper app, FocusHelper.kt,
-// takes the focus) or active again (WindowFocusDriver). A scenario with such a step first activates
-// the oracle window, which brings this process to the front.
+// takes the focus) or active again (WindowFocusDriver). Every scenario first activates the oracle
+// window, which brings this process to the front, and each snap checks the activation again. The
+// oracle asks macOS to activate it, so it takes the front back even when a person switched to
+// another app meanwhile (issue #88).
 // Usage: onScreenOracle <out> <scenarios> <jewel out>. Writes <out>/<fixture>/<snap>.png.
 package ring
 
@@ -92,26 +94,41 @@ private class Synthetic(private val root: java.awt.Container) {
  * its focus. Each change waits until AWT reports it, and exits with "bad golden" when it does not
  * happen.
  */
-private class WindowFocusDriver(private val window: java.awt.Window) {
+internal class WindowFocusDriver(
+    private val window: java.awt.Window,
+    /** Reports a change that did not happen. The oracle exits with "bad golden"; a test throws. */
+    private val fail: (String) -> Nothing = { System.err.println("bad golden $it"); kotlin.system.exitProcess(2) },
+) {
     private var helper: Process? = null
     private val hook = Thread { helper?.destroyForcibly() }.also { Runtime.getRuntime().addShutdownHook(it) }
 
     /**
-     * Brings the oracle app to the front, before a scenario that deactivates it and for a step that
-     * activates it again. No component asks for the focus: AWT gives it to the window's last focus
-     * owner, as when a person switches to the app. (`window.requestFocus()` would move the AWT focus
-     * from Compose's canvas to the frame, a permanent loss that clears Compose's focus.)
+     * Brings the oracle app to the front: before every scenario, for a step that
+     * activates it again, and before a snap that needs it active. No component asks for the focus.
+     * AWT gives it to the window's last focus owner, as when a person switches to the app.
+     * (`window.requestFocus()` would move the AWT focus from Compose's canvas to the frame. That is a
+     * permanent focus loss, and Compose then clears its focus.)
      */
     suspend fun activate(what: String) {
-        // The helper app quits first: macOS does not let a background app take the front from the
-        // active app, but gives the front back to the app that was active before the helper.
         stopHelper()
-        window.toFront()
-        await(what, "the oracle window did not become active") { window.isFocused }
-        // AWT delivers the focus events after the window state changes; let Compose see them
-        // before the next input.
-        delay(300)
+        // `toFront` alone works only when macOS gives the front back to this app after the helper
+        // quits. macOS does that only if this app was active before the helper. When a person
+        // switched to another app meanwhile, that app stays in front (issue #88). So the oracle
+        // asks macOS to activate it (Desktop.requestForeground, which calls NSApplication's
+        // activateIgnoringOtherApps). It tries a few times, because another app can take the front
+        // back at the same moment.
+        repeat(ACTIVATION_ATTEMPTS) { attempt ->
+            if (window.isFocused) return settle()
+            if (attempt > 0) println("$what: the oracle window is not active yet; activation attempt ${attempt + 1}")
+            foreground?.requestForeground(true)
+            window.toFront()
+            repeat(20) { if (window.isFocused) return settle(); delay(50) }
+        }
+        fail("$what: the oracle window did not become active after $ACTIVATION_ATTEMPTS attempts")
     }
+
+    /** AWT delivers the focus events after the window state changes. Compose must see them before the next input. */
+    private suspend fun settle() = delay(300)
 
     /** Starts the helper app beside the oracle window and waits until it has the focus. */
     suspend fun deactivate(what: String) {
@@ -127,10 +144,7 @@ private class WindowFocusDriver(private val window: java.awt.Window) {
         }
         helper = process
         val line = withContext(Dispatchers.IO) { process.inputStream.bufferedReader().readLine() }
-        if (line != "focused") {
-            System.err.println("bad golden $what: the helper app did not take the focus ($line)")
-            kotlin.system.exitProcess(2)
-        }
+        if (line != "focused") fail("$what: the helper app did not take the focus ($line)")
         await(what, "the oracle window kept the focus") { !window.isFocused }
     }
 
@@ -141,10 +155,17 @@ private class WindowFocusDriver(private val window: java.awt.Window) {
         helper = null
     }
 
+    private companion object {
+        const val ACTIVATION_ATTEMPTS = 5
+        /** The desktop API that activates this app, or null where the platform has none. */
+        val foreground: java.awt.Desktop? = java.awt.Desktop.isDesktopSupported().takeIf { it }
+            ?.let { java.awt.Desktop.getDesktop() }
+            ?.takeIf { it.isSupported(java.awt.Desktop.Action.APP_REQUEST_FOREGROUND) }
+    }
+
     private suspend fun await(what: String, failure: String, done: () -> Boolean) {
         repeat(60) { if (done()) return; delay(50) }
-        System.err.println("bad golden $what: $failure")
-        kotlin.system.exitProcess(2)
+        fail("$what: $failure")
     }
 }
 
@@ -172,6 +193,52 @@ private fun rendererOf(window: androidx.compose.ui.awt.ComposeWindow): JsonObjec
         put("info", find(window)?.lines()?.filter { it.isNotBlank() }?.joinToString("; ") { it.trim() })
     }
 }
+
+/**
+ * Interference mode, for testing that the oracle takes the front back (issue #88). It is off unless
+ * the system property `oracle.interfere` is `true` (`./run_parity.sh --interfere`). Then intruder
+ * apps (Intruder.kt) come to the front at random times, and right before and after each snap of a
+ * scenario with a `window` step, as a person switching apps would. The goldens must not change.
+ */
+private object Interference {
+    private val enabled = System.getProperty("oracle.interfere") == "true"
+    private val intruders by lazy { Intruders() }
+    @Volatile private var running = false
+
+    /** Top centre of the screen: away from the oracle window, which opens near a corner. */
+    private fun spot(): Pair<Int, Int> {
+        val screen = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+        return screen.centerX.toInt() - 20 to screen.y + 40
+    }
+
+    /** Starts intruders every 2 to 6 s, each living 1.5, 3 or 6 s. */
+    fun startRandom() {
+        if (!enabled) return
+        running = true
+        println("interference: on")
+        kotlin.concurrent.thread(isDaemon = true, name = "interference") {
+            while (running) {
+                Thread.sleep((2000L..6000L).random())
+                if (!running) break
+                val (x, y) = spot()
+                intruders.start(x, y, listOf(1500L, 3000L, 6000L).random(), waitForFront = false)
+            }
+        }
+    }
+
+    /** Starts an intruder and waits until it has the front. */
+    suspend fun intrude(what: String) {
+        if (!enabled) return
+        val (x, y) = spot()
+        val front = withContext(Dispatchers.IO) { intruders.start(x, y, 3000, waitForFront = true) }
+        println("interference $what: ${if (front) "an intruder took the front" else "the intruder did not get the front"}")
+    }
+
+    fun stop() { if (enabled) { running = false; intruders.dispose() } }
+}
+
+/** How many times a snap is captured when the window activation changes during the capture. */
+private const val SNAP_ATTEMPTS = 3
 
 /** How the goldens are captured, for the provenance record. */
 private const val CAPTURE = "CGWindowListCreateImage of the oracle window only, Metal layer tagged with the screen's colour space, no colour conversion"
@@ -274,6 +341,7 @@ fun main(args: Array<String>) {
     File(outRoot, "provenance.json").delete()
     var renderer: JsonObject? = null
     var scale: Double? = null
+    Interference.startRandom()
     application {
         // -1: the capture check, before the first golden.
         var index by remember { mutableStateOf(-1) }
@@ -281,6 +349,7 @@ fun main(args: Array<String>) {
         if (index >= scenarios.size) {
             writeProvenance(outRoot, scenarioRoot, "on_screen", scale, "screen transform of the oracle window",
                 FIXTURES.map { it.name }, renderer ?: buildJsonObject { put("api", "none: no frame was captured") }, consumed)
+            Interference.stop()
             exitApplication(); return@application
         }
         key(index) {
@@ -303,15 +372,16 @@ fun main(args: Array<String>) {
                     val icc = useScreenColourSpace(window)
                     val input = Synthetic(window.contentPane)
                     val steps = run.scenario["steps"]!!.jsonArray
-                    // A scenario that deactivates the window starts from an active window, as a
-                    // window the user works in would. Other scenarios leave activation alone.
+                    // Every scenario starts from an active window, as a window the user works in
+                    // would. Some fixtures draw differently in an inactive window (the title bar
+                    // does), so a golden from a window that another app left in the background
+                    // would differ between runs (issue #88).
                     val focusDriver = WindowFocusDriver(window)
-                    // The activation each snap must show: null until a window step sets it.
-                    var wantActive: Boolean? = null
-                    if (steps.any { it.jsonObject["op"]?.jsonPrimitive?.content == "window" }) {
-                        focusDriver.activate("${run.fixture.name}: before the scenario")
-                        wantActive = true
-                    }
+                    val windowScenario = steps.any { it.jsonObject["op"]?.jsonPrimitive?.content == "window" }
+                    if (windowScenario) Interference.intrude("${run.fixture.name}: before the scenario")
+                    focusDriver.activate("${run.fixture.name}: before the scenario")
+                    // The activation each snap must show, until a window step changes it.
+                    var wantActive = true
                     for ((i, el) in steps.withIndex()) {
                         val step = el.jsonObject
                         val (px, py) = step["key"]?.jsonPrimitive?.content?.let { run.controls.getValue(it).centre }
@@ -329,30 +399,47 @@ fun main(args: Array<String>) {
                             "window" -> {
                                 val what = step["snap"]?.jsonPrimitive?.content ?: "step ${i + 1}"
                                 wantActive = oracle.windowActive(step)
-                                if (wantActive == true) focusDriver.activate(what) else focusDriver.deactivate(what)
+                                if (wantActive) focusDriver.activate(what) else focusDriver.deactivate(what)
                             }
                         }
                         delay(500)
                         step["snap"]?.jsonPrimitive?.content?.let { snap ->
-                            // The window must still be as active as the last window step left it.
-                            wantActive?.let { want ->
-                                if (window.isFocused != want) {
-                                    System.err.println("bad golden $snap: the oracle window should ${if (want) "" else "not "}be active")
+                            var img: java.awt.image.BufferedImage? = null
+                            for (attempt in 1..SNAP_ATTEMPTS) {
+                                // The window must still be as active as the scenario start or the
+                                // last window step left it. If a person switched to another app
+                                // since, the oracle takes the front back. The state check below then
+                                // confirms that Compose kept its focus: AWT reports such a switch as
+                                // a temporary focus loss.
+                                if (wantActive && !window.isFocused) {
+                                    println("snap $snap: another app took the front; activating the oracle again")
+                                    focusDriver.activate(snap)
+                                }
+                                if (window.isFocused != wantActive) {
+                                    System.err.println("bad golden $snap: the oracle window should ${if (wantActive) "" else "not "}be active")
                                     kotlin.system.exitProcess(2)
                                 }
-                            }
-                            // The golden must show the state the step intends, as Jewel really holds it.
-                            run.fixture.states?.snapshot()?.takeIf { it.isNotEmpty() }?.let { actual ->
-                                val (focusKnown, focus) = run.focus.getOrElse(i) { false to null }
-                                val expected = expectedState(step["op"]!!.jsonPrimitive.content, input.pointer, input.held,
-                                    run.controls, actual.keys, focusKnown, focus)
-                                val wrong = stateMismatches(expected, actual)
-                                if (wrong.isNotEmpty()) {
-                                    System.err.println("bad golden $snap: Jewel is not in the state the step intends: ${wrong.joinToString("; ")}")
-                                    kotlin.system.exitProcess(2)
+                                // The golden must show the state the step intends, as Jewel really holds it.
+                                run.fixture.states?.snapshot()?.takeIf { it.isNotEmpty() }?.let { actual ->
+                                    val (focusKnown, focus) = run.focus.getOrElse(i) { false to null }
+                                    val expected = expectedState(step["op"]!!.jsonPrimitive.content, input.pointer, input.held,
+                                        run.controls, actual.keys, focusKnown, focus)
+                                    val wrong = stateMismatches(expected, actual)
+                                    if (wrong.isNotEmpty()) {
+                                        System.err.println("bad golden $snap: Jewel is not in the state the step intends: ${wrong.joinToString("; ")}")
+                                        kotlin.system.exitProcess(2)
+                                    }
                                 }
+                                val shot = captureExact(window, w, h, icc, "bad golden $snap")
+                                // Another app can take the front while the capture runs. The
+                                // capture then may show the other activation, so it is taken again.
+                                if (window.isFocused == wantActive) { img = shot; break }
+                                println("snap $snap: the window activation changed during the capture; capturing again")
                             }
-                            val img = captureExact(window, w, h, icc, "bad golden $snap")
+                            if (img == null) {
+                                System.err.println("bad golden $snap: the window activation changed during $SNAP_ATTEMPTS captures")
+                                kotlin.system.exitProcess(2)
+                            }
                             // Goldens must come from the GPU path at 2x; anything else is a bad golden, not a pass.
                             val api = window.renderApi.toString()
                             val expected = System.getProperty("oracle.renderApi", "METAL")
@@ -370,6 +457,8 @@ fun main(args: Array<String>) {
                                     "\"os\":\"${System.getProperty("os.name")} ${System.getProperty("os.version")}\"," +
                                     "\"jvm\":\"${System.getProperty("java.version")}\"}")
                             println("snap $snap ${img.width}x${img.height} renderApi=$api")
+                            // Interference mode: another app takes the front before the next step.
+                            if (windowScenario) Interference.intrude("after snap $snap")
                         }
                     }
                     focusDriver.dispose()

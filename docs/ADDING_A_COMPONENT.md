@@ -104,12 +104,29 @@ A `window` step makes the window inactive, as when another window takes focus, o
 | Runner | Inactive | Active |
 | --- | --- | --- |
 | Headless Jewel oracle | `LocalWindowInfo.isWindowFocused` is false | It is true again |
-| On-screen Jewel oracle | A separate helper app (`ring/FocusHelper.kt`) comes to the front | The helper quits, and the oracle window comes to the front again |
+| On-screen Jewel oracle | A separate helper app (`ring/FocusHelper.kt`) comes to the front | The helper quits, and the oracle asks macOS to bring it to the front again |
 | Rune | `Runtime::window_focus(false)`, or `{"focus": false}` in a script | `window_focus(true)` |
 
-On screen, a scenario with a `window` step first makes the oracle window active, which brings the
-oracle to the front. Before each capture the oracle checks that the window is as active as the
-last `window` step left it.
+On screen, every scenario first makes the oracle window active, which brings the oracle to the
+front. Before each capture the oracle checks that the window is as active as the scenario start or
+the last `window` step left it. If a person switched to another app meanwhile, the oracle brings
+itself to the front again (`Desktop.requestForeground`), and fails with "bad golden" only when that
+does not work after a few attempts. `toFront()` alone is not enough: macOS gives the front back to
+the oracle only when the oracle was the app in front before the other app (issue #88).
+
+Two checks keep this working:
+
+- `./gradlew onScreenTest` in `jewel-oracle` runs `WindowFocusDriverTest`. The test opens a real
+  window and starts an intruder app (`ring/Intruder.kt`) three times. It checks that the window
+  becomes active again each time, and that the focus owner inside the window lost the focus only
+  temporarily. `./run_parity.sh` runs it before the golden capture. The normal `./gradlew test`
+  skips it, because it needs a display.
+- `./run_parity.sh --interfere` captures the goldens while intruder apps come to the front. One comes
+  at random times, every 2 to 6 seconds. One comes right before and right after each snap of a
+  scenario with a `window` step. The capture logs (`out/capture_a.log`, `out/capture_b.log`) show
+  each intrusion and each time the oracle took the front back. The goldens and the state checks
+  must be the same as in a run without `--interfere`. Use this mode after a change to
+  `WindowFocusDriver`, `FocusHelper.kt` or the snap loop.
 
 The helper must be another app. AWT reports a focus move to another window of the same app as a
 permanent focus loss, and Compose then clears its focus. When the whole app goes to the back, AWT
