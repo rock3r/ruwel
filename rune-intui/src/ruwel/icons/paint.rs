@@ -82,7 +82,7 @@ fn blend(mode: BlendMode, s: [f32; 4], d: [f32; 4]) -> [f32; 4] {
 pub fn paint(rgba: &mut [u8], tint: Option<Tint>, alpha: f32) {
     let f = |v: u8| v as f32 / 255.0;
     let s = tint.map(|t| { let a = f(t.color[3]); [f(t.color[0]) * a, f(t.color[1]) * a, f(t.color[2]) * a, a] });
-    for p in rgba.chunks_exact_mut(4) {
+    for p in rgba.as_chunks_mut::<4>().0 {
         let da = f(p[3]);
         let mut c = [f(p[0]) * da, f(p[1]) * da, f(p[2]) * da, da];
         if let (Some(t), Some(s)) = (tint, s) { c = blend(t.mode, s, c); }

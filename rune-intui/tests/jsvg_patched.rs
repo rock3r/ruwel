@@ -67,14 +67,14 @@ fn ruwel(cell: &str, dark: bool, scale: u32) -> (u32, u32, Vec<u8>) {
 /// The mean difference per channel, on 0 to 255, with colour weighted by coverage so that the
 /// colour of a nearly transparent pixel counts for little.
 fn mean_delta(a: &[u8], b: &[u8]) -> f64 {
-    let sum: f64 = a.chunks_exact(4).zip(b.chunks_exact(4)).map(|(p, q)| {
+    let sum: f64 = a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0).map(|(p, q)| {
         let (pa, qa) = (p[3] as f64 / 255.0, q[3] as f64 / 255.0);
         (0..3).map(|i| (p[i] as f64 * pa - q[i] as f64 * qa).abs()).sum::<f64>() + (p[3] as f64 - q[3] as f64).abs()
     }).sum();
     sum / (a.len() as f64)
 }
 
-fn alpha_sum(rgba: &[u8]) -> u64 { rgba.chunks_exact(4).map(|p| p[3] as u64).sum() }
+fn alpha_sum(rgba: &[u8]) -> u64 { rgba.as_chunks::<4>().0.iter().map(|p| p[3] as u64).sum() }
 
 #[test]
 fn patched_cells_draw_as_the_ides_swing_renderer_draws_them() {
