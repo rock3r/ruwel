@@ -6,10 +6,10 @@ A title bar that matches Int UI needs changes in Rune on every platform. winit 0
 uses, already does much of the work, but Rune does not pass it through. Issue #71 ran every claim of
 this finding on a real desktop: Windows 11, GNOME (Mutter) on Wayland and on Xwayland, and macOS.
 Later runs checked Linux again on a physical display at 100 %, 125 %, 133 %, 167 %, 200 % and
-250 %, and on KWin, Sway and xfwm4. Other runs checked Windows at 125 %, 150 % and 200 %, and
-windows that move between two monitors with different scales. The last runs also found and fixed
-two drawing stalls that the patch itself caused on X11, and found the cause of the Wayland stall
-in Mutter.
+250 %, and on KWin, Sway, Hyprland, xfwm4, Openbox and KWin on X11. Other runs checked Windows at
+125 %, 150 % and 200 %, and windows that move between two monitors with different scales. The last
+runs also found and fixed two drawing stalls that the patch itself caused on X11, and found the
+cause of the Wayland stall in Mutter.
 
 - **Rune today.** A borderless window (`WindowOptions { borderless: true }`) with a `.window_drag()`
   bar can be dragged, double-clicked to maximise and restore, and closed. Nothing else works: Rune
@@ -18,8 +18,10 @@ in Mutter.
   Linux back ends.
 - **`rune-window-chrome.patch`** passes through what winit already has: resize from the edges, the
   window menu, maximise and restore, minimise, and the maximised state. It works on Windows 11, on
-  Wayland (Mutter, KWin, Sway) and on X11 (Mutter, xfwm4). Details are in the platform sections.
-  Sway has no maximise, minimise or window menu, so those buttons do nothing there. The first
+  Wayland (Mutter, KWin, Sway) and on X11 (Mutter, xfwm4, Openbox, KWin). Details are in the
+  platform sections. Sway has no maximise, minimise or window menu, so those buttons do nothing
+  there. Hyprland reports every window as maximised and tiled, and ignores move, resize and
+  minimise requests, so almost none of the app's own controls work there. The first
   version of the patch made Rune stop drawing on X11 in two cases. The patch now fixes both (see
   "Two X11 drawing stalls in the patch, now fixed" under X11).
 - **Windows can keep its native caption buttons.** A window whose content reaches the top edge can
@@ -30,7 +32,8 @@ in Mutter.
 - **GNOME has no native buttons for this kind of window.** Mutter offers no server-side
   decorations, so the app must draw its own buttons, as GTK4 apps do. Ruwel draws them on Linux.
   KWin drops its own frame when winit asks for client-side mode. Sway does not while a window is
-  tiled: it draws its own title bar above the app's bar (Rune #? (proposal 5)).
+  tiled: it draws its own title bar above the app's bar (Rune #? (proposal 5)). Hyprland also
+  answers with server-side mode, but draws only a 2 px border.
 - **macOS keeps the native traffic lights** in Ruwel's transparent title bar mode. The
   window's represented file (the proxy icon next to the title) is not reachable through Rune, and it
   cannot show at all while Rune hides the title (Rune #? (proposal 6)). When an app sets the file
@@ -94,6 +97,8 @@ with the reason.
 | **KWin** | The same machine. KWin 6.6.6 (`kwin_wayland --virtual`, 1600 × 1000, scale 1), with its own runtime directory and D-Bus session, and without the Plasma shell. | KWin's fake input, KWin scripts for window state, maximise and quick tile, and KWin's screenshot API. `WAYLAND_DEBUG=1`, and a small probe window that prints the decoded states of each `configure`. |
 | **Sway** | The same machine. Sway 1.11 with wlroots 0.19.2, headless back end, one 1600 × 1000 output, no bar. | A virtual pointer (`zwlr_virtual_pointer_v1`), `swaymsg` for commands and window state, and screen copies (`zwlr_screencopy_manager_v1`). `WAYLAND_DEBUG=1` and the same probe window. |
 | **xfwm4** | The same machine. xfwm4 4.20.0 with its compositor off, on Xvfb 21.1.22 (1600 × 1000). Mesa drew through its software path. | XTest on that Xvfb display only, `xprop`, `xwininfo`, cursor names from `XFixesGetCursorImage`, and screenshots of the Xvfb root. |
+| **Hyprland** | The same machine. Hyprland 0.53.3 (aquamarine 0.10.0), nested in a headless KWin (`kwin_wayland --virtual`), with its own D-Bus session. One 1600 × 1000 output at scale 1, animations off, dwindle layout, its own XWayland. The fixed patch, from Ruwel `ccbbc06`. | A virtual pointer (`zwlr_virtual_pointer_v1`), `hyprctl dispatch` for commands and `hyprctl clients -j` for window state, and screen copies (`zwlr_screencopy_manager_v1`). `WAYLAND_DEBUG=1` and the same probe window. On XWayland, `xprop`, `xwininfo` and cursor names from `XFixesGetCursorImage`. |
+| **Openbox and KWin X11** | The same machine. Openbox 3.6.1 and KWin 6.6.4 (`kwin_x11`, compositing off), each on its own Xvfb (1600 × 1000) with its own D-Bus session. Xvfb has no DRI3, so Mesa drew with lavapipe. The fixed patch, from Ruwel `ccbbc06`. | XTest on that Xvfb display only, `xprop`, `xwininfo`, cursor names from `XFixesGetCursorImage`, `XGetImage` screenshots, and KWin scripts for KWin's own window actions. |
 | **macOS** | macOS 27.2 (build 26B123). Rune `781e2b6` from `./setup.sh`, winit 0.30.13. | A scratch crate that depends on `vendor/rune` and `objc2`. Synthetic events through `CGEventPost`. Window frames through `CGWindowListCopyWindowInfo`. For the path menu, also a plain AppKit window as the control, `CGEventPostToPid`, the accessibility (AX) API and AWT Robot (JDK 25). Before each event, the test checked that the test app was in front and that its window was the topmost window at the point. For full screen, the test set `AXFullScreen` through the AX API and read the buttons' frames through AX. For the size animation, Rune's own headless trace with a virtual clock. |
 | **Linux build** | The Linux machine without a display used for issue #39, with Mesa's lavapipe Vulkan driver. | Builds, unit tests and headless renders only. |
 
@@ -217,6 +222,10 @@ monitor, are in "Display scale and moving between monitors", below.
   `WM_MOUSEMOVE`. winit sent `CursorLeft` when the pointer entered the area, then no `CursorMoved`
   or `MouseInput` while it stayed there (`ncprobe htmax`). Windows still showed
   the Snap layouts flyout after a hover, and the release maximised the window.
+- **A fallback for borderless windows.** If Rune keeps borderless windows on Windows, it can answer
+  `WM_NCHITTEST` with `HTMAXBUTTON` over an app-drawn maximise button. This opens the Snap layouts
+  flyout. But Windows then sends only non-client mouse messages over that button, so Rune would
+  have to turn them into hover and press itself.
 
 ### Native caption buttons over a wgpu surface
 
@@ -259,7 +268,7 @@ The visible native buttons (last row of the table) behave as on any window:
 | Action | Result |
 | --- | --- |
 | Hover minimise | highlight and the "Minimise" tooltip |
-| Hover close | the "Close" tooltip and the red highlight `#C42B1C` after a second move inside the button; a single jump from the content onto the button shows no red (see Rune #? (proposal 3)) |
+| Hover close | the "Close" tooltip and the red highlight `#C42B1C` after a gradual move; a single synthetic jump from the content only flashes it (see "An opaque bar with a hole under the buttons") |
 | Hover maximise | highlight and the Snap layouts flyout |
 | Press minimise, move away, release | pressed state, then cancelled: not minimised |
 | Click minimise, maximise, restore, close | minimised; maximised (the glyph changes to restore); restored to 300,200; closed |
@@ -267,7 +276,8 @@ The visible native buttons (last row of the table) behave as on any window:
 
 Not run in this mode, because it needs Rune #? (proposal 3) to exist first: native buttons inside a
 Rune window, resize from the borders, and resize performance with a transparent DirectComposition
-surface.
+surface. In the screenshots of this mode, the window's top corners were round. Its shadow was not
+checked.
 
 **The app must move its bar while maximised, by the frame inset for the window's DPI.** A
 maximised window's top edge is off screen by that inset: 8 px at 100 %, 9 px at 125 %, 11 px at 150 % and 13 px at 200 %. In a
@@ -278,6 +288,45 @@ at the window top fixed it: `HTMAXBUTTON` on y = 0–25, and all buttons work. T
 200 %. So the app must lay out its bar lower by the inset while the window is maximised. It needs
 the maximised state for that (Rune #? (proposal 2)). It must also extend the DWM frame by the same
 inset (see below).
+
+### An opaque bar with a hole under the buttons
+
+**The bar does not need to be transparent. An opaque bar with a transparent hole under the buttons
+works at 100 % and 200 %. While maximised, the hole must move down by the frame inset, because
+`DWMWA_CAPTION_BUTTON_BOUNDS` ignores the inset.**
+
+Run on the **Windows** set-up, on both displays, with no setting changed. `ncprobe` drew an opaque
+40 dp bar, with alpha 0 only inside the rectangle that `DWMWA_CAPTION_BUTTON_BOUNDS` returned,
+read again on every frame. A lime window behind the test window showed any see-through pixel.
+Screen coordinates:
+
+| State | Buttons, by hit test | Hole from the raw bounds | Hole moved down by the inset | See-through pixels outside the hole |
+| --- | --- | --- | --- | --- |
+| 100 %, restored | x 969–1108, y 201–230 | x 963–1107, y 201–229 | – (only when maximised) | 0 |
+| 100 %, maximised | x 2419–2559, y 0–28 | y 0–21: rows 22–28 of the buttons are under the bar | y 0–29 | 0 |
+| 200 %, restored | x −1666…−1387, y 301–357 | x −1678…−1388, y 300–356 | – (only when maximised) | 0 |
+| 200 %, maximised | x −281…−1, y 0–55 | y 0–43: rows 44–55 of the buttons are under the bar | y 0–56 | 0 |
+
+- While maximised, `DWMWA_CAPTION_BUTTON_BOUNDS` returns y 0–30 (100 %) and y 0–57 (200 %) from
+  the window top, as when restored. The window top is then 8 or 13 px above the screen, but DWM
+  draws and hit-tests the buttons from screen y 0. Moving the rectangle down by the frame inset
+  fixes it.
+- The bounds reach 6 px (100 %) or 12 px (200 %) further left than the minimise hit area. That
+  strip shows the caption colour, so it is not visible when the bar has the caption colour.
+- Through the hole, at both scales, the buttons behaved as under the transparent bar: hover, press
+  and cancel, minimise, maximise, restore, close, and the Snap layouts flyout over maximise and
+  restore.
+
+**The red close hover needs nothing from the app.** After a single synthetic jump of the pointer
+from the content onto the close button, the button flashed red and faded back within about 200 ms.
+There was no steady red in 24 of 24 tries. After a gradual move (20 steps, 15 ms apart), the red
+`#C42B1C` stayed in 24 of 24 tries. The opaque bar with a hole and the fully transparent bar gave
+the same numbers, at 100 % and 200 %, so the pixels under the button do not matter. Earlier runs
+found the same with other window settings (caption colour, dark mode, passing the non-client mouse
+messages on). Notepad and a WinForms window show the red even after a single jump. Believed, from
+an earlier message log: Windows ends the hover on the first non-client move that comes from the
+client area, because `WM_NCCALCSIZE` gave the caption to the client. A real mouse sends many moves,
+so a user sees the red hover.
 
 ### Display scale and moving between monitors
 
@@ -339,7 +388,8 @@ The margin fix for the see-through strip was checked at 100 % and 200 %. It was 
 highlight appear 0.6–2.1 s after the pointer arrived, at 200 %. A timed run did not reproduce it.
 The script sampled a pixel inside each button every few ms after one `SetCursorPos`. In 60 tries
 over the three buttons and four scales, the highlight came 21–79 ms after the pointer arrived. A
-plain decorated winit window gave 31–76 ms. The earlier run took one screenshot per hover, so the
+plain decorated winit window gave 31–76 ms. For the close button, this was the start of a short
+flash (see "An opaque bar with a hole under the buttons"). The earlier run took one screenshot per hover, so the
 delay may have come from the capture. That is not verified.
 
 **The 2 px of `HTCLIENT` in the left border is Windows' own behaviour.** A plain decorated winit
@@ -364,6 +414,19 @@ Moves between the monitors:
 | Win+Shift+Arrow, restored window | **wrong place**: across both monitors, at 125 %, 150 % and 200 % (see Notes) | **the same** with winit 0.30.13; correct with winit 0.31.0-beta.4 |
 | Win+Shift+Arrow, maximised window | **wrong content size** (Rune #? (bug 2)), at 125 %, 150 % and 200 %, patched and unpatched. Win+Down then gives a correct 640 × 400 window. With the 2-line fix in the bug report, correct both ways | correct both ways: the content fills the client, bar 40 or 80 px |
 
+**Maximised moves between monitors, in detail (Rune #? (bug 2)).** From 200 % to 100 %, the
+window and its client were right (window rect −8,−8, client 2560 × 1392). But Rune drew a
+1280 × 696 px frame in the top-left corner, and the rest of the window was black. The drawn
+restore button was in the black part and did nothing. From 100 % to 200 %, Rune laid out 3840 dp
+across at scale 2, so the right half of the bar, with the title and the buttons, was outside the
+window. Win+Down then restored a correct 640 × 400 window. Moves between 125 % and 100 %, and
+between 150 % and 100 %, failed the same way. The unpatched spike, maximised with Win+Up, showed
+the same black area after a move from 200 % to 100 %. A plain winit window drew correctly in both
+directions, and its log gave the order of the events: `Resized`, then `ScaleFactorChanged`. With
+the fix in the bug report, the patched spike moved correctly in both directions at 125 %, 150 % and
+200 %, and the drawn restore button restored it. Only the maximised moves were run with the fix.
+The full-screen branch of the fix was not tested.
+
 ## X11
 
 Every row below was run on the **X11** set-up (Xwayland under Mutter 50.1) with
@@ -382,7 +445,7 @@ Every row below was run on the **X11** set-up (Xwayland under Mutter 50.1) with
 | Double-click, keyboard tiling, touch | double-click works (above) | under headless Mutter: double-click maximised and restored in 8 of 8. Super+Left and Super+Right tiled the window to 800 × 968 at each side; Super+Up and Super+Down maximised and restored. A touch tap on the maximise button maximised the window. In the first version of the patch, Rune then often stopped drawing (stall A below). | – |
 | Resize from the edges | **no**: no change from a drag at the right edge | works from all 8 edges and corners: each 40 px drag resized in the right direction | – |
 | Resize cursors | **no** diagonal cursors in `rune::Cursor` [source] | `Cursor::WindowResize(edge)`: `n-resize`, `s-resize`, `e-resize`, `w-resize`, `nw-resize`, `ne-resize`, `sw-resize`, `se-resize` (`XFixesGetCursorImage().name`) | – |
-| Window menu on right-click | **no** menu | **no** menu: winit's X11 `show_window_menu` is empty [source] | Rune #? (proposal 5): `_GTK_SHOW_WINDOW_MENU`, measured to work on Mutter and xfwm4 |
+| Window menu on right-click | **no** menu | **no** menu: winit's X11 `show_window_menu` is empty [source] | Rune #? (proposal 5): `_GTK_SHOW_WINDOW_MENU`, measured to work on Mutter, xfwm4 and KWin X11, not on Openbox |
 | Tiled states | Super+Left gave `_NET_WM_STATE = MAXIMIZED_VERT, FOCUSED` and `_GTK_EDGE_CONSTRAINTS = 89` (top, bottom and left tiled, right resizable, in GTK's bit layout) (`xprop`); winit does not read it [source]. On the physical display: 170 while restored (all four edges resizable) and 85 while maximised (all four edges tiled). | the same values with the patch under headless Mutter: 89 after Super+Left, 149 after Super+Right (top, right and bottom tiled, left resizable), 85 maximised, 170 restored. The spike still draws its border while tiled. | Rune #? (proposal 5) |
 | Touch drag on the bar | **no**: the window did not move (virtual touchscreen) | – | Rune #? (bug 1) |
 | 1 dp border, active and inactive | – | active: 1 px `#43454A`, title `#DFE1E5`; inactive: 1 px `#393B40`, title `#6F737A`; maximised: no border (pixel rows of window-only screenshots) | – |
@@ -411,6 +474,30 @@ buttons, the edges and right-click do nothing.
 | `_GTK_SHOW_WINDOW_MENU` by hand | listed in `_NET_SUPPORTED`. The same client message as on Mutter opened xfwm4's window menu at the point. Escape closed it. |
 | Tiled states | after a drag to the left screen edge tiled the window to 800 × 1000: **no** `_GTK_EDGE_CONSTRAINTS` (xfwm4 does not list it in `_NET_SUPPORTED`), and `_NET_WM_STATE` is only `_NET_WM_STATE_FOCUSED` |
 | Redraw after a window-manager maximise or restore | new layout drawn 25–29 ms after the `_NET_WM_STATE` message, in 6 of 6 trials, pointer outside the window |
+
+### Openbox and KWin on X11
+
+Run on the **Openbox and KWin X11** set-up with the fixed patch. The unpatched build matches the
+"Today" column above: drag and double-click work, and the other buttons, the edges and right-click
+do nothing.
+
+| Feature | Openbox 3.6.1 | KWin 6.6.4 (X11) |
+| --- | --- | --- |
+| No frame | works: `_MOTIF_WM_HINTS` asks for no decorations, and `_NET_FRAME_EXTENTS` is 0, 0, 0, 0 | works, but KWin does not set `_NET_FRAME_EXTENTS` at all |
+| Drag, double-click | work (both builds). A synthetic double-click with 0 ms presses did nothing in 6 of 6 tries; with 30 ms presses, as a real click has, 14 of 14 worked | work (both builds), also with 0 ms presses |
+| Resize from the edges, cursors | works from all 8 edges and corners, with `n-resize` … `se-resize` | the same |
+| Maximise, restore, minimise buttons | work: `_NET_WM_STATE_MAXIMIZED_HORZ, _VERT`; `_NET_WM_STATE_HIDDEN` | work: the same states, and `WM_STATE` Iconic |
+| Maximise and restore by the window manager | from Openbox's own menu (Alt+Space), and by `_NET_WM_STATE` messages (10 of 10). The icon follows | from KWin scripts (10 of 10), `_NET_WM_STATE` messages (10 of 10) and KWin's window menu |
+| Window menu on right-click | **no** menu | **no** menu |
+| `_GTK_SHOW_WINDOW_MENU` by hand | **not** in `_NET_SUPPORTED`, and the message did nothing. Only Openbox's own Alt+Space opens its menu | listed. KWin opened its window menu at the point, and its Maximise item worked |
+| Tiled states | Openbox 3.6 has no tiling | quick tile and an edge drag of the bar tiled the window, but `_NET_WM_STATE` was only `_NET_WM_STATE_FOCUSED`, and there was no `_GTK_EDGE_CONSTRAINTS`. The spike kept its border |
+| Redraw after a maximise or restore | no stale window image after `_NET_WM_STATE` messages (10), button clicks (10) or double-clicks (8) | none after `_NET_WM_STATE` messages (10), KWin scripts (10), button clicks (10) or double-clicks (8) |
+
+**Of the X11 window managers tested, only Mutter reports a tiled state.** xfwm4 and KWin X11 tile
+the window with no property that says so, and Openbox does not tile. **winit's X11
+`show_window_menu` is empty** [source], so a right-click opens nothing on any of them.
+`_GTK_SHOW_WINDOW_MENU` works on Mutter, xfwm4 and KWin X11. It does not work on Openbox or on
+Hyprland's XWayland (see "Hyprland" under Wayland).
 
 ### Two X11 drawing stalls in the patch, now fixed
 
@@ -457,6 +544,12 @@ that set `dirty`. A resize alone is laid out at once: `tx.relayout` is set only 
 dirty (`runtime/frame.rs:542`), and it makes `layout_instant` true (`runtime/commit/apply.rs:349`).
 With the view re-run, every element moved on its spring instead. Why Xwayland's copy stops
 following the later presents was not found. The fix removes the trigger.
+
+**On Openbox and KWin X11, even the first version of the patch did not stall** (0 of 36
+transitions, on Xvfb with lavapipe). So these set-ups cannot show that the fix works, and the
+stalls depend on the X server or the graphics path, not only on the window manager. The cause of
+the difference was not investigated. These runs do show the effect of fix B: one frame for each
+window manager transition, instead of 55–160 frames over about 0.7 s.
 
 **On the physical display, before the fix.** Mutter maximised and restored the patched spike in
 answer to `_NET_WM_STATE` messages. The X server's copy was left mid-animation at every scale
@@ -528,6 +621,38 @@ otherwise. On both, the unpatched build matches the "Today" column above.
 | Full screen | – | the spike keeps its 1 dp border and title bar, because Rune reports only "maximised" |
 | Redraw after a compositor-driven resize | first frame 7–17 ms after the `configure` in 12 of 12 maximises and restores from a KWin script, with no input to the app. Mesa used the same FIFO path (`wp_fifo_v1.set_barrier`) as on Mutter. | first frame 9–18 ms after the `configure` in 10 of 10 trials. Sway 1.11 does not offer `wp_fifo_v1`, so this does not test the FIFO path. |
 
+### Hyprland
+
+Run on the **Hyprland** set-up with the fixed patch, on Wayland and on Hyprland's XWayland.
+
+**On Hyprland 0.53.3 the app's own controls barely work.** Hyprland reports every window as
+maximised and tiled, ignores move and resize requests, and treats both maximise requests as a
+toggle. It draws no title bar, so the window has only one bar, the app's own.
+
+| Feature | Wayland | XWayland |
+| --- | --- | --- |
+| Decoration mode | the spike asks for client-side mode and gets `server_side`, tiled and floating. Hyprland draws only a 2 px border, no title bar | no frame: `_MOTIF_WM_HINTS` asks for no decorations, and Hyprland draws only its 2 px border |
+| What the compositor supports | `wm_capabilities`: `fullscreen maximize`, so no window menu and no minimise | `_NET_SUPPORTED` has 11 atoms, with `_NET_WM_MOVERESIZE`, but no `_GTK_SHOW_WINDOW_MENU` and no `_GTK_EDGE_CONSTRAINTS` |
+| Window states | every `configure` has `maximized` and all four `tiled_*` states: tiled, floating, floating from the start, and maximised by Hyprland alike. Only full screen adds a state. No `constrained_*` states | `_NET_WM_STATE` is only `_NET_WM_STATE_FOCUSED`, tiled, floating or maximised |
+| The spike's own chrome | always in "maximised" mode: no border, no resize strips, and the "restore" icon | keeps its border and strips, and the "maximise" icon, also when Hyprland has maximised it |
+| Drag from the bar | `xdg_toplevel.move` is sent and ignored: tiled 3 of 3, floating 2 of 2 | ignored: `_NET_WM_MOVERESIZE` is listed but does nothing |
+| Resize from the edges | not possible: there are no strips, so no `resize` request | ignored on all 4 edges of a floating window. The resize cursors are right on all 8 |
+| Maximise button, double-click | the spike sends `unset_maximized`, and Hyprland toggles its maximise: the first click maximises, the next one restores. The icon never changes | the same toggle. The app is never told |
+| Minimise button | `set_minimized` is sent and ignored | **maximises** the window (3 of 3), and the next click restores it. The cause was not verified |
+| Right-click on the bar | `show_window_menu` is sent and ignored | nothing (winit's X11 `show_window_menu` is empty). `_GTK_SHOW_WINDOW_MENU` sent by hand opened nothing |
+| Redraw after a compositor resize | first frame 8–36 ms after the `configure`, 13 of 13, with Mesa on `wp_fifo_v1` | new layout 10–33 ms after the command, 13 of 13 |
+
+The unpatched build gets the same decoration mode and states. It keeps its border, because it
+ignores the states. Its double-click also toggles Hyprland's maximise.
+
+Read in the Hyprland `v0.53.3` source [source], through a web summary and not a local checkout, so
+these are likely but not certain: every decoration path returns server-side mode; Hyprland adds
+`maximized` on the first commit, with the comment "this forces apps to not draw CSD"; and `move`,
+`resize` and the X11 `_NET_WM_MOVERESIZE` message have no handler.
+
+So on Hyprland an app cannot use `maximized` alone to decide whether to draw its border and resize
+strips. A floating window has the same 6 states as a maximised one.
+
 ### Display scale
 
 Measured on the **Physical display** set-up.
@@ -587,6 +712,9 @@ screen sizes; it was not checked on the panel.
   to 11 px outside the visible edge and nothing at 12 px. Mutter reports its buffer 25 px larger than
   the frame on each side. The spike's strips are 4 dp *inside* the window. This
   is a design choice for epic #4.
+- **winit knows the decoration mode but does not report it.** winit's `is_decorated()` returns true
+  on Wayland when the last `configure` chose server-side mode [source], but Rune does not pass it
+  on. So an app cannot tell that Sway draws a second title bar.
 - **The inactive border colour is the spike's own choice** (`border.alpha(0.6)`), not a value read
   from Jewel [source]. Epic #4 must check it against Jewel's `TitleBarOnLinux`.
 - **Jewel's Linux title bar ignores `button-layout` and has no resize code** [source]. Read in
@@ -627,7 +755,16 @@ Mode "full-size" uses the same `Chrome` as `chrome_spike.rs` (`full_size_content
 | ![Titled macOS window with the proxy icon and the edited dot](img/chrome-macos-proxy-titled.png) | ![Full-size content macOS window with only the traffic lights](img/chrome-macos-proxy-fullsize.png) |
 
 `representedURL` does not change the title text. `setTitleWithRepresentedFilename:` would. The
-title stayed "Represented file check".
+title stayed "Represented file check". Today an app can set the represented file only with `unsafe`
+objc2 code in `App::on_window`, and it must reach the window again for every change.
+
+**Hiding the traffic lights.** Hiding them, through winit's `with_titlebar_buttons_hidden(true)`
+at creation or AppKit's `setHidden:`, worked in titled and full-size content windows. They stayed
+hidden after a programmatic resize, a title change, zoom, unzoom, minimise and restore. Rune's own
+traffic light placement only moves them and never shows them again. `Cx::titlebar_inset()` dropped
+from 74 to 0. Close, minimise and zoom still worked as window actions. Today an app can do this only
+with its own AppKit code in `App::on_window`, because Rune does not pass the winit attribute
+through.
 
 ### Path menu
 
@@ -689,54 +826,38 @@ A floating window cannot enter full screen (`AXFullScreen` failed with error -25
 ## Rune bugs found while measuring
 
 Two Rune bugs, to file as bug reports next to the proposals. "Rune #? (bug N)" refers to bug N
-below. Each one becomes a real anomalyco/rune issue number when the report is filed.
+below. Each one becomes a real anomalyco/rune issue number when the report is filed. Neither bug
+depends on `rune-window-chrome.patch`.
 
 ### 1. A touch drag on the title bar never starts
 
-This bug does not depend on the patch.
-
 **What we're trying to do.** On a touchscreen, dragging the title bar with a finger should move the
-window, as with the pointer.
-
-**What happens.** On Wayland and on X11, with a virtual touchscreen inside Mutter, a touch down on
-the bar, 12 moves of 10 px and a touch up moved nothing. On Wayland, the client got `wl_touch.down`
-and `motion` and sent no `xdg_toplevel.move`.
+window, as it does with the pointer.
 
 **Missing:** Rune's touch path (`window.rs::touch` → `Runtime::touch`) never sets a
-`TitlebarAction`, so it never calls `drag_window()` for a finger [source]. After Rune is fixed, winit
-is the second blocker on Wayland: `drag_window` uses the latest pointer button serial, with a TODO
-for touch serials [source].
+`TitlebarAction`, so it never calls `drag_window()` for a finger [source]. On Wayland, winit is a
+second blocker: `drag_window` uses the latest pointer button serial, with a TODO for touch serials
+[source].
+
+**Evidence.** With a virtual touchscreen in Mutter, a touch drag on the bar moved nothing, on
+Wayland and on X11. On Wayland the client got `wl_touch.down` and `motion`, and sent no
+`xdg_toplevel.move`.
 
 ### 2. A maximised window moved to a monitor with another scale draws at the wrong size
 
-This bug does not depend on the patch.
-
 **What we're trying to do.** On Windows, a maximised window that moves to a monitor with another
-scale (Win+Shift+Left or Win+Shift+Right) should fill the new monitor and lay out at the new scale.
+scale (Win+Shift+Left or Win+Shift+Right) should fill the new monitor and lay out at the new
+scale.
 
-**What happens.** On the **Windows** set-up, with the patched spike:
+**Missing:** for a maximised window, Windows sends `Resized` with the new size first, then
+`WM_DPICHANGED` (`ScaleFactorChanged`). winit does not resize a maximised window after it [source].
+Rune's `ScaleFactorChanged` handler on Windows (`crates/rune/src/window/events.rs`) takes the
+current size as the old scale's size and rescales it again [source]. So Rune applies the scale
+change twice.
 
-- From 200 % to 100 %, the window and its client are right (window rect −8,−8, client
-  2560 × 1392). But Rune draws a 1280 × 696 px frame in the top-left corner, and the rest of the
-  window is black. The drawn restore button is in the black part and does nothing.
-- From 100 % to 200 %, Rune lays out 3840 dp across at scale 2. The right half of the bar, with
-  the title and the buttons, is outside the window.
-- Win+Down then restores a correct 640 × 400 window.
-
-The same happens between 125 % and 100 %, and between 150 % and 100 %. The unpatched spike,
-maximised with Win+Up, shows the same black area after a move from 200 % to 100 %. A plain winit
-window drew correctly in both directions.
-
-**Missing:** For a maximised window, Windows sends `Resized` to the new monitor's size first, and
-`WM_DPICHANGED` (`ScaleFactorChanged`) after it. This order is from the plain winit window's log.
-winit does not resize a maximised window on `WM_DPICHANGED`, so no second `Resized` follows
-[source]. Rune's `ScaleFactorChanged` handler on Windows (`crates/rune/src/window/events.rs`, the
-branch with the comment "Still the old scale's size: Windows resizes the window after this event")
-takes the current size as the old scale's size and rescales it again [source]. So Rune applies the
-scale change twice: 2560 × 1392 px becomes 1280 × 696 px.
-
-**Tested fix.** Skip the second rescale when the window is maximised or full screen. This is the
-same condition that winit uses to decide whether to resize (`allow_resize`) [source]:
+**Fix.** Skip the second rescale when the window is maximised or full screen. winit uses the same
+condition (`allow_resize`) [source]. Line numbers are for Rune `781e2b6` with
+`rune-window-chrome.patch` applied.
 
 ```diff
 --- a/crates/rune/src/window/events.rs
@@ -755,10 +876,10 @@ same condition that winit uses to decide whether to resize (`allow_resize`) [sou
                  };
 ```
 
-The line numbers are for Rune `781e2b6` with `rune-window-chrome.patch` applied. With this change,
-the patched spike moved correctly in both directions at 125 %, 150 % and 200 %: the content fills
-the window, and the drawn restore button restores it. Only the maximised moves were run with the
-fix. The other spike checks were not run again with it, and the full-screen branch was not tested.
+**Evidence.** On Windows 11, a maximised window moved from 200 % to 100 % drew a 1280 × 696 px
+frame in a 2560 × 1392 px client, and the rest was black. From 100 % to 200 %, the right half of
+the bar was outside the window. With the fix, moves between 100 % and 125 %, 150 % or 200 % drew
+correctly in both directions.
 
 ## Notes on the spike (not Rune bugs)
 
@@ -814,6 +935,7 @@ did not happen anywhere else:
 - **KWin 6.6.6**: 12 of 12 maximises and restores from a KWin script drew within 7–17 ms. Mesa used
   `wp_fifo_v1` here too.
 - **Sway 1.11**: 10 of 10 drew within 9–18 ms. Sway does not offer `wp_fifo_v1`.
+- **Hyprland 0.53.3**: 13 of 13 drew within 8–36 ms. Mesa used `wp_fifo_v1` here too.
 - **xfwm4 4.20.0** (X11): 6 of 6 drew within 25–29 ms.
 
 **What this means for Ruwel.** Rune needs no change for real displays. For tests under headless
@@ -825,7 +947,8 @@ maximise; a maximise started by Mutter there needs keyboard or pointer input, so
 
 The spike asks for 640 × 360 dp and sets no minimum size, so Rune's default minimum of 420 × 400
 applies (`DEFAULT_MIN_SIZE` in `windows.rs`) [source]. Windows, headless Mutter and xfwm4 opened it
-at 640 × 400. KWin and Sway map it at 640 × 360, below the minimum. On the physical display, Wayland
+at 640 × 400. KWin and Sway map it at 640 × 360, below the minimum. Openbox and KWin on X11 opened it at
+640 × 400. On the physical display, Wayland
 at both scales opened it at 640 × 360 dp, and after a maximise and restore it came back at
 640 × 400 dp. X11 does the same. Once, at 133 % on X11, the spike started at 640 × 567 dp, with
 `WM_NORMAL_HINTS` that look computed at scale 2.83 (3840 px across the 360 mm that Xwayland
@@ -999,177 +1122,144 @@ They show the layout only: the headless renderer draws no OS window.
 ## Proposed Rune issues
 
 The coordinator files these on anomalyco/rune after review. They are in the order Ruwel needs
-them. Each one says what we are trying to do and what is missing. "Rune #? (proposal N)" refers to
-proposal N below. Each one becomes a real anomalyco/rune issue number when the proposal is filed.
+them. Each one says what we are trying to do, what is missing, an API sketch and the measured facts
+behind it. "Rune #? (proposal N)" refers to proposal N below. Each one becomes a real
+anomalyco/rune issue number when the proposal is filed. The full measurements are in the platform
+sections above.
 
 ### 1. Resize a borderless window from edges the app draws
 
-**What we're trying to do.** We draw our own title bar in a borderless window on Linux, and we want
-the window to resize from its edges like any other window.
+**What we're trying to do.** Our app draws its own title bar in a borderless window. The window
+should still resize from its edges, like any other window.
 
 **Missing:** a way to start a resize from an element. Today a borderless Rune window cannot be
-resized with the pointer on Windows, X11 or Wayland. winit already has
-`drag_resize_window`.
+resized with the pointer on Windows, X11 or Wayland. winit already has `drag_resize_window`.
 
-**API sketch.** `El::window_resize(WindowEdge)`, handled like `.window_drag()`: the press calls
-winit's `drag_resize_window` inside the mouse-down. It sets `Cursor::WindowResize(edge)` unless the
-element has its own cursor. On macOS it does nothing. `rune-window-chrome.patch` implements this. It
-works on Windows 11, on Wayland under Mutter, KWin and Sway, and on X11 under Mutter and xfwm4.
+**API sketch.** `El::window_resize(WindowEdge)`, handled like `.window_drag()`: a press calls
+winit's `drag_resize_window` inside the mouse-down event. The element shows
+`Cursor::WindowResize(edge)` unless it sets its own cursor. On macOS it does nothing.
+
+**Evidence.** A prototype of this API resized the window from its edges and corners on Windows 11,
+on Wayland (Mutter, KWin, Sway) and on X11 (Mutter, xfwm4, Openbox, KWin). The 8 resize cursors
+were right on every Linux window manager tested.
 
 ### 2. Maximise, minimise and the maximised state
 
-**What we're trying to do.** On Linux our title bar has its own minimise and maximise or restore
-buttons, and the maximise icon must follow the real window state however it changed: the button, a
-double-click, a keyboard shortcut, or the window manager. On Windows, with native buttons
-(Rune #? (proposal 3)), the app must still know when the window is maximised, because it must move its bar
-down by the frame inset then (8 px at 100 %, 9 px at 125 %, 11 px at 150 %, 13 px at 200 %).
+**What we're trying to do.** Our title bar has its own minimise and maximise buttons. The maximise
+icon must follow the real window state, however it changed: the button, a double-click, a keyboard
+shortcut or the window manager.
 
-**Missing:** Rune ignores `Tx::minimize` on a borderless window, has no maximise request, and the
+**Missing:** Rune ignores `Tx::minimize` on a borderless window. It has no maximise request. The
 view cannot read whether the window is maximised.
 
-**API sketch.** `Tx::toggle_maximize()` (or `Tx::set_maximized(bool)`) and
-`Cx::window_maximized() -> bool`, updated on each resize. `Tx::minimize()` minimises borderless
-windows off macOS. Later, `Cx::window_state()` could also report full screen and the tiled edges
-(Rune #? (proposal 5)). The patch implements the first three. They work on Windows 11, on Mutter
-(Wayland and X11), on KWin and on xfwm4. Sway has no maximise or minimise and ignores both requests.
-An app needs to know this to hide the buttons (Rune #? (proposal 5)).
+**API sketch.** `Tx::toggle_maximize()` (or `Tx::set_maximized(bool)`), and
+`Cx::window_maximized() -> bool`, updated on each resize. `Tx::minimize()` also minimises
+borderless windows, except on macOS. Later, `Cx::window_state()` can also report full screen and
+the tiled edges (Rune #? (proposal 5)).
+
+**Evidence.** A prototype of these calls worked on Windows 11, on Mutter (Wayland and X11), on KWin
+(Wayland and X11), on xfwm4 and on Openbox. The icon followed the buttons, double-clicks, keyboard
+shortcuts and window manager actions. Sway ignores both requests (Rune #? (proposal 5)).
 
 ### 3. Native caption buttons on Windows
 
-**What we're trying to do.** On Windows we want the content to reach the top edge of the window and
-still keep Windows' own minimise, maximise and close buttons, with their hover, press, tooltips and
-the Snap layouts flyout. The app draws the rest of the title bar.
+**What we're trying to do.** On Windows, the app's content should reach the top edge of the window
+and still keep Windows' own minimise, maximise and close buttons, with their hover, press,
+tooltips and the Snap layouts flyout. The app draws the rest of the title bar.
 
-**Missing:** Rune has no way to keep the native caption over its GPU surface. A test program on
-winit 0.30.13 and wgpu 30.0.1 shows that it works (on Windows 11 at 100 %, 125 %, 150 % and 200 %, see the
-Windows section).
-It needs all of these:
+**Missing:** Rune cannot keep the native caption buttons over its GPU surface. This needs:
 
-1. A decorated window with a window subclass (`SetWindowSubclass`). A winit message hook cannot do
-   it, because it never sees `WM_NCHITTEST`.
-2. In the subclass: `DwmDefWindowProc` first; `WM_NCCALCSIZE` that moves the client top back to the
-   window top; `DwmExtendFrameIntoClientArea` with the bar height as the top margin (the bar
-   height plus the frame inset while maximised, or a strip under the bar is see-through); and
-   `WM_NCHITTEST` that answers `HTTOP` for a thin top strip, `HTCAPTION` over `.window_drag()`
-   empty space, and the default answer elsewhere.
-3. A surface that is transparent under the buttons: `DxgiFromVisual` (Rune already uses it), a
-   premultiplied alpha mode, and no redirection bitmap. With an opaque surface, or with the
-   redirection bitmap kept, the buttons are hidden.
-4. The caption colour, for example through `DWMWA_CAPTION_COLOR` and
-   `DWMWA_USE_IMMERSIVE_DARK_MODE`.
-5. The maximised state (Rune #? (proposal 2)), so that the app lays out its bar lower by the frame
-   inset while maximised. The inset depends on the DPI: 8 px at 100 %, 9 px at 125 %, 11 px at 150 %, 13 px at 200 %. Rune must
-   read it with `GetSystemMetricsForDpi(SM_CYSIZEFRAME) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER)`
-   and must not scale 8 px. If the client top is moved down instead, the buttons stop answering hit
-   tests.
-6. A way for the app to know where the buttons are, so that it does not draw there.
-7. Its own handling of `WM_DPICHANGED`. With winit's handler, the window grows by one caption
-   height on every move to a monitor with another scale, because the subclass removed the caption
-   that winit adds back.
+1. A decorated window with a window subclass (`SetWindowSubclass`). winit's message hook never
+   sees `WM_NCHITTEST`.
+2. In the subclass: `DwmDefWindowProc` first. `WM_NCCALCSIZE` that puts the client top at the
+   window top. `DwmExtendFrameIntoClientArea` with the bar height as the top margin, plus the frame
+   inset while maximised. `WM_NCHITTEST` that answers `HTTOP` on a thin top strip, `HTCAPTION`
+   over `.window_drag()` space, and the default answer elsewhere.
+3. A surface that is transparent at least under the buttons: `DxgiFromVisual`, premultiplied alpha
+   and no redirection bitmap.
+4. The caption colour, through `DWMWA_CAPTION_COLOR` and `DWMWA_USE_IMMERSIVE_DARK_MODE`.
+5. The maximised state (Rune #? (proposal 2)). While maximised, the app moves its bar down by the
+   frame inset, `GetSystemMetricsForDpi(SM_CYSIZEFRAME) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER)`
+   for the window's DPI.
+6. The button rectangle. While maximised, `DWMWA_CAPTION_BUTTON_BOUNDS` ignores the frame inset,
+   so Rune must move it down by the inset before it gives it to the app.
+7. Its own `WM_DPICHANGED` handling. winit's handler adds back the caption height that the
+   subclass removed, so the window grows on every move to a monitor with another scale.
 
-**Close hover.** DWM draws the red close hover (`#C42B1C`). It was missing in the first captures,
-because the test moved the pointer in one jump from the content onto the button. In a window whose
-caption `WM_NCCALCSIZE` removes, Windows ends the hover on that first non-client move. A second move
-inside the button shows the red hover, and a real mouse always sends one. A jump that starts on the
-caption bar shows it too. None of the window settings changes this: caption colour, dark mode,
-passing the non-client mouse messages on, or an opaque area under minimise and maximise. Notepad and
-a WinForms window show red even on a single jump. At 200 %, the red hover and the "Close" tooltip
-showed in a screenshot taken 1.5 s after the pointer reached the button. Not tested: a bar that is
-opaque except for a transparent hole under the buttons.
+**API sketch.** A platform-neutral `Chrome` setting, such as `native_window_buttons: bool`. On
+Windows, when it is on, Rune sets up the window as above and reports the corrected button
+rectangle, for example `Cx::caption_buttons() -> Rect`. On macOS, when it is off, Rune passes
+winit's `with_titlebar_buttons_hidden(true)`. On Linux it is ignored, and the app draws its own
+buttons (Rune #? (proposal 1), Rune #? (proposal 2)).
 
-**API sketch.** A platform-neutral `Chrome` setting such as `native_window_buttons: bool`.
-
-- **Windows.** When it is on, Rune creates a decorated window with the subclass above, a transparent
-  surface and no redirection bitmap. It reports the button rectangle, for example
-  `Cx::caption_buttons() -> Rect`.
-- **macOS.** When it is off, Rune passes winit's `with_titlebar_buttons_hidden(true)`, which hides
-  the traffic lights at creation [source]. Hiding them (through winit's attribute or AppKit
-  `setHidden:`) worked in titled and full-size-content windows. They stayed hidden after a
-  programmatic resize, a title change, zoom, unzoom, minimise and restore. Rune's own traffic light
-  placement only moves them and never shows them again. `Cx::titlebar_inset()` drops from 74 to 0.
-  Close, minimise and zoom still work as window actions. Today an app can do this only with its own
-  AppKit code in `App::on_window`, because Rune does not pass the winit attribute through.
-- **Linux.** Ignored. The app draws its buttons (Rune #? (proposal 1) and Rune #? (proposal 2)).
-
-A fallback, if Rune keeps borderless windows on Windows: answer `WM_NCHITTEST` with `HTMAXBUTTON`
-over an app-drawn maximise button. This also opens the Snap layouts flyout on a winit borderless
-window. But Windows then sends only non-client mouse messages over that button, so Rune
-would have to turn them into hover and press itself.
+**Evidence.** A test program on winit 0.30.13 and wgpu 30.0.1 (DX12) showed working native buttons
+on Windows 11 at 100 %, 125 %, 150 % and 200 %. They worked under a fully transparent bar, and
+under an opaque bar with a transparent hole (100 % and 200 %). The maximised frame inset was 8, 9,
+11 and 13 px, and the raw button bounds were 8 px (100 %) and 13 px (200 %) too high.
 
 ### 4. Shadow and corners for borderless windows on Windows
 
 **What we're trying to do.** A borderless window on Windows 11 should keep the system shadow and
-rounded corners, like every other window. This matters only if the app does not use the native
-caption of Rune #? (proposal 3), which keeps a decorated window. (In the Rune #? (proposal 3) test,
-the window's top corners were round in the screenshot; its shadow was not checked.)
+rounded corners, like every other window. This matters only for apps that do not use the native
+caption buttons of Rune #? (proposal 3).
 
-**Missing:** Windows 11 gives a winit borderless window square corners and no shadow.
-winit's `with_undecorated_shadow(true)` gives the shadow, the rounded corners and a system border
-(1 px at 100 %, 2 px at 200 %), but Rune does not set it and has no option for it. With it, the
-client area starts 1 px down at both scales and loses its bottom row. At 200 % the 2 px border
-also covers its top row. winit's comment warns of a dark 1 px line at
-the top, which was not visible on Windows 11.
+**Missing:** Rune has no option for winit's `with_undecorated_shadow(true)`, so a borderless
+window has square corners and no shadow.
 
-**API sketch.** A `WindowsWindowOptions` like `MacWindowOptions`: `.undecorated_shadow(bool)`,
-`.corner_preference(Round | RoundSmall | DoNotRound)`, applied at creation and on recreation. On
-Windows 11, `with_corner_preference(Round)` added nothing visible over the shadow alone.
+**API sketch.** A `WindowsWindowOptions`, like `MacWindowOptions`: `.undecorated_shadow(bool)` and
+`.corner_preference(Round | RoundSmall | DoNotRound)`, applied at creation and on recreation.
+
+**Evidence.** On Windows 11, `with_undecorated_shadow(true)` gave a shadow, round corners and a
+system border (1 px at 100 %, 2 px at 200 %). The client area then starts 1 px down and loses its
+bottom row, and at 200 % the border also covers its top row. `with_corner_preference(Round)` added
+nothing visible.
 
 ### 5. Window menu on X11, and tiled states on X11 and Wayland
 
 **What we're trying to do.** Right-click on the title bar should open the window manager's window
-menu, as it does on Wayland with the patch. A window tiled to half the screen should drop its border
-and corners, as a maximised one does. When the window manager draws its own frame, or does not
-support maximise, minimise or the window menu, the app should hide its own title bar or those
-buttons.
+menu on X11 too. A tiled window should drop its border, as a maximised one does. When the
+compositor draws its own frame, or does not support maximise, minimise or the window menu, the app
+should hide its own title bar or those buttons.
 
 **Missing:**
 
-- winit's X11 `show_window_menu` is an empty function (winit `x11/window.rs:1666`) [source], so
-  right-click shows nothing on X11.
-  On Mutter and on xfwm4, a `_GTK_SHOW_WINDOW_MENU` client message sent by hand opens the menu.
-- Neither back end reports tiling. On X11, Mutter sets `_GTK_EDGE_CONSTRAINTS` on a tiled window
-  (89 after Super+Left), and winit does not read it [source]. xfwm4 sets neither
-  `_GTK_EDGE_CONSTRAINTS` nor a tiled `_NET_WM_STATE`, so on xfwm4 an X11 app cannot read the tiled
-  state at all. On Wayland, Mutter, KWin and Sway send tiled states in `xdg_toplevel.configure`
-  (Mutter: a `tiled_*` and a `constrained_*` state for each tiled edge; KWin after a quick tile; Sway all four edges for every tiled window), and winit keeps them
-  internal [source].
-- Rune does not tell the app which decoration mode the compositor chose. Sway answers winit's
-  request for client-side mode with server-side mode while a window is tiled, and draws its own
-  title bar and border around the app's bar, so the window has two title bars. KWin and floating
-  Sway windows get client-side mode. winit's `is_decorated()` returns true on Wayland when the last
-  `configure` chose server-side mode [source], but Rune does not pass it on.
-- Rune does not tell the app what the compositor supports. Sway lists only full screen in
-  `xdg_toplevel.wm_capabilities`, but winit still sends `show_window_menu`, `set_maximized` and
-  `set_minimized`, and Sway ignores them. winit 0.30.13 does not read `wm_capabilities` at all
-  [source].
+- winit's X11 `show_window_menu` is an empty function [source], so right-click opens nothing on
+  X11.
+- Rune does not report the tiled edges. Wayland sends them in `xdg_toplevel.configure`, and on X11
+  only `_GTK_EDGE_CONSTRAINTS` carries them. winit passes neither to the app [source].
+- Rune does not report the decoration mode that the compositor chose, or the compositor's
+  `xdg_toplevel.wm_capabilities`. winit 0.30.13 does not read `wm_capabilities` [source].
 
-**API sketch.** X11: send `_GTK_SHOW_WINDOW_MENU` when the window manager lists it in
-`_NET_SUPPORTED`; otherwise do nothing. Both parts probably belong in winit first. Then report the
-tiled edges through `Cx::window_state()`. Also expose the negotiated decoration mode and the
-window manager's capabilities (window menu, maximise, minimise), so that an app can hide its own
-title bar when the compositor draws one, and hide the buttons the compositor does not support. On
-X11, the capabilities could come from `_NET_SUPPORTED`. Lower priority than Rune #? (proposal 1) to
-Rune #? (proposal 4).
+**API sketch.** On X11, send `_GTK_SHOW_WINDOW_MENU` when the window manager lists it in
+`_NET_SUPPORTED`, and otherwise do nothing. Report the tiled edges through `Cx::window_state()`.
+Expose the decoration mode and the capabilities (window menu, maximise, minimise); on X11 they can
+come from `_NET_SUPPORTED`. Parts of this probably belong in winit first. Lower priority than
+Rune #? (proposal 1) to Rune #? (proposal 4).
+
+**Evidence.**
+
+- `_GTK_SHOW_WINDOW_MENU` opened the menu on Mutter, xfwm4 and KWin X11. Openbox and Hyprland do
+  not support it.
+- Mutter, KWin and Sway send tiled states on Wayland. On X11 only Mutter sets
+  `_GTK_EDGE_CONSTRAINTS`; xfwm4 and KWin X11 tile with no readable state.
+- Tiled Sway and Hyprland answer a request for client-side mode with server-side mode, and tiled
+  Sway draws a second title bar. Sway lists only `fullscreen` in `wm_capabilities`, Hyprland
+  `fullscreen maximize`. Hyprland reports `maximized` and all four `tiled_*` states for every
+  window.
 
 ### 6. Represented file and edited state for macOS windows
 
-**What we're trying to do.** A document-based app shows the file a window edits in the title bar, as
-other Mac apps do: the file's icon (the proxy icon) next to the title, the folder path menu on a
-Cmd-click, right-click or Ctrl-click on the proxy icon, dragging the proxy icon to drag the file, and a dot in the close button while the
-document has unsaved changes. AppKit does all of this when the app sets `NSWindow.representedURL` and
-`documentEdited`.
+**What we're trying to do.** A document-based app shows the file that a window edits in the title
+bar, as other Mac apps do: the proxy icon next to the title, with its path menu and drag, and a dot
+in the close button while the document has unsaved changes. AppKit does this when the app sets
+`NSWindow.representedURL` and `documentEdited`.
 
 **Missing:**
 
-1. A way to set the represented file of a window, kept across native recreation. Today it takes
-   `unsafe` objc2 code through `App::on_window` and the raw handle. That works in a titled window:
-   the proxy icon and the path menu show, as in a plain AppKit window. But the app must reach the
-   window again for every change.
+1. A way to set the represented file of a window, kept across native recreation.
 2. A way to set the edited state at any time. winit has `WindowExtMacOS::set_document_edited`, but
    Rune keeps the winit window private [source].
-3. A way to keep the title, and so the proxy icon, visible with a full-size content view. With
-   `Chrome { full_size_content: true }`, Rune hides the title, and AppKit then does not create the
-   proxy icon button at all. The edited dot still shows.
+3. A way to keep the title, and so the proxy icon, visible with a full-size content view.
 4. Optional: a way to make the title show the file name (`setTitleWithRepresentedFilename:`).
 
 **API sketch.**
@@ -1190,6 +1280,11 @@ tx.set_represented_file(Some(path));   // None clears it
 tx.set_document_edited(true);           // the dot in the close button
 ```
 
+**Evidence.** On macOS 27.2, a titled Rune window with `representedURL` set through AppKit showed
+the proxy icon, the path menu and the edited dot, as a plain AppKit window does. With
+`Chrome { full_size_content: true }`, Rune hides the title and AppKit creates no proxy icon. The
+edited dot still shows.
+
 ## Not tested
 
 These cannot be measured with the machines and tools we have now. Nothing above depends on them
@@ -1203,8 +1298,6 @@ being true. Smaller details that were not checked are marked in place above.
   also when the keys are sent with `SendInput`, as virtual keys or as scan codes. The messages that
   Alt+Space sends were posted instead (measured above). Testing it needs a machine without
   PowerToys Run, or a change of its settings, which we did not make.
-- **Openbox and KWin on X11 (`kwin_x11`).** Neither is installed on the Linux machine, and the runs
-  install nothing.
 - **A drop of the macOS proxy icon onto another app.** Synthetic events cannot start a proxy icon
   drag, not even in a plain AppKit window (see "Path menu" under macOS). It needs a manual drag:
   run `MODE=titled FILE=<a file> pathmenu/proxy/target/debug/proxy` and the drop target
