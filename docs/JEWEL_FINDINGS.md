@@ -31,6 +31,36 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### macOS full screen: the in-bar window buttons keep the old colour after a theme switch
+
+- **Status:** open, not reported upstream yet
+- **Found:** 2026-11-08, while working on #71
+- **Jewel version:** 0.42.0-263.7307.200, on JetBrains Runtime 25 (`jbrsdk_jcef-25.0.3-b329.124`)
+- **Source:** `decorated-window/src/main/kotlin/org/jetbrains/jewel/window/TitleBar.MacOS.kt:76-86` (`newFullscreenControls`)
+- **Certainty:** measured
+
+**What happens.** With `Modifier.newFullscreenControls()`, a window in macOS full screen shows the
+three window buttons as grey dots in Jewel's title bar. After a switch between the light and dark
+theme, the bar takes the new colour in under 0.3 s, but the dots keep the old colour (`#7A7B80` or
+`#575A5C`). They still have it after 1 s. They take the new colour only after the pointer passes
+over them. Jewel sets the new colour in the JetBrains Runtime property at once and calls
+`updateColors`. Why the dots do not repaint was not checked.
+
+**What should happen.** The dots repaint with the new `fullscreenControlButtonsBackground` at the
+same time as the bar, because they are part of the bar.
+
+**How we found it.** A minimal `DecoratedWindow` app switched theme from a control file while in
+full screen. Crops of the top of the screen were taken at 0.3 s and 1 s after the switch, with the
+pointer away from the dots, and then again after the pointer passed over them.
+
+**Minimal repro.** A `DecoratedWindow` whose `TitleBar` has `Modifier.newFullscreenControls()`, and
+a button that switches between the light and dark Int UI theme. Run it on the JetBrains Runtime,
+enter full screen, switch the theme, and keep the pointer away from the dots.
+
+**Effect on Ruwel.** None yet: Ruwel cannot draw this style until Rune supports it (proposal 7 in
+`docs/FINDING-window-chrome.md`). When it does, Ruwel repaints the dots with the bar, and records
+that as an allowed difference from Jewel.
+
 ### SVG patcher: path filters are never applied, by Jewel or by the platform
 
 - **Status:** open, not reported upstream yet

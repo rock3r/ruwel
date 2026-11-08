@@ -38,8 +38,14 @@ cause of the Wayland stall in Mutter.
   window's represented file (the proxy icon next to the title) is not reachable through Rune, and it
   cannot show at all while Rune hides the title ([anomalyco/rune#314](https://github.com/anomalyco/rune/issues/314)). When an app sets the file
   through AppKit, a titled Rune window shows AppKit's path menu from the proxy icon, as a plain
-  AppKit window does. In full screen, AppKit places the traffic lights itself, and buttons that the
-  app hid stay hidden.
+  AppKit window does. In full screen, the menu bar hides, and AppKit places the traffic lights
+  in its own title bar, which covers the top of the app's bar on hover. Rune does this native style
+  today. It cannot do IntelliJ's style, where the buttons stay inside the app's own bar. Ruwel needs
+  both styles, chosen per window ([proposal 7](#7-full-screen-title-bar-on-macos-native-and-intellij-like)).
+- **Popups past the window edge work only as overlays today.** A Rune overlay placed at an
+  element's screen rectangle extends past the window and follows window moves on Windows 11, macOS
+  and X11, but it belongs to no window and has no anchor placement or dismissal. On GNOME Wayland
+  it cannot show at all ([proposal 8](#8-popups-anchored-to-an-element-dropdowns-rich-tooltips-menus)).
 - **Two Rune bugs showed up during the measurements.** A touch drag on the title bar never starts,
   because Rune's touch path never asks for a drag. On Windows, a maximised window that moves to a
   monitor with another scale draws at the wrong size, because Rune applies the scale change twice.
@@ -99,7 +105,7 @@ with the reason.
 | **xfwm4** | The same machine. xfwm4 4.20.0 with its compositor off, on Xvfb 21.1.22 (1600 × 1000). Mesa drew through its software path. | XTest on that Xvfb display only, `xprop`, `xwininfo`, cursor names from `XFixesGetCursorImage`, and screenshots of the Xvfb root. |
 | **Hyprland** | The same machine. Hyprland 0.53.3 (aquamarine 0.10.0), nested in a headless KWin (`kwin_wayland --virtual`), with its own D-Bus session. One 1600 × 1000 output at scale 1, animations off, dwindle layout, its own XWayland. The fixed patch, from Ruwel `ccbbc06`. | A virtual pointer (`zwlr_virtual_pointer_v1`), `hyprctl dispatch` for commands and `hyprctl clients -j` for window state, and screen copies (`zwlr_screencopy_manager_v1`). `WAYLAND_DEBUG=1` and the same probe window. On XWayland, `xprop`, `xwininfo` and cursor names from `XFixesGetCursorImage`. |
 | **Openbox and KWin X11** | The same machine. Openbox 3.6.1 and KWin 6.6.4 (`kwin_x11`, compositing off), each on its own Xvfb (1600 × 1000) with its own D-Bus session. Xvfb has no DRI3, so Mesa drew with lavapipe. The fixed patch, from Ruwel `ccbbc06`. | XTest on that Xvfb display only, `xprop`, `xwininfo`, cursor names from `XFixesGetCursorImage`, `XGetImage` screenshots, and KWin scripts for KWin's own window actions. |
-| **macOS** | macOS 27.2 (build 26B123). Rune `781e2b6` from `./setup.sh`, winit 0.30.13. | A scratch crate that depends on `vendor/rune` and `objc2`. Synthetic events through `CGEventPost`. Window frames through `CGWindowListCopyWindowInfo`. For the path menu, also a plain AppKit window as the control, `CGEventPostToPid`, the accessibility (AX) API and AWT Robot (JDK 25). Before each event, the test checked that the test app was in front and that its window was the topmost window at the point. For full screen, the test set `AXFullScreen` through the AX API and read the buttons' frames through AX. For the size animation, Rune's own headless trace with a virtual clock. |
+| **macOS** | macOS 27.2 (build 26B123). Rune `781e2b6` from `./setup.sh`, winit 0.30.13. | A scratch crate that depends on `vendor/rune` and `objc2`. Synthetic events through `CGEventPost`. Window frames through `CGWindowListCopyWindowInfo`. For the path menu, also a plain AppKit window as the control, `CGEventPostToPid`, the accessibility (AX) API and AWT Robot (JDK 25). Before each event, the test checked that the test app was in front and that its window was the topmost window at the point. For full screen, the test set `AXFullScreen` through the AX API and read the buttons' frames through AX. For the size animation, Rune's own headless trace with a virtual clock. Full screen was measured on the built-in display, 1728 × 1117 pt with a camera notch, with "Automatically hide and show the menu bar" set to "In full screen". The Jewel app for full screen used Jewel 0.42.0-263.7307.200 on JetBrains Runtime 25 (`jbrsdk_jcef-25.0.3-b329.124`). |
 | **Linux build** | The Linux machine without a display used for issue #39, with Mesa's lavapipe Vulkan driver. | Builds, unit tests and headless renders only. |
 
 ## How Rune makes windows today
@@ -788,9 +794,17 @@ folders as items. In both windows the menu had the same size and the same offset
 The control's delegate logged `window:shouldPopUpDocumentPathMenu:` once for each menu, so AppKit's
 own path menu code ran.
 
-**Proxy icon drag: Rune and the control behave the same, but synthetic events cannot start the
-drag, even in the plain AppKit window.** A drop target app (a floating AppKit window that logs the
-file URLs dropped on it) checked the method first: a drag that the control's own view started with
+**Proxy icon drag: it works in a Rune window as in a plain AppKit window, but only while the
+document is not edited.** A person dragged the proxy icon by hand in both windows. With
+`documentEdited` false, the drag worked in both. With `documentEdited` true, it did nothing in both.
+This is AppKit's default: it does not let the user drag the proxy icon of an edited document.
+The window delegate method `window:shouldDragDocumentWithEvent:from:withPasteboard:` can allow the
+drag, and winit 0.30.13 does not implement it [source]. So a Rune window always gets the default.
+With the edited flag set, the proxy icon is drawn pale, but the button stays enabled.
+
+Synthetic events cannot start the drag, even in the plain AppKit window, and the first runs also
+had the edited flag set. A drop target app (a floating AppKit window that logs the file URLs
+dropped on it) checked the method first: a drag that the control's own view started with
 `beginDraggingSession` reached it and logged the drop. Then a guarded synthetic drag started on the
 proxy icon and ended on the drop target, with holds of 30 ms to 1200 ms before the first move:
 
@@ -802,26 +816,126 @@ proxy icon and ended on the drop target, with holds of 30 ms to 1200 ms before t
 
 "No drag session" means that no drag image window appeared and the drop target logged nothing.
 AppKit saw the button as held during these drags. The file was not changed. In titled mode the
-proxy icon is AppKit's own view, so Rune is not in this path. Whether the drop works needs a
-manual drag (see "Not tested").
+proxy icon is AppKit's own view, so Rune is not in this path.
 
 ### Full screen
 
-**In full screen, AppKit places the traffic lights itself, and buttons that the app hid stay
-hidden.** The test entered full screen by setting `AXFullScreen` on the test window, with no input
-event, and read the buttons' frames through AX. It took screenshots of the top band only while the
-test window was in full screen and in front. This Mac keeps the menu bar in full screen.
+**In full screen, the menu bar hides, and AppKit shows its own title bar over the app's bar when the
+pointer reaches the top. Rune supports only this native style.** Jewel can also keep its own bar in
+full screen, with the window buttons inside it as dots, as IntelliJ does. Rune cannot do that
+today ([proposal 7](#7-full-screen-title-bar-on-macos-native-and-intellij-like)).
 
-| Step | Spike (traffic lights at (14, 13)) | Rune window with the buttons hidden through AppKit (`setHidden`) |
-| --- | --- | --- |
-| In full screen | AppKit adds its own 32 pt title bar above the window, with the buttons in it, out of view | the buttons are not drawn |
-| Pointer at the top edge | AppKit's bar slides down. The buttons are at AppKit's default place, (8, 8) from the window top, not at Rune's (14, 13). The bar is light and covers the top 32 pt of the spike's dark 40 pt bar. | AppKit's light bar slides down, with **no** traffic lights |
-| After exit | the buttons are back at Rune's place, (14, 13) | the buttons are still hidden, and `titlebar_inset` stays 0 |
+The test entered full screen by setting `AXFullScreen` on the test window, with no input event, and
+read the buttons' frames through AX. It took screenshots of the top band only while the test window
+was in full screen and in front. Three apps were compared: a plain AppKit window (the control),
+Rune's `chrome_spike` (traffic lights at (14, 13)), and a minimal Jewel `DecoratedWindow`, with and
+without `Modifier.newFullscreenControls()`. Every pointer event first checked that the test app was
+in front and that the window under the point was its own.
 
-So in full screen Rune's traffic light position does not apply, and AppKit's light title bar covers
-Ruwel's own bar while it is shown. A dark Jewel-style title bar needs its own full screen handling
-(for example, moving the app's bar down while AppKit's bar shows). That is a decision for epic #4.
-A floating window cannot enter full screen (`AXFullScreen` failed with error -25200).
+**The menu bar hides in full screen, in every app tested.** The black band at the top comes from the
+camera notch, not from a menu bar that stays:
+
+- The display's safe area starts 32 pt from the top (`NSScreen.safeAreaInsets.top`). AppKit puts a
+  full-screen window below it, at (0, 33, 1728, 1084), and leaves a black 33 pt band above it.
+- With the pointer away, the band is black and empty in all apps. With the pointer at the top of the
+  screen, or at the window's top edge, the menu bar slides into the band.
+- For native full screen, winit returns AppKit's proposed presentation options unchanged. It forces
+  `HideMenuBar` and `HideDock` only for exclusive full screen (`window_delegate.rs:263-286`)
+  [source]. So Rune does not change the menu bar.
+- A floating window cannot enter full screen: setting `AXFullScreen` failed with error -25200.
+
+**Native style (Rune today, and Jewel without the modifier).** AppKit's title bar and buttons are
+hidden until the pointer reaches the top. Then the bar slides in under the menu bar and covers the
+top of the app's own bar.
+
+| Step | AppKit control | Rune `chrome_spike` | Jewel, no modifier |
+| --- | --- | --- | --- |
+| Pointer away | Content from y = 33. No buttons. | The spike's dark 40 pt bar from y = 33. No buttons. | Jewel's 40 pt bar from y = 33. No buttons. Content starts at x = 0. |
+| Pointer at the top | AppKit's white title bar at 33–65 pt, with the buttons and the title | AppKit's **white 32 pt** bar at 33–65 pt. The buttons are at AppKit's place, (8, 8) from the window top, not at Rune's (14, 13). 8 pt of the spike's bar shows under it. No title. | AppKit's **light grey (`#D2D2D3`) 28 pt** bar at 33–61 pt, with the buttons. No title. |
+| After exit | Buttons back | Buttons back at Rune's place, (14, 13) | Content back at x = 80 |
+
+When the app hides the traffic lights through AppKit (`setHidden`), they stay hidden in full screen:
+AppKit's bar slides down with no buttons, and `titlebar_inset` stays 0 after the exit.
+
+**IntelliJ-like style (Jewel with `Modifier.newFullscreenControls()`).** Jewel sets the JetBrains
+Runtime property `apple.awt.newFullScreenControls` (`TitleBar.MacOS.kt:76-86` [source]). IntelliJ
+uses this style by default in the New UI, and falls back to the native style in Distraction Free
+mode (`MacFullScreenControlsManager.kt:28` [source]).
+
+- Jewel's 40 pt bar (plus a 1 pt border) stays fully visible. AppKit's title bar never becomes
+  visible, also while the menu bar is shown.
+- Three solid 12 pt dots sit in Jewel's bar. Their centres are at x = 25, 45 and 65 pt, and at
+  y = 18 pt, not at the bar's centre (20 pt). The colour is `#7A7B80` in light and `#575A5C` in
+  dark, Jewel's `fullscreenControlButtonsBackground`.
+- The hover area is x 6–80 pt. Over it, close turns red and zoom turns green, with their glyphs.
+  Minimise stays a grey dot.
+- Content starts at x = 80 pt, in a window and in full screen, so nothing moves on enter or exit.
+- The menu bar still hides, and slides into the notch band on hover.
+- After a theme switch in full screen, the dots keep the old colour until the pointer passes over
+  them (`docs/JEWEL_FINDINGS.md`).
+- AppKit's full-screen title bar window stays at (0, 33, 1728, 44), invisible. In one of two runs it
+  was the top window at the click point, and a click there did not reach Jewel.
+
+So Rune's traffic light position does not apply in full screen, and a dark Int UI bar is covered
+by AppKit's light bar while it shows. Ruwel must support both styles, chosen per window and
+switchable at runtime. Rune needs [proposal 7](#7-full-screen-title-bar-on-macos-native-and-intellij-like)
+for that.
+
+## Popups outside the window
+
+**A Rune overlay can already show a popup past the window edge, but it is not a real popup.** An
+overlay (`App::overlay`) placed with `OverlayPlacement::Rect` at an element's screen rectangle
+extended past the window, did not take the active state or the keyboard, and followed window moves
+on Windows 11, macOS and X11. It belongs to no window, needs dismissal code in the app, and keeps
+following an anchor that scrolls out of view. On GNOME Wayland it cannot show at all. Rune needs
+[proposal 8](#8-popups-anchored-to-an-element-dropdowns-rich-tooltips-menus) for real popups.
+
+Jewel draws its popups inside the window by default. The flag `JewelFlags.useCustomPopupRenderer`
+(default `false`, `JewelFlags.kt:29`) switches every Jewel popup to its own native window, which can
+extend past the window [source]. Lists that belong to a text field (combo boxes, search) do not take
+focus, so typing stays in the field. Menus take the arrow keys, but the owner window stays active
+and forwards the keys [source].
+
+**How it was measured.** A scratch app (not in this repository) on Rune `781e2b6` with the patches
+from `./setup.sh`. The main window has a scrolling list and an "Open popup" button, the anchor, near
+its bottom edge. The popup is an overlay of 220 × 300 pt with `OverlayInput::All`,
+`KeyPolicy::None` and `prewarm`, placed 2 pt below the anchor. The anchor's rectangle comes from
+`(on_screen_layout − on_layout) + on_drawn_layout`, and each change calls
+`OverlayHandle::set_placement`. The app closes the popup on a press in the main window, on Escape,
+on a press on a popup item, and on `on_focus(false)` of the main window. Set-ups: **Windows** (one
+display at 100 %, release build, guarded input), **macOS** (2× display), **X11** and **Wayland**
+(headless Mutter 50.1, scale 1, input through Clutter virtual devices).
+
+| Check | Windows 11 | macOS 27.2 | X11 (Xwayland, Mutter) |
+| --- | --- | --- | --- |
+| Placement past the window edge | Anchor `164, 316, 160 × 28` px, popup at `164, 346`. Main window ends at y = 595, popup at y = 646. | Anchor `684, 372.5, 160 × 28` pt, popup at `684, 403` pt (AppKit reports whole points). Main window ends at y = 644, popup at y = 703. Window captures: 440 × 600 px for 220 × 300 pt. | Anchor `590, 464, 160 × 28`, popup at `590, 494`. Main window ends at y = 735, popup at y = 794. |
+| Surface | Topmost tool window, `WS_EX_NOACTIVATE`, **no owner** (`GetWindow(GW_OWNER) = 0`) | Non-activating panel at window layer 25 (status) | Override-redirect window (`META_WINDOW_OVERRIDE_OTHER`) |
+| Activation | The foreground window stayed the main window in every step. **But a press on a popup item gave the main window `Focused(false)`, then `Focused(true)` about 70 ms later.** With "close on focus loss", the popup closed before the press ended and the pick was lost. | The frontmost app never changed, and the main window stayed key | The popup never had focus |
+| Press on a popup item | Picked and closed (with "close on focus loss" off) | Picked and closed. **No short focus loss**: the main window got no `Focused(false)`. | Picked and closed |
+| Press elsewhere in the main window | Closed | Closed | Closed |
+| Escape (keys stay in the main window) | Closed | Closed | Closed |
+| Another app becomes active | Main window `Focused(false)`, popup hidden | Main window `Focused(false)`, popup hidden | Not measured |
+| Window moved by `set_position` (31 steps, 16.7 ms apart) | Followed, one step (about 16 ms) behind in every window-system sample | Followed. Out of place for median 3.5 ms, max 8.6 ms per step (window-system samples) | Followed. Popup report trailed the anchor report by median 9.3 ms, min 3.1 ms (Rune's own reports) |
+| Real title-bar drag | Followed. Out of place for median 24–27 ms, max 54 ms per step (window-system samples, two runs) | Followed **in jumps**. During AppKit's drag, Rune got the window position only about every 120 ms (6 updates for 30 steps), so the popup stayed behind by up to 24 pt for up to about 200 ms. Rune's own anchor → popup step took about 2 ms. **After the drag, the main window's root `on_press` ran and closed the popup as an outside press.** | Not measured |
+| Scroll | Not measured: the synthetic wheel did not scroll the list | Followed. Wheel → anchor report about 14 ms, anchor report → popup in place median 15 ms (12–20 ms, window-system samples). **The anchor scrolled above the window's top edge, and the popup followed it there**, outside the window. | Followed. Trailed by median 3.7 ms, max 10.4 ms. **The anchor scrolled out of the viewport, and the popup kept following it**, over the title bar. |
+| First show after a new placement | In place | **At the old place** (the screen's top-left corner) for about 250 ms, then moved. Later shows were in place. | In place |
+
+On **Wayland** (GNOME), the overlay reported `availability=Unavailable` ("the platform could not
+create its window or surface"). GNOME has no layer-shell, and winit 0.30.13 has no `xdg_popup`
+[source]. The anchor reported its window-relative rectangle, with the origin at `(0, 0)`, as
+documented.
+
+On **macOS**, mouse events posted only to the test process did not reach Rune, so the press,
+scroll and drag rows used real input. Each event was sent only after a check that the window under
+the point belonged to the test app.
+
+Other limits: the X11 numbers are Rune's own reports, and the Windows and macOS numbers are
+window-system samples. No run had two displays with different scales.
+
+Rune also has no rich tooltip. `El::help` is text only. Off macOS, Rune draws it inside the window
+and clamps it there with a 4 pt margin (`help.rs:205-212`) [source]. `Tx::popup_menu` opens an
+`NSMenu` on macOS only, and elsewhere returns `None` at once (`popup_menu/mod.rs:223-237`)
+[source].
 
 ## Rune bugs found while measuring
 
@@ -1119,7 +1233,7 @@ They show the layout only: the headless renderer draws no OS window.
 
 ## Proposed Rune issues
 
-Filed on anomalyco/rune on 2026-11-08 as anomalyco/rune#309 to #314, in the order Ruwel needs them. Each one says what we are trying to do, what is missing, an API sketch and the measured facts behind it. The full measurements are in the platform sections above.
+Proposals 1 to 6 were filed on anomalyco/rune on 2026-11-08 as anomalyco/rune#309 to #314, in the order Ruwel needs them. Proposal 7 is not filed yet. Proposal 8 is for review and not filed. Each one says what we are trying to do, what is missing, an API sketch and the measured facts behind it. The full measurements are in the platform sections above.
 
 ### 1. Resize a borderless window from edges the app draws ([anomalyco/rune#309](https://github.com/anomalyco/rune/issues/309))
 
@@ -1277,7 +1391,161 @@ tx.set_document_edited(true);           // the dot in the close button
 **Evidence.** On macOS 27.2, a titled Rune window with `representedURL` set through AppKit showed
 the proxy icon, the path menu and the edited dot, as a plain AppKit window does. With
 `Chrome { full_size_content: true }`, Rune hides the title and AppKit creates no proxy icon. The
-edited dot still shows.
+edited dot still shows. A drag of the proxy icon by hand worked in the Rune window while
+`documentEdited` was false, and did nothing while it was true, as in a plain AppKit window.
+
+This result was added to anomalyco/rune#314 as a comment
+([issuecomment-6724577112](https://github.com/anomalyco/rune/issues/314#issuecomment-6724577112)).
+
+### 7. Full-screen title bar on macOS: native and IntelliJ-like
+
+**What we're trying to do.** Our app supports two full-screen styles on macOS. It chooses one per
+window and can switch at runtime.
+
+- **Native.** This is AppKit's behaviour, and Rune does it today. The window buttons are hidden.
+  When the pointer reaches the top, the menu bar and AppKit's title bar, with the buttons, slide in
+  over the top of the app's own bar.
+- **In-bar, like IntelliJ.** The app's own bar stays fully visible. AppKit's title bar never
+  appears and never takes input. The three window buttons sit inside the app's bar, at a place the
+  app chooses. While the pointer is away, they are plain dots in a colour the app chooses. When the
+  pointer is over them, close and zoom (exit full screen) work as normal buttons. Minimise stays a
+  dot. The menu bar still slides in at the top as usual.
+
+In both styles the view can tell that the window is in full screen. It re-runs when the window
+enters or leaves full screen, at the start of the animation.
+
+**Missing:**
+
+1. A full-screen state that the view can read, which re-runs the view when it changes. Today the
+   only signal is `titlebar_inset() == 0`, and that also means "buttons hidden".
+2. A full-screen style per window, with Native as the default, that can change at runtime. Today
+   `Chrome` is set once for the app.
+3. For the in-bar style:
+   - hide AppKit's full-screen title bar, so that it is not drawn and takes no clicks;
+   - put the buttons in the content view, at a given strip origin;
+   - draw the idle dots in a given colour, and repaint them at once when the colour changes;
+   - report the strip's trailing edge as `titlebar_inset()`.
+
+**API sketch.**
+
+```rust
+pub enum FullScreenChrome {
+    Native,                                   // default: AppKit's bar and buttons, as today
+    InBar { strip_origin: (f32, f32),         // the strip's top-left, in points, e.g. (6.0, 9.0)
+            idle_dots: Option<Color> },       // None: always show the real buttons
+}
+
+app.chrome(Chrome { full_size_content: true, traffic_lights: Some((14.0, 13.0)),
+                    drag_regions: true, full_screen: FullScreenChrome::Native });
+
+// In the view. Both re-run the view when they change.
+if cx.is_full_screen() { /* ... */ }
+let inset = cx.titlebar_inset();             // in full screen: InBar 80.0, Native 0.0
+
+// At runtime, for the window that runs the handler (a menu action, a theme switch).
+tx.set_full_screen_chrome(FullScreenChrome::InBar { strip_origin: (6.0, 9.0),
+                                                    idle_dots: Some(dark_dots) });
+tx.set_full_screen_dots(Color::rgb(0x57, 0x5A, 0x5C)); // repaints at once
+```
+
+**Evidence.** On macOS 27.2, AppKit's light bar (32 pt for Rune, 28 pt for Jewel) covers the app's
+dark bar on hover. Jewel's in-bar style draws 12 pt dots centred at y = 18 pt, with hover over
+x 6–80 pt. Its invisible 44 pt AppKit bar window took a click in 1 of 2 runs.
+
+### 8. Popups anchored to an element (dropdowns, rich tooltips, menus)
+
+**Status:** for review, not filed.
+
+**What we're trying to do.** Our app draws Int UI dropdown lists, combo boxes, menus and submenus,
+context menus, and plain and rich tooltips. Each one opens next to an element and can extend past
+the window edge, as IntelliJ's popups do.
+
+- A popup belongs to one window. It stays just above that window, and hides and moves with it.
+- It never takes the active state or the keyboard from that window. The window forwards keys to it.
+- Rune places it next to the anchor, flips it when there is not enough room, and keeps it inside
+  the work area of the anchor's display.
+- It follows the anchor through scrolling and window moves, and it is in place from the first
+  frame it shows.
+- It closes on a press outside it (also in another app), on Escape, when its window becomes
+  inactive, and when the anchor leaves the visible area.
+- A popup's content is a view of its window's state, so a handler in the popup changes that state
+  directly.
+
+**Missing:**
+
+1. A popup surface that the app opens when the user acts, in any number (submenus), owned by one
+   window. Overlays are declared once when the app is built and belong to no window. On macOS they
+   sit at status level on every Space.
+2. A popup view that reads the owner window's state.
+3. Placement against an anchor, with flip rules and a clamp to the screen work area, and a report of
+   the result.
+4. Dismissal on a press outside the popup, also in another app, and on deactivation, without false
+   signals. On Windows, a press on an overlay gives the owner window a short `Focused(false)`.
+5. A rule for an anchor that scrolls out of view. Today the overlay keeps following it.
+6. Placement before the first show. On macOS, the first show after a new placement appears at the
+   old place for about 250 ms.
+7. A title-bar drag must not count as an outside press. On macOS, the window's root `on_press` ran
+   after a title-bar drag and closed the popup.
+8. A tooltip surface with any `El` content. `El::help` is text only, and off macOS it is clamped
+   inside the window.
+9. A popup on Wayland. Overlays need layer-shell, which GNOME does not have, and winit 0.30 has no
+   `xdg_popup`.
+
+**API sketch.**
+
+```rust
+impl Tx {
+    /// Opens a popup owned by this window. Its view reads this window's state `S`.
+    pub fn open_popup<S: 'static>(&mut self, anchor: impl Into<PopupAnchor>, spec: PopupSpec<S>) -> PopupId;
+    pub fn close_popup(&mut self, id: PopupId);
+}
+
+pub enum PopupAnchor {                 // Rune's type for popup_menu, with two new variants
+    Key(String),                       // an element: Rune tracks its drawn rect (scroll, moves)
+    Point(f32, f32),                   // a point in window points (a context menu)
+    Rect([f32; 4]),                    // new: a rect in window points
+    Pointer { offset: (f32, f32) },    // new: the pointer position now (tooltips)
+}
+
+pub struct PopupSpec<S: 'static> {
+    pub view: fn(&S, &mut Cx<S>) -> El,
+    pub size: Option<(f32, f32)>,      // None: measure the view, up to max_size
+    pub max_size: Option<(f32, f32)>,
+    pub placement: Placement,          // e.g. Placement::below_start()
+    pub flip: Flip,                    // e.g. Flip::Vertical | Flip::Horizontal
+    pub gap: f32,
+    pub screen_margin: f32,            // clamp into the anchor display's work area minus this
+    pub dismiss: Dismiss,              // OnOutsidePress | OnEscape | OnOwnerDeactivate | OnAnchorHidden
+    pub dismiss_except: Vec<String>,   // elements whose press does not dismiss (a combo box's field)
+    pub keys: PopupKeys,               // OwnerForwards (default) | None
+    pub input: OverlayInput,           // All (menus) | None (plain tooltips)
+    pub on_dismiss: Option<fn(&mut S, DismissReason, &mut Tx)>,
+    pub on_anchor_move: AnchorMove,    // Follow (default) | Close
+}
+```
+
+- Rune reports the resolved placement (`PopupInfo { rect, flipped }`), so a menu can draw its
+  corners on the right side.
+- A submenu uses an element of the parent popup as its anchor. Closing a parent closes its children.
+- A tooltip is a popup with `input: None`, a delay, and dismissal on pointer leave, press or key.
+  `El::tooltip(fn(&S) -> El)` can build on it. `El::help` stays native on macOS.
+- In headless runs, the popup shows in `--tree` with its rectangle, so tests can check placement.
+
+**Per-platform notes.**
+
+| Platform | Surface and owner | Activation and outside press | Window moves |
+| --- | --- | --- | --- |
+| macOS | Borderless non-activating `NSPanel`, added with `addChildWindow:ordered:` to the owner. The owner's level, without `CanJoinAllSpaces`. | Never key. A local `NSEvent` monitor for presses in the app, and `NSApplicationDidResignActiveNotification` for other apps. | A child window: AppKit moves it with its parent in the same step, also during a live title-bar drag. This is needed because Rune gets the window position only about every 120 ms during that drag, so a separate panel trails by up to 24 pt. |
+| Windows | `WS_POPUP` with `WS_EX_NOACTIVATE` and `WS_EX_TOOLWINDOW`, **owned** by the main window (winit's `with_owner_window`), not topmost. | `WM_MOUSEACTIVATE` answers `MA_NOACTIVATE`, and the owner reports no focus loss for a press on the popup. Other apps: the owner's `WM_ACTIVATEAPP`. | Move the popup on the owner's `WM_WINDOWPOSCHANGED`, together with the owner (`DeferWindowPos`), to remove the lag. |
+| X11 | Override-redirect window with type `DROPDOWN_MENU`, `POPUP_MENU` or `TOOLTIP`, and `WM_TRANSIENT_FOR` set to the owner. | `XGrabPointer` with `owner_events = true` for menus. | Move on the owner's `ConfigureNotify`. |
+| Wayland | `xdg_popup` with an `xdg_positioner` (anchor rect, edge, gravity, flip and slide), parented to the owner's `xdg_surface`. Rune can create it next to winit's toplevel, as it does for layer-shell. | `xdg_popup.grab` for menus. The compositor sends `popup_done` on an outside press. | The compositor moves popups with the parent. `set_reactive` and `reposition` for anchor moves. |
+
+**Evidence.** On Windows 11, macOS 27.2 and X11, an overlay at an element's screen rectangle extended
+past the window, and the owner window kept the keyboard. During a real title-bar drag it trailed by
+median 24–27 ms on Windows, and by up to 24 pt and about 200 ms on macOS. A press on it gave the
+owner a short `Focused(false)` on Windows, not on macOS. On macOS a title-bar drag closed it as an
+outside press, and its first show appeared at the old place for about 250 ms. On GNOME Wayland it
+could not be created.
 
 ## Not tested
 
@@ -1292,11 +1560,6 @@ being true. Smaller details that were not checked are marked in place above.
   also when the keys are sent with `SendInput`, as virtual keys or as scan codes. The messages that
   Alt+Space sends were posted instead (measured above). Testing it needs a machine without
   PowerToys Run, or a change of its settings, which we did not make.
-- **A drop of the macOS proxy icon onto another app.** Synthetic events cannot start a proxy icon
-  drag, not even in a plain AppKit window (see "Path menu" under macOS). It needs a manual drag:
-  run `MODE=titled FILE=<a file> pathmenu/proxy/target/debug/proxy` and the drop target
-  (`more/drop/droptarget 1110 163`, in the macOS test tools), then drag the proxy icon onto the
-  drop target. It prints `DROP urls=[…]` when the drop works.
 - **Input in the real GNOME session on the physical display.** The runs there sent no pointer or
   keyboard input, because they cannot check which window is under the pointer. These need a person
   at the machine: resize from the edges and corners, the resize cursors, the window menu,
@@ -1306,6 +1569,10 @@ being true. Smaller details that were not checked are marked in place above.
   copy showed the image left mid-animation, and Mutter's own screenshots never did. The fixed patch
   was run only under headless Mutter. A check by eye needs a person: Super+Up and Super+Down on the
   X11 window, then look at the right end of the title bar for 3 s.
+- **macOS full screen on a display without a notch.** The test Mac has only its built-in display,
+  which has a camera notch. On a display without one, a full-screen window should start at y = 0,
+  and the menu bar would then slide over the app's own bar. This changes where the in-bar buttons of
+  proposal 7 are safe from the menu bar.
 - **Jewel's own window on Linux.** `DecoratedWindow` needs the JetBrains Runtime (JBR), and the
   Linux machine has only OpenJDK 21 and 25. The runs install nothing. So Jewel's resize border on
   Linux and whether JBR adds one are not known.
