@@ -136,6 +136,9 @@ cd ../jewel-oracle && ./gradlew -q run --args="$PWD/../out/jewel $PWD/../scenari
 The last argument of the Gradle `run` is optional: without it the oracle runs every fixture.
 `./run_parity.sh` (macOS with a display) runs everything, on-screen goldens included.
 
-The comparator (`rune-intui/src/bin/parity.rs`) still reads only the buttons fixture, with its
-scene names written in the file. Until it reads the fixtures itself, a new fixture's renders and
-observations are written but not compared.
+The comparator (`rune-intui/src/bin/parity.rs`) compares every fixture for which the oracle wrote a
+`fixture.json`. A fixture that only one side produced fails.
+
+A keyed control that is a plain container, such as the title bar, has no role in Compose. Rune's
+tree gives it the role `group`. The comparator treats these two as the same role, and no other
+pair.

@@ -118,9 +118,16 @@ The comparator judges each keyed control in each scene by the metrics below. All
 `text_ink_delta` exists because the text mean cannot see a wrong text colour. The label box is
 mostly background, so a label drawn in gray 7 instead of gray 8 moves the text mean only from about
 2.6 to 6.5, under its budget of 12. The ink check takes, on each side, the label pixels that differ
-most from the background (the most common colour in the label box). It compares the median colour of
-those pixels, so anti-aliased edges do not change it. The report also shows both ink colours, as
-`text_ink_jewel` and `text_ink_rune`.
+most from the background behind them. It compares the median colour of those pixels, so
+anti-aliased edges do not change it. The report also shows both ink colours, as `text_ink_jewel` and
+`text_ink_rune`.
+
+The background is local to each pixel: in the pixel's column, the colour between the pixel just
+above the label box and the pixel just below it. On a flat fill this is the fill colour. On a
+gradient, such as the title bar's, it is the gradient at that place. Before, the check used the most
+common colour of the label box. On a gradient that colour was the text itself, so the check measured
+the gradient and could not see a wrong text colour. Headless, the change moved no ink value of the
+buttons, checkboxes and radios fixtures (276 checks), and the title bar's ink became its text colour.
 
 The tolerance of 4 was calibrated on this Mac (Apple M1 Max, 2x on-screen goldens). On correct
 renders, every text control of every current fixture measures 0: 264 controls in 40 scenes. With

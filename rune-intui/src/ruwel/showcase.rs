@@ -2,8 +2,8 @@
 //! standalone sample. Runs natively (`cargo run --bin showcase`) and in the browser (the wasm
 //! `start` export in lib.rs).
 
-use super::{BASELINE_SHIM, ButtonKind, HasIx, Icons, Ix, Theme, button, checkbox, interactive, link, radio, text_field,
-            track_window_activation};
+use super::{BASELINE_SHIM, ButtonKind, HasIx, Icons, Ix, Theme, TitleBarScope, button, checkbox, interactive, link, radio, text_field,
+            title_bar as ruwel_title_bar, track_window_activation};
 use rune::{App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
 pub mod icons;
@@ -12,7 +12,7 @@ const SECTIONS: [&str; 13] = ["Buttons", "Checkboxes", "Radio buttons", "Links",
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 enum Mode { #[default] Light, LightHeader, Dark }
 
 struct App {
@@ -63,7 +63,7 @@ fn demo(s: &App, t: &Theme, scale: f32) -> El {
             .child(caption(t, times("Clicked", s.clicks)))
             // Jewel's buttons look the same in an inactive window: only the title bar changes.
             .child(caption(t, if s.ix.window_active { "Window active".into() }
-                else { "Window inactive: the buttons keep their colours and focus ring".into() })),
+                else { "Window inactive: only the title bar changes colour".into() })),
         1 => body
             .child(checkbox(s, t, icons, scale, "cb_updates", "Check for updates", s.checks[0], true, |s| s.checks[0] = !s.checks[0]))
             .child(checkbox(s, t, icons, scale, "cb_beta", "Include beta versions", s.checks[1], true, |s| s.checks[1] = !s.checks[1]))
@@ -133,12 +133,15 @@ fn project_color(mode: Mode) -> Color {
 const LEFT_INSET: f32 = if cfg!(target_os = "macos") { 80.0 } else { 8.0 };
 
 /// Jewel's DecoratedWindow title bar: 40 dp, a project-colour gradient from x = -100 to 400 dp,
-/// a dropdown on the left, the title centred on the whole window, icon buttons on the right.
+/// a dropdown on the left, the title centred on the whole window, icon buttons on the right. The
+/// background follows window activation (see `ruwel::title_bar`).
 fn title_bar(s: &App, t: &Theme, scale: f32) -> El {
     let tb = &t.title_bar;
-    let (c, m, d) = (&tb.colors, &tb.metrics, &tb.dropdown_style);
-    // Icons on a dark title bar use their dark variants.
-    let dark_icons = c.background.luminance() < 0.5;
+    let (m, d) = (&tb.metrics, &tb.dropdown_style);
+    // What Jewel's title bar provides to its content in this window state: the content colour and
+    // OverrideDarkMode(background.isDark()), so icons on a dark bar use their dark variants.
+    let scope = TitleBarScope::new(t, s.ix.window_active);
+    let dark_icons = scope.dark;
     let drop_f = s.ix.state("tb_view", true);
     let dropdown = interactive::<App>(row().key("tb_view").role("button").label("Components").focusable(true).no_focus_ring()
         .h(d.metrics.min_size.height).pl(d.metrics.content_padding.start).radius(d.metrics.corner_size).gap(4.0).center_y()
@@ -161,24 +164,20 @@ fn title_bar(s: &App, t: &Theme, scale: f32) -> El {
     if let Some(bg) = theme_bg { theme = theme.fill(bg) }
     let theme = interactive::<App>(theme, "tb_theme", true);
     let h = m.height;
-    // Jewel's TitleBarColors.backgroundFor: the inactive background while the window is not active.
-    let bg = c.background_for(s.ix.window_active);
-    row().h(h).w_full().fill(bg).window_drag().center_y().pl(LEFT_INSET).pr(5.0)
-        // Gradient layer and centred title sit behind the controls and take no input.
-        .child(el().absolute(m.gradient_start_x, 0.0).w(m.gradient_end_x - m.gradient_start_x).h(h).inert()
-            .linear_gradient(std::f32::consts::FRAC_PI_2, [(0.0, bg), (0.5, project_color(s.mode)), (1.0, bg)]))
+    ruwel_title_bar(t, s.ix.window_active, Some(project_color(s.mode)), |_| row().w_full().h_full().center_y().pl(LEFT_INSET).pr(5.0)
+        // The centred title sits behind the controls and takes no input.
         .child(row().absolute(0.0, 0.0).w_full().h(h).center().inert()
-            .child(text("Ruwel showcase").font(t.body()).color(c.content).offset(0.0, BASELINE_SHIM)))
+            .child(text("Ruwel showcase").font(t.body()).color(scope.content).offset(0.0, BASELINE_SHIM)))
         .child(dropdown)
         .child(el().grow(1.0))
-        .child(row().size(h, h).center().child(theme))
+        .child(row().size(h, h).center().child(theme)))
 }
 
 fn view(s: &App, cx: &mut Cx<App>) -> El {
     let t = &theme(s.mode);
     let panel = t.global_colors.panel_background;
     let scale = cx.env().scale;
-    let title_bar = col().w_full().child(title_bar(s, t, scale)).child(el().h(1.0).w_full().fill(t.title_bar.colors.border));
+    let title_bar = title_bar(s, t, scale);
     // The sections outgrow a short window, so the list scrolls.
     let nav = col().key("nav").w(180.0).h_full().fill(panel).scroll(rune::ScrollSpec { stick_bottom: false })
         .child(col().w_full().padding(8.0).gap(2.0).children((0..SECTIONS.len()).map(|i| nav_item(s, t, i))));
@@ -195,27 +194,33 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
             .child(content))
 }
 
+/// The scenes for `--scene`, the headless snapshots.
+const SCENES: &[(&str, fn(&mut App))] = &[
+    ("buttons", |s| s.section = 0),
+    // A headless run never reports window focus, so these scenes set the inactive state
+    // themselves. The title bar takes its inactive background in every theme.
+    ("buttons-inactive", |s| { s.section = 0; s.ix.window_active = false; s.ix.focused = Some("ok") }),
+    ("buttons-inactive-lightheader", |s| { s.section = 0; s.mode = Mode::LightHeader; s.ix.window_active = false; s.ix.focused = Some("ok") }),
+    ("buttons-inactive-dark", |s| { s.section = 0; s.mode = Mode::Dark; s.ix.window_active = false; s.ix.focused = Some("ok") }),
+    ("checkboxes", |s| s.section = 1), ("radios", |s| s.section = 2),
+    ("links", |s| s.section = 3), ("fields", |s| s.section = 4),
+    ("buttons-dark", |s| { s.section = 0; s.mode = Mode::Dark }), ("checkboxes-dark", |s| { s.section = 1; s.mode = Mode::Dark }),
+    ("radios-dark", |s| { s.section = 2; s.mode = Mode::Dark }), ("links-dark", |s| { s.section = 3; s.mode = Mode::Dark }),
+    ("fields-dark", |s| { s.section = 4; s.mode = Mode::Dark }),
+    ("links-lightheader", |s| { s.section = 3; s.mode = Mode::LightHeader }),
+    ("icons", |s| s.section = 5), ("icons-dark", |s| { s.section = 5; s.mode = Mode::Dark }),
+    ("patching", |s| s.section = 6), ("patching-dark", |s| { s.section = 6; s.mode = Mode::Dark }),
+    ("theme-icons", |s| s.section = 7), ("theme-icons-dark", |s| { s.section = 7; s.mode = Mode::Dark }),
+    ("icon-layout", |s| s.section = 8), ("icon-layout-dark", |s| { s.section = 8; s.mode = Mode::Dark }),
+    ("icon-paint", |s| s.section = 9), ("icon-paint-dark", |s| { s.section = 9; s.mode = Mode::Dark }),
+    ("icon-layers", |s| s.section = 10), ("icon-layers-dark", |s| { s.section = 10; s.mode = Mode::Dark }),
+    ("icon-shapes", |s| s.section = 11), ("icon-shapes-dark", |s| { s.section = 11; s.mode = Mode::Dark }),
+    ("icon-stroke", |s| s.section = 12), ("icon-stroke-dark", |s| { s.section = 12; s.mode = Mode::Dark }),
+];
+
 pub fn run() {
     let spec = AppSpec::<App> {
-        scenes: &[
-            ("buttons", |s| s.section = 0),
-            // A headless run never reports window focus, so this scene sets the inactive state itself.
-            ("buttons-inactive", |s| { s.section = 0; s.ix.window_active = false; s.ix.focused = Some("ok") }),
-            ("checkboxes", |s| s.section = 1), ("radios", |s| s.section = 2),
-            ("links", |s| s.section = 3), ("fields", |s| s.section = 4),
-            ("buttons-dark", |s| { s.section = 0; s.mode = Mode::Dark }), ("checkboxes-dark", |s| { s.section = 1; s.mode = Mode::Dark }),
-            ("radios-dark", |s| { s.section = 2; s.mode = Mode::Dark }), ("links-dark", |s| { s.section = 3; s.mode = Mode::Dark }),
-            ("fields-dark", |s| { s.section = 4; s.mode = Mode::Dark }),
-            ("links-lightheader", |s| { s.section = 3; s.mode = Mode::LightHeader }),
-            ("icons", |s| s.section = 5), ("icons-dark", |s| { s.section = 5; s.mode = Mode::Dark }),
-            ("patching", |s| s.section = 6), ("patching-dark", |s| { s.section = 6; s.mode = Mode::Dark }),
-            ("theme-icons", |s| s.section = 7), ("theme-icons-dark", |s| { s.section = 7; s.mode = Mode::Dark }),
-            ("icon-layout", |s| s.section = 8), ("icon-layout-dark", |s| { s.section = 8; s.mode = Mode::Dark }),
-            ("icon-paint", |s| s.section = 9), ("icon-paint-dark", |s| { s.section = 9; s.mode = Mode::Dark }),
-            ("icon-layers", |s| s.section = 10), ("icon-layers-dark", |s| { s.section = 10; s.mode = Mode::Dark }),
-            ("icon-shapes", |s| s.section = 11), ("icon-shapes-dark", |s| { s.section = 11; s.mode = Mode::Dark }),
-            ("icon-stroke", |s| s.section = 12), ("icon-stroke-dark", |s| { s.section = 12; s.mode = Mode::Dark }),
-        ],
+        scenes: SCENES,
         setup: Some(|s, waker| s.icons = Some(Icons::new(waker))),
         ..AppSpec::new("Ruwel showcase", (720.0, 420.0), App::default, view)
     };
@@ -251,6 +256,24 @@ mod tests {
             rt.window_focus(true);
             rt.frame(0.032);
             assert!(title_bar_fills(&rt).contains(&c.background));
+        }
+    }
+
+    /// The `buttons-inactive*` scenes draw the inactive title bar, in each theme: the bar's fill
+    /// and both ends of the gradient are `inactiveBackground`.
+    #[test]
+    fn the_inactive_scenes_draw_the_inactive_title_bar() {
+        for (name, mode) in [("buttons-inactive", Mode::Light), ("buttons-inactive-lightheader", Mode::LightHeader), ("buttons-inactive-dark", Mode::Dark)] {
+            let set = SCENES.iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("no scene {name}")).1;
+            let mut app = App::default();
+            set(&mut app);
+            assert_eq!(app.mode, mode, "{name}");
+            let c = theme(mode).title_bar.colors;
+            let mut rt = Runtime::new(app, view, (720.0, 420.0), Env::new(false, 2.0));
+            rt.frame(0.0);
+            let bar = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("title_bar")).expect("title bar");
+            assert_eq!(bar.fill, c.inactive_background, "{name}");
+            assert!(rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|t| t.starts_with("Window inactive: only the title bar"))), "{name}");
         }
     }
 

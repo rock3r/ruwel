@@ -67,6 +67,10 @@ fn jewel_nodes(v: &Value, out: &mut Vec<Node>) {
 /// role names (`check-box`, `radio-button`) and the oracle writes Compose's (`checkbox`,
 /// `radiobutton`); only the spelling differs.
 fn role(v: &Value) -> String { v.as_str().unwrap_or("").chars().filter(|c| *c != '-' && *c != '_').flat_map(char::to_lowercase).collect() }
+/// The Jewel role to compare with Rune's `rune` role. Compose has no role for a plain container,
+/// so the oracle writes none, and Rune writes `group` for a keyed element without a role. Only
+/// that pair is the same; a Jewel node with any role still needs that exact role.
+fn jewel_role_for(jewel: &str, rune: &str) -> String { if jewel.is_empty() && rune == "group" { rune.into() } else { jewel.into() } }
 fn bounds(v: &Value) -> [f64; 4] { let a: Vec<f64> = v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect(); [a[0], a[1], a[2], a[3]] }
 
 const CHROME_TOL: u8 = 3;      // colour channels, 0-255: fills/borders must match the palette
@@ -89,16 +93,37 @@ const TEXT_INK_SHARE: f64 = 0.10;
 const TEXT_INK_TOL: f64 = 4.0;
 
 /// The ink colour of the text pixels `idx` of `im`, or None when there are none: the median, per
-/// channel, of the TEXT_INK_SHARE of pixels furthest from the most common colour of `idx`.
+/// channel, of the TEXT_INK_SHARE of pixels furthest from the background behind them.
+///
+/// `idx` is the label box. The background behind a pixel is local: in its column, the colour
+/// between the pixel just above the box and the pixel just below it, interpolated by the row. On a
+/// flat fill this is the fill colour. On a gradient, such as the title bar's, each pixel is
+/// measured against its own part of the gradient; a single background colour for the whole box
+/// would make the gradient's far end look like ink. Where the box touches the image edge, the
+/// other side's pixel stands in for the missing one.
 fn ink_colour(im: &Img, idx: &[usize]) -> Option<[u8; 3]> {
     if idx.is_empty() { return None; }
+    let ys = idx.iter().map(|i| i / im.w);
+    let (y0, y1) = (ys.clone().min().unwrap(), ys.max().unwrap() + 1);
+    // A box as tall as the image has no pixels above or below it: its most common colour stands in.
     let mut counts: std::collections::HashMap<[u8; 4], usize> = std::collections::HashMap::new();
     for &i in idx { *counts.entry(im.px[i]).or_default() += 1; }
-    // The most common colour; ties go to the smallest value, so the result does not depend on the
-    // order of the hash map.
-    let bg = counts.iter().max_by(|x, y| x.1.cmp(y.1).then(y.0.cmp(x.0))).map(|(c, _)| *c).unwrap();
-    let mut far: Vec<[u8; 4]> = idx.iter().map(|&i| im.px[i]).collect();
-    far.sort_by_key(|p| (std::cmp::Reverse(delta(*p, bg)), *p));
+    let mode = counts.iter().max_by(|x, y| x.1.cmp(y.1).then(y.0.cmp(x.0))).map(|(c, _)| *c).unwrap();
+    let bg = |x: usize, y: usize| -> [f64; 3] {
+        let above = (y0 > 0).then(|| im.px[(y0 - 1) * im.w + x]);
+        let below = (y1 < im.h).then(|| im.px[y1 * im.w + x]);
+        let (a, b) = match (above, below) { (Some(a), Some(b)) => (a, b), (Some(a), None) => (a, a), (None, Some(b)) => (b, b), (None, None) => (mode, mode) };
+        let t = (y - y0) as f64 + 0.5;
+        let t = t / (y1 - y0) as f64;
+        [0, 1, 2].map(|c| a[c] as f64 + (b[c] as f64 - a[c] as f64) * t)
+    };
+    let dist = |i: usize| -> u32 {
+        let (p, b) = (im.px[i], bg(i % im.w, i / im.w));
+        ((0..3).map(|c| (p[c] as f64 - b[c]).abs()).fold(0.0, f64::max) * 16.0).round() as u32
+    };
+    let mut far: Vec<(u32, [u8; 4])> = idx.iter().map(|&i| (dist(i), im.px[i])).collect();
+    far.sort_by_key(|(d, p)| (std::cmp::Reverse(*d), *p));
+    let mut far: Vec<[u8; 4]> = far.into_iter().map(|(_, p)| p).collect();
     far.truncate(((idx.len() as f64 * TEXT_INK_SHARE).ceil() as usize).max(1));
     let median = |c: usize| { let mut v: Vec<u8> = far.iter().map(|p| p[c]).collect(); v.sort_unstable(); v[v.len() / 2] };
     Some([median(0), median(1), median(2)])
@@ -285,7 +310,7 @@ fn main() {
             None => vec!["missing in Rune".into()],
             Some(r) => {
                 let fields = [
-                    ("role", Measure::Exact { jewel: json!(j.role), rune: json!(r.role) }),
+                    ("role", Measure::Exact { jewel: json!(jewel_role_for(&j.role, &r.role)), rune: json!(r.role) }),
                     ("name", Measure::Exact { jewel: json!(j.name), rune: json!(r.name) }),
                     ("disabled", Measure::Exact { jewel: json!(j.disabled), rune: json!(r.disabled) }),
                     ("bounds", Measure::Bounds { jewel: j.b, rune: r.b, tolerance: BOUNDS_TOL_PT }),
@@ -659,6 +684,33 @@ mod text_ink_tests {
         assert_eq!(ink_colour(&light, &(0..16).collect::<Vec<_>>()), Some([0, 0, 0]));
         assert_eq!(ink_colour(&light, &[]), None);
     }
+
+    /// Light text on a horizontal gradient from dark to light, as on the title bar. The text's
+    /// solid pixels are the box's most common colour, so a single background for the whole box
+    /// was the text itself and the "ink" was the gradient's dark end: both sides then measured
+    /// the same colour, whatever the text colour.
+    fn on_gradient(ink: [u8; 3]) -> Img {
+        let mut im = text(ink, 0.4);
+        for y in 0..44 {
+            for x in 0..120 {
+                let p = &mut im.px[y * 120 + x];
+                if *p == BG { let v = (40.0 + 120.0 * x as f64 / 119.0).round() as u8; *p = [v, v - 5, v - 10, 255]; }
+            }
+        }
+        im
+    }
+
+    #[test]
+    fn the_ink_on_a_gradient_is_the_text_not_the_gradient() {
+        let white = [235, 236, 240];
+        let idx: Vec<usize> = (14..30).flat_map(|y| (19..101).map(move |x| y * 120 + x)).collect();
+        assert_eq!(ink_colour(&on_gradient(white), &idx), Some(white));
+        let v = verdict(&on_gradient(white), &on_gradient([200, 120, 120]));
+        assert_eq!(v["text_ink_delta"].as_f64(), Some(120.0), "{v}");
+        assert_eq!(v["ok"], json!(false), "{v}");
+        let v = verdict(&on_gradient(white), &on_gradient(white));
+        assert_eq!(v["text_ink_delta"].as_f64(), Some(0.0), "{v}");
+    }
 }
 
 #[cfg(test)]
@@ -672,6 +724,15 @@ mod role_tests {
         assert_eq!(role(&json!("radio_button")), role(&json!("radiobutton")));
         assert_ne!(role(&json!("checkbox")), role(&json!("radiobutton")));
         assert_eq!(role(&Value::Null), "");
+    }
+
+    /// A Compose container has no role and Rune's has `group`: that pair matches, nothing else does.
+    #[test]
+    fn a_jewel_node_without_a_role_matches_only_a_rune_group() {
+        assert_eq!(jewel_role_for("", "group"), "group");
+        assert_eq!(jewel_role_for("", "button"), "");
+        assert_eq!(jewel_role_for("button", "group"), "button");
+        assert_eq!(jewel_role_for("image", "image"), "image");
     }
 }
 

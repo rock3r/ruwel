@@ -57,6 +57,7 @@ registry! {
     icons,
     checkboxes,
     radios,
+    title_bar,
 }
 
 pub fn find(name: &str) -> Option<&'static Fixture> { ALL.iter().find(|f| f.name == name) }

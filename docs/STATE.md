@@ -75,7 +75,53 @@ reports window focus, so it draws an active window.
 In an inactive window, only the window chrome changes colour in Jewel 0.42:
 
 - the title bar uses `titleBar.colors.inactiveBackground`;
-- the window border uses `decoratedWindow.colors.borderInactive`.
+- the window border uses `decoratedWindow.colors.borderInactive`. In Int UI it has the same value
+  as the active border, so the border does not change.
+
+### The title bar in an inactive window
+
+Ruwel's title bar is `ruwel::title_bar` (`rune-intui/src/ruwel/title_bar.rs`). It draws what
+Jewel's `TitleBarImpl` draws (`decorated-window/.../window/TitleBar.kt`). The table lists every
+title bar value and whether it follows window activation. It was checked in the Jewel source at
+the version in this repository and in the 0.42 JAR's bytecode with `javap`.
+
+| Value | Follows activation | Jewel source (`TitleBar.kt`) |
+| --- | --- | --- |
+| Bar fill | Yes: `inactiveBackground` while the window is inactive | line 102, `style.colors.backgroundFor(state)` |
+| Both ends of the project-colour gradient | Yes: the same resolved background | lines 106-120 |
+| Dark mode of the content, for icons | Yes: `background.isDark()` of the resolved background | line 141, `OverrideDarkMode` |
+| Content colour (title text) | No: `titleBar.colors.content` | line 137 |
+| Border under the bar | No: `titleBar.colors.border` | line 156 |
+| Dropdown and icon button colours | No | `IntUiTitleBarStyling.kt` |
+
+In all three Int UI themes the inactive background is as dark, or as light, as the active one, so
+the icons keep their variant. Ruwel uses Jewel's `isDark` rule (contrast against black under 4.5,
+a relative luminance under 0.175). Before this, the showcase used a luminance under 0.5, which
+differs for mid greys.
+
+On Linux, Jewel also draws the window control buttons with their `Inactive` icons
+(`TitleBar.Linux.kt` line 103). Ruwel draws no window control buttons yet.
+
+The parity fixture `title_bar` cannot use Jewel's `TitleBar` itself. That composable needs a real
+`ComposeWindow` (the headless oracle has none), and on macOS it also sets up the JetBrains
+Runtime's custom title bar. So the Jewel fixture (`jewel-oracle/.../fixtures/TitleBarFixture.kt`)
+copies the drawing part of `TitleBarImpl` and calls Jewel's own `backgroundFor`, `isDark` and
+`OverrideDarkMode`. It reads activation from `LocalWindowInfo.isWindowFocused`, which the `window`
+step sets headless, and which Compose takes from the window's focus on screen.
+
+So the fixture checks Ruwel against Jewel's own colour choices and Jewel's drawing of the bar. It
+does not cover these parts of Jewel's `TitleBar`:
+
+- the macOS integration with the JetBrains Runtime: the custom title bar, the space it keeps for the
+  traffic lights, and the full-screen control colours (`TitleBar.MacOS.kt`);
+- the Linux and Windows title bars, including the Linux window control buttons and their
+  `Inactive` icons (`TitleBar.Linux.kt`, `TitleBar.Windows.kt`);
+- the title bar's measure policy, which places content with `TitleBarScope.align` around the
+  window controls (`TitleBarMeasurePolicy`). The fixture centres its one title in a `Box` instead.
+
+Headless at 2x, the Rune and Jewel renders of the bar, the gradient and the border are identical
+(largest channel difference 0, outside the title text) in all three scenario frames. A Ruwel bar in
+the active colours would differ by up to 20 on 76 % of those pixels.
 
 The spike components do not change. Every spike style passes its normal colour as `chooseValue`'s
 `active` value. Jewel's buttons, checkboxes, radio buttons, links and text fields also never clear
@@ -104,10 +150,11 @@ To see it, open the showcase, focus OK with Tab and click another window. The Bu
 says that the window is inactive. `cargo run --bin showcase -- --snap out.png --scene buttons-inactive`
 draws the same page headless.
 
-These things are not covered yet:
+The `buttons-inactive`, `buttons-inactive-lightheader` and `buttons-inactive-dark` scenes draw the
+inactive title bar in each theme.
 
-- The title bar's inactive colour has no parity scenario: the buttons fixture has no title bar.
-  The showcase tests check it against Jewel's styling dump.
+This is not covered yet:
+
 - Compose hides a focused text field's caret while the window is inactive. Ruwel does not check
   this yet.
 
@@ -116,8 +163,12 @@ These things are not covered yet:
 | Test | What it checks |
 | --- | --- |
 | `theme::state_table` | Each table row is one state combination with the dump key Jewel picks. The tests compare Ruwel's colour with the dump value, for every theme and every spike component, for both active and inactive windows. One test draws the buttons, link, checkbox and radio button in every forced state and checks the drawn fill and text colour. |
-| `showcase::tests` | The showcase drawn headless: the title bar fill changes to `inactiveBackground` when Rune reports that the window lost focus, and back when it regains focus, in all three themes. The button fills and OK's focus stay the same in an inactive window. |
+| `showcase::tests` | The showcase drawn headless: the title bar fill changes to `inactiveBackground` when Rune reports that the window lost focus, and back when it regains focus, in all three themes. Each `buttons-inactive*` scene draws the inactive bar. The button fills and OK's focus stay the same in an inactive window. |
 | `fixtures::buttons::tests` | The inactive-window scenario through Rune's `Runtime`: OK keeps focus, hover ends when the window loses focus and follows the pointer afterwards, and `window_active` follows each `window` step. |
+| `title_bar::tests` | Only the background and the dark mode follow activation, in every theme. `is_dark` uses Jewel's threshold. |
+| `fixtures::title_bar::tests` | The title bar scenario through Rune's `Runtime`: the bar fill is `background`, then `inactiveBackground`, then `background` again, and the title keeps the content colour. |
+| `TitleBarFixtureTest` (oracle) | The Jewel fixture draws `background` in a focused window and `inactiveBackground` otherwise; the border stays. |
+| Parity scenario `title_bar/inactive_window` | Tree, behaviour and pixels against Jewel: an active, an inactive and an active again frame. |
 | Parity scenario `buttons/inactive_window` | Tree, behaviour and pixels against Jewel, headless and on screen: focus OK with a click, deactivate, capture, move to Cancel, capture, reactivate, capture. |
 | `interaction::tests` | The two rules over all 32 combinations of enabled, focused, hovered, pressed and active, and how `Ix` reports window activation. |
 

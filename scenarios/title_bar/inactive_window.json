@@ -1,0 +1,9 @@
+{
+  "name": "inactive_window",
+  "doc": "The title bar in an inactive window (issue #86). The window starts active. Then another window takes focus: Jewel fills the bar and the ends of the project-colour gradient with titleBar.colors.inactiveBackground. Then the window becomes active again, and the bar takes titleBar.colors.background again.",
+  "steps": [
+    {"op": "window", "state": "active", "snap": "active"},
+    {"op": "window", "state": "inactive", "snap": "inactive"},
+    {"op": "window", "state": "active", "snap": "active_again"}
+  ]
+}
