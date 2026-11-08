@@ -5,11 +5,17 @@
 A title bar that matches Int UI needs changes in Rune on every platform. winit 0.30.13, which Rune
 uses, already does much of the work, but Rune does not pass it through. Issue #71 ran every claim of
 this finding on a real desktop: Windows 11, GNOME (Mutter) on Wayland and on Xwayland, and macOS.
-Later runs checked Linux again on a physical display at 100 %, 125 %, 133 %, 167 %, 200 % and
-250 %, and on KWin, Sway, Hyprland, xfwm4, Openbox and KWin on X11. Other runs checked Windows at
-125 %, 150 % and 200 %, and windows that move between two monitors with different scales. The last
-runs also found and fixed two drawing stalls that the patch itself caused on X11, and found the
-cause of the Wayland stall in Mutter.
+Later runs checked Linux again on a physical display at 100 %, 125 %, 133 %, 167 %, 200 % and 250 %,
+and on KWin, Sway, Hyprland, xfwm4, Openbox and KWin on X11. Other runs checked Windows at 125 %,
+150 % and 200 %, and windows that move between two monitors with different scales. The last runs
+also found and fixed two drawing stalls that the patch itself caused on X11, and found the cause of
+the Wayland stall in Mutter. A person then checked the input by hand, over RDP in a GNOME 50
+remote-login session (Mutter, virtual monitor), with the fixed patch, on Wayland and on X11: resize
+from every edge and corner, the resize cursors, double-click, Super+Up and Super+Down with the
+pointer off the window, and Super+Left and Super+Right tiling. All of them worked. Right-click on
+the title bar opened Mutter's window menu on Wayland and nothing on X11, as expected from winit's
+empty X11 `show_window_menu`. On X11 the close button was never left cut off after Super+Up or
+Super+Down.
 
 - **Rune today.** A borderless window (`WindowOptions { borderless: true }`) with a `.window_drag()`
   bar can be dragged, double-clicked to maximise and restore, and closed. Nothing else works: Rune
@@ -1560,15 +1566,8 @@ being true. Smaller details that were not checked are marked in place above.
   also when the keys are sent with `SendInput`, as virtual keys or as scan codes. The messages that
   Alt+Space sends were posted instead (measured above). Testing it needs a machine without
   PowerToys Run, or a change of its settings, which we did not make.
-- **Input in the real GNOME session on the physical display.** The runs there sent no pointer or
-  keyboard input, because they cannot check which window is under the pointer. These need a person
-  at the machine: resize from the edges and corners, the resize cursors, the window menu,
-  double-click, a Super+Up maximise started by Mutter on Wayland, tiling on the physical display, and
-  Super+Left with Ubuntu's Tiling Assistant extension, which can change what Super+Left does.
-- **The X11 window image on the physical display, by eye.** Only `xwd` captures of the X server's
-  copy showed the image left mid-animation, and Mutter's own screenshots never did. The fixed patch
-  was run only under headless Mutter. A check by eye needs a person: Super+Up and Super+Down on the
-  X11 window, then look at the right end of the title bar for 3 s.
+- **Input on the physical display.** The checks by hand ran in a remote-login session, which uses a
+  virtual monitor. They were not repeated on the physical display.
 - **macOS full screen on a display without a notch.** The test Mac has only its built-in display,
   which has a camera notch. On a display without one, a full-screen window should start at y = 0,
   and the menu bar would then slide over the app's own bar. This changes where the in-bar buttons of
