@@ -8,7 +8,7 @@ use rune::{App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, Tex
 
 pub mod icons;
 
-const SECTIONS: [&str; 13] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke"];
+const SECTIONS: [&str; 14] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -90,12 +90,13 @@ fn demo(s: &App, t: &Theme, scale: f32) -> El {
         9 => body.child(icons::paint_page(s.icons.as_ref(), t, scale)),
         10 => body.child(icons::layers_page(s.icons.as_ref(), t, scale)),
         11 => body.child(icons::shapes_page(s.icons.as_ref(), t, scale)),
-        _ => body.child(icons::stroke_page(s.icons.as_ref(), t, scale)),
+        12 => body.child(icons::stroke_page(s.icons.as_ref(), t, scale)),
+        _ => body.child(icons::keys_page(s.icons.as_ref(), t, scale)),
     }
 }
 
 fn nav_item(s: &App, t: &Theme, i: usize) -> El {
-    let key = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12"][i];
+    let key = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13"][i];
     let selected = s.section == i;
     let hovered = s.ix.hovered == Some(key);
     // Jewel's list selection: blue 11 (light) / blue 2 (dark); hover: gray 12 / gray 3.
@@ -216,12 +217,18 @@ const SCENES: &[(&str, fn(&mut App))] = &[
     ("icon-layers", |s| s.section = 10), ("icon-layers-dark", |s| { s.section = 10; s.mode = Mode::Dark }),
     ("icon-shapes", |s| s.section = 11), ("icon-shapes-dark", |s| { s.section = 11; s.mode = Mode::Dark }),
     ("icon-stroke", |s| s.section = 12), ("icon-stroke-dark", |s| { s.section = 12; s.mode = Mode::Dark }),
+    ("icon-keys", |s| s.section = 13), ("icon-keys-dark", |s| { s.section = 13; s.mode = Mode::Dark }),
 ];
+
+/// The showcase's icons: its own bundle in front of the platform's, and a loader for its PPM file.
+fn app_icons(waker: rune::Waker) -> Icons {
+    Icons::with_app_sources(waker, vec![Box::new(crate::ruwel::icons::Bundle::new(icons::APP_ICONS))]).with_loader(icons::Ppm)
+}
 
 pub fn run() {
     let spec = AppSpec::<App> {
         scenes: SCENES,
-        setup: Some(|s, waker| s.icons = Some(Icons::new(waker))),
+        setup: Some(|s, waker| s.icons = Some(app_icons(waker))),
         ..AppSpec::new("Ruwel showcase", (720.0, 420.0), App::default, view)
     };
     // macOS: Jewel's DecoratedWindow look. A transparent title bar with the content under it, the

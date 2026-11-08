@@ -363,7 +363,152 @@ For another theme, describe its icon data in a `ThemeIconData` and build the hin
    downloads.
 
 To read from other places, implement `IconSource` and pass your sources to
-`Icons::with_sources`.
+`Icons::with_sources`, or add them in front of the platform's with `Icons::with_app_sources`
+(see [Add your app's icons](#add-your-apps-icons)).
+
+## Name an icon with a key
+
+Instead of a path, you can name a platform icon with a key, as Jewel's `AllIconsKeys` does.
+`AllIconsKeys` has every key that Jewel has, with the same names:
+
+```rust
+use ruwel::icons::AllIconsKeys;
+icons.icon_key(AllIconsKeys::General::Settings, theme.is_dark, 16.0, scale)
+```
+
+In a layered icon, `IconLayer::key(key, layout)` is the key's image:
+
+```rust
+IconLayer::key(AllIconsKeys::Actions::Execute, IconLayout::new())
+```
+
+A key holds two paths: one for the old UI and one for the new UI. `AllIconsKeys::Actions::Execute`
+is `actions/execute.svg` in the old UI and `expui/run/run.svg` in the new UI. Ruwel draws the
+new UI, so it reads the new-UI path. Which file it reads for that path follows
+[Which file Ruwel reads](#which-file-ruwel-reads). `AllIconsKeys::ALL` lists every key by its
+Jewel name, such as `"General.Settings"`.
+
+`IconKey::path("app/logo.svg")` is a key with one path for both UIs, like Jewel's `PathIconKey`.
+Use it for your own icons.
+
+The build generates `AllIconsKeys` from the `AllIconsKeys.java` file in Jewel's `jewel-ui`
+sources JAR. `setup.sh` downloads that JAR at the Jewel version the oracle uses. A test checks
+that every key's new-UI path is in the icons JAR. Only `AllIconsKeys::Icon`, the product icon,
+has no file there, and Jewel marks that key as deprecated.
+
+Keys do not add icons to the web build. On the web, a key draws only when its new-UI path is in
+`icons.txt`.
+
+## Add your app's icons
+
+An app can add its own icons in front of the platform's, from a folder or built into the program:
+
+```rust
+use ruwel::icons::{Bundle, Folder};
+
+static APP_ICONS: &[(&str, &[u8])] = &[
+    ("app/logo.svg", include_bytes!("icons/logo.svg")),
+    ("app/logo_dark.svg", include_bytes!("icons/logo_dark.svg")),
+];
+
+let icons = Icons::with_app_sources(waker, vec![
+    Box::new(Bundle::new(APP_ICONS)), // built into the program, works on the web
+    Box::new(Folder::new("assets/icons")), // read from disk, desktop only
+]);
+icons.icon("app/logo.svg", theme.is_dark, 16.0, scale)
+```
+
+Ruwel reads an app icon in the same way as a platform icon. In the dark theme it reads
+`logo_dark.svg` when the source has that file, and on a HiDPI display it reads `logo@2x.svg`.
+Put the variant files next to the icon, with the same names as the platform's files.
+
+Ruwel tries the sources in order. In each source it looks for every file the request could read,
+and only when a source has none of them does it try the next source. So an app file at a
+platform path, such as `expui/general/settings.svg`, replaces the platform icon in both themes and
+at every scale: when the app has no `settings_dark.svg`, the dark theme draws the app's
+`settings.svg`, not the platform's dark file. A `Folder` reads only
+files under its own folder: a path that starts with `/` or contains `..` reads nothing.
+
+Jewel finds an app's icons with a class loader (the `iconClass` of a key). Ruwel has no class
+loaders, so the order of the sources decides instead.
+
+## Decode another image format
+
+Ruwel decodes SVG and PNG. For any other format, add an `IconLoader`, which works like the
+IntelliJ Platform's `ImageResourceLoader`:
+
+```rust
+struct Ppm;
+impl IconLoader for Ppm {
+    fn reads(&self, path: &str) -> bool { path.ends_with(".ppm") }
+    fn decode(&self, bytes: &[u8], px: u32) -> Option<(u32, u32, Vec<u8>)> {
+        // the width, the height and straight-alpha RGBA8 pixels
+    }
+}
+
+let icons = Icons::with_app_sources(waker, sources).with_loader(Ppm);
+```
+
+`px` is the size, in device pixels, of the image's longer side as it is drawn. A vector format
+can draw at that size. A bitmap can ignore it, and Ruwel then scales the bitmap to fit. To give
+the image its own size in points, implement `size`. Without it, the image is 16 points square,
+as a bitmap is in the platform.
+
+Ruwel tries loaders in the order they were added, and before its own SVG and PNG decoders.
+Patchers, theme hints and stroke change only SVG files, so they do not change a file that a
+loader decodes. Tint and alpha do change it. The showcase's `Ppm` loader in
+`rune-intui/src/ruwel/showcase/icons.rs` is a complete example.
+
+A source can also name its files in its own way, for example `db:logo` for an icon from a
+database. Ruwel reads a path without a `.` as it is, without variant files.
+
+## Paint a layer of your own
+
+A `CustomLayer` is a layer that your app paints. In the IntelliJ Platform, the same thing is a new
+kind of layer with its own `IconLayerRenderer`:
+
+```rust
+struct Progress { done: f32 }
+impl CustomLayer for Progress {
+    fn id(&self) -> String { format!("progress {}", self.done) }
+    fn size(&self) -> (IconUnit, IconUnit) { (IconUnit::Dp(16.0), IconUnit::Dp(3.0)) }
+    fn paint(&self, canvas: &mut LayerCanvas, [x, y, w, h]: [i32; 4], _scale: f32) {
+        canvas.draw_rect(GREY, [x, y, w, h], DrawMode::Fill);
+        canvas.draw_rect(BLUE, [x, y, (w as f32 * self.done).round() as i32, h], DrawMode::Fill);
+    }
+}
+
+let layers = vec![IconLayer::column(IconLayout::new(), vec![
+    IconLayer::key(AllIconsKeys::General::Settings, IconLayout::new()),
+    IconLayer::custom(Progress { done: 0.6 }, IconLayout::new()),
+])];
+icons.icon_layered(&layers, theme.is_dark, None, scale)
+```
+
+The icon lays out a custom layer as it lays out a shape. `size` is the layer's own size, and
+margins, `align` and `scale` change it in the same way. `paint` gets the layer's box in device
+pixels, from the icon's top-left corner. The canvas has the same calls as the platform's
+`LayerPaintingContext`:
+
+- `draw_rect` and `draw_circle`, with `DrawMode::Fill` or `DrawMode::Clear`. Clear makes the
+  area transparent, as a badge's cutout does. The platform also has a stroke mode, which none of
+  its own layers use, and Ruwel leaves it out.
+- `draw_image(path, rect, layout)` draws an icon file from the window's sources, with the
+  layout's tint, alpha and stroke.
+- `draw_pixels(width, height, rgba, rect)` draws pixels that the layer made itself.
+
+Ruwel caches the painted icon by `id`, so two layers with the same id must look the same. Put
+every value that changes the picture into the id. A tint or stroke on a parent layout does not
+reach a custom layer.
+
+Ruwel paints an icon with a custom layer on the CPU, as it paints an icon with a shape (see
+[Add shapes and badges](#add-shapes-and-badges)).
+
+The showcase has an Icon keys page. It draws three keys, the showcase's own icon in both themes, a PPM file that a custom loader decodes, and a custom layer that paints a progress bar:
+
+| Light | Dark |
+| --- | --- |
+| ![The showcase's Icon keys page, light theme](img/icon-keys-light.png) | ![The showcase's Icon keys page, dark theme](img/icon-keys-dark.png) |
 
 ## Caching
 
@@ -433,6 +578,17 @@ The `icons` parity fixture draws five requests in a light row and a dark row. It
   edges of the ring and the glyph differently. The fill is transparent on both sides, and the
   colours and sizes match. The cell differs by 1.02, so `parity/allowed_differences.json` allows
   up to 1.05; the same cell in the dark row differs by 0.44.
+- **Keys.** Two rows, light and dark, draw five keys whose new-UI file differs from the old-UI
+  one, such as `AllIconsKeys::Actions::Execute` (`run.svg`). Jewel draws them with
+  `iconKey(key)`, so the parity run compares them. Unit tests in
+  `rune-intui/src/ruwel/icons/keys.rs` check the names, the paths and the number of keys, and that
+  every new-UI path is in the icons JAR.
+- **App sources, loaders and custom layers.** Jewel cannot read these without class loaders, so
+  unit tests check them against hand-written expectations. The tests are in
+  `rune-intui/src/ruwel/icons/sources.rs` and `rune-intui/src/ruwel/icons.rs`. The tests read app files
+  with their own dark files and check that app files come before the platform's. They decode a
+  test format with a loader and check that its size and pixels reach the icon. They lay out a
+  custom layer in a row and check its box and the pixels it paints.
 - **Theme icon data.** Two rows, one light and one dark, draw checkbox and radio icons through
   Int UI's hints. Jewel draws the same paths through its classic `Icon(key)`, which applies the
   same icon data, so the parity run compares them. The rendering test checks the light palette's

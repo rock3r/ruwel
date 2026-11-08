@@ -3,7 +3,8 @@
 //! Ruwel has them on every target, the web included. Each icon from icons.txt brings its variant
 //! files with it: `_dark`, `@2x` (with its dark spellings), size variants such as `@20x20` and the
 //! hand-drawn stroke variant `_stroke`. Jewel's checkbox and radio
-//! icons have no variant files; each listed path is embedded as it is.
+//! icons have no variant files; each listed path is embedded as it is. It also generates the
+//! `AllIconsKeys` module from the `AllIconsKeys.java` in Jewel's jewel-ui sources JAR.
 use std::{env, fs, io::Read, path::{Path, PathBuf}};
 
 const JAR: &str = "../vendor/icons/icons-263.7307.200.jar";
@@ -41,6 +42,70 @@ fn main() {
     embed(JEWEL_JAR, "jewel-icons.txt", false, &out, &mut code);
     code += "];\n";
     fs::write(out.join("icons_gen.rs"), code).unwrap();
+    println!("cargo:rerun-if-changed={JEWEL_UI_SOURCES}");
+    fs::write(out.join("keys_gen.rs"), keys(&read_entry(JEWEL_UI_SOURCES, ALL_ICONS_KEYS))).unwrap();
+}
+
+const JEWEL_UI_SOURCES: &str = "../vendor/jewel/jewel-ui-sources.jar";
+const ALL_ICONS_KEYS: &str = "org/jetbrains/jewel/ui/icons/AllIconsKeys.java";
+
+fn read_entry(jar: &str, entry: &str) -> String {
+    let file = fs::File::open(jar).unwrap_or_else(|e| panic!("{jar}: {e}. Run ./setup.sh first."));
+    let mut archive = zip::ZipArchive::new(file).unwrap_or_else(|_| panic!("{jar} is a zip"));
+    let mut s = String::new();
+    archive.by_name(entry).unwrap_or_else(|_| panic!("{entry} is not in {jar}")).read_to_string(&mut s).unwrap();
+    s
+}
+
+/// Rust for Jewel's generated `AllIconsKeys.java`: one module per nested class and one constant per
+/// key, with Jewel's names, so `AllIconsKeys.General.Settings` is `AllIconsKeys::General::Settings`.
+/// A key's size comment becomes its doc and `@Deprecated` becomes `#[deprecated]`. `ALL` lists every
+/// key by its dotted Java name. The file has one declaration per line, which is all this reads; any
+/// other line is a format change and fails the build.
+fn keys(java: &str) -> String {
+    let mut out = String::new();
+    let mut all = String::from("/// Every key, by its name in Jewel (`General.Settings`), in the order of `AllIconsKeys.java`.\npub static ALL: &[(&str, super::IconKey)] = &[\n");
+    let mut path: Vec<String> = Vec::new();
+    let (mut doc, mut deprecated): (Option<String>, Option<String>) = (None, None);
+    let mut in_comment = false;
+    for line in java.lines().map(str::trim) {
+        if in_comment { in_comment = !line.ends_with("*/"); continue }
+        if line.starts_with("/*") && !line.ends_with("*/") { in_comment = true; continue }
+        if let Some(c) = line.strip_prefix("/**").and_then(|l| l.strip_suffix("*/")).map(str::trim) {
+            match c.strip_prefix("@deprecated") { Some(d) => deprecated = Some(d.trim().to_string()), None => doc = Some(c.to_string()) }
+            continue
+        }
+        if line.is_empty() || line.starts_with("//") || line.starts_with("package ") || line.starts_with("import ")
+            || line.starts_with("@GeneratedFromIntelliJSources") || line.starts_with("@SuppressWarnings") || line.starts_with("@ScheduledForRemoval") { continue }
+        if line == "@Deprecated" { deprecated.get_or_insert_with(String::new); continue }
+        let depth = path.len();
+        let indent = "    ".repeat(depth.saturating_sub(1));
+        if let Some(name) = line.strip_prefix("public static final class ").or_else(|| line.strip_prefix("public final class ")).and_then(|l| l.strip_suffix(" {")) {
+            if depth > 0 { out += &format!("{indent}#[allow(non_snake_case)]\n{indent}pub mod {name} {{\n") }
+            path.push(name.to_string());
+            (doc, deprecated) = (None, None);
+            continue
+        }
+        if line == "}" {
+            path.pop().unwrap_or_else(|| panic!("unbalanced brace in {ALL_ICONS_KEYS}"));
+            if depth > 1 { out += &format!("{}}}\n", "    ".repeat(depth - 2)) }
+            continue
+        }
+        let key = line.strip_prefix("public static final @NotNull IntelliJIconKey ").and_then(|l| l.strip_suffix(", AllIconsKeys.class);"))
+            .and_then(|l| l.split_once(" = new IntelliJIconKey("))
+            .and_then(|(name, args)| { let (old, new) = args.split_once(", ")?; Some((name, old, new)) });
+        let Some((name, old, new)) = key else { panic!("{ALL_ICONS_KEYS}: unexpected line {line:?}") };
+        let up = "super::".repeat(depth);
+        let inner = if depth > 1 { format!("    {indent}") } else { String::new() };
+        if let Some(d) = &doc { out += &format!("{inner}/// {d}\n") }
+        if let Some(d) = &deprecated { out += &format!("{inner}#[deprecated(note = {:?})]\n", if d.is_empty() { "deprecated in Jewel" } else { d }) }
+        out += &format!("{inner}#[allow(non_upper_case_globals)]\n{inner}pub const {name}: {up}IconKey = {up}IconKey::intellij({old}, {new});\n");
+        let dotted: Vec<&str> = path.iter().skip(1).map(String::as_str).chain([name]).collect();
+        all += &format!("    ({:?}, super::IconKey::intellij({old}, {new})),\n", dotted.join("."));
+        (doc, deprecated) = (None, None);
+    }
+    assert!(path.is_empty(), "unbalanced braces in {ALL_ICONS_KEYS}");
+    out + &all + "];\n"
 }
 
 /// Embeds each path listed in `list` from `jar`, with its variant files when `variants` is set.

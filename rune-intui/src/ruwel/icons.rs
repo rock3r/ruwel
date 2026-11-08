@@ -1,5 +1,7 @@
-//! IntelliJ Platform icons, read from the official icons JAR. A key is a new-UI path such as
-//! `expui/general/settings.svg`. Which file a request reads follows IntelliJ's own resolution
+//! IntelliJ Platform icons, read from the official icons JAR. An icon is named by its new-UI path,
+//! such as `expui/general/settings.svg`, or by a typed key from [`AllIconsKeys`]. An app adds its
+//! own icons with [`Icons::with_app_sources`], and its own formats and layers through
+//! `icons::extend`. Which file a request reads follows IntelliJ's own resolution
 //! (`ImageDescriptor.kt` in `platform/util/ui`, at the revision of the pinned icons JAR): the
 //! `_dark` sibling in the dark theme, `@2x` files on HiDPI displays, size variants such as
 //! `settings@20x20.svg` when a size is asked for explicitly, and the light file when a dark one
@@ -13,12 +15,20 @@ use rune::{El, Image, ImageCache, Waker, el};
 use std::{cell::RefCell, collections::HashMap, sync::Arc};
 
 mod embedded { include!(concat!(env!("OUT_DIR"), "/icons_gen.rs")); }
+pub mod extend;
+pub mod keys;
 pub mod layers;
 pub mod layout;
 pub mod paint;
 pub mod patch;
+pub mod sources;
 pub mod stroke;
 pub mod theme_data;
+pub use extend::{Custom, CustomLayer, DrawMode, IconLoader, LayerCanvas};
+pub use keys::{AllIconsKeys, IconKey};
+pub use sources::Bundle;
+#[cfg(not(target_arch = "wasm32"))]
+pub use sources::Folder;
 pub use layers::{Composed, Direction, Drawn, IconLayer, Ink, Shape};
 pub use layout::{Horizontal, IconAlign, IconLayout, IconScale, IconUnit, Placed, Vertical};
 pub use paint::{BlendMode, Tint};
@@ -150,9 +160,6 @@ fn png_rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     Some((info.width, info.height, rgba))
 }
 
-/// A shape to fill on the CPU: a circle's centre and radius, or a rectangle, in device pixels.
-enum Ink2 { Circle(f32, f32, f32), Rect([i32; 4]) }
-
 /// The file an icon request resolved to, and its bytes.
 #[derive(Clone, Debug)]
 pub struct Resolved { pub path: String, pub bytes: Arc<[u8]> }
@@ -165,6 +172,7 @@ type Key = (String, bool, bool, u32, u32, Option<SvgPatcher>, Option<IconHints>,
 pub struct Icons {
     cache: ImageCache,
     sources: Vec<Box<dyn IconSource>>,
+    loaders: Vec<Box<dyn IconLoader>>,
     loaded: RefCell<HashMap<Key, Option<Image>>>,
     /// The intrinsic size, in points, of each laid-out request (path, theme, scale), so a redraw
     /// does not read the file again.
@@ -180,21 +188,45 @@ pub struct Icons {
 
 impl Icons {
     /// Embedded icons first, then (natively) the JAR that setup.sh fetched, if it is there.
-    pub fn new(waker: Waker) -> Icons {
+    pub fn new(waker: Waker) -> Icons { Icons::with_sources(waker, Icons::platform_sources()) }
+
+    /// The sources [`Icons::new`] reads: the embedded icons, then (natively) the JAR that setup.sh
+    /// fetched, if it is there.
+    pub fn platform_sources() -> Vec<Box<dyn IconSource>> {
         let mut sources: Vec<Box<dyn IconSource>> = vec![Box::new(Embedded)];
         #[cfg(not(target_arch = "wasm32"))]
         if let Ok(jar) = Jar::open(JAR_PATH) { sources.push(Box::new(jar)); }
-        Icons::with_sources(waker, sources)
+        sources
+    }
+
+    /// The app's own sources (a [`Folder`], a [`Bundle`] or any [`IconSource`]), then the
+    /// platform's. The first source with a file wins, so an app file at a platform path replaces
+    /// the platform icon.
+    pub fn with_app_sources(waker: Waker, app: Vec<Box<dyn IconSource>>) -> Icons {
+        Icons::with_sources(waker, app.into_iter().chain(Icons::platform_sources()).collect())
     }
 
     /// Icons read from `sources`, in order.
     pub fn with_sources(waker: Waker, sources: Vec<Box<dyn IconSource>>) -> Icons {
-        Icons { cache: ImageCache::new(waker), sources, loaded: RefCell::new(HashMap::new()), sizes: RefCell::new(HashMap::new()), painted: RefCell::new(HashMap::new()), composited: RefCell::new(HashMap::new()), blocking: false }
+        Icons { cache: ImageCache::new(waker), sources, loaders: Vec::new(), loaded: RefCell::new(HashMap::new()), sizes: RefCell::new(HashMap::new()), painted: RefCell::new(HashMap::new()), composited: RefCell::new(HashMap::new()), blocking: false }
     }
 
     /// Makes every draw wait until its icon is decoded, so a headless frame (a parity fixture,
     /// a test) shows the icon in its first frame. Native only; apps rely on the waker instead.
     pub fn blocking(mut self) -> Icons { self.blocking = true; self }
+
+    /// Adds a loader for a format Ruwel does not decode itself. Loaders are tried in the order they
+    /// were added, before the built-in SVG and PNG decoders.
+    pub fn with_loader(mut self, loader: impl IconLoader + 'static) -> Icons { self.loaders.push(Box::new(loader)); self }
+
+    fn loader(&self, path: &str) -> Option<&dyn IconLoader> { self.loaders.iter().find(|l| l.reads(path)).map(|l| &**l) }
+
+    /// A resolved file decoded to straight-alpha RGBA8, `px` device pixels on its longer side for
+    /// an SVG: by the first loader that reads it, else as an SVG or a PNG.
+    fn decode(&self, r: &Resolved, px: u32) -> Option<(u32, u32, Vec<u8>)> {
+        if let Some(l) = self.loader(&r.path) { return l.decode(&r.bytes, px) }
+        if r.path.ends_with(".svg") { svg_rgba(&r.bytes, px) } else { png_rgba(&r.bytes) }
+    }
 
     fn read(&self, path: &str) -> Option<Arc<[u8]>> { self.sources.iter().find_map(|s| s.bytes(path)) }
 
@@ -212,13 +244,18 @@ impl Icons {
             })
         } else { None };
         let list = if stroked { stroke_candidates(path, scale, custom) } else { candidates(path, dark, scale, custom) };
-        list.into_iter()
-            .find_map(|p| self.read(&p).map(|bytes| Resolved { path: p, bytes }))
+        // Each source is searched for every candidate before the next source is tried, as each
+        // class loader resolves a key's files in the platform. So an app's light file comes before
+        // the platform's dark one, and an app icon never mixes in platform variants.
+        self.sources.iter().find_map(|s| list.iter().find_map(|p| s.bytes(p).map(|bytes| Resolved { path: p.clone(), bytes })))
     }
 
     /// An element `size` points square showing the icon, scaled to that size. Empty while it
     /// decodes, or if missing.
     pub fn icon(&self, path: &str, dark: bool, size: f32, scale: f32) -> El { self.draw(path, dark, size, scale, false, None) }
+
+    /// [`Icons::icon`] for a key: its new-UI path, as Jewel's `Icon(key)` draws it.
+    pub fn icon_key(&self, key: IconKey, dark: bool, size: f32, scale: f32) -> El { self.icon(key.new_ui_path(), dark, size, scale) }
 
     /// Like [`Icons::icon`], but uses the size variant made for `size` when the JAR has one
     /// (`settings@20x20.svg` for `settings.svg` at 20 points), as IntelliJ's toolbars do.
@@ -245,7 +282,7 @@ impl Icons {
     /// cutout can clear the layers under it (see `Icons::composited`).
     pub fn icon_layered(&self, layers: &[IconLayer], dark: bool, icon_scale: Option<IconScale>, scale: f32) -> El {
         let c = layers::compose(layers, scale, icon_scale, &|path| self.intrinsic(path, dark, scale));
-        if c.drawn.iter().any(|d| d.ink.is_shape()) { return self.composited(&c, dark, scale) }
+        if c.drawn.iter().any(|d| d.ink.needs_canvas()) { return self.composited(&c, dark, scale) }
         let pt = |px: i32| px as f32 / scale;
         let overflows = c.drawn.iter().any(|d| d.rect[0] + d.rect[2] > c.width || d.rect[1] + d.rect[3] > c.height);
         let root = el().size(pt(c.width), pt(c.height));
@@ -278,54 +315,38 @@ impl Icons {
 
     /// The pixels of [`Icons::composited`], as straight-alpha sRGB RGBA8.
     fn paint_layers(&self, c: &Composed, dark: bool, scale: f32) -> Option<Vec<u8>> {
-        use resvg::tiny_skia as sk;
-        let mut canvas = sk::Pixmap::new(c.width.max(0) as u32, c.height.max(0) as u32)?;
-        let fill = |canvas: &mut sk::Pixmap, color: [u8; 4], mode: sk::BlendMode, shape: Ink2| {
-            let mut paint = sk::Paint::default();
-            paint.set_color_rgba8(color[0], color[1], color[2], color[3]);
-            paint.anti_alias = true;
-            paint.blend_mode = mode;
-            match shape {
-                Ink2::Circle(x, y, r) => if let Some(path) = sk::PathBuilder::from_circle(x, y, r) {
-                    canvas.fill_path(&path, &paint, sk::FillRule::Winding, sk::Transform::identity(), None);
-                },
-                Ink2::Rect([x, y, w, h]) => if let Some(rect) = sk::Rect::from_xywh(x as f32, y as f32, w as f32, h as f32) {
-                    canvas.fill_rect(rect, &paint, sk::Transform::identity(), None);
-                },
-            }
-        };
+        let mut pixmap = resvg::tiny_skia::Pixmap::new(c.width.max(0) as u32, c.height.max(0) as u32)?;
+        let mut canvas = LayerCanvas { pixmap: &mut pixmap, icons: self, dark, scale };
         for d in &c.drawn {
             match &d.ink {
-                Ink::Image(path) => {
-                    let [x, y, w, h] = d.rect;
-                    if w <= 0 || h <= 0 { continue }
-                    let size = w.max(h) as f32 / scale;
-                    let px = (size * scale).ceil().clamp(1.0, 1024.0) as u32;
-                    let Some(r) = self.source(path, dark, size, scale, false, None, None, d.layout.stroke) else { continue };
-                    let raster = if r.path.ends_with(".svg") { svg_rgba(&r.bytes, px) } else { png_rgba(&r.bytes) };
-                    let Some((iw, ih, mut rgba)) = raster else { continue };
-                    if d.layout.painted() { paint::paint(&mut rgba, d.layout.tint, d.layout.alpha.unwrap_or(1.0)) }
-                    let Some(mut src) = sk::Pixmap::new(iw, ih) else { continue };
-                    for (p, s) in src.pixels_mut().iter_mut().zip(rgba.as_chunks::<4>().0) {
-                        *p = sk::ColorU8::from_rgba(s[0], s[1], s[2], s[3]).premultiply();
-                    }
-                    // Jewel draws the raster into the layer's box with bilinear filtering.
-                    let t = sk::Transform::from_row(w as f32 / iw as f32, 0.0, 0.0, h as f32 / ih as f32, x as f32, y as f32);
-                    let quality = if (iw, ih) == (w as u32, h as u32) { sk::FilterQuality::Nearest } else { sk::FilterQuality::Bilinear };
-                    canvas.draw_pixmap(0, 0, src.as_ref(), &sk::PixmapPaint { quality, ..Default::default() }, t, None);
-                }
+                Ink::Image(path) => canvas.draw_image(path, d.rect, &d.layout),
                 Ink::Circle { color, center: [x, y], radius, clear } => {
                     let (x, y) = (*x as f32, *y as f32);
-                    if let Some(r) = clear { fill(&mut canvas, *color, sk::BlendMode::Clear, Ink2::Circle(x, y, *r)) }
-                    fill(&mut canvas, *color, sk::BlendMode::SourceOver, Ink2::Circle(x, y, *radius));
+                    if let Some(r) = clear { canvas.draw_circle(*color, x, y, *r, DrawMode::Clear) }
+                    canvas.draw_circle(*color, x, y, *radius, DrawMode::Fill);
                 }
                 Ink::Rect { color, clear } => {
-                    if let Some(r) = clear { fill(&mut canvas, *color, sk::BlendMode::Clear, Ink2::Rect(*r)) }
-                    fill(&mut canvas, *color, sk::BlendMode::SourceOver, Ink2::Rect(d.rect));
+                    if let Some(r) = clear { canvas.draw_rect(*color, *r, DrawMode::Clear) }
+                    canvas.draw_rect(*color, d.rect, DrawMode::Fill);
                 }
+                Ink::Custom(layer) => layer.0.paint(&mut canvas, d.rect, scale),
             }
         }
-        Some(canvas.pixels().iter().flat_map(|p| { let c = p.demultiply(); [c.red(), c.green(), c.blue(), c.alpha()] }).collect())
+        Some(pixmap.pixels().iter().flat_map(|p| { let c = p.demultiply(); [c.red(), c.green(), c.blue(), c.alpha()] }).collect())
+    }
+
+    /// Draws the file at `path` into `rect` of `canvas`, rasterized as [`Icons::draw_painted`]
+    /// rasterizes it, with the tint, alpha and stroke of `layout`. Jewel draws the raster into the
+    /// layer's box with bilinear filtering.
+    fn draw_into(&self, canvas: &mut resvg::tiny_skia::Pixmap, path: &str, rect: [i32; 4], layout: &IconLayout, dark: bool, scale: f32) {
+        let [_, _, w, h] = rect;
+        if w <= 0 || h <= 0 { return }
+        let size = w.max(h) as f32 / scale;
+        let px = (size * scale).ceil().clamp(1.0, 1024.0) as u32;
+        let Some(r) = self.source(path, dark, size, scale, false, None, None, layout.stroke) else { return };
+        let Some((iw, ih, mut rgba)) = self.decode(&r, px) else { return };
+        if layout.painted() { paint::paint(&mut rgba, layout.tint, layout.alpha.unwrap_or(1.0)) }
+        extend::draw_rgba(canvas, iw, ih, &rgba, rect);
     }
 
     /// An image's own size in points: its SVG size, or 16 for bitmaps and files without one
@@ -333,8 +354,10 @@ impl Icons {
     /// the file again.
     fn intrinsic(&self, path: &str, dark: bool, scale: f32) -> (f64, f64) {
         let (w, h) = *self.sizes.borrow_mut().entry((path.to_string(), dark, scale.to_bits())).or_insert_with(|| {
-            self.resolve(path, dark, 16.0, scale, false)
-                .filter(|r| r.path.ends_with(".svg")).and_then(|r| svg_size(&r.bytes)).unwrap_or((16.0, 16.0))
+            self.resolve(path, dark, 16.0, scale, false).and_then(|r| match self.loader(&r.path) {
+                Some(l) => l.size(&r.bytes),
+                None => r.path.ends_with(".svg").then(|| svg_size(&r.bytes)).flatten(),
+            }).unwrap_or((16.0, 16.0))
         });
         (w as f64, h as f64)
     }
@@ -347,7 +370,7 @@ impl Icons {
         let key = (path.to_string(), dark, px, scale.to_bits(), layout.tint, alpha.to_bits(), layout.stroke);
         let image = self.painted.borrow_mut().entry(key).or_insert_with(|| {
             let r = self.source(path, dark, size, scale, false, None, None, layout.stroke)?;
-            let (w, h, mut rgba) = if r.path.ends_with(".svg") { svg_rgba(&r.bytes, px)? } else { png_rgba(&r.bytes)? };
+            let (w, h, mut rgba) = self.decode(&r, px)?;
             paint::paint(&mut rgba, layout.tint, alpha);
             Some(self.cache.rgba(w, h, rgba))
         }).clone();
@@ -396,8 +419,12 @@ impl Icons {
                  hints: Option<&IconHints>, stroke: Option<[u8; 4]>) -> El {
         let key = (path.to_string(), dark, sized, size.to_bits(), scale.to_bits(), patcher.cloned(), hints.cloned(), stroke);
         let image = self.loaded.borrow_mut().entry(key)
-            .or_insert_with(|| self.source(path, dark, size, scale, sized, patcher, hints, stroke).map(|r| {
-                if r.path.ends_with(".svg") { self.cache.svg(r.bytes, size, scale) } else { self.cache.load(r.bytes) }
+            .or_insert_with(|| self.source(path, dark, size, scale, sized, patcher, hints, stroke).and_then(|r| {
+                if self.loader(&r.path).is_some() {
+                    let px = (size * scale).ceil().clamp(1.0, 1024.0) as u32;
+                    let (w, h, rgba) = self.decode(&r, px)?;
+                    Some(self.cache.rgba(w, h, rgba))
+                } else if r.path.ends_with(".svg") { Some(self.cache.svg(r.bytes, size, scale)) } else { Some(self.cache.load(r.bytes)) }
             }))
             .clone();
         #[cfg(not(target_arch = "wasm32"))]
@@ -558,5 +585,104 @@ mod tests {
         assert_eq!(n(), first, "the same hints reuse the cached icon");
         let _ = i.icon_themed("x.svg", &red, 16.0, 1.0);
         assert!(n() > first, "other hints with the same darkness are a new request");
+    }
+
+    #[test]
+    fn a_key_draws_its_new_ui_path_from_the_platform_jar() {
+        let i = jar();
+        let key = AllIconsKeys::General::Settings;
+        assert_eq!(resolved(&i, key.new_ui_path(), true, 16.0, 2.0, false), "expui/general/settings_dark.svg");
+        let layers = [IconLayer::key(key, IconLayout::new())];
+        let c = layers::compose(&layers, 1.0, None, &|p| i.intrinsic(p, false, 1.0));
+        assert_eq!(c.drawn[0].ink, Ink::Image("expui/general/settings.svg".into()));
+    }
+
+    #[test]
+    fn app_sources_come_before_the_platform_and_bring_their_own_variants() {
+        const DARK: &[u8] = br#"<svg width="20" height="20" viewBox="0 0 20 20"><rect width="20" height="20"/></svg>"#;
+        static APP: &[(&str, &[u8])] = &[("app/logo.svg", SVG), ("app/logo_dark.svg", DARK), ("expui/general/settings.svg", SVG)];
+        let i = Icons::with_sources(waker(), vec![Box::new(Bundle::new(APP)), Box::new(Jar::open(JAR_PATH).expect("run ./setup.sh first"))]);
+        assert_eq!(resolved(&i, "app/logo.svg", true, 16.0, 1.0, false), "app/logo_dark.svg");
+        assert_eq!(i.intrinsic("app/logo.svg", true, 1.0), (20.0, 20.0));
+        // The app's file at a platform path replaces the platform icon; its missing dark file falls
+        // back to the app's light one before any platform file.
+        for (dark, scale) in [(false, 1.0), (true, 1.0), (false, 2.0), (true, 2.0)] {
+            let r = i.resolve("expui/general/settings.svg", dark, 16.0, scale, false).unwrap();
+            assert_eq!((r.path.as_str(), &*r.bytes), ("expui/general/settings.svg", SVG), "dark {dark}, scale {scale}");
+        }
+        // The size variant the JAR has is not mixed in either.
+        assert_eq!(i.resolve("expui/general/settings.svg", true, 20.0, 2.0, true).unwrap().path, "expui/general/settings.svg");
+        // Platform icons the app does not have still come from the JAR.
+        assert!(i.resolve("expui/general/chevronDown.svg", false, 16.0, 1.0, false).is_some());
+    }
+
+    #[test]
+    fn with_app_sources_puts_the_app_first() {
+        static APP: &[(&str, &[u8])] = &[("expui/general/settings.svg", SVG)];
+        let i = Icons::with_app_sources(waker(), vec![Box::new(Bundle::new(APP))]);
+        assert_eq!(&*i.resolve("expui/general/settings.svg", false, 16.0, 1.0, false).unwrap().bytes, SVG);
+    }
+
+    /// Decodes `.box` files: two bytes, width and height in points, drawn as a solid red block.
+    struct BoxLoader;
+    impl IconLoader for BoxLoader {
+        fn reads(&self, path: &str) -> bool { path.ends_with(".box") }
+        fn size(&self, bytes: &[u8]) -> Option<(f32, f32)> { Some((*bytes.first()? as f32, *bytes.get(1)? as f32)) }
+        fn decode(&self, bytes: &[u8], _px: u32) -> Option<(u32, u32, Vec<u8>)> {
+            let (w, h) = (*bytes.first()? as u32, *bytes.get(1)? as u32);
+            Some((w, h, [0xFF, 0, 0, 0xFF].repeat((w * h) as usize)))
+        }
+    }
+
+    #[test]
+    fn a_custom_loader_sizes_and_decodes_its_format_and_svg_still_decodes() {
+        static FILES: &[(&str, &[u8])] = &[("a.box", &[4, 2]), ("a.svg", SVG)];
+        let i = Icons::with_sources(waker(), vec![Box::new(Bundle::new(FILES))]).with_loader(BoxLoader).blocking();
+        assert_eq!(i.intrinsic("a.box", false, 1.0), (4.0, 2.0));
+        let _ = i.icon("a.box", false, 16.0, 1.0);
+        assert_eq!(i.rasters().iter().find(|r| r.0 == "a.box").map(|r| r.2), Some([4, 2]));
+        let layers = [IconLayer::image("a.box", IconLayout::new()), IconLayer::shape([0, 0, 0xFF, 0xFF], Shape::rectangle(IconUnit::Px(1), IconUnit::Px(1)), IconLayout::new())];
+        let c = layers::compose(&layers, 1.0, None, &|p| i.intrinsic(p, false, 1.0));
+        let px = i.paint_layers(&c, false, 1.0).unwrap();
+        assert_eq!((c.width, c.height), (4, 2));
+        assert_eq!(&px[4..8], [0xFF, 0, 0, 0xFF], "the decoded pixels are drawn");
+        assert_eq!(&px[0..4], [0, 0, 0xFF, 0xFF], "the shape on top");
+        // Without the loader the file is not an SVG or a PNG and draws nothing.
+        let plain = Icons::with_sources(waker(), vec![Box::new(Bundle::new(FILES))]);
+        assert!(plain.paint_layers(&c, false, 1.0).unwrap()[4..8] == [0, 0, 0, 0]);
+        assert_eq!(i.intrinsic("a.svg", false, 1.0), (16.0, 16.0));
+    }
+
+    /// Paints a cross: the canvas cleared, then two filled bars, and an icon file in one corner.
+    struct Cross;
+    impl CustomLayer for Cross {
+        fn id(&self) -> String { "cross".into() }
+        fn size(&self) -> (IconUnit, IconUnit) { (IconUnit::Dp(6.0), IconUnit::Dp(6.0)) }
+        fn paint(&self, canvas: &mut LayerCanvas, [x, y, w, h]: [i32; 4], scale: f32) {
+            let t = scale.round() as i32;
+            canvas.draw_rect([0, 0, 0, 0], [0, 0, 1000, 1000], DrawMode::Clear);
+            canvas.draw_rect([0xFF, 0, 0, 0xFF], [x, y + h / 2 - t / 2, w, t], DrawMode::Fill);
+            canvas.draw_rect([0xFF, 0, 0, 0xFF], [x + w / 2 - t / 2, y, t, h], DrawMode::Fill);
+            canvas.draw_image("x.svg", [x, y, t, t], &IconLayout::new());
+        }
+    }
+
+    #[test]
+    fn a_custom_layer_takes_its_own_space_and_paints_into_its_box() {
+        let i = Icons::with_sources(waker(), vec![Box::new(Counting(HashMap::from([("x.svg", SVG), ("b.svg", SVG)]), Arc::default()))]);
+        let m = IconLayout::new().margin(IconUnit::Dp(1.0), IconUnit::Dp(1.0), IconUnit::Dp(0.0), IconUnit::Dp(0.0));
+        let layers = [IconLayer::row(IconLayout::new(), vec![IconLayer::image("b.svg", IconLayout::new()), IconLayer::custom(Cross, m)])];
+        let c = layers::compose(&layers, 2.0, None, &|p| i.intrinsic(p, false, 2.0));
+        // 16 + 1 + 6 points at 2x; the cross's box starts after the image and its margin.
+        assert_eq!((c.width, c.height), (46, 32));
+        assert_eq!(c.drawn[1].rect, [34, 2, 12, 12]);
+        assert!(c.drawn[1].ink.needs_canvas() && !c.drawn[1].ink.is_shape());
+        let px = i.paint_layers(&c, false, 2.0).unwrap();
+        let at = |x: usize, y: usize| &px[(y * 46 + x) * 4..][..4];
+        assert_eq!(at(10, 10), [0, 0, 0, 0], "the layer cleared what was under it");
+        assert_eq!(at(45, 8), [0xFF, 0, 0, 0xFF], "the horizontal bar");
+        assert_eq!(at(40, 13), [0xFF, 0, 0, 0xFF], "the vertical bar");
+        assert_eq!(at(34, 2)[3], 0xFF, "the icon file in the corner");
+        assert_eq!(at(44, 3), [0, 0, 0, 0]);
     }
 }

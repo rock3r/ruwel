@@ -16,12 +16,13 @@
 //! Two more rows, light and dark, draw `settings.svg` through one SVG patcher each (see `PATCHED`).
 //! Then checkbox and radio icons through Int UI's theme icon data (see `THEMED`), layout modifiers
 //! (`laid_out`), paint modifiers (`painted_cells`), layered icons (`layered_cells`,
-//! `layered_cells_2`), shapes and badges, light and dark (`shape_cells`), and stroked icons, light
-//! and dark (`stroke_cells`).
+//! `layered_cells_2`), shapes and badges, light and dark (`shape_cells`), stroked icons, light
+//! and dark (`stroke_cells`), and icons named by key, light and dark (`KEY_CELLS`).
 
 use super::Spec;
 use rune::{Cx, El, col, el, row};
 use ruwel::icons::theme_data::INT_UI_LIGHT;
+use ruwel::icons::{AllIconsKeys, IconKey};
 use ruwel::theme::palette;
 use ruwel::{BlendMode, HasIx, Horizontal, Tint, IconAlign, IconHints, IconLayer, IconLayout, IconShape, IconScale, IconUnit, Vertical, Icons, Ix, SvgPatcher, Theme, ThemeIconData};
 use serde_json::{Map, Value};
@@ -382,6 +383,26 @@ fn layered_row_2(s: &State, scale: f32) -> El {
     }))
 }
 
+/// The key cells (#34): platform icons named by `AllIconsKeys`, whose new-UI file differs from the
+/// old-UI one. Jewel draws them with `iconKey(key)`, which reads the new-UI path.
+pub const KEY_CELLS: [(&str, IconKey); 5] = [
+    ("execute", AllIconsKeys::Actions::Execute),
+    ("restore", AllIconsKeys::Debugger::RestoreLayout),
+    ("gear", AllIconsKeys::General::GearPlain),
+    ("suspend", AllIconsKeys::Actions::Suspend),
+    ("external", AllIconsKeys::Ide::External_link_arrow),
+];
+
+fn key_row(s: &State, dark: bool, scale: f32) -> El {
+    let theme = if dark { "dark" } else { "light" };
+    let t = if dark { Theme::dark() } else { Theme::light() };
+    row().h(48.0).w_full().fill(t.global_colors.panel_background).padding(12.0).gap(8.0).children(KEY_CELLS.iter().map(|&(cell, key)| {
+        let name: &'static str = Box::leak(format!("{theme}_key_{cell}").into_boxed_str());
+        let icon = s.icons.icon_layered(&[IconLayer::key(key, IconLayout::new())], dark, None, scale);
+        el().size(24.0, 24.0).child(icon.key(name).role("image").label(name))
+    }))
+}
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let scale = cx.env().scale;
     if s.theme_switch { return col().w_full().h_full().child(theme_switch(s, scale)); }
@@ -395,11 +416,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(layered_row(s, scale)).child(layered_row_2(s, scale))
         .child(shape_row(s, false, scale)).child(shape_row(s, true, scale))
         .child(stroke_row(s, false, scale)).child(stroke_row(s, true, scale))
+        .child(key_row(s, false, scale)).child(key_row(s, true, scale))
 }
 
 impl Spec for State {
     const NAME: &'static str = "icons";
-    const SIZE: (f32, f32) = (264.0, 776.0);
+    const SIZE: (f32, f32) = (264.0, 872.0);
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[
         ("normal", |_| {}),
         ("reference", |s| s.reference = true),

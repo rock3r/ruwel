@@ -45,6 +45,8 @@ import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.icon.PathIconKey
+import org.jetbrains.jewel.ui.icon.iconKey
+import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.icon.tintColor
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.ui.graphics.BlendMode
@@ -53,7 +55,7 @@ import androidx.compose.ui.graphics.Color
 object IconsFixture : Fixture {
     override val name = "icons"
     override val width = 264
-    override val height = 776
+    override val height = 872
 
     override val scenes = listOf(Scene("normal"))
 
@@ -359,6 +361,30 @@ object IconsFixture : Fixture {
         }
     }
 
+    /** The key cells (#34), as the Rune fixture's KEY_CELLS: icons named by AllIconsKeys. */
+    private val keys = listOf(
+        "execute" to AllIconsKeys.Actions.Execute,
+        "restore" to AllIconsKeys.Debugger.RestoreLayout,
+        "gear" to AllIconsKeys.General.GearPlain,
+        "suspend" to AllIconsKeys.Actions.Suspend,
+        "external" to AllIconsKeys.Ide.External_link_arrow,
+    )
+
+    @Composable
+    private fun Keys(theme: String) {
+        Row(
+            Modifier.fillMaxWidth().height(48.dp).background(JewelTheme.globalColors.panelBackground).padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for ((cell, iconKey) in keys) {
+                val key = "${theme}_key_$cell"
+                Box(Modifier.size(24.dp), contentAlignment = Alignment.TopStart) {
+                    Icon(contentDescription = key, modifier = Modifier.testTag(key)) { iconKey(iconKey) }
+                }
+            }
+        }
+    }
+
     @Composable
     override fun Content() {
         Column(Modifier.fillMaxSize()) {
@@ -377,6 +403,8 @@ object IconsFixture : Fixture {
             IntUiTheme(isDark = true) { Shapes("dark") }
             IntUiTheme(isDark = false) { Strokes("light") }
             IntUiTheme(isDark = true) { Strokes("dark") }
+            IntUiTheme(isDark = false) { Keys("light") }
+            IntUiTheme(isDark = true) { Keys("dark") }
         }
     }
 

@@ -27,6 +27,7 @@
 //! cutout shows what is behind the icon, never a hole through it.
 
 use super::layout::{Horizontal, IconAlign, IconLayout, IconScale, IconUnit, Scaling, Vertical, round};
+use super::extend::{Custom, CustomLayer};
 use super::paint::Tint;
 
 /// One layer of an icon.
@@ -43,6 +44,9 @@ pub enum IconLayer {
     /// `shape(color, shape, modifier)`: a filled circle or rectangle. `color` is straight-alpha
     /// sRGB.
     Shape { color: [u8; 4], shape: Shape, layout: IconLayout },
+    /// A layer the app paints itself (`icons::extend`): laid out by its own size, painted into its
+    /// box.
+    Custom { layer: Custom, layout: IconLayout },
 }
 
 /// The shape of a shape layer (`Shape`).
@@ -79,6 +83,8 @@ pub enum Direction { Row, Column, Box }
 impl IconLayer {
     /// `image(path, modifier)`.
     pub fn image(path: impl Into<String>, layout: IconLayout) -> IconLayer { IconLayer::Image { path: path.into(), layout } }
+    /// `iconKey(iconKey, modifier)`: the key's new-UI path as an image.
+    pub fn key(key: super::IconKey, layout: IconLayout) -> IconLayer { IconLayer::image(key.new_ui_path(), layout) }
     /// `icon(iconDescriptor { layers }, modifier)`.
     pub fn icon(layout: IconLayout, layers: Vec<IconLayer>) -> IconLayer { IconLayer::Icon { layers, layout } }
     /// `row(modifier) { children }`.
@@ -91,6 +97,8 @@ impl IconLayer {
     pub fn spacer(layout: IconLayout) -> IconLayer { IconLayer::Spacer { layout } }
     /// `shape(color, shape, modifier)`.
     pub fn shape(color: [u8; 4], shape: Shape, layout: IconLayout) -> IconLayer { IconLayer::Shape { color, shape, layout } }
+    /// A custom layer with its own renderer.
+    pub fn custom(layer: impl CustomLayer + 'static, layout: IconLayout) -> IconLayer { IconLayer::Custom { layer: Custom::new(layer), layout } }
     /// `badge(color, shape, align, cutout, modifier)`: a shape aligned in its slot, clearing a
     /// margin of `cutout` around itself.
     pub fn badge(color: [u8; 4], shape: Shape, align: IconAlign, cutout: IconUnit, layout: IconLayout) -> IconLayer {
@@ -227,7 +235,7 @@ impl Ctx {
 struct Node { lay: Lay, kind: Kind }
 
 #[derive(Clone, Debug)]
-enum Kind { Image(String), Spacer, Layout(Direction, Vec<Node>), Icon(Vec<Node>), Shape([u8; 4], Shape) }
+enum Kind { Image(String), Spacer, Layout(Direction, Vec<Node>), Icon(Vec<Node>), Shape([u8; 4], Shape), Custom(Custom) }
 
 /// What one painted layer puts down, in device pixels from the icon's top-left corner.
 #[derive(Clone, Debug, PartialEq)]
@@ -238,10 +246,15 @@ pub enum Ink {
     Circle { color: [u8; 4], center: [i32; 2], radius: f32, clear: Option<f32> },
     /// A filled rectangle (the layer's box), and the rectangle it first clears.
     Rect { color: [u8; 4], clear: Option<[i32; 4]> },
+    /// A custom layer, painted into the layer's box.
+    Custom(Custom),
 }
 
 impl Ink {
-    pub fn is_shape(&self) -> bool { !matches!(self, Ink::Image(_)) }
+    pub fn is_shape(&self) -> bool { matches!(self, Ink::Circle { .. } | Ink::Rect { .. }) }
+    /// Whether the icon must be painted whole on the CPU: a shape, which may clear what is under it,
+    /// or a custom layer.
+    pub fn needs_canvas(&self) -> bool { !matches!(self, Ink::Image(_)) }
 }
 
 /// One painted layer of a laid-out icon: what it paints, its layout modifiers (with any tint
@@ -278,6 +291,10 @@ fn build(layer: &IconLayer, inherited: Inherited, size_of: &dyn Fn(&str) -> (f64
         IconLayer::Shape { color, shape, layout } => {
             let (w, h) = shape.size();
             Node { lay: Lay::new(layout, Compound::unit(w), Compound::unit(h)), kind: Kind::Shape(*color, *shape) }
+        }
+        IconLayer::Custom { layer, layout } => {
+            let (w, h) = layer.0.size();
+            Node { lay: Lay::new(layout, Compound::unit(w), Compound::unit(h)), kind: Kind::Custom(layer.clone()) }
         }
         IconLayer::Layout { direction, children, layout } => {
             let children: Vec<Node> = children.iter().map(|c| build(c, inherited.through(layout), size_of)).collect();
@@ -321,6 +338,7 @@ fn render(node: &Node, c: &Ctx, out: &mut Vec<Drawn>) {
         Kind::Image(path) => out.push(Drawn { ink: Ink::Image(path.clone()), layout: node.lay.layout, rect: node.lay.placement(c).0 }),
         Kind::Spacer => {}
         Kind::Shape(color, shape) => out.push(shape_ink(*color, *shape, &node.lay, c)),
+        Kind::Custom(layer) => out.push(Drawn { ink: Ink::Custom(layer.clone()), layout: node.lay.layout, rect: node.lay.placement(c).0 }),
         Kind::Icon(layers) => {
             let ([x, y, ..], scale) = node.lay.placement(c);
             render_icon(layers, &c.nested(Some(x), Some(y), None, None, scale), out);

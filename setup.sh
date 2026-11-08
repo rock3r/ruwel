@@ -43,6 +43,25 @@ if [ ! -s "$JEWEL_JAR" ] || [ "$(cat "$JEWEL_DIR/version" 2>/dev/null)" != "$JEW
   echo "$JEWEL_V" > "$JEWEL_DIR/version"
   echo "Fetched jewel-int-ui-standalone-$JEWEL_V.jar."
 fi
+# The sources JAR of jewel-ui at the same version. Ruwel generates its icon keys from the
+# AllIconsKeys.java in it, so they have Jewel's names and paths. JEWEL_UI_SOURCES_SHA256 is that JAR.
+JEWEL_UI_SOURCES_SHA256=4f09ef05422334bb9d14c4f7d189aa6b5846e8c4097565e43d731c7189ae55c9
+JEWEL_UI_SOURCES="$JEWEL_DIR/jewel-ui-sources.jar"
+if [ ! -s "$JEWEL_UI_SOURCES" ] || [ "$(cat "$JEWEL_DIR/ui-sources.version" 2>/dev/null)" != "$JEWEL_V" ]; then
+  mkdir -p "$JEWEL_DIR"
+  curl -sL --fail -o "$JEWEL_UI_SOURCES.part" \
+    "https://repo1.maven.org/maven2/org/jetbrains/jewel/jewel-ui/$JEWEL_V/jewel-ui-$JEWEL_V-sources.jar"
+  if command -v sha256sum >/dev/null 2>&1; then SUM=$(sha256sum "$JEWEL_UI_SOURCES.part"); else SUM=$(shasum -a 256 "$JEWEL_UI_SOURCES.part"); fi
+  SUM=${SUM%% *}
+  if [ "$SUM" != "$JEWEL_UI_SOURCES_SHA256" ]; then
+    rm -f "$JEWEL_UI_SOURCES.part"
+    echo "jewel-ui-$JEWEL_V-sources.jar has sha256 $SUM, expected $JEWEL_UI_SOURCES_SHA256." >&2
+    exit 1
+  fi
+  mv "$JEWEL_UI_SOURCES.part" "$JEWEL_UI_SOURCES"
+  echo "$JEWEL_V" > "$JEWEL_DIR/ui-sources.version"
+  echo "Fetched jewel-ui-$JEWEL_V-sources.jar."
+fi
 cd "$H/vendor/rune"
 git fetch -q origin
 git checkout -q "$REV"

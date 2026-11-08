@@ -1,6 +1,7 @@
 //! The showcase's Icons page: how a request picks its file. Each row shows the same icon asked
 //! for in different ways, with the file it resolved to underneath. The Icon patching page draws one
 //! icon through SVG patchers, and the Theme icons page draws icons through the theme's icon data.
+use super::super::icons::{AllIconsKeys, CustomLayer, DrawMode, IconKey, IconLoader, LayerCanvas};
 use super::super::{BASELINE_SHIM, BlendMode, Horizontal, IconAlign, IconHints, IconLayer, IconLayout, IconScale, IconShape, IconUnit, Icons, SvgPatcher, Theme, Tint, Vertical};
 use rune::{El, col, el, row, text};
 
@@ -254,4 +255,87 @@ pub fn stroke_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
         .child(row_of("stop.svg: Ruwel reads the hand-drawn stop_stroke.svg", STOP))
         .child(row_of("settings.svg: the grey becomes the stroke colour", SETTINGS))
         .child(row_of("class.svg: the light fill goes, the blue takes the stroke colour", CLASS))
+}
+
+/// The showcase's own icons, built in: a logo with a dark file of its own, and a PPM bitmap that
+/// only [`Ppm`] decodes.
+pub static APP_ICONS: &[(&str, &[u8])] = &[
+    ("app/ruwel.svg", include_bytes!("app-icons/ruwel.svg")),
+    ("app/ruwel_dark.svg", include_bytes!("app-icons/ruwel_dark.svg")),
+    ("app/ruwel.ppm", include_bytes!("app-icons/ruwel.ppm")),
+];
+
+/// A loader for binary PPM bitmaps (`P6`, 8 bits per channel), a format Ruwel does not read
+/// itself.
+pub struct Ppm;
+impl IconLoader for Ppm {
+    fn reads(&self, path: &str) -> bool { path.ends_with(".ppm") }
+    fn decode(&self, bytes: &[u8], _px: u32) -> Option<(u32, u32, Vec<u8>)> {
+        // The header is "P6", width, height and the maximum value, separated by whitespace.
+        let mut fields = Vec::new();
+        let mut at = 0;
+        while fields.len() < 4 {
+            while bytes.get(at)?.is_ascii_whitespace() { at += 1 }
+            let start = at;
+            while !bytes.get(at)?.is_ascii_whitespace() { at += 1 }
+            fields.push(std::str::from_utf8(&bytes[start..at]).ok()?);
+        }
+        let (w, h): (u32, u32) = (fields[1].parse().ok()?, fields[2].parse().ok()?);
+        if fields[0] != "P6" || fields[3] != "255" { return None }
+        let rgb = bytes.get(at + 1..at + 1 + (w * h * 3) as usize)?;
+        Some((w, h, rgb.as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 0xFF]).collect()))
+    }
+}
+
+/// A custom layer: a progress bar, a track with the done part filled in the theme's accent colour.
+struct Progress { done: f32, track: [u8; 4], fill: [u8; 4] }
+impl CustomLayer for Progress {
+    fn id(&self) -> String { format!("progress {} {:?} {:?}", self.done, self.track, self.fill) }
+    fn size(&self) -> (IconUnit, IconUnit) { (IconUnit::Dp(16.0), IconUnit::Dp(3.0)) }
+    fn paint(&self, canvas: &mut LayerCanvas, [x, y, w, h]: [i32; 4], _scale: f32) {
+        canvas.draw_rect(self.track, [x, y, w, h], DrawMode::Fill);
+        canvas.draw_rect(self.fill, [x, y, (w as f32 * self.done).round() as i32, h], DrawMode::Fill);
+    }
+}
+
+/// Typed keys, app icons, a custom loader and a custom layer (#34).
+pub fn keys_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
+    let label = |s: String, info: bool| text(s).font(t.body())
+        .color(if info { t.global_colors.text.info } else { t.global_colors.text.normal }).offset(0.0, BASELINE_SHIM);
+    let key_cell = |name: &str, key: IconKey| {
+        let image = match icons { Some(i) => i.icon_key(key, t.is_dark, 16.0, scale), None => el().size(16.0, 16.0) };
+        col().w(170.0).gap(2.0)
+            .child(row().h(24.0).center_y().child(image))
+            .child(label(name.replace('.', "::"), false))
+            .child(label(short(key.new_ui_path()), true))
+    };
+    let shown = |path: &str, dark: bool, what: &str| {
+        let image = match icons { Some(i) => i.icon(path, dark, 16.0, scale), None => el().size(16.0, 16.0) };
+        let file = icons.and_then(|i| i.resolve(path, dark, 16.0, scale, false)).map_or_else(|| "missing".to_string(), |r| short(&r.path));
+        col().w(170.0).gap(2.0).child(row().h(24.0).center_y().child(image)).child(label(what.to_string(), false)).child(label(file, true))
+    };
+    let accent = t.global_colors.outlines.focused;
+    let rgba = |c: rune::Color| Tint::hex(&c.hex(), BlendMode::SrcIn).map_or([0, 0, 0, 0xFF], |t| t.color);
+    let progress = |done: f32| {
+        let layer = Progress { done, track: rgba(t.global_colors.borders.normal), fill: rgba(accent) };
+        let layers = vec![IconLayer::column(IconLayout::new(), vec![
+            IconLayer::key(AllIconsKeys::General::Settings, IconLayout::new()),
+            IconLayer::custom(layer, IconLayout::new().margin(IconUnit::Dp(0.0), IconUnit::Dp(2.0), IconUnit::Dp(0.0), IconUnit::Dp(0.0))),
+        ])];
+        let image = match icons { Some(i) => i.icon_layered(&layers, t.is_dark, Some(IconScale::Factor(1.5)), scale), None => el().size(24.0, 32.0) };
+        col().w(170.0).gap(2.0).child(row().h(40.0).center_y().child(image)).child(label(format!("{}% done", (done * 100.0) as u32), true))
+    };
+    col().gap(10.0)
+        .child(heading(t, "AllIconsKeys, with Jewel's names. Each key draws its new-UI file."))
+        .child(row().gap(8.0)
+            .child(key_cell("General.Settings", AllIconsKeys::General::Settings))
+            .child(key_cell("Actions.Execute", AllIconsKeys::Actions::Execute))
+            .child(key_cell("Debugger.RestoreLayout", AllIconsKeys::Debugger::RestoreLayout)))
+        .child(heading(t, "A bundle of app icons with their own dark file, and a PPM a custom loader reads."))
+        .child(row().gap(8.0)
+            .child(shown("app/ruwel.svg", false, "App icon, light"))
+            .child(shown("app/ruwel.svg", true, "App icon, dark"))
+            .child(shown("app/ruwel.ppm", t.is_dark, "PPM, by the Ppm loader")))
+        .child(heading(t, "A custom layer: a progress bar the app paints, under the icon in a column, at 1.5x."))
+        .child(row().gap(8.0).child(progress(0.25)).child(progress(0.6)).child(progress(1.0)))
 }
