@@ -709,3 +709,63 @@ The `icons` parity fixture draws five requests in a light row and a dark row. It
   `showcase-stroke` scene draws that stroke next to a stroke one unit wide, and the rendering test
   checks that the showcase's stroke is the thinner of the two. Only Ruwel renders this scene, so
   the parity run does not compare it with Jewel.
+
+## Parity checklist
+
+Epic #11 lists what the new icon API can do. This table maps each item to what checks it. A
+*parity cell* is a cell of the `icons` fixture that Jewel draws too, so the parity run compares it
+with Jewel. A *render test* is in `rune-intui/tests/icons_render.rs`, and a *unit test* is in the
+module named. The reference revisions are pinned: Jewel 0.42.0-263.7307.200, and the IntelliJ
+Platform at 263.7307.200, for the icons JAR and for `icons-api` and `icons-impl`.
+
+| Capability | Checked by | Reference |
+| --- | --- | --- |
+| Icons JAR | `the_official_jar_*` unit tests in `icons.rs`; every parity cell | the platform's files |
+| Icons built into the program | `embedded_icons_are_the_jars_files_with_their_variants` (`icons.rs`) | the JAR's bytes |
+| App folders and bundles | `sources.rs` unit tests; `app_sources_*` and `with_app_sources_puts_the_app_first` (`icons.rs`) | hand-written |
+| Image, nested icon, box, row, column, spacer | `light_layers_*` parity cells; `layers.rs` unit tests; render test `layered_icons_place_each_layer_where_the_platform_does` | Jewel |
+| Shape, circle, rectangle, badge | `*_shapes_*` parity cells, light and dark; `layers.rs` unit tests; render test `badges_clear_their_cutout_down_to_the_panel_in_both_themes` | Jewel |
+| Animation: frames and fades | `light_animation_*` parity cells (first frame); `animation.rs` and `icons.rs` unit tests; `tests/icon_timeline.rs` on Rune's virtual clock | Jewel for the first frame; the platform's rules for timelines |
+| Align, margin, scale | `light_layout_*` parity cells; `layout.rs` unit tests; render test `layout_modifiers_place_the_icon_where_the_platform_does_at_fractional_scales` | Jewel |
+| Alpha, colour filter and tint, every blend mode | `*_paint_*` parity cells, light and dark; `paint.rs` unit tests; render test `alpha_and_every_blend_mode_paint_the_colours_jewel_paints` | Jewel |
+| Cutout margin | the shape parity cells; `a_badge_sits_*` and `a_rectangle_clears_*` (`layers.rs`) | Jewel |
+| Stroke | `*_stroke_*` parity cells, light and dark; `stroke.rs` unit tests; render test `stroked_icons_are_outlines_in_the_stroke_colour_in_both_themes` | Jewel |
+| SVG patching: set, add, replace, remove | `*_patch_*` parity cells, light and dark; `patch.rs` unit tests; render test `patches_recolour_the_icon_and_a_condition_that_does_not_match_changes_nothing`; `tests/jsvg_patched.rs` | Jewel; the IDE's Swing renderer as a reference |
+| Conditional patches and a missing attribute | `conditions_*`, `unless_matches_*` and `replace_rewrites_only_elements_that_carry_the_attribute` (`patch.rs`) | the platform's rules |
+| Path filters | `path_filters_are_recorded_but_not_applied` (`patch.rs`) | the platform and Jewel apply neither (JEWEL_FINDINGS) |
+| Order of patches and modifiers | `theme_hints_then_the_patcher_then_the_stroke_patch_an_icon_in_that_order` and `operations_apply_in_order_and_combine_in_order` | the platform's order |
+| Dark variants | `dark_*` cells of the `icons` fixture; `dark_tries_every_dark_spelling_then_falls_back_to_light` | Jewel for `_dark`; expected files for the rest |
+| Theme palette and path overrides | `*_theme_*` parity cells; `theme_data.rs` unit tests; render test `themed_checkboxes_get_the_light_palette_and_dark_keeps_the_files_colours` | Jewel |
+| Selection palette | not ported (see below) | none to compare with |
+| Size variants and `@2x` bitmaps | the `reference` scene and render test `the_size_variant_and_the_retina_bitmap_change_the_pixels`; `the_official_jar_*` unit tests | expected files, as Jewel reads neither |
+| Rasters cached per scale and theme | `each_request_is_resolved_once_and_a_new_scale_or_theme_resolves_again`, `a_painted_icon_at_another_display_scale_reads_its_own_file`, `a_laid_out_icon_reads_its_file_once` (`icons.rs`) | hand-written |
+| Fit area, fill area, factor; relative and absolute | the layout parity cells; `fit_area_*`, `fill_area_*`, `an_absolute_area_ignores_the_icon_scale` (`layout.rs`) | Jewel |
+| Points and pixels, inherited scale | `sums_round_each_part_then_multiply`, `a_layout_scale_multiplies_the_scale_of_its_children`, `an_icon_scale_scales_slots_and_offsets` (`layers.rs`) | the platform's rules |
+| Intrinsic size | `reads_the_svg_root_size` (`icons.rs`); `a_plain_icon_is_its_svg_size_at_the_display_density` (`layout.rs`) | the platform's rules |
+| Clipping what overflows | the `light_layers_scaled_row` parity cell, whose second image falls outside the icon | Jewel |
+| App image locations and loaders | `a_custom_loader_sizes_and_decodes_its_format_and_svg_still_decodes` (`icons.rs`) | hand-written; Jewel has no counterpart without class loaders |
+| Custom layers | `a_custom_layer_takes_its_own_space_and_paints_into_its_box` (`icons.rs`) | hand-written |
+| Deferred icons | the deferred unit tests in `icons.rs`: placeholder then result, no placeholder, several windows, the web, a result before or during a draw, a closed window, a hidden frame | the platform's rules |
+| Icon keys | `keys.rs` unit tests; the `*_key_*` parity cells | Jewel's `AllIconsKeys.java` and `iconKey(key)` |
+| Combinations | the `light_layers_*` cells (images in layouts, a nested icon scaled), `light_shapes_scaled_badge` (a badge under a scale), `*_stroke_row` and `*_stroke_faded` (stroke with a layout and with alpha), `light_animation_badge` (a badge in an animation frame) | Jewel |
+| Fractional display scales | render tests at 1.25x and 1.5x (`layout_modifiers_*`, `layered_icons_*`, `badges_*`); `rounding_is_kotlins_round_half_up` (`layout.rs`) | the platform's rounding |
+| Theme change on a cached icon | the fixture's `theme-switch` scene and render test `a_theme_switch_patches_a_cached_icon_again`; `new_theme_hints_resolve_and_patch_a_cached_icon_again` (`icons.rs`) | Jewel's palette |
+
+Jewel's own gaps are in [JEWEL_FINDINGS.md](JEWEL_FINDINGS.md), apart from Ruwel's differences,
+which are in `parity/allowed_differences.json`.
+
+The selection palette is the only item of the epic's scope that Ruwel does not port, because the
+new icon pipeline does not use it. At 263.7307.200 these are its only uses:
+
+- **The IDE's Swing side.** `UITheme` turns the theme's `iconColorsOnSelection` into a
+  `selectionColorPatcher` (`platform/platform-impl/src/com/intellij/ide/ui/UITheme.kt`, lines 344
+  to 380). The old Swing SVG loader applies it to icons in selected rows.
+- **Jewel's bridge.** When Jewel runs inside the IDE, its bridge copies the same map into
+  `ThemeIconData.selectionColorPalette`. The code is `BridgeIconData.kt` in
+  `platform/jewel/ide-laf-bridge`.
+- **Jewel's data class.** `ThemeIconData` in `platform/jewel/foundation` has a function,
+  `selectionColorMapping()`, that converts the map to colours. No code in Jewel calls it.
+
+`platform/icons-api` and `platform/icons-impl` have no selection state or selection modifier, and
+no Jewel renderer reads the selection palette. So there is no behaviour of the new pipeline to port
+or to check against. If the new pipeline adds selected-icon colours, Ruwel will port them then.

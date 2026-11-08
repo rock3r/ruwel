@@ -1024,4 +1024,31 @@ mod tests {
         let (c, _) = draw_now(&i, &anim);
         assert!(c.pending.is_empty() && icon.take_work().is_some(), "frame 0 shows: the work does not start");
     }
+
+    #[test]
+    fn embedded_icons_are_the_jars_files_with_their_variants() {
+        let jar = Jar::open(JAR_PATH).expect("run ./setup.sh first");
+        // The checkbox and radio icons come from Jewel's JAR (jewel-icons.txt), not the icons JAR.
+        let from_jewel: Vec<&str> = include_str!("../../jewel-icons.txt").lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
+        for (path, bytes) in embedded::EMBEDDED.iter().filter(|(p, _)| !from_jewel.contains(p)) {
+            assert_eq!(jar.bytes(path).as_deref(), Some(*bytes), "{path} is the JAR's file");
+        }
+        for variant in ["expui/general/settings_dark.svg", "expui/general/settings@20x20.svg", "expui/run/run_stroke.svg", "expui/remoteServers/resumeScaled@2x.png"] {
+            assert!(Embedded.bytes(variant).is_some(), "{variant} comes with its icon");
+        }
+    }
+
+    #[test]
+    fn theme_hints_then_the_patcher_then_the_stroke_patch_an_icon_in_that_order() {
+        // Only this order ends blue: the hints turn Actions.Red (#DB5860) red, the patcher turns that
+        // red into the palette grey, and the stroke turns the grey into the stroke colour.
+        static FILES: &[(&str, &[u8])] = &[("expui/general/add.svg", br##"<svg width="16" height="16"><path fill="#DB5860" d="M0 0h16v16H0z"/></svg>"##)];
+        const DATA: ThemeIconData = ThemeIconData { overrides: &[], color_palette: &[("Actions.Red", "#FF0000")] };
+        let hints = IconHints::new(false, &DATA, &crate::theme::palette::LIGHT);
+        let patcher = SvgPatcher::new().replace_if_matches("fill", "#FF0000", "#6C707E");
+        let i = Icons::with_sources(waker(), vec![Box::new(Bundle::new(FILES))]);
+        let r = i.source("expui/general/add.svg", false, 16.0, 1.0, false, Some(&patcher), Some(&hints), Some([0x35, 0x74, 0xF0, 0xFF])).unwrap();
+        let svg = String::from_utf8(r.bytes.to_vec()).unwrap();
+        assert!(svg.to_lowercase().contains(r##"fill="#3574f0""##), "{svg}");
+    }
 }
