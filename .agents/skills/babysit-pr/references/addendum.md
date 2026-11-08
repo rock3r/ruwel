@@ -8,6 +8,12 @@ Follow this after resolving the PR and before the first watcher `--once`.
   `cd rune-intui && cargo test`, then `./run_parity.sh` on a Mac with a display. If you cannot run
   the parity harness where you are (no display, or not macOS), say so in the PR description and ask
   the coordinator to run it on the test Mac before merge.
+- **The default gate takes no OS focus; focus tests need an OK.** `./run_parity.sh` leaves the app in
+  front alone and fails if it took the focus. `./run_parity.sh --focus-tests` (and `--interfere`)
+  takes the focus several times. On a desktop someone uses, tell the owner what you will run and
+  for how long, and wait for their OK before you run it with `--yes`. Run the focus tests when a PR
+  changes the on-screen oracle's focus handling (`ring/`, `capture_goldens.sh`) or a scenario with
+  a `window` step; the nightly run covers them for everything else.
 - **Codex review is required.** If Codex has not started reviewing (no 👀 reaction and no review)
   a few minutes after the PR opens, post one comment with exactly `@codex review`. Do this once per
   push that needs a new review, not more.

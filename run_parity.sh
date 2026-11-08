@@ -1,23 +1,63 @@
 #!/bin/sh
 # Regenerates both sides and compares them; exits non-zero on any failed check.
-# Usage: ./run_parity.sh [--skip-jewel] [--interfere]
+# Usage: ./run_parity.sh [--skip-jewel] [--focus-tests] [--interfere] [--yes]
 # --skip-jewel reuses out/jewel (oracle run and styling dump) and out/jewel_screen. It prints their
 # provenance and fails if the oracle sources or scenarios changed since the runs that made them
 # (tools/provenance.py check).
-# --interfere brings small intruder windows of a separate app (jewel-oracle ring/Intruder.kt) to the
-# front during the golden capture, at random times and around every snap of a scenario with a
-# window step, as a person switching apps would. The goldens must not change (issue #88).
+# By default the run takes no OS focus: the on-screen oracle is an accessory app whose windows never
+# become active (jewel-oracle ring/FocusMode.kt). The run watches the frontmost app from start to end
+# (tools/front_app.py) and fails if an app of the run came to the front (issue #97).
+# --focus-tests also runs what changes the real OS focus: the on-screen focus tests
+# (WindowFocusDriverTest) and a second golden capture with real focus changes, which must give the
+# same pixels as the capture without focus. It warns first and asks for confirmation; --yes (or
+# RUWEL_FOCUS_CONSENT=1) skips the question, for the nightly run. Ask the person at the desktop first.
+# --interfere implies --focus-tests. During the capture with real focus it brings small intruder
+# windows of a separate app (jewel-oracle ring/Intruder.kt) to the front, at random times and around
+# every snap of a scenario with a window step, as a person switching apps would. The goldens must not
+# change (issue #88).
 set -eu
 skip_jewel=0
+focus_tests=0
 for a in "$@"; do
   case "$a" in
     --skip-jewel) skip_jewel=1 ;;
-    --interfere) ORACLE_INTERFERE=1; export ORACLE_INTERFERE ;;
+    --focus-tests) focus_tests=1 ;;
+    --interfere) focus_tests=1; ORACLE_INTERFERE=1; export ORACLE_INTERFERE ;;
+    --yes) RUWEL_FOCUS_CONSENT=1; export RUWEL_FOCUS_CONSENT ;;
     *) echo "unknown option: $a" >&2; exit 2 ;;
   esac
 done
 H=$(cd "$(dirname "$0")" && pwd)
+if [ $focus_tests -eq 1 ]; then
+  if [ $skip_jewel -eq 1 ]; then
+    echo "--focus-tests and --interfere run the Jewel oracle, which --skip-jewel skips." >&2; exit 2
+  fi
+  . "$H/tools/focus_consent.sh"
+  focus_consent "./run_parity.sh --focus-tests" "a few minutes (the focus tests and one golden capture)" || exit 1
+  ORACLE_FOCUS_TESTS=1; export ORACLE_FOCUS_TESTS
+fi
 mkdir -p "$H/out/jewel" "$H/out/rune"
+# The frontmost app, sampled for the whole run. A default run fails if an app of the run came to the
+# front; with --focus-tests the log is only reported.
+rm -f "$H/out/front_app.jsonl"
+python3 "$H/tools/front_app.py" watch --log "$H/out/front_app.jsonl" --repo "$H" --harness-pid $$ &
+front_watch=$!
+# Wait for the first sample, so the log always holds the front app at the start.
+i=0
+while [ ! -s "$H/out/front_app.jsonl" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+finish() {
+  s=$?
+  kill "$front_watch" 2>/dev/null || true
+  wait "$front_watch" 2>/dev/null || true
+  if [ $focus_tests -eq 1 ]; then
+    python3 "$H/tools/front_app.py" check --log "$H/out/front_app.jsonl" --report-only || true
+  elif ! python3 "$H/tools/front_app.py" check --log "$H/out/front_app.jsonl"; then
+    [ $s -ne 0 ] || s=1
+  fi
+  exit $s
+}
+trap finish EXIT
+trap 'exit 130' INT TERM
 # Gradle needs a JDK to start (the oracle itself runs on a provisioned JDK 25 toolchain).
 if [ -z "${JAVA_HOME:-}" ]; then
   JAVA_HOME=$(ls -d "$HOME"/.gradle/jdks/*/jdk-*/Contents/Home 2>/dev/null | head -1); export JAVA_HOME
@@ -29,13 +69,16 @@ if [ $skip_jewel -eq 1 ]; then
   done
   [ $stale -eq 0 ] || exit 1
 else
-  # Each oracle run also writes provenance.json next to its outputs.
+  # Each oracle run also writes provenance.json next to its outputs. It opens no window.
   (cd "$H/jewel-oracle" && ./gradlew -q run --args="$H/out/jewel $H/scenarios")
   # Jewel's styling values, which the comparator checks Ruwel's theme tokens against.
   (cd "$H/jewel-oracle" && ./gradlew -q dumpStyling -PoutDir="$H/out/jewel")
-  # On-screen tests of the oracle's window activation (WindowFocusDriverTest, issue #88).
-  (cd "$H/jewel-oracle" && ./gradlew -q onScreenTest)
-  # Goldens for real-input frames: real Jewel windows on screen (opens brief always-on-top windows).
+  if [ $focus_tests -eq 1 ]; then
+    # On-screen tests of the oracle's window activation (WindowFocusDriverTest, issue #88).
+    (cd "$H/jewel-oracle" && ./gradlew -q onScreenTest -PfocusTests=yes)
+  fi
+  # Goldens for real-input frames: real Jewel windows on screen (opens brief always-on-top windows,
+  # which take no focus unless --focus-tests).
   "$H/capture_goldens.sh"
 fi
 cd "$H/rune-intui"

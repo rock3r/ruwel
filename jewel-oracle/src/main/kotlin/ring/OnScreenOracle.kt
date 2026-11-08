@@ -7,11 +7,17 @@
 // as the step intends (StateCheck.kt), and fails with "bad golden" when they are not.
 // Captures hold exactly the pixels Skia drew, with no colour conversion (ScreenCapture.kt). A first
 // window checks this: it draws known colours and fails with "bad capture" unless it reads them back.
-// A `{"op": "window"}` step makes the oracle window inactive (a separate helper app, FocusHelper.kt,
-// takes the focus) or active again (WindowFocusDriver). Every scenario first activates the oracle
-// window, which brings this process to the front, and each snap checks the activation again. The
-// oracle asks macOS to activate it, so it takes the front back even when a person switched to
-// another app meanwhile (issue #88).
+// The oracle runs in one of two focus modes (FocusMode.kt, issue #97), chosen by the system property
+// `oracle.focus`:
+// - "none" (the default) takes no OS focus. The oracle is an accessory app, its windows cannot take
+//   the focus, and a `{"op": "window"}` step changes only the activation that Compose sees
+//   (LocalWindowInfo, as in the headless oracle). NoFocusGuard fails the run with "bad golden" if
+//   the oracle became active or the frontmost app anyway.
+// - "real" changes the real OS focus. A window step makes the oracle window inactive (a separate
+//   helper app, FocusHelper.kt, takes the focus) or active again (WindowFocusDriver). Every scenario
+//   first activates the oracle window, which brings this process to the front, and each snap checks
+//   the activation again. The oracle asks macOS to activate it, so it takes the front back even when
+//   a person switched to another app meanwhile (issue #88).
 // Usage: onScreenOracle <out> <scenarios> <jewel out>. Writes <out>/<fixture>/<snap>.png.
 package ring
 
@@ -73,11 +79,22 @@ private class Synthetic(private val root: java.awt.Container) {
         if (pressAt == (px to py)) send(c, MouseEvent.MOUSE_CLICKED, px, py, 0, MouseEvent.BUTTON1, 1)
         grab = null; pressAt = null
     }
+    /**
+     * The component that takes key events when AWT has no focus owner: the first one with a key
+     * listener, from the component under the pointer up to the window. That is Compose's content
+     * component, which also holds the AWT focus when the window is active. With no OS focus
+     * (FocusMode.NONE) AWT never has a focus owner, but Compose still has its own focus.
+     */
+    private fun keyTarget(): Component {
+        var c: Component? = target(x, y)
+        while (c != null) { if (c.keyListeners.isNotEmpty()) return c; c = c.parent }
+        return target(x, y)
+    }
     fun key(code: Int, ch: Char) {
         // As Spectre's SyntheticRobotAdapter: redispatch through the focus manager so a key reaches
         // the component even when AWT has no focus owner (dispatchEvent can redirect or drop it).
         val kfm = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager()
-        val c = kfm.focusOwner ?: target(x, y)
+        val c = kfm.focusOwner ?: keyTarget()
         val t = System.currentTimeMillis()
         kfm.redispatchEvent(c, KeyEvent(c, KeyEvent.KEY_PRESSED, t, 0, code, ch))
         if (ch != KeyEvent.CHAR_UNDEFINED) kfm.redispatchEvent(c, KeyEvent(c, KeyEvent.KEY_TYPED, t, 0, KeyEvent.VK_UNDEFINED, ch))
@@ -92,7 +109,7 @@ private class Synthetic(private val root: java.awt.Container) {
  * as temporary focus changes, so Compose keeps its focus owner. A window of this process could not
  * do it: AWT reports a focus move between windows of one app as permanent, and Compose then clears
  * its focus. Each change waits until AWT reports it, and exits with "bad golden" when it does not
- * happen.
+ * happen. Only FocusMode.REAL uses it: it takes the OS focus from the person at the desktop.
  */
 internal class WindowFocusDriver(
     private val window: java.awt.Window,
@@ -280,10 +297,12 @@ private suspend fun captureExact(window: androidx.compose.ui.awt.ComposeWindow, 
  * square reads back exactly. Then calls [done].
  */
 @Composable
-private fun CaptureCheck(done: () -> Unit) {
+private fun CaptureCheck(mode: FocusMode, guard: NoFocusGuard, done: () -> Unit) {
     val colours = ScreenCapture.CHECK_COLOURS
     val state = rememberWindowState(position = WindowPosition(60.dp, 60.dp), size = DpSize((16 * colours.size).dp, 16.dp))
-    Window(onCloseRequest = {}, state = state, undecorated = true, alwaysOnTop = true, resizable = false, title = "jewel-oracle colour check") {
+    Window(onCloseRequest = {}, state = state, undecorated = true, alwaysOnTop = true, resizable = false,
+        focusable = mode.focusableWindows, title = "jewel-oracle colour check") {
+        if (mode == FocusMode.NONE) remember(window) { guard.watch(window, "the colour check window") }
         Row(Modifier.fillMaxSize()) { for (c in colours) Box(Modifier.size(16.dp).background(Color(0xFF000000 or c.toLong()))) }
         LaunchedEffect(Unit) {
             delay(800)
@@ -308,6 +327,12 @@ private fun CaptureCheck(done: () -> Unit) {
 private class Run(val fixture: Fixture, val controls: Map<String, Control>, val scenario: JsonObject, val focus: List<Pair<Boolean, String?>>)
 
 fun main(args: Array<String>) {
+    val mode = FocusMode.fromSystemProperties()
+    // An accessory app: launching it and showing its windows does not activate it. This must be set
+    // before AWT starts. The Gradle task sets it too.
+    if (mode == FocusMode.NONE) System.setProperty("apple.awt.UIElement", "true")
+    val guard = NoFocusGuard()
+    println("focus mode: ${if (mode == FocusMode.NONE) "none (takes no OS focus)" else "real (changes the OS focus)"}")
     val outRoot = File(args[0])
     val scenarioRoot = File(args[1])
     val jewelOut = File(args[2])
@@ -345,8 +370,16 @@ fun main(args: Array<String>) {
     application {
         // -1: the capture check, before the first golden.
         var index by remember { mutableStateOf(-1) }
-        if (index < 0) { CaptureCheck { index = 0 }; return@application }
+        if (index < 0) { CaptureCheck(mode, guard) { index = 0 }; return@application }
         if (index >= scenarios.size) {
+            if (mode == FocusMode.NONE) {
+                val wrong = guard.violations()
+                if (wrong.isNotEmpty()) {
+                    System.err.println("bad golden: the oracle took the OS focus in a run that must take none: ${wrong.joinToString("; ")}")
+                    kotlin.system.exitProcess(2)
+                }
+                println("no-focus check: the oracle took no OS focus (${guard.checks} checks)")
+            }
             writeProvenance(outRoot, scenarioRoot, "on_screen", scale, "screen transform of the oracle window",
                 FIXTURES.map { it.name }, renderer ?: buildJsonObject { put("api", "none: no frame was captured") }, consumed)
             Interference.stop()
@@ -365,8 +398,15 @@ fun main(args: Array<String>) {
             val (w, h) = run.fixture.width to run.fixture.height
             val out = File(outRoot, run.fixture.name)
             val state = rememberWindowState(position = pos, size = DpSize(w.dp, h.dp))
-            Window(onCloseRequest = ::exitApplication, state = state, undecorated = true, alwaysOnTop = true, resizable = false, title = "jewel-oracle") {
-                Box(Modifier.fillMaxSize().background(Color.White)) { run.fixture.Content() }
+            // FocusMode.NONE: the activation the scenario intends, as Compose sees it.
+            var simulatedActive by remember { mutableStateOf(true) }
+            Window(onCloseRequest = ::exitApplication, state = state, undecorated = true, alwaysOnTop = true, resizable = false,
+                focusable = mode.focusableWindows, title = "jewel-oracle") {
+                if (mode == FocusMode.NONE) remember(window) { guard.watch(window, "the ${run.fixture.name} window") }
+                Box(Modifier.fillMaxSize().background(Color.White)) {
+                    if (mode == FocusMode.REAL) run.fixture.Content()
+                    else oracle.WindowFocus(simulatedActive) { run.fixture.Content() }
+                }
                 LaunchedEffect(Unit) {
                     delay(800)
                     val icc = useScreenColourSpace(window)
@@ -376,10 +416,20 @@ fun main(args: Array<String>) {
                     // would. Some fixtures draw differently in an inactive window (the title bar
                     // does), so a golden from a window that another app left in the background
                     // would differ between runs (issue #88).
-                    val focusDriver = WindowFocusDriver(window)
+                    // With no OS focus (FocusMode.NONE) there is no driver: the window stays
+                    // inactive, and Compose sees the activation the scenario intends.
+                    val focusDriver = if (mode == FocusMode.REAL) WindowFocusDriver(window) else null
+                    fun requireNoFocus(what: String) {
+                        val wrong = guard.violations()
+                        if (wrong.isNotEmpty()) {
+                            System.err.println("bad golden $what: the oracle took the OS focus in a run that must take none: ${wrong.joinToString("; ")}")
+                            kotlin.system.exitProcess(2)
+                        }
+                    }
                     val windowScenario = steps.any { it.jsonObject["op"]?.jsonPrimitive?.content == "window" }
                     if (windowScenario) Interference.intrude("${run.fixture.name}: before the scenario")
-                    focusDriver.activate("${run.fixture.name}: before the scenario")
+                    if (focusDriver != null) focusDriver.activate("${run.fixture.name}: before the scenario")
+                    else { simulatedActive = true; requireNoFocus("${run.fixture.name}: before the scenario") }
                     // The activation each snap must show, until a window step changes it.
                     var wantActive = true
                     for ((i, el) in steps.withIndex()) {
@@ -399,7 +449,11 @@ fun main(args: Array<String>) {
                             "window" -> {
                                 val what = step["snap"]?.jsonPrimitive?.content ?: "step ${i + 1}"
                                 wantActive = oracle.windowActive(step)
-                                if (wantActive) focusDriver.activate(what) else focusDriver.deactivate(what)
+                                when {
+                                    focusDriver == null -> simulatedActive = wantActive
+                                    wantActive -> focusDriver.activate(what)
+                                    else -> focusDriver.deactivate(what)
+                                }
                             }
                         }
                         delay(500)
@@ -411,11 +465,19 @@ fun main(args: Array<String>) {
                                 // since, the oracle takes the front back. The state check below then
                                 // confirms that Compose kept its focus: AWT reports such a switch as
                                 // a temporary focus loss.
-                                if (wantActive && !window.isFocused) {
+                                if (focusDriver == null) {
+                                    // No OS focus: the oracle must still be inactive and not in
+                                    // front, and Compose must see the activation the step intends.
+                                    requireNoFocus(snap)
+                                    if (simulatedActive != wantActive) {
+                                        System.err.println("bad golden $snap: Compose should see the window ${if (wantActive) "" else "not "}active")
+                                        kotlin.system.exitProcess(2)
+                                    }
+                                } else if (wantActive && !window.isFocused) {
                                     println("snap $snap: another app took the front; activating the oracle again")
                                     focusDriver.activate(snap)
                                 }
-                                if (window.isFocused != wantActive) {
+                                if (focusDriver != null && window.isFocused != wantActive) {
                                     System.err.println("bad golden $snap: the oracle window should ${if (wantActive) "" else "not "}be active")
                                     kotlin.system.exitProcess(2)
                                 }
@@ -433,6 +495,7 @@ fun main(args: Array<String>) {
                                 val shot = captureExact(window, w, h, icc, "bad golden $snap")
                                 // Another app can take the front while the capture runs. The
                                 // capture then may show the other activation, so it is taken again.
+                                if (focusDriver == null) { requireNoFocus(snap); img = shot; break }
                                 if (window.isFocused == wantActive) { img = shot; break }
                                 println("snap $snap: the window activation changed during the capture; capturing again")
                             }
@@ -461,7 +524,7 @@ fun main(args: Array<String>) {
                             if (windowScenario) Interference.intrude("after snap $snap")
                         }
                     }
-                    focusDriver.dispose()
+                    focusDriver?.dispose()
                     index++
                 }
             }

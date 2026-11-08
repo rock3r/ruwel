@@ -14,10 +14,16 @@ nightly run.
 | --- | --- | --- |
 | `gate` | GitHub-hosted Ubuntu | Decides whether to run, as above. |
 | `linux-and-web` | GitHub-hosted Ubuntu | Tests for the CI scripts and `tools/`. The Jewel oracle's own tests, headless. The web build, with its size in the summary. The native Linux build and unit tests, for information only until epic #15. |
-| `macos-parity` | the test Mac, in a logged-in desktop session | `./run_parity.sh`: the parity harness against real Jewel (tree, behaviour and pixels, with on-screen goldens captured twice). It builds Ruwel and runs its unit tests as part of the harness. After it, `./gradlew renderJsvg` draws the patched icon cells through the IDE's Swing renderer, and `RUWEL_REQUIRE_JSVG=1 cargo test --test jsvg_patched` compares Ruwel's with them (#56). Then `cargo check --bin showcase --features hot`, and `tools/hot_smoke.py`, which runs `./hot.sh` headless and checks that a body edit patches with the state kept and an `impl` edit restarts (see `docs/HOT_RELOAD.md`). |
+| `macos-parity` | the test Mac, in a logged-in desktop session | `./run_parity.sh --focus-tests --yes`: the parity harness against real Jewel (tree, behaviour and pixels, with on-screen goldens captured twice: once with no OS focus and once with real focus changes, which must agree), plus the on-screen focus tests. It builds Ruwel and runs its unit tests as part of the harness. After it, `./gradlew renderJsvg` draws the patched icon cells through the IDE's Swing renderer, and `RUWEL_REQUIRE_JSVG=1 cargo test --test jsvg_patched` compares Ruwel's with them (#56). Then `cargo check --bin showcase --features hot`, and `tools/hot_smoke.py`, which runs `./hot.sh` headless and checks that a body edit patches with the state kept and an `impl` edit restarts (see `docs/HOT_RELOAD.md`). |
 
 The self-hosted Mac runner runs only what GitHub's runners cannot: the harness with on-screen Jewel
 goldens. Everything else runs on GitHub's hosted Ubuntu runners.
+
+The local gate, `./run_parity.sh` without flags, takes no OS focus, so it can run while someone
+uses the Mac. The checks that change the real OS focus (issue #97) run only with `--focus-tests`.
+The nightly run always passes it. Nobody uses the test Mac's desktop at night, so `--yes` skips the
+confirmation that `--focus-tests` asks for. `out/front_app.jsonl` in the artefacts records the
+frontmost app during the run. See "The OS focus" in `docs/ADDING_A_COMPONENT.md`.
 
 Each step records its exit code and lets the job continue, so a failure still produces every
 artefact. The last step of each job fails the job if any step failed.

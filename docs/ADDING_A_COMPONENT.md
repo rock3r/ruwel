@@ -104,29 +104,61 @@ A `window` step makes the window inactive, as when another window takes focus, o
 | Runner | Inactive | Active |
 | --- | --- | --- |
 | Headless Jewel oracle | `LocalWindowInfo.isWindowFocused` is false | It is true again |
-| On-screen Jewel oracle | A separate helper app (`ring/FocusHelper.kt`) comes to the front | The helper quits, and the oracle asks macOS to bring it to the front again |
+| On-screen Jewel oracle, default | `LocalWindowInfo.isWindowFocused` is false. The real window stays inactive the whole time. | It is true again |
+| On-screen Jewel oracle, `--focus-tests` | A separate helper app (`ring/FocusHelper.kt`) comes to the front | The helper quits, and the oracle asks macOS to bring it to the front again |
 | Rune | `Runtime::window_focus(false)`, or `{"focus": false}` in a script | `window_focus(true)` |
 
-On screen, every scenario first makes the oracle window active, which brings the oracle to the
-front. Before each capture the oracle checks that the window is as active as the scenario start or
-the last `window` step left it. If a person switched to another app meanwhile, the oracle brings
-itself to the front again (`Desktop.requestForeground`), and fails with "bad golden" only when that
-does not work after a few attempts. `toFront()` alone is not enough: macOS gives the front back to
-the oracle only when the oracle was the app in front before the other app (issue #88).
+### The OS focus
 
-Two checks keep this working:
+People use the Mac while the harness runs. **A default `./run_parity.sh` takes no OS focus**: the
+app in front and its key window stay the same for the whole run (issue #97).
+
+- The on-screen oracle runs as an accessory app (`apple.awt.UIElement`), so starting it does not
+  activate it. Its windows cannot take the focus, and it never asks macOS to bring it to the front.
+  They still show on top of other windows for a few seconds.
+- The activation that a scenario intends reaches Compose through `LocalWindowInfo`, as in the
+  headless oracle. A `window` step changes only that. Compose keeps its own focus in a window that
+  never had the OS focus: `ComposeSceneMediator` accepts a focus request even when the window is not
+  active. Keys go to Compose's content component, because AWT has no focus owner.
+- The oracle checks itself (`NoFocusGuard` in `ring/FocusMode.kt`). Before every scenario, before
+  and after every capture, and at the end, it fails with "bad golden" if one of its windows became
+  active, or if macOS reports the oracle app as active or in front.
+- `run_parity.sh` also checks the whole run from outside (`tools/front_app.py`). It records the
+  frontmost app at the start, at every change and at the end, in `out/front_app.jsonl`, and prints
+  them. The run fails if an app of the run came to the front. A change to another app is only
+  noted: that is a person switching apps.
+- The headless oracle (`gradlew run`) and the styling dump open no window. Rune's side of the
+  harness (`--snap`, `--tree`, `--script`, `cargo test`) is headless too, and so is
+  `tools/hot_smoke.py`.
+
+**Focus tests.** Some checks need real OS focus changes. They run only with
+`./run_parity.sh --focus-tests` (or `--interfere`, which includes it), and in the nightly run:
 
 - `./gradlew onScreenTest` in `jewel-oracle` runs `WindowFocusDriverTest`. The test opens a real
   window and starts an intruder app (`ring/Intruder.kt`) three times. It checks that the window
   becomes active again each time, and that the focus owner inside the window lost the focus only
-  temporarily. `./run_parity.sh` runs it before the golden capture. The normal `./gradlew test`
-  skips it, because it needs a display.
-- `./run_parity.sh --interfere` captures the goldens while intruder apps come to the front. One comes
-  at random times, every 2 to 6 seconds. One comes right before and right after each snap of a
-  scenario with a `window` step. The capture logs (`out/capture_a.log`, `out/capture_b.log`) show
-  each intrusion and each time the oracle took the front back. The goldens and the state checks
-  must be the same as in a run without `--interfere`. Use this mode after a change to
-  `WindowFocusDriver`, `FocusHelper.kt` or the snap loop.
+  temporarily.
+- The second golden capture (run b) changes the real focus: every scenario first makes the oracle
+  window active, and `window` steps bring the helper app to the front. Before each capture the
+  oracle checks that the window is as active as the scenario start or the last `window` step left
+  it. If a person switched to another app meanwhile, the oracle brings itself to the front again
+  (`Desktop.requestForeground`), and fails with "bad golden" only when that does not work after a
+  few attempts. `toFront()` alone is not enough: macOS gives the front back to the oracle only when
+  the oracle was the app in front before the other app (issue #88). Run a takes no focus. The two
+  runs must give identical pixels, so the goldens are the same with and without real focus.
+- `--interfere` brings intruder apps to the front during run b. One comes at random times, every 2
+  to 6 seconds. One comes right before and right after each snap of a scenario with a `window`
+  step. The capture log `out/capture_b.log` shows each intrusion and each time the oracle took the
+  front back. The goldens and the state checks must be the same as without `--interfere`. Use this
+  mode after a change to `WindowFocusDriver`, `FocusHelper.kt` or the snap loop.
+
+`--focus-tests` prints a warning first. In a terminal it asks you to type `yes`. Without a terminal
+it refuses unless you pass `--yes` or set `RUWEL_FOCUS_CONSENT=1`; the nightly run passes `--yes`.
+The Gradle tasks that take the focus (`onScreenTest`, `ringOnScreen`, and `onScreenOracle` with
+`-PoracleFocus=real`) fail unless they get `-PfocusTests=yes`.
+
+**Agents: never run focus tests on a shared desktop without asking.** Tell the person who uses the
+Mac what you want to run and for how long, and wait for their OK. Only then pass `--yes`.
 
 The helper must be another app. AWT reports a focus move to another window of the same app as a
 permanent focus loss, and Compose then clears its focus. When the whole app goes to the back, AWT
@@ -151,7 +183,9 @@ cd ../jewel-oracle && ./gradlew -q run --args="$PWD/../out/jewel $PWD/../scenari
 ```
 
 The last argument of the Gradle `run` is optional: without it the oracle runs every fixture.
-`./run_parity.sh` (macOS with a display) runs everything, on-screen goldens included.
+`./run_parity.sh` (macOS with a display) runs everything except the focus tests, on-screen goldens
+included, and takes no OS focus. `./run_parity.sh --focus-tests` adds the focus tests; see "The OS
+focus" above, and ask the person at the desktop first.
 
 The comparator (`rune-intui/src/bin/parity.rs`) compares every fixture for which the oracle wrote a
 `fixture.json`. A fixture that only one side produced fails.

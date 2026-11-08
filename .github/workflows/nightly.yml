@@ -86,10 +86,13 @@ jobs:
 
       # Only what GitHub's runners cannot do runs here. run_parity.sh builds Ruwel, runs its unit
       # tests and the scenario runner, captures on-screen Jewel goldens and compares everything.
+      # --focus-tests also runs the tests that change the real OS focus, and captures the goldens
+      # once without focus and once with real focus changes, which must agree. Nobody uses this
+      # desktop at night, so --yes skips the confirmation (issue #97).
       - name: Parity harness against real Jewel (tree, behaviour, pixels, on-screen goldens)
         run: |
           set +e
-          ./run_parity.sh 2>&1 | tee out-parity.log; s=${PIPESTATUS[0]}
+          ./run_parity.sh --focus-tests --yes 2>&1 | tee out-parity.log; s=${PIPESTATUS[0]}
           echo "step=parity-harness status=$s" >> nightly-status.txt
 
       # The patched icon cells drawn by the IDE's Swing renderer (JSVG), then compared with Ruwel's
@@ -143,6 +146,7 @@ jobs:
             out/report.json
             out/parity.log
             out/capture_*.log
+            out/front_app.jsonl
             out/diff_*.png
             out/**/*.tree.json
             out/jewel/

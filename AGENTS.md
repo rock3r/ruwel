@@ -48,6 +48,9 @@ Run this on the PR head before every push:
 
 If you cannot run `./run_parity.sh` (no display, not macOS), say so in the PR description.
 
+`./run_parity.sh` takes no OS focus. `./run_parity.sh --focus-tests` does, several times: on a
+desktop someone uses, ask the owner and wait for their OK before you run it.
+
 ## Pull requests
 
 - Use the babysit-pr skill (`.agents/skills/babysit-pr/`) on every PR you open. Its Ruwel addendum

@@ -44,17 +44,32 @@ tasks.test {
     systemProperty("oracle.repoRoot", rootDir.parentFile.path)
 }
 
+// Tasks that take the OS focus from the person using the desktop (issue #97) run only with
+// -PfocusTests=yes. `./run_parity.sh --focus-tests` warns, asks for confirmation and then passes it.
+val focusTestsAllowed = providers.gradleProperty("focusTests").orNull == "yes"
+fun Task.requireFocusConsent(what: String) = doFirst {
+    if (!focusTestsAllowed) throw GradleException(
+        "$what takes the OS focus from whoever uses this desktop, several times. Run it only after that " +
+            "person agreed, with -PfocusTests=yes, or through ./run_parity.sh --focus-tests, which asks first.")
+}
+
 // Tests that open real windows and bring other apps to the front (tag "on-screen"). They need a
-// display, and skip themselves when there is none. run_parity.sh runs them before the capture.
+// display, and skip themselves when there is none. ./run_parity.sh --focus-tests runs them before
+// the capture.
 tasks.register<Test>("onScreenTest") {
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     useJUnitPlatform { includeTags("on-screen") }
     systemProperty("oracle.repoRoot", rootDir.parentFile.path)
     outputs.upToDateWhen { false }
+    requireFocusConsent("onScreenTest")
 }
 
 application { mainClass.set("oracle.MainKt") }
+
+// The headless oracle opens no window. As an accessory app it cannot activate either, if anything
+// in it starts AWT (issue #97).
+tasks.named<JavaExec>("run") { systemProperty("apple.awt.UIElement", "true") }
 
 // Provenance.kt hashes the oracle sources and scenarios relative to the repository root.
 tasks.withType<JavaExec>().configureEach { systemProperty("oracle.repoRoot", rootDir.parentFile.path) }
@@ -72,6 +87,8 @@ tasks.register<JavaExec>("ringOnScreen") {
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
     args(project.findProperty("out") ?: "out")
     (project.findProperty("renderApi") as String?)?.let { systemProperty("skiko.renderApi", it) }
+    // It brings its window to the front and focuses it.
+    requireFocusConsent("ringOnScreen")
 }
 
 tasks.register<JavaExec>("onScreenOracle") {
@@ -80,8 +97,15 @@ tasks.register<JavaExec>("onScreenOracle") {
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
     // ring/ScreenCapture.kt calls CoreGraphics and the Objective-C runtime through the FFM API.
     jvmArgs("--enable-native-access=ALL-UNNAMED")
-    // -PoracleInterfere=true: intruder apps come to the front during the run (issue #88).
-    (project.findProperty("oracleInterfere") as String?)?.let { systemProperty("oracle.interfere", it) }
+    // -PoracleFocus=real changes the real OS focus (ring/FocusMode.kt, issue #97). Without it the
+    // oracle is an accessory app that takes no focus.
+    val focus = project.findProperty("oracleFocus") as String?
+    systemProperty("oracle.focus", focus ?: "none")
+    if (focus == "real") requireFocusConsent("onScreenOracle -PoracleFocus=real")
+    else systemProperty("apple.awt.UIElement", "true")
+    // -PoracleInterfere=true: intruder apps come to the front during the run (issue #88). It needs
+    // -PoracleFocus=real.
+    (project.findProperty("oracleInterfere") as String?)?.takeIf { it.isNotEmpty() }?.let { systemProperty("oracle.interfere", it) }
     args((project.findProperty("oracleArgs") as String? ?: "").split(" ").filter { it.isNotEmpty() })
 }
 

@@ -34,6 +34,7 @@ class Repo:
             self.write(rel, text)
         (self.root / "tools").mkdir()
         shutil.copy(REPO / "tools/provenance.py", self.root / "tools/provenance.py")
+        shutil.copy(REPO / "tools/front_app.py", self.root / "tools/front_app.py")
         shutil.copy(REPO / "run_parity.sh", self.root / "run_parity.sh")
 
     def write(self, rel, text):
