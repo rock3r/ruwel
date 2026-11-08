@@ -24,16 +24,15 @@ rock3r/ruwel; each epic is a sub-issue.
 
 ## Who works on what
 
-Two agents work in parallel. One of them is the coordinator.
-They agree in the issue on who takes which issue before starting, so they never edit the
-same files at the same time.
+Two agents work in parallel. One of them is the coordinator. The agents agree on who takes
+which issue before starting, so they never edit the same files at the same time.
 
-- Assign the issue to yourself on GitHub and say so in the issue before you start.
-- Branches: `<agent>/<issue>-<slug>`.
-- Shared files have one owner, the coordinator: `rune-intui/src/ruwel/theme/`, `interaction.rs`, the harness
-  core (`rune-intui/src/bin/parity.rs`, `rune-intui/src/tests.rs`, `run_parity.sh`,
+- Assign the issue to yourself on GitHub and tell the other agent before you start.
+- Branches: `<agent>/<issue>-<slug>`. Each agent uses its own short prefix.
+- Shared files have one owner, the coordinator: `rune-intui/src/ruwel/theme/`, `interaction.rs`,
+  the harness core (`rune-intui/src/bin/parity.rs`, `rune-intui/src/tests.rs`, `run_parity.sh`,
   `capture_goldens.sh`, the oracle's `Main.kt` and `ring/`), and the list of allowed differences.
-  To change one, ask the coordinator in the issue.
+  To change one, ask the coordinator first.
 - A component owns its own files: its module in `rune-intui/src/ruwel/`, its oracle fixture in
   `jewel-oracle/`, and its scenarios in `scenarios/`.
 
@@ -54,8 +53,8 @@ If you cannot run `./run_parity.sh` (no display, not macOS), say so in the PR de
 - Use the babysit-pr skill (`.agents/skills/babysit-pr/`) on every PR you open. Its Ruwel addendum
   is in `references/addendum.md`.
 - Codex reviews every PR. If the review does not start, comment `@codex review`.
-- Address every review comment. The coordinator merges a PR, with a squash merge, as soon as
-  the babysit-pr watcher reports it ready to merge. Nobody else merges.
+- Address every review comment. The coordinator merges a PR, with a squash merge, as soon as the
+  babysit-pr watcher reports it ready to merge. Nobody else merges.
 
 ## CI
 

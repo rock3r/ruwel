@@ -13,7 +13,7 @@ Copy this template under "Findings", newest first.
 ### <short title>
 
 - **Status:** open | reported upstream (link) | fixed in Jewel <version> (link) | not a Jewel bug
-- **Found by:** <agent or person>, <date>, while working on <issue or PR link>
+- **Found:** <date>, while working on <issue or PR link>
 - **Jewel version:** <for example 0.42.0-263.7307.200>
 - **Source:** <path under platform/jewel/ in JetBrains/intellij-community, with line, if known>
 - **Certainty:** measured (a test or harness run shows it) | read in source | believed, not checked
@@ -34,7 +34,7 @@ Copy this template under "Findings", newest first.
 ### SVG patcher: path filters are never applied, by Jewel or by the platform
 
 - **Status:** open, not reported upstream yet
-- **Found by:** an agent, 2026-11-07, while working on #30
+- **Found:** 2026-11-07, while working on #30
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/icon/ComposeImageResourceProvider.kt` (`DefaultSvgPatcher.patch`); in the platform, `platform/icons-impl/intellij/src/com/intellij/platform/icons/impl/intellij/rendering/Convertors.kt` (`ProxySvgAttributePatcher`)
 - **Certainty:** read in source
@@ -60,7 +60,7 @@ like the platform (`docs/icons.md`).
 ### SVG patcher: `set` never overwrites, because the designer records it as `add`
 
 - **Status:** open, not reported upstream yet
-- **Found by:** an agent, 2026-11-07, while working on #30
+- **Found:** 2026-11-07, while working on #30
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `platform/icons-impl/src/com/intellij/platform/icons/impl/patchers/SvgPatcherDesigner.kt`, `DefaultSvgPatcherDesigner.set`
 - **Certainty:** read in source
@@ -84,7 +84,7 @@ documented in `docs/icons.md`. If the platform fixes it, Ruwel follows.
 ### Icon palette by colour: short hex colours read each digit as a whole channel
 
 - **Status:** open, not reported upstream yet
-- **Found by:** an agent, 2026-11-07, while working on #28
+- **Found:** 2026-11-07, while working on #28
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `platform/jewel/ui/src/main/kotlin/org/jetbrains/jewel/ui/painter/hints/ColorBasedPaletteReplacement.kt`, `fromHexOrNull`
 - **Certainty:** read in source
@@ -107,7 +107,7 @@ today; the difference would show only if one were. If Jewel fixes it, Ruwel foll
 ### Icon palette: the `Tree.iconColor` key itself is never applied
 
 - **Status:** open, not reported upstream yet
-- **Found by:** an agent, 2026-11-07, while working on #28
+- **Found:** 2026-11-07, while working on #28
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `platform/jewel/ui/src/main/kotlin/org/jetbrains/jewel/ui/painter/PalettePainterHintsProvider.kt`, `selectMap`
 - **Certainty:** read in source
@@ -131,7 +131,7 @@ so Int UI is not affected. If Jewel fixes it, Ruwel follows.
 ### Icon palette: keys written as colours are accepted but never applied
 
 - **Status:** open, not reported upstream yet
-- **Found by:** an agent, 2026-11-07, while working on #28 (raised in the review of PR #61)
+- **Found:** 2026-11-07, while working on #28 (raised in the review of PR #61)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `platform/jewel/ui/src/main/kotlin/org/jetbrains/jewel/ui/painter/PalettePainterHintsProvider.kt`, `selectMap` and `resolveKeyColor`
 - **Certainty:** read in source
@@ -160,7 +160,7 @@ so Int UI is not affected. If Jewel fixes it, Ruwel follows.
 ### New-API icons crash on dispose in a standalone app: two coroutines libraries on the classpath
 
 - **Status:** open, not reported upstream yet
-- **Found by:** an agent, 2026-11-06, while working on #27
+- **Found:** 2026-11-06, while working on #27
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** the published POM of `com.jetbrains.intellij.platform:icons-api:263.7307.200`, which
   `jewel-ui` and `jewel-int-ui-standalone` depend on
@@ -188,7 +188,7 @@ and disposing the composition at the end of the run crashed.
 ### New-API icons: no @2x or size variants, and a missing dark file fails
 
 - **Status:** open, not reported upstream yet
-- **Found by:** an agent, 2026-11-06, while working on #27
+- **Found:** 2026-11-06, while working on #27
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/icon/PathImageResourceLocation.kt`, `resolve`
 - **Certainty:** read in source
@@ -385,7 +385,7 @@ canvas, with Skia's software renderer. The extra pixels appear without any Jewel
 ### Radio button glyphs rasterize with a thinner bottom arc on screen
 
 - **Status:** not a Jewel bug (kept here so nobody files it again)
-- **Found by:** an agent, 2026-11-07, in the on-screen run of #66 (part of #28)
+- **Found:** 2026-11-07, in the on-screen run of #66 (part of #28)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** Skia's Metal rasterizer, which Jewel's standalone windows use. The SVGs are symmetric.
 - **Certainty:** measured
@@ -401,7 +401,7 @@ exactly on a pixel boundary, where Ruwel fills only the pixels inside the edge.
 
 **How we found it.** The `radios` fixture's glyph check (image rule, budget 1.0) failed only on
 the focused radios: 1.02 to 1.03 unselected and 1.68 to 1.69 selected. The fill colours and the
-edge positions are the same on both sides, so the coordinator compared each glyph with its mirror image.
+edge positions are the same on both sides, so we compared each glyph with its mirror image.
 
 **Minimal repro.** Draw `radioSelectedFocused.svg` at 24 pt in a Jewel window on a 2x display,
 capture the window and compare the 48 px glyph with its vertical mirror.
@@ -412,7 +412,7 @@ radio cells in the parity run are recorded in `parity/allowed_differences.json`,
 ### Icon layout: fill area shrinks the icon instead of filling the area
 
 - **Status:** open, not reported upstream yet. This is a bug in the IntelliJ Platform's icon pipeline, not in Jewel: Jewel shows it because it uses the platform's code.
-- **Found by:** an agent, 2026-11-07, while working on #67 (part of #31)
+- **Found:** 2026-11-07, while working on #67 (part of #31)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** IntelliJ Platform, `platform/icons-impl/src/com/intellij/platform/icons/impl/design/DefaultScale.kt` at `idea/263.7307.200`, `DefaultFillAreaScale.toFactor`, line 76 (`val widthFactor = originalWidth / realWidth`) and the height factor below it
 - **Certainty:** read in source and measured in Jewel
@@ -440,7 +440,7 @@ JetBrains fixes the platform, Ruwel follows.
 ### Icon tint: Jewel and the IntelliJ Platform's Swing renderer paint different colours
 
 - **Status:** open, not reported upstream yet. Ruwel follows Jewel.
-- **Found by:** an agent, 2026-11-07, while working on #68 (part of #31)
+- **Found:** 2026-11-07, while working on #68 (part of #31)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** Jewel's `ComposeLayerPaintingContext` and `IconUtils.toCompose()`; the IntelliJ Platform's `AwtColorFilter` in `platform/icons-impl/intellij/.../rendering/Convertors.kt` at `idea/263.7307.200`
 - **Certainty:** read in source and measured in Jewel
@@ -469,7 +469,7 @@ JetBrains changes either renderer so that both paint the same colours, Ruwel fol
 ### Icon layers: a scaled row or column moves its children by their unscaled size
 
 - **Status:** open, not reported upstream yet. This is a bug in the IntelliJ Platform's icon pipeline, not in Jewel: Jewel shows it because it uses the platform's code.
-- **Found by:** an agent, 2026-11-07, while working on #73 (part of #32)
+- **Found:** 2026-11-07, while working on #73 (part of #32)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** IntelliJ Platform, `platform/icons-impl/src/com/intellij/platform/icons/impl/rendering/layers/LayoutIconLayerRenderer.kt` at `idea/263.7307.200`, `render`, lines 49 (row) and 63 (column): each child is drawn in a context scaled by the layout's factor (`scale = base.scale`, lines 46 and 60), but the offset grows by `nestedRenderer.layout.consumedSpace(paintingContext.scaling)`, which is measured in the parent's context
 - **Certainty:** read in source and measured in Jewel
@@ -495,7 +495,7 @@ fixes the platform, Ruwel follows.
 ### Icon shapes: a shape's scale modifier changes its space but not its size
 
 - **Status:** open, not reported upstream yet. This is in the IntelliJ Platform's icon pipeline, not in Jewel: Jewel shows it because it uses the platform's code.
-- **Found by:** an agent, 2026-11-07, while working on #74 (part of #32)
+- **Found:** 2026-11-07, while working on #74 (part of #32)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** IntelliJ Platform, `platform/icons-impl/src/com/intellij/platform/icons/impl/rendering/layers/ShapeIconLayerRenderer.kt` at `idea/263.7307.200`, `render`: the shape is placed with `layout.placement(paintingContext)` (line 31), which applies the scale modifier, but the circle's radius (line 35) and the rectangle's sides (lines 56 and 57) are measured from the shape itself at the context's scaling, and `placement.scale` is never used
 - **Certainty:** read in source; not measured on screen
@@ -519,7 +519,7 @@ platform, Ruwel follows.
 ### Icon shapes: an image ignores its cutout margin
 
 - **Status:** open, not reported upstream yet. This is in the IntelliJ Platform's icon pipeline, not in Jewel.
-- **Found by:** an agent, 2026-11-07, while working on #74 (part of #32)
+- **Found:** 2026-11-07, while working on #74 (part of #32)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** IntelliJ Platform at `idea/263.7307.200`. `platform/icons-impl/src/com/intellij/platform/icons/impl/modifiers/CutoutMarginModifier.kt`, lines 9 and 10, says that image layers support a cutout margin and clear a rectangle around the image. But `BaseImageIconLayerRenderer.render` in `platform/icons-impl/src/com/intellij/platform/icons/impl/rendering/layers/ImageIconLayerRenderer.kt` (lines 31 to 42) only draws the image and never reads `layout.cutoutMargin`. Only `ShapeIconLayerRenderer` clears anything.
 - **Certainty:** read in source; not measured on screen

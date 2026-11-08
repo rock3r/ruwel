@@ -30,8 +30,8 @@ artefact. The last step of each job fails the job if any step failed.
 - **Artefacts**, kept for 30 days: `report.json`, the `diff_*.png` heatmaps, the trees, the Jewel
   and Rune renders, the on-screen goldens, and the build, harness and capture logs.
 
-Each morning, or when the owner asks, the coordinator reads the latest nightly result, opens an issue for each
-failure, and the failures are fixed like any other issue.
+Each morning, or when asked, the coordinator reads the latest nightly result, opens an issue for
+each failure, and the failures are fixed like any other issue.
 
 ## Caching
 

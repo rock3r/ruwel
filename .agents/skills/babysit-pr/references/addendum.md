@@ -11,8 +11,9 @@ Follow this after resolving the PR and before the first watcher `--once`.
 - **Codex review is required.** If Codex has not started reviewing (no 👀 reaction and no review)
   a few minutes after the PR opens, post one comment with exactly `@codex review`. Do this once per
   push that needs a new review, not more.
-- **Only the coordinator merges.** If you are the coordinator, squash-merge the PR and delete its branch as
-  soon as the watcher reports `stop_ready_to_merge`; you do not need to ask the owner. Anyone else never
-  merges: when the watcher reports the PR ready, tell the issue, with the PR link.
+- **Only the coordinator merges.** If you are the coordinator, squash-merge the PR and delete its
+  branch as soon as the watcher reports `stop_ready_to_merge`; you do not need to ask the owner.
+  Anyone else never merges: when the watcher reports the PR ready, tell the coordinator, with the
+  PR link.
 - **One issue per PR.** If a review asks for work outside the PR's issue, open a new issue for it
   and link it, instead of growing the PR.

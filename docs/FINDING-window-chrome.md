@@ -998,9 +998,9 @@ They show the layout only: the headless renderer draws no OS window.
 
 ## Proposed Rune issues
 
-The coordinator files these on anomalyco/rune after review. They are in the order Ruwel needs them. Each one
-says what we are trying to do and what is missing. "Rune #? (proposal N)" refers to proposal N
-below. Each one becomes a real anomalyco/rune issue number when the proposal is filed.
+The coordinator files these on anomalyco/rune after review. They are in the order Ruwel needs
+them. Each one says what we are trying to do and what is missing. "Rune #? (proposal N)" refers to
+proposal N below. Each one becomes a real anomalyco/rune issue number when the proposal is filed.
 
 ### 1. Resize a borderless window from edges the app draws
 
