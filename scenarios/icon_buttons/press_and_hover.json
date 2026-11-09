@@ -1,0 +1,12 @@
+{
+  "name": "press_and_hover",
+  "doc": "Real pointer interaction on the light and the dark icon buttons. A press dragged off the icon button ends without a click. Steps with `snap` are captured as images on both sides and compared.",
+  "steps": [
+    {"op": "move", "key": "ib_settings", "snap": "real_ib_settings_hover"},
+    {"op": "down", "key": "ib_settings", "snap": "real_ib_settings_down"},
+    {"op": "move", "at": [2, 2], "snap": "real_ib_settings_down_out"},
+    {"op": "up", "at": [2, 2], "snap": "real_ib_settings_focused"},
+    {"op": "move", "key": "dark_ib_refresh", "snap": "real_dark_ib_refresh_hover"},
+    {"op": "click", "key": "dark_ib_refresh", "snap": "real_dark_ib_refresh_clicked"}
+  ]
+}

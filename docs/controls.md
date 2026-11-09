@@ -3,11 +3,11 @@
 This guide covers Ruwel's buttons and selection controls (epic #5): what each one draws, which
 Jewel component it matches, and how the pointer and the keyboard activate it. Each control matches
 Jewel's Int UI as Jewel 0.42.0-263.7307.200 draws it, except for one radio button that Ruwel
-makes work on purpose. The `buttons`, `slim_buttons`, `checkboxes` and `radios` parity fixtures
-check the controls on this page against Jewel.
+makes work on purpose. The `buttons`, `slim_buttons`, `icon_buttons`, `checkboxes` and `radios`
+parity fixtures check the controls on this page against Jewel.
 
-Buttons, checkboxes and radio buttons take the keyboard the same way, so all three use the same
-code, in `rune-intui/src/ruwel/activation.rs`.
+Buttons, icon buttons, checkboxes and radio buttons take the keyboard the same way, so they all
+use the same code, in `rune-intui/src/ruwel/activation.rs`.
 
 ## Buttons
 
@@ -79,6 +79,64 @@ Ruwel, so the regular buttons' `inactive_window` scenario covers window activati
 The unit tests in `rune-intui/src/ruwel/button.rs` run the keyboard rules on Rune's virtual clock.
 The tests in `rune-intui/src/fixtures/slim_buttons.rs` check the slim size and the keyboard rules on
 a slim button.
+
+## Icon buttons
+
+`icon_button` is Jewel's `IconButton` with an `Icon` inside: a button that shows an icon and no
+label. It has no tooltip.
+
+```rust
+icon_button(s, t, icons, scale, "settings", "Settings", AllIconsKeys::General::Settings, true, |s| s.open_settings())
+```
+
+The `label` is not drawn. Ruwel uses it only as the accessibility name, as Jewel uses the icon's
+content description, so pass a short name for what the button does.
+
+### What an icon button draws
+
+An icon button is at least 24 by 24 points, with its 16-point icon in the centre. Its colours
+come from `theme.icon_button`, which follows Jewel's `IntUiIconButtonStyling`. The title bar and the
+text field keep icon button styles of their own.
+
+At rest, an icon button has no fill and no border, so only its icon shows. Hover and focus give it
+a gray fill and border, and a press gives it a stronger gray. Unlike the other buttons, it has no
+focus outline: the fill shows which icon button has focus.
+
+A disabled icon button draws its icon through Jewel's disabled filter, which turns it gray. The
+filter uses the theme's `disabled_appearance_values`, and Ruwel applies it to the icon's pixels the
+way Jewel's shader does.
+
+| Pressed in the light block | Pressed in the dark block |
+| --- | --- |
+| ![Icon buttons in a light and a dark block: Settings pressed in the light block, then Refresh, then a disabled Run](img/icon-buttons-pressed-light.png) | ![Icon buttons in a light and a dark block: Settings pressed in the dark block, then Refresh, then a disabled Run](img/icon-buttons-pressed-dark.png) |
+
+Both images come from the `icon_buttons` parity fixture, which draws a light block above a dark
+block. In the left image, the Settings button in the light block is pressed. In the right image, the
+Settings button in the dark block is pressed. The Run button is disabled in every block, so its icon
+is gray.
+
+### How an icon button is activated
+
+An icon button is activated the same way as the other buttons: the pointer clicks it on release,
+and Space or Enter clicks it once when the key comes up. Moving focus on while the key is down ends
+the press without a click. A disabled icon button takes no input, and Tab skips it.
+
+### How icon buttons are tested
+
+The `icon_buttons` parity fixture shows Settings, Refresh and a disabled Run, once in a light block
+and once in a dark one. The parity run compares their trees, their pixels and their theme tokens
+with Jewel's, at rest and forced into their hovered and pressed states. Its three scenarios are the
+same as for the slim buttons.
+
+Jewel's `IconButton` merges its icon into the button, so Jewel's tree has no node for the icon.
+Ruwel's icon is a child with the image role. The parity run judges that child's pixels by the image
+rule, as it judges an icon, because both sides draw the same SVG and differ only in antialiasing.
+It judges the fill and the border by the chrome rule.
+
+Two kinds of unit test cover the icon button. The tests in `rune-intui/src/fixtures/icon_buttons.rs`
+check that an icon button is 24 points square, that accessibility tools see its label, and that it
+follows the keyboard rules above. A test in `rune-intui/src/ruwel/icons/paint.rs` runs the disabled
+filter on a few pixels and compares the result with values worked out by hand from Jewel's shader.
 
 ## Checkboxes
 

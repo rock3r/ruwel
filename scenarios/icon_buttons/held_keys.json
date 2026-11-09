@@ -1,0 +1,16 @@
+{
+  "name": "held_keys",
+  "doc": "Space and Enter held on a focused icon button, with repeats: the icon button shows the press while the key is down and activates once, on release. Focus moving on while Space is down ends the press: nothing activates. Steps with `snap` are captured as images on both sides and compared.",
+  "steps": [
+    { "op": "key", "name": "Tab", "snap": "real_ib_settings_tab_focused" },
+    { "op": "key_down", "name": "Space", "snap": "real_ib_settings_space_down" },
+    { "op": "key_repeat", "name": "Space", "count": 3 },
+    { "op": "key_up", "name": "Space" },
+    { "op": "key_down", "name": "Space" },
+    { "op": "key", "name": "Tab", "snap": "real_ib_tab_while_held" },
+    { "op": "key_up", "name": "Space" },
+    { "op": "key_down", "name": "Enter", "snap": "real_ib_refresh_enter_down" },
+    { "op": "key_repeat", "name": "Enter", "count": 3 },
+    { "op": "key_up", "name": "Enter" }
+  ]
+}

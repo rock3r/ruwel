@@ -120,6 +120,20 @@ mod tests {
         ]);
     }
 
+    /// The standalone icon button's colours are their own tokens: giving it the title bar's
+    /// transparent colours, or another hover colour, is a difference from Jewel's dump.
+    #[test]
+    fn a_changed_icon_button_token_is_a_difference() {
+        assert!(differences(&Theme::dark(), &committed("dark")).is_empty());
+        let mut t = Theme::dark();
+        t.icon_button.colors.background_hovered = Some(t.palette.gray(4));
+        t.icon_button.colors.border_pressed = None;
+        assert_eq!(lines(differences(&t, &committed("dark"))), vec![
+            "iconButton.colors.backgroundHovered: Jewel \"#393B40FF\", Ruwel \"#43454AFF\"",
+            "iconButton.colors.borderPressed: Jewel \"#4E5157FF\", Ruwel \"unspecified\"",
+        ]);
+    }
+
     #[test]
     fn a_key_with_no_token_and_a_token_with_no_key_are_differences() {
         let mut dump = committed("light");

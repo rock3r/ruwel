@@ -45,14 +45,16 @@ fn delta(a: [u8; 4], b: [u8; 4]) -> u8 { (0..3).map(|i| a[i].abs_diff(b[i])).max
 
 #[derive(Clone)]
 struct Node { key: String, role: String, name: String, disabled: bool, b: [f64; 4] }
-fn rune_nodes(v: &Value, out: &mut Vec<Node>, label: &mut Vec<(String, [f64; 4])>) {
+/// Rune's keyed nodes, with the bounds of each one's label child (`label`) and image child (`image`).
+fn rune_nodes(v: &Value, out: &mut Vec<Node>, label: &mut Vec<(String, [f64; 4])>, image: &mut Vec<(String, [f64; 4])>) {
     if let Some(k) = v["key"].as_str() {
         let kids = v["children"].as_array().cloned().unwrap_or_default();
         if let Some(l) = kids.iter().find(|c| c["role"] == "label") { label.push((k.into(), bounds(&l["bounds"]))); }
+        if let Some(i) = kids.iter().find(|c| c["role"] == "image") { image.push((k.into(), bounds(&i["bounds"]))); }
         out.push(Node { key: k.into(), role: role(&v["role"]), name: v["name"].as_str().unwrap_or("").into(),
             disabled: v["states"].as_array().is_some_and(|s| s.iter().any(|x| x == "disabled")), b: bounds(&v["bounds"]) });
     }
-    for c in v["children"].as_array().into_iter().flatten() { rune_nodes(c, out, label); }
+    for c in v["children"].as_array().into_iter().flatten() { rune_nodes(c, out, label, image); }
 }
 fn jewel_nodes(v: &Value, out: &mut Vec<Node>) {
     if let Some(k) = v["key"].as_str() {
@@ -155,6 +157,27 @@ impl Glyphs {
     }
 }
 
+/// Whether Rune's image child `r` can be judged as a glyph of a control with bounds `b`: it must lie
+/// inside `b` and cover less than half of it. The rectangle comes from Rune, so an icon inflated by
+/// mistake is ignored, and the whole control stays under the chrome rule.
+fn plausible_image(r: [f64; 4], b: [f64; 4]) -> bool {
+    let inside = r[0] >= b[0] && r[1] >= b[1] && r[0] + r[2] <= b[0] + b[2] && r[1] + r[3] <= b[1] + b[3];
+    inside && r[2] * r[3] < b[2] * b[3] / 2.0
+}
+
+/// `r` grown by `by` on every side, without leaving `within`.
+fn grown_within(r: [f64; 4], by: f64, within: [f64; 4]) -> [f64; 4] {
+    let (x0, y0) = ((r[0] - by).max(within[0]), (r[1] - by).max(within[1]));
+    let (x1, y1) = ((r[0] + r[2] + by).min(within[0] + within[2]), (r[1] + r[3] + by).min(within[1] + within[3]));
+    [x0, y0, x1 - x0, y1 - y0]
+}
+
+/// What Rune's tree says about a control that Jewel's does not: its role, and the bounds of its image
+/// child. Jewel's `IconButton` merges its `Icon` into the button, so Jewel's tree has no image child;
+/// Ruwel's icon button keeps its icon as a child with the image role.
+#[derive(Clone, Copy, Debug, Default)]
+struct RuneFacts<'a> { role: Option<&'a str>, image: Option<[f64; 4]> }
+
 /// The role that places a control's glyph: Jewel's, or Rune's when Jewel's node has no role and
 /// Rune's is a checkbox or a radio button. Jewel's `RadioButton` without a label drops its semantics
 /// (docs/JEWEL_FINDINGS.md), so its fixture node is a tagged box with no role, but it still draws the
@@ -202,10 +225,17 @@ fn fixture_list(root: &Path) -> (Vec<(String, Value)>, Vec<Value>) {
 /// report entry. Image controls use the image rule; others the chrome and text rules. Writes the
 /// control's box into the `heat` diff image.
 #[allow(clippy::too_many_arguments)]
-fn judge_control(n: &Node, rune_role: Option<&str>, labels: &[(String, [f64; 4])], glyphs: &Glyphs, a: &Img, b: &Img, scale: f64, s: &str, ledger: &mut Ledger, heat: &mut [u8]) -> Value {
+fn judge_control(n: &Node, rune: RuneFacts, labels: &[(String, [f64; 4])], glyphs: &Glyphs, a: &Img, b: &Img, scale: f64, s: &str, ledger: &mut Ledger, heat: &mut [u8]) -> Value {
     let image = pixel_rule(&n.role) == PixelRule::Image;
     let lab = if image { None } else { labels.iter().find(|(k, _)| *k == n.key).map(|(_, b)| *b) };
-    let glyph = if image { None } else { glyphs.rect(glyph_role(&n.role, rune_role), n.b) };
+    // A checkbox or radio glyph, or else the control's image child (an icon button's icon): judged
+    // as an image, as both sides rasterize the same SVG. An image child takes the margin an image
+    // control takes, inside the control, so its icon is measured as the icons fixture measures one.
+    // The pixel rule and the tree keep Jewel's role.
+    let glyph = if image { None } else {
+        let icon = rune.image.filter(|r| plausible_image(*r, n.b)).map(|r| grown_within(r, MARGIN_PT, n.b));
+        glyphs.rect(glyph_role(&n.role, rune.role), n.b).or(icon)
+    };
     let (mut cn, mut cbad, mut tn, mut tsum, mut tmax) = (0usize, 0usize, 0usize, 0f64, 0u8);
     let (mut im_n, mut im_sum, mut im_max) = (0usize, 0f64, 0u8);
     let (mut gn, mut gsum, mut gmax) = (0usize, 0f64, 0u8);
@@ -306,9 +336,9 @@ fn main() {
     let (jt, rt): (Value, Value) = (
         serde_json::from_reader(File::open(root.join(format!("jewel/{fx}/normal.tree.json"))).unwrap()).unwrap(),
         serde_json::from_reader(File::open(root.join(format!("rune/{fx}/normal.tree.json"))).unwrap()).unwrap());
-    let (mut jn, mut rn, mut labels) = (vec![], vec![], vec![]);
+    let (mut jn, mut rn, mut labels, mut images) = (vec![], vec![], vec![], vec![]);
     jewel_nodes(&jt, &mut jn);
-    rune_nodes(&rt["accessibility"], &mut rn, &mut labels);
+    rune_nodes(&rt["accessibility"], &mut rn, &mut labels, &mut images);
 
     // Allowed differences name a control by its key alone, so keys must be unique across fixtures.
     for j in &jn {
@@ -373,8 +403,11 @@ fn main() {
         let mut heat = vec![0u8; a.w * a.h * 3];
         let mut controls = vec![];
         for n in &jn {
-            let rune_role = rn.iter().find(|r| r.key == n.key).map(|r| r.role.as_str());
-            controls.push(judge_control(n, rune_role, &labels, &glyphs, &a, &b, scale, s, &mut ledger, &mut heat));
+            let rune = RuneFacts {
+                role: rn.iter().find(|r| r.key == n.key).map(|r| r.role.as_str()),
+                image: images.iter().find(|(k, _)| *k == n.key).map(|(_, b)| *b),
+            };
+            controls.push(judge_control(n, rune, &labels, &glyphs, &a, &b, scale, s, &mut ledger, &mut heat));
         }
         let f = File::create(root.join(format!("diff_{fx}_{s}.png"))).unwrap();
         let mut e = png::Encoder::new(f, a.w as u32, a.h as u32);
@@ -579,7 +612,7 @@ mod glyph_tests {
         let mut heat = vec![0u8; 120 * 44 * 3];
         let n = Node { key: "cb".into(), role: role.into(), name: "cb".into(), disabled: false, b: [10.0, 10.0, 100.0, 24.0] };
         let labels = [("cb".to_string(), [40.0, 14.0, 60.0, 16.0])];
-        judge_control(&n, rune_role, &labels, &Glyphs { checkbox: Some(24.0), radio: Some(24.0) }, &white, &rune, 1.0, "normal", &mut ledger, &mut heat)
+        judge_control(&n, RuneFacts { role: rune_role, image: None }, &labels, &Glyphs { checkbox: Some(24.0), radio: Some(24.0) }, &white, &rune, 1.0, "normal", &mut ledger, &mut heat)
     }
     /// Changes `count` pixels of the box starting at (x, y), 10 pixels a row, by `by`.
     fn mark(img: &mut Img, x: usize, y: usize, count: usize, by: u8) {
@@ -633,6 +666,56 @@ mod glyph_tests {
         assert_eq!(glyph_role("button", Some("radiobutton")), "button", "a Jewel role always wins");
     }
 
+    /// A 24 pt icon button at (10, 10) with no label; `image` is Rune's image child. `edit`
+    /// changes the Rune render.
+    fn icon_button_verdict(image: Option<[f64; 4]>, edit: impl Fn(&mut Img)) -> Value {
+        let white = Img { w: 120, h: 44, px: vec![[255, 255, 255, 255]; 120 * 44] };
+        let mut rune = Img { w: 120, h: 44, px: white.px.clone() };
+        edit(&mut rune);
+        let allowances = allowed::parse(&json!({"version": 1, "entries": []}).to_string()).unwrap();
+        let mut ledger = Ledger::new(&allowances.entries);
+        let mut heat = vec![0u8; 120 * 44 * 3];
+        let n = Node { key: "ib".into(), role: "button".into(), name: "Settings".into(), disabled: false, b: [10.0, 10.0, 24.0, 24.0] };
+        judge_control(&n, RuneFacts { role: Some("button"), image }, &[], &Glyphs { checkbox: Some(24.0), radio: Some(24.0) },
+            &white, &rune, 1.0, "normal", &mut ledger, &mut heat)
+    }
+
+    /// An icon button's icon is judged as an image when Rune's node has an image child: 30 pixels
+    /// differ by 8, as anti-aliasing along the icon's edges, a mean of 0.45 over the icon and its
+    /// 3.5 pt margin (23 x 23 pt). Without the image child the same pixels count as chrome, and the
+    /// check fails.
+    #[test]
+    fn an_image_child_is_judged_as_a_glyph() {
+        let edit = |im: &mut Img| mark(im, 16, 16, 30, 8);
+        let v = icon_button_verdict(Some([14.0, 14.0, 16.0, 16.0]), edit);
+        assert_eq!((v["rule"].clone(), v["ok"].clone()), (json!("glyph_chrome_and_text"), json!(true)), "{v}");
+        assert_eq!(v["glyph_px"], json!(23 * 23), "the icon and its margin, inside the button: {v}");
+        assert!(v["glyph_mean_delta"].as_f64().unwrap() < IMAGE_MEAN_BUDGET, "{v}");
+        let v = icon_button_verdict(None, edit);
+        assert_eq!((v["rule"].clone(), v["ok"].clone()), (json!("chrome_and_text"), json!(false)), "without the image child: {v}");
+    }
+
+    /// An image child that covers half the button or more, or reaches past it, is ignored: the
+    /// whole icon button stays under the chrome rule, so the same anti-aliasing fails it.
+    #[test]
+    fn an_implausible_image_child_is_ignored() {
+        let edit = |im: &mut Img| mark(im, 16, 16, 30, 8);
+        for (image, why) in [([10.0, 10.0, 24.0, 24.0], "the whole button"), ([10.0, 10.0, 17.0, 17.0], "half of it"),
+                             ([20.0, 20.0, 16.0, 16.0], "past its edge")] {
+            let v = icon_button_verdict(Some(image), edit);
+            assert_eq!((v["rule"].clone(), v["ok"].clone()), (json!("chrome_and_text"), json!(false)), "{why}: {v}");
+        }
+        assert!(plausible_image([14.0, 14.0, 16.0, 16.0], [10.0, 10.0, 24.0, 24.0]), "an icon button's 16 pt icon: 44%");
+    }
+
+    /// A text button has a label child and no image child, so it keeps the chrome and text rules.
+    #[test]
+    fn a_button_with_a_label_takes_no_glyph_rule() {
+        let v = verdict_with("button", Some("button"), |_| {});
+        assert_eq!(v["rule"], json!("chrome_and_text"), "{v}");
+        assert!(v.get("glyph_mean_delta").is_none(), "{v}");
+    }
+
     #[test]
     fn the_glyph_size_comes_from_jewels_metrics() {
         let g = Glyphs::from_dump(&json!({"values": {"checkbox.metrics.checkboxSize.width": 24.0, "radioButton.metrics.radioButtonSize.width": 20.0}}));
@@ -676,7 +759,7 @@ mod text_ink_tests {
         let mut heat = vec![0u8; 120 * 44 * 3];
         let n = Node { key: "b".into(), role: "button".into(), name: "b".into(), disabled: true, b: [10.0, 10.0, 100.0, 24.0] };
         let labels = [("b".to_string(), [20.0, 14.0, 80.0, 16.0])];
-        judge_control(&n, None, &labels, &Glyphs::default(), jewel, rune, 1.0, "normal", &mut ledger, &mut heat)
+        judge_control(&n, RuneFacts::default(), &labels, &Glyphs::default(), jewel, rune, 1.0, "normal", &mut ledger, &mut heat)
     }
 
     #[test]
@@ -828,7 +911,7 @@ mod fixture_list_tests {
         let allowances = allowed::parse(&json!({"version": 1, "entries": []}).to_string()).unwrap();
         let mut ledger = Ledger::new(&allowances.entries);
         let mut heat = vec![0u8; 40 * 40 * 3];
-        judge_control(&node(role), None, &[], &Glyphs::default(), &a, &b, 1.0, "normal", &mut ledger, &mut heat)
+        judge_control(&node(role), RuneFacts::default(), &[], &Glyphs::default(), &a, &b, 1.0, "normal", &mut ledger, &mut heat)
     }
 
     #[test]

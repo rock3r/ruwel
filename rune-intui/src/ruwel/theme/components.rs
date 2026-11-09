@@ -333,7 +333,50 @@ impl IconButtonMetrics {
     }
 }
 
+impl IconButtonStyle {
+    /// `IconButtonStyle.light()` in `IntUiIconButtonStyling.kt`.
+    pub fn light(p: &Palette) -> IconButtonStyle {
+        IconButtonStyle { colors: IconButtonColors::light(p), metrics: IconButtonMetrics::defaults() }
+    }
+    /// `IconButtonStyle.dark()` in `IntUiIconButtonStyling.kt`.
+    pub fn dark(p: &Palette) -> IconButtonStyle {
+        IconButtonStyle { colors: IconButtonColors::dark(p), metrics: IconButtonMetrics::defaults() }
+    }
+}
+
 impl IconButtonColors {
+    /// `IconButtonColors.light()`: hover and focus in gray 12, press and selection in gray 11, the
+    /// activated selection in blue 4 with a white foreground. At rest and disabled, no fill or border.
+    pub fn light(p: &Palette) -> IconButtonColors {
+        IconButtonColors::filled(p.gray(14), p.gray(12), p.gray(11), p.blue(4))
+    }
+    /// `IconButtonColors.dark()`: as `light`, with gray 3, gray 5 and blue 6.
+    pub fn dark(p: &Palette) -> IconButtonColors {
+        IconButtonColors::filled(p.gray(14), p.gray(3), p.gray(5), p.blue(6))
+    }
+    /// The Int UI factories' shape: each border has the colour of its background.
+    fn filled(foreground_selected_activated: Color, hovered: Color, pressed: Color, selected_activated: Color) -> IconButtonColors {
+        IconButtonColors {
+            foreground_selected_activated: Some(foreground_selected_activated),
+            background: None, background_disabled: None, background_selected: Some(pressed),
+            background_selected_activated: Some(selected_activated), background_focused: Some(hovered),
+            background_pressed: Some(pressed), background_hovered: Some(hovered),
+            border: None, border_disabled: None, border_selected: Some(pressed),
+            border_selected_activated: Some(selected_activated), border_focused: Some(hovered),
+            border_pressed: Some(pressed), border_hovered: Some(hovered),
+        }
+    }
+    /// `IconButtonColors.backgroundFor`: disabled, pressed, hovered, focused, then at rest. `None`
+    /// draws no fill.
+    pub fn background_for(&self, s: ComponentState) -> Option<Color> {
+        s.choose(self.background, self.background_disabled, self.background_focused, self.background_pressed,
+            self.background_hovered, self.background)
+    }
+    /// `IconButtonColors.borderFor`: disabled, focused, pressed, hovered, then at rest. `None` draws
+    /// no border.
+    pub fn border_for(&self, s: ComponentState) -> Option<Color> {
+        s.choose_border(self.border, self.border_disabled, self.border_focused, self.border_pressed, self.border_hovered)
+    }
     /// Every colour unspecified except the selected-and-activated foreground.
     pub fn transparent(foreground_selected_activated: Option<Color>) -> IconButtonColors {
         IconButtonColors {

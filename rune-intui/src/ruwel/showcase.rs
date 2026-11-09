@@ -6,8 +6,9 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use super::{BASELINE_SHIM, ButtonKind, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, checkbox, interactive, link,
+use super::{BASELINE_SHIM, ButtonKind, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, icon_button, checkbox, interactive, link,
             memo_pure, radio, text_field, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
+use super::icons::AllIconsKeys;
 use rune::{App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
 pub mod icons;
@@ -78,6 +79,11 @@ fn demo(s: &App, t: &Theme, scale: f32) -> El {
                 .child(button(s, t, "slim_ok", "OK", ButtonKind::SlimDefault, true, |s| s.clicks += 1))
                 .child(button(s, t, "slim_cancel", "Cancel", ButtonKind::SlimOutlined, true, |s| s.clicks += 1))
                 .child(caption(t, "Slim buttons (DefaultSlimButton, OutlinedSlimButton)".into())))
+            .child(row().gap(8.0).center_y()
+                .child(icon_button(s, t, icons, scale, "ib_settings", "Settings", AllIconsKeys::General::Settings, true, |s| s.clicks += 1))
+                .child(icon_button(s, t, icons, scale, "ib_refresh", "Refresh", AllIconsKeys::Actions::Refresh, true, |s| s.clicks += 1))
+                .child(icon_button(s, t, icons, scale, "ib_run_off", "Run", AllIconsKeys::Actions::Execute, false, |_| {}))
+                .child(caption(t, "Icon buttons (IconButton), the last one disabled".into())))
             .child(caption(t, times("Clicked", s.clicks)))
             // Jewel's buttons look the same in an inactive window: only the title bar changes.
             .child(caption(t, if s.ix.window_active { "Window active".into() }

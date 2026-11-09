@@ -184,6 +184,10 @@ type Key = (String, bool, bool, u32, u32, Option<SvgPatcher>, Option<IconHints>,
 type SizeKey = (String, bool, u32);
 /// A painted raster: path, theme, size in device pixels, display scale bits, tint, alpha bits and stroke.
 type PaintKey = (String, bool, u32, u32, Option<Tint>, u32, Option<[u8; 4]>);
+/// A raster with the disabled appearance: path, the theme's icon hints (which may read another file
+/// and recolour it), size in device pixels, display scale bits and the theme's
+/// `DisabledAppearanceValues` (brightness, contrast, alpha).
+type DisabledKey = (String, IconHints, u32, u32, [i32; 3]);
 
 /// Rasterizes icons through Rune's image cache. Each request (path, theme, size, scale, whether a
 /// size variant was asked for, and the patcher) is resolved and rasterized once, then reused; a
@@ -199,6 +203,8 @@ pub struct Icons {
     /// Painted rasters: path, theme, size in device pixels, display scale bits (which picks the
     /// file, such as `@2x`), tint, alpha bits and stroke.
     painted: RefCell<HashMap<PaintKey, Option<Image>>>,
+    /// Icons drawn with Jewel's disabled appearance.
+    disabled: RefCell<HashMap<DisabledKey, Option<Image>>>,
     /// Icons with shape layers, painted whole on the CPU: the laid-out icon (as text), theme and
     /// display scale bits.
     composited: RefCell<HashMap<(String, bool, u32), Option<Image>>>,
@@ -262,7 +268,8 @@ impl Icons {
         let resolver = deferred::Resolver { done: Arc::default(), waker: waker.clone(), in_place: cfg!(target_arch = "wasm32") };
         Icons {
             cache: ImageCache::new(waker.clone()), sources, loaders: Vec::new(), loaded: RefCell::new(HashMap::new()),
-            sizes: RefCell::new(HashMap::new()), painted: RefCell::new(HashMap::new()), composited: RefCell::new(HashMap::new()),
+            sizes: RefCell::new(HashMap::new()), painted: RefCell::new(HashMap::new()), disabled: RefCell::new(HashMap::new()),
+            composited: RefCell::new(HashMap::new()),
             blocking: false, clock: std::cell::Cell::new(0.0), due: std::cell::Cell::new(None),
             animations: RefCell::new(HashMap::new()), resolver, pending: RefCell::new(Vec::new()), waker,
         }
@@ -476,12 +483,33 @@ impl Icons {
         match image { Some(i) => el().size(size, size).pixels(i.pixels()), None => el().size(size, size) }
     }
 
+    /// [`Icons::icon_themed`] as Jewel draws a disabled control's content: rasterized on the CPU,
+    /// then grayed by `Modifier.disabledAppearance` with the theme's brightness, contrast and alpha
+    /// (`paint::disabled_appearance`).
+    pub fn icon_disabled(&self, path: &str, hints: &IconHints, size: f32, scale: f32, values: [i32; 3]) -> El {
+        let px = (size * scale).ceil().clamp(1.0, 1024.0) as u32;
+        let key = (path.to_string(), hints.clone(), px, scale.to_bits(), values);
+        let image = self.disabled.borrow_mut().entry(key).or_insert_with(|| {
+            let r = self.source(path, hints.is_dark(), size, scale, false, None, Some(hints), None)?;
+            let (w, h, mut rgba) = self.decode(&r, px)?;
+            paint::disabled_appearance(&mut rgba, values[0], values[1], values[2]);
+            Some(self.cache.rgba(w, h, rgba))
+        }).clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let (true, Some(i)) = (self.blocking, &image) { let _ = i.wait(); }
+        match image { Some(i) => el().size(size, size).pixels(i.pixels()), None => el().size(size, size) }
+    }
+
     /// An icon as a theme draws it: `hints` (from the theme's icon data) may read another file
     /// for `path` and recolour it with the theme's palette. The cache keeps one rasterization per
     /// set of hints, so switching the theme patches an icon again.
     pub fn icon_themed(&self, path: &str, hints: &IconHints, size: f32, scale: f32) -> El {
         self.draw_with(path, hints.is_dark(), size, scale, false, None, Some(hints), None)
     }
+
+    /// How many disabled rasters the cache holds.
+    #[cfg(test)]
+    pub(crate) fn disabled_rasters(&self) -> usize { self.disabled.borrow().len() }
 
     /// The cached rasters: each request's path, scale and pixel size, once decoded.
     #[cfg(test)]
@@ -536,6 +564,20 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn c(path: &str, dark: bool, scale: f32, sized: Option<(u32, u32)>) -> Vec<String> { candidates(path, dark, scale, sized) }
+
+    /// Two light themes with different icon hints get a disabled raster each: the hints may read
+    /// another file or recolour it, so they are part of the cache key, as they are for enabled icons.
+    #[test]
+    fn a_disabled_icon_is_cached_per_set_of_hints() {
+        let icons = Icons::new(Arc::new(|| {})).blocking();
+        let plain = IconHints::new(false, &ThemeIconData { overrides: &[], color_palette: &[] }, &crate::ruwel::theme::palette::LIGHT);
+        let int_ui = IconHints::int_ui(false);
+        assert_ne!(plain, int_ui);
+        for hints in [&plain, &int_ui, &plain] {
+            let _ = icons.icon_disabled("expui/general/settings.svg", hints, 16.0, 2.0, [33, -35, 100]);
+        }
+        assert_eq!(icons.disabled_rasters(), 2, "one raster per set of hints, reused for the same hints");
+    }
 
     #[test]
     fn light_prefers_the_plain_file_at_1x_and_at_2x_the_retina_file() {

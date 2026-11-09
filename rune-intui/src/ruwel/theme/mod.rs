@@ -71,6 +71,9 @@ pub struct Theme {
     pub console_text_style: TextStyle,
     pub typography: Typography,
     pub button: ButtonStyles,
+    /// `JewelTheme.iconButtonStyle`: the standalone `IconButton`'s style. The title bar and the
+    /// text field keep icon button styles of their own.
+    pub icon_button: IconButtonStyle,
     pub checkbox: CheckboxStyle,
     pub radio_button: RadioButtonStyle,
     pub link: LinkStyle,
@@ -94,6 +97,7 @@ impl Tokens for Theme {
         self.console_text_style.visit(&k("console_text_style"), out);
         self.typography.visit(&k("typography"), out);
         self.button.visit(&k("button"), out);
+        self.icon_button.visit(&k("icon_button"), out);
         self.checkbox.visit(&k("checkbox"), out);
         self.radio_button.visit(&k("radio_button"), out);
         self.link.visit(&k("link"), out);
@@ -118,6 +122,7 @@ impl Theme {
             default_text_style: DEFAULT_TEXT_STYLE, editor_text_style: EDITOR_TEXT_STYLE, console_text_style: EDITOR_TEXT_STYLE,
             typography: Typography::defaults(),
             button: ButtonStyles::light(p),
+            icon_button: IconButtonStyle::light(p),
             checkbox: CheckboxStyle::light(p),
             radio_button: RadioButtonStyle::light(p),
             link: LinkStyle::light(p),
@@ -149,6 +154,7 @@ impl Theme {
             default_text_style: DEFAULT_TEXT_STYLE, editor_text_style: EDITOR_TEXT_STYLE, console_text_style: EDITOR_TEXT_STYLE,
             typography: Typography::defaults(),
             button: ButtonStyles::dark(p),
+            icon_button: IconButtonStyle::dark(p),
             checkbox: CheckboxStyle::dark(p),
             radio_button: RadioButtonStyle::dark(p),
             link: LinkStyle::dark(p),

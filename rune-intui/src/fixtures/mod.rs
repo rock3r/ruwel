@@ -59,6 +59,7 @@ registry! {
     buttons,
     icons,
     checkboxes,
+    icon_buttons,
     radios,
     slim_buttons,
     title_bar,

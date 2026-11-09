@@ -1,0 +1,13 @@
+{
+  "name": "click_and_keyboard",
+  "doc": "Pointer and keyboard activation of the icon buttons. A disabled icon button ignores clicks, and Tab skips it. Each runner records an observation after every step.",
+  "steps": [
+    {"op": "click", "key": "ib_settings"},
+    {"op": "click", "key": "ib_disabled"},
+    {"op": "click", "key": "ib_refresh"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Space"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Enter"}
+  ]
+}

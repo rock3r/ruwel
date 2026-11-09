@@ -92,9 +92,52 @@ pub fn paint(rgba: &mut [u8], tint: Option<Tint>, alpha: f32) {
     }
 }
 
+/// Jewel's `Modifier.disabledAppearance` (`DisabledAppearance.kt`): the gray filter for a disabled
+/// control's content, applied to straight-alpha sRGB RGBA8 pixels. It ports the runtime shader
+/// Jewel gives Skia, with its uniforms as Jewel computes them from the theme's
+/// `DisabledAppearanceValues`: brightness b^3 / 10000, contrast c / 100 and alpha a / 100.
+pub fn disabled_appearance(rgba: &mut [u8], brightness: i32, contrast: i32, alpha: i32) {
+    let b = ((brightness as f64).powi(3) / 10000.0) as f32;
+    let c = contrast as f32 / 100.0;
+    let alpha_scale = alpha as f32 / 100.0;
+    for p in rgba.as_chunks_mut::<4>().0 {
+        let [r, g, bl, a] = p.map(|v| v as f32 / 255.0);
+        let mut gray = r * 0.30 + g * 0.59 + bl * 0.11;
+        gray = if b >= 0.0 { (gray + b) / (1.0 + b) } else { gray / (1.0 - b) };
+        gray = if c >= 0.0 {
+            if gray >= 0.5 { gray + (1.0 - gray) * c } else { gray - gray * c }
+        } else {
+            0.5 + (gray - 0.5) * (c + 1.0)
+        };
+        let gray = (gray.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        let a = ((a * alpha_scale).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        *p = if a == 0 { [0; 4] } else { [gray, gray, gray, a] };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn disabled(pixel: [u8; 4], values: (i32, i32, i32)) -> [u8; 4] {
+        let mut p = pixel.to_vec();
+        disabled_appearance(&mut p, values.0, values.1, values.2);
+        [p[0], p[1], p[2], p[3]]
+    }
+
+    /// Worked through Jewel's shader by hand. Light (33, -35, 100): brightness 3.5937 and contrast
+    /// -0.35, so black becomes 0.5 + (0.7823 - 0.5) * 0.65 = 0.6835, gray 174, and white 0.825,
+    /// gray 210. Dark (-70, -70, 100): brightness -34.3, so white becomes 0.5 + (0.0283 - 0.5) * 0.3
+    /// = 0.3585, gray 91. Alpha is kept, and a transparent pixel stays transparent.
+    #[test]
+    fn disabled_appearance_follows_jewels_shader() {
+        let light = (33, -35, 100);
+        assert_eq!(disabled([0, 0, 0, 255], light), [174, 174, 174, 255]);
+        assert_eq!(disabled([255, 255, 255, 128], light), [210, 210, 210, 128]);
+        assert_eq!(disabled([255, 255, 255, 255], (-70, -70, 100)), [91, 91, 91, 255]);
+        assert_eq!(disabled([10, 20, 30, 0], light), [0, 0, 0, 0]);
+        assert_eq!(disabled([0, 0, 0, 200], (0, 0, 50)), [0, 0, 0, 100]);
+    }
 
     fn one(pixel: [u8; 4], tint: Option<Tint>, alpha: f32) -> [u8; 4] {
         let mut p = pixel.to_vec();
