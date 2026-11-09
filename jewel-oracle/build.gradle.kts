@@ -42,6 +42,9 @@ tasks.test {
     useJUnitPlatform { excludeTags("on-screen") }
     systemProperty("java.awt.headless", "true")
     systemProperty("oracle.repoRoot", rootDir.parentFile.path)
+    // Tests read the scenario files, so a changed scenario must rerun them instead of reusing
+    // an up-to-date result.
+    inputs.dir(rootDir.parentFile.resolve("scenarios")).withPropertyName("scenarios").withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 // Tasks that take the OS focus from the person using the desktop (issue #97) run only with

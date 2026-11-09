@@ -142,34 +142,56 @@ class StateCheckTest {
                 }
                 var pointer: Pair<Int, Int>? = null
                 var held = false
+                // Keys from key_down steps, for their repeat timing and for the held state the
+                // on-screen oracle passes (pointer held || a key held).
+                val keyTiming = oracle.HeldKeys()
+                val keysDown = mutableSetOf<String>()
+                fun scenarioKey(step: JsonObject) = when (val n = step["name"]!!.jsonPrimitive.content) {
+                    "Tab" -> androidx.compose.ui.input.key.Key.Tab
+                    "Space" -> androidx.compose.ui.input.key.Key.Spacebar
+                    "Enter" -> androidx.compose.ui.input.key.Key.Enter
+                    else -> error("key $n")
+                }
                 for ((i, step) in steps.withIndex()) {
                     val op = step["op"]!!.jsonPrimitive.content
-                    if (op == "window") {
+                    when (op) {
                         // The pointer stays where it was, as on screen.
-                        windowFocused = windowActive(step)
-                    } else if (op != "key") {
-                        pointer = step["key"]?.jsonPrimitive?.content?.let { controls.getValue(it).centre }
-                            ?: step["at"]!!.jsonArray.let { it[0].jsonPrimitive.int to it[1].jsonPrimitive.int }
-                        val p = Offset(pointer.first * SCALE, pointer.second * SCALE)
-                        onRoot().performMouseInput {
-                            moveTo(p)
-                            when (op) { "down" -> press(); "up" -> release(); "click" -> { press(); release() } }
+                        "window" -> windowFocused = windowActive(step)
+                        "move", "down", "up", "click" -> {
+                            pointer = step["key"]?.jsonPrimitive?.content?.let { controls.getValue(it).centre }
+                                ?: step["at"]!!.jsonArray.let { it[0].jsonPrimitive.int to it[1].jsonPrimitive.int }
+                            val p = Offset(pointer.first * SCALE, pointer.second * SCALE)
+                            onRoot().performMouseInput {
+                                moveTo(p)
+                                when (op) { "down" -> press(); "up" -> release(); "click" -> { press(); release() } }
+                            }
+                            held = when (op) { "down" -> true; "up", "click" -> false; else -> held }
                         }
-                        held = when (op) { "down" -> true; "up", "click" -> false; else -> held }
-                    } else {
-                        val key = when (step["name"]!!.jsonPrimitive.content) {
-                            "Tab" -> androidx.compose.ui.input.key.Key.Tab
-                            "Space" -> androidx.compose.ui.input.key.Key.Spacebar
-                            else -> androidx.compose.ui.input.key.Key.Enter
+                        "key" -> { val key = scenarioKey(step); onRoot().performKeyInput { pressKey(key) } }
+                        "key_down" -> {
+                            val key = scenarioKey(step)
+                            onRoot().performKeyInput { keyDown(key) }
+                            keyTiming.down(step["name"]!!.jsonPrimitive.content, mainClock.currentTime)
+                            keysDown += step["name"]!!.jsonPrimitive.content
                         }
-                        onRoot().performKeyInput { pressKey(key) }
+                        "key_repeat" -> {
+                            val by = keyTiming.repeat(step["name"]!!.jsonPrimitive.content, step["count"]!!.jsonPrimitive.int, mainClock.currentTime)
+                            onRoot().performKeyInput { advanceEventTime(by) }
+                        }
+                        "key_up" -> {
+                            val key = scenarioKey(step)
+                            onRoot().performKeyInput { keyUp(key) }
+                            keyTiming.up(step["name"]!!.jsonPrimitive.content)
+                            keysDown -= step["name"]!!.jsonPrimitive.content
+                        }
+                        else -> error("unknown op $op")
                     }
-                    mainClock.advanceTimeBy(500)
+                    mainClock.advanceTimeBy(keyTiming.pause(500))
                     waitForIdle()
                     // The headless oracle's own focus observation, as the on-screen oracle reads it.
                     val focus = if (index < scenarios.size) onAllNodes(isFocused()).fetchSemanticsNodes()
                         .firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.TestTag) } else sceneFocus
-                    val expected = expectedState(op, pointer, held, controls, controls.keys, true, focus)
+                    val expected = expectedState(op, pointer, held || keysDown.isNotEmpty(), controls, controls.keys, true, focus)
                     assertEquals(emptyList(), stateMismatches(expected, fixture.states.snapshot()), "run $index step ${i + 1}: $step")
                 }
                 // The done condition of issue #23: a step that means to hover ok, while the pointer
