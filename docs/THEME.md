@@ -137,9 +137,12 @@ Two constants adapt Jewel's text to Rune. Both come from one Rune limitation: Ru
 the leading of a line box (anomalyco/rune#107). Both are recorded under `shims` in
 `parity/allowed_differences.json`.
 
-- `LINE_TRIM_SHIM` (1 pt): Compose trims the leading above the first line and below the last line,
-  so one line of Inter 13 sp with a 17 sp line height takes 16 dp. `TextStyle::to_rune()` gives
-  Rune a line box 1 pt smaller than the theme's line height.
-- `BASELINE_SHIM` (0.5 pt): in that 16 pt box, Compose places the baseline 0.5 pt lower than Rune.
+- `LINE_TRIM_SHIM` (1.5 pt): Compose trims the leading above the first line and below the last
+  line. So one line of Inter 13 sp with a 17 sp line height takes its ascent and descent, 15.73 dp,
+  rounded to whole device pixels: 16 dp at 1x and 15.5 dp at 2x. `TextStyle::to_rune()` gives Rune
+  a line box 1.5 pt smaller than the theme's line height. Rune rounds a line box up to whole device
+  pixels, so a 15.5 pt box comes out at Compose's height at every common scale.
+- `BASELINE_SHIM` (0 pt): with the line box right, Compose and Rune place the baseline at the same
+  height. It was 0.5 pt while the line box was 0.5 pt too tall at 2x, and only made up for that.
 
 The token keeps Jewel's value (17 sp), so the comparison stays exact.

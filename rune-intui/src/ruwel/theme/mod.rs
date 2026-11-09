@@ -203,10 +203,12 @@ impl Default for Theme {
     fn default() -> Theme { Theme::light() }
 }
 
-/// Compose places Inter's baseline 0.5 pt lower than Rune in the same 16 pt line box
-/// (LineHeightStyle vs Rune's centring). Measured by the parity tool; the real fix is a
-/// leading-distribution option on Rune's TextStyle (anomalyco/rune#107).
-pub const BASELINE_SHIM: f32 = 0.5;
+/// How much lower Compose places Inter's baseline than Rune in the same line box: none. It was
+/// 0.5 pt while `LINE_TRIM_SHIM` gave Rune a line box 0.5 pt taller than Jewel's at 2x, and only made
+/// up for that; with the line box right, the baselines meet. Kept at 0 so it can come back if another
+/// text style needs it; the real fix is a leading-distribution option on Rune's TextStyle
+/// (anomalyco/rune#107).
+pub const BASELINE_SHIM: f32 = 0.0;
 
 #[cfg(test)]
 mod generation_tests {

@@ -60,10 +60,13 @@ tokens! {
 
 /// Compose trims the leading above the first line and below the last one (its default
 /// `LineHeightStyle` uses `Trim.Both`). So a single line of Inter 13 sp with a 17 sp line height
-/// takes 16 dp in Jewel. Rune cannot trim a line box, so Ruwel gives Rune a line box this much
-/// smaller than the theme's line height. Measured on Inter 13 by the parity harness; the fix is a
-/// leading-distribution option on Rune's `TextStyle` (anomalyco/rune#107).
-pub const LINE_TRIM_SHIM: f32 = 1.0;
+/// takes Inter's ascent and descent, 13 x (1984 + 494) / 2048 = 15.73 dp, rounded to whole device
+/// pixels: 16 px at 1x, 31 px (15.5 dp) at 2x. Rune cannot trim a line box, so Ruwel gives Rune a
+/// line box this much smaller than the theme's line height. Rune rounds a line box up to whole
+/// device pixels, and a 15.5 pt box rounded up gives Compose's rounded 15.73 at every common scale
+/// (`line_trim_matches_compose_at_every_common_scale`). Measured on Inter 13 by the parity harness;
+/// the fix is a leading-distribution option on Rune's `TextStyle` (anomalyco/rune#107).
+pub const LINE_TRIM_SHIM: f32 = 1.5;
 
 impl TextStyle {
     /// The Rune text style that draws this style the way Jewel draws a single line of it.
@@ -148,4 +151,24 @@ impl DisabledAppearanceValues {
     pub fn light() -> DisabledAppearanceValues { DisabledAppearanceValues { brightness: 33, contrast: -35, alpha: 100 } }
     /// `DisabledAppearanceValues.dark()`.
     pub fn dark() -> DisabledAppearanceValues { DisabledAppearanceValues { brightness: -70, contrast: -70, alpha: 100 } }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Compose's single line of Inter 13 sp: its ascent and descent, trimmed of leading, rounded to
+    /// device pixels. Rune's line box of the theme's 17 minus the shim, rounded up to device pixels,
+    /// gives the same height at every common display scale. A 1 pt shim (16 pt) was right at 1x but
+    /// half a pixel too tall at 2x, where a chip, whose height comes from its label, showed it.
+    #[test]
+    fn line_trim_matches_compose_at_every_common_scale() {
+        let compose_line = 13.0_f64 * (1984.0 + 494.0) / 2048.0;
+        let rune_line = (17.0 - LINE_TRIM_SHIM) as f64;
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0] {
+            let compose = (compose_line * scale).round();
+            let rune = (rune_line * scale - 1e-9).ceil();
+            assert_eq!(rune, compose, "{scale}x: Rune draws {rune} px, Compose {compose} px");
+        }
+    }
 }
