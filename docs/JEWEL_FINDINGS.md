@@ -31,6 +31,38 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### A radio button without a label takes no input and drops its modifier
+
+- **Status:** open. The current source still has it, at commit 0e0fac0.
+- **Found:** 2026-11-09, while working on #105
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** `platform/jewel/ui/src/main/kotlin/org/jetbrains/jewel/ui/component/RadioButton.kt`, `RadioButtonImpl`, the branch where `content` is null
+- **Certainty:** read in source and in the 0.42.0 bytecode, and measured (the oracle's tree)
+
+**What happens.** `RadioButton`, the radio button without a label, draws its glyph but ignores the
+`modifier` it is given and never applies `selectable`. `RadioButtonImpl` builds one modifier from the
+caller's `modifier`, `selectable(...)` and the merged semantics, but uses it only in the `Row` of the
+labelled branch. The branch without content draws only `Box(radioButtonBoxModifier)`, which holds the
+size. So the radio button cannot be clicked, takes no focus and no keys, has no role or state for
+accessibility tools, and a `testTag` on it never reaches the semantics tree.
+
+**What should happen.** The branch without content should use the same modifier as the labelled
+branch, as `Checkbox` without a label does, so the radio button can be selected with the pointer
+and the keyboard.
+
+**How we found it.** In the `radios` fixture, a forced press on a `RadioButton` tagged `r_bare_a`
+failed with "could not find any node that satisfies: (TestTag = 'r_bare_a')", although the glyph was
+drawn. The oracle's tree has no node for it, and Tab skips it.
+
+**Minimal repro.** `RadioButton(false, { println("selected") }, Modifier.testTag("r"))` in a Jewel
+window: clicking it prints nothing, Tab never focuses it, and `onNodeWithTag("r")` finds no node.
+
+**Effect on Ruwel.** Ruwel's `bare_radio` works as the labelled radio button does: the pointer and
+Space or Enter select it, and it takes focus. The `radios` fixture wraps each Jewel `RadioButton`
+in a tagged `Box`, so the parity run still compares its bounds and pixels. Its missing role and
+name, and the Tab order that skips it in Jewel, are recorded in `parity/allowed_differences.json`,
+owned by #105.
+
 ### macOS full screen: the in-bar window buttons keep the old colour after a theme switch
 
 - **Status:** open, not reported upstream yet

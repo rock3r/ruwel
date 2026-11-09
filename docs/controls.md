@@ -2,11 +2,12 @@
 
 This guide covers Ruwel's buttons and selection controls (epic #5): what each one draws, which
 Jewel component it matches, and how the pointer and the keyboard activate it. Each control matches
-Jewel's Int UI as Jewel 0.42.0-263.7307.200 draws it. The `buttons` and `checkboxes` parity
-fixtures check the controls on this page against Jewel.
+Jewel's Int UI as Jewel 0.42.0-263.7307.200 draws it, except for one radio button that Ruwel
+makes work on purpose. The `buttons`, `checkboxes` and `radios` parity fixtures check the controls
+on this page against Jewel.
 
-Buttons and checkboxes take the keyboard the same way, so both use the same code, in
-`rune-intui/src/ruwel/activation.rs`.
+Buttons, checkboxes and radio buttons take the keyboard the same way, so all three use the same
+code, in `rune-intui/src/ruwel/activation.rs`.
 
 ## Buttons
 
@@ -132,3 +133,76 @@ checkbox without a label:
 | Light | Dark |
 | --- | --- |
 | ![The showcase's Checkboxes page, light theme](img/checkboxes-light.png) | ![The showcase's Checkboxes page, dark theme](img/checkboxes-dark.png) |
+
+## Radio buttons
+
+Ruwel has two radio button functions, one for each of Jewel's:
+
+| Ruwel | Jewel | What it draws |
+| --- | --- | --- |
+| `radio` | `RadioButtonRow` | The circle, then its label. |
+| `bare_radio` | `RadioButton` | The circle alone. |
+
+```rust
+radio(s, t, icons, scale, "small", "Small", s.size == Size::Small, true, |s| s.size = Size::Small)
+```
+
+A radio button does not keep its own state. When it is activated, it calls your function, and your
+app decides which option of the group is selected, as in Jewel. A radio button without a label
+still takes a `label`. Ruwel uses it only as the accessibility name, so pass a short description of
+the option.
+
+The circle is one of the IntelliJ Platform's `radio*.svg` icons. Ruwel picks the file as it does for
+a checkbox, with two suffixes: `Selected` when the radio button is selected, then `Disabled`,
+`Focused`, `Pressed` or `Hovered`.
+
+### How a radio button is activated
+
+A radio button follows Compose's `selectable`, which Jewel uses:
+
+A press of the pointer inside the radio button shows it pressed, and the release selects it if the
+pointer is still inside. A release outside the radio button does nothing.
+
+When Space or Enter goes down, the focused radio button shows the press. While the key stays down,
+its repeats change nothing. When the key comes up, the radio button is selected, once.
+
+Sometimes focus moves to another control while the key is still down, for example when the person
+presses Tab. The radio button then stops showing the press right away, and nothing is selected when
+the key comes up.
+
+A disabled radio button takes no input from the pointer or the keyboard.
+
+### Where Ruwel differs from Jewel
+
+Jewel's `RadioButton`, the radio button without a label, takes no input at all. It draws the circle,
+but it never uses the `modifier` it is given, so it cannot be clicked, never takes focus and ignores
+the keyboard. Accessibility tools do not see it as a radio button. This is a bug in Jewel, described
+in `docs/JEWEL_FINDINGS.md`.
+
+Ruwel's `bare_radio` works the way `radio` does instead: the pointer, Space and Enter select it, and
+Tab reaches it. A radio button that nobody can select would be of no use, so Ruwel does not copy
+the bug.
+
+### How radio buttons are tested
+
+The `radios` parity fixture shows every kind of radio button twice, once in a light block and once
+in a dark one. Each block has a group of two labelled radio buttons, a disabled one of each state,
+and a group of two radio buttons without a label.
+
+The parity run compares their trees and their pixels with Jewel's, at rest and forced into their
+hovered and pressed states. Jewel's radio buttons without a label have no node in its tree, so the
+fixture puts a tagged box around each of them. The parity run then compares their bounds and pixels.
+It records their missing role and name in `parity/allowed_differences.json`, along with the Tab
+order, since Tab skips them in Jewel.
+
+Three scenarios drive the labelled radio buttons. In `click_and_keyboard`, a person clicks them,
+presses Tab and taps Space. In `press_and_hover`, the pointer hovers over a radio button in each block, then presses and releases it. In
+`held_keys`, Space and Enter are held with repeats, and Space is held while Tab moves focus on.
+After every step, the parity run compares which option is selected and the focus with Jewel's.
+
+The unit tests in `rune-intui/src/ruwel/checkbox.rs` run the keyboard rules on Rune's virtual clock.
+A test in `rune-intui/src/fixtures/radios.rs` checks that a radio button without a label takes a
+click, Tab and Space, which the parity run cannot check against Jewel.
+
+The showcase's Radio buttons page has a group of three, a disabled one and a group of two without a
+label.

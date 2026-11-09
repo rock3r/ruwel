@@ -1,7 +1,8 @@
 //! Checkbox and RadioButton (Jewel's `Checkbox.kt` and `RadioButton.kt`, styled by `theme.checkbox`
 //! and `theme.radio_button`). `checkbox` is Jewel's `CheckboxRow`, `bare_checkbox` its `Checkbox`
 //! without a label, and `tri_state_checkbox` and `bare_tri_state_checkbox` its `TriStateCheckboxRow`
-//! and `TriStateCheckbox`, whose state can also be indeterminate. The box and the circle are the IntelliJ Platform's `checkBox*.svg` and
+//! and `TriStateCheckbox`, whose state can also be indeterminate. `radio` is Jewel's
+//! `RadioButtonRow` and `bare_radio` its `RadioButton` without a label. The box and the circle are the IntelliJ Platform's `checkBox*.svg` and
 //! `radio*.svg` icons, drawn through the theme's icon data as Jewel draws them: the theme's path
 //! overrides send the old `laf/icons` paths to the new UI's files, and the light theme recolours
 //! them with its palette (see `icons::theme_data`).
@@ -130,22 +131,46 @@ pub fn bare_tri_state_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale:
     checkbox_impl(s, t, icons, scale, key, label, false, state, enabled, on_click)
 }
 
-/// A Jewel radio button: the `radio*.svg` icon in its cell, then the label.
+/// A Jewel radio button (`RadioButtonRow`): the `radio*.svg` icon in its cell, then the label.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn radio<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
                        selected: bool, enabled: bool, on_select: fn(&mut S)) -> El {
+    radio_impl(s, t, icons, scale, key, label, true, selected, enabled, on_select)
+}
+
+/// A Jewel radio button without a label (`RadioButton`): the icon in its cell. `label` names it
+/// for accessibility only.
+#[allow(clippy::too_many_arguments)]
+#[track_caller]
+pub fn bare_radio<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+                            selected: bool, enabled: bool, on_select: fn(&mut S)) -> El {
+    radio_impl(s, t, icons, scale, key, label, false, selected, enabled, on_select)
+}
+
+#[allow(clippy::too_many_arguments)]
+#[track_caller]
+fn radio_impl<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+                        shows_label: bool, selected: bool, enabled: bool, on_select: fn(&mut S)) -> El {
     let f = s.ix().state(key, enabled).with_selected(selected);
     let (m, cs) = (&t.radio_button.metrics, &t.radio_button.colors);
     let size = m.radio_button_size.width;
     let h = hints(t);
     let path = pick(icons, &h, t.radio_button.icons.radio_button.new_ui_path, &[if selected { "Selected" } else { "" }, stateful_suffix(f)], size, scale);
     let cell = row().size(m.radio_button_size.width, m.radio_button_size.height).child(icons.icon_themed(&path, &h, size, scale));
-    let content = cs.content_for(f).unwrap_or(t.content_color);
     let r = row().key(key).role("radio").label(label).checked(selected).focusable(enabled).disabled(!enabled)
-        .no_focus_ring().gap(m.icon_content_gap).center_y().child(cell).child(label_el(t, label, content));
+        .no_focus_ring().center_y();
+    let r = if shows_label {
+        let content = cs.content_for(f).unwrap_or(t.content_color);
+        r.gap(m.icon_content_gap).child(cell).child(label_el(t, label, content))
+    } else {
+        r.child(cell)
+    };
     let r = interactive::<S>(r, key, enabled);
-    if enabled { r.on_press_tx(move |s: &mut S, tx| { tx.instant(); on_select(s) }) } else { r }
+    if !enabled { return r }
+    let r = r.on_press_tx(move |s: &mut S, tx| { tx.instant(); on_select(s) });
+    // The keyboard, as Compose's `selectable`, which Jewel's radio buttons use.
+    on_activation_keys::<S>(r, key, on_select)
 }
 
 #[cfg(test)]
@@ -294,5 +319,46 @@ mod tests {
         assert_eq!(rt.state.ix.pressed, None, "moving focus on ends the press: nothing shows pressed");
         step(&mut rt, &|rt| { rt.key_up(key("Space")); });
         assert_eq!((rt.state.a, rt.state.b, rt.state.ix.pressed), (a, b, None), "the release ends the press without activating");
+    }
+
+    /// A group of two radio buttons without a label that count their activations.
+    #[derive(Default)]
+    struct Radios { ix: Ix, icons: Option<Icons>, a: u32, b: u32 }
+    impl HasIx for Radios {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+    fn radios(s: &Radios, _: &mut Cx<Radios>) -> El {
+        let t = Theme::light();
+        let i = s.icons.as_ref().unwrap();
+        row().child(bare_radio(s, &t, i, 1.0, "a", "A", s.a > s.b, true, |s| s.a += 1))
+            .child(bare_radio(s, &t, i, 1.0, "b", "B", s.b >= s.a, true, |s| s.b += 1))
+    }
+
+    /// As Jewel's `selectable`: Space or Enter going down shows the press, repeats do nothing, the
+    /// release selects once, and a press whose focus moves on ends without selecting anything.
+    #[test]
+    fn radio_space_and_enter_press_on_the_way_down_and_select_once_on_release() {
+        let state = Radios { icons: Some(Icons::new(Arc::new(|| {})).blocking()), ..Radios::default() };
+        let mut rt = Runtime::new(state, radios, (240.0, 112.0), Env::new(false, 1.0));
+        rt.frame(0.0);
+        let step = |rt: &mut Runtime<Radios>, f: &dyn Fn(&mut Runtime<Radios>)| { f(rt); rt.frame(1.0 / 60.0); };
+        step(&mut rt, &|rt| rt.key(key("Tab")));
+        for name in ["Space", "Enter"] {
+            let before = rt.state.a;
+            step(&mut rt, &|rt| rt.key(key(name)));
+            assert_eq!((rt.state.a, rt.state.ix.pressed), (before, Some("a")), "{name} down presses and does not select");
+            for _ in 0..3 { step(&mut rt, &|rt| rt.repeat_key(key(name))); }
+            assert_eq!(rt.state.a, before, "{name} repeats do nothing");
+            step(&mut rt, &|rt| { rt.key_up(key(name)); });
+            assert_eq!((rt.state.a, rt.state.ix.pressed), (before + 1, None), "{name} release selects once");
+        }
+        let (a, b) = (rt.state.a, rt.state.b);
+        step(&mut rt, &|rt| rt.key(key("Space")));
+        step(&mut rt, &|rt| rt.key(key("Tab")));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.ix.pressed, None, "moving focus on ends the press");
+        step(&mut rt, &|rt| { rt.key_up(key("Space")); });
+        assert_eq!((rt.state.a, rt.state.b, rt.state.ix.pressed), (a, b, None), "the release ends the press without selecting");
     }
 }

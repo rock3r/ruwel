@@ -6,7 +6,7 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use super::{BASELINE_SHIM, ButtonKind, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, button, checkbox, interactive, link,
+use super::{BASELINE_SHIM, ButtonKind, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, checkbox, interactive, link,
             memo_pure, radio, text_field, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
 use rune::{App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
@@ -28,6 +28,8 @@ struct App {
     /// The two options under "Select all", then the checkbox without a label.
     checks: [bool; 3],
     choice: usize,
+    /// The selected radio button of the group without labels.
+    bare_choice: usize,
     link_clicks: u32,
     name: TextEdit,
     locked: TextEdit,
@@ -37,7 +39,7 @@ struct App {
 
 impl Default for App {
     fn default() -> Self {
-        App { ix: Ix::default(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, link_clicks: 0,
+        App { ix: Ix::default(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, link_clicks: 0,
               name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), deferred: icons::slow_icon() }
     }
 }
@@ -93,7 +95,11 @@ fn demo(s: &App, t: &Theme, scale: f32) -> El {
             .child(radio(s, t, icons, scale, "r_small", "Small", s.choice == 0, true, |s| s.choice = 0))
             .child(radio(s, t, icons, scale, "r_medium", "Medium", s.choice == 1, true, |s| s.choice = 1))
             .child(radio(s, t, icons, scale, "r_large", "Large", s.choice == 2, true, |s| s.choice = 2))
-            .child(radio(s, t, icons, scale, "r_off", "Disabled", false, false, |_| {})),
+            .child(radio(s, t, icons, scale, "r_off", "Disabled", false, false, |_| {}))
+            .child(row().gap(8.0).center_y()
+                .child(bare_radio(s, t, icons, scale, "r_bare_left", "Align left", s.bare_choice == 0, true, |s| s.bare_choice = 0))
+                .child(bare_radio(s, t, icons, scale, "r_bare_right", "Align right", s.bare_choice == 1, true, |s| s.bare_choice = 1))
+                .child(caption(t, "Radio buttons without a label (RadioButton)".into()))),
         3 => body
             .child(row().gap(2.0).center_y()
                 .child(link(s, t, "lnk_docs", "Open the documentation", true, |s| s.link_clicks += 1))

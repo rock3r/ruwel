@@ -1,4 +1,4 @@
-// Radios: Jewel's RadioButtonRow (Int UI standalone), a light block and a dark block.
+// Radios: Jewel's RadioButtonRow and RadioButton (Int UI standalone), a light block and a dark block.
 // Rune side: rune-intui/src/fixtures/radios.rs. Scenarios: scenarios/radios/.
 package fixtures
 
@@ -16,11 +16,12 @@ import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.put
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
+import org.jetbrains.jewel.ui.component.RadioButton
 import org.jetbrains.jewel.ui.component.RadioButtonRow
 
 object RadiosFixture : Fixture {
     override val name = "radios"
-    override val height = 264
+    override val height = 320
 
     override val scenes = listOf(
         Scene("normal"),
@@ -37,19 +38,29 @@ object RadiosFixture : Fixture {
     override val states = ControlStates()
 
     // Each block's two enabled radios form a group: "b" starts selected. The disabled ones stay as they are.
+    // The two radios without a label form a second group, where "b" also starts selected. Jewel's
+    // RadioButton without a label drops its modifier and takes no input (docs/JEWEL_FINDINGS.md), so a
+    // test tag on it never reaches the tree. A Box around each one carries the tag instead, so the
+    // parity run can compare their bounds and pixels; their role and name are allowed differences.
     private var light by mutableStateOf("b")
     private var dark by mutableStateOf("b")
+    private var lightBare by mutableStateOf("b")
+    private var darkBare by mutableStateOf("b")
 
     @Composable
-    private fun Block(prefix: String, selected: String, select: (String) -> Unit) {
+    private fun Block(prefix: String, selected: String, select: (String) -> Unit, bare: String, selectBare: (String) -> Unit) {
         Column(
-            Modifier.fillMaxWidth().height(132.dp).background(JewelTheme.globalColors.panelBackground).padding(12.dp),
+            Modifier.fillMaxWidth().height(160.dp).background(JewelTheme.globalColors.panelBackground).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Row { RadioButtonRow("Option A", selected == "a", { select("a") }, Modifier.testTag("${prefix}r_a"), interactionSource = states.source("${prefix}r_a")) }
             Row { RadioButtonRow("Option B", selected == "b", { select("b") }, Modifier.testTag("${prefix}r_b"), interactionSource = states.source("${prefix}r_b")) }
             Row { RadioButtonRow("Disabled", false, {}, Modifier.testTag("${prefix}r_off_disabled"), enabled = false, interactionSource = states.source("${prefix}r_off_disabled")) }
             Row { RadioButtonRow("Disabled, selected", true, {}, Modifier.testTag("${prefix}r_on_disabled"), enabled = false, interactionSource = states.source("${prefix}r_on_disabled")) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.testTag("${prefix}r_bare_a")) { RadioButton(bare == "a", { selectBare("a") }) }
+                Box(Modifier.testTag("${prefix}r_bare_b")) { RadioButton(bare == "b", { selectBare("b") }) }
+            }
         }
     }
 
@@ -61,15 +72,17 @@ object RadiosFixture : Fixture {
         // initial values, as the Rune side does.
         remember { reset() }
         Column(Modifier.fillMaxSize()) {
-            IntUiTheme(isDark = false) { Block("", light) { light = it } }
-            IntUiTheme(isDark = true) { Block("dark_", dark) { dark = it } }
+            IntUiTheme(isDark = false) { Block("", light, { light = it }, lightBare, { lightBare = it }) }
+            IntUiTheme(isDark = true) { Block("dark_", dark, { dark = it }, darkBare, { darkBare = it }) }
         }
     }
 
-    override fun reset() { light = "b"; dark = "b" }
+    override fun reset() { light = "b"; dark = "b"; lightBare = "b"; darkBare = "b" }
 
     override fun observe(into: JsonObjectBuilder) {
         into.put("selected", light)
         into.put("dark_selected", dark)
+        into.put("bare", lightBare)
+        into.put("dark_bare", darkBare)
     }
 }

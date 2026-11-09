@@ -154,6 +154,18 @@ impl Glyphs {
         Some([b[0], b[1] + (b[3] - side) / 2.0, side, side])
     }
 }
+
+/// The role that places a control's glyph: Jewel's, or Rune's when Jewel's node has no role and
+/// Rune's is a checkbox or a radio button. Jewel's `RadioButton` without a label drops its semantics
+/// (docs/JEWEL_FINDINGS.md), so its fixture node is a tagged box with no role, but it still draws the
+/// radio glyph. Only the glyph uses this: the pixel rule and the tree keep Jewel's role, so the role
+/// difference still fails the tree check unless an allowed difference records it.
+fn glyph_role<'a>(jewel: &'a str, rune: Option<&'a str>) -> &'a str {
+    match rune {
+        Some(r @ ("checkbox" | "radiobutton")) if jewel.is_empty() => r,
+        _ => jewel,
+    }
+}
 const BOUNDS_TOL_PT: f64 = 0.5;
 const MARGIN_PT: f64 = 3.5; // focus ring reach (expand 1.5 + half stroke 1) + 1 pt AA
 
@@ -190,10 +202,10 @@ fn fixture_list(root: &Path) -> (Vec<(String, Value)>, Vec<Value>) {
 /// report entry. Image controls use the image rule; others the chrome and text rules. Writes the
 /// control's box into the `heat` diff image.
 #[allow(clippy::too_many_arguments)]
-fn judge_control(n: &Node, labels: &[(String, [f64; 4])], glyphs: &Glyphs, a: &Img, b: &Img, scale: f64, s: &str, ledger: &mut Ledger, heat: &mut [u8]) -> Value {
+fn judge_control(n: &Node, rune_role: Option<&str>, labels: &[(String, [f64; 4])], glyphs: &Glyphs, a: &Img, b: &Img, scale: f64, s: &str, ledger: &mut Ledger, heat: &mut [u8]) -> Value {
     let image = pixel_rule(&n.role) == PixelRule::Image;
     let lab = if image { None } else { labels.iter().find(|(k, _)| *k == n.key).map(|(_, b)| *b) };
-    let glyph = if image { None } else { glyphs.rect(&n.role, n.b) };
+    let glyph = if image { None } else { glyphs.rect(glyph_role(&n.role, rune_role), n.b) };
     let (mut cn, mut cbad, mut tn, mut tsum, mut tmax) = (0usize, 0usize, 0usize, 0f64, 0u8);
     let (mut im_n, mut im_sum, mut im_max) = (0usize, 0f64, 0u8);
     let (mut gn, mut gsum, mut gmax) = (0usize, 0f64, 0u8);
@@ -360,7 +372,10 @@ fn main() {
         let scale = a.w as f64 / manifest["width"].as_f64().unwrap();
         let mut heat = vec![0u8; a.w * a.h * 3];
         let mut controls = vec![];
-        for n in &jn { controls.push(judge_control(n, &labels, &glyphs, &a, &b, scale, s, &mut ledger, &mut heat)); }
+        for n in &jn {
+            let rune_role = rn.iter().find(|r| r.key == n.key).map(|r| r.role.as_str());
+            controls.push(judge_control(n, rune_role, &labels, &glyphs, &a, &b, scale, s, &mut ledger, &mut heat));
+        }
         let f = File::create(root.join(format!("diff_{fx}_{s}.png"))).unwrap();
         let mut e = png::Encoder::new(f, a.w as u32, a.h as u32);
         e.set_color(png::ColorType::Rgb); e.set_depth(png::BitDepth::Eight);
@@ -553,7 +568,9 @@ mod glyph_tests {
 
     /// A checkbox row at (10, 10), 100 x 24 pt at scale 1, whose glyph cell is the first 24 pt and
     /// whose label is the box (40, 14, 60, 16). `edit` changes the Rune render.
-    fn verdict(role: &str, edit: impl Fn(&mut Img)) -> Value {
+    fn verdict(role: &str, edit: impl Fn(&mut Img)) -> Value { verdict_with(role, None, edit) }
+    /// As `verdict`, with the role of Rune's node for the same key.
+    fn verdict_with(role: &str, rune_role: Option<&str>, edit: impl Fn(&mut Img)) -> Value {
         let white = Img { w: 120, h: 44, px: vec![[255, 255, 255, 255]; 120 * 44] };
         let mut rune = Img { w: 120, h: 44, px: white.px.clone() };
         edit(&mut rune);
@@ -562,7 +579,7 @@ mod glyph_tests {
         let mut heat = vec![0u8; 120 * 44 * 3];
         let n = Node { key: "cb".into(), role: role.into(), name: "cb".into(), disabled: false, b: [10.0, 10.0, 100.0, 24.0] };
         let labels = [("cb".to_string(), [40.0, 14.0, 60.0, 16.0])];
-        judge_control(&n, &labels, &Glyphs { checkbox: Some(24.0), radio: Some(24.0) }, &white, &rune, 1.0, "normal", &mut ledger, &mut heat)
+        judge_control(&n, rune_role, &labels, &Glyphs { checkbox: Some(24.0), radio: Some(24.0) }, &white, &rune, 1.0, "normal", &mut ledger, &mut heat)
     }
     /// Changes `count` pixels of the box starting at (x, y), 10 pixels a row, by `by`.
     fn mark(img: &mut Img, x: usize, y: usize, count: usize, by: u8) {
@@ -599,6 +616,21 @@ mod glyph_tests {
         assert_eq!(v["glyph_mean_delta"].as_f64().unwrap(), 0.0, "{v}");
         assert!(v["text_mean_delta"].as_f64().unwrap() > TEXT_MEAN_BUDGET, "{v}");
         assert_eq!(v["ok"], json!(false));
+    }
+
+    /// Jewel's `RadioButton` without a label has no semantics, so its fixture node is a tagged box
+    /// with no role. Its glyph is still judged as an image when Rune's node is a radio button; with
+    /// the same anti-aliasing as above, the chrome rule alone would fail it.
+    #[test]
+    fn a_glyph_without_a_jewel_role_takes_runes_role() {
+        let edit = |im: &mut Img| mark(im, 12, 12, 60, 8);
+        let v = verdict_with("", Some("radiobutton"), edit);
+        assert_eq!((v["rule"].clone(), v["ok"].clone()), (json!("glyph_chrome_and_text"), json!(true)), "{v}");
+        let v = verdict_with("", None, edit);
+        assert_eq!((v["rule"].clone(), v["ok"].clone()), (json!("chrome_and_text"), json!(false)), "without Rune's role: {v}");
+        assert_eq!(glyph_role("", Some("checkbox")), "checkbox");
+        assert_eq!(glyph_role("", Some("button")), "", "only checkboxes and radio buttons fall back");
+        assert_eq!(glyph_role("button", Some("radiobutton")), "button", "a Jewel role always wins");
     }
 
     #[test]
@@ -644,7 +676,7 @@ mod text_ink_tests {
         let mut heat = vec![0u8; 120 * 44 * 3];
         let n = Node { key: "b".into(), role: "button".into(), name: "b".into(), disabled: true, b: [10.0, 10.0, 100.0, 24.0] };
         let labels = [("b".to_string(), [20.0, 14.0, 80.0, 16.0])];
-        judge_control(&n, &labels, &Glyphs::default(), jewel, rune, 1.0, "normal", &mut ledger, &mut heat)
+        judge_control(&n, None, &labels, &Glyphs::default(), jewel, rune, 1.0, "normal", &mut ledger, &mut heat)
     }
 
     #[test]
@@ -796,7 +828,7 @@ mod fixture_list_tests {
         let allowances = allowed::parse(&json!({"version": 1, "entries": []}).to_string()).unwrap();
         let mut ledger = Ledger::new(&allowances.entries);
         let mut heat = vec![0u8; 40 * 40 * 3];
-        judge_control(&node(role), &[], &Glyphs::default(), &a, &b, 1.0, "normal", &mut ledger, &mut heat)
+        judge_control(&node(role), None, &[], &Glyphs::default(), &a, &b, 1.0, "normal", &mut ledger, &mut heat)
     }
 
     #[test]

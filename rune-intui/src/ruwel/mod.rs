@@ -12,7 +12,7 @@ pub mod title_bar;
 pub mod theme;
 
 pub use button::{ButtonKind, button};
-pub use checkbox::{ToggleableState, bare_checkbox, bare_tri_state_checkbox, checkbox, radio, tri_state_checkbox};
+pub use checkbox::{ToggleableState, bare_checkbox, bare_radio, bare_tri_state_checkbox, checkbox, radio, tri_state_checkbox};
 pub use icons::{BlendMode, Horizontal, IconAlign, IconHints, IconLayer, IconLayout, Shape as IconShape, IconScale, IconUnit, Icons, SvgPatcher, ThemeIconData, Tint, Vertical};
 pub use interaction::{ComponentState, HasIx, Ix, interactive, track_window_activation};
 pub use link::link;

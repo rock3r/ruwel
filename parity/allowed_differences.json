@@ -283,6 +283,208 @@
       "owner": "#5"
     },
     {
+      "id": "radios-r-bare-a-role",
+      "check": "tree",
+      "target": {
+        "component": "r_bare_a",
+        "field": "role"
+      },
+      "allow": {
+        "rune": "radiobutton"
+      },
+      "reason": "Jewel's RadioButton without a label drops its modifier and never applies selectable, so it has no role or name for accessibility tools (docs/JEWEL_FINDINGS.md). The fixture tags a Box around it to compare its bounds and pixels. Ruwel's bare_radio is a radio button named by its label argument, on purpose.",
+      "owner": "#105"
+    },
+    {
+      "id": "radios-r-bare-a-name",
+      "check": "tree",
+      "target": {
+        "component": "r_bare_a",
+        "field": "name"
+      },
+      "allow": {
+        "rune": "Bare A"
+      },
+      "reason": "Jewel's RadioButton without a label drops its modifier and never applies selectable, so it has no role or name for accessibility tools (docs/JEWEL_FINDINGS.md). The fixture tags a Box around it to compare its bounds and pixels. Ruwel's bare_radio is a radio button named by its label argument, on purpose.",
+      "owner": "#105"
+    },
+    {
+      "id": "radios-r-bare-b-role",
+      "check": "tree",
+      "target": {
+        "component": "r_bare_b",
+        "field": "role"
+      },
+      "allow": {
+        "rune": "radiobutton"
+      },
+      "reason": "Jewel's RadioButton without a label drops its modifier and never applies selectable, so it has no role or name for accessibility tools (docs/JEWEL_FINDINGS.md). The fixture tags a Box around it to compare its bounds and pixels. Ruwel's bare_radio is a radio button named by its label argument, on purpose.",
+      "owner": "#105"
+    },
+    {
+      "id": "radios-r-bare-b-name",
+      "check": "tree",
+      "target": {
+        "component": "r_bare_b",
+        "field": "name"
+      },
+      "allow": {
+        "rune": "Bare B"
+      },
+      "reason": "Jewel's RadioButton without a label drops its modifier and never applies selectable, so it has no role or name for accessibility tools (docs/JEWEL_FINDINGS.md). The fixture tags a Box around it to compare its bounds and pixels. Ruwel's bare_radio is a radio button named by its label argument, on purpose.",
+      "owner": "#105"
+    },
+    {
+      "id": "radios-dark-r-bare-a-role",
+      "check": "tree",
+      "target": {
+        "component": "dark_r_bare_a",
+        "field": "role"
+      },
+      "allow": {
+        "rune": "radiobutton"
+      },
+      "reason": "Jewel's RadioButton without a label drops its modifier and never applies selectable, so it has no role or name for accessibility tools (docs/JEWEL_FINDINGS.md). The fixture tags a Box around it to compare its bounds and pixels. Ruwel's bare_radio is a radio button named by its label argument, on purpose.",
+      "owner": "#105"
+    },
+    {
+      "id": "radios-dark-r-bare-a-name",
+      "check": "tree",
+      "target": {
+        "component": "dark_r_bare_a",
+        "field": "name"
+      },
+      "allow": {
+        "rune": "Bare A"
+      },
+      "reason": "Jewel's RadioButton without a label drops its modifier and never applies selectable, so it has no role or name for accessibility tools (docs/JEWEL_FINDINGS.md). The fixture tags a Box around it to compare its bounds and pixels. Ruwel's bare_radio is a radio button named by its label argument, on purpose.",
+      "owner": "#105"
+    },
+    {
+      "id": "radios-dark-r-bare-b-role",
+      "check": "tree",
+      "target": {
+        "component": "dark_r_bare_b",
+        "field": "role"
+      },
+      "allow": {
+        "rune": "radiobutton"
+      },
+      "reason": "Jewel's RadioButton without a label drops its modifier and never applies selectable, so it has no role or name for accessibility tools (docs/JEWEL_FINDINGS.md). The fixture tags a Box around it to compare its bounds and pixels. Ruwel's bare_radio is a radio button named by its label argument, on purpose.",
+      "owner": "#105"
+    },
+    {
+      "id": "radios-dark-r-bare-b-name",
+      "check": "tree",
+      "target": {
+        "component": "dark_r_bare_b",
+        "field": "name"
+      },
+      "allow": {
+        "rune": "Bare B"
+      },
+      "reason": "Jewel's RadioButton without a label drops its modifier and never applies selectable, so it has no role or name for accessibility tools (docs/JEWEL_FINDINGS.md). The fixture tags a Box around it to compare its bounds and pixels. Ruwel's bare_radio is a radio button named by its label argument, on purpose.",
+      "owner": "#105"
+    },
+    {
+      "id": "radios-tab-reaches-bare-focused",
+      "check": "behaviour",
+      "target": {
+        "scenario": "click_and_keyboard",
+        "step": 4,
+        "field": "focused"
+      },
+      "allow": {
+        "rune": "r_bare_a"
+      },
+      "reason": "Jewel's RadioButton without a label takes no focus (docs/JEWEL_FINDINGS.md), so Tab from Option B skips the two radio buttons without a label and lands on the dark block's Option A. Ruwel's bare_radio takes focus on purpose, so Tab lands on it.",
+      "owner": "#105"
+    },
+    {
+      "id": "radios-space-on-bare-focused",
+      "check": "behaviour",
+      "target": {
+        "scenario": "click_and_keyboard",
+        "step": 5,
+        "field": "focused"
+      },
+      "allow": {
+        "rune": "r_bare_a"
+      },
+      "reason": "Jewel's RadioButton without a label takes no focus (docs/JEWEL_FINDINGS.md), so Tab from Option B skips the two radio buttons without a label and lands on the dark block's Option A. Ruwel's bare_radio takes focus on purpose, so Tab lands on it.",
+      "owner": "#105"
+    },
+    {
+      "id": "radios-space-on-bare-bare",
+      "check": "behaviour",
+      "target": {
+        "scenario": "click_and_keyboard",
+        "step": 5,
+        "field": "bare"
+      },
+      "allow": {
+        "rune": "a"
+      },
+      "reason": "After Tab, Space selects the control that has focus: in Ruwel the light radio button without a label (bare becomes \"a\"), in Jewel the dark block's Option A (dark_selected becomes \"a\"). See the entry for step 4: Jewel's RadioButton without a label takes no focus (docs/JEWEL_FINDINGS.md).",
+      "owner": "#105"
+    },
+    {
+      "id": "radios-space-on-bare-dark-selected",
+      "check": "behaviour",
+      "target": {
+        "scenario": "click_and_keyboard",
+        "step": 5,
+        "field": "dark_selected"
+      },
+      "allow": {
+        "rune": "b"
+      },
+      "reason": "After Tab, Space selects the control that has focus: in Ruwel the light radio button without a label (bare becomes \"a\"), in Jewel the dark block's Option A (dark_selected becomes \"a\"). See the entry for step 4: Jewel's RadioButton without a label takes no focus (docs/JEWEL_FINDINGS.md).",
+      "owner": "#105"
+    },
+    {
+      "id": "radios-real-r-a-space-down-r-a-glyph",
+      "check": "pixels",
+      "target": {
+        "component": "r_a",
+        "scene": "real_r_a_space_down",
+        "field": "glyph_mean_delta"
+      },
+      "allow": {
+        "max": 1.03
+      },
+      "reason": "Both sides rasterize the same radio SVG, with the same fill colours and the same edge pixels. On screen, Jewel's Skia/Metal rasterizer lets 4-6% of the colour bleed past edges that fall exactly on a pixel boundary and draws the bottom arc 0.2-0.3 px thinner than the top; Ruwel draws the glyph symmetrically, as the SVG describes (docs/JEWEL_FINDINGS.md).",
+      "owner": "#105"
+    },
+    {
+      "id": "radios-real-r-tab-while-held-r-b-glyph",
+      "check": "pixels",
+      "target": {
+        "component": "r_b",
+        "scene": "real_r_tab_while_held",
+        "field": "glyph_mean_delta"
+      },
+      "allow": {
+        "max": 1.03
+      },
+      "reason": "Both sides rasterize the same radio SVG, with the same fill colours and the same edge pixels. On screen, Jewel's Skia/Metal rasterizer lets 4-6% of the colour bleed past edges that fall exactly on a pixel boundary and draws the bottom arc 0.2-0.3 px thinner than the top; Ruwel draws the glyph symmetrically, as the SVG describes (docs/JEWEL_FINDINGS.md).",
+      "owner": "#105"
+    },
+    {
+      "id": "radios-real-r-b-enter-down-r-b-glyph",
+      "check": "pixels",
+      "target": {
+        "component": "r_b",
+        "scene": "real_r_b_enter_down",
+        "field": "glyph_mean_delta"
+      },
+      "allow": {
+        "max": 1.03
+      },
+      "reason": "Both sides rasterize the same radio SVG, with the same fill colours and the same edge pixels. On screen, Jewel's Skia/Metal rasterizer lets 4-6% of the colour bleed past edges that fall exactly on a pixel boundary and draws the bottom arc 0.2-0.3 px thinner than the top; Ruwel draws the glyph symmetrically, as the SVG describes (docs/JEWEL_FINDINGS.md).",
+      "owner": "#105"
+    },
+    {
       "id": "icons-light-shapes-scaled-badge-normal",
       "check": "pixels",
       "target": {
