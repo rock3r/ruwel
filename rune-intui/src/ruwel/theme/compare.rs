@@ -134,6 +134,20 @@ mod tests {
         ]);
     }
 
+    /// The chip's colours and its percent corner are their own tokens: a pill written as a size, or
+    /// another selected border, is a difference from Jewel's dump.
+    #[test]
+    fn a_changed_chip_token_is_a_difference() {
+        assert!(differences(&Theme::light(), &committed("light")).is_empty());
+        let mut t = Theme::light();
+        t.chip.metrics.corner_size = crate::ruwel::theme::CornerSize::Dp(14.0);
+        t.chip.colors.border_selected = t.palette.gray(9);
+        assert_eq!(lines(differences(&t, &committed("light"))), vec![
+            "chip.colors.borderSelected: Jewel \"#3574F0FF\", Ruwel \"#C9CCD6FF\"",
+            "chip.metrics.cornerSize: Jewel {\"percent\":100.0}, Ruwel 14.0",
+        ]);
+    }
+
     #[test]
     fn a_key_with_no_token_and_a_token_with_no_key_are_differences() {
         let mut dump = committed("light");

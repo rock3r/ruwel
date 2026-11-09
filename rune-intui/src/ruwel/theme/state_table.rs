@@ -176,6 +176,29 @@ fn selectable_icon_buttons_pick_jewels_colours_in_every_state() {
     }
 }
 
+/// `ChipColors.backgroundFor`, `contentFor` and `borderFor`, in every combination of `E`nabled,
+/// `F`ocused, `H`overed, `P`ressed and `S`elected. The rule, from Jewel 0.42's bytecode: a selected
+/// chip picks the `Selected` values, any other the plain ones, each by disabled, pressed, focused,
+/// hovered, then at rest.
+#[test]
+fn chips_pick_jewels_colours_in_every_state() {
+    for theme in ["light", "dark", "light_header"] {
+        let d = dump(theme);
+        let t = Theme::VARIANTS.iter().find(|(id, _)| *id == theme).unwrap().1();
+        let c = &t.chip.colors;
+        for bits in 0..32u32 {
+            let flags: String = "EFHPS".chars().enumerate().filter(|(i, _)| bits & (1 << i) != 0).map(|(_, f)| f).collect();
+            let s = state(&flags);
+            let on = |f| flags.contains(f);
+            let suffix = format!("{}{}", if on('S') { "Selected" } else { "" },
+                if !on('E') { "Disabled" } else if on('P') { "Pressed" } else if on('F') { "Focused" } else if on('H') { "Hovered" } else { "" });
+            check(&d, format!("chip.colors.background{suffix}"), hex(c.background_for(s)), &flags);
+            check(&d, format!("chip.colors.content{suffix}"), hex(c.content_for(s)), &flags);
+            check(&d, format!("chip.colors.border{suffix}"), hex(c.border_for(s)), &flags);
+        }
+    }
+}
+
 #[test]
 fn an_inactive_window_changes_the_title_bar_and_the_window_border() {
     for (id, theme) in Theme::VARIANTS {

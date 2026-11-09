@@ -59,6 +59,7 @@ registry! {
     buttons,
     icons,
     checkboxes,
+    chips,
     icon_buttons,
     selectable_icon_buttons,
     icon_action_buttons,

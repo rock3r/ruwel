@@ -52,6 +52,7 @@ import org.jetbrains.jewel.intui.window.styling.lightWithLightHeader
 import org.jetbrains.jewel.ui.ComponentStyling
 import org.jetbrains.jewel.ui.icon.IconKey
 import org.jetbrains.jewel.ui.theme.checkboxStyle
+import org.jetbrains.jewel.ui.theme.chipStyle
 import org.jetbrains.jewel.ui.theme.defaultButtonStyle
 import org.jetbrains.jewel.ui.theme.iconButtonStyle
 import org.jetbrains.jewel.ui.theme.defaultSlimButtonStyle
@@ -127,6 +128,7 @@ private fun ReadRoots(variant: StylingVariant, onRead: (Map<String, Any?>) -> Un
             "button.slimOutlined" to JewelTheme.outlinedSlimButtonStyle,
             "iconButton" to JewelTheme.iconButtonStyle,
             "checkbox" to JewelTheme.checkboxStyle,
+            "chip" to JewelTheme.chipStyle,
             "radioButton" to JewelTheme.radioButtonStyle,
             "link" to JewelTheme.linkStyle,
             "textField" to JewelTheme.textFieldStyle,

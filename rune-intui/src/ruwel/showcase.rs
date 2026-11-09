@@ -6,8 +6,8 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use super::{BASELINE_SHIM, ButtonKind, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
-            toggleable_icon_action_button, toggleable_icon_button, checkbox, interactive, link,
+use super::{BASELINE_SHIM, ButtonKind, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
+            toggleable_chip, radio_button_chip, toggleable_icon_action_button, toggleable_icon_button, checkbox, interactive, link,
             memo_pure, radio, text_field, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
 use super::icons::AllIconsKeys;
 use rune::{App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
@@ -38,6 +38,9 @@ struct App {
     /// The same, for the icon action buttons.
     action_view: usize,
     action_pinned: bool,
+    /// The selected radio chip, and whether the toggleable chip is on.
+    period: usize,
+    chip_bold: bool,
     link_clicks: u32,
     name: TextEdit,
     locked: TextEdit,
@@ -47,7 +50,7 @@ struct App {
 
 impl Default for App {
     fn default() -> Self {
-        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, link_clicks: 0,
+        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, link_clicks: 0,
               name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), deferred: icons::slow_icon() }
     }
 }
@@ -69,7 +72,7 @@ fn times(what: &str, n: u32) -> String { format!("{what} {n} {}", if n == 1 { "t
 
 fn caption(t: &Theme, s: String) -> El { text(s).font(t.body()).color(t.global_colors.text.info).offset(0.0, BASELINE_SHIM) }
 
-fn demo(s: &App, t: &Theme, scale: f32) -> El {
+fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
     let body = col().gap(12.0);
     // The window's icons exist from setup on; before it, the checkboxes and radios draw empty cells.
     let none;
@@ -105,6 +108,12 @@ fn demo(s: &App, t: &Theme, scale: f32) -> El {
                 .child(toggleable_icon_action_button(s, t, icons, scale, "tiab_pin", "Pin", AllIconsKeys::General::Pin, s.action_pinned, true,
                     |s| s.action_pinned = !s.action_pinned))
                 .child(caption(t, "Icon action buttons".into())))
+            .child(row().gap(8.0).center_y()
+                .child(chip(s, cx, t, "chip_plain", "Default", false, true, |s| s.clicks += 1))
+                .child(toggleable_chip(s, cx, t, "chip_bold", "Bold", s.chip_bold, true, |s| s.chip_bold = !s.chip_bold))
+                .child(radio_button_chip(s, cx, t, "chip_day", "Day", s.period == 0, true, |s| s.period = 0))
+                .child(radio_button_chip(s, cx, t, "chip_week", "Week", s.period == 1, true, |s| s.period = 1))
+                .child(chip(s, cx, t, "chip_off", "Off", false, false, |_| {})))
             .child(caption(t, times("Clicked", s.clicks)))
             // Jewel's buttons look the same in an inactive window: only the title bar changes.
             .child(caption(t, if s.ix.window_active { "Window active".into() }
@@ -256,7 +265,7 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
         .child(col().w_full().padding(8.0).gap(2.0).children((0..SECTIONS.len()).map(|i| nav_item(s, t, i))));
     let content = col().grow(1.0).h_full().padding(24.0).gap(24.0).fill(panel)
         .child(text(SECTIONS[s.section]).font(H1).color(t.content_color))
-        .child(demo(s, t, cx.env().scale));
+        .child(demo(s, cx, t, cx.env().scale));
     // Compose keeps focus when a press lands on nothing focusable; the root opts in (see the fixture).
     let root = col().w_full().h_full().fill(panel).on_press(|_: &mut App| {}).preserve_focus_on_press(true);
     track_window_activation::<App>(root)

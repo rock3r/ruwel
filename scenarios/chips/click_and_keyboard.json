@@ -1,0 +1,15 @@
+{
+  "name": "click_and_keyboard",
+  "doc": "Pointer and keyboard activation of the chips. A disabled chip ignores clicks, and Tab skips it. Each runner records an observation after every step.",
+  "steps": [
+    {"op": "click", "key": "chip_a"},
+    {"op": "click", "key": "tchip"},
+    {"op": "click", "key": "rchip_b"},
+    {"op": "click", "key": "chip_disabled"},
+    {"op": "click", "key": "rchip_a"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Space"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Enter"}
+  ]
+}

@@ -4,8 +4,8 @@ This guide covers Ruwel's buttons and selection controls (epic #5): what each on
 Jewel component it matches, and how the pointer and the keyboard activate it. Each control matches
 Jewel's Int UI as Jewel 0.42.0-263.7307.200 draws it, except for one radio button that Ruwel
 makes work on purpose. The `buttons`, `slim_buttons`, `icon_buttons`, `selectable_icon_buttons`,
-`icon_action_buttons`, `checkboxes` and `radios` parity fixtures check the controls on this page
-against Jewel.
+`icon_action_buttons`, `chips`, `checkboxes` and `radios` parity fixtures check the controls on
+this page against Jewel.
 
 Buttons, icon buttons, checkboxes and radio buttons take the keyboard the same way, so they all
 use the same code, in `rune-intui/src/ruwel/activation.rs`.
@@ -246,6 +246,55 @@ radio button or checkbox role. Its three scenarios are the same as for the icon 
 The unit tests in `rune-intui/src/ruwel/icon_button.rs` check which icons are stroked. With
 activation tracked, the selected and the on ones are stroked in white. Without it, nothing is
 stroked, and the buttons draw as the icon buttons do.
+
+## Chips
+
+A chip is a button with fully rounded ends and a text label. Ruwel has Jewel's three kinds:
+
+| Ruwel | Jewel | What it is |
+| --- | --- | --- |
+| `chip` | `Chip` | A button. Its `selected` argument only changes how it looks. |
+| `toggleable_chip` | `ToggleableChip` | On or off, as a checkbox is. |
+| `radio_button_chip` | `RadioButtonChip` | One option of a group, as a radio button is. |
+
+```rust
+radio_button_chip(s, cx, t, "day", "Day", s.period == Period::Day, true, |s| s.period = Period::Day)
+```
+
+None of them changes its own state: each calls your function, and your app selects the option or
+flips the value. Each takes the view's `Cx`, because a corner given as a percentage is taken of the
+chip's laid-out size, as in Compose, and only `Cx` knows that size. Accessibility tools see a `chip` as a button, a `toggleable_chip` as a checkbox and
+a `radio_button_chip` as a radio button.
+
+### What a chip draws
+
+A chip's style is `theme.chip`, which follows Jewel's `IntUiChipStyling`. Its corners are 100% of
+its height, so it is a pill. It is at least 72 by 28 points, with 12 points of padding at the sides
+and 8 above and below its label. Its height comes from its label, so it is the first control on this
+page whose size shows exactly how tall a line of text is.
+
+A selected chip, or one that is on, draws the accent border, 2 points wide instead of 1, on its own
+background. Pressing a chip changes its background colour, and hovering it changes its border colour. A chip with
+focus draws no border; it draws the focus outline around its shape instead.
+
+![Chips in a light and a dark block: Default, Selected and Bold, then Day selected, Week, and a disabled selected Off](img/chips.png)
+
+### How a chip is activated
+
+Chips are activated the same way as buttons. The pointer activates one on release, and Space or
+Enter activates it once when the key comes up. Moving focus on while the key is down ends the press.
+A disabled chip takes no input, and Tab skips it.
+
+### How chips are tested
+
+The `chips` parity fixture shows the chips in the image above, in a light block and a dark block.
+The parity run compares their trees, their pixels and their behaviour with Jewel's, at rest and in
+their hovered and pressed states. Its three scenarios are `click_and_keyboard`, `press_and_hover`
+and `held_keys`.
+
+The tests in `rune-intui/src/fixtures/chips.rs` check that a chip is a pill of the minimum size and
+that it follows the keyboard rules. The state table in `rune-intui/src/ruwel/theme/state_table.rs`
+checks every chip colour against Jewel's in every state.
 
 ## Checkboxes
 

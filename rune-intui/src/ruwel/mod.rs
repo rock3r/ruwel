@@ -1,6 +1,7 @@
 mod activation;
 pub mod button;
 pub mod checkbox;
+pub mod chip;
 pub mod icon_button;
 pub mod icons;
 pub mod interaction;
@@ -13,6 +14,7 @@ pub mod title_bar;
 pub mod theme;
 
 pub use button::{ButtonKind, button};
+pub use chip::{chip, radio_button_chip, toggleable_chip};
 pub use checkbox::{ToggleableState, bare_checkbox, bare_radio, bare_tri_state_checkbox, checkbox, radio, tri_state_checkbox};
 pub use icon_button::{icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
                       toggleable_icon_action_button, toggleable_icon_button};

@@ -1,0 +1,13 @@
+{
+  "name": "press_and_hover",
+  "doc": "Real pointer interaction on the light and the dark chips. A press dragged off the chip ends without activating. Steps with `snap` are captured as images on both sides and compared.",
+  "steps": [
+    {"op": "move", "key": "chip_a", "snap": "real_chip_a_hover"},
+    {"op": "down", "key": "chip_a", "snap": "real_chip_a_down"},
+    {"op": "move", "at": [2, 2], "snap": "real_chip_a_down_out"},
+    {"op": "up", "at": [2, 2]},
+    {"op": "move", "key": "dark_tchip", "snap": "real_dark_tchip_hover"},
+    {"op": "click", "key": "dark_tchip", "snap": "real_dark_tchip_on"},
+    {"op": "move", "at": [2, 2], "snap": "real_dark_tchip_on_focused"}
+  ]
+}

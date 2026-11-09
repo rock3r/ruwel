@@ -2,7 +2,7 @@
 //! `IntUiRadioButtonStyling.kt`, `IntUiLinkStyling.kt`, `IntUiTextFieldStyling.kt` and
 //! `IntUiIconButtonStyling.kt`. Each constructor follows its Kotlin factory, default by default.
 use super::palette::Palette;
-use super::tokens::{IconKey, Padding, Size, StrokeAlignment, UnderlineBehavior, tokens};
+use super::tokens::{CornerSize, IconKey, Padding, Size, StrokeAlignment, UnderlineBehavior, tokens};
 use crate::ruwel::interaction::ComponentState;
 use rune::Color;
 
@@ -25,6 +25,24 @@ tokens! {
     /// `JewelTheme.defaultButtonStyle`, `JewelTheme.outlinedButtonStyle`,
     /// `JewelTheme.defaultSlimButtonStyle` and `JewelTheme.outlinedSlimButtonStyle`.
     pub struct ButtonStyles { default: ButtonStyle, outlined: ButtonStyle, slim_default: ButtonStyle, slim_outlined: ButtonStyle }
+
+    /// Jewel's `ChipColors`. Backgrounds are brushes in Jewel; every Int UI chip background is a
+    /// solid colour, so Ruwel keeps colours (a gradient in the dump would not match).
+    pub struct ChipColors {
+        background: Color, background_disabled: Color, background_focused: Color, background_pressed: Color,
+        background_hovered: Color, background_selected: Color, background_selected_disabled: Color,
+        background_selected_pressed: Color, background_selected_focused: Color, background_selected_hovered: Color,
+        content: Color, content_disabled: Color, content_focused: Color, content_pressed: Color, content_hovered: Color,
+        content_selected: Color, content_selected_disabled: Color, content_selected_pressed: Color,
+        content_selected_focused: Color, content_selected_hovered: Color,
+        border: Color, border_disabled: Color, border_focused: Color, border_pressed: Color, border_hovered: Color,
+        border_selected: Color, border_selected_disabled: Color, border_selected_pressed: Color,
+        border_selected_focused: Color, border_selected_hovered: Color,
+    }
+    /// Jewel's `ChipMetrics`.
+    pub struct ChipMetrics { corner_size: CornerSize, padding: Padding, border_width: f32, border_width_selected: f32, min_size: Size }
+    /// Jewel's `ChipStyle`.
+    pub struct ChipStyle { colors: ChipColors, metrics: ChipMetrics }
 
     /// Jewel's `CheckboxColors`. An unspecified content colour falls back to the theme's content colour.
     pub struct CheckboxColors { content: Option<Color>, content_disabled: Color, content_selected: Option<Color> }
@@ -330,6 +348,80 @@ impl IconButtonMetrics {
     /// `IconButtonMetrics.defaults()`.
     pub fn defaults() -> IconButtonMetrics {
         IconButtonMetrics { corner_size: 4.0, border_width: 1.0, padding: Padding::all(0.0), min_size: Size::new(24.0, 24.0) }
+    }
+}
+
+impl ChipStyle {
+    /// `ChipStyle.light()` in `IntUiChipStyling.kt`.
+    pub fn light(p: &Palette) -> ChipStyle {
+        ChipStyle { colors: ChipColors::int_ui(p.gray(14), p.gray(12), p.gray(11), p.gray(13), p.gray(9), p.gray(11), p.gray(8),
+                                               p.gray(7), p.blue(4), p.gray(1), p.gray(8)),
+                    metrics: ChipMetrics::defaults() }
+    }
+    /// `ChipStyle.dark()` in `IntUiChipStyling.kt`.
+    pub fn dark(p: &Palette) -> ChipStyle {
+        ChipStyle { colors: ChipColors::int_ui(p.gray(2), p.gray(4), p.gray(5), p.gray(3), p.gray(5), p.gray(6), p.gray(7),
+                                               p.gray(7), p.blue(6), p.gray(12), p.gray(8)),
+                    metrics: ChipMetrics::defaults() }
+    }
+}
+
+impl ChipMetrics {
+    /// `ChipMetrics.defaults()`: a pill (100% corners), 12 x 8 dp of padding, a 1 dp border that is
+    /// 2 dp when selected, and a 72 x 28 dp minimum.
+    pub fn defaults() -> ChipMetrics {
+        ChipMetrics { corner_size: CornerSize::Percent(100.0), padding: Padding::hv(12.0, 8.0), border_width: 1.0,
+                      border_width_selected: 2.0, min_size: Size::new(72.0, 28.0) }
+    }
+}
+
+impl ChipColors {
+    /// The Int UI factories' shape: focus and hover keep the background and content at rest, a press
+    /// darkens the background, the border shows each state, and a selected chip has its own
+    /// background and the accent border in every enabled state.
+    #[allow(clippy::too_many_arguments)]
+    fn int_ui(background: Color, background_disabled: Color, background_pressed: Color, background_selected: Color,
+              border: Color, border_disabled: Color, border_hovered: Color, border_pressed: Color, accent: Color,
+              content: Color, content_disabled: Color) -> ChipColors {
+        ChipColors {
+            background, background_disabled, background_focused: background, background_pressed, background_hovered: background,
+            background_selected, background_selected_disabled: background_disabled, background_selected_pressed: background_pressed,
+            background_selected_focused: background_selected, background_selected_hovered: background_selected,
+            content, content_disabled, content_focused: content, content_pressed: content, content_hovered: content,
+            content_selected: content, content_selected_disabled: content_disabled, content_selected_pressed: content,
+            content_selected_focused: content, content_selected_hovered: content,
+            border, border_disabled, border_focused: accent, border_pressed, border_hovered,
+            border_selected: accent, border_selected_disabled: border_disabled, border_selected_pressed: accent,
+            border_selected_focused: accent, border_selected_hovered: accent,
+        }
+    }
+
+    /// The rule of `ChipColors.backgroundFor`, `contentFor` and `borderFor`: a selected chip picks
+    /// from the selected values, any other from the plain ones, each by disabled, pressed, focused,
+    /// hovered, then at rest. Focus comes before hover here.
+    #[allow(clippy::too_many_arguments)]
+    fn pick(s: ComponentState, normal: Color, disabled: Color, pressed: Color, focused: Color, hovered: Color,
+            sel: Color, sel_disabled: Color, sel_pressed: Color, sel_focused: Color, sel_hovered: Color) -> Color {
+        let (n, d, p, f, h) = if s.selected { (sel, sel_disabled, sel_pressed, sel_focused, sel_hovered) } else { (normal, disabled, pressed, focused, hovered) };
+        if !s.enabled { d } else if s.pressed { p } else if s.focused { f } else if s.hovered { h } else { n }
+    }
+    /// `ChipColors.backgroundFor`.
+    pub fn background_for(&self, s: ComponentState) -> Color {
+        Self::pick(s, self.background, self.background_disabled, self.background_pressed, self.background_focused, self.background_hovered,
+            self.background_selected, self.background_selected_disabled, self.background_selected_pressed,
+            self.background_selected_focused, self.background_selected_hovered)
+    }
+    /// `ChipColors.contentFor`.
+    pub fn content_for(&self, s: ComponentState) -> Color {
+        Self::pick(s, self.content, self.content_disabled, self.content_pressed, self.content_focused, self.content_hovered,
+            self.content_selected, self.content_selected_disabled, self.content_selected_pressed,
+            self.content_selected_focused, self.content_selected_hovered)
+    }
+    /// `ChipColors.borderFor`.
+    pub fn border_for(&self, s: ComponentState) -> Color {
+        Self::pick(s, self.border, self.border_disabled, self.border_pressed, self.border_focused, self.border_hovered,
+            self.border_selected, self.border_selected_disabled, self.border_selected_pressed,
+            self.border_selected_focused, self.border_selected_hovered)
     }
 }
 

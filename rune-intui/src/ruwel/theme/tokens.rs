@@ -86,6 +86,25 @@ impl Tokens for Option<&'static str> {
     fn visit(&self, path: &str, out: &mut dyn FnMut(String, Value)) { out(path.into(), json!(*self)) }
 }
 
+/// Jewel's `CornerSize`: a size in dp, or a percentage of the shape's shorter side, as Compose's
+/// `CornerSize(percent)` is. The dump writes a size as a number and a percentage as `{"percent": n}`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CornerSize { Dp(f32), Percent(f32) }
+impl CornerSize {
+    /// The corner radius in points of a shape `w` by `h` points.
+    pub fn resolve(self, w: f32, h: f32) -> f32 {
+        match self { CornerSize::Dp(d) => d, CornerSize::Percent(p) => w.min(h) * p / 100.0 }
+    }
+}
+impl Tokens for CornerSize {
+    fn visit(&self, path: &str, out: &mut dyn FnMut(String, Value)) {
+        match self {
+            CornerSize::Dp(d) => d.visit(path, out),
+            CornerSize::Percent(p) => out(path.into(), json!({"percent": p.to_string().parse::<f64>().expect("a finite number")})),
+        }
+    }
+}
+
 /// Enums are written with their Kotlin name.
 macro_rules! token_enum {
     ($(#[$m:meta])* pub enum $name:ident { $($(#[$vm:meta])* $v:ident),* $(,)? }) => {

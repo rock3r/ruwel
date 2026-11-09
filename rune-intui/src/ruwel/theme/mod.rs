@@ -29,7 +29,7 @@ pub mod window;
 pub use components::*;
 pub use global::*;
 pub use palette::Palette;
-pub use tokens::{FontStyle, IconKey, Offset, Padding, Size, StrokeAlignment, Tokens, UnderlineBehavior};
+pub use tokens::{CornerSize, FontStyle, IconKey, Offset, Padding, Size, StrokeAlignment, Tokens, UnderlineBehavior};
 pub use window::*;
 
 use rune::Color;
@@ -75,6 +75,8 @@ pub struct Theme {
     /// text field keep icon button styles of their own.
     pub icon_button: IconButtonStyle,
     pub checkbox: CheckboxStyle,
+    /// `JewelTheme.chipStyle`.
+    pub chip: ChipStyle,
     pub radio_button: RadioButtonStyle,
     pub link: LinkStyle,
     pub text_field: TextFieldStyle,
@@ -99,6 +101,7 @@ impl Tokens for Theme {
         self.button.visit(&k("button"), out);
         self.icon_button.visit(&k("icon_button"), out);
         self.checkbox.visit(&k("checkbox"), out);
+        self.chip.visit(&k("chip"), out);
         self.radio_button.visit(&k("radio_button"), out);
         self.link.visit(&k("link"), out);
         self.text_field.visit(&k("text_field"), out);
@@ -124,6 +127,7 @@ impl Theme {
             button: ButtonStyles::light(p),
             icon_button: IconButtonStyle::light(p),
             checkbox: CheckboxStyle::light(p),
+            chip: ChipStyle::light(p),
             radio_button: RadioButtonStyle::light(p),
             link: LinkStyle::light(p),
             text_field: TextFieldStyle::light(p),
@@ -156,6 +160,7 @@ impl Theme {
             button: ButtonStyles::dark(p),
             icon_button: IconButtonStyle::dark(p),
             checkbox: CheckboxStyle::dark(p),
+            chip: ChipStyle::dark(p),
             radio_button: RadioButtonStyle::dark(p),
             link: LinkStyle::dark(p),
             text_field: TextFieldStyle::dark(p),
