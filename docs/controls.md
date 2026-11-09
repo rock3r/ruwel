@@ -2,8 +2,57 @@
 
 This guide covers Ruwel's buttons and selection controls (epic #5): what each one draws, which
 Jewel component it matches, and how the pointer and the keyboard activate it. Each control matches
-Jewel's Int UI as Jewel 0.42.0-263.7307.200 draws it. The `checkboxes` parity fixture checks the
-controls on this page against Jewel.
+Jewel's Int UI as Jewel 0.42.0-263.7307.200 draws it. The `buttons` and `checkboxes` parity
+fixtures check the controls on this page against Jewel.
+
+Buttons and checkboxes take the keyboard the same way, so both use the same code, in
+`rune-intui/src/ruwel/activation.rs`.
+
+## Buttons
+
+Ruwel has one button function, `button`. Its `ButtonKind` picks which of Jewel's buttons it draws:
+
+| `ButtonKind` | Jewel | What it draws |
+| --- | --- | --- |
+| `Default` | `DefaultButton` | A filled button, for the main action of a dialog or form. |
+| `Outlined` | `OutlinedButton` | An outlined button, for the other actions. |
+
+```rust
+button(s, t, "ok", "OK", ButtonKind::Default, true, |s| s.save())
+```
+
+### How a button is activated
+
+A button follows Compose's `clickable`, which Jewel uses:
+
+A press of the pointer inside the button shows it pressed, and the release clicks it if the pointer
+is still inside. A release outside the button does nothing.
+
+When Space or Enter goes down, the focused button shows the press. While the key stays down, its
+repeats change nothing. When the key comes up, the button clicks, once.
+
+Sometimes focus moves to another control while the key is still down, for example when the person
+presses Tab. The button then stops showing the press right away, and it does not click when the key
+comes up. The control that took focus does not click either.
+
+A disabled button takes no input from the pointer or the keyboard.
+
+On macOS, AppKit sends Return to a window's default button. The focused button takes Enter before
+that happens, as a focused button does in Jewel.
+
+### How buttons are tested
+
+The `buttons` parity fixture shows an enabled and a disabled button of each kind. The parity run
+compares their trees and their pixels with Jewel's, at rest and forced into their hovered and
+pressed states.
+
+Four scenarios drive the buttons. In `click_and_keyboard`, a person clicks them and uses the
+keyboard. In `press_and_hover`, the pointer presses a button and leaves it before the release. In
+`inactive_window`, the window loses focus and gets it back. In `held_keys`, Space and Enter are held
+on the focused button with repeats, and Space is held while Tab moves focus on. After every step,
+the parity run compares the clicks and the focus with Jewel's, and it compares images of the press.
+
+The unit tests in `rune-intui/src/ruwel/button.rs` run the keyboard rules on Rune's virtual clock.
 
 ## Checkboxes
 
@@ -56,7 +105,8 @@ once. Nothing shows pressed, and neither checkbox activates when the key comes u
 A disabled checkbox takes no input from the pointer or the keyboard.
 
 Rune sends a key's release to the element that took its press, not to the element that has focus
-when the key comes up. So the checkbox checks, on release, that it still has focus. The press ends
+when the key comes up. So the control checks, on release, that it still has focus. This holds for
+buttons too. The press ends
 when focus moves on because `interactive` clears an element's press when the element loses focus.
 
 ### How checkboxes are tested

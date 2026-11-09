@@ -1,5 +1,6 @@
 //! DefaultButton and OutlinedButton (Jewel's `Button.kt`, styled by `theme.button`).
 use super::{BASELINE_SHIM, HasIx, Theme, interactive};
+use super::activation::on_activation_keys;
 use super::theme::{ButtonStyle, StrokeAlignment};
 use rune::{El, row, text};
 
@@ -40,12 +41,57 @@ pub fn button<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str
     if let Some(bg) = bg { b = b.fill(bg); }
     let b = interactive::<S>(b, key, enabled);
     if !enabled { return b; }
-    b.on_press_tx(move |s: &mut S, tx| { tx.instant(); on_click(s) }).on_key(move |s: &mut S, ev, tx| {
-        // Compose activates the focused button on Enter; Rune sends Return to the window's
-        // default button (AppKit), so the button claims it. Auto-repeat must not re-click.
-        if !matches!(ev.key, rune::Key::Enter) { return false; }
-        tx.instant();
-        if !tx.key_repeat() { on_click(s); }
-        true
-    })
+    let b = b.on_press_tx(move |s: &mut S, tx| { tx.instant(); on_click(s) });
+    // The keyboard, as Compose's `clickable`: Space and Enter activate the button on release.
+    on_activation_keys::<S>(b, key, on_click)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ruwel::Ix;
+    use rune::{Cx, Env, Runtime, col};
+
+    /// Two buttons that count their clicks.
+    #[derive(Default)]
+    struct Two { ix: Ix, a: u32, b: u32 }
+    impl HasIx for Two {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+    fn two(s: &Two, _: &mut Cx<Two>) -> El {
+        let t = Theme::light();
+        col().child(button(s, &t, "a", "A", ButtonKind::Default, true, |s| s.a += 1))
+            .child(button(s, &t, "b", "B", ButtonKind::Outlined, true, |s| s.b += 1))
+    }
+    fn key(name: &str) -> rune::KeyEvent {
+        let key = match name { "Tab" => rune::Key::Tab, "Enter" => rune::Key::Enter, _ => rune::Key::Text(" ".into()) };
+        rune::KeyEvent { key, mods: rune::Mods::default() }
+    }
+
+    /// As Jewel's buttons: Space or Enter going down shows the press, repeats do nothing, the
+    /// release clicks once, and a press whose focus moves on ends without a click.
+    #[test]
+    fn space_and_enter_press_on_the_way_down_and_click_once_on_release() {
+        let mut rt = Runtime::new(Two::default(), two, (240.0, 112.0), Env::new(false, 1.0));
+        rt.frame(0.0);
+        let step = |rt: &mut Runtime<Two>, f: &dyn Fn(&mut Runtime<Two>)| { f(rt); rt.frame(1.0 / 60.0); };
+        step(&mut rt, &|rt| rt.key(key("Tab")));
+        for name in ["Space", "Enter"] {
+            let before = rt.state.a;
+            step(&mut rt, &|rt| rt.key(key(name)));
+            assert_eq!((rt.state.a, rt.state.ix.pressed), (before, Some("a")), "{name} down presses and does not click");
+            for _ in 0..3 { step(&mut rt, &|rt| rt.repeat_key(key(name))); }
+            assert_eq!(rt.state.a, before, "{name} repeats do nothing");
+            step(&mut rt, &|rt| { rt.key_up(key(name)); });
+            assert_eq!((rt.state.a, rt.state.ix.pressed), (before + 1, None), "{name} release clicks once");
+        }
+        let (a, b) = (rt.state.a, rt.state.b);
+        step(&mut rt, &|rt| rt.key(key("Space")));
+        step(&mut rt, &|rt| rt.key(key("Tab")));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.ix.pressed, None, "moving focus on ends the press");
+        step(&mut rt, &|rt| { rt.key_up(key("Space")); });
+        assert_eq!((rt.state.a, rt.state.b, rt.state.ix.pressed), (a, b, None), "the release ends the press without a click");
+    }
 }

@@ -5,6 +5,7 @@
 //! `radio*.svg` icons, drawn through the theme's icon data as Jewel draws them: the theme's path
 //! overrides send the old `laf/icons` paths to the new UI's files, and the light theme recolours
 //! them with its palette (see `icons::theme_data`).
+use super::activation::on_activation_keys;
 use super::icons::IconHints;
 use super::{BASELINE_SHIM, ComponentState, HasIx, Icons, Theme, interactive};
 use rune::{Color, El, row, text};
@@ -91,28 +92,10 @@ fn checkbox_impl<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'s
     };
     let r = interactive::<S>(r, key, enabled);
     if !enabled { return r }
-    r.on_press_tx(move |s: &mut S, tx| { tx.instant(); on_click(s) })
-        // The keyboard, as Compose's `triStateToggleable`: Space or Enter going down presses the
-        // checkbox, its repeats do nothing, and its release activates it if the checkbox still
-        // holds that press and still has focus. Rune sends a release to the element that took the
-        // press, so a press whose focus moved on ends here without activating, as in Jewel.
-        // Taking the key here keeps Rune from pressing the checkbox on the way down.
-        .on_key(move |s: &mut S, k, tx| {
-            if !activates(k) { return false }
-            if !tx.key_repeat() { tx.instant(); s.ix_mut().pressed = Some(key) }
-            true
-        })
-        .on_key_up(move |s: &mut S, k, tx| {
-            if !activates(k) || s.ix().pressed != Some(key) { return false }
-            tx.instant();
-            s.ix_mut().pressed = None;
-            if tx.focused() == Some(key) { on_click(s) }
-            true
-        })
+    let r = r.on_press_tx(move |s: &mut S, tx| { tx.instant(); on_click(s) });
+    // The keyboard, as Compose's `triStateToggleable`.
+    on_activation_keys::<S>(r, key, on_click)
 }
-
-/// Whether a key presses a checkbox: Space or Enter, as Compose's clickable takes them.
-fn activates(k: &rune::KeyEvent) -> bool { matches!(&k.key, rune::Key::Enter) || matches!(&k.key, rune::Key::Text(t) if t == " ") }
 
 /// A Jewel checkbox (`CheckboxRow`): the `checkBox*.svg` icon in its cell, then the label.
 #[allow(clippy::too_many_arguments)]
