@@ -100,6 +100,27 @@ object ScreenCapture {
     class Capture(val image: BufferedImage, val icc: ByteArray?)
 
     /**
+     * A captured pixel that is not opaque. A window that macOS is not compositing, for example
+     * because the person switched to another desktop (Space), captures as transparent.
+     */
+    class NotOpaque(val x: Int, val y: Int, val alpha: Int) : IllegalArgumentException("pixel ($x, $y) is not opaque (alpha $alpha)")
+
+    /**
+     * Runs [capture] until it returns an opaque image: a [NotOpaque] capture is tried again up to
+     * [attempts] times, [waitMs] apart, then [giveUp] gets the last error and the seconds waited.
+     * Any other exception is not caught.
+     */
+    suspend fun <T> retryTransparent(attempts: Int = 20, waitMs: Long = 500, capture: () -> T, giveUp: (NotOpaque, Long) -> Nothing): T {
+        for (attempt in 1..attempts) {
+            try { return capture() } catch (e: NotOpaque) {
+                if (attempt == attempts) giveUp(e, attempts * waitMs / 1000)
+                kotlinx.coroutines.delay(waitMs)
+            }
+        }
+        error("attempts must be at least 1")
+    }
+
+    /**
      * Captures the screen rectangle (in points) of the window [window] (a [windowNumber]) at the
      * display's full resolution, as the bytes are. Other windows are left out, even when on top.
      */
@@ -146,7 +167,7 @@ object ScreenCapture {
             val b2 = bytes[o + 2].toInt() and 255; val b3 = bytes[o + 3].toInt() and 255
             val (a, r, g, b) = if (little) listOf(b3, b2, b1, b0) else listOf(b0, b1, b2, b3)
             val opaque = if (alpha == 6) 255 else a
-            require(opaque == 255) { "pixel ($x, $y) is not opaque (alpha $a)" }
+            if (opaque != 255) throw NotOpaque(x, y, a)
             out[y * width + x] = (255 shl 24) or (r shl 16) or (g shl 8) or b
         }
         return out

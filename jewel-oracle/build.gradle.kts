@@ -109,6 +109,8 @@ tasks.register<JavaExec>("onScreenOracle") {
     // -PoracleInterfere=true: intruder apps come to the front during the run (issue #88). It needs
     // -PoracleFocus=real.
     (project.findProperty("oracleInterfere") as String?)?.takeIf { it.isNotEmpty() }?.let { systemProperty("oracle.interfere", it) }
+    // -PoracleTimeoutMinutes=N: the run ends with "bad golden" after N minutes (ring/FailFast.kt, default 15).
+    (project.findProperty("oracleTimeoutMinutes") as String?)?.let { systemProperty("oracle.timeoutMinutes", it) }
     args((project.findProperty("oracleArgs") as String? ?: "").split(" ").filter { it.isNotEmpty() })
 }
 

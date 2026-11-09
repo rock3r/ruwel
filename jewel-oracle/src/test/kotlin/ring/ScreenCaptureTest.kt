@@ -41,6 +41,46 @@ class ScreenCaptureTest {
         assertFailsWith<IllegalArgumentException> { ScreenCapture.decode(one, 2, 1, 8, 32, 8, bgra) }
     }
 
+    /** A window that comes back on screen (the person returned to its desktop) is captured on a later attempt. */
+    @Test
+    fun aTransparentCaptureIsTriedAgainUntilItIsOpaque() = kotlinx.coroutines.runBlocking {
+        var calls = 0
+        val got = ScreenCapture.retryTransparent(attempts = 5, waitMs = 1, capture = {
+            calls++; if (calls < 3) throw ScreenCapture.NotOpaque(0, 0, 0) else "opaque"
+        }, giveUp = { _, _ -> error("gave up") })
+        assertEquals("opaque" to 3, got to calls)
+    }
+
+    /** A window that stays off screen ends the run after the last attempt, with the last error. */
+    @Test
+    fun aCaptureThatStaysTransparentGivesUpAfterTheLastAttempt() = kotlinx.coroutines.runBlocking {
+        var calls = 0
+        val e = assertFailsWith<IllegalStateException> {
+            ScreenCapture.retryTransparent(attempts = 4, waitMs = 1, capture = { calls++; throw ScreenCapture.NotOpaque(0, 0, 0) },
+                giveUp = { last, _ -> throw IllegalStateException("gave up: ${last.message}") })
+        }
+        assertEquals(4, calls)
+        assertEquals("gave up: pixel (0, 0) is not opaque (alpha 0)", e.message)
+    }
+
+    /** Another failure is not a transparent window: it is not retried. */
+    @Test
+    fun otherCaptureFailuresAreNotRetried() = kotlinx.coroutines.runBlocking {
+        var calls = 0
+        assertFailsWith<IllegalStateException> {
+            ScreenCapture.retryTransparent(attempts = 4, waitMs = 1, capture = { calls++; check(false) { "no image" } }, giveUp = { _, _ -> error("gave up") })
+        }
+        assertEquals(1, calls)
+    }
+
+    /** A window that macOS does not composite (another desktop is shown) captures as transparent: the oracle retries on this type. */
+    @Test
+    fun aTransparentCaptureIsReportedAsNotOpaque() {
+        val e = assertFailsWith<ScreenCapture.NotOpaque> { ScreenCapture.decode(bytes(0, 0, 0, 0), 1, 1, 4, 32, 8, bgra) }
+        assertEquals(Triple(0, 0, 0), Triple(e.x, e.y, e.alpha))
+        assertEquals("pixel (0, 0) is not opaque (alpha 0)", e.message)
+    }
+
     @Test
     fun theColourCheckFailsOnTheJitterSeenInIssue64() {
         val drawn = ScreenCapture.CHECK_COLOURS

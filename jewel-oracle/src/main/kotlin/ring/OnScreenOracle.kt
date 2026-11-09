@@ -300,13 +300,25 @@ private suspend fun useScreenColourSpace(window: androidx.compose.ui.awt.Compose
 }
 
 /**
+ * Captures [w] x [h] points of [window]'s content. A window that macOS does not composite, for
+ * example while the person shows another desktop (Space), captures as transparent: the capture is
+ * tried again (see [ScreenCapture.retryTransparent]), then the run exits with [what].
+ */
+private suspend fun captureOnScreen(window: androidx.compose.ui.awt.ComposeWindow, w: Int, h: Int, what: String): ScreenCapture.Capture =
+    ScreenCapture.retryTransparent(
+        capture = { val p = window.contentPane.locationOnScreen; ScreenCapture.capture(ScreenCapture.windowNumber(window.windowHandle), p.x, p.y, w, h) },
+        giveUp = { e, seconds ->
+            System.err.println("$what: the window still captures as transparent after $seconds s (${e.message}); it is not on screen, for example because another desktop is shown")
+            kotlin.system.exitProcess(2)
+        })
+
+/**
  * Captures [w] x [h] points of [window]'s content, which [useScreenColourSpace][ScreenCapture.useScreenColourSpace]
  * tagged with [icc], and exits with [what] when the capture is in another colour space.
  */
 private suspend fun captureExact(window: androidx.compose.ui.awt.ComposeWindow, w: Int, h: Int, icc: ByteArray, what: String) =
     withContext(Dispatchers.IO) {
-        val p = window.contentPane.locationOnScreen
-        val c = ScreenCapture.capture(ScreenCapture.windowNumber(window.windowHandle), p.x, p.y, w, h)
+        val c = captureOnScreen(window, w, h, what)
         if (c.icc == null || !c.icc.contentEquals(icc)) {
             System.err.println("$what: the capture is not in the colour space of the window's screen, so its pixels were converted")
             kotlin.system.exitProcess(2)
@@ -350,6 +362,10 @@ private fun CaptureCheck(mode: FocusMode, guard: NoFocusGuard, done: () -> Unit)
 private class Run(val fixture: Fixture, val controls: Map<String, Control>, val scenario: JsonObject, val focus: List<Pair<Boolean, String?>>)
 
 fun main(args: Array<String>) {
+    // An unexpected exception, or a window that never finishes, ends the run with "bad golden"
+    // instead of leaving the oracle and its window on screen.
+    FailFast.install()
+    FailFast.watchdog()
     val mode = FocusMode.fromSystemProperties()
     // An accessory app: launching it and showing its windows does not activate it. This must be set
     // before AWT starts. The Gradle task sets it too.
@@ -391,9 +407,12 @@ fun main(args: Array<String>) {
     var scale: Double? = null
     Interference.startRandom()
     application {
+      @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+      androidx.compose.runtime.CompositionLocalProvider(
+          androidx.compose.ui.window.LocalWindowExceptionHandlerFactory provides FailFast.windowExceptionHandlerFactory) {
         // -1: the capture check, before the first golden.
         var index by remember { mutableStateOf(-1) }
-        if (index < 0) { CaptureCheck(mode, guard) { index = 0 }; return@application }
+        if (index < 0) { CaptureCheck(mode, guard) { index = 0 }; return@CompositionLocalProvider }
         if (index >= scenarios.size) {
             if (mode == FocusMode.NONE) {
                 val wrong = guard.violations()
@@ -406,7 +425,7 @@ fun main(args: Array<String>) {
             writeProvenance(outRoot, scenarioRoot, "on_screen", scale, "screen transform of the oracle window",
                 FIXTURES.map { it.name }, renderer ?: buildJsonObject { put("api", "none: no frame was captured") }, consumed)
             Interference.stop()
-            exitApplication(); return@application
+            exitApplication(); return@CompositionLocalProvider
         }
         key(index) {
             // Open away from the real cursor, so real OS mouse events can't mix with synthetic ones.
@@ -552,5 +571,6 @@ fun main(args: Array<String>) {
                 }
             }
         }
+      }
     }
 }

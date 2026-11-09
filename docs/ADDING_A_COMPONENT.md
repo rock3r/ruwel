@@ -158,6 +158,13 @@ app in front and its key window stay the same for the whole run (issue #97).
 - The oracle checks itself (`NoFocusGuard` in `ring/FocusMode.kt`). Before every scenario, before
   and after every capture, and at the end, it fails with "bad golden" if one of its windows became
   active, or if macOS reports the oracle app as active or in front.
+- The oracle never stays on screen after a failure (`ring/FailFast.kt`). An exception that no code
+  catches ends the run with "bad golden" and exit code 2, also when Compose catches it in a window
+  (Compose would otherwise show an error dialog). A window that macOS does not draw, for example
+  while the person shows another desktop (Space), captures as transparent: the oracle tries the
+  capture again for up to 10 seconds, then fails with "bad golden". A run that takes longer than 15 minutes also ends with "bad golden"; a whole run normally
+  takes 3 to 4 minutes. To change the limit, pass `-PoracleTimeoutMinutes=N` to
+  `./gradlew onScreenOracle`.
 - `run_parity.sh` also checks the whole run from outside (`tools/front_app.py`). It records the
   frontmost app at the start, at every change and at the end, in `out/front_app.jsonl`, and prints
   them. The run fails if an app of the run came to the front. A change to another app is only
