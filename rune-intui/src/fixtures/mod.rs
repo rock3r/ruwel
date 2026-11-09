@@ -64,6 +64,7 @@ registry! {
     selectable_icon_buttons,
     segmented_controls,
     icon_action_buttons,
+    links,
     radios,
     slim_buttons,
     title_bar,

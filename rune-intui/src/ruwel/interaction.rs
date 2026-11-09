@@ -145,7 +145,7 @@ pub fn track_window_activation<S: HasIx>(root: El) -> El {
 /// control, not this file. Every public control that calls it carries `#[track_caller]` too.
 #[track_caller]
 pub fn interactive<S: HasIx>(el: El, key: &'static str, enabled: bool) -> El {
-    if !enabled { return el; }
+    if !enabled { return el.on_focus_change(move |s: &mut S, focused, tx| focus_change(s, key, focused, tx)); }
     el.on_hover_change(move |s: &mut S, inside, tx| {
             tx.instant();
             let ix = s.ix_mut();
@@ -158,17 +158,20 @@ pub fn interactive<S: HasIx>(el: El, key: &'static str, enabled: bool) -> El {
             ix.pressed = match d.phase { rune::Phase::Up => None, _ if inside => Some(key), _ => None };
             ix.press_left = (d.phase != rune::Phase::Up && !inside).then_some(key);
         })
-        .on_focus_change(move |s: &mut S, focused, tx| {
-            tx.instant();
-            let ix = s.ix_mut();
-            if focused { ix.focused = Some(key) } else if ix.focused == Some(key) { ix.focused = None }
-            // Losing focus ends a press this element holds, as Compose cancels a key press when
-            // focus moves on: a control does not stay pressed after Tab while Space is down.
-            if !focused {
-                if ix.pressed == Some(key) { ix.pressed = None }
-                if ix.press_left == Some(key) { ix.press_left = None }
-            }
-        })
+        .on_focus_change(move |s: &mut S, focused, tx| focus_change(s, key, focused, tx))
+}
+
+/// Records that the element keyed `key` gained or lost focus.
+fn focus_change<S: HasIx>(s: &mut S, key: &'static str, focused: bool, tx: &mut rune::Tx) {
+    tx.instant();
+    let ix = s.ix_mut();
+    if focused { ix.focused = Some(key) } else if ix.focused == Some(key) { ix.focused = None }
+    // Losing focus ends a press this element holds, as Compose cancels a key press when
+    // focus moves on: a control does not stay pressed after Tab while Space is down.
+    if !focused {
+        if ix.pressed == Some(key) { ix.pressed = None }
+        if ix.press_left == Some(key) { ix.press_left = None }
+    }
 }
 
 #[cfg(test)]

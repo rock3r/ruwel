@@ -1,0 +1,14 @@
+{
+  "name": "click_and_keyboard",
+  "doc": "Pointer and keyboard activation of the links. A disabled link ignores clicks, and Tab skips it. Each runner records an observation after every step.",
+  "steps": [
+    {"op": "click", "key": "xl"},
+    {"op": "click", "key": "lnk"},
+    {"op": "click", "key": "xl_off"},
+    {"op": "click", "key": "xl"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Space"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Enter"}
+  ]
+}

@@ -7,7 +7,7 @@
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
 use super::{BASELINE_SHIM, ButtonKind, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
-            toggleable_chip, radio_button_chip, segmented_control, toggleable_icon_action_button, toggleable_icon_button, checkbox, interactive, link,
+            toggleable_chip, radio_button_chip, segmented_control, toggleable_icon_action_button, toggleable_icon_button, checkbox, external_link, interactive, link,
             memo_pure, radio, text_field, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
 use super::icons::AllIconsKeys;
 use rune::{App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
@@ -147,11 +147,11 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
                 .child(bare_radio(s, t, icons, scale, "r_bare_right", "Align right", s.bare_choice == 1, true, |s| s.bare_choice = 1))
                 .child(caption(t, "Radio buttons without a label (RadioButton)".into()))),
         3 => body
-            .child(row().gap(2.0).center_y()
-                .child(link(s, t, "lnk_docs", "Open the documentation", true, |s| s.link_clicks += 1))
-                .child(icon(s, t.link.icons.external_link.new_ui_path, t.is_dark, t.link.metrics.icon_size.width, scale)))
-            .child(link(s, t, "lnk_off", "Disabled link", false, |_| {}))
-            .child(caption(t, times("Link opened", s.link_clicks))),
+            // Each link in a row of its own, so the column does not stretch it.
+            .child(row().child(external_link(s, t, icons, scale, "lnk_docs", "Open the documentation", true, |s| s.link_clicks += 1)))
+            .child(row().child(link(s, t, "lnk_notes", "Show the release notes", true, |s| s.link_clicks += 1)))
+            .child(row().child(external_link(s, t, icons, scale, "lnk_off", "Disabled external link", false, |_| {})))
+            .child(caption(t, times("Links opened", s.link_clicks))),
         4 => body
             .child(row().w(240.0).child(text_field::<App>(t, "tf_name", &s.name, "Your name", true, name_edit)))
             .child(row().w(240.0).child(text_field::<App>(t, "tf_locked", &s.locked, "", false, locked_edit))),

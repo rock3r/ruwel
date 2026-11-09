@@ -180,6 +180,19 @@ fn plausible_image(r: [f64; 4], b: [f64; 4]) -> bool {
     inside && r[2] * r[3] < b[2] * b[3] / 2.0
 }
 
+/// `g`, a glyph's rect, cut back where it covers a label beside it: the label's pixels, such as a
+/// link's underline running up to its icon, are text, not glyph. A label on the glyph's left moves
+/// its left edge, and one on its right its right edge.
+fn outside_labels(g: [f64; 4], labels: &[[f64; 4]]) -> [f64; 4] {
+    let (mut x0, mut x1) = (g[0], g[0] + g[2]);
+    for l in labels.iter().filter(|l| l[1] < g[1] + g[3] && g[1] < l[1] + l[3]) {
+        let (l0, l1) = (l[0], l[0] + l[2]);
+        if l1 <= x0 || x1 <= l0 { continue; }
+        if (l0 + l1) / 2.0 < (x0 + x1) / 2.0 { x0 = x0.max(l1) } else { x1 = x1.min(l0) }
+    }
+    [x0, g[1], (x1 - x0).max(0.0), g[3]]
+}
+
 /// `r` grown by `by` on every side, without leaving `within`.
 fn grown_within(r: [f64; 4], by: f64, within: [f64; 4]) -> [f64; 4] {
     let (x0, y0) = ((r[0] - by).max(within[0]), (r[1] - by).max(within[1]));
@@ -253,7 +266,7 @@ fn judge_control(n: &Node, rune: RuneFacts, labels: &[(String, [f64; 4])], glyph
     // icon, not the whole radio cell with its rounded fill. The pixel rule and the tree keep Jewel's role.
     let glyph = if image { None } else {
         let icon = rune.image.filter(|r| plausible_image(*r, n.b)).map(|r| grown_within(r, MARGIN_PT, n.b));
-        icon.or_else(|| glyphs.rect(glyph_role(&n.role, rune.role), n.b))
+        icon.or_else(|| glyphs.rect(glyph_role(&n.role, rune.role), n.b)).map(|g| outside_labels(g, &labs))
     };
     let (mut cn, mut cbad, mut tn, mut tsum, mut tmax) = (0usize, 0usize, 0usize, 0f64, 0u8);
     let (mut im_n, mut im_sum, mut im_max) = (0usize, 0f64, 0u8);
@@ -891,6 +904,17 @@ mod role_tests {
 #[cfg(test)]
 mod label_tests {
     use super::*;
+
+    /// A glyph rect grown into the label beside it stops where the label starts, on either side; a
+    /// label above or below it, or clear of it, leaves it as it is.
+    #[test]
+    fn a_glyph_rect_stops_at_the_label_beside_it() {
+        let icon = [40.0, 10.0, 20.0, 20.0];
+        assert_eq!(outside_labels(icon, &[[10.0, 12.0, 33.5, 16.0]]), [43.5, 10.0, 16.5, 20.0], "a label on the left");
+        assert_eq!(outside_labels(icon, &[[55.0, 12.0, 30.0, 16.0]]), [40.0, 10.0, 15.0, 20.0], "a label on the right");
+        assert_eq!(outside_labels(icon, &[[10.0, 40.0, 40.0, 16.0]]), icon, "a label below");
+        assert_eq!(outside_labels(icon, &[[0.0, 12.0, 30.0, 16.0]]), icon, "a label clear of it");
+    }
 
     fn label(x: f64) -> Value { json!({"role": "label", "bounds": [x, 0.0, 10.0, 10.0]}) }
 

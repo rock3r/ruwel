@@ -21,7 +21,7 @@ pub use icon_button::{icon_action_button, icon_button, selectable_icon_action_bu
                       toggleable_icon_action_button, toggleable_icon_button};
 pub use icons::{BlendMode, Horizontal, IconAlign, IconHints, IconLayer, IconLayout, Shape as IconShape, IconScale, IconUnit, Icons, SvgPatcher, ThemeIconData, Tint, Vertical};
 pub use interaction::{ComponentState, HasIx, Ix, interactive, track_window_activation};
-pub use link::link;
+pub use link::{external_link, link};
 pub use segmented_control::segmented_control;
 pub use memo::{memo_pure, view_pass};
 pub use text_field::text_field;

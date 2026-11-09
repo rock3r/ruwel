@@ -4,11 +4,11 @@ This guide covers Ruwel's buttons and selection controls (epic #5): what each on
 Jewel component it matches, and how the pointer and the keyboard activate it. Each control matches
 Jewel's Int UI as Jewel 0.42.0-263.7307.200 draws it, except for one radio button that Ruwel
 makes work on purpose. The `buttons`, `slim_buttons`, `icon_buttons`, `selectable_icon_buttons`,
-`icon_action_buttons`, `chips`, `checkboxes`, `radios` and `segmented_controls` parity fixtures check the controls on
+`icon_action_buttons`, `chips`, `checkboxes`, `radios`, `segmented_controls` and `links` parity fixtures check the controls on
 this page against Jewel.
 
-Buttons, icon buttons, checkboxes and radio buttons take the keyboard the same way, so they all
-use the same code, in `rune-intui/src/ruwel/activation.rs`.
+Buttons, icon buttons, checkboxes, radio buttons and links take the keyboard the same way, so they
+all use the same code, in `rune-intui/src/ruwel/activation.rs`.
 
 ## Buttons
 
@@ -506,3 +506,68 @@ held arrows, Space and Enter, and a disabled control. The state table in
 
 The showcase's Buttons page shows two segmented controls below the chips. The first one switches
 between Code, Split and Preview, and the second one is disabled.
+
+## Links
+
+A link is a line of link-coloured text that runs a function when it is activated. Ruwel has
+Jewel's two kinds:
+
+| Ruwel | Jewel | What it is |
+| --- | --- | --- |
+| `link` | `Link` | A link. |
+| `external_link` | `ExternalLink` | A link with the external link icon after its text, for a target outside the app. |
+
+```rust
+external_link(s, t, icons, scale, "docs", "Documentation", true, |s| s.open_docs())
+```
+
+A link does not open anything by itself. It calls your function, and your app opens the target.
+Jewel's `ExternalLink` can also take a URI and open it in the browser; in Ruwel, your function opens
+the URI. Accessibility tools see a link as a button, as in Jewel.
+
+A link is laid out where its parent puts it. A Rune column stretches its children to its width, so
+put a link in a row when it sits in a column. Otherwise its focus halo spans the column.
+
+### What a link draws
+
+A link's style is `theme.link`, which follows Jewel's `IntUiLinkStyling`. The text takes the link
+colour of its state, and it is underlined while the pointer is over it. An external link adds the
+theme's 16-point external link icon right after the text. A disabled link greys its text, and an
+external link also greys its icon with the theme's disabled appearance.
+
+Ruwel draws the underline itself, from the font's metrics, so it sits where Jewel puts it. Rune's
+own text underline is a fixed 2 points below the baseline and 1 point thick. Jewel takes the
+underline's position and thickness from the font, and Inter's is thinner and higher.
+
+![Links in a light and a dark block: Docs with the external link icon, Website, and a disabled Offline](img/links.png)
+
+### How a link is activated
+
+Links are activated the same way as buttons. The pointer activates one on release, and Space or
+Enter activates it once when the key comes up. Repeats of a held key do nothing. If focus moves on
+while the key is down, the press ends without activating the link. A link that is disabled while
+the key is down does not activate when the key comes up, and does not show the press when it is
+enabled again. A disabled link takes no input, and Tab skips it.
+
+A click focuses a link without drawing the focus halo. The halo appears only when the keyboard moves
+focus to the link, as in Jewel, which counts a link as focused only in keyboard input mode.
+
+![The light block's Docs link focused from the keyboard, with the focus halo around its text and icon](img/links-focused.png)
+
+### What Ruwel's external link does not have yet
+
+A right-click on Jewel's external link opens a menu with "Open link in browser" and "Copy link
+address". Ruwel has no popup menus yet (epic #8), so its external link has no menu.
+
+### How links are tested
+
+The `links` parity fixture shows the links in the first image, in a light block and a dark block.
+The parity run compares their trees, their pixels and their behaviour with Jewel's, at rest and in
+their hovered and pressed states. Its three scenarios are `click_and_keyboard`, `press_and_hover`
+and `held_keys`. After every step, the parity run compares how many times each kind of link was
+activated, and the focus, with Jewel's.
+
+The tests in `rune-intui/src/ruwel/link.rs` cover the keyboard rules, a link disabled during a held
+press, the focus halo after a click and after Tab, the icon's place, and the underline's position.
+
+The showcase's Links page has an external link, a link and a disabled external link.

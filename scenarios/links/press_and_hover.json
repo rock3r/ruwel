@@ -1,0 +1,13 @@
+{
+  "name": "press_and_hover",
+  "doc": "Real pointer interaction on the light and the dark links. A press dragged off the link ends without activating. Steps with `snap` are captured as images on both sides and compared.",
+  "steps": [
+    {"op": "move", "key": "xl", "snap": "real_xl_hover"},
+    {"op": "down", "key": "xl", "snap": "real_xl_down"},
+    {"op": "move", "at": [2, 2], "snap": "real_xl_down_out"},
+    {"op": "up", "at": [2, 2]},
+    {"op": "move", "key": "dark_xl", "snap": "real_dark_xl_hover"},
+    {"op": "click", "key": "dark_xl", "snap": "real_dark_xl_opened"},
+    {"op": "move", "at": [2, 2], "snap": "real_dark_xl_focused"}
+  ]
+}

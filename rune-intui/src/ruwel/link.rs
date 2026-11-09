@@ -1,24 +1,199 @@
-//! Link (Jewel's `Link.kt`, styled by `theme.link`): link-coloured text, underlined while hovered.
+//! Link and ExternalLink (Jewel's `Link.kt`, styled by `theme.link`): link-coloured text, underlined
+//! while hovered. `external_link` adds the external link icon after the text, as Jewel's
+//! `ExternalLink` does.
+//!
+//! Both follow Jewel's `LinkImpl`: a row that is clickable with the button role, so the pointer
+//! activates a link on release, and Space or Enter activates it once when the key comes up, with
+//! the shared code in `activation.rs`. Focus draws the focus halo around the row.
+use super::activation::on_activation_keys;
+use super::icons::IconHints;
 use super::theme::UnderlineBehavior;
-use super::{BASELINE_SHIM, HasIx, Theme, interactive};
-use rune::{El, Span, text};
+use super::{BASELINE_SHIM, HasIx, Icons, Theme, interactive};
+use rune::{El, el, row, text};
 
+/// A Jewel `Link` keyed `key`. Activation calls `on_click`.
 #[track_caller]
 pub fn link<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, enabled: bool,
                       on_click: fn(&mut S)) -> El {
+    link_impl(s, t, key, label, None, enabled, on_click)
+}
+
+/// A Jewel `ExternalLink` keyed `key`: a link with the theme's external link icon after its text.
+/// Activation calls `on_click`, which opens the target.
+#[allow(clippy::too_many_arguments)]
+#[track_caller]
+pub fn external_link<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+                               enabled: bool, on_click: fn(&mut S)) -> El {
+    let (path, size) = (t.link.icons.external_link.new_ui_path, &t.link.metrics.icon_size);
+    let hints = IconHints::int_ui(t.is_dark);
+    // A disabled link greys its icon with `disabledAppearance`, as Jewel's `LinkImpl` does. The
+    // icon has no state variants, so Jewel's `Stateful` hint leaves its file as it is.
+    let icon = if enabled { icons.icon_themed(path, &hints, size.width, scale) } else {
+        let d = &t.disabled_appearance_values;
+        icons.icon_disabled(path, &hints, size.width, scale, [d.brightness, d.contrast, d.alpha])
+    };
+    // An image inside the link, as Jewel's `Icon` is: the parity run judges its pixels as an image.
+    let icon = Icon { el: icon.size(size.width, size.height).role("image"), width: size.width, height: size.height };
+    link_impl(s, t, key, label, Some(icon), enabled, on_click)
+}
+
+/// The icon after a link's text, and its size in points.
+struct Icon { el: El, width: f32, height: f32 }
+
+#[track_caller]
+fn link_impl<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, icon: Option<Icon>, enabled: bool,
+                       on_click: fn(&mut S)) -> El {
     let f = s.ix().state(key, enabled);
     let (c, m) = (&t.link.colors, &t.link.metrics);
     let color = c.content_for(f);
-    let mut l = text(label).font(t.body()).color(color).offset(0.0, BASELINE_SHIM);
+    let font = t.body();
     let underline = match t.link.underline_behavior { UnderlineBehavior::ShowAlways => true, UnderlineBehavior::ShowOnHover => f.hovered };
-    if underline && enabled { l = l.spans(vec![Span::new(0, label.len()).underline(color)]); }
-    // Size to the text (a column would otherwise stretch it), so the focus halo hugs the label.
-    let mut l = l.key(key).role("link").label(label).focusable(enabled).disabled(!enabled).no_focus_ring().self_start();
-    // Focus halo: an outline as wide as the theme's, with focusHaloCornerSize corners, just outside the text.
-    if f.focused && enabled {
-        let w = t.global_metrics.outline_width;
-        l = l.radius(m.focus_halo_corner_size).outline(w, w / 2.0, t.global_colors.outlines.focused);
+    // The parent places the row, as in Compose. A Rune column stretches its children, so put a link
+    // in a row there, or the focus halo spans the column.
+    // The focus halo: Jewel's focus outline, as wide as the theme's and just outside the row, with
+    // focusHaloCornerSize corners. Jewel's link counts as focused only when the keyboard moved focus
+    // (`InputMode.Keyboard`), so a click focuses it without a halo: Rune's focus ring is the same,
+    // drawn only for keyboard focus.
+    let mut r = row().key(key).role("button").label(label).focusable(enabled).disabled(!enabled)
+        .radius(m.focus_halo_corner_size).focus_ring(t.global_metrics.outline_width, 0.0, t.global_colors.outlines.focused)
+        .center_y().gap(m.text_icon_gap).child(text(label).font(font).color(color).offset(0.0, BASELINE_SHIM));
+    // The underline runs under the text only: it is pinned in the row, short of the icon by the
+    // icon and the gap, and as far down as the text sits once the row centres it beside the icon.
+    if underline && enabled {
+        let (icon_w, icon_h) = icon.as_ref().map_or((0.0, 0.0), |i| (i.width + m.text_icon_gap, i.height));
+        let text_top = (font.line_height.max(icon_h) - font.line_height) / 2.0;
+        let (top, thickness) = underline_box(font.size, font.line_height);
+        r = r.child(el().pin(Some(0.0), Some(text_top + top + BASELINE_SHIM), Some(icon_w), None).h(thickness).fill(color));
     }
-    let l = interactive::<S>(l, key, enabled);
-    if enabled { l.on_press_tx(move |s: &mut S, tx| { tx.instant(); on_click(s) }) } else { l }
+    if let Some(icon) = icon { r = r.child(icon.el); }
+    let r = interactive::<S>(r, key, enabled);
+    if !enabled { return r; }
+    let r = r.on_press_tx(move |s: &mut S, tx| { tx.instant(); on_click(s) });
+    on_activation_keys::<S>(r, key, on_click)
+}
+
+/// Inter's underline, from its `post` and `hhea` tables (units per em 2048): the underline is
+/// centred 348 units below the baseline and is 140 units thick; the ascent is 1984 units and the
+/// descent 494.
+const INTER_UNITS_PER_EM: f32 = 2048.0;
+const INTER_UNDERLINE_POSITION: f32 = 348.0;
+const INTER_UNDERLINE_THICKNESS: f32 = 140.0;
+const INTER_ASCENT: f32 = 1984.0;
+const INTER_DESCENT: f32 = 494.0;
+
+/// The top and the thickness of a link's underline, in points from the top of a label of Inter at
+/// `size` in a line `line_height` tall. Skia draws Compose's underline from the font's metrics,
+/// centred on the font's underline position below the baseline, at fractional positions; Rune's
+/// span underline is a whole pixel thick, a fixed 2 points under the baseline. The baseline sits
+/// where the line box centres the font's ascent and descent.
+fn underline_box(size: f32, line_height: f32) -> (f32, f32) {
+    let em = size / INTER_UNITS_PER_EM;
+    let (ascent, descent) = (INTER_ASCENT * em, INTER_DESCENT * em);
+    let baseline = (line_height - (ascent + descent)) / 2.0 + ascent;
+    let thickness = INTER_UNDERLINE_THICKNESS * em;
+    (baseline + INTER_UNDERLINE_POSITION * em - thickness / 2.0, thickness)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ruwel::Ix;
+    use rune::{Cx, Env, Key, KeyEvent, Mods, Runtime, col};
+    use std::sync::Arc;
+
+    /// An external link and a link, each counting its activations; `enabled` turns both off.
+    struct S { ix: Ix, icons: Icons, opened: u32, clicked: u32, enabled: bool }
+    impl Default for S {
+        fn default() -> Self { S { ix: Ix::default(), icons: Icons::new(Arc::new(|| {})).blocking(), opened: 0, clicked: 0, enabled: true } }
+    }
+    impl HasIx for S {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+    fn view(s: &S, cx: &mut Cx<S>) -> El {
+        let t = Theme::light();
+        col().child(row().child(external_link(s, &t, &s.icons, cx.env().scale, "xl", "Docs", s.enabled, |s| s.opened += 1)))
+            .child(row().child(link(s, &t, "lnk", "Website", s.enabled, |s| s.clicked += 1)))
+    }
+    fn runtime() -> Runtime<S> {
+        let mut rt = Runtime::new(S::default(), view, (240.0, 80.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        rt
+    }
+    fn key(name: &str) -> KeyEvent {
+        let key = match name { "Tab" => Key::Tab, "Enter" => Key::Enter, _ => Key::Text(" ".into()) };
+        KeyEvent { key, mods: Mods::default() }
+    }
+    fn step(rt: &mut Runtime<S>, f: impl FnOnce(&mut Runtime<S>)) { f(rt); rt.frame(1.0 / 60.0); }
+
+    /// As Jewel's `clickable` link: Space or Enter going down shows the press, repeats do
+    /// nothing, the release activates once, and a press whose focus moves on ends without one.
+    #[test]
+    fn space_and_enter_press_on_the_way_down_and_activate_once_on_release() {
+        let mut rt = runtime();
+        step(&mut rt, |rt| rt.key(key("Tab")));
+        for name in ["Space", "Enter"] {
+            let before = rt.state.opened;
+            step(&mut rt, |rt| rt.key(key(name)));
+            assert_eq!((rt.state.opened, rt.state.ix.pressed), (before, Some("xl")), "{name} down presses and does not activate");
+            for _ in 0..3 { step(&mut rt, |rt| rt.repeat_key(key(name))); }
+            assert_eq!(rt.state.opened, before, "{name} repeats do nothing");
+            step(&mut rt, |rt| { rt.key_up(key(name)); });
+            assert_eq!((rt.state.opened, rt.state.ix.pressed), (before + 1, None), "{name} release activates once");
+        }
+        let (opened, clicked) = (rt.state.opened, rt.state.clicked);
+        step(&mut rt, |rt| rt.key(key("Space")));
+        step(&mut rt, |rt| rt.key(key("Tab")));
+        rt.frame(1.0 / 60.0);
+        assert_eq!((rt.state.ix.focused, rt.state.ix.pressed), (Some("lnk"), None), "moving focus on ends the press");
+        step(&mut rt, |rt| { rt.key_up(key("Space")); });
+        assert_eq!((rt.state.opened, rt.state.clicked), (opened, clicked), "the release activates neither link");
+    }
+
+    /// A link disabled while Space is held does not activate when Space comes up, and does not
+    /// show a press when it is enabled again, as Compose cancels the press of a disabled clickable.
+    #[test]
+    fn a_link_disabled_during_a_held_press_does_not_activate() {
+        let mut rt = runtime();
+        step(&mut rt, |rt| rt.key(key("Tab")));
+        step(&mut rt, |rt| rt.key(key("Space")));
+        assert_eq!(rt.state.ix.pressed, Some("xl"));
+        step(&mut rt, |rt| rt.update(|s, _| s.enabled = false));
+        step(&mut rt, |rt| { rt.key_up(key("Space")); });
+        step(&mut rt, |rt| rt.update(|s, _| s.enabled = true));
+        assert_eq!((rt.state.opened, rt.state.ix.state("xl", true).pressed), (0, false));
+    }
+
+    /// Jewel shows the focus halo only when the keyboard moved focus: a click focuses the link
+    /// without it, and Tab shows it.
+    #[test]
+    fn a_click_focuses_without_the_halo_and_tab_shows_it() {
+        let mut rt = runtime();
+        let (x, y) = rt.find("lnk").unwrap();
+        step(&mut rt, |rt| { rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); });
+        let lnk = |rt: &Runtime<S>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("lnk")).unwrap();
+        assert_eq!((rt.state.clicked, lnk(&rt).focused, lnk(&rt).focus_visible), (1, true, false));
+        step(&mut rt, |rt| rt.key(key("Tab")));
+        step(&mut rt, |rt| rt.key(key("Tab")));
+        assert_eq!((lnk(&rt).focused, lnk(&rt).focus_visible), (true, true));
+    }
+
+    /// The external link is its text, then the 16 pt external link icon, with Jewel's 0 pt gap.
+    #[test]
+    fn an_external_link_draws_its_icon_after_its_text() {
+        let rt = runtime();
+        let els = rt.elements();
+        let xl = els.iter().find(|e| e.key.as_deref() == Some("xl")).unwrap();
+        let icon = els.iter().rfind(|e| e.path.starts_with(&format!("{}/", xl.path)) && e.text.is_none()).unwrap();
+        assert_eq!(([icon.rect[2], icon.rect[3]], icon.rect[0] + icon.rect[2]), ([16.0, 16.0], xl.rect[0] + xl.rect[2]));
+    }
+
+    /// Inter at 13 pt in Ruwel's 15.5 pt line: the baseline is 12.48 pt down, and Skia's underline
+    /// is 0.89 pt thick, centred 2.21 pt under it.
+    #[test]
+    fn the_underline_follows_inters_metrics() {
+        let (top, thickness) = underline_box(13.0, 15.5);
+        assert!((thickness - 0.8887).abs() < 1e-3, "{thickness}");
+        assert!((top - 14.2437).abs() < 1e-3, "{top}");
+    }
 }
