@@ -27,15 +27,17 @@ impl Check {
 /// What a check looks at. Each check kind uses a fixed set of keys; build targets with the
 /// constructors so that parsed entries and observed checks compare equal.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Target { pub check: Check, pub component: Option<String>, pub scene: Option<String>, pub scenario: Option<String>, pub step: Option<u64>, pub field: String }
+pub struct Target { pub check: Check, pub fixture: Option<String>, pub component: Option<String>, pub scene: Option<String>, pub scenario: Option<String>, pub step: Option<u64>, pub field: String }
 
 impl Target {
-    fn new(check: Check, field: &str) -> Target { Target { check, component: None, scene: None, scenario: None, step: None, field: field.into() } }
+    fn new(check: Check, field: &str) -> Target { Target { check, fixture: None, component: None, scene: None, scenario: None, step: None, field: field.into() } }
     /// A field of a keyed node in the semantics tree: role, name, disabled or bounds.
     pub fn tree(component: &str, field: &str) -> Target { Target { component: Some(component.into()), ..Target::new(Check::Tree, field) } }
-    /// An observed field after one step (1-based) of a shared scenario.
-    pub fn behaviour(scenario: &str, step: u64, field: &str) -> Target {
-        Target { scenario: Some(scenario.into()), step: Some(step), ..Target::new(Check::Behaviour, field) }
+    /// An observed field after one step (1-based) of a scenario of one fixture. Several fixtures
+    /// have scenarios with the same name (click_and_keyboard, inactive_window), so the fixture is
+    /// part of the target: an entry for one fixture never covers another.
+    pub fn behaviour(fixture: &str, scenario: &str, step: u64, field: &str) -> Target {
+        Target { fixture: Some(fixture.into()), scenario: Some(scenario.into()), step: Some(step), ..Target::new(Check::Behaviour, field) }
     }
     /// A pixel metric (chrome_ratio, text_mean_delta, text_ink_delta, image_mean_delta or
     /// glyph_mean_delta) of one control in one scene.
@@ -47,6 +49,7 @@ impl Target {
 
     pub fn to_json(&self) -> Value {
         let mut m = Map::new();
+        if let Some(x) = &self.fixture { m.insert("fixture".into(), json!(x)); }
         if let Some(c) = &self.component { m.insert("component".into(), json!(c)); }
         if let Some(s) = &self.scene { m.insert("scene".into(), json!(s)); }
         if let Some(s) = &self.scenario { m.insert("scenario".into(), json!(s)); }
@@ -59,6 +62,7 @@ impl Target {
 impl fmt::Display for Target {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "{}", self.check.name())?;
+        if let Some(x) = &self.fixture { write!(f, " {x}")?; }
         if let Some(s) = &self.scenario { write!(f, " {s}")?; }
         if let Some(s) = self.step { write!(f, " step {s}")?; }
         if let Some(s) = &self.scene { write!(f, " {s}")?; }
@@ -158,12 +162,12 @@ fn parse_target(check: Check, t: &Value, ctx: &str) -> Result<Target, String> {
             Target::tree(&string(o, "component", ctx)?, &field)
         }
         Check::Behaviour => {
-            only_keys(o, &["scenario", "step", "field"], ctx)?;
+            only_keys(o, &["fixture", "scenario", "step", "field"], ctx)?;
             let step = match o.get("step") {
                 Some(v) => v.as_u64().filter(|s| *s >= 1).ok_or(format!("{ctx}: \"step\" must be a whole number from 1 (the first step)"))?,
                 None => return Err(format!("{ctx}: \"step\" is missing")),
             };
-            Target::behaviour(&string(o, "scenario", ctx)?, step, &field)
+            Target::behaviour(&string(o, "fixture", ctx)?, &string(o, "scenario", ctx)?, step, &field)
         }
         Check::Pixels => {
             only_keys(o, &["component", "scene", "field"], ctx)?;
@@ -456,13 +460,24 @@ mod tests {
 
     #[test]
     fn exact_rune_value_applies_only_to_that_value() {
-        let a = parse(&file(json!([{"id": "enter", "check": "behaviour", "target": {"scenario": "click_and_keyboard", "step": 4, "field": "ok_clicks"},
+        let a = parse(&file(json!([{"id": "enter", "check": "behaviour", "target": {"fixture": "buttons", "scenario": "click_and_keyboard", "step": 4, "field": "ok_clicks"},
             "allow": {"rune": 0}, "reason": "Rune sends Return to the default button.", "owner": "#5"}]))).unwrap();
-        let t = Target::behaviour("click_and_keyboard", 4, "ok_clicks");
+        let t = Target::behaviour("buttons", "click_and_keyboard", 4, "ok_clicks");
         assert!(Ledger::new(&a.entries).judge(&t, &Measure::Exact { jewel: json!(1), rune: json!(0) }).ok);
         assert!(!Ledger::new(&a.entries).judge(&t, &Measure::Exact { jewel: json!(1), rune: json!(2) }).ok);
         // Another step is not covered.
-        assert!(!Ledger::new(&a.entries).judge(&Target::behaviour("click_and_keyboard", 5, "ok_clicks"), &Measure::Exact { jewel: json!(1), rune: json!(0) }).ok);
+        assert!(!Ledger::new(&a.entries).judge(&Target::behaviour("buttons", "click_and_keyboard", 5, "ok_clicks"), &Measure::Exact { jewel: json!(1), rune: json!(0) }).ok);
+        // The same step of another fixture's scenario with the same name is not covered either.
+        assert!(!Ledger::new(&a.entries).judge(&Target::behaviour("slim_buttons", "click_and_keyboard", 4, "ok_clicks"), &Measure::Exact { jewel: json!(1), rune: json!(0) }).ok);
+    }
+
+    #[test]
+    fn a_behaviour_entry_names_its_fixture() {
+        let e = |target: Value| file(json!([{"id": "enter", "check": "behaviour", "target": target,
+            "allow": {"rune": 0}, "reason": "Rune sends Return to the default button.", "owner": "#5"}]));
+        let msg = err(&e(json!({"scenario": "click_and_keyboard", "step": 4, "field": "ok_clicks"})));
+        assert!(msg.contains("\"fixture\""), "{msg}");
+        assert!(parse(&e(json!({"fixture": "buttons", "scenario": "click_and_keyboard", "step": 4, "field": "ok_clicks"}))).is_ok());
     }
 
     #[test]

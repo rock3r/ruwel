@@ -404,7 +404,7 @@ fn main() {
             let issues: Vec<String> = jo.iter().filter_map(|(k, jv)| match ro.get(k) {
                 None => Some(format!("{k}: missing on Rune side")),
                 Some(rv) => {
-                    let verdict = ledger.judge(&Target::behaviour(name, i as u64 + 1, k), &Measure::Exact { jewel: jv.clone(), rune: rv.clone() });
+                    let verdict = ledger.judge(&Target::behaviour(fx, name, i as u64 + 1, k), &Measure::Exact { jewel: jv.clone(), rune: rv.clone() });
                     allowed_by.extend(verdict.allowed_by);
                     (!verdict.ok).then(|| format!("{k}: jewel {jv}, rune {rv}"))
                 }
