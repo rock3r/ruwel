@@ -62,6 +62,7 @@ registry! {
     chips,
     icon_buttons,
     selectable_icon_buttons,
+    segmented_controls,
     icon_action_buttons,
     radios,
     slim_buttons,

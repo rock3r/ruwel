@@ -135,6 +135,8 @@ tokens! {
     pub struct Size { width: f32, height: f32 }
     /// Compose's `PaddingValues`, left to right.
     pub struct Padding { start: f32, top: f32, end: f32, bottom: f32 }
+    /// A `DpSize` whose sides may be `Dp.Unspecified` (`None`), as a minimum size can be.
+    pub struct MinSize { width: Option<f32>, height: Option<f32> }
     /// Compose's `DpOffset`.
     pub struct Offset { x: f32, y: f32 }
     /// Jewel's `IconKey`: the classic and new UI paths of an IntelliJ Platform icon.

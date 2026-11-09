@@ -49,12 +49,27 @@ struct Node { key: String, role: String, name: String, disabled: bool, b: [f64; 
 fn rune_nodes(v: &Value, out: &mut Vec<Node>, label: &mut Vec<(String, [f64; 4])>, image: &mut Vec<(String, [f64; 4])>) {
     if let Some(k) = v["key"].as_str() {
         let kids = v["children"].as_array().cloned().unwrap_or_default();
-        if let Some(l) = kids.iter().find(|c| c["role"] == "label") { label.push((k.into(), bounds(&l["bounds"]))); }
+        label.extend(label_rects(v).into_iter().map(|b| (k.to_string(), b)));
         if let Some(i) = kids.iter().find(|c| c["role"] == "image") { image.push((k.into(), bounds(&i["bounds"]))); }
         out.push(Node { key: k.into(), role: role(&v["role"]), name: v["name"].as_str().unwrap_or("").into(),
             disabled: v["states"].as_array().is_some_and(|s| s.iter().any(|x| x == "disabled")), b: bounds(&v["bounds"]) });
     }
     for c in v["children"].as_array().into_iter().flatten() { rune_nodes(c, out, label, image); }
+}
+/// The text a keyed node's pixels are judged as text over: its first label child or, when it has
+/// none, every label under its unkeyed descendants, as a segmented control's labels sit inside its
+/// unkeyed buttons. A keyed descendant is a control of its own, so its labels are its own.
+fn label_rects(v: &Value) -> Vec<[f64; 4]> {
+    fn deep(v: &Value, out: &mut Vec<[f64; 4]>) {
+        for c in v["children"].as_array().into_iter().flatten().filter(|c| c["key"].is_null()) {
+            if c["role"] == "label" { out.push(bounds(&c["bounds"])) } else { deep(c, out) }
+        }
+    }
+    let kids = v["children"].as_array().cloned().unwrap_or_default();
+    if let Some(l) = kids.iter().find(|c| c["role"] == "label") { return vec![bounds(&l["bounds"])]; }
+    let mut out = vec![];
+    deep(v, &mut out);
+    out
 }
 fn jewel_nodes(v: &Value, out: &mut Vec<Node>) {
     if let Some(k) = v["key"].as_str() {
@@ -227,7 +242,10 @@ fn fixture_list(root: &Path) -> (Vec<(String, Value)>, Vec<Value>) {
 #[allow(clippy::too_many_arguments)]
 fn judge_control(n: &Node, rune: RuneFacts, labels: &[(String, [f64; 4])], glyphs: &Glyphs, a: &Img, b: &Img, scale: f64, s: &str, ledger: &mut Ledger, heat: &mut [u8]) -> Value {
     let image = pixel_rule(&n.role) == PixelRule::Image;
-    let lab = if image { None } else { labels.iter().find(|(k, _)| *k == n.key).map(|(_, b)| *b) };
+    // Every label of the control is text, for the text rules and the text ink; the diagnostics below
+    // look at the first.
+    let labs: Vec<[f64; 4]> = if image { vec![] } else { labels.iter().filter(|(k, _)| *k == n.key).map(|(_, b)| *b).collect() };
+    let lab = labs.first().copied();
     // The control's image child (an icon button's icon), or else a checkbox or radio glyph: judged
     // as an image, as both sides rasterize the same SVG. An image child takes the margin an image
     // control takes, inside the control, so its icon is measured as the icons fixture measures one.
@@ -247,7 +265,7 @@ fn judge_control(n: &Node, rune: RuneFacts, labels: &[(String, [f64; 4])], glyph
             let i = y * a.w + x;
             let d = delta(a.px[i], b.px[i]);
             let (fx, fy) = (x as f64 / scale, y as f64 / scale);
-            let in_text = lab.is_some_and(|l| fx >= l[0] - 1.0 && fx < l[0] + l[2] + 1.0 && fy >= l[1] && fy < l[1] + l[3]);
+            let in_text = labs.iter().any(|l| fx >= l[0] - 1.0 && fx < l[0] + l[2] + 1.0 && fy >= l[1] && fy < l[1] + l[3]);
             let in_glyph = glyph.is_some_and(|g| fx >= g[0] && fx < g[0] + g[2] && fy >= g[1] && fy < g[1] + g[3]);
             if image { im_n += 1; im_sum += d as f64; im_max = im_max.max(d); }
             else if in_glyph { gn += 1; gsum += d as f64; gmax = gmax.max(d); }
@@ -867,6 +885,36 @@ mod role_tests {
         assert_eq!(jewel_role_for("", "button"), "");
         assert_eq!(jewel_role_for("button", "group"), "button");
         assert_eq!(jewel_role_for("image", "image"), "image");
+    }
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::*;
+
+    fn label(x: f64) -> Value { json!({"role": "label", "bounds": [x, 0.0, 10.0, 10.0]}) }
+
+    /// A control whose labels sit in its unkeyed buttons, as a segmented control's do, is judged as
+    /// text over all of them; a label inside a keyed descendant belongs to that descendant.
+    #[test]
+    fn a_controls_labels_include_its_unkeyed_descendants_but_not_its_keyed_ones() {
+        let control = json!({"key": "seg", "bounds": [0.0, 0.0, 60.0, 10.0], "children": [
+            {"role": "radio-button", "children": [label(0.0)]},
+            {"role": "radio-button", "children": [{"role": "group", "children": [label(20.0)]}]},
+            {"key": "inner", "role": "button", "bounds": [40.0, 0.0, 10.0, 10.0], "children": [label(40.0)]},
+        ]});
+        assert_eq!(label_rects(&control), vec![[0.0, 0.0, 10.0, 10.0], [20.0, 0.0, 10.0, 10.0]]);
+        let (mut nodes, mut labels, mut images) = (vec![], vec![], vec![]);
+        rune_nodes(&control, &mut nodes, &mut labels, &mut images);
+        assert_eq!(labels.iter().filter(|(k, _)| k == "seg").count(), 2);
+        assert_eq!(labels.iter().filter(|(k, _)| k == "inner").map(|(_, b)| b[0]).collect::<Vec<_>>(), vec![40.0]);
+    }
+
+    /// A control with a label of its own keeps only that one, as before.
+    #[test]
+    fn a_control_with_a_label_child_is_judged_over_that_label() {
+        let button = json!({"key": "ok", "children": [label(0.0), {"role": "group", "children": [label(20.0)]}]});
+        assert_eq!(label_rects(&button), vec![[0.0, 0.0, 10.0, 10.0]]);
     }
 }
 

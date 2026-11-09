@@ -83,7 +83,8 @@ pub fn check_held_keys(steps: &[Value]) {
 /// The key a scenario step names.
 fn scenario_key(step: &Value) -> KeyEvent {
     let key = match step["name"].as_str().unwrap() {
-        "Tab" => Key::Tab, "Space" => Key::Text(" ".into()), "Enter" => Key::Enter, n => panic!("key {n}") };
+        "Tab" => Key::Tab, "Space" => Key::Text(" ".into()), "Enter" => Key::Enter, "Left" => Key::Left, "Right" => Key::Right,
+        n => panic!("key {n}") };
     KeyEvent { key, mods: Mods::default() }
 }
 
@@ -122,6 +123,13 @@ fn json_files(dir: &Path) -> Vec<PathBuf> {
     v.retain(|p| p.extension().is_some_and(|x| x == "json"));
     v.sort();
     v
+}
+
+/// The arrow keys a segmented control takes (#111) reach Rune as its Left and Right keys.
+#[test]
+fn scenario_steps_name_the_arrow_keys() {
+    assert_eq!(scenario_key(&json!({"op": "key", "name": "Left"})).key, Key::Left);
+    assert_eq!(scenario_key(&json!({"op": "key_down", "name": "Right"})).key, Key::Right);
 }
 
 #[test]

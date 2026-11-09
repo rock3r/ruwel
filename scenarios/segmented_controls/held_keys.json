@@ -1,0 +1,18 @@
+{
+  "name": "held_keys",
+  "doc": "The arrow keys on a focused segmented control: Right held with repeats selects the next button once, on release; Left on the first button stays there; Space and Enter do nothing. Steps with `snap` are captured as images on both sides and compared.",
+  "steps": [
+    { "op": "key", "name": "Tab", "snap": "real_seg_focused" },
+    { "op": "key_down", "name": "Right", "snap": "real_seg_right_down" },
+    { "op": "key_repeat", "name": "Right", "count": 3 },
+    { "op": "key_up", "name": "Right", "snap": "real_seg_right_up" },
+    { "op": "key", "name": "Left" },
+    { "op": "key", "name": "Left", "snap": "real_seg_first" },
+    { "op": "key", "name": "Left" },
+    { "op": "key", "name": "Space" },
+    { "op": "key", "name": "Enter" },
+    { "op": "key", "name": "Right" },
+    { "op": "key", "name": "Right" },
+    { "op": "key", "name": "Right", "snap": "real_seg_last" }
+  ]
+}

@@ -199,6 +199,39 @@ fn chips_pick_jewels_colours_in_every_state() {
     }
 }
 
+/// `SegmentedControlButtonColors.backgroundFor`, `borderFor` and `contentFor` in every combination of
+/// `E`nabled, `H`overed, `P`ressed, `S`elected and the whole control having focus (`C`), and
+/// `SegmentedControlColors.borderFor` in every combination of `E`, `F`ocused, `H` and `P`. The rules
+/// come from Jewel 0.42's bytecode.
+#[test]
+fn segmented_controls_pick_jewels_colours_in_every_state() {
+    for theme in ["light", "dark", "light_header"] {
+        let d = dump(theme);
+        let t = Theme::VARIANTS.iter().find(|(id, _)| *id == theme).unwrap().1();
+        let b = &t.segmented_control_button.colors;
+        for bits in 0..32u32 {
+            let flags: String = "EHPSC".chars().enumerate().filter(|(i, _)| bits & (1 << i) != 0).map(|(_, f)| f).collect();
+            let on = |f| flags.contains(f);
+            let s = state(&flags.replace('C', ""));
+            let background = if !on('E') { "" } else if on('S') && on('C') { "SelectedFocused" } else if on('S') { "Selected" }
+                else if on('P') { "Pressed" } else if on('H') { "Hovered" } else { "" };
+            let border = if !on('S') { "" } else if !on('E') { "SelectedDisabled" } else if on('C') { "SelectedFocused" } else { "Selected" };
+            let content = if on('E') { "" } else { "Disabled" };
+            check(&d, format!("segmentedControlButton.colors.background{background}"), hex(b.background_for(s, on('C'))), &flags);
+            check(&d, format!("segmentedControlButton.colors.border{border}"), hex(b.border_for(s, on('C'))), &flags);
+            check(&d, format!("segmentedControlButton.colors.content{content}"), hex(b.content_for(s)), &flags);
+        }
+        let c = &t.segmented_control.colors;
+        for bits in 0..16u32 {
+            let flags: String = "EFHP".chars().enumerate().filter(|(i, _)| bits & (1 << i) != 0).map(|(_, f)| f).collect();
+            let on = |f| flags.contains(f);
+            let border = if on('F') && on('E') { "Focused" } else if !on('E') { "Disabled" } else if on('P') { "Pressed" }
+                else if on('H') { "Hovered" } else { "" };
+            check(&d, format!("segmentedControl.colors.border{border}"), hex(c.border_for(state(&flags))), &flags);
+        }
+    }
+}
+
 #[test]
 fn an_inactive_window_changes_the_title_bar_and_the_window_border() {
     for (id, theme) in Theme::VARIANTS {

@@ -1,0 +1,134 @@
+//! SegmentedControl (Jewel's `SegmentedControl.kt` and `SegmentedControlButton.kt`, styled by
+//! `theme.segmented_control` and `theme.segmented_control_button`): a row of buttons, one of them
+//! selected, inside one border.
+//!
+//! As in Jewel, the control takes focus and the keyboard as a whole; its buttons take the pointer but
+//! never focus. When Right comes up the next button is selected, when Left comes up the one before,
+//! and at either end nothing changes. A held arrow's repeats are key presses, which the control
+//! ignores, so a held arrow selects once, on release. Space and Enter do nothing.
+use super::{BASELINE_SHIM, HasIx, Theme, interactive};
+use rune::{El, row, text};
+
+/// A Jewel segmented control keyed `key`, with one button per `(key, label)` in `buttons` and the
+/// button at `selected` selected. `on_select` runs with a button's index when the pointer selects it
+/// or an arrow key moves the selection to it; the app then selects it, as Jewel's `onSelect` asks.
+#[allow(clippy::too_many_arguments)]
+#[track_caller]
+pub fn segmented_control<S: HasIx>(s: &S, t: &Theme, key: &'static str, buttons: &'static [(&'static str, &'static str)],
+                                   selected: usize, enabled: bool, on_select: fn(&mut S, usize)) -> El {
+    let ix = s.ix();
+    let st = ix.state(key, enabled);
+    let (cm, cc) = (&t.segmented_control.metrics, &t.segmented_control.colors);
+    let (bm, bc) = (&t.segmented_control_button.metrics, &t.segmented_control_button.colors);
+    let control_focused = st.focused && enabled;
+
+    let mut items = row().center_y();
+    for (i, &(button_key, label)) in buttons.iter().enumerate() {
+        let bs = ix.state(button_key, enabled).with_selected(i == selected);
+        let content = row().min_h(bm.min_size.height.unwrap_or(0.0))
+            .pl(bm.segmented_button_padding.start).pr(bm.segmented_button_padding.end)
+            .pt(bm.segmented_button_padding.top).pb(bm.segmented_button_padding.bottom).center()
+            .child(text(label).font(t.body()).color(bc.content_for(bs)).offset(0.0, BASELINE_SHIM));
+        let content = match bm.min_size.width { Some(w) => content.min_w(w), None => content };
+        // Jewel's buttons are selectable with the radio button role, and cannot take focus. They have
+        // no test tag in Jewel, so the button has no key here: `button_key` names it for hover and
+        // press, and keys a box around it that accessibility tools do not see, for its laid-out
+        // size. The border is centred on the button's edge (`Stroke.Alignment.Center`).
+        let b = row().role("radio").label(label).checked(i == selected).disabled(!enabled)
+            .radius(radius(bm.corner_size, button_key, bm.min_size.height.unwrap_or(0.0))).fill(bc.background_for(bs, control_focused))
+            .outline(bm.border_width, -bm.border_width / 2.0, bc.border_for(bs, control_focused))
+            .child(content);
+        let b = interactive::<S>(b, button_key, enabled);
+        let b = if enabled { b.on_press_tx(move |s: &mut S, tx| { tx.instant(); on_select(s, i) }) } else { b };
+        items = items.child(row().key(button_key).role("none").child(b));
+    }
+
+    // The row takes focus and the arrows, as Jewel's `focusable` and `onKeyEvent` row does, and
+    // carries the control's key. Jewel's test tag sits on the box around the row; the box and the
+    // row have the same bounds, and the oracles name a focused node by its nearest tagged ancestor.
+    let n = buttons.len();
+    // Before the first layout, a control is at least as tall as a button and its two borders.
+    let control_min_h = bm.min_size.height.unwrap_or(0.0) + 2.0 * cm.border_width;
+    // Rune makes a node with pointer handlers a button, and Jewel's row is no button, so the row
+    // only follows focus here; the box around it takes hover and press for the control's state.
+    let focus_row = row().key(key).focusable(enabled).no_focus_ring().padding(cm.border_width).center()
+        .radius(radius(cm.corner_size, key, control_min_h)).child(items);
+    let focus_row = if !enabled { focus_row } else {
+        focus_row
+            .on_focus_change(move |s: &mut S, focused, tx| {
+                tx.instant();
+                let ix = s.ix_mut();
+                if focused { ix.focused = Some(key) } else if ix.focused == Some(key) { ix.focused = None }
+                // As `interactive` does: losing focus ends a press the control holds.
+                if !focused {
+                    if ix.pressed == Some(key) { ix.pressed = None }
+                    if ix.press_left == Some(key) { ix.press_left = None }
+                }
+            })
+            // Arrow presses and their repeats are taken, so Rune does not move focus with them.
+            .on_key(|_: &mut S, k, _| matches!(k.key, rune::Key::Left | rune::Key::Right))
+            .on_key_up(move |s: &mut S, k, tx| match k.key {
+                rune::Key::Right => { if selected + 1 < n { tx.instant(); on_select(s, selected + 1) } true }
+                rune::Key::Left => { if selected > 0 { tx.instant(); on_select(s, selected - 1) } true }
+                _ => false,
+            })
+    };
+    // The box behind the row draws the control's border. Jewel centres it (`Stroke.Alignment.Center`)
+    // on the box's shape shrunk by the border width (`expand = -borderWidth`), so its middle runs one
+    // border width inside the box, over the buttons' own borders. With focus, Jewel's focus outline
+    // goes around the box.
+    // Jewel marks the buttons of a disabled control disabled, not the control itself.
+    let b = row().radius(radius(cm.corner_size, key, control_min_h))
+        .outline(cm.border_width, -(cm.border_width + cm.border_width / 2.0), cc.border_for(st)).child(focus_row);
+    let b = interactive::<S>(b, key, enabled);
+    // Jewel's focus outline (`Stroke.Alignment.Outside`) also goes around the box's shape shrunk by
+    // the border width, so it starts one border width inside the box. Its box is always there, so
+    // gaining focus does not move the focused row in the tree; without focus it draws nothing.
+    let outline = if control_focused { t.global_metrics.outline_width } else { 0.0 };
+    row().radius(radius(cm.corner_size, key, control_min_h)).outline(outline, -cm.border_width, t.global_colors.outlines.focused).child(b)
+}
+
+/// The radius of a corner on the element keyed `key`. Compose takes a percentage corner of the
+/// shape's real size, so a percentage is taken of the element's laid-out size; before the first
+/// layout, `min_h` stands in for its shorter side, and `layout_size` runs the view again once the
+/// size is known, in the same commit. Int UI's segmented controls use 3 dp.
+fn radius(size: super::theme::CornerSize, key: &str, min_h: f32) -> f32 {
+    let [w, h] = rune::memo::layout_size(key).unwrap_or([f32::MAX, min_h]);
+    size.resolve(w, h)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ruwel::{Ix, theme::CornerSize};
+    use rune::{Cx, Env, Runtime, col};
+
+    struct S { ix: Ix, theme: Theme }
+    impl HasIx for S {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+    const BUTTONS: [(&str, &str); 2] = [("a", "Alpha"), ("b", "Beta")];
+    fn view(s: &S, _: &mut Cx<S>) -> El { col().child(segmented_control(s, &s.theme, "seg", &BUTTONS, 0, true, |_, _| {})) }
+
+    /// A percentage corner is taken of the laid-out size, as Compose does, for the control and for
+    /// each button: a control 29.5 pt tall with a 50% corner has 14.75 pt corners, and its 27.5 pt
+    /// buttons 13.75 pt ones, not half of the 22 pt minimum.
+    #[test]
+    fn a_percent_corner_follows_the_laid_out_size() {
+        let mut theme = Theme::light();
+        theme.segmented_control.metrics.corner_size = CornerSize::Percent(50.0);
+        theme.segmented_control_button.metrics.corner_size = CornerSize::Percent(50.0);
+        let mut rt = Runtime::new(S { ix: Ix::default(), theme }, view, (240.0, 80.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        let els = rt.elements();
+        let control = els.iter().find(|e| e.key.as_deref() == Some("seg")).unwrap();
+        assert_eq!((control.rect[3], control.radius), (29.5, 29.5 * 0.5), "{:?}", control.rect);
+        for key in ["a", "b"] {
+            let wrapper = els.iter().find(|e| e.key.as_deref() == Some(key)).unwrap();
+            let button = els.iter().find(|e| e.path.starts_with(&format!("{}/", wrapper.path)) && e.radius > 0.0).unwrap();
+            let side = button.rect[2].min(button.rect[3]);
+            assert_eq!((side, button.radius), (27.5, 27.5 * 0.5), "{key}: {:?}", button.rect);
+        }
+    }
+}

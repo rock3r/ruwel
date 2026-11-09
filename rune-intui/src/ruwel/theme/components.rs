@@ -2,7 +2,7 @@
 //! `IntUiRadioButtonStyling.kt`, `IntUiLinkStyling.kt`, `IntUiTextFieldStyling.kt` and
 //! `IntUiIconButtonStyling.kt`. Each constructor follows its Kotlin factory, default by default.
 use super::palette::Palette;
-use super::tokens::{CornerSize, IconKey, Padding, Size, StrokeAlignment, UnderlineBehavior, tokens};
+use super::tokens::{CornerSize, IconKey, MinSize, Padding, Size, StrokeAlignment, UnderlineBehavior, tokens};
 use crate::ruwel::interaction::ComponentState;
 use rune::Color;
 
@@ -43,6 +43,30 @@ tokens! {
     pub struct ChipMetrics { corner_size: CornerSize, padding: Padding, border_width: f32, border_width_selected: f32, min_size: Size }
     /// Jewel's `ChipStyle`.
     pub struct ChipStyle { colors: ChipColors, metrics: ChipMetrics }
+
+    /// Jewel's `SegmentedControlColors`: the border of the whole control. Brushes in Jewel; every Int UI
+    /// one is a solid colour.
+    pub struct SegmentedControlColors {
+        border: Color, border_disabled: Color, border_pressed: Color, border_hovered: Color, border_focused: Color,
+    }
+    /// Jewel's `SegmentedControlMetrics`.
+    pub struct SegmentedControlMetrics { corner_size: CornerSize, border_width: f32 }
+    /// Jewel's `SegmentedControlStyle`.
+    pub struct SegmentedControlStyle { colors: SegmentedControlColors, metrics: SegmentedControlMetrics }
+
+    /// Jewel's `SegmentedControlButtonColors`: one button of the control. Brushes in Jewel; every Int
+    /// UI one is a solid colour.
+    pub struct SegmentedControlButtonColors {
+        background: Color, background_pressed: Color, background_hovered: Color, background_selected: Color,
+        background_selected_focused: Color, content: Color, content_disabled: Color,
+        border: Color, border_selected: Color, border_selected_disabled: Color, border_selected_focused: Color,
+    }
+    /// Jewel's `SegmentedControlButtonMetrics`.
+    pub struct SegmentedControlButtonMetrics {
+        corner_size: CornerSize, segmented_button_padding: Padding, min_size: MinSize, border_width: f32,
+    }
+    /// Jewel's `SegmentedControlButtonStyle`.
+    pub struct SegmentedControlButtonStyle { colors: SegmentedControlButtonColors, metrics: SegmentedControlButtonMetrics }
 
     /// Jewel's `CheckboxColors`. An unspecified content colour falls back to the theme's content colour.
     pub struct CheckboxColors { content: Option<Color>, content_disabled: Color, content_selected: Option<Color> }
@@ -349,6 +373,87 @@ impl IconButtonMetrics {
     pub fn defaults() -> IconButtonMetrics {
         IconButtonMetrics { corner_size: 4.0, border_width: 1.0, padding: Padding::all(0.0), min_size: Size::new(24.0, 24.0) }
     }
+}
+
+/// A colour written as `#RRGGBBAA`, for the Int UI values that are not palette colours.
+fn hex(s: &str) -> Color { rune::color::hex(s).expect("valid hex") }
+
+impl SegmentedControlStyle {
+    /// `SegmentedControlStyle.light()` in `IntUiSegmentedControlStyling.kt`.
+    pub fn light(p: &Palette) -> SegmentedControlStyle {
+        SegmentedControlStyle::new(p.gray(9), p.gray(11), Color::TRANSPARENT)
+    }
+    /// `SegmentedControlStyle.dark()` in `IntUiSegmentedControlStyling.kt`.
+    pub fn dark(p: &Palette) -> SegmentedControlStyle {
+        SegmentedControlStyle::new(p.gray(5), p.gray(4), p.gray(2))
+    }
+    fn new(border: Color, border_disabled: Color, border_focused: Color) -> SegmentedControlStyle {
+        SegmentedControlStyle {
+            colors: SegmentedControlColors { border, border_disabled, border_pressed: border, border_hovered: border, border_focused },
+            metrics: SegmentedControlMetrics { corner_size: CornerSize::Dp(3.0), border_width: 1.0 },
+        }
+    }
+}
+
+impl SegmentedControlColors {
+    /// `SegmentedControlColors.borderFor`: the focused border while the control has focus and is
+    /// enabled, otherwise Jewel's `chooseValue` of the rest (disabled, pressed, hovered, at rest).
+    pub fn border_for(&self, s: ComponentState) -> Color {
+        if s.focused && s.enabled { self.border_focused }
+        else { s.choose(self.border, self.border_disabled, self.border, self.border_pressed, self.border_hovered, self.border) }
+    }
+}
+
+impl SegmentedControlButtonStyle {
+    /// `SegmentedControlButtonStyle.light()` in `IntUiSegmentedControlButtonStyling.kt`.
+    pub fn light(p: &Palette) -> SegmentedControlButtonStyle {
+        SegmentedControlButtonStyle::new(SegmentedControlButtonColors {
+            background: Color::TRANSPARENT, background_pressed: p.gray(14), background_hovered: hex("#00000012"),
+            background_selected: p.gray(14), background_selected_focused: p.blue(11), content: p.gray(1), content_disabled: p.gray(8),
+            border: Color::TRANSPARENT, border_selected: p.gray(8), border_selected_disabled: p.gray(9), border_selected_focused: p.gray(14),
+        })
+    }
+    /// `SegmentedControlButtonStyle.dark()` in `IntUiSegmentedControlButtonStyling.kt`.
+    pub fn dark(p: &Palette) -> SegmentedControlButtonStyle {
+        SegmentedControlButtonStyle::new(SegmentedControlButtonColors {
+            background: Color::TRANSPARENT, background_pressed: p.gray(3), background_hovered: hex("#FFFFFF17"),
+            background_selected: p.gray(3), background_selected_focused: p.blue(3), content: p.gray(12), content_disabled: p.gray(8),
+            border: Color::TRANSPARENT, border_selected: p.gray(7), border_selected_disabled: p.gray(4), border_selected_focused: p.gray(2),
+        })
+    }
+    fn new(colors: SegmentedControlButtonColors) -> SegmentedControlButtonStyle {
+        SegmentedControlButtonStyle {
+            colors,
+            metrics: SegmentedControlButtonMetrics {
+                corner_size: CornerSize::Dp(3.0), segmented_button_padding: Padding::hv(12.0, 6.0),
+                min_size: MinSize { width: None, height: Some(22.0) }, border_width: 1.0,
+            },
+        }
+    }
+}
+
+impl SegmentedControlButtonColors {
+    /// `SegmentedControlButtonColors.backgroundFor(state, isFocused)`, where `control_focused` is
+    /// whether the whole control has focus: disabled keeps the background at rest; otherwise selected
+    /// in a focused control, selected, pressed, hovered, then at rest.
+    pub fn background_for(&self, s: ComponentState, control_focused: bool) -> Color {
+        if !s.enabled { self.background }
+        else if s.selected && control_focused { self.background_selected_focused }
+        else if s.selected { self.background_selected }
+        else if s.pressed { self.background_pressed }
+        else if s.hovered { self.background_hovered }
+        else { self.background }
+    }
+    /// `SegmentedControlButtonColors.borderFor(state, isFocused)`: an unselected button has the
+    /// border at rest; a selected one the disabled, focused-control or plain selected border.
+    pub fn border_for(&self, s: ComponentState, control_focused: bool) -> Color {
+        if !s.selected { self.border }
+        else if !s.enabled { self.border_selected_disabled }
+        else if control_focused { self.border_selected_focused }
+        else { self.border_selected }
+    }
+    /// `SegmentedControlButtonColors.contentFor`.
+    pub fn content_for(&self, s: ComponentState) -> Color { if s.enabled { self.content } else { self.content_disabled } }
 }
 
 impl ChipStyle {

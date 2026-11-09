@@ -60,6 +60,8 @@ import org.jetbrains.jewel.ui.theme.linkStyle
 import org.jetbrains.jewel.ui.theme.outlinedButtonStyle
 import org.jetbrains.jewel.ui.theme.outlinedSlimButtonStyle
 import org.jetbrains.jewel.ui.theme.radioButtonStyle
+import org.jetbrains.jewel.ui.theme.segmentedControlButtonStyle
+import org.jetbrains.jewel.ui.theme.segmentedControlStyle
 import org.jetbrains.jewel.ui.theme.textFieldStyle
 import org.jetbrains.jewel.ui.typography
 import org.jetbrains.jewel.window.styling.LocalDecoratedWindowStyle
@@ -130,6 +132,8 @@ private fun ReadRoots(variant: StylingVariant, onRead: (Map<String, Any?>) -> Un
             "checkbox" to JewelTheme.checkboxStyle,
             "chip" to JewelTheme.chipStyle,
             "radioButton" to JewelTheme.radioButtonStyle,
+            "segmentedControl" to JewelTheme.segmentedControlStyle,
+            "segmentedControlButton" to JewelTheme.segmentedControlButtonStyle,
             "link" to JewelTheme.linkStyle,
             "textField" to JewelTheme.textFieldStyle,
             "decoratedWindow" to LocalDecoratedWindowStyle.current,

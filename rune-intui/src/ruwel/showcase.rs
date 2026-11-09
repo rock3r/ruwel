@@ -7,7 +7,7 @@
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
 use super::{BASELINE_SHIM, ButtonKind, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
-            toggleable_chip, radio_button_chip, toggleable_icon_action_button, toggleable_icon_button, checkbox, interactive, link,
+            toggleable_chip, radio_button_chip, segmented_control, toggleable_icon_action_button, toggleable_icon_button, checkbox, interactive, link,
             memo_pure, radio, text_field, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
 use super::icons::AllIconsKeys;
 use rune::{App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
@@ -41,6 +41,8 @@ struct App {
     /// The selected radio chip, and whether the toggleable chip is on.
     period: usize,
     chip_bold: bool,
+    /// The selected button of the segmented control.
+    segment: usize,
     link_clicks: u32,
     name: TextEdit,
     locked: TextEdit,
@@ -50,7 +52,7 @@ struct App {
 
 impl Default for App {
     fn default() -> Self {
-        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, link_clicks: 0,
+        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, link_clicks: 0,
               name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), deferred: icons::slow_icon() }
     }
 }
@@ -114,6 +116,10 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
                 .child(radio_button_chip(s, cx, t, "chip_day", "Day", s.period == 0, true, |s| s.period = 0))
                 .child(radio_button_chip(s, cx, t, "chip_week", "Week", s.period == 1, true, |s| s.period = 1))
                 .child(chip(s, cx, t, "chip_off", "Off", false, false, |_| {})))
+            .child(row().gap(8.0).center_y()
+                .child(segmented_control(s, t, "seg_view", &SEGMENTS, s.segment, true, |s, i| s.segment = i))
+                .child(segmented_control(s, t, "seg_view_off", &SEGMENTS_OFF, 1, false, |_, _| {}))
+                .child(caption(t, "Segmented controls (SegmentedControl), the second one disabled".into())))
             .child(caption(t, times("Clicked", s.clicks)))
             // Jewel's buttons look the same in an inactive window: only the title bar changes.
             .child(caption(t, if s.ix.window_active { "Window active".into() }
@@ -161,6 +167,9 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
         _ => body.child(icons::animation_page(s.icons.as_ref(), &s.deferred, t, scale)),
     }
 }
+
+const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
+const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
 const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14"];
 

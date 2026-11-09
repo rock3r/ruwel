@@ -8,6 +8,7 @@ pub mod interaction;
 pub mod link;
 pub mod memo;
 pub mod perf_warn;
+pub mod segmented_control;
 pub mod showcase;
 pub mod text_field;
 pub mod title_bar;
@@ -21,6 +22,7 @@ pub use icon_button::{icon_action_button, icon_button, selectable_icon_action_bu
 pub use icons::{BlendMode, Horizontal, IconAlign, IconHints, IconLayer, IconLayout, Shape as IconShape, IconScale, IconUnit, Icons, SvgPatcher, ThemeIconData, Tint, Vertical};
 pub use interaction::{ComponentState, HasIx, Ix, interactive, track_window_activation};
 pub use link::link;
+pub use segmented_control::segmented_control;
 pub use memo::{memo_pure, view_pass};
 pub use text_field::text_field;
 pub use title_bar::{TitleBarScope, title_bar};

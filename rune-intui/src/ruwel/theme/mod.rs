@@ -29,7 +29,7 @@ pub mod window;
 pub use components::*;
 pub use global::*;
 pub use palette::Palette;
-pub use tokens::{CornerSize, FontStyle, IconKey, Offset, Padding, Size, StrokeAlignment, Tokens, UnderlineBehavior};
+pub use tokens::{CornerSize, FontStyle, IconKey, MinSize, Offset, Padding, Size, StrokeAlignment, Tokens, UnderlineBehavior};
 pub use window::*;
 
 use rune::Color;
@@ -78,6 +78,10 @@ pub struct Theme {
     /// `JewelTheme.chipStyle`.
     pub chip: ChipStyle,
     pub radio_button: RadioButtonStyle,
+    /// `JewelTheme.segmentedControlStyle`.
+    pub segmented_control: SegmentedControlStyle,
+    /// `JewelTheme.segmentedControlButtonStyle`.
+    pub segmented_control_button: SegmentedControlButtonStyle,
     pub link: LinkStyle,
     pub text_field: TextFieldStyle,
     pub decorated_window: DecoratedWindowStyle,
@@ -103,6 +107,8 @@ impl Tokens for Theme {
         self.checkbox.visit(&k("checkbox"), out);
         self.chip.visit(&k("chip"), out);
         self.radio_button.visit(&k("radio_button"), out);
+        self.segmented_control.visit(&k("segmented_control"), out);
+        self.segmented_control_button.visit(&k("segmented_control_button"), out);
         self.link.visit(&k("link"), out);
         self.text_field.visit(&k("text_field"), out);
         self.decorated_window.visit(&k("decorated_window"), out);
@@ -129,6 +135,8 @@ impl Theme {
             checkbox: CheckboxStyle::light(p),
             chip: ChipStyle::light(p),
             radio_button: RadioButtonStyle::light(p),
+            segmented_control: SegmentedControlStyle::light(p),
+            segmented_control_button: SegmentedControlButtonStyle::light(p),
             link: LinkStyle::light(p),
             text_field: TextFieldStyle::light(p),
             decorated_window: DecoratedWindowStyle::light(),
@@ -162,6 +170,8 @@ impl Theme {
             checkbox: CheckboxStyle::dark(p),
             chip: ChipStyle::dark(p),
             radio_button: RadioButtonStyle::dark(p),
+            segmented_control: SegmentedControlStyle::dark(p),
+            segmented_control_button: SegmentedControlButtonStyle::dark(p),
             link: LinkStyle::dark(p),
             text_field: TextFieldStyle::dark(p),
             decorated_window: DecoratedWindowStyle::dark(),

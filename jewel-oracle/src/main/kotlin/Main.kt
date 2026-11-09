@@ -62,6 +62,16 @@ fun scenarioFiles(scenarioRoot: File, fixture: Fixture): List<File> {
 fun runComposeTest(fixture: Fixture, block: ComposeUiTest.() -> Unit) =
     runSkikoComposeUiTest(size = androidx.compose.ui.geometry.Size(fixture.width * SCALE, fixture.height * SCALE), density = Density(SCALE), block = block)
 
+/**
+ * The test tag of the focused node or, when it has none, of its nearest tagged ancestor: the
+ * control a step leaves focused. Most controls take focus on their tagged node; a segmented
+ * control's tag sits on the box around the row that takes focus. Both oracles read focus here.
+ */
+fun SemanticsNodeInteractionsProvider.focusedTag(): String? =
+    onAllNodes(isFocused()).fetchSemanticsNodes().firstNotNullOfOrNull { node ->
+        generateSequence(node) { it.parent }.firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.TestTag) }
+    }
+
 fun main(args: Array<String>) {
     val outRoot = File(args.getOrElse(0) { "out/jewel" })
     val scenarioRoot = File(args.getOrElse(1) { "../scenarios" })
@@ -149,6 +159,8 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement
             "Tab" -> androidx.compose.ui.input.key.Key.Tab
             "Space" -> androidx.compose.ui.input.key.Key.Spacebar
             "Enter" -> androidx.compose.ui.input.key.Key.Enter
+            "Left" -> androidx.compose.ui.input.key.Key.DirectionLeft
+            "Right" -> androidx.compose.ui.input.key.Key.DirectionRight
             else -> error("key $n")
         }
         for (el in steps) {
@@ -180,8 +192,7 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement
             }
             mainClock.advanceTimeBy(held.pause(500))
             waitForIdle()
-            val focused = onAllNodes(isFocused()).fetchSemanticsNodes()
-                .firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.TestTag) }
+            val focused = focusedTag()
             obs += buildJsonObject {
                 fixture.observe(this); put("focused", focused)
                 put("window_active", windowFocused)

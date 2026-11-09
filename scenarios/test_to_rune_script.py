@@ -30,6 +30,11 @@ class HeldKeys(unittest.TestCase):
         self.assertLess(last_repeat, snap)
         self.assertLess(snap, up)
 
+    def test_the_arrow_keys_reach_rune_by_name(self):
+        sc = {"steps": [{"op": "key_down", "name": "Right"}, {"op": "key_up", "name": "Right"}, {"op": "key", "name": "Left"}]}
+        self.assertEqual(keys(convert(sc)["events"]),
+                         [("key", "Right", False), ("key-up", "Right", False), ("key", "Left", False), ("key-up", "Left", False)])
+
     def test_ordinary_steps_stay_0_4_s_apart(self):
         ev = convert({"steps": [{"op": "key", "name": "Tab"}, {"op": "key", "name": "Space", "snap": "s"}, {"op": "key", "name": "Tab"}]})["events"]
         self.assertEqual([e["t"] for e in ev if e["type"] != "key-up"], [0.4, 0.8, 1.1, 1.2])

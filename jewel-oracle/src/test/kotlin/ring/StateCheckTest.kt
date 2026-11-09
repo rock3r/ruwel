@@ -4,7 +4,6 @@ package ring
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import fixtures.ButtonsFixture
 import fixtures.ControlState
@@ -15,6 +14,7 @@ import kotlin.test.assertTrue
 import kotlinx.serialization.json.*
 import oracle.SCALE
 import oracle.repoRoot
+import oracle.focusedTag
 import oracle.runComposeTest
 import oracle.WindowFocus
 import oracle.windowActive
@@ -150,6 +150,8 @@ class StateCheckTest {
                     "Tab" -> androidx.compose.ui.input.key.Key.Tab
                     "Space" -> androidx.compose.ui.input.key.Key.Spacebar
                     "Enter" -> androidx.compose.ui.input.key.Key.Enter
+                    "Left" -> androidx.compose.ui.input.key.Key.DirectionLeft
+                    "Right" -> androidx.compose.ui.input.key.Key.DirectionRight
                     else -> error("key $n")
                 }
                 for ((i, step) in steps.withIndex()) {
@@ -189,8 +191,7 @@ class StateCheckTest {
                     mainClock.advanceTimeBy(keyTiming.pause(500))
                     waitForIdle()
                     // The headless oracle's own focus observation, as the on-screen oracle reads it.
-                    val focus = if (index < scenarios.size) onAllNodes(isFocused()).fetchSemanticsNodes()
-                        .firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.TestTag) } else sceneFocus
+                    val focus = if (index < scenarios.size) focusedTag() else sceneFocus
                     val expected = expectedState(op, pointer, held || keysDown.isNotEmpty(), controls, controls.keys, true, focus)
                     assertEquals(emptyList(), stateMismatches(expected, fixture.states.snapshot()), "run $index step ${i + 1}: $step")
                 }

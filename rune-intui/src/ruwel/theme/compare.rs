@@ -148,6 +148,19 @@ mod tests {
         ]);
     }
 
+    /// The segmented control's values are their own tokens, an unspecified minimum width included.
+    #[test]
+    fn a_changed_segmented_control_token_is_a_difference() {
+        assert!(differences(&Theme::dark(), &committed("dark")).is_empty());
+        let mut t = Theme::dark();
+        t.segmented_control_button.colors.background_selected_focused = t.palette.blue(4);
+        t.segmented_control_button.metrics.min_size.width = Some(22.0);
+        assert_eq!(lines(differences(&t, &committed("dark"))), vec![
+            "segmentedControlButton.colors.backgroundSelectedFocused: Jewel \"#35538FFF\", Ruwel \"#375FADFF\"",
+            "segmentedControlButton.metrics.minSize.width: Jewel \"unspecified\", Ruwel 22.0",
+        ]);
+    }
+
     #[test]
     fn a_key_with_no_token_and_a_token_with_no_key_are_differences() {
         let mut dump = committed("light");

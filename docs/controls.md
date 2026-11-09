@@ -4,7 +4,7 @@ This guide covers Ruwel's buttons and selection controls (epic #5): what each on
 Jewel component it matches, and how the pointer and the keyboard activate it. Each control matches
 Jewel's Int UI as Jewel 0.42.0-263.7307.200 draws it, except for one radio button that Ruwel
 makes work on purpose. The `buttons`, `slim_buttons`, `icon_buttons`, `selectable_icon_buttons`,
-`icon_action_buttons`, `chips`, `checkboxes` and `radios` parity fixtures check the controls on
+`icon_action_buttons`, `chips`, `checkboxes`, `radios` and `segmented_controls` parity fixtures check the controls on
 this page against Jewel.
 
 Buttons, icon buttons, checkboxes and radio buttons take the keyboard the same way, so they all
@@ -447,3 +447,62 @@ click, Tab and Space, which the parity run cannot check against Jewel.
 
 The showcase's Radio buttons page has a group of three, a disabled one and a group of two without a
 label.
+
+## Segmented controls
+
+A segmented control is a row of buttons inside one border, with exactly one of them selected. It
+matches Jewel's `SegmentedControl`.
+
+```rust
+const VIEWS: [(&str, &str); 3] = [("view_code", "Code"), ("view_split", "Split"), ("view_preview", "Preview")];
+
+segmented_control(s, t, "view", &VIEWS, s.view, true, |s, i| s.view = i)
+```
+
+You give each button a key and a label. The control does not select a button by itself. It calls
+your function with the index of the button to select, and your app then selects it. Accessibility tools see the control as a
+group and each button as a radio button.
+
+### What a segmented control draws
+
+The control's style is `theme.segmented_control`, and its buttons' style is
+`theme.segmented_control_button`. Both follow Jewel's `IntUiSegmentedControlStyling` and
+`IntUiSegmentedControlButtonStyling`. Each button is at least 22 points tall, with 12 points of
+padding at the sides and 6 above and below its label. The corners are 3 points.
+
+The selected button draws its own border and background over the control's border. When the control
+has focus, the selected button turns blue, and the focus outline goes around the whole control. A
+disabled control greys out its labels and borders, and still shows which button is selected.
+
+![Segmented controls in a light and a dark block: Day selected, then Week and Month, then a disabled control with Off selected](img/segmented-controls.png)
+
+### How a segmented control is activated
+
+The control takes focus as a whole, and its buttons never do. A click selects the button under the
+pointer when the pointer comes up. With focus, Right selects the next button and Left the one
+before. At either end, an arrow changes nothing. The arrows act when the key comes up, so a held
+arrow selects once, on release. Space and Enter do nothing.
+
+This is Jewel's behaviour, so the control does not use the shared code in `activation.rs`.
+
+![The light control with focus, after Right selected Month; the dark block is unchanged](img/segmented-controls-focused.png)
+
+### How segmented controls are tested
+
+The `segmented_controls` parity fixture shows the controls in the first image, in a light block and
+a dark block. The parity run compares their trees, their pixels and their behaviour with Jewel's. In
+the `held_keys` scenario, Tab gives the light control focus, Right is held with repeats, and then
+Left, Space, Enter and Right are each tapped until the selection reaches an end. After every step,
+the parity run compares the selected button and the focus with Jewel's.
+
+In Jewel the test tag is on the box around the control, but focus goes to the row inside it. So both
+oracles report focus as the test tag of the focused node or, when that node has none, of its
+nearest tagged ancestor. The control's labels sit inside its buttons, which have no key of their
+own, so the parity run judges the pixels of every label under the control as text.
+
+The tests in `rune-intui/src/fixtures/segmented_controls.rs` cover a click, the arrows at both ends,
+held arrows, Space and Enter, and a disabled control. The state table in
+`rune-intui/src/ruwel/theme/state_table.rs` checks every colour against Jewel's in every state.
+
+The showcase's Buttons page shows two segmented controls below the chips. The first one switches
+between Code, Split and Preview, and the second one is disabled.
