@@ -29,7 +29,7 @@ pub mod window;
 pub use components::*;
 pub use global::*;
 pub use palette::Palette;
-pub use tokens::{CornerSize, FontStyle, IconKey, MinSize, Offset, Padding, Size, StrokeAlignment, Tokens, UnderlineBehavior};
+pub use tokens::{CornerSize, FontStyle, IconKey, MinSize, Offset, Padding, RoundedShape, Size, StrokeAlignment, Tokens, UnderlineBehavior};
 pub use window::*;
 
 use rune::Color;
@@ -82,6 +82,8 @@ pub struct Theme {
     pub segmented_control: SegmentedControlStyle,
     /// `JewelTheme.segmentedControlButtonStyle`.
     pub segmented_control_button: SegmentedControlButtonStyle,
+    /// `JewelTheme.sliderStyle`.
+    pub slider: SliderStyle,
     pub link: LinkStyle,
     pub text_field: TextFieldStyle,
     pub decorated_window: DecoratedWindowStyle,
@@ -109,6 +111,7 @@ impl Tokens for Theme {
         self.radio_button.visit(&k("radio_button"), out);
         self.segmented_control.visit(&k("segmented_control"), out);
         self.segmented_control_button.visit(&k("segmented_control_button"), out);
+        self.slider.visit(&k("slider"), out);
         self.link.visit(&k("link"), out);
         self.text_field.visit(&k("text_field"), out);
         self.decorated_window.visit(&k("decorated_window"), out);
@@ -137,6 +140,7 @@ impl Theme {
             radio_button: RadioButtonStyle::light(p),
             segmented_control: SegmentedControlStyle::light(p),
             segmented_control_button: SegmentedControlButtonStyle::light(p),
+            slider: SliderStyle::light(p),
             link: LinkStyle::light(p),
             text_field: TextFieldStyle::light(p),
             decorated_window: DecoratedWindowStyle::light(),
@@ -172,6 +176,7 @@ impl Theme {
             radio_button: RadioButtonStyle::dark(p),
             segmented_control: SegmentedControlStyle::dark(p),
             segmented_control_button: SegmentedControlButtonStyle::dark(p),
+            slider: SliderStyle::dark(p),
             link: LinkStyle::dark(p),
             text_field: TextFieldStyle::dark(p),
             decorated_window: DecoratedWindowStyle::dark(),

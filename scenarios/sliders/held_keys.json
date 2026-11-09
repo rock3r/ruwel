@@ -1,0 +1,17 @@
+{
+  "name": "held_keys",
+  "doc": "Arrows held on a focused slider, with repeats: each repeat moves the value again, and the change finishes once, when the key comes up. Space held with repeats does nothing. Focus moving on while Left is down leaves the value where the press left it. A held key on screen repeats at the system's pace, so how far it moves the thumb is not fixed: the steps with `snap`, captured as images on both sides, come only where the value does not depend on the repeats (right after the key goes down, after Home, and with Left held at the start of the range). The observations after every step compare the values, repeats included.",
+  "steps": [
+    {"op": "key", "name": "Tab", "snap": "real_sl_focused"},
+    {"op": "key_down", "name": "Right", "snap": "real_sl_right_down"},
+    {"op": "key_repeat", "name": "Right", "count": 3},
+    {"op": "key_up", "name": "Right"},
+    {"op": "key_down", "name": "Space"},
+    {"op": "key_repeat", "name": "Space", "count": 3},
+    {"op": "key_up", "name": "Space"},
+    {"op": "key", "name": "Home", "snap": "real_sl_home"},
+    {"op": "key_down", "name": "Left"},
+    {"op": "key", "name": "Tab", "snap": "real_sl_tab_while_held"},
+    {"op": "key_up", "name": "Left"}
+  ]
+}

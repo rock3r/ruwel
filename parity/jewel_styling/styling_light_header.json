@@ -312,6 +312,40 @@
         "segmentedControlButton.metrics.segmentedButtonPadding.end": 12.0,
         "segmentedControlButton.metrics.segmentedButtonPadding.start": 12.0,
         "segmentedControlButton.metrics.segmentedButtonPadding.top": 6.0,
+        "slider.colors.stepMarker": "#D3D5DBFF",
+        "slider.colors.thumbBorder": "#A8ADBDFF",
+        "slider.colors.thumbBorderDisabled": "#DFE1E5FF",
+        "slider.colors.thumbBorderFocused": "#3574F0FF",
+        "slider.colors.thumbBorderHovered": "#C9CCD6FF",
+        "slider.colors.thumbBorderPressed": "#818594FF",
+        "slider.colors.thumbFill": "#FFFFFFFF",
+        "slider.colors.thumbFillDisabled": "#FFFFFFFF",
+        "slider.colors.thumbFillFocused": "#FFFFFFFF",
+        "slider.colors.thumbFillHovered": "#FFFFFFFF",
+        "slider.colors.thumbFillPressed": "#FFFFFFFF",
+        "slider.colors.track": "#D3D5DBFF",
+        "slider.colors.trackDisabled": "#EBECF0FF",
+        "slider.colors.trackFilled": "#588CF3FF",
+        "slider.colors.trackFilledDisabled": "#DFE1E5FF",
+        "slider.metrics.stepLineHeight": 8.0,
+        "slider.metrics.stepLineWidth": 1.0,
+        "slider.metrics.thumbBorderWidth": 1.0,
+        "slider.metrics.thumbSize.height": 14.0,
+        "slider.metrics.thumbSize.width": 14.0,
+        "slider.metrics.trackHeight": 4.0,
+        "slider.metrics.trackToStepSpacing": 11.0,
+        "slider.thumbShape.bottomEnd": {
+            "percent": 50.0
+        },
+        "slider.thumbShape.bottomStart": {
+            "percent": 50.0
+        },
+        "slider.thumbShape.topEnd": {
+            "percent": 50.0
+        },
+        "slider.thumbShape.topStart": {
+            "percent": 50.0
+        },
         "textField.colors.background": "#FFFFFFFF",
         "textField.colors.backgroundDisabled": "unspecified",
         "textField.colors.backgroundFocused": "#FFFFFFFF",

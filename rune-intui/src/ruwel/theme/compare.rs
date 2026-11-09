@@ -161,6 +161,19 @@ mod tests {
         ]);
     }
 
+    /// The slider's values are their own tokens, each corner of its thumb shape included.
+    #[test]
+    fn a_changed_slider_token_is_a_difference() {
+        assert!(differences(&Theme::light(), &committed("light")).is_empty());
+        let mut t = Theme::light();
+        t.slider.colors.track_filled = t.palette.blue(5);
+        t.slider.thumb_shape.bottom_end = super::super::CornerSize::Dp(3.0);
+        assert_eq!(lines(differences(&t, &committed("light"))), vec![
+            "slider.colors.trackFilled: Jewel \"#588CF3FF\", Ruwel \"#4682FAFF\"",
+            "slider.thumbShape.bottomEnd: Jewel {\"percent\":50.0}, Ruwel 3.0",
+        ]);
+    }
+
     #[test]
     fn a_key_with_no_token_and_a_token_with_no_key_are_differences() {
         let mut dump = committed("light");

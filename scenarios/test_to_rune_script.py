@@ -35,6 +35,11 @@ class HeldKeys(unittest.TestCase):
         self.assertEqual(keys(convert(sc)["events"]),
                          [("key", "Right", False), ("key-up", "Right", False), ("key", "Left", False), ("key-up", "Left", False)])
 
+    def test_the_slider_keys_reach_rune_by_name(self):
+        names = ["Up", "Down", "Home", "End", "PageUp", "PageDown"]
+        ev = convert({"steps": [{"op": "key", "name": n} for n in names]})["events"]
+        self.assertEqual([k[1] for k in keys(ev) if k[0] == "key"], names)
+
     def test_ordinary_steps_stay_0_4_s_apart(self):
         ev = convert({"steps": [{"op": "key", "name": "Tab"}, {"op": "key", "name": "Space", "snap": "s"}, {"op": "key", "name": "Tab"}]})["events"]
         self.assertEqual([e["t"] for e in ev if e["type"] != "key-up"], [0.4, 0.8, 1.1, 1.2])

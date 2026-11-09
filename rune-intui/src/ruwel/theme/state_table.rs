@@ -232,6 +232,21 @@ fn segmented_controls_pick_jewels_colours_in_every_state() {
     }
 }
 
+/// `SliderColors.thumbFillFor` and `thumbBorderFor`: Jewel's `chooseColor`, the rule of the fill
+/// column, in every state, for every theme.
+#[test]
+fn sliders_pick_jewels_thumb_colours_in_every_state() {
+    for theme in ["light", "dark", "light_header"] {
+        let d = dump(theme);
+        let t = Theme::VARIANTS.iter().find(|(id, _)| *id == theme).unwrap().1();
+        let c = &t.slider.colors;
+        for (flags, fill, _) in FOCUSABLE {
+            check(&d, format!("slider.colors.thumbFill{fill}"), hex(c.thumb_fill_for(state(flags))), flags);
+            check(&d, format!("slider.colors.thumbBorder{fill}"), hex(c.thumb_border_for(state(flags))), flags);
+        }
+    }
+}
+
 #[test]
 fn an_inactive_window_changes_the_title_bar_and_the_window_border() {
     for (id, theme) in Theme::VARIANTS {

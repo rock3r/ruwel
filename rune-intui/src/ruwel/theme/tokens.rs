@@ -139,6 +139,8 @@ tokens! {
     pub struct MinSize { width: Option<f32>, height: Option<f32> }
     /// Compose's `DpOffset`.
     pub struct Offset { x: f32, y: f32 }
+    /// Compose's `RoundedCornerShape`: its four corners, start and end as in a left-to-right layout.
+    pub struct RoundedShape { top_start: CornerSize, top_end: CornerSize, bottom_end: CornerSize, bottom_start: CornerSize }
     /// Jewel's `IconKey`: the classic and new UI paths of an IntelliJ Platform icon.
     pub struct IconKey { path: &'static str, new_ui_path: &'static str }
 }
@@ -163,6 +165,11 @@ pub fn flatten(t: &dyn Tokens) -> std::collections::BTreeMap<String, Value> {
     let mut map = std::collections::BTreeMap::new();
     t.visit("", &mut |k, v| { let old = map.insert(k.clone(), v); assert!(old.is_none(), "token key {k} is used twice"); });
     map
+}
+
+impl RoundedShape {
+    /// The same corner on all four sides, as Compose's `RoundedCornerShape(size)`.
+    pub const fn all(c: CornerSize) -> RoundedShape { RoundedShape { top_start: c, top_end: c, bottom_end: c, bottom_start: c } }
 }
 
 #[cfg(test)]

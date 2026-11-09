@@ -13,5 +13,6 @@ val FIXTURES: List<Fixture> = listOf(
     LinksFixture,
     RadiosFixture,
     SlimButtonsFixture,
+    SlidersFixture,
     TitleBarFixture,
 )

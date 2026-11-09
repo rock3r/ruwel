@@ -1,0 +1,26 @@
+{
+  "name": "pointer",
+  "doc": "A click on a slider sets the value under the pointer when it comes up, focuses the slider and finishes the change. A drag follows the pointer, past either end to the end, and finishes when it comes up. On the slider with steps, a drag that ends between two steps goes to the nearer one: the two drags end just either side of the middle between the third and the fourth step. Once the thumb has gone to a step it is no longer under the pointer, and Jewel's hover is the thumb's: the pointer leaves before those snaps. After a click the thumb comes to the pointer without the pointer moving, and on screen Compose reports hover only when it moves, so a move of 1 pt comes before the snaps of a click, so they show the thumb with focus and without hover on both sides. A click on the disabled slider does nothing. Steps with `snap` are captured as images on both sides and compared.",
+  "steps": [
+    {"op": "move", "at": [112, 20], "snap": "real_sl_hover"},
+    {"op": "click", "at": [60, 20]},
+    {"op": "move", "at": [61, 20], "snap": "real_sl_clicked"},
+    {"op": "down", "at": [60, 20]},
+    {"op": "move", "at": [100, 20], "snap": "real_sl_dragging"},
+    {"op": "move", "at": [250, 20]},
+    {"op": "up", "at": [250, 20], "snap": "real_sl_dragged_past_end"},
+    {"op": "click", "at": [69, 44]},
+    {"op": "down", "at": [69, 44]},
+    {"op": "move", "at": [129, 44], "snap": "real_steps_dragging"},
+    {"op": "up", "at": [129, 44]},
+    {"op": "move", "at": [2, 2], "snap": "real_steps_snapped_down"},
+    {"op": "down", "at": [112, 44]},
+    {"op": "move", "at": [140, 44]},
+    {"op": "up", "at": [140, 44]},
+    {"op": "move", "at": [2, 2], "snap": "real_steps_snapped_up"},
+    {"op": "click", "at": [112, 87]},
+    {"op": "click", "at": [100, 132]},
+    {"op": "move", "at": [101, 132], "snap": "real_dark_sl_clicked"},
+    {"op": "move", "at": [2, 2]}
+  ]
+}

@@ -6,7 +6,7 @@
  {"t": 3.5, "type": "move", "key": "cb_beta"}, {"t": 3.8, "type": "tap", "key": "cb_beta"},
  {"t": 4.6, "type": "move", "key": "nav2"}, {"t": 4.9, "type": "tap", "key": "nav2"},
  {"t": 5.5, "type": "move", "key": "r_large"}, {"t": 5.8, "type": "tap", "key": "r_large"},
- {"t": 6.6, "type": "move", "key": "nav4"}, {"t": 6.9, "type": "tap", "key": "nav4"},
+ {"t": 6.6, "type": "move", "key": "nav5"}, {"t": 6.9, "type": "tap", "key": "nav5"},
  {"t": 7.5, "type": "tap", "key": "tf_name"}, {"t": 7.8, "type": "type", "text": "Hello, Ruwel"},
  {"t": 9.2, "type": "move", "key": "tb_theme"}, {"t": 9.5, "type": "tap", "key": "tb_theme"},
  {"t": 10.5, "type": "tap", "key": "tb_theme"},

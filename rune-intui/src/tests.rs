@@ -84,6 +84,7 @@ pub fn check_held_keys(steps: &[Value]) {
 fn scenario_key(step: &Value) -> KeyEvent {
     let key = match step["name"].as_str().unwrap() {
         "Tab" => Key::Tab, "Space" => Key::Text(" ".into()), "Enter" => Key::Enter, "Left" => Key::Left, "Right" => Key::Right,
+        "Up" => Key::Up, "Down" => Key::Down, "Home" => Key::Home, "End" => Key::End, "PageUp" => Key::PageUp, "PageDown" => Key::PageDown,
         n => panic!("key {n}") };
     KeyEvent { key, mods: Mods::default() }
 }
@@ -130,6 +131,14 @@ fn json_files(dir: &Path) -> Vec<PathBuf> {
 fn scenario_steps_name_the_arrow_keys() {
     assert_eq!(scenario_key(&json!({"op": "key", "name": "Left"})).key, Key::Left);
     assert_eq!(scenario_key(&json!({"op": "key_down", "name": "Right"})).key, Key::Right);
+}
+
+/// The keys a slider takes (#112) reach Rune by the same names.
+#[test]
+fn scenario_steps_name_the_slider_keys() {
+    for (name, key) in [("Up", Key::Up), ("Down", Key::Down), ("Home", Key::Home), ("End", Key::End), ("PageUp", Key::PageUp), ("PageDown", Key::PageDown)] {
+        assert_eq!(scenario_key(&json!({"op": "key", "name": name})).key, key, "{name}");
+    }
 }
 
 #[test]

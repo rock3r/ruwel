@@ -1,0 +1,30 @@
+{
+  "name": "keyboard",
+  "doc": "The keys on focused sliders: Right and Up add a step, Left and Down take one away, Home and End go to the ends, Page Down adds a page and Page Up takes one away. A slider without steps moves by 1 % of its range. Each key finishes the change when it comes up. Space and Enter do nothing. Tab skips the disabled slider. Each runner records an observation after every step.",
+  "steps": [
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Right"},
+    {"op": "key", "name": "Right"},
+    {"op": "key", "name": "Up"},
+    {"op": "key", "name": "Left"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "End"},
+    {"op": "key", "name": "Right"},
+    {"op": "key", "name": "Left"},
+    {"op": "key", "name": "Home"},
+    {"op": "key", "name": "Left"},
+    {"op": "key", "name": "PageDown"},
+    {"op": "key", "name": "PageUp"},
+    {"op": "key", "name": "Space"},
+    {"op": "key", "name": "Enter"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Right"},
+    {"op": "key", "name": "Up"},
+    {"op": "key", "name": "PageDown"},
+    {"op": "key", "name": "End"},
+    {"op": "key", "name": "PageUp"},
+    {"op": "key", "name": "Home"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Left"}
+  ]
+}

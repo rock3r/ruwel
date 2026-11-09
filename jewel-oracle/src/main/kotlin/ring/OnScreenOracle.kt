@@ -54,9 +54,15 @@ private fun awtKey(step: kotlinx.serialization.json.JsonObject): Pair<Int, Char>
     "Tab" -> KeyEvent.VK_TAB to '\t'
     "Space" -> KeyEvent.VK_SPACE to ' '
     "Enter" -> KeyEvent.VK_ENTER to '\n'
-    // The arrows type no character, so they send no KEY_TYPED event.
+    // The arrows and the paging keys type no character, so they send no KEY_TYPED event.
     "Left" -> KeyEvent.VK_LEFT to KeyEvent.CHAR_UNDEFINED
     "Right" -> KeyEvent.VK_RIGHT to KeyEvent.CHAR_UNDEFINED
+    "Up" -> KeyEvent.VK_UP to KeyEvent.CHAR_UNDEFINED
+    "Down" -> KeyEvent.VK_DOWN to KeyEvent.CHAR_UNDEFINED
+    "Home" -> KeyEvent.VK_HOME to KeyEvent.CHAR_UNDEFINED
+    "End" -> KeyEvent.VK_END to KeyEvent.CHAR_UNDEFINED
+    "PageUp" -> KeyEvent.VK_PAGE_UP to KeyEvent.CHAR_UNDEFINED
+    "PageDown" -> KeyEvent.VK_PAGE_DOWN to KeyEvent.CHAR_UNDEFINED
     else -> error("key $n")
 }
 

@@ -4,7 +4,7 @@ This guide covers Ruwel's buttons and selection controls (epic #5): what each on
 Jewel component it matches, and how the pointer and the keyboard activate it. Each control matches
 Jewel's Int UI as Jewel 0.42.0-263.7307.200 draws it, except for one radio button that Ruwel
 makes work on purpose. The `buttons`, `slim_buttons`, `icon_buttons`, `selectable_icon_buttons`,
-`icon_action_buttons`, `chips`, `checkboxes`, `radios`, `segmented_controls` and `links` parity fixtures check the controls on
+`icon_action_buttons`, `chips`, `checkboxes`, `radios`, `segmented_controls`, `links` and `sliders` parity fixtures check the controls on
 this page against Jewel.
 
 Buttons, icon buttons, checkboxes, radio buttons and links take the keyboard the same way, so they
@@ -571,3 +571,93 @@ The tests in `rune-intui/src/ruwel/link.rs` cover the keyboard rules, a link dis
 press, the focus halo after a click and after Tab, the icon's place, and the underline's position.
 
 The showcase's Links page has an external link, a link and a disabled external link.
+
+## Sliders
+
+A slider picks a value from a range with a thumb that moves along a track. It matches Jewel's
+`Slider`. A slider can be continuous, or it can have steps: a slider with steps puts tick marks
+under its track, and its thumb always comes to rest on one of them.
+
+```rust
+slider(s, t, "volume", s.volume, (0.0, 100.0), 0, true, |s, v| s.volume = v, |s| s.save())
+```
+
+The slider does not change its own value. It calls your first function with each new value, and
+your app then shows that value. Your second function runs when a change finishes: at the end of a
+click or a drag, and when a key comes up. Accessibility tools see a slider, with its value and its
+range.
+
+Give the slider its width, as the example in the showcase does with `.w(240.0)`. It is never
+narrower than 100 points.
+
+### What a slider draws
+
+A slider's style is `theme.slider`, which follows Jewel's `IntUiSliderStyling`. The track is a
+4-point line with round ends, and the part before the thumb is filled with the accent colour. The
+thumb is a 14-point circle with a 1-point border. Hovering the thumb, pressing it and disabling the
+slider change the thumb's border colour. With focus, the thumb draws the focus outline in place of
+its border.
+
+A slider with steps draws a tick mark under each step and at both ends, 11 points below the track.
+
+![Sliders in a light and a dark block: a continuous slider at the middle, a slider with three steps at its second tick, and a disabled slider](img/sliders.png)
+
+### How a slider is used with the pointer
+
+A click on the slider moves the thumb to the click when the pointer comes up. A press alone does
+not move it. A drag moves the thumb with the pointer, and past either end the thumb stays at that
+end. While the drag lasts, the thumb shows the pressed colour. Hovering the thumb, not the track,
+shows the hovered colour.
+
+On a slider with steps, the thumb goes to the nearest step when the click or the drag ends. Both a
+click and a drag call your second function once, when they end.
+
+As in Compose, a drag starts once the pointer has moved an eighth of a point along the track, and
+the thumb then stays that eighth of a point behind the pointer.
+
+### How a slider is used with the keyboard
+
+With focus, a slider takes these keys:
+
+| Key | What it does |
+| --- | --- |
+| Right or Up | Adds a step. |
+| Left or Down | Takes a step away. |
+| Home | Goes to the start of the range. |
+| End | Goes to the end of the range. |
+| Page Down | Adds a page of steps. |
+| Page Up | Takes a page of steps away. |
+
+A slider without steps moves by 1% of its range per step. A page is a tenth of the steps, and
+never fewer than 1 or more than 10 of them. Page Up taking steps away is Jewel's behaviour.
+
+The keys act when they go down, and each repeat of a held key acts again. Your second function
+runs once when the key comes up. Space and Enter do nothing. A slider that is disabled while a key
+is held takes no more of that key, and it shows no press or focus when it is enabled again. A
+disabled slider takes no input, and Tab skips it.
+
+![The light block's continuous slider with focus, after Right moved it four steps](img/sliders-focused.png)
+
+### Where Ruwel differs from Jewel
+
+Jewel focuses a slider when a click or a drag ends. Rune focuses a control when it is pressed and
+cannot move focus from a handler, so Ruwel's slider takes focus at the start of a click or a drag.
+The thumb shows focus during the drag in Ruwel, and only after it in Jewel. Issue #141 tracks
+this, and the `unfocused_drag` scenario records the difference.
+
+### How sliders are tested
+
+The `sliders` parity fixture shows the sliders in the first image, in a light block and a dark
+block. The parity run compares their trees, their pixels and their behaviour with Jewel's. Its
+four scenarios are `keyboard`, `held_keys`, `pointer` and `unfocused_drag`. In `pointer`, two drags on the slider
+with steps end close to the middle between two steps, one on each side. After every step, the
+parity run compares each slider's value, in thousandths, and the number of finished changes with
+Jewel's.
+
+The tests in `rune-intui/src/ruwel/slider.rs` cover the steps and pages, held keys, a slider
+disabled during a held key, a click, a drag inside and past the slop, and snapping to a step. The
+state table in `rune-intui/src/ruwel/theme/state_table.rs` checks the thumb's colours against
+Jewel's in every state.
+
+You can try sliders on the showcase's Sliders page. Its first slider sets a volume from 0 to 100,
+its second sets a zoom in three steps, and its third is disabled. Each value shows below its slider.

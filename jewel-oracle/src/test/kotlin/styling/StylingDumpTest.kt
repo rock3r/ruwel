@@ -172,6 +172,16 @@ class StylingDumpTest {
         }
     }
 
+    // The slider's thumb is a CircleShape: four corners of 50 %.
+    @Test
+    fun aRoundedShapeIsItsFourCorners() {
+        val flat = StylingFlattener()
+        flat.add("x.shape", androidx.compose.foundation.shape.CircleShape)
+        assertEquals(listOf("x.shape.bottomEnd", "x.shape.bottomStart", "x.shape.topEnd", "x.shape.topStart"), flat.values.keys.toList())
+        assertEquals(setOf(Json.parseToJsonElement("""{"percent":50.0}""")), flat.values.values.toSet())
+        assertTrue(flat.unsupported.isEmpty())
+    }
+
     @Test
     fun unknownTypesAreListedNotDropped() {
         val flat = StylingFlattener()

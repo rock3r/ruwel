@@ -1,0 +1,9 @@
+{
+  "name": "unfocused_drag",
+  "doc": "A drag on a slider that does not have focus. Jewel focuses the slider when the drag ends; Rune focuses it when it is pressed (#141), so the focus differs while the drag lasts. The values and the finished change match.",
+  "steps": [
+    {"op": "down", "at": [112, 132]},
+    {"op": "move", "at": [140, 132]},
+    {"op": "up", "at": [140, 132]}
+  ]
+}

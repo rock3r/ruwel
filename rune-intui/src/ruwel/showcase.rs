@@ -7,14 +7,14 @@
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
 use super::{BASELINE_SHIM, ButtonKind, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
-            toggleable_chip, radio_button_chip, segmented_control, toggleable_icon_action_button, toggleable_icon_button, checkbox, external_link, interactive, link,
+            toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, toggleable_icon_button, checkbox, external_link, interactive, link,
             memo_pure, radio, text_field, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
 use super::icons::AllIconsKeys;
 use rune::{App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
 pub mod icons;
 
-const SECTIONS: [&str; 15] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation"];
+const SECTIONS: [&str; 16] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -43,6 +43,9 @@ struct App {
     chip_bold: bool,
     /// The selected button of the segmented control.
     segment: usize,
+    /// The continuous slider's value, from 0 to 100, and the stepped slider's, from 0 to 1.
+    volume: f32,
+    zoom: f32,
     link_clicks: u32,
     name: TextEdit,
     locked: TextEdit,
@@ -52,7 +55,7 @@ struct App {
 
 impl Default for App {
     fn default() -> Self {
-        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, link_clicks: 0,
+        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0,
               name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), deferred: icons::slow_icon() }
     }
 }
@@ -153,17 +156,24 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
             .child(row().child(external_link(s, t, icons, scale, "lnk_off", "Disabled external link", false, |_| {})))
             .child(caption(t, times("Links opened", s.link_clicks))),
         4 => body
+            .child(slider(s, t, "sl_volume", s.volume, (0.0, 100.0), 0, true, |s, v| s.volume = v, |_| {}).w(240.0))
+            .child(caption(t, format!("Volume {:.0}", s.volume)))
+            .child(slider(s, t, "sl_zoom", s.zoom, (0.0, 1.0), 3, true, |s, v| s.zoom = v, |_| {}).w(240.0))
+            .child(caption(t, format!("Zoom step {} of 4", (s.zoom * 4.0).round() as u32)))
+            .child(slider(s, t, "sl_off", 0.3, (0.0, 1.0), 0, false, |_, _| {}, |_| {}).w(240.0))
+            .child(caption(t, "A disabled slider".into())),
+        5 => body
             .child(row().w(240.0).child(text_field::<App>(t, "tf_name", &s.name, "Your name", true, name_edit)))
             .child(row().w(240.0).child(text_field::<App>(t, "tf_locked", &s.locked, "", false, locked_edit))),
-        5 => body.child(icons::page(s.icons.as_ref(), t, scale)),
-        6 => body.child(icons::patching_page(s.icons.as_ref(), t, scale)),
-        7 => body.child(icons::theme_page(s.icons.as_ref(), t, scale)),
-        8 => body.child(icons::layout_page(s.icons.as_ref(), t, scale)),
-        9 => body.child(icons::paint_page(s.icons.as_ref(), t, scale)),
-        10 => body.child(icons::layers_page(s.icons.as_ref(), t, scale)),
-        11 => body.child(icons::shapes_page(s.icons.as_ref(), t, scale)),
-        12 => body.child(icons::stroke_page(s.icons.as_ref(), t, scale)),
-        13 => body.child(icons::keys_page(s.icons.as_ref(), t, scale)),
+        6 => body.child(icons::page(s.icons.as_ref(), t, scale)),
+        7 => body.child(icons::patching_page(s.icons.as_ref(), t, scale)),
+        8 => body.child(icons::theme_page(s.icons.as_ref(), t, scale)),
+        9 => body.child(icons::layout_page(s.icons.as_ref(), t, scale)),
+        10 => body.child(icons::paint_page(s.icons.as_ref(), t, scale)),
+        11 => body.child(icons::layers_page(s.icons.as_ref(), t, scale)),
+        12 => body.child(icons::shapes_page(s.icons.as_ref(), t, scale)),
+        13 => body.child(icons::stroke_page(s.icons.as_ref(), t, scale)),
+        14 => body.child(icons::keys_page(s.icons.as_ref(), t, scale)),
         _ => body.child(icons::animation_page(s.icons.as_ref(), &s.deferred, t, scale)),
     }
 }
@@ -171,7 +181,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -296,21 +306,22 @@ const SCENES: &[Scene] = &[
     ("buttons-inactive-lightheader", |s| { s.section = 0; s.mode = Mode::LightHeader; s.ix.window_active = false; s.ix.focused = Some("ok") }),
     ("buttons-inactive-dark", |s| { s.section = 0; s.mode = Mode::Dark; s.ix.window_active = false; s.ix.focused = Some("ok") }),
     ("checkboxes", |s| s.section = 1), ("radios", |s| s.section = 2),
-    ("links", |s| s.section = 3), ("fields", |s| s.section = 4),
+    ("links", |s| s.section = 3), ("sliders", |s| s.section = 4), ("sliders-dark", |s| { s.section = 4; s.mode = Mode::Dark }),
+    ("fields", |s| s.section = 5),
     ("buttons-dark", |s| { s.section = 0; s.mode = Mode::Dark }), ("checkboxes-dark", |s| { s.section = 1; s.mode = Mode::Dark }),
     ("radios-dark", |s| { s.section = 2; s.mode = Mode::Dark }), ("links-dark", |s| { s.section = 3; s.mode = Mode::Dark }),
-    ("fields-dark", |s| { s.section = 4; s.mode = Mode::Dark }),
+    ("fields-dark", |s| { s.section = 5; s.mode = Mode::Dark }),
     ("links-lightheader", |s| { s.section = 3; s.mode = Mode::LightHeader }),
-    ("icons", |s| s.section = 5), ("icons-dark", |s| { s.section = 5; s.mode = Mode::Dark }),
-    ("patching", |s| s.section = 6), ("patching-dark", |s| { s.section = 6; s.mode = Mode::Dark }),
-    ("theme-icons", |s| s.section = 7), ("theme-icons-dark", |s| { s.section = 7; s.mode = Mode::Dark }),
-    ("icon-layout", |s| s.section = 8), ("icon-layout-dark", |s| { s.section = 8; s.mode = Mode::Dark }),
-    ("icon-paint", |s| s.section = 9), ("icon-paint-dark", |s| { s.section = 9; s.mode = Mode::Dark }),
-    ("icon-layers", |s| s.section = 10), ("icon-layers-dark", |s| { s.section = 10; s.mode = Mode::Dark }),
-    ("icon-shapes", |s| s.section = 11), ("icon-shapes-dark", |s| { s.section = 11; s.mode = Mode::Dark }),
-    ("icon-stroke", |s| s.section = 12), ("icon-stroke-dark", |s| { s.section = 12; s.mode = Mode::Dark }),
-    ("icon-keys", |s| s.section = 13), ("icon-keys-dark", |s| { s.section = 13; s.mode = Mode::Dark }),
-    ("icon-animation", |s| s.section = 14), ("icon-animation-dark", |s| { s.section = 14; s.mode = Mode::Dark }),
+    ("icons", |s| s.section = 6), ("icons-dark", |s| { s.section = 6; s.mode = Mode::Dark }),
+    ("patching", |s| s.section = 7), ("patching-dark", |s| { s.section = 7; s.mode = Mode::Dark }),
+    ("theme-icons", |s| s.section = 8), ("theme-icons-dark", |s| { s.section = 8; s.mode = Mode::Dark }),
+    ("icon-layout", |s| s.section = 9), ("icon-layout-dark", |s| { s.section = 9; s.mode = Mode::Dark }),
+    ("icon-paint", |s| s.section = 10), ("icon-paint-dark", |s| { s.section = 10; s.mode = Mode::Dark }),
+    ("icon-layers", |s| s.section = 11), ("icon-layers-dark", |s| { s.section = 11; s.mode = Mode::Dark }),
+    ("icon-shapes", |s| s.section = 12), ("icon-shapes-dark", |s| { s.section = 12; s.mode = Mode::Dark }),
+    ("icon-stroke", |s| s.section = 13), ("icon-stroke-dark", |s| { s.section = 13; s.mode = Mode::Dark }),
+    ("icon-keys", |s| s.section = 14), ("icon-keys-dark", |s| { s.section = 14; s.mode = Mode::Dark }),
+    ("icon-animation", |s| s.section = 15), ("icon-animation-dark", |s| { s.section = 15; s.mode = Mode::Dark }),
 ];
 
 /// The showcase's icons: its own bundle in front of the platform's, and a loader for its PPM file.

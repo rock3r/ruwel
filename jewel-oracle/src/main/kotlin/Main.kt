@@ -16,6 +16,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -29,6 +31,15 @@ import javax.imageio.ImageIO
 
 const val SCALE = 2f
 
+/**
+ * A node's role, lowercase: its Compose `Role`, or "slider" for a node with a progress range that
+ * takes `SetProgress`, which is how Compose exposes a slider to accessibility tools. Jewel's
+ * `Slider` sets those and no `Role`.
+ */
+fun nodeRole(c: SemanticsConfiguration): String? =
+    c.getOrNull(SemanticsProperties.Role)?.toString()?.lowercase()
+        ?: if (c.contains(SemanticsProperties.ProgressBarRangeInfo) && c.contains(SemanticsActions.SetProgress)) "slider" else null
+
 /** Normalized node: same shape the comparator builds from Rune's accessibility JSON. */
 fun SemanticsNode.toJson(sb: StringBuilder) {
     val c = config
@@ -36,7 +47,7 @@ fun SemanticsNode.toJson(sb: StringBuilder) {
     val text = c.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
     // Compose's accessible name for nodes with no text, such as icons.
     val description = c.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ")
-    val role = c.getOrNull(SemanticsProperties.Role)?.toString()?.lowercase()
+    val role = nodeRole(c)
     val disabled = c.contains(SemanticsProperties.Disabled)
     val b = boundsInRoot
     sb.append("{\"key\":").append(tag?.let { "\"$it\"" } ?: "null")
@@ -161,6 +172,12 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement
             "Enter" -> androidx.compose.ui.input.key.Key.Enter
             "Left" -> androidx.compose.ui.input.key.Key.DirectionLeft
             "Right" -> androidx.compose.ui.input.key.Key.DirectionRight
+            "Up" -> androidx.compose.ui.input.key.Key.DirectionUp
+            "Down" -> androidx.compose.ui.input.key.Key.DirectionDown
+            "Home" -> androidx.compose.ui.input.key.Key.MoveHome
+            "End" -> androidx.compose.ui.input.key.Key.MoveEnd
+            "PageUp" -> androidx.compose.ui.input.key.Key.PageUp
+            "PageDown" -> androidx.compose.ui.input.key.Key.PageDown
             else -> error("key $n")
         }
         for (el in steps) {

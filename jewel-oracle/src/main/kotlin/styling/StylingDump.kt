@@ -9,6 +9,7 @@ package styling
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -62,6 +63,7 @@ import org.jetbrains.jewel.ui.theme.outlinedSlimButtonStyle
 import org.jetbrains.jewel.ui.theme.radioButtonStyle
 import org.jetbrains.jewel.ui.theme.segmentedControlButtonStyle
 import org.jetbrains.jewel.ui.theme.segmentedControlStyle
+import org.jetbrains.jewel.ui.theme.sliderStyle
 import org.jetbrains.jewel.ui.theme.textFieldStyle
 import org.jetbrains.jewel.ui.typography
 import org.jetbrains.jewel.window.styling.LocalDecoratedWindowStyle
@@ -134,6 +136,7 @@ private fun ReadRoots(variant: StylingVariant, onRead: (Map<String, Any?>) -> Un
             "radioButton" to JewelTheme.radioButtonStyle,
             "segmentedControl" to JewelTheme.segmentedControlStyle,
             "segmentedControlButton" to JewelTheme.segmentedControlButtonStyle,
+            "slider" to JewelTheme.sliderStyle,
             "link" to JewelTheme.linkStyle,
             "textField" to JewelTheme.textFieldStyle,
             "decoratedWindow" to LocalDecoratedWindowStyle.current,
@@ -186,6 +189,14 @@ class StylingFlattener {
                 add("$path.bottom", value.calculateBottomPadding(), depth + 1)
             }
             is CornerSize -> cornerSize(path, value)
+            // A rounded shape, such as the slider's CircleShape: its four corners, start and end as in
+            // a left-to-right layout.
+            is RoundedCornerShape -> {
+                cornerSize("$path.topStart", value.topStart)
+                cornerSize("$path.topEnd", value.topEnd)
+                cornerSize("$path.bottomEnd", value.bottomEnd)
+                cornerSize("$path.bottomStart", value.bottomStart)
+            }
             is Brush -> brush(path, value)
             is FontFamily -> fontFamily(path, value)
             is TextStyle -> textStyle(path, value, depth)

@@ -9,6 +9,7 @@ pub mod link;
 pub mod memo;
 pub mod perf_warn;
 pub mod segmented_control;
+pub mod slider;
 pub mod showcase;
 pub mod text_field;
 pub mod title_bar;
@@ -23,6 +24,7 @@ pub use icons::{BlendMode, Horizontal, IconAlign, IconHints, IconLayer, IconLayo
 pub use interaction::{ComponentState, HasIx, Ix, interactive, track_window_activation};
 pub use link::{external_link, link};
 pub use segmented_control::segmented_control;
+pub use slider::slider;
 pub use memo::{memo_pure, view_pass};
 pub use text_field::text_field;
 pub use title_bar::{TitleBarScope, title_bar};

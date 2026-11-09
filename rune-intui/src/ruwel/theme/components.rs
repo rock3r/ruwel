@@ -2,7 +2,7 @@
 //! `IntUiRadioButtonStyling.kt`, `IntUiLinkStyling.kt`, `IntUiTextFieldStyling.kt` and
 //! `IntUiIconButtonStyling.kt`. Each constructor follows its Kotlin factory, default by default.
 use super::palette::Palette;
-use super::tokens::{CornerSize, IconKey, MinSize, Padding, Size, StrokeAlignment, UnderlineBehavior, tokens};
+use super::tokens::{CornerSize, IconKey, MinSize, Padding, RoundedShape, Size, StrokeAlignment, UnderlineBehavior, tokens};
 use crate::ruwel::interaction::ComponentState;
 use rune::Color;
 
@@ -67,6 +67,20 @@ tokens! {
     }
     /// Jewel's `SegmentedControlButtonStyle`.
     pub struct SegmentedControlButtonStyle { colors: SegmentedControlButtonColors, metrics: SegmentedControlButtonMetrics }
+
+    /// Jewel's `SliderColors`.
+    pub struct SliderColors {
+        track: Color, track_filled: Color, track_disabled: Color, track_filled_disabled: Color, step_marker: Color,
+        thumb_fill: Color, thumb_fill_disabled: Color, thumb_fill_focused: Color, thumb_fill_pressed: Color, thumb_fill_hovered: Color,
+        thumb_border: Color, thumb_border_focused: Color, thumb_border_disabled: Color, thumb_border_pressed: Color, thumb_border_hovered: Color,
+    }
+    /// Jewel's `SliderMetrics`.
+    pub struct SliderMetrics {
+        track_height: f32, thumb_size: Size, thumb_border_width: f32, step_line_height: f32, step_line_width: f32,
+        track_to_step_spacing: f32,
+    }
+    /// Jewel's `SliderStyle`. Int UI's thumb is a circle, `CircleShape`: four 50 % corners.
+    pub struct SliderStyle { colors: SliderColors, metrics: SliderMetrics, thumb_shape: RoundedShape }
 
     /// Jewel's `CheckboxColors`. An unspecified content colour falls back to the theme's content colour.
     pub struct CheckboxColors { content: Option<Color>, content_disabled: Color, content_selected: Option<Color> }
@@ -392,6 +406,53 @@ impl SegmentedControlStyle {
             colors: SegmentedControlColors { border, border_disabled, border_pressed: border, border_hovered: border, border_focused },
             metrics: SegmentedControlMetrics { corner_size: CornerSize::Dp(3.0), border_width: 1.0 },
         }
+    }
+}
+
+impl SliderStyle {
+    /// `SliderStyle.light()` in `IntUiSliderStyling.kt`.
+    pub fn light(p: &Palette) -> SliderStyle {
+        SliderStyle::new(SliderColors {
+            track: p.gray(10), track_filled: p.blue(6), track_disabled: p.gray(12), track_filled_disabled: p.gray(11),
+            step_marker: p.gray(10),
+            thumb_fill: p.gray(14), thumb_fill_disabled: p.gray(14), thumb_fill_focused: p.gray(14), thumb_fill_pressed: p.gray(14),
+            thumb_fill_hovered: p.gray(14),
+            thumb_border: p.gray(8), thumb_border_focused: p.blue(4), thumb_border_disabled: p.gray(11), thumb_border_pressed: p.gray(7),
+            thumb_border_hovered: p.gray(9),
+        })
+    }
+    /// `SliderStyle.dark()` in `IntUiSliderStyling.kt`.
+    pub fn dark(p: &Palette) -> SliderStyle {
+        SliderStyle::new(SliderColors {
+            track: p.gray(4), track_filled: p.blue(7), track_disabled: p.gray(3), track_filled_disabled: p.gray(4),
+            step_marker: p.gray(4),
+            thumb_fill: p.gray(2), thumb_fill_disabled: p.gray(3), thumb_fill_focused: p.gray(2), thumb_fill_pressed: p.gray(2),
+            thumb_fill_hovered: p.gray(2),
+            thumb_border: p.gray(7), thumb_border_focused: p.blue(6), thumb_border_disabled: p.gray(5), thumb_border_pressed: p.gray(8),
+            thumb_border_hovered: p.gray(9),
+        })
+    }
+    fn new(colors: SliderColors) -> SliderStyle {
+        SliderStyle {
+            colors,
+            metrics: SliderMetrics {
+                track_height: 4.0, thumb_size: Size { width: 14.0, height: 14.0 }, thumb_border_width: 1.0,
+                step_line_height: 8.0, step_line_width: 1.0, track_to_step_spacing: 11.0,
+            },
+            thumb_shape: RoundedShape::all(CornerSize::Percent(50.0)),
+        }
+    }
+}
+
+impl SliderColors {
+    /// `SliderColors.thumbFillFor`: Jewel's `chooseValue` (disabled, pressed, hovered, focused, at rest).
+    pub fn thumb_fill_for(&self, s: ComponentState) -> Color {
+        s.choose(self.thumb_fill, self.thumb_fill_disabled, self.thumb_fill_focused, self.thumb_fill_pressed, self.thumb_fill_hovered, self.thumb_fill)
+    }
+    /// `SliderColors.thumbBorderFor`, with the same rule.
+    pub fn thumb_border_for(&self, s: ComponentState) -> Color {
+        s.choose(self.thumb_border, self.thumb_border_disabled, self.thumb_border_focused, self.thumb_border_pressed, self.thumb_border_hovered,
+                 self.thumb_border)
     }
 }
 
