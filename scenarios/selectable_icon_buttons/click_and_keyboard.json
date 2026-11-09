@@ -1,0 +1,15 @@
+{
+  "name": "click_and_keyboard",
+  "doc": "Pointer and keyboard selection and toggling. A disabled icon button ignores clicks, and Tab skips it. Each runner records an observation after every step.",
+  "steps": [
+    {"op": "click", "key": "sib_b"},
+    {"op": "click", "key": "sib_disabled"},
+    {"op": "click", "key": "tib"},
+    {"op": "click", "key": "tib"},
+    {"op": "click", "key": "sib_a"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Space"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Enter"}
+  ]
+}

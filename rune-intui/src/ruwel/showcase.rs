@@ -6,7 +6,7 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use super::{BASELINE_SHIM, ButtonKind, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, icon_button, checkbox, interactive, link,
+use super::{BASELINE_SHIM, ButtonKind, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, icon_button, selectable_icon_button, toggleable_icon_button, checkbox, interactive, link,
             memo_pure, radio, text_field, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
 use super::icons::AllIconsKeys;
 use rune::{App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
@@ -31,6 +31,9 @@ struct App {
     choice: usize,
     /// The selected radio button of the group without labels.
     bare_choice: usize,
+    /// The selected view of the selectable icon buttons, and whether the toggleable one is on.
+    view: usize,
+    pinned: bool,
     link_clicks: u32,
     name: TextEdit,
     locked: TextEdit,
@@ -40,7 +43,7 @@ struct App {
 
 impl Default for App {
     fn default() -> Self {
-        App { ix: Ix::default(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, link_clicks: 0,
+        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, link_clicks: 0,
               name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), deferred: icons::slow_icon() }
     }
 }
@@ -84,6 +87,11 @@ fn demo(s: &App, t: &Theme, scale: f32) -> El {
                 .child(icon_button(s, t, icons, scale, "ib_refresh", "Refresh", AllIconsKeys::Actions::Refresh, true, |s| s.clicks += 1))
                 .child(icon_button(s, t, icons, scale, "ib_run_off", "Run", AllIconsKeys::Actions::Execute, false, |_| {}))
                 .child(caption(t, "Icon buttons (IconButton), the last one disabled".into())))
+            .child(row().gap(8.0).center_y()
+                .child(selectable_icon_button(s, t, icons, scale, "sib_list", "Show as list", AllIconsKeys::Actions::ListFiles, s.view == 0, true, |s| s.view = 0))
+                .child(selectable_icon_button(s, t, icons, scale, "sib_tree", "Show as tree", AllIconsKeys::Actions::ShowAsTree, s.view == 1, true, |s| s.view = 1))
+                .child(toggleable_icon_button(s, t, icons, scale, "tib_pin", "Pin", AllIconsKeys::General::Pin, s.pinned, true, |s| s.pinned = !s.pinned))
+                .child(caption(t, "Selectable and toggleable icon buttons".into())))
             .child(caption(t, times("Clicked", s.clicks)))
             // Jewel's buttons look the same in an inactive window: only the title bar changes.
             .child(caption(t, if s.ix.window_active { "Window active".into() }
@@ -366,6 +374,26 @@ mod tests {
     }
 
     fn settle(rt: &mut Runtime<App>) { for _ in 0..10 { rt.frame(1.0 / 60.0); } }
+
+    /// Every icon the showcase draws is in its own bundle or embedded from `icons.txt`, so the web
+    /// build, which has no icons JAR, draws them all. Each scene is drawn with those sources alone.
+    #[test]
+    fn every_showcase_icon_is_embedded() {
+        let mut missing = vec![];
+        for (name, set) in SCENES {
+            let icons = Icons::with_sources(std::sync::Arc::new(|| {}),
+                vec![Box::new(crate::ruwel::icons::Bundle::new(icons::APP_ICONS)), Box::new(crate::ruwel::icons::Embedded)])
+                .with_loader(icons::Ppm).blocking();
+            let mut app = App::default();
+            set(&mut app);
+            app.icons = Some(icons);
+            let mut rt = Runtime::new(app, view, (720.0, 420.0), Env::new(false, 2.0));
+            rt.frame(0.0);
+            settle(&mut rt);
+            for path in rt.state.icons.as_ref().unwrap().missing() { missing.push(format!("{name}: {path}")); }
+        }
+        assert!(missing.is_empty(), "add these to rune-intui/icons.txt: {missing:#?}");
+    }
 
     /// Every scene, then the pointer across the navigation rows and a click on each, each state
     /// checked by the shadow bypass check: the memoized rows must look as a fresh build does.

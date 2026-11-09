@@ -16,7 +16,8 @@ use rune::El;
 /// The state of one component: Jewel's `CommonStateBitMask` (`foundation/.../state/`) as a struct.
 ///
 /// `active` is the window activation that Jewel's `Modifier.trackWindowActivation` provides
-/// (`foundation/.../modifier/Activation.kt`). `selected` and `indeterminate` are set by the
+/// (`foundation/.../modifier/Activation.kt`). As in Jewel, it is true only in an app that tracks
+/// activation (see [`track_window_activation`]) while its window is active. `selected` and `indeterminate` are set by the
 /// component (a checkbox's toggle state, a radio button's selection), not by `Ix`.
 ///
 /// The default is Jewel's `ButtonState.of()`: enabled and active, nothing else.
@@ -80,27 +81,40 @@ pub struct Ix {
     /// Whether the window is the active (key) window. True until the platform says otherwise, so
     /// headless runs, which never report window focus, draw an active window.
     pub window_active: bool,
+    /// Whether the app tracks window activation, as a Jewel app does with
+    /// `Modifier.trackWindowActivation` on its root. Without it, Jewel's `onActivated` never reports
+    /// an active component, so `ComponentState::active` stays false whatever the window does. A
+    /// selected icon button then draws its selected colours, not its selected-and-activated ones.
+    pub tracks_activation: bool,
     /// Forces one element's state, for fixtures that check colour resolution alone.
     pub forced: Option<(&'static str, ComponentState)>,
 }
 
 impl Default for Ix {
     fn default() -> Self {
-        Ix { hovered: None, pressed: None, focused: None, press_left: None, window_active: true, forced: None }
+        Ix { hovered: None, pressed: None, focused: None, press_left: None, window_active: true, tracks_activation: false, forced: None }
     }
 }
 
 impl Ix {
+    /// An `Ix` for an app whose root calls [`track_window_activation`]: its components are active
+    /// from the first frame. Rune reports the window's focus only when it changes, so an app that
+    /// tracks activation starts here rather than waiting for the first report.
+    pub fn tracking_activation() -> Ix { Ix { tracks_activation: true, ..Ix::default() } }
+
+    /// Whether components are active: the app tracks activation and its window is active.
+    fn active(&self) -> bool { self.tracks_activation && self.window_active }
+
     /// The state of the element `key`. `selected` and `indeterminate` are left false: the component sets them.
     pub fn state(&self, key: &'static str, enabled: bool) -> ComponentState {
         match self.forced {
-            Some((k, f)) if k == key => ComponentState { enabled, active: f.active && self.window_active, ..f },
+            Some((k, f)) if k == key => ComponentState { enabled, active: f.active && self.active(), ..f },
             _ => ComponentState {
                 enabled,
                 hovered: self.hovered == Some(key) && self.press_left != Some(key),
                 pressed: self.pressed == Some(key),
                 focused: self.focused == Some(key),
-                active: self.window_active,
+                active: self.active(),
                 selected: false,
                 indeterminate: false,
             },
@@ -111,9 +125,15 @@ impl Ix {
 pub trait HasIx: 'static { fn ix(&self) -> &Ix; fn ix_mut(&mut self) -> &mut Ix; }
 
 /// Jewel's `Modifier.trackWindowActivation`: put this on the root element, and `Ix::window_active`
-/// follows the native window's activation.
+/// follows the native window's activation. Start the app's state with [`Ix::tracking_activation`],
+/// so its components are active before the window first reports its focus.
 pub fn track_window_activation<S: HasIx>(root: El) -> El {
-    root.on_window_focus(|s: &mut S, active, tx| { tx.instant(); s.ix_mut().window_active = active; })
+    root.on_window_focus(|s: &mut S, active, tx| {
+        tx.instant();
+        let ix = s.ix_mut();
+        ix.window_active = active;
+        ix.tracks_activation = true;
+    })
 }
 
 /// Wires hover, press (pointer down inside; leaving cancels) and focus into `Ix` for `key`.
@@ -181,10 +201,26 @@ mod tests {
         }
     }
 
+    /// As in Jewel, components are active only in an app that tracks window activation: an active
+    /// window alone is not enough.
+    #[test]
+    fn components_are_active_only_when_the_app_tracks_activation() {
+        let mut ix = Ix::default();
+        assert!(ix.window_active && !ix.state("a", true).active, "no tracking: inactive, though the window is active");
+        ix.forced = Some(("a", ComponentState { active: true, ..Default::default() }));
+        assert!(!ix.state("a", true).active, "a forced state is inactive without tracking too");
+        let mut ix = Ix::tracking_activation();
+        assert!(ix.state("a", true).active, "tracking, in an active window");
+        ix.forced = Some(("a", ComponentState { active: true, ..Default::default() }));
+        assert!(ix.state("a", true).active);
+        ix.window_active = false;
+        assert!(!ix.state("a", true).active, "tracking, in an inactive window");
+    }
+
     #[test]
     fn ix_reports_window_activation_and_keeps_it_through_forced_states() {
-        let mut ix = Ix::default();
-        assert!(ix.state("a", true).active, "a new Ix is an active window");
+        let mut ix = Ix::tracking_activation();
+        assert!(ix.state("a", true).active, "a new tracking Ix is an active window");
         ix.window_active = false;
         ix.hovered = Some("a");
         let s = ix.state("a", true);

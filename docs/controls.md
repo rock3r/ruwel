@@ -3,8 +3,8 @@
 This guide covers Ruwel's buttons and selection controls (epic #5): what each one draws, which
 Jewel component it matches, and how the pointer and the keyboard activate it. Each control matches
 Jewel's Int UI as Jewel 0.42.0-263.7307.200 draws it, except for one radio button that Ruwel
-makes work on purpose. The `buttons`, `slim_buttons`, `icon_buttons`, `checkboxes` and `radios`
-parity fixtures check the controls on this page against Jewel.
+makes work on purpose. The `buttons`, `slim_buttons`, `icon_buttons`, `selectable_icon_buttons`,
+`checkboxes` and `radios` parity fixtures check the controls on this page against Jewel.
 
 Buttons, icon buttons, checkboxes and radio buttons take the keyboard the same way, so they all
 use the same code, in `rune-intui/src/ruwel/activation.rs`.
@@ -137,6 +137,61 @@ Two kinds of unit test cover the icon button. The tests in `rune-intui/src/fixtu
 check that an icon button is 24 points square, that accessibility tools see its label, and that it
 follows the keyboard rules above. A test in `rune-intui/src/ruwel/icons/paint.rs` runs the disabled
 filter on a few pixels and compares the result with values worked out by hand from Jewel's shader.
+
+## Selectable and toggleable icon buttons
+
+Two more icon buttons keep a state. `selectable_icon_button` is Jewel's `SelectableIconButton`: one
+option of a group, as a radio button is. `toggleable_icon_button` is Jewel's `ToggleableIconButton`:
+on or off, as a checkbox is. Both look like `icon_button` and take the same arguments, plus the
+state.
+
+```rust
+selectable_icon_button(s, t, icons, scale, "list", "Show as list", AllIconsKeys::Actions::ListFiles, s.view == 0, true, |s| s.view = 0)
+toggleable_icon_button(s, t, icons, scale, "pin", "Pin", AllIconsKeys::General::Pin, s.pinned, true, |s| s.pinned = !s.pinned)
+```
+
+Neither one changes its own state. A selectable icon button calls your function when it is
+activated, and your app selects it. A toggleable icon button calls your function too, and your app
+flips its value. Accessibility tools see a selectable icon button as a radio button and a toggleable
+one as a checkbox.
+
+### What a selected icon button draws
+
+A selected icon button, or a toggleable one that is on, has a gray fill and border. Jewel has a
+second, blue look for it, which it calls "selected and activated". It uses the blue only in an app
+that tracks window activation, and only while that app's window is active. Ruwel does the same:
+an app tracks activation when its root calls `track_window_activation` and its state starts with
+`Ix::tracking_activation()`. The showcase does both, so its selected icon buttons are blue.
+
+The parity fixture does not track activation, and neither does the Jewel window it is compared
+with, so there the selected icon buttons are gray:
+
+| At rest | After Space and Enter |
+| --- | --- |
+| ![Selectable and toggleable icon buttons in a light and a dark block, with Settings selected in both](img/selectable-icon-buttons.png) | ![The same buttons after the keyboard selected Refresh and turned Run on in the light block](img/selectable-icon-buttons-toggled.png) |
+
+Each block holds four icon buttons. The first two, Settings and Refresh, are selectable and form a
+group, so selecting one clears the other. The third, Run, is the toggleable one. The fourth is a
+Settings button that is disabled and stays selected.
+
+### How a selectable or toggleable icon button is activated
+
+These icon buttons follow Compose's `selectable` and `toggleable`, which Jewel uses. A click selects
+or toggles on release. Space or Enter shows the press while the key is down, ignores its repeats,
+and activates once when the key comes up. If focus moves on while the key is down, nothing changes.
+A disabled one takes no input, and Tab skips it.
+
+### How selectable and toggleable icon buttons are tested
+
+The `selectable_icon_buttons` parity fixture shows the buttons in the images above. The parity run
+compares their trees, their pixels and their behaviour with Jewel's, at rest and in their hovered
+and pressed states. Three scenarios drive them: `click_and_keyboard`, `press_and_hover` and
+`held_keys`. After every step, the run compares which option is selected and whether Run is on.
+
+The tests in `rune-intui/src/fixtures/selectable_icon_buttons.rs` check the keyboard rules. They also
+check that a selected icon button is gray without activation tracking and blue with it. A test in
+`rune-intui/src/ruwel/interaction.rs` checks that components are active only in an app that tracks
+activation.
 
 ## Checkboxes
 

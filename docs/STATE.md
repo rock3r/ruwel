@@ -72,6 +72,14 @@ Jewel tracks window activation with `Modifier.trackWindowActivation`
 app's root element. It sets `Ix::window_active` from Rune's `on_window_focus`. A headless run never
 reports window focus, so it draws an active window.
 
+A component's `active` state follows Jewel's `onActivated`. It is true only when the app tracks
+activation and its window is active. Without tracking, Jewel never reports an active component,
+whatever the window does. Ruwel records tracking in `Ix::tracks_activation`. An app that tracks
+activation starts its state with `Ix::tracking_activation()`, because Rune reports the window's
+focus only when it changes. `track_window_activation` also sets the flag when the first report
+arrives. Of the controls so far, only a selected icon button looks different when it is active: it
+turns blue.
+
 In an inactive window, only the window chrome changes colour in Jewel 0.42:
 
 - the title bar uses `titleBar.colors.inactiveBackground`;

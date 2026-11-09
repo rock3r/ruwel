@@ -14,3 +14,7 @@ expui/remoteServers/resumeScaled.png
 expui/nodes/class.svg
 expui/run/run.svg
 expui/run/stop.svg
+expui/general/refresh.svg
+expui/general/listFiles.svg
+expui/general/showAsTree.svg
+expui/general/pin.svg

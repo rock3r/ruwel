@@ -377,6 +377,23 @@ impl IconButtonColors {
     pub fn border_for(&self, s: ComponentState) -> Option<Color> {
         s.choose_border(self.border, self.border_disabled, self.border_focused, self.border_pressed, self.border_hovered)
     }
+    /// `IconButtonColors.selectableBackgroundFor` and `toggleableBackgroundFor`, with `s.selected`
+    /// standing for the toggle being on: disabled, selected and active, selected, pressed, hovered,
+    /// focused, then at rest.
+    pub fn selectable_background_for(&self, s: ComponentState) -> Option<Color> {
+        if !s.enabled { self.background_disabled }
+        else if s.selected && s.active { self.background_selected_activated }
+        else if s.selected { self.background_selected }
+        else { self.background_for(s) }
+    }
+    /// `IconButtonColors.selectableBorderFor` and `toggleableBorderFor`: disabled, selected and
+    /// active, selected, focused, pressed, hovered, then at rest.
+    pub fn selectable_border_for(&self, s: ComponentState) -> Option<Color> {
+        if !s.enabled { self.border_disabled }
+        else if s.selected && s.active { self.border_selected_activated }
+        else if s.selected { self.border_selected }
+        else { self.border_for(s) }
+    }
     /// Every colour unspecified except the selected-and-activated foreground.
     pub fn transparent(foreground_selected_activated: Option<Color>) -> IconButtonColors {
         IconButtonColors {

@@ -1,0 +1,18 @@
+{
+  "name": "held_keys",
+  "doc": "Space and Enter held on a focused selectable and toggleable icon button, with repeats: the icon button shows the press while the key is down and activates once, on release. Focus moving on while Space is down ends the press: nothing changes. Steps with `snap` are captured as images on both sides and compared.",
+  "steps": [
+    { "op": "key", "name": "Tab" },
+    { "op": "key", "name": "Tab", "snap": "real_sib_b_tab_focused" },
+    { "op": "key_down", "name": "Space", "snap": "real_sib_b_space_down" },
+    { "op": "key_repeat", "name": "Space", "count": 3 },
+    { "op": "key_up", "name": "Space", "snap": "real_sib_b_space_selected" },
+    { "op": "key", "name": "Tab" },
+    { "op": "key_down", "name": "Enter", "snap": "real_tib_enter_down" },
+    { "op": "key_repeat", "name": "Enter", "count": 3 },
+    { "op": "key_up", "name": "Enter", "snap": "real_tib_enter_on" },
+    { "op": "key_down", "name": "Space" },
+    { "op": "key", "name": "Tab", "snap": "real_tib_tab_while_held" },
+    { "op": "key_up", "name": "Space" }
+  ]
+}

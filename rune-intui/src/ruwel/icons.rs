@@ -507,6 +507,16 @@ impl Icons {
         self.draw_with(path, hints.is_dark(), size, scale, false, None, Some(hints), None)
     }
 
+    /// The paths asked for that no source had, plain or disabled, sorted and without repeats.
+    #[cfg(test)]
+    pub(crate) fn missing(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.loaded.borrow().iter().filter(|(_, i)| i.is_none()).map(|(k, _)| k.0.clone())
+            .chain(self.disabled.borrow().iter().filter(|(_, i)| i.is_none()).map(|(k, _)| k.0.clone())).collect();
+        v.sort();
+        v.dedup();
+        v
+    }
+
     /// How many disabled rasters the cache holds.
     #[cfg(test)]
     pub(crate) fn disabled_rasters(&self) -> usize { self.disabled.borrow().len() }

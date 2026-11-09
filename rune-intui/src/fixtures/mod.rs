@@ -60,6 +60,7 @@ registry! {
     icons,
     checkboxes,
     icon_buttons,
+    selectable_icon_buttons,
     radios,
     slim_buttons,
     title_bar,

@@ -1,0 +1,14 @@
+{
+  "name": "press_and_hover",
+  "doc": "Real pointer interaction on the light and the dark selectable and toggleable icon buttons. A press dragged off the icon button ends without selecting. Steps with `snap` are captured as images on both sides and compared.",
+  "steps": [
+    {"op": "move", "key": "sib_b", "snap": "real_sib_b_hover"},
+    {"op": "down", "key": "sib_b", "snap": "real_sib_b_down"},
+    {"op": "move", "at": [2, 2], "snap": "real_sib_b_down_out"},
+    {"op": "up", "at": [2, 2]},
+    {"op": "click", "key": "sib_b", "snap": "real_sib_b_selected"},
+    {"op": "move", "key": "dark_tib", "snap": "real_dark_tib_hover"},
+    {"op": "click", "key": "dark_tib", "snap": "real_dark_tib_on"},
+    {"op": "move", "at": [2, 2], "snap": "real_dark_tib_on_focused"}
+  ]
+}
