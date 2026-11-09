@@ -1,16 +1,31 @@
-//! DefaultButton and OutlinedButton (Jewel's `Button.kt`, styled by `theme.button`).
+//! DefaultButton, OutlinedButton, DefaultSlimButton and OutlinedSlimButton (Jewel's `Button.kt`,
+//! styled by `theme.button`). The slim buttons are the same button with smaller metrics.
 use super::{BASELINE_SHIM, HasIx, Theme, interactive};
 use super::activation::on_activation_keys;
 use super::theme::{ButtonStyle, StrokeAlignment};
 use rune::{El, row, text};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ButtonKind { Default, Outlined }
+pub enum ButtonKind {
+    /// `DefaultButton`.
+    Default,
+    /// `OutlinedButton`.
+    Outlined,
+    /// `DefaultSlimButton`: `Default` with the slim metrics.
+    SlimDefault,
+    /// `OutlinedSlimButton`: `Outlined` with the slim metrics.
+    SlimOutlined,
+}
 
 impl ButtonKind {
     /// The style of this kind of button in `t`.
     pub fn style(self, t: &Theme) -> &ButtonStyle {
-        match self { ButtonKind::Default => &t.button.default, ButtonKind::Outlined => &t.button.outlined }
+        match self {
+            ButtonKind::Default => &t.button.default,
+            ButtonKind::Outlined => &t.button.outlined,
+            ButtonKind::SlimDefault => &t.button.slim_default,
+            ButtonKind::SlimOutlined => &t.button.slim_outlined,
+        }
     }
 }
 

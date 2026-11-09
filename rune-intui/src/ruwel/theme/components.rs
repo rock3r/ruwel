@@ -22,8 +22,9 @@ tokens! {
     }
     /// Jewel's `ButtonStyle`.
     pub struct ButtonStyle { colors: ButtonColors, metrics: ButtonMetrics, focus_outline_alignment: StrokeAlignment }
-    /// `JewelTheme.defaultButtonStyle` and `JewelTheme.outlinedButtonStyle`.
-    pub struct ButtonStyles { default: ButtonStyle, outlined: ButtonStyle }
+    /// `JewelTheme.defaultButtonStyle`, `JewelTheme.outlinedButtonStyle`,
+    /// `JewelTheme.defaultSlimButtonStyle` and `JewelTheme.outlinedSlimButtonStyle`.
+    pub struct ButtonStyles { default: ButtonStyle, outlined: ButtonStyle, slim_default: ButtonStyle, slim_outlined: ButtonStyle }
 
     /// Jewel's `CheckboxColors`. An unspecified content colour falls back to the theme's content colour.
     pub struct CheckboxColors { content: Option<Color>, content_disabled: Color, content_selected: Option<Color> }
@@ -105,6 +106,13 @@ impl ButtonMetrics {
     }
     /// `ButtonMetrics.outlined()`.
     pub fn outlined() -> ButtonMetrics { ButtonMetrics { focus_outline_expand: None, ..ButtonMetrics::default_button() } }
+    /// `IntUiSlimButtonMetricsFactory.default()`: the default button's metrics with a 60 x 24
+    /// minimum size and 2 dp of vertical padding.
+    pub fn slim_default() -> ButtonMetrics {
+        ButtonMetrics { padding: Padding::hv(12.0, 2.0), min_size: Size::new(60.0, 24.0), ..ButtonMetrics::default_button() }
+    }
+    /// `IntUiSlimButtonMetricsFactory.outlined()`: as `slim_default`, with no focus outline expansion.
+    pub fn slim_outlined() -> ButtonMetrics { ButtonMetrics { focus_outline_expand: None, ..ButtonMetrics::slim_default() } }
 }
 
 impl ButtonColors {
@@ -176,6 +184,12 @@ impl ButtonStyles {
                 focus_outline_alignment: StrokeAlignment::Center },
             outlined: ButtonStyle { colors: ButtonColors::outlined_light(p), metrics: ButtonMetrics::outlined(),
                 focus_outline_alignment: StrokeAlignment::Center },
+            // `IntUiSlimDefaultButtonStyleFactory` and `IntUiSlimOutlinedButtonStyleFactory`: the
+            // same colours as the regular buttons, with the slim metrics.
+            slim_default: ButtonStyle { colors: ButtonColors::default_light(p), metrics: ButtonMetrics::slim_default(),
+                focus_outline_alignment: StrokeAlignment::Center },
+            slim_outlined: ButtonStyle { colors: ButtonColors::outlined_light(p), metrics: ButtonMetrics::slim_outlined(),
+                focus_outline_alignment: StrokeAlignment::Center },
         }
     }
     pub fn dark(p: &Palette) -> ButtonStyles {
@@ -183,6 +197,12 @@ impl ButtonStyles {
             default: ButtonStyle { colors: ButtonColors::default_dark(p), metrics: ButtonMetrics::default_button(),
                 focus_outline_alignment: StrokeAlignment::Center },
             outlined: ButtonStyle { colors: ButtonColors::outlined_dark(p), metrics: ButtonMetrics::outlined(),
+                focus_outline_alignment: StrokeAlignment::Center },
+            // `IntUiSlimDefaultButtonStyleFactory` and `IntUiSlimOutlinedButtonStyleFactory`: the
+            // same colours as the regular buttons, with the slim metrics.
+            slim_default: ButtonStyle { colors: ButtonColors::default_dark(p), metrics: ButtonMetrics::slim_default(),
+                focus_outline_alignment: StrokeAlignment::Center },
+            slim_outlined: ButtonStyle { colors: ButtonColors::outlined_dark(p), metrics: ButtonMetrics::slim_outlined(),
                 focus_outline_alignment: StrokeAlignment::Center },
         }
     }

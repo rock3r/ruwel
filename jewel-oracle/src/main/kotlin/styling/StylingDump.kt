@@ -53,8 +53,10 @@ import org.jetbrains.jewel.ui.ComponentStyling
 import org.jetbrains.jewel.ui.icon.IconKey
 import org.jetbrains.jewel.ui.theme.checkboxStyle
 import org.jetbrains.jewel.ui.theme.defaultButtonStyle
+import org.jetbrains.jewel.ui.theme.defaultSlimButtonStyle
 import org.jetbrains.jewel.ui.theme.linkStyle
 import org.jetbrains.jewel.ui.theme.outlinedButtonStyle
+import org.jetbrains.jewel.ui.theme.outlinedSlimButtonStyle
 import org.jetbrains.jewel.ui.theme.radioButtonStyle
 import org.jetbrains.jewel.ui.theme.textFieldStyle
 import org.jetbrains.jewel.ui.typography
@@ -120,6 +122,8 @@ private fun ReadRoots(variant: StylingVariant, onRead: (Map<String, Any?>) -> Un
             "typography.consoleTextStyle" to t.consoleTextStyle,
             "button.default" to JewelTheme.defaultButtonStyle,
             "button.outlined" to JewelTheme.outlinedButtonStyle,
+            "button.slimDefault" to JewelTheme.defaultSlimButtonStyle,
+            "button.slimOutlined" to JewelTheme.outlinedSlimButtonStyle,
             "checkbox" to JewelTheme.checkboxStyle,
             "radioButton" to JewelTheme.radioButtonStyle,
             "link" to JewelTheme.linkStyle,

@@ -3,8 +3,8 @@
 This guide covers Ruwel's buttons and selection controls (epic #5): what each one draws, which
 Jewel component it matches, and how the pointer and the keyboard activate it. Each control matches
 Jewel's Int UI as Jewel 0.42.0-263.7307.200 draws it, except for one radio button that Ruwel
-makes work on purpose. The `buttons`, `checkboxes` and `radios` parity fixtures check the controls
-on this page against Jewel.
+makes work on purpose. The `buttons`, `slim_buttons`, `checkboxes` and `radios` parity fixtures
+check the controls on this page against Jewel.
 
 Buttons, checkboxes and radio buttons take the keyboard the same way, so all three use the same
 code, in `rune-intui/src/ruwel/activation.rs`.
@@ -17,10 +17,27 @@ Ruwel has one button function, `button`. Its `ButtonKind` picks which of Jewel's
 | --- | --- | --- |
 | `Default` | `DefaultButton` | A filled button, for the main action of a dialog or form. |
 | `Outlined` | `OutlinedButton` | An outlined button, for the other actions. |
+| `SlimDefault` | `DefaultSlimButton` | A smaller filled button. |
+| `SlimOutlined` | `OutlinedSlimButton` | A smaller outlined button. |
 
 ```rust
 button(s, t, "ok", "OK", ButtonKind::Default, true, |s| s.save())
 ```
+
+A slim button is the same button with smaller metrics. It has the colours of its regular kind, but
+it is at least 60 by 24 points instead of 72 by 28, and it has 2 points of padding above and below
+its label instead of 6. Ruwel reads these metrics from `theme.button.slim_default` and
+`theme.button.slim_outlined`, which follow Jewel's `IntUiSlimButtonMetricsFactory`. The parity run
+compares every value with Jewel's styling dump.
+
+A slim button is activated the same way as the other kinds.
+
+The showcase's Buttons page shows the regular buttons, their disabled state, and the slim buttons
+below them, so the difference in size is easy to see:
+
+| Light | Dark |
+| --- | --- |
+| ![The showcase's Buttons page, light theme: regular and slim buttons](img/buttons-light.png) | ![The showcase's Buttons page, dark theme: regular and slim buttons](img/buttons-dark.png) |
 
 ### How a button is activated
 
@@ -53,7 +70,15 @@ keyboard. In `press_and_hover`, the pointer presses a button and leaves it befor
 on the focused button with repeats, and Space is held while Tab moves focus on. After every step,
 the parity run compares the clicks and the focus with Jewel's, and it compares images of the press.
 
+The `slim_buttons` parity fixture shows the slim buttons twice, once in a light block and once in a
+dark one, with an enabled and a disabled button of each kind. It has the same forced states
+and checks as the regular buttons, and three of their scenarios: `click_and_keyboard`,
+`press_and_hover` and `held_keys`. Slim and regular buttons run the same code, in Jewel and in
+Ruwel, so the regular buttons' `inactive_window` scenario covers window activation for both.
+
 The unit tests in `rune-intui/src/ruwel/button.rs` run the keyboard rules on Rune's virtual clock.
+The tests in `rune-intui/src/fixtures/slim_buttons.rs` check the slim size and the keyboard rules on
+a slim button.
 
 ## Checkboxes
 

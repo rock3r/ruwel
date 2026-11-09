@@ -1,0 +1,13 @@
+{
+  "name": "click_and_keyboard",
+  "doc": "Pointer and keyboard activation of the slim buttons. A disabled slim button ignores clicks, and Tab skips it. Each runner records an observation after every step.",
+  "steps": [
+    {"op": "click", "key": "slim_ok"},
+    {"op": "click", "key": "slim_ok_disabled"},
+    {"op": "click", "key": "slim_cancel"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Space"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Enter"}
+  ]
+}

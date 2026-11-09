@@ -74,6 +74,10 @@ fn demo(s: &App, t: &Theme, scale: f32) -> El {
             .child(row().gap(8.0)
                 .child(button(s, t, "ok_off", "OK", ButtonKind::Default, false, |_| {}))
                 .child(button(s, t, "cancel_off", "Cancel", ButtonKind::Outlined, false, |_| {})))
+            .child(row().gap(8.0).center_y()
+                .child(button(s, t, "slim_ok", "OK", ButtonKind::SlimDefault, true, |s| s.clicks += 1))
+                .child(button(s, t, "slim_cancel", "Cancel", ButtonKind::SlimOutlined, true, |s| s.clicks += 1))
+                .child(caption(t, "Slim buttons (DefaultSlimButton, OutlinedSlimButton)".into())))
             .child(caption(t, times("Clicked", s.clicks)))
             // Jewel's buttons look the same in an inactive window: only the title bar changes.
             .child(caption(t, if s.ix.window_active { "Window active".into() }

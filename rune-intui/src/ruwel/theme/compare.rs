@@ -105,6 +105,21 @@ mod tests {
         assert_eq!(lines(differences(&t, &committed("dark"))), vec!["globalMetrics.outlineWidth: Jewel 2.0, Ruwel 3.0"]);
     }
 
+    /// The slim buttons' metrics are their own tokens: giving them the regular buttons' values is a
+    /// difference from Jewel's dump.
+    #[test]
+    fn a_changed_slim_button_token_is_a_difference() {
+        assert!(differences(&Theme::light(), &committed("light")).is_empty());
+        let mut t = Theme::light();
+        t.button.slim_default.metrics.padding = t.button.default.metrics.padding.clone();
+        t.button.slim_outlined.metrics.min_size.width = 72.0;
+        assert_eq!(lines(differences(&t, &committed("light"))), vec![
+            "button.slimDefault.metrics.padding.bottom: Jewel 2.0, Ruwel 6.0",
+            "button.slimDefault.metrics.padding.top: Jewel 2.0, Ruwel 6.0",
+            "button.slimOutlined.metrics.minSize.width: Jewel 60.0, Ruwel 72.0",
+        ]);
+    }
+
     #[test]
     fn a_key_with_no_token_and_a_token_with_no_key_are_differences() {
         let mut dump = committed("light");
