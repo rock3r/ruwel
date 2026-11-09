@@ -1,6 +1,7 @@
 //! IconButton, SelectableIconButton and ToggleableIconButton (Jewel's `IconButton.kt`, styled by
-//! `theme.icon_button`): an icon with no label and no tooltip, which shows its state through its
-//! fill and border. It has no focus outline: the focused fill and border show focus. A disabled icon
+//! `theme.icon_button`), and the icon action buttons built on them (`IconActionButton.kt`,
+//! `SelectableIconActionButton.kt`, `ToggleableIconActionButton.kt`, the overloads without a
+//! tooltip): an icon with no label and no tooltip, which shows its state through its fill and border. It has no focus outline: the focused fill and border show focus. A disabled icon
 //! button draws its icon with Jewel's disabled appearance, the theme's gray filter.
 use super::activation::on_activation_keys;
 use super::icons::{IconHints, IconKey};
@@ -40,9 +41,56 @@ pub fn toggleable_icon_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: 
     icon_button_impl(s, t, icons, scale, key, label, icon, Kind::Toggleable(on), enabled, on_toggle)
 }
 
-/// Which of Jewel's icon buttons to draw.
+/// Jewel's `IconActionButton` without a tooltip: `IconButton { Icon(key, contentDescription) }`,
+/// so it draws exactly what [`icon_button`] draws. Jewel's tooltip overloads need popups (#8).
+#[allow(clippy::too_many_arguments)]
+#[track_caller]
+pub fn icon_action_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+                                    icon: IconKey, enabled: bool, on_click: fn(&mut S)) -> El {
+    icon_button_impl(s, t, icons, scale, key, label, icon, Kind::Plain, enabled, on_click)
+}
+
+/// Jewel's `SelectableIconActionButton` without a tooltip: [`selectable_icon_button`] whose icon,
+/// selected in an active app that tracks activation, is stroked in the selected-and-activated
+/// foreground (white on the blue fill), as Jewel adds `Stroke(selectableForegroundFor(state))`.
+#[allow(clippy::too_many_arguments)]
+#[track_caller]
+pub fn selectable_icon_action_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+                                               icon: IconKey, selected: bool, enabled: bool, on_select: fn(&mut S)) -> El {
+    icon_button_impl(s, t, icons, scale, key, label, icon, Kind::SelectableAction(selected), enabled, on_select)
+}
+
+/// Jewel's `ToggleableIconActionButton` without a tooltip: [`toggleable_icon_button`] whose icon,
+/// on in an active app that tracks activation, is stroked in the selected-and-activated foreground.
+#[allow(clippy::too_many_arguments)]
+#[track_caller]
+pub fn toggleable_icon_action_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+                                               icon: IconKey, on: bool, enabled: bool, on_toggle: fn(&mut S)) -> El {
+    icon_button_impl(s, t, icons, scale, key, label, icon, Kind::ToggleableAction(on), enabled, on_toggle)
+}
+
+/// Which of Jewel's icon buttons to draw. The action kinds stroke their icon in the foreground
+/// colour, which is unspecified, so no stroke, unless the button is selected and active.
 #[derive(Clone, Copy)]
-enum Kind { Plain, Selectable(bool), Toggleable(bool) }
+enum Kind { Plain, Selectable(bool), Toggleable(bool), SelectableAction(bool), ToggleableAction(bool) }
+
+impl Kind {
+    /// The selected (or on) state, for the kinds that have one.
+    fn selected(self) -> Option<bool> {
+        match self {
+            Kind::Plain => None,
+            Kind::Selectable(on) | Kind::Toggleable(on) | Kind::SelectableAction(on) | Kind::ToggleableAction(on) => Some(on),
+        }
+    }
+    fn strokes(self) -> bool { matches!(self, Kind::SelectableAction(_) | Kind::ToggleableAction(_)) }
+}
+
+/// `#RRGGBBAA` as straight-alpha RGBA bytes.
+fn rgba(c: rune::Color) -> [u8; 4] {
+    let h = c.hex();
+    let b = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap_or(0);
+    [b(1), b(3), b(5), b(7)]
+}
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
@@ -50,16 +98,20 @@ fn icon_button_impl<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: 
                               icon: IconKey, kind: Kind, enabled: bool, on_click: fn(&mut S)) -> El {
     let st = s.ix().state(key, enabled);
     let (m, c) = (&t.icon_button.metrics, &t.icon_button.colors);
-    let (background, border) = match kind {
-        Kind::Plain => (c.background_for(st), c.border_for(st)),
-        Kind::Selectable(on) | Kind::Toggleable(on) => {
+    let (background, border, stroke) = match kind.selected() {
+        None => (c.background_for(st), c.border_for(st), None),
+        Some(on) => {
             let st = st.with_selected(on);
-            (c.selectable_background_for(st), c.selectable_border_for(st))
+            let stroke = if kind.strokes() { c.selectable_foreground_for(st) } else { None };
+            (c.selectable_background_for(st), c.selectable_border_for(st), stroke)
         }
     };
     let hints = IconHints::int_ui(t.is_dark);
     let glyph = if enabled {
-        icons.icon_themed(icon.new_ui_path(), &hints, ICON_SIZE, scale)
+        match stroke {
+            Some(color) => icons.icon_themed_stroked(icon.new_ui_path(), &hints, ICON_SIZE, scale, rgba(color)),
+            None => icons.icon_themed(icon.new_ui_path(), &hints, ICON_SIZE, scale),
+        }
     } else {
         let d = &t.disabled_appearance_values;
         icons.icon_disabled(icon.new_ui_path(), &hints, ICON_SIZE, scale, [d.brightness, d.contrast, d.alpha])
@@ -71,8 +123,8 @@ fn icon_button_impl<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: 
     let b = row().key(key).label(label).focusable(enabled).disabled(!enabled);
     let mut b = match kind {
         Kind::Plain => b.role("button"),
-        Kind::Selectable(on) => b.role("radio").checked(on),
-        Kind::Toggleable(on) => b.role("checkbox").checked(on),
+        Kind::Selectable(on) | Kind::SelectableAction(on) => b.role("radio").checked(on),
+        Kind::Toggleable(on) | Kind::ToggleableAction(on) => b.role("checkbox").checked(on),
     }
         .min_w(m.min_size.width).min_h(m.min_size.height)
         .pl(m.padding.start).pr(m.padding.end).pt(m.padding.top).pb(m.padding.bottom)
@@ -86,4 +138,54 @@ fn icon_button_impl<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: 
     // The keyboard, as Compose's `clickable`, `selectable` and `toggleable`: Space and Enter activate
     // the icon button on release.
     on_activation_keys::<S>(b, key, on_click)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ruwel::Ix;
+    use crate::ruwel::icons::AllIconsKeys;
+    use rune::{Cx, Env, Runtime};
+    use std::sync::Arc;
+
+    /// A selected icon action button, a selected plain selectable icon button, an unselected icon
+    /// action button and a toggleable icon action button that is on.
+    struct S { ix: Ix, icons: Icons }
+    impl HasIx for S {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+    fn view(s: &S, _: &mut Cx<S>) -> El {
+        let t = Theme::light();
+        let i = &s.icons;
+        row().child(selectable_icon_action_button(s, &t, i, 2.0, "action", "List", AllIconsKeys::Actions::ListFiles, true, true, |_| {}))
+            .child(selectable_icon_button(s, &t, i, 2.0, "plain", "Tree", AllIconsKeys::Actions::ShowAsTree, true, true, |_| {}))
+            .child(selectable_icon_action_button(s, &t, i, 2.0, "off", "Settings", AllIconsKeys::General::Settings, false, true, |_| {}))
+            .child(toggleable_icon_action_button(s, &t, i, 2.0, "on", "Run", AllIconsKeys::Actions::Execute, true, true, |_| {}))
+    }
+    fn stroked(ix: Ix) -> Vec<(String, [u8; 4])> {
+        let mut rt = Runtime::new(S { ix, icons: Icons::new(Arc::new(|| {})).blocking() }, view, (240.0, 48.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        let mut v = rt.state.icons.stroked();
+        v.sort();
+        v
+    }
+
+    /// As Jewel's `Stroke(selectableForegroundFor(state))`: in an active app that tracks activation,
+    /// a selected icon action button, and a toggleable one that is on, stroke their icon in the
+    /// selected-and-activated foreground (white). A plain selectable icon button does not, nor does
+    /// an unselected one.
+    #[test]
+    fn a_selected_icon_action_button_strokes_its_icon_in_white_when_active() {
+        let white = [0xFF, 0xFF, 0xFF, 0xFF];
+        assert_eq!(stroked(Ix::tracking_activation()),
+            vec![("expui/general/listFiles.svg".to_string(), white), ("expui/run/run.svg".to_string(), white)]);
+    }
+
+    /// Without activation tracking the foreground is unspecified and Jewel's stroke hint is
+    /// `PainterHint.None`: nothing is stroked, so the icon action buttons draw as the icon buttons do.
+    #[test]
+    fn without_activation_tracking_nothing_is_stroked() {
+        assert_eq!(stroked(Ix::default()), vec![]);
+    }
 }

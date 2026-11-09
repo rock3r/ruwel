@@ -1,0 +1,13 @@
+{
+  "name": "press_and_hover",
+  "doc": "Real pointer interaction on the light and the dark icon action buttons in an activation-tracking window. A press dragged off the button ends without activating. Steps with `snap` are captured as images on both sides and compared.",
+  "steps": [
+    {"op": "move", "key": "siab_b", "snap": "real_siab_b_hover"},
+    {"op": "down", "key": "siab_b", "snap": "real_siab_b_down"},
+    {"op": "move", "at": [2, 2], "snap": "real_siab_b_down_out"},
+    {"op": "up", "at": [2, 2]},
+    {"op": "click", "key": "siab_b", "snap": "real_siab_b_clicked"},
+    {"op": "move", "key": "dark_tiab", "snap": "real_dark_tiab_hover"},
+    {"op": "click", "key": "dark_tiab", "snap": "real_dark_tiab_off"}
+  ]
+}

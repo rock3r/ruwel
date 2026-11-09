@@ -1,0 +1,14 @@
+{
+  "name": "click_and_keyboard",
+  "doc": "Pointer and keyboard activation of the icon action buttons in an activation-tracking window. A disabled one ignores clicks, and Tab skips it. Each runner records an observation after every step.",
+  "steps": [
+    {"op": "click", "key": "iab_settings"},
+    {"op": "click", "key": "siab_b"},
+    {"op": "click", "key": "siab_disabled"},
+    {"op": "click", "key": "tiab"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Space"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Enter"}
+  ]
+}

@@ -500,6 +500,13 @@ impl Icons {
         match image { Some(i) => el().size(size, size).pixels(i.pixels()), None => el().size(size, size) }
     }
 
+    /// [`Icons::icon_themed`] with Jewel's `Stroke(color)` hint: the icon's `_stroke` variant, or
+    /// the icon reduced to an outline, in `stroke` (straight-alpha RGBA). The theme's hints apply
+    /// first, as in the platform (see [`Icons::icon_laid_out`] for strokes in a layout).
+    pub fn icon_themed_stroked(&self, path: &str, hints: &IconHints, size: f32, scale: f32, stroke: [u8; 4]) -> El {
+        self.draw_with(path, hints.is_dark(), size, scale, false, None, Some(hints), Some(stroke))
+    }
+
     /// An icon as a theme draws it: `hints` (from the theme's icon data) may read another file
     /// for `path` and recolour it with the theme's palette. The cache keeps one rasterization per
     /// set of hints, so switching the theme patches an icon again.
@@ -520,6 +527,12 @@ impl Icons {
     /// How many disabled rasters the cache holds.
     #[cfg(test)]
     pub(crate) fn disabled_rasters(&self) -> usize { self.disabled.borrow().len() }
+
+    /// The stroke colours of the cached rasters drawn with a stroke, with their paths.
+    #[cfg(test)]
+    pub(crate) fn stroked(&self) -> Vec<(String, [u8; 4])> {
+        self.loaded.borrow().keys().filter_map(|k| Some((k.0.clone(), k.7?))).collect()
+    }
 
     /// The cached rasters: each request's path, scale and pixel size, once decoded.
     #[cfg(test)]

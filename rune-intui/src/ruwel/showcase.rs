@@ -6,7 +6,8 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use super::{BASELINE_SHIM, ButtonKind, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, icon_button, selectable_icon_button, toggleable_icon_button, checkbox, interactive, link,
+use super::{BASELINE_SHIM, ButtonKind, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
+            toggleable_icon_action_button, toggleable_icon_button, checkbox, interactive, link,
             memo_pure, radio, text_field, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
 use super::icons::AllIconsKeys;
 use rune::{App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
@@ -34,6 +35,9 @@ struct App {
     /// The selected view of the selectable icon buttons, and whether the toggleable one is on.
     view: usize,
     pinned: bool,
+    /// The same, for the icon action buttons.
+    action_view: usize,
+    action_pinned: bool,
     link_clicks: u32,
     name: TextEdit,
     locked: TextEdit,
@@ -43,7 +47,7 @@ struct App {
 
 impl Default for App {
     fn default() -> Self {
-        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, link_clicks: 0,
+        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, link_clicks: 0,
               name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), deferred: icons::slow_icon() }
     }
 }
@@ -92,6 +96,15 @@ fn demo(s: &App, t: &Theme, scale: f32) -> El {
                 .child(selectable_icon_button(s, t, icons, scale, "sib_tree", "Show as tree", AllIconsKeys::Actions::ShowAsTree, s.view == 1, true, |s| s.view = 1))
                 .child(toggleable_icon_button(s, t, icons, scale, "tib_pin", "Pin", AllIconsKeys::General::Pin, s.pinned, true, |s| s.pinned = !s.pinned))
                 .child(caption(t, "Selectable and toggleable icon buttons".into())))
+            .child(row().gap(8.0).center_y()
+                .child(icon_action_button(s, t, icons, scale, "iab_settings", "Settings", AllIconsKeys::General::Settings, true, |s| s.clicks += 1))
+                .child(selectable_icon_action_button(s, t, icons, scale, "siab_list", "Show as list", AllIconsKeys::Actions::ListFiles,
+                    s.action_view == 0, true, |s| s.action_view = 0))
+                .child(selectable_icon_action_button(s, t, icons, scale, "siab_tree", "Show as tree", AllIconsKeys::Actions::ShowAsTree,
+                    s.action_view == 1, true, |s| s.action_view = 1))
+                .child(toggleable_icon_action_button(s, t, icons, scale, "tiab_pin", "Pin", AllIconsKeys::General::Pin, s.action_pinned, true,
+                    |s| s.action_pinned = !s.action_pinned))
+                .child(caption(t, "Icon action buttons".into())))
             .child(caption(t, times("Clicked", s.clicks)))
             // Jewel's buttons look the same in an inactive window: only the title bar changes.
             .child(caption(t, if s.ix.window_active { "Window active".into() }

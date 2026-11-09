@@ -394,6 +394,12 @@ impl IconButtonColors {
         else if s.selected { self.border_selected }
         else { self.border_for(s) }
     }
+    /// `IconButtonColors.selectableForegroundFor` and `toggleableForegroundFor`, with `s.selected`
+    /// standing for the toggle being on: the selected-and-activated foreground when selected and
+    /// active, otherwise unspecified (`None`). The icon action buttons stroke their icon with it.
+    pub fn selectable_foreground_for(&self, s: ComponentState) -> Option<Color> {
+        if s.selected && s.active { self.foreground_selected_activated } else { None }
+    }
     /// Every colour unspecified except the selected-and-activated foreground.
     pub fn transparent(foreground_selected_activated: Option<Color>) -> IconButtonColors {
         IconButtonColors {

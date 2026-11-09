@@ -147,6 +147,35 @@ fn checkboxes_and_radio_buttons_pick_jewels_label_colour_in_every_state() {
     }
 }
 
+/// `IconButtonColors.selectableBackgroundFor`, `selectableBorderFor` and `selectableForegroundFor`
+/// (the toggleable ones read "on" where these read "selected"), in every combination of `E`nabled,
+/// `F`ocused, `H`overed, `P`ressed, `A`ctive and `S`elected. The rules, from Jewel 0.42's bytecode:
+/// the background picks disabled, selected and active, selected, pressed, hovered, focused; the
+/// border picks disabled, selected and active, selected, focused, pressed, hovered; the foreground
+/// is the selected-and-activated one only when selected and active.
+#[test]
+fn selectable_icon_buttons_pick_jewels_colours_in_every_state() {
+    for theme in ["light", "dark", "light_header"] {
+        let d = dump(theme);
+        let t = Theme::VARIANTS.iter().find(|(id, _)| *id == theme).unwrap().1();
+        let c = &t.icon_button.colors;
+        for bits in 0..64u32 {
+            let flags: String = "EFHPAS".chars().enumerate().filter(|(i, _)| bits & (1 << i) != 0).map(|(_, f)| f).collect();
+            let s = state(&flags);
+            let on = |f| flags.contains(f);
+            let activated = on('S') && on('A');
+            let background = if !on('E') { "Disabled" } else if activated { "SelectedActivated" } else if on('S') { "Selected" }
+                else if on('P') { "Pressed" } else if on('H') { "Hovered" } else if on('F') { "Focused" } else { "" };
+            let border = if !on('E') { "Disabled" } else if activated { "SelectedActivated" } else if on('S') { "Selected" }
+                else if on('F') { "Focused" } else if on('P') { "Pressed" } else if on('H') { "Hovered" } else { "" };
+            check(&d, format!("iconButton.colors.background{background}"), opt(c.selectable_background_for(s)), &flags);
+            check(&d, format!("iconButton.colors.border{border}"), opt(c.selectable_border_for(s)), &flags);
+            let foreground = if activated { opt(c.foreground_selected_activated) } else { json!("unspecified") };
+            assert_eq!(opt(c.selectable_foreground_for(s)), foreground, "{theme} {flags}: foreground");
+        }
+    }
+}
+
 #[test]
 fn an_inactive_window_changes_the_title_bar_and_the_window_border() {
     for (id, theme) in Theme::VARIANTS {

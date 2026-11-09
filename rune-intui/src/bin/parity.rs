@@ -228,13 +228,14 @@ fn fixture_list(root: &Path) -> (Vec<(String, Value)>, Vec<Value>) {
 fn judge_control(n: &Node, rune: RuneFacts, labels: &[(String, [f64; 4])], glyphs: &Glyphs, a: &Img, b: &Img, scale: f64, s: &str, ledger: &mut Ledger, heat: &mut [u8]) -> Value {
     let image = pixel_rule(&n.role) == PixelRule::Image;
     let lab = if image { None } else { labels.iter().find(|(k, _)| *k == n.key).map(|(_, b)| *b) };
-    // A checkbox or radio glyph, or else the control's image child (an icon button's icon): judged
+    // The control's image child (an icon button's icon), or else a checkbox or radio glyph: judged
     // as an image, as both sides rasterize the same SVG. An image child takes the margin an image
     // control takes, inside the control, so its icon is measured as the icons fixture measures one.
-    // The pixel rule and the tree keep Jewel's role.
+    // It comes first: a selectable icon button has Jewel's radio button role, but its glyph is its
+    // icon, not the whole radio cell with its rounded fill. The pixel rule and the tree keep Jewel's role.
     let glyph = if image { None } else {
         let icon = rune.image.filter(|r| plausible_image(*r, n.b)).map(|r| grown_within(r, MARGIN_PT, n.b));
-        glyphs.rect(glyph_role(&n.role, rune.role), n.b).or(icon)
+        icon.or_else(|| glyphs.rect(glyph_role(&n.role, rune.role), n.b))
     };
     let (mut cn, mut cbad, mut tn, mut tsum, mut tmax) = (0usize, 0usize, 0usize, 0f64, 0u8);
     let (mut im_n, mut im_sum, mut im_max) = (0usize, 0f64, 0u8);
@@ -706,6 +707,24 @@ mod glyph_tests {
             assert_eq!((v["rule"].clone(), v["ok"].clone()), (json!("chrome_and_text"), json!(false)), "{why}: {v}");
         }
         assert!(plausible_image([14.0, 14.0, 16.0, 16.0], [10.0, 10.0, 24.0, 24.0]), "an icon button's 16 pt icon: 44%");
+    }
+
+    /// A node with the radio button role (a selectable icon button) and an image child is judged on
+    /// its icon and margin, not on the radio cell, whose rounded fill would count as glyph. A radio
+    /// button without an image child still takes the cell.
+    #[test]
+    fn an_image_child_comes_before_the_role_glyph() {
+        let judge = |image: Option<[f64; 4]>| {
+            let white = Img { w: 120, h: 44, px: vec![[255, 255, 255, 255]; 120 * 44] };
+            let allowances = allowed::parse(&json!({"version": 1, "entries": []}).to_string()).unwrap();
+            let mut ledger = Ledger::new(&allowances.entries);
+            let mut heat = vec![0u8; 120 * 44 * 3];
+            let n = Node { key: "sib".into(), role: "radiobutton".into(), name: "List".into(), disabled: false, b: [10.0, 10.0, 24.0, 24.0] };
+            judge_control(&n, RuneFacts { role: Some("radiobutton"), image }, &[], &Glyphs { checkbox: Some(24.0), radio: Some(24.0) },
+                &white, &white, 1.0, "normal", &mut ledger, &mut heat)
+        };
+        assert_eq!(judge(Some([14.0, 14.0, 16.0, 16.0]))["glyph_px"], json!(23 * 23), "the icon and its margin");
+        assert_eq!(judge(None)["glyph_px"], json!(24 * 24), "the radio cell");
     }
 
     /// A text button has a label child and no image child, so it keeps the chrome and text rules.

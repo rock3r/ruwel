@@ -4,7 +4,8 @@ This guide covers Ruwel's buttons and selection controls (epic #5): what each on
 Jewel component it matches, and how the pointer and the keyboard activate it. Each control matches
 Jewel's Int UI as Jewel 0.42.0-263.7307.200 draws it, except for one radio button that Ruwel
 makes work on purpose. The `buttons`, `slim_buttons`, `icon_buttons`, `selectable_icon_buttons`,
-`checkboxes` and `radios` parity fixtures check the controls on this page against Jewel.
+`icon_action_buttons`, `checkboxes` and `radios` parity fixtures check the controls on this page
+against Jewel.
 
 Buttons, icon buttons, checkboxes and radio buttons take the keyboard the same way, so they all
 use the same code, in `rune-intui/src/ruwel/activation.rs`.
@@ -192,6 +193,59 @@ The tests in `rune-intui/src/fixtures/selectable_icon_buttons.rs` check the keyb
 check that a selected icon button is gray without activation tracking and blue with it. A test in
 `rune-intui/src/ruwel/interaction.rs` checks that components are active only in an app that tracks
 activation.
+
+## Icon action buttons
+
+Jewel's icon action buttons are icon buttons that take their icon by key and draw it themselves.
+Ruwel has all three, without their tooltip:
+
+| Ruwel | Jewel | What it is |
+| --- | --- | --- |
+| `icon_action_button` | `IconActionButton` | An `icon_button`. |
+| `selectable_icon_action_button` | `SelectableIconActionButton` | A `selectable_icon_button` with a stroked icon when activated. |
+| `toggleable_icon_action_button` | `ToggleableIconActionButton` | A `toggleable_icon_button` with a stroked icon when activated. |
+
+They take the same arguments as the icon buttons they are built on:
+
+```rust
+selectable_icon_action_button(s, t, icons, scale, "list", "Show as list", AllIconsKeys::Actions::ListFiles, s.view == 0, true, |s| s.view = 0)
+```
+
+### What an icon action button draws
+
+An `icon_action_button` draws exactly what an `icon_button` draws.
+
+The selectable and toggleable ones differ in one way. When one of them is selected, or on, in an
+app that tracks activation and whose window is active, it has the blue selected fill. Its icon
+then turns into a white outline, so that it shows up on the blue. Jewel does this with a stroke hint
+in the theme's selected-and-activated foreground. In any other state, that foreground is not set,
+so the icon keeps its colours and the button looks like the icon button it is built on.
+
+![Icon action buttons in a light and a dark block of an app that tracks activation: Settings, then the selected Show as list with a white icon on blue, then Show as tree, then Run turned on with a white icon on blue, then a disabled selected Show as list](img/icon-action-buttons.png)
+
+### The missing tooltip
+
+Jewel also has an overload of each icon action button that shows a tooltip while the pointer rests
+on it. Tooltips are popups, which Ruwel does not have yet (#8), so Ruwel has only the overloads
+without a tooltip. The parity fixture uses those overloads on the Jewel side too, so no check sees a
+tooltip, and none is recorded as a difference.
+
+### How icon action buttons are tested
+
+The `icon_action_buttons` parity fixture shows the buttons in the image above, in a light block and
+a dark block. On both sides it stands for an active window of an app that tracks activation. On the
+Jewel side, the fixture provides Jewel's activation itself, as `trackWindowActivation` does for an
+active window. On the Ruwel side, it starts from `Ix::tracking_activation()`. A test of the Jewel
+oracle fails if Jewel draws the selected button gray, so the parity run always compares the blue
+fill and the white icon.
+
+The parity run judges each icon, with a small margin around it, by the image rule, and the rest of
+the button by the chrome rule. This holds for the selectable ones too, though Jewel gives them a
+radio button or checkbox role. Its three scenarios are the same as for the icon buttons.
+
+The unit tests in `rune-intui/src/ruwel/icon_button.rs` check which icons are stroked. With
+activation tracked, the selected and the on ones are stroked in white. Without it, nothing is
+stroked, and the buttons draw as the icon buttons do.
 
 ## Checkboxes
 

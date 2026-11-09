@@ -7,6 +7,7 @@ val FIXTURES: List<Fixture> = listOf(
     CheckboxesFixture,
     IconButtonsFixture,
     SelectableIconButtonsFixture,
+    IconActionButtonsFixture,
     RadiosFixture,
     SlimButtonsFixture,
     TitleBarFixture,
