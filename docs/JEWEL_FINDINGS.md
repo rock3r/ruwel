@@ -108,7 +108,7 @@ that as an allowed difference from Jewel.
 - **Found:** 2026-11-07, while working on #30
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/icon/ComposeImageResourceProvider.kt` (`DefaultSvgPatcher.patch`); in the platform, `platform/icons-impl/intellij/src/com/intellij/platform/icons/impl/intellij/rendering/Convertors.kt` (`ProxySvgAttributePatcher`)
-- **Certainty:** measured. A test draws the same patched SVG in Jewel and in the platform's Swing frontend.
+- **Certainty:** `SvgPatcherFindingsTest` measures this. It draws the same patched SVG in Jewel and in the platform's Swing frontend.
 
 **What happens.** `SvgPatcherDesigner.filter(path) { ... }` records its operations only in
 `DefaultSvgPatcher.filteredOperations`. Jewel's `DefaultSvgPatcher.patch` applies only
@@ -141,7 +141,7 @@ like the platform (`docs/icons.md`).
 - **Found:** 2026-11-07, while working on #30
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `platform/icons-impl/src/com/intellij/platform/icons/impl/patchers/SvgPatcherDesigner.kt`, `DefaultSvgPatcherDesigner.set`
-- **Certainty:** measured. A test draws the same patched SVG in Jewel and in the platform's Swing frontend.
+- **Certainty:** `Finding04SetIsAddTest` measures this. It draws the same patched SVG in Jewel and in the platform's Swing frontend.
 
 **What happens.** `set(name, value)` adds an operation of kind `Add`, exactly as `add(name, value)`
 does. Both Jewel and the Swing frontend apply `Add` only to elements that do not have the
@@ -209,9 +209,9 @@ be tested separately on light and on dark artwork.
 
 **How we found it.** While we wrote the palette patching for #28, we read how `PalettePainterHintsProvider` sorts palette keys.
 
-**Minimal repro.** A theme whose icon palette is `"Tree.iconColor": "#FF0000"`: a light
-`treeCollapsed.svg` keeps its colour. With `"Tree.iconColor.Dark": "#FF0000"`, the dark arrow
-(`#AFB1B3`) turns red.
+**Minimal repro.** Give a theme the icon palette `"Tree.iconColor": "#FF0000"`, and a light
+`treeCollapsed.svg` keeps its colour. Give it `"Tree.iconColor.Dark": "#FF0000"` instead, and the
+dark arrow (`#AFB1B3`) turns red.
 
 **Effect on Ruwel.** Ruwel selects palettes the same way. Int UI's own palette has no tree keys,
 so Int UI is not affected. If Jewel fixes it, Ruwel follows.
@@ -384,7 +384,7 @@ current calibration nor any replacement height has been verified.
 
 **How we found it.** We checked where the dump's `editorTextStyle.lineHeight` (18) comes from.
 
-**Minimal repro.** Read `computeJetBrainsMonoLineHeightPx`. The font file it loads is `fonts/inter/Inter-Regular.ttf`.
+**Minimal repro.** Read `computeJetBrainsMonoLineHeightPx`, and you will see that it loads `fonts/inter/Inter-Regular.ttf`.
 
 **Effect on Ruwel.** None yet. Ruwel's editor text style has Jewel's value (18 sp).
 
@@ -514,7 +514,7 @@ radio cells in the parity run are recorded in `parity/allowed_differences.json`,
 - **Found:** 2026-11-07, while working on #67 (part of #31)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** IntelliJ Platform, `platform/icons-impl/src/com/intellij/platform/icons/impl/design/DefaultScale.kt` at `idea/263.7307.200`, `DefaultFillAreaScale.toFactor`, line 76 (`val widthFactor = originalWidth / realWidth`) and the height factor below it
-- **Certainty:** a test has measured it. It calls the platform's own `toFactor` and measures what Jewel draws.
+- **Certainty:** `IconLayoutFindingsTest` measures this. It calls the platform's own `toFactor` and checks what Jewel draws.
 
 **What happens.** `DefaultFitAreaScale` computes its factor as the area divided by the icon,
 `realWidth / originalWidth`, and takes the smaller one. `DefaultFillAreaScale` divides the other
@@ -579,7 +579,7 @@ JetBrains changes either renderer so that both paint the same colours, Ruwel fol
 - **Found:** 2026-11-07, while working on #73 (part of #32)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** IntelliJ Platform, `platform/icons-impl/src/com/intellij/platform/icons/impl/rendering/layers/LayoutIconLayerRenderer.kt` at `idea/263.7307.200`, `render`, lines 49 (row) and 63 (column): each child is drawn in a context scaled by the layout's factor (`scale = base.scale`, lines 46 and 60), but the offset grows by `nestedRenderer.layout.consumedSpace(paintingContext.scaling)`, which is measured in the parent's context
-- **Certainty:** a test has measured it in what Jewel draws.
+- **Certainty:** `IconLayoutFindingsTest` measures this in the pixels that Jewel draws.
 
 **What happens.** A row with `scale(factor(0.5))` draws its children at half their size, but it
 moves each next child right by the space the previous child takes at full size. Take two 16 pt
@@ -609,7 +609,7 @@ fixes the platform, Ruwel follows.
 - **Found:** 2026-11-07, while working on #74 (part of #32)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** IntelliJ Platform, `platform/icons-impl/src/com/intellij/platform/icons/impl/rendering/layers/ShapeIconLayerRenderer.kt` at `idea/263.7307.200`, `render`: the shape is placed with `layout.placement(paintingContext)` (line 31), which applies the scale modifier, but the circle's radius (line 35) and the rectangle's sides (lines 56 and 57) are measured from the shape itself at the context's scaling, and `placement.scale` is never used
-- **Certainty:** a test has measured it in what Jewel draws.
+- **Certainty:** `IconLayoutFindingsTest` measures this in the pixels that Jewel draws.
 
 **What happens.** `shape(color, rectangle(4.dp, 4.dp), IconModifier.scale(factor(2f)))` takes
 8 pt of space in its icon or row, but the rectangle is painted 4 pt square in the corner of that
@@ -639,7 +639,7 @@ platform, Ruwel follows.
 - **Found:** 2026-11-07, while working on #74 (part of #32)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** IntelliJ Platform at `idea/263.7307.200`. `platform/icons-impl/src/com/intellij/platform/icons/impl/modifiers/CutoutMarginModifier.kt`, lines 9 and 10, says that image layers support a cutout margin and clear a rectangle around the image. But `BaseImageIconLayerRenderer.render` in `platform/icons-impl/src/com/intellij/platform/icons/impl/rendering/layers/ImageIconLayerRenderer.kt` (lines 31 to 42) only draws the image and never reads `layout.cutoutMargin`. Only `ShapeIconLayerRenderer` clears anything.
-- **Certainty:** a test has measured it in what Jewel draws.
+- **Certainty:** `IconLayoutFindingsTest` measures this in the pixels that Jewel draws.
 
 **What happens.** `image(path, IconModifier.cutoutMargin(2.dp))` draws the image as if the margin
 were not there. The layers under it are not cleared. A shape with the same modifier clears its
@@ -667,7 +667,7 @@ Jewel draw.
 - **Found:** 2026-11-08, while working on #33 (part of #11)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** IntelliJ Platform at `idea/263.7307.200`. `FadingAnimatedIconFrameRenderer.render` in `platform/icons-impl/src/com/intellij/platform/icons/impl/rendering/layers/AnimatedIconLayerRenderer.kt` (line 113) calls `createNestedLayer(alpha = alpha)`. `ComposeLayerPaintingContext.createNestedLayer` in `platform/jewel/ui/src/main/kotlin/org/jetbrains/jewel/ui/icon/ComposeLayerPaintingContext.kt` (lines 53 to 71) passes the slot width, slot height and alpha it is given, which default to null, null and 1. `LayoutIconLayerRenderer` and `NestedIconLayerRenderer` create their nested layers without an alpha.
-- **Certainty:** a test has measured it. The test draws the fade in Jewel at fixed points in time.
+- **Certainty:** `Finding23FadeTest` measures this. It draws the fade in Jewel at fixed points in time.
 
 **What happens.** While a frame fades in or out, its layers are drawn in a nested layer that has
 no slot, so a layer with `align` sits at the frame's corner during the fade and jumps to its
@@ -701,7 +701,7 @@ both effects.
 - **Found:** 2026-11-08, while working on #56 (part of #11)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** IntelliJ Platform at `idea/263.7307.200`. `pushRootElement` in `platform/util/ui/src/com/intellij/ui/svg/JSvgDocumentFactory.kt` reads the root's attributes with `attributeMutator = null`, so the colour patcher sees only the root's descendants. Jewel's `DefaultSvgPatcher.patch` in `platform/jewel/ui/src/main/kotlin/org/jetbrains/jewel/ui/icon/ComposeImageResourceProvider.kt` starts at `document.documentElement`, the root.
-- **Certainty:** measured. A test draws the same SVG with a live Jewel `Icon` and with the platform's own Swing patcher and SVG loader.
+- **Certainty:** `SvgPatcherFindingsTest` measures this. It draws the same SVG with a live Jewel `Icon` and with the platform's own Swing patcher and SVG loader.
 
 **What happens.** A patch that changes an attribute of the root `<svg>` element works in Jewel and
 does nothing in the IDE's Swing side. Most new-UI icons set `fill="none"` on the root, so
