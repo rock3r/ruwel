@@ -61,9 +61,9 @@ mod tests {
     /// The OK label laid out by Rune, in device pixels, against Jewel's. At 2x, the oracle's probe of
     /// the unmerged Text measured 45 px from the top and 31 px tall (22.5 and 15.5 dp). At 1x the
     /// oracle does not run, so the values are Compose's rounding of the same layout: the 15.73 dp
-    /// line rounded to 16 px, centred in the 28 dp button at 16 dp, so 22 px from the top. A 1 pt
-    /// `LINE_TRIM_SHIM` makes the label 32 px tall at 2x, and a 0.5 pt `BASELINE_SHIM` moves it a
-    /// pixel down at both scales.
+    /// line rounded to 16 px, centred in the 28 dp button at 16 dp, so 22 px from the top.
+    /// `LINE_TRIM_SHIM` gives Rune the line box Compose rounds to, and Rune centres it on whole device
+    /// pixels as Compose does, so the label lands on Jewel's pixels at both scales.
     #[test]
     fn the_ok_label_has_jewels_top_and_height_in_device_pixels() {
         for (scale, top, height) in [(1.0_f32, 22.0_f32, 16.0_f32), (2.0, 45.0, 31.0)] {

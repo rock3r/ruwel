@@ -177,7 +177,7 @@ applying and the check fails, so someone looks at it again. `owner` is `#N` or `
 add an entry: run the harness, find the failing check in `report.json`, copy its component, scene
 or step and field into `target`, and allow no more than what you measured.
 
-`shims` records constants in Ruwel's code that bend Ruwel towards Jewel, such as `BASELINE_SHIM`.
+`shims` records constants in Ruwel's code that bend Ruwel towards Jewel, such as `LINE_TRIM_SHIM`.
 The comparator cannot apply these, so it checks that each one is still declared with the recorded
 value, and that every `*_SHIM` constant under `rune-intui/src` is recorded. `cargo test` checks the
 file and the shims too, so a malformed file fails without macOS.

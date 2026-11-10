@@ -1,6 +1,6 @@
 //! DefaultButton, OutlinedButton, DefaultSlimButton and OutlinedSlimButton (Jewel's `Button.kt`,
 //! styled by `theme.button`). The slim buttons are the same button with smaller metrics.
-use super::{BASELINE_SHIM, HasIx, Theme, interactive};
+use super::{HasIx, Theme, interactive};
 use super::activation::on_activation_keys;
 use super::theme::{ButtonStyle, StrokeAlignment};
 use rune::{El, row, text};
@@ -42,7 +42,7 @@ pub fn button<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str
         .pl(m.padding.start).pr(m.padding.end).pt(m.padding.top).pb(m.padding.bottom)
         .radius(m.corner_size).border(m.border_width, c.border_for(st))
         .center().no_focus_ring()
-        .child(text(label).font(t.body()).color(content).offset(0.0, BASELINE_SHIM));
+        .child(text(label).font(t.body()).color(content));
     if st.focused && enabled {
         // Jewel: an outline of globalMetrics.outlineWidth on the shape grown by focusOutlineExpand,
         // aligned on that shape's edge by focusOutlineAlignment. Rune's offset is where the

@@ -6,7 +6,7 @@
 //! never focus. When Right comes up the next button is selected, when Left comes up the one before,
 //! and at either end nothing changes. A held arrow's repeats are key presses, which the control
 //! ignores, so a held arrow selects once, on release. Space and Enter do nothing.
-use super::{BASELINE_SHIM, HasIx, Theme, interactive};
+use super::{HasIx, Theme, interactive};
 use rune::{El, row, text};
 
 /// A Jewel segmented control keyed `key`, with one button per `(key, label)` in `buttons` and the
@@ -28,7 +28,7 @@ pub fn segmented_control<S: HasIx>(s: &S, t: &Theme, key: &'static str, buttons:
         let content = row().min_h(bm.min_size.height.unwrap_or(0.0))
             .pl(bm.segmented_button_padding.start).pr(bm.segmented_button_padding.end)
             .pt(bm.segmented_button_padding.top).pb(bm.segmented_button_padding.bottom).center()
-            .child(text(label).font(t.body()).color(bc.content_for(bs)).offset(0.0, BASELINE_SHIM));
+            .child(text(label).font(t.body()).color(bc.content_for(bs)));
         let content = match bm.min_size.width { Some(w) => content.min_w(w), None => content };
         // Jewel's buttons are selectable with the radio button role, and cannot take focus. They have
         // no test tag in Jewel, so the button has no key here: `button_key` names it for hover and

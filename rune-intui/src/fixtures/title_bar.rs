@@ -4,7 +4,7 @@
 
 use super::Spec;
 use rune::{Color, Cx, El, col, row, text};
-use ruwel::{BASELINE_SHIM, HasIx, Ix, Theme, title_bar, track_window_activation};
+use ruwel::{HasIx, Ix, Theme, title_bar, track_window_activation};
 use serde_json::{Map, Value};
 
 /// The project colour in the middle of the gradient. The Jewel fixture uses the same value.
@@ -24,7 +24,7 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
     let bar = title_bar(t, s.ix.window_active, Some(project_color()), |tb| {
         row().w_full().h_full().center()
             .child(row().key("tb_title").label("Ruwel")
-                .child(text("Ruwel").font(t.body()).color(tb.content).offset(0.0, BASELINE_SHIM)))
+                .child(text("Ruwel").font(t.body()).color(tb.content)))
     });
     let root = col().w_full().h_full().fill(t.global_colors.panel_background);
     track_window_activation::<State>(root).child(bar)

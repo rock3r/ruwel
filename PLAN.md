@@ -30,7 +30,8 @@ Results so far (macOS, Apple silicon, 2x):
    handler on the button; now equal.
 3. Visual: the first run flagged (a) text 0.5 pt higher in Rune (baseline placement in the same
    16 pt line box), and (b) pressed state: Jewel focuses on mouse press and draws the focus ring;
-   Rune's ring is keyboard-only. (a) is shimmed (`BASELINE_SHIM`) pending an upstream TextStyle
+   Rune's ring is keyboard-only. (a) was shimmed (`BASELINE_SHIM`, since removed: the baselines meet once
+   the line box is right) pending an upstream TextStyle
    option; (b) was fixed by porting Jewel's state model. Remaining: focus-ring corner radius differs
    (corners only, 2.07% of chrome pixels vs a 2% budget).
 

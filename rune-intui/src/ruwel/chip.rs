@@ -3,7 +3,7 @@
 //! in Jewel; they differ in what an activation means and in the role accessibility tools see.
 use super::activation::on_activation_keys;
 use super::theme::CornerSize;
-use super::{BASELINE_SHIM, HasIx, Theme, interactive};
+use super::{HasIx, Theme, interactive};
 use rune::{Cx, El, row, text};
 
 /// A Jewel chip (`Chip`): a button. `selected` only changes its look.
@@ -63,7 +63,7 @@ fn chip_impl<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, label: &
         .pl(m.padding.start).pr(m.padding.end).pt(m.padding.top).pb(m.padding.bottom)
         .radius(radius(m.corner_size, cx.layout_size(key), m.min_size.width, m.min_size.height)).center().no_focus_ring()
         .fill(c.background_for(st))
-        .child(text(label).font(t.body()).color(c.content_for(st)).offset(0.0, BASELINE_SHIM));
+        .child(text(label).font(t.body()).color(c.content_for(st)));
     // Jewel draws the border inside the shape, wider when selected, and only while the chip does not
     // have focus. With focus it draws its focus outline instead: the global outline width, outside
     // the shape, in the focused outline colour.

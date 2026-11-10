@@ -676,14 +676,6 @@
   ],
   "shims": [
     {
-      "id": "text-baseline",
-      "constant": "BASELINE_SHIM",
-      "file": "rune-intui/src/ruwel/theme/mod.rs",
-      "value": 0.0,
-      "reason": "No offset: it was 0.5 pt only to make up for a line box 0.5 pt too tall at 2x (see text-line-trim); with the line box right, Compose's and Rune's baselines meet. Kept, at 0, until Rune's TextStyle has a leading-distribution option.",
-      "owner": "anomalyco/rune#107"
-    },
-    {
       "id": "text-line-trim",
       "constant": "LINE_TRIM_SHIM",
       "file": "rune-intui/src/ruwel/theme/global.rs",

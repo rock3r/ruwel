@@ -14,7 +14,7 @@
 //! are not checked against Jewel's icons or metrics yet (epic #4 owns that).
 
 use rune::{App as RuneApp, AppSpec, Chrome, Color, Cx, El, WindowOptions, col, el, row, text};
-use ruwel::{BASELINE_SHIM, HasIx, Ix, Theme, interactive};
+use ruwel::{HasIx, Ix, Theme, interactive};
 
 #[derive(Default)]
 struct App {
@@ -101,7 +101,7 @@ fn title_bar(s: &App, cx: &Cx<App>) -> El {
     let native_controls = cfg!(target_os = "macos");
     let left = if native_controls { 80.0 } else { 8.0 };
     let max = if maximized(s, cx) { Control::Restore } else { Control::Maximize };
-    let title = text("Ruwel chrome spike").font(Theme::dark().body()).color(if s.active { b.content } else { b.inactive }).offset(0.0, BASELINE_SHIM);
+    let title = text("Ruwel chrome spike").font(Theme::dark().body()).color(if s.active { b.content } else { b.inactive });
     // Jewel's TitleBarOnLinux lays the controls out at the end: minimise, maximise, close.
     let controls = (!native_controls).then(|| row()
         .child(control(s, Control::Minimize))

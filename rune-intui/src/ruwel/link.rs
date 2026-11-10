@@ -8,7 +8,7 @@
 use super::activation::on_activation_keys;
 use super::icons::IconHints;
 use super::theme::UnderlineBehavior;
-use super::{BASELINE_SHIM, HasIx, Icons, Theme, interactive};
+use super::{HasIx, Icons, Theme, interactive};
 use rune::{El, el, row, text};
 
 /// A Jewel `Link` keyed `key`, drawn at the display's `scale`. Activation calls `on_click`.
@@ -57,7 +57,7 @@ fn link_impl<S: HasIx>(s: &S, t: &Theme, scale: f32, key: &'static str, label: &
     // drawn only for keyboard focus.
     let mut r = row().key(key).role("button").label(label).focusable(enabled).disabled(!enabled)
         .radius(m.focus_halo_corner_size).focus_ring(t.global_metrics.outline_width, 0.0, t.global_colors.outlines.focused)
-        .center_y().gap(m.text_icon_gap).child(text(label).font(font).color(color).offset(0.0, BASELINE_SHIM));
+        .center_y().gap(m.text_icon_gap).child(text(label).font(font).color(color));
     // The underline runs under the text only: it is pinned in the row, short of the icon by the
     // icon and the gap, and as far down as the text sits once the row centres it beside the icon.
     // Rune rounds that centring to device pixels, as Compose does (rune-pixel-centring.patch), and
@@ -66,7 +66,7 @@ fn link_impl<S: HasIx>(s: &S, t: &Theme, scale: f32, key: &'static str, label: &
         let (icon_w, icon_h) = icon.as_ref().map_or((0.0, 0.0), |i| (i.width + m.text_icon_gap, i.height));
         let text_top = centred_on_pixels((font.line_height.max(icon_h) - font.line_height) / 2.0, scale);
         let (top, thickness) = underline_box(font.size, font.line_height);
-        r = r.child(el().pin(Some(0.0), Some(text_top + top + BASELINE_SHIM), Some(icon_w), None).h(thickness).fill(color));
+        r = r.child(el().pin(Some(0.0), Some(text_top + top), Some(icon_w), None).h(thickness).fill(color));
     }
     if let Some(icon) = icon { r = r.child(icon.el); }
     let r = interactive::<S>(r, key, enabled);

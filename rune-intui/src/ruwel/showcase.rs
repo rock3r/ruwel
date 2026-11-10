@@ -6,7 +6,7 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use super::{BASELINE_SHIM, ButtonKind, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
+use super::{ButtonKind, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
             toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, toggleable_icon_button, checkbox, external_link, interactive, link,
             memo_pure, radio, text_field, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
 use super::icons::AllIconsKeys;
@@ -75,7 +75,7 @@ fn all_state(checks: &[bool; 3]) -> ToggleableState {
 
 fn times(what: &str, n: u32) -> String { format!("{what} {n} {}", if n == 1 { "time" } else { "times" }) }
 
-fn caption(t: &Theme, s: String) -> El { text(s).font(t.body()).color(t.global_colors.text.info).offset(0.0, BASELINE_SHIM) }
+fn caption(t: &Theme, s: String) -> El { text(s).font(t.body()).color(t.global_colors.text.info) }
 
 fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
     let body = col().gap(12.0);
@@ -202,7 +202,7 @@ fn nav_row(&NavRow { t, i, selected, hovered }: &NavRow) -> El {
     let bg = if selected { Some(if t.is_dark { p.blue(2) } else { p.blue(11) }) }
         else if hovered { Some(if t.is_dark { p.gray(3) } else { p.gray(12) }) } else { None };
     let mut r = row().key(key).role("tab").label(SECTIONS[i]).checked(selected).h(28.0).px(10.0).radius(4.0).center_y()
-        .child(text(SECTIONS[i]).font(t.body()).color(t.content_color).offset(0.0, BASELINE_SHIM))
+        .child(text(SECTIONS[i]).font(t.body()).color(t.content_color))
         .on_hover_change(move |s: &mut App, inside, tx| {
             tx.instant();
             if inside { s.ix.hovered = Some(key) } else if s.ix.hovered == Some(key) { s.ix.hovered = None }
@@ -245,7 +245,7 @@ fn title_bar(s: &App, t: &Theme, scale: f32) -> El {
     let dropdown = interactive::<App>(row().key("tb_view").role("button").label("Components").focusable(true).no_focus_ring()
         .h(d.metrics.min_size.height).pl(d.metrics.content_padding.start).radius(d.metrics.corner_size).gap(4.0).center_y()
         .child(icon(s, "expui/toolwindows/palette.svg", dark_icons, 20.0, scale))
-        .child(text("Components").font(t.body()).color(d.colors.content).offset(0.0, BASELINE_SHIM))
+        .child(text("Components").font(t.body()).color(d.colors.content))
         .child(row().size(d.metrics.arrow_min_size.width, d.metrics.arrow_min_size.height).center()
             .child(icon(s, d.icons.chevron_down.new_ui_path, dark_icons, 16.0, scale))), "tb_view", true);
     let dropdown = if drop_f.pressed { dropdown.fill(d.colors.background_pressed) }
@@ -266,7 +266,7 @@ fn title_bar(s: &App, t: &Theme, scale: f32) -> El {
     ruwel_title_bar(t, s.ix.window_active, Some(project_color(s.mode)), |_| row().w_full().h_full().center_y().pl(LEFT_INSET).pr(5.0)
         // The centred title sits behind the controls and takes no input.
         .child(row().absolute(0.0, 0.0).w_full().h(h).center().inert()
-            .child(text("Ruwel showcase").font(t.body()).color(scope.content).offset(0.0, BASELINE_SHIM)))
+            .child(text("Ruwel showcase").font(t.body()).color(scope.content)))
         .child(dropdown)
         .child(el().grow(1.0))
         .child(row().size(h, h).center().child(theme)))

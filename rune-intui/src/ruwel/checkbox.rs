@@ -8,11 +8,11 @@
 //! them with its palette (see `icons::theme_data`).
 use super::activation::on_activation_keys;
 use super::icons::IconHints;
-use super::{BASELINE_SHIM, ComponentState, HasIx, Icons, Theme, interactive};
+use super::{ComponentState, HasIx, Icons, Theme, interactive};
 use rune::{Color, El, row, text};
 
 fn label_el(t: &Theme, label: &'static str, color: Color) -> El {
-    text(label).font(t.body()).color(color).offset(0.0, BASELINE_SHIM)
+    text(label).font(t.body()).color(color)
 }
 
 /// The state suffix Jewel's `Stateful` painter hint adds to an icon's file name: `Disabled` when
