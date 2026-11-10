@@ -127,6 +127,12 @@ tokens! {
     pub struct DividerMetrics { thickness: f32, start_indent: f32 }
     /// Jewel's `DividerStyle`.
     pub struct DividerStyle { color: Color, metrics: DividerMetrics }
+    /// Jewel's `GroupHeaderColors`.
+    pub struct GroupHeaderColors { divider: Color, divider_disabled: Color }
+    /// Jewel's `GroupHeaderMetrics`.
+    pub struct GroupHeaderMetrics { divider_thickness: f32, indent: f32 }
+    /// Jewel's `GroupHeaderStyle`.
+    pub struct GroupHeaderStyle { colors: GroupHeaderColors, metrics: GroupHeaderMetrics }
 
     /// Jewel's `IconButtonColors`.
     pub struct IconButtonColors {
@@ -392,6 +398,19 @@ impl DividerStyle {
     pub fn light(p: &Palette) -> DividerStyle { DividerStyle::new(p.gray(12)) }
     /// `DividerStyle.dark()`.
     pub fn dark(p: &Palette) -> DividerStyle { DividerStyle::new(p.gray(1)) }
+}
+
+impl GroupHeaderStyle {
+    fn new(divider: Color) -> GroupHeaderStyle {
+        GroupHeaderStyle {
+            colors: GroupHeaderColors { divider, divider_disabled: divider },
+            metrics: GroupHeaderMetrics { divider_thickness: 1.0, indent: 8.0 },
+        }
+    }
+    /// `GroupHeaderStyle.light()`.
+    pub fn light(p: &Palette) -> GroupHeaderStyle { GroupHeaderStyle::new(p.gray(12)) }
+    /// `GroupHeaderStyle.dark()`.
+    pub fn dark(p: &Palette) -> GroupHeaderStyle { GroupHeaderStyle::new(p.gray(3)) }
 }
 
 impl IconButtonMetrics {

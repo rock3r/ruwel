@@ -45,3 +45,44 @@ The theme comparison checks `theme.divider` against Jewel's styling dump, which 
 `JewelTheme.dividerStyle`. A unit test in `rune-intui/src/ruwel/divider.rs` checks the theme's values.
 
 The showcase's Layout page has a horizontal divider, one with a start indent and a vertical one.
+
+## Group headers
+
+A group header is the title of a section, followed by a divider that fills the rest of the row.
+Ruwel's `group_header` is Jewel's `GroupHeader`:
+
+```rust
+group_header(t, "General", true, None, None)
+group_header(t, "Appearance", true, Some(start_icon), Some(end_link))
+```
+
+The third argument is `enabled`. The last two are optional components before the title and after
+the divider, as Jewel's `startComponent` and `endComponent`.
+
+### What a group header draws
+
+A group header's style is `theme.group_header`, which follows Jewel's `IntUiGroupHeaderStyling`.
+The row centres its children vertically and spaces them by the style's indent, 8 points. A start
+component sits in a 16-point square, and an end component in a row 16 points high. The title uses
+the default text style. The divider is 1 point thick: gray 12 (`#EBECF0`) in the light theme and
+gray 3 (`#393B40`) in the dark theme.
+
+A disabled group header uses the style's disabled divider colour, which Int UI sets to the same
+colour. Its title does not change: Jewel passes `enabled` only to the divider, and Ruwel does the
+same. A group header takes no input or focus. Accessibility tools see its title as text.
+
+![Group headers in a light and a dark block: General, Appearance with a blue square before it and a red one after it, and a disabled Advanced](img/group-headers.png)
+
+### How group headers are tested
+
+The `group_headers` parity fixture shows the headers in the image above, in a light block and a
+dark block. The start and end components are plain coloured squares on both sides, so the check is
+about the header's own layout. The parity run compares the headers' trees and pixels with Jewel's.
+Its scenario, `no_input`, moves the pointer over a header, clicks one and presses Tab. It checks that
+nothing takes focus and that the headers draw the same.
+
+The theme comparison checks `theme.group_header` against Jewel's styling dump, which records
+`JewelTheme.groupHeaderStyle`. A unit test in `rune-intui/src/ruwel/group_header.rs` checks the
+theme's values.
+
+The showcase's Layout page has a group header and a disabled one.

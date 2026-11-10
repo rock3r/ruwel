@@ -61,6 +61,7 @@ registry! {
     checkboxes,
     chips,
     dividers,
+    group_headers,
     icon_buttons,
     selectable_icon_buttons,
     segmented_controls,

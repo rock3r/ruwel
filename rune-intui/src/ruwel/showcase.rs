@@ -6,7 +6,7 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use super::{ButtonKind, DividerLook, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
+use super::{ButtonKind, DividerLook, Orientation, divider, divider_with, group_header, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
             toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, toggleable_icon_button, checkbox, external_link, interactive, link,
             memo_pure, radio, text_field, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
 use super::icons::AllIconsKeys;
@@ -176,6 +176,8 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
         14 => body.child(icons::keys_page(s.icons.as_ref(), t, scale)),
         15 => body.child(icons::animation_page(s.icons.as_ref(), &s.deferred, t, scale)),
         _ => body
+            .child(group_header(t, "Group header", true, None, None).w(320.0))
+            .child(group_header(t, "Disabled group header", false, None, None).w(320.0))
             .child(caption(t, "A horizontal divider (Divider)".into()))
             .child(divider(t, Orientation::Horizontal).w(240.0))
             .child(caption(t, "A divider with a start indent of 16 points".into()))

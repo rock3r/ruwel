@@ -1,0 +1,10 @@
+{
+  "name": "no_input",
+  "doc": "A group header takes no input: the pointer over it, a click on it and Tab change nothing, and nothing takes focus. Steps with `snap` are captured as images on both sides and compared.",
+  "steps": [
+    {"op": "move", "key": "plain", "snap": "real_plain_hover"},
+    {"op": "click", "key": "slots"},
+    {"op": "key", "name": "Tab"},
+    {"op": "move", "key": "dark_off", "snap": "real_dark_off_hover"}
+  ]
+}
