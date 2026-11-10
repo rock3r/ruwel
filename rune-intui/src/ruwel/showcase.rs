@@ -6,7 +6,7 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use super::{ButtonKind, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
+use super::{ButtonKind, DividerLook, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
             toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, toggleable_icon_button, checkbox, external_link, interactive, link,
             memo_pure, radio, text_field, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
 use super::icons::AllIconsKeys;
@@ -14,7 +14,7 @@ use rune::{App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, Tex
 
 pub mod icons;
 
-const SECTIONS: [&str; 16] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation"];
+const SECTIONS: [&str; 17] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -174,14 +174,23 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
         12 => body.child(icons::shapes_page(s.icons.as_ref(), t, scale)),
         13 => body.child(icons::stroke_page(s.icons.as_ref(), t, scale)),
         14 => body.child(icons::keys_page(s.icons.as_ref(), t, scale)),
-        _ => body.child(icons::animation_page(s.icons.as_ref(), &s.deferred, t, scale)),
+        15 => body.child(icons::animation_page(s.icons.as_ref(), &s.deferred, t, scale)),
+        _ => body
+            .child(caption(t, "A horizontal divider (Divider)".into()))
+            .child(divider(t, Orientation::Horizontal).w(240.0))
+            .child(caption(t, "A divider with a start indent of 16 points".into()))
+            .child(divider_with(t, Orientation::Horizontal, DividerLook { start_indent: Some(16.0), ..Default::default() }).w(240.0))
+            .child(row().h(32.0).gap(12.0).center_y()
+                .child(caption(t, "Left".into()))
+                .child(divider(t, Orientation::Vertical).h(24.0))
+                .child(caption(t, "Right, after a vertical divider".into()))),
     }
 }
 
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]

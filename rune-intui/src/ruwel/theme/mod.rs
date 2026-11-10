@@ -85,6 +85,8 @@ pub struct Theme {
     /// `JewelTheme.sliderStyle`.
     pub slider: SliderStyle,
     pub link: LinkStyle,
+    /// `JewelTheme.dividerStyle`.
+    pub divider: DividerStyle,
     pub text_field: TextFieldStyle,
     pub decorated_window: DecoratedWindowStyle,
     pub title_bar: TitleBarStyle,
@@ -113,6 +115,7 @@ impl Tokens for Theme {
         self.segmented_control_button.visit(&k("segmented_control_button"), out);
         self.slider.visit(&k("slider"), out);
         self.link.visit(&k("link"), out);
+        self.divider.visit(&k("divider"), out);
         self.text_field.visit(&k("text_field"), out);
         self.decorated_window.visit(&k("decorated_window"), out);
         self.title_bar.visit(&k("title_bar"), out);
@@ -142,6 +145,7 @@ impl Theme {
             segmented_control_button: SegmentedControlButtonStyle::light(p),
             slider: SliderStyle::light(p),
             link: LinkStyle::light(p),
+            divider: DividerStyle::light(p),
             text_field: TextFieldStyle::light(p),
             decorated_window: DecoratedWindowStyle::light(),
             title_bar: TitleBarStyle::light(p),
@@ -178,6 +182,7 @@ impl Theme {
             segmented_control_button: SegmentedControlButtonStyle::dark(p),
             slider: SliderStyle::dark(p),
             link: LinkStyle::dark(p),
+            divider: DividerStyle::dark(p),
             text_field: TextFieldStyle::dark(p),
             decorated_window: DecoratedWindowStyle::dark(),
             title_bar: TitleBarStyle::dark(p),

@@ -123,6 +123,10 @@ tokens! {
     pub struct LinkIcons { dropdown_chevron: IconKey, external_link: IconKey }
     /// Jewel's `LinkStyle`.
     pub struct LinkStyle { colors: LinkColors, metrics: LinkMetrics, icons: LinkIcons, underline_behavior: UnderlineBehavior }
+    /// Jewel's `DividerMetrics`.
+    pub struct DividerMetrics { thickness: f32, start_indent: f32 }
+    /// Jewel's `DividerStyle`.
+    pub struct DividerStyle { color: Color, metrics: DividerMetrics }
 
     /// Jewel's `IconButtonColors`.
     pub struct IconButtonColors {
@@ -380,6 +384,14 @@ impl LinkStyle {
     pub fn light(p: &Palette) -> LinkStyle { LinkStyle::new(LinkColors::new(p.blue(2), p.gray(8))) }
     /// `LinkStyle.dark()`.
     pub fn dark(p: &Palette) -> LinkStyle { LinkStyle::new(LinkColors::new(p.blue(9), p.gray(7))) }
+}
+
+impl DividerStyle {
+    fn new(color: Color) -> DividerStyle { DividerStyle { color, metrics: DividerMetrics { thickness: 1.0, start_indent: 0.0 } } }
+    /// `DividerStyle.light()`.
+    pub fn light(p: &Palette) -> DividerStyle { DividerStyle::new(p.gray(12)) }
+    /// `DividerStyle.dark()`.
+    pub fn dark(p: &Palette) -> DividerStyle { DividerStyle::new(p.gray(1)) }
 }
 
 impl IconButtonMetrics {

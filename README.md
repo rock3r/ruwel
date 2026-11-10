@@ -211,6 +211,7 @@ docs/JEWEL_FINDINGS.md       bugs and test gaps found in Jewel itself
 docs/THEME.md                Ruwel's themes and tokens, and how they are compared with Jewel
 docs/STATE.md                component state, the two priority rules and window activation
 docs/controls.md             buttons and selection controls: what each draws and how it activates
+docs/layout.md               layout containers, tabs and status components: dividers so far
 docs/RUNE_PATCHES.md         the patches Ruwel applies to Rune, and why
 docs/icons.md                the icons user guide
 docs/ICONS_ARCHITECTURE.md   how icons are resolved, laid out, painted and cached
