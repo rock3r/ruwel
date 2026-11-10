@@ -1,0 +1,17 @@
+# Finding: SVG patcher, path filters are never applied: who calls filter
+# A one-off scan, not part of ./gradlew findingsTest: it needs the IDE distribution, about 660 MB.
+
+The IntelliJ IDEA Community distribution ideaIC-263.7307.200.zip (from
+https://www.jetbrains.com/intellij-repository/releases/com/jetbrains/intellij/idea/ideaIC/263.7307.200/),
+lib/ and plugins/ unpacked: 1277 JARs, 388760 class files.
+
+Class files that name com/intellij/platform/icons/design/SvgPatcherDesigner and contain the string "filter":
+  lib/intellij.platform.icons.api.jar   com/intellij/platform/icons/design/SvgPatcherDesigner.class (the declaration)
+  lib/intellij.platform.icons.impl.jar  com/intellij/platform/icons/impl/patchers/DefaultSvgPatcherDesigner.class (the implementation)
+  lib/intellij.platform.icons.api.jar   com/intellij/platform/icons/IconManager.class
+  lib/intellij.platform.icons.impl.jar  com/intellij/platform/icons/impl/DefaultIconManager.class
+
+javap -c on the last two shows no invocation of SvgPatcherDesigner.filter: they name the designer
+type and contain "filter" in unrelated members. So the 263.7307.200 distribution has no direct call
+to filter. Reflective use was not checked, and tests are not part of the distribution, so this says
+nothing about tests.

@@ -1,0 +1,17 @@
+# Finding: SVG patcher, the Swing side does not patch the root <svg> element, and Jewel does
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.42.0-263.7307.200, IntelliJ Platform 263.7307.200, Compose 1.12.1.
+
+root-fill.svg: the root <svg> has fill="#00FF00"; its one rect has no fill and inherits it. Pixel (8, 8).
+Jewel draws it through its own Icon; Swing through the platform's ProxySvgPatcher and loadSvg, the code
+the IDE's Swing frontend runs for a new-API icon, not a local copy of the patcher.
+
+  no patch: Jewel #FF00FF00, Swing #FF00FF00
+  remove("fill"): Jewel #FF000000, Swing #FF00FF00
+  replace("fill", "#FF0000"): Jewel #FFFF0000, Swing #FF00FF00
+
+Result: with remove("fill") Jewel draws the rect black (the SVG default, so the root lost its fill) and
+Swing draws it green; with replace("fill", ...) Jewel draws it red and Swing green. Jewel patches the root
+<svg> element and the platform's Swing frontend does not. Reproduced. (Finding 4's control shows the same
+on two-rects.svg: replace("fill") turns the right rect, which inherits the root's fill, red in Jewel and
+leaves it transparent in Swing.)

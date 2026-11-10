@@ -1,0 +1,17 @@
+# Finding: icon layers, a scaled row or column moves its children by their unscaled size
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.42.0-263.7307.200, IntelliJ Platform 263.7307.200, Compose 1.12.1.
+
+A row and a column at IconModifier.scale(factor(0.5f)) with two 16 x 16 dp children, red then blue, in a 32 dp box.
+At half scale each child is 8 x 8 px and the row reserves 16 x 8 px (the column 8 x 16 px). Laid out by its scaled
+size, the blue child starts at 8 px; by its unscaled size, at 16 px, outside what the icon reserves.
+  row:    red x 0..8, y 0..8 (8 x 8 px), blue none
+  column: red x 0..8, y 0..8 (8 x 8 px), blue none
+
+The same row with a third, green child, to show where the next offset falls:
+  red x 0..8, y 0..8 (8 x 8 px), blue x 16..24, y 0..8 (8 x 8 px), green none
+
+Result: each child is drawn at half size, but the next one starts after the previous child's unscaled size
+(16 px, not 8 px). The Icon node is as large as the icon's reserved size and Jewel paints it in a save layer
+of that size, so whatever lands past it is cut off: with two children the second is not drawn at all, in a
+row and in a column, and with three the third is not. Reproduced.

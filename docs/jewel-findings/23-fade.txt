@@ -1,0 +1,28 @@
+# Finding: icon animation, a fading frame loses its slot, and its nested layers lose the fade
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.42.0-263.7307.200, IntelliJ Platform 263.7307.200, Compose 1.12.1.
+
+Every icon: animation { frame(fadeIn = 0, stay = 1 h, fadeOut = 1 000 000 ms) { ... } }, at density 1.
+Frame index 0 is the plain frame; index 1 is its fade-out.
+
+1. Slot. The frame holds a solid blue 16 x 16 dp image and a red 8 x 8 dp image aligned BottomRight.
+   The frame's slot is 16 x 16 px, so BottomRight puts the red square at x 8..16, y 8..16.
+   plain frame:              red x 8..16, y 8..16 (8 x 8 px)
+   fade-out at 0 ms (alpha 1): red x 0..8, y 0..8 (8 x 8 px)
+
+2. Alpha. At 500 000 ms the fade-out's alpha is (cos(pi / 2) + 1) / 2 = 0.5, so a faded opaque pixel has alpha 128.
+   plain frame, red image:                   pixel (8, 8) = #FFFF0000
+   fade-out at 0.5, red image in the frame:  pixel (8, 8) = #80FF0000
+   fade-out at 0.5, the same image in a box: pixel (8, 8) = #FFFF0000
+
+3. Group opacity. The frame holds a red 16 x 16 dp image and a blue 8 x 8 dp image over its top left corner
+   (no alignment: in the fading frame every layer lands at the top left anyway, as part 1 shows), at fade 0.5.
+   Fading each draw gives the overlap alpha 1 - 0.5 * 0.5 = 0.75 (191.25 of 255) and a red and blue mix; fading the frame
+   as one group would keep it at 0.5 (128) and blue only.
+   inside the overlap (2, 2) = #BF5500AA, outside it (12, 12) = #7FFF0000
+
+Result: the fading frame draws its content with no slot, so BottomRight lands at the top left (0, 0) instead
+of (8, 8). A layer drawn directly in the frame takes the fade (alpha 128), but the same layer inside a box is
+opaque (alpha 255): the nested context takes alpha 1 instead of the parent's. Reproduced. The direct case
+also shows that Jewel fades each draw separately (overlap alpha about 0.75, measured 191 of 255), not the frame as a group, so
+multiplying the inherited alpha into nested layers would still not fade a frame as one image.

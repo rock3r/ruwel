@@ -1,0 +1,23 @@
+# Finding: new-API icons crash on dispose, two coroutines libraries on the classpath
+# Written by jewel-oracle/src/unaligned/kotlin/findings/unaligned/CoroutinesProbe.kt (./gradlew findingsCoroutines).
+# Jewel 0.42.0-263.7307.200 and Compose for Desktop 1.12.1, resolved by Gradle with no version alignment.
+
+Coroutines JARs on the classpath, in classpath order:
+  org.jetbrains.kotlinx:kotlinx-coroutines-test-jvm-1.9.0.jar
+  org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm-1.9.0.jar
+  org.jetbrains.intellij.deps.kotlinx:kotlinx-coroutines-core-jvm-1.11.0-intellij-1.jar
+
+kotlinx.coroutines.Job is loaded from: kotlinx-coroutines-core-jvm-1.9.0.jar
+Job.cancel$default in that class: absent
+
+Show one new-API Icon (expui/general/settings.svg from the IntelliJ Platform icons JAR) headless, then dispose the composition:
+  drawn: yes
+  dispose failed: java.lang.NoSuchMethodError: 'void kotlinx.coroutines.Job.cancel$default(kotlinx.coroutines.Job, java.util.concurrent.CancellationException, int, java.lang.Object)'
+    at org.jetbrains.jewel.ui.icon.IconRenderNode.onDetach(RendererBasedIconPainter.kt:64)
+    at androidx.compose.ui.Modifier$Node.runDetachLifecycle$ui(Modifier.kt:281)
+    at androidx.compose.ui.node.NodeChain.runDetachLifecycle$ui(NodeChain.kt:380)
+    at androidx.compose.ui.node.LayoutNode.detach$ui(LayoutNode.kt:583)
+    at androidx.compose.ui.node.LayoutNode.onChildRemoved(LayoutNode.kt:371)
+    at androidx.compose.ui.node.LayoutNode.removeAll$ui(LayoutNode.kt:357)
+
+Result: two coroutines libraries are on the classpath, the one without Job.cancel$default defines Job, and disposing the Icon throws NoSuchMethodError from Jewel's icon node. Reproduced.

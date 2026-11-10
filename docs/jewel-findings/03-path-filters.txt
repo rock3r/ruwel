@@ -1,0 +1,28 @@
+# Finding: SVG patcher, path filters are never applied
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.42.0-263.7307.200, IntelliJ Platform 263.7307.200, Compose 1.12.1.
+
+two-rects.svg: root fill="none"; left rect fill="#00FF00"; right rect without fill (so it inherits none).
+Pixels: left rect at (4, 8), right rect at (12, 8).
+
+No patch:  Jewel left #FF00FF00 right #00000000;  Swing left #FF00FF00 right #00000000
+filter("rect") { replace("fill", "#FF0000") }
+  recorded: operations=[], filteredOperations=[SvgPathFilteredOperations(path='rect', operations=[SvgPatchOperation(attributeName='fill', value=#FF0000, conditional=false, negatedCondition=false, expectedValue=null, operation=Replace)])]
+  Jewel: left #FF00FF00 right #00000000;  Swing: left #FF00FF00 right #00000000
+filter("svg/rect") { replace("fill", "#FF0000") }
+  recorded: operations=[], filteredOperations=[SvgPathFilteredOperations(path='svg/rect', operations=[SvgPatchOperation(attributeName='fill', value=#FF0000, conditional=false, negatedCondition=false, expectedValue=null, operation=Replace)])]
+  Jewel: left #FF00FF00 right #00000000;  Swing: left #FF00FF00 right #00000000
+filter("/svg/rect[1]") { replace("fill", "#FF0000") }
+  recorded: operations=[], filteredOperations=[SvgPathFilteredOperations(path='/svg/rect[1]', operations=[SvgPatchOperation(attributeName='fill', value=#FF0000, conditional=false, negatedCondition=false, expectedValue=null, operation=Replace)])]
+  Jewel: left #FF00FF00 right #00000000;  Swing: left #FF00FF00 right #00000000
+filter("*") { set("fill", "#FF0000") }
+  recorded: operations=[], filteredOperations=[SvgPathFilteredOperations(path='*', operations=[SvgPatchOperation(attributeName='fill', value=#FF0000, conditional=false, negatedCondition=false, expectedValue=null, operation=Add)])]
+  Jewel: left #FF00FF00 right #00000000;  Swing: left #FF00FF00 right #00000000
+
+Control, the same operation without a filter, replace("fill", "#FF0000"):
+  Jewel: left #FFFF0000 right #FFFF0000;  Swing: left #FFFF0000 right #00000000
+
+Result: filter records its operations only in filteredOperations, and neither frontend draws anything
+different from the unpatched icon, whichever path form is used, while the same operation unfiltered
+recolours the rect in both. Reproduced for Jewel and for the platform's Swing frontend. Which elements a
+path should select is not defined anywhere this run can see, so it shows only that no path form works.

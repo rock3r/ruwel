@@ -1,0 +1,23 @@
+# Finding: icon tint, Jewel and the Swing renderer paint different colours
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.42.0-263.7307.200, IntelliJ Platform 263.7307.200, Compose 1.12.1.
+
+Input pixels as the platform's SVG loader draws them (#AARRGGBB, not premultiplied):
+  opaque #6C707E #FF6C707E; opaque white #FFFFFFFF; 50% #6C707E #806C707E; transparent #00000000
+Tint colour #DB3B4B. Each cell: Jewel (Compose) / Swing (AwtColorFilter).
+
+  SrcIn: opaque #6C707E #FFDB3B4B / #FF6C6162; opaque white #FFDB3B4B / #FFDBDBDB; 50% #6C707E #80DB3C4C / #806C6162; transparent #00000000 / #00000000
+  Hue: opaque #6C707E #FF7D6B6D / #FFDB3B4B; opaque white #FFFFFFFF / #FFDB3B4B; 50% #6C707E #FFAB535C / #80DB3B4B; transparent #FFDB3B4B / #00DB3B4B
+  Saturation: opaque #6C707E #FF4A6DEA / #FF6C1D25; opaque white #FFFFFFFF / #FFDB3B4B; 50% #6C707E #FF92549A / #806C1D25; transparent #FFDB3B4B / #00000000
+  Luminosity: opaque #6C707E #FF686C7A / #FF6C6162; opaque white #FF6D6D6D / #FFDBDBDB; 50% #6C707E #FFA15463 / #806C6162; transparent #FFDB3B4B / #00000000
+  Color: opaque #6C707E #FFDF3F4F / #FF6C6162; opaque white #FFFFFFFF / #FFDBDBDB; 50% #6C707E #FFDD3D4D / #806C6162; transparent #FFDB3B4B / #00000000
+  Multiply: opaque #6C707E #FF5D1A25 / #FF6C6162; opaque white #FFDB3B4B / #FFDBDBDB; 50% #6C707E #FF9B2A38 / #806C6162; transparent #FFDB3B4B / #00000000
+
+Cells where the two differ (two fully transparent pixels count as equal): 23 of 24: [SrcIn/opaque #6C707E, SrcIn/opaque white, SrcIn/50% #6C707E, Hue/opaque #6C707E, Hue/opaque white, Hue/50% #6C707E, Hue/transparent, Saturation/opaque #6C707E, Saturation/opaque white, Saturation/50% #6C707E, Saturation/transparent, Luminosity/opaque #6C707E, Luminosity/opaque white, Luminosity/50% #6C707E, Luminosity/transparent, Color/opaque #6C707E, Color/opaque white, Color/50% #6C707E, Color/transparent, Multiply/opaque #6C707E, Multiply/opaque white, Multiply/50% #6C707E, Multiply/transparent]
+Modes where Jewel paints a pixel that was transparent: 5
+
+Result: for the same pixels and the same tint, Jewel's Compose blend modes and the Swing side's HSB filter
+give different colours in the cells listed above. The Swing filter keeps each pixel's alpha (it rewrites
+RGB only), so it never colours a transparent pixel; Jewel's compositing modes are blends against the tint
+colour and can. Reproduced as a difference between the two renderers. Which one is right depends on what
+the API promises (compositing or alpha-preserving recolouring), which this run cannot settle.

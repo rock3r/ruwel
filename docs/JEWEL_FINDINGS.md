@@ -3,7 +3,16 @@
 This is one running list of bugs and test gaps that Ruwel work found in Jewel itself, not in Ruwel.
 Jewel is Ruwel's oracle, so a bug in Jewel can hide a bug in Ruwel. Every entry says how sure we are.
 
-Add an entry when you find one. Do not remove entries: mark them fixed and link the fix instead.
+Add an entry when you find one. Do not remove entries: mark them fixed and link the fix instead. An
+entry that a review shows to be wrong is the exception: remove it, and say why in the PR.
+
+Most entries have a headless reproduction in `jewel-oracle/src/findings/` (and
+`jewel-oracle/src/unaligned/` for the coroutines one). `./gradlew findingsTest` in `jewel-oracle/`
+runs them against Jewel 0.42.0-263.7307.200 and the IntelliJ Platform 263.7307.200 artifacts. Each
+test passes while its finding holds and fails once Jewel or the platform changes, and writes what it
+measured to `docs/jewel-findings/`. A finding's "Minimal repro" names its test and output file. The
+on-screen findings (macOS full screen, the software ring, the radio glyphs) need captures on a 2x
+display instead.
 
 ## How to write an entry
 
@@ -99,22 +108,29 @@ that as an allowed difference from Jewel.
 - **Found:** 2026-11-07, while working on #30
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/icon/ComposeImageResourceProvider.kt` (`DefaultSvgPatcher.patch`); in the platform, `platform/icons-impl/intellij/src/com/intellij/platform/icons/impl/intellij/rendering/Convertors.kt` (`ProxySvgAttributePatcher`)
-- **Certainty:** read in source
+- **Certainty:** measured. A test draws the same patched SVG in Jewel and in the platform's Swing frontend.
 
-**What happens.** `SvgPatcherDesigner.filter(path) { ... }` stores its operations in
-`DefaultSvgPatcher.filteredOperations`, and no renderer reads that list. Jewel applies only
-`operations`. The platform's Swing frontend does the same, with the comment "TODO Support filtered
-operations - not possible with current IJ svg loader". So this is a gap in the platform as a whole,
-not only in Jewel. Nothing in the platform defines which elements a filter `path` selects, and no
-code or test calls `filter`.
+**What happens.** `SvgPatcherDesigner.filter(path) { ... }` records its operations only in
+`DefaultSvgPatcher.filteredOperations`. Jewel's `DefaultSvgPatcher.patch` applies only
+`operations`, visiting the root and its descendants, so Jewel does not support filtered patches.
+The platform's Swing frontend, `ProxySvgAttributePatcher`, also reads only `operations`. With
+`filter("rect")`, `filter("svg/rect")`, `filter("/svg/rect[1]")` or `filter("*")`, both draw the
+icon unchanged, while the same operation without a filter recolours it in both. A scan of the
+263.7307.200 IDE distribution found no direct call to `filter`; tests and calls through reflection
+were not checked. Nothing this run
+can see defines which elements a path selects.
 
-**What should happen.** Either both frontends apply filtered operations to the elements the path
-selects, with that selection documented, or the API does not offer `filter` until they do.
+**What should happen.** The selection a `path` makes, and the order in which filtered and
+unfiltered operations apply, should be defined before either frontend implements filters. Removing
+`filter` from the API is not necessarily the compatible fix; documenting or deprecating it until both
+frontends support it may be safer.
 
 **How we found it.** We read every user of `filteredOperations` while writing #30's reference.
+For #147, a test then drew the same patched SVG through both frontends.
 
-**Minimal repro.** Patch any icon with `filter("svg/path") { replace("fill", "#FF0000") }`: Jewel
-and the IDE draw it unchanged.
+**Minimal repro.** `SvgPatcherFindingsTest.pathFiltersAreNeverApplied` in
+`jewel-oracle/src/findings/`, output `docs/jewel-findings/03-path-filters.txt`. The scan for
+callers is `docs/jewel-findings/03-path-filters-callers.txt`.
 
 **Effect on Ruwel.** Ruwel's `SvgPatcher::filter` records the operations and does not apply them,
 like the platform (`docs/icons.md`).
@@ -125,7 +141,7 @@ like the platform (`docs/icons.md`).
 - **Found:** 2026-11-07, while working on #30
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `platform/icons-impl/src/com/intellij/platform/icons/impl/patchers/SvgPatcherDesigner.kt`, `DefaultSvgPatcherDesigner.set`
-- **Certainty:** read in source
+- **Certainty:** measured. A test draws the same patched SVG in Jewel and in the platform's Swing frontend.
 
 **What happens.** `set(name, value)` adds an operation of kind `Add`, exactly as `add(name, value)`
 does. Both Jewel and the Swing frontend apply `Add` only to elements that do not have the
@@ -137,8 +153,11 @@ value whether or not the attribute is there, as its name says.
 
 **How we found it.** We read `DefaultSvgPatcherDesigner` while writing #30's reference.
 
-**Minimal repro.** Patch `expui/general/settings.svg` with `set("fill", "#FF0000")`: nothing
-changes. The path keeps its `#6C707E` fill, and the root `<svg>` keeps its `fill="none"`.
+**Minimal repro.** `Finding04SetIsAddTest` in `jewel-oracle/src/findings/`, output
+`docs/jewel-findings/04-set-is-add.txt`. Through the public `svgPatcher { set(...) }`, `set`
+records `Operation.Add`, the same operation as `add`. On an SVG with one rectangle that has a fill
+and one that has none, `set("fill", "#FF0000")` turns only the second red, in Jewel and in Swing,
+exactly as `add` does; `replace` turns the first red too.
 
 **Effect on Ruwel.** Ruwel's `SvgPatcher::set` behaves as the platform does (the same as `add`),
 documented in `docs/icons.md`. If the platform fixes it, Ruwel follows.
@@ -149,22 +168,25 @@ documented in `docs/icons.md`. If the platform fixes it, Ruwel follows.
 - **Found:** 2026-11-07, while working on #28
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `platform/jewel/ui/src/main/kotlin/org/jetbrains/jewel/ui/painter/hints/ColorBasedPaletteReplacement.kt`, `fromHexOrNull`
-- **Certainty:** read in source
+- **Certainty:** read in source (confirmed by an independent review, #147); not reproduced against the 0.42 binaries
 
-**What happens.** To match an SVG colour against the theme's palette, Jewel parses `#rgb` and
-`#rgba` with one hex digit per channel and no doubling, so `#fff` becomes red, green and blue 15
-rather than 255. A short colour in an icon therefore never matches the palette entry for the same
-colour written in full, and the icon keeps it.
+**What happens.** Jewel's colour-based palette parser does not expand short hex digits: `#fff`
+becomes red, green and blue 15 rather than 255, and a short alpha digit is not expanded either
+unless an explicit opacity overrides it. So a short colour other than black does not match the
+palette entry for the same colour written in full. `#000` is not affected, because 0 expands to 0.
 
-**What should happen.** `#fff` should read as `#ffffff`, as in CSS and SVG, and match the entry.
+**What should happen.** `#fff` should read as `#ffffff`, as in CSS and SVG, and match the entry:
+multiply each short channel, and a short alpha, by 17, and keep the explicit opacity handling. The
+parser is private, so a reproduction has to go through the public palette hint on an SVG element.
 
 **How we found it.** While we wrote the palette patching for #28, we read how `ColorBasedPaletteReplacement` parses an SVG colour.
 
 **Minimal repro.** `fromHexOrNull("#fff", 1f)` returns a colour with red, green and blue 15.
 
-**Effect on Ruwel.** Ruwel reads short colours the same way when it patches by colour. None of
-the IntelliJ default palette colours can be written in three digits, so no icon is affected
-today; the difference would show only if one were. If Jewel fixes it, Ruwel follows.
+**Effect on Ruwel.** Ruwel reads short colours the same way when it patches by colour. The default
+palette does have a colour that can be written short, `Checkbox.Background.Default` `#FFFFFF`
+(`StandalonePainterHintsProvider.intellijColorPalette`), so an icon that spells it `#fff` would keep
+it; which shipped icons do that has not been checked. If Jewel fixes it, Ruwel follows.
 
 ### Icon palette: the `Tree.iconColor` key itself is never applied
 
@@ -172,20 +194,24 @@ today; the difference would show only if one were. If Jewel fixes it, Ruwel foll
 - **Found:** 2026-11-07, while working on #28
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `platform/jewel/ui/src/main/kotlin/org/jetbrains/jewel/ui/painter/PalettePainterHintsProvider.kt`, `selectMap`
-- **Certainty:** read in source
+- **Certainty:** read in source (confirmed by an independent review, #147); not reproduced against the 0.42 binaries
 
 **What happens.** `selectMap` sends a palette key to the tree arrows' palette only when it starts
-with `Tree.iconColor.` (with the dot). The IntelliJ default palette's own keys are
-`Tree.iconColor` and `Tree.iconColor.Dark`, so a theme that sets `Tree.iconColor` changes
-nothing, and only the `.Dark` spelling (or any other suffix) reaches the tree arrows.
+with `Tree.iconColor.` (with the dot), so the exact key `Tree.iconColor`, which the IntelliJ default
+palette defines, is rejected and a theme that sets it changes nothing. A suffixed key passes this
+check, but it produces a replacement only if it then resolves through the default palette, which
+`Tree.iconColor.Dark` does: it maps the dark source colour `#AFB1B3`. So `Tree.iconColor.Dark` is
+not a way to recolour a light arrow, which uses `#808080`.
 
-**What should happen.** `Tree.iconColor` should recolour the tree arrows' `#808080` (light) or
-`#AFB1B3` (dark), as its name in the default palette suggests.
+**What should happen.** The exact `Tree.iconColor` key should be accepted alongside the suffixed
+ones, keeping the dark-source lookup, so that it recolours the light arrows' `#808080`. A fix should
+be tested separately on light and on dark artwork.
 
 **How we found it.** While we wrote the palette patching for #28, we read how `PalettePainterHintsProvider` sorts palette keys.
 
-**Minimal repro.** A theme whose icon palette is `"Tree.iconColor": "#FF0000"`: `treeCollapsed.svg`
-keeps its colour. With `"Tree.iconColor.Dark": "#FF0000"` it turns red.
+**Minimal repro.** A theme whose icon palette is `"Tree.iconColor": "#FF0000"`: a light
+`treeCollapsed.svg` keeps its colour. With `"Tree.iconColor.Dark": "#FF0000"`, the dark arrow
+(`#AFB1B3`) turns red.
 
 **Effect on Ruwel.** Ruwel selects palettes the same way. Int UI's own palette has no tree keys,
 so Int UI is not affected. If Jewel fixes it, Ruwel follows.
@@ -196,24 +222,27 @@ so Int UI is not affected. If Jewel fixes it, Ruwel follows.
 - **Found:** 2026-11-07, while working on #28 (raised in the review of PR #61)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `platform/jewel/ui/src/main/kotlin/org/jetbrains/jewel/ui/painter/PalettePainterHintsProvider.kt`, `selectMap` and `resolveKeyColor`
-- **Certainty:** read in source
+- **Certainty:** read in source (confirmed by an independent review, #147); not reproduced against the 0.42 binaries
 
-**What happens.** `selectMap` sends a palette key that starts with `#` to the palette for
-ordinary icons, as if a theme could recolour a colour directly. `resolveKeyColor` then looks the
-key up in IntelliJ's default palette, which has only names such as `Actions.Red`. It finds
-nothing for `#6C707E`, so the entry is dropped and the colour is never replaced.
+**What happens.** In Jewel's painter-hints pipeline, the one `Icon(key = ...)` uses, `selectMap`
+sends a palette key that starts with `#` to the palette for ordinary icons. `resolveKeyColor` then
+looks the key up in IntelliJ's default palette, which has only names such as `Actions.Red`, and
+`registerColorBasedReplacement` in `StandalonePainterHintsProvider` drops the entry when that
+lookup fails. So `#6C707E` is never replaced. The new descriptor-based `Icon { ... }` uses a
+different rendering path, which this does not describe.
 
-**What should happen.** A key that is a colour should be parsed as that colour, so that
-`"#6C707E": "Blue4"` recolours every `#6C707E` in an icon. The IntelliJ Platform does this:
-`UITheme.toColorString` (`platform/platform-impl/src/com/intellij/ide/ui/UITheme.kt`) returns the
-key itself when no palette has an entry for it, and `UiThemePaletteScopeManager` puts `#` keys in
-the palette for ordinary icons.
+**What should happen.** A literal key should be parsed as a colour, before the named lookup or as
+its fallback, so that `"#6C707E": "Blue4"` recolours every `#6C707E` in an icon. The IntelliJ
+Platform's Swing side is said to do this (`UITheme.toColorString` in
+`platform/platform-impl/src/com/intellij/ide/ui/UITheme.kt` returns the key when no palette has an
+entry, and `UiThemePaletteScopeManager` puts `#` keys in the palette for ordinary icons), but that
+has not been checked independently.
 
 **How we found it.** Codex's review of PR #61 asked why Ruwel drops these keys, and we traced the
 drop to Jewel's `resolveKeyColor`.
 
 **Minimal repro.** Give a theme the icon palette `"#6C707E": "#3574F0"` and draw
-`expui/general/settings.svg`: the icon keeps its grey.
+`expui/general/settings.svg` with the painter-hints API, `Icon(key = ...)`: the icon keeps its grey.
 
 **Effect on Ruwel.** Ruwel drops these keys in the same way, and a unit test in
 `rune-intui/src/ruwel/icons/theme_data.rs` pins the behaviour. Int UI's palette has no such keys,
@@ -226,7 +255,7 @@ so Int UI is not affected. If Jewel fixes it, Ruwel follows.
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** the published POM of `com.jetbrains.intellij.platform:icons-api:263.7307.200`, which
   `jewel-ui` and `jewel-int-ui-standalone` depend on
-- **Certainty:** measured (the oracle crashed until the workaround below)
+- **Certainty:** measured
 
 **What happens.** `icons-api` depends on IntelliJ's fork of coroutines,
 `org.jetbrains.intellij.deps.kotlinx:kotlinx-coroutines-core-jvm:1.11.0-intellij-1`. Compose for
@@ -241,11 +270,20 @@ icon renderer works with, without manual version alignment.
 **How we found it.** We ran the `icons` fixture through the headless oracle. Rendering worked,
 and disposing the composition at the end of the run crashed.
 
-**Minimal repro.** In `jewel-oracle/`, remove the `kotlinx-coroutines` alignment block from
-`build.gradle.kts`, then run `./gradlew run` with the `icons` fixture registered.
+**Minimal repro.** `./gradlew findingsCoroutines` in `jewel-oracle/` (`findingsTest` runs it
+first), output `docs/jewel-findings/08-coroutines.txt`. The `unaligned` source set has the oracle's
+own dependencies (Jewel standalone and Compose for Desktop among them) without the alignment. On it, the classpath holds
+`kotlinx-coroutines-core-jvm` 1.9.0 and IntelliJ's 1.11.0-intellij-1, `Job` loads from the 1.9.0 JAR,
+which has no `Job.cancel$default`, and disposing one new-API `Icon` throws that `NoSuchMethodError`
+from `IconRenderNode.onDetach`. The control, `08-coroutines-aligned.txt`, shows the same `Icon`
+disposing cleanly on the aligned classpath. That shows the aligned classpath works, not that
+changing the coroutines versions alone is enough in every app.
 
 **Effect on Ruwel.** None on Ruwel itself. The oracle's `build.gradle.kts` aligns every
-`org.jetbrains.kotlinx:kotlinx-coroutines-*` dependency with 1.11.0.
+`org.jetbrains.kotlinx:kotlinx-coroutines-*` dependency with 1.11.0. That is a workaround, not one
+coroutines library: IntelliJ's fork stays on the classpath next to the upgraded upstream JAR, and
+the control shows `Job` loading from the fork. A real fix needs one supported coroutines provider
+for standalone Jewel and a dispose test.
 
 ### New-API icons: no @2x or size variants, and a missing dark file fails
 
@@ -253,15 +291,19 @@ and disposing the composition at the end of the run crashed.
 - **Found:** 2026-11-06, while working on #27
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/icon/PathImageResourceLocation.kt`, `resolve`
-- **Certainty:** read in source
+- **Certainty:** read in source (confirmed by an independent review, #147); not reproduced against the 0.42 binaries
 
-**What happens.** For a new-API icon, Jewel reads only the base file, its `_dark` sibling or its
-`_stroke` variant. It never reads `@2x` files or size variants such as `@20x20`, and it throws
-"Resource not found" when the dark theme asks for an icon that has no `_dark` file.
+**What happens.** Jewel's new-API path resolver never selects a HiDPI (`@2x`) or size variant (such
+as `@20x20`) by itself, because it is not given a density or a requested size to choose with. An explicit path to
+a variant still loads. An ordinary dark request selects the `_dark` path and throws "Resource not
+found" when there is no such file, instead of falling back to the base file. A missing authored
+`_stroke` variant does fall back to the base artwork.
 
-**What should happen.** The IntelliJ Platform resolves the same paths through
-`platform/util/ui/src/com/intellij/ui/icons/ImageDescriptor.kt`: `@2x` files on HiDPI displays,
-size variants when a custom size is asked for, and the light file when there is no dark one.
+**What should happen.** Dark-to-base fallback is a small change in the resolver. Selecting `@2x`
+and size variants automatically, as the IntelliJ Platform's
+`platform/util/ui/src/com/intellij/ui/icons/ImageDescriptor.kt` is said to do, needs the density
+and requested size carried through the loading pipeline. The platform resolver was not compared
+independently.
 
 **How we found it.** We read both resolvers while writing #27's reference list of candidate files.
 
@@ -269,8 +311,10 @@ size variants when a custom size is asked for, and the light file when there is 
 display: it draws the 1x bitmap, not `resumeScaled@2x.png`.
 
 **Effect on Ruwel.** Ruwel follows the IntelliJ Platform, not Jewel, for which file to read (see
-`docs/icons.md`). `Icons::icon` never uses size variants, so it draws what Jewel draws wherever
-Jewel succeeds; `Icons::icon_sized` is opt-in. Jewel is not the oracle for file selection.
+`docs/icons.md`). `Icons::icon` never uses size variants, and `Icons::icon_sized` is opt-in. Ruwel
+does not draw what Jewel draws everywhere Jewel succeeds, though: for bitmaps it picks the `@2x`
+file on a 2x display and Jewel does not, a difference recorded in `parity/allowed_differences.json`.
+Jewel is not the oracle for file selection.
 
 ### Title bar icon buttons swap the hovered and pressed backgrounds
 
@@ -325,17 +369,22 @@ is not in the dark palette.
 - **Found by:** the cloud session for #19 (theme tokens), 2026-11-06
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `int-ui/int-ui-standalone/src/main/kotlin/org/jetbrains/jewel/intui/standalone/theme/TextStyles.kt`, `computeJetBrainsMonoLineHeightPx`, line 427
-- **Certainty:** read in source
+- **Certainty:** read in source (confirmed by an independent review, #147); not reproduced against the 0.42 binaries
 
-**What happens.** The function that computes the editor and console line height loads
-`fonts/inter/Inter-Regular.ttf`, the same file as the Inter function.
+**What happens.** `computeJetBrainsMonoLineHeightPx`, which the editor line height comes from,
+loads `fonts/inter/Inter-Regular.ttf`, the same file as the Inter function, so the editor and the
+console (which reuses the editor style) compute their line height from the wrong face. The function
+also applies a compensation factor, `EDITOR_LINE_HEIGHT_FACTOR = 0.87`, described as calibrated to
+match Swing, and the editor style multiplies the result by a further 1.2.
 
-**What should happen.** It should load the JetBrains Mono font file, as its name says.
+**What should happen.** It should load the JetBrains Mono file, as its name says. That alone does
+not give the right height: the 0.87 and 1.2 factors and the rounding were calibrated with Inter, so
+they have to be checked again against JetBrains Mono's metrics and the Swing editor. Neither the
+current calibration nor any replacement height has been verified.
 
 **How we found it.** We checked where the dump's `editorTextStyle.lineHeight` (18) comes from.
 
-**Minimal repro.** Read the function; or compare `createEditorTextStyle().lineHeight` with the
-metrics of JetBrains Mono 13.
+**Minimal repro.** Read `computeJetBrainsMonoLineHeightPx`. The font file it loads is `fonts/inter/Inter-Regular.ttf`.
 
 **Effect on Ruwel.** None yet. Ruwel's editor text style has Jewel's value (18 sp).
 
@@ -346,7 +395,7 @@ metrics of JetBrains Mono 13.
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `IntUiGlobalColors.kt`, `IntUiButtonStyling.kt` and `IntUiCheckboxStyling.kt` in
   `int-ui/int-ui-standalone/`; the IDE values are in `platform/platform-resources/src/themes/expUI/`
-- **Certainty:** read in source; the styling dump shows the Jewel side
+- **Certainty:** measured for the tokens. A test compares what the IDE code that reads each key returns with Jewel's live value. It does not paint the IDE components.
 
 **What happens.** These Jewel defaults differ from `expUI_light.theme.json` and
 `expUI_dark.theme.json`, from which Jewel generates its palettes:
@@ -368,34 +417,17 @@ with each other too.
 **How we found it.** A script that maps each IDE key to its dump key and compares the resolved
 colours (described in rock3r/ruwel#19's PR).
 
-**Minimal repro.** Compare the dump (`./gradlew dumpStyling` in `jewel-oracle/`) with the theme
-JSON files named above.
+**Minimal repro.** `ThemeFindingsTest.standaloneDefaultsDifferFromTheIdeTheme` in
+`jewel-oracle/src/findings/`, output `docs/jewel-findings/13-standalone-defaults.txt`. It reads the
+two theme files from `com.jetbrains.intellij.platform:resources:263.7307.200` with their parent
+theme (Darcula for dark) and named colours, puts each key into `UIManager`, and calls the IDE getter
+that reads it: `JBUI.CurrentTheme.Label.warningForeground()`, `Focus.errorColor(true)` and
+`(false)`, `Button.focusBorderColor(false)`, and `CheckBox.textIconGap`, which
+`DarculaCheckBoxUI.textIconGap` reads. The six rows above differ as listed, the gap in both themes,
+and the other rows agree. A token difference is a difference in what that component is given; how
+each IDE component draws it was not checked.
 
 **Effect on Ruwel.** Ruwel follows Jewel for every value in the table.
-
-### Dark outlined button has no hover background
-
-- **Status:** open, not reported upstream yet
-- **Found by:** the cloud session for #18 (styling dump), 2026-11-06, in rock3r/ruwel#36
-- **Jewel version:** 0.42.0-263.7307.200
-- **Source:** `int-ui/int-ui-standalone/src/main/kotlin/org/jetbrains/jewel/intui/standalone/styling/IntUiButtonStyling.kt`, the outlined colour factory: `dark()` at line 187, `light()` at line 151
-- **Certainty:** read in source; the styling dump shows the same value
-
-**What happens.** In the dark theme, `ButtonColors.backgroundHovered` of the outlined button is
-`SolidColor(Color.Unspecified)`. In the light theme it is the same brush as `background`.
-
-**What should happen.** The dark theme should most likely also use `background`, as light does.
-`Color.Unspecified` as a brush value is not a real colour, so what a hovered button draws depends on
-how the painter treats it.
-
-**How we found it.** The styling dump (`./gradlew dumpStyling` in `jewel-oracle/`) writes
-`button.outlined.colors.backgroundHovered` as `"unspecified"` for dark and as a colour for light.
-
-**Minimal repro.** Print `ButtonStyle.Outlined.dark().colors.backgroundHovered` and
-`ButtonStyle.Outlined.light().colors.backgroundHovered`.
-
-**Effect on Ruwel.** Ruwel's outlined button must match what Jewel draws when hovered in dark, not
-the unspecified value. The buttons epic (#5) checks this with a hover pixel scenario in dark.
 
 ### Dark outlined button background differs from the IDE theme
 
@@ -404,7 +436,7 @@ the unspecified value. The buttons epic (#5) checks this with a hover pixel scen
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `IntUiButtonStyling.kt`, outlined `dark()` at line 183. The IDE value is in
   `platform/platform-resources/src/themes/expUI/expUI_dark.theme.json`, `Button.startBackground`.
-- **Certainty:** read in source
+- **Certainty:** measured. A test renders Jewel's button and reads the IDE token through the getter that the IDE's painter calls. It does not paint the IDE button.
 
 **What happens.** Jewel's dark outlined button background is `Color.Transparent`. The IDE's dark
 theme sets `Button.startBackground` and `endBackground` to `Gray2` (`#2B2D30`).
@@ -415,8 +447,13 @@ not.
 
 **How we found it.** We compared the styling dump with `expUI_dark.theme.json`.
 
-**Minimal repro.** Place a dark outlined button on a background other than `#2B2D30`, in Jewel
-standalone and in the IDE.
+**Minimal repro.** `ThemeFindingsTest.darkOutlinedButtonBackgroundDiffersFromTheIde` in
+`jewel-oracle/src/findings/`, output `docs/jewel-findings/15-dark-outlined-background.txt`. In the
+263.7307.200 dark theme, `JBUI.CurrentTheme.Button.buttonColorStart()` and `buttonColorEnd()` return
+an opaque `#2B2D30`; `DarculaButtonUI.paintDecorations` fills a button with a gradient between the
+two (read in the bytecode). Jewel's dark `OutlinedButton` drawn on red has a red interior, and on
+`#2B2D30` a `#2B2D30` one. Replacing transparent with gray 2 would stop the button showing the
+surface behind it, so it needs a design decision as well.
 
 **Effect on Ruwel.** Ruwel follows Jewel (transparent), because Jewel is the oracle. If Jewel
 changes, the token comparison (#19) shows it.
@@ -477,23 +514,26 @@ radio cells in the parity run are recorded in `parity/allowed_differences.json`,
 - **Found:** 2026-11-07, while working on #67 (part of #31)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** IntelliJ Platform, `platform/icons-impl/src/com/intellij/platform/icons/impl/design/DefaultScale.kt` at `idea/263.7307.200`, `DefaultFillAreaScale.toFactor`, line 76 (`val widthFactor = originalWidth / realWidth`) and the height factor below it
-- **Certainty:** read in source and measured in Jewel
+- **Certainty:** a test has measured it. It calls the platform's own `toFactor` and measures what Jewel draws.
 
 **What happens.** `DefaultFitAreaScale` computes its factor as the area divided by the icon,
 `realWidth / originalWidth`, and takes the smaller one. `DefaultFillAreaScale` divides the other
 way, `originalWidth / realWidth`, and takes the larger one. So a 16 pt icon with
-`fillArea(24.dp, 20.dp)` at 2x gets the factor max(32/48, 32/40) = 0.8 and is drawn 13 pt across,
-smaller than the area it should fill. Jewel's `Icon` draws exactly that.
+`fillArea(24.dp, 20.dp)` at 2x gets the factor max(32/48, 32/40) = 0.8 and Jewel draws the image
+26 px square, smaller than the 48 x 40 px area it should fill. A 16 x 8 pt image gets 0.67 instead
+of 2.5, and Jewel draws it 21 x 11 px. An area smaller than the icon enlarges it instead: for the
+16 x 16 pt icon, `toFactor` of `fillArea(8.dp, 4.dp)` is 4 instead of 0.5 (computed, not drawn).
 
 **What should happen.** A fill area should scale the icon by the larger of `realWidth / originalWidth`
 and `realHeight / originalHeight`, so that it covers the area: 1.5 in this example.
 
 **How we found it.** While we ported the layout modifiers, we saw the inverted division in
-`DefaultScale.kt`. The icons fixture's `light_layout_fill` cell then showed Jewel drawing the icon
-about 22 px across in a 48 x 40 px area.
+`DefaultScale.kt`. The icons fixture's `light_layout_fill` cell then showed Jewel drawing the
+gear's ink about 22 px across (its image is 26 px) in a 48 x 40 px area.
 
-**Minimal repro.** Draw `expui/general/settings.svg` with `Icon(...) { image(path, loader,
-IconModifier.scale(fillArea(24.dp, 20.dp))) }`: the icon is drawn smaller than with no modifier.
+**Minimal repro.** Run `IconLayoutFindingsTest.fillAreaShrinksTheIcon` in `jewel-oracle/src/findings/`.
+It writes `docs/jewel-findings/18-fill-area.txt`, which lists the factors that `fillArea(...).toFactor`
+returns and the size of solid square and rectangular images that Jewel's `Icon` draws with `fillArea`.
 
 **Effect on Ruwel.** Ruwel computes the fill factor the same way on purpose, so that it draws
 what the IDE and Jewel draw, and a test in `rune-intui/src/ruwel/icons/layout.rs` pins it. If
@@ -505,7 +545,7 @@ JetBrains fixes the platform, Ruwel follows.
 - **Found:** 2026-11-07, while working on #68 (part of #31)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** Jewel's `ComposeLayerPaintingContext` and `IconUtils.toCompose()`; the IntelliJ Platform's `AwtColorFilter` in `platform/icons-impl/intellij/.../rendering/Convertors.kt` at `idea/263.7307.200`
-- **Certainty:** read in source and measured in Jewel
+- **Certainty:** measured. A test tints the same pixels in Jewel and with the platform's `AwtColorFilter`.
 
 **What happens.** The platform's `ColorFilter.tint(color, blendMode)` reaches two renderers, and
 they disagree. Jewel maps the blend mode one to one onto Compose's `BlendMode`, which Skia applies
@@ -513,17 +553,22 @@ with the W3C compositing formulas. In every mode but `SrcIn`, that also blends t
 transparent pixels, so the icon's whole box takes the tint colour. The IDE's Swing renderer uses
 `AwtColorFilter` instead. It keeps each pixel's alpha and works in HSB: it takes the tint's hue,
 `Hue` also takes its saturation and brightness, and `Saturation` takes its saturation. The other
-four modes all paint the same colours there.
+four modes all paint the same colours there. On four test pixels (opaque grey, opaque white, grey at
+50 % and transparent) the two disagree in 23 of the 24 mode and pixel pairs, and Jewel colours the
+transparent pixel in five modes.
 
-**What should happen.** Both renderers should paint the same colours for the same modifier.
+**What should happen.** Both renderers should paint the same colours for the same modifier. Which
+one should change depends on what the API promises: compositing, under which colouring a
+transparent pixel is valid, or alpha-preserving recolouring. That is not defined anywhere we found.
 
 **How we found it.** In the icons fixture's paint rows, Ruwel matched Jewel exactly on solid pixels
 in every mode, and in both the tint filled each cell's box. We then read the Swing renderer to see
 whether the IDE fills the box too, and found that it uses an HSB filter instead.
 
-**Minimal repro.** Draw `expui/nodes/class.svg` with `IconModifier.tintColor(Color(0xFFDB3B4B),
-BlendMode.Hue)` in Jewel, and with the same modifier in the IDE: Jewel shows a red box around the
-icon, and the IDE shows a red icon on a clear background.
+**Minimal repro.** `Finding19TintTest` in `jewel-oracle/src/findings/`, output
+`docs/jewel-findings/19-tint.txt`. Jewel draws a four-colour strip with `tintColor(#DB3B4B, mode)`
+in each of the six modes; the Swing side runs `AwtColorFilter.fromColorAndBlendMode` (what
+`toAwtFilter` builds) over the pixels the platform's SVG loader draws for the same strip.
 
 **Effect on Ruwel.** Ruwel paints the colours Jewel paints, because Jewel is the oracle. If
 JetBrains changes either renderer so that both paint the same colours, Ruwel follows that change.
@@ -534,21 +579,25 @@ JetBrains changes either renderer so that both paint the same colours, Ruwel fol
 - **Found:** 2026-11-07, while working on #73 (part of #32)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** IntelliJ Platform, `platform/icons-impl/src/com/intellij/platform/icons/impl/rendering/layers/LayoutIconLayerRenderer.kt` at `idea/263.7307.200`, `render`, lines 49 (row) and 63 (column): each child is drawn in a context scaled by the layout's factor (`scale = base.scale`, lines 46 and 60), but the offset grows by `nestedRenderer.layout.consumedSpace(paintingContext.scaling)`, which is measured in the parent's context
-- **Certainty:** read in source and measured in Jewel
+- **Certainty:** a test has measured it in what Jewel draws.
 
-**What happens.** A row with `scale(factor(0.5))` draws its children at half their size. Each
-child then moves the next one right by the space it takes at full size. With two 16 pt icons, the
-row is 16 pt wide: the first icon is drawn 8 pt wide at 0, and the second at 16 pt, outside the
-row, where the icon's layer cuts it off. A column does the same downwards.
+**What happens.** A row with `scale(factor(0.5))` draws its children at half their size, but it
+moves each next child right by the space the previous child takes at full size. Take two 16 pt
+icons in such a row, which is 16 pt wide. Jewel draws the first icon 8 pt wide at 0, and the second
+one starts at 16 pt, which is outside the row. Jewel's `Icon` node is as large as the icon and paints into a save layer of that size, so the
+second icon is cut off and not drawn at all. A column does the same downwards. With three icons in
+a 24 pt row, the second is drawn at 16 pt and the third is cut off.
 
-**What should happen.** The offset should be measured in the child's scaled context, so that the
-second icon sits at 8 pt, right after the first.
+**What should happen.** The offset should be measured with the child's effective scale, so that the
+second icon sits at 8 pt, right after the first. Margins, absolute area scales and rounding have to
+be counted the same way.
 
 **How we found it.** We read the renderer while porting layouts. The icons fixture's
 `light_layers_scaled_row` cell then showed Jewel drawing only the first, shrunken icon.
 
-**Minimal repro.** Draw `Icon(...) { row(IconModifier.scale(factor(0.5f))) { image(settings); image(class) } }`
-with two 16 pt icons: only the first one appears.
+**Minimal repro.** `IconLayoutFindingsTest.aScaledRowOrColumnMovesItsChildrenByTheirUnscaledSize`
+in `jewel-oracle/src/findings/`, output `docs/jewel-findings/20-scaled-layout.txt`: a half-scale
+row and column of two solid 16 pt images, and a row of three.
 
 **Effect on Ruwel.** Ruwel moves the children the same way on purpose, so that it draws what the
 IDE and Jewel draw. A unit test in `rune-intui/src/ruwel/icons/layers.rs` pins this. If JetBrains
@@ -560,19 +609,25 @@ fixes the platform, Ruwel follows.
 - **Found:** 2026-11-07, while working on #74 (part of #32)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** IntelliJ Platform, `platform/icons-impl/src/com/intellij/platform/icons/impl/rendering/layers/ShapeIconLayerRenderer.kt` at `idea/263.7307.200`, `render`: the shape is placed with `layout.placement(paintingContext)` (line 31), which applies the scale modifier, but the circle's radius (line 35) and the rectangle's sides (lines 56 and 57) are measured from the shape itself at the context's scaling, and `placement.scale` is never used
-- **Certainty:** read in source; not measured on screen
+- **Certainty:** a test has measured it in what Jewel draws.
 
 **What happens.** `shape(color, rectangle(4.dp, 4.dp), IconModifier.scale(factor(2f)))` takes
 8 pt of space in its icon or row, but the rectangle is painted 4 pt square in the corner of that
-space. A circle behaves the same way.
+space. A circle of radius 2 dp with the same modifier also takes 8 pt and is painted 4 pt across.
 
 **What should happen.** Either the shape is painted at its scaled size, as an image is, or the
-scale does not change the space it takes.
+scale does not change the space it takes. Painting it scaled is more consistent with images; the
+circle's centre and the cutout would then have to scale with it.
 
 **How we found it.** We read the renderer while porting shape layers.
 
-**Minimal repro.** Draw `Icon(...) { row { shape(red, rectangle(4.dp, 4.dp), IconModifier.scale(factor(2f))); image(class) } }`:
-`class.svg` starts 8 pt in, after a 4 pt rectangle and a 4 pt gap.
+**Minimal repro.** `IconLayoutFindingsTest.aShapeScaleChangesItsSpaceButNotItsSize` in
+`jewel-oracle/src/findings/`, output `docs/jewel-findings/21-shape-scale.txt`. In
+`row { shape(red, rectangle(4.dp, 4.dp), IconModifier.scale(factor(2f))); image(blue 8 pt) }` the
+red ink is 4 x 4 px and blue starts at 8 px (4 px without the scale); a circle of radius 2 dp gives
+the same. An 8 pt image with the same
+modifier in the same row is painted 16 x 16 px. The icons fixture's `scaled_badge` scales the whole
+icon, so it does not show this.
 
 **Effect on Ruwel.** Ruwel does the same on purpose, so that it draws what the IDE and Jewel
 draw. A unit test in `rune-intui/src/ruwel/icons/layers.rs` pins this. If JetBrains changes the
@@ -584,19 +639,24 @@ platform, Ruwel follows.
 - **Found:** 2026-11-07, while working on #74 (part of #32)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** IntelliJ Platform at `idea/263.7307.200`. `platform/icons-impl/src/com/intellij/platform/icons/impl/modifiers/CutoutMarginModifier.kt`, lines 9 and 10, says that image layers support a cutout margin and clear a rectangle around the image. But `BaseImageIconLayerRenderer.render` in `platform/icons-impl/src/com/intellij/platform/icons/impl/rendering/layers/ImageIconLayerRenderer.kt` (lines 31 to 42) only draws the image and never reads `layout.cutoutMargin`. Only `ShapeIconLayerRenderer` clears anything.
-- **Certainty:** read in source; not measured on screen
+- **Certainty:** a test has measured it in what Jewel draws.
 
 **What happens.** `image(path, IconModifier.cutoutMargin(2.dp))` draws the image as if the margin
-were not there. The layers under it are not cleared.
+were not there. The layers under it are not cleared. A shape with the same modifier clears its
+ring.
 
 **What should happen.** As the modifier's documentation says, the image should first clear a
-rectangle that is `size` larger than the image on each side. Or the documentation should say that only shapes have
-a cutout.
+rectangle that is `size` larger than the image on each side, inside the icon's own layer so that it
+clears the icon's earlier layers and not the content behind the icon. Changing the documentation to
+say only shapes have a cutout would narrow the contract instead.
 
 **How we found it.** We read the renderers while porting `cutoutMargin`.
 
-**Minimal repro.** Draw `Icon(...) { image(settings); image(class, half.align(BottomRight).cutoutMargin(2.dp)) }`:
-the gear shows through around the small icon.
+**Minimal repro.** `IconLayoutFindingsTest.anImageIgnoresItsCutoutMargin` in
+`jewel-oracle/src/findings/`, output `docs/jewel-findings/22-image-cutout.txt`: a solid blue image
+under a centred red image with `cutoutMargin(2.dp)` keeps its blue ring, exactly as with no margin,
+while a red shape with the same modifier clears it. The icons fixture's cutout cells use shapes, so
+they do not show this.
 
 **Effect on Ruwel.** Ruwel ignores the cutout on images too, so that it draws what the IDE and
 Jewel draw.
@@ -607,7 +667,7 @@ Jewel draw.
 - **Found:** 2026-11-08, while working on #33 (part of #11)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** IntelliJ Platform at `idea/263.7307.200`. `FadingAnimatedIconFrameRenderer.render` in `platform/icons-impl/src/com/intellij/platform/icons/impl/rendering/layers/AnimatedIconLayerRenderer.kt` (line 113) calls `createNestedLayer(alpha = alpha)`. `ComposeLayerPaintingContext.createNestedLayer` in `platform/jewel/ui/src/main/kotlin/org/jetbrains/jewel/ui/icon/ComposeLayerPaintingContext.kt` (lines 53 to 71) passes the slot width, slot height and alpha it is given, which default to null, null and 1. `LayoutIconLayerRenderer` and `NestedIconLayerRenderer` create their nested layers without an alpha.
-- **Certainty:** read in source; not measured, because Jewel's animator reads the wall clock
+- **Certainty:** a test has measured it. The test draws the fade in Jewel at fixed points in time.
 
 **What happens.** While a frame fades in or out, its layers are drawn in a nested layer that has
 no slot, so a layer with `align` sits at the frame's corner during the fade and jumps to its
@@ -616,14 +676,20 @@ a row, column, box or nested icon in the frame creates nested layers at alpha 1,
 do not fade.
 
 **What should happen.** The fade's nested layer should keep the slot of the frame, and a nested
-layer should multiply its alpha by its parent's, so that a frame fades as a whole.
+layer should multiply its alpha by its parent's. That still fades each drawing operation on its
+own, not the frame as one image: where two opaque layers overlap at alpha 0.5, the overlap is drawn
+at about 0.75 (alpha 191 or 192 of 255: the test sets the fade time to within a millisecond, which moves the last digit), as Jewel already does for a frame's direct layers. Fading a frame as a whole needs a layer
+with group opacity.
 
 **How we found it.** While we ported animated icons, we read `AnimatedIconLayerRenderer` and
 `ComposeLayerPaintingContext` to see how a fade reaches the layers of a frame.
 
-**Minimal repro.** Draw `Icon(...) { animation { frame(fadeIn = 2000, stay = 2000, fadeOut = 0) { image(settings, IconModifier.align(IconAlign.TopRight)); row { image(class) } } } }`
-in a 32 dp box. During the first two seconds the gear sits at the left and the class icon is
-fully visible. Then the gear jumps to the right.
+**Minimal repro.** `Finding23FadeTest` in `jewel-oracle/src/findings/`, output
+`docs/jewel-findings/23-fade.txt`. The animator reads the wall clock, so the test draws each icon as
+Jewel's `Icon` does but sets the animated renderer's frame state first, to pick the fade-out at 0 ms
+(alpha 1) or at half its length (alpha 0.5). A red 8 pt square aligned `BottomRight` in a 16 pt
+frame sits at (8, 8) in the plain frame and at (0, 0) during the fade. At alpha 0.5, a red image in
+the frame is drawn at alpha 128 and the same image inside a `box` at 255.
 
 **Effect on Ruwel.** Ruwel draws fades as the platform does, so its animations match Jewel's.
 Unit tests in `rune-intui/src/ruwel/icons/layers.rs` and `rune-intui/src/ruwel/icons.rs` cover
@@ -635,7 +701,7 @@ both effects.
 - **Found:** 2026-11-08, while working on #56 (part of #11)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** IntelliJ Platform at `idea/263.7307.200`. `pushRootElement` in `platform/util/ui/src/com/intellij/ui/svg/JSvgDocumentFactory.kt` reads the root's attributes with `attributeMutator = null`, so the colour patcher sees only the root's descendants. Jewel's `DefaultSvgPatcher.patch` in `platform/jewel/ui/src/main/kotlin/org/jetbrains/jewel/ui/icon/ComposeImageResourceProvider.kt` starts at `document.documentElement`, the root.
-- **Certainty:** measured. We drew the cells through the platform's own SVG loader with the oracle's `renderJsvg` task, and `rune-intui/tests/jsvg_patched.rs` checks the result.
+- **Certainty:** measured. A test draws the same SVG with a live Jewel `Icon` and with the platform's own Swing patcher and SVG loader.
 
 **What happens.** A patch that changes an attribute of the root `<svg>` element works in Jewel and
 does nothing in the IDE's Swing side. Most new-UI icons set `fill="none"` on the root, so
@@ -651,10 +717,16 @@ to keep an older contract, so it may be Jewel that should change.
 saw that it skips the root. To confirm it, we drew `settings.svg` with a plain `remove("fill")`
 through that loader. Both the light and the dark file came out empty.
 
-**Minimal repro.** Run `./gradlew renderJsvg` in `jewel-oracle`. The file
-`out/jsvg/light_remove_only_2x.png` is empty, while a Jewel `Icon` with the same patch draws a
-black gear.
+**Minimal repro.** `SvgPatcherFindingsTest.theSwingSideDoesNotPatchTheRootSvgElementAndJewelDoes`
+in `jewel-oracle/src/findings/`, output `docs/jewel-findings/24-root-patching.txt`. An SVG whose
+root has `fill="#00FF00"` and whose one rect inherits it: with `remove("fill")` Jewel draws the rect
+black and Swing green, and with `replace("fill", "#FF0000")` Jewel red and Swing green. Swing here
+is the platform's `ProxySvgPatcher` and `loadSvg`, not a copy.
 
 **Effect on Ruwel.** Ruwel follows Jewel, the parity oracle, and patches the root. The five patched
 cells of the icons fixture do not depend on the root, so Ruwel matches the Swing side on all of
-them. `jsvg_patched.rs` asserts the `remove_only` difference, so a change on either side shows up.
+them. `rune-intui/tests/jsvg_patched.rs` compares Ruwel with saved output of the oracle's
+`renderJsvg` task, which uses the platform's loader with a local copy of the patcher, so it shows a
+change in Ruwel but not one in Jewel or in the platform; the reproduction above does. Before either
+renderer changes, the root's place in the contract has to be decided: keeping the older Swing
+contract would mean changing Jewel.

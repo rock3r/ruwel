@@ -1,0 +1,13 @@
+# Finding: icon shapes, an image ignores its cutout margin
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.42.0-263.7307.200, IntelliJ Platform 263.7307.200, Compose 1.12.1.
+
+A solid blue 16 x 16 dp image, then a red 8 x 8 dp layer centred on it with IconModifier.cutoutMargin(2.dp).
+With the cutout, the 2 px ring around the red square is cleared to transparent; without it, it stays blue.
+The pixel at (3, 8) is in that ring, 1 px left of the red square (x 4..12).
+  image layer with cutoutMargin(2.dp):  red x 4..12, y 4..12 (8 x 8 px), ring pixel (3, 8) = #FF0000FF
+  shape layer with cutoutMargin(2.dp) (control): red x 4..12, y 4..12 (8 x 8 px), ring pixel (3, 8) = #00000000
+  image layer without a cutout margin:  red x 4..12, y 4..12 (8 x 8 px), ring pixel (3, 8) = #FF0000FF
+
+Result: the shape clears its cutout ring and the image does not; the image draws exactly as with no
+cutout margin. Reproduced.

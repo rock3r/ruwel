@@ -17,8 +17,9 @@ kotlin { jvmToolchain(25) }
 // Jewel's new-API icon renderer is compiled against coroutines 1.11 (IntelliJ's fork, through
 // icons-api), while Compose brings kotlinx-coroutines 1.9. Both land on the classpath, the 1.9
 // classes win, and disposing an icon throws NoSuchMethodError (Job.cancel$default). Align
-// kotlinx-coroutines with 1.11.
-configurations.all {
+// kotlinx-coroutines with 1.11. The "unaligned" source set below keeps the unaligned classpath on
+// purpose, to reproduce that crash (docs/JEWEL_FINDINGS.md).
+configurations.matching { !it.name.startsWith("unaligned") }.configureEach {
     resolutionStrategy.eachDependency {
         if (requested.group == "org.jetbrains.kotlinx" && requested.name.startsWith("kotlinx-coroutines-")) useVersion("1.11.0")
     }
@@ -133,6 +134,54 @@ val jsvg: SourceSet by sourceSets.creating {
     runtimeClasspath += sourceSets["main"].runtimeClasspath
 }
 dependencies { "jsvgImplementation"("com.jetbrains.intellij.platform:util-ui:263.7307.200") }
+
+// Reproductions of the entries in docs/JEWEL_FINDINGS.md (#147): headless tests, one class per
+// finding, that pass while the finding holds and fail once Jewel or the platform changes. Each
+// writes its decisive output to docs/jewel-findings/<number>-<name>.txt. A source set of its own,
+// so the IntelliJ Platform's Swing side (icons-impl-intellij, util-ui) and its theme files
+// (resources) never reach the oracle's classpath.
+// Usage: ./gradlew findingsTest
+val findings: SourceSet by sourceSets.creating {
+    compileClasspath += sourceSets["main"].output + sourceSets["main"].compileClasspath
+    runtimeClasspath += sourceSets["main"].output + sourceSets["main"].runtimeClasspath
+}
+dependencies {
+    "findingsImplementation"(kotlin("test-junit5"))
+    "findingsRuntimeOnly"("org.junit.platform:junit-platform-launcher")
+    "findingsImplementation"("com.jetbrains.intellij.platform:util-ui:263.7307.200")
+    // The Swing frontend of the new icon API (ProxySvgAttributePatcher, AwtColorFilter). Its own
+    // dependencies are already on the classpath through Jewel.
+    "findingsImplementation"("com.jetbrains.intellij.platform:icons-impl-intellij:263.7307.200") { isTransitive = false }
+    // The IDE's theme files (themes/expUI/*.theme.json).
+    "findingsImplementation"("com.jetbrains.intellij.platform:resources:263.7307.200") { isTransitive = false }
+}
+
+// The reproduction of "two coroutines libraries on the classpath": a probe on the classpath a
+// standalone Jewel app gets without the alignment above: the oracle's own dependencies, resolved by
+// a configuration the alignment skips. ./gradlew findingsTest runs it first. (It extends
+// `implementation` rather than repeating the Jewel coordinate, which setup.sh reads from this file.)
+val unaligned: SourceSet by sourceSets.creating
+configurations["unalignedImplementation"].extendsFrom(configurations["implementation"])
+tasks.register<JavaExec>("findingsCoroutines") {
+    classpath = unaligned.runtimeClasspath
+    mainClass.set("findings.unaligned.CoroutinesProbeKt")
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
+    systemProperty("java.awt.headless", "true")
+    systemProperty("apple.awt.UIElement", "true")
+    args(rootDir.parentFile.resolve("docs/jewel-findings").path)
+}
+
+tasks.register<Test>("findingsTest") {
+    dependsOn("findingsCoroutines")
+    testClassesDirs = findings.output.classesDirs
+    classpath = findings.runtimeClasspath
+    useJUnitPlatform()
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
+    systemProperty("java.awt.headless", "true")
+    systemProperty("apple.awt.UIElement", "true")
+    systemProperty("findings.out", rootDir.parentFile.resolve("docs/jewel-findings").path)
+    outputs.upToDateWhen { false }
+}
 
 tasks.register<JavaExec>("renderJsvg") {
     classpath = jsvg.runtimeClasspath

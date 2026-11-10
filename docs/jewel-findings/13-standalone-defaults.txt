@@ -1,0 +1,52 @@
+# Finding: Int UI standalone defaults that differ from the IDE theme
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.42.0-263.7307.200, IntelliJ Platform 263.7307.200, Compose 1.12.1.
+
+IDE: themes/expUI/expUI_light.theme.json (parent IntelliJ, which has no theme file) and expUI_dark.theme.json
+(parent Darcula, themes/darcula.theme.json), from com.jetbrains.intellij.platform:resources:263.7307.200.
+Each IDE value is the key's raw value (and the file that sets it), the named colour resolved, and what the
+IDE code that reads the key returns with it installed in UIManager.
+
+light globalColors.text.warning
+  IDE:   Label.warningForeground = Yellow1 (Light); JBUI.CurrentTheme.Label.warningForeground() -> #A46704
+  Jewel: #000000
+light globalColors.outlines.focusedError
+  IDE:   Component.errorFocusColor = Red4 (Light); JBUI.CurrentTheme.Focus.errorColor(true) -> #DB3B4B
+  Jewel: #DB3B4B
+light globalColors.outlines.error
+  IDE:   Component.inactiveErrorFocusColor = Red9 (Light); JBUI.CurrentTheme.Focus.errorColor(false) -> #FAD4D8
+  Jewel: #FAD4D8
+light button.outlined.colors.borderFocused
+  IDE:   Button.focusedBorderColor = Gray14 (Light); JBUI.CurrentTheme.Button.focusBorderColor(false) -> #FFFFFF
+  Jewel: #3574F0
+light checkbox.metrics.iconContentGap
+  IDE:   CheckBox.textIconGap = 4 (Light); UIManager.getInt (DarculaCheckBoxUI.textIconGap reads this key) -> 4
+  Jewel: 5.0 dp
+dark globalColors.text.warning
+  IDE:   Label.warningForeground = Yellow5 (Dark); JBUI.CurrentTheme.Label.warningForeground() -> #BA9752
+  Jewel: #DFE1E5
+dark globalColors.outlines.focusedError
+  IDE:   Component.errorFocusColor = Red5 (Dark); JBUI.CurrentTheme.Focus.errorColor(true) -> #9C4E4E
+  Jewel: #7A4343
+dark globalColors.outlines.error
+  IDE:   Component.inactiveErrorFocusColor = Red3 (Dark); JBUI.CurrentTheme.Focus.errorColor(false) -> #5E3838
+  Jewel: #472B2B
+dark button.outlined.colors.borderFocused
+  IDE:   Button.focusedBorderColor = Gray2 (Dark); JBUI.CurrentTheme.Button.focusBorderColor(false) -> #2B2D30
+  Jewel: #2B2D30
+dark checkbox.metrics.iconContentGap
+  IDE:   CheckBox.textIconGap = 4 (Dark); UIManager.getInt (DarculaCheckBoxUI.textIconGap reads this key) -> 4
+  Jewel: 5.0 dp
+
+Rows where the IDE getter and Jewel disagree: 7
+  light globalColors.text.warning
+  light button.outlined.colors.borderFocused
+  light checkbox.metrics.iconContentGap
+  dark globalColors.text.warning
+  dark globalColors.outlines.focusedError
+  dark globalColors.outlines.error
+  dark checkbox.metrics.iconContentGap
+
+Result: the six values the finding lists differ as it says (the gap in both themes), and the other rows
+agree. Reproduced for the tokens. A difference here is a difference in what the IDE component that calls
+this getter is given; this run does not paint the IDE components, so it does not show how each one draws it.

@@ -204,8 +204,8 @@ impl ButtonColors {
             border: p.gray(9), border_disabled: p.gray(11), border_focused: p.blue(4), border_pressed: p.gray(7), border_hovered: p.gray(8),
         }
     }
-    /// `ButtonColors.Outlined.dark()`. Jewel leaves the hovered background unspecified here (see
-    /// docs/JEWEL_FINDINGS.md), so a hovered dark outlined button draws no fill.
+    /// `ButtonColors.Outlined.dark()`. Jewel leaves the hovered background unspecified here, which
+    /// Compose draws as transparent, so a hovered dark outlined button draws no fill.
     pub fn outlined_dark(p: &Palette) -> ButtonColors {
         let (background, content) = (Some(Color::TRANSPARENT), p.gray(12));
         ButtonColors {
