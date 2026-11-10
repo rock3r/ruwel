@@ -1,11 +1,11 @@
+diff --git a/crates/rune/src/runtime/anchor.rs b/crates/rune/src/runtime/anchor.rs
+index b478085b3675f71c2ae49579e4c369fe64596bc8..de8dba2e8ac5b24f692c6bfac39922bd9e70efa9 100644
 --- a/crates/rune/src/runtime/anchor.rs
 +++ b/crates/rune/src/runtime/anchor.rs
-@@ -68,6 +68,27 @@
-         return None;
-     }
+@@ -74,6 +74,27 @@ fn fit_bound(a: &Anchor, t: [f32; 4], len: f32, vp: (f32, f32)) -> Option<f32> {
      Some((own.max(other) - 0.5).floor().max(0.0))
-+}
-+
+ }
+ 
 +/// `(x, y)`, node `i`'s offset in its parent, with each axis its parent centres it on rounded to
 +/// whole device pixels at `scale`, half up, as Compose's `Alignment.Center` and
 +/// `Arrangement.Center` round a centring offset. A flex row or column centres a child across
@@ -25,15 +25,15 @@
 +    let row = matches!(parent.flex_direction(), taffy::FlexDirection::Row | taffy::FlexDirection::RowReverse);
 +    let (centre_x, centre_y) = if row { (along, across) } else { (across, along) };
 +    (if centre_x { round(x) } else { x }, if centre_y { round(y) } else { y })
- }
- 
++}
++
  impl<S: 'static> Measurement<'_, S> {
-@@ -85,7 +106,8 @@
-             };
-             nodes[i].id = id;
-             self.node_index.insert(id, i);
--            let l = taffy.box_layout(nodes[i].taffy);
-+            let mut l = taffy.box_layout(nodes[i].taffy);
+     /// Places every node from `taffy`'s layout: ids, local and window rects, insets, and
+     /// anchored overlays beside their anchors.
+@@ -97,6 +118,7 @@ impl<S: 'static> Measurement<'_, S> {
+             if nodes[i].flow == Flow::Rtl {
+                 l.inset.swap(0, 2);
+             }
 +            (l.x, l.y) = centred_on_pixels(taffy, nodes, i, (l.x, l.y), self.env.scale);
              nodes[i].local = MRect::new(l.x, l.y, l.w, l.h);
              let (px, py) = nodes[i].parent.map_or((0.0, 0.0), |p| (nodes[p].target[0], nodes[p].target[1]));

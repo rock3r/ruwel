@@ -57,7 +57,7 @@ fn link_impl<S: HasIx>(s: &S, t: &Theme, scale: f32, key: &'static str, label: &
     // drawn only for keyboard focus.
     let mut r = row().key(key).role("button").label(label).focusable(enabled).disabled(!enabled)
         .radius(m.focus_halo_corner_size).focus_ring(t.global_metrics.outline_width, 0.0, t.global_colors.outlines.focused)
-        .center_y().gap(m.text_icon_gap).child(text(label).font(font).color(color));
+        .center_y().gap(m.text_icon_gap).child(text(label).font(font).rounded_lines().color(color));
     // The underline runs under the text only: it is pinned in the row, short of the icon by the
     // icon and the gap, and as far down as the text sits once the row centres it beside the icon.
     // Rune rounds that centring to device pixels, as Compose does (rune-pixel-centring.patch), and

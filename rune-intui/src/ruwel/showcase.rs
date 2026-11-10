@@ -75,7 +75,7 @@ fn all_state(checks: &[bool; 3]) -> ToggleableState {
 
 fn times(what: &str, n: u32) -> String { format!("{what} {n} {}", if n == 1 { "time" } else { "times" }) }
 
-fn caption(t: &Theme, s: String) -> El { text(s).font(t.body()).color(t.global_colors.text.info) }
+fn caption(t: &Theme, s: String) -> El { text(s).font(t.body()).rounded_lines().color(t.global_colors.text.info) }
 
 fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
     let body = col().gap(12.0);
@@ -202,7 +202,7 @@ fn nav_row(&NavRow { t, i, selected, hovered }: &NavRow) -> El {
     let bg = if selected { Some(if t.is_dark { p.blue(2) } else { p.blue(11) }) }
         else if hovered { Some(if t.is_dark { p.gray(3) } else { p.gray(12) }) } else { None };
     let mut r = row().key(key).role("tab").label(SECTIONS[i]).checked(selected).h(28.0).px(10.0).radius(4.0).center_y()
-        .child(text(SECTIONS[i]).font(t.body()).color(t.content_color))
+        .child(text(SECTIONS[i]).font(t.body()).rounded_lines().color(t.content_color))
         .on_hover_change(move |s: &mut App, inside, tx| {
             tx.instant();
             if inside { s.ix.hovered = Some(key) } else if s.ix.hovered == Some(key) { s.ix.hovered = None }
@@ -245,7 +245,7 @@ fn title_bar(s: &App, t: &Theme, scale: f32) -> El {
     let dropdown = interactive::<App>(row().key("tb_view").role("button").label("Components").focusable(true).no_focus_ring()
         .h(d.metrics.min_size.height).pl(d.metrics.content_padding.start).radius(d.metrics.corner_size).gap(4.0).center_y()
         .child(icon(s, "expui/toolwindows/palette.svg", dark_icons, 20.0, scale))
-        .child(text("Components").font(t.body()).color(d.colors.content))
+        .child(text("Components").font(t.body()).rounded_lines().color(d.colors.content))
         .child(row().size(d.metrics.arrow_min_size.width, d.metrics.arrow_min_size.height).center()
             .child(icon(s, d.icons.chevron_down.new_ui_path, dark_icons, 16.0, scale))), "tb_view", true);
     let dropdown = if drop_f.pressed { dropdown.fill(d.colors.background_pressed) }
@@ -266,7 +266,7 @@ fn title_bar(s: &App, t: &Theme, scale: f32) -> El {
     ruwel_title_bar(t, s.ix.window_active, Some(project_color(s.mode)), |_| row().w_full().h_full().center_y().pl(LEFT_INSET).pr(5.0)
         // The centred title sits behind the controls and takes no input.
         .child(row().absolute(0.0, 0.0).w_full().h(h).center().inert()
-            .child(text("Ruwel showcase").font(t.body()).color(scope.content)))
+            .child(text("Ruwel showcase").font(t.body()).rounded_lines().color(scope.content)))
         .child(dropdown)
         .child(el().grow(1.0))
         .child(row().size(h, h).center().child(theme)))
@@ -283,7 +283,7 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     let nav = col().key("nav").w(180.0).h_full().fill(panel).scroll(rune::ScrollSpec { stick_bottom: false })
         .child(col().w_full().padding(8.0).gap(2.0).children((0..SECTIONS.len()).map(|i| nav_item(s, t, i))));
     let content = col().grow(1.0).h_full().padding(24.0).gap(24.0).fill(panel)
-        .child(text(SECTIONS[s.section]).font(H1).color(t.content_color))
+        .child(text(SECTIONS[s.section]).font(H1).rounded_lines().color(t.content_color))
         .child(demo(s, cx, t, cx.env().scale));
     // Compose keeps focus when a press lands on nothing focusable; the root opts in (see the fixture).
     let root = col().w_full().h_full().fill(panel).on_press(|_: &mut App| {}).preserve_focus_on_press(true);

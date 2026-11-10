@@ -4,7 +4,9 @@
 # centring rounded to device pixels as in Compose (rune-pixel-centring.patch, #139).
 set -eu
 H=$(cd "$(dirname "$0")" && pwd)
-REV=781e2b6
+REV=ba5e7c80
+# The patches applied on top of REV, in order: each is <name>.patch in the repository root.
+PATCHES="rune-on_focus_change rune-pixel-centring"
 if [ ! -d "$H/vendor/rune/.git" ]; then
   git clone https://github.com/anomalyco/rune.git "$H/vendor/rune"
 fi
@@ -65,12 +67,31 @@ if [ ! -s "$JEWEL_UI_SOURCES" ] || [ "$(cat "$JEWEL_DIR/ui-sources.version" 2>/d
 fi
 cd "$H/vendor/rune"
 git fetch -q origin
-git checkout -q "$REV"
-for patch in rune-on_focus_change rune-pixel-centring; do
+# Copies of the patches applied to this checkout, in order, so a later run can take them off before it
+# moves to another REV (tools/bump_rune.py moves REV; docs/RUNE_PATCHES.md).
+APPLIED="$H/vendor/rune/.git/ruwel-patches"
+if [ "$(git rev-parse HEAD)" != "$(git rev-parse "$REV^{commit}")" ]; then
+  if [ -d "$APPLIED" ]; then
+    for p in $(ls -r "$APPLIED"); do git apply -R "$APPLIED/$p"; done
+    rm -rf "$APPLIED"
+  elif [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+    echo "vendor/rune has changes from an earlier setup.sh, which cannot take them off. Delete vendor/rune and run ./setup.sh again." >&2
+    exit 1
+  fi
+  git checkout -q "$REV"
+fi
+mkdir -p "$APPLIED"
+i=0
+for patch in $PATCHES; do
+  i=$((i + 1))
   if git apply --check "$H/$patch.patch" 2>/dev/null; then
     git apply "$H/$patch.patch"
     echo "Rune $REV: applied $patch.patch."
+  elif git apply -R --check "$H/$patch.patch" 2>/dev/null; then
+    echo "Rune $REV: $patch.patch is already applied."
   else
-    echo "Rune $REV: $patch.patch is already applied (or no longer applies)."
+    echo "Rune $REV: $patch.patch does not apply. Delete vendor/rune and run ./setup.sh again; if it still fails, the patch needs porting (docs/RUNE_PATCHES.md)." >&2
+    exit 1
   fi
+  cp "$H/$patch.patch" "$APPLIED/$i-$patch.patch"
 done

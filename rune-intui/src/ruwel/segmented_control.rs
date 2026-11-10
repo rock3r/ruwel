@@ -28,7 +28,7 @@ pub fn segmented_control<S: HasIx>(s: &S, t: &Theme, key: &'static str, buttons:
         let content = row().min_h(bm.min_size.height.unwrap_or(0.0))
             .pl(bm.segmented_button_padding.start).pr(bm.segmented_button_padding.end)
             .pt(bm.segmented_button_padding.top).pb(bm.segmented_button_padding.bottom).center()
-            .child(text(label).font(t.body()).color(bc.content_for(bs)));
+            .child(text(label).font(t.body()).rounded_lines().color(bc.content_for(bs)));
         let content = match bm.min_size.width { Some(w) => content.min_w(w), None => content };
         // Jewel's buttons are selectable with the radio button role, and cannot take focus. They have
         // no test tag in Jewel, so the button has no key here: `button_key` names it for hover and

@@ -98,7 +98,10 @@ and dark themes use the `_dark` sibling. A missing `_dark` file is an error, as 
 ./run_parity.sh     # render both sides, compare, exit 1 on any failed check
 ```
 
-`./run_parity.sh --skip-jewel` reuses the Jewel outputs from the last full run. It prints which run
+`./run_parity.sh --headless` compares Rune with the headless oracle only, without the on-screen
+capture. It is not the gate: `tools/bump_rune.py` uses it to compare runs before and after a Rune
+update. It leaves headless frames in `out/jewel_screen`, which a later `--skip-jewel` run refuses to
+reuse as goldens. `./run_parity.sh --skip-jewel` reuses the Jewel outputs from the last full run. It prints which run
 made them and stops if the oracle sources or scenarios changed since then (see
 [docs/PROVENANCE.md](docs/PROVENANCE.md)). While the goldens are
 captured, small always-on-top windows open for a few seconds. They do not take the focus: the app
@@ -197,6 +200,7 @@ capture_goldens.sh           captures on-screen Jewel goldens twice; fails unles
 run_parity.sh                runs everything and compares
 tools/ring_ideal.py          scores focus-ring corners against the ring's exact geometry
 tools/provenance.py          checks the provenance of reused Jewel outputs; writes the Rune side's record
+tools/bump_rune.py           moves the vendored Rune to its latest commit and opens the update PR (docs/RUNE_PATCHES.md)
 tools/hot_reload.py          restarts rune-dev for hot.sh after an edit that cannot patch in place
 tools/hot_smoke.py           end-to-end check of hot.sh: a patch keeps state, an impl edit restarts
 rune-on_focus_change.patch   prototype of El::on_focus_change, the Rune API this port needs

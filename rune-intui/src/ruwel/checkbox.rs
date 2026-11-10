@@ -12,7 +12,7 @@ use super::{ComponentState, HasIx, Icons, Theme, interactive};
 use rune::{Color, El, row, text};
 
 fn label_el(t: &Theme, label: &'static str, color: Color) -> El {
-    text(label).font(t.body()).color(color)
+    text(label).font(t.body()).rounded_lines().color(color)
 }
 
 /// The state suffix Jewel's `Stateful` painter hint adds to an icon's file name: `Disabled` when

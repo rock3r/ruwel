@@ -95,6 +95,13 @@ class CheckTest(unittest.TestCase):
         self.assertIn("fixtures: buttons", out)
         self.assertIn("unchanged since that run", out)
 
+    def test_skip_jewel_refuses_headless_frames_in_place_of_the_goldens(self):
+        # What ./run_parity.sh --headless leaves: out/jewel_screen is a copy of out/jewel, record included.
+        shutil.copy(self.repo.root / "out/jewel/provenance.json", self.repo.root / "out/jewel_screen/provenance.json")
+        code, out = self.repo.skip_jewel()
+        self.assertNotEqual(0, code, out)
+        self.assertIn("holds headless outputs, not on_screen ones", out)
+
     def test_an_edited_oracle_source_fails(self):
         self.repo.write("jewel-oracle/src/main/kotlin/fixtures/ButtonsFixture.kt", "object ButtonsFixture { }\n")
         code, out = self.repo.check()
@@ -282,15 +289,19 @@ if __name__ == "__main__":
 class PatchTest(unittest.TestCase):
     """The Rune record names each patch setup.sh applies and whether it is applied."""
 
-    def test_setup_applies_every_recorded_patch(self):
-        setup = (pathlib.Path(__file__).resolve().parent.parent / "setup.sh").read_text()
-        for name in provenance.PATCHES:
-            self.assertIn(name.removesuffix(".patch"), setup, name)
-            self.assertTrue((pathlib.Path(__file__).resolve().parent.parent / name).is_file(), name)
+    ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+    def test_the_patches_are_setup_shs_in_order(self):
+        names = provenance.patches(self.ROOT)
+        self.assertEqual(names[0], provenance.PATCH)
+        for name in names:
+            self.assertTrue((self.ROOT / name).is_file(), name)
 
     def test_a_patch_is_unknown_without_a_rune_checkout(self):
         with tempfile.TemporaryDirectory() as d:
             root = pathlib.Path(d)
-            for name in provenance.PATCHES:
+            (root / "setup.sh").write_text('REV=abc\nPATCHES="one two"\n')
+            self.assertEqual(provenance.patches(root), ["one.patch", "two.patch"])
+            for name in provenance.patches(root):
                 (root / name).write_text("")
                 self.assertIsNone(provenance.patch_applied(root, name))

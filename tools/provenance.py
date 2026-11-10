@@ -18,6 +18,7 @@ import argparse
 import datetime
 import hashlib
 import json
+import re
 import pathlib
 import platform
 import shutil
@@ -37,8 +38,12 @@ ORACLE_INPUTS = [
 ]
 
 PATCH = "rune-on_focus_change.patch"
-# Every patch setup.sh applies to vendor/rune, in order. PATCH stays the record's `patch` field.
-PATCHES = [PATCH, "rune-pixel-centring.patch"]
+
+
+def patches(root):
+    """The patch files setup.sh applies to vendor/rune, in order, from its PATCHES line."""
+    m = re.search(r'^PATCHES="([^"]*)"', (root / "setup.sh").read_text(), re.M)
+    return [f"{name}.patch" for name in m.group(1).split()] if m else []
 
 
 def sha256(path):
@@ -100,8 +105,10 @@ def diff(stored, fresh):
     return out
 
 
-def check(path, root=ROOT, out=sys.stdout):
-    """Prints the provenance of a set of Jewel outputs. Returns 0 if they are still current, else 1."""
+def check(path, root=ROOT, out=sys.stdout, kind=None):
+    """Prints the provenance of a set of Jewel outputs. Returns 0 if they are still current, else 1.
+    With `kind`, the record must also be of that kind: on-screen goldens must not be headless frames
+    that `./run_parity.sh --headless` copied in their place."""
     path = pathlib.Path(path)
     if not path.exists():
         print(f"{path}: no provenance record. These Jewel outputs were made before provenance was"
@@ -109,6 +116,11 @@ def check(path, root=ROOT, out=sys.stdout):
               "Run ./run_parity.sh without --skip-jewel to make them again.", file=out)
         return 1
     rec = json.loads(path.read_text())
+    if kind is not None and rec.get("kind") != kind:
+        print(f"ERROR: {path.parent} holds {rec.get('kind')} outputs, not {kind} ones: a headless run"
+              f" (./run_parity.sh --headless) copied the headless frames there.\n"
+              "Run ./run_parity.sh without --skip-jewel to capture the goldens again.", file=out)
+        return 1
     print(f"Reusing {path.parent} ({path.name}):", file=out)
     for line in describe(rec):
         print(f"  {line}", file=out)
@@ -215,9 +227,9 @@ def rune_record(root=ROOT, binary=None, scale=2.0):
         "side": "rune",
         "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "git": {"commit": git(root, "rev-parse", "HEAD"),
-                "dirty": bool(git(root, "status", "--porcelain", "--", "rune-intui", "scenarios", *PATCHES))},
+                "dirty": bool(git(root, "status", "--porcelain", "--", "rune-intui", "scenarios", *patches(root)))},
         "rune": {"revision": git(rune, "rev-parse", "HEAD"), "patch": PATCH, "patch_applied": patch_applied(root),
-                 "patches": {name: patch_applied(root, name) for name in PATCHES}},
+                 "patches": {name: patch_applied(root, name) for name in patches(root)}},
         "rustc": rustc,
         "os": os_info(),
         "gpu": gpu_info(binary),
@@ -235,6 +247,7 @@ def main(argv=None):
     c = sub.add_parser("check")
     c.add_argument("provenance")
     c.add_argument("--root", default=ROOT, type=pathlib.Path)
+    c.add_argument("--kind", help="the kind the record must have, such as on_screen")
     r = sub.add_parser("rune")
     r.add_argument("--out", required=True, type=pathlib.Path)
     r.add_argument("--bin")
@@ -249,7 +262,7 @@ def main(argv=None):
         print(combined(inputs))
         return 0
     if a.cmd == "check":
-        return check(a.provenance, a.root)
+        return check(a.provenance, a.root, kind=a.kind)
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(json.dumps(rune_record(a.root, a.bin, a.scale), indent=2) + "\n")
     return 0

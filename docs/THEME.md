@@ -140,8 +140,9 @@ leading of a line box (anomalyco/rune#107). It is recorded under `shims` in
 - `LINE_TRIM_SHIM` (1.5 pt): Compose trims the leading above the first line and below the last
   line. So one line of Inter 13 sp with a 17 sp line height takes its ascent and descent, 15.73 dp,
   rounded to whole device pixels: 16 dp at 1x and 15.5 dp at 2x. `TextStyle::to_rune()` gives Rune
-  a line box 1.5 pt smaller than the theme's line height. Rune rounds a line box up to whole device
-  pixels, so a 15.5 pt box comes out at Compose's height at every common scale.
+  a line box 1.5 pt smaller than the theme's line height. Every Ruwel text asks Rune to round its
+  line box up to whole device pixels (`El::rounded_lines`), so a 15.5 pt box comes out at
+  Compose's height at every common scale.
 
 With the line box right, Compose and Rune place the baseline at the same height, so no constant
 moves the text. An earlier `BASELINE_SHIM` of 0.5 pt only made up for a line box 0.5 pt too tall

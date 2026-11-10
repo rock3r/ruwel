@@ -680,7 +680,7 @@
       "constant": "LINE_TRIM_SHIM",
       "file": "rune-intui/src/ruwel/theme/global.rs",
       "value": 1.5,
-      "reason": "Compose trims the leading of a single line (LineHeightStyle Trim.Both), so Inter 13 sp with a 17 sp line height takes its ascent and descent, 15.73 dp, rounded to device pixels (15.5 dp at 2x); Rune cannot trim a line box and rounds one up to device pixels, so Ruwel gives Rune a line box 1.5 pt smaller, which rounds as Compose does at every common scale.",
+      "reason": "Compose trims the leading of a single line (LineHeightStyle Trim.Both), so Inter 13 sp with a 17 sp line height takes its ascent and descent, 15.73 dp, rounded to device pixels (15.5 dp at 2x); Rune cannot trim a line box, and rounds one up to device pixels when the text asks (El::rounded_lines, as every Ruwel text does), so Ruwel gives Rune a line box 1.5 pt smaller, which rounds as Compose does at every common scale.",
       "owner": "anomalyco/rune#107"
     }
   ]

@@ -101,7 +101,7 @@ fn title_bar(s: &App, cx: &Cx<App>) -> El {
     let native_controls = cfg!(target_os = "macos");
     let left = if native_controls { 80.0 } else { 8.0 };
     let max = if maximized(s, cx) { Control::Restore } else { Control::Maximize };
-    let title = text("Ruwel chrome spike").font(Theme::dark().body()).color(if s.active { b.content } else { b.inactive });
+    let title = text("Ruwel chrome spike").font(Theme::dark().body()).rounded_lines().color(if s.active { b.content } else { b.inactive });
     // Jewel's TitleBarOnLinux lays the controls out at the end: minimise, maximise, close.
     let controls = (!native_controls).then(|| row()
         .child(control(s, Control::Minimize))
@@ -143,10 +143,10 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
     let b = bar();
     let maximized = maximized(s, cx);
     let body = col().grow(1.0).w_full().padding(24.0).gap(8.0).fill(t.global_colors.panel_background)
-        .child(text("Drag the bar. Double-click it. Right-click it for the window menu.").font(t.body()).color(t.global_colors.text.normal))
+        .child(text("Drag the bar. Double-click it. Right-click it for the window menu.").font(t.body()).rounded_lines().color(t.global_colors.text.normal))
         .child(text(if cfg!(feature = "window-chrome-patch") { "Built with rune-window-chrome.patch." }
             else { "Built against unpatched Rune: minimise, maximise, resize and the menu do nothing." })
-            .font(t.body()).color(t.global_colors.text.info));
+            .font(t.body()).rounded_lines().color(t.global_colors.text.info));
     // Jewel's DecoratedWindow on Linux: a 1 dp border in the window's active or inactive colour,
     // dropped while maximised.
     let border = if maximized || cfg!(target_os = "macos") { 0.0 } else { 1.0 };

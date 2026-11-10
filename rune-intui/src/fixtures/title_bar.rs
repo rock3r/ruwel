@@ -24,7 +24,7 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
     let bar = title_bar(t, s.ix.window_active, Some(project_color()), |tb| {
         row().w_full().h_full().center()
             .child(row().key("tb_title").label("Ruwel")
-                .child(text("Ruwel").font(t.body()).color(tb.content)))
+                .child(text("Ruwel").font(t.body()).rounded_lines().color(tb.content)))
     });
     let root = col().w_full().h_full().fill(t.global_colors.panel_background);
     track_window_activation::<State>(root).child(bar)

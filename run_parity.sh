@@ -1,6 +1,6 @@
 #!/bin/sh
 # Regenerates both sides and compares them; exits non-zero on any failed check.
-# Usage: ./run_parity.sh [--skip-jewel] [--focus-tests] [--interfere] [--yes]
+# Usage: ./run_parity.sh [--skip-jewel] [--focus-tests] [--interfere] [--yes] [--headless]
 # --skip-jewel reuses out/jewel (oracle run and styling dump) and out/jewel_screen. It prints their
 # provenance and fails if the oracle sources or scenarios changed since the runs that made them
 # (tools/provenance.py check).
@@ -15,19 +15,29 @@
 # windows of a separate app (jewel-oracle ring/Intruder.kt) to the front, at random times and around
 # every snap of a scenario with a window step, as a person switching apps would. The goldens must not
 # change (issue #88).
+# --headless compares Rune with the headless oracle only: no on-screen capture, out/jewel_screen is a
+# copy of out/jewel, and its provenance says so ("kind": "headless"). It is not the gate: the log
+# opens with "headless run, not a gate". tools/bump_rune.py uses it to compare runs before and after a
+# Rune update (#145).
 set -eu
 skip_jewel=0
 focus_tests=0
+headless=0
 for a in "$@"; do
   case "$a" in
     --skip-jewel) skip_jewel=1 ;;
     --focus-tests) focus_tests=1 ;;
     --interfere) focus_tests=1; ORACLE_INTERFERE=1; export ORACLE_INTERFERE ;;
     --yes) RUWEL_FOCUS_CONSENT=1; export RUWEL_FOCUS_CONSENT ;;
+    --headless) headless=1 ;;
     *) echo "unknown option: $a" >&2; exit 2 ;;
   esac
 done
 H=$(cd "$(dirname "$0")" && pwd)
+if [ $headless -eq 1 ] && { [ $focus_tests -eq 1 ] || [ $skip_jewel -eq 1 ]; }; then
+  echo "--headless runs the headless oracle only; it does not combine with --skip-jewel, --focus-tests or --interfere." >&2; exit 2
+fi
+[ $headless -eq 0 ] || echo "headless run, not a gate"
 if [ $focus_tests -eq 1 ]; then
   if [ $skip_jewel -eq 1 ]; then
     echo "--focus-tests and --interfere run the Jewel oracle, which --skip-jewel skips." >&2; exit 2
@@ -64,9 +74,11 @@ if [ -z "${JAVA_HOME:-}" ]; then
 fi
 if [ $skip_jewel -eq 1 ]; then
   stale=0
-  for r in jewel/provenance.json jewel/styling.provenance.json jewel_screen/provenance.json; do
+  for r in jewel/provenance.json jewel/styling.provenance.json; do
     python3 "$H/tools/provenance.py" check "$H/out/$r" || stale=1
   done
+  # The goldens must be on-screen captures, not headless frames a --headless run copied there.
+  python3 "$H/tools/provenance.py" check "$H/out/jewel_screen/provenance.json" --kind on_screen || stale=1
   [ $stale -eq 0 ] || exit 1
 else
   # Each oracle run also writes provenance.json next to its outputs. It opens no window.
@@ -77,9 +89,16 @@ else
     # On-screen tests of the oracle's window activation (WindowFocusDriverTest, issue #88).
     (cd "$H/jewel-oracle" && ./gradlew -q onScreenTest -PfocusTests=yes)
   fi
-  # Goldens for real-input frames: real Jewel windows on screen (opens brief always-on-top windows,
-  # which take no focus unless --focus-tests).
-  "$H/capture_goldens.sh"
+  if [ $headless -eq 1 ]; then
+    # No on-screen capture: the headless oracle's frames stand in for the goldens, and its
+    # provenance ("kind": "headless") goes with them.
+    rm -rf "$H/out/jewel_screen"
+    cp -R "$H/out/jewel" "$H/out/jewel_screen"
+  else
+    # Goldens for real-input frames: real Jewel windows on screen (opens brief always-on-top windows,
+    # which take no focus unless --focus-tests).
+    "$H/capture_goldens.sh"
+  fi
 fi
 cd "$H/rune-intui"
 # Clippy first: it also rejects direct calls to Rune's memo (clippy.toml, docs/memo.md).
@@ -114,7 +133,10 @@ done
 python3 "$H/tools/provenance.py" rune --out "$H/out/rune/provenance.json" --bin "$B" --scale 2
 # Per-step observations through Rune's Runtime (pointer hit-testing, Tab traversal, key routing).
 cargo test -q
-if cargo run -q --bin parity > "$H/out/parity.log"; then status=0; else status=$?; fi
+[ $headless -eq 0 ] || echo "headless run, not a gate" > "$H/out/parity.log"
+if [ $headless -eq 1 ]; then
+  if cargo run -q --bin parity >> "$H/out/parity.log"; then status=0; else status=$?; fi
+elif cargo run -q --bin parity > "$H/out/parity.log"; then status=0; else status=$?; fi
 tail -1 "$H/out/parity.log"
 # Ring-edge gate: the focused OK ring, in the on-screen golden and in Rune, must match the reference
 # geometry. The 2% chrome budget alone could hide a 24-pixel corner defect.

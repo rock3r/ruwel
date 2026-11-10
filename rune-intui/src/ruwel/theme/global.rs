@@ -62,7 +62,7 @@ tokens! {
 /// `LineHeightStyle` uses `Trim.Both`). So a single line of Inter 13 sp with a 17 sp line height
 /// takes Inter's ascent and descent, 13 x (1984 + 494) / 2048 = 15.73 dp, rounded to whole device
 /// pixels: 16 px at 1x, 31 px (15.5 dp) at 2x. Rune cannot trim a line box, so Ruwel gives Rune a
-/// line box this much smaller than the theme's line height. Rune rounds a line box up to whole
+/// line box this much smaller than the theme's line height. Rune rounds the line box of a text that asks for `El::rounded_lines`, as every Ruwel text does, up to whole
 /// device pixels, and a 15.5 pt box rounded up gives Compose's rounded 15.73 at every common scale
 /// (`line_trim_matches_compose_at_every_common_scale`). Measured on Inter 13 by the parity harness;
 /// the fix is a leading-distribution option on Rune's `TextStyle` (anomalyco/rune#107).
