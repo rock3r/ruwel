@@ -1,0 +1,32 @@
+# Finding: focus ring corners gain extra pixels under Skia's software rasteriser
+
+Run: ./gradlew rasterEvidence -Pmode=ring -PrenderApi=METAL|SOFTWARE (jewel-oracle/src/main/kotlin/ring/RasterEvidence.kt).
+Plain Compose, no Jewel code: a 2 dp stroke centred on the 4 dp rounded rect (16, 16)-(88, 44) dp grown by 1.5 dp,
+in one non-focusable window at the same screen position, density 2. Both captures are scored by tools/ring_ideal.py
+against the same analytic reference (16 x 16 samples per pixel).
+
+renderApi=metal scale=2.0 size=240x152 windowFocused=false
+renderApi=software_compat scale=2.0 size=240x152 windowFocused=false
+
+Scores against the reference at 16, 32, 64 and 128 samples per pixel side ("extra ink": the pixel holds more ring
+coverage than the reference, read from its red channel):
+
+evidence     ring_metal.png                 mean Δ  0.80  px Δ>16:   0/880  worst 10  (of those: 0 extra ink, 0 missing ink; reference 16x16 samples)
+evidence     ring_software_compat.png       mean Δ  1.62  px Δ>16:  24/880  worst 33  (of those: 20 extra ink, 4 missing ink; reference 16x16 samples)
+evidence     ring_metal.png                 mean Δ  0.79  px Δ>16:   0/880  worst 9  (of those: 0 extra ink, 0 missing ink; reference 32x32 samples)
+evidence     ring_software_compat.png       mean Δ  1.63  px Δ>16:  24/880  worst 33  (of those: 20 extra ink, 4 missing ink; reference 32x32 samples)
+evidence     ring_metal.png                 mean Δ  0.79  px Δ>16:   0/880  worst 9  (of those: 0 extra ink, 0 missing ink; reference 64x64 samples)
+evidence     ring_software_compat.png       mean Δ  1.63  px Δ>16:  24/880  worst 33  (of those: 20 extra ink, 4 missing ink; reference 64x64 samples)
+evidence     ring_metal.png                 mean Δ  0.80  px Δ>16:   0/880  worst 9  (of those: 0 extra ink, 0 missing ink; reference 128x128 samples)
+evidence     ring_software_compat.png       mean Δ  1.62  px Δ>16:  24/880  worst 33  (of those: 20 extra ink, 4 missing ink; reference 128x128 samples)
+
+Largest change of any of the 880 reference pixels between successive sample counts:
+   16 ->  32 samples: largest change of a reference pixel 2/255 (coverage 0.0059)
+   32 ->  64 samples: largest change of a reference pixel 1/255 (coverage 0.0029)
+   64 -> 128 samples: largest change of a reference pixel 1/255 (coverage 0.0012)
+
+Result: the reference has converged: from 16 to 128 samples the reference pixels change by at most the amounts above,
+the worst error moves by at most 1/255, and the count of pixels more than 16/255 off does not change. The software rasteriser puts 24 of 880 scored corner pixels more than
+16/255 from the reference (worst 33): 20 with extra ink, 4 with missing ink. Metal puts none there (worst 9 to 10, so
+it is close to the reference, not exact). Same geometry, position, density and clip, without Jewel's border code.
+Reproduced.

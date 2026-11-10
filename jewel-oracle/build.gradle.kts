@@ -95,6 +95,29 @@ tasks.register<JavaExec>("ringOnScreen") {
     requireFocusConsent("ringOnScreen")
 }
 
+// On-screen evidence for the focus ring and radio glyph entries in docs/JEWEL_FINDINGS.md.
+// Usage: ./gradlew rasterEvidence -Pout=<dir> -Pmode=ring|radio [-PrenderApi=SOFTWARE|METAL]
+tasks.register<JavaExec>("rasterEvidence") {
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("ring.RasterEvidenceKt")
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
+    args(project.findProperty("out") ?: "out", project.findProperty("mode") ?: "ring")
+    (project.findProperty("renderApi") as String?)?.let { systemProperty("skiko.renderApi", it) }
+}
+
+// On-screen evidence for the macOS full-screen controls entry. Takes focus and a full-screen Space.
+// Usage: ./gradlew fullscreenEvidence -Pout=<dir> -PfocusTests=yes (only with the desktop owner's OK)
+tasks.register<JavaExec>("fullscreenEvidence") {
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("ring.FullscreenEvidenceKt")
+    javaLauncher.set(javaToolchains.launcherFor {
+        languageVersion.set(JavaLanguageVersion.of(25))
+        vendor.set(JvmVendorSpec.JETBRAINS)
+    })
+    args(project.findProperty("out") ?: "out")
+    requireFocusConsent("fullscreenEvidence")
+}
+
 tasks.register<JavaExec>("onScreenOracle") {
     classpath = sourceSets["main"].runtimeClasspath
     mainClass.set("ring.OnScreenOracleKt")

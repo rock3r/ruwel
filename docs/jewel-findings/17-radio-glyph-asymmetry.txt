@@ -1,0 +1,67 @@
+# Finding: radio button glyphs are not symmetric top to bottom on screen
+
+Run: ./gradlew rasterEvidence -Pmode=radio -PrenderApi=METAL|SOFTWARE (jewel-oracle/src/main/kotlin/ring/RasterEvidence.kt).
+Both focused radio SVGs at 24 dp, at density 2, drawn three ways: Jewel's Icon inside IntUiTheme (the path Jewel's
+radio button uses, with Int UI's palette hints), Compose resources' decodeToSvgPainter (the loader Jewel calls) and
+Compose UI's loadSvgPainter, each at offsets 0, 0.25 and 0.5 dp. tools/glyph_mirror.py compares each glyph with
+its own mirror, top to bottom and left to right, searching the axis in half-pixel steps. Score: mean absolute
+difference per RGB channel over a 52 x 52 px window.
+
+## renderApi=metal scale=2.0 size=304x528 windowFocused=false
+asset                      renderer offset  top-bottom (axis)   left-right (axis)
+radioFocused.svg           jewel       0.0    0.65 (  56.0)      0.09 (  56.0)
+radioFocused.svg           jewel      0.25    0.65 (  57.0)      0.09 ( 137.0)
+radioFocused.svg           jewel       0.5    0.65 (  57.0)      0.09 ( 217.0)
+radioFocused.svg           resources    0.0    0.49 ( 136.0)      0.43 (  56.0)
+radioFocused.svg           resources   0.25    0.49 ( 137.0)      0.43 ( 137.0)
+radioFocused.svg           resources    0.5    0.49 ( 137.0)      0.43 ( 217.0)
+radioFocused.svg           plain       0.0    0.49 ( 216.0)      0.43 (  56.0)
+radioFocused.svg           plain      0.25    0.49 ( 217.0)      0.43 ( 137.0)
+radioFocused.svg           plain       0.5    0.49 ( 217.0)      0.43 ( 217.0)
+radioSelectedFocused.svg   jewel       0.0    0.67 ( 296.0)      0.18 (  56.0)
+radioSelectedFocused.svg   jewel      0.25    0.67 ( 297.0)      0.18 ( 137.0)
+radioSelectedFocused.svg   jewel       0.5    0.67 ( 297.0)      0.18 ( 217.0)
+radioSelectedFocused.svg   resources    0.0    0.48 ( 376.0)      0.34 (  56.0)
+radioSelectedFocused.svg   resources   0.25    0.48 ( 377.0)      0.34 ( 137.0)
+radioSelectedFocused.svg   resources    0.5    0.48 ( 377.0)      0.34 ( 217.0)
+radioSelectedFocused.svg   plain       0.0    0.48 ( 456.0)      0.34 (  56.0)
+radioSelectedFocused.svg   plain      0.25    0.48 ( 457.0)      0.34 ( 137.0)
+radioSelectedFocused.svg   plain       0.5    0.48 ( 457.0)      0.34 ( 217.0)
+
+## renderApi=software_compat scale=2.0 size=304x528 windowFocused=false
+asset                      renderer offset  top-bottom (axis)   left-right (axis)
+radioFocused.svg           jewel       0.0    0.65 (  56.0)      0.09 (  56.0)
+radioFocused.svg           jewel      0.25    0.65 (  57.0)      0.09 ( 137.0)
+radioFocused.svg           jewel       0.5    0.65 (  57.0)      0.09 ( 217.0)
+radioFocused.svg           resources    0.0    0.49 ( 136.0)      0.43 (  56.0)
+radioFocused.svg           resources   0.25    0.49 ( 137.0)      0.43 ( 137.0)
+radioFocused.svg           resources    0.5    0.49 ( 137.0)      0.43 ( 217.0)
+radioFocused.svg           plain       0.0    0.49 ( 216.0)      0.43 (  56.0)
+radioFocused.svg           plain      0.25    0.49 ( 217.0)      0.43 ( 137.0)
+radioFocused.svg           plain       0.5    0.49 ( 217.0)      0.43 ( 217.0)
+radioSelectedFocused.svg   jewel       0.0    0.67 ( 296.0)      0.18 (  56.0)
+radioSelectedFocused.svg   jewel      0.25    0.67 ( 297.0)      0.18 ( 137.0)
+radioSelectedFocused.svg   jewel       0.5    0.67 ( 297.0)      0.18 ( 217.0)
+radioSelectedFocused.svg   resources    0.0    0.48 ( 376.0)      0.34 (  56.0)
+radioSelectedFocused.svg   resources   0.25    0.48 ( 377.0)      0.34 ( 137.0)
+radioSelectedFocused.svg   resources    0.5    0.48 ( 377.0)      0.34 ( 217.0)
+radioSelectedFocused.svg   plain       0.0    0.48 ( 456.0)      0.34 (  56.0)
+radioSelectedFocused.svg   plain      0.25    0.48 ( 457.0)      0.34 ( 137.0)
+radioSelectedFocused.svg   plain       0.5    0.48 ( 457.0)      0.34 ( 217.0)
+
+Pixel comparison of the two captures: magick compare -metric AE finds 0 differing pixels, and both PNG files have the
+same SHA-256:
+e36135f22548edc56172fc1b18393625f0be43d3b947a9ec32be3cb664be199f.
+
+Result:
+- The tested Jewel output (the SVG after Int UI's palette hints patch it, through Jewel's resource painter) has a
+  stronger top-bottom than left-right mirror difference: 0.65 to 0.67 against 0.09 to 0.18.
+- Both Compose controls draw the original, unpatched SVG. They also have measurable mirror differences (0.48 to 0.49
+  top-bottom, 0.34 to 0.43 left-right), but much less directional imbalance. The inputs are not the same file, so this
+  does not compare like with like.
+- The Metal and software window backends give the same pixels. This shows no dependence on the window backend; it does
+  not rule out the shared Skia SVG rasterisation, because Compose draws SVGs through a cached bitmap.
+- Compose rounds absoluteOffset to whole pixels, so the 0.25 and 0.5 dp offsets both land 1 px off. The scores are the
+  same at the two whole-pixel positions. Fractional placement was not tested.
+- The cause is not isolated. Next experiment: capture the exact patched SVG bytes Jewel resolves, and draw those bytes
+  through plain decodeToSvgPainter beside Jewel's output, at the same size, origin and clip.

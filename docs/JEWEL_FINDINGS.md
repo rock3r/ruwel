@@ -82,21 +82,28 @@ owned by #105.
 
 **What happens.** With `Modifier.newFullscreenControls()`, a window in macOS full screen shows the
 three window buttons as grey dots in Jewel's title bar. After a switch between the light and dark
-theme, the bar takes the new colour in under 0.3 s, but the dots keep the old colour (`#7A7B80` or
-`#575A5C`). They still have it after 1 s. They take the new colour only after the pointer passes
-over them. Jewel sets the new colour in the JetBrains Runtime property at once and calls
-`updateColors`. Why the dots do not repaint was not checked.
+theme, the bar shows the new colour in the first capture (0.36 s after the switch), but the dots
+keep the old colour (`#7A7B80` or `#575A5C`). They still have it about 3 s later. They take the new
+colour only after the pointer passes over them. Within 12 ms of the switch, Jewel sets the JetBrains
+Runtime property `apple.awt.newFullScreenControls.background` and calls its platform service's
+`updateColors`. So the dots stay stale although Jewel asks for the update at once. Jewel's
+`updateColors` queues the native call, and the probe does not show when, or whether, the native side
+uses the new colour: that is the next thing to check before reporting it to the JetBrains Runtime.
 
 **What should happen.** The dots repaint with the new `fullscreenControlButtonsBackground` at the
 same time as the bar, because they are part of the bar.
 
 **How we found it.** A minimal `DecoratedWindow` app switched theme from a control file while in
 full screen. Crops of the top of the screen were taken at 0.3 s and 1 s after the switch, with the
-pointer away from the dots, and then again after the pointer passed over them.
+pointer away from the dots, and then again after the pointer passed over them. An on-screen probe
+then logged the property and every `updateColors` call next to timed crops of the window's own
+title bar.
 
-**Minimal repro.** A `DecoratedWindow` whose `TitleBar` has `Modifier.newFullscreenControls()`, and
-a button that switches between the light and dark Int UI theme. Run it on the JetBrains Runtime,
-enter full screen, switch the theme, and keep the pointer away from the dots.
+**Minimal repro.** `./gradlew fullscreenEvidence` in `jewel-oracle/` (on screen, on the JetBrains
+Runtime; it takes focus and a full-screen Space). Output and crops: `docs/jewel-findings/02-fullscreen-controls.txt`
+and `docs/jewel-findings/img/fullscreen_*.png`. The probe is a `DecoratedWindow` whose `TitleBar`
+has `Modifier.newFullscreenControls()`; it enters full screen, switches from the light to the dark
+Int UI theme and keeps the pointer away from the dots.
 
 **Effect on Ruwel.** None yet: Ruwel cannot draw this style until Rune supports it (proposal 7 in
 `docs/FINDING-window-chrome.md`). When it does, Ruwel repaints the dots with the bar, and records
@@ -466,44 +473,60 @@ changes, the token comparison (#19) shows it.
 - **Source:** Jewel's border drawing is not involved; a plain Compose canvas shows the same pixels.
 - **Certainty:** measured
 
-**What happens.** A focused button rendered by Skia in software shows 24 extra pale-blue pixels
-inside the focus ring corners (worst channel difference 33).
+**What happens.** A focused button rendered by Skia in software has 24 pixels in the focus ring
+corners that are more than 16/255 off the exact ring (worst channel difference 33). 20 of them hold
+extra pale-blue ink and 4 hold too little.
 
-**What should happen.** The ring should match its exact geometry, as it does on the GPU (Metal) path.
+**What should happen.** The ring should stay as close to its exact geometry as on the GPU (Metal) path, where no corner pixel is more than 16/255 off.
 
 **How we found it.** `tools/ring_ideal.py` scored 880 corner pixels per render. The test runner
 (`runSkikoComposeUiTest`) and a window forced to Skia's software renderer show the extra pixels. The
 same window on Metal shows none.
 
-**Minimal repro.** Draw a 2 dp stroke on a rounded rectangle grown by 1.5 dp, in a plain Compose
-canvas, with Skia's software renderer. The extra pixels appear without any Jewel code.
+**Minimal repro.** `./gradlew rasterEvidence -Pmode=ring -PrenderApi=SOFTWARE` and
+`-PrenderApi=METAL` in `jewel-oracle/` (on screen, no focus), scored by `tools/ring_ideal.py`:
+`docs/jewel-findings/16-focus-ring-software.txt`. The probe draws a 2 dp stroke on a rounded
+rectangle grown by 1.5 dp in a plain Compose canvas, with no Jewel code, in the same window
+position at density 2. Against a reference that has converged (16 to 128 samples per pixel side),
+software puts 24 of 880 corner pixels more than 16/255 off, worst 33: 20 with extra ink and 4 with
+missing ink. Metal puts none there, worst 9 to 10.
 
 **Effect on Ruwel.** All pixel goldens are captures of real Jewel windows on the GPU path
 (`capture_goldens.sh`), never test-runner renders.
 
-### Radio button glyphs rasterize with a thinner bottom arc on screen
+### Radio button glyphs are not symmetric top to bottom on screen
 
-- **Status:** not a Jewel bug (kept here so nobody files it again)
+- **Status:** open, not reported upstream yet: the cause is not isolated
 - **Found:** 2026-11-07, in the on-screen run of #66 (part of #28)
 - **Jewel version:** 0.42.0-263.7307.200
-- **Source:** Skia's Metal rasterizer, which Jewel's standalone windows use. The SVGs are symmetric.
+- **Source:** not isolated. Observed through Jewel's palette-patched resource-painter path. The original SVGs are symmetric.
 - **Certainty:** measured
 
-**What happens.** On screen at 2x, Jewel draws the focused radio glyphs (`radioFocused.svg` and
-`radioSelectedFocused.svg`) with their bottom arc 0.2 to 0.3 px thinner than their top arc. Mirrored
-top to bottom, Jewel's glyph differs from itself by a mean of 1.26, where Ruwel's differs by 0.14 to
-0.27. For example, the pixel at (14, 6) is 190 and its mirror at (14, 41) is 218, where Ruwel draws
-182 at both. Jewel also lets 4 to 6% of the colour bleed into the pixel past an edge that falls
-exactly on a pixel boundary, where Ruwel fills only the pixels inside the edge.
+**What happens.** On screen at 2x, Jewel's focused radio glyphs (`radioFocused.svg` and
+`radioSelectedFocused.svg`) are not symmetric top to bottom, although the SVGs are. In the parity
+run, the `radios` fixture's glyph check failed on the focused radios only.
+
+An on-screen probe later narrowed this down. The Metal and software window backends give
+identical pixels, so the window backend is not the cause; the shared Skia SVG rasterisation is not
+ruled out, because Compose draws SVGs through a cached bitmap. The result is the same at two
+whole-pixel positions; fractional placement was not tested. Jewel's output (the SVG after Int UI's
+palette hints patch it) has a stronger top-bottom than left-right mirror difference: 0.65 to 0.67
+against 0.09 to 0.18. Compose's own loaders, drawing the original unpatched SVG, show much less
+directional imbalance (0.48 to 0.49 against 0.34 to 0.43). The inputs differ, so the cause is not
+isolated. The next step is to draw Jewel's exact patched SVG bytes through plain Compose beside
+Jewel's output.
 
 **What should happen.** A symmetric SVG should rasterize symmetrically.
 
 **How we found it.** The `radios` fixture's glyph check (image rule, budget 1.0) failed only on
-the focused radios: 1.02 to 1.03 unselected and 1.68 to 1.69 selected. The fill colours and the
-edge positions are the same on both sides, so we compared each glyph with its mirror image.
+the focused radios: 1.02 to 1.03 unselected and 1.68 to 1.69 selected. So we compared each glyph
+with its mirror image.
 
-**Minimal repro.** Draw `radioSelectedFocused.svg` at 24 pt in a Jewel window on a 2x display,
-capture the window and compare the 48 px glyph with its vertical mirror.
+**Minimal repro.** `./gradlew rasterEvidence -Pmode=radio` in `jewel-oracle/` (on screen, no
+focus, `-PrenderApi=METAL` or `SOFTWARE`), scored by `tools/glyph_mirror.py`:
+`docs/jewel-findings/17-radio-glyph-asymmetry.txt`. The probe draws both focused radio SVGs at
+24 dp through Jewel's `Icon`, through Compose resources' `decodeToSvgPainter` and through Compose
+UI's `loadSvgPainter`, and compares each glyph with its own mirror.
 
 **Effect on Ruwel.** Ruwel draws the glyphs symmetrically, as the SVGs describe. The eight focused
 radio cells in the parity run are recorded in `parity/allowed_differences.json`, owned by #5.

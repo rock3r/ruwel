@@ -1,0 +1,29 @@
+# Finding: macOS full screen, the in-bar window buttons keep the old colour after a theme switch
+
+Run: ./gradlew fullscreenEvidence (jewel-oracle/src/main/kotlin/ring/FullscreenEvidence.kt), on JBR 25.0.3-b329.124, macOS 27.2, 2x display.
+Each capture is the left 240 x 40 pt of the window's own title bar, in full screen. Times are from start.
+
+  1.339 s  updateColors called; property #FF7A7B80
+  2.992 s  entering full screen
+  7.602 s  capture light_before; property #FF7A7B80; pointer (846, 555); bar origin (0, 33)
+  7.602 s  switching to dark
+  7.614 s  updateColors called; property #FF575A5C
+  7.965 s  capture dark_0.3s; property #FF575A5C; pointer (846, 555); bar origin (0, 33)
+  8.695 s  capture dark_1s; property #FF575A5C; pointer (1281, 135); bar origin (0, 33)
+ 10.741 s  capture dark_3s; property #FF575A5C; pointer (1346, 285); bar origin (0, 33)
+ 12.572 s  capture dark_after_hover; property #FF575A5C; pointer (864, 575); bar origin (0, 33)
+
+Most common colours in the left 160 x 80 px (the three buttons and the bar around them):
+  light_before       bar #27282D  buttons #7A7B80
+  dark_0.3s          bar #2B2D30  buttons #7A7B80
+  dark_1s            bar #2B2D30  buttons #7A7B80
+  dark_3s            bar #2B2D30  buttons #7A7B80
+  dark_after_hover   bar #2B2D30  buttons #585A5C
+
+Result: Jewel set apple.awt.newFullScreenControls.background and called its platform service's updateColors within
+12 ms of the switch. The first capture after the switch (363 ms) already shows the dark bar, while the buttons keep the
+light value #7A7B80 through the capture at about 3.1 s. After the pointer passed over them they show #585A5C, the dark
+value give or take one step. The pointer positions above are snapshots at each capture, not a continuous trace; none is
+over the buttons. Reproduced: the buttons stay stale although Jewel asks for the update at once. The probe logs only
+Jewel's Java updateColors, which queues the native call with invokeLater, so it does not show when, or whether, the
+native side consumed the new colour.

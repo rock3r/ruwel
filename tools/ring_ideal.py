@@ -11,7 +11,7 @@ def rr_inside(x, y, l, t, r, b, rad):
 def grow(d): l, t, r, b = BTN; return (l - d, t - d, r + d, b + d, BR + d)
 OUT, INN = grow((1.5 + 1) * S), grow((1.5 - 1) * S)   # ring outer and inner edges
 BLUE, WHITE = (0x35, 0x74, 0xF0), (255, 255, 255)
-N = 16
+N = 16  # samples per pixel side for the reference; --samples changes it
 def ideal(px, py):
     c = sum(1 for i in range(N) for j in range(N)
             if rr_inside(px + (i + .5) / N, py + (j + .5) / N, *OUT) and not rr_inside(px + (i + .5) / N, py + (j + .5) / N, *INN)) / (N * N)
@@ -33,24 +33,33 @@ def corners():
                 # skip the button and its own anti-aliased edge (centre within 1 px of it)
                 if rr_inside(x + .5, y + .5, l - 1, t - 1, r + 1, b + 1, BR + 1): continue
                 yield x, y
+def coverage(rgb):
+    """Ring coverage implied by a pixel, from its red channel (white 255 to blue 0x35)."""
+    return (WHITE[0] - rgb[0]) / (WHITE[0] - BLUE[0])
 def score(img):
     errs, bad, worst = [], 0, (0, None)
+    global SIGNED; SIGNED = [0, 0]
     for x, y in corners():
         want, c = ideal(x, y)
         got = img[(x, y)]
         e = max(abs(a - b) for a, b in zip(want, got))
         errs.append(e)
-        if e > 16: bad += 1
+        if e > 16:
+            bad += 1
+            SIGNED[0 if coverage(got) > c else 1] += 1
         if e > worst[0]: worst = (e, (x, y, round(c, 3), want, got))
     return sum(errs) / len(errs), bad, len(errs), worst
 if __name__ == "__main__":
     # Usage: ring_ideal.py [--gate] PNG...  With --gate, exit 1 if any image has a corner pixel more
     # than 16/255 from the reference ring: the regression gate for the focus-ring finding.
     gate = "--gate" in sys.argv
+    if "--samples" in sys.argv:
+        N = int(sys.argv[sys.argv.index("--samples") + 1])
+        del sys.argv[sys.argv.index("--samples"):sys.argv.index("--samples") + 2]
     failed = False
     for side in [a for a in sys.argv[1:] if a != "--gate"]:
         m, bad, n, worst = score(load(side))
-        print(f"{side.split('/')[-2]:12s} {side.split('/')[-1]:30s} mean Δ {m:5.2f}  px Δ>16: {bad:3d}/{n}  worst {worst[0]}")
+        print(f"{side.split('/')[-2]:12s} {side.split('/')[-1]:30s} mean Δ {m:5.2f}  px Δ>16: {bad:3d}/{n}  worst {worst[0]}  (of those: {SIGNED[0]} extra ink, {SIGNED[1]} missing ink; reference {N}x{N} samples)")
         failed |= bad > 0
     if gate and failed:
         print("ring gate: FAILED")
