@@ -1,67 +1,117 @@
 # Finding: radio button glyphs are not symmetric top to bottom on screen
 
 Run: ./gradlew rasterEvidence -Pmode=radio -PrenderApi=METAL|SOFTWARE (jewel-oracle/src/main/kotlin/ring/RasterEvidence.kt).
-Both focused radio SVGs at 24 dp, at density 2, drawn three ways: Jewel's Icon inside IntUiTheme (the path Jewel's
-radio button uses, with Int UI's palette hints), Compose resources' decodeToSvgPainter (the loader Jewel calls) and
-Compose UI's loadSvgPainter, each at offsets 0, 0.25 and 0.5 dp. tools/glyph_mirror.py compares each glyph with
-its own mirror, top to bottom and left to right, searching the axis in half-pixel steps. Score: mean absolute
-difference per RGB channel over a 52 x 52 px window.
+Both focused radios at 24 dp, at density 2, in one non-focusable window, drawn five ways:
+- jewel: Jewel's Icon inside IntUiTheme, the resource-painter path Jewel's radio button uses.
+- patched: the exact SVG Jewel resolved and patched, captured from Jewel's own log (ring/CapturingLogManager.kt),
+  drawn through Compose resources' decodeToSvgPainter, the loader Jewel calls, with no Jewel code.
+- canvas: the patched SVG's circles drawn directly with Compose's drawCircle, with no SVG loader.
+- resources and plain: the original intellij/ radio SVG (19 x 19, not the file Jewel draws) through
+  decodeToSvgPainter and loadSvgPainter. Kept from the first run; they do not draw Jewel's file.
+tools/glyph_mirror.py compares each glyph with its own mirror (mean absolute difference per RGB channel, 52 x 52 px).
 
-## renderApi=metal scale=2.0 size=304x528 windowFocused=false
+What Jewel draws: themes/expUI/icons/dark/radioFocused.svg, after Int UI's palette hints patch it.
+The patched files:
+## radioFocused.svg
+<svg xmlns="http://www.w3.org/2000/svg" fill="none" height="24" viewBox="0 0 24 24" width="24">
+<circle cx="12" cy="12" fill="#ffffff" id="Checkbox.Background.Default_Checkbox.Border.Selected" r="8.5" stroke="#3574f0" stroke-width="2"/>
+</svg>
+## radioSelectedFocused.svg
+<svg xmlns="http://www.w3.org/2000/svg" fill="none" height="24" viewBox="0 0 24 24" width="24">
+<circle cx="12" cy="12" fill="#3574f0" id="Checkbox.Background.Selected_Checkbox.Border.Selected" r="8" stroke="#3574f0"/>
+<circle cx="12" cy="12" id="Checkbox.Focus.Wide" r="11" stroke="#3574f0" stroke-width="2"/>
+<path clip-rule="evenodd" d="M12 15C13.6569 15 15 13.6569 15 12C15 10.3431 13.6569 9 12 9C10.3431 9 9 10.3431 9 12C9 13.6569 10.3431 15 12 15Z" fill="#ffffff" fill-rule="evenodd" id="Checkbox.Foreground.Selected"/>
+</svg>
+## renderApi=metal scale=2.0 size=304x848 windowFocused=false
 asset                      renderer offset  top-bottom (axis)   left-right (axis)
 radioFocused.svg           jewel       0.0    0.65 (  56.0)      0.09 (  56.0)
 radioFocused.svg           jewel      0.25    0.65 (  57.0)      0.09 ( 137.0)
 radioFocused.svg           jewel       0.5    0.65 (  57.0)      0.09 ( 217.0)
-radioFocused.svg           resources    0.0    0.49 ( 136.0)      0.43 (  56.0)
-radioFocused.svg           resources   0.25    0.49 ( 137.0)      0.43 ( 137.0)
-radioFocused.svg           resources    0.5    0.49 ( 137.0)      0.43 ( 217.0)
-radioFocused.svg           plain       0.0    0.49 ( 216.0)      0.43 (  56.0)
-radioFocused.svg           plain      0.25    0.49 ( 217.0)      0.43 ( 137.0)
-radioFocused.svg           plain       0.5    0.49 ( 217.0)      0.43 ( 217.0)
-radioSelectedFocused.svg   jewel       0.0    0.67 ( 296.0)      0.18 (  56.0)
-radioSelectedFocused.svg   jewel      0.25    0.67 ( 297.0)      0.18 ( 137.0)
-radioSelectedFocused.svg   jewel       0.5    0.67 ( 297.0)      0.18 ( 217.0)
-radioSelectedFocused.svg   resources    0.0    0.48 ( 376.0)      0.34 (  56.0)
-radioSelectedFocused.svg   resources   0.25    0.48 ( 377.0)      0.34 ( 137.0)
-radioSelectedFocused.svg   resources    0.5    0.48 ( 377.0)      0.34 ( 217.0)
-radioSelectedFocused.svg   plain       0.0    0.48 ( 456.0)      0.34 (  56.0)
-radioSelectedFocused.svg   plain      0.25    0.48 ( 457.0)      0.34 ( 137.0)
-radioSelectedFocused.svg   plain       0.5    0.48 ( 457.0)      0.34 ( 217.0)
+radioFocused.svg           patched     0.0    0.65 ( 136.0)      0.09 (  56.0)
+radioFocused.svg           patched    0.25    0.65 ( 137.0)      0.09 ( 137.0)
+radioFocused.svg           patched     0.5    0.65 ( 137.0)      0.09 ( 217.0)
+radioFocused.svg           canvas      0.0    0.00 ( 216.0)      0.00 (  56.0)
+radioFocused.svg           canvas     0.25    0.00 ( 217.0)      0.00 ( 137.0)
+radioFocused.svg           canvas      0.5    0.00 ( 217.0)      0.00 ( 217.0)
+radioFocused.svg           resources    0.0    0.49 ( 296.0)      0.43 (  56.0)
+radioFocused.svg           resources   0.25    0.49 ( 297.0)      0.43 ( 137.0)
+radioFocused.svg           resources    0.5    0.49 ( 297.0)      0.43 ( 217.0)
+radioFocused.svg           plain       0.0    0.49 ( 376.0)      0.43 (  56.0)
+radioFocused.svg           plain      0.25    0.49 ( 377.0)      0.43 ( 137.0)
+radioFocused.svg           plain       0.5    0.49 ( 377.0)      0.43 ( 217.0)
+radioSelectedFocused.svg   jewel       0.0    0.67 ( 456.0)      0.18 (  56.0)
+radioSelectedFocused.svg   jewel      0.25    0.67 ( 457.0)      0.18 ( 137.0)
+radioSelectedFocused.svg   jewel       0.5    0.67 ( 457.0)      0.18 ( 217.0)
+radioSelectedFocused.svg   patched     0.0    0.67 ( 536.0)      0.18 (  56.0)
+radioSelectedFocused.svg   patched    0.25    0.67 ( 537.0)      0.18 ( 137.0)
+radioSelectedFocused.svg   patched     0.5    0.67 ( 537.0)      0.18 ( 217.0)
+radioSelectedFocused.svg   canvas      0.0    0.00 ( 616.0)      0.00 (  56.0)
+radioSelectedFocused.svg   canvas     0.25    0.00 ( 617.0)      0.00 ( 137.0)
+radioSelectedFocused.svg   canvas      0.5    0.00 ( 617.0)      0.00 ( 217.0)
+radioSelectedFocused.svg   resources    0.0    0.48 ( 696.0)      0.34 (  56.0)
+radioSelectedFocused.svg   resources   0.25    0.48 ( 697.0)      0.34 ( 137.0)
+radioSelectedFocused.svg   resources    0.5    0.48 ( 697.0)      0.34 ( 217.0)
+radioSelectedFocused.svg   plain       0.0    0.48 ( 776.0)      0.34 (  56.0)
+radioSelectedFocused.svg   plain      0.25    0.48 ( 777.0)      0.34 ( 137.0)
+radioSelectedFocused.svg   plain       0.5    0.48 ( 777.0)      0.34 ( 217.0)
 
-## renderApi=software_compat scale=2.0 size=304x528 windowFocused=false
+## renderApi=software_compat scale=2.0 size=304x848 windowFocused=false
 asset                      renderer offset  top-bottom (axis)   left-right (axis)
 radioFocused.svg           jewel       0.0    0.65 (  56.0)      0.09 (  56.0)
 radioFocused.svg           jewel      0.25    0.65 (  57.0)      0.09 ( 137.0)
 radioFocused.svg           jewel       0.5    0.65 (  57.0)      0.09 ( 217.0)
-radioFocused.svg           resources    0.0    0.49 ( 136.0)      0.43 (  56.0)
-radioFocused.svg           resources   0.25    0.49 ( 137.0)      0.43 ( 137.0)
-radioFocused.svg           resources    0.5    0.49 ( 137.0)      0.43 ( 217.0)
-radioFocused.svg           plain       0.0    0.49 ( 216.0)      0.43 (  56.0)
-radioFocused.svg           plain      0.25    0.49 ( 217.0)      0.43 ( 137.0)
-radioFocused.svg           plain       0.5    0.49 ( 217.0)      0.43 ( 217.0)
-radioSelectedFocused.svg   jewel       0.0    0.67 ( 296.0)      0.18 (  56.0)
-radioSelectedFocused.svg   jewel      0.25    0.67 ( 297.0)      0.18 ( 137.0)
-radioSelectedFocused.svg   jewel       0.5    0.67 ( 297.0)      0.18 ( 217.0)
-radioSelectedFocused.svg   resources    0.0    0.48 ( 376.0)      0.34 (  56.0)
-radioSelectedFocused.svg   resources   0.25    0.48 ( 377.0)      0.34 ( 137.0)
-radioSelectedFocused.svg   resources    0.5    0.48 ( 377.0)      0.34 ( 217.0)
-radioSelectedFocused.svg   plain       0.0    0.48 ( 456.0)      0.34 (  56.0)
-radioSelectedFocused.svg   plain      0.25    0.48 ( 457.0)      0.34 ( 137.0)
-radioSelectedFocused.svg   plain       0.5    0.48 ( 457.0)      0.34 ( 217.0)
+radioFocused.svg           patched     0.0    0.65 ( 136.0)      0.09 (  56.0)
+radioFocused.svg           patched    0.25    0.65 ( 137.0)      0.09 ( 137.0)
+radioFocused.svg           patched     0.5    0.65 ( 137.0)      0.09 ( 217.0)
+radioFocused.svg           canvas      0.0    0.65 ( 216.0)      0.09 (  56.0)
+radioFocused.svg           canvas     0.25    0.65 ( 217.0)      0.09 ( 137.0)
+radioFocused.svg           canvas      0.5    0.65 ( 217.0)      0.09 ( 217.0)
+radioFocused.svg           resources    0.0    0.49 ( 296.0)      0.43 (  56.0)
+radioFocused.svg           resources   0.25    0.49 ( 297.0)      0.43 ( 137.0)
+radioFocused.svg           resources    0.5    0.49 ( 297.0)      0.43 ( 217.0)
+radioFocused.svg           plain       0.0    0.49 ( 376.0)      0.43 (  56.0)
+radioFocused.svg           plain      0.25    0.49 ( 377.0)      0.43 ( 137.0)
+radioFocused.svg           plain       0.5    0.49 ( 377.0)      0.43 ( 217.0)
+radioSelectedFocused.svg   jewel       0.0    0.67 ( 456.0)      0.18 (  56.0)
+radioSelectedFocused.svg   jewel      0.25    0.67 ( 457.0)      0.18 ( 137.0)
+radioSelectedFocused.svg   jewel       0.5    0.67 ( 457.0)      0.18 ( 217.0)
+radioSelectedFocused.svg   patched     0.0    0.67 ( 536.0)      0.18 (  56.0)
+radioSelectedFocused.svg   patched    0.25    0.67 ( 537.0)      0.18 ( 137.0)
+radioSelectedFocused.svg   patched     0.5    0.67 ( 537.0)      0.18 ( 217.0)
+radioSelectedFocused.svg   canvas      0.0    0.72 ( 616.0)      0.18 (  56.0)
+radioSelectedFocused.svg   canvas     0.25    0.72 ( 617.0)      0.18 ( 137.0)
+radioSelectedFocused.svg   canvas      0.5    0.72 ( 617.0)      0.18 ( 217.0)
+radioSelectedFocused.svg   resources    0.0    0.48 ( 696.0)      0.34 (  56.0)
+radioSelectedFocused.svg   resources   0.25    0.48 ( 697.0)      0.34 ( 137.0)
+radioSelectedFocused.svg   resources    0.5    0.48 ( 697.0)      0.34 ( 217.0)
+radioSelectedFocused.svg   plain       0.0    0.48 ( 776.0)      0.34 (  56.0)
+radioSelectedFocused.svg   plain      0.25    0.48 ( 777.0)      0.34 ( 137.0)
+radioSelectedFocused.svg   plain       0.5    0.48 ( 777.0)      0.34 ( 217.0)
 
-Pixel comparison of the two captures: magick compare -metric AE finds 0 differing pixels, and both PNG files have the
-same SHA-256:
-e36135f22548edc56172fc1b18393625f0be43d3b947a9ec32be3cb664be199f.
+Comparisons (magick compare -metric AE, 52 x 52 px around each glyph at offset 0). AE counts differing pixels; a
+fractional value is ImageMagick's weighted count, not a whole number of pixels:
+  focused:  jewel vs patched, Metal window:            0 pixels differ
+  selected: jewel vs patched, Metal window:            0 pixels differ
+  focused:  patched in Metal vs canvas in software:    0 pixels differ
+  focused:  patched in Metal vs canvas in Metal:       6.34118 pixels differ
+  selected: patched in Metal vs canvas in software:    1.32549 pixels differ
+  focused:  patched, Metal window vs software window:  0 pixels differ
+  selected: patched, Metal window vs software window:  0 pixels differ
+  selected: patched in Metal vs canvas in Metal:       11.2 pixels differ
 
 Result:
-- The tested Jewel output (the SVG after Int UI's palette hints patch it, through Jewel's resource painter) has a
-  stronger top-bottom than left-right mirror difference: 0.65 to 0.67 against 0.09 to 0.18.
-- Both Compose controls draw the original, unpatched SVG. They also have measurable mirror differences (0.48 to 0.49
-  top-bottom, 0.34 to 0.43 left-right), but much less directional imbalance. The inputs are not the same file, so this
-  does not compare like with like.
-- The Metal and software window backends give the same pixels. This shows no dependence on the window backend; it does
-  not rule out the shared Skia SVG rasterisation, because Compose draws SVGs through a cached bitmap.
-- Compose rounds absoluteOffset to whole pixels, so the 0.25 and 0.5 dp offsets both land 1 px off. The scores are the
-  same at the two whole-pixel positions. Fractional placement was not tested.
-- The cause is not isolated. Next experiment: capture the exact patched SVG bytes Jewel resolves, and draw those bytes
-  through plain decodeToSvgPainter beside Jewel's output, at the same size, origin and clip.
+In this 2x light-theme probe, Jewel's Icon output matches the captured patched SVG drawn without Jewel. The patched
+SVG draws the same pixels in the Metal and the software window. The focused SVG also matches the canvas circle drawn
+by the software rasteriser, whereas the canvas circle drawn by Metal is symmetric. This separates the asymmetry from
+Jewel's own painting, and strongly supports software rasterisation of the SVG as its cause.
+
+Source: Compose resources 1.12.1 (org.jetbrains.compose.components:components-resources-desktop, read with javap),
+class org.jetbrains.compose.resources.SvgPainter, renders the Skia SVGDOM through its own DrawCache into an
+ImageBitmap with config Argb8888, then draws that bitmap. Compose UI's loadSvgPainter does the same
+(compose/ui/ui/src/desktopMain/kotlin/androidx/compose/ui/res/DesktopSvgResources.desktop.kt and
+compose/ui/ui/src/commonMain/kotlin/androidx/compose/ui/graphics/vector/DrawCache.kt). A bitmap-backed Skia
+canvas rasterises on the CPU, whatever the window's render API.
+
+The selected glyph's canvas control replaces the SVG's inner cubic path with a circle, so its small residual
+difference is not separately explained. The focus ring corners finding (16-focus-ring-software.txt) also comes from
+the software rasteriser; whether it is the same Skia defect was not isolated.

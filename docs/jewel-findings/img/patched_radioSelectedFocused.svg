@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" fill="none" height="24" viewBox="0 0 24 24" width="24">
+<circle cx="12" cy="12" fill="#3574f0" id="Checkbox.Background.Selected_Checkbox.Border.Selected" r="8" stroke="#3574f0"/>
+<circle cx="12" cy="12" id="Checkbox.Focus.Wide" r="11" stroke="#3574f0" stroke-width="2"/>
+<path clip-rule="evenodd" d="M12 15C13.6569 15 15 13.6569 15 12C15 10.3431 13.6569 9 12 9C10.3431 9 9 10.3431 9 12C9 13.6569 10.3431 15 12 15Z" fill="#ffffff" fill-rule="evenodd" id="Checkbox.Foreground.Selected"/>
+</svg>

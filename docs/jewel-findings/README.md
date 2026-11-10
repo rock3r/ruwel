@@ -16,7 +16,7 @@ windows; their crops are in `img/`. Run the task again to refresh them, and comm
 | `13-standalone-defaults.txt` | Int UI standalone defaults that differ from the IDE theme |
 | `15-dark-outlined-background.txt` | Dark outlined button background differs from the IDE theme |
 | `16-focus-ring-software.txt` | Focus ring corners gain extra pixels under the software rasteriser (on screen) |
-| `17-radio-glyph-asymmetry.txt` | Radio glyphs are not symmetric top to bottom (on screen) |
+| `17-radio-glyph-asymmetry.txt` | Radio glyphs are not symmetric top to bottom: the software rasteriser (on screen) |
 | `18-fill-area.txt` | Icon layout: fill area shrinks the icon |
 | `19-tint.txt` | Icon tint: Jewel and the Swing renderer paint different colours |
 | `20-scaled-layout.txt` | Icon layers: a scaled row or column moves its children by their unscaled size |

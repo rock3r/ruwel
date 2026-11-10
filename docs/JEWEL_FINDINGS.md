@@ -496,25 +496,25 @@ missing ink. Metal puts none there, worst 9 to 10.
 
 ### Radio button glyphs are not symmetric top to bottom on screen
 
-- **Status:** open, not reported upstream yet: the cause is not isolated
+- **Status:** not a Jewel bug (kept here so nobody files it again)
 - **Found:** 2026-11-07, in the on-screen run of #66 (part of #28)
 - **Jewel version:** 0.42.0-263.7307.200
-- **Source:** not isolated. Observed through Jewel's palette-patched resource-painter path. The original SVGs are symmetric.
+- **Source:** software rasterization of the SVG. Compose's SVG painter renders into a cached CPU bitmap, even in a Metal window.
 - **Certainty:** measured
 
 **What happens.** On screen at 2x, Jewel's focused radio glyphs (`radioFocused.svg` and
-`radioSelectedFocused.svg`) are not symmetric top to bottom, although the SVGs are. In the parity
-run, the `radios` fixture's glyph check failed on the focused radios only.
+`radioSelectedFocused.svg`) are not symmetric top to bottom, although they are circles. In the
+parity run, the `radios` fixture's glyph check failed on the focused radios only.
 
-An on-screen probe later narrowed this down. The Metal and software window backends give
-identical pixels, so the window backend is not the cause; the shared Skia SVG rasterisation is not
-ruled out, because Compose draws SVGs through a cached bitmap. The result is the same at two
-whole-pixel positions; fractional placement was not tested. Jewel's output (the SVG after Int UI's
-palette hints patch it) has a stronger top-bottom than left-right mirror difference: 0.65 to 0.67
-against 0.09 to 0.18. Compose's own loaders, drawing the original unpatched SVG, show much less
-directional imbalance (0.48 to 0.49 against 0.34 to 0.43). The inputs differ, so the cause is not
-isolated. The next step is to draw Jewel's exact patched SVG bytes through plain Compose beside
-Jewel's output.
+An on-screen probe found the cause. Jewel draws `themes/expUI/icons/dark/radioFocused.svg` (and the
+selected one) after Int UI's palette hints patch its colours. In a 2x light-theme probe, Jewel's
+glyphs match those exact patched bytes drawn through plain Compose, so the asymmetry does not come
+from Jewel's own painting. The patched SVG draws the same pixels in a Metal and a software window,
+and the focused glyph matches the same circle drawn on a canvas by Skia's software rasterizer. The
+canvas circle drawn by Metal is symmetric. Compose's SVG painter renders into a cached CPU bitmap
+(Compose resources' `SvgPainter` uses an ARGB8888 `DrawCache`), so the SVG is rasterized in
+software whatever the window uses. The focus ring corners entry above also comes from the software
+rasterizer; whether it is the same Skia defect was not isolated.
 
 **What should happen.** A symmetric SVG should rasterize symmetrically.
 
@@ -524,9 +524,9 @@ with its mirror image.
 
 **Minimal repro.** `./gradlew rasterEvidence -Pmode=radio` in `jewel-oracle/` (on screen, no
 focus, `-PrenderApi=METAL` or `SOFTWARE`), scored by `tools/glyph_mirror.py`:
-`docs/jewel-findings/17-radio-glyph-asymmetry.txt`. The probe draws both focused radio SVGs at
-24 dp through Jewel's `Icon`, through Compose resources' `decodeToSvgPainter` and through Compose
-UI's `loadSvgPainter`, and compares each glyph with its own mirror.
+`docs/jewel-findings/17-radio-glyph-asymmetry.txt`. The probe captures the SVG Jewel patches
+(`ring/CapturingLogManager.kt`) and draws each focused radio through Jewel's `Icon`, through
+Compose's SVG loader from those patched bytes, and as plain canvas circles.
 
 **Effect on Ruwel.** Ruwel draws the glyphs symmetrically, as the SVGs describe. The eight focused
 radio cells in the parity run are recorded in `parity/allowed_differences.json`, owned by #5.

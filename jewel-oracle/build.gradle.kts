@@ -102,6 +102,8 @@ tasks.register<JavaExec>("rasterEvidence") {
     mainClass.set("ring.RasterEvidenceKt")
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
     args(project.findProperty("out") ?: "out", project.findProperty("mode") ?: "ring")
+    // Keeps the patched SVG that Jewel logs at trace level (see ring/CapturingLogManager.kt).
+    systemProperty("java.util.logging.manager", "ring.CapturingLogManager")
     (project.findProperty("renderApi") as String?)?.let { systemProperty("skiko.renderApi", it) }
 }
 

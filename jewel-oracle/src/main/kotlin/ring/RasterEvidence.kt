@@ -1,6 +1,8 @@
 // On-screen evidence for two "not a Jewel bug" entries in docs/JEWEL_FINDINGS.md: the focus ring
-// corners (software vs Metal) and the radio glyph asymmetry. Radios are drawn three ways: Jewel's
-// Icon, Compose resources' decodeToSvgPainter (what Jewel calls) and Compose UI's loadSvgPainter. Opens one undecorated, non-focusable
+// corners (software vs Metal) and the radio glyph asymmetry. Radios are drawn five ways: Jewel's
+// Icon; the exact SVG Jewel patched (captured from its log by CapturingLogManager) through Compose
+// resources' decodeToSvgPainter; the patched SVG's circles on a plain canvas; and the original
+// intellij/ SVG through decodeToSvgPainter and loadSvgPainter. Opens one undecorated, non-focusable
 // window that never takes focus, draws plain Compose or Jewel content at fixed device-pixel origins,
 // and captures only that window's content (java.awt.Robot, full Retina resolution).
 //
@@ -51,7 +53,7 @@ private data class Cell(val asset: String, val renderer: String, val offset: Flo
 private fun cells(): List<Cell> {
     val out = mutableListOf<Cell>()
     var row = 0
-    for (asset in ASSETS) for (renderer in listOf("jewel", "resources", "plain")) {
+    for (asset in ASSETS) for (renderer in listOf("jewel", "patched", "canvas", "resources", "plain")) {
         OFFSETS_DP.forEachIndexed { col, off -> out += Cell(asset, renderer, off, 16f + col * 40f + off, 16f + row * 40f + off) }
         row++
     }
@@ -62,18 +64,34 @@ fun main(args: Array<String>) {
     val out = File(args[0]).apply { mkdirs() }
     val mode = args.getOrElse(1) { "ring" }
     val cells = cells()
-    val size = if (mode == "ring") DpSize(120.dp, 76.dp) else DpSize(152.dp, 264.dp)
+    val patched = androidx.compose.runtime.mutableStateMapOf<String, ByteArray>()
+    val size = if (mode == "ring") DpSize(120.dp, 76.dp) else DpSize(152.dp, 424.dp)
     application {
         val state = rememberWindowState(position = WindowPosition(300.dp, 300.dp), size = size)
         Window(onCloseRequest = ::exitApplication, state = state, undecorated = true, alwaysOnTop = true,
             resizable = false, focusable = false, title = "raster-evidence") {
             IntUiTheme(isDark = false) {
                 Box(Modifier.fillMaxSize().background(Color.White)) {
-                    if (mode == "ring") PlainRing() else Radios(cells)
+                    if (mode == "ring") PlainRing() else Radios(cells, patched)
                 }
             }
             LaunchedEffect(Unit) {
                 delay(1500)
+                if (mode == "radio") {
+                    // Jewel logs each patched SVG, then the "Loading icon <path>(hints) from <url>" line.
+                    val log = CapturedPainterLog.messages.toList()
+                    log.forEachIndexed { i, msg ->
+                        if (!msg.startsWith("Patched SVG")) return@forEachIndexed
+                        val next = log.getOrNull(i + 1) ?: return@forEachIndexed
+                        val asset = ASSETS.firstOrNull { next.contains("/$it(") || next.contains("/$it ") } ?: return@forEachIndexed
+                        val svg = msg.removePrefix("Patched SVG:").trimStart()
+                        patched[asset] = svg.toByteArray()
+                        File(out, "patched_$asset").writeText(svg)
+                    }
+                    File(out, "painter_log.txt").writeText(log.joinToString("\n---\n"))
+                    println("captured ${log.size} painter log lines; patched: ${patched.keys}")
+                    delay(1000)
+                }
                 val api = window.renderApi.toString().lowercase()
                 val p = window.contentPane.locationOnScreen
                 val bounds = Rectangle(p.x, p.y, window.contentPane.width, window.contentPane.height)
@@ -107,12 +125,29 @@ private fun PlainRing() {
 }
 
 @androidx.compose.runtime.Composable
-private fun Radios(cells: List<Cell>) {
+private fun Radios(cells: List<Cell>, patched: Map<String, ByteArray>) {
     val density = LocalDensity.current
     for (c in cells) {
         val m = Modifier.absoluteOffset(c.x.dp, c.y.dp).size(24.dp)
         if (c.renderer == "jewel") {
             Icon(PathIconKey(ASSET_DIR + c.asset, Cell::class.java), null, m)
+        } else if (c.renderer == "patched") {
+            // The exact SVG Jewel patched, drawn through the same loader without Jewel.
+            patched[c.asset]?.let { Image(it.decodeToSvgPainter(density), null, m) }
+        } else if (c.renderer == "canvas") {
+            // The patched SVG's geometry drawn directly on a Compose canvas, with no SVG loader.
+            Canvas(m) {
+                val u = 1.dp.toPx(); val ctr = Offset(12 * u, 12 * u); val blue = Color(0xFF3574F0)
+                if (c.asset == "radioFocused.svg") {
+                    drawCircle(Color.White, 8.5f * u, ctr)
+                    drawCircle(blue, 8.5f * u, ctr, style = Stroke(2 * u))
+                } else {
+                    drawCircle(blue, 8f * u, ctr)
+                    drawCircle(blue, 8f * u, ctr, style = Stroke(1 * u))
+                    drawCircle(blue, 11f * u, ctr, style = Stroke(2 * u))
+                    drawCircle(Color.White, 3f * u, ctr)
+                }
+            }
         } else if (c.renderer == "resources") {
             // The loader Jewel's ResourcePainterProvider calls, without Jewel.
             val bytes = Cell::class.java.classLoader.getResourceAsStream(ASSET_DIR + c.asset)!!.readAllBytes()
