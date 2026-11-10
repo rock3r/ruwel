@@ -11,11 +11,11 @@ use super::theme::UnderlineBehavior;
 use super::{BASELINE_SHIM, HasIx, Icons, Theme, interactive};
 use rune::{El, el, row, text};
 
-/// A Jewel `Link` keyed `key`. Activation calls `on_click`.
+/// A Jewel `Link` keyed `key`, drawn at the display's `scale`. Activation calls `on_click`.
 #[track_caller]
-pub fn link<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, enabled: bool,
+pub fn link<S: HasIx>(s: &S, t: &Theme, scale: f32, key: &'static str, label: &'static str, enabled: bool,
                       on_click: fn(&mut S)) -> El {
-    link_impl(s, t, key, label, None, enabled, on_click)
+    link_impl(s, t, scale, key, label, None, enabled, on_click)
 }
 
 /// A Jewel `ExternalLink` keyed `key`: a link with the theme's external link icon after its text.
@@ -34,15 +34,16 @@ pub fn external_link<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key:
     };
     // An image inside the link, as Jewel's `Icon` is: the parity run judges its pixels as an image.
     let icon = Icon { el: icon.size(size.width, size.height).role("image"), width: size.width, height: size.height };
-    link_impl(s, t, key, label, Some(icon), enabled, on_click)
+    link_impl(s, t, scale, key, label, Some(icon), enabled, on_click)
 }
 
 /// The icon after a link's text, and its size in points.
 struct Icon { el: El, width: f32, height: f32 }
 
+#[allow(clippy::too_many_arguments)]
 #[track_caller]
-fn link_impl<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, icon: Option<Icon>, enabled: bool,
-                       on_click: fn(&mut S)) -> El {
+fn link_impl<S: HasIx>(s: &S, t: &Theme, scale: f32, key: &'static str, label: &'static str, icon: Option<Icon>,
+                       enabled: bool, on_click: fn(&mut S)) -> El {
     let f = s.ix().state(key, enabled);
     let (c, m) = (&t.link.colors, &t.link.metrics);
     let color = c.content_for(f);
@@ -59,9 +60,11 @@ fn link_impl<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str,
         .center_y().gap(m.text_icon_gap).child(text(label).font(font).color(color).offset(0.0, BASELINE_SHIM));
     // The underline runs under the text only: it is pinned in the row, short of the icon by the
     // icon and the gap, and as far down as the text sits once the row centres it beside the icon.
+    // Rune rounds that centring to device pixels, as Compose does (rune-pixel-centring.patch), and
+    // the underline is out of the flow, so it takes the same rounding here.
     if underline && enabled {
         let (icon_w, icon_h) = icon.as_ref().map_or((0.0, 0.0), |i| (i.width + m.text_icon_gap, i.height));
-        let text_top = (font.line_height.max(icon_h) - font.line_height) / 2.0;
+        let text_top = centred_on_pixels((font.line_height.max(icon_h) - font.line_height) / 2.0, scale);
         let (top, thickness) = underline_box(font.size, font.line_height);
         r = r.child(el().pin(Some(0.0), Some(text_top + top + BASELINE_SHIM), Some(icon_w), None).h(thickness).fill(color));
     }
@@ -70,6 +73,11 @@ fn link_impl<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str,
     if !enabled { return r; }
     let r = r.on_press_tx(move |s: &mut S, tx| { tx.instant(); on_click(s) });
     on_activation_keys::<S>(r, key, on_click)
+}
+
+/// `offset` rounded to whole device pixels at `scale`, half up, as Rune places a centred child.
+fn centred_on_pixels(offset: f32, scale: f32) -> f32 {
+    if scale > 0.0 { (offset * scale + 0.5).floor() / scale } else { offset }
 }
 
 /// Inter's underline, from its `post` and `hhea` tables (units per em 2048): the underline is
@@ -113,7 +121,7 @@ mod tests {
     fn view(s: &S, cx: &mut Cx<S>) -> El {
         let t = Theme::light();
         col().child(row().child(external_link(s, &t, &s.icons, cx.env().scale, "xl", "Docs", s.enabled, |s| s.opened += 1)))
-            .child(row().child(link(s, &t, "lnk", "Website", s.enabled, |s| s.clicked += 1)))
+            .child(row().child(link(s, &t, cx.env().scale, "lnk", "Website", s.enabled, |s| s.clicked += 1)))
     }
     fn runtime() -> Runtime<S> {
         let mut rt = Runtime::new(S::default(), view, (240.0, 80.0), Env::new(false, 2.0));
@@ -186,6 +194,24 @@ mod tests {
         let xl = els.iter().find(|e| e.key.as_deref() == Some("xl")).unwrap();
         let icon = els.iter().rfind(|e| e.path.starts_with(&format!("{}/", xl.path)) && e.text.is_none()).unwrap();
         assert_eq!(([icon.rect[2], icon.rect[3]], icon.rect[0] + icon.rect[2]), ([16.0, 16.0], xl.rect[0] + xl.rect[2]));
+    }
+
+    /// Hovered at 2x, the external link's 15.5 pt text sits 0.25 pt down beside its 16 pt icon, which
+    /// Rune rounds to 0.5 pt: its underline goes down with it, and stays the same distance under it.
+    #[test]
+    fn the_underline_follows_the_text_where_centring_rounds_it() {
+        let mut rt = runtime();
+        let (x, y) = rt.find("xl").unwrap();
+        step(&mut rt, |rt| rt.pointer_move(x, y));
+        let els = rt.elements();
+        let xl = els.iter().find(|e| e.key.as_deref() == Some("xl")).unwrap();
+        let inside: Vec<_> = els.iter().filter(|e| e.path.starts_with(&format!("{}/", xl.path))).collect();
+        let text = inside.iter().find(|e| e.text.is_some()).unwrap();
+        let line = inside.iter().find(|e| e.text.is_none() && e.rect[3] < 1.0).unwrap();
+        let (top, _) = underline_box(13.0, 15.5);
+        assert_eq!(text.rect[1] - xl.rect[1], 0.5, "the text is centred on device pixels");
+        // Rune keeps layout lengths to a 128th of a point, well under the 0.25 pt this is about.
+        assert!((line.rect[1] - text.rect[1] - top).abs() < 0.01, "{} under the text, want {top}", line.rect[1] - text.rect[1]);
     }
 
     /// Inter at 13 pt in Ruwel's 15.5 pt line: the baseline is 12.48 pt down, and Skia's underline

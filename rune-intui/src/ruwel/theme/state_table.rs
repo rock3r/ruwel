@@ -275,7 +275,7 @@ fn view(s: &S, _: &mut Cx<S>) -> El {
     let root = col()
         .child(button(s, &t, "ok", "OK", ButtonKind::Default, enabled, |_| {}))
         .child(button(s, &t, "cancel", "Cancel", ButtonKind::Outlined, enabled, |_| {}))
-        .child(link(s, &t, "lnk", "Link", enabled, |_| {}))
+        .child(link(s, &t, 2.0, "lnk", "Link", enabled, |_| {}))
         .child(checkbox(s, &t, &icons, 2.0, "cb", "Box", s.checked, enabled, |_| {}))
         .child(radio(s, &t, &icons, 2.0, "rb", "Radio", s.checked, enabled, |_| {}));
     track_window_activation::<S>(root)

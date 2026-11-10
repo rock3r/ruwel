@@ -277,3 +277,20 @@ class HashTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PatchTest(unittest.TestCase):
+    """The Rune record names each patch setup.sh applies and whether it is applied."""
+
+    def test_setup_applies_every_recorded_patch(self):
+        setup = (pathlib.Path(__file__).resolve().parent.parent / "setup.sh").read_text()
+        for name in provenance.PATCHES:
+            self.assertIn(name.removesuffix(".patch"), setup, name)
+            self.assertTrue((pathlib.Path(__file__).resolve().parent.parent / name).is_file(), name)
+
+    def test_a_patch_is_unknown_without_a_rune_checkout(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            for name in provenance.PATCHES:
+                (root / name).write_text("")
+                self.assertIsNone(provenance.patch_applied(root, name))

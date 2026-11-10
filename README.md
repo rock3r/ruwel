@@ -94,7 +94,7 @@ and dark themes use the `_dark` sibling. A missing `_dark` file is an error, as 
 ## Run it
 
 ```sh
-./setup.sh          # clone Rune at 781e2b6 into vendor/ and apply rune-on_focus_change.patch
+./setup.sh          # clone Rune at 781e2b6 into vendor/ and apply the Rune patches (docs/RUNE_PATCHES.md)
 ./run_parity.sh     # render both sides, compare, exit 1 on any failed check
 ```
 
@@ -200,12 +200,14 @@ tools/provenance.py          checks the provenance of reused Jewel outputs; writ
 tools/hot_reload.py          restarts rune-dev for hot.sh after an edit that cannot patch in place
 tools/hot_smoke.py           end-to-end check of hot.sh: a patch keeps state, an impl edit restarts
 rune-on_focus_change.patch   prototype of El::on_focus_change, the Rune API this port needs
+rune-pixel-centring.patch    centring rounded to whole device pixels, as Compose rounds it (#139)
 PLAN.md                      the plan, as reviewed by Astra (GPT-6 Astra, through Pioneer)
 docs/                        findings sent to Astra for co-review, and ADDING_A_COMPONENT.md
 docs/JEWEL_FINDINGS.md       bugs and test gaps found in Jewel itself
 docs/THEME.md                Ruwel's themes and tokens, and how they are compared with Jewel
 docs/STATE.md                component state, the two priority rules and window activation
 docs/controls.md             buttons and selection controls: what each draws and how it activates
+docs/RUNE_PATCHES.md         the patches Ruwel applies to Rune, and why
 docs/icons.md                the icons user guide
 docs/ICONS_ARCHITECTURE.md   how icons are resolved, laid out, painted and cached
 docs/CI.md                   the nightly CI run

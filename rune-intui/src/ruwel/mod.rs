@@ -29,3 +29,6 @@ pub use memo::{memo_pure, view_pass};
 pub use text_field::text_field;
 pub use title_bar::{TitleBarScope, title_bar};
 pub use theme::{BASELINE_SHIM, Theme};
+
+#[cfg(test)]
+mod pixel_centring_tests;

@@ -37,6 +37,8 @@ ORACLE_INPUTS = [
 ]
 
 PATCH = "rune-on_focus_change.patch"
+# Every patch setup.sh applies to vendor/rune, in order. PATCH stays the record's `patch` field.
+PATCHES = [PATCH, "rune-pixel-centring.patch"]
 
 
 def sha256(path):
@@ -181,9 +183,9 @@ def os_info():
     return {"name": name, "version": version, "arch": platform.machine()}
 
 
-def patch_applied(root):
-    """True if the Rune patch is applied in vendor/rune, False if it is not, None if unknown."""
-    rune, patch = root / "vendor/rune", root / PATCH
+def patch_applied(root, name=PATCH):
+    """True if the Rune patch `name` is applied in vendor/rune, False if it is not, None if unknown."""
+    rune, patch = root / "vendor/rune", root / name
     if not (rune / ".git").exists() or not patch.exists():
         return None
     if git(rune, "apply", "--reverse", "--check", str(patch)) is not None:
@@ -213,8 +215,9 @@ def rune_record(root=ROOT, binary=None, scale=2.0):
         "side": "rune",
         "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "git": {"commit": git(root, "rev-parse", "HEAD"),
-                "dirty": bool(git(root, "status", "--porcelain", "--", "rune-intui", "scenarios", PATCH))},
-        "rune": {"revision": git(rune, "rev-parse", "HEAD"), "patch": PATCH, "patch_applied": patch_applied(root)},
+                "dirty": bool(git(root, "status", "--porcelain", "--", "rune-intui", "scenarios", *PATCHES))},
+        "rune": {"revision": git(rune, "rev-parse", "HEAD"), "patch": PATCH, "patch_applied": patch_applied(root),
+                 "patches": {name: patch_applied(root, name) for name in PATCHES}},
         "rustc": rustc,
         "os": os_info(),
         "gpu": gpu_info(binary),

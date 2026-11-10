@@ -1,0 +1,40 @@
+--- a/crates/rune/src/runtime/anchor.rs
++++ b/crates/rune/src/runtime/anchor.rs
+@@ -68,6 +68,27 @@
+         return None;
+     }
+     Some((own.max(other) - 0.5).floor().max(0.0))
++}
++
++/// `(x, y)`, node `i`'s offset in its parent, with each axis its parent centres it on rounded to
++/// whole device pixels at `scale`, half up, as Compose's `Alignment.Center` and
++/// `Arrangement.Center` round a centring offset. A flex row or column centres a child across
++/// with `align_items` (or the child's `align_self`) and along with `justify_content`; an
++/// absolutely placed child keeps its offset.
++fn centred_on_pixels(taffy: &LayoutEngine, nodes: &[Node], i: usize, (x, y): (f32, f32), scale: f32) -> (f32, f32) {
++    use taffy::style::{AlignContentKeyword, AlignItemsKeyword};
++    use taffy::{FlexboxContainerStyle, FlexboxItemStyle};
++    let Some(p) = nodes[i].parent else { return (x, y) };
++    let (parent, child) = (taffy.style(nodes[p].taffy), taffy.style(nodes[i].taffy));
++    if scale <= 0.0 || child.position() == taffy::Position::Absolute || parent.display() != taffy::Display::Flex {
++        return (x, y);
++    }
++    let across = FlexboxItemStyle::align_self(child).unwrap_or(FlexboxContainerStyle::align_items(parent)).keyword == AlignItemsKeyword::Center;
++    let along = FlexboxContainerStyle::justify_content(parent).keyword == AlignContentKeyword::Center;
++    let round = |v: f32| (v * scale + 0.5).floor() / scale;
++    let row = matches!(parent.flex_direction(), taffy::FlexDirection::Row | taffy::FlexDirection::RowReverse);
++    let (centre_x, centre_y) = if row { (along, across) } else { (across, along) };
++    (if centre_x { round(x) } else { x }, if centre_y { round(y) } else { y })
+ }
+ 
+ impl<S: 'static> Measurement<'_, S> {
+@@ -85,7 +106,8 @@
+             };
+             nodes[i].id = id;
+             self.node_index.insert(id, i);
+-            let l = taffy.box_layout(nodes[i].taffy);
++            let mut l = taffy.box_layout(nodes[i].taffy);
++            (l.x, l.y) = centred_on_pixels(taffy, nodes, i, (l.x, l.y), self.env.scale);
+             nodes[i].local = MRect::new(l.x, l.y, l.w, l.h);
+             let (px, py) = nodes[i].parent.map_or((0.0, 0.0), |p| (nodes[p].target[0], nodes[p].target[1]));
+             let mut x = px + l.x;

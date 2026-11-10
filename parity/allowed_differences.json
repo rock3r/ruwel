@@ -644,62 +644,6 @@
       "owner": "#59"
     },
     {
-      "id": "links-real-lnk-enter-down-chrome",
-      "check": "pixels",
-      "target": {
-        "component": "lnk",
-        "scene": "real_lnk_enter_down",
-        "field": "chrome_ratio"
-      },
-      "allow": {
-        "max": 0.067
-      },
-      "reason": "Compose rounds a vertical centring offset to whole pixels and Rune does not: the 15.5 pt link, centred in its 24 pt row, sits at y 16.5 in Jewel (8.5 px rounded to 9) and at y 16.25 in Rune, so pixel snapping draws Rune's focus halo 1 px shorter and its text 0.62 px higher (centroid dy). Measured on screen at 2x: 0.0661.",
-      "owner": "#139"
-    },
-    {
-      "id": "links-real-lnk-enter-down-text",
-      "check": "pixels",
-      "target": {
-        "component": "lnk",
-        "scene": "real_lnk_enter_down",
-        "field": "text_mean_delta"
-      },
-      "allow": {
-        "max": 13.2
-      },
-      "reason": "Compose rounds a vertical centring offset to whole pixels and Rune does not: the 15.5 pt link, centred in its 24 pt row, sits at y 16.5 in Jewel (8.5 px rounded to 9) and at y 16.25 in Rune, so pixel snapping draws Rune's focus halo 1 px shorter and its text 0.62 px higher (centroid dy). Measured on screen at 2x: 13.18.",
-      "owner": "#139"
-    },
-    {
-      "id": "links-real-lnk-clicked-chrome",
-      "check": "pixels",
-      "target": {
-        "component": "lnk",
-        "scene": "real_lnk_clicked",
-        "field": "chrome_ratio"
-      },
-      "allow": {
-        "max": 0.067
-      },
-      "reason": "Compose rounds a vertical centring offset to whole pixels and Rune does not: the 15.5 pt link, centred in its 24 pt row, sits at y 16.5 in Jewel (8.5 px rounded to 9) and at y 16.25 in Rune, so pixel snapping draws Rune's focus halo 1 px shorter and its text 0.62 px higher (centroid dy). Measured on screen at 2x: 0.0661.",
-      "owner": "#139"
-    },
-    {
-      "id": "links-real-lnk-clicked-text",
-      "check": "pixels",
-      "target": {
-        "component": "lnk",
-        "scene": "real_lnk_clicked",
-        "field": "text_mean_delta"
-      },
-      "allow": {
-        "max": 13.2
-      },
-      "reason": "Compose rounds a vertical centring offset to whole pixels and Rune does not: the 15.5 pt link, centred in its 24 pt row, sits at y 16.5 in Jewel (8.5 px rounded to 9) and at y 16.25 in Rune, so pixel snapping draws Rune's focus halo 1 px shorter and its text 0.62 px higher (centroid dy). Measured on screen at 2x: 13.18.",
-      "owner": "#139"
-    },
-    {
       "id": "sliders-unfocused-drag-press-focused",
       "check": "behaviour",
       "target": {

@@ -152,7 +152,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
         3 => body
             // Each link in a row of its own, so the column does not stretch it.
             .child(row().child(external_link(s, t, icons, scale, "lnk_docs", "Open the documentation", true, |s| s.link_clicks += 1)))
-            .child(row().child(link(s, t, "lnk_notes", "Show the release notes", true, |s| s.link_clicks += 1)))
+            .child(row().child(link(s, t, scale, "lnk_notes", "Show the release notes", true, |s| s.link_clicks += 1)))
             .child(row().child(external_link(s, t, icons, scale, "lnk_off", "Disabled external link", false, |_| {})))
             .child(caption(t, times("Links opened", s.link_clicks))),
         4 => body

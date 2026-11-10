@@ -29,7 +29,7 @@ fn block(s: &State, dark: bool, scale: f32) -> El {
     let k = |key: &'static str, dark_key: &'static str| if dark { dark_key } else { key };
     row().w_full().h(48.0).fill(t.global_colors.panel_background).padding(12.0).gap(16.0).center_y()
         .child(external_link(s, t, &s.icons, scale, k("xl", "dark_xl"), "Docs", true, |s: &mut State| s.opened += 1))
-        .child(link(s, t, k("lnk", "dark_lnk"), "Website", true, |s: &mut State| s.clicked += 1))
+        .child(link(s, t, scale, k("lnk", "dark_lnk"), "Website", true, |s: &mut State| s.clicked += 1))
         .child(external_link(s, t, &s.icons, scale, k("xl_off", "dark_xl_off"), "Offline", false, |_| {}))
 }
 
