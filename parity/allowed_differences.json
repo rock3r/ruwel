@@ -672,6 +672,32 @@
       },
       "reason": "Jewel's Slider focuses itself when a click or a drag ends (focusRequester.requestFocus in gestureEndAction), so it has no focus while the drag lasts. Rune focuses a control when it is pressed and has no way for a handler to move focus, so Ruwel's slider has focus from the press. The values and the finished change match on every step.",
       "owner": "#141"
+    },
+    {
+      "id": "info-texts-wrapped-height",
+      "check": "tree",
+      "target": {
+        "component": "wrapped",
+        "field": "bounds"
+      },
+      "allow": {
+        "tolerance_pt": 1.0
+      },
+      "reason": "info_texts fixture: the InfoText that wraps onto three lines. Compose spaces the lines by the full 15 sp line height and trims only the first and the last line, so it is 15 x 2 + 14.52 = 44.5 dp; Rune spaces its lines by the 14.5 pt line box it gets for a single trimmed line, so it is 43.5 pt. Rune cannot trim only the outer lines (anomalyco/rune#107). The text's pixels match; only the height differs.",
+      "owner": "#10"
+    },
+    {
+      "id": "info-texts-dark-wrapped-height",
+      "check": "tree",
+      "target": {
+        "component": "dark_wrapped",
+        "field": "bounds"
+      },
+      "allow": {
+        "tolerance_pt": 1.0
+      },
+      "reason": "info_texts fixture: the InfoText that wraps onto three lines. Compose spaces the lines by the full 15 sp line height and trims only the first and the last line, so it is 15 x 2 + 14.52 = 44.5 dp; Rune spaces its lines by the 14.5 pt line box it gets for a single trimmed line, so it is 43.5 pt. Rune cannot trim only the outer lines (anomalyco/rune#107). The text's pixels match; only the height differs.",
+      "owner": "#10"
     }
   ],
   "shims": [
@@ -680,7 +706,7 @@
       "constant": "LINE_TRIM_SHIM",
       "file": "rune-intui/src/ruwel/theme/global.rs",
       "value": 1.5,
-      "reason": "Compose trims the leading of a single line (LineHeightStyle Trim.Both), so Inter 13 sp with a 17 sp line height takes its ascent and descent, 15.73 dp, rounded to device pixels (15.5 dp at 2x); Rune cannot trim a line box, and rounds one up to device pixels when the text asks (El::rounded_lines, as every Ruwel text does), so Ruwel gives Rune a line box 1.5 pt smaller, which rounds as Compose does at every common scale.",
+      "reason": "Compose trims the leading of a single line (LineHeightStyle Trim.Both), so one line of Inter takes its ascent and descent, size x (1984 + 494) / 2048: 15.73 dp for Inter 13 and 14.52 dp for Inter 12, rounded to device pixels. Rune cannot trim a line box, and rounds one up to device pixels when the text asks (El::rounded_lines, as every Ruwel text does), so TextStyle::rune_line_height gives Rune Inter's natural height rounded to the nearest half point (15.5 pt and 14.5 pt). For a family whose metrics Ruwel does not know (JetBrains Mono), the line box is the theme's line height minus LINE_TRIM_SHIM, 1.5 pt.",
       "owner": "anomalyco/rune#107"
     }
   ]

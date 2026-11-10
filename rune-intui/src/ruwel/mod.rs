@@ -7,6 +7,7 @@ pub mod chip;
 pub mod icon_button;
 pub mod icons;
 pub mod interaction;
+pub mod info_text;
 pub mod link;
 pub mod memo;
 pub mod perf_warn;
@@ -26,6 +27,7 @@ pub use icons::{BlendMode, Horizontal, IconAlign, IconHints, IconLayer, IconLayo
 pub use interaction::{ComponentState, HasIx, Ix, interactive, track_window_activation};
 pub use divider::{DividerLook, Orientation, divider, divider_with};
 pub use group_header::group_header;
+pub use info_text::info_text;
 pub use link::{external_link, link};
 pub use segmented_control::segmented_control;
 pub use slider::slider;

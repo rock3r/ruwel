@@ -86,3 +86,43 @@ The theme comparison checks `theme.group_header` against Jewel's styling dump, w
 theme's values.
 
 The showcase's Layout page has a group header and a disabled one.
+
+## Info text
+
+Info text is secondary text, such as a hint under a field or the time of the last save. Ruwel's
+`info_text` is Jewel's `InfoText`:
+
+```rust
+info_text(t, "Saved 2 minutes ago")
+info_text(t, "Changes apply after the IDE restarts.").w(240.0)
+```
+
+### What info text draws
+
+Info text uses the theme's info text colour, `global_colors.text.info` (gray 7, `#818594`), and the
+`medium` typography: Inter 12 on a 15-point line. It wraps at the width its parent gives it, as
+Jewel's text does by default. It takes no input or focus, and accessibility tools read it as text.
+
+![Info texts in a light and a dark block: Saved 2 minutes ago, and a sentence that wraps onto three lines](img/info-texts.png)
+
+### Where Ruwel differs from Jewel
+
+One line of info text is as tall as Jewel's, 14.5 points (see "Rune adjustments" in `THEME.md`).
+Text that wraps is shorter by up to a point. Compose spaces its lines by the full 15-point line
+height and trims only the leading above the first line and below the last. Rune spaces its lines by
+the trimmed height of a single line. Three lines are 44.5 points in Jewel and 43.5 in Ruwel. The
+words wrap in the same places and draw the same pixels. The difference goes away with
+anomalyco/rune#107.
+
+### How info text is tested
+
+The `info_texts` parity fixture shows the texts in the image above, in a light block and a dark
+block: a short text and one that wraps in a 160-point column. The parity run compares their trees
+and pixels with Jewel's. The wrapping text's height is an allowed difference, for the reason above.
+Its scenario, `no_input`, moves the pointer over the texts, clicks one and presses Tab, and checks
+that nothing takes focus.
+
+The tests in `rune-intui/src/ruwel/theme/global.rs` check the line box for Inter 13 and Inter 12
+against Compose's height at each display scale.
+
+The showcase's Layout page has an info text that wraps.

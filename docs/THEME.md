@@ -133,19 +133,30 @@ compare them with Jewel's pixels.
 
 ## Rune adjustments
 
-One constant adapts Jewel's text to Rune. It comes from a Rune limitation: Rune cannot trim the
+Ruwel adapts Jewel's text to Rune in one place, `TextStyle::rune_line_height()` in
+`rune-intui/src/ruwel/theme/global.rs`. It comes from a Rune limitation: Rune cannot trim the
 leading of a line box (anomalyco/rune#107). It is recorded under `shims` in
 `parity/allowed_differences.json`.
 
-- `LINE_TRIM_SHIM` (1.5 pt): Compose trims the leading above the first line and below the last
-  line. So one line of Inter 13 sp with a 17 sp line height takes its ascent and descent, 15.73 dp,
-  rounded to whole device pixels: 16 dp at 1x and 15.5 dp at 2x. `TextStyle::to_rune()` gives Rune
-  a line box 1.5 pt smaller than the theme's line height. Every Ruwel text asks Rune to round its
-  line box up to whole device pixels (`El::rounded_lines`), so a 15.5 pt box comes out at
-  Compose's height at every common scale.
+- Compose trims the leading above the first line and below the last line. So one line of Inter
+  takes only its ascent and descent, `size x (1984 + 494) / 2048`, rounded to whole device pixels:
+  15.73 dp for Inter 13 (16 px at 1x, 31 px at 2x) and 14.52 dp for Inter 12 (15 px at 1x, 29 px
+  at 2x). `TextStyle::to_rune()` gives Rune a line box of that natural height, rounded to the
+  nearest half point: 15.5 pt for Inter 13 and 14.5 pt for Inter 12. Every Ruwel text asks Rune to
+  round its line box up to whole device pixels (`El::rounded_lines`), so one line comes out at
+  Compose's height. For Inter 13 that holds at every common scale. For Inter 12 it holds at 1x,
+  1.5x, 2x and 3x; at 1.25x, 1.75x and 2.5x, Rune's line is one pixel taller, because Compose
+  rounds to the nearest pixel and Rune rounds up.
+- For a family whose metrics Ruwel does not know (JetBrains Mono, the editor style), the line box is
+  the theme's line height minus `LINE_TRIM_SHIM`, 1.5 pt.
+
+Text that wraps onto several lines does not match yet. Compose spaces the lines by the full line
+height and trims only the first and the last; Rune spaces them by the line box it is given. Three
+lines of `InfoText` are 44.5 dp in Jewel and shorter in Ruwel. The `info_texts` fixture records
+this as an allowed difference until anomalyco/rune#107.
 
 With the line box right, Compose and Rune place the baseline at the same height, so no constant
 moves the text. An earlier `BASELINE_SHIM` of 0.5 pt only made up for a line box 0.5 pt too tall
 at 2x, and was removed.
 
-The token keeps Jewel's value (17 sp), so the comparison stays exact.
+The tokens keep Jewel's line heights (17 sp, 15 sp and so on), so the comparison stays exact.

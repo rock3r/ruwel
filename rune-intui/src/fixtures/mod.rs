@@ -66,6 +66,7 @@ registry! {
     selectable_icon_buttons,
     segmented_controls,
     icon_action_buttons,
+    info_texts,
     links,
     radios,
     slim_buttons,
