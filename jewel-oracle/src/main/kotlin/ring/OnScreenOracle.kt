@@ -112,6 +112,21 @@ private class Synthetic(private val root: java.awt.Container) {
     }
     fun key(code: Int, ch: Char) { keyDown(code, ch); keyUp(code, ch) }
 
+    /**
+     * A wheel of [n] notches at (px, py): an AWT mouse wheel event of line units, as a notched
+     * mouse sends, dispatched to the component under the pointer like the other synthetic events,
+     * so it never reaches another app. Compose reads a wheel event with Shift as horizontal; here
+     * Shift is only the event's modifier flag, and no key goes anywhere.
+     */
+    fun wheel(px: Int, py: Int, n: oracle.WheelNotches) {
+        move(px, py)
+        val c = target(px, py)
+        val p = SwingUtilities.convertPoint(root, px, py, c)
+        val (mods, notches) = if (n.dy != 0) 0 to n.dy else InputEvent.SHIFT_DOWN_MASK to n.dx
+        c.dispatchEvent(java.awt.event.MouseWheelEvent(c, MouseEvent.MOUSE_WHEEL, System.currentTimeMillis(), mods, p.x, p.y,
+            px, py, 0, false, java.awt.event.MouseWheelEvent.WHEEL_UNIT_SCROLL, 1, notches, notches.toDouble()))
+    }
+
     /** The key goes down: a press, and the character it types. AWT sends both again for each repeat. */
     fun keyDown(code: Int, ch: Char) {
         keysDown.down(code)
@@ -488,8 +503,10 @@ fun main(args: Array<String>) {
                         val step = el.jsonObject
                         val (px, py) = step["key"]?.jsonPrimitive?.content?.let { run.controls.getValue(it).centre }
                             ?: step["at"]?.jsonArray?.let { it[0].jsonPrimitive.int to it[1].jsonPrimitive.int } ?: (input.x to input.y)
+                        val scrollsBefore = (run.fixture as? oracle.ScrollProbe)?.scrollPositions().orEmpty()
                         when (step["op"]!!.jsonPrimitive.content) {
                             "move" -> input.move(px, py)
+                            "wheel" -> input.wheel(px, py, oracle.wheelNotches(step))
                             "down" -> input.down(px, py)
                             "up" -> input.up(px, py)
                             "click" -> { input.down(px, py); input.up(px, py) }
@@ -508,6 +525,13 @@ fun main(args: Array<String>) {
                             }
                         }
                         delay(500)
+                        if (step["op"]!!.jsonPrimitive.content == "wheel") {
+                            val after = (run.fixture as? oracle.ScrollProbe)?.scrollPositions().orEmpty()
+                            oracle.wheelCalibration(scrollsBefore, after, oracle.wheelNotches(step))?.let {
+                                System.err.println("bad wheel step ${run.fixture.name}, step ${i + 1}: $it")
+                                kotlin.system.exitProcess(2)
+                            }
+                        }
                         step["snap"]?.jsonPrimitive?.content?.let { snap ->
                             var img: java.awt.image.BufferedImage? = null
                             for (attempt in 1..SNAP_ATTEMPTS) {

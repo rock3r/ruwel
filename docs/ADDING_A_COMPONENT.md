@@ -104,10 +104,37 @@ registry! {
 Add `scenarios/<name>/*.json`. Each file has a `name`, a `doc` and `steps`. A step is one of
 `move`, `down`, `up`, `click` (each at a `key` or at a point `at: [x, y]`), `key` (`Tab`,
 `Space`, `Enter`), the held-key steps `key_down`, `key_repeat` and `key_up` (see
-[Held keys](#held-keys)), and `window` (`"state": "inactive"` or `"active"`). A step with
-`"snap": "<frame>"` is also captured as an image on both sides and compared. See
-`scenarios/buttons/press_and_hover.json`, and `scenarios/buttons/inactive_window.json` for
-`window` steps.
+[Held keys](#held-keys)), `wheel` (see [The wheel](#the-wheel)), and `window`
+(`"state": "inactive"` or `"active"`). A step with `"snap": "<frame>"` is also captured as an image
+on both sides and compared. See `scenarios/buttons/press_and_hover.json`, and
+`scenarios/buttons/inactive_window.json` for `window` steps.
+
+### The wheel
+
+`{"op": "wheel", "key": "list", "dy": 3}` turns a mouse wheel three notches down over `list` (or
+over a point `at: [x, y]`), and `"dx"` turns it sideways (issue #174). Notches are positive toward
+the end, down or right, and negative back toward the start. A step gives one of `dx` and `dy`, not
+zero and not both.
+
+One notch scrolls 10 pt on every runner. That is how far Compose scrolls a notch of a mouse wheel
+on macOS, where the oracle runs (`MacOSCocoaConfig`). A notched wheel scrolls smoothly in Compose,
+and each oracle takes its observation after the scroll ends.
+
+| Runner | Down (`dy`) | Sideways (`dx`) |
+| --- | --- | --- |
+| Headless Jewel oracle | `scroll(dy, ScrollWheel.Vertical)` in Compose's test input | `scroll(dx, ScrollWheel.Horizontal)` |
+| On-screen Jewel oracle | An AWT `MOUSE_WHEEL` event of `dy` line units, dispatched to the window's content like the other synthetic events, so no other app sees it | The same event with the Shift flag, which Compose reads as sideways. The flag is part of the event: no key goes down. |
+| Rune | `Runtime::wheel_xy` of `-10 × dy` pt, or `{"type": "wheel", "dy": …}` in a script | `-10 × dx` pt across |
+
+Rune's delta moves the content, so a notch toward the end is negative there.
+
+Each oracle checks the distance. A fixture with scrollable containers implements `ScrollProbe`
+(`jewel-oracle/src/main/kotlin/Wheel.kt`) and lists each container's offset and largest offset. After
+a wheel step, every container that moved must have moved 10 pt a notch, or to the end it reached
+first. If one did not, the run stops with an error that names the container and both distances,
+rather than comparing a scroll of another length with Rune's. A fixture's `observe` can add the
+offsets too, so the behaviour check compares them with Rune's. `WheelTest` and the Rune runner's
+`wheel` tests check both distances and the end.
 
 ### Held keys
 

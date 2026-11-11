@@ -39,6 +39,20 @@ fn observe<S: Spec>(rt: &Runtime<S>) -> Value {
     Value::Object(o)
 }
 
+/// How far one notch of a wheel step scrolls, in points, as Compose scrolls a notch on macOS
+/// (`MacOSCocoaConfig`). The Jewel oracle's `Wheel.kt` checks the same distance.
+pub const WHEEL_NOTCH_PT: f32 = 10.0;
+
+/// The notches of a `{"op": "wheel", "dx": M, "dy": N}` step, positive toward the end (right or
+/// down), with the oracle's rules: one axis, not zero.
+pub fn wheel_notches(step: &Value) -> (i64, i64) {
+    let n = |k: &str| step[k].as_i64().unwrap_or(0);
+    let (dx, dy) = (n("dx"), n("dy"));
+    assert!(dx != 0 || dy != 0, "a wheel step needs a non-zero \"dx\" or \"dy\"");
+    assert!(dx == 0 || dy == 0, "a wheel step scrolls one axis: give \"dx\" or \"dy\", not both");
+    (dx, dy)
+}
+
 /// The window activation that a `{"op": "window", "state": ...}` step asks for.
 pub fn window_active(step: &Value) -> bool {
     match step["state"].as_str() {
@@ -110,6 +124,13 @@ pub fn run<S: Spec>(sc: &Value) -> Vec<Value> {
             "key_up" => { rt.key_up(scenario_key(step)); }
             // Another window takes focus ("inactive") or gives it back ("active").
             "window" => rt.window_focus(window_active(step)),
+            // Rune's positive delta moves the content down and right: toward the start.
+            "wheel" => {
+                let (x, y) = point(&rt, step);
+                let (dx, dy) = wheel_notches(step);
+                rt.pointer_move(x, y);
+                rt.wheel_xy(x, y, -WHEEL_NOTCH_PT * dx as f32, -WHEEL_NOTCH_PT * dy as f32);
+            }
             op => panic!("unknown op {op}"),
         }
         settle(&mut rt);
@@ -238,4 +259,66 @@ fn a_key_tap_goes_down_and_comes_up() {
     let obs = run::<OnRelease>(&sc);
     assert_eq!(obs.last().unwrap()["focused"], json!("c"));
     assert_eq!(obs.last().unwrap()["activations"], json!(1));
+}
+
+/// A vertical list 100 pt tall over 480 pt of rows, and a horizontal one 100 pt wide over 480 pt:
+/// the Jewel oracle's `WheelTest` fixture.
+mod wheel {
+    use super::*;
+    use rune::{Cx, El, ScrollSpec, col, row, text};
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    #[derive(Default)]
+    pub struct Wheel { ix: ruwel::Ix, down: Rc<Cell<f32>>, across: Rc<Cell<f32>> }
+    impl ruwel::HasIx for Wheel {
+        fn ix(&self) -> &ruwel::Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut ruwel::Ix { &mut self.ix }
+    }
+    impl Spec for Wheel {
+        const NAME: &'static str = "wheel_test";
+        const SIZE: (f32, f32) = (240.0, 240.0);
+        const SCENES: &'static [fixtures::Scene<Self>] = &[("normal", |_| {})];
+        fn view(s: &Self, _: &mut Cx<Self>) -> El {
+            let (down, across) = (s.down.clone(), s.across.clone());
+            let mut rows = col();
+            for n in 1..=20 { rows = rows.child(text(format!("Row {n}")).h(24.0)); }
+            let mut cols = row();
+            for n in 1..=6 { cols = cols.child(text(format!("Column {n}")).w(80.0)); }
+            col().items_start()
+                .child(col().key("down").w(100.0).h(100.0).scroll(ScrollSpec { stick_bottom: false }).child(rows)
+                    .on_scroll_offset(move |at| down.set(at.offset[1])))
+                .child(row().key("across").w(100.0).h(40.0).scroll_x().child(cols)
+                    .on_scroll_offset(move |at| across.set(at.offset[0])))
+        }
+        fn observe(&self, into: &mut Map<String, Value>) {
+            into.insert("down_offset".into(), json!(self.down.get()));
+            into.insert("across_offset".into(), json!(self.across.get()));
+        }
+    }
+
+    fn offsets(steps: Value) -> Vec<(f64, f64)> {
+        run::<Wheel>(&json!({"name": "wheel", "steps": steps})).iter()
+            .map(|o| (o["down_offset"].as_f64().unwrap(), o["across_offset"].as_f64().unwrap())).collect()
+    }
+
+    #[test]
+    fn a_notch_scrolls_10_pt_toward_the_end_and_back() {
+        assert_eq!(offsets(json!([
+            {"op": "wheel", "key": "down", "dy": 3},
+            {"op": "wheel", "key": "down", "dy": -2},
+            {"op": "wheel", "key": "across", "dx": 2},
+        ])), vec![(30.0, 0.0), (10.0, 0.0), (10.0, 20.0)]);
+    }
+
+    #[test]
+    fn a_wheel_stops_at_the_end() {
+        assert_eq!(offsets(json!([{"op": "wheel", "key": "down", "dy": 50}])), vec![(380.0, 0.0)]);
+    }
+
+    #[test]
+    #[should_panic(expected = "a wheel step scrolls one axis")]
+    fn a_wheel_step_scrolls_one_axis() {
+        offsets(json!([{"op": "wheel", "key": "down", "dx": 1, "dy": 1}]));
+    }
 }

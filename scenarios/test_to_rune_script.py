@@ -59,5 +59,25 @@ class HeldKeys(unittest.TestCase):
         self.assertIn("at least 1", refused([{"op": "key_down", "name": "Space"}, {"op": "key_repeat", "name": "Space", "count": 0}, {"op": "key_up", "name": "Space"}]))
 
 
+class Wheel(unittest.TestCase):
+    """The wheel step (#174): a move, then a wheel of 10 pt a notch toward the end."""
+
+    def wheels(self, steps):
+        return [(e["dx"], e["dy"], e["precise"]) for e in convert({"steps": steps})["events"] if e["type"] == "wheel"]
+
+    def test_a_notch_scrolls_10_pt_toward_the_end(self):
+        self.assertEqual(self.wheels([{"op": "wheel", "key": "list", "dy": 3}, {"op": "wheel", "at": [10, 20], "dx": -2}]),
+                         [(0, -30, False), (20, 0, False)])
+
+    def test_the_pointer_moves_there_first(self):
+        ev = convert({"steps": [{"op": "wheel", "key": "list", "dy": 1}]})["events"]
+        self.assertEqual([(e["type"], e.get("key")) for e in ev], [("move", "list"), ("wheel", "list")])
+
+    def test_a_wheel_step_needs_one_axis(self):
+        for st in ({"op": "wheel", "key": "list"}, {"op": "wheel", "key": "list", "dx": 1, "dy": 1}):
+            with self.assertRaises(ValueError):
+                convert({"steps": [st]})
+
+
 if __name__ == "__main__":
     unittest.main()

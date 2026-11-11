@@ -7,6 +7,17 @@ when the script says so, as the Jewel oracle does (jewel-oracle/src/main/kotlin/
 held-key steps are checked before converting, with the same rules as the oracle's `checkHeldKeys`."""
 import json, sys
 
+# One wheel notch scrolls 10 pt, as Compose scrolls a notch on macOS (jewel-oracle Wheel.kt). Rune's
+# positive delta moves the content down and right, so a notch toward the end is -10.
+WHEEL_NOTCH_PT = 10
+
+def wheel_deltas(st):
+    """The Rune deltas (dx, dy) of a wheel step, with the oracle's rules: one axis, not zero."""
+    dx, dy = st.get("dx", 0), st.get("dy", 0)
+    if dx == 0 and dy == 0: raise ValueError('a wheel step needs a non-zero "dx" or "dy"')
+    if dx != 0 and dy != 0: raise ValueError('a wheel step scrolls one axis: give "dx" or "dy", not both')
+    return -WHEEL_NOTCH_PT * dx, -WHEEL_NOTCH_PT * dy
+
 KEYS = {"Tab": "Tab", "Enter": "Enter", "Space": " ", "Left": "Left", "Right": "Right",
         "Up": "Up", "Down": "Down", "Home": "Home", "End": "End", "PageUp": "PageUp", "PageDown": "PageDown"}
 
@@ -50,6 +61,10 @@ def convert(sc):
         elif op == "down": ev += [{"t": t, "type": "move", **where}, {"t": t + 0.01, "type": "down", **where}]
         elif op == "up": ev += [{"t": t, "type": "move", **where}, {"t": t + 0.01, "type": "up", **where}]
         elif op == "click": ev.append({"t": t, "type": "tap", **where})
+        # A notched wheel: line steps, not a trackpad's precise deltas.
+        elif op == "wheel":
+            dx, dy = wheel_deltas(st)
+            ev += [{"t": t, "type": "move", **where}, {"t": t + 0.01, "type": "wheel", **where, "dx": dx, "dy": dy, "precise": False}]
         # A tap goes down and comes up, as Compose's `pressKey` does.
         elif op == "key": ev += [{"t": t, "type": "key", "name": KEYS[st["name"]]}, {"t": round(t + 0.01, 3), "type": "key-up", "name": KEYS[st["name"]]}]
         elif op == "key_down": ev.append({"t": t, "type": "key", "name": KEYS[st["name"]]})

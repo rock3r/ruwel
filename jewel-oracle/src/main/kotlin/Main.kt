@@ -188,7 +188,9 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement
         }
         for (el in steps) {
             val step = el.jsonObject
-            when (val op = step["op"]!!.jsonPrimitive.content) {
+            val op = step["op"]!!.jsonPrimitive.content
+            val scrollsBefore = (fixture as? ScrollProbe)?.scrollPositions().orEmpty()
+            when (op) {
                 "move" -> { val p = point(step); onRoot().performMouseInput { moveTo(p) } }
                 "down" -> { val p = point(step); onRoot().performMouseInput { moveTo(p); press() } }
                 "up" -> { val p = point(step); onRoot().performMouseInput { moveTo(p); release() } }
@@ -211,10 +213,24 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement
                     held.up(step["name"]!!.jsonPrimitive.content)
                 }
                 "window" -> windowFocused = windowActive(step)
+                // Compose's smooth scroll runs to its end in the wait below.
+                "wheel" -> {
+                    val p = point(step)
+                    val n = wheelNotches(step)
+                    onRoot().performMouseInput {
+                        moveTo(p)
+                        if (n.dy != 0) scroll(n.dy.toFloat(), ScrollWheel.Vertical)
+                        if (n.dx != 0) scroll(n.dx.toFloat(), ScrollWheel.Horizontal)
+                    }
+                }
                 else -> error("unknown op $op")
             }
             mainClock.advanceTimeBy(held.pause(500))
             waitForIdle()
+            if (op == "wheel") {
+                wheelCalibration(scrollsBefore, (fixture as? ScrollProbe)?.scrollPositions().orEmpty(), wheelNotches(step))
+                    ?.let { error("${fixture.name}, step ${obs.size + 1}: $it") }
+            }
             val focused = focusedKey(fixture.derivedKeys)
             obs += buildJsonObject {
                 fixture.observe(this); put("focused", focused)
