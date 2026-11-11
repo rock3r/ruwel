@@ -5,8 +5,9 @@
 // scrollbar over eight columns. Rune side: rune-intui/src/fixtures/scroll_containers.rs.
 // Scenarios: scenarios/scroll_containers/.
 //
-// The scrollbar style is macOS's with each visibility set explicitly, so the system's "Show scroll
-// bars" and "Click in the scroll bar to" preferences don't change the oracle.
+// The scrollbar style is macOS's with each visibility and track click behaviour set explicitly (jump
+// to the spot in the light block, next page in the dark one), so the system's "Show scroll bars"
+// and "Click in the scroll bar to" preferences don't change the oracle.
 package fixtures
 
 import androidx.compose.foundation.ScrollState
@@ -46,10 +47,11 @@ object ScrollContainersFixture : Fixture, oracle.ScrollProbe {
     private val scrollStates = linkedMapOf<String, ScrollState>()
     private var density = 1f
 
+    /** macOS's style with [visibility]. A press on the track jumps there in the light block, and pages in the dark one. */
     @Composable
     private fun style(visibility: ScrollbarVisibility): ScrollbarStyle =
         if (JewelTheme.isDark) {
-            ScrollbarStyle.macOsDark(trackClickBehavior = TrackClickBehavior.JumpToSpot, scrollbarVisibility = visibility)
+            ScrollbarStyle.macOsDark(trackClickBehavior = TrackClickBehavior.NextPage, scrollbarVisibility = visibility)
         } else {
             ScrollbarStyle.macOsLight(trackClickBehavior = TrackClickBehavior.JumpToSpot, scrollbarVisibility = visibility)
         }

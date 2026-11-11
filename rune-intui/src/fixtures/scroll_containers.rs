@@ -2,9 +2,10 @@
 //! with a vertical container with an always visible scrollbar over ten rows, one with a
 //! when-scrolling scrollbar over the same rows, an always visible one over three rows that fit, and
 //! a horizontal one with an always visible scrollbar over eight columns. The same layout and keys
-//! as the Jewel oracle's `ScrollContainersFixture.kt`, with macOS scrollbar styles whatever the host.
-//! Every row and column is keyed, those the viewports hide wholly or in part too, so the parity
-//! check compares both trees' clipped bounds (#181). Scenarios: `scenarios/scroll_containers/`.
+//! as the Jewel oracle's `ScrollContainersFixture.kt`, with macOS scrollbar styles whatever the host:
+//! a press on the track jumps there in the light block, and pages in the dark one. Every row and
+//! column is keyed, those the viewports hide wholly or in part too, so the parity check compares
+//! both trees' clipped bounds (#181). Scenarios: `scenarios/scroll_containers/`.
 
 use super::Spec;
 use rune::{Cx, El, col, row, text};
@@ -47,7 +48,9 @@ fn rows(t: &Theme, key: &str, count: usize) -> El {
 fn block(s: &State, cx: &Cx<State>, dark: bool, scale: f32) -> El {
     let t = &if dark { Theme::dark() } else { Theme::light() };
     let [always, when, short, horizontal] = KEYS[dark as usize];
-    let style = |v| t.scrollbar.style(ScrollbarPlatform::MacOs, v, TrackClickBehavior::JumpToSpot);
+    // A press on the track jumps there in the light block, and pages in the dark one.
+    let click = if dark { TrackClickBehavior::NextPage } else { TrackClickBehavior::JumpToSpot };
+    let style = |v| t.scrollbar.style(ScrollbarPlatform::MacOs, v, click);
     let vertical = |keys: ScrollKeys, v, n| vertically_scrollable_container(s, cx, t, scale, keys, &style(v), rows(t, keys.container, n)).w(120.0).h(120.0);
     let mut columns = row().h_full();
     for n in 1..=8 {

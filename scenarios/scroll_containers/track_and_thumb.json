@@ -1,0 +1,15 @@
+{
+  "name": "track_and_thumb",
+  "doc": "Presses on the scrollbar tracks and a drag of the thumb (#159). In the dark block, where a press pages, a click below the thumb pages down and a click above it pages back. In the light block, where a press jumps, a click below the thumb jumps to the end and a click above it jumps near the start. The thumb is then dragged 20 points down, and a click on the horizontal track jumps along. The snaps come while every container sits at whole rows. Each runner records an observation after every step.",
+  "steps": [
+    {"op": "click", "at": [125, 360], "snap": "paged"},
+    {"op": "click", "at": [125, 270]},
+    {"op": "click", "at": [125, 110], "snap": "jumped"},
+    {"op": "click", "at": [125, 20]},
+    {"op": "down", "at": [125, 40]},
+    {"op": "move", "at": [125, 60]},
+    {"op": "up", "at": [125, 60]},
+    {"op": "click", "at": [400, 197]},
+    {"op": "move", "at": [2, 2]}
+  ]
+}

@@ -435,10 +435,23 @@ scrollbar and takes the whole container.
 
 ![Scrollable containers in the showcase: an always visible scrollbar, one shown while scrolling, and one that scrolls sideways](img/scrolling.png)
 
+### Dragging the thumb and pressing the track
+
+Dragging the thumb scrolls the content with it, from the first pixel the pointer moves, as in
+Jewel. The thumb stops at either end of the track, and if the pointer goes on past an end, the
+content waits there until the pointer comes back to the same spot on the thumb.
+
+A press on the track before or after the thumb follows the style's track click behaviour, which
+mirrors the macOS "Click in the scroll bar to" setting. With `TrackClickBehavior::JumpToSpot`, the
+content jumps by the pointer's share of the viewport, as Jewel computes it, and keeps jumping while
+the pointer moves with the button down. With `TrackClickBehavior::NextPage`, the content moves a
+viewport toward the press. While the press is held, it moves another page after 300 milliseconds
+and then every 100 milliseconds, until the thumb reaches the pointer.
+
 ### Not yet
 
-The thumb does not yet show while the content scrolls and fade after it: that needs the
-fixed-time animation frames of #168. Dragging the thumb and pressing the track are #159.
+The thumb does not yet show while the content scrolls, and fade after it, because that needs
+the fixed-time animation frames of #168.
 
 ### How scrollable containers are tested
 
@@ -449,7 +462,10 @@ fixture sets macOS styles on both sides, so the host's settings don't change it.
 compares the trees, the pixels and the behaviour with Jewel's. Its `hover` scenario rests the
 pointer on each vertical scrollbar in turn. Its `wheel` scenario turns the mouse wheel over the
 containers, down and back, and sideways, and compares each container's scroll offset after every
-step: one notch scrolls 10 points on both sides. Its snaps come at whole rows and columns, with
+step: one notch scrolls 10 points on both sides. Its `track_and_thumb` scenario pages the dark
+block's container down and back with presses on its track, jumps the light block's container to its
+end and near its start, drags its thumb 20 points, and jumps the horizontal container along. The
+fixture's light block jumps and its dark block pages, set on both sides. Its snaps come at whole rows and columns, with
 the always visible container scrolled to its end and the horizontal one a column along.
 
 The tree keys every row and column, those out of view too. Both trees clip a node's bounds to the
@@ -458,7 +474,7 @@ the horizontal viewport cuts, and the rows below the vertical viewports are comp
 
 The theme comparison checks `theme.scrollbar` against Jewel's styling dump, which records each
 piece of the scrollbar style for both platforms. Unit tests in
-`rune-intui/src/ruwel/scrollable_container.rs` check the thumb's length and position, and the
-border of a when-scrolling thumb in the dark theme.
+`rune-intui/src/ruwel/scrollable_container.rs` check the thumb's length and position, the border
+of a when-scrolling thumb in the dark theme, the thumb drag past an end, and the track press.
 
 The showcase's Scrolling page has the three kinds of container, with the host's scrollbars.

@@ -17,10 +17,13 @@
 //!   differs from its background draws a 1 pt border inside its edge, and its track takes
 //!   `track_padding_with_border`.
 //!
-//! Not yet: the thumb showing while the content scrolls and lingering after, drags and track
-//! presses (#159). The scrollbar is hidden from accessibility, as in Jewel: the viewport already
-//! scrolls for assistive technology.
-use super::theme::{ScrollbarStyle, Visibility};
+//! - Dragging the thumb scrolls the content with it, and a press on the track before or after it
+//!   jumps there or pages toward it, as the style's `track_click_behavior` says (#159).
+//!
+//! Not yet: the thumb showing while the content scrolls and lingering after (#168). The scrollbar
+//! is hidden from accessibility, as in Jewel: the viewport already scrolls for assistive
+//! technology.
+use super::theme::{ScrollbarStyle, TrackClickBehavior, Visibility};
 use super::{HasIx, Theme};
 use rune::{Color, Cx, El, Live, ScrollPos, ScrollSpec, col, el, row};
 use std::cell::{Cell, RefCell};
@@ -84,8 +87,8 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
     // The thumb's span along a track `len` long, scrolled to `offset` of `max` over a viewport
     // `viewport` long.
     let min_len = bar.min_len;
-    let span = move |offset: f32, max: f32, viewport: f32, len: f32| thumb_span(len, viewport, viewport + max, offset, max, min_len, scale);
     let pad = bar.pad_along(axis);
+    let span = move |offset: f32, max: f32, viewport: f32, len: f32| thumb_span(len, viewport, viewport + max, offset, max, min_len, scale);
     let track_len = move |len: f32| (len - pad).max(0.0);
 
     let viewport = match axis {
@@ -116,10 +119,63 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
 
     let mut inner = el().key(keys.scrollbar).grow(1.0);
     inner = match axis { Axis::Vertical => inner.w(bar.thumb_thickness).h_full(), Axis::Horizontal => inner.h(bar.thumb_thickness).w_full() };
+    // Where the pointer is along the axis, in an element's own points.
+    let along = move |d: &rune::Drag| match axis { Axis::Vertical => (d.y, d.dy), Axis::Horizontal => (d.x, d.dx) };
+    let geometry = Geometry { axis, scale, min_len, pad };
     if can_scroll && thumb_shows {
-        inner = inner.child(thumb(&bar, first, axis).live_offset(&kept.offset));
+        // Jewel's `ScrollbarDragNode` and `SliderAdapter.onDragDelta`: the thumb follows the
+        // pointer from the press, without slop, and the travel past either end waits until the
+        // pointer comes back. `data` holds the travel already applied.
+        let (container_key, content_key) = (keys.container, keys.content);
+        let drag = move |st: &mut S, d: &mut rune::Drag, tx: &mut rune::Tx| {
+            tx.instant();
+            let kept = st.scrolls().kept(container_key);
+            if d.phase == rune::Phase::Down { d.data = 0.0; kept.unscrolled.set(0.0); return; }
+            let travel = along(d).1;
+            let delta = (travel - d.data) * scale;
+            d.data = travel;
+            let Some(pos) = kept.pos.get() else { return };
+            let (offset, unscrolled) = geometry.drag(geometry.at(pos), delta as f64, kept.unscrolled.get());
+            kept.unscrolled.set(unscrolled);
+            geometry.scroll_to(tx, content_key, offset);
+        };
+        inner = inner.child(thumb(&bar, first, axis).live_offset(&kept.offset).on_drag(drag));
     }
-    let inner = super::interactive::<S>(inner.no_focus_ring(), keys.scrollbar, true);
+    // Jewel's `TrackPressScroller`: a press on the track before or after the thumb jumps there, or
+    // pages toward it, again after 300 ms and then every 100 ms while it is held.
+    let (container_key, content_key, behavior) = (keys.container, keys.content, style.track_click_behavior);
+    let press = move |st: &mut S, d: &mut rune::Drag, tx: &mut rune::Tx| {
+        let Some(pos) = st.scrolls().kept(container_key).pos.get() else { return };
+        let at = geometry.at(pos);
+        let (pointer, _) = along(d);
+        let toward = geometry.direction(at, pointer);
+        match behavior {
+            TrackClickBehavior::JumpToSpot => {
+                if d.phase == rune::Phase::Down { d.data = toward as f32; }
+                if d.phase == rune::Phase::Up || d.data == 0.0 { return; }
+                tx.instant();
+                geometry.scroll_to(tx, content_key, geometry.jump(at, pointer));
+            }
+            TrackClickBehavior::NextPage => {
+                let repeat = tx.drag_repeat();
+                if d.phase == rune::Phase::Down { d.data = toward as f32; }
+                else if !repeat { return; }
+                // A page only while the pointer is still on the side the press started on.
+                if toward == 0 || toward as f32 != d.data { return; }
+                tx.instant();
+                geometry.scroll_to(tx, content_key, geometry.page(at, toward));
+                tx.drag_repeat_after(std::time::Duration::from_millis(if repeat { 100 } else { 300 }));
+            }
+        }
+    };
+    let scrollbar = keys.scrollbar;
+    let inner = inner.no_focus_ring()
+        .on_hover_change(move |st: &mut S, inside, tx| {
+            tx.instant();
+            let ix = st.ix_mut();
+            if inside { ix.hovered = Some(scrollbar) } else if ix.hovered == Some(scrollbar) { ix.hovered = None }
+        })
+        .on_drag(press);
     let mut track = match axis { Axis::Vertical => col(), Axis::Horizontal => row() }
         .pl(bar.padding[0]).pt(bar.padding[1]).pr(bar.padding[2]).pb(bar.padding[3])
         .a11y_hidden().child(inner);
@@ -134,6 +190,71 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
             Axis::Horizontal => track.pin(Some(0.0), None, Some(0.0), Some(0.0)),
         };
         outer.child(viewport).child(track)
+    }
+}
+
+/// A scrollbar's geometry in device pixels, as Jewel's `SliderAdapter` measures it, for the thumb
+/// drag and the track press.
+#[derive(Clone, Copy, Debug)]
+struct Geometry { axis: Axis, scale: f32, min_len: f32, pad: f32 }
+
+/// A viewport along its axis, in points: its length, its largest offset and its offset.
+#[derive(Clone, Copy, Debug)]
+struct At { viewport: f32, max: f32, offset: f32 }
+
+impl Geometry {
+    /// Where Rune last reported the viewport, along this scrollbar's axis.
+    fn at(&self, pos: ScrollPos) -> At {
+        let i = self.axis.i();
+        At { viewport: pos.viewport[i], max: pos.max[i], offset: pos.offset[i] }
+    }
+    /// (track, viewport, max offset, offset) of a viewport at `at`, in pixels.
+    fn px(&self, at: At) -> (f64, f64, f64, f64) {
+        let r = |v: f32| (v * self.scale).round() as f64;
+        (r((at.viewport - self.pad).max(0.0)), r(at.viewport), r(at.max), r(at.offset))
+    }
+    /// Jewel's `thumbSize` and `scrollScale`.
+    fn thumb(&self, at: At) -> (f64, f64) {
+        let (track, viewport, max, _) = self.px(at);
+        let content = viewport + max;
+        let visible = if content == 0.0 { 1.0 } else { (viewport / content).min(1.0) };
+        let thumb = (track * visible).max((self.min_len * self.scale) as f64);
+        (thumb, if max == 0.0 { 1.0 } else { (track - thumb) / max })
+    }
+    /// `SliderAdapter.onDragDelta`: the offset (in pixels, rounded as `ScrollState.scrollTo` takes
+    /// it) after the pointer moves `delta` pixels, and the travel left unscrolled.
+    fn drag(&self, at: At, delta: f64, unscrolled: f64) -> (f64, f64) {
+        let (_, _, max, offset) = self.px(at);
+        let (_, ratio) = self.thumb(at);
+        let position = ratio * offset;
+        let target = (position + delta + unscrolled).clamp(0.0, max * ratio);
+        let moved = target - position;
+        (((position + moved) / ratio).round(), unscrolled + delta - moved)
+    }
+    /// `directionOfScrollTowards`: -1 before the thumb, 1 after it, 0 on it, for a pointer
+    /// `pointer` points along the padded track.
+    fn direction(&self, at: At, pointer: f32) -> i32 {
+        let (_, _, _, offset) = self.px(at);
+        let (thumb, ratio) = self.thumb(at);
+        let first = (ratio * offset).round();
+        let last = first + thumb.round() - 1.0;
+        let p = (pointer * self.scale) as f64;
+        if p < first { -1 } else if p > last { 1 } else { 0 }
+    }
+    /// `TrackClickBehavior.JumpToSpot`: the pointer's share of the viewport, of the content.
+    fn jump(&self, at: At, pointer: f32) -> f64 {
+        let (_, viewport, max, _) = self.px(at);
+        ((pointer * self.scale) as f64 / viewport * (viewport + max)).round()
+    }
+    /// `TrackClickBehavior.NextPage`: a viewport further toward `toward`.
+    fn page(&self, at: At, toward: i32) -> f64 {
+        let (_, viewport, _, offset) = self.px(at);
+        offset + toward as f64 * viewport
+    }
+    /// Scrolls the viewport around `content` to `offset` pixels, clamped to its ends by Rune.
+    fn scroll_to(&self, tx: &mut rune::Tx, content: &'static str, offset: f64) {
+        let pt = (offset.max(0.0) / self.scale as f64) as f32;
+        match self.axis { Axis::Vertical => tx.scroll_to_y(content, pt), Axis::Horizontal => tx.scroll_to_x(content, pt) }
     }
 }
 
@@ -227,10 +348,11 @@ impl Bar {
     }
 }
 
-/// What a container keeps between views: the last offset Rune reported, and the thumb's offset
-/// from the start of the track.
+/// What a container keeps between views: the last offset Rune reported, the thumb's offset from
+/// the start of the track, and a thumb drag's travel past either end (Jewel's
+/// `unscrolledDragDistance`), in pixels.
 #[derive(Clone)]
-struct Kept { pos: Rc<Cell<Option<ScrollPos>>>, offset: Live<[f32; 2]> }
+struct Kept { pos: Rc<Cell<Option<ScrollPos>>>, offset: Live<[f32; 2]>, unscrolled: Rc<Cell<f64>> }
 
 /// What an app's scrollable containers keep between views, by container key. Rune reports scroll
 /// offsets to a callback that may not change the app's state, so this holds them on the side; put
@@ -239,7 +361,7 @@ struct Kept { pos: Rc<Cell<Option<ScrollPos>>>, offset: Live<[f32; 2]> }
 pub struct Scrolls(RefCell<HashMap<&'static str, Kept>>);
 impl Scrolls {
     fn kept(&self, key: &'static str) -> Kept {
-        self.0.borrow_mut().entry(key).or_insert_with(|| Kept { pos: Default::default(), offset: Live::new([0.0; 2]) }).clone()
+        self.0.borrow_mut().entry(key).or_insert_with(|| Kept { pos: Default::default(), offset: Live::new([0.0; 2]), unscrolled: Default::default() }).clone()
     }
     /// The scroll offset in points of the container keyed `container`, along its axis, as Rune
     /// last reported it: 0 before it scrolls.
@@ -261,6 +383,33 @@ mod tests {
         assert_eq!(thumb_span(116.0, 120.0, 240.0, 0.0, 120.0, 24.0, 2.0), (0.0, 58.0));
         // Scrolled 30 pt of 120: a quarter of the 58 pt the thumb can travel, to the device pixel.
         assert_eq!(thumb_span(116.0, 120.0, 240.0, 30.0, 120.0, 24.0, 2.0), (14.5, 58.0));
+    }
+
+    /// A 120 pt viewport over 240 pt of content at 2x, with 2 pt of padding at each end.
+    fn at(offset: f32) -> (Geometry, At) {
+        (Geometry { axis: Axis::Vertical, scale: 2.0, min_len: 24.0, pad: 4.0 }, At { viewport: 120.0, max: 120.0, offset })
+    }
+
+    #[test]
+    fn a_thumb_drag_moves_the_content_by_its_ratio_and_keeps_the_travel_past_an_end() {
+        // A 232 px track and a 116 px thumb over 240 px of scroll: 1 px of thumb is 2.07 px of content.
+        let (g, a) = at(12.0);
+        assert_eq!(g.drag(a, 40.0, 0.0), (107.0, 0.0));
+        // From 200 px the thumb has 19.3 px to go: the content stops at 240 px, and 80.7 px of the
+        // 100 px of travel waits until the pointer comes back.
+        let (o, left) = g.drag(at(100.0).1, 100.0, 0.0);
+        assert_eq!(o, 240.0);
+        assert!((left - 80.67).abs() < 0.01, "{left}");
+    }
+
+    #[test]
+    fn a_track_press_finds_the_thumb_and_jumps_or_pages() {
+        let (g, a) = at(0.0);
+        // The thumb covers pixels 0 to 115 of the padded track.
+        assert_eq!((g.direction(a, 10.0), g.direction(a, 57.0), g.direction(a, 58.0)), (0, 0, 1));
+        // A jump takes the pointer's share of the viewport, of the content: 96 pt is 384 px.
+        assert_eq!(g.jump(a, 96.0), 384.0);
+        assert_eq!((g.page(a, 1), g.page(at(120.0).1, -1)), (240.0, 0.0));
     }
 
     #[test]
