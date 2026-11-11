@@ -40,6 +40,33 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### A split layout without pane minimums cannot be dragged
+
+- **Status:** open
+- **Found:** 2026-11-11, while working on #160
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/SplitLayout.kt`, `SplitLayoutImpl`'s `draggableState`
+- **Certainty:** measured
+
+**What happens.** Dragging the divider of a `HorizontalSplitLayout` or `VerticalSplitLayout` whose
+`firstPaneMinWidth` and `secondPaneMinWidth` keep their default, `Dp.Unspecified`, does not move it.
+
+**What should happen.** The divider should follow the pointer, as it does when both minimums are
+`0.dp`: the default means no minimum.
+
+**How we found it.** The first version of the `split_layouts` parity scenario dragged the divider of
+a vertical split that had no minimums. Rune's divider moved with the pointer, while Jewel's stayed
+where it was, at half the height.
+
+**Minimal repro.** `Finding25SplitDragTest` drags a 400 dp split 60 dp right, once with the default
+minimums and once with `0.dp`, and writes `docs/jewel-findings/25-split-drag.txt`. The drag checks
+`minFirstPositionPx + minSecondPositionPx <= size`, and `Dp.Unspecified.toPx()` is NaN, so the
+check is false and every delta is dropped.
+
+**Effect on Ruwel.** Ruwel does not copy the bug: its split layouts can be dragged when they have no
+minimums, and a Rune unit test checks that they can. The parity fixture gives every split minimums,
+so that Jewel's dividers move too and the two can be compared.
+
 ### A radio button without a label takes no input and drops its modifier
 
 - **Status:** open. The current source still has it, at commit 0e0fac0.

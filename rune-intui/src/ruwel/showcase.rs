@@ -6,7 +6,7 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use super::{ButtonKind, badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
+use super::{Panes, SplitKeys, horizontal_split_layout, ButtonKind, badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
             toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, toggleable_icon_button, checkbox, external_link, interactive, link,
             memo_pure, radio, text_field, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
 use super::icons::AllIconsKeys;
@@ -53,12 +53,14 @@ struct App {
     locked: TextEdit,
     /// The Icon animation page's deferred icon, made once so its work runs once.
     deferred: crate::ruwel::icons::DeferredIcon,
+    /// The Layout page's split layout: the first pane's share.
+    split: f32,
 }
 
 impl Default for App {
     fn default() -> Self {
         App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, clock_ms: 0.0,
-              name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), deferred: icons::slow_icon() }
+              name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), deferred: icons::slow_icon(), split: 0.4 }
     }
 }
 
@@ -201,7 +203,14 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
             .child(row().h(32.0).gap(12.0).center_y()
                 .child(caption(t, "Left".into()))
                 .child(divider(t, Orientation::Vertical).h(24.0))
-                .child(caption(t, "Right, after a vertical divider".into()))),
+                .child(caption(t, "Right, after a vertical divider".into())))
+            .child(horizontal_split_layout(cx, t, scale, SplitKeys { container: "split", handle: "split_handle" }, s.split,
+                |s: &mut App, f| s.split = f,
+                Panes { first: col().w_full().h_full().padding(8.0).child(caption(t, "Drag the divider".into())),
+                        second: col().w_full().h_full().padding(8.0).child(caption(t, "At least 80 points".into())),
+                        first_min: Some(80.0), second_min: Some(80.0) })
+                .w(400.0).h(72.0).border(1.0, t.global_colors.borders.normal))
+            .child(caption(t, "A horizontal split layout (HorizontalSplitLayout)".into())),
     }
 }
 

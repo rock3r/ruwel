@@ -220,3 +220,59 @@ the animation clock is tracked in #168. Until then, the tests in
 `rune-intui/src/ruwel/progress_bar.rs` check where the highlight is at a given time.
 
 The showcase's Layout page has a bar at 30 % and an indeterminate bar.
+
+## Split layouts
+
+A split layout shows two panes side by side, or one above the other, with a divider between them
+that the pointer drags. Ruwel's `horizontal_split_layout` and `vertical_split_layout` are Jewel's
+`HorizontalSplitLayout` and `VerticalSplitLayout`:
+
+```rust
+horizontal_split_layout(cx, t, scale, SplitKeys { container: "split", handle: "split_handle" }, s.split,
+    |s: &mut App, f| s.split = f,
+    Panes { first: files, second: editor, first_min: Some(80.0), second_min: Some(120.0) })
+    .w(400.0).h(240.0)
+```
+
+The split fraction, the first pane's share, lives in the app's state, as Jewel's
+`SplitLayoutState` does. The layout reads it, and calls the function it is given with a new
+fraction while the divider is dragged. Each pane can have a minimum size in points, and `None` means
+no minimum.
+
+### What a split layout draws
+
+The divider is the theme's divider line: 1 point thick, in the divider colour. The panes share the
+rest of the length. The first pane takes the split fraction of it, rounded to device pixels, and the
+second takes the remainder. A pane is never smaller than its minimum while there is room for both
+minimums. When there is not, the panes share the space in the ratio of their minimums.
+
+An invisible handle, 8 points wide, is centred on the divider. Over the handle the pointer shows the
+resize cursor, and dragging the handle moves the divider with the pointer until a pane reaches its
+minimum. As in Compose, the drag starts once the pointer has moved more than 0.125 points.
+
+![Split layouts in a light and a dark block: a horizontal split and a vertical split, each at half](img/split-layouts.png)
+
+### Where Ruwel differs from Jewel
+
+In Jewel, the divider of a split layout without minimums does not move when it is dragged: its drag
+adds the two unspecified minimums as pixels, which gives NaN. Ruwel's divider moves.
+`docs/JEWEL_FINDINGS.md` records the bug with a test that shows it.
+
+### Not yet
+
+Moving the divider from the keyboard is a later part of #160.
+
+### How split layouts are tested
+
+The `split_layouts` parity fixture has, in a light block and a dark block, a horizontal split whose
+first pane is at least 80 points wide and second at least 120 points, and a vertical split whose
+panes are at least 40 points tall. Every split has minimums, so Jewel's divider moves too. The parity
+run compares the trees, the pixels and the behaviour with Jewel's. Its scenario, `drag`, drags the
+horizontal divider 40 points right, on to the second pane's minimum, then back to the first pane's
+minimum, and drags the vertical divider 30 points down. After every step it compares each split's
+first pane size in device pixels.
+
+Unit tests in `rune-intui/src/ruwel/split_layout.rs` check the pane sizes, the minimums and the
+drag, and that a split without minimums still drags.
+
+The showcase's Layout page has a horizontal split layout.

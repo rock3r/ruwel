@@ -1,0 +1,11 @@
+# Finding: a split layout without pane minimums cannot be dragged
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.42.0-263.7307.200, IntelliJ Platform 263.7307.200, Compose 1.12.1.
+
+A 400 dp HorizontalSplitLayout at 0.5, its divider dragged 60 dp right with the mouse.
+Minimums Dp.Unspecified (the default): divider position after the drag 0.5012531
+Minimums 0.dp:                         divider position after the drag 0.6516291
+
+Result: with the default minimums the divider stays where it was; with 0.dp it follows the pointer.
+SplitLayoutImpl's draggableState checks minFirstPositionPx + minSecondPositionPx <= size, and
+Dp.Unspecified.toPx() is NaN, so the check is false and the delta is dropped.

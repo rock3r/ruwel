@@ -79,6 +79,7 @@ registry! {
     radios,
     slim_buttons,
     sliders,
+    split_layouts,
     title_bar,
 }
 
