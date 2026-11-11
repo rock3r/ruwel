@@ -18,3 +18,8 @@ expui/general/refresh.svg
 expui/general/listFiles.svg
 expui/general/showAsTree.svg
 expui/general/pin.svg
+expui/status/info.svg
+expui/status/success.svg
+expui/status/warning.svg
+expui/status/error.svg
+expui/general/close.svg

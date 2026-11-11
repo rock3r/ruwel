@@ -1,0 +1,162 @@
+//! Default banners (Jewel's `DefaultBanner.kt`, styled by `theme.default_banner`): a message strip
+//! for information, success, warning or error, with optional link actions and icon actions. Inline
+//! banners (Jewel's `InlineBanner.kt`, styled by `theme.inline_banner`) are the boxed form, with an
+//! optional title; see [`inline_banner`].
+//!
+//! As Jewel's `DefaultBannerImpl`: a column with a divider in the kind's border colour above and
+//! below a row. The row has the kind's background and padding, and centres its children vertically:
+//! the kind's icon in a 16-point square, 8 points of space, the text filling the rest of the width,
+//! then, when there are actions, 8 points of space and a row of the link actions and the icon
+//! actions, 8 points apart. Link actions are Ruwel links and icon actions are icon action buttons,
+//! as Jewel's are.
+//!
+//! Jewel shows up to three link actions. With more, it shows the first two and a "More" dropdown
+//! link with the rest. Ruwel has no dropdown link yet (#115, waiting for popups in #8), so it shows
+//! the same first two and leaves "More" out; see `docs/layout.md`.
+use super::divider::{DividerLook, Orientation, divider_with};
+use super::icons::{AllIconsKeys, IconHints, IconKey};
+use super::theme::BannerStyle;
+use super::{HasIx, Icons, Theme, icon_action_button, link};
+use rune::{El, row, col, text};
+
+/// The kind of message a banner shows, which picks its style and its icon.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BannerKind { Information, Success, Warning, Error }
+
+impl BannerKind {
+    /// Jewel's default icon for the kind (`DefaultInformationBanner` and its siblings).
+    pub fn icon(self) -> IconKey {
+        match self {
+            BannerKind::Information => AllIconsKeys::General::BalloonInformation,
+            BannerKind::Success => AllIconsKeys::Debugger::ThreadStates::Idle,
+            BannerKind::Warning => AllIconsKeys::General::BalloonWarning,
+            BannerKind::Error => AllIconsKeys::General::BalloonError,
+        }
+    }
+    fn style(self, styles: &super::theme::BannerStyles) -> &BannerStyle {
+        match self {
+            BannerKind::Information => &styles.information,
+            BannerKind::Success => &styles.success,
+            BannerKind::Warning => &styles.warning,
+            BannerKind::Error => &styles.error,
+        }
+    }
+}
+
+/// A link action: a link keyed `key` with the text `label`.
+pub struct BannerLink<S> { pub key: &'static str, pub label: &'static str, pub on_click: fn(&mut S) }
+
+/// An icon action: an icon action button keyed `key`, named `label` for accessibility tools.
+pub struct BannerIcon<S> { pub key: &'static str, pub label: &'static str, pub icon: IconKey, pub on_click: fn(&mut S) }
+
+/// The most link actions a banner shows, as Jewel's `BANNER_MAX_LINK_ACTIONS`.
+pub const MAX_LINK_ACTIONS: usize = 3;
+
+/// How many link actions a banner shows directly, as Jewel's `BannerActionLayoutMeasurePolicy`:
+/// all of them up to [`MAX_LINK_ACTIONS`], else one fewer, to leave room for "More". Jewel also hides
+/// actions that do not fit the width; Ruwel lets them overflow.
+pub fn visible_links(count: usize) -> usize { if count > MAX_LINK_ACTIONS { MAX_LINK_ACTIONS - 1 } else { count } }
+
+/// A Jewel default banner of `kind` showing `message`, with its link and icon actions. Give it a
+/// width, as Jewel's caller does; the text takes what the icon and the actions leave.
+#[allow(clippy::too_many_arguments)]
+#[track_caller]
+pub fn default_banner<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, kind: BannerKind, message: &'static str,
+                                links: &[BannerLink<S>], icon_actions: &[BannerIcon<S>]) -> El {
+    let style = kind.style(&t.default_banner);
+    let (c, m) = (&style.colors, &style.metrics);
+    let line = || divider_with(t, Orientation::Horizontal, DividerLook { color: Some(c.border), ..Default::default() }).w_full();
+    let icon = icons.icon_themed(kind.icon().new_ui_path(), &IconHints::int_ui(t.is_dark), 16.0, scale).size(16.0, 16.0).role("image");
+    let mut body = row().w_full().fill(c.background)
+        .pl(m.padding.start).pr(m.padding.end).pt(m.padding.top).pb(m.padding.bottom).center_y()
+        .child(row().size(16.0, 16.0).center().child(icon))
+        .child(row().w(8.0))
+        .child(row().grow(1.0).w(0.0).child(text(message).font(t.body()).rounded_lines().wrap().color(t.content_color)));
+    if !links.is_empty() || !icon_actions.is_empty() {
+        let mut actions = row().gap(8.0).center_y();
+        for l in links.iter().take(visible_links(links.len())) { actions = actions.child(link(s, t, scale, l.key, l.label, true, l.on_click)); }
+        for i in icon_actions { actions = actions.child(icon_action_button(s, t, icons, scale, i.key, i.label, i.icon, true, i.on_click)); }
+        body = body.child(row().w(8.0)).child(actions);
+    }
+    col().child(line()).child(body).child(line())
+}
+
+/// The height of Jewel's "More" dropdown link, which its banner action row always lays out.
+const MORE_HEIGHT: f32 = 16.0;
+
+/// Jewel's `BANNER_CONTENT_SPACING`: between the icon and the text, the title and the text, the text
+/// and the link actions.
+const SPACING: f32 = 8.0;
+
+/// A Jewel inline banner of `kind` showing `message` under an optional bold `title`, with its link
+/// and icon actions. Give it a width; the text wraps in what the icon and the icon actions leave.
+///
+/// As Jewel's `InlineBannerImpl`: a box with the kind's border, background and 8-point corners,
+/// padded 12 points on every side, except the end when there are icon actions. Inside, the kind's
+/// icon in a 16-point square, then 8 points of space and a column: the title and 8 points of space,
+/// the message, and, under it, 8 points of space and the link actions, 16 points apart, wrapping.
+/// The text keeps clear of the icon actions, the width of the icons plus 6 and 8 points, but the
+/// link actions may run under them. The icon actions, 2 points apart, sit 6 points from the
+/// banner's top and end edges.
+#[allow(clippy::too_many_arguments)]
+#[track_caller]
+pub fn inline_banner<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, kind: BannerKind, title: Option<&'static str>,
+                               message: &'static str, links: &[BannerLink<S>], icon_actions: &[BannerIcon<S>]) -> El {
+    let style = kind.style(&t.inline_banner);
+    let (c, m) = (&style.colors, &style.metrics);
+    let icon = icons.icon_themed(kind.icon().new_ui_path(), &IconHints::int_ui(t.is_dark), 16.0, scale).size(16.0, 16.0).role("image");
+    // Icon action buttons are 24 points square, 2 apart.
+    let n = icon_actions.len() as f32;
+    let icons_width = if icon_actions.is_empty() { 0.0 } else { n * 24.0 + (n - 1.0) * 2.0 };
+    let half_end = m.padding.end / 2.0;
+    let reserved = if icon_actions.is_empty() { 0.0 } else { icons_width + half_end + SPACING };
+    // Jewel's `Column` places its texts at the start, each as wide as its words.
+    let mut words = col().pr(reserved).items_start();
+    if let Some(title) = title {
+        let bold = rune::TextStyle { weight: 700.0, ..t.body() };
+        words = words.child(text(title).font(bold).rounded_lines().wrap().color(t.content_color)).child(row().h(SPACING));
+    }
+    words = words.child(text(message).font(t.body()).rounded_lines().wrap().color(t.content_color));
+    let mut column = col().grow(1.0).w(0.0).child(words);
+    if !links.is_empty() {
+        // Jewel's action row always lays out its "More" dropdown link, 16 points tall, even when it
+        // hides it, so the row is at least 16 points tall and the links are centred in it.
+        let mut row_of_links = row().flex_wrap().gap(16.0).min_h(MORE_HEIGHT).center_y();
+        for l in links.iter().take(visible_links(links.len())) { row_of_links = row_of_links.child(link(s, t, scale, l.key, l.label, true, l.on_click)); }
+        column = column.child(row().h(SPACING)).child(row_of_links);
+    }
+    let body = row().w_full().items_start()
+        .child(row().size(16.0, 16.0).center().child(icon))
+        .child(row().w(SPACING))
+        .child(column);
+    let end = if icon_actions.is_empty() { m.padding.end } else { 0.0 };
+    let mut b = col().radius(m.corner_size).border(m.border_width, c.border).fill(c.background).clip_rounded(m.corner_size)
+        .pl(m.padding.start).pr(end).pt(m.padding.top).pb(m.padding.bottom).child(body);
+    if !icon_actions.is_empty() {
+        let mut icon_row = row().gap(2.0);
+        for i in icon_actions { icon_row = icon_row.child(icon_action_button(s, t, icons, scale, i.key, i.label, i.icon, true, i.on_click)); }
+        // Jewel places them half the top padding from the top and half the end padding from the end
+        // of the banner; Rune pins inside the padding box, which starts at the banner's edge.
+        b = b.child(icon_row.pin(None, Some(m.padding.top / 2.0), Some(half_end), None));
+    }
+    b
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_kind_takes_its_own_colours_and_icon() {
+        let t = Theme::light();
+        assert_eq!(BannerKind::Warning.style(&t.default_banner).colors.border, t.palette.yellow(6));
+        assert_eq!(BannerKind::Information.icon(), AllIconsKeys::General::BalloonInformation);
+        assert_eq!(BannerKind::Success.icon(), AllIconsKeys::Debugger::ThreadStates::Idle);
+    }
+
+    /// Three link actions show; a fourth makes Jewel keep two and put the rest behind "More".
+    #[test]
+    fn more_than_three_links_show_two() {
+        assert_eq!((visible_links(2), visible_links(3), visible_links(4), visible_links(6)), (2, 3, 2, 2));
+    }
+}

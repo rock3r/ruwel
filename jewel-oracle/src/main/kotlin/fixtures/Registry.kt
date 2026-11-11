@@ -3,6 +3,7 @@ package fixtures
 /** Every oracle fixture. Adding a component adds one line here. */
 val FIXTURES: List<Fixture> = listOf(
     BadgesFixture,
+    BannersFixture,
     ButtonsFixture,
     IconsFixture,
     CheckboxesFixture,
@@ -13,6 +14,7 @@ val FIXTURES: List<Fixture> = listOf(
     SelectableIconButtonsFixture,
     SegmentedControlsFixture,
     IconActionButtonsFixture,
+    InlineBannersFixture,
     InfoTextsFixture,
     LinksFixture,
     ProgressBarsFixture,

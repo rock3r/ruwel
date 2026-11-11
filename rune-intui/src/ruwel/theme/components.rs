@@ -127,6 +127,14 @@ tokens! {
     pub struct DividerMetrics { thickness: f32, start_indent: f32 }
     /// Jewel's `DividerStyle`.
     pub struct DividerStyle { color: Color, metrics: DividerMetrics }
+    /// Jewel's `BannerColors`.
+    pub struct BannerColors { background: Color, border: Color }
+    /// Jewel's `BannerMetrics`.
+    pub struct BannerMetrics { padding: Padding, border_width: f32, corner_size: f32 }
+    /// Jewel's `DefaultBannerStyle` and `InlineBannerStyle`, which have the same parts.
+    pub struct BannerStyle { colors: BannerColors, metrics: BannerMetrics }
+    /// Jewel's `DefaultBannerStyles` and `InlineBannerStyles`: one style per kind of message.
+    pub struct BannerStyles { information: BannerStyle, success: BannerStyle, warning: BannerStyle, error: BannerStyle }
     /// Jewel's `HorizontalProgressBarColors`.
     pub struct HorizontalProgressBarColors { track: Color, progress: Color, indeterminate_base: Color, indeterminate_highlight: Color }
     /// Jewel's `HorizontalProgressBarMetrics`.
@@ -470,6 +478,15 @@ impl BadgeStyle {
     }
 }
 
+impl BannerStyle {
+    fn new(background: Color, border: Color) -> BannerStyle {
+        BannerStyle {
+            colors: BannerColors { background, border },
+            metrics: BannerMetrics { padding: Padding { start: 12.0, top: 12.0, end: 12.0, bottom: 12.0 }, border_width: 1.0, corner_size: 8.0 },
+        }
+    }
+}
+
 impl BadgeStyles {
     /// `BadgeStyles.light()`, from Int UI's badge colour factories.
     pub fn light(p: &Palette) -> BadgeStyles {
@@ -495,6 +512,27 @@ impl BadgeStyles {
             green_secondary: BadgeStyle::new(secondary(p.green(4)), p.green(12), disabled),
             purple_secondary: BadgeStyle::new(secondary(p.purple(5)), p.purple(12), disabled),
             gray_secondary: BadgeStyle::new(with_alpha(p.gray(10), 0x33), p.gray(10), disabled),
+        }
+    }
+}
+
+impl BannerStyles {
+    /// `DefaultBannerStyles.light()` and `InlineBannerStyles.light()`, which are the same in Int UI.
+    pub fn light(p: &Palette) -> BannerStyles {
+        BannerStyles {
+            information: BannerStyle::new(p.blue(13), p.blue(10)),
+            success: BannerStyle::new(p.green(11), p.green(9)),
+            warning: BannerStyle::new(p.yellow(10), p.yellow(6)),
+            error: BannerStyle::new(p.red(12), p.red(9)),
+        }
+    }
+    /// `DefaultBannerStyles.dark()` and `InlineBannerStyles.dark()`.
+    pub fn dark(p: &Palette) -> BannerStyles {
+        BannerStyles {
+            information: BannerStyle::new(p.blue(1), p.blue(3)),
+            success: BannerStyle::new(p.green(1), p.green(3)),
+            warning: BannerStyle::new(p.yellow(1), p.yellow(2)),
+            error: BannerStyle::new(p.red(1), p.red(3)),
         }
     }
 }

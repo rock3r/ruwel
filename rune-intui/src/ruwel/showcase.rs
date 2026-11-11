@@ -6,7 +6,7 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use super::{HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container, Panes, SplitKeys, horizontal_split_layout, ButtonKind, badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
+use super::{HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container, Panes, SplitKeys, horizontal_split_layout, ButtonKind, BannerIcon, BannerKind, BannerLink, badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, default_banner, inline_banner, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
             toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, toggleable_icon_button, checkbox, external_link, interactive, link,
             memo_pure, radio, text_field, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
 use super::icons::AllIconsKeys;
@@ -198,6 +198,15 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
                 .child(badge(s, cx, t, "bdg_old", "Old", &t.badge.gray_secondary, true, None))
                 .child(badge(s, cx, t, "bdg_off", "Off", &t.badge.blue_secondary, false, Some(|_: &mut App| {}))))
             .child(caption(t, "Badges (Badge): New is clickable, Off is disabled".into()))
+            .child(default_banner(s, t, icons, scale, BannerKind::Information, "Indexing is paused.",
+                &[BannerLink { key: "bn_resume", label: "Resume", on_click: |s: &mut App| s.clicks += 1 }],
+                &[BannerIcon { key: "bn_close", label: "Close", icon: AllIconsKeys::General::Close, on_click: |s: &mut App| s.clicks += 1 }]).w(480.0))
+            .child(default_banner(s, t, icons, scale, BannerKind::Warning, "The SDK is out of date.", &[], &[]).w(480.0))
+            .child(caption(t, "Default banners (DefaultInformationBanner, DefaultWarningBanner)".into()))
+            .child(inline_banner(s, t, icons, scale, BannerKind::Information, Some("Update available"), "Version 2.4 is ready to install.",
+                &[BannerLink { key: "ib_update", label: "Update", on_click: |s: &mut App| s.clicks += 1 }],
+                &[BannerIcon { key: "ib_close", label: "Close", icon: AllIconsKeys::General::Close, on_click: |s: &mut App| s.clicks += 1 }]).w(480.0))
+            .child(caption(t, "An inline banner with a title (InlineInformationBanner)".into()))
             .child(horizontal_progress_bar(t, 0.3).w(240.0))
             .child(caption(t, "A progress bar at 30 % (HorizontalProgressBar)".into()))
             .child(indeterminate_horizontal_progress_bar(t, 240.0, s.clock_ms))
@@ -502,11 +511,16 @@ mod tests {
     fn settle(rt: &mut Runtime<App>) { for _ in 0..10 { rt.frame(1.0 / 60.0); } }
 
     /// Every icon the showcase draws is in its own bundle or embedded from `icons.txt`, so the web
-    /// build, which has no icons JAR, draws them all. Each scene is drawn with those sources alone.
+    /// build, which has no icons JAR, draws them all. Each scene, and every section in each theme,
+    /// is drawn with those sources alone, so a new section is covered without a new scene.
     #[test]
     fn every_showcase_icon_is_embedded() {
         let mut missing = vec![];
-        for (name, set) in SCENES {
+        let sections = (0..SECTIONS.len()).flat_map(|section| [Mode::Light, Mode::LightHeader, Mode::Dark].map(|mode| (section, mode)));
+        let scenes = SCENES.iter().map(|&(name, set)| (name.to_string(), Box::new(set) as Box<dyn Fn(&mut App)>))
+            .chain(sections.map(|(section, mode)| (format!("{} ({mode:?})", SECTIONS[section]),
+                Box::new(move |s: &mut App| { s.section = section; s.mode = mode }) as Box<dyn Fn(&mut App)>)));
+        for (name, set) in scenes {
             let icons = Icons::with_sources(std::sync::Arc::new(|| {}),
                 vec![Box::new(crate::ruwel::icons::Bundle::new(icons::APP_ICONS)), Box::new(crate::ruwel::icons::Embedded)])
                 .with_loader(icons::Ppm).blocking();

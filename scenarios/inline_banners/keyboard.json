@@ -1,0 +1,14 @@
+{
+  "name": "keyboard",
+  "doc": "Tab moves through the inline banners' actions in order, Update, Later, the close icon, then Details, and Enter or Space activates the focused one. Each runner records an observation after every step.",
+  "steps": [
+    {"op": "key", "name": "Tab", "snap": "real_update_focused"},
+    {"op": "key", "name": "Enter"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Space"},
+    {"op": "key", "name": "Tab", "snap": "real_inline_close_focused"},
+    {"op": "key", "name": "Space"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Enter"}
+  ]
+}

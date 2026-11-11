@@ -89,6 +89,10 @@ pub struct Theme {
     pub link: LinkStyle,
     /// `JewelTheme.dividerStyle`.
     pub divider: DividerStyle,
+    /// `JewelTheme.defaultBannerStyle`.
+    pub default_banner: BannerStyles,
+    /// `JewelTheme.inlineBannerStyle`.
+    pub inline_banner: BannerStyles,
     /// `JewelTheme.horizontalProgressBarStyle`.
     pub horizontal_progress_bar: HorizontalProgressBarStyle,
     /// `JewelTheme.groupHeaderStyle`.
@@ -126,6 +130,8 @@ impl Tokens for Theme {
         self.slider.visit(&k("slider"), out);
         self.link.visit(&k("link"), out);
         self.divider.visit(&k("divider"), out);
+        self.default_banner.visit(&k("default_banner"), out);
+        self.inline_banner.visit(&k("inline_banner"), out);
         self.horizontal_progress_bar.visit(&k("horizontal_progress_bar"), out);
         self.group_header.visit(&k("group_header"), out);
         self.badge.visit(&k("badge"), out);
@@ -160,6 +166,8 @@ impl Theme {
             slider: SliderStyle::light(p),
             link: LinkStyle::light(p),
             divider: DividerStyle::light(p),
+            default_banner: BannerStyles::light(p),
+            inline_banner: BannerStyles::light(p),
             horizontal_progress_bar: HorizontalProgressBarStyle::light(p),
             group_header: GroupHeaderStyle::light(p),
             badge: BadgeStyles::light(p),
@@ -201,6 +209,8 @@ impl Theme {
             slider: SliderStyle::dark(p),
             link: LinkStyle::dark(p),
             divider: DividerStyle::dark(p),
+            default_banner: BannerStyles::dark(p),
+            inline_banner: BannerStyles::dark(p),
             horizontal_progress_bar: HorizontalProgressBarStyle::dark(p),
             group_header: GroupHeaderStyle::dark(p),
             badge: BadgeStyles::dark(p),

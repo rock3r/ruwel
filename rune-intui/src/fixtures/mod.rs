@@ -63,6 +63,7 @@ macro_rules! registry {
 
 registry! {
     badges,
+    banners,
     buttons,
     icons,
     checkboxes,
@@ -74,6 +75,7 @@ registry! {
     segmented_controls,
     icon_action_buttons,
     info_texts,
+    inline_banners,
     links,
     progress_bars,
     radios,

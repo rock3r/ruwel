@@ -173,6 +173,98 @@ The theme comparison checks `theme.badge` against Jewel's styling dump, which re
 
 The showcase's Layout page has one badge in each style, a clickable one and a disabled one.
 
+## Default banners
+
+A default banner is a message strip for information, success, a warning or an error, with
+optional actions. Ruwel's `default_banner` is Jewel's `DefaultInformationBanner`,
+`DefaultSuccessBanner`, `DefaultWarningBanner` and `DefaultErrorBanner`:
+
+```rust
+default_banner(s, t, icons, scale, BannerKind::Information, "Indexing is paused.",
+    &[BannerLink { key: "resume", label: "Resume", on_click: |s| s.resume() }],
+    &[BannerIcon { key: "close", label: "Close", icon: AllIconsKeys::General::Close, on_click: |s| s.close() }])
+```
+
+The kind picks the style and the icon. Link actions are links, and icon actions are icon action
+buttons, as in Jewel. Give the banner a width; the text takes what the icon and the actions leave,
+and wraps.
+
+### What a default banner draws
+
+A banner's style is `theme.default_banner`, which follows Jewel's `IntUiDefaultBannerStyling`. A
+divider in the kind's border colour runs above and below a row with the kind's background and
+12 points of padding. The row centres its children vertically: the kind's icon in a 16-point
+square, 8 points of space, the text, and then, when there are actions, 8 points of space and the
+link actions and the icon actions, 8 points apart. The colours come from the palette: blue for
+information, green for success, yellow for a warning and red for an error. The icons are Jewel's:
+`General.BalloonInformation`, `Debugger.ThreadStates.Idle` for success, `General.BalloonWarning`
+and `General.BalloonError`.
+
+![Default banners in a light and a dark block: information with Resume, Settings and a close icon, success, warning, and error with Retry](img/banners.png)
+
+### Where Ruwel differs from Jewel
+
+Jewel shows up to three link actions. With more, it shows the first two and a "More" dropdown link
+that opens the rest. Ruwel shows the same first two, but has no dropdown link yet (#115, which waits
+for popups in #8), so the others cannot be reached. Jewel also hides link actions that do not fit
+the banner's width; Ruwel lets them overflow.
+
+### How default banners are tested
+
+The `banners` parity fixture shows the banners in the image above, in a light block and a dark
+block. The parity run compares their trees, their pixels and their behaviour with Jewel's. Jewel's
+banner actions come from a small DSL that takes no test tag, so the Jewel fixture gives them derived
+keys (#170). Its scenario, `keyboard`, moves focus through the actions with Tab and activates each
+one with Space or Enter, and compares the focus and how many times each action ran.
+
+The tests in `rune-intui/src/ruwel/banner.rs` check each kind's colours and icon, and how many link
+actions show. The theme comparison checks `theme.default_banner` and `theme.inline_banner` against
+Jewel's styling dump.
+
+The showcase's Layout page has an information banner with an action and a close icon, and a
+warning banner.
+
+## Inline banners
+
+An inline banner is the boxed form of a banner, for a message inside a form or a panel. Ruwel's
+`inline_banner` is Jewel's `InlineInformationBanner`, `InlineSuccessBanner`, `InlineWarningBanner`
+and `InlineErrorBanner`. It takes the same kinds and actions as `default_banner`, and an optional
+bold title:
+
+```rust
+inline_banner(s, t, icons, scale, BannerKind::Information, Some("Update available"),
+    "Version 2.4 is ready to install.", &links, &icon_actions)
+```
+
+### What an inline banner draws
+
+An inline banner's style is `theme.inline_banner`, which follows Jewel's
+`IntUiInlineBannerStyling` and has the same colours as the default banners. The banner is a box
+with the kind's 1-point border, its background and 8-point corners, padded 12 points on every
+side. Inside are the kind's icon in a 16-point square, 8 points of space, and a column: the title
+in bold, then 8 points of space, the message, and, when there are link actions, 8 points of space
+and the links, 16 points apart, wrapping onto more rows when they do not fit.
+
+Icon actions sit in the top corner at the end, 6 points from the banner's top and end edges and 2
+points apart. When there are icon actions the box has no end padding, and the title and the message
+keep clear of them: the text is narrower by the width of the icons plus 14 points. The link actions
+may run under the icons.
+
+Jewel's row of link actions always lays out its "More" dropdown link, which is 16 points tall, even
+when it hides it. So the row is 16 points tall and the links sit in its middle. Ruwel gives its row
+the same height.
+
+![Inline banners in a light and a dark block: information with a title, Update, Later and a close icon; error with Details; and success](img/inline-banners.png)
+
+### How inline banners are tested
+
+The `inline_banners` parity fixture shows the banners in the image above, in a light block and a
+dark block. The parity run compares their trees, their pixels and their behaviour with Jewel's,
+with derived keys for Jewel's actions (#170). Its scenario, `keyboard`, moves focus through the
+actions with Tab and activates each one, and compares the focus and how many times each action ran.
+
+The showcase's Layout page has an inline banner with a title, a link action and a close icon.
+
 ## Horizontal progress bars
 
 A horizontal progress bar shows how far a task has gone. Ruwel has Jewel's two:
