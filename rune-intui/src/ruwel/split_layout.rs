@@ -14,6 +14,15 @@
 //! Where Ruwel differs: a split without minimums can be dragged. Jewel's cannot, because its drag
 //! adds the two `Dp.Unspecified` minimums as pixels, which is NaN (docs/JEWEL_FINDINGS.md).
 //!
+//! Ruwel adds the keyboard, as the WAI-ARIA window splitter pattern does; Jewel's handle takes no
+//! focus. Tab reaches the divider, which draws the focus outline when the keyboard focused it; the
+//! pointer's presses land on the handle over it and leave focus where it was, as in Jewel. The
+//! arrows along the split (Left and Right across, Up and Down down) move the divider 8 points, and
+//! Page Up and Page Down 80, toward the start and the end; Home and End move it to the first and
+//! the second pane's minimum. The arrows across the split do nothing. The divider is a separator in
+//! the accessibility tree, labelled `SplitKeys::label`, whose value is the first pane's share in
+//! percent, between the shares the minimums allow; increment and decrement move it a step.
+//!
 //! The split fraction lives in the app's state, as Jewel's `SplitLayoutState` does: the layout reads
 //! it and calls `on_change` with a new one while the handle is dragged. As Jewel's layout writes the
 //! fraction its minimums settle on back to the state, Ruwel's calls `on_change` with it after the
@@ -27,10 +36,14 @@ const MOUSE_SLOP: f32 = 0.125;
 /// Jewel's default `draggableWidth`.
 pub const DRAGGABLE_WIDTH: f32 = 8.0;
 
-/// The keys of a split layout's parts: `container` is the whole, and `handle` the invisible strip
-/// that is dragged. The handle is hidden from accessibility, as Jewel's has no semantics.
+/// The keys of a split layout's parts: `container` is the whole, and `handle` the divider, which
+/// Tab reaches and the arrows move. `label` names it for assistive technology, for example
+/// "Resize the file list".
 #[derive(Clone, Copy, Debug)]
-pub struct SplitKeys { pub container: &'static str, pub handle: &'static str }
+pub struct SplitKeys { pub container: &'static str, pub handle: &'static str, pub label: &'static str }
+
+/// How far one arrow key moves the divider, in points. Page Up and Page Down move it ten times as far.
+pub const KEY_STEP: f32 = 8.0;
 
 /// A split layout's panes and how small each may get, in points (`None` is Jewel's
 /// `Dp.Unspecified`: no minimum).
@@ -80,6 +93,13 @@ fn adjusted_sizes(avail: i32, first: i32, second: i32, min1: i32, min2: i32) -> 
     (first, second)
 }
 
+/// The range the handle reports to assistive technology, in pixels of the first pane: the
+/// places the minimums leave it. When they do not fit, `split_sizes` shares the space and the
+/// handle cannot move, so the range is the place it settled at.
+fn handle_range(avail: i32, first_px: i32, min1: i32, min2: i32) -> (i32, i32) {
+    if min1 + min2 >= avail { (first_px, first_px) } else { (min1, avail - min2) }
+}
+
 /// Jewel's drag: the divider at `fraction` of the whole `size_px` moves by `delta_px`, and stops
 /// at either minimum. The new fraction is of the whole size, as Jewel's `draggableState` writes it.
 pub fn dragged(size_px: i32, fraction: f32, delta_px: f32, first_min_px: f32, second_min_px: f32) -> Option<f32> {
@@ -113,22 +133,49 @@ fn split<S: HasIx>(cx: &Cx<S>, t: &Theme, scale: f32, keys: SplitKeys, fraction:
     let handle_at = (s.first_px - handle_px / 2) as f32 / scale;
     let (min1_px, min2_px) = (panes.first_min.unwrap_or(0.0) * scale, panes.second_min.unwrap_or(0.0) * scale);
     let base = s.fraction;
-    let handle = el().key(keys.handle).a11y_hidden()
+    // Moves the divider by `delta_px` from where it is, and stops at either minimum.
+    let step = move |st: &mut S, delta_px: f32| {
+        if let Some(f) = dragged(size_px, base, delta_px, min1_px, min2_px) {
+            on_change(st, split_sizes(size_px, thickness_px, f, min1, min2).fraction)
+        }
+    };
+    let avail_px = (size_px - px(thickness)).max(1);
+    let avail = avail_px as f64;
+    let percent = |p: f64| p / avail * 100.0;
+    let (range_min, range_max) = handle_range(avail_px, s.first_px, min1, min2);
+    // `data` holds the pointer travel already applied, past the slop.
+    let drag = move |st: &mut S, d: &mut rune::Drag, tx: &mut rune::Tx| {
+        tx.instant();
+        let travel = if horizontal { d.dx } else { d.dy };
+        if d.phase == Phase::Down { d.data = 0.0; return; }
+        let past = if travel.abs() > MOUSE_SLOP { travel - MOUSE_SLOP * travel.signum() } else { 0.0 };
+        let delta = past - d.data;
+        d.data = past;
+        if delta == 0.0 { return; }
+        step(st, delta * scale);
+    };
+    // The pointer drags the invisible handle, which takes no focus, as Jewel's does.
+    let handle = el().a11y_hidden()
         .cursor(if horizontal { Cursor::ResizeColumn } else { Cursor::ResizeRow })
-        // `data` holds the pointer travel already applied, past the slop.
-        .on_drag(move |st: &mut S, d, tx| {
+        .on_drag(drag);
+    // The keyboard and assistive technology use the divider line: a separator that Tab reaches.
+    // It takes the drag too, which makes it a splitter for assistive technology; the handle over
+    // it gets the pointer's presses first.
+    let line = el().key(keys.handle).role("separator").label(keys.label).fill(t.divider.color)
+        .range_value(percent(s.first_px as f64), percent(range_min as f64), percent(range_max as f64))
+        .range_step(percent((KEY_STEP * scale) as f64))
+        .focusable(true)
+        .focus_ring(t.global_metrics.outline_width, 0.0, t.global_colors.outlines.focused)
+        .on_drag(drag)
+        // The keys along the split. Rune's own step keys would send Down toward the start.
+        .on_key(move |st: &mut S, k, tx| {
+            let Some(steps) = key_steps(&k.key, horizontal) else { return false };
             tx.instant();
-            let travel = if horizontal { d.dx } else { d.dy };
-            if d.phase == Phase::Down { d.data = 0.0; return; }
-            let past = if travel.abs() > MOUSE_SLOP { travel - MOUSE_SLOP * travel.signum() } else { 0.0 };
-            let delta = past - d.data;
-            d.data = past;
-            if delta == 0.0 { return; }
-            if let Some(f) = dragged(size_px, base, delta * scale, min1_px, min2_px) {
-                on_change(st, split_sizes(size_px, thickness_px, f, min1, min2).fraction)
-            }
-        });
-    let line = el().fill(t.divider.color);
+            if steps != 0.0 { step(st, steps * KEY_STEP * scale) }
+            true
+        })
+        // Assistive technology's increment and decrement.
+        .on_step(move |st: &mut S, n, tx| { tx.instant(); step(st, n as f32 * KEY_STEP * scale) });
     if horizontal {
         outer
             .child(col().w(first).h_full().min_w(0.0).child(panes.first))
@@ -142,6 +189,26 @@ fn split<S: HasIx>(cx: &Cx<S>, t: &Theme, scale: f32, keys: SplitKeys, fraction:
             .child(col().h(second).w_full().min_h(0.0).child(panes.second))
             .child(handle.pin(Some(0.0), Some(handle_at), Some(0.0), None).h(DRAGGABLE_WIDTH))
     }
+}
+
+/// How many key steps `key` moves the divider of a split across (`horizontal`) or down: the arrows
+/// along the split one, Page Up and Page Down ten, Home and End to the ends. The arrows across the
+/// split are taken and move nothing, so Rune's slider keys never see them.
+fn key_steps(key: &rune::Key, horizontal: bool) -> Option<f32> {
+    use rune::Key;
+    Some(match key {
+        Key::Left if horizontal => -1.0,
+        Key::Right if horizontal => 1.0,
+        Key::Up if !horizontal => -1.0,
+        Key::Down if !horizontal => 1.0,
+        Key::Left | Key::Right | Key::Up | Key::Down => 0.0,
+        Key::PageUp => -10.0,
+        Key::PageDown => 10.0,
+        // Far enough to reach either minimum from anywhere.
+        Key::Home => -1e6,
+        Key::End => 1e6,
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
@@ -161,6 +228,15 @@ mod tests {
         assert_eq!(split_sizes(832, 2, 0.95, 160, 240).second_px, 240);
         // 300 px for minimums of 160 and 240: shared 2 to 3.
         assert_eq!(split_sizes(302, 2, 0.5, 160, 240), Split { first_px: 120, second_px: 180, fraction: 0.4 });
+    }
+
+    #[test]
+    fn the_handle_range_is_the_space_the_minimums_leave() {
+        assert_eq!(handle_range(830, 400, 160, 240), (160, 590));
+        // 300 px for minimums of 160 and 240: the handle cannot move, so its range is its place.
+        assert_eq!(handle_range(300, 120, 160, 240), (120, 120));
+        // Minimums that just fit leave one place too.
+        assert_eq!(handle_range(400, 160, 160, 240), (160, 160));
     }
 
     #[test]

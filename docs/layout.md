@@ -350,9 +350,23 @@ In Jewel, the divider of a split layout without minimums does not move when it i
 adds the two unspecified minimums as pixels, which gives NaN. Ruwel's divider moves.
 `docs/JEWEL_FINDINGS.md` records the bug with a test that shows it.
 
-### Not yet
+### The keyboard
 
-Moving the divider from the keyboard is a later part of #160.
+Jewel's split layout takes no focus, so its divider moves only under the pointer. Ruwel adds the
+keyboard, as the WAI-ARIA window splitter pattern asks. Tab reaches the divider, which draws the focus
+outline when the keyboard moved focus. A press of the pointer lands on the invisible handle and
+leaves focus where it was, as in Jewel.
+
+While the divider has focus, the arrows along the split move it 8 points: Left and Right in a
+horizontal split, Up and Down in a vertical one. The arrows across the split do nothing. Page Up and
+Page Down move it 80 points, and Home and End move it to the first and the second pane's minimum.
+
+For assistive technology the divider is a separator named by `SplitKeys::label`. Its value is the
+first pane's share of the space in percent, between the shares that the minimums allow, and its
+increment and decrement actions move it one step of 8 points.
+
+This changes the Tab order: Jewel's Tab passes over a split layout, and Ruwel's stops on its divider.
+`parity/allowed_differences.json` records the difference, and the `keyboard` scenario shows it.
 
 ### How split layouts are tested
 
@@ -364,8 +378,14 @@ horizontal divider 40 points right, on to the second pane's minimum, then back t
 minimum, and drags the vertical divider 30 points down. After every step it compares each split's
 first pane size in device pixels.
 
+Its `keyboard` scenario presses Tab, then Right. Ruwel's divider takes focus and moves 8 points,
+and Jewel's takes no focus, so nothing moves. The allowed differences record the focus and the
+move, and the divider's node in the tree, which Jewel's tree does not have, each for one exact key.
+
 Unit tests in `rune-intui/src/ruwel/split_layout.rs` check the pane sizes, the minimums and the
-drag, and that a split without minimums still drags.
+drag, and that a split without minimums still drags. The fixture's tests check the keyboard: the
+Tab order, the arrows of each orientation, the page keys, Home and End, and the separator in the
+accessibility tree.
 
 The showcase's Layout page has a horizontal split layout.
 

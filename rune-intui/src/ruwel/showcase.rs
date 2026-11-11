@@ -219,7 +219,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
                 .child(caption(t, "Left".into()))
                 .child(divider(t, Orientation::Vertical).h(24.0))
                 .child(caption(t, "Right, after a vertical divider".into())))
-            .child(horizontal_split_layout(cx, t, scale, SplitKeys { container: "split", handle: "split_handle" }, s.split,
+            .child(horizontal_split_layout(cx, t, scale, SplitKeys { container: "split", handle: "split_handle", label: "Resize the panes" }, s.split,
                 |s: &mut App, f| s.split = f,
                 Panes { first: col().w_full().h_full().padding(8.0).child(caption(t, "Drag the divider".into())),
                         second: col().w_full().h_full().padding(8.0).child(caption(t, "At least 80 points".into())),

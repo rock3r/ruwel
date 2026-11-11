@@ -698,6 +698,103 @@
       },
       "reason": "info_texts fixture: the InfoText that wraps onto three lines. Compose spaces the lines by the full 15 sp line height and trims only the first and the last line, so it is 15 x 2 + 14.52 = 44.5 dp; Rune spaces its lines by the 14.5 pt line box it gets for a single trimmed line, so it is 43.5 pt. Rune cannot trim only the outer lines (anomalyco/rune#107). The text's pixels match; only the height differs.",
       "owner": "#10"
+    },
+    {
+      "id": "split-layouts-tab-focuses-handle",
+      "check": "behaviour",
+      "target": {
+        "fixture": "split_layouts",
+        "scenario": "keyboard",
+        "step": 1,
+        "field": "focused"
+      },
+      "allow": {
+        "rune": "h_split_handle"
+      },
+      "reason": "Jewel's split layout handle takes no focus, so Tab focuses nothing. Ruwel's handle is reachable from the keyboard on purpose, as the WAI-ARIA window splitter pattern asks (docs/layout.md, Split layouts).",
+      "owner": "#14"
+    },
+    {
+      "id": "split-layouts-right-keeps-handle-focused",
+      "check": "behaviour",
+      "target": {
+        "fixture": "split_layouts",
+        "scenario": "keyboard",
+        "step": 2,
+        "field": "focused"
+      },
+      "allow": {
+        "rune": "h_split_handle"
+      },
+      "reason": "Jewel's split layout handle takes no focus, so Tab focuses nothing. Ruwel's handle is reachable from the keyboard on purpose, as the WAI-ARIA window splitter pattern asks (docs/layout.md, Split layouts).",
+      "owner": "#14"
+    },
+    {
+      "id": "split-layouts-right-moves-divider",
+      "check": "behaviour",
+      "target": {
+        "fixture": "split_layouts",
+        "scenario": "keyboard",
+        "step": 2,
+        "field": "h_split_first_px"
+      },
+      "allow": {
+        "rune": 431
+      },
+      "reason": "Jewel's split layout handle takes no focus, so Right after Tab moves nothing. Ruwel's focused handle moves the divider 8 points: 415 px of 830 become 431 (docs/layout.md, Split layouts).",
+      "owner": "#14"
+    },
+    {
+      "id": "split-layouts-h-split-handle-presence",
+      "check": "tree",
+      "target": {
+        "component": "h_split_handle",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's split layout handle has no semantics, so Jewel's tree has no node for it. Ruwel's divider is a separator that the keyboard reaches and assistive technology names and steps, on purpose, as the WAI-ARIA window splitter pattern asks (docs/layout.md, Split layouts).",
+      "owner": "#14"
+    },
+    {
+      "id": "split-layouts-v-split-handle-presence",
+      "check": "tree",
+      "target": {
+        "component": "v_split_handle",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's split layout handle has no semantics, so Jewel's tree has no node for it. Ruwel's divider is a separator that the keyboard reaches and assistive technology names and steps, on purpose, as the WAI-ARIA window splitter pattern asks (docs/layout.md, Split layouts).",
+      "owner": "#14"
+    },
+    {
+      "id": "split-layouts-dark-h-split-handle-presence",
+      "check": "tree",
+      "target": {
+        "component": "dark_h_split_handle",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's split layout handle has no semantics, so Jewel's tree has no node for it. Ruwel's divider is a separator that the keyboard reaches and assistive technology names and steps, on purpose, as the WAI-ARIA window splitter pattern asks (docs/layout.md, Split layouts).",
+      "owner": "#14"
+    },
+    {
+      "id": "split-layouts-dark-v-split-handle-presence",
+      "check": "tree",
+      "target": {
+        "component": "dark_v_split_handle",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's split layout handle has no semantics, so Jewel's tree has no node for it. Ruwel's divider is a separator that the keyboard reaches and assistive technology names and steps, on purpose, as the WAI-ARIA window splitter pattern asks (docs/layout.md, Split layouts).",
+      "owner": "#14"
     }
   ],
   "shims": [

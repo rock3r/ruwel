@@ -55,10 +55,10 @@ fn block(s: &State, cx: &Cx<State>, dark: bool, scale: f32) -> El {
     let on_change: [fn(&mut State, f32); 4] = [|s, f| s.fractions[0] = f, |s, f| s.fractions[1] = f, |s, f| s.fractions[2] = f, |s, f| s.fractions[3] = f];
     let (h, v) = (SPLITS[i], SPLITS[i + 1]);
     col().w_full().h(250.0).fill(t.global_colors.panel_background).padding(12.0).gap(12.0)
-        .child(horizontal_split_layout(cx, t, scale, SplitKeys { container: h.0, handle: h.1 }, s.fractions[i], on_change[i],
+        .child(horizontal_split_layout(cx, t, scale, SplitKeys { container: h.0, handle: h.1, label: "Resize the panes" }, s.fractions[i], on_change[i],
             Panes { first: pane(t, format!("{p}h_first"), "First"), second: pane(t, format!("{p}h_second"), "Second"), first_min: h.2, second_min: h.3 })
             .w_full().h(100.0))
-        .child(vertical_split_layout(cx, t, scale, SplitKeys { container: v.0, handle: v.1 }, s.fractions[i + 1], on_change[i + 1],
+        .child(vertical_split_layout(cx, t, scale, SplitKeys { container: v.0, handle: v.1, label: "Resize the panes" }, s.fractions[i + 1], on_change[i + 1],
             Panes { first: pane(t, format!("{p}v_first"), "Top"), second: pane(t, format!("{p}v_second"), "Bottom"), first_min: v.2, second_min: v.3 })
             .w_full().h(110.0))
 }
@@ -86,3 +86,77 @@ impl Spec for State {
         }
     }
 }
+
+/// The keyboard Ruwel adds to the handle (#160): Jewel's handle takes no focus, so these run
+/// against Rune alone.
+#[cfg(test)]
+mod keyboard {
+    use super::State;
+    use serde_json::{Value, json};
+
+    fn first_px(steps: Value, key: &str) -> Vec<i64> {
+        crate::tests::run::<State>(&json!({"name": "keys", "steps": steps})).iter()
+            .map(|o| o[format!("{key}_first_px")].as_i64().unwrap()).collect()
+    }
+
+    #[test]
+    fn tab_reaches_the_handles_in_order() {
+        let obs = crate::tests::run::<State>(&json!({"name": "tab", "steps": [
+            {"op": "key", "name": "Tab"}, {"op": "key", "name": "Tab"}, {"op": "key", "name": "Tab"}]}));
+        let focused: Vec<_> = obs.iter().map(|o| o["focused"].as_str().unwrap_or("").to_string()).collect();
+        assert_eq!(focused, ["h_split_handle", "v_split_handle", "dark_h_split_handle"]);
+    }
+
+    #[test]
+    fn the_arrows_along_the_split_move_the_divider_8_points() {
+        // 415 px at rest; 8 pt is 16 px of the 832 px width, which is 15.96 px of the 830 px shared.
+        assert_eq!(first_px(json!([
+            {"op": "key", "name": "Tab"}, {"op": "key", "name": "Right"}, {"op": "key", "name": "Right"},
+            {"op": "key", "name": "Left"}, {"op": "key", "name": "Up"}, {"op": "key", "name": "Down"}]), "h_split"),
+            [415, 431, 447, 431, 431, 431]);
+    }
+
+    #[test]
+    fn down_moves_a_vertical_divider_down() {
+        assert_eq!(first_px(json!([
+            {"op": "key", "name": "Tab"}, {"op": "key", "name": "Tab"},
+            {"op": "key", "name": "Down"}, {"op": "key", "name": "Up"}, {"op": "key", "name": "Right"}]), "v_split"),
+            [109, 109, 125, 109, 109]);
+    }
+
+    #[test]
+    fn home_end_and_the_page_keys_stop_at_the_minimums() {
+        // Minimums 80 and 120 pt: 160 px and 830 - 240 = 590 px.
+        assert_eq!(first_px(json!([
+            {"op": "key", "name": "Tab"}, {"op": "key", "name": "End"}, {"op": "key", "name": "Home"},
+            {"op": "key", "name": "PageDown"}, {"op": "key", "name": "PageDown"}, {"op": "key", "name": "PageDown"},
+            {"op": "key", "name": "PageDown"}]), "h_split"),
+            [415, 590, 160, 320, 480, 590, 590]);
+    }
+
+    fn handle(rt: &rune::Runtime<State>, key: &str) -> Value {
+        fn find(v: &Value, key: &str) -> Option<Value> {
+            if v["key"] == key { return Some(v.clone()); }
+            v["children"].as_array()?.iter().find_map(|c| find(c, key))
+        }
+        find(&rt.accessibility_json(), key).unwrap_or_else(|| panic!("no {key} in the tree"))
+    }
+
+    /// The handle is a separator named by its label, whose value is the first pane's share in
+    /// percent between the shares the minimums allow, and which assistive technology steps.
+    #[test]
+    fn the_handle_is_a_separator_with_the_first_panes_share() {
+        let mut rt = crate::tests::runtime::<State>();
+        crate::tests::settle(&mut rt);
+        let h = handle(&rt, "h_split_handle");
+        assert_eq!(h["role"], "splitter");
+        assert_eq!(h["name"], "Resize the panes");
+        // 415 of 830 px; the minimums allow 160 to 590 px.
+        let r: Vec<f64> = h["range"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        assert!((r[0] - 50.0).abs() < 1e-6 && (r[1] - 160.0 / 8.3).abs() < 1e-6 && (r[2] - 590.0 / 8.3).abs() < 1e-6, "{r:?}");
+        assert!(rt.accessibility_action("h_split_handle", rune::accesskit::Action::Increment, None));
+        crate::tests::settle(&mut rt);
+        assert!((handle(&rt, "h_split_handle")["range"][0].as_f64().unwrap() - 431.0 / 8.3).abs() < 1e-6);
+    }
+}
+
