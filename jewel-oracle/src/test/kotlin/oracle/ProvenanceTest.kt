@@ -133,6 +133,7 @@ class ProvenanceTest {
         assertTrue(rec["fonts"]!!.jsonObject.keys.any { it.endsWith("fonts/inter/Inter-Regular.ttf") }, "Jewel's Inter is hashed")
         for (k in listOf("time", "git", "jdk", "os", "renderer", "fixtures", "scenario_root", "consumed")) assertTrue(k in rec, "has $k")
         assertTrue("icc_sha256" !in rec["display"]!!.jsonObject, "only the on-screen oracle records a screen profile")
+        assertTrue("scrollbars" !in rec, "only the on-screen oracle records the scrollbar settings")
     }
 
     /** The on-screen record holds the screen profile, which the golden cache key holds too (#190). */
@@ -140,9 +141,18 @@ class ProvenanceTest {
     fun theOnScreenRecordHoldsTheScreenProfileAndTheOs() {
         val dir = Files.createTempDirectory("prov").toFile()
         writeProvenance(dir, File(root, "scenarios"), "on_screen", 2.0, "test", listOf("buttons"), buildJsonObject { put("api", "METAL") },
-            iccSha256 = "ab".repeat(32))
+            iccSha256 = "ab".repeat(32), scrollbars = scrollbarsRecord())
         val rec = Json.parseToJsonElement(File(dir, "provenance.json").readText()).jsonObject
         assertEquals("ab".repeat(32), rec["display"]!!.jsonObject["icc_sha256"]!!.jsonPrimitive.content)
         assertEquals(osRecord(), rec["os"])
+        assertEquals(scrollbarsRecord(), rec["scrollbars"])
+    }
+
+    /** The scrollbar settings that the golden cache key holds (#199): two booleans, read through Jewel. */
+    @Test
+    fun theScrollbarsRecordHoldsTheTwoSettings() {
+        val rec = scrollbarsRecord()
+        assertEquals(setOf("overlay", "jump_to_spot"), rec.keys)
+        for (k in rec.keys) assertTrue(rec[k]!!.jsonPrimitive.booleanOrNull != null, "$k is a boolean")
     }
 }

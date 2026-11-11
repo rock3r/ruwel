@@ -24,7 +24,8 @@ REPO = pathlib.Path(__file__).resolve().parent.parent
 FIX = "jewel-oracle/src/main/kotlin/fixtures"
 
 MACHINE = {"os": {"name": "Mac OS X", "version": "27.2.1", "arch": "aarch64"},
-           "display": {"scale": 2.0, "icc_sha256": "aa" * 32}, "renderer": {"api": "METAL"}}
+           "display": {"scale": 2.0, "icc_sha256": "aa" * 32}, "renderer": {"api": "METAL"},
+           "scrollbars": {"overlay": False, "jump_to_spot": True}}
 
 
 def png(path, w, h, rgba):
@@ -62,6 +63,7 @@ machine = json.loads(os.environ["FAKE_MACHINE"])
 rec = {"side": "jewel", "kind": "on_screen", "time": "2026-11-11T01:00:00Z", "fixtures": only,
        "versions": {"jewel": "0.42.0"}, "git": {"commit": "abc", "dirty": False}, "os": machine["os"],
        "display": dict(machine["display"], source="screen transform"), "renderer": dict(machine["renderer"], info="gpu"),
+       "scrollbars": machine["scrollbars"],
        "inputs_sha256": "old", "inputs": {}, "consumed": {}}
 (screen / "provenance.json").write_text(json.dumps(rec))
 '''
@@ -207,7 +209,8 @@ class KeyTest(unittest.TestCase):
 
     def test_each_machine_fact_changes_every_key(self):
         for path, value in [(("os", "version"), "27.3"), (("os", "name"), "Linux"), (("os", "arch"), "x86_64"),
-                            (("display", "scale"), 1.0), (("display", "icc_sha256"), "bb" * 32), (("renderer", "api"), "OPENGL")]:
+                            (("display", "scale"), 1.0), (("display", "icc_sha256"), "bb" * 32), (("renderer", "api"), "OPENGL"),
+                            (("scrollbars", "overlay"), True), (("scrollbars", "jump_to_spot"), False)]:
             with self.subTest(path):
                 m = copy.deepcopy(MACHINE)
                 m[path[0]][path[1]] = value
@@ -292,6 +295,25 @@ class RunTest(unittest.TestCase):
         other["display"]["icc_sha256"] = "cc" * 32
         _, captures, _ = self.repo.run(machine=other)
         self.assertEqual(["buttons,icons,links"], captures)
+
+    def test_a_changed_scrollbar_setting_is_never_a_hit(self):
+        for setting, value in [("overlay", True), ("jump_to_spot", False)]:
+            with self.subTest(setting):
+                self.repo.run()
+                other = copy.deepcopy(MACHINE)
+                other["scrollbars"][setting] = value
+                self.assertTrue(all(self.repo.cache.lookup(fx, k, other) is None for fx, k in self.repo.keys(other).items()))
+                _, captures, _ = self.repo.run(machine=other)
+                self.assertEqual(["buttons,icons,links"], captures)
+
+    def test_an_entry_recorded_without_scrollbar_settings_is_not_used(self):
+        self.repo.run()
+        keys = self.repo.keys()
+        rec_path = self.repo.cache.entry("icons", keys["icons"]) / "record.json"
+        rec = json.loads(rec_path.read_text())
+        del rec["scrollbars"]
+        rec_path.write_text(json.dumps(rec))
+        self.assertIsNone(self.repo.cache.lookup("icons", keys["icons"], MACHINE))
 
     def test_an_entry_whose_record_shows_another_machine_is_not_used(self):
         self.repo.run()

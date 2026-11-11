@@ -23,7 +23,9 @@ The key of a fixture is the sha256 of everything that decides its on-screen gold
 - the headless outputs that the on-screen oracle reads for the fixture: its normal.tree.json
   (control positions) and steps_*.json (expected focus);
 - the machine, from ring/MachineProbe.kt: OS name, version and architecture, display scale, the
-  sha256 of the screen's ICC profile, and the render API.
+  sha256 of the screen's ICC profile, the render API, and the two system scrollbar settings that
+  Jewel's theme follows (`scrollbars`: `overlay`, the preferred scroller style, and `jump_to_spot`,
+  "Click in the scroll bar to").
 Ruwel's code (rune-intui/) is not in the key: it does not change Jewel's pixels.
 
 The cache lives outside the repository: $RUWEL_GOLDEN_CACHE, or ~/Library/Caches/ruwel/goldens.
@@ -109,7 +111,8 @@ def machine_facts(facts):
     scale = display.get("scale")
     return {"os": {k: os_.get(k) for k in ("name", "version", "arch")},
             "display": {"scale": float(scale) if scale is not None else None, "icc_sha256": display.get("icc_sha256")},
-            "renderer": {"api": (facts.get("renderer") or {}).get("api")}}
+            "renderer": {"api": (facts.get("renderer") or {}).get("api")},
+            "scrollbars": {k: (facts.get("scrollbars") or {}).get(k) for k in ("overlay", "jump_to_spot")}}
 
 
 def key_material(root, out, machine):

@@ -1,6 +1,8 @@
 // Provenance of an oracle run: which inputs and which machine made a set of Jewel outputs.
 // Every oracle run writes <out>/provenance.json. `./run_parity.sh --skip-jewel` reads it back with
 // tools/provenance.py, which hashes the inputs by the same rules and fails if they changed.
+@file:OptIn(org.jetbrains.jewel.foundation.InternalJewelApi::class)
+
 package oracle
 
 import fixtures.FIXTURES
@@ -133,7 +135,7 @@ internal fun fontHashes(jars: List<File> = classpathJars()): Map<String, String>
  */
 fun writeProvenance(out: File, scenarioRoot: File, kind: String, scale: Double?, scaleSource: String, fixtures: List<String>, renderer: JsonObject,
                     consumed: Map<String, String> = emptyMap(), outputs: List<File> = emptyList(), fileName: String = "provenance.json",
-                    iccSha256: String? = null) {
+                    iccSha256: String? = null, scrollbars: JsonObject? = null) {
     val root = repoRoot()
     val inputs = oracleInputs(root, scenarioRoot)
     val dirty = git(root, "status", "--porcelain", "--", *ORACLE_INPUTS.map { it.first }.toTypedArray())
@@ -167,6 +169,8 @@ fun writeProvenance(out: File, scenarioRoot: File, kind: String, scale: Double?,
             if (iccSha256 != null) put("icc_sha256", iccSha256)
         }
         put("renderer", renderer)
+        // The on-screen oracle: the system scrollbar settings that its Jewel theme follows.
+        if (scrollbars != null) put("scrollbars", scrollbars)
         putJsonObject("fonts") { fontHashes().forEach { (p, h) -> put(p, h) } }
         putJsonObject("consumed") { consumed.toSortedMap().forEach { (p, h) -> put(p, h) } }
         putJsonObject("outputs") { outputs.sortedBy { it.name }.forEach { put(it.relativeTo(out).invariantSeparatorsPath, sha256(it.readBytes())) } }
@@ -180,6 +184,23 @@ fun osRecord(): JsonObject = buildJsonObject {
     put("name", System.getProperty("os.name"))
     put("version", System.getProperty("os.version"))
     put("arch", System.getProperty("os.arch"))
+}
+
+/**
+ * The `scrollbars` of a record: the two macOS settings that Jewel's standalone theme reads for
+ * `JewelTheme.scrollbarStyle`. `overlay` is "Show scroll bars" resolved by the system (the preferred
+ * scroller style, which can depend on the pointing device): true when the scroll bars show only
+ * while scrolling. `jump_to_spot` is "Click in the scroll bar to": true for "Jump to the spot that's
+ * clicked", false for "Jump to the next page". The values come from Jewel's own helper
+ * (ScrollbarHelper), so they are the values that Jewel uses; on other systems the helper returns
+ * Jewel's defaults (always visible, jump to spot).
+ */
+fun scrollbarsRecord(): JsonObject {
+    val helper = org.jetbrains.jewel.intui.standalone.ScrollbarHelper
+    return buildJsonObject {
+        put("overlay", helper.scrollbarVisibilityStyle is org.jetbrains.jewel.ui.component.styling.ScrollbarVisibility.WhenScrolling)
+        put("jump_to_spot", helper.trackClickBehavior == org.jetbrains.jewel.ui.component.styling.TrackClickBehavior.JumpToSpot)
+    }
 }
 
 /**

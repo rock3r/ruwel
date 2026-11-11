@@ -127,7 +127,7 @@ on-screen goldens:
 | The shared capture code: the oracle build files, `Main.kt`, `ring/`, the shared fixture code (`Fixture.kt`, `ControlStates.kt`) and `capture_goldens.sh` | The files |
 | The fixture's own oracle source, the oracle sources of other fixtures it uses, and `scenarios/<fixture>/*.json` | The files |
 | The headless semantics tree and steps of the fixture, which the on-screen oracle takes positions and focus from | `out/jewel/<fixture>/` |
-| The machine: OS name, version and architecture, display scale, the sha256 of the screen's ICC profile, and the render API | `./gradlew machineProbe`, which reads them as the on-screen record does and opens no window |
+| The machine: OS name, version and architecture, display scale, the sha256 of the screen's ICC profile, the render API, and two macOS scrollbar settings: the scroller style ("Show scroll bars", as the system resolves it) and "Click in the scroll bar to" | `./gradlew machineProbe`, which reads them as the on-screen record does and opens no window. It reads the scrollbar settings through Jewel's own helper, so they are the values that Jewel's theme uses |
 
 Ruwel's code is not in the key. Two oracle files are also left out, because they do not change a
 golden: `fixtures/Registry.kt`, so adding a fixture does not capture the others again, and the

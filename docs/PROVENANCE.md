@@ -47,6 +47,7 @@ therefore leaves no record, and `--skip-jewel` refuses to reuse its outputs.
 | `inputs`, `inputs_sha256` | the sha256 of every oracle input, and one hash over all of them (see below) |
 | `jdk`, `os` | JDK version, vendor and VM; OS name, version and architecture |
 | `display` | the scale the pixels were made at, and where that number comes from; for the on-screen oracle also `icc_sha256`, the sha256 of the screen's ICC profile |
+| `scrollbars` | on-screen oracle only: the two macOS settings that Jewel's theme follows for its scrollbar style. `overlay` is true when the system's preferred scroller style is overlay ("Show scroll bars" resolved by the system, which can depend on the pointing device). `jump_to_spot` is true when "Click in the scroll bar to" is "Jump to the spot that's clicked". The oracle reads both through Jewel's `ScrollbarHelper`, so they are the values that Jewel uses |
 | `renderer` | `api`: `SOFTWARE` for the headless runner, Compose's render API (`METAL` on macOS) for the on-screen oracle; `info`: Skiko's description of the GPU and backend, when the window offers one; `capture` (on-screen oracle only): how the pixels were read from the screen (see `docs/ON_SCREEN_CAPTURE.md`) |
 | `fonts` | the sha256 of every font file in the jars on the classpath, Jewel's Inter and JetBrains Mono (`fonts/inter/`, `fonts/jetbrains-mono/`) |
 
@@ -84,7 +85,8 @@ time of the cached capture) or `stored` and, with `--fresh`, `cache_check` (`sam
 
 The machine facts in the key come from `./gradlew machineProbe` (`ring/MachineProbe.kt`). It reads
 `os` with the same code as the records, the scale of AWT's default screen, the sha256 of that
-screen's ICC profile (`ScreenCapture.primaryScreenIcc`) and Skiko's render API, and opens no window.
+screen's ICC profile (`ScreenCapture.primaryScreenIcc`), Skiko's render API and `scrollbars` with
+the same code as the on-screen record (`scrollbarsRecord` in `Provenance.kt`). It opens no window.
 
 ## The oracle inputs
 

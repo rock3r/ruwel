@@ -511,7 +511,7 @@ fun main(args: Array<String>) {
             }
             writeProvenance(outRoot, scenarioRoot, "on_screen", scale, "screen transform of the oracle window",
                 fixtures.map { it.name }, renderer ?: buildJsonObject { put("api", "none: no frame was captured") }, consumed,
-                iccSha256 = iccSha256)
+                iccSha256 = iccSha256, scrollbars = oracle.scrollbarsRecord())
             Interference.stop()
             exitApplication(); return@CompositionLocalProvider
         }
