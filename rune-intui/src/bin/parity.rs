@@ -44,7 +44,12 @@ fn load(p: &Path) -> Img {
 fn delta(a: [u8; 4], b: [u8; 4]) -> u8 { (0..3).map(|i| a[i].abs_diff(b[i])).max().unwrap() }
 
 #[derive(Clone)]
-struct Node { key: String, role: String, name: String, disabled: bool, b: [f64; 4] }
+struct Node {
+    key: String, role: String, name: String, disabled: bool, b: [f64; 4],
+    /// The boxes of the keyed nodes inside this one, in Jewel's tree. Each has a pixel check of its
+    /// own, so this node's chrome check leaves them out (#176).
+    keyed_inside: Vec<[f64; 4]>,
+}
 /// Rune's keyed nodes, with the bounds of each one's label child (`label`) and image child (`image`).
 fn rune_nodes(v: &Value, out: &mut Vec<Node>, label: &mut Vec<(String, [f64; 4])>, image: &mut Vec<(String, [f64; 4])>) {
     if let Some(k) = v["key"].as_str() {
@@ -52,7 +57,7 @@ fn rune_nodes(v: &Value, out: &mut Vec<Node>, label: &mut Vec<(String, [f64; 4])
         label.extend(label_rects(v).into_iter().map(|b| (k.to_string(), b)));
         if let Some(i) = kids.iter().find(|c| c["role"] == "image") { image.push((k.into(), bounds(&i["bounds"]))); }
         out.push(Node { key: k.into(), role: role(&v["role"]), name: v["name"].as_str().unwrap_or("").into(),
-            disabled: v["states"].as_array().is_some_and(|s| s.iter().any(|x| x == "disabled")), b: bounds(&v["bounds"]) });
+            disabled: v["states"].as_array().is_some_and(|s| s.iter().any(|x| x == "disabled")), b: bounds(&v["bounds"]), keyed_inside: vec![] });
     }
     for c in v["children"].as_array().into_iter().flatten() { rune_nodes(c, out, label, image); }
 }
@@ -76,9 +81,21 @@ fn jewel_nodes(v: &Value, out: &mut Vec<Node>) {
         // The accessible name: the node's text, or its content description when it has no text (icons).
         let name = v["text"].as_str().or_else(|| v["description"].as_str()).unwrap_or("");
         out.push(Node { key: k.into(), role: role(&v["role"]), name: name.into(),
-            disabled: v["disabled"].as_bool().unwrap_or(false), b: bounds(&v["bounds"]) });
+            disabled: v["disabled"].as_bool().unwrap_or(false), b: bounds(&v["bounds"]), keyed_inside: keyed_below(v) });
     }
     for c in v["children"].as_array().into_iter().flatten() { jewel_nodes(c, out); }
+}
+/// The boxes of every keyed node below `v`, at any depth.
+fn keyed_below(v: &Value) -> Vec<[f64; 4]> {
+    fn walk(v: &Value, out: &mut Vec<[f64; 4]>) {
+        for c in v["children"].as_array().into_iter().flatten() {
+            if c["key"].is_string() { out.push(bounds(&c["bounds"])); }
+            walk(c, out);
+        }
+    }
+    let mut out = vec![];
+    walk(v, &mut out);
+    out
 }
 /// A role as both sides can compare it: lowercase, without `-` or `_`. Rune's tree writes AccessKit's
 /// role names (`check-box`, `radio-button`) and the oracle writes Compose's (`checkbox`,
@@ -280,6 +297,9 @@ fn judge_control(n: &Node, rune: RuneFacts, labels: &[(String, [f64; 4])], glyph
             let (fx, fy) = (x as f64 / scale, y as f64 / scale);
             let in_text = labs.iter().any(|l| fx >= l[0] - 1.0 && fx < l[0] + l[2] + 1.0 && fy >= l[1] && fy < l[1] + l[3]);
             let in_glyph = glyph.is_some_and(|g| fx >= g[0] && fx < g[0] + g[2] && fy >= g[1] && fy < g[1] + g[3]);
+            // A keyed node inside this one is judged by its own check, not as this one's chrome.
+            let in_keyed = n.keyed_inside.iter().any(|k| fx >= k[0] && fx < k[0] + k[2] && fy >= k[1] && fy < k[1] + k[3]);
+            if in_keyed && !image && !in_glyph && !in_text { continue; }
             if image { im_n += 1; im_sum += d as f64; im_max = im_max.max(d); }
             else if in_glyph { gn += 1; gsum += d as f64; gmax = gmax.max(d); }
             else if in_text { tn += 1; tsum += d as f64; tmax = tmax.max(d); text_px.push(i); } else { cn += 1; if d > CHROME_TOL { cbad += 1; } }
@@ -642,7 +662,7 @@ mod glyph_tests {
         let allowances = allowed::parse(&json!({"version": 1, "entries": []}).to_string()).unwrap();
         let mut ledger = Ledger::new(&allowances.entries);
         let mut heat = vec![0u8; 120 * 44 * 3];
-        let n = Node { key: "cb".into(), role: role.into(), name: "cb".into(), disabled: false, b: [10.0, 10.0, 100.0, 24.0] };
+        let n = Node { key: "cb".into(), role: role.into(), name: "cb".into(), disabled: false, b: [10.0, 10.0, 100.0, 24.0], keyed_inside: vec![] };
         let labels = [("cb".to_string(), [40.0, 14.0, 60.0, 16.0])];
         judge_control(&n, RuneFacts { role: rune_role, image: None }, &labels, &Glyphs { checkbox: Some(24.0), radio: Some(24.0) }, &white, &rune, 1.0, "normal", &mut ledger, &mut heat)
     }
@@ -707,7 +727,7 @@ mod glyph_tests {
         let allowances = allowed::parse(&json!({"version": 1, "entries": []}).to_string()).unwrap();
         let mut ledger = Ledger::new(&allowances.entries);
         let mut heat = vec![0u8; 120 * 44 * 3];
-        let n = Node { key: "ib".into(), role: "button".into(), name: "Settings".into(), disabled: false, b: [10.0, 10.0, 24.0, 24.0] };
+        let n = Node { key: "ib".into(), role: "button".into(), name: "Settings".into(), disabled: false, b: [10.0, 10.0, 24.0, 24.0], keyed_inside: vec![] };
         judge_control(&n, RuneFacts { role: Some("button"), image }, &[], &Glyphs { checkbox: Some(24.0), radio: Some(24.0) },
             &white, &rune, 1.0, "normal", &mut ledger, &mut heat)
     }
@@ -750,7 +770,7 @@ mod glyph_tests {
             let allowances = allowed::parse(&json!({"version": 1, "entries": []}).to_string()).unwrap();
             let mut ledger = Ledger::new(&allowances.entries);
             let mut heat = vec![0u8; 120 * 44 * 3];
-            let n = Node { key: "sib".into(), role: "radiobutton".into(), name: "List".into(), disabled: false, b: [10.0, 10.0, 24.0, 24.0] };
+            let n = Node { key: "sib".into(), role: "radiobutton".into(), name: "List".into(), disabled: false, b: [10.0, 10.0, 24.0, 24.0], keyed_inside: vec![] };
             judge_control(&n, RuneFacts { role: Some("radiobutton"), image }, &[], &Glyphs { checkbox: Some(24.0), radio: Some(24.0) },
                 &white, &white, 1.0, "normal", &mut ledger, &mut heat)
         };
@@ -807,7 +827,7 @@ mod text_ink_tests {
         let allowances = allowed::parse(&json!({"version": 1, "entries": []}).to_string()).unwrap();
         let mut ledger = Ledger::new(&allowances.entries);
         let mut heat = vec![0u8; 120 * 44 * 3];
-        let n = Node { key: "b".into(), role: "button".into(), name: "b".into(), disabled: true, b: [10.0, 10.0, 100.0, 24.0] };
+        let n = Node { key: "b".into(), role: "button".into(), name: "b".into(), disabled: true, b: [10.0, 10.0, 100.0, 24.0], keyed_inside: vec![] };
         let labels = [("b".to_string(), [20.0, 14.0, 80.0, 16.0])];
         judge_control(&n, RuneFacts::default(), &labels, &Glyphs::default(), jewel, rune, 1.0, "normal", &mut ledger, &mut heat)
     }
@@ -997,12 +1017,40 @@ mod fixture_list_tests {
         for k in 0..count { let (x, y) = (10 + k % 10, 10 + k / 10); changed.px[y * 40 + x] = [255 - by, 255 - by, 255 - by, 255]; }
         (white, changed)
     }
-    fn node(role: &str) -> Node { Node { key: "c".into(), role: role.into(), name: "c".into(), disabled: false, b: [10.0, 10.0, 10.0, 10.0] } }
+    fn node(role: &str) -> Node { Node { key: "c".into(), role: role.into(), name: "c".into(), disabled: false, b: [10.0, 10.0, 10.0, 10.0], keyed_inside: vec![] } }
     fn verdict(role: &str, (a, b): (Img, Img)) -> Value {
         let allowances = allowed::parse(&json!({"version": 1, "entries": []}).to_string()).unwrap();
         let mut ledger = Ledger::new(&allowances.entries);
         let mut heat = vec![0u8; 40 * 40 * 3];
         judge_control(&node(role), RuneFacts::default(), &[], &Glyphs::default(), &a, &b, 1.0, "normal", &mut ledger, &mut heat)
+    }
+
+    /// A container keyed `c` around a keyed child whose box holds every changed pixel: the child's
+    /// own check judges them, so the container's chrome does not (#176). Without the child's box,
+    /// the same pixels fail the container's chrome.
+    #[test]
+    fn a_keyed_child_is_left_out_of_its_parents_chrome() {
+        let allowances = allowed::parse(&json!({"version": 1, "entries": []}).to_string()).unwrap();
+        let mut ledger = Ledger::new(&allowances.entries);
+        let mut heat = vec![0u8; 40 * 40 * 3];
+        // The whole 10x10 child box differs: 7% of the container's chrome.
+        let (a, b) = pair(100, 30);
+        let with_child = |inside: Vec<[f64; 4]>, ledger: &mut Ledger, heat: &mut [u8]| {
+            let n = Node { key: "c".into(), role: String::new(), name: String::new(), disabled: false, b: [5.0, 5.0, 30.0, 30.0], keyed_inside: inside };
+            judge_control(&n, RuneFacts::default(), &[], &Glyphs::default(), &a, &b, 1.0, "normal", ledger, heat)
+        };
+        assert_eq!(with_child(vec![], &mut ledger, &mut heat)["ok"], json!(false));
+        let v = with_child(vec![[10.0, 10.0, 10.0, 10.0]], &mut ledger, &mut heat);
+        assert_eq!(v["ok"], json!(true));
+        assert_eq!(v["chrome_over_tol"], json!(0));
+    }
+
+    #[test]
+    fn keyed_below_finds_keyed_nodes_at_any_depth() {
+        let tree = json!({"key": "c", "bounds": [0, 0, 100, 100], "children": [
+            {"bounds": [0, 0, 100, 50], "children": [{"key": "row", "bounds": [0, 0, 100, 24]}]},
+            {"key": "other", "bounds": [0, 50, 100, 50]}]});
+        assert_eq!(keyed_below(&tree), vec![[0.0, 0.0, 100.0, 24.0], [0.0, 50.0, 100.0, 50.0]]);
     }
 
     #[test]
