@@ -54,19 +54,11 @@ object ScrollContainersFixture : Fixture, oracle.ScrollProbe {
             ScrollbarStyle.macOsLight(trackClickBehavior = TrackClickBehavior.JumpToSpot, scrollbarVisibility = visibility)
         }
 
-    /**
-     * The tagged rows and columns: those the viewport shows whole at the start. Jewel's tree clips a
-     * scrolled-out node's bounds to the viewport, and Rune's gives its full bounds (#181).
-     */
-    private const val SHOWN = 5
-
-    private fun Modifier.tagIfShown(tag: String, n: Int) = if (n <= SHOWN) testTag(tag) else this
-
     @Composable
     private fun Rows(key: String, count: Int) {
         Column(Modifier.fillMaxWidth()) {
             for (n in 1..count) {
-                Text("Row $n", Modifier.tagIfShown("${key}_row_$n", n).fillMaxWidth().height(24.dp).padding(start = 8.dp))
+                Text("Row $n", Modifier.testTag("${key}_row_$n").fillMaxWidth().height(24.dp).padding(start = 8.dp))
             }
         }
     }
@@ -104,7 +96,7 @@ object ScrollContainersFixture : Fixture, oracle.ScrollProbe {
             ) {
                 Row(Modifier.fillMaxHeight()) {
                     for (n in 1..8) {
-                        Text("Column $n", Modifier.tagIfShown("${key}_col_$n", n).width(80.dp).fillMaxHeight().padding(start = 8.dp, top = 8.dp))
+                        Text("Column $n", Modifier.testTag("${key}_col_$n").width(80.dp).fillMaxHeight().padding(start = 8.dp, top = 8.dp))
                     }
                 }
             }

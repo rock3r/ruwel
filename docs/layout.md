@@ -432,9 +432,9 @@ containers, down and back, and sideways, and compares each container's scroll of
 step: one notch scrolls 10 points on both sides. Its snaps come at whole rows and columns, with
 the always visible container scrolled to its end and the horizontal one a column along.
 
-The tree keys only the rows and columns that the viewport shows whole at the start. Jewel's tree
-clips the bounds of a node that is scrolled out of view to the viewport, and Rune's tree gives its
-full bounds, so a node that is out of view would always differ (#181).
+The tree keys every row and column, those out of view too. Both trees clip a node's bounds to the
+viewport, to an empty rect when the node is wholly out of view (#181), so the sixth column, which
+the horizontal viewport cuts, and the rows below the vertical viewports are compared as well.
 
 The theme comparison checks `theme.scrollbar` against Jewel's styling dump, which records each
 piece of the scrollbar style for both platforms. Unit tests in

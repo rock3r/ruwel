@@ -52,14 +52,31 @@ struct Node {
 }
 /// Rune's keyed nodes, with the bounds of each one's label child (`label`) and image child (`image`).
 fn rune_nodes(v: &Value, out: &mut Vec<Node>, label: &mut Vec<(String, [f64; 4])>, image: &mut Vec<(String, [f64; 4])>) {
+    rune_nodes_in(v, None, out, label, image);
+}
+/// [`rune_nodes`] under the ancestors that clip to `clip` (#181). Rune's tree gives every node its
+/// full bounds and marks the elements that clip (a scroll viewport) with the `clips` state; Jewel's
+/// tree gives a node its bounds clipped to those ancestors, and an empty rect at the origin when none
+/// of it shows. So Rune's bounds are clipped here, and both sides compare as equals.
+fn rune_nodes_in(v: &Value, clip: Option<[f64; 4]>, out: &mut Vec<Node>, label: &mut Vec<(String, [f64; 4])>, image: &mut Vec<(String, [f64; 4])>) {
+    let clipped = |b: [f64; 4]| clip.map_or(b, |c| clip_rect(b, c));
     if let Some(k) = v["key"].as_str() {
         let kids = v["children"].as_array().cloned().unwrap_or_default();
-        label.extend(label_rects(v).into_iter().map(|b| (k.to_string(), b)));
-        if let Some(i) = kids.iter().find(|c| c["role"] == "image") { image.push((k.into(), bounds(&i["bounds"]))); }
+        label.extend(label_rects(v).into_iter().map(clipped).filter(|b| b[2] > 0.0).map(|b| (k.to_string(), b)));
+        if let Some(i) = kids.iter().find(|c| c["role"] == "image") { image.push((k.into(), clipped(bounds(&i["bounds"])))); }
         out.push(Node { key: k.into(), role: role(&v["role"]), name: v["name"].as_str().unwrap_or("").into(),
-            disabled: v["states"].as_array().is_some_and(|s| s.iter().any(|x| x == "disabled")), b: bounds(&v["bounds"]), keyed_inside: vec![] });
+            disabled: v["states"].as_array().is_some_and(|s| s.iter().any(|x| x == "disabled")), b: clipped(bounds(&v["bounds"])), keyed_inside: vec![] });
     }
-    for c in v["children"].as_array().into_iter().flatten() { rune_nodes(c, out, label, image); }
+    let clips = v["states"].as_array().is_some_and(|s| s.iter().any(|x| x == "clips"));
+    let inner = if clips { Some(clipped(bounds(&v["bounds"]))) } else { clip };
+    for c in v["children"].as_array().into_iter().flatten() { rune_nodes_in(c, inner, out, label, image); }
+}
+/// `b` clipped to `c`, both `[x, y, w, h]`: what Compose's `boundsInRoot` gives, with an empty
+/// rect at the origin when nothing is left.
+fn clip_rect(b: [f64; 4], c: [f64; 4]) -> [f64; 4] {
+    let (l, t) = (b[0].max(c[0]), b[1].max(c[1]));
+    let (r, btm) = ((b[0] + b[2]).min(c[0] + c[2]), (b[1] + b[3]).min(c[1] + c[3]));
+    if r <= l || btm <= t { [0.0; 4] } else { [l, t, r - l, btm - t] }
 }
 /// The text a keyed node's pixels are judged as text over: its first label child or, when it has
 /// none, every label under its unkeyed descendants, as a segmented control's labels sit inside its
@@ -311,8 +328,8 @@ fn tree_checks(fx: &str, jn: &[Node], rn: &[Node], ledger: &mut Ledger) -> Vec<V
             let verdict = ledger.judge(&Target::tree(&j.key, field), &m);
             allowed_by.extend(verdict.allowed_by);
             if !verdict.ok {
-                issues.push(match m { Measure::Exact { jewel, rune } => format!("{field} {rune} != {jewel}"),
-                    _ => format!("{field} {:?} != {:?}", r.b, j.b) });
+                issues.push(match m { Measure::Exact { jewel, rune } => format!("{field}: Rune {rune}, Jewel {jewel}"),
+                    _ => format!("{field}: Rune {:?}, Jewel {:?}", r.b, j.b) });
             }
         }
         tree.push(json!({"fixture": fx, "key": j.key, "ok": issues.is_empty(), "issues": issues, "allowed": allowed_by}));
@@ -1109,6 +1126,39 @@ mod fixture_list_tests {
         assert!(list.is_empty());
         assert_eq!(issues.len(), 1);
         assert_eq!(issues[0]["ok"], json!(false));
+    }
+}
+
+/// Rune's bounds clipped to the views around them, as Jewel's tree writes them (#181).
+#[cfg(test)]
+mod clip_tests {
+    use super::*;
+
+    fn rune_tree() -> Value {
+        json!({"role": "window", "bounds": [0, 0, 200, 200], "children": [
+            {"role": "scroll-view", "states": ["clips"], "bounds": [10, 10, 100, 50], "children": [
+                {"key": "whole", "role": "label", "name": "Whole", "bounds": [10, 10, 100, 24]},
+                {"key": "part", "role": "label", "name": "Part", "bounds": [10, 58, 100, 24]},
+                {"key": "out", "role": "label", "name": "Out", "bounds": [10, 82, 100, 24]}]},
+            {"key": "free", "role": "label", "name": "Free", "bounds": [120, 150, 100, 80]}]})
+    }
+
+    #[test]
+    fn rune_bounds_are_clipped_to_the_ancestors_that_clip() {
+        let (mut nodes, mut labels, mut images) = (vec![], vec![], vec![]);
+        rune_nodes(&rune_tree(), &mut nodes, &mut labels, &mut images);
+        let b = |k: &str| nodes.iter().find(|n| n.key == k).unwrap().b;
+        assert_eq!(b("whole"), [10.0, 10.0, 100.0, 24.0]);
+        assert_eq!(b("part"), [10.0, 58.0, 100.0, 2.0]);
+        assert_eq!(b("out"), [0.0; 4]);
+        // Outside every view that clips, a node keeps its bounds, past the window too.
+        assert_eq!(b("free"), [120.0, 150.0, 100.0, 80.0]);
+    }
+
+    #[test]
+    fn clip_rect_keeps_what_shows() {
+        assert_eq!(clip_rect([0.0, 0.0, 10.0, 10.0], [5.0, 5.0, 10.0, 10.0]), [5.0, 5.0, 5.0, 5.0]);
+        assert_eq!(clip_rect([0.0, 0.0, 10.0, 10.0], [20.0, 0.0, 10.0, 10.0]), [0.0; 4]);
     }
 }
 
