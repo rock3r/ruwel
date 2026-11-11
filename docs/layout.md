@@ -516,7 +516,7 @@ the strip's own style is, and Ruwel does the same.
 When the tabs are wider than the strip, the strip scrolls sideways under a scrollbar 5 points thick
 over its top, as Jewel lays it out.
 
-![Tab strips in a light and a dark block: a default strip whose six tabs overflow it, and an editor strip](img/tab-strips.png)
+![Tab strips in a light and a dark block: a default strip whose six tabs overflow it, and an editor strip, with icons on Tab 2, File 1 and File 2](img/tab-strips.png)
 
 ### How a tab strip is used
 
