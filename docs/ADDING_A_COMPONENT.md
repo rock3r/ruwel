@@ -41,6 +41,13 @@ Add `jewel-oracle/src/main/kotlin/fixtures/<Name>Fixture.kt` with an `object` th
   tree dump, in the focus it reports, and in the steps and scenes that name it. A key that matches
   no node, or more than one, fails the run (`DerivedKeys.kt`, #170).
 
+A known limit: a node inside a scroll viewport that is out of view has different bounds in the two
+trees. Jewel's tree clips its bounds to the viewport, to an empty rect when it is wholly out of view,
+and Rune's tree gives its full bounds outside the viewport (#181). Key only the nodes that the
+viewport shows whole in the `normal` scene, as the `scroll_containers` fixture does. The pixel
+check also judges each node at its place in the `normal` scene, so a snap after a wheel step should
+come when the content has scrolled by whole rows: each keyed box then holds a whole row again.
+
 Then add one line to `Registry.kt`:
 
 ```kotlin

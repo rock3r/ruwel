@@ -6,7 +6,7 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use super::{Panes, SplitKeys, horizontal_split_layout, ButtonKind, badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
+use super::{HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container, Panes, SplitKeys, horizontal_split_layout, ButtonKind, badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
             toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, toggleable_icon_button, checkbox, external_link, interactive, link,
             memo_pure, radio, text_field, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
 use super::icons::AllIconsKeys;
@@ -14,7 +14,7 @@ use rune::{App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, Tex
 
 pub mod icons;
 
-const SECTIONS: [&str; 17] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout"];
+const SECTIONS: [&str; 18] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -55,18 +55,23 @@ struct App {
     deferred: crate::ruwel::icons::DeferredIcon,
     /// The Layout page's split layout: the first pane's share.
     split: f32,
+    /// The Scrolling page's scrollable containers.
+    scrolls: Scrolls,
 }
 
 impl Default for App {
     fn default() -> Self {
         App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, clock_ms: 0.0,
-              name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), deferred: icons::slow_icon(), split: 0.4 }
+              name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default() }
     }
 }
 
 impl HasIx for App {
     fn ix(&self) -> &Ix { &self.ix }
     fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+}
+impl HasScrolls for App {
+    fn scrolls(&self) -> &Scrolls { &self.scrolls }
 }
 
 fn name_edit(s: &mut App) -> &mut TextEdit { &mut s.name }
@@ -179,6 +184,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
         13 => body.child(icons::stroke_page(s.icons.as_ref(), t, scale)),
         14 => body.child(icons::keys_page(s.icons.as_ref(), t, scale)),
         15 => body.child(icons::animation_page(s.icons.as_ref(), &s.deferred, t, scale)),
+        17 => scrolling_page(s, cx, t, scale, body),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
             .child(group_header(t, "Disabled group header", false, None, None).w(320.0))
@@ -217,7 +223,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -331,6 +337,34 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
             .child(content))
 }
 
+/// Scrollable containers with the host's scrollbars: one always visible, one shown while scrolling,
+/// and one that scrolls sideways.
+fn scrolling_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> El {
+    use super::theme::{ScrollbarPlatform, TrackClickBehavior, VisibilityKind};
+    let style = |v| t.scrollbar.style(ScrollbarPlatform::host(), v, TrackClickBehavior::JumpToSpot);
+    let rows = || {
+        let mut c = col().w_full();
+        for n in 1..=30 { c = c.child(text(format!("Row {n}")).font(t.body()).rounded_lines().color(t.content_color).w_full().h(24.0).pl(8.0)); }
+        c
+    };
+    let mut columns = row().h_full();
+    for n in 1..=12 { columns = columns.child(text(format!("Column {n}")).font(t.body()).rounded_lines().color(t.content_color).w(96.0).h_full().pl(8.0).pt(8.0)); }
+    let framed = |e: El| e.border(1.0, t.global_colors.borders.normal);
+    body
+        .child(row().gap(24.0)
+            .child(col().gap(8.0)
+                .child(framed(vertically_scrollable_container(s, cx, t, scale, ScrollKeys { container: "sc_always", content: "sc_always_content", scrollbar: "sc_always_bar" },
+                    &style(VisibilityKind::AlwaysVisible), rows()).w(160.0).h(160.0)))
+                .child(caption(t, "Always visible".into())))
+            .child(col().gap(8.0)
+                .child(framed(vertically_scrollable_container(s, cx, t, scale, ScrollKeys { container: "sc_when", content: "sc_when_content", scrollbar: "sc_when_bar" },
+                    &style(VisibilityKind::WhenScrolling), rows()).w(160.0).h(160.0)))
+                .child(caption(t, "When scrolling: hover the right edge".into()))))
+        .child(framed(horizontally_scrollable_container(s, cx, t, scale, ScrollKeys { container: "sc_across", content: "sc_across_content", scrollbar: "sc_across_bar" },
+            &style(VisibilityKind::AlwaysVisible), columns).w(344.0).h(64.0)))
+        .child(caption(t, "A container that scrolls sideways".into()))
+}
+
 /// The scenes for `--scene`, the headless snapshots.
 type Scene = (&'static str, fn(&mut App));
 
@@ -358,6 +392,7 @@ const SCENES: &[Scene] = &[
     ("icon-stroke", |s| s.section = 13), ("icon-stroke-dark", |s| { s.section = 13; s.mode = Mode::Dark }),
     ("icon-keys", |s| s.section = 14), ("icon-keys-dark", |s| { s.section = 14; s.mode = Mode::Dark }),
     ("icon-animation", |s| s.section = 15), ("icon-animation-dark", |s| { s.section = 15; s.mode = Mode::Dark }),
+    ("scrolling", |s| s.section = 17), ("scrolling-dark", |s| { s.section = 17; s.mode = Mode::Dark }),
 ];
 
 /// The showcase's icons: its own bundle in front of the platform's, and a loader for its PPM file.

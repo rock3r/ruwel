@@ -276,3 +276,77 @@ Unit tests in `rune-intui/src/ruwel/split_layout.rs` check the pane sizes, the m
 drag, and that a split without minimums still drags.
 
 The showcase's Layout page has a horizontal split layout.
+
+## Scrollable containers
+
+A scrollable container shows content that is longer than the space it has, with a scrollbar along
+its end. Ruwel's `vertically_scrollable_container` and `horizontally_scrollable_container` are
+Jewel's `VerticallyScrollableContainer` and `HorizontallyScrollableContainer`:
+
+```rust
+let style = t.scrollbar.style(ScrollbarPlatform::host(), VisibilityKind::AlwaysVisible, TrackClickBehavior::JumpToSpot);
+vertically_scrollable_container(s, cx, t, scale, ScrollKeys { container: "list", content: "list_rows", scrollbar: "list_bar" }, &style, rows)
+    .w(160.0).h(160.0)
+```
+
+The caller sizes the container, and the content scrolls inside it. A vertical container needs a
+bounded height and a horizontal one a bounded width, as in Jewel. Of the three keys, only
+`container` shows in the accessibility tree: the content's key measures it, and the scrollbar is
+hidden. The app's state implements `HasScrolls` and holds a `Scrolls`, where each container keeps the
+offset Rune last reported. `Scrolls::offset` reads a container's offset.
+
+### Which scrollbar style
+
+Jewel picks the theme's scrollbar style from the host and its system settings: macOS styles on
+macOS, with the "Show scroll bars" and "Click in the scroll bar to" preferences, and the Windows and
+Linux styles elsewhere. Ruwel's theme keeps each piece on its own, in `theme.scrollbar`, and
+`ScrollbarStyles::style` puts a style together from a platform, a visibility and a track click
+behaviour. `ScrollbarPlatform::host()` is the platform Ruwel runs on.
+
+### What a scrollable container draws
+
+The scrollbar is a track with padding inside it, and a thumb that fills the padded track across.
+Along the track, the thumb is as long as the part of the content that shows, and at least 24 points.
+It moves with the scroll offset, and its start and length round to device pixels, as in Jewel.
+
+On macOS, an always visible track is 14 points wide with 2 points of padding. While the content
+overflows, the track takes room next to the content, so the content is laid out 14 points narrower.
+Its thumb is a translucent gray pill, which darkens while the pointer is over the track.
+
+On macOS, a track that shows when scrolling is 11 points wide and lies over the content, and its
+thumb is clear at rest. While the pointer is over the track, the track widens to 14 points and takes
+a faint tint, and the thumb shows.
+
+Windows and Linux draw both kinds of scrollbar the same way: a track 10 points wide that lies over
+the content, with a square thumb. On every platform, content that fits in the container gets no
+scrollbar and takes the whole container.
+
+![Scrollable containers in the showcase: an always visible scrollbar, one shown while scrolling, and one that scrolls sideways](img/scrolling.png)
+
+### Not yet
+
+The thumb does not yet show while the content scrolls and fade after it: that needs the
+fixed-time animation frames of #168. Dragging the thumb and pressing the track are #159.
+
+### How scrollable containers are tested
+
+The `scroll_containers` parity fixture has, in a light block and a dark block, a vertical container
+with an always visible scrollbar over ten rows, one with a when-scrolling scrollbar over the same
+rows, an always visible one over three rows that fit, and a horizontal one over eight columns. The
+fixture sets macOS styles on both sides, so the host's settings don't change it. The parity run
+compares the trees, the pixels and the behaviour with Jewel's. Its `hover` scenario rests the
+pointer on each vertical scrollbar in turn. Its `wheel` scenario turns the mouse wheel over the
+containers, down and back, and sideways, and compares each container's scroll offset after every
+step: one notch scrolls 10 points on both sides. Its snaps come at whole rows and columns, with
+the always visible container scrolled to its end and the horizontal one a column along.
+
+The tree keys only the rows and columns that the viewport shows whole at the start. Jewel's tree
+clips the bounds of a node that is scrolled out of view to the viewport, and Rune's tree gives its
+full bounds, so a node that is out of view would always differ (#181).
+
+The theme comparison checks `theme.scrollbar` against Jewel's styling dump, which records each
+piece of the scrollbar style for both platforms. Unit tests in
+`rune-intui/src/ruwel/scrollable_container.rs` check the thumb's length and position, and the
+border of a when-scrolling thumb in the dark theme.
+
+The showcase's Scrolling page has the three kinds of container, with the host's scrollbars.

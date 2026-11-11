@@ -44,6 +44,16 @@ import org.jetbrains.jewel.foundation.LocalDisabledAppearanceValues
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.intui.standalone.Inter
 import org.jetbrains.jewel.intui.standalone.JetBrainsMono
+import org.jetbrains.jewel.intui.standalone.styling.macOs
+import org.jetbrains.jewel.intui.standalone.styling.macOsDark
+import org.jetbrains.jewel.intui.standalone.styling.macOsLight
+import org.jetbrains.jewel.intui.standalone.styling.windowsAndLinux
+import org.jetbrains.jewel.intui.standalone.styling.windowsAndLinuxDark
+import org.jetbrains.jewel.intui.standalone.styling.windowsAndLinuxLight
+import org.jetbrains.jewel.ui.component.styling.ScrollbarColors
+import org.jetbrains.jewel.ui.component.styling.ScrollbarMetrics
+import org.jetbrains.jewel.ui.component.styling.ScrollbarVisibility.AlwaysVisible
+import org.jetbrains.jewel.ui.component.styling.ScrollbarVisibility.WhenScrolling
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
 import org.jetbrains.jewel.intui.standalone.theme.darkThemeDefinition
 import org.jetbrains.jewel.intui.standalone.theme.default
@@ -146,6 +156,17 @@ private fun ReadRoots(variant: StylingVariant, onRead: (Map<String, Any?>) -> Un
             "horizontalProgressBar" to JewelTheme.horizontalProgressBarStyle,
             "groupHeader" to JewelTheme.groupHeaderStyle,
             "badge" to JewelTheme.badgeStyle,
+            // JewelTheme.scrollbarStyle follows the host and its system preferences, so the dump
+            // takes each piece on its own, for both platforms.
+            "scrollbar.macOs.colors" to if (variant.isDark) ScrollbarColors.macOsDark() else ScrollbarColors.macOsLight(),
+            "scrollbar.macOs.metrics" to ScrollbarMetrics.macOs(),
+            "scrollbar.windowsAndLinux.colors" to
+                if (variant.isDark) ScrollbarColors.windowsAndLinuxDark() else ScrollbarColors.windowsAndLinuxLight(),
+            "scrollbar.windowsAndLinux.metrics" to ScrollbarMetrics.windowsAndLinux(),
+            "scrollbar.alwaysVisible.macOs" to AlwaysVisible.macOs(),
+            "scrollbar.alwaysVisible.windowsAndLinux" to AlwaysVisible.windowsAndLinux(),
+            "scrollbar.whenScrolling.macOs" to WhenScrolling.macOs(),
+            "scrollbar.whenScrolling.windowsAndLinux" to WhenScrolling.windowsAndLinux(),
             "textField" to JewelTheme.textFieldStyle,
             "decoratedWindow" to LocalDecoratedWindowStyle.current,
             "titleBar" to LocalTitleBarStyle.current,

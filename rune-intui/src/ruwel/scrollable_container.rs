@@ -1,0 +1,282 @@
+//! Scrollable containers (Jewel's `ScrollableContainer.kt` and `Scrollbar.kt`, styled by
+//! `theme.scrollbar`): a Rune scroll viewport with a Jewel scrollbar along its end edge.
+//!
+//! As Jewel's `ScrollableContainerImpl`:
+//!
+//! - On macOS, an [`AlwaysVisible`](super::theme::Visibility::AlwaysVisible) scrollbar takes room
+//!   next to the content while the content overflows: the content is laid out that much narrower
+//!   (or shorter). Every other scrollbar lies over the content.
+//! - The scrollbar is a track `track_thickness` wide with `track_padding` inside it, and the thumb
+//!   fills the padded track across. Along the track the thumb is as long as the visible part of the
+//!   content, at least `min_thumb_length`, and it moves with the scroll offset. Its start and length
+//!   round to device pixels, as Jewel's `thumbPixelRange` does.
+//! - An always visible thumb takes the opaque colours, and the opaque hovered ones while the
+//!   pointer is over the padded track. A when-scrolling thumb is clear at rest. While the pointer
+//!   is over its padded track it shows, the track expands to `track_thickness_expanded` with the
+//!   expanded padding and tint, and the thumb takes the active colours. A thumb whose border colour
+//!   differs from its background draws a 1 pt border inside its edge, and its track takes
+//!   `track_padding_with_border`.
+//!
+//! Not yet: the thumb showing while the content scrolls and lingering after, drags and track
+//! presses (#159). The scrollbar is hidden from accessibility, as in Jewel: the viewport already
+//! scrolls for assistive technology.
+use super::theme::{ScrollbarStyle, Visibility};
+use super::{HasIx, Theme};
+use rune::{Color, Cx, El, Live, ScrollPos, ScrollSpec, col, el, row};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::collections::HashMap;
+
+/// The keys of a scrollable container's parts: `container` is the whole, `content` the column or
+/// row that holds the content, and `scrollbar` the padded track, which tracks hover. Only
+/// `container` shows in the accessibility tree, as the tagged container does in Jewel's: the
+/// content's element is presentational, and the track is hidden.
+#[derive(Clone, Copy, Debug)]
+pub struct ScrollKeys {
+    pub container: &'static str,
+    pub content: &'static str,
+    pub scrollbar: &'static str,
+}
+
+/// Which way a container scrolls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Axis { Vertical, Horizontal }
+impl Axis {
+    fn i(self) -> usize { match self { Axis::Vertical => 1, Axis::Horizontal => 0 } }
+}
+
+/// Jewel's `VerticallyScrollableContainer` with a `ScrollState`: `content` scrolls up and down in a
+/// container keyed `keys.container`, with a scrollbar along its end. Size the returned element with
+/// a bounded height, as Jewel requires; the content takes the container's width, less the
+/// scrollbar's on macOS when it is always visible and the content overflows.
+#[track_caller]
+pub fn vertically_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
+                                                 style: &ScrollbarStyle, content: El) -> El {
+    container(s, cx, t, scale, keys, style, content, Axis::Vertical)
+}
+
+/// Jewel's `HorizontallyScrollableContainer` with a `ScrollState`: `content` scrolls sideways, with
+/// a scrollbar along the container's bottom. Size the returned element with a bounded width.
+#[track_caller]
+pub fn horizontally_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
+                                                   style: &ScrollbarStyle, content: El) -> El {
+    container(s, cx, t, scale, keys, style, content, Axis::Horizontal)
+}
+
+#[allow(clippy::too_many_arguments)]
+#[track_caller]
+fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, keys: ScrollKeys, style: &ScrollbarStyle,
+                       content: El, axis: Axis) -> El {
+    let i = axis.i();
+    // Along the axis the viewport is as long as the container: the scrollbar takes room across.
+    let viewport_size = cx.layout_size(keys.container);
+    let content_size = cx.layout_size(keys.content);
+    let kept = s.scrolls().kept(keys.container);
+    // Jewel's `ScrollState.canScroll`: the content is longer than the viewport.
+    let can_scroll = match (viewport_size, content_size) {
+        (Some(v), Some(c)) => c[i] - v[i] > 0.25,
+        _ => false,
+    };
+    let hovered = s.ix().state(keys.scrollbar, true).hovered;
+    let bar = Bar::new(style, hovered);
+    let reserves = can_scroll && style.platform == super::theme::ScrollbarPlatform::MacOs && style.visibility.is_always_visible();
+
+    // The thumb's span along a track `len` long, scrolled to `offset` of `max` over a viewport
+    // `viewport` long.
+    let min_len = bar.min_len;
+    let span = move |offset: f32, max: f32, viewport: f32, len: f32| thumb_span(len, viewport, viewport + max, offset, max, min_len, scale);
+    let pad = bar.pad_along(axis);
+    let track_len = move |len: f32| (len - pad).max(0.0);
+
+    let viewport = match axis {
+        Axis::Vertical => col().h_full().grow(1.0).min_w(0.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false })
+            .child(col().key(keys.content).role("presentation").w_full().child(content)),
+        Axis::Horizontal => row().w_full().grow(1.0).min_w(0.0).min_h(0.0).scroll_x()
+            .child(row().key(keys.content).role("presentation").h_full().child(content)),
+    };
+
+    let outer = match axis { Axis::Vertical => row(), Axis::Horizontal => col() }.key(keys.container).min_w(0.0).min_h(0.0);
+    // The thumb's length, from the last offset Rune reported or the start. Its length does not
+    // change as the content scrolls, so the view lays it out at the start of the track, and only
+    // a live offset, which the scroll callback sets, moves it: a view built again (or a fresh
+    // build) never moves it twice.
+    let (v, c) = (viewport_size.unwrap_or([0.0; 2]), content_size.unwrap_or([0.0; 2]));
+    let (offset, max) = match kept.pos.get() {
+        Some(at) => (at.offset[i], at.max[i]),
+        None => (0.0, (c[i] - v[i]).max(0.0)),
+    };
+    let first = (0.0, span(offset, max, v[i], track_len(v[i])).1);
+    let thumb_shows = first.1 < track_len(v[i]) - 0.25;
+    let (live, follow) = (kept.offset.clone(), kept.clone());
+    let viewport = viewport.chain_scroll_offset(move |at| {
+        follow.pos.set(Some(at));
+        let start = span(at.offset[i], at.max[i], at.viewport[i], track_len(at.viewport[i])).0;
+        live.set(match axis { Axis::Vertical => [0.0, start], Axis::Horizontal => [start, 0.0] });
+    });
+
+    let mut inner = el().key(keys.scrollbar).grow(1.0);
+    inner = match axis { Axis::Vertical => inner.w(bar.thumb_thickness).h_full(), Axis::Horizontal => inner.h(bar.thumb_thickness).w_full() };
+    if can_scroll && thumb_shows {
+        inner = inner.child(thumb(&bar, first, axis).live_offset(&kept.offset));
+    }
+    let inner = super::interactive::<S>(inner.no_focus_ring(), keys.scrollbar, true);
+    let mut track = match axis { Axis::Vertical => col(), Axis::Horizontal => row() }
+        .pl(bar.padding[0]).pt(bar.padding[1]).pr(bar.padding[2]).pb(bar.padding[3])
+        .a11y_hidden().child(inner);
+    if let Some(fill) = bar.track_fill.filter(|_| can_scroll) { track = track.fill(fill); }
+    track = match axis { Axis::Vertical => track.w(bar.thickness), Axis::Horizontal => track.h(bar.thickness) };
+    if !can_scroll { return outer.child(viewport); }
+    if reserves {
+        outer.child(viewport).child(match axis { Axis::Vertical => track.h_full(), Axis::Horizontal => track.w_full() })
+    } else {
+        let track = match axis {
+            Axis::Vertical => track.pin(None, Some(0.0), Some(0.0), Some(0.0)),
+            Axis::Horizontal => track.pin(Some(0.0), None, Some(0.0), Some(0.0)),
+        };
+        outer.child(viewport).child(track)
+    }
+}
+
+/// The thumb at `span` (start and length along the track, in points): a rounded box in the
+/// thumb's background, inside a 1 pt border when the border colour differs, as Jewel's `drawThumb`.
+fn thumb(bar: &Bar, span: (f32, f32), axis: Axis) -> El {
+    let [x, y, w, h] = rect_of(axis, span, bar.thumb_thickness);
+    let radius = bar.corner.resolve(w, h);
+    let mut t = el().absolute(x, y).w(w).h(h);
+    if let Some(border) = bar.border {
+        // The background inset by the border, so a translucent border does not draw over it.
+        t = t.radius(radius).border(1.0, border)
+            .child(el().pin(Some(1.0), Some(1.0), Some(1.0), Some(1.0)).radius((radius - 2.0).max(0.0)).fill(bar.background));
+    } else {
+        t = t.radius(radius).fill(bar.background);
+    }
+    t
+}
+
+/// `[x, y, w, h]` of a thumb at `(start, len)` along the track and `thickness` across it.
+fn rect_of(axis: Axis, (start, len): (f32, f32), thickness: f32) -> [f32; 4] {
+    match axis { Axis::Vertical => [0.0, start, thickness, len], Axis::Horizontal => [start, 0.0, len, thickness] }
+}
+
+/// Jewel's `SliderAdapter` and `thumbPixelRange`: the thumb's start and length along a track
+/// `track` points long, for a viewport `viewport` long over content `content` long scrolled to
+/// `offset` of `max`, in points rounded to device pixels at `scale`.
+pub fn thumb_span(track: f32, viewport: f32, content: f32, offset: f32, max: f32, min_len: f32, scale: f32) -> (f32, f32) {
+    // Jewel measures in whole pixels.
+    let track_px = (track * scale).round() as f64;
+    let visible = if content <= 0.0 { 1.0 } else { (viewport as f64 / content as f64).min(1.0) };
+    let thumb = (track_px * visible).max((min_len * scale) as f64);
+    let extra = (max * scale).round() as f64;
+    let ratio = if extra == 0.0 { 1.0 } else { (track_px - thumb) / extra };
+    let start = (ratio * (offset * scale).round() as f64).round();
+    let end = start + thumb.round();
+    (start as f32 / scale, (end - start) as f32 / scale)
+}
+
+/// What a scrollbar draws in its current state: Jewel's `BaseScrollbar`.
+#[derive(Clone, Copy, Debug)]
+struct Bar {
+    thickness: f32,
+    thumb_thickness: f32,
+    /// Start, top, end, bottom.
+    padding: [f32; 4],
+    background: Color,
+    border: Option<Color>,
+    track_fill: Option<Color>,
+    corner: super::theme::CornerSize,
+    min_len: f32,
+}
+impl Bar {
+    fn new(style: &ScrollbarStyle, hovered: bool) -> Bar {
+        let c = &style.colors;
+        let opaque = style.visibility.is_always_visible();
+        let v = style.visibility.metrics();
+        // Jewel's `showScrollbar`: an always visible bar shows; a when-scrolling one while hovered
+        // (scrolling and lingering need a clock, #168).
+        let show = opaque || hovered;
+        let expanded = show && hovered;
+        let (background, border) = if opaque {
+            if hovered { (c.thumb_opaque_background_hovered, c.thumb_opaque_border_hovered) } else { (c.thumb_opaque_background, c.thumb_opaque_border) }
+        } else if show {
+            (c.thumb_background_active, c.thumb_border_active)
+        } else {
+            (c.thumb_background, c.thumb_border)
+        };
+        // Jewel compares the two colours as ARGB ints: two clear colours of different hues differ.
+        let has_border = background.hex() != border.hex();
+        let pad = if expanded { &v.track_padding_expanded } else if has_border { &v.track_padding_with_border } else { &v.track_padding };
+        let thickness = if expanded { v.track_thickness_expanded } else { v.track_thickness };
+        let track_fill = expanded.then_some(match &style.visibility {
+            Visibility::AlwaysVisible(_) => if hovered { c.track_opaque_background_hovered } else { c.track_opaque_background },
+            Visibility::WhenScrolling(_) => c.track_background_expanded,
+        });
+        Bar {
+            thickness,
+            thumb_thickness: (thickness - pad.start - pad.end).max(0.0),
+            padding: [pad.start, pad.top, pad.end, pad.bottom],
+            background,
+            border: has_border.then_some(border),
+            track_fill,
+            corner: style.metrics.thumb_corner_size,
+            min_len: style.metrics.min_thumb_length,
+        }
+    }
+    /// The padding along the track at both ends.
+    fn pad_along(&self, axis: Axis) -> f32 {
+        match axis { Axis::Vertical => self.padding[1] + self.padding[3], Axis::Horizontal => self.padding[0] + self.padding[2] }
+    }
+}
+
+/// What a container keeps between views: the last offset Rune reported, and the thumb's offset
+/// from the start of the track.
+#[derive(Clone)]
+struct Kept { pos: Rc<Cell<Option<ScrollPos>>>, offset: Live<[f32; 2]> }
+
+/// What an app's scrollable containers keep between views, by container key. Rune reports scroll
+/// offsets to a callback that may not change the app's state, so this holds them on the side; put
+/// one in the app's state and return it from [`HasScrolls::scrolls`].
+#[derive(Default)]
+pub struct Scrolls(RefCell<HashMap<&'static str, Kept>>);
+impl Scrolls {
+    fn kept(&self, key: &'static str) -> Kept {
+        self.0.borrow_mut().entry(key).or_insert_with(|| Kept { pos: Default::default(), offset: Live::new([0.0; 2]) }).clone()
+    }
+    /// The scroll offset in points of the container keyed `container`, along its axis, as Rune
+    /// last reported it: 0 before it scrolls.
+    pub fn offset(&self, container: &'static str) -> f32 {
+        self.kept(container).pos.get().map(|at| at.offset[0].max(at.offset[1])).unwrap_or(0.0)
+    }
+}
+
+/// An app state with [`Scrolls`] for its scrollable containers.
+pub trait HasScrolls { fn scrolls(&self) -> &Scrolls; }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_thumb_is_as_long_as_the_visible_part() {
+        // A 116 pt track over 120 pt of a 240 pt column: half the track, at the start.
+        assert_eq!(thumb_span(116.0, 120.0, 240.0, 0.0, 120.0, 24.0, 2.0), (0.0, 58.0));
+        // Scrolled 30 pt of 120: a quarter of the 58 pt the thumb can travel, to the device pixel.
+        assert_eq!(thumb_span(116.0, 120.0, 240.0, 30.0, 120.0, 24.0, 2.0), (14.5, 58.0));
+    }
+
+    #[test]
+    fn the_thumb_is_never_shorter_than_its_minimum() {
+        assert_eq!(thumb_span(116.0, 120.0, 2400.0, 0.0, 2280.0, 24.0, 2.0), (0.0, 24.0));
+    }
+
+    #[test]
+    fn a_clear_border_of_another_hue_is_a_border() {
+        // WhenScrolling on macOS in the dark theme: both colours are clear, but differ.
+        let t = Theme::dark();
+        let style = t.scrollbar.style(super::super::theme::ScrollbarPlatform::MacOs, super::super::theme::VisibilityKind::WhenScrolling,
+            super::super::theme::TrackClickBehavior::JumpToSpot);
+        let bar = Bar::new(&style, false);
+        assert!(bar.border.is_some());
+        assert_eq!(bar.padding, [1.0; 4]);
+        assert_eq!(bar.thumb_thickness, 9.0);
+    }
+}

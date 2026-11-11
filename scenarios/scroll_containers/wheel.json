@@ -1,0 +1,12 @@
+{
+  "name": "wheel",
+  "doc": "The wheel scrolls the always visible container twelve notches down to its end and back, the horizontal one eight notches to the right, then the dark when-scrolling one two notches down and the always visible one a notch down. Each notch scrolls 10 pt, and the thumb follows the offset. The snaps come at whole rows and columns, 120 pt and 80 pt, because the pixel check judges each keyed row at its place at rest. Each runner records an observation after every step.",
+  "steps": [
+    {"op": "wheel", "key": "v_always", "dy": 12, "snap": "always_scrolled"},
+    {"op": "wheel", "key": "v_always", "dy": -12},
+    {"op": "wheel", "key": "h_always", "dx": 8, "snap": "across_scrolled"},
+    {"op": "wheel", "key": "dark_v_when", "dy": 2},
+    {"op": "wheel", "key": "v_always", "dy": 1},
+    {"op": "move", "at": [2, 2]}
+  ]
+}

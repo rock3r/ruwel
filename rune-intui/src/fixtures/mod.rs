@@ -77,6 +77,7 @@ registry! {
     links,
     progress_bars,
     radios,
+    scroll_containers,
     slim_buttons,
     sliders,
     split_layouts,

@@ -1,0 +1,9 @@
+{
+  "name": "hover",
+  "doc": "The pointer rests on the always visible scrollbar, then on the when-scrolling one, then leaves both. Over a track the thumb takes its hovered colours, and the when-scrolling track shows and expands. Each runner records an observation after every step.",
+  "steps": [
+    {"op": "move", "at": [125, 40], "snap": "always_hovered"},
+    {"op": "move", "at": [258, 40], "snap": "when_hovered"},
+    {"op": "move", "at": [2, 2]}
+  ]
+}

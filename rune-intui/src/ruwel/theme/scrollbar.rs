@@ -1,0 +1,231 @@
+//! Scrollbar styles: Jewel's `IntUiScrollbarStyling.kt`.
+//!
+//! Jewel's `JewelTheme.scrollbarStyle` depends on the host: macOS styles on macOS, with the
+//! visibility and track click behaviour read from the system preferences, and Windows and Linux
+//! styles elsewhere. So the theme keeps every piece on its own, under the dump keys
+//! `scrollbar.macOs`, `scrollbar.windowsAndLinux`, `scrollbar.alwaysVisible.*` and
+//! `scrollbar.whenScrolling.*`, and a component puts a [`ScrollbarStyle`] together from them with
+//! [`ScrollbarStyles::style`].
+use super::palette::Palette;
+use super::tokens::{CornerSize, Padding, tokens};
+use rune::Color;
+
+tokens! {
+    /// Jewel's `ScrollbarColors`. "Opaque" colours are for [`Visibility::AlwaysVisible`], the
+    /// others for [`Visibility::WhenScrolling`].
+    pub struct ScrollbarColors {
+        thumb_background: Color, thumb_background_active: Color,
+        thumb_opaque_background: Color, thumb_opaque_background_hovered: Color,
+        thumb_border: Color, thumb_border_active: Color,
+        thumb_opaque_border: Color, thumb_opaque_border_hovered: Color,
+        track_background: Color, track_background_expanded: Color,
+        track_opaque_background: Color, track_opaque_background_hovered: Color,
+    }
+    /// Jewel's `ScrollbarMetrics`.
+    pub struct ScrollbarMetrics { thumb_corner_size: CornerSize, min_thumb_length: f32 }
+    /// The colours and metrics of one platform's scrollbars.
+    pub struct ScrollbarLook { colors: ScrollbarColors, metrics: ScrollbarMetrics }
+
+    /// Jewel's `ScrollbarVisibility.AlwaysVisible`: the track takes room next to the content on
+    /// macOS, and the thumb shows whenever the content overflows. Durations are in milliseconds.
+    pub struct AlwaysVisible {
+        track_thickness: f32, track_thickness_expanded: f32,
+        track_padding: Padding, track_padding_expanded: Padding, track_padding_with_border: Padding,
+        thumb_color_animation_duration: i32, track_color_animation_duration: i32,
+        expand_animation_duration: i32, linger_duration: i32,
+        /// Kept for Jewel's API; Jewel draws nothing with these two.
+        scrollbar_background_color_light: Option<Color>, scrollbar_background_color_dark: Option<Color>,
+    }
+    /// Jewel's `ScrollbarVisibility.WhenScrolling`: the track lies over the content, and the
+    /// thumb shows while the content scrolls and for `linger_duration` after.
+    pub struct WhenScrolling {
+        track_thickness: f32, track_thickness_expanded: f32,
+        track_padding: Padding, track_padding_expanded: Padding, track_padding_with_border: Padding,
+        thumb_color_animation_duration: i32, track_color_animation_duration: i32,
+        expand_animation_duration: i32, linger_duration: i32,
+    }
+    /// `AlwaysVisible.macOs()` and `AlwaysVisible.windowsAndLinux()`.
+    pub struct AlwaysVisibleStyles { mac_os: AlwaysVisible, windows_and_linux: AlwaysVisible }
+    /// `WhenScrolling.macOs()` and `WhenScrolling.windowsAndLinux()`.
+    pub struct WhenScrollingStyles { mac_os: WhenScrolling, windows_and_linux: WhenScrolling }
+
+    /// Every Int UI scrollbar style piece, for both platforms.
+    pub struct ScrollbarStyles {
+        mac_os: ScrollbarLook, windows_and_linux: ScrollbarLook,
+        always_visible: AlwaysVisibleStyles, when_scrolling: WhenScrollingStyles,
+    }
+}
+
+/// Jewel's `TrackClickBehavior`: what a press on the track outside the thumb does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TrackClickBehavior { NextPage, JumpToSpot }
+
+/// The platform whose scrollbars to draw.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ScrollbarPlatform {
+    /// macOS: rounded thumbs, and an always visible track that takes room next to the content.
+    MacOs,
+    /// Windows and Linux: square thumbs over the content.
+    WindowsAndLinux,
+}
+impl ScrollbarPlatform {
+    /// The platform Ruwel runs on, as Jewel's `hostOs.isMacOS` picks it.
+    pub fn host() -> ScrollbarPlatform {
+        if cfg!(target_os = "macos") { ScrollbarPlatform::MacOs } else { ScrollbarPlatform::WindowsAndLinux }
+    }
+}
+
+/// When the scrollbar shows: Jewel's `ScrollbarVisibility`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Visibility { AlwaysVisible(AlwaysVisible), WhenScrolling(WhenScrolling) }
+
+/// The values of a [`Visibility`] that the scrollbar reads, whichever kind it is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct VisibilityMetrics {
+    pub track_thickness: f32,
+    pub track_thickness_expanded: f32,
+    pub track_padding: Padding,
+    pub track_padding_expanded: Padding,
+    pub track_padding_with_border: Padding,
+    pub linger_duration: i32,
+}
+impl Visibility {
+    pub fn is_always_visible(&self) -> bool { matches!(self, Visibility::AlwaysVisible(_)) }
+    pub fn metrics(&self) -> VisibilityMetrics {
+        match self {
+            Visibility::AlwaysVisible(v) => VisibilityMetrics {
+                track_thickness: v.track_thickness, track_thickness_expanded: v.track_thickness_expanded,
+                track_padding: v.track_padding.clone(), track_padding_expanded: v.track_padding_expanded.clone(),
+                track_padding_with_border: v.track_padding_with_border.clone(), linger_duration: v.linger_duration,
+            },
+            Visibility::WhenScrolling(v) => VisibilityMetrics {
+                track_thickness: v.track_thickness, track_thickness_expanded: v.track_thickness_expanded,
+                track_padding: v.track_padding.clone(), track_padding_expanded: v.track_padding_expanded.clone(),
+                track_padding_with_border: v.track_padding_with_border.clone(), linger_duration: v.linger_duration,
+            },
+        }
+    }
+}
+
+/// Jewel's `ScrollbarStyle`: what a scrollable container draws its scrollbars with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScrollbarStyle {
+    pub platform: ScrollbarPlatform,
+    pub colors: ScrollbarColors,
+    pub metrics: ScrollbarMetrics,
+    pub track_click_behavior: TrackClickBehavior,
+    pub visibility: Visibility,
+}
+
+/// Which [`Visibility`] to take from the theme.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum VisibilityKind { AlwaysVisible, WhenScrolling }
+
+impl ScrollbarStyles {
+    /// The style that `ScrollbarStyle.macOsLight(trackClickBehavior = …, scrollbarVisibility = …)`
+    /// (or its dark and Windows and Linux siblings) builds, with the platform's own visibility.
+    pub fn style(&self, platform: ScrollbarPlatform, visibility: VisibilityKind, track_click_behavior: TrackClickBehavior) -> ScrollbarStyle {
+        let look = match platform { ScrollbarPlatform::MacOs => &self.mac_os, ScrollbarPlatform::WindowsAndLinux => &self.windows_and_linux };
+        let visibility = match (visibility, platform) {
+            (VisibilityKind::AlwaysVisible, ScrollbarPlatform::MacOs) => Visibility::AlwaysVisible(self.always_visible.mac_os.clone()),
+            (VisibilityKind::AlwaysVisible, ScrollbarPlatform::WindowsAndLinux) => Visibility::AlwaysVisible(self.always_visible.windows_and_linux.clone()),
+            (VisibilityKind::WhenScrolling, ScrollbarPlatform::MacOs) => Visibility::WhenScrolling(self.when_scrolling.mac_os.clone()),
+            (VisibilityKind::WhenScrolling, ScrollbarPlatform::WindowsAndLinux) => Visibility::WhenScrolling(self.when_scrolling.windows_and_linux.clone()),
+        };
+        ScrollbarStyle { platform, colors: look.colors.clone(), metrics: look.metrics.clone(), track_click_behavior, visibility }
+    }
+
+    pub fn light(_p: &Palette) -> ScrollbarStyles {
+        ScrollbarStyles::new(
+            ScrollbarColors::mac_os(rgba(0x00000000), rgba(0x80000000), rgba(0x33000000), rgba(0x00000000), rgba(0x80000000), rgba(0x33000000)),
+            ScrollbarColors::windows_and_linux(rgba(0x33737373), rgba(0x47737373), rgba(0x33595959), rgba(0x47595959)),
+            false,
+        )
+    }
+    pub fn dark(_p: &Palette) -> ScrollbarStyles {
+        ScrollbarStyles::new(
+            ScrollbarColors::mac_os(rgba(0x00808080), rgba(0x8C808080), rgba(0x59808080), rgba(0x00262626), rgba(0x8C262626), rgba(0x59262626)),
+            ScrollbarColors::windows_and_linux(rgba(0x47A6A6A6), rgba(0x59A6A6A6), rgba(0x47383838), rgba(0x59383838)),
+            true,
+        )
+    }
+    fn new(mac_os: ScrollbarColors, windows_and_linux: ScrollbarColors, _dark: bool) -> ScrollbarStyles {
+        ScrollbarStyles {
+            mac_os: ScrollbarLook { colors: mac_os, metrics: ScrollbarMetrics { thumb_corner_size: CornerSize::Percent(100.0), min_thumb_length: 24.0 } },
+            windows_and_linux: ScrollbarLook { colors: windows_and_linux, metrics: ScrollbarMetrics { thumb_corner_size: CornerSize::Percent(0.0), min_thumb_length: 24.0 } },
+            always_visible: AlwaysVisibleStyles {
+                // `AlwaysVisible.macOs()`.
+                mac_os: AlwaysVisible::new(14.0, all(2.0), 330, 0, Some(rgba(0xFFF5F5F5)), Some(rgba(0xFF3F4244))),
+                // `AlwaysVisible.windowsAndLinux()`.
+                windows_and_linux: AlwaysVisible::new(10.0, all(0.0), 330, 330, None, None),
+            },
+            when_scrolling: WhenScrollingStyles {
+                // `WhenScrolling.macOs()`.
+                mac_os: WhenScrolling {
+                    track_thickness: 11.0, track_thickness_expanded: 14.0,
+                    track_padding: all(2.0), track_padding_expanded: all(2.0), track_padding_with_border: all(1.0),
+                    thumb_color_animation_duration: 125, track_color_animation_duration: 125,
+                    expand_animation_duration: 125, linger_duration: 700,
+                },
+                // `WhenScrolling.windowsAndLinux()`.
+                windows_and_linux: WhenScrolling {
+                    track_thickness: 10.0, track_thickness_expanded: 10.0,
+                    track_padding: all(0.0), track_padding_expanded: all(0.0), track_padding_with_border: all(0.0),
+                    thumb_color_animation_duration: 330, track_color_animation_duration: 330,
+                    expand_animation_duration: 0, linger_duration: 200,
+                },
+            },
+        }
+    }
+}
+
+impl AlwaysVisible {
+    /// Jewel's `AlwaysVisible` constructor with its defaults: the expanded track is the track,
+    /// nothing expands, and nothing lingers.
+    fn new(track_thickness: f32, track_padding: Padding, thumb_ms: i32, track_ms: i32, light: Option<Color>, dark: Option<Color>) -> AlwaysVisible {
+        AlwaysVisible {
+            track_thickness, track_thickness_expanded: track_thickness,
+            track_padding_expanded: track_padding.clone(), track_padding_with_border: track_padding.clone(), track_padding,
+            thumb_color_animation_duration: thumb_ms, track_color_animation_duration: track_ms,
+            expand_animation_duration: 0, linger_duration: 0,
+            scrollbar_background_color_light: light, scrollbar_background_color_dark: dark,
+        }
+    }
+}
+
+impl ScrollbarColors {
+    /// `ScrollbarColors.macOsLight()` and `macOsDark()`: the hovered opaque colours are the
+    /// active ones, and the track is clear but for a faint tint when expanded.
+    fn mac_os(thumb: Color, active: Color, opaque: Color, border: Color, border_active: Color, opaque_border: Color) -> ScrollbarColors {
+        let track = rgba(0x00808080);
+        ScrollbarColors {
+            thumb_background: thumb, thumb_background_active: active,
+            thumb_opaque_background: opaque, thumb_opaque_background_hovered: active,
+            thumb_border: border, thumb_border_active: border_active,
+            thumb_opaque_border: opaque_border, thumb_opaque_border_hovered: border_active,
+            track_background: track, track_background_expanded: rgba(0x1A808080),
+            track_opaque_background: track, track_opaque_background_hovered: track,
+        }
+    }
+    /// `ScrollbarColors.windowsAndLinuxLight()` and `windowsAndLinuxDark()`: the opaque colours are
+    /// the plain ones, and a hovered track takes the expanded tint.
+    fn windows_and_linux(thumb: Color, active: Color, border: Color, border_active: Color) -> ScrollbarColors {
+        let (track, hovered) = (rgba(0x00808080), rgba(0x1A808080));
+        ScrollbarColors {
+            thumb_background: thumb, thumb_background_active: active,
+            thumb_opaque_background: thumb, thumb_opaque_background_hovered: active,
+            thumb_border: border, thumb_border_active: border_active,
+            thumb_opaque_border: border, thumb_opaque_border_hovered: border_active,
+            track_background: track, track_background_expanded: hovered,
+            track_opaque_background: track, track_opaque_background_hovered: hovered,
+        }
+    }
+}
+
+fn all(v: f32) -> Padding { Padding { start: v, top: v, end: v, bottom: v } }
+
+/// A colour from Compose's `Color(0xAARRGGBB)`.
+fn rgba(argb: u32) -> Color {
+    let [a, r, g, b] = argb.to_be_bytes();
+    rune::color::hex(&format!("#{r:02x}{g:02x}{b:02x}{a:02x}")).expect("valid hex")
+}
