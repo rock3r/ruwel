@@ -2,12 +2,14 @@
 // (Int UI standalone), a light block and a dark block. Each has a vertical container with an
 // always visible scrollbar over ten rows, one with a when-scrolling scrollbar over the same rows, an
 // always visible one over three rows that fit, and a horizontal one with an always visible
-// scrollbar over eight columns. Rune side: rune-intui/src/fixtures/scroll_containers.rs.
+// scrollbar over eight columns. Below both blocks, so the scenarios' places stay where they were, a
+// light and a dark band each hold a vertical container over ten rows in Jewel's default style, which
+// follows the system's preferences (#193). Rune side: rune-intui/src/fixtures/scroll_containers.rs.
 // Scenarios: scenarios/scroll_containers/.
 //
 // The scrollbar style is macOS's with each visibility and track click behaviour set explicitly (jump
 // to the spot in the light block, next page in the dark one), so the system's "Show scroll bars"
-// and "Click in the scroll bar to" preferences don't change the oracle.
+// and "Click in the scroll bar to" preferences don't change those. They do change the last one.
 package fixtures
 
 import androidx.compose.foundation.ScrollState
@@ -35,11 +37,12 @@ import org.jetbrains.jewel.ui.component.styling.ScrollbarVisibility
 import org.jetbrains.jewel.ui.component.styling.ScrollbarVisibility.AlwaysVisible
 import org.jetbrains.jewel.ui.component.styling.ScrollbarVisibility.WhenScrolling
 import org.jetbrains.jewel.ui.component.styling.TrackClickBehavior
+import org.jetbrains.jewel.ui.theme.scrollbarStyle
 
 object ScrollContainersFixture : Fixture, oracle.ScrollProbe {
     override val name = "scroll_containers"
     override val width = 440
-    override val height = 480
+    override val height = 768
 
     override val scenes = listOf(Scene("normal"))
 
@@ -67,12 +70,17 @@ object ScrollContainersFixture : Fixture, oracle.ScrollProbe {
 
     @Composable
     private fun Vertical(key: String, visibility: ScrollbarVisibility, rows: Int) {
+        Vertical(key, style(visibility), rows)
+    }
+
+    @Composable
+    private fun Vertical(key: String, style: ScrollbarStyle, rows: Int) {
         val state = rememberScrollState()
         scrollStates[key] = state
         VerticallyScrollableContainer(
             Modifier.testTag(key).size(120.dp, 120.dp),
             scrollState = state,
-            style = style(visibility),
+            style = style,
         ) { Rows(key, rows) }
     }
 
@@ -105,12 +113,22 @@ object ScrollContainersFixture : Fixture, oracle.ScrollProbe {
         }
     }
 
+    /** A band with a container in Jewel's default style: JewelTheme.scrollbarStyle, which ScrollbarHelper fills from the system. */
+    @Composable
+    private fun SystemBand(prefix: String) {
+        Box(Modifier.fillMaxWidth().height(144.dp).background(JewelTheme.globalColors.panelBackground).padding(12.dp)) {
+            Vertical("${prefix}v_system", JewelTheme.scrollbarStyle, 10)
+        }
+    }
+
     @Composable
     override fun Content() {
         remember { reset() }
         Column(Modifier.fillMaxSize()) {
             IntUiTheme(isDark = false) { Block("") }
             IntUiTheme(isDark = true) { Block("dark_") }
+            IntUiTheme(isDark = false) { SystemBand("") }
+            IntUiTheme(isDark = true) { SystemBand("dark_") }
         }
     }
 

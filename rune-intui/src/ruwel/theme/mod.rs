@@ -32,7 +32,7 @@ pub use components::*;
 pub use global::*;
 pub use palette::Palette;
 pub use tabs::{TabStyle, TabStyles};
-pub use scrollbar::{ScrollbarPlatform, ScrollbarStyle, ScrollbarStyles, TrackClickBehavior, Visibility, VisibilityKind};
+pub use scrollbar::{ScrollbarPlatform, ScrollbarStyle, ScrollbarStyles, SystemScrollbars, TrackClickBehavior, Visibility, VisibilityKind};
 pub use tokens::{CornerSize, FontStyle, IconKey, MinSize, Offset, Padding, RoundedShape, Size, StrokeAlignment, Tokens, UnderlineBehavior};
 pub use window::*;
 

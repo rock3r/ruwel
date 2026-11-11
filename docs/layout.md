@@ -415,6 +415,26 @@ Linux styles elsewhere. Ruwel's theme keeps each piece on its own, in `theme.scr
 `ScrollbarStyles::style` puts a style together from a platform, a visibility and a track click
 behaviour. `ScrollbarPlatform::host()` is the platform Ruwel runs on.
 
+`ScrollbarStyles::system_style(cx)` gives the style the system asks for, as Jewel standalone's
+default scrollbar style does. `system_tab_strip_style(cx)` gives the same for a tab strip:
+
+```rust
+let style = t.scrollbar.system_style(cx);
+```
+
+`SystemScrollbars::read(cx)` holds the visibility and track click behaviour behind it, which Jewel's
+`ScrollbarHelper` reads:
+
+| Host | Visibility | A click in the track |
+| --- | --- | --- |
+| macOS | Shown when scrolling when the system's scrollers overlay the content, and always shown otherwise. macOS decides this from "Show scroll bars" and, under "Automatic", the pointing device. | Jumps to the spot clicked when "Click in the scroll bar to" says so, and moves a page otherwise. |
+| Windows and Linux | Always shown. | Jumps to the spot clicked. |
+
+Rune reads the preferences for each window. When the scroller style changes, Rune builds the view
+again, so the style changes while the app runs. Rune reads "Click in the scroll bar to" again when
+the window takes focus, after the user changes it in System Settings. Jewel follows that preference
+from a system notification instead.
+
 ### What a scrollable container draws
 
 The scrollbar is a track with padding inside it, and a thumb that fills the padded track across.
@@ -433,7 +453,7 @@ Windows and Linux draw both kinds of scrollbar the same way: a track 10 points w
 the content, with a square thumb. On every platform, content that fits in the container gets no
 scrollbar and takes the whole container.
 
-![Scrollable containers in the showcase: an always visible scrollbar, one shown while scrolling, and one that scrolls sideways](img/scrolling.png)
+![Scrollable containers in the showcase: an always visible scrollbar, one shown while scrolling, one that follows the system's settings, and one that scrolls sideways](img/scrolling.png)
 
 ### Dragging the thumb and pressing the track
 
@@ -458,7 +478,13 @@ the fixed-time animation frames of #168.
 The `scroll_containers` parity fixture has, in a light block and a dark block, a vertical container
 with an always visible scrollbar over ten rows, one with a when-scrolling scrollbar over the same
 rows, an always visible one over three rows that fit, and a horizontal one over eight columns. The
-fixture sets macOS styles on both sides, so the host's settings don't change it. The parity run
+fixture sets macOS styles for these on both sides, so the host's settings don't change them. Below
+both blocks, a light and a dark band each hold a container over ten rows that takes the style the
+host's settings ask for: Jewel's default style on the oracle's side, and
+`SystemScrollbars::from_host` on Ruwel's. The bands come last so that the scenarios' places in the
+blocks stay where they were. Rune gives headless runs fixed
+settings, so the fixture reads the host's own when it starts. The two match only when Ruwel reads and
+maps the settings as Jewel does, on the machine that runs the parity check. The parity run
 compares the trees, the pixels and the behaviour with Jewel's. Its `hover` scenario rests the
 pointer on each vertical scrollbar in turn. Its `wheel` scenario turns the mouse wheel over the
 containers, down and back, and sideways, and compares each container's scroll offset after every
@@ -475,9 +501,13 @@ the horizontal viewport cuts, and the rows below the vertical viewports are comp
 The theme comparison checks `theme.scrollbar` against Jewel's styling dump, which records each
 piece of the scrollbar style for both platforms. Unit tests in
 `rune-intui/src/ruwel/scrollable_container.rs` check the thumb's length and position, the border
-of a when-scrolling thumb in the dark theme, the thumb drag past an end, and the track press.
+of a when-scrolling thumb in the dark theme, the thumb drag past an end, and the track press. Unit
+tests in `rune-intui/src/ruwel/theme/scrollbar.rs` check what `SystemScrollbars` gives for each
+combination of macOS preferences and off macOS, and that a view built with `system_style` follows
+a change of the window's preferences.
 
-The showcase's Scrolling page has the three kinds of container, with the host's scrollbars.
+The showcase's Scrolling page has a container always visible, one shown when scrolling, one with
+the system style, and one that scrolls sideways. Its tab strips use the system's tab strip style.
 
 ## Tab strips
 

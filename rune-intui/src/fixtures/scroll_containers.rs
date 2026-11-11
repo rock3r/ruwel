@@ -3,18 +3,30 @@
 //! when-scrolling scrollbar over the same rows, an always visible one over three rows that fit, and
 //! a horizontal one with an always visible scrollbar over eight columns. The same layout and keys
 //! as the Jewel oracle's `ScrollContainersFixture.kt`, with macOS scrollbar styles whatever the host:
-//! a press on the track jumps there in the light block, and pages in the dark one. Every row and
+//! a press on the track jumps there in the light block, and pages in the dark one. Below both
+//! blocks, so the scenarios' places stay where they were, a light and a dark band each hold a
+//! vertical container over ten rows with the style the host's preferences ask for. The oracle's take
+//! Jewel's default style, so the two match only when Ruwel reads and maps the preferences as Jewel
+//! does (#193). Every row and
 //! column is keyed, those the viewports hide wholly or in part too, so the parity check compares
 //! both trees' clipped bounds (#181). Scenarios: `scenarios/scroll_containers/`.
 
 use super::Spec;
 use rune::{Cx, El, col, row, text};
-use ruwel::theme::{ScrollbarPlatform, TrackClickBehavior, VisibilityKind};
+use ruwel::theme::{ScrollbarPlatform, SystemScrollbars, TrackClickBehavior, VisibilityKind};
 use ruwel::{HasIx, HasScrolls, Ix, ScrollKeys, Scrolls, Theme, horizontally_scrollable_container, vertically_scrollable_container};
 use serde_json::{Map, Value};
 
-#[derive(Default)]
-pub struct State { pub ix: Ix, pub scrolls: Scrolls }
+pub struct State {
+    pub ix: Ix,
+    pub scrolls: Scrolls,
+    /// The host's scrollbar preferences, read when the fixture starts: Rune gives a headless run
+    /// fixed preferences, and the oracle reads the host's.
+    pub system: SystemScrollbars,
+}
+impl Default for State {
+    fn default() -> Self { State { ix: Ix::default(), scrolls: Scrolls::default(), system: SystemScrollbars::from_host() } }
+}
 impl HasIx for State {
     fn ix(&self) -> &Ix { &self.ix }
     fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
@@ -27,10 +39,11 @@ impl HasScrolls for State {
 macro_rules! keys {
     ($k:literal) => { ScrollKeys { container: $k, content: concat!($k, "_content"), scrollbar: concat!($k, "_scrollbar") } };
 }
-/// Each block's containers, light then dark: always visible, when scrolling, short, horizontal.
-const KEYS: [[ScrollKeys; 4]; 2] = [
-    [keys!("v_always"), keys!("v_when"), keys!("v_short"), keys!("h_always")],
-    [keys!("dark_v_always"), keys!("dark_v_when"), keys!("dark_v_short"), keys!("dark_h_always")],
+/// Each block's containers, light then dark: always visible, when scrolling, short, horizontal,
+/// and the system's.
+const KEYS: [[ScrollKeys; 5]; 2] = [
+    [keys!("v_always"), keys!("v_when"), keys!("v_short"), keys!("h_always"), keys!("v_system")],
+    [keys!("dark_v_always"), keys!("dark_v_when"), keys!("dark_v_short"), keys!("dark_h_always"), keys!("dark_v_system")],
 ];
 
 /// `Text("Row n", Modifier.fillMaxWidth().height(24.dp).padding(start = 8.dp))`.
@@ -47,7 +60,7 @@ fn rows(t: &Theme, key: &str, count: usize) -> El {
 
 fn block(s: &State, cx: &Cx<State>, dark: bool, scale: f32) -> El {
     let t = &if dark { Theme::dark() } else { Theme::light() };
-    let [always, when, short, horizontal] = KEYS[dark as usize];
+    let [always, when, short, horizontal, _] = KEYS[dark as usize];
     // A press on the track jumps there in the light block, and pages in the dark one.
     let click = if dark { TrackClickBehavior::NextPage } else { TrackClickBehavior::JumpToSpot };
     let style = |v| t.scrollbar.style(ScrollbarPlatform::MacOs, v, click);
@@ -66,20 +79,52 @@ fn block(s: &State, cx: &Cx<State>, dark: bool, scale: f32) -> El {
         .child(horizontally_scrollable_container(s, cx, t, scale, horizontal, &style(VisibilityKind::AlwaysVisible), columns).w_full().h(60.0))
 }
 
+/// A band with a vertical container over ten rows in the style the host's preferences ask for.
+fn system_band(s: &State, cx: &Cx<State>, dark: bool, scale: f32) -> El {
+    let t = &if dark { Theme::dark() } else { Theme::light() };
+    let keys = KEYS[dark as usize][4];
+    col().w_full().h(144.0).fill(t.global_colors.panel_background).padding(12.0)
+        .child(vertically_scrollable_container(s, cx, t, scale, keys, &t.scrollbar.style_for(s.system), rows(t, keys.container, 10)).w(120.0).h(120.0))
+}
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let scale = cx.env().scale;
     col().w_full().h_full().child(block(s, cx, false, scale)).child(block(s, cx, true, scale))
+        .child(system_band(s, cx, false, scale)).child(system_band(s, cx, true, scale))
 }
 
 impl Spec for State {
     const NAME: &'static str = "scroll_containers";
-    const SIZE: (f32, f32) = (440.0, 480.0);
+    const SIZE: (f32, f32) = (440.0, 768.0);
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[("normal", |_| {})];
     fn view(s: &Self, cx: &mut Cx<Self>) -> El { view(s, cx) }
     fn observe(&self, into: &mut Map<String, Value>) {
         for keys in KEYS.iter().flatten() {
             let offset = self.scrolls.offset(keys.container);
             into.insert(format!("{}_offset", keys.container), offset.into());
+        }
+    }
+}
+
+#[cfg(test)]
+mod system_band_tests {
+    use super::*;
+
+    /// The system bands come after both blocks, so that the scenarios' places, written for the
+    /// blocks, stay on the containers they were written for. A step that landed in a band would
+    /// hover or press the system container instead, and could pass without checking anything.
+    #[test]
+    fn no_scenario_step_lands_in_the_system_bands() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../scenarios/scroll_containers");
+        let blocks_end = 2.0 * 240.0;
+        for entry in std::fs::read_dir(dir).expect("scenarios") {
+            let path = entry.expect("entry").path();
+            let scenario: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
+            for step in scenario["steps"].as_array().expect("steps") {
+                let Some(at) = step["at"].as_array() else { continue };
+                let y = at[1].as_f64().expect("y") as f32;
+                assert!(y < blocks_end, "{}: {step} lands at y {y}, in the system bands below {blocks_end}", path.display());
+            }
         }
     }
 }

@@ -130,6 +130,45 @@ pub struct ScrollbarStyle {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum VisibilityKind { AlwaysVisible, WhenScrolling }
 
+/// The scrollbar the system asks for, as Jewel standalone's `ScrollbarHelper` reads it.
+///
+/// On macOS, `MacPlatformServices` takes the visibility from `NSScroller.preferredScrollerStyle`
+/// (overlay scrollers show when scrolling, legacy ones always), which follows the "Show scroll
+/// bars" preference and, under "Automatic", the pointing device. It takes the track click from
+/// `AppleScrollerPagingBehavior`, the "Click in the scroll bar to" preference: "Jump to the spot
+/// that's clicked" or the next page. Elsewhere `DummyScrollbarHelper` gives an always visible
+/// scrollbar that jumps to the spot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SystemScrollbars { pub visibility: VisibilityKind, pub track_click_behavior: TrackClickBehavior }
+
+impl SystemScrollbars {
+    /// What `platform`'s preferences ask for, given whether its scrollers overlay the content and
+    /// whether a track click jumps to the spot. Off macOS, both are ignored, as in Jewel.
+    pub fn from_preferences(platform: ScrollbarPlatform, overlay: bool, jumps: bool) -> SystemScrollbars {
+        match platform {
+            ScrollbarPlatform::MacOs => SystemScrollbars {
+                visibility: if overlay { VisibilityKind::WhenScrolling } else { VisibilityKind::AlwaysVisible },
+                track_click_behavior: if jumps { TrackClickBehavior::JumpToSpot } else { TrackClickBehavior::NextPage },
+            },
+            ScrollbarPlatform::WindowsAndLinux => SystemScrollbars { visibility: VisibilityKind::AlwaysVisible, track_click_behavior: TrackClickBehavior::JumpToSpot },
+        }
+    }
+
+    /// What the host's preferences ask for, as the window that builds the view reads them. Rune
+    /// re-runs the view when the scroller style changes, and reads the track click preference
+    /// again when the window takes focus.
+    pub fn read<S>(cx: &rune::Cx<S>) -> SystemScrollbars {
+        SystemScrollbars::from_preferences(ScrollbarPlatform::host(), cx.overlay_scroll_bars(), rune::system_scroller_jumps())
+    }
+
+    /// What the host's own preferences ask for, read outside a view on the main thread. Rune gives
+    /// headless runs fixed preferences, so [`Self::read`] there doesn't see the host's. On a thread
+    /// that can't ask AppKit, macOS reads as Rune's headless defaults: overlay, and paging.
+    pub fn from_host() -> SystemScrollbars {
+        SystemScrollbars::from_preferences(ScrollbarPlatform::host(), rune::system_scroller_overlay(), rune::system_scroller_jumps())
+    }
+}
+
 impl ScrollbarStyles {
     /// The style that `ScrollbarStyle.macOsLight(trackClickBehavior = …, scrollbarVisibility = …)`
     /// (or its dark and Windows and Linux siblings) builds, with the platform's own visibility.
@@ -142,6 +181,22 @@ impl ScrollbarStyles {
             (VisibilityKind::WhenScrolling, ScrollbarPlatform::WindowsAndLinux) => Visibility::WhenScrolling(self.when_scrolling.windows_and_linux.clone()),
         };
         ScrollbarStyle { platform, colors: look.colors.clone(), metrics: look.metrics.clone(), track_click_behavior, visibility }
+    }
+
+    /// The host's style with the visibility and track click its system asks for: Jewel standalone's
+    /// `JewelTheme.scrollbarStyle`.
+    pub fn system_style<S>(&self, cx: &rune::Cx<S>) -> ScrollbarStyle { self.style_for(SystemScrollbars::read(cx)) }
+
+    /// The host's style with the visibility and track click behaviour of `system`.
+    pub fn style_for(&self, system: SystemScrollbars) -> ScrollbarStyle {
+        self.style(ScrollbarPlatform::host(), system.visibility, system.track_click_behavior)
+    }
+
+    /// [`Self::tab_strip_style`] for the host, as its system asks: Jewel standalone's tab strip
+    /// scrollbar.
+    pub fn system_tab_strip_style<S>(&self, cx: &rune::Cx<S>) -> ScrollbarStyle {
+        let system = SystemScrollbars::read(cx);
+        self.tab_strip_style(ScrollbarPlatform::host(), system.visibility, system.track_click_behavior)
     }
 
     /// `ScrollbarStyle.tabStripMacOsLight(…)` and its dark and Windows and Linux siblings: the
@@ -274,4 +329,53 @@ fn all(v: f32) -> Padding { Padding { start: v, top: v, end: v, bottom: v } }
 fn rgba(argb: u32) -> Color {
     let [a, r, g, b] = argb.to_be_bytes();
     rune::color::hex(&format!("#{r:02x}{g:02x}{b:02x}{a:02x}")).expect("valid hex")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn system(visibility: VisibilityKind, track_click_behavior: TrackClickBehavior) -> SystemScrollbars {
+        SystemScrollbars { visibility, track_click_behavior }
+    }
+
+    #[test]
+    fn macos_follows_the_scroller_style_and_the_paging_preference() {
+        use {TrackClickBehavior::*, VisibilityKind::*};
+        let mac = |overlay, jumps| SystemScrollbars::from_preferences(ScrollbarPlatform::MacOs, overlay, jumps);
+        assert_eq!(mac(true, true), system(WhenScrolling, JumpToSpot));
+        assert_eq!(mac(true, false), system(WhenScrolling, NextPage));
+        assert_eq!(mac(false, true), system(AlwaysVisible, JumpToSpot));
+        assert_eq!(mac(false, false), system(AlwaysVisible, NextPage));
+    }
+
+    #[test]
+    fn windows_and_linux_always_show_a_scrollbar_that_jumps_to_the_spot() {
+        for (overlay, jumps) in [(true, true), (true, false), (false, true), (false, false)] {
+            assert_eq!(SystemScrollbars::from_preferences(ScrollbarPlatform::WindowsAndLinux, overlay, jumps),
+                system(VisibilityKind::AlwaysVisible, TrackClickBehavior::JumpToSpot));
+        }
+    }
+
+    /// The view reads the window's preferences, and runs again when they change.
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn the_system_style_follows_the_windows_preferences() {
+        use rune::{Cx, El, Env, el};
+        fn view(_: &(), cx: &mut Cx<()>) -> El {
+            let style = crate::ruwel::Theme::light().scrollbar.system_style(cx);
+            el().key(format!("{}-{:?}", style.visibility.is_always_visible(), style.track_click_behavior))
+        }
+        let mut rt = crate::ruwel::fonts::runtime((), view, (100.0, 100.0), Env::new(false, 1.0));
+        let shown = |rt: &rune::Runtime<()>| rt.elements().into_iter().filter_map(|e| e.key).next().expect("keyed");
+        rt.set_system_scroll_bars(rune::ScrollBars::Automatic);
+        rt.set_system_scroller_overlay(false);
+        rt.set_system_scroller_jumps(true);
+        rt.frame(0.0);
+        assert_eq!(shown(&rt), "true-JumpToSpot");
+        rt.set_system_scroller_overlay(true);
+        rt.set_system_scroller_jumps(false);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(shown(&rt), "false-NextPage");
+    }
 }

@@ -350,7 +350,7 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
 }
 
 /// Scrollable containers with the host's scrollbars: one always visible, one shown while scrolling,
-/// and one that scrolls sideways.
+/// one as the system's preferences ask, and one that scrolls sideways.
 fn scrolling_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> El {
     use super::theme::{ScrollbarPlatform, TrackClickBehavior, VisibilityKind};
     let style = |v| t.scrollbar.style(ScrollbarPlatform::host(), v, TrackClickBehavior::JumpToSpot);
@@ -362,16 +362,18 @@ fn scrolling_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> El 
     let mut columns = row().h_full();
     for n in 1..=12 { columns = columns.child(text(format!("Column {n}")).font(t.body()).rounded_lines().color(t.content_color).w(96.0).h_full().pl(8.0).pt(8.0)); }
     let framed = |e: El| e.border(1.0, t.global_colors.borders.normal);
+    let column = |keys: ScrollKeys, style: &super::theme::ScrollbarStyle, label: &str| col().gap(8.0)
+        .child(framed(vertically_scrollable_container(s, cx, t, scale, keys, style, rows()).w(140.0).h(160.0)))
+        .child(caption(t, label.into()));
     body
         .child(row().gap(24.0)
-            .child(col().gap(8.0)
-                .child(framed(vertically_scrollable_container(s, cx, t, scale, ScrollKeys { container: "sc_always", content: "sc_always_content", scrollbar: "sc_always_bar" },
-                    &style(VisibilityKind::AlwaysVisible), rows()).w(160.0).h(160.0)))
-                .child(caption(t, "Always visible".into())))
-            .child(col().gap(8.0)
-                .child(framed(vertically_scrollable_container(s, cx, t, scale, ScrollKeys { container: "sc_when", content: "sc_when_content", scrollbar: "sc_when_bar" },
-                    &style(VisibilityKind::WhenScrolling), rows()).w(160.0).h(160.0)))
-                .child(caption(t, "When scrolling: hover the right edge".into()))))
+            .child(column(ScrollKeys { container: "sc_always", content: "sc_always_content", scrollbar: "sc_always_bar" },
+                &style(VisibilityKind::AlwaysVisible), "Always visible"))
+            .child(column(ScrollKeys { container: "sc_when", content: "sc_when_content", scrollbar: "sc_when_bar" },
+                &style(VisibilityKind::WhenScrolling), "When scrolling"))
+            .child(column(ScrollKeys { container: "sc_system", content: "sc_system_content", scrollbar: "sc_system_bar" },
+                &t.scrollbar.system_style(cx), "System setting")))
+        .child(caption(t, "Hover the right edge to show a scrollbar that hides at rest. The third follows your system's scroll bar settings.".into()).wrap().w(468.0))
         .child(framed(horizontally_scrollable_container(s, cx, t, scale, ScrollKeys { container: "sc_across", content: "sc_across_content", scrollbar: "sc_across_bar" },
             &style(VisibilityKind::AlwaysVisible), columns).w(344.0).h(64.0)))
         .child(caption(t, "A container that scrolls sideways".into()))
@@ -387,9 +389,8 @@ const SHOWCASE_TABS: [(&str, &str, &str); 8] = [
 
 /// A default tab strip whose tabs close, and an editor tab strip.
 fn tab_strips(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
-    use super::theme::{ScrollbarPlatform, TrackClickBehavior, VisibilityKind};
     let Some(icons) = s.icons.as_ref() else { return el() };
-    let bar = t.scrollbar.tab_strip_style(ScrollbarPlatform::host(), VisibilityKind::AlwaysVisible, TrackClickBehavior::JumpToSpot);
+    let bar = t.scrollbar.system_tab_strip_style(cx);
     let tabs: Vec<TabItem> = s.open_tabs.iter().map(|&i| {
         let (key, close_key, label) = SHOWCASE_TABS[i];
         TabItem { key, close_key, label, icon: None, closable: true }
