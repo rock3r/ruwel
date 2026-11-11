@@ -3,6 +3,7 @@ pub mod badge;
 pub mod button;
 pub mod checkbox;
 pub mod divider;
+pub mod fonts;
 pub mod group_header;
 pub mod chip;
 pub mod icon_button;

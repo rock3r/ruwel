@@ -102,7 +102,7 @@ mod tests {
         rt.frame(0.0);
         assert_eq!((fill(&rt, "sib_a"), fill(&rt, "dark_sib_a")), ("#DFE1E5FF".into(), "#4E5157FF".into()));
         let tracking = State { ix: Ix::tracking_activation(), ..State::default() };
-        let mut rt = rune::Runtime::new(tracking, view, State::SIZE, rune::Env::new(false, 2.0));
+        let mut rt = ruwel::fonts::runtime(tracking, view, State::SIZE, rune::Env::new(false, 2.0));
         rt.frame(0.0);
         assert_eq!((fill(&rt, "sib_a"), fill(&rt, "dark_sib_a")), ("#3574F0FF".into(), "#3574F0FF".into()));
     }

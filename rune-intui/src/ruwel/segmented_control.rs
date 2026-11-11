@@ -101,7 +101,7 @@ fn radius(size: super::theme::CornerSize, key: &str, min_h: f32) -> f32 {
 mod tests {
     use super::*;
     use crate::ruwel::{Ix, theme::CornerSize};
-    use rune::{Cx, Env, Runtime, col};
+    use rune::{Cx, Env, col};
 
     struct S { ix: Ix, theme: Theme }
     impl HasIx for S {
@@ -119,7 +119,7 @@ mod tests {
         let mut theme = Theme::light();
         theme.segmented_control.metrics.corner_size = CornerSize::Percent(50.0);
         theme.segmented_control_button.metrics.corner_size = CornerSize::Percent(50.0);
-        let mut rt = Runtime::new(S { ix: Ix::default(), theme }, view, (240.0, 80.0), Env::new(false, 2.0));
+        let mut rt = crate::ruwel::fonts::runtime(S { ix: Ix::default(), theme }, view, (240.0, 80.0), Env::new(false, 2.0));
         rt.frame(0.0);
         let els = rt.elements();
         let control = els.iter().find(|e| e.key.as_deref() == Some("seg")).unwrap();

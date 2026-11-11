@@ -67,7 +67,7 @@ mod tests {
     #[test]
     fn the_ok_label_has_jewels_top_and_height_in_device_pixels() {
         for (scale, top, height) in [(1.0_f32, 22.0_f32, 16.0_f32), (2.0, 45.0, 31.0)] {
-            let mut rt = rune::Runtime::new(State::default(), view, <State as Spec>::SIZE, rune::Env::new(false, scale));
+            let mut rt = ruwel::fonts::runtime(State::default(), view, <State as Spec>::SIZE, rune::Env::new(false, scale));
             rt.frame(0.0);
             let label = rt.elements().into_iter().find(|e| e.text.as_deref() == Some("OK")).expect("the OK label");
             // Compose places a layout on whole device pixels, rounding half up.

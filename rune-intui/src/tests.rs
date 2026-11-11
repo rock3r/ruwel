@@ -14,7 +14,7 @@ const OUT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../out/rune");
 const SCENARIOS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../scenarios");
 
 pub fn runtime<S: Spec>() -> Runtime<S> {
-    let mut rt = Runtime::new(S::default(), S::view, S::SIZE, Env::new(false, 2.0));
+    let mut rt = ruwel::fonts::runtime(S::default(), S::view, S::SIZE, Env::new(false, 2.0));
     rt.frame(0.0);
     rt
 }

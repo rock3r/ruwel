@@ -359,6 +359,7 @@ pub fn run() {
         scenes: SCENES,
         setup: Some(|s, waker| s.icons = Some(app_icons(waker))),
         poll: Some(poll),
+        fonts: super::fonts::JEWEL_INTER,
         ..AppSpec::new("Ruwel showcase", (720.0, 420.0), App::default, view)
     };
     // macOS: Jewel's DecoratedWindow look. A transparent title bar with the content under it, the
@@ -383,7 +384,7 @@ mod tests {
     fn the_title_bar_uses_the_inactive_background_in_an_inactive_window() {
         for mode in [Mode::Light, Mode::LightHeader, Mode::Dark] {
             let c = theme(mode).title_bar.colors;
-            let mut rt = Runtime::new(App { mode, ..App::default() }, view, (720.0, 420.0), Env::new(false, 2.0));
+            let mut rt = crate::ruwel::fonts::runtime(App { mode, ..App::default() }, view, (720.0, 420.0), Env::new(false, 2.0));
             rt.frame(0.0);
             assert!(title_bar_fills(&rt).contains(&c.background), "{:?}", title_bar_fills(&rt));
             rt.window_focus(false);
@@ -406,7 +407,7 @@ mod tests {
             set(&mut app);
             assert_eq!(app.mode, mode, "{name}");
             let c = theme(mode).title_bar.colors;
-            let mut rt = Runtime::new(app, view, (720.0, 420.0), Env::new(false, 2.0));
+            let mut rt = crate::ruwel::fonts::runtime(app, view, (720.0, 420.0), Env::new(false, 2.0));
             rt.frame(0.0);
             let bar = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("title_bar")).expect("title bar");
             assert_eq!(bar.fill, c.inactive_background, "{name}");
@@ -421,7 +422,7 @@ mod tests {
         let fills = |rt: &Runtime<App>| -> Vec<Color> {
             ["ok", "cancel", "ok_off", "cancel_off"].iter().map(|k| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(*k)).unwrap().fill).collect()
         };
-        let mut rt = Runtime::new(App::default(), view, (720.0, 420.0), Env::new(false, 2.0));
+        let mut rt = crate::ruwel::fonts::runtime(App::default(), view, (720.0, 420.0), Env::new(false, 2.0));
         rt.frame(0.0);
         let (x, y) = rt.find("ok").unwrap();
         rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
@@ -450,7 +451,7 @@ mod tests {
             let mut app = App::default();
             set(&mut app);
             app.icons = Some(icons);
-            let mut rt = Runtime::new(app, view, (720.0, 420.0), Env::new(false, 2.0));
+            let mut rt = crate::ruwel::fonts::runtime(app, view, (720.0, 420.0), Env::new(false, 2.0));
             rt.frame(0.0);
             settle(&mut rt);
             for path in rt.state.icons.as_ref().unwrap().missing() { missing.push(format!("{name}: {path}")); }
@@ -464,7 +465,7 @@ mod tests {
         for (name, set) in SCENES {
             let mut app = App::default();
             set(&mut app);
-            let mut rt = Runtime::new(app, view, (720.0, 420.0), Env::new(false, 2.0));
+            let mut rt = crate::ruwel::fonts::runtime(app, view, (720.0, 420.0), Env::new(false, 2.0));
             rt.frame(0.0);
             let mut shadow = crate::ruwel::memo::Shadow::new();
             shadow.check(&mut rt).unwrap_or_else(|e| panic!("{name}: {e}"));

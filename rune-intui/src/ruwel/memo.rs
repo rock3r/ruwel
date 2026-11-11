@@ -290,7 +290,7 @@ mod tests {
     }
 
     fn runtime(broken: bool) -> Runtime<S> {
-        let mut rt = Runtime::new(S { text: "one".into(), broken }, view, (80.0, 24.0), Env::new(false, 1.0));
+        let mut rt = crate::ruwel::fonts::runtime(S { text: "one".into(), broken }, view, (80.0, 24.0), Env::new(false, 1.0));
         rt.frame(0.0);
         rt
     }

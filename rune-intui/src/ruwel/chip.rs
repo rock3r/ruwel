@@ -84,7 +84,7 @@ fn chip_impl<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, label: &
 mod tests {
     use super::*;
     use crate::ruwel::Ix;
-    use rune::{Env, Runtime, col};
+    use rune::{Env, col};
 
     struct S { ix: Ix, theme: Theme }
     impl HasIx for S {
@@ -102,7 +102,7 @@ mod tests {
         theme.chip.metrics.corner_size = CornerSize::Percent(25.0);
         theme.chip.metrics.padding.top = 12.0;
         theme.chip.metrics.padding.bottom = 12.0;
-        let mut rt = Runtime::new(S { ix: Ix::default(), theme }, view, (240.0, 80.0), Env::new(false, 2.0));
+        let mut rt = crate::ruwel::fonts::runtime(S { ix: Ix::default(), theme }, view, (240.0, 80.0), Env::new(false, 2.0));
         rt.frame(0.0);
         let e = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("c")).unwrap();
         assert_eq!((e.rect[3], e.radius), (39.5, 39.5 * 0.25), "{:?}", e.rect);

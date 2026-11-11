@@ -131,6 +131,24 @@ Checkboxes and radio buttons draw Jewel's SVG icons through the theme's icon dat
 the Int UI icon palette, not from theme values. The `checkboxes` and `radios` parity fixtures
 compare them with Jewel's pixels.
 
+## The font
+
+Ruwel draws its text with the Inter faces that Jewel's Int UI standalone ships
+(`fonts/inter/*.ttf` in its JAR), not with the Inter that Rune bundles. The two are different
+releases: Jewel's is Inter 4.000 and Rune's is 4.001. Their advances are the same, but 4.001 lacks
+some of 4.000's kerning pairs. "Settings" at Inter 13, for example, is 50.09 points wide in Rune's
+Inter and 49.78 in Jewel's, which is a device pixel wider at 2x: enough to move every control to its
+right.
+
+`build.rs` extracts the Regular, Italic, Medium, SemiBold and Bold faces from the Jewel JAR that
+`setup.sh` fetches, so no font file is committed. `ruwel::fonts` holds them as `JEWEL_INTER`. Every
+Rune app and runtime Ruwel creates gets them: the showcase's and the fixtures' `AppSpec` take
+`fonts: JEWEL_INTER`, and headless runtimes, in the parity run and in the tests, come from
+`ruwel::fonts::runtime`. Rune's text measuring follows the last text system made in the process, so
+a runtime with Rune's built-in fonts would change the others' measurements. A test in
+`rune-intui/src/ruwel/fonts.rs` checks that "Settings" is 100 device pixels at Inter 13 and 2x, as
+Compose draws it.
+
 ## Rune adjustments
 
 Ruwel adapts Jewel's text to Rune in one place, `TextStyle::rune_line_height()` in

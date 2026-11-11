@@ -35,12 +35,18 @@ pub struct Fixture {
     pub scenario: fn(&Value) -> Vec<Value>,
 }
 
+/// The app a fixture runs as through Rune's tooling (`--snap`, `--tree`, `--script`): its scenes,
+/// and Jewel's Inter faces, so the parity run draws text as Jewel does (#172).
+pub fn spec<S: Spec>() -> rune::AppSpec<S> {
+    rune::AppSpec::<S> { scenes: S::SCENES, fonts: ruwel::fonts::JEWEL_INTER, ..rune::AppSpec::new("Int UI on Rune", S::SIZE, S::default, S::view) }
+}
+
 impl Fixture {
     pub const fn of<S: Spec>() -> Fixture {
         Fixture {
             name: S::NAME,
             scenes: || S::SCENES.iter().map(|(n, _)| *n).collect(),
-            run: |args| rune::App::new(rune::AppSpec::<S> { scenes: S::SCENES, ..rune::AppSpec::new("Int UI on Rune", S::SIZE, S::default, S::view) }).args(args).run(),
+            run: |args| rune::App::new(spec::<S>()).args(args).run(),
             #[cfg(test)]
             scenario: crate::tests::run::<S>,
         }
@@ -76,3 +82,24 @@ registry! {
 }
 
 pub fn find(name: &str) -> Option<&'static Fixture> { ALL.iter().find(|f| f.name == name) }
+
+#[cfg(test)]
+mod font_tests {
+    use super::*;
+
+    /// The fixtures draw with Jewel's Inter, not Rune's: the spec the parity run uses carries
+    /// Jewel's faces, whose version is the one Jewel ships, and they measure "Settings" at Inter 13
+    /// and 2x as Compose does. A fixture that went back to Rune's built-in Inter (4.001) fails here.
+    #[test]
+    fn fixtures_draw_with_jewels_inter() {
+        let spec = spec::<buttons::State>();
+        assert!(!spec.fonts.is_empty(), "the fixture spec has no fonts, so Rune's built-in Inter draws");
+        for face in spec.fonts {
+            assert_eq!(ruwel::fonts::version(face).as_deref(), Some(ruwel::fonts::JEWEL_INTER_VERSION));
+        }
+        let _families = rune::text::with_families(spec.families.0, spec.families.1);
+        let _text = rune::text::TextSystem::new(spec.fonts, spec.families);
+        let (w, _) = rune::text::measure("Settings", &[], rune::TextStyle::new(26.0, 400.0), None);
+        assert_eq!(w, 100.0);
+    }
+}

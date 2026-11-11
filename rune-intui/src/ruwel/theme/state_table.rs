@@ -294,7 +294,7 @@ fn drawn_components_follow_the_table_in_every_state() {
         let d = dump(id);
         for (flags, fill, _) in FOCUSABLE {
             for (key, prefix) in [("ok", "button.default"), ("cancel", "button.outlined")] {
-                let mut rt = Runtime::new(S { dark, ..S::default() }, view, (240.0, 200.0), Env::new(false, 2.0));
+                let mut rt = crate::ruwel::fonts::runtime(S { dark, ..S::default() }, view, (240.0, 200.0), Env::new(false, 2.0));
                 rt.state.ix.forced = Some((key, state(flags)));
                 rt.frame(0.0);
                 let (bg, text) = drawn(&rt, key);
@@ -304,7 +304,7 @@ fn drawn_components_follow_the_table_in_every_state() {
                 assert!(same(&want_bg, &bg), "{id} {key} {flags}: fill {bg}, Jewel {want_bg}");
                 check(&d, format!("{prefix}.colors.content{fill}"), text, flags);
             }
-            let mut rt = Runtime::new(S { dark, ..S::default() }, view, (240.0, 200.0), Env::new(false, 2.0));
+            let mut rt = crate::ruwel::fonts::runtime(S { dark, ..S::default() }, view, (240.0, 200.0), Env::new(false, 2.0));
             rt.state.ix.forced = Some(("lnk", state(flags)));
             rt.frame(0.0);
             check(&d, format!("link.colors.content{fill}"), drawn(&rt, "lnk").1, flags);
@@ -312,7 +312,7 @@ fn drawn_components_follow_the_table_in_every_state() {
         // Ruwel's checkbox has no indeterminate state yet, so the drawn check skips those rows.
         for (flags, checkbox, radio) in TOGGLEABLE.iter().filter(|r| !r.0.contains('I')) {
             for (key, prefix, suffix) in [("cb", "checkbox", checkbox), ("rb", "radioButton", radio)] {
-                let mut rt = Runtime::new(S { dark, checked: flags.contains('S'), ..S::default() }, view, (240.0, 200.0),
+                let mut rt = crate::ruwel::fonts::runtime(S { dark, checked: flags.contains('S'), ..S::default() }, view, (240.0, 200.0),
                     Env::new(false, 2.0));
                 rt.state.ix.forced = Some((key, state(flags)));
                 rt.frame(0.0);
@@ -331,7 +331,7 @@ fn drawn_components_follow_the_table_in_every_state() {
 
 #[test]
 fn the_window_reports_its_activation_to_ix() {
-    let mut rt = Runtime::new(S::default(), view, (240.0, 200.0), Env::new(false, 2.0));
+    let mut rt = crate::ruwel::fonts::runtime(S::default(), view, (240.0, 200.0), Env::new(false, 2.0));
     rt.frame(0.0);
     assert!(rt.state.ix.window_active, "headless runs start active");
     let active = |rt: &Runtime<S>| (drawn(rt, "ok"), drawn(rt, "cancel"));

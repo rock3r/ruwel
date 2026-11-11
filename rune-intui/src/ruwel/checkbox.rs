@@ -197,7 +197,7 @@ mod tests {
     }
     /// The colour Rune draws each label with, by label text.
     fn label_colors(dark: bool) -> Vec<(String, String)> {
-        let mut rt = Runtime::new(S { dark, ..S::default() }, view, (240.0, 112.0), Env::new(false, 2.0));
+        let mut rt = crate::ruwel::fonts::runtime(S { dark, ..S::default() }, view, (240.0, 112.0), Env::new(false, 2.0));
         rt.frame(0.0);
         rt.elements().into_iter().filter_map(|e| Some((e.text?, e.text_color?.hex().to_uppercase()))).collect()
     }
@@ -298,7 +298,7 @@ mod tests {
     #[test]
     fn space_and_enter_press_on_the_way_down_and_activate_once_on_release() {
         let state = Two { icons: Some(Icons::new(Arc::new(|| {})).blocking()), ..Two::default() };
-        let mut rt = Runtime::new(state, two, (240.0, 112.0), Env::new(false, 1.0));
+        let mut rt = crate::ruwel::fonts::runtime(state, two, (240.0, 112.0), Env::new(false, 1.0));
         rt.frame(0.0);
         let step = |rt: &mut Runtime<Two>, f: &dyn Fn(&mut Runtime<Two>)| { f(rt); rt.frame(1.0 / 60.0); };
         step(&mut rt, &|rt| rt.key(key("Tab")));
@@ -340,7 +340,7 @@ mod tests {
     #[test]
     fn radio_space_and_enter_press_on_the_way_down_and_select_once_on_release() {
         let state = Radios { icons: Some(Icons::new(Arc::new(|| {})).blocking()), ..Radios::default() };
-        let mut rt = Runtime::new(state, radios, (240.0, 112.0), Env::new(false, 1.0));
+        let mut rt = crate::ruwel::fonts::runtime(state, radios, (240.0, 112.0), Env::new(false, 1.0));
         rt.frame(0.0);
         let step = |rt: &mut Runtime<Radios>, f: &dyn Fn(&mut Runtime<Radios>)| { f(rt); rt.frame(1.0 / 60.0); };
         step(&mut rt, &|rt| rt.key(key("Tab")));

@@ -52,6 +52,28 @@ fn main() {
     code += "];\n";
     fs::write(out.join("icons_gen.rs"), code).unwrap();
     fs::write(out.join("keys_gen.rs"), keys(&read_entry(&jewel_ui_sources, ALL_ICONS_KEYS))).unwrap();
+    fs::write(out.join("fonts_gen.rs"), fonts(&jewel_jar, &out)).unwrap();
+}
+
+/// The Inter faces Jewel's Int UI standalone ships (`fonts/inter/`), which Ruwel draws with so its
+/// text has the same advances and kerning as Jewel's (#172). Rune bundles a later Inter that lacks
+/// some kerning pairs.
+const JEWEL_INTER: &[&str] = &["Regular", "Italic", "Medium", "SemiBold", "Bold"];
+
+/// Extracts [`JEWEL_INTER`] from `jar` into `out` and returns the code that includes them.
+fn fonts(jar: &str, out: &Path) -> String {
+    let file = fs::File::open(jar).unwrap_or_else(|e| panic!("{jar}: {e}. Run ./setup.sh first."));
+    let mut archive = zip::ZipArchive::new(file).unwrap_or_else(|_| panic!("{jar} is a zip"));
+    let mut code = String::from("/// Jewel's Inter faces, extracted from its Int UI standalone JAR at build time.\npub static JEWEL_INTER: &[&[u8]] = &[\n");
+    for face in JEWEL_INTER {
+        let path = format!("fonts/inter/Inter-{face}.ttf");
+        let mut bytes = Vec::new();
+        archive.by_name(&path).unwrap_or_else(|_| panic!("{path} is not in {jar}")).read_to_end(&mut bytes).unwrap();
+        let name = format!("Inter-{face}.ttf");
+        fs::write(out.join(&name), &bytes).unwrap();
+        code += &format!("    include_bytes!(concat!(env!(\"OUT_DIR\"), \"/{name}\")),\n");
+    }
+    code + "];\n"
 }
 
 const JEWEL_UI_SOURCES: &str = "../vendor/jewel/jewel-ui-sources.jar";

@@ -88,7 +88,7 @@ mod tests {
     /// release clicks once, and a press whose focus moves on ends without a click.
     #[test]
     fn space_and_enter_press_on_the_way_down_and_click_once_on_release() {
-        let mut rt = Runtime::new(Two::default(), two, (240.0, 112.0), Env::new(false, 1.0));
+        let mut rt = crate::ruwel::fonts::runtime(Two::default(), two, (240.0, 112.0), Env::new(false, 1.0));
         rt.frame(0.0);
         let step = |rt: &mut Runtime<Two>, f: &dyn Fn(&mut Runtime<Two>)| { f(rt); rt.frame(1.0 / 60.0); };
         step(&mut rt, &|rt| rt.key(key("Tab")));

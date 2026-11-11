@@ -145,7 +145,7 @@ mod tests {
     use super::*;
     use crate::ruwel::Ix;
     use crate::ruwel::icons::AllIconsKeys;
-    use rune::{Cx, Env, Runtime};
+    use rune::{Cx, Env};
     use std::sync::Arc;
 
     /// A selected icon action button, a selected plain selectable icon button, an unselected icon
@@ -164,7 +164,7 @@ mod tests {
             .child(toggleable_icon_action_button(s, &t, i, 2.0, "on", "Run", AllIconsKeys::Actions::Execute, true, true, |_| {}))
     }
     fn stroked(ix: Ix) -> Vec<(String, [u8; 4])> {
-        let mut rt = Runtime::new(S { ix, icons: Icons::new(Arc::new(|| {})).blocking() }, view, (240.0, 48.0), Env::new(false, 2.0));
+        let mut rt = crate::ruwel::fonts::runtime(S { ix, icons: Icons::new(Arc::new(|| {})).blocking() }, view, (240.0, 48.0), Env::new(false, 2.0));
         rt.frame(0.0);
         let mut v = rt.state.icons.stroked();
         v.sort();

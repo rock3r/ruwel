@@ -28,7 +28,7 @@ fn a_centred_offset_rounds_to_device_pixels_at_every_scale() {
     // The row centres the child at 12 + (24 - 15.5) / 2 = 16.25 pt, and the column at
     // (100 - 15.5) / 2 = 42.25 pt; each rounds half up in device pixels.
     for (scale, across, along) in [(1.0, 16.0, 42.0), (1.5, 24.0 / 1.5, 63.0 / 1.5), (2.0, 16.5, 42.5), (3.0, 49.0 / 3.0, 127.0 / 3.0)] {
-        let mut rt = Runtime::new(S, view, (200.0, 200.0), Env::new(false, scale));
+        let mut rt = crate::ruwel::fonts::runtime(S, view, (200.0, 200.0), Env::new(false, scale));
         rt.frame(0.0);
         assert!((y(&rt, "across") - across).abs() < 1e-4, "{scale}x across: {}", y(&rt, "across"));
         assert!((y(&rt, "along") - along).abs() < 1e-4, "{scale}x along: {}", y(&rt, "along"));

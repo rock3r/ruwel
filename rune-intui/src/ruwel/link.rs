@@ -124,7 +124,7 @@ mod tests {
             .child(row().child(link(s, &t, cx.env().scale, "lnk", "Website", s.enabled, |s| s.clicked += 1)))
     }
     fn runtime() -> Runtime<S> {
-        let mut rt = Runtime::new(S::default(), view, (240.0, 80.0), Env::new(false, 2.0));
+        let mut rt = crate::ruwel::fonts::runtime(S::default(), view, (240.0, 80.0), Env::new(false, 2.0));
         rt.frame(0.0);
         rt
     }

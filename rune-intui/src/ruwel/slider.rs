@@ -204,7 +204,7 @@ mod tests {
             .child(slider(s, &t, "steps", s.steps, (0.0, 1.0), 3, s.enabled, |s, v| s.steps = v, |s| s.finished += 1).w(200.0))
     }
     fn runtime() -> Runtime<S> {
-        let mut rt = Runtime::new(S::default(), view, (240.0, 120.0), Env::new(false, 2.0));
+        let mut rt = crate::ruwel::fonts::runtime(S::default(), view, (240.0, 120.0), Env::new(false, 2.0));
         rt.frame(0.0);
         rt.frame(1.0 / 60.0);
         rt

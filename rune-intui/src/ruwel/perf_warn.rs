@@ -183,7 +183,7 @@ mod tests {
     #[test]
     fn hover_warnings_name_the_code_that_built_the_control() {
         let r = check_in_child("ruwel::perf_warn::tests::hover_warnings_name_the_code_that_built_the_control", || {
-            let mut rt = rune::Runtime::new(Buttons::default(), buttons, (120.0, 400.0), rune::Env::new(false, 1.0));
+            let mut rt = crate::ruwel::fonts::runtime(Buttons::default(), buttons, (120.0, 400.0), rune::Env::new(false, 1.0));
             rt.frame(0.0);
             for k in KEYS {
                 let (x, y) = rt.find(k).expect("button");
