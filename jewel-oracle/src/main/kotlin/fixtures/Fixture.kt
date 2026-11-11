@@ -31,6 +31,13 @@ interface Fixture {
      * A fixture with interactive controls passes `states.source(key)` as their interactionSource.
      */
     val states: ControlStates? get() = null
+
+    /**
+     * Keys for controls the fixture cannot tag, such as a banner's link actions (#170): each names
+     * the one node under a tagged node with a role and an accessible name. Both oracles treat them
+     * as test tags. A key that matches no node, or more than one, fails the run.
+     */
+    val derivedKeys: List<oracle.DerivedKey> get() = emptyList()
 }
 
 /**

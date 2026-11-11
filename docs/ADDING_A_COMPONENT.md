@@ -32,6 +32,15 @@ Add `jewel-oracle/src/main/kotlin/fixtures/<Name>Fixture.kt` with an `object` th
   `interactionSource = states.source("<key>")` to every interactive control. The on-screen oracle
   reads these states before each capture (see "The state check" below).
 
+- `derivedKeys`: keys for controls you cannot tag. Some Jewel components build controls from a
+  small DSL that takes no modifier, such as a banner's link actions (`action(text, onClick)`). Give
+  each one a key by the tagged node it sits under, its role and its accessible name (its text, or
+  its content description when it has no text):
+  `DerivedKey("info_resume", parent = "banner_info", role = "button", name = "Resume")`. The
+  oracle finds that node in the merged semantics tree and treats the key as its test tag: in the
+  tree dump, in the focus it reports, and in the steps and scenes that name it. A key that matches
+  no node, or more than one, fails the run (`DerivedKeys.kt`, #170).
+
 Then add one line to `Registry.kt`:
 
 ```kotlin

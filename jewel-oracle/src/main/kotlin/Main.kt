@@ -40,10 +40,13 @@ fun nodeRole(c: SemanticsConfiguration): String? =
     c.getOrNull(SemanticsProperties.Role)?.toString()?.lowercase()
         ?: if (c.contains(SemanticsProperties.ProgressBarRangeInfo) && c.contains(SemanticsActions.SetProgress)) "slider" else null
 
-/** Normalized node: same shape the comparator builds from Rune's accessibility JSON. */
-fun SemanticsNode.toJson(sb: StringBuilder) {
+/**
+ * Normalized node: same shape the comparator builds from Rune's accessibility JSON. A node's key is
+ * its test tag, or the derived key [derived] gives its id (#170).
+ */
+fun SemanticsNode.toJson(sb: StringBuilder, derived: Map<Int, String> = emptyMap()) {
     val c = config
-    val tag = c.getOrNull(SemanticsProperties.TestTag)
+    val tag = keyIn(derived)
     val text = c.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
     // Compose's accessible name for nodes with no text, such as icons.
     val description = c.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ")
@@ -57,7 +60,7 @@ fun SemanticsNode.toJson(sb: StringBuilder) {
         .append(",\"disabled\":").append(disabled)
         .append(",\"bounds\":[${b.left / SCALE},${b.top / SCALE},${b.width / SCALE},${b.height / SCALE}]")
         .append(",\"children\":[")
-    children.forEachIndexed { i, ch -> if (i > 0) sb.append(','); ch.toJson(sb) }
+    children.forEachIndexed { i, ch -> if (i > 0) sb.append(','); ch.toJson(sb, derived) }
     sb.append("]}")
 }
 
@@ -104,14 +107,17 @@ fun main(args: Array<String>) {
             runComposeTest(fixture) {
                 setContent { fixture.Content() }
                 waitForIdle()
-                scene.key?.let { k -> onNodeWithTag(k).performMouseInput { moveTo(center); if (scene.press) press() } }
+                scene.key?.let { k ->
+                    val c = nodeWithKey(k, fixture.derivedKeys).boundsInRoot.center
+                    onRoot().performMouseInput { moveTo(c); if (scene.press) press() }
+                }
                 mainClock.advanceTimeBy(1000)
                 waitForIdle()
                 val img = onRoot().captureToImage().toAwtImage()
                 ImageIO.write(img, "png", File(out, "${scene.name}.png"))
                 if (scene.name == "normal") {
                     val sb = StringBuilder()
-                    onRoot(useUnmergedTree = false).fetchSemanticsNode().toJson(sb)
+                    onRoot(useUnmergedTree = false).fetchSemanticsNode().toJson(sb, derivedKeyIds(fixture.derivedKeys))
                     File(out, "normal.tree.json").writeText(sb.toString())
                 }
             }
@@ -159,7 +165,7 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement
         waitForIdle()
         fun point(step: JsonObject): Offset {
             step["key"]?.jsonPrimitive?.content?.let { k ->
-                return onNodeWithTag(k).fetchSemanticsNode().boundsInRoot.center
+                return nodeWithKey(k, fixture.derivedKeys).boundsInRoot.center
             }
             val a = step["at"]!!.jsonArray
             return Offset(a[0].jsonPrimitive.float * SCALE, a[1].jsonPrimitive.float * SCALE)
@@ -209,7 +215,7 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement
             }
             mainClock.advanceTimeBy(held.pause(500))
             waitForIdle()
-            val focused = focusedTag()
+            val focused = focusedKey(fixture.derivedKeys)
             obs += buildJsonObject {
                 fixture.observe(this); put("focused", focused)
                 put("window_active", windowFocused)
