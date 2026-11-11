@@ -1,0 +1,14 @@
+{
+  "name": "click_and_keyboard",
+  "doc": "Pointer and keyboard activation of the clickable badges. A disabled badge ignores clicks, a badge without an action takes none, and Tab moves between the clickable badges only. Each runner records an observation after every step.",
+  "steps": [
+    {"op": "click", "key": "b_new"},
+    {"op": "click", "key": "b_blue"},
+    {"op": "click", "key": "b_off"},
+    {"op": "key", "name": "Tab", "snap": "real_b_new_tab_focused"},
+    {"op": "key", "name": "Space"},
+    {"op": "key", "name": "Enter"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Space"}
+  ]
+}

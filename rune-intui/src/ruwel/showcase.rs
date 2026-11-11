@@ -6,7 +6,7 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use super::{ButtonKind, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
+use super::{ButtonKind, badge, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
             toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, toggleable_icon_button, checkbox, external_link, interactive, link,
             memo_pure, radio, text_field, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
 use super::icons::AllIconsKeys;
@@ -179,6 +179,15 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
             .child(group_header(t, "Group header", true, None, None).w(320.0))
             .child(group_header(t, "Disabled group header", false, None, None).w(320.0))
             .child(info_text(t, "Info text (InfoText): secondary text in the info colour, which wraps at its width.").w(240.0))
+            .child(row().gap(8.0).center_y()
+                .child(badge(s, cx, t, "bdg_new", "New", &t.badge.blue_secondary, true, Some(|s: &mut App| s.clicks += 1)))
+                .child(badge(s, cx, t, "bdg_blue", "Blue", &t.badge.blue, true, None))
+                .child(badge(s, cx, t, "bdg_green", "Green", &t.badge.green, true, None))
+                .child(badge(s, cx, t, "bdg_done", "Done", &t.badge.green_secondary, true, None))
+                .child(badge(s, cx, t, "bdg_beta", "Beta", &t.badge.purple_secondary, true, None))
+                .child(badge(s, cx, t, "bdg_old", "Old", &t.badge.gray_secondary, true, None))
+                .child(badge(s, cx, t, "bdg_off", "Off", &t.badge.blue_secondary, false, Some(|_: &mut App| {}))))
+            .child(caption(t, "Badges (Badge): New is clickable, Off is disabled".into()))
             .child(caption(t, "A horizontal divider (Divider)".into()))
             .child(divider(t, Orientation::Horizontal).w(240.0))
             .child(caption(t, "A divider with a start indent of 16 points".into()))

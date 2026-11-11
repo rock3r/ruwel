@@ -1,4 +1,5 @@
 mod activation;
+pub mod badge;
 pub mod button;
 pub mod checkbox;
 pub mod divider;
@@ -25,6 +26,7 @@ pub use icon_button::{icon_action_button, icon_button, selectable_icon_action_bu
                       toggleable_icon_action_button, toggleable_icon_button};
 pub use icons::{BlendMode, Horizontal, IconAlign, IconHints, IconLayer, IconLayout, Shape as IconShape, IconScale, IconUnit, Icons, SvgPatcher, ThemeIconData, Tint, Vertical};
 pub use interaction::{ComponentState, HasIx, Ix, interactive, track_window_activation};
+pub use badge::badge;
 pub use divider::{DividerLook, Orientation, divider, divider_with};
 pub use group_header::group_header;
 pub use info_text::info_text;

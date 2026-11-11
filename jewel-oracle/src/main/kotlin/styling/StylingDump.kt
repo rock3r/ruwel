@@ -52,6 +52,7 @@ import org.jetbrains.jewel.intui.window.decoratedWindow
 import org.jetbrains.jewel.intui.window.styling.lightWithLightHeader
 import org.jetbrains.jewel.ui.ComponentStyling
 import org.jetbrains.jewel.ui.icon.IconKey
+import org.jetbrains.jewel.ui.theme.badgeStyle
 import org.jetbrains.jewel.ui.theme.checkboxStyle
 import org.jetbrains.jewel.ui.theme.chipStyle
 import org.jetbrains.jewel.ui.theme.defaultButtonStyle
@@ -142,6 +143,7 @@ private fun ReadRoots(variant: StylingVariant, onRead: (Map<String, Any?>) -> Un
             "link" to JewelTheme.linkStyle,
             "divider" to JewelTheme.dividerStyle,
             "groupHeader" to JewelTheme.groupHeaderStyle,
+            "badge" to JewelTheme.badgeStyle,
             "textField" to JewelTheme.textFieldStyle,
             "decoratedWindow" to LocalDecoratedWindowStyle.current,
             "titleBar" to LocalTitleBarStyle.current,

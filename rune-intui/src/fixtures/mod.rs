@@ -56,6 +56,7 @@ macro_rules! registry {
 }
 
 registry! {
+    badges,
     buttons,
     icons,
     checkboxes,

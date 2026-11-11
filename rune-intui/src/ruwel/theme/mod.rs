@@ -89,6 +89,8 @@ pub struct Theme {
     pub divider: DividerStyle,
     /// `JewelTheme.groupHeaderStyle`.
     pub group_header: GroupHeaderStyle,
+    /// `JewelTheme.badgeStyle`.
+    pub badge: BadgeStyles,
     pub text_field: TextFieldStyle,
     pub decorated_window: DecoratedWindowStyle,
     pub title_bar: TitleBarStyle,
@@ -119,6 +121,7 @@ impl Tokens for Theme {
         self.link.visit(&k("link"), out);
         self.divider.visit(&k("divider"), out);
         self.group_header.visit(&k("group_header"), out);
+        self.badge.visit(&k("badge"), out);
         self.text_field.visit(&k("text_field"), out);
         self.decorated_window.visit(&k("decorated_window"), out);
         self.title_bar.visit(&k("title_bar"), out);
@@ -150,6 +153,7 @@ impl Theme {
             link: LinkStyle::light(p),
             divider: DividerStyle::light(p),
             group_header: GroupHeaderStyle::light(p),
+            badge: BadgeStyles::light(p),
             text_field: TextFieldStyle::light(p),
             decorated_window: DecoratedWindowStyle::light(),
             title_bar: TitleBarStyle::light(p),
@@ -188,6 +192,7 @@ impl Theme {
             link: LinkStyle::dark(p),
             divider: DividerStyle::dark(p),
             group_header: GroupHeaderStyle::dark(p),
+            badge: BadgeStyles::dark(p),
             text_field: TextFieldStyle::dark(p),
             decorated_window: DecoratedWindowStyle::dark(),
             title_bar: TitleBarStyle::dark(p),

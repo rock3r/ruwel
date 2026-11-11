@@ -126,3 +126,49 @@ The tests in `rune-intui/src/ruwel/theme/global.rs` check the line box for Inter
 against Compose's height at each display scale.
 
 The showcase's Layout page has an info text that wraps.
+
+## Badges
+
+A badge is a small pill with a short label, such as "New" or "Beta". Ruwel's `badge` is Jewel's
+`Badge`:
+
+```rust
+badge(s, cx, t, "beta", "Beta", &t.badge.purple_secondary, true, None)
+badge(s, cx, t, "new", "New", &t.badge.blue_secondary, true, Some(|s| s.show_whats_new()))
+```
+
+The style is one of `theme.badge`'s six: `blue`, `blue_secondary` (Jewel's default), `green`,
+`green_secondary`, `purple_secondary` and `gray_secondary`. The second-to-last argument is
+`enabled`. The last is the action: a badge with one is a button, and a badge with `None` only shows
+its label.
+
+### What a badge draws
+
+A badge's style follows Jewel's `IntUiBadgeStyling`. It is at least 16 points tall, with 6 points of
+padding on each side, and fully rounded. Its label uses the `small` typography, Inter 11. The plain
+styles fill the pill with an accent colour and draw the label in white (in the light theme) or near
+black (in the dark theme). The secondary styles fill it with a translucent tint and draw the label
+in a darker or lighter shade of the same colour. A disabled badge uses the shared disabled colours
+in every style. Hover and press do not change the colours.
+
+![Badges in a light and a dark block: New, Blue, Green, Done, Beta, Old, and a disabled Off](img/badges.png)
+
+### How a badge is activated
+
+A badge with an action is activated the same way as a button. The pointer activates it on release,
+and Space or Enter activates it once when the key comes up. Tab reaches it, and the focus outline
+appears only when the keyboard moved focus, as in Jewel. A badge without an action, or a disabled
+one, takes no input, and Tab skips it.
+
+### How badges are tested
+
+The `badges` parity fixture shows the badges in the image above, in a light block and a dark block.
+The parity run compares their trees, their pixels and their behaviour with Jewel's, at rest, with
+the clickable badge hovered and pressed, and after Tab focuses it. Its scenario,
+`click_and_keyboard`, clicks each kind of badge, then focuses and activates the clickable one from
+the keyboard. After every step it compares how many times the badge was activated, and the focus.
+
+The theme comparison checks `theme.badge` against Jewel's styling dump, which records
+`JewelTheme.badgeStyle`. A unit test in `rune-intui/src/ruwel/badge.rs` checks the default style.
+
+The showcase's Layout page has one badge in each style, a clickable one and a disabled one.

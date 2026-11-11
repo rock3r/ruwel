@@ -133,6 +133,20 @@ tokens! {
     pub struct GroupHeaderMetrics { divider_thickness: f32, indent: f32 }
     /// Jewel's `GroupHeaderStyle`.
     pub struct GroupHeaderStyle { colors: GroupHeaderColors, metrics: GroupHeaderMetrics }
+    /// Jewel's `BadgeColors`. Backgrounds are brushes in Jewel; Int UI's are solid colours.
+    pub struct BadgeColors {
+        background: Color, background_disabled: Color, background_focused: Color, background_pressed: Color, background_hovered: Color,
+        content: Color, content_disabled: Color, content_focused: Color, content_pressed: Color, content_hovered: Color,
+    }
+    /// Jewel's `BadgeMetrics`.
+    pub struct BadgeMetrics { corner_size: CornerSize, padding: Padding, min_height: f32 }
+    /// Jewel's `BadgeStyle`.
+    pub struct BadgeStyle { colors: BadgeColors, metrics: BadgeMetrics }
+    /// Jewel's `BadgeStyles`: one style per colour. `Badge` uses `blue_secondary` unless told otherwise.
+    pub struct BadgeStyles {
+        blue: BadgeStyle, blue_secondary: BadgeStyle, green: BadgeStyle, green_secondary: BadgeStyle,
+        purple_secondary: BadgeStyle, gray_secondary: BadgeStyle,
+    }
 
     /// Jewel's `IconButtonColors`.
     pub struct IconButtonColors {
@@ -411,6 +425,70 @@ impl GroupHeaderStyle {
     pub fn light(p: &Palette) -> GroupHeaderStyle { GroupHeaderStyle::new(p.gray(12)) }
     /// `GroupHeaderStyle.dark()`.
     pub fn dark(p: &Palette) -> GroupHeaderStyle { GroupHeaderStyle::new(p.gray(3)) }
+}
+
+/// `c` with the alpha byte `a`, as Jewel's badge colours write it (`0x29` is 16 %).
+fn with_alpha(c: Color, a: u8) -> Color { c.alpha(a as f32 / 255.0) }
+
+impl BadgeColors {
+    /// Jewel's badge colour factories: one background and one content colour for every state but
+    /// disabled, which takes the shared disabled colours (`IntUiDisabledBadgeColorsFactory`).
+    fn new(background: Color, content: Color, disabled: (Color, Color)) -> BadgeColors {
+        BadgeColors {
+            background, background_disabled: disabled.0, background_focused: background, background_pressed: background, background_hovered: background,
+            content, content_disabled: disabled.1, content_focused: content, content_pressed: content, content_hovered: content,
+        }
+    }
+    /// `BadgeColors.backgroundFor`.
+    pub fn background_for(&self, s: ComponentState) -> Color {
+        s.choose(self.background, self.background_disabled, self.background_focused, self.background_pressed, self.background_hovered, self.background)
+    }
+    /// `BadgeColors.contentFor`.
+    pub fn content_for(&self, s: ComponentState) -> Color {
+        s.choose(self.content, self.content_disabled, self.content_focused, self.content_pressed, self.content_hovered, self.content)
+    }
+}
+
+impl BadgeStyle {
+    fn new(background: Color, content: Color, disabled: (Color, Color)) -> BadgeStyle {
+        BadgeStyle {
+            colors: BadgeColors::new(background, content, disabled),
+            metrics: BadgeMetrics {
+                corner_size: CornerSize::Percent(100.0),
+                padding: Padding { start: 6.0, top: 0.0, end: 6.0, bottom: 0.0 },
+                min_height: 16.0,
+            },
+        }
+    }
+}
+
+impl BadgeStyles {
+    /// `BadgeStyles.light()`, from Int UI's badge colour factories.
+    pub fn light(p: &Palette) -> BadgeStyles {
+        let disabled = (with_alpha(p.gray(6), 0x1F), p.gray(8));
+        let secondary = |c: Color| with_alpha(c, 0x29);
+        BadgeStyles {
+            blue: BadgeStyle::new(p.blue(4), p.gray(14), disabled),
+            blue_secondary: BadgeStyle::new(secondary(p.blue(4)), p.blue(1), disabled),
+            green: BadgeStyle::new(p.green(4), p.gray(14), disabled),
+            green_secondary: BadgeStyle::new(secondary(p.green(4)), p.green(1), disabled),
+            purple_secondary: BadgeStyle::new(secondary(p.purple(4)), p.purple(1), disabled),
+            gray_secondary: BadgeStyle::new(with_alpha(p.gray(6), 0x1F), p.gray(6), disabled),
+        }
+    }
+    /// `BadgeStyles.dark()`, from Int UI's badge colour factories.
+    pub fn dark(p: &Palette) -> BadgeStyles {
+        let disabled = (with_alpha(p.gray(10), 0x33), p.gray(8));
+        let secondary = |c: Color| with_alpha(c, 0xCC);
+        BadgeStyles {
+            blue: BadgeStyle::new(p.blue(8), p.gray(1), disabled),
+            blue_secondary: BadgeStyle::new(secondary(p.blue(3)), p.blue(12), disabled),
+            green: BadgeStyle::new(p.green(6), p.gray(1), disabled),
+            green_secondary: BadgeStyle::new(secondary(p.green(4)), p.green(12), disabled),
+            purple_secondary: BadgeStyle::new(secondary(p.purple(5)), p.purple(12), disabled),
+            gray_secondary: BadgeStyle::new(with_alpha(p.gray(10), 0x33), p.gray(10), disabled),
+        }
+    }
 }
 
 impl IconButtonMetrics {
