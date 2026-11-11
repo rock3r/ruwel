@@ -1,0 +1,115 @@
+//! HorizontalProgressBar (Jewel's `LinearProgressBar.kt`, styled by `theme.horizontal_progress_bar`):
+//! a track with a filled part that shows how far a task has gone.
+//!
+//! As Jewel's: a box at least `min_height` tall, clipped to a fully rounded shape, that draws the
+//! track colour, then the progress colour from the start edge over `progress` of its width, as a
+//! rounded rectangle with the same corner. Jewel gives the bar no semantics, so accessibility tools
+//! do not see it, and neither do they see Ruwel's. The caller gives the bar its width.
+//!
+//! IndeterminateHorizontalProgressBar draws the track, then a horizontal gradient from the base
+//! colour to the highlight colour over `indeterminate_highlight_width` points, mirrored to repeat
+//! (Compose's `TileMode.Mirror`), starting at `x = width_of_highlight x progress`, where progress
+//! runs from 0 to 2 once every `indeterminate_cycle_duration`. Jewel reads the progress from an
+//! infinite transition; Ruwel takes the time since the bar appeared, so a test can draw any moment.
+use super::Theme;
+use rune::{El, el, row};
+
+/// A Jewel `HorizontalProgressBar` at `progress`, from 0 to 1 (values outside are clamped). Give it
+/// a width with `.w(...)` or let its parent stretch it.
+pub fn horizontal_progress_bar(t: &Theme, progress: f32) -> El {
+    let style = &t.horizontal_progress_bar;
+    let (m, c) = (&style.metrics, &style.colors);
+    let p = progress.clamp(0.0, 1.0);
+    let h = m.min_height;
+    let radius = m.corner_size.resolve(h, h);
+    // The filled part and the rest share the width in the ratio p : 1 - p, from a zero basis.
+    let mut bar = row().h(h).radius(radius).clip_rounded(radius).fill(c.track);
+    if p > 0.0 { bar = bar.child(el().w(0.0).grow(p).h(h).radius(radius).fill(c.progress)); }
+    if p < 1.0 { bar = bar.child(el().w(0.0).grow(1.0 - p).h(h)); }
+    bar
+}
+
+/// The gradient stops of Jewel's indeterminate highlight on a bar `width` points wide, `elapsed_ms`
+/// after it appeared: the colour at each point where the mirrored pattern turns, and at both ends,
+/// as fractions of the width. The pattern runs from the base colour at `x` to the highlight at
+/// `x + w` and back to the base at `x + 2w`, and repeats in both directions.
+pub fn indeterminate_stops(t: &Theme, width: f32, elapsed_ms: f64) -> Vec<(f32, rune::Color)> {
+    let style = &t.horizontal_progress_bar;
+    let (w, c) = (style.metrics.indeterminate_highlight_width, &style.colors);
+    let cycle = style.indeterminate_cycle_duration as f64;
+    // Jewel's animated progress: 0 to 2 over one cycle, then it restarts.
+    let progress = (2.0 * (elapsed_ms.rem_euclid(cycle) / cycle)) as f32;
+    let x = w * progress;
+    // The colour at position p: t is how far p is from the nearest base point, as a fraction of w.
+    let at = |p: f32| -> rune::Color {
+        let phase = ((p - x) / w).rem_euclid(2.0);
+        let t = if phase <= 1.0 { phase } else { 2.0 - phase };
+        mix_srgb(c.indeterminate_base, c.indeterminate_highlight, t)
+    };
+    let mut stops = vec![(0.0, at(0.0))];
+    // Every turning point of the pattern inside the bar.
+    let first = ((0.0 - x) / w).ceil() as i32;
+    let last = ((width - x) / w).floor() as i32;
+    for k in first..=last {
+        let p = x + k as f32 * w;
+        if p > 0.0 && p < width { stops.push((p / width, at(p))); }
+    }
+    stops.push((1.0, at(width)));
+    stops
+}
+
+/// `t` of the way from `a` to `b` in sRGB, as Compose interpolates a gradient (Rune's `Color::mix`
+/// works in linear light). The ends are exactly `a` and `b`.
+fn mix_srgb(a: rune::Color, b: rune::Color, t: f32) -> rune::Color {
+    if t <= 0.0 { return a }
+    if t >= 1.0 { return b }
+    let ch = |c: rune::Color| {
+        let h = c.hex();
+        let h = h.trim_start_matches('#');
+        let v = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap_or(255) as f32;
+        [v(0), v(2), v(4), if h.len() >= 8 { v(6) } else { 255.0 }]
+    };
+    let (x, y) = (ch(a), ch(b));
+    let m = |i: usize| (x[i] + (y[i] - x[i]) * t).round() as u8;
+    rune::color::hex(&format!("#{:02X}{:02X}{:02X}{:02X}", m(0), m(1), m(2), m(3))).unwrap_or(a)
+}
+
+/// A Jewel `IndeterminateHorizontalProgressBar` `width` points wide, `elapsed_ms` after it appeared.
+pub fn indeterminate_horizontal_progress_bar(t: &Theme, width: f32, elapsed_ms: f64) -> El {
+    let m = &t.horizontal_progress_bar.metrics;
+    let h = m.min_height;
+    let radius = m.corner_size.resolve(h, h);
+    let stops = indeterminate_stops(t, width, elapsed_ms);
+    row().w(width).h(h).radius(radius).clip_rounded(radius).fill(t.horizontal_progress_bar.colors.track)
+        .linear_gradient(std::f32::consts::FRAC_PI_2, stops)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bar_takes_the_themes_colours_and_a_4_point_pill() {
+        let (l, d) = (Theme::light(), Theme::dark());
+        let s = &l.horizontal_progress_bar;
+        assert_eq!((s.colors.track, s.colors.progress), (l.palette.gray(11), l.palette.blue(4)));
+        assert_eq!((d.horizontal_progress_bar.colors.track, d.horizontal_progress_bar.colors.progress), (d.palette.gray(4), d.palette.blue(7)));
+        assert_eq!(s.metrics.min_height, 4.0);
+    }
+
+    /// At the start the pattern begins with the base colour at the left edge and reaches the
+    /// highlight 140 points in; half a cycle later it has moved one highlight width to the right.
+    #[test]
+    fn the_indeterminate_highlight_moves_one_width_per_half_cycle() {
+        let t = Theme::light();
+        let c = &t.horizontal_progress_bar.colors;
+        let start = indeterminate_stops(&t, 280.0, 0.0);
+        assert_eq!(start[0], (0.0, c.indeterminate_base));
+        assert!(start.iter().any(|&(f, col)| (f - 0.5).abs() < 1e-6 && col == c.indeterminate_highlight), "{start:?}");
+        let half = indeterminate_stops(&t, 280.0, 400.0);
+        assert_eq!(half[0], (0.0, c.indeterminate_highlight), "{half:?}");
+        assert!(half.iter().any(|&(f, col)| (f - 0.5).abs() < 1e-6 && col == c.indeterminate_base), "{half:?}");
+        // A full cycle (800 ms) moves it two widths, back to the same colours.
+        assert_eq!(indeterminate_stops(&t, 280.0, 800.0), start);
+    }
+}

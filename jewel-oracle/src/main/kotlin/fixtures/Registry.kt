@@ -15,6 +15,7 @@ val FIXTURES: List<Fixture> = listOf(
     IconActionButtonsFixture,
     InfoTextsFixture,
     LinksFixture,
+    ProgressBarsFixture,
     RadiosFixture,
     SlimButtonsFixture,
     SlidersFixture,

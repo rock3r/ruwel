@@ -59,6 +59,7 @@ import org.jetbrains.jewel.ui.theme.defaultButtonStyle
 import org.jetbrains.jewel.ui.theme.iconButtonStyle
 import org.jetbrains.jewel.ui.theme.defaultSlimButtonStyle
 import org.jetbrains.jewel.ui.theme.dividerStyle
+import org.jetbrains.jewel.ui.theme.horizontalProgressBarStyle
 import org.jetbrains.jewel.ui.theme.groupHeaderStyle
 import org.jetbrains.jewel.ui.theme.linkStyle
 import org.jetbrains.jewel.ui.theme.outlinedButtonStyle
@@ -142,6 +143,7 @@ private fun ReadRoots(variant: StylingVariant, onRead: (Map<String, Any?>) -> Un
             "slider" to JewelTheme.sliderStyle,
             "link" to JewelTheme.linkStyle,
             "divider" to JewelTheme.dividerStyle,
+            "horizontalProgressBar" to JewelTheme.horizontalProgressBarStyle,
             "groupHeader" to JewelTheme.groupHeaderStyle,
             "badge" to JewelTheme.badgeStyle,
             "textField" to JewelTheme.textFieldStyle,

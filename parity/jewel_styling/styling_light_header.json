@@ -344,6 +344,16 @@
         "groupHeader.colors.dividerDisabled": "#EBECF0FF",
         "groupHeader.metrics.dividerThickness": 1.0,
         "groupHeader.metrics.indent": 8.0,
+        "horizontalProgressBar.colors.indeterminateBase": "#A0BDF8FF",
+        "horizontalProgressBar.colors.indeterminateHighlight": "#3574F0FF",
+        "horizontalProgressBar.colors.progress": "#3574F0FF",
+        "horizontalProgressBar.colors.track": "#DFE1E5FF",
+        "horizontalProgressBar.indeterminateCycleDuration": 800,
+        "horizontalProgressBar.metrics.cornerSize": {
+            "percent": 100.0
+        },
+        "horizontalProgressBar.metrics.indeterminateHighlightWidth": 140.0,
+        "horizontalProgressBar.metrics.minHeight": 4.0,
         "iconButton.colors.background": "unspecified",
         "iconButton.colors.backgroundDisabled": "unspecified",
         "iconButton.colors.backgroundFocused": "#EBECF0FF",

@@ -6,7 +6,7 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use super::{ButtonKind, badge, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
+use super::{ButtonKind, badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
             toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, toggleable_icon_button, checkbox, external_link, interactive, link,
             memo_pure, radio, text_field, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
 use super::icons::AllIconsKeys;
@@ -47,6 +47,8 @@ struct App {
     volume: f32,
     zoom: f32,
     link_clicks: u32,
+    /// The frame clock in ms, from the poll hook: the Layout page's indeterminate progress bar moves on it.
+    clock_ms: f64,
     name: TextEdit,
     locked: TextEdit,
     /// The Icon animation page's deferred icon, made once so its work runs once.
@@ -55,7 +57,7 @@ struct App {
 
 impl Default for App {
     fn default() -> Self {
-        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0,
+        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, clock_ms: 0.0,
               name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), deferred: icons::slow_icon() }
     }
 }
@@ -188,6 +190,10 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
                 .child(badge(s, cx, t, "bdg_old", "Old", &t.badge.gray_secondary, true, None))
                 .child(badge(s, cx, t, "bdg_off", "Off", &t.badge.blue_secondary, false, Some(|_: &mut App| {}))))
             .child(caption(t, "Badges (Badge): New is clickable, Off is disabled".into()))
+            .child(horizontal_progress_bar(t, 0.3).w(240.0))
+            .child(caption(t, "A progress bar at 30 % (HorizontalProgressBar)".into()))
+            .child(indeterminate_horizontal_progress_bar(t, 240.0, s.clock_ms))
+            .child(caption(t, "An indeterminate progress bar (IndeterminateHorizontalProgressBar)".into()))
             .child(caption(t, "A horizontal divider (Divider)".into()))
             .child(divider(t, Orientation::Horizontal).w(240.0))
             .child(caption(t, "A divider with a start indent of 16 points".into()))
@@ -352,7 +358,19 @@ fn app_icons(waker: rune::Waker) -> Icons {
 
 /// The poll hook: animated and deferred icons move on the frame clock. A function of its own, so
 /// hot reload can patch it in place.
-fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool { s.icons.as_ref().is_some_and(|i| i.poll(clock, tx)) }
+fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
+    let icons = s.icons.as_ref().is_some_and(|i| i.poll(clock, tx));
+    // The Layout page's indeterminate progress bar moves on the frame clock, about 60 times a second.
+    if s.section == LAYOUT {
+        s.clock_ms = clock * 1000.0;
+        tx.wake_after(std::time::Duration::from_millis(16));
+        return true;
+    }
+    icons
+}
+
+/// The Layout page's section, the last one.
+const LAYOUT: usize = SECTIONS.len() - 1;
 
 pub fn run() {
     let spec = AppSpec::<App> {

@@ -87,6 +87,8 @@ pub struct Theme {
     pub link: LinkStyle,
     /// `JewelTheme.dividerStyle`.
     pub divider: DividerStyle,
+    /// `JewelTheme.horizontalProgressBarStyle`.
+    pub horizontal_progress_bar: HorizontalProgressBarStyle,
     /// `JewelTheme.groupHeaderStyle`.
     pub group_header: GroupHeaderStyle,
     /// `JewelTheme.badgeStyle`.
@@ -120,6 +122,7 @@ impl Tokens for Theme {
         self.slider.visit(&k("slider"), out);
         self.link.visit(&k("link"), out);
         self.divider.visit(&k("divider"), out);
+        self.horizontal_progress_bar.visit(&k("horizontal_progress_bar"), out);
         self.group_header.visit(&k("group_header"), out);
         self.badge.visit(&k("badge"), out);
         self.text_field.visit(&k("text_field"), out);
@@ -152,6 +155,7 @@ impl Theme {
             slider: SliderStyle::light(p),
             link: LinkStyle::light(p),
             divider: DividerStyle::light(p),
+            horizontal_progress_bar: HorizontalProgressBarStyle::light(p),
             group_header: GroupHeaderStyle::light(p),
             badge: BadgeStyles::light(p),
             text_field: TextFieldStyle::light(p),
@@ -191,6 +195,7 @@ impl Theme {
             slider: SliderStyle::dark(p),
             link: LinkStyle::dark(p),
             divider: DividerStyle::dark(p),
+            horizontal_progress_bar: HorizontalProgressBarStyle::dark(p),
             group_header: GroupHeaderStyle::dark(p),
             badge: BadgeStyles::dark(p),
             text_field: TextFieldStyle::dark(p),

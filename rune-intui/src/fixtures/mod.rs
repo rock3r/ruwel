@@ -75,6 +75,7 @@ registry! {
     icon_action_buttons,
     info_texts,
     links,
+    progress_bars,
     radios,
     slim_buttons,
     sliders,

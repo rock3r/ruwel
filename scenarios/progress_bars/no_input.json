@@ -1,0 +1,9 @@
+{
+  "name": "no_input",
+  "doc": "A progress bar takes no input: the pointer over it, a click on it and Tab change nothing, and nothing takes focus. Steps with `snap` are captured as images on both sides and compared.",
+  "steps": [
+    {"op": "move", "key": "pb_30", "snap": "real_pb_30_hover"},
+    {"op": "click", "key": "pb_100"},
+    {"op": "key", "name": "Tab"}
+  ]
+}

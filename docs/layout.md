@@ -172,3 +172,51 @@ The theme comparison checks `theme.badge` against Jewel's styling dump, which re
 `JewelTheme.badgeStyle`. A unit test in `rune-intui/src/ruwel/badge.rs` checks the default style.
 
 The showcase's Layout page has one badge in each style, a clickable one and a disabled one.
+
+## Horizontal progress bars
+
+A horizontal progress bar shows how far a task has gone. Ruwel has Jewel's two:
+
+| Ruwel | Jewel | What it is |
+| --- | --- | --- |
+| `horizontal_progress_bar` | `HorizontalProgressBar` | A bar filled up to `progress`, from 0 to 1. |
+| `indeterminate_horizontal_progress_bar` | `IndeterminateHorizontalProgressBar` | A bar with a moving highlight, for a task whose progress is unknown. |
+
+```rust
+horizontal_progress_bar(t, 0.3).w(240.0)
+indeterminate_horizontal_progress_bar(t, 240.0, elapsed_ms)
+```
+
+The caller gives a determinate bar its width, with `.w(...)` or by stretching it. The indeterminate
+bar takes its width, and the time in milliseconds since it appeared. Jewel's bar reads that time
+from an infinite animation. In Ruwel the app passes it in, for example from the frame clock of its
+`poll` hook. So a test can draw any moment of the animation.
+
+### What a progress bar draws
+
+A progress bar's style is `theme.horizontal_progress_bar`, which follows Jewel's
+`IntUiHorizontalProgressBarStyling`. The bar is 4 points tall and fully rounded. It draws the track
+colour, gray 11 in the light theme and gray 4 in the dark theme. A determinate bar then fills
+`progress` of its width from the start edge with the progress colour, blue 4 in light and blue 7 in
+dark, as a rounded rectangle with the same corners.
+
+An indeterminate bar draws a gradient over the track, from the base colour to the highlight colour
+across 140 points, mirrored to repeat. The pattern moves two highlight widths, 280 points, every
+800 milliseconds, then starts again. Jewel gives a progress bar no semantics, so accessibility
+tools do not see it, and neither do they see Ruwel's.
+
+![Progress bars in a light and a dark block: empty, at 30 % and full](img/progress-bars.png)
+
+### How progress bars are tested
+
+The `progress_bars` parity fixture shows determinate bars at 0, 30 % and 100 %, in a light block
+and a dark block. The parity run compares their bounds and pixels with Jewel's. Its scenario,
+`no_input`, moves the pointer over a bar, clicks one and presses Tab, and checks that nothing takes
+focus.
+
+The fixture does not show the indeterminate bar yet: its animation never stops, and the parity
+harness cannot yet capture both sides at the same moment. A scenario step that holds and advances
+the animation clock is tracked in #168. Until then, the tests in
+`rune-intui/src/ruwel/progress_bar.rs` check where the highlight is at a given time.
+
+The showcase's Layout page has a bar at 30 % and an indeterminate bar.

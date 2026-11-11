@@ -127,6 +127,14 @@ tokens! {
     pub struct DividerMetrics { thickness: f32, start_indent: f32 }
     /// Jewel's `DividerStyle`.
     pub struct DividerStyle { color: Color, metrics: DividerMetrics }
+    /// Jewel's `HorizontalProgressBarColors`.
+    pub struct HorizontalProgressBarColors { track: Color, progress: Color, indeterminate_base: Color, indeterminate_highlight: Color }
+    /// Jewel's `HorizontalProgressBarMetrics`.
+    pub struct HorizontalProgressBarMetrics { corner_size: CornerSize, min_height: f32, indeterminate_highlight_width: f32 }
+    /// Jewel's `HorizontalProgressBarStyle`. The cycle duration is in milliseconds.
+    pub struct HorizontalProgressBarStyle {
+        colors: HorizontalProgressBarColors, metrics: HorizontalProgressBarMetrics, indeterminate_cycle_duration: i32,
+    }
     /// Jewel's `GroupHeaderColors`.
     pub struct GroupHeaderColors { divider: Color, divider_disabled: Color }
     /// Jewel's `GroupHeaderMetrics`.
@@ -488,6 +496,28 @@ impl BadgeStyles {
             purple_secondary: BadgeStyle::new(secondary(p.purple(5)), p.purple(12), disabled),
             gray_secondary: BadgeStyle::new(with_alpha(p.gray(10), 0x33), p.gray(10), disabled),
         }
+    }
+}
+
+impl HorizontalProgressBarStyle {
+    fn new(colors: HorizontalProgressBarColors) -> HorizontalProgressBarStyle {
+        HorizontalProgressBarStyle {
+            colors,
+            metrics: HorizontalProgressBarMetrics { corner_size: CornerSize::Percent(100.0), min_height: 4.0, indeterminate_highlight_width: 140.0 },
+            indeterminate_cycle_duration: 800,
+        }
+    }
+    /// `HorizontalProgressBarStyle.light()`.
+    pub fn light(p: &Palette) -> HorizontalProgressBarStyle {
+        HorizontalProgressBarStyle::new(HorizontalProgressBarColors {
+            track: p.gray(11), progress: p.blue(4), indeterminate_base: p.blue(9), indeterminate_highlight: p.blue(4),
+        })
+    }
+    /// `HorizontalProgressBarStyle.dark()`.
+    pub fn dark(p: &Palette) -> HorizontalProgressBarStyle {
+        HorizontalProgressBarStyle::new(HorizontalProgressBarColors {
+            track: p.gray(4), progress: p.blue(7), indeterminate_base: p.blue(9), indeterminate_highlight: p.blue(5),
+        })
     }
 }
 
