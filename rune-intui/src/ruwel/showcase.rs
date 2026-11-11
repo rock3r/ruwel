@@ -392,11 +392,12 @@ fn tab_strips(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
     let bar = t.scrollbar.tab_strip_style(ScrollbarPlatform::host(), VisibilityKind::AlwaysVisible, TrackClickBehavior::JumpToSpot);
     let tabs: Vec<TabItem> = s.open_tabs.iter().map(|&i| {
         let (key, close_key, label) = SHOWCASE_TABS[i];
-        TabItem { key, close_key, label, closable: true }
+        TabItem { key, close_key, label, icon: None, closable: true }
     }).collect();
-    let files = [TabItem { key: "sc_file_1", close_key: "sc_file_1_x", label: "main.rs", closable: true },
-                 TabItem { key: "sc_file_2", close_key: "sc_file_2_x", label: "theme.rs", closable: true },
-                 TabItem { key: "sc_file_3", close_key: "sc_file_3_x", label: "README.md", closable: false }];
+    use super::icons::AllIconsKeys::FileTypes;
+    let files = [TabItem { key: "sc_file_1", close_key: "sc_file_1_x", label: "main.rs", icon: Some(FileTypes::Any_type), closable: true },
+                 TabItem { key: "sc_file_2", close_key: "sc_file_2_x", label: "theme.json", icon: Some(FileTypes::Json), closable: true },
+                 TabItem { key: "sc_file_3", close_key: "sc_file_3_x", label: "README.txt", icon: Some(FileTypes::Text), closable: false }];
     let close = |s: &mut App, i: usize| {
         if i >= s.open_tabs.len() { return }
         s.open_tabs.remove(i);

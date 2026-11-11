@@ -3,7 +3,7 @@
   "doc": "A click selects Tab 2, and a click on its close icon asks to close it. Tab then focuses the default strip: Right selects Tab 3, End the last tab, which scrolls the strip to show it, Home the first, which scrolls back, and Left wraps to the last again. A second Tab focuses the editor strip, where Right selects File 2. Each runner records an observation after every step.",
   "steps": [
     {"op": "click", "key": "default_tab_2", "snap": "tab_2_selected"},
-    {"op": "click", "at": [142, 32]},
+    {"op": "click", "at": [162, 32]},
     {"op": "move", "at": [430, 230]},
     {"op": "key", "name": "Tab"},
     {"op": "key", "name": "Right"},

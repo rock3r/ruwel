@@ -8,8 +8,11 @@
 //!   background for its state, draws its label in the content colour, and draws a rounded underline
 //!   `underline_thickness` thick along its bottom in the underline colour (the selected tab's only,
 //!   in every Int UI style).
-//! - The label's opacity follows `theme.tab.editor.content_alpha` in every style, as Jewel's
-//!   `tabContentAlpha` reads `JewelTheme.editorTabStyle`.
+//! - A tab with an icon draws it before its label, `tab_content_spacing` apart and centred
+//!   across, as Jewel's `SimpleTabContent` does. The icon is drawn at its own size, 16 points for
+//!   the IntelliJ Platform icons.
+//! - The content's opacity (the icon's and the label's) follows `theme.tab.editor.content_alpha` in
+//!   every style, as Jewel's `tabContentAlpha` reads `JewelTheme.editorTabStyle`.
 //! - A closable tab ends with the close icon, `close_content_gap` after its content. A default tab
 //!   always shows it; an editor tab only while hovered or selected, and keeps its room otherwise. The
 //!   icon takes its hovered and pressed variants under the pointer, and a click on it closes the tab.
@@ -20,9 +23,9 @@
 //!   scrolls just far enough to show it, as Jewel's `LaunchedEffect` on its coordinates does. Jewel
 //!   animates that scroll; Ruwel jumps.
 //!
-//! Not yet: a middle click that closes a tab, and tab icons.
+//! Not yet: a middle click that closes a tab.
 use super::checkbox::{pick, stateful_suffix};
-use super::icons::IconHints;
+use super::icons::{IconHints, IconKey};
 use super::scrollable_container::{HasScrolls, ScrollKeys, horizontal_scroll_with_top_bar};
 use super::theme::{ScrollbarStyle, TabStyle};
 use super::{HasIx, Icons, Theme};
@@ -32,9 +35,12 @@ use rune::{Cx, El, Key, col, el, row, text};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TabKind { Default, Editor }
 
-/// One tab: its key, the key of its close icon, its label, and whether it can be closed.
+/// One tab: its key, the key of its close icon, its label, its icon if it has one, and whether it
+/// can be closed.
 #[derive(Clone, Copy, Debug)]
-pub struct TabItem { pub key: &'static str, pub close_key: &'static str, pub label: &'static str, pub closable: bool }
+pub struct TabItem {
+    pub key: &'static str, pub close_key: &'static str, pub label: &'static str, pub icon: Option<IconKey>, pub closable: bool,
+}
 
 /// The keys of a tab strip's parts: the strip (which takes focus), the area that scrolls, its
 /// content row, and its scrollbar's track. Only `strip` shows in the accessibility tree, besides the
@@ -144,9 +150,16 @@ fn tab_el<S: HasIx + HasScrolls>(s: &S, t: &Theme, icons: &Icons, scale: f32, ki
     let content_color = c.content_for(st).unwrap_or(t.content_color);
     let alpha = t.tab.editor.content_alpha.content_for(st);
     let label = text(tab.label).font(t.body()).rounded_lines().color(content_color.alpha(content_color.a * alpha));
+    // Jewel's `SimpleTabContent`: the icon, then the label, in a row that takes the content alpha.
+    // The two don't overlap, so the icon's own opacity draws what the row's would.
+    let content = match tab.icon {
+        Some(key) => row().gap(m.tab_content_spacing).center_y()
+            .child(icons.icon_key(key, t.is_dark, 16.0, scale).opacity(alpha)).child(label),
+        None => label,
+    };
     let mut r = row().key(tab.key).role("tab").label(tab.label).h(m.tab_height)
         .pl(m.tab_padding.start).pr(m.tab_padding.end).gap(m.close_content_gap).center_y()
-        .child(label);
+        .child(content);
     if let Some(bg) = c.background_for(st) { r = r.fill(bg); }
     if let Some(line) = c.underline_for(st) {
         let h = m.underline_thickness;
@@ -189,7 +202,7 @@ mod tests {
     impl HasScrolls for St { fn scrolls(&self) -> &Scrolls { &self.scrolls } }
 
     const KEYS: TabStripKeys = TabStripKeys { strip: "t", area: "t_area", content: "t_row", scrollbar: "t_bar" };
-    macro_rules! tab { ($k:literal) => { TabItem { key: $k, close_key: concat!($k, "_close"), label: $k, closable: true } }; }
+    macro_rules! tab { ($k:literal) => { TabItem { key: $k, close_key: concat!($k, "_close"), label: $k, icon: None, closable: true } }; }
     const TABS: [TabItem; 6] = [tab!("Tab 1"), tab!("Tab 2"), tab!("Tab 3"), tab!("Tab 4"), tab!("Tab 5"), tab!("Tab 6")];
 
     fn view(s: &St, cx: &mut Cx<St>) -> El {
@@ -200,8 +213,9 @@ mod tests {
         col().child(tab_strip(s, cx, &t, &s.icons, scale, KEYS, TabKind::Default, &t.tab.default, &bar, &s.tabs, s.selected, actions).w(300.0))
     }
 
-    fn strip(selected: usize) -> Runtime<St> {
-        let st = St { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), scrolls: Scrolls::default(), tabs: TABS.to_vec(), selected };
+    fn strip(selected: usize) -> Runtime<St> { strip_of(TABS.to_vec(), selected) }
+    fn strip_of(tabs: Vec<TabItem>, selected: usize) -> Runtime<St> {
+        let st = St { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), scrolls: Scrolls::default(), tabs, selected };
         let mut rt = crate::ruwel::fonts::runtime(st, view, (400.0, 100.0), Env::new(false, 2.0));
         settle(&mut rt);
         rt
@@ -213,6 +227,24 @@ mod tests {
         let rect = |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect).expect(key);
         let (area, tab) = (rect(KEYS.area), rect(rt.state.tabs[rt.state.selected].key));
         [tab[0] - area[0], tab[0] + tab[2] - area[0] - area[2]]
+    }
+
+    #[test]
+    fn an_icon_comes_before_the_label_with_the_content_spacing() {
+        use crate::ruwel::icons::AllIconsKeys;
+        let plain = TabItem { key: "plain", close_key: "plain_close", label: "Same", icon: None, closable: false };
+        let iconed = TabItem { key: "iconed", icon: Some(AllIconsKeys::General::Settings), close_key: "iconed_close", ..plain };
+        let rt = strip_of(vec![plain, iconed], 0);
+        let rect = |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect).expect(key);
+        let m = &Theme::light().tab.default.metrics;
+        // A 16-point icon and the spacing after it.
+        assert_eq!(rect("iconed")[2] - rect("plain")[2], 16.0 + m.tab_content_spacing);
+        // The label moves right by as much, the icon taking its place after the padding.
+        let label_x = |tab: &str| rt.elements().into_iter()
+            .find(|e| e.text.as_deref() == Some("Same") && e.rect[0] >= rect(tab)[0] && e.rect[0] < rect(tab)[0] + rect(tab)[2])
+            .map(|e| e.rect[0] - rect(tab)[0]).expect("label");
+        assert_eq!(label_x("plain"), m.tab_padding.start);
+        assert_eq!(label_x("iconed"), m.tab_padding.start + 16.0 + m.tab_content_spacing);
     }
 
     #[test]

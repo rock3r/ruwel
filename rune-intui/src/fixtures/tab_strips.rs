@@ -1,12 +1,13 @@
 //! Tab strips: Ruwel's tab strips in a light block and a dark block, each with a default tab strip
 //! 300 points wide with six closable tabs, which overflow it, and an editor tab strip with three
-//! tabs, the last not closable. The same layout and keys as the Jewel oracle's
+//! tabs, the last not closable. Tab 2, File 1 and File 2 have icons. The same layout and keys as the Jewel oracle's
 //! `TabStripsFixture.kt`, with macOS's always visible tab strip scrollbar whatever the host.
 //! Scenarios: `scenarios/tab_strips/`.
 
 use super::Spec;
 use rune::{Cx, El, col};
 use ruwel::theme::{ScrollbarPlatform, TrackClickBehavior, VisibilityKind};
+use ruwel::icons::AllIconsKeys;
 use ruwel::{HasIx, HasScrolls, Icons, Ix, Scrolls, TabActions, TabItem, TabKind, TabStripKeys, Theme, tab_strip};
 use serde_json::{Map, Value};
 use std::sync::Arc;
@@ -41,15 +42,21 @@ macro_rules! strip_keys {
 const KEYS: [TabStripKeys; 4] = [strip_keys!("default"), strip_keys!("editor"), strip_keys!("dark_default"), strip_keys!("dark_editor")];
 
 macro_rules! tab {
-    ($key:literal, $label:literal, $closable:expr) => { TabItem { key: $key, close_key: concat!($key, "_close"), label: $label, closable: $closable } };
+    ($key:literal, $label:literal, $closable:expr) => { tab!($key, $label, $closable, None) };
+    ($key:literal, $label:literal, $closable:expr, $icon:expr) => {
+        TabItem { key: $key, close_key: concat!($key, "_close"), label: $label, icon: $icon, closable: $closable }
+    };
 }
+const SETTINGS: Option<ruwel::icons::IconKey> = Some(AllIconsKeys::General::Settings);
+const TEXT: Option<ruwel::icons::IconKey> = Some(AllIconsKeys::FileTypes::Text);
+const JSON: Option<ruwel::icons::IconKey> = Some(AllIconsKeys::FileTypes::Json);
 const TABS: [&[TabItem]; 4] = [
-    &[tab!("default_tab_1", "Tab 1", true), tab!("default_tab_2", "Tab 2", true), tab!("default_tab_3", "Tab 3", true),
+    &[tab!("default_tab_1", "Tab 1", true), tab!("default_tab_2", "Tab 2", true, SETTINGS), tab!("default_tab_3", "Tab 3", true),
       tab!("default_tab_4", "Tab 4", true), tab!("default_tab_5", "Tab 5", true), tab!("default_tab_6", "Tab 6", true)],
-    &[tab!("editor_tab_1", "File 1", true), tab!("editor_tab_2", "File 2", true), tab!("editor_tab_3", "File 3", false)],
-    &[tab!("dark_default_tab_1", "Tab 1", true), tab!("dark_default_tab_2", "Tab 2", true), tab!("dark_default_tab_3", "Tab 3", true),
+    &[tab!("editor_tab_1", "File 1", true, TEXT), tab!("editor_tab_2", "File 2", true, JSON), tab!("editor_tab_3", "File 3", false)],
+    &[tab!("dark_default_tab_1", "Tab 1", true), tab!("dark_default_tab_2", "Tab 2", true, SETTINGS), tab!("dark_default_tab_3", "Tab 3", true),
       tab!("dark_default_tab_4", "Tab 4", true), tab!("dark_default_tab_5", "Tab 5", true), tab!("dark_default_tab_6", "Tab 6", true)],
-    &[tab!("dark_editor_tab_1", "File 1", true), tab!("dark_editor_tab_2", "File 2", true), tab!("dark_editor_tab_3", "File 3", false)],
+    &[tab!("dark_editor_tab_1", "File 1", true, TEXT), tab!("dark_editor_tab_2", "File 2", true, JSON), tab!("dark_editor_tab_3", "File 3", false)],
 ];
 
 /// Each strip's actions: select and close tab `i` of strip `N`.
@@ -92,3 +99,27 @@ impl Spec for State {
 }
 
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::{runtime, settle};
+
+    /// The scenario's second step clicks Tab 2's close icon by its place, as Jewel's close icon takes
+    /// no key. The place must stay on the icon when the tabs before it change width (an icon in a
+    /// tab moves it 20 points), or the step clicks the tab and no longer checks that a tab closes.
+    #[test]
+    fn the_scenarios_close_click_lands_on_tab_2s_close_icon() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../scenarios/tab_strips/select_and_keys.json");
+        let scenario: Value = serde_json::from_str(&std::fs::read_to_string(path).expect("scenario")).expect("json");
+        let at = scenario["steps"][1]["at"].as_array().expect("the second step clicks a place");
+        let (x, y) = (at[0].as_f64().unwrap() as f32, at[1].as_f64().unwrap() as f32);
+        let mut rt = runtime::<State>();
+        settle(&mut rt);
+        let close = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("default_tab_2_close")).expect("close icon").rect;
+        assert!(x >= close[0] && x <= close[0] + close[2] && y >= close[1] && y <= close[1] + close[3],
+            "[{x}, {y}] is not on Tab 2's close icon at {close:?}");
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
+        assert_eq!(rt.state.closed[0], 1, "the click asks Tab 2 to close");
+    }
+}

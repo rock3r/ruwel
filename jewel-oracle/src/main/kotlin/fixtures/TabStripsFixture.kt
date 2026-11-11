@@ -1,6 +1,6 @@
 // Tab strips: Jewel's TabStrip (Int UI standalone), a light block and a dark block. Each has a
 // default tab strip 300 dp wide with six closable tabs, which overflow it, and an editor tab strip
-// with three tabs, the last not closable. Rune side: rune-intui/src/fixtures/tab_strips.rs.
+// with three tabs, the last not closable. Tab 2, File 1 and File 2 have icons. Rune side: rune-intui/src/fixtures/tab_strips.rs.
 // Scenarios: scenarios/tab_strips/.
 //
 // The scrollbar style is macOS's always visible one, set explicitly, so the system's "Show scroll
@@ -32,6 +32,8 @@ import org.jetbrains.jewel.ui.component.styling.ScrollbarStyle
 import org.jetbrains.jewel.ui.component.styling.ScrollbarVisibility.AlwaysVisible
 import org.jetbrains.jewel.ui.component.styling.TabStyle
 import org.jetbrains.jewel.ui.component.styling.TrackClickBehavior
+import org.jetbrains.jewel.ui.icon.IconKey
+import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.theme.defaultTabStyle
 import org.jetbrains.jewel.ui.theme.editorTabStyle
 
@@ -65,12 +67,12 @@ object TabStripsFixture : Fixture {
     }
 
     @Composable
-    private fun Strip(index: Int, tag: String, labels: List<String>, editor: Boolean, style: TabStyle) {
+    private fun Strip(index: Int, tag: String, labels: List<String>, icons: Map<Int, IconKey>, editor: Boolean, style: TabStyle) {
         var sel by selected[index]
         val tabs = labels.mapIndexed { i, label ->
             val closable = !(editor && i == labels.lastIndex)
             val content: @Composable org.jetbrains.jewel.ui.component.TabContentScope.(org.jetbrains.jewel.ui.component.TabState) -> Unit =
-                { state -> SimpleTabContent(label, state) }
+                { state -> SimpleTabContent(label, state, iconKey = icons[i]) }
             if (editor) {
                 TabData.Editor(selected = sel == i, content = content, closable = closable, onClose = { closed[index]++ }, onClick = { sel = i })
             } else {
@@ -86,8 +88,8 @@ object TabStripsFixture : Fixture {
             Modifier.fillMaxWidth().height(120.dp).background(JewelTheme.globalColors.panelBackground).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Strip(first, "${prefix}default_strip", (1..6).map { "Tab $it" }, editor = false, JewelTheme.defaultTabStyle)
-            Strip(first + 1, "${prefix}editor_strip", (1..3).map { "File $it" }, editor = true, JewelTheme.editorTabStyle)
+            Strip(first, "${prefix}default_strip", (1..6).map { "Tab $it" }, mapOf(1 to AllIconsKeys.General.Settings), editor = false, JewelTheme.defaultTabStyle)
+            Strip(first + 1, "${prefix}editor_strip", (1..3).map { "File $it" }, mapOf(0 to AllIconsKeys.FileTypes.Text, 1 to AllIconsKeys.FileTypes.Json), editor = true, JewelTheme.editorTabStyle)
         }
     }
 

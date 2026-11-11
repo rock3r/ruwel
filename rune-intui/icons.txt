@@ -25,3 +25,6 @@ expui/status/error.svg
 expui/general/close.svg
 expui/general/closeSmall.svg
 expui/general/closeSmallHovered.svg
+expui/fileTypes/anyType.svg
+expui/fileTypes/text.svg
+expui/fileTypes/json.svg
