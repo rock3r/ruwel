@@ -23,3 +23,5 @@ expui/status/success.svg
 expui/status/warning.svg
 expui/status/error.svg
 expui/general/close.svg
+expui/general/closeSmall.svg
+expui/general/closeSmallHovered.svg

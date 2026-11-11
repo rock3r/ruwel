@@ -478,3 +478,75 @@ piece of the scrollbar style for both platforms. Unit tests in
 of a when-scrolling thumb in the dark theme, the thumb drag past an end, and the track press.
 
 The showcase's Scrolling page has the three kinds of container, with the host's scrollbars.
+
+## Tab strips
+
+A tab strip is a row of tabs, one of them selected, that scrolls sideways when the tabs do not fit.
+Ruwel's `tab_strip` is Jewel's `TabStrip`:
+
+```rust
+tab_strip(s, cx, t, icons, scale, TabStripKeys { strip: "tabs", area: "tabs_area", content: "tabs_row", scrollbar: "tabs_bar" },
+    TabKind::Default, &t.tab.default, &bar, &tabs, s.selected,
+    TabActions { on_select: |s, i| s.selected = i, on_close: |s, i| s.close(i) })
+    .w(400.0)
+```
+
+Each `TabItem` has a key, the key of its close icon, a label, and whether it can be closed. The app
+keeps the selected index and the list of tabs, as a Jewel app keeps its `TabData`, and the strip
+calls `on_select` and `on_close` with a tab's index. `TabKind::Default` and `TabKind::Editor` are
+Jewel's two kinds of tab, and `theme.tab.default` and `theme.tab.editor` their styles. The scrollbar
+style comes from `ScrollbarStyles::tab_strip_style`, the thin scrollbar Jewel draws over the tabs.
+
+### What a tab strip draws
+
+Each tab is 40 points tall with 8 points of padding at its sides, and holds its label and, when it
+can be closed, the close icon 8 points after the label. The selected tab draws a rounded underline
+3 points thick along its bottom, in blue. A default tab fills with a light gray in the light theme,
+and darkens while the pointer is over it or presses it; an editor tab has no fill. A default tab
+that can be closed always shows its close icon. An editor tab shows it only while the pointer is over
+the tab or while the tab is selected, and keeps the room for it otherwise. The close icon takes its
+hovered look under the pointer.
+
+As in Jewel, the label takes the editor style's opacity in both kinds of tab: 90 percent at rest,
+and opaque while the tab is hovered, pressed or selected. Jewel reads the editor style there whatever
+the strip's own style is, and Ruwel does the same.
+
+When the tabs are wider than the strip, the strip scrolls sideways under a scrollbar 5 points thick
+over its top, as Jewel lays it out.
+
+![Tab strips in a light and a dark block: a default strip whose six tabs overflow it, and an editor strip](img/tab-strips.png)
+
+### How a tab strip is used
+
+A click on a tab selects it, and a click on its close icon asks to close it. A press on a tab leaves
+focus where it was, as in Jewel. Tab focuses the strip itself, without an outline. While the strip
+has focus, Left and Right select the tab before or after the selected one, wrapping around at either
+end, when the key goes down. Home and End select the first or the last tab when the key comes up,
+as Jewel's do. Whenever the selected tab changes or moves along the strip, the strip scrolls just
+far enough to show it, to the tab's start when the tab lies before the view and to its end when it
+lies after. This includes a change the app makes on its own and a tab selected from the start. Once the tab shows,
+the strip stays where the user scrolls it.
+
+Jewel animates that scroll and Ruwel jumps straight there, so a capture taken during Jewel's
+animation can differ for a moment.
+
+### Not yet
+
+Two parts of Jewel's tabs are still missing. In Jewel, a click with the middle mouse button closes a
+tab, and a tab can show an icon before its label. Ruwel's tabs do neither yet.
+
+### How tab strips are tested
+
+The `tab_strips` parity fixture has, in a light block and a dark block, a default tab strip 300
+points wide whose six tabs overflow it, and an editor tab strip with three tabs, the last of which
+cannot be closed. Jewel's tabs take no modifier, so the fixture gives them derived keys. The parity
+run compares the trees, the pixels and the behaviour with Jewel's. Its scenario, `select_and_keys`,
+clicks a tab and its close icon, then selects tabs from the keyboard, including End, which scrolls
+the strip to its last tab, and Home, which scrolls it back. After every step it compares each strip's
+selected tab, how many tabs asked to close, and the focus.
+
+The theme comparison checks `theme.tab` and the tab strip's scrollbar pieces against Jewel's styling
+dump. Unit tests in `rune-intui/src/ruwel/theme/tabs.rs` check the colours of each state and the
+editor opacity.
+
+The showcase's Scrolling page has a default tab strip whose tabs close and an editor tab strip.

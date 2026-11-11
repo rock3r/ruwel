@@ -81,6 +81,7 @@ registry! {
     radios,
     scroll_containers,
     slim_buttons,
+    tab_strips,
     sliders,
     split_layouts,
     title_bar,

@@ -55,7 +55,7 @@ impl Axis {
 #[track_caller]
 pub fn vertically_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
                                                  style: &ScrollbarStyle, content: El) -> El {
-    container(s, cx, t, scale, keys, style, content, Axis::Vertical)
+    container(s, cx, t, scale, keys, style, content, Axis::Vertical, false)
 }
 
 /// Jewel's `HorizontallyScrollableContainer` with a `ScrollState`: `content` scrolls sideways, with
@@ -63,13 +63,21 @@ pub fn vertically_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>,
 #[track_caller]
 pub fn horizontally_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
                                                    style: &ScrollbarStyle, content: El) -> El {
-    container(s, cx, t, scale, keys, style, content, Axis::Horizontal)
+    container(s, cx, t, scale, keys, style, content, Axis::Horizontal, false)
+}
+
+/// A row that scrolls sideways with Jewel's `HorizontalScrollbar` over its top, as Jewel's
+/// `TabStrip` lays one out: the scrollbar never takes room from the content.
+#[track_caller]
+pub(crate) fn horizontal_scroll_with_top_bar<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
+                                                         style: &ScrollbarStyle, content: El) -> El {
+    container(s, cx, t, scale, keys, style, content, Axis::Horizontal, true)
 }
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, keys: ScrollKeys, style: &ScrollbarStyle,
-                       content: El, axis: Axis) -> El {
+                       content: El, axis: Axis, bar_at_start: bool) -> El {
     let i = axis.i();
     // Along the axis the viewport is as long as the container: the scrollbar takes room across.
     let viewport_size = cx.layout_size(keys.container);
@@ -82,7 +90,7 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
     };
     let hovered = s.ix().state(keys.scrollbar, true).hovered;
     let bar = Bar::new(style, hovered);
-    let reserves = can_scroll && style.platform == super::theme::ScrollbarPlatform::MacOs && style.visibility.is_always_visible();
+    let reserves = !bar_at_start && can_scroll && style.platform == super::theme::ScrollbarPlatform::MacOs && style.visibility.is_always_visible();
 
     // The thumb's span along a track `len` long, scrolled to `offset` of `max` over a viewport
     // `viewport` long.
@@ -185,9 +193,11 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
     if reserves {
         outer.child(viewport).child(match axis { Axis::Vertical => track.h_full(), Axis::Horizontal => track.w_full() })
     } else {
-        let track = match axis {
-            Axis::Vertical => track.pin(None, Some(0.0), Some(0.0), Some(0.0)),
-            Axis::Horizontal => track.pin(Some(0.0), None, Some(0.0), Some(0.0)),
+        let track = match (axis, bar_at_start) {
+            (Axis::Vertical, false) => track.pin(None, Some(0.0), Some(0.0), Some(0.0)),
+            (Axis::Horizontal, false) => track.pin(Some(0.0), None, Some(0.0), Some(0.0)),
+            (Axis::Vertical, true) => track.pin(Some(0.0), Some(0.0), None, Some(0.0)),
+            (Axis::Horizontal, true) => track.pin(Some(0.0), Some(0.0), Some(0.0), None),
         };
         outer.child(viewport).child(track)
     }
@@ -349,10 +359,12 @@ impl Bar {
 }
 
 /// What a container keeps between views: the last offset Rune reported, the thumb's offset from
-/// the start of the track, and a thumb drag's travel past either end (Jewel's
-/// `unscrolledDragDistance`), in pixels.
+/// the start of the track, a thumb drag's travel past either end (Jewel's
+/// `unscrolledDragDistance`), in pixels, and for a tab strip the tab it last scrolled into view, with where that tab was in its row.
 #[derive(Clone)]
-struct Kept { pos: Rc<Cell<Option<ScrollPos>>>, offset: Live<[f32; 2]>, unscrolled: Rc<Cell<f64>> }
+struct Kept { pos: Rc<Cell<Option<ScrollPos>>>, offset: Live<[f32; 2]>, unscrolled: Rc<Cell<f64>>, revealed: Rc<Cell<Option<Revealed>>> }
+/// A tab strip's last revealed tab: its key, and its start and width in the strip's row then.
+type Revealed = (&'static str, (f32, f32));
 
 /// What an app's scrollable containers keep between views, by container key. Rune reports scroll
 /// offsets to a callback that may not change the app's state, so this holds them on the side; put
@@ -361,12 +373,18 @@ struct Kept { pos: Rc<Cell<Option<ScrollPos>>>, offset: Live<[f32; 2]>, unscroll
 pub struct Scrolls(RefCell<HashMap<&'static str, Kept>>);
 impl Scrolls {
     fn kept(&self, key: &'static str) -> Kept {
-        self.0.borrow_mut().entry(key).or_insert_with(|| Kept { pos: Default::default(), offset: Live::new([0.0; 2]), unscrolled: Default::default() }).clone()
+        self.0.borrow_mut().entry(key).or_insert_with(|| Kept { pos: Default::default(), offset: Live::new([0.0; 2]), unscrolled: Default::default(), revealed: Default::default() }).clone()
     }
     /// The scroll offset in points of the container keyed `container`, along its axis, as Rune
     /// last reported it: 0 before it scrolls.
     pub fn offset(&self, container: &'static str) -> f32 {
         self.kept(container).pos.get().map(|at| at.offset[0].max(at.offset[1])).unwrap_or(0.0)
+    }
+    /// The tab the tab strip scrolling in `container` last scrolled into view, by key, with its
+    /// start and width in the strip's row then.
+    pub(crate) fn revealed(&self, container: &'static str) -> Option<Revealed> { self.kept(container).revealed.get() }
+    pub(crate) fn set_revealed(&self, container: &'static str, tab: &'static str, span: (f32, f32)) {
+        self.kept(container).revealed.set(Some((tab, span)))
     }
 }
 

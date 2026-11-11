@@ -22,6 +22,7 @@ pub mod components;
 pub mod global;
 pub mod palette;
 pub mod scrollbar;
+pub mod tabs;
 #[cfg(test)]
 mod state_table;
 pub mod tokens;
@@ -30,6 +31,7 @@ pub mod window;
 pub use components::*;
 pub use global::*;
 pub use palette::Palette;
+pub use tabs::{TabStyle, TabStyles};
 pub use scrollbar::{ScrollbarPlatform, ScrollbarStyle, ScrollbarStyles, TrackClickBehavior, Visibility, VisibilityKind};
 pub use tokens::{CornerSize, FontStyle, IconKey, MinSize, Offset, Padding, RoundedShape, Size, StrokeAlignment, Tokens, UnderlineBehavior};
 pub use window::*;
@@ -101,6 +103,8 @@ pub struct Theme {
     pub badge: BadgeStyles,
     /// The pieces of `JewelTheme.scrollbarStyle` for every platform (see [`scrollbar`]).
     pub scrollbar: ScrollbarStyles,
+    /// `JewelTheme.defaultTabStyle` and `JewelTheme.editorTabStyle`, without their scrollbar style.
+    pub tab: TabStyles,
     pub text_field: TextFieldStyle,
     pub decorated_window: DecoratedWindowStyle,
     pub title_bar: TitleBarStyle,
@@ -136,6 +140,7 @@ impl Tokens for Theme {
         self.group_header.visit(&k("group_header"), out);
         self.badge.visit(&k("badge"), out);
         self.scrollbar.visit(&k("scrollbar"), out);
+        self.tab.visit(&k("tab"), out);
         self.text_field.visit(&k("text_field"), out);
         self.decorated_window.visit(&k("decorated_window"), out);
         self.title_bar.visit(&k("title_bar"), out);
@@ -172,6 +177,7 @@ impl Theme {
             group_header: GroupHeaderStyle::light(p),
             badge: BadgeStyles::light(p),
             scrollbar: ScrollbarStyles::light(p),
+            tab: TabStyles::light(p),
             text_field: TextFieldStyle::light(p),
             decorated_window: DecoratedWindowStyle::light(),
             title_bar: TitleBarStyle::light(p),
@@ -215,6 +221,7 @@ impl Theme {
             group_header: GroupHeaderStyle::dark(p),
             badge: BadgeStyles::dark(p),
             scrollbar: ScrollbarStyles::dark(p),
+            tab: TabStyles::dark(p),
             text_field: TextFieldStyle::dark(p),
             decorated_window: DecoratedWindowStyle::dark(),
             title_bar: TitleBarStyle::dark(p),

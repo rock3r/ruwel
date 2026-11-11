@@ -49,10 +49,19 @@ tokens! {
     /// `WhenScrolling.macOs()` and `WhenScrolling.windowsAndLinux()`.
     pub struct WhenScrollingStyles { mac_os: WhenScrolling, windows_and_linux: WhenScrolling }
 
+    /// The tab strip's scrollbar pieces (`IntUiTabStripScrollbarStyling.kt`): its own metrics for
+    /// both platforms, and the thin `AlwaysVisible.tabStrip()` and `WhenScrolling.tabStrip()`
+    /// that macOS uses. Windows and Linux use the ordinary visibilities.
+    pub struct TabStripScrollbars {
+        mac_os: ScrollbarMetrics, windows_and_linux: ScrollbarMetrics,
+        always_visible: AlwaysVisible, when_scrolling: WhenScrolling,
+    }
+
     /// Every Int UI scrollbar style piece, for both platforms.
     pub struct ScrollbarStyles {
         mac_os: ScrollbarLook, windows_and_linux: ScrollbarLook,
         always_visible: AlwaysVisibleStyles, when_scrolling: WhenScrollingStyles,
+        tab_strip: TabStripScrollbars,
     }
 }
 
@@ -135,6 +144,23 @@ impl ScrollbarStyles {
         ScrollbarStyle { platform, colors: look.colors.clone(), metrics: look.metrics.clone(), track_click_behavior, visibility }
     }
 
+    /// `ScrollbarStyle.tabStripMacOsLight(…)` and its dark and Windows and Linux siblings: the
+    /// platform's colours with the tab strip's metrics, and on macOS its thin visibility.
+    pub fn tab_strip_style(&self, platform: ScrollbarPlatform, visibility: VisibilityKind, track_click_behavior: TrackClickBehavior) -> ScrollbarStyle {
+        let mut s = self.style(platform, visibility, track_click_behavior);
+        match platform {
+            ScrollbarPlatform::MacOs => {
+                s.metrics = self.tab_strip.mac_os.clone();
+                s.visibility = match visibility {
+                    VisibilityKind::AlwaysVisible => Visibility::AlwaysVisible(self.tab_strip.always_visible.clone()),
+                    VisibilityKind::WhenScrolling => Visibility::WhenScrolling(self.tab_strip.when_scrolling.clone()),
+                };
+            }
+            ScrollbarPlatform::WindowsAndLinux => s.metrics = self.tab_strip.windows_and_linux.clone(),
+        }
+        s
+    }
+
     pub fn light(_p: &Palette) -> ScrollbarStyles {
         ScrollbarStyles::new(
             ScrollbarColors::mac_os(rgba(0x00000000), rgba(0x80000000), rgba(0x33000000), rgba(0x00000000), rgba(0x80000000), rgba(0x33000000)),
@@ -173,6 +199,26 @@ impl ScrollbarStyles {
                     track_padding: all(0.0), track_padding_expanded: all(0.0), track_padding_with_border: all(0.0),
                     thumb_color_animation_duration: 330, track_color_animation_duration: 330,
                     expand_animation_duration: 0, linger_duration: 200,
+                },
+            },
+            tab_strip: TabStripScrollbars {
+                // `ScrollbarMetrics.tabStripMacOs()` and `tabStripWindowsAndLinux()`.
+                mac_os: ScrollbarMetrics { thumb_corner_size: CornerSize::Percent(100.0), min_thumb_length: 20.0 },
+                windows_and_linux: ScrollbarMetrics { thumb_corner_size: CornerSize::Percent(0.0), min_thumb_length: 20.0 },
+                // `AlwaysVisible.tabStrip()`.
+                always_visible: AlwaysVisible {
+                    track_thickness: 5.0, track_thickness_expanded: 5.0,
+                    track_padding: all(1.0), track_padding_expanded: all(0.0), track_padding_with_border: all(1.0),
+                    thumb_color_animation_duration: 125, track_color_animation_duration: 125,
+                    expand_animation_duration: 125, linger_duration: 700,
+                    scrollbar_background_color_light: None, scrollbar_background_color_dark: None,
+                },
+                // `WhenScrolling.tabStrip()`.
+                when_scrolling: WhenScrolling {
+                    track_thickness: 5.0, track_thickness_expanded: 5.0,
+                    track_padding: all(1.0), track_padding_expanded: all(1.0), track_padding_with_border: all(1.0),
+                    thumb_color_animation_duration: 125, track_color_animation_duration: 125,
+                    expand_animation_duration: 125, linger_duration: 700,
                 },
             },
         }

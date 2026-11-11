@@ -45,6 +45,11 @@ import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.intui.standalone.Inter
 import org.jetbrains.jewel.intui.standalone.JetBrainsMono
 import org.jetbrains.jewel.intui.standalone.styling.macOs
+import org.jetbrains.jewel.intui.standalone.styling.tabStrip
+import org.jetbrains.jewel.intui.standalone.styling.tabStripMacOs
+import org.jetbrains.jewel.intui.standalone.styling.tabStripWindowsAndLinux
+import org.jetbrains.jewel.ui.theme.defaultTabStyle
+import org.jetbrains.jewel.ui.theme.editorTabStyle
 import org.jetbrains.jewel.intui.standalone.styling.macOsDark
 import org.jetbrains.jewel.intui.standalone.styling.macOsLight
 import org.jetbrains.jewel.intui.standalone.styling.windowsAndLinux
@@ -171,6 +176,19 @@ private fun ReadRoots(variant: StylingVariant, onRead: (Map<String, Any?>) -> Un
             "scrollbar.alwaysVisible.windowsAndLinux" to AlwaysVisible.windowsAndLinux(),
             "scrollbar.whenScrolling.macOs" to WhenScrolling.macOs(),
             "scrollbar.whenScrolling.windowsAndLinux" to WhenScrolling.windowsAndLinux(),
+            "scrollbar.tabStrip.macOs" to ScrollbarMetrics.tabStripMacOs(),
+            "scrollbar.tabStrip.windowsAndLinux" to ScrollbarMetrics.tabStripWindowsAndLinux(),
+            "scrollbar.tabStrip.alwaysVisible" to AlwaysVisible.tabStrip(),
+            "scrollbar.tabStrip.whenScrolling" to WhenScrolling.tabStrip(),
+            // A tab style's scrollbar style follows the host, so the dump leaves it out.
+            "tab.default.colors" to JewelTheme.defaultTabStyle.colors,
+            "tab.default.metrics" to JewelTheme.defaultTabStyle.metrics,
+            "tab.default.icons" to JewelTheme.defaultTabStyle.icons,
+            "tab.default.contentAlpha" to JewelTheme.defaultTabStyle.contentAlpha,
+            "tab.editor.colors" to JewelTheme.editorTabStyle.colors,
+            "tab.editor.metrics" to JewelTheme.editorTabStyle.metrics,
+            "tab.editor.icons" to JewelTheme.editorTabStyle.icons,
+            "tab.editor.contentAlpha" to JewelTheme.editorTabStyle.contentAlpha,
             "textField" to JewelTheme.textFieldStyle,
             "decoratedWindow" to LocalDecoratedWindowStyle.current,
             "titleBar" to LocalTitleBarStyle.current,

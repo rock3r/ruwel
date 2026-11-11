@@ -17,7 +17,7 @@ fn label_el(t: &Theme, label: &'static str, color: Color) -> El {
 
 /// The state suffix Jewel's `Stateful` painter hint adds to an icon's file name: `Disabled` when
 /// disabled, otherwise `Focused`, `Pressed` or `Hovered`, in that order, or nothing at rest.
-fn stateful_suffix(s: ComponentState) -> &'static str {
+pub(crate) fn stateful_suffix(s: ComponentState) -> &'static str {
     if !s.enabled { "Disabled" }
     else if s.focused { "Focused" }
     else if s.pressed { "Pressed" }
@@ -40,7 +40,7 @@ fn candidates(base: &str, suffixes: &[&str]) -> Vec<String> {
 
 /// The first candidate that exists, read through the theme's path overrides (as Jewel's
 /// `PathOverride` hint does) or as it is.
-fn pick(icons: &Icons, hints: &IconHints, base: &str, suffixes: &[&str], size: f32, scale: f32) -> String {
+pub(crate) fn pick(icons: &Icons, hints: &IconHints, base: &str, suffixes: &[&str], size: f32, scale: f32) -> String {
     let all = candidates(base, suffixes);
     let exists = |p: &str| icons.resolve(hints.path(p), hints.is_dark(), size, scale, false).is_some()
         || icons.resolve(p, hints.is_dark(), size, scale, false).is_some();

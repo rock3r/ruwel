@@ -19,6 +19,7 @@ pub mod scrollable_container;
 pub mod segmented_control;
 pub mod slider;
 pub mod split_layout;
+pub mod tab_strip;
 pub mod showcase;
 pub mod text_field;
 pub mod title_bar;
@@ -42,6 +43,7 @@ pub use scrollable_container::{HasScrolls, ScrollKeys, Scrolls, horizontally_scr
 pub use segmented_control::segmented_control;
 pub use slider::slider;
 pub use split_layout::{Panes, SplitKeys, horizontal_split_layout, vertical_split_layout};
+pub use tab_strip::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip};
 pub use memo::{memo_pure, view_pass};
 pub use text_field::text_field;
 pub use title_bar::{TitleBarScope, title_bar};

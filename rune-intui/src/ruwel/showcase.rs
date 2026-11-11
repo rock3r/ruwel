@@ -6,7 +6,7 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use super::{HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container, Panes, SplitKeys, horizontal_split_layout, ButtonKind, BannerIcon, BannerKind, BannerLink, badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, default_banner, inline_banner, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
+use super::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip, HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container, Panes, SplitKeys, horizontal_split_layout, ButtonKind, BannerIcon, BannerKind, BannerLink, badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, default_banner, inline_banner, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
             toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, toggleable_icon_button, checkbox, external_link, interactive, link,
             memo_pure, radio, text_field, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
 use super::icons::AllIconsKeys;
@@ -57,12 +57,15 @@ struct App {
     split: f32,
     /// The Scrolling page's scrollable containers.
     scrolls: Scrolls,
+    /// The Scrolling page's tab strips: the selected tab of each, and the tabs still open in the first.
+    tab: [usize; 2],
+    open_tabs: Vec<usize>,
 }
 
 impl Default for App {
     fn default() -> Self {
         App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, clock_ms: 0.0,
-              name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default() }
+              name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect() }
     }
 }
 
@@ -372,6 +375,47 @@ fn scrolling_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> El 
         .child(framed(horizontally_scrollable_container(s, cx, t, scale, ScrollKeys { container: "sc_across", content: "sc_across_content", scrollbar: "sc_across_bar" },
             &style(VisibilityKind::AlwaysVisible), columns).w(344.0).h(64.0)))
         .child(caption(t, "A container that scrolls sideways".into()))
+        .child(tab_strips(s, cx, t, scale))
+}
+
+/// The labels and keys of the showcase's tabs: eight that close, and three editor tabs.
+const SHOWCASE_TABS: [(&str, &str, &str); 8] = [
+    ("sc_tab_1", "sc_tab_1_x", "Overview"), ("sc_tab_2", "sc_tab_2_x", "Changes"), ("sc_tab_3", "sc_tab_3_x", "Files"),
+    ("sc_tab_4", "sc_tab_4_x", "Checks"), ("sc_tab_5", "sc_tab_5_x", "Reviews"), ("sc_tab_6", "sc_tab_6_x", "History"),
+    ("sc_tab_7", "sc_tab_7_x", "Settings"), ("sc_tab_8", "sc_tab_8_x", "Help"),
+];
+
+/// A default tab strip whose tabs close, and an editor tab strip.
+fn tab_strips(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
+    use super::theme::{ScrollbarPlatform, TrackClickBehavior, VisibilityKind};
+    let Some(icons) = s.icons.as_ref() else { return el() };
+    let bar = t.scrollbar.tab_strip_style(ScrollbarPlatform::host(), VisibilityKind::AlwaysVisible, TrackClickBehavior::JumpToSpot);
+    let tabs: Vec<TabItem> = s.open_tabs.iter().map(|&i| {
+        let (key, close_key, label) = SHOWCASE_TABS[i];
+        TabItem { key, close_key, label, closable: true }
+    }).collect();
+    let files = [TabItem { key: "sc_file_1", close_key: "sc_file_1_x", label: "main.rs", closable: true },
+                 TabItem { key: "sc_file_2", close_key: "sc_file_2_x", label: "theme.rs", closable: true },
+                 TabItem { key: "sc_file_3", close_key: "sc_file_3_x", label: "README.md", closable: false }];
+    let close = |s: &mut App, i: usize| {
+        if i >= s.open_tabs.len() { return }
+        s.open_tabs.remove(i);
+        s.tab[0] = selected_after_close(s.tab[0], i, s.open_tabs.len());
+    };
+    col().gap(8.0)
+        .child(tab_strip(s, cx, t, icons, scale, TabStripKeys { strip: "sc_tabs", area: "sc_tabs_area", content: "sc_tabs_row", scrollbar: "sc_tabs_bar" },
+            TabKind::Default, &t.tab.default, &bar, &tabs, s.tab[0], TabActions { on_select: |s, i| s.tab[0] = i, on_close: close }).w(344.0))
+        .child(caption(t, "A tab strip (TabStrip): click a tab, or Tab to it and use the arrows; × closes".into()))
+        .child(tab_strip(s, cx, t, icons, scale, TabStripKeys { strip: "sc_files", area: "sc_files_area", content: "sc_files_row", scrollbar: "sc_files_bar" },
+            TabKind::Editor, &t.tab.editor, &bar, &files, s.tab[1], TabActions { on_select: |s, i| s.tab[1] = i, on_close: |_, _| {} }).w(344.0))
+        .child(caption(t, "Editor tabs show × when hovered or selected".into()))
+}
+
+/// The selected tab's index once tab `closed` is gone, `left` tabs remaining: the same tab when
+/// another closes, and the tab that takes its place (or the one before, at the end) when it does.
+fn selected_after_close(selected: usize, closed: usize, left: usize) -> usize {
+    let at = if closed < selected { selected - 1 } else { selected };
+    at.min(left.saturating_sub(1))
 }
 
 /// The scenes for `--scene`, the headless snapshots.
@@ -506,6 +550,16 @@ mod tests {
         assert_eq!(fills(&rt), active, "the same button fills in an inactive window");
         assert_eq!(rt.state.ix.focused, Some("ok"), "OK keeps focus");
         assert!(rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|t| t.starts_with("Window inactive"))));
+    }
+
+    #[test]
+    fn closing_a_tab_keeps_the_selected_tab() {
+        // Five tabs left after the close, the third (index 2) selected before it.
+        assert_eq!(selected_after_close(2, 0, 5), 1, "an earlier tab closes: the same tab stays selected");
+        assert_eq!(selected_after_close(2, 4, 5), 2, "a later tab closes: nothing moves");
+        assert_eq!(selected_after_close(2, 2, 5), 2, "the selected tab closes: the next one takes its place");
+        assert_eq!(selected_after_close(5, 5, 5), 4, "the last tab closes while selected: the one before it");
+        assert_eq!(selected_after_close(0, 0, 0), 0, "the last tab left closes");
     }
 
     fn settle(rt: &mut Runtime<App>) { for _ in 0..10 { rt.frame(1.0 / 60.0); } }
