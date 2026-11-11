@@ -350,6 +350,49 @@ private suspend fun captureExact(window: androidx.compose.ui.awt.ComposeWindow, 
         c.image
     }
 
+/** How often, and for how long at most, [captureSettled] captures while it waits for the window to stop changing. */
+private const val SETTLE_INTERVAL_MS = 100L
+private const val SETTLE_TIMEOUT_MS = 3000L
+
+/**
+ * Captures the window once it has stopped changing: two captures [SETTLE_INTERVAL_MS] apart must
+ * match pixel for pixel. Jewel animates some changes after the step's fixed wait, for example the
+ * tab strip's scrollbar, which fades out 700 ms after a scroll. A golden taken during such an
+ * animation differs from run to run. If the window keeps changing for [SETTLE_TIMEOUT_MS], this
+ * returns the last capture, and the golden stability check in capture_goldens.sh reports it.
+ */
+private suspend fun captureSettled(window: androidx.compose.ui.awt.ComposeWindow, w: Int, h: Int, icc: ByteArray, what: String): java.awt.image.BufferedImage {
+    val (img, settled) = settle({ captureExact(window, w, h, icc, what) })
+    if (!settled) println("$what: the window was still changing after $SETTLE_TIMEOUT_MS ms")
+    return img
+}
+
+/**
+ * The wait of [captureSettled], without the screen: calls [capture] every [interval] ms until two
+ * captures in a row match, for at most [timeout] ms. Returns the last capture and whether it settled.
+ */
+internal suspend fun settle(
+    capture: suspend () -> java.awt.image.BufferedImage,
+    interval: Long = SETTLE_INTERVAL_MS,
+    timeout: Long = SETTLE_TIMEOUT_MS,
+    wait: suspend (Long) -> Unit = { delay(it) },
+    now: () -> Long = System::currentTimeMillis,
+): Pair<java.awt.image.BufferedImage, Boolean> {
+    var last = capture()
+    val start = now()
+    while (now() - start < timeout) {
+        wait(interval)
+        val next = capture()
+        if (samePixels(last, next)) return next to true
+        last = next
+    }
+    return last to false
+}
+
+internal fun samePixels(a: java.awt.image.BufferedImage, b: java.awt.image.BufferedImage): Boolean =
+    a.width == b.width && a.height == b.height &&
+        a.getRGB(0, 0, a.width, a.height, null, 0, a.width).contentEquals(b.getRGB(0, 0, b.width, b.height, null, 0, b.width))
+
 /**
  * The capture check: draws [ScreenCapture.CHECK_COLOURS] as 16 pt squares in a window on the real
  * GPU path, captures it as the goldens are captured, and exits with "bad capture" unless every
@@ -567,7 +610,7 @@ fun main(args: Array<String>) {
                                         kotlin.system.exitProcess(2)
                                     }
                                 }
-                                val shot = captureExact(window, w, h, icc, "bad golden $snap")
+                                val shot = captureSettled(window, w, h, icc, "bad golden $snap")
                                 // Another app can take the front while the capture runs. The
                                 // capture then may show the other activation, so it is taken again.
                                 if (focusDriver == null) { requireNoFocus(snap); img = shot; break }

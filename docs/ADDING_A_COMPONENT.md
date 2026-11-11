@@ -56,6 +56,16 @@ val FIXTURES: List<Fixture> = listOf(
 )
 ```
 
+### Waiting for animations to end
+
+The on-screen oracle captures a step only when the window has stopped changing. After each step it
+waits 500 ms. Then it captures the window every 100 ms until two captures in a row are identical,
+for up to 3 seconds. Some Jewel animations run longer than 500 ms. For example, the tab strip's
+scrollbar fades out 700 ms after a scroll. Without this wait, a golden could catch such an
+animation at a different point in each run. If the window still changes after 3 seconds, the
+oracle keeps the last capture. The comparison of the two golden runs then reports the frame as
+`UNSTABLE`.
+
 ### The state check
 
 The on-screen oracle checks that Jewel really reached the state that a step intends before it
