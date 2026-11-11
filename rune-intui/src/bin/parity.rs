@@ -1117,7 +1117,7 @@ mod fixture_list_tests {
 mod presence_tests {
     use super::*;
 
-    fn n(key: &str) -> Node { Node { key: key.into(), role: String::new(), name: String::new(), disabled: false, b: [0.0, 0.0, 10.0, 10.0] } }
+    fn n(key: &str) -> Node { Node { key: key.into(), role: String::new(), name: String::new(), disabled: false, b: [0.0, 0.0, 10.0, 10.0], keyed_inside: vec![] } }
     fn checks(jn: &[Node], rn: &[Node], entries: Value) -> Vec<Value> {
         let a = allowed::parse(&json!({"version": 1, "entries": entries}).to_string()).unwrap();
         let mut ledger = Ledger::new(&a.entries);
