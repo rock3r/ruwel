@@ -266,6 +266,63 @@ fn fixture_list(root: &Path) -> (Vec<(String, Value)>, Vec<Value>) {
     (list, issues)
 }
 
+/// Allowed differences name a control by its key alone, so keys must be unique across fixtures:
+/// every key of Jewel's tree, and every key that only Rune's has, which a presence entry can cover
+/// (#179). `seen` holds the keys of the fixtures checked before.
+fn key_checks(fx: &str, jn: &[Node], rn: &[Node], seen: &mut Vec<String>) -> Vec<Value> {
+    let mut issues = vec![];
+    for j in jn {
+        if seen.contains(&j.key) { issues.push(json!({"fixture": fx, "key": j.key, "ok": false, "issues": ["key used by another fixture"]})); }
+        seen.push(j.key.clone());
+    }
+    for r in rn.iter().filter(|r| !jn.iter().any(|j| j.key == r.key)) {
+        if seen.contains(&r.key) { issues.push(json!({"fixture": fx, "key": r.key, "ok": false, "issues": ["key used by another node"]})); }
+        seen.push(r.key.clone());
+    }
+    issues
+}
+
+/// The tree check of one fixture: every keyed node of Jewel's tree against Rune's node with the
+/// same key, field by field, and every keyed node that only one side has. A node that only one side
+/// has is judged as its `presence` (#179), so an allowed difference can cover it by its exact key.
+fn tree_checks(fx: &str, jn: &[Node], rn: &[Node], ledger: &mut Ledger) -> Vec<Value> {
+    let mut tree = vec![];
+    // Only one side has the node: "present" on that side, "absent" on the other.
+    let presence = |ledger: &mut Ledger, key: &str, in_rune: bool, issue: &str| {
+        let (jewel, rune) = if in_rune { ("absent", "present") } else { ("present", "absent") };
+        let verdict = ledger.judge(&Target::tree(key, "presence"), &Measure::Exact { jewel: json!(jewel), rune: json!(rune) });
+        let issues: Vec<&str> = if verdict.ok { vec![] } else { vec![issue] };
+        json!({"fixture": fx, "key": key, "ok": verdict.ok, "issues": issues, "allowed": verdict.allowed_by.into_iter().collect::<Vec<_>>()})
+    };
+    for j in jn {
+        let Some(r) = rn.iter().find(|r| r.key == j.key) else {
+            tree.push(presence(ledger, &j.key, false, "missing in Rune"));
+            continue;
+        };
+        let mut allowed_by = vec![];
+        let fields = [
+            ("role", Measure::Exact { jewel: json!(jewel_role_for(&j.role, &r.role)), rune: json!(r.role) }),
+            ("name", Measure::Exact { jewel: json!(j.name), rune: json!(r.name) }),
+            ("disabled", Measure::Exact { jewel: json!(j.disabled), rune: json!(r.disabled) }),
+            ("bounds", Measure::Bounds { jewel: j.b, rune: r.b, tolerance: BOUNDS_TOL_PT }),
+        ];
+        let mut issues = vec![];
+        for (field, m) in fields {
+            let verdict = ledger.judge(&Target::tree(&j.key, field), &m);
+            allowed_by.extend(verdict.allowed_by);
+            if !verdict.ok {
+                issues.push(match m { Measure::Exact { jewel, rune } => format!("{field} {rune} != {jewel}"),
+                    _ => format!("{field} {:?} != {:?}", r.b, j.b) });
+            }
+        }
+        tree.push(json!({"fixture": fx, "key": j.key, "ok": issues.is_empty(), "issues": issues, "allowed": allowed_by}));
+    }
+    for r in rn.iter().filter(|r| !jn.iter().any(|j| j.key == r.key)) {
+        tree.push(presence(ledger, &r.key, true, "extra in Rune, absent from the Jewel oracle"));
+    }
+    tree
+}
+
 /// Judges one control's pixels in one scene (Jewel golden `a`, Rune render `b`) and returns its
 /// report entry. Image controls use the image rule; others the chrome and text rules. Writes the
 /// control's box into the `heat` diff image.
@@ -392,43 +449,8 @@ fn main() {
     jewel_nodes(&jt, &mut jn);
     rune_nodes(&rt["accessibility"], &mut rn, &mut labels, &mut images);
 
-    // Allowed differences name a control by its key alone, so keys must be unique across fixtures.
-    for j in &jn {
-        if seen_keys.contains(&j.key) { tree.push(json!({"fixture": fx, "key": j.key, "ok": false, "issues": ["key used by another fixture"]})); }
-        seen_keys.push(j.key.clone());
-    }
-    for j in &jn {
-        let r = rn.iter().find(|r| r.key == j.key);
-        let mut allowed_by = vec![];
-        let issues: Vec<String> = match r {
-            None => vec!["missing in Rune".into()],
-            Some(r) => {
-                let fields = [
-                    ("role", Measure::Exact { jewel: json!(jewel_role_for(&j.role, &r.role)), rune: json!(r.role) }),
-                    ("name", Measure::Exact { jewel: json!(j.name), rune: json!(r.name) }),
-                    ("disabled", Measure::Exact { jewel: json!(j.disabled), rune: json!(r.disabled) }),
-                    ("bounds", Measure::Bounds { jewel: j.b, rune: r.b, tolerance: BOUNDS_TOL_PT }),
-                ];
-                let mut v = vec![];
-                for (field, m) in fields {
-                    let verdict = ledger.judge(&Target::tree(&j.key, field), &m);
-                    allowed_by.extend(verdict.allowed_by);
-                    if !verdict.ok {
-                        v.push(match m { Measure::Exact { jewel, rune } => format!("{field} {rune} != {jewel}"),
-                            _ => format!("{field} {:?} != {:?}", r.b, j.b) });
-                    }
-                }
-                v
-            }
-        };
-        tree.push(json!({"fixture": fx, "key": j.key, "ok": issues.is_empty(), "issues": issues, "allowed": allowed_by}));
-    }
-
-    for r in &rn {
-        if !jn.iter().any(|j| j.key == r.key) {
-            tree.push(json!({"fixture": fx, "key": r.key, "ok": false, "issues": ["extra in Rune, absent from the Jewel oracle"]}));
-        }
-    }
+    tree.extend(key_checks(fx, &jn, &rn, &mut seen_keys));
+    tree.extend(tree_checks(fx, &jn, &rn, &mut ledger));
     if jn.is_empty() { tree.push(json!({"fixture": fx, "key": "<oracle>", "ok": false, "issues": ["oracle has no keyed nodes"]})); }
 
     // Forced-state scenes (resolver checks) plus every `snap` step of the shared scenarios
@@ -1087,5 +1109,76 @@ mod fixture_list_tests {
         assert!(list.is_empty());
         assert_eq!(issues.len(), 1);
         assert_eq!(issues[0]["ok"], json!(false));
+    }
+}
+
+/// A keyed node that only one tree has (#179).
+#[cfg(test)]
+mod presence_tests {
+    use super::*;
+
+    fn n(key: &str) -> Node { Node { key: key.into(), role: String::new(), name: String::new(), disabled: false, b: [0.0, 0.0, 10.0, 10.0] } }
+    fn checks(jn: &[Node], rn: &[Node], entries: Value) -> Vec<Value> {
+        let a = allowed::parse(&json!({"version": 1, "entries": entries}).to_string()).unwrap();
+        let mut ledger = Ledger::new(&a.entries);
+        tree_checks("f", jn, rn, &mut ledger)
+    }
+    fn entry(key: &str, rune: &str) -> Value {
+        json!([{"id": "p", "check": "tree", "target": {"component": key, "field": "presence"}, "allow": {"rune": rune},
+            "reason": "On purpose.", "owner": "#14"}])
+    }
+    fn verdict<'a>(v: &'a [Value], key: &str) -> &'a Value { v.iter().find(|c| c["key"] == key).unwrap() }
+
+    #[test]
+    fn a_presence_entry_covers_a_node_only_rune_has() {
+        let v = checks(&[n("a")], &[n("a"), n("handle")], entry("handle", "present"));
+        assert_eq!(verdict(&v, "handle")["ok"], json!(true));
+        assert_eq!(verdict(&v, "handle")["allowed"], json!(["p"]));
+    }
+
+    #[test]
+    fn a_node_only_rune_has_fails_without_an_entry_or_with_another_key() {
+        for entries in [json!([]), entry("other", "present")] {
+            let v = checks(&[n("a")], &[n("a"), n("handle")], entries);
+            assert_eq!(verdict(&v, "handle")["ok"], json!(false));
+            assert_eq!(verdict(&v, "handle")["issues"], json!(["extra in Rune, absent from the Jewel oracle"]));
+        }
+    }
+
+    #[test]
+    fn a_presence_entry_covers_a_node_only_jewel_has() {
+        let v = checks(&[n("a"), n("box")], &[n("a")], entry("box", "absent"));
+        assert_eq!(verdict(&v, "box")["ok"], json!(true));
+    }
+
+    #[test]
+    fn a_node_only_jewel_has_fails_without_an_entry() {
+        let v = checks(&[n("a"), n("box")], &[n("a")], json!([]));
+        assert_eq!(verdict(&v, "box")["ok"], json!(false));
+        assert_eq!(verdict(&v, "box")["issues"], json!(["missing in Rune"]));
+        // An entry that says the wrong side has it does not cover it.
+        assert_eq!(verdict(&checks(&[n("a"), n("box")], &[n("a")], entry("box", "present")), "box")["ok"], json!(false));
+    }
+
+    /// A presence entry names a node by its key alone, so a key only Rune has must be unique too.
+    #[test]
+    fn a_key_only_rune_has_is_used_once_across_fixtures() {
+        let mut seen = vec![];
+        let once = key_checks("f", &[n("a")], &[n("a"), n("handle")], &mut seen);
+        assert_eq!(once, Vec::<Value>::new());
+        let twice = key_checks("f", &[], &[n("box"), n("box")], &mut seen);
+        assert_eq!(twice.len(), 1);
+        assert_eq!(twice[0]["key"], json!("box"));
+        let again = key_checks("g", &[n("b")], &[n("b"), n("handle")], &mut seen);
+        assert_eq!(again, vec![json!({"fixture": "g", "key": "handle", "ok": false, "issues": ["key used by another node"]})]);
+        // A Jewel key another fixture used still fails as before.
+        assert_eq!(key_checks("h", &[n("a")], &[n("a")], &mut seen)[0]["issues"], json!(["key used by another fixture"]));
+    }
+
+    #[test]
+    fn presence_is_present_or_absent() {
+        let bad = json!({"version": 1, "entries": [{"id": "p", "check": "tree", "target": {"component": "h", "field": "presence"},
+            "allow": {"rune": "yes"}, "reason": "r", "owner": "#14"}]});
+        assert!(allowed::parse(&bad.to_string()).is_err());
     }
 }

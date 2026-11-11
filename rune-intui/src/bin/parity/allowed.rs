@@ -158,7 +158,7 @@ fn parse_target(check: Check, t: &Value, ctx: &str) -> Result<Target, String> {
     Ok(match check {
         Check::Tree => {
             only_keys(o, &["component", "field"], ctx)?;
-            one_of(&["role", "name", "disabled", "bounds"])?;
+            one_of(&["role", "name", "disabled", "bounds", "presence"])?;
             Target::tree(&string(o, "component", ctx)?, &field)
         }
         Check::Behaviour => {
@@ -198,6 +198,9 @@ fn parse_allow(target: &Target, a: &Value, ctx: &str) -> Result<Allow, String> {
         _ => {
             if target.field == "bounds" && !v.as_array().is_some_and(|a| a.len() == 4 && a.iter().all(Value::is_number)) {
                 return Err(format!("{ctx}: \"rune\" bounds must be [x, y, width, height]"));
+            }
+            if target.check == Check::Tree && target.field == "presence" && v != "present" && v != "absent" {
+                return Err(format!("{ctx}: \"rune\" presence must be \"present\" or \"absent\""));
             }
             Allow::Rune(v.clone())
         }

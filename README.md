@@ -170,7 +170,7 @@ run if an entry is stale (it matched no check, or the check now passes without i
 
 | `check` | `target` keys | `field` | `allow` |
 | --- | --- | --- | --- |
-| `tree` | `component`, `field` | `role`, `name`, `disabled`, `bounds` | `{"rune": value}`; for `bounds` also `{"tolerance_pt": n}` |
+| `tree` | `component`, `field` | `role`, `name`, `disabled`, `bounds`, `presence` | `{"rune": value}`; for `bounds` also `{"tolerance_pt": n}`; for `presence`, `"present"` when only Rune's tree has the node and `"absent"` when only Jewel's has it |
 | `behaviour` | `scenario`, `step` (1-based), `field` | an observed field | `{"rune": value}` |
 | `pixels` | `component`, `scene`, `field` | `chrome_ratio`, `text_mean_delta`, `text_ink_delta`, `image_mean_delta`, `glyph_mean_delta` | `{"max": n}` |
 | `tokens` | `component` (the theme: `light`, `dark` or `light_header`), `field` | a key of Jewel's styling dump | `{"rune": value}`, written as the dump writes it (see [docs/THEME.md](docs/THEME.md)) |
