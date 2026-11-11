@@ -545,7 +545,11 @@ fn main() {
     let tokens = token_checks(&root, &repo, &themes, &mut ledger);
     let entries = ledger.report();
     let shims = allowed::check_shims(&allowances.shims, &shim_sources(&repo));
-    let report = json!({"tree": tree, "visual": visual, "behaviour": behaviour, "tokens": tokens,
+    // Where each fixture's on-screen goldens came from: the golden cache or a capture in this run,
+    // with the cache key (tools/golden_cache.py writes it into the on-screen record). Null when no
+    // record says, as after a --headless run.
+    let goldens = provenance("jewel_screen/provenance.json")["goldens"].clone();
+    let report = json!({"goldens": goldens, "tree": tree, "visual": visual, "behaviour": behaviour, "tokens": tokens,
         "allowed_differences": entries, "shims": shims,
         "provenance": {"jewel": provenance("jewel/provenance.json"), "jewel_styling": provenance("jewel/styling.provenance.json"),
             "jewel_screen": provenance("jewel_screen/provenance.json"), "rune": provenance("rune/provenance.json")},
@@ -562,8 +566,22 @@ fn main() {
         println!("  {} shim {} in {}: {} ({}): {}", if s["ok"] == true { "ok  " } else { "FAIL" }, s["constant"].as_str().unwrap(), s["file"].as_str().unwrap(),
             s["reason"].as_str().unwrap_or("-"), s["owner"].as_str().unwrap_or("-"), s["status"].as_str().unwrap());
     }
+    for line in golden_lines(&report["goldens"]) { println!("{line}"); }
     println!("FAILED CHECKS: {fails}");
     if fails > 0 { std::process::exit(1); }
+}
+
+/// One log line per fixture: where its on-screen goldens came from, and the cache key.
+fn golden_lines(goldens: &Value) -> Vec<String> {
+    let Some(m) = goldens.as_object() else { return vec!["GOLDENS: no record of where the goldens came from".into()] };
+    m.iter().map(|(fx, g)| {
+        let key = g["key"].as_str().unwrap_or("-");
+        match g["source"].as_str() {
+            Some("cache") => format!("GOLDENS {fx}: from the cache (key {key}, captured {})", g["captured"].as_str().unwrap_or("-")),
+            Some("capture") => format!("GOLDENS {fx}: captured in this run (key {key})"),
+            _ => format!("GOLDENS {fx}: unknown source (key {key})"),
+        }
+    }).collect()
 }
 
 /// Token checks for every theme: the committed dump copy against the fresh dump from
@@ -1118,6 +1136,16 @@ mod fixture_list_tests {
         assert_eq!(pixel_rule("image"), PixelRule::Image);
         assert_eq!(pixel_rule("button"), PixelRule::ChromeAndText);
         assert_eq!(pixel_rule(""), PixelRule::ChromeAndText);
+    }
+
+    #[test]
+    fn the_log_says_where_each_fixtures_goldens_came_from() {
+        let g = json!({"buttons": {"source": "cache", "key": "k1", "captured": "2026-11-11T01:00:00Z"},
+            "links": {"source": "capture", "key": "k2", "stored": true}});
+        assert_eq!(golden_lines(&g), [
+            "GOLDENS buttons: from the cache (key k1, captured 2026-11-11T01:00:00Z)",
+            "GOLDENS links: captured in this run (key k2)"]);
+        assert_eq!(golden_lines(&Value::Null), ["GOLDENS: no record of where the goldens came from"]);
     }
 
     #[test]

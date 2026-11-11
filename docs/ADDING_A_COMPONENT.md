@@ -279,7 +279,9 @@ cd ../jewel-oracle && ./gradlew -q run --args="$PWD/../out/jewel $PWD/../scenari
 The last argument of the Gradle `run` is optional: without it the oracle runs every fixture.
 `./run_parity.sh` (macOS with a display) runs everything except the focus tests, on-screen goldens
 included, and takes no OS focus. `./run_parity.sh --focus-tests` adds the focus tests; see "The OS
-focus" above, and ask the person at the desktop first.
+focus" above, and ask the person at the desktop first. The on-screen goldens come from a cache,
+so the run captures only the new fixture and the fixtures whose oracle files changed (see "The
+golden cache" in `README.md`).
 
 The comparator (`rune-intui/src/bin/parity.rs`) compares every fixture for which the oracle wrote a
 `fixture.json`. A fixture that only one side produced fails.

@@ -19,6 +19,9 @@
 //   the activation again. The oracle asks macOS to activate it, so it takes the front back even when
 //   a person switched to another app meanwhile (issue #88).
 // Usage: onScreenOracle <out> <scenarios> <jewel out>. Writes <out>/<fixture>/<snap>.png.
+// The system property `oracle.only` (`-PoracleOnly=a,b`, from `run_parity.sh --only`) limits the run
+// to those fixtures. The provenance record then lists only them, so nothing takes the capture for a
+// full one.
 package ring
 
 import androidx.compose.foundation.background
@@ -423,6 +426,20 @@ private fun CaptureCheck(mode: FocusMode, guard: NoFocusGuard, done: () -> Unit)
 }
 
 /**
+ * The fixtures a run captures: every fixture in the registry, or the ones that [only] names, a
+ * comma-separated list (`oracle.only`). An unknown name fails the run before any window opens.
+ */
+internal fun selectFixtures(only: String?, all: List<Fixture> = FIXTURES): List<Fixture> {
+    val names = only.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    if (names.isEmpty()) return all
+    val unknown = names.filter { n -> all.none { it.name == n } }
+    require(unknown.isEmpty()) {
+        "oracle.only names unknown fixtures: ${unknown.joinToString(", ")}. The fixtures are: ${all.joinToString(", ") { it.name }}"
+    }
+    return all.filter { it.name in names }
+}
+
+/**
  * One window: a scenario (or a forced-state scene as a one-step scenario) of one fixture. [focus]
  * holds, for each step, whether the expected focus is known and which key it is (null: none).
  */
@@ -442,11 +459,13 @@ fun main(args: Array<String>) {
     val outRoot = File(args[0])
     val scenarioRoot = File(args[1])
     val jewelOut = File(args[2])
-    requireCurrentHeadlessRun(jewelOut, scenarioRoot)
+    val fixtures = selectFixtures(System.getProperty("oracle.only"))
+    if (fixtures.size < FIXTURES.size) println("partial capture: ${fixtures.size} of ${FIXTURES.size} fixtures: ${fixtures.joinToString(", ") { it.name }}")
+    requireCurrentHeadlessRun(jewelOut, scenarioRoot, fixtures.map { it.name })
     // The semantics trees the control positions come from, recorded so the check sees later changes.
     // The headless observations that the state check takes the expected focus from.
     val observations = mutableListOf<File>()
-    val scenarios = FIXTURES.flatMap { fixture ->
+    val scenarios = fixtures.flatMap { fixture ->
         val controls = controls(Json.parseToJsonElement(File(jewelOut, "${fixture.name}/normal.tree.json").readText()).jsonObject)
         File(outRoot, fixture.name).mkdirs()
         scenarioFiles(scenarioRoot, fixture)
@@ -467,11 +486,12 @@ fun main(args: Array<String>) {
                     listOf(true to scene.key?.takeIf { scene.press }))
             }
     }
-    val consumed = oracle.consumedFiles(outRoot, FIXTURES.map { File(jewelOut, "${it.name}/normal.tree.json") } + observations)
+    val consumed = oracle.consumedFiles(outRoot, fixtures.map { File(jewelOut, "${it.name}/normal.tree.json") } + observations)
     // Written when the last window closes, so a capture that fails part way leaves no record.
     File(outRoot, "provenance.json").delete()
     var renderer: JsonObject? = null
     var scale: Double? = null
+    var iccSha256: String? = null
     Interference.startRandom()
     application {
       @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
@@ -490,7 +510,8 @@ fun main(args: Array<String>) {
                 println("no-focus check: the oracle took no OS focus (${guard.checks} checks)")
             }
             writeProvenance(outRoot, scenarioRoot, "on_screen", scale, "screen transform of the oracle window",
-                FIXTURES.map { it.name }, renderer ?: buildJsonObject { put("api", "none: no frame was captured") }, consumed)
+                fixtures.map { it.name }, renderer ?: buildJsonObject { put("api", "none: no frame was captured") }, consumed,
+                iccSha256 = iccSha256)
             Interference.stop()
             exitApplication(); return@CompositionLocalProvider
         }
@@ -631,6 +652,7 @@ fun main(args: Array<String>) {
                             if (renderer == null) {
                                 renderer = JsonObject(rendererOf(window) + ("capture" to JsonPrimitive(CAPTURE)))
                                 scale = window.graphicsConfiguration.defaultTransform.scaleX
+                                iccSha256 = oracle.sha256(icc)
                             }
                             ImageIO.write(img, "png", File(out, "$snap.png"))
                             File(out, "$snap.json").writeText(

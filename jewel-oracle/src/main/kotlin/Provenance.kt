@@ -132,7 +132,8 @@ internal fun fontHashes(jars: List<File> = classpathJars()): Map<String, String>
  * either changed after the run. [fileName] names the record, for a second record in the same [out].
  */
 fun writeProvenance(out: File, scenarioRoot: File, kind: String, scale: Double?, scaleSource: String, fixtures: List<String>, renderer: JsonObject,
-                    consumed: Map<String, String> = emptyMap(), outputs: List<File> = emptyList(), fileName: String = "provenance.json") {
+                    consumed: Map<String, String> = emptyMap(), outputs: List<File> = emptyList(), fileName: String = "provenance.json",
+                    iccSha256: String? = null) {
     val root = repoRoot()
     val inputs = oracleInputs(root, scenarioRoot)
     val dirty = git(root, "status", "--porcelain", "--", *ORACLE_INPUTS.map { it.first }.toTypedArray())
@@ -159,12 +160,12 @@ fun writeProvenance(out: File, scenarioRoot: File, kind: String, scale: Double?,
             put("vendor", System.getProperty("java.vendor"))
             put("vm", System.getProperty("java.vm.name"))
         }
-        putJsonObject("os") {
-            put("name", System.getProperty("os.name"))
-            put("version", System.getProperty("os.version"))
-            put("arch", System.getProperty("os.arch"))
+        put("os", osRecord())
+        putJsonObject("display") {
+            put("scale", scale); put("source", scaleSource)
+            // The on-screen oracle: the sha256 of the screen's ICC profile, which the goldens carry.
+            if (iccSha256 != null) put("icc_sha256", iccSha256)
         }
-        putJsonObject("display") { put("scale", scale); put("source", scaleSource) }
         put("renderer", renderer)
         putJsonObject("fonts") { fontHashes().forEach { (p, h) -> put(p, h) } }
         putJsonObject("consumed") { consumed.toSortedMap().forEach { (p, h) -> put(p, h) } }
@@ -172,6 +173,13 @@ fun writeProvenance(out: File, scenarioRoot: File, kind: String, scale: Double?,
     }
     out.mkdirs()
     File(out, fileName).writeText(Json { prettyPrint = true }.encodeToString(JsonObject.serializer(), record) + "\n")
+}
+
+/** The `os` of a record: the OS name, version and architecture of this machine. */
+fun osRecord(): JsonObject = buildJsonObject {
+    put("name", System.getProperty("os.name"))
+    put("version", System.getProperty("os.version"))
+    put("arch", System.getProperty("os.arch"))
 }
 
 /**

@@ -137,7 +137,21 @@ tasks.register<JavaExec>("onScreenOracle") {
     (project.findProperty("oracleInterfere") as String?)?.takeIf { it.isNotEmpty() }?.let { systemProperty("oracle.interfere", it) }
     // -PoracleTimeoutMinutes=N: the run ends with "bad golden" after N minutes (ring/FailFast.kt, default 15).
     (project.findProperty("oracleTimeoutMinutes") as String?)?.let { systemProperty("oracle.timeoutMinutes", it) }
+    // -PoracleOnly=a,b: capture only those fixtures (./run_parity.sh --only).
+    (project.findProperty("oracleOnly") as String?)?.takeIf { it.isNotEmpty() }?.let { systemProperty("oracle.only", it) }
     args((project.findProperty("oracleArgs") as String? ?: "").split(" ").filter { it.isNotEmpty() })
+}
+
+// The machine facts that the golden cache key holds (ring/MachineProbe.kt). Opens no window.
+// Usage: ./gradlew machineProbe -PprobeOut=<file>
+tasks.register<JavaExec>("machineProbe") {
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("ring.MachineProbeKt")
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    // An accessory app: no Dock icon, and it never becomes active.
+    systemProperty("apple.awt.UIElement", "true")
+    args(project.findProperty("probeOut") as String? ?: "../out/machine.json")
 }
 
 // Writes styling_light.json, styling_dark.json and styling_light_header.json.

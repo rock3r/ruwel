@@ -19,6 +19,12 @@ nightly run.
 The self-hosted Mac runner runs only what GitHub's runners cannot: the harness with on-screen Jewel
 goldens. Everything else runs on GitHub's hosted Ubuntu runners.
 
+The nightly run passes `--fresh`. A local run takes the on-screen goldens of most fixtures from
+a cache (see "The golden cache" in `README.md`). The nightly run captures every fixture instead,
+and fails if a capture differs from the cached goldens under the same key. Such a difference means
+that something outside the cache key changed what Jewel draws. The run then stores the new
+captures, so the Mac runner's cache stays current.
+
 The local gate, `./run_parity.sh` without flags, takes no OS focus, so it can run while someone
 uses the Mac. The checks that change the real OS focus (issue #97) run only with `--focus-tests`.
 The nightly run always passes it. Nobody uses the test Mac's desktop at night, so `--yes` skips the

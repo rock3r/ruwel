@@ -97,11 +97,13 @@ jobs:
       # tests and the scenario runner, captures on-screen Jewel goldens and compares everything.
       # --focus-tests also runs the tests that change the real OS focus, and captures the goldens
       # once without focus and once with real focus changes, which must agree. Nobody uses this
-      # desktop at night, so --yes skips the confirmation (issue #97).
+      # desktop at night, so --yes skips the confirmation (issue #97). --fresh captures every
+      # fixture instead of taking goldens from the cache, fails when a capture differs from the
+      # cached goldens with the same key, and refreshes the cache (issue #190).
       - name: Parity harness against real Jewel (tree, behaviour, pixels, on-screen goldens)
         run: |
           set +e
-          ./run_parity.sh --focus-tests --yes 2>&1 | tee out-parity.log; s=${PIPESTATUS[0]}
+          ./run_parity.sh --focus-tests --yes --fresh 2>&1 | tee out-parity.log; s=${PIPESTATUS[0]}
           echo "step=parity-harness status=$s" >> nightly-status.txt
 
       # The patched icon cells drawn by the IDE's Swing renderer (JSVG), then compared with Ruwel's

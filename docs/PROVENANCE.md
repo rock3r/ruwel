@@ -26,7 +26,7 @@ flowchart LR
 | --- | --- | --- |
 | `out/jewel/provenance.json` | `jewel-oracle/src/main/kotlin/Provenance.kt`, called by `Main.kt` | at the end of the Gradle `run` (the headless oracle) |
 | `out/jewel/styling.provenance.json` | `styling/StylingDump.kt`, the `dumpStyling` task | after the styling dump; it also pins the `styling_*.json` files it wrote (`outputs`) |
-| `out/jewel_screen/provenance.json` | the same code, called by `ring/OnScreenOracle.kt` | when the last on-screen window closes; `capture_goldens.sh` keeps the record of the first of its two captures |
+| `out/jewel_screen/provenance.json` | the same code, called by `ring/OnScreenOracle.kt`, then `tools/golden_cache.py` | when the last on-screen window closes; `capture_goldens.sh` keeps the record of the first of its two captures. `tools/golden_cache.py` then rewrites it to cover every fixture, captured or taken from the golden cache (see below) |
 | `out/rune/provenance.json` | `tools/provenance.py rune`, called by `run_parity.sh` | after the Rune renders |
 
 An oracle run deletes its old record first and writes the new one last. A run that fails part way
@@ -46,7 +46,7 @@ therefore leaves no record, and `--skip-jewel` refuses to reuse its outputs.
 | `git` | the repository commit, and `dirty`: whether the oracle sources or scenarios had uncommitted changes |
 | `inputs`, `inputs_sha256` | the sha256 of every oracle input, and one hash over all of them (see below) |
 | `jdk`, `os` | JDK version, vendor and VM; OS name, version and architecture |
-| `display` | the scale the pixels were made at, and where that number comes from |
+| `display` | the scale the pixels were made at, and where that number comes from; for the on-screen oracle also `icc_sha256`, the sha256 of the screen's ICC profile |
 | `renderer` | `api`: `SOFTWARE` for the headless runner, Compose's render API (`METAL` on macOS) for the on-screen oracle; `info`: Skiko's description of the GPU and backend, when the window offers one; `capture` (on-screen oracle only): how the pixels were read from the screen (see `docs/ON_SCREEN_CAPTURE.md`) |
 | `fonts` | the sha256 of every font file in the jars on the classpath, Jewel's Inter and JetBrains Mono (`fonts/inter/`, `fonts/jetbrains-mono/`) |
 
@@ -70,6 +70,21 @@ Mac runner checks them:
 - `renderer.api` = `METAL` and `renderer.info` (the GPU Skiko renders on);
 - `display.scale` from the window's screen transform (2.0 on a Retina display), not from a setting;
 - `os` for the machine the goldens come from.
+
+### The golden cache
+
+`./run_parity.sh` takes most on-screen goldens from a cache (`tools/golden_cache.py`, see "The
+golden cache" in `README.md`). After the cache step, `out/jewel_screen/provenance.json` lists every
+fixture. It keeps the machine facts and versions of the capture, or of a cache entry when nothing
+was captured (the key makes them the same). It holds the current oracle inputs and the hashes of
+every fixture's headless tree and steps, so `--skip-jewel` checks it as before. It also has
+`goldens`: for each fixture, `source` (`cache` or `capture`), the cache `key`, and `captured` (the
+time of the cached capture) or `stored` and, with `--fresh`, `cache_check` (`same`, `differs` or
+`no entry`).
+
+The machine facts in the key come from `./gradlew machineProbe` (`ring/MachineProbe.kt`). It reads
+`os` with the same code as the records, the scale of AWT's default screen, the sha256 of that
+screen's ICC profile (`ScreenCapture.primaryScreenIcc`) and Skiko's render API, and opens no window.
 
 ## The oracle inputs
 

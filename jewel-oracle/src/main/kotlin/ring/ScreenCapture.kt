@@ -93,6 +93,22 @@ object ScreenCapture {
         return icc
     }
 
+    private val getClass by lazy { fn(objc, "objc_getClass", FunctionDescriptor.of(ADDRESS, ADDRESS)) }
+
+    /**
+     * The ICC profile of the primary screen's colour space, without a window: the screen that AWT's
+     * default device is and that the oracle windows open on. MachineProbe.kt reads it for the
+     * golden cache key; [useScreenColourSpace] reads the same profile from a window's screen.
+     */
+    fun primaryScreenIcc(): ByteArray {
+        val cls = Arena.ofConfined().use { getClass.invokeExact(it.allocateFrom("NSScreen")) as MemorySegment }
+        check(cls != MemorySegment.NULL) { "AppKit is not loaded: start AWT before reading the screen" }
+        val screens = call(cls, "screens")
+        check(screens != MemorySegment.NULL && (sendLong.invokeExact(screens, sel("count")) as Long) > 0) { "no screen" }
+        val screen = sendIndex.invokeExact(screens, sel("objectAtIndex:"), 0L) as MemorySegment
+        return iccOf(call(call(screen, "colorSpace"), "CGColorSpace")) ?: error("the screen's colour space has no ICC profile")
+    }
+
     /** The window server's number for the NSWindow [nsWindow], which [capture] takes. */
     fun windowNumber(nsWindow: Long): Long = sendLong.invokeExact(MemorySegment.ofAddress(nsWindow), sel("windowNumber")) as Long
 

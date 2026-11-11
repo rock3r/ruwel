@@ -111,6 +111,54 @@ OS focus; it asks before it starts (see "The OS focus" in
 [docs/ADDING_A_COMPONENT.md](docs/ADDING_A_COMPONENT.md)). The capture keeps the exact pixel values that Jewel drew, with no colour
 conversion (see [docs/ON_SCREEN_CAPTURE.md](docs/ON_SCREEN_CAPTURE.md)).
 
+### The golden cache
+
+A full on-screen capture takes most of a run's 15 to 30 minutes. `./run_parity.sh` therefore keeps
+the on-screen goldens in a cache, one entry per fixture, and captures only the fixtures whose
+goldens can have changed (issue #190). A PR that changes only Ruwel (`rune-intui/`) normally
+captures nothing on screen, and no window opens.
+
+Each fixture has a cache key. The key is a hash of everything that decides the fixture's
+on-screen goldens:
+
+| Part of the key | Read from |
+| --- | --- |
+| The Jewel, Compose, Skiko and Kotlin versions, the JDK and the font files | The headless oracle's record, `out/jewel/provenance.json` |
+| The shared capture code: the oracle build files, `Main.kt`, `ring/`, the shared fixture code (`Fixture.kt`, `ControlStates.kt`) and `capture_goldens.sh` | The files |
+| The fixture's own oracle source, the oracle sources of other fixtures it uses, and `scenarios/<fixture>/*.json` | The files |
+| The headless semantics tree and steps of the fixture, which the on-screen oracle takes positions and focus from | `out/jewel/<fixture>/` |
+| The machine: OS name, version and architecture, display scale, the sha256 of the screen's ICC profile, and the render API | `./gradlew machineProbe`, which reads them as the on-screen record does and opens no window |
+
+Ruwel's code is not in the key. Two oracle files are also left out, because they do not change a
+golden: `fixtures/Registry.kt`, so adding a fixture does not capture the others again, and the
+styling dump in `styling/`.
+
+For each fixture, the run looks up the key:
+
+- **Hit:** the run copies the cached goldens into `out/jewel_screen/<fixture>/`.
+- **Miss:** the fixture goes through the on-screen capture, twice as before, with the check that
+  both captures agree. Then the run stores its goldens under the key.
+
+If every fixture is a hit, no window opens. The cache never serves goldens made on another machine
+setup: the machine facts are part of the key, and the run also compares them with the record that
+is stored with each entry. If the record of a new capture shows other machine facts than the probe
+(for example, the window opened on another screen), the run uses the goldens but does not store them.
+
+The log says for each fixture where its goldens came from, with the key. `out/report.json` has the
+same in `goldens`, for example `"buttons": {"source": "cache", "key": "...", "captured": "..."}`, and
+`out/jewel_screen/provenance.json` holds it too.
+
+The cache is outside the repository, in `~/Library/Caches/ruwel/goldens/<fixture>/<key>/`, or in
+`$RUWEL_GOLDEN_CACHE` if set. Never commit goldens. You can delete the cache at any time; the next
+run captures every fixture again. `python3 tools/golden_cache.py keys --out out --machine
+out/machine.json` prints each key and what it holds.
+
+`./run_parity.sh --fresh` ignores the cache. It captures every fixture, compares each capture with
+the cache entry under the same key, and stores the new capture. Any difference fails the run, with
+one `GOLDEN DRIFT` line per frame that names the fixture and the frame. A difference means that
+something outside the key changed what Jewel draws. `--focus-tests` implies `--fresh`. The nightly
+run on `main` uses `--fresh`, so it finds such drift within a day.
+
 Results go to `out/`, one directory per fixture under `out/jewel`, `out/jewel_screen` and `out/rune`:
 `report.json` holds every check and the provenance of both sides, and `diff_*.png` are per-state
 heatmaps. Each of `out/jewel`, `out/jewel_screen` and `out/rune` has a `provenance.json`.
@@ -200,6 +248,7 @@ capture_goldens.sh           captures on-screen Jewel goldens twice; fails unles
 run_parity.sh                runs everything and compares
 tools/ring_ideal.py          scores focus-ring corners against the ring's exact geometry
 tools/provenance.py          checks the provenance of reused Jewel outputs; writes the Rune side's record
+tools/golden_cache.py        the cache of on-screen goldens: keys, hits, misses and the --fresh check
 tools/bump_rune.py           moves the vendored Rune to its latest commit and opens the update PR (docs/RUNE_PATCHES.md)
 tools/hot_reload.py          restarts rune-dev for hot.sh after an edit that cannot patch in place
 tools/hot_smoke.py           end-to-end check of hot.sh: a patch keeps state, an impl edit restarts

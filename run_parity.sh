@@ -1,6 +1,6 @@
 #!/bin/sh
 # Regenerates both sides and compares them; exits non-zero on any failed check.
-# Usage: ./run_parity.sh [--skip-jewel] [--focus-tests] [--interfere] [--yes] [--headless]
+# Usage: ./run_parity.sh [--skip-jewel] [--focus-tests] [--interfere] [--yes] [--headless] [--fresh]
 # --skip-jewel reuses out/jewel (oracle run and styling dump) and out/jewel_screen. It prints their
 # provenance and fails if the oracle sources or scenarios changed since the runs that made them
 # (tools/provenance.py check).
@@ -19,10 +19,22 @@
 # copy of out/jewel, and its provenance says so ("kind": "headless"). It is not the gate: the log
 # opens with "headless run, not a gate". tools/bump_rune.py uses it to compare runs before and after a
 # Rune update (#145).
+# The on-screen goldens come from a cache (tools/golden_cache.py, issue #190). Each fixture has a key:
+# a hash of the Jewel versions, the shared capture code, the fixture's oracle source and scenarios,
+# its headless trees and steps, and the machine (OS, display scale, screen colour profile, render
+# API, from `gradlew machineProbe`, which opens no window). A fixture whose key is in the cache takes
+# its goldens from there. Only the others are captured on screen, twice as before, and then stored.
+# A change to Ruwel alone captures nothing. The log, out/report.json ("goldens") and
+# out/jewel_screen/provenance.json say for each fixture whether its goldens came from the cache or
+# a capture, with the key.
+# --fresh ignores the cache: it captures every fixture, and fails when a capture differs from the
+# cache entry with the same key, naming the fixture and the frame. --focus-tests implies it. The
+# nightly run uses it.
 set -eu
 skip_jewel=0
 focus_tests=0
 headless=0
+fresh=
 for a in "$@"; do
   case "$a" in
     --skip-jewel) skip_jewel=1 ;;
@@ -30,13 +42,20 @@ for a in "$@"; do
     --interfere) focus_tests=1; ORACLE_INTERFERE=1; export ORACLE_INTERFERE ;;
     --yes) RUWEL_FOCUS_CONSENT=1; export RUWEL_FOCUS_CONSENT ;;
     --headless) headless=1 ;;
+    --fresh) fresh=1 ;;
     *) echo "unknown option: $a" >&2; exit 2 ;;
   esac
 done
 H=$(cd "$(dirname "$0")" && pwd)
-if [ $headless -eq 1 ] && { [ $focus_tests -eq 1 ] || [ $skip_jewel -eq 1 ]; }; then
-  echo "--headless runs the headless oracle only; it does not combine with --skip-jewel, --focus-tests or --interfere." >&2; exit 2
+if [ $headless -eq 1 ] && { [ $focus_tests -eq 1 ] || [ $skip_jewel -eq 1 ] || [ -n "$fresh" ]; }; then
+  echo "--headless runs the headless oracle only; it does not combine with --skip-jewel, --focus-tests, --interfere or --fresh." >&2; exit 2
 fi
+if [ $skip_jewel -eq 1 ] && [ -n "$fresh" ]; then
+  echo "--fresh captures the goldens again, which --skip-jewel skips." >&2; exit 2
+fi
+# The focus tests check the capture itself, so they capture every fixture.
+[ $focus_tests -eq 0 ] || fresh=1
+golden_drift=0
 [ $headless -eq 0 ] || echo "headless run, not a gate"
 if [ $focus_tests -eq 1 ]; then
   if [ $skip_jewel -eq 1 ]; then
@@ -96,8 +115,16 @@ else
     cp -R "$H/out/jewel" "$H/out/jewel_screen"
   else
     # Goldens for real-input frames: real Jewel windows on screen (opens brief always-on-top windows,
-    # which take no focus unless --focus-tests).
-    "$H/capture_goldens.sh"
+    # which take no focus unless --focus-tests), for the fixtures that the cache does not hold.
+    (cd "$H/jewel-oracle" && ./gradlew -q machineProbe -PprobeOut="$H/out/machine.json")
+    if python3 "$H/tools/golden_cache.py" run --out "$H/out" --machine "$H/out/machine.json" \
+         --capture "$H/capture_goldens.sh" ${fresh:+--fresh}; then :
+    else
+      s=$?
+      # 3: a fresh capture differs from the cache. The goldens are complete, so compare, then fail.
+      [ $s -eq 3 ] || exit 1
+      golden_drift=1
+    fi
   fi
 fi
 cd "$H/rune-intui"
@@ -144,4 +171,8 @@ if ! python3 "$H/tools/ring_ideal.py" --gate "$H/out/jewel_screen/buttons/real_o
      "$H/out/jewel_screen/buttons/ok_pressed.png" "$H/out/rune/buttons/ok_pressed.png"; then status=1; fi
 # Fails on a deterministic Rune warning that is not known, or a missing canary; reports the others.
 if ! $B --check-perf-warnings "$PW"; then status=1; fi
+if [ $golden_drift -eq 1 ]; then
+  echo "GOLDEN DRIFT: a fresh capture differs from the cached goldens with the same key (lines starting GOLDEN DRIFT above)."
+  status=1
+fi
 exit $status

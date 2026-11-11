@@ -16,11 +16,24 @@ import unittest
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 
+# The Gradle stand-in writes what run_parity.sh and tools/golden_cache.py read next: the headless
+# record (for the inputs of this copy), the machine probe, and an on-screen record with the same
+# machine facts.
+MACHINE = '{"os": {"name": "Mac OS X", "version": "27.2.1", "arch": "aarch64"}, "display": {"scale": 2.0, "icc_sha256": "aa"}, "renderer": {"api": "METAL"}}'
 GRADLEW = """#!/bin/sh
 echo "$*" >> "$GRADLE_LOG"
+root=$(cd .. && pwd)
+case "$*" in
+  *" run --args="*)
+    all="$*"; o=${all#*--args=}; o=${o%% *}; mkdir -p "$o"
+    h=$(python3 "$root/tools/provenance.py" hash --root "$root" | tail -1)
+    echo '{"kind": "headless", "fixtures": ["buttons"], "inputs_sha256": "'$h'", "versions": {"jewel": "0.42.0"}, "jdk": {"version": "25"}, "fonts": {}}' > "$o/provenance.json" ;;
+esac
 for a in "$@"; do
   case "$a" in
-    -PoracleArgs=*) o=${a#-PoracleArgs=}; o=${o%% *}; mkdir -p "$o/buttons"; echo png > "$o/buttons/ok.png" ;;
+    -PoracleArgs=*) o=${a#-PoracleArgs=}; o=${o%% *}; mkdir -p "$o/buttons"; echo png > "$o/buttons/ok.png"
+      echo '{"kind": "on_screen", "fixtures": ["buttons"], "os": {"name": "Mac OS X", "version": "27.2.1", "arch": "aarch64"}, "display": {"scale": 2.0, "icc_sha256": "aa"}, "renderer": {"api": "METAL"}}' > "$o/provenance.json" ;;
+    -PprobeOut=*) echo '""" + MACHINE + """' > "${a#-PprobeOut=}" ;;
   esac
 done
 """
@@ -38,7 +51,8 @@ def executable(path, text):
 class Repo:
     def __init__(self):
         self.root = pathlib.Path(tempfile.mkdtemp())
-        for rel in ("run_parity.sh", "capture_goldens.sh", "tools/front_app.py", "tools/focus_consent.sh", "tools/provenance.py"):
+        for rel in ("run_parity.sh", "capture_goldens.sh", "tools/front_app.py", "tools/focus_consent.sh", "tools/provenance.py",
+                    "tools/golden_cache.py"):
             (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(REPO / rel, self.root / rel)
         executable(self.root / "jewel-oracle/gradlew", GRADLEW)
@@ -49,6 +63,7 @@ class Repo:
 
     def run(self, *args, env=None):
         e = {"PATH": f"{self.root / 'bin'}:/usr/bin:/bin", "HOME": str(self.root), "JAVA_HOME": "/nonexistent",
+             "RUWEL_GOLDEN_CACHE": str(self.root / "cache"),
              "GRADLE_LOG": str(self.log), "TMPDIR": os.environ.get("TMPDIR", "/tmp")}
         e.update(env or {})
         # stdin is not a terminal here, as in a CI job or an agent's shell.

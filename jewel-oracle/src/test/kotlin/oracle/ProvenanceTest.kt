@@ -132,5 +132,17 @@ class ProvenanceTest {
         assertEquals(2.0, rec["display"]!!.jsonObject["scale"]!!.jsonPrimitive.double)
         assertTrue(rec["fonts"]!!.jsonObject.keys.any { it.endsWith("fonts/inter/Inter-Regular.ttf") }, "Jewel's Inter is hashed")
         for (k in listOf("time", "git", "jdk", "os", "renderer", "fixtures", "scenario_root", "consumed")) assertTrue(k in rec, "has $k")
+        assertTrue("icc_sha256" !in rec["display"]!!.jsonObject, "only the on-screen oracle records a screen profile")
+    }
+
+    /** The on-screen record holds the screen profile, which the golden cache key holds too (#190). */
+    @Test
+    fun theOnScreenRecordHoldsTheScreenProfileAndTheOs() {
+        val dir = Files.createTempDirectory("prov").toFile()
+        writeProvenance(dir, File(root, "scenarios"), "on_screen", 2.0, "test", listOf("buttons"), buildJsonObject { put("api", "METAL") },
+            iccSha256 = "ab".repeat(32))
+        val rec = Json.parseToJsonElement(File(dir, "provenance.json").readText()).jsonObject
+        assertEquals("ab".repeat(32), rec["display"]!!.jsonObject["icc_sha256"]!!.jsonPrimitive.content)
+        assertEquals(osRecord(), rec["os"])
     }
 }

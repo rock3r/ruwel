@@ -46,6 +46,10 @@ Run this on the PR head before every push:
 ./run_parity.sh                  # macOS with a display; needs the Screen Recording permission
 ```
 
+`./run_parity.sh` takes the on-screen goldens from a local cache and captures only the fixtures
+whose goldens can have changed, so a change to Ruwel alone captures nothing (see "The golden cache"
+in `README.md`).
+
 If you cannot run `./run_parity.sh` (no display, not macOS), say so in the PR description.
 
 `./run_parity.sh` takes no OS focus. `./run_parity.sh --focus-tests` does, several times: on a
