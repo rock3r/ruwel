@@ -51,7 +51,9 @@ on-screen oracle; a Tab from a real keyboard is not verified yet.
 which becomes the anchor. While ⌘ is held on macOS, or Ctrl on other systems, a press adds the row
 to the selection or takes it out. While Shift is held, a press adds every row from the anchor to the
 pressed one, and it never takes a row out. While Shift and Ctrl are both held, a press does nothing. A press on a row that can't be selected
-does nothing either, since Jewel gives such a row no pointer handler. In a single-selection list,
+does nothing either, since Jewel gives such a row no pointer handler. Such a press, or a press below
+the last row, doesn't focus the list, because Jewel's list takes focus only from a row's pointer
+handler. In a single-selection list,
 every press selects only the pressed row.
 
 **Keys.** Keys act when they go down. Up and Down select the row before or after the anchor, and

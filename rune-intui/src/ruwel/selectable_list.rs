@@ -104,7 +104,7 @@ pub fn selectable_lazy_column<S: 'static>(s: &S, t: &Theme, key: &'static str, a
     let rows = col().key(viewport_key.clone()).role("presentation").w_full().growth(GrowthSpec::default())
         .virtual_rows(l.items.len(), row_h,
             move |s: &S, i| (access.get)(s).items[i].key.as_str().into(),
-            move |s: &S, i| list_row(s, &theme, access, i))
+            move |s: &S, i| list_row(s, &theme, key, access, i))
         .on_visible_rows(move |s: &mut S, r| { (access.get_mut)(s).visible = r; false });
     // The rows scroll in a viewport of their own, with no key and no role, as in
     // `scrollable_container`: Rune exposes it as a scroll view that clips, so the rows' bounds in the
@@ -112,6 +112,13 @@ pub fn selectable_lazy_column<S: 'static>(s: &S, t: &Theme, key: &'static str, a
     // scroll and the clip with it. The rows inside carry the key that `scroll_to_y` targets, and the
     // list itself is the keyed, focusable element around it, with no role, as Jewel's `LazyColumn`.
     let viewport = col().w_full().h_full().scroll(ScrollSpec { stick_bottom: false }).child(rows);
+    // Jewel's list takes focus only from a row's pointer handler (it asks for focus): a press below
+    // the rows, or on a row that can't be selected, which has no handler, leaves the focus where it
+    // is (#213). A layer behind the rows takes those presses and keeps the focus
+    // (`keeps_text_selection`: Rune would otherwise focus the list around it), and each row's press
+    // focuses the list itself.
+    let beside = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden()
+        .keeps_text_selection().on_drag(|_: &mut S, _, _| {});
     col().key(key).role("group").w_full().h_full()
         .focusable(true).no_focus_ring()
         .on_focus_change(move |s: &mut S, focused, tx| {
@@ -162,6 +169,7 @@ pub fn selectable_lazy_column<S: 'static>(s: &S, t: &Theme, key: &'static str, a
             }
             handled || scrolling
         })
+        .child(beside)
         .child(viewport)
 }
 
@@ -178,7 +186,7 @@ fn list_key(k: &Key) -> Option<ListKey> {
 
 /// Row `i`: keyed by its item's key, with the selected look while selected, and a press that acts
 /// when the pointer goes down.
-fn list_row<S: 'static>(s: &S, t: &Theme, access: ListAccess<S>, i: usize) -> El {
+fn list_row<S: 'static>(s: &S, t: &Theme, list_key: &'static str, access: ListAccess<S>, i: usize) -> El {
     let l = (access.get)(s);
     let item = &l.items[i];
     let selected = l.selection.is_selected(&item.key);
@@ -190,6 +198,7 @@ fn list_row<S: 'static>(s: &S, t: &Theme, access: ListAccess<S>, i: usize) -> El
         .on_drag(move |s: &mut S, d, tx| {
             if d.phase != rune::Phase::Down { return }
             tx.instant();
+            tx.focus(list_key, false);
             let m = tx.mods();
             let mods = Mods { shift: m.shift, ctrl: m.ctrl, meta: m.cmd };
             let l = (access.get_mut)(s);
@@ -363,6 +372,24 @@ mod tests {
         assert!(clipped, "the rows sit under a node that clips");
     }
     fn rect(rt: &Runtime<St>, k: &str) -> [f32; 4] { rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).map(|e| e.rect).expect(k) }
+
+    /// A press below the rows, or on a row that can't be selected, lands on no row: as in Jewel,
+    /// whose list takes focus only from a row's pointer handler, it neither focuses the list nor
+    /// selects anything (#213). A press on a row still does both.
+    #[test]
+    fn a_press_beside_the_rows_does_not_focus_the_list() {
+        let mut rt = runtime_with(2, SelectionMode::Multiple, 120.0);
+        rt.pointer_move(100.0, 100.0); rt.pointer_down(100.0, 100.0); rt.pointer_up(100.0, 100.0); settle(&mut rt);
+        assert_eq!((rt.state.list.focused, selected(&rt), rt.state.list.selection.anchor), (false, vec![], None), "below the rows");
+        let items = (0..4).map(|i| { let it = ListItem::new(format!("row{i}"), format!("Row {i}")); if i == 1 { it.fixed() } else { it } }).collect();
+        let st = St { list: SelectableList::new(items, SelectionMode::Multiple), height: 120.0 };
+        let mut rt = crate::ruwel::fonts::runtime(st, view, (240.0, 400.0), Env::new(false, 2.0));
+        settle(&mut rt);
+        press_row(&mut rt, "row1", plain());
+        assert_eq!((rt.state.list.focused, selected(&rt)), (false, vec![]), "on a row that can't be selected");
+        press_row(&mut rt, "row2", plain());
+        assert_eq!((rt.state.list.focused, selected(&rt)), (true, vec!["row2".to_string()]), "on a row");
+    }
 
     #[test]
     fn only_rows_around_the_viewport_are_built() {
