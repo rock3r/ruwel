@@ -19,6 +19,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.float
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
@@ -44,7 +45,7 @@ private object WheelFixture : Fixture, ScrollProbe {
         IntUiTheme(isDark = false) {
             Column {
                 Column(Modifier.testTag("down").size(100.dp, 100.dp).verticalScroll(down)) {
-                    for (n in 1..20) Text("Row $n", Modifier.height(24.dp))
+                    for (n in 1..20) Text("Row $n", Modifier.testTag("row$n").height(24.dp))
                 }
                 Row(Modifier.testTag("across").size(100.dp, 40.dp).horizontalScroll(across)) {
                     for (n in 1..6) Text("Column $n", Modifier.width(80.dp))
@@ -92,6 +93,24 @@ class WheelTest {
     fun `a wheel stops at the end`() {
         // 480 pt of rows in 100 pt: 380 pt to scroll.
         assertEquals(380f, offsets("""[{"op": "wheel", "key": "down", "dy": 50}]""").last().first)
+    }
+
+    /** The bounds of the node keyed [key] in a tree that the oracle wrote, or null when it has none. */
+    private fun boundsOf(tree: kotlinx.serialization.json.JsonObject, key: String): List<Float>? =
+        if (tree["key"]?.jsonPrimitive?.content == key) tree["bounds"]!!.jsonArray.map { it.jsonPrimitive.float }
+        else tree["children"]!!.jsonArray.firstNotNullOfOrNull { boundsOf(it.jsonObject, key) }
+
+    @Test
+    fun `each snap writes the tree of its own frame`() {
+        val out = kotlin.io.path.createTempDirectory("wheel").toFile()
+        runScenario(WheelFixture, steps("""[
+            {"op": "move", "at": [200, 200], "snap": "top"},
+            {"op": "wheel", "key": "down", "dy": 1, "snap": "scrolled"}
+        ]"""), out)
+        fun tree(snap: String) = Json.parseToJsonElement(java.io.File(out, "$snap.tree.json").readText()).jsonObject
+        // Row 2 starts 24 pt down; one notch scrolls it 10 pt up.
+        assertEquals(24f, boundsOf(tree("top"), "row2")!![1])
+        assertEquals(14f, boundsOf(tree("scrolled"), "row2")!![1])
     }
 
     @Test

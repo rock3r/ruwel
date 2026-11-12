@@ -153,7 +153,8 @@ for fx in $($B --list-fixtures); do
     n=$(basename "$f" .json)
     snaps=$(python3 "$H/scenarios/to_rune_script.py" "$f" "$O/scripts/$n.json")
     for s in $snaps; do
-      $B --fixture "$fx" --script "$O/scripts/$n.json" --snap "$O/$s.png" --at "mark:$s" --scale 2 --theme light >/dev/null 2>>"$PW"
+      # The tree of the same frame: the comparator judges the snap's controls at its bounds (#214).
+      $B --fixture "$fx" --script "$O/scripts/$n.json" --snap "$O/$s.png" --tree "$O/$s.tree.json" --at "mark:$s" --scale 2 --theme light >/dev/null 2>>"$PW"
     done
   done
 done

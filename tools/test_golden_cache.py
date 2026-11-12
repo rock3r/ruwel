@@ -203,6 +203,12 @@ class KeyTest(unittest.TestCase):
         self.repo.write("out/jewel/icons/normal.tree.json", '{"key": "moved"}\n')
         self.assertEqual(["icons"], self.changed())
 
+    def test_snapshot_trees_change_no_key(self):
+        # The comparator reads a snap's tree (#214); the on-screen oracle places controls by
+        # normal.tree.json only, so a snap's tree does not change what it captures.
+        self.repo.write("out/jewel/icons/real_press.tree.json", '{"key": "moved"}\n')
+        self.assertEqual([], self.changed())
+
     def test_a_fixture_that_uses_another_fixtures_names_takes_its_file_too(self):
         self.edit(f"{FIX}/ButtonsFixture.kt")
         self.assertEqual(["buttons", "links"], self.changed())

@@ -21,7 +21,8 @@ The key of a fixture is the sha256 of everything that decides its on-screen gold
 - the fixture's own oracle source, the oracle sources of other fixtures that it uses, and its
   scenarios/<fixture>/*.json;
 - the headless outputs that the on-screen oracle reads for the fixture: its normal.tree.json
-  (control positions) and steps_*.json (expected focus);
+  (control positions) and steps_*.json (expected focus). The tree of each snap (<snap>.tree.json)
+  is not in the key: only the comparator reads it;
 - the machine, from ring/MachineProbe.kt: OS name, version and architecture, display scale, the
   sha256 of the screen's ICC profile, the render API, and the two system scrollbar settings that
   Jewel's theme follows (`scrollbars`: `overlay`, the preferred scroller style, and `jump_to_spot`,

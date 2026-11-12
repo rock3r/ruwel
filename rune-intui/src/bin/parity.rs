@@ -2,6 +2,9 @@
 //! Visual: per keyed control, splits pixels into "chrome" (fill, border, corners: must match within a
 //! tight tolerance) and "text" (label rect: glyph rasterizers differ, so a looser perceptual budget).
 //! Tree: keyed nodes must agree on role, name, disabled and bounds (±0.5 pt).
+//! Each frame's controls are judged at the bounds of that frame's trees: `normal.tree.json` for a
+//! forced-state scene, and the trees both sides wrote at a scenario's snap (`<snap>.tree.json`), as
+//! a step can move rows (#214).
 //! Behaviour: scenario observations must be equal. Writes out/report.json and diff heatmaps.
 //! Tokens: every value in Jewel's styling dump must equal Ruwel's theme token with the same key, for
 //! each theme, and the dump copy in parity/jewel_styling/ must equal the fresh dump in out/jewel/.
@@ -254,6 +257,78 @@ fn glyph_role<'a>(jewel: &'a str, rune: Option<&'a str>) -> &'a str {
 const BOUNDS_TOL_PT: f64 = 0.5;
 const MARGIN_PT: f64 = 3.5; // focus ring reach (expand 1.5 + half stroke 1) + 1 pt AA
 
+/// The keyed nodes that a frame's controls are judged at: Jewel's (`jn`), and Rune's (`rn`) with
+/// the label and image boxes of each one, from one tree on each side.
+struct Geometry { jn: Vec<Node>, rn: Vec<Node>, labels: Vec<(String, [f64; 4])>, images: Vec<(String, [f64; 4])> }
+impl Geometry {
+    fn from_trees(jewel: &Value, rune: &Value) -> Geometry {
+        let mut g = Geometry { jn: vec![], rn: vec![], labels: vec![], images: vec![] };
+        jewel_nodes(jewel, &mut g.jn);
+        rune_nodes(&rune["accessibility"], &mut g.rn, &mut g.labels, &mut g.images);
+        g
+    }
+    /// The geometry in the `name` trees of fixture `fx`: `out/{jewel,rune}/<fx>/<name>.tree.json`.
+    fn read(root: &Path, fx: &str, name: &str) -> Geometry {
+        let read = |side: &str| -> Value {
+            let p = root.join(side).join(fx).join(format!("{name}.tree.json"));
+            serde_json::from_reader(File::open(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display())))
+                .unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+        };
+        Geometry::from_trees(&read("jewel"), &read("rune"))
+    }
+}
+
+/// The geometry of frame `s` of fixture `fx`, and what the report says about it. A forced-state
+/// scene (`snap` false) takes `normal` (None here). A snap of a scenario takes the trees that both
+/// sides wrote at that snap, `<snap>.tree.json` (#214). When either is missing, as in outputs made
+/// before #214, the snap falls back to `normal`, and the report names the missing files.
+fn frame_geometry(root: &Path, fx: &str, s: &str, snap: bool) -> (Option<Geometry>, Value) {
+    if !snap { return (None, json!("normal")); }
+    let missing: Vec<String> = ["jewel", "rune"].iter().map(|side| format!("{side}/{fx}/{s}.tree.json"))
+        .filter(|p| !root.join(p).is_file()).collect();
+    if missing.is_empty() { (Some(Geometry::read(root, fx, s)), json!("snapshot")) }
+    else { (None, json!({"fallback": "normal", "missing": missing})) }
+}
+
+/// One log line for each snap that was judged at `normal` because its own trees were missing.
+fn geometry_lines(visual: &[Value]) -> Vec<String> {
+    visual.iter().filter(|v| v["geometry"]["fallback"].is_string()).map(|v| {
+        let missing: Vec<&str> = v["geometry"]["missing"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        format!("GEOMETRY {}/{}: judged at normal.tree.json, because {} is missing", v["fixture"].as_str().unwrap_or("-"),
+            v["scene"].as_str().unwrap_or("-"), missing.join(" and "))
+    }).collect()
+}
+
+/// Whether a node with bounds `b` shows: a node wholly out of a scroll viewport has an empty rect
+/// in both trees (#181), and has no pixels to judge.
+fn shown(b: [f64; 4]) -> bool { b[2] > 0.0 && b[3] > 0.0 }
+
+/// The pixel checks of one frame (Jewel golden `a`, Rune render `b`): every keyed control that
+/// Jewel's tree in `g` shows, at its bounds there, with the labels and image of Rune's node with
+/// the same key in `g`. A control that only one side shows in this frame, while both `normal` trees
+/// have it, fails as `presence` and is not judged: its box on one side would be the wrong place on
+/// the other. A key that one side's `normal` tree lacks is the tree check's to report, so a control
+/// only Jewel has is judged at Jewel's box, as before, and one only Rune has is not judged.
+#[allow(clippy::too_many_arguments)]
+fn judge_frame(g: &Geometry, normal: &Geometry, glyphs: &Glyphs, a: &Img, b: &Img, scale: f64, s: &str, ledger: &mut Ledger, heat: &mut [u8]) -> Vec<Value> {
+    let one_sided = |key: &str, side: &str, other: &str|
+        json!({"key": key, "rule": "presence", "ok": false, "issues": [format!("shown in {side}'s tree of this frame, not in {other}'s: not judged")]});
+    let mut controls = vec![];
+    for n in g.jn.iter().filter(|n| shown(n.b)) {
+        let r = g.rn.iter().find(|r| r.key == n.key);
+        if !r.is_some_and(|r| shown(r.b)) && normal.rn.iter().any(|r| r.key == n.key) {
+            controls.push(one_sided(&n.key, "Jewel", "Rune"));
+            continue;
+        }
+        let rune = RuneFacts { role: r.map(|r| r.role.as_str()), image: g.images.iter().find(|(k, _)| *k == n.key).map(|(_, b)| *b) };
+        controls.push(judge_control(n, rune, &g.labels, glyphs, a, b, scale, s, ledger, heat));
+    }
+    for r in g.rn.iter().filter(|r| shown(r.b) && !g.jn.iter().any(|j| j.key == r.key && shown(j.b))) {
+        if normal.jn.iter().any(|j| j.key == r.key) { controls.push(one_sided(&r.key, "Rune", "Jewel")); }
+    }
+    controls
+}
+
 /// The fixtures to compare: every directory under `out/jewel/` with a `fixture.json` (the oracle
 /// writes one per fixture in its registry: name, window size in dp, forced-state scenes). A fixture
 /// that only one side produced is a failed check, so a fixture can never be skipped silently.
@@ -459,20 +534,17 @@ fn main() {
     let mut seen_keys: Vec<String> = vec![];
     for (fx, manifest) in &fixtures {
     let fx = fx.as_str();
-    let (jt, rt): (Value, Value) = (
-        serde_json::from_reader(File::open(root.join(format!("jewel/{fx}/normal.tree.json"))).unwrap()).unwrap(),
-        serde_json::from_reader(File::open(root.join(format!("rune/{fx}/normal.tree.json"))).unwrap()).unwrap());
-    let (mut jn, mut rn, mut labels, mut images) = (vec![], vec![], vec![], vec![]);
-    jewel_nodes(&jt, &mut jn);
-    rune_nodes(&rt["accessibility"], &mut rn, &mut labels, &mut images);
+    let normal = Geometry::read(&root, fx, "normal");
+    let (jn, rn) = (&normal.jn, &normal.rn);
 
-    tree.extend(key_checks(fx, &jn, &rn, &mut seen_keys));
-    tree.extend(tree_checks(fx, &jn, &rn, &mut ledger));
+    tree.extend(key_checks(fx, jn, rn, &mut seen_keys));
+    tree.extend(tree_checks(fx, jn, rn, &mut ledger));
     if jn.is_empty() { tree.push(json!({"fixture": fx, "key": "<oracle>", "ok": false, "issues": ["oracle has no keyed nodes"]})); }
 
     // Forced-state scenes (resolver checks) plus every `snap` step of the shared scenarios
     // (real input on both sides).
-    let mut scenes: Vec<String> = manifest["scenes"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
+    let forced: Vec<String> = manifest["scenes"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
+    let mut scenes = forced.clone();
     let scen_dir = root.join("../scenarios").join(fx);
     let mut scenarios: Vec<Value> = vec![];
     for e in std::fs::read_dir(&scen_dir).unwrap() {
@@ -492,20 +564,14 @@ fn main() {
         assert_eq!((a.w, a.h), (b.w, b.h), "{s}: size differs");
         let scale = a.w as f64 / manifest["width"].as_f64().unwrap();
         let mut heat = vec![0u8; a.w * a.h * 3];
-        let mut controls = vec![];
-        for n in &jn {
-            let rune = RuneFacts {
-                role: rn.iter().find(|r| r.key == n.key).map(|r| r.role.as_str()),
-                image: images.iter().find(|(k, _)| *k == n.key).map(|(_, b)| *b),
-            };
-            controls.push(judge_control(n, rune, &labels, &glyphs, &a, &b, scale, s, &mut ledger, &mut heat));
-        }
+        let (own, geometry) = frame_geometry(&root, fx, s, !forced.iter().any(|f| f == s));
+        let controls = judge_frame(own.as_ref().unwrap_or(&normal), &normal, &glyphs, &a, &b, scale, s, &mut ledger, &mut heat);
         let f = File::create(root.join(format!("diff_{fx}_{s}.png"))).unwrap();
         let mut e = png::Encoder::new(f, a.w as u32, a.h as u32);
         e.set_color(png::ColorType::Rgb); e.set_depth(png::BitDepth::Eight);
         e.write_header().unwrap().write_image_data(&heat).unwrap();
         let all = a.px.iter().zip(&b.px).filter(|(x, y)| delta(**x, **y) > CHROME_TOL).count();
-        visual.push(json!({"fixture": fx, "scene": s, "px_over_tol": all, "px_total": a.w * a.h, "controls": controls}));
+        visual.push(json!({"fixture": fx, "scene": s, "geometry": geometry, "px_over_tol": all, "px_total": a.w * a.h, "controls": controls}));
     }
 
     // Behaviour: every field the oracle observes must exist on the Rune side and be equal,
@@ -567,6 +633,7 @@ fn main() {
             s["reason"].as_str().unwrap_or("-"), s["owner"].as_str().unwrap_or("-"), s["status"].as_str().unwrap());
     }
     for line in golden_lines(&report["goldens"]) { println!("{line}"); }
+    for line in geometry_lines(report["visual"].as_array().unwrap()) { println!("{line}"); }
     println!("FAILED CHECKS: {fails}");
     if fails > 0 { std::process::exit(1); }
 }
@@ -1258,5 +1325,128 @@ mod presence_tests {
         let bad = json!({"version": 1, "entries": [{"id": "p", "check": "tree", "target": {"component": "h", "field": "presence"},
             "allow": {"rune": "yes"}, "reason": "r", "owner": "#14"}]});
         assert!(allowed::parse(&bad.to_string()).is_err());
+    }
+}
+
+/// Each frame's controls are judged at the bounds of that frame's own trees (#214).
+#[cfg(test)]
+mod frame_geometry_tests {
+    use super::*;
+
+    /// Jewel's tree with the keyed row `row` at `y`, plus the keyed nodes `more` as (key, y).
+    fn jewel(row: Option<f64>, more: &[(&str, f64)]) -> Value {
+        let node = |k: &str, y: f64| json!({"key": k, "role": null, "text": null, "description": null, "disabled": false,
+            "bounds": [0.0, y, 40.0, if y < 0.0 { 0.0 } else { 10.0 }], "children": []});
+        let kids: Vec<Value> = row.map(|y| node("row", y)).into_iter().chain(more.iter().map(|(k, y)| node(k, *y))).collect();
+        json!({"key": null, "role": null, "text": null, "description": null, "disabled": false, "bounds": [0, 0, 40, 40], "children": kids})
+    }
+    /// Rune's tree with the same nodes. A negative `y` gives an empty rect: out of view.
+    fn rune(row: Option<f64>, more: &[(&str, f64)]) -> Value {
+        let node = |k: &str, y: f64| json!({"key": k, "role": "group", "name": "",
+            "bounds": if y < 0.0 { json!([0, 0, 0, 0]) } else { json!([0.0, y, 40.0, 10.0]) }, "children": []});
+        let kids: Vec<Value> = row.map(|y| node("row", y)).into_iter().chain(more.iter().map(|(k, y)| node(k, *y))).collect();
+        json!({"accessibility": {"key": null, "role": "group", "bounds": [0, 0, 40, 40], "children": kids}})
+    }
+
+    /// A fresh `out/` for the fixture `fx` with the given trees, as `(side, frame, tree)`.
+    fn out(trees: &[(&str, &str, Value)]) -> PathBuf {
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let root = std::env::temp_dir().join(format!("ruwel-geometry-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
+        let _ = std::fs::remove_dir_all(&root);
+        for (side, frame, tree) in trees {
+            std::fs::create_dir_all(root.join(side).join("fx")).unwrap();
+            std::fs::write(root.join(side).join("fx").join(format!("{frame}.tree.json")), tree.to_string()).unwrap();
+        }
+        root
+    }
+
+    /// A row drawn 10 pt tall at y = 20 on both sides, and, on Rune's side only, a dark block at
+    /// y = 0, where the row was before a step moved it. Jewel shows nothing there.
+    fn frames() -> (Img, Img) {
+        let mut jewel = Img { w: 40, h: 40, px: vec![[255, 255, 255, 255]; 1600] };
+        for y in 20..30 { for x in 0..40 { jewel.px[y * 40 + x] = [200, 200, 200, 255]; } }
+        let mut rune = Img { w: 40, h: 40, px: jewel.px.clone() };
+        for y in 0..10 { for x in 0..40 { rune.px[y * 40 + x] = [40, 40, 40, 255]; } }
+        (jewel, rune)
+    }
+
+    /// The controls judged in frame `s` of the fixture in `root` (a snap when `snap`), and the
+    /// geometry the report gives for it.
+    fn judge(root: &Path, s: &str, snap: bool) -> (Vec<Value>, Value) {
+        let (a, b) = frames();
+        let allowances = allowed::parse(&json!({"version": 1, "entries": []}).to_string()).unwrap();
+        let mut ledger = Ledger::new(&allowances.entries);
+        let mut heat = vec![0u8; 40 * 40 * 3];
+        let normal = Geometry::read(root, "fx", "normal");
+        let (own, geometry) = frame_geometry(root, "fx", s, snap);
+        (judge_frame(own.as_ref().unwrap_or(&normal), &normal, &Glyphs::default(), &a, &b, 1.0, s, &mut ledger, &mut heat), geometry)
+    }
+    fn row(controls: &[Value]) -> &Value { controls.iter().find(|c| c["key"] == "row").unwrap() }
+
+    /// The row sits at y = 0 in `normal` and at y = 20 in the snap `moved`.
+    fn moved_row() -> PathBuf {
+        out(&[("jewel", "normal", jewel(Some(0.0), &[])), ("rune", "normal", rune(Some(0.0), &[])),
+              ("jewel", "moved", jewel(Some(20.0), &[])), ("rune", "moved", rune(Some(20.0), &[]))])
+    }
+
+    #[test]
+    fn a_row_that_moved_is_judged_where_the_snap_shows_it() {
+        let root = moved_row();
+        // At its `normal` place, the box covers the block that Rune draws at y = 0: a false failure.
+        let (at_normal, geometry) = judge(&root, "moved", false);
+        assert_eq!(geometry, json!("normal"));
+        assert_eq!(row(&at_normal)["ok"], json!(false), "{}", row(&at_normal));
+        let (at_snap, geometry) = judge(&root, "moved", true);
+        assert_eq!(geometry, json!("snapshot"));
+        assert_eq!(row(&at_snap)["ok"], json!(true), "{}", row(&at_snap));
+        assert_eq!(row(&at_snap)["chrome_over_tol"], json!(0));
+    }
+
+    #[test]
+    fn a_snap_without_its_trees_falls_back_to_normal_and_says_so() {
+        let root = moved_row();
+        std::fs::remove_file(root.join("rune/fx/moved.tree.json")).unwrap();
+        let (controls, geometry) = judge(&root, "moved", true);
+        assert_eq!(geometry, json!({"fallback": "normal", "missing": ["rune/fx/moved.tree.json"]}));
+        assert_eq!(row(&controls)["ok"], json!(false), "judged at the normal place");
+        let visual = [json!({"fixture": "fx", "scene": "moved", "geometry": geometry}),
+            json!({"fixture": "fx", "scene": "normal", "geometry": "normal"})];
+        assert_eq!(geometry_lines(&visual), ["GEOMETRY fx/moved: judged at normal.tree.json, because rune/fx/moved.tree.json is missing"]);
+    }
+
+    #[test]
+    fn a_control_only_one_side_shows_in_a_snap_is_reported_not_judged() {
+        // Rune's snap has the row out of view (an empty rect); Jewel's shows it.
+        let root = out(&[("jewel", "normal", jewel(Some(0.0), &[])), ("rune", "normal", rune(Some(0.0), &[])),
+            ("jewel", "moved", jewel(Some(20.0), &[])), ("rune", "moved", rune(Some(-1.0), &[]))]);
+        let (controls, _) = judge(&root, "moved", true);
+        assert_eq!(row(&controls)["rule"], json!("presence"));
+        assert_eq!(row(&controls)["ok"], json!(false));
+        assert!(row(&controls)["issues"][0].as_str().unwrap().contains("shown in Jewel's tree of this frame, not in Rune's"));
+        // And the other way: Jewel's snap lacks the row that Rune's shows.
+        let root = out(&[("jewel", "normal", jewel(Some(0.0), &[])), ("rune", "normal", rune(Some(0.0), &[])),
+            ("jewel", "moved", jewel(None, &[])), ("rune", "moved", rune(Some(20.0), &[]))]);
+        let (controls, _) = judge(&root, "moved", true);
+        assert_eq!(row(&controls)["rule"], json!("presence"));
+        assert!(row(&controls)["issues"][0].as_str().unwrap().contains("shown in Rune's tree of this frame, not in Jewel's"));
+    }
+
+    #[test]
+    fn a_control_neither_side_shows_is_not_judged() {
+        // Scrolled out of view: absent from Jewel's lazy list, an empty rect in Rune's tree.
+        let root = out(&[("jewel", "normal", jewel(Some(0.0), &[])), ("rune", "normal", rune(Some(0.0), &[])),
+            ("jewel", "moved", jewel(None, &[])), ("rune", "moved", rune(Some(-1.0), &[]))]);
+        assert_eq!(judge(&root, "moved", true).0, Vec::<Value>::new());
+    }
+
+    #[test]
+    fn a_key_one_side_never_has_is_left_to_the_tree_check() {
+        // `handle` is only in Rune's trees, and `glyph` only in Jewel's: the tree check reports both.
+        let root = out(&[("jewel", "normal", jewel(Some(20.0), &[("glyph", 20.0)])), ("rune", "normal", rune(Some(20.0), &[("handle", 0.0)])),
+            ("jewel", "moved", jewel(Some(20.0), &[("glyph", 20.0)])), ("rune", "moved", rune(Some(20.0), &[("handle", 0.0)]))]);
+        let (controls, _) = judge(&root, "moved", true);
+        let keys: Vec<&str> = controls.iter().map(|c| c["key"].as_str().unwrap()).collect();
+        assert_eq!(keys, ["row", "glyph"], "the Jewel-only key is judged at Jewel's box; the Rune-only key is not judged");
+        assert!(controls.iter().all(|c| c["rule"] != "presence"));
     }
 }

@@ -43,9 +43,17 @@ Add `jewel-oracle/src/main/kotlin/fixtures/<Name>Fixture.kt` with an `object` th
 
 A node inside a scroll viewport has its bounds clipped to the viewport in both trees, to an empty
 rect when it is wholly out of view (#181), so a fixture can key the rows that the viewport hides, as
-the `scroll_containers` fixture does. The pixel check judges each node at its place in the `normal`
-scene, so a snap after a wheel step should come when the content has scrolled by whole rows: each
-keyed box then holds a whole row again.
+the `scroll_containers` fixture does.
+
+The pixel check judges each control at its place in the frame it compares. For a forced-state scene,
+that place comes from `normal.tree.json`. For a snap of a scenario, both oracles also write the tree
+of that frame, `<snap>.tree.json`, and the check uses it, because a step can move rows: a scroll, or
+a tree node that opens or closes (#214). Jewel's tree gives the box; Rune's tree gives the labels and
+icons inside it, as for `normal`. A control that is out of view on both sides is not judged. A
+control that one side shows and the other does not, in a snap, fails as `presence` and is not
+judged. When a snap's tree is missing on either side, as in outputs from older runs, the check uses
+`normal.tree.json` and says so in the report (`"geometry"` of the frame) and in the log
+(`GEOMETRY ...`).
 
 Then add one line to `Registry.kt`:
 

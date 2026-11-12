@@ -1,6 +1,7 @@
 // Oracle: renders every fixture in fixtures/Registry.kt with the real Jewel (Int UI standalone),
-// on Compose's virtual clock, and dumps a PNG per forced-state scene, a normalized semantics tree,
-// and per-step observations of every shared scenario.
+// on Compose's virtual clock, and dumps a PNG per forced-state scene, a normalized semantics tree
+// (normal.tree.json), and per-step observations of every shared scenario, with a PNG and a tree
+// (<snap>.png, <snap>.tree.json) for each snap.
 // Usage: run <out> <scenarios> [fixture...]. Writes <out>/<fixture>/; reads <scenarios>/<fixture>/*.json.
 @file:OptIn(ExperimentalTestApi::class)
 
@@ -73,6 +74,17 @@ fun scenarioFiles(scenarioRoot: File, fixture: Fixture): List<File> {
     return File(scenarioRoot, fixture.name).listFiles { f -> f.extension == "json" }.orEmpty().sortedBy { it.name }
 }
 
+/**
+ * Writes the merged semantics tree of what [fixture] shows now to [file], keyed as [toJson] keys it.
+ * The comparator judges a frame's controls at the bounds in this tree: `normal.tree.json` for the
+ * forced-state scenes, and `<snap>.tree.json` for each snap of a scenario, whose rows may have moved.
+ */
+fun SemanticsNodeInteractionsProvider.writeTree(fixture: Fixture, file: File) {
+    val sb = StringBuilder()
+    onRoot(useUnmergedTree = false).fetchSemanticsNode().toJson(sb, derivedKeyIds(fixture.derivedKeys))
+    file.writeText(sb.toString())
+}
+
 fun runComposeTest(fixture: Fixture, block: ComposeUiTest.() -> Unit) =
     runSkikoComposeUiTest(size = androidx.compose.ui.geometry.Size(fixture.width * SCALE, fixture.height * SCALE), density = Density(SCALE), block = block)
 
@@ -115,11 +127,7 @@ fun main(args: Array<String>) {
                 waitForIdle()
                 val img = onRoot().captureToImage().toAwtImage()
                 ImageIO.write(img, "png", File(out, "${scene.name}.png"))
-                if (scene.name == "normal") {
-                    val sb = StringBuilder()
-                    onRoot(useUnmergedTree = false).fetchSemanticsNode().toJson(sb, derivedKeyIds(fixture.derivedKeys))
-                    File(out, "normal.tree.json").writeText(sb.toString())
-                }
+                if (scene.name == "normal") writeTree(fixture, File(out, "normal.tree.json"))
             }
         }
         // Behaviour oracle: interpret every shared scenario through Compose test input (pointer at
@@ -264,6 +272,8 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement
             }
             step["snap"]?.jsonPrimitive?.content?.let { snap ->
                 ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(out, "$snap.png"))
+                // The geometry of this frame: a step can move rows (a scroll, an expanded node).
+                writeTree(fixture, File(out, "$snap.tree.json"))
             }
         }
     }
