@@ -50,6 +50,10 @@ tasks.test {
     // Tests read the scenario files, so a changed scenario must rerun them instead of reusing
     // an up-to-date result.
     inputs.dir(rootDir.parentFile.resolve("scenarios")).withPropertyName("scenarios").withPathSensitivity(PathSensitivity.RELATIVE)
+    // SpeedSearchDumpTest compares these committed copies with a fresh dump (#221), so a change to
+    // them alone must rerun it.
+    inputs.file(rootDir.parentFile.resolve("parity/jewel_search/matches.json")).withPropertyName("speedSearchMatches").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(rootDir.parentFile.resolve("rune-intui/src/ruwel/search/java_chars.rs")).withPropertyName("javaChars").withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 // Tasks that take the OS focus from the person using the desktop (issue #97) run only with
@@ -166,6 +170,17 @@ tasks.register<JavaExec>("dumpStyling") {
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
     systemProperty("java.awt.headless", "true")
     args(project.findProperty("outDir") ?: rootProject.file("../out/jewel").path)
+}
+
+// Writes Jewel's speed-search matches over a fixed corpus (parity/jewel_search/matches.json) and the
+// JVM's character classes the matcher reads (rune-intui/src/ruwel/search/java_chars.rs), for #221.
+// Usage: ./gradlew dumpSpeedSearch   (SpeedSearchDumpTest checks the committed copies)
+tasks.register<JavaExec>("dumpSpeedSearch") {
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("search.SpeedSearchDumpKt")
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
+    systemProperty("java.awt.headless", "true")
+    args(rootProject.file("..").path)
 }
 
 // The patched icon cells drawn as the IDE's Swing side draws them, through the IntelliJ Platform's

@@ -14,7 +14,7 @@ use rune::{App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, Tex
 
 pub mod icons;
 
-const SECTIONS: [&str; 19] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists"];
+const SECTIONS: [&str; 20] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -51,6 +51,8 @@ struct App {
     clock_ms: f64,
     name: TextEdit,
     locked: TextEdit,
+    /// The Speed search page's query.
+    query: TextEdit,
     /// The Icon animation page's deferred icon, made once so its work runs once.
     deferred: crate::ruwel::icons::DeferredIcon,
     /// The Layout page's split layout: the first pane's share.
@@ -71,7 +73,7 @@ struct App {
 impl Default for App {
     fn default() -> Self {
         App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, clock_ms: 0.0,
-              name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
+              name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
               files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None }
     }
 }
@@ -86,6 +88,7 @@ impl HasScrolls for App {
 
 fn name_edit(s: &mut App) -> &mut TextEdit { &mut s.name }
 fn locked_edit(s: &mut App) -> &mut TextEdit { &mut s.locked }
+fn query_edit(s: &mut App) -> &mut TextEdit { &mut s.query }
 
 /// The state of "Select all": on when both options are, off when neither is, else indeterminate.
 fn all_state(checks: &[bool; 3]) -> ToggleableState {
@@ -196,6 +199,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
         15 => body.child(icons::animation_page(s.icons.as_ref(), &s.deferred, t, scale)),
         17 => scrolling_page(s, cx, t, scale, body),
         18 => lists_page(s, t, scale, body),
+        19 => speed_search_page(s, t, body),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
             .child(group_header(t, "Disabled group header", false, None, None).w(320.0))
@@ -243,7 +247,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -456,6 +460,40 @@ fn lists_page(s: &App, t: &Theme, scale: f32, body: El) -> El {
             }))))
 }
 
+/// The names the Speed search page matches.
+const SEARCH_NAMES: [&str; 12] = [
+    "getCurrentUser", "setCurrentUser", "CurrentUserProvider", "UserCache", "getCachedUsers", "currentThread",
+    "SpeedSearchMatcher", "searchMatchStyle", "XMLHttpRequest", "HttpRequestBuilder", "README.md", "build.gradle.kts",
+];
+
+/// Speed search's matcher (`ruwel::search`) on a fixed list of names: the parts of each name that
+/// the typed pattern matches are highlighted with Jewel's Int UI search match colours, and the names
+/// that don't match are dimmed. The search field on a list, as Jewel's `SpeedSearchArea` draws it,
+/// comes with in-window popups.
+fn speed_search_page(s: &App, t: &Theme, body: El) -> El {
+    use super::search::{MatchResult, MatchingCaseSensitivity, SpeedSearchMatcher};
+    let matcher = SpeedSearchMatcher::pattern(&s.query.text, false, MatchingCaseSensitivity::None, "");
+    // `IntUiSearchMatchStyling`: yellow 7 behind #323232 in the light theme, yellow 5 behind black in
+    // the dark one.
+    let (bg, fg) = if t.is_dark { (t.palette.yellow(5), rune::color::hex("#000000").expect("valid hex")) } else { (t.palette.yellow(7), rune::color::hex("#323232").expect("valid hex")) };
+    let mut matched = 0;
+    let rows: Vec<El> = SEARCH_NAMES.iter().map(|name| {
+        let label = text(*name).font(t.body()).rounded_lines();
+        match matcher.matches(name) {
+            MatchResult::Match(ranges) => {
+                matched += 1;
+                let spans: Vec<rune::Span> = ranges.iter().map(|r| rune::Span { start: r.start as u32, end: r.end as u32, color: Some(fg), bg: Some(bg), bg_pad: 1.0, ..Default::default() }).collect();
+                row().h(24.0).center_y().child(label.color(t.content_color).spans(spans))
+            }
+            MatchResult::NoMatch => row().h(24.0).center_y().child(label.color(t.global_colors.text.disabled)),
+        }
+    }).collect();
+    body
+        .child(row().w(240.0).child(text_field::<App>(t, "sc_search_query", &s.query, "Type a name", true, query_edit)))
+        .child(caption(t, format!("{matched} of {} names match; try gcu, CU or hreq", SEARCH_NAMES.len())))
+        .child(col().children(rows))
+}
+
 /// The labels and keys of the showcase's tabs: eight that close, and three editor tabs.
 const SHOWCASE_TABS: [(&str, &str, &str); 8] = [
     ("sc_tab_1", "sc_tab_1_x", "Overview"), ("sc_tab_2", "sc_tab_2_x", "Changes"), ("sc_tab_3", "sc_tab_3_x", "Files"),
@@ -525,6 +563,7 @@ const SCENES: &[Scene] = &[
     ("icon-animation", |s| s.section = 15), ("icon-animation-dark", |s| { s.section = 15; s.mode = Mode::Dark }),
     ("scrolling", |s| s.section = 17), ("scrolling-dark", |s| { s.section = 17; s.mode = Mode::Dark }),
     ("lists", |s| s.section = 18), ("lists-dark", |s| { s.section = 18; s.mode = Mode::Dark }),
+    ("speed-search", |s| s.section = 19), ("speed-search-dark", |s| { s.section = 19; s.mode = Mode::Dark }),
 ];
 
 /// The showcase's icons: its own bundle in front of the platform's, and a loader for its PPM file.
@@ -545,8 +584,8 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
     icons
 }
 
-/// The Layout page's section, the last one.
-const LAYOUT: usize = SECTIONS.len() - 1;
+/// The Layout page's section.
+const LAYOUT: usize = 16;
 
 pub fn run() {
     let spec = AppSpec::<App> {
@@ -571,6 +610,67 @@ mod tests {
     /// The colours of the 40 dp rows at the top of the window: the title bar.
     fn title_bar_fills(rt: &Runtime<App>) -> Vec<Color> {
         rt.elements().into_iter().filter(|e| e.rect[1] == 0.0 && e.rect[3] == 40.0).map(|e| e.fill).collect()
+    }
+
+    /// The Speed search page's pixels, drawn headless at 2x, in each theme: the highlight colour
+    /// (Jewel's search match background, yellow 7 in the light theme and yellow 5 in the dark one)
+    /// lies only behind the matched parts of the names that match. For "gcu", `getCurrentUser`
+    /// shows two runs of it, "g" and "Cu", over less than half the name, and `setCurrentUser`, which
+    /// doesn't match, none. Without the matcher's spans there is no highlight at all.
+    #[test]
+    fn the_speed_search_page_draws_the_highlight_behind_the_matches_only() {
+        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        let gpu = Gpu::headless();
+        for (mode, shade) in [(Mode::Light, 7), (Mode::Dark, 5)] {
+            let bg = theme(mode).palette.yellow(shade);
+            let mut rt = crate::ruwel::fonts::runtime(App { section: 19, mode, ..App::default() }, view, (720.0, 600.0), Env::new(false, 2.0));
+            for _ in 0..5 { rt.frame(1.0 / 60.0); }
+            let (w, h) = ((rt.viewport.0 * 2.0) as u32, (rt.viewport.1 * 2.0) as u32);
+            let format = if rt.srgb_blend() { OFFSCREEN_FORMAT.remove_srgb_suffix() } else { OFFSCREEN_FORMAT };
+            let mut renderer = Renderer::new(&gpu.device, format);
+            renderer.set_srgb_blend(rt.srgb_blend());
+            let target = Offscreen::with_format(&gpu.device, w, h, format);
+            renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+            renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, (w, h));
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            renderer.draw(&mut enc, &target.view, rt.clear_color());
+            target.copy(&mut enc);
+            renderer.submit(&gpu.queue, enc);
+            let px = target.read(&gpu.device);
+            let want = { let h = bg.hex(); [1, 3, 5].map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap()) };
+            let is_bg = |x: u32, y: u32| { let i = ((y * w + x) * 4) as usize; (0..3).all(|c| px[i + c].abs_diff(want[c]) <= 2) };
+            // The columns of a name's row where the highlight shows anywhere: the glyphs drawn over it
+            // leave some of its pixels in each column it covers.
+            let highlighted = |name: &str| -> (Vec<u32>, [f32; 4]) {
+                let r = rt.elements().into_iter().find(|e| e.text.as_deref() == Some(name)).unwrap_or_else(|| panic!("no {name}")).rect;
+                let ys = ((r[1] - 2.0) * 2.0) as u32..((r[1] + r[3] + 2.0) * 2.0) as u32;
+                ((((r[0] - 2.0) * 2.0) as u32..((r[0] + r[2] + 2.0) * 2.0) as u32).filter(|&x| ys.clone().any(|y| is_bg(x, y))).collect(), r)
+            };
+            let (cols, r) = highlighted("getCurrentUser");
+            let runs = cols.windows(2).filter(|p| p[1] != p[0] + 1).count() + usize::from(!cols.is_empty());
+            assert!(runs == 2, "{mode:?}: getCurrentUser shows {runs} runs of highlight");
+            assert!((cols.len() as f32) < r[2] * 2.0 / 2.0, "{mode:?}: {} of {} columns highlighted", cols.len(), r[2] * 2.0);
+            assert!(highlighted("setCurrentUser").0.is_empty(), "{mode:?}: a name that doesn't match has no highlight");
+        }
+    }
+
+    /// The poll hook animates the Layout page's indeterminate progress bar, so `LAYOUT` must name
+    /// that page, not the last one.
+    #[test]
+    fn layout_names_the_layout_page() { assert_eq!(SECTIONS[LAYOUT], "Layout") }
+
+    /// The Speed search page draws each name that matches with Jewel's search match colours over
+    /// the ranges the matcher returns, and the others dimmed.
+    #[test]
+    fn the_speed_search_page_highlights_the_matches() {
+        use super::super::search::{MatchingCaseSensitivity, SpeedSearchMatcher};
+        let m = SpeedSearchMatcher::pattern("gcu", false, MatchingCaseSensitivity::None, "");
+        let n = SEARCH_NAMES.iter().filter(|name| m.matches(name).is_match()).count();
+        assert!(n > 0 && n < SEARCH_NAMES.len(), "{n} names match");
+        let mut rt = crate::ruwel::fonts::runtime(App { section: 19, ..App::default() }, view, (720.0, 600.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        let caption = format!("{n} of {} names match; try gcu, CU or hreq", SEARCH_NAMES.len());
+        assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some(caption.as_str())), "the caption counts {n}");
     }
 
     /// Jewel's title bar draws `inactiveBackground` while the window is not active.

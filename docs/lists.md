@@ -204,3 +204,56 @@ The harness's `double_click` step clicks twice 100 ms apart, and every runner ke
 steps at least 600 ms apart, so they are never a double click. Unit tests in `tree.rs` check every
 rule and quirk above, and unit tests in `lazy_tree.rs` check the pointer, the chevrons, the row
 width and the virtual rows.
+
+## Speed search
+
+Speed search lets a user find a row in a list or a tree by typing part of its text. Ruwel ports it
+in three steps, and this section covers the first one, the matcher. The search field on a list, and
+then on a tree, come next. The search field has to wait for in-window popups, because Jewel draws it
+in a popup over the list.
+
+### The matcher
+
+`ruwel::search` is Jewel's `SpeedSearchMatcher`. It decides whether a row's text matches what the
+user typed, and returns the parts of the text that matched, for highlighting. Here "gcu" matches the
+"g" and the "Cu" of `getCurrentUser`:
+
+```rust
+let m = SpeedSearchMatcher::pattern("gcu", false, MatchingCaseSensitivity::None, "").cached();
+assert_eq!(m.matches("getCurrentUser"), MatchResult::Match(vec![0..1, 3..5]));
+```
+
+`SpeedSearchMatcher::exact_substring` finds the first place where the typed text appears, as one
+range. `SpeedSearchMatcher::pattern` matches as IntelliJ matches names: by camel humps (`gCU`
+finds `getCurrentUser`), by the starts of words split by spaces, `_`, `-`, `:`, `+` and `.`, and by
+digits, with `*` and a space as wildcards. Its case sensitivity is `None`, `FirstLetter` (only the
+first letter's case counts) or `All`. Its `ignored_separators` are characters that a lower-case
+pattern may not skip over. A blank pattern matches nothing. `cached` keeps the results of the last
+100 texts, and `filter` keeps the items whose text matches.
+
+The ranges are byte ranges of the text. Inside, the matcher works as Jewel's does, on UTF-16 units,
+and asks for each unit what Java answers: whether it is upper case, a digit or a letter, and how its
+case changes. Those answers come from `rune-intui/src/ruwel/search/java_chars.rs`, which the JVM
+generates, since Rust's own character tables differ from Java's for some characters. With case
+ignored, the exact matcher compares as the JVM's `String.regionMatches` does: when both texts hold
+a character above U+00FF, it compares whole characters, so letters outside the Basic Multilingual
+Plane, such as Deseret's 𐐀 and 𐐨, match in either case.
+
+Jewel's quirks stay. A match lists its ranges in the order the matcher builds them, which is not
+always the order in the text. With `FirstLetter`, the pattern's first letter is compared with the
+case of the text's first character, wherever the match starts, as IntelliJ's matcher does.
+
+### How the matcher is tested
+
+Jewel's 54 matcher tests are ported one to one, with their names, to
+`rune-intui/src/ruwel/search/tests.rs`. Beyond those, `./gradlew dumpSpeedSearch` in `jewel-oracle`
+runs Jewel's own matchers over 62 texts and every pattern made from them, under all ten matcher
+options. It writes the matches to `parity/jewel_search/matches.json`, and `cargo test` checks that
+Ruwel gives the same result in each of the 364,560 cases. The texts include file names,
+identifiers, accented letters, Japanese, letters outside the Basic Multilingual Plane, and
+characters whose case changes their length. A Gradle test fails when the committed file or the
+character table differs from a fresh dump. Another test matches a pattern against 100,000 names.
+
+The showcase's Speed search page matches what you type against a fixed list of names. It highlights
+the matched parts of each name with Jewel's search match colours, and dims the names that don't
+match.

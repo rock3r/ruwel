@@ -40,6 +40,24 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### The speed-search matcher's documentation gives inclusive ranges, but it returns half-open ones
+
+- **Status:** open
+- **Found:** 2026-11-12, while working on #221 (the speed-search matcher)
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** `foundation/src/main/kotlin/org/jetbrains/jewel/foundation/search/SpeedSearchMatcher.kt`, the KDoc of `exactSubstringMatcher` and `patternMatcher`
+- **Certainty:** measured. Jewel's matcher returns `0 until 3` for the first example, as its tests expect.
+
+**What happens.** The KDoc says that `exactSubstringMatcher("foo")` gives `[0..3]` for "foobar", and that `patternMatcher("foo")` gives `[0..2, 3..4]` for "foboar". In Kotlin, `0..3` includes 3, so it would cover four characters. The code returns `0 until 3`, three characters, and Jewel's tests expect that.
+
+**What should happen.** The examples should say `0 until 3` (or `[0, 3)`), so that a reader who highlights the ranges doesn't take one character too many.
+
+**How we found it.** While we ported the matcher to Rust (#221), we found that the examples disagree with Jewel's tests and with the dump of Jewel's own results.
+
+**Minimal repro.** `SpeedSearchMatcher.exactSubstringMatcher("foo").matches("foobar")` returns `Match(ranges=[0..2])`, which Kotlin prints for `0 until 3`.
+
+**Effect on Ruwel.** None: Ruwel follows the code and returns `0..3` as a Rust range, which excludes 3.
+
 ### Tab cannot leave a lazy tree without visiting every node's chevron
 
 - **Status:** open
