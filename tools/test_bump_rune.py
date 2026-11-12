@@ -56,6 +56,10 @@ class ApplyTest(unittest.TestCase):
         git(self.vendor, "init", "-q")
         git(self.vendor, "config", "user.email", "t@example.com")
         git(self.vendor, "config", "user.name", "t")
+        # A global commit.gpgsign (for example SSH signing through an agent) must not reach the
+        # scratch repository: a CI runner cannot sign.
+        git(self.vendor, "config", "commit.gpgsign", "false")
+        git(self.vendor, "config", "tag.gpgsign", "false")
         for name in ("a.rs", "b.rs", "c.rs"):
             (self.vendor / name).write_text("".join(f"line {i}\n" for i in range(20)))
         git(self.vendor, "add", ".")
