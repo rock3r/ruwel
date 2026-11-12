@@ -20,7 +20,8 @@
 # opens with "headless run, not a gate". tools/bump_rune.py uses it to compare runs before and after a
 # Rune update (#145).
 # The on-screen goldens come from a cache (tools/golden_cache.py, issue #190). Each fixture has a key:
-# a hash of the Jewel versions, the shared capture code, the fixture's oracle source and scenarios,
+# a hash of the Jewel versions, the shared capture code (what the on-screen oracle reaches, from
+# `gradlew captureInputs`, issue #226), the fixture's oracle source and scenarios,
 # its headless trees and steps, and the machine (OS, display scale, screen colour profile, render
 # API, from `gradlew machineProbe`, which opens no window). A fixture whose key is in the cache takes
 # its goldens from there. Only the others are captured on screen, twice as before, and then stored.
@@ -117,6 +118,11 @@ else
     # Goldens for real-input frames: real Jewel windows on screen (opens brief always-on-top windows,
     # which take no focus unless --focus-tests), for the fixtures that the cache does not hold.
     (cd "$H/jewel-oracle" && ./gradlew -q machineProbe -PprobeOut="$H/out/machine.json")
+    # What the on-screen capture runs, for the shared part of the keys. If this fails, the keys fall
+    # back to every shared oracle input, which is safe but captures more.
+    rm -f "$H/out/capture_inputs.json"
+    (cd "$H/jewel-oracle" && ./gradlew -q captureInputs -PcaptureInputsOut="$H/out/capture_inputs.json") ||
+      echo "captureInputs failed: the golden cache keys fall back to every shared oracle input"
     if python3 "$H/tools/golden_cache.py" run --out "$H/out" --machine "$H/out/machine.json" \
          --capture "$H/capture_goldens.sh" ${fresh:+--fresh}; then :
     else

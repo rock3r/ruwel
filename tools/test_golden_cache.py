@@ -84,7 +84,9 @@ class Repo:
             "jewel-oracle/src/main/kotlin/styling/StylingDump.kt": "fun main() {}\n",
             f"{FIX}/Fixture.kt": "interface Fixture { val name: String }\n",
             f"{FIX}/ControlStates.kt": "class ControlStates\n",
-            f"{FIX}/Registry.kt": "val FIXTURES = listOf(ButtonsFixture, LinksFixture, IconsFixture)\n",
+            f"{FIX}/Registry.kt": "package fixtures\n\n// Every fixture.\nval FIXTURES: List<Fixture> = listOf(\n    ButtonsFixture,\n    LinksFixture,\n    IconsFixture,\n)\n",
+            "jewel-oracle/src/main/kotlin/ring/StateCheck.kt": "fun check() {}\n",
+            "jewel-oracle/src/main/kotlin/search/SpeedSearchDump.kt": "fun main() {}\n",
             f"{FIX}/ButtonsFixture.kt": 'object ButtonsFixture : Fixture {\n    override val name = "buttons"\n}\nval OK_COLOUR = 1\n',
             # Links uses a name from the buttons fixture; icons only mentions it in a comment.
             f"{FIX}/LinksFixture.kt": 'object LinksFixture : Fixture {\n    override val name = "links"\n    val c = OK_COLOUR\n}\n',
@@ -123,8 +125,33 @@ class Repo:
         rec.update(changes)
         self.write("out/jewel/provenance.json", json.dumps(rec))
 
-    def keys(self, machine=MACHINE):
-        return {fx: golden_cache.key_of(m) for fx, m in golden_cache.key_material(self.root, self.root / "out", machine).items()}
+    def keys(self, machine=MACHINE, log=None):
+        material = golden_cache.key_material(self.root, self.root / "out", machine, log=log or (lambda m: None))
+        return {fx: golden_cache.key_of(m) for fx, m in material.items()}
+
+    def capture_inputs(self, uses=None, classpath=None, task=None, **changes):
+        """Writes out/capture_inputs.json as `gradlew captureInputs` would for the current files.
+        `uses` replaces the graph of source files (each reached file: the files it uses)."""
+        o, f = "jewel-oracle/src/main/kotlin", FIX
+        uses = uses or {
+            f"{o}/ring/OnScreenOracle.kt": [f"{o}/Main.kt", f"{o}/ring/StateCheck.kt", f"{f}/Registry.kt", f"{f}/Fixture.kt"],
+            f"{o}/Main.kt": [f"{f}/Registry.kt", f"{f}/Fixture.kt", f"{f}/ControlStates.kt"],
+            f"{o}/ring/StateCheck.kt": [f"{f}/ControlStates.kt"],
+            f"{f}/Registry.kt": [f"{f}/ButtonsFixture.kt", f"{f}/LinksFixture.kt", f"{f}/IconsFixture.kt", f"{f}/Fixture.kt"],
+            f"{f}/Fixture.kt": [f"{f}/ControlStates.kt"], f"{f}/ControlStates.kt": [],
+            f"{f}/ButtonsFixture.kt": [f"{f}/Fixture.kt"], f"{f}/LinksFixture.kt": [f"{f}/Fixture.kt", f"{f}/ButtonsFixture.kt"],
+            f"{f}/IconsFixture.kt": [f"{f}/Fixture.kt"],
+        }
+        checked = {p: h for p, h in provenance.oracle_inputs(self.root).items() if not p.startswith("scenarios/")}
+        ci = {"format": 1, "entries": ["ring.OnScreenOracleKt"],
+              "sources": {p: {"sha256": checked[p], "uses": sorted(u)} for p, u in uses.items()},
+              "classpath": classpath or ["org.jetbrains.jewel:jewel-ui:0.42.0 jewel-ui-0.42.0.jar", "file icons.jar sha256=00"],
+              "task": task or {"mainClass": "ring.OnScreenOracleKt", "jvmArgs": ["--enable-native-access=ALL-UNNAMED"],
+                               "systemProperties": {"oracle.focus": "none", "oracle.repoRoot": "<repo>"},
+                               "launcher": {"version": "25.0.1", "vendor": "JetBrains"}},
+              "checked": checked}
+        ci.update(changes)
+        self.write("out/capture_inputs.json", json.dumps(ci))
 
     def run(self, fresh=False, machine=MACHINE, captured_machine=None, colour=None, fail=False):
         """Runs the cache with the fake capture. Returns (status, captures made, log lines)."""
@@ -236,6 +263,204 @@ class KeyTest(unittest.TestCase):
         self.assertIn("stale", str(e.exception))
 
 
+class ReachableKeyTest(unittest.TestCase):
+    """The shared part from `gradlew captureInputs` (issue #226): only what the on-screen oracle reaches."""
+
+    def setUp(self):
+        self.repo = Repo()
+        self.repo.capture_inputs()
+        self.before = self.repo.keys()
+
+    def tearDown(self):
+        shutil.rmtree(self.repo.root)
+
+    def changed(self, **capture_inputs):
+        self.repo.capture_inputs(**capture_inputs)
+        after = self.repo.keys()
+        return sorted(fx for fx in after if after[fx] != self.before[fx])
+
+    def edit(self, rel, text="// changed\n"):
+        self.repo.write(rel, (self.repo.root / rel).read_text() + text if (self.repo.root / rel).exists() else text)
+        self.repo.headless()
+
+    def test_the_shared_part_is_what_the_capture_reaches(self):
+        m = golden_cache.key_material(self.repo.root, self.repo.root / "out", MACHINE, log=lambda m: None)["buttons"]
+        self.assertEqual("reachable", m["shared"]["mode"])
+        self.assertEqual(["jewel-oracle/src/main/kotlin/Main.kt", f"{FIX}/ControlStates.kt", f"{FIX}/Fixture.kt",
+                          "jewel-oracle/src/main/kotlin/ring/OnScreenOracle.kt", "jewel-oracle/src/main/kotlin/ring/StateCheck.kt"],
+                         list(m["shared"]["sources"]))
+
+    def test_files_the_capture_does_not_reach_change_no_key(self):
+        for rel in ["jewel-oracle/src/main/kotlin/search/SpeedSearchDump.kt", "jewel-oracle/src/main/kotlin/styling/StylingDump.kt",
+                    "jewel-oracle/src/main/kotlin/ring/MachineProbe.kt", "jewel-oracle/build.gradle.kts",
+                    "jewel-oracle/settings.gradle.kts", "jewel-oracle/gradle/wrapper/gradle-wrapper.properties",
+                    "rune-intui/src/ruwel/button.rs", "README.md"]:
+            with self.subTest(rel):
+                self.edit(rel)
+                self.assertEqual([], self.changed())
+
+    def test_a_change_to_a_reached_file_changes_every_key(self):
+        for rel in ["jewel-oracle/src/main/kotlin/ring/StateCheck.kt", "jewel-oracle/src/main/kotlin/ring/OnScreenOracle.kt",
+                    "jewel-oracle/src/main/kotlin/Main.kt", f"{FIX}/Fixture.kt", f"{FIX}/ControlStates.kt", "capture_goldens.sh"]:
+            with self.subTest(rel):
+                self.edit(rel)
+                self.assertEqual(self.repo.fixtures, self.changed())
+                self.before = self.repo.keys()
+
+    def test_a_newly_reached_file_changes_every_key(self):
+        o = "jewel-oracle/src/main/kotlin"
+        self.edit(f"{o}/ring/New.kt", "fun helper() {}\n")
+        self.assertEqual([], self.changed())
+        self.repo.capture_inputs()
+        uses = json.loads((self.repo.root / "out/capture_inputs.json").read_text())["sources"]
+        graph = {p: s["uses"] for p, s in uses.items()}
+        graph[f"{o}/ring/StateCheck.kt"] = graph[f"{o}/ring/StateCheck.kt"] + [f"{o}/ring/New.kt"]
+        graph[f"{o}/ring/New.kt"] = []
+        self.assertEqual(self.repo.fixtures, self.changed(uses=graph))
+
+    def test_the_classpath_and_the_task_change_every_key(self):
+        task = {"mainClass": "ring.OnScreenOracleKt", "jvmArgs": ["--enable-native-access=ALL-UNNAMED"],
+                "systemProperties": {"oracle.focus": "none", "oracle.repoRoot": "<repo>"}, "launcher": {"version": "25.0.1", "vendor": "JetBrains"}}
+        for name, change in [
+            ("dependency version", {"classpath": ["org.jetbrains.jewel:jewel-ui:0.43.0 jewel-ui-0.43.0.jar", "file icons.jar sha256=00"]}),
+            ("file dependency", {"classpath": ["org.jetbrains.jewel:jewel-ui:0.42.0 jewel-ui-0.42.0.jar", "file icons.jar sha256=01"]}),
+            ("JVM argument", {"task": dict(task, jvmArgs=["--enable-native-access=ALL-UNNAMED", "-Xmx2g"])}),
+            ("system property", {"task": dict(task, systemProperties={"oracle.focus": "none", "oracle.repoRoot": "<repo>", "skiko.renderApi": "SOFTWARE"})}),
+            ("launcher", {"task": dict(task, launcher={"version": "25.0.2", "vendor": "JetBrains"})}),
+            ("Compose compiler setting", {"task": dict(task, kotlinCompiler={"compose": {"featureFlags": ["StrongSkipping"]}})}),
+        ]:
+            with self.subTest(name):
+                self.assertEqual(self.repo.fixtures, self.changed(**change))
+
+    def test_a_fixtures_own_files_change_only_its_key_and_its_users(self):
+        self.edit(f"{FIX}/IconsFixture.kt")
+        self.assertEqual(["icons"], self.changed())
+        self.before = self.repo.keys()
+        # Links uses the buttons fixture (in the class graph and in the source).
+        self.edit(f"{FIX}/ButtonsFixture.kt")
+        self.assertEqual(["buttons", "links"], self.changed())
+
+    def test_a_fixture_that_uses_another_only_in_the_class_graph_takes_its_file(self):
+        # Icons names nothing of links in its source, but its classes use the links fixture.
+        uses = json.loads((self.repo.root / "out/capture_inputs.json").read_text())["sources"]
+        graph = {p: s["uses"] for p, s in uses.items()}
+        graph[f"{FIX}/IconsFixture.kt"] = graph[f"{FIX}/IconsFixture.kt"] + [f"{FIX}/LinksFixture.kt"]
+        self.repo.capture_inputs(uses=graph)
+        self.before = self.repo.keys()
+        self.edit(f"{FIX}/LinksFixture.kt")
+        self.assertEqual(["icons", "links"], self.changed(uses=graph))
+
+    def test_a_fixture_file_that_shared_code_uses_is_shared(self):
+        o = "jewel-oracle/src/main/kotlin"
+        uses = json.loads((self.repo.root / "out/capture_inputs.json").read_text())["sources"]
+        graph = {p: s["uses"] for p, s in uses.items()}
+        graph[f"{o}/Main.kt"] = graph[f"{o}/Main.kt"] + [f"{FIX}/IconsFixture.kt"]
+        self.repo.capture_inputs(uses=graph)
+        self.before = self.repo.keys()
+        self.edit(f"{FIX}/IconsFixture.kt")
+        self.assertEqual(self.repo.fixtures, self.changed(uses=graph))
+
+    def test_adding_a_fixture_to_the_registry_changes_no_other_key(self):
+        self.edit(f"{FIX}/Registry.kt", "")
+        self.repo.write(f"{FIX}/Registry.kt", (self.repo.root / f"{FIX}/Registry.kt").read_text().replace("IconsFixture,", "IconsFixture,\n    NewFixture,"))
+        self.repo.write(f"{FIX}/NewFixture.kt", 'object NewFixture : Fixture {\n    override val name = "new"\n}\n')
+        self.repo.headless()
+        self.assertEqual([], self.changed())
+
+    def test_a_registry_with_more_than_the_list_is_shared(self):
+        self.edit(f"{FIX}/Registry.kt", "fun helper() = 1\n")
+        self.assertEqual(self.repo.fixtures, self.changed())
+        # It uses every fixture file, so those are shared now too.
+        self.before = self.repo.keys()
+        self.edit(f"{FIX}/IconsFixture.kt")
+        self.assertEqual(self.repo.fixtures, self.changed())
+
+    def test_a_registry_that_names_an_unknown_object_is_shared(self):
+        text = (self.repo.root / f"{FIX}/Registry.kt").read_text()
+        self.repo.write(f"{FIX}/Registry.kt", text.replace("IconsFixture,", "IconsFixture,\n    Helper,"))
+        self.repo.headless()
+        self.assertEqual(self.repo.fixtures, self.changed())
+
+
+class FallbackTest(unittest.TestCase):
+    """Without usable capture inputs the shared part is every shared oracle input, never less."""
+
+    def setUp(self):
+        self.repo = Repo()
+
+    def tearDown(self):
+        shutil.rmtree(self.repo.root)
+
+    def material(self):
+        lines = []
+        m = golden_cache.key_material(self.repo.root, self.repo.root / "out", MACHINE, log=lines.append)["buttons"]
+        return m, lines
+
+    def assert_broad(self, reason):
+        m, lines = self.material()
+        self.assertEqual("broad", m["shared"]["mode"])
+        self.assertEqual(1, len(lines), lines)
+        self.assertIn("falls back to every shared oracle input", lines[0])
+        self.assertIn(reason, lines[0])
+        # Every oracle input that is not a fixture's own file, a scenario, the registry or styling/.
+        files = m["shared"]["files"]
+        for rel in ["jewel-oracle/build.gradle.kts", "jewel-oracle/src/main/kotlin/Main.kt", "jewel-oracle/src/main/kotlin/ring/StateCheck.kt",
+                    "jewel-oracle/src/main/kotlin/search/SpeedSearchDump.kt", f"{FIX}/Fixture.kt", "capture_goldens.sh"]:
+            self.assertIn(rel, files)
+        return m
+
+    def test_missing(self):
+        self.assert_broad("is missing")
+
+    def test_stale(self):
+        self.repo.capture_inputs()
+        self.repo.write("jewel-oracle/src/main/kotlin/ring/StateCheck.kt", "fun check() { changed() }\n")
+        self.repo.headless()
+        self.assert_broad("is stale: changed since it was made: jewel-oracle/src/main/kotlin/ring/StateCheck.kt")
+
+    def test_a_new_file_makes_it_stale(self):
+        self.repo.capture_inputs()
+        self.repo.write("jewel-oracle/src/main/kotlin/ring/New.kt", "fun helper() {}\n")
+        self.repo.headless()
+        self.assert_broad("is stale")
+
+    def test_broken(self):
+        for name, write in [("cannot be read", lambda: self.repo.write("out/capture_inputs.json", "{")),
+                            ("another format", lambda: self.repo.capture_inputs(format=0)),
+                            ("incomplete", lambda: self.repo.capture_inputs(classpath=[], sources={})),
+                            ("inconsistent", lambda: self.repo.capture_inputs(uses={"jewel-oracle/src/main/kotlin/Main.kt": ["nowhere.kt"]}))]:
+            with self.subTest(name):
+                write()
+                self.assert_broad(name)
+
+    def test_the_fallback_key_differs_from_the_reachable_key(self):
+        broad = self.repo.keys()
+        self.repo.capture_inputs()
+        self.assertTrue(all(broad[fx] != k for fx, k in self.repo.keys().items()))
+
+    def test_a_run_says_that_it_falls_back(self):
+        _, _, lines = self.repo.run()
+        self.assertTrue(any("falls back to every shared oracle input" in line for line in lines), lines)
+
+
+class RealCaptureInputsTest(unittest.TestCase):
+    """The file that `./gradlew captureInputs` wrote in this checkout, if a run left one."""
+
+    def test_lists_the_capture_code_and_not_the_headless_tools(self):
+        ci, why = golden_cache.capture_inputs(REPO, REPO / "out/capture_inputs.json")
+        if not ci:
+            self.skipTest(why)
+        o = "jewel-oracle/src/main/kotlin"
+        for rel in ["ring/OnScreenOracle.kt", "ring/StateCheck.kt", "ring/ScreenCapture.kt", "ring/FocusHelper.kt",
+                    "Popups.kt", "DerivedKeys.kt", "Main.kt", "fixtures/Fixture.kt", "fixtures/ControlStates.kt"]:
+            self.assertIn(f"{o}/{rel}", ci["sources"])
+        for rel in ["styling/StylingDump.kt", "ring/MachineProbe.kt", "ring/RasterEvidence.kt", "ring/RingProbe.kt"]:
+            self.assertNotIn(f"{o}/{rel}", ci["sources"])
+        self.assertEqual(["ring.OnScreenOracleKt"], ci["entries"])
+        self.assertIn("--enable-native-access=ALL-UNNAMED", ci["task"]["jvmArgs"])
+        self.assertTrue(any(c.startswith("org.jetbrains.jewel:jewel-int-ui-standalone:") for c in ci["classpath"]))
+
+
 class RunTest(unittest.TestCase):
     def setUp(self):
         self.repo = Repo()
@@ -288,6 +513,15 @@ class RunTest(unittest.TestCase):
         # The capture replaced out/jewel_screen; the hits were copied in after it.
         for fx in self.repo.fixtures:
             self.assertTrue((self.repo.root / f"out/jewel_screen/{fx}/normal.png").is_file())
+
+    def test_a_change_the_capture_does_not_reach_captures_nothing(self):
+        self.repo.capture_inputs()
+        self.repo.run()
+        self.repo.write("jewel-oracle/src/main/kotlin/search/SpeedSearchDump.kt", "fun main() { dump() }\n")
+        self.repo.headless()
+        self.repo.capture_inputs()
+        _, captures, _ = self.repo.run()
+        self.assertEqual([], captures)
 
     def test_a_ruwel_change_captures_nothing(self):
         self.repo.run()

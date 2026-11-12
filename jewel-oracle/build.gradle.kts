@@ -1,3 +1,7 @@
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.security.MessageDigest
+
 plugins {
     kotlin("jvm") version "2.3.20"
     id("org.jetbrains.kotlin.plugin.compose") version "2.3.20"
@@ -228,4 +232,215 @@ tasks.register<JavaExec>("renderJsvg") {
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
     systemProperty("java.awt.headless", "true")
     args(project.findProperty("outDir") ?: rootProject.file("../out/jsvg").path)
+}
+
+// What the on-screen capture runs, for the golden cache key (tools/golden_cache.py, issue #226).
+// Starting from onScreenOracle's main class, it follows the references between the compiled main
+// classes (jdeps, from the JDK of onScreenOracle's toolchain), the inline functions they contain
+// (Kotlin's SourceDebugExtension), class names in string constants and the names of `const val`
+// constants. It maps each class reached to its source file (package and SourceFile attribute) and
+// writes, as JSON: each source file reached, with its sha256 and the source files it uses; the
+// task's resolved classpath (module coordinates; a content hash for any other file); its JVM
+// arguments, system properties and Java launcher; the Kotlin and Compose compiler settings; and the
+// sha256 of every file the result was computed from, so a stale result can be found. A path in the
+// repository is written relative to it. It hashes sources, not classes: the Compose compiler writes
+// other classes for the same source after an incremental build. Opens no window.
+// Usage: ./gradlew captureInputs -PcaptureInputsOut=<file>   (default: ../out/capture_inputs.json)
+abstract class CaptureInputs : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val classesDirs: ConfigurableFileCollection
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val checkedFiles: ConfigurableFileCollection
+    @get:Classpath abstract val taskClasspath: ConfigurableFileCollection
+    @get:Internal abstract val artifacts: SetProperty<org.gradle.api.artifacts.result.ResolvedArtifactResult>
+    @get:Input abstract val artifactIds: ListProperty<String>
+    @get:Input abstract val entries: ListProperty<String>
+    @get:Input abstract val taskConfig: Property<String>
+    @get:Input abstract val jdeps: Property<String>
+    @get:Internal abstract val repoRoot: Property<String>
+    @get:OutputFile abstract val outFile: RegularFileProperty
+    @get:Inject abstract val exec: ExecOperations
+
+    private fun sha256(bytes: ByteArray) =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    /** The SourceFile and SourceDebugExtension attributes of a class file, and its string constants. */
+    private fun classAttributes(bytes: ByteArray): Triple<String?, String?, List<String>> {
+        val d = DataInputStream(bytes.inputStream())
+        d.skipBytes(8)
+        val n = d.readUnsignedShort()
+        val utf = arrayOfNulls<String>(n)
+        val strings = mutableListOf<Int>()
+        var i = 1
+        while (i < n) {
+            when (val tag = d.readUnsignedByte()) {
+                1 -> utf[i] = d.readUTF()
+                3, 4, 9, 10, 11, 12, 17, 18 -> d.skipBytes(4)
+                5, 6 -> { d.skipBytes(8); i++ }
+                8 -> strings += d.readUnsignedShort()
+                7, 16, 19, 20 -> d.skipBytes(2)
+                15 -> d.skipBytes(3)
+                else -> throw GradleException("unknown constant pool tag $tag")
+            }
+            i++
+        }
+        d.skipBytes(6)
+        d.skipBytes(2 * d.readUnsignedShort())
+        repeat(2) { repeat(d.readUnsignedShort()) { d.skipBytes(6); repeat(d.readUnsignedShort()) { d.skipBytes(2); d.skipBytes(d.readInt()) } } }
+        var source: String? = null
+        var smap: String? = null
+        repeat(d.readUnsignedShort()) {
+            val name = utf[d.readUnsignedShort()]
+            val body = ByteArray(d.readInt()).also { d.readFully(it) }
+            if (name == "SourceFile") source = utf[((body[0].toInt() and 255) shl 8) or (body[1].toInt() and 255)]
+            if (name == "SourceDebugExtension") smap = String(body, Charsets.UTF_8)
+        }
+        return Triple(source, smap, strings.mapNotNull { utf[it] })
+    }
+
+    @TaskAction
+    fun write() {
+        val root = File(repoRoot.get())
+        fun rel(f: File) = f.absoluteFile.relativeTo(root).invariantSeparatorsPath
+        // Every source file, by its package and file name.
+        val sources = mutableMapOf<Pair<String, String>, File>()
+        for (f in checkedFiles.files.filter { it.extension == "kt" || it.extension == "java" }) {
+            val pkg = Regex("""^\s*package\s+([\w.]+)""", RegexOption.MULTILINE).find(f.readText())?.groupValues?.get(1) ?: ""
+            if (sources.put(pkg to f.name, f) != null) throw GradleException("two source files ${f.name} in package '$pkg'")
+        }
+        // Every main class: its file, its source file and its inlined source classes.
+        val classFile = mutableMapOf<String, File>()
+        val sourceFile = mutableMapOf<String, String?>()
+        val inlined = mutableMapOf<String, List<String>>()
+        val named = mutableMapOf<String, List<String>>()
+        val dirs = classesDirs.files.filter { it.isDirectory }
+        for (dir in dirs) dir.walkTopDown().filter { it.isFile && it.extension == "class" }.forEach { cf ->
+            val name = cf.relativeTo(dir).invariantSeparatorsPath.removeSuffix(".class").replace('/', '.')
+            if (name.endsWith("module-info") || name.endsWith("package-info")) return@forEach
+            val (source, smap, strings) = classAttributes(cf.readBytes())
+            classFile[name] = cf
+            sourceFile[name] = source
+            // A class started by name, such as a helper process: `ProcessBuilder(java, ..., "ring.FocusHelperKt")`.
+            named[name] = strings.map { it.replace('/', '.') }
+            // SMAP: "+ <id> <file>" followed by the internal name of the class it belongs to.
+            inlined[name] = smap?.substringAfter("*F\n", "")?.substringBefore("*L")?.lines()
+                ?.zipWithNext()?.filter { it.first.startsWith("+ ") }?.map { it.second.trim().replace('/', '.') }.orEmpty()
+        }
+        // A nested class belongs to the file of its top-level class. (Its own SourceFile can name
+        // another file: a class copied from an inline function, such as `$$inlined$sortedBy$1`.)
+        val fileOf = classFile.keys.associateWith { name ->
+            val top = name.substringBefore('$').takeIf { it in classFile } ?: name
+            val pkg = top.substringBeforeLast('.', "")
+            val src = sourceFile[top] ?: throw GradleException("$top has no SourceFile attribute")
+            sources[pkg to src] ?: throw GradleException("no source file $src in package '$pkg' for $name")
+        }
+        // The references between main classes, from jdeps.
+        val out = ByteArrayOutputStream()
+        exec.exec {
+            commandLine(listOf(jdeps.get(), "-verbose:class", "-filter:none") + dirs.map { it.path })
+            standardOutput = out
+        }
+        val uses = mutableMapOf<String, MutableSet<String>>()
+        val line = Regex("""^\s+(\S+)\s+->\s+(\S+)\s""")
+        for (l in out.toString().lines()) {
+            val m = line.find(l) ?: continue
+            val (from, to) = m.destructured
+            if (from in classFile && to in classFile) uses.getOrPut(from) { mutableSetOf() } += to
+        }
+        if (classFile.isNotEmpty() && uses.isEmpty()) throw GradleException("jdeps reported no references between the main classes")
+        val classesOf = classFile.keys.groupBy { fileOf.getValue(it) }
+        // The compiler copies a `const val` into each class that uses it, with no reference to the
+        // class that declares it. So a file also uses every file whose constant names appear in its
+        // text. (A name found in a comment only makes the key wider.)
+        val constants = classesOf.keys.associateWith { f ->
+            Regex("""\bconst\s+val\s+(\w+)""").findAll(f.readText()).map { it.groupValues[1] }.toList()
+        }.filterValues { it.isNotEmpty() }
+        val fileUses = classesOf.mapValues { (f, cs) ->
+            val text = f.readText()
+            val byName = constants.filterValues { names -> names.any { Regex("""\b${Regex.escape(it)}\b""").containsMatchIn(text) } }.keys
+            (cs.flatMap { c -> uses[c].orEmpty() + (inlined[c].orEmpty() + named[c].orEmpty()).filter { it in classFile } }
+                .map { fileOf.getValue(it) } + byName).toSet() - f
+        }
+        val starts = entries.get().filter { it in classFile }
+        if (starts.isEmpty()) throw GradleException("the entry point ${entries.get()} is not a main class")
+        val reached = linkedSetOf<File>()
+        val todo = ArrayDeque(starts.map { fileOf.getValue(it) })
+        while (todo.isNotEmpty()) {
+            val f = todo.removeFirst()
+            if (reached.add(f)) todo += fileUses[f].orEmpty()
+        }
+        // The classpath, without the main classes (they are in `sources`).
+        val ids = artifacts.get().associate { it.file.absoluteFile to it.id.componentIdentifier }
+        val skip = dirs.map { it.absoluteFile }.toSet()
+        val classpath = taskClasspath.files.filter { it.exists() && it.absoluteFile !in skip }.map { f: File ->
+            val id = ids[f.absoluteFile]
+            if (id is org.gradle.api.artifacts.component.ModuleComponentIdentifier) "${id.group}:${id.module}:${id.version} ${f.name}"
+            else if (f.isDirectory) "dir ${rel(f)} sha256=" + sha256(f.walkTopDown().filter { it.isFile }.sortedBy { it.path }
+                .joinToString("") { "${sha256(it.readBytes())}  ${it.relativeTo(f).invariantSeparatorsPath}\n" }.toByteArray())
+            else "file ${f.name} sha256=${sha256(f.readBytes())}"
+        }
+        val json = groovy.json.JsonOutput.toJson(sortedMapOf(
+            "format" to 1,
+            "entries" to starts,
+            "sources" to reached.associate { f ->
+                rel(f) to sortedMapOf(
+                    "sha256" to sha256(f.readBytes()),
+                    "uses" to fileUses.getValue(f).map(::rel).sorted())
+            }.toSortedMap(),
+            "classpath" to classpath,
+            "task" to groovy.json.JsonSlurper().parseText(taskConfig.get()),
+            "checked" to checkedFiles.files.associate { rel(it) to sha256(it.readBytes()) }.toSortedMap(),
+        ))
+        outFile.get().asFile.apply { parentFile.mkdirs() }.writeText(groovy.json.JsonOutput.prettyPrint(json) + "\n")
+    }
+}
+
+tasks.register<CaptureInputs>("captureInputs") {
+    val oracle = tasks.named<JavaExec>("onScreenOracle").get()
+    val repo = rootDir.parentFile
+    val main = sourceSets["main"]
+    classesDirs.from(main.output.classesDirs)
+    dependsOn(main.output)
+    // The files the oracle inputs (tools/provenance.py ORACLE_INPUTS) hold, without the scenarios.
+    checkedFiles.from(files("build.gradle.kts", "settings.gradle.kts", "gradle/wrapper/gradle-wrapper.properties"),
+        fileTree("src/main") { exclude { it.name.startsWith(".") } })
+    taskClasspath.from(oracle.classpath)
+    val resolved = configurations["runtimeClasspath"].incoming.artifacts.resolvedArtifacts
+    artifacts.set(resolved)
+    artifactIds.set(resolved.map { set -> set.map { it.id.componentIdentifier.displayName }.sorted() })
+    // The main class, and any system property that names a class (such as a log manager).
+    entries.set(provider { listOfNotNull(oracle.mainClass.orNull) + oracle.systemProperties.values.map { it.toString() } })
+    val launcher = oracle.javaLauncher
+    val compile = tasks.named<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>("compileKotlin").get()
+    val compose = project.extensions.getByType<org.jetbrains.kotlin.compose.compiler.gradle.ComposeCompilerGradlePluginExtension>()
+    val compilerPlugins = configurations["kotlinCompilerPluginClasspathMain"].incoming.artifacts.resolvedArtifacts
+    taskConfig.set(provider {
+        fun norm(v: Any?) = v?.toString()?.replace(repo.path, "<repo>")
+        // How the classes were compiled: the compiler's options, its plugins (such as the Compose
+        // compiler) and the Compose compiler's settings.
+        val options = compile.compilerOptions
+        val compiler = sortedMapOf(
+            "jvmTarget" to options.jvmTarget.orNull?.target, "languageVersion" to options.languageVersion.orNull?.version,
+            "apiVersion" to options.apiVersion.orNull?.version, "freeCompilerArgs" to options.freeCompilerArgs.get(),
+            "optIn" to options.optIn.get(), "javaParameters" to options.javaParameters.orNull,
+            "plugins" to compilerPlugins.get().map { it.id.componentIdentifier.displayName }.sorted(),
+            "compose" to sortedMapOf(
+                "featureFlags" to compose.featureFlags.get().map { it.toString() }.sorted(),
+                "includeSourceInformation" to compose.includeSourceInformation.orNull,
+                "includeTraceMarkers" to compose.includeTraceMarkers.orNull,
+                "stabilityConfigurationFiles" to compose.stabilityConfigurationFiles.get()
+                    .map { f -> f.asFile.let { "${norm(it.path)} sha256=" + it.takeIf { it.isFile }?.readBytes()?.let { b -> MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) } } } }),
+        )
+        groovy.json.JsonOutput.toJson(sortedMapOf(
+            "kotlinCompiler" to compiler,
+            "mainClass" to oracle.mainClass.orNull,
+            "jvmArgs" to oracle.jvmArgs.orEmpty().map(::norm) + oracle.jvmArgumentProviders.flatMap { it.asArguments() }.map(::norm),
+            "systemProperties" to oracle.systemProperties.mapValues { norm(it.value) }.toSortedMap(),
+            "minHeapSize" to oracle.minHeapSize, "maxHeapSize" to oracle.maxHeapSize,
+            "defaultCharacterEncoding" to oracle.defaultCharacterEncoding, "enableAssertions" to oracle.enableAssertions,
+            "workingDir" to norm(oracle.workingDir.path),
+            "launcher" to launcher.get().metadata.let { mapOf("version" to it.javaRuntimeVersion, "vendor" to it.vendor) },
+        ))
+    })
+    jdeps.set(launcher.map { it.metadata.installationPath.file("bin/jdeps").asFile.path })
+    repoRoot.set(repo.path)
+    outFile.set(file(project.findProperty("captureInputsOut") as String? ?: "../out/capture_inputs.json"))
 }

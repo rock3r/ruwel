@@ -83,6 +83,28 @@ every fixture's headless tree and steps, so `--skip-jewel` checks it as before. 
 time of the cached capture) or `stored` and, with `--fresh`, `cache_check` (`same`, `differs` or
 `no entry`).
 
+The shared capture code in the key comes from `./gradlew captureInputs`, which writes
+`out/capture_inputs.json`. It holds:
+
+- `entries`: the main class of `onScreenOracle`, where the search starts;
+- `sources`: each oracle source file that the on-screen oracle reaches, with its `sha256` and the
+  files it `uses`. The task finds the references with `jdeps` (from the JDK of the task), the inline
+  functions in Kotlin's `SourceDebugExtension` attribute, class names in string constants, and the
+  names of `const val` constants in the source text. It maps a class to its file by its package and
+  its `SourceFile` attribute; a nested class goes with its top-level class;
+- `classpath`: the resolved classpath of the task, one line per entry: the module coordinates and
+  version with the file name, or the sha256 of a file or directory that is not a module;
+- `task`: the main class, JVM arguments, system properties, heap sizes, encoding, working directory
+  and Java launcher (version and vendor) of `onScreenOracle`, and in `kotlinCompiler` the options of
+  `compileKotlin`, its compiler plugins (such as the Compose compiler) and the Compose compiler
+  settings. The repository path is written as
+  `<repo>`, so every checkout of the same commit has the same key;
+- `checked`: the sha256 of every file the result was made from (the oracle inputs without the
+  scenarios). `tools/golden_cache.py` uses the file only when these match the current files.
+  Otherwise it falls back to every shared oracle input and says why.
+
+`tools/golden_cache.py keys` prints, for each fixture, the key and everything it holds.
+
 The machine facts in the key come from `./gradlew machineProbe` (`ring/MachineProbe.kt`). It reads
 `os` with the same code as the records, the scale of AWT's default screen, the sha256 of that
 screen's ICC profile (`ScreenCapture.primaryScreenIcc`), Skiko's render API and `scrollbars` with

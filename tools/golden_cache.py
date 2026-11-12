@@ -13,13 +13,19 @@ Usage:
 The key of a fixture is the sha256 of everything that decides its on-screen goldens:
 - the versions in the headless oracle's record (OUT/jewel/provenance.json): Jewel, Compose, Skiko,
   the Kotlin standard library, the JDK and the hashes of the font files;
-- the shared capture code: every oracle input (tools/provenance.py ORACLE_INPUTS) that is not
-  a fixture's own file or scenario, so the build files, Main.kt, ring/ and the shared fixture code,
-  and capture_goldens.sh. Two oracle inputs are left out because they are not on the capture path:
-  fixtures/Registry.kt (it only lists the fixtures, so adding a fixture does not capture the others
-  again) and styling/ (the styling dump);
+- the shared capture code (issue #226), from OUT/capture_inputs.json, which `gradlew captureInputs`
+  writes: the source files that the on-screen oracle reaches from its main class; the resolved
+  classpath of the onScreenOracle task (module coordinates and versions); the task's JVM arguments,
+  system properties and Java launcher; the Kotlin and Compose compiler settings; and
+  capture_goldens.sh.
+  A fixture's own file is in its own part, unless shared code uses it. fixtures/Registry.kt is left
+  out while it only lists the fixture objects, so adding a fixture does not capture the others again.
+  When that file is missing, stale or broken, the shared part falls back to every oracle input
+  that is not a fixture's own file or scenario (without Registry.kt and styling/), and the run
+  says so;
 - the fixture's own oracle source, the oracle sources of other fixtures that it uses, and its
-  scenarios/<fixture>/*.json;
+  scenarios/<fixture>/*.json. With capture inputs, "the files it uses" also come from the class
+  references between fixture files;
 - the headless outputs that the on-screen oracle reads for the fixture: its normal.tree.json
   (control positions) and steps_*.json (expected focus). The tree of each snap (<snap>.tree.json)
   is not in the key: only the comparator reads it;
@@ -51,7 +57,7 @@ import provenance  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ORACLE_FIXTURES = "jewel-oracle/src/main/kotlin/fixtures"
-FORMAT = 1
+FORMAT = 2
 # The exit status of `run` when a fresh capture differs from the cache. The goldens are complete,
 # so run_parity.sh still compares, and fails at the end.
 DRIFT = 3
@@ -116,9 +122,98 @@ def machine_facts(facts):
             "scrollbars": {k: (facts.get("scrollbars") or {}).get(k) for k in ("overlay", "jump_to_spot")}}
 
 
-def key_material(root, out, machine):
-    """{fixture: the dict its key hashes}, for every fixture of the headless run in OUT/jewel."""
+CAPTURE_INPUTS_FORMAT = 1
+REGISTRY = f"{ORACLE_FIXTURES}/Registry.kt"
+
+
+def pure_registry(root, files):
+    """True when Registry.kt only lists fixture objects: `val FIXTURES: List<Fixture> = listOf(...)`,
+    each name an object in a fixture's own file. Such a registry decides which fixtures run, not how
+    one is captured. The cache already captures a fixture alone or with others (the misses only), so
+    its goldens must not depend on the other fixtures in the run."""
+    p = root / REGISTRY
+    if not p.is_file():
+        return False
+    m = re.fullmatch(r"\s*package\s+fixtures\s+val\s+FIXTURES\s*:\s*List<Fixture>\s*=\s*listOf\(([\w\s,]*)\)\s*",
+                     strip_kotlin(p.read_text()))
+    if not m:
+        return False
+    objects = set()
+    for f in files.values():
+        objects |= set(re.findall(r"^\s*(?:internal\s+)?object\s+(\w+)", strip_kotlin((root / f).read_text()), re.M))
+    return all(n in objects for n in re.findall(r"\w+", m.group(1)))
+
+
+def capture_inputs(root, path):
+    """(what `gradlew captureInputs` wrote to `path`, None) when it is complete and was made from
+    the current oracle files, else (None, why not)."""
+    try:
+        ci = json.loads(pathlib.Path(path).read_text())
+    except FileNotFoundError:
+        return None, f"{path} is missing (./gradlew captureInputs writes it)"
+    except (OSError, ValueError) as e:
+        return None, f"{path} cannot be read: {e}"
+    if not isinstance(ci, dict) or ci.get("format") != CAPTURE_INPUTS_FORMAT:
+        return None, f"{path} has another format than {CAPTURE_INPUTS_FORMAT}"
+    sources, checked = ci.get("sources"), ci.get("checked")
+    if not (isinstance(sources, dict) and sources and isinstance(checked, dict) and ci.get("entries")
+            and isinstance(ci.get("classpath"), list) and ci["classpath"] and isinstance(ci.get("task"), dict)):
+        return None, f"{path} is incomplete"
+    now = {p: h for p, h in provenance.oracle_inputs(root).items() if not p.startswith("scenarios/")}
+    if checked != now:
+        changed = sorted(p for p in set(now) | set(checked) if now.get(p) != checked.get(p))
+        return None, f"{path} is stale: changed since it was made: {', '.join(changed[:5])}{' ...' if len(changed) > 5 else ''}"
+    for p, s in sources.items():
+        if not isinstance(s, dict) or now.get(p) != s.get("sha256") or any(u not in sources for u in s.get("uses", [])):
+            return None, f"{path} is inconsistent at {p}"
+    return ci, None
+
+
+def fixture_closure(own, ci, fixture_files):
+    """`own` (a fixture's files) and the fixture files that their classes use, through fixture files."""
+    seen, todo = set(), list(own)
+    while todo:
+        cur = todo.pop()
+        if cur not in seen:
+            seen.add(cur)
+            todo += [u for u in ((ci or {}).get("sources", {}).get(cur) or {}).get("uses", []) if u in fixture_files]
+    return seen
+
+
+def shared_part(root, ci, files):
+    """The shared part of every key from the capture inputs `ci`: the source files the on-screen
+    oracle reaches that are not a fixture's own file; the fixture files those shared files use; the
+    task's classpath and configuration (with the Kotlin compiler's); and capture_goldens.sh.
+    Registry.kt is left out while it only lists the fixtures (pure_registry)."""
+    fixture_files = set(files.values())
+    sources = ci["sources"]
+    shared = {p for p in sources if p not in fixture_files}
+    if pure_registry(root, files):
+        shared.discard(REGISTRY)
+    shared |= {u for p in shared for u in sources[p].get("uses", []) if u in fixture_files}
+    return {"mode": "reachable",
+            "sources": {p: sources[p]["sha256"] for p in sorted(shared)},
+            "classpath": ci["classpath"], "task": ci["task"],
+            "capture_goldens.sh": provenance.sha256(root / "capture_goldens.sh")}
+
+
+def broad_shared_part(root, inputs, every_own):
+    """The shared part when the capture inputs are not available: every oracle input that is not a
+    fixture's own file or scenario, so the build files, Main.kt, ring/ and the shared fixture code,
+    and capture_goldens.sh. Registry.kt and styling/ are left out, as before #226."""
+    shared = {p: h for p, h in inputs.items() if not p.startswith("scenarios/") and p not in every_own
+              and p != REGISTRY and not p.startswith("jewel-oracle/src/main/kotlin/styling/")}
+    shared["capture_goldens.sh"] = provenance.sha256(root / "capture_goldens.sh")
+    return {"mode": "broad", "files": dict(sorted(shared.items()))}
+
+
+def key_material(root, out, machine, inputs_path=None, log=None):
+    """{fixture: the dict its key hashes}, for every fixture of the headless run in OUT/jewel.
+    The shared part comes from `inputs_path` (default OUT/capture_inputs.json, written by
+    `gradlew captureInputs`). When that file is missing, stale or broken, the shared part falls
+    back to every shared oracle input, and `log` says why."""
     root, out = pathlib.Path(root), pathlib.Path(out)
+    log = log or (lambda m: print(m, file=sys.stderr))
     rec_path = out / "jewel/provenance.json"
     if not rec_path.is_file():
         raise SystemExit(f"{rec_path} is missing: run the headless oracle first")
@@ -129,17 +224,20 @@ def key_material(root, out, machine):
     files = oracle_fixture_files(root)
     own = fixture_sources(root, files)
     every_own = set(files.values())
-    # Not on the capture path: the registry only lists the fixtures (adding one must not capture
-    # the others again), and the styling dump is a separate program.
-    not_capture = {f"{ORACLE_FIXTURES}/Registry.kt"}
-    shared = {p: h for p, h in inputs.items() if not p.startswith("scenarios/") and p not in every_own
-              and p not in not_capture and not p.startswith("jewel-oracle/src/main/kotlin/styling/")}
-    shared["capture_goldens.sh"] = provenance.sha256(root / "capture_goldens.sh")
+    ci, why = capture_inputs(root, inputs_path or out / "capture_inputs.json")
+    if ci:
+        shared = shared_part(root, ci, files)
+    else:
+        log(f"goldens: the key falls back to every shared oracle input, because {why}")
+        shared = broad_shared_part(root, inputs, every_own)
     common = {"format": FORMAT, "versions": rec.get("versions"), "jdk": (rec.get("jdk") or {}).get("version"),
-              "fonts": rec.get("fonts"), "shared": dict(sorted(shared.items())), "machine": machine_facts(machine)}
+              "fonts": rec.get("fonts"), "shared": shared, "machine": machine_facts(machine)}
     material = {}
     for fx in rec.get("fixtures") or []:
-        mine = {p: inputs[p] for p in sorted(own.get(fx, ())) if p in inputs}
+        mine_files = own.get(fx, set())
+        if ci:
+            mine_files = fixture_closure(mine_files, ci, every_own)
+        mine = {p: inputs[p] for p in sorted(mine_files) if p in inputs}
         mine.update({p: h for p, h in inputs.items() if p.startswith(f"scenarios/{fx}/")})
         d = out / "jewel" / fx
         headless = {f"jewel/{fx}/{f.name}": provenance.sha256(f) for f in sorted(d.glob("*.json"))
@@ -276,7 +374,7 @@ def run(root, out, machine, capture, cache, fresh=False, log=print):
     """Fills OUT/jewel_screen. Returns the exit status: 0; 1 when the capture failed, so the goldens
     are not complete; or DRIFT when every golden is there but a fresh capture differs from the cache."""
     root, out = pathlib.Path(root), pathlib.Path(out)
-    material = key_material(root, out, machine)
+    material = key_material(root, out, machine, log=log)
     keys = {fx: key_of(m) for fx, m in material.items()}
     fixtures = sorted(keys)
     hits = {} if fresh else {fx: e for fx in fixtures if (e := cache.lookup(fx, keys[fx], machine))}
