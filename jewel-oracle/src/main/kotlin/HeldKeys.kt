@@ -13,7 +13,7 @@ import kotlinx.serialization.json.jsonPrimitive
  * a `key_repeat` (with a positive `count`) only of the one key that is down, a `key_up` only of a
  * key that is down, a `key` tap only of a key that is not held, and no key still down at the end.
  * Throws with the step's number and what is wrong. A key repeats only while it is the only key
- * held: a keyboard repeats only the last key that went down, and Compose's test input repeats on
+ * held: a keyboard repeats only the last key that went down, and the oracle times every repeat on
  * one clock that every held key shares.
  */
 fun checkHeldKeys(steps: JsonArray) {
@@ -38,7 +38,7 @@ fun checkHeldKeys(steps: JsonArray) {
     require(down.isEmpty()) { "the scenario ends with ${down.joinToString()} still down; end each held key with key_up" }
 }
 
-/** Compose's test input repeats a held key by itself: first after 500 ms, then every 50 ms. */
+/** A held key repeats first after 500 ms, then every 50 ms, as in Compose's test input. */
 const val INITIAL_REPEAT_MS = 500L
 const val SUBSEQUENT_REPEAT_MS = 50L
 
@@ -46,10 +46,12 @@ const val SUBSEQUENT_REPEAT_MS = 50L
 const val HELD_PAUSE_MS = 10L
 
 /**
- * The keys a headless scenario holds, on the test clock. Compose's test input repeats a held key by
- * itself as its clock moves on, while Rune's script repeats a key only when told to. So the headless
- * oracle keeps each pause between steps short of the next repeat, and a `key_repeat` moves the clock
- * just far enough for its repeats: a held key repeats only when the scenario says so, on both sides.
+ * The keys a headless scenario holds, on the test clock. A held key repeats only when the scenario
+ * says so, on both sides: Rune's script repeats a key only when told to, and the headless oracle
+ * sends a repeat only at a `key_repeat` step, at the times [repeats] gives (SceneKeys.kt, #233).
+ * Before #233 the oracle used Compose's test input, which repeats a held key by itself as its clock
+ * moves on, so the oracle kept each pause between steps short of the next repeat. It still does, so
+ * the timing of the existing scenarios stays the same.
  */
 class HeldKeys {
     private class Held(val since: Long, var repeats: Int)
@@ -62,13 +64,16 @@ class HeldKeys {
     /** When the held key's next repeat is due, on the test clock. */
     private fun next(h: Held) = h.since + INITIAL_REPEAT_MS + h.repeats * SUBSEQUENT_REPEAT_MS
 
-    /** How far to move the clock for `count` more repeats of `name`: to its last one. */
-    fun repeat(name: String, count: Int, now: Long): Long {
+    /** When `count` more repeats of `name` are due, on the test clock. */
+    fun repeats(name: String, count: Int): List<Long> {
         val h = held.getValue(name)
-        val last = next(h) + (count - 1) * SUBSEQUENT_REPEAT_MS
+        val first = next(h)
         h.repeats += count
-        return (last - now).coerceAtLeast(0)
+        return List(count) { first + it * SUBSEQUENT_REPEAT_MS }
     }
+
+    /** How far to move the clock for `count` more repeats of `name`: to its last one. */
+    fun repeat(name: String, count: Int, now: Long): Long = (repeats(name, count).last() - now).coerceAtLeast(0)
 
     /**
      * The pause after a step: `wanted`, or only [HELD_PAUSE_MS] while a key is held. Each event a

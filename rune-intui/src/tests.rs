@@ -123,6 +123,7 @@ fn scenario_key(step: &Value) -> KeyEvent {
     let key = match step["name"].as_str().unwrap() {
         "Tab" => Key::Tab, "Space" => Key::Text(" ".into()), "Enter" => Key::Enter, "Left" => Key::Left, "Right" => Key::Right,
         "Up" => Key::Up, "Down" => Key::Down, "Home" => Key::Home, "End" => Key::End, "PageUp" => Key::PageUp, "PageDown" => Key::PageDown,
+        "Escape" => Key::Escape,
         "A" if mods.cmd => Key::Command('a'),
         "A" => Key::Text("a".into()),
         n => panic!("key {n}") };
@@ -280,6 +281,25 @@ fn json_files(dir: &Path) -> Vec<PathBuf> {
 fn scenario_steps_name_the_arrow_keys() {
     assert_eq!(scenario_key(&json!({"op": "key", "name": "Left"})).key, Key::Left);
     assert_eq!(scenario_key(&json!({"op": "key_down", "name": "Right"})).key, Key::Right);
+}
+
+/// Escape, which closes a popup (#233), reaches Rune by its name.
+#[test]
+fn scenario_steps_name_escape() {
+    assert_eq!(scenario_key(&json!({"op": "key", "name": "Escape"})).key, Key::Escape);
+}
+
+/// Every key name the Jewel oracles take (`SCENARIO_KEY_NAMES` in the oracle's ScenarioKeys.kt)
+/// reaches Rune too (#233).
+#[test]
+fn scenario_steps_take_every_key_name_of_the_oracles() {
+    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../jewel-oracle/src/main/kotlin/ScenarioKeys.kt")).unwrap();
+    let list = src.split("val SCENARIO_KEY_NAMES = listOf(").nth(1).unwrap().split(')').next().unwrap();
+    let names: Vec<&str> = list.split(',').map(|n| n.trim().trim_matches('"')).collect();
+    assert!(names.len() >= 13 && names.contains(&"Escape"), "{names:?}");
+    for n in names {
+        scenario_key(&json!({"op": "key", "name": n}));
+    }
 }
 
 /// The keys a slider takes (#112) reach Rune by the same names.

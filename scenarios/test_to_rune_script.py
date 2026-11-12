@@ -1,7 +1,9 @@
 """Tests for to_rune_script.py: the held-key steps (#116) and the click button (#201)."""
+import re
 import unittest
+from pathlib import Path
 
-from to_rune_script import CLICK_GAP, DOUBLE_CLICK_GAP, check_held_keys, convert
+from to_rune_script import CLICK_GAP, DOUBLE_CLICK_GAP, KEYS, check_held_keys, convert
 
 
 def keys(events):
@@ -39,6 +41,17 @@ class HeldKeys(unittest.TestCase):
         names = ["Up", "Down", "Home", "End", "PageUp", "PageDown"]
         ev = convert({"steps": [{"op": "key", "name": n} for n in names]})["events"]
         self.assertEqual([k[1] for k in keys(ev) if k[0] == "key"], names)
+
+    def test_escape_reaches_rune_by_name(self):
+        ev = convert({"steps": [{"op": "key", "name": "Escape"}]})["events"]
+        self.assertEqual(keys(ev), [("key", "Escape", False), ("key-up", "Escape", False)])
+
+    def test_every_key_name_of_the_oracles_converts(self):
+        # SCENARIO_KEY_NAMES in the oracle's ScenarioKeys.kt: the names both Jewel runners take (#233).
+        src = (Path(__file__).resolve().parent.parent / "jewel-oracle/src/main/kotlin/ScenarioKeys.kt").read_text()
+        names = re.findall(r'"([^"]+)"', src.split("val SCENARIO_KEY_NAMES = listOf(")[1].split(")")[0])
+        self.assertIn("Escape", names)
+        self.assertEqual(sorted(KEYS), sorted(names))
 
     def test_ordinary_steps_stay_0_4_s_apart(self):
         ev = convert({"steps": [{"op": "key", "name": "Tab"}, {"op": "key", "name": "Space", "snap": "s"}, {"op": "key", "name": "Tab"}]})["events"]

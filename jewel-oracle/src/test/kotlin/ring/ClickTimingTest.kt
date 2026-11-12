@@ -12,8 +12,8 @@ class ClickTimingTest {
     private var clock = 0L
     private val events = mutableListOf<Triple<String, Long, Int>>()
     private val mouse = object : PrimaryMouse {
-        override fun down(px: Int, py: Int, count: Int) { events += Triple("down", clock, count) }
-        override fun up(px: Int, py: Int, count: Int) { events += Triple("up", clock, count) }
+        override suspend fun down(px: Int, py: Int, count: Int) { events += Triple("down", clock, count) }
+        override suspend fun up(px: Int, py: Int, count: Int) { events += Triple("up", clock, count) }
     }
     private val timing = ClickTiming({ clock }, { clock += it })
 

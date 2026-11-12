@@ -134,7 +134,7 @@ fun SemanticsNodeInteractionsProvider.popupsJson(fixture: Fixture): JsonObject {
     }
 }
 
-fun runComposeTest(fixture: Fixture, block: ComposeUiTest.() -> Unit) =
+fun runComposeTest(fixture: Fixture, block: SkikoComposeUiTest.() -> Unit) =
     runSkikoComposeUiTest(size = androidx.compose.ui.geometry.Size(fixture.width * SCALE, fixture.height * SCALE), density = Density(SCALE), block = block)
 
 /**
@@ -190,8 +190,9 @@ fun main(args: Array<String>) {
                 if (scene.name == "normal") writeTree(fixture, File(out, "normal.tree.json"))
             }
         }
-        // Behaviour oracle: interpret every shared scenario through Compose test input (pointer at
-        // coordinates, real key events), observe after every step, and capture `snap` steps.
+        // Behaviour oracle: interpret every shared scenario (pointer at coordinates through Compose's
+        // test input, keys sent to the scene as a window sends them), observe after every step, and
+        // capture `snap` steps.
         for (file in scenarioFiles(scenarioRoot, fixture)) {
             val sc = Json.parseToJsonElement(file.readText()).jsonObject
             val name = sc["name"]!!.jsonPrimitive.content
@@ -237,10 +238,13 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File, popups: MutableLi
     runComposeTest(fixture) {
         fixture.reset()
         var windowFocused by mutableStateOf(true)
-        setContent { WindowFocus(windowFocused) { fixture.Content() } }
+        // Keys go to the scene as a desktop window sends them, so Escape closes a popup (#233).
+        val keys = SceneKeys(this)
+        setContent { keys.Window { WindowFocus(windowFocused) { fixture.Content() } } }
         waitForIdle()
         requireContentFillsWindow(fixture.name, fixture.width, fixture.height, fixture.popups)
-        // Steps send their input through the main root; Compose routes it to the popups too.
+        // Pointer steps send their input through the main root, which enters the scene's input
+        // handler as scene.sendPointerEvent does: the popup layers get it too (SceneKeys.kt).
         fun root() = mainRoot(fixture.popups)
         fun point(step: JsonObject): Offset {
             step["key"]?.jsonPrimitive?.content?.let { k ->
@@ -252,21 +256,7 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File, popups: MutableLi
         checkHeldKeys(steps)
         val held = HeldKeys()
         val spacing = ClickSpacing()
-        fun scenarioKey(step: JsonObject) = when (val n = step["name"]!!.jsonPrimitive.content) {
-            "Tab" -> androidx.compose.ui.input.key.Key.Tab
-            "Space" -> androidx.compose.ui.input.key.Key.Spacebar
-            "Enter" -> androidx.compose.ui.input.key.Key.Enter
-            "Left" -> androidx.compose.ui.input.key.Key.DirectionLeft
-            "Right" -> androidx.compose.ui.input.key.Key.DirectionRight
-            "Up" -> androidx.compose.ui.input.key.Key.DirectionUp
-            "Down" -> androidx.compose.ui.input.key.Key.DirectionDown
-            "Home" -> androidx.compose.ui.input.key.Key.MoveHome
-            "End" -> androidx.compose.ui.input.key.Key.MoveEnd
-            "PageUp" -> androidx.compose.ui.input.key.Key.PageUp
-            "PageDown" -> androidx.compose.ui.input.key.Key.PageDown
-            "A" -> androidx.compose.ui.input.key.Key.A
-            else -> error("key $n")
-        }
+        fun scenarioKey(step: JsonObject) = composeKey(step["name"]!!.jsonPrimitive.content)
         for (el in steps) {
             val step = el.jsonObject
             val op = step["op"]!!.jsonPrimitive.content
@@ -289,11 +279,11 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File, popups: MutableLi
                     }
                     // The step's modifier keys go down before the click and up after it, also when it fails.
                     val held = modifierKeys(oracle.stepMods(step))
-                    if (held.isNotEmpty()) root().performKeyInput { held.forEach { keyDown(it) } }
+                    if (held.isNotEmpty()) keys.send { held.forEach { keyDown(it) } }
                     try {
                         root().performMouseInput { moveTo(p); press(button); release(button) }
                     } finally {
-                        if (held.isNotEmpty()) root().performKeyInput { held.reversed().forEach { keyUp(it) } }
+                        if (held.isNotEmpty()) keys.send { held.reversed().forEach { keyUp(it) } }
                     }
                 }
                 // Two primary clicks DOUBLE_CLICK_GAP_MS apart, at one point.
@@ -304,25 +294,26 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File, popups: MutableLi
                 "key" -> {
                     val key = scenarioKey(step)
                     val held = modifierKeys(oracle.stepMods(step))
-                    root().performKeyInput {
+                    keys.send {
                         held.forEach { keyDown(it) }
-                        try { pressKey(key) } finally { held.reversed().forEach { keyUp(it) } }
+                        try { tap(key) } finally { held.reversed().forEach { keyUp(it) } }
                     }
                 }
                 "key_down" -> {
                     val key = scenarioKey(step)
-                    root().performKeyInput { keyDown(key) }
+                    keys.send { keyDown(key) }
                     held.down(step["name"]!!.jsonPrimitive.content, mainClock.currentTime)
                 }
-                // The test input sends the repeats itself as its clock reaches them.
+                // Each repeat is another key down, at the time a keyboard would send it.
                 "key_repeat" -> {
                     val name = step["name"]!!.jsonPrimitive.content
-                    val by = held.repeat(name, step["count"]!!.jsonPrimitive.int, mainClock.currentTime)
-                    root().performKeyInput { advanceEventTime(by) }
+                    val key = scenarioKey(step)
+                    val times = held.repeats(name, step["count"]!!.jsonPrimitive.int)
+                    keys.send { times.forEach { repeat(key, it) } }
                 }
                 "key_up" -> {
                     val key = scenarioKey(step)
-                    root().performKeyInput { keyUp(key) }
+                    keys.send { keyUp(key) }
                     held.up(step["name"]!!.jsonPrimitive.content)
                 }
                 "window" -> windowFocused = windowActive(step)

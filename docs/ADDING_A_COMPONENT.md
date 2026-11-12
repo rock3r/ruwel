@@ -127,7 +127,7 @@ registry! {
 
 Add `scenarios/<name>/*.json`. Each file has a `name`, a `doc` and `steps`. A step is one of
 `move`, `down`, `up`, `click`, `double_click` (each at a `key` or at a point `at: [x, y]`), `key` (`Tab`,
-`Space`, `Enter`, the arrows, `Home`, `End`, `PageUp`, `PageDown` and `A`), the held-key steps `key_down`, `key_repeat` and `key_up` (see
+`Space`, `Enter`, the arrows, `Home`, `End`, `PageUp`, `PageDown`, `Escape` and `A`), the held-key steps `key_down`, `key_repeat` and `key_up` (see
 [Held keys](#held-keys)), `wheel` (see [The wheel](#the-wheel)), and `window`
 (`"state": "inactive"` or `"active"`). A `click` uses the primary button, or the middle one with
 `"button": "middle"`, as a tab strip's middle click needs (#201). The other steps take no button,
@@ -143,6 +143,19 @@ delay. While a key from `key_down` is held, the headless oracle cannot wait with
 key, so it stops on a click that would come too soon. A step with `"snap": "<frame>"` is also captured as an image
 on both sides and compared. See `scenarios/buttons/press_and_hover.json`, and
 `scenarios/buttons/inactive_window.json` for `window` steps.
+
+Every runner takes the same key names. The Jewel oracles list them in
+`jewel-oracle/src/main/kotlin/ScenarioKeys.kt`, and tests check that the on-screen oracle, Rune's
+runner and `scenarios/to_rune_script.py` take each of them. On screen, a key that types a character
+also sends AWT's `KEY_TYPED` event: Tab, Space, Enter and Escape do; the arrows, the paging keys
+and ⌘A or Ctrl+A don't.
+
+The headless oracle sends keys to the Compose scene as a desktop window does (#233,
+`SceneKeys.kt`). The scene gives a key to an open focusable popup, or else to the window's
+content. When nothing takes an Escape key, the oracle turns it into a "back" event, as the window
+does, and an open popup closes. Pointer steps use Compose's test input, which enters the same
+input handler of the scene, so a popup also gets presses, and a press outside it closes it and
+reaches nothing else.
 
 ### The wheel
 
@@ -188,20 +201,21 @@ when a `key_up` or a `key_repeat` names a key that is not down, or when a `key_d
 that is already down. It also happens when a `key` step taps a key that is held, when a `count` is
 below 1, and when a key is still down at the end of the scenario. A `key_repeat` also needs its key
 to be the only one held: a keyboard repeats only the last key that went down, and Compose's test
-input repeats on one clock that all held keys share.
+input repeated on one clock that all held keys share.
 
 | Runner | `key_down` | `key_repeat` | `key_up` |
 | --- | --- | --- | --- |
-| Headless Jewel oracle | `keyDown` in Compose's test input | The test input's own repeats: its clock moves on to the last one asked for | `keyUp` |
+| Headless Jewel oracle | A key down sent to the Compose scene | Another key down at each repeat's time: 500 ms after the key went down, then every 50 ms | A key up |
 | On-screen Jewel oracle | AWT `KEY_PRESSED` and `KEY_TYPED` | `KEY_PRESSED` and `KEY_TYPED` again, as AWT sends for a held key | `KEY_RELEASED` |
 | Rune | `Runtime::key`, or `{"type": "key"}` in a script | `Runtime::repeat_key`, or `{"type": "key", "repeat": true}` | `Runtime::key_up`, or `{"type": "key-up"}` |
 
-Compose's test input repeats a held key by itself as its clock moves on: first after 500 ms, then
-every 50 ms. So while a key is held, the headless oracle pauses only 10 ms after each step instead of
-500 ms (`HeldKeys` in `jewel-oracle/src/main/kotlin/HeldKeys.kt`). Every event a step sends also
-moves that clock on, so a scenario can take only a few steps while a key is held. Before its first
-`key_repeat`, a key can stay down for about fifteen steps of a few events each. After a
-`key_repeat`, only one step fits before the `key_up`.
+Until #233, the headless oracle sent keys through Compose's test input, which repeats a held key by
+itself as its clock moves on. So while a key is held, the headless oracle pauses only 10 ms after
+each step instead of 500 ms (`HeldKeys` in `jewel-oracle/src/main/kotlin/HeldKeys.kt`). Every event
+a step sent also moved that clock on, so a scenario could take only a few steps while a key was
+held: about fifteen steps before its first `key_repeat`, and one step after it. The oracle now sends
+a repeat only at a `key_repeat` step. It keeps the short pause and the limits, so the timing of the
+existing scenarios stays the same.
 
 `HeldKeysTest` checks both limits, and that a held Space activates a Jewel button once.
 

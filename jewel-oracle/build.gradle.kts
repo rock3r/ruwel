@@ -36,6 +36,9 @@ dependencies {
     implementation(files("../vendor/icons/icons-263.7307.200.jar"))
     @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
     implementation(compose.uiTest)
+    // The navigation dispatcher that Compose's popups take Escape from, for the headless window's
+    // back navigation (SceneKeys.kt, #233). Compose brings this version already.
+    implementation("org.jetbrains.androidx.navigationevent:navigationevent-compose:1.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
     // For the styling dump: decorated-window styles and reflection over Jewel's style classes.
     implementation("org.jetbrains.jewel:jewel-decorated-window:0.42.0-263.7307.200")

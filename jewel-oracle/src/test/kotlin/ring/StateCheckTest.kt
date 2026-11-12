@@ -208,20 +208,7 @@ class StateCheckTest {
                 // on-screen oracle passes (pointer held || a key held).
                 val keyTiming = oracle.HeldKeys()
                 val keysDown = mutableSetOf<String>()
-                fun scenarioKey(step: JsonObject) = when (val n = step["name"]!!.jsonPrimitive.content) {
-                    "Tab" -> androidx.compose.ui.input.key.Key.Tab
-                    "Space" -> androidx.compose.ui.input.key.Key.Spacebar
-                    "Enter" -> androidx.compose.ui.input.key.Key.Enter
-                    "Left" -> androidx.compose.ui.input.key.Key.DirectionLeft
-                    "Right" -> androidx.compose.ui.input.key.Key.DirectionRight
-                    "Up" -> androidx.compose.ui.input.key.Key.DirectionUp
-                    "Down" -> androidx.compose.ui.input.key.Key.DirectionDown
-                    "Home" -> androidx.compose.ui.input.key.Key.MoveHome
-                    "End" -> androidx.compose.ui.input.key.Key.MoveEnd
-                    "PageUp" -> androidx.compose.ui.input.key.Key.PageUp
-                    "PageDown" -> androidx.compose.ui.input.key.Key.PageDown
-                    else -> error("key $n")
-                }
+                fun scenarioKey(step: JsonObject) = oracle.composeKey(step["name"]!!.jsonPrimitive.content)
                 for ((i, step) in steps.withIndex()) {
                     val op = step["op"]!!.jsonPrimitive.content
                     when (op) {

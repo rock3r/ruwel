@@ -9,8 +9,8 @@ import oracle.DOUBLE_CLICK_GAP_MS
 
 /** The primary button of the oracle's synthetic mouse; [count] is AWT's click count. */
 internal interface PrimaryMouse {
-    fun down(px: Int, py: Int, count: Int = 1)
-    fun up(px: Int, py: Int, count: Int = 1)
+    suspend fun down(px: Int, py: Int, count: Int = 1)
+    suspend fun up(px: Int, py: Int, count: Int = 1)
 }
 
 /** Spaces the clicks of a scenario on [now], in milliseconds, waiting with [sleep]. */

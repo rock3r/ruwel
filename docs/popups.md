@@ -94,14 +94,18 @@ position is then kept inside the window, as Compose's `clipPosition` does.
 - **Tab inside the popup.** In Compose, Tab moves the popup's focus from one of its controls to the
   next. Ruwel's popup takes the Tab key and moves the focus nowhere. Speed search needs a text field
   inside a popup, and that case will be planned together with speed search.
-- **Escape in the parity harness.** In Compose, Escape reaches the popup through the desktop
-  window's back navigation, which a headless test doesn't run, so Escape is checked by Ruwel's unit
-  tests and not yet by a scenario.
 
 ## How popups are tested
 
 The `popups` parity fixture opens Jewel's `PopupContainer` and Ruwel's popup from a button. Its
-scenario opens the popup, presses its item, and closes it with a press on the opener and with the
-middle button outside it. It compares the tree, the behaviour and the pixels with Jewel's
-at each step. Unit tests in `popup.rs` check each rule above, and a showcase test opens the Popups
+scenario `open_and_pick` opens the popup, presses its item, and closes it with a press on the opener
+and with the middle button outside it. Its scenario `keys_and_escape` opens the popup, presses Space,
+which the popup takes and the button behind it doesn't, and closes the popup with Escape. Both
+compare the tree, the behaviour and the pixels with Jewel's at each step.
+
+The headless oracle gets these right because it sends input to the Compose scene as a desktop
+window does (#233). In Compose, Escape closes a popup through the window's back navigation: the
+window turns an Escape that nothing in the scene takes into a "back" event. The oracle does the
+same. `SceneKeysTest` checks, headless, that keys go to the open popup and not to the content
+behind it, that a press outside is consumed and closes the popup, and that Escape closes it. Unit tests in `popup.rs` check each rule above, and a showcase test opens the Popups
 page's popup, picks an item and closes it with Escape.

@@ -52,26 +52,10 @@ import oracle.scenarioFiles
 import oracle.requireCurrentHeadlessRun
 import oracle.writeProvenance
 
-/** The AWT key code and character of a scenario step's key. */
-private fun awtKey(step: kotlinx.serialization.json.JsonObject): Pair<Int, Char> = when (val n = step["name"]!!.jsonPrimitive.content) {
-    "Tab" -> KeyEvent.VK_TAB to '\t'
-    "Space" -> KeyEvent.VK_SPACE to ' '
-    "Enter" -> KeyEvent.VK_ENTER to '\n'
-    // The arrows and the paging keys type no character, so they send no KEY_TYPED event.
-    "Left" -> KeyEvent.VK_LEFT to KeyEvent.CHAR_UNDEFINED
-    "Right" -> KeyEvent.VK_RIGHT to KeyEvent.CHAR_UNDEFINED
-    "Up" -> KeyEvent.VK_UP to KeyEvent.CHAR_UNDEFINED
-    "Down" -> KeyEvent.VK_DOWN to KeyEvent.CHAR_UNDEFINED
-    "Home" -> KeyEvent.VK_HOME to KeyEvent.CHAR_UNDEFINED
-    "End" -> KeyEvent.VK_END to KeyEvent.CHAR_UNDEFINED
-    "PageUp" -> KeyEvent.VK_PAGE_UP to KeyEvent.CHAR_UNDEFINED
-    "PageDown" -> KeyEvent.VK_PAGE_DOWN to KeyEvent.CHAR_UNDEFINED
-    // A letter for Ctrl+A or ⌘A. It types no character, as a letter with ⌘ or Ctrl doesn't.
-    "A" -> KeyEvent.VK_A to KeyEvent.CHAR_UNDEFINED
-    else -> error("key $n")
-}
+/** The AWT key code and character of a scenario step's key ([oracle.awtKey]). */
+private fun awtKey(step: kotlinx.serialization.json.JsonObject): Pair<Int, Char> = oracle.awtKey(step["name"]!!.jsonPrimitive.content)
 
-private class Synthetic(private val root: java.awt.Container) : PrimaryMouse {
+internal class Synthetic(private val root: java.awt.Container) : PrimaryMouse {
     var x = 0; var y = 0
     /** Where the pointer is after the last pointer event, or null before the first one. */
     var pointer: Pair<Int, Int>? = null; private set
@@ -99,7 +83,7 @@ private class Synthetic(private val root: java.awt.Container) : PrimaryMouse {
     }
 
     /** [m]'s modifier keys go down, each as a real key press, and later events carry their flags. */
-    fun holdMods(m: oracle.StepMods) {
+    private fun holdModsNow(m: oracle.StepMods) {
         for ((code, mask) in modifierKeys(m)) {
             heldMask = heldMask or mask
             val (kfm, c, t) = keyContext()
@@ -108,35 +92,40 @@ private class Synthetic(private val root: java.awt.Container) : PrimaryMouse {
     }
 
     /** [m]'s modifier keys come up, in the reverse order, each as a real key release. */
-    fun releaseMods(m: oracle.StepMods) {
+    private fun releaseModsNow(m: oracle.StepMods) {
         for ((code, mask) in modifierKeys(m).reversed()) {
             heldMask = heldMask and mask.inv()
             val (kfm, c, t) = keyContext()
             kfm.redispatchEvent(c, KeyEvent(c, KeyEvent.KEY_RELEASED, t, heldMask, code, KeyEvent.CHAR_UNDEFINED, KeyEvent.KEY_LOCATION_LEFT))
         }
     }
-    fun move(px: Int, py: Int) {
+    private fun moveNow(px: Int, py: Int) {
+        val moved = pointer != (px to py)
         x = px; y = py; pointer = px to py
         val g = grab
-        if (g != null) send(g, MouseEvent.MOUSE_DRAGGED, px, py, InputEvent.BUTTON1_DOWN_MASK, MouseEvent.NOBUTTON)
+        // A held button drags only when the pointer moves: a real mouse sends no MOUSE_DRAGGED for a
+        // pointer that stays put. Compose passes a drag that does not move on as an event of type
+        // Unknown, and when a press outside a popup has closed the popup before it, that event
+        // reaches the control under the pointer as a press, so the release clicks it (#233).
+        if (g != null) { if (moved) send(g, MouseEvent.MOUSE_DRAGGED, px, py, InputEvent.BUTTON1_DOWN_MASK, MouseEvent.NOBUTTON) }
         else send(target(px, py), MouseEvent.MOUSE_MOVED, px, py, 0, MouseEvent.NOBUTTON)
     }
     /** [count] is AWT's click count: 2 for the second click of a double click. */
-    override fun down(px: Int, py: Int, count: Int) {
-        move(px, py)
+    private fun downNow(px: Int, py: Int, count: Int) {
+        moveNow(px, py)
         val c = target(px, py); grab = c; pressAt = px to py
         send(c, MouseEvent.MOUSE_PRESSED, px, py, InputEvent.BUTTON1_DOWN_MASK, MouseEvent.BUTTON1, count)
     }
-    override fun up(px: Int, py: Int, count: Int) {
-        move(px, py)
+    private fun upNow(px: Int, py: Int, count: Int) {
+        moveNow(px, py)
         val c = grab ?: target(px, py)
         send(c, MouseEvent.MOUSE_RELEASED, px, py, 0, MouseEvent.BUTTON1, count)
         if (pressAt == (px to py)) send(c, MouseEvent.MOUSE_CLICKED, px, py, 0, MouseEvent.BUTTON1, count)
         grab = null; pressAt = null
     }
     /** A click of the middle button (AWT's BUTTON2, Compose's tertiary button) where the pointer rests. */
-    fun middleClick(px: Int, py: Int) {
-        move(px, py)
+    private fun middleClickNow(px: Int, py: Int) {
+        moveNow(px, py)
         val c = target(px, py)
         send(c, MouseEvent.MOUSE_PRESSED, px, py, InputEvent.BUTTON2_DOWN_MASK, MouseEvent.BUTTON2, 1)
         send(c, MouseEvent.MOUSE_RELEASED, px, py, 0, MouseEvent.BUTTON2, 1)
@@ -153,7 +142,7 @@ private class Synthetic(private val root: java.awt.Container) : PrimaryMouse {
         while (c != null) { if (c.keyListeners.isNotEmpty()) return c; c = c.parent }
         return target(x, y)
     }
-    fun key(code: Int, ch: Char) { keyDown(code, ch); keyUp(code, ch) }
+    private fun keyNow(code: Int, ch: Char) { keyDownNow(code, ch); keyUpNow(code, ch) }
 
     /**
      * A wheel of [n] notches at (px, py): an AWT mouse wheel event of line units, as a notched
@@ -161,8 +150,8 @@ private class Synthetic(private val root: java.awt.Container) : PrimaryMouse {
      * so it never reaches another app. Compose reads a wheel event with Shift as horizontal; here
      * Shift is only the event's modifier flag, and no key goes anywhere.
      */
-    fun wheel(px: Int, py: Int, n: oracle.WheelNotches) {
-        move(px, py)
+    private fun wheelNow(px: Int, py: Int, n: oracle.WheelNotches) {
+        moveNow(px, py)
         val c = target(px, py)
         val p = SwingUtilities.convertPoint(root, px, py, c)
         val (mods, notches) = if (n.dy != 0) 0 to n.dy else InputEvent.SHIFT_DOWN_MASK to n.dx
@@ -171,7 +160,7 @@ private class Synthetic(private val root: java.awt.Container) : PrimaryMouse {
     }
 
     /** The key goes down: a press, and the character it types. AWT sends both again for each repeat. */
-    fun keyDown(code: Int, ch: Char) {
+    private fun keyDownNow(code: Int, ch: Char) {
         keysDown.down(code)
         // As Spectre's SyntheticRobotAdapter: redispatch through the focus manager so a key reaches
         // the component even when AWT has no focus owner (dispatchEvent can redirect or drop it).
@@ -180,7 +169,7 @@ private class Synthetic(private val root: java.awt.Container) : PrimaryMouse {
         if (ch != KeyEvent.CHAR_UNDEFINED) kfm.redispatchEvent(c, KeyEvent(c, KeyEvent.KEY_TYPED, t, heldMask, KeyEvent.VK_UNDEFINED, ch))
     }
 
-    fun keyUp(code: Int, ch: Char) {
+    private fun keyUpNow(code: Int, ch: Char) {
         keysDown.up(code)
         val (kfm, c, t) = keyContext()
         kfm.redispatchEvent(c, KeyEvent(c, KeyEvent.KEY_RELEASED, t, heldMask, code, ch))
@@ -190,6 +179,20 @@ private class Synthetic(private val root: java.awt.Container) : PrimaryMouse {
         val kfm = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager()
         return Triple(kfm, kfm.focusOwner ?: keyTarget(), System.currentTimeMillis())
     }
+
+    // Each step's events go out as one AWT event of their own, never inside the Compose flush that
+    // runs the step loop (OwnEdtEvent.kt, #192).
+    suspend fun holdMods(m: oracle.StepMods) = onOwnEdtEvent { holdModsNow(m) }
+    suspend fun releaseMods(m: oracle.StepMods) = onOwnEdtEvent { releaseModsNow(m) }
+    suspend fun move(px: Int, py: Int) = onOwnEdtEvent { moveNow(px, py) }
+    override suspend fun down(px: Int, py: Int, count: Int) = onOwnEdtEvent { downNow(px, py, count) }
+    override suspend fun up(px: Int, py: Int, count: Int) = onOwnEdtEvent { upNow(px, py, count) }
+    suspend fun middleClick(px: Int, py: Int) = onOwnEdtEvent { middleClickNow(px, py) }
+    suspend fun key(code: Int, ch: Char) = onOwnEdtEvent { keyNow(code, ch) }
+    suspend fun wheel(px: Int, py: Int, n: oracle.WheelNotches) = onOwnEdtEvent { wheelNow(px, py, n) }
+    suspend fun keyDown(code: Int, ch: Char) = onOwnEdtEvent { keyDownNow(code, ch) }
+    suspend fun keyUp(code: Int, ch: Char) = onOwnEdtEvent { keyUpNow(code, ch) }
+
 }
 
 /**

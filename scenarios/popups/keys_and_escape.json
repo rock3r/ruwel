@@ -1,0 +1,9 @@
+{
+  "name": "keys_and_escape",
+  "doc": "Keys while a focusable popup is open (#233). A click opens the popup, and the Open button keeps its focus. Space then goes to the popup and not to the button behind it, so the popup stays open. Escape closes the popup, as Compose's window turns an Escape that nothing takes into a back event. The Open button keeps its focus.",
+  "steps": [
+    {"op": "click", "key": "popup_open"},
+    {"op": "key", "name": "Space", "snap": "real_popup_space"},
+    {"op": "key", "name": "Escape", "snap": "real_popup_escaped"}
+  ]
+}

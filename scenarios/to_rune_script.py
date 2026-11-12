@@ -27,7 +27,7 @@ def wheel_deltas(st):
 
 KEYS = {"Tab": "Tab", "Enter": "Enter", "Space": " ", "Left": "Left", "Right": "Right",
         "Up": "Up", "Down": "Down", "Home": "Home", "End": "End", "PageUp": "PageUp", "PageDown": "PageDown",
-        "A": "a"}
+        "Escape": "Escape", "A": "a"}
 
 def check_held_keys(steps):
     """Raises ValueError for a held-key step that does not fit: a key_down of a key already down, a
