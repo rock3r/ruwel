@@ -150,6 +150,8 @@ gray 11 (`#DFE1E5`) while the tree doesn't have focus, and blue 11 (`#D4E2FF`) w
 dark theme the fills are gray 4 and blue 2. A list uses gray 2 there, so a tree and a list differ in
 that one colour.
 
+![The showcase's tree: src and main open, App.kt and Main.kt selected with their backgrounds joined, and test closed](img/trees.png)
+
 ### How a tree is used
 
 The rules are in `rune-intui/src/ruwel/tree.rs`, with the Jewel file and line for each one, and
