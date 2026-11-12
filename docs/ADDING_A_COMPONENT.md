@@ -121,7 +121,9 @@ Add `scenarios/<name>/*.json`. Each file has a `name`, a `doc` and `steps`. A st
 `move`, `down`, `up`, `click` (each at a `key` or at a point `at: [x, y]`), `key` (`Tab`,
 `Space`, `Enter`), the held-key steps `key_down`, `key_repeat` and `key_up` (see
 [Held keys](#held-keys)), `wheel` (see [The wheel](#the-wheel)), and `window`
-(`"state": "inactive"` or `"active"`). A step with `"snap": "<frame>"` is also captured as an image
+(`"state": "inactive"` or `"active"`). A `click` uses the primary button, or the middle one with
+`"button": "middle"`, as a tab strip's middle click needs (#201). The other steps take no button,
+and every runner stops on another value. A step with `"snap": "<frame>"` is also captured as an image
 on both sides and compared. See `scenarios/buttons/press_and_hover.json`, and
 `scenarios/buttons/inactive_window.json` for `window` steps.
 

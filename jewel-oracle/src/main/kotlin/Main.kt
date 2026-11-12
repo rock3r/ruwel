@@ -194,7 +194,14 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement
                 "move" -> { val p = point(step); onRoot().performMouseInput { moveTo(p) } }
                 "down" -> { val p = point(step); onRoot().performMouseInput { moveTo(p); press() } }
                 "up" -> { val p = point(step); onRoot().performMouseInput { moveTo(p); release() } }
-                "click" -> { val p = point(step); onRoot().performMouseInput { moveTo(p); press(); release() } }
+                "click" -> {
+                    val p = point(step)
+                    val button = when (oracle.clickButton(step)) {
+                        oracle.ClickButton.Primary -> androidx.compose.ui.test.MouseButton.Primary
+                        oracle.ClickButton.Middle -> androidx.compose.ui.test.MouseButton.Tertiary
+                    }
+                    onRoot().performMouseInput { moveTo(p); press(button); release(button) }
+                }
                 "key" -> { val key = scenarioKey(step); onRoot().performKeyInput { pressKey(key) } }
                 "key_down" -> {
                     val key = scenarioKey(step)

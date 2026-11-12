@@ -45,6 +45,18 @@ def check_held_keys(steps):
     if down:
         raise ValueError(f"the scenario ends with {', '.join(sorted(down))} still down; end each held key with key_up")
 
+def click_button(st):
+    """The button field of a click step, for Rune's script: none for the primary button."""
+    button = st.get("button")
+    if button is None or button == "primary":
+        return {}
+    if st["op"] != "click":
+        raise SystemExit(f"only a click step takes a \"button\", not a {st['op']} step")
+    if button != "middle":
+        raise SystemExit(f"unknown button {button!r}: a click takes \"primary\" or \"middle\"")
+    return {"button": "middle"}
+
+
 def convert(sc):
     check_held_keys(sc["steps"])
     ev = []
@@ -57,10 +69,12 @@ def convert(sc):
         where = {"key": st["key"]} if "key" in st else ({"x": st["at"][0], "y": st["at"][1]} if "at" in st else {})
         op = st["op"]
         before = len(ev)
+        click_button(st)
         if op == "move": ev.append({"t": t, "type": "move", **where})
         elif op == "down": ev += [{"t": t, "type": "move", **where}, {"t": t + 0.01, "type": "down", **where}]
         elif op == "up": ev += [{"t": t, "type": "move", **where}, {"t": t + 0.01, "type": "up", **where}]
-        elif op == "click": ev.append({"t": t, "type": "tap", **where})
+        # A click takes "button": "middle" (the oracle's clickButton); Rune's script names it the same.
+        elif op == "click": ev.append({"t": t, "type": "tap", **where, **click_button(st)})
         # A notched wheel: line steps, not a trackpad's precise deltas.
         elif op == "wheel":
             dx, dy = wheel_deltas(st)

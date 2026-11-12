@@ -53,6 +53,19 @@ pub fn wheel_notches(step: &Value) -> (i64, i64) {
     (dx, dy)
 }
 
+/// The button of a `{"op": "click", "button": "middle"}` step (#201): primary without one. Only a
+/// click takes a button, as in the oracle's `clickButton` and `scenarios/to_rune_script.py`.
+pub fn click_button(step: &Value) -> rune::PointerButton {
+    let Some(name) = step.get("button").and_then(Value::as_str) else { return rune::PointerButton::Primary };
+    let op = step["op"].as_str().unwrap_or("");
+    assert!(op == "click", "only a click step takes a \"button\", not a {op} step");
+    match name {
+        "primary" => rune::PointerButton::Primary,
+        "middle" => rune::PointerButton::Middle,
+        other => panic!("unknown button \"{other}\": a click takes \"primary\" or \"middle\""),
+    }
+}
+
 /// The window activation that a `{"op": "window", "state": ...}` step asks for.
 pub fn window_active(step: &Value) -> bool {
     match step["state"].as_str() {
@@ -114,7 +127,14 @@ pub fn run<S: Spec>(sc: &Value) -> Vec<Value> {
             "move" => { let (x, y) = point(&rt, step); rt.pointer_move(x, y); }
             "down" => { let (x, y) = point(&rt, step); rt.pointer_move(x, y); rt.pointer_down(x, y); }
             "up" => { let (x, y) = point(&rt, step); rt.pointer_move(x, y); rt.pointer_up(x, y); }
-            "click" => { let (x, y) = point(&rt, step); rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); }
+            "click" => {
+                let (x, y) = point(&rt, step);
+                rt.pointer_move(x, y);
+                match click_button(step) {
+                    rune::PointerButton::Primary => { rt.pointer_down(x, y); rt.pointer_up(x, y); }
+                    b => { rt.button_down(x, y, b); rt.button_up(x, y, b); }
+                }
+            }
             // A tap, and the held-key steps (#116): down, `count` auto-repeats, up.
             // A tap goes down and comes up, as Compose's `pressKey` does; a control that activates
             // on release needs the release.
@@ -160,6 +180,16 @@ fn scenario_steps_name_the_slider_keys() {
     for (name, key) in [("Up", Key::Up), ("Down", Key::Down), ("Home", Key::Home), ("End", Key::End), ("PageUp", Key::PageUp), ("PageDown", Key::PageDown)] {
         assert_eq!(scenario_key(&json!({"op": "key", "name": name})).key, key, "{name}");
     }
+}
+
+/// A click step names its button (#201); without one it clicks with the primary button.
+#[test]
+fn scenario_clicks_name_their_button() {
+    assert_eq!(click_button(&json!({"op": "click", "at": [1, 2]})), rune::PointerButton::Primary);
+    assert_eq!(click_button(&json!({"op": "click", "key": "k", "button": "primary"})), rune::PointerButton::Primary);
+    assert_eq!(click_button(&json!({"op": "click", "key": "k", "button": "middle"})), rune::PointerButton::Middle);
+    assert!(std::panic::catch_unwind(|| click_button(&json!({"op": "click", "key": "k", "button": "back"}))).is_err());
+    assert!(std::panic::catch_unwind(|| click_button(&json!({"op": "down", "key": "k", "button": "middle"}))).is_err());
 }
 
 #[test]

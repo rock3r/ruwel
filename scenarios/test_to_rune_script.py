@@ -1,4 +1,4 @@
-"""Tests for to_rune_script.py: the held-key steps (#116)."""
+"""Tests for to_rune_script.py: the held-key steps (#116) and the click button (#201)."""
 import unittest
 
 from to_rune_script import check_held_keys, convert
@@ -81,3 +81,21 @@ class Wheel(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClickButton(unittest.TestCase):
+    def taps(self, steps):
+        return [e for e in convert({"steps": steps})["events"] if e["type"] == "tap"]
+
+    def test_a_click_without_a_button_taps_with_the_primary_one(self):
+        self.assertNotIn("button", self.taps([{"op": "click", "at": [1, 2]}])[0])
+        self.assertNotIn("button", self.taps([{"op": "click", "at": [1, 2], "button": "primary"}])[0])
+
+    def test_a_middle_click_taps_with_the_middle_button(self):
+        self.assertEqual(self.taps([{"op": "click", "key": "k", "button": "middle"}])[0]["button"], "middle")
+
+    def test_an_unknown_button_or_a_button_on_another_step_fails(self):
+        with self.assertRaises(SystemExit):
+            convert({"steps": [{"op": "click", "key": "k", "button": "back"}]})
+        with self.assertRaises(SystemExit):
+            convert({"steps": [{"op": "down", "key": "k", "button": "middle"}]})

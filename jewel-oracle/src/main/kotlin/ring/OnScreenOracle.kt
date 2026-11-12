@@ -102,6 +102,14 @@ private class Synthetic(private val root: java.awt.Container) {
         if (pressAt == (px to py)) send(c, MouseEvent.MOUSE_CLICKED, px, py, 0, MouseEvent.BUTTON1, 1)
         grab = null; pressAt = null
     }
+    /** A click of the middle button (AWT's BUTTON2, Compose's tertiary button) where the pointer rests. */
+    fun middleClick(px: Int, py: Int) {
+        move(px, py)
+        val c = target(px, py)
+        send(c, MouseEvent.MOUSE_PRESSED, px, py, InputEvent.BUTTON2_DOWN_MASK, MouseEvent.BUTTON2, 1)
+        send(c, MouseEvent.MOUSE_RELEASED, px, py, 0, MouseEvent.BUTTON2, 1)
+        send(c, MouseEvent.MOUSE_CLICKED, px, py, 0, MouseEvent.BUTTON2, 1)
+    }
     /**
      * The component that takes key events when AWT has no focus owner: the first one with a key
      * listener, from the component under the pointer up to the window. That is Compose's content
@@ -573,7 +581,10 @@ fun main(args: Array<String>) {
                             "wheel" -> input.wheel(px, py, oracle.wheelNotches(step))
                             "down" -> input.down(px, py)
                             "up" -> input.up(px, py)
-                            "click" -> { input.down(px, py); input.up(px, py) }
+                            "click" -> when (oracle.clickButton(step)) {
+                                oracle.ClickButton.Primary -> { input.down(px, py); input.up(px, py) }
+                                oracle.ClickButton.Middle -> input.middleClick(px, py)
+                            }
                             "key" -> awtKey(step).let { (code, ch) -> input.key(code, ch) }
                             "key_down" -> awtKey(step).let { (code, ch) -> input.keyDown(code, ch) }
                             "key_repeat" -> awtKey(step).let { (code, ch) -> repeat(step["count"]!!.jsonPrimitive.int) { input.keyDown(code, ch) } }

@@ -550,7 +550,9 @@ over its top, as Jewel lays it out.
 
 ### How a tab strip is used
 
-A click on a tab selects it, and a click on its close icon asks to close it. A press on a tab leaves
+A click on a tab selects it, and a click on its close icon asks to close it. A click with the middle
+mouse button anywhere on a tab asks to close it and leaves the selection where it was. As in Jewel,
+it asks even for a tab that can't be closed, so the app decides. A press on a tab leaves
 focus where it was, as in Jewel. Tab focuses the strip itself, without an outline. While the strip
 has focus, Left and Right select the tab before or after the selected one, wrapping around at either
 end, when the key goes down. Home and End select the first or the last tab when the key comes up,
@@ -562,10 +564,6 @@ the strip stays where the user scrolls it.
 Jewel animates that scroll and Ruwel jumps straight there, so a capture taken during Jewel's
 animation can differ for a moment.
 
-### Not yet
-
-In Jewel, a click with the middle mouse button closes a tab. Ruwel's tabs don't do that yet.
-
 ### How tab strips are tested
 
 The `tab_strips` parity fixture has, in a light block and a dark block, a default tab strip 300
@@ -573,7 +571,8 @@ points wide whose six tabs overflow it, and an editor tab strip with three tabs,
 cannot be closed. Tab 2, File 1 and File 2 have icons. Jewel's tabs take no modifier, so the fixture gives them derived keys. The parity
 run compares the trees, the pixels and the behaviour with Jewel's. Its scenario, `select_and_keys`,
 clicks a tab and its close icon, then selects tabs from the keyboard, including End, which scrolls
-the strip to its last tab, and Home, which scrolls it back. After every step it compares each strip's
+the strip to its last tab, and Home, which scrolls it back. It ends with two middle clicks, on a
+tab and on File 3, which can't be closed. After every step it compares each strip's
 selected tab, how many tabs asked to close, and the focus.
 
 The theme comparison checks `theme.tab` and the tab strip's scrollbar pieces against Jewel's styling

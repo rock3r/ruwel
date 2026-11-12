@@ -1,6 +1,6 @@
 {
   "name": "select_and_keys",
-  "doc": "A click selects Tab 2, and a click on its close icon asks to close it. Tab then focuses the default strip: Right selects Tab 3, End the last tab, which scrolls the strip to show it, Home the first, which scrolls back, and Left wraps to the last again. A second Tab focuses the editor strip, where Right selects File 2. Each runner records an observation after every step.",
+  "doc": "A click selects Tab 2, and a click on its close icon asks to close it. Tab then focuses the default strip: Right selects Tab 3, End the last tab, which scrolls the strip to show it, Home the first, which scrolls back, and Left wraps to the last again. A second Tab focuses the editor strip, where Right selects File 2. A middle click on Tab 4 asks to close it, and one on File 3, which can't be closed, asks too, as in Jewel; neither changes the selection. Each runner records an observation after every step.",
   "steps": [
     {"op": "click", "key": "default_tab_2", "snap": "tab_2_selected"},
     {"op": "click", "at": [162, 32]},
@@ -11,6 +11,8 @@
     {"op": "key", "name": "Home", "snap": "back_at_start"},
     {"op": "key", "name": "Left"},
     {"op": "key", "name": "Tab"},
-    {"op": "key", "name": "Right", "snap": "file_2_selected"}
+    {"op": "key", "name": "Right", "snap": "file_2_selected"},
+    {"op": "click", "key": "default_tab_4", "button": "middle"},
+    {"op": "click", "key": "editor_tab_3", "button": "middle"}
   ]
 }

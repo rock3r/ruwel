@@ -22,8 +22,8 @@
 //! - When the selected tab changes or moves along the strip, however that happens, the strip
 //!   scrolls just far enough to show it, as Jewel's `LaunchedEffect` on its coordinates does. Jewel
 //!   animates that scroll; Ruwel jumps.
-//!
-//! Not yet: a middle click that closes a tab.
+//! - A click with the middle mouse button on a tab asks to close it, closable or not, and leaves the
+//!   selection where it was, as Jewel's `onPointerEvent(Release)` on the tab does.
 use super::checkbox::{pick, stateful_suffix};
 use super::icons::{IconHints, IconKey};
 use super::scrollable_container::{HasScrolls, ScrollKeys, horizontal_scroll_with_top_bar};
@@ -179,8 +179,14 @@ fn tab_el<S: HasIx + HasScrolls>(s: &S, t: &Theme, icons: &Icons, scale: f32, ki
     }
     if let Some(m) = marker { r = r.child(m); }
     let r = super::interactive::<S>(r.no_focus_ring(), tab.key, true);
-    r.on_press_tx(move |st: &mut S, tx| {
+    r.pointer_buttons([rune::PointerButton::Middle]).on_press_tx(move |st: &mut S, tx| {
         tx.instant();
+        // Jewel's `onPointerEvent(Release)`: the middle button closes the tab, closable or not,
+        // and doesn't select it, since `selectable` takes only the primary button.
+        if tx.button() == rune::PointerButton::Middle {
+            (actions.on_close)(st, index);
+            return;
+        }
         let to = reveal(st);
         (actions.on_select)(st, index);
         if let Some(x) = to { tx.scroll_to_x(content_key, x) }
@@ -194,7 +200,7 @@ mod tests {
     use crate::ruwel::{Ix, Scrolls};
     use rune::{Env, Runtime};
 
-    struct St { ix: Ix, icons: Icons, scrolls: Scrolls, tabs: Vec<TabItem>, selected: usize }
+    struct St { ix: Ix, icons: Icons, scrolls: Scrolls, tabs: Vec<TabItem>, selected: usize, closed: Vec<usize> }
     impl HasIx for St {
         fn ix(&self) -> &Ix { &self.ix }
         fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
@@ -209,13 +215,13 @@ mod tests {
         let scale = cx.env().scale;
         let t = Theme::light();
         let bar = t.scrollbar.tab_strip_style(ScrollbarPlatform::MacOs, VisibilityKind::AlwaysVisible, TrackClickBehavior::JumpToSpot);
-        let actions = TabActions { on_select: |s: &mut St, i| s.selected = i, on_close: |_, _| {} };
+        let actions = TabActions { on_select: |s: &mut St, i| s.selected = i, on_close: |s: &mut St, i| s.closed.push(i) };
         col().child(tab_strip(s, cx, &t, &s.icons, scale, KEYS, TabKind::Default, &t.tab.default, &bar, &s.tabs, s.selected, actions).w(300.0))
     }
 
     fn strip(selected: usize) -> Runtime<St> { strip_of(TABS.to_vec(), selected) }
     fn strip_of(tabs: Vec<TabItem>, selected: usize) -> Runtime<St> {
-        let st = St { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), scrolls: Scrolls::default(), tabs, selected };
+        let st = St { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), scrolls: Scrolls::default(), tabs, selected, closed: vec![] };
         let mut rt = crate::ruwel::fonts::runtime(st, view, (400.0, 100.0), Env::new(false, 2.0));
         settle(&mut rt);
         rt
@@ -227,6 +233,35 @@ mod tests {
         let rect = |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect).expect(key);
         let (area, tab) = (rect(KEYS.area), rect(rt.state.tabs[rt.state.selected].key));
         [tab[0] - area[0], tab[0] + tab[2] - area[0] - area[2]]
+    }
+
+    /// Clicks the middle button at the centre of the element keyed `key`.
+    fn middle_click(rt: &mut Runtime<St>, key: &str) {
+        let r = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect).expect(key);
+        let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+        rt.pointer_move(x, y);
+        rt.button_down(x, y, rune::PointerButton::Middle);
+        rt.button_up(x, y, rune::PointerButton::Middle);
+        settle(rt);
+    }
+
+    /// As Jewel's tab, a middle click asks to close the tab, closable or not, and doesn't select it.
+    #[test]
+    fn a_middle_click_closes_a_tab_without_selecting_it() {
+        let fixed = TabItem { closable: false, ..tab!("Fixed") };
+        let mut rt = strip_of(vec![tab!("Tab 1"), tab!("Tab 2"), fixed], 0);
+        middle_click(&mut rt, "Tab 2");
+        assert_eq!((rt.state.closed.clone(), rt.state.selected), (vec![1], 0));
+        middle_click(&mut rt, "Fixed");
+        assert_eq!((rt.state.closed.clone(), rt.state.selected), (vec![1, 2], 0), "a tab that can't be closed asks too");
+    }
+
+    /// A middle click on the close icon closes the tab once, as the tab's row hears it in Jewel.
+    #[test]
+    fn a_middle_click_on_the_close_icon_closes_once() {
+        let mut rt = strip(0);
+        middle_click(&mut rt, "Tab 2_close");
+        assert_eq!((rt.state.closed.clone(), rt.state.selected), (vec![1], 0));
     }
 
     #[test]
