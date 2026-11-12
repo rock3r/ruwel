@@ -88,11 +88,23 @@ pub struct Ix {
     pub tracks_activation: bool,
     /// Forces one element's state, for fixtures that check colour resolution alone.
     pub forced: Option<(&'static str, ComponentState)>,
+    /// The focusable in-window popup that is open (`ruwel::popup`), by its key. While one is, the
+    /// content behind it isn't interactive, as under Compose's focusable popup layer: only the
+    /// controls built inside the popup take hover.
+    pub popup: Option<&'static str>,
+    /// The control the pointer is over behind the open popup: Rune's hover, which Ruwel doesn't
+    /// show while the popup is open, and gives back when it closes.
+    pub hover_behind: Option<&'static str>,
+    /// The control that had focus when the popup opened. Compose's popup has a focus of its own,
+    /// so the window's focused control keeps its focus look while a control in the popup takes
+    /// Rune's focus; `ruwel::popup` gives Rune's focus back to it when the popup closes.
+    pub focused_behind: Option<&'static str>,
 }
 
 impl Default for Ix {
     fn default() -> Self {
-        Ix { hovered: None, pressed: None, focused: None, press_left: None, window_active: true, tracks_activation: false, forced: None }
+        Ix { hovered: None, pressed: None, focused: None, press_left: None, window_active: true, tracks_activation: false, forced: None,
+             popup: None, hover_behind: None, focused_behind: None }
     }
 }
 
@@ -113,7 +125,7 @@ impl Ix {
                 enabled,
                 hovered: self.hovered == Some(key) && self.press_left != Some(key),
                 pressed: self.pressed == Some(key),
-                focused: self.focused == Some(key),
+                focused: self.focused == Some(key) || (self.popup.is_some() && self.focused_behind == Some(key)),
                 active: self.active(),
                 selected: false,
                 indeterminate: false,
@@ -123,6 +135,23 @@ impl Ix {
 }
 
 pub trait HasIx: 'static { fn ix(&self) -> &Ix; fn ix_mut(&mut self) -> &mut Ix; }
+
+thread_local! {
+    /// The popup whose content is being built, if any ([`in_popup_scope`]).
+    static POPUP_SCOPE: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
+/// The popup whose content is being built: [`in_popup_scope`]'s `popup`, or none.
+pub(crate) fn current_popup_scope() -> Option<&'static str> { POPUP_SCOPE.with(|c| c.get()) }
+
+/// Builds `f` as the content of the popup keyed `popup`: the controls it makes take hover while
+/// that popup is open. Content built later, such as virtual rows, must be built inside it too.
+pub fn in_popup_scope<R>(popup: &'static str, f: impl FnOnce() -> R) -> R {
+    let before = POPUP_SCOPE.with(|c| c.replace(Some(popup)));
+    let r = f();
+    POPUP_SCOPE.with(|c| c.set(before));
+    r
+}
 
 /// Jewel's `Modifier.trackWindowActivation`: put this on the root element, and `Ix::window_active`
 /// follows the native window's activation. Start the app's state with [`Ix::tracking_activation`],
@@ -145,12 +174,9 @@ pub fn track_window_activation<S: HasIx>(root: El) -> El {
 /// control, not this file. Every public control that calls it carries `#[track_caller]` too.
 #[track_caller]
 pub fn interactive<S: HasIx>(el: El, key: &'static str, enabled: bool) -> El {
-    if !enabled { return el.on_focus_change(move |s: &mut S, focused, tx| focus_change(s, key, focused, tx)); }
-    el.on_hover_change(move |s: &mut S, inside, tx| {
-            tx.instant();
-            let ix = s.ix_mut();
-            if inside { ix.hovered = Some(key) } else if ix.hovered == Some(key) { ix.hovered = None }
-        })
+    let popup = POPUP_SCOPE.with(|c| c.get());
+    if !enabled { return el.on_focus_change(move |s: &mut S, focused, tx| focus_change(s, key, popup, focused, tx)); }
+    track_hover::<S>(el, key)
         .on_drag(move |s: &mut S, d, tx| {
             tx.instant();
             let inside = d.x >= 0.0 && d.y >= 0.0 && d.x <= d.w && d.y <= d.h;
@@ -158,13 +184,38 @@ pub fn interactive<S: HasIx>(el: El, key: &'static str, enabled: bool) -> El {
             ix.pressed = match d.phase { rune::Phase::Up => None, _ if inside => Some(key), _ => None };
             ix.press_left = (d.phase != rune::Phase::Up && !inside).then_some(key);
         })
-        .on_focus_change(move |s: &mut S, focused, tx| focus_change(s, key, focused, tx))
+        .on_focus_change(move |s: &mut S, focused, tx| focus_change(s, key, popup, focused, tx))
 }
 
-/// Records that the element keyed `key` gained or lost focus.
-fn focus_change<S: HasIx>(s: &mut S, key: &'static str, focused: bool, tx: &mut rune::Tx) {
+/// Records the hover of the element keyed `key` in `Ix::hovered`, for a control or row that styles
+/// itself from it. Every hover handler that writes `Ix` goes through here, the ones written by hand
+/// too, such as a sidebar row's: Rune gives hover to every element under the pointer, whatever is
+/// drawn over it, so this is where an open popup takes it from the content behind.
+///
+/// Behind an open popup, the content isn't interactive (Compose's
+/// `CanvasLayersComposeScene.isInteractive`): its hover is kept aside in `Ix::hover_behind` for
+/// when the popup closes. An element built inside the popup's content (`in_popup_scope`) is hovered
+/// as usual.
+#[track_caller]
+pub fn track_hover<S: HasIx>(el: El, key: &'static str) -> El {
+    let popup = POPUP_SCOPE.with(|c| c.get());
+    el.on_hover_change(move |s: &mut S, inside, tx| {
+        tx.instant();
+        let ix = s.ix_mut();
+        let slot = if ix.popup.is_some() && ix.popup != popup { &mut ix.hover_behind } else { &mut ix.hovered };
+        if inside { *slot = Some(key) } else if *slot == Some(key) { *slot = None }
+    })
+}
+
+/// Records that the element keyed `key`, built in the popup `popup` or behind any, gained or lost
+/// focus. A control behind an open popup that loses its focus to it keeps its focus look.
+fn focus_change<S: HasIx>(s: &mut S, key: &'static str, popup: Option<&'static str>, focused: bool, tx: &mut rune::Tx) {
     tx.instant();
     let ix = s.ix_mut();
+    // It may be losing it to the popup: it keeps its focus look until a control behind the popup
+    // takes the focus, which means the focus moved elsewhere behind it.
+    if !focused && ix.popup.is_some() && ix.popup != popup && ix.focused == Some(key) { ix.focused_behind = Some(key) }
+    if focused && ix.popup.is_some() && ix.popup != popup { ix.focused_behind = None }
     if focused { ix.focused = Some(key) } else if ix.focused == Some(key) { ix.focused = None }
     // Losing focus ends a press this element holds, as Compose cancels a key press when
     // focus moves on: a control does not stay pressed after Tab while Space is down.

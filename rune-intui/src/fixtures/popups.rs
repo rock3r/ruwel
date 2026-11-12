@@ -3,16 +3,15 @@
 //! the one window, under an element keyed `popup` at the window root, so its nodes sit where the
 //! oracle puts the nodes of Jewel's popup root. Scenarios: `scenarios/popups/`.
 //!
-//! The popup is the simplest in-window popup Rune has: an overlay anchored below the button
-//! (`El::anchored`), at the window root. It is not an `El::modal`, although Jewel's popup is
-//! focusable: a Rune modal takes the focus when it opens and leaves the content behind it out of
-//! the accessibility tree, and Compose does neither. So the scenario closes the popup with the
-//! button that opened it: in Jewel that press is outside the popup, which dismisses it, and in
-//! Ruwel the button toggles it. Its look follows Jewel's Int UI `PopupContainerStyle` (light): the
-//! values are here, not in the theme, because only this fixture uses them until the popup container
-//! lands (#205).
+//! The popup is Ruwel's in-window popup layer (`ruwel::popup`, #224), focusable as Jewel's
+//! `PopupContainer`: the Open button keeps its focus and outline while it is open, the content behind
+//! loses its hover, a press outside dismisses it without reaching what is under it, and the keys go
+//! to it. A press on the Open button while it is open is outside the popup, so it closes it, as in
+//! Jewel. Its look follows Jewel's Int UI `PopupContainerStyle` (light): the values are here, not in
+//! the theme, because only this fixture uses them until the popup container lands (#205).
 use super::Spec;
 use rune::{Align, Cx, El, Side, col, row};
+use ruwel::popup::{PopupHandlers, PopupPlacement, PopupProperties, button_opener, closed, opened, popup_layer};
 use ruwel::{ButtonKind, HasIx, Ix, Theme, button, track_window_activation};
 use serde_json::{Map, Value};
 
@@ -39,20 +38,25 @@ const OFFSET_Y: f32 = 2.0;
 /// At 2x that is `(0.57735 × 24 + 0.5) / 2 × 2` pt. The shadow is offset down by half its size.
 fn shadow_blur(scale: f32) -> f32 { (0.57735 * SHADOW_SIZE * scale + 0.5) / scale * 2.0 }
 
-pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
+/// The popup's handlers: a dismissal closes it.
+fn handlers() -> PopupHandlers<State> { PopupHandlers::dismiss(|s: &mut State, tx| { s.open = false; closed(s, tx) }) }
+
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = &Theme::light();
     // As in the buttons fixture: a press on empty space keeps the focus, as in Compose.
     let root = col().w_full().h_full().fill(t.palette.gray(14)).padding(16.0)
         .on_press(|_: &mut State| {}).preserve_focus_on_press(true);
+    let open = button(s, t, "popup_open", "Open", ButtonKind::Outlined, true, |s| { s.open = true; opened(s, "popup") });
     let mut root = track_window_activation::<State>(root)
-        .child(row().child(button(s, t, "popup_open", "Open", ButtonKind::Outlined, true, |s| s.open = !s.open)));
+        .child(row().child(button_opener(open, "popup_open", |s| s.open, PopupProperties::FOCUSABLE, handlers())));
     if s.open {
         // Jewel's light popup colours: background gray 14, border gray 9, shadow #78919191 (ARGB).
         let shadow = rune::color::hex("#91919178").expect("valid hex");
-        let panel = col().padding(8.0).fill(t.palette.gray(14)).border(BORDER, t.palette.gray(9)).radius(CORNER)
+        let panel = || col().padding(8.0).fill(t.palette.gray(14)).border(BORDER, t.palette.gray(9)).radius(CORNER)
             .shadow(SHADOW_SIZE / 2.0, shadow_blur(2.0), shadow)
             .child(button(s, t, "popup_item", "Item", ButtonKind::Outlined, true, |s| s.item_clicks += 1));
-        root = root.child(col().key("popup").anchored("popup_open", Side::Bottom, Align::Start, OFFSET_Y).child(panel));
+        root = root.child(popup_layer(cx, "popup", PopupProperties::FOCUSABLE, handlers(),
+            PopupPlacement::Anchored { anchor: "popup_open", side: Side::Bottom, align: Align::Start, gap: OFFSET_Y }, panel));
     }
     root
 }
@@ -96,17 +100,22 @@ mod tests {
         assert!(item[1] > popup[1] && item[1] + item[3] < popup[1] + popup[3]);
     }
 
-    /// A step reaches the popup's item by its key; the button closes the popup again.
+    /// A step reaches the popup's item by its key and focuses it, while the Open button keeps its
+    /// focus look, as with Jewel's popup layer, which has a focus of its own. A press on the Open
+    /// button is outside the popup: it closes it, the button doesn't see it, so it doesn't open the
+    /// popup again, and the button takes the focus back.
     #[test]
-    fn the_item_is_clicked_by_its_key_and_the_button_closes_the_popup() {
+    fn the_item_is_clicked_by_its_key_and_a_press_outside_closes_the_popup() {
         let mut rt = runtime::<State>();
         click(&mut rt, "popup_open");
         click(&mut rt, "popup_item");
         assert_eq!((rt.state.item_clicks, rt.state.open), (1, true));
         assert_eq!(rt.state.ix.focused, Some("popup_item"));
+        assert!(rt.state.ix.state("popup_open", true).focused, "the Open button keeps its focus look");
         click(&mut rt, "popup_open");
         assert!(!rt.state.open);
         assert!(rt.find("popup_item").is_none());
+        assert_eq!(rt.state.ix.focused, Some("popup_open"));
     }
 
     /// Compose blurs Jewel's 12 dp shadow with a sigma of 0.57735 × 24 + 0.5 px at 2x; Rune's blur

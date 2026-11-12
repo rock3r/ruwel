@@ -45,7 +45,9 @@ class PopupStateCheckTest {
         val tracked = setOf("popup_open", "popup_item")
         for ((i, step) in steps.withIndex()) {
             val before = normal + (popups.getOrNull(i - 1)?.controls ?: emptyMap())
-            val pointer = before.getValue(step["key"]!!.jsonPrimitive.content).centre
+            // A step at a key aims at its centre, as the on-screen oracle does; one with "at" at that point.
+            val pointer = step["key"]?.jsonPrimitive?.content?.let { before.getValue(it).centre }
+                ?: step["at"]!!.jsonArray.let { it[0].jsonPrimitive.int to it[1].jsonPrimitive.int }
             val expected = expectedState(step["op"]!!.jsonPrimitive.content, pointer, false, normal + popups[i].controls,
                 tracked, false, null, popups[i].boxes)
             val observed = obs[i]["hovered"]?.jsonPrimitive?.contentOrNull

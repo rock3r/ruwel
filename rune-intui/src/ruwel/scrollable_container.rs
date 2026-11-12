@@ -177,13 +177,7 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
         }
     };
     let scrollbar = keys.scrollbar;
-    let inner = inner.no_focus_ring()
-        .on_hover_change(move |st: &mut S, inside, tx| {
-            tx.instant();
-            let ix = st.ix_mut();
-            if inside { ix.hovered = Some(scrollbar) } else if ix.hovered == Some(scrollbar) { ix.hovered = None }
-        })
-        .on_drag(press);
+    let inner = super::track_hover::<S>(inner.no_focus_ring(), scrollbar).on_drag(press);
     let mut track = match axis { Axis::Vertical => col(), Axis::Horizontal => row() }
         .pl(bar.padding[0]).pt(bar.padding[1]).pr(bar.padding[2]).pb(bar.padding[3])
         .a11y_hidden().child(inner);

@@ -13,10 +13,14 @@ use rune::El;
 /// Adds Space and Enter activation to `el`, the control keyed `key`: the press shows while the
 /// key is down, and `on_click` runs on its release.
 pub(crate) fn on_activation_keys<S: HasIx>(el: El, key: &'static str, on_click: fn(&mut S)) -> El {
+    // Inside a popup, the popup's preview key handler sees each key first, as Compose's popup layer
+    // calls its `onPreviewKeyEvent` before its content (`ruwel::popup`).
+    let popup = super::interaction::current_popup_scope();
     el.on_key(move |s: &mut S, k, tx| {
-            if !activates(k) { return false }
-            if !tx.key_repeat() { tx.instant(); s.ix_mut().pressed = Some(key) }
-            true
+            if let Some(p) = popup && super::popup::preview_in_popup(p, s, k, tx) { return true }
+            let took = activation_key_down(s, key, k, tx);
+            if took { super::popup::clear_previewed() }
+            took
         })
         .on_key_up(move |s: &mut S, k, tx| {
             if !activates(k) || s.ix().pressed != Some(key) { return false }
@@ -25,6 +29,14 @@ pub(crate) fn on_activation_keys<S: HasIx>(el: El, key: &'static str, on_click: 
             if tx.focused() == Some(key) { on_click(s) }
             true
         })
+}
+
+/// The key-down half of [`on_activation_keys`], for a control whose `on_key` does more (a popup's
+/// opener, which hands the keys to its popup while it is open): Space or Enter presses the control.
+pub(crate) fn activation_key_down<S: HasIx>(s: &mut S, key: &'static str, k: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
+    if !activates(k) { return false }
+    if !tx.key_repeat() { tx.instant(); s.ix_mut().pressed = Some(key) }
+    true
 }
 
 /// Whether a key activates a control: Space or Enter, as Compose's clickable takes them.

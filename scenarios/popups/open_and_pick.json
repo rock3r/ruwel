@@ -1,9 +1,11 @@
 {
   "name": "open_and_pick",
-  "doc": "In-window popups in the harness (#206): a click opens the popup, a click on its item reaches the item by its key, and a click on the button outside the popup closes it.",
+  "doc": "In-window popups (#206, #224): a click opens the popup, and the Open button under the pointer loses its hover, as the content behind a focusable popup isn't interactive. A click on its item reaches the item by its key and focuses it, and the Open button keeps its focus outline, as Compose's popup has a focus of its own. A click on the Open button is outside the popup: it closes the popup, and the button doesn't see it. A press of the middle button outside the popup closes it too.",
   "steps": [
     {"op": "click", "key": "popup_open", "snap": "real_popup_open"},
     {"op": "click", "key": "popup_item", "snap": "real_popup_item_clicked"},
-    {"op": "click", "key": "popup_open", "snap": "real_popup_closed"}
+    {"op": "click", "key": "popup_open", "snap": "real_popup_closed"},
+    {"op": "click", "key": "popup_open"},
+    {"op": "click", "at": [200, 120], "button": "middle", "snap": "real_popup_middle_outside"}
   ]
 }

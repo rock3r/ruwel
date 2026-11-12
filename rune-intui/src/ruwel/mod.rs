@@ -13,6 +13,7 @@ pub mod interaction;
 pub mod info_text;
 pub mod lazy_tree;
 pub mod link;
+pub mod popup;
 pub mod progress_bar;
 pub mod memo;
 pub mod perf_warn;
@@ -36,7 +37,7 @@ pub use checkbox::{ToggleableState, bare_checkbox, bare_radio, bare_tri_state_ch
 pub use icon_button::{icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
                       toggleable_icon_action_button, toggleable_icon_button};
 pub use icons::{BlendMode, Horizontal, IconAlign, IconHints, IconLayer, IconLayout, Shape as IconShape, IconScale, IconUnit, Icons, SvgPatcher, ThemeIconData, Tint, Vertical};
-pub use interaction::{ComponentState, HasIx, Ix, interactive, track_window_activation};
+pub use interaction::{ComponentState, HasIx, Ix, interactive, track_hover, track_window_activation};
 pub use badge::badge;
 pub use banner::{BannerIcon, BannerKind, BannerLink, default_banner, inline_banner};
 pub use divider::{DividerLook, Orientation, divider, divider_with};

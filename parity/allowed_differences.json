@@ -1070,35 +1070,6 @@
       },
       "reason": "A lazy tree is a SelectableLazyColumn, so a Tab into it is the list's case: on screen the typed '\\t' anchors the first row and the focus effect then selects nothing, while the headless oracle, whose test input sends no typed character, selects it. Ruwel follows Jewel as users see it. See selectable-lists-keyboard-tab-selects-nothing.",
       "owner": "#9"
-    },
-    {
-      "id": "popups-open-keeps-hover",
-      "check": "behaviour",
-      "target": {
-        "fixture": "popups",
-        "scenario": "open_and_pick",
-        "step": 1,
-        "field": "hovered"
-      },
-      "allow": {
-        "rune": "popup_open"
-      },
-      "reason": "Compose's focusable popup takes the pointer outside the popup as soon as it opens, so the window's content loses its hover: Jewel shows the Open button not hovered, although the pointer did not move. The popups fixture draws its popup as a plain anchored element (El::anchored) without a layer that takes the pointer, so Rune keeps the Open button hovered. The in-window popup layer of #205 takes the pointer as Compose does.",
-      "owner": "#205"
-    },
-    {
-      "id": "popups-opener-keeps-focus-outline",
-      "check": "pixels",
-      "target": {
-        "component": "popup_open",
-        "scene": "real_popup_item_clicked",
-        "field": "chrome_ratio"
-      },
-      "allow": {
-        "max": 0.19
-      },
-      "reason": "A click on the popup's item moves the keys to Compose's focusable popup layer, but the window's content keeps its own focus, so Jewel's Open button keeps its focus outline while the popup's item has focus. Rune has one focus in the window: the click focuses the item and the Open button loses focus and its outline. The in-window popup layer of #205 keeps the opener's focus state as Compose does. Measured headless at 2x: 0.1799; not yet measured on screen.",
-      "owner": "#205"
     }
   ],
   "shims": [

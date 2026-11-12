@@ -8,13 +8,14 @@
 
 use super::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip, HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container, Panes, SplitKeys, horizontal_split_layout, ButtonKind, BannerIcon, BannerKind, BannerLink, badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, default_banner, inline_banner, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
             toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, toggleable_icon_button, checkbox, external_link, interactive, link,
-            memo_pure, radio, text_field, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
+            memo_pure, radio, text_field, track_hover, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
 use super::icons::AllIconsKeys;
-use rune::{App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
+use super::popup::{self, PopupHandlers, PopupPlacement, PopupProperties};
+use rune::{Align, Side, App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
 pub mod icons;
 
-const SECTIONS: [&str; 20] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search"];
+const SECTIONS: [&str; 21] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -68,13 +69,16 @@ struct App {
     /// The Lists page's tree, and the last element it reported a double click on.
     project: super::lazy_tree::LazyTree,
     opened: Option<String>,
+    /// The Popups page: whether its popup is open, and the item last picked in it.
+    menu_open: bool,
+    picked: Option<&'static str>,
 }
 
 impl Default for App {
     fn default() -> Self {
         App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, clock_ms: 0.0,
               name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
-              files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None }
+              files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None }
     }
 }
 
@@ -200,6 +204,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
         17 => scrolling_page(s, cx, t, scale, body),
         18 => lists_page(s, t, scale, body),
         19 => speed_search_page(s, t, body),
+        POPUPS => popups_page(s, t, body),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
             .child(group_header(t, "Disabled group header", false, None, None).w(320.0))
@@ -247,7 +252,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -269,13 +274,10 @@ fn nav_row(&NavRow { t, i, selected, hovered }: &NavRow) -> El {
         else if hovered { Some(if t.is_dark { p.gray(3) } else { p.gray(12) }) } else { None };
     let mut r = row().key(key).role("tab").label(SECTIONS[i]).checked(selected).h(28.0).px(10.0).radius(4.0).center_y()
         .child(text(SECTIONS[i]).font(t.body()).rounded_lines().color(t.content_color))
-        .on_hover_change(move |s: &mut App, inside, tx| {
-            tx.instant();
-            if inside { s.ix.hovered = Some(key) } else if s.ix.hovered == Some(key) { s.ix.hovered = None }
-        })
         .on_press_tx(move |s: &mut App, tx| { tx.instant(); s.section = i });
     if let Some(bg) = bg { r = r.fill(bg); }
-    r
+    // The row's hover goes into Ix through `track_hover`, so an open popup takes it.
+    track_hover::<App>(r, key)
 }
 
 fn icon(s: &App, path: &str, dark: bool, size: f32, scale: f32) -> El {
@@ -353,12 +355,14 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
         .child(demo(s, cx, t, cx.env().scale));
     // Compose keeps focus when a press lands on nothing focusable; the root opts in (see the fixture).
     let root = col().w_full().h_full().fill(panel).on_press(|_: &mut App| {}).preserve_focus_on_press(true);
-    track_window_activation::<App>(root)
+    let root = track_window_activation::<App>(root)
         .child(title_bar)
         .child(row().grow(1.0).w_full().min_h(0.0)
             .child(nav)
             .child(el().w(1.0).h_full().fill(t.global_colors.borders.normal))
-            .child(content))
+            .child(content));
+    // The Popups page's popup sits at the window root, after everything it covers.
+    if s.section == POPUPS && s.menu_open { root.child(popup_menu(s, cx, t)) } else { root }
 }
 
 /// Scrollable containers with the host's scrollbars: one always visible, one shown while scrolling,
@@ -494,6 +498,40 @@ fn speed_search_page(s: &App, t: &Theme, body: El) -> El {
         .child(col().children(rows))
 }
 
+/// The Popups page's section.
+const POPUPS: usize = 20;
+
+/// The Popups page's handlers: a press outside or Escape closes the popup.
+fn popup_handlers() -> PopupHandlers<App> { PopupHandlers::dismiss(|s: &mut App, tx| { s.menu_open = false; popup::closed(s, tx) }) }
+
+/// An in-window popup (`ruwel::popup`), focusable as Jewel's `PopupContainer`: the button opens it
+/// and keeps its focus outline, and the content behind it takes no hover or press while it is open.
+fn popups_page(s: &App, t: &Theme, body: El) -> El {
+    let open = button(s, t, "sc_popup_open", "Open popup", ButtonKind::Outlined, true, |s: &mut App| { s.menu_open = true; popup::opened(s, "sc_popup") });
+    let picked = s.picked.unwrap_or("nothing yet");
+    // The captions sit above the button, so the popup opens over empty space.
+    body
+        .child(caption(t, "A press outside the popup or Escape closes it".into()))
+        .child(caption(t, format!("Picked: {picked}")))
+        .child(row().child(popup::button_opener(open, "sc_popup_open", |s: &App| s.menu_open, PopupProperties::FOCUSABLE, popup_handlers())))
+}
+
+/// The Popups page's popup, with the look of Jewel's Int UI `PopupContainerStyle`: an 8 pt corner,
+/// a 1 pt border and a 12 pt drop shadow, offset 2 pt below the button. Light: background gray 14,
+/// border gray 9, shadow #91919178. Dark: background gray 2, border gray 3, shadow #00000066.
+fn popup_menu(s: &App, cx: &Cx<App>, t: &Theme) -> El {
+    let (bg, border, shadow) = if t.is_dark { (t.palette.gray(2), t.palette.gray(3), "#00000066") } else { (t.palette.gray(14), t.palette.gray(9), "#91919178") };
+    let shadow = rune::color::hex(shadow).expect("valid hex");
+    let blur = (0.57735 * 12.0 * cx.env().scale + 0.5) / cx.env().scale * 2.0;
+    let item = |key: &'static str, label: &'static str, pick: fn(&mut App)| button(s, t, key, label, ButtonKind::Outlined, true, pick).w_full();
+    popup::popup_layer(cx, "sc_popup", PopupProperties::FOCUSABLE, popup_handlers(),
+        PopupPlacement::Anchored { anchor: "sc_popup_open", side: Side::Bottom, align: Align::Start, gap: 2.0 },
+        || col().w(140.0).padding(8.0).gap(6.0).fill(bg).border(1.0, border).radius(8.0).shadow(6.0, blur, shadow)
+            .child(item("sc_popup_cut", "Cut", |s| s.picked = Some("Cut")))
+            .child(item("sc_popup_copy", "Copy", |s| s.picked = Some("Copy")))
+            .child(item("sc_popup_paste", "Paste", |s| s.picked = Some("Paste"))))
+}
+
 /// The labels and keys of the showcase's tabs: eight that close, and three editor tabs.
 const SHOWCASE_TABS: [(&str, &str, &str); 8] = [
     ("sc_tab_1", "sc_tab_1_x", "Overview"), ("sc_tab_2", "sc_tab_2_x", "Changes"), ("sc_tab_3", "sc_tab_3_x", "Files"),
@@ -564,6 +602,8 @@ const SCENES: &[Scene] = &[
     ("scrolling", |s| s.section = 17), ("scrolling-dark", |s| { s.section = 17; s.mode = Mode::Dark }),
     ("lists", |s| s.section = 18), ("lists-dark", |s| { s.section = 18; s.mode = Mode::Dark }),
     ("speed-search", |s| s.section = 19), ("speed-search-dark", |s| { s.section = 19; s.mode = Mode::Dark }),
+    ("popups", |s| { s.section = POPUPS; s.menu_open = true; popup::opened(s, "sc_popup") }),
+    ("popups-dark", |s| { s.section = POPUPS; s.mode = Mode::Dark; s.menu_open = true; popup::opened(s, "sc_popup") }),
 ];
 
 /// The showcase's icons: its own bundle in front of the platform's, and a loader for its PPM file.
@@ -606,6 +646,49 @@ pub fn run() {
 mod tests {
     use super::*;
     use rune::{Env, Runtime};
+
+    /// The Popups page: the button opens the popup, a press on an item picks it and leaves the
+    /// popup open, as Jewel's `PopupContainer` does, and Escape closes it and gives the focus back
+    /// to the button.
+    #[test]
+    fn the_popups_page_opens_picks_and_closes_its_popup() {
+        use rune::{Key, KeyEvent, Mods};
+        let mut rt = crate::ruwel::fonts::runtime(App { section: POPUPS, ..App::default() }, view, (720.0, 420.0), Env::new(false, 2.0));
+        let settle = |rt: &mut Runtime<App>| for _ in 0..5 { rt.frame(1.0 / 60.0); };
+        let click = |rt: &mut Runtime<App>, key: &str| {
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+            rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(rt);
+        };
+        settle(&mut rt);
+        assert!(rt.find("sc_popup_copy").is_none());
+        click(&mut rt, "sc_popup_open");
+        assert!(rt.state.menu_open);
+        click(&mut rt, "sc_popup_copy");
+        assert_eq!((rt.state.picked, rt.state.menu_open), (Some("Copy"), true));
+        rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() }); settle(&mut rt);
+        assert!(!rt.state.menu_open);
+        assert!(rt.find("sc_popup_copy").is_none());
+        assert_eq!(rt.state.ix.focused, Some("sc_popup_open"));
+    }
+
+    /// The sidebar's rows, whose hover handlers are written by hand, take no hover while the
+    /// Popups page's popup is open, as nothing behind a Compose popup does, and the row under the
+    /// pointer is hovered again once it closes.
+    #[test]
+    fn the_sidebar_takes_no_hover_behind_the_open_popup() {
+        use rune::{Key, KeyEvent, Mods};
+        let mut rt = crate::ruwel::fonts::runtime(App { section: POPUPS, ..App::default() }, view, (720.0, 420.0), Env::new(false, 2.0));
+        let settle = |rt: &mut Runtime<App>| for _ in 0..5 { rt.frame(1.0 / 60.0); };
+        settle(&mut rt);
+        let (x, y) = rt.find("sc_popup_open").unwrap();
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
+        assert!(rt.state.menu_open);
+        let (x, y) = rt.find("nav3").unwrap();
+        rt.pointer_move(x, y); settle(&mut rt);
+        assert_eq!(rt.state.ix.hovered, None, "the sidebar row behind the popup is not hovered");
+        rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() }); settle(&mut rt);
+        assert_eq!(rt.state.ix.hovered, Some("nav3"), "the row under the pointer is hovered once the popup closes");
+    }
 
     /// The colours of the 40 dp rows at the top of the window: the title bar.
     fn title_bar_fills(rt: &Runtime<App>) -> Vec<Color> {

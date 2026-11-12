@@ -73,11 +73,7 @@ pub fn slider<S: HasIx>(s: &S, t: &Theme, key: &'static str, value: f32, range: 
     };
     // Only the thumb is hoverable, as in Jewel.
     if enabled {
-        thumb = thumb.on_hover_change(move |s: &mut S, inside, tx| {
-            tx.instant();
-            let ix = s.ix_mut();
-            if inside { ix.hovered = Some(key) } else if ix.hovered == Some(key) { ix.hovered = None }
-        });
+        thumb = super::track_hover::<S>(thumb, key);
     }
     let (lo, hi) = range;
     // Focus is recorded on a disabled slider too: disabling a focused slider moves focus off it,

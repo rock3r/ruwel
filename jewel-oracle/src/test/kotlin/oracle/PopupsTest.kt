@@ -173,21 +173,24 @@ class PopupsTest {
         assertFailsWith<IllegalArgumentException> { derivedKeyIds(listOf(strict), listOf(spec)) }
     }
 
-    /** The popups fixture's scenario, headless: the oracle sees the popup open, its item clicked, and the popup closed. */
+    /**
+     * The popups fixture's scenario, headless: the oracle sees the popup open, its item clicked, the
+     * popup closed by a press on the opener, opened again, and closed by a middle press outside it.
+     */
     @Test
     fun thePopupsScenarioOpensPicksAndCloses() {
         val sc = Json.parseToJsonElement(java.io.File(repoRoot(), "scenarios/popups/open_and_pick.json").readText()).jsonObject
         val out = kotlin.io.path.createTempDirectory("popups").toFile()
         val popups = mutableListOf<JsonElement>()
         val obs = runScenario(PopupsFixture, sc["steps"]!!.jsonArray, out, popups).map { it.jsonObject }
-        assertEquals(listOf(true, true, false), obs.map { it["popup_shown"]!!.jsonPrimitive.boolean })
-        assertEquals(listOf(0, 1, 1), obs.map { it["item_clicks"]!!.jsonPrimitive.int })
-        assertEquals(listOf("popup_open", "popup_item", "popup_open"), obs.map { it["focused"]!!.jsonPrimitive.content })
-        // The open popups after each step, for the on-screen oracle: one, one, none.
-        assertEquals(listOf(1, 1, 0), popups.map { it.jsonObject["open"]!!.jsonArray.size })
+        assertEquals(listOf(true, true, false, true, false), obs.map { it["popup_shown"]!!.jsonPrimitive.boolean })
+        assertEquals(listOf(0, 1, 1, 1, 1), obs.map { it["item_clicks"]!!.jsonPrimitive.int })
+        assertEquals(listOf("popup_open", "popup_item", "popup_open", "popup_open", "popup_open"), obs.map { it["focused"]!!.jsonPrimitive.content })
+        // The open popups after each step, for the on-screen oracle: one, one, none, one, none.
+        assertEquals(listOf(1, 1, 0, 1, 0), popups.map { it.jsonObject["open"]!!.jsonArray.size })
         assertEquals("popup", popups[0].jsonObject["open"]!!.jsonArray[0].jsonObject["key"]!!.jsonPrimitive.content)
         // The window's content keeps the opener's focus while the popup's item has the keys.
-        assertEquals(listOf("popup_open", "popup_open", "popup_open"), popups.map { it.jsonObject["window_focused"]!!.jsonPrimitive.content })
+        assertEquals(List(5) { "popup_open" }, popups.map { it.jsonObject["window_focused"]!!.jsonPrimitive.content })
         // Each snap's tree holds the popup while it is open.
         val snap = Json.parseToJsonElement(java.io.File(out, "real_popup_open.tree.json").readText()).jsonObject
         assertNotNull(snap.find("popup")?.find("popup_item"))

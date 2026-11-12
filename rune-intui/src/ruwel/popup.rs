@@ -1,0 +1,497 @@
+//! In-window popups as Compose draws them (#224, for #205): Compose's `Popup` with
+//! `PopupProperties(focusable = true)`, which Jewel's `PopupContainer` uses, drawn in the window
+//! over its content.
+//!
+//! C is Compose ui-desktop 1.12.1, the version the oracle runs: `window/Popup.skiko.kt` (P) and
+//! `scene/CanvasLayersComposeScene.skiko.kt` (L), under `skikoMain/androidx/compose/ui/`.
+//!
+//! What a focusable popup does, and how this module does it in Rune:
+//!
+//! - **The content behind keeps its focus.** The popup's layer can't move the window's focus (L:570),
+//!   so the opener stays focused and keeps its outline, and the popup has a focus of its own: a press
+//!   on the popup's button focuses it too. Rune has one focus, so a press outside the popup, on the
+//!   layer under it, leaves Rune's focus where it is (`keeps_text_selection`), a press inside moves
+//!   it into the popup, and the opener keeps its focus look in `Ix` until the popup closes and it
+//!   takes Rune's focus back.
+//! - **Every key goes to the popup** (L:292-293, 510-515): none reaches the content behind, not even
+//!   Tab. Rune routes keys only to the focused element and its ancestors: while the opener has focus,
+//!   its `on_key` calls [`forward_keys`], as rune-kit's `popup_list` does, and while a control in the
+//!   popup has it, the popup's own `on_key` does. An element's `on_key` runs before Tab traversal,
+//!   the default button and the window's `on_key`.
+//!   Escape that the popup leaves dismisses it (P:423-436, Compose's back navigation).
+//! - **A press outside dismisses the popup** on press, of any button (P:440-452), **and goes no
+//!   further** (L:358-382): a layer that fills the window, under the popup, takes it. That layer
+//!   also takes hover and the wheel, as the content under a focusable layer isn't interactive
+//!   (L:322-335, 421-423, 464-471): opening the popup ends the hover of what is under the pointer.
+//! - **The content stays in the accessibility tree** (P:456): the layer is left out of it, and the
+//!   popup's own content is in it. Rune's `El::modal` would hide the content behind and move the
+//!   focus, which is why this isn't one.
+//!
+//! The popup is placed by Rune's [`El::anchored`] or by a [`PopupPositionProvider`] (Compose's
+//! interface, with `clipPosition`, P:585-592), which reads the anchor's and the popup's rectangles
+//! with `Cx::layout`.
+//!
+//! Not done here: a popup that isn't focusable (Compose's default), whose outside presses reach the
+//! content behind, and a popup that opens while another element has focus (see #225).
+use super::HasIx;
+use rune::{Cx, El, KeyEvent, Key, PointerButton, Tx, el};
+use std::rc::Rc;
+
+/// Compose's `PopupProperties`, for the parts this module does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PopupProperties {
+    /// Takes the keys, and the pointer outside it (`consumePointerInputOutside`). Only `true` is done.
+    pub focusable: bool,
+    /// Escape dismisses it (`dismissOnBackPress`).
+    pub dismiss_on_back_press: bool,
+    /// A press outside dismisses it (`dismissOnClickOutside`).
+    pub dismiss_on_click_outside: bool,
+    /// The position is kept inside the window (`clippingEnabled`).
+    pub clipping_enabled: bool,
+}
+impl PopupProperties {
+    /// What Jewel's `PopupContainer` passes: focusable, with Compose's other defaults.
+    pub const FOCUSABLE: PopupProperties = PopupProperties { focusable: true, dismiss_on_back_press: true, dismiss_on_click_outside: true, clipping_enabled: true };
+}
+
+/// Compose's `PopupPositionProvider`: where the popup goes, in window points, from the anchor's
+/// rectangle (`[x, y, w, h]`), the window's size, the layout direction and the popup's size.
+pub trait PopupPositionProvider {
+    fn calculate_position(&self, anchor: [f32; 4], window: (f32, f32), rtl: bool, content: (f32, f32)) -> (f32, f32);
+}
+
+/// `clipPosition` (P:585-592): the position moved inside the window on each axis where the popup is
+/// smaller than the window, and 0 where it isn't.
+pub fn clip_position(position: (f32, f32), content: (f32, f32), window: (f32, f32)) -> (f32, f32) {
+    let axis = |p: f32, c: f32, w: f32| if c < w { p.clamp(0.0, w - c) } else { 0.0 };
+    (axis(position.0, content.0, window.0), axis(position.1, content.1, window.1))
+}
+
+/// How the popup is placed: by Rune's `El::anchored` (`key`, side, alignment, gap), or by a
+/// position provider and the element keyed `anchor`.
+pub enum PopupPlacement {
+    Anchored { anchor: &'static str, side: rune::Side, align: rune::Align, gap: f32 },
+    Provider { anchor: &'static str, provider: Rc<dyn PopupPositionProvider> },
+}
+
+type Dismiss<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
+type KeyHandler<S> = Rc<dyn Fn(&mut S, &KeyEvent, &mut Tx) -> bool>;
+
+/// A popup's handlers: `on_dismiss` (Compose's `onDismissRequest`), and its key handlers, which
+/// see each key before and after its content (`onPreviewKeyEvent` and `onKeyEvent`).
+pub struct PopupHandlers<S> {
+    pub on_dismiss: Dismiss<S>,
+    pub on_preview_key: Option<KeyHandler<S>>,
+    pub on_key: Option<KeyHandler<S>>,
+}
+impl<S> Clone for PopupHandlers<S> {
+    fn clone(&self) -> Self { PopupHandlers { on_dismiss: self.on_dismiss.clone(), on_preview_key: self.on_preview_key.clone(), on_key: self.on_key.clone() } }
+}
+impl<S> PopupHandlers<S> {
+    pub fn dismiss(f: impl Fn(&mut S, &mut Tx) + 'static) -> PopupHandlers<S> { PopupHandlers { on_dismiss: Rc::new(f), on_preview_key: None, on_key: None } }
+    pub fn preview_key(mut self, f: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static) -> Self { self.on_preview_key = Some(Rc::new(f)); self }
+    pub fn key(mut self, f: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static) -> Self { self.on_key = Some(Rc::new(f)); self }
+}
+
+/// Records that the popup keyed `key` opened: what was hovered goes behind it, as Compose's layer
+/// takes the pointer from the window's content as soon as it opens (L:510-518), and the focused
+/// control keeps its focus look while the popup is open.
+pub fn opened<S: HasIx>(s: &mut S, key: &'static str) {
+    let ix = s.ix_mut();
+    ix.popup = Some(key);
+    ix.hover_behind = ix.hovered.take();
+    ix.focused_behind = ix.focused;
+}
+
+/// Records that the open popup closed: the content behind takes the hover back, as Compose sends it
+/// an `Enter` when the layer goes (L:523-529), and the control that had focus when it opened takes
+/// Rune's focus back, which a control in the popup may have taken: in Compose it never lost it.
+pub fn closed<S: HasIx>(s: &mut S, tx: &mut Tx) {
+    let ix = s.ix_mut();
+    if ix.popup.is_some() { ix.hovered = ix.hover_behind.take(); }
+    ix.popup = None;
+    if let Some(k) = ix.focused_behind.take() && ix.focused != Some(k) { tx.focus(k, false) }
+}
+
+thread_local! {
+    /// Each popup's preview key handler, by the popup's key, for the controls built inside it.
+    static PREVIEWS: std::cell::RefCell<std::collections::HashMap<&'static str, Rc<dyn std::any::Any>>> = Default::default();
+    /// Whether the key now being routed has been through its popup's preview handler, which a
+    /// control inside the popup runs first: the popup's own `on_key` then doesn't run it again.
+    static PREVIEWED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Compose calls a popup's `onPreviewKeyEvent` before its content (L:652-656), while Rune calls the
+/// focused control's handler before its ancestors'. So a control built inside the popup calls this
+/// first: the popup keyed `popup`'s preview handler, if it has one. True when it took the key.
+pub(crate) fn preview_in_popup<S: 'static>(popup: &'static str, s: &mut S, k: &KeyEvent, tx: &mut Tx) -> bool {
+    let Some(f) = PREVIEWS.with(|m| m.borrow().get(popup).cloned()) else { return false };
+    let Some(f) = f.downcast_ref::<KeyHandler<S>>() else { return false };
+    if f(s, k, tx) { return true }
+    PREVIEWED.with(|c| c.set(true));
+    false
+}
+
+/// The control that ran the preview took the key, so it goes no further and the note can go.
+pub(crate) fn clear_previewed() { PREVIEWED.with(|c| c.set(false)) }
+
+/// The key of the layer that fills the window under the popup keyed `key`.
+fn layer_key(key: &str) -> String { format!("{key}__layer") }
+
+/// The popup keyed `key`, with the content `content` builds inside it, to attach at the window root
+/// after everything it covers. Keep it mounted only while the popup is open, between [`opened`] and
+/// [`closed`].
+pub fn popup_layer<S: 'static>(cx: &Cx<S>, key: &'static str, props: PopupProperties, handlers: PopupHandlers<S>,
+                               placement: PopupPlacement, content: impl FnOnce() -> El) -> El {
+    assert!(props.focusable, "only a focusable popup is done (#224)");
+    // The popup. Its controls are built in its scope, so they take hover while the content behind
+    // doesn't. A press on one of them focuses it, as Compose's popup has a focus of its own; the
+    // opener keeps its focus look (`Ix::focused_behind`). While focus is inside the popup, the keys
+    // go to the popup's handlers here, and none goes further.
+    PREVIEWS.with(|m| match &handlers.on_preview_key {
+        Some(f) => { m.borrow_mut().insert(key, Rc::new(f.clone()) as Rc<dyn std::any::Any>); }
+        None => { m.borrow_mut().remove(key); }
+    });
+    let content = super::interaction::in_popup_scope(key, content);
+    let keys = handlers.clone();
+    // A press inside the popup's bounds stays in it, of any button: Compose's layer calls its
+    // outside listener only for a press outside the popup. So a press on what takes none, such as the
+    // padding, stops at an element under the content that fills the panel: it doesn't reach the layer
+    // under the popup and moves no focus. It is a child of its own, hidden from accessibility, so the
+    // panel takes no role, as Jewel's popup has none.
+    let stopper = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().preserve_focus_on_press(true)
+        .pointer_buttons([PointerButton::Primary, PointerButton::Secondary, PointerButton::Middle])
+        .on_drag(|_: &mut S, _, _| {});
+    let mut panel = el().key(key).child(stopper).child(content)
+        .on_key(move |s: &mut S, k, tx| forward_keys(s, k, tx, props, &keys));
+    panel = match placement {
+        PopupPlacement::Anchored { anchor, side, align, gap } => panel.anchored(anchor, side, align, gap),
+        PopupPlacement::Provider { anchor, provider } => {
+            // The anchor's, the window's and the popup's rectangles from layout; until the popup is
+            // measured it stays at the origin, and the view runs again in the same commit.
+            let window = cx.layout(&layer_key(key)).map_or((0.0, 0.0), |r| (r[2], r[3]));
+            let size = cx.layout(key).map_or((0.0, 0.0), |r| (r[2], r[3]));
+            let at = cx.layout(anchor).map_or((0.0, 0.0), |a| {
+                let p = provider.calculate_position(a, window, false, size);
+                if props.clipping_enabled { clip_position(p, size, window) } else { p }
+            });
+            panel.absolute(at.0, at.1)
+        }
+    };
+    let dismiss = handlers.on_dismiss.clone();
+    let outside = props.dismiss_on_click_outside;
+    // The layer under the popup: it takes every press outside the popup, of any button, and the
+    // hover and the wheel there, and keeps the focus where it is. Accessibility doesn't see it.
+    let catcher = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().keeps_text_selection()
+        .pointer_buttons([PointerButton::Primary, PointerButton::Secondary, PointerButton::Middle])
+        .on_drag(move |s: &mut S, d, tx| { if d.phase == rune::Phase::Down && outside { dismiss(s, tx) } })
+        .on_wheel(|_: &mut S, _, _| true);
+    el().key(layer_key(key)).role("presentation").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .child(catcher).child(panel)
+}
+
+/// What the opener's `on_key` returns while its popup is open: the key goes to the popup's
+/// handlers, Escape that they leave dismisses the popup when `dismiss_on_back_press` is set, and the
+/// key never reaches the content behind (`true`), as with Compose's focused layer.
+pub fn forward_keys<S>(s: &mut S, ev: &KeyEvent, tx: &mut Tx, props: PopupProperties, handlers: &PopupHandlers<S>) -> bool {
+    // The preview handler runs once: here, unless a control inside the popup already ran it.
+    let previewed = PREVIEWED.with(|c| c.replace(false));
+    let took = (!previewed && handlers.on_preview_key.as_ref().is_some_and(|f| f(s, ev, tx)))
+        || handlers.on_key.as_ref().is_some_and(|f| f(s, ev, tx));
+    if !took && ev.key == Key::Escape && props.dismiss_on_back_press { (handlers.on_dismiss)(s, tx) }
+    true
+}
+
+/// `el`, a Ruwel button keyed `key` that opens the popup: while `open(s)` holds, its keys go to the
+/// popup ([`forward_keys`]); otherwise Space and Enter press it, as before. A Ruwel control keeps
+/// one key handler, so this replaces the button's own, and the button's key release still
+/// activates it only after a press it took.
+pub fn button_opener<S: HasIx>(el: El, key: &'static str, open: fn(&S) -> bool, props: PopupProperties, handlers: PopupHandlers<S>) -> El {
+    el.on_key(move |s: &mut S, k, tx| {
+        if open(s) { forward_keys(s, k, tx, props, &handlers) } else { super::activation::activation_key_down(s, key, k, tx) }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ruwel::{ButtonKind, Ix, Theme, button};
+    use rune::{Align, Env, KeyEvent, Mods, Runtime, ScrollSpec, Side, col, row, text};
+
+    #[derive(Default)]
+    struct St { ix: Ix, open: bool, item: u32, behind: u32, dismissed: u32, keys: Vec<String> }
+    impl HasIx for St {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+
+    fn handlers() -> PopupHandlers<St> {
+        PopupHandlers::dismiss(|s: &mut St, tx| { s.open = false; s.dismissed += 1; closed(s, tx); })
+            .key(|s: &mut St, k, _| { s.keys.push(format!("{:?}", k.key)); k.key == Key::Down })
+    }
+
+    /// An Open button, a button and a scroll view behind the popup, and the popup below Open with an
+    /// Item button inside.
+    fn view(s: &St, cx: &mut rune::Cx<St>) -> El {
+        let t = &Theme::light();
+        let open = button_opener(button(s, t, "open", "Open", ButtonKind::Outlined, true, |s: &mut St| { s.open = true; opened(s, "popup") }),
+            "open", |s: &St| s.open, PopupProperties::FOCUSABLE, handlers());
+        let content = col().key("scroll_content").children((0..20).map(|i| text(format!("Line {i}")).h(20.0)));
+        let mut root = col().w_full().h_full().padding(16.0).gap(16.0)
+            .child(row().child(open))
+            .child(row().child(button(s, t, "behind", "Behind", ButtonKind::Outlined, true, |s: &mut St| s.behind += 1)))
+            .child(col().key("scroller").w(120.0).h(60.0).scroll(ScrollSpec { stick_bottom: false }).child(content))
+            // A row whose hover handler is written by hand, as an app's own list row.
+            .child(crate::ruwel::interaction::track_hover::<St>(row().key("row").w(100.0).h(20.0), "row"));
+        if s.open {
+            let panel = || col().padding(8.0).fill(t.palette.gray(14))
+                .child(button(s, t, "item", "Item", ButtonKind::Outlined, true, |s: &mut St| s.item += 1));
+            root = root.child(popup_layer(cx, "popup", PopupProperties::FOCUSABLE, handlers(),
+                PopupPlacement::Anchored { anchor: "open", side: Side::Right, align: Align::Start, gap: 2.0 }, panel));
+        }
+        root
+    }
+
+    fn runtime() -> Runtime<St> {
+        let mut rt = crate::ruwel::fonts::runtime(St::default(), view, (320.0, 240.0), Env::new(false, 2.0));
+        settle(&mut rt);
+        rt
+    }
+    fn settle<T>(rt: &mut Runtime<T>) { for _ in 0..10 { rt.frame(1.0 / 60.0); } }
+    fn centre(rt: &Runtime<St>, k: &str) -> (f32, f32) { rt.find(k).unwrap_or_else(|| panic!("no element {k}")) }
+    fn click(rt: &mut Runtime<St>, k: &str) {
+        let (x, y) = centre(rt, k);
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(rt);
+    }
+    fn key(rt: &mut Runtime<St>, k: Key) {
+        rt.key(KeyEvent { key: k.clone(), mods: Mods::default() }); rt.key_up(KeyEvent { key: k, mods: Mods::default() }); settle(rt);
+    }
+    fn focused(rt: &Runtime<St>) -> Option<String> { rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key) }
+
+    /// The opener keeps its focus while the popup is open. A press inside the popup focuses its item,
+    /// as Compose's popup has a focus of its own, while the opener keeps its focus look; when the
+    /// popup closes, the opener takes the focus back.
+    #[test]
+    fn the_opener_keeps_its_focus_look_and_gets_the_focus_back() {
+        let mut rt = runtime();
+        click(&mut rt, "open");
+        assert!(rt.state.open);
+        assert_eq!(focused(&rt).as_deref(), Some("open"));
+        click(&mut rt, "item");
+        assert_eq!((rt.state.item, rt.state.open, focused(&rt).as_deref()), (1, true, Some("item")));
+        assert!(rt.state.ix.state("open", true).focused && rt.state.ix.state("item", true).focused, "both look focused");
+        key(&mut rt, Key::Tab);
+        assert_eq!(focused(&rt).as_deref(), Some("item"), "Tab doesn't leave the popup");
+        key(&mut rt, Key::Escape);
+        assert_eq!((rt.state.open, focused(&rt).as_deref()), (false, Some("open")));
+        assert!(rt.state.ix.state("open", true).focused);
+    }
+
+    /// A press inside the popup's bounds that lands on no control, here on its 8 pt padding, with
+    /// any button, doesn't dismiss it, as in Jewel, and leaves the focus where it was.
+    #[test]
+    fn a_press_on_the_popups_padding_leaves_it_open() {
+        let mut rt = runtime();
+        click(&mut rt, "open");
+        let r = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("popup")).expect("the panel").rect;
+        let (x, y) = (r[0] + 3.0, r[1] + 3.0);
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
+        rt.button_down(x, y, PointerButton::Middle); rt.button_up(x, y, PointerButton::Middle); settle(&mut rt);
+        rt.button_down(x, y, PointerButton::Secondary); rt.button_up(x, y, PointerButton::Secondary); settle(&mut rt);
+        assert_eq!((rt.state.open, rt.state.dismissed), (true, 0));
+        assert_eq!(focused(&rt).as_deref(), Some("open"));
+    }
+
+    /// An element behind the popup whose hover handler is written by hand, with
+    /// `interaction::track_hover`, takes no hover while the popup is open, and takes it back when it
+    /// closes.
+    #[test]
+    fn a_hand_written_hover_handler_behind_the_popup_takes_no_hover() {
+        let mut rt = runtime();
+        click(&mut rt, "open");
+        let (x, y) = centre(&rt, "row");
+        rt.pointer_move(x, y); settle(&mut rt);
+        assert_eq!((rt.state.ix.hovered, rt.state.ix.hover_behind), (None, Some("row")));
+        key(&mut rt, Key::Escape);
+        assert_eq!(rt.state.ix.hovered, Some("row"));
+    }
+
+    /// Closing the popup clears what Ix kept behind it: the hover and the focus look behind are
+    /// None again, so a later popup starts clean.
+    #[test]
+    fn closing_clears_what_was_kept_behind_the_popup() {
+        let mut rt = runtime();
+        click(&mut rt, "open");
+        click(&mut rt, "item");
+        let (x, y) = centre(&rt, "behind");
+        rt.pointer_move(x, y); settle(&mut rt);
+        assert_eq!((rt.state.ix.hover_behind, rt.state.ix.focused_behind), (Some("behind"), Some("open")));
+        key(&mut rt, Key::Escape);
+        assert_eq!((rt.state.ix.popup, rt.state.ix.hover_behind, rt.state.ix.focused_behind), (None, None, None));
+    }
+
+    /// A control behind the popup that loses its focus to another control behind it, not to the
+    /// popup, doesn't keep its focus look.
+    #[test]
+    fn a_focus_that_moves_behind_the_popup_takes_the_look_with_it() {
+        let mut rt = runtime();
+        click(&mut rt, "open");
+        rt.update(|_, tx| tx.focus("behind", false));
+        settle(&mut rt);
+        assert_eq!(focused(&rt).as_deref(), Some("behind"));
+        assert!(!rt.state.ix.state("open", true).focused, "the Open button lost its focus to Behind");
+        assert!(rt.state.ix.state("behind", true).focused);
+        assert_eq!(rt.state.ix.focused_behind, None);
+    }
+
+    /// With focus on a control inside the popup, the popup's preview handler sees each key before
+    /// that control, as Compose calls `onPreviewKeyEvent` before the popup's content, and only once:
+    /// a preview that takes Space keeps it from pressing the item, and one that leaves it lets the
+    /// item be pressed, as Jewel's item is by Space and Enter.
+    #[test]
+    fn the_popups_preview_handler_sees_a_key_before_the_control_in_focus() {
+        #[derive(Default)]
+        struct P { ix: Ix, open: bool, item: u32, previews: u32, take_space: bool }
+        impl HasIx for P {
+            fn ix(&self) -> &Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+        }
+        fn h() -> PopupHandlers<P> {
+            PopupHandlers::dismiss(|s: &mut P, tx| { s.open = false; closed(s, tx) })
+                .preview_key(|s: &mut P, k, _| { s.previews += 1; s.take_space && k.key == Key::Text(" ".into()) })
+        }
+        fn v(s: &P, cx: &mut rune::Cx<P>) -> El {
+            let t = &Theme::light();
+            let open = button_opener(button(s, t, "open", "Open", ButtonKind::Outlined, true, |s: &mut P| { s.open = true; opened(s, "popup") }),
+                "open", |s: &P| s.open, PopupProperties::FOCUSABLE, h());
+            let mut root = col().w_full().h_full().padding(16.0).child(row().child(open));
+            if s.open {
+                root = root.child(popup_layer(cx, "popup", PopupProperties::FOCUSABLE, h(),
+                    PopupPlacement::Anchored { anchor: "open", side: Side::Right, align: Align::Start, gap: 2.0 },
+                    || col().padding(8.0).child(button(s, t, "item", "Item", ButtonKind::Outlined, true, |s: &mut P| s.item += 1))));
+            }
+            root
+        }
+        let mut rt = crate::ruwel::fonts::runtime(P { take_space: true, ..P::default() }, v, (320.0, 240.0), Env::new(false, 2.0));
+        settle(&mut rt);
+        let click = |rt: &mut Runtime<P>, k: &str| { let (x, y) = rt.find(k).unwrap(); rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(rt); };
+        let press = |rt: &mut Runtime<P>, k: Key| { rt.key(KeyEvent { key: k.clone(), mods: Mods::default() }); rt.key_up(KeyEvent { key: k, mods: Mods::default() }); settle(rt); };
+        click(&mut rt, "open");
+        click(&mut rt, "item");
+        assert_eq!(rt.state.item, 1);
+        press(&mut rt, Key::Text(" ".into()));
+        assert_eq!((rt.state.item, rt.state.previews), (1, 1), "the preview took Space before the item");
+        rt.update(|s, _| s.take_space = false);
+        press(&mut rt, Key::Text(" ".into()));
+        assert_eq!((rt.state.item, rt.state.previews), (2, 2), "the preview left Space: the item is pressed");
+        press(&mut rt, Key::Down);
+        assert_eq!(rt.state.previews, 3, "a key the item leaves goes through the preview once");
+    }
+
+    /// A press outside dismisses the popup, of any button, and reaches nothing behind it: the Open
+    /// button doesn't toggle the popup open again, and Behind isn't pressed.
+    #[test]
+    fn a_press_outside_dismisses_and_goes_no_further() {
+        let mut rt = runtime();
+        click(&mut rt, "open");
+        click(&mut rt, "behind");
+        assert_eq!((rt.state.open, rt.state.behind, rt.state.dismissed), (false, 0, 1));
+        click(&mut rt, "open");
+        click(&mut rt, "open");
+        assert_eq!((rt.state.open, rt.state.dismissed), (false, 2), "a press on the opener is outside the popup");
+        click(&mut rt, "open");
+        let (x, y) = centre(&rt, "behind");
+        rt.button_down(x, y, PointerButton::Middle); rt.button_up(x, y, PointerButton::Middle); settle(&mut rt);
+        assert_eq!((rt.state.open, rt.state.dismissed), (false, 3), "the middle button too");
+    }
+
+    /// Opening the popup ends the hover of what is under the pointer, the content behind gets no
+    /// hover while it is open, the popup's own controls do, and closing it gives the hover back to
+    /// what the pointer is over, as Compose's layer does.
+    #[test]
+    fn the_content_behind_loses_its_hover_and_gets_it_back() {
+        let mut rt = runtime();
+        click(&mut rt, "open");
+        assert_eq!(rt.state.ix.hovered, None, "the Open button under the pointer");
+        let (x, y) = centre(&rt, "behind");
+        rt.pointer_move(x, y); settle(&mut rt);
+        assert_eq!(rt.state.ix.hovered, None, "Behind");
+        let (ix, iy) = centre(&rt, "item");
+        rt.pointer_move(ix, iy); settle(&mut rt);
+        assert_eq!(rt.state.ix.hovered, Some("item"), "the popup's own control");
+        rt.pointer_move(x, y); settle(&mut rt);
+        assert_eq!(rt.state.ix.hovered, None);
+        key(&mut rt, Key::Escape);
+        assert_eq!((rt.state.open, rt.state.ix.hovered), (false, Some("behind")), "closed: Behind is hovered again");
+    }
+
+    /// The wheel outside the popup scrolls nothing behind it.
+    #[test]
+    fn the_wheel_outside_scrolls_nothing() {
+        let mut rt = runtime();
+        let top = |rt: &Runtime<St>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("scroll_content")).unwrap().rect[1];
+        let (x, y) = centre(&rt, "scroller");
+        let before = top(&rt);
+        rt.pointer_move(x, y); rt.wheel_xy(x, y, 0.0, -30.0); settle(&mut rt);
+        assert!(top(&rt) < before, "without the popup the wheel scrolls");
+        let scrolled = top(&rt);
+        click(&mut rt, "open");
+        rt.pointer_move(x, y); rt.wheel_xy(x, y, 0.0, -30.0); settle(&mut rt);
+        assert_eq!(top(&rt), scrolled);
+    }
+
+    /// While the popup is open, every key goes to it through the opener: Tab doesn't move the focus,
+    /// Space doesn't press the opener, the popup's handler hears the keys, and Escape dismisses it.
+    #[test]
+    fn keys_go_to_the_popup_and_escape_dismisses_it() {
+        let mut rt = runtime();
+        click(&mut rt, "open");
+        key(&mut rt, Key::Tab);
+        assert_eq!((focused(&rt).as_deref(), rt.state.open), (Some("open"), true));
+        key(&mut rt, Key::Text(" ".into()));
+        assert_eq!((rt.state.ix.pressed, rt.state.open), (None, true), "Space doesn't press the opener");
+        key(&mut rt, Key::Down);
+        assert_eq!(rt.state.keys.len(), 3);
+        key(&mut rt, Key::Escape);
+        assert_eq!((rt.state.open, rt.state.dismissed), (false, 1));
+        key(&mut rt, Key::Text(" ".into()));
+        assert!(rt.state.open, "with the popup closed, Space presses the opener again");
+    }
+
+    /// The content behind stays in the accessibility tree with the popup's content, and the layer
+    /// under the popup isn't in it.
+    #[test]
+    fn the_content_behind_stays_in_the_accessibility_tree() {
+        let mut rt = runtime();
+        click(&mut rt, "open");
+        let tree = rt.accessibility_json().to_string();
+        for k in ["\"open\"", "\"behind\"", "\"item\"", "\"popup\""] { assert!(tree.contains(k), "{k} in {tree}") }
+        assert!(!tree.contains("popup__layer"), "the layer isn't in the tree");
+    }
+
+    #[test]
+    fn clip_position_keeps_the_popup_inside_the_window() {
+        assert_eq!(clip_position((200.0, -10.0), (50.0, 40.0), (240.0, 140.0)), (190.0, 0.0));
+        assert_eq!(clip_position((20.0, 30.0), (50.0, 40.0), (240.0, 140.0)), (20.0, 30.0));
+        assert_eq!(clip_position((20.0, 30.0), (300.0, 200.0), (240.0, 140.0)), (0.0, 0.0), "wider than the window: 0");
+    }
+
+    /// A position provider places the popup from the anchor's and the popup's measured rectangles,
+    /// clamped into the window.
+    #[test]
+    fn a_position_provider_places_the_popup_inside_the_window() {
+        struct RightOf;
+        impl PopupPositionProvider for RightOf {
+            fn calculate_position(&self, a: [f32; 4], _: (f32, f32), _: bool, _: (f32, f32)) -> (f32, f32) { (a[0] + a[2] + 400.0, a[1]) }
+        }
+        fn v(_: &St, cx: &mut rune::Cx<St>) -> El {
+            col().w_full().h_full().child(el().key("anchor").size(40.0, 20.0))
+                .child(popup_layer(cx, "p", PopupProperties::FOCUSABLE, PopupHandlers::dismiss(|_: &mut St, _| {}),
+                    PopupPlacement::Provider { anchor: "anchor", provider: Rc::new(RightOf) }, || el().size(50.0, 30.0)))
+        }
+        let mut rt = crate::ruwel::fonts::runtime(St::default(), v, (320.0, 240.0), Env::new(false, 2.0));
+        settle(&mut rt);
+        let r = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("p")).unwrap().rect;
+        assert_eq!((r[0], r[1], r[2], r[3]), (270.0, 0.0, 50.0, 30.0));
+    }
+}
