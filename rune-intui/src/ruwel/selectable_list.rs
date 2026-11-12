@@ -100,17 +100,18 @@ pub fn selectable_lazy_column<S: 'static>(s: &S, t: &Theme, key: &'static str, a
     let l = (access.get)(s);
     let row_h = t.global_metrics.row_height;
     let theme = t.clone();
-    let rows = col().w_full().growth(GrowthSpec::default())
+    let viewport_key = format!("{key}_viewport");
+    let rows = col().key(viewport_key.clone()).role("presentation").w_full().growth(GrowthSpec::default())
         .virtual_rows(l.items.len(), row_h,
             move |s: &S, i| (access.get)(s).items[i].key.as_str().into(),
             move |s: &S, i| list_row(s, &theme, access, i))
         .on_visible_rows(move |s: &mut S, r| { (access.get_mut)(s).visible = r; false });
-    // The rows scroll in a viewport of their own, which accessibility doesn't see ("presentation",
-    // as the tab strip's area): the list itself is the keyed, focusable element around it, with no
-    // role, as Jewel's `LazyColumn` has none.
-    let viewport_key = format!("{key}_viewport");
-    let viewport = col().key(viewport_key.clone()).role("presentation").w_full().h_full()
-        .scroll(ScrollSpec { stick_bottom: false }).child(rows);
+    // The rows scroll in a viewport of their own, with no key and no role, as in
+    // `scrollable_container`: Rune exposes it as a scroll view that clips, so the rows' bounds in the
+    // accessibility tree follow the scroll (#217). Left out of the tree ("presentation"), it took the
+    // scroll and the clip with it. The rows inside carry the key that `scroll_to_y` targets, and the
+    // list itself is the keyed, focusable element around it, with no role, as Jewel's `LazyColumn`.
+    let viewport = col().w_full().h_full().scroll(ScrollSpec { stick_bottom: false }).child(rows);
     col().key(key).role("group").w_full().h_full()
         .focusable(true).no_focus_ring()
         .on_focus_change(move |s: &mut S, focused, tx| {
@@ -337,6 +338,31 @@ mod tests {
         for _ in 0..8 { key(&mut rt, Key::Down, plain()); }
         assert_eq!((rt.state.list.selection.anchor, rt.state.list.visible.start), (Some(8), 0));
     }
+
+    /// The node keyed `key` in Rune's accessibility tree, with whether an ancestor of it clips.
+    fn a11y_node(v: &serde_json::Value, key: &str, clipped: bool) -> Option<(serde_json::Value, bool)> {
+        if v["key"] == key { return Some((v.clone(), clipped)) }
+        let clips = clipped || v["states"].as_array().is_some_and(|s| s.iter().any(|x| x == "clips"));
+        v["children"].as_array()?.iter().find_map(|c| a11y_node(c, key, clips))
+    }
+
+    /// After a scroll, a row's bounds in the accessibility tree follow the scroll, and the rows sit
+    /// under a node that clips, as Jewel's do (the parity check clips Rune's bounds by it). A viewport
+    /// left out of the tree took both away: row 39 kept the bounds of an unscrolled list (#217).
+    #[test]
+    fn rows_in_the_accessibility_tree_follow_the_scroll() {
+        let mut rt = runtime_sized(40, 168.0);
+        key(&mut rt, Key::Tab, plain());
+        key(&mut rt, Key::End, plain());
+        assert!(rt.state.list.visible.start > 0, "the list scrolled");
+        let tree = rt.accessibility_json();
+        let list = rect(&rt, "list");
+        let (row, clipped) = a11y_node(&tree, "row39", false).expect("row39 is in the tree");
+        let b: Vec<f64> = row["bounds"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+        assert!(b[1] >= list[1] as f64 && b[1] + b[3] <= (list[1] + list[3]) as f64 + 0.5, "row39 {b:?} inside the list {list:?}");
+        assert!(clipped, "the rows sit under a node that clips");
+    }
+    fn rect(rt: &Runtime<St>, k: &str) -> [f32; 4] { rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).map(|e| e.rect).expect(k) }
 
     #[test]
     fn only_rows_around_the_viewport_are_built() {
