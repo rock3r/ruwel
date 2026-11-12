@@ -34,6 +34,28 @@ frontmost app during the run. See "The OS focus" in `docs/ADDING_A_COMPONENT.md`
 Each step records its exit code and lets the job continue, so a failure still produces every
 artefact. The last step of each job fails the job if any step failed.
 
+## The gate workflow
+
+The on-screen gate for a PR can also run on the test Mac, so the Jewel windows open there and not on
+someone's working Mac. The workflow is `.github/workflows/gate.yml`. Start it with:
+
+```sh
+gh workflow run gate.yml -R rock3r/ruwel -f sha=<full commit SHA> [-f merge_main=true]
+```
+
+It runs the local gate from `AGENTS.md` on the `ruwel-gui` runner: `cargo test`, Clippy, the
+oracle's tests, the tests in `tools/` and `scenarios/`, and `./run_parity.sh` with no OS focus. The
+golden cache on the test Mac is the same one the nightly run refreshes. With `merge_main`, the commit
+is merged with the current `main` first, on the runner only.
+
+The runner is a persistent desktop session, and the nightly run never runs branch code on it. The
+gate workflow is the one exception, with two limits: only people with write access to
+`rock3r/ruwel` can start it, and it refuses a commit that is on no branch of `rock3r/ruwel` (for
+example a commit from a fork).
+
+The run summary shows each step's exit code and the parity result. The artefacts hold
+`report.json`, the logs and the diff images.
+
 ## What a failed run leaves
 
 - **The run summary** lists every step with pass or fail, the number of parity checks that pass,

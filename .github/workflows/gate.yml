@@ -1,0 +1,147 @@
+# The on-screen quality gate for one commit, run on the test Mac's desktop runner on request. It runs
+# the same ./run_parity.sh as the local gate in AGENTS.md (no OS focus, golden cache on), so the
+# Jewel windows open on the test Mac instead of on someone's working Mac. See docs/CI.md.
+#
+# Only people with write access to rock3r/ruwel can start it (workflow_dispatch), and it checks out
+# only commits that are on a branch of rock3r/ruwel itself, never a fork. The runner is a persistent
+# desktop session, so this is the one place where branch code runs on it.
+name: Gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Full commit SHA to gate (a commit on a branch of rock3r/ruwel)"
+        required: true
+        type: string
+      merge_main:
+        description: "Merge the current main into the commit first (local only, never pushed)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gate-${{ inputs.sha }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: "1"
+
+jobs:
+  # Refuses a commit that is not on a branch of this repository.
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: The commit is on a branch of rock3r/ruwel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          set -eu
+          case "$SHA" in
+            *[!0-9a-f]*|"") echo "not a full lowercase hex SHA: $SHA"; exit 1 ;;
+          esac
+          [ "${#SHA}" -eq 40 ] || { echo "not a full 40-character SHA: $SHA"; exit 1; }
+          branches=$(gh api "repos/${{ github.repository }}/commits/$SHA/branches-where-head" --jq '.[].name' 2>/dev/null || true)
+          if [ -z "$branches" ]; then
+            # Not a branch head: accept it only if some branch contains it.
+            for b in $(gh api "repos/${{ github.repository }}/branches" --paginate --jq '.[].name'); do
+              s=$(gh api "repos/${{ github.repository }}/compare/$SHA...$b" --jq .status 2>/dev/null || true)
+              case "$s" in ahead|identical) branches=$b; break ;; esac
+            done
+          fi
+          [ -n "$branches" ] || { echo "$SHA is on no branch of ${{ github.repository }}"; exit 1; }
+          echo "on branch: $branches"
+
+  macos-gate:
+    needs: check
+    runs-on: [self-hosted, macOS, ARM64, ruwel-gui]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+
+      - name: Merge main (local only)
+        if: inputs.merge_main
+        run: |
+          git -c user.name=gate -c user.email=gate@localhost merge --no-edit --no-ff origin/main
+          echo "merged origin/main $(git rev-parse origin/main)" | tee gate-status.txt
+
+      - name: Cache Rune checkout and icons JAR
+        uses: actions/cache@v4
+        with:
+          path: vendor
+          key: vendor-${{ runner.os }}-${{ hashFiles('setup.sh', '*.patch') }}
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rune-intui
+          shared-key: gate-macos
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21" # starts Gradle; Gradle provisions JDK 25 for the oracle
+
+      - name: Cache Gradle (and the provisioned JDK 25)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Set up Rune and icons
+        run: ./setup.sh
+
+      # The local gate from AGENTS.md. The golden cache lives in ~/Library/Caches/ruwel/goldens on
+      # this machine and is shared with the nightly run, which refreshes it with --fresh.
+      - name: Quality gate
+        run: |
+          set +e
+          s=0
+          (cd rune-intui && cargo test) 2>&1 | tee out-cargo-test.log; t=${PIPESTATUS[0]}; [ $t -eq 0 ] || s=$t
+          echo "step=cargo-test status=$t" >> gate-status.txt
+          (cd rune-intui && cargo clippy --all-targets -- -D warnings) 2>&1 | tee out-clippy.log; t=${PIPESTATUS[0]}; [ $t -eq 0 ] || s=$t
+          echo "step=clippy status=$t" >> gate-status.txt
+          if [ -z "${JAVA_HOME:-}" ]; then JAVA_HOME=$(ls -d "$HOME"/.gradle/jdks/*/jdk-*/Contents/Home 2>/dev/null | head -1); export JAVA_HOME; fi
+          (cd jewel-oracle && ./gradlew --no-daemon test --rerun-tasks) 2>&1 | tee out-oracle-tests.log; t=${PIPESTATUS[0]}; [ $t -eq 0 ] || s=$t
+          echo "step=oracle-tests status=$t" >> gate-status.txt
+          for f in tools/test_*.py scenarios/test_*.py; do
+            python3 "$f" > "out-$(basename "$f" .py).log" 2>&1; t=$?; [ $t -eq 0 ] || s=$t
+            echo "step=$(basename "$f" .py) status=$t" >> gate-status.txt
+          done
+          ./run_parity.sh 2>&1 | tee out-parity.log; t=${PIPESTATUS[0]}; [ $t -eq 0 ] || s=$t
+          echo "step=parity status=$t" >> gate-status.txt
+          exit $s
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Gate for ${{ inputs.sha }}"
+            echo '```'
+            cat gate-status.txt 2>/dev/null
+            grep -E "FAILED CHECKS|goldens:|UNSTABLE|GOLDEN DRIFT|NOT STORED|bad golden|bad capture" out-parity.log 2>/dev/null | tail -40
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload artefacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-${{ inputs.sha }}-${{ github.run_attempt }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            gate-status.txt
+            out-*.log
+            out/report.json
+            out/parity.log
+            out/capture_*.log
+            out/capture_inputs.json
+            out/front_app.jsonl
+            out/diff_*.png
