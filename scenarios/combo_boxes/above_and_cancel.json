@@ -1,0 +1,11 @@
+{
+  "name": "above_and_cancel",
+  "doc": "Jewel's ComboBox (#205): the list of a field near the window's bottom opens above it, as Jewel's AnchorVerticalMenuPositionProvider places it when there is more room above. A press on the field that ends outside it closes the list it opened (detectPressAndCancel). A disabled combo box opens nothing and takes no focus.",
+  "steps": [
+    {"op": "click", "key": "dark_combo_low", "snap": "real_dark_combo_low_open"},
+    {"op": "click", "key": "dark_combo_low"},
+    {"op": "down", "key": "dark_combo_top"},
+    {"op": "up", "at": [200, 140], "snap": "real_dark_combo_top_cancelled"},
+    {"op": "click", "key": "combo_off", "snap": "real_combo_off_clicked"}
+  ]
+}

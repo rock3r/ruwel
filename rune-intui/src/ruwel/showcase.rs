@@ -8,14 +8,14 @@
 
 use super::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip, HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container, Panes, SplitKeys, horizontal_split_layout, ButtonKind, BannerIcon, BannerKind, BannerLink, badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, default_banner, inline_banner, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
             toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, toggleable_icon_button, checkbox, external_link, interactive, link,
-            memo_pure, radio, text_field, track_hover, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
+            memo_pure, radio, text_field, track_hover, ComboBoxProps, combo_box, combo_box_popup, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
 use super::icons::AllIconsKeys;
 use super::popup::{self, PopupHandlers, PopupPlacement, PopupProperties};
 use rune::{Align, Side, App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
 pub mod icons;
 
-const SECTIONS: [&str; 21] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups"];
+const SECTIONS: [&str; 22] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -72,13 +72,16 @@ struct App {
     /// The Popups page: whether its popup is open, and the item last picked in it.
     menu_open: bool,
     picked: Option<&'static str>,
+    /// The Combo boxes page: whether its list is open, and the day chosen in it.
+    combo_open: bool,
+    combo_choice: usize,
 }
 
 impl Default for App {
     fn default() -> Self {
         App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, clock_ms: 0.0,
               name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
-              files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None }
+              files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, combo_open: false, combo_choice: 0 }
     }
 }
 
@@ -205,6 +208,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
         18 => lists_page(s, t, scale, body),
         19 => speed_search_page(s, t, body),
         POPUPS => popups_page(s, t, body),
+        COMBO_BOXES => combo_boxes_page(s, t, scale, body),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
             .child(group_header(t, "Disabled group header", false, None, None).w(320.0))
@@ -252,7 +256,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -362,7 +366,10 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
             .child(el().w(1.0).h_full().fill(t.global_colors.borders.normal))
             .child(content));
     // The Popups page's popup sits at the window root, after everything it covers.
-    if s.section == POPUPS && s.menu_open { root.child(popup_menu(s, cx, t)) } else { root }
+    if s.section == POPUPS && s.menu_open { return root.child(popup_menu(s, cx, t)) }
+    // So does the Combo boxes page's list.
+    if s.section == COMBO_BOXES && s.combo_open { return root.child(combo_box_popup(cx, t, COMBO, || weekday_rows(s, t))) }
+    root
 }
 
 /// Scrollable containers with the host's scrollbars: one always visible, one shown while scrolling,
@@ -532,6 +539,41 @@ fn popup_menu(s: &App, cx: &Cx<App>, t: &Theme) -> El {
             .child(item("sc_popup_paste", "Paste", |s| s.picked = Some("Paste"))))
 }
 
+/// The Combo boxes page's section.
+const COMBO_BOXES: usize = 21;
+
+const WEEKDAYS: [(&str, &str); 7] = [("sc_day_0", "Monday"), ("sc_day_1", "Tuesday"), ("sc_day_2", "Wednesday"), ("sc_day_3", "Thursday"),
+    ("sc_day_4", "Friday"), ("sc_day_5", "Saturday"), ("sc_day_6", "Sunday")];
+
+/// The Combo boxes page's combo box: the app keeps whether its list is open, and Down and Up move
+/// the chosen day while it is.
+const COMBO: ComboBoxProps<App> = ComboBoxProps {
+    key: "sc_combo", popup_key: "sc_combo_popup", enabled: true,
+    open: |s| s.combo_open, set_open: |s, o| s.combo_open = o,
+    on_arrow_down: |s| s.combo_choice = (s.combo_choice + 1).min(WEEKDAYS.len() - 1),
+    on_arrow_up: |s| s.combo_choice = s.combo_choice.saturating_sub(1),
+};
+
+/// Jewel's base combo box (`ruwel::combo_box`) with a list of weekdays in an in-window popup that
+/// isn't focusable, as Jewel's: the field keeps the focus and the keys while the list is open.
+fn combo_boxes_page(s: &App, t: &Theme, scale: f32, body: El) -> El {
+    body
+        .child(caption(t, "Space or a click opens it; Down and Up choose; Escape closes it".into()))
+        .child(row().child(combo_box(s, t, s.icons.as_ref(), scale, COMBO, WEEKDAYS[s.combo_choice].1).w(160.0)))
+}
+
+/// The weekdays, the chosen one in Jewel's list selection colour. A press on one chooses it and
+/// closes the list.
+fn weekday_rows(s: &App, t: &Theme) -> El {
+    col().pt(8.0).pb(8.0).w_full().children(WEEKDAYS.iter().enumerate().map(|(i, &(key, label))| {
+        let mut r = row().key(key).label(label).w_full().h(24.0).pl(8.0).pr(8.0).center_y()
+            .child(text(label).font(t.body()).rounded_lines().color(t.content_color))
+            .on_press_tx(move |s: &mut App, tx| { tx.instant(); s.combo_choice = i; s.combo_open = false });
+        if let Some(bg) = t.simple_list_item.colors.background_for(i == s.combo_choice, true) { r = r.fill(bg) }
+        r
+    }))
+}
+
 /// The labels and keys of the showcase's tabs: eight that close, and three editor tabs.
 const SHOWCASE_TABS: [(&str, &str, &str); 8] = [
     ("sc_tab_1", "sc_tab_1_x", "Overview"), ("sc_tab_2", "sc_tab_2_x", "Changes"), ("sc_tab_3", "sc_tab_3_x", "Files"),
@@ -604,6 +646,8 @@ const SCENES: &[Scene] = &[
     ("speed-search", |s| s.section = 19), ("speed-search-dark", |s| { s.section = 19; s.mode = Mode::Dark }),
     ("popups", |s| { s.section = POPUPS; s.menu_open = true; popup::opened(s, "sc_popup") }),
     ("popups-dark", |s| { s.section = POPUPS; s.mode = Mode::Dark; s.menu_open = true; popup::opened(s, "sc_popup") }),
+    ("combo-boxes", |s| { s.section = COMBO_BOXES; s.combo_choice = 2; s.combo_open = true }),
+    ("combo-boxes-dark", |s| { s.section = COMBO_BOXES; s.mode = Mode::Dark; s.combo_choice = 2; s.combo_open = true }),
 ];
 
 /// The showcase's icons: its own bundle in front of the platform's, and a loader for its PPM file.
@@ -688,6 +732,27 @@ mod tests {
         assert_eq!(rt.state.ix.hovered, None, "the sidebar row behind the popup is not hovered");
         rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() }); settle(&mut rt);
         assert_eq!(rt.state.ix.hovered, Some("nav3"), "the row under the pointer is hovered once the popup closes");
+    }
+
+    /// The Combo boxes page: a click opens the list, Down moves the choice while it is open, and a
+    /// press on a day chooses it and closes the list.
+    #[test]
+    fn the_combo_boxes_page_chooses_a_day() {
+        use rune::{Key, KeyEvent, Mods};
+        let mut rt = crate::ruwel::fonts::runtime(App { section: COMBO_BOXES, ..App::default() }, view, (720.0, 420.0), Env::new(false, 2.0));
+        let settle = |rt: &mut Runtime<App>| for _ in 0..5 { rt.frame(1.0 / 60.0); };
+        let click = |rt: &mut Runtime<App>, key: &str| {
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+            rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(rt);
+        };
+        settle(&mut rt);
+        click(&mut rt, "sc_combo");
+        assert!(rt.state.combo_open);
+        rt.key(KeyEvent { key: Key::Down, mods: Mods::default() }); settle(&mut rt);
+        assert_eq!((rt.state.combo_choice, rt.state.combo_open), (1, true));
+        click(&mut rt, "sc_day_4");
+        assert_eq!((rt.state.combo_choice, rt.state.combo_open), (4, false));
+        assert_eq!(rt.state.ix.focused, Some("sc_combo"));
     }
 
     /// The colours of the 40 dp rows at the top of the window: the title bar.

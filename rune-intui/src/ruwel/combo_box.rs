@@ -1,0 +1,329 @@
+//! Jewel's base `ComboBox` (J `ComboBox.kt:336-508`): a field that opens a list in an in-window
+//! popup, Jewel's `PopupContainer` (J `PopupContainer.kt`), on Ruwel's popup layer (`ruwel::popup`).
+//!
+//! The field and its popup are two elements: [`combo_box`] goes where the field sits, and
+//! [`combo_box_popup`], while the list is open, at the window root after everything it covers, as
+//! every Ruwel popup does. The app keeps whether the list is open, as Jewel's `PopupManager`.
+//!
+//! Jewel's combo box asks for a popup that isn't focusable (`PopupProperties(focusable = false)`,
+//! 250), so the field keeps the focus and the keys while the list is open, and the content behind
+//! the list keeps its hover and its presses (`ruwel::popup`, `PopupProperties::NOT_FOCUSABLE`).
+//!
+//! What the field does, from Jewel's `ComboBoxImpl`:
+//! - A press toggles the list, on the press, and focuses the field (`detectPressAndCancel`,
+//!   403-413). A press that ends outside the field closes it (`onCancel`).
+//! - Space toggles the list. Down opens it, or calls `on_arrow_down` when it is open; Up calls
+//!   `on_arrow_up` when it is open; Escape closes it when it is open (415-443).
+//! - Losing the focus closes the list (389-396): Tab, or a press on another focusable control.
+//! - A click inside the popup that no control in it takes closes it (`onClick`, 482).
+//! - A press outside closes it, unless the field is hovered (488-497), and still reaches what it
+//!   lands on. Rune can't see a press without taking it, so a press outside closes the list only
+//!   when it moves the focus off the field (see `ruwel::popup` for the presses that don't).
+//!
+//! J is jewel-ui 0.42.0-263.7307.200, the version the oracle runs.
+use super::interaction::track_press;
+use super::menu_position::{AnchorVerticalMenuPositionProvider, HorizontalAlignment, Margin};
+use super::popup::{self, PopupHandlers, PopupPlacement, PopupProperties};
+use super::{HasIx, Icons, Theme};
+use rune::{Cx, El, Key, KeyEvent, Tx, col, el, row, text};
+use std::rc::Rc;
+
+/// What a combo box needs from the app: its keys, and its open state, which the app keeps.
+pub struct ComboBoxProps<S> {
+    /// The field's key.
+    pub key: &'static str,
+    /// The popup's key.
+    pub popup_key: &'static str,
+    pub enabled: bool,
+    /// Whether the list is open.
+    pub open: fn(&S) -> bool,
+    /// Sets whether the list is open.
+    pub set_open: fn(&mut S, bool),
+    /// Down and Up while the list is open (`onArrowDownPress`, `onArrowUpPress`): a list moves its
+    /// selection.
+    pub on_arrow_down: fn(&mut S),
+    pub on_arrow_up: fn(&mut S),
+}
+impl<S> Clone for ComboBoxProps<S> {
+    fn clone(&self) -> Self { *self }
+}
+impl<S> Copy for ComboBoxProps<S> {}
+
+/// Opens or closes the list, as Jewel's `PopupManager.setPopupVisible`. A popup that isn't
+/// focusable takes nothing from the window, so nothing else changes.
+fn set_open<S: HasIx>(s: &mut S, p: ComboBoxProps<S>, open: bool, tx: &mut Tx) {
+    if (p.open)(s) == open { return }
+    tx.instant();
+    (p.set_open)(s, open);
+}
+
+/// The popup's handlers: a dismissal, Escape included, and a click inside close the list.
+fn handlers<S: HasIx + 'static>(p: ComboBoxProps<S>) -> PopupHandlers<S> {
+    PopupHandlers::dismiss(move |s: &mut S, tx| set_open(s, p, false, tx)).click(move |s: &mut S, tx| set_open(s, p, false, tx))
+}
+
+/// The popup's properties: not focusable, as Jewel's combo box asks. Jewel also turns off the
+/// dismissal on a press outside while the field is hovered (488-497); Ruwel's popup can't see a
+/// press outside yet (`ruwel::popup`), so there is nothing to turn off.
+fn properties() -> PopupProperties { PopupProperties::NOT_FOCUSABLE }
+
+/// The field: `label` at the start, the chevron at the end, in Jewel's `ComboBoxStyle`. Give it a
+/// width, as Jewel advises; without one it is as wide as its label, and at least `min_size` wide.
+pub fn combo_box<S: HasIx + 'static>(s: &S, t: &Theme, icons: Option<&Icons>, scale: f32, p: ComboBoxProps<S>, label: &str) -> El {
+    let st = s.ix().state(p.key, p.enabled);
+    let style = &t.combo_box;
+    let (m, c) = (&style.metrics, &style.colors);
+    let corner = m.corner_size.resolve(m.min_size.width, m.min_size.height);
+    // `ComboBoxLabelText`: the content colour, or the disabled border colour when disabled.
+    let label_color = if p.enabled { c.content_for(st) } else { c.border_disabled };
+    let pad = &m.content_padding;
+    let label_box = row().h(m.min_size.height).center_y().shrink().min_w(0.0)
+        .child(text(label.to_string()).font(t.body()).rounded_lines().single_line().truncate().color(label_color)
+            .pl(pad.start).pt(pad.top).pr(pad.end).pb(pad.bottom));
+    let chevron = match icons {
+        Some(i) => i.icon(style.icons.chevron_down.new_ui_path, t.is_dark, 16.0, scale),
+        None => el().size(16.0, 16.0),
+    };
+    let mut field = row().key(p.key).role("combobox").label(label).focusable(p.enabled).disabled(!p.enabled).no_focus_ring()
+        .min_w(m.min_size.width).h(m.min_size.height).radius(corner)
+        .fill(c.background_for(st, false)).border(m.border_width, c.border_for(st)).center_y()
+        .child(label_box)
+        .child(el().grow(1.0))
+        .child(row().size(m.arrow_area_size.width, m.arrow_area_size.height).center().child(chevron));
+    if st.focused && p.enabled {
+        // Jewel's focus outline, centred on the field's edge (`Stroke.Alignment.Center`).
+        // Rune's offset is where the stroke's inner edge sits: half its width inside the field.
+        let w = t.global_metrics.outline_width;
+        field = field.outline(w, -w / 2.0, t.global_colors.outlines.focused);
+    }
+    // Jewel's field takes no hover state: it tracks the pointer with its own `onHover` (405), not
+    // through the interaction source its colours read, and its hovered colours are its normal ones.
+    // So the field records its press and its focus, as `interactive` does, but not its hover.
+    let key = p.key;
+    if !p.enabled { return field.on_focus_change(move |s: &mut S, focused, tx| super::interaction::focus_change(s, key, None, focused, tx)) }
+    field
+        .on_focus_change(move |s: &mut S, focused, tx| {
+            super::interaction::focus_change(s, key, None, focused, tx);
+            if !focused { set_open(s, p, false, tx) }
+        })
+        .on_drag(move |s: &mut S, d, tx| {
+            track_press(s, key, d, tx);
+            match d.phase {
+                rune::Phase::Down => {
+                    let open = (p.open)(s);
+                    set_open(s, p, !open, tx);
+                    tx.focus(key, false);
+                }
+                rune::Phase::Up if !(d.x >= 0.0 && d.y >= 0.0 && d.x <= d.w && d.y <= d.h) => set_open(s, p, false, tx),
+                _ => {}
+            }
+        })
+        .on_key(move |s: &mut S, k: &KeyEvent, tx| {
+            let open = (p.open)(s);
+            match &k.key {
+                Key::Text(t) if t == " " => set_open(s, p, !open, tx),
+                Key::Down if open => (p.on_arrow_down)(s),
+                Key::Down => set_open(s, p, true, tx),
+                Key::Up if open => (p.on_arrow_up)(s),
+                Key::Escape if open => set_open(s, p, false, tx),
+                _ => return false,
+            }
+            true
+        })
+}
+
+/// The list's popup: Jewel's `PopupContainer` in its `PopupContainerStyle`, at least as wide as
+/// the field, placed by Jewel's `AnchorVerticalMenuPositionProvider`. `content` is built inside the
+/// popup's scope.
+pub fn combo_box_popup<S: HasIx + 'static>(cx: &Cx<S>, t: &Theme, p: ComboBoxProps<S>, content: impl FnOnce() -> El) -> El {
+    let style = &t.popup_container;
+    let (m, c) = (&style.metrics, &style.colors);
+    let provider = AnchorVerticalMenuPositionProvider {
+        offset: (m.offset.x, m.offset.y),
+        margin: Margin { start: m.menu_margin.start, top: m.menu_margin.top, end: m.menu_margin.end, bottom: m.menu_margin.bottom },
+        alignment: HorizontalAlignment::START,
+        scale: cx.env().scale,
+    };
+    let field_width = cx.layout(p.key).map_or(0.0, |r| r[2]);
+    let corner = m.corner_size.resolve(field_width, 0.0);
+    let scale = cx.env().scale;
+    // `popupShadowAndBorder`: a drop shadow of radius `shadow_size`, offset half of it down; Compose
+    // blurs with a sigma of 0.57735 × radius + 0.5 device pixels, and Rune's blur is twice the sigma.
+    let blur = (0.57735 * m.shadow_size * scale + 0.5) / scale * 2.0;
+    // Keyed with Jewel's test tag for the popup's container, as the oracle sees it.
+    // The shadow is drawn outside the container and the content is clipped inside it, as Jewel's
+    // `popupShadowAndBorder` and `clip`: a clip on the shadow's own element would cut the shadow.
+    let container = move || col().key("Jewel.ComboBox.Popup").min_w(field_width).fill(c.background).border(m.border_width, c.border).radius(corner)
+        .shadow(m.shadow_size / 2.0, blur, c.shadow)
+        .child(col().w_full().clip_rounded(corner)
+            .pl(m.content_padding.start).pt(m.content_padding.top).pr(m.content_padding.end).pb(m.content_padding.bottom)
+            .child(content()));
+    popup::popup_layer(cx, p.popup_key, properties(), handlers(p),
+        PopupPlacement::Provider { anchor: p.key, provider: Rc::new(provider) }, container)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ruwel::{Ix, Theme};
+    use rune::{Env, KeyEvent, Mods, PointerButton, Runtime};
+
+    #[derive(Default)]
+    struct St { ix: Ix, open: [bool; 3], behind: u32, arrows: Vec<&'static str> }
+    impl HasIx for St {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+
+    const TOP: ComboBoxProps<St> = ComboBoxProps { key: "top", popup_key: "top_popup", enabled: true, open: |s| s.open[0], set_open: |s, o| s.open[0] = o,
+        on_arrow_down: |s| s.arrows.push("down"), on_arrow_up: |s| s.arrows.push("up") };
+    const OFF: ComboBoxProps<St> = ComboBoxProps { key: "off", popup_key: "off_popup", enabled: false, open: |s| s.open[2], set_open: |s, o| s.open[2] = o, ..TOP };
+    const LOW: ComboBoxProps<St> = ComboBoxProps { key: "low", popup_key: "low_popup", enabled: true, open: |s| s.open[1], set_open: |s, o| s.open[1] = o, ..TOP };
+
+    /// A combo box near the top of a 320x240 window, a disabled one beside it, a button behind,
+    /// and one near the window's bottom; each list holds three rows of plain text, which take no
+    /// press.
+    fn view(s: &St, cx: &mut rune::Cx<St>) -> El {
+        let t = &Theme::light();
+        let rows = |p: &'static str| move || col().pt(8.0).pb(8.0).children(["One", "Two", "Three"].map(|r| text(format!("{p} {r}")).h(24.0).pl(8.0)));
+        // As in the fixtures: a press on empty space keeps the focus, as in Compose.
+        let mut root = col().w_full().h_full().padding(16.0).gap(16.0).on_press(|_: &mut St| {}).preserve_focus_on_press(true)
+            .child(row().gap(8.0).child(combo_box(s, t, None, 2.0, TOP, "Top").w(160.0)).child(combo_box(s, t, None, 2.0, OFF, "Off").w(100.0)))
+            .child(crate::ruwel::button(s, t, "behind", "Behind", crate::ruwel::ButtonKind::Outlined, true, |s: &mut St| s.behind += 1))
+            .child(el().grow(1.0))
+            .child(combo_box(s, t, None, 2.0, LOW, "Low").w(160.0));
+        if s.open[0] { root = root.child(combo_box_popup(cx, t, TOP, rows("top"))) }
+        if s.open[1] { root = root.child(combo_box_popup(cx, t, LOW, rows("low"))) }
+        root
+    }
+
+    fn runtime() -> Runtime<St> {
+        let mut rt = crate::ruwel::fonts::runtime(St::default(), view, (320.0, 240.0), Env::new(false, 2.0));
+        settle(&mut rt);
+        rt
+    }
+    fn settle(rt: &mut Runtime<St>) { for _ in 0..10 { rt.frame(1.0 / 60.0); } }
+    fn rect(rt: &Runtime<St>, k: &str) -> [f32; 4] {
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).unwrap_or_else(|| panic!("no element {k}")).rect
+    }
+    fn press_at(rt: &mut Runtime<St>, (x, y): (f32, f32)) { rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(rt); }
+    fn click(rt: &mut Runtime<St>, k: &str) { let c = rt.find(k).unwrap(); press_at(rt, c); }
+    fn key(rt: &mut Runtime<St>, k: Key) { rt.key(KeyEvent { key: k.clone(), mods: Mods::default() }); rt.key_up(KeyEvent { key: k, mods: Mods::default() }); settle(rt); }
+    fn focused(rt: &Runtime<St>) -> Option<String> { rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key) }
+
+    /// A press on the field opens the list and focuses the field; a second one closes it. The list
+    /// isn't focusable, so the field stays focused while it is open.
+    #[test]
+    fn a_press_toggles_the_list_and_focuses_the_field() {
+        let mut rt = runtime();
+        click(&mut rt, "top");
+        assert!(rt.state.open[0]);
+        assert_eq!((focused(&rt).as_deref(), rt.state.ix.hovered), (Some("top"), None), "Jewel's field takes no hover state");
+        click(&mut rt, "top");
+        assert!(!rt.state.open[0]);
+    }
+
+    /// A press on another focusable control while the list is open reaches it, and the focus it
+    /// takes closes the list, as Jewel's field does when it loses the focus. (The bottom field's
+    /// list opens above it, clear of the button.)
+    #[test]
+    fn a_press_on_another_control_reaches_it_and_closes_the_list() {
+        let mut rt = runtime();
+        click(&mut rt, "low");
+        click(&mut rt, "behind");
+        assert_eq!((rt.state.open[1], rt.state.behind), (false, 1));
+        assert_eq!(focused(&rt).as_deref(), Some("behind"));
+    }
+
+    /// A press on empty space outside the list, in a window that keeps the focus there as Compose
+    /// does, leaves it open: Compose closes it there, but Rune can't see a press without taking it
+    /// (see `ruwel::popup`, and our issue #234).
+    #[test]
+    fn a_press_on_empty_space_leaves_the_list_open() {
+        let mut rt = runtime();
+        click(&mut rt, "top");
+        press_at(&mut rt, (300.0, 120.0));
+        assert!(rt.state.open[0]);
+    }
+
+    /// The list opens below a field with room under it, 2 points below and as wide as the field, and
+    /// above a field near the window's bottom, 2 points above.
+    #[test]
+    fn the_list_opens_below_or_above_as_jewels_menu_provider_says() {
+        let mut rt = runtime();
+        click(&mut rt, "top");
+        let (f, p) = (rect(&rt, "top"), rect(&rt, "top_popup"));
+        assert_eq!((p[0], p[1], p[2]), (f[0], f[1] + f[3] + 2.0, f[2]));
+        key(&mut rt, Key::Escape);
+        click(&mut rt, "low");
+        let (f, p) = (rect(&rt, "low"), rect(&rt, "low_popup"));
+        assert_eq!(p[1] + p[3], f[1] - 2.0);
+    }
+
+    /// The field keeps the keys while the list is open: Space toggles it, Down opens it and then
+    /// moves the list's selection, as Up does, Escape closes it, and Tab moves the focus on, which
+    /// closes it.
+    #[test]
+    fn the_field_takes_the_keys_while_the_list_is_open() {
+        let mut rt = runtime();
+        key(&mut rt, Key::Tab);
+        assert_eq!(focused(&rt).as_deref(), Some("top"));
+        key(&mut rt, Key::Text(" ".into()));
+        assert!(rt.state.open[0]);
+        key(&mut rt, Key::Text(" ".into()));
+        assert!(!rt.state.open[0]);
+        key(&mut rt, Key::Down);
+        assert!(rt.state.open[0]);
+        key(&mut rt, Key::Down);
+        key(&mut rt, Key::Up);
+        assert_eq!(rt.state.arrows, ["down", "up"]);
+        key(&mut rt, Key::Escape);
+        assert!(!rt.state.open[0]);
+        key(&mut rt, Key::Escape);
+        key(&mut rt, Key::Up);
+        assert_eq!(rt.state.arrows, ["down", "up"], "Up and Escape do nothing while it is closed");
+        key(&mut rt, Key::Down);
+        key(&mut rt, Key::Tab);
+        assert_eq!((rt.state.open[0], focused(&rt).as_deref()), (false, Some("behind")));
+    }
+
+    /// A click on the list's content that takes no press closes it, as Jewel's `onClick` on the
+    /// popup; a middle click there doesn't.
+    #[test]
+    fn a_click_inside_the_list_closes_it() {
+        let mut rt = runtime();
+        click(&mut rt, "top");
+        let p = rect(&rt, "top_popup");
+        let at = (p[0] + 20.0, p[1] + 20.0);
+        rt.button_down(at.0, at.1, PointerButton::Middle); rt.button_up(at.0, at.1, PointerButton::Middle); settle(&mut rt);
+        assert!(rt.state.open[0]);
+        press_at(&mut rt, at);
+        assert!(!rt.state.open[0]);
+        assert_eq!(focused(&rt).as_deref(), Some("top"));
+    }
+
+    /// A press on the field that ends outside it closes the list it opened (`onCancel`).
+    #[test]
+    fn a_press_that_ends_outside_the_field_closes_the_list() {
+        let mut rt = runtime();
+        let (x, y) = rt.find("top").unwrap();
+        rt.pointer_move(x, y); rt.pointer_down(x, y); settle(&mut rt);
+        assert!(rt.state.open[0]);
+        rt.pointer_move(x, y + 200.0); rt.pointer_up(x, y + 200.0); settle(&mut rt);
+        assert!(!rt.state.open[0]);
+    }
+
+    /// A disabled combo box opens nothing and takes no focus, Tab skips it, and it draws Jewel's
+    /// disabled background.
+    #[test]
+    fn a_disabled_combo_box_does_nothing() {
+        let mut rt = runtime();
+        click(&mut rt, "off");
+        assert_eq!((rt.state.open[2], focused(&rt)), (false, None));
+        key(&mut rt, Key::Tab);
+        key(&mut rt, Key::Tab);
+        assert_eq!(focused(&rt).as_deref(), Some("behind"), "Tab goes from Top to Behind");
+        let fill = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("off")).unwrap().fill;
+        assert_eq!(fill, Theme::light().palette.gray(13));
+    }
+}

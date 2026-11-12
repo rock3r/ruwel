@@ -177,14 +177,19 @@ pub fn interactive<S: HasIx>(el: El, key: &'static str, enabled: bool) -> El {
     let popup = POPUP_SCOPE.with(|c| c.get());
     if !enabled { return el.on_focus_change(move |s: &mut S, focused, tx| focus_change(s, key, popup, focused, tx)); }
     track_hover::<S>(el, key)
-        .on_drag(move |s: &mut S, d, tx| {
-            tx.instant();
-            let inside = d.x >= 0.0 && d.y >= 0.0 && d.x <= d.w && d.y <= d.h;
-            let ix = s.ix_mut();
-            ix.pressed = match d.phase { rune::Phase::Up => None, _ if inside => Some(key), _ => None };
-            ix.press_left = (d.phase != rune::Phase::Up && !inside).then_some(key);
-        })
+        .on_drag(move |s: &mut S, d, tx| track_press(s, key, d, tx))
         .on_focus_change(move |s: &mut S, focused, tx| focus_change(s, key, popup, focused, tx))
+}
+
+/// The press part of [`interactive`]: the element keyed `key` is pressed while a press that began on
+/// it stays inside it. A control that needs its own drag handler, such as a combo box's field, which
+/// opens its list on the press, calls this from it.
+pub(crate) fn track_press<S: HasIx>(s: &mut S, key: &'static str, d: &rune::Drag, tx: &mut rune::Tx) {
+    tx.instant();
+    let inside = d.x >= 0.0 && d.y >= 0.0 && d.x <= d.w && d.y <= d.h;
+    let ix = s.ix_mut();
+    ix.pressed = match d.phase { rune::Phase::Up => None, _ if inside => Some(key), _ => None };
+    ix.press_left = (d.phase != rune::Phase::Up && !inside).then_some(key);
 }
 
 /// Records the hover of the element keyed `key` in `Ix::hovered`, for a control or row that styles
@@ -208,8 +213,10 @@ pub fn track_hover<S: HasIx>(el: El, key: &'static str) -> El {
 }
 
 /// Records that the element keyed `key`, built in the popup `popup` or behind any, gained or lost
-/// focus. A control behind an open popup that loses its focus to it keeps its focus look.
-fn focus_change<S: HasIx>(s: &mut S, key: &'static str, popup: Option<&'static str>, focused: bool, tx: &mut rune::Tx) {
+/// focus. A control behind an open popup that loses its focus to it keeps its focus look. A control
+/// that needs its own focus handler, such as a combo box's field, which closes its list when it
+/// loses the focus, calls this from it.
+pub(crate) fn focus_change<S: HasIx>(s: &mut S, key: &'static str, popup: Option<&'static str>, focused: bool, tx: &mut rune::Tx) {
     tx.instant();
     let ix = s.ix_mut();
     // It may be losing it to the popup: it keeps its focus look until a control behind the popup

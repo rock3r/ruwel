@@ -87,8 +87,11 @@ position is then kept inside the window, as Compose's `clipPosition` does.
 
 ## What it doesn't do yet
 
-- **A popup that isn't focusable,** Compose's default, such as a tooltip. Its outside presses reach
-  the content behind it.
+- **Closing a popup that isn't focusable on any press outside it.** Such a popup, Compose's default
+  and what Jewel's combo boxes use, leaves the focus, the keys, the hover and the presses to the
+  window (`PopupProperties::NOT_FOCUSABLE`). Compose still closes it on a press outside it. Rune
+  can't see a press without taking it, so its opener closes it when the press moves the focus; see
+  [combo_boxes.md](combo_boxes.md).
 - **A popup that opens while another element has focus, or none has.** Its keys need a way to
   reach it without the opener's handler. That needs Rune: the request is our issue #225.
 - **Tab inside the popup.** In Compose, Tab moves the popup's focus from one of its controls to the

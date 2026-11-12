@@ -1,0 +1,8 @@
+{
+  "name": "press_outside",
+  "doc": "Jewel's ComboBox (#205): a press outside the open list, on empty space and with any button, closes it, unless the field is hovered. The list's popup isn't focusable, so the press isn't taken from what it lands on. Rune can't see a press without taking it, so Ruwel's list stays open here: an allowed difference until Rune can (our issue).",
+  "steps": [
+    {"op": "click", "key": "combo_top"},
+    {"op": "click", "at": [200, 120], "button": "middle", "snap": "real_combo_top_middle_outside"}
+  ]
+}

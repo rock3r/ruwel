@@ -1,0 +1,13 @@
+{
+  "name": "keys_while_open",
+  "doc": "Jewel's ComboBox (#205) asks for a popup that isn't focusable, so the field keeps the focus and the keys while its list is open. Space toggles the list, Escape closes it, and Down opens it. Tab moves the focus to the next combo box, and the field that loses the focus closes its list. A click on the first field takes the focus back and opens its list again.",
+  "steps": [
+    {"op": "click", "key": "combo_top"},
+    {"op": "key", "name": "Space", "snap": "real_combo_top_space_while_open"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Escape", "snap": "real_combo_top_escape_while_open"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Tab", "snap": "real_combo_top_tab_while_open"},
+    {"op": "click", "key": "combo_top", "snap": "real_combo_top_reopened"}
+  ]
+}

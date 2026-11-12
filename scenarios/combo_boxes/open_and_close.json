@@ -1,0 +1,12 @@
+{
+  "name": "open_and_close",
+  "doc": "Jewel's ComboBox (#205): a press on the field opens its list below it and focuses the field. A click on a row of text, which takes no press, closes the list, as the popup's onClick does. With the field focused, Space opens the list and Escape closes it. A click on the field while the list is open closes it, and the field doesn't see the press, so it doesn't open the list again.",
+  "steps": [
+    {"op": "click", "key": "combo_top", "snap": "real_combo_top_open"},
+    {"op": "click", "key": "combo_top_one", "snap": "real_combo_top_row_clicked"},
+    {"op": "key", "name": "Space"},
+    {"op": "key", "name": "Escape", "snap": "real_combo_top_escaped"},
+    {"op": "click", "key": "combo_top"},
+    {"op": "click", "key": "combo_top", "snap": "real_combo_top_closed_by_click"}
+  ]
+}

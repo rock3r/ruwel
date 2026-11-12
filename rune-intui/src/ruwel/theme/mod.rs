@@ -17,6 +17,7 @@
 //! A theme's [`Theme::generation`] names its values, and its `Hash` uses only the generation, so a
 //! theme can be part of a [`memo_pure`](crate::memo_pure)'s props. Two themes with the same
 //! generation must hold the same values: call [`Theme::touch`] after every change.
+pub mod combo_box;
 pub mod compare;
 pub mod components;
 pub mod global;
@@ -29,6 +30,7 @@ mod state_table;
 pub mod tokens;
 pub mod window;
 
+pub use combo_box::{ComboBoxColors, ComboBoxIcons, ComboBoxMetrics, ComboBoxStyle, PopupContainerColors, PopupContainerMetrics, PopupContainerStyle};
 pub use components::*;
 pub use global::*;
 pub use lists::{LazyTreeIcons, LazyTreeMetrics, LazyTreeStyle, SimpleListItemColors, SimpleListItemMetrics, SimpleListItemStyle};
@@ -111,6 +113,10 @@ pub struct Theme {
     pub simple_list_item: SimpleListItemStyle,
     /// `JewelTheme.treeStyle`: the rows of a lazy tree.
     pub lazy_tree: LazyTreeStyle,
+    /// `JewelTheme.comboBoxStyle`: the default, decorated combo box.
+    pub combo_box: ComboBoxStyle,
+    /// `JewelTheme.popupContainerStyle`: a popup's container, such as a combo box's list.
+    pub popup_container: PopupContainerStyle,
     pub text_field: TextFieldStyle,
     pub decorated_window: DecoratedWindowStyle,
     pub title_bar: TitleBarStyle,
@@ -149,6 +155,8 @@ impl Tokens for Theme {
         self.tab.visit(&k("tab"), out);
         self.simple_list_item.visit(&k("simple_list_item"), out);
         self.lazy_tree.visit(&k("lazy_tree"), out);
+        self.combo_box.visit(&k("combo_box"), out);
+        self.popup_container.visit(&k("popup_container"), out);
         self.text_field.visit(&k("text_field"), out);
         self.decorated_window.visit(&k("decorated_window"), out);
         self.title_bar.visit(&k("title_bar"), out);
@@ -188,6 +196,8 @@ impl Theme {
             tab: TabStyles::light(p),
             simple_list_item: SimpleListItemStyle::light(p),
             lazy_tree: LazyTreeStyle::light(p),
+            combo_box: ComboBoxStyle::light(p),
+            popup_container: PopupContainerStyle::light(p),
             text_field: TextFieldStyle::light(p),
             decorated_window: DecoratedWindowStyle::light(),
             title_bar: TitleBarStyle::light(p),
@@ -234,6 +244,8 @@ impl Theme {
             tab: TabStyles::dark(p),
             simple_list_item: SimpleListItemStyle::dark(p),
             lazy_tree: LazyTreeStyle::dark(p),
+            combo_box: ComboBoxStyle::dark(p),
+            popup_container: PopupContainerStyle::dark(p),
             text_field: TextFieldStyle::dark(p),
             decorated_window: DecoratedWindowStyle::dark(),
             title_bar: TitleBarStyle::dark(p),

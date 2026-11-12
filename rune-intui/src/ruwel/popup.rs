@@ -31,8 +31,18 @@
 //! interface, with `clipPosition`, P:585-592), which reads the anchor's and the popup's rectangles
 //! with `Cx::layout`.
 //!
-//! Not done here: a popup that isn't focusable (Compose's default), whose outside presses reach the
-//! content behind, and a popup that opens while another element has focus (see #225).
+//! A popup that isn't focusable (Compose's default, and what Jewel's combo boxes ask for, J
+//! `ComboBox.kt:250`) leaves the window alone: the focus and the keys stay where they are, the
+//! content behind keeps its hover and takes its presses, and the popup is only drawn over it. Its
+//! opener doesn't call [`opened`] and [`closed`], and handles the keys itself. Compose still
+//! dismisses it on a press outside, without taking the press (P:440-452, L:376-382). Rune has no way
+//! to see a press without taking it, so this layer doesn't: a control that opens such a popup
+//! closes it when it loses the focus, as a primary press on another control or on empty space
+//! moves it. A press of another button, and a primary press on empty space in a window that keeps
+//! the focus there (`preserve_focus_on_press`, as Compose does), leave the popup open, where Compose
+//! closes it (our request to Rune #234 asks for a way).
+//!
+//! Not done here: a popup that opens while another element has focus (see #225).
 use super::HasIx;
 use rune::{Cx, El, KeyEvent, Key, PointerButton, Tx, el};
 use std::rc::Rc;
@@ -40,7 +50,7 @@ use std::rc::Rc;
 /// Compose's `PopupProperties`, for the parts this module does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PopupProperties {
-    /// Takes the keys, and the pointer outside it (`consumePointerInputOutside`). Only `true` is done.
+    /// Takes the keys, and the pointer outside it (`consumePointerInputOutside`).
     pub focusable: bool,
     /// Escape dismisses it (`dismissOnBackPress`).
     pub dismiss_on_back_press: bool,
@@ -52,6 +62,8 @@ pub struct PopupProperties {
 impl PopupProperties {
     /// What Jewel's `PopupContainer` passes: focusable, with Compose's other defaults.
     pub const FOCUSABLE: PopupProperties = PopupProperties { focusable: true, dismiss_on_back_press: true, dismiss_on_click_outside: true, clipping_enabled: true };
+    /// What Jewel's combo boxes pass: `PopupProperties(focusable = false)`, Compose's default.
+    pub const NOT_FOCUSABLE: PopupProperties = PopupProperties { focusable: false, ..PopupProperties::FOCUSABLE };
 }
 
 /// Compose's `PopupPositionProvider`: where the popup goes, in window points, from the anchor's
@@ -81,14 +93,18 @@ type KeyHandler<S> = Rc<dyn Fn(&mut S, &KeyEvent, &mut Tx) -> bool>;
 /// see each key before and after its content (`onPreviewKeyEvent` and `onKeyEvent`).
 pub struct PopupHandlers<S> {
     pub on_dismiss: Dismiss<S>,
+    /// A primary click inside the popup that no control in it takes, on its padding or on content
+    /// that takes no press, as a Compose `Modifier.onClick` on the popup's container.
+    pub on_click: Option<Dismiss<S>>,
     pub on_preview_key: Option<KeyHandler<S>>,
     pub on_key: Option<KeyHandler<S>>,
 }
 impl<S> Clone for PopupHandlers<S> {
-    fn clone(&self) -> Self { PopupHandlers { on_dismiss: self.on_dismiss.clone(), on_preview_key: self.on_preview_key.clone(), on_key: self.on_key.clone() } }
+    fn clone(&self) -> Self { PopupHandlers { on_dismiss: self.on_dismiss.clone(), on_click: self.on_click.clone(), on_preview_key: self.on_preview_key.clone(), on_key: self.on_key.clone() } }
 }
 impl<S> PopupHandlers<S> {
-    pub fn dismiss(f: impl Fn(&mut S, &mut Tx) + 'static) -> PopupHandlers<S> { PopupHandlers { on_dismiss: Rc::new(f), on_preview_key: None, on_key: None } }
+    pub fn dismiss(f: impl Fn(&mut S, &mut Tx) + 'static) -> PopupHandlers<S> { PopupHandlers { on_dismiss: Rc::new(f), on_click: None, on_preview_key: None, on_key: None } }
+    pub fn click(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self { self.on_click = Some(Rc::new(f)); self }
     pub fn preview_key(mut self, f: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static) -> Self { self.on_preview_key = Some(Rc::new(f)); self }
     pub fn key(mut self, f: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static) -> Self { self.on_key = Some(Rc::new(f)); self }
 }
@@ -143,7 +159,6 @@ fn layer_key(key: &str) -> String { format!("{key}__layer") }
 /// [`closed`].
 pub fn popup_layer<S: 'static>(cx: &Cx<S>, key: &'static str, props: PopupProperties, handlers: PopupHandlers<S>,
                                placement: PopupPlacement, content: impl FnOnce() -> El) -> El {
-    assert!(props.focusable, "only a focusable popup is done (#224)");
     // The popup. Its controls are built in its scope, so they take hover while the content behind
     // doesn't. A press on one of them focuses it, as Compose's popup has a focus of its own; the
     // opener keeps its focus look (`Ix::focused_behind`). While focus is inside the popup, the keys
@@ -159,10 +174,16 @@ pub fn popup_layer<S: 'static>(cx: &Cx<S>, key: &'static str, props: PopupProper
     // padding, stops at an element under the content that fills the panel: it doesn't reach the layer
     // under the popup and moves no focus. It is a child of its own, hidden from accessibility, so the
     // panel takes no role, as Jewel's popup has none.
-    let stopper = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().preserve_focus_on_press(true)
-        .pointer_buttons([PointerButton::Primary, PointerButton::Secondary, PointerButton::Middle])
-        .on_drag(|_: &mut S, _, _| {});
-    let mut panel = el().key(key).child(stopper).child(content)
+    // Rune's drag doesn't say which button is down, so the primary button has an element of its own,
+    // over the one for the others: a primary click there is `on_click`.
+    let fill = || el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().preserve_focus_on_press(true);
+    let others = fill().pointer_buttons([PointerButton::Secondary, PointerButton::Middle]).on_drag(|_: &mut S, _, _| {});
+    let click = handlers.on_click.clone();
+    let primary = fill().on_drag(move |s: &mut S, d, tx| {
+        let inside = d.x >= 0.0 && d.y >= 0.0 && d.x <= d.w && d.y <= d.h;
+        if d.phase == rune::Phase::Up && inside && let Some(f) = &click { f(s, tx) }
+    });
+    let mut panel = el().key(key).child(others).child(primary).child(content)
         .on_key(move |s: &mut S, k, tx| forward_keys(s, k, tx, props, &keys));
     panel = match placement {
         PopupPlacement::Anchored { anchor, side, align, gap } => panel.anchored(anchor, side, align, gap),
@@ -186,8 +207,10 @@ pub fn popup_layer<S: 'static>(cx: &Cx<S>, key: &'static str, props: PopupProper
         .pointer_buttons([PointerButton::Primary, PointerButton::Secondary, PointerButton::Middle])
         .on_drag(move |s: &mut S, d, tx| { if d.phase == rune::Phase::Down && outside { dismiss(s, tx) } })
         .on_wheel(|_: &mut S, _, _| true);
-    el().key(layer_key(key)).role("presentation").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .child(catcher).child(panel)
+    let layer = el().key(layer_key(key)).role("presentation").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+    // A popup that isn't focusable takes nothing outside itself: the layer has no handler, so a
+    // press, the hover and the wheel go to the content under it.
+    if props.focusable { layer.child(catcher).child(panel) } else { layer.child(panel) }
 }
 
 /// What the opener's `on_key` returns while its popup is open: the key goes to the popup's
@@ -219,7 +242,7 @@ mod tests {
     use rune::{Align, Env, KeyEvent, Mods, Runtime, ScrollSpec, Side, col, row, text};
 
     #[derive(Default)]
-    struct St { ix: Ix, open: bool, item: u32, behind: u32, dismissed: u32, keys: Vec<String> }
+    struct St { ix: Ix, open: bool, item: u32, behind: u32, dismissed: u32, keys: Vec<String>, inside: u32 }
     impl HasIx for St {
         fn ix(&self) -> &Ix { &self.ix }
         fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
@@ -228,6 +251,7 @@ mod tests {
     fn handlers() -> PopupHandlers<St> {
         PopupHandlers::dismiss(|s: &mut St, tx| { s.open = false; s.dismissed += 1; closed(s, tx); })
             .key(|s: &mut St, k, _| { s.keys.push(format!("{:?}", k.key)); k.key == Key::Down })
+            .click(|s: &mut St, _| s.inside += 1)
     }
 
     /// An Open button, a button and a scroll view behind the popup, and the popup below Open with an
@@ -302,6 +326,24 @@ mod tests {
         assert_eq!(focused(&rt).as_deref(), Some("open"));
     }
 
+    /// A primary click inside the popup that no control takes is the popup's `on_click`, as a Compose
+    /// `onClick` on its container: on the padding, yes; with the secondary or the middle button, or
+    /// on the item, which takes it itself, no.
+    #[test]
+    fn a_primary_click_on_the_popup_outside_its_controls_is_its_on_click() {
+        let mut rt = runtime();
+        click(&mut rt, "open");
+        let r = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("popup")).expect("the panel").rect;
+        let (x, y) = (r[0] + 3.0, r[1] + 3.0);
+        rt.button_down(x, y, PointerButton::Middle); rt.button_up(x, y, PointerButton::Middle); settle(&mut rt);
+        rt.button_down(x, y, PointerButton::Secondary); rt.button_up(x, y, PointerButton::Secondary); settle(&mut rt);
+        assert_eq!(rt.state.inside, 0);
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
+        assert_eq!((rt.state.inside, rt.state.open), (1, true));
+        click(&mut rt, "item");
+        assert_eq!((rt.state.inside, rt.state.item), (1, 1));
+    }
+
     /// An element behind the popup whose hover handler is written by hand, with
     /// `interaction::track_hover`, takes no hover while the popup is open, and takes it back when it
     /// closes.
@@ -314,6 +356,33 @@ mod tests {
         assert_eq!((rt.state.ix.hovered, rt.state.ix.hover_behind), (None, Some("row")));
         key(&mut rt, Key::Escape);
         assert_eq!(rt.state.ix.hovered, Some("row"));
+    }
+
+    /// A popup that isn't focusable takes nothing outside itself: the button behind it keeps its
+    /// hover and takes a press, and the opener keeps the focus.
+    #[test]
+    fn a_popup_that_isnt_focusable_leaves_the_content_behind_alone() {
+        fn v(s: &St, cx: &mut rune::Cx<St>) -> El {
+            let t = &Theme::light();
+            let mut root = col().w_full().h_full().padding(16.0).gap(16.0)
+                .child(row().child(button(s, t, "open", "Open", ButtonKind::Outlined, true, |s: &mut St| s.open = true)))
+                .child(row().child(button(s, t, "behind", "Behind", ButtonKind::Outlined, true, |s: &mut St| s.behind += 1)));
+            if s.open {
+                root = root.child(popup_layer(cx, "popup", PopupProperties::NOT_FOCUSABLE, handlers(),
+                    PopupPlacement::Anchored { anchor: "open", side: Side::Right, align: Align::Start, gap: 2.0 },
+                    || col().padding(8.0).child(text("Not focusable"))));
+            }
+            root
+        }
+        let mut rt = crate::ruwel::fonts::runtime(St::default(), v, (320.0, 240.0), Env::new(false, 2.0));
+        settle(&mut rt);
+        click(&mut rt, "open");
+        assert!(rt.state.open);
+        let (x, y) = centre(&rt, "behind");
+        rt.pointer_move(x, y); settle(&mut rt);
+        assert_eq!(rt.state.ix.hovered, Some("behind"));
+        rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
+        assert_eq!((rt.state.behind, rt.state.dismissed), (1, 0), "the press reaches the button; nothing here dismisses");
     }
 
     /// Closing the popup clears what Ix kept behind it: the hover and the focus look behind are

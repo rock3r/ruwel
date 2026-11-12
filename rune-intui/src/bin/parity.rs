@@ -148,10 +148,17 @@ fn keyed_below(v: &Value) -> Vec<[f64; 4]> {
 /// role names (`check-box`, `radio-button`) and the oracle writes Compose's (`checkbox`,
 /// `radiobutton`); only the spelling differs.
 fn role(v: &Value) -> String { v.as_str().unwrap_or("").chars().filter(|c| *c != '-' && *c != '_').flat_map(char::to_lowercase).collect() }
+/// Roles that are one role in the two vocabularies, as (Jewel, Rune), compared normalised: Compose's
+/// `Role.DropdownList` is an accessibility combo box, and Rune has no dropdown list role (#205).
+const SAME_ROLE: &[(&str, &str)] = &[("dropdownlist", "combobox")];
+
 /// The Jewel role to compare with Rune's `rune` role. Compose has no role for a plain container,
-/// so the oracle writes none, and Rune writes `group` for a keyed element without a role. Only
-/// that pair is the same; a Jewel node with any role still needs that exact role.
-fn jewel_role_for(jewel: &str, rune: &str) -> String { if jewel.is_empty() && rune == "group" { rune.into() } else { jewel.into() } }
+/// so the oracle writes none, and Rune writes `group` for a keyed element without a role. That pair
+/// and the pairs in `SAME_ROLE` are the same; a Jewel node with any other role still needs that
+/// exact role.
+fn jewel_role_for(jewel: &str, rune: &str) -> String {
+    if (jewel.is_empty() && rune == "group") || SAME_ROLE.contains(&(jewel, rune)) { rune.into() } else { jewel.into() }
+}
 fn bounds(v: &Value) -> [f64; 4] { let a: Vec<f64> = v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect(); [a[0], a[1], a[2], a[3]] }
 
 const CHROME_TOL: u8 = 3;      // colour channels, 0-255: fills/borders must match the palette
@@ -1129,6 +1136,15 @@ mod role_tests {
         assert_eq!(jewel_role_for("", "button"), "");
         assert_eq!(jewel_role_for("button", "group"), "button");
         assert_eq!(jewel_role_for("image", "image"), "image");
+    }
+
+    /// Compose's dropdown list is Rune's combo box (#205), and only that pair: neither role matches
+    /// another.
+    #[test]
+    fn a_dropdown_list_is_a_combo_box() {
+        assert_eq!(jewel_role_for(&role(&json!("DropdownList")), &role(&json!("combo-box"))), "combobox");
+        assert_eq!(jewel_role_for("dropdownlist", "button"), "dropdownlist");
+        assert_eq!(jewel_role_for("button", "combobox"), "button");
     }
 }
 
