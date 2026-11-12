@@ -83,6 +83,7 @@ registry! {
     slim_buttons,
     tab_strips,
     selectable_lists,
+    trees,
     sliders,
     split_layouts,
     title_bar,

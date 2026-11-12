@@ -71,7 +71,7 @@ private fun awtKey(step: kotlinx.serialization.json.JsonObject): Pair<Int, Char>
     else -> error("key $n")
 }
 
-private class Synthetic(private val root: java.awt.Container) {
+private class Synthetic(private val root: java.awt.Container) : PrimaryMouse {
     var x = 0; var y = 0
     /** Where the pointer is after the last pointer event, or null before the first one. */
     var pointer: Pair<Int, Int>? = null; private set
@@ -121,16 +121,17 @@ private class Synthetic(private val root: java.awt.Container) {
         if (g != null) send(g, MouseEvent.MOUSE_DRAGGED, px, py, InputEvent.BUTTON1_DOWN_MASK, MouseEvent.NOBUTTON)
         else send(target(px, py), MouseEvent.MOUSE_MOVED, px, py, 0, MouseEvent.NOBUTTON)
     }
-    fun down(px: Int, py: Int) {
+    /** [count] is AWT's click count: 2 for the second click of a double click. */
+    override fun down(px: Int, py: Int, count: Int) {
         move(px, py)
         val c = target(px, py); grab = c; pressAt = px to py
-        send(c, MouseEvent.MOUSE_PRESSED, px, py, InputEvent.BUTTON1_DOWN_MASK, MouseEvent.BUTTON1, 1)
+        send(c, MouseEvent.MOUSE_PRESSED, px, py, InputEvent.BUTTON1_DOWN_MASK, MouseEvent.BUTTON1, count)
     }
-    fun up(px: Int, py: Int) {
+    override fun up(px: Int, py: Int, count: Int) {
         move(px, py)
         val c = grab ?: target(px, py)
-        send(c, MouseEvent.MOUSE_RELEASED, px, py, 0, MouseEvent.BUTTON1, 1)
-        if (pressAt == (px to py)) send(c, MouseEvent.MOUSE_CLICKED, px, py, 0, MouseEvent.BUTTON1, 1)
+        send(c, MouseEvent.MOUSE_RELEASED, px, py, 0, MouseEvent.BUTTON1, count)
+        if (pressAt == (px to py)) send(c, MouseEvent.MOUSE_CLICKED, px, py, 0, MouseEvent.BUTTON1, count)
         grab = null; pressAt = null
     }
     /** A click of the middle button (AWT's BUTTON2, Compose's tertiary button) where the pointer rests. */
@@ -602,6 +603,7 @@ fun main(args: Array<String>) {
                     else { simulatedActive = true; requireNoFocus("${run.fixture.name}: before the scenario") }
                     // The activation each snap must show, until a window step changes it.
                     var wantActive = true
+                    val timing = ClickTiming({ System.nanoTime() / 1_000_000 }, { delay(it) })
                     for ((i, el) in steps.withIndex()) {
                         val step = el.jsonObject
                         val (px, py) = step["key"]?.jsonPrimitive?.content?.let { run.controls.getValue(it).centre }
@@ -614,15 +616,20 @@ fun main(args: Array<String>) {
                             "up" -> input.up(px, py)
                             // A click and a key hold the step's modifiers, and let them go also when they fail:
                             // a modifier left down would change every fixture after this one.
-                            "click" -> oracle.stepMods(step).let { mods ->
-                                input.holdMods(mods)
-                                try {
-                                    when (oracle.clickButton(step)) {
-                                        oracle.ClickButton.Primary -> { input.down(px, py); input.up(px, py) }
-                                        oracle.ClickButton.Middle -> input.middleClick(px, py)
-                                    }
-                                } finally { input.releaseMods(mods) }
+                            // A click starts CLICK_GAP_MS after the last one at the earliest, so two click
+                            // steps never make a double click (ClickTiming).
+                            "click" -> timing.spaced {
+                                oracle.stepMods(step).let { mods ->
+                                    input.holdMods(mods)
+                                    try {
+                                        when (oracle.clickButton(step)) {
+                                            oracle.ClickButton.Primary -> { input.down(px, py); input.up(px, py) }
+                                            oracle.ClickButton.Middle -> input.middleClick(px, py)
+                                        }
+                                    } finally { input.releaseMods(mods) }
+                                }
                             }
+                            "double_click" -> timing.spaced { timing.doubleClick(input, px, py) }
                             "key" -> oracle.stepMods(step).let { mods ->
                                 input.holdMods(mods)
                                 try { awtKey(step).let { (code, ch) -> input.key(code, ch) } } finally { input.releaseMods(mods) }

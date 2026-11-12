@@ -11,6 +11,7 @@ pub mod icon_button;
 pub mod icons;
 pub mod interaction;
 pub mod info_text;
+pub mod lazy_tree;
 pub mod link;
 pub mod progress_bar;
 pub mod memo;
@@ -26,6 +27,7 @@ pub mod showcase;
 pub mod text_field;
 pub mod title_bar;
 pub mod theme;
+pub mod tree;
 
 pub use button::{ButtonKind, button};
 pub use chip::{chip, radio_button_chip, toggleable_chip};

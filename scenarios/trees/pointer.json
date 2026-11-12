@@ -1,0 +1,14 @@
+{
+  "name": "pointer",
+  "doc": "A click on App.kt selects it and focuses the tree, and a second click step on it is a second single click: click steps stay more than 500 ms apart. Shift-click on Main.kt adds it. Cmd-click on main's chevron (at its point: a chevron has no key) adds main to the selection, closes main and reports a double click; App.kt and Main.kt stay selected while hidden, and show selected again when the next Cmd-click on the chevron opens main and takes it out of the selection. A double click on test selects it, opens it and reports a click then a double click. A click beside the rows does nothing, and does not focus the tree. A click on the dark tree's src chevron selects src, closes it and moves the focus there. Each runner records each tree's selection, open nodes, anchor, first visible row, clicks and double clicks after every step.",
+  "steps": [
+    {"op": "click", "key": "tree_app", "snap": "clicked"},
+    {"op": "click", "key": "tree_app"},
+    {"op": "click", "key": "tree_mainkt", "mods": ["shift"], "snap": "range"},
+    {"op": "click", "at": [59, 48], "mods": ["meta"], "snap": "chevron_closed"},
+    {"op": "click", "at": [59, 48], "mods": ["meta"], "snap": "reopened_selected"},
+    {"op": "double_click", "key": "tree_test", "snap": "double_opened"},
+    {"op": "click", "at": [190, 30]},
+    {"op": "click", "at": [36, 216], "snap": "dark_closed"}
+  ]
+}

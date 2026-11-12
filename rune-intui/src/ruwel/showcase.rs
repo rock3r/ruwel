@@ -63,13 +63,16 @@ struct App {
     /// The Lists page: a long list that selects many rows, and a short one that selects one.
     files: super::selectable_list::SelectableList,
     branches: super::selectable_list::SelectableList,
+    /// The Lists page's tree, and the last element it reported a double click on.
+    project: super::lazy_tree::LazyTree,
+    opened: Option<String>,
 }
 
 impl Default for App {
     fn default() -> Self {
         App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, clock_ms: 0.0,
               name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
-              files: showcase_files(), branches: showcase_branches() }
+              files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None }
     }
 }
 
@@ -192,7 +195,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
         14 => body.child(icons::keys_page(s.icons.as_ref(), t, scale)),
         15 => body.child(icons::animation_page(s.icons.as_ref(), &s.deferred, t, scale)),
         17 => scrolling_page(s, cx, t, scale, body),
-        18 => lists_page(s, t, body),
+        18 => lists_page(s, t, scale, body),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
             .child(group_header(t, "Disabled group header", false, None, None).w(320.0))
@@ -408,8 +411,26 @@ fn showcase_branches() -> super::selectable_list::SelectableList {
     list
 }
 
-/// Selectable lists: one that selects many rows, and one that selects one.
-fn lists_page(s: &App, t: &Theme, body: El) -> El {
+/// The Lists page's tree: a small project, with src and its main package open.
+fn showcase_project() -> super::lazy_tree::LazyTree {
+    use super::tree::TreeItem;
+    let files = |dir: &str, names: &[&str]| names.iter().map(|n| TreeItem::leaf(format!("sc_tree_{dir}/{n}"), *n)).collect::<Vec<_>>();
+    let roots = vec![
+        TreeItem::node("sc_tree_src", "src", vec![
+            TreeItem::node("sc_tree_main", "main", files("main", &["App.kt", "Main.kt", "Settings.kt", "Theme.kt"])),
+            TreeItem::node("sc_tree_test", "test", files("test", &["AppTest.kt", "SettingsTest.kt"])),
+        ]),
+        TreeItem::node("sc_tree_res", "resources", (0..40).map(|i| TreeItem::leaf(format!("sc_tree_res/{i}"), format!("icon_{i:02}.svg"))).collect()),
+        TreeItem::node("sc_tree_docs", "docs", files("docs", &["README.md", "CHANGELOG.md"])),
+        TreeItem::leaf("sc_tree_gradle", "build.gradle.kts"),
+    ];
+    let mut tree = super::lazy_tree::LazyTree::new(roots, &["sc_tree_src", "sc_tree_main"]);
+    tree.selection = super::list_selection::ListSelection::of(&["sc_tree_main/App.kt", "sc_tree_main/Main.kt"], Some(2));
+    tree
+}
+
+/// Selectable lists, one that selects many rows and one that selects one, and a tree.
+fn lists_page(s: &App, t: &Theme, scale: f32, body: El) -> El {
     use super::selectable_list::{ListAccess, selectable_lazy_column};
     let files = ListAccess { get: |s: &App| &s.files, get_mut: |s: &mut App| &mut s.files };
     let branches = ListAccess { get: |s: &App| &s.branches, get_mut: |s: &mut App| &mut s.branches };
@@ -421,7 +442,18 @@ fn lists_page(s: &App, t: &Theme, body: El) -> El {
                 .child(caption(t, "500 rows; Shift and ⌘ (Ctrl) select many".into())))
             .child(col().gap(8.0)
                 .child(framed(col().w(180.0).h(120.0).child(selectable_lazy_column(s, t, "sc_branches", branches))))
-                .child(caption(t, "Selects one row".into()))))
+                .child(caption(t, "Selects one row".into()))
+            .children(s.icons.as_ref().map(|icons| {
+                use super::lazy_tree::{TreeAccess, lazy_tree};
+                let project = TreeAccess {
+                    get: |s: &App| &s.project, get_mut: |s: &mut App| &mut s.project,
+                    on_click: |_, _| {}, on_double_click: |s: &mut App, key| s.opened = Some(key.to_string()),
+                };
+                let opened = s.opened.as_deref().and_then(|k| k.rsplit('/').next()).unwrap_or("nothing yet");
+                col().gap(8.0).pt(16.0)
+                    .child(framed(col().w(220.0).h(168.0).child(lazy_tree(s, t, icons, scale, "sc_tree", project))))
+                    .child(caption(t, format!("Double-click: {opened}")))
+            }))))
 }
 
 /// The labels and keys of the showcase's tabs: eight that close, and three editor tabs.

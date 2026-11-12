@@ -1,7 +1,7 @@
 """Tests for to_rune_script.py: the held-key steps (#116) and the click button (#201)."""
 import unittest
 
-from to_rune_script import check_held_keys, convert
+from to_rune_script import CLICK_GAP, DOUBLE_CLICK_GAP, check_held_keys, convert
 
 
 def keys(events):
@@ -99,6 +99,36 @@ class ClickButton(unittest.TestCase):
             convert({"steps": [{"op": "click", "key": "k", "button": "back"}]})
         with self.assertRaises(SystemExit):
             convert({"steps": [{"op": "down", "key": "k", "button": "middle"}]})
+
+
+class Clicks(unittest.TestCase):
+    """Rune's tree reads a second tap on a row within 0.5 s as a double click (ruwel::tree::DOUBLE_CLICK)."""
+    def tap_times(self, steps):
+        return [e["t"] for e in convert({"steps": steps})["events"] if e.get("type") == "tap"]
+
+    def test_two_click_steps_are_never_a_double_click(self):
+        for first in ({"op": "click", "key": "a"}, {"op": "click", "key": "a", "mods": ["shift"]}, {"op": "double_click", "key": "a"}):
+            t = self.tap_times([first, {"op": "click", "key": "a"}])
+            self.assertGreater(round(t[-1] - t[-2], 3), 0.5, first)
+            self.assertGreaterEqual(round(t[-1] - t[-2], 3), CLICK_GAP, first)
+
+    def test_a_double_click_taps_twice_close_together(self):
+        t = self.tap_times([{"op": "click", "key": "b"}, {"op": "double_click", "key": "a"}])
+        self.assertEqual(len(t), 3)
+        self.assertEqual(round(t[2] - t[1], 3), DOUBLE_CLICK_GAP)
+        self.assertGreaterEqual(round(t[1] - t[0], 3), CLICK_GAP)
+
+    def test_clicks_start_on_the_0_1_s_grid(self):
+        steps = [{"op": "click", "key": "a", "mods": ["shift"]}, {"op": "click", "key": "b", "mods": ["meta"]}, {"op": "double_click", "key": "c"}, {"op": "click", "key": "d"}]
+        ev = convert({"steps": steps})["events"]
+        holds = [e["t"] for e in ev if e.get("hold")]
+        self.assertEqual([round(h * 10) / 10 for h in holds], holds, "each click with modifiers starts on the grid")
+        taps = [e["t"] for e in ev if e.get("type") == "tap"]
+        self.assertTrue(all(round(b - a, 3) >= CLICK_GAP for a, b in zip(taps, taps[1:]) if round(b - a, 3) != DOUBLE_CLICK_GAP), taps)
+
+    def test_other_steps_keep_their_0_4_s(self):
+        ev = convert({"steps": [{"op": "click", "key": "a"}, {"op": "move", "key": "b"}, {"op": "click", "key": "a"}]})["events"]
+        self.assertEqual([e["t"] for e in ev], [0.4, 0.8, 1.2])
 
 
 class StepMods(unittest.TestCase):

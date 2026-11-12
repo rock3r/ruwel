@@ -126,7 +126,7 @@ registry! {
 ## 3. Scenarios
 
 Add `scenarios/<name>/*.json`. Each file has a `name`, a `doc` and `steps`. A step is one of
-`move`, `down`, `up`, `click` (each at a `key` or at a point `at: [x, y]`), `key` (`Tab`,
+`move`, `down`, `up`, `click`, `double_click` (each at a `key` or at a point `at: [x, y]`), `key` (`Tab`,
 `Space`, `Enter`, the arrows, `Home`, `End`, `PageUp`, `PageDown` and `A`), the held-key steps `key_down`, `key_repeat` and `key_up` (see
 [Held keys](#held-keys)), `wheel` (see [The wheel](#the-wheel)), and `window`
 (`"state": "inactive"` or `"active"`). A `click` uses the primary button, or the middle one with
@@ -135,7 +135,12 @@ and every runner stops on another value. A `click` or a `key` can also hold modi
 `"mods": ["shift", "ctrl", "meta", "alt"]` (#207). The scenarios are written for macOS, where the
 oracle runs, so `"meta"` is ⌘ and Jewel's multi-selection key there. The on-screen oracle presses and
 releases each modifier as a real key around the step, and lets them go also when the step fails.
-Every runner stops on another name, or on `mods` in another step. A step with `"snap": "<frame>"` is also captured as an image
+Every runner stops on another name, or on `mods` in another step. A `double_click` clicks the
+primary button twice, 100 ms apart, as a tree's double click needs (#212); it takes no button and
+no modifiers. Two separate click steps are never a double click: every runner starts a `click` or
+`double_click` at least 600 ms after the last click ended, more than Jewel's 500 ms double-click
+delay. While a key from `key_down` is held, the headless oracle cannot wait without repeating the
+key, so it stops on a click that would come too soon. A step with `"snap": "<frame>"` is also captured as an image
 on both sides and compared. See `scenarios/buttons/press_and_hover.json`, and
 `scenarios/buttons/inactive_window.json` for `window` steps.
 

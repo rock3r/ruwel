@@ -1,0 +1,25 @@
+{
+  "name": "keyboard",
+  "doc": "Tab focuses the light tree and makes its first row the anchor without selecting it, as the list does. Down selects main. Left closes main, the open node, and Left again, on a closed node, selects the previous row, src, not a parent. Right on src, open, selects the next row, main; Right on main, closed, opens it; Right on main, open, then on App.kt, a leaf, selects the next row each time, and Left on Main.kt, a leaf, the previous one. Down twice selects test, a closed node, and Shift+Down adds res. End selects build.gradle and scrolls to it, and Home goes back to src. Shift+Right does nothing. Tab then goes to src's chevron, not out of the tree: a chevron is a Jewel clickable, which takes keyboard focus on the desktop (docs/JEWEL_FINDINGS.md). The tree draws its selection inactive meanwhile, and Right still reaches it and selects main. Space on the chevron closes src and reports a double click, and Tab goes on to the next chevron that shows, res's. The Tab steps stay on chevrons of rows that show, near the top of the tree: Rune's Tab reaches only the rows it has built, while Jewel's lazy column composes rows further on to find the next chevron. Each runner records each tree's selection, open nodes, anchor, first visible row, clicks and double clicks after every step.",
+  "steps": [
+    {"op": "key", "name": "Tab", "snap": "tab_focused"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Left", "snap": "left_closed"},
+    {"op": "key", "name": "Left"},
+    {"op": "key", "name": "Right"},
+    {"op": "key", "name": "Right", "snap": "right_opened"},
+    {"op": "key", "name": "Right"},
+    {"op": "key", "name": "Right"},
+    {"op": "key", "name": "Left"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down", "mods": ["shift"], "snap": "extended"},
+    {"op": "key", "name": "End", "snap": "at_end"},
+    {"op": "key", "name": "Home"},
+    {"op": "key", "name": "Right", "mods": ["shift"]},
+    {"op": "key", "name": "Tab", "snap": "chevron_focused"},
+    {"op": "key", "name": "Right"},
+    {"op": "key", "name": "Space", "snap": "chevron_space"},
+    {"op": "key", "name": "Tab", "snap": "next_chevron"}
+  ]
+}

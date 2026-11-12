@@ -27,11 +27,20 @@ fn point<S: 'static>(rt: &Runtime<S>, step: &Value) -> (f32, f32) {
     (a[0].as_f64().unwrap() as f32, a[1].as_f64().unwrap() as f32)
 }
 
+/// The key of the focused element or, when it has none, of its nearest keyed ancestor, as the
+/// oracle's `focusedKey` reports Jewel's focus: a tree's chevron has no key of its own (#212).
+fn focused_key(els: &[rune::ElementInfo]) -> Option<String> {
+    let f = els.iter().find(|e| e.focused)?;
+    if f.key.is_some() { return f.key.clone() }
+    els.iter().filter(|e| e.key.is_some() && f.path.starts_with(&format!("{}/", e.path)))
+        .max_by_key(|e| e.path.len()).and_then(|e| e.key.clone())
+}
+
 fn observe<S: Spec>(rt: &Runtime<S>) -> Value {
     let mut o = Map::new();
     rt.state.observe(&mut o);
     let ix = rt.state.ix();
-    o.insert("focused".into(), json!(rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key)));
+    o.insert("focused".into(), json!(focused_key(&rt.elements())));
     o.insert("pressed".into(), json!(ix.pressed));
     // Hover as the component draws it: a press that has left its element does not hover it.
     o.insert("hovered".into(), json!(ix.hovered.filter(|k| ix.press_left != Some(*k))));
@@ -140,14 +149,25 @@ pub fn step_mods(step: &Value) -> Mods {
     m
 }
 
+/// Click timing (#212), as the oracle's `ClickSpacing.kt` and `scenarios/to_rune_script.py` have it:
+/// a click starts `CLICK_GAP` seconds after the last one ended at the earliest, which is more than
+/// Jewel's 500 ms double-click delay, and a `double_click` taps twice `DOUBLE_CLICK_GAP` apart.
+pub const CLICK_GAP: f64 = 0.6;
+pub const DOUBLE_CLICK_GAP: f64 = 0.1;
+
 pub fn run<S: Spec>(sc: &Value) -> Vec<Value> {
     check_held_keys(sc["steps"].as_array().unwrap());
     let mut rt = runtime::<S>();
     let mut shadow = ruwel::memo::Shadow::new();
     let name = sc["name"].as_str().unwrap_or("?");
     let mut obs = vec![];
+    let mut last_click: Option<f64> = None;
     for step in sc["steps"].as_array().unwrap() {
-        match step["op"].as_str().unwrap() {
+        let op = step["op"].as_str().unwrap();
+        if let (true, Some(last)) = (op == "click" || op == "double_click", last_click) {
+            while rt.clock < last + CLICK_GAP { rt.frame(1.0 / 60.0); }
+        }
+        match op {
             "move" => { let (x, y) = point(&rt, step); rt.pointer_move(x, y); }
             "down" => { let (x, y) = point(&rt, step); rt.pointer_move(x, y); rt.pointer_down(x, y); }
             "up" => { let (x, y) = point(&rt, step); rt.pointer_move(x, y); rt.pointer_up(x, y); }
@@ -164,6 +184,17 @@ pub fn run<S: Spec>(sc: &Value) -> Vec<Value> {
                 }
                 // The press is handled at the next frame, which must still see the modifiers.
                 if mods != Mods::default() { settle(&mut rt); rt.physical_input(rune::PhysicalInput::Modifiers(Mods::default())); }
+                last_click = Some(rt.clock);
+            }
+            // Two primary taps at one point, `DOUBLE_CLICK_GAP` apart on the virtual clock.
+            "double_click" => {
+                let (x, y) = point(&rt, step);
+                rt.pointer_move(x, y);
+                rt.pointer_down(x, y); rt.pointer_up(x, y);
+                let second = rt.clock + DOUBLE_CLICK_GAP;
+                while rt.clock < second { rt.frame(1.0 / 60.0); }
+                rt.pointer_down(x, y); rt.pointer_up(x, y);
+                last_click = Some(rt.clock);
             }
             // A tap, and the held-key steps (#116): down, `count` auto-repeats, up.
             // A tap goes down and comes up, as Compose's `pressKey` does; a control that activates
@@ -188,6 +219,53 @@ pub fn run<S: Spec>(sc: &Value) -> Vec<Value> {
         if let Err(e) = shadow.check(&mut rt) { panic!("{}/{name}, step {}: {e}", S::NAME, obs.len()); }
     }
     obs
+}
+
+/// A row that counts what Ruwel's tree reads as single and double clicks (`ruwel::tree::ClickHolder`
+/// on the frame's clock), for the click-timing tests.
+#[derive(Default)]
+struct ClickProbe { ix: ruwel::Ix, holder: ruwel::tree::ClickHolder, clicks: u32, doubles: u32 }
+impl ruwel::HasIx for ClickProbe {
+    fn ix(&self) -> &ruwel::Ix { &self.ix }
+    fn ix_mut(&mut self) -> &mut ruwel::Ix { &mut self.ix }
+}
+impl Spec for ClickProbe {
+    const NAME: &'static str = "click_probe";
+    const SCENES: &'static [(&'static str, fn(&mut Self))] = &[("normal", |_| {})];
+    fn view(_s: &Self, _cx: &mut rune::Cx<Self>) -> rune::El {
+        rune::col().w_full().h_full().child(rune::row().w(100.0).h(24.0).key("a").on_press_tx(|s: &mut ClickProbe, tx| {
+            match s.holder.click("a", tx.clock()) {
+                ruwel::tree::Click::Single => s.clicks += 1,
+                ruwel::tree::Click::Double => s.doubles += 1,
+            }
+        }))
+    }
+    fn observe(&self, into: &mut Map<String, Value>) {
+        into.insert("clicks".into(), json!(self.clicks));
+        into.insert("double_clicks".into(), json!(self.doubles));
+    }
+}
+
+fn probe(steps: Value) -> (u64, u64) {
+    let obs = run::<ClickProbe>(&json!({"name": "probe", "steps": steps}));
+    let last = obs.last().unwrap();
+    (last["clicks"].as_u64().unwrap(), last["double_clicks"].as_u64().unwrap())
+}
+
+/// Fails if the runner leaves two click steps within the 500 ms double-click delay (#212), also
+/// when the first holds modifiers, which settles once more.
+#[test]
+fn two_click_steps_on_one_row_are_two_single_clicks() {
+    const { assert!(CLICK_GAP > ruwel::tree::DOUBLE_CLICK) };
+    assert_eq!(probe(json!([{"op": "click", "key": "a"}, {"op": "click", "key": "a"}])), (2, 0));
+    assert_eq!(probe(json!([{"op": "click", "key": "a", "mods": ["shift"]}, {"op": "click", "key": "a"}])), (2, 0));
+}
+
+#[test]
+fn a_double_click_step_is_a_double_click() {
+    assert_eq!(probe(json!([{"op": "double_click", "key": "a"}])), (1, 1));
+    assert_eq!(probe(json!([{"op": "click", "key": "a"}, {"op": "double_click", "key": "a"}])), (2, 1), "the click before it stays apart");
+    assert_eq!(probe(json!([{"op": "double_click", "key": "a"}, {"op": "click", "key": "a"}])), (2, 1), "so does the click after it");
 }
 
 fn json_files(dir: &Path) -> Vec<PathBuf> {

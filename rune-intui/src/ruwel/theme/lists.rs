@@ -1,7 +1,7 @@
 //! List styles: Jewel's `IntUiSimpleListItemStyling.kt` (int-ui-standalone 0.42.0-263.7307.200),
-//! for the rows of a selectable list.
+//! for the rows of a selectable list, and `IntUiLazyTreeStyling.kt` for the rows of a lazy tree.
 use super::palette::Palette;
-use super::tokens::{CornerSize, Padding, tokens};
+use super::tokens::{CornerSize, IconKey, Padding, tokens};
 use rune::Color;
 
 tokens! {
@@ -19,6 +19,17 @@ tokens! {
     }
     /// Jewel's `SimpleListItemStyle`.
     pub struct SimpleListItemStyle { colors: SimpleListItemColors, metrics: SimpleListItemMetrics }
+    /// Jewel's `LazyTreeMetrics`: a row's indent per level, the gap after a node's chevron, the
+    /// row's minimum height, and the paddings and corners of its background.
+    pub struct LazyTreeMetrics {
+        indent_size: f32, chevron_content_gap: f32, element_min_height: f32, simple_list_item_metrics: SimpleListItemMetrics,
+    }
+    /// Jewel's `LazyTreeIcons`: a node's chevron, closed and open, and the same while selected.
+    pub struct LazyTreeIcons {
+        chevron_collapsed: IconKey, chevron_expanded: IconKey, chevron_selected_collapsed: IconKey, chevron_selected_expanded: IconKey,
+    }
+    /// Jewel's `LazyTreeStyle`.
+    pub struct LazyTreeStyle { colors: SimpleListItemColors, metrics: LazyTreeMetrics, icons: LazyTreeIcons }
 }
 
 impl SimpleListItemColors {
@@ -72,6 +83,32 @@ impl SimpleListItemStyle {
     }
 }
 
+impl LazyTreeStyle {
+    /// `LazyTreeStyle.light()`: gray 11 selected, blue 11 selected in a focused tree.
+    pub fn light(p: &Palette) -> LazyTreeStyle { LazyTreeStyle::new(p.gray(11), p.blue(11)) }
+    /// `LazyTreeStyle.dark()`: gray 4 selected, not the list's gray 2, and blue 2 in a focused tree.
+    pub fn dark(p: &Palette) -> LazyTreeStyle { LazyTreeStyle::new(p.gray(4), p.blue(2)) }
+    fn new(selected: Color, selected_active: Color) -> LazyTreeStyle {
+        let chevron_collapsed = IconKey::new("general/chevron-right.svg", "expui/general/chevronRight.svg");
+        let chevron_expanded = IconKey::new("general/chevron-down.svg", "expui/general/chevronDown.svg");
+        LazyTreeStyle {
+            colors: SimpleListItemColors::new(selected, selected_active),
+            // `LazyTreeMetrics.defaults()`: 7 + 16 points of indent.
+            metrics: LazyTreeMetrics {
+                indent_size: 23.0, chevron_content_gap: 2.0, element_min_height: 24.0,
+                simple_list_item_metrics: SimpleListItemMetrics {
+                    inner_padding: Padding::all(4.0), outer_padding: Padding::hv(12.0, 0.0),
+                    selection_background_corner_size: CornerSize::Dp(2.0), icon_text_gap: 4.0,
+                },
+            },
+            icons: LazyTreeIcons {
+                chevron_collapsed: chevron_collapsed.clone(), chevron_expanded: chevron_expanded.clone(),
+                chevron_selected_collapsed: chevron_collapsed, chevron_selected_expanded: chevron_expanded,
+            },
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::ruwel::Theme;
@@ -86,5 +123,14 @@ mod tests {
         assert_eq!(c.content_for(true, true), None, "the content keeps the colour around the row");
         let d = Theme::dark();
         assert_eq!(d.simple_list_item.colors.background_for(true, true), Some(d.palette.blue(2)));
+    }
+
+    /// The tree's unfocused selection is gray 4 in the dark theme, where the list's is gray 2.
+    #[test]
+    fn a_dark_tree_selects_in_gray_4() {
+        let d = Theme::dark();
+        assert_eq!(d.lazy_tree.colors.background_for(true, false), Some(d.palette.gray(4)));
+        assert_eq!(d.simple_list_item.colors.background_for(true, false), Some(d.palette.gray(2)));
+        assert_eq!(d.lazy_tree.colors.background_for(true, true), Some(d.palette.blue(2)));
     }
 }

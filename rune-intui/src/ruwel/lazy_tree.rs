@@ -1,0 +1,480 @@
+//! Lazy trees: Jewel's `LazyTree` (jewel-ui) on `BasicLazyTree` (jewel-foundation, `lazy/tree/`),
+//! styled by `theme.lazy_tree`. The rows that show are a selectable list (see
+//! [`super::selectable_list`]); the model, its rules and its quirks are in [`super::tree`].
+//!
+//! As Jewel's:
+//!
+//! - The tree selects in multiple mode, always: `LazyTree` passes no mode to `BasicLazyTree`.
+//! - Left and Right open, close and move ([`tree::key_down`]); the other keys are the list's.
+//! - A press selects as the list's does, wherever it lands on the row. A click on the row's content
+//!   (the chevron and the text, inside the paddings) reports a click, and a second one on the same
+//!   row within 500 ms a double click, which also opens or closes a node. A click on the chevron
+//!   opens or closes the node and reports a double click.
+//! - A row is only as wide as its content, so a press to the right of it lands on no row.
+//! - A row is at least 24 points tall. Its background, inside 12 points of padding at its sides,
+//!   holds 4 points of padding and the indent of 23 points per level; a node then has its chevron
+//!   and a 2-point gap, and a leaf has neither. The background's corners are square where the row
+//!   next to them is selected too.
+//!
+//! The rows are built by index with Rune's `El::virtual_rows`, so only those around the viewport
+//! exist, however large the tree is.
+use super::icons::{IconHints, Icons};
+use super::list_selection::{self, Bindings, KeySet, ListKey, ListRow, ListSelection, Mods, SelectionMode};
+use super::tree::{self, Click, ClickHolder, TreeItem, TreeKey, TreeKeyName, TreeRow};
+use super::Theme;
+use rune::{El, GrowthSpec, Key, ScrollSpec, col, el, row, text};
+use std::collections::HashSet;
+use std::ops::Range;
+use std::rc::Rc;
+
+/// What the app keeps for one lazy tree: its elements, which nodes are open, the selection, and
+/// what the tree last reported about itself. The open set changes only through [`LazyTree::toggle`]
+/// and the other methods, which drop the open nodes that don't show, as Jewel's flatten does.
+#[derive(Clone, Debug, Default)]
+pub struct LazyTree {
+    roots: Vec<TreeItem>,
+    open: HashSet<String>,
+    pub selection: ListSelection,
+    /// The rows that show, partly shown ones included, as `on_visible_rows` reports them.
+    pub visible: Range<usize>,
+    /// Whether the tree has focus: its selected rows draw active.
+    pub focused: bool,
+    holder: ClickHolder,
+    /// The rows (as a hash of their keys) and the selection the tree last acted on, as the list's.
+    seen: Option<(u64, KeySet)>,
+}
+
+impl LazyTree {
+    /// A tree of `roots` with the nodes keyed `open` open.
+    pub fn new(roots: Vec<TreeItem>, open: &[&str]) -> LazyTree {
+        let mut t = LazyTree { roots, open: open.iter().map(|k| k.to_string()).collect(), ..Default::default() };
+        t.purge();
+        t
+    }
+    pub fn roots(&self) -> &[TreeItem] { &self.roots }
+    /// A new tree: the open nodes that are gone or don't show close, and the selection stays.
+    pub fn set_roots(&mut self, roots: Vec<TreeItem>) { self.roots = roots; self.purge(); }
+    pub fn is_open(&self, key: &str) -> bool { self.open.contains(key) }
+    /// The open nodes' keys, sorted.
+    pub fn open_keys(&self) -> Vec<&str> { let mut v: Vec<&str> = self.open.iter().map(String::as_str).collect(); v.sort(); v }
+    /// `TreeState.toggleNode`: opens a closed node or closes an open one, not recursively.
+    pub fn toggle(&mut self, key: &str) { tree::toggle(&mut self.open, key); self.purge(); self.rows_changed(); }
+    /// The rows that show.
+    pub fn rows(&self) -> Vec<TreeRow<'_>> { tree::visible_rows(&self.roots, &self.open) }
+    /// The keys of the selected rows that show, in row order.
+    pub fn selected_keys(&self) -> Vec<&str> {
+        self.rows().into_iter().filter(|r| self.selection.is_selected(r.key)).map(|r| r.key).collect()
+    }
+    fn purge(&mut self) { tree::flatten(&self.roots, &mut self.open); }
+    fn rows_hash(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        for r in self.rows() { r.key.hash(&mut h); }
+        h.finish()
+    }
+    fn reconcile(&self, rows: &[ListRow], sel: &mut ListSelection) {
+        let changed = match &self.seen { Some((h, k)) => *h != self.rows_hash() || *k != sel.selected, None => true };
+        if changed { list_selection::reconcile_anchor(rows, sel) }
+    }
+    fn saw(&mut self) { self.seen = Some((self.rows_hash(), self.selection.selected.clone())); }
+    /// Jewel's effect on the key-to-index map runs as soon as the rows that show change, a toggle
+    /// included, not at the next action: it moves an anchor that isn't selected to the first
+    /// selected row that shows (`list_selection::reconcile_anchor`).
+    fn rows_changed(&mut self) {
+        if self.seen.as_ref().is_some_and(|(h, _)| *h == self.rows_hash()) { return }
+        let rows = self.rows();
+        let mut sel = self.selection.clone();
+        list_selection::reconcile_anchor(&tree::list_rows(&rows), &mut sel);
+        self.selection = sel;
+        self.saw();
+    }
+    /// A press on the row keyed `key`, as the list's.
+    fn press(&mut self, key: &str, mods: Mods) {
+        let rows = self.rows();
+        let lrows = tree::list_rows(&rows);
+        let mut sel = self.selection.clone();
+        self.reconcile(&lrows, &mut sel);
+        list_selection::press(&lrows, &mut sel, SelectionMode::Multiple, Bindings::host(), mods, key);
+        list_selection::sync_anchor(&lrows, &self.selection.selected, &mut sel);
+        self.selection = sel;
+        self.saw();
+    }
+}
+
+/// Where a tree's state lives in the app's state, and what the tree reports to the app:
+/// `on_click` and `on_double_click` get the key of the row (Jewel's `onElementClick` and
+/// `onElementDoubleClick`).
+pub struct TreeAccess<S> {
+    pub get: fn(&S) -> &LazyTree,
+    pub get_mut: fn(&mut S) -> &mut LazyTree,
+    pub on_click: fn(&mut S, &str),
+    pub on_double_click: fn(&mut S, &str),
+}
+impl<S> Clone for TreeAccess<S> { fn clone(&self) -> Self { *self } }
+impl<S> Copy for TreeAccess<S> {}
+
+/// One row as the view draws it, owned so the row builder can outlive the view's borrow.
+#[derive(Clone, Debug)]
+struct Row { key: String, label: String, depth: usize, node: bool, open: bool, selected: bool, prev_selected: bool, next_selected: bool }
+
+/// Jewel's `LazyTree`: the tree keyed `key`, its state at `access`, its rows drawn from
+/// `theme.lazy_tree` with the chevrons from `icons`. The caller sizes it; its rows scroll inside it.
+pub fn lazy_tree<S: 'static>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, access: TreeAccess<S>) -> El {
+    let tr = (access.get)(s);
+    let flat = tr.rows();
+    let rows: Rc<Vec<Row>> = Rc::new(flat.iter().enumerate().map(|(i, r)| {
+        let sel = |j: Option<usize>| j.and_then(|j| flat.get(j)).is_some_and(|r| tr.selection.is_selected(r.key));
+        Row {
+            key: r.key.to_string(), label: r.label.to_string(), depth: r.depth, node: r.node, open: r.open,
+            selected: tr.selection.is_selected(r.key), prev_selected: sel(i.checked_sub(1)), next_selected: sel(Some(i + 1)),
+        }
+    }).collect());
+    let row_h = t.lazy_tree.metrics.element_min_height;
+    let theme = t.clone();
+    // The chevrons are drawn once here and cloned into the rows that show.
+    let hints = IconHints::int_ui(t.is_dark);
+    let chevron = |k: &super::theme::IconKey| icons.icon_themed(k.new_ui_path, &hints, 16.0, scale).size(16.0, 16.0);
+    let chevrons = (chevron(&t.lazy_tree.icons.chevron_collapsed), chevron(&t.lazy_tree.icons.chevron_expanded));
+    let focused = tr.focused;
+    let keys = rows.clone();
+    let viewport_key = format!("{key}_viewport");
+    let list = col().key(viewport_key.clone()).role("presentation").growth(GrowthSpec::default())
+        .virtual_rows(rows.len(), row_h,
+            // The slot around a row takes this key; the row keeps the item's.
+            move |_: &S, i| format!("{}__slot", keys[i].key).into(),
+            move |_: &S, i| tree_row(&theme, &chevrons, key, access, &rows[i], focused))
+        .on_visible_rows(move |s: &mut S, r| { (access.get_mut)(s).visible = r; false });
+    // The viewport has no key and no role, so Rune exposes it as a scroll view that clips and the
+    // rows' bounds in the accessibility tree follow the scroll; the rows inside carry the key that
+    // `scroll_to_y` targets (#217, as the selectable list).
+    let viewport = col().w_full().h_full()
+        .scroll(ScrollSpec { stick_bottom: false }).child(list);
+    // Jewel's tree takes focus only from a press on a row (its item's pointer handler asks for it):
+    // a press beside or below the rows leaves the focus where it is. A layer behind the rows takes
+    // those presses and keeps the focus (`keeps_text_selection`: Rune would otherwise focus the
+    // tree around it), and each row's press focuses the tree itself.
+    let beside = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden()
+        .keeps_text_selection().on_drag(|_: &mut S, _, _| {});
+    col().key(key).role("group").w_full().h_full()
+        .focusable(true).no_focus_ring()
+        .on_focus_change(move |s: &mut S, focused, tx| {
+            tx.instant();
+            let tr = (access.get_mut)(s);
+            tr.focused = focused;
+            if focused {
+                let rows = tr.rows();
+                let lrows = tree::list_rows(&rows);
+                let mut sel = tr.selection.clone();
+                // As the list's: a Tab anchors the first row, another focus selects it.
+                tr.reconcile(&lrows, &mut sel);
+                if tx.focus_visible() { list_selection::init_anchor(&lrows, &mut sel) }
+                list_selection::focus_gained(&lrows, &mut sel, SelectionMode::Multiple);
+                tr.selection = sel;
+                tr.saw();
+            }
+        })
+        .on_key(move |s: &mut S, k, tx| {
+            if k.key == Key::Tab { return false }
+            let mods = Mods { shift: k.mods.shift, ctrl: k.mods.ctrl, meta: k.mods.cmd };
+            let tr = (access.get_mut)(s);
+            let tk = match &k.key {
+                Key::Left => Some(TreeKeyName::Left),
+                Key::Right => Some(TreeKeyName::Right),
+                other => list_key(other).map(TreeKeyName::List),
+            };
+            let mut open = tr.open.clone();
+            let mut sel = tr.selection.clone();
+            let handled = {
+                let rows = tr.rows();
+                let lrows = tree::list_rows(&rows);
+                tr.reconcile(&lrows, &mut sel);
+                match tk {
+                    Some(tk) => tree::key_down(&rows, &mut open, &mut sel, SelectionMode::Multiple, Bindings::host(), tk, mods, tr.visible.len()) == TreeKey::Handled,
+                    None => { if sel.anchor.is_none() { list_selection::init_anchor(&lrows, &mut sel) } false }
+                }
+            };
+            let scrolling = matches!(k.key, Key::Up | Key::Down | Key::Home | Key::End | Key::PageUp | Key::PageDown | Key::Left | Key::Right);
+            tr.open = open;
+            tr.purge();
+            let rows = tr.rows();
+            let lrows = tree::list_rows(&rows);
+            let to = sel.anchor.and_then(|a| list_selection::scroll_to(a, tr.visible.clone()));
+            list_selection::sync_anchor(&lrows, &tr.selection.selected, &mut sel);
+            tr.selection = sel;
+            tr.rows_changed();
+            tr.saw();
+            if handled {
+                tx.instant();
+                if let Some(first) = to { tx.scroll_to_y(viewport_key.clone(), first as f32 * row_h) }
+            }
+            handled || scrolling
+        })
+        .child(beside)
+        .child(viewport)
+}
+
+/// The list keys a key event names: the arrows up and down, Home and End, the page keys, and A.
+fn list_key(k: &Key) -> Option<ListKey> {
+    Some(match k {
+        Key::Up => ListKey::Up, Key::Down => ListKey::Down, Key::Home => ListKey::Home, Key::End => ListKey::End,
+        Key::PageUp => ListKey::PageUp, Key::PageDown => ListKey::PageDown,
+        Key::Text(c) if c.eq_ignore_ascii_case("a") => ListKey::A,
+        Key::Command(c) if c.eq_ignore_ascii_case(&'a') => ListKey::A,
+        _ => return None,
+    })
+}
+
+/// A layer over its parent that accessibility doesn't see, as the list's press layer: `down` runs
+/// when the pointer goes down on it, after it focuses the tree keyed `tree`, and `up` when the
+/// pointer comes up inside after going down there.
+fn press_layer<S: 'static>(tree: &'static str, down: impl Fn(&mut S, &mut rune::Tx) + 'static, up: impl Fn(&mut S, &mut rune::Tx) + 'static) -> El {
+    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden()
+        .on_drag(move |s: &mut S, d, tx| match d.phase {
+            rune::Phase::Down => { tx.instant(); down(s, tx); tx.focus(tree, false) }
+            rune::Phase::Up if !d.cancelled() && d.x >= 0.0 && d.y >= 0.0 && d.x < d.w && d.y < d.h => { tx.instant(); up(s, tx) }
+            _ => {}
+        })
+}
+
+fn mods(tx: &rune::Tx) -> Mods { let m = tx.mods(); Mods { shift: m.shift, ctrl: m.ctrl, meta: m.cmd } }
+
+/// Row `i` (`BasicLazyTree.kt:153-257`): the outer padding, the background with its corners, the
+/// inner padding and the indent, then the chevron of a node and the label.
+fn tree_row<S: 'static>(t: &Theme, chevrons: &(El, El), tree_key: &'static str, access: TreeAccess<S>, r: &Row, focused: bool) -> El {
+    let (c, m) = (&t.lazy_tree.colors, &t.lazy_tree.metrics);
+    let lm = &m.simple_list_item_metrics;
+    let content_color = c.content_for(r.selected, false).unwrap_or(t.content_color);
+    let label = text(r.label.clone()).font(t.body()).rounded_lines().single_line().color(content_color);
+    let key = r.key.clone();
+    // The row's own click (`clickable` on the content, BasicLazyTree.kt:205-214): a click or, the
+    // second time within 500 ms on this row, a double click, which opens or closes a node. Either
+    // way the row becomes the anchor (`lastActiveItemIndex = index`).
+    let (k1, k2) = (key.clone(), key.clone());
+    let node = r.node;
+    let content_press = press_layer(tree_key,
+        move |s: &mut S, tx| (access.get_mut)(s).press(&k1, mods(tx)),
+        move |s: &mut S, tx| {
+            let tr = (access.get_mut)(s);
+            let click = tr.holder.click(&k2, tx.clock());
+            if click == Click::Double && node { tr.toggle(&k2) }
+            let tr = (access.get_mut)(s);
+            tr.selection.anchor = tr.rows().iter().position(|r| r.key == k2);
+            tr.saw();
+            match click { Click::Single => (access.on_click)(s, &k2), Click::Double => (access.on_double_click)(s, &k2) }
+        });
+    // The content (the chevron, the gap and the label) is the node Jewel's tree dump keys: the row
+    // merges its text into it, with "expanded" or "collapsed" for a node. The item around it, the
+    // whole row with its paddings, has no key and no role.
+    let mut content = row().key(key.clone()).label(r.label.clone()).role("group").center_y().child(content_press);
+    if r.node {
+        content = content.description(if r.open { "expanded" } else { "collapsed" });
+        let (k1, k2, k3) = (key.clone(), key.clone(), key.clone());
+        // The chevron's own `clickable` (BasicLazyTree.kt:218-227): it opens or closes the node and
+        // reports a double click; the press under it still selects the row and focuses the tree,
+        // not the chevron (`keeps_text_selection`), as a click focuses no `clickable` in Compose.
+        let chevron_press = press_layer(tree_key,
+            move |s: &mut S, tx| (access.get_mut)(s).press(&k1, mods(tx)),
+            move |s: &mut S, _| { (access.get_mut)(s).toggle(&k2); (access.on_double_click)(s, &k2) })
+            .keeps_text_selection();
+        // A `clickable` takes focus from the keyboard on the desktop, so Tab goes from the tree to
+        // each node's chevron in turn, with no ring (`indication = null`), and Space or Enter does
+        // what a click does. The other keys go on to the tree. See docs/JEWEL_FINDINGS.md.
+        // An image, as Ruwel's icon buttons keep their icon: Jewel's chevron is an unnamed node with
+        // no role, which the parity check reads the same, and its pixels are then judged as a glyph.
+        let chevron = el().role("image").size(16.0, 16.0).focusable(true).no_focus_ring()
+            .on_key(move |s: &mut S, k, tx| {
+                let activates = match &k.key { Key::Enter => true, Key::Text(t) => t == " ", _ => false };
+                if !activates { return false }
+                tx.instant();
+                (access.get_mut)(s).toggle(&k3);
+                (access.on_double_click)(s, &k3);
+                true
+            })
+            .child(if r.open { chevrons.1.clone() } else { chevrons.0.clone() })
+            .child(chevron_press);
+        content = content.child(chevron).child(el().w(m.chevron_content_gap));
+    }
+    content = content.child(label);
+    let mut background = row().center_y()
+        .pl(lm.inner_padding.start + r.depth as f32 * m.indent_size).pr(lm.inner_padding.end)
+        .pt(lm.inner_padding.top).pb(lm.inner_padding.bottom)
+        .child(content);
+    if let Some(bg) = c.background_for(r.selected, focused) {
+        let h = m.element_min_height - lm.outer_padding.top - lm.outer_padding.bottom;
+        let rad = lm.selection_background_corner_size.resolve(h, h);
+        let (top, bottom) = (if r.prev_selected { 0.0 } else { rad }, if r.next_selected { 0.0 } else { rad });
+        background = background.fill(bg).corners([top, top, bottom, bottom]);
+    }
+    let k1 = key;
+    let row_press = press_layer(tree_key, move |s: &mut S, tx| (access.get_mut)(s).press(&k1, mods(tx)), |_: &mut S, _| {});
+    let item = el().role("group").min_h(m.element_min_height)
+        .pl(lm.outer_padding.start).pr(lm.outer_padding.end).pt(lm.outer_padding.top).pb(lm.outer_padding.bottom)
+        .child(row_press).child(background);
+    // The list's row is the width of the tree; Jewel's item is only as wide as its content.
+    row().w_full().role("presentation").child(item)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Cx, Env, KeyEvent, Runtime};
+
+    struct St { tree: LazyTree, icons: Icons, clicks: Vec<String>, doubles: Vec<String> }
+    const ACCESS: TreeAccess<St> = TreeAccess {
+        get: |s| &s.tree, get_mut: |s| &mut s.tree,
+        on_click: |s, k| s.clicks.push(k.to_string()), on_double_click: |s, k| s.doubles.push(k.to_string()),
+    };
+    fn view(s: &St, _: &mut Cx<St>) -> El {
+        col().child(col().w(200.0).h(240.0).child(lazy_tree(s, &Theme::light(), &s.icons, 2.0, "tree", ACCESS)))
+    }
+    /// a (b (c, d), e), f, with a open.
+    fn roots() -> Vec<TreeItem> {
+        vec![
+            TreeItem::node("a", "Alpha", vec![
+                TreeItem::node("b", "Bravo", vec![TreeItem::leaf("c", "Charlie"), TreeItem::leaf("d", "Delta")]),
+                TreeItem::leaf("e", "Echo"),
+            ]),
+            TreeItem::leaf("f", "Foxtrot"),
+        ]
+    }
+    fn runtime() -> Runtime<St> {
+        let st = St { tree: LazyTree::new(roots(), &["a"]), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), clicks: vec![], doubles: vec![] };
+        let mut rt = crate::ruwel::fonts::runtime(st, view, (240.0, 400.0), Env::new(false, 2.0));
+        settle(&mut rt);
+        rt
+    }
+    fn settle(rt: &mut Runtime<St>) { for _ in 0..10 { rt.frame(1.0 / 60.0); } }
+    /// Long enough that the next click is a click of its own.
+    fn wait(rt: &mut Runtime<St>) { for _ in 0..40 { rt.frame(1.0 / 60.0); } }
+    fn key(rt: &mut Runtime<St>, k: Key) {
+        rt.key(KeyEvent { key: k.clone(), mods: rune::Mods::default() }); rt.key_up(KeyEvent { key: k, mods: rune::Mods::default() }); settle(rt);
+    }
+    fn rect(rt: &Runtime<St>, k: &str) -> [f32; 4] { rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).map(|e| e.rect).expect(k) }
+    fn click_at(rt: &mut Runtime<St>, x: f32, y: f32) { rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(rt); }
+    /// A click on the row's label: past a node's chevron and gap, inside the keyed content.
+    fn click_label(rt: &mut Runtime<St>, k: &str) {
+        let r = rect(rt, k);
+        let node = rt.state.tree.rows().iter().any(|row| row.key == k && row.node);
+        click_at(rt, r[0] + if node { 18.0 } else { 0.0 } + 4.0, r[1] + r[3] / 2.0);
+    }
+    fn keys(rt: &Runtime<St>) -> Vec<String> { rt.state.tree.rows().iter().map(|r| r.key.to_string()).collect() }
+    fn selected(rt: &Runtime<St>) -> Vec<String> { rt.state.tree.selected_keys().into_iter().map(String::from).collect() }
+
+    #[test]
+    fn right_opens_left_closes_and_otherwise_they_move() {
+        let mut rt = runtime();
+        key(&mut rt, Key::Tab);
+        key(&mut rt, Key::Down);
+        assert_eq!(selected(&rt), ["b"]);
+        key(&mut rt, Key::Right);
+        assert_eq!((keys(&rt), selected(&rt)), (vec!["a", "b", "c", "d", "e", "f"].into_iter().map(String::from).collect(), vec!["b".to_string()]));
+        key(&mut rt, Key::Right);
+        assert_eq!(selected(&rt), ["c"], "on the open node: its first child");
+        key(&mut rt, Key::Left);
+        assert_eq!(selected(&rt), ["b"], "on a leaf: the previous row");
+        key(&mut rt, Key::Left);
+        assert_eq!(keys(&rt), ["a", "b", "e", "f"], "on the open node: it closes");
+        assert_eq!(rt.state.tree.open_keys(), ["a"]);
+    }
+
+    #[test]
+    fn a_press_selects_and_a_second_click_within_half_a_second_toggles_a_node() {
+        let mut rt = runtime();
+        click_label(&mut rt, "b");
+        assert_eq!((selected(&rt), rt.state.clicks.clone()), (vec!["b".to_string()], vec!["b".to_string()]));
+        assert!(rt.state.tree.focused, "a press focuses the tree");
+        click_label(&mut rt, "b");
+        assert_eq!(rt.state.doubles, ["b"]);
+        assert!(rt.state.tree.is_open("b"), "a double click opens the node");
+        wait(&mut rt);
+        click_label(&mut rt, "b");
+        wait(&mut rt);
+        click_label(&mut rt, "b");
+        assert_eq!((rt.state.clicks.len(), rt.state.doubles.len()), (3, 1), "clicks 0.6 s apart are single clicks");
+        assert!(rt.state.tree.is_open("b"));
+    }
+
+    #[test]
+    fn the_chevron_toggles_reports_a_double_click_and_its_press_selects() {
+        let mut rt = runtime();
+        let r = rect(&rt, "b");
+        // b's chevron starts its content, after 12 points of padding, 4 of inner padding and one
+        // level of indent.
+        assert_eq!(r[0], 12.0 + 4.0 + 23.0);
+        click_at(&mut rt, r[0] + 8.0, r[1] + r[3] / 2.0);
+        assert!(rt.state.tree.is_open("b"));
+        assert_eq!((rt.state.doubles.clone(), rt.state.clicks.clone(), selected(&rt)), (vec!["b".to_string()], vec![], vec!["b".to_string()]));
+    }
+
+    /// A row is only as wide as its content: a press to its right, or below the rows, lands on
+    /// nothing and doesn't focus the tree, as Jewel's (seen headless).
+    #[test]
+    fn a_row_is_as_wide_as_its_content() {
+        let mut rt = runtime();
+        let (f, a) = (rect(&rt, "f"), rect(&rt, "a"));
+        assert!(f[0] + f[2] < 120.0 && a[0] + a[2] < 120.0, "{f:?} {a:?}");
+        click_at(&mut rt, 190.0, f[1] + 8.0);
+        click_at(&mut rt, 100.0, 220.0);
+        assert_eq!((selected(&rt), rt.state.tree.focused), (Vec::<String>::new(), false), "nor below the rows, as Jewel's");
+        // Its padding still selects, but only the content reports a click.
+        click_at(&mut rt, 6.0, f[1] + 8.0);
+        assert_eq!((selected(&rt), rt.state.clicks.clone()), (vec!["f".to_string()], vec![]));
+    }
+
+    /// Tab goes from the tree to each node's chevron, and Space on one opens or closes its node
+    /// and reports a double click; the arrows still move the selection.
+    #[test]
+    fn tab_reaches_the_chevrons_and_space_toggles() {
+        let mut rt = runtime();
+        key(&mut rt, Key::Tab);
+        assert!(rt.state.tree.focused);
+        key(&mut rt, Key::Tab);
+        let focused = rt.elements().into_iter().find(|e| e.focused).map(|e| e.rect).unwrap();
+        assert_eq!(focused, [12.0 + 4.0, rect(&rt, "a")[1], 16.0, 16.0], "a's chevron");
+        assert!(!rt.state.tree.focused, "the tree draws inactive while a chevron has focus");
+        key(&mut rt, Key::Text(" ".into()));
+        assert_eq!((rt.state.tree.is_open("a"), rt.state.doubles.clone()), (false, vec!["a".to_string()]));
+        key(&mut rt, Key::Down);
+        assert_eq!(selected(&rt), ["f"], "Down goes on to the tree: from the anchor, a, to the next row that shows");
+    }
+
+    /// After a scroll, a row's bounds in the accessibility tree follow the scroll, under a node that
+    /// clips (#217).
+    #[test]
+    fn rows_in_the_accessibility_tree_follow_the_scroll() {
+        fn find(v: &serde_json::Value, key: &str, clipped: bool) -> Option<(serde_json::Value, bool)> {
+            if v["key"] == key { return Some((v.clone(), clipped)) }
+            let clips = clipped || v["states"].as_array().is_some_and(|s| s.iter().any(|x| x == "clips"));
+            v["children"].as_array()?.iter().find_map(|c| find(c, key, clips))
+        }
+        let roots: Vec<TreeItem> = (0..40).map(|i| TreeItem::leaf(format!("l{i}"), format!("Leaf {i}"))).collect();
+        let st = St { tree: LazyTree::new(roots, &[]), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), clicks: vec![], doubles: vec![] };
+        let mut rt = crate::ruwel::fonts::runtime(st, view, (240.0, 400.0), Env::new(false, 2.0));
+        settle(&mut rt);
+        key(&mut rt, Key::Tab);
+        key(&mut rt, Key::End);
+        assert!(rt.state.tree.visible.start > 0, "the tree scrolled");
+        let (row, clipped) = find(&rt.accessibility_json(), "l39", false).expect("l39 is in the tree");
+        let (y, h) = (row["bounds"][1].as_f64().unwrap(), row["bounds"][3].as_f64().unwrap());
+        assert!(y >= 0.0 && y + h <= 240.0 + 0.5, "l39 at y {y}, height {h}, inside the tree");
+        assert!(clipped, "the rows sit under a node that clips");
+    }
+
+    #[test]
+    fn only_rows_around_the_viewport_are_built() {
+        let big: Vec<TreeItem> = (0..1_000).map(|i| TreeItem::node(format!("n{i}"), format!("N{i}"),
+            (0..99).map(|j| TreeItem::leaf(format!("n{i}.{j}"), format!("L{j}"))).collect())).collect();
+        let open: Vec<String> = (0..1_000).map(|i| format!("n{i}")).collect();
+        let open: Vec<&str> = open.iter().map(String::as_str).collect();
+        let st = St { tree: LazyTree::new(big, &open), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), clicks: vec![], doubles: vec![] };
+        let mut rt = crate::ruwel::fonts::runtime(st, view, (240.0, 400.0), Env::new(false, 2.0));
+        let start = std::time::Instant::now();
+        settle(&mut rt);
+        key(&mut rt, Key::Tab);
+        key(&mut rt, Key::End);
+        assert_eq!(rt.state.tree.selection.anchor, Some(99_999));
+        let built = rt.elements().into_iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with('n') && !k.ends_with("__slot"))).count();
+        assert!(built > 0 && built < 60, "{built} rows built of 100,000");
+        assert!(start.elapsed().as_secs_f32() < 5.0, "{:?}", start.elapsed());
+    }
+}

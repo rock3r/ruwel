@@ -43,7 +43,7 @@ fun expectedState(
         tracked.filter { k -> controls[k]?.let { !it.disabled && it.contains(pointer) } == true }.toSet()
     val pressed = when (op) {
         "down" -> under
-        "up", "click" -> emptySet()
+        "up", "click", "double_click" -> emptySet()
         else -> if (held) null else emptySet()
     }
     return Expected(under, pressed, focusKnown, focus?.takeIf { it in tracked })

@@ -4,12 +4,19 @@ clock, and a mark 0.3 s after each step that has a `snap`, for `--snap ... --at 
 Held keys (#116): `key_down` sends the key without releasing it, `key_repeat` sends `count` auto-
 repeats of a held key (Rune's `repeat` flag), and `key_up` releases it. Rune repeats a held key only
 when the script says so, as the Jewel oracle does (jewel-oracle/src/main/kotlin/HeldKeys.kt). The
-held-key steps are checked before converting, with the same rules as the oracle's `checkHeldKeys`."""
-import json, sys
+held-key steps are checked before converting, with the same rules as the oracle's `checkHeldKeys`.
+
+Clicks (#212): a `click` or `double_click` starts CLICK_GAP s after the previous click's last tap at
+the earliest, more than Jewel's 500 ms double-click delay, so two click steps never make a double
+click. A `double_click` taps twice, DOUBLE_CLICK_GAP s apart (the oracle's ClickSpacing.kt)."""
+import json, math, sys
 
 # One wheel notch scrolls 10 pt, as Compose scrolls a notch on macOS (jewel-oracle Wheel.kt). Rune's
 # positive delta moves the content down and right, so a notch toward the end is -10.
 WHEEL_NOTCH_PT = 10
+
+CLICK_GAP = 0.6
+DOUBLE_CLICK_GAP = 0.1
 
 def wheel_deltas(st):
     """The Rune deltas (dx, dy) of a wheel step, with the oracle's rules: one axis, not zero."""
@@ -82,9 +89,14 @@ def convert(sc):
     # Each step starts 0.4 s after the previous one, or 0.1 s after the previous step's last event
     # (its snap included) when that is later, as after a long key_repeat: Jewel's runners finish a
     # step's repeats before they capture it or go on. Ordinary steps stay 0.4 s apart.
-    t, last = 0.0, 0.0
+    t, last, last_click = 0.0, 0.0, None
     for st in sc["steps"]:
         t = round(max(t + 0.4, last + 0.1), 3)
+        # Rounded up to the 0.1 s grid the other steps keep, a whole number of 60 Hz frames, so a
+        # click's hold, tap and release (0.01 s apart) still land in three frames: off the grid, a
+        # tap and the release of its modifiers can share a frame, and the tap reads no modifier.
+        if st["op"] in ("click", "double_click") and last_click is not None:
+            t = round(max(t, math.ceil(round((last_click + CLICK_GAP) * 10, 6)) / 10), 3)
         where = {"key": st["key"]} if "key" in st else ({"x": st["at"][0], "y": st["at"][1]} if "at" in st else {})
         op = st["op"]
         before = len(ev)
@@ -101,6 +113,10 @@ def convert(sc):
             if mods: ev.append({"t": t, "hold": "+".join(mods)})
             ev.append({"t": round(t + 0.01, 3) if mods else t, "type": "tap", **where, **click_button(st)})
             if mods: ev.append({"t": round(t + 0.02, 3), "hold": ""})
+            last_click = max(e["t"] for e in ev[before:] if e.get("type") == "tap")
+        elif op == "double_click":
+            ev += [{"t": t, "type": "tap", **where}, {"t": round(t + DOUBLE_CLICK_GAP, 3), "type": "tap", **where}]
+            last_click = round(t + DOUBLE_CLICK_GAP, 3)
         # A notched wheel: line steps, not a trackpad's precise deltas.
         elif op == "wheel":
             dx, dy = wheel_deltas(st)

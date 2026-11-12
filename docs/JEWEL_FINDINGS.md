@@ -40,6 +40,24 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### Tab cannot leave a lazy tree without visiting every node's chevron
+
+- **Status:** open
+- **Found:** 2026-11-12, while working on #212 (lazy trees)
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** `foundation/src/main/kotlin/org/jetbrains/jewel/foundation/lazy/tree/BasicLazyTree.kt`, the chevron's `Modifier.clickable` (lines 218-227)
+- **Certainty:** measured headless with Compose's test input. A real keyboard should behave the same way, but this was not tested.
+
+**What happens.** A node's chevron is a `clickable`, and on the desktop a `clickable` takes keyboard focus. After Tab focuses a `LazyTree`, each further Tab moves to the next node's chevron, in tree order, scrolling the tree to reach chevrons out of view; only after the last one does focus leave the tree. Nothing shows which chevron has focus (`indication = null`), the tree draws its selection as inactive meanwhile, and Space or Enter on a focused chevron opens or closes its node and calls `onElementDoubleClick`. A row's text is not a Tab stop, because the list's item sets `canFocus = false`.
+
+**What should happen.** Almost certainly, Tab should leave the tree in one step, as it leaves a list, with the arrow keys moving inside it: a tree of a hundred nodes takes a hundred Tabs to get past, with no visible focus on the way. The chevron could set `focusProperties { canFocus = false }`, as the list's items do.
+
+**How we found it.** In the first version of the `trees` keyboard scenario, Tab was meant to move the focus from the light tree to the dark one. Jewel kept the focus inside the light tree instead, and the next Right moved the light tree's selection. We then pressed Tab six times in a headless run, and the focus went to the chevrons of src, main, test, res and docs in turn. When we pressed Space twice on the last chevron, Jewel reported two double clicks.
+
+**Minimal repro.** A `LazyTree` of a few open nodes in `IntUiTheme`. Press Tab, then Tab again, and read the focused semantics node: the first node's chevron, 16 by 16 points. The scenario is `scenarios/trees/keyboard.json`.
+
+**Effect on Ruwel.** Ruwel follows Jewel: each chevron is a Tab stop with no ring, and Space or Enter on it toggles and reports a double click (`rune-intui/src/ruwel/lazy_tree.rs`). Rune's Tab reaches only the rows it has built (the viewport and up to two viewports either side), while Jewel's lazy column composes rows further on to find the next chevron. docs/lists.md says so, and the scenario's Tab steps stay on rows that show.
+
 ### A selectable list's key actions can index past the end after its rows change
 
 - **Status:** open
@@ -48,7 +66,7 @@ Copy this template under "Findings", newest first.
 - **Source:** `foundation/src/main/kotlin/org/jetbrains/jewel/foundation/lazy/SelectableLazyColumn.kt`, the `LaunchedEffect(container, state.selectedKeys)` (lines 288-311), and `SelectableColumnOnKeyEvent.kt` (lines 32, 106, 163, 173 and 194)
 - **Certainty:** read in source; not reproduced
 
-**What happens.** When the app removes rows from a `SelectableLazyColumn` and none of the selected rows is left, the list keeps its keyboard anchor (`lastActiveItemIndex`) where it was, which can be past the end of the shorter list. The next Shift+Up or Shift+Home reads `keys[index]` at that index (lines 106 and 32), and Page Up reads `keys[targetIndex]` (line 163), which throw `IndexOutOfBoundsException`. Shift+Page Up and Shift+Page Down call `keys.subList` with that index (lines 173 and 194), which throws too.
+**What happens.** When the app removes rows from a `SelectableLazyColumn` and none of the selected rows is left, the list keeps its keyboard anchor (`lastActiveItemIndex`) where it was, which can be past the end of the shorter list. The next Shift+Up or Shift+Home reads `keys[index]` at that index (lines 106 and 32), and Page Up reads `keys[targetIndex]` (line 163), which throw `IndexOutOfBoundsException`. Shift+Page Up and Shift+Page Down call `keys.subList` with that index (lines 173 and 194), which throws too. A lazy tree inherits this: Left and Right read `keys[state.lastActiveItemIndex ?: 0]` (`foundation/.../lazy/tree/DefaultTreeViewOnKeyEvent.kt`, lines 12 and 26), so after its visible rows shrink, for example when the app gives it a smaller tree, they throw the same way. This was found while porting the tree (#212) and is read in source only.
 
 **What should happen.** The anchor should move to a row that is still in the list, or be cleared, when the rows change, so that every key action starts from a valid index.
 
@@ -56,7 +74,7 @@ Copy this template under "Findings", newest first.
 
 **Minimal repro.** Not run. A `SelectableLazyColumn` of 20 rows: select the last row (End), then remove every row after the fifth from the list's content and clear `state.selectedKeys`, so that `lastActiveItemIndex` stays 19. Press Shift+Up: `onExtendSelectionWithPreviousItem` reads `keys[18]` in a list of 5 keys.
 
-**Effect on Ruwel.** Ruwel applies Jewel's effect when the rows or the selection change, and also drops an anchor past the end of the list, so the next key starts from the first row (`reconcile_anchor` in `rune-intui/src/ruwel/list_selection.rs`; docs/lists.md).
+**Effect on Ruwel.** Ruwel applies Jewel's effect when the rows or the selection change, and also drops an anchor past the end of the list, so the next key starts from the first row (`reconcile_anchor` in `rune-intui/src/ruwel/list_selection.rs`; docs/lists.md). Ruwel's tree reconciles its anchor the same way before Left and Right (`rune-intui/src/ruwel/lazy_tree.rs`).
 
 ### Focusing a selectable list with Tab sets its anchor but selects nothing
 

@@ -93,8 +93,8 @@ fun runComposeTest(fixture: Fixture, block: ComposeUiTest.() -> Unit) =
  * control a step leaves focused. Most controls take focus on their tagged node; a segmented
  * control's tag sits on the box around the row that takes focus. Both oracles read focus here.
  */
-fun SemanticsNodeInteractionsProvider.focusedTag(): String? =
-    onAllNodes(oracle.hasInputFocus()).fetchSemanticsNodes().firstNotNullOfOrNull { node ->
+fun SemanticsNodeInteractionsProvider.focusedTag(flagOnly: (androidx.compose.ui.semantics.SemanticsNode) -> Boolean = { false }): String? =
+    onAllNodes(oracle.hasInputFocus()).fetchSemanticsNodes().filterNot(flagOnly).firstNotNullOfOrNull { node ->
         generateSequence(node) { it.parent }.firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.TestTag) }
     }
 
@@ -180,6 +180,7 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement
         }
         checkHeldKeys(steps)
         val held = HeldKeys()
+        val spacing = ClickSpacing()
         fun scenarioKey(step: JsonObject) = when (val n = step["name"]!!.jsonPrimitive.content) {
             "Tab" -> androidx.compose.ui.input.key.Key.Tab
             "Space" -> androidx.compose.ui.input.key.Key.Spacebar
@@ -199,6 +200,12 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement
             val step = el.jsonObject
             val op = step["op"]!!.jsonPrimitive.content
             val scrollsBefore = (fixture as? ScrollProbe)?.scrollPositions().orEmpty()
+            // A click waits until CLICK_GAP_MS after the last one, so two click steps never make a
+            // double click. Moving the clock on would repeat a held key, so a held key refuses it.
+            if (clicks(op)) spacing.wait(mainClock.currentTime).takeIf { it > 0 }?.let { w ->
+                require(held.pause(w) == w) { "${fixture.name}, step ${obs.size + 1}: a click within ${CLICK_GAP_MS} ms of the last one while a key is held would read as a double click; use a double_click step" }
+                mainClock.advanceTimeBy(w)
+            }
             when (op) {
                 "move" -> { val p = point(step); onRoot().performMouseInput { moveTo(p) } }
                 "down" -> { val p = point(step); onRoot().performMouseInput { moveTo(p); press() } }
@@ -217,6 +224,11 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement
                     } finally {
                         if (held.isNotEmpty()) onRoot().performKeyInput { held.reversed().forEach { keyUp(it) } }
                     }
+                }
+                // Two primary clicks DOUBLE_CLICK_GAP_MS apart, at one point.
+                "double_click" -> {
+                    val p = point(step)
+                    onRoot().performMouseInput { moveTo(p); click(p); advanceEventTime(DOUBLE_CLICK_GAP_MS); click(p) }
                 }
                 "key" -> {
                     val key = scenarioKey(step)
@@ -255,13 +267,14 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement
                 }
                 else -> error("unknown op $op")
             }
+            if (clicks(op)) spacing.clicked(mainClock.currentTime)
             mainClock.advanceTimeBy(held.pause(500))
             waitForIdle()
             if (op == "wheel") {
                 wheelCalibration(scrollsBefore, (fixture as? ScrollProbe)?.scrollPositions().orEmpty(), wheelNotches(step))
                     ?.let { error("${fixture.name}, step ${obs.size + 1}: $it") }
             }
-            val focused = focusedKey(fixture.derivedKeys)
+            val focused = focusedKey(fixture.derivedKeys, fixture::focusFlagOnly)
             obs += buildJsonObject {
                 fixture.observe(this); put("focused", focused)
                 put("window_active", windowFocused)

@@ -38,6 +38,13 @@ interface Fixture {
      * as test tags. A key that matches no node, or more than one, fails the run.
      */
     val derivedKeys: List<oracle.DerivedKey> get() = emptyList()
+
+    /**
+     * Whether [node] has the semantics flag `focused` and `RequestFocus` without having the input
+     * focus, so the focus the oracle reports skips it. Only a fixture whose controls set the flag
+     * themselves overrides this; see TreesFixture.
+     */
+    fun focusFlagOnly(node: androidx.compose.ui.semantics.SemanticsNode): Boolean = false
 }
 
 /**

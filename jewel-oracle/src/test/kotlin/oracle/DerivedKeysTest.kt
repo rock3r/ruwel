@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -98,5 +99,34 @@ class DerivedKeysTest {
             derivedKeyIds(listOf(DerivedKey("help", parent = "missing", role = "button", name = "Resume")))
         }
         assertTrue("0 nodes are tagged missing" in p.message!!, p.message)
+    }
+
+    /** A node with no role, as a Jewel tree's row, takes a key with role "": "" never matches a role. */
+    @Test
+    fun anEmptyRoleNamesANodeWithNoRole() = runSkikoComposeUiTest {
+        setContent {
+            IntUiTheme(isDark = false) {
+                Row(Modifier.testTag("tree")) {
+                    Row(Modifier.semantics(mergeDescendants = true) {}) { org.jetbrains.jewel.ui.component.Text("Alpha") }
+                    Link("Bravo", {})
+                }
+            }
+        }
+        waitForIdle()
+        val sb = StringBuilder()
+        onRoot().fetchSemanticsNode().toJson(sb, derivedKeyIds(listOf(DerivedKey("alpha", parent = "tree", role = "", name = "Alpha"))))
+        assertTrue("\"key\":\"alpha\",\"role\":null,\"text\":\"Alpha\"" in sb.toString(), sb.toString())
+        val e = assertFailsWith<IllegalArgumentException> { derivedKeyIds(listOf(DerivedKey("bravo", parent = "tree", role = "", name = "Bravo"))) }
+        assertTrue("0 nodes under tree have role  and name \"Bravo\"" in e.message!!, e.message)
+    }
+
+    /** A lazy row that isn't composed has no node: its key may match none, but not two. */
+    @Test
+    fun aLazyKeyMayMatchNoNode() = runSkikoComposeUiTest {
+        banner(this, second = "Resume")
+        waitForIdle()
+        assertEquals(emptyMap(), derivedKeyIds(listOf(DerivedKey("help", parent = "banner", role = "button", name = "Help", lazy = true))))
+        val e = assertFailsWith<IllegalArgumentException> { derivedKeyIds(listOf(DerivedKey("resume", parent = "banner", role = "button", name = "Resume", lazy = true))) }
+        assertTrue("2 nodes under banner" in e.message!!, e.message)
     }
 }

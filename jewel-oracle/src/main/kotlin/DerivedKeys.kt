@@ -14,9 +14,11 @@ import androidx.compose.ui.test.onRoot
 
 /**
  * The key [key] for the one node under the node tagged [parent] whose role is [role] (lowercase,
- * as [nodeRole] reports it) and whose text, or content description when it has no text, is [name].
+ * as [nodeRole] reports it, or "" for a node with no role, such as a tree's row) and whose text, or
+ * content description when it has no text, is [name]. A [lazy] key names a row of a lazy list or
+ * tree, which exists only while it is composed: it may match no node, but never more than one.
  */
-data class DerivedKey(val key: String, val parent: String, val role: String, val name: String)
+data class DerivedKey(val key: String, val parent: String, val role: String, val name: String, val lazy: Boolean = false)
 
 /** A node's accessible name: its text, or its content description when it has no text. */
 private fun SemanticsNode.accessibleName(): String? =
@@ -30,8 +32,8 @@ private fun SemanticsNode.selfAndDescendants(): Sequence<SemanticsNode> = sequen
 
 /**
  * The node id each of [keys] names in the merged semantics tree under [root]. Fails when a parent
- * tag is missing or used twice, when a key matches no node or more than one, when a key is declared
- * twice, or when a derived key is also a test tag.
+ * tag is missing or used twice, when a key matches no node (unless it is [DerivedKey.lazy]) or more
+ * than one, when a key is declared twice, or when a derived key is also a test tag.
  */
 fun resolveDerivedKeys(root: SemanticsNode, keys: List<DerivedKey>): Map<Int, String> {
     if (keys.isEmpty()) return emptyMap()
@@ -43,7 +45,8 @@ fun resolveDerivedKeys(root: SemanticsNode, keys: List<DerivedKey>): Map<Int, St
         require(d.key !in tags) { "derived key ${d.key} is also a test tag" }
         val parents = all.filter { it.config.getOrNull(SemanticsProperties.TestTag) == d.parent }
         require(parents.size == 1) { "derived key ${d.key}: ${parents.size} nodes are tagged ${d.parent}, expected 1" }
-        val matches = parents.single().descendants().filter { nodeRole(it.config) == d.role && it.accessibleName() == d.name }.toList()
+        val matches = parents.single().descendants().filter { (nodeRole(it.config) ?: "") == d.role && it.accessibleName() == d.name }.toList()
+        if (matches.isEmpty() && d.lazy) continue
         require(matches.size == 1) {
             "derived key ${d.key}: ${matches.size} nodes under ${d.parent} have role ${d.role} and name \"${d.name}\", expected 1"
         }
@@ -69,12 +72,13 @@ fun SemanticsNodeInteractionsProvider.nodeWithKey(key: String, keys: List<Derive
 /**
  * The key of the focused node or, when it has none, of its nearest keyed ancestor, where a key is
  * a test tag or one of the fixture's derived keys. The merged tree, so a focused link reports the
- * node its text merged into, which is the node a derived key names.
+ * node its text merged into, which is the node a derived key names. Nodes for which [flagOnly] is
+ * true only carry the flag (`Fixture.focusFlagOnly`) and are skipped.
  */
-fun SemanticsNodeInteractionsProvider.focusedKey(keys: List<DerivedKey>): String? {
-    if (keys.isEmpty()) return focusedTag()
+fun SemanticsNodeInteractionsProvider.focusedKey(keys: List<DerivedKey>, flagOnly: (SemanticsNode) -> Boolean = { false }): String? {
+    if (keys.isEmpty()) return focusedTag(flagOnly)
     val derived = derivedKeyIds(keys)
-    return onAllNodes(hasInputFocus()).fetchSemanticsNodes().firstNotNullOfOrNull { node ->
+    return onAllNodes(hasInputFocus()).fetchSemanticsNodes().filterNot(flagOnly).firstNotNullOfOrNull { node ->
         generateSequence(node) { it.parent }.firstNotNullOfOrNull { it.keyIn(derived) }
     }
 }

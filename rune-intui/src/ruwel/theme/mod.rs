@@ -31,7 +31,7 @@ pub mod window;
 
 pub use components::*;
 pub use global::*;
-pub use lists::{SimpleListItemColors, SimpleListItemMetrics, SimpleListItemStyle};
+pub use lists::{LazyTreeIcons, LazyTreeMetrics, LazyTreeStyle, SimpleListItemColors, SimpleListItemMetrics, SimpleListItemStyle};
 pub use palette::Palette;
 pub use tabs::{TabStyle, TabStyles};
 pub use scrollbar::{ScrollbarPlatform, ScrollbarStyle, ScrollbarStyles, SystemScrollbars, TrackClickBehavior, Visibility, VisibilityKind};
@@ -109,6 +109,8 @@ pub struct Theme {
     pub tab: TabStyles,
     /// `JewelTheme.simpleListItemStyle`: the rows of a selectable list.
     pub simple_list_item: SimpleListItemStyle,
+    /// `JewelTheme.treeStyle`: the rows of a lazy tree.
+    pub lazy_tree: LazyTreeStyle,
     pub text_field: TextFieldStyle,
     pub decorated_window: DecoratedWindowStyle,
     pub title_bar: TitleBarStyle,
@@ -146,6 +148,7 @@ impl Tokens for Theme {
         self.scrollbar.visit(&k("scrollbar"), out);
         self.tab.visit(&k("tab"), out);
         self.simple_list_item.visit(&k("simple_list_item"), out);
+        self.lazy_tree.visit(&k("lazy_tree"), out);
         self.text_field.visit(&k("text_field"), out);
         self.decorated_window.visit(&k("decorated_window"), out);
         self.title_bar.visit(&k("title_bar"), out);
@@ -184,6 +187,7 @@ impl Theme {
             scrollbar: ScrollbarStyles::light(p),
             tab: TabStyles::light(p),
             simple_list_item: SimpleListItemStyle::light(p),
+            lazy_tree: LazyTreeStyle::light(p),
             text_field: TextFieldStyle::light(p),
             decorated_window: DecoratedWindowStyle::light(),
             title_bar: TitleBarStyle::light(p),
@@ -229,6 +233,7 @@ impl Theme {
             scrollbar: ScrollbarStyles::dark(p),
             tab: TabStyles::dark(p),
             simple_list_item: SimpleListItemStyle::dark(p),
+            lazy_tree: LazyTreeStyle::dark(p),
             text_field: TextFieldStyle::dark(p),
             decorated_window: DecoratedWindowStyle::dark(),
             title_bar: TitleBarStyle::dark(p),

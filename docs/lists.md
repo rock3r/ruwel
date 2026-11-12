@@ -108,3 +108,95 @@ quirks. Unit tests in `rune-intui/src/ruwel/selectable_list.rs` check focus, pre
 keys, the scrolling margins and the virtual rows.
 
 The showcase's Lists page has a list of 500 rows that selects many, and a list that selects one.
+
+## Trees
+
+A tree shows nested rows that the user opens, closes and selects. Ruwel's `lazy_tree` is Jewel's
+`LazyTree`, on the selectable list's machinery:
+
+```rust
+let access = TreeAccess {
+    get: |s: &App| &s.project, get_mut: |s: &mut App| &mut s.project,
+    on_click: |_, _| {}, on_double_click: |s: &mut App, key| s.open_file(key),
+};
+col().w(220.0).h(240.0).child(lazy_tree(s, t, &s.icons, scale, "project", access))
+```
+
+The app gives the tree its elements as `TreeItem`s: a leaf has no children, and a node has a list of
+them, which may be empty. It keeps the tree's state in a `LazyTree`, made with
+`LazyTree::new(roots, open)`, where `open` names the nodes that start open. `LazyTree::toggle` opens
+or closes a node, `set_roots` gives the tree new elements, and `selected_keys` gives the selected
+rows that show, in row order. `on_click` and `on_double_click` get the key of the row, as Jewel's
+`onElementClick` and `onElementDoubleClick` do.
+
+The rows that show come from the elements and the open nodes, depth first. Ruwel finds them in one
+walk of those rows, where Jewel's flatten takes time quadratic in the elements. The result is the
+same, including which open nodes Jewel forgets, and a unit test opens every node of a tree of
+100,000 elements. The rows are built with `El::virtual_rows`, as a list's are.
+
+### What a tree draws
+
+Its style is `theme.lazy_tree`, which follows Jewel's `IntUiLazyTreeStyling`. A row is at least 24
+points tall and only as wide as its content. Inside 12 points of padding at its sides is its
+background, which holds 4 points of padding and an indent of 23 points for each level. A node then
+has its chevron, `General.ChevronRight` while closed and `General.ChevronDown` while open, and a gap
+of 2 points before its text. A leaf has neither, so its text starts where a node's chevron would.
+
+A selected row fills its background with rounded corners of 2 points. When the row above or below
+it is also selected, the corners on that side are square, so the two backgrounds join. The fill is
+gray 11 (`#DFE1E5`) while the tree doesn't have focus, and blue 11 (`#D4E2FF`) while it does. In the
+dark theme the fills are gray 4 and blue 2. A list uses gray 2 there, so a tree and a list differ in
+that one colour.
+
+### How a tree is used
+
+The rules are in `rune-intui/src/ruwel/tree.rs`, with the Jewel file and line for each one, and
+the list's rules apply to everything else. Jewel's `LazyTree` always selects in multiple mode, and
+so does Ruwel's.
+
+**Keys.** When the anchor is on an open node, Left closes that node. Otherwise Left selects the
+row before the anchor. That row is not always the parent, because Jewel has no key that selects a
+parent. When the anchor is on a closed node, Right opens it. Otherwise Right selects the next row,
+which is the first child when the node is open. The selection doesn't change when a node opens or
+closes. Shift+Left and Shift+Right do nothing. All other keys work as in a list.
+
+**Pointer.** A press anywhere on a row selects it as a press on a list's row does. A press beside
+the rows or below them does nothing, and doesn't focus the tree. A click on the row's content, its
+chevron and its text, reports a click. A second click on the same row within 500 ms reports a
+double click instead, and also opens or closes a node, whatever modifier keys are held. A click on
+a node's chevron opens or closes it and reports a double click.
+
+**Open nodes.** When a node closes, the tree also forgets which of its descendants were open, so
+they are closed when the node opens again. If the app opens a node whose parent is closed, the tree
+forgets that node too. The tree never removes rows from the selection: a selected row stays selected
+while a closed node hides it, and shows as selected when the node opens again.
+
+**Focus.** The tree takes focus as a list does. A chevron is a Tab stop too, as in Jewel, where
+a `clickable` takes keyboard focus on the desktop: after the tree, Tab goes to each node's chevron in
+turn, with no ring, and Space or Enter on a chevron opens or closes its node and reports a double
+click. The tree draws its selection inactive meanwhile, and the other keys still reach it.
+docs/JEWEL_FINDINGS.md records this as a probable bug in Jewel.
+
+### Where Ruwel differs from Jewel
+
+Rune's Tab reaches only the rows that `virtual_rows` has built, the viewport and up to two
+viewports beyond it. Jewel's lazy column composes rows further on to find the next chevron, so in a
+long tree Jewel's Tab can reach a chevron that Ruwel's skips.
+
+As with lists, the headless oracle selects the first row on Tab, and the parity check allows that
+at the first step of the keyboard scenario.
+
+### How trees are tested
+
+The `trees` parity fixture has a tree in a light block and one in a dark block, each 200 by 168
+points, so 7 rows show, with nested nodes, some of them open, and 18 rows to start with, so the tree
+scrolls. Its `keyboard` scenario opens, closes and moves with Left and Right on nodes and leaves,
+moves with Up, Down, Home and End, and tabs to the chevrons. Its `pointer` scenario presses rows
+with and without modifier keys, clicks chevrons, double-clicks a node and presses beside the rows.
+After every step, both scenarios compare each tree's selection, open nodes, anchor, first visible
+row, clicks and double clicks, and the focus.
+
+The harness's `double_click` step clicks twice 100 ms apart, and every runner keeps separate click
+steps at least 600 ms apart, so they are never a double click. Unit tests in `tree.rs` check every
+rule and quirk above, and unit tests in `lazy_tree.rs` check the pointer, the chevrons, the row
+width and the virtual rows.

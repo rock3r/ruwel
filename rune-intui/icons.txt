@@ -2,6 +2,7 @@
 # One path per line. The variant files are embedded too when the JAR has them: `_dark`, `@2x`
 # (and its dark spellings), size variants such as `@20x20` and the stroke variant `_stroke`.
 expui/general/chevronDown.svg
+expui/general/chevronRight.svg
 expui/general/settings.svg
 expui/general/layout.svg
 expui/general/edit.svg
