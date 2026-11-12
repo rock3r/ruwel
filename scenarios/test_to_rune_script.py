@@ -99,3 +99,26 @@ class ClickButton(unittest.TestCase):
             convert({"steps": [{"op": "click", "key": "k", "button": "back"}]})
         with self.assertRaises(SystemExit):
             convert({"steps": [{"op": "down", "key": "k", "button": "middle"}]})
+
+
+class StepMods(unittest.TestCase):
+    def test_a_click_holds_its_modifiers_around_the_tap_and_lets_them_go(self):
+        ev = convert({"steps": [{"op": "click", "key": "row3", "mods": ["shift", "meta"]}]})["events"]
+        kinds = [("hold", e["hold"]) if "hold" in e else (e["type"],) for e in ev]
+        self.assertEqual(kinds, [("hold", "shift+cmd"), ("tap",), ("hold", "")])
+        times = [e["t"] for e in ev]
+        self.assertEqual(times, sorted(times))
+
+    def test_a_key_carries_its_modifiers_as_flags(self):
+        ev = [e for e in convert({"steps": [{"op": "key", "name": "A", "mods": ["meta"]}]})["events"] if e.get("type") in ("key", "key-up")]
+        self.assertEqual([(e["name"], e.get("cmd")) for e in ev], [("a", True), ("a", True)])
+
+    def test_a_step_without_mods_holds_nothing(self):
+        ev = convert({"steps": [{"op": "click", "at": [1, 2]}, {"op": "key", "name": "Down"}]})["events"]
+        self.assertFalse(any("hold" in e or e.get("shift") for e in ev))
+
+    def test_an_unknown_modifier_or_mods_on_another_step_fails(self):
+        with self.assertRaises(SystemExit):
+            convert({"steps": [{"op": "click", "key": "k", "mods": ["cmd"]}]})
+        with self.assertRaises(SystemExit):
+            convert({"steps": [{"op": "move", "key": "k", "mods": ["shift"]}]})

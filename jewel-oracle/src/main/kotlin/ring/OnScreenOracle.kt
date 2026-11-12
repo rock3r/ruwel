@@ -66,6 +66,8 @@ private fun awtKey(step: kotlinx.serialization.json.JsonObject): Pair<Int, Char>
     "End" -> KeyEvent.VK_END to KeyEvent.CHAR_UNDEFINED
     "PageUp" -> KeyEvent.VK_PAGE_UP to KeyEvent.CHAR_UNDEFINED
     "PageDown" -> KeyEvent.VK_PAGE_DOWN to KeyEvent.CHAR_UNDEFINED
+    // A letter for Ctrl+A or ⌘A. It types no character, as a letter with ⌘ or Ctrl doesn't.
+    "A" -> KeyEvent.VK_A to KeyEvent.CHAR_UNDEFINED
     else -> error("key $n")
 }
 
@@ -82,7 +84,36 @@ private class Synthetic(private val root: java.awt.Container) {
     private fun target(px: Int, py: Int) = SwingUtilities.getDeepestComponentAt(root, px, py) ?: root
     private fun send(c: Component, id: Int, px: Int, py: Int, mods: Int, button: Int, clicks: Int = 0) {
         val p = SwingUtilities.convertPoint(root, px, py, c)
-        c.dispatchEvent(MouseEvent(c, id, System.currentTimeMillis(), mods, p.x, p.y, clicks, false, button))
+        c.dispatchEvent(MouseEvent(c, id, System.currentTimeMillis(), mods or heldMask, p.x, p.y, clicks, false, button))
+    }
+
+    /** The modifier flags of the keys [holdMods] holds down, which every event carries meanwhile. */
+    private var heldMask = 0
+
+    /** The AWT key codes and flags of [m]'s modifiers, in the order they go down. */
+    private fun modifierKeys(m: oracle.StepMods): List<Pair<Int, Int>> = buildList {
+        if (m.shift) add(KeyEvent.VK_SHIFT to InputEvent.SHIFT_DOWN_MASK)
+        if (m.ctrl) add(KeyEvent.VK_CONTROL to InputEvent.CTRL_DOWN_MASK)
+        if (m.meta) add(KeyEvent.VK_META to InputEvent.META_DOWN_MASK)
+        if (m.alt) add(KeyEvent.VK_ALT to InputEvent.ALT_DOWN_MASK)
+    }
+
+    /** [m]'s modifier keys go down, each as a real key press, and later events carry their flags. */
+    fun holdMods(m: oracle.StepMods) {
+        for ((code, mask) in modifierKeys(m)) {
+            heldMask = heldMask or mask
+            val (kfm, c, t) = keyContext()
+            kfm.redispatchEvent(c, KeyEvent(c, KeyEvent.KEY_PRESSED, t, heldMask, code, KeyEvent.CHAR_UNDEFINED, KeyEvent.KEY_LOCATION_LEFT))
+        }
+    }
+
+    /** [m]'s modifier keys come up, in the reverse order, each as a real key release. */
+    fun releaseMods(m: oracle.StepMods) {
+        for ((code, mask) in modifierKeys(m).reversed()) {
+            heldMask = heldMask and mask.inv()
+            val (kfm, c, t) = keyContext()
+            kfm.redispatchEvent(c, KeyEvent(c, KeyEvent.KEY_RELEASED, t, heldMask, code, KeyEvent.CHAR_UNDEFINED, KeyEvent.KEY_LOCATION_LEFT))
+        }
     }
     fun move(px: Int, py: Int) {
         x = px; y = py; pointer = px to py
@@ -144,14 +175,14 @@ private class Synthetic(private val root: java.awt.Container) {
         // As Spectre's SyntheticRobotAdapter: redispatch through the focus manager so a key reaches
         // the component even when AWT has no focus owner (dispatchEvent can redirect or drop it).
         val (kfm, c, t) = keyContext()
-        kfm.redispatchEvent(c, KeyEvent(c, KeyEvent.KEY_PRESSED, t, 0, code, ch))
-        if (ch != KeyEvent.CHAR_UNDEFINED) kfm.redispatchEvent(c, KeyEvent(c, KeyEvent.KEY_TYPED, t, 0, KeyEvent.VK_UNDEFINED, ch))
+        kfm.redispatchEvent(c, KeyEvent(c, KeyEvent.KEY_PRESSED, t, heldMask, code, ch))
+        if (ch != KeyEvent.CHAR_UNDEFINED) kfm.redispatchEvent(c, KeyEvent(c, KeyEvent.KEY_TYPED, t, heldMask, KeyEvent.VK_UNDEFINED, ch))
     }
 
     fun keyUp(code: Int, ch: Char) {
         keysDown.up(code)
         val (kfm, c, t) = keyContext()
-        kfm.redispatchEvent(c, KeyEvent(c, KeyEvent.KEY_RELEASED, t, 0, code, ch))
+        kfm.redispatchEvent(c, KeyEvent(c, KeyEvent.KEY_RELEASED, t, heldMask, code, ch))
     }
 
     private fun keyContext(): Triple<java.awt.KeyboardFocusManager, Component, Long> {
@@ -581,11 +612,21 @@ fun main(args: Array<String>) {
                             "wheel" -> input.wheel(px, py, oracle.wheelNotches(step))
                             "down" -> input.down(px, py)
                             "up" -> input.up(px, py)
-                            "click" -> when (oracle.clickButton(step)) {
-                                oracle.ClickButton.Primary -> { input.down(px, py); input.up(px, py) }
-                                oracle.ClickButton.Middle -> input.middleClick(px, py)
+                            // A click and a key hold the step's modifiers, and let them go also when they fail:
+                            // a modifier left down would change every fixture after this one.
+                            "click" -> oracle.stepMods(step).let { mods ->
+                                input.holdMods(mods)
+                                try {
+                                    when (oracle.clickButton(step)) {
+                                        oracle.ClickButton.Primary -> { input.down(px, py); input.up(px, py) }
+                                        oracle.ClickButton.Middle -> input.middleClick(px, py)
+                                    }
+                                } finally { input.releaseMods(mods) }
                             }
-                            "key" -> awtKey(step).let { (code, ch) -> input.key(code, ch) }
+                            "key" -> oracle.stepMods(step).let { mods ->
+                                input.holdMods(mods)
+                                try { awtKey(step).let { (code, ch) -> input.key(code, ch) } } finally { input.releaseMods(mods) }
+                            }
                             "key_down" -> awtKey(step).let { (code, ch) -> input.keyDown(code, ch) }
                             "key_repeat" -> awtKey(step).let { (code, ch) -> repeat(step["count"]!!.jsonPrimitive.int) { input.keyDown(code, ch) } }
                             "key_up" -> awtKey(step).let { (code, ch) -> input.keyUp(code, ch) }

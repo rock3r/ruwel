@@ -107,13 +107,37 @@ pub fn check_held_keys(steps: &[Value]) {
     assert!(down.is_empty(), "the scenario ends with {} still down; end each held key with key_up", down.join(", "));
 }
 
-/// The key a scenario step names.
+/// The key a scenario step names, with the step's modifiers. ⌘A arrives as `Key::Command`, as
+/// Rune's script and window give it.
 fn scenario_key(step: &Value) -> KeyEvent {
+    let mods = step_mods(step);
     let key = match step["name"].as_str().unwrap() {
         "Tab" => Key::Tab, "Space" => Key::Text(" ".into()), "Enter" => Key::Enter, "Left" => Key::Left, "Right" => Key::Right,
         "Up" => Key::Up, "Down" => Key::Down, "Home" => Key::Home, "End" => Key::End, "PageUp" => Key::PageUp, "PageDown" => Key::PageDown,
+        "A" if mods.cmd => Key::Command('a'),
+        "A" => Key::Text("a".into()),
         n => panic!("key {n}") };
-    KeyEvent { key, mods: Mods::default() }
+    KeyEvent { key, mods }
+}
+
+/// The modifier keys of a click or key step (#207): `"mods": ["shift", "ctrl", "meta", "alt"]`, with
+/// macOS's names, where the oracle runs ("meta" is ⌘). As the oracle's `stepMods` and
+/// `scenarios/to_rune_script.py`: only a click and a key take them, and an unknown name panics.
+pub fn step_mods(step: &Value) -> Mods {
+    let Some(names) = step.get("mods").and_then(Value::as_array) else { return Mods::default() };
+    let op = step["op"].as_str().unwrap_or("");
+    assert!(op == "click" || op == "key", "only a click or a key step takes \"mods\", not a {op} step");
+    let mut m = Mods::default();
+    for n in names {
+        match n.as_str().unwrap_or("") {
+            "shift" => m.shift = true,
+            "ctrl" => m.ctrl = true,
+            "meta" => { m.cmd = true; m.logo = cfg!(target_os = "macos"); }
+            "alt" => m.alt = true,
+            other => panic!("unknown modifier \"{other}\": use shift, ctrl, meta or alt"),
+        }
+    }
+    m
 }
 
 pub fn run<S: Spec>(sc: &Value) -> Vec<Value> {
@@ -129,11 +153,17 @@ pub fn run<S: Spec>(sc: &Value) -> Vec<Value> {
             "up" => { let (x, y) = point(&rt, step); rt.pointer_move(x, y); rt.pointer_up(x, y); }
             "click" => {
                 let (x, y) = point(&rt, step);
+                // The step's modifiers are held around the press, as the window reports them
+                // (Tx::mods reads them), and let go after it.
+                let mods = step_mods(step);
+                if mods != Mods::default() { rt.physical_input(rune::PhysicalInput::Modifiers(mods)); }
                 rt.pointer_move(x, y);
                 match click_button(step) {
                     rune::PointerButton::Primary => { rt.pointer_down(x, y); rt.pointer_up(x, y); }
                     b => { rt.button_down(x, y, b); rt.button_up(x, y, b); }
                 }
+                // The press is handled at the next frame, which must still see the modifiers.
+                if mods != Mods::default() { settle(&mut rt); rt.physical_input(rune::PhysicalInput::Modifiers(Mods::default())); }
             }
             // A tap, and the held-key steps (#116): down, `count` auto-repeats, up.
             // A tap goes down and comes up, as Compose's `pressKey` does; a control that activates
@@ -180,6 +210,18 @@ fn scenario_steps_name_the_slider_keys() {
     for (name, key) in [("Up", Key::Up), ("Down", Key::Down), ("Home", Key::Home), ("End", Key::End), ("PageUp", Key::PageUp), ("PageDown", Key::PageDown)] {
         assert_eq!(scenario_key(&json!({"op": "key", "name": name})).key, key, "{name}");
     }
+}
+
+/// A click or key step names its modifiers (#207), with macOS's names; other steps take none.
+#[test]
+fn scenario_steps_name_their_modifiers() {
+    assert_eq!(step_mods(&json!({"op": "click", "at": [1, 2]})), Mods::default());
+    let m = step_mods(&json!({"op": "click", "key": "k", "mods": ["shift", "meta"]}));
+    assert!(m.shift && m.cmd && !m.ctrl);
+    assert_eq!(scenario_key(&json!({"op": "key", "name": "A", "mods": ["meta"]})).key, Key::Command('a'));
+    assert_eq!(scenario_key(&json!({"op": "key", "name": "A", "mods": ["ctrl"]})).key, Key::Text("a".into()));
+    assert!(std::panic::catch_unwind(|| step_mods(&json!({"op": "click", "key": "k", "mods": ["cmd"]}))).is_err());
+    assert!(std::panic::catch_unwind(|| step_mods(&json!({"op": "move", "key": "k", "mods": ["shift"]}))).is_err());
 }
 
 /// A click step names its button (#201); without one it clicks with the primary button.

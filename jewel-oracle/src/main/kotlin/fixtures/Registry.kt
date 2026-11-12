@@ -21,6 +21,7 @@ val FIXTURES: List<Fixture> = listOf(
     RadiosFixture,
     ScrollContainersFixture,
     SlimButtonsFixture,
+    SelectableListsFixture,
     SlidersFixture,
     SplitLayoutsFixture,
     TabStripsFixture,

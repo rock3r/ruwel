@@ -74,7 +74,15 @@ fun SemanticsNodeInteractionsProvider.nodeWithKey(key: String, keys: List<Derive
 fun SemanticsNodeInteractionsProvider.focusedKey(keys: List<DerivedKey>): String? {
     if (keys.isEmpty()) return focusedTag()
     val derived = derivedKeyIds(keys)
-    return onAllNodes(isFocused()).fetchSemanticsNodes().firstNotNullOfOrNull { node ->
+    return onAllNodes(hasInputFocus()).fetchSemanticsNodes().firstNotNullOfOrNull { node ->
         generateSequence(node) { it.parent }.firstNotNullOfOrNull { it.keyIn(derived) }
     }
 }
+
+/**
+ * The node that has input focus: the semantics flag `focused` on a node that can take focus
+ * (`RequestFocus`, which `Modifier.focusable` adds). A node can set the flag without focus: Jewel's
+ * SelectableLazyColumn sets it on each list's anchor row (#207).
+ */
+fun hasInputFocus(): androidx.compose.ui.test.SemanticsMatcher =
+    isFocused() and androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.RequestFocus)

@@ -19,7 +19,8 @@ def wheel_deltas(st):
     return -WHEEL_NOTCH_PT * dx, -WHEEL_NOTCH_PT * dy
 
 KEYS = {"Tab": "Tab", "Enter": "Enter", "Space": " ", "Left": "Left", "Right": "Right",
-        "Up": "Up", "Down": "Down", "Home": "Home", "End": "End", "PageUp": "PageUp", "PageDown": "PageDown"}
+        "Up": "Up", "Down": "Down", "Home": "Home", "End": "End", "PageUp": "PageUp", "PageDown": "PageDown",
+        "A": "a"}
 
 def check_held_keys(steps):
     """Raises ValueError for a held-key step that does not fit: a key_down of a key already down, a
@@ -57,6 +58,24 @@ def click_button(st):
     return {"button": "middle"}
 
 
+# The modifier names of a step (the oracle's stepMods), as Rune's script flags. The oracle runs on
+# macOS: "meta" is ⌘, which Rune's script calls "cmd".
+RUNE_MOD = {"shift": "shift", "ctrl": "ctrl", "meta": "cmd", "alt": "alt"}
+
+
+def step_mods(st):
+    """The step's "mods" as Rune's names; none for a step without them. Only click and key take them."""
+    names = st.get("mods")
+    if names is None:
+        return []
+    if st["op"] not in ("click", "key"):
+        raise SystemExit(f"only a click or a key step takes \"mods\", not a {st['op']} step")
+    for n in names:
+        if n not in RUNE_MOD:
+            raise SystemExit(f"unknown modifier {n!r}: use shift, ctrl, meta or alt")
+    return [RUNE_MOD[n] for n in names]
+
+
 def convert(sc):
     check_held_keys(sc["steps"])
     ev = []
@@ -70,17 +89,26 @@ def convert(sc):
         op = st["op"]
         before = len(ev)
         click_button(st)
+        step_mods(st)
         if op == "move": ev.append({"t": t, "type": "move", **where})
         elif op == "down": ev += [{"t": t, "type": "move", **where}, {"t": t + 0.01, "type": "down", **where}]
         elif op == "up": ev += [{"t": t, "type": "move", **where}, {"t": t + 0.01, "type": "up", **where}]
         # A click takes "button": "middle" (the oracle's clickButton); Rune's script names it the same.
-        elif op == "click": ev.append({"t": t, "type": "tap", **where, **click_button(st)})
+        # A click holds its modifiers around the tap, as the window reports them: Rune reads them in
+        # the press handler (Tx::mods). They let go straight after, so nothing stays held.
+        elif op == "click":
+            mods = step_mods(st)
+            if mods: ev.append({"t": t, "hold": "+".join(mods)})
+            ev.append({"t": round(t + 0.01, 3) if mods else t, "type": "tap", **where, **click_button(st)})
+            if mods: ev.append({"t": round(t + 0.02, 3), "hold": ""})
         # A notched wheel: line steps, not a trackpad's precise deltas.
         elif op == "wheel":
             dx, dy = wheel_deltas(st)
             ev += [{"t": t, "type": "move", **where}, {"t": t + 0.01, "type": "wheel", **where, "dx": dx, "dy": dy, "precise": False}]
         # A tap goes down and comes up, as Compose's `pressKey` does.
-        elif op == "key": ev += [{"t": t, "type": "key", "name": KEYS[st["name"]]}, {"t": round(t + 0.01, 3), "type": "key-up", "name": KEYS[st["name"]]}]
+        elif op == "key":
+            flags = {m: True for m in step_mods(st)}
+            ev += [{"t": t, "type": "key", "name": KEYS[st["name"]], **flags}, {"t": round(t + 0.01, 3), "type": "key-up", "name": KEYS[st["name"]], **flags}]
         elif op == "key_down": ev.append({"t": t, "type": "key", "name": KEYS[st["name"]]})
         elif op == "key_repeat":
             ev += [{"t": round(t + 0.01 * j, 3), "type": "key", "name": KEYS[st["name"]], "repeat": True} for j in range(st["count"])]

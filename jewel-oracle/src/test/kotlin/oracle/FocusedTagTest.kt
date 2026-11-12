@@ -9,6 +9,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.focused
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
@@ -40,6 +42,29 @@ class FocusedTagTest {
 
     @Test
     fun aFocusedNodeWithATagReportsItsOwn() = assertEquals("inner", focusedTagOf(tagged = true))
+
+    /**
+     * A node can set the semantics flag `focused` without having input focus: Jewel's
+     * SelectableLazyColumn sets it on each list's anchor row (#207). The observation names the node
+     * that really has focus, even when such a node comes first in the tree.
+     */
+    @Test
+    fun aNodeFlaggedFocusedWithoutInputFocusIsNotTheFocus() {
+        var tag: String? = "unset"
+        runSkikoComposeUiTest {
+            val focus = FocusRequester()
+            setContent {
+                Box {
+                    Box(Modifier.testTag("flagged").size(10.dp).semantics { focused = true })
+                    Box(Modifier.testTag("real").size(10.dp).focusRequester(focus).focusable())
+                }
+            }
+            runOnIdle { focus.requestFocus() }
+            waitForIdle()
+            tag = focusedTag()
+        }
+        assertEquals("real", tag)
+    }
 
     @Test
     fun nothingFocusedReportsNoTag() {

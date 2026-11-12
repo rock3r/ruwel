@@ -261,6 +261,7 @@ docs/THEME.md                Ruwel's themes and tokens, and how they are compare
 docs/STATE.md                component state, the two priority rules and window activation
 docs/controls.md             buttons and selection controls: what each draws and how it activates
 docs/layout.md               layout containers, tabs and status components: dividers, group headers, info text, badges, progress bars, split layouts, scrollable containers, banners and tab strips so far
+docs/lists.md                lists, trees and tables: selectable lists so far
 docs/RUNE_PATCHES.md         the patches Ruwel applies to Rune, and why
 docs/icons.md                the icons user guide
 docs/ICONS_ARCHITECTURE.md   how icons are resolved, laid out, painted and cached

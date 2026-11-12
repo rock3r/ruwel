@@ -1,0 +1,22 @@
+{
+  "name": "keyboard",
+  "doc": "Tab focuses the multiple-selection list and makes its first row the anchor without selecting it, as Jewel does on screen, where the typed tab character sets the anchor before the list's focus effect runs (the headless oracle selects the row: see the allowed differences). Down then selects row 1, and moves on, skipping row 5, which can't be selected; Shift+Down adds a row. End selects the last row and scrolls to it, Home the first. Page Down selects the row a page of 7 rows away, and Shift+Page Down adds the rows up to the next page, leaving out its target. Cmd+A selects every row that can be selected. Tab then focuses the single-selection list, the same way, where Down moves, Page Down does nothing in single mode, and End selects its last row. Each runner records each list's selection, anchor and first visible row after every step.",
+  "steps": [
+    {"op": "key", "name": "Tab", "snap": "multi_focused"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down", "mods": ["shift"], "snap": "extended"},
+    {"op": "key", "name": "End", "snap": "at_end"},
+    {"op": "key", "name": "Home"},
+    {"op": "key", "name": "PageDown"},
+    {"op": "key", "name": "PageDown", "mods": ["shift"]},
+    {"op": "key", "name": "A", "mods": ["meta"], "snap": "all_selected"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "PageDown"},
+    {"op": "key", "name": "End", "snap": "single_at_end"}
+  ]
+}

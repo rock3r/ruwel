@@ -49,6 +49,7 @@ import org.jetbrains.jewel.intui.standalone.styling.tabStrip
 import org.jetbrains.jewel.intui.standalone.styling.tabStripMacOs
 import org.jetbrains.jewel.intui.standalone.styling.tabStripWindowsAndLinux
 import org.jetbrains.jewel.ui.theme.defaultTabStyle
+import org.jetbrains.jewel.ui.theme.simpleListItemStyle
 import org.jetbrains.jewel.ui.theme.editorTabStyle
 import org.jetbrains.jewel.intui.standalone.styling.macOsDark
 import org.jetbrains.jewel.intui.standalone.styling.macOsLight
@@ -164,6 +165,7 @@ private fun ReadRoots(variant: StylingVariant, onRead: (Map<String, Any?>) -> Un
             "inlineBanner" to JewelTheme.inlineBannerStyle,
             "horizontalProgressBar" to JewelTheme.horizontalProgressBarStyle,
             "groupHeader" to JewelTheme.groupHeaderStyle,
+            "simpleListItem" to JewelTheme.simpleListItemStyle,
             "badge" to JewelTheme.badgeStyle,
             // JewelTheme.scrollbarStyle follows the host and its system preferences, so the dump
             // takes each piece on its own, for both platforms.

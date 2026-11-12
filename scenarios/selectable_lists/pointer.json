@@ -1,0 +1,15 @@
+{
+  "name": "pointer",
+  "doc": "A press on row 2 of the multiple-selection list selects it and focuses the list. Shift-press on row 4 adds rows 2 to 4, Cmd-press on row 6 adds it, and Cmd-press on row 3 takes it off. Shift+Ctrl-press on row 1 does nothing, and so does a press on row 5, which can't be selected. A press on the single-selection list moves focus there, and leaves the other list's selection gray; a Shift-press in single mode selects only the row. Each runner records each list's selection, anchor and first visible row after every step.",
+  "steps": [
+    {"op": "click", "key": "multi_r2"},
+    {"op": "click", "key": "multi_r4", "mods": ["shift"]},
+    {"op": "click", "key": "multi_r6", "mods": ["meta"]},
+    {"op": "click", "key": "multi_r3", "mods": ["meta"], "snap": "toggled"},
+    {"op": "click", "key": "multi_r1", "mods": ["shift", "ctrl"]},
+    {"op": "click", "key": "multi_r5"},
+    {"op": "click", "key": "single_r3", "snap": "single_focused"},
+    {"op": "click", "key": "single_r1", "mods": ["shift"]},
+    {"op": "click", "key": "dark_multi_r2", "snap": "dark_selected"}
+  ]
+}

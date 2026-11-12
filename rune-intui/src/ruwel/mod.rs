@@ -17,6 +17,8 @@ pub mod memo;
 pub mod perf_warn;
 pub mod scrollable_container;
 pub mod segmented_control;
+pub mod list_selection;
+pub mod selectable_list;
 pub mod slider;
 pub mod split_layout;
 pub mod tab_strip;

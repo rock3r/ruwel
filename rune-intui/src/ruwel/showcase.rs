@@ -14,7 +14,7 @@ use rune::{App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, Tex
 
 pub mod icons;
 
-const SECTIONS: [&str; 18] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling"];
+const SECTIONS: [&str; 19] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -60,12 +60,16 @@ struct App {
     /// The Scrolling page's tab strips: the selected tab of each, and the tabs still open in the first.
     tab: [usize; 2],
     open_tabs: Vec<usize>,
+    /// The Lists page: a long list that selects many rows, and a short one that selects one.
+    files: super::selectable_list::SelectableList,
+    branches: super::selectable_list::SelectableList,
 }
 
 impl Default for App {
     fn default() -> Self {
         App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, clock_ms: 0.0,
-              name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect() }
+              name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
+              files: showcase_files(), branches: showcase_branches() }
     }
 }
 
@@ -188,6 +192,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
         14 => body.child(icons::keys_page(s.icons.as_ref(), t, scale)),
         15 => body.child(icons::animation_page(s.icons.as_ref(), &s.deferred, t, scale)),
         17 => scrolling_page(s, cx, t, scale, body),
+        18 => lists_page(s, t, body),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
             .child(group_header(t, "Disabled group header", false, None, None).w(320.0))
@@ -235,7 +240,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -380,6 +385,45 @@ fn scrolling_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> El 
         .child(tab_strips(s, cx, t, scale))
 }
 
+/// The Lists page's long list: 500 files, two of them section rows that can't be selected.
+fn showcase_files() -> super::selectable_list::SelectableList {
+    use super::selectable_list::{ListItem, SelectableList};
+    let items = (0..500).map(|i| match i {
+        0 => ListItem::new("sc_files_src", "src/").fixed(),
+        250 => ListItem::new("sc_files_tests", "tests/").fixed(),
+        _ => ListItem::new(format!("sc_file_{i}"), format!("file_{i:03}.rs")),
+    }).collect();
+    let mut list = SelectableList::new(items, super::list_selection::SelectionMode::Multiple);
+    list.selection = super::list_selection::ListSelection::of(&["sc_file_2", "sc_file_3", "sc_file_5"], Some(5));
+    list
+}
+
+/// The Lists page's short list, which selects one row.
+fn showcase_branches() -> super::selectable_list::SelectableList {
+    use super::selectable_list::{ListItem, SelectableList};
+    let items = ["main", "release/1.0", "feature/lists", "fix/scrolling", "docs"].iter().enumerate()
+        .map(|(i, b)| ListItem::new(format!("sc_branch_{i}"), *b)).collect();
+    let mut list = SelectableList::new(items, super::list_selection::SelectionMode::Single);
+    list.selection = super::list_selection::ListSelection::of(&["sc_branch_2"], Some(2));
+    list
+}
+
+/// Selectable lists: one that selects many rows, and one that selects one.
+fn lists_page(s: &App, t: &Theme, body: El) -> El {
+    use super::selectable_list::{ListAccess, selectable_lazy_column};
+    let files = ListAccess { get: |s: &App| &s.files, get_mut: |s: &mut App| &mut s.files };
+    let branches = ListAccess { get: |s: &App| &s.branches, get_mut: |s: &mut App| &mut s.branches };
+    let framed = |e: El| e.border(1.0, t.global_colors.borders.normal);
+    body
+        .child(row().gap(24.0).items_start()
+            .child(col().gap(8.0)
+                .child(framed(col().w(220.0).h(240.0).child(selectable_lazy_column(s, t, "sc_files", files))))
+                .child(caption(t, "500 rows; Shift and ⌘ (Ctrl) select many".into())))
+            .child(col().gap(8.0)
+                .child(framed(col().w(180.0).h(120.0).child(selectable_lazy_column(s, t, "sc_branches", branches))))
+                .child(caption(t, "Selects one row".into()))))
+}
+
 /// The labels and keys of the showcase's tabs: eight that close, and three editor tabs.
 const SHOWCASE_TABS: [(&str, &str, &str); 8] = [
     ("sc_tab_1", "sc_tab_1_x", "Overview"), ("sc_tab_2", "sc_tab_2_x", "Changes"), ("sc_tab_3", "sc_tab_3_x", "Files"),
@@ -448,6 +492,7 @@ const SCENES: &[Scene] = &[
     ("icon-keys", |s| s.section = 14), ("icon-keys-dark", |s| { s.section = 14; s.mode = Mode::Dark }),
     ("icon-animation", |s| s.section = 15), ("icon-animation-dark", |s| { s.section = 15; s.mode = Mode::Dark }),
     ("scrolling", |s| s.section = 17), ("scrolling-dark", |s| { s.section = 17; s.mode = Mode::Dark }),
+    ("lists", |s| s.section = 18), ("lists-dark", |s| { s.section = 18; s.mode = Mode::Dark }),
 ];
 
 /// The showcase's icons: its own bundle in front of the platform's, and a loader for its PPM file.

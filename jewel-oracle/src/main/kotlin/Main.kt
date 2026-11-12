@@ -82,7 +82,7 @@ fun runComposeTest(fixture: Fixture, block: ComposeUiTest.() -> Unit) =
  * control's tag sits on the box around the row that takes focus. Both oracles read focus here.
  */
 fun SemanticsNodeInteractionsProvider.focusedTag(): String? =
-    onAllNodes(isFocused()).fetchSemanticsNodes().firstNotNullOfOrNull { node ->
+    onAllNodes(oracle.hasInputFocus()).fetchSemanticsNodes().firstNotNullOfOrNull { node ->
         generateSequence(node) { it.parent }.firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.TestTag) }
     }
 
@@ -184,6 +184,7 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement
             "End" -> androidx.compose.ui.input.key.Key.MoveEnd
             "PageUp" -> androidx.compose.ui.input.key.Key.PageUp
             "PageDown" -> androidx.compose.ui.input.key.Key.PageDown
+            "A" -> androidx.compose.ui.input.key.Key.A
             else -> error("key $n")
         }
         for (el in steps) {
@@ -200,9 +201,23 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement
                         oracle.ClickButton.Primary -> androidx.compose.ui.test.MouseButton.Primary
                         oracle.ClickButton.Middle -> androidx.compose.ui.test.MouseButton.Tertiary
                     }
-                    onRoot().performMouseInput { moveTo(p); press(button); release(button) }
+                    // The step's modifier keys go down before the click and up after it, also when it fails.
+                    val held = modifierKeys(oracle.stepMods(step))
+                    if (held.isNotEmpty()) onRoot().performKeyInput { held.forEach { keyDown(it) } }
+                    try {
+                        onRoot().performMouseInput { moveTo(p); press(button); release(button) }
+                    } finally {
+                        if (held.isNotEmpty()) onRoot().performKeyInput { held.reversed().forEach { keyUp(it) } }
+                    }
                 }
-                "key" -> { val key = scenarioKey(step); onRoot().performKeyInput { pressKey(key) } }
+                "key" -> {
+                    val key = scenarioKey(step)
+                    val held = modifierKeys(oracle.stepMods(step))
+                    onRoot().performKeyInput {
+                        held.forEach { keyDown(it) }
+                        try { pressKey(key) } finally { held.reversed().forEach { keyUp(it) } }
+                    }
+                }
                 "key_down" -> {
                     val key = scenarioKey(step)
                     onRoot().performKeyInput { keyDown(key) }
@@ -253,4 +268,12 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement
         }
     }
     return obs
+}
+
+/** The keys that hold [m] down in Compose's test input: the left Shift, Control, Meta (⌘) and Alt. */
+private fun modifierKeys(m: oracle.StepMods): List<androidx.compose.ui.input.key.Key> = buildList {
+    if (m.shift) add(androidx.compose.ui.input.key.Key.ShiftLeft)
+    if (m.ctrl) add(androidx.compose.ui.input.key.Key.CtrlLeft)
+    if (m.meta) add(androidx.compose.ui.input.key.Key.MetaLeft)
+    if (m.alt) add(androidx.compose.ui.input.key.Key.AltLeft)
 }

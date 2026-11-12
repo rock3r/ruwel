@@ -40,6 +40,24 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### A selectable list's key actions can index past the end after its rows change
+
+- **Status:** open
+- **Found:** 2026-11-12, while working on #207 (selectable lists, PR #209)
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** `foundation/src/main/kotlin/org/jetbrains/jewel/foundation/lazy/SelectableLazyColumn.kt`, the `LaunchedEffect(container, state.selectedKeys)` (lines 288-311), and `SelectableColumnOnKeyEvent.kt` (lines 32, 106, 163, 173 and 194)
+- **Certainty:** read in source; not reproduced
+
+**What happens.** When the app removes rows from a `SelectableLazyColumn` and none of the selected rows is left, the list keeps its keyboard anchor (`lastActiveItemIndex`) where it was, which can be past the end of the shorter list. The next Shift+Up or Shift+Home reads `keys[index]` at that index (lines 106 and 32), and Page Up reads `keys[targetIndex]` (line 163), which throw `IndexOutOfBoundsException`. Shift+Page Up and Shift+Page Down call `keys.subList` with that index (lines 173 and 194), which throws too.
+
+**What should happen.** The anchor should move to a row that is still in the list, or be cleared, when the rows change, so that every key action starts from a valid index.
+
+**How we found it.** A review of Ruwel's port (PR #209) noted that its anchor could outlive a shorter list. Jewel's effect on the key-to-index map moves an anchor that isn't selected to the first selected row, but it does nothing when no selected row is left. The actions above then index with the old anchor; plain Up and Down use `getOrNull` and are safe.
+
+**Minimal repro.** Not run. A `SelectableLazyColumn` of 20 rows: select the last row (End), then remove every row after the fifth from the list's content and clear `state.selectedKeys`, so that `lastActiveItemIndex` stays 19. Press Shift+Up: `onExtendSelectionWithPreviousItem` reads `keys[18]` in a list of 5 keys.
+
+**Effect on Ruwel.** Ruwel applies Jewel's effect when the rows or the selection change, and also drops an anchor past the end of the list, so the next key starts from the first row (`reconcile_anchor` in `rune-intui/src/ruwel/list_selection.rs`; docs/lists.md).
+
 ### Focusing a selectable list with Tab sets its anchor but selects nothing
 
 - **Status:** open
