@@ -644,36 +644,6 @@
       "owner": "#59"
     },
     {
-      "id": "sliders-unfocused-drag-press-focused",
-      "check": "behaviour",
-      "target": {
-        "fixture": "sliders",
-        "scenario": "unfocused_drag",
-        "step": 1,
-        "field": "focused"
-      },
-      "allow": {
-        "rune": "dark_sl"
-      },
-      "reason": "Jewel's Slider focuses itself when a click or a drag ends (focusRequester.requestFocus in gestureEndAction), so it has no focus while the drag lasts. Rune focuses a control when it is pressed and has no way for a handler to move focus, so Ruwel's slider has focus from the press. The values and the finished change match on every step.",
-      "owner": "#141"
-    },
-    {
-      "id": "sliders-unfocused-drag-drag-focused",
-      "check": "behaviour",
-      "target": {
-        "fixture": "sliders",
-        "scenario": "unfocused_drag",
-        "step": 2,
-        "field": "focused"
-      },
-      "allow": {
-        "rune": "dark_sl"
-      },
-      "reason": "Jewel's Slider focuses itself when a click or a drag ends (focusRequester.requestFocus in gestureEndAction), so it has no focus while the drag lasts. Rune focuses a control when it is pressed and has no way for a handler to move focus, so Ruwel's slider has focus from the press. The values and the finished change match on every step.",
-      "owner": "#141"
-    },
-    {
       "id": "info-texts-wrapped-height",
       "check": "tree",
       "target": {

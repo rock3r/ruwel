@@ -5,6 +5,11 @@
 //! moves it with the pointer. On a slider with steps, the thumb then goes to the nearest step. Each
 //! click or drag calls `on_finished` once, at its end.
 //!
+//! As Compose's, the slider takes focus when a click or a drag ends (Jewel's `gestureEndAction`),
+//! not when the pointer goes down: while a drag lasts, focus stays where it was (#141). Rune
+//! focuses the focusable element around a pressed one, so the element that takes focus, keys and
+//! the accessibility node lies behind the track and the thumb, not around them.
+//!
 //! With focus, the keys act when they go down, and each repeat of a held key acts again: Right and
 //! Up add one step, Left and Down take one away, Home and End go to the ends. Page Down adds a page
 //! of steps and Page Up takes one away, as in Jewel. A slider without steps moves by 1 % of its
@@ -42,7 +47,10 @@ pub fn slider<S: HasIx>(s: &S, t: &Theme, key: &'static str, value: f32, range: 
     let filled = if enabled { c.track_filled } else { c.track_filled_disabled };
     // Accessibility tools see a slider, with its value and range, as Compose exposes Jewel's
     // `progressSemantics` and `setProgress`.
-    let mut root = el().key(key).role("slider").h(height).min_w(MIN_WIDTH).disabled(!enabled)
+    // The element that takes focus, keys and the accessibility node, filling the slider behind
+    // the track and the thumb (see the module docs).
+    let mut focus = el().key(key).role("slider").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).disabled(!enabled);
+    let mut root = el().w_full().h(height).min_w(MIN_WIDTH)
         .child(line(start, end, track_y, half, track));
     // Jewel's filled line ends half a thumb before the thumb's middle, and runs backwards past the
     // track's start below that.
@@ -74,20 +82,35 @@ pub fn slider<S: HasIx>(s: &S, t: &Theme, key: &'static str, value: f32, range: 
     let (lo, hi) = range;
     // Focus is recorded on a disabled slider too: disabling a focused slider moves focus off it,
     // and the slider must not show focus or a press when it is enabled again.
-    root = root.child(thumb).range_value(f64::from(value), f64::from(lo), f64::from(hi))
+    focus = focus.range_value(f64::from(value), f64::from(lo), f64::from(hi))
         .on_focus_change(move |s: &mut S, focused, tx| {
             tx.instant();
             let ix = s.ix_mut();
             if focused { ix.focused = Some(key) } else if ix.focused == Some(key) { ix.focused = None }
             if !focused && ix.pressed == Some(key) { ix.pressed = None }
         });
-    if !enabled { return root; }
+    if !enabled { return el().min_w(MIN_WIDTH).child(focus).child(root.child(thumb)); }
 
-    root.focusable(true).no_focus_ring()
+    let focus = focus.focusable(true).no_focus_ring()
+        .on_key(move |s: &mut S, k, tx| {
+            let Some(next) = key_value(&k.key, value, range, steps) else { return false };
+            tx.instant();
+            on_change(s, next);
+            true
+        })
+        .on_key_up(move |s: &mut S, k, tx| {
+            if key_value(&k.key, value, range, steps).is_none() { return false }
+            tx.instant();
+            on_finished(s);
+            true
+        });
+    // A press leaves focus where it was, as a press on a Compose slider does.
+    let pointer = root.child(thumb).preserve_focus_on_press(true)
         // The pointer: a click sets the value where it went down, when it comes up; a drag follows
-        // the pointer and shows the thumb pressed. Either ends on the nearest step, and finishes.
-        // `d.data` holds the drag's direction once it has passed the slop, and 0 before that: the
-        // thumb then stays the slop behind the pointer, as Compose's `draggable` leaves it.
+        // the pointer and shows the thumb pressed. Either ends on the nearest step, finishes, and
+        // focuses the slider. `d.data` holds the drag's direction once it has passed the slop, and
+        // 0 before that: the thumb then stays the slop behind the pointer, as Compose's
+        // `draggable` leaves it.
         .on_drag(move |s: &mut S, d, tx| {
             tx.instant();
             let width = d.w;
@@ -104,25 +127,18 @@ pub fn slider<S: HasIx>(s: &S, t: &Theme, key: &'static str, value: f32, range: 
                 }
                 rune::Phase::Up => {
                     if s.ix().pressed == Some(key) { s.ix_mut().pressed = None }
+                    // Jewel's `gestureEndAction` focuses the slider after a tap and when a drag
+                    // stops, a cancelled drag too, but not after a cancelled tap.
+                    if !d.cancelled() || d.data != 0.0 { tx.focus(key, false) }
                     if d.cancelled() { return }
                     let x = if d.data != 0.0 { d.x - MOUSE_SLOP * d.data } else { d.start_x };
                     on_change(s, snapped(x, width, thumb_w, range, steps));
                     on_finished(s);
                 }
             }
-        })
-        .on_key(move |s: &mut S, k, tx| {
-            let Some(next) = key_value(&k.key, value, range, steps) else { return false };
-            tx.instant();
-            on_change(s, next);
-            true
-        })
-        .on_key_up(move |s: &mut S, k, tx| {
-            if key_value(&k.key, value, range, steps).is_none() { return false }
-            tx.instant();
-            on_finished(s);
-            true
-        })
+        });
+    // The focus element first, so that the track and the thumb lie over it.
+    el().min_w(MIN_WIDTH).child(focus).child(pointer)
 }
 
 /// A line from `x0` to `x1` at `y`, `half` of its stroke on each side, with round caps, as
@@ -233,6 +249,32 @@ mod tests {
         assert_eq!(snapped(14.0 + 172.0 * 0.6, 200.0, 14.0, (0.0, 1.0), 3), 0.5);
         assert_eq!(snapped(14.0 + 172.0 * 0.66, 200.0, 14.0, (0.0, 1.0), 3), 0.75);
         assert_eq!(snapped(400.0, 200.0, 14.0, (0.0, 1.0), 3), 1.0, "past the end");
+    }
+
+    /// As Compose's slider, a press leaves focus where it was, and the end of the drag or the click
+    /// focuses the slider (#141).
+    #[test]
+    fn the_slider_takes_focus_when_the_gesture_ends() {
+        let mut rt = runtime();
+        // The second slider has focus; the drag is on the first, 24 points tall at y 12.
+        tap(&mut rt, Key::Tab);
+        tap(&mut rt, Key::Tab);
+        assert_eq!(rt.state.ix.focused, Some("steps"));
+        let y = 12.0 + 8.0;
+        step(&mut rt, |rt| { rt.pointer_move(x_of(0.5), y); rt.pointer_down(x_of(0.5), y); });
+        assert_eq!(rt.state.ix.focused, Some("steps"), "the press leaves focus where it was");
+        step(&mut rt, |rt| rt.pointer_move(x_of(0.7), y));
+        assert_eq!((rt.state.ix.focused, rt.state.ix.pressed), (Some("steps"), Some("sl")), "nor does the drag move it");
+        step(&mut rt, |rt| rt.pointer_up(x_of(0.7), y));
+        for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        assert_eq!(rt.state.ix.focused, Some("sl"), "the end of the drag focuses the slider");
+        // A click on the other slider focuses it when the pointer comes up.
+        let y2 = y + rt.elements().into_iter().find(|e| e.key.as_deref() == Some("steps")).expect("steps").rect[1] - 12.0;
+        step(&mut rt, |rt| { rt.pointer_move(x_of(0.25), y2); rt.pointer_down(x_of(0.25), y2); });
+        assert_eq!(rt.state.ix.focused, Some("sl"));
+        step(&mut rt, |rt| rt.pointer_up(x_of(0.25), y2));
+        for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        assert_eq!((rt.state.ix.focused, rt.state.steps), (Some("steps"), 0.25));
     }
 
     /// The keys act on the way down, and so does each repeat; the change finishes once, when the

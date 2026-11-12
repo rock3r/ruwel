@@ -636,21 +636,20 @@ runs once when the key comes up. Space and Enter do nothing. A slider that is di
 is held takes no more of that key, and it shows no press or focus when it is enabled again. A
 disabled slider takes no input, and Tab skips it.
 
+As in Jewel, a slider takes focus when a click or a drag on it ends, not when the pointer goes down.
+While a drag lasts, focus stays where it was, so the thumb shows focus only after the drag. Rune
+focuses the focusable element around a pressed one, so the element that takes focus lies behind the
+track and the thumb, and the slider asks for focus with `Tx::focus` when the gesture ends.
+
 ![The light block's continuous slider with focus, after Right moved it four steps](img/sliders-focused.png)
-
-### Where Ruwel differs from Jewel
-
-Jewel focuses a slider when a click or a drag ends. Rune focuses a control when it is pressed and
-cannot move focus from a handler, so Ruwel's slider takes focus at the start of a click or a drag.
-The thumb shows focus during the drag in Ruwel, and only after it in Jewel. Issue #141 tracks
-this, and the `unfocused_drag` scenario records the difference.
 
 ### How sliders are tested
 
 The `sliders` parity fixture shows the sliders in the first image, in a light block and a dark
 block. The parity run compares their trees, their pixels and their behaviour with Jewel's. Its
 four scenarios are `keyboard`, `held_keys`, `pointer` and `unfocused_drag`. In `pointer`, two drags on the slider
-with steps end close to the middle between two steps, one on each side. After every step, the
+with steps end close to the middle between two steps, one on each side. In `unfocused_drag`, a drag
+on a slider without focus compares the focus at the press, during the drag and after it. After every step, the
 parity run compares each slider's value, in thousandths, and the number of finished changes with
 Jewel's.
 
