@@ -40,6 +40,24 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### Focusing a selectable list with Tab sets its anchor but selects nothing
+
+- **Status:** open
+- **Found:** 2026-11-12, while working on #207 (selectable lists, PR #209)
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** `foundation/src/main/kotlin/org/jetbrains/jewel/foundation/lazy/SelectableLazyColumn.kt`: the `onPreviewKeyEvent` handler (around line 437 in 0.42.0, line 434 in the current tree) and `LaunchedEffect(isFocused)` (lines 314-321)
+- **Certainty:** measured on screen with synthetic AWT key events; believed, not checked, for a real keyboard
+
+**What happens.** When Tab moves focus into a `SelectableLazyColumn` that has nothing selected, the list sets its keyboard anchor to the first selectable row but selects no row. The first row has no selection background.
+
+**What should happen.** The list should select its first row, as `LaunchedEffect(isFocused)` intends when focus arrives and nothing is selected. That is also what the headless Compose test shows.
+
+**How we found it.** The on-screen parity golden `selectable_lists/multi_focused` showed no selection after a Tab, while the headless oracle and Ruwel showed Row 0 selected. A diagnostic run logged the order of events. An AWT Tab is three events: KEY_PRESSED, KEY_TYPED `'\t'` and KEY_RELEASED. The KEY_PRESSED moves focus to the list. The KEY_TYPED then reaches the focused list, and Compose reports it with key `Unknown`. The handler returns early only for `event.key == Key.Tab`, so this event passes. It runs `if (state.lastActiveItemIndex == null) state.lastActiveItemIndex = firstSelectable`. When `LaunchedEffect(isFocused)` runs, `lastActiveItemIndex` is no longer null, so it skips `onSelectFirstItem`. Compose's test input (`performKeyInput`) sends no KEY_TYPED event, so the headless test selects the row.
+
+**Minimal repro.** A `SelectableLazyColumn` with a few rows and a focusable element before it, in a real window. Send the AWT events of a Tab (KEY_PRESSED, KEY_TYPED `'\t'`, KEY_RELEASED) to move focus into the list, then read `state.selectedKeys` (empty) and `state.lastActiveItemIndex` (0). The on-screen run is `ORACLE_ONLY=selectable_lists ./capture_goldens.sh` on PR #209. A real keyboard on macOS also produces the KEY_TYPED event through the same path, so we believe users see the same result, but we did not test it with real key presses.
+
+**Effect on Ruwel.** Ruwel follows Jewel as users see it: when Tab brings focus to a list, Ruwel sets the anchor to the first selectable row and selects nothing; when focus arrives another way, Ruwel selects the first row. The headless oracle sends no KEY_TYPED event, so the first step of the `keyboard` scenario is a recorded behaviour difference against it (owner #9).
+
 ### A split layout without pane minimums cannot be dragged
 
 - **Status:** open
