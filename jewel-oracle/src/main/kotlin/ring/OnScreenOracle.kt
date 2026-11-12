@@ -276,13 +276,30 @@ internal class WindowFocusDriver(
     }
 }
 
-private fun controls(tree: JsonObject, into: MutableMap<String, Control> = mutableMapOf()): Map<String, Control> {
+internal fun controls(tree: JsonObject, into: MutableMap<String, Control> = mutableMapOf(), popup: Boolean = false): Map<String, Control> {
     tree["key"]?.jsonPrimitive?.contentOrNull?.let { k ->
         val b = tree["bounds"]!!.jsonArray.map { it.jsonPrimitive.float }
-        into[k] = Control(b[0], b[1], b[2], b[3], tree["disabled"]?.jsonPrimitive?.boolean == true)
+        into[k] = Control(b[0], b[1], b[2], b[3], tree["disabled"]?.jsonPrimitive?.boolean == true, popup)
     }
-    tree["children"]?.jsonArray?.forEach { controls(it.jsonObject, into) }
+    tree["children"]?.jsonArray?.forEach { controls(it.jsonObject, into, popup) }
     return into
+}
+
+/**
+ * The popups after one step, from the headless run's `steps_<scenario>.popups.json` (#206): the
+ * controls inside the open popups, each popup's box, and the focus the window's content keeps.
+ */
+internal class OpenPopups(val controls: Map<String, Control>, val boxes: List<Control>, val windowFocus: String?)
+
+internal fun openPopups(step: JsonObject, specs: List<oracle.PopupSpec>): OpenPopups {
+    val nodes = step["open"]!!.jsonArray.map { it.jsonObject }
+    val into = mutableMapOf<String, Control>()
+    nodes.forEach { controls(it, into, popup = true) }
+    return OpenPopups(into, nodes.map { n ->
+        val key = n["key"]!!.jsonPrimitive.content
+        val spec = specs.firstOrNull { it.key == key } ?: error("popup $key is open, but the fixture does not declare it")
+        n["bounds"]!!.jsonArray.map { it.jsonPrimitive.float }.let { b -> Control(b[0], b[1], b[2], b[3], false, popup = true, takesPointer = spec.focusable) }
+    }, step["window_focused"]?.jsonPrimitive?.contentOrNull)
 }
 
 /**
@@ -483,7 +500,14 @@ internal fun selectFixtures(only: String?, all: List<Fixture> = FIXTURES): List<
  * One window: a scenario (or a forced-state scene as a one-step scenario) of one fixture. [focus]
  * holds, for each step, whether the expected focus is known and which key it is (null: none).
  */
-private class Run(val fixture: Fixture, val controls: Map<String, Control>, val scenario: JsonObject, val focus: List<Pair<Boolean, String?>>)
+private class Run(val fixture: Fixture, val controls: Map<String, Control>, val scenario: JsonObject, val focus: List<Pair<Boolean, String?>>,
+    val popups: List<OpenPopups> = emptyList()) {
+    /** The controls after step [i] (-1: before the first): those of `normal`, and those of the popups open then. */
+    fun controlsAfter(i: Int): Map<String, Control> = controls + (popups.getOrNull(i)?.controls ?: emptyMap())
+    fun coversAfter(i: Int): List<Control> = popups.getOrNull(i)?.boxes.orEmpty()
+    /** The focus the window's content keeps after step [i] while a popup is open, or null. */
+    fun windowFocusAfter(i: Int): String? = popups.getOrNull(i)?.takeIf { it.boxes.isNotEmpty() }?.windowFocus
+}
 
 fun main(args: Array<String>) {
     // An unexpected exception, or a window that never finishes, ends the run with "bad golden"
@@ -515,7 +539,11 @@ fun main(args: Array<String>) {
                 // The headless run's focus after each step: both runs are Jewel, so they must agree.
                 val f = File(jewelOut, "${fixture.name}/steps_${sc["name"]!!.jsonPrimitive.content}.json").also { observations += it }
                 val focus = Json.parseToJsonElement(f.readText()).jsonArray.map { true to it.jsonObject["focused"]?.jsonPrimitive?.contentOrNull }
-                Run(fixture, controls, sc, focus)
+                // The popups open after each step, which normal.tree.json does not hold (#206).
+                val popups = if (fixture.popups.isEmpty()) emptyList() else
+                    File(jewelOut, "${fixture.name}/steps_${sc["name"]!!.jsonPrimitive.content}.popups.json").also { observations += it }
+                        .let { p -> Json.parseToJsonElement(p.readText()).jsonArray.map { openPopups(it.jsonObject, fixture.popups) } }
+                Run(fixture, controls, sc, focus, popups)
             } +
             // Goldens for the forced-state scenes, each from a fresh window driven the same way.
             // A scene with no key parks the pointer at (2, 2), outside every control. A Jewel press
@@ -606,7 +634,7 @@ fun main(args: Array<String>) {
                     val timing = ClickTiming({ System.nanoTime() / 1_000_000 }, { delay(it) })
                     for ((i, el) in steps.withIndex()) {
                         val step = el.jsonObject
-                        val (px, py) = step["key"]?.jsonPrimitive?.content?.let { run.controls.getValue(it).centre }
+                        val (px, py) = step["key"]?.jsonPrimitive?.content?.let { run.controlsAfter(i - 1).getValue(it).centre }
                             ?: step["at"]?.jsonArray?.let { it[0].jsonPrimitive.int to it[1].jsonPrimitive.int } ?: (input.x to input.y)
                         val scrollsBefore = (run.fixture as? oracle.ScrollProbe)?.scrollPositions().orEmpty()
                         when (step["op"]!!.jsonPrimitive.content) {
@@ -683,7 +711,7 @@ fun main(args: Array<String>) {
                                 run.fixture.states?.snapshot()?.takeIf { it.isNotEmpty() }?.let { actual ->
                                     val (focusKnown, focus) = run.focus.getOrElse(i) { false to null }
                                     val expected = expectedState(step["op"]!!.jsonPrimitive.content, input.pointer, input.held || input.keyHeld,
-                                        run.controls, actual.keys, focusKnown, focus)
+                                        run.controlsAfter(i), actual.keys, focusKnown, focus, run.coversAfter(i), run.windowFocusAfter(i))
                                     val wrong = stateMismatches(expected, actual)
                                     if (wrong.isNotEmpty()) {
                                         System.err.println("bad golden $snap: Jewel is not in the state the step intends: ${wrong.joinToString("; ")}")

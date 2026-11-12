@@ -87,6 +87,7 @@ registry! {
     sliders,
     split_layouts,
     title_bar,
+    popups,
 }
 
 pub fn find(name: &str) -> Option<&'static Fixture> { ALL.iter().find(|f| f.name == name) }

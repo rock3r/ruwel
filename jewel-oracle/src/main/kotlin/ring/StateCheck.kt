@@ -5,8 +5,13 @@ package ring
 
 import fixtures.ControlState
 
-/** A control from the headless semantics tree: bounds in dp, and whether it is disabled. */
-class Control(val x: Float, val y: Float, val w: Float, val h: Float, val disabled: Boolean) {
+/**
+ * A control from the headless semantics tree: bounds in dp, and whether it is disabled. [popup] is
+ * true for a control inside an in-window popup, or the popup itself (#206). [takesPointer] is true
+ * for the box of an open focusable popup, which takes the pointer from the whole window.
+ */
+class Control(val x: Float, val y: Float, val w: Float, val h: Float, val disabled: Boolean, val popup: Boolean = false,
+    val takesPointer: Boolean = false) {
     val centre get() = (x + w / 2).toInt() to (y + h / 2).toInt()
     fun contains(p: Pair<Int, Int>) = p.first >= x && p.first < x + w && p.second >= y && p.second < y + h
 }
@@ -15,7 +20,10 @@ class Control(val x: Float, val y: Float, val w: Float, val h: Float, val disabl
  * The state a step intends. A null [pressed] is not checked; [focus] is checked only when
  * [focusKnown] is true, and then a null [focus] means no tracked control has focus.
  */
-class Expected(val hovered: Set<String>, val pressed: Set<String>?, val focusKnown: Boolean, val focus: String?)
+class Expected(val hovered: Set<String>, val pressed: Set<String>?, val focusKnown: Boolean, val focus: String?, val windowFocus: String? = null) {
+    /** The tracked controls that show focus: the one with the keys, and the one the window keeps. */
+    val focused: Set<String> get() = setOfNotNull(focus, windowFocus)
+}
 
 /**
  * What a step intends, from its op, the pointer position after it (null before the first pointer
@@ -29,6 +37,13 @@ class Expected(val hovered: Set<String>, val pressed: Set<String>?, val focusKno
  *   `key_down` is held ([held] is true), it is not checked: whether Jewel shows a press then (for
  *   example a checkbox while Space is down) is behaviour, not intent.
  * - Focus: [focus] from the headless run of the same step, or a rule for forced-state scenes.
+ *   While a popup is open, the window's content keeps its own focus as well: [windowFocus], from
+ *   the headless run too (#206). Both must show focus, and no other control.
+ *
+ * [covers] are the boxes of the popups open after the step (#206). A popup draws over the window's
+ * controls, so with the pointer on one, only the popup's controls are under it. A focusable popup
+ * ([Control.takesPointer]) takes the pointer outside it too, as Compose's popup layer does: while
+ * one is open, no control of the window's content is hovered or pressed, wherever the pointer is.
  */
 fun expectedState(
     op: String,
@@ -38,15 +53,18 @@ fun expectedState(
     tracked: Set<String>,
     focusKnown: Boolean,
     focus: String?,
+    covers: List<Control> = emptyList(),
+    windowFocus: String? = null,
 ): Expected {
+    val onPopup = pointer != null && covers.any { it.takesPointer || it.contains(pointer) }
     val under = if (pointer == null) emptySet() else
-        tracked.filter { k -> controls[k]?.let { !it.disabled && it.contains(pointer) } == true }.toSet()
+        tracked.filter { k -> controls[k]?.let { !it.disabled && it.contains(pointer) && (it.popup || !onPopup) } == true }.toSet()
     val pressed = when (op) {
         "down" -> under
         "up", "click", "double_click" -> emptySet()
         else -> if (held) null else emptySet()
     }
-    return Expected(under, pressed, focusKnown, focus?.takeIf { it in tracked })
+    return Expected(under, pressed, focusKnown, focus?.takeIf { it in tracked }, windowFocus?.takeIf { it in tracked })
 }
 
 /**
@@ -67,7 +85,7 @@ fun stateMismatches(expected: Expected, actual: Map<String, ControlState>): List
     for ((key, s) in actual.toSortedMap()) {
         if (s.hovered != (key in expected.hovered)) out += "$key ${want(key in expected.hovered)} hovered, Jewel has $s"
         expected.pressed?.let { p -> if (s.pressed != (key in p)) out += "$key ${want(key in p)} pressed, Jewel has $s" }
-        if (expected.focusKnown && s.focused != (key == expected.focus)) out += "$key ${want(key == expected.focus)} focused, Jewel has $s"
+        if (expected.focusKnown && s.focused != (key in expected.focused)) out += "$key ${want(key in expected.focused)} focused, Jewel has $s"
     }
     return out
 }

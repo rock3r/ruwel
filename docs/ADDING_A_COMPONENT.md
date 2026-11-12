@@ -285,6 +285,67 @@ controls, `hovered`: the enabled control under the pointer that Jewel shows hove
 Both runners check the layout: a directory in `scenarios/` with no fixture of that name, or a
 scenario file directly in `scenarios/`, is an error.
 
+### Popups
+
+A fixture can open an in-window popup, such as Jewel's `PopupContainer` (issue #206). Jewel draws
+its popups inside the window by default. In a Compose test, each open popup is a separate
+semantics root. The harness compares the nodes of a popup like the other nodes. The `popups`
+fixture is the example: a button opens a small popup with one button inside.
+
+**Jewel side.** Declare each popup in `popups`:
+
+```kotlin
+override val popups = listOf(oracle.PopupSpec("popup", anchor = "popup_open", shadow = PopupContainerMetrics.defaults().shadowSize.value))
+```
+
+- `key` names the popup in both trees. `anchor` is the key of the control that the popup is
+  anchored to.
+- `shadow` is the size of the popup's shadow in dp. Jewel draws the shadow outside the popup's box.
+- `marker` is the test tag of a node inside the popup. It is needed only when a fixture declares
+  more than one popup, to tell them apart.
+
+The oracle then dumps every root. Each open popup becomes the last child of the main root: a node
+with the popup's key, no role, and the popup's box in the window as its bounds. Its `popup` field
+holds the anchor and the shadow. The popup's own nodes are its children, with their bounds in the
+window. A popup that opens without a declaration fails the run. A fixture without popups has the
+same tree as before.
+
+Inside a popup, everything works as in the main content. A step can name a key inside the popup.
+A derived key can have a tagged node inside the popup as its parent, or the popup's key itself.
+Declare such a key `lazy` when the popup is closed in some frames. The reported focus also looks
+inside popups. A focused node inside a popup comes first, because the popup takes the keys while
+it is open, but the control that opened it keeps its focus.
+
+**The content must fill the window.** Steps send their input through the main root, and Compose
+refuses a press outside the main root's bounds. A popup can reach past content that does not fill
+the window, and a step could then not reach it. So the oracle checks this for every fixture that
+declares popups, in every scene and scenario, and fails the run with a message that names the
+fixture and the size it found. Give the content `Modifier.fillMaxSize()`.
+
+**Rune side.** Draw the popup in the same window, inside an element at the window root that has
+the popup's key and no role. Rune's tree then has the same shape as the oracle's tree.
+
+**Scenarios.** A popup is closed in `normal`, so open it in a scenario step and snap it.
+**Forced-state scenes cannot show a popup.** A forced-state scene is judged at `normal.tree.json`,
+which has no popup, so its popup would not be checked. The oracle fails the run when a
+forced-state scene shows an open popup. Supporting it would need both runners to write a tree for
+every forced-state scene. The oracle writes the open popups after each step to
+`steps_<scenario>.popups.json`, with the focus that the window's content keeps. The on-screen
+oracle reads it to aim at a popup's controls and to check their state. A focusable popup, as
+Jewel's `PopupContainer` is by default, takes the pointer from the whole window: while it is open,
+only the popup's controls can be hovered. It also takes the keys, but the window's content keeps
+its own focus, so the control that opened the popup still shows focus. The check wants both
+focuses, and no other.
+
+**Comparison.** In each snap that shows a popup on either side, the tree check compares every node
+of the popup, field by field. A popup node that only one side shows fails, in the tree check and
+as `presence` in the pixel check. The pixel check judges the popup over its box grown by the
+reach of its shadow: `shadow` above and at the sides, and one and a half times `shadow` below.
+Jewel offsets the shadow down by half its size (`PopupShadowAndBorder.kt`). The usual
+`chrome_and_text` rule applies. The popup's chrome leaves out its own keyed nodes, and also every
+other keyed control under the grown box, with the usual margin, such as the button that opened
+the popup. Each of those is judged on its own.
+
 ## 4. Run it
 
 ```sh

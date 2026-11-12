@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.Interaction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.flow.Flow
 
@@ -45,16 +46,22 @@ class ControlStates {
      * composition (each oracle window) gets a fresh source, which replaces the record of the last one.
      */
     @Composable
-    fun source(key: String): MutableInteractionSource = remember { track(key) }
+    fun source(key: String): MutableInteractionSource {
+        val source = remember { track(key) }
+        // A control can leave the window while the window stays, such as an item of a popup that
+        // closed (#206): its last state no longer counts.
+        DisposableEffect(source) { onDispose { states.remove(key, source.state) } }
+        return source
+    }
 
-    fun track(key: String): MutableInteractionSource {
+    fun track(key: String): Tracked {
         val state = ControlState()
         states[key] = state
         return Tracked(MutableInteractionSource(), state)
     }
 }
 
-private class Tracked(private val inner: MutableInteractionSource, private val state: ControlState) : MutableInteractionSource {
+class Tracked internal constructor(private val inner: MutableInteractionSource, internal val state: ControlState) : MutableInteractionSource {
     override val interactions: Flow<Interaction> get() = inner.interactions
 
     override suspend fun emit(interaction: Interaction) {

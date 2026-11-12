@@ -71,6 +71,68 @@ class StateCheckTest {
         assertEquals(emptySet(), disabled.pressed)
     }
 
+    /**
+     * An open popup (#206) draws over the window's controls: with the pointer on it, only the popup's
+     * controls are under the pointer, and outside it the window's controls are as before.
+     */
+    @Test
+    fun anOpenPopupCoversTheControlsUnderIt() {
+        val popupBox = Control(16f, 30f, 80f, 40f, disabled = false, popup = true)
+        val withPopup = controls + ("item" to Control(24f, 38f, 60f, 24f, disabled = false, popup = true))
+        val keys = tracked + "item"
+        // The item overlaps ok's lower half; the pointer is on both.
+        val onBoth = 40 to 39
+        assertTrue(withPopup.getValue("ok").contains(onBoth) && withPopup.getValue("item").contains(onBoth))
+        assertEquals(setOf("item"), expectedState("move", onBoth, false, withPopup, keys, false, null, listOf(popupBox)).hovered)
+        // Without the popup's box, both would count, which no real pointer shows.
+        assertEquals(setOf("ok", "item"), expectedState("move", onBoth, false, withPopup, keys, false, null).hovered)
+        // Outside the popup, the window's controls count.
+        assertEquals(setOf("cancel"), expectedState("move", controls.getValue("cancel").centre, false, withPopup, keys, false, null, listOf(popupBox)).hovered)
+    }
+
+    /**
+     * A focusable popup takes the pointer from the whole window, as Compose's popup layer does: after
+     * a click opens it below the button, the pointer is still on the button, but Jewel shows the
+     * button not hovered (the on-screen gate of #222). Its own controls still count under the pointer.
+     */
+    /**
+     * While a popup's item has the keys, the window's content keeps its own focus: Jewel shows both
+     * the item and the opener focused (#206). The check wants exactly those two, so a wrong focus in
+     * the window fails, and so does a missing one.
+     */
+    @Test
+    fun theWindowsFocusIsCheckedBesideThePopupsFocus() {
+        val withPopup = controls + ("item" to Control(24f, 54f, 72f, 28f, disabled = false, popup = true))
+        val keys = tracked + "item"
+        fun focused() = ControlState().apply { record(androidx.compose.foundation.interaction.FocusInteraction.Focus()) }
+        val both = idle() + ("item" to focused()) + ("ok" to focused())
+        val expected = expectedState("click", null, false, withPopup, keys, true, "item", windowFocus = "ok")
+        assertEquals(emptyList(), stateMismatches(expected, both))
+        // Without the window's focus, the opener's real focus would fail the golden.
+        assertTrue(stateMismatches(expectedState("click", null, false, withPopup, keys, true, "item"), both).single().startsWith("ok should not be focused"))
+        // The window keeping focus on the wrong control fails.
+        val wrong = idle() + ("item" to focused()) + ("cancel" to focused())
+        assertEquals(setOf("cancel should not be focused", "ok should be focused"), stateMismatches(expected, wrong).map { it.substringBefore(", Jewel") }.toSet())
+        // So does the window losing its focus.
+        assertTrue(stateMismatches(expected, idle() + ("item" to focused())).single().startsWith("ok should be focused"))
+    }
+
+    @Test
+    fun anOpenFocusablePopupTakesHoverFromTheWindow() {
+        val focusable = Control(16f, 46f, 88f, 44f, disabled = false, popup = true, takesPointer = true)
+        val withPopup = controls + ("item" to Control(24f, 54f, 72f, 28f, disabled = false, popup = true))
+        val keys = tracked + "item"
+        val onOk = controls.getValue("ok").centre
+        val opened = expectedState("click", onOk, false, withPopup, keys, false, null, listOf(focusable))
+        assertEquals(emptySet(), opened.hovered)
+        assertTrue(stateMismatches(opened, idle() + ("ok" to state(hovered = true))).single().startsWith("ok should not be hovered"))
+        assertEquals(emptyList(), stateMismatches(opened, idle() + ("item" to state())))
+        assertEquals(setOf("item"), expectedState("move", withPopup.getValue("item").centre, false, withPopup, keys, false, null, listOf(focusable)).hovered)
+        // A popup that is not focusable leaves the window's hover alone outside it.
+        val plain = Control(16f, 46f, 88f, 44f, disabled = false, popup = true)
+        assertEquals(setOf("ok"), expectedState("click", onOk, false, withPopup, keys, true, "ok", listOf(plain)).hovered)
+    }
+
     @Test
     fun aHeldButtonLeavesThePressUnchecked() {
         val drag = expectedState("move", 2 to 2, true, controls, tracked, false, null)

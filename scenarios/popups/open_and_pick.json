@@ -1,0 +1,9 @@
+{
+  "name": "open_and_pick",
+  "doc": "In-window popups in the harness (#206): a click opens the popup, a click on its item reaches the item by its key, and a click on the button outside the popup closes it.",
+  "steps": [
+    {"op": "click", "key": "popup_open", "snap": "real_popup_open"},
+    {"op": "click", "key": "popup_item", "snap": "real_popup_item_clicked"},
+    {"op": "click", "key": "popup_open", "snap": "real_popup_closed"}
+  ]
+}

@@ -40,6 +40,13 @@ interface Fixture {
     val derivedKeys: List<oracle.DerivedKey> get() = emptyList()
 
     /**
+     * The in-window popups the fixture opens (#206). In a Compose test each open popup is a
+     * semantics root of its own. The oracles dump, aim at and observe the nodes of the popups
+     * declared here; a popup that opens without a declaration fails the run.
+     */
+    val popups: List<oracle.PopupSpec> get() = emptyList()
+
+    /**
      * Whether [node] has the semantics flag `focused` and `RequestFocus` without having the input
      * focus, so the focus the oracle reports skips it. Only a fixture whose controls set the flag
      * themselves overrides this; see TreesFixture.

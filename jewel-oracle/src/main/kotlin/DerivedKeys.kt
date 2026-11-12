@@ -10,7 +10,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.onRoot
 
 /**
  * The key [key] for the one node under the node tagged [parent] whose role is [role] (lowercase,
@@ -25,25 +24,35 @@ private fun SemanticsNode.accessibleName(): String? =
     config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
         ?: config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ")
 
-private fun SemanticsNode.descendants(): Sequence<SemanticsNode> =
+internal fun SemanticsNode.descendants(): Sequence<SemanticsNode> =
     children.asSequence().flatMap { sequenceOf(it) + it.descendants() }
 
-private fun SemanticsNode.selfAndDescendants(): Sequence<SemanticsNode> = sequenceOf(this) + descendants()
+internal fun SemanticsNode.selfAndDescendants(): Sequence<SemanticsNode> = sequenceOf(this) + descendants()
 
 /**
  * The node id each of [keys] names in the merged semantics tree under [root]. Fails when a parent
  * tag is missing or used twice, when a key matches no node (unless it is [DerivedKey.lazy]) or more
  * than one, when a key is declared twice, or when a derived key is also a test tag.
  */
-fun resolveDerivedKeys(root: SemanticsNode, keys: List<DerivedKey>): Map<Int, String> {
+fun resolveDerivedKeys(root: SemanticsNode, keys: List<DerivedKey>): Map<Int, String> = resolveDerivedKeys(listOf(root), keys)
+
+/**
+ * [resolveDerivedKeys] over several roots: the main root and the boxes of the open popups (#206).
+ * [popups] maps each open popup's key to its box, so a derived key can name the popup itself as its
+ * parent, as it names a tagged node. [closed] holds the keys of the declared popups that are closed:
+ * a lazy key under one of them resolves to nothing, as a lazy row that is not composed does.
+ */
+fun resolveDerivedKeys(roots: List<SemanticsNode>, keys: List<DerivedKey>, popups: Map<String, SemanticsNode> = emptyMap(),
+    closed: Set<String> = emptySet()): Map<Int, String> {
     if (keys.isEmpty()) return emptyMap()
-    val all = root.selfAndDescendants().toList()
+    val all = roots.flatMap { it.selfAndDescendants() }
     val tags = all.mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }
     require(keys.map { it.key }.toSet().size == keys.size) { "a derived key is declared twice: ${keys.map { it.key }}" }
     val ids = mutableMapOf<Int, String>()
     for (d in keys) {
         require(d.key !in tags) { "derived key ${d.key} is also a test tag" }
-        val parents = all.filter { it.config.getOrNull(SemanticsProperties.TestTag) == d.parent }
+        val parents = all.filter { it.config.getOrNull(SemanticsProperties.TestTag) == d.parent } + listOfNotNull(popups[d.parent])
+        if (parents.isEmpty() && d.lazy && d.parent in closed) continue
         require(parents.size == 1) { "derived key ${d.key}: ${parents.size} nodes are tagged ${d.parent}, expected 1" }
         val matches = parents.single().descendants().filter { (nodeRole(it.config) ?: "") == d.role && it.accessibleName() == d.name }.toList()
         if (matches.isEmpty() && d.lazy) continue
@@ -55,18 +64,32 @@ fun resolveDerivedKeys(root: SemanticsNode, keys: List<DerivedKey>): Map<Int, St
     return ids
 }
 
-/** The derived keys of [keys] in the merged tree of this test, resolved now. */
-fun SemanticsNodeInteractionsProvider.derivedKeyIds(keys: List<DerivedKey>): Map<Int, String> =
-    if (keys.isEmpty()) emptyMap() else resolveDerivedKeys(onRoot().fetchSemanticsNode(), keys)
+/**
+ * The derived keys of [keys] in the merged tree of this test, resolved now, over every root. A
+ * derived key whose parent is a popup ([popups]) that is closed now resolves to nothing, as a lazy
+ * row that is not composed does; it must be declared lazy.
+ */
+fun SemanticsNodeInteractionsProvider.derivedKeyIds(keys: List<DerivedKey>, popups: List<PopupSpec> = emptyList()): Map<Int, String> {
+    if (keys.isEmpty()) return emptyMap()
+    if (popups.isEmpty()) return resolveDerivedKeys(allRoots(), keys)
+    val r = roots(popups)
+    val open = r.popups.associate { it.spec.key to it.box }
+    return resolveDerivedKeys(r.all, keys, open, popups.map { it.key }.toSet() - open.keys)
+}
 
 /** A node's key: its test tag, or the derived key it was given. */
 fun SemanticsNode.keyIn(derived: Map<Int, String>): String? = config.getOrNull(SemanticsProperties.TestTag) ?: derived[id]
 
-/** The node keyed [key] in the merged tree, by test tag or derived key. */
-fun SemanticsNodeInteractionsProvider.nodeWithKey(key: String, keys: List<DerivedKey>): SemanticsNode {
-    val root = onRoot().fetchSemanticsNode()
-    val derived = resolveDerivedKeys(root, keys)
-    return root.selfAndDescendants().firstOrNull { it.keyIn(derived) == key } ?: error("no node keyed $key")
+/**
+ * The node keyed [key], by test tag or derived key, in any root. The key of an open popup ([popups])
+ * names its box.
+ */
+fun SemanticsNodeInteractionsProvider.nodeWithKey(key: String, keys: List<DerivedKey>, popups: List<PopupSpec> = emptyList()): SemanticsNode {
+    val r = if (popups.isEmpty()) null else roots(popups)
+    r?.popups?.firstOrNull { it.spec.key == key }?.let { return it.box }
+    val all = r?.all ?: allRoots()
+    val derived = derivedKeyIds(keys, popups)
+    return all.flatMap { it.selfAndDescendants() }.firstOrNull { it.keyIn(derived) == key } ?: error("no node keyed $key")
 }
 
 /**
@@ -74,13 +97,29 @@ fun SemanticsNodeInteractionsProvider.nodeWithKey(key: String, keys: List<Derive
  * a test tag or one of the fixture's derived keys. The merged tree, so a focused link reports the
  * node its text merged into, which is the node a derived key names. Nodes for which [flagOnly] is
  * true only carry the flag (`Fixture.focusFlagOnly`) and are skipped.
+ *
+ * Every root counts (#206). A focusable popup takes the keys while it is open, but the control that
+ * opened it keeps its focus flag, so a focused node inside a popup comes first. Inside a popup, a
+ * node with no keyed ancestor reports the popup's key ([popups]).
  */
-fun SemanticsNodeInteractionsProvider.focusedKey(keys: List<DerivedKey>, flagOnly: (SemanticsNode) -> Boolean = { false }): String? {
-    if (keys.isEmpty()) return focusedTag(flagOnly)
-    val derived = derivedKeyIds(keys)
-    return onAllNodes(hasInputFocus()).fetchSemanticsNodes().filterNot(flagOnly).firstNotNullOfOrNull { node ->
-        generateSequence(node) { it.parent }.firstNotNullOfOrNull { it.keyIn(derived) }
-    }
+fun SemanticsNodeInteractionsProvider.focusedKey(keys: List<DerivedKey>, flagOnly: (SemanticsNode) -> Boolean = { false }, popups: List<PopupSpec> = emptyList()): String? {
+    if (keys.isEmpty() && popups.isEmpty()) return focusedTag(flagOnly)
+    return focusedKeyIn(keys, flagOnly, popups) { true }
+}
+
+/**
+ * The focus that the window's own content keeps while a popup is open (#206): the key of the
+ * focused node outside every popup, as [focusedKey] reports it. Compose's popup layer takes the keys
+ * but leaves the window's focus in place, so the control that opened a popup still shows its focus.
+ */
+fun SemanticsNodeInteractionsProvider.windowFocusedKey(keys: List<DerivedKey>, flagOnly: (SemanticsNode) -> Boolean = { false }, popups: List<PopupSpec> = emptyList()): String? =
+    focusedKeyIn(keys, flagOnly, popups) { !it.inPopup() }
+
+private fun SemanticsNodeInteractionsProvider.focusedKeyIn(keys: List<DerivedKey>, flagOnly: (SemanticsNode) -> Boolean, popups: List<PopupSpec>, where: (SemanticsNode) -> Boolean): String? {
+    val derived = derivedKeyIds(keys, popups)
+    val boxes = if (popups.isEmpty()) emptyMap() else roots(popups).popups.associate { it.box.id to it.spec.key }
+    return onAllNodes(hasInputFocus()).fetchSemanticsNodes().filterNot(flagOnly).filter(where).sortedBy { if (it.inPopup()) 0 else 1 }
+        .firstNotNullOfOrNull { node -> generateSequence(node) { it.parent }.firstNotNullOfOrNull { it.keyIn(derived) ?: boxes[it.id] } }
 }
 
 /**

@@ -43,9 +43,11 @@ fun nodeRole(c: SemanticsConfiguration): String? =
 
 /**
  * Normalized node: same shape the comparator builds from Rune's accessibility JSON. A node's key is
- * its test tag, or the derived key [derived] gives its id (#170).
+ * its test tag, or the derived key [derived] gives its id (#170). [popups] are the open popups,
+ * written as the last children of this node, the main root (see [OpenPopup.toJson]). Nodes inside a popup
+ * ([inWindow]) give their bounds in the window, as their own root is the popup's.
  */
-fun SemanticsNode.toJson(sb: StringBuilder, derived: Map<Int, String> = emptyMap()) {
+fun SemanticsNode.toJson(sb: StringBuilder, derived: Map<Int, String> = emptyMap(), popups: List<OpenPopup> = emptyList(), inWindow: Boolean = false) {
     val c = config
     val tag = keyIn(derived)
     val text = c.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
@@ -53,7 +55,7 @@ fun SemanticsNode.toJson(sb: StringBuilder, derived: Map<Int, String> = emptyMap
     val description = c.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ")
     val role = nodeRole(c)
     val disabled = c.contains(SemanticsProperties.Disabled)
-    val b = boundsInRoot
+    val b = if (inWindow) boundsInWindow else boundsInRoot
     sb.append("{\"key\":").append(tag?.let { "\"$it\"" } ?: "null")
         .append(",\"role\":").append(role?.let { "\"$it\"" } ?: "null")
         .append(",\"text\":").append(text?.let { JsonPrimitive(it).toString() } ?: "null")
@@ -61,7 +63,25 @@ fun SemanticsNode.toJson(sb: StringBuilder, derived: Map<Int, String> = emptyMap
         .append(",\"disabled\":").append(disabled)
         .append(",\"bounds\":[${b.left / SCALE},${b.top / SCALE},${b.width / SCALE},${b.height / SCALE}]")
         .append(",\"children\":[")
-    children.forEachIndexed { i, ch -> if (i > 0) sb.append(','); ch.toJson(sb, derived) }
+    children.forEachIndexed { i, ch -> if (i > 0) sb.append(','); ch.toJson(sb, derived, inWindow = inWindow) }
+    popups.forEach { p -> if (children.isNotEmpty() || p !== popups.first()) sb.append(','); p.toJson(sb, derived) }
+    sb.append("]}")
+}
+
+/**
+ * An open popup in the tree (#206): a synthetic node with the popup's key, no role, and the bounds of
+ * the popup in the window. Its `popup` field names the control it is anchored to and the size of its
+ * shadow in dp. The nodes of the popup are its children. Compose's popup layout fills the window and
+ * places the content in it, so the popup's bounds are those of its content.
+ */
+fun OpenPopup.toJson(sb: StringBuilder, derived: Map<Int, String>) {
+    val b = box.children.map { it.boundsInWindow }.reduceOrNull { u, r -> androidx.compose.ui.geometry.Rect(minOf(u.left, r.left), minOf(u.top, r.top), maxOf(u.right, r.right), maxOf(u.bottom, r.bottom)) } ?: box.boundsInWindow
+    sb.append("{\"key\":").append(JsonPrimitive(spec.key))
+        .append(",\"role\":null,\"text\":null,\"description\":null,\"disabled\":false")
+        .append(",\"bounds\":[${b.left / SCALE},${b.top / SCALE},${b.width / SCALE},${b.height / SCALE}]")
+        .append(",\"popup\":{\"anchor\":").append(JsonPrimitive(spec.anchor)).append(",\"shadow\":${spec.shadow}}")
+        .append(",\"children\":[")
+    box.children.forEachIndexed { i, ch -> if (i > 0) sb.append(','); ch.toJson(sb, derived, inWindow = true) }
     sb.append("]}")
 }
 
@@ -80,9 +100,38 @@ fun scenarioFiles(scenarioRoot: File, fixture: Fixture): List<File> {
  * forced-state scenes, and `<snap>.tree.json` for each snap of a scenario, whose rows may have moved.
  */
 fun SemanticsNodeInteractionsProvider.writeTree(fixture: Fixture, file: File) {
+    file.writeText(treeJson(fixture))
+}
+
+/**
+ * The tree [writeTree] writes. A fixture that declares popups gets every root: the main root, with
+ * a synthetic node for each open popup appended to its children (#206). Any other fixture has one
+ * root, and its tree is the same as before #206.
+ */
+fun SemanticsNodeInteractionsProvider.treeJson(fixture: Fixture): String {
     val sb = StringBuilder()
-    onRoot(useUnmergedTree = false).fetchSemanticsNode().toJson(sb, derivedKeyIds(fixture.derivedKeys))
-    file.writeText(sb.toString())
+    if (fixture.popups.isEmpty()) {
+        onRoot(useUnmergedTree = false).fetchSemanticsNode().toJson(sb, derivedKeyIds(fixture.derivedKeys))
+    } else {
+        val r = roots(fixture.popups)
+        r.main.toJson(sb, derivedKeyIds(fixture.derivedKeys, fixture.popups), r.popups)
+    }
+    return sb.toString()
+}
+
+/**
+ * The popups after a step, one JSON object per step: `open` holds the open popups as the synthetic
+ * nodes of [treeJson], and `window_focused` the focus that the window's own content keeps
+ * ([windowFocusedKey]). The on-screen oracle aims at popup controls and checks their state from
+ * these (#206), as the popups are closed in `normal.tree.json`.
+ */
+fun SemanticsNodeInteractionsProvider.popupsJson(fixture: Fixture): JsonObject {
+    val r = roots(fixture.popups)
+    val derived = derivedKeyIds(fixture.derivedKeys, fixture.popups)
+    return buildJsonObject {
+        put("open", JsonArray(r.popups.map { p -> Json.parseToJsonElement(StringBuilder().also { p.toJson(it, derived) }.toString()) }))
+        put("window_focused", windowFocusedKey(fixture.derivedKeys, fixture::focusFlagOnly, fixture.popups))
+    }
 }
 
 fun runComposeTest(fixture: Fixture, block: ComposeUiTest.() -> Unit) =
@@ -94,7 +143,7 @@ fun runComposeTest(fixture: Fixture, block: ComposeUiTest.() -> Unit) =
  * control's tag sits on the box around the row that takes focus. Both oracles read focus here.
  */
 fun SemanticsNodeInteractionsProvider.focusedTag(flagOnly: (androidx.compose.ui.semantics.SemanticsNode) -> Boolean = { false }): String? =
-    onAllNodes(oracle.hasInputFocus()).fetchSemanticsNodes().filterNot(flagOnly).firstNotNullOfOrNull { node ->
+    onAllNodes(oracle.hasInputFocus()).fetchSemanticsNodes().filterNot(flagOnly).sortedBy { if (it.inPopup()) 0 else 1 }.firstNotNullOfOrNull { node ->
         generateSequence(node) { it.parent }.firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.TestTag) }
     }
 
@@ -114,19 +163,30 @@ fun main(args: Array<String>) {
         File(out, "fixture.json").writeText(buildJsonObject {
             put("name", fixture.name); put("width", fixture.width); put("height", fixture.height)
             putJsonArray("scenes") { fixture.scenes.forEach { add(it.name) } }
+            // The popups the fixture opens (#206), for the comparator. Only fixtures with popups
+            // write the field, so the others keep their fixture.json.
+            if (fixture.popups.isNotEmpty()) putJsonArray("popups") {
+                fixture.popups.forEach { p -> addJsonObject { put("key", p.key); put("anchor", p.anchor); put("shadow", p.shadow) } }
+            }
         }.toString())
         for (scene in fixture.scenes) {
             runComposeTest(fixture) {
                 setContent { fixture.Content() }
                 waitForIdle()
+                requireContentFillsWindow(fixture.name, fixture.width, fixture.height, fixture.popups)
                 scene.key?.let { k ->
-                    val c = nodeWithKey(k, fixture.derivedKeys).boundsInRoot.center
-                    onRoot().performMouseInput { moveTo(c); if (scene.press) press() }
+                    val c = nodeWithKey(k, fixture.derivedKeys, fixture.popups).pointerCentre()
+                    mainRoot(fixture.popups).performMouseInput { moveTo(c); if (scene.press) press() }
                 }
                 mainClock.advanceTimeBy(1000)
                 waitForIdle()
-                val img = onRoot().captureToImage().toAwtImage()
+                val img = mainRoot(fixture.popups).captureToImage().toAwtImage()
                 ImageIO.write(img, "png", File(out, "${scene.name}.png"))
+                // A forced-state scene is judged at normal.tree.json, which holds no popup, so its
+                // popups would not be checked (#206). A popup is opened by a scenario step instead.
+                if (fixture.popups.isNotEmpty()) check(roots(fixture.popups).popups.isEmpty()) {
+                    "${fixture.name}, scene ${scene.name}: a popup is open in a forced-state scene; open it in a scenario step with a snap"
+                }
                 if (scene.name == "normal") writeTree(fixture, File(out, "normal.tree.json"))
             }
         }
@@ -135,8 +195,12 @@ fun main(args: Array<String>) {
         for (file in scenarioFiles(scenarioRoot, fixture)) {
             val sc = Json.parseToJsonElement(file.readText()).jsonObject
             val name = sc["name"]!!.jsonPrimitive.content
-            val observations = JsonArray(runScenario(fixture, sc["steps"]!!.jsonArray, out))
+            val popups = mutableListOf<JsonElement>()
+            val observations = JsonArray(runScenario(fixture, sc["steps"]!!.jsonArray, out, popups))
             File(out, "steps_$name.json").writeText(Json { prettyPrint = true }.encodeToString(JsonElement.serializer(), observations))
+            // The open popups after each step, for the on-screen oracle (#206). Its name starts
+            // with steps_, so the golden cache key and the on-screen provenance include it.
+            if (fixture.popups.isNotEmpty()) File(out, "steps_$name.popups.json").writeText(JsonArray(popups).toString())
         }
     }
     writeProvenance(outRoot, scenarioRoot, "headless", SCALE.toDouble(), "Compose test density", fixtures.map { it.name },
@@ -164,16 +228,23 @@ fun windowActive(step: JsonObject): Boolean = when (val s = step["state"]?.jsonP
     else -> error("a window step needs \"state\": \"active\" or \"inactive\", not $s")
 }
 
-fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement> {
+/**
+ * Plays [steps] on [fixture] and returns one observation per step. For a fixture with popups, it
+ * also adds the open popups after each step to [popups] ([popupsJson]).
+ */
+fun runScenario(fixture: Fixture, steps: JsonArray, out: File, popups: MutableList<JsonElement> = mutableListOf()): List<JsonElement> {
     val obs = mutableListOf<JsonElement>()
     runComposeTest(fixture) {
         fixture.reset()
         var windowFocused by mutableStateOf(true)
         setContent { WindowFocus(windowFocused) { fixture.Content() } }
         waitForIdle()
+        requireContentFillsWindow(fixture.name, fixture.width, fixture.height, fixture.popups)
+        // Steps send their input through the main root; Compose routes it to the popups too.
+        fun root() = mainRoot(fixture.popups)
         fun point(step: JsonObject): Offset {
             step["key"]?.jsonPrimitive?.content?.let { k ->
-                return nodeWithKey(k, fixture.derivedKeys).boundsInRoot.center
+                return nodeWithKey(k, fixture.derivedKeys, fixture.popups).pointerCentre()
             }
             val a = step["at"]!!.jsonArray
             return Offset(a[0].jsonPrimitive.float * SCALE, a[1].jsonPrimitive.float * SCALE)
@@ -207,9 +278,9 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement
                 mainClock.advanceTimeBy(w)
             }
             when (op) {
-                "move" -> { val p = point(step); onRoot().performMouseInput { moveTo(p) } }
-                "down" -> { val p = point(step); onRoot().performMouseInput { moveTo(p); press() } }
-                "up" -> { val p = point(step); onRoot().performMouseInput { moveTo(p); release() } }
+                "move" -> { val p = point(step); root().performMouseInput { moveTo(p) } }
+                "down" -> { val p = point(step); root().performMouseInput { moveTo(p); press() } }
+                "up" -> { val p = point(step); root().performMouseInput { moveTo(p); release() } }
                 "click" -> {
                     val p = point(step)
                     val button = when (oracle.clickButton(step)) {
@@ -218,40 +289,40 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement
                     }
                     // The step's modifier keys go down before the click and up after it, also when it fails.
                     val held = modifierKeys(oracle.stepMods(step))
-                    if (held.isNotEmpty()) onRoot().performKeyInput { held.forEach { keyDown(it) } }
+                    if (held.isNotEmpty()) root().performKeyInput { held.forEach { keyDown(it) } }
                     try {
-                        onRoot().performMouseInput { moveTo(p); press(button); release(button) }
+                        root().performMouseInput { moveTo(p); press(button); release(button) }
                     } finally {
-                        if (held.isNotEmpty()) onRoot().performKeyInput { held.reversed().forEach { keyUp(it) } }
+                        if (held.isNotEmpty()) root().performKeyInput { held.reversed().forEach { keyUp(it) } }
                     }
                 }
                 // Two primary clicks DOUBLE_CLICK_GAP_MS apart, at one point.
                 "double_click" -> {
                     val p = point(step)
-                    onRoot().performMouseInput { moveTo(p); click(p); advanceEventTime(DOUBLE_CLICK_GAP_MS); click(p) }
+                    root().performMouseInput { moveTo(p); click(p); advanceEventTime(DOUBLE_CLICK_GAP_MS); click(p) }
                 }
                 "key" -> {
                     val key = scenarioKey(step)
                     val held = modifierKeys(oracle.stepMods(step))
-                    onRoot().performKeyInput {
+                    root().performKeyInput {
                         held.forEach { keyDown(it) }
                         try { pressKey(key) } finally { held.reversed().forEach { keyUp(it) } }
                     }
                 }
                 "key_down" -> {
                     val key = scenarioKey(step)
-                    onRoot().performKeyInput { keyDown(key) }
+                    root().performKeyInput { keyDown(key) }
                     held.down(step["name"]!!.jsonPrimitive.content, mainClock.currentTime)
                 }
                 // The test input sends the repeats itself as its clock reaches them.
                 "key_repeat" -> {
                     val name = step["name"]!!.jsonPrimitive.content
                     val by = held.repeat(name, step["count"]!!.jsonPrimitive.int, mainClock.currentTime)
-                    onRoot().performKeyInput { advanceEventTime(by) }
+                    root().performKeyInput { advanceEventTime(by) }
                 }
                 "key_up" -> {
                     val key = scenarioKey(step)
-                    onRoot().performKeyInput { keyUp(key) }
+                    root().performKeyInput { keyUp(key) }
                     held.up(step["name"]!!.jsonPrimitive.content)
                 }
                 "window" -> windowFocused = windowActive(step)
@@ -259,7 +330,7 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement
                 "wheel" -> {
                     val p = point(step)
                     val n = wheelNotches(step)
-                    onRoot().performMouseInput {
+                    root().performMouseInput {
                         moveTo(p)
                         if (n.dy != 0) scroll(n.dy.toFloat(), ScrollWheel.Vertical)
                         if (n.dx != 0) scroll(n.dx.toFloat(), ScrollWheel.Horizontal)
@@ -274,7 +345,8 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement
                 wheelCalibration(scrollsBefore, (fixture as? ScrollProbe)?.scrollPositions().orEmpty(), wheelNotches(step))
                     ?.let { error("${fixture.name}, step ${obs.size + 1}: $it") }
             }
-            val focused = focusedKey(fixture.derivedKeys, fixture::focusFlagOnly)
+            val focused = focusedKey(fixture.derivedKeys, fixture::focusFlagOnly, fixture.popups)
+            if (fixture.popups.isNotEmpty()) popups.add(popupsJson(fixture))
             obs += buildJsonObject {
                 fixture.observe(this); put("focused", focused)
                 put("window_active", windowFocused)
@@ -284,7 +356,7 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File): List<JsonElement
                 }
             }
             step["snap"]?.jsonPrimitive?.content?.let { snap ->
-                ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(out, "$snap.png"))
+                ImageIO.write(root().captureToImage().toAwtImage(), "png", File(out, "$snap.png"))
                 // The geometry of this frame: a step can move rows (a scroll, an expanded node).
                 writeTree(fixture, File(out, "$snap.tree.json"))
             }

@@ -27,4 +27,5 @@ val FIXTURES: List<Fixture> = listOf(
     SplitLayoutsFixture,
     TabStripsFixture,
     TitleBarFixture,
+    PopupsFixture,
 )
