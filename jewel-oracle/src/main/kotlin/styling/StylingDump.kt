@@ -53,6 +53,9 @@ import org.jetbrains.jewel.ui.theme.simpleListItemStyle
 import org.jetbrains.jewel.ui.theme.treeStyle
 import org.jetbrains.jewel.ui.theme.comboBoxStyle
 import org.jetbrains.jewel.ui.theme.popupContainerStyle
+import org.jetbrains.jewel.ui.theme.searchMatchStyle
+import org.jetbrains.jewel.ui.theme.searchTextFieldStyle
+import org.jetbrains.jewel.ui.theme.speedSearchStyle
 import org.jetbrains.jewel.ui.theme.editorTabStyle
 import org.jetbrains.jewel.intui.standalone.styling.macOsDark
 import org.jetbrains.jewel.intui.standalone.styling.macOsLight
@@ -173,6 +176,9 @@ private fun ReadRoots(variant: StylingVariant, onRead: (Map<String, Any?>) -> Un
             "comboBox" to JewelTheme.comboBoxStyle,
             "popupContainer" to JewelTheme.popupContainerStyle,
             "badge" to JewelTheme.badgeStyle,
+            "searchTextField" to JewelTheme.searchTextFieldStyle,
+            "speedSearch" to JewelTheme.speedSearchStyle,
+            "searchMatch" to JewelTheme.searchMatchStyle,
             // JewelTheme.scrollbarStyle follows the host and its system preferences, so the dump
             // takes each piece on its own, for both platforms.
             "scrollbar.macOs.colors" to if (variant.isDark) ScrollbarColors.macOsDark() else ScrollbarColors.macOsLight(),

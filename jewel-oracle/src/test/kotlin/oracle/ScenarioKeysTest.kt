@@ -36,4 +36,20 @@ class ScenarioKeysTest {
         assertFailsWith<IllegalStateException> { composeKey("F13") }
         assertFailsWith<IllegalStateException> { awtKey("F13") }
     }
+
+    @Test
+    fun aLetterTypesItsLowerCaseCharacterUnlessItIsAShortcut() {
+        assertEquals(androidx.compose.ui.input.key.Key.S, composeKey("S"))
+        assertEquals(KeyEvent.VK_S to 's', awtKey("S"))
+        assertEquals(KeyEvent.VK_Z to 'z', awtKey("Z"))
+        // ⌘A and Ctrl+A select all, as before: with a shortcut a letter types nothing.
+        assertEquals(KeyEvent.VK_A to KeyEvent.CHAR_UNDEFINED, awtKey("A", StepMods(meta = true)))
+        assertEquals(KeyEvent.VK_S to KeyEvent.CHAR_UNDEFINED, awtKey("S", StepMods(meta = true)))
+        assertEquals(KeyEvent.VK_S to KeyEvent.CHAR_UNDEFINED, awtKey("S", StepMods(ctrl = true)))
+        // Shift types the capital.
+        assertEquals(KeyEvent.VK_B to 'B', awtKey("B", StepMods(shift = true)))
+        assertEquals(KeyEvent.VK_BACK_SPACE to '\b', awtKey("Backspace"))
+        assertEquals(26, SCENARIO_KEY_NAMES.count { scenarioLetter(it) != null }, "every letter from A to Z")
+        assertFailsWith<IllegalStateException> { composeKey("a") }
+    }
 }

@@ -90,6 +90,7 @@ registry! {
     popups,
     combo_boxes,
     list_combo_boxes,
+    speed_search_lists,
 }
 
 pub fn find(name: &str) -> Option<&'static Fixture> { ALL.iter().find(|f| f.name == name) }

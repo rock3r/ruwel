@@ -40,6 +40,36 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### Speed search: an off-screen match stops the headless test when matching runs on `Dispatchers.Default`
+
+- **Status:** open. As far as we know it is a limit of our headless oracle, not a Jewel bug; it has not been checked in a real window yet.
+- **Found:** 2026-11-12, while working on #239 (speed search on a list)
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/search/SpeedSearchableLazyColumn.kt`: the `dispatcher` parameter (default `Dispatchers.Default`, line 133), and the scroll effect, whose upstream flows run with `flowOn(dispatcher)` and which calls `scrollToItem` (lines 353-446)
+- **Certainty:** measured in the headless oracle only
+
+**What happens.** In the headless oracle (`runComposeUiTest`), typing a text whose only match lies
+below the rows that show stops the test with "multithreaded access to SnapshotStateObserver" when the
+list matches on its default dispatcher. A match among the visible rows doesn't, because the effect
+then only changes the selection and doesn't scroll.
+
+**What should happen.** The scroll should run on the composition's thread whichever dispatcher the
+matching uses. In a real window the effect collects on the composition's dispatcher, so the call to
+`scrollToItem` may well be safe there, and the headless test clock may be what lets a background
+thread reach it.
+
+**How we found it.** The `off_screen` scenario of the `speed_search_lists` fixture typed "url",
+whose one match, `UrlUtils.kt`, lies below the 10 rows that show, and the oracle crashed at that
+step.
+
+**Minimal repro.** In `jewel-oracle/src/main/kotlin/fixtures/SpeedSearchListsFixture.kt`, drop the
+`dispatcher = dispatcher` argument and run the oracle on the `off_screen` scenario.
+
+**Effect on Ruwel.** None on Ruwel itself, which matches on the window's thread. The fixture passes
+the composition's own dispatcher to `SpeedSearchableLazyColumn`, so the matching runs on the test
+clock and every step's observation sees its result. To settle whether Jewel is at fault, the same
+scenario has to run in a real window with the default dispatcher.
+
 ### The speed-search matcher's documentation gives inclusive ranges, but it returns half-open ones
 
 - **Status:** open

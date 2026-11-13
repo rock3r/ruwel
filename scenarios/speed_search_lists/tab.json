@@ -1,0 +1,12 @@
+{
+  "name": "tab",
+  "doc": "Tab focuses the list, and typing s shows the search input, which takes the focus. Tab then leaves the input from the list's place in the Tab order: the focus goes to the After button, and the search hides with its text cleared. Shift+Tab from the button goes back to the list. Typing s shows the search again, and Shift+Tab goes to what comes before the list, which round the end of the order is the After button, and the search hides. Each runner records the selection, the anchor, the first visible row and the search after every step, and the focus.",
+  "steps": [
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "S", "snap": "ss_tab_typed"},
+    {"op": "key", "name": "Tab", "snap": "ss_tab_out"},
+    {"op": "key", "name": "Tab", "mods": ["shift"], "snap": "ss_tab_back"},
+    {"op": "key", "name": "S"},
+    {"op": "key", "name": "Tab", "mods": ["shift"], "snap": "ss_shift_tab_out"}
+  ]
+}

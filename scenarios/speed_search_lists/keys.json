@@ -1,0 +1,17 @@
+{
+  "name": "keys",
+  "doc": "Tab focuses the list. Typing s shows the search input above the list, which takes the focus while the list keeps drawing active, and matches with the pattern matcher: e and t make \"set\", and the selection moves to the first visible match, settings.gradle.kts. While the search shows, Down and Up step through the matches. x matches nothing and the input turns to the error look, with the selection kept; Backspace takes it back. Enter does nothing. The first Escape hides the search and gives the focus back to the list, and the second reaches the list, which does nothing. Each runner records the selection, the anchor, the first visible row and the search after every step.",
+  "steps": [
+    {"op": "key", "name": "Tab", "snap": "ss_focused"},
+    {"op": "key", "name": "S", "snap": "ss_s"},
+    {"op": "key", "name": "E"},
+    {"op": "key", "name": "T", "snap": "ss_set"},
+    {"op": "key", "name": "Down", "snap": "ss_down"},
+    {"op": "key", "name": "Up", "snap": "ss_up"},
+    {"op": "key", "name": "X", "snap": "ss_no_match"},
+    {"op": "key", "name": "Backspace", "snap": "ss_back"},
+    {"op": "key", "name": "Enter", "snap": "ss_enter"},
+    {"op": "key", "name": "Escape", "snap": "ss_hidden"},
+    {"op": "key", "name": "Escape", "snap": "ss_escape_again"}
+  ]
+}

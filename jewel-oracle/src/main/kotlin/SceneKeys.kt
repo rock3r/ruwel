@@ -125,9 +125,17 @@ class SceneKeys(private val test: SkikoComposeUiTest) {
         if (!test.scene.sendKeyEvent(event)) back.onKeyEvent(event)
     }
 
-    /** The character Compose's test input gives a key: only the letter keys the scenarios use have one. */
-    private fun codePoint(key: Key): Int = when (key) {
-        Key.A -> if (Key.ShiftLeft in down || Key.ShiftRight in down) 'A'.code else 'a'.code
-        else -> 0
+    /**
+     * The character a key types with the modifier keys that are down, as on screen (`awtKey`): a
+     * letter by `letterChar` (#239), Backspace the backspace character, other keys none.
+     */
+    private fun codePoint(key: Key): Int {
+        if (key == Key.Backspace) return '\b'.code
+        val letter = SCENARIO_KEY_NAMES.firstNotNullOfOrNull { n -> scenarioLetter(n)?.takeIf { composeKey(n) == key } } ?: return 0
+        val mods = StepMods(
+            shift = Key.ShiftLeft in down || Key.ShiftRight in down, ctrl = Key.CtrlLeft in down || Key.CtrlRight in down,
+            meta = Key.MetaLeft in down || Key.MetaRight in down, alt = Key.AltLeft in down || Key.AltRight in down,
+        )
+        return letterChar(letter, mods)?.code ?: 0
     }
 }

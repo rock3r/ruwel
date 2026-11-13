@@ -171,7 +171,7 @@ fun main(args: Array<String>) {
         }.toString())
         for (scene in fixture.scenes) {
             runComposeTest(fixture) {
-                setContent { fixture.Content() }
+                setContent { NoCaretBlink { fixture.Content() } }
                 waitForIdle()
                 requireContentFillsWindow(fixture.name, fixture.width, fixture.height, fixture.popups)
                 scene.key?.let { k ->
@@ -240,7 +240,7 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File, popups: MutableLi
         var windowFocused by mutableStateOf(true)
         // Keys go to the scene as a desktop window sends them, so Escape closes a popup (#233).
         val keys = SceneKeys(this)
-        setContent { keys.Window { WindowFocus(windowFocused) { fixture.Content() } } }
+        setContent { keys.Window { WindowFocus(windowFocused) { NoCaretBlink { fixture.Content() } } } }
         waitForIdle()
         requireContentFillsWindow(fixture.name, fixture.width, fixture.height, fixture.popups)
         // Pointer steps send their input through the main root, which enters the scene's input

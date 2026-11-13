@@ -11,6 +11,19 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.put
 
 /**
  * The headless runner sends input to the Compose scene as a desktop window does (#233), so an open
@@ -104,5 +117,41 @@ class SceneKeysTest {
         assertEquals(listOf(1500L, 1550L, 1600L), h.repeats("Space", 3))
         assertEquals(listOf(1650L), h.repeats("Space", 1))
         assertEquals(1750L - 1700L, HeldKeys().apply { down("Space", 1200) }.repeat("Space", 2, 1700))
+    }
+
+    /** A focusable box that keeps the characters of the key downs it sees, as a field reads them. */
+    private object Typed : fixtures.Fixture {
+        override val name = "typed"
+        override val scenes = listOf(fixtures.Scene("normal"))
+        val chars = StringBuilder()
+        @Composable
+        override fun Content() {
+            Box(Modifier.testTag("typed").size(40.dp).focusable().onPreviewKeyEvent {
+                if (it.type == KeyEventType.KeyDown && it.utf16CodePoint != 0) chars.append(it.utf16CodePoint.toChar())
+                false
+            })
+        }
+        override fun reset() { chars.clear() }
+        override fun observe(into: JsonObjectBuilder) { into.put("typed", chars.toString()) }
+    }
+
+    @Test
+    fun aLetterTypesItsLowerCaseCharacter() {
+        val out = kotlin.io.path.createTempDirectory("scene_keys").toFile()
+        val steps = """[{"op":"key","name":"Tab"},{"op":"key","name":"S"},{"op":"key","name":"E"},{"op":"key","name":"T"},{"op":"key","name":"Backspace"}]"""
+        val obs = runScenario(Typed, Json.parseToJsonElement(steps).jsonArray, out).map { it.jsonObject }
+        assertEquals("s", obs[1]["typed"]!!.jsonPrimitive.content, "a key on S types 's'")
+        assertEquals("set\b", obs[4]["typed"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun shiftTypesTheCapitalAndAShortcutTypesNothing() {
+        val out = kotlin.io.path.createTempDirectory("scene_keys").toFile()
+        val steps = """[{"op":"key","name":"Tab"},{"op":"key","name":"B","mods":["shift"]},{"op":"key","name":"S","mods":["meta"]},
+            {"op":"key","name":"S","mods":["ctrl"]},{"op":"key","name":"A","mods":["shift"]}]"""
+        val obs = runScenario(Typed, Json.parseToJsonElement(steps).jsonArray, out).map { it.jsonObject }
+        assertEquals("B", obs[1]["typed"]!!.jsonPrimitive.content, "Shift+B types 'B'")
+        assertEquals("B", obs[3]["typed"]!!.jsonPrimitive.content, "⌘S and Ctrl+S type nothing")
+        assertEquals("BA", obs[4]["typed"]!!.jsonPrimitive.content)
     }
 }

@@ -146,9 +146,12 @@ on both sides and compared. See `scenarios/buttons/press_and_hover.json`, and
 
 Every runner takes the same key names. The Jewel oracles list them in
 `jewel-oracle/src/main/kotlin/ScenarioKeys.kt`, and tests check that the on-screen oracle, Rune's
-runner and `scenarios/to_rune_script.py` take each of them. On screen, a key that types a character
-also sends AWT's `KEY_TYPED` event: Tab, Space, Enter and Escape do; the arrows, the paging keys
-and ⌘A or Ctrl+A don't.
+runner and `scenarios/to_rune_script.py` take each of them, and that the four runners name the same
+keys. The letters `A` to `Z` type their lower-case character (#239), for a field or a speed search,
+or their capital while the step holds Shift. While it holds ⌘ or Control, a letter is a shortcut and
+types nothing: ⌘A selects all. On screen, a key that types a character also sends AWT's `KEY_TYPED`
+event: Tab, Space, Enter, Escape, Backspace and the letters do; the arrows, the paging keys and a
+letter with ⌘ or Ctrl don't.
 
 The headless oracle sends keys to the Compose scene as a desktop window does (#233,
 `SceneKeys.kt`). The scene gives a key to an open focusable popup, or else to the window's

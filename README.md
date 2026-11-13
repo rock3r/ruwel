@@ -203,7 +203,7 @@ The comparator judges each keyed control in each scene by the metrics below. All
 | --- | --- | --- |
 | `chrome_ratio` | The control's box outside the label and the glyph: fill, border, focus ring | At most 2% of the pixels differ by more than 3 in a colour channel. |
 | `text_mean_delta` | The label box | The mean channel difference is at most 12. Text rasterizers differ, so this budget is loose. |
-| `text_ink_delta` | The ink of the label: the 10% of label pixels furthest from the label's background | The median ink colour on the two sides differs by at most 4 in each channel. |
+| `text_ink_delta` | The ink of the label: the 10% of label pixels furthest from the label's background, but no more than the text's own pixels (those at least half as far as the furthest); a label with nothing 16 from its background has none | The median ink colour on the two sides differs by at most 4 in each channel. |
 | `glyph_mean_delta` | The checkbox or radio glyph cell | The mean channel difference is at most 1. |
 | `image_mean_delta` | An icon's box | The mean channel difference is at most 1. |
 

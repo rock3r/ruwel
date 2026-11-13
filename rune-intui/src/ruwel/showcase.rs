@@ -77,13 +77,17 @@ struct App {
     combo_choice: usize,
     /// The Combo boxes page's list combo box.
     fruit: ListComboState,
+    /// The Speed search page's list of files, and the search a user types into it.
+    search_files: super::selectable_list::SelectableList,
+    file_search: super::speed_search::SpeedSearch,
 }
 
 impl Default for App {
     fn default() -> Self {
         App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, clock_ms: 0.0,
               name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
-              files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, combo_open: false, combo_choice: 0, fruit: ListComboState::default() }
+              files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, combo_open: false, combo_choice: 0, fruit: ListComboState::default(),
+              search_files: showcase_search_files(), file_search: Default::default() }
     }
 }
 
@@ -208,7 +212,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
         15 => body.child(icons::animation_page(s.icons.as_ref(), &s.deferred, t, scale)),
         17 => scrolling_page(s, cx, t, scale, body),
         18 => lists_page(s, t, scale, body),
-        19 => speed_search_page(s, t, body),
+        19 => speed_search_page(s, cx, t, scale, body),
         POPUPS => popups_page(s, t, body),
         COMBO_BOXES => combo_boxes_page(s, t, scale, body),
         _ => body
@@ -480,11 +484,28 @@ const SEARCH_NAMES: [&str; 12] = [
     "SpeedSearchMatcher", "searchMatchStyle", "XMLHttpRequest", "HttpRequestBuilder", "README.md", "build.gradle.kts",
 ];
 
+/// The files of the Speed search page's list.
+const SEARCH_FILES: [&str; 24] = [
+    "AndroidManifest.xml", "build.gradle.kts", "settings.gradle.kts", "gradle.properties", "README.md", "MainActivity.kt",
+    "MainViewModel.kt", "SettingsScreen.kt", "SettingsViewModel.kt", "FeedRepository.kt", "FeedParser.kt", "HttpClient.kt",
+    "ImageLoader.kt", "Navigation.kt", "NotificationHelper.kt", "ReaderScreen.kt", "SearchBar.kt", "SearchViewModel.kt",
+    "SyncWorker.kt", "Theme.kt", "UrlUtils.kt", "UserProfile.kt", "strings.xml", "libs.versions.toml",
+];
+fn showcase_search_files() -> super::selectable_list::SelectableList {
+    use super::selectable_list::{ListItem, SelectableList};
+    let items = SEARCH_FILES.iter().enumerate().map(|(i, f)| ListItem::new(format!("sc_search_file_{i}"), *f)).collect();
+    SelectableList::new(items, super::list_selection::SelectionMode::Single)
+}
+const SEARCH_FILES_LIST: super::selectable_list::ListAccess<App> =
+    super::selectable_list::ListAccess { get: |s| &s.search_files, get_mut: |s| &mut s.search_files };
+const FILE_SEARCH: super::speed_search::SearchAccess<App> =
+    super::speed_search::SearchAccess { get: |s| &s.file_search, get_mut: |s| &mut s.file_search };
+
 /// Speed search's matcher (`ruwel::search`) on a fixed list of names: the parts of each name that
 /// the typed pattern matches are highlighted with Jewel's Int UI search match colours, and the names
-/// that don't match are dimmed. The search field on a list, as Jewel's `SpeedSearchArea` draws it,
-/// comes with in-window popups.
-fn speed_search_page(s: &App, t: &Theme, body: El) -> El {
+/// that don't match are dimmed. Beside it, a list with Jewel's `SpeedSearchArea`: typing in the
+/// focused list shows the search input above it, highlights the matches and selects one.
+fn speed_search_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> El {
     use super::search::{MatchResult, MatchingCaseSensitivity, SpeedSearchMatcher};
     let matcher = SpeedSearchMatcher::pattern(&s.query.text, false, MatchingCaseSensitivity::None, "");
     // `IntUiSearchMatchStyling`: yellow 7 behind #323232 in the light theme, yellow 5 behind black in
@@ -502,10 +523,19 @@ fn speed_search_page(s: &App, t: &Theme, body: El) -> El {
             MatchResult::NoMatch => row().h(24.0).center_y().child(label.color(t.global_colors.text.disabled)),
         }
     }).collect();
-    body
+    let matcher = col().gap(8.0)
         .child(row().w(240.0).child(text_field::<App>(t, "sc_search_query", &s.query, "Type a name", true, query_edit)))
         .child(caption(t, format!("{matched} of {} names match; try gcu, CU or hreq", SEARCH_NAMES.len())))
-        .child(col().children(rows))
+        .child(col().children(rows));
+    // The search input opens above the list, over the caption.
+    let list = col().w(220.0).h(240.0).border(1.0, t.global_colors.borders.normal)
+        .child(super::speed_search::speed_searchable_lazy_column(s, cx, t, s.icons.as_ref(), scale, "sc_search_files", "sc_search_input",
+            SEARCH_FILES_LIST, FILE_SEARCH));
+    let searched = col().gap(8.0)
+        .child(caption(t, "Press a row, then type: try set, vm or url".into()))
+        .child(el().h(20.0))
+        .child(list);
+    body.child(row().gap(48.0).items_start().child(matcher).child(searched))
 }
 
 /// The Popups page's section.

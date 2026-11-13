@@ -29,3 +29,4 @@ expui/general/closeSmallHovered.svg
 expui/fileTypes/anyType.svg
 expui/fileTypes/text.svg
 expui/fileTypes/json.svg
+expui/general/search.svg

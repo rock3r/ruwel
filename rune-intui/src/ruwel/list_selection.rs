@@ -116,6 +116,14 @@ pub fn select_next(rows: &[ListRow], s: &mut ListSelection) {
     let Some(a) = s.anchor else { return };
     if let Some(i) = (a + 1..rows.len()).find(|&i| rows[i].selectable) { s.only(rows, i) }
 }
+/// `onSelectNextItem` and `onSelectPreviousItem` with `possibleIndexes`: only the first selectable
+/// row among `candidates`, in their order; nothing when none is. A speed search passes its matches
+/// after or before the anchor.
+pub fn select_among(rows: &[ListRow], s: &mut ListSelection, candidates: impl IntoIterator<Item = usize>) {
+    if let Some(i) = candidates.into_iter().find(|&i| rows.get(i).is_some_and(|r| r.selectable)) { s.only(rows, i) }
+}
+/// Whether `mods` with A is Select All for the host's bindings (`isSelectAll`).
+pub fn is_select_all(b: Bindings, mods: Mods) -> bool { b.multi(mods) }
 /// `onExtendSelectionToFirst`: add every selectable row before the anchor; the first becomes it.
 pub fn extend_to_first(rows: &[ListRow], s: &mut ListSelection) {
     let Some(a) = s.anchor else { return };

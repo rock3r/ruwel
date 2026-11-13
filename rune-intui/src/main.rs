@@ -7,11 +7,14 @@
 //! `--gpu-info` prints the GPU adapter of Rune's headless renderer as JSON (for tools/provenance.py).
 //! `--perf-warn-canary` causes one Rune warning on purpose, on stderr. `--check-perf-warnings <log>`
 //! sorts the Rune warnings in a log of stderr and fails when the canary is missing or a warning is
-//! unexpected (see `ruwel::perf_warn`). run_parity.sh uses both.
+//! unexpected (see `ruwel::perf_warn`). run_parity.sh uses both. A caret doesn't blink here, as the
+//! oracles hold theirs still (`ruwel::caret::set_blink`).
 
 mod fixtures;
 
 fn main() {
+    // A caret holds still in the parity runs, as the oracles' does (`NoCaretBlink`, #239).
+    ruwel::caret::set_blink(false);
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--list-fixtures") {
         for f in fixtures::ALL { println!("{}", f.name); }

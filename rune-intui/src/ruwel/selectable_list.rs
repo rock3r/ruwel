@@ -19,6 +19,7 @@
 //! The rows are built by index with Rune's `El::virtual_rows`, so only those around the viewport
 //! exist, however long the list is.
 use super::list_selection::{self, Bindings, ListKey, ListRow, ListSelection, Mods, SelectionMode};
+use super::speed_search::{self, SearchAccess};
 use super::Theme;
 use rune::{El, GrowthSpec, Key, ScrollSpec, col, el, row, text};
 use std::ops::Range;
@@ -78,10 +79,19 @@ impl<S> Copy for ListAccess<S> {}
 
 /// Jewel's `SimpleListItem` with a text: a row `row_height` tall, its background drawn inside the
 /// outer padding with rounded corners, and one line of text, ellipsized, inside the inner padding.
-pub fn simple_list_item(t: &Theme, label: &str, selected: bool, active: bool) -> El {
+pub fn simple_list_item(t: &Theme, label: &str, selected: bool, active: bool) -> El { simple_list_item_matched(t, label, selected, active, &[]) }
+
+/// [`simple_list_item`] with a speed search's `matches` (byte ranges of `label`) highlighted, as
+/// Jewel's `highlightTextSearch` and `highlightSpeedSearchMatches` (`search/Highlight.kt`) do: each
+/// range in the match's foreground, over a rounded rectangle as wide as the range's characters and
+/// as tall as the line, grown by the style's top and bottom padding (not its start and end), filled
+/// with a horizontal gradient from `start_background` to `end_background`.
+pub fn simple_list_item_matched(t: &Theme, label: &str, selected: bool, active: bool, matches: &[Range<usize>]) -> El {
     let (c, m) = (&t.simple_list_item.colors, &t.simple_list_item.metrics);
     let content = c.content_for(selected, active).unwrap_or(t.content_color);
-    let label = text(label.to_string()).font(t.body()).rounded_lines().single_line().truncate().color(content);
+    let label = if matches.is_empty() {
+        text(label.to_string()).font(t.body()).rounded_lines().single_line().truncate().color(content)
+    } else { matched_label(t, label, content, matches) };
     let mut inner = row().w_full().h_full().center_y().gap(m.icon_text_gap)
         .pl(m.inner_padding.start).pr(m.inner_padding.end).pt(m.inner_padding.top).pb(m.inner_padding.bottom)
         .child(label);
@@ -94,9 +104,51 @@ pub fn simple_list_item(t: &Theme, label: &str, selected: bool, active: bool) ->
         .child(inner)
 }
 
+/// Inter's ascent over its ascent and descent (`hhea`: 1984 and 494 units).
+const INTER_ASCENT_SHARE: f32 = 1984.0 / (1984.0 + 494.0);
+
+/// A label with its matches highlighted (see [`simple_list_item_matched`]). The rectangles lie
+/// behind the text, placed by the advance of the text before each range, as Compose's
+/// `getBoundingBox` places a character by its advance; ranges side by side on the line merge.
+fn matched_label(t: &Theme, label: &str, content: rune::Color, matches: &[Range<usize>]) -> El {
+    let style = t.body();
+    let (mc, mm) = (&t.search_match.colors, &t.search_match.metrics);
+    let advance = |end: usize| super::caret::advance(&label[..end], style);
+    let mut boxes: Vec<(f32, f32)> = vec![];
+    let mut sorted = matches.to_vec();
+    sorted.sort_by_key(|r| r.start);
+    for r in sorted.iter().filter(|r| r.start < r.end && r.end <= label.len()) {
+        let (x0, x1) = (advance(r.start), advance(r.end));
+        match boxes.last_mut() {
+            Some(last) if (last.1 - x0).abs() < 0.01 => last.1 = x1,
+            _ => boxes.push((x0, x1)),
+        }
+    }
+    let spans: Vec<rune::Span> = matches.iter().map(|r| rune::Span::new(r.start, r.end).color(mc.foreground)).collect();
+    // Compose's `getBoundingBox` gives the line untrimmed, `lineHeight` (17 points) tall, while the
+    // text takes the trimmed line, Inter's ascent and descent; Rune's line box is that trimmed line
+    // (`TextStyle::rune_line_height`). The leading it lacks goes above and below in proportion to the
+    // ascent and descent, as Compose's `LineHeightStyle.Alignment.Proportional` spreads it.
+    let leading = (t.default_text_style.line_height - style.line_height).max(0.0);
+    let (above, below) = (leading * INTER_ASCENT_SHARE, leading * (1.0 - INTER_ASCENT_SHARE));
+    let mut stack = el();
+    for (x0, x1) in boxes {
+        let h = t.global_metrics.row_height;
+        let radius = mm.corner_size.resolve(x1 - x0, h);
+        // Int UI's start and end backgrounds are the same colour. Rune paints only vertical
+        // gradients, so a style whose colours differ draws its start colour (not done yet).
+        let fill = el().fill(mc.start_background);
+        stack = stack.child(fill.pin(Some(x0), Some(-mm.padding.top - above), None, Some(-mm.padding.bottom - below)).w(x1 - x0).radius(radius));
+    }
+    stack.child(text(label.to_string()).spans(spans).font(style).rounded_lines().single_line().truncate().color(content))
+}
+
 /// Jewel's `SelectableLazyColumn`: the list keyed `key`, its state at `access`, its rows drawn as
 /// [`simple_list_item`]. The caller sizes it; its rows scroll inside it.
-pub fn selectable_lazy_column<S: 'static>(s: &S, t: &Theme, key: &'static str, access: ListAccess<S>) -> El {
+pub fn selectable_lazy_column<S: 'static>(s: &S, t: &Theme, key: &'static str, access: ListAccess<S>) -> El { column(s, t, key, access, None) }
+
+/// The list, with a speed search over it when `search` is given (`speed_search`).
+pub(crate) fn column<S: 'static>(s: &S, t: &Theme, key: &'static str, access: ListAccess<S>, search: Option<SearchAccess<S>>) -> El {
     let l = (access.get)(s);
     let row_h = t.global_metrics.row_height;
     let theme = t.clone();
@@ -104,7 +156,7 @@ pub fn selectable_lazy_column<S: 'static>(s: &S, t: &Theme, key: &'static str, a
     let rows = col().key(viewport_key.clone()).role("presentation").w_full().growth(GrowthSpec::default())
         .virtual_rows(l.items.len(), row_h,
             move |s: &S, i| (access.get)(s).items[i].key.as_str().into(),
-            move |s: &S, i| list_row(s, &theme, key, access, i))
+            move |s: &S, i| list_row(s, &theme, key, access, search, i))
         .on_visible_rows(move |s: &mut S, r| { (access.get_mut)(s).visible = r; false });
     // The rows scroll in a viewport of their own, with no key and no role, as in
     // `scrollable_container`: Rune exposes it as a scroll view that clips, so the rows' bounds in the
@@ -119,13 +171,20 @@ pub fn selectable_lazy_column<S: 'static>(s: &S, t: &Theme, key: &'static str, a
     // focuses the list itself.
     let beside = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden()
         .keeps_text_selection().on_drag(|_: &mut S, _, _| {});
+    // While the search shows, its input has the focus and comes next in the Tab order: the list
+    // leaves the order, so Shift+Tab from the input goes to what comes before the list.
+    let searching = search.is_some_and(|a| (a.get)(s).visible);
     col().key(key).role("group").w_full().h_full()
-        .focusable(true).no_focus_ring()
+        .focusable(!searching).no_focus_ring()
         .on_focus_change(move |s: &mut S, focused, tx| {
             tx.instant();
+            // The focus goes to the search's input and back while the list keeps it in Jewel
+            // (`speed_search`): the list's own focus rules don't run for that.
+            let searching = search.is_some_and(|a| (a.get)(s).visible || (a.get)(s).returning);
+            if let Some(a) = search { (a.get_mut)(s).returning = false }
             let l = (access.get_mut)(s);
             l.focused = focused;
-            if focused {
+            if focused && !searching {
                 let rows: Vec<ListRow> = l.rows();
                 let mut sel = l.selection.clone();
                 // A Tab on macOS sends a typed '\t' after the press that moved focus, and Jewel's
@@ -142,35 +201,59 @@ pub fn selectable_lazy_column<S: 'static>(s: &S, t: &Theme, key: &'static str, a
                 l.saw();
             }
         })
-        .on_key(move |s: &mut S, k, tx| {
-            if k.key == Key::Tab { return false }
-            let mods = Mods { shift: k.mods.shift, ctrl: k.mods.ctrl, meta: k.mods.cmd };
-            let l = (access.get_mut)(s);
-            let rows: Vec<ListRow> = l.rows();
-            let mut sel = l.selection.clone();
-            l.reconcile(&rows, &mut sel);
-            let lk = list_key(&k.key);
-            let handled = match lk {
-                Some(lk) => list_selection::key_down(&rows, &mut sel, l.mode, Bindings::host(), lk, mods, l.visible.len()),
-                None => { if sel.anchor.is_none() { list_selection::key_down(&rows, &mut sel, SelectionMode::None, Bindings::host(), ListKey::Down, mods, 0); } false }
-            };
-            // Jewel's `LazyColumn` doesn't scroll by key, so a scrolling key the list's rules leave
-            // (Page Down in single mode) still stays here: Rune's viewport would scroll on it.
-            let scrolling = matches!(k.key, Key::Up | Key::Down | Key::Home | Key::End | Key::PageUp | Key::PageDown);
-            // Jewel scrolls to the anchor the key left, then its selection effect moves an anchor
-            // that isn't selected (`sync_anchor`).
-            let to = sel.anchor.and_then(|a| list_selection::scroll_to(a, l.visible.clone()));
-            list_selection::sync_anchor(&rows, &l.selection.selected, &mut sel);
-            l.selection = sel;
-            l.saw();
-            if handled {
-                tx.instant();
-                if let Some(first) = to { tx.scroll_to_y(viewport_key.clone(), first as f32 * row_h) }
-            }
-            handled || scrolling
-        })
+        .on_key(move |s: &mut S, k, tx| key_down(s, k, tx, key, access, search, row_h))
         .child(beside)
         .child(viewport)
+        .children(search.and_then(|a| super::speed_search::entries_watch(s, key, access, a, row_h)))
+}
+
+/// A key down on the list keyed `key`: the speed search's first, when there is one, then the list's.
+/// The search's input calls it too, as the list takes the keys in Jewel while the input shows.
+pub(crate) fn key_down<S: 'static>(s: &mut S, k: &rune::KeyEvent, tx: &mut rune::Tx, key: &'static str, access: ListAccess<S>,
+                                    search: Option<SearchAccess<S>>, row_h: f32) -> bool {
+    let viewport_key = format!("{key}_viewport");
+    if let Some(a) = search && speed_search::list_key_preview(s, k, tx, key, access, a, row_h) { return true }
+    if k.key == Key::Tab { return false }
+    let mods = Mods { shift: k.mods.shift, ctrl: k.mods.ctrl, meta: k.mods.cmd };
+    // While a search shows text, Down and Up step through its matches, and Select All does nothing
+    // (`SpeedSearchableLazyColumnKeyActions`).
+    let searching = search.map(|a| (a.get)(s)).filter(|ss| ss.visible);
+    let matching = searching.filter(|ss| !ss.search_text().is_empty()).map(|ss| ss.matching_indexes().to_vec());
+    let select_all_blocked = searching.is_some();
+    let l = (access.get_mut)(s);
+    let rows: Vec<ListRow> = l.rows();
+    let mut sel = l.selection.clone();
+    l.reconcile(&rows, &mut sel);
+    let lk = list_key(&k.key);
+    let plain = !mods.shift && !mods.ctrl && !mods.meta;
+    let handled = match (lk, &matching) {
+        (Some(ListKey::A), _) if select_all_blocked && l.mode == SelectionMode::Multiple && list_selection::is_select_all(Bindings::host(), mods) => true,
+        (Some(lk @ (ListKey::Down | ListKey::Up)), Some(m)) if plain && sel.anchor.is_some() => {
+            let a = sel.anchor.unwrap();
+            let next: Vec<usize> = if lk == ListKey::Down { m.iter().copied().filter(|&i| i > a).collect() }
+                else { m.iter().copied().filter(|&i| i < a).rev().collect() };
+            list_selection::select_among(&rows, &mut sel, next);
+            true
+        }
+        (Some(lk), _) => list_selection::key_down(&rows, &mut sel, l.mode, Bindings::host(), lk, mods, l.visible.len()),
+        (None, _) => { if sel.anchor.is_none() { list_selection::key_down(&rows, &mut sel, SelectionMode::None, Bindings::host(), ListKey::Down, mods, 0); } false }
+    };
+    // Jewel's `LazyColumn` doesn't scroll by key, so a scrolling key the list's rules leave (Page
+    // Down in single mode) still stays here: Rune's viewport would scroll on it.
+    let scrolling = matches!(k.key, Key::Up | Key::Down | Key::Home | Key::End | Key::PageUp | Key::PageDown);
+    // Jewel scrolls to the anchor the key left, then its selection effect moves an anchor that
+    // isn't selected (`sync_anchor`).
+    let to = sel.anchor.and_then(|a| list_selection::scroll_to(a, l.visible.clone()));
+    list_selection::sync_anchor(&rows, &l.selection.selected, &mut sel);
+    let changed = l.selection.selected != sel.selected;
+    l.selection = sel;
+    l.saw();
+    if handled {
+        tx.instant();
+        if let Some(first) = to { tx.scroll_to_y(viewport_key.clone(), first as f32 * row_h) }
+    }
+    if changed && let Some(a) = search { speed_search::follow_matches(s, tx, key, access, a, row_h) }
+    handled || scrolling
 }
 
 /// The list keys a key event names: the arrows, Home and End, the page keys, and A.
@@ -186,8 +269,9 @@ fn list_key(k: &Key) -> Option<ListKey> {
 
 /// Row `i`: keyed by its item's key, with the selected look while selected, and a press that acts
 /// when the pointer goes down.
-fn list_row<S: 'static>(s: &S, t: &Theme, list_key: &'static str, access: ListAccess<S>, i: usize) -> El {
+fn list_row<S: 'static>(s: &S, t: &Theme, list_key: &'static str, access: ListAccess<S>, search: Option<SearchAccess<S>>, i: usize) -> El {
     let l = (access.get)(s);
+    let ss = search.map(|a| (a.get)(s));
     let item = &l.items[i];
     let selected = l.selection.is_selected(&item.key);
     let row_key = item.key.clone();
@@ -198,6 +282,10 @@ fn list_row<S: 'static>(s: &S, t: &Theme, list_key: &'static str, access: ListAc
         .on_drag(move |s: &mut S, d, tx| {
             if d.phase != rune::Phase::Down { return }
             tx.instant();
+            // A press while the search shows takes the focus off its input, which hides the search
+            // (`dismissOnLoseFocus`). It hides here, so the list is back in the Tab order and takes
+            // the focus this asks for.
+            if let Some(a) = search { super::speed_search::hide_on_focus_loss(s, access, a) }
             tx.focus(list_key, false);
             let m = tx.mods();
             let mods = Mods { shift: m.shift, ctrl: m.ctrl, meta: m.cmd };
@@ -210,8 +298,12 @@ fn list_row<S: 'static>(s: &S, t: &Theme, list_key: &'static str, access: ListAc
             l.selection = sel;
             l.saw();
         });
+    // While the search's input has the focus, the list still draws active, as it keeps the focus in
+    // Jewel. Each row shows its match.
+    let active = l.focused || ss.is_some_and(|ss| ss.visible);
+    let matches = ss.and_then(|ss| ss.match_for(&item.label)).unwrap_or(&[]);
     let row = el().key(item.key.clone()).label(item.label.clone()).role("group").w_full()
-        .child(simple_list_item(t, &item.label, selected, l.focused));
+        .child(simple_list_item_matched(t, &item.label, selected, active, matches));
     // Jewel gives a row that can't be selected no pointer handler (`appendEntry`,
     // SelectableLazyColumn.kt:496-512), so a press on it changes nothing.
     if item.selectable { row.child(press) } else { row }

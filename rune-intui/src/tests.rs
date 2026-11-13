@@ -14,6 +14,8 @@ const OUT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../out/rune");
 const SCENARIOS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../scenarios");
 
 pub fn runtime<S: Spec>() -> Runtime<S> {
+    // A caret holds still in the parity runs, as the oracles' does (`NoCaretBlink`, #239).
+    ruwel::caret::set_blink(false);
     let mut rt = ruwel::fonts::runtime(S::default(), S::view, S::SIZE, Env::new(false, 2.0));
     rt.frame(0.0);
     rt
@@ -116,16 +118,33 @@ pub fn check_held_keys(steps: &[Value]) {
     assert!(down.is_empty(), "the scenario ends with {} still down; end each held key with key_up", down.join(", "));
 }
 
-/// The key a scenario step names, with the step's modifiers. ⌘A arrives as `Key::Command`, as
-/// Rune's script and window give it.
+/// Every key name a scenario step can use: the same names as the oracle's `SCENARIO_KEY_NAMES`
+/// (`jewel-oracle/src/main/kotlin/ScenarioKeys.kt`) and `scenarios/to_rune_script.py`'s `KEYS`, which
+/// `the_runners_name_the_same_keys` checks.
+const SCENARIO_KEY_NAMES: &[&str] = &["Tab", "Space", "Enter", "Left", "Right", "Up", "Down", "Home", "End", "PageUp", "PageDown", "Escape",
+    "Backspace", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y",
+    "Z"];
+
+/// The key a scenario step names, with the step's modifiers. A letter types its lower-case
+/// character (#239), or its capital with Shift; with ⌘ it arrives as `Key::Command`, as Rune's
+/// script and window give ⌘A, and with Control it types nothing, as the oracles' `letterChar`.
 fn scenario_key(step: &Value) -> KeyEvent {
     let mods = step_mods(step);
     let key = match step["name"].as_str().unwrap() {
         "Tab" => Key::Tab, "Space" => Key::Text(" ".into()), "Enter" => Key::Enter, "Left" => Key::Left, "Right" => Key::Right,
         "Up" => Key::Up, "Down" => Key::Down, "Home" => Key::Home, "End" => Key::End, "PageUp" => Key::PageUp, "PageDown" => Key::PageDown,
-        "Escape" => Key::Escape,
-        "A" if mods.cmd => Key::Command('a'),
-        "A" => Key::Text("a".into()),
+        "Escape" => Key::Escape, "Backspace" => Key::Backspace,
+        n if n.len() == 1 && n.as_bytes()[0].is_ascii_uppercase() => {
+            let c = n.as_bytes()[0].to_ascii_lowercase() as char;
+            match () {
+                _ if mods.cmd => Key::Command(c),
+                // Rune's window gives Control with a letter as the letter's text, which a field
+                // ignores; ⌘ takes `Command` above. Either way no character is typed.
+                _ if mods.ctrl => Key::Text(c.to_string()),
+                _ if mods.shift => Key::Text(c.to_ascii_uppercase().to_string()),
+                _ => Key::Text(c.to_string()),
+            }
+        }
         n => panic!("key {n}") };
     KeyEvent { key, mods }
 }
@@ -318,6 +337,10 @@ fn scenario_steps_name_their_modifiers() {
     assert!(m.shift && m.cmd && !m.ctrl);
     assert_eq!(scenario_key(&json!({"op": "key", "name": "A", "mods": ["meta"]})).key, Key::Command('a'));
     assert_eq!(scenario_key(&json!({"op": "key", "name": "A", "mods": ["ctrl"]})).key, Key::Text("a".into()));
+    assert_eq!(scenario_key(&json!({"op": "key", "name": "S"})).key, Key::Text("s".into()));
+    assert_eq!(scenario_key(&json!({"op": "key", "name": "Backspace"})).key, Key::Backspace);
+    assert_eq!(scenario_key(&json!({"op": "key", "name": "B", "mods": ["shift"]})).key, Key::Text("B".into()));
+    assert_eq!(scenario_key(&json!({"op": "key", "name": "S", "mods": ["meta"]})).key, Key::Command('s'));
     assert!(std::panic::catch_unwind(|| step_mods(&json!({"op": "click", "key": "k", "mods": ["cmd"]}))).is_err());
     assert!(std::panic::catch_unwind(|| step_mods(&json!({"op": "move", "key": "k", "mods": ["shift"]}))).is_err());
 }
@@ -491,4 +514,54 @@ mod wheel {
     fn a_wheel_step_scrolls_one_axis() {
         offsets(json!([{"op": "wheel", "key": "down", "dx": 1, "dy": 1}]));
     }
+}
+
+/// The four runners name the same keys (#239): this runner's names, the oracle's
+/// `SCENARIO_KEY_NAMES`, which both Kotlin runners take (`ScenarioKeysTest`), and the keys of
+/// `scenarios/to_rune_script.py`. Each name maps here too.
+#[test]
+fn the_runners_name_the_same_keys() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+    let kotlin = std::fs::read_to_string(format!("{root}/jewel-oracle/src/main/kotlin/ScenarioKeys.kt")).unwrap();
+    let list = &kotlin[kotlin.find("val SCENARIO_KEY_NAMES = listOf(").expect("the oracle's names")..];
+    let list = &list[..list.find(')').unwrap()];
+    let quoted = |s: &str| s.split('"').skip(1).step_by(2).map(str::to_string).collect::<Vec<_>>();
+    let python = std::fs::read_to_string(format!("{root}/scenarios/to_rune_script.py")).unwrap();
+    let keys = &python[python.find("KEYS = {").expect("the script's keys")..];
+    let keys = &keys[..keys.find('}').unwrap()];
+    let py: Vec<String> = keys.split(',').filter_map(|e| quoted(e).first().cloned()).collect();
+    let mut ours: Vec<String> = SCENARIO_KEY_NAMES.iter().map(|s| s.to_string()).collect();
+    let (mut kt, mut py) = (quoted(list), py);
+    for v in [&mut ours, &mut kt, &mut py] { v.sort() }
+    assert_eq!(kt, ours, "the oracle's SCENARIO_KEY_NAMES and this runner's names");
+    assert_eq!(py, ours, "to_rune_script.py's KEYS and this runner's names");
+    for n in SCENARIO_KEY_NAMES { scenario_key(&json!({"op": "key", "name": n})); }
+}
+
+/// A key on "S" types 's' into a focused field, as the oracle's does (#239).
+#[test]
+fn a_letter_types_into_a_field() {
+    struct F { edit: rune::TextEdit }
+    fn view(s: &F, _: &mut rune::Cx<F>) -> rune::El {
+        rune::col().child(rune::text_input(&s.edit, ruwel::Theme::light().body()).key("field").on_edit(|s: &mut F| &mut s.edit).w(100.0))
+    }
+    let mut rt = ruwel::fonts::runtime(F { edit: rune::TextEdit::new("") }, view, (200.0, 100.0), Env::new(false, 2.0));
+    rt.frame(1.0 / 60.0);
+    rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+    for n in ["S", "E", "T", "Backspace"] {
+        let k = scenario_key(&json!({"op": "key", "name": n}));
+        rt.key(k.clone());
+        rt.key_up(k);
+        rt.frame(1.0 / 60.0);
+    }
+    assert_eq!(rt.state.edit.text, "se");
+    // Shift types the capital; ⌘S and Ctrl+S type nothing.
+    for st in [json!({"op": "key", "name": "B", "mods": ["shift"]}), json!({"op": "key", "name": "S", "mods": ["meta"]}),
+               json!({"op": "key", "name": "S", "mods": ["ctrl"]})] {
+        let k = scenario_key(&st);
+        rt.key(k.clone());
+        rt.key_up(k);
+        rt.frame(1.0 / 60.0);
+    }
+    assert_eq!(rt.state.edit.text, "seB");
 }

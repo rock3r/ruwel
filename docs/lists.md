@@ -208,9 +208,8 @@ width and the virtual rows.
 ## Speed search
 
 Speed search lets a user find a row in a list or a tree by typing part of its text. Ruwel ports it
-in three steps, and this section covers the first one, the matcher. The search field on a list, and
-then on a tree, come next. The search field has to wait for in-window popups, because Jewel draws it
-in a popup over the list.
+in three steps: the matcher, the search on a list, and then the search on a tree, which is still to
+come.
 
 ### The matcher
 
@@ -254,6 +253,118 @@ identifiers, accented letters, Japanese, letters outside the Basic Multilingual 
 characters whose case changes their length. A Gradle test fails when the committed file or the
 character table differs from a fresh dump. Another test matches a pattern against 100,000 names.
 
+## Speed search on a list
+
+Ruwel's `speed_searchable_lazy_column` ports Jewel's `SpeedSearchArea` with a
+`SpeedSearchableLazyColumn` inside it. It draws a selectable list that passes the keys a user
+types on to its search.
+
+The app keeps the search's state in a `SpeedSearch` beside the list's `SelectableList`. The list
+draws the search's input itself, under the second key it is given. For that it needs the view's
+`Cx`, the icons and the display scale, as in this view:
+
+```rust
+const FILES: ListAccess<App> = ListAccess { get: |s| &s.files, get_mut: |s| &mut s.files };
+const SEARCH: SearchAccess<App> = SearchAccess { get: |s| &s.search, get_mut: |s| &mut s.search };
+
+col().w(220.0).h(240.0)
+    .child(speed_searchable_lazy_column(s, cx, t, Some(&icons), scale, "files", "files_input", FILES, SEARCH))
+```
+
+The search matches each row's text with the pattern matcher, and skips rows that can't be
+selected. `SpeedSearch` gives the typed text, whether anything matches, and the match of each row.
+
+### What the search does
+
+With the list focused, typing a letter, a digit or one of Swing's punctuation marks shows the search
+input above the list and starts the search. While the search shows, each row highlights the parts
+of its text that match.
+
+The selection follows the matches. A selected row that still matches stays selected. Otherwise the
+list selects the visible match closest to a selected row. When no visible row matches, it selects
+the first match below the rows that show, or else the first one above them, and scrolls to it.
+
+While the search shows, the Down and Up keys move the selection from one match to the next, and the
+rows between are skipped. In a list that selects many rows, ⌘A (Ctrl+A) selects nothing while the
+search shows.
+
+The user edits the search with Backspace, which removes the last character, and with Alt and
+Backspace together, which clear the whole text. Pressing Enter changes neither the search nor the
+list. When the text matches no row, the input turns to its error look, and the selection stays
+where it was.
+
+The Escape key hides the search and gives the focus back to the list. A second Escape then goes to
+the list, as it would without a search. Tab and Shift+Tab also hide the search, and move the focus
+from the list's place in the Tab order: Tab to what follows the list, and Shift+Tab to what comes
+before it.
+
+Jewel's search input is a popup that can't take the focus, but its field asks for the focus, so
+Jewel reports the input as focused while the window's focus stays with the list. Ruwel does the
+same: the input's field holds Rune's focus and passes every key on to the list. The rows keep
+drawing as in a focused list while the search shows.
+
+Jewel's quirks stay. A typed character goes at the end of the text, wherever the caret is. Delete
+removes nothing, but still takes the key. A list that shows 6 rows or fewer doesn't scroll to a
+match, because Jewel's `scrollToItem` then has no room to scroll in, so the match stays out of view.
+
+### What the search draws
+
+The input is Jewel's `SearchTextField` with no clear button: a search icon, then the text, at least
+as wide as ten "H" characters and 28 points tall, with a 1-point border in the speed search's border
+colour on its background. It sits above the list, from the list's left edge, with its bottom on
+the list's top edge, and moves down into the window when there is no room above. Its style is
+`theme.speed_search`, and the field's is `theme.search_text_field`. When nothing matches, its text
+takes the error colour.
+
+Jewel draws the input in a popup. Ruwel draws it in the tree, right after the list, and raises it
+over everything else, so that Rune's Tab order runs through it from the list's place. While the
+search shows, the list itself leaves the Tab order, so that Shift+Tab goes past it.
+
+Ruwel draws the input's caret the way Compose draws the caret of a focused text field. The caret is
+as tall as the line and 1 point wide, rounded down to a whole number of device pixels, and Ruwel
+centres it on a pixel so that its edges stay sharp. The caret appears as soon as the input shows,
+disappears after 500 ms, and then blinks at that rate. Every edit starts the blink again with the
+caret shown. In the parity runs the caret doesn't blink, because the oracles also hold it still.
+
+A match's highlight follows `theme.search_match`: a yellow rectangle with 2.5-point corners behind
+the matched characters, in the match foreground colour. Compose places it on the line's text layout
+box, 2 points beyond it above and below. That box is the line untrimmed, 17 points tall for the body
+text, while the text itself takes only the trimmed line, Inter's ascent and descent. Rune's line box
+is that trimmed line, 15.5 points, so Ruwel adds the leading it lacks: 1.2 points above and 0.3
+below, in proportion to Inter's ascent and descent. Matches side by side on a line share one
+rectangle.
+
+### Where the search differs from Jewel
+
+A search match style whose start and end backgrounds differ draws a gradient in Jewel. Rune paints
+only vertical gradients, so Ruwel draws the start colour. Int UI's two colours are the same.
+
+Because the input is in the tree, an ancestor that clips the list clips the input too, which
+Jewel's popup escapes: a list in a scrolling container with no room above it can cut the input
+off. The input also stays in the window only at its top and left edges, since a view in Rune
+doesn't know the window's size.
+
+The headless oracle's test input sends no typed character with a Tab, so there the list selects its
+first row on Tab, as in the selectable lists. The parity check allows that difference at the Tab
+step of each scenario. Rune also mounts rows below the view that Jewel doesn't compose, and the
+check allows those rows too.
+
+### How the search is tested
+
+The `speed_search_lists` parity fixture has a list of 40 file names, 240 points tall, so 10 rows
+show. Its `keys` scenario focuses the list, types "set", steps through the matches with Down and Up,
+types a character that matches nothing and takes it back, and presses Enter and Escape twice. Its
+`off_screen` scenario types "url", whose one match lies below the rows that show. Its `tab`
+scenario leaves the input with Tab and with Shift+Tab, for which the fixture has a button after
+the list. After every step,
+both runners record the selection, the anchor, the first visible row, and whether the search shows
+with its text and whether it matches.
+
+Unit tests in `rune-intui/src/ruwel/speed_search.rs` check the key rules, with Jewel's quirks. In a
+window, they check the focus and Escape, the steps through the matches, the scroll to a match off
+screen and the list too short to scroll, a press on a row, and the caret's blink starting again on
+each edit. `rune-intui/src/ruwel/caret.rs` tests the blink.
+
 The showcase's Speed search page matches what you type against a fixed list of names. It highlights
 the matched parts of each name with Jewel's search match colours, and dims the names that don't
-match.
+match. Beside it is a list of files to search: press a row, then type.

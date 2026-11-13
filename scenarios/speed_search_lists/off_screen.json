@@ -1,0 +1,11 @@
+{
+  "name": "off_screen",
+  "doc": "Tab focuses the list. Typing u, r and l makes \"url\", whose one match, UrlUtils.kt, lies below the rows that show: the selection moves to it and the list scrolls to it, as Jewel's effect does when no visible row matches. Escape hides the search and gives the focus back to the list.",
+  "steps": [
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "U"},
+    {"op": "key", "name": "R"},
+    {"op": "key", "name": "L", "snap": "ss_jump"},
+    {"op": "key", "name": "Escape", "snap": "ss_jump_hidden"}
+  ]
+}

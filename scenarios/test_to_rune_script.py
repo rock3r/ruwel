@@ -156,6 +156,16 @@ class StepMods(unittest.TestCase):
         ev = [e for e in convert({"steps": [{"op": "key", "name": "A", "mods": ["meta"]}]})["events"] if e.get("type") in ("key", "key-up")]
         self.assertEqual([(e["name"], e.get("cmd")) for e in ev], [("a", True), ("a", True)])
 
+    def test_a_letter_types_its_lower_case_character(self):
+        # #239: a key on "S" types "s" in Rune's script, and Backspace is a key of its own.
+        ev = [e for e in convert({"steps": [{"op": "key", "name": "S"}, {"op": "key", "name": "Backspace"}]})["events"] if e.get("type") == "key"]
+        self.assertEqual([e["name"] for e in ev], ["s", "Backspace"])
+
+    def test_shift_types_the_capital_and_a_shortcut_stays_lower_case(self):
+        ev = [e for e in convert({"steps": [{"op": "key", "name": "B", "mods": ["shift"]}, {"op": "key", "name": "S", "mods": ["meta"]}]})["events"]
+              if e.get("type") == "key"]
+        self.assertEqual([(e["name"], e.get("shift"), e.get("cmd")) for e in ev], [("B", True, None), ("s", None, True)])
+
     def test_a_step_without_mods_holds_nothing(self):
         ev = convert({"steps": [{"op": "click", "at": [1, 2]}, {"op": "key", "name": "Down"}]})["events"]
         self.assertFalse(any("hold" in e or e.get("shift") for e in ev))

@@ -284,6 +284,8 @@ fn is_lower(c: u16) -> bool { flags(c) & LOWER != 0 }
 fn is_letter(c: u16) -> bool { flags(c) & LETTER != 0 }
 fn is_digit(c: u16) -> bool { flags(c) & DIGIT != 0 }
 fn is_letter_or_digit(c: u16) -> bool { flags(c) & (LETTER | DIGIT) != 0 }
+/// Kotlin's `Char.isLetterOrDigit()` for one UTF-16 unit, as Jewel's speed search reads a typed character.
+pub(crate) fn char_is_letter_or_digit(c: u16) -> bool { is_letter_or_digit(c) }
 fn is_whitespace(c: u16) -> bool { flags(c) & WHITESPACE != 0 }
 fn is_ideographic(c: u16) -> bool { flags(c) & IDEOGRAPHIC != 0 }
 fn script(c: u16) -> Script { [Script::Other, Script::Hiragana, Script::Katakana, Script::Common][(flags(c) >> 6) as usize] }

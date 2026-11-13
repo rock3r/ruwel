@@ -174,14 +174,25 @@ const IMAGE_MEAN_BUDGET: f64 = 1.0; // same file on both sides: 0.49-0.76 (night
 // the TEXT_INK_SHARE of label pixels furthest from the background (the box's most common colour),
 // and its colour is the median of those pixels per channel. The two medians may differ by at most
 // TEXT_INK_TOL in any channel.
+//
+// The share takes at most the text's pixels, those at least half as far from the background as
+// the furthest one. In a wide box with a short text, such as a text field's box at
+// its minimum width, a tenth of the box runs past the glyphs into their anti-aliasing, whose
+// median moves with a fraction of a pixel (#239). A box whose furthest pixel is less than
+// TEXT_INK_FLOOR from the background holds no text, and has no ink.
 const TEXT_INK_SHARE: f64 = 0.10;
+const TEXT_INK_FLOOR: f64 = 16.0;
 // Calibrated on 2x on-screen goldens (Apple M1 Max, macOS 27.2): every text control of every current
 // fixture measures 0 (264 controls over 40 scenes); the dark disabled radio label drawn with gray 7
-// instead of gray 8 measures 23 (its text mean moves only to 6.5, under TEXT_MEAN_BUDGET).
+// instead of gray 8 measures 23 (its text mean moves only to 6.5, under TEXT_MEAN_BUDGET). With the
+// share capped at the text's pixels (#239), the headless run measures 0 in 2,382 of its 2,403 text
+// controls over 230 frames, 1 in 9 and 2 in 12 (tab strip labels), as with the share alone except
+// the speed search's input, whose 20 and 9 became 0; the gray 7 label still measures 23.
 const TEXT_INK_TOL: f64 = 4.0;
 
-/// The ink colour of the text pixels `idx` of `im`, or None when there are none: the median, per
-/// channel, of the TEXT_INK_SHARE of pixels furthest from the background behind them.
+/// The ink colour of the text pixels `idx` of `im`, or None when there are none or none is
+/// TEXT_INK_FLOOR from the background: the median, per channel, of the TEXT_INK_SHARE of pixels
+/// furthest from the background behind them, but of no more than the text's pixels.
 ///
 /// `idx` is the label box. The background behind a pixel is local: in its column, the colour
 /// between the pixel just above the box and the pixel just below it, interpolated by the row. On a
@@ -205,14 +216,18 @@ fn ink_colour(im: &Img, idx: &[usize]) -> Option<[u8; 3]> {
         let t = t / (y1 - y0) as f64;
         [0, 1, 2].map(|c| a[c] as f64 + (b[c] as f64 - a[c] as f64) * t)
     };
-    let dist = |i: usize| -> u32 {
+    let dist = |i: usize| -> f64 {
         let (p, b) = (im.px[i], bg(i % im.w, i / im.w));
-        ((0..3).map(|c| (p[c] as f64 - b[c]).abs()).fold(0.0, f64::max) * 16.0).round() as u32
+        (0..3).map(|c| (p[c] as f64 - b[c]).abs()).fold(0.0, f64::max)
     };
-    let mut far: Vec<(u32, [u8; 4])> = idx.iter().map(|&i| (dist(i), im.px[i])).collect();
-    far.sort_by_key(|(d, p)| (std::cmp::Reverse(*d), *p));
-    let mut far: Vec<[u8; 4]> = far.into_iter().map(|(_, p)| p).collect();
-    far.truncate(((idx.len() as f64 * TEXT_INK_SHARE).ceil() as usize).max(1));
+    let dists: Vec<(f64, [u8; 4])> = idx.iter().map(|&i| (dist(i), im.px[i])).collect();
+    let furthest = dists.iter().map(|(d, _)| *d).fold(0.0, f64::max);
+    if furthest < TEXT_INK_FLOOR { return None; }
+    let text = dists.iter().filter(|(d, _)| *d >= furthest / 2.0).count();
+    let n = ((idx.len() as f64 * TEXT_INK_SHARE).ceil() as usize).min(text).max(1);
+    let mut far = dists;
+    far.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    let far: Vec<[u8; 4]> = far.into_iter().take(n).map(|(_, p)| p).collect();
     let median = |c: usize| { let mut v: Vec<u8> = far.iter().map(|p| p[c]).collect(); v.sort_unstable(); v[v.len() / 2] };
     Some([median(0), median(1), median(2)])
 }
@@ -592,12 +607,17 @@ fn judge_control(n: &Node, rune: RuneFacts, labels: &[(String, [f64; 4])], glyph
     let mut out = json!({"key": n.key, "rule": "chrome_and_text", "chrome_px": cn, "chrome_over_tol": cbad, "chrome_ratio": allowed::metric_json(chrome_ratio),
         "text_mean_delta": allowed::metric_json(text_mean), "text_max_delta": tmax, "text_diag": text_diag});
     let mut ok = chrome.ok && text.ok;
-    if let (Some(ja), Some(rb)) = (ink_colour(a, &text_px), ink_colour(b, &text_px)) {
-        let d = ink_delta(ja, rb);
+    // Ink on one side only is a text missing on the other (or drawn in its background's colour),
+    // which the text mean alone can miss for a short text in a wide box: it fails as the largest
+    // delta. With no ink on either side there is no text to judge.
+    let (ja, rb) = (ink_colour(a, &text_px), ink_colour(b, &text_px));
+    if ja.is_some() || rb.is_some() {
+        let d = match (ja, rb) { (Some(ja), Some(rb)) => ink_delta(ja, rb), _ => 255.0 };
         let v = ledger.judge(&Target::pixels(&n.key, s, "text_ink_delta"), &Measure::Metric { value: d, budget: TEXT_INK_TOL });
         out["text_ink_delta"] = allowed::metric_json(d);
         out["text_ink_jewel"] = json!(ja);
         out["text_ink_rune"] = json!(rb);
+        if ja.is_none() != rb.is_none() { out["text_ink_missing"] = json!(if ja.is_none() { "jewel" } else { "rune" }); }
         allowed_by.extend(v.allowed_by);
         ok = ok && v.ok;
     }
@@ -718,7 +738,7 @@ fn main() {
         "allowed_differences": entries, "shims": shims,
         "provenance": {"jewel": provenance("jewel/provenance.json"), "jewel_styling": provenance("jewel/styling.provenance.json"),
             "jewel_screen": provenance("jewel_screen/provenance.json"), "rune": provenance("rune/provenance.json")},
-        "budgets": {"chrome_tol": CHROME_TOL, "chrome_budget": CHROME_BUDGET, "text_mean_budget": TEXT_MEAN_BUDGET, "text_ink_tol": TEXT_INK_TOL, "text_ink_share": TEXT_INK_SHARE, "image_mean_budget": IMAGE_MEAN_BUDGET, "bounds_tol_pt": BOUNDS_TOL_PT}});
+        "budgets": {"chrome_tol": CHROME_TOL, "chrome_budget": CHROME_BUDGET, "text_mean_budget": TEXT_MEAN_BUDGET, "text_ink_tol": TEXT_INK_TOL, "text_ink_share": TEXT_INK_SHARE, "text_ink_floor": TEXT_INK_FLOOR, "image_mean_budget": IMAGE_MEAN_BUDGET, "bounds_tol_pt": BOUNDS_TOL_PT}});
     std::fs::write(root.join("report.json"), serde_json::to_string_pretty(&report).unwrap()).unwrap();
     let fails = report.to_string().matches("\"ok\":false").count();
     println!("{}", serde_json::to_string_pretty(&report).unwrap());
@@ -1033,9 +1053,12 @@ mod text_ink_tests {
     /// A 120 x 44 image on the dark background with "text" in the label box (20, 14, 80, 16) at
     /// scale 1: 8 stems, each 2 pixels of solid `ink` with one anti-aliased column on each side at
     /// `aa` coverage, 12 rows high.
-    fn text(ink: [u8; 3], aa: f64) -> Img {
+    fn text(ink: [u8; 3], aa: f64) -> Img { glyphs(ink, aa, 8) }
+    /// `n` glyphs of 4 columns, from x 24 on, 9 apart: an edge column at `aa`, two at full ink, an
+    /// edge column at 1 - `aa`.
+    fn glyphs(ink: [u8; 3], aa: f64, n: usize) -> Img {
         let mut im = Img { w: 120, h: 44, px: vec![BG; 120 * 44] };
-        for k in 0..8 {
+        for k in 0..n {
             let x = 24 + k * 9;
             for y in 16..28 {
                 im.px[y * 120 + x] = mix(ink, aa);
@@ -1118,6 +1141,49 @@ mod text_ink_tests {
         assert_eq!(v["ok"], json!(false), "{v}");
         let v = verdict(&on_gradient(white), &on_gradient(white));
         assert_eq!(v["text_ink_delta"].as_f64(), Some(0.0), "{v}");
+    }
+
+    /// A short text in a wide box, as in a text field at its minimum width (#239): two glyphs fill
+    /// under a tenth of the label box, so a tenth of the box would reach into their anti-aliased
+    /// edges, and edges 0.1 apart in coverage measured 10 apart in colour. Most of the text's pixels
+    /// are its full-ink ones, the same on both sides.
+    #[test]
+    fn a_short_text_in_a_wide_box_is_judged_by_its_glyphs() {
+        let v = verdict(&glyphs(GRAY_8, 0.4, 2), &glyphs(GRAY_8, 0.3, 2));
+        assert_eq!(v["text_ink_delta"].as_f64(), Some(0.0), "{v}");
+        assert_eq!(v["text_ink_jewel"], json!(GRAY_8));
+        assert_eq!(v["ok"], json!(true), "{v}");
+        let v = verdict(&glyphs(GRAY_8, 0.4, 2), &glyphs(GRAY_7, 0.4, 2));
+        assert_eq!(v["text_ink_delta"].as_f64(), Some(23.0), "a wrong colour still fails: {v}");
+    }
+
+    /// A box with no text in it has no ink, rather than the colour of its noise.
+    #[test]
+    fn a_box_without_text_has_no_ink() {
+        let mut im = Img { w: 120, h: 44, px: vec![BG; 120 * 44] };
+        let idx: Vec<usize> = (14..30).flat_map(|y| (20..100).map(move |x| y * 120 + x)).collect();
+        assert_eq!(ink_colour(&im, &idx), None);
+        // A faint smudge under TEXT_INK_FLOOR is still no text.
+        for &i in &idx[..40] { im.px[i] = [BG[0] + 10, BG[1] + 10, BG[2] + 10, 255]; }
+        assert_eq!(ink_colour(&im, &idx), None);
+        let v = verdict(&im, &im);
+        assert!(v["text_ink_delta"].is_null(), "{v}");
+        assert_eq!(v["ok"], json!(true), "no text on either side: {v}");
+    }
+
+    /// A text on one side and none on the other fails, though a short text in a wide box moves the
+    /// text mean less than TEXT_MEAN_BUDGET.
+    #[test]
+    fn a_text_missing_on_one_side_fails() {
+        let empty = Img { w: 120, h: 44, px: vec![BG; 120 * 44] };
+        let v = verdict(&glyphs(GRAY_8, 0.4, 2), &empty);
+        assert!(v["text_mean_delta"].as_f64().unwrap() < TEXT_MEAN_BUDGET, "the mean alone would pass: {v}");
+        assert_eq!(v["text_ink_delta"].as_f64(), Some(255.0), "{v}");
+        assert_eq!(v["text_ink_missing"], json!("rune"), "{v}");
+        assert_eq!(v["ok"], json!(false), "{v}");
+        let v = verdict(&empty, &glyphs(GRAY_8, 0.4, 2));
+        assert_eq!(v["text_ink_missing"], json!("jewel"), "{v}");
+        assert_eq!(v["ok"], json!(false), "{v}");
     }
 }
 

@@ -53,7 +53,9 @@ import oracle.requireCurrentHeadlessRun
 import oracle.writeProvenance
 
 /** The AWT key code and character of a scenario step's key ([oracle.awtKey]). */
-private fun awtKey(step: kotlinx.serialization.json.JsonObject): Pair<Int, Char> = oracle.awtKey(step["name"]!!.jsonPrimitive.content)
+/** A step's key, with the character a letter types with the step's modifier keys (`letterChar`). */
+private fun awtKey(step: kotlinx.serialization.json.JsonObject): Pair<Int, Char> =
+    oracle.awtKey(step["name"]!!.jsonPrimitive.content, oracle.stepMods(step))
 
 internal class Synthetic(private val root: java.awt.Container) : PrimaryMouse {
     var x = 0; var y = 0
@@ -605,8 +607,8 @@ fun main(args: Array<String>) {
                 focusable = mode.focusableWindows, title = "jewel-oracle") {
                 if (mode == FocusMode.NONE) remember(window) { guard.watch(window, "the ${run.fixture.name} window") }
                 Box(Modifier.fillMaxSize().background(Color.White)) {
-                    if (mode == FocusMode.REAL) run.fixture.Content()
-                    else oracle.WindowFocus(simulatedActive) { run.fixture.Content() }
+                    if (mode == FocusMode.REAL) oracle.NoCaretBlink { run.fixture.Content() }
+                    else oracle.WindowFocus(simulatedActive) { oracle.NoCaretBlink { run.fixture.Content() } }
                 }
                 LaunchedEffect(Unit) {
                     delay(800)

@@ -25,9 +25,20 @@ def wheel_deltas(st):
     if dx != 0 and dy != 0: raise ValueError('a wheel step scrolls one axis: give "dx" or "dy", not both')
     return -WHEEL_NOTCH_PT * dx, -WHEEL_NOTCH_PT * dy
 
+# The scenario key names and Rune's script names for them. A letter, "A" to "Z", types its lower-case
+# character, which Rune's script turns into a shortcut while the step holds cmd (#239).
 KEYS = {"Tab": "Tab", "Enter": "Enter", "Space": " ", "Left": "Left", "Right": "Right",
         "Up": "Up", "Down": "Down", "Home": "Home", "End": "End", "PageUp": "PageUp", "PageDown": "PageDown",
-        "Escape": "Escape", "A": "a"}
+        "Escape": "Escape", "Backspace": "Backspace",
+        "A": "a", "B": "b", "C": "c", "D": "d", "E": "e", "F": "f", "G": "g", "H": "h", "I": "i", "J": "j", "K": "k", "L": "l", "M": "m",
+        "N": "n", "O": "o", "P": "p", "Q": "q", "R": "r", "S": "s", "T": "t", "U": "u", "V": "v", "W": "w", "X": "x", "Y": "y", "Z": "z"}
+
+def key_name(name, flags):
+    """Rune's script name for a key step: a letter's capital while Shift is held without cmd or ctrl,
+    as the oracles' letterChar types it (#239); otherwise the name in KEYS."""
+    if len(name) == 1 and "A" <= name <= "Z" and flags.get("shift") and not (flags.get("cmd") or flags.get("ctrl")):
+        return name
+    return KEYS[name]
 
 def check_held_keys(steps):
     """Raises ValueError for a held-key step that does not fit: a key_down of a key already down, a
@@ -124,7 +135,8 @@ def convert(sc):
         # A tap goes down and comes up, as Compose's `pressKey` does.
         elif op == "key":
             flags = {m: True for m in step_mods(st)}
-            ev += [{"t": t, "type": "key", "name": KEYS[st["name"]], **flags}, {"t": round(t + 0.01, 3), "type": "key-up", "name": KEYS[st["name"]], **flags}]
+            name = key_name(st["name"], flags)
+            ev += [{"t": t, "type": "key", "name": name, **flags}, {"t": round(t + 0.01, 3), "type": "key-up", "name": name, **flags}]
         elif op == "key_down": ev.append({"t": t, "type": "key", "name": KEYS[st["name"]]})
         elif op == "key_repeat":
             ev += [{"t": round(t + 0.01 * j, 3), "type": "key", "name": KEYS[st["name"]], "repeat": True} for j in range(st["count"])]
