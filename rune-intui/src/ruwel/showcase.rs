@@ -8,7 +8,7 @@
 
 use super::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip, HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container, Panes, SplitKeys, horizontal_split_layout, ButtonKind, BannerIcon, BannerKind, BannerLink, badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, default_banner, inline_banner, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
             toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, toggleable_icon_button, checkbox, external_link, interactive, link,
-            memo_pure, radio, text_field, track_hover, ComboBoxProps, combo_box, combo_box_popup, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
+            memo_pure, radio, text_field, track_hover, ComboBoxProps, combo_box, combo_box_popup, ListComboBoxProps, ListComboState, list_combo_box, list_combo_box_popup, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
 use super::icons::AllIconsKeys;
 use super::popup::{self, PopupHandlers, PopupPlacement, PopupProperties};
 use rune::{Align, Side, App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
@@ -75,13 +75,15 @@ struct App {
     /// The Combo boxes page: whether its list is open, and the day chosen in it.
     combo_open: bool,
     combo_choice: usize,
+    /// The Combo boxes page's list combo box.
+    fruit: ListComboState,
 }
 
 impl Default for App {
     fn default() -> Self {
         App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, clock_ms: 0.0,
               name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
-              files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, combo_open: false, combo_choice: 0 }
+              files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, combo_open: false, combo_choice: 0, fruit: ListComboState::default() }
     }
 }
 
@@ -369,6 +371,7 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     if s.section == POPUPS && s.menu_open { return root.child(popup_menu(s, cx, t)) }
     // So does the Combo boxes page's list.
     if s.section == COMBO_BOXES && s.combo_open { return root.child(combo_box_popup(cx, t, COMBO, || weekday_rows(s, t))) }
+    if s.section == COMBO_BOXES && s.fruit.open { return root.child(list_combo_box_popup(s, cx, t, FRUIT)) }
     root
 }
 
@@ -559,8 +562,16 @@ const COMBO: ComboBoxProps<App> = ComboBoxProps {
 fn combo_boxes_page(s: &App, t: &Theme, scale: f32, body: El) -> El {
     body
         .child(caption(t, "Space or a click opens it; Down and Up choose; Escape closes it".into()))
-        .child(row().child(combo_box(s, t, s.icons.as_ref(), scale, COMBO, WEEKDAYS[s.combo_choice].1).w(160.0)))
+        .child(caption(t, "The second is a list combo box: Down, Up, Home and End choose, Enter closes it".into()))
+        .child(row().gap(16.0)
+            .child(combo_box(s, t, s.icons.as_ref(), scale, COMBO, WEEKDAYS[s.combo_choice].1).w(160.0))
+            .child(list_combo_box(s, t, s.icons.as_ref(), scale, FRUIT).w(160.0)))
 }
+
+/// The Combo boxes page's list combo box (`ruwel::list_combo_box`), with a list of fruit.
+const FRUIT: ListComboBoxProps<App> = ListComboBoxProps { key: "sc_fruit", popup_key: "sc_fruit_popup", enabled: true,
+    items: &["Apple", "Banana", "Cherry", "Grape", "Lemon", "Mango", "Orange", "Peach"],
+    state: |s| &s.fruit, state_mut: |s| &mut s.fruit };
 
 /// The weekdays, the chosen one in Jewel's list selection colour. A press on one chooses it and
 /// closes the list.
@@ -648,6 +659,8 @@ const SCENES: &[Scene] = &[
     ("popups-dark", |s| { s.section = POPUPS; s.mode = Mode::Dark; s.menu_open = true; popup::opened(s, "sc_popup") }),
     ("combo-boxes", |s| { s.section = COMBO_BOXES; s.combo_choice = 2; s.combo_open = true }),
     ("combo-boxes-dark", |s| { s.section = COMBO_BOXES; s.mode = Mode::Dark; s.combo_choice = 2; s.combo_open = true }),
+    ("list-combo-boxes", |s| { s.section = COMBO_BOXES; s.fruit = ListComboState { open: true, selected: 3, ..ListComboState::default() } }),
+    ("list-combo-boxes-dark", |s| { s.section = COMBO_BOXES; s.mode = Mode::Dark; s.fruit = ListComboState { open: true, selected: 3, ..ListComboState::default() } }),
 ];
 
 /// The showcase's icons: its own bundle in front of the platform's, and a loader for its PPM file.
@@ -753,6 +766,25 @@ mod tests {
         click(&mut rt, "sc_day_4");
         assert_eq!((rt.state.combo_choice, rt.state.combo_open), (4, false));
         assert_eq!(rt.state.ix.focused, Some("sc_combo"));
+    }
+
+    /// The Combo boxes page's list combo box: a click opens its list, End chooses the last fruit,
+    /// and a click on a fruit chooses it and closes the list.
+    #[test]
+    fn the_list_combo_box_chooses_a_fruit() {
+        use rune::{Key, KeyEvent, Mods};
+        let mut rt = crate::ruwel::fonts::runtime(App { section: COMBO_BOXES, ..App::default() }, view, (720.0, 420.0), Env::new(false, 2.0));
+        let settle = |rt: &mut Runtime<App>| for _ in 0..5 { rt.frame(1.0 / 60.0); };
+        let click = |rt: &mut Runtime<App>, key: &str| {
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+            rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(rt);
+        };
+        settle(&mut rt);
+        click(&mut rt, "sc_fruit");
+        rt.key(KeyEvent { key: Key::End, mods: Mods::default() }); settle(&mut rt);
+        assert_eq!((rt.state.fruit.selected, rt.state.fruit.open), (7, true));
+        click(&mut rt, "sc_fruit_popup_2");
+        assert_eq!((rt.state.fruit.selected, rt.state.fruit.open), (2, false));
     }
 
     /// The colours of the 40 dp rows at the top of the window: the title bar.

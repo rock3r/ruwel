@@ -17,6 +17,8 @@ pub mod popup;
 pub mod menu_position;
 pub mod combo_box;
 pub use combo_box::{ComboBoxProps, combo_box, combo_box_popup};
+pub mod list_combo_box;
+pub use list_combo_box::{ListComboBoxProps, ListComboState, list_combo_box, list_combo_box_popup};
 pub mod progress_bar;
 pub mod memo;
 pub mod perf_warn;

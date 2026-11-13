@@ -1,0 +1,12 @@
+{
+  "name": "pointer",
+  "doc": "Jewel's ListComboBox (#237), by the pointer: moving the pointer over an item previews it, drawn selected while the selection isn't. Down then moves from the previewed item. A click on an item selects it and closes the list. A disabled list combo box opens nothing. The pointer moves twice over the item, as Jewel previews on a move over it, not on its entry.",
+  "steps": [
+    {"op": "click", "key": "lcb_days"},
+    {"op": "move", "key": "lcb_days_popup_3"},
+    {"op": "move", "at": [90, 138], "snap": "real_lcb_previewed"},
+    {"op": "key", "name": "Down", "snap": "real_lcb_down_from_preview"},
+    {"op": "click", "key": "lcb_days_popup_1", "snap": "real_lcb_clicked_item"},
+    {"op": "click", "key": "lcb_off", "snap": "real_lcb_off_clicked"}
+  ]
+}

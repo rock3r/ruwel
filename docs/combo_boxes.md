@@ -56,12 +56,60 @@ while its list is open, and the content behind the list keeps its hover and its 
   the field. A press of the secondary or middle button, and a primary press on empty space in a
   window that keeps the focus there, as Compose does, leave it open. Our request to Rune for a press
   observer has a measured prototype on the branch `agent/proto-234`.
-- **The list combo box, the editable one and the menu combo box,** which Jewel builds on the same
-  base, and a maximum list height with a scrolling list.
+- **The editable combo box and the menu combo box,** which Jewel builds on the same base as the
+  list combo box below.
+
+## The list combo box
+
+`ruwel::list_combo_box` is Jewel's `ListComboBox`: the same field and popup, with a list of items
+in the popup. The app keeps a `ListComboState` (whether the list is open, the selected item and
+the previewed one) and gives the items as a `&'static [&'static str]`:
+
+![The showcase's list combo box in the light theme, its list of fruit open below it and Grape selected](img/list-combo-boxes.png)
+
+![The same in the dark theme](img/list-combo-boxes-dark.png)
+
+```rust
+const FRUIT: ListComboBoxProps<App> = ListComboBoxProps {
+    key: "fruit", popup_key: "fruit_popup", enabled: true, items: &["Apple", "Banana", "Cherry"],
+    state: |s| &s.fruit, state_mut: |s| &mut s.fruit,
+};
+
+let field = list_combo_box(s, t, Some(&icons), scale, FRUIT).w(160.0);
+// ... later, at the window root:
+if s.fruit.open { root = root.child(list_combo_box_popup(s, cx, t, FRUIT)) }
+```
+
+What it adds to the base combo box:
+
+- **Keys while the list is open:** Down and Up move the selection, from the previewed item when
+  there is one, and stop at the ends. Home and End go to the first and the last item. Enter keeps
+  the previewed or the selected item and closes the list. With the list closed, Down opens it
+  without changing the selection, as the base combo box's field does.
+- **The pointer:** moving the pointer over an item previews it, drawn selected while the selection
+  isn't. Jewel previews on a move over the item, not on its entry, so an item that scrolls under a
+  still pointer isn't previewed. Opening or closing the list, or any change of the selection, ends
+  the preview. A press on an item selects it, and the release on it closes the list.
+- **Height:** the list is as tall as its items, up to `max_popup_row_count` rows (10) of the row
+  height (24 points) plus 8 points above and below, and a longer list scrolls. A key that changes
+  the selection scrolls as little as Jewel's `scrollToIndex` does to show the selected item whole:
+  an item above comes to the top, an item below ends at the bottom.
+- **Accessibility:** an item has no role, as Jewel's has none, and is named by its text.
+
+Not done yet: a scrollbar on a longer list as Jewel draws it, scrolling the selected item into
+view when the list opens, and a list combo box whose items aren't text.
+
+A limit: Ruwel builds every item of the list, while Jewel's `LazyColumn` composes only the items
+that show. An item scrolled out of view is still in the accessibility tree, with an empty rect,
+and a screen reader can move to it, which scrolls it into view; Jewel's tree has no node for it.
+That is fine for the short lists a combo box holds. A long list would build its rows with Rune's
+`El::virtual_rows`, as the [selectable list](lists.md) does.
 
 ## How it is tested
 
 The `combo_boxes` parity fixture puts Jewel's combo box and Ruwel's in a light and a dark block: a
 list that opens below its field, one that opens above it, and a disabled field. Its scenarios open
 and close the lists with clicks and keys, and press outside. Unit tests in `combo_box.rs` check each
-rule above, `menu_position.rs` checks the placement, and a showcase test chooses a day.
+rule above, `menu_position.rs` checks the placement, and a showcase test chooses a day. The
+`list_combo_boxes` fixture checks the list combo box's keys, the pointer's preview and a click on
+an item, with `list_combo_box.rs`'s unit tests and a showcase test that chooses a fruit.

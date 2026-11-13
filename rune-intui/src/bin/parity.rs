@@ -424,13 +424,18 @@ fn fixture_list(root: &Path) -> (Vec<(String, Value)>, Vec<Value>) {
 /// Allowed differences name a control by its key alone, so keys must be unique across fixtures:
 /// every key of Jewel's tree, and every key that only Rune's has, which a presence entry can cover
 /// (#179). `seen` holds the keys of the fixtures checked before.
+///
+/// Jewel's own test tags (`JEWEL_INTERNAL`, such as `Jewel.ComboBox.Popup`) are the exception:
+/// Jewel puts them on every component of a kind, so every fixture of that kind has them. They skip
+/// the check, and an allowed difference can't name one (`parity/allowed.rs`), since it would cover
+/// every fixture at once. The tree check of each node is unchanged.
 fn key_checks(fx: &str, jn: &[Node], rn: &[Node], seen: &mut Vec<String>) -> Vec<Value> {
     let mut issues = vec![];
-    for j in jn {
+    for j in jn.iter().filter(|j| !j.key.starts_with(allowed::JEWEL_INTERNAL)) {
         if seen.contains(&j.key) { issues.push(json!({"fixture": fx, "key": j.key, "ok": false, "issues": ["key used by another fixture"]})); }
         seen.push(j.key.clone());
     }
-    for r in rn.iter().filter(|r| !jn.iter().any(|j| j.key == r.key)) {
+    for r in rn.iter().filter(|r| !r.key.starts_with(allowed::JEWEL_INTERNAL) && !jn.iter().any(|j| j.key == r.key)) {
         if seen.contains(&r.key) { issues.push(json!({"fixture": fx, "key": r.key, "ok": false, "issues": ["key used by another node"]})); }
         seen.push(r.key.clone());
     }
@@ -1421,6 +1426,16 @@ mod presence_tests {
         assert_eq!(again, vec![json!({"fixture": "g", "key": "handle", "ok": false, "issues": ["key used by another node"]})]);
         // A Jewel key another fixture used still fails as before.
         assert_eq!(key_checks("h", &[n("a")], &[n("a")], &mut seen)[0]["issues"], json!(["key used by another fixture"]));
+    }
+
+    /// Jewel's own test tags are on every component of a kind, so two fixtures may both have one,
+    /// on either side.
+    #[test]
+    fn a_jewel_internal_key_may_be_in_several_fixtures() {
+        let mut seen = vec![];
+        let popup = "Jewel.ComboBox.Popup";
+        assert_eq!(key_checks("combo_boxes", &[n(popup)], &[n(popup), n("Jewel.ComboBox.List")], &mut seen), Vec::<Value>::new());
+        assert_eq!(key_checks("list_combo_boxes", &[n(popup)], &[n(popup), n("Jewel.ComboBox.List")], &mut seen), Vec::<Value>::new());
     }
 
     #[test]

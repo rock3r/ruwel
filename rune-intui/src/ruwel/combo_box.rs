@@ -49,17 +49,45 @@ impl<S> Clone for ComboBoxProps<S> {
 }
 impl<S> Copy for ComboBoxProps<S> {}
 
+type SetOpen<S> = Rc<dyn Fn(&mut S, bool)>;
+type PreviewKey<S> = Rc<dyn Fn(&mut S, &KeyEvent, &mut Tx) -> bool>;
+
+/// What a combo box's field and popup do with the open state and the keys, as closures, so that a
+/// combo box built on this one (`list_combo_box`) can keep its own state: the open state, a key
+/// handler that runs before the field's own keys (Jewel's `onPreviewKeyEvent` on the outer
+/// modifier), and Down and Up while the list is open.
+pub(crate) struct Ops<S> {
+    pub open: Rc<dyn Fn(&S) -> bool>,
+    pub set_open: SetOpen<S>,
+    pub preview_key: Option<PreviewKey<S>>,
+    pub on_arrow_down: Rc<dyn Fn(&mut S)>,
+    pub on_arrow_up: Rc<dyn Fn(&mut S)>,
+}
+impl<S> Clone for Ops<S> {
+    fn clone(&self) -> Self {
+        Ops { open: self.open.clone(), set_open: self.set_open.clone(), preview_key: self.preview_key.clone(),
+            on_arrow_down: self.on_arrow_down.clone(), on_arrow_up: self.on_arrow_up.clone() }
+    }
+}
+impl<S: 'static> Ops<S> {
+    fn of(p: ComboBoxProps<S>) -> Ops<S> {
+        Ops { open: Rc::new(p.open), set_open: Rc::new(p.set_open), preview_key: None,
+            on_arrow_down: Rc::new(p.on_arrow_down), on_arrow_up: Rc::new(p.on_arrow_up) }
+    }
+}
+
 /// Opens or closes the list, as Jewel's `PopupManager.setPopupVisible`. A popup that isn't
 /// focusable takes nothing from the window, so nothing else changes.
-fn set_open<S: HasIx>(s: &mut S, p: ComboBoxProps<S>, open: bool, tx: &mut Tx) {
-    if (p.open)(s) == open { return }
+pub(crate) fn set_open<S>(s: &mut S, ops: &Ops<S>, open: bool, tx: &mut Tx) {
+    if (ops.open)(s) == open { return }
     tx.instant();
-    (p.set_open)(s, open);
+    (ops.set_open)(s, open);
 }
 
 /// The popup's handlers: a dismissal, Escape included, and a click inside close the list.
-fn handlers<S: HasIx + 'static>(p: ComboBoxProps<S>) -> PopupHandlers<S> {
-    PopupHandlers::dismiss(move |s: &mut S, tx| set_open(s, p, false, tx)).click(move |s: &mut S, tx| set_open(s, p, false, tx))
+fn handlers<S: 'static>(ops: &Ops<S>) -> PopupHandlers<S> {
+    let (a, b) = (ops.clone(), ops.clone());
+    PopupHandlers::dismiss(move |s: &mut S, tx| set_open(s, &a, false, tx)).click(move |s: &mut S, tx| set_open(s, &b, false, tx))
 }
 
 /// The popup's properties: not focusable, as Jewel's combo box asks. Jewel also turns off the
@@ -70,12 +98,18 @@ fn properties() -> PopupProperties { PopupProperties::NOT_FOCUSABLE }
 /// The field: `label` at the start, the chevron at the end, in Jewel's `ComboBoxStyle`. Give it a
 /// width, as Jewel advises; without one it is as wide as its label, and at least `min_size` wide.
 pub fn combo_box<S: HasIx + 'static>(s: &S, t: &Theme, icons: Option<&Icons>, scale: f32, p: ComboBoxProps<S>, label: &str) -> El {
-    let st = s.ix().state(p.key, p.enabled);
+    field(s, t, icons, scale, p.key, p.enabled, label, Ops::of(p))
+}
+
+/// [`combo_box`] with its behaviour as [`Ops`].
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn field<S: HasIx + 'static>(s: &S, t: &Theme, icons: Option<&Icons>, scale: f32, key: &'static str, enabled: bool, label: &str, ops: Ops<S>) -> El {
+    let st = s.ix().state(key, enabled);
     let style = &t.combo_box;
     let (m, c) = (&style.metrics, &style.colors);
     let corner = m.corner_size.resolve(m.min_size.width, m.min_size.height);
     // `ComboBoxLabelText`: the content colour, or the disabled border colour when disabled.
-    let label_color = if p.enabled { c.content_for(st) } else { c.border_disabled };
+    let label_color = if enabled { c.content_for(st) } else { c.border_disabled };
     let pad = &m.content_padding;
     let label_box = row().h(m.min_size.height).center_y().shrink().min_w(0.0)
         .child(text(label.to_string()).font(t.body()).rounded_lines().single_line().truncate().color(label_color)
@@ -84,13 +118,13 @@ pub fn combo_box<S: HasIx + 'static>(s: &S, t: &Theme, icons: Option<&Icons>, sc
         Some(i) => i.icon(style.icons.chevron_down.new_ui_path, t.is_dark, 16.0, scale),
         None => el().size(16.0, 16.0),
     };
-    let mut field = row().key(p.key).role("combobox").label(label).focusable(p.enabled).disabled(!p.enabled).no_focus_ring()
+    let mut field = row().key(key).role("combobox").label(label).focusable(enabled).disabled(!enabled).no_focus_ring()
         .min_w(m.min_size.width).h(m.min_size.height).radius(corner)
         .fill(c.background_for(st, false)).border(m.border_width, c.border_for(st)).center_y()
         .child(label_box)
         .child(el().grow(1.0))
         .child(row().size(m.arrow_area_size.width, m.arrow_area_size.height).center().child(chevron));
-    if st.focused && p.enabled {
+    if st.focused && enabled {
         // Jewel's focus outline, centred on the field's edge (`Stroke.Alignment.Center`).
         // Rune's offset is where the stroke's inner edge sits: half its width inside the field.
         let w = t.global_metrics.outline_width;
@@ -99,33 +133,35 @@ pub fn combo_box<S: HasIx + 'static>(s: &S, t: &Theme, icons: Option<&Icons>, sc
     // Jewel's field takes no hover state: it tracks the pointer with its own `onHover` (405), not
     // through the interaction source its colours read, and its hovered colours are its normal ones.
     // So the field records its press and its focus, as `interactive` does, but not its hover.
-    let key = p.key;
-    if !p.enabled { return field.on_focus_change(move |s: &mut S, focused, tx| super::interaction::focus_change(s, key, None, focused, tx)) }
+    if !enabled { return field.on_focus_change(move |s: &mut S, focused, tx| super::interaction::focus_change(s, key, None, focused, tx)) }
+    let (on_focus, on_drag, on_key) = (ops.clone(), ops.clone(), ops);
     field
         .on_focus_change(move |s: &mut S, focused, tx| {
             super::interaction::focus_change(s, key, None, focused, tx);
-            if !focused { set_open(s, p, false, tx) }
+            if !focused { set_open(s, &on_focus, false, tx) }
         })
         .on_drag(move |s: &mut S, d, tx| {
             track_press(s, key, d, tx);
             match d.phase {
                 rune::Phase::Down => {
-                    let open = (p.open)(s);
-                    set_open(s, p, !open, tx);
+                    let open = (on_drag.open)(s);
+                    set_open(s, &on_drag, !open, tx);
                     tx.focus(key, false);
                 }
-                rune::Phase::Up if !(d.x >= 0.0 && d.y >= 0.0 && d.x <= d.w && d.y <= d.h) => set_open(s, p, false, tx),
+                rune::Phase::Up if !(d.x >= 0.0 && d.y >= 0.0 && d.x <= d.w && d.y <= d.h) => set_open(s, &on_drag, false, tx),
                 _ => {}
             }
         })
         .on_key(move |s: &mut S, k: &KeyEvent, tx| {
-            let open = (p.open)(s);
+            let ops = &on_key;
+            if let Some(f) = &ops.preview_key && f(s, k, tx) { return true }
+            let open = (ops.open)(s);
             match &k.key {
-                Key::Text(t) if t == " " => set_open(s, p, !open, tx),
-                Key::Down if open => (p.on_arrow_down)(s),
-                Key::Down => set_open(s, p, true, tx),
-                Key::Up if open => (p.on_arrow_up)(s),
-                Key::Escape if open => set_open(s, p, false, tx),
+                Key::Text(t) if t == " " => set_open(s, ops, !open, tx),
+                Key::Down if open => (ops.on_arrow_down)(s),
+                Key::Down => set_open(s, ops, true, tx),
+                Key::Up if open => (ops.on_arrow_up)(s),
+                Key::Escape if open => set_open(s, ops, false, tx),
                 _ => return false,
             }
             true
@@ -136,6 +172,13 @@ pub fn combo_box<S: HasIx + 'static>(s: &S, t: &Theme, icons: Option<&Icons>, sc
 /// the field, placed by Jewel's `AnchorVerticalMenuPositionProvider`. `content` is built inside the
 /// popup's scope.
 pub fn combo_box_popup<S: HasIx + 'static>(cx: &Cx<S>, t: &Theme, p: ComboBoxProps<S>, content: impl FnOnce() -> El) -> El {
+    popup(cx, t, p.key, p.popup_key, &Ops::of(p), None, content)
+}
+
+/// [`combo_box_popup`] with its behaviour as [`Ops`], and a fixed width for the popup when
+/// `width` is set (a list combo box keeps the width the field had when the list opened).
+pub(crate) fn popup<S: 'static>(cx: &Cx<S>, t: &Theme, key: &'static str, popup_key: &'static str, ops: &Ops<S>, width: Option<f32>,
+                                 content: impl FnOnce() -> El) -> El {
     let style = &t.popup_container;
     let (m, c) = (&style.metrics, &style.colors);
     let provider = AnchorVerticalMenuPositionProvider {
@@ -144,7 +187,7 @@ pub fn combo_box_popup<S: HasIx + 'static>(cx: &Cx<S>, t: &Theme, p: ComboBoxPro
         alignment: HorizontalAlignment::START,
         scale: cx.env().scale,
     };
-    let field_width = cx.layout(p.key).map_or(0.0, |r| r[2]);
+    let field_width = cx.layout(key).map_or(0.0, |r| r[2]);
     let corner = m.corner_size.resolve(field_width, 0.0);
     let scale = cx.env().scale;
     // `popupShadowAndBorder`: a drop shadow of radius `shadow_size`, offset half of it down; Compose
@@ -153,13 +196,17 @@ pub fn combo_box_popup<S: HasIx + 'static>(cx: &Cx<S>, t: &Theme, p: ComboBoxPro
     // Keyed with Jewel's test tag for the popup's container, as the oracle sees it.
     // The shadow is drawn outside the container and the content is clipped inside it, as Jewel's
     // `popupShadowAndBorder` and `clip`: a clip on the shadow's own element would cut the shadow.
-    let container = move || col().key("Jewel.ComboBox.Popup").min_w(field_width).fill(c.background).border(m.border_width, c.border).radius(corner)
-        .shadow(m.shadow_size / 2.0, blur, c.shadow)
-        .child(col().w_full().clip_rounded(corner)
-            .pl(m.content_padding.start).pt(m.content_padding.top).pr(m.content_padding.end).pb(m.content_padding.bottom)
-            .child(content()));
-    popup::popup_layer(cx, p.popup_key, properties(), handlers(p),
-        PopupPlacement::Provider { anchor: p.key, provider: Rc::new(provider) }, container)
+    let container = move || {
+        let base = col().key("Jewel.ComboBox.Popup").min_w(field_width);
+        let base = match width { Some(w) => base.w(w), None => base };
+        base.fill(c.background).border(m.border_width, c.border).radius(corner)
+            .shadow(m.shadow_size / 2.0, blur, c.shadow)
+            .child(col().w_full().clip_rounded(corner)
+                .pl(m.content_padding.start).pt(m.content_padding.top).pr(m.content_padding.end).pb(m.content_padding.bottom)
+                .child(content()))
+    };
+    popup::popup_layer(cx, popup_key, properties(), handlers(ops),
+        PopupPlacement::Provider { anchor: key, provider: Rc::new(provider) }, container)
 }
 
 #[cfg(test)]

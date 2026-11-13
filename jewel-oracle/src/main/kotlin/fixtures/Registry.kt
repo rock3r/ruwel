@@ -29,4 +29,5 @@ val FIXTURES: List<Fixture> = listOf(
     TitleBarFixture,
     PopupsFixture,
     ComboBoxesFixture,
+    ListComboBoxesFixture,
 )

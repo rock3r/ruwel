@@ -148,6 +148,20 @@ fn number(v: &Value, what: &str, ctx: &str) -> Result<f64, String> {
     match v.as_f64() { Some(x) if x >= 0.0 => Ok(x), _ => Err(format!("{ctx}: {what} must be a number >= 0")) }
 }
 
+/// The prefix of Jewel's own test tags, such as `Jewel.ComboBox.Popup`: Jewel puts them on every
+/// component of a kind, so a key with it isn't unique across fixtures.
+pub const JEWEL_INTERNAL: &str = "Jewel.";
+
+/// The control a tree or pixel entry names, which must be a fixture's own key: an entry names a
+/// control by its key alone, and a Jewel-internal key would cover every fixture that has it.
+fn component(o: &serde_json::Map<String, Value>, ctx: &str) -> Result<String, String> {
+    let key = string(o, "component", ctx)?;
+    if key.starts_with(JEWEL_INTERNAL) {
+        return Err(format!("{ctx}: \"component\" {key:?}: a Jewel-internal key is not unique across fixtures; name the fixture's own key"));
+    }
+    Ok(key)
+}
+
 fn parse_target(check: Check, t: &Value, ctx: &str) -> Result<Target, String> {
     let ctx = &format!("{ctx}, target");
     let o = t.as_object().ok_or(format!("{ctx}: must be an object"))?;
@@ -159,7 +173,7 @@ fn parse_target(check: Check, t: &Value, ctx: &str) -> Result<Target, String> {
         Check::Tree => {
             only_keys(o, &["component", "field"], ctx)?;
             one_of(&["role", "name", "disabled", "bounds", "presence"])?;
-            Target::tree(&string(o, "component", ctx)?, &field)
+            Target::tree(&component(o, ctx)?, &field)
         }
         Check::Behaviour => {
             only_keys(o, &["fixture", "scenario", "step", "field"], ctx)?;
@@ -172,7 +186,7 @@ fn parse_target(check: Check, t: &Value, ctx: &str) -> Result<Target, String> {
         Check::Pixels => {
             only_keys(o, &["component", "scene", "field"], ctx)?;
             one_of(&["chrome_ratio", "text_mean_delta", "text_ink_delta", "image_mean_delta", "glyph_mean_delta"])?;
-            Target::pixels(&string(o, "component", ctx)?, &string(o, "scene", ctx)?, &field)
+            Target::pixels(&component(o, ctx)?, &string(o, "scene", ctx)?, &field)
         }
         Check::Tokens => {
             only_keys(o, &["component", "field"], ctx)?;
@@ -394,6 +408,18 @@ mod tests {
         assert_eq!(r[0]["ok"], json!(true));
         assert_eq!(r[0]["status"], json!("applied"));
         assert_eq!(r[0]["at"], json!(["pixels ok_pressed ok.chrome_ratio"]));
+    }
+
+    /// A tree or pixel entry can't name a Jewel-internal key, which every fixture of a kind has.
+    #[test]
+    fn an_entry_on_a_jewel_internal_key_is_rejected() {
+        for (check, target) in [("tree", json!({"component": "Jewel.ComboBox.Popup", "field": "presence"})),
+                                ("pixels", json!({"component": "Jewel.ComboBox.List", "scene": "s", "field": "chrome_ratio"}))] {
+            let allow = if check == "tree" { json!({"rune": "absent"}) } else { json!({"max": 0.1}) };
+            let entry = json!({"id": "e", "check": check, "target": target, "allow": allow, "reason": "Measured.", "owner": "#237"});
+            let err = parse(&file(json!([entry]))).err().unwrap_or_else(|| panic!("{check}: accepted"));
+            assert!(err.contains("a Jewel-internal key is not unique across fixtures; name the fixture's own key"), "{check}: {err}");
+        }
     }
 
     #[test]

@@ -1,0 +1,16 @@
+{
+  "name": "keys",
+  "doc": "Jewel's ListComboBox (#237), by the keys: a click opens the list. While it is open, Down and Up move the selection, End and Home go to the last and the first item, scrolling the twelve months so that the selected one shows whole, as Jewel's scrollToIndex does, and Enter closes the list keeping the selection. With the list closed, Down opens it without changing the selection, and Escape closes it.",
+  "steps": [
+    {"op": "click", "key": "lcb_days", "snap": "real_lcb_open"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down", "snap": "real_lcb_down_twice"},
+    {"op": "key", "name": "Up"},
+    {"op": "key", "name": "End", "snap": "real_lcb_end"},
+    {"op": "key", "name": "Home", "snap": "real_lcb_home"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Enter", "snap": "real_lcb_entered"},
+    {"op": "key", "name": "Down", "snap": "real_lcb_reopened"},
+    {"op": "key", "name": "Escape", "snap": "real_lcb_escaped"}
+  ]
+}

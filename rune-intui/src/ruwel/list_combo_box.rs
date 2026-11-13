@@ -1,0 +1,346 @@
+//! Jewel's `ListComboBox` (J `ListComboBox.kt:595-794`): the base combo box (`ruwel::combo_box`)
+//! with a list of items in its popup, which isn't focusable, so the field keeps the focus and the
+//! keys while the list is open.
+//!
+//! What it adds to the base combo box, from Jewel's `ListComboBoxImpl`:
+//! - While the list is open, a key handler that runs before the field's own (its
+//!   `onPreviewKeyEvent`, 760-763) moves the list: Down and Up move the selection, from the
+//!   previewed item when there is one; Home and End go to the first and the last item; Enter
+//!   commits the previewed or the selected item and closes the list (732-756).
+//! - While the list is closed, Down opens it, as the base combo box's field does: the list combo
+//!   box's own Down and Up callbacks do nothing while the list is closed or open (768-775).
+//! - Moving the pointer over an item previews it, and the preview hides the selection (`onMove`,
+//!   `PopupContent`, 976-998). Any change of the selection, and opening or closing the list, ends
+//!   the preview (684-692, 707-712).
+//! - A click on an item selects it, and the popup's click closes the list.
+//! - The list is as tall as its items, up to `max_popup_row_count` rows of `row_height`, plus the
+//!   popup content padding (`calculatePopupHeight`, 1024-1031); a longer list scrolls.
+//!
+//! J is jewel-ui 0.42.0-263.7307.200, the version the oracle runs.
+use super::combo_box::{self, Ops};
+use super::selectable_list::simple_list_item;
+use super::{HasIx, Icons, Theme};
+use rune::{Cx, El, Key, KeyEvent, Tx, col, el};
+use std::rc::Rc;
+
+/// The state a list combo box keeps in the app: whether its list is open, the selected item and
+/// the item the pointer previews. `scroll` is where a list longer than its popup is scrolled, kept
+/// up to date by the list itself.
+#[derive(Clone, Debug, Default)]
+pub struct ListComboState {
+    pub open: bool,
+    pub selected: usize,
+    pub preview: Option<usize>,
+    pub scroll: std::rc::Rc<std::cell::Cell<f32>>,
+}
+
+/// Where the list's rows are, to scroll a selected row into view: the row height, the padding
+/// above the first row, and the viewport's height, which is shorter than the rows only when the
+/// list scrolls.
+#[derive(Clone, Copy, Debug)]
+struct Geometry { row: f32, top: f32, viewport: f32, scrolls: bool }
+
+impl Geometry {
+    fn of<S>(t: &Theme, p: ListComboBoxProps<S>) -> Geometry {
+        let m = &t.combo_box.metrics;
+        let rows = p.items.len().min(m.max_popup_row_count.max(0) as usize);
+        let row = t.global_metrics.row_height;
+        let pad = &m.popup_content_padding;
+        Geometry { row, top: pad.top, viewport: row * rows as f32 + pad.top + pad.bottom, scrolls: p.items.len() > rows }
+    }
+
+    /// Jewel's `scrollToIndex` (561-578): the offset that shows row `i` whole from `at`, scrolling
+    /// as little as it can, or none when it is shown whole. A row above comes to the top, at
+    /// `i × row` (the padding above it scrolls away), and a row below ends at the viewport's end.
+    fn reveal(&self, i: usize, at: f32) -> Option<f32> {
+        if !self.scrolls { return None }
+        let (top, bottom) = (self.top + i as f32 * self.row, self.top + (i + 1) as f32 * self.row);
+        if top < at { Some(i as f32 * self.row) }
+        else if bottom > at + self.viewport { Some(bottom - self.viewport) }
+        else { None }
+    }
+}
+
+/// The key of the list, Jewel's test tag for it: the element `scroll_to_y` targets, inside the
+/// viewport it scrolls in.
+const LIST_KEY: &str = "Jewel.ComboBox.List";
+
+/// What a list combo box needs from the app: its keys, its items and where it keeps its state.
+pub struct ListComboBoxProps<S> {
+    /// The field's key. The popup is keyed `popup_key`, and each item `{popup_key}_{index}`.
+    pub key: &'static str,
+    pub popup_key: &'static str,
+    pub enabled: bool,
+    pub items: &'static [&'static str],
+    pub state: fn(&S) -> &ListComboState,
+    pub state_mut: fn(&mut S) -> &mut ListComboState,
+}
+impl<S> Clone for ListComboBoxProps<S> {
+    fn clone(&self) -> Self { *self }
+}
+impl<S> Copy for ListComboBoxProps<S> {}
+
+/// `setSelectedItem` (630-640): a valid index other than the selected one becomes the selection,
+/// which ends the preview.
+fn select<S>(s: &mut S, p: ListComboBoxProps<S>, index: usize) {
+    let st = (p.state_mut)(s);
+    if index == st.selected || index >= p.items.len() { return }
+    st.selected = index;
+    st.preview = None;
+}
+
+/// The keys of the open list (`handlePopupKeyDown`, 732-756). True when the key was taken. A key
+/// that changes the selection scrolls the selected row into view, as Jewel's `setSelectedItem`
+/// does (`scrollToIndex`, 637).
+fn list_key<S>(s: &mut S, p: ListComboBoxProps<S>, g: Geometry, k: &KeyEvent, tx: &mut Tx) -> bool {
+    let before = (p.state)(s).selected;
+    let took = list_key_moves(s, p, k, tx);
+    let st = (p.state)(s);
+    if took && st.selected != before && let Some(to) = g.reveal(st.selected, st.scroll.get()) {
+        st.scroll.set(to);
+        tx.scroll_to_y(LIST_KEY, to);
+    }
+    took
+}
+
+fn list_key_moves<S>(s: &mut S, p: ListComboBoxProps<S>, k: &KeyEvent, tx: &mut Tx) -> bool {
+    let st = (p.state)(s).clone();
+    if !st.open || p.items.is_empty() { return false }
+    let last = p.items.len() - 1;
+    tx.instant();
+    match &k.key {
+        Key::Home => { select(s, p, 0); (p.state_mut)(s).preview = None }
+        Key::End => { select(s, p, last); (p.state_mut)(s).preview = None }
+        // `navigateDown` and `navigateUp` (644-668): from the previewed item, unless it is the last
+        // item (Down) or the first (Up).
+        Key::Down => {
+            let from = match st.preview { Some(h) if h < last => { (p.state_mut)(s).preview = None; h } _ => st.selected };
+            select(s, p, (from + 1).min(last));
+        }
+        Key::Up => {
+            let from = match st.preview { Some(h) if h > 0 => { (p.state_mut)(s).preview = None; h } _ => st.selected };
+            select(s, p, from.saturating_sub(1));
+        }
+        // `commitSelectionFromHoverOrMapped` (716-728), then the list closes.
+        Key::Enter => {
+            select(s, p, st.preview.unwrap_or(st.selected));
+            let st = (p.state_mut)(s);
+            st.preview = None;
+            st.open = false;
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// The base combo box's behaviour for this list: its open state, the list's keys first, and no
+/// Down and Up of its own.
+fn ops<S: 'static>(p: ListComboBoxProps<S>, g: Geometry) -> Ops<S> {
+    Ops {
+        open: Rc::new(move |s: &S| (p.state)(s).open),
+        // Opening or closing ends the preview (`PopupManager.onPopupVisibleChange`, 684-692).
+        set_open: Rc::new(move |s: &mut S, open| { let st = (p.state_mut)(s); st.open = open; st.preview = None }),
+        preview_key: Some(Rc::new(move |s: &mut S, k: &KeyEvent, tx: &mut Tx| list_key(s, p, g, k, tx))),
+        on_arrow_down: Rc::new(|_: &mut S| {}),
+        on_arrow_up: Rc::new(|_: &mut S| {}),
+    }
+}
+
+/// The field, showing the selected item.
+pub fn list_combo_box<S: HasIx + 'static>(s: &S, t: &Theme, icons: Option<&Icons>, scale: f32, p: ListComboBoxProps<S>) -> El {
+    let label = p.items.get((p.state)(s).selected).copied().unwrap_or("");
+    combo_box::field(s, t, icons, scale, p.key, p.enabled, label, ops(p, Geometry::of(t, p)))
+}
+
+/// Item `i` of the open list: a `SimpleListItem`, drawn selected when it's previewed or, with no
+/// item previewed, selected.
+fn item<S: 'static>(t: &Theme, p: ListComboBoxProps<S>, st: &ListComboState, i: usize) -> El {
+    let label = p.items[i];
+    let shown = st.preview == Some(i) || (st.preview.is_none() && st.selected == i);
+    // An item has no role, as Jewel's has none: the press lies on a layer over it that
+    // accessibility doesn't see, since a pressable element reads as a button (as in
+    // `selectable_list`). The press selects the item, as Jewel's list does on the press,
+    // and the release on it closes the list, as the popup's click does.
+    let press = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden()
+        .on_drag(move |s: &mut S, d, tx| {
+            tx.instant();
+            match d.phase {
+                rune::Phase::Down => select(s, p, i),
+                rune::Phase::Up if d.x >= 0.0 && d.y >= 0.0 && d.x <= d.w && d.y <= d.h => {
+                    let st = (p.state_mut)(s);
+                    st.preview = None;
+                    st.open = false;
+                }
+                _ => {}
+            }
+        });
+    el().key(format!("{}_{i}", p.popup_key)).label(label).role("group").w_full()
+        .child(simple_list_item(t, label, shown, true))
+        .child(press)
+        // Jewel previews on a pointer move over the item (`onMove`), not on its entry: an
+        // item that scrolls under a still pointer isn't previewed.
+        .on_pointer_move(move |s: &mut S, _| {
+            let st = (p.state_mut)(s);
+            if st.preview != Some(i) { st.preview = Some(i) }
+        })
+}
+
+/// The list's popup, while the list is open: each item a `SimpleListItem`, the previewed item or,
+/// without one, the selected item drawn selected. Attach it at the window root.
+pub fn list_combo_box_popup<S: HasIx + 'static>(s: &S, cx: &Cx<S>, t: &Theme, p: ListComboBoxProps<S>) -> El {
+    let st = (p.state)(s).clone();
+    let m = &t.combo_box.metrics;
+    let pad = &m.popup_content_padding;
+    let row_height = t.global_metrics.row_height;
+    let rows = p.items.len().min(m.max_popup_row_count.max(0) as usize);
+    let height = row_height * rows as f32 + pad.top + pad.bottom;
+    let width = cx.layout(p.key).map(|r| r[2]);
+    let content = move || {
+        // Keyed with Jewel's test tag for the list, as the oracle sees it.
+        let list = col().key(LIST_KEY).w_full().pl(pad.start).pt(pad.top).pr(pad.end).pb(pad.bottom)
+            .children((0..p.items.len()).map(|i| item(t, p, &st, i)));
+        if p.items.len() <= rows { return list }
+        // A longer list scrolls in a viewport with no key and no role, as the selectable list's:
+        // Rune exposes it as a scroll view that clips, so the rows' bounds in the accessibility tree
+        // follow the scroll (#217). Every row is built, while Jewel's lazy list composes only those
+        // that show: a row out of view is an empty rect in Rune's tree and absent from Jewel's.
+        let scroll = st.scroll.clone();
+        col().w_full().h(height).scroll(rune::ScrollSpec { stick_bottom: false })
+            .on_scroll_offset(move |at| scroll.set(at.offset[1]))
+            .child(list)
+    };
+    combo_box::popup(cx, t, p.key, p.popup_key, &ops(p, Geometry::of(t, p)), width, content)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ruwel::{Ix, Theme};
+    use rune::{Env, Mods, Runtime, el};
+
+    #[derive(Default)]
+    struct St { ix: Ix, days: ListComboState, many: ListComboState }
+    impl HasIx for St {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+
+    const DAYS: ListComboBoxProps<St> = ListComboBoxProps { key: "days", popup_key: "days_popup", enabled: true,
+        items: &["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], state: |s| &s.days, state_mut: |s| &mut s.days };
+    const MANY: ListComboBoxProps<St> = ListComboBoxProps { key: "many", popup_key: "many_popup", enabled: true,
+        items: &["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"], state: |s| &s.many, state_mut: |s| &mut s.many };
+
+    /// The days near the top of a 320x480 window, a list of twelve items below it.
+    fn view(s: &St, cx: &mut rune::Cx<St>) -> El {
+        let t = &Theme::light();
+        let mut root = col().w_full().h_full().padding(16.0).gap(16.0).on_press(|_: &mut St| {}).preserve_focus_on_press(true)
+            .child(list_combo_box(s, t, None, 2.0, DAYS).w(160.0))
+            .child(el().h(200.0))
+            .child(list_combo_box(s, t, None, 2.0, MANY).w(160.0));
+        if s.days.open { root = root.child(list_combo_box_popup(s, cx, t, DAYS)) }
+        if s.many.open { root = root.child(list_combo_box_popup(s, cx, t, MANY)) }
+        root
+    }
+
+    fn runtime() -> Runtime<St> {
+        let mut rt = crate::ruwel::fonts::runtime(St::default(), view, (320.0, 480.0), Env::new(false, 2.0));
+        settle(&mut rt);
+        rt
+    }
+    fn settle(rt: &mut Runtime<St>) { for _ in 0..10 { rt.frame(1.0 / 60.0); } }
+    fn click(rt: &mut Runtime<St>, k: &str) {
+        let (x, y) = rt.find(k).unwrap_or_else(|| panic!("no element {k}"));
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(rt);
+    }
+    fn key(rt: &mut Runtime<St>, k: Key) { rt.key(KeyEvent { key: k.clone(), mods: Mods::default() }); rt.key_up(KeyEvent { key: k, mods: Mods::default() }); settle(rt); }
+    fn rect(rt: &Runtime<St>, k: &str) -> [f32; 4] {
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).unwrap_or_else(|| panic!("no element {k}")).rect
+    }
+
+    /// The field shows the selected item; Down opens the list without changing it, as the base
+    /// combo box's field does.
+    #[test]
+    fn down_opens_the_list_and_the_field_shows_the_selection() {
+        let mut rt = runtime();
+        rt.update(|s, _| s.days.selected = 2);
+        settle(&mut rt);
+        key(&mut rt, Key::Tab);
+        key(&mut rt, Key::Down);
+        assert_eq!((rt.state.days.open, rt.state.days.selected), (true, 2));
+        let field = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("days")).unwrap();
+        assert_eq!(field.label.as_deref(), Some("Wednesday"));
+    }
+
+    /// While the list is open: Down and Up move the selection and stop at the ends, Home and End go
+    /// to the ends, and Enter closes the list keeping the selection.
+    #[test]
+    fn the_open_list_takes_down_up_home_end_and_enter() {
+        let mut rt = runtime();
+        click(&mut rt, "days");
+        for (k, want) in [(Key::Down, 1), (Key::Down, 2), (Key::Up, 1), (Key::Up, 0), (Key::Up, 0), (Key::End, 4), (Key::Down, 4), (Key::Home, 0)] {
+            key(&mut rt, k.clone());
+            assert_eq!(rt.state.days.selected, want, "after {k:?}");
+            assert!(rt.state.days.open);
+        }
+        key(&mut rt, Key::Down);
+        key(&mut rt, Key::Enter);
+        assert_eq!((rt.state.days.open, rt.state.days.selected), (false, 1));
+    }
+
+    /// The pointer over an item previews it: it is drawn selected and the selection isn't. Down
+    /// then moves from the previewed item, and Enter commits the previewed one.
+    #[test]
+    fn the_pointer_previews_an_item_and_the_keys_start_from_it() {
+        let mut rt = runtime();
+        click(&mut rt, "days");
+        let (x, y) = rt.find("days_popup_3").unwrap();
+        rt.pointer_move(x, y); settle(&mut rt);
+        assert_eq!((rt.state.days.preview, rt.state.days.selected), (Some(3), 0));
+        key(&mut rt, Key::Down);
+        assert_eq!((rt.state.days.preview, rt.state.days.selected), (None, 4));
+        let (x, y) = rt.find("days_popup_1").unwrap();
+        rt.pointer_move(x, y); settle(&mut rt);
+        key(&mut rt, Key::Enter);
+        assert_eq!((rt.state.days.open, rt.state.days.selected, rt.state.days.preview), (false, 1, None));
+    }
+
+    /// A click on an item selects it and closes the list; the field keeps the focus.
+    #[test]
+    fn a_click_on_an_item_selects_it_and_closes_the_list() {
+        let mut rt = runtime();
+        click(&mut rt, "days");
+        click(&mut rt, "days_popup_2");
+        assert_eq!((rt.state.days.open, rt.state.days.selected), (false, 2));
+        assert_eq!(rt.state.ix.focused, Some("days"));
+    }
+
+    /// With the list scrolling, a key scrolls the selected row into view as Jewel does: End puts the
+    /// last row's bottom at the viewport's bottom (twelve rows, 8 points of padding above them, a
+    /// 256-point viewport: 8 + 12 × 24 - 256 = 40), Up to a row already shown whole doesn't scroll,
+    /// and Home goes back to the top.
+    #[test]
+    fn a_key_scrolls_the_selected_row_into_view() {
+        let mut rt = runtime();
+        click(&mut rt, "many");
+        key(&mut rt, Key::End);
+        assert_eq!((rt.state.many.selected, rt.state.many.scroll.get()), (11, 40.0));
+        let (popup, last) = (rect(&rt, "many_popup"), rect(&rt, "many_popup_11"));
+        assert_eq!(last[1] + last[3], popup[1] + popup[3], "the last row ends at the viewport's end, the popup's");
+        key(&mut rt, Key::Up);
+        assert_eq!((rt.state.many.selected, rt.state.many.scroll.get()), (10, 40.0));
+        key(&mut rt, Key::Home);
+        assert_eq!((rt.state.many.selected, rt.state.many.scroll.get()), (0, 0.0));
+    }
+
+    /// The list is as tall as its items, up to ten rows of 24 points plus 8 points above and below;
+    /// a longer list scrolls inside that.
+    #[test]
+    fn the_list_is_at_most_ten_rows_tall() {
+        let mut rt = runtime();
+        click(&mut rt, "days");
+        assert_eq!(rect(&rt, "days_popup")[3], 5.0 * 24.0 + 16.0, "five rows and the padding; the border is drawn inside");
+        key(&mut rt, Key::Escape);
+        click(&mut rt, "many");
+        assert_eq!(rect(&rt, "many_popup")[3], 10.0 * 24.0 + 16.0);
+    }
+}
