@@ -444,9 +444,12 @@ disposing cleanly on the aligned classpath. That shows the aligned classpath wor
 changing the coroutines versions alone is enough in every app.
 
 **Effect on Ruwel.** None on Ruwel itself. The oracle's `build.gradle.kts` aligns every
-`org.jetbrains.kotlinx:kotlinx-coroutines-*` dependency with 1.11.0. That is a workaround, not one
-coroutines library: IntelliJ's fork stays on the classpath next to the upgraded upstream JAR, and
-the control shows `Job` loading from the fork. A real fix needs one supported coroutines provider
+`org.jetbrains.kotlinx:kotlinx-coroutines-*` dependency with 1.11.0, and replaces IntelliJ's fork
+with that upstream JAR, so the oracle has one coroutines library: the control shows `Job` loading
+from it. With the fork next to the upstream JAR, each class loaded from whichever JAR came first,
+and the mix crashed the on-screen oracle at random (#192). Nothing on the oracle's classpath uses
+the classes only the fork has, and `CoroutinesClasspathTest` fails if a second coroutines JAR comes
+back. That is still a workaround for the oracle: a real fix needs one supported coroutines provider
 for standalone Jewel and a dispose test.
 
 ### New-API icons: no @2x or size variants, and a missing dark file fails

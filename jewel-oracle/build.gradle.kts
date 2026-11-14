@@ -27,6 +27,17 @@ configurations.matching { !it.name.startsWith("unaligned") }.configureEach {
     resolutionStrategy.eachDependency {
         if (requested.group == "org.jetbrains.kotlinx" && requested.name.startsWith("kotlinx-coroutines-")) useVersion("1.11.0")
     }
+    // icons-api also brings IntelliJ's fork of the same library (1.11.0-intellij-1), a jar with the
+    // same packages, so both were on the classpath. Each class loaded from whichever jar came first:
+    // the shared classes from the plain jar, the fork's own classes from the fork, each built against
+    // its own internals. That mix crashed the on-screen oracle at random (#192, ClassCastException:
+    // CompletedContinuation cannot be cast to DispatchedContinuation). Nothing on the classpath uses
+    // the fork's own classes, so the plain 1.11.0 replaces it. CoroutinesClasspathTest checks it.
+    resolutionStrategy.dependencySubstitution {
+        substitute(module("org.jetbrains.intellij.deps.kotlinx:kotlinx-coroutines-core-jvm"))
+            .using(module("org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0"))
+            .because("one coroutines jar on the classpath (#192)")
+    }
 }
 
 dependencies {

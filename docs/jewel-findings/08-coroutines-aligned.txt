@@ -4,11 +4,10 @@
 
 Coroutines JARs on the classpath, in classpath order:
   com.jetbrains.intellij.platform:util-coroutines-263.7307.200.jar
-  org.jetbrains.intellij.deps.kotlinx:kotlinx-coroutines-core-jvm-1.11.0-intellij-1.jar
+  org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm-1.11.0.jar
   org.jetbrains.intellij.deps.kotlinx:kotlinx-coroutines-debug-1.11.0-intellij-1.jar
   org.jetbrains.kotlinx:kotlinx-coroutines-test-jvm-1.11.0.jar
-  org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm-1.11.0.jar
 
-kotlinx.coroutines.Job is loaded from: kotlinx-coroutines-core-jvm-1.11.0-intellij-1.jar
+kotlinx.coroutines.Job is loaded from: kotlinx-coroutines-core-jvm-1.11.0.jar
 Job.cancel$default in that class: present
 Show one new-API Icon and dispose it: disposed without an error.
