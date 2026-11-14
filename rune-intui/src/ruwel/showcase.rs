@@ -460,11 +460,18 @@ fn showcase_project() -> super::lazy_tree::LazyTree {
 }
 
 /// Selectable lists, one that selects many rows and one that selects one, and a tree.
+/// A 1-point border around `content`, which lays out inside it (#243). Rune's border takes no
+/// room and draws under the children, so a list or tree filling its frame would paint the row
+/// it cuts off over the bottom border; Compose's `Modifier.border` draws over the content instead.
+fn frame(t: &Theme, content: El) -> El {
+    col().border(1.0, t.global_colors.borders.normal).border_layout().child(content)
+}
+
 fn lists_page(s: &App, t: &Theme, scale: f32, body: El) -> El {
     use super::selectable_list::{ListAccess, selectable_lazy_column};
     let files = ListAccess { get: |s: &App| &s.files, get_mut: |s: &mut App| &mut s.files };
     let branches = ListAccess { get: |s: &App| &s.branches, get_mut: |s: &mut App| &mut s.branches };
-    let framed = |e: El| e.border(1.0, t.global_colors.borders.normal);
+    let framed = |e: El| frame(t, e);
     body
         .child(row().gap(24.0).items_start()
             .child(col().gap(8.0)
@@ -558,13 +565,13 @@ fn speed_search_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> 
         .child(caption(t, format!("{matched} of {} names match; try gcu, CU or hreq", SEARCH_NAMES.len())))
         .child(col().children(rows));
     // The search input opens above the list, over the caption.
-    let list = col().w(220.0).h(240.0).border(1.0, t.global_colors.borders.normal)
+    let list = frame(t, col().w(220.0).h(240.0)
         .child(super::speed_search::speed_searchable_lazy_column(s, cx, t, s.icons.as_ref(), scale, "sc_search_files", "sc_search_input",
-            SEARCH_FILES_LIST, FILE_SEARCH));
+            SEARCH_FILES_LIST, FILE_SEARCH)));
     // The tree's input opens above it, over the gap and the caption.
-    let tree = s.icons.as_ref().map(|icons| col().w(220.0).h(192.0).border(1.0, t.global_colors.borders.normal)
+    let tree = s.icons.as_ref().map(|icons| frame(t, col().w(220.0).h(200.0)
         .child(super::speed_search::speed_searchable_tree(s, cx, t, icons, scale, "sc_search_tree", "sc_search_tree_input",
-            SEARCH_TREE, TREE_SEARCH)));
+            SEARCH_TREE, TREE_SEARCH))));
     let searched = col().gap(8.0)
         .child(caption(t, "Press a row, then type: try set, vm or url".into()))
         .child(el().h(20.0))
@@ -1091,6 +1098,32 @@ mod tests {
             "ruwel::showcase::tests::the_showcase_prints_no_unexpected_rune_warnings", walk_with_shadow_checks);
         if let Some(r) = report {
             assert!(r.known.iter().any(|l| l.contains("src/ruwel/showcase.rs")), "{:?}", r.known);
+        }
+    }
+
+    /// A tree in a `frame` 200 points tall cuts its ninth row at a third of its height: every
+    /// glyph is clipped to inside the border, so none paints over the bottom border (#243).
+    #[test]
+    fn a_framed_tree_clips_its_cut_row_inside_the_border() {
+        use super::super::lazy_tree::{LazyTree, TreeAccess, lazy_tree};
+        use super::super::tree::TreeItem;
+        struct St { tree: LazyTree, icons: Icons }
+        const A: TreeAccess<St> = TreeAccess { get: |s| &s.tree, get_mut: |s| &mut s.tree, on_click: |_, _| {}, on_double_click: |_, _| {} };
+        fn view(s: &St, cx: &mut rune::Cx<St>) -> El {
+            let scale = cx.env().scale;
+            col().pt(10.0).child(frame(&Theme::light(), col().w(200.0).h(200.0).child(lazy_tree(s, &Theme::light(), &s.icons, scale, "tree", A))))
+        }
+        for scale in [1.0, 2.0, 2.21] {
+            let roots = (0..20).map(|i| TreeItem::leaf(format!("l{i}"), format!("docs {i}"))).collect();
+            let st = St { tree: LazyTree::new(roots, &[]), icons: Icons::new(std::sync::Arc::new(|| {})).blocking() };
+            let mut rt = super::super::fonts::runtime(st, view, (240.0, 400.0), Env::new(false, scale));
+            for _ in 0..10 { rt.frame(1.0 / 60.0); }
+            // The frame's border is the one box drawn with a border: its inner bottom edge.
+            let border = rt.instances.iter().find(|i| i.params[0] > 0.0 && i.border[3] > 0.0).expect("the frame draws its border");
+            let inner = border.rect[1] + border.rect[3] - border.params[0];
+            let glyphs: Vec<_> = rt.instances.iter().filter(|i| i.params[1] == rune::render::KIND_GLYPH).collect();
+            assert!(glyphs.iter().any(|g| g.rect[1] + g.rect[3] > inner), "at {scale}x a row is cut at the bottom");
+            for g in glyphs { assert!(g.clip[3] <= inner, "at {scale}x a glyph clips at {} past the border's inside {inner}", g.clip[3]) }
         }
     }
 }
