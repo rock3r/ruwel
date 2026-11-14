@@ -139,6 +139,8 @@ tokens! {
     pub struct HorizontalProgressBarColors { track: Color, progress: Color, indeterminate_base: Color, indeterminate_highlight: Color }
     /// Jewel's `HorizontalProgressBarMetrics`.
     pub struct HorizontalProgressBarMetrics { corner_size: CornerSize, min_height: f32, indeterminate_highlight_width: f32 }
+    /// Jewel's `CircularProgressStyle`. The frame time is in milliseconds.
+    pub struct CircularProgressStyle { frame_time: i32, color: Color }
     /// Jewel's `HorizontalProgressBarStyle`. The cycle duration is in milliseconds.
     pub struct HorizontalProgressBarStyle {
         colors: HorizontalProgressBarColors, metrics: HorizontalProgressBarMetrics, indeterminate_cycle_duration: i32,
@@ -535,6 +537,13 @@ impl BannerStyles {
             error: BannerStyle::new(p.red(1), p.red(3)),
         }
     }
+}
+
+impl CircularProgressStyle {
+    /// `CircularProgressStyle.light()`: 125 ms a frame, and Jewel's `0xFFA8ADBD`, the palette's gray 8.
+    pub fn light(p: &Palette) -> CircularProgressStyle { CircularProgressStyle { frame_time: 125, color: p.gray(8) } }
+    /// `CircularProgressStyle.dark()`: 125 ms a frame, and Jewel's `0xFF6F737A`, the palette's gray 7.
+    pub fn dark(p: &Palette) -> CircularProgressStyle { CircularProgressStyle { frame_time: 125, color: p.gray(7) } }
 }
 
 impl HorizontalProgressBarStyle {

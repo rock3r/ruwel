@@ -1,0 +1,11 @@
+{
+  "name": "clock",
+  "doc": "The spinners at five fixed times (#156, #168): 0, 192, 448, 672 and 896 ms after they appear, frames 0, 1, 3, 5 and 7 of the eight that show for 125 ms each. Each time sits at least 16 ms clear of a frame change, so the first frame of the paused clock can't move it. Steps with `snap` are captured on both sides and compared.",
+  "steps": [
+    {"op": "clock", "ms": 0, "snap": "spin_0"},
+    {"op": "clock", "ms": 192, "snap": "spin_192"},
+    {"op": "clock", "ms": 256, "snap": "spin_448"},
+    {"op": "clock", "ms": 224, "snap": "spin_672"},
+    {"op": "clock", "ms": 224, "snap": "spin_896"}
+  ]
+}

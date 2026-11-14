@@ -317,6 +317,54 @@ the parity run compares each moment with Jewel's. The tests in
 
 The showcase's Layout page has a bar at 30 % and an indeterminate bar.
 
+## Circular progress indicators
+
+A circular progress indicator is a spinner for a task with no known end. Ruwel has Jewel's two:
+
+| Ruwel | Jewel | Size |
+| --- | --- | --- |
+| `circular_progress_indicator` | `CircularProgressIndicator` | 16 points square |
+| `circular_progress_indicator_big` | `CircularProgressIndicatorBig` | 32 points square |
+
+```rust
+circular_progress_indicator(t, elapsed_ms)
+circular_progress_indicator_big(t, elapsed_ms)
+```
+
+Each takes the time in milliseconds since it appeared. Jewel's spinner counts its frames in a
+coroutine that waits between them. In Ruwel the app passes the time in, as for the indeterminate
+progress bar, so a test can draw any frame. The `poll` hook that passes it should commit with
+`tx.instant()`.
+
+### What a spinner draws
+
+A spinner's style is `theme.circular_progress`, which follows Jewel's
+`IntUiCircularProgressStyling`: each frame shows for 125 milliseconds, and the colour is gray 8 in
+the light theme and gray 7 in the dark theme. The spinner draws eight segments around its centre,
+45 degrees apart. In a box 16 units across, each segment is 2 units wide and 4 tall, with fully
+rounded ends, and sits 1 unit below the top before it turns. The leading segment is opaque, and the
+ones behind it fade: 0.93, 0.78, 0.69, 0.62, 0.48, 0.38 and 0, which Jewel skips. Every 125
+milliseconds all of them turn 45 degrees clockwise, so the spinner turns once a second. Jewel gives
+a spinner no semantics, and neither does Ruwel.
+
+![Spinners, 16 and 32 points, in a light and a dark block](img/circular-progress.png)
+
+### How spinners are tested
+
+The `circular_progress_indicators` parity fixture shows both sizes in a light block and a dark
+block. The spinners never stop, so the fixture is clocked (#168, see "Clocked fixtures" in
+`docs/ADDING_A_COMPONENT.md`). Its scenario, `clock`, draws them 0, 192, 448, 672 and 896
+milliseconds after they appear. Those are frames 0, 1, 3, 5 and 7, and each time is at least 16
+milliseconds away from a change of frame. The parity run compares the bounds and pixels of each
+moment with Jewel's. A clocked fixture's goldens come from the headless run, which draws on the
+CPU, and most of a small segment's pixels are anti-aliased edges, which the CPU and Ruwel's GPU
+shade differently. So each spinner has an allowed difference on its chrome pixels, at most 10 %
+over what was measured, owned by #247, which brings the goldens on screen. The tests in
+`rune-intui/src/ruwel/circular_progress.rs` check the frame at a given time and where each segment
+sits.
+
+The showcase's Layout page has both spinners.
+
 ## Split layouts
 
 A split layout shows two panes side by side, or one above the other, with a divider between them

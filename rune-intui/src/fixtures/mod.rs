@@ -106,6 +106,7 @@ registry! {
     links,
     progress_bars,
     indeterminate_progress_bars,
+    circular_progress_indicators,
     radios,
     scroll_containers,
     slim_buttons,

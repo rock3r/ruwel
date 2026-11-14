@@ -104,6 +104,8 @@ pub struct Theme {
     pub inline_banner: BannerStyles,
     /// `JewelTheme.horizontalProgressBarStyle`.
     pub horizontal_progress_bar: HorizontalProgressBarStyle,
+    /// `JewelTheme.circularProgressStyle`.
+    pub circular_progress: CircularProgressStyle,
     /// `JewelTheme.groupHeaderStyle`.
     pub group_header: GroupHeaderStyle,
     /// `JewelTheme.badgeStyle`.
@@ -158,6 +160,7 @@ impl Tokens for Theme {
         self.default_banner.visit(&k("default_banner"), out);
         self.inline_banner.visit(&k("inline_banner"), out);
         self.horizontal_progress_bar.visit(&k("horizontal_progress_bar"), out);
+        self.circular_progress.visit(&k("circular_progress"), out);
         self.group_header.visit(&k("group_header"), out);
         self.badge.visit(&k("badge"), out);
         self.scrollbar.visit(&k("scrollbar"), out);
@@ -202,6 +205,7 @@ impl Theme {
             default_banner: BannerStyles::light(p),
             inline_banner: BannerStyles::light(p),
             horizontal_progress_bar: HorizontalProgressBarStyle::light(p),
+            circular_progress: CircularProgressStyle::light(p),
             group_header: GroupHeaderStyle::light(p),
             badge: BadgeStyles::light(p),
             scrollbar: ScrollbarStyles::light(p),
@@ -253,6 +257,7 @@ impl Theme {
             default_banner: BannerStyles::dark(p),
             inline_banner: BannerStyles::dark(p),
             horizontal_progress_bar: HorizontalProgressBarStyle::dark(p),
+            circular_progress: CircularProgressStyle::dark(p),
             group_header: GroupHeaderStyle::dark(p),
             badge: BadgeStyles::dark(p),
             scrollbar: ScrollbarStyles::dark(p),

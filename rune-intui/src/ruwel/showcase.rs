@@ -6,7 +6,7 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use super::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip, HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container, Panes, SplitKeys, horizontal_split_layout, ButtonKind, BannerIcon, BannerKind, BannerLink, badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, default_banner, inline_banner, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
+use super::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip, HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container, Panes, SplitKeys, horizontal_split_layout, ButtonKind, BannerIcon, BannerKind, BannerLink, badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, circular_progress_indicator, circular_progress_indicator_big, default_banner, inline_banner, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
             toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, toggleable_icon_button, checkbox, external_link, interactive, link,
             memo_pure, radio, text_field, track_hover, ComboBoxProps, combo_box, combo_box_popup, ListComboBoxProps, ListComboState, list_combo_box, list_combo_box_popup, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
 use super::icons::AllIconsKeys;
@@ -245,6 +245,10 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
             .child(caption(t, "A progress bar at 30 % (HorizontalProgressBar)".into()))
             .child(indeterminate_horizontal_progress_bar(t, 240.0, s.clock_ms, scale))
             .child(caption(t, "An indeterminate progress bar (IndeterminateHorizontalProgressBar)".into()))
+            .child(row().gap(16.0).center_y()
+                .child(circular_progress_indicator(t, s.clock_ms))
+                .child(circular_progress_indicator_big(t, s.clock_ms)))
+            .child(caption(t, "Spinners (CircularProgressIndicator, CircularProgressIndicatorBig)".into()))
             .child(caption(t, "A horizontal divider (Divider)".into()))
             .child(divider(t, Orientation::Horizontal).w(240.0))
             .child(caption(t, "A divider with a start indent of 16 points".into()))
@@ -716,6 +720,7 @@ const SCENES: &[Scene] = &[
     ("icon-stroke", |s| s.section = 13), ("icon-stroke-dark", |s| { s.section = 13; s.mode = Mode::Dark }),
     ("icon-keys", |s| s.section = 14), ("icon-keys-dark", |s| { s.section = 14; s.mode = Mode::Dark }),
     ("icon-animation", |s| s.section = 15), ("icon-animation-dark", |s| { s.section = 15; s.mode = Mode::Dark }),
+    ("layout", |s| s.section = LAYOUT), ("layout-dark", |s| { s.section = LAYOUT; s.mode = Mode::Dark }),
     ("scrolling", |s| s.section = 17), ("scrolling-dark", |s| { s.section = 17; s.mode = Mode::Dark }),
     ("lists", |s| s.section = 18), ("lists-dark", |s| { s.section = 18; s.mode = Mode::Dark }),
     ("speed-search", |s| s.section = 19), ("speed-search-dark", |s| { s.section = 19; s.mode = Mode::Dark }),
@@ -766,7 +771,8 @@ fn app_icons(waker: rune::Waker) -> Icons {
 /// hot reload can patch it in place.
 fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
     let icons = s.icons.as_ref().is_some_and(|i| i.poll(clock, tx));
-    // The Layout page's indeterminate progress bar moves on the frame clock, about 60 times a second.
+    // The Layout page's indeterminate progress bar and spinners move on the frame clock, about 60
+    // times a second.
     // Instant, as Jewel's bar: Rune would otherwise ease each frame's change and the bar would lag.
     if s.section == LAYOUT {
         tx.instant();

@@ -281,6 +281,8 @@
         "chip.metrics.padding.end": 12.0,
         "chip.metrics.padding.start": 12.0,
         "chip.metrics.padding.top": 8.0,
+        "circularProgress.color": "#A8ADBDFF",
+        "circularProgress.frameTime": 125,
         "comboBox.colors.background": "#FFFFFFFF",
         "comboBox.colors.backgroundDisabled": "#F7F8FAFF",
         "comboBox.colors.backgroundFocused": "#FFFFFFFF",
