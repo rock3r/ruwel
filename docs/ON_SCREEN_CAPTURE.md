@@ -60,6 +60,12 @@ converted goldens.
 `ScreenCaptureTest` checks the parts that run without a display: the byte decoding and the colour
 comparison. The rest runs only on macOS with a display, in `capture_goldens.sh`.
 
+## Clocked fixtures
+
+The oracle skips a clocked fixture (#168), because it can't show an animation at a fixed time.
+That fixture's goldens come from the headless run instead. See
+[Clocked fixtures](ADDING_A_COMPONENT.md#clocked-fixtures).
+
 ## Effect on parity
 
 The new goldens are closer to Ruwel. Most icon and button differences went down (for example, the

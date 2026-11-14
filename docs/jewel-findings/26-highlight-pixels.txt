@@ -1,0 +1,12 @@
+# Finding: the indeterminate highlight is 140 pixels wide on every display
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.42.0-263.7307.200, IntelliJ Platform 263.7307.200, Compose 1.12.1.
+
+IndeterminateHorizontalProgressBar, 400 dp wide, light theme, first frame (progress 0).
+The pattern runs from the base colour at the bar's start to the highlight one highlight width in.
+Density 1: the highlight colour is darkest at x = 139 px (139 dp)
+Density 2: the highlight colour is darkest at x = 139 px (69.5 dp)
+(The peak is the edge between pixels 139 and 140, which are equally dark; the first one is printed.)
+
+Result: the highlight sits 140 pixels in at both densities, so it is 140 dp wide at 1x and 70 dp at 2x.
+The style's indeterminateHighlightWidth is 140 dp; the draw scope uses highlightWidth.value as pixels.

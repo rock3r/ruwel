@@ -40,6 +40,34 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### The indeterminate progress bar's highlight is 140 pixels wide on every display
+
+- **Status:** open, not reported upstream yet
+- **Found:** 2026-11-14, while working on #168 (animations at fixed times)
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/LinearProgressBar.kt`, `IndeterminateHorizontalProgressBar`: the draw scope computes `x = highlightWidth.value * animatedProgress` and draws the gradient from `x` to `x + highlightWidth.value` (lines 119 to 128)
+- **Certainty:** `Finding26HighlightPixelsTest` measures this, and the parity run of #168 shows it at 2x
+
+**What happens.** The bar takes the style's `indeterminateHighlightWidth`, 140 dp, but its draw
+scope uses the number 140 as pixels. On a 1x display the highlight is 140 dp wide, as the style
+says. On a 2x display it is 140 pixels, which is 70 dp, and it moves half as far in dp in each
+cycle.
+
+**What should happen.** The draw scope should convert the width with `highlightWidth.toPx()`, so
+the highlight is 140 dp wide and moves 280 dp a cycle on every display, as the style describes.
+
+**How we found it.** The parity run of #168 compares the bar at fixed times. Ruwel's highlight, drawn
+140 points wide, was twice as wide as Jewel's on the 2x oracle.
+
+**Minimal repro.** `Finding26HighlightPixelsTest` in `jewel-oracle/src/findings/`, output
+`docs/jewel-findings/26-highlight-pixels.txt`. It draws a 400 dp bar at density 1 and at density 2
+on its first frame and finds the darkest column, where the highlight colour is. It is 140 pixels in
+at both densities: 140 dp at 1x and 70 dp at 2x.
+
+**Effect on Ruwel.** Ruwel copies Jewel, the parity oracle: `indeterminate_stops` in
+`rune-intui/src/ruwel/progress_bar.rs` divides the width by the display scale, so the highlight is
+140 pixels wide too. If Jewel fixes this, that division goes.
+
 ### Speed search: an off-screen match stops the headless test when matching runs on `Dispatchers.Default`
 
 - **Status:** open. As far as we know it is a limit of our headless oracle, not a Jewel bug; it has not been checked in a real window yet.

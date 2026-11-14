@@ -276,13 +276,14 @@ A horizontal progress bar shows how far a task has gone. Ruwel has Jewel's two:
 
 ```rust
 horizontal_progress_bar(t, 0.3).w(240.0)
-indeterminate_horizontal_progress_bar(t, 240.0, elapsed_ms)
+indeterminate_horizontal_progress_bar(t, 240.0, elapsed_ms, cx.env().scale)
 ```
 
 The caller gives a determinate bar its width, with `.w(...)` or by stretching it. The indeterminate
-bar takes its width, and the time in milliseconds since it appeared. Jewel's bar reads that time
+bar takes its width, the time in milliseconds since it appeared, and the display scale. Jewel's bar reads that time
 from an infinite animation. In Ruwel the app passes it in, for example from the frame clock of its
-`poll` hook. So a test can draw any moment of the animation.
+`poll` hook. So a test can draw any moment of the animation. The hook should commit with
+`tx.instant()`: otherwise Rune eases each frame's change, and the highlight lags behind the clock.
 
 ### What a progress bar draws
 
@@ -293,9 +294,11 @@ colour, gray 11 in the light theme and gray 4 in the dark theme. A determinate b
 dark, as a rounded rectangle with the same corners.
 
 An indeterminate bar draws a gradient over the track, from the base colour to the highlight colour
-across 140 points, mirrored to repeat. The pattern moves two highlight widths, 280 points, every
-800 milliseconds, then starts again. Jewel gives a progress bar no semantics, so accessibility
-tools do not see it, and neither do they see Ruwel's.
+across 140 pixels, mirrored to repeat. The pattern moves two highlight widths every 800
+milliseconds, then starts again. The width is in pixels because Jewel draws it so, which is a Jewel
+bug that Ruwel copies (see `docs/JEWEL_FINDINGS.md`): on a 2x display the highlight is 70 points
+wide. So `indeterminate_horizontal_progress_bar` also takes the display scale. Jewel gives a
+progress bar no semantics, so accessibility tools do not see it, and neither do they see Ruwel's.
 
 ![Progress bars in a light and a dark block: empty, at 30 % and full](img/progress-bars.png)
 
@@ -306,10 +309,11 @@ and a dark block. The parity run compares their bounds and pixels with Jewel's. 
 `no_input`, moves the pointer over a bar, clicks one and presses Tab, and checks that nothing takes
 focus.
 
-The fixture does not show the indeterminate bar yet: its animation never stops, and the parity
-harness cannot yet capture both sides at the same moment. A scenario step that holds and advances
-the animation clock is tracked in #168. Until then, the tests in
-`rune-intui/src/ruwel/progress_bar.rs` check where the highlight is at a given time.
+The indeterminate bar's animation never stops, so it has a clocked fixture of its own,
+`indeterminate_progress_bars` (#168, see "Clocked fixtures" in `docs/ADDING_A_COMPONENT.md`). Its
+scenario, `clock`, draws a light and a dark bar 0, 208 and 528 milliseconds after they appear, and
+the parity run compares each moment with Jewel's. The tests in
+`rune-intui/src/ruwel/progress_bar.rs` check where the highlight is at a given time and scale.
 
 The showcase's Layout page has a bar at 30 % and an indeterminate bar.
 

@@ -134,6 +134,12 @@ fun SemanticsNodeInteractionsProvider.popupsJson(fixture: Fixture): JsonObject {
     }
 }
 
+/**
+ * Draws one frame of a clocked fixture's paused clock (Clock.kt): its infinite transitions start on
+ * this frame, so their play time is 0 here and moves on with the clock steps.
+ */
+fun SkikoComposeUiTest.startClock() = mainClock.advanceTimeBy(CLOCK_FRAME_MS, ignoreFrameDuration = true)
+
 fun runComposeTest(fixture: Fixture, block: SkikoComposeUiTest.() -> Unit) =
     runSkikoComposeUiTest(size = androidx.compose.ui.geometry.Size(fixture.width * SCALE, fixture.height * SCALE), density = Density(SCALE), block = block)
 
@@ -168,9 +174,15 @@ fun main(args: Array<String>) {
             if (fixture.popups.isNotEmpty()) putJsonArray("popups") {
                 fixture.popups.forEach { p -> addJsonObject { put("key", p.key); put("anchor", p.anchor); put("shadow", p.shadow) } }
             }
+            // A clocked fixture's goldens come from this run (#168, Clock.kt). Only clocked
+            // fixtures write the field, so the others keep their fixture.json.
+            if (fixture.clocked) put("clocked", true)
         }.toString())
         for (scene in fixture.scenes) {
             runComposeTest(fixture) {
+                // A clocked fixture's scene shows its animations' first frame.
+                if (fixture.clocked) require(scene.key == null) { "${fixture.name}, scene ${scene.name}: a clocked fixture's scene can't hover or press, its clock stays paused" }
+                if (fixture.clocked) mainClock.autoAdvance = false
                 setContent { NoCaretBlink { fixture.Content() } }
                 waitForIdle()
                 requireContentFillsWindow(fixture.name, fixture.width, fixture.height, fixture.popups)
@@ -178,7 +190,7 @@ fun main(args: Array<String>) {
                     val c = nodeWithKey(k, fixture.derivedKeys, fixture.popups).pointerCentre()
                     mainRoot(fixture.popups).performMouseInput { moveTo(c); if (scene.press) press() }
                 }
-                mainClock.advanceTimeBy(1000)
+                if (fixture.clocked) startClock() else mainClock.advanceTimeBy(1000)
                 waitForIdle()
                 val img = mainRoot(fixture.popups).captureToImage().toAwtImage()
                 ImageIO.write(img, "png", File(out, "${scene.name}.png"))
@@ -237,12 +249,15 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File, popups: MutableLi
     val obs = mutableListOf<JsonElement>()
     runComposeTest(fixture) {
         fixture.reset()
+        checkClockSteps(fixture.name, fixture.clocked, steps)
+        if (fixture.clocked) mainClock.autoAdvance = false
         var windowFocused by mutableStateOf(true)
         // Keys go to the scene as a desktop window sends them, so Escape closes a popup (#233).
         val keys = SceneKeys(this)
         setContent { keys.Window { WindowFocus(windowFocused) { NoCaretBlink { fixture.Content() } } } }
         waitForIdle()
         requireContentFillsWindow(fixture.name, fixture.width, fixture.height, fixture.popups)
+        if (fixture.clocked) startClock()
         // Pointer steps send their input through the main root, which enters the scene's input
         // handler as scene.sendPointerEvent does: the popup layers get it too (SceneKeys.kt).
         fun root() = mainRoot(fixture.popups)
@@ -327,10 +342,13 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File, popups: MutableLi
                         if (n.dx != 0) scroll(n.dx.toFloat(), ScrollWheel.Horizontal)
                     }
                 }
+                // Exactly the step's ms, which is whole frames (Clock.kt).
+                "clock" -> mainClock.advanceTimeBy(clockMs(step), ignoreFrameDuration = true)
                 else -> error("unknown op $op")
             }
             if (clicks(op)) spacing.clicked(mainClock.currentTime)
-            mainClock.advanceTimeBy(held.pause(500))
+            // A clock step moves the clock only by its own ms.
+            if (op != "clock") mainClock.advanceTimeBy(held.pause(500))
             waitForIdle()
             if (op == "wheel") {
                 wheelCalibration(scrollsBefore, (fixture as? ScrollProbe)?.scrollPositions().orEmpty(), wheelNotches(step))

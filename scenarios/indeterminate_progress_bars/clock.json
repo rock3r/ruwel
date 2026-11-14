@@ -1,0 +1,9 @@
+{
+  "name": "clock",
+  "doc": "The indeterminate highlight at three fixed times of its 800 ms cycle (#168): 0, 208 and 528 ms after it starts. Each clock step moves the paused animation clock on by its ms; steps with `snap` are captured on both sides and compared.",
+  "steps": [
+    {"op": "clock", "ms": 0, "snap": "clock_0"},
+    {"op": "clock", "ms": 208, "snap": "clock_208"},
+    {"op": "clock", "ms": 320, "snap": "clock_528"}
+  ]
+}

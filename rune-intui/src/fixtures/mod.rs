@@ -19,6 +19,12 @@ pub trait Spec: HasIx + Default + Sized {
     /// Forced-state scenes: each changes the initial state. The tree is dumped from `normal`.
     const SCENES: &'static [Scene<Self>];
     fn view(s: &Self, cx: &mut Cx<Self>) -> El;
+    /// An animated fixture drawn at fixed times (#168): Rune's tooling runs it at
+    /// [`CLOCKED_FPS`], one frame every 16 ms as Compose's test clock, and [`Spec::tick`] gets the
+    /// frame clock. Its scenarios take only clock steps (scenarios/to_rune_script.py).
+    const CLOCKED: bool = false;
+    /// A clocked fixture's frame clock, in ms since the first frame.
+    fn tick(&mut self, _clock_ms: f64) {}
     /// Fixture-specific fields of a scenario observation (the runner adds focus, press and hover).
     #[cfg_attr(not(test), allow(dead_code))]
     fn observe(&self, into: &mut Map<String, Value>);
@@ -38,7 +44,28 @@ pub struct Fixture {
 /// The app a fixture runs as through Rune's tooling (`--snap`, `--tree`, `--script`): its scenes,
 /// and Jewel's Inter faces, so the parity run draws text as Jewel does (#172).
 pub fn spec<S: Spec>() -> rune::AppSpec<S> {
-    rune::AppSpec::<S> { scenes: S::SCENES, fonts: ruwel::fonts::JEWEL_INTER, ..rune::AppSpec::new("Int UI on Rune", S::SIZE, S::default, S::view) }
+    let poll: Option<fn(&mut S, f64, &mut rune::Tx) -> bool> = S::CLOCKED.then_some(tick::<S>);
+    rune::AppSpec::<S> { scenes: S::SCENES, fonts: ruwel::fonts::JEWEL_INTER, poll, ..rune::AppSpec::new("Int UI on Rune", S::SIZE, S::default, S::view) }
+}
+
+/// The frame rate of a clocked fixture's runs: one frame every 16 ms, as Compose's test clock draws
+/// them (jewel-oracle/src/main/kotlin/Clock.kt), so a clock step lands on a frame on both sides.
+pub const CLOCKED_FPS: &str = "62.5";
+
+/// A clocked fixture's poll hook: the frame clock to [`Spec::tick`], and another frame next time.
+/// The commit is instant: Rune would otherwise ease each frame's change, and the drawing would lag
+/// behind the clock.
+fn tick<S: Spec>(s: &mut S, clock: f64, tx: &mut rune::Tx) -> bool {
+    tx.instant();
+    s.tick(clock * 1000.0);
+    tx.wake_after(std::time::Duration::from_millis(16));
+    true
+}
+
+/// The tooling arguments of a run of `S`: a clocked fixture's runs draw at [`CLOCKED_FPS`].
+fn run_args<S: Spec>(args: Vec<String>) -> Vec<String> {
+    if !S::CLOCKED { return args; }
+    ["--fps".to_string(), CLOCKED_FPS.to_string()].into_iter().chain(args).collect()
 }
 
 impl Fixture {
@@ -46,7 +73,7 @@ impl Fixture {
         Fixture {
             name: S::NAME,
             scenes: || S::SCENES.iter().map(|(n, _)| *n).collect(),
-            run: |args| rune::App::new(spec::<S>()).args(args).run(),
+            run: |args| rune::App::new(spec::<S>()).args(run_args::<S>(args)).run(),
             #[cfg(test)]
             scenario: crate::tests::run::<S>,
         }
@@ -78,6 +105,7 @@ registry! {
     inline_banners,
     links,
     progress_bars,
+    indeterminate_progress_bars,
     radios,
     scroll_containers,
     slim_buttons,
@@ -114,5 +142,20 @@ mod font_tests {
         let _text = rune::text::TextSystem::new(spec.fonts, spec.families);
         let (w, _) = rune::text::measure("Settings", &[], rune::TextStyle::new(26.0, 400.0), None);
         assert_eq!(w, 100.0);
+    }
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use super::*;
+
+    /// A clocked fixture's runs draw one frame every 16 ms, as Compose's test clock (#168); the
+    /// others keep Rune's default frame rate.
+    #[test]
+    fn a_clocked_fixtures_runs_draw_a_frame_every_16_ms() {
+        let args = vec!["--snap".to_string(), "x.png".to_string()];
+        assert_eq!(run_args::<indeterminate_progress_bars::State>(args.clone()), ["--fps", "62.5", "--snap", "x.png"]);
+        assert_eq!(run_args::<progress_bars::State>(args.clone()), args);
+        assert_eq!(1000.0 / CLOCKED_FPS.parse::<f64>().unwrap(), 16.0);
     }
 }

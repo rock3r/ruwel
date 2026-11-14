@@ -20,6 +20,15 @@ class SelectFixturesTest {
         assertEquals(FIXTURES.map { it.name }.filter { it == "buttons" || it == "links" }, picked.map { it.name })
     }
 
+    /** #168: a clocked fixture has no on-screen goldens, so the capture skips it, even when named. */
+    @Test
+    fun theCaptureSkipsClockedFixtures() {
+        val (onScreen, clocked) = onScreenFixtures(selectFixtures("buttons,indeterminate_progress_bars"))
+        assertEquals(listOf("buttons"), onScreen.map { it.name })
+        assertEquals(listOf("indeterminate_progress_bars"), clocked.map { it.name })
+        assertEquals(FIXTURES.filter { it.clocked }, onScreenFixtures(FIXTURES).second)
+    }
+
     @Test
     fun anUnknownFixtureFailsTheRun() {
         val e = assertFailsWith<IllegalArgumentException> { selectFixtures("buttons,tabs") }

@@ -207,8 +207,17 @@ def broad_shared_part(root, inputs, every_own):
     return {"mode": "broad", "files": dict(sorted(shared.items()))}
 
 
+def clocked(out, fx):
+    """True when the headless run marks `fx` clocked (#168, jewel-oracle Clock.kt): its animations
+    are drawn at fixed times, which the on-screen oracle cannot do, so it has no on-screen goldens
+    and the comparator takes them from the headless run."""
+    p = pathlib.Path(out) / "jewel" / fx / "fixture.json"
+    return p.is_file() and json.loads(p.read_text()).get("clocked") is True
+
+
 def key_material(root, out, machine, inputs_path=None, log=None):
-    """{fixture: the dict its key hashes}, for every fixture of the headless run in OUT/jewel.
+    """{fixture: the dict its key hashes}, for every fixture of the headless run in OUT/jewel that
+    is not clocked.
     The shared part comes from `inputs_path` (default OUT/capture_inputs.json, written by
     `gradlew captureInputs`). When that file is missing, stale or broken, the shared part falls
     back to every shared oracle input, and `log` says why."""
@@ -234,6 +243,8 @@ def key_material(root, out, machine, inputs_path=None, log=None):
               "fonts": rec.get("fonts"), "shared": shared, "machine": machine_facts(machine)}
     material = {}
     for fx in rec.get("fixtures") or []:
+        if clocked(out, fx):
+            continue
         mine_files = own.get(fx, set())
         if ci:
             mine_files = fixture_closure(mine_files, ci, every_own)
@@ -377,6 +388,11 @@ def run(root, out, machine, capture, cache, fresh=False, log=print):
     material = key_material(root, out, machine, log=log)
     keys = {fx: key_of(m) for fx, m in material.items()}
     fixtures = sorted(keys)
+    # Clocked fixtures have no on-screen goldens (#168): the record lists them as headless, so a
+    # report counts them rather than reading the gap as a pass.
+    headless = sorted(fx for fx in json.loads((out / "jewel/provenance.json").read_text()).get("fixtures") or [] if clocked(out, fx))
+    for fx in headless:
+        log(f"goldens {fx}: clocked, so its goldens are the headless run's (#168); no on-screen capture")
     hits = {} if fresh else {fx: e for fx in fixtures if (e := cache.lookup(fx, keys[fx], machine))}
     misses = [fx for fx in fixtures if fx not in hits]
     screen = out / "jewel_screen"
@@ -384,7 +400,7 @@ def run(root, out, machine, capture, cache, fresh=False, log=print):
     if misses:
         env = dict(os.environ)
         env.pop("ORACLE_ONLY", None)
-        if len(misses) < len(fixtures):
+        if len(misses) < len(fixtures) or headless:
             env["ORACLE_ONLY"] = ",".join(misses)
         log(f"goldens: {len(hits)} of {len(fixtures)} fixtures from the cache; capturing on screen: {', '.join(misses)}")
         if subprocess.run([str(capture)], env=env).returncode != 0:
@@ -428,6 +444,8 @@ def run(root, out, machine, capture, cache, fresh=False, log=print):
         shutil.copytree(e / "files", screen / fx)
         sources[fx] = {"source": "cache", "key": keys[fx], "captured": json.loads((e / "record.json").read_text()).get("time")}
         log(f"goldens {fx}: from the cache, key {keys[fx][:16]}")
+    for fx in headless:
+        sources[fx] = {"source": "headless", "why": "clocked (#168): the on-screen oracle can't draw an animation at a fixed time"}
     write_record(root, out, record or json.loads((hits[min(hits)] / "record.json").read_text()), fixtures, sources)
     return status
 

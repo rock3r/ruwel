@@ -502,6 +502,19 @@ class RunTest(unittest.TestCase):
         self.assertEqual(0, provenance.check(self.repo.root / "out/jewel_screen/provenance.json", self.repo.root,
                                              out=io.StringIO(), kind="on_screen"))
 
+    def test_a_clocked_fixture_is_not_captured_and_its_goldens_are_headless(self):
+        # Clocked fixtures (#168) have no on-screen goldens: no key, no capture, and the record says
+        # their goldens are the headless run's, so the report counts them.
+        self.repo.write("out/jewel/icons/fixture.json", '{"clocked": true}\n')
+        self.assertEqual(["buttons", "links"], sorted(self.repo.keys()))
+        status, captures, lines = self.repo.run()
+        self.assertEqual(0, status)
+        self.assertEqual(["buttons,links"], captures)
+        self.assertEqual({"buttons": "capture", "icons": "headless", "links": "capture"}, self.sources())
+        self.assertIn("goldens icons: clocked, so its goldens are the headless run's (#168); no on-screen capture", lines)
+        self.assertEqual(["buttons", "links"], self.repo.record()["fixtures"])
+        self.assertFalse((self.repo.root / "out/jewel_screen/icons").exists())
+
     def test_a_miss_captures_only_that_fixture(self):
         self.repo.run()
         self.repo.write("scenarios/icons/press.json", '{"steps": [1]}\n')

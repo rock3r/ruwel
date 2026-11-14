@@ -17,6 +17,9 @@ pub fn runtime<S: Spec>() -> Runtime<S> {
     // A caret holds still in the parity runs, as the oracles' does (`NoCaretBlink`, #239).
     ruwel::caret::set_blink(false);
     let mut rt = ruwel::fonts::runtime(S::default(), S::view, S::SIZE, Env::new(false, 2.0));
+    // A clocked fixture's poll hook passes the frame clock to Spec::tick (#168), as in the
+    // tooling's runs; without it a clock step would move nothing.
+    if S::CLOCKED { rt.poll = crate::fixtures::spec::<S>().poll; }
     rt.frame(0.0);
     rt
 }
@@ -175,14 +178,36 @@ pub fn step_mods(step: &Value) -> Mods {
 pub const CLICK_GAP: f64 = 0.6;
 pub const DOUBLE_CLICK_GAP: f64 = 0.1;
 
-pub fn run<S: Spec>(sc: &Value) -> Vec<Value> {
+/// The clock steps (#168), as the oracle's `Clock.kt` and `scenarios/to_rune_script.py` check them:
+/// a clocked fixture's scenario takes only clock steps, each a whole number of 16 ms frames, and
+/// another fixture's takes none. Returns each step's ms, 0 for a step that isn't a clock step.
+pub fn clock_steps(fixture: &str, clocked: bool, steps: &[Value]) -> Vec<u64> {
+    steps.iter().enumerate().map(|(i, st)| {
+        let op = st["op"].as_str().unwrap_or("");
+        let at = format!("{fixture}, step {} ({op})", i + 1);
+        if !clocked {
+            assert!(op != "clock", "{at}: only a clocked fixture takes clock steps; its runs keep the clock paused");
+            return 0;
+        }
+        assert!(op == "clock", "{at}: a clocked fixture's scenario takes only clock steps; any other step moves the clock 500 ms");
+        let ms = st["ms"].as_u64().unwrap_or_else(|| panic!("{at}: a clock step needs a whole number of ms, 0 or more, in \"ms\""));
+        assert!(ms % 16 == 0, "{at}: a clock step moves the clock whole frames of 16 ms: \"ms\" is {ms}");
+        ms
+    }).collect()
+}
+
+pub fn run<S: Spec>(sc: &Value) -> Vec<Value> { play::<S>(sc).0 }
+
+/// [`run`], and the runtime as the scenario left it.
+pub fn play<S: Spec>(sc: &Value) -> (Vec<Value>, Runtime<S>) {
     check_held_keys(sc["steps"].as_array().unwrap());
+    let clock = clock_steps(S::NAME, S::CLOCKED, sc["steps"].as_array().unwrap());
     let mut rt = runtime::<S>();
     let mut shadow = ruwel::memo::Shadow::new();
     let name = sc["name"].as_str().unwrap_or("?");
     let mut obs = vec![];
     let mut last_click: Option<f64> = None;
-    for step in sc["steps"].as_array().unwrap() {
+    for (step, ms) in sc["steps"].as_array().unwrap().iter().zip(clock) {
         let op = step["op"].as_str().unwrap();
         if let (true, Some(last)) = (op == "click" || op == "double_click", last_click) {
             while rt.clock < last + CLICK_GAP { rt.frame(1.0 / 60.0); }
@@ -232,13 +257,16 @@ pub fn run<S: Spec>(sc: &Value) -> Vec<Value> {
                 rt.pointer_move(x, y);
                 rt.wheel_xy(x, y, -WHEEL_NOTCH_PT * dx as f32, -WHEEL_NOTCH_PT * dy as f32);
             }
+            // The step's ms on the frame clock, in 16 ms frames as a clocked fixture draws them.
+            "clock" => for _ in 0..ms / 16 { rt.frame(0.016); },
             op => panic!("unknown op {op}"),
         }
-        settle(&mut rt);
+        // A clock step moves the clock only by its own ms.
+        if op != "clock" { settle(&mut rt); }
         obs.push(observe(&rt));
         if let Err(e) = shadow.check(&mut rt) { panic!("{}/{name}, step {}: {e}", S::NAME, obs.len()); }
     }
-    obs
+    (obs, rt)
 }
 
 /// A row that counts what Ruwel's tree reads as single and double clicks (`ruwel::tree::ClickHolder`
@@ -564,4 +592,31 @@ fn a_letter_types_into_a_field() {
         rt.frame(1.0 / 60.0);
     }
     assert_eq!(rt.state.edit.text, "seB");
+}
+
+/// Clock steps (#168): only a clocked fixture takes them, it takes nothing else, and each moves
+/// the clock whole 16 ms frames.
+#[test]
+fn clock_steps_fit_only_a_clocked_fixture() {
+    let steps = |v: Value| v.as_array().unwrap().clone();
+    assert_eq!(clock_steps("f", true, &steps(json!([{"op": "clock", "ms": 0}, {"op": "clock", "ms": 208}]))), vec![0, 208]);
+    assert_eq!(clock_steps("f", false, &steps(json!([{"op": "move", "key": "a"}]))), vec![0]);
+    for (clocked, bad) in [(false, json!([{"op": "clock", "ms": 16}])), (true, json!([{"op": "move", "key": "a"}])),
+                           (true, json!([{"op": "clock", "ms": 20}])), (true, json!([{"op": "clock", "ms": -16}])), (true, json!([{"op": "clock"}]))] {
+        let bad = steps(bad);
+        assert!(std::panic::catch_unwind(|| clock_steps("f", clocked, &bad)).is_err(), "{bad:?} on a fixture clocked {clocked}");
+    }
+}
+
+/// The scenario runner's clock steps reach the clocked fixture through its poll hook: after the
+/// scenario the fixture's clock is the sum of the steps, and the bars drawn then differ from the
+/// ones at 0 ms (#168).
+#[test]
+fn a_clock_step_moves_the_indeterminate_bars() {
+    use crate::fixtures::indeterminate_progress_bars::State;
+    let play_ms = |ms: &[u64]| play::<State>(&json!({"name": "clock", "steps": ms.iter().map(|m| json!({"op": "clock", "ms": m})).collect::<Vec<_>>()})).1;
+    let (start, moved) = (play_ms(&[0]), play_ms(&[0, 208]));
+    assert_eq!(start.state.clock_ms, 0.0);
+    assert!((moved.state.clock_ms - 208.0).abs() < 1e-6, "the clock steps reach Spec::tick: {}", moved.state.clock_ms);
+    assert_ne!(format!("{:?}", moved.instances), format!("{:?}", start.instances), "the bars moved with the clock");
 }

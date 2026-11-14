@@ -243,7 +243,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
             .child(caption(t, "An inline banner with a title (InlineInformationBanner)".into()))
             .child(horizontal_progress_bar(t, 0.3).w(240.0))
             .child(caption(t, "A progress bar at 30 % (HorizontalProgressBar)".into()))
-            .child(indeterminate_horizontal_progress_bar(t, 240.0, s.clock_ms))
+            .child(indeterminate_horizontal_progress_bar(t, 240.0, s.clock_ms, scale))
             .child(caption(t, "An indeterminate progress bar (IndeterminateHorizontalProgressBar)".into()))
             .child(caption(t, "A horizontal divider (Divider)".into()))
             .child(divider(t, Orientation::Horizontal).w(240.0))
@@ -767,7 +767,9 @@ fn app_icons(waker: rune::Waker) -> Icons {
 fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
     let icons = s.icons.as_ref().is_some_and(|i| i.poll(clock, tx));
     // The Layout page's indeterminate progress bar moves on the frame clock, about 60 times a second.
+    // Instant, as Jewel's bar: Rune would otherwise ease each frame's change and the bar would lag.
     if s.section == LAYOUT {
+        tx.instant();
         s.clock_ms = clock * 1000.0;
         tx.wake_after(std::time::Duration::from_millis(16));
         return true;

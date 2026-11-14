@@ -47,6 +47,13 @@ interface Fixture {
     val popups: List<oracle.PopupSpec> get() = emptyList()
 
     /**
+     * An animated fixture that the runners draw at fixed times (#168, Clock.kt): its runs keep the
+     * animation clock paused, its scenarios move it with clock steps only, and its scenes show the
+     * animation's first frame. The on-screen oracle skips it.
+     */
+    val clocked: Boolean get() = false
+
+    /**
      * Whether [node] has the semantics flag `focused` and `RequestFocus` without having the input
      * focus, so the focus the oracle reports skips it. Only a fixture whose controls set the flag
      * themselves overrides this; see TreesFixture.

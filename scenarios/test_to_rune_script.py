@@ -175,3 +175,20 @@ class StepMods(unittest.TestCase):
             convert({"steps": [{"op": "click", "key": "k", "mods": ["cmd"]}]})
         with self.assertRaises(SystemExit):
             convert({"steps": [{"op": "move", "key": "k", "mods": ["shift"]}]})
+
+
+class Clock(unittest.TestCase):
+    """The clock step (#168): a clocked fixture's scenario takes only clock steps, and each snap's
+    mark sits at the sum of the clock steps' ms so far."""
+
+    def test_a_snap_sits_at_the_sum_of_the_clock_steps(self):
+        sc = {"steps": [{"op": "clock", "ms": 0, "snap": "a"}, {"op": "clock", "ms": 208, "snap": "b"},
+                        {"op": "clock", "ms": 16}, {"op": "clock", "ms": 304, "snap": "c"}]}
+        self.assertEqual(convert(sc)["events"], [{"t": 0.0, "type": "mark", "name": "a"}, {"t": 0.208, "type": "mark", "name": "b"},
+                                                 {"t": 0.528, "type": "mark", "name": "c"}])
+
+    def test_a_clocked_scenario_takes_only_whole_frames_of_clock_steps(self):
+        for steps in ([{"op": "clock", "ms": 0}, {"op": "move", "key": "a"}], [{"op": "clock", "ms": 20}],
+                      [{"op": "clock", "ms": -16}], [{"op": "clock"}], [{"op": "clock", "ms": 16.0}]):
+            with self.assertRaises(ValueError, msg=steps):
+                convert({"steps": steps})

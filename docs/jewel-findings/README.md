@@ -24,6 +24,7 @@ windows; their crops are in `img/`. Run the task again to refresh them, and comm
 | `22-image-cutout.txt` | Icon shapes: an image ignores its cutout margin |
 | `23-fade.txt` | Icon animation: a fading frame loses its slot and its nested layers lose the fade |
 | `24-root-patching.txt` | SVG patcher: the Swing side does not patch the root `<svg>`, and Jewel does |
+| `26-highlight-pixels.txt` | The indeterminate progress bar's highlight is 140 pixels wide on every display |
 
 The numbers are the finding numbers in #147's reviews, counted from the top of
 `docs/JEWEL_FINDINGS.md` as it was before the review (the old finding 14 has since been removed).

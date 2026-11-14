@@ -94,8 +94,30 @@ def step_mods(st):
     return [RUNE_MOD[n] for n in names]
 
 
+def clock_snaps(steps):
+    """The script of a clocked fixture's scenario (#168, jewel-oracle Clock.kt): one mark per snap,
+    at the sum of the clock steps' ms so far. Rune runs a clocked fixture at 62.5 frames a second,
+    one frame every 16 ms as Compose's test clock, so the mark lands on the frame at that time. A
+    clock step's ms must be whole frames, 0 or more, and the scenario takes no other step."""
+    ev, ms = [], 0
+    for i, st in enumerate(steps):
+        at = f"step {i + 1} ({st.get('op')})"
+        if st.get("op") != "clock":
+            raise ValueError(f"{at}: a clocked fixture's scenario takes only clock steps; any other step moves the clock 500 ms")
+        n = st.get("ms")
+        if not isinstance(n, int) or isinstance(n, bool):
+            raise ValueError(f'{at}: a clock step needs a whole number of ms in "ms"')
+        if n < 0: raise ValueError(f'{at}: a clock step can\'t move the clock back: "ms" is {n}')
+        if n % 16: raise ValueError(f'{at}: a clock step moves the clock whole frames of 16 ms: "ms" is {n}')
+        ms += n
+        if "snap" in st: ev.append({"t": round(ms / 1000, 3), "type": "mark", "name": st["snap"]})
+    return ev
+
 def convert(sc):
-    check_held_keys(sc["steps"])
+    steps = sc["steps"]
+    if any(st.get("op") == "clock" for st in steps):
+        return {"events": clock_snaps(steps)}
+    check_held_keys(steps)
     ev = []
     # Each step starts 0.4 s after the previous one, or 0.1 s after the previous step's last event
     # (its snap included) when that is later, as after a long key_repeat: Jewel's runners finish a

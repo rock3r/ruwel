@@ -128,8 +128,9 @@ registry! {
 Add `scenarios/<name>/*.json`. Each file has a `name`, a `doc` and `steps`. A step is one of
 `move`, `down`, `up`, `click`, `double_click` (each at a `key` or at a point `at: [x, y]`), `key` (`Tab`,
 `Space`, `Enter`, the arrows, `Home`, `End`, `PageUp`, `PageDown`, `Escape` and `A`), the held-key steps `key_down`, `key_repeat` and `key_up` (see
-[Held keys](#held-keys)), `wheel` (see [The wheel](#the-wheel)), and `window`
-(`"state": "inactive"` or `"active"`). A `click` uses the primary button, or the middle one with
+[Held keys](#held-keys)), `wheel` (see [The wheel](#the-wheel)), `window`
+(`"state": "inactive"` or `"active"`), and `clock`, which only a clocked fixture takes (see
+[Clocked fixtures](#clocked-fixtures)). A `click` uses the primary button, or the middle one with
 `"button": "middle"`, as a tab strip's middle click needs (#201). The other steps take no button,
 and every runner stops on another value. A `click` or a `key` can also hold modifier keys:
 `"mods": ["shift", "ctrl", "meta", "alt"]` (#207). The scenarios are written for macOS, where the
@@ -186,6 +187,35 @@ first. If one did not, the run stops with an error that names the container and 
 rather than comparing a scroll of another length with Rune's. A fixture's `observe` can add the
 offsets too, so the behaviour check compares them with Rune's. `WheelTest` and the Rune runner's
 `wheel` tests check both distances and the end.
+
+### Clocked fixtures
+
+An animation that never ends, such as an indeterminate progress bar, looks different at every
+moment. The runners can compare it only at the same moment on both sides, so its fixture is
+clocked (#168): `override val clocked = true` on the Jewel side and `const CLOCKED: bool = true`
+on the Rune side, which also passes the frame clock to `Spec::tick`.
+
+A clocked fixture's runs keep the animation clock paused. Its scenarios take only clock steps:
+`{"op": "clock", "ms": 208}` moves the clock on by 208 ms. Any other step would move the clock by
+500 ms, so every runner stops on one. Each step's `ms` must be a whole number of 16 ms frames,
+because Compose's test clock draws a frame every 16 ms. An animation starts on the first frame, so
+a snap shows it at the sum of the clock steps so far. A clocked fixture's forced-state scenes show
+that first frame, and they can't hover or press a control.
+
+| Runner | What the clock does |
+| --- | --- |
+| Headless oracle | `mainClock.autoAdvance = false`, then one frame to start the animations, then `advanceTimeBy(ms, ignoreFrameDuration = true)` for each clock step (`Clock.kt`). |
+| Rune | The fixture runs at 62.5 frames a second, one frame every 16 ms, and `scenarios/to_rune_script.py` puts each snap at the sum of the clock steps. `tests/clock_frames.rs` checks the frame times in Rune's trace. |
+| On-screen oracle | Skips the fixture. Compose's window clock can't be paused, so the window can't show an animation at a fixed time. |
+
+So a clocked fixture has no on-screen goldens. This is the one exception to the rule that every
+visual golden comes from the screen: the comparator takes a clocked fixture's goldens from the
+headless run (Skia on the CPU), `tools/golden_cache.py` records their source as `headless`, and the
+report prints a `GOLDENS <fixture>: headless` line for each one, so a skipped fixture never reads as
+a pass. The exception belongs to #168. It holds until the on-screen oracle can pause Compose's
+clock.
+
+See `scenarios/indeterminate_progress_bars/clock.json`.
 
 ### Held keys
 

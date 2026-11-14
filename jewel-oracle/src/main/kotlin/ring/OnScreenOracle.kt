@@ -501,6 +501,9 @@ internal fun selectFixtures(only: String?, all: List<Fixture> = FIXTURES): List<
     return all.filter { it.name in names }
 }
 
+/** [fixtures] split into those the capture draws on screen and the clocked ones it skips (#168). */
+internal fun onScreenFixtures(fixtures: List<Fixture>): Pair<List<Fixture>, List<Fixture>> = fixtures.partition { !it.clocked }
+
 /**
  * One window: a scenario (or a forced-state scene as a one-step scenario) of one fixture. [focus]
  * holds, for each step, whether the expected focus is known and which key it is (null: none).
@@ -528,8 +531,13 @@ fun main(args: Array<String>) {
     val outRoot = File(args[0])
     val scenarioRoot = File(args[1])
     val jewelOut = File(args[2])
-    val fixtures = selectFixtures(System.getProperty("oracle.only"))
-    if (fixtures.size < FIXTURES.size) println("partial capture: ${fixtures.size} of ${FIXTURES.size} fixtures: ${fixtures.joinToString(", ") { it.name }}")
+    // A clocked fixture's animations are drawn at fixed times (#168, Clock.kt). Compose's window
+    // clock can't be paused here, so it has no on-screen goldens: the comparator takes them from
+    // the headless run, and tools/golden_cache.py records them as headless.
+    val selected = selectFixtures(System.getProperty("oracle.only"))
+    val (fixtures, clocked) = onScreenFixtures(selected)
+    if (clocked.isNotEmpty()) println("skipped ${clocked.size} clocked fixtures, whose goldens are the headless run's: ${clocked.joinToString(", ") { it.name }}")
+    if (selected.size < FIXTURES.size) println("partial capture: ${selected.size} of ${FIXTURES.size} fixtures: ${selected.joinToString(", ") { it.name }}")
     requireCurrentHeadlessRun(jewelOut, scenarioRoot, fixtures.map { it.name })
     // The semantics trees the control positions come from, recorded so the check sees later changes.
     // The headless observations that the state check takes the expected focus from.

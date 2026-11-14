@@ -7,10 +7,14 @@
 //! do not see it, and neither do they see Ruwel's. The caller gives the bar its width.
 //!
 //! IndeterminateHorizontalProgressBar draws the track, then a horizontal gradient from the base
-//! colour to the highlight colour over `indeterminate_highlight_width` points, mirrored to repeat
+//! colour to the highlight colour over `indeterminate_highlight_width`, mirrored to repeat
 //! (Compose's `TileMode.Mirror`), starting at `x = width_of_highlight x progress`, where progress
 //! runs from 0 to 2 once every `indeterminate_cycle_duration`. Jewel reads the progress from an
 //! infinite transition; Ruwel takes the time since the bar appeared, so a test can draw any moment.
+//!
+//! Jewel takes the highlight width's dp value as pixels (`highlightWidth.value` in the draw scope),
+//! so the highlight is 140 pixels wide on every display: 70 points at 2x. Ruwel does the same, with
+//! the display scale (#168).
 use super::Theme;
 use rune::{El, el, row};
 
@@ -30,12 +34,15 @@ pub fn horizontal_progress_bar(t: &Theme, progress: f32) -> El {
 }
 
 /// The gradient stops of Jewel's indeterminate highlight on a bar `width` points wide, `elapsed_ms`
-/// after it appeared: the colour at each point where the mirrored pattern turns, and at both ends,
-/// as fractions of the width. The pattern runs from the base colour at `x` to the highlight at
-/// `x + w` and back to the base at `x + 2w`, and repeats in both directions.
-pub fn indeterminate_stops(t: &Theme, width: f32, elapsed_ms: f64) -> Vec<(f32, rune::Color)> {
+/// after it appeared, at `scale` pixels a point: the colour at each point where the mirrored pattern
+/// turns, and at both ends, as fractions of the width. The pattern runs from the base colour at `x`
+/// to the highlight at `x + w` and back to the base at `x + 2w`, and repeats in both directions.
+/// `w` is the highlight width in pixels, as Jewel draws it, so `w / scale` points.
+pub fn indeterminate_stops(t: &Theme, width: f32, elapsed_ms: f64, scale: f32) -> Vec<(f32, rune::Color)> {
     let style = &t.horizontal_progress_bar;
-    let (w, c) = (style.metrics.indeterminate_highlight_width, &style.colors);
+    // In pixels, as Jewel draws it: a Jewel bug that Ruwel copies (docs/JEWEL_FINDINGS.md, "The
+    // indeterminate progress bar's highlight is 140 pixels wide on every display").
+    let (w, c) = (style.metrics.indeterminate_highlight_width / scale, &style.colors);
     let cycle = style.indeterminate_cycle_duration as f64;
     // Jewel's animated progress: 0 to 2 over one cycle, then it restarts.
     let progress = (2.0 * (elapsed_ms.rem_euclid(cycle) / cycle)) as f32;
@@ -74,12 +81,13 @@ fn mix_srgb(a: rune::Color, b: rune::Color, t: f32) -> rune::Color {
     rune::color::hex(&format!("#{:02X}{:02X}{:02X}{:02X}", m(0), m(1), m(2), m(3))).unwrap_or(a)
 }
 
-/// A Jewel `IndeterminateHorizontalProgressBar` `width` points wide, `elapsed_ms` after it appeared.
-pub fn indeterminate_horizontal_progress_bar(t: &Theme, width: f32, elapsed_ms: f64) -> El {
+/// A Jewel `IndeterminateHorizontalProgressBar` `width` points wide, `elapsed_ms` after it appeared,
+/// on a display of `scale` pixels a point (`cx.env().scale`).
+pub fn indeterminate_horizontal_progress_bar(t: &Theme, width: f32, elapsed_ms: f64, scale: f32) -> El {
     let m = &t.horizontal_progress_bar.metrics;
     let h = m.min_height;
     let radius = m.corner_size.resolve(h, h);
-    let stops = indeterminate_stops(t, width, elapsed_ms);
+    let stops = indeterminate_stops(t, width, elapsed_ms, scale);
     row().w(width).h(h).radius(radius).clip_rounded(radius).fill(t.horizontal_progress_bar.colors.track)
         .linear_gradient(std::f32::consts::FRAC_PI_2, stops)
 }
@@ -103,13 +111,27 @@ mod tests {
     fn the_indeterminate_highlight_moves_one_width_per_half_cycle() {
         let t = Theme::light();
         let c = &t.horizontal_progress_bar.colors;
-        let start = indeterminate_stops(&t, 280.0, 0.0);
+        let start = indeterminate_stops(&t, 280.0, 0.0, 1.0);
         assert_eq!(start[0], (0.0, c.indeterminate_base));
         assert!(start.iter().any(|&(f, col)| (f - 0.5).abs() < 1e-6 && col == c.indeterminate_highlight), "{start:?}");
-        let half = indeterminate_stops(&t, 280.0, 400.0);
+        let half = indeterminate_stops(&t, 280.0, 400.0, 1.0);
         assert_eq!(half[0], (0.0, c.indeterminate_highlight), "{half:?}");
         assert!(half.iter().any(|&(f, col)| (f - 0.5).abs() < 1e-6 && col == c.indeterminate_base), "{half:?}");
         // A full cycle (800 ms) moves it two widths, back to the same colours.
-        assert_eq!(indeterminate_stops(&t, 280.0, 800.0), start);
+        assert_eq!(indeterminate_stops(&t, 280.0, 800.0, 1.0), start);
+    }
+
+    /// Jewel draws the highlight 140 pixels wide on every display, so at 2x it is 70 points wide
+    /// and half a cycle moves it 70 points.
+    #[test]
+    fn the_indeterminate_highlight_is_140_pixels_wide_at_any_scale() {
+        let t = Theme::light();
+        let c = &t.horizontal_progress_bar.colors;
+        let start = indeterminate_stops(&t, 280.0, 0.0, 2.0);
+        for f in [0.25, 0.75] { assert!(start.iter().any(|&(p, col)| (p - f).abs() < 1e-6 && col == c.indeterminate_highlight), "{f}: {start:?}"); }
+        assert!(start.iter().any(|&(p, col)| (p - 0.5).abs() < 1e-6 && col == c.indeterminate_base), "{start:?}");
+        let half = indeterminate_stops(&t, 280.0, 400.0, 2.0);
+        assert_eq!(half[0], (0.0, c.indeterminate_highlight), "{half:?}");
+        assert!(half.iter().any(|&(p, col)| (p - 0.25).abs() < 1e-6 && col == c.indeterminate_base), "{half:?}");
     }
 }
