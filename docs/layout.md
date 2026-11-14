@@ -356,10 +356,10 @@ block. The spinners never stop, so the fixture is clocked (#168, see "Clocked fi
 `docs/ADDING_A_COMPONENT.md`). Its scenario, `clock`, draws them 0, 192, 448, 672 and 896
 milliseconds after they appear. Those are frames 0, 1, 3, 5 and 7, and each time is at least 16
 milliseconds away from a change of frame. The parity run compares the bounds and pixels of each
-moment with Jewel's. A clocked fixture's goldens come from the headless run, which draws on the
-CPU, and most of a small segment's pixels are anti-aliased edges, which the CPU and Ruwel's GPU
-shade differently. So each spinner has an allowed difference on its chrome pixels, at most 10 %
-over what was measured, owned by #247, which brings the goldens on screen. The tests in
+moment with Jewel's on screen (#247). Most of a small segment's pixels are anti-aliased edges, and
+Rune shades the edges of a turned rounded rectangle a little differently from Skia's GPU backend,
+more at larger angles. So the spinners at 192 milliseconds and later have an allowed difference on
+their chrome pixels, at most 10 % over what was measured, owned by #249. The tests in
 `rune-intui/src/ruwel/circular_progress.rs` check the frame at a given time and where each segment
 sits.
 

@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -501,9 +502,6 @@ internal fun selectFixtures(only: String?, all: List<Fixture> = FIXTURES): List<
     return all.filter { it.name in names }
 }
 
-/** [fixtures] split into those the capture draws on screen and the clocked ones it skips (#168). */
-internal fun onScreenFixtures(fixtures: List<Fixture>): Pair<List<Fixture>, List<Fixture>> = fixtures.partition { !it.clocked }
-
 /**
  * One window: a scenario (or a forced-state scene as a one-step scenario) of one fixture. [focus]
  * holds, for each step, whether the expected focus is known and which key it is (null: none).
@@ -531,13 +529,8 @@ fun main(args: Array<String>) {
     val outRoot = File(args[0])
     val scenarioRoot = File(args[1])
     val jewelOut = File(args[2])
-    // A clocked fixture's animations are drawn at fixed times (#168, Clock.kt). Compose's window
-    // clock can't be paused here, so it has no on-screen goldens: the comparator takes them from
-    // the headless run, and tools/golden_cache.py records them as headless.
-    val selected = selectFixtures(System.getProperty("oracle.only"))
-    val (fixtures, clocked) = onScreenFixtures(selected)
-    if (clocked.isNotEmpty()) println("skipped ${clocked.size} clocked fixtures, whose goldens are the headless run's: ${clocked.joinToString(", ") { it.name }}")
-    if (selected.size < FIXTURES.size) println("partial capture: ${selected.size} of ${FIXTURES.size} fixtures: ${selected.joinToString(", ") { it.name }}")
+    val fixtures = selectFixtures(System.getProperty("oracle.only"))
+    if (fixtures.size < FIXTURES.size) println("partial capture: ${fixtures.size} of ${FIXTURES.size} fixtures: ${fixtures.joinToString(", ") { it.name }}")
     requireCurrentHeadlessRun(jewelOut, scenarioRoot, fixtures.map { it.name })
     // The semantics trees the control positions come from, recorded so the check sees later changes.
     // The headless observations that the state check takes the expected focus from.
@@ -561,8 +554,10 @@ fun main(args: Array<String>) {
             // Goldens for the forced-state scenes, each from a fresh window driven the same way.
             // A scene with no key parks the pointer at (2, 2), outside every control. A Jewel press
             // also focuses, so a pressed scene expects its control focused, and any other scene none.
+            // A clocked fixture's scene is its first frame (Clock.kt): a clock step of 0 ms.
             fixture.scenes.map { scene ->
-                val step = scene.key?.let { k -> """"op":"${if (scene.press) "down" else "move"}","key":"$k"""" } ?: """"op":"move","at":[2,2]"""
+                val step = if (fixture.clocked) """"op":"clock","ms":0""" else
+                    scene.key?.let { k -> """"op":"${if (scene.press) "down" else "move"}","key":"$k"""" } ?: """"op":"move","at":[2,2]"""
                 Run(fixture, controls, Json.parseToJsonElement("""{"steps":[{$step,"snap":"${scene.name}"}]}""").jsonObject,
                     listOf(true to scene.key?.takeIf { scene.press }))
             }
@@ -611,11 +606,16 @@ fun main(args: Array<String>) {
             val state = rememberWindowState(position = pos, size = DpSize(w.dp, h.dp))
             // FocusMode.NONE: the activation the scenario intends, as Compose sees it.
             var simulatedActive by remember { mutableStateOf(true) }
+            // A clocked fixture (#247, ClockedScene.kt): the window draws the paused test's scene,
+            // and each clock step moves the test's clock on. [shown] counts the frames it shows.
+            val clocked = remember { if (run.fixture.clocked) ClockedScene(run.fixture) else null }
+            var shown by remember { mutableStateOf(0) }
             Window(onCloseRequest = ::exitApplication, state = state, undecorated = true, alwaysOnTop = true, resizable = false,
                 focusable = mode.focusableWindows, title = "jewel-oracle") {
                 if (mode == FocusMode.NONE) remember(window) { guard.watch(window, "the ${run.fixture.name} window") }
                 Box(Modifier.fillMaxSize().background(Color.White)) {
-                    if (mode == FocusMode.REAL) oracle.NoCaretBlink { run.fixture.Content() }
+                    if (clocked != null) ClockedCanvas(clocked, shown)
+                    else if (mode == FocusMode.REAL) oracle.NoCaretBlink { run.fixture.Content() }
                     else oracle.WindowFocus(simulatedActive) { oracle.NoCaretBlink { run.fixture.Content() } }
                 }
                 LaunchedEffect(Unit) {
@@ -638,6 +638,18 @@ fun main(args: Array<String>) {
                         }
                     }
                     oracle.checkHeldKeys(steps)
+                    if (clocked != null) {
+                        oracle.checkClockSteps(run.fixture.name, true, steps)
+                        // The test draws at the headless oracle's density; the window must show its
+                        // pixels one to one.
+                        val windowScale = window.graphicsConfiguration.defaultTransform.scaleX
+                        if (windowScale != clocked.density.toDouble()) {
+                            System.err.println("bad golden ${run.fixture.name}: the clocked scene draws at density ${clocked.density}, the window's scale is $windowScale")
+                            kotlin.system.exitProcess(2)
+                        }
+                        runClocked(run.fixture.name, "start") { clocked.start() }
+                        shown++
+                    }
                     val windowScenario = steps.any { it.jsonObject["op"]?.jsonPrimitive?.content == "window" }
                     if (windowScenario) Interference.intrude("${run.fixture.name}: before the scenario")
                     if (focusDriver != null) focusDriver.activate("${run.fixture.name}: before the scenario")
@@ -678,6 +690,10 @@ fun main(args: Array<String>) {
                             "key_down" -> awtKey(step).let { (code, ch) -> input.keyDown(code, ch) }
                             "key_repeat" -> awtKey(step).let { (code, ch) -> repeat(step["count"]!!.jsonPrimitive.int) { input.keyDown(code, ch) } }
                             "key_up" -> awtKey(step).let { (code, ch) -> input.keyUp(code, ch) }
+                            "clock" -> {
+                                runClocked(run.fixture.name, "step ${i + 1}") { clocked!!.advance(step) }
+                                shown++
+                            }
                             "window" -> {
                                 val what = step["snap"]?.jsonPrimitive?.content ?: "step ${i + 1}"
                                 wantActive = oracle.windowActive(step)
@@ -756,7 +772,7 @@ fun main(args: Array<String>) {
                             }
                             ImageIO.write(img, "png", File(out, "$snap.png"))
                             File(out, "$snap.json").writeText(
-                                "{\"renderApi\":\"$api\",\"width\":${img.width},\"height\":${img.height}," +
+                                (if (clocked != null) "{\"golden\":\"on_screen_scene\"," else "{") + "\"renderApi\":\"$api\",\"width\":${img.width},\"height\":${img.height}," +
                                     "\"os\":\"${System.getProperty("os.name")} ${System.getProperty("os.version")}\"," +
                                     "\"jvm\":\"${System.getProperty("java.version")}\"}")
                             println("snap $snap ${img.width}x${img.height} renderApi=$api")
@@ -765,10 +781,30 @@ fun main(args: Array<String>) {
                         }
                     }
                     focusDriver?.dispose()
+                    clocked?.close()
                     index++
                 }
             }
         }
       }
+    }
+}
+
+/** The clocked scene's latest frame, one to one on the window's GPU canvas ([shown] redraws it). */
+@Composable
+private fun ClockedCanvas(clocked: ClockedScene, shown: Int) {
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        if (shown == 0) return@Canvas
+        drawIntoCanvas { clocked.draw(it) }
+    }
+}
+
+/** Runs a hand-off with the clocked scene off the window's thread; a failure or timeout is a bad golden. */
+private suspend fun runClocked(fixture: String, what: String, block: () -> Unit) {
+    try {
+        withContext(Dispatchers.IO) { block() }
+    } catch (t: Throwable) {
+        System.err.println("bad golden $fixture, $what: ${t.message}")
+        kotlin.system.exitProcess(2)
     }
 }

@@ -206,14 +206,18 @@ that first frame, and they can't hover or press a control.
 | --- | --- |
 | Headless oracle | `mainClock.autoAdvance = false`, then one frame to start the animations, then `advanceTimeBy(ms, ignoreFrameDuration = true)` for each clock step (`Clock.kt`). |
 | Rune | The fixture runs at 62.5 frames a second, one frame every 16 ms, and `scenarios/to_rune_script.py` puts each snap at the sum of the clock steps. `tests/clock_frames.rs` checks the frame times in Rune's trace. |
-| On-screen oracle | Skips the fixture. Compose's window clock can't be paused, so the window can't show an animation at a fixed time. |
+| On-screen oracle | Runs the fixture as the headless oracle does, in a paused Compose test on a thread of its own, and draws that test's scene on the window's canvas at each snap (#247, `ring/ClockedScene.kt`). |
 
-So a clocked fixture has no on-screen goldens. This is the one exception to the rule that every
-visual golden comes from the screen: the comparator takes a clocked fixture's goldens from the
-headless run (Skia on the CPU), `tools/golden_cache.py` records their source as `headless`, and the
-report prints a `GOLDENS <fixture>: headless` line for each one, so a skipped fixture never reads as
-a pass. The exception belongs to #168. It holds until the on-screen oracle can pause Compose's
-clock.
+A Compose window's own clock can't be paused, so the on-screen oracle doesn't show a clocked
+fixture's content in the window. It draws the paused test's scene instead, one pixel to one, on
+the window's Skia GPU (Metal) canvas, and captures it as it captures every golden. The window's
+clock keeps running for the window itself. So these goldens are the test's compositing drawn by
+the GPU backend, not a Compose window of their own. `tools/golden_cache.py` records their method
+as `on_screen_scene`, each snap's sidecar file says `"golden": "on_screen_scene"`, and the report's
+`GOLDENS` line names it. The test draws at density 2, and the run fails unless the window's scale
+is 2 too. Each hand-off between the window and the test's thread waits 30 seconds at most, so a
+test that fails or hangs fails the capture instead of stopping it. The scene is a private field of
+Compose's `SkikoComposeUiTest`, which `ClockedSceneTest` checks on every run of the oracle's tests.
 
 See `scenarios/indeterminate_progress_bars/clock.json`.
 

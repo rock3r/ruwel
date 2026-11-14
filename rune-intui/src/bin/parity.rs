@@ -676,11 +676,11 @@ fn main() {
     let mut popup_keys_seen: Vec<String> = vec![];
     for s in scenes.iter().map(String::as_str) {
         // Every visual golden is real Jewel as shown on screen (Compose's GPU path), captured by
-        // the on-screen oracle. The test runner's software render is not used for pixels, except
-        // for a clocked fixture (#168): its animations are drawn at fixed times, and only the
-        // headless run can pause Compose's clock (docs/ADDING_A_COMPONENT.md, "Clocked fixtures").
+        // the on-screen oracle. The test runner's software render is not used for pixels. A
+        // clocked fixture's golden is a paused test's scene drawn on the window's GPU canvas
+        // (#247, docs/ADDING_A_COMPONENT.md, "Clocked fixtures").
         let clocked = manifest["clocked"] == true;
-        let golden = if clocked { format!("jewel/{fx}/{s}.png") } else { format!("jewel_screen/{fx}/{s}.png") };
+        let golden = format!("jewel_screen/{fx}/{s}.png");
         let (a, b) = (load(&root.join(golden)), load(&root.join(format!("rune/{fx}/{s}.png"))));
         assert_eq!((a.w, a.h), (b.w, b.h), "{s}: size differs");
         let scale = a.w as f64 / manifest["width"].as_f64().unwrap();
@@ -693,7 +693,7 @@ fn main() {
         e.set_color(png::ColorType::Rgb); e.set_depth(png::BitDepth::Eight);
         e.write_header().unwrap().write_image_data(&heat).unwrap();
         let all = a.px.iter().zip(&b.px).filter(|(x, y)| delta(**x, **y) > CHROME_TOL).count();
-        visual.push(json!({"fixture": fx, "scene": s, "golden": if clocked { "headless" } else { "on_screen" }, "geometry": geometry,
+        visual.push(json!({"fixture": fx, "scene": s, "golden": if clocked { "on_screen_scene" } else { "on_screen" }, "geometry": geometry,
             "px_over_tol": all, "px_total": a.w * a.h, "controls": controls}));
     }
 
@@ -766,12 +766,13 @@ fn golden_lines(goldens: &Value) -> Vec<String> {
     let Some(m) = goldens.as_object() else { return vec!["GOLDENS: no record of where the goldens came from".into()] };
     m.iter().map(|(fx, g)| {
         let key = g["key"].as_str().unwrap_or("-");
-        match g["source"].as_str() {
+        let line = match g["source"].as_str() {
             Some("cache") => format!("GOLDENS {fx}: from the cache (key {key}, captured {})", g["captured"].as_str().unwrap_or("-")),
             Some("capture") => format!("GOLDENS {fx}: captured in this run (key {key})"),
-            Some("headless") => format!("GOLDENS {fx}: headless, not on screen: the fixture is clocked (#168)"),
             _ => format!("GOLDENS {fx}: unknown source (key {key})"),
-        }
+        };
+        // A clocked fixture's goldens are a paused test's scene on the window's canvas (#247).
+        if g["method"] == "on_screen_scene" { line + ", as a paused test's scene on the window's GPU canvas (clocked)" } else { line }
     }).collect()
 }
 
@@ -1387,11 +1388,11 @@ mod fixture_list_tests {
     #[test]
     fn the_log_says_where_each_fixtures_goldens_came_from() {
         let g = json!({"buttons": {"source": "cache", "key": "k1", "captured": "2026-11-11T01:00:00Z"},
-            "links": {"source": "capture", "key": "k2", "stored": true}, "spinners": {"source": "headless", "why": "clocked"}});
+            "links": {"source": "capture", "key": "k2", "stored": true}, "spinners": {"source": "capture", "key": "k3", "method": "on_screen_scene"}});
         assert_eq!(golden_lines(&g), [
             "GOLDENS buttons: from the cache (key k1, captured 2026-11-11T01:00:00Z)",
             "GOLDENS links: captured in this run (key k2)",
-            "GOLDENS spinners: headless, not on screen: the fixture is clocked (#168)"]);
+            "GOLDENS spinners: captured in this run (key k3), as a paused test's scene on the window's GPU canvas (clocked)"]);
         assert_eq!(golden_lines(&Value::Null), ["GOLDENS: no record of where the goldens came from"]);
     }
 

@@ -62,9 +62,9 @@ comparison. The rest runs only on macOS with a display, in `capture_goldens.sh`.
 
 ## Clocked fixtures
 
-The oracle skips a clocked fixture (#168), because it can't show an animation at a fixed time.
-That fixture's goldens come from the headless run instead. See
-[Clocked fixtures](ADDING_A_COMPONENT.md#clocked-fixtures).
+A clocked fixture (#168) must be drawn at fixed times, and the window's clock can't be paused. So
+for a clocked fixture the oracle draws a paused Compose test's scene on the window's GPU canvas
+and captures that (#247). See [Clocked fixtures](ADDING_A_COMPONENT.md#clocked-fixtures).
 
 ## Effect on parity
 
