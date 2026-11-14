@@ -150,13 +150,21 @@ fn number(v: &Value, what: &str, ctx: &str) -> Result<f64, String> {
 
 /// The prefix of Jewel's own test tags, such as `Jewel.ComboBox.Popup`: Jewel puts them on every
 /// component of a kind, so a key with it isn't unique across fixtures.
-pub const JEWEL_INTERNAL: &str = "Jewel.";
+const JEWEL_INTERNAL: &str = "Jewel.";
+
+/// Jewel's own test tags without that prefix, as exact keys: `SpeedSearchArea.Input`, the tag of
+/// every speed search's input (jewel-ui 0.42.0, `ui/component/SpeedSearchArea.kt` 442).
+const JEWEL_INTERNAL_KEYS: [&str; 1] = ["SpeedSearchArea.Input"];
+
+/// Whether `key` is one of Jewel's own test tags, which Jewel puts on every component of a kind, so
+/// it isn't unique across fixtures: a key with the `Jewel.` prefix, or one of the exact keys above.
+pub fn is_jewel_internal(key: &str) -> bool { key.starts_with(JEWEL_INTERNAL) || JEWEL_INTERNAL_KEYS.contains(&key) }
 
 /// The control a tree or pixel entry names, which must be a fixture's own key: an entry names a
 /// control by its key alone, and a Jewel-internal key would cover every fixture that has it.
 fn component(o: &serde_json::Map<String, Value>, ctx: &str) -> Result<String, String> {
     let key = string(o, "component", ctx)?;
-    if key.starts_with(JEWEL_INTERNAL) {
+    if is_jewel_internal(&key) {
         return Err(format!("{ctx}: \"component\" {key:?}: a Jewel-internal key is not unique across fixtures; name the fixture's own key"));
     }
     Ok(key)

@@ -12,7 +12,8 @@
 //! - Matches are kept by text (`allMatches`), so two rows with the same text share one result.
 use super::popup::PopupPositionProvider;
 use super::search::{self, MatchResult, MatchingCaseSensitivity, SpeedSearchMatcher};
-use super::list_selection::ListRow;
+use super::lazy_tree::{self, TreeAccess};
+use super::list_selection::{ListRow, ListSelection};
 use super::selectable_list::{self, ListAccess};
 use super::{Icons, Theme, list_selection};
 use rune::{Cx, El, Key, KeyEvent, Tx, col, el, row, text};
@@ -227,6 +228,64 @@ pub struct SearchAccess<S> { pub get: fn(&S) -> &SpeedSearch, pub get_mut: fn(&m
 impl<S> Clone for SearchAccess<S> { fn clone(&self) -> Self { *self } }
 impl<S> Copy for SearchAccess<S> {}
 
+/// What a speed search searches: a selectable list (Jewel's `SpeedSearchableLazyColumn`) or a lazy
+/// tree (`SpeedSearchableTree`). Both take the same keys, step through their matches the same way
+/// and follow them with the same scroll effect, over their rows in order.
+pub(crate) enum Searched<S> { List(ListAccess<S>), Tree(TreeAccess<S>) }
+impl<S> Clone for Searched<S> { fn clone(&self) -> Self { *self } }
+impl<S> Copy for Searched<S> {}
+
+impl<S: 'static> Searched<S> {
+    /// The entries the search matches. A list's are its rows' texts, none for a row that can't be
+    /// selected (`textContent(item)?.takeIf { selectable(item) }`). A tree's are the texts of the
+    /// rows it shows, depth first: Jewel's `toList` takes the nodes whose parent is open
+    /// (`SpeedSearchableTree.kt` 139-153), and its open set holds only nodes that show
+    /// (`BasicLazyTree.kt` 106-115), so those are the rows that show.
+    fn entries(self, s: &S) -> Vec<Option<String>> {
+        match self {
+            Searched::List(a) => (a.get)(s).items.iter().map(|i| i.selectable.then(|| i.label.clone())).collect(),
+            Searched::Tree(a) => (a.get)(s).rows().iter().map(|r| Some(r.label.to_string())).collect(),
+        }
+    }
+
+    /// Runs `f` on the rows in order, a copy of the selection and the rows that show, and keeps
+    /// the selection `f` leaves.
+    fn with_selection<R>(self, s: &mut S, f: impl FnOnce(&[ListRow], &mut ListSelection, Range<usize>) -> R) -> R {
+        match self {
+            Searched::List(a) => {
+                let l = (a.get_mut)(s);
+                let mut sel = l.selection.clone();
+                let rows: Vec<ListRow> = l.items.iter().map(|i| ListRow { key: &i.key, selectable: i.selectable }).collect();
+                let r = f(&rows, &mut sel, l.visible.clone());
+                l.selection = sel;
+                r
+            }
+            Searched::Tree(a) => {
+                let tr = (a.get_mut)(s);
+                let keys: Vec<String> = tr.rows().iter().map(|r| r.key.to_string()).collect();
+                let rows: Vec<ListRow> = keys.iter().map(|k| ListRow { key: k, selectable: true }).collect();
+                let mut sel = tr.selection.clone();
+                let r = f(&rows, &mut sel, tr.visible.clone());
+                tr.selection = sel;
+                r
+            }
+        }
+    }
+
+    /// The height of a row, which the scroll to a row goes by.
+    fn row_h(self, t: &Theme) -> f32 {
+        match self { Searched::List(_) => t.global_metrics.row_height, Searched::Tree(_) => t.lazy_tree.metrics.element_min_height }
+    }
+
+    /// A key down on the list or tree keyed `key`, with this search over it.
+    fn key_down(self, s: &mut S, k: &KeyEvent, tx: &mut Tx, key: &'static str, search: SearchAccess<S>, row_h: f32) -> bool {
+        match self {
+            Searched::List(a) => selectable_list::key_down(s, k, tx, key, a, Some(search), row_h),
+            Searched::Tree(a) => lazy_tree::key_down(s, k, tx, key, a, Some(search), row_h),
+        }
+    }
+}
+
 /// Jewel's `SpeedSearchArea` with a `SpeedSearchableLazyColumn` in it: the selectable list keyed
 /// `key`, which takes the keys a user types into its search. While the search shows, Down and Up
 /// step through the matches, each row highlights its match, and the selection follows the matches
@@ -240,13 +299,23 @@ pub fn speed_searchable_lazy_column<S: 'static>(s: &S, cx: &Cx<S>, t: &Theme, ic
     // Shift+Tab goes back to what comes before it.
     col().w_full().h_full()
         .child(selectable_list::column(s, t, key, list, Some(search)))
-        .children(speed_search_input(s, cx, t, icons, scale, input_key, key, list, search))
+        .children(speed_search_input(s, cx, t, icons, scale, input_key, key, Searched::List(list), search))
 }
 
-/// The entries a speed search matches: each row's text, or none for a row that can't be selected
-/// (`textContent(item)?.takeIf { selectable(item) }`).
-fn refresh<S>(s: &mut S, list: ListAccess<S>, search: SearchAccess<S>) {
-    let entries: Vec<Option<String>> = (list.get)(s).items.iter().map(|i| i.selectable.then(|| i.label.clone())).collect();
+/// Jewel's `SpeedSearchArea` with a `SpeedSearchableTree` in it: the lazy tree keyed `key`, which
+/// takes the keys a user types into its search, as [`speed_searchable_lazy_column`] does for a list.
+/// The search matches the rows the tree shows, each by its label; Left and Right hide it and go on
+/// to the tree, which opens, closes and moves as it does without a search.
+#[allow(clippy::too_many_arguments)]
+pub fn speed_searchable_tree<S: 'static>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, scale: f32, key: &'static str,
+                                         input_key: &'static str, tree: TreeAccess<S>, search: SearchAccess<S>) -> El {
+    let input = speed_search_input(s, cx, t, Some(icons), scale, input_key, key, Searched::Tree(tree), search);
+    lazy_tree::column(s, t, icons, scale, key, tree, Some(search), input)
+}
+
+/// Finds the matches again among the entries of `target` ([`Searched::entries`]).
+fn refresh<S: 'static>(s: &mut S, target: Searched<S>, search: SearchAccess<S>) {
+    let entries = target.entries(s);
     (search.get_mut)(s).refresh(entries.iter().map(Option::as_deref));
 }
 
@@ -258,10 +327,10 @@ fn entries_hash<'a>(entries: impl IntoIterator<Item = Option<&'a str>>) -> u64 {
     h.finish()
 }
 
-/// While the search shows, whether the list's rows changed since its matches were found.
-fn entries_changed<S>(s: &S, list: ListAccess<S>, search: SearchAccess<S>) -> bool {
+/// While the search shows, whether the entries changed since its matches were found.
+fn entries_changed<S: 'static>(s: &S, target: Searched<S>, search: SearchAccess<S>) -> bool {
     let ss = (search.get)(s);
-    ss.visible && ss.entries != entries_hash((list.get)(s).items.iter().map(|i| i.selectable.then_some(i.label.as_str())))
+    ss.visible && ss.entries != entries_hash(target.entries(s).iter().map(Option::as_deref))
 }
 
 /// Jewel's search finds its matches again whenever the list's entries change (`attach` collects
@@ -269,32 +338,32 @@ fn entries_changed<S>(s: &S, list: ListAccess<S>, search: SearchAccess<S>) -> bo
 /// while the rows differ from those the matches were found among, the list carries this empty
 /// element: its first layout finds the matches again and lets the selection follow them, and the
 /// next view, with the matches up to date, leaves it out.
-pub(crate) fn entries_watch<S: 'static>(s: &S, key: &'static str, list: ListAccess<S>, search: SearchAccess<S>, row_h: f32) -> Option<El> {
-    if !entries_changed(s, list, search) { return None }
+pub(crate) fn entries_watch<S: 'static>(s: &S, key: &'static str, target: Searched<S>, search: SearchAccess<S>, row_h: f32) -> Option<El> {
+    if !entries_changed(s, target, search) { return None }
     Some(rune::el().w(0.0).h(0.0).a11y_hidden().on_layout_tx(move |s: &mut S, _, tx| {
-        if !entries_changed(s, list, search) { return }
-        refresh(s, list, search);
-        follow_matches(s, tx, key, list, search, row_h);
+        if !entries_changed(s, target, search) { return }
+        refresh(s, target, search);
+        follow_matches(s, tx, key, target, search, row_h);
     }))
 }
 
 /// The list's preview of a key (`processKeyEvent` in its `onPreviewKeyEvent`): the search takes the
 /// keys it types. The input shows with the first character and takes the focus, as Jewel's field
 /// asks for it; when the search hides, the focus goes back to the list. True when it took the key.
-pub(crate) fn list_key_preview<S: 'static>(s: &mut S, k: &KeyEvent, tx: &mut Tx, key: &'static str, list: ListAccess<S>,
+pub(crate) fn list_key_preview<S: 'static>(s: &mut S, k: &KeyEvent, tx: &mut Tx, key: &'static str, target: Searched<S>,
                                            search: SearchAccess<S>, row_h: f32) -> bool {
     let was_visible = (search.get)(s).visible;
     let out = (search.get_mut)(s).key(k, cfg!(target_os = "macos"));
     if out.changed {
-        refresh(s, list, search);
-        follow_matches(s, tx, key, list, search, row_h);
+        refresh(s, target, search);
+        follow_matches(s, tx, key, target, search, row_h);
     }
     let visible = (search.get)(s).visible;
     // The caret starts to blink again, shown, on every change of the text or the caret.
     if out.took { (search.get_mut)(s).caret_epoch = tx.clock() }
     if !was_visible && visible { tx.instant(); tx.focus(INPUT_KEY, false) }
     if was_visible && !visible {
-        dismissed(s, list);
+        dismissed(s, target);
         (search.get_mut)(s).returning = true;
         tx.focus(key, false);
     }
@@ -304,13 +373,14 @@ pub(crate) fn list_key_preview<S: 'static>(s: &mut S, k: &KeyEvent, tx: &mut Tx,
 /// When the search hides, the list's anchor goes back to its first selected row (the dismissal
 /// branch of `SpeedSearchableLazyColumnScrollEffect`).
 /// `dismissOnLoseFocus`: the input lost the focus, so the search hides.
-pub(crate) fn hide_on_focus_loss<S>(s: &mut S, list: ListAccess<S>, search: SearchAccess<S>) {
-    if (search.get_mut)(s).hide() { dismissed(s, list); refresh(s, list, search) }
+pub(crate) fn hide_on_focus_loss<S: 'static>(s: &mut S, target: Searched<S>, search: SearchAccess<S>) {
+    if (search.get_mut)(s).hide() { dismissed(s, target); refresh(s, target, search) }
 }
 
-fn dismissed<S>(s: &mut S, list: ListAccess<S>) {
-    let l = (list.get_mut)(s);
-    if let Some(i) = l.items.iter().position(|i| l.selection.is_selected(&i.key)) { l.selection.anchor = Some(i) }
+fn dismissed<S: 'static>(s: &mut S, target: Searched<S>) {
+    target.with_selection(s, |rows, sel, _| {
+        if let Some(i) = rows.iter().position(|r| sel.is_selected(r.key)) { sel.anchor = Some(i) }
+    });
 }
 
 /// `SpeedSearchableLazyColumnScrollEffect`: when the matches or the selection change while the
@@ -324,44 +394,36 @@ fn dismissed<S>(s: &mut S, list: ListAccess<S>) {
 /// With no match, the anchor goes to the first selected row. As Jewel's `scrollToItem`, a list
 /// that shows 6 rows or fewer doesn't scroll (**Q**: its range without 2 rows above and 4 below is
 /// empty), so a match below it stays out of view.
-pub(crate) fn follow_matches<S: 'static>(s: &mut S, tx: &mut Tx, key: &'static str, list: ListAccess<S>, search: SearchAccess<S>, row_h: f32) {
+pub(crate) fn follow_matches<S: 'static>(s: &mut S, tx: &mut Tx, key: &'static str, target: Searched<S>, search: SearchAccess<S>, row_h: f32) {
     let ss = (search.get)(s);
     if !ss.visible { return }
     let matching = ss.matching_indexes().to_vec();
-    let l = (list.get_mut)(s);
-    let selected: Vec<usize> = (0..l.items.len()).filter(|&i| l.selection.is_selected(&l.items[i].key)).collect();
-    let scroll = |tx: &mut Tx, i: usize, visible: std::ops::Range<usize>| {
-        if let Some(first) = list_selection::scroll_to(i, visible) { tx.scroll_to_y(format!("{key}_viewport"), first as f32 * row_h) }
-    };
-    if matching.is_empty() {
-        if let Some(&first) = selected.first() { l.selection.anchor = Some(first) }
-        return;
-    }
     // `visibleItemsRange`: the rows that show, partly shown ones included.
-    let visible = l.visible.clone();
-    if let Some(&m) = selected.iter().find(|i| matching.binary_search(i).is_ok()) {
-        // Jewel's `scrollToItem` also makes the row the anchor (`lastActiveItemIndex`).
-        if !visible.contains(&m) { scroll(tx, m, visible); l.selection.anchor = Some(m) }
-        return;
-    }
-    let rows: Vec<ListRow> = l.items.iter().map(|i| ListRow { key: &i.key, selectable: i.selectable }).collect();
-    let visible_matches: Vec<usize> = visible.clone().filter(|i| matching.binary_search(i).is_ok()).collect();
-    let closest = visible_matches.iter().filter_map(|&v| selected.iter().map(|&sel| v.abs_diff(sel)).min().map(|d| (d, v)))
-        .min_by_key(|&(d, _)| d).map(|(_, v)| v);
-    if let Some(best) = closest.or(visible_matches.first().copied()) {
-        let mut sel = l.selection.clone();
-        list_selection::select_among(&rows, &mut sel, [best]);
-        l.selection = sel;
-        return;
-    }
-    let last = visible.end.saturating_sub(1);
-    let best = matching.iter().copied().find(|&i| i >= last).or_else(|| matching.iter().copied().find(|&i| i < visible.start));
-    if let Some(best) = best {
-        let mut sel = l.selection.clone();
-        list_selection::select_among(&rows, &mut sel, [best]);
-        l.selection = sel;
-        scroll(tx, best, visible);
-    }
+    let to = target.with_selection(s, |rows, sel, visible| {
+        let selected: Vec<usize> = (0..rows.len()).filter(|&i| sel.is_selected(rows[i].key)).collect();
+        if matching.is_empty() {
+            if let Some(&first) = selected.first() { sel.anchor = Some(first) }
+            return None;
+        }
+        if let Some(&m) = selected.iter().find(|i| matching.binary_search(i).is_ok()) {
+            if visible.contains(&m) { return None }
+            // Jewel's `scrollToItem` also makes the row the anchor (`lastActiveItemIndex`).
+            sel.anchor = Some(m);
+            return list_selection::scroll_to(m, visible);
+        }
+        let visible_matches: Vec<usize> = visible.clone().filter(|i| matching.binary_search(i).is_ok()).collect();
+        let closest = visible_matches.iter().filter_map(|&v| selected.iter().map(|&sel| v.abs_diff(sel)).min().map(|d| (d, v)))
+            .min_by_key(|&(d, _)| d).map(|(_, v)| v);
+        if let Some(best) = closest.or(visible_matches.first().copied()) {
+            list_selection::select_among(rows, sel, [best]);
+            return None;
+        }
+        let last = visible.end.saturating_sub(1);
+        let best = matching.iter().copied().find(|&i| i >= last).or_else(|| matching.iter().copied().find(|&i| i < visible.start))?;
+        list_selection::select_among(rows, sel, [best]);
+        list_selection::scroll_to(best, visible)
+    });
+    if let Some(first) = to { tx.scroll_to_y(format!("{key}_viewport"), first as f32 * row_h) }
 }
 
 /// Compose's `rememberComponentRectPositionProvider(TopStart, TopEnd)` (or `BottomStart`,
@@ -391,21 +453,21 @@ impl PopupPositionProvider for EdgeProvider {
 /// Unlike a popup, an ancestor that clips the list clips it too.
 #[allow(clippy::too_many_arguments)]
 fn speed_search_input<S: 'static>(s: &S, cx: &Cx<S>, t: &Theme, icons: Option<&Icons>, scale: f32, input_key: &'static str,
-                                  list_key: &'static str, list: ListAccess<S>, search: SearchAccess<S>) -> Option<El> {
+                                  list_key: &'static str, target: Searched<S>, search: SearchAccess<S>) -> Option<El> {
     let ss = (search.get)(s);
     if !ss.visible { return None }
-    let row_h = t.global_metrics.row_height;
+    let row_h = target.row_h(t);
     let field = search_field(t, icons, scale, ss, !ss.has_matches())
         .key(INPUT_KEY).focusable(true).no_focus_ring()
         .fill(t.speed_search.colors.background).border(1.0, t.speed_search.colors.border)
         .on_key(move |s: &mut S, k, tx| {
             // Tab goes on to Rune's traversal; the focus leaving hides the search (below).
             if k.key == Key::Tab && !(k.mods.cmd || k.mods.ctrl || k.mods.alt) { return false }
-            selectable_list::key_down(s, k, tx, list_key, list, Some(search), row_h);
+            target.key_down(s, k, tx, list_key, search, row_h);
             true
         })
         // `dismissOnLoseFocus`: the focus going elsewhere hides the search.
-        .on_focus_change(move |s: &mut S, focused, _| { if !focused { hide_on_focus_loss(s, list, search) } });
+        .on_focus_change(move |s: &mut S, focused, _| { if !focused { hide_on_focus_loss(s, target, search) } });
     // Compose's `rememberComponentRectPositionProvider` and `clipPosition`, in the list's own
     // coordinates: the window's top and left edges come from where the window shows the list.
     let size = cx.layout_size(input_key).unwrap_or([0.0, 0.0]);
@@ -770,5 +832,158 @@ mod tests {
         assert!(!rt.state.search.visible);
         assert_eq!(list::selected(&rt), ["r4"]);
         assert_eq!(list::focused(&rt).as_deref(), Some("files"));
+    }
+
+    /// The tree with its search, in a window as the fixture lays it out.
+    mod tree {
+        use super::super::*;
+        use crate::ruwel::lazy_tree::{LazyTree, TreeAccess};
+        use crate::ruwel::tree::TreeItem;
+        use rune::{Env, Mods, Runtime, col};
+
+        pub struct St { pub tree: LazyTree, pub search: SpeedSearch }
+        const TREE: TreeAccess<St> = TreeAccess { get: |s| &s.tree, get_mut: |s| &mut s.tree, on_click: |_, _| {}, on_double_click: |_, _| {} };
+        const SEARCH: SearchAccess<St> = SearchAccess { get: |s| &s.search, get_mut: |s| &mut s.search };
+
+        fn view(s: &St, cx: &mut Cx<St>) -> El {
+            let t = &Theme::light();
+            let icons = Icons::new(std::sync::Arc::new(|| {})).blocking();
+            col().w_full().h_full().pl(16.0).pt(40.0)
+                .child(el().key("before").focusable(true).w(20.0).h(20.0))
+                .child(col().w(220.0).h(200.0).child(speed_searchable_tree(s, cx, t, &icons, 2.0, "files", "files_input", TREE, SEARCH)))
+                .child(el().key("after").focusable(true).w(20.0).h(20.0))
+        }
+        /// src (main.rs, settings.rs, ui (setup.rs)), docs (settings.md), settings.gradle.kts, with
+        /// src open: six rows show, and the two matches of "set" that don't are under closed nodes.
+        pub fn roots() -> Vec<TreeItem> {
+            vec![
+                TreeItem::node("src", "src", vec![
+                    TreeItem::leaf("main", "main.rs"),
+                    TreeItem::leaf("settings", "settings.rs"),
+                    TreeItem::node("ui", "ui", vec![TreeItem::leaf("setup", "setup.rs")]),
+                ]),
+                TreeItem::node("docs", "docs", vec![TreeItem::leaf("settings_md", "settings.md")]),
+                TreeItem::leaf("gradle", "settings.gradle.kts"),
+            ]
+        }
+        pub fn runtime() -> Runtime<St> {
+            let st = St { tree: LazyTree::new(roots(), &["src"]), search: SpeedSearch::default() };
+            let mut rt = crate::ruwel::fonts::runtime(st, view, (260.0, 320.0), Env::new(false, 2.0));
+            settle(&mut rt);
+            rt
+        }
+        pub fn settle(rt: &mut Runtime<St>) { for _ in 0..20 { rt.frame(1.0 / 60.0); } }
+        pub fn press_with(rt: &mut Runtime<St>, k: Key, mods: Mods) {
+            rt.key(KeyEvent { key: k.clone(), mods });
+            rt.key_up(KeyEvent { key: k, mods });
+            settle(rt);
+        }
+        pub fn press(rt: &mut Runtime<St>, k: Key) { press_with(rt, k, Mods::default()) }
+        pub fn typed(rt: &mut Runtime<St>, s: &str) { for c in s.chars() { press(rt, Key::Text(c.to_string())) } }
+        pub fn focused(rt: &Runtime<St>) -> Option<String> { rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key) }
+        pub fn selected(rt: &Runtime<St>) -> Vec<String> { rt.state.tree.selected_keys().into_iter().map(str::to_string).collect() }
+        /// Focuses the tree: Tab from the element before it.
+        pub fn focus(rt: &mut Runtime<St>) {
+            press(rt, Key::Tab);
+            press(rt, Key::Tab);
+            assert_eq!(focused(rt).as_deref(), Some("files"));
+        }
+    }
+
+    /// A tree's search matches the rows that show, depth first, as Jewel's `toList` takes the
+    /// nodes whose parent is open (`SpeedSearchableTree.kt` 139-153): the rows under a closed node
+    /// don't match, and Down and Up step through the matches among the rows that show.
+    #[test]
+    fn a_tree_matches_the_rows_that_show() {
+        let mut rt = tree::runtime();
+        tree::focus(&mut rt);
+        tree::typed(&mut rt, "set");
+        assert_eq!(tree::focused(&rt).as_deref(), Some(INPUT_KEY));
+        let ss = &rt.state.search;
+        assert_eq!(ss.matching_indexes(), [2, 5], "settings.rs and settings.gradle.kts; not setup.rs or settings.md");
+        assert!(ss.match_for("setup.rs").is_none() && ss.match_for("settings.md").is_none());
+        assert_eq!(tree::selected(&rt), ["settings"], "the first visible match");
+        tree::press(&mut rt, Key::Down);
+        assert_eq!(tree::selected(&rt), ["gradle"], "skipping ui and docs");
+        tree::press(&mut rt, Key::Down);
+        assert_eq!(tree::selected(&rt), ["gradle"]);
+        tree::press(&mut rt, Key::Up);
+        assert_eq!(tree::selected(&rt), ["settings"]);
+    }
+
+    /// Opening a node while the search shows matches its children too: the search finds its
+    /// matches again among the rows that now show.
+    #[test]
+    fn a_tree_node_opened_while_searching_is_matched() {
+        let mut rt = tree::runtime();
+        tree::focus(&mut rt);
+        tree::typed(&mut rt, "set");
+        rt.update(|s, _| s.tree.toggle("docs"));
+        tree::settle(&mut rt);
+        assert!(rt.state.search.visible);
+        assert_eq!(rt.state.search.matching_indexes(), [2, 5, 6], "settings.md now shows, at row 5");
+    }
+
+    /// Left and Right with text typed hide the search and go on to the tree, as Jewel's
+    /// `processKeyEvent` lets them through: Right on a leaf selects the next row.
+    #[test]
+    fn right_hides_a_trees_search_and_goes_on_to_the_tree() {
+        let mut rt = tree::runtime();
+        tree::focus(&mut rt);
+        tree::typed(&mut rt, "set");
+        tree::press(&mut rt, Key::Right);
+        assert!(!rt.state.search.visible && rt.state.search.input_text().is_empty());
+        assert_eq!(tree::selected(&rt), ["ui"]);
+        assert_eq!(tree::focused(&rt).as_deref(), Some("files"), "the focus is back on the tree");
+        tree::press(&mut rt, Key::Right);
+        assert!(rt.state.tree.is_open("ui"), "the tree has the keys again");
+    }
+
+    /// While a tree's search shows, its rows draw active and the matched ones highlight their
+    /// match; Select All does nothing.
+    #[test]
+    fn a_trees_select_all_does_nothing_while_searching() {
+        let mut rt = tree::runtime();
+        tree::focus(&mut rt);
+        tree::typed(&mut rt, "set");
+        let all = rune::Mods { cmd: cfg!(target_os = "macos"), ctrl: !cfg!(target_os = "macos"), ..rune::Mods::default() };
+        tree::press_with(&mut rt, Key::Text("a".into()), all);
+        assert_eq!(tree::selected(&rt), ["settings"]);
+        assert!(rt.state.search.visible);
+    }
+
+    /// Tab and Shift+Tab leave a tree's input from the tree's own place in the Tab order, before
+    /// its chevrons, as measured in the oracle: Tab goes to src's chevron, and Shift+Tab to the
+    /// element before the tree. The search hides either way.
+    #[test]
+    fn tab_leaves_a_trees_input_for_the_first_chevron() {
+        let mut rt = tree::runtime();
+        tree::focus(&mut rt);
+        tree::typed(&mut rt, "s");
+        tree::press(&mut rt, Key::Tab);
+        assert!(!rt.state.search.visible);
+        let src = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("src")).unwrap().rect;
+        let focused = rt.elements().into_iter().find(|e| e.focused).unwrap();
+        assert_eq!((focused.key, focused.rect[0], focused.rect[1]), (None, src[0], src[1]), "src's chevron");
+        tree::press_with(&mut rt, Key::Tab, rune::Mods { shift: true, ..rune::Mods::default() });
+        assert_eq!(tree::focused(&rt).as_deref(), Some("files"));
+        tree::typed(&mut rt, "s");
+        tree::press_with(&mut rt, Key::Tab, rune::Mods { shift: true, ..rune::Mods::default() });
+        assert_eq!(tree::focused(&rt).as_deref(), Some("before"));
+        assert!(!rt.state.search.visible);
+    }
+
+    /// A press on a tree's row hides the search, selects the row and focuses the tree.
+    #[test]
+    fn a_press_on_a_trees_row_hides_the_search() {
+        let mut rt = tree::runtime();
+        tree::focus(&mut rt);
+        tree::typed(&mut rt, "set");
+        let r = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("main")).unwrap().rect;
+        let (x, y) = (r[0] + 10.0, r[1] + r[3] / 2.0);
+        rt.pointer_move(x, y); rt.pointer_down(x, y); tree::settle(&mut rt); rt.pointer_up(x, y); tree::settle(&mut rt);
+        assert!(!rt.state.search.visible);
+        assert_eq!(tree::selected(&rt), ["main"]);
+        assert_eq!(tree::focused(&rt).as_deref(), Some("files"));
     }
 }

@@ -1,0 +1,15 @@
+{
+  "name": "pointer",
+  "doc": "Tab focuses the tree, and typing s, e and t selects Settings.kt. A click on Main.kt takes the focus off the input, which hides the search, and selects Main.kt with the tree focused. Typing s, e and t again, a click on main's chevron hides the search, selects main and closes it. Each runner records the selection, the open nodes, the anchor, the first visible row and the search after every step.",
+  "steps": [
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "S"},
+    {"op": "key", "name": "E"},
+    {"op": "key", "name": "T", "snap": "sst_p_set"},
+    {"op": "click", "key": "sst_mainkt", "snap": "sst_p_clicked"},
+    {"op": "key", "name": "S"},
+    {"op": "key", "name": "E"},
+    {"op": "key", "name": "T", "snap": "sst_p_set_again"},
+    {"op": "click", "at": [63, 76], "snap": "sst_p_chevron"}
+  ]
+}

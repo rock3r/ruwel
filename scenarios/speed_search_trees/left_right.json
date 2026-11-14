@@ -1,0 +1,20 @@
+{
+  "name": "left_right",
+  "doc": "Tab focuses the tree, and typing s, e and t selects Settings.kt. Right hides the search and goes on to the tree: on a leaf it selects the next row, SettingsScreen.kt. Typing t, e, s and t selects the test node, and Right hides the search and opens it, so SettingsTest.kt shows. Typing s, e and t again matches SettingsTest.kt too, and keeps SettingsScreen.kt's place: the selection stays on test, which doesn't match, and moves to the visible match closest to it. Left hides the search and goes on to the tree: on a leaf it selects the previous row. Each runner records the selection, the open nodes, the anchor, the first visible row and the search after every step.",
+  "steps": [
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "S"},
+    {"op": "key", "name": "E"},
+    {"op": "key", "name": "T", "snap": "sst_lr_set"},
+    {"op": "key", "name": "Right", "snap": "sst_lr_right"},
+    {"op": "key", "name": "T"},
+    {"op": "key", "name": "E"},
+    {"op": "key", "name": "S"},
+    {"op": "key", "name": "T", "snap": "sst_lr_test"},
+    {"op": "key", "name": "Right", "snap": "sst_lr_opened"},
+    {"op": "key", "name": "S"},
+    {"op": "key", "name": "E"},
+    {"op": "key", "name": "T", "snap": "sst_lr_set_again"},
+    {"op": "key", "name": "Left", "snap": "sst_lr_left"}
+  ]
+}

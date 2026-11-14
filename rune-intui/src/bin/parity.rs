@@ -440,17 +440,17 @@ fn fixture_list(root: &Path) -> (Vec<(String, Value)>, Vec<Value>) {
 /// every key of Jewel's tree, and every key that only Rune's has, which a presence entry can cover
 /// (#179). `seen` holds the keys of the fixtures checked before.
 ///
-/// Jewel's own test tags (`JEWEL_INTERNAL`, such as `Jewel.ComboBox.Popup`) are the exception:
+/// Jewel's own test tags (`allowed::is_jewel_internal`, such as `Jewel.ComboBox.Popup`) are the exception:
 /// Jewel puts them on every component of a kind, so every fixture of that kind has them. They skip
 /// the check, and an allowed difference can't name one (`parity/allowed.rs`), since it would cover
 /// every fixture at once. The tree check of each node is unchanged.
 fn key_checks(fx: &str, jn: &[Node], rn: &[Node], seen: &mut Vec<String>) -> Vec<Value> {
     let mut issues = vec![];
-    for j in jn.iter().filter(|j| !j.key.starts_with(allowed::JEWEL_INTERNAL)) {
+    for j in jn.iter().filter(|j| !allowed::is_jewel_internal(&j.key)) {
         if seen.contains(&j.key) { issues.push(json!({"fixture": fx, "key": j.key, "ok": false, "issues": ["key used by another fixture"]})); }
         seen.push(j.key.clone());
     }
-    for r in rn.iter().filter(|r| !r.key.starts_with(allowed::JEWEL_INTERNAL) && !jn.iter().any(|j| j.key == r.key)) {
+    for r in rn.iter().filter(|r| !allowed::is_jewel_internal(&r.key) && !jn.iter().any(|j| j.key == r.key)) {
         if seen.contains(&r.key) { issues.push(json!({"fixture": fx, "key": r.key, "ok": false, "issues": ["key used by another node"]})); }
         seen.push(r.key.clone());
     }
@@ -1502,6 +1502,24 @@ mod presence_tests {
         let popup = "Jewel.ComboBox.Popup";
         assert_eq!(key_checks("combo_boxes", &[n(popup)], &[n(popup), n("Jewel.ComboBox.List")], &mut seen), Vec::<Value>::new());
         assert_eq!(key_checks("list_combo_boxes", &[n(popup)], &[n(popup), n("Jewel.ComboBox.List")], &mut seen), Vec::<Value>::new());
+    }
+
+    /// The speed search input's tag, `SpeedSearchArea.Input`, is Jewel's own as an exact key: two
+    /// fixtures may both have it, while a key that only starts with it, or a key of Ruwel's, is
+    /// still used once, and a true duplicate still fails.
+    #[test]
+    fn the_speed_search_inputs_tag_is_jewel_internal_as_an_exact_key() {
+        assert!(allowed::is_jewel_internal("SpeedSearchArea.Input"));
+        assert!(!allowed::is_jewel_internal("SpeedSearchArea.InputX") && !allowed::is_jewel_internal("ss_files_input"));
+        let mut seen = vec![];
+        let input = "SpeedSearchArea.Input";
+        assert_eq!(key_checks("speed_search_lists", &[n(input), n("ss_files_input")], &[n(input), n("ss_files_input")], &mut seen), Vec::<Value>::new());
+        assert_eq!(key_checks("speed_search_trees", &[n(input), n("sst_input")], &[n(input), n("sst_input")], &mut seen), Vec::<Value>::new());
+        let near = key_checks("a", &[n("SpeedSearchArea.InputX")], &[n("SpeedSearchArea.InputX")], &mut seen);
+        assert_eq!(near, Vec::<Value>::new(), "the first use of a key that only starts with the tag");
+        let again = key_checks("b", &[n("SpeedSearchArea.InputX")], &[n("SpeedSearchArea.InputX")], &mut seen);
+        assert_eq!(again[0]["issues"], json!(["key used by another fixture"]));
+        assert_eq!(key_checks("c", &[n("ss_files_input")], &[n("ss_files_input")], &mut seen)[0]["issues"], json!(["key used by another fixture"]));
     }
 
     #[test]

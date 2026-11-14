@@ -1,0 +1,17 @@
+{
+  "name": "keys",
+  "doc": "Tab focuses the tree. Typing s shows the search input above the tree, which takes the focus while the tree keeps drawing active; e and t make \"set\", which matches Settings.kt, SettingsScreen.kt and settings.gradle.kts among the rows that show, and not SettingsTest.kt or settings.md under closed nodes. The selection moves to the first visible match, Settings.kt. While the search shows, Down and Up step through the matches: the second Down selects settings.gradle.kts, below the rows that show, and the tree scrolls to it. x matches nothing and the input turns to the error look, with the selection kept; Backspace takes it back. The first Escape hides the search and gives the focus back to the tree, and the second reaches the tree, which does nothing. Each runner records the selection, the open nodes, the anchor, the first visible row and the search after every step.",
+  "steps": [
+    {"op": "key", "name": "Tab", "snap": "sst_focused"},
+    {"op": "key", "name": "S", "snap": "sst_s"},
+    {"op": "key", "name": "E"},
+    {"op": "key", "name": "T", "snap": "sst_set"},
+    {"op": "key", "name": "Down", "snap": "sst_down"},
+    {"op": "key", "name": "Down", "snap": "sst_down_off_screen"},
+    {"op": "key", "name": "Up", "snap": "sst_up"},
+    {"op": "key", "name": "X", "snap": "sst_no_match"},
+    {"op": "key", "name": "Backspace", "snap": "sst_back"},
+    {"op": "key", "name": "Escape", "snap": "sst_hidden"},
+    {"op": "key", "name": "Escape", "snap": "sst_escape_again"}
+  ]
+}

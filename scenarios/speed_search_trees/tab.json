@@ -1,0 +1,12 @@
+{
+  "name": "tab",
+  "doc": "Tab focuses the tree, and typing s shows the search input, which takes the focus. Tab then leaves the input from the tree's place in the Tab order, and the search hides with its text cleared. Shift+Tab goes back. Typing s shows the search again, and Shift+Tab leaves the input the other way, and the search hides. Each runner records the selection, the open nodes, the anchor, the first visible row and the search after every step, and the focus.",
+  "steps": [
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "S", "snap": "sst_tab_typed"},
+    {"op": "key", "name": "Tab", "snap": "sst_tab_out"},
+    {"op": "key", "name": "Tab", "mods": ["shift"], "snap": "sst_tab_back"},
+    {"op": "key", "name": "S"},
+    {"op": "key", "name": "Tab", "mods": ["shift"], "snap": "sst_shift_tab_out"}
+  ]
+}

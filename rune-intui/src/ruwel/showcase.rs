@@ -80,6 +80,9 @@ struct App {
     /// The Speed search page's list of files, and the search a user types into it.
     search_files: super::selectable_list::SelectableList,
     file_search: super::speed_search::SpeedSearch,
+    /// The Speed search page's tree, and the search a user types into it.
+    search_tree: super::lazy_tree::LazyTree,
+    tree_search: super::speed_search::SpeedSearch,
 }
 
 impl Default for App {
@@ -87,7 +90,8 @@ impl Default for App {
         App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, clock_ms: 0.0,
               name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
               files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, combo_open: false, combo_choice: 0, fruit: ListComboState::default(),
-              search_files: showcase_search_files(), file_search: Default::default() }
+              search_files: showcase_search_files(), file_search: Default::default(),
+              search_tree: showcase_search_tree(), tree_search: Default::default() }
     }
 }
 
@@ -496,6 +500,27 @@ fn showcase_search_files() -> super::selectable_list::SelectableList {
     let items = SEARCH_FILES.iter().enumerate().map(|(i, f)| ListItem::new(format!("sc_search_file_{i}"), *f)).collect();
     SelectableList::new(items, super::list_selection::SelectionMode::Single)
 }
+/// The Speed search page's tree: a small project, with src and its main package open, and a test
+/// package and docs that stay closed until opened, so a search finds only the rows that show.
+fn showcase_search_tree() -> super::lazy_tree::LazyTree {
+    use super::tree::TreeItem;
+    let files = |dir: &str, names: &[&str]| names.iter().map(|n| TreeItem::leaf(format!("sc_stree_{dir}/{n}"), *n)).collect::<Vec<_>>();
+    let roots = vec![
+        TreeItem::node("sc_stree_src", "src", vec![
+            TreeItem::node("sc_stree_main", "main", files("main", &["App.kt", "MainViewModel.kt", "Settings.kt", "SettingsScreen.kt", "Theme.kt"])),
+            TreeItem::node("sc_stree_test", "test", files("test", &["AppTest.kt", "SettingsTest.kt"])),
+        ]),
+        TreeItem::node("sc_stree_docs", "docs", files("docs", &["README.md", "settings.md"])),
+        TreeItem::leaf("sc_stree_settings", "settings.gradle.kts"),
+        TreeItem::leaf("sc_stree_build", "build.gradle.kts"),
+    ];
+    super::lazy_tree::LazyTree::new(roots, &["sc_stree_src", "sc_stree_main"])
+}
+const SEARCH_TREE: super::lazy_tree::TreeAccess<App> = super::lazy_tree::TreeAccess {
+    get: |s| &s.search_tree, get_mut: |s| &mut s.search_tree, on_click: |_, _| {}, on_double_click: |_, _| {},
+};
+const TREE_SEARCH: super::speed_search::SearchAccess<App> =
+    super::speed_search::SearchAccess { get: |s| &s.tree_search, get_mut: |s| &mut s.tree_search };
 const SEARCH_FILES_LIST: super::selectable_list::ListAccess<App> =
     super::selectable_list::ListAccess { get: |s| &s.search_files, get_mut: |s| &mut s.search_files };
 const FILE_SEARCH: super::speed_search::SearchAccess<App> =
@@ -504,7 +529,8 @@ const FILE_SEARCH: super::speed_search::SearchAccess<App> =
 /// Speed search's matcher (`ruwel::search`) on a fixed list of names: the parts of each name that
 /// the typed pattern matches are highlighted with Jewel's Int UI search match colours, and the names
 /// that don't match are dimmed. Beside it, a list with Jewel's `SpeedSearchArea`: typing in the
-/// focused list shows the search input above it, highlights the matches and selects one.
+/// focused list shows the search input above it, highlights the matches and selects one. Below it,
+/// the same over a tree, which matches the rows it shows.
 fn speed_search_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> El {
     use super::search::{MatchResult, MatchingCaseSensitivity, SpeedSearchMatcher};
     let matcher = SpeedSearchMatcher::pattern(&s.query.text, false, MatchingCaseSensitivity::None, "");
@@ -531,10 +557,18 @@ fn speed_search_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> 
     let list = col().w(220.0).h(240.0).border(1.0, t.global_colors.borders.normal)
         .child(super::speed_search::speed_searchable_lazy_column(s, cx, t, s.icons.as_ref(), scale, "sc_search_files", "sc_search_input",
             SEARCH_FILES_LIST, FILE_SEARCH));
+    // The tree's input opens above it, over the gap and the caption.
+    let tree = s.icons.as_ref().map(|icons| col().w(220.0).h(192.0).border(1.0, t.global_colors.borders.normal)
+        .child(super::speed_search::speed_searchable_tree(s, cx, t, icons, scale, "sc_search_tree", "sc_search_tree_input",
+            SEARCH_TREE, TREE_SEARCH)));
     let searched = col().gap(8.0)
         .child(caption(t, "Press a row, then type: try set, vm or url".into()))
         .child(el().h(20.0))
-        .child(list);
+        .child(list)
+        .child(el().h(8.0))
+        .child(caption(t, "In a tree: try set, then open test".into()))
+        .child(el().h(20.0))
+        .children(tree);
     body.child(row().gap(48.0).items_start().child(matcher).child(searched))
 }
 
@@ -685,6 +719,10 @@ const SCENES: &[Scene] = &[
     ("scrolling", |s| s.section = 17), ("scrolling-dark", |s| { s.section = 17; s.mode = Mode::Dark }),
     ("lists", |s| s.section = 18), ("lists-dark", |s| { s.section = 18; s.mode = Mode::Dark }),
     ("speed-search", |s| s.section = 19), ("speed-search-dark", |s| { s.section = 19; s.mode = Mode::Dark }),
+    ("speed-search-list", |s| { s.section = 19; search_list(s, "set") }),
+    ("speed-search-list-dark", |s| { s.section = 19; s.mode = Mode::Dark; search_list(s, "set") }),
+    ("speed-search-tree", |s| { s.section = 19; search_tree(s, "set") }),
+    ("speed-search-tree-dark", |s| { s.section = 19; s.mode = Mode::Dark; search_tree(s, "set") }),
     ("popups", |s| { s.section = POPUPS; s.menu_open = true; popup::opened(s, "sc_popup") }),
     ("popups-dark", |s| { s.section = POPUPS; s.mode = Mode::Dark; s.menu_open = true; popup::opened(s, "sc_popup") }),
     ("combo-boxes", |s| { s.section = COMBO_BOXES; s.combo_choice = 2; s.combo_open = true }),
@@ -692,6 +730,32 @@ const SCENES: &[Scene] = &[
     ("list-combo-boxes", |s| { s.section = COMBO_BOXES; s.fruit = ListComboState { open: true, selected: 3, ..ListComboState::default() } }),
     ("list-combo-boxes-dark", |s| { s.section = COMBO_BOXES; s.mode = Mode::Dark; s.fruit = ListComboState { open: true, selected: 3, ..ListComboState::default() } }),
 ];
+
+/// Types `text` into a search, as a user would, and finds its matches among `entries`.
+fn type_into<'a>(search: &mut super::speed_search::SpeedSearch, text: &str, entries: impl IntoIterator<Item = Option<&'a str>>) {
+    for c in text.chars() { search.key(&rune::KeyEvent { key: rune::Key::Text(c.to_string()), mods: rune::Mods::default() }, false); }
+    search.refresh(entries);
+}
+
+/// The Speed search page's list with `text` typed into its search and the first match selected,
+/// as after typing it into the focused list.
+fn search_list(s: &mut App, text: &str) {
+    let labels: Vec<String> = s.search_files.items.iter().map(|i| i.label.clone()).collect();
+    type_into(&mut s.file_search, text, labels.iter().map(|l| Some(l.as_str())));
+    if let Some(&i) = s.file_search.matching_indexes().first() {
+        let key = s.search_files.items[i].key.clone();
+        s.search_files.selection = super::list_selection::ListSelection::of(&[key.as_str()], Some(i));
+    }
+}
+
+/// The same for the page's tree, over the rows it shows.
+fn search_tree(s: &mut App, text: &str) {
+    let rows: Vec<(String, String)> = s.search_tree.rows().iter().map(|r| (r.key.to_string(), r.label.to_string())).collect();
+    type_into(&mut s.tree_search, text, rows.iter().map(|(_, l)| Some(l.as_str())));
+    if let Some(&i) = s.tree_search.matching_indexes().first() {
+        s.search_tree.selection = super::list_selection::ListSelection::of(&[rows[i].0.as_str()], Some(i));
+    }
+}
 
 /// The showcase's icons: its own bundle in front of the platform's, and a loader for its PPM file.
 fn app_icons(waker: rune::Waker) -> Icons {

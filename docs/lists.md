@@ -309,6 +309,10 @@ match, because Jewel's `scrollToItem` then has no room to scroll in, so the matc
 
 ### What the search draws
 
+![The showcase's list of files with "set" typed: the search input above the list, settings.gradle.kts selected, and the matched letters highlighted in three rows](img/speed-search-list.png)
+
+![The same in the dark theme](img/speed-search-list-dark.png)
+
 The input is Jewel's `SearchTextField` with no clear button: a search icon, then the text, at least
 as wide as ten "H" characters and 28 points tall, with a 1-point border in the speed search's border
 colour on its background. It sits above the list, from the list's left edge, with its bottom on
@@ -368,3 +372,59 @@ each edit. `rune-intui/src/ruwel/caret.rs` tests the blink.
 The showcase's Speed search page matches what you type against a fixed list of names. It highlights
 the matched parts of each name with Jewel's search match colours, and dims the names that don't
 match. Beside it is a list of files to search: press a row, then type.
+
+## Speed search on a tree
+
+Ruwel's `speed_searchable_tree` ports Jewel's `SpeedSearchArea` with a `SpeedSearchableTree`
+inside it. It is a lazy tree that passes the keys a user types on to its search, as the list above
+does. The app keeps a `SpeedSearch` beside the tree's `LazyTree`:
+
+```rust
+const PROJECT: TreeAccess<App> = TreeAccess {
+    get: |s| &s.project, get_mut: |s| &mut s.project, on_click: |_, _| {}, on_double_click: |_, _| {},
+};
+const SEARCH: SearchAccess<App> = SearchAccess { get: |s| &s.search, get_mut: |s| &mut s.search };
+
+col().w(220.0).h(240.0)
+    .child(speed_searchable_tree(s, cx, t, &icons, scale, "project", "project_input", PROJECT, SEARCH))
+```
+
+![The showcase's tree with "set" typed: the search input above the tree, Settings.kt selected, and the matched letters highlighted in two rows](img/speed-search-tree.png)
+
+![The same in the dark theme](img/speed-search-tree-dark.png)
+
+### What the tree's search does
+
+The search matches the label of each row the tree shows, in the order the rows show. A row under a
+closed node doesn't match. Jewel lists the nodes whose parent is open (`SpeedSearchableTree.kt`,
+lines 139 to 153), and its open set keeps only the open nodes that show (`BasicLazyTree.kt`, lines
+106 to 115), so those are the rows that show. When a node opens or closes while the search shows,
+the search finds its matches again among the new rows, and the selection follows them.
+
+Everything else works as on a list. The tree takes the same typed keys, and Down and Up step
+through the matches. ⌘A (Ctrl+A) does nothing, and Escape hides the search. The selection follows
+the matches, and the input and the highlight look the same. Left and Right with text typed hide the search and go on to the tree, which then opens,
+closes or moves as it does without a search. A press on a row or a chevron hides the search before
+it selects.
+
+Tab and Shift+Tab hide the search and move the focus from the tree's own place in the Tab order,
+which comes before its chevrons, as measured in the oracle. Tab goes to the first chevron, and
+Shift+Tab to what comes before the tree. Ruwel puts the input in the tree as the tree's first child,
+so that Rune's Tab order runs through it from that place.
+
+### How the tree's search is tested
+
+The `speed_search_trees` parity fixture has a tree 240 points tall, so 10 rows show, with src, main
+and res open. "set" matches three rows that show, one of them below the view, and two under closed
+nodes. Its `keys` scenario types "set", steps through the matches into the row below the view,
+types a character that matches nothing and takes it back, and presses Escape twice. Its
+`left_right` scenario hides the search with Right and Left, and opens a node with Right so that
+the next search matches its child. Its `tab` scenario leaves the input with Tab and Shift+Tab, and
+its `pointer` scenario hides the search with a click on a row and on a chevron. After every step,
+both runners record the selection, the open nodes, the anchor, the first visible row, and the
+search.
+
+Unit tests in `rune-intui/src/ruwel/speed_search.rs` check, in a window, that the search matches
+only the rows that show, that a node opened while searching is matched again, Right, Select All, a
+press on a row, and Tab. The showcase's Speed search page has a tree below its list: press a row,
+then type.

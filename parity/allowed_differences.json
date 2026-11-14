@@ -893,6 +893,131 @@
       "owner": "#239"
     },
     {
+      "id": "speed-search-trees-keys-tab-selects-nothing",
+      "check": "behaviour",
+      "target": {
+        "fixture": "speed_search_trees",
+        "scenario": "keys",
+        "step": 1,
+        "field": "sst_selected"
+      },
+      "allow": {
+        "rune": []
+      },
+      "reason": "Jewel's SpeedSearchableTree is a LazyTree, a SelectableLazyColumn, so a Tab into it is the list's case: on screen the typed '\\t' that a real Tab sends on macOS anchors the first row and the focus effect then selects nothing, as Ruwel does, while the headless oracle, whose test input sends no typed character, selects src. The same Tab as trees-keyboard-tab-selects-nothing, in the keys scenario of the speed search trees.",
+      "owner": "#240"
+    },
+    {
+      "id": "speed-search-trees-left-right-tab-selects-nothing",
+      "check": "behaviour",
+      "target": {
+        "fixture": "speed_search_trees",
+        "scenario": "left_right",
+        "step": 1,
+        "field": "sst_selected"
+      },
+      "allow": {
+        "rune": []
+      },
+      "reason": "Jewel's SpeedSearchableTree is a LazyTree, a SelectableLazyColumn, so a Tab into it is the list's case: on screen the typed '\\t' that a real Tab sends on macOS anchors the first row and the focus effect then selects nothing, as Ruwel does, while the headless oracle, whose test input sends no typed character, selects src. The same Tab as trees-keyboard-tab-selects-nothing, in the left_right scenario of the speed search trees.",
+      "owner": "#240"
+    },
+    {
+      "id": "speed-search-trees-tab-tab-selects-nothing",
+      "check": "behaviour",
+      "target": {
+        "fixture": "speed_search_trees",
+        "scenario": "tab",
+        "step": 1,
+        "field": "sst_selected"
+      },
+      "allow": {
+        "rune": []
+      },
+      "reason": "Jewel's SpeedSearchableTree is a LazyTree, a SelectableLazyColumn, so a Tab into it is the list's case: on screen the typed '\\t' that a real Tab sends on macOS anchors the first row and the focus effect then selects nothing, as Ruwel does, while the headless oracle, whose test input sends no typed character, selects src. The same Tab as trees-keyboard-tab-selects-nothing, in the tab scenario of the speed search trees.",
+      "owner": "#240"
+    },
+    {
+      "id": "speed-search-trees-pointer-tab-selects-nothing",
+      "check": "behaviour",
+      "target": {
+        "fixture": "speed_search_trees",
+        "scenario": "pointer",
+        "step": 1,
+        "field": "sst_selected"
+      },
+      "allow": {
+        "rune": []
+      },
+      "reason": "Jewel's SpeedSearchableTree is a LazyTree, a SelectableLazyColumn, so a Tab into it is the list's case: on screen the typed '\\t' that a real Tab sends on macOS anchors the first row and the focus effect then selects nothing, as Ruwel does, while the headless oracle, whose test input sends no typed character, selects src. The same Tab as trees-keyboard-tab-selects-nothing, in the pointer scenario of the speed search trees.",
+      "owner": "#240"
+    },
+    {
+      "id": "speed-search-trees-sst-icon2-mounted",
+      "check": "tree",
+      "target": {
+        "component": "sst_icon2",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's SpeedSearchableTree is a LazyTree, a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for sst_icon2 (icon2.svg under res), a row below the viewport, where 10 of the 21 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. The same case as the trees' mounted rows; whether lists and trees expose rows out of view to accessibility is #14.",
+      "owner": "#240"
+    },
+    {
+      "id": "speed-search-trees-sst-icon3-mounted",
+      "check": "tree",
+      "target": {
+        "component": "sst_icon3",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's SpeedSearchableTree is a LazyTree, a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for sst_icon3 (icon3.svg under res), a row below the viewport, where 10 of the 21 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. The same case as the trees' mounted rows; whether lists and trees expose rows out of view to accessibility is #14.",
+      "owner": "#240"
+    },
+    {
+      "id": "speed-search-trees-sst-icon4-mounted",
+      "check": "tree",
+      "target": {
+        "component": "sst_icon4",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's SpeedSearchableTree is a LazyTree, a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for sst_icon4 (icon4.svg under res), a row below the viewport, where 10 of the 21 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. The same case as the trees' mounted rows; whether lists and trees expose rows out of view to accessibility is #14.",
+      "owner": "#240"
+    },
+    {
+      "id": "speed-search-trees-sst-icon5-mounted",
+      "check": "tree",
+      "target": {
+        "component": "sst_icon5",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's SpeedSearchableTree is a LazyTree, a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for sst_icon5 (icon5.svg under res), a row below the viewport, where 10 of the 21 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. The same case as the trees' mounted rows; whether lists and trees expose rows out of view to accessibility is #14.",
+      "owner": "#240"
+    },
+    {
+      "id": "speed-search-trees-sst-icon6-mounted",
+      "check": "tree",
+      "target": {
+        "component": "sst_icon6",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's SpeedSearchableTree is a LazyTree, a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for sst_icon6 (icon6.svg under res), a row below the viewport, where 10 of the 21 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. The same case as the trees' mounted rows; whether lists and trees expose rows out of view to accessibility is #14.",
+      "owner": "#240"
+    },
+    {
       "id": "selectable-lists-multi-r7-mounted",
       "check": "tree",
       "target": {

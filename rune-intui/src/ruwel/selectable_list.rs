@@ -19,7 +19,7 @@
 //! The rows are built by index with Rune's `El::virtual_rows`, so only those around the viewport
 //! exist, however long the list is.
 use super::list_selection::{self, Bindings, ListKey, ListRow, ListSelection, Mods, SelectionMode};
-use super::speed_search::{self, SearchAccess};
+use super::speed_search::{self, SearchAccess, Searched};
 use super::Theme;
 use rune::{El, GrowthSpec, Key, ScrollSpec, col, el, row, text};
 use std::ops::Range;
@@ -107,13 +107,20 @@ pub fn simple_list_item_matched(t: &Theme, label: &str, selected: bool, active: 
 /// Inter's ascent over its ascent and descent (`hhea`: 1984 and 494 units).
 const INTER_ASCENT_SHARE: f32 = 1984.0 / (1984.0 + 494.0);
 
-/// A label with its matches highlighted (see [`simple_list_item_matched`]). The rectangles lie
-/// behind the text, placed by the advance of the text before each range, as Compose's
-/// `getBoundingBox` places a character by its advance; ranges side by side on the line merge.
-fn matched_label(t: &Theme, label: &str, content: rune::Color, matches: &[Range<usize>]) -> El {
-    let style = t.body();
-    let (mc, mm) = (&t.search_match.colors, &t.search_match.metrics);
-    let advance = |end: usize| super::caret::advance(&label[..end], style);
+/// The highlight boxes of `matches` in `label`, as (start, end) points from the label's start.
+/// Ranges side by side on the line merge into one box.
+fn match_boxes(label: &str, style: rune::TextStyle, matches: &[Range<usize>]) -> Vec<(f32, f32)> {
+    // Where the character at byte `i` starts in the whole label. A prefix measured alone ends
+    // without the kerning pair it makes with the next character, as in "Set|tings", while Compose's
+    // `getBoundingBox` takes its edges from the shaped line: so measure through that character and
+    // take its own advance back off.
+    let advance = |i: usize| match label[i..].chars().next() {
+        Some(c) => {
+            let through = i + c.len_utf8();
+            super::caret::advance(&label[..through], style) - super::caret::advance(&label[i..through], style)
+        }
+        None => super::caret::advance(label, style),
+    };
     let mut boxes: Vec<(f32, f32)> = vec![];
     let mut sorted = matches.to_vec();
     sorted.sort_by_key(|r| r.start);
@@ -124,20 +131,43 @@ fn matched_label(t: &Theme, label: &str, content: rune::Color, matches: &[Range<
             _ => boxes.push((x0, x1)),
         }
     }
+    boxes
+}
+
+/// How far the highlight reaches above and below the label's line box, before the style's
+/// padding: the leading Rune's line box lacks against the line height, split as Compose's
+/// `getBoundingBox` puts it (see [`matched_label`]).
+fn highlight_spread(t: &Theme, style: rune::TextStyle) -> (f32, f32) {
+    let leading = (t.default_text_style.line_height - style.line_height).max(0.0);
+    let natural = style.size * super::theme::INTER_LINE_EM;
+    let below = ((t.default_text_style.line_height - natural) * (1.0 - INTER_ASCENT_SHARE)).clamp(0.0, leading);
+    (leading - below, below)
+}
+
+/// A label with its matches highlighted (see [`simple_list_item_matched`]). The rectangles lie
+/// behind the text, placed by the advance of the text before each range, as Compose's
+/// `getBoundingBox` places a character by its advance; ranges side by side on the line merge.
+pub(crate) fn matched_label(t: &Theme, label: &str, content: rune::Color, matches: &[Range<usize>]) -> El {
+    let style = t.body();
+    let (mc, mm) = (&t.search_match.colors, &t.search_match.metrics);
+    let boxes = match_boxes(label, style, matches);
     let spans: Vec<rune::Span> = matches.iter().map(|r| rune::Span::new(r.start, r.end).color(mc.foreground)).collect();
     // Compose's `getBoundingBox` gives the line untrimmed, `lineHeight` (17 points) tall, while the
-    // text takes the trimmed line, Inter's ascent and descent; Rune's line box is that trimmed line
-    // (`TextStyle::rune_line_height`). The leading it lacks goes above and below in proportion to the
-    // ascent and descent, as Compose's `LineHeightStyle.Alignment.Proportional` spreads it.
-    let leading = (t.default_text_style.line_height - style.line_height).max(0.0);
-    let (above, below) = (leading * INTER_ASCENT_SHARE, leading * (1.0 - INTER_ASCENT_SHARE));
+    // text takes the trimmed line, Inter's ascent and descent, rounded up to device pixels with the
+    // baseline kept a descent above its bottom; Rune's line box (`TextStyle::rune_line_height`) ends
+    // where Compose's does. The untrimmed line spreads its leading over Inter's natural height in
+    // proportion to the ascent and descent (`LineHeightStyle.Alignment.Proportional`), from that
+    // baseline: the descent's share goes below the box, and the rest, with the rounding, above it.
+    let (above, below) = highlight_spread(t, style);
     let mut stack = el();
     for (x0, x1) in boxes {
         let h = t.global_metrics.row_height;
         let radius = mm.corner_size.resolve(x1 - x0, h);
         // Int UI's start and end backgrounds are the same colour. Rune paints only vertical
         // gradients, so a style whose colours differ draws its start colour (not done yet).
-        let fill = el().fill(mc.start_background);
+        // Compose draws the highlight at its exact sub-pixel edges (`drawRoundRect` behind the
+        // text), so it doesn't snap to whole device pixels as a Rune box does by default.
+        let fill = el().fill(mc.start_background).pixel_snap(false);
         stack = stack.child(fill.pin(Some(x0), Some(-mm.padding.top - above), None, Some(-mm.padding.bottom - below)).w(x1 - x0).radius(radius));
     }
     stack.child(text(label.to_string()).spans(spans).font(style).rounded_lines().single_line().truncate().color(content))
@@ -204,7 +234,7 @@ pub(crate) fn column<S: 'static>(s: &S, t: &Theme, key: &'static str, access: Li
         .on_key(move |s: &mut S, k, tx| key_down(s, k, tx, key, access, search, row_h))
         .child(beside)
         .child(viewport)
-        .children(search.and_then(|a| super::speed_search::entries_watch(s, key, access, a, row_h)))
+        .children(search.and_then(|a| super::speed_search::entries_watch(s, key, Searched::List(access), a, row_h)))
 }
 
 /// A key down on the list keyed `key`: the speed search's first, when there is one, then the list's.
@@ -212,7 +242,7 @@ pub(crate) fn column<S: 'static>(s: &S, t: &Theme, key: &'static str, access: Li
 pub(crate) fn key_down<S: 'static>(s: &mut S, k: &rune::KeyEvent, tx: &mut rune::Tx, key: &'static str, access: ListAccess<S>,
                                     search: Option<SearchAccess<S>>, row_h: f32) -> bool {
     let viewport_key = format!("{key}_viewport");
-    if let Some(a) = search && speed_search::list_key_preview(s, k, tx, key, access, a, row_h) { return true }
+    if let Some(a) = search && speed_search::list_key_preview(s, k, tx, key, Searched::List(access), a, row_h) { return true }
     if k.key == Key::Tab { return false }
     let mods = Mods { shift: k.mods.shift, ctrl: k.mods.ctrl, meta: k.mods.cmd };
     // While a search shows text, Down and Up step through its matches, and Select All does nothing
@@ -252,7 +282,7 @@ pub(crate) fn key_down<S: 'static>(s: &mut S, k: &rune::KeyEvent, tx: &mut rune:
         tx.instant();
         if let Some(first) = to { tx.scroll_to_y(viewport_key.clone(), first as f32 * row_h) }
     }
-    if changed && let Some(a) = search { speed_search::follow_matches(s, tx, key, access, a, row_h) }
+    if changed && let Some(a) = search { speed_search::follow_matches(s, tx, key, Searched::List(access), a, row_h) }
     handled || scrolling
 }
 
@@ -285,7 +315,7 @@ fn list_row<S: 'static>(s: &S, t: &Theme, list_key: &'static str, access: ListAc
             // A press while the search shows takes the focus off its input, which hides the search
             // (`dismissOnLoseFocus`). It hides here, so the list is back in the Tab order and takes
             // the focus this asks for.
-            if let Some(a) = search { super::speed_search::hide_on_focus_loss(s, access, a) }
+            if let Some(a) = search { super::speed_search::hide_on_focus_loss(s, Searched::List(access), a) }
             tx.focus(list_key, false);
             let m = tx.mods();
             let mods = Mods { shift: m.shift, ctrl: m.ctrl, meta: m.cmd };
@@ -314,6 +344,34 @@ mod tests {
     use super::*;
     use crate::ruwel::list_selection::ListSelection;
     use rune::{Cx, Env, KeyEvent, Runtime};
+
+    /// Inter 13 in a 17-point line: Rune's line box is 15.5 points, Inter's natural height 15.73.
+    /// Compose's box reaches a descent's share of 17 - 15.73 below the line box, 0.253 points, and
+    /// the rest of the 1.5 points above it: measured on screen at 2x, the highlight's edges fall at
+    /// 274.51 and 316.51 device px in Jewel (#245).
+    #[test]
+    fn the_highlight_spreads_the_leading_as_composes_bounding_box() {
+        let t = Theme::light();
+        let (above, below) = highlight_spread(&t, t.body());
+        assert!((below - 0.2534).abs() < 1e-3, "{below}");
+        assert!((above - 1.2466).abs() < 1e-3, "{above}");
+    }
+
+    /// A match ends where its last character ends in the whole shaped label, so the kerning pair it
+    /// makes with the next character counts, as Compose's `getBoundingBox` does: "Set" in
+    /// "Settings.kt" ends before "Set" measured alone, since Inter kerns "tt".
+    #[test]
+    fn a_match_ends_where_the_shaped_label_puts_its_last_character() {
+        let _fonts = crate::ruwel::fonts::text_system();
+        let style = Theme::light().body();
+        let w = |s: &str| super::super::caret::advance(s, style);
+        let set = 0..3;
+        let boxes = match_boxes("Settings.kt", style, std::slice::from_ref(&set));
+        assert_eq!(boxes.len(), 1);
+        assert_eq!(boxes[0].0, 0.0);
+        assert!((boxes[0].1 - (w("Sett") - w("t"))).abs() < 1e-4, "{boxes:?}");
+        assert!(boxes[0].1 < w("Set") - 0.05, "Inter kerns tt, so the match ends before Set alone: {} vs {}", boxes[0].1, w("Set"));
+    }
 
     struct St { list: SelectableList, height: f32 }
     const ACCESS: ListAccess<St> = ListAccess { get: |s| &s.list, get_mut: |s| &mut s.list };

@@ -31,4 +31,5 @@ val FIXTURES: List<Fixture> = listOf(
     ComboBoxesFixture,
     ListComboBoxesFixture,
     SpeedSearchListsFixture,
+    SpeedSearchTreesFixture,
 )
