@@ -170,7 +170,9 @@ fn tab_el<S: HasIx + HasScrolls>(s: &S, t: &Theme, icons: &Icons, scale: f32, ki
         let close_state = s.ix().state(tab.close_key, true);
         let hints = IconHints::int_ui(t.is_dark);
         let path = pick(icons, &hints, style.icons.close.new_ui_path, &[stateful_suffix(close_state)], 16.0, scale);
-        let close = super::interactive::<S>(el().key(tab.close_key).a11y_hidden().size(16.0, 16.0)
+        // A button named "Close tab" in the accessibility tree, as Jewel's (TabImpl), which Tab
+        // doesn't stop at: it isn't focusable (#253).
+        let close = super::interactive::<S>(el().key(tab.close_key).role("button").label("Close tab").size(16.0, 16.0)
             .child(icons.icon(&path, t.is_dark, 16.0, scale)), tab.close_key, true)
             .on_press_tx(move |st: &mut S, tx| { tx.instant(); (actions.on_close)(st, index) });
         r = r.child(close);
@@ -243,6 +245,15 @@ mod tests {
         rt.button_down(x, y, rune::PointerButton::Middle);
         rt.button_up(x, y, rune::PointerButton::Middle);
         settle(rt);
+    }
+
+    /// As Jewel's (#253): a tab's close icon is a button named "Close tab" in the accessibility
+    /// tree, and it isn't focusable, so Tab doesn't stop at it.
+    #[test]
+    fn the_close_icon_is_a_button_that_tab_skips() {
+        let rt = strip(0);
+        let close = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("Tab 2_close")).expect("close icon");
+        assert_eq!((close.role, close.label.as_deref(), close.focusable), ("button", Some("Close tab"), false));
     }
 
     /// As Jewel's tab, a middle click asks to close the tab, closable or not, and doesn't select it.

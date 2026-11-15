@@ -589,7 +589,8 @@ can be closed, the close icon 8 points after the label. A tab with an icon draws
 and darkens while the pointer is over it or presses it; an editor tab has no fill. A default tab
 that can be closed always shows its close icon. An editor tab shows it only while the pointer is over
 the tab or while the tab is selected, and keeps the room for it otherwise. The close icon takes its
-hovered look under the pointer.
+hovered look under the pointer. As in Jewel, assistive technology sees the close icon as a button
+named "Close tab" inside its tab, and Tab doesn't stop at it (#253).
 
 As in Jewel, the label and the icon take the editor style's opacity in both kinds of tab: 90 percent at rest,
 and opaque while the tab is hovered, pressed or selected. Jewel reads the editor style there whatever

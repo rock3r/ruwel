@@ -46,11 +46,14 @@ object TabStripsFixture : Fixture {
 
     override val derivedKeys = listOf("", "dark_").flatMap { p ->
         (1..6).map { oracle.DerivedKey("${p}default_tab_$it", "${p}default_strip", "tab", "Tab $it") } +
-            (1..3).map { oracle.DerivedKey("${p}editor_tab_$it", "${p}editor_strip", "tab", "File $it") }
-    } +
-        // Tab 2's close icon, under the tab's own derived key (#196): every tab's icon has the same
-        // role and name, so the strip's tag can't pick one out. The scenario clicks it by key.
-        oracle.DerivedKey("default_tab_2_close", "default_tab_2", "button", "Close tab")
+            (1..3).map { oracle.DerivedKey("${p}editor_tab_$it", "${p}editor_strip", "tab", "File $it") } +
+            // Each tab's close icon, a button named "Close tab", under the tab's own derived key
+            // (#196, #253): every icon has the same role and name, so the strip's tag can't pick one
+            // out. An editor tab shows its icon only while it is selected or hovered, so those keys
+            // are lazy: they may match no node.
+            (1..6).map { oracle.DerivedKey("${p}default_tab_${it}_close", "${p}default_tab_$it", "button", "Close tab") } +
+            (1..3).map { oracle.DerivedKey("${p}editor_tab_${it}_close", "${p}editor_tab_$it", "button", "Close tab", lazy = true) }
+    }
 
     /** The selected tab of each strip, light default, light editor, dark default, dark editor. */
     private val selected = Array(4) { mutableStateOf(0) }
