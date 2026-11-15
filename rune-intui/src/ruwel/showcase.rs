@@ -15,7 +15,7 @@ use rune::{Align, Side, App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, 
 
 pub mod icons;
 
-const SECTIONS: [&str; 23] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus"];
+const SECTIONS: [&str; 24] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -76,6 +76,10 @@ struct App {
     edit_open: bool,
     edit_menu: super::menu::MenuState,
     edit_picked: Option<&'static str>,
+    /// The Split buttons page: whether Run's menu is open, its state, and what was run last.
+    run_open: bool,
+    run_menu: super::menu::MenuState,
+    ran: Option<&'static str>,
     /// The Combo boxes page: whether its list is open, and the day chosen in it.
     combo_open: bool,
     combo_choice: usize,
@@ -93,7 +97,8 @@ impl Default for App {
     fn default() -> Self {
         App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, clock_ms: 0.0,
               name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
-              files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit_open: false, edit_menu: Default::default(), edit_picked: None, combo_open: false, combo_choice: 0, fruit: ListComboState::default(),
+              files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit_open: false, edit_menu: Default::default(), edit_picked: None,
+              run_open: false, run_menu: Default::default(), ran: None, combo_open: false, combo_choice: 0, fruit: ListComboState::default(),
               search_files: showcase_search_files(), file_search: Default::default(),
               search_tree: showcase_search_tree(), tree_search: Default::default() }
     }
@@ -224,6 +229,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
         POPUPS => popups_page(s, t, body),
         COMBO_BOXES => combo_boxes_page(s, t, scale, body),
         MENUS => menus_page(s, t, body),
+        SPLIT_BUTTONS => split_buttons_page(s, cx, t, body),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
             .child(group_header(t, "Disabled group header", false, None, None).w(320.0))
@@ -275,7 +281,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -394,6 +400,12 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
         let none;
         let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
         return root.child(super::menu::popup_menu(cx, s, t, icons, edit_props(), edit_entries()));
+    }
+    // And the Split buttons page's menu.
+    if s.section == SPLIT_BUTTONS && s.run_open {
+        let none;
+        let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
+        return root.child(super::split_button::split_button_menu(cx, s, t, icons, &RUN, run_props(), run_entries()));
     }
     root
 }
@@ -681,6 +693,56 @@ fn menus_page(s: &App, t: &Theme, body: El) -> El {
         .child(row().child(super::menu::menu_opener(open, "sc_edit_open", |s: &App| s.edit_open, &edit_props(), edit_entries())))
 }
 
+/// The Split buttons page's section.
+const SPLIT_BUTTONS: usize = 23;
+
+/// The Split buttons page's default split button: Run runs, and its chevron opens a menu of ways to.
+const RUN: super::split_button::SplitButton<App> = super::split_button::SplitButton {
+    key: "sc_run", chevron_key: "sc_run_chevron", label: "Run", kind: super::split_button::SplitButtonKind::Default, enabled: true,
+    on_click: |s| s.ran = Some("Run"), on_chevron: |_| {}, open: |s| s.run_open,
+    on_open: |s| { s.run_open = true; popup::opened(s, "sc_run_menu") },
+};
+/// Its outlined twin, which saves.
+const SAVE: super::split_button::SplitButton<App> = super::split_button::SplitButton {
+    key: "sc_save", chevron_key: "sc_save_chevron", label: "Save", kind: super::split_button::SplitButtonKind::Outlined, enabled: false,
+    on_click: |_| {}, on_chevron: |_| {}, open: |_| false, on_open: |_| {},
+};
+
+/// Run's menu: below the button, at least as wide as it; a dismissal closes it.
+fn run_props() -> super::menu::MenuProps<App> {
+    super::menu::MenuProps {
+        key: "sc_run_menu", anchor: "sc_run", alignment: super::menu_position::HorizontalAlignment::START, container_key: None,
+        state: |s| &s.run_menu, state_mut: |s| &mut s.run_menu,
+        on_dismiss: std::rc::Rc::new(|s: &mut App, _, tx| { s.run_open = false; popup::closed(s, tx) }),
+    }
+}
+
+/// Run's menu entries: two ways to run, a separator, and the configurations.
+fn run_entries() -> Vec<super::menu::MenuEntry<App>> {
+    use super::menu::{MenuEntry, MenuItem};
+    vec![
+        MenuEntry::Item(MenuItem::new("sc_run_coverage", "Run with Coverage", |s: &mut App| s.ran = Some("Run with Coverage"))),
+        MenuEntry::Item(MenuItem::new("sc_run_profiler", "Run with Profiler", |s: &mut App| s.ran = Some("Run with Profiler"))),
+        MenuEntry::Separator,
+        MenuEntry::Item(MenuItem::new("sc_run_configs", "Edit Configurations…", |s: &mut App| s.ran = Some("Edit Configurations"))),
+    ]
+}
+
+/// Jewel's split buttons (`ruwel::split_button`): a default one whose chevron, or Down, opens its
+/// menu, and a disabled outlined one.
+fn split_buttons_page(s: &App, cx: &Cx<App>, t: &Theme, body: El) -> El {
+    let none;
+    let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
+    let ran = s.ran.unwrap_or("nothing yet");
+    let run = super::split_button::split_button(cx, s, t, icons, &RUN, &run_props(), run_entries());
+    let save = super::split_button::split_button(cx, s, t, icons, &SAVE, &run_props(), vec![]);
+    // The captions sit above the buttons, so the menu opens over empty space.
+    body
+        .child(caption(t, "The chevron, or Down, opens the menu".into()))
+        .child(caption(t, format!("Ran: {ran}")))
+        .child(row().gap(8.0).child(run).child(save))
+}
+
 const WEEKDAYS: [(&str, &str); 7] = [("sc_day_0", "Monday"), ("sc_day_1", "Tuesday"), ("sc_day_2", "Wednesday"), ("sc_day_3", "Thursday"),
     ("sc_day_4", "Friday"), ("sc_day_5", "Saturday"), ("sc_day_6", "Sunday")];
 
@@ -804,6 +866,8 @@ const SCENES: &[Scene] = &[
     ("list-combo-boxes-dark", |s| { s.section = COMBO_BOXES; s.mode = Mode::Dark; s.fruit = ListComboState { open: true, selected: 3, ..ListComboState::default() } }),
     ("menus", |s| { s.section = MENUS; s.edit_open = true; s.edit_menu.path = vec!["sc_edit_find"]; popup::opened(s, "sc_edit_menu") }),
     ("menus-dark", |s| { s.section = MENUS; s.mode = Mode::Dark; s.edit_open = true; s.edit_menu.path = vec!["sc_edit_find"]; popup::opened(s, "sc_edit_menu") }),
+    ("split-buttons", |s| { s.section = SPLIT_BUTTONS; s.run_open = true; popup::opened(s, "sc_run_menu") }),
+    ("split-buttons-dark", |s| { s.section = SPLIT_BUTTONS; s.mode = Mode::Dark; s.run_open = true; popup::opened(s, "sc_run_menu") }),
 ];
 
 /// Types `text` into a search, as a user would, and finds its matches among `entries`.
@@ -920,6 +984,27 @@ mod tests {
         key(&mut rt, Key::Enter);
         assert_eq!((rt.state.edit_picked, rt.state.edit_open, rt.state.edit_menu.path.len()), (Some("Find"), false, 0));
         assert_eq!(rt.state.ix.focused, Some("sc_edit_open"));
+    }
+
+    /// The Split buttons page: a click on Run runs it; its chevron opens the menu, which is at
+    /// least as wide as the button; Down and Enter pick Run with Coverage and close the menu.
+    #[test]
+    fn the_split_buttons_page_runs_and_picks_from_its_menu() {
+        use rune::{Key, KeyEvent, Mods};
+        let mut rt = crate::ruwel::fonts::runtime(App { section: SPLIT_BUTTONS, ..App::default() }, view, (720.0, 420.0), Env::new(false, 2.0));
+        let settle = |rt: &mut Runtime<App>| for _ in 0..5 { rt.frame(1.0 / 60.0); };
+        let key = |rt: &mut Runtime<App>, k: Key| { rt.key(KeyEvent { key: k.clone(), mods: Mods::default() }); rt.key_up(KeyEvent { key: k, mods: Mods::default() }); settle(rt); };
+        let click = |rt: &mut Runtime<App>, k: &str| { let (x, y) = rt.find(k).unwrap(); rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(rt); };
+        settle(&mut rt);
+        click(&mut rt, "sc_run");
+        assert_eq!(rt.state.ran, Some("Run"));
+        click(&mut rt, "sc_run_chevron");
+        assert!(rt.state.run_open);
+        let width = |rt: &Runtime<App>, k: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).unwrap().rect[2];
+        assert!(width(&rt, super::super::split_button::POPUP_KEY) >= width(&rt, "sc_run"));
+        key(&mut rt, Key::Down);
+        key(&mut rt, Key::Enter);
+        assert_eq!((rt.state.ran, rt.state.run_open, rt.state.ix.focused), (Some("Run with Coverage"), false, Some("sc_run")));
     }
 
     /// The sidebar's rows, whose hover handlers are written by hand, take no hover while the

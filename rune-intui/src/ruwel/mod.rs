@@ -16,6 +16,7 @@ pub mod link;
 pub mod popup;
 pub mod menu;
 pub mod menu_position;
+pub mod split_button;
 pub mod combo_box;
 pub use combo_box::{ComboBoxProps, combo_box, combo_box_popup};
 pub mod list_combo_box;

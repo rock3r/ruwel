@@ -1,0 +1,17 @@
+{
+  "name": "pointer",
+  "doc": "The pointer on Jewel's split buttons (#114). A click on Run's chevron runs its chevron action, opens the menu and focuses Run. A second click on the chevron is a press outside the open menu: it closes the menu and runs nothing. A click on Run clicks it. A click on Save's chevron opens Save's menu; a click on Run's chevron then only closes it. A click on an item of Save's menu clicks it and closes the menu. The disabled Run takes no click, on itself or on its chevron.",
+  "steps": [
+    {"op": "move", "key": "sb_run_chevron", "snap": "real_sb_chevron_hovered"},
+    {"op": "click", "key": "sb_run_chevron", "snap": "real_sb_chevron_opens"},
+    {"op": "click", "key": "sb_run_chevron", "snap": "real_sb_chevron_closes"},
+    {"op": "click", "key": "sb_run"},
+    {"op": "click", "key": "sb_save_chevron", "snap": "real_sb_save_open"},
+    {"op": "click", "key": "sb_run_chevron"},
+    {"op": "click", "key": "sb_save_chevron"},
+    {"op": "move", "key": "sb_save_two"},
+    {"op": "click", "key": "sb_save_two", "snap": "real_sb_save_item_clicked"},
+    {"op": "click", "key": "sb_run_off_chevron"},
+    {"op": "click", "key": "sb_run_off", "snap": "real_sb_disabled_clicked"}
+  ]
+}

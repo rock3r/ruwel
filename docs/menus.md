@@ -3,7 +3,8 @@
 `ruwel::menu` is Jewel's `PopupMenu`: a menu of items, separators and submenus that opens in a
 popup drawn inside the window, as Jewel draws its popups by default. The menu and each open submenu
 are focusable popups on Ruwel's popup layer ([popups.md](popups.md)). The menu sits below the
-control that opens it, and each submenu sits beside its item.
+control that opens it, and each submenu sits beside its item. A split button opens one from its
+chevron ([split-buttons.md](split-buttons.md)).
 
 ![The showcase's Menus page in the light theme: an Edit button with its menu open below it, holding Cut, Copy and Paste with icons and keybindings, a separator, a Find item whose submenu is open beside it, and a disabled Go to Line item](img/menus.png)
 

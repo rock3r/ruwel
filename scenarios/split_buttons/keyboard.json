@@ -1,0 +1,17 @@
+{
+  "name": "keyboard",
+  "doc": "The keys on Jewel's split button (#114). Tab focuses Run; Enter and Space click it. Down opens its menu below it, at least as wide as the button, and Run keeps its focused look. The keys then go to the menu: Down focuses the first item, Down the second, Down skips the separator to the third, and Enter clicks it and closes the menu, giving the focus back to Run. Down opens the menu again, Tab focuses its first item, and Escape closes it.",
+  "steps": [
+    {"op": "key", "name": "Tab", "snap": "real_sb_run_focused"},
+    {"op": "key", "name": "Enter"},
+    {"op": "key", "name": "Space"},
+    {"op": "key", "name": "Down", "snap": "real_sb_down_opens"},
+    {"op": "key", "name": "Down", "snap": "real_sb_first_item"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Enter", "snap": "real_sb_item_clicked"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Escape", "snap": "real_sb_escape_closes"}
+  ]
+}

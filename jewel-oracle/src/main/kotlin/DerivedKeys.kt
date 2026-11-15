@@ -114,8 +114,12 @@ fun SemanticsNodeInteractionsProvider.derivedKeyIds(keys: List<DerivedKey>, popu
     return resolveDerivedKeys(r.all, keys, open, popups.map { it.key }.toSet() - open.keys)
 }
 
-/** A node's key: its test tag, or the derived key it was given. */
-fun SemanticsNode.keyIn(derived: Map<Int, String>): String? = config.getOrNull(SemanticsProperties.TestTag) ?: derived[id]
+/**
+ * A node's key: the derived key it was given, or its test tag. A derived key wins over a tag Jewel
+ * gives to a node of every instance alike, as a split button's chevron is always tagged
+ * `Jewel.SplitButton.SecondaryAction` (#114).
+ */
+fun SemanticsNode.keyIn(derived: Map<Int, String>): String? = derived[id] ?: config.getOrNull(SemanticsProperties.TestTag)
 
 /**
  * The node keyed [key], by test tag or derived key, in any root. The key of an open popup ([popups])

@@ -78,6 +78,7 @@ import org.jetbrains.jewel.ui.theme.badgeStyle
 import org.jetbrains.jewel.ui.theme.checkboxStyle
 import org.jetbrains.jewel.ui.theme.chipStyle
 import org.jetbrains.jewel.ui.theme.defaultButtonStyle
+import org.jetbrains.jewel.ui.theme.defaultSplitButtonStyle
 import org.jetbrains.jewel.ui.theme.iconButtonStyle
 import org.jetbrains.jewel.ui.theme.defaultSlimButtonStyle
 import org.jetbrains.jewel.ui.theme.defaultBannerStyle
@@ -89,6 +90,7 @@ import org.jetbrains.jewel.ui.theme.horizontalProgressBarStyle
 import org.jetbrains.jewel.ui.theme.groupHeaderStyle
 import org.jetbrains.jewel.ui.theme.linkStyle
 import org.jetbrains.jewel.ui.theme.outlinedButtonStyle
+import org.jetbrains.jewel.ui.theme.outlinedSplitButtonStyle
 import org.jetbrains.jewel.ui.theme.outlinedSlimButtonStyle
 import org.jetbrains.jewel.ui.theme.radioButtonStyle
 import org.jetbrains.jewel.ui.theme.segmentedControlButtonStyle
@@ -160,6 +162,8 @@ private fun ReadRoots(variant: StylingVariant, onRead: (Map<String, Any?>) -> Un
             "button.outlined" to JewelTheme.outlinedButtonStyle,
             "button.slimDefault" to JewelTheme.defaultSlimButtonStyle,
             "button.slimOutlined" to JewelTheme.outlinedSlimButtonStyle,
+            "splitButton.default" to JewelTheme.defaultSplitButtonStyle,
+            "splitButton.outlined" to JewelTheme.outlinedSplitButtonStyle,
             "iconButton" to JewelTheme.iconButtonStyle,
             "checkbox" to JewelTheme.checkboxStyle,
             "chip" to JewelTheme.chipStyle,

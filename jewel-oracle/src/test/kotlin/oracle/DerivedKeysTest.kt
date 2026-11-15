@@ -54,6 +54,32 @@ class DerivedKeysTest {
         assertTrue(Regex("\"key\":\"close\",\"role\":\"button\",\"text\":null,\"description\":\"Close\"").containsMatchIn(tree), tree)
     }
 
+    /**
+     * A derived key names a node that Jewel tags itself, the same tag in every instance, as each
+     * split button's chevron is tagged `Jewel.SplitButton.SecondaryAction` (#114): the derived key
+     * wins, in the tree dump and for a step.
+     */
+    @Test
+    fun aDerivedKeyWinsOverJewelsOwnTag() = runSkikoComposeUiTest {
+        val keys = listOf(DerivedKey("first_chevron", parent = "first", role = "button", name = "Chevron"),
+            DerivedKey("second_chevron", parent = "second", role = "button", name = "Chevron"))
+        setContent {
+            IntUiTheme(isDark = false) {
+                Row {
+                    Row(Modifier.testTag("first")) { IconActionButton(AllIconsKeys.General.ChevronDown, "Chevron", onClick = {}, modifier = Modifier.testTag("Jewel.Shared")) }
+                    Row(Modifier.testTag("second")) { IconActionButton(AllIconsKeys.General.ChevronDown, "Chevron", onClick = {}, modifier = Modifier.testTag("Jewel.Shared")) }
+                }
+            }
+        }
+        waitForIdle()
+        val sb = StringBuilder()
+        onRoot().fetchSemanticsNode().toJson(sb, derivedKeyIds(keys))
+        val tree = sb.toString()
+        assertTrue("\"key\":\"first_chevron\"" in tree && "\"key\":\"second_chevron\"" in tree, tree)
+        assertTrue("Jewel.Shared" !in tree, tree)
+        assertEquals("second_chevron", nodeWithKey("second_chevron", keys).keyIn(derivedKeyIds(keys)))
+    }
+
     @Test
     fun theFocusNamesTheDerivedKey() = runSkikoComposeUiTest {
         banner(this)

@@ -26,6 +26,16 @@ tokens! {
     /// `JewelTheme.defaultSlimButtonStyle` and `JewelTheme.outlinedSlimButtonStyle`.
     pub struct ButtonStyles { default: ButtonStyle, outlined: ButtonStyle, slim_default: ButtonStyle, slim_outlined: ButtonStyle }
 
+    /// Jewel's `SplitButtonColors`: the divider between the button and its chevron, and the
+    /// chevron's stroke. An unspecified chevron colour leaves the icon as drawn.
+    pub struct SplitButtonColors { divider_color: Color, divider_disabled_color: Color, chevron_color: Option<Color> }
+    /// Jewel's `SplitButtonMetrics`: the divider's metrics, and the space above and below it.
+    pub struct SplitButtonMetrics { divider_metrics: DividerMetrics, divider_padding: f32 }
+    /// Jewel's `SplitButtonStyle`: the button's style, and the divider's and chevron's.
+    pub struct SplitButtonStyle { button: ButtonStyle, colors: SplitButtonColors, metrics: SplitButtonMetrics }
+    /// `JewelTheme.defaultSplitButtonStyle` and `JewelTheme.outlinedSplitButtonStyle`.
+    pub struct SplitButtonStyles { default: SplitButtonStyle, outlined: SplitButtonStyle }
+
     /// Jewel's `ChipColors`. Backgrounds are brushes in Jewel; every Int UI chip background is a
     /// solid colour, so Ruwel keeps colours (a gradient in the dump would not match).
     pub struct ChipColors {
@@ -303,6 +313,35 @@ impl ButtonStyles {
             slim_outlined: ButtonStyle { colors: ButtonColors::outlined_dark(p), metrics: ButtonMetrics::slim_outlined(),
                 focus_outline_alignment: StrokeAlignment::Center },
         }
+    }
+}
+
+impl SplitButtonStyles {
+    /// `IntUiDefaultSplitButtonStyleFactory` and `IntUiOutlinedSplitButtonStyleFactory`, light: the
+    /// button styles are the regular buttons'.
+    pub fn light(p: &Palette, buttons: &ButtonStyles) -> SplitButtonStyles {
+        SplitButtonStyles {
+            default: SplitButtonStyle { button: buttons.default.clone(), metrics: SplitButtonMetrics::defaults(),
+                colors: SplitButtonColors { divider_color: p.blue(8), divider_disabled_color: p.gray(11), chevron_color: Some(p.gray(14)) } },
+            outlined: SplitButtonStyle { button: buttons.outlined.clone(), metrics: SplitButtonMetrics::defaults(),
+                colors: SplitButtonColors { divider_color: p.gray(9), divider_disabled_color: p.gray(11), chevron_color: None } },
+        }
+    }
+    /// The same factories, dark.
+    pub fn dark(p: &Palette, buttons: &ButtonStyles) -> SplitButtonStyles {
+        SplitButtonStyles {
+            default: SplitButtonStyle { button: buttons.default.clone(), metrics: SplitButtonMetrics::defaults(),
+                colors: SplitButtonColors { divider_color: p.blue(9), divider_disabled_color: p.gray(4), chevron_color: Some(p.gray(14)) } },
+            outlined: SplitButtonStyle { button: buttons.outlined.clone(), metrics: SplitButtonMetrics::defaults(),
+                colors: SplitButtonColors { divider_color: p.gray(5), divider_disabled_color: p.gray(4), chevron_color: Some(p.gray(10)) } },
+        }
+    }
+}
+
+impl SplitButtonMetrics {
+    /// `SplitButtonMetrics.defaults()`: a divider 1 pt thick, 4 pt from the button's top and bottom.
+    pub fn defaults() -> SplitButtonMetrics {
+        SplitButtonMetrics { divider_metrics: DividerMetrics { thickness: 1.0, start_indent: 0.0 }, divider_padding: 4.0 }
     }
 }
 

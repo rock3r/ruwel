@@ -84,6 +84,8 @@ pub struct Theme {
     pub console_text_style: TextStyle,
     pub typography: Typography,
     pub button: ButtonStyles,
+    /// `JewelTheme.defaultSplitButtonStyle` and `JewelTheme.outlinedSplitButtonStyle`.
+    pub split_button: SplitButtonStyles,
     /// `JewelTheme.iconButtonStyle`: the standalone `IconButton`'s style. The title bar and the
     /// text field keep icon button styles of their own.
     pub icon_button: IconButtonStyle,
@@ -152,6 +154,7 @@ impl Tokens for Theme {
         self.console_text_style.visit(&k("console_text_style"), out);
         self.typography.visit(&k("typography"), out);
         self.button.visit(&k("button"), out);
+        self.split_button.visit(&k("splitButton"), out);
         self.icon_button.visit(&k("icon_button"), out);
         self.checkbox.visit(&k("checkbox"), out);
         self.chip.visit(&k("chip"), out);
@@ -188,6 +191,8 @@ impl Theme {
     pub fn light() -> Theme {
         let p = &palette::LIGHT;
         let global_colors = GlobalColors::light(p);
+        // The split buttons' button styles are these, so the two can't drift apart.
+        let button = ButtonStyles::light(p);
         Theme {
             generation: Theme::LIGHT_GENERATION,
             name: "IntUI Light", is_dark: false, palette: p,
@@ -197,7 +202,8 @@ impl Theme {
             disabled_appearance_values: DisabledAppearanceValues::light(),
             default_text_style: DEFAULT_TEXT_STYLE, editor_text_style: EDITOR_TEXT_STYLE, console_text_style: EDITOR_TEXT_STYLE,
             typography: Typography::defaults(),
-            button: ButtonStyles::light(p),
+            split_button: SplitButtonStyles::light(p, &button),
+            button,
             icon_button: IconButtonStyle::light(p),
             checkbox: CheckboxStyle::light(p),
             chip: ChipStyle::light(p),
@@ -241,6 +247,8 @@ impl Theme {
     pub fn dark() -> Theme {
         let p = &palette::DARK;
         let global_colors = GlobalColors::dark(p);
+        // The split buttons' button styles are these, so the two can't drift apart.
+        let button = ButtonStyles::dark(p);
         Theme {
             generation: Theme::DARK_GENERATION,
             name: "IntUI Dark", is_dark: true, palette: p,
@@ -250,7 +258,8 @@ impl Theme {
             disabled_appearance_values: DisabledAppearanceValues::dark(),
             default_text_style: DEFAULT_TEXT_STYLE, editor_text_style: EDITOR_TEXT_STYLE, console_text_style: EDITOR_TEXT_STYLE,
             typography: Typography::defaults(),
-            button: ButtonStyles::dark(p),
+            split_button: SplitButtonStyles::dark(p, &button),
+            button,
             icon_button: IconButtonStyle::dark(p),
             checkbox: CheckboxStyle::dark(p),
             chip: ChipStyle::dark(p),

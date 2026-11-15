@@ -1,0 +1,10 @@
+{
+  "name": "dark",
+  "doc": "The dark split buttons (#114). A click on Export's chevron opens its menu; Down focuses its first item; Escape closes it. The pointer then hovers Debug.",
+  "steps": [
+    {"op": "click", "key": "dark_sb_save_chevron", "snap": "real_sb_dark_open"},
+    {"op": "key", "name": "Down", "snap": "real_sb_dark_first_item"},
+    {"op": "key", "name": "Escape", "snap": "real_sb_dark_closed"},
+    {"op": "move", "key": "dark_sb_run", "snap": "real_sb_dark_hovered"}
+  ]
+}
