@@ -20,12 +20,12 @@ as the focused layer, and Ruwel copies each of its rules:
 - **The opener keeps its focus.** The control that opened the popup stays focused and keeps its
   focus outline. The popup has a focus of its own, so a press on a button in the popup focuses that
   button too, and both show focus.
-- **Every key goes to the popup.** While the popup is open, no key reaches the content behind it,
-  and Tab doesn't either. When nothing in the popup takes Escape, Escape closes the popup.
-- **A press outside closes the popup.** The popup closes when the button goes down, whichever mouse
-  button it is, and the content behind never sees that press. A press inside the popup's bounds,
-  even on its padding, doesn't close it. A press on the opener is outside the
-  popup too, so it closes the popup and the opener doesn't see it.
+- **While the popup is open, it receives every key.** The content behind it receives no key, and
+  that includes Tab. When nothing in the popup handles Escape, Escape closes the popup.
+- **The popup closes when any mouse button goes down outside it.** The content behind the popup
+  doesn't receive that press. A press inside the popup's bounds leaves the popup open, and its
+  padding is inside its bounds. The opener is outside the popup, so a press on the opener closes
+  the popup, and the opener doesn't receive the press either.
 - **The content behind isn't interactive.** It loses its hover when the popup opens and gets none
   while the popup is open, and the mouse wheel over it scrolls nothing. When the popup closes, the
   control under the pointer is hovered again.
