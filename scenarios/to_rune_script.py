@@ -8,7 +8,11 @@ held-key steps are checked before converting, with the same rules as the oracle'
 
 Clicks (#212): a `click` or `double_click` starts CLICK_GAP s after the previous click's last tap at
 the earliest, more than Jewel's 500 ms double-click delay, so two click steps never make a double
-click. A `double_click` taps twice, DOUBLE_CLICK_GAP s apart (the oracle's ClickSpacing.kt)."""
+click. A `double_click` taps twice, DOUBLE_CLICK_GAP s apart (the oracle's ClickSpacing.kt).
+
+Clock steps (#168, #282, jewel-oracle Clock.kt): a scenario with a clock step is a clocked or timed
+fixture's, and its times are the sum of its steps: a clock step's own ms, and two 16 ms frames for
+any other step, which takes only the steps in TIMED_OPS. See timed_events."""
 import json, math, sys
 
 # One wheel notch scrolls 10 pt, as Compose scrolls a notch on macOS (jewel-oracle Wheel.kt). Rune's
@@ -17,6 +21,13 @@ WHEEL_NOTCH_PT = 10
 
 CLICK_GAP = 0.6
 DOUBLE_CLICK_GAP = 0.1
+
+# A timed fixture's steps besides clock steps (the oracle's TIMED_OPS): each takes two 16 ms frames,
+# with its input one frame in (TIMED_INPUT_MS and TIMED_STEP_MS in the oracle's Clock.kt).
+TIMED_OPS = ("move", "down", "up", "click", "window")
+FRAME_MS = 16
+TIMED_INPUT_MS = FRAME_MS
+TIMED_STEP_MS = 2 * FRAME_MS
 
 def wheel_deltas(st):
     """The Rune deltas (dx, dy) of a wheel step, with the oracle's rules: one axis, not zero."""
@@ -94,29 +105,54 @@ def step_mods(st):
     return [RUNE_MOD[n] for n in names]
 
 
-def clock_snaps(steps):
-    """The script of a clocked fixture's scenario (#168, jewel-oracle Clock.kt): one mark per snap,
-    at the sum of the clock steps' ms so far. Rune runs a clocked fixture at 62.5 frames a second,
-    one frame every 16 ms as Compose's test clock, so the mark lands on the frame at that time. A
-    clock step's ms must be whole frames, 0 or more, and the scenario takes no other step."""
-    ev, ms = [], 0
+def timed_events(steps):
+    """The script of a clocked or timed fixture's scenario (#168, #282, jewel-oracle Clock.kt), on
+    the clock the oracle keeps paused. Each step starts at the sum of the steps before it: a clock
+    step's own ms, which must be whole 16 ms frames, 0 or more, and two frames for any other step,
+    whose input goes in one frame after its start, where Compose's mouse input delivers it; the
+    second frame shows it. A snap's mark sits at the step's end. Rune runs such a fixture
+    at 62.5 frames a second, one frame every 16 ms as Compose's test clock, so each time lands on a
+    frame. A clocked fixture's scenario has only clock steps (the oracle and rune-intui check
+    that). The other steps are those in TIMED_OPS, whose input takes no time of its own: a click is
+    a primary one with no modifiers, CLICK_GAP s or more after the last one."""
+    ev, ms, last_click = [], 0, None
     for i, st in enumerate(steps):
-        at = f"step {i + 1} ({st.get('op')})"
-        if st.get("op") != "clock":
-            raise ValueError(f"{at}: a clocked fixture's scenario takes only clock steps; any other step moves the clock 500 ms")
-        n = st.get("ms")
-        if not isinstance(n, int) or isinstance(n, bool):
-            raise ValueError(f'{at}: a clock step needs a whole number of ms in "ms"')
-        if n < 0: raise ValueError(f'{at}: a clock step can\'t move the clock back: "ms" is {n}')
-        if n % 16: raise ValueError(f'{at}: a clock step moves the clock whole frames of 16 ms: "ms" is {n}')
-        ms += n
+        op = st.get("op")
+        at = f"step {i + 1} ({op})"
+        t = round((ms + TIMED_INPUT_MS) / 1000, 3)
+        where = {"key": st["key"]} if "key" in st else ({"x": st["at"][0], "y": st["at"][1]} if "at" in st else {})
+        if op == "clock":
+            n = st.get("ms")
+            if not isinstance(n, int) or isinstance(n, bool):
+                raise ValueError(f'{at}: a clock step needs a whole number of ms in "ms"')
+            if n < 0: raise ValueError(f'{at}: a clock step can\'t move the clock back: "ms" is {n}')
+            if n % FRAME_MS: raise ValueError(f'{at}: a clock step moves the clock whole frames of {FRAME_MS} ms: "ms" is {n}')
+            ms += n
+        elif op in TIMED_OPS:
+            if op == "click":
+                if click_button(st) or step_mods(st):
+                    raise ValueError(f"{at}: a timed fixture's click is a primary one and holds no modifiers")
+                if last_click is not None and ms - last_click < CLICK_GAP * 1000:
+                    raise ValueError(f"{at}: a click {ms - last_click} ms after the last one; put a clock step between them, so they are {round(CLICK_GAP * 1000)} ms apart")
+                last_click = ms
+                # Released at once, as Compose's test click is: Rune's tap holds the button 80 ms by
+                # default, which would still hold it at the next step.
+                ev.append({"t": t, "type": "tap", **where, "hold": 0})
+            elif op == "move": ev.append({"t": t, "type": "move", **where})
+            # The pointer moves there and the button goes down or up in the same frame, as Compose's
+            # test input sends them at once.
+            elif op in ("down", "up"): ev += [{"t": t, "type": "move", **where}, {"t": t, "type": op, **where}]
+            elif op == "window": ev.append({"t": t, "focus": {"active": True, "inactive": False}[st["state"]]})
+            ms += TIMED_STEP_MS
+        else:
+            raise ValueError(f"{at}: a timed fixture's scenario takes clock steps and {', '.join(TIMED_OPS)} steps only; this one takes time of its own")
         if "snap" in st: ev.append({"t": round(ms / 1000, 3), "type": "mark", "name": st["snap"]})
     return ev
 
 def convert(sc):
     steps = sc["steps"]
     if any(st.get("op") == "clock" for st in steps):
-        return {"events": clock_snaps(steps)}
+        return {"events": timed_events(steps)}
     check_held_keys(steps)
     ev = []
     # Each step starts 0.4 s after the previous one, or 0.1 s after the previous step's last event

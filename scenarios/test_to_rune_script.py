@@ -188,7 +188,46 @@ class Clock(unittest.TestCase):
                                                  {"t": 0.528, "type": "mark", "name": "c"}])
 
     def test_a_clocked_scenario_takes_only_whole_frames_of_clock_steps(self):
-        for steps in ([{"op": "clock", "ms": 0}, {"op": "move", "key": "a"}], [{"op": "clock", "ms": 20}],
+        for steps in ([{"op": "clock", "ms": 20}],
                       [{"op": "clock", "ms": -16}], [{"op": "clock"}], [{"op": "clock", "ms": 16.0}]):
             with self.assertRaises(ValueError, msg=steps):
                 convert({"steps": steps})
+
+class Timed(unittest.TestCase):
+    """Timed fixtures (#282): clock steps mixed with other steps. Each step starts at the sum of the
+    steps before it, a clock step's ms or two 16 ms frames; a non-clock step's input goes in one
+    frame after its start, and a snap's mark sits at the step's end."""
+
+    def test_steps_and_snaps_sit_at_the_cumulative_times(self):
+        sc = {"steps": [{"op": "move", "key": "b", "snap": "rest"}, {"op": "clock", "ms": 400, "snap": "early"},
+                        {"op": "clock", "ms": 112, "snap": "shown"}, {"op": "move", "at": [2, 2]},
+                        {"op": "down", "key": "b"}, {"op": "up", "key": "b", "snap": "up"}, {"op": "clock", "ms": 16},
+                        {"op": "window", "state": "inactive", "snap": "away"}]}
+        self.assertEqual(convert(sc)["events"], [
+            {"t": 0.016, "type": "move", "key": "b"}, {"t": 0.032, "type": "mark", "name": "rest"},
+            {"t": 0.432, "type": "mark", "name": "early"}, {"t": 0.544, "type": "mark", "name": "shown"},
+            {"t": 0.56, "type": "move", "x": 2, "y": 2},
+            {"t": 0.592, "type": "move", "key": "b"}, {"t": 0.592, "type": "down", "key": "b"},
+            {"t": 0.624, "type": "move", "key": "b"}, {"t": 0.624, "type": "up", "key": "b"}, {"t": 0.64, "type": "mark", "name": "up"},
+            {"t": 0.672, "focus": False}, {"t": 0.688, "type": "mark", "name": "away"}])
+
+    def test_a_clock_step_first_and_last_moves_only_the_clock(self):
+        sc = {"steps": [{"op": "clock", "ms": 32}, {"op": "click", "key": "b"}, {"op": "clock", "ms": 0, "snap": "a"}]}
+        self.assertEqual(convert(sc)["events"], [{"t": 0.048, "type": "tap", "key": "b", "hold": 0}, {"t": 0.064, "type": "mark", "name": "a"}])
+
+    def test_clicks_are_600_ms_apart_on_the_timed_clock(self):
+        ok = [{"op": "click", "key": "b"}, {"op": "clock", "ms": 592}, {"op": "click", "key": "b"}]
+        self.assertEqual([e["t"] for e in convert({"steps": ok})["events"]], [0.016, 0.64])
+        with self.assertRaises(ValueError):
+            convert({"steps": [{"op": "click", "key": "b"}, {"op": "clock", "ms": 560}, {"op": "click", "key": "b"}]})
+
+    def test_steps_that_take_time_of_their_own_are_refused(self):
+        for st in ({"op": "key", "name": "Tab"}, {"op": "double_click", "key": "b"}, {"op": "wheel", "key": "b", "dy": 1},
+                   {"op": "key_down", "name": "Tab"}, {"op": "click", "key": "b", "mods": ["shift"]},
+                   {"op": "click", "key": "b", "button": "middle"}):
+            with self.assertRaises(ValueError, msg=st):
+                convert({"steps": [{"op": "clock", "ms": 0}, st]})
+
+    def test_a_scenario_without_clock_steps_keeps_its_0_4_s_steps(self):
+        self.assertEqual([e["t"] for e in convert({"steps": [{"op": "move", "key": "b"}, {"op": "move", "key": "c"}]})["events"]], [0.4, 0.8])
+

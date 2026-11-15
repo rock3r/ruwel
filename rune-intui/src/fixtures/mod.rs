@@ -23,6 +23,10 @@ pub trait Spec: HasIx + Default + Sized {
     /// [`CLOCKED_FPS`], one frame every 16 ms as Compose's test clock, and [`Spec::tick`] gets the
     /// frame clock. Its scenarios take only clock steps (scenarios/to_rune_script.py).
     const CLOCKED: bool = false;
+    /// A fixture whose behaviour waits on the clock, as a tooltip's show delay does (#282): it runs
+    /// as a clocked fixture does, and its scenarios mix clock steps with pointer and window steps,
+    /// each two 16 ms frames (jewel-oracle Clock.kt, scenarios/to_rune_script.py).
+    const TIMED: bool = false;
     /// A clocked fixture's frame clock, in ms since the first frame.
     fn tick(&mut self, _clock_ms: f64) {}
     /// Fixture-specific fields of a scenario observation (the runner adds focus, press and hover).
@@ -44,7 +48,7 @@ pub struct Fixture {
 /// The app a fixture runs as through Rune's tooling (`--snap`, `--tree`, `--script`): its scenes,
 /// and Jewel's Inter faces, so the parity run draws text as Jewel does (#172).
 pub fn spec<S: Spec>() -> rune::AppSpec<S> {
-    let poll: Option<fn(&mut S, f64, &mut rune::Tx) -> bool> = S::CLOCKED.then_some(tick::<S>);
+    let poll: Option<fn(&mut S, f64, &mut rune::Tx) -> bool> = paused_clock::<S>().then_some(tick::<S>);
     rune::AppSpec::<S> { scenes: S::SCENES, fonts: ruwel::fonts::JEWEL_INTER, poll, ..rune::AppSpec::new("Int UI on Rune", S::SIZE, S::default, S::view) }
 }
 
@@ -62,9 +66,12 @@ fn tick<S: Spec>(s: &mut S, clock: f64, tx: &mut rune::Tx) -> bool {
     true
 }
 
-/// The tooling arguments of a run of `S`: a clocked fixture's runs draw at [`CLOCKED_FPS`].
+/// Whether `S` runs on the frame clock of a clocked fixture: a clocked or a timed fixture.
+pub fn paused_clock<S: Spec>() -> bool { S::CLOCKED || S::TIMED }
+
+/// The tooling arguments of a run of `S`: a clocked or timed fixture's runs draw at [`CLOCKED_FPS`].
 fn run_args<S: Spec>(args: Vec<String>) -> Vec<String> {
-    if !S::CLOCKED { return args; }
+    if !paused_clock::<S>() { return args; }
     ["--fps".to_string(), CLOCKED_FPS.to_string()].into_iter().chain(args).collect()
 }
 

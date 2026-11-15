@@ -620,9 +620,14 @@ fun main(args: Array<String>) {
             val state = rememberWindowState(position = pos, size = DpSize(w.dp, h.dp))
             // FocusMode.NONE: the activation the scenario intends, as Compose sees it.
             var simulatedActive by remember { mutableStateOf(true) }
-            // A clocked fixture (#247, ClockedScene.kt): the window draws the paused test's scene,
-            // and each clock step moves the test's clock on. [shown] counts the frames it shows.
-            val clocked = remember { if (run.fixture.clocked) ClockedScene(run.fixture) else null }
+            // A clocked fixture (#247, ClockedScene.kt), or a timed fixture's scenario (#282): the
+            // window draws the paused test's scene, and the test plays each step. A timed fixture's
+            // scenes take no clock step, so they show in the window as any other fixture's.
+            // [shown] counts the frames the window shows.
+            val clocked = remember {
+                val timedRun = run.fixture.timed && run.scenario["steps"]!!.jsonArray.any { it.jsonObject["op"]?.jsonPrimitive?.content == "clock" }
+                if (run.fixture.clocked || timedRun) ClockedScene(run.fixture) else null
+            }
             var shown by remember { mutableStateOf(0) }
             Window(onCloseRequest = ::exitApplication, state = state, undecorated = true, alwaysOnTop = true, resizable = false,
                 focusable = mode.focusableWindows, title = "jewel-oracle") {
@@ -653,7 +658,7 @@ fun main(args: Array<String>) {
                     }
                     oracle.checkHeldKeys(steps)
                     if (clocked != null) {
-                        oracle.checkClockSteps(run.fixture.name, true, steps)
+                        oracle.checkClockSteps(run.fixture.name, run.fixture.clocked, steps, run.fixture.timed)
                         // The test draws at the headless oracle's density; the window must show its
                         // pixels one to one.
                         val windowScale = window.graphicsConfiguration.defaultTransform.scaleX
@@ -676,7 +681,12 @@ fun main(args: Array<String>) {
                         val (px, py) = step["key"]?.jsonPrimitive?.content?.let { run.controlsAfter(i - 1).getValue(it).centre }
                             ?: step["at"]?.jsonArray?.let { it[0].jsonPrimitive.int to it[1].jsonPrimitive.int } ?: (input.x to input.y)
                         val scrollsBefore = (run.fixture as? oracle.ScrollProbe)?.scrollPositions().orEmpty()
-                        when (step["op"]!!.jsonPrimitive.content) {
+                        // The paused scene plays every step itself, as the headless run does, with the
+                        // window's activation simulated there: the window only draws it, and stays active.
+                        if (clocked != null) {
+                            runClocked(run.fixture.name, "step ${i + 1}") { clocked.perform(step) }
+                            shown++
+                        } else when (step["op"]!!.jsonPrimitive.content) {
                             "move" -> input.move(px, py)
                             "wheel" -> input.wheel(px, py, oracle.wheelNotches(step))
                             "down" -> input.down(px, py)
@@ -704,10 +714,6 @@ fun main(args: Array<String>) {
                             "key_down" -> awtKey(step).let { (code, ch) -> input.keyDown(code, ch) }
                             "key_repeat" -> awtKey(step).let { (code, ch) -> repeat(step["count"]!!.jsonPrimitive.int) { input.keyDown(code, ch) } }
                             "key_up" -> awtKey(step).let { (code, ch) -> input.keyUp(code, ch) }
-                            "clock" -> {
-                                runClocked(run.fixture.name, "step ${i + 1}") { clocked!!.advance(step) }
-                                shown++
-                            }
                             "window" -> {
                                 val what = step["snap"]?.jsonPrimitive?.content ?: "step ${i + 1}"
                                 wantActive = oracle.windowActive(step)
@@ -751,7 +757,8 @@ fun main(args: Array<String>) {
                                     kotlin.system.exitProcess(2)
                                 }
                                 // The golden must show the state the step intends, as Jewel really holds it.
-                                run.fixture.states?.snapshot()?.takeIf { it.isNotEmpty() }?.let { actual ->
+                                // A paused scene gets no window input, so the expected state can't come from it.
+                                if (clocked == null) run.fixture.states?.snapshot()?.takeIf { it.isNotEmpty() }?.let { actual ->
                                     val (focusKnown, focus) = run.focus.getOrElse(i) { false to null }
                                     val expected = expectedState(step["op"]!!.jsonPrimitive.content, input.pointer, input.held || input.keyHeld,
                                         run.controlsAfter(i), actual.keys, focusKnown, focus, run.coversAfter(i), run.windowFocusAfter(i))

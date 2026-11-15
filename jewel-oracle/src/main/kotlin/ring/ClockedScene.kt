@@ -1,7 +1,9 @@
-// On-screen goldens for clocked fixtures (#247). A clocked fixture's animations must be drawn at fixed
-// times (#168, Clock.kt), and a Compose window's clock can't be paused. So the on-screen oracle runs
-// the fixture as the headless oracle does, in a Compose test with its clock paused, on a thread of its
-// own, and draws that test's scene on the window's GPU (Metal) canvas at each snap. The window's own
+// On-screen goldens for clocked fixtures (#247) and timed ones (#282). A clocked fixture's animations
+// must be drawn at fixed times (#168, Clock.kt), a timed fixture's steps happen at fixed times, and a
+// Compose window's clock can't be paused. So the on-screen oracle runs the fixture as the headless
+// oracle does, in a Compose test with its clock paused, on a thread of its own, plays the steps there
+// with the headless oracle's ScenarioPlayer, and draws that test's scene on the window's GPU (Metal)
+// canvas at each snap. The window's own
 // clock keeps running; only the drawing comes from the test. The goldens are the test's compositing
 // drawn by the window's Skia GPU backend, not a Compose window of their own, and they are recorded as
 // "on_screen_scene" (docs/ADDING_A_COMPONENT.md, "Clocked fixtures").
@@ -16,10 +18,11 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import oracle.SCALE
-import oracle.clockMs
+import oracle.ScenarioPlayer
 import oracle.runComposeTest
-import oracle.startClock
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 
 /** How long the window waits for the test thread at each hand-off before the run fails. */
 const val CLOCKED_HANDOFF_SECONDS = 30L
@@ -40,14 +43,15 @@ internal fun sceneOf(test: SkikoComposeUiTest): ComposeScene {
 }
 
 /**
- * A clocked [fixture] in a paused Compose test on a thread of its own, at the headless oracle's
- * density ([SCALE]). [start] composes it and draws the first frame, as the headless run does
- * (startClock); [advance] moves its clock on by a clock step. Between calls the test thread waits,
+ * A clocked or timed [fixture] in a paused Compose test on a thread of its own, at the headless
+ * oracle's density ([SCALE]). [start] composes it and draws the first frame, as the headless run
+ * does (startClock); [perform] plays a step as the headless run does (ScenarioPlayer), and
+ * [advanceMs] plays a clock step. Between calls the test thread waits,
  * so the window can draw [scene] safely. Every hand-off waits at most [timeoutSeconds]; when the
  * test thread fails or doesn't answer, the call throws with the reason.
  */
 class ClockedScene(private val fixture: Fixture, private val timeoutSeconds: Long = CLOCKED_HANDOFF_SECONDS) : AutoCloseable {
-    private sealed interface Command { data class Advance(val ms: Long) : Command; data object Close : Command }
+    private sealed interface Command { data class Step(val step: JsonObject) : Command; data object Close : Command }
     private val commands = LinkedBlockingQueue<Command>()
     private val answers = LinkedBlockingQueue<Result<ComposeScene>>()
     private var thread: Thread? = null
@@ -60,23 +64,22 @@ class ClockedScene(private val fixture: Fixture, private val timeoutSeconds: Lon
     val density: Float get() = SCALE
 
     fun start() {
-        check(fixture.clocked) { "${fixture.name} is not clocked" }
+        check(fixture.pausedClock) { "${fixture.name} is neither clocked nor timed" }
         check(thread == null) { "${fixture.name}: the clocked scene has started already" }
         thread = Thread({
             try {
                 runComposeTest(fixture) {
-                    mainClock.autoAdvance = false
-                    setContent { oracle.NoCaretBlink { fixture.Content() } }
-                    waitForIdle()
-                    startClock()
+                    fixture.reset()
+                    val player = ScenarioPlayer(this, fixture)
+                    player.setContent()
+                    player.startClock()
                     waitForIdle()
                     val s = sceneOf(this)
                     answers.put(Result.success(s))
                     while (true) {
                         when (val c = commands.poll(timeoutSeconds, TimeUnit.SECONDS)) {
-                            is Command.Advance -> {
-                                mainClock.advanceTimeBy(c.ms, ignoreFrameDuration = true)
-                                waitForIdle()
+                            is Command.Step -> {
+                                player.perform(c.step)
                                 answers.put(Result.success(s))
                             }
                             Command.Close, null -> break
@@ -106,15 +109,19 @@ class ClockedScene(private val fixture: Fixture, private val timeoutSeconds: Lon
         return true
     }
 
-    /** Moves the clock on by the clock step [step] (Clock.kt) and returns once the scene shows it. */
-    fun advance(step: JsonObject) = advanceMs(clockMs(step))
-
-    fun advanceMs(ms: Long) {
+    /**
+     * Plays [step] (ScenarioPlayer) and returns once the scene shows it. The steps were checked
+     * against the fixture before (Clock.kt checkClockSteps).
+     */
+    fun perform(step: JsonObject) {
         check(thread != null) { "${fixture.name}: start the clocked scene first" }
         busy.set(true)
-        commands.put(Command.Advance(ms))
-        answer("a clock step of $ms ms")
+        commands.put(Command.Step(step))
+        answer("a ${step["op"]} step")
     }
+
+    /** Plays a clock step of [ms] ms. */
+    fun advanceMs(ms: Long) = perform(Json.parseToJsonElement("""{"op": "clock", "ms": $ms}""").jsonObject)
 
     /** The test thread's answer to the command under way. The scene stays busy unless it answers. */
     private fun answer(what: String): ComposeScene {

@@ -249,116 +249,20 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File, popups: MutableLi
     val obs = mutableListOf<JsonElement>()
     runComposeTest(fixture) {
         fixture.reset()
-        checkClockSteps(fixture.name, fixture.clocked, steps)
-        if (fixture.clocked) mainClock.autoAdvance = false
-        var windowFocused by mutableStateOf(true)
-        // Keys go to the scene as a desktop window sends them, so Escape closes a popup (#233).
-        val keys = SceneKeys(this)
-        setContent { keys.Window { WindowFocus(windowFocused) { NoCaretBlink { fixture.Content() } } } }
-        waitForIdle()
+        val player = ScenarioPlayer(this, fixture)
+        player.check(steps)
+        player.setContent()
         requireContentFillsWindow(fixture.name, fixture.width, fixture.height, fixture.popups, fixture.derivedKeys)
-        if (fixture.clocked) startClock()
-        // Pointer steps send their input through the main root, which enters the scene's input
-        // handler as scene.sendPointerEvent does: the popup layers get it too (SceneKeys.kt).
+        player.startClock()
         fun root() = mainRoot(fixture.popups)
-        fun point(step: JsonObject): Offset {
-            step["key"]?.jsonPrimitive?.content?.let { k ->
-                return nodeWithKey(k, fixture.derivedKeys, fixture.popups).pointerCentre()
-            }
-            val a = step["at"]!!.jsonArray
-            return Offset(a[0].jsonPrimitive.float * SCALE, a[1].jsonPrimitive.float * SCALE)
-        }
-        checkHeldKeys(steps)
-        val held = HeldKeys()
-        val spacing = ClickSpacing()
-        fun scenarioKey(step: JsonObject) = composeKey(step["name"]!!.jsonPrimitive.content)
         for (el in steps) {
             val step = el.jsonObject
-            val op = step["op"]!!.jsonPrimitive.content
-            val scrollsBefore = (fixture as? ScrollProbe)?.scrollPositions().orEmpty()
-            // A click waits until CLICK_GAP_MS after the last one, so two click steps never make a
-            // double click. Moving the clock on would repeat a held key, so a held key refuses it.
-            if (clicks(op)) spacing.wait(mainClock.currentTime).takeIf { it > 0 }?.let { w ->
-                require(held.pause(w) == w) { "${fixture.name}, step ${obs.size + 1}: a click within ${CLICK_GAP_MS} ms of the last one while a key is held would read as a double click; use a double_click step" }
-                mainClock.advanceTimeBy(w)
-            }
-            when (op) {
-                "move" -> { val p = point(step); root().performMouseInput { moveTo(p) } }
-                "down" -> { val p = point(step); root().performMouseInput { moveTo(p); press() } }
-                "up" -> { val p = point(step); root().performMouseInput { moveTo(p); release() } }
-                "click" -> {
-                    val p = point(step)
-                    val button = when (oracle.clickButton(step)) {
-                        oracle.ClickButton.Primary -> androidx.compose.ui.test.MouseButton.Primary
-                        oracle.ClickButton.Middle -> androidx.compose.ui.test.MouseButton.Tertiary
-                    }
-                    // The step's modifier keys go down before the click and up after it, also when it fails.
-                    val held = modifierKeys(oracle.stepMods(step))
-                    if (held.isNotEmpty()) keys.send { held.forEach { keyDown(it) } }
-                    try {
-                        root().performMouseInput { moveTo(p); press(button); release(button) }
-                    } finally {
-                        if (held.isNotEmpty()) keys.send { held.reversed().forEach { keyUp(it) } }
-                    }
-                }
-                // Two primary clicks DOUBLE_CLICK_GAP_MS apart, at one point.
-                "double_click" -> {
-                    val p = point(step)
-                    root().performMouseInput { moveTo(p); click(p); advanceEventTime(DOUBLE_CLICK_GAP_MS); click(p) }
-                }
-                "key" -> {
-                    val key = scenarioKey(step)
-                    val held = modifierKeys(oracle.stepMods(step))
-                    keys.send {
-                        held.forEach { keyDown(it) }
-                        try { tap(key) } finally { held.reversed().forEach { keyUp(it) } }
-                    }
-                }
-                "key_down" -> {
-                    val key = scenarioKey(step)
-                    keys.send { keyDown(key) }
-                    held.down(step["name"]!!.jsonPrimitive.content, mainClock.currentTime)
-                }
-                // Each repeat is another key down, at the time a keyboard would send it.
-                "key_repeat" -> {
-                    val name = step["name"]!!.jsonPrimitive.content
-                    val key = scenarioKey(step)
-                    val times = held.repeats(name, step["count"]!!.jsonPrimitive.int)
-                    keys.send { times.forEach { repeat(key, it) } }
-                }
-                "key_up" -> {
-                    val key = scenarioKey(step)
-                    keys.send { keyUp(key) }
-                    held.up(step["name"]!!.jsonPrimitive.content)
-                }
-                "window" -> windowFocused = windowActive(step)
-                // Compose's smooth scroll runs to its end in the wait below.
-                "wheel" -> {
-                    val p = point(step)
-                    val n = wheelNotches(step)
-                    root().performMouseInput {
-                        moveTo(p)
-                        if (n.dy != 0) scroll(n.dy.toFloat(), ScrollWheel.Vertical)
-                        if (n.dx != 0) scroll(n.dx.toFloat(), ScrollWheel.Horizontal)
-                    }
-                }
-                // Exactly the step's ms, which is whole frames (Clock.kt).
-                "clock" -> mainClock.advanceTimeBy(clockMs(step), ignoreFrameDuration = true)
-                else -> error("unknown op $op")
-            }
-            if (clicks(op)) spacing.clicked(mainClock.currentTime)
-            // A clock step moves the clock only by its own ms.
-            if (op != "clock") mainClock.advanceTimeBy(held.pause(500))
-            waitForIdle()
-            if (op == "wheel") {
-                wheelCalibration(scrollsBefore, (fixture as? ScrollProbe)?.scrollPositions().orEmpty(), wheelNotches(step))
-                    ?.let { error("${fixture.name}, step ${obs.size + 1}: $it") }
-            }
+            player.perform(step)
             val focused = focusedKey(fixture.derivedKeys, fixture::focusFlagOnly, fixture.popups)
             if (fixture.popups.isNotEmpty()) popups.add(popupsJson(fixture))
             obs += buildJsonObject {
                 fixture.observe(this); put("focused", focused)
-                put("window_active", windowFocused)
+                put("window_active", player.windowFocused)
                 // The tracked control that Jewel shows hovered, for fixtures that track their controls.
                 fixture.states?.snapshot()?.takeIf { it.isNotEmpty() }?.let { states ->
                     put("hovered", states.toSortedMap().entries.firstOrNull { it.value.hovered }?.key)
@@ -372,12 +276,4 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File, popups: MutableLi
         }
     }
     return obs
-}
-
-/** The keys that hold [m] down in Compose's test input: the left Shift, Control, Meta (⌘) and Alt. */
-private fun modifierKeys(m: oracle.StepMods): List<androidx.compose.ui.input.key.Key> = buildList {
-    if (m.shift) add(androidx.compose.ui.input.key.Key.ShiftLeft)
-    if (m.ctrl) add(androidx.compose.ui.input.key.Key.CtrlLeft)
-    if (m.meta) add(androidx.compose.ui.input.key.Key.MetaLeft)
-    if (m.alt) add(androidx.compose.ui.input.key.Key.AltLeft)
 }

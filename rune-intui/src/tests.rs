@@ -19,7 +19,7 @@ pub fn runtime<S: Spec>() -> Runtime<S> {
     let mut rt = ruwel::fonts::runtime(S::default(), S::view, S::SIZE, Env::new(false, 2.0));
     // A clocked fixture's poll hook passes the frame clock to Spec::tick (#168), as in the
     // tooling's runs; without it a clock step would move nothing.
-    if S::CLOCKED { rt.poll = crate::fixtures::spec::<S>().poll; }
+    if crate::fixtures::paused_clock::<S>() { rt.poll = crate::fixtures::spec::<S>().poll; }
     rt.frame(0.0);
     rt
 }
@@ -178,20 +178,49 @@ pub fn step_mods(step: &Value) -> Mods {
 pub const CLICK_GAP: f64 = 0.6;
 pub const DOUBLE_CLICK_GAP: f64 = 0.1;
 
-/// The clock steps (#168), as the oracle's `Clock.kt` and `scenarios/to_rune_script.py` check them:
-/// a clocked fixture's scenario takes only clock steps, each a whole number of 16 ms frames, and
-/// another fixture's takes none. Returns each step's ms, 0 for a step that isn't a clock step.
-pub fn clock_steps(fixture: &str, clocked: bool, steps: &[Value]) -> Vec<u64> {
+/// The clock steps (#168, #282), as the oracle's `Clock.kt` and `scenarios/to_rune_script.py` check
+/// them: a clocked fixture's scenario takes only clock steps, each a whole number of 16 ms frames; a
+/// timed fixture's takes at least one, and otherwise only the steps in [`TIMED_OPS`], with clicks
+/// [`CLICK_GAP`] apart on its clock; another fixture's takes none. Returns each step's ms on the
+/// clock: a clock step's own, [`TIMED_STEP_MS`] for a timed fixture's other steps, else 0.
+pub fn clock_steps(fixture: &str, clocked: bool, steps: &[Value]) -> Vec<u64> { timed_steps(fixture, clocked, false, steps) }
+
+/// A timed fixture's steps besides clock steps: none takes time of its own (the oracle's `TIMED_OPS`).
+pub const TIMED_OPS: &[&str] = &["move", "down", "up", "click", "window"];
+/// The clock a timed fixture's non-clock step moves on: two frames, its input after the first, as
+/// Compose's mouse input delivers it (the oracle's `TIMED_INPUT_MS` and `TIMED_STEP_MS`).
+pub const TIMED_STEP_MS: u64 = 32;
+
+/// [`clock_steps`] for a fixture that may be timed.
+pub fn timed_steps(fixture: &str, clocked: bool, timed: bool, steps: &[Value]) -> Vec<u64> {
+    assert!(!(clocked && timed), "{fixture}: a fixture is clocked or timed, not both");
+    if timed {
+        assert!(steps.iter().any(|st| st["op"] == "clock"), "{fixture}: a timed fixture's scenario takes at least one clock step, so every runner reads it as timed");
+    }
+    let (mut now, mut last_click) = (0u64, None::<u64>);
     steps.iter().enumerate().map(|(i, st)| {
         let op = st["op"].as_str().unwrap_or("");
         let at = format!("{fixture}, step {} ({op})", i + 1);
-        if !clocked {
-            assert!(op != "clock", "{at}: only a clocked fixture takes clock steps; its runs keep the clock paused");
+        if !clocked && !timed {
+            assert!(op != "clock", "{at}: only a clocked or timed fixture takes clock steps; its runs keep the clock paused");
             return 0;
         }
-        assert!(op == "clock", "{at}: a clocked fixture's scenario takes only clock steps; any other step moves the clock 500 ms");
+        if op != "clock" {
+            assert!(timed, "{at}: a clocked fixture's scenario takes only clock steps; any other step moves the clock 500 ms");
+            assert!(TIMED_OPS.contains(&op), "{at}: a timed fixture's scenario takes clock steps and {} steps only; this one takes time of its own", TIMED_OPS.join(", "));
+            if op == "click" {
+                assert!(step_mods(st) == Mods::default() && click_button(st) == rune::PointerButton::Primary, "{at}: a timed fixture's click is a primary one and holds no modifiers");
+                if let Some(last) = last_click {
+                    assert!(now - last >= (CLICK_GAP * 1000.0) as u64, "{at}: a click {} ms after the last one; put a clock step between them", now - last);
+                }
+                last_click = Some(now);
+            }
+            now += TIMED_STEP_MS;
+            return TIMED_STEP_MS;
+        }
         let ms = st["ms"].as_u64().unwrap_or_else(|| panic!("{at}: a clock step needs a whole number of ms, 0 or more, in \"ms\""));
         assert!(ms % 16 == 0, "{at}: a clock step moves the clock whole frames of 16 ms: \"ms\" is {ms}");
+        now += ms;
         ms
     }).collect()
 }
@@ -201,7 +230,7 @@ pub fn run<S: Spec>(sc: &Value) -> Vec<Value> { play::<S>(sc).0 }
 /// [`run`], and the runtime as the scenario left it.
 pub fn play<S: Spec>(sc: &Value) -> (Vec<Value>, Runtime<S>) {
     check_held_keys(sc["steps"].as_array().unwrap());
-    let clock = clock_steps(S::NAME, S::CLOCKED, sc["steps"].as_array().unwrap());
+    let clock = timed_steps(S::NAME, S::CLOCKED, S::TIMED, sc["steps"].as_array().unwrap());
     let mut rt = runtime::<S>();
     let mut shadow = ruwel::memo::Shadow::new();
     let name = sc["name"].as_str().unwrap_or("?");
@@ -209,9 +238,13 @@ pub fn play<S: Spec>(sc: &Value) -> (Vec<Value>, Runtime<S>) {
     let mut last_click: Option<f64> = None;
     for (step, ms) in sc["steps"].as_array().unwrap().iter().zip(clock) {
         let op = step["op"].as_str().unwrap();
-        if let (true, Some(last)) = (op == "click" || op == "double_click", last_click) {
+        // A timed fixture's clicks are CLICK_GAP apart already, from their steps' starts
+        // (`timed_steps`), so they never wait: the wait would move its clock past the steps' sum.
+        if let (true, Some(last)) = (!S::TIMED && (op == "click" || op == "double_click"), last_click) {
             while rt.clock < last + CLICK_GAP { rt.frame(1.0 / 60.0); }
         }
+        // A timed fixture's input goes in one frame after the step's start, as in the oracle.
+        if S::TIMED && op != "clock" { rt.frame(0.016); }
         match op {
             "move" => { let (x, y) = point(&rt, step); rt.pointer_move(x, y); }
             "down" => { let (x, y) = point(&rt, step); rt.pointer_move(x, y); rt.pointer_down(x, y); }
@@ -261,8 +294,10 @@ pub fn play<S: Spec>(sc: &Value) -> (Vec<Value>, Runtime<S>) {
             "clock" => for _ in 0..ms / 16 { rt.frame(0.016); },
             op => panic!("unknown op {op}"),
         }
-        // A clock step moves the clock only by its own ms.
-        if op != "clock" { settle(&mut rt); }
+        // A clock step moves the clock only by its own ms. A timed fixture's other steps put their
+        // input in after one frame, and one more frame shows it.
+        if S::TIMED && op != "clock" { rt.frame(0.016); }
+        else if op != "clock" { settle(&mut rt); }
         obs.push(observe(&rt));
         if let Err(e) = shadow.check(&mut rt) { panic!("{}/{name}, step {}: {e}", S::NAME, obs.len()); }
     }
@@ -606,6 +641,58 @@ fn clock_steps_fit_only_a_clocked_fixture() {
         let bad = steps(bad);
         assert!(std::panic::catch_unwind(|| clock_steps("f", clocked, &bad)).is_err(), "{bad:?} on a fixture clocked {clocked}");
     }
+}
+
+/// Timed fixtures (#282): clock steps mixed with the steps in `TIMED_OPS`, each two 16 ms frames;
+/// clicks 600 ms apart on that clock; nothing that takes time of its own.
+#[test]
+fn timed_steps_mix_clock_steps_with_one_frame_steps() {
+    let steps = |v: Value| v.as_array().unwrap().clone();
+    assert_eq!(timed_steps("f", false, true, &steps(json!([{"op": "move", "key": "a"}, {"op": "clock", "ms": 400}, {"op": "click", "key": "a"},
+        {"op": "clock", "ms": 592}, {"op": "click", "key": "a"}, {"op": "window", "state": "inactive"}]))), vec![32, 400, 32, 592, 32, 32]);
+    for bad in [json!([{"op": "move", "key": "a"}]), json!([{"op": "clock", "ms": 0}, {"op": "key", "name": "Tab"}]),
+                json!([{"op": "clock", "ms": 0}, {"op": "wheel", "key": "a", "dy": 1}]), json!([{"op": "clock", "ms": 0}, {"op": "double_click", "key": "a"}]),
+                json!([{"op": "clock", "ms": 0}, {"op": "click", "key": "a", "mods": ["shift"]}]),
+                json!([{"op": "click", "key": "a"}, {"op": "clock", "ms": 560}, {"op": "click", "key": "a"}])] {
+        let bad = steps(bad);
+        assert!(std::panic::catch_unwind(|| timed_steps("f", false, true, &bad)).is_err(), "{bad:?} on a timed fixture");
+    }
+    assert!(std::panic::catch_unwind(|| timed_steps("f", true, true, &[])).is_err(), "clocked and timed at once");
+}
+
+/// A timed fixture whose frame clock the observations report.
+#[derive(Default)]
+struct TimedProbe { ix: ruwel::Ix, clock_ms: f64 }
+impl ruwel::HasIx for TimedProbe {
+    fn ix(&self) -> &ruwel::Ix { &self.ix }
+    fn ix_mut(&mut self) -> &mut ruwel::Ix { &mut self.ix }
+}
+impl Spec for TimedProbe {
+    const NAME: &'static str = "timed_probe";
+    const SCENES: &'static [(&'static str, fn(&mut Self))] = &[("normal", |_| {})];
+    const TIMED: bool = true;
+    fn tick(&mut self, clock_ms: f64) { self.clock_ms = clock_ms; }
+    fn view(_s: &Self, _cx: &mut rune::Cx<Self>) -> rune::El { rune::col().w_full().h_full().child(rune::row().w(100.0).h(24.0).key("a")) }
+    fn observe(&self, into: &mut Map<String, Value>) { into.insert("clock_ms".into(), json!(self.clock_ms.round())); }
+}
+
+/// The in-process runner moves a timed fixture's clock as the oracle does: two frames for each
+/// pointer step, a clock step's own ms, and nothing more.
+#[test]
+fn a_timed_fixtures_steps_move_its_clock_by_their_sum() {
+    let obs = run::<TimedProbe>(&json!({"name": "timed", "steps": [{"op": "move", "key": "a"}, {"op": "clock", "ms": 400},
+        {"op": "click", "key": "a"}, {"op": "clock", "ms": 112}, {"op": "down", "key": "a"}, {"op": "up", "key": "a"}]}));
+    let clocks: Vec<f64> = obs.iter().map(|o| o["clock_ms"].as_f64().unwrap()).collect();
+    assert_eq!(clocks, vec![32.0, 432.0, 464.0, 576.0, 608.0, 640.0]);
+}
+
+/// Two timed clicks 608 ms apart from their steps' starts, as `timed_steps` checks them, never wait
+/// for the click gap: the wait would move the clock past the steps' sum.
+#[test]
+fn a_timed_fixtures_clicks_608_ms_apart_dont_wait() {
+    let obs = run::<TimedProbe>(&json!({"name": "timed", "steps": [{"op": "click", "key": "a"}, {"op": "clock", "ms": 576}, {"op": "click", "key": "a"}]}));
+    let clocks: Vec<f64> = obs.iter().map(|o| o["clock_ms"].as_f64().unwrap()).collect();
+    assert_eq!(clocks, vec![32.0, 608.0, 640.0]);
 }
 
 /// The scenario runner's clock steps reach the clocked fixture through its poll hook: after the

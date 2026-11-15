@@ -49,9 +49,20 @@ interface Fixture {
     /**
      * An animated fixture that the runners draw at fixed times (#168, Clock.kt): its runs keep the
      * animation clock paused, its scenarios move it with clock steps only, and its scenes show the
-     * animation's first frame. The on-screen oracle skips it.
+     * animation's first frame. The on-screen oracle draws it from a paused test (ring/ClockedScene.kt).
      */
     val clocked: Boolean get() = false
+
+    /**
+     * A fixture whose behaviour waits on the clock, as a tooltip's show delay does (#282, Clock.kt):
+     * its runs keep the clock paused, as a clocked fixture's do, and its scenarios mix clock steps
+     * with pointer and window steps, each of which moves the clock two 16 ms frames. The on-screen
+     * oracle draws it from a paused test too.
+     */
+    val timed: Boolean get() = false
+
+    /** Whether the runners keep this fixture's clock paused: a clocked or a timed fixture. */
+    val pausedClock: Boolean get() = clocked || timed
 
     /**
      * Whether [node] has the semantics flag `focused` and `RequestFocus` without having the input

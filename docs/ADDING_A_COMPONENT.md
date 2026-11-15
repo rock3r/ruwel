@@ -129,8 +129,8 @@ Add `scenarios/<name>/*.json`. Each file has a `name`, a `doc` and `steps`. A st
 `move`, `down`, `up`, `click`, `double_click` (each at a `key` or at a point `at: [x, y]`), `key` (`Tab`,
 `Space`, `Enter`, the arrows, `Home`, `End`, `PageUp`, `PageDown`, `Escape` and `A`), the held-key steps `key_down`, `key_repeat` and `key_up` (see
 [Held keys](#held-keys)), `wheel` (see [The wheel](#the-wheel)), `window`
-(`"state": "inactive"` or `"active"`), and `clock`, which only a clocked fixture takes (see
-[Clocked fixtures](#clocked-fixtures)). A `click` uses the primary button, or the middle one with
+(`"state": "inactive"` or `"active"`), and `clock`, which only a clocked or timed fixture takes
+(see [Clocked fixtures](#clocked-fixtures) and [Timed fixtures](#timed-fixtures)). A `click` uses the primary button, or the middle one with
 `"button": "middle"`, as a tab strip's middle click needs (#201). The other steps take no button,
 and every runner stops on another value. A `click` or a `key` can also hold modifier keys:
 `"mods": ["shift", "ctrl", "meta", "alt"]` (#207). The scenarios are written for macOS, where the
@@ -220,6 +220,45 @@ test that fails or hangs fails the capture instead of stopping it. The scene is 
 Compose's `SkikoComposeUiTest`, which `ClockedSceneTest` checks on every run of the oracle's tests.
 
 See `scenarios/indeterminate_progress_bars/clock.json`.
+
+### Timed fixtures
+
+Some behaviour waits on the clock: a tooltip shows 500 ms after the pointer comes to rest and hides
+10 s later. An ordinary scenario can't say when its snap falls, because each step moves the clock
+on by 500 ms on Jewel's side and 0.4 s on Rune's. Make such a fixture timed (#282):
+`override val timed = true` on the Jewel side and `const TIMED: bool = true` on the Rune side. Use
+a timed fixture only when a snap must fall at a set time after a step. A fixture that only needs
+its animations to end needs nothing (see [Waiting for animations to end](#waiting-for-animations-to-end)),
+and one that never stops animating is clocked. A fixture is clocked or timed, not both.
+
+A timed fixture's runs keep the clock paused, as a clocked fixture's do, and its scenarios mix
+clock steps with `move`, `down`, `up`, `click` and `window` steps. Each of those moves the clock two
+16 ms frames: the input goes in one frame after the step's start, where Compose's mouse input
+delivers it, and the second frame shows it. A clock step moves it by its own `ms`. So every step starts at the sum of the steps before it, on every side, and a
+snap shows the frame at the step's end. A timed fixture's scenario takes at least one clock step,
+which is how `scenarios/to_rune_script.py` knows it is timed. The other steps take time of their
+own, so every runner refuses them: a `key` (its tap is held for a while), a `double_click`, a
+`wheel` (its smooth scroll), the held keys, and a click with modifiers or the middle button. Two
+clicks must be 600 ms apart on the clock, so put a clock step between them; a runner never waits
+for them. The headless oracle checks the clock after every step and fails when a step moved it
+by anything else.
+
+```json
+{"name": "show", "steps": [
+  {"op": "move", "key": "tt_button", "snap": "rest"},
+  {"op": "clock", "ms": 464, "snap": "before"},
+  {"op": "clock", "ms": 48, "snap": "shown"}
+]}
+```
+
+Here the pointer comes to rest at 16 ms, `before` shows the frame at 496 ms, 480 ms after it, and
+`shown` the frame at 544 ms, after the 500 ms delay.
+
+| Runner | What the clock does |
+| --- | --- |
+| Headless oracle | `mainClock.autoAdvance = false` and a first frame, as for a clocked fixture. Compose's mouse input moves the clock a frame and then delivers its events, so a pointer step's input lands one frame after its start (a `window` step waits that frame first), and one more frame shows it (`ScenarioPlayer.kt`). The oracle checks both times on every step, and `TimedStepTest` checks that a step's change shows at its end. |
+| Rune | The fixture runs at 62.5 frames a second, as a clocked one. `scenarios/to_rune_script.py` puts each step's input one frame after its start and each snap's mark at its end, and Rune's in-process runner moves its clock a frame before and a frame after each step that isn't a clock step (`rune-intui/src/tests.rs`). |
+| On-screen oracle | A timed fixture's scenario runs in a paused test, as a clocked fixture does (`ring/ClockedScene.kt`), and the test plays every step with the headless oracle's `ScenarioPlayer`. The window gets no input: a `window` step changes the activation the content sees in the test. A popup shows in the drawing with its shadow (`TimedSceneTest`). Its goldens are `on_screen_scene`. A timed fixture's forced-state scenes have no clock step, so they show in the window as any other fixture's. |
 
 ### Held keys
 
