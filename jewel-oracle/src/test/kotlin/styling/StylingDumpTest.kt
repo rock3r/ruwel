@@ -55,6 +55,12 @@ class StylingDumpTest {
         "decoratedWindow.colors.border", "decoratedWindow.metrics.borderWidth",
         "titleBar.colors.background", "titleBar.colors.content", "titleBar.metrics.height",
         "titleBar.icons.closeButton.path",
+        // The tooltip's placement is read from FixedCursorPoint's private properties (#280): a name
+        // Jewel changes leaves a key out here, and an unsupported entry in nothingIsUnsupported.
+        "tooltip.metrics.placement.offset.x", "tooltip.metrics.placement.offset.y",
+        "tooltip.metrics.placement.alignment.horizontalBias", "tooltip.metrics.placement.alignment.verticalBias",
+        "tooltip.metrics.placement.windowMargin", "tooltip.metrics.showDelay", "tooltip.metrics.regularDisappearDelay",
+        "tooltip.autoHideBehavior", "tooltip.colors.background",
     )
 
     @Test

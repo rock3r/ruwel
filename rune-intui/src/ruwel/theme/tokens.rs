@@ -116,6 +116,7 @@ macro_rules! token_enum {
         }
     };
 }
+pub(crate) use token_enum;
 
 token_enum! {
     /// Compose's `Stroke.Alignment`: where a focus outline sits on the shape's edge.

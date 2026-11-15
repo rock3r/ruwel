@@ -31,6 +31,9 @@ import androidx.compose.ui.unit.TextUnitType
 import java.io.File
 import kotlin.reflect.KVisibility
 import kotlin.reflect.full.memberProperties
+import kotlin.reflect.jvm.isAccessible
+import androidx.compose.ui.BiasAlignment
+import org.jetbrains.jewel.ui.component.FixedCursorPoint
 import kotlin.time.Duration
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -91,6 +94,7 @@ import org.jetbrains.jewel.ui.theme.groupHeaderStyle
 import org.jetbrains.jewel.ui.theme.linkStyle
 import org.jetbrains.jewel.ui.theme.outlinedButtonStyle
 import org.jetbrains.jewel.ui.theme.outlinedSplitButtonStyle
+import org.jetbrains.jewel.ui.theme.tooltipStyle
 import org.jetbrains.jewel.ui.theme.outlinedSlimButtonStyle
 import org.jetbrains.jewel.ui.theme.radioButtonStyle
 import org.jetbrains.jewel.ui.theme.segmentedControlButtonStyle
@@ -164,6 +168,7 @@ private fun ReadRoots(variant: StylingVariant, onRead: (Map<String, Any?>) -> Un
             "button.slimOutlined" to JewelTheme.outlinedSlimButtonStyle,
             "splitButton.default" to JewelTheme.defaultSplitButtonStyle,
             "splitButton.outlined" to JewelTheme.outlinedSplitButtonStyle,
+            "tooltip" to JewelTheme.tooltipStyle,
             "iconButton" to JewelTheme.iconButtonStyle,
             "checkbox" to JewelTheme.checkboxStyle,
             "chip" to JewelTheme.chipStyle,
@@ -277,10 +282,27 @@ class StylingFlattener {
                 values["$path.path"] = JsonPrimitive(value.path(isNewUi = false))
                 values["$path.newUiPath"] = JsonPrimitive(value.path(isNewUi = true))
             }
+            // The tooltip's placement keeps its offset, alignment and window margin private.
+            is FixedCursorPoint -> privateProperties(path, value, listOf("offset", "alignment", "windowMargin"), depth)
+            // An alignment, such as a placement's, by its biases.
+            is BiasAlignment -> {
+                values["$path.horizontalBias"] = JsonPrimitive(value.horizontalBias)
+                values["$path.verticalBias"] = JsonPrimitive(value.verticalBias)
+            }
             else -> {
                 val name = value::class.qualifiedName ?: value.javaClass.name
                 if (name.startsWith("org.jetbrains.jewel.")) reflect(path, value, depth) else unsupported(path, value)
             }
+        }
+    }
+
+    /** The private properties [names] of [value], read by reflection, each under its name. */
+    private fun privateProperties(path: String, value: Any, names: List<String>, depth: Int) {
+        val props = value::class.memberProperties.associateBy { it.name }
+        for (name in names) {
+            val prop = props[name] ?: run { unsupported += "$path.$name: no such property"; null } ?: continue
+            prop.isAccessible = true
+            add("$path.$name", prop.getter.call(value), depth + 1)
         }
     }
 
