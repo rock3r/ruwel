@@ -7,7 +7,9 @@
 //! a step can move rows (#214).
 //! In-window popups (#206): the nodes of an open popup sit under a node keyed with the popup's key,
 //! in both trees. They are compared in each snap that shows them, and the popup's pixels are
-//! judged over its box grown by its shadow.
+//! judged over its box grown by its shadow. Where an open popup lies over a control's layer (a
+//! window control under a menu, a menu item under its submenu), those pixels are the popup's, and
+//! the control's check leaves them out (#263).
 //! Behaviour: scenario observations must be equal. Writes out/report.json and diff heatmaps.
 //! Tokens: every value in Jewel's styling dump must equal Ruwel's theme token with the same key, for
 //! each theme, and the dump copy in parity/jewel_styling/ must equal the fresh dump in out/jewel/.
@@ -61,6 +63,13 @@ struct Node {
     /// How far the node's drawing reaches past its bounds, in pt: a popup's shadow size (#206). The
     /// pixel check grows the box by it above and at the sides, and by one and a half times it below.
     shadow: f64,
+    /// The boxes of the controls of lower layers under this popup's shadow (#206). This popup's
+    /// check leaves them out only where they lie under its shadow, outside its body: its body
+    /// covers them, so its body's pixels are its own to judge (#263).
+    neighbours: Vec<[f64; 4]>,
+    /// The boxes of the open popups drawn over this node's layer (#263): what the user sees there is
+    /// the popup, which has a pixel check of its own, so this node's check leaves those pixels out.
+    covered: Vec<[f64; 4]>,
 }
 /// Rune's keyed nodes, with the bounds of each one's label child (`label`) and image child (`image`).
 #[cfg(test)]
@@ -89,7 +98,7 @@ fn rune_nodes_in(v: &Value, clip: Option<[f64; 4]>, within: &Within, out: &mut V
         if let Some(i) = kids.iter().find(|c| c["role"] == "image") { image.push((k.into(), clipped(bounds(&i["bounds"])))); }
         out.push(Node { key: k.into(), role: role(&v["role"]), name: v["name"].as_str().unwrap_or("").into(),
             disabled: v["states"].as_array().is_some_and(|s| s.iter().any(|x| x == "disabled")), b: clipped(bounds(&v["bounds"])), keyed_inside: vec![],
-            popup: within.popup.clone(), shadow: 0.0 });
+            popup: within.popup.clone(), shadow: 0.0, neighbours: vec![], covered: vec![] });
     }
     let clips = v["states"].as_array().is_some_and(|s| s.iter().any(|x| x == "clips"));
     let inner = if clips { Some(clipped(bounds(&v["bounds"]))) } else { clip };
@@ -139,7 +148,8 @@ fn jewel_nodes_in(v: &Value, popup: Option<&str>, out: &mut Vec<Node>) {
         let name = v["text"].as_str().or_else(|| v["description"].as_str()).unwrap_or("");
         out.push(Node { key: k.into(), role: role(&v["role"]), name: name.into(),
             disabled: v["disabled"].as_bool().unwrap_or(false), b: bounds(&v["bounds"]), keyed_inside: keyed_below(v),
-            popup: popup.map(str::to_string), shadow: if opens.is_some() { v["popup"]["shadow"].as_f64().unwrap_or(0.0) } else { 0.0 } });
+            popup: popup.map(str::to_string), shadow: if opens.is_some() { v["popup"]["shadow"].as_f64().unwrap_or(0.0) } else { 0.0 },
+            neighbours: vec![], covered: vec![] });
     }
     for c in v["children"].as_array().into_iter().flatten() { jewel_nodes_in(c, popup, out); }
 }
@@ -211,7 +221,11 @@ const TEXT_INK_TOL: f64 = 4.0;
 /// measured against its own part of the gradient; a single background colour for the whole box
 /// would make the gradient's far end look like ink. Where the box touches the image edge, the
 /// other side's pixel stands in for the missing one.
-fn ink_colour(im: &Img, idx: &[usize]) -> Option<[u8; 3]> {
+#[cfg(test)]
+fn ink_colour(im: &Img, idx: &[usize]) -> Option<[u8; 3]> { ink_colour_visible(im, idx, &|_| false) }
+/// [`ink_colour`] where `hidden(i)` says pixel `i` is covered by a popup (#263): a background
+/// sample there is the popup's, not the text's, so the sample on the other side stands in.
+fn ink_colour_visible(im: &Img, idx: &[usize], hidden: &dyn Fn(usize) -> bool) -> Option<[u8; 3]> {
     if idx.is_empty() { return None; }
     let ys = idx.iter().map(|i| i / im.w);
     let (y0, y1) = (ys.clone().min().unwrap(), ys.max().unwrap() + 1);
@@ -220,8 +234,8 @@ fn ink_colour(im: &Img, idx: &[usize]) -> Option<[u8; 3]> {
     for &i in idx { *counts.entry(im.px[i]).or_default() += 1; }
     let mode = counts.iter().max_by(|x, y| x.1.cmp(y.1).then(y.0.cmp(x.0))).map(|(c, _)| *c).unwrap();
     let bg = |x: usize, y: usize| -> [f64; 3] {
-        let above = (y0 > 0).then(|| im.px[(y0 - 1) * im.w + x]);
-        let below = (y1 < im.h).then(|| im.px[y1 * im.w + x]);
+        let above = (y0 > 0 && !hidden((y0 - 1) * im.w + x)).then(|| im.px[(y0 - 1) * im.w + x]);
+        let below = (y1 < im.h && !hidden(y1 * im.w + x)).then(|| im.px[y1 * im.w + x]);
         let (a, b) = match (above, below) { (Some(a), Some(b)) => (a, b), (Some(a), None) => (a, a), (None, Some(b)) => (b, b), (None, None) => (mode, mode) };
         let t = (y - y0) as f64 + 0.5;
         let t = t / (y1 - y0) as f64;
@@ -383,7 +397,9 @@ fn shown(b: [f64; 4]) -> bool { b[2] > 0.0 && b[3] > 0.0 }
 /// shadow's reach ([`shadow_reach`]), so it covers controls of the window around it, such as the
 /// button that opened it. Each of those is judged on its own, over its box and the usual margin, so
 /// the popup's chrome leaves out that area: every keyed control of Jewel's or Rune's tree in `g`
-/// that is not part of this popup and meets the grown box. A node without a shadow is unchanged.
+/// that is not part of this popup and meets the grown box, where it lies outside the popup's body.
+/// Inside the body the popup covers the control, so those pixels stay the popup's (#263). A node
+/// without a shadow is unchanged.
 fn with_neighbours_left_out(n: &Node, g: &Geometry) -> Node {
     let mut out = n.clone();
     if n.shadow <= 0.0 { return out; }
@@ -392,7 +408,29 @@ fn with_neighbours_left_out(n: &Node, g: &Geometry) -> Node {
     let own = |m: &Node| m.key == n.key || m.popup.as_deref() == Some(n.key.as_str());
     for m in g.jn.iter().chain(&g.rn).filter(|m| !own(m) && shown(m.b)) {
         let b = [m.b[0] - MARGIN_PT, m.b[1] - MARGIN_PT, m.b[2] + 2.0 * MARGIN_PT, m.b[3] + 2.0 * MARGIN_PT];
-        if meets(b) { out.keyed_inside.push(b); }
+        if meets(b) { out.neighbours.push(b); }
+    }
+    out
+}
+
+/// `n` with the open popups over its layer left out of its pixels (#263). The window is the lowest
+/// layer, and each popup lies over the window and over every popup that comes before it in the
+/// tree, as a submenu lies over its menu. Where a popup's box (its body, not its shadow, which lets
+/// the control show through) meets the control, the user sees the popup, which is judged on its
+/// own. The order and the boxes are Jewel's: Ruwel stacking two popups the other way fails the
+/// check of the popup Jewel puts on top.
+fn with_covered_left_out(n: &Node, g: &Geometry) -> Node {
+    let mut out = n.clone();
+    // Jewel's order alone: a popup that Ruwel stacks the other way then shows Jewel's lower popup
+    // where Jewel shows the upper one, and the upper one's check fails there.
+    let side = &g.jn;
+    let rank = |key: &str| side.iter().position(|m| m.key == key);
+    let Some(own) = n.popup.as_deref().map_or(Some(-1), |p| rank(p).map(|r| r as i64)) else { return out };
+    for (i, m) in side.iter().enumerate() {
+        let is_popup = m.popup.as_deref() == Some(m.key.as_str());
+        if !is_popup || (i as i64) <= own || !shown(m.b) { continue; }
+        let meets = m.b[0] < n.b[0] + n.b[2] && n.b[0] < m.b[0] + m.b[2] && m.b[1] < n.b[1] + n.b[3] && n.b[1] < m.b[1] + m.b[3];
+        if meets { out.covered.push(m.b); }
     }
     out
 }
@@ -416,7 +454,7 @@ fn judge_frame(g: &Geometry, normal: &Geometry, glyphs: &Glyphs, a: &Img, b: &Im
             continue;
         }
         let rune = RuneFacts { role: r.map(|r| r.role.as_str()), image: g.images.iter().find(|(k, _)| *k == n.key).map(|(_, b)| *b) };
-        let n = &with_neighbours_left_out(n, g);
+        let n = &with_covered_left_out(&with_neighbours_left_out(n, g), g);
         controls.push(judge_control(n, rune, &g.labels, glyphs, a, b, scale, s, ledger, heat));
     }
     for r in g.rn.iter().filter(|r| shown(r.b) && !g.jn.iter().any(|j| j.key == r.key && shown(j.b))) {
@@ -573,8 +611,14 @@ fn judge_control(n: &Node, rune: RuneFacts, labels: &[(String, [f64; 4])], glyph
             let i = y * a.w + x;
             let d = delta(a.px[i], b.px[i]);
             let (fx, fy) = (x as f64 / scale, y as f64 / scale);
+            // A popup over this control's layer hides it there: the popup's own check judges it.
+            if n.covered.iter().any(|k| fx >= k[0] && fx < k[0] + k[2] && fy >= k[1] && fy < k[1] + k[3]) { continue; }
             let in_text = labs.iter().any(|l| fx >= l[0] - 1.0 && fx < l[0] + l[2] + 1.0 && fy >= l[1] && fy < l[1] + l[3]);
             let in_glyph = glyph.is_some_and(|g| fx >= g[0] && fx < g[0] + g[2] && fy >= g[1] && fy < g[1] + g[3]);
+            // A control of a lower layer under this popup's shadow, outside its body, is judged by its
+            // own check (#206); inside the body, the popup covers it.
+            let in_body = fx >= n.b[0] && fx < n.b[0] + n.b[2] && fy >= n.b[1] && fy < n.b[1] + n.b[3];
+            if !in_body && n.neighbours.iter().any(|k| fx >= k[0] && fx < k[0] + k[2] && fy >= k[1] && fy < k[1] + k[3]) { continue; }
             // A keyed node inside this one is judged by its own check, not as this one's chrome.
             let in_keyed = n.keyed_inside.iter().any(|k| fx >= k[0] && fx < k[0] + k[2] && fy >= k[1] && fy < k[1] + k[3]);
             if in_keyed && !image && !in_glyph && !in_text { continue; }
@@ -628,7 +672,9 @@ fn judge_control(n: &Node, rune: RuneFacts, labels: &[(String, [f64; 4])], glyph
     // Ink on one side only is a text missing on the other (or drawn in its background's colour),
     // which the text mean alone can miss for a short text in a wide box: it fails as the largest
     // delta. With no ink on either side there is no text to judge.
-    let (ja, rb) = (ink_colour(a, &text_px), ink_colour(b, &text_px));
+    let hidden = |i: usize| { let (fx, fy) = ((i % a.w) as f64 / scale, (i / a.w) as f64 / scale);
+        n.covered.iter().any(|k| fx >= k[0] && fx < k[0] + k[2] && fy >= k[1] && fy < k[1] + k[3]) };
+    let (ja, rb) = (ink_colour_visible(a, &text_px, &hidden), ink_colour_visible(b, &text_px, &hidden));
     if ja.is_some() || rb.is_some() {
         let d = match (ja, rb) { (Some(ja), Some(rb)) => ink_delta(ja, rb), _ => 255.0 };
         let v = ledger.judge(&Target::pixels(&n.key, s, "text_ink_delta"), &Measure::Metric { value: d, budget: TEXT_INK_TOL });
@@ -1810,6 +1856,127 @@ mod popup_tests {
         let mut heat = vec![0u8; 240 * 140 * 3];
         let raw = judge_control(menu, RuneFacts::default(), &[], &Glyphs::default(), &jewel_img, &rune_img, 1.0, "snap", &mut ledger(), &mut heat);
         assert_eq!(raw["ok"], json!(false), "{raw}");
+    }
+
+    /// A popup over a control's layer hides that part of the control (#263): a submenu over its
+    /// menu's `history` item, and the menu over the window's `behind` button. Those pixels are the
+    /// popup's, judged by the popup's own check, so they don't fail the control under it. A popup
+    /// never hides one over it: the submenu keeps all its pixels.
+    #[test]
+    fn a_popup_over_a_control_leaves_its_pixels_out() {
+        let jnode = |k: &str, b: [f64; 4]| json!({"key": k, "role": "button", "text": k, "description": null, "disabled": false, "bounds": b, "children": []});
+        let jpopup = |k: &str, b: [f64; 4], kids: Vec<Value>| json!({"key": k, "role": null, "text": null, "description": null, "disabled": false,
+            "bounds": b, "popup": {"anchor": "x", "shadow": 0.0}, "children": kids});
+        let sub = jpopup("sub", [80.0, 70.0, 60.0, 30.0], vec![jnode("sub_item", [84.0, 74.0, 52.0, 22.0])]);
+        let menu = jpopup("menu", [16.0, 30.0, 88.0, 80.0], vec![jnode("item", [24.0, 38.0, 72.0, 24.0]), jnode("history", [24.0, 70.0, 72.0, 24.0]), sub]);
+        let jewel = json!({"key": null, "role": null, "text": null, "description": null, "disabled": false, "bounds": [0, 0, 240, 140],
+            "children": [jnode("behind", [8.0, 100.0, 40.0, 24.0]), menu]});
+        let rnode = |k: &str, b: [f64; 4]| json!({"key": k, "role": "button", "name": k, "bounds": b});
+        let rune = json!({"accessibility": {"role": "window", "bounds": [0, 0, 240, 140], "children": [
+            rnode("behind", [8.0, 100.0, 40.0, 24.0]),
+            {"key": "menu", "role": "group", "bounds": [16.0, 30.0, 88.0, 80.0], "children": [rnode("item", [24.0, 38.0, 72.0, 24.0]), rnode("history", [24.0, 70.0, 72.0, 24.0])]},
+            {"key": "sub", "role": "group", "bounds": [80.0, 70.0, 60.0, 30.0], "children": [rnode("sub_item", [84.0, 74.0, 52.0, 22.0])]}]}});
+        let popups = ["menu".to_string(), "sub".to_string(), "x".to_string()];
+        let g = Geometry::from_trees(&jewel, &rune, &popups);
+        let covered = |k: &str| with_covered_left_out(g.jn.iter().find(|n| n.key == k).unwrap(), &g).covered;
+        assert_eq!(covered("history"), vec![[80.0, 70.0, 60.0, 30.0]], "the submenu, from Jewel's tree");
+        assert_eq!(covered("behind"), vec![[16.0, 30.0, 88.0, 80.0]], "the menu over the window");
+        assert!(covered("sub").is_empty() && covered("sub_item").is_empty(), "nothing lies over the submenu");
+        assert!(covered("item").is_empty(), "the submenu doesn't reach the first item");
+        // The two sides draw the submenu's corner over `history` and the menu's edge over `behind` differently.
+        let jewel_img = Img { w: 240, h: 140, px: vec![[255; 4]; 240 * 140] };
+        let mut rune_img = Img { w: 240, h: 140, px: jewel_img.px.clone() };
+        for y in 70..94 { for x in 80..96 { rune_img.px[y * 240 + x] = [120, 120, 120, 255]; } }
+        for y in 100..110 { for x in 16..48 { rune_img.px[y * 240 + x] = [120, 120, 120, 255]; } }
+        let normal = Geometry::from_trees(&jewel, &rune, &popups);
+        let mut heat = vec![0u8; 240 * 140 * 3];
+        let c = judge_frame(&g, &normal, &Glyphs::default(), &jewel_img, &rune_img, 1.0, "snap", &mut ledger(), &mut heat);
+        let verdict = |k: &str| c.iter().find(|c| c["key"] == k).unwrap().clone();
+        assert_eq!(verdict("history")["ok"], json!(true), "{}", verdict("history"));
+        assert_eq!(verdict("behind")["ok"], json!(true), "{}", verdict("behind"));
+        assert_eq!(verdict("sub")["ok"], json!(false), "the submenu's own check sees its corner: {}", verdict("sub"));
+        // Without leaving the submenu out, the same pixels fail the item under it.
+        let history = g.jn.iter().find(|n| n.key == "history").unwrap();
+        let raw = judge_control(history, RuneFacts::default(), &[], &Glyphs::default(), &jewel_img, &rune_img, 1.0, "snap", &mut ledger(), &mut heat);
+        assert_eq!(raw["ok"], json!(false), "{raw}");
+    }
+
+    /// A popup with a shadow over a window control keeps its body's pixels there (#263): the control
+    /// leaves out what the popup covers, so the popup must judge it. Only the part of the control
+    /// under the shadow, outside the body, is left to the control.
+    #[test]
+    fn a_popup_judges_its_body_over_a_control_under_it() {
+        let jnode = |k: &str, b: [f64; 4]| json!({"key": k, "role": "button", "text": k, "description": null, "disabled": false, "bounds": b, "children": []});
+        let jewel = json!({"key": null, "role": null, "text": null, "description": null, "disabled": false, "bounds": [0, 0, 240, 140], "children": [
+            jnode("behind", [8.0, 90.0, 60.0, 24.0]),
+            {"key": "menu", "role": null, "text": null, "description": null, "disabled": false, "bounds": [16.0, 30.0, 88.0, 80.0],
+             "popup": {"anchor": "x", "shadow": 12.0}, "children": []}]});
+        let rnode = |k: &str, b: [f64; 4]| json!({"key": k, "role": "button", "name": k, "bounds": b});
+        let rune = json!({"accessibility": {"role": "window", "bounds": [0, 0, 240, 140], "children": [
+            rnode("behind", [8.0, 90.0, 60.0, 24.0]), {"key": "menu", "role": "group", "bounds": [16.0, 30.0, 88.0, 80.0], "children": []}]}});
+        let popups = ["menu".to_string()];
+        let g = Geometry::from_trees(&jewel, &rune, &popups);
+        let jewel_img = Img { w: 240, h: 140, px: vec![[255; 4]; 240 * 140] };
+        let judge = |rune_img: &Img| {
+            let mut heat = vec![0u8; 240 * 140 * 3];
+            judge_frame(&g, &g, &Glyphs::default(), &jewel_img, rune_img, 1.0, "snap", &mut ledger(), &mut heat)
+        };
+        let verdict = |c: &[Value], k: &str| c.iter().find(|c| c["key"] == k).unwrap().clone();
+        // The menu's body over `behind` differs: the menu fails, and `behind`, which it covers, passes.
+        let mut body = Img { w: 240, h: 140, px: jewel_img.px.clone() };
+        for y in 90..110 { for x in 16..68 { body.px[y * 240 + x] = [120, 120, 120, 255]; } }
+        let c = judge(&body);
+        assert_eq!(verdict(&c, "menu")["ok"], json!(false), "{}", verdict(&c, "menu"));
+        assert_eq!(verdict(&c, "behind")["ok"], json!(true), "{}", verdict(&c, "behind"));
+        // The part of `behind` below the body, under the shadow, differs: `behind` fails, the menu passes.
+        let mut below = Img { w: 240, h: 140, px: jewel_img.px.clone() };
+        for y in 110..114 { for x in 8..68 { below.px[y * 240 + x] = [120, 120, 120, 255]; } }
+        let c = judge(&below);
+        assert_eq!(verdict(&c, "menu")["chrome_over_tol"], json!(0), "{}", verdict(&c, "menu"));
+        assert_eq!(verdict(&c, "behind")["ok"], json!(false), "{}", verdict(&c, "behind"));
+    }
+
+    /// Jewel's order decides which popup lies on top (#263). With Ruwel's tree in the other order,
+    /// the menu still leaves nothing of the submenu out, so a Ruwel that draws the menu over the
+    /// submenu fails the submenu's check where they overlap.
+    #[test]
+    fn jewels_order_decides_which_popup_is_on_top() {
+        let jpopup = |k: &str, b: [f64; 4]| json!({"key": k, "role": null, "text": null, "description": null, "disabled": false,
+            "bounds": b, "popup": {"anchor": "x", "shadow": 0.0}, "children": []});
+        let jewel = json!({"key": null, "role": null, "text": null, "description": null, "disabled": false, "bounds": [0, 0, 240, 140],
+            "children": [jpopup("menu", [16.0, 30.0, 88.0, 80.0]), jpopup("sub", [80.0, 70.0, 60.0, 30.0])]});
+        let rgroup = |k: &str, b: [f64; 4]| json!({"key": k, "role": "group", "bounds": b, "children": []});
+        let rune = json!({"accessibility": {"role": "window", "bounds": [0, 0, 240, 140], "children": [
+            rgroup("sub", [80.0, 70.0, 60.0, 30.0]), rgroup("menu", [16.0, 30.0, 88.0, 80.0])]}});
+        let g = Geometry::from_trees(&jewel, &rune, &["menu".to_string(), "sub".to_string()]);
+        let covered = |k: &str| with_covered_left_out(g.jn.iter().find(|n| n.key == k).unwrap(), &g).covered;
+        assert_eq!(covered("menu"), vec![[80.0, 70.0, 60.0, 30.0]]);
+        assert!(covered("sub").is_empty(), "{:?}", covered("sub"));
+        // Ruwel draws the menu's fill over the submenu: the submenu's check sees it.
+        let jewel_img = Img { w: 240, h: 140, px: vec![[255; 4]; 240 * 140] };
+        let mut rune_img = Img { w: 240, h: 140, px: jewel_img.px.clone() };
+        for y in 70..100 { for x in 80..104 { rune_img.px[y * 240 + x] = [120, 120, 120, 255]; } }
+        let mut heat = vec![0u8; 240 * 140 * 3];
+        let c = judge_frame(&g, &g, &Glyphs::default(), &jewel_img, &rune_img, 1.0, "snap", &mut ledger(), &mut heat);
+        let sub = c.iter().find(|c| c["key"] == "sub").unwrap();
+        assert_eq!(sub["ok"], json!(false), "{sub}");
+    }
+
+    /// A popup over the lower half of a label hides the row under the visible text (#263): the ink's
+    /// background comes from the row above, not from the popup, so a change of the visible glyphs'
+    /// colour still fails. Codex's case: a white label at y 40..59, a gray popup from y 50, and the
+    /// glyph rows 47..49 black in Jewel and gray 32 in Ruwel.
+    #[test]
+    fn a_popup_under_visible_text_is_not_its_background() {
+        let (w, h) = (60usize, 80usize);
+        let mut jewel = Img { w, h, px: vec![[255; 4]; w * h] };
+        for y in 50..h { for x in 0..w { jewel.px[y * w + x] = [64, 64, 64, 255]; } }
+        let mut rune = Img { w, h, px: jewel.px.clone() };
+        for y in 47..50 { for x in 10..30 { jewel.px[y * w + x] = [0, 0, 0, 255]; rune.px[y * w + x] = [32, 32, 32, 255]; } }
+        let text: Vec<usize> = (40..50).flat_map(|y| (5..50).map(move |x| y * w + x)).collect();
+        let hidden = |i: usize| i / w >= 50;
+        let (ja, rb) = (ink_colour_visible(&jewel, &text, &hidden).unwrap(), ink_colour_visible(&rune, &text, &hidden).unwrap());
+        assert!(ink_delta(ja, rb) > TEXT_INK_TOL, "{ja:?} {rb:?}");
     }
 
     /// The shadow reaches `shadow` above and at the sides, and one and a half times it below.
