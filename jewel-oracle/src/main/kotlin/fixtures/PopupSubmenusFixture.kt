@@ -1,7 +1,7 @@
 // Popup submenus: the harness fixture for the submenus of Jewel's PopupMenu (#256), in-window as
 // Jewel draws its popups by default. A File button near the window's start opens a menu whose New
-// item opens a submenu, with a nested Template submenu, and a disabled Recent submenu. A Tools
-// button near the window's end opens a menu of the same shape, whose submenus have no room at the
+// item opens a submenu, with a nested Template submenu, and a disabled Recent submenu. On the dark
+// half, a Tools button near the window's end opens a menu of the same shape, whose submenus have no room at the
 // end of their item and go to its start. The comparator judges the pixels of a control even where
 // another popup covers it, so no submenu here covers another menu. The items are built by the MenuScope DSL, which takes no modifier, so they
 // have derived keys under their popup, and each submenu's first item marks its popup.
@@ -115,10 +115,16 @@ object PopupSubmenusFixture : Fixture {
     @Composable
     override fun Content() {
         remember { reset() }
-        IntUiTheme(isDark = false) {
-            Box(Modifier.fillMaxSize().background(JewelTheme.globalColors.panelBackground).padding(16.dp)) {
-                Opener(SIDES[0], Modifier.align(Alignment.TopStart))
-                Opener(SIDES[1], Modifier.align(Alignment.TopEnd))
+        Row(Modifier.fillMaxSize()) {
+            IntUiTheme(isDark = false) {
+                Box(Modifier.weight(1f).fillMaxHeight().background(JewelTheme.globalColors.panelBackground).padding(16.dp)) {
+                    Opener(SIDES[0], Modifier.align(Alignment.TopStart))
+                }
+            }
+            IntUiTheme(isDark = true) {
+                Box(Modifier.weight(1f).fillMaxHeight().background(JewelTheme.globalColors.panelBackground).padding(16.dp)) {
+                    Opener(SIDES[1], Modifier.align(Alignment.TopEnd))
+                }
             }
         }
     }

@@ -1,0 +1,155 @@
+# Menus
+
+`ruwel::menu` is Jewel's `PopupMenu`: a menu of items, separators and submenus that opens in a
+popup drawn inside the window, as Jewel draws its popups by default. The menu and each open submenu
+are focusable popups on Ruwel's popup layer ([popups.md](popups.md)). The menu sits below the
+control that opens it, and each submenu sits beside its item.
+
+![The showcase's Menus page in the light theme: an Edit button with its menu open below it, holding Cut, Copy and Paste with icons and keybindings, a separator, a Find item whose submenu is open beside it, and a disabled Go to Line item](img/menus.png)
+
+![The same page in the dark theme](img/menus-dark.png)
+
+## Using it
+
+The menu and its opener are two elements, because the menu has to sit at the window root, after
+everything it covers. The opener hands its keys to the menu while the menu is open:
+
+```rust
+fn props() -> MenuProps<App> {
+    MenuProps {
+        key: "edit_menu", anchor: "edit", alignment: HorizontalAlignment::START, container_key: None,
+        state: |s| &s.edit_menu, state_mut: |s| &mut s.edit_menu,
+        on_dismiss: Rc::new(|s: &mut App, _mode, tx| { s.edit_open = false; popup::closed(s, tx) }),
+    }
+}
+
+fn entries() -> Vec<MenuEntry<App>> {
+    let find = Submenu::new("find", "find_menu", "Find", vec![
+        MenuEntry::Item(MenuItem::new("find_text", "Find…", |s| s.find()).keybinding(&["⌘", "F"])),
+    ]);
+    vec![
+        MenuEntry::Item(MenuItem::new("cut", "Cut", |s| s.cut()).icon(AllIconsKeys::Actions::MenuCut).keybinding(&["⌘", "X"])),
+        MenuEntry::Separator,
+        MenuEntry::Submenu(find),
+        MenuEntry::Item(MenuItem::new("line", "Go to Line…", |s| s.go_to_line()).enabled(false)),
+    ]
+}
+
+let edit = button(s, t, "edit", "Edit", ButtonKind::Outlined, true, |s| { s.edit_open = true; popup::opened(s, "edit_menu") });
+let opener = menu_opener(edit, "edit", |s| s.edit_open, &props(), entries());
+// ... later, at the window root:
+if s.edit_open { root = root.child(popup_menu(cx, s, t, &icons, props(), entries())) }
+```
+
+The app keeps whether the menu is open, and a `MenuState` with the submenus that are open. The menu
+calls `on_dismiss` when it closes, with the input mode of the dismissal, as Jewel calls
+`onDismissRequest(InputMode)`. An item's `on_click` runs before the menu closes.
+
+Each entry is one of `MenuScope`'s:
+
+| Ruwel | Jewel |
+| --- | --- |
+| `MenuEntry::Item(MenuItem)`, with `icon`, `keybinding`, `enabled` and `selected` | `selectableItem` |
+| `MenuEntry::Submenu(Submenu)`, with `icon` and `enabled` | `submenu` |
+| `MenuEntry::Passive`, a function that builds the content | `passiveItem` |
+| `MenuEntry::Separator` | `separator()` |
+
+## What the menu looks like
+
+The colours and sizes come from Jewel's `MenuStyle` and `PopupContainerStyle` for Int UI, in
+`Theme::menu` and `Theme::popup_container`.
+
+- An item is at least 20 pt tall. Its background is a rounded rectangle, inset 6 pt from each side
+  of the menu. The item is coloured by its state: disabled first, then pressed, hovered, focused,
+  and normal.
+- An item has an icon column when any item of its menu has an icon, and a keybinding column when
+  any has a keybinding. On macOS the keybinding's parts are joined with nothing (`⌘X`), and on the
+  other platforms with `+`.
+- Every item of a menu is as wide as the widest one.
+- A submenu item shows a chevron at its end. While its submenu is open, it keeps its focused colour.
+- A separator is a 1 pt line in a 9 pt box.
+
+## How it works
+
+Where Jewel decides a behaviour in its own code, Ruwel follows the code. Where Jewel leaves it to
+Compose, such as focus traversal, Ruwel follows what the headless oracle measures on Jewel.
+
+The keyboard:
+
+- The menu opens with no item focused, unless an item is selected: then that item has the focus.
+- Down and Tab move the focus to the next item, and Up and Shift-Tab to the previous one. The focus
+  skips separators and disabled items, and goes round from the last item to the first. With no item
+  focused, Down goes to the first item and Up to the last. Home and End do nothing.
+- Enter or Space runs the focused item and closes the menu. When the focused item is a submenu
+  item, Enter and Space open or close its submenu instead, as a click on it does.
+- When the focused item is a submenu item, Right opens its submenu. From then on the keys go to
+  that submenu, because Compose gives the keys to the topmost popup, so Down focuses the submenu's
+  first item. Left closes the submenu and gives the focus back to the item that opened it.
+- Escape closes the menu and every submenu.
+
+The pointer:
+
+- Hovering an item focuses it, unless a mouse button is held. Hovering a disabled item does
+  nothing.
+- Hovering a submenu item opens its submenu. Hovering another item of the same menu closes it.
+- Each menu and submenu keeps a focus of its own, as each popup does in Compose. With the keys in a
+  submenu, moving the pointer onto the item that opened it leaves the submenu's item focused, so
+  Enter clicks that item.
+- A submenu that fits on neither side of its item is moved inside the window, and may cover the
+  menu under it. Only the submenu takes the pointer there, so the menu's items under it aren't
+  hovered.
+- When the pointer leaves a menu's items, the item that had the focus loses it. For the menu itself,
+  the opener has the focus again, and for a submenu, its item has it. The menu's padding counts as
+  outside its items.
+- A press dragged off an item clicks nothing, and no other item looks hovered while the press is
+  held.
+
+Placement:
+
+- The menu goes below its opener. It goes above only when it doesn't fit below and there is more room
+  above. Jewel's `AnchorVerticalMenuPositionProvider` decides, as for a combo box's list.
+- A submenu goes beside its item, 8 pt up. It goes at the item's end when it fits there, or when the
+  end has at least as much room as the start; otherwise it goes at the item's start. Jewel's
+  `AnchorHorizontalMenuPositionProvider` decides, and Ruwel ports it line for line
+  (`menu_position.rs`).
+
+## Closing
+
+| What happens | The menu | `on_dismiss` |
+| --- | --- | --- |
+| A press outside the menu and its submenus, with any button | Closes. The press reaches nothing else. | Called once for each open level, in `Touch` |
+| A press on a menu, outside the submenus over it | Its submenus close, and their item has the focus again | Not called |
+| Escape | Closes | Called once, in `Keyboard` |
+| An item clicked, or run with Enter or Space | Closes, after the item's `on_click` | Called once, in the mode of the last input |
+| The window goes inactive | Stays open | Not called |
+
+The menu switches the input mode to `Keyboard` when the user presses an arrow key, Tab or Escape,
+and to `Touch` when the user presses a mouse button. Hovering an item doesn't change the mode, and
+neither do Enter and Space. So if the user clicks, hovers over an item and then presses Enter, the
+menu closes in `Touch`.
+
+After every kind of closing, the control that opened the menu has the focus again.
+
+## Differences from Jewel
+
+- Compose keeps the input mode for the whole window. Ruwel keeps it in the menu's `MenuState` while
+  the menu is open. A menu opened by Space or Enter on its opener starts in `Keyboard`, and one
+  opened by a press starts in `Touch`. So the mode differs from Jewel's in one case only: the user
+  presses, then opens the menu with a key without using the arrows or Tab first.
+
+## Tests
+
+- `popup_menus` (`rune-intui/src/fixtures/popup_menus.rs`, `jewel-oracle/.../PopupMenusFixture.kt`):
+  a menu in each theme, with icons, keybindings, a separator, a disabled item and a selected item.
+  Its scenarios cover the keyboard and the pointer.
+- `popup_submenus` (`rune-intui/src/fixtures/popup_submenus.rs`, `PopupSubmenusFixture.kt`): a
+  menu with a submenu, a nested submenu and a disabled submenu, light near the window's start and
+  dark near its end. Its scenarios cover hover, the keys, the pointer on a menu while the keys are
+  in its submenu, a press on the menu's separator, clicks on a submenu item, submenus that go to
+  the start of their item, and closing. The fixture records the input mode of each `on_dismiss`.
+- `popup_submenus_narrow` (`rune-intui/src/fixtures/popup_submenus_narrow.rs`,
+  `PopupSubmenusNarrowFixture.kt`): a window too narrow for the submenu, which covers its menu. Its
+  scenario checks behaviour only and takes no snapshot with the submenu open, because the
+  comparator judges the pixels of a control even where another popup covers it (#263).
+- Unit tests in `menu_position.rs` check both position providers in device pixels, and a unit test
+  in `menu.rs` checks that a passive item takes no focus.

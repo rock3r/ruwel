@@ -15,7 +15,7 @@ use rune::{Align, Side, App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, 
 
 pub mod icons;
 
-const SECTIONS: [&str; 22] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes"];
+const SECTIONS: [&str; 23] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -72,6 +72,10 @@ struct App {
     /// The Popups page: whether its popup is open, and the item last picked in it.
     menu_open: bool,
     picked: Option<&'static str>,
+    /// The Menus page: whether its menu is open, its open submenus, and the item last picked in it.
+    edit_open: bool,
+    edit_menu: super::menu::MenuState,
+    edit_picked: Option<&'static str>,
     /// The Combo boxes page: whether its list is open, and the day chosen in it.
     combo_open: bool,
     combo_choice: usize,
@@ -89,7 +93,7 @@ impl Default for App {
     fn default() -> Self {
         App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, clock_ms: 0.0,
               name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
-              files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, combo_open: false, combo_choice: 0, fruit: ListComboState::default(),
+              files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit_open: false, edit_menu: Default::default(), edit_picked: None, combo_open: false, combo_choice: 0, fruit: ListComboState::default(),
               search_files: showcase_search_files(), file_search: Default::default(),
               search_tree: showcase_search_tree(), tree_search: Default::default() }
     }
@@ -219,6 +223,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
         19 => speed_search_page(s, cx, t, scale, body),
         POPUPS => popups_page(s, t, body),
         COMBO_BOXES => combo_boxes_page(s, t, scale, body),
+        MENUS => menus_page(s, t, body),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
             .child(group_header(t, "Disabled group header", false, None, None).w(320.0))
@@ -270,7 +275,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -384,6 +389,12 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     // So does the Combo boxes page's list.
     if s.section == COMBO_BOXES && s.combo_open { return root.child(combo_box_popup(cx, t, COMBO, || weekday_rows(s, t))) }
     if s.section == COMBO_BOXES && s.fruit.open { return root.child(list_combo_box_popup(s, cx, t, FRUIT)) }
+    // And the Menus page's menu, with its open submenus.
+    if s.section == MENUS && s.edit_open {
+        let none;
+        let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
+        return root.child(super::menu::popup_menu(cx, s, t, icons, edit_props(), edit_entries()));
+    }
     root
 }
 
@@ -620,6 +631,56 @@ fn popup_menu(s: &App, cx: &Cx<App>, t: &Theme) -> El {
 /// The Combo boxes page's section.
 const COMBO_BOXES: usize = 21;
 
+/// The Menus page's section.
+const MENUS: usize = 22;
+
+/// The Menus page's menu: anchored at the start of its Edit button; a dismissal closes it.
+fn edit_props() -> super::menu::MenuProps<App> {
+    super::menu::MenuProps {
+        key: "sc_edit_menu", anchor: "sc_edit_open", alignment: super::menu_position::HorizontalAlignment::START, container_key: None,
+        state: |s| &s.edit_menu, state_mut: |s| &mut s.edit_menu,
+        on_dismiss: std::rc::Rc::new(|s: &mut App, _, tx| { s.edit_open = false; popup::closed(s, tx) }),
+    }
+}
+
+/// The Menus page's entries: Cut, Copy and Paste with icons and keybindings, a separator, a Find
+/// submenu with a nested Find in submenu, and a disabled Go to Line.
+fn edit_entries() -> Vec<super::menu::MenuEntry<App>> {
+    use super::icons::AllIconsKeys::Actions;
+    use super::menu::{MenuEntry, MenuItem, Submenu};
+    let item = |key, label, pick: fn(&mut App)| MenuItem::new(key, label, pick);
+    let find_in = Submenu::new("sc_edit_find_in", "sc_edit_find_in_menu", "Find in", vec![
+        MenuEntry::Item(item("sc_edit_project", "Project", |s| s.edit_picked = Some("Find in Project"))),
+        MenuEntry::Item(item("sc_edit_module", "Module", |s| s.edit_picked = Some("Find in Module"))),
+    ]);
+    let find = Submenu::new("sc_edit_find", "sc_edit_find_menu", "Find", vec![
+        MenuEntry::Item(item("sc_edit_find_text", "Find…", |s| s.edit_picked = Some("Find")).icon(Actions::Find).keybinding(&["⌘", "F"])),
+        MenuEntry::Item(item("sc_edit_replace", "Replace…", |s| s.edit_picked = Some("Replace")).icon(Actions::Replace).keybinding(&["⌘", "R"])),
+        MenuEntry::Submenu(find_in),
+    ]);
+    vec![
+        MenuEntry::Item(item("sc_edit_cut", "Cut", |s| s.edit_picked = Some("Cut")).icon(Actions::MenuCut).keybinding(&["⌘", "X"])),
+        MenuEntry::Item(item("sc_edit_copy", "Copy", |s| s.edit_picked = Some("Copy")).icon(Actions::Copy).keybinding(&["⌘", "C"])),
+        MenuEntry::Item(item("sc_edit_paste", "Paste", |s| s.edit_picked = Some("Paste")).icon(Actions::MenuPaste).keybinding(&["⌘", "V"])),
+        MenuEntry::Separator,
+        MenuEntry::Submenu(find),
+        MenuEntry::Item(item("sc_edit_line", "Go to Line…", |s| s.edit_picked = Some("Go to Line")).keybinding(&["⌘", "L"]).enabled(false)),
+    ]
+}
+
+/// Jewel's popup menu (`ruwel::menu`): the Edit button opens it, the arrows, Tab, hover and Right
+/// and Left move through it and its submenus, and a click, Enter or Space picks an item.
+fn menus_page(s: &App, t: &Theme, body: El) -> El {
+    let open = button(s, t, "sc_edit_open", "Edit", ButtonKind::Outlined, true, |s: &mut App| { s.edit_open = true; popup::opened(s, "sc_edit_menu") });
+    let picked = s.edit_picked.unwrap_or("nothing yet");
+    // The captions sit above the button, so the menu opens over empty space.
+    body
+        .child(caption(t, "The arrows, Tab and the pointer move through it".into()))
+        .child(caption(t, "Right opens a submenu and Left closes it".into()))
+        .child(caption(t, format!("Picked: {picked}")))
+        .child(row().child(super::menu::menu_opener(open, "sc_edit_open", |s: &App| s.edit_open, &edit_props(), edit_entries())))
+}
+
 const WEEKDAYS: [(&str, &str); 7] = [("sc_day_0", "Monday"), ("sc_day_1", "Tuesday"), ("sc_day_2", "Wednesday"), ("sc_day_3", "Thursday"),
     ("sc_day_4", "Friday"), ("sc_day_5", "Saturday"), ("sc_day_6", "Sunday")];
 
@@ -741,6 +802,8 @@ const SCENES: &[Scene] = &[
     ("combo-boxes-dark", |s| { s.section = COMBO_BOXES; s.mode = Mode::Dark; s.combo_choice = 2; s.combo_open = true }),
     ("list-combo-boxes", |s| { s.section = COMBO_BOXES; s.fruit = ListComboState { open: true, selected: 3, ..ListComboState::default() } }),
     ("list-combo-boxes-dark", |s| { s.section = COMBO_BOXES; s.mode = Mode::Dark; s.fruit = ListComboState { open: true, selected: 3, ..ListComboState::default() } }),
+    ("menus", |s| { s.section = MENUS; s.edit_open = true; s.edit_menu.path = vec!["sc_edit_find"]; popup::opened(s, "sc_edit_menu") }),
+    ("menus-dark", |s| { s.section = MENUS; s.mode = Mode::Dark; s.edit_open = true; s.edit_menu.path = vec!["sc_edit_find"]; popup::opened(s, "sc_edit_menu") }),
 ];
 
 /// Types `text` into a search, as a user would, and finds its matches among `entries`.
@@ -835,6 +898,28 @@ mod tests {
         assert!(!rt.state.menu_open);
         assert!(rt.find("sc_popup_copy").is_none());
         assert_eq!(rt.state.ix.focused, Some("sc_popup_open"));
+    }
+
+    /// The Menus page: the button opens the menu; Down, Right and Down reach Find… in the Find
+    /// submenu, and Enter picks it, closes every level and gives the focus back to the button.
+    #[test]
+    fn the_menus_page_opens_its_menu_and_picks_in_a_submenu() {
+        use rune::{Key, KeyEvent, Mods};
+        let mut rt = crate::ruwel::fonts::runtime(App { section: MENUS, ..App::default() }, view, (720.0, 420.0), Env::new(false, 2.0));
+        let settle = |rt: &mut Runtime<App>| for _ in 0..5 { rt.frame(1.0 / 60.0); };
+        let key = |rt: &mut Runtime<App>, k: Key| { rt.key(KeyEvent { key: k.clone(), mods: Mods::default() }); rt.key_up(KeyEvent { key: k, mods: Mods::default() }); settle(rt); };
+        settle(&mut rt);
+        let (x, y) = rt.find("sc_edit_open").unwrap();
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
+        assert!(rt.state.edit_open);
+        for _ in 0..4 { key(&mut rt, Key::Down) }
+        assert_eq!(rt.state.ix.focused, Some("sc_edit_find"), "Cut, Copy, Paste, then Find: the separator is skipped");
+        key(&mut rt, Key::Right);
+        key(&mut rt, Key::Down);
+        assert_eq!(rt.state.ix.focused, Some("sc_edit_find_text"));
+        key(&mut rt, Key::Enter);
+        assert_eq!((rt.state.edit_picked, rt.state.edit_open, rt.state.edit_menu.path.len()), (Some("Find"), false, 0));
+        assert_eq!(rt.state.ix.focused, Some("sc_edit_open"));
     }
 
     /// The sidebar's rows, whose hover handlers are written by hand, take no hover while the

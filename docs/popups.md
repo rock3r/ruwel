@@ -2,7 +2,8 @@
 
 Jewel draws its popups, such as a combo box's list, inside the window, as Compose does by default.
 Ruwel's `ruwel::popup` draws them the same way. This page covers what a popup does, how a control
-opens one, and what it doesn't do yet. The combo box (#205) is its first user.
+opens one, and what it doesn't do yet. The combo box (#205, [combo_boxes.md](combo_boxes.md)) and
+the menu (#256, [menus.md](menus.md)) use it.
 
 The showcase's Popups page opens one from a button. Its items are Ruwel buttons, and a press on one
 picks it and leaves the popup open, as Jewel's `PopupContainer` does with its content:
@@ -29,6 +30,10 @@ as the focused layer, and Ruwel copies each of its rules:
   while the popup is open, and the mouse wheel over it scrolls nothing. When the popup closes, the
   control under the pointer is hovered again.
 - **The content behind stays in the accessibility tree,** with the popup's content.
+
+A focusable popup can also leave the pointer outside it to what is under it, as Jewel's submenus
+do (`PopupProperties::consume_pointer_input_outside` false). Such a popup has no layer under it: a
+press outside reaches the content under it, and the popup's owner decides whether it closes.
 
 The rules come from Compose ui-desktop 1.12.1, the version the oracle runs: `window/Popup.skiko.kt`
 and `scene/CanvasLayersComposeScene.skiko.kt`. `rune-intui/src/ruwel/popup.rs` names the file and
@@ -95,8 +100,9 @@ position is then kept inside the window, as Compose's `clipPosition` does.
 - **A popup that opens while another element has focus, or none has.** Its keys need a way to
   reach it without the opener's handler. That needs Rune: the request is our issue #225.
 - **Tab inside the popup.** In Compose, Tab moves the popup's focus from one of its controls to the
-  next. Ruwel's popup takes the Tab key and moves the focus nowhere. Speed search needs a text field
-  inside a popup, and that case will be planned together with speed search.
+  next. Ruwel's popup takes the Tab key and moves the focus nowhere, unless the popup's own key
+  handler moves it, as the menu's does. Speed search needs a text field inside a popup, and that
+  case will be planned together with speed search.
 
 ## How popups are tested
 

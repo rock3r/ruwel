@@ -1,13 +1,14 @@
 //! Popup submenus: the harness fixture for the submenus of Jewel's `PopupMenu` (#256), the same
 //! layout as the Jewel oracle's `PopupSubmenusFixture.kt`. A File button near the window's start
 //! opens a menu (`ruwel::menu`) whose New item opens a submenu, with a nested Template submenu, and
-//! a disabled Recent submenu; a Tools button near the window's end opens a menu of the same shape,
+//! a disabled Recent submenu; on the dark half, a Tools button near the window's end opens a menu of
+//! the same shape,
 //! whose submenus have no room at the end of their item and go to its start. The comparator judges
 //! the pixels of a control even where another popup covers it, so no submenu here covers another
 //! menu.
 //! Scenarios: `scenarios/popup_submenus/`.
 use super::Spec;
-use rune::{Cx, El, col, el, row};
+use rune::{Cx, El, col, row};
 use ruwel::menu::{Dismiss, MenuEntry, MenuItem, MenuProps, MenuState, Submenu, menu_opener, popup_menu};
 use ruwel::menu_position::HorizontalAlignment;
 use ruwel::popup::{closed, opened};
@@ -104,15 +105,20 @@ fn opener(s: &State, t: &Theme, h: usize) -> El {
     menu_opener(b, SIDES[h].open, is_open, &props(h), entries(h))
 }
 
+fn theme(h: usize) -> Theme { if h == 1 { Theme::dark() } else { Theme::light() } }
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let t = &Theme::light();
+    // The light half with the File button at its start, the dark half with the Tools button at its end.
+    let half = |h: usize| {
+        let t = &theme(h);
+        let c = col().w(260.0).h_full().fill(t.global_colors.panel_background).padding(16.0);
+        (if h == 0 { c.items_start() } else { c.items_end() }).child(opener(s, t, h))
+    };
     // As in the buttons fixture: a press on empty space keeps the focus, as in Compose.
-    let root = col().w_full().h_full().fill(t.global_colors.panel_background).padding(16.0)
-        .on_press(|_: &mut State| {}).preserve_focus_on_press(true);
-    let mut root = track_window_activation::<State>(root)
-        .child(row().w_full().child(opener(s, t, 0)).child(el().grow(1.0)).child(opener(s, t, 1)));
+    let root = row().w_full().h_full().on_press(|_: &mut State| {}).preserve_focus_on_press(true);
+    let mut root = track_window_activation::<State>(root).child(half(0)).child(half(1));
     for h in 0..2 {
-        if s.open[h] { root = root.child(popup_menu(cx, s, t, &s.icons, props(h), entries(h))) }
+        if s.open[h] { root = root.child(popup_menu(cx, s, &theme(h), &s.icons, props(h), entries(h))) }
     }
     root
 }
