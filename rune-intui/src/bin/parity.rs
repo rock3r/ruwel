@@ -117,6 +117,17 @@ fn label_rects(v: &Value) -> Vec<[f64; 4]> {
     deep(v, &mut out);
     out
 }
+/// The boxes of the texts that the element keyed `key` draws, from the `elements` of Rune's dump,
+/// which holds every element, those hidden from the accessibility tree too: each text element
+/// under it but not under a keyed descendant, which is a control of its own.
+fn element_text_rects(elements: &[Value], key: &str) -> Vec<[f64; 4]> {
+    let Some(base) = elements.iter().find(|e| e["key"] == key).and_then(|e| e["path"].as_str()) else { return vec![] };
+    let prefix = format!("{base}/");
+    elements.iter().filter(|e| e["role"] == "text").filter_map(|e| {
+        let rest = e["path"].as_str()?.strip_prefix(&prefix)?;
+        rest.split('/').all(|seg| seg.starts_with('#')).then(|| bounds(&e["rect"]))
+    }).collect()
+}
 fn jewel_nodes(v: &Value, out: &mut Vec<Node>) { jewel_nodes_in(v, None, out); }
 /// [`jewel_nodes`] inside the popup `popup`. The oracle writes an open popup as a node with a
 /// `popup` field (its anchor and its shadow size), whose children are the popup's nodes (#206).
@@ -315,6 +326,13 @@ impl Geometry {
         let mut g = Geometry { jn: vec![], rn: vec![], labels: vec![], images: vec![] };
         jewel_nodes(jewel, &mut g.jn);
         rune_nodes_with(&rune["accessibility"], popups, &mut g.rn, &mut g.labels, &mut g.images);
+        // A text hidden from the accessibility tree, as a tab's label that the tab carries as its
+        // name (#255), is still drawn: its box comes from the dump's elements.
+        let elements = rune["elements"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        let hidden: Vec<(String, [f64; 4])> = g.rn.iter().filter(|n| !g.labels.iter().any(|(k, _)| *k == n.key))
+            .flat_map(|n| element_text_rects(elements, &n.key).into_iter().map(|b| (n.key.clone(), clip_rect(b, n.b))))
+            .filter(|(_, b)| b[2] > 0.0).collect();
+        g.labels.extend(hidden);
         g
     }
     /// The geometry in the `name` trees of fixture `fx`: `out/{jewel,rune}/<fx>/<name>.tree.json`.
@@ -1256,6 +1274,25 @@ mod label_tests {
         rune_nodes(&control, &mut nodes, &mut labels, &mut images);
         assert_eq!(labels.iter().filter(|(k, _)| k == "seg").count(), 2);
         assert_eq!(labels.iter().filter(|(k, _)| k == "inner").map(|(_, b)| b[0]).collect::<Vec<_>>(), vec![40.0]);
+    }
+
+    /// A tab whose label is hidden from the accessibility tree (#255) is judged as text over the
+    /// label it draws, which the dump's elements hold; a keyed descendant's text stays its own.
+    #[test]
+    fn a_text_hidden_from_the_accessibility_tree_is_still_judged_as_text() {
+        let jewel = json!({"key": "tab", "role": "tab", "text": "Tab 2", "bounds": [0.0, 0.0, 100.0, 40.0]});
+        let rune = json!({
+            "accessibility": {"key": "tab", "role": "tab", "name": "Tab 2", "bounds": [0.0, 0.0, 100.0, 40.0], "children": [
+                {"key": "close", "role": "button", "bounds": [80.0, 12.0, 16.0, 16.0], "children": []}]},
+            "elements": [
+                {"key": "tab", "path": "#0/tab", "role": "tab", "rect": [0.0, 0.0, 100.0, 40.0]},
+                {"path": "#0/tab/#0", "role": "group", "rect": [8.0, 12.0, 60.0, 16.0]},
+                {"path": "#0/tab/#0/#1", "role": "text", "text": "Tab 2", "rect": [28.0, 12.5, 34.5, 15.5]},
+                {"key": "close", "path": "#0/tab/close", "role": "button", "rect": [80.0, 12.0, 16.0, 16.0]},
+                {"path": "#0/tab/close/#0", "role": "text", "text": "x", "rect": [82.0, 12.0, 10.0, 16.0]},
+            ]});
+        let g = Geometry::from_trees(&jewel, &rune, &[]);
+        assert_eq!(g.labels, vec![("tab".to_string(), [28.0, 12.5, 34.5, 15.5]), ("close".to_string(), [82.0, 12.0, 10.0, 16.0])]);
     }
 
     /// A control with a label of its own keeps only that one, as before.

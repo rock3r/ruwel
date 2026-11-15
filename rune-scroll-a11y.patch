@@ -1,0 +1,94 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 2454ae5a..b3272f8c 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -3777,6 +3777,7 @@ name = "rune"
+ version = "0.0.1"
+ dependencies = [
+  "accesskit",
++ "accesskit_consumer",
+  "accesskit_macos",
+  "accesskit_unix",
+  "accesskit_windows",
+diff --git a/crates/rune/Cargo.toml b/crates/rune/Cargo.toml
+index d30ab5c3..0dba273d 100644
+--- a/crates/rune/Cargo.toml
++++ b/crates/rune/Cargo.toml
+@@ -191,6 +191,8 @@ futures-util = { version = "0.3", optional = true }
+ wgpu = { version = "30", default-features = false, features = ["vulkan", "dx12"] }
+ 
+ [dev-dependencies]
++# The filter that platform adapters apply, for the accessibility tree tests (#255).
++accesskit_consumer = "0.39.2"
+ # The HLSL wgpu generates, for the precompiled uber shader (`render/dxbc_tests.rs`).
+ log = "0.4"
+ # Live buffer counts (`Device::get_internal_counters`) for the upload tests.
+diff --git a/crates/rune/src/a11y/dump.rs b/crates/rune/src/a11y/dump.rs
+index 78576cbe..19d16477 100644
+--- a/crates/rune/src/a11y/dump.rs
++++ b/crates/rune/src/a11y/dump.rs
+@@ -86,7 +86,10 @@ impl Tree<'_> {
+             Some(accesskit::Live::Assertive) => states.push("live-assertive"),
+             _ => {}
+         }
+-        if n.clips_children() { states.push("clips"); }
++        // A scroll viewport clips what it scrolls, though the AccessKit node doesn't say so: a node
++        // marked clips_children would make AccessKit's adapters drop the children scrolled out of
++        // view (ruwel #255).
++        if n.clips_children() || n.scroll_x().is_some() || n.scroll_y().is_some() { states.push("clips"); }
+         if !states.is_empty() { v["states"] = json!(states); }
+         let actions: Vec<&str> = ACTIONS.iter().filter(|(a, _)| n.supports_action(*a)).map(|(_, s)| *s).collect();
+         if !actions.is_empty() { v["actions"] = json!(actions); }
+diff --git a/crates/rune/src/a11y/node.rs b/crates/rune/src/a11y/node.rs
+index 01275237..e1934264 100644
+--- a/crates/rune/src/a11y/node.rs
++++ b/crates/rune/src/a11y/node.rs
+@@ -192,7 +192,8 @@ impl<S: 'static> Runtime<S> {
+             let [x, y] = self.content_to_window(i, st.drawn);
+             shift = [shift[0] + x, shift[1] + y];
+             node.set_transform(Affine::translate((-f64::from(x), -f64::from(y))));
+-            node.set_clips_children();
++            // Not clips_children: AccessKit would drop every child scrolled out of the viewport but
++            // the first, and Compose keeps them all, so a reader can reach them and scroll them in.
+             node.set_scroll_y(st.offset);
+             node.set_scroll_y_min(0.0);
+             node.set_scroll_y_max(st.max.max(0.0));
+diff --git a/crates/rune/src/a11y/tests.rs b/crates/rune/src/a11y/tests.rs
+index 7716d613..7dd27bcd 100644
+--- a/crates/rune/src/a11y/tests.rs
++++ b/crates/rune/src/a11y/tests.rs
+@@ -440,3 +440,34 @@ fn updates_report_structure_and_motion_beyond_accesskit_events() {
+     assert!(rt.a11y_update().is_some(), "a scroll sends its viewport");
+     assert!(rt.a11y_changes().moved, "a scroll moves boxes");
+ }
++
++
++#[derive(Default)]
++struct Wide;
++
++/// Eight 100-point buttons in a row that scrolls sideways in a 250-point viewport.
++fn wide(_: &Wide, _: &mut Cx<Wide>) -> El {
++    let mut r = crate::row();
++    for i in 1..=8 {
++        r = r.child(crate::el().key(format!("b{i}")).role("button").label(format!("Button {i}")).w(100.0).h(30.0));
++    }
++    crate::col().child(crate::el().key("area").w(250.0).h(30.0).scroll_x().child(r))
++}
++
++/// What a platform adapter shows of a scrolled row (#255): AccessKit's common filter, which the
++/// macOS, Windows and Unix adapters apply, keeps every button, also those scrolled far out of the
++/// viewport, so a screen reader can reach them and scroll them into view, as Compose's tree does.
++#[test]
++fn a_reader_reaches_every_child_of_a_scrolled_row() {
++    use accesskit_consumer::{FilterResult, NodeRef, Tree, common_filter};
++    let mut rt = Runtime::new(Wide, wide, (300.0, 100.0), Env::new(true, 2.0));
++    rt.frame(0.0);
++    let tree = Tree::new(rt.accessibility_tree(), true);
++    fn buttons(n: &NodeRef, out: &mut Vec<String>) {
++        if n.role() == accesskit::Role::Button && common_filter(n) == FilterResult::Include { out.push(n.label().unwrap_or_default()); }
++        for c in n.filtered_children(&common_filter) { buttons(&c, out); }
++    }
++    let mut seen = vec![];
++    buttons(&tree.state().root(), &mut seen);
++    assert_eq!(seen, (1..=8).map(|i| format!("Button {i}")).collect::<Vec<_>>());
++}

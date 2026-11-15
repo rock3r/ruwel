@@ -119,4 +119,23 @@ mod tests {
         rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
         assert_eq!(rt.state.closed[0], 1, "the click asks Tab 2 to close");
     }
+
+    /// What a screen reader gets of the strips (#255): the platform adapters filter Rune's tree with
+    /// AccessKit's common filter, which drops the children of a clipping scroll viewport that lie
+    /// outside it, all but the first. Tab 6 lies outside the default strip, and Jewel's tree has it,
+    /// so rune-scroll-a11y.patch keeps it: without the patch, this fails.
+    #[test]
+    fn a_screen_reader_reaches_the_tab_scrolled_out_of_the_strip() {
+        use accesskit_consumer::{FilterResult, NodeRef, Tree, common_filter};
+        let mut rt = runtime::<State>();
+        settle(&mut rt);
+        let tree = Tree::new(rt.accessibility_tree(), true);
+        fn names(n: &NodeRef, out: &mut Vec<String>) {
+            if common_filter(n) == FilterResult::Include && let Some(l) = n.label() { out.push(l) }
+            for c in n.filtered_children(&common_filter) { names(&c, out); }
+        }
+        let mut seen = vec![];
+        names(&tree.state().root(), &mut seen);
+        assert_eq!(seen.iter().filter(|n| *n == "Tab 6").count(), 2, "Tab 6 in the light and the dark strip: {seen:?}");
+    }
 }

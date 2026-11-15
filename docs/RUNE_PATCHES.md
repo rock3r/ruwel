@@ -10,6 +10,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | --- | --- |
 | `rune-on_focus_change.patch` | `El::on_focus_change` |
 | `rune-pixel-centring.patch` | Centring rounded to device pixels (#139) |
+| `rune-scroll-a11y.patch` | Children scrolled out of view stay in the accessibility tree (#255) |
 
 Each patch owns its files: no two patches change the same file. That keeps each patch separable
 from the others when Rune moves on.
@@ -38,6 +39,35 @@ A child placed with `absolute`, and any axis that is not centred, keeps its exac
 
 `rune-intui/src/ruwel/pixel_centring_tests.rs` checks the rounding at 1x, 1.5x, 2x and 3x, and
 Rune's own test suite passes with the patch.
+
+## rune-scroll-a11y.patch
+
+This patch keeps every child of a scroll viewport in the accessibility tree that screen readers get,
+also the children scrolled far out of view, as Compose's tree has them.
+
+Rune marks each scroll viewport as clipping its children (AccessKit's `clips_children`). AccessKit's
+macOS adapter filters the tree with `accesskit_consumer::common_filter`, which then drops each child
+that lies outside the viewport, except the first one next to a child that shows. This is measured on
+macOS. On Windows and Linux the same filter applies, read in the source of `accesskit_consumer`
+0.39.2, not yet measured. So in the tab strips fixture, the default strip's
+Tab 6, wholly outside the strip, wasn't in the tree on macOS, while Jewel's tree has it, and a
+VoiceOver user couldn't reach it. In a row of eight 100-point buttons that scrolls in a 250-point
+viewport, the macOS tree had buttons 1 to 4 without the patch and all 8 with it.
+
+The patch removes the `set_clips_children` call for scroll viewports in
+`crates/rune/src/a11y/node.rs`. A viewport keeps its scroll offsets and actions, and each child
+keeps its `scroll-into-view` action, so a reader that moves to a child out of view scrolls it in.
+Rune's tree dump (`crates/rune/src/a11y/dump.rs`) now derives the `clips` state from a node's
+scroll offsets, horizontal or vertical, as well as from `clips_children`. In the dump, `clips`
+describes the clipping of what a viewport draws, which the patch leaves in place, not AccessKit's
+flag. The parity comparator clips Rune's bounds by that state, as Jewel's tree does (#217), and
+Rune's test of it stays as it is. The patch adds
+`a_reader_reaches_every_child_of_a_scrolled_row` to Rune's accessibility tests, which applies the
+common filter to that row; it needs `accesskit_consumer` as a dev-dependency.
+
+`a_screen_reader_reaches_the_tab_scrolled_out_of_the_strip` in
+`rune-intui/src/fixtures/tab_strips.rs` applies the same filter to the tab strips fixture and fails
+without the patch.
 
 ## Updating Rune
 

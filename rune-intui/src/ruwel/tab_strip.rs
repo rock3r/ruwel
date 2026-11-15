@@ -149,7 +149,9 @@ fn tab_el<S: HasIx + HasScrolls>(s: &S, t: &Theme, icons: &Icons, scale: f32, ki
     let (c, m) = (&style.colors, &style.metrics);
     let content_color = c.content_for(st).unwrap_or(t.content_color);
     let alpha = t.tab.editor.content_alpha.content_for(st);
-    let label = text(tab.label).font(t.body()).rounded_lines().color(content_color.alpha(content_color.a * alpha));
+    // The tab carries the label as its name, as Jewel merges a tab's text into the tab, so the text
+    // isn't a node of its own in the accessibility tree (#255).
+    let label = text(tab.label).font(t.body()).rounded_lines().color(content_color.alpha(content_color.a * alpha)).a11y_hidden();
     // Jewel's `SimpleTabContent`: the icon, then the label, in a row that takes the content alpha.
     // The two don't overlap, so the icon's own opacity draws what the row's would.
     let content = match tab.icon {
@@ -245,6 +247,22 @@ mod tests {
         rt.button_down(x, y, rune::PointerButton::Middle);
         rt.button_up(x, y, rune::PointerButton::Middle);
         settle(rt);
+    }
+
+    /// As Jewel merges a tab's text into the tab (#255): in the accessibility tree a tab holds its
+    /// close button and no text node of its own; the tab carries the label as its name.
+    #[test]
+    fn a_tab_holds_no_text_node_of_its_own() {
+        fn find<'a>(n: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+            if n["key"] == key { return Some(n) }
+            n["children"].as_array()?.iter().find_map(|c| find(c, key))
+        }
+        let rt = strip(0);
+        let tree = rt.accessibility_json();
+        let tab = find(&tree, "Tab 2").expect("Tab 2 in the tree");
+        assert_eq!(tab["name"], "Tab 2");
+        let kids: Vec<_> = tab["children"].as_array().map(|c| c.iter().map(|k| k["role"].as_str().unwrap_or("").to_string()).collect()).unwrap_or_default();
+        assert_eq!(kids, ["button"], "{tab}");
     }
 
     /// As Jewel's (#253): a tab's close icon is a button named "Close tab" in the accessibility
