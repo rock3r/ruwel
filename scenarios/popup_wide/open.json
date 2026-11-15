@@ -1,0 +1,11 @@
+{
+  "name": "open",
+  "doc": "A menu wider than its window (#267). A click on File opens a menu of New, Open and a last item wider than the window: Compose gives the popup's content the window's size as its maximum, so the menu is as wide as the window, at its start, and the last item's text wraps onto two lines. Down focuses New, Down Open, Down the last item, and Enter clicks it and closes the menu. Ruwel spaces the two lines by the full line height, as Compose does (ruwel::wrapping).",
+  "steps": [
+    {"op": "click", "key": "w_button", "snap": "real_wide_open"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down", "snap": "real_wide_last_item"},
+    {"op": "key", "name": "Enter"}
+  ]
+}

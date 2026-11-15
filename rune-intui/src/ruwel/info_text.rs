@@ -2,12 +2,12 @@
 //! `medium` typography (Inter 12 on a 15-point line in Int UI). It is plain text: no input, no
 //! focus, and accessibility tools read it as text.
 use super::Theme;
-use rune::{El, text};
+use rune::El;
 
 /// A Jewel `InfoText` showing `label`. It wraps at the width its parent gives it.
 pub fn info_text(t: &Theme, label: &str) -> El {
-    // Jewel's Text wraps at its width by default (`softWrap = true`).
-    text(label.to_string()).font(t.typography.medium.to_rune()).rounded_lines().wrap().color(t.global_colors.text.info)
+    // Jewel's Text wraps at its width by default (`softWrap = true`), with Compose's line spacing.
+    super::wrapping::wrapping_text(&t.typography.medium, label).color(t.global_colors.text.info)
 }
 
 #[cfg(test)]

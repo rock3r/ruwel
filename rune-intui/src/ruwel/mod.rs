@@ -11,6 +11,7 @@ pub mod icon_button;
 pub mod icons;
 pub mod interaction;
 pub mod info_text;
+pub mod wrapping;
 pub mod lazy_tree;
 pub mod link;
 pub mod popup;

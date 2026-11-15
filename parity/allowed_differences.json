@@ -644,32 +644,6 @@
       "owner": "#2"
     },
     {
-      "id": "info-texts-wrapped-height",
-      "check": "tree",
-      "target": {
-        "component": "wrapped",
-        "field": "bounds"
-      },
-      "allow": {
-        "tolerance_pt": 1.0
-      },
-      "reason": "info_texts fixture: the InfoText that wraps onto three lines. Compose spaces the lines by the full 15 sp line height and trims only the first and the last line, so it is 15 x 2 + 14.52 = 44.5 dp; Rune spaces its lines by the 14.5 pt line box it gets for a single trimmed line, so it is 43.5 pt. Rune cannot trim only the outer lines (anomalyco/rune#107). The text's pixels match; only the height differs.",
-      "owner": "#10"
-    },
-    {
-      "id": "info-texts-dark-wrapped-height",
-      "check": "tree",
-      "target": {
-        "component": "dark_wrapped",
-        "field": "bounds"
-      },
-      "allow": {
-        "tolerance_pt": 1.0
-      },
-      "reason": "info_texts fixture: the InfoText that wraps onto three lines. Compose spaces the lines by the full 15 sp line height and trims only the first and the last line, so it is 15 x 2 + 14.52 = 44.5 dp; Rune spaces its lines by the 14.5 pt line box it gets for a single trimmed line, so it is 43.5 pt. Rune cannot trim only the outer lines (anomalyco/rune#107). The text's pixels match; only the height differs.",
-      "owner": "#10"
-    },
-    {
       "id": "split-layouts-tab-focuses-handle",
       "check": "behaviour",
       "target": {
@@ -1349,7 +1323,10 @@
     {"id": "tab-strips-close-icon-edges-default-tab-4-close-file-2-selected", "check": "pixels", "target": {"component": "default_tab_4_close", "scene": "file_2_selected", "field": "chrome_ratio"}, "allow": {"max": 0.0275}, "reason": "The close icon default_tab_4_close, keyed with every close icon for the accessibility tree (#253), is judged as a control of its own. Both sides draw the same closeSmall.svg at the same place, as for default_tab_2_close: the difference lies along both edges of each stroke and none inside, edge antialiasing (resvg against Skia on screen), as with class.svg (#74). Measured on screen at 2x in gate run 43678254422: 0.0250.", "owner": "#258"},
     {"id": "tab-strips-close-icon-edges-default-tab-5-close-file-2-selected", "check": "pixels", "target": {"component": "default_tab_5_close", "scene": "file_2_selected", "field": "chrome_ratio"}, "allow": {"max": 0.0275}, "reason": "The close icon default_tab_5_close, keyed with every close icon for the accessibility tree (#253), is judged as a control of its own. Both sides draw the same closeSmall.svg at the same place, as for default_tab_2_close: the difference lies along both edges of each stroke and none inside, edge antialiasing (resvg against Skia on screen), as with class.svg (#74). Measured on screen at 2x in gate run 43678254422: 0.0250.", "owner": "#258"},
     {"id": "tab-strips-close-icon-edges-default-tab-6-close-file-2-selected", "check": "pixels", "target": {"component": "default_tab_6_close", "scene": "file_2_selected", "field": "chrome_ratio"}, "allow": {"max": 0.0275}, "reason": "The close icon default_tab_6_close, keyed with every close icon for the accessibility tree (#253), is judged as a control of its own. Both sides draw the same closeSmall.svg at the same place, as for default_tab_2_close: the difference lies along both edges of each stroke and none inside, edge antialiasing (resvg against Skia on screen), as with class.svg (#74). Measured on screen at 2x in gate run 43678254422: 0.0250.", "owner": "#258"},
-    {"id": "tab-strips-close-icon-edges-editor-tab-2-close-file-2-selected", "check": "pixels", "target": {"component": "editor_tab_2_close", "scene": "file_2_selected", "field": "chrome_ratio"}, "allow": {"max": 0.0275}, "reason": "The close icon editor_tab_2_close, keyed with every close icon for the accessibility tree (#253), is judged as a control of its own. Both sides draw the same closeSmall.svg at the same place, as for default_tab_2_close: the difference lies along both edges of each stroke and none inside, edge antialiasing (resvg against Skia on screen), as with class.svg (#74). Measured on screen at 2x in gate run 43678254422: 0.0250.", "owner": "#258"}
+    {"id": "tab-strips-close-icon-edges-editor-tab-2-close-file-2-selected", "check": "pixels", "target": {"component": "editor_tab_2_close", "scene": "file_2_selected", "field": "chrome_ratio"}, "allow": {"max": 0.0275}, "reason": "The close icon editor_tab_2_close, keyed with every close icon for the accessibility tree (#253), is judged as a control of its own. Both sides draw the same closeSmall.svg at the same place, as for default_tab_2_close: the difference lies along both edges of each stroke and none inside, edge antialiasing (resvg against Skia on screen), as with class.svg (#74). Measured on screen at 2x in gate run 43678254422: 0.0250.", "owner": "#258"},
+    {"id": "popup-wide-frame-half-point-open", "check": "pixels", "target": {"component": "w_menu_box", "scene": "real_wide_open", "field": "chrome_ratio"}, "allow": {"max": 0.052}, "reason": "popup_wide (#267): a menu narrowed to its 180 pt window, whose last item wraps onto two lines. Ruwel spaces the lines as Compose does (ruwel::wrapping::wrapping_text), but its last line keeps the rounded single-line box, 15.5 pt against Compose's 15.73: the item is 40.5 pt against Jewel's 41 and the menu 101.5 against 102, so the frame's bottom edge and its shadow sit half a point higher (anomalyco/rune#107). Measured on screen at 2x in gate run 43731996358: chrome 0.0472.", "owner": "anomalyco/rune#107"},
+    {"id": "popup-wide-frame-half-point-last-item", "check": "pixels", "target": {"component": "w_menu_box", "scene": "real_wide_last_item", "field": "chrome_ratio"}, "allow": {"max": 0.052}, "reason": "popup_wide (#267): a menu narrowed to its 180 pt window, whose last item wraps onto two lines. Ruwel spaces the lines as Compose does (ruwel::wrapping::wrapping_text), but its last line keeps the rounded single-line box, 15.5 pt against Compose's 15.73: the item is 40.5 pt against Jewel's 41 and the menu 101.5 against 102, so the frame's bottom edge and its shadow sit half a point higher (anomalyco/rune#107). Measured on screen at 2x in gate run 43731996358: chrome 0.0472.", "owner": "anomalyco/rune#107"},
+    {"id": "popup-wide-wrapped-item-half-point", "check": "pixels", "target": {"component": "w_long", "scene": "real_wide_last_item", "field": "chrome_ratio"}, "allow": {"max": 0.031}, "reason": "popup_wide (#267): a menu narrowed to its 180 pt window, whose last item wraps onto two lines. Ruwel spaces the lines as Compose does (ruwel::wrapping::wrapping_text), but its last line keeps the rounded single-line box, 15.5 pt against Compose's 15.73: the item is 40.5 pt against Jewel's 41 and the menu 101.5 against 102, so the frame's bottom edge and its shadow sit half a point higher (anomalyco/rune#107). With the item focused, its background shows the half point at its bottom edge. Measured on screen at 2x in gate run 43731996358: chrome 0.0279; its text mean is within the budget.", "owner": "anomalyco/rune#107"}
   ],
   "shims": [
     {
@@ -1357,7 +1334,7 @@
       "constant": "LINE_TRIM_SHIM",
       "file": "rune-intui/src/ruwel/theme/global.rs",
       "value": 1.5,
-      "reason": "Compose trims the leading of a single line (LineHeightStyle Trim.Both), so one line of Inter takes its ascent and descent, size x (1984 + 494) / 2048: 15.73 dp for Inter 13 and 14.52 dp for Inter 12, rounded to device pixels. Rune cannot trim a line box, and rounds one up to device pixels when the text asks (El::rounded_lines, as every Ruwel text does), so TextStyle::rune_line_height gives Rune Inter's natural height rounded to the nearest half point (15.5 pt and 14.5 pt). For a family whose metrics Ruwel does not know (JetBrains Mono), the line box is the theme's line height minus LINE_TRIM_SHIM, 1.5 pt.",
+      "reason": "Compose trims the leading of a single line (LineHeightStyle Trim.Both), so one line of Inter takes its ascent and descent, size x (1984 + 494) / 2048: 15.73 dp for Inter 13 and 14.52 dp for Inter 12, rounded to device pixels. Rune cannot trim a line box, and rounds one up to device pixels when the text asks (El::rounded_lines, as every Ruwel text does), so TextStyle::rune_line_height gives Rune Inter's natural height rounded to the nearest half point (15.5 pt and 14.5 pt). For a family whose metrics Ruwel does not know (JetBrains Mono), the line box is the theme's line height minus LINE_TRIM_SHIM, 1.5 pt. Text that wraps is spaced by the full line height instead, as Compose spaces the lines after the first, and its box loses the difference at its top and bottom (ruwel::wrapping::wrapping_text, #267): an InfoText of three lines is 44.5 pt, as Jewel's, and popup_wide's two-line item is 40.5 pt against Jewel's 41, as Ruwel's last line keeps the rounded single-line box.",
       "owner": "anomalyco/rune#107"
     }
   ]

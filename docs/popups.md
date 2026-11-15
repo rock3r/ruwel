@@ -88,7 +88,9 @@ virtual rows, must be built inside `ruwel::interaction::in_popup_scope` too.
 
 A popup is placed by Rune's `El::anchored`, or by a `PopupPositionProvider`: Compose's interface,
 given the anchor's rectangle, the window's size and the popup's size. With `clipping_enabled`, the
-position is then kept inside the window, as Compose's `clipPosition` does.
+position is then kept inside the window, as Compose's `clipPosition` does. A popup is never larger
+than the window: Compose gives its content the window's size as its maximum, and so does Ruwel, so
+a wider popup is as wide as the window and its text wraps (#267).
 
 ## What it doesn't do yet
 

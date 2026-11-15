@@ -180,7 +180,14 @@ pub fn popup_layer<S: 'static>(cx: &Cx<S>, key: &'static str, props: PopupProper
         Some(f) => { m.borrow_mut().insert(key, Rc::new(f.clone()) as Rc<dyn std::any::Any>); }
         None => { m.borrow_mut().remove(key); }
     });
-    let content = super::interaction::in_popup_scope(key, content);
+    let mut content = super::interaction::in_popup_scope(key, content);
+    // The window's size, from the layer that fills it, is the popup's maximum, as Compose measures a
+    // popup's content with the window's size as its constraints (P): a wider popup is as wide as the
+    // window, and its text wraps. Until the layer is laid out, there is no maximum.
+    let window = cx.layout(&layer_key(key)).map(|r| (r[2], r[3]));
+    let max = window.filter(|(w, h)| *w > 0.0 && *h > 0.0);
+    if let Some((w, h)) = max { content = content.max_w(w).max_h(h) }
+    let window = window.unwrap_or((0.0, 0.0));
     let keys = handlers.clone();
     // A press inside the popup's bounds stays in it, of any button: Compose's layer calls its
     // outside listener only for a press outside the popup. So a press on what takes none, such as the
@@ -202,12 +209,12 @@ pub fn popup_layer<S: 'static>(cx: &Cx<S>, key: &'static str, props: PopupProper
     });
     let mut panel = el().key(key).child(others).child(primary).child(content)
         .on_key(move |s: &mut S, k, tx| forward_keys(s, k, tx, props, &keys));
+    if let Some((w, h)) = max { panel = panel.max_w(w).max_h(h) }
     panel = match placement {
         PopupPlacement::Anchored { anchor, side, align, gap } => panel.anchored(anchor, side, align, gap),
         PopupPlacement::Provider { anchor, provider } => {
             // The anchor's, the window's and the popup's rectangles from layout; until the popup is
             // measured it stays at the origin, and the view runs again in the same commit.
-            let window = cx.layout(&layer_key(key)).map_or((0.0, 0.0), |r| (r[2], r[3]));
             let size = cx.layout(key).map_or((0.0, 0.0), |r| (r[2], r[3]));
             let at = cx.layout(anchor).map_or((0.0, 0.0), |a| {
                 let p = provider.calculate_position(a, window, false, size);

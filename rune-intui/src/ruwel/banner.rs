@@ -17,7 +17,7 @@ use super::divider::{DividerLook, Orientation, divider_with};
 use super::icons::{AllIconsKeys, IconHints, IconKey};
 use super::theme::BannerStyle;
 use super::{HasIx, Icons, Theme, icon_action_button, link};
-use rune::{El, row, col, text};
+use rune::{El, row, col};
 
 /// The kind of message a banner shows, which picks its style and its icon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,7 +71,7 @@ pub fn default_banner<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, kin
         .pl(m.padding.start).pr(m.padding.end).pt(m.padding.top).pb(m.padding.bottom).center_y()
         .child(row().size(16.0, 16.0).center().child(icon))
         .child(row().w(8.0))
-        .child(row().grow(1.0).w(0.0).child(text(message).font(t.body()).rounded_lines().wrap().color(t.content_color)));
+        .child(row().grow(1.0).w(0.0).child(super::wrapping::wrapping_text(&t.default_text_style, message).color(t.content_color)));
     if !links.is_empty() || !icon_actions.is_empty() {
         let mut actions = row().gap(8.0).center_y();
         for l in links.iter().take(visible_links(links.len())) { actions = actions.child(link(s, t, scale, l.key, l.label, true, l.on_click)); }
@@ -113,10 +113,10 @@ pub fn inline_banner<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, kind
     // Jewel's `Column` places its texts at the start, each as wide as its words.
     let mut words = col().pr(reserved).items_start();
     if let Some(title) = title {
-        let bold = rune::TextStyle { weight: 700.0, ..t.body() };
-        words = words.child(text(title).font(bold).rounded_lines().wrap().color(t.content_color)).child(row().h(SPACING));
+        let bold = super::theme::TextStyle { font_weight: 700.0, ..t.default_text_style.clone() };
+        words = words.child(super::wrapping::wrapping_text(&bold, title).color(t.content_color)).child(row().h(SPACING));
     }
-    words = words.child(text(message).font(t.body()).rounded_lines().wrap().color(t.content_color));
+    words = words.child(super::wrapping::wrapping_text(&t.default_text_style, message).color(t.content_color));
     let mut column = col().grow(1.0).w(0.0).child(words);
     if !links.is_empty() {
         // Jewel's action row always lays out its "More" dropdown link, 16 points tall, even when it

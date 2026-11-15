@@ -114,6 +114,8 @@ Placement:
   end has at least as much room as the start; otherwise it goes at the item's start. Jewel's
   `AnchorHorizontalMenuPositionProvider` decides, and Ruwel ports it line for line
   (`menu_position.rs`).
+- A menu is never wider than the window. When its items need more room, the menu is as wide as the
+  window and their labels wrap onto more lines ([popups.md](popups.md)).
 
 ## Closing
 
