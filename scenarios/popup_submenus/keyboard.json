@@ -1,0 +1,23 @@
+{
+  "name": "keyboard",
+  "doc": "Keys in Jewel's submenus (#256). Down focuses New, and Right opens its submenu without moving the focus. The keys then go to the submenu, the topmost layer: Down focuses File, then Folder, then Template, and Right opens the nested submenu. Down focuses Kotlin, and Up goes round to Java. Left closes the nested submenu and gives the focus back to Template; Left again closes New's submenu and gives it back to New. Down focuses Open, and Up comes back to New. Enter opens its submenu; Space then goes to the submenu, which has no item focused, and does nothing. Down focuses File, and Enter clicks it and closes every level.",
+  "steps": [
+    {"op": "click", "key": "file_button"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Right", "snap": "real_submenus_right_opens"},
+    {"op": "key", "name": "Down", "snap": "real_submenus_file_focused"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Right", "snap": "real_submenus_nested_open"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Up", "snap": "real_submenus_java_focused"},
+    {"op": "key", "name": "Left", "snap": "real_submenus_left_closes_nested"},
+    {"op": "key", "name": "Left"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Up"},
+    {"op": "key", "name": "Enter"},
+    {"op": "key", "name": "Space"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Enter"}
+  ]
+}

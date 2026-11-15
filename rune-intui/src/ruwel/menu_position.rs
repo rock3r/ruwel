@@ -1,6 +1,8 @@
-//! Jewel's `AnchorVerticalMenuPositionProvider` (J `Popup.kt:533-591`) and `IntRect.constrainedIn`
+//! Jewel's `AnchorVerticalMenuPositionProvider` (J `Popup.kt:533-591`),
+//! `AnchorHorizontalMenuPositionProvider` (J `Popup.kt:593-643`) and `IntRect.constrainedIn`
 //! (J `Popup.kt:645-663`), ported line for line: where a menu or a combo box's list goes, below its
-//! anchor or above it, kept inside the window less a margin.
+//! anchor or above it, and where a submenu goes, beside its item, kept inside the window less a
+//! margin.
 //!
 //! Compose works in whole device pixels: the anchor's and the popup's bounds are integer pixels, and
 //! the offset and the margins are rounded with `roundToPx`. So the provider turns its inputs into
@@ -70,6 +72,67 @@ impl AnchorVerticalMenuPositionProvider {
         let y = if goes_below { anchor_bottom + offset_y } else { anchor_top - offset_y - content.1 };
 
         (constrained_in([x, y, x + content.0, y + content.1], bounds), goes_below)
+    }
+}
+
+/// A vertical alignment as Compose's `BiasAlignment.Vertical`: -1 is the top, 0 the centre, 1 the
+/// bottom.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VerticalAlignment(pub f32);
+impl VerticalAlignment {
+    pub const TOP: VerticalAlignment = VerticalAlignment(-1.0);
+    pub const CENTER: VerticalAlignment = VerticalAlignment(0.0);
+    pub const BOTTOM: VerticalAlignment = VerticalAlignment(1.0);
+
+    /// `BiasAlignment.Vertical.align`: the offset of `size` inside `space`, rounded half up.
+    fn align(self, size: i32, space: i32) -> i32 { round_px((space - size) as f32 / 2.0 * (1.0 + self.0)) }
+}
+
+/// `AnchorHorizontalMenuPositionProvider`, where a submenu goes: to the anchor's end when it fits
+/// there or there is at least as much room there as at its start, otherwise to its start; aligned
+/// with the anchor vertically, moved by the offset; then kept inside the window less `margin`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AnchorHorizontalMenuPositionProvider {
+    /// `contentOffset`, in points: x moves the popup away from the anchor's side (mirrored in a
+    /// right-to-left layout), y down.
+    pub offset: (f32, f32),
+    pub margin: Margin,
+    pub alignment: VerticalAlignment,
+    /// The display scale: device pixels per point (Compose's density).
+    pub scale: f32,
+}
+
+impl AnchorHorizontalMenuPositionProvider {
+    /// The same decision in device pixels, as Compose takes it: the popup's top-left corner.
+    pub fn position_px(&self, anchor: [i32; 4], window: (i32, i32), rtl: bool, content: (i32, i32)) -> (i32, i32) {
+        let px = |v: f32| round_px(v * self.scale);
+        let (left_margin, right_margin) = if rtl { (px(self.margin.end), px(self.margin.start)) } else { (px(self.margin.start), px(self.margin.end)) };
+        let (top_margin, bottom_margin) = (px(self.margin.top), px(self.margin.bottom));
+        let bounds = [left_margin, top_margin, window.0 - right_margin, window.1 - bottom_margin];
+
+        let offset_x = px(self.offset.0) * if rtl { -1 } else { 1 };
+        let offset_y = px(self.offset.1);
+
+        let [anchor_left, anchor_top, anchor_width, anchor_height] = anchor;
+        let anchor_right = anchor_left + anchor_width;
+        let y = anchor_top + self.alignment.align(content.1, anchor_height) + offset_y;
+
+        // Jewel compares the room on each side of the anchor in the window, not in the layout's
+        // direction, and the offset counts against both.
+        let left_spacing = anchor_left - offset_x - bounds[0];
+        let right_spacing = bounds[2] - anchor_right - offset_x;
+        let x = if right_spacing > content.0 || right_spacing >= left_spacing { anchor_right + offset_x } else { anchor_left - offset_x - content.0 };
+
+        constrained_in([x, y, x + content.0, y + content.1], bounds)
+    }
+}
+
+impl PopupPositionProvider for AnchorHorizontalMenuPositionProvider {
+    fn calculate_position(&self, anchor: [f32; 4], window: (f32, f32), rtl: bool, content: (f32, f32)) -> (f32, f32) {
+        let px = |v: f32| round_px(v * self.scale);
+        let anchor = [px(anchor[0]), px(anchor[1]), px(anchor[2]), px(anchor[3])];
+        let (x, y) = self.position_px(anchor, (px(window.0), px(window.1)), rtl, (px(content.0), px(content.1)));
+        (x as f32 / self.scale, y as f32 / self.scale)
     }
 }
 
@@ -163,5 +226,41 @@ mod tests {
     fn calculate_position_works_in_points() {
         // The first case in points at 2x.
         assert_eq!(combo(2.0).calculate_position([10.0, 10.0, 100.0, 30.0], (300.0, 200.0), false, (100.0, 50.0)), (10.0, 42.0));
+    }
+
+    /// Jewel's submenu: offset 8 pt up, the popup container's 6 pt margin above and below, top
+    /// aligned, at 2x.
+    fn submenu(scale: f32) -> AnchorHorizontalMenuPositionProvider {
+        AnchorHorizontalMenuPositionProvider { offset: (0.0, -8.0), margin: Margin { top: 6.0, bottom: 6.0, ..Margin::default() },
+            alignment: VerticalAlignment::TOP, scale }
+    }
+
+    #[test]
+    fn a_submenu_goes_to_the_items_end_8_pt_up_when_it_fits() {
+        // A 300x48 px item at (40, 100) in an 800x500 px window; a 200x150 px submenu.
+        assert_eq!(submenu(2.0).position_px([40, 100, 300, 48], (800, 500), false, (200, 150)), (340, 84));
+    }
+
+    #[test]
+    fn a_submenu_goes_to_the_start_when_it_doesnt_fit_at_the_end_and_there_is_more_room_there() {
+        // Item from 500 to 700: 100 px at the end, 500 at the start; the submenu ends at the item's start.
+        assert_eq!(submenu(2.0).position_px([500, 100, 200, 48], (800, 500), false, (200, 150)), (300, 84));
+        // The same room both ways: it goes to the end, and is moved back inside the window.
+        assert_eq!(submenu(2.0).position_px([300, 100, 200, 48], (800, 500), false, (400, 150)), (400, 84));
+    }
+
+    #[test]
+    fn a_submenu_is_kept_inside_the_windows_margin() {
+        // Near the bottom: moved up so its bottom is 12 px (6 pt) above the window's.
+        assert_eq!(submenu(2.0).position_px([40, 400, 300, 48], (800, 500), false, (200, 150)), (340, 338));
+        // Near the top: the 8 pt offset would put it above the margin.
+        assert_eq!(submenu(2.0).position_px([40, 10, 300, 48], (800, 500), false, (200, 150)), (340, 12));
+    }
+
+    #[test]
+    fn right_to_left_a_submenu_mirrors_its_offset_but_not_its_side() {
+        // Jewel decides the side by the room in the window whatever the direction, and mirrors x.
+        let p = AnchorHorizontalMenuPositionProvider { offset: (4.0, 0.0), ..submenu(1.0) };
+        assert_eq!(p.position_px([40, 100, 300, 24], (800, 500), true, (200, 100)), (336, 100));
     }
 }

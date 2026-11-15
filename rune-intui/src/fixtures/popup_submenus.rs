@@ -1,0 +1,256 @@
+//! Popup submenus: the harness fixture for the submenus of Jewel's `PopupMenu` (#256), the same
+//! layout as the Jewel oracle's `PopupSubmenusFixture.kt`. A File button near the window's start
+//! opens a menu (`ruwel::menu`) whose New item opens a submenu, with a nested Template submenu, and
+//! a disabled Recent submenu; a Tools button near the window's end opens a menu of the same shape,
+//! whose submenus have no room at the end of their item and go to its start. The comparator judges
+//! the pixels of a control even where another popup covers it, so no submenu here covers another
+//! menu.
+//! Scenarios: `scenarios/popup_submenus/`.
+use super::Spec;
+use rune::{Cx, El, col, el, row};
+use ruwel::menu::{Dismiss, MenuEntry, MenuItem, MenuProps, MenuState, Submenu, menu_opener, popup_menu};
+use ruwel::menu_position::HorizontalAlignment;
+use ruwel::popup::{closed, opened};
+use ruwel::{ButtonKind, HasIx, Icons, Ix, Theme, button, track_window_activation};
+use serde_json::{Map, Value};
+use std::rc::Rc;
+use std::sync::Arc;
+
+pub struct State {
+    pub ix: Ix,
+    pub icons: Icons,
+    /// Whether each side's menu is open, start then end.
+    pub open: [bool; 2],
+    pub dismissed: [u32; 2],
+    /// The items clicked, in order, by key.
+    pub clicked: Vec<&'static str>,
+    /// Each menu's open submenus.
+    pub menus: [MenuState; 2],
+}
+impl Default for State {
+    fn default() -> Self {
+        State { ix: Ix::default(), icons: Icons::new(Arc::new(|| {})).blocking(), open: [false; 2], dismissed: [0; 2], clicked: Vec::new(),
+                menus: Default::default() }
+    }
+}
+impl HasIx for State {
+    fn ix(&self) -> &Ix { &self.ix }
+    fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+}
+
+/// One side's menu, by key and text: the button, the submenu item, its popup and its two items, the
+/// nested submenu item, its popup and its two items, a plain item, the disabled submenu item, its
+/// popup and its item, and the last item. The two sides have their own names, so each submenu's
+/// first item tells the oracle which popup it is.
+struct Side {
+    open: &'static str, menu: &'static str, menu_box: &'static str, button: &'static str,
+    sub: (&'static str, &'static str), sub_menu: &'static str, sub1: (&'static str, &'static str), sub2: (&'static str, &'static str),
+    nested: (&'static str, &'static str), nested_menu: &'static str, nested1: (&'static str, &'static str), nested2: (&'static str, &'static str),
+    plain: (&'static str, &'static str), off: (&'static str, &'static str), off_menu: &'static str, off1: (&'static str, &'static str),
+    last: (&'static str, &'static str),
+}
+const SIDES: [Side; 2] = [
+    Side { open: "file_button", menu: "file_menu", menu_box: "file_menu_box", button: "File",
+           sub: ("new", "New"), sub_menu: "new_menu", sub1: ("file", "File"), sub2: ("folder", "Folder"),
+           nested: ("template", "Template"), nested_menu: "template_menu", nested1: ("kotlin", "Kotlin"), nested2: ("java", "Java"),
+           plain: ("open", "Open"), off: ("recent", "Recent"), off_menu: "recent_menu", off1: ("recent_file", "notes.txt"), last: ("close", "Close") },
+    Side { open: "tools_button", menu: "tools_menu", menu_box: "tools_menu_box", button: "Tools",
+           sub: ("end_export", "Export"), sub_menu: "end_export_menu", sub1: ("end_pdf", "PDF"), sub2: ("end_png", "PNG"),
+           nested: ("end_format", "Format"), nested_menu: "end_format_menu", nested1: ("end_light", "Light theme"), nested2: ("end_dark", "Dark theme"),
+           plain: ("end_print", "Print"), off: ("end_history", "History"), off_menu: "end_history_menu", off1: ("end_history_file", "draft.txt"),
+           last: ("end_quit", "Quit") },
+];
+
+/// What each item's click records, by side: the submenu's two items, the nested one's two, the
+/// plain item, the disabled submenu's item, and the last item.
+const CLICKS: [[fn(&mut State); 7]; 2] = [
+    [|s| s.clicked.push("file"), |s| s.clicked.push("folder"), |s| s.clicked.push("kotlin"), |s| s.clicked.push("java"),
+     |s| s.clicked.push("open"), |s| s.clicked.push("recent_file"), |s| s.clicked.push("close")],
+    [|s| s.clicked.push("end_pdf"), |s| s.clicked.push("end_png"), |s| s.clicked.push("end_light"), |s| s.clicked.push("end_dark"),
+     |s| s.clicked.push("end_print"), |s| s.clicked.push("end_history_file"), |s| s.clicked.push("end_quit")],
+];
+
+/// The menu: a submenu with two items and a nested submenu, a plain item, a separator, a disabled
+/// submenu, and a last item.
+fn entries(h: usize) -> Vec<MenuEntry<State>> {
+    let (k, c) = (&SIDES[h], &CLICKS[h]);
+    let item = |(key, label): (&'static str, &'static str), click| MenuEntry::Item(MenuItem::new(key, label, click));
+    let nested = Submenu::new(k.nested.0, k.nested_menu, k.nested.1, vec![item(k.nested1, c[2]), item(k.nested2, c[3])]);
+    let sub = Submenu::new(k.sub.0, k.sub_menu, k.sub.1, vec![item(k.sub1, c[0]), item(k.sub2, c[1]), MenuEntry::Submenu(nested)]);
+    let off = Submenu::new(k.off.0, k.off_menu, k.off.1, vec![item(k.off1, c[5])]).enabled(false);
+    vec![MenuEntry::Submenu(sub), item(k.plain, c[4]), MenuEntry::Separator, MenuEntry::Submenu(off), item(k.last, c[6])]
+}
+
+/// Each menu's props: anchored at the start of its File button; a dismissal closes it.
+fn props(h: usize) -> MenuProps<State> {
+    let on_dismiss: Dismiss<State> = if h == 0 {
+        Rc::new(|s: &mut State, tx| { s.open[0] = false; s.dismissed[0] += 1; closed(s, tx) })
+    } else {
+        Rc::new(|s: &mut State, tx| { s.open[1] = false; s.dismissed[1] += 1; closed(s, tx) })
+    };
+    let state: fn(&State) -> &MenuState = if h == 0 { |s| &s.menus[0] } else { |s| &s.menus[1] };
+    let state_mut: fn(&mut State) -> &mut MenuState = if h == 0 { |s| &mut s.menus[0] } else { |s| &mut s.menus[1] };
+    MenuProps { key: SIDES[h].menu, anchor: SIDES[h].open, alignment: HorizontalAlignment::START, container_key: Some(SIDES[h].menu_box),
+                state, state_mut, on_dismiss }
+}
+
+/// The File button that toggles side `h`'s menu.
+fn opener(s: &State, t: &Theme, h: usize) -> El {
+    let open: fn(&mut State) = if h == 0 { |s| { s.open[0] = true; opened(s, "file_menu") } } else { |s| { s.open[1] = true; opened(s, "tools_menu") } };
+    let is_open: fn(&State) -> bool = if h == 0 { |s| s.open[0] } else { |s| s.open[1] };
+    let b = button(s, t, SIDES[h].open, SIDES[h].button, ButtonKind::Outlined, true, open);
+    menu_opener(b, SIDES[h].open, is_open, &props(h), entries(h))
+}
+
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let t = &Theme::light();
+    // As in the buttons fixture: a press on empty space keeps the focus, as in Compose.
+    let root = col().w_full().h_full().fill(t.global_colors.panel_background).padding(16.0)
+        .on_press(|_: &mut State| {}).preserve_focus_on_press(true);
+    let mut root = track_window_activation::<State>(root)
+        .child(row().w_full().child(opener(s, t, 0)).child(el().grow(1.0)).child(opener(s, t, 1)));
+    for h in 0..2 {
+        if s.open[h] { root = root.child(popup_menu(cx, s, t, &s.icons, props(h), entries(h))) }
+    }
+    root
+}
+
+impl Spec for State {
+    const NAME: &'static str = "popup_submenus";
+    const SIZE: (f32, f32) = (520.0, 240.0);
+    const SCENES: &'static [(&'static str, fn(&mut Self))] = &[("normal", |_| {})];
+    fn view(s: &Self, cx: &mut Cx<Self>) -> El { view(s, cx) }
+    fn observe(&self, into: &mut Map<String, Value>) {
+        for (h, p) in ["", "end_"].iter().enumerate() {
+            into.insert(format!("{p}menu_shown"), self.open[h].into());
+            into.insert(format!("{p}dismissals"), self.dismissed[h].into());
+        }
+        into.insert("clicked".into(), self.clicked.clone().into());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::{runtime, settle};
+    use rune::{Key, KeyEvent, Mods};
+
+    fn click(rt: &mut rune::Runtime<State>, key: &str) {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no element {key}"));
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
+        settle(rt);
+    }
+    fn hover(rt: &mut rune::Runtime<State>, key: &str) {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no element {key}"));
+        rt.pointer_move(x, y);
+        settle(rt);
+    }
+    fn press(rt: &mut rune::Runtime<State>, k: Key) {
+        rt.key(KeyEvent { key: k.clone(), mods: Mods::default() }); rt.key_up(KeyEvent { key: k, mods: Mods::default() });
+        settle(rt);
+    }
+    fn rect(rt: &rune::Runtime<State>, k: &str) -> [f32; 4] {
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).unwrap_or_else(|| panic!("no {k}")).rect
+    }
+
+    /// The submenus sit where the oracle measures Jewel's: beside their item, 8 pt up, at its end
+    /// when there is room, and at its start near the window's end.
+    #[test]
+    fn submenus_sit_beside_their_item_as_jewels_do() {
+        let mut rt = runtime::<State>();
+        click(&mut rt, "file_button");
+        hover(&mut rt, "new");
+        hover(&mut rt, "template");
+        assert_eq!(rect(&rt, "file_menu"), [16.0, 46.0, 91.0, 118.0]);
+        assert_eq!(rect(&rt, "new_menu"), [105.0, 45.0, 104.5, 85.0]);
+        assert_eq!(rect(&rt, "template_menu"), [207.5, 91.0, 62.5, 61.0]);
+        press(&mut rt, Key::Escape);
+        click(&mut rt, "tools_button");
+        hover(&mut rt, "end_export");
+        hover(&mut rt, "end_format");
+        assert_eq!(rect(&rt, "tools_menu"), [428.0, 46.0, 92.0, 118.0]);
+        assert_eq!(rect(&rt, "end_export_menu"), [339.0, 45.0, 91.0, 85.0], "no room at the end: at the start");
+        assert_eq!(rect(&rt, "end_format_menu"), [240.0, 91.0, 101.0, 61.0], "nor at Format's: at its start too");
+    }
+
+    /// Hovering opens a submenu and focuses its item; the keys go to the submenu; Left closes it
+    /// and gives the focus back to its item; Escape closes every level.
+    #[test]
+    fn the_keys_go_to_the_last_submenu_opened() {
+        let mut rt = runtime::<State>();
+        click(&mut rt, "file_button");
+        hover(&mut rt, "new");
+        assert_eq!((rt.state.menus[0].path.as_slice(), rt.state.ix.focused), (&["new"][..], Some("new")));
+        press(&mut rt, Key::Down);
+        assert_eq!(rt.state.ix.focused, Some("file"), "Down goes to the submenu's first item");
+        assert!(rt.state.ix.state("new", true).focused || rt.state.menus[0].path == ["new"], "New keeps its focus look");
+        press(&mut rt, Key::Left);
+        assert_eq!((rt.state.menus[0].path.len(), rt.state.ix.focused), (0, Some("new")));
+        press(&mut rt, Key::Right);
+        press(&mut rt, Key::Down);
+        press(&mut rt, Key::Down);
+        press(&mut rt, Key::Down);
+        press(&mut rt, Key::Right);
+        assert_eq!(rt.state.menus[0].path, ["new", "template"]);
+        press(&mut rt, Key::Escape);
+        assert_eq!((rt.state.open[0], rt.state.menus[0].path.len(), rt.state.ix.focused), (false, 0, Some("file_button")));
+    }
+
+    /// Under an open submenu, Enter and Space on its item do nothing: the keys go to the submenu,
+    /// which has no item focused. A click on the item, with the pointer on it, closes the submenu,
+    /// and another opens it again.
+    #[test]
+    fn a_submenu_item_toggles_on_click_and_leaves_its_keys_to_the_submenu() {
+        let mut rt = runtime::<State>();
+        click(&mut rt, "file_button");
+        press(&mut rt, Key::Down);
+        press(&mut rt, Key::Enter);
+        assert_eq!(rt.state.menus[0].path, ["new"]);
+        press(&mut rt, Key::Text(" ".into()));
+        assert_eq!(rt.state.menus[0].path, ["new"], "Space went to the submenu");
+        hover(&mut rt, "new");
+        click(&mut rt, "new");
+        assert!(rt.state.menus[0].path.is_empty());
+        click(&mut rt, "new");
+        assert_eq!(rt.state.menus[0].path, ["new"]);
+    }
+
+    /// Each level keeps its own focus, as each of Jewel's popups does (scenario `hover_parent`):
+    /// hovering the item of the open submenu leaves the focus in the submenu, so Enter clicks it;
+    /// hovering it with a nested submenu open closes that one and gives the focus back to its item;
+    /// hovering another item of the menu closes the submenu and focuses that item.
+    #[test]
+    fn hovering_the_open_submenus_item_leaves_the_submenu_its_focus() {
+        let mut rt = runtime::<State>();
+        click(&mut rt, "file_button");
+        for k in [Key::Down, Key::Right, Key::Down, Key::Down] { press(&mut rt, k) }
+        assert_eq!(rt.state.ix.focused, Some("folder"));
+        hover(&mut rt, "new");
+        assert_eq!((rt.state.menus[0].path.as_slice(), rt.state.ix.focused), (&["new"][..], Some("folder")));
+        press(&mut rt, Key::Enter);
+        assert_eq!((rt.state.clicked.as_slice(), rt.state.open[0]), (&["folder"][..], false));
+
+        click(&mut rt, "file_button");
+        hover(&mut rt, "new");
+        hover(&mut rt, "template");
+        hover(&mut rt, "kotlin");
+        assert_eq!(rt.state.ix.focused, Some("kotlin"));
+        hover(&mut rt, "new");
+        assert_eq!((rt.state.menus[0].path.as_slice(), rt.state.ix.focused), (&["new"][..], Some("template")));
+        hover(&mut rt, "open");
+        assert_eq!((rt.state.menus[0].path.len(), rt.state.ix.focused), (0, Some("open")));
+    }
+
+    /// A press on the menu's separator, with the keys in its submenu, closes the submenu and gives
+    /// the focus back to New, as Left does (scenario `press_separator`).
+    #[test]
+    fn a_press_on_the_menu_gives_the_focus_back_to_the_submenus_item() {
+        let mut rt = runtime::<State>();
+        click(&mut rt, "file_button");
+        for k in [Key::Down, Key::Right, Key::Down, Key::Down] { press(&mut rt, k) }
+        rt.pointer_move(80.0, 112.0); rt.pointer_down(80.0, 112.0); rt.pointer_up(80.0, 112.0); settle(&mut rt);
+        assert_eq!((rt.state.menus[0].path.len(), rt.state.ix.focused), (0, Some("new")));
+        press(&mut rt, Key::Down);
+        assert_eq!(rt.state.ix.focused, Some("open"));
+    }
+}

@@ -113,7 +113,7 @@ fun SemanticsNodeInteractionsProvider.treeJson(fixture: Fixture): String {
     if (fixture.popups.isEmpty()) {
         onRoot(useUnmergedTree = false).fetchSemanticsNode().toJson(sb, derivedKeyIds(fixture.derivedKeys))
     } else {
-        val r = roots(fixture.popups)
+        val r = roots(fixture.popups, fixture.derivedKeys)
         r.main.toJson(sb, derivedKeyIds(fixture.derivedKeys, fixture.popups), r.popups)
     }
     return sb.toString()
@@ -126,7 +126,7 @@ fun SemanticsNodeInteractionsProvider.treeJson(fixture: Fixture): String {
  * these (#206), as the popups are closed in `normal.tree.json`.
  */
 fun SemanticsNodeInteractionsProvider.popupsJson(fixture: Fixture): JsonObject {
-    val r = roots(fixture.popups)
+    val r = roots(fixture.popups, fixture.derivedKeys)
     val derived = derivedKeyIds(fixture.derivedKeys, fixture.popups)
     return buildJsonObject {
         put("open", JsonArray(r.popups.map { p -> Json.parseToJsonElement(StringBuilder().also { p.toJson(it, derived) }.toString()) }))
@@ -185,7 +185,7 @@ fun main(args: Array<String>) {
                 if (fixture.clocked) mainClock.autoAdvance = false
                 setContent { NoCaretBlink { fixture.Content() } }
                 waitForIdle()
-                requireContentFillsWindow(fixture.name, fixture.width, fixture.height, fixture.popups)
+                requireContentFillsWindow(fixture.name, fixture.width, fixture.height, fixture.popups, fixture.derivedKeys)
                 scene.key?.let { k ->
                     val c = nodeWithKey(k, fixture.derivedKeys, fixture.popups).pointerCentre()
                     mainRoot(fixture.popups).performMouseInput { moveTo(c); if (scene.press) press() }
@@ -196,7 +196,7 @@ fun main(args: Array<String>) {
                 ImageIO.write(img, "png", File(out, "${scene.name}.png"))
                 // A forced-state scene is judged at normal.tree.json, which holds no popup, so its
                 // popups would not be checked (#206). A popup is opened by a scenario step instead.
-                if (fixture.popups.isNotEmpty()) check(roots(fixture.popups).popups.isEmpty()) {
+                if (fixture.popups.isNotEmpty()) check(roots(fixture.popups, fixture.derivedKeys).popups.isEmpty()) {
                     "${fixture.name}, scene ${scene.name}: a popup is open in a forced-state scene; open it in a scenario step with a snap"
                 }
                 if (scene.name == "normal") writeTree(fixture, File(out, "normal.tree.json"))
@@ -256,7 +256,7 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File, popups: MutableLi
         val keys = SceneKeys(this)
         setContent { keys.Window { WindowFocus(windowFocused) { NoCaretBlink { fixture.Content() } } } }
         waitForIdle()
-        requireContentFillsWindow(fixture.name, fixture.width, fixture.height, fixture.popups)
+        requireContentFillsWindow(fixture.name, fixture.width, fixture.height, fixture.popups, fixture.derivedKeys)
         if (fixture.clocked) startClock()
         // Pointer steps send their input through the main root, which enters the scene's input
         // handler as scene.sendPointerEvent does: the popup layers get it too (SceneKeys.kt).

@@ -22,7 +22,7 @@ import androidx.compose.ui.test.isFocused
 data class DerivedKey(val key: String, val parent: String, val role: String, val name: String, val lazy: Boolean = false)
 
 /** A node's accessible name: its text, or its content description when it has no text. */
-private fun SemanticsNode.accessibleName(): String? =
+internal fun SemanticsNode.accessibleName(): String? =
     config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
         ?: config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ")
 
@@ -109,7 +109,7 @@ internal fun parentsFirst(keys: List<DerivedKey>): List<DerivedKey> {
 fun SemanticsNodeInteractionsProvider.derivedKeyIds(keys: List<DerivedKey>, popups: List<PopupSpec> = emptyList()): Map<Int, String> {
     if (keys.isEmpty()) return emptyMap()
     if (popups.isEmpty()) return resolveDerivedKeys(allRoots(), keys)
-    val r = roots(popups)
+    val r = roots(popups, keys)
     val open = r.popups.associate { it.spec.key to it.box }
     return resolveDerivedKeys(r.all, keys, open, popups.map { it.key }.toSet() - open.keys)
 }
@@ -122,7 +122,7 @@ fun SemanticsNode.keyIn(derived: Map<Int, String>): String? = config.getOrNull(S
  * names its box.
  */
 fun SemanticsNodeInteractionsProvider.nodeWithKey(key: String, keys: List<DerivedKey>, popups: List<PopupSpec> = emptyList()): SemanticsNode {
-    val r = if (popups.isEmpty()) null else roots(popups)
+    val r = if (popups.isEmpty()) null else roots(popups, keys)
     r?.popups?.firstOrNull { it.spec.key == key }?.let { return it.box }
     val all = r?.all ?: allRoots()
     val derived = derivedKeyIds(keys, popups)
@@ -154,8 +154,14 @@ fun SemanticsNodeInteractionsProvider.windowFocusedKey(keys: List<DerivedKey>, f
 
 private fun SemanticsNodeInteractionsProvider.focusedKeyIn(keys: List<DerivedKey>, flagOnly: (SemanticsNode) -> Boolean, popups: List<PopupSpec>, where: (SemanticsNode) -> Boolean): String? {
     val derived = derivedKeyIds(keys, popups)
-    val boxes = if (popups.isEmpty()) emptyMap() else roots(popups).popups.associate { it.box.id to it.spec.key }
-    return onAllNodes(hasInputFocus()).fetchSemanticsNodes().filterNot(flagOnly).filter(where).sortedBy { if (it.inPopup()) 0 else 1 }
+    val boxes = if (popups.isEmpty()) emptyMap() else roots(popups, keys).popups.associate { it.box.id to it.spec.key }
+    // Each open popup is a layer with a focus of its own, and the topmost takes the keys: a submenu's
+    // over its menu's. So the focus in the last popup opened comes first, then the earlier ones', then
+    // the window's own.
+    val layer = allRoots().mapIndexed { i, r -> r.id to i }.toMap()
+    fun rootOf(n: SemanticsNode) = generateSequence(n) { it.parent }.last()
+    return onAllNodes(hasInputFocus()).fetchSemanticsNodes().filterNot(flagOnly).filter(where)
+        .sortedBy { if (it.inPopup()) -(layer[rootOf(it).id] ?: 0) else Int.MAX_VALUE }
         .firstNotNullOfOrNull { node -> generateSequence(node) { it.parent }.firstNotNullOfOrNull { it.keyIn(derived) ?: boxes[it.id] } }
 }
 

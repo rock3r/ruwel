@@ -22,8 +22,11 @@ import androidx.compose.ui.test.onRoot
  * An in-window popup that a fixture opens. [key] names the popup in both trees, and [anchor] is the
  * key of the control it is anchored to. [shadow] is the shadow's size in dp (Jewel's
  * `PopupContainerMetrics.shadowSize`, 0 for none): the pixel check grows the popup's box by it, as
- * Jewel draws the shadow outside the box. [marker] is the test tag of a node inside the popup. It
- * tells the popups apart when a fixture declares more than one; with one popup it can be null.
+ * Jewel draws the shadow outside the box. [marker] is the test tag of a node inside the popup, or a
+ * derived key whose parent is this popup: the popup holds a node with that key's role and name. A
+ * submenu's content takes no modifier, and Compose drops the tags inside the items it merges, so
+ * its items' derived keys mark it (#256). The marker tells the popups apart when a fixture declares
+ * more than one; with one popup it can be null.
  * [focusable] says whether the popup is focusable, as Jewel's `PopupContainer` is by default
  * (`PopupProperties(focusable = true)`). A focusable popup takes the pointer outside it too, so
  * while it is open no control of the window's content is hovered.
@@ -53,12 +56,12 @@ internal fun SemanticsNode.inPopup(): Boolean = generateSequence(this) { it.pare
  * exactly one root without a popup, when a popup is open that no declaration matches, or when a
  * declaration matches more than one open popup.
  */
-fun classifyRoots(roots: List<SemanticsNode>, specs: List<PopupSpec>): Roots {
+fun classifyRoots(roots: List<SemanticsNode>, specs: List<PopupSpec>, keys: List<DerivedKey> = emptyList()): Roots {
     val (popupRoots, plain) = roots.partition { it.popupBox() != null }
     require(plain.size == 1) { "expected one main semantics root, found ${plain.size}" }
     val open = popupRoots.map { r ->
         val tags = r.selfAndDescendants().mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }.toSet()
-        val matches = specs.filter { s -> if (s.marker == null) specs.size == 1 else s.marker in tags }
+        val matches = specs.filter { s -> if (s.marker == null) specs.size == 1 else s.marker in tags || r.marks(s, keys) }
         require(matches.size == 1) {
             if (specs.isEmpty()) "an in-window popup is open, but the fixture declares no popups (Fixture.popups)"
             else "an open popup matches ${matches.size} of the declared popups ${specs.map { it.key }}: give each a marker inside it"
@@ -75,7 +78,17 @@ fun SemanticsNodeInteractionsProvider.allRoots(): List<SemanticsNode> =
     onAllNodes(isRoot()).fetchSemanticsNodes(atLeastOneRootRequired = true)
 
 /** The main root and the open popups of this test, as [classifyRoots] sorts them. */
-fun SemanticsNodeInteractionsProvider.roots(specs: List<PopupSpec>): Roots = classifyRoots(allRoots(), specs)
+fun SemanticsNodeInteractionsProvider.roots(specs: List<PopupSpec>, keys: List<DerivedKey> = emptyList()): Roots =
+    classifyRoots(allRoots(), specs, keys)
+
+/**
+ * Whether this popup root holds the node that [spec]'s marker names as a derived key of [keys]
+ * whose parent is [spec]'s popup: a node with that key's role and name.
+ */
+private fun SemanticsNode.marks(spec: PopupSpec, keys: List<DerivedKey>): Boolean {
+    val d = keys.firstOrNull { it.key == spec.marker && it.parent == spec.key } ?: return false
+    return selfAndDescendants().any { (nodeRole(it.config) ?: "") == d.role && it.accessibleName() == d.name }
+}
 
 /**
  * The main root, which steps send their input through and frames are captured from. A fixture
@@ -98,9 +111,10 @@ fun SemanticsNode.pointerCentre(): Offset = if (inPopup()) boundsInWindow.center
  * (#206). Steps send their input through the main root, and Compose refuses a press outside its
  * bounds, so a popup that reaches past the content would be out of reach.
  */
-fun SemanticsNodeInteractionsProvider.requireContentFillsWindow(fixture: String, width: Int, height: Int, specs: List<PopupSpec>) {
+fun SemanticsNodeInteractionsProvider.requireContentFillsWindow(fixture: String, width: Int, height: Int, specs: List<PopupSpec>,
+    keys: List<DerivedKey> = emptyList()) {
     if (specs.isEmpty()) return
-    val b = roots(specs).main.boundsInRoot
+    val b = roots(specs, keys).main.boundsInRoot
     val (w, h) = b.width / SCALE to b.height / SCALE
     require(b.left == 0f && b.top == 0f && w == width.toFloat() && h == height.toFloat()) {
         "$fixture declares popups, so its content must fill the window (${width}×${height} dp), but it covers ${w}×${h} dp at (${b.left / SCALE}, ${b.top / SCALE}): " +

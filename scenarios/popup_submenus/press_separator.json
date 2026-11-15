@@ -1,0 +1,15 @@
+{
+  "name": "press_separator",
+  "doc": "A press on the menu while the keys are in its submenu (#256). A click opens the File menu; Down focuses New, Right opens its submenu, and Down twice focuses Folder there. The pointer goes onto the menu's separator, and a press there closes the submenu, which takes it as a press outside, and gives the focus back to New, whose layer kept it. Down then focuses Open, and Enter clicks it.",
+  "steps": [
+    {"op": "click", "key": "file_button"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Right"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down"},
+    {"op": "move", "at": [80, 112]},
+    {"op": "click", "at": [80, 112], "snap": "real_submenus_separator_pressed"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Enter"}
+  ]
+}

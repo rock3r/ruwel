@@ -1,0 +1,19 @@
+{
+  "name": "hover",
+  "doc": "The pointer in Jewel's submenus (#256). A click opens the File menu. Hovering New opens its submenu beside it, 8 pt up, and focuses New. Hovering File in the submenu focuses File, and New keeps its focus look. Hovering Template opens the nested submenu. Hovering Open in the menu closes both submenus and focuses Open. Hovering New opens its submenu again; hovering Folder focuses it; the pointer leaving the submenu's items onto the menu's separator gives the focus back to New. Hovering the disabled Recent opens nothing. A click on Folder clicks it and closes every level.",
+  "steps": [
+    {"op": "click", "key": "file_button", "snap": "real_submenus_menu_open"},
+    {"op": "move", "key": "new", "snap": "real_submenus_new_hovered"},
+    {"op": "move", "key": "file", "snap": "real_submenus_file_hovered"},
+    {"op": "move", "key": "template", "snap": "real_submenus_template_hovered"},
+    {"op": "move", "key": "kotlin", "snap": "real_submenus_kotlin_hovered"},
+    {"op": "move", "key": "open", "snap": "real_submenus_open_hovered"},
+    {"op": "move", "key": "new"},
+    {"op": "move", "key": "folder"},
+    {"op": "move", "at": [80, 112], "snap": "real_submenus_on_separator"},
+    {"op": "move", "key": "recent", "snap": "real_submenus_recent_hovered"},
+    {"op": "move", "key": "new"},
+    {"op": "move", "key": "folder"},
+    {"op": "click", "key": "folder", "snap": "real_submenus_folder_clicked"}
+  ]
+}

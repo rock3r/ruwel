@@ -33,6 +33,8 @@ val FIXTURES: List<Fixture> = listOf(
     ComboBoxesFixture,
     ListComboBoxesFixture,
     PopupMenusFixture,
+    PopupSubmenusFixture,
+    PopupSubmenusNarrowFixture,
     SpeedSearchListsFixture,
     SpeedSearchTreesFixture,
 )

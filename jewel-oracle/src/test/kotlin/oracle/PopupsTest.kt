@@ -15,6 +15,19 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import fixtures.PopupsFixture
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -238,5 +251,62 @@ class PopupsTest {
         content(this, open = { false })
         waitForIdle()
         requireContentFillsWindow("fills", 240, 160, listOf(spec))
+    }
+
+    /**
+     * Two nested focusable popups, each with a focused node, as a menu and its open submenu (#256).
+     * Each popup is a layer with a focus of its own, and Compose gives a key to the topmost: the
+     * inner one. The focus the oracle reports is the inner popup's node, whatever order the roots
+     * or the declarations come in.
+     */
+    @Test
+    fun theFocusInTheTopmostPopupComesFirst() = test {
+        val got = mutableListOf<String>()
+        val keys = SceneKeys(this)
+        val outer = PopupSpec("outer", anchor = "opener", marker = "outer_item")
+        val inner = PopupSpec("inner", anchor = "outer_item", marker = "inner_item")
+        @androidx.compose.runtime.Composable
+        fun Item(tag: String, content: @androidx.compose.runtime.Composable () -> Unit = {}) {
+            val focus = remember { FocusRequester() }
+            Box(Modifier.testTag(tag).size(20.dp).focusRequester(focus).focusable()
+                .onKeyEvent { if (it.type == KeyEventType.KeyDown) got += tag; true }) { content() }
+            LaunchedEffect(Unit) { focus.requestFocus() }
+        }
+        setContent {
+            keys.Window {
+                Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.testTag("opener").size(20.dp)) {
+                        Popup(properties = PopupProperties(focusable = true)) {
+                            Item("outer_item") { Popup(offset = IntOffset(60, 0), properties = PopupProperties(focusable = true)) { Item("inner_item") } }
+                        }
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        keys.send { tap(Key.A) }
+        waitForIdle()
+        assertEquals(listOf("inner_item"), got, "the topmost popup takes the key")
+        assertEquals("inner_item", focusedKey(emptyList(), popups = listOf(outer, inner)))
+        assertEquals("inner_item", focusedKey(emptyList(), popups = listOf(inner, outer)))
+    }
+
+    /**
+     * A popup whose content takes no tag, as a submenu's, is marked by a derived key under it: the
+     * popup holds a node with that key's role and name (#256). Without the derived keys, nothing
+     * marks it.
+     */
+    @Test
+    fun aDerivedKeyUnderThePopupMarksIt() = test {
+        content(this, open = { true })
+        waitForIdle()
+        val marked = PopupSpec("menu", anchor = "opener", marker = "second")
+        val other = PopupSpec("other", anchor = "opener", marker = "nowhere")
+        val second = DerivedKey("second", parent = "menu", role = "button", name = "Second")
+        assertEquals(listOf("menu"), roots(listOf(marked, other), listOf(second)).popups.map { it.spec.key })
+        assertFailsWith<IllegalArgumentException> { roots(listOf(marked, other)) }
+        // A derived key of another popup doesn't mark this one.
+        val elsewhere = DerivedKey("second", parent = "other", role = "button", name = "Second")
+        assertFailsWith<IllegalArgumentException> { roots(listOf(marked, other), listOf(elsewhere)) }
     }
 }

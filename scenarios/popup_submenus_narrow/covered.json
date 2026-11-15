@@ -1,0 +1,12 @@
+{
+  "name": "covered",
+  "doc": "The pointer on a submenu that covers its menu (#256). A click opens the File menu; Down focuses New, and Right opens its submenu, which fits on neither side of New and is moved inside the window, over the menu. The pointer goes onto the submenu's first item, over New, and then onto its second, over Open: only the submenu, on top, takes the pointer, so each hover focuses the submenu's item, and the submenu stays open. Enter then clicks the second item and closes every level.",
+  "steps": [
+    {"op": "click", "key": "n_button"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Right"},
+    {"op": "move", "at": [70, 64]},
+    {"op": "move", "at": [70, 87]},
+    {"op": "key", "name": "Enter"}
+  ]
+}

@@ -58,10 +58,15 @@ pub struct PopupProperties {
     pub dismiss_on_click_outside: bool,
     /// The position is kept inside the window (`clippingEnabled`).
     pub clipping_enabled: bool,
+    /// A focusable popup takes the presses, the hover and the wheel outside it
+    /// (`consumePointerInputOutside`, true by default). Jewel's submenus set it false: a press
+    /// outside reaches the menu under them, and they dismiss themselves (`ruwel::menu`).
+    pub consume_pointer_input_outside: bool,
 }
 impl PopupProperties {
     /// What Jewel's `PopupContainer` passes: focusable, with Compose's other defaults.
-    pub const FOCUSABLE: PopupProperties = PopupProperties { focusable: true, dismiss_on_back_press: true, dismiss_on_click_outside: true, clipping_enabled: true };
+    pub const FOCUSABLE: PopupProperties = PopupProperties { focusable: true, dismiss_on_back_press: true, dismiss_on_click_outside: true, clipping_enabled: true,
+        consume_pointer_input_outside: true };
     /// What Jewel's combo boxes pass: `PopupProperties(focusable = false)`, Compose's default.
     pub const NOT_FOCUSABLE: PopupProperties = PopupProperties { focusable: false, ..PopupProperties::FOCUSABLE };
 }
@@ -96,15 +101,23 @@ pub struct PopupHandlers<S> {
     /// A primary click inside the popup that no control in it takes, on its padding or on content
     /// that takes no press, as a Compose `Modifier.onClick` on the popup's container.
     pub on_click: Option<Dismiss<S>>,
+    /// A press of any button inside the popup that no control in it takes, on its way down.
+    pub on_press: Option<Dismiss<S>>,
     pub on_preview_key: Option<KeyHandler<S>>,
     pub on_key: Option<KeyHandler<S>>,
 }
 impl<S> Clone for PopupHandlers<S> {
-    fn clone(&self) -> Self { PopupHandlers { on_dismiss: self.on_dismiss.clone(), on_click: self.on_click.clone(), on_preview_key: self.on_preview_key.clone(), on_key: self.on_key.clone() } }
+    fn clone(&self) -> Self {
+        PopupHandlers { on_dismiss: self.on_dismiss.clone(), on_click: self.on_click.clone(), on_press: self.on_press.clone(),
+                        on_preview_key: self.on_preview_key.clone(), on_key: self.on_key.clone() }
+    }
 }
 impl<S> PopupHandlers<S> {
-    pub fn dismiss(f: impl Fn(&mut S, &mut Tx) + 'static) -> PopupHandlers<S> { PopupHandlers { on_dismiss: Rc::new(f), on_click: None, on_preview_key: None, on_key: None } }
+    pub fn dismiss(f: impl Fn(&mut S, &mut Tx) + 'static) -> PopupHandlers<S> {
+        PopupHandlers { on_dismiss: Rc::new(f), on_click: None, on_press: None, on_preview_key: None, on_key: None }
+    }
     pub fn click(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self { self.on_click = Some(Rc::new(f)); self }
+    pub fn press(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self { self.on_press = Some(Rc::new(f)); self }
     pub fn preview_key(mut self, f: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static) -> Self { self.on_preview_key = Some(Rc::new(f)); self }
     pub fn key(mut self, f: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static) -> Self { self.on_key = Some(Rc::new(f)); self }
 }
@@ -177,10 +190,14 @@ pub fn popup_layer<S: 'static>(cx: &Cx<S>, key: &'static str, props: PopupProper
     // Rune's drag doesn't say which button is down, so the primary button has an element of its own,
     // over the one for the others: a primary click there is `on_click`.
     let fill = || el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().preserve_focus_on_press(true);
-    let others = fill().pointer_buttons([PointerButton::Secondary, PointerButton::Middle]).on_drag(|_: &mut S, _, _| {});
-    let click = handlers.on_click.clone();
+    let press = handlers.on_press.clone();
+    let others = fill().pointer_buttons([PointerButton::Secondary, PointerButton::Middle]).on_drag(move |s: &mut S, d, tx| {
+        if d.phase == rune::Phase::Down && let Some(f) = &press { f(s, tx) }
+    });
+    let (click, press) = (handlers.on_click.clone(), handlers.on_press.clone());
     let primary = fill().on_drag(move |s: &mut S, d, tx| {
         let inside = d.x >= 0.0 && d.y >= 0.0 && d.x <= d.w && d.y <= d.h;
+        if d.phase == rune::Phase::Down && let Some(f) = &press { f(s, tx) }
         if d.phase == rune::Phase::Up && inside && let Some(f) = &click { f(s, tx) }
     });
     let mut panel = el().key(key).child(others).child(primary).child(content)
@@ -208,9 +225,10 @@ pub fn popup_layer<S: 'static>(cx: &Cx<S>, key: &'static str, props: PopupProper
         .on_drag(move |s: &mut S, d, tx| { if d.phase == rune::Phase::Down && outside { dismiss(s, tx) } })
         .on_wheel(|_: &mut S, _, _| true);
     let layer = el().key(layer_key(key)).role("presentation").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
-    // A popup that isn't focusable takes nothing outside itself: the layer has no handler, so a
-    // press, the hover and the wheel go to the content under it.
-    if props.focusable { layer.child(catcher).child(panel) } else { layer.child(panel) }
+    // A popup that isn't focusable, or that doesn't consume the pointer outside it, takes nothing
+    // outside itself: the layer has no handler, so a press, the hover and the wheel go to the
+    // content under it.
+    if props.focusable && props.consume_pointer_input_outside { layer.child(catcher).child(panel) } else { layer.child(panel) }
 }
 
 /// What the opener's `on_key` returns while its popup is open: the key goes to the popup's

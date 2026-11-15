@@ -7,7 +7,7 @@
 use super::Spec;
 use rune::{Cx, El, col, row};
 use ruwel::icons::AllIconsKeys;
-use ruwel::menu::{Dismiss, MenuEntry, MenuItem, MenuProps, menu_opener, popup_menu};
+use ruwel::menu::{Dismiss, MenuEntry, MenuItem, MenuProps, MenuState, menu_opener, popup_menu};
 use ruwel::menu_position::HorizontalAlignment;
 use ruwel::popup::{closed, opened};
 use ruwel::{ButtonKind, HasIx, Icons, Ix, Theme, button, track_window_activation};
@@ -24,10 +24,13 @@ pub struct State {
     pub dismissed: [u32; 2],
     /// The items clicked, in order, by key.
     pub clicked: Vec<&'static str>,
+    /// Each menu's open submenus: none, as these menus have no submenu.
+    pub menus: [MenuState; 2],
 }
 impl Default for State {
     fn default() -> Self {
-        State { ix: Ix::default(), icons: Icons::new(Arc::new(|| {})).blocking(), open: [false; 2], dismissed: [0; 2], clicked: Vec::new() }
+        State { ix: Ix::default(), icons: Icons::new(Arc::new(|| {})).blocking(), open: [false; 2], dismissed: [0; 2], clicked: Vec::new(),
+                menus: Default::default() }
     }
 }
 impl HasIx for State {
@@ -68,7 +71,10 @@ fn props(h: usize) -> MenuProps<State> {
     } else {
         Rc::new(|s: &mut State, tx| { s.open[1] = false; s.dismissed[1] += 1; closed(s, tx) })
     };
-    MenuProps { key: KEYS[h].menu, anchor: KEYS[h].open, alignment: HorizontalAlignment::START, container_key: Some(KEYS[h].menu_box), on_dismiss }
+    let state: fn(&State) -> &MenuState = if h == 0 { |s| &s.menus[0] } else { |s| &s.menus[1] };
+    let state_mut: fn(&mut State) -> &mut MenuState = if h == 0 { |s| &mut s.menus[0] } else { |s| &mut s.menus[1] };
+    MenuProps { key: KEYS[h].menu, anchor: KEYS[h].open, alignment: HorizontalAlignment::START, container_key: Some(KEYS[h].menu_box),
+                state, state_mut, on_dismiss }
 }
 
 fn theme(h: usize) -> Theme { if h == 1 { Theme::dark() } else { Theme::light() } }
@@ -80,7 +86,7 @@ fn half(s: &State, h: usize) -> El {
     let is_open: fn(&State) -> bool = if h == 0 { |s| s.open[0] } else { |s| s.open[1] };
     let b = button(s, t, KEYS[h].open, "Edit", ButtonKind::Outlined, true, open);
     col().w(240.0).h_full().fill(t.global_colors.panel_background).padding(16.0).items_start()
-        .child(menu_opener(b, KEYS[h].open, is_open, &props(h), &entries(h)))
+        .child(menu_opener(b, KEYS[h].open, is_open, &props(h), entries(h)))
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {

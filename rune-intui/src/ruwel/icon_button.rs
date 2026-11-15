@@ -86,7 +86,7 @@ impl Kind {
 }
 
 /// `#RRGGBBAA` as straight-alpha RGBA bytes.
-fn rgba(c: rune::Color) -> [u8; 4] {
+pub(crate) fn rgba(c: rune::Color) -> [u8; 4] {
     let h = c.hex();
     let b = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap_or(0);
     [b(1), b(3), b(5), b(7)]

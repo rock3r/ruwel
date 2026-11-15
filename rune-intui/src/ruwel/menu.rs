@@ -29,15 +29,43 @@
 //!   item takes no click, and a press on it leaves the menu open.
 //! - Escape closes the menu (Popup.kt:513-517).
 //!
-//! J is jewel-ui 0.42.0-263.7307.200, the version the oracle runs. Not yet here: submenus (#256
-//! step 3), passive items, and the menu's own dismissal rules beyond the popup layer's (step 4).
+//!
+//! Submenus (`MenuScope.submenu`, `MenuSubmenuItem` 1051-1124, `Submenu` 1207-1249):
+//! - A submenu item shows a chevron at its end. Hovering it, with no press held, opens its submenu
+//!   and focuses it; hovering another item of its menu closes it (582, 567). A click on it opens or
+//!   closes it (1076-1081), and so do Enter and Space. Right on it opens it (1082-1089). The item
+//!   keeps its focus look while its submenu is open, as its menu's layer keeps its focus (1069).
+//! - A submenu is a focusable popup of its own beside its item, placed by
+//!   `AnchorHorizontalMenuPositionProvider` (`menu_position`), 8 pt up, at the item's end unless the
+//!   start has more room. It doesn't consume the pointer outside it (1235): a press on the menu under
+//!   it reaches that menu, and closes the submenus over the level it lands on, unless it lands on
+//!   the item whose submenu is open, which toggles it. Like Left, that press gives the focus back
+//!   to the item whose submenu closed (scenario `press_separator`). Where a submenu covers the menu
+//!   under it, as when it fits on neither side and is moved inside the window, it alone takes the
+//!   pointer, so the items it covers aren't hovered (scenario `popup_submenus_narrow/covered`).
+//! - The keys go to the last submenu opened, as Compose gives them to the topmost focusable layer:
+//!   Down, Up and Tab move the focus among its items, and from none to its first or last; Left
+//!   closes it and gives the focus back to its item (Popup.kt:518-526); Escape closes every level.
+//! - Each level keeps its own focus, as each popup has its own focus owner in Compose. Hovering the
+//!   item whose submenu is open leaves the focus in that submenu, so Enter then clicks the
+//!   submenu's focused item; if a nested submenu was open, it closes and its item has the focus
+//!   again (headless oracle, scenario `hover_parent`).
+//!   Enter and Space on an item of a menu under an open submenu do nothing.
+//! - The pointer leaving a submenu's items, while no submenu of its own is open, gives the focus back
+//!   to its item.
+//!
+//! The app keeps which submenus are open in a [`MenuState`]: the keys of their items, outermost
+//! first.
+//!
+//! J is jewel-ui 0.42.0-263.7307.200, the version the oracle runs. Not yet here: the menu's own
+//! dismissal rules beyond the popup layer's (#256 step 4).
 use super::activation::activation_key_down;
-use super::interaction::{focus_change, interactive};
-use super::menu_position::{AnchorVerticalMenuPositionProvider, HorizontalAlignment, Margin};
-use super::popup::{self, PopupHandlers, PopupPlacement, PopupProperties};
+use super::interaction::{focus_change, in_popup_scope, interactive};
+use super::menu_position::{AnchorHorizontalMenuPositionProvider, AnchorVerticalMenuPositionProvider, HorizontalAlignment, Margin, VerticalAlignment};
+use super::popup::{self, PopupHandlers, PopupPlacement, PopupPositionProvider, PopupProperties};
 use super::theme::menu::MenuStyle;
 use super::{ComponentState, HasIx, Icons, Theme};
-use super::icons::IconKey;
+use super::icons::{BlendMode, IconKey, IconLayout, Tint};
 use rune::{Cx, El, Key, KeyEvent, Tx, col, el, row, text};
 use std::rc::Rc;
 
@@ -48,6 +76,10 @@ pub type Dismiss<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 pub enum MenuEntry<S> {
     /// `selectableItem`.
     Item(MenuItem<S>),
+    /// `submenu`.
+    Submenu(Submenu<S>),
+    /// `passiveItem`: content that takes no part in the menu's focus or clicks, such as a header.
+    Passive(Rc<dyn Fn() -> El>),
     /// `separator()`.
     Separator,
 }
@@ -77,28 +109,90 @@ impl<S> MenuItem<S> {
     pub fn selected(self, selected: bool) -> Self { MenuItem { selected, ..self } }
 }
 
+/// `MenuScope.submenu(enabled, iconKey, submenu, content)`, with its text as the content. `key`
+/// names the item, and `popup_key` the submenu's popup, in the accessibility tree.
+pub struct Submenu<S> {
+    pub key: &'static str,
+    pub popup_key: &'static str,
+    pub text: &'static str,
+    pub icon: Option<IconKey>,
+    pub enabled: bool,
+    pub entries: Vec<MenuEntry<S>>,
+}
+
+impl<S> Submenu<S> {
+    /// An enabled submenu item with no icon.
+    pub fn new(key: &'static str, popup_key: &'static str, text: &'static str, entries: Vec<MenuEntry<S>>) -> Submenu<S> {
+        Submenu { key, popup_key, text, icon: None, enabled: true, entries }
+    }
+    pub fn icon(self, icon: IconKey) -> Self { Submenu { icon: Some(icon), ..self } }
+    pub fn enabled(self, enabled: bool) -> Self { Submenu { enabled, ..self } }
+}
+
+/// Which submenus of a menu are open: the keys of their items, outermost first. The app keeps it,
+/// as Jewel's `MenuContent` remembers each level's `selectedSubMenu`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MenuState {
+    pub path: Vec<&'static str>,
+    /// The item the pointer last entered where no submenu over its level covers it.
+    hover: Option<&'static str>,
+}
+
 /// The keybinding as the item shows it: on macOS Jewel joins its parts with nothing, elsewhere
 /// with `+` (951-956). Ruwel follows the platform it runs on, as Jewel's `hostOs` does.
 fn keybinding_hint(parts: &[&str]) -> String { parts.join(if cfg!(target_os = "macos") { "" } else { "+" }) }
 
 /// A menu: its key (the popup's), the key of the element it is anchored to, its horizontal
 /// alignment on that anchor, the key of its container if it has one (a test tag in the `modifier`
-/// Jewel's `PopupMenu` takes), and what closes it. `on_dismiss` runs on Escape, on a press outside,
-/// and after an item's `on_click`: it closes the menu and calls `popup::closed`.
+/// Jewel's `PopupMenu` takes), where the app keeps its [`MenuState`], and what closes it.
+/// `on_dismiss` runs on Escape, on a press outside, and after an item's `on_click`: it closes the
+/// menu and calls `popup::closed`. The menu clears its `MenuState` first.
 pub struct MenuProps<S> {
     pub key: &'static str,
     pub anchor: &'static str,
     pub alignment: HorizontalAlignment,
     pub container_key: Option<&'static str>,
+    pub state: fn(&S) -> &MenuState,
+    pub state_mut: fn(&mut S) -> &mut MenuState,
     pub on_dismiss: Dismiss<S>,
 }
 impl<S> Clone for MenuProps<S> {
-    fn clone(&self) -> Self { MenuProps { key: self.key, anchor: self.anchor, alignment: self.alignment, container_key: self.container_key, on_dismiss: self.on_dismiss.clone() } }
+    fn clone(&self) -> Self {
+        MenuProps { key: self.key, anchor: self.anchor, alignment: self.alignment, container_key: self.container_key, state: self.state,
+                    state_mut: self.state_mut, on_dismiss: self.on_dismiss.clone() }
+    }
 }
 
-/// The keys of the items that take the focus, in order: the enabled ones.
+/// `closeAll`: the menu and every submenu close.
+fn close_all<S: 'static>(p: &MenuProps<S>) -> Dismiss<S> {
+    let (state_mut, dismiss) = (p.state_mut, p.on_dismiss.clone());
+    Rc::new(move |s: &mut S, tx: &mut Tx| { let st = state_mut(s); st.path.clear(); st.hover = None; dismiss(s, tx) })
+}
+
+/// The entries of the level that `path` opens: the menu's own for an empty path.
+fn level<'a, S>(entries: &'a [MenuEntry<S>], path: &[&'static str]) -> Option<&'a [MenuEntry<S>]> {
+    let mut at = entries;
+    for k in path { at = &submenu_in(at, k)?.entries; }
+    Some(at)
+}
+
+/// The submenu item keyed `key` among `entries`.
+fn submenu_in<'a, S>(entries: &'a [MenuEntry<S>], key: &str) -> Option<&'a Submenu<S>> {
+    entries.iter().find_map(|e| match e { MenuEntry::Submenu(m) if m.key == key => Some(m), _ => None })
+}
+
+/// The keys of the items that take the focus, in order: the enabled ones, submenu items too.
 fn focusable_keys<S>(entries: &[MenuEntry<S>]) -> Vec<&'static str> {
-    entries.iter().filter_map(|e| match e { MenuEntry::Item(i) if i.enabled => Some(i.key), _ => None }).collect()
+    entries.iter().filter_map(|e| match e {
+        MenuEntry::Item(i) if i.enabled => Some(i.key),
+        MenuEntry::Submenu(m) if m.enabled => Some(m.key),
+        _ => None,
+    }).collect()
+}
+
+/// The depth of the open level whose items hold `key`, if any.
+fn depth_of<S>(tree: &[MenuEntry<S>], path: &[&'static str], key: &'static str) -> Option<usize> {
+    (0..=path.len()).find(|&d| level(tree, &path[..d]).is_some_and(|l| focusable_keys(l).contains(&key)))
 }
 
 /// Moves the focus one item on (`forward`) or back, round the ends, from the focused item, or from
@@ -117,150 +211,289 @@ fn move_focus<S: HasIx>(s: &S, keys: &[&'static str], forward: bool, tx: &mut Tx
     tx.focus(keys[next], false);
 }
 
-/// The menu's key handler (`handlePopupMenuOnKeyEvent`): Down, Up, Tab and Shift-Tab move the focus;
-/// every other key is left to the popup layer, which closes the menu on Escape.
-fn on_key<S: HasIx>(keys: Rc<Vec<&'static str>>) -> impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool {
-    move |s: &mut S, k: &KeyEvent, tx: &mut Tx| match k.key {
-        Key::Down => { move_focus(s, &keys, true, tx); true }
-        Key::Up => { move_focus(s, &keys, false, tx); true }
-        Key::Tab => { move_focus(s, &keys, !k.mods.shift, tx); true }
-        _ => false,
+/// The menu's key handler (`handlePopupMenuOnKeyEvent`, and a submenu item's Right), for the last
+/// level opened, which takes the keys: Down, Up, Tab and Shift-Tab move the focus among its items;
+/// Right on a submenu item opens its submenu; Left closes a submenu and gives the focus back to its
+/// item. Every other key is left to the popup layer, which closes every level on Escape.
+fn on_key<S: HasIx>(tree: Rc<Vec<MenuEntry<S>>>, state: fn(&S) -> &MenuState, state_mut: fn(&mut S) -> &mut MenuState)
+                    -> impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool {
+    move |s: &mut S, k: &KeyEvent, tx: &mut Tx| {
+        let path = state(s).path.clone();
+        let Some(entries) = level(&tree, &path) else { return false };
+        let keys = focusable_keys(entries);
+        match k.key {
+            Key::Down => { move_focus(s, &keys, true, tx); true }
+            Key::Up => { move_focus(s, &keys, false, tx); true }
+            Key::Tab => { move_focus(s, &keys, !k.mods.shift, tx); true }
+            Key::Right => match s.ix().focused.and_then(|f| submenu_in(entries, f)) {
+                Some(m) if m.enabled => { tx.instant(); state_mut(s).path.push(m.key); true }
+                _ => false,
+            },
+            Key::Left => match path.last() {
+                Some(&item) => { tx.instant(); state_mut(s).path.pop(); tx.focus(item, false); true }
+                None => false,
+            },
+            _ => false,
+        }
     }
 }
 
-fn handlers<S: HasIx>(p: &MenuProps<S>, keys: Rc<Vec<&'static str>>) -> PopupHandlers<S> {
-    let dismiss = p.on_dismiss.clone();
-    PopupHandlers::dismiss(move |s: &mut S, tx| dismiss(s, tx)).key(on_key(keys))
+fn handlers<S: HasIx>(p: &MenuProps<S>, tree: Rc<Vec<MenuEntry<S>>>) -> PopupHandlers<S> {
+    let dismiss = close_all(p);
+    PopupHandlers::dismiss(move |s: &mut S, tx| dismiss(s, tx)).key(on_key(tree, p.state, p.state_mut))
 }
 
 /// `el`, the control keyed `key` that opens the menu `entries` builds: while `open(s)` holds, its keys
 /// go to the menu; otherwise Space and Enter press it, as a button's do.
-pub fn menu_opener<S: HasIx>(el: El, key: &'static str, open: fn(&S) -> bool, p: &MenuProps<S>, entries: &[MenuEntry<S>]) -> El {
-    popup::button_opener(el, key, open, PopupProperties::FOCUSABLE, handlers(p, Rc::new(focusable_keys(entries))))
+pub fn menu_opener<S: HasIx>(el: El, key: &'static str, open: fn(&S) -> bool, p: &MenuProps<S>, entries: Vec<MenuEntry<S>>) -> El {
+    popup::button_opener(el, key, open, PopupProperties::FOCUSABLE, handlers(p, Rc::new(entries)))
 }
 
-/// The menu, to attach at the window root after everything it covers while it is open.
+/// A submenu's popup: focusable, and leaving the pointer outside it to what is under it (1235).
+const SUBMENU: PopupProperties = PopupProperties { consume_pointer_input_outside: false, ..PopupProperties::FOCUSABLE };
+
+/// The menu, and its open submenus over it, to attach at the window root after everything they
+/// cover while the menu is open.
 pub fn popup_menu<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: MenuProps<S>, entries: Vec<MenuEntry<S>>) -> El {
-    let keys = Rc::new(focusable_keys(&entries));
+    let tree = Rc::new(entries);
+    let m = &t.popup_container.metrics;
+    let margin = Margin { start: m.menu_margin.start, top: m.menu_margin.top, end: m.menu_margin.end, bottom: m.menu_margin.bottom };
+    let scale = cx.env().scale;
+    let root: Rc<dyn PopupPositionProvider> = Rc::new(AnchorVerticalMenuPositionProvider { offset: (m.offset.x, m.offset.y), margin, alignment: p.alignment, scale });
+    let mut layers = vec![menu_level(cx, s, t, icons, &p, &tree, 0, p.key, p.container_key, PopupProperties::FOCUSABLE,
+        PopupPlacement::Provider { anchor: p.anchor, provider: root })];
+    let path = (p.state)(s).path.clone();
+    let offset = &t.menu.metrics.submenu_metrics.offset;
+    for (depth, item) in path.iter().enumerate() {
+        let Some(sub) = level(&tree, &path[..depth]).and_then(|l| submenu_in(l, item)) else { break };
+        let provider = Rc::new(AnchorHorizontalMenuPositionProvider { offset: (offset.x, offset.y), margin, alignment: VerticalAlignment::TOP, scale });
+        layers.push(menu_level(cx, s, t, icons, &p, &tree, depth + 1, sub.popup_key, None, SUBMENU,
+            PopupPlacement::Provider { anchor: item, provider }));
+    }
+    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).children(layers)
+}
+
+/// One level of the menu: the menu itself (`depth` 0) or a submenu, as a popup keyed `key`.
+#[allow(clippy::too_many_arguments)]
+fn menu_level<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: &MenuProps<S>, tree: &Rc<Vec<MenuEntry<S>>>, depth: usize,
+                        key: &'static str, container_key: Option<&'static str>, props: PopupProperties, placement: PopupPlacement) -> El {
+    let path = (p.state)(s).path.clone();
+    let entries = level(tree, &path[..depth]).unwrap_or(&[]);
+    let keys = Rc::new(focusable_keys(entries));
+    // The frame and the placement are the `PopupContainer`'s: Jewel's `PopupMenu` draws them with
+    // `PopupContainerStyle` (Menu.kt:121-141, 430-439, 1214-1219). Of `MenuStyle` it reads the
+    // content padding, the items' colours and metrics, the submenu offset and the chevron only.
     let style = &t.popup_container;
     let (m, c) = (&style.metrics, &style.colors);
     let scale = cx.env().scale;
-    let provider = AnchorVerticalMenuPositionProvider {
-        offset: (m.offset.x, m.offset.y),
-        margin: Margin { start: m.menu_margin.start, top: m.menu_margin.top, end: m.menu_margin.end, bottom: m.menu_margin.bottom },
-        alignment: p.alignment,
-        scale,
-    };
-    let corner = m.corner_size.resolve(cx.layout(p.key).map_or(0.0, |r| r[2]), 0.0);
+    let corner = m.corner_size.resolve(cx.layout(key).map_or(0.0, |r| r[2]), 0.0);
     // `popupShadowAndBorder`, as the combo box's popup: a drop shadow of radius `shadow_size`, offset
     // half of it down; Compose blurs with a sigma of 0.57735 × radius + 0.5 device pixels, and
     // Rune's blur is twice the sigma.
     let blur = (0.57735 * m.shadow_size * scale + 0.5) / scale * 2.0;
+    // Only the selectable items count, as Jewel's `MenuContentImpl` counts them (482-487).
     let any_icon = entries.iter().any(|e| matches!(e, MenuEntry::Item(i) if i.icon.is_some()));
     let any_keybinding = entries.iter().any(|e| matches!(e, MenuEntry::Item(i) if !i.keybinding.is_empty()));
     let ms = &t.menu;
     let cp = &ms.metrics.content_padding;
-    let handlers = handlers(&p, keys.clone());
-    let dismiss = p.on_dismiss.clone();
-    let container_key = p.container_key;
-    // Built inside the popup's scope (`popup_layer`), so its items take hover while it is open.
-    let container = move || {
-        // The items' column, inside the menu's content padding. Its hover is the menu's (519): the
-        // padding is outside it, and the pointer leaving it gives the focus back to the opener.
-        let items = col().on_hover_change(clear_focus_on_leave::<S>(keys.clone()))
+    let (state, state_mut) = (p.state, p.state_mut);
+    // A press inside this level that no item takes closes the submenus over it, as each of them
+    // takes it as a press outside (1230). The focus goes back to the item whose submenu was open,
+    // which this level's layer kept, as after Left.
+    let level_keys = keys.clone();
+    let handlers = handlers(p, tree.clone()).press(move |s: &mut S, tx| {
+        if state(s).path.len() <= depth { return }
+        tx.instant();
+        let item = state(s).path[depth];
+        state_mut(s).path.truncate(depth);
+        if !s.ix().focused.is_some_and(|f| level_keys.contains(&f)) { tx.focus(item, false) }
+    });
+    // Each submenu over this level is a popup that takes the pointer in its bounds, so the items
+    // it covers aren't hovered there (Compose gives the pointer to the topmost layer).
+    let covers: Vec<[f32; 4]> = (depth + 1..=path.len())
+        .filter_map(|d| level(tree, &path[..d - 1]).and_then(|l| submenu_in(l, path[d - 1])))
+        .filter_map(|m| cx.layout(m.popup_key)).collect();
+    let ctx = Level { depth, tree: tree.clone(), covers: Rc::new(covers), close_all: close_all(p), state, state_mut, any_icon, any_keybinding, scale };
+    // Built in the menu's own popup scope, whatever level this is: the submenus are part of the
+    // menu, whose popup `Ix` knows as the one open.
+    let root = p.key;
+    let container = move || in_popup_scope(root, || {
+        // The items' column, inside the menu's content padding. Its hover is the level's (519): the
+        // padding is outside it, and the pointer leaving it gives the focus back.
+        let items = col().on_hover_change(clear_focus_on_leave::<S>(keys.clone(), depth, state))
             .children(entries.iter().map(|e| match e {
-                MenuEntry::Item(i) => item(s, t, ms, icons, scale, i, any_icon, any_keybinding, dismiss.clone()),
+                MenuEntry::Item(i) => item(s, t, ms, icons, &ctx, Entry::Item(i)),
+                MenuEntry::Submenu(m) => item(s, t, ms, icons, &ctx, Entry::Submenu(m)),
+                MenuEntry::Passive(f) => f(),
                 MenuEntry::Separator => separator(ms),
             }));
         let frame = col().fill(c.background).border(m.border_width, c.border).radius(corner)
             .shadow(m.shadow_size / 2.0, blur, c.shadow)
             .child(col().clip_rounded(corner).pl(cp.start).pr(cp.end).pt(cp.top).pb(cp.bottom).child(items));
         match container_key { Some(k) => frame.key(k), None => frame }
-    };
-    popup::popup_layer(cx, p.key, PopupProperties::FOCUSABLE, handlers,
-        PopupPlacement::Provider { anchor: p.anchor, provider: Rc::new(provider) }, container)
+    });
+    popup::popup_layer(cx, key, props, handlers, placement, container)
 }
 
-/// The items' column's hover handler: the pointer leaving it, while an item of the menu has the
-/// focus, clears that focus, so the opener, which Compose never took it from, has it again.
-fn clear_focus_on_leave<S: HasIx>(keys: Rc<Vec<&'static str>>) -> impl Fn(&mut S, bool, &mut Tx) + 'static {
+/// What an item needs to know of its level.
+struct Level<S> {
+    depth: usize,
+    tree: Rc<Vec<MenuEntry<S>>>,
+    /// The bounds of the open submenus over this level, as last laid out: they take the pointer.
+    covers: Rc<Vec<[f32; 4]>>,
+    close_all: Dismiss<S>,
+    state: fn(&S) -> &MenuState,
+    state_mut: fn(&mut S) -> &mut MenuState,
+    any_icon: bool,
+    any_keybinding: bool,
+    scale: f32,
+}
+
+/// The two kinds of item, which share `MenuItemLayout`.
+enum Entry<'a, S> { Item(&'a MenuItem<S>), Submenu(&'a Submenu<S>) }
+
+/// The items' column's hover handler: the pointer leaving it, while one of its items has the focus
+/// and no submenu of this level is open, clears that focus. The menu's opener has it again, as
+/// Compose never took it from it; for a submenu, its item has it again, as its menu's layer kept it.
+fn clear_focus_on_leave<S: HasIx>(keys: Rc<Vec<&'static str>>, depth: usize, state: fn(&S) -> &MenuState) -> impl Fn(&mut S, bool, &mut Tx) + 'static {
     move |s: &mut S, inside: bool, tx: &mut Tx| {
         if inside { return }
+        let path = &state(s).path;
+        if path.len() > depth { return }
         let ix = s.ix();
-        if ix.focused.is_some_and(|f| keys.contains(&f)) && let Some(back) = ix.focused_behind {
+        let back = if depth == 0 { ix.focused_behind } else { path.get(depth - 1).copied() };
+        if ix.focused.is_some_and(|f| keys.contains(&f)) && let Some(back) = back {
             tx.instant();
             tx.focus(back, false);
         }
     }
 }
 
-/// `MenuItemBase` and `MenuItemLayout`.
-#[allow(clippy::too_many_arguments)]
-fn item<S: HasIx>(s: &S, t: &Theme, ms: &MenuStyle, icons: &Icons, scale: f32, i: &MenuItem<S>, any_icon: bool, any_keybinding: bool,
-                  dismiss: Dismiss<S>) -> El {
+/// `MenuItemBase` and `MenuSubmenuItem`, both laid out by `MenuItemLayout`.
+fn item<S: HasIx>(s: &S, t: &Theme, ms: &MenuStyle, icons: &Icons, lv: &Level<S>, e: Entry<S>) -> El {
+    let (key, label, icon, enabled, selected) = match e {
+        Entry::Item(i) => (i.key, i.text, i.icon, i.enabled, i.selected),
+        Entry::Submenu(m) => (m.key, m.text, m.icon, m.enabled, false),
+    };
+    let submenu = matches!(e, Entry::Submenu(_));
+    let depth = lv.depth;
     // While a press is held, Compose sends the pointer to the element that took it, so no other
-    // item is hovered: a press on Cut dragged onto Copy leaves Copy as it was.
+    // item is hovered: a press on Cut dragged onto Copy leaves Copy as it was. An item whose submenu
+    // is open keeps its focus look: its menu's layer keeps the focus on it.
     let ix = s.ix();
-    let st: ComponentState = ix.state(i.key, i.enabled);
+    let st: ComponentState = ix.state(key, enabled);
     let held = ix.pressed.or(ix.press_left);
-    let st = ComponentState { hovered: st.hovered && held.is_none_or(|k| k == i.key), ..st };
+    let open = (lv.state)(s).path.get(depth) == Some(&key);
+    let st = ComponentState { hovered: st.hovered && held.is_none_or(|k| k == key), focused: st.focused || open, ..st };
     let (c, im) = (&ms.colors.item_colors, &ms.metrics.item_metrics);
     let content = st.choose(c.content, c.content_disabled, c.content_focused, c.content_pressed, c.content_hovered, c.content);
     let background = st.choose(c.background, c.background_disabled, c.background_focused, c.background_pressed, c.background_hovered, c.background);
-    let keybinding = st.choose(c.keybinding_tint, c.keybinding_tint_disabled, c.keybinding_tint_focused, c.keybinding_tint_pressed,
-        c.keybinding_tint_hovered, c.keybinding_tint);
-    let hint = keybinding_hint(i.keybinding);
     // `drawItemBackground`: a rounded rectangle inset by the outer padding, behind the row.
     let op = &im.outer_padding;
     let back = el().pin(Some(op.start), Some(op.top), Some(op.end), Some(op.bottom)).fill(background).radius(im.selection_corner_size).a11y_hidden();
     let cp = &im.content_padding;
     let mut r = row().gap(4.0).center_y().min_h(im.min_height).pl(cp.start).pr(cp.end).pt(cp.top).pb(cp.bottom).child(back);
-    if any_icon {
-        r = r.child(match i.icon {
-            Some(k) if i.enabled => icons.icon_key(k, t.is_dark, im.icon_size, scale),
+    if lv.any_icon {
+        r = r.child(match icon {
+            Some(k) if enabled => icons.icon_key(k, t.is_dark, im.icon_size, lv.scale),
             Some(k) => {
                 let d = &t.disabled_appearance_values;
-                icons.icon_disabled(k.new_ui_path(), &super::IconHints::int_ui(t.is_dark), im.icon_size, scale, [d.brightness, d.contrast, d.alpha])
+                icons.icon_disabled(k.new_ui_path(), &super::IconHints::int_ui(t.is_dark), im.icon_size, lv.scale, [d.brightness, d.contrast, d.alpha])
             }
             None => el().size(im.icon_size, im.icon_size),
         }.a11y_hidden());
     }
     // The text and the keybinding are labels inside unkeyed rows, as a button's text is a label:
     // the parity run judges their pixels as text.
-    r = r.child(row().grow(1.0).child(text(i.text).font(t.body()).rounded_lines().color(content)));
-    if any_keybinding {
-        r = r.child(row().pl(im.keybindings_padding.start).child(text(hint.clone()).font(t.body()).rounded_lines().color(keybinding)));
+    r = r.child(row().grow(1.0).child(text(label).font(t.body()).rounded_lines().color(content)));
+    let hint = match e { Entry::Item(i) => keybinding_hint(i.keybinding), Entry::Submenu(_) => String::new() };
+    match e {
+        Entry::Item(_) if lv.any_keybinding => {
+            let tint = st.choose(c.keybinding_tint, c.keybinding_tint_disabled, c.keybinding_tint_focused, c.keybinding_tint_pressed,
+                c.keybinding_tint_hovered, c.keybinding_tint);
+            r = r.child(row().pl(im.keybindings_padding.start).child(text(hint.clone()).font(t.body()).rounded_lines().color(tint)));
+        }
+        Entry::Submenu(_) => {
+            // The submenu's chevron, tinted as the item's icons are.
+            let tint = st.choose(c.icon_tint, c.icon_tint_disabled, c.icon_tint_focused, c.icon_tint_pressed, c.icon_tint_hovered, c.icon_tint);
+            let layout = IconLayout::new().tint(Tint { color: super::icon_button::rgba(tint), mode: BlendMode::SrcIn });
+            r = r.child(icons.icon_laid_out(ms.icons.submenu_chevron.new_ui_path, t.is_dark, &layout, None, lv.scale)
+                .size(im.icon_size, im.icon_size).a11y_hidden());
+        }
+        _ => {}
     }
-    // One node, named by its text and keybinding, as Compose merges the selectable's descendants.
-    // No role, as Jewel's `selectable` sets none: Rune's "group", as a tree's row.
-    let r = r.key(i.key).role("group").label(format!("{}{}", i.text, hint)).focusable(i.enabled).disabled(!i.enabled).no_focus_ring();
-    let key = i.key;
+    // One node, named by its text and keybinding, as Compose merges the item's descendants. No
+    // role, as Jewel's `selectable` and `clickable` set none: Rune's "group", as a tree's row.
+    let r = r.key(key).role("group").label(format!("{label}{hint}")).focusable(enabled).disabled(!enabled).no_focus_ring();
     let popup = super::interaction::current_popup_scope();
     let r = r.on_focus_change(move |s: &mut S, focused, tx| focus_change(s, key, popup, focused, tx));
     // A selected item takes the focus as the menu opens, when Rune first shows it.
-    let r = if i.selected && i.enabled {
+    let r = if selected && enabled {
         r.on_visible(move |_: &mut S, shown, tx| if shown { tx.instant(); tx.focus(key, false) })
     } else { r };
-    if !i.enabled { return r }
+    if !enabled { return r }
+    // What a click, Enter or Space does: an item runs its `on_click` and closes every level; a
+    // submenu item opens or closes its submenu.
+    let (state, state_mut) = (lv.state, lv.state_mut);
+    let activate: Dismiss<S> = match e {
+        Entry::Item(i) => {
+            let (on_click, close_all) = (i.on_click, lv.close_all.clone());
+            Rc::new(move |s: &mut S, tx: &mut Tx| { on_click(s); close_all(s, tx) })
+        }
+        Entry::Submenu(_) => Rc::new(move |s: &mut S, _: &mut Tx| {
+            let path = &mut state_mut(s).path;
+            let was_open = path.get(depth) == Some(&key);
+            path.truncate(depth);
+            if !was_open { path.push(key) }
+        }),
+    };
     // Rune makes an element with a pointer handler a button, so the item has none, and keeps no
     // role of its own, as a list's row: two children that fill it take the pointer. The first
     // focuses the item when it is hovered (`LaunchedEffect(isHovered) { requestFocus() }`), unless
-    // a press is held, as Compose hovers nothing else then. The second, over it, is `interactive`
-    // for the item's key, so the item shows its hover and press, and takes its click.
+    // a press is held, as Compose hovers nothing else then; hovering also closes the submenus over
+    // this level, and opens the item's own. The second, over it, is `interactive` for the item's
+    // key, so the item shows its hover and press, and takes its click.
+    let (tree, covers) = (lv.tree.clone(), lv.covers.clone());
+    // Rune gives the pointer to every element under it, so the item takes it only where no open
+    // submenu over its level covers it: entering that part is the item's hover, as Compose's.
     let hover_focus = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden()
         .on_hover_change(move |s: &mut S, inside, tx| {
+            if !inside && state(s).hover == Some(key) { tx.instant(); state_mut(s).hover = None }
+        })
+        .on_pointer_move_local(move |s: &mut S, p, tx| {
+            let covered = covers.iter().any(|r| p.window_x >= r[0] && p.window_x < r[0] + r[2] && p.window_y >= r[1] && p.window_y < r[1] + r[3]);
+            if covered {
+                if state(s).hover == Some(key) { tx.instant(); state_mut(s).hover = None }
+                return
+            }
             let ix = s.ix();
-            if inside && ix.pressed.is_none() && ix.press_left.is_none() && ix.focused != Some(key) { tx.instant(); tx.focus(key, false) }
+            if state(s).hover == Some(key) || ix.pressed.is_some() || ix.press_left.is_some() { return }
+            tx.instant();
+            state_mut(s).hover = Some(key);
+            let old = state(s).path.clone();
+            let wanted: Vec<&'static str> = old.iter().take(depth).copied().chain(submenu.then_some(key)).collect();
+            if old != wanted { tx.instant(); state_mut(s).path = wanted.clone() }
+            // Each level is a popup with a focus of its own, and the keys go to the topmost. The
+            // item takes its level's focus; when its own submenu stays open, that submenu keeps
+            // its focus, or, if the focus was in a level this hover closes, its item has it again.
+            let focused = s.ix().focused.and_then(|f| depth_of(&tree, &old, f).map(|d| (f, d)));
+            let target = match focused {
+                Some((_, d)) if wanted.len() > depth && old.get(depth) == Some(&key) && d > depth =>
+                    if d <= wanted.len() { None } else { Some(old[wanted.len()]) },
+                _ => Some(key),
+            };
+            if let Some(f) = target && s.ix().focused != Some(f) { tx.instant(); tx.focus(f, false) }
         });
-    let on_click = i.on_click;
-    let click = dismiss.clone();
+    let click = activate.clone();
     let press = interactive::<S>(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden(), key, true)
-        .on_press_tx(move |s: &mut S, tx| { tx.instant(); on_click(s); click(s, tx) });
+        .on_press_tx(move |s: &mut S, tx| { tx.instant(); click(s, tx) });
     let r = r.child(hover_focus).child(press);
-    // Space and Enter, as `selectable` takes them: the press on the way down, the click on release
-    // while the item still has the focus.
+    // Space and Enter, as `selectable` and `clickable` take them: the press on the way down, the
+    // click on release while the item still has the focus. Under an open submenu they go to the
+    // submenu, which Compose gives the keys to, so the item leaves them.
     r.on_key(move |s: &mut S, k, tx| {
             if let Some(p) = popup && popup::preview_in_popup(p, s, k, tx) { return true }
+            if state(s).path.len() > depth { return false }
             let took = activation_key_down(s, key, k, tx);
             if took { popup::clear_previewed() }
             took
@@ -270,7 +503,7 @@ fn item<S: HasIx>(s: &S, t: &Theme, ms: &MenuStyle, icons: &Icons, scale: f32, i
             if !activates || s.ix().pressed != Some(key) { return false }
             tx.instant();
             s.ix_mut().pressed = None;
-            if tx.focused() == Some(key) { on_click(s); dismiss(s, tx) }
+            if tx.focused() == Some(key) { activate(s, tx) }
             true
         })
 }
@@ -282,4 +515,64 @@ fn separator(ms: &MenuStyle) -> El {
     let sp = &im.separator_padding;
     col().h(im.separator_height).child(el().h(im.separator_thickness).fill(ms.colors.item_colors.separator)
         .ml(sp.start).mr(sp.end).mt(sp.top).mb(sp.bottom)).a11y_hidden()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ruwel::{ButtonKind, Ix, button};
+    use rune::{Env, KeyEvent, Mods, Runtime};
+
+    #[derive(Default)]
+    struct St { ix: Ix, open: bool, menu: MenuState }
+    impl HasIx for St {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+
+    fn props() -> MenuProps<St> {
+        MenuProps { key: "menu", anchor: "open", alignment: HorizontalAlignment::START, container_key: None, state: |s| &s.menu,
+                    state_mut: |s| &mut s.menu, on_dismiss: Rc::new(|s: &mut St, tx| { s.open = false; popup::closed(s, tx) }) }
+    }
+
+    /// A passive header, then two items.
+    fn entries() -> Vec<MenuEntry<St>> {
+        vec![
+            MenuEntry::Passive(Rc::new(|| text("Header").key("header").h(20.0))),
+            MenuEntry::Item(MenuItem::new("one", "One", |_| {})),
+            MenuEntry::Item(MenuItem::new("two", "Two", |_| {})),
+        ]
+    }
+
+    fn view(s: &St, cx: &mut Cx<St>) -> El {
+        let t = &Theme::light();
+        let b = button(s, t, "open", "Open", ButtonKind::Outlined, true, |s: &mut St| { s.open = true; popup::opened(s, "menu") });
+        let mut root = col().w_full().h_full().padding(16.0).child(row().child(menu_opener(b, "open", |s| s.open, &props(), entries())));
+        if s.open {
+            thread_local! { static ICONS: Icons = Icons::new(std::sync::Arc::new(|| {})).blocking(); }
+            root = root.child(ICONS.with(|i| popup_menu(cx, s, t, i, props(), entries())));
+        }
+        root
+    }
+
+    fn settle(rt: &mut Runtime<St>) { for _ in 0..10 { rt.frame(1.0 / 60.0); } }
+    fn key(rt: &mut Runtime<St>, k: Key) {
+        rt.key(KeyEvent { key: k.clone(), mods: Mods::default() }); rt.key_up(KeyEvent { key: k, mods: Mods::default() }); settle(rt);
+    }
+
+    /// A passive item (`passiveItem`) is drawn in the menu, above the items, and takes no part in
+    /// its focus: Down goes from none to the first item and round past it, and Up from the first to
+    /// the last.
+    #[test]
+    fn a_passive_item_is_drawn_and_takes_no_focus() {
+        let mut rt = crate::ruwel::fonts::runtime(St::default(), view, (240.0, 200.0), Env::new(false, 2.0));
+        settle(&mut rt);
+        let (x, y) = rt.find("open").unwrap();
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
+        let rect = |rt: &Runtime<St>, k: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).unwrap_or_else(|| panic!("no {k}")).rect;
+        assert!(rect(&rt, "header")[1] < rect(&rt, "one")[1], "the header is above the items");
+        let mut seen = vec![];
+        for k in [Key::Down, Key::Down, Key::Down, Key::Up] { key(&mut rt, k); seen.push(rt.state.ix.focused.unwrap_or("-")); }
+        assert_eq!(seen, ["one", "two", "one", "two"]);
+    }
 }

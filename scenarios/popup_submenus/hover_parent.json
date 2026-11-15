@@ -1,0 +1,20 @@
+{
+  "name": "hover_parent",
+  "doc": "The pointer on the menu while the keys are in a submenu (#256). A click opens the File menu; Down focuses New, Right opens its submenu, and Down twice focuses Folder there. The pointer then goes onto New, the item of the open submenu: the submenu stays open and keeps its focus, as each popup keeps its own, so Enter clicks Folder and closes every level. A click opens the menu again; Down, Right and Down focus File in New's submenu. The pointer then goes onto Open, another item of the menu, which closes the submenu and focuses Open; Down focuses the disabled Recent's next item, Close, and Enter clicks it.",
+  "steps": [
+    {"op": "click", "key": "file_button"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Right"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down", "snap": "real_submenus_keys_on_folder"},
+    {"op": "move", "key": "new", "snap": "real_submenus_parent_hovered"},
+    {"op": "key", "name": "Enter", "snap": "real_submenus_parent_hovered_enter"},
+    {"op": "click", "key": "file_button"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Right"},
+    {"op": "key", "name": "Down"},
+    {"op": "move", "key": "open", "snap": "real_submenus_other_hovered"},
+    {"op": "key", "name": "Down", "snap": "real_submenus_other_hovered_down"},
+    {"op": "key", "name": "Enter"}
+  ]
+}
