@@ -84,6 +84,7 @@ import org.jetbrains.jewel.ui.theme.defaultBannerStyle
 import org.jetbrains.jewel.ui.theme.dividerStyle
 import org.jetbrains.jewel.ui.theme.inlineBannerStyle
 import org.jetbrains.jewel.ui.theme.circularProgressStyle
+import org.jetbrains.jewel.ui.theme.menuStyle
 import org.jetbrains.jewel.ui.theme.horizontalProgressBarStyle
 import org.jetbrains.jewel.ui.theme.groupHeaderStyle
 import org.jetbrains.jewel.ui.theme.linkStyle
@@ -171,6 +172,7 @@ private fun ReadRoots(variant: StylingVariant, onRead: (Map<String, Any?>) -> Un
             "defaultBanner" to JewelTheme.defaultBannerStyle,
             "inlineBanner" to JewelTheme.inlineBannerStyle,
             "horizontalProgressBar" to JewelTheme.horizontalProgressBarStyle,
+            "menu" to JewelTheme.menuStyle,
             "circularProgress" to JewelTheme.circularProgressStyle,
             "groupHeader" to JewelTheme.groupHeaderStyle,
             "simpleListItem" to JewelTheme.simpleListItemStyle,

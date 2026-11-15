@@ -1,7 +1,7 @@
 {
     "side": "jewel",
     "kind": "styling",
-    "time": "2026-11-14T16:14:14Z",
+    "time": "2026-11-14T23:40:54Z",
     "fixtures": [],
     "versions": {
         "jewel": "0.42.0-263.7307.200",
@@ -10,11 +10,11 @@
         "kotlin_stdlib": "2.4.21"
     },
     "git": {
-        "commit": "46db4225792211fe0dd36d1c8fb609b4e15244fa",
+        "commit": "18b9568073a6fa8a56e98e3ab9da79305bb92bfd",
         "dirty": true
     },
     "scenario_root": "/home/ann/ruwel/scenarios",
-    "inputs_sha256": "1e993a31c452432fb6562e733d32916ba09e93c2ee6fd255e2a0b108e5f2f275",
+    "inputs_sha256": "eba530cd0a10c96ced181452397d10c4d2160f21810671a3d69c8c49949e1dda",
     "inputs": {
         "jewel-oracle/build.gradle.kts": "cc038ec90a5fc9c17e756c70895ea9f1c551200cff30e6585ef8d9097d08ce1d",
         "jewel-oracle/gradle/wrapper/gradle-wrapper.properties": "d5af567ad117ba311cc4cf12639407dda372f4eb7fd06e3d1772eff65894e9eb",
@@ -54,7 +54,7 @@
         "jewel-oracle/src/main/kotlin/fixtures/PopupsFixture.kt": "704269beda9c495f5da9d3372954bde6ca933ec94a06eedcbf021eeaafbfeb99",
         "jewel-oracle/src/main/kotlin/fixtures/ProgressBarsFixture.kt": "d3b1979ed2699de421a0c5c564cb7350e46b8c46f812cc90697b6f84d2e9637d",
         "jewel-oracle/src/main/kotlin/fixtures/RadiosFixture.kt": "66c7efe03d26db9f309f62656109241430fe4dfdb615086f21374888a3494cdd",
-        "jewel-oracle/src/main/kotlin/fixtures/Registry.kt": "da4454cc96b3cb9e86282d3fd8369d6308da78220d886fa7aabe58e8c36abe04",
+        "jewel-oracle/src/main/kotlin/fixtures/Registry.kt": "349e7c779b4eb8c558860fbc97763c6295b93164055a185e67d48e0abb7b9367",
         "jewel-oracle/src/main/kotlin/fixtures/ScrollContainersFixture.kt": "ad592dc48dad6354f624fb3ebd2e226e9c094755da70b746f415430b49538411",
         "jewel-oracle/src/main/kotlin/fixtures/SegmentedControlsFixture.kt": "d59e6124083835ec54b202b3a9b85c7eadcd753d0bdd0f52a008ccd9ef28ed8b",
         "jewel-oracle/src/main/kotlin/fixtures/SelectableIconButtonsFixture.kt": "686b9a2ab24566e0700ef5c5430df5824c11a18c655774ba0fb5b945fd70d9f7",
@@ -62,11 +62,13 @@
         "jewel-oracle/src/main/kotlin/fixtures/SlidersFixture.kt": "77ebf2749a1d6c89986df72b31654509d93e3fc6135161e336a97f6aa44c4af7",
         "jewel-oracle/src/main/kotlin/fixtures/SlimButtonsFixture.kt": "08464089f1b8abd0623088dbdbe08e24d5945e450edcc89c137f289931e75163",
         "jewel-oracle/src/main/kotlin/fixtures/SpeedSearchListsFixture.kt": "ebf364c8cfbbd9cd339bc8d19092fd49b9d87930d92768068b9585d3bd3c750a",
+        "jewel-oracle/src/main/kotlin/fixtures/SpeedSearchTreesFixture.kt": "a03588d3d8cdb79f558627b78d15ecc6448fddba85a37e0566d5dab7517f64eb",
         "jewel-oracle/src/main/kotlin/fixtures/SplitLayoutsFixture.kt": "900ad0232d836f43bdb197836bb6efe6ea74d3279dc11e40a5e0cea156c2d1fd",
         "jewel-oracle/src/main/kotlin/fixtures/TabStripsFixture.kt": "afe79759761959a670c612e4eaa9564ddf8e9b14ec6c58ba7727b8668a52be8d",
         "jewel-oracle/src/main/kotlin/fixtures/TitleBarFixture.kt": "6ae06ecd1d0ba20c9d86f04c6d9de4cc1b7a05ffcc3c449a8a8907b9905b73cd",
         "jewel-oracle/src/main/kotlin/fixtures/TreesFixture.kt": "a0828a4bc96c0314f4e31c43fb788f39c095792831b8f479137559bebfa5f061",
         "jewel-oracle/src/main/kotlin/ring/CapturingLogManager.kt": "2680ea401892296e54f1f20e7f28bd7ea987b21790ee9a09805b66ff82e665fe",
+        "jewel-oracle/src/main/kotlin/ring/ClockedScene.kt": "766eebfd46b49f6a11a12ee5073c3f157f475ee4f9d6790e92325d36c0c1df06",
         "jewel-oracle/src/main/kotlin/ring/FailFast.kt": "8b3f5c574bce553f708d29e7535280550c56c9d04b7d34f2c51cf0bf0453cfed",
         "jewel-oracle/src/main/kotlin/ring/FocusHelper.kt": "0e21663687c1f67df2c522cbbaf58610d5c2dadd73f29195a7e022ef7c587f26",
         "jewel-oracle/src/main/kotlin/ring/FocusMode.kt": "963703085c767d9d0c3a7649f5a48a7493666039dd31b780ae5dc0df032d824c",
@@ -74,7 +76,7 @@
         "jewel-oracle/src/main/kotlin/ring/Intruder.kt": "e8e25f638d1bb871ddc79d743e1269dc81c831fe3f07d949eeae52e6b0cb6562",
         "jewel-oracle/src/main/kotlin/ring/MachineProbe.kt": "8d41ca191986fc8215d67ff8ef5bc628c26ef3ee6c3977c22e7724070bc354b6",
         "jewel-oracle/src/main/kotlin/ring/OnScreenClicks.kt": "a3cfc90fe30bf7bc57cf2952e45772ca60c67ecd722a9a8f999c809d9b6de685",
-        "jewel-oracle/src/main/kotlin/ring/OnScreenOracle.kt": "6e886b4a95fa9b3a539aecc8115414ed7bd0d3ce8af1c896cbfdca1028b9a0b6",
+        "jewel-oracle/src/main/kotlin/ring/OnScreenOracle.kt": "2e9820b9330e47f2df7b8336c6545d0734bab0f12f5112a888c910d25444d56e",
         "jewel-oracle/src/main/kotlin/ring/OwnEdtEvent.kt": "91dd75e7f798309e94393a71d3fb1d9f4ae78e80b253f06a7382bcb753057bf6",
         "jewel-oracle/src/main/kotlin/ring/RasterEvidence.kt": "10a42cc7e4da9a5bcd1c8f8166acd3e424bda19fb7f9991817e2d2dc41c123cd",
         "jewel-oracle/src/main/kotlin/ring/RingOnScreen.kt": "bd68b3cb9bde96b12dc32e68d65ad78b7bcd95e57a332a3b38c33a2ed434fe18",
@@ -82,7 +84,7 @@
         "jewel-oracle/src/main/kotlin/ring/ScreenCapture.kt": "aa98530538469a4ed70714d99acff8ed3e8326bb71092991073fe2066ea33d04",
         "jewel-oracle/src/main/kotlin/ring/StateCheck.kt": "a8caf5f7b3fbd883c1693c63152c1a05e999e43b520ac8a012d719bb75faa83a",
         "jewel-oracle/src/main/kotlin/search/SpeedSearchDump.kt": "266ef8d217817d98df0938fd518b6584dd5862b263d3265c1dd6a5d1d8281b85",
-        "jewel-oracle/src/main/kotlin/styling/StylingDump.kt": "178e7041c5eb7b4af44596d148e49b0cce639a5c9d123fca7726e2f2b432f505",
+        "jewel-oracle/src/main/kotlin/styling/StylingDump.kt": "994196e130c475594fbcf4e627e7604a95b14c69e9fdc0d0471ee778a17adcc5",
         "scenarios/badges/click_and_keyboard.json": "052018446bbf6a575ca8215fc4e3c36be003c8c641d3b30f56fc328824ae5b08",
         "scenarios/banners/keyboard.json": "0a364a525029a0da639ceeb1695513e24abe9db0f216b5c03c1fed470864d64b",
         "scenarios/buttons/click_and_keyboard.json": "0e584bff5a3780938d8ba69775ef6daee7cf23b01bc007bf7ba4306f14507047",
@@ -143,6 +145,10 @@
         "scenarios/speed_search_lists/keys.json": "32242a355ff91979e4155eb7d4369644eb06f7f17d7837a7765cb4e7f3aa8969",
         "scenarios/speed_search_lists/off_screen.json": "7abbc0a331e9ebeeee912c989688986c5c3f3c6aa280c62e6210c8d116bf97bd",
         "scenarios/speed_search_lists/tab.json": "103007a8e0abe61fd71168fd1391cb729b62d18938ce15fd975f95af3847ea19",
+        "scenarios/speed_search_trees/keys.json": "57d5cd5a5c1768c524aa7f76eebc8c34e7e23cd25d64116d4101b0b249a9a999",
+        "scenarios/speed_search_trees/left_right.json": "2dae7e2ad995c129daa9a8f3751f18d446cc67c6b88faec648eb5c19ea7c2359",
+        "scenarios/speed_search_trees/pointer.json": "9030e8e7add6d7b8fb4ead081691b1c09ff06138557af09cd3914fdbdaef7cf0",
+        "scenarios/speed_search_trees/tab.json": "da480b9c38283654fb982ba51d77fca9397bf77c878fe3fc127980eb64141091",
         "scenarios/split_layouts/drag.json": "eee511ba587f41bfc87a30b0e0485f21ddfdc1cf7710846ef2601d343b80ef05",
         "scenarios/split_layouts/keyboard.json": "db363c49e879cb1245176ff0ef9b3b1564325baaa15775632ad1558d8544d816",
         "scenarios/tab_strips/select_and_keys.json": "70ef537163b132d8b4a84cda8172be95ed0e6a552814f03d8ab5f25b5781506b",
@@ -205,8 +211,8 @@
     },
     "consumed": {},
     "outputs": {
-        "styling_dark.json": "d86549340fe4a19debce77c5fd850c877a8e50ee513494fe327768b66e256b09",
-        "styling_light.json": "1304396cbe14ad9359b0bc6a3f4cf98e3df7b7011dda29f48a274bdd3946a94a",
-        "styling_light_header.json": "8850edb04503fe65bffccb60a146413cc84f36f4896da19903f19c5bc459be99"
+        "styling_dark.json": "c077a780c267287e5322a2c3f2a4e2390c3ced984ee4c850f0f8a4aa7a3698c6",
+        "styling_light.json": "60f56ed998dedb0eef342681582903170ae693092e5bf706ba8096ad5af43a16",
+        "styling_light_header.json": "5a778fd1dbc96b85e53ccbd10f562f3b54b4ba717c3d0fe0e8aa383445f4a424"
     }
 }

@@ -18,6 +18,7 @@
 //! theme can be part of a [`memo_pure`](crate::memo_pure)'s props. Two themes with the same
 //! generation must hold the same values: call [`Theme::touch`] after every change.
 pub mod combo_box;
+pub mod menu;
 pub mod search;
 pub mod compare;
 pub mod components;
@@ -31,6 +32,7 @@ mod state_table;
 pub mod tokens;
 pub mod window;
 
+pub use menu::{MenuColors, MenuIcons, MenuItemColors, MenuItemMetrics, MenuMetrics, MenuStyle, SubmenuMetrics};
 pub use combo_box::{ComboBoxColors, ComboBoxIcons, ComboBoxMetrics, ComboBoxStyle, PopupContainerColors, PopupContainerMetrics, PopupContainerStyle};
 pub use search::{SearchMatchColors, SearchMatchMetrics, SearchMatchStyle, SearchTextFieldColors, SearchTextFieldIcons, SearchTextFieldMetrics,
     SearchTextFieldStyle, SpeedSearchColors, SpeedSearchIcons, SpeedSearchMetrics, SpeedSearchStyle};
@@ -122,6 +124,8 @@ pub struct Theme {
     pub combo_box: ComboBoxStyle,
     /// `JewelTheme.popupContainerStyle`: a popup's container, such as a combo box's list.
     pub popup_container: PopupContainerStyle,
+    /// `JewelTheme.menuStyle`.
+    pub menu: MenuStyle,
     /// `JewelTheme.searchTextFieldStyle`: the search field.
     pub search_text_field: SearchTextFieldStyle,
     /// `JewelTheme.speedSearchStyle`: the input a speed search shows over its list or tree.
@@ -169,6 +173,7 @@ impl Tokens for Theme {
         self.lazy_tree.visit(&k("lazy_tree"), out);
         self.combo_box.visit(&k("combo_box"), out);
         self.popup_container.visit(&k("popup_container"), out);
+        self.menu.visit(&k("menu"), out);
         self.search_text_field.visit(&k("search_text_field"), out);
         self.speed_search.visit(&k("speed_search"), out);
         self.search_match.visit(&k("search_match"), out);
@@ -214,6 +219,7 @@ impl Theme {
             lazy_tree: LazyTreeStyle::light(p),
             combo_box: ComboBoxStyle::light(p),
             popup_container: PopupContainerStyle::light(p),
+            menu: MenuStyle::light(p),
             search_text_field: SearchTextFieldStyle::light(p),
             speed_search: SpeedSearchStyle::light(p),
             search_match: SearchMatchStyle::light(p),
@@ -266,6 +272,7 @@ impl Theme {
             lazy_tree: LazyTreeStyle::dark(p),
             combo_box: ComboBoxStyle::dark(p),
             popup_container: PopupContainerStyle::dark(p),
+            menu: MenuStyle::dark(p),
             search_text_field: SearchTextFieldStyle::dark(p),
             speed_search: SpeedSearchStyle::dark(p),
             search_match: SearchMatchStyle::dark(p),
