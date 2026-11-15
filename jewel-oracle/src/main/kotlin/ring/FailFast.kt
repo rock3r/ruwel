@@ -11,9 +11,17 @@ import kotlin.time.Duration.Companion.minutes
  * the current window: the next window never opens, the process never exits, and the window stays
  * on the desktop. [install] turns such an exception into "bad golden" and exit code 2 (and
  * [windowExceptionHandlerFactory] does the same for an exception Compose catches in a window), and
- * [watchdog] ends a run that takes far longer than a whole run should.
+ * [watchdog] ends a run that makes no progress for far longer than one capture should take: each
+ * capture calls [progress]. A run that recaptures every fixture is long but keeps making progress,
+ * so it is not cut short; a stuck window stops the captures, so it is.
  */
 object FailFast {
+    /** When the run last made progress, in [System.nanoTime] units. */
+    @Volatile private var lastProgress = System.nanoTime()
+
+    /** Marks progress, such as a capture done: the watchdog's limit runs from the last one. */
+    fun progress() { lastProgress = System.nanoTime() }
+
     /** The watchdog's limit in minutes, from the system property `oracle.timeoutMinutes`. */
     fun limit(): Duration = (System.getProperty("oracle.timeoutMinutes")?.toLongOrNull() ?: 15L).minutes
 
@@ -38,11 +46,20 @@ object FailFast {
         androidx.compose.ui.window.WindowExceptionHandler { e -> fail(Thread.currentThread(), e) }
     }
 
-    /** Exits with "bad golden" if the process still runs after [limit]. The thread is a daemon, so it never keeps the process alive. */
-    fun watchdog(limit: Duration = limit(), exit: (Int) -> Unit = { kotlin.system.exitProcess(it) }, log: (String) -> Unit = System.err::println): Thread =
-        Thread({
-            try { Thread.sleep(limit.inWholeMilliseconds) } catch (_: InterruptedException) { return@Thread }
-            log("bad golden: the on-screen oracle ran for more than $limit; a window is stuck (set oracle.timeoutMinutes to change the limit)")
+    /**
+     * Exits with "bad golden" if the run makes no [progress] for [limit]. The thread is a daemon, so
+     * it never keeps the process alive.
+     */
+    fun watchdog(limit: Duration = limit(), exit: (Int) -> Unit = { kotlin.system.exitProcess(it) }, log: (String) -> Unit = System.err::println): Thread {
+        progress()
+        return Thread({
+            while (true) {
+                val left = limit.inWholeNanoseconds - (System.nanoTime() - lastProgress)
+                if (left <= 0) break
+                try { Thread.sleep(left / 1_000_000 + 1) } catch (_: InterruptedException) { return@Thread }
+            }
+            log("bad golden: the on-screen oracle made no progress for more than $limit; a window is stuck (set oracle.timeoutMinutes to change the limit)")
             exit(2)
         }, "oracle-watchdog").apply { isDaemon = true; start() }
+    }
 }

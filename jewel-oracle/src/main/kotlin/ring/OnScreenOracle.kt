@@ -807,6 +807,7 @@ fun main(args: Array<String>) {
                                     "\"os\":\"${System.getProperty("os.name")} ${System.getProperty("os.version")}\"," +
                                     "\"jvm\":\"${System.getProperty("java.version")}\"}")
                             println("snap $snap ${img.width}x${img.height} renderApi=$api")
+                            FailFast.progress()
                             // Interference mode: another app takes the front before the next step.
                             if (windowScenario) Interference.intrude("after snap $snap")
                         }

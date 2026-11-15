@@ -35,7 +35,17 @@ class FailFastTest {
         val dog = FailFast.watchdog(50.milliseconds, exit = { code.complete(it) }, log = { synchronized(lines) { lines += it } })
         assertTrue(dog.isDaemon, "the watchdog must not keep the process alive")
         assertEquals(2, code.get(5, TimeUnit.SECONDS))
-        assertTrue(synchronized(lines) { lines.single() }.startsWith("bad golden: the on-screen oracle ran for more than"))
+        assertTrue(synchronized(lines) { lines.single() }.startsWith("bad golden: the on-screen oracle made no progress for more than"))
+    }
+
+    /** A run that recaptures every fixture takes longer than the limit, but keeps making progress. */
+    @Test
+    fun aRunThatKeepsMakingProgressIsNotCutShort() {
+        val code = CompletableFuture<Int>()
+        FailFast.watchdog(300.milliseconds, exit = { code.complete(it) }, log = {})
+        repeat(10) { Thread.sleep(100); FailFast.progress() } // a second in all, three times the limit
+        assertTrue(!code.isDone, "the watchdog ended a run that was making progress")
+        assertEquals(2, code.get(5, TimeUnit.SECONDS), "and it ends the run once the progress stops")
     }
 
     @Test
