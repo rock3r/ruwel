@@ -27,7 +27,6 @@
 //! - A click, or Space or Enter on the focused item, runs its `on_click` and closes the menu
 //!   (`closeAll(force = true)`, 1005-1008). A press dragged off the item clicks nothing. A disabled
 //!   item takes no click, and a press on it leaves the menu open.
-//! - Escape closes the menu (Popup.kt:513-517).
 //!
 //!
 //! Submenus (`MenuScope.submenu`, `MenuSubmenuItem` 1051-1124, `Submenu` 1207-1249):
@@ -57,10 +56,21 @@
 //! The app keeps which submenus are open in a [`MenuState`]: the keys of their items, outermost
 //! first.
 //!
-//! J is jewel-ui 0.42.0-263.7307.200, the version the oracle runs. Not yet here: the menu's own
-//! dismissal rules beyond the popup layer's (#256 step 4).
+//! Closing, with the input mode `on_dismiss` hears ([`InputMode`]):
+//! - A press outside every level, of any button, closes the menu and goes no further. Each open
+//!   level hears it as a press outside, so `on_dismiss` hears it once per level, in `Touch`
+//!   (MenuController.kt:86-93, 1230, as measured).
+//! - A press inside a level, outside the submenus over it, closes those submenus only, and their
+//!   item has the focus again: an unforced `Touch` dismissal stops at the menu the pointer is over.
+//! - Escape closes every level, once, in `Keyboard` (Popup.kt:513-517). An item activated closes
+//!   every level, once, in the mode of the last input: `Touch` after a press, `Keyboard` after the
+//!   arrows, Tab or Escape (`closeAll(inputMode, force = true)`, 1005-1008).
+//! - The window going inactive leaves the menu open, as Compose's in-window popup stays.
+//! - The control that opened the menu has the focus again (`popup::closed`).
+//!
+//! J is jewel-ui 0.42.0-263.7307.200, the version the oracle runs.
 use super::activation::activation_key_down;
-use super::interaction::{focus_change, in_popup_scope, interactive};
+use super::interaction::{focus_change, in_popup_scope, track_hover, track_press};
 use super::menu_position::{AnchorHorizontalMenuPositionProvider, AnchorVerticalMenuPositionProvider, HorizontalAlignment, Margin, VerticalAlignment};
 use super::popup::{self, PopupHandlers, PopupPlacement, PopupPositionProvider, PopupProperties};
 use super::theme::menu::MenuStyle;
@@ -69,8 +79,22 @@ use super::icons::{BlendMode, IconKey, IconLayout, Tint};
 use rune::{Cx, El, Key, KeyEvent, Tx, col, el, row, text};
 use std::rc::Rc;
 
-/// What closes the menu: `MenuProps::on_dismiss`.
-pub type Dismiss<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
+/// What closes the menu: `MenuProps::on_dismiss`, Jewel's `onDismissRequest`, with the input mode
+/// of the dismissal.
+pub type Dismiss<S> = Rc<dyn Fn(&mut S, InputMode, &mut Tx)>;
+
+/// What an item does when it is activated.
+type Action<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
+
+/// Compose's `InputMode`, as Jewel's menus report it to `onDismissRequest`: `Keyboard` after the
+/// arrows, Tab or Escape, `Touch` after a press. Hovering changes nothing, and neither do Enter and
+/// Space (as measured).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum InputMode { #[default] Touch, Keyboard }
+
+impl std::fmt::Display for InputMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(match self { InputMode::Touch => "Touch", InputMode::Keyboard => "Keyboard" }) }
+}
 
 /// One of `MenuScope`'s entries.
 pub enum MenuEntry<S> {
@@ -129,11 +153,15 @@ impl<S> Submenu<S> {
     pub fn enabled(self, enabled: bool) -> Self { Submenu { enabled, ..self } }
 }
 
-/// Which submenus of a menu are open: the keys of their items, outermost first. The app keeps it,
-/// as Jewel's `MenuContent` remembers each level's `selectedSubMenu`.
+/// What the menu keeps while it is open, which the app holds: which submenus are open, the keys of
+/// their items, outermost first, as Jewel's `MenuContent` remembers each level's
+/// `selectedSubMenu`; and the input mode, as Compose's `InputModeManager` keeps it for the window.
+/// The mode starts as `Keyboard` when Space or Enter on the opener opens the menu, and as `Touch`
+/// when a press does: Ruwel follows it while the menu is open only.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MenuState {
     pub path: Vec<&'static str>,
+    pub input_mode: InputMode,
     /// The item the pointer last entered where no submenu over its level covers it.
     hover: Option<&'static str>,
 }
@@ -145,8 +173,9 @@ fn keybinding_hint(parts: &[&str]) -> String { parts.join(if cfg!(target_os = "m
 /// A menu: its key (the popup's), the key of the element it is anchored to, its horizontal
 /// alignment on that anchor, the key of its container if it has one (a test tag in the `modifier`
 /// Jewel's `PopupMenu` takes), where the app keeps its [`MenuState`], and what closes it.
-/// `on_dismiss` runs on Escape, on a press outside, and after an item's `on_click`: it closes the
-/// menu and calls `popup::closed`. The menu clears its `MenuState` first.
+/// `on_dismiss` runs on Escape, on a press outside, and after an item's `on_click`, with the input
+/// mode: it closes the menu and calls `popup::closed`. The menu clears its `MenuState` first. As in
+/// Jewel, a press outside calls it once for each level open (the menu and each submenu).
 pub struct MenuProps<S> {
     pub key: &'static str,
     pub anchor: &'static str,
@@ -163,10 +192,25 @@ impl<S> Clone for MenuProps<S> {
     }
 }
 
-/// `closeAll`: the menu and every submenu close.
+/// `closeAll(mode, force = true)`: the menu and every submenu close, and `on_dismiss` hears it once.
 fn close_all<S: 'static>(p: &MenuProps<S>) -> Dismiss<S> {
     let (state_mut, dismiss) = (p.state_mut, p.on_dismiss.clone());
-    Rc::new(move |s: &mut S, tx: &mut Tx| { let st = state_mut(s); st.path.clear(); st.hover = None; dismiss(s, tx) })
+    Rc::new(move |s: &mut S, mode: InputMode, tx: &mut Tx| { *state_mut(s) = MenuState::default(); dismiss(s, mode, tx) })
+}
+
+/// A press outside every level: each open level's popup hears it as a press outside, and passes it
+/// on to its menu's `closeAll(Touch, force = false)` and so to the menu's `onDismissRequest`
+/// (1230, MenuController.kt:86-93), and the menu's own popup hears it too, so `on_dismiss` hears it
+/// once for each level open, as measured. An unforced `Touch` dismissal is ignored while its menu is
+/// hovered, which a press outside every level never is: a press inside a level closes the submenus
+/// over it only (`menu_level`'s `press`).
+fn close_on_press_outside<S: 'static>(p: &MenuProps<S>) -> Action<S> {
+    let (state, state_mut, dismiss) = (p.state, p.state_mut, p.on_dismiss.clone());
+    Rc::new(move |s: &mut S, tx: &mut Tx| {
+        let levels = state(s).path.len() + 1;
+        *state_mut(s) = MenuState::default();
+        for _ in 0..levels { dismiss(s, InputMode::Touch, tx) }
+    })
 }
 
 /// The entries of the level that `path` opens: the menu's own for an empty path.
@@ -214,17 +258,19 @@ fn move_focus<S: HasIx>(s: &S, keys: &[&'static str], forward: bool, tx: &mut Tx
 /// The menu's key handler (`handlePopupMenuOnKeyEvent`, and a submenu item's Right), for the last
 /// level opened, which takes the keys: Down, Up, Tab and Shift-Tab move the focus among its items;
 /// Right on a submenu item opens its submenu; Left closes a submenu and gives the focus back to its
-/// item. Every other key is left to the popup layer, which closes every level on Escape.
-fn on_key<S: HasIx>(tree: Rc<Vec<MenuEntry<S>>>, state: fn(&S) -> &MenuState, state_mut: fn(&mut S) -> &mut MenuState)
-                    -> impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool {
+/// item; Escape closes every level. The arrows, Tab and Escape put the input mode to `Keyboard`.
+fn on_key<S: HasIx>(tree: Rc<Vec<MenuEntry<S>>>, p: &MenuProps<S>) -> impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + use<S> {
+    let (state, state_mut, close_all) = (p.state, p.state_mut, close_all(p));
     move |s: &mut S, k: &KeyEvent, tx: &mut Tx| {
         let path = state(s).path.clone();
         let Some(entries) = level(&tree, &path) else { return false };
         let keys = focusable_keys(entries);
+        if matches!(k.key, Key::Down | Key::Up | Key::Tab | Key::Left | Key::Escape) { state_mut(s).input_mode = InputMode::Keyboard }
         match k.key {
             Key::Down => { move_focus(s, &keys, true, tx); true }
             Key::Up => { move_focus(s, &keys, false, tx); true }
             Key::Tab => { move_focus(s, &keys, !k.mods.shift, tx); true }
+            Key::Escape => { tx.instant(); close_all(s, InputMode::Keyboard, tx); true }
             Key::Right => match s.ix().focused.and_then(|f| submenu_in(entries, f)) {
                 Some(m) if m.enabled => { tx.instant(); state_mut(s).path.push(m.key); true }
                 _ => false,
@@ -239,14 +285,29 @@ fn on_key<S: HasIx>(tree: Rc<Vec<MenuEntry<S>>>, state: fn(&S) -> &MenuState, st
 }
 
 fn handlers<S: HasIx>(p: &MenuProps<S>, tree: Rc<Vec<MenuEntry<S>>>) -> PopupHandlers<S> {
-    let dismiss = close_all(p);
-    PopupHandlers::dismiss(move |s: &mut S, tx| dismiss(s, tx)).key(on_key(tree, p.state, p.state_mut))
+    let outside = close_on_press_outside(p);
+    PopupHandlers::dismiss(move |s: &mut S, tx| outside(s, tx)).key(on_key(tree, p))
 }
 
-/// `el`, the control keyed `key` that opens the menu `entries` builds: while `open(s)` holds, its keys
-/// go to the menu; otherwise Space and Enter press it, as a button's do.
+/// `el`, the enabled control keyed `key` that opens the menu `entries` builds: while `open(s)` holds,
+/// its keys go to the menu; otherwise Space and Enter press it, as a button's do, and the menu they
+/// open starts in the `Keyboard` input mode. A press on it opens the menu in `Touch`.
 pub fn menu_opener<S: HasIx>(el: El, key: &'static str, open: fn(&S) -> bool, p: &MenuProps<S>, entries: Vec<MenuEntry<S>>) -> El {
-    popup::button_opener(el, key, open, PopupProperties::FOCUSABLE, handlers(p, Rc::new(entries)))
+    let handlers = handlers(p, Rc::new(entries));
+    let state_mut = p.state_mut;
+    // A press on the opener puts the mode to `Touch`, as any press puts Compose's: the menu it
+    // opens starts in `Touch`, whatever key went down on the opener before. The opener's press
+    // tracking (`interactive`) is this handler's own `track_press`.
+    el.on_drag(move |s: &mut S, d, tx| {
+        if d.phase == rune::Phase::Down { state_mut(s).input_mode = InputMode::Touch }
+        track_press(s, key, d, tx)
+    })
+    .on_key(move |s: &mut S, k, tx| {
+        if open(s) { return popup::forward_keys(s, k, tx, PopupProperties::FOCUSABLE, &handlers) }
+        let took = activation_key_down(s, key, k, tx);
+        if took { state_mut(s).input_mode = InputMode::Keyboard }
+        took
+    })
 }
 
 /// A submenu's popup: focusable, and leaving the pointer outside it to what is under it (1235).
@@ -298,14 +359,16 @@ fn menu_level<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: &MenuPro
     let cp = &ms.metrics.content_padding;
     let (state, state_mut) = (p.state, p.state_mut);
     // A press inside this level that no item takes closes the submenus over it, as each of them
-    // takes it as a press outside (1230). The focus goes back to the item whose submenu was open,
-    // which this level's layer kept, as after Left.
+    // takes it as a press outside (1230), and their item has the focus again, as this level's layer
+    // kept it there. It puts the input mode to `Touch`.
     let level_keys = keys.clone();
     let handlers = handlers(p, tree.clone()).press(move |s: &mut S, tx| {
-        if state(s).path.len() <= depth { return }
         tx.instant();
-        let item = state(s).path[depth];
-        state_mut(s).path.truncate(depth);
+        let st = state_mut(s);
+        st.input_mode = InputMode::Touch;
+        if st.path.len() <= depth { return }
+        let item = st.path[depth];
+        st.path.truncate(depth);
         if !s.ix().focused.is_some_and(|f| level_keys.contains(&f)) { tx.focus(item, false) }
     });
     // Each submenu over this level is a popup that takes the pointer in its bounds, so the items
@@ -435,10 +498,10 @@ fn item<S: HasIx>(s: &S, t: &Theme, ms: &MenuStyle, icons: &Icons, lv: &Level<S>
     // What a click, Enter or Space does: an item runs its `on_click` and closes every level; a
     // submenu item opens or closes its submenu.
     let (state, state_mut) = (lv.state, lv.state_mut);
-    let activate: Dismiss<S> = match e {
+    let activate: Action<S> = match e {
         Entry::Item(i) => {
             let (on_click, close_all) = (i.on_click, lv.close_all.clone());
-            Rc::new(move |s: &mut S, tx: &mut Tx| { on_click(s); close_all(s, tx) })
+            Rc::new(move |s: &mut S, tx: &mut Tx| { on_click(s); let mode = state(s).input_mode; close_all(s, mode, tx) })
         }
         Entry::Submenu(_) => Rc::new(move |s: &mut S, _: &mut Tx| {
             let path = &mut state_mut(s).path;
@@ -485,7 +548,12 @@ fn item<S: HasIx>(s: &S, t: &Theme, ms: &MenuStyle, icons: &Icons, lv: &Level<S>
             if let Some(f) = target && s.ix().focused != Some(f) { tx.instant(); tx.focus(f, false) }
         });
     let click = activate.clone();
-    let press = interactive::<S>(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden(), key, true)
+    // `interactive` for the item's key, with the press putting the input mode to `Touch`.
+    let press = track_hover::<S>(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden(), key)
+        .on_drag(move |s: &mut S, d, tx| {
+            if d.phase == rune::Phase::Down { state_mut(s).input_mode = InputMode::Touch }
+            track_press(s, key, d, tx)
+        })
         .on_press_tx(move |s: &mut S, tx| { tx.instant(); click(s, tx) });
     let r = r.child(hover_focus).child(press);
     // Space and Enter, as `selectable` and `clickable` take them: the press on the way down, the
@@ -532,7 +600,7 @@ mod tests {
 
     fn props() -> MenuProps<St> {
         MenuProps { key: "menu", anchor: "open", alignment: HorizontalAlignment::START, container_key: None, state: |s| &s.menu,
-                    state_mut: |s| &mut s.menu, on_dismiss: Rc::new(|s: &mut St, tx| { s.open = false; popup::closed(s, tx) }) }
+                    state_mut: |s| &mut s.menu, on_dismiss: Rc::new(|s: &mut St, _, tx| { s.open = false; popup::closed(s, tx) }) }
     }
 
     /// A passive header, then two items.

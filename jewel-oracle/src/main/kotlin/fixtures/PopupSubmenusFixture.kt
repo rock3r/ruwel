@@ -80,6 +80,8 @@ object PopupSubmenusFixture : Fixture {
     /** The items clicked, in order, by key. */
     private val clicked = mutableListOf<String>()
     private val dismissed = SIDES.associate { it.p to 0 }.toMutableMap()
+    /** The input mode of each call of either menu's onDismissRequest, in order. */
+    private val modes = mutableListOf<String>()
 
     private fun MenuScope.item(item: Pair<String, String>) =
         selectableItem(selected = false, onClick = { clicked += item.first }) { Text(item.second) }
@@ -92,7 +94,7 @@ object PopupSubmenusFixture : Fixture {
             OutlinedButton({ shown = !shown }, Modifier.testTag("${s.m}_button")) { Text(s.button) }
             if (shown) {
                 PopupMenu(
-                    onDismissRequest = { dismissed[s.p] = dismissed.getValue(s.p) + 1; shown = false; true },
+                    onDismissRequest = { dismissed[s.p] = dismissed.getValue(s.p) + 1; modes += it.toString(); shown = false; true },
                     horizontalAlignment = Alignment.Start,
                     modifier = Modifier.testTag("${s.m}_menu_box"),
                 ) {
@@ -124,6 +126,7 @@ object PopupSubmenusFixture : Fixture {
     override fun reset() {
         open.values.forEach { it.value = false }
         clicked.clear()
+        modes.clear()
         SIDES.forEach { dismissed[it.p] = 0 }
     }
 
@@ -133,5 +136,6 @@ object PopupSubmenusFixture : Fixture {
             into.put("${s.p}dismissals", dismissed.getValue(s.p))
         }
         into.putJsonArray("clicked") { clicked.forEach { add(it) } }
+        into.putJsonArray("modes") { modes.forEach { add(it) } }
     }
 }

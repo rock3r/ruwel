@@ -67,9 +67,9 @@ fn entries(h: usize) -> Vec<MenuEntry<State>> {
 /// Each menu's props: anchored at the start of its Edit button; a dismissal closes it.
 fn props(h: usize) -> MenuProps<State> {
     let on_dismiss: Dismiss<State> = if h == 0 {
-        Rc::new(|s: &mut State, tx| { s.open[0] = false; s.dismissed[0] += 1; closed(s, tx) })
+        Rc::new(|s: &mut State, _, tx| { s.open[0] = false; s.dismissed[0] += 1; closed(s, tx) })
     } else {
-        Rc::new(|s: &mut State, tx| { s.open[1] = false; s.dismissed[1] += 1; closed(s, tx) })
+        Rc::new(|s: &mut State, _, tx| { s.open[1] = false; s.dismissed[1] += 1; closed(s, tx) })
     };
     let state: fn(&State) -> &MenuState = if h == 0 { |s| &s.menus[0] } else { |s| &s.menus[1] };
     let state_mut: fn(&mut State) -> &mut MenuState = if h == 0 { |s| &mut s.menus[0] } else { |s| &mut s.menus[1] };

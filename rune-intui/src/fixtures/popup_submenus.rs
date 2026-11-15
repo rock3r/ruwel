@@ -26,11 +26,13 @@ pub struct State {
     pub clicked: Vec<&'static str>,
     /// Each menu's open submenus.
     pub menus: [MenuState; 2],
+    /// The input mode of each call of either menu's `on_dismiss`, in order.
+    pub modes: Vec<String>,
 }
 impl Default for State {
     fn default() -> Self {
         State { ix: Ix::default(), icons: Icons::new(Arc::new(|| {})).blocking(), open: [false; 2], dismissed: [0; 2], clicked: Vec::new(),
-                menus: Default::default() }
+                menus: Default::default(), modes: Vec::new() }
     }
 }
 impl HasIx for State {
@@ -84,9 +86,9 @@ fn entries(h: usize) -> Vec<MenuEntry<State>> {
 /// Each menu's props: anchored at the start of its File button; a dismissal closes it.
 fn props(h: usize) -> MenuProps<State> {
     let on_dismiss: Dismiss<State> = if h == 0 {
-        Rc::new(|s: &mut State, tx| { s.open[0] = false; s.dismissed[0] += 1; closed(s, tx) })
+        Rc::new(|s: &mut State, mode, tx| { s.open[0] = false; s.dismissed[0] += 1; s.modes.push(mode.to_string()); closed(s, tx) })
     } else {
-        Rc::new(|s: &mut State, tx| { s.open[1] = false; s.dismissed[1] += 1; closed(s, tx) })
+        Rc::new(|s: &mut State, mode, tx| { s.open[1] = false; s.dismissed[1] += 1; s.modes.push(mode.to_string()); closed(s, tx) })
     };
     let state: fn(&State) -> &MenuState = if h == 0 { |s| &s.menus[0] } else { |s| &s.menus[1] };
     let state_mut: fn(&mut State) -> &mut MenuState = if h == 0 { |s| &mut s.menus[0] } else { |s| &mut s.menus[1] };
@@ -126,6 +128,7 @@ impl Spec for State {
             into.insert(format!("{p}dismissals"), self.dismissed[h].into());
         }
         into.insert("clicked".into(), self.clicked.clone().into());
+        into.insert("modes".into(), self.modes.clone().into());
     }
 }
 
@@ -213,6 +216,75 @@ mod tests {
         assert!(rt.state.menus[0].path.is_empty());
         click(&mut rt, "new");
         assert_eq!(rt.state.menus[0].path, ["new"]);
+    }
+
+    /// A press outside every level closes the menu and calls `on_dismiss` once per level open, in
+    /// `Touch`, as Jewel does: once, twice, three times. Escape calls it once, in `Keyboard`.
+    #[test]
+    fn a_press_outside_dismisses_once_per_level_open() {
+        let mut rt = runtime::<State>();
+        let outside = |rt: &mut rune::Runtime<State>| { rt.pointer_move(300.0, 200.0); rt.pointer_down(300.0, 200.0); rt.pointer_up(300.0, 200.0); settle(rt); };
+        for (opened, calls) in [(&[][..], 1), (&["new"][..], 2), (&["new", "template"][..], 3)] {
+            rt.state.modes.clear();
+            click(&mut rt, "file_button");
+            for k in opened { hover(&mut rt, k) }
+            outside(&mut rt);
+            assert_eq!((rt.state.open[0], rt.state.modes.len()), (false, calls), "{opened:?}");
+            assert!(rt.state.modes.iter().all(|m| m == "Touch"));
+            assert_eq!(rt.state.ix.focused, Some("file_button"));
+        }
+        rt.state.modes.clear();
+        click(&mut rt, "file_button");
+        hover(&mut rt, "new");
+        press(&mut rt, Key::Escape);
+        assert_eq!(rt.state.modes, ["Keyboard"]);
+    }
+
+    /// A press on the menu, outside its submenus, closes the submenus only, calls nothing, and gives
+    /// the focus back to the item whose submenu was open.
+    #[test]
+    fn a_press_on_the_menu_closes_its_submenus_only() {
+        let mut rt = runtime::<State>();
+        click(&mut rt, "file_button");
+        hover(&mut rt, "new");
+        hover(&mut rt, "template");
+        rt.pointer_move(60.0, 112.0); rt.pointer_down(60.0, 112.0); rt.pointer_up(60.0, 112.0); settle(&mut rt);
+        assert_eq!((rt.state.open[0], rt.state.menus[0].path.len(), rt.state.modes.len()), (true, 0, 0));
+        assert_eq!(rt.state.ix.focused, Some("new"));
+    }
+
+    /// An item activated reports the mode of the last input: `Touch` after a press, even with Enter,
+    /// and `Keyboard` after the arrows.
+    #[test]
+    fn an_activated_item_reports_the_last_input_mode() {
+        let mut rt = runtime::<State>();
+        click(&mut rt, "file_button");
+        hover(&mut rt, "open");
+        press(&mut rt, Key::Enter);
+        click(&mut rt, "file_button");
+        press(&mut rt, Key::Down);
+        press(&mut rt, Key::Down);
+        press(&mut rt, Key::Enter);
+        assert_eq!((rt.state.clicked.as_slice(), rt.state.modes.as_slice()), (&["open", "open"][..], &["Touch".to_string(), "Keyboard".to_string()][..]));
+    }
+
+    /// A Space press on the File button that the focus leaves before the release opens nothing, and
+    /// a click that then opens the menu starts it in `Touch`, as any press puts Compose in `Touch`:
+    /// Enter on a hovered item reports `Touch`.
+    #[test]
+    fn a_click_after_a_cancelled_key_press_opens_the_menu_in_touch() {
+        let space = || rune::KeyEvent { key: Key::Text(" ".into()), mods: rune::Mods::default() };
+        let mut rt = runtime::<State>();
+        press(&mut rt, Key::Tab);
+        assert_eq!(rt.state.ix.focused, Some("file_button"));
+        rt.key(space()); settle(&mut rt);
+        press(&mut rt, Key::Tab);
+        rt.key_up(space()); settle(&mut rt);
+        assert!(!rt.state.open[0], "the press was cancelled");
+        click(&mut rt, "file_button");
+        hover(&mut rt, "open");
+        press(&mut rt, Key::Enter);
+        assert_eq!((rt.state.clicked.as_slice(), rt.state.modes.as_slice()), (&["open"][..], &["Touch".to_string()][..]));
     }
 
     /// Each level keeps its own focus, as each of Jewel's popups does (scenario `hover_parent`):

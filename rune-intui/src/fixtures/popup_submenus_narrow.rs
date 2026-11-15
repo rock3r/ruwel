@@ -47,7 +47,7 @@ fn entries() -> Vec<MenuEntry<State>> {
 }
 
 fn props() -> MenuProps<State> {
-    let on_dismiss: Dismiss<State> = Rc::new(|s: &mut State, tx| { s.open = false; s.dismissed += 1; closed(s, tx) });
+    let on_dismiss: Dismiss<State> = Rc::new(|s: &mut State, _mode, tx| { s.open = false; s.dismissed += 1; closed(s, tx) });
     MenuProps { key: "n_menu", anchor: "n_button", alignment: HorizontalAlignment::START, container_key: Some("n_menu_box"),
                 state: |s| &s.menu, state_mut: |s| &mut s.menu, on_dismiss }
 }
