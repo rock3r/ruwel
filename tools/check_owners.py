@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Fails when an allowed difference is owned by a closed issue (#260).
+
+Every entry and shim in parity/allowed_differences.json names an owner: the issue that tracks
+removing the difference. A closed owner means nothing tracks it any more, so the difference stays
+allowed with nobody looking at it. This check asks GitHub for the state of each owner and lists the
+entries whose owner is closed, with the closed issue's open parent epic where it has one.
+
+Usage: python3 tools/check_owners.py [path/to/allowed_differences.json]
+Reads GH_TOKEN or GITHUB_TOKEN when set (an anonymous request works for a public repository, with a
+lower rate limit). The default repository for "#12" owners is rock3r/ruwel.
+"""
+import json
+import os
+import pathlib
+import re
+import sys
+import urllib.error
+import urllib.request
+
+REPO = "rock3r/ruwel"
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+def owners(allowed):
+    """{owner reference: [entry or shim id, ...]} for every entry and shim of `allowed`."""
+    out = {}
+    for item in (allowed.get("entries") or []) + (allowed.get("shims") or []):
+        out.setdefault(item["owner"], []).append(item["id"])
+    return out
+
+
+def split(ref, default_repo=REPO):
+    """("owner/repo", number) of an owner reference: "#12" or "owner/repo#12"."""
+    m = re.fullmatch(r"(?:([\w.-]+/[\w.-]+))?#(\d+)", ref)
+    if not m:
+        raise ValueError(f"not an issue reference: {ref!r}")
+    return (m.group(1) or default_repo, int(m.group(2)))
+
+
+def github(path, token=None):
+    """The JSON GitHub's REST API returns for `path`, or None when it answers 404."""
+    req = urllib.request.Request(f"https://api.github.com/{path}",
+                                 headers={"Accept": "application/vnd.github+json", "User-Agent": "ruwel-check-owners"})
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise
+
+
+def check(allowed, fetch):
+    """The lines that report each closed or missing owner, and its entries; empty when all are open.
+    `fetch(path)` returns GitHub's JSON for an API path, or None for 404."""
+    problems = []
+    for ref, ids in sorted(owners(allowed).items()):
+        repo, number = split(ref)
+        issue = fetch(f"repos/{repo}/issues/{number}")
+        if issue is None:
+            problems.append(f"{ref} does not exist; it owns: {', '.join(ids)}")
+            continue
+        if issue.get("state") == "open":
+            continue
+        parent = fetch(f"repos/{repo}/issues/{number}/parent")
+        hint = ""
+        if parent and parent.get("state") == "open":
+            hint = f" Its parent #{parent['number']} ({parent['title']}) is open."
+        problems.append(f"{ref} ({issue.get('title', '')}) is closed; it owns: {', '.join(ids)}.{hint}")
+    return problems
+
+
+def main(argv):
+    path = pathlib.Path(argv[1]) if len(argv) > 1 else ROOT / "parity/allowed_differences.json"
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    problems = check(json.loads(path.read_text()), lambda p: github(p, token))
+    if not problems:
+        print(f"every owner in {path.name} is an open issue")
+        return 0
+    print(f"{len(problems)} owners in {path.name} are not open issues. Move their entries to an open issue:")
+    for line in problems:
+        print(f"- {line}")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

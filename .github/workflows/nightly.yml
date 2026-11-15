@@ -47,6 +47,18 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
 
+  # Every allowed difference must name an open owner issue, or nothing tracks removing it (#260).
+  # An issue can close while main stays the same, so this job runs every night, outside the gate.
+  owners:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Owners of allowed differences are open issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/check_owners.py
+
   # Needs a runner inside a logged-in macOS desktop session with the Screen Recording permission:
   # the pixel goldens are captures of real Jewel windows (Metal), not test-runner renders.
   macos-parity:
@@ -63,7 +75,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: vendor
-          key: vendor-${{ runner.os }}-${{ hashFiles('setup.sh', 'rune-on_focus_change.patch') }}
+          key: vendor-${{ runner.os }}-${{ hashFiles('setup.sh', '*.patch') }}
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
@@ -182,7 +194,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: vendor
-          key: vendor-${{ runner.os }}-${{ hashFiles('setup.sh', 'rune-on_focus_change.patch') }}
+          key: vendor-${{ runner.os }}-${{ hashFiles('setup.sh', '*.patch') }}
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2

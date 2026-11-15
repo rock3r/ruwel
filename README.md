@@ -255,7 +255,11 @@ run if an entry is stale (it matched no check, or the check now passes without i
 | `tokens` | `component` (the theme: `light`, `dark` or `light_header`), `field` | a key of Jewel's styling dump | `{"rune": value}`, written as the dump writes it (see [docs/THEME.md](docs/THEME.md)) |
 
 `{"rune": value}` means Rune must show exactly that value. If Rune changes, the entry stops
-applying and the check fails, so someone looks at it again. `owner` is `#N` or `owner/repo#N`. To
+applying and the check fails, so someone looks at it again. `owner` is `#N` or `owner/repo#N`: an
+open issue that tracks removing the difference. Do not use the issue of the PR that adds the entry,
+because merging the PR closes it. When an owner closes, move its entries to an open issue: its
+parent epic, or a new issue that describes the difference. `tools/check_owners.py` fails on a
+closed owner, and a nightly job runs it every night, also when main has not changed (#260). To
 add an entry: run the harness, find the failing check in `report.json`, copy its component, scene
 or step and field into `target`, and allow no more than what you measured.
 

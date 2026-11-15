@@ -14,7 +14,7 @@
         "max": 4.133
       },
       "reason": "Ruwel draws the settings@20x20 size variant, as IntelliJ's toolbars do; Jewel's standalone renderer never reads size variants and scales the 16 pt settings.svg (docs/JEWEL_FINDINGS.md).",
-      "owner": "#27"
+      "owner": "#259"
     },
     {
       "id": "icons-light-add20-normal",
@@ -28,7 +28,7 @@
         "max": 4.349
       },
       "reason": "Ruwel draws the add@20x20 size variant, as IntelliJ's toolbars do; Jewel's standalone renderer never reads size variants and scales the 16 pt add.svg (docs/JEWEL_FINDINGS.md).",
-      "owner": "#27"
+      "owner": "#259"
     },
     {
       "id": "icons-light-bitmap-normal",
@@ -42,7 +42,7 @@
         "max": 2.116
       },
       "reason": "At 2x Ruwel draws resumeScaled@2x.png, as the IntelliJ Platform does on HiDPI displays; Jewel's standalone renderer never reads @2x files and upscales the 1x bitmap (docs/JEWEL_FINDINGS.md).",
-      "owner": "#27"
+      "owner": "#259"
     },
     {
       "id": "icons-dark-sized20-normal",
@@ -56,7 +56,7 @@
         "max": 5.024
       },
       "reason": "Ruwel draws the settings@20x20 size variant, as IntelliJ's toolbars do; Jewel's standalone renderer never reads size variants and scales the 16 pt settings.svg (docs/JEWEL_FINDINGS.md).",
-      "owner": "#27"
+      "owner": "#259"
     },
     {
       "id": "icons-dark-add20-normal",
@@ -70,7 +70,7 @@
         "max": 11.169
       },
       "reason": "Ruwel draws the add@20x20 size variant, as IntelliJ's toolbars do; Jewel's standalone renderer never reads size variants and scales the 16 pt add.svg (docs/JEWEL_FINDINGS.md).",
-      "owner": "#27"
+      "owner": "#259"
     },
     {
       "id": "icons-dark-bitmap-normal",
@@ -84,7 +84,7 @@
         "max": 1.859
       },
       "reason": "At 2x Ruwel draws resumeScaled@2x.png, as the IntelliJ Platform does on HiDPI displays; Jewel's standalone renderer never reads @2x files and upscales the 1x bitmap (docs/JEWEL_FINDINGS.md).",
-      "owner": "#27"
+      "owner": "#259"
     },
     {
       "id": "icons-light-sized20-real-still",
@@ -98,7 +98,7 @@
         "max": 4.133
       },
       "reason": "Ruwel draws the settings@20x20 size variant, as IntelliJ's toolbars do; Jewel's standalone renderer never reads size variants and scales the 16 pt settings.svg (docs/JEWEL_FINDINGS.md).",
-      "owner": "#27"
+      "owner": "#259"
     },
     {
       "id": "icons-light-add20-real-still",
@@ -112,7 +112,7 @@
         "max": 4.349
       },
       "reason": "Ruwel draws the add@20x20 size variant, as IntelliJ's toolbars do; Jewel's standalone renderer never reads size variants and scales the 16 pt add.svg (docs/JEWEL_FINDINGS.md).",
-      "owner": "#27"
+      "owner": "#259"
     },
     {
       "id": "icons-light-bitmap-real-still",
@@ -126,7 +126,7 @@
         "max": 2.116
       },
       "reason": "At 2x Ruwel draws resumeScaled@2x.png, as the IntelliJ Platform does on HiDPI displays; Jewel's standalone renderer never reads @2x files and upscales the 1x bitmap (docs/JEWEL_FINDINGS.md).",
-      "owner": "#27"
+      "owner": "#259"
     },
     {
       "id": "icons-dark-sized20-real-still",
@@ -140,7 +140,7 @@
         "max": 5.024
       },
       "reason": "Ruwel draws the settings@20x20 size variant, as IntelliJ's toolbars do; Jewel's standalone renderer never reads size variants and scales the 16 pt settings.svg (docs/JEWEL_FINDINGS.md).",
-      "owner": "#27"
+      "owner": "#259"
     },
     {
       "id": "icons-dark-add20-real-still",
@@ -154,7 +154,7 @@
         "max": 11.169
       },
       "reason": "Ruwel draws the add@20x20 size variant, as IntelliJ's toolbars do; Jewel's standalone renderer never reads size variants and scales the 16 pt add.svg (docs/JEWEL_FINDINGS.md).",
-      "owner": "#27"
+      "owner": "#259"
     },
     {
       "id": "icons-dark-bitmap-real-still",
@@ -168,7 +168,7 @@
         "max": 1.859
       },
       "reason": "At 2x Ruwel draws resumeScaled@2x.png, as the IntelliJ Platform does on HiDPI displays; Jewel's standalone renderer never reads @2x files and upscales the 1x bitmap (docs/JEWEL_FINDINGS.md).",
-      "owner": "#27"
+      "owner": "#259"
     },
     {
       "id": "radios-r-a-pressed-glyph",
@@ -293,7 +293,7 @@
         "rune": "radiobutton"
       },
       "reason": "Jewel's RadioButton without a label drops its modifier and never applies selectable, so it has no role or name for accessibility tools (docs/JEWEL_FINDINGS.md). The fixture tags a Box around it to compare its bounds and pixels. Ruwel's bare_radio is a radio button named by its label argument, on purpose.",
-      "owner": "#105"
+      "owner": "#5"
     },
     {
       "id": "radios-r-bare-a-name",
@@ -306,7 +306,7 @@
         "rune": "Bare A"
       },
       "reason": "Jewel's RadioButton without a label drops its modifier and never applies selectable, so it has no role or name for accessibility tools (docs/JEWEL_FINDINGS.md). The fixture tags a Box around it to compare its bounds and pixels. Ruwel's bare_radio is a radio button named by its label argument, on purpose.",
-      "owner": "#105"
+      "owner": "#5"
     },
     {
       "id": "radios-r-bare-b-role",
@@ -319,7 +319,7 @@
         "rune": "radiobutton"
       },
       "reason": "Jewel's RadioButton without a label drops its modifier and never applies selectable, so it has no role or name for accessibility tools (docs/JEWEL_FINDINGS.md). The fixture tags a Box around it to compare its bounds and pixels. Ruwel's bare_radio is a radio button named by its label argument, on purpose.",
-      "owner": "#105"
+      "owner": "#5"
     },
     {
       "id": "radios-r-bare-b-name",
@@ -332,7 +332,7 @@
         "rune": "Bare B"
       },
       "reason": "Jewel's RadioButton without a label drops its modifier and never applies selectable, so it has no role or name for accessibility tools (docs/JEWEL_FINDINGS.md). The fixture tags a Box around it to compare its bounds and pixels. Ruwel's bare_radio is a radio button named by its label argument, on purpose.",
-      "owner": "#105"
+      "owner": "#5"
     },
     {
       "id": "radios-dark-r-bare-a-role",
@@ -345,7 +345,7 @@
         "rune": "radiobutton"
       },
       "reason": "Jewel's RadioButton without a label drops its modifier and never applies selectable, so it has no role or name for accessibility tools (docs/JEWEL_FINDINGS.md). The fixture tags a Box around it to compare its bounds and pixels. Ruwel's bare_radio is a radio button named by its label argument, on purpose.",
-      "owner": "#105"
+      "owner": "#5"
     },
     {
       "id": "radios-dark-r-bare-a-name",
@@ -358,7 +358,7 @@
         "rune": "Bare A"
       },
       "reason": "Jewel's RadioButton without a label drops its modifier and never applies selectable, so it has no role or name for accessibility tools (docs/JEWEL_FINDINGS.md). The fixture tags a Box around it to compare its bounds and pixels. Ruwel's bare_radio is a radio button named by its label argument, on purpose.",
-      "owner": "#105"
+      "owner": "#5"
     },
     {
       "id": "radios-dark-r-bare-b-role",
@@ -371,7 +371,7 @@
         "rune": "radiobutton"
       },
       "reason": "Jewel's RadioButton without a label drops its modifier and never applies selectable, so it has no role or name for accessibility tools (docs/JEWEL_FINDINGS.md). The fixture tags a Box around it to compare its bounds and pixels. Ruwel's bare_radio is a radio button named by its label argument, on purpose.",
-      "owner": "#105"
+      "owner": "#5"
     },
     {
       "id": "radios-dark-r-bare-b-name",
@@ -384,7 +384,7 @@
         "rune": "Bare B"
       },
       "reason": "Jewel's RadioButton without a label drops its modifier and never applies selectable, so it has no role or name for accessibility tools (docs/JEWEL_FINDINGS.md). The fixture tags a Box around it to compare its bounds and pixels. Ruwel's bare_radio is a radio button named by its label argument, on purpose.",
-      "owner": "#105"
+      "owner": "#5"
     },
     {
       "id": "radios-tab-reaches-bare-focused",
@@ -399,7 +399,7 @@
         "rune": "r_bare_a"
       },
       "reason": "Jewel's RadioButton without a label takes no focus (docs/JEWEL_FINDINGS.md), so Tab from Option B skips the two radio buttons without a label and lands on the dark block's Option A. Ruwel's bare_radio takes focus on purpose, so Tab lands on it.",
-      "owner": "#105"
+      "owner": "#5"
     },
     {
       "id": "radios-space-on-bare-focused",
@@ -414,7 +414,7 @@
         "rune": "r_bare_a"
       },
       "reason": "Jewel's RadioButton without a label takes no focus (docs/JEWEL_FINDINGS.md), so Tab from Option B skips the two radio buttons without a label and lands on the dark block's Option A. Ruwel's bare_radio takes focus on purpose, so Tab lands on it.",
-      "owner": "#105"
+      "owner": "#5"
     },
     {
       "id": "radios-space-on-bare-bare",
@@ -429,7 +429,7 @@
         "rune": "a"
       },
       "reason": "After Tab, Space selects the control that has focus: in Ruwel the light radio button without a label (bare becomes \"a\"), in Jewel the dark block's Option A (dark_selected becomes \"a\"). See the entry for step 4: Jewel's RadioButton without a label takes no focus (docs/JEWEL_FINDINGS.md).",
-      "owner": "#105"
+      "owner": "#5"
     },
     {
       "id": "radios-space-on-bare-dark-selected",
@@ -444,7 +444,7 @@
         "rune": "b"
       },
       "reason": "After Tab, Space selects the control that has focus: in Ruwel the light radio button without a label (bare becomes \"a\"), in Jewel the dark block's Option A (dark_selected becomes \"a\"). See the entry for step 4: Jewel's RadioButton without a label takes no focus (docs/JEWEL_FINDINGS.md).",
-      "owner": "#105"
+      "owner": "#5"
     },
     {
       "id": "radios-real-r-a-space-down-r-a-glyph",
@@ -458,7 +458,7 @@
         "max": 1.03
       },
       "reason": "Both sides rasterize the same radio SVG, with the same fill colours and the same edge pixels. On screen, Jewel's Skia/Metal rasterizer lets 4-6% of the colour bleed past edges that fall exactly on a pixel boundary and draws the bottom arc 0.2-0.3 px thinner than the top; Ruwel draws the glyph symmetrically, as the SVG describes (docs/JEWEL_FINDINGS.md).",
-      "owner": "#105"
+      "owner": "#5"
     },
     {
       "id": "radios-real-r-tab-while-held-r-b-glyph",
@@ -472,7 +472,7 @@
         "max": 1.03
       },
       "reason": "Both sides rasterize the same radio SVG, with the same fill colours and the same edge pixels. On screen, Jewel's Skia/Metal rasterizer lets 4-6% of the colour bleed past edges that fall exactly on a pixel boundary and draws the bottom arc 0.2-0.3 px thinner than the top; Ruwel draws the glyph symmetrically, as the SVG describes (docs/JEWEL_FINDINGS.md).",
-      "owner": "#105"
+      "owner": "#5"
     },
     {
       "id": "radios-real-r-b-enter-down-r-b-glyph",
@@ -486,7 +486,7 @@
         "max": 1.03
       },
       "reason": "Both sides rasterize the same radio SVG, with the same fill colours and the same edge pixels. On screen, Jewel's Skia/Metal rasterizer lets 4-6% of the colour bleed past edges that fall exactly on a pixel boundary and draws the bottom arc 0.2-0.3 px thinner than the top; Ruwel draws the glyph symmetrically, as the SVG describes (docs/JEWEL_FINDINGS.md).",
-      "owner": "#105"
+      "owner": "#5"
     },
     {
       "id": "icons-light-shapes-scaled-badge-normal",
@@ -500,7 +500,7 @@
         "max": 1.08
       },
       "reason": "class.svg at 1.5x (48 px) and the badge are drawn at the same pixels and sizes as Jewel; the difference is edge antialiasing (resvg against Skia on screen), mostly on the class.svg glyph. Headless the cell is 0.79/0.80; on screen 1.029/1.048 (docs/icons.md, How icon rendering is tested).",
-      "owner": "#74"
+      "owner": "#258"
     },
     {
       "id": "icons-light-shapes-scaled-badge-real-still",
@@ -514,7 +514,7 @@
         "max": 1.08
       },
       "reason": "class.svg at 1.5x (48 px) and the badge are drawn at the same pixels and sizes as Jewel; the difference is edge antialiasing (resvg against Skia on screen), mostly on the class.svg glyph. Headless the cell is 0.79/0.80; on screen 1.029/1.048 (docs/icons.md, How icon rendering is tested).",
-      "owner": "#74"
+      "owner": "#258"
     },
     {
       "id": "icons-dark-shapes-scaled-badge-normal",
@@ -528,7 +528,7 @@
         "max": 1.08
       },
       "reason": "class.svg at 1.5x (48 px) and the badge are drawn at the same pixels and sizes as Jewel; the difference is edge antialiasing (resvg against Skia on screen), mostly on the class.svg glyph. Headless the cell is 0.79/0.80; on screen 1.029/1.048 (docs/icons.md, How icon rendering is tested).",
-      "owner": "#74"
+      "owner": "#258"
     },
     {
       "id": "icons-dark-shapes-scaled-badge-real-still",
@@ -542,7 +542,7 @@
         "max": 1.08
       },
       "reason": "class.svg at 1.5x (48 px) and the badge are drawn at the same pixels and sizes as Jewel; the difference is edge antialiasing (resvg against Skia on screen), mostly on the class.svg glyph. Headless the cell is 0.79/0.80; on screen 1.029/1.048 (docs/icons.md, How icon rendering is tested).",
-      "owner": "#74"
+      "owner": "#258"
     },
     {
       "id": "icons-light-animation-badge-normal",
@@ -556,7 +556,7 @@
         "max": 1.15
       },
       "reason": "The first frame of an animation (class.svg and the default badge) is drawn at the same pixels and sizes as Jewel; the difference is edge antialiasing (resvg against Skia on screen) on the badge's circle and class.svg's ring and glyph, as in light_shapes_scaled_badge. Headless the cell is 0.93; on screen 1.1224 (docs/icons.md, How icon rendering is tested).",
-      "owner": "#33"
+      "owner": "#258"
     },
     {
       "id": "icons-light-animation-badge-real-still",
@@ -570,7 +570,7 @@
         "max": 1.15
       },
       "reason": "The first frame of an animation (class.svg and the default badge) is drawn at the same pixels and sizes as Jewel; the difference is edge antialiasing (resvg against Skia on screen) on the badge's circle and class.svg's ring and glyph, as in light_shapes_scaled_badge. Headless the cell is 0.93; on screen 1.1224 (docs/icons.md, How icon rendering is tested).",
-      "owner": "#33"
+      "owner": "#258"
     },
     {
       "id": "icons-light-stroke-class-normal",
@@ -584,7 +584,7 @@
         "max": 1.05
       },
       "reason": "class.svg stroked in green is drawn at the same pixels and in the same colours as Jewel, and its fill is transparent on both sides; the difference is edge antialiasing (resvg against Skia) on the ring and the C, where green meets the light panel. 1.0198 headless and on screen; the dark cell is 0.44 (docs/icons.md, How icon rendering is tested).",
-      "owner": "#29"
+      "owner": "#258"
     },
     {
       "id": "icons-light-stroke-class-real-still",
@@ -598,7 +598,7 @@
         "max": 1.05
       },
       "reason": "class.svg stroked in green is drawn at the same pixels and in the same colours as Jewel, and its fill is transparent on both sides; the difference is edge antialiasing (resvg against Skia) on the ring and the C, where green meets the light panel. 1.0198 headless and on screen; the dark cell is 0.44 (docs/icons.md, How icon rendering is tested).",
-      "owner": "#29"
+      "owner": "#258"
     },
     {
       "id": "inactive-window-ends-hover-observed",
@@ -613,7 +613,7 @@
         "rune": null
       },
       "reason": "Rune ends hover when its window loses focus (Runtime::window_focus calls cancel_pointer, which makes the pointer leave). Compose treats the loss as temporary and keeps hover, so Jewel still draws OK hovered in the inactive window. Ruwel cannot keep it: Rune reports the hover exit before the window focus change, the same way it reports a pointer that leaves the window (docs/STATE.md).",
-      "owner": "#59"
+      "owner": "#2"
     },
     {
       "id": "inactive-window-ends-hover-chrome",
@@ -627,7 +627,7 @@
         "max": 0.615
       },
       "reason": "Rune ends hover when its window loses focus (Runtime::window_focus calls cancel_pointer, which makes the pointer leave). Compose treats the loss as temporary and keeps hover, so Jewel still draws OK hovered in the inactive window. Ruwel cannot keep it: Rune reports the hover exit before the window focus change, the same way it reports a pointer that leaves the window (docs/STATE.md). Measured on screen at 2x: 0.6126.",
-      "owner": "#59"
+      "owner": "#2"
     },
     {
       "id": "inactive-window-ends-hover-text",
@@ -641,7 +641,7 @@
         "max": 25.85
       },
       "reason": "Rune ends hover when its window loses focus (Runtime::window_focus calls cancel_pointer, which makes the pointer leave). Compose treats the loss as temporary and keeps hover, so Jewel still draws OK hovered in the inactive window. Ruwel cannot keep it: Rune reports the hover exit before the window focus change, the same way it reports a pointer that leaves the window (docs/STATE.md). Measured on screen at 2x: 25.812.",
-      "owner": "#59"
+      "owner": "#2"
     },
     {
       "id": "info-texts-wrapped-height",
@@ -772,7 +772,7 @@
       "target": { "component": "lcb_days_popup_11", "field": "presence" },
       "allow": { "rune": "present" },
       "reason": "Jewel's ListComboBox lists its items in a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for a row scrolled out of view. Ruwel builds every row of the popup, and Rune puts the one out of view in its tree with an empty rect, clipped by the scroll view it lies in. A screen reader reaches it, read in Rune's code, not measured with VoiceOver: Rune leaves an element out of the AccessKit tree only when it is hidden, transparent, leaving or out of the scene (a11y/tree.rs, 332), not when a scroll view clips it, and gives every node inside a scroll view the ScrollIntoView action (tree.rs, 329, and node.rs, 234), so moving to it scrolls it into view. This entry names only December, the twelfth row, which is out of view while the list is at its top: in the steps real_lcb_open, real_lcb_down_twice, real_lcb_home and real_lcb_reopened of keys.json, and real_lcb_previewed and real_lcb_down_from_preview of pointer.json. A row inside the viewport that is missing or extra still fails. A long list would build its rows with El::virtual_rows, as the selectable list does (docs/combo_boxes.md).",
-      "owner": "#237"
+      "owner": "#7"
     },
     {
       "id": "list-combo-boxes-lcb-days-popup-0-mounted",
@@ -780,7 +780,7 @@
       "target": { "component": "lcb_days_popup_0", "field": "presence" },
       "allow": { "rune": "present" },
       "reason": "Jewel's ListComboBox lists its items in a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for a row scrolled out of view. Ruwel builds every row of the popup, and Rune puts the one out of view in its tree with an empty rect, clipped by the scroll view it lies in. A screen reader reaches it, read in Rune's code, not measured with VoiceOver: Rune leaves an element out of the AccessKit tree only when it is hidden, transparent, leaving or out of the scene (a11y/tree.rs, 332), not when a scroll view clips it, and gives every node inside a scroll view the ScrollIntoView action (tree.rs, 329, and node.rs, 234), so moving to it scrolls it into view. This entry names only January, the first row, which is out of view after End scrolls the list to its end: in the step real_lcb_end of keys.json. A row inside the viewport that is missing or extra still fails. A long list would build its rows with El::virtual_rows, as the selectable list does (docs/combo_boxes.md).",
-      "owner": "#237"
+      "owner": "#7"
     },
     {
       "id": "speed-search-lists-keys-tab-selects-nothing",
@@ -795,7 +795,7 @@
         "rune": []
       },
       "reason": "Jewel's SpeedSearchableLazyColumn is a SelectableLazyColumn, which selects its first row when Tab focuses it with no anchor, unless the typed '\\t' that a real Tab sends on macOS sets the anchor first: on screen Jewel then selects nothing, as Ruwel does, while the headless oracle's test input sends no typed character and selects the first row. The same Tab as selectable-lists-keyboard-tab-selects-nothing, in the keys scenario of the speed search lists.",
-      "owner": "#239"
+      "owner": "#9"
     },
     {
       "id": "speed-search-lists-off-screen-tab-selects-nothing",
@@ -810,7 +810,7 @@
         "rune": []
       },
       "reason": "Jewel's SpeedSearchableLazyColumn is a SelectableLazyColumn, which selects its first row when Tab focuses it with no anchor, unless the typed '\\t' that a real Tab sends on macOS sets the anchor first: on screen Jewel then selects nothing, as Ruwel does, while the headless oracle's test input sends no typed character and selects the first row. The same Tab as selectable-lists-keyboard-tab-selects-nothing, in the off_screen scenario of the speed search lists.",
-      "owner": "#239"
+      "owner": "#9"
     },
     {
       "id": "speed-search-lists-tab-tab-selects-nothing",
@@ -825,7 +825,7 @@
         "rune": []
       },
       "reason": "The same Tab as speed-search-lists-off-screen-tab-selects-nothing, in the tab scenario of the speed search lists: on screen Jewel selects nothing, as Ruwel does, while the headless oracle's test input sends no typed character and selects the first row.",
-      "owner": "#239"
+      "owner": "#9"
     },
     {
       "id": "speed-search-lists-ss-files-r10-mounted",
@@ -838,7 +838,7 @@
         "rune": "present"
       },
       "reason": "Jewel's SpeedSearchableLazyColumn is a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for ss_files_r10 (FeedRepository.kt), a row below the viewport, where 10 of the 40 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. Whether lists expose rows out of view to accessibility is #14.",
-      "owner": "#239"
+      "owner": "#9"
     },
     {
       "id": "speed-search-lists-ss-files-r11-mounted",
@@ -851,7 +851,7 @@
         "rune": "present"
       },
       "reason": "Jewel's SpeedSearchableLazyColumn is a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for ss_files_r11 (FeedDao.kt), a row below the viewport, where 10 of the 40 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. Whether lists expose rows out of view to accessibility is #14.",
-      "owner": "#239"
+      "owner": "#9"
     },
     {
       "id": "speed-search-lists-ss-files-r12-mounted",
@@ -864,7 +864,7 @@
         "rune": "present"
       },
       "reason": "Jewel's SpeedSearchableLazyColumn is a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for ss_files_r12 (FeedItem.kt), a row below the viewport, where 10 of the 40 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. Whether lists expose rows out of view to accessibility is #14.",
-      "owner": "#239"
+      "owner": "#9"
     },
     {
       "id": "speed-search-lists-ss-files-r13-mounted",
@@ -877,7 +877,7 @@
         "rune": "present"
       },
       "reason": "Jewel's SpeedSearchableLazyColumn is a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for ss_files_r13 (FeedParser.kt), a row below the viewport, where 10 of the 40 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. Whether lists expose rows out of view to accessibility is #14.",
-      "owner": "#239"
+      "owner": "#9"
     },
     {
       "id": "speed-search-lists-ss-files-r14-mounted",
@@ -890,7 +890,7 @@
         "rune": "present"
       },
       "reason": "Jewel's SpeedSearchableLazyColumn is a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for ss_files_r14 (HttpClient.kt), a row below the viewport, where 10 of the 40 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. Whether lists expose rows out of view to accessibility is #14.",
-      "owner": "#239"
+      "owner": "#9"
     },
     {
       "id": "speed-search-trees-keys-tab-selects-nothing",
@@ -905,7 +905,7 @@
         "rune": []
       },
       "reason": "Jewel's SpeedSearchableTree is a LazyTree, a SelectableLazyColumn, so a Tab into it is the list's case: on screen the typed '\\t' that a real Tab sends on macOS anchors the first row and the focus effect then selects nothing, as Ruwel does, while the headless oracle, whose test input sends no typed character, selects src. The same Tab as trees-keyboard-tab-selects-nothing, in the keys scenario of the speed search trees.",
-      "owner": "#240"
+      "owner": "#9"
     },
     {
       "id": "speed-search-trees-left-right-tab-selects-nothing",
@@ -920,7 +920,7 @@
         "rune": []
       },
       "reason": "Jewel's SpeedSearchableTree is a LazyTree, a SelectableLazyColumn, so a Tab into it is the list's case: on screen the typed '\\t' that a real Tab sends on macOS anchors the first row and the focus effect then selects nothing, as Ruwel does, while the headless oracle, whose test input sends no typed character, selects src. The same Tab as trees-keyboard-tab-selects-nothing, in the left_right scenario of the speed search trees.",
-      "owner": "#240"
+      "owner": "#9"
     },
     {
       "id": "speed-search-trees-tab-tab-selects-nothing",
@@ -935,7 +935,7 @@
         "rune": []
       },
       "reason": "Jewel's SpeedSearchableTree is a LazyTree, a SelectableLazyColumn, so a Tab into it is the list's case: on screen the typed '\\t' that a real Tab sends on macOS anchors the first row and the focus effect then selects nothing, as Ruwel does, while the headless oracle, whose test input sends no typed character, selects src. The same Tab as trees-keyboard-tab-selects-nothing, in the tab scenario of the speed search trees.",
-      "owner": "#240"
+      "owner": "#9"
     },
     {
       "id": "speed-search-trees-pointer-tab-selects-nothing",
@@ -950,7 +950,7 @@
         "rune": []
       },
       "reason": "Jewel's SpeedSearchableTree is a LazyTree, a SelectableLazyColumn, so a Tab into it is the list's case: on screen the typed '\\t' that a real Tab sends on macOS anchors the first row and the focus effect then selects nothing, as Ruwel does, while the headless oracle, whose test input sends no typed character, selects src. The same Tab as trees-keyboard-tab-selects-nothing, in the pointer scenario of the speed search trees.",
-      "owner": "#240"
+      "owner": "#9"
     },
     {
       "id": "speed-search-trees-sst-icon2-mounted",
@@ -963,7 +963,7 @@
         "rune": "present"
       },
       "reason": "Jewel's SpeedSearchableTree is a LazyTree, a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for sst_icon2 (icon2.svg under res), a row below the viewport, where 10 of the 21 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. The same case as the trees' mounted rows; whether lists and trees expose rows out of view to accessibility is #14.",
-      "owner": "#240"
+      "owner": "#9"
     },
     {
       "id": "speed-search-trees-sst-icon3-mounted",
@@ -976,7 +976,7 @@
         "rune": "present"
       },
       "reason": "Jewel's SpeedSearchableTree is a LazyTree, a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for sst_icon3 (icon3.svg under res), a row below the viewport, where 10 of the 21 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. The same case as the trees' mounted rows; whether lists and trees expose rows out of view to accessibility is #14.",
-      "owner": "#240"
+      "owner": "#9"
     },
     {
       "id": "speed-search-trees-sst-icon4-mounted",
@@ -989,7 +989,7 @@
         "rune": "present"
       },
       "reason": "Jewel's SpeedSearchableTree is a LazyTree, a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for sst_icon4 (icon4.svg under res), a row below the viewport, where 10 of the 21 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. The same case as the trees' mounted rows; whether lists and trees expose rows out of view to accessibility is #14.",
-      "owner": "#240"
+      "owner": "#9"
     },
     {
       "id": "speed-search-trees-sst-icon5-mounted",
@@ -1002,7 +1002,7 @@
         "rune": "present"
       },
       "reason": "Jewel's SpeedSearchableTree is a LazyTree, a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for sst_icon5 (icon5.svg under res), a row below the viewport, where 10 of the 21 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. The same case as the trees' mounted rows; whether lists and trees expose rows out of view to accessibility is #14.",
-      "owner": "#240"
+      "owner": "#9"
     },
     {
       "id": "speed-search-trees-sst-icon6-mounted",
@@ -1015,7 +1015,7 @@
         "rune": "present"
       },
       "reason": "Jewel's SpeedSearchableTree is a LazyTree, a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for sst_icon6 (icon6.svg under res), a row below the viewport, where 10 of the 21 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. The same case as the trees' mounted rows; whether lists and trees expose rows out of view to accessibility is #14.",
-      "owner": "#240"
+      "owner": "#9"
     },
     {
       "id": "selectable-lists-multi-r7-mounted",
