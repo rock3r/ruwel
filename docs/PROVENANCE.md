@@ -42,6 +42,7 @@ therefore leaves no record, and `--skip-jewel` refuses to reuse its outputs.
 | `scenario_root` | the scenario directory the run read |
 | `consumed` | other oracle outputs the run read, with their sha256: for the on-screen oracle, the headless `normal.tree.json` files it takes control positions from, and the `steps_*.json` files it takes the expected focus from |
 | `outputs` | files the run wrote that the check pins, with their sha256: for the styling dump, its `styling_*.json` files |
+| `observation_entries` | on-screen oracle only: by fixture, the behaviour entries of `parity/allowed_differences.json` that give Ruwel's value, sorted by id. These are the entries the observation check read (#210): one of them can explain why Jewel on screen observes what the headless run doesn't |
 | `versions` | Jewel, Compose (`ui-desktop`), Skiko and the Kotlin standard library, read from the jars on the oracle's classpath (see below) |
 | `git` | the repository commit, and `dirty`: whether the oracle sources or scenarios had uncommitted changes |
 | `inputs`, `inputs_sha256` | the sha256 of every oracle input, and one hash over all of them (see below) |
@@ -145,7 +146,7 @@ Run ./run_parity.sh without --skip-jewel to make them again.
 The script stops with exit code 1 if a record is missing or any input was changed, added or removed.
 Commits alone do not matter: only the content of the inputs is compared.
 
-Two more cases fail the check:
+More cases fail the check:
 
 - **A run on other scenarios.** The oracle hashes the scenario directory it was given, under the
   `scenarios/` names. If that directory differs from the repository's `scenarios/`, the check lists
@@ -158,6 +159,12 @@ Two more cases fail the check:
   oracle also refuses to start when the headless outputs are missing, were made from other oracle
   sources or scenarios, or come from a run that did not write every fixture in the registry (a run
   with a fixture filter).
+- **Changed observation entries.** The on-screen oracle checks each step's observations against
+  the headless run's, and a behaviour entry with Ruwel's value can explain a difference (#210).
+  Its record holds those entries by fixture, as does the record the golden cache writes for goldens
+  taken from it, and the check fails if a fixture's entries were changed, added or removed since:
+  the goldens may rest on an entry that no longer says the same. Entries of other fixtures, and the
+  file's formatting, don't count. An on-screen record without the entries fails too.
 - **A stale styling dump.** `dumpStyling` is a separate task, so rerunning only the headless oracle
   would leave old `styling_*.json` files beside a current record. The styling dump has its own
   record, which fails when its inputs changed; it also fails when a `styling_*.json` file it wrote
@@ -188,7 +195,8 @@ Provenance: Jewel 0.42.0-263.7307.200, Compose 1.12.1 (oracle 0123456, JDK 25.0.
 
 - `tools/test_provenance.py`: the check passes on unchanged inputs and fails on an edited oracle
   source, build file or scenario, on added and removed scenarios, on a missing record and on an
-  on-screen record without tree hashes. It also runs the real `run_parity.sh --skip-jewel` in a
+  on-screen record without tree hashes, and on a fixture's observation entry changed or removed
+  after the capture, or a record without them. It also runs the real `run_parity.sh --skip-jewel` in a
   copy of the repository and edits an input after a run. Run it with `python3 -m unittest discover -s tools`.
 - `jewel-oracle/src/test/kotlin/oracle/ProvenanceTest.kt`: the oracle hashes its inputs exactly as
   `tools/provenance.py` does, and writes every field (`./gradlew test`).

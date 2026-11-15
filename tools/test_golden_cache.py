@@ -230,6 +230,22 @@ class KeyTest(unittest.TestCase):
         self.repo.write("out/jewel/icons/normal.tree.json", '{"key": "moved"}\n')
         self.assertEqual(["icons"], self.changed())
 
+    def test_a_fixtures_observation_entries_change_only_its_key(self):
+        # The on-screen check reads the behaviour entries with Ruwel's value (#210): changing one
+        # recaptures its fixture; other entries change no key.
+        def entries(*es):
+            self.repo.write("parity/allowed_differences.json", json.dumps({"version": 1, "entries": list(es), "shims": []}))
+        tab = {"id": "tab", "check": "behaviour", "target": {"fixture": "links", "scenario": "s", "step": 1, "field": "f"}, "allow": {"rune": []}}
+        entries(tab)
+        before = self.repo.keys()
+        entries(dict(tab, allow={"rune": [1]}))
+        after = self.repo.keys()
+        self.assertNotEqual(before["links"], after["links"])
+        self.assertEqual((before["buttons"], before["icons"]), (after["buttons"], after["icons"]))
+        entries(dict(tab, allow={"rune": [1]}), {"id": "px", "check": "pixels", "target": {"component": "ok", "scene": "n", "field": "chrome_ratio"}, "allow": {"max": 0.1}},
+                {"id": "exact", "check": "behaviour", "target": {"fixture": "buttons", "scenario": "s", "step": 1, "field": "f"}, "allow": {"max": 1}})
+        self.assertEqual(after, self.repo.keys())
+
     def test_snapshot_trees_change_no_key(self):
         # The comparator reads a snap's tree (#214); the on-screen oracle places controls by
         # normal.tree.json only, so a snap's tree does not change what it captures.

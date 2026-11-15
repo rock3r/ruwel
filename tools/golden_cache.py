@@ -27,8 +27,12 @@ The key of a fixture is the sha256 of everything that decides its on-screen gold
   scenarios/<fixture>/*.json. With capture inputs, "the files it uses" also come from the class
   references between fixture files;
 - the headless outputs that the on-screen oracle reads for the fixture: its normal.tree.json
-  (control positions) and steps_*.json (expected focus). The tree of each snap (<snap>.tree.json)
-  is not in the key: only the comparator reads it;
+  (control positions) and steps_*.json (expected focus and observations). The tree of each snap
+  (<snap>.tree.json) is not in the key: only the comparator reads it;
+- the fixture's behaviour entries of parity/allowed_differences.json that give Ruwel's value
+  (`"allow": {"rune": ...}`): the on-screen observation check (#210) accepts a difference from the
+  headless run only where such an entry names it and holds on screen, so they decide whether a
+  capture passes. The other entries don't change the key;
 - the machine, from ring/MachineProbe.kt: OS name, version and architecture, display scale, the
   sha256 of the screen's ICC profile, the render API, and the two system scrollbar settings that
   Jewel's theme follows (`scrollbars`: `overlay`, the preferred scroller style, and `jump_to_spot`,
@@ -215,6 +219,11 @@ def clocked(out, fx):
     return p.is_file() and json.loads(p.read_text()).get("clocked") is True
 
 
+def observation_entries(root, fx):
+    """`provenance.observation_entries`: the behaviour entries of fixture `fx` that its key holds."""
+    return provenance.observation_entries(root, fx)
+
+
 def key_material(root, out, machine, inputs_path=None, log=None):
     """{fixture: the dict its key hashes}, for every fixture of the headless run in OUT/jewel.
     The shared part comes from `inputs_path` (default OUT/capture_inputs.json, written by
@@ -250,7 +259,8 @@ def key_material(root, out, machine, inputs_path=None, log=None):
         d = out / "jewel" / fx
         headless = {f"jewel/{fx}/{f.name}": provenance.sha256(f) for f in sorted(d.glob("*.json"))
                     if f.name == "normal.tree.json" or f.name.startswith("steps_")}
-        material[fx] = dict(common, fixture=fx, fixture_files=dict(sorted(mine.items())), headless=headless)
+        material[fx] = dict(common, fixture=fx, fixture_files=dict(sorted(mine.items())), headless=headless,
+                            observation_entries=observation_entries(root, fx))
     return material
 
 
@@ -449,7 +459,8 @@ def write_record(root, out, base, fixtures, sources):
     """OUT/jewel_screen/provenance.json for the goldens of every fixture, whether captured now or
     taken from the cache: the record of the capture (or of a cache entry, whose machine facts and
     versions are the same by its key), with the current oracle inputs, the headless files of every
-    fixture in `consumed`, and `goldens`, the source and key of each fixture's goldens."""
+    fixture in `consumed`, `goldens`, the source and key of each fixture's goldens, and the behaviour
+    entries each fixture's observation check read."""
     rec = dict(base)
     inputs = provenance.oracle_inputs(root)
     rec.update({
@@ -461,6 +472,9 @@ def write_record(root, out, base, fixtures, sources):
         "consumed": {f"jewel/{fx}/{f.name}": provenance.sha256(f) for fx in fixtures for f in sorted((out / "jewel" / fx).glob("*.json"))
                      if f.name == "normal.tree.json" or f.name.startswith("steps_")},
         "goldens": dict(sorted(sources.items())),
+        # The behaviour entries each fixture's observation check read: the current ones, which a
+        # capture now read and a cache entry's key holds (#210). --skip-jewel checks them on reuse.
+        "observation_entries": {fx: provenance.observation_entries(root, fx) or [] for fx in fixtures},
     })
     (out / "jewel_screen/provenance.json").write_text(json.dumps(rec, indent=2) + "\n")
 

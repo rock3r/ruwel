@@ -492,6 +492,13 @@ private fun CaptureCheck(mode: FocusMode, guard: NoFocusGuard, done: () -> Unit)
  * The fixtures a run captures: every fixture in the registry, or the ones that [only] names, a
  * comma-separated list (`oracle.only`). An unknown name fails the run before any window opens.
  */
+/**
+ * Readies [fixture] for a window of its own: each window starts from the fixture's first state, as
+ * each headless scenario does (Main.kt's runScenario), so a window doesn't see what the one before
+ * it changed, and the observation check compares like with like (#210).
+ */
+internal fun startRun(fixture: Fixture) = fixture.reset()
+
 internal fun selectFixtures(only: String?, all: List<Fixture> = FIXTURES): List<Fixture> {
     val names = only.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
     if (names.isEmpty()) return all
@@ -507,7 +514,7 @@ internal fun selectFixtures(only: String?, all: List<Fixture> = FIXTURES): List<
  * holds, for each step, whether the expected focus is known and which key it is (null: none).
  */
 private class Run(val fixture: Fixture, val controls: Map<String, Control>, val scenario: JsonObject, val focus: List<Pair<Boolean, String?>>,
-    val popups: List<OpenPopups> = emptyList()) {
+    val popups: List<OpenPopups> = emptyList(), val observed: List<JsonObject> = emptyList()) {
     /** The controls after step [i] (-1: before the first): those of `normal`, and those of the popups open then. */
     fun controlsAfter(i: Int): Map<String, Control> = controls + (popups.getOrNull(i)?.controls ?: emptyMap())
     fun coversAfter(i: Int): List<Control> = popups.getOrNull(i)?.boxes.orEmpty()
@@ -544,12 +551,13 @@ fun main(args: Array<String>) {
             .map { sc ->
                 // The headless run's focus after each step: both runs are Jewel, so they must agree.
                 val f = File(jewelOut, "${fixture.name}/steps_${sc["name"]!!.jsonPrimitive.content}.json").also { observations += it }
-                val focus = Json.parseToJsonElement(f.readText()).jsonArray.map { true to it.jsonObject["focused"]?.jsonPrimitive?.contentOrNull }
+                val headless = Json.parseToJsonElement(f.readText()).jsonArray.map { it.jsonObject }
+                val focus = headless.map { true to it["focused"]?.jsonPrimitive?.contentOrNull }
                 // The popups open after each step, which normal.tree.json does not hold (#206).
                 val popups = if (fixture.popups.isEmpty()) emptyList() else
                     File(jewelOut, "${fixture.name}/steps_${sc["name"]!!.jsonPrimitive.content}.popups.json").also { observations += it }
                         .let { p -> Json.parseToJsonElement(p.readText()).jsonArray.map { openPopups(it.jsonObject, fixture.popups) } }
-                Run(fixture, controls, sc, focus, popups)
+                Run(fixture, controls, sc, focus, popups, headless)
             } +
             // Goldens for the forced-state scenes, each from a fresh window driven the same way.
             // A scene with no key parks the pointer at (2, 2), outside every control. A Jewel press
@@ -562,6 +570,11 @@ fun main(args: Array<String>) {
                     listOf(true to scene.key?.takeIf { scene.press }))
             }
     }
+    // The behaviour entries that explain an on-screen difference from the headless run (#210).
+    val allowed = Json.parseToJsonElement(File(oracle.repoRoot(), "parity/allowed_differences.json").readText()).jsonObject
+    val knownRuneValues = runeValues(allowed)
+    // Recorded with the goldens, so their reuse checks that these entries are still the same.
+    val entriesByFixture = buildJsonObject { fixtures.forEach { put(it.name, observationEntries(allowed, it.name)) } }
     val consumed = oracle.consumedFiles(outRoot, fixtures.map { File(jewelOut, "${it.name}/normal.tree.json") } + observations)
     // Written when the last window closes, so a capture that fails part way leaves no record.
     File(outRoot, "provenance.json").delete()
@@ -587,7 +600,7 @@ fun main(args: Array<String>) {
             }
             writeProvenance(outRoot, scenarioRoot, "on_screen", scale, "screen transform of the oracle window",
                 fixtures.map { it.name }, renderer ?: buildJsonObject { put("api", "none: no frame was captured") }, consumed,
-                iccSha256 = iccSha256, scrollbars = oracle.scrollbarsRecord())
+                iccSha256 = iccSha256, scrollbars = oracle.scrollbarsRecord(), observationEntries = entriesByFixture)
             Interference.stop()
             exitApplication(); return@CompositionLocalProvider
         }
@@ -601,6 +614,7 @@ fun main(args: Array<String>) {
                 WindowPosition(x.dp, y.dp)
             }
             val run = scenarios[index]
+            remember { startRun(run.fixture) }
             val (w, h) = run.fixture.width to run.fixture.height
             val out = File(outRoot, run.fixture.name)
             val state = rememberWindowState(position = pos, size = DpSize(w.dp, h.dp))
@@ -746,6 +760,16 @@ fun main(args: Array<String>) {
                                         System.err.println("bad golden $snap: Jewel is not in the state the step intends: ${wrong.joinToString("; ")}")
                                         kotlin.system.exitProcess(2)
                                     }
+                                }
+                                // The fixture's own observations must be the headless run's after the same step (#210).
+                                run.observed.getOrNull(i)?.let { headless ->
+                                    val v = checkObservations(run.fixture.name, run.scenario["name"]?.jsonPrimitive?.content ?: "", i + 1,
+                                        headless, buildJsonObject { run.fixture.observe(this) }, knownRuneValues)
+                                    if (v.wrong.isNotEmpty()) {
+                                        System.err.println("bad golden $snap: Jewel's observations differ from the headless run after the same step: ${v.wrong.joinToString("; ")}")
+                                        kotlin.system.exitProcess(2)
+                                    }
+                                    v.explained.forEach { println("snap $snap: differs from the headless run as the entry says: $it") }
                                 }
                                 val shot = captureSettled(window, w, h, icc, "bad golden $snap")
                                 // Another app can take the front while the capture runs. The

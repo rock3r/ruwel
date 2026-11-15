@@ -132,10 +132,11 @@ internal fun fontHashes(jars: List<File> = classpathJars()): Map<String, String>
  * [consumed] are other oracle outputs the run read (path relative to the parent of [out], sha256),
  * and [outputs] are files the run wrote in [out] that the check should pin: the check fails if
  * either changed after the run. [fileName] names the record, for a second record in the same [out].
+ * [observationEntries] are, by fixture, the behaviour entries the on-screen observation check read.
  */
 fun writeProvenance(out: File, scenarioRoot: File, kind: String, scale: Double?, scaleSource: String, fixtures: List<String>, renderer: JsonObject,
                     consumed: Map<String, String> = emptyMap(), outputs: List<File> = emptyList(), fileName: String = "provenance.json",
-                    iccSha256: String? = null, scrollbars: JsonObject? = null) {
+                    iccSha256: String? = null, scrollbars: JsonObject? = null, observationEntries: JsonObject? = null) {
     val root = repoRoot()
     val inputs = oracleInputs(root, scenarioRoot)
     val dirty = git(root, "status", "--porcelain", "--", *ORACLE_INPUTS.map { it.first }.toTypedArray())
@@ -173,6 +174,8 @@ fun writeProvenance(out: File, scenarioRoot: File, kind: String, scale: Double?,
         if (scrollbars != null) put("scrollbars", scrollbars)
         putJsonObject("fonts") { fontHashes().forEach { (p, h) -> put(p, h) } }
         putJsonObject("consumed") { consumed.toSortedMap().forEach { (p, h) -> put(p, h) } }
+        // The on-screen oracle: by fixture, the behaviour entries its observation check read (#210).
+        if (observationEntries != null) put("observation_entries", observationEntries)
         putJsonObject("outputs") { outputs.sortedBy { it.name }.forEach { put(it.relativeTo(out).invariantSeparatorsPath, sha256(it.readBytes())) } }
     }
     out.mkdirs()
