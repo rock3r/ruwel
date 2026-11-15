@@ -1,0 +1,23 @@
+{
+  "name": "hover",
+  "doc": "The pointer in Jewel's PopupMenu (#256). Hovering an item focuses it, so Down goes on from it, past the disabled Paste. Hovering the disabled Paste leaves the focus where it is. The separator is inside the menu's items, so the pointer on it keeps the focus; the menu's padding is outside them, so the pointer there clears the focus and the Edit button has it again, and Up then starts from the last item. A press on Cut shows its pressed colours; dragged onto Copy it keeps Cut's focus and clicks nothing. A click on the disabled Paste clicks nothing and leaves the menu open. A click on Copy clicks it and closes the menu. The dark menu shows its hover too.",
+  "steps": [
+    {"op": "click", "key": "menu_open"},
+    {"op": "move", "key": "copy", "snap": "real_menu_copy_hovered"},
+    {"op": "key", "name": "Down"},
+    {"op": "move", "key": "paste", "snap": "real_menu_paste_hovered"},
+    {"op": "move", "key": "copy"},
+    {"op": "move", "at": [100, 105], "snap": "real_menu_on_separator"},
+    {"op": "move", "at": [100, 49], "snap": "real_menu_on_padding"},
+    {"op": "key", "name": "Up"},
+    {"op": "move", "at": [17, 90]},
+    {"op": "down", "key": "cut", "snap": "real_menu_cut_pressed"},
+    {"op": "move", "key": "copy", "snap": "real_menu_cut_pressed_out"},
+    {"op": "up", "key": "copy"},
+    {"op": "click", "key": "paste", "snap": "real_menu_paste_clicked"},
+    {"op": "click", "key": "copy", "snap": "real_menu_copy_clicked"},
+    {"op": "click", "key": "dark_menu_open"},
+    {"op": "move", "key": "dark_select_all", "snap": "real_dark_menu_select_all_hovered"},
+    {"op": "click", "key": "dark_select_all"}
+  ]
+}

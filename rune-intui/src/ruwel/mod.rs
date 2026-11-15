@@ -14,6 +14,7 @@ pub mod info_text;
 pub mod lazy_tree;
 pub mod link;
 pub mod popup;
+pub mod menu;
 pub mod menu_position;
 pub mod combo_box;
 pub use combo_box::{ComboBoxProps, combo_box, combo_box_popup};

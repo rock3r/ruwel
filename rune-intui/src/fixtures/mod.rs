@@ -119,6 +119,7 @@ registry! {
     popups,
     combo_boxes,
     list_combo_boxes,
+    popup_menus,
     speed_search_lists,
     speed_search_trees,
 }

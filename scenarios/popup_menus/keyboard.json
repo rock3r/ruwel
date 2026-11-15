@@ -1,0 +1,26 @@
+{
+  "name": "keyboard",
+  "doc": "Keys in Jewel's PopupMenu (#256). A click opens the menu with no item focused. Down focuses Cut, then Copy, then Select All: the separator and the disabled Paste take no focus. Down from the last item goes round to the first, and Up from the first to the last. Home and End do nothing. Tab moves on as Down does, and Shift-Tab back as Up does. Enter clicks the focused item and closes the menu, and the Edit button has the focus again. Enter with no item focused does nothing. The dark menu's Copy is selected, so it has the focus as the menu opens; Down goes on to Select All, and Space clicks it. Copy has the focus again each time the dark menu opens again, after Space and after Escape closed it.",
+  "steps": [
+    {"op": "click", "key": "menu_open", "snap": "real_menu_open"},
+    {"op": "key", "name": "Enter"},
+    {"op": "key", "name": "Down", "snap": "real_menu_cut_focused"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down", "snap": "real_menu_select_all_focused"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Up"},
+    {"op": "key", "name": "Up"},
+    {"op": "key", "name": "Home"},
+    {"op": "key", "name": "End"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Tab", "mods": ["shift"]},
+    {"op": "key", "name": "Tab", "mods": ["shift"]},
+    {"op": "key", "name": "Enter", "snap": "real_menu_closed_by_enter"},
+    {"op": "click", "key": "dark_menu_open", "snap": "real_dark_menu_open_copy_selected"},
+    {"op": "key", "name": "Down", "snap": "real_dark_menu_select_all_focused"},
+    {"op": "key", "name": "Space"},
+    {"op": "click", "key": "dark_menu_open", "snap": "real_dark_menu_reopened_copy_selected"},
+    {"op": "key", "name": "Escape"},
+    {"op": "click", "key": "dark_menu_open"}
+  ]
+}
