@@ -4,9 +4,9 @@
   "steps": [
     {"op": "click", "key": "n_button"},
     {"op": "key", "name": "Down"},
-    {"op": "key", "name": "Right"},
+    {"op": "key", "name": "Right", "snap": "real_narrow_submenu_over_menu"},
     {"op": "move", "at": [70, 64]},
-    {"op": "move", "at": [70, 87]},
+    {"op": "move", "at": [70, 87], "snap": "real_narrow_second_item_over_open"},
     {"op": "key", "name": "Enter"}
   ]
 }

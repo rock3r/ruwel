@@ -1,9 +1,9 @@
 // Popup submenus: the harness fixture for the submenus of Jewel's PopupMenu (#256), in-window as
 // Jewel draws its popups by default. A File button near the window's start opens a menu whose New
 // item opens a submenu, with a nested Template submenu, and a disabled Recent submenu. On the dark
-// half, a Tools button near the window's end opens a menu of the same shape, whose submenus have no room at the
-// end of their item and go to its start. The comparator judges the pixels of a control even where
-// another popup covers it, so no submenu here covers another menu. The items are built by the MenuScope DSL, which takes no modifier, so they
+// half, a Tools button near the window's end opens a menu of the same shape, whose Export submenu has
+// no room at the end of its item and goes to its start, and whose nested Format submenu goes at
+// Format's end, over the Tools menu. The items are built by the MenuScope DSL, which takes no modifier, so they
 // have derived keys under their popup, and each submenu's first item marks its popup.
 // Rune side: rune-intui/src/fixtures/popup_submenus.rs. Scenarios: scenarios/popup_submenus/.
 package fixtures
@@ -59,7 +59,7 @@ object PopupSubmenusFixture : Fixture {
         Side("", "file", "File", "new" to "New", "file" to "File", "folder" to "Folder", "template" to "Template", "kotlin" to "Kotlin",
             "java" to "Java", "open" to "Open", "recent" to "Recent", "recent_file" to "notes.txt", "close" to "Close"),
         Side("end_", "tools", "Tools", "end_export" to "Export", "end_pdf" to "PDF", "end_png" to "PNG", "end_format" to "Format",
-            "end_light" to "Light theme", "end_dark" to "Dark theme", "end_print" to "Print", "end_history" to "History",
+            "end_light" to "Light", "end_dark" to "Dark", "end_print" to "Print", "end_history" to "History",
             "end_history_file" to "draft.txt", "end_quit" to "Quit"),
     )
     private val shadow = PopupContainerMetrics.defaults().shadowSize.value

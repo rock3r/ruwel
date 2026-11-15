@@ -150,7 +150,7 @@ After every kind of closing, the control that opened the menu has the focus agai
   the start of their item, and closing. The fixture records the input mode of each `on_dismiss`.
 - `popup_submenus_narrow` (`rune-intui/src/fixtures/popup_submenus_narrow.rs`,
   `PopupSubmenusNarrowFixture.kt`): a window too narrow for the submenu, which covers its menu. Its
-  scenario checks behaviour only and takes no snapshot with the submenu open, because the
-  comparator judges the pixels of a control even where another popup covers it (#263).
+  scenario takes snapshots with the submenu over the menu. The pixel check leaves out the parts of
+  a control that a popup over it covers (#263), and judges that popup's own pixels instead.
 - Unit tests in `menu_position.rs` check both position providers in device pixels, and a unit test
   in `menu.rs` checks that a passive item takes no focus.

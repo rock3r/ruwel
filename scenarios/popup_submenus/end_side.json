@@ -1,6 +1,6 @@
 {
   "name": "end_side",
-  "doc": "Submenus near the window's end (#256): the Tools menu's Export submenu has no room at the end of its item and more at its start, so Jewel puts Export's submenu at Export's start, 8 pt up. The nested Format submenu, with longer items, has no room at Format's end either, and goes to its start. A click on Light clicks it and closes every level.",
+  "doc": "Submenus near the window's end (#256): the Tools menu's Export submenu has no room at the end of its item and more at its start, so Jewel puts Export's submenu at Export's start, 8 pt up. The nested Format submenu has room at Format's end, so it goes there, over the Tools menu. A click on Light clicks it and closes every level.",
   "steps": [
     {"op": "click", "key": "tools_button"},
     {"op": "move", "key": "end_export", "snap": "real_submenus_end_export_hovered"},

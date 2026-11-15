@@ -3,9 +3,8 @@
 //! opens a menu (`ruwel::menu`) whose New item opens a submenu, with a nested Template submenu, and
 //! a disabled Recent submenu; on the dark half, a Tools button near the window's end opens a menu of
 //! the same shape,
-//! whose submenus have no room at the end of their item and go to its start. The comparator judges
-//! the pixels of a control even where another popup covers it, so no submenu here covers another
-//! menu.
+//! whose Export submenu has no room at the end of its item and goes to its start, and whose nested
+//! Format submenu goes at Format's end, over the Tools menu.
 //! Scenarios: `scenarios/popup_submenus/`.
 use super::Spec;
 use rune::{Cx, El, col, row};
@@ -59,7 +58,7 @@ const SIDES: [Side; 2] = [
            plain: ("open", "Open"), off: ("recent", "Recent"), off_menu: "recent_menu", off1: ("recent_file", "notes.txt"), last: ("close", "Close") },
     Side { open: "tools_button", menu: "tools_menu", menu_box: "tools_menu_box", button: "Tools",
            sub: ("end_export", "Export"), sub_menu: "end_export_menu", sub1: ("end_pdf", "PDF"), sub2: ("end_png", "PNG"),
-           nested: ("end_format", "Format"), nested_menu: "end_format_menu", nested1: ("end_light", "Light theme"), nested2: ("end_dark", "Dark theme"),
+           nested: ("end_format", "Format"), nested_menu: "end_format_menu", nested1: ("end_light", "Light"), nested2: ("end_dark", "Dark"),
            plain: ("end_print", "Print"), off: ("end_history", "History"), off_menu: "end_history_menu", off1: ("end_history_file", "draft.txt"),
            last: ("end_quit", "Quit") },
 ];
@@ -163,7 +162,7 @@ mod tests {
     }
 
     /// The submenus sit where the oracle measures Jewel's: beside their item, 8 pt up, at its end
-    /// when there is room, and at its start near the window's end.
+    /// when there is room, and at its start near the window's end, where there is none.
     #[test]
     fn submenus_sit_beside_their_item_as_jewels_do() {
         let mut rt = runtime::<State>();
@@ -179,7 +178,7 @@ mod tests {
         hover(&mut rt, "end_format");
         assert_eq!(rect(&rt, "tools_menu"), [428.0, 46.0, 92.0, 118.0]);
         assert_eq!(rect(&rt, "end_export_menu"), [339.0, 45.0, 91.0, 85.0], "no room at the end: at the start");
-        assert_eq!(rect(&rt, "end_format_menu"), [240.0, 91.0, 101.0, 61.0], "nor at Format's: at its start too");
+        assert_eq!(rect(&rt, "end_format_menu"), [428.0, 91.0, 58.5, 61.0], "room at Format's end: there, over the Tools menu");
     }
 
     /// Hovering opens a submenu and focuses its item; the keys go to the submenu; Left closes it
