@@ -16,6 +16,8 @@ import androidx.compose.ui.test.isFocused
  * as [nodeRole] reports it, or "" for a node with no role, such as a tree's row) and whose text, or
  * content description when it has no text, is [name]. A [lazy] key names a row of a lazy list or
  * tree, which exists only while it is composed: it may match no node, but never more than one.
+ * [parent] can also be another derived key (#196), such as a tab's close icon under the tab that a
+ * derived key names: that key is resolved first, and its node is the parent.
  */
 data class DerivedKey(val key: String, val parent: String, val role: String, val name: String, val lazy: Boolean = false)
 
@@ -32,7 +34,9 @@ internal fun SemanticsNode.selfAndDescendants(): Sequence<SemanticsNode> = seque
 /**
  * The node id each of [keys] names in the merged semantics tree under [root]. Fails when a parent
  * tag is missing or used twice, when a key matches no node (unless it is [DerivedKey.lazy]) or more
- * than one, when a key is declared twice, or when a derived key is also a test tag.
+ * than one, when a key is declared twice, when a derived key is also a test tag, when a parent is
+ * neither a tag, a popup nor a derived key, and when derived keys name each other as parents in a
+ * cycle (#196).
  */
 fun resolveDerivedKeys(root: SemanticsNode, keys: List<DerivedKey>): Map<Int, String> = resolveDerivedKeys(listOf(root), keys)
 
@@ -49,19 +53,52 @@ fun resolveDerivedKeys(roots: List<SemanticsNode>, keys: List<DerivedKey>, popup
     val tags = all.mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }
     require(keys.map { it.key }.toSet().size == keys.size) { "a derived key is declared twice: ${keys.map { it.key }}" }
     val ids = mutableMapOf<Int, String>()
-    for (d in keys) {
+    val nodes = mutableMapOf<String, SemanticsNode?>()
+    for (d in parentsFirst(keys)) {
         require(d.key !in tags) { "derived key ${d.key} is also a test tag" }
-        val parents = all.filter { it.config.getOrNull(SemanticsProperties.TestTag) == d.parent } + listOfNotNull(popups[d.parent])
-        if (parents.isEmpty() && d.lazy && d.parent in closed) continue
-        require(parents.size == 1) { "derived key ${d.key}: ${parents.size} nodes are tagged ${d.parent}, expected 1" }
-        val matches = parents.single().descendants().filter { (nodeRole(it.config) ?: "") == d.role && it.accessibleName() == d.name }.toList()
-        if (matches.isEmpty() && d.lazy) continue
+        val parent: SemanticsNode = if (nodes.containsKey(d.parent)) {
+            // A derived key under another derived key (#196): that key was resolved first.
+            require(d.parent !in tags) { "derived key ${d.key}: ${d.parent} is both a test tag and a derived key" }
+            nodes[d.parent] ?: run {
+                require(d.lazy) { "derived key ${d.key}: its parent, the derived key ${d.parent}, names no node now; declare ${d.key} lazy" }
+                nodes[d.key] = null
+                continue
+            }
+        } else {
+            val parents = all.filter { it.config.getOrNull(SemanticsProperties.TestTag) == d.parent } + listOfNotNull(popups[d.parent])
+            if (parents.isEmpty() && d.lazy && d.parent in closed) { nodes[d.key] = null; continue }
+            require(parents.isNotEmpty()) { "derived key ${d.key}: its parent ${d.parent} is no test tag, popup or derived key" }
+            require(parents.size == 1) { "derived key ${d.key}: ${parents.size} nodes are tagged ${d.parent}, expected 1" }
+            parents.single()
+        }
+        val matches = parent.descendants().filter { (nodeRole(it.config) ?: "") == d.role && it.accessibleName() == d.name }.toList()
+        if (matches.isEmpty() && d.lazy) { nodes[d.key] = null; continue }
         require(matches.size == 1) {
             "derived key ${d.key}: ${matches.size} nodes under ${d.parent} have role ${d.role} and name \"${d.name}\", expected 1"
         }
         require(ids.put(matches.single().id, d.key) == null) { "derived key ${d.key} names a node that another derived key names" }
+        nodes[d.key] = matches.single()
     }
     return ids
+}
+
+/**
+ * [keys] with each key after the derived key it names as its parent, if any (#196), keeping the
+ * declared order otherwise. Fails on a cycle of parents.
+ */
+internal fun parentsFirst(keys: List<DerivedKey>): List<DerivedKey> {
+    val byKey = keys.associateBy { it.key }
+    val done = mutableSetOf<String>()
+    val out = mutableListOf<DerivedKey>()
+    fun visit(d: DerivedKey, path: List<String>) {
+        if (d.key in done) return
+        require(d.key !in path) { "derived keys name each other as parents in a cycle: ${(path.dropWhile { it != d.key } + d.key).joinToString(" -> ")}" }
+        byKey[d.parent]?.let { visit(it, path + d.key) }
+        done += d.key
+        out += d
+    }
+    keys.forEach { visit(it, emptyList()) }
+    return out
 }
 
 /**

@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.*
 import kotlin.test.Test
@@ -98,7 +99,7 @@ class DerivedKeysTest {
         val p = assertFailsWith<IllegalArgumentException> {
             derivedKeyIds(listOf(DerivedKey("help", parent = "missing", role = "button", name = "Resume")))
         }
-        assertTrue("0 nodes are tagged missing" in p.message!!, p.message)
+        assertTrue("its parent missing is no test tag, popup or derived key" in p.message!!, p.message)
     }
 
     /** A node with no role, as a Jewel tree's row, takes a key with role "": "" never matches a role. */
@@ -128,5 +129,50 @@ class DerivedKeysTest {
         assertEquals(emptyMap(), derivedKeyIds(listOf(DerivedKey("help", parent = "banner", role = "button", name = "Help", lazy = true))))
         val e = assertFailsWith<IllegalArgumentException> { derivedKeyIds(listOf(DerivedKey("resume", parent = "banner", role = "button", name = "Resume", lazy = true))) }
         assertTrue("2 nodes under banner" in e.message!!, e.message)
+    }
+
+    /** Two tabs, each a node with role Tab holding its text and a close button, as Jewel's TabImpl builds a tab. */
+    private fun tabs(test: ComposeUiTest) = test.setContent {
+        IntUiTheme(isDark = false) {
+            Row(Modifier.testTag("strip")) {
+                for (n in 1..2) Row(Modifier.semantics(mergeDescendants = true) { role = androidx.compose.ui.semantics.Role.Tab }) {
+                    org.jetbrains.jewel.ui.component.Text("Tab $n")
+                    IconActionButton(AllIconsKeys.General.Close, "Close tab", onClick = {})
+                }
+            }
+        }
+    }
+
+    /** #196: a derived key's parent can be another derived key, resolved first, even when declared after. */
+    @Test
+    fun aDerivedKeyCanSitUnderAnotherDerivedKey() = runSkikoComposeUiTest {
+        tabs(this)
+        waitForIdle()
+        val nested = listOf(
+            DerivedKey("tab_2_close", parent = "tab_2", role = "button", name = "Close tab"),
+            DerivedKey("tab_2", parent = "strip", role = "tab", name = "Tab 2"),
+        )
+        // Under the strip, two buttons are named "Close tab", so only the nested key picks one out.
+        assertFailsWith<IllegalArgumentException> { derivedKeyIds(listOf(DerivedKey("close", "strip", "button", "Close tab"))) }
+        val ids = derivedKeyIds(nested)
+        assertEquals(setOf("tab_2", "tab_2_close"), ids.values.toSet())
+        assertEquals("tab_2_close", onRoot().fetchSemanticsNode().selfAndDescendants().first { it.id == ids.entries.first { e -> e.value == "tab_2_close" }.key }.let { it.keyIn(ids) })
+    }
+
+    @Test
+    fun parentsComeBeforeTheirChildrenAndACycleFails() {
+        val a = DerivedKey("a", parent = "b", role = "", name = "A")
+        val b = DerivedKey("b", parent = "tag", role = "", name = "B")
+        assertEquals(listOf("b", "a"), parentsFirst(listOf(a, b)).map { it.key })
+        val e = assertFailsWith<IllegalArgumentException> { parentsFirst(listOf(a, b.copy(parent = "a"))) }
+        assertTrue("cycle: a -> b -> a" in e.message!!, e.message)
+    }
+
+    @Test
+    fun aParentThatIsNoTagPopupOrDerivedKeyFails() = runSkikoComposeUiTest {
+        tabs(this)
+        waitForIdle()
+        val e = assertFailsWith<IllegalArgumentException> { derivedKeyIds(listOf(DerivedKey("x", parent = "nowhere", role = "tab", name = "Tab 1"))) }
+        assertTrue("its parent nowhere is no test tag, popup or derived key" in e.message!!, e.message)
     }
 }

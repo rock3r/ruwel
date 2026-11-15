@@ -105,20 +105,17 @@ mod tests {
     use super::*;
     use crate::tests::{runtime, settle};
 
-    /// The scenario's second step clicks Tab 2's close icon by its place, as Jewel's close icon takes
-    /// no key. The place must stay on the icon when the tabs before it change width (an icon in a
-    /// tab moves it 20 points), or the step clicks the tab and no longer checks that a tab closes.
+    /// The scenario's second step clicks Tab 2's close icon by its key (#196): Jewel's side names it
+    /// with a derived key under Tab 2's, Ruwel's close icon carries the same key, and a click on it
+    /// asks Tab 2 to close.
     #[test]
-    fn the_scenarios_close_click_lands_on_tab_2s_close_icon() {
+    fn the_scenarios_close_click_names_tab_2s_close_icon() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../scenarios/tab_strips/select_and_keys.json");
         let scenario: Value = serde_json::from_str(&std::fs::read_to_string(path).expect("scenario")).expect("json");
-        let at = scenario["steps"][1]["at"].as_array().expect("the second step clicks a place");
-        let (x, y) = (at[0].as_f64().unwrap() as f32, at[1].as_f64().unwrap() as f32);
+        assert_eq!(scenario["steps"][1]["key"], "default_tab_2_close", "the second step clicks Tab 2's close icon by key");
         let mut rt = runtime::<State>();
         settle(&mut rt);
-        let close = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("default_tab_2_close")).expect("close icon").rect;
-        assert!(x >= close[0] && x <= close[0] + close[2] && y >= close[1] && y <= close[1] + close[3],
-            "[{x}, {y}] is not on Tab 2's close icon at {close:?}");
+        let (x, y) = rt.find("default_tab_2_close").expect("Ruwel's close icon has the key");
         rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
         assert_eq!(rt.state.closed[0], 1, "the click asks Tab 2 to close");
     }
