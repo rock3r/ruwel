@@ -521,6 +521,9 @@ mod tests {
         assert!(clipped, "the rows sit under a node that clips");
     }
 
+    /// A tree of 100,000 rows builds only the rows around the viewport, after Tab and End too. The
+    /// test counts the rows built rather than timing the run, which a loaded machine slows (#277):
+    /// building every row would build 100,000, far over the limit.
     #[test]
     fn only_rows_around_the_viewport_are_built() {
         let big: Vec<TreeItem> = (0..1_000).map(|i| TreeItem::node(format!("n{i}"), format!("N{i}"),
@@ -529,13 +532,11 @@ mod tests {
         let open: Vec<&str> = open.iter().map(String::as_str).collect();
         let st = St { tree: LazyTree::new(big, &open), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), clicks: vec![], doubles: vec![] };
         let mut rt = crate::ruwel::fonts::runtime(st, view, (240.0, 400.0), Env::new(false, 2.0));
-        let start = std::time::Instant::now();
         settle(&mut rt);
         key(&mut rt, Key::Tab);
         key(&mut rt, Key::End);
         assert_eq!(rt.state.tree.selection.anchor, Some(99_999));
         let built = rt.elements().into_iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with('n') && !k.ends_with("__slot"))).count();
         assert!(built > 0 && built < 60, "{built} rows built of 100,000");
-        assert!(start.elapsed().as_secs_f32() < 5.0, "{:?}", start.elapsed());
     }
 }
