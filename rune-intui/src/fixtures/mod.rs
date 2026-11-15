@@ -123,6 +123,7 @@ registry! {
     popup_submenus,
     popup_submenus_narrow,
     split_buttons,
+    dropdown_links,
     speed_search_lists,
     speed_search_trees,
 }

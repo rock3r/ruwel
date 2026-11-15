@@ -168,6 +168,16 @@ pub struct MenuState {
     /// the keys of one frame before it moves the focus, so a second repeat of a held arrow in the
     /// same frame moves on from here.
     moving: Option<&'static str>,
+    /// Whether the opener showed its focus ring when the menu opened: a key opened it with the
+    /// ring showing. Compose keeps a control's focus look from how it got the focus, so the opener
+    /// keeps it while the menu is open and has it again after.
+    opener_ring: bool,
+}
+
+impl MenuState {
+    /// Whether the opener showed its focus ring when the menu opened, which it keeps while the
+    /// menu is open, as Compose keeps the focus behind its popups.
+    pub fn opener_ring(&self) -> bool { self.opener_ring }
 }
 
 /// The keybinding as the item shows it: on macOS Jewel joins its parts with nothing, elsewhere
@@ -180,6 +190,10 @@ fn keybinding_hint(parts: &[&str]) -> String { parts.join(if cfg!(target_os = "m
 /// `on_dismiss` runs on Escape, on a press outside, and after an item's `on_click`, with the input
 /// mode: it closes the menu and calls `popup::closed`. The menu clears its `MenuState` first. As in
 /// Jewel, a press outside calls it once for each level open (the menu and each submenu).
+///
+/// `anchor` is also the opener: the control whose keys `menu_opener` forwards, and which has the
+/// focus again after the menu closes, with the focus ring it had when the menu opened. A menu
+/// anchored to something other than its opener would give the focus to the anchor.
 pub struct MenuProps<S> {
     pub key: &'static str,
     pub anchor: &'static str,
@@ -197,9 +211,22 @@ impl<S> Clone for MenuProps<S> {
 }
 
 /// `closeAll(mode, force = true)`: the menu and every submenu close, and `on_dismiss` hears it once.
-fn close_all<S: 'static>(p: &MenuProps<S>) -> Dismiss<S> {
+fn close_all<S: HasIx>(p: &MenuProps<S>) -> Dismiss<S> {
     let (state_mut, dismiss) = (p.state_mut, p.on_dismiss.clone());
-    Rc::new(move |s: &mut S, mode: InputMode, tx: &mut Tx| { *state_mut(s) = MenuState::default(); dismiss(s, mode, tx) })
+    let anchor = p.anchor;
+    Rc::new(move |s: &mut S, mode: InputMode, tx: &mut Tx| {
+        let ring = state_mut(s).opener_ring;
+        *state_mut(s) = MenuState::default();
+        dismiss(s, mode, tx);
+        give_focus_back(anchor, ring, tx);
+    })
+}
+
+/// Gives the focus back to the opener `anchor` after the menu closed, with the ring it had when the
+/// menu opened. It comes after the app's `on_dismiss`, whose `popup::closed` focuses the opener
+/// with no ring, so it wins.
+fn give_focus_back(anchor: &'static str, ring: bool, tx: &mut Tx) {
+    tx.focus(anchor, ring);
 }
 
 /// A press outside every level: each open level's popup hears it as a press outside, and passes it
@@ -208,12 +235,14 @@ fn close_all<S: 'static>(p: &MenuProps<S>) -> Dismiss<S> {
 /// once for each level open, as measured. An unforced `Touch` dismissal is ignored while its menu is
 /// hovered, which a press outside every level never is: a press inside a level closes the submenus
 /// over it only (`menu_level`'s `press`).
-fn close_on_press_outside<S: 'static>(p: &MenuProps<S>) -> Action<S> {
-    let (state, state_mut, dismiss) = (p.state, p.state_mut, p.on_dismiss.clone());
+fn close_on_press_outside<S: HasIx>(p: &MenuProps<S>) -> Action<S> {
+    let (state, state_mut, dismiss, anchor) = (p.state, p.state_mut, p.on_dismiss.clone(), p.anchor);
     Rc::new(move |s: &mut S, tx: &mut Tx| {
         let levels = state(s).path.len() + 1;
+        let ring = state(s).opener_ring;
         *state_mut(s) = MenuState::default();
         for _ in 0..levels { dismiss(s, InputMode::Touch, tx) }
+        give_focus_back(anchor, ring, tx);
     })
 }
 
@@ -314,13 +343,22 @@ pub fn menu_opener_with<S: HasIx>(el: El, key: &'static str, open: fn(&S) -> boo
     // opens starts in `Touch`, whatever key went down on the opener before. The opener's press
     // tracking (`interactive`) is this handler's own `track_press`.
     el.on_drag(move |s: &mut S, d, tx| {
-        if d.phase == rune::Phase::Down { state_mut(s).input_mode = InputMode::Touch }
+        if d.phase == rune::Phase::Down {
+            let st = state_mut(s);
+            st.input_mode = InputMode::Touch;
+            st.opener_ring = false;
+        }
         track_press(s, key, d, tx)
     })
     .on_key(move |s: &mut S, k, tx| {
         if open(s) { return popup::forward_keys(s, k, tx, PopupProperties::FOCUSABLE, &handlers) }
         let took = closed(s, k, tx);
-        if took { state_mut(s).input_mode = InputMode::Keyboard }
+        if took {
+            let st = state_mut(s);
+            st.input_mode = InputMode::Keyboard;
+            // The ring the opener shows as the key goes down: a key that opens it keeps it.
+            st.opener_ring = tx.focus_visible();
+        }
         took
     })
 }
@@ -450,7 +488,10 @@ fn clear_focus_on_leave<S: HasIx>(keys: Rc<Vec<&'static str>>, depth: usize, sta
         let back = if depth == 0 { ix.focused_behind } else { path.get(depth - 1).copied() };
         if ix.focused.is_some_and(|f| keys.contains(&f)) && let Some(back) = back {
             tx.instant();
-            tx.focus(back, false);
+            // The opener has it back with the ring it had when the menu opened, as Compose never
+            // took its focus; a submenu's item shows none.
+            let ring = depth == 0 && state(s).opener_ring;
+            tx.focus(back, ring);
         }
     }
 }

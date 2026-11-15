@@ -1,11 +1,12 @@
-//! Link and ExternalLink (Jewel's `Link.kt`, styled by `theme.link`): link-coloured text, underlined
-//! while hovered. `external_link` adds the external link icon after the text, as Jewel's
-//! `ExternalLink` does.
+//! Link, ExternalLink and DropdownLink (Jewel's `Link.kt`, styled by `theme.link`): link-coloured
+//! text, underlined while hovered. `external_link` adds the external link icon after the text, as
+//! Jewel's `ExternalLink` does, and `dropdown_link` the dropdown chevron, and opens a menu.
 //!
 //! Both follow Jewel's `LinkImpl`: a row that is clickable with the button role, so the pointer
 //! activates a link on release, and Space or Enter activates it once when the key comes up, with
 //! the shared code in `activation.rs`. Focus draws the focus halo around the row.
 use super::activation::on_activation_keys;
+use super::menu::{MenuEntry, MenuProps, menu_opener};
 use super::icons::IconHints;
 use super::theme::UnderlineBehavior;
 use super::{HasIx, Icons, Theme, interactive};
@@ -24,7 +25,36 @@ pub fn link<S: HasIx>(s: &S, t: &Theme, scale: f32, key: &'static str, label: &'
 #[track_caller]
 pub fn external_link<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
                                enabled: bool, on_click: fn(&mut S)) -> El {
-    let (path, size) = (t.link.icons.external_link.new_ui_path, &t.link.metrics.icon_size);
+    let icon = link_icon(t, icons, scale, t.link.icons.external_link.new_ui_path, enabled);
+    link_impl(s, t, scale, key, label, Some(icon), enabled, on_click)
+}
+
+/// A Jewel `DropdownLink` keyed `key`: a link with the theme's dropdown chevron after its text,
+/// whose click, Space or Enter opens the menu `entries` builds (`on_open`), as Jewel's toggles its
+/// `expanded`. While the menu is open, its keys go to the menu, and a press on the link is a press
+/// outside the menu, which closes it and doesn't open it again (Jewel's `skipNextClick`). The menu
+/// itself goes at the window root with `menu::popup_menu` while `open(s)` holds.
+#[allow(clippy::too_many_arguments)]
+#[track_caller]
+pub fn dropdown_link<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+                               enabled: bool, open: fn(&S) -> bool, on_open: fn(&mut S), menu: &MenuProps<S>,
+                               entries: Vec<MenuEntry<S>>) -> El {
+    let icon = link_icon(t, icons, scale, t.link.icons.dropdown_chevron.new_ui_path, enabled);
+    let mut r = link_impl(s, t, scale, key, label, Some(icon), enabled, on_open);
+    if !enabled { return r }
+    // While the menu has the focus, the link keeps the halo it had when the menu opened, as Compose
+    // keeps the link focused behind its popup, with the focus look it got. Rune draws the ring only for the element it
+    // focuses, so the link draws it here.
+    let ix = s.ix();
+    if open(s) && ix.focused != Some(key) && ix.state(key, true).focused && (menu.state)(s).opener_ring() {
+        r = r.outline(t.global_metrics.outline_width, 0.0, t.global_colors.outlines.focused);
+    }
+    menu_opener(r, key, open, menu, entries)
+}
+
+/// The icon after a link's text: the file at `path`, at the link's icon size.
+fn link_icon(t: &Theme, icons: &Icons, scale: f32, path: &str, enabled: bool) -> Icon {
+    let size = &t.link.metrics.icon_size;
     let hints = IconHints::int_ui(t.is_dark);
     // A disabled link greys its icon with `disabledAppearance`, as Jewel's `LinkImpl` does. The
     // icon has no state variants, so Jewel's `Stateful` hint leaves its file as it is.
@@ -33,8 +63,7 @@ pub fn external_link<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key:
         icons.icon_disabled(path, &hints, size.width, scale, [d.brightness, d.contrast, d.alpha])
     };
     // An image inside the link, as Jewel's `Icon` is: the parity run judges its pixels as an image.
-    let icon = Icon { el: icon.size(size.width, size.height).role("image"), width: size.width, height: size.height };
-    link_impl(s, t, scale, key, label, Some(icon), enabled, on_click)
+    Icon { el: icon.size(size.width, size.height).role("image"), width: size.width, height: size.height }
 }
 
 /// The icon after a link's text, and its size in points.

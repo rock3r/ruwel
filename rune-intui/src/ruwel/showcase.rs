@@ -78,6 +78,10 @@ struct App {
     edit_picked: Option<&'static str>,
     /// The Split buttons page: whether Run's menu is open, its state, and what was run last.
     run_open: bool,
+    /// The Links page's dropdown link: whether its menu is open, its state, and the order chosen.
+    sort_open: bool,
+    sort_menu: super::menu::MenuState,
+    sort_by: &'static str,
     run_menu: super::menu::MenuState,
     ran: Option<&'static str>,
     /// The Combo boxes page: whether its list is open, and the day chosen in it.
@@ -98,7 +102,8 @@ impl Default for App {
         App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, clock_ms: 0.0,
               name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
               files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit_open: false, edit_menu: Default::default(), edit_picked: None,
-              run_open: false, run_menu: Default::default(), ran: None, combo_open: false, combo_choice: 0, fruit: ListComboState::default(),
+              run_open: false, run_menu: Default::default(), ran: None,
+              sort_open: false, sort_menu: Default::default(), sort_by: "name", combo_open: false, combo_choice: 0, fruit: ListComboState::default(),
               search_files: showcase_search_files(), file_search: Default::default(),
               search_tree: showcase_search_tree(), tree_search: Default::default() }
     }
@@ -202,7 +207,11 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
             .child(row().child(external_link(s, t, icons, scale, "lnk_docs", "Open the documentation", true, |s| s.link_clicks += 1)))
             .child(row().child(link(s, t, scale, "lnk_notes", "Show the release notes", true, |s| s.link_clicks += 1)))
             .child(row().child(external_link(s, t, icons, scale, "lnk_off", "Disabled external link", false, |_| {})))
-            .child(caption(t, times("Links opened", s.link_clicks))),
+            .child(caption(t, times("Links opened", s.link_clicks)))
+            // The caption sits above the dropdown link, so its menu opens over empty space.
+            .child(caption(t, format!("Sorted by {}", s.sort_by)))
+            .child(row().child(super::link::dropdown_link(s, t, icons, scale, "lnk_sort", "Sort by", true, |s| s.sort_open,
+                |s| { s.sort_open = true; popup::opened(s, "lnk_sort_menu") }, &sort_props(), sort_entries()))),
         4 => body
             .child(slider(s, t, "sl_volume", s.volume, (0.0, 100.0), 0, true, |s, v| s.volume = v, |_| {}).w(240.0))
             .child(caption(t, format!("Volume {:.0}", s.volume)))
@@ -400,6 +409,12 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
         let none;
         let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
         return root.child(super::menu::popup_menu(cx, s, t, icons, edit_props(), edit_entries()));
+    }
+    // And the Links page's dropdown link's menu.
+    if s.section == 3 && s.sort_open {
+        let none;
+        let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
+        return root.child(super::menu::popup_menu(cx, s, t, icons, sort_props(), sort_entries()));
     }
     // And the Split buttons page's menu.
     if s.section == SPLIT_BUTTONS && s.run_open {
@@ -693,6 +708,25 @@ fn menus_page(s: &App, t: &Theme, body: El) -> El {
         .child(row().child(super::menu::menu_opener(open, "sc_edit_open", |s: &App| s.edit_open, &edit_props(), edit_entries())))
 }
 
+/// The Links page's dropdown link's menu: below the link; a dismissal closes it.
+fn sort_props() -> super::menu::MenuProps<App> {
+    super::menu::MenuProps {
+        key: "lnk_sort_menu", anchor: "lnk_sort", alignment: super::menu_position::HorizontalAlignment::START, container_key: None,
+        state: |s| &s.sort_menu, state_mut: |s| &mut s.sort_menu,
+        on_dismiss: std::rc::Rc::new(|s: &mut App, _, tx| { s.sort_open = false; popup::closed(s, tx) }),
+    }
+}
+
+/// The orders the dropdown link offers.
+fn sort_entries() -> Vec<super::menu::MenuEntry<App>> {
+    use super::menu::{MenuEntry, MenuItem};
+    vec![
+        MenuEntry::Item(MenuItem::new("lnk_sort_name", "Name", |s: &mut App| s.sort_by = "name")),
+        MenuEntry::Item(MenuItem::new("lnk_sort_date", "Date", |s: &mut App| s.sort_by = "date")),
+        MenuEntry::Item(MenuItem::new("lnk_sort_size", "Size", |s: &mut App| s.sort_by = "size")),
+    ]
+}
+
 /// The Split buttons page's section.
 const SPLIT_BUTTONS: usize = 23;
 
@@ -834,7 +868,9 @@ const SCENES: &[Scene] = &[
     ("buttons-inactive-lightheader", |s| { s.section = 0; s.mode = Mode::LightHeader; s.ix.window_active = false; s.ix.focused = Some("ok") }),
     ("buttons-inactive-dark", |s| { s.section = 0; s.mode = Mode::Dark; s.ix.window_active = false; s.ix.focused = Some("ok") }),
     ("checkboxes", |s| s.section = 1), ("radios", |s| s.section = 2),
-    ("links", |s| s.section = 3), ("sliders", |s| s.section = 4), ("sliders-dark", |s| { s.section = 4; s.mode = Mode::Dark }),
+    ("links", |s| s.section = 3), ("links-dropdown", |s| { s.section = 3; s.sort_open = true; popup::opened(s, "lnk_sort_menu") }),
+    ("links-dropdown-dark", |s| { s.section = 3; s.mode = Mode::Dark; s.sort_open = true; popup::opened(s, "lnk_sort_menu") }),
+    ("sliders", |s| s.section = 4), ("sliders-dark", |s| { s.section = 4; s.mode = Mode::Dark }),
     ("fields", |s| s.section = 5),
     ("buttons-dark", |s| { s.section = 0; s.mode = Mode::Dark }), ("checkboxes-dark", |s| { s.section = 1; s.mode = Mode::Dark }),
     ("radios-dark", |s| { s.section = 2; s.mode = Mode::Dark }), ("links-dark", |s| { s.section = 3; s.mode = Mode::Dark }),
@@ -984,6 +1020,20 @@ mod tests {
         key(&mut rt, Key::Enter);
         assert_eq!((rt.state.edit_picked, rt.state.edit_open, rt.state.edit_menu.path.len()), (Some("Find"), false, 0));
         assert_eq!(rt.state.ix.focused, Some("sc_edit_open"));
+    }
+
+    /// The Links page's dropdown link: a click opens its menu, and a click on Date picks it, closes
+    /// the menu and gives the focus back to the link.
+    #[test]
+    fn the_links_page_dropdown_link_picks_an_order() {
+        let mut rt = crate::ruwel::fonts::runtime(App { section: 3, ..App::default() }, view, (720.0, 420.0), Env::new(false, 2.0));
+        let settle = |rt: &mut Runtime<App>| for _ in 0..5 { rt.frame(1.0 / 60.0); };
+        let click = |rt: &mut Runtime<App>, k: &str| { let (x, y) = rt.find(k).unwrap(); rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(rt); };
+        settle(&mut rt);
+        click(&mut rt, "lnk_sort");
+        assert!(rt.state.sort_open);
+        click(&mut rt, "lnk_sort_date");
+        assert_eq!((rt.state.sort_by, rt.state.sort_open, rt.state.ix.focused), ("date", false, Some("lnk_sort")));
     }
 
     /// The Split buttons page: a click on Run runs it; its chevron opens the menu, which is at

@@ -1,0 +1,15 @@
+{
+  "name": "keyboard",
+  "doc": "The keys on Jewel's dropdown link (#115). Tab focuses Sort by, and Enter opens its menu below it. The keys then go to the menu: Down focuses Name, and Enter clicks it, closes the menu and gives the focus back to the link. Space opens the menu again, Down twice focuses Date, Down skips the separator to Size, and Escape closes the menu.",
+  "steps": [
+    {"op": "key", "name": "Tab", "snap": "real_dl_focused"},
+    {"op": "key", "name": "Enter", "snap": "real_dl_enter_opens"},
+    {"op": "key", "name": "Down", "snap": "real_dl_first_item"},
+    {"op": "key", "name": "Enter", "snap": "real_dl_item_clicked"},
+    {"op": "key", "name": "Space"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down", "snap": "real_dl_separator_skipped"},
+    {"op": "key", "name": "Escape", "snap": "real_dl_escape_closes"}
+  ]
+}

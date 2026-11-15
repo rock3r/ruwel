@@ -1,0 +1,15 @@
+{
+  "name": "pointer",
+  "doc": "The pointer on Jewel's dropdown link (#115). Hovering Sort by underlines it. A click opens its menu; a second click on the link is a press outside the open menu, which closes it and doesn't open it again. A click opens it again, a click on Date clicks it and closes the menu, and a click opens it once more and a click on empty space closes it. The disabled Group by takes no click.",
+  "steps": [
+    {"op": "move", "key": "dl_sort", "snap": "real_dl_hovered"},
+    {"op": "click", "key": "dl_sort", "snap": "real_dl_click_opens"},
+    {"op": "click", "key": "dl_sort", "snap": "real_dl_click_closes"},
+    {"op": "click", "key": "dl_sort"},
+    {"op": "move", "key": "dl_sort_date"},
+    {"op": "click", "key": "dl_sort_date", "snap": "real_dl_date_clicked"},
+    {"op": "click", "key": "dl_sort"},
+    {"op": "click", "at": [300, 150], "snap": "real_dl_outside_closes"},
+    {"op": "click", "key": "dl_group", "snap": "real_dl_disabled_clicked"}
+  ]
+}

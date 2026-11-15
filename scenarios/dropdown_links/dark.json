@@ -1,0 +1,10 @@
+{
+  "name": "dark",
+  "doc": "The dark dropdown link (#115). A click on Filter opens its menu; Down focuses All; Escape closes it; the pointer then hovers Filter.",
+  "steps": [
+    {"op": "click", "key": "dark_dl_filter", "snap": "real_dl_dark_open"},
+    {"op": "key", "name": "Down", "snap": "real_dl_dark_first_item"},
+    {"op": "key", "name": "Escape"},
+    {"op": "move", "key": "dark_dl_filter", "snap": "real_dl_dark_hovered"}
+  ]
+}

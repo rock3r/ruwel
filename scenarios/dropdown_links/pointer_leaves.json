@@ -1,0 +1,11 @@
+{
+  "name": "pointer_leaves",
+  "doc": "The pointer in the menu of a dropdown link the keyboard focused (#115). Tab focuses Sort by, and Enter opens its menu. The pointer hovers Date, which takes the focus, and then leaves the menu, which gives the focus back to the link: Jewel keeps the link's focus halo throughout, as the keyboard gave it the focus. Escape closes the menu.",
+  "steps": [
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Enter"},
+    {"op": "move", "key": "dl_sort_date", "snap": "real_dl_item_hovered"},
+    {"op": "move", "at": [300, 150], "snap": "real_dl_pointer_left_menu"},
+    {"op": "key", "name": "Escape", "snap": "real_dl_closed_after_leave"}
+  ]
+}
