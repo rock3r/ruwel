@@ -1,0 +1,12 @@
+{
+  "name": "click",
+  "doc": "A click on an icon action button hides its tooltip and does what the button does (#280, step 3): the Run button turns on. Moving onto the list button leaves Run's area and starts the list button's wait; its tooltip shows, and a click selects it and hides the tooltip.",
+  "steps": [
+    {"op": "move", "key": "iat_run"},
+    {"op": "clock", "ms": 512, "snap": "run_shown"},
+    {"op": "click", "key": "iat_run", "snap": "run_clicked"},
+    {"op": "move", "key": "iat_list"},
+    {"op": "clock", "ms": 576, "snap": "list_shown"},
+    {"op": "click", "key": "iat_list", "snap": "list_clicked"}
+  ]
+}

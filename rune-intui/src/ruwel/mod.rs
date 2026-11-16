@@ -48,7 +48,7 @@ pub mod tree;
 pub use button::{ButtonKind, button};
 pub use chip::{chip, radio_button_chip, toggleable_chip};
 pub use checkbox::{ToggleableState, bare_checkbox, bare_radio, bare_tri_state_checkbox, checkbox, radio, tri_state_checkbox};
-pub use icon_button::{icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
+pub use icon_button::{icon_action_button, icon_action_tooltip_placement, icon_button, selectable_icon_action_button, selectable_icon_button,
                       toggleable_icon_action_button, toggleable_icon_button};
 pub use icons::{BlendMode, Horizontal, IconAlign, IconHints, IconLayer, IconLayout, Shape as IconShape, IconScale, IconUnit, Icons, SvgPatcher, ThemeIconData, Tint, Vertical};
 pub use interaction::{ComponentState, HasIx, Ix, interactive, note_press, track_hover, track_window_activation};

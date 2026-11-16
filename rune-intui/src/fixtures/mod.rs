@@ -142,6 +142,7 @@ registry! {
     speed_search_lists,
     speed_search_trees,
     tooltips,
+    icon_action_tooltips,
 }
 
 pub fn find(name: &str) -> Option<&'static Fixture> { ALL.iter().find(|f| f.name == name) }

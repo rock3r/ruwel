@@ -41,6 +41,18 @@ pub fn toggleable_icon_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: 
     icon_button_impl(s, t, icons, scale, key, label, icon, Kind::Toggleable(on), enabled, on_toggle)
 }
 
+/// Where the tooltip of an icon action button goes: Jewel's `IconActionButton`,
+/// `SelectableIconActionButton` and `ToggleableIconActionButton` with a `tooltip` default their
+/// `tooltipPlacement` to `FixedCursorPoint(offset = DpOffset(0.dp, 16.dp))`, 16 pt below the pointer,
+/// aligned bottom-end and kept 4 pt inside the window, not the tooltip style's placement
+/// (vendor/jewel/src/org/jetbrains/jewel/ui/component/IconActionButton.kt:92, 173, 343,
+/// SelectableIconActionButton.kt:78, 160, ToggleableIconActionButton.kt:83, 170). Wrap the
+/// button in [`super::tooltip_area`] and draw its [`super::tooltip_popup`] with this placement.
+pub fn icon_action_tooltip_placement() -> super::theme::FixedCursorPoint {
+    use super::theme::{BiasAlignment, FixedCursorPoint, Offset};
+    FixedCursorPoint { offset: Offset::new(0.0, 16.0), alignment: BiasAlignment { horizontal_bias: 1.0, vertical_bias: 1.0 }, window_margin: 4.0 }
+}
+
 /// Jewel's `IconActionButton` without a tooltip: `IconButton { Icon(key, contentDescription) }`,
 /// so it draws exactly what [`icon_button`] draws. Jewel's tooltip overloads need popups (#8).
 #[allow(clippy::too_many_arguments)]

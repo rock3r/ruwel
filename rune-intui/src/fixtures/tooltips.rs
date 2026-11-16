@@ -72,16 +72,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         let (t, k, st) = if dark { (Theme::dark(), &DARK, &s.dark) } else { (Theme::light(), &LIGHT, &s.light) };
         let text = k.text;
         // Keyed as the oracle's test tag on Jewel's Text, named by its text as Compose names it.
-        if let Some(p) = tooltip_popup(s, cx, &t.tooltip, k.button, k.tip, st, || rune::row().shrink().key(text).label(TEXT).child(tooltip_text(&t, &t.tooltip, TEXT))) {
+        if let Some(p) = tooltip_popup(s, cx, &t.tooltip, &t.tooltip.metrics.placement, k.button, k.tip, st, || rune::row().shrink().key(text).label(TEXT).child(tooltip_text(&t, &t.tooltip, TEXT))) {
             root = root.child(p);
         }
     }
     let t = Theme::light();
-    if let Some(p) = tooltip_popup(s, cx, &t.tooltip, "tt_label", "tt_label_tip", &s.label,
+    if let Some(p) = tooltip_popup(s, cx, &t.tooltip, &t.tooltip.metrics.placement, "tt_label", "tt_label_tip", &s.label,
         || rune::row().shrink().key("tt_label_text").label(LABEL_TEXT).child(tooltip_text(&t, &t.tooltip, LABEL_TEXT))) {
         root = root.child(p);
     }
-    if let Some(p) = tooltip_popup(s, cx, &t.tooltip, "tt_slider", "tt_slider_tip", &s.slider,
+    if let Some(p) = tooltip_popup(s, cx, &t.tooltip, &t.tooltip.metrics.placement, "tt_slider", "tt_slider_tip", &s.slider,
         || rune::row().shrink().key("tt_slider_text").label(SLIDER_TEXT).child(tooltip_text(&t, &t.tooltip, SLIDER_TEXT))) {
         root = root.child(p);
     }

@@ -1,0 +1,11 @@
+{
+  "name": "show",
+  "doc": "Jewel's icon action buttons with a tooltip (#280, step 3) wrap themselves in its Tooltip, placed 16 pt below the pointer rather than the tooltip style's 24 pt. The Settings button's tooltip shows 500 ms after the pointer comes to rest on it, and the dark Run button's the same way.",
+  "steps": [
+    {"op": "move", "key": "iat_settings", "snap": "rest"},
+    {"op": "clock", "ms": 464, "snap": "before"},
+    {"op": "clock", "ms": 48, "snap": "settings_shown"},
+    {"op": "move", "key": "dark_iat_run"},
+    {"op": "clock", "ms": 512, "snap": "dark_run_shown"}
+  ]
+}

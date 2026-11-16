@@ -19,7 +19,7 @@
 //!   ([`super::interaction::note_press`]), and takes the presses on content that takes none, as a
 //!   label. While a press is held ([`super::Ix::held`]) no wait starts, as Jewel's area starts none
 //!   while a button is down. A press on a control that isn't Ruwel's, or in a text field, whose
-//!   presses Rune's text input takes itself, doesn't hide it. After the release, the next move
+//!   presses Rune's text input takes itself, doesn't hide it (#285). After the release, the next move
 //!   starts the wait again.
 //! - **Auto-hide.** Jewel's tooltip hides its content `regular_disappear_delay` after it shows
 //!   (`full_disappear_delay` for a long one, never for `Never`), and the area keeps its popup until
@@ -34,7 +34,7 @@
 //! the tooltip itself leaves the area in Rune and hides it; Jewel keeps it while the pointer is
 //! still within the area's bounds, which a tooltip at its usual offset never covers.
 use super::popup::{PopupHandlers, PopupPlacement, PopupPositionProvider, PopupProperties, popup_layer};
-use super::theme::{TooltipAutoHideBehavior, TooltipStyle};
+use super::theme::{FixedCursorPoint, TooltipAutoHideBehavior, TooltipStyle};
 use super::{HasIx, Theme};
 use rune::{Cx, El, col, el};
 use std::rc::Rc;
@@ -160,16 +160,17 @@ impl PopupPositionProvider for AtCursor {
 }
 
 /// The tooltip of the area around the content keyed `area` while it is open: a popup keyed `key` at
-/// the pointer, drawn
-/// with `style`, around what `content` builds. Attach it at the window root, after everything it
-/// covers; it is `None` while the tooltip is closed.
-pub fn tooltip_popup<S: HasIx>(s: &S, cx: &Cx<S>, style: &TooltipStyle, area: &'static str, key: &'static str, state: &TooltipState,
-                               content: impl FnOnce() -> El) -> Option<El> {
+/// the pointer, placed by `placement` (Jewel's `tooltipPlacement`: `style.metrics.placement` for a
+/// `Tooltip`), drawn with `style`, around what `content` builds. Attach it at the window root, after
+/// everything it covers; it is `None` while the tooltip is closed.
+#[allow(clippy::too_many_arguments)]
+pub fn tooltip_popup<S: HasIx>(s: &S, cx: &Cx<S>, style: &TooltipStyle, placement: &FixedCursorPoint, area: &'static str, key: &'static str,
+                               state: &TooltipState, content: impl FnOnce() -> El) -> Option<El> {
     if !state.visible(s.ix().presses) { return None }
     let (_, cursor) = state.shown?;
     let (m, c) = (&style.metrics, &style.colors);
     let scale = cx.env().scale;
-    let p = &m.placement;
+    let p = placement;
     let provider = AtCursor { cursor, offset: (p.offset.x, p.offset.y), bias: (p.alignment.horizontal_bias, p.alignment.vertical_bias),
                               margin: p.window_margin, scale };
     // `popupShadowAndBorder`, as the combo box's and the menu's popups: a drop shadow of radius
