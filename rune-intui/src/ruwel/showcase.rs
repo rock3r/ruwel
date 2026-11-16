@@ -970,8 +970,8 @@ const SCENES: &[Scene] = &[
     ("list-combo-boxes-dark", |s| { s.section = COMBO_BOXES; s.mode = Mode::Dark; s.fruit = ListComboState { open: true, selected: 3, ..ListComboState::default() } }),
     ("menus", |s| { s.section = MENUS; s.edit_open = true; s.edit_menu.path = vec!["sc_edit_find"]; popup::opened(s, "sc_edit_menu") }),
     ("menus-dark", |s| { s.section = MENUS; s.mode = Mode::Dark; s.edit_open = true; s.edit_menu.path = vec!["sc_edit_find"]; popup::opened(s, "sc_edit_menu") }),
-    ("context-menus", |s| { s.section = CONTEXT_MENUS; s.ctx_at = Some((96.0, 40.0)); s.ctx_menu.path = vec!["sc_ctx_share"]; popup::opened(s, "sc_ctx_menu") }),
-    ("context-menus-dark", |s| { s.section = CONTEXT_MENUS; s.mode = Mode::Dark; s.ctx_at = Some((96.0, 40.0)); s.ctx_menu.path = vec!["sc_ctx_share"]; popup::opened(s, "sc_ctx_menu") }),
+    ("context-menus", |s| { s.section = CONTEXT_MENUS; s.ctx_at = Some((301.0, 208.0)); s.ctx_menu.path = vec!["sc_ctx_share"]; popup::opened(s, "sc_ctx_menu") }),
+    ("context-menus-dark", |s| { s.section = CONTEXT_MENUS; s.mode = Mode::Dark; s.ctx_at = Some((301.0, 208.0)); s.ctx_menu.path = vec!["sc_ctx_share"]; popup::opened(s, "sc_ctx_menu") }),
     ("split-buttons", |s| { s.section = SPLIT_BUTTONS; s.run_open = true; popup::opened(s, "sc_run_menu") }),
     ("split-buttons-dark", |s| { s.section = SPLIT_BUTTONS; s.mode = Mode::Dark; s.run_open = true; popup::opened(s, "sc_run_menu") }),
     // An open tooltip on the selected Show as list button, and one on the label.
@@ -1207,7 +1207,7 @@ mod tests {
         let area = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("sc_ctx_area")).unwrap().rect;
         let (x, y) = (area[0] + 60.0, area[1] + 50.0);
         rt.pointer_move(x, y); rt.button_down(x, y, PointerButton::Secondary); rt.button_up(x, y, PointerButton::Secondary); settle(&mut rt);
-        assert_eq!(rt.state.ctx_at, Some((60.0, 50.0)));
+        assert_eq!(rt.state.ctx_at, Some((x, y)), "the press point, in window points");
         let menu = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("sc_ctx_menu")).unwrap().rect;
         assert_eq!((menu[0], menu[1]), (x, y + 2.0), "at the pointer, 2 pt down");
         assert_eq!(rt.state.ix.focused, None);

@@ -1,0 +1,8 @@
+{
+  "name": "menu",
+  "doc": "The Edit button's list starts scrolled to its end, 68 pt. A click on Edit opens its menu, which goes 2 pt below the button where the scroll has drawn it (#306); Escape closes it. Each runner records an observation after every step.",
+  "steps": [
+    {"op": "click", "key": "sp_open", "snap": "menu_scrolled"},
+    {"op": "key", "name": "Escape"}
+  ]
+}

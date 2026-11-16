@@ -87,7 +87,10 @@ content is built inside the closure, so that its controls take hover. Content bu
 virtual rows, must be built inside `ruwel::interaction::in_popup_scope` too.
 
 A popup is placed by Rune's `El::anchored`, or by a `PopupPositionProvider`: Compose's interface,
-given the anchor's rectangle, the window's size and the popup's size. With `clipping_enabled`, the
+given the anchor's rectangle, the window's size and the popup's size. The anchor's rectangle is where
+it is drawn, after the scrolling of every container around it (`Cx::window_layout`), as Compose
+places a popup from its anchor's position in the window: a menu opened from a button in a scrolled
+list goes below the button, not where the button was before the scroll (#306). With `clipping_enabled`, the
 position is then kept inside the window, as Compose's `clipPosition` does. A popup is never larger
 than the window: Compose gives its content the window's size as its maximum, and so does Ruwel, so
 a wider popup is as wide as the window and its text wraps (#267).
@@ -113,6 +116,11 @@ scenario `open_and_pick` opens the popup, presses its item, and closes it with a
 and with the middle button outside it. Its scenario `keys_and_escape` opens the popup, presses Space,
 which the popup takes and the button behind it doesn't, and closes the popup with Escape. Both
 compare the tree, the behaviour and the pixels with Jewel's at each step.
+
+The `scrolled_popups` fixture holds an Edit button with its menu and a context menu area inside a
+container that scrolls. Its scenarios `menu` and `context` scroll the container, then open each menu,
+and `menus_follow_their_anchor_as_the_list_scrolls` checks that both go where the headless oracle puts
+Jewel's.
 
 The headless oracle gets these right because it sends input to the Compose scene as a desktop
 window does (#233). In Compose, Escape closes a popup through the window's back navigation: the

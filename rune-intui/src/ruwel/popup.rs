@@ -227,9 +227,12 @@ pub fn popup_layer<S: HasIx>(cx: &Cx<S>, key: &'static str, props: PopupProperti
         PopupPlacement::Anchored { anchor, side, align, gap } => panel.anchored(anchor, side, align, gap),
         PopupPlacement::Provider { anchor, provider } => {
             // The anchor's, the window's and the popup's rectangles from layout; until the popup is
-            // measured it stays at the origin, and the view runs again in the same commit.
+            // measured it stays at the origin, and the view runs again in the same commit. The
+            // anchor's is where it is drawn, after the scrolling of every viewport around it
+            // (`Cx::window_layout`), as Compose places a popup from its anchor's window position
+            // (#306); `Cx::layout` leaves the scrolling out.
             let size = cx.layout(key).map_or((0.0, 0.0), |r| (r[2], r[3]));
-            let at = cx.layout(anchor).map_or((0.0, 0.0), |a| {
+            let at = cx.window_layout(anchor).map_or((0.0, 0.0), |a| {
                 let p = provider.calculate_position(a, window, false, size);
                 if props.clipping_enabled { clip_position(p, size, window) } else { p }
             });

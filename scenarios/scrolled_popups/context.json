@@ -1,0 +1,8 @@
+{
+  "name": "context",
+  "doc": "The area's list starts scrolled to its end, 168 pt. A right-click in the area opens the context menu 2 pt below the press point (#306); Escape closes it. Each runner records an observation after every step.",
+  "steps": [
+    {"op": "click", "at": [250, 40], "button": "secondary", "snap": "context_scrolled"},
+    {"op": "key", "name": "Escape"}
+  ]
+}

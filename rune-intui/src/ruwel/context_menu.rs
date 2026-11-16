@@ -1,8 +1,8 @@
 //! Context menu: Jewel's `ContextMenuRepresentation` (J `ContextMenu.kt`), which shows the items of
 //! Compose's `ContextMenuArea` as a Jewel menu at the press point (#299).
 //!
-//! - **Opening.** A secondary press in the area opens the menu at the press point, in the area's own
-//!   points ([`context_menu_area`]), as the button goes down, as Compose's `contextMenuOpenDetector`
+//! - **Opening.** A secondary press in the area opens the menu at the press point, which the app
+//!   keeps in window points ([`context_menu_area`]), as the button goes down, as Compose's `contextMenuOpenDetector`
 //!   does (foundation-desktop 1.12.1): the area observes the press (`El::on_any_press`,
 //!   rune-ruwel-input.patch), because Rune's `on_secondary_press` runs only as the button comes up.
 //!   So no key opens it either, as in Compose, where Rune's would with the Menu key and Shift+F10.
@@ -27,7 +27,7 @@ use std::rc::Rc;
 const WINDOW_MARGIN: f32 = 4.0;
 
 /// `el`, keyed `key`, as a context menu's area: a secondary press in it calls `open`, as the button
-/// goes down, with the press point in the area's own points. `open` opens the menu (and calls
+/// goes down, with the press point in window points. `open` opens the menu (and calls
 /// `popup::opened`). The change commits at once, as every Ruwel handler's does (`interaction`): Int
 /// UI animates nothing.
 ///
@@ -39,23 +39,27 @@ const WINDOW_MARGIN: f32 = 4.0;
 /// The press observer hears every press in the window, so the area counts only the presses that
 /// land on it by Rune's hit test (`PressSeen::on_self`): on its part a scrolling viewport's clip
 /// leaves visible, and not on something drawn over it.
-pub fn context_menu_area<S: HasIx>(cx: &Cx<S>, s: &S, el: El, key: &'static str, open: fn(&mut S, (f32, f32))) -> El {
-    let (rect, popup_open) = (cx.layout(key), s.ix().popup.is_some());
+pub fn context_menu_area<S: HasIx>(_cx: &Cx<S>, s: &S, el: El, key: &'static str, open: fn(&mut S, (f32, f32))) -> El {
+    let popup_open = s.ix().popup.is_some();
+    // The window point, not one in the area: the area's rect as the view was built can be stale by
+    // the press, as a viewport that scrolled without the view running again leaves it.
     el.key(key).on_any_press(move |s: &mut S, seen: rune::el::PressSeen, tx| {
         if seen.button != PointerButton::Secondary || !seen.on_self || popup_open { return }
-        // The point is in the area's layout, as the menu's placement reads the anchor
-        // (`cx.layout`): the menu goes back to the press point in the window.
-        let Some([rx, ry, _, _]) = rect else { return };
         tx.instant();
-        open(s, (seen.at[0] - rx, seen.at[1] - ry));
+        open(s, (seen.at[0], seen.at[1]));
     })
 }
 
-/// The context menu `entries` builds, open at `at` in its area `p.anchor`: attach it at the window
-/// root, after everything it covers, while it is open.
+/// The context menu `entries` builds, open at the window point `at` in its area `p.anchor`: attach
+/// it at the window root, after everything it covers, while it is open.
 pub fn context_menu<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: MenuProps<S>, at: (f32, f32), entries: Vec<MenuEntry<S>>) -> El {
     let offset = &t.menu.metrics.offset;
-    let provider = PopupPositionProviderAtPosition { position: at, offset: (offset.x, offset.y), window_margin: WINDOW_MARGIN, scale: cx.env().scale };
+    // Compose's position is in the area's points, and the placement adds the area's window origin
+    // back: the area as drawn (`cx.window_layout`), as the popup layer reads its anchor (#306). The
+    // view that builds the open menu runs after the press, so the rect is the one on screen.
+    let origin = cx.window_layout(p.anchor).map_or((0.0, 0.0), |r| (r[0], r[1]));
+    let position = (at.0 - origin.0, at.1 - origin.1);
+    let provider = PopupPositionProviderAtPosition { position, offset: (offset.x, offset.y), window_margin: WINDOW_MARGIN, scale: cx.env().scale };
     popup_menu_placed(cx, s, t, icons, p, entries, 0.0, Rc::new(provider))
 }
 
