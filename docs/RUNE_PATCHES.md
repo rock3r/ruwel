@@ -11,6 +11,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-on_focus_change.patch` | `El::on_focus_change` |
 | `rune-pixel-centring.patch` | Centring rounded to device pixels (#139) |
 | `rune-scroll-a11y.patch` | Children scrolled out of view stay in the accessibility tree (#255) |
+| `rune-input-press-drags.patch` | `El::input_press_drags`: a text field's press goes to its `on_drag` as well; `PointerEvent::pressing` (#285) |
 
 Each patch owns its files: no two patches change the same file. That keeps each patch separable
 from the others when Rune moves on.
@@ -68,6 +69,57 @@ common filter to that row; it needs `accesskit_consumer` as a dev-dependency.
 `a_screen_reader_reaches_the_tab_scrolled_out_of_the_strip` in
 `rune-intui/src/fixtures/tab_strips.rs` applies the same filter to the tab strips fixture and fails
 without the patch.
+
+## rune-input-press-drags.patch
+
+This patch adds `El::input_press_drags` to Rune's text fields. With it, a press of the primary
+button on the field goes to the field's `on_drag` as well, so a component can see that a press began
+inside the field without taking it. Ruwel's text field uses it so that a press in the field hides a
+tooltip around it, as in Jewel.
+
+Jewel's tooltip area sees every press on its content before the content does
+(`PointerEventPass.Initial`), so a press on a `TextField` hides the tooltip. Ruwel's tooltip area
+learns of a press from `note_press`, which every Ruwel control calls from its press handler. Rune
+gives a text field its presses directly: `pointer_down` hands a press on a field to `input_down`,
+which places the caret and starts the selection, and returns. The release returns early in the same
+way. So neither the field's `on_drag` nor the area's hears the press. Rune means it this way:
+`input_press_and_drag_selection_do_not_fire_on_press_or_on_drag` in Rune's tests checks that a press
+or a selection on a field fires neither handler.
+
+The patch leaves that as it is for every field that does not ask for it. A field built with
+`.input_press_drags()` and an `on_drag` hears a `Phase::Down` when the press goes down
+(`input_down` in `crates/rune/src/runtime/selection/click.rs`) and a `Phase::Up` when it comes up
+(`release` in `crates/rune/src/runtime/input/pointer.rs`). Placing the caret and selecting go on as
+before. The drag hears no moves, which select text, and `on_press` still never fires. The flag is
+stored in `InputSpec` (`crates/rune/src/el.rs`), and the method is in `crates/rune/src/el/text.rs`.
+
+A field that goes away while the button is down never hears the press come up, because its handlers
+go with it. So the patch also adds `PointerEvent::pressing`, which says whether a press of any
+button is held, from Rune's own press state. `hit.rs`, `secondary.rs` and `drop.rs` in
+`crates/rune/src/runtime/input/` set it where they build a `PointerEvent`. Ruwel's tooltip area
+starts no wait while it is true, so the next tooltip shows after the release even when the field is
+gone.
+
+The patch adds two tests to Rune's input tests:
+`input_press_drags_sends_a_press_down_and_up_to_on_drag_and_editing_goes_on`, and
+`a_pointer_move_says_whether_a_press_is_held_also_after_its_field_went_away`. All 75 input tests
+pass, and so do the 1796 tests of Rune's library.
+
+The `field_press` scenario of the `tooltip_text_field` fixture measures it. A 120-point text field in a tooltip
+area is hovered for 512 ms, pressed, held for 512 ms, released, left for 512 ms, moved over, and
+left for 512 ms. The tooltip shows after these eight steps:
+
+| | Move | Clock | Down | Clock | Up | Clock | Move | Clock |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Jewel | no | yes | no | no | no | no | no | yes |
+| Ruwel without the patch | no | yes | yes | yes | yes | yes | yes | yes |
+| Ruwel with the patch | no | yes | no | no | no | no | no | yes |
+
+`a_press_in_the_text_field_hides_its_tooltip_as_jewels_does` in
+`rune-intui/src/fixtures/tooltip_text_field.rs` checks these steps and fails without the patch.
+`a_field_removed_while_its_press_is_held_does_not_stop_the_next_tooltip` in
+`rune-intui/src/ruwel/tooltip.rs` removes the field while the button is down, and checks that
+another tooltip shows after the release.
 
 ## Updating Rune
 

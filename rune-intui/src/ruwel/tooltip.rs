@@ -17,10 +17,12 @@
 //!   (`PointerEventPass.Initial`). Rune doesn't, so the area sees the press count of `Ix`
 //!   ([`super::Ix::presses`]), which every Ruwel control's press moves on
 //!   ([`super::interaction::note_press`]), and takes the presses on content that takes none, as a
-//!   label. While a press is held ([`super::Ix::held`]) no wait starts, as Jewel's area starts none
-//!   while a button is down. A press on a control that isn't Ruwel's, or in a text field, whose
-//!   presses Rune's text input takes itself, doesn't hide it (#285). After the release, the next move
-//!   starts the wait again.
+//!   label. While a press of any button is held no wait starts, as Jewel's area starts none while a
+//!   button is down: Rune's pointer event says so (`PointerEvent::pressing`), also when what the
+//!   press began on went away before it ended. Rune's text input takes its presses itself, so Ruwel's text field asks
+//!   Rune to send them to its drag as well (`input_press_drags`, rune-input-press-drags.patch) and
+//!   notes them there (#285). A press on a control that isn't Ruwel's doesn't hide the tooltip.
+//!   After the release, the next move starts the wait again.
 //! - **Auto-hide.** Jewel's tooltip hides its content `regular_disappear_delay` after it shows
 //!   (`full_disappear_delay` for a long one, never for `Never`), and the area keeps its popup until
 //!   the pointer leaves or presses: the tooltip doesn't come back while the pointer stays.
@@ -117,11 +119,14 @@ pub fn tooltip_area<S: HasIx>(style: &TooltipStyle, state_mut: fn(&mut S) -> &mu
     el().child(content)
         // Jewel's Enter and Move: the pointer's position, and the wait when none is under way.
         .on_pointer_move_local(move |s: &mut S, p, tx| {
-            let (presses, held) = (s.ix().presses, s.ix().held);
+            let presses = s.ix().presses;
             let st = state_mut(s);
             st.see_presses(presses);
             st.cursor = (p.x, p.y);
-            if st.shown.is_none() && st.due.is_none() && !held {
+            // Rune says whether a press is held (`PointerEvent::pressing`, from
+            // rune-input-press-drags.patch): what a press began on may go away before it ends, and
+            // never hear it end.
+            if st.shown.is_none() && st.due.is_none() && !p.pressing {
                 let due = tx.clock() + delay;
                 st.due = Some(due);
                 tx.wake_at(due);
@@ -222,6 +227,58 @@ mod tests {
         assert!(st.visible(0) && !st.visible(1));
         assert_eq!(st.poll(&style(), 0.6, 1), (true, None));
         assert_eq!(st.shown, None);
+    }
+
+    /// A text field that goes away while a press on it is held never hears the press end, so the
+    /// area must not take the hold from the field's notes: the next tooltip of the app shows after
+    /// the release all the same (#285).
+    #[test]
+    fn a_field_removed_while_its_press_is_held_does_not_stop_the_next_tooltip() {
+        use rune::{Cx, Env, Runtime, TextEdit, col};
+        struct App { ix: super::super::Ix, field: TooltipState, label: TooltipState, edit: TextEdit, show_field: bool }
+        impl HasIx for App {
+            fn ix(&self) -> &super::super::Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut super::super::Ix { &mut self.ix }
+        }
+        fn view(s: &App, _: &mut Cx<App>) -> El {
+            let t = Theme::light();
+            let mut root = col().w_full().h_full().padding(16.0).gap(16.0);
+            if s.show_field {
+                let field = super::super::text_field(&t, "field", &s.edit, "", true, |s: &mut App| &mut s.edit).w(120.0).min_w(120.0);
+                root = root.child(tooltip_area(&t.tooltip, |s: &mut App| &mut s.field, field));
+            }
+            root.child(tooltip_area(&t.tooltip, |s: &mut App| &mut s.label, el().key("label").size(80.0, 20.0)))
+        }
+        fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
+            let (style, presses) = (style(), s.ix.presses);
+            let mut changed = false;
+            for st in [&mut s.field, &mut s.label] {
+                let (c, next) = st.poll(&style, clock, presses);
+                changed |= c;
+                if let Some(at) = next { tx.wake_at(at) }
+            }
+            changed
+        }
+        let app = App { ix: Default::default(), field: Default::default(), label: Default::default(), edit: TextEdit::new(""), show_field: true };
+        let mut rt = crate::ruwel::fonts::runtime(app, view, (240.0, 160.0), Env::new(false, 2.0));
+        rt.poll = Some(poll);
+        let wait = |rt: &mut Runtime<App>, secs: f64| for _ in 0..(secs * 60.0).round() as u32 { rt.frame(1.0 / 60.0); };
+        wait(&mut rt, 0.1);
+        let (fx, fy) = rt.find("field").unwrap();
+        let (lx, ly) = rt.find("label").unwrap();
+        rt.pointer_move(fx, fy);
+        rt.pointer_down(fx, fy);
+        wait(&mut rt, 0.1);
+        // The field goes away while the button is down: it never hears the press come up.
+        rt.update(|s, _| s.show_field = false);
+        wait(&mut rt, 0.1);
+        assert!(rt.find("field").is_none(), "the field is gone");
+        rt.pointer_up(fx, fy);
+        wait(&mut rt, 0.1);
+        let ly = rt.find("label").map_or(ly, |p| p.1);
+        rt.pointer_move(lx, ly);
+        wait(&mut rt, 0.7);
+        assert!(rt.state.label.visible(rt.state.ix.presses), "the label's tooltip shows after the release");
     }
 
     #[test]

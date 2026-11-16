@@ -1,13 +1,14 @@
 #!/bin/sh
 # Fetches Rune at the revision this harness was built against into vendor/rune and applies the
 # patches the Rune port needs: the on_focus_change prototype (rune-on_focus_change.patch),
-# centring rounded to device pixels as in Compose (rune-pixel-centring.patch, #139), and scrolled-out
-# children kept in the accessibility tree (rune-scroll-a11y.patch, #255).
+# centring rounded to device pixels as in Compose (rune-pixel-centring.patch, #139), scrolled-out
+# children kept in the accessibility tree (rune-scroll-a11y.patch, #255), and a text field's press
+# sent to its drag handler as well (rune-input-press-drags.patch, #285).
 set -eu
 H=$(cd "$(dirname "$0")" && pwd)
 REV=ba5e7c80
 # The patches applied on top of REV, in order: each is <name>.patch in the repository root.
-PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y"
+PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-input-press-drags"
 if [ ! -d "$H/vendor/rune/.git" ]; then
   git clone https://github.com/anomalyco/rune.git "$H/vendor/rune"
 fi

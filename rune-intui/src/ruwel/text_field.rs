@@ -1,9 +1,9 @@
 //! TextField (Jewel's `TextField.kt`, styled by `theme.text_field`): a bordered field with a focus
 //! outline over the focused border.
-use super::{ComponentState, Theme};
+use super::{ComponentState, HasIx, Theme};
 use rune::{El, TextEdit, row, text_input};
 
-pub fn text_field<S: 'static>(t: &Theme, key: &'static str, edit: &TextEdit, placeholder: &'static str,
+pub fn text_field<S: HasIx>(t: &Theme, key: &'static str, edit: &TextEdit, placeholder: &'static str,
                               enabled: bool, access: fn(&mut S) -> &mut TextEdit) -> El {
     let focused = edit.focused && enabled;
     let (c, m) = (&t.text_field.colors, &t.text_field.metrics);
@@ -15,11 +15,17 @@ pub fn text_field<S: 'static>(t: &Theme, key: &'static str, edit: &TextEdit, pla
     // Jewel's disabled background is unspecified. Ruwel keeps the normal background, as the spike
     // did; the text field's own issue checks this against Jewel's pixels.
     let bg = c.background_for(st).unwrap_or(c.background);
-    let input = text_input(edit, t.body()).key(key).on_edit(move |s: &mut S| access(s))
+    let input = text_input(edit, t.body()).on_edit(move |s: &mut S| access(s))
         .placeholder(placeholder, c.placeholder).color(content).caret(caret, t.extras.text_selection_background)
-        .disabled(!enabled).w_full();
+        .disabled(!enabled).w_full()
+        // The field's press, down and up, goes to its drag too (`input_press_drags`, from
+        // rune-input-press-drags.patch), which notes it as a control's press is (`note_press`): a press
+        // in the field hides a tooltip around it (#285).
+        .on_drag(|s: &mut S, d, _| super::interaction::note_press(s, d.phase)).input_press_drags();
     let p = &m.content_padding;
-    let mut f = row().min_w(m.min_size.width).min_h(m.min_size.height).pl(p.start).pr(p.end).pt(p.top).pb(p.bottom)
+    // The key is on the field's box, as a test tag on Jewel's TextField marks the whole field: the
+    // focus of the input inside is reported under it.
+    let mut f = row().key(key).min_w(m.min_size.width).min_h(m.min_size.height).pl(p.start).pr(p.end).pt(p.top).pb(p.bottom)
         .radius(m.corner_size).fill(bg).border(m.border_width, border).center_y()
         .child(input);
     // The focus outline is centred on the border.

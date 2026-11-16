@@ -1,0 +1,14 @@
+{
+  "name": "field_press",
+  "doc": "A press in a text field hides its tooltip (#285), as a press on any other content of Jewel's tooltip area does. While the button is down no wait starts, and the release alone starts none either. The next move inside the field starts the wait again. Jewel focuses the field when the press comes up.",
+  "steps": [
+    {"op": "move", "key": "ttf_field"},
+    {"op": "clock", "ms": 512, "snap": "field_shown"},
+    {"op": "down", "key": "ttf_field", "snap": "field_pressed"},
+    {"op": "clock", "ms": 512, "snap": "field_held"},
+    {"op": "up", "key": "ttf_field"},
+    {"op": "clock", "ms": 512, "snap": "field_released"},
+    {"op": "move", "at": [84, 30]},
+    {"op": "clock", "ms": 512, "snap": "field_shown_again"}
+  ]
+}

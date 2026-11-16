@@ -758,8 +758,9 @@ A longer tooltip is at most as wide as the window, and its text wraps there:
 
 ### What tooltips do not do yet
 
-- A press in a text field does not hide the tooltip of an area around it, because Rune's text input
-  takes that press itself (#285). A press on any other Ruwel control hides it.
+- A press of the right or the middle button in a text field is not checked against Jewel yet. A
+  press of the primary button in a text field hides the tooltip, as on any other Ruwel control
+  (#285).
 - The tooltip does not show when a control gets the keyboard focus. Jewel's tooltip area doesn't
   either: it shows on hover only.
 - In a light theme, Jewel gives the content of a tooltip with a dark background a dark theme
@@ -769,10 +770,12 @@ A longer tooltip is at most as wide as the window, and its text wraps there:
 
 The `tooltips` parity fixture has an outlined button in a light and a dark block, and a label and a
 slider with tooltips in the light block. The `icon_action_tooltips` fixture has the three kinds of
-icon action buttons, each with a tooltip, in both blocks. Both fixtures are timed: their clock
-moves only in the scenarios' clock steps, so the parity run sees the tooltip at the same moment on
-both sides. Their scenarios cover the wait, a press, leaving the control, the auto-hide, and a press
-on the label and on the slider.
+icon action buttons, each with a tooltip, in both blocks. The `tooltip_text_field` fixture has a
+text field with a tooltip. It is a fixture of its own because Ruwel's text field does not yet look
+like Jewel's (#6). The fixtures are timed: their clock moves only in the scenarios' clock steps, so
+the parity run sees the tooltip at the same moment on both sides. Their scenarios cover the wait, a
+press, leaving the control, the auto-hide, and a press on the label, on the slider and in the text
+field.
 
 The unit tests in `rune-intui/src/ruwel/tooltip.rs` cover the placement and the timers. The
 showcase's test `the_tooltips_page_shows_and_hides_its_tooltips` rests the pointer on an icon action

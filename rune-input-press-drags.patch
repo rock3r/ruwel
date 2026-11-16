@@ -1,0 +1,240 @@
+diff --git a/crates/rune/src/el.rs b/crates/rune/src/el.rs
+index ecd8bcaa524ba15139821527ded3ba6f16f6676a..d10da7816a811c9b66369e0a85f25328db43fddc 100644
+--- a/crates/rune/src/el.rs
++++ b/crates/rune/src/el.rs
+@@ -203,6 +203,10 @@ pub struct PointerEvent {
+     pub y: f32,
+     pub window_x: f32,
+     pub window_y: f32,
++    /// A press of a pointer button is held, wherever it began ([`Runtime::pressing`](crate::Runtime::pressing)).
++    /// A component that waits for the pointer to rest, as a tooltip does, starts no wait while it is:
++    /// the press's own handlers may never hear it end, when what it began on goes away.
++    pub pressing: bool,
+ }
+ 
+ impl PointerEvent {
+@@ -286,6 +290,8 @@ pub struct InputSpec {
+     pub(crate) pill_style: Option<PillStyleFn>,
+     pub(crate) access: Option<EditFn>,
+     pub(crate) submit: Option<PressFn>,
++    /// `El::input_press_drags`: a press on the field goes to its `on_drag` too, down and up.
++    pub(crate) press_drags: bool,
+     pub(crate) key: Option<InputKeyFn>,
+     pub(crate) change: Option<PressFn>,
+     pub(crate) paste: Option<InputPasteFn>,
+@@ -701,6 +707,7 @@ pub fn text_input(edit: &TextEdit, style: TextStyle) -> El {
+         pill_style: None,
+         access: None,
+         submit: None,
++        press_drags: false,
+         key: None,
+         change: None,
+         paste: None,
+diff --git a/crates/rune/src/el/text.rs b/crates/rune/src/el/text.rs
+index 4bd04970d7db72e1839922f725487402c0cd52d5..e3516f1e4066d2d6be656b15186f0eda1a0d0329 100644
+--- a/crates/rune/src/el/text.rs
++++ b/crates/rune/src/el/text.rs
+@@ -596,6 +596,16 @@ impl El {
+         }
+         self
+     }
++    /// Sends a press of the primary button on this text field to its [`El::on_drag`] too: a
++    /// [`Phase::Down`](crate::Phase::Down) when it goes down and a [`Phase::Up`](crate::Phase::Up)
++    /// when it comes up, besides placing the caret and selecting as the press always does. A field
++    /// takes its presses itself, so without this its `on_press` and `on_drag` never hear them; with
++    /// it, a component sees that a press began inside it (a tooltip around the field hides on it)
++    /// without taking the press. The drag hears no moves: those select text.
++    pub fn input_press_drags(mut self) -> Self {
++        if let Some(i) = self.cold.get_mut_if_some().and_then(|c| c.input.as_deref_mut()) { i.press_drags = true; }
++        self
++    }
+     /// Let dependent layout reflow when this input changes; the typed text remains immediate.
+     pub fn animate_edit_layout(mut self) -> Self {
+         if let Some(i) = self.cold.get_mut_if_some().and_then(|c| c.input.as_deref_mut()) { i.animate_layout = true; }
+diff --git a/crates/rune/src/runtime/input/drop.rs b/crates/rune/src/runtime/input/drop.rs
+index feebb8825f64ab76d535b4d479cb2cd1ef67a352..b072b269be73f997c766d4cf5672be77667f3596 100644
+--- a/crates/rune/src/runtime/input/drop.rs
++++ b/crates/rune/src/runtime/input/drop.rs
+@@ -219,7 +219,7 @@ impl<S: 'static> Runtime<S> {
+         let (x, y) = at?;
+         let i = self.live_index(path)?;
+         let [lx, ly] = self.to_local(i, x, y);
+-        Some(PointerEvent { x: lx, y: ly, window_x: x, window_y: y })
++        Some(PointerEvent { x: lx, y: ly, window_x: x, window_y: y, pressing: self.press.is_held() })
+     }
+ 
+     /// A hover at `at`: moves the drop hover to the target there, then tells a target that
+diff --git a/crates/rune/src/runtime/input/hit.rs b/crates/rune/src/runtime/input/hit.rs
+index fcace5a750061cfb067596e7764369b6769e08e1..0776ac3e7ef1005387da2ec70fc8c5760d556c1b 100644
+--- a/crates/rune/src/runtime/input/hit.rs
++++ b/crates/rune/src/runtime/input/hit.rs
+@@ -12,7 +12,7 @@ impl<S: 'static> Runtime<S> {
+     /// Window point (x, y) as node `i`'s handlers see it.
+     pub(super) fn pointer_event(&self, i: usize, x: f32, y: f32) -> PointerEvent {
+         let [lx, ly] = self.to_local(i, x, y);
+-        PointerEvent { x: lx, y: ly, window_x: x, window_y: y }
++        PointerEvent { x: lx, y: ly, window_x: x, window_y: y, pressing: self.press.is_held() }
+     }
+ 
+     /// Window point (x, y) in node `i`'s own layout points: from its top-left as drawn, divided
+diff --git a/crates/rune/src/runtime/input/pointer.rs b/crates/rune/src/runtime/input/pointer.rs
+index 8f057f13d93b27b1373437a6c0906eb909a496ba..518ad76e12eda28964067bafa049ddfaf969f694 100644
+--- a/crates/rune/src/runtime/input/pointer.rs
++++ b/crates/rune/src/runtime/input/pointer.rs
+@@ -334,7 +334,17 @@ impl<S: 'static> Runtime<S> {
+         let capture::Held { path, drag: d, button, at, down_at, moved, second: double, link, .. } = *held;
+         self.refresh_hover_within();
+         if moved { self.press_clicks.clear(); }
+-        if input_capture { return; }
++        if input_capture {
++            // `El::input_press_drags`: the field's drag hears the press it heard go down come up.
++            if let Some(i) = self.live_index(&path)
++                .filter(|&i| self.nodes[i].input.as_ref().is_some_and(|inp| inp.press_drags) && self.nodes[i].handlers.on_drag.is_some())
++            {
++                let [lx, ly] = self.to_local(i, x, y);
++                let (dx, dy) = (x - at.0, y - at.1);
++                self.queue.push(Action::Drag(path, Drag { phase: Phase::Up, x: lx, y: ly, dx, dy, window: [x, y], screen: self.screen_at(x, y), ..d }, button));
++            }
++            return;
++        }
+         let Some(i) = self.live_index(&path) else { return };
+         let n = &self.nodes[i];
+         let (has_drag, has_press, has_double) = (n.handlers.on_drag.is_some() && !self.drags_out(n), n.handlers.on_press.is_some(), n.handlers.on_double_press.is_some());
+diff --git a/crates/rune/src/runtime/input/secondary.rs b/crates/rune/src/runtime/input/secondary.rs
+index d887aba4623e2b606b5ced2c466ce69d84fa4bf5..c9017becab9b2ed3ca405bbc9e1029c6af4d74fc 100644
+--- a/crates/rune/src/runtime/input/secondary.rs
++++ b/crates/rune/src/runtime/input/secondary.rs
+@@ -57,7 +57,7 @@ impl<S: 'static> Runtime<S> {
+             && self.secondary_target(x, y) == Some(path.as_str())
+         {
+             let i = self.nodes.iter().position(|n| n.path == path);
+-            let point = i.map_or(PointerEvent { x, y, window_x: x, window_y: y }, |i| self.pointer_event(i, x, y));
++            let point = i.map_or(PointerEvent { x, y, window_x: x, window_y: y, pressing: self.press.is_held() }, |i| self.pointer_event(i, x, y));
+             let link = i.and_then(|i| self.secondary_link_at(i, x, y));
+             // Like a primary link press, it must end on the link it began on; one that moved
+             // onto, off or between links opens nothing.
+diff --git a/crates/rune/src/runtime/input_click_tests.rs b/crates/rune/src/runtime/input_click_tests.rs
+index 0f599da44e0e01dc31d35700c60426c1198bbe4c..acd2cae92aa8a7c7cf2792c7f8ffb009af5d44dd 100644
+--- a/crates/rune/src/runtime/input_click_tests.rs
++++ b/crates/rune/src/runtime/input_click_tests.rs
+@@ -11,6 +11,8 @@ struct Form {
+     show_single: bool,
+     presses: usize,
+     drags: Vec<Phase>,
++    other_drags: Vec<Phase>,
++    pressing: Vec<bool>,
+ }
+ 
+ fn style() -> TextStyle {
+@@ -19,7 +21,7 @@ fn style() -> TextStyle {
+ 
+ fn view(s: &Form, _: &mut Cx<Form>) -> El {
+     let st = style();
+-    let mut root = col().w_full().h_full().padding(8.0).gap(8.0);
++    let mut root = col().w_full().h_full().padding(8.0).gap(8.0).on_pointer_move_local(|s: &mut Form, p, _| s.pressing.push(p.pressing));
+     if s.show_single {
+         root = root.child(
+             text_input(&s.single, st)
+@@ -49,7 +51,10 @@ fn view(s: &Form, _: &mut Cx<Form>) -> El {
+             .single_line()
+             .key("other")
+             .size(280.0, 24.0)
+-            .on_edit(|s: &mut Form| &mut s.other),
++            .on_edit(|s: &mut Form| &mut s.other)
++            .on_press(|s: &mut Form| s.presses += 1)
++            .on_drag(|s: &mut Form, d, _| s.other_drags.push(d.phase))
++            .input_press_drags(),
+     )
+     .child(
+         text_input(&s.secret, st)
+@@ -90,6 +95,8 @@ fn runtime() -> Runtime<Form> {
+         show_single: true,
+         presses: 0,
+         drags: Vec::new(),
++        other_drags: Vec::new(),
++        pressing: Vec::new(),
+     };
+     let mut rt = Runtime::new(state, view, (320.0, 300.0), Env::new(true, 1.0));
+     rt.frame(0.0);
+@@ -396,6 +403,60 @@ fn input_press_and_drag_selection_do_not_fire_on_press_or_on_drag() {
+     assert!(rt.state.drags.is_empty());
+ }
+ 
++#[test]
++fn input_press_drags_sends_a_press_down_and_up_to_on_drag_and_editing_goes_on() {
++    let mut rt = runtime();
++    let p_other = point_at_byte(&rt, "other", 1);
++    let p_words = point_at_byte(&rt, "other", 8);
++
++    // A click focuses the field and places the caret, and its drag hears the press go down and up.
++    rt.pointer_down(p_other.0, p_other.1);
++    rt.frame(1.0 / 60.0);
++    assert_eq!(rt.state.other_drags, vec![Phase::Down]);
++    assert_eq!(rt.focused_key().as_deref(), Some("other"));
++    rt.pointer_up(p_other.0, p_other.1);
++    rt.frame(1.0 / 60.0);
++    assert_eq!(rt.state.other_drags, vec![Phase::Down, Phase::Up]);
++
++    // A drag that selects is one press too, and it still selects; the drag hears no moves, and
++    // on_press never fires.
++    rt.frame(1.0);
++    rt.pointer_down(p_other.0, p_other.1);
++    rt.frame(1.0 / 60.0);
++    rt.pointer_move(p_words.0, p_words.1);
++    rt.frame(1.0 / 60.0);
++    rt.pointer_up(p_words.0, p_words.1);
++    rt.frame(1.0 / 60.0);
++    assert!(rt.state.other.anchor < rt.state.other.focus);
++    assert_eq!(rt.state.other_drags, vec![Phase::Down, Phase::Up, Phase::Down, Phase::Up]);
++    assert_eq!(rt.state.presses, 0);
++}
++
++#[test]
++fn a_pointer_move_says_whether_a_press_is_held_also_after_its_field_went_away() {
++    let mut rt = runtime();
++    let p_make = point_at_byte(&rt, "single", 1);
++    let p_other = point_at_byte(&rt, "other", 1);
++
++    rt.pointer_move(p_make.0, p_make.1);
++    rt.frame(1.0 / 60.0);
++    rt.pointer_down(p_make.0, p_make.1);
++    rt.frame(1.0 / 60.0);
++    rt.state.pressing.clear();
++    rt.pointer_move(p_make.0 + 2.0, p_make.1);
++    rt.frame(1.0 / 60.0);
++    assert_eq!(rt.state.pressing, vec![true], "a move while the button is down");
++    // The field the press began on goes away while the button is down.
++    rt.update(|s, _| s.show_single = false);
++    rt.frame(1.0 / 60.0);
++    rt.pointer_up(p_make.0 + 2.0, p_make.1);
++    rt.frame(1.0 / 60.0);
++    rt.state.pressing.clear();
++    rt.pointer_move(p_other.0, p_other.1);
++    rt.frame(1.0 / 60.0);
++    assert_eq!(rt.state.pressing, vec![false], "no press is held after the release");
++}
++
+ #[test]
+ fn focus_loss_and_input_removal_clear_active_drag_and_drop_queued_drag_steps() {
+     let mut rt = runtime();
+diff --git a/crates/rune/src/runtime/selection/click.rs b/crates/rune/src/runtime/selection/click.rs
+index ce44d6ea12889ab97005c0f306c2e9d945a6a6b0..1b59071f73c7a6f45a54f92a5ab3badc7d3d21e4 100644
+--- a/crates/rune/src/runtime/selection/click.rs
++++ b/crates/rune/src/runtime/selection/click.rs
+@@ -165,6 +165,7 @@ impl<S: 'static> Runtime<S> {
+         self.input_click.capture = Capture::Held { dragging: Some(path.clone()) };
+         self.input_click.steps.push_back((path.clone(), Step::Down { clicks, shift }));
+         self.queue.push(Action::Focus(path.clone(), ix, iy));
++        let press_drags = jn.input.as_ref().is_some_and(|i| i.press_drags) && jn.handlers.on_drag.is_some();
+         let d = Drag {
+             phase: Phase::Down,
+             x: lx,
+@@ -181,6 +182,8 @@ impl<S: 'static> Runtime<S> {
+             window: [x, y],
+             screen: self.screen_at(x, y),
+         };
++        // `El::input_press_drags`: the field's drag hears the press go down.
++        if press_drags { self.queue.push(Action::Drag(path.clone(), d.clone(), crate::PointerButton::Primary)); }
+         self.press.hold(capture::Held::new(path, d, crate::PointerButton::Primary, (x, y), down_at, second, None));
+     }
+ 

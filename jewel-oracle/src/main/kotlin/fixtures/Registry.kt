@@ -40,6 +40,7 @@ val FIXTURES: List<Fixture> = listOf(
     DropdownLinksFixture,
     TooltipsFixture,
     IconActionTooltipsFixture,
+    TooltipTextFieldFixture,
     SpeedSearchListsFixture,
     SpeedSearchTreesFixture,
 )
