@@ -157,8 +157,11 @@ matched Ruwel's: a caret at 7 for the click, 1 to 10 for the drag inside, and 1 
 out. So the difference is the empty field's alone.
 
 `input_focus_empty_on_release_focuses_an_empty_field_when_a_press_comes_up_inside_it` in Rune's input
-tests checks a click and a drag out on an empty field, and a press and a drag on a field with text. All 76 input tests pass, and so
-do the 1798 tests of Rune's library.
+tests checks a click and a drag out on an empty field, and a press and a drag on a field with text.
+It also checks that a move with no button down after the click that focused the field selects
+nothing: the release queues the field's press step with its focus, which takes it in the same frame,
+and the press holds no capture any more for a move to extend. All 76 input tests pass, and so do the
+1798 tests of Rune's library.
 `the_empty_field_takes_the_focus_when_the_press_comes_up_inside_it_as_jewels_does` in
 `rune-intui/src/fixtures/tooltip_text_field.rs` plays the four scenarios and fails without the flag.
 

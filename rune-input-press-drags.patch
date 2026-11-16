@@ -128,7 +128,7 @@ index d887aba4623e2b606b5ced2c466ce69d84fa4bf5..c9017becab9b2ed3ca405bbc9e1029c6
              // Like a primary link press, it must end on the link it began on; one that moved
              // onto, off or between links opens nothing.
 diff --git a/crates/rune/src/runtime/input_click_tests.rs b/crates/rune/src/runtime/input_click_tests.rs
-index 0f599da44e0e01dc31d35700c60426c1198bbe4c..7225aacdb39c1a54756db14179ff4efc5d29e530 100644
+index 0f599da44e0e01dc31d35700c60426c1198bbe4c..0a09c7df365389f8aa01e1c63a11b3ec9ff30d6e 100644
 --- a/crates/rune/src/runtime/input_click_tests.rs
 +++ b/crates/rune/src/runtime/input_click_tests.rs
 @@ -11,6 +11,8 @@ struct Form {
@@ -231,7 +231,7 @@ index 0f599da44e0e01dc31d35700c60426c1198bbe4c..7225aacdb39c1a54756db14179ff4efc
  #[test]
  fn focus_loss_and_input_removal_clear_active_drag_and_drop_queued_drag_steps() {
      let mut rt = runtime();
-@@ -525,3 +586,60 @@ fn a_field_that_stops_following_its_press_keeps_the_press_until_release() {
+@@ -525,3 +586,73 @@ fn a_field_that_stops_following_its_press_keeps_the_press_until_release() {
      assert!(c.end_press());
      assert!(!c.captured() && !c.end_press(), "the release ends it once");
  }
@@ -266,6 +266,19 @@ index 0f599da44e0e01dc31d35700c60426c1198bbe4c..7225aacdb39c1a54756db14179ff4efc
 +    rt.pointer_up(ex, ey);
 +    rt.frame(1.0 / 60.0);
 +    assert_eq!(rt.focused_key().as_deref(), Some("empty"));
++
++    // A move with no button down afterwards selects nothing, also once the field has text.
++    rt.update(|s, _| { s.empty.insert("typed here"); });
++    rt.frame(1.0 / 60.0);
++    let caret = (rt.state.empty.anchor, rt.state.empty.focus);
++    rt.pointer_move(ex - 60.0, ey);
++    rt.frame(1.0 / 60.0);
++    rt.pointer_move(ex + 60.0, ey);
++    rt.frame(1.0 / 60.0);
++    assert_eq!((rt.state.empty.anchor, rt.state.empty.focus), caret, "a move after the release selects nothing");
++    assert_eq!(rt.state.empty.anchor, rt.state.empty.focus);
++    rt.update(|s, _| { s.empty = TextEdit::new(""); });
++    rt.frame(1.0 / 60.0);
 +
 +    // A press that leaves the empty field before it comes up doesn't focus it.
 +    rt.update(|_, tx| { tx.blur(); });
