@@ -1,5 +1,5 @@
 diff --git a/crates/rune/src/el.rs b/crates/rune/src/el.rs
-index ecd8bcaa524ba15139821527ded3ba6f16f6676a..d10da7816a811c9b66369e0a85f25328db43fddc 100644
+index ecd8bcaa524ba15139821527ded3ba6f16f6676a..c753c88957f7955102c6e288f335846061c8ba5c 100644
 --- a/crates/rune/src/el.rs
 +++ b/crates/rune/src/el.rs
 @@ -203,6 +203,10 @@ pub struct PointerEvent {
@@ -13,28 +13,32 @@ index ecd8bcaa524ba15139821527ded3ba6f16f6676a..d10da7816a811c9b66369e0a85f25328
  }
  
  impl PointerEvent {
-@@ -286,6 +290,8 @@ pub struct InputSpec {
+@@ -286,6 +290,11 @@ pub struct InputSpec {
      pub(crate) pill_style: Option<PillStyleFn>,
      pub(crate) access: Option<EditFn>,
      pub(crate) submit: Option<PressFn>,
 +    /// `El::input_press_drags`: a press on the field goes to its `on_drag` too, down and up.
 +    pub(crate) press_drags: bool,
++    /// `El::input_focus_empty_on_release`: a press on the field while it is empty and unfocused
++    /// focuses it when the press comes up inside it, not when it goes down.
++    pub(crate) empty_focus_on_release: bool,
      pub(crate) key: Option<InputKeyFn>,
      pub(crate) change: Option<PressFn>,
      pub(crate) paste: Option<InputPasteFn>,
-@@ -701,6 +707,7 @@ pub fn text_input(edit: &TextEdit, style: TextStyle) -> El {
+@@ -701,6 +710,8 @@ pub fn text_input(edit: &TextEdit, style: TextStyle) -> El {
          pill_style: None,
          access: None,
          submit: None,
 +        press_drags: false,
++        empty_focus_on_release: false,
          key: None,
          change: None,
          paste: None,
 diff --git a/crates/rune/src/el/text.rs b/crates/rune/src/el/text.rs
-index 4bd04970d7db72e1839922f725487402c0cd52d5..e3516f1e4066d2d6be656b15186f0eda1a0d0329 100644
+index 4bd04970d7db72e1839922f725487402c0cd52d5..47f0420f54dc580904f6105791fc0ec76d999a44 100644
 --- a/crates/rune/src/el/text.rs
 +++ b/crates/rune/src/el/text.rs
-@@ -596,6 +596,16 @@ impl El {
+@@ -596,6 +596,25 @@ impl El {
          }
          self
      }
@@ -46,6 +50,15 @@ index 4bd04970d7db72e1839922f725487402c0cd52d5..e3516f1e4066d2d6be656b15186f0eda
 +    /// without taking the press. The drag hears no moves: those select text.
 +    pub fn input_press_drags(mut self) -> Self {
 +        if let Some(i) = self.cold.get_mut_if_some().and_then(|c| c.input.as_deref_mut()) { i.press_drags = true; }
++        self
++    }
++    /// Focuses this text field, while it is empty and unfocused, when a press of the primary button
++    /// on it comes up inside it, instead of when it goes down; a press that leaves the field before
++    /// it comes up doesn't focus it. A field with text focuses on the press as always, so a drag can
++    /// select. This is how Compose's text field takes a mouse press: an empty field has no text for
++    /// its selection gesture, so only its tap focuses it.
++    pub fn input_focus_empty_on_release(mut self) -> Self {
++        if let Some(i) = self.cold.get_mut_if_some().and_then(|c| c.input.as_deref_mut()) { i.empty_focus_on_release = true; }
 +        self
 +    }
      /// Let dependent layout reflow when this input changes; the typed text remains immediate.
@@ -78,15 +91,16 @@ index fcace5a750061cfb067596e7764369b6769e08e1..0776ac3e7ef1005387da2ec70fc8c576
  
      /// Window point (x, y) in node `i`'s own layout points: from its top-left as drawn, divided
 diff --git a/crates/rune/src/runtime/input/pointer.rs b/crates/rune/src/runtime/input/pointer.rs
-index 8f057f13d93b27b1373437a6c0906eb909a496ba..518ad76e12eda28964067bafa049ddfaf969f694 100644
+index 8f057f13d93b27b1373437a6c0906eb909a496ba..2b002c6ff4566d78624a9c55c3c76b4f8ba476d6 100644
 --- a/crates/rune/src/runtime/input/pointer.rs
 +++ b/crates/rune/src/runtime/input/pointer.rs
-@@ -334,7 +334,17 @@ impl<S: 'static> Runtime<S> {
+@@ -334,7 +334,18 @@ impl<S: 'static> Runtime<S> {
          let capture::Held { path, drag: d, button, at, down_at, moved, second: double, link, .. } = *held;
          self.refresh_hover_within();
          if moved { self.press_clicks.clear(); }
 -        if input_capture { return; }
 +        if input_capture {
++            self.input_up(&path, x, y);
 +            // `El::input_press_drags`: the field's drag hears the press it heard go down come up.
 +            if let Some(i) = self.live_index(&path)
 +                .filter(|&i| self.nodes[i].input.as_ref().is_some_and(|inp| inp.press_drags) && self.nodes[i].handlers.on_drag.is_some())
@@ -114,7 +128,7 @@ index d887aba4623e2b606b5ced2c466ce69d84fa4bf5..c9017becab9b2ed3ca405bbc9e1029c6
              // Like a primary link press, it must end on the link it began on; one that moved
              // onto, off or between links opens nothing.
 diff --git a/crates/rune/src/runtime/input_click_tests.rs b/crates/rune/src/runtime/input_click_tests.rs
-index 0f599da44e0e01dc31d35700c60426c1198bbe4c..acd2cae92aa8a7c7cf2792c7f8ffb009af5d44dd 100644
+index 0f599da44e0e01dc31d35700c60426c1198bbe4c..7225aacdb39c1a54756db14179ff4efc5d29e530 100644
 --- a/crates/rune/src/runtime/input_click_tests.rs
 +++ b/crates/rune/src/runtime/input_click_tests.rs
 @@ -11,6 +11,8 @@ struct Form {
@@ -217,19 +231,115 @@ index 0f599da44e0e01dc31d35700c60426c1198bbe4c..acd2cae92aa8a7c7cf2792c7f8ffb009
  #[test]
  fn focus_loss_and_input_removal_clear_active_drag_and_drop_queued_drag_steps() {
      let mut rt = runtime();
+@@ -525,3 +586,60 @@ fn a_field_that_stops_following_its_press_keeps_the_press_until_release() {
+     assert!(c.end_press());
+     assert!(!c.captured() && !c.end_press(), "the release ends it once");
+ }
++
++struct Pair {
++    empty: TextEdit,
++    full: TextEdit,
++}
++
++fn pair_view(s: &Pair, _: &mut Cx<Pair>) -> El {
++    col().w_full().h_full().padding(8.0).gap(8.0)
++        .child(text_input(&s.empty, style()).single_line().key("empty").size(200.0, 24.0).on_edit(|s: &mut Pair| &mut s.empty).input_focus_empty_on_release())
++        .child(text_input(&s.full, style()).single_line().key("full").size(200.0, 24.0).on_edit(|s: &mut Pair| &mut s.full).input_focus_empty_on_release())
++}
++
++fn pair_centre(rt: &Runtime<Pair>, key: &str) -> (f32, f32) {
++    let r = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap().rect;
++    (r[0] + r[2] * 0.5, r[1] + r[3] * 0.5)
++}
++
++#[test]
++fn input_focus_empty_on_release_focuses_an_empty_field_when_a_press_comes_up_inside_it() {
++    let mut rt = Runtime::new(Pair { empty: TextEdit::new(""), full: TextEdit::new("some words here") }, pair_view, (320.0, 120.0), Env::new(true, 1.0));
++    rt.frame(0.0);
++    let (ex, ey) = pair_centre(&rt, "empty");
++
++    // Down on the empty field: not focused yet. Up inside it: focused.
++    rt.pointer_move(ex, ey);
++    rt.pointer_down(ex, ey);
++    rt.frame(1.0 / 60.0);
++    assert_eq!(rt.focused_key(), None, "an empty field waits for the release");
++    rt.pointer_up(ex, ey);
++    rt.frame(1.0 / 60.0);
++    assert_eq!(rt.focused_key().as_deref(), Some("empty"));
++
++    // A press that leaves the empty field before it comes up doesn't focus it.
++    rt.update(|_, tx| { tx.blur(); });
++    rt.frame(1.0);
++    assert_eq!(rt.focused_key(), None);
++    rt.pointer_down(ex, ey);
++    rt.frame(1.0 / 60.0);
++    rt.pointer_move(ex, ey + 80.0);
++    rt.frame(1.0 / 60.0);
++    rt.pointer_up(ex, ey + 80.0);
++    rt.frame(1.0 / 60.0);
++    assert_eq!(rt.focused_key(), None, "the press left the field");
++
++    // A field with text focuses on the press as always, and a drag still selects.
++    let (fx, fy) = pair_centre(&rt, "full");
++    rt.frame(1.0);
++    rt.pointer_move(fx - 60.0, fy);
++    rt.pointer_down(fx - 60.0, fy);
++    rt.frame(1.0 / 60.0);
++    assert_eq!(rt.focused_key().as_deref(), Some("full"), "a field with text focuses on the press");
++    rt.pointer_move(fx + 40.0, fy);
++    rt.frame(1.0 / 60.0);
++    rt.pointer_up(fx + 40.0, fy);
++    rt.frame(1.0 / 60.0);
++    assert!(rt.state.full.anchor != rt.state.full.focus, "the drag selected");
++}
 diff --git a/crates/rune/src/runtime/selection/click.rs b/crates/rune/src/runtime/selection/click.rs
-index ce44d6ea12889ab97005c0f306c2e9d945a6a6b0..1b59071f73c7a6f45a54f92a5ab3badc7d3d21e4 100644
+index ce44d6ea12889ab97005c0f306c2e9d945a6a6b0..feab77a761b284268a50c601104222ca70e044b8 100644
 --- a/crates/rune/src/runtime/selection/click.rs
 +++ b/crates/rune/src/runtime/selection/click.rs
-@@ -165,6 +165,7 @@ impl<S: 'static> Runtime<S> {
-         self.input_click.capture = Capture::Held { dragging: Some(path.clone()) };
-         self.input_click.steps.push_back((path.clone(), Step::Down { clicks, shift }));
-         self.queue.push(Action::Focus(path.clone(), ix, iy));
+@@ -44,6 +44,9 @@ pub(super) struct InputClick {
+     capture: Capture,
+     /// Queued press/drag steps paired with `Action::Focus` entries in `Runtime::queue`.
+     steps: VecDeque<(String, Step)>,
++    /// The empty field a held press focuses when it comes up inside it
++    /// (`El::input_focus_empty_on_release`).
++    focus_on_release: Option<String>,
+ }
+ 
+ impl InputClick {
+@@ -60,6 +63,7 @@ impl InputClick {
+     pub(super) fn clear(&mut self) {
+         self.presses.clear();
+         self.capture = Capture::Free;
++        self.focus_on_release = None;
+         self.cancel_drag_steps();
+     }
+ 
+@@ -162,9 +166,21 @@ impl<S: 'static> Runtime<S> {
+         } else {
+             self.input_click.presses.press(&path, now, (x, y), self.double_click_interval).min(3) as u8
+         };
+-        self.input_click.capture = Capture::Held { dragging: Some(path.clone()) };
+-        self.input_click.steps.push_back((path.clone(), Step::Down { clicks, shift }));
+-        self.queue.push(Action::Focus(path.clone(), ix, iy));
++        // `El::input_focus_empty_on_release`: an empty, unfocused field waits for the release.
++        let defer = jn.input.as_ref().is_some_and(|i| i.empty_focus_on_release)
++            && self.focus.path() != Some(path.as_str())
++            && jn.input.as_ref().and_then(|i| i.access.clone()).is_some_and(|access| access(states!(self)).text.is_empty());
++        let jn = &self.nodes[ji];
++        if defer {
++            self.input_click.capture = Capture::Held { dragging: None };
++            self.input_click.focus_on_release = Some(path.clone());
++        } else {
++            self.input_click.capture = Capture::Held { dragging: Some(path.clone()) };
++            self.input_click.focus_on_release = None;
++            self.input_click.steps.push_back((path.clone(), Step::Down { clicks, shift }));
++            self.queue.push(Action::Focus(path.clone(), ix, iy));
++        }
 +        let press_drags = jn.input.as_ref().is_some_and(|i| i.press_drags) && jn.handlers.on_drag.is_some();
          let d = Drag {
              phase: Phase::Down,
              x: lx,
-@@ -181,6 +182,8 @@ impl<S: 'static> Runtime<S> {
+@@ -181,9 +197,31 @@ impl<S: 'static> Runtime<S> {
              window: [x, y],
              screen: self.screen_at(x, y),
          };
@@ -238,3 +348,26 @@ index ce44d6ea12889ab97005c0f306c2e9d945a6a6b0..1b59071f73c7a6f45a54f92a5ab3badc
          self.press.hold(capture::Held::new(path, d, crate::PointerButton::Primary, (x, y), down_at, second, None));
      }
  
++    /// A held press on a text field came up at (x, y): an empty field waiting for it
++    /// (`El::input_focus_empty_on_release`) takes the focus and the caret there when (x, y) is
++    /// inside it.
++    pub(super) fn input_up(&mut self, path: &str, x: f32, y: f32) {
++        let Some(waiting) = self.input_click.focus_on_release.take() else { return };
++        if waiting != path {
++            return;
++        }
++        let Some(ji) = self.live_index(path).filter(|&i| self.nodes[i].input.is_some()) else { return };
++        let [lx, ly] = self.to_local(ji, x, y);
++        let jn = &self.nodes[ji];
++        let r = jn.target;
++        if lx < 0.0 || ly < 0.0 || lx > r[2] - r[0] || ly > r[3] - r[1] {
++            return;
++        }
++        let (ix, iy) = (lx - jn.inset[0], ly - jn.inset[1]);
++        self.input_click.steps.push_back((waiting.clone(), Step::Down { clicks: 1, shift: false }));
++        self.queue.push(Action::Focus(waiting, ix, iy));
++    }
++
+     pub(super) fn input_drag(&mut self, x: f32, y: f32, drag_move: bool) {
+         if !drag_move {
+             return;

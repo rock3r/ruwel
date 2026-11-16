@@ -11,7 +11,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-on_focus_change.patch` | `El::on_focus_change` |
 | `rune-pixel-centring.patch` | Centring rounded to device pixels (#139) |
 | `rune-scroll-a11y.patch` | Children scrolled out of view stay in the accessibility tree (#255) |
-| `rune-input-press-drags.patch` | `El::input_press_drags`: a text field's press goes to its `on_drag` as well; `PointerEvent::pressing` (#285) |
+| `rune-input-press-drags.patch` | `El::input_press_drags`: a text field's press goes to its `on_drag` as well; `PointerEvent::pressing` (#285); `El::input_focus_empty_on_release`: an empty field focuses on the release (#292) |
 | `rune-element-info.patch` | Laid-out text size, truncation and clip axes on `ElementInfo` (#289) |
 
 Each patch owns its files: no two patches change the same file. That keeps each patch separable
@@ -101,10 +101,10 @@ button is held, from Rune's own press state. `hit.rs`, `secondary.rs` and `drop.
 starts no wait while it is true, so the next tooltip shows after the release even when the field is
 gone.
 
-The patch adds two tests to Rune's input tests:
+The patch adds two tests to Rune's input tests for these:
 `input_press_drags_sends_a_press_down_and_up_to_on_drag_and_editing_goes_on`, and
-`a_pointer_move_says_whether_a_press_is_held_also_after_its_field_went_away`. All 75 input tests
-pass, and so do the 1796 tests of Rune's library.
+`a_pointer_move_says_whether_a_press_is_held_also_after_its_field_went_away`. The same patch also
+carries `El::input_focus_empty_on_release`, which has a section of its own below.
 
 The `field_press` scenario of the `tooltip_text_field` fixture measures it. A 120-point text field in a tooltip
 area is hovered for 512 ms, pressed, held for 512 ms, released, left for 512 ms, moved over, and
@@ -121,6 +121,46 @@ left for 512 ms. The tooltip shows after these eight steps:
 `a_field_removed_while_its_press_is_held_does_not_stop_the_next_tooltip` in
 `rune-intui/src/ruwel/tooltip.rs` removes the field while the button is down, and checks that
 another tooltip shows after the release.
+
+## rune-input-press-drags.patch: an empty field focuses on the release
+
+`El::input_focus_empty_on_release` (#292) is a separate change to the same Rune files as
+`El::input_press_drags`, so it lives in the same patch: no two patches change the same file. Upstream
+it is a request of its own.
+
+Rune focuses a text field when a press goes down on it, because the same step places the caret and
+starts the selection (`input_down` in `crates/rune/src/runtime/selection/click.rs`). Jewel's
+`TextField` does that only when the field has text. In an empty field, Compose's mouse selection has
+nothing to start on, so the field's tap focuses it, and a tap ends on the release.
+
+A press on an empty, unfocused field built with the flag holds the pointer without focusing it.
+`input_up` in `click.rs`, called from `release` in `crates/rune/src/runtime/input/pointer.rs`,
+focuses the field and places the caret when the press comes up inside the field's box. A press that
+leaves the field before it comes up does not focus it. A field with text focuses on the press as
+before, so a drag still selects. The flag is stored in `InputSpec` (`crates/rune/src/el.rs`), and
+the method is in `crates/rune/src/el/text.rs`.
+
+Four scenarios of the `tooltip_text_field` fixture, whose field is empty, measure when it takes the
+focus. The field is focused after these steps in Jewel, and in Ruwel with the flag. Without the
+flag, Ruwel focused the field from the Down step on in the first three:
+
+| Scenario | Press | Then | Release | Focused from |
+| --- | --- | --- | --- | --- |
+| `field_press` | in the field | holds 512 ms | in the field | the Up step |
+| `field_drag_inside` | in the field | moves inside it | in the field | the Up step |
+| `field_drag_out` | in the field | moves out of it | outside | never |
+| `field_drag_in` | outside | moves into it | in the field | never |
+
+With the text "Ada Lovelace" in the field on both sides, a measurement since taken out again, Jewel
+focused the field on the Down step in the first three scenarios, and its selection after every step
+matched Ruwel's: a caret at 7 for the click, 1 to 10 for the drag inside, and 1 to 12 for the drag
+out. So the difference is the empty field's alone.
+
+`input_focus_empty_on_release_focuses_an_empty_field_when_a_press_comes_up_inside_it` in Rune's input
+tests checks a click and a drag out on an empty field, and a press and a drag on a field with text. All 76 input tests pass, and so
+do the 1798 tests of Rune's library.
+`the_empty_field_takes_the_focus_when_the_press_comes_up_inside_it_as_jewels_does` in
+`rune-intui/src/fixtures/tooltip_text_field.rs` plays the four scenarios and fails without the flag.
 
 ## rune-element-info.patch
 

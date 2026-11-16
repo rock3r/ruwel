@@ -21,7 +21,11 @@ pub fn text_field<S: HasIx>(t: &Theme, key: &'static str, edit: &TextEdit, place
         // The field's press, down and up, goes to its drag too (`input_press_drags`, from
         // rune-input-press-drags.patch), which notes it as a control's press is (`note_press`): a press
         // in the field hides a tooltip around it (#285).
-        .on_drag(|s: &mut S, d, _| super::interaction::note_press(s, d.phase)).input_press_drags();
+        .on_drag(|s: &mut S, d, _| super::interaction::note_press(s, d.phase)).input_press_drags()
+        // An empty field focuses when the press comes up inside it, as Jewel's does: Compose's
+        // mouse selection has no text to start on, so only its tap focuses the field. A field with
+        // text focuses on the press, as Rune's does (#292).
+        .input_focus_empty_on_release();
     let p = &m.content_padding;
     // The key is on the field's box, as a test tag on Jewel's TextField marks the whole field: the
     // focus of the input inside is reported under it.

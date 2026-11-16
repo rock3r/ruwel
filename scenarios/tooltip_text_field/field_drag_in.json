@@ -1,0 +1,14 @@
+{
+  "name": "field_drag_in",
+  "doc": "A press outside the empty text field that comes up inside it (#292). Jewel does not focus the field.",
+  "steps": [
+    {"op": "move", "at": [200, 90]},
+    {"op": "clock", "ms": 112},
+    {"op": "down", "at": [200, 90]},
+    {"op": "clock", "ms": 112},
+    {"op": "move", "at": [60, 30]},
+    {"op": "clock", "ms": 112},
+    {"op": "up", "at": [60, 30]},
+    {"op": "clock", "ms": 112}
+  ]
+}

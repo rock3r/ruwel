@@ -1,0 +1,14 @@
+{
+  "name": "field_drag_out",
+  "doc": "A press in the empty text field that leaves it before the release (#292). Jewel never focuses the field: only a tap ending inside it does.",
+  "steps": [
+    {"op": "move", "at": [30, 30]},
+    {"op": "clock", "ms": 112},
+    {"op": "down", "at": [30, 30]},
+    {"op": "clock", "ms": 112},
+    {"op": "move", "at": [200, 90]},
+    {"op": "clock", "ms": 112},
+    {"op": "up", "at": [200, 90]},
+    {"op": "clock", "ms": 112}
+  ]
+}

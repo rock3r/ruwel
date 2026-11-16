@@ -1,0 +1,14 @@
+{
+  "name": "field_drag_inside",
+  "doc": "A press in the empty text field that moves inside it before the release (#292). Jewel focuses the field when the press comes up, not when it goes down.",
+  "steps": [
+    {"op": "move", "at": [30, 30]},
+    {"op": "clock", "ms": 112},
+    {"op": "down", "at": [30, 30]},
+    {"op": "clock", "ms": 112},
+    {"op": "move", "at": [90, 30]},
+    {"op": "clock", "ms": 112},
+    {"op": "up", "at": [90, 30]},
+    {"op": "clock", "ms": 112}
+  ]
+}

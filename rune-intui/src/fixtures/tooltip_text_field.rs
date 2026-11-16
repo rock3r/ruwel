@@ -90,4 +90,24 @@ mod tests {
     fn a_press_in_the_text_field_hides_its_tooltip_as_jewels_does() {
         assert_eq!(shown("field_press"), vec![false, true, false, false, false, false, false, true]);
     }
+
+    /// Whether the field is focused after each step of the scenario `name`.
+    fn focused(name: &str) -> Vec<bool> {
+        let path = format!("{}/../scenarios/tooltip_text_field/{name}.json", env!("CARGO_MANIFEST_DIR"));
+        let sc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let (obs, _) = play::<State>(&sc);
+        obs.iter().map(|o| o["focused"] == "ttf_field").collect()
+    }
+
+    /// When the empty field takes the focus, measured with the headless oracle (#292): on the
+    /// release inside it, and never for a press that leaves it or starts outside it. This fails
+    /// without `input_focus_empty_on_release`: Rune focuses the field when the press goes down.
+    #[test]
+    fn the_empty_field_takes_the_focus_when_the_press_comes_up_inside_it_as_jewels_does() {
+        let none = vec![false; 8];
+        assert_eq!(focused("field_press"), vec![false, false, false, false, true, true, true, true]);
+        assert_eq!(focused("field_drag_inside"), vec![false, false, false, false, false, false, true, true]);
+        assert_eq!(focused("field_drag_out"), none);
+        assert_eq!(focused("field_drag_in"), none);
+    }
 }
