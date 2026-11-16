@@ -32,7 +32,9 @@ class Expected(val hovered: Set<String>, val pressed: Set<String>?, val focusKno
  * - Hovered: the enabled tracked controls under the pointer. A step at a control's key puts the
  *   pointer on its centre, so that control must be hovered. A step at a point outside every
  *   control leaves none hovered.
- * - Pressed: after `down`, the enabled tracked controls under the pointer. After `up` and `click`,
+ * - Pressed: after a primary `down`, the enabled tracked controls under the pointer; after a
+ *   `down` of another [button], none, as Compose's controls take only the primary button (#299,
+ *   measured on the buttons fixture's `secondary_press`). After `up` and `click`,
  *   none. After any other step with nothing held, none. While the pointer button or a key from
  *   `key_down` is held ([held] is true), it is not checked: whether Jewel shows a press then (for
  *   example a checkbox while Space is down) is behaviour, not intent.
@@ -55,12 +57,13 @@ fun expectedState(
     focus: String?,
     covers: List<Control> = emptyList(),
     windowFocus: String? = null,
+    button: oracle.ClickButton = oracle.ClickButton.Primary,
 ): Expected {
     val onPopup = pointer != null && covers.any { it.takesPointer || it.contains(pointer) }
     val under = if (pointer == null) emptySet() else
         tracked.filter { k -> controls[k]?.let { !it.disabled && it.contains(pointer) && (it.popup || !onPopup) } == true }.toSet()
     val pressed = when (op) {
-        "down" -> under
+        "down" -> if (button == oracle.ClickButton.Primary) under else emptySet()
         "up", "click", "double_click" -> emptySet()
         else -> if (held) null else emptySet()
     }

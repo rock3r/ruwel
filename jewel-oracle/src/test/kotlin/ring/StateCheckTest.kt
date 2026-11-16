@@ -71,6 +71,17 @@ class StateCheckTest {
         assertEquals(emptySet(), disabled.pressed)
     }
 
+    /** A secondary or middle `down` on a control presses nothing: Compose's controls take the primary button only (#299). */
+    @Test
+    fun aDownOfAnotherButtonExpectsNoPress() {
+        for (b in listOf(oracle.ClickButton.Secondary, oracle.ClickButton.Middle)) {
+            val down = expectedState("down", controls.getValue("ok").centre, true, controls, tracked, false, null, button = b)
+            assertEquals(setOf("ok"), down.hovered, "$b")
+            assertEquals(emptySet(), down.pressed, "$b")
+            assertTrue(stateMismatches(down, idle() + ("ok" to state(hovered = true))).isEmpty(), "$b")
+        }
+    }
+
     /**
      * An open popup (#206) draws over the window's controls: with the pointer on it, only the popup's
      * controls are under the pointer, and outside it the window's controls are as before.

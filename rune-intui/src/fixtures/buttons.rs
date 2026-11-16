@@ -103,4 +103,14 @@ mod tests {
         assert_eq!((at(2, "focused"), at(2, "hovered"), at(2, "window_active")), ("ok".into(), "cancel".into(), false.into()), "inactive, on Cancel");
         assert_eq!((at(3, "focused"), at(3, "hovered"), at(3, "window_active")), ("ok".into(), "cancel".into(), true.into()), "active again");
     }
+
+    /// `secondary_press` (#299): a right-click on OK doesn't click it, nor does a right press held
+    /// on it. This needs a scenario's click, down and up to take a "button".
+    #[test]
+    fn the_secondary_button_does_not_click_a_button() {
+        let path = format!("{}/../scenarios/buttons/secondary_press.json", env!("CARGO_MANIFEST_DIR"));
+        let sc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let (obs, _) = crate::tests::play::<State>(&sc);
+        assert!(obs.iter().all(|o| o["clicks_ok"] == 0), "{obs:?}");
+    }
 }

@@ -51,6 +51,19 @@ def key_name(name, flags):
         return name
     return KEYS[name]
 
+def check_held_buttons(steps):
+    """Raises ValueError for an up that lets go of another button than its down holds, as the
+    oracle's checkHeldButtons does."""
+    held = None
+    for i, st in enumerate(steps):
+        op = st.get("op")
+        if op == "down": held = click_button(st).get("button", "primary")
+        if op == "up":
+            b = click_button(st).get("button", "primary")
+            if held is not None and held != b:
+                raise ValueError(f"step {i + 1} (up): it lets go of the {b} button, but {held} is down")
+            held = None
+
 def check_held_keys(steps):
     """Raises ValueError for a held-key step that does not fit: a key_down of a key already down, a
     key_repeat (count at least 1) or key_up of a key that is not down, a key tap of a held key, or a
@@ -80,11 +93,11 @@ def click_button(st):
     button = st.get("button")
     if button is None or button == "primary":
         return {}
-    if st["op"] != "click":
-        raise SystemExit(f"only a click step takes a \"button\", not a {st['op']} step")
-    if button != "middle":
-        raise SystemExit(f"unknown button {button!r}: a click takes \"primary\" or \"middle\"")
-    return {"button": "middle"}
+    if st["op"] not in ("click", "down", "up"):
+        raise SystemExit(f"only a click, down or up step takes a \"button\", not a {st['op']} step")
+    if button not in ("secondary", "middle"):
+        raise SystemExit(f"unknown button {button!r}: a step takes \"primary\", \"secondary\" or \"middle\"")
+    return {"button": button}
 
 
 # The modifier names of a step (the oracle's stepMods), as Rune's script flags. The oracle runs on
@@ -129,8 +142,10 @@ def timed_events(steps):
             if n % FRAME_MS: raise ValueError(f'{at}: a clock step moves the clock whole frames of {FRAME_MS} ms: "ms" is {n}')
             ms += n
         elif op in TIMED_OPS:
+            if op in ("click", "down", "up") and click_button(st):
+                raise ValueError(f"{at}: a timed fixture's {op} is a primary one")
             if op == "click":
-                if click_button(st) or step_mods(st):
+                if step_mods(st):
                     raise ValueError(f"{at}: a timed fixture's click is a primary one and holds no modifiers")
                 if last_click is not None and ms - last_click < CLICK_GAP * 1000:
                     raise ValueError(f"{at}: a click {ms - last_click} ms after the last one; put a clock step between them, so they are {round(CLICK_GAP * 1000)} ms apart")
@@ -154,6 +169,7 @@ def convert(sc):
     if any(st.get("op") == "clock" for st in steps):
         return {"events": timed_events(steps)}
     check_held_keys(steps)
+    check_held_buttons(steps)
     ev = []
     # Each step starts 0.4 s after the previous one, or 0.1 s after the previous step's last event
     # (its snap included) when that is later, as after a long key_repeat: Jewel's runners finish a
@@ -172,9 +188,10 @@ def convert(sc):
         click_button(st)
         step_mods(st)
         if op == "move": ev.append({"t": t, "type": "move", **where})
-        elif op == "down": ev += [{"t": t, "type": "move", **where}, {"t": t + 0.01, "type": "down", **where}]
-        elif op == "up": ev += [{"t": t, "type": "move", **where}, {"t": t + 0.01, "type": "up", **where}]
-        # A click takes "button": "middle" (the oracle's clickButton); Rune's script names it the same.
+        elif op == "down": ev += [{"t": t, "type": "move", **where}, {"t": t + 0.01, "type": "down", **where, **click_button(st)}]
+        elif op == "up": ev += [{"t": t, "type": "move", **where}, {"t": t + 0.01, "type": "up", **where, **click_button(st)}]
+        # A click, down or up takes "button": "secondary" or "middle" (the oracle's clickButton); Rune's
+        # script names them the same.
         # A click holds its modifiers around the tap, as the window reports them: Rune reads them in
         # the press handler (Tx::mods). They let go straight after, so nothing stays held.
         elif op == "click":

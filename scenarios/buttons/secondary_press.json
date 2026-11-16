@@ -1,0 +1,9 @@
+{
+  "name": "secondary_press",
+  "doc": "The secondary button on a button (#299): a right-click doesn't click it, and a right press held on it shows no press.",
+  "steps": [
+    {"op": "click", "key": "ok", "button": "secondary"},
+    {"op": "down", "key": "ok", "button": "secondary", "snap": "real_ok_secondary_down"},
+    {"op": "up", "key": "ok", "button": "secondary"}
+  ]
+}

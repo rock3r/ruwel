@@ -42,10 +42,18 @@ class ScenarioPlayer(private val test: SkikoComposeUiTest, private val fixture: 
     /** Where a timed fixture's clock must be after the steps so far: their sum (Clock.kt). */
     private var due: Long? = null
 
-    /** Fails when [steps] don't fit the fixture: its clock steps, and the keys they hold. */
+    /** Fails when [steps] don't fit the fixture: its clock steps, and the keys and buttons they hold. */
     fun check(steps: JsonArray) {
         checkClockSteps(fixture.name, fixture.clocked, steps, fixture.timed)
         checkHeldKeys(steps)
+        checkHeldButtons(steps)
+    }
+
+    /** The step's button, as Compose's test input names it. */
+    private fun mouseButton(step: JsonObject) = when (clickButton(step)) {
+        ClickButton.Primary -> androidx.compose.ui.test.MouseButton.Primary
+        ClickButton.Secondary -> androidx.compose.ui.test.MouseButton.Secondary
+        ClickButton.Middle -> androidx.compose.ui.test.MouseButton.Tertiary
     }
 
     /** Composes the fixture, as a window shows it, and waits until it is idle. */
@@ -96,14 +104,11 @@ class ScenarioPlayer(private val test: SkikoComposeUiTest, private val fixture: 
         if (d != null && op == "window") test.mainClock.advanceTimeBy(TIMED_INPUT_MS, ignoreFrameDuration = true)
         when (op) {
             "move" -> { val p = point(step); root().performMouseInput { moveTo(p) } }
-            "down" -> { val p = point(step); root().performMouseInput { moveTo(p); press() } }
-            "up" -> { val p = point(step); root().performMouseInput { moveTo(p); release() } }
+            "down" -> { val p = point(step); val b = mouseButton(step); root().performMouseInput { moveTo(p); press(b) } }
+            "up" -> { val p = point(step); val b = mouseButton(step); root().performMouseInput { moveTo(p); release(b) } }
             "click" -> {
                 val p = point(step)
-                val button = when (clickButton(step)) {
-                    ClickButton.Primary -> androidx.compose.ui.test.MouseButton.Primary
-                    ClickButton.Middle -> androidx.compose.ui.test.MouseButton.Tertiary
-                }
+                val button = mouseButton(step)
                 // The step's modifier keys go down before the click and up after it, also when it fails.
                 val mods = modifierKeys(stepMods(step))
                 if (mods.isNotEmpty()) keys.send { mods.forEach { keyDown(it) } }

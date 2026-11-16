@@ -76,9 +76,9 @@ fun checkClockSteps(fixture: String, clocked: Boolean, steps: JsonArray, timed: 
             timed -> {
                 if (op != "clock") {
                     require(op in TIMED_OPS) { "$at: a timed fixture's scenario takes clock steps and ${TIMED_OPS.joinToString()} steps only; this one takes time of its own" }
+                    if (op in BUTTON_OPS) require(clickButton(step) == ClickButton.Primary) { "$at: a timed fixture's $op is a primary one" }
                     if (op == "click") {
                         require(stepMods(step) == StepMods()) { "$at: a timed fixture's click holds no modifiers" }
-                        require(clickButton(step) == ClickButton.Primary) { "$at: a timed fixture's click is a primary one" }
                         lastClick?.let { last ->
                             require(now - last >= CLICK_GAP_MS) { "$at: a click ${now - last} ms after the last one; put a clock step between them, so they are $CLICK_GAP_MS ms apart" }
                         }

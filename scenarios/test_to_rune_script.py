@@ -107,11 +107,20 @@ class ClickButton(unittest.TestCase):
     def test_a_middle_click_taps_with_the_middle_button(self):
         self.assertEqual(self.taps([{"op": "click", "key": "k", "button": "middle"}])[0]["button"], "middle")
 
+    def test_a_secondary_click_down_and_up_use_the_secondary_button(self):
+        self.assertEqual(self.taps([{"op": "click", "key": "k", "button": "secondary"}])[0]["button"], "secondary")
+        ev = convert({"steps": [{"op": "down", "key": "k", "button": "secondary"}, {"op": "up", "key": "k", "button": "secondary"}]})["events"]
+        self.assertEqual([e.get("button") for e in ev if e["type"] in ("down", "up")], ["secondary", "secondary"])
+
+    def test_an_up_lets_go_of_the_button_its_down_held(self):
+        with self.assertRaises(ValueError):
+            convert({"steps": [{"op": "down", "key": "k", "button": "secondary"}, {"op": "up", "key": "k"}]})
+
     def test_an_unknown_button_or_a_button_on_another_step_fails(self):
         with self.assertRaises(SystemExit):
             convert({"steps": [{"op": "click", "key": "k", "button": "back"}]})
         with self.assertRaises(SystemExit):
-            convert({"steps": [{"op": "down", "key": "k", "button": "middle"}]})
+            convert({"steps": [{"op": "move", "key": "k", "button": "middle"}]})
 
 
 class Clicks(unittest.TestCase):
@@ -224,7 +233,7 @@ class Timed(unittest.TestCase):
     def test_steps_that_take_time_of_their_own_are_refused(self):
         for st in ({"op": "key", "name": "Tab"}, {"op": "double_click", "key": "b"}, {"op": "wheel", "key": "b", "dy": 1},
                    {"op": "key_down", "name": "Tab"}, {"op": "click", "key": "b", "mods": ["shift"]},
-                   {"op": "click", "key": "b", "button": "middle"}):
+                   {"op": "click", "key": "b", "button": "middle"}, {"op": "down", "key": "b", "button": "secondary"}):
             with self.assertRaises(ValueError, msg=st):
                 convert({"steps": [{"op": "clock", "ms": 0}, st]})
 

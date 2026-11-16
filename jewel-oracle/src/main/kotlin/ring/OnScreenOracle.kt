@@ -68,6 +68,8 @@ internal class Synthetic(private val root: java.awt.Container) : PrimaryMouse {
     private val keysDown = HeldKeyCodes()
     private var grab: Component? = null
     private var pressAt: Pair<Int, Int>? = null
+    /** The down mask of the button a `down` holds, which every drag until its release carries. */
+    private var buttonMask = InputEvent.BUTTON1_DOWN_MASK
     private fun target(px: Int, py: Int) = SwingUtilities.getDeepestComponentAt(root, px, py) ?: root
     private fun send(c: Component, id: Int, px: Int, py: Int, mods: Int, button: Int, clicks: Int = 0) {
         val p = SwingUtilities.convertPoint(root, px, py, c)
@@ -110,21 +112,30 @@ internal class Synthetic(private val root: java.awt.Container) : PrimaryMouse {
         // pointer that stays put. Compose passes a drag that does not move on as an event of type
         // Unknown, and when a press outside a popup has closed the popup before it, that event
         // reaches the control under the pointer as a press, so the release clicks it (#233).
-        if (g != null) { if (moved) send(g, MouseEvent.MOUSE_DRAGGED, px, py, InputEvent.BUTTON1_DOWN_MASK, MouseEvent.NOBUTTON) }
+        if (g != null) { if (moved) send(g, MouseEvent.MOUSE_DRAGGED, px, py, buttonMask, MouseEvent.NOBUTTON) }
         else send(target(px, py), MouseEvent.MOUSE_MOVED, px, py, 0, MouseEvent.NOBUTTON)
     }
     /** [count] is AWT's click count: 2 for the second click of a double click. */
-    private fun downNow(px: Int, py: Int, count: Int) {
+    private fun downNow(px: Int, py: Int, count: Int, button: oracle.ClickButton = oracle.ClickButton.Primary) {
         moveNow(px, py)
         val c = target(px, py); grab = c; pressAt = px to py
-        send(c, MouseEvent.MOUSE_PRESSED, px, py, InputEvent.BUTTON1_DOWN_MASK, MouseEvent.BUTTON1, count)
+        val (mask, awt) = awtButton(button)
+        buttonMask = mask
+        send(c, MouseEvent.MOUSE_PRESSED, px, py, mask, awt, count)
     }
-    private fun upNow(px: Int, py: Int, count: Int) {
+    private fun upNow(px: Int, py: Int, count: Int, button: oracle.ClickButton = oracle.ClickButton.Primary) {
         moveNow(px, py)
         val c = grab ?: target(px, py)
-        send(c, MouseEvent.MOUSE_RELEASED, px, py, 0, MouseEvent.BUTTON1, count)
-        if (pressAt == (px to py)) send(c, MouseEvent.MOUSE_CLICKED, px, py, 0, MouseEvent.BUTTON1, count)
-        grab = null; pressAt = null
+        val awt = awtButton(button).second
+        send(c, MouseEvent.MOUSE_RELEASED, px, py, 0, awt, count)
+        if (pressAt == (px to py)) send(c, MouseEvent.MOUSE_CLICKED, px, py, 0, awt, count)
+        grab = null; pressAt = null; buttonMask = InputEvent.BUTTON1_DOWN_MASK
+    }
+    /** AWT's down mask and button number for a scenario's button: the secondary one is AWT's BUTTON3. */
+    private fun awtButton(button: oracle.ClickButton) = when (button) {
+        oracle.ClickButton.Primary -> InputEvent.BUTTON1_DOWN_MASK to MouseEvent.BUTTON1
+        oracle.ClickButton.Secondary -> InputEvent.BUTTON3_DOWN_MASK to MouseEvent.BUTTON3
+        oracle.ClickButton.Middle -> InputEvent.BUTTON2_DOWN_MASK to MouseEvent.BUTTON2
     }
     /** A click of the middle button (AWT's BUTTON2, Compose's tertiary button) where the pointer rests. */
     private fun middleClickNow(px: Int, py: Int) {
@@ -190,6 +201,9 @@ internal class Synthetic(private val root: java.awt.Container) : PrimaryMouse {
     suspend fun move(px: Int, py: Int) = onOwnEdtEvent { moveNow(px, py) }
     override suspend fun down(px: Int, py: Int, count: Int) = onOwnEdtEvent { downNow(px, py, count) }
     override suspend fun up(px: Int, py: Int, count: Int) = onOwnEdtEvent { upNow(px, py, count) }
+    /** A press of [button] that goes down or comes up, for a down or up step with a "button". */
+    suspend fun buttonDown(px: Int, py: Int, button: oracle.ClickButton) = onOwnEdtEvent { downNow(px, py, 1, button) }
+    suspend fun buttonUp(px: Int, py: Int, button: oracle.ClickButton) = onOwnEdtEvent { upNow(px, py, 1, button) }
     suspend fun middleClick(px: Int, py: Int) = onOwnEdtEvent { middleClickNow(px, py) }
     suspend fun key(code: Int, ch: Char) = onOwnEdtEvent { keyNow(code, ch) }
     suspend fun wheel(px: Int, py: Int, n: oracle.WheelNotches) = onOwnEdtEvent { wheelNow(px, py, n) }
@@ -657,6 +671,7 @@ fun main(args: Array<String>) {
                         }
                     }
                     oracle.checkHeldKeys(steps)
+                    oracle.checkHeldButtons(steps)
                     if (clocked != null) {
                         oracle.checkClockSteps(run.fixture.name, run.fixture.clocked, steps, run.fixture.timed)
                         // The test draws at the headless oracle's density; the window must show its
@@ -689,8 +704,8 @@ fun main(args: Array<String>) {
                         } else when (step["op"]!!.jsonPrimitive.content) {
                             "move" -> input.move(px, py)
                             "wheel" -> input.wheel(px, py, oracle.wheelNotches(step))
-                            "down" -> input.down(px, py)
-                            "up" -> input.up(px, py)
+                            "down" -> input.buttonDown(px, py, oracle.clickButton(step))
+                            "up" -> input.buttonUp(px, py, oracle.clickButton(step))
                             // A click and a key hold the step's modifiers, and let them go also when they fail:
                             // a modifier left down would change every fixture after this one.
                             // A click starts CLICK_GAP_MS after the last one at the earliest, so two click
@@ -701,6 +716,7 @@ fun main(args: Array<String>) {
                                     try {
                                         when (oracle.clickButton(step)) {
                                             oracle.ClickButton.Primary -> { input.down(px, py); input.up(px, py) }
+                                            oracle.ClickButton.Secondary -> { input.buttonDown(px, py, oracle.ClickButton.Secondary); input.buttonUp(px, py, oracle.ClickButton.Secondary) }
                                             oracle.ClickButton.Middle -> input.middleClick(px, py)
                                         }
                                     } finally { input.releaseMods(mods) }
@@ -761,7 +777,8 @@ fun main(args: Array<String>) {
                                 if (clocked == null) run.fixture.states?.snapshot()?.takeIf { it.isNotEmpty() }?.let { actual ->
                                     val (focusKnown, focus) = run.focus.getOrElse(i) { false to null }
                                     val expected = expectedState(step["op"]!!.jsonPrimitive.content, input.pointer, input.held || input.keyHeld,
-                                        run.controlsAfter(i), actual.keys, focusKnown, focus, run.coversAfter(i), run.windowFocusAfter(i))
+                                        run.controlsAfter(i), actual.keys, focusKnown, focus, run.coversAfter(i), run.windowFocusAfter(i),
+                                        oracle.clickButton(step))
                                     val wrong = stateMismatches(expected, actual)
                                     if (wrong.isNotEmpty()) {
                                         System.err.println("bad golden $snap: Jewel is not in the state the step intends: ${wrong.joinToString("; ")}")

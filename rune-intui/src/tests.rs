@@ -67,16 +67,35 @@ pub fn wheel_notches(step: &Value) -> (i64, i64) {
     (dx, dy)
 }
 
-/// The button of a `{"op": "click", "button": "middle"}` step (#201): primary without one. Only a
-/// click takes a button, as in the oracle's `clickButton` and `scenarios/to_rune_script.py`.
+/// The button of a `{"op": "click", "button": "secondary"}` step, or of a `down` or `up` step
+/// (#201, #299): primary without one. Only these steps take a button, as in the oracle's
+/// `clickButton` and `scenarios/to_rune_script.py`.
 pub fn click_button(step: &Value) -> rune::PointerButton {
     let Some(name) = step.get("button").and_then(Value::as_str) else { return rune::PointerButton::Primary };
     let op = step["op"].as_str().unwrap_or("");
-    assert!(op == "click", "only a click step takes a \"button\", not a {op} step");
+    assert!(matches!(op, "click" | "down" | "up"), "only a click, down or up step takes a \"button\", not a {op} step");
     match name {
         "primary" => rune::PointerButton::Primary,
+        "secondary" => rune::PointerButton::Secondary,
         "middle" => rune::PointerButton::Middle,
-        other => panic!("unknown button \"{other}\": a click takes \"primary\" or \"middle\""),
+        other => panic!("unknown button \"{other}\": a step takes \"primary\", \"secondary\" or \"middle\""),
+    }
+}
+
+/// Checks that each `up` lets go of the button its `down` held, as the oracle's `checkHeldButtons`
+/// does. Panics with the step's number.
+pub fn check_held_buttons(steps: &[Value]) {
+    let mut held: Option<rune::PointerButton> = None;
+    for (i, st) in steps.iter().enumerate() {
+        match st["op"].as_str().unwrap_or("") {
+            "down" => held = Some(click_button(st)),
+            "up" => {
+                let b = click_button(st);
+                if let Some(h) = held { assert!(h == b, "step {} (up): it lets go of the {b:?} button, but {h:?} is down", i + 1); }
+                held = None;
+            }
+            _ => {}
+        }
     }
 }
 
@@ -208,8 +227,11 @@ pub fn timed_steps(fixture: &str, clocked: bool, timed: bool, steps: &[Value]) -
         if op != "clock" {
             assert!(timed, "{at}: a clocked fixture's scenario takes only clock steps; any other step moves the clock 500 ms");
             assert!(TIMED_OPS.contains(&op), "{at}: a timed fixture's scenario takes clock steps and {} steps only; this one takes time of its own", TIMED_OPS.join(", "));
+            if matches!(op, "click" | "down" | "up") {
+                assert!(click_button(st) == rune::PointerButton::Primary, "{at}: a timed fixture's {op} is a primary one");
+            }
             if op == "click" {
-                assert!(step_mods(st) == Mods::default() && click_button(st) == rune::PointerButton::Primary, "{at}: a timed fixture's click is a primary one and holds no modifiers");
+                assert!(step_mods(st) == Mods::default(), "{at}: a timed fixture's click holds no modifiers");
                 if let Some(last) = last_click {
                     assert!(now - last >= (CLICK_GAP * 1000.0) as u64, "{at}: a click {} ms after the last one; put a clock step between them", now - last);
                 }
@@ -229,6 +251,7 @@ pub fn run<S: Spec>(sc: &Value) -> Vec<Value> { play::<S>(sc).0 }
 
 fn play_with<S: Spec>(sc: &Value, mut on_step: impl FnMut(&Value, usize, &mut Runtime<S>)) -> (Vec<Value>, Runtime<S>) {
     check_held_keys(sc["steps"].as_array().unwrap());
+    check_held_buttons(sc["steps"].as_array().unwrap());
     let clock = timed_steps(S::NAME, S::CLOCKED, S::TIMED, sc["steps"].as_array().unwrap());
     let mut rt = runtime::<S>();
     let mut obs = vec![];
@@ -244,8 +267,16 @@ fn play_with<S: Spec>(sc: &Value, mut on_step: impl FnMut(&Value, usize, &mut Ru
         if S::TIMED && op != "clock" { rt.frame(0.016); }
         match op {
             "move" => { let (x, y) = point(&rt, step); rt.pointer_move(x, y); }
-            "down" => { let (x, y) = point(&rt, step); rt.pointer_move(x, y); rt.pointer_down(x, y); }
-            "up" => { let (x, y) = point(&rt, step); rt.pointer_move(x, y); rt.pointer_up(x, y); }
+            "down" => {
+                let (x, y) = point(&rt, step);
+                rt.pointer_move(x, y);
+                match click_button(step) { rune::PointerButton::Primary => rt.pointer_down(x, y), b => rt.button_down(x, y, b) }
+            }
+            "up" => {
+                let (x, y) = point(&rt, step);
+                rt.pointer_move(x, y);
+                match click_button(step) { rune::PointerButton::Primary => rt.pointer_up(x, y), b => rt.button_up(x, y, b) }
+            }
             "click" => {
                 let (x, y) = point(&rt, step);
                 // The step's modifiers are held around the press, as the window reports them
@@ -429,14 +460,20 @@ fn scenario_steps_name_their_modifiers() {
     assert!(std::panic::catch_unwind(|| step_mods(&json!({"op": "move", "key": "k", "mods": ["shift"]}))).is_err());
 }
 
-/// A click step names its button (#201); without one it clicks with the primary button.
+/// A click, down or up step names its button (#201, #299); without one it uses the primary button.
 #[test]
 fn scenario_clicks_name_their_button() {
     assert_eq!(click_button(&json!({"op": "click", "at": [1, 2]})), rune::PointerButton::Primary);
     assert_eq!(click_button(&json!({"op": "click", "key": "k", "button": "primary"})), rune::PointerButton::Primary);
     assert_eq!(click_button(&json!({"op": "click", "key": "k", "button": "middle"})), rune::PointerButton::Middle);
+    assert_eq!(click_button(&json!({"op": "click", "key": "k", "button": "secondary"})), rune::PointerButton::Secondary);
+    assert_eq!(click_button(&json!({"op": "down", "key": "k", "button": "secondary"})), rune::PointerButton::Secondary);
+    assert_eq!(click_button(&json!({"op": "up", "key": "k", "button": "middle"})), rune::PointerButton::Middle);
     assert!(std::panic::catch_unwind(|| click_button(&json!({"op": "click", "key": "k", "button": "back"}))).is_err());
-    assert!(std::panic::catch_unwind(|| click_button(&json!({"op": "down", "key": "k", "button": "middle"}))).is_err());
+    assert!(std::panic::catch_unwind(|| click_button(&json!({"op": "move", "key": "k", "button": "middle"}))).is_err());
+    let held = |steps: Value| std::panic::catch_unwind(|| check_held_buttons(steps.as_array().unwrap())).is_ok();
+    assert!(held(json!([{"op": "down", "at": [1, 2], "button": "secondary"}, {"op": "up", "at": [1, 2], "button": "secondary"}])));
+    assert!(!held(json!([{"op": "down", "at": [1, 2], "button": "secondary"}, {"op": "up", "at": [1, 2]}])), "an up lets go of the button its down held");
 }
 
 #[test]
