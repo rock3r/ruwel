@@ -56,6 +56,10 @@ pub struct TooltipState {
 }
 
 impl TooltipState {
+    /// A tooltip shown since the clock's start, opened at `cursor` in the area's points, with no
+    /// press seen: for a snapshot of an open tooltip, such as a showcase scene.
+    pub fn showing(cursor: (f32, f32)) -> Self { TooltipState { shown: Some((0.0, cursor)), cursor, ..Default::default() } }
+
     /// Whether the tooltip is open, with its content, for the press count `presses` (`Ix::presses`).
     pub fn visible(&self, presses: u32) -> bool { self.shown.is_some() && !self.expired && presses == self.presses }
 

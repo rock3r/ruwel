@@ -4,8 +4,8 @@ This guide covers Ruwel's buttons and selection controls (epic #5): what each on
 Jewel component it matches, and how the pointer and the keyboard activate it. Each control matches
 Jewel's Int UI as Jewel 0.42.0-263.7307.200 draws it, except for one radio button that Ruwel
 makes work on purpose. The `buttons`, `slim_buttons`, `icon_buttons`, `selectable_icon_buttons`,
-`icon_action_buttons`, `chips`, `checkboxes`, `radios`, `segmented_controls`, `links` and `sliders` parity fixtures check the controls on
-this page against Jewel.
+`icon_action_buttons`, `chips`, `checkboxes`, `radios`, `segmented_controls`, `links`, `sliders`,
+`tooltips` and `icon_action_tooltips` parity fixtures check the controls on this page against Jewel.
 
 Buttons, icon buttons, checkboxes, radio buttons and links take the keyboard the same way, so they
 all use the same code, in `rune-intui/src/ruwel/activation.rs`.
@@ -223,12 +223,13 @@ so the icon keeps its colours and the button looks like the icon button it is bu
 
 ![Icon action buttons in a light and a dark block of an app that tracks activation: Settings, then the selected Show as list with a white icon on blue, then Show as tree, then Run turned on with a white icon on blue, then a disabled selected Show as list](img/icon-action-buttons.png)
 
-### The missing tooltip
+### An icon action button with a tooltip
 
 Jewel also has an overload of each icon action button that shows a tooltip while the pointer rests
-on it. Tooltips are popups, which Ruwel does not have yet (#8), so Ruwel has only the overloads
-without a tooltip. The parity fixture uses those overloads on the Jewel side too, so no check sees a
-tooltip, and none is recorded as a difference.
+on it. In Ruwel, you wrap the button in a tooltip area and draw its tooltip with
+`icon_action_tooltip_placement()`, as [Tooltips](#tooltips) shows. The `icon_action_buttons`
+fixture uses the overloads without a tooltip on both sides; the `icon_action_tooltips` fixture
+checks the ones with a tooltip.
 
 ### How icon action buttons are tested
 
@@ -660,3 +661,122 @@ Jewel's in every state.
 
 You can try sliders on the showcase's Sliders page. Its first slider sets a volume from 0 to 100,
 its second sets a zoom in three steps, and its third is disabled. Each value shows below its slider.
+
+## Tooltips
+
+A tooltip is a small popup with text that shows while the pointer rests on a control. Ruwel's
+tooltip is Jewel's `Tooltip`, with the `JewelTooltipArea` it is built on, in
+`rune-intui/src/ruwel/tooltip.rs`. Like Ruwel's other popups ([popups.md](popups.md)), it is drawn
+inside the window.
+
+![The showcase's Tooltips page in the light theme: the selected Show as list icon action button with its tooltip, "Show as list", 16 points below the pointer](img/tooltips.png)
+
+![The same page in the dark theme](img/tooltips-dark.png)
+
+A tooltip takes four pieces:
+
+| Ruwel | What it does |
+| --- | --- |
+| `TooltipState` | The state of one tooltip area. Keep one per area in your app's state. |
+| `tooltip_area` | Wraps a control. It starts the wait when the pointer enters or moves, and hides the tooltip when the pointer leaves or presses. |
+| `tooltip_popup` | Draws the open tooltip. Attach it at the window root, after everything it covers. It returns `None` while the tooltip is closed. |
+| `TooltipState::poll` | Steps the tooltip's timers. Call it from your app's poll hook. |
+
+`tooltip_text` draws the text in the tooltip's colour, and wraps it at the window's width.
+
+### How to add a tooltip
+
+Wrap the control in a tooltip area. The area takes a function that returns the area's state:
+
+```rust
+let settings = button(s, t, "settings", "Settings", ButtonKind::Outlined, true, |s| s.clicks += 1);
+let area = tooltip_area(&t.tooltip, |s: &mut App| &mut s.settings_tip, settings);
+```
+
+Then draw the tooltip at the window root. The popup is anchored to the control by its key, here
+`"settings"`:
+
+```rust
+if let Some(p) = tooltip_popup(s, cx, &t.tooltip, &t.tooltip.metrics.placement, "settings", "settings_tip",
+    &s.settings_tip, || tooltip_text(t, &t.tooltip, "Opens the project settings")) {
+    root = root.child(p);
+}
+```
+
+The tooltip opens at the pointer, moved by the placement's offset. `t.tooltip.metrics.placement`
+is the tooltip style's placement: 4 points right of the pointer and 24 points below it. Jewel's icon
+action buttons use another placement, 16 points below the pointer. For those buttons, pass
+`icon_action_tooltip_placement()` instead:
+
+```rust
+let list = selectable_icon_action_button(s, t, icons, scale, "list", "Show as list", AllIconsKeys::Actions::ListFiles,
+    s.view == 0, true, |s| s.view = 0);
+let area = tooltip_area(&t.tooltip, |s: &mut App| &mut s.list_tip, list);
+// At the window root:
+let placement = icon_action_tooltip_placement();
+if let Some(p) = tooltip_popup(s, cx, &t.tooltip, &placement, "list", "list_tip", &s.list_tip,
+    || tooltip_text(t, &t.tooltip, "Show as list")) {
+    root = root.child(p);
+}
+```
+
+### The timer and the poll hook
+
+A tooltip waits before it shows, and it hides itself some time after it shows. Both timers run on
+the window's clock, so your app's poll hook has to step them. `TooltipState::poll` takes the
+tooltip's style, the clock in seconds and `Ix::presses`. It returns whether the state changed, and
+when the next timer is due. Ask Rune to wake the poll hook at that time with `Tx::wake_at`:
+
+```rust
+fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
+    let (changed, next) = s.settings_tip.poll(&theme(s).tooltip, clock, s.ix.presses);
+    if let Some(at) = next { tx.wake_at(at) }
+    changed
+}
+```
+
+The poll hook then runs only when a timer is due. It does not run on every frame.
+
+### When a tooltip shows and hides
+
+Ruwel uses the timings of Jewel's tooltip style:
+
+- The tooltip shows 500 ms after the pointer enters the control or moves over it, while no mouse
+  button is held. A move during the wait doesn't start the wait again.
+- The tooltip stays at the point where it opened while the pointer moves. When the tooltip would
+  cross the edge of the window, Ruwel moves it to the other side of the pointer.
+- The tooltip hides when the pointer leaves the control, and when any mouse button goes down on the
+  control. After the button comes up, the next move starts the wait again.
+- The tooltip hides itself 10 seconds after it shows, and it doesn't come back while the pointer
+  stays on the control.
+
+The tooltip's popup takes no focus, so the keys and the focus stay with the control.
+
+A longer tooltip is at most as wide as the window, and its text wraps there:
+
+![The showcase's Tooltips page with the label's tooltip open: two lines of text, as wide as the window](img/tooltips-label.png)
+
+### What tooltips do not do yet
+
+- A press in a text field does not hide the tooltip of an area around it, because Rune's text input
+  takes that press itself (#285). A press on any other Ruwel control hides it.
+- The tooltip does not show when a control gets the keyboard focus. Jewel's tooltip area doesn't
+  either: it shows on hover only.
+- In a light theme, Jewel gives the content of a tooltip with a dark background a dark theme
+  (`OverrideDarkMode`). Ruwel gives that content only the tooltip's text colour.
+
+### How tooltips are tested
+
+The `tooltips` parity fixture has an outlined button in a light and a dark block, and a label and a
+slider with tooltips in the light block. The `icon_action_tooltips` fixture has the three kinds of
+icon action buttons, each with a tooltip, in both blocks. Both fixtures are timed: their clock
+moves only in the scenarios' clock steps, so the parity run sees the tooltip at the same moment on
+both sides. Their scenarios cover the wait, a press, leaving the control, the auto-hide, and a press
+on the label and on the slider.
+
+The unit tests in `rune-intui/src/ruwel/tooltip.rs` cover the placement and the timers. The
+showcase's test `the_tooltips_page_shows_and_hides_its_tooltips` rests the pointer on an icon action
+button with the showcase's own poll hook.
+
+You can try tooltips on the showcase's Tooltips page. It has four icon action buttons, a button and
+a label, each with a tooltip.

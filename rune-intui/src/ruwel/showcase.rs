@@ -8,14 +8,15 @@
 
 use super::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip, HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container, Panes, SplitKeys, horizontal_split_layout, ButtonKind, BannerIcon, BannerKind, BannerLink, badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, circular_progress_indicator, circular_progress_indicator_big, default_banner, inline_banner, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
             toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, toggleable_icon_button, checkbox, external_link, interactive, link,
-            memo_pure, radio, text_field, track_hover, ComboBoxProps, combo_box, combo_box_popup, ListComboBoxProps, ListComboState, list_combo_box, list_combo_box_popup, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass};
+            memo_pure, radio, text_field, track_hover, ComboBoxProps, combo_box, combo_box_popup, ListComboBoxProps, ListComboState, list_combo_box, list_combo_box_popup, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass,
+            TooltipState, icon_action_tooltip_placement, tooltip_area, tooltip_popup, tooltip_text};
 use super::icons::AllIconsKeys;
 use super::popup::{self, PopupHandlers, PopupPlacement, PopupProperties};
 use rune::{Align, Side, App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
 pub mod icons;
 
-const SECTIONS: [&str; 24] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons"];
+const SECTIONS: [&str; 25] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -95,6 +96,8 @@ struct App {
     /// The Speed search page's tree, and the search a user types into it.
     search_tree: super::lazy_tree::LazyTree,
     tree_search: super::speed_search::SpeedSearch,
+    /// The Tooltips page: one tooltip area's state per control, in the order of `TIPS`.
+    tips: [TooltipState; TIPS.len()],
 }
 
 impl Default for App {
@@ -105,7 +108,7 @@ impl Default for App {
               run_open: false, run_menu: Default::default(), ran: None,
               sort_open: false, sort_menu: Default::default(), sort_by: "name", combo_open: false, combo_choice: 0, fruit: ListComboState::default(),
               search_files: showcase_search_files(), file_search: Default::default(),
-              search_tree: showcase_search_tree(), tree_search: Default::default() }
+              search_tree: showcase_search_tree(), tree_search: Default::default(), tips: Default::default() }
     }
 }
 
@@ -239,6 +242,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
         COMBO_BOXES => combo_boxes_page(s, t, scale, body),
         MENUS => menus_page(s, t, body),
         SPLIT_BUTTONS => split_buttons_page(s, cx, t, body),
+        TOOLTIPS => tooltips_page(s, t, icons, scale, body),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
             .child(group_header(t, "Disabled group header", false, None, None).w(320.0))
@@ -290,7 +294,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -416,6 +420,8 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
         let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
         return root.child(super::menu::popup_menu(cx, s, t, icons, sort_props(), sort_entries()));
     }
+    // And the Tooltips page's open tooltip.
+    if s.section == TOOLTIPS { return tooltip_popups(s, cx, t, root) }
     // And the Split buttons page's menu.
     if s.section == SPLIT_BUTTONS && s.run_open {
         let none;
@@ -904,7 +910,73 @@ const SCENES: &[Scene] = &[
     ("menus-dark", |s| { s.section = MENUS; s.mode = Mode::Dark; s.edit_open = true; s.edit_menu.path = vec!["sc_edit_find"]; popup::opened(s, "sc_edit_menu") }),
     ("split-buttons", |s| { s.section = SPLIT_BUTTONS; s.run_open = true; popup::opened(s, "sc_run_menu") }),
     ("split-buttons-dark", |s| { s.section = SPLIT_BUTTONS; s.mode = Mode::Dark; s.run_open = true; popup::opened(s, "sc_run_menu") }),
+    // An open tooltip on the selected Show as list button, and one on the label.
+    ("tooltips", |s| { s.section = TOOLTIPS; s.tips[1] = TooltipState::showing((12.0, 12.0)) }),
+    ("tooltips-dark", |s| { s.section = TOOLTIPS; s.mode = Mode::Dark; s.tips[1] = TooltipState::showing((12.0, 12.0)) }),
+    ("tooltips-label", |s| { s.section = TOOLTIPS; s.tips[5] = TooltipState::showing((40.0, 8.0)) }),
+    ("tooltips-label-dark", |s| { s.section = TOOLTIPS; s.mode = Mode::Dark; s.tips[5] = TooltipState::showing((40.0, 8.0)) }),
 ];
+
+/// The Tooltips page's section.
+const TOOLTIPS: usize = 24;
+
+/// One control with a tooltip on the Tooltips page: its key, its tooltip's popup and text keys, and
+/// the tooltip's text.
+struct Tip { area: &'static str, popup: &'static str, text_key: &'static str, text: &'static str }
+
+/// The Tooltips page's controls, in the order of `App::tips`: four icon action buttons, whose
+/// tooltips open 16 pt below the pointer, then a button and a label with the theme's placement.
+const TIPS: [Tip; 6] = [
+    Tip { area: "tt_iab_settings", popup: "tt_iab_settings_tip", text_key: "tt_iab_settings_text", text: "Settings" },
+    Tip { area: "tt_siab_list", popup: "tt_siab_list_tip", text_key: "tt_siab_list_text", text: "Show as list" },
+    Tip { area: "tt_siab_tree", popup: "tt_siab_tree_tip", text_key: "tt_siab_tree_text", text: "Show as tree" },
+    Tip { area: "tt_tiab_pin", popup: "tt_tiab_pin_tip", text_key: "tt_tiab_pin_text", text: "Pin" },
+    Tip { area: "tt_button", popup: "tt_button_tip", text_key: "tt_button_text", text: "Opens the project settings" },
+    Tip { area: "tt_label", popup: "tt_label_tip", text_key: "tt_label_text",
+          text: "A longer tooltip is at most as wide as the window, and wraps there. Its lines are the default text style's \
+                 line height apart, and it hides itself after ten seconds while the pointer stays on the label." },
+];
+/// The first tooltip of `TIPS` that is not an icon action button's.
+const FIRST_PLAIN_TIP: usize = 4;
+
+/// The state of each tooltip area, in the order of `TIPS`.
+const TIP_STATE: [fn(&mut App) -> &mut TooltipState; TIPS.len()] =
+    [|s| &mut s.tips[0], |s| &mut s.tips[1], |s| &mut s.tips[2], |s| &mut s.tips[3], |s| &mut s.tips[4], |s| &mut s.tips[5]];
+
+/// Jewel's `Tooltip` (`ruwel::tooltip`): resting the pointer on a control shows its tooltip after
+/// the show delay; leaving it or pressing hides it. The icon action buttons are Jewel's overloads
+/// with a `tooltip`, which open it 16 pt below the pointer.
+fn tooltips_page(s: &App, t: &Theme, icons: &Icons, scale: f32, body: El) -> El {
+    let area = |i: usize, content: El| tooltip_area(&t.tooltip, TIP_STATE[i], content);
+    let actions = row().gap(8.0).center_y()
+        .child(area(0, icon_action_button(s, t, icons, scale, TIPS[0].area, "Settings", AllIconsKeys::General::Settings, true, |s| s.clicks += 1)))
+        .child(area(1, selectable_icon_action_button(s, t, icons, scale, TIPS[1].area, "Show as list", AllIconsKeys::Actions::ListFiles,
+            s.action_view == 0, true, |s| s.action_view = 0)))
+        .child(area(2, selectable_icon_action_button(s, t, icons, scale, TIPS[2].area, "Show as tree", AllIconsKeys::Actions::ShowAsTree,
+            s.action_view == 1, true, |s| s.action_view = 1)))
+        .child(area(3, toggleable_icon_action_button(s, t, icons, scale, TIPS[3].area, "Pin", AllIconsKeys::General::Pin, s.action_pinned, true,
+            |s| s.action_pinned = !s.action_pinned)))
+        .child(caption(t, "Icon action buttons with a tooltip".into()));
+    let label = row().key(TIPS[5].area).label("Hover this label").child(caption(t, "Hover this label for a longer tooltip".into()));
+    body
+        .child(caption(t, "Rest the pointer on a control to show its tooltip. Moving away or pressing hides it.".into()))
+        .child(actions)
+        .child(row().gap(8.0).center_y()
+            .child(area(4, button(s, t, TIPS[4].area, "Settings", ButtonKind::Outlined, true, |s| s.clicks += 1)))
+            .child(caption(t, "A button with a tooltip (Tooltip)".into())))
+        .child(row().child(area(5, label)))
+}
+
+/// The Tooltips page's open tooltip, at the window root after everything it covers.
+fn tooltip_popups(s: &App, cx: &Cx<App>, t: &Theme, mut root: El) -> El {
+    let action = icon_action_tooltip_placement();
+    for (i, tip) in TIPS.iter().enumerate() {
+        let placement = if i < FIRST_PLAIN_TIP { &action } else { &t.tooltip.metrics.placement };
+        let content = || row().shrink().key(tip.text_key).label(tip.text).child(tooltip_text(t, &t.tooltip, tip.text));
+        if let Some(p) = tooltip_popup(s, cx, &t.tooltip, placement, tip.area, tip.popup, &s.tips[i], content) { root = root.child(p) }
+    }
+    root
+}
 
 /// Types `text` into a search, as a user would, and finds its matches among `entries`.
 fn type_into<'a>(search: &mut super::speed_search::SpeedSearch, text: &str, entries: impl IntoIterator<Item = Option<&'a str>>) {
@@ -941,6 +1013,18 @@ fn app_icons(waker: rune::Waker) -> Icons {
 /// hot reload can patch it in place.
 fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
     let icons = s.icons.as_ref().is_some_and(|i| i.poll(clock, tx));
+    // The Tooltips page's tooltips wait and auto-hide on the clock: each poll steps them, and the
+    // loop wakes at the next deadline only.
+    if s.section == TOOLTIPS {
+        let (style, presses) = (&theme(s.mode).tooltip, s.ix.presses);
+        let mut changed = false;
+        for tip in &mut s.tips {
+            let (c, next) = tip.poll(style, clock, presses);
+            changed |= c;
+            if let Some(at) = next { tx.wake_at(at) }
+        }
+        return icons || changed;
+    }
     // The Layout page's indeterminate progress bar and spinners move on the frame clock, about 60
     // times a second.
     // Instant, as Jewel's bar: Rune would otherwise ease each frame's change and the bar would lag.
@@ -998,6 +1082,32 @@ mod tests {
         assert!(!rt.state.menu_open);
         assert!(rt.find("sc_popup_copy").is_none());
         assert_eq!(rt.state.ix.focused, Some("sc_popup_open"));
+    }
+
+    /// The Tooltips page, with the showcase's poll: resting on an icon action button shows its
+    /// tooltip once the show delay is over, below the pointer, and leaving the button hides it.
+    #[test]
+    fn the_tooltips_page_shows_and_hides_its_tooltips() {
+        let mut rt = crate::ruwel::fonts::runtime(App { section: TOOLTIPS, ..App::default() }, view, (720.0, 420.0), Env::new(false, 2.0));
+        rt.poll = Some(poll);
+        // Each frame is a sixtieth of a second on the runtime's clock, which the poll steps on.
+        let wait = |rt: &mut Runtime<App>, secs: f64| for _ in 0..(secs * 60.0).round() as u32 { rt.frame(1.0 / 60.0); };
+        wait(&mut rt, 0.1);
+        let (x, y) = rt.find("tt_siab_list").unwrap();
+        rt.pointer_move(x, y);
+        wait(&mut rt, 0.3);
+        assert!(rt.find("tt_siab_list_text").is_none(), "no tooltip before the show delay");
+        wait(&mut rt, 0.4);
+        assert!(rt.find("tt_siab_list_text").is_some(), "the tooltip shows after the show delay");
+        let (_, tip_y) = rt.find("tt_siab_list_tip").unwrap();
+        assert!(tip_y > y, "the icon action button's tooltip opens below the pointer");
+        let (x2, y2) = rt.find("tt_button").unwrap();
+        rt.pointer_move(x2, y2 + 60.0);
+        wait(&mut rt, 0.1);
+        assert!(rt.find("tt_siab_list_text").is_none(), "leaving the button hides its tooltip");
+        rt.pointer_move(x2, y2);
+        wait(&mut rt, 0.7);
+        assert!(rt.find("tt_button_text").is_some(), "the button's tooltip shows in turn");
     }
 
     /// The Menus page: the button opens the menu; Down, Right and Down reach Find… in the Find
