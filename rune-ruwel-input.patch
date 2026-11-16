@@ -1,5 +1,5 @@
 diff --git a/crates/rune/src/el.rs b/crates/rune/src/el.rs
-index ecd8bcaa524ba15139821527ded3ba6f16f6676a..c753c88957f7955102c6e288f335846061c8ba5c 100644
+index ecd8bcaa524ba15139821527ded3ba6f16f6676a..e1d4072ef7050699ed83ddd090f439875eb6b523 100644
 --- a/crates/rune/src/el.rs
 +++ b/crates/rune/src/el.rs
 @@ -203,6 +203,10 @@ pub struct PointerEvent {
@@ -34,8 +34,29 @@ index ecd8bcaa524ba15139821527ded3ba6f16f6676a..c753c88957f7955102c6e288f3358460
          key: None,
          change: None,
          paste: None,
+@@ -929,6 +940,20 @@ impl El {
+         self.cold_mut().focus.key = Some(Rc::new(move |s, key, tx| f(downcast::<S>(s), key, tx)));
+         self
+     }
++    /// Makes this element a key layer, such as an open popup: while it is the active one (the last
++    /// mounted, input-reachable key layer in tree order), a key-down goes to `f` instead of a focused
++    /// element outside it, and the focus stays where it is. A key `f` leaves goes only to the
++    /// window's `on_key`. With focus inside the layer, keys go to the focused element first, and a
++    /// key a focused field inside leaves comes to `f`; Tab and the default button stay inside.
++    pub fn key_layer<S: 'static>(mut self, f: impl Fn(&mut S, &crate::KeyEvent, &mut Tx) -> bool + 'static) -> Self {
++        self.cold_mut().focus.layer = Some(Rc::new(move |s, key, tx| f(downcast::<S>(s), key, tx)));
++        self
++    }
++    /// [`El::key_layer`]'s releases: the release of each key the layer heard go down.
++    pub fn key_layer_up<S: 'static>(mut self, f: impl Fn(&mut S, &crate::KeyEvent, &mut Tx) -> bool + 'static) -> Self {
++        self.cold_mut().focus.layer_up = Some(Rc::new(move |s, key, tx| f(downcast::<S>(s), key, tx)));
++        self
++    }
+     /// Secondary release inside the captured element (right-click or macOS control-click), at a
+     /// point in window points: a context menu's anchor. [`El::on_secondary_press_local`] gives
+     /// the element's own points as well. The Menu key and Shift+F10 call it too, while this
 diff --git a/crates/rune/src/el/focus.rs b/crates/rune/src/el/focus.rs
-index d658e7ae880a516893eeab9ca46d4d29e6f2216a..4f40e2ee67f0032a7b34b0ec2fabff4ef31a7dde 100644
+index d658e7ae880a516893eeab9ca46d4d29e6f2216a..0c61d00997e2b82c740eeaf926b9673c63a9843c 100644
 --- a/crates/rune/src/el/focus.rs
 +++ b/crates/rune/src/el/focus.rs
 @@ -3,9 +3,14 @@ use crate::el::{InputKeyFn, StepFn, StepLimitFn};
@@ -53,7 +74,16 @@ index d658e7ae880a516893eeab9ca46d4d29e6f2216a..4f40e2ee67f0032a7b34b0ec2fabff4e
      pub enabled: bool,
      /// `focusable(false)`: not a Tab stop even where [`crate::Cx::web_focus`] would make it one.
      pub opt_out: bool,
-@@ -47,6 +52,7 @@ pub(crate) struct FocusSpec {
+@@ -42,11 +47,16 @@ pub(crate) struct FocusSpec {
+     pub key_up: Option<InputKeyFn>,
+     /// `El::on_key`: keys while this element or one inside it has focus.
+     pub key: Option<InputKeyFn>,
++    /// `El::key_layer`: keys before the focused element while this is the active key layer.
++    pub layer: Option<InputKeyFn>,
++    /// `El::key_layer_up`: the releases of the keys the layer took.
++    pub layer_up: Option<InputKeyFn>,
+ }
+ 
  impl crate::cold::Empty for FocusSpec {
      const EMPTY: &'static Self = &FocusSpec {
          physical: None,
@@ -61,6 +91,14 @@ index d658e7ae880a516893eeab9ca46d4d29e6f2216a..4f40e2ee67f0032a7b34b0ec2fabff4e
          enabled: false,
          opt_out: false,
          autofocus: false,
+@@ -69,5 +79,7 @@ impl crate::cold::Empty for FocusSpec {
+         step_limit: None,
+         key_up: None,
+         key: None,
++        layer: None,
++        layer_up: None,
+     };
+ }
 diff --git a/crates/rune/src/el/text.rs b/crates/rune/src/el/text.rs
 index 4bd04970d7db72e1839922f725487402c0cd52d5..47f0420f54dc580904f6105791fc0ec76d999a44 100644
 --- a/crates/rune/src/el/text.rs
@@ -92,10 +130,19 @@ index 4bd04970d7db72e1839922f725487402c0cd52d5..47f0420f54dc580904f6105791fc0ec7
      pub fn animate_edit_layout(mut self) -> Self {
          if let Some(i) = self.cold.get_mut_if_some().and_then(|c| c.input.as_deref_mut()) { i.animate_layout = true; }
 diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
-index 5995c36dccf8339e3c7d2b383f9d7c5f8b575729..4dce687e40e80658b35c8c2ea00edc03a37027c1 100644
+index 5995c36dccf8339e3c7d2b383f9d7c5f8b575729..0db34767eaf7b94e1a503bb9be69d545a8cb9dfc 100644
 --- a/crates/rune/src/runtime.rs
 +++ b/crates/rune/src/runtime.rs
-@@ -362,6 +362,8 @@ mod build;
+@@ -179,6 +179,8 @@ pub use scroll_watch::scroll_watch_state;
+ mod gesture_dispatch;
+ #[path = "runtime/input/key_releases.rs"]
+ mod key_releases;
++#[path = "runtime/input/key_layer.rs"]
++mod key_layer;
+ #[path = "runtime/input/touch.rs"]
+ mod touch_input;
+ pub use touch_input::TouchPhase;
+@@ -362,6 +364,8 @@ mod build;
  mod keys;
  #[path = "runtime/input/pointer.rs"]
  mod pointer;
@@ -104,7 +151,16 @@ index 5995c36dccf8339e3c7d2b383f9d7c5f8b575729..4dce687e40e80658b35c8c2ea00edc03
  use pointer::CLICK_SLOP;
  #[path = "runtime/motion/live_check.rs"]
  mod live_check;
-@@ -809,6 +811,14 @@ pub struct Runtime<S: 'static> {
+@@ -623,6 +627,8 @@ pub struct Runtime<S: 'static> {
+     /// The innermost open modal this commit shows and what input may reach inside it, worked
+     /// out from the nodes at each commit; none while no modal shows.
+     modal_scope: Option<focus::ModalScope>,
++    /// The active key layer's path while focus is outside it, from the last commit.
++    key_layer_outside: Option<String>,
+     loops: HashMap<NodeId, rune_motion::LoopTrack>,
+     loop_clock: loop_clock::LoopClock,
+     loops_active: bool,
+@@ -809,6 +815,14 @@ pub struct Runtime<S: 'static> {
      drag_ends: crate::drag_out::DragEnds,
      /// Drag-outs whose `on_drag_start` ran and whose `on_drag_end` hasn't yet.
      drags_open: usize,
@@ -119,7 +175,15 @@ index 5995c36dccf8339e3c7d2b383f9d7c5f8b575729..4dce687e40e80658b35c8c2ea00edc03
      /// The accessibility tree, while an assistive client listens (`a11y/tree.rs`).
      a11y: Option<Box<a11y_tree::A11yTree>>,
  }
-@@ -1067,6 +1077,9 @@ impl<S: 'static> Runtime<S> {
+@@ -963,6 +977,7 @@ impl<S: 'static> Runtime<S> {
+             focus_returned: false,
+             unmounted_focused: Vec::new(),
+             modal_scope: None,
++            key_layer_outside: None,
+             loops: HashMap::default(),
+             loop_clock: Default::default(),
+             loops_active: false,
+@@ -1067,6 +1082,9 @@ impl<S: 'static> Runtime<S> {
              drag_out_request: None,
              drag_ends: Default::default(),
              drags_open: 0,
@@ -129,6 +193,27 @@ index 5995c36dccf8339e3c7d2b383f9d7c5f8b575729..4dce687e40e80658b35c8c2ea00edc03
              a11y: None,
          }
      }
+diff --git a/crates/rune/src/runtime/commit/apply.rs b/crates/rune/src/runtime/commit/apply.rs
+index f7ef629cd6c671ec2e3e52925e0fb31796c4f1c0..a609f089c4c835824f5ad7a24369f3ef164c5bdb 100644
+--- a/crates/rune/src/runtime/commit/apply.rs
++++ b/crates/rune/src/runtime/commit/apply.rs
+@@ -840,7 +840,7 @@ impl<S: 'static> Runtime<S> {
+                 any_loop |= c.looping.is_some();
+             }
+             drawn_ly |= n.handlers.get().is_some_and(|h| h.on_drawn_layout.is_some() || h.on_visible.is_some() || h.drawn_rect.is_some());
+-            key_up |= n.focus.get().is_some_and(|f| f.key_up.is_some());
++            key_up |= n.focus.get().is_some_and(|f| f.key_up.is_some() || f.layer.is_some() || f.layer_up.is_some());
+             raise |= n.vis_flags.raise();
+             ordered |= n.vis.paint_order != 0;
+         }
+@@ -872,6 +872,7 @@ impl<S: 'static> Runtime<S> {
+         self.subscribe_live();
+         self.refresh_modal_index();
+         self.sync_modals();
++        self.sync_key_layer();
+         self.sync_follows();
+         self.loops.retain(|id, _| self.scene.contains(*id));
+         self.catch_loops_up();
 diff --git a/crates/rune/src/runtime/frame.rs b/crates/rune/src/runtime/frame.rs
 index d323f02de00c5c60ef3202c89f5e749b6f173e4d..061ccf285e1b988906cb3457dccd7ce1062846e3 100644
 --- a/crates/rune/src/runtime/frame.rs
@@ -142,6 +227,18 @@ index d323f02de00c5c60ef3202c89f5e749b6f173e4d..061ccf285e1b988906cb3457dccd7ce1
          let mut ran_layout = false;
          self.report_visible_rows();
          // Hosts take a drag-out inside the move that asked for it; by now nothing will.
+diff --git a/crates/rune/src/runtime/input/app_ime.rs b/crates/rune/src/runtime/input/app_ime.rs
+index 94606b37b1aed0e1ae0eaa69b7d6c0696da5535d..ac0ef671b62056c52c2d8d3fde08504b01d64831 100644
+--- a/crates/rune/src/runtime/input/app_ime.rs
++++ b/crates/rune/src/runtime/input/app_ime.rs
+@@ -27,6 +27,7 @@ impl<S: 'static> Runtime<S> {
+     /// composition the app has open ends there even after a field took focus, and the input
+     /// method turning on or off is only the app's to hear.
+     pub(super) fn run_ime(&mut self, ev: Ime, one: &mut Tx) -> bool {
++        if self.layer_outside().is_some() && self.focused_input().is_some() && !self.app_ime.composing() { return false; }
+         let app = self.app_ime.composing() || matches!(ev, Ime::Enabled | Ime::Disabled) || self.focused_input().is_none();
+         let active = self.composing() || matches!(&ev, Ime::Preedit(s, _) | Ime::Commit(s) if !s.is_empty());
+         let ran = if app { self.app_ime_event(&ev, one) } else { self.with_focused(|e| e.ime(&ev), one) };
 diff --git a/crates/rune/src/runtime/input/drop.rs b/crates/rune/src/runtime/input/drop.rs
 index feebb8825f64ab76d535b4d479cb2cd1ef67a352..b072b269be73f997c766d4cf5672be77667f3596 100644
 --- a/crates/rune/src/runtime/input/drop.rs
@@ -156,7 +253,7 @@ index feebb8825f64ab76d535b4d479cb2cd1ef67a352..b072b269be73f997c766d4cf5672be77
  
      /// A hover at `at`: moves the drop hover to the target there, then tells a target that
 diff --git a/crates/rune/src/runtime/input/gesture.rs b/crates/rune/src/runtime/input/gesture.rs
-index cd34a00cd80c2d23f4fa4db6ff7119b194654706..128927b035ffbbe76d20ffad5af2ec2a44f8277c 100644
+index cd34a00cd80c2d23f4fa4db6ff7119b194654706..36a12ab50c1ee74c00320e7cd6c1dbafe6145e24 100644
 --- a/crates/rune/src/runtime/input/gesture.rs
 +++ b/crates/rune/src/runtime/input/gesture.rs
 @@ -182,6 +182,9 @@ impl<S: 'static> Runtime<S> {
@@ -177,6 +274,27 @@ index cd34a00cd80c2d23f4fa4db6ff7119b194654706..128927b035ffbbe76d20ffad5af2ec2a
          match button {
              PointerButton::Primary => self.pointer_up(x, y),
              PointerButton::Secondary => self.secondary_up(x, y),
+@@ -238,8 +242,11 @@ impl<S: 'static> Runtime<S> {
+     /// composition, or which focused element should still hear its release if focus moves.
+     pub(super) fn note_key_down(&mut self, repeat: bool) {
+         let composing = self.composing();
++        let layer = self.active_key_layer();
++        let outside = self.layer_outside().map(|l| self.nodes[l].path.clone());
+         let focus = &self.focus;
+-        self.key_releases.down(composing, repeat, || focus.owned());
++        self.key_releases.down(composing, repeat, || outside.or_else(|| focus.owned()));
++        if layer.is_some() && !composing && !repeat { self.key_releases.mark_layer(); }
+     }
+ 
+     /// Suppresses key releases that belong to an IME composition (while preedit is open, or
+@@ -255,6 +262,7 @@ impl<S: 'static> Runtime<S> {
+     pub(super) fn route_key_up(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+         if self.eat_ime_key_up() { return false; }
+         tx.focused = self.focused_key();
++        if let Some(took) = self.layer_key_up(ev, tx) { return took; }
+         let pressed = self.key_releases.route().and_then(|p| self.live_index(&p));
+         let focused = self.focus.path().and_then(|p| self.live_index(p));
+         let secure = [pressed, focused].into_iter().flatten()
 diff --git a/crates/rune/src/runtime/input/hit.rs b/crates/rune/src/runtime/input/hit.rs
 index fcace5a750061cfb067596e7764369b6769e08e1..0776ac3e7ef1005387da2ec70fc8c5760d556c1b 100644
 --- a/crates/rune/src/runtime/input/hit.rs
@@ -190,6 +308,608 @@ index fcace5a750061cfb067596e7764369b6769e08e1..0776ac3e7ef1005387da2ec70fc8c576
      }
  
      /// Window point (x, y) in node `i`'s own layout points: from its top-left as drawn, divided
+diff --git a/crates/rune/src/runtime/input/key_layer.rs b/crates/rune/src/runtime/input/key_layer.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..2c0893b3267022d42c0f49b8785222be2cbb3450
+--- /dev/null
++++ b/crates/rune/src/runtime/input/key_layer.rs
+@@ -0,0 +1,142 @@
++//! Key layers (`El::key_layer`): an element, such as an open popup, that hears logical keys
++//! before the focused element without taking the focus.
++use super::*;
++use crate::Key;
++
++impl<S: 'static> Runtime<S> {
++    /// The active key layer: the last key layer in tree order that is mounted, not exiting and
++    /// that input may reach (so one behind an open modal is not active).
++    pub(super) fn active_key_layer(&self) -> Option<usize> {
++        (0..self.nodes.len()).rev().find(|&i| {
++            let f = &self.nodes[i].focus;
++            (f.layer.is_some() || f.layer_up.is_some()) && self.allowed(i) && !self.subtree_exiting(i) && !self.subtree_unmounted(i)
++        })
++    }
++    /// Node `i` is `root` or inside it.
++    pub(super) fn within(&self, i: usize, root: usize) -> bool {
++        std::iter::successors(Some(i), |&j| self.nodes[j].parent).any(|j| j == root)
++    }
++    /// The active key layer, while the focus is outside it (or nothing has focus).
++    pub(super) fn layer_outside(&self) -> Option<usize> {
++        let l = self.active_key_layer()?;
++        (!self.focused_index().is_some_and(|i| self.within(i, l))).then_some(l)
++    }
++    /// The active key layer, while the focus is inside it.
++    pub(super) fn layer_inside(&self) -> Option<usize> {
++        let l = self.active_key_layer()?;
++        self.focused_index().is_some_and(|i| self.within(i, l)).then_some(l)
++    }
++    fn call_layer(&mut self, l: usize, ev: &KeyEvent, tx: &mut Tx) -> bool {
++        let Some(f) = self.nodes[l].focus.layer.clone() else { return false };
++        Tx::took(f(states!(self), ev, tx), tx)
++    }
++    /// A key-down while a layer is active and the focus is outside it: the layer, then the
++    /// window's `on_key`, and nothing else. None when no layer takes the key this way.
++    pub(super) fn layer_key(&mut self, ev: &KeyEvent, repeat: bool, tx: &mut Tx) -> Option<bool> {
++        let l = self.active_key_layer()?;
++        // The repeat of a key held from before the layer became active goes to the layer like any
++        // key, as Compose sends every key event to the focused layer (#225).
++        let _ = repeat;
++        if self.focused_index().is_some_and(|i| self.within(i, l)) { return None; }
++        if self.call_layer(l, ev, tx) { return Some(true); }
++        Some(!self.playground_typing() && self.on_key.is_some_and(|f| Tx::took(self.app_key(f, ev, tx), tx)))
++    }
++    /// A key a focused field inside the active layer left: the layer hears it.
++    pub(super) fn layer_after_field(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
++        let Some(l) = self.layer_inside() else { return false };
++        if self.focused_input().is_none() { return false; }
++        self.key_releases.layer_heard(&ev.key);
++        self.call_layer(l, ev, tx)
++    }
++    /// With focus inside the active layer: Escape in a field there is the layer's, not the
++    /// field's (Compose's text field leaves Escape), and Tab cycles inside the layer. None when
++    /// neither applies.
++    pub(super) fn layer_inside_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> Option<bool> {
++        let l = self.layer_inside()?;
++        if ev.key == Key::Escape && self.focused_input().is_some() {
++            self.key_releases.layer_heard(&ev.key);
++            return Some(self.call_layer(l, ev, tx) || (!self.playground_typing() && self.on_key.is_some_and(|f| Tx::took(self.app_key(f, ev, tx), tx))));
++        }
++        if ev.key != Key::Tab || ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.logo { return None; }
++        let order: Vec<_> = self.tab_order().into_iter().filter(|&i| self.within(i, l)).collect();
++        if order.is_empty() { return Some(true); }
++        let at = order.iter().position(|&i| self.focus.is(&self.nodes[i].path));
++        let next = match at {
++            Some(i) if ev.mods.shift => (i + order.len() - 1) % order.len(),
++            Some(i) => (i + 1) % order.len(),
++            None if ev.mods.shift => order.len() - 1,
++            None => 0,
++        };
++        let path = self.nodes[order[next]].path.clone();
++        self.set_focus(Some(path.clone()), true);
++        tx.scroll_to.push(crate::runtime::ScrollReveal::into_view(None, path));
++        Some(true)
++    }
++    /// The default button may be pressed: no layer is active, or the window's default button is
++    /// inside the active one.
++    pub(super) fn layer_allows_default(&self) -> bool {
++        let Some(l) = self.active_key_layer() else { return true };
++        (0..self.nodes.len()).rev()
++            .find(|&i| self.nodes[i].focus.default && self.nodes[i].handlers.on_press.is_some() && self.allowed(i) && !self.subtree_exiting(i))
++            .is_none_or(|i| self.within(i, l))
++    }
++    /// With `App::modifier_keys` and the focus outside the active layer, a modifier key goes to
++    /// the layer (presses to `key_layer`, releases to `key_layer_up`), then to the window's `on_key`.
++    pub(super) fn layer_modifier(&mut self, ev: &KeyEvent, tx: &mut Tx) -> Option<bool> {
++        let l = self.layer_outside()?;
++        let f = if matches!(ev.key, Key::Modifier { pressed: true, .. }) { self.nodes[l].focus.layer.clone() } else { self.nodes[l].focus.layer_up.clone() };
++        if f.is_some_and(|f| Tx::took(f(states!(self), ev, tx), tx)) { return Some(true); }
++        Some(self.on_key.is_some_and(|f| Tx::took(self.app_key(f, ev, tx), tx)))
++    }
++    /// A key release while a layer is active, or after one was active for the keys held. None
++    /// when release routing is as without layers.
++    pub(super) fn layer_key_up(&mut self, ev: &KeyEvent, tx: &mut Tx) -> Option<bool> {
++        let active = self.active_key_layer();
++        let layer = self.key_releases.held_layer();
++        if !layer && active.is_none() { return None; }
++        let target = self.key_releases.route();
++        let Some(l) = active else { return Some(true) };
++        let target = target.and_then(|p| self.live_index(&p));
++        match target {
++            // The layer heard the key go down: its release handler, and nothing outside it.
++            Some(t) if t == l => {
++                if let Some(f) = self.nodes[l].focus.layer_up.clone() { Tx::took(f(states!(self), ev, tx), tx); }
++                Some(true)
++            }
++            // A key that went down inside the layer: the usual chain, confined to the layer, then the
++            // layer's release handler when nothing in it took the release and the layer heard the
++            // press, from a field inside that left it.
++            Some(t) if layer && self.within(t, l) => {
++                let chain: Vec<_> = std::iter::successors(Some(t), |&j| self.nodes[j].parent).take_while(|&j| self.within(j, l)).collect();
++                let mut took = false;
++                for i in chain {
++                    if let Some(f) = self.nodes[i].focus.key_up.clone() && Tx::took(f(states!(self), ev, tx), tx) { took = true; break; }
++                }
++                let heard = self.key_releases.take_layer_heard(&ev.key);
++                if !took && heard && let Some(f) = self.nodes[l].focus.layer_up.clone() { Tx::took(f(states!(self), ev, tx), tx); }
++                Some(true)
++            }
++            // Held from before the layer, with the focus outside it: its release goes to the layer, as
++            // Compose sends every key event to the focused layer (#225), and to nothing outside it.
++            Some(t) if !layer && !self.within(t, l) && !self.focused_index().is_some_and(|i| self.within(i, l)) => {
++                if let Some(f) = self.nodes[l].focus.layer_up.clone() { Tx::took(f(states!(self), ev, tx), tx); }
++                Some(true)
++            }
++            // From another layer, or nothing is held.
++            _ => Some(true),
++        }
++    }
++    /// Records which key layer is active while the focus is outside it. When one becomes active
++    /// that way, the focused element's physical handler hears `FocusLost`, as on blur.
++    pub(super) fn sync_key_layer(&mut self) {
++        let now = self.layer_outside().map(|l| self.nodes[l].path.clone());
++        if now.is_some() && now != self.key_layer_outside {
++            self.physical_focus_lost();
++        }
++        self.key_layer_outside = now;
++    }
++}
++
++#[cfg(test)]
++#[path = "key_layer_tests.rs"]
++mod tests;
+diff --git a/crates/rune/src/runtime/input/key_layer_tests.rs b/crates/rune/src/runtime/input/key_layer_tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..2bf21daae1c398f948c3a0b682d25d5a4366501c
+--- /dev/null
++++ b/crates/rune/src/runtime/input/key_layer_tests.rs
+@@ -0,0 +1,272 @@
++use super::*;
++use crate::{Cx, El, Env, Key, Mods, PhysicalInput, TextEdit, TextStyle, col, el, text_input};
++
++/// A button and a field behind; a popup (the key layer) with a button and a field in it; and,
++/// on request, a modal over everything with a button in it.
++#[derive(Default)]
++struct S {
++    layer: bool, layer2: bool, modal: bool, modal_layer: bool, pop_default: bool, defaults: Vec<&'static str>, focus_changes: Vec<bool>, back_field: TextEdit, pop_field: TextEdit,
++    log: Vec<String>, layer_takes: bool, lost: u32,
++}
++fn push(s: &mut S, who: &str, ev: &KeyEvent) { s.log.push(format!("{who} {:?}", ev.key)); }
++fn view(s: &S, _: &mut Cx<S>) -> El {
++    let mut root = col().size(300.0, 300.0)
++        .on_key_up(|s: &mut S, ev, _| { push(s, "root-up", ev); true })
++        .child(el().key("back").size(60.0, 30.0).focusable(true)
++            .on_key(|s: &mut S, ev, _| { push(s, "back", ev); true })
++            .on_key_up(|s: &mut S, ev, _| { push(s, "back-up", ev); true })
++            .on_physical_input(|s: &mut S, ev, _| { if matches!(ev, PhysicalInput::FocusLost) { s.lost += 1 } false })
++            .on_focus_change(|s: &mut S, f, _| s.focus_changes.push(f)))
++        .child(el().key("back_default").size(60.0, 30.0).default_button().on_press(|s: &mut S| s.defaults.push("back")))
++        .child(text_input(&s.back_field, TextStyle::new(14.0, 400.0)).single_line().key("back_field").size(100.0, 30.0)
++            .on_edit(|s: &mut S| &mut s.back_field));
++    if s.layer {
++        root = root.child(col().key("popup").size(200.0, 100.0)
++            .key_layer(|s: &mut S, ev, _| { push(s, "layer", ev); s.layer_takes })
++            .key_layer_up(|s: &mut S, ev, _| { push(s, "layer-up", ev); false })
++            .child(el().key("pop_a").size(60.0, 30.0).focusable(true).on_key(|_: &mut S, _, _| false))
++            .child(el().key("pop_b").size(60.0, 30.0).focusable(true).on_key(|_: &mut S, _, _| false))
++            .child(text_input(&s.pop_field, TextStyle::new(14.0, 400.0)).single_line().key("pop_field").size(100.0, 30.0)
++                .on_edit(|s: &mut S| &mut s.pop_field))
++            .child(if s.pop_default { el().key("pop_default").size(60.0, 30.0).default_button().on_press(|s: &mut S| s.defaults.push("pop")) } else { el() }));
++    }
++    if s.layer2 {
++        root = root.child(el().key("popup2").size(50.0, 50.0)
++            .key_layer(|s: &mut S, ev, _| { push(s, "layer2", ev); true })
++            .key_layer_up(|s: &mut S, ev, _| { push(s, "layer2-up", ev); true }));
++    }
++    if s.modal {
++        root = root.child(col().key("modal").absolute(0.0, 200.0).size(100.0, 60.0).modal(false, |s: &mut S| s.modal = false)
++            .child(el().key("modal_btn").size(60.0, 30.0).focusable(true)
++                .on_key(|s: &mut S, ev, _| { push(s, "modal", ev); true }))
++            .child(if s.modal_layer { el().key("modal_layer").size(30.0, 20.0).key_layer(|s: &mut S, ev, _| { push(s, "modal-layer", ev); true }) } else { el() }));
++    }
++    root
++}
++fn rt() -> Runtime<S> {
++    let mut rt = Runtime::new(S::default(), view, (300.0, 300.0), Env::new(true, 1.0));
++    rt.on_key = Some(|s, ev, _| { push(s, "window", ev); false });
++    rt.frame(0.0);
++    rt
++}
++fn focus(rt: &mut Runtime<S>, k: &'static str) { rt.update(move |_, tx| tx.focus(k, false)); rt.frame(0.0); assert_eq!(rt.focus.path().map(|p| p.rsplit('/').next().unwrap().to_owned()).as_deref(), Some(k)); }
++fn set(rt: &mut Runtime<S>, f: impl FnOnce(&mut S) + 'static) { rt.update(move |s, _| f(s)); rt.frame(0.0); }
++fn down(rt: &mut Runtime<S>, k: Key) { rt.key(KeyEvent { key: k, mods: Mods::default() }); rt.frame(0.0); }
++fn up(rt: &mut Runtime<S>, k: Key) { rt.key_up(KeyEvent { key: k, mods: Mods::default() }); rt.frame(0.0); }
++fn take_log(rt: &mut Runtime<S>) -> Vec<String> { std::mem::take(&mut rt.state.log) }
++fn focused(rt: &Runtime<S>) -> String { rt.focus.path().map(|p| p.rsplit('/').next().unwrap().to_owned()).unwrap_or_default() }
++
++#[test]
++fn with_focus_outside_the_layer_hears_keys_and_the_focus_stays() {
++    let mut rt = rt();
++    focus(&mut rt, "back");
++    set(&mut rt, |s| s.layer = true);
++    assert_eq!(rt.state.lost, 1, "the focused element hears FocusLost when the layer becomes active");
++    down(&mut rt, Key::Down);
++    down(&mut rt, Key::Tab);
++    assert_eq!(take_log(&mut rt), ["layer Down", "window Down", "layer Tab", "window Tab"], "a key the layer leaves goes only to the window");
++    assert_eq!(focused(&rt), "back", "Tab moved nothing");
++    rt.state.layer_takes = true;
++    down(&mut rt, Key::Escape);
++    assert_eq!(take_log(&mut rt), ["layer Escape"]);
++}
++
++#[test]
++fn with_a_field_outside_the_field_gets_no_text_and_no_paste() {
++    let mut rt = rt();
++    focus(&mut rt, "back_field");
++    set(&mut rt, |s| { s.layer = true; s.layer_takes = false });
++    down(&mut rt, Key::Text("a".into()));
++    rt.paste("pasted"); rt.frame(0.0);
++    assert_eq!(rt.state.back_field.text, "");
++    assert_eq!(take_log(&mut rt), ["layer Text(\"a\")", "window Text(\"a\")"]);
++    assert_eq!(focused(&rt), "back_field");
++}
++
++#[test]
++fn a_key_a_field_inside_the_layer_declines_goes_to_the_layer() {
++    let mut rt = rt();
++    set(&mut rt, |s| s.layer = true);
++    focus(&mut rt, "pop_field");
++    down(&mut rt, Key::Text("a".into()));
++    assert_eq!(rt.state.pop_field.text, "a", "the field edits as usual");
++    assert_eq!(take_log(&mut rt), Vec::<String>::new(), "a key the field took reaches no one else");
++    down(&mut rt, Key::Function(5));
++    assert_eq!(take_log(&mut rt), ["layer Function(5)", "window Function(5)"], "a key the field leaves");
++    up(&mut rt, Key::Function(5));
++    assert_eq!(take_log(&mut rt), ["layer-up Function(5)"], "and its release, which nothing inside takes, goes to the layer");
++}
++
++/// Escape in a field inside the layer goes to the layer, not to the field's editor, as Compose's
++/// text field leaves Escape: the field keeps the focus.
++#[test]
++fn escape_in_a_field_inside_the_layer_goes_to_the_layer() {
++    let mut rt = rt();
++    set(&mut rt, |s| s.layer = true);
++    focus(&mut rt, "pop_field");
++    down(&mut rt, Key::Escape);
++    assert_eq!((take_log(&mut rt), focused(&rt)), (vec!["layer Escape".to_owned(), "window Escape".to_owned()], "pop_field".to_owned()));
++}
++
++#[test]
++fn a_modifier_key_goes_to_the_layer() {
++    let mut rt = rt();
++    rt.set_modifier_keys(true);
++    focus(&mut rt, "back_field");
++    set(&mut rt, |s| s.layer = true);
++    down(&mut rt, Key::Modifier { modifier: crate::edit::Modifier::ShiftLeft, pressed: true });
++    down(&mut rt, Key::Modifier { modifier: crate::edit::Modifier::ShiftLeft, pressed: false });
++    assert_eq!(take_log(&mut rt), [
++        "layer Modifier { modifier: ShiftLeft, pressed: true }", "window Modifier { modifier: ShiftLeft, pressed: true }",
++        "layer-up Modifier { modifier: ShiftLeft, pressed: false }", "window Modifier { modifier: ShiftLeft, pressed: false }",
++    ]);
++}
++
++#[test]
++fn a_release_after_another_layer_became_active_is_consumed() {
++    let mut rt = rt();
++    focus(&mut rt, "back");
++    set(&mut rt, |s| s.layer = true);
++    down(&mut rt, Key::Down);
++    set(&mut rt, |s| s.layer2 = true);
++    take_log(&mut rt);
++    up(&mut rt, Key::Down);
++    assert_eq!(take_log(&mut rt), Vec::<String>::new(), "neither layer nor the content behind hears it");
++    down(&mut rt, Key::Down);
++    up(&mut rt, Key::Down);
++    assert_eq!(take_log(&mut rt), ["layer2 Down", "layer2-up Down"]);
++}
++
++#[test]
++fn tab_stays_inside_the_layer() {
++    let mut rt = rt();
++    set(&mut rt, |s| s.layer = true);
++    focus(&mut rt, "pop_a");
++    let mut seen = Vec::new();
++    for _ in 0..4 { down(&mut rt, Key::Tab); seen.push(focused(&rt)); }
++    assert!(seen.iter().all(|k| k.starts_with("pop_")), "{seen:?}");
++}
++
++#[test]
++fn a_release_goes_to_the_layer_and_never_to_the_content_behind() {
++    let mut rt = rt();
++    focus(&mut rt, "back");
++    set(&mut rt, |s| s.layer = true);
++    down(&mut rt, Key::Down);
++    up(&mut rt, Key::Down);
++    assert_eq!(take_log(&mut rt), ["layer Down", "window Down", "layer-up Down"], "the layer declined the release: nobody else hears it");
++}
++
++#[test]
++/// A key held from before the layer became active: its repeats and its release go to the layer, as
++/// Compose sends every key event to the focused layer (`CanvasLayersComposeScene.skiko.kt:292-293`,
++/// ui-desktop 1.12.1), and as Jewel's split button measures (`scenarios/split_buttons/held_keys.json`:
++/// Down held opens the menu, and its repeats move in it). Nothing behind the layer hears them.
++fn a_key_held_from_before_the_layer_goes_to_the_layer() {
++    let mut rt = rt();
++    focus(&mut rt, "back");
++    down(&mut rt, Key::Down);
++    assert_eq!(take_log(&mut rt), ["back Down"]);
++    set(&mut rt, |s| s.layer = true);
++    rt.repeat_key(KeyEvent { key: Key::Down, mods: Mods::default() }); rt.frame(0.0);
++    up(&mut rt, Key::Down);
++    // The layer leaves the repeat, so it goes on to the window's `on_key`, as any key it leaves.
++    assert_eq!(take_log(&mut rt), ["layer Down", "window Down", "layer-up Down"], "its repeat and its release go to the layer, not behind");
++}
++
++#[test]
++fn releases_after_the_layer_goes_are_consumed_until_no_key_is_held() {
++    let mut rt = rt();
++    focus(&mut rt, "back");
++    set(&mut rt, |s| s.layer = true);
++    down(&mut rt, Key::Escape);
++    set(&mut rt, |s| s.layer = false);
++    take_log(&mut rt);
++    up(&mut rt, Key::Escape);
++    assert_eq!(take_log(&mut rt), Vec::<String>::new());
++    down(&mut rt, Key::Down);
++    up(&mut rt, Key::Down);
++    assert_eq!(take_log(&mut rt), ["back Down", "back-up Down"], "normal routing again");
++}
++
++/// A layer behind an open modal is not active, and one inside the modal is.
++#[test]
++fn a_layer_behind_a_modal_is_not_active() {
++    let mut rt = rt();
++    set(&mut rt, |s| { s.layer = true; s.modal = true });
++    focus(&mut rt, "modal_btn");
++    down(&mut rt, Key::Down);
++    assert_eq!(take_log(&mut rt), ["modal Down"], "the layer behind the modal hears nothing");
++    set(&mut rt, |s| s.modal_layer = true);
++    down(&mut rt, Key::Down);
++    assert_eq!(take_log(&mut rt), ["modal-layer Down"], "the layer inside the modal takes the key before the focused button");
++}
++
++/// A key that went down inside the layer: its release goes up from the focused element and stops
++/// at the layer's root, so the window root's `on_key_up` does not hear it.
++#[test]
++fn a_release_inside_the_layer_stops_at_its_root() {
++    let mut rt = rt();
++    set(&mut rt, |s| s.layer = true);
++    focus(&mut rt, "pop_a");
++    down(&mut rt, Key::Down);
++    take_log(&mut rt);
++    up(&mut rt, Key::Down);
++    assert_eq!(take_log(&mut rt), Vec::<String>::new());
++}
++
++/// Return presses the window's default button only when it is inside the active layer.
++#[test]
++fn return_presses_the_default_button_only_inside_the_layer() {
++    let mut rt = rt();
++    set(&mut rt, |s| s.layer = true);
++    focus(&mut rt, "pop_a");
++    down(&mut rt, Key::Enter);
++    assert_eq!(rt.state.defaults, Vec::<&str>::new(), "the default button behind the layer");
++    set(&mut rt, |s| s.pop_default = true);
++    down(&mut rt, Key::Enter);
++    assert_eq!(rt.state.defaults, ["pop"], "the default button inside the layer");
++}
++
++/// A field outside the active layer gets no input method events.
++#[test]
++fn a_field_outside_the_layer_gets_no_input_method_events() {
++    let mut rt = rt();
++    focus(&mut rt, "back_field");
++    set(&mut rt, |s| s.layer = true);
++    rt.ime(crate::Ime::Commit("x".into())); rt.frame(0.0);
++    assert_eq!((rt.state.back_field.text.as_str(), focused(&rt)), ("", "back_field".to_owned()));
++}
++
++/// The layer becoming active and taking keys moves no focus: `on_focus_change` does not fire.
++#[test]
++fn the_layer_does_not_fire_on_focus_change() {
++    let mut rt = rt();
++    focus(&mut rt, "back");
++    rt.frame(0.0);
++    assert_eq!(rt.state.focus_changes, [true], "focusing Back fires once, a frame later");
++    rt.state.focus_changes.clear();
++    set(&mut rt, |s| s.layer = true);
++    down(&mut rt, Key::Down);
++    assert_eq!(take_log(&mut rt), ["layer Down", "window Down"]);
++    assert_eq!((rt.state.focus_changes.clone(), focused(&rt)), (Vec::new(), "back".to_owned()));
++}
++
++/// After the layer goes with a key held, a new key-down does not end the consuming: every
++/// release is consumed until no key is held, then routing is normal again.
++#[test]
++fn a_new_key_down_does_not_end_the_consuming_after_the_layer_goes() {
++    let mut rt = rt();
++    focus(&mut rt, "back");
++    set(&mut rt, |s| s.layer = true);
++    down(&mut rt, Key::Escape);
++    set(&mut rt, |s| s.layer = false);
++    down(&mut rt, Key::Down);
++    assert_eq!(take_log(&mut rt), ["layer Escape", "window Escape", "back Down"], "the new key-down goes to the focus as usual");
++    up(&mut rt, Key::Down);
++    up(&mut rt, Key::Escape);
++    assert_eq!(take_log(&mut rt), Vec::<String>::new(), "both releases are consumed");
++    down(&mut rt, Key::Down);
++    up(&mut rt, Key::Down);
++    assert_eq!(take_log(&mut rt), ["back Down", "back-up Down"]);
++}
+diff --git a/crates/rune/src/runtime/input/key_releases.rs b/crates/rune/src/runtime/input/key_releases.rs
+index c7f80d4de208d836ee72d87f058fb811fa758628..f89c73bd7944e2d516e12beeb0d0833636643bfc 100644
+--- a/crates/rune/src/runtime/input/key_releases.rs
++++ b/crates/rune/src/runtime/input/key_releases.rs
+@@ -19,12 +19,18 @@ enum Eat {
+ struct Held {
+     keys: NonZeroU32,
+     focus: Option<String>,
++    /// A key layer was active when one of the held keys went down: until none is held, the
++    /// releases stay out of the content outside it.
++    layer: bool,
+ }
+ 
+ #[derive(Default)]
+ pub(super) struct KeyReleases {
+     eat: Eat,
+     held: Option<Held>,
++    /// The held keys whose press a field inside the active key layer left, so the layer heard it:
++    /// their releases go to the layer's release handler when nothing inside it takes them.
++    layer_heard: Vec<crate::Key>,
+ }
+ 
+ impl KeyReleases {
+@@ -41,10 +47,22 @@ impl KeyReleases {
+         } else if !repeat {
+             self.eat = Eat::None;
+             let keys = self.held.as_ref().map_or(NonZeroU32::MIN, |h| h.keys.saturating_add(1));
+-            self.held = Some(Held { keys, focus: focus() });
++            let layer = self.held.as_ref().is_some_and(|h| h.layer);
++            self.held = Some(Held { keys, focus: focus(), layer });
+         }
+     }
+ 
++    /// The key that just went down went down while a key layer was active.
++    pub(super) fn mark_layer(&mut self) {
++        if let Some(h) = self.held.as_mut() { h.layer = true; }
++    }
++
++    /// Keys are held that went down with no key layer active.
++    pub(super) fn held_before_layer(&self) -> bool { self.held.as_ref().is_some_and(|h| !h.layer) }
++
++    /// A key layer was active when one of the held keys went down.
++    pub(super) fn held_layer(&self) -> bool { self.held.as_ref().is_some_and(|h| h.layer) }
++
+     /// The input method took a key: its release comes back up unheard.
+     pub(super) fn ime_took_key(&mut self) {
+         if self.eat == Eat::None { self.eat = Eat::One; }
+@@ -77,11 +95,23 @@ impl KeyReleases {
+         let focus = held.focus.clone();
+         match NonZeroU32::new(held.keys.get() - 1) {
+             Some(keys) => held.keys = keys,
+-            None => self.held = None,
++            None => { self.held = None; self.layer_heard.clear(); }
+         }
+         focus
+     }
+ 
++    /// The layer heard `key` go down, from a field inside it that left it.
++    pub(super) fn layer_heard(&mut self, key: &crate::Key) {
++        if !self.layer_heard.contains(key) { self.layer_heard.push(key.clone()) }
++    }
++
++    /// Whether the layer heard `key` go down, forgetting it: its release is coming.
++    pub(super) fn take_layer_heard(&mut self, key: &crate::Key) -> bool {
++        let at = self.layer_heard.iter().position(|k| k == key);
++        if let Some(i) = at { self.layer_heard.remove(i); }
++        at.is_some()
++    }
++
+     /// The window gets no more keys: nothing is held, and the input method takes nothing.
+     pub(super) fn lost(&mut self) { *self = Self::default(); }
+ }
+diff --git a/crates/rune/src/runtime/input/keys.rs b/crates/rune/src/runtime/input/keys.rs
+index 14e6a414499c5225c79abdb8adc6e7c1a28eb5dc..63d8ff8c164c6a9204a1b0de8f54827dfc50ca3c 100644
+--- a/crates/rune/src/runtime/input/keys.rs
++++ b/crates/rune/src/runtime/input/keys.rs
+@@ -10,6 +10,7 @@ impl<S: 'static> Runtime<S> {
+         one.focused = self.focused_key();
+         if matches!(ev.key, crate::Key::Modifier { .. }) { return !repeat && self.route_modifier(ev, one); }
+         one.key_repeat = repeat;
++        if let Some(took) = self.layer_key(ev, repeat, one) { return took; }
+         let shown = self.focus.keyboard() || self.focus.hovered();
+         if focus::navigates(ev) { self.focus.step(focus_machine::FocusEvent::Navigated); }
+         // With no focused element, app-owned navigation (e.g. a toolbar)
+@@ -20,7 +21,7 @@ impl<S: 'static> Runtime<S> {
+         if matches!(ev.key, crate::Key::Enter | crate::Key::Escape) && self.composing() { return true; }
+         if self.element_key(ev, one) { return true; }
+         one.physical_key = None;
+-        if self.default_button_key(ev, one) { return true; }
++        if self.layer_allows_default() && self.default_button_key(ev, one) { return true; }
+         one.physical_key = physical_key;
+         if self.playground_nav(ev, one) { return true; }
+         if app_first && !self.playground_typing() && let Some(f) = self.on_key && Tx::took(self.app_key(f, ev, one), one) { return true; }
+@@ -33,6 +34,7 @@ impl<S: 'static> Runtime<S> {
+             return true;
+         }
+         one.physical_key = None;
++        if let Some(took) = self.layer_inside_key(ev, one) { return took; }
+         // Inside a list item or code block, Tab (and Shift+Tab in lists) edits the document by default.
+         if ev.key == crate::edit::Key::Tab
+             && !ev.mods.cmd
+@@ -82,6 +84,7 @@ impl<S: 'static> Runtime<S> {
+             if handled { return true; }
+         }
+         one.physical_key = physical_key;
++        if self.layer_after_field(ev, one) { return true; }
+         if !app_first && !self.playground_typing() && let Some(f) = self.on_key && Tx::took(self.app_key(f, ev, one), one) {
+             log_event!(self, "key {:?}", ev.key);
+             return true;
+@@ -208,7 +211,7 @@ impl<S: 'static> Runtime<S> {
+             sub(states!(self), tx);
+         } else if out.submit {
+             // A field with nothing to submit passes Return to the default button, as in a sheet.
+-            self.press_default_button(tx);
++            if self.layer_allows_default() { self.press_default_button(tx); }
+         }
+         true
+     }
+@@ -287,21 +290,25 @@ impl<S: 'static> Runtime<S> {
+     }
+ 
+     pub fn paste(&mut self, text: impl Into<String>) {
++        if self.layer_outside().is_some() { return; }
+         self.queue.push(Action::Paste(crate::ClipboardContent::new(text), None));
+     }
+     /// [`Runtime::paste`] with several forms, as from another app's clipboard: its HTML is
+     /// sanitised as a real paste's is. For tests and scripts.
+     pub fn paste_content(&mut self, content: crate::ClipboardContent) {
++        if self.layer_outside().is_some() { return; }
+         self.queue.push(Action::Paste(content.untrusted(), None));
+     }
+ 
+     pub(super) fn app_paste_handler(&self) -> Option<crate::el::PasteFn> {
++        if self.layer_outside().is_some() { return None; }
+         self.nodes.get(self.active_modal().unwrap_or_else(|| self.app_root()))?.handlers.on_paste.clone()
+     }
+     pub(crate) fn accepts_paste(&self) -> bool {
+         self.paste_target().is_some() || self.app_paste_handler().is_some()
+     }
+     pub(crate) fn paste_target(&self) -> Option<String> {
++        if self.layer_outside().is_some() { return None; }
+         self.focused_input().filter(|i| i.access.is_some()).and(self.focus.owned())
+     }
+     /// What the paste target hears: every form, images too, for a field with
+@@ -321,6 +328,7 @@ impl<S: 'static> Runtime<S> {
+         }
+     }
+     pub(crate) fn paste_result(&mut self, target: Option<String>, content: crate::ClipboardContent) {
++        if self.layer_outside().is_some() { return; }
+         self.queue.push(Action::Paste(content, Some(target)));
+     }
+     pub(crate) fn read_result(&mut self, id: u64, content: crate::ClipboardContent) {
+diff --git a/crates/rune/src/runtime/input/modifier_keys.rs b/crates/rune/src/runtime/input/modifier_keys.rs
+index a44f7e853509b863fbc10e36199a0c54d7ee2487..b44c071760b44e6c16dcc8b547dd1489b64ed6b8 100644
+--- a/crates/rune/src/runtime/input/modifier_keys.rs
++++ b/crates/rune/src/runtime/input/modifier_keys.rs
+@@ -177,6 +177,7 @@ impl<S: 'static> Runtime<S> {
+     pub(super) fn route_modifier(&mut self, ev: &KeyEvent, one: &mut Tx) -> bool {
+         if !self.modifier_keys.enabled { return false; }
+         one.key_repeat = false;
++        if let Some(took) = self.layer_modifier(ev, one) { return took; }
+         let app_first = self.focus.path().is_none();
+         if app_first && let Some(f) = self.on_key && Tx::took(self.app_key(f, ev, one), one) { return true; }
+         if let Some(f) = self.focused_input().and_then(|input| input.key.clone())
+diff --git a/crates/rune/src/runtime/input/physical.rs b/crates/rune/src/runtime/input/physical.rs
+index 84197ff886ad0d6c3f6a16d033f870be87b57dc2..1498a0917cf0202b3df3102e2e41dfa0fdce7f82 100644
+--- a/crates/rune/src/runtime/input/physical.rs
++++ b/crates/rune/src/runtime/input/physical.rs
+@@ -199,6 +199,7 @@ impl<S: 'static> Runtime<S> {
+     }
+     /// The focused element's `on_physical_input` handler; true if it consumed `event`.
+     fn offer_physical(&mut self, event: &PhysicalInput, tx: &mut Tx, live: &mut Option<bool>) -> bool {
++        if !matches!(event, PhysicalInput::FocusLost) && self.layer_outside().is_some() { return false; }
+         let Some(handler) = self.focus.path().and_then(|p| self.node(p))
+             .and_then(|n| n.focus.physical.clone()) else { return false };
+         let mut one = Tx { key_repeat: matches!(event, PhysicalInput::Key { repeat: true, .. }), ..self.transaction() };
 diff --git a/crates/rune/src/runtime/input/pointer.rs b/crates/rune/src/runtime/input/pointer.rs
 index 8f057f13d93b27b1373437a6c0906eb909a496ba..4653c8cd54d007074d37e97f582371c7a7e7e538 100644
 --- a/crates/rune/src/runtime/input/pointer.rs

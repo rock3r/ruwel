@@ -11,7 +11,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-on_focus_change.patch` | `El::on_focus_change` |
 | `rune-pixel-centring.patch` | Centring rounded to device pixels (#139) |
 | `rune-scroll-a11y.patch` | Children scrolled out of view stay in the accessibility tree (#255) |
-| `rune-ruwel-input.patch` | Ruwel's input requests, one patch for the file rule: `El::input_press_drags` and `PointerEvent::pressing` (#285); `El::input_focus_empty_on_release` (#292); `El::on_any_press` (#234) |
+| `rune-ruwel-input.patch` | Ruwel's input requests, one patch for the file rule: `El::input_press_drags` and `PointerEvent::pressing` (#285); `El::input_focus_empty_on_release` (#292); `El::on_any_press` (#234); `El::key_layer` (#225) |
 | `rune-element-info.patch` | Laid-out text size, truncation and clip axes on `ElementInfo` (#289) |
 
 Each patch owns its files: no two patches change the same file. That keeps each patch separable
@@ -82,6 +82,7 @@ patch:
 | `El::input_press_drags`, `PointerEvent::pressing` (#285) | `el.rs`, `el/text.rs`, `runtime/input/pointer.rs`, `runtime/input/hit.rs`, `runtime/input/secondary.rs`, `runtime/input/drop.rs`, `runtime/selection/click.rs`, `runtime/input_click_tests.rs` |
 | `El::input_focus_empty_on_release` (#292) | `el.rs`, `el/text.rs`, `runtime/selection/click.rs`, `runtime/input/pointer.rs`, `runtime/input_click_tests.rs` |
 | `El::on_any_press` (#234) | `el/focus.rs`, `runtime.rs`, `runtime/frame.rs`, `runtime/input/gesture.rs`, `runtime/input/pointer.rs`, `runtime/input/secondary.rs`, `runtime/input/press_observer.rs` (new) |
+| `El::key_layer`, `El::key_layer_up` (#225) | `el.rs`, `el/focus.rs`, `runtime.rs`, `runtime/commit/apply.rs`, `runtime/input/app_ime.rs`, `runtime/input/gesture.rs`, `runtime/input/keys.rs`, `runtime/input/key_releases.rs`, `runtime/input/modifier_keys.rs`, `runtime/input/physical.rs`, `runtime/input/key_layer.rs` (new), `runtime/input/key_layer_tests.rs` (new) |
 
 ### El::input_press_drags (#285)
 
@@ -206,7 +207,7 @@ The patch's seven tests are in `runtime/input/press_observer.rs`:
 `a_primary_press_while_the_secondary_is_held_isnt_reported`,
 `the_observers_are_found_again_after_a_commit`, `a_press_while_another_is_held_isnt_reported`,
 `a_button_pressed_under_a_capture_still_counts_as_down`, and
-`behind_a_modal_only_the_modal_s_observers_hear_a_press`. All 1805 tests of Rune's library pass.
+`behind_a_modal_only_the_modal_s_observers_hear_a_press`. All 1821 tests of Rune's library pass.
 A press while another button's press holds the pointer goes nowhere, but every entry point
 (`pointer_down`, `button_down`, `secondary_down`) still notes its button down before any early
 return, so a later press with it held starts no new gesture and calls no observer (the prototype
@@ -221,6 +222,51 @@ nothing. `a_secondary_press_in_a_submenu_is_not_outside_the_menu` in
 `rune-intui/src/fixtures/popup_submenus.rs` checks a secondary press in a submenu that sticks out of
 the menu. Both fail without the observer. `a_press_outside_dismisses_and_goes_no_further` in
 `rune-intui/src/ruwel/popup.rs` checks the secondary button with the others.
+
+### El::key_layer (#225)
+
+`El::key_layer(f)` and `El::key_layer_up(f)` let an element hear the keys while another element
+keeps the keyboard focus, as Compose's focusable in-window popup does: the scene sends each key to
+the focused layer only, and to the content behind only when no layer has focus. Rune sends a key
+only to the focused element and its ancestors, so a popup heard keys only when its opener forwarded
+them, and not at all while the focus was on any other control behind it, a text field included.
+
+The prototype on branch `agent/proto-225` measured and checked this contract:
+
+- **Which layer is active.** At most one: the last element in tree order with either handler that
+  is mounted, not exiting, and that input may reach. A layer behind an open modal isn't.
+- **Focus outside the layer.** A key-down goes to `key_layer`, then, if the layer leaves it, to the
+  window's `on_key`, and nowhere else: no default button, no Tab traversal, no field editing, no
+  paste, no input method events for the focused element. The focused element keeps its focus, and
+  `on_focus_change` doesn't fire.
+- **Focus inside the layer.** A key goes to the focused element first, as before. A key a text
+  field inside the layer leaves comes to `key_layer`, and so does Escape, which the field doesn't
+  take. Tab stays among the layer's controls, and Return presses the default button only inside it.
+- **Releases.** A release goes to `key_layer_up` when its key-down went to the layer, and never to
+  the content behind. A key that went down inside the layer goes up through the chain inside it,
+  and, when nothing there takes the release and a field inside left its press to the layer, to
+  `key_layer_up` too, so a layer that tracks the keys it heard sees each come up (the prototype
+  stopped at the layer's root; `a_key_a_field_inside_the_layer_declines_goes_to_the_layer` checks
+  it).
+- **Keys held from before the layer.** Their repeats go to the layer like any key, and their
+  release to `key_layer_up`, while the focus is outside the layer. The prototype consumed both. Jewel
+  measures otherwise: on its split button (`scenarios/split_buttons/held_keys.json`), Down held
+  opens the menu and its repeats move the focus among the menu's items, as Compose sends every key
+  event, down, repeat and up, to the focused layer (`processKeyEvent` in
+  `scene/CanvasLayersComposeScene.skiko.kt:292-293`, ui-desktop 1.12.1). The scenario's `key_up` of
+  Down after the menu opens changes nothing in Jewel, and nothing in Ruwel, whose menu has no
+  release handler. `a_key_held_from_before_the_layer_goes_to_the_layer` in the patch's tests checks
+  both, and fails with the prototype's rule. A key held from another layer stays consumed.
+
+Ruwel's focusable popups (`popup_layer` in `rune-intui/src/ruwel/popup.rs`) are key layers that
+send every key to `forward_keys`. A popup that isn't focusable, as a combo box's list or a tooltip,
+isn't one, and leaves the keys where they go.
+
+The patch's sixteen tests are in `runtime/input/key_layer_tests.rs`. All 1821 tests of Rune's
+library pass. In Ruwel, `keys_go_to_the_popup_while_a_control_behind_it_has_focus`,
+`keys_go_to_the_popup_while_a_text_field_behind_it_has_focus` and
+`escape_in_a_text_field_inside_the_popup_closes_it` in `rune-intui/src/ruwel/popup.rs` fail
+without the layer.
 
 ## rune-element-info.patch
 

@@ -14,10 +14,11 @@
 //!   it into the popup, and the opener keeps its focus look in `Ix` until the popup closes and it
 //!   takes Rune's focus back.
 //! - **Every key goes to the popup** (L:292-293, 510-515): none reaches the content behind, not even
-//!   Tab. Rune routes keys only to the focused element and its ancestors: while the opener has focus,
-//!   its `on_key` calls [`forward_keys`], as rune-kit's `popup_list` does, and while a control in the
-//!   popup has it, the popup's own `on_key` does. An element's `on_key` runs before Tab traversal,
-//!   the default button and the window's `on_key`.
+//!   Tab. A focusable popup is a Rune key layer (`El::key_layer`, rune-ruwel-input.patch, #225):
+//!   while the focus is outside it, on the opener or on any control behind it, a text field
+//!   included, every key goes to [`forward_keys`] and no further, and the focus stays where it is.
+//!   While a control in the popup has the focus, the popup's own `on_key` calls [`forward_keys`],
+//!   and a key a text field in the popup leaves, Escape among them, comes to the layer.
 //!   Escape that the popup leaves dismisses it (P:423-436, Compose's back navigation).
 //! - **A press outside dismisses the popup** on press, of any button (P:440-452), **and goes no
 //!   further** (L:358-382): a layer that fills the window, under the popup, takes it. Rune sends a
@@ -45,7 +46,6 @@
 //! (rune-ruwel-input.patch, #234) now lets an element see such a press without taking it; the
 //! combo boxes don't use it yet.
 //!
-//! Not done here: a popup that opens while another element has focus (see #225).
 use super::HasIx;
 use rune::{Cx, El, KeyEvent, Key, PointerButton, Tx, el};
 use std::rc::Rc;
@@ -216,8 +216,12 @@ pub fn popup_layer<S: HasIx>(cx: &Cx<S>, key: &'static str, props: PopupProperti
         if d.phase == rune::Phase::Down && let Some(f) = &press { f(s, tx) }
         if d.phase == rune::Phase::Up && inside && let Some(f) = &click { f(s, tx) }
     });
+    let layer_keys = keys.clone();
     let mut panel = el().key(key).child(others).child(primary).child(content)
         .on_key(move |s: &mut S, k, tx| forward_keys(s, k, tx, props, &keys));
+    // A focusable popup takes the keys while it is open, wherever the focus is (#225); one that
+    // isn't leaves them where they go.
+    if props.focusable { panel = panel.key_layer(move |s: &mut S, k, tx| forward_keys(s, k, tx, props, &layer_keys)) }
     if let Some((w, h)) = max { panel = panel.max_w(w).max_h(h) }
     panel = match placement {
         PopupPlacement::Anchored { anchor, side, align, gap } => panel.anchored(anchor, side, align, gap),
@@ -588,6 +592,98 @@ mod tests {
         let tree = rt.accessibility_json().to_string();
         for k in ["\"open\"", "\"behind\"", "\"item\"", "\"popup\""] { assert!(tree.contains(k), "{k} in {tree}") }
         assert!(!tree.contains("popup__layer"), "the layer isn't in the tree");
+    }
+
+    /// #225: a popup gets every key while it is open, also when the focus is on a control behind it
+    /// that is not its opener. Compose sends each key to the focused layer only, and to the content
+    /// behind only when no layer has focus (`CanvasLayersComposeScene.skiko.kt` 292-293), so here
+    /// Down, Space, Return and a letter go to the popup, Escape dismisses it, and neither the Behind
+    /// button nor the text field behind hears a key.
+    mod key_layer {
+        use super::*;
+        use rune::TextEdit;
+
+        #[derive(Default)]
+        pub(super) struct K { pub ix: Ix, pub open: bool, pub behind: u32, pub dismissed: u32, pub keys: Vec<String>, pub field: TextEdit, pub pop_field: TextEdit }
+        impl HasIx for K {
+            fn ix(&self) -> &Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+        }
+        fn h() -> PopupHandlers<K> {
+            PopupHandlers::dismiss(|s: &mut K, tx| { s.open = false; s.dismissed += 1; closed(s, tx) })
+                .key(|s: &mut K, k, _| { s.keys.push(format!("{:?}", k.key)); k.key != Key::Escape })
+        }
+        /// A text input keyed `key` itself, so the test can focus it: Ruwel's text field keys its box.
+        fn field(t: &Theme, key: &'static str, edit: &TextEdit, access: fn(&mut K) -> &mut TextEdit) -> El {
+            rune::text_input(edit, t.body()).single_line().key(key).w(120.0).on_edit(move |s: &mut K| access(s))
+        }
+        fn v(s: &K, cx: &mut rune::Cx<K>) -> El {
+            let t = &Theme::light();
+            let open = button_opener(button(s, t, "open", "Open", ButtonKind::Outlined, true, |s: &mut K| { s.open = true; opened(s, "popup") }),
+                "open", |s: &K| s.open, PopupProperties::FOCUSABLE, h());
+            let mut root = col().w_full().h_full().padding(16.0).gap(8.0).child(row().child(open))
+                .child(row().child(button(s, t, "behind", "Behind", ButtonKind::Outlined, true, |s: &mut K| s.behind += 1)))
+                .child(field(t, "field", &s.field, |s: &mut K| &mut s.field));
+            if s.open {
+                root = root.child(popup_layer(cx, "popup", PopupProperties::FOCUSABLE, h(),
+                    PopupPlacement::Anchored { anchor: "open", side: Side::Right, align: Align::Start, gap: 2.0 },
+                    || col().padding(8.0).child(text("Item"))
+                        .child(field(t, "pop_field", &s.pop_field, |s: &mut K| &mut s.pop_field))));
+            }
+            root
+        }
+        pub(super) fn rt() -> Runtime<K> {
+            let mut rt = crate::ruwel::fonts::runtime(K::default(), v, (320.0, 240.0), Env::new(false, 2.0));
+            settle(&mut rt);
+            let (x, y) = rt.find("open").unwrap();
+            rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
+            assert!(rt.state.open);
+            rt
+        }
+        pub(super) fn press(rt: &mut Runtime<K>, k: Key) {
+            rt.key(KeyEvent { key: k.clone(), mods: Mods::default() }); rt.key_up(KeyEvent { key: k, mods: Mods::default() }); settle(rt);
+        }
+        pub(super) fn focus(rt: &mut Runtime<K>, k: &'static str) {
+            rt.update(move |_, tx| tx.focus(k, false)); settle(rt);
+            assert_eq!(rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key).as_deref(), Some(k));
+        }
+        /// What happened, as one line: the keys the popup heard, the Behind button's presses, the
+        /// field's text, and whether the popup is still open.
+        pub(super) fn seen(rt: &Runtime<K>) -> String {
+            format!("popup heard {:?}; behind pressed {}; field text {:?}; open {}", rt.state.keys, rt.state.behind, rt.state.field.text, rt.state.open)
+        }
+    }
+
+    #[test]
+    fn keys_go_to_the_popup_while_a_control_behind_it_has_focus() {
+        use key_layer::*;
+        let mut rt = rt();
+        focus(&mut rt, "behind");
+        for k in [Key::Down, Key::Text(" ".into()), Key::Enter, Key::Escape] { press(&mut rt, k) }
+        assert_eq!(seen(&rt), "popup heard [\"Down\", \"Text(\\\" \\\")\", \"Enter\", \"Escape\"]; behind pressed 0; field text \"\"; open false");
+    }
+
+    #[test]
+    fn keys_go_to_the_popup_while_a_text_field_behind_it_has_focus() {
+        use key_layer::*;
+        let mut rt = rt();
+        focus(&mut rt, "field");
+        for k in [Key::Text("a".into()), Key::Down, Key::Escape] { press(&mut rt, k) }
+        assert_eq!(seen(&rt), "popup heard [\"Text(\\\"a\\\")\", \"Down\", \"Escape\"]; behind pressed 0; field text \"\"; open false");
+    }
+
+    /// A text field inside the popup has the focus. Escape closes the popup, as in Compose: its text
+    /// field leaves Escape, and an Escape nothing takes is a back event, which a focusable popup's
+    /// back handler takes (`ComposeSceneMediator.desktop.kt` 605-608, `Popup.skiko.kt` 421-437).
+    #[test]
+    fn escape_in_a_text_field_inside_the_popup_closes_it() {
+        use key_layer::*;
+        let mut rt = rt();
+        focus(&mut rt, "pop_field");
+        press(&mut rt, Key::Text("a".into()));
+        press(&mut rt, Key::Escape);
+        assert_eq!(format!("{}; pop field text {:?}", seen(&rt), rt.state.pop_field.text),
+            "popup heard [\"Escape\"]; behind pressed 0; field text \"\"; open false; pop field text \"a\"");
     }
 
     #[test]

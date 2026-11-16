@@ -4,7 +4,8 @@
 # centring rounded to device pixels as in Compose (rune-pixel-centring.patch, #139), scrolled-out
 # children kept in the accessibility tree (rune-scroll-a11y.patch, #255), Ruwel's input requests
 # (rune-ruwel-input.patch: a text field's press sent to its drag handler as well, #285; an empty
-# field focused on the release, #292; a press observed without being taken, #234), and laid-out
+# field focused on the release, #292; a press observed without being taken, #234; keys for a
+# popup while another element keeps the focus, #225), and laid-out
 # text and clip axes on ElementInfo (rune-element-info.patch, #289).
 set -eu
 H=$(cd "$(dirname "$0")" && pwd)
