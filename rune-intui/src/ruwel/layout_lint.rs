@@ -9,7 +9,7 @@
 //! 3. `escape`: a drawn non-text element whose visible part leaves its parent horizontally.
 //!    Vertical spill is not flagged, so vertical scroll content stays quiet.
 //! 4. `offscreen`: the visible part of a text or interactive control leaves the window.
-//! 5. `text-overlap`: two sibling texts whose visible boxes overlap.
+//! 5. `text-overlap`: two sibling texts whose visible boxes overlap, unless one is stuck sticky.
 //!
 //! Known cases where a fixture or showcase page trips a rule because of an upstream Jewel bug live
 //! in `parity/allowed_lint.json`, judged through [`LintLedger`] with the same rules as
@@ -134,6 +134,8 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
             // 2. Clip: partly visible when the cut comes from a non-scrolling clip, whether at
             // rest or inside a scrolled viewport. Walk outward from `e` so a scroll viewport
             // absorbs its own edge cut before an outer rounded frame sitting flush around it.
+            // The walk goes past raised elements: raising changes the paint order, not what
+            // clips them, and `visible` already holds the cut (#295).
             let non_scroll_edge_cut = |axis: usize, min_edge: bool, e_edge: f32, vis_edge: f32| {
                 let raw_cut = (if min_edge { vis_edge - e_edge } else { e_edge - vis_edge }).max(0.0);
                 if raw_cut <= TOL {
@@ -143,9 +145,7 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
                 let mut fixed_cut = 0.0_f32;
                 let mut saw_clip = false;
                 let mut cur = e;
-                while !cur.raised
-                    && let Some(a) = parent_of(cur)
-                {
+                while let Some(a) = parent_of(cur) {
                     if a.clips {
                         saw_clip = true;
                         let a_edge = if min_edge { a.rect[axis] } else { a.rect[axis] + a.rect[axis + 2] };
@@ -169,7 +169,9 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
             // 1. Text overflow: exact laid-out width/height against the element's inner content
             // box, plus horizontal/vertical overflow past non-scrolling, non-raised ancestors.
             // A row mate's span counts against this text only when this text refuses to shrink
-            // (`w >= tw - 0.5`) and removing its width resolves the ancestor excess.
+            // (`w >= tw - 0.5`) and removing its width resolves the ancestor excess. Its width
+            // pushes the mates after it past the end; the mates before it go past the start only
+            // when the row is pressed against its end, as end-packed content that overflows (#295).
             let inner_w = (w - e.inset[0] - e.inset[2]).max(0.0);
             let inner_h = (h - e.inset[1] - e.inset[3]).max(0.0);
             let [tw, th] = laid_out_text_size(e);
@@ -203,7 +205,9 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
                 if aw > 0.5 {
                     over_x = over_x.max(ax - x).max(x + w - (ax + aw));
                     if let Some((span_x0, span_x1)) = row_span {
-                        let span_over = (ax - span_x0).max(span_x1 - (ax + aw));
+                        let end_over = span_x1 - (ax + aw);
+                        let start_over = if span_x1 >= ax + aw - TOL { ax - span_x0 } else { 0.0 };
+                        let span_over = start_over.max(end_over);
                         if span_over - w <= TOL {
                             over_x = over_x.max(span_over);
                         }
@@ -250,10 +254,14 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
         }
     }
 
-    // 5. Sibling texts that overlap.
+    // 5. Sibling texts that overlap. A stuck sticky element draws over the siblings that scroll
+    // under it by design, so a pair with one stuck is skipped (#295).
     for sibs in text_by_parent.values() {
         for (i, a) in sibs.iter().enumerate() {
             for b in &sibs[i + 1..] {
+                if a.stuck.abs() > 0.01 || b.stuck.abs() > 0.01 {
+                    continue;
+                }
                 let ow = (a.visible[0] + a.visible[2]).min(b.visible[0] + b.visible[2]) - a.visible[0].max(b.visible[0]);
                 let oh = (a.visible[1] + a.visible[3]).min(b.visible[1] + b.visible[3]) - a.visible[1].max(b.visible[1]);
                 if ow > 2.0 && oh > 2.0 {

@@ -27,11 +27,11 @@ break it.
 
 | Rule | What it flags | Rune data read |
 | --- | --- | --- |
-| `text-overflow` | Drawn text whose `text_size` spills past its inner box (`rect` minus `inset`) horizontally (unless `truncate` is set) or vertically, whose box extends past a non-scrolling, non-raised ancestor on either axis, or whose unshrunk width (`w >= tw - 0.5`) pushes a row mate past an ancestor's width, when `clip` or `offscreen` has not already reported the same excess. | `text`, `text_size`, `text_style`, `inset`, `wrap`, `truncate`, `rect`, `scroll_axes`, `raised`, `path` |
-| `clip` | Drawn text whose `visible` edge sits more than `1.5 pt` inside `rect` when that cut comes from a non-scrolling clip (`!scroll_axes[axis]`), whether the list around it is at rest or scrolled. | `rect`, `inset`, `visible`, `clips`, `scroll_axes`, `raised`, `path` |
+| `text-overflow` | Drawn text whose `text_size` spills past its inner box (`rect` minus `inset`) horizontally (unless `truncate` is set) or vertically, whose box extends past a non-scrolling, non-raised ancestor on either axis, or whose unshrunk width (`w >= tw - 0.5`) pushes a row mate past an ancestor's width (a mate after it past the end, or a mate before it past the start when the row is pressed against its end), when `clip` or `offscreen` has not already reported the same excess. | `text`, `text_size`, `text_style`, `inset`, `wrap`, `truncate`, `rect`, `scroll_axes`, `raised`, `path` |
+| `clip` | Drawn text whose `visible` edge sits more than `1.5 pt` inside `rect` when that cut comes from a non-scrolling clip (`!scroll_axes[axis]`), whether the list around it is at rest or scrolled. Its walk goes past raised elements, which are still clipped by their ancestors. | `rect`, `inset`, `visible`, `clips`, `scroll_axes`, `raised`, `path` |
 | `escape` | Drawn non-text element (with fill or a non-`group` role) whose `visible` box leaves its parent horizontally by more than `1.5 pt` while `scrolled[0] == 0`. | `rect`, `visible`, `scrolled`, `role`, `fill`, `path` |
 | `offscreen` | Drawn text or interactive/icon/image control whose `visible` box extends past `[0, 0, viewport_w, viewport_h]` by more than `1.5 pt`. | `visible`, `role`, `text`, viewport `(w, h)` |
-| `text-overlap` | Two drawn sibling texts under the same parent whose `visible` boxes overlap by more than `2.0 pt` on both axes. | `visible`, `text`, `path` |
+| `text-overlap` | Two drawn sibling texts under the same parent whose `visible` boxes overlap by more than `2.0 pt` on both axes, unless one of them is a stuck sticky element (`stuck != 0`), which draws over the rows scrolling under it by design. | `visible`, `text`, `stuck`, `path` |
 
 ## Filtering normal UI patterns
 
@@ -45,7 +45,7 @@ Each rule filters those patterns out before reporting a violation:
 | Stretched rows, short boxes, and ellipsis | `rune-element-info.patch` (#289) reads `text_size`, `inset`, `wrap`, and `truncate` from `Node::text_layout`. A 13 pt label stretched to a 24 pt row passes, a 6 pt box catches `9.5 pt` vertical spill without needing a clip, `.truncate()` exempts intentional elision, and a sibling leaving a row is blamed on that sibling (`escape`) unless the text refused to shrink and caused the excess. |
 | Scroll viewports at rest and in motion | `clip` compares each cut edge against scrolling vs non-scrolling `clips` ancestors, exempting cuts along active `scroll_axes` while still flagging perpendicular cuts and fixed `clip_rounded` / `clip_fade` boxes inside scrolled lists. Ancestor walks in `text-overflow` stop at `scroll_axes[axis]`, so containers inside a scroll pane still get checked after scrolling. |
 | Single rule per cut or window edge | When `clip` or `offscreen` already reports at least the same excess on a text element, `text-overflow` is suppressed so one layout defect never needs two `allowed_lint.json` entries. |
-| Popups and vertical flow | `El::raise` (`raised == true`) stops ancestor walks before normal-flow parents behind a popup. `escape` checks horizontal bounds only so vertical scroll content stays quiet. |
+| Popups and vertical flow | `El::raise` (`raised == true`) stops the `text-overflow` ancestor walks before normal-flow parents behind a popup; `clip` walks on, since a raised element is still clipped by its ancestors. `escape` checks horizontal bounds only so vertical scroll content stays quiet. |
 
 ## What `rune-element-info.patch` adds and what remains
 

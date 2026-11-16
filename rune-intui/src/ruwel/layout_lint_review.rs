@@ -126,3 +126,88 @@ fn a_label_past_the_window_edge_reports_offscreen() {
     assert!(on(&vs, "offscreen", "edge").is_some(), "{vs:?}");
     assert_eq!(on(&vs, "text-overflow", "edge"), None, "one rule when only the window bounds it: {vs:?}");
 }
+
+// #295: false positives found in the second #288 review round.
+
+fn scroll_down(rt: &mut rune::Runtime<()>, dy: f32) {
+    rt.pointer_move(40.0, 30.0);
+    rt.wheel_xy(40.0, 30.0, 0.0, -dy);
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+}
+
+/// A raised row that scrolls half out of its list is cut by the scroll viewport, not by a fixed
+/// clip: `clip`'s walk goes on past the raised row to the viewport.
+#[test]
+fn a_raised_row_scrolled_under_its_list_s_edge_is_not_a_clip() {
+    fn view(_: &(), _: &mut Cx<()>) -> El {
+        let mut rows = col();
+        for i in 0..8 {
+            let t = text(format!("Row {i}")).h(20.0);
+            rows = rows.child(if i == 1 { t.key("raised_row").raise() } else { t });
+        }
+        col().child(col().key("vlist").w(160.0).h(80.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
+    }
+    let mut rt = settle(view);
+    scroll_down(&mut rt, 30.0);
+    let els = rt.elements();
+    let r = els.iter().find(|e| e.key.as_deref() == Some("raised_row")).unwrap();
+    assert!(r.raised && r.visible[3] < r.rect[3] - 5.0, "the row is raised and half scrolled out: {r:?}");
+    let vs = lint(&els, VIEW);
+    assert_eq!(on(&vs, "clip", "raised_row"), None, "the scroll viewport cuts the row: {vs:?}");
+}
+
+/// In a row packed from the start, a label's width pushes only the mates after it. A mate before
+/// it that leaves the row's left edge by its own negative margin is that mate's `escape` alone.
+#[test]
+fn a_mate_leaving_a_row_s_start_is_not_blamed_on_the_label_after_it() {
+    fn view(_: &(), _: &mut Cx<()>) -> El {
+        col().pl(40.0).child(
+            row().key("row").w(100.0)
+                .child(el().key("lead").w(30.0).h(10.0).fill(Color::WHITE).ml(-20.0))
+                .child(text("Label").key("lbl")),
+        )
+    }
+    let vs = lint(&settle(view).elements(), VIEW);
+    assert!(on(&vs, "escape", "lead").is_some(), "the lead leaves the row: {vs:?}");
+    assert_eq!(on(&vs, "text-overflow", "lbl"), None, "\"Label\" pushes nothing to its left: {vs:?}");
+}
+
+/// The other side of the rule above: in a row packed to its end, a label too wide to shrink pushes
+/// the mate before it past the row's start, and the label is still the one blamed.
+#[test]
+fn an_end_packed_label_that_pushes_its_mate_past_the_start_is_blamed() {
+    const LABEL: &str = "Open files stay visible in the sidebar.";
+    fn view(_: &(), _: &mut Cx<()>) -> El {
+        col().pl(40.0).child(
+            row().key("row").w(223.0).justify_end()
+                .child(el().key("chip").w(40.0).h(16.0).fill(Color::WHITE))
+                .child(text(LABEL).key("lbl").font(crate::ruwel::Theme::light().body()).rounded_lines()),
+        )
+    }
+    let vs = lint_of(view);
+    assert!(on(&vs, "text-overflow", "lbl").is_some_and(|pt| pt > 30.0), "the label pushes the chip out: {vs:?}");
+}
+
+/// A sticky header draws over the rows scrolling under it by design (it has a fill). That is not
+/// two texts colliding.
+#[test]
+fn a_stuck_header_over_the_rows_under_it_is_not_text_overlap() {
+    fn view(_: &(), _: &mut Cx<()>) -> El {
+        let mut sec = col().child(text("Section").key("hdr").h(20.0).fill(Color::WHITE).sticky_top(0.0));
+        for i in 0..8 {
+            sec = sec.child(text(format!("Item {i}")).h(20.0));
+        }
+        col().child(col().key("vlist").w(160.0).h(80.0).scroll(ScrollSpec { stick_bottom: false }).child(sec))
+    }
+    let mut rt = settle(view);
+    scroll_down(&mut rt, 30.0);
+    let els = rt.elements();
+    let hdr = els.iter().find(|e| e.key.as_deref() == Some("hdr")).unwrap();
+    assert!(hdr.stuck > 1.0, "the header is stuck: {hdr:?}");
+    let vs = lint(&els, VIEW);
+    assert!(!vs.iter().any(|v| v.rule == "text-overlap"), "{vs:?}");
+}
