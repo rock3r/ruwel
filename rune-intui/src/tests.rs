@@ -671,7 +671,7 @@ impl Spec for TimedProbe {
     const NAME: &'static str = "timed_probe";
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[("normal", |_| {})];
     const TIMED: bool = true;
-    fn tick(&mut self, clock_ms: f64) { self.clock_ms = clock_ms; }
+    fn tick(&mut self, clock_ms: f64) -> bool { self.clock_ms = clock_ms; true }
     fn view(_s: &Self, _cx: &mut rune::Cx<Self>) -> rune::El { rune::col().w_full().h_full().child(rune::row().w(100.0).h(24.0).key("a")) }
     fn observe(&self, into: &mut Map<String, Value>) { into.insert("clock_ms".into(), json!(self.clock_ms.round())); }
 }

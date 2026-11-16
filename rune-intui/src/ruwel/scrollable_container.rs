@@ -136,6 +136,7 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
         // pointer comes back. `data` holds the travel already applied.
         let (container_key, content_key) = (keys.container, keys.content);
         let drag = move |st: &mut S, d: &mut rune::Drag, tx: &mut rune::Tx| {
+            super::interaction::note_press(st, d.phase);
             tx.instant();
             let kept = st.scrolls().kept(container_key);
             if d.phase == rune::Phase::Down { d.data = 0.0; kept.unscrolled.set(0.0); return; }
@@ -153,6 +154,7 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
     // pages toward it, again after 300 ms and then every 100 ms while it is held.
     let (container_key, content_key, behavior) = (keys.container, keys.content, style.track_click_behavior);
     let press = move |st: &mut S, d: &mut rune::Drag, tx: &mut rune::Tx| {
+        super::interaction::note_press(st, d.phase);
         let Some(pos) = st.scrolls().kept(container_key).pos.get() else { return };
         let at = geometry.at(pos);
         let (pointer, _) = along(d);

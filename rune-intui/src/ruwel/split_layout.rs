@@ -145,6 +145,7 @@ fn split<S: HasIx>(cx: &Cx<S>, t: &Theme, scale: f32, keys: SplitKeys, fraction:
     let (range_min, range_max) = handle_range(avail_px, s.first_px, min1, min2);
     // `data` holds the pointer travel already applied, past the slop.
     let drag = move |st: &mut S, d: &mut rune::Drag, tx: &mut rune::Tx| {
+        super::interaction::note_press(st, d.phase);
         tx.instant();
         let travel = if horizontal { d.dx } else { d.dy };
         if d.phase == Phase::Down { d.data = 0.0; return; }

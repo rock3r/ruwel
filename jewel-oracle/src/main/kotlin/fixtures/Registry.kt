@@ -38,6 +38,7 @@ val FIXTURES: List<Fixture> = listOf(
     SplitButtonsFixture,
     PopupWideFixture,
     DropdownLinksFixture,
+    TooltipsFixture,
     SpeedSearchListsFixture,
     SpeedSearchTreesFixture,
 )

@@ -120,6 +120,14 @@ class PopupsTest {
         assertEquals(Json.parseToJsonElement(sb.toString()), withSpecs)
     }
 
+    /** #280: an open popup with no node in it, as Jewel's tooltip after its auto-hide, counts as closed. */
+    @Test
+    fun anEmptyPopupCountsAsClosed() = test {
+        setContent { IntUiTheme { Box(Modifier.fillMaxSize()) { Popup { Box(Modifier.size(10.dp)) } } } }
+        waitForIdle()
+        assertTrue(classifyRoots(allRoots(), listOf(PopupSpec("a", anchor = "x", marker = "m"), PopupSpec("b", anchor = "x", marker = "n"))).popups.isEmpty())
+    }
+
     @Test
     fun aPopupTheFixtureDoesNotDeclareFails() = test {
         content(this, open = { true })

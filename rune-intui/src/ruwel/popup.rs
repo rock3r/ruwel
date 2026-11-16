@@ -170,7 +170,7 @@ fn layer_key(key: &str) -> String { format!("{key}__layer") }
 /// The popup keyed `key`, with the content `content` builds inside it, to attach at the window root
 /// after everything it covers. Keep it mounted only while the popup is open, between [`opened`] and
 /// [`closed`].
-pub fn popup_layer<S: 'static>(cx: &Cx<S>, key: &'static str, props: PopupProperties, handlers: PopupHandlers<S>,
+pub fn popup_layer<S: HasIx>(cx: &Cx<S>, key: &'static str, props: PopupProperties, handlers: PopupHandlers<S>,
                                placement: PopupPlacement, content: impl FnOnce() -> El) -> El {
     // The popup. Its controls are built in its scope, so they take hover while the content behind
     // doesn't. A press on one of them focuses it, as Compose's popup has a focus of its own; the
@@ -199,10 +199,12 @@ pub fn popup_layer<S: 'static>(cx: &Cx<S>, key: &'static str, props: PopupProper
     let fill = || el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().preserve_focus_on_press(true);
     let press = handlers.on_press.clone();
     let others = fill().pointer_buttons([PointerButton::Secondary, PointerButton::Middle]).on_drag(move |s: &mut S, d, tx| {
+        super::interaction::note_press(s, d.phase);
         if d.phase == rune::Phase::Down && let Some(f) = &press { f(s, tx) }
     });
     let (click, press) = (handlers.on_click.clone(), handlers.on_press.clone());
     let primary = fill().on_drag(move |s: &mut S, d, tx| {
+        super::interaction::note_press(s, d.phase);
         let inside = d.x >= 0.0 && d.y >= 0.0 && d.x <= d.w && d.y <= d.h;
         if d.phase == rune::Phase::Down && let Some(f) = &press { f(s, tx) }
         if d.phase == rune::Phase::Up && inside && let Some(f) = &click { f(s, tx) }
@@ -229,7 +231,7 @@ pub fn popup_layer<S: 'static>(cx: &Cx<S>, key: &'static str, props: PopupProper
     // hover and the wheel there, and keeps the focus where it is. Accessibility doesn't see it.
     let catcher = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().keeps_text_selection()
         .pointer_buttons([PointerButton::Primary, PointerButton::Secondary, PointerButton::Middle])
-        .on_drag(move |s: &mut S, d, tx| { if d.phase == rune::Phase::Down && outside { dismiss(s, tx) } })
+        .on_drag(move |s: &mut S, d, tx| { super::interaction::note_press(s, d.phase); if d.phase == rune::Phase::Down && outside { dismiss(s, tx) } })
         .on_wheel(|_: &mut S, _, _| true);
     let layer = el().key(layer_key(key)).role("presentation").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
     // A popup that isn't focusable, or that doesn't consume the pointer outside it, takes nothing

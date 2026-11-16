@@ -1,0 +1,12 @@
+{
+  "name": "show",
+  "doc": "Jewel's tooltip shows 500 ms after the pointer comes to rest on its area (#280), at the pointer: 4 pt right of it and 24 pt below. The fixture is timed (#282), so each snap falls at a set time: at 480 ms nothing shows, at 528 ms the tooltip does, with its shadow. A move over the area while it shows doesn't move it. The dark half's tooltip shows the same way.",
+  "steps": [
+    {"op": "move", "key": "tt_button", "snap": "rest"},
+    {"op": "clock", "ms": 464, "snap": "before"},
+    {"op": "clock", "ms": 48, "snap": "shown"},
+    {"op": "move", "at": [30, 25], "snap": "moved"},
+    {"op": "move", "key": "dark_tt_button"},
+    {"op": "clock", "ms": 512, "snap": "dark_shown"}
+  ]
+}

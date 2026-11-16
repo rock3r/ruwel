@@ -33,6 +33,6 @@ impl Spec for State {
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[("normal", |_| {})];
     const CLOCKED: bool = true;
     fn view(s: &Self, cx: &mut Cx<Self>) -> El { view(s, cx) }
-    fn tick(&mut self, clock_ms: f64) { self.clock_ms = clock_ms; }
+    fn tick(&mut self, clock_ms: f64) -> bool { self.clock_ms = clock_ms; true }
     fn observe(&self, _into: &mut Map<String, Value>) {}
 }

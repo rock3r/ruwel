@@ -135,7 +135,7 @@ fn list_key_moves<S>(s: &mut S, p: ListComboBoxProps<S>, k: &KeyEvent, tx: &mut 
 
 /// The base combo box's behaviour for this list: its open state, the list's keys first, and no
 /// Down and Up of its own.
-fn ops<S: 'static>(p: ListComboBoxProps<S>, g: Geometry) -> Ops<S> {
+fn ops<S: super::HasIx>(p: ListComboBoxProps<S>, g: Geometry) -> Ops<S> {
     Ops {
         open: Rc::new(move |s: &S| (p.state)(s).open),
         // Opening or closing ends the preview (`PopupManager.onPopupVisibleChange`, 684-692).
@@ -154,7 +154,7 @@ pub fn list_combo_box<S: HasIx + 'static>(s: &S, t: &Theme, icons: Option<&Icons
 
 /// Item `i` of the open list: a `SimpleListItem`, drawn selected when it's previewed or, with no
 /// item previewed, selected.
-fn item<S: 'static>(t: &Theme, p: ListComboBoxProps<S>, st: &ListComboState, i: usize) -> El {
+fn item<S: super::HasIx>(t: &Theme, p: ListComboBoxProps<S>, st: &ListComboState, i: usize) -> El {
     let label = p.items[i];
     let shown = st.preview == Some(i) || (st.preview.is_none() && st.selected == i);
     // An item has no role, as Jewel's has none: the press lies on a layer over it that
@@ -163,6 +163,7 @@ fn item<S: 'static>(t: &Theme, p: ListComboBoxProps<S>, st: &ListComboState, i: 
     // and the release on it closes the list, as the popup's click does.
     let press = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden()
         .on_drag(move |s: &mut S, d, tx| {
+            super::interaction::note_press(s, d.phase);
             tx.instant();
             match d.phase {
                 rune::Phase::Down => select(s, p, i),

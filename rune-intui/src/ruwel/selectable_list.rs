@@ -175,10 +175,10 @@ pub(crate) fn matched_label(t: &Theme, label: &str, content: rune::Color, matche
 
 /// Jewel's `SelectableLazyColumn`: the list keyed `key`, its state at `access`, its rows drawn as
 /// [`simple_list_item`]. The caller sizes it; its rows scroll inside it.
-pub fn selectable_lazy_column<S: 'static>(s: &S, t: &Theme, key: &'static str, access: ListAccess<S>) -> El { column(s, t, key, access, None) }
+pub fn selectable_lazy_column<S: super::HasIx>(s: &S, t: &Theme, key: &'static str, access: ListAccess<S>) -> El { column(s, t, key, access, None) }
 
 /// The list, with a speed search over it when `search` is given (`speed_search`).
-pub(crate) fn column<S: 'static>(s: &S, t: &Theme, key: &'static str, access: ListAccess<S>, search: Option<SearchAccess<S>>) -> El {
+pub(crate) fn column<S: super::HasIx>(s: &S, t: &Theme, key: &'static str, access: ListAccess<S>, search: Option<SearchAccess<S>>) -> El {
     let l = (access.get)(s);
     let row_h = t.global_metrics.row_height;
     let theme = t.clone();
@@ -200,7 +200,7 @@ pub(crate) fn column<S: 'static>(s: &S, t: &Theme, key: &'static str, access: Li
     // (`keeps_text_selection`: Rune would otherwise focus the list around it), and each row's press
     // focuses the list itself.
     let beside = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden()
-        .keeps_text_selection().on_drag(|_: &mut S, _, _| {});
+        .keeps_text_selection().on_drag(|s: &mut S, d, _| super::interaction::note_press(s, d.phase));
     // While the search shows, its input has the focus and comes next in the Tab order: the list
     // leaves the order, so Shift+Tab from the input goes to what comes before the list.
     let searching = search.is_some_and(|a| (a.get)(s).visible);
@@ -239,7 +239,7 @@ pub(crate) fn column<S: 'static>(s: &S, t: &Theme, key: &'static str, access: Li
 
 /// A key down on the list keyed `key`: the speed search's first, when there is one, then the list's.
 /// The search's input calls it too, as the list takes the keys in Jewel while the input shows.
-pub(crate) fn key_down<S: 'static>(s: &mut S, k: &rune::KeyEvent, tx: &mut rune::Tx, key: &'static str, access: ListAccess<S>,
+pub(crate) fn key_down<S: super::HasIx>(s: &mut S, k: &rune::KeyEvent, tx: &mut rune::Tx, key: &'static str, access: ListAccess<S>,
                                     search: Option<SearchAccess<S>>, row_h: f32) -> bool {
     let viewport_key = format!("{key}_viewport");
     if let Some(a) = search && speed_search::list_key_preview(s, k, tx, key, Searched::List(access), a, row_h) { return true }
@@ -299,7 +299,7 @@ fn list_key(k: &Key) -> Option<ListKey> {
 
 /// Row `i`: keyed by its item's key, with the selected look while selected, and a press that acts
 /// when the pointer goes down.
-fn list_row<S: 'static>(s: &S, t: &Theme, list_key: &'static str, access: ListAccess<S>, search: Option<SearchAccess<S>>, i: usize) -> El {
+fn list_row<S: super::HasIx>(s: &S, t: &Theme, list_key: &'static str, access: ListAccess<S>, search: Option<SearchAccess<S>>, i: usize) -> El {
     let l = (access.get)(s);
     let ss = search.map(|a| (a.get)(s));
     let item = &l.items[i];
@@ -310,6 +310,7 @@ fn list_row<S: 'static>(s: &S, t: &Theme, list_key: &'static str, access: ListAc
     // doesn't see, since a pressable element reads as a button.
     let press = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden()
         .on_drag(move |s: &mut S, d, tx| {
+            super::interaction::note_press(s, d.phase);
             if d.phase != rune::Phase::Down { return }
             tx.instant();
             // A press while the search shows takes the focus off its input, which hides the search
@@ -373,7 +374,8 @@ mod tests {
         assert!(boxes[0].1 < w("Set") - 0.05, "Inter kerns tt, so the match ends before Set alone: {} vs {}", boxes[0].1, w("Set"));
     }
 
-    struct St { list: SelectableList, height: f32 }
+    struct St { ix: crate::ruwel::Ix, list: SelectableList, height: f32 }
+    impl crate::ruwel::HasIx for St { fn ix(&self) -> &crate::ruwel::Ix { &self.ix } fn ix_mut(&mut self) -> &mut crate::ruwel::Ix { &mut self.ix } }
     const ACCESS: ListAccess<St> = ListAccess { get: |s| &s.list, get_mut: |s| &mut s.list };
     fn view(s: &St, _: &mut Cx<St>) -> El {
         let t = Theme::light();
@@ -383,7 +385,7 @@ mod tests {
     fn runtime_sized(n: usize, height: f32) -> Runtime<St> { runtime_with(n, SelectionMode::Multiple, height) }
     fn runtime_with(n: usize, mode: SelectionMode, height: f32) -> Runtime<St> {
         let items = (0..n).map(|i| ListItem::new(format!("row{i}"), format!("Row {i}"))).collect();
-        let st = St { list: SelectableList::new(items, mode), height };
+        let st = St { ix: Default::default(), list: SelectableList::new(items, mode), height };
         let mut rt = crate::ruwel::fonts::runtime(st, view, (240.0, 400.0), Env::new(false, 2.0));
         settle(&mut rt);
         rt
@@ -438,7 +440,7 @@ mod tests {
     #[test]
     fn a_press_on_a_row_that_cannot_be_selected_does_nothing() {
         let items = (0..6).map(|i| { let it = ListItem::new(format!("row{i}"), format!("Row {i}")); if i == 2 { it.fixed() } else { it } }).collect();
-        let st = St { list: SelectableList::new(items, SelectionMode::Multiple), height: 120.0 };
+        let st = St { ix: Default::default(), list: SelectableList::new(items, SelectionMode::Multiple), height: 120.0 };
         let mut rt = crate::ruwel::fonts::runtime(st, view, (240.0, 400.0), Env::new(false, 2.0));
         settle(&mut rt);
         press_row(&mut rt, "row1", plain());
@@ -532,7 +534,7 @@ mod tests {
         rt.pointer_move(100.0, 100.0); rt.pointer_down(100.0, 100.0); rt.pointer_up(100.0, 100.0); settle(&mut rt);
         assert_eq!((rt.state.list.focused, selected(&rt), rt.state.list.selection.anchor), (false, vec![], None), "below the rows");
         let items = (0..4).map(|i| { let it = ListItem::new(format!("row{i}"), format!("Row {i}")); if i == 1 { it.fixed() } else { it } }).collect();
-        let st = St { list: SelectableList::new(items, SelectionMode::Multiple), height: 120.0 };
+        let st = St { ix: Default::default(), list: SelectableList::new(items, SelectionMode::Multiple), height: 120.0 };
         let mut rt = crate::ruwel::fonts::runtime(st, view, (240.0, 400.0), Env::new(false, 2.0));
         settle(&mut rt);
         press_row(&mut rt, "row1", plain());
@@ -554,7 +556,8 @@ mod tests {
 mod shadow_tests {
     use super::*;
     use rune::{Cx, Env, KeyEvent};
-    struct St { list: SelectableList }
+    struct St { ix: crate::ruwel::Ix, list: SelectableList }
+    impl crate::ruwel::HasIx for St { fn ix(&self) -> &crate::ruwel::Ix { &self.ix } fn ix_mut(&mut self) -> &mut crate::ruwel::Ix { &mut self.ix } }
     const A: ListAccess<St> = ListAccess { get: |s| &s.list, get_mut: |s| &mut s.list };
     fn view(s: &St, _: &mut Cx<St>) -> El {
         crate::ruwel::view_pass(|| col().child(col().w(200.0).h(168.0).child(selectable_lazy_column(s, &Theme::light(), "list", A))))
@@ -566,7 +569,7 @@ mod shadow_tests {
     #[test]
     fn a_list_that_scrolled_passes_the_memo_check() {
         let items = (0..40).map(|i| ListItem::new(format!("r{i}"), format!("Row {i}"))).collect();
-        let mut rt = crate::ruwel::fonts::runtime(St { list: SelectableList::new(items, SelectionMode::Multiple) }, view, (240.0, 400.0), Env::new(false, 2.0));
+        let mut rt = crate::ruwel::fonts::runtime(St { ix: Default::default(), list: SelectableList::new(items, SelectionMode::Multiple) }, view, (240.0, 400.0), Env::new(false, 2.0));
         let settle = |rt: &mut rune::Runtime<St>| for _ in 0..30 { rt.frame(1.0 / 60.0); };
         settle(&mut rt);
         for key in [rune::Key::Tab, rune::Key::Down, rune::Key::Down, rune::Key::Down, rune::Key::Down, rune::Key::Down] {
@@ -584,7 +587,8 @@ mod focus_return_tests {
     use super::*;
     use crate::ruwel::list_selection::ListSelection;
     use rune::{Cx, Env, KeyEvent};
-    struct St { list: SelectableList }
+    struct St { ix: crate::ruwel::Ix, list: SelectableList }
+    impl crate::ruwel::HasIx for St { fn ix(&self) -> &crate::ruwel::Ix { &self.ix } fn ix_mut(&mut self) -> &mut crate::ruwel::Ix { &mut self.ix } }
     const A: ListAccess<St> = ListAccess { get: |s| &s.list, get_mut: |s| &mut s.list };
     fn view(s: &St, _: &mut Cx<St>) -> El {
         col().child(col().w(200.0).h(240.0).child(selectable_lazy_column(s, &Theme::light(), "list", A)))
@@ -601,7 +605,7 @@ mod focus_return_tests {
     #[test]
     fn a_selection_changed_while_the_list_was_away_moves_the_anchor_when_focus_returns() {
         let items = (0..20).map(|i| ListItem::new(format!("r{i}"), format!("Row {i}"))).collect();
-        let mut rt = crate::ruwel::fonts::runtime(St { list: SelectableList::new(items, SelectionMode::Multiple) }, view, (240.0, 400.0), Env::new(false, 2.0));
+        let mut rt = crate::ruwel::fonts::runtime(St { ix: Default::default(), list: SelectableList::new(items, SelectionMode::Multiple) }, view, (240.0, 400.0), Env::new(false, 2.0));
         for _ in 0..10 { rt.frame(1.0 / 60.0); }
         tab(&mut rt, false);
         rt.key(KeyEvent { key: Key::Down, mods: rune::Mods::default() }); rt.key_up(KeyEvent { key: Key::Down, mods: rune::Mods::default() });

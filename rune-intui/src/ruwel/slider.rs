@@ -108,6 +108,7 @@ pub fn slider<S: HasIx>(s: &S, t: &Theme, key: &'static str, value: f32, range: 
         // 0 before that: the thumb then stays the slop behind the pointer, as Compose's
         // `draggable` leaves it.
         .on_drag(move |s: &mut S, d, tx| {
+            super::interaction::note_press(s, d.phase);
             tx.instant();
             let width = d.w;
             match d.phase {

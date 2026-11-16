@@ -1,0 +1,12 @@
+{
+  "name": "slider_press",
+  "doc": "A press on a control that drags, as a slider, hides its tooltip as well (#280): Jewel's area sees the press before the slider does. While the slider is held, no wait starts, so the tooltip stays hidden; the release alone starts none either.",
+  "steps": [
+    {"op": "move", "key": "tt_slider"},
+    {"op": "clock", "ms": 512, "snap": "slider_shown"},
+    {"op": "down", "key": "tt_slider", "snap": "slider_pressed"},
+    {"op": "clock", "ms": 512, "snap": "slider_held"},
+    {"op": "up", "key": "tt_slider"},
+    {"op": "clock", "ms": 512, "snap": "slider_released"}
+  ]
+}

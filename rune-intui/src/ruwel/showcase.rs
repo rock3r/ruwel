@@ -1327,7 +1327,8 @@ mod tests {
     fn a_framed_tree_clips_its_cut_row_inside_the_border() {
         use super::super::lazy_tree::{LazyTree, TreeAccess, lazy_tree};
         use super::super::tree::TreeItem;
-        struct St { tree: LazyTree, icons: Icons }
+        struct St { ix: crate::ruwel::Ix, tree: LazyTree, icons: Icons }
+        impl crate::ruwel::HasIx for St { fn ix(&self) -> &crate::ruwel::Ix { &self.ix } fn ix_mut(&mut self) -> &mut crate::ruwel::Ix { &mut self.ix } }
         const A: TreeAccess<St> = TreeAccess { get: |s| &s.tree, get_mut: |s| &mut s.tree, on_click: |_, _| {}, on_double_click: |_, _| {} };
         fn view(s: &St, cx: &mut rune::Cx<St>) -> El {
             let scale = cx.env().scale;
@@ -1335,7 +1336,7 @@ mod tests {
         }
         for scale in [1.0, 2.0, 2.21] {
             let roots = (0..20).map(|i| TreeItem::leaf(format!("l{i}"), format!("docs {i}"))).collect();
-            let st = St { tree: LazyTree::new(roots, &[]), icons: Icons::new(std::sync::Arc::new(|| {})).blocking() };
+            let st = St { ix: Default::default(), tree: LazyTree::new(roots, &[]), icons: Icons::new(std::sync::Arc::new(|| {})).blocking() };
             let mut rt = super::super::fonts::runtime(st, view, (240.0, 400.0), Env::new(false, scale));
             for _ in 0..10 { rt.frame(1.0 / 60.0); }
             // The frame's border is the one box drawn with a border: its inner bottom edge.

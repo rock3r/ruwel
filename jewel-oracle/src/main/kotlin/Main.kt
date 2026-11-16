@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.graphics.toAwtImage
@@ -72,10 +73,13 @@ fun SemanticsNode.toJson(sb: StringBuilder, derived: Map<Int, String> = emptyMap
  * An open popup in the tree (#206): a synthetic node with the popup's key, no role, and the bounds of
  * the popup in the window. Its `popup` field names the control it is anchored to and the size of its
  * shadow in dp. The nodes of the popup are its children. Compose's popup layout fills the window and
- * places the content in it, so the popup's bounds are those of its content.
+ * places the content in it, so the popup's bounds are those of its content: the layouts just under
+ * the popup's, which hold its nodes. A node can sit inside padding that has no node of its own, as
+ * the text in Jewel's tooltip does (#280), so the bounds are the content's, not its nodes'.
  */
 fun OpenPopup.toJson(sb: StringBuilder, derived: Map<Int, String>) {
-    val b = box.children.map { it.boundsInWindow }.reduceOrNull { u, r -> androidx.compose.ui.geometry.Rect(minOf(u.left, r.left), minOf(u.top, r.top), maxOf(u.right, r.right), maxOf(u.bottom, r.bottom)) } ?: box.boundsInWindow
+    val b = box.children.map { contentRoot(it).boundsInWindow() }
+        .reduceOrNull { u, r -> androidx.compose.ui.geometry.Rect(minOf(u.left, r.left), minOf(u.top, r.top), maxOf(u.right, r.right), maxOf(u.bottom, r.bottom)) } ?: box.boundsInWindow
     sb.append("{\"key\":").append(JsonPrimitive(spec.key))
         .append(",\"role\":null,\"text\":null,\"description\":null,\"disabled\":false")
         .append(",\"bounds\":[${b.left / SCALE},${b.top / SCALE},${b.width / SCALE},${b.height / SCALE}]")
@@ -83,6 +87,17 @@ fun OpenPopup.toJson(sb: StringBuilder, derived: Map<Int, String>) {
         .append(",\"children\":[")
     box.children.forEachIndexed { i, ch -> if (i > 0) sb.append(','); ch.toJson(sb, derived, inWindow = true) }
     sb.append("]}")
+}
+
+/** The coordinates of the layout under [OpenPopup.box]'s that holds [node]: the popup's content. */
+private fun OpenPopup.contentRoot(node: SemanticsNode): androidx.compose.ui.layout.LayoutCoordinates {
+    val popup = box.layoutInfo
+    var info: androidx.compose.ui.layout.LayoutInfo = node.layoutInfo
+    while (true) {
+        val parent = info.parentInfo ?: return node.layoutInfo.coordinates
+        if (parent == popup) return info.coordinates
+        info = parent
+    }
 }
 
 /** Scenario files of [fixture], in name order. Fails on scenario files no fixture would read. */

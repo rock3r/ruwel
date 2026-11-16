@@ -54,12 +54,14 @@ internal fun SemanticsNode.inPopup(): Boolean = generateSequence(this) { it.pare
 /**
  * Sorts [roots] into the main root and the open popups that [specs] declare. Fails when there is not
  * exactly one root without a popup, when a popup is open that no declaration matches, or when a
- * declaration matches more than one open popup.
+ * declaration matches more than one open popup. A popup with no node in it is left out.
  */
 fun classifyRoots(roots: List<SemanticsNode>, specs: List<PopupSpec>, keys: List<DerivedKey> = emptyList()): Roots {
     val (popupRoots, plain) = roots.partition { it.popupBox() != null }
     require(plain.size == 1) { "expected one main semantics root, found ${plain.size}" }
-    val open = popupRoots.map { r ->
+    // A popup with no node in it holds nothing a step or the tree can reach: Jewel's tooltip keeps
+    // its popup open, empty, once it has hidden its content (#280). It counts as closed.
+    val open = popupRoots.filter { it.popupBox()!!.children.isNotEmpty() }.map { r ->
         val tags = r.selfAndDescendants().mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }.toSet()
         val matches = specs.filter { s -> if (s.marker == null) specs.size == 1 else s.marker in tags || r.marks(s, keys) }
         require(matches.size == 1) {

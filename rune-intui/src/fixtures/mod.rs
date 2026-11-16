@@ -27,8 +27,13 @@ pub trait Spec: HasIx + Default + Sized {
     /// as a clocked fixture does, and its scenarios mix clock steps with pointer and window steps,
     /// each two 16 ms frames (jewel-oracle Clock.kt, scenarios/to_rune_script.py).
     const TIMED: bool = false;
-    /// A clocked fixture's frame clock, in ms since the first frame.
-    fn tick(&mut self, _clock_ms: f64) {}
+    /// A clocked or timed fixture's frame clock, in ms since the first frame. Returns whether the
+    /// fixture's state changed: a clocked fixture's animation always does, a timed fixture's
+    /// timers only now and then.
+    fn tick(&mut self, _clock_ms: f64) -> bool { false }
+    /// A timed fixture's next deadline, in ms on the frame clock, for its poll to wake at: a timed
+    /// fixture wakes only when its timers ask, a clocked one every frame.
+    fn next_tick_ms(&self) -> Option<f64> { None }
     /// Fixture-specific fields of a scenario observation (the runner adds focus, press and hover).
     #[cfg_attr(not(test), allow(dead_code))]
     fn observe(&self, into: &mut Map<String, Value>);
@@ -56,14 +61,16 @@ pub fn spec<S: Spec>() -> rune::AppSpec<S> {
 /// them (jewel-oracle/src/main/kotlin/Clock.kt), so a clock step lands on a frame on both sides.
 pub const CLOCKED_FPS: &str = "62.5";
 
-/// A clocked fixture's poll hook: the frame clock to [`Spec::tick`], and another frame next time.
-/// The commit is instant: Rune would otherwise ease each frame's change, and the drawing would lag
-/// behind the clock.
+/// A clocked or timed fixture's poll hook: the frame clock to [`Spec::tick`], and the next wake: a
+/// clocked fixture's next frame, or a timed fixture's next deadline ([`Spec::next_tick_ms`]). It
+/// reports a change only when the fixture's state changed. The commit is instant: Rune would
+/// otherwise ease each frame's change, and the drawing would lag behind the clock.
 fn tick<S: Spec>(s: &mut S, clock: f64, tx: &mut rune::Tx) -> bool {
     tx.instant();
-    s.tick(clock * 1000.0);
-    tx.wake_after(std::time::Duration::from_millis(16));
-    true
+    let changed = s.tick(clock * 1000.0);
+    if S::CLOCKED { tx.wake_after(std::time::Duration::from_millis(16)) }
+    else if let Some(ms) = s.next_tick_ms() { tx.wake_at(ms / 1000.0) }
+    changed
 }
 
 /// Whether `S` runs on the frame clock of a clocked fixture: a clocked or a timed fixture.
@@ -134,6 +141,7 @@ registry! {
     dropdown_links,
     speed_search_lists,
     speed_search_trees,
+    tooltips,
 }
 
 pub fn find(name: &str) -> Option<&'static Fixture> { ALL.iter().find(|f| f.name == name) }

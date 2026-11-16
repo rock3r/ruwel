@@ -41,6 +41,8 @@ pub mod showcase;
 pub mod text_field;
 pub mod title_bar;
 pub mod theme;
+pub mod tooltip;
+pub use tooltip::{TooltipState, tooltip_area, tooltip_popup, tooltip_text};
 pub mod tree;
 
 pub use button::{ButtonKind, button};
@@ -49,7 +51,7 @@ pub use checkbox::{ToggleableState, bare_checkbox, bare_radio, bare_tri_state_ch
 pub use icon_button::{icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
                       toggleable_icon_action_button, toggleable_icon_button};
 pub use icons::{BlendMode, Horizontal, IconAlign, IconHints, IconLayer, IconLayout, Shape as IconShape, IconScale, IconUnit, Icons, SvgPatcher, ThemeIconData, Tint, Vertical};
-pub use interaction::{ComponentState, HasIx, Ix, interactive, track_hover, track_window_activation};
+pub use interaction::{ComponentState, HasIx, Ix, interactive, note_press, track_hover, track_window_activation};
 pub use badge::badge;
 pub use banner::{BannerIcon, BannerKind, BannerLink, default_banner, inline_banner};
 pub use divider::{DividerLook, Orientation, divider, divider_with};

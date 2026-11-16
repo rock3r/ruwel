@@ -1,0 +1,14 @@
+{
+  "name": "label_press",
+  "doc": "A press anywhere in Jewel's tooltip area hides the tooltip (#280), also on content that takes no press: Compose shows the area the press before its content (PointerEventPass.Initial). The label's tooltip shows, and a press of the primary button on the label hides it. While the button stays down, a move over the label starts no wait, so the tooltip stays hidden. After the release, the next move starts the wait again.",
+  "steps": [
+    {"op": "move", "key": "tt_label"},
+    {"op": "clock", "ms": 512, "snap": "label_shown"},
+    {"op": "down", "key": "tt_label", "snap": "label_pressed"},
+    {"op": "move", "at": [130, 30]},
+    {"op": "clock", "ms": 512, "snap": "label_held"},
+    {"op": "up", "at": [130, 30]},
+    {"op": "move", "at": [125, 30]},
+    {"op": "clock", "ms": 512, "snap": "label_shown_again"}
+  ]
+}

@@ -69,7 +69,7 @@ impl<S> Clone for Ops<S> {
             on_arrow_down: self.on_arrow_down.clone(), on_arrow_up: self.on_arrow_up.clone() }
     }
 }
-impl<S: 'static> Ops<S> {
+impl<S: HasIx> Ops<S> {
     fn of(p: ComboBoxProps<S>) -> Ops<S> {
         Ops { open: Rc::new(p.open), set_open: Rc::new(p.set_open), preview_key: None,
             on_arrow_down: Rc::new(p.on_arrow_down), on_arrow_up: Rc::new(p.on_arrow_up) }
@@ -85,7 +85,7 @@ pub(crate) fn set_open<S>(s: &mut S, ops: &Ops<S>, open: bool, tx: &mut Tx) {
 }
 
 /// The popup's handlers: a dismissal, Escape included, and a click inside close the list.
-fn handlers<S: 'static>(ops: &Ops<S>) -> PopupHandlers<S> {
+fn handlers<S: HasIx>(ops: &Ops<S>) -> PopupHandlers<S> {
     let (a, b) = (ops.clone(), ops.clone());
     PopupHandlers::dismiss(move |s: &mut S, tx| set_open(s, &a, false, tx)).click(move |s: &mut S, tx| set_open(s, &b, false, tx))
 }
@@ -177,7 +177,7 @@ pub fn combo_box_popup<S: HasIx + 'static>(cx: &Cx<S>, t: &Theme, p: ComboBoxPro
 
 /// [`combo_box_popup`] with its behaviour as [`Ops`], and a fixed width for the popup when
 /// `width` is set (a list combo box keeps the width the field had when the list opened).
-pub(crate) fn popup<S: 'static>(cx: &Cx<S>, t: &Theme, key: &'static str, popup_key: &'static str, ops: &Ops<S>, width: Option<f32>,
+pub(crate) fn popup<S: HasIx>(cx: &Cx<S>, t: &Theme, key: &'static str, popup_key: &'static str, ops: &Ops<S>, width: Option<f32>,
                                  content: impl FnOnce() -> El) -> El {
     let style = &t.popup_container;
     let (m, c) = (&style.metrics, &style.colors);
