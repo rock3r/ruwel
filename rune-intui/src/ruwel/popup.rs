@@ -20,9 +20,11 @@
 //!   the default button and the window's `on_key`.
 //!   Escape that the popup leaves dismisses it (P:423-436, Compose's back navigation).
 //! - **A press outside dismisses the popup** on press, of any button (P:440-452), **and goes no
-//!   further** (L:358-382): a layer that fills the window, under the popup, takes it. That layer
-//!   also takes hover and the wheel, as the content under a focusable layer isn't interactive
-//!   (L:322-335, 421-423, 464-471): opening the popup ends the hover of what is under the pointer.
+//!   further** (L:358-382): a layer that fills the window, under the popup, takes it. Rune sends a
+//!   secondary press to no drag, so the layer observes that one as it goes down (`El::on_any_press`,
+//!   rune-ruwel-input.patch, #234). That layer also takes hover and the wheel, as the content under
+//!   a focusable layer isn't interactive (L:322-335, 421-423, 464-471): opening the popup ends the
+//!   hover of what is under the pointer.
 //! - **The content stays in the accessibility tree** (P:456): the layer is left out of it, and the
 //!   popup's own content is in it. Rune's `El::modal` would hide the content behind and move the
 //!   focus, which is why this isn't one.
@@ -35,12 +37,13 @@
 //! `ComboBox.kt:250`) leaves the window alone: the focus and the keys stay where they are, the
 //! content behind keeps its hover and takes its presses, and the popup is only drawn over it. Its
 //! opener doesn't call [`opened`] and [`closed`], and handles the keys itself. Compose still
-//! dismisses it on a press outside, without taking the press (P:440-452, L:376-382). Rune has no way
-//! to see a press without taking it, so this layer doesn't: a control that opens such a popup
-//! closes it when it loses the focus, as a primary press on another control or on empty space
-//! moves it. A press of another button, and a primary press on empty space in a window that keeps
-//! the focus there (`preserve_focus_on_press`, as Compose does), leave the popup open, where Compose
-//! closes it (our request to Rune #234 asks for a way).
+//! dismisses it on a press outside, without taking the press (P:440-452, L:376-382). This layer
+//! doesn't yet: a control that opens such a popup closes it when it loses the focus, as a primary
+//! press on another control or on empty space moves it. A press of another button, and a primary
+//! press on empty space in a window that keeps the focus there (`preserve_focus_on_press`, as
+//! Compose does), leave the popup open, where Compose closes it. `El::on_any_press`
+//! (rune-ruwel-input.patch, #234) now lets an element see such a press without taking it; the
+//! combo boxes don't use it yet.
 //!
 //! Not done here: a popup that opens while another element has focus (see #225).
 use super::HasIx;
@@ -105,21 +108,25 @@ pub struct PopupHandlers<S> {
     pub on_press: Option<Dismiss<S>>,
     pub on_preview_key: Option<KeyHandler<S>>,
     pub on_key: Option<KeyHandler<S>>,
+    /// The window rectangles of the popups open over this one, such as a menu's submenus: a press
+    /// in one of them is theirs, not outside this popup.
+    pub covered_by: Rc<Vec<[f32; 4]>>,
 }
 impl<S> Clone for PopupHandlers<S> {
     fn clone(&self) -> Self {
         PopupHandlers { on_dismiss: self.on_dismiss.clone(), on_click: self.on_click.clone(), on_press: self.on_press.clone(),
-                        on_preview_key: self.on_preview_key.clone(), on_key: self.on_key.clone() }
+                        on_preview_key: self.on_preview_key.clone(), on_key: self.on_key.clone(), covered_by: self.covered_by.clone() }
     }
 }
 impl<S> PopupHandlers<S> {
     pub fn dismiss(f: impl Fn(&mut S, &mut Tx) + 'static) -> PopupHandlers<S> {
-        PopupHandlers { on_dismiss: Rc::new(f), on_click: None, on_press: None, on_preview_key: None, on_key: None }
+        PopupHandlers { on_dismiss: Rc::new(f), on_click: None, on_press: None, on_preview_key: None, on_key: None, covered_by: Rc::new(Vec::new()) }
     }
     pub fn click(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self { self.on_click = Some(Rc::new(f)); self }
     pub fn press(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self { self.on_press = Some(Rc::new(f)); self }
     pub fn preview_key(mut self, f: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static) -> Self { self.on_preview_key = Some(Rc::new(f)); self }
     pub fn key(mut self, f: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static) -> Self { self.on_key = Some(Rc::new(f)); self }
+    pub fn covered_by(mut self, rects: Rc<Vec<[f32; 4]>>) -> Self { self.covered_by = rects; self }
 }
 
 /// Records that the popup keyed `key` opened: what was hovered goes behind it, as Compose's layer
@@ -227,11 +234,23 @@ pub fn popup_layer<S: HasIx>(cx: &Cx<S>, key: &'static str, props: PopupProperti
     };
     let dismiss = handlers.on_dismiss.clone();
     let outside = props.dismiss_on_click_outside;
+    // Rune sends a secondary press to the element that opens a menu for it (`on_secondary_press`, on
+    // the release), never to a drag. So the layer observes it as it goes down instead
+    // (`El::on_any_press`, rune-ruwel-input.patch), and a secondary press outside the popup and
+    // outside every popup over it dismisses it, as Compose's outside listener does (P:440-452).
+    let (secondary_dismiss, panel_rect, covered_by) = (handlers.on_dismiss.clone(), cx.layout(key), handlers.covered_by.clone());
+    let within = |r: &[f32; 4], [x, y]: [f32; 2]| x >= r[0] && y >= r[1] && x <= r[0] + r[2] && y <= r[1] + r[3];
     // The layer under the popup: it takes every press outside the popup, of any button, and the
     // hover and the wheel there, and keeps the focus where it is. Accessibility doesn't see it.
     let catcher = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().keeps_text_selection()
         .pointer_buttons([PointerButton::Primary, PointerButton::Secondary, PointerButton::Middle])
         .on_drag(move |s: &mut S, d, tx| { super::interaction::note_press(s, d.phase); if d.phase == rune::Phase::Down && outside { dismiss(s, tx) } })
+        .on_any_press(move |s: &mut S, button, at, tx| {
+            if button != PointerButton::Secondary || !outside { return }
+            if panel_rect.is_some_and(|r| within(&r, at)) || covered_by.iter().any(|r| within(r, at)) { return }
+            super::interaction::note_press(s, rune::Phase::Down);
+            secondary_dismiss(s, tx);
+        })
         .on_wheel(|_: &mut S, _, _| true);
     let layer = el().key(layer_key(key)).role("presentation").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
     // A popup that isn't focusable, or that doesn't consume the pointer outside it, takes nothing
@@ -499,6 +518,12 @@ mod tests {
         let (x, y) = centre(&rt, "behind");
         rt.button_down(x, y, PointerButton::Middle); rt.button_up(x, y, PointerButton::Middle); settle(&mut rt);
         assert_eq!((rt.state.open, rt.state.dismissed), (false, 3), "the middle button too");
+        click(&mut rt, "open");
+        rt.button_down(x, y, PointerButton::Secondary);
+        settle(&mut rt);
+        assert_eq!((rt.state.open, rt.state.dismissed), (false, 4), "the secondary button too, as it goes down");
+        rt.button_up(x, y, PointerButton::Secondary); settle(&mut rt);
+        assert_eq!((rt.state.open, rt.state.behind, rt.state.dismissed), (false, 0, 4), "and its release does nothing more");
     }
 
     /// Opening the popup ends the hover of what is under the pointer, the content behind gets no

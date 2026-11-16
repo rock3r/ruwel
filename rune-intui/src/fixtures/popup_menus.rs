@@ -225,4 +225,19 @@ mod tests {
             assert!(!rt.state.open[1]);
         }
     }
+
+    /// `right_press_outside` (#299): the secondary button going down outside the open menu dismisses
+    /// it once, as Compose's outside listener does, and a right-click with the menu closed opens
+    /// nothing. This fails without the press observer (rune-ruwel-input.patch): Rune sends the
+    /// secondary press to no drag, so the menu stays open.
+    #[test]
+    fn a_secondary_press_outside_dismisses_the_menu_as_it_goes_down() {
+        let path = format!("{}/../scenarios/popup_menus/right_press_outside.json", env!("CARGO_MANIFEST_DIR"));
+        let sc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let (obs, _) = crate::tests::play::<State>(&sc);
+        let shown: Vec<bool> = obs.iter().map(|o| o["menu_shown"] == true).collect();
+        let dismissals: Vec<u64> = obs.iter().map(|o| o["dismissals"].as_u64().unwrap()).collect();
+        assert_eq!(shown, vec![true, false, false, false]);
+        assert_eq!(dismissals, vec![0, 1, 1, 1]);
+    }
 }

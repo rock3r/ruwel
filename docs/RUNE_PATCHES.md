@@ -11,7 +11,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-on_focus_change.patch` | `El::on_focus_change` |
 | `rune-pixel-centring.patch` | Centring rounded to device pixels (#139) |
 | `rune-scroll-a11y.patch` | Children scrolled out of view stay in the accessibility tree (#255) |
-| `rune-input-press-drags.patch` | `El::input_press_drags`: a text field's press goes to its `on_drag` as well; `PointerEvent::pressing` (#285); `El::input_focus_empty_on_release`: an empty field focuses on the release (#292) |
+| `rune-ruwel-input.patch` | Ruwel's input requests, one patch for the file rule: `El::input_press_drags` and `PointerEvent::pressing` (#285); `El::input_focus_empty_on_release` (#292); `El::on_any_press` (#234) |
 | `rune-element-info.patch` | Laid-out text size, truncation and clip axes on `ElementInfo` (#289) |
 
 Each patch owns its files: no two patches change the same file. That keeps each patch separable
@@ -71,9 +71,21 @@ common filter to that row; it needs `accesskit_consumer` as a dev-dependency.
 `rune-intui/src/fixtures/tab_strips.rs` applies the same filter to the tab strips fixture and fails
 without the patch.
 
-## rune-input-press-drags.patch
+## rune-ruwel-input.patch
 
-This patch adds `El::input_press_drags` to Rune's text fields. With it, a press of the primary
+This patch holds separate requests to Rune, put together only because they change the same files
+and no two patches may. When Rune takes one of them, its files below say what to take out of the
+patch:
+
+| Request | Files under `crates/rune/src/` |
+| --- | --- |
+| `El::input_press_drags`, `PointerEvent::pressing` (#285) | `el.rs`, `el/text.rs`, `runtime/input/pointer.rs`, `runtime/input/hit.rs`, `runtime/input/secondary.rs`, `runtime/input/drop.rs`, `runtime/selection/click.rs`, `runtime/input_click_tests.rs` |
+| `El::input_focus_empty_on_release` (#292) | `el.rs`, `el/text.rs`, `runtime/selection/click.rs`, `runtime/input/pointer.rs`, `runtime/input_click_tests.rs` |
+| `El::on_any_press` (#234) | `el/focus.rs`, `runtime.rs`, `runtime/frame.rs`, `runtime/input/gesture.rs`, `runtime/input/pointer.rs`, `runtime/input/secondary.rs`, `runtime/input/press_observer.rs` (new) |
+
+### El::input_press_drags (#285)
+
+This request adds `El::input_press_drags` to Rune's text fields. With it, a press of the primary
 button on the field goes to the field's `on_drag` as well, so a component can see that a press began
 inside the field without taking it. Ruwel's text field uses it so that a press in the field hides a
 tooltip around it, as in Jewel.
@@ -122,11 +134,7 @@ left for 512 ms. The tooltip shows after these eight steps:
 `rune-intui/src/ruwel/tooltip.rs` removes the field while the button is down, and checks that
 another tooltip shows after the release.
 
-## rune-input-press-drags.patch: an empty field focuses on the release
-
-`El::input_focus_empty_on_release` (#292) is a separate change to the same Rune files as
-`El::input_press_drags`, so it lives in the same patch: no two patches change the same file. Upstream
-it is a request of its own.
+### El::input_focus_empty_on_release (#292)
 
 Rune focuses a text field when a press goes down on it, because the same step places the caret and
 starts the selection (`input_down` in `crates/rune/src/runtime/selection/click.rs`). Jewel's
@@ -164,6 +172,55 @@ and the press holds no capture any more for a move to extend. All 76 input tests
 1798 tests of Rune's library.
 `the_empty_field_takes_the_focus_when_the_press_comes_up_inside_it_as_jewels_does` in
 `rune-intui/src/fixtures/tooltip_text_field.rs` plays the four scenarios and fails without the flag.
+
+### El::on_any_press (#234)
+
+`El::on_any_press(f)` tells an element of each press in the window, of any button, without taking
+it: `f` gets the button and the press's window point, and the press still goes where Rune routes
+it. Rune has no other way to see a press an element isn't the target of. A primary press goes to
+one target, and a secondary press goes to the element that opens a menu for it
+(`on_secondary_press`, on the release), never to a drag. So Ruwel's popups heard the primary and
+middle buttons outside them, through the layer under the popup, but not the secondary one, where
+Compose's outside listener dismisses a popup on a press of any button (`window/Popup.skiko.kt:440-452`
+in ui-desktop 1.12.1).
+
+Its contract, as the prototype on branch `agent/proto-234` measured and checked it:
+
+- **Buttons.** Every button the window reports.
+- **When.** A press that starts a new gesture. A press while another button is down, or while a
+  press or a capture is held, isn't reported, as Compose skips its outside listeners then.
+- **Order.** The calls run at the start of the frame's input (`run_press_observers` in
+  `runtime/frame.rs`), before the actions that frame's presses queued, the topmost observer first.
+  No observer can stop another or the routing.
+- **Who observes.** An element in an inert subtree, behind an open modal, or on its way out isn't
+  told. A modal's own subtree is.
+
+Inside or outside is left to the observer. Ruwel's popup layer (`popup_layer` in
+`rune-intui/src/ruwel/popup.rs`) observes on the layer under a focusable popup: a secondary press
+outside the popup's panel, and outside every popup open over it (a menu's submenus, which the menu
+passes as `PopupHandlers::covered_by`), dismisses it as the press goes down. The primary and middle
+buttons still reach the layer's drag.
+
+The patch's seven tests are in `runtime/input/press_observer.rs`:
+`observers_hear_a_press_topmost_first_and_before_its_target`, `every_button_is_reported`,
+`a_primary_press_while_the_secondary_is_held_isnt_reported`,
+`the_observers_are_found_again_after_a_commit`, `a_press_while_another_is_held_isnt_reported`,
+`a_button_pressed_under_a_capture_still_counts_as_down`, and
+`behind_a_modal_only_the_modal_s_observers_hear_a_press`. All 1805 tests of Rune's library pass.
+A press while another button's press holds the pointer goes nowhere, but every entry point
+(`pointer_down`, `button_down`, `secondary_down`) still notes its button down before any early
+return, so a later press with it held starts no new gesture and calls no observer (the prototype
+returned before noting it in `pointer_down` and `button_down`).
+`a_button_pressed_under_a_capture_still_counts_as_down` checks each button holding a capture with
+each other one pressed under it.
+
+In Ruwel, `a_secondary_press_outside_dismisses_the_menu_as_it_goes_down` in
+`rune-intui/src/fixtures/popup_menus.rs` plays the `right_press_outside` scenario: the menu closes as
+the secondary button goes down outside it, once, and a right-click with the menu closed opens
+nothing. `a_secondary_press_in_a_submenu_is_not_outside_the_menu` in
+`rune-intui/src/fixtures/popup_submenus.rs` checks a secondary press in a submenu that sticks out of
+the menu. Both fail without the observer. `a_press_outside_dismisses_and_goes_no_further` in
+`rune-intui/src/ruwel/popup.rs` checks the secondary button with the others.
 
 ## rune-element-info.patch
 

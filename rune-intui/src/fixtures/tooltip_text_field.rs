@@ -1,7 +1,7 @@
 //! Tooltip text field: a Ruwel text field in a tooltip area (#285), the same layout and keys as the
 //! Jewel oracle's `TooltipTextFieldFixture.kt`. A press in the field hides its tooltip, as a press on
 //! any other content of Jewel's tooltip area does. The field's text input takes its presses itself,
-//! so the field asks Rune for them (`input_press_drags`, rune-input-press-drags.patch). The field
+//! so the field asks Rune for them (`input_press_drags`, rune-ruwel-input.patch). The field
 //! has a fixture of its own, apart from `tooltips`, because Ruwel's text field does not yet match
 //! Jewel's (#6). The tooltip waits on the clock, so the fixture is timed (#282). Scenarios:
 //! `scenarios/tooltip_text_field/`.
@@ -85,7 +85,7 @@ mod tests {
 
     /// The steps Jewel takes, measured with the headless oracle (#285): the press hides the
     /// tooltip, no wait starts while it is held or after the release alone, and the next move starts
-    /// one. This fails without rune-input-press-drags.patch: the tooltip stays through the press.
+    /// one. This fails without rune-ruwel-input.patch: the tooltip stays through the press.
     #[test]
     fn a_press_in_the_text_field_hides_its_tooltip_as_jewels_does() {
         assert_eq!(shown("field_press"), vec![false, true, false, false, false, false, false, true]);

@@ -19,7 +19,7 @@ pub fn text_field<S: HasIx>(t: &Theme, key: &'static str, edit: &TextEdit, place
         .placeholder(placeholder, c.placeholder).color(content).caret(caret, t.extras.text_selection_background)
         .disabled(!enabled).w_full()
         // The field's press, down and up, goes to its drag too (`input_press_drags`, from
-        // rune-input-press-drags.patch), which notes it as a control's press is (`note_press`): a press
+        // rune-ruwel-input.patch), which notes it as a control's press is (`note_press`): a press
         // in the field hides a tooltip around it (#285).
         .on_drag(|s: &mut S, d, _| super::interaction::note_press(s, d.phase)).input_press_drags()
         // An empty field focuses when the press comes up inside it, as Jewel's does: Compose's

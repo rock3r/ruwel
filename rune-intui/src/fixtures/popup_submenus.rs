@@ -245,6 +245,25 @@ mod tests {
         assert_eq!(rt.state.modes, ["Keyboard"]);
     }
 
+    /// A secondary press in a submenu that sticks out of the menu is the submenu's, not a press
+    /// outside the menu (#299): the menu stays open. Outside every level it dismisses the menu once
+    /// per level open, as a primary press does.
+    #[test]
+    fn a_secondary_press_in_a_submenu_is_not_outside_the_menu() {
+        let mut rt = runtime::<State>();
+        click(&mut rt, "file_button");
+        hover(&mut rt, "new");
+        let sub = SIDES[0].sub_menu;
+        let r = rect(&rt, sub);
+        let (x, y) = (r[0] + r[2] - 4.0, r[1] + r[3] - 4.0);
+        assert!(x > rect(&rt, "file_menu")[0] + rect(&rt, "file_menu")[2], "the point is in the submenu, beside the menu");
+        rt.pointer_move(x, y); rt.button_down(x, y, rune::PointerButton::Secondary); rt.button_up(x, y, rune::PointerButton::Secondary); settle(&mut rt);
+        assert_eq!((rt.state.open[0], rt.state.modes.len()), (true, 0));
+        rt.pointer_move(300.0, 200.0); rt.button_down(300.0, 200.0, rune::PointerButton::Secondary); settle(&mut rt);
+        assert_eq!((rt.state.open[0], rt.state.modes.len()), (false, 2), "once per level open");
+        rt.button_up(300.0, 200.0, rune::PointerButton::Secondary); settle(&mut rt);
+    }
+
     /// A press on the menu, outside its submenus, closes the submenus only, calls nothing, and gives
     /// the focus back to the item whose submenu was open.
     #[test]

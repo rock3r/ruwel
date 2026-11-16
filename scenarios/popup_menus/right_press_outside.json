@@ -1,0 +1,10 @@
+{
+  "name": "right_press_outside",
+  "doc": "A press of the secondary button outside the open menu dismisses it as it goes down, as a press of any button outside a focusable popup does (#299); the release does nothing more. A right-click elsewhere, with the menu closed, opens nothing.",
+  "steps": [
+    {"op": "click", "key": "menu_open"},
+    {"op": "down", "at": [120, 180], "button": "secondary", "snap": "right_down_outside"},
+    {"op": "up", "at": [120, 180], "button": "secondary"},
+    {"op": "click", "at": [120, 180], "button": "secondary"}
+  ]
+}

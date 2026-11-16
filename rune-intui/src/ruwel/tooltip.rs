@@ -20,7 +20,7 @@
 //!   label. While a press of any button is held no wait starts, as Jewel's area starts none while a
 //!   button is down: Rune's pointer event says so (`PointerEvent::pressing`), also when what the
 //!   press began on went away before it ended. Rune's text input takes its presses itself, so Ruwel's text field asks
-//!   Rune to send them to its drag as well (`input_press_drags`, rune-input-press-drags.patch) and
+//!   Rune to send them to its drag as well (`input_press_drags`, rune-ruwel-input.patch) and
 //!   notes them there (#285). A press on a control that isn't Ruwel's doesn't hide the tooltip.
 //!   After the release, the next move starts the wait again.
 //! - **Auto-hide.** Jewel's tooltip hides its content `regular_disappear_delay` after it shows
@@ -124,7 +124,7 @@ pub fn tooltip_area<S: HasIx>(style: &TooltipStyle, state_mut: fn(&mut S) -> &mu
             st.see_presses(presses);
             st.cursor = (p.x, p.y);
             // Rune says whether a press is held (`PointerEvent::pressing`, from
-            // rune-input-press-drags.patch): what a press began on may go away before it ends, and
+            // rune-ruwel-input.patch): what a press began on may go away before it ends, and
             // never hear it end.
             if st.shown.is_none() && st.due.is_none() && !p.pressing {
                 let due = tx.clock() + delay;

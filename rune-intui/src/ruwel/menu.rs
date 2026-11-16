@@ -437,7 +437,9 @@ fn menu_level<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: &MenuPro
     let covers: Vec<[f32; 4]> = (depth + 1..=path.len())
         .filter_map(|d| level(tree, &path[..d - 1]).and_then(|l| submenu_in(l, path[d - 1])))
         .filter_map(|m| cx.layout(m.popup_key)).collect();
-    let ctx = Level { depth, tree: tree.clone(), covers: Rc::new(covers), close_all: close_all(p), state, state_mut, any_icon, any_keybinding, scale };
+    let covers = Rc::new(covers);
+    let handlers = handlers.covered_by(covers.clone());
+    let ctx = Level { depth, tree: tree.clone(), covers, close_all: close_all(p), state, state_mut, any_icon, any_keybinding, scale };
     // Built in the menu's own popup scope, whatever level this is: the submenus are part of the
     // menu, whose popup `Ix` knows as the one open.
     let root = p.key;

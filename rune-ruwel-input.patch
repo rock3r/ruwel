@@ -34,6 +34,33 @@ index ecd8bcaa524ba15139821527ded3ba6f16f6676a..c753c88957f7955102c6e288f3358460
          key: None,
          change: None,
          paste: None,
+diff --git a/crates/rune/src/el/focus.rs b/crates/rune/src/el/focus.rs
+index d658e7ae880a516893eeab9ca46d4d29e6f2216a..4f40e2ee67f0032a7b34b0ec2fabff4ef31a7dde 100644
+--- a/crates/rune/src/el/focus.rs
++++ b/crates/rune/src/el/focus.rs
+@@ -3,9 +3,14 @@ use crate::el::{InputKeyFn, StepFn, StepLimitFn};
+ use crate::color::Color;
+ use crate::el::Outline;
+ 
++/// An [`crate::El::on_any_press`] handler: the button and the press's window point.
++pub(crate) type PressObserver = std::rc::Rc<dyn Fn(crate::states::States<'_>, crate::PointerButton, [f32; 2], &mut crate::Tx)>;
++
+ #[derive(Clone)]
+ pub(crate) struct FocusSpec {
+     pub physical: Option<crate::input::physical_input::Handler>,
++    /// [`crate::El::on_any_press`].
++    pub press_observer: Option<PressObserver>,
+     pub enabled: bool,
+     /// `focusable(false)`: not a Tab stop even where [`crate::Cx::web_focus`] would make it one.
+     pub opt_out: bool,
+@@ -47,6 +52,7 @@ pub(crate) struct FocusSpec {
+ impl crate::cold::Empty for FocusSpec {
+     const EMPTY: &'static Self = &FocusSpec {
+         physical: None,
++        press_observer: None,
+         enabled: false,
+         opt_out: false,
+         autofocus: false,
 diff --git a/crates/rune/src/el/text.rs b/crates/rune/src/el/text.rs
 index 4bd04970d7db72e1839922f725487402c0cd52d5..47f0420f54dc580904f6105791fc0ec76d999a44 100644
 --- a/crates/rune/src/el/text.rs
@@ -64,6 +91,57 @@ index 4bd04970d7db72e1839922f725487402c0cd52d5..47f0420f54dc580904f6105791fc0ec7
      /// Let dependent layout reflow when this input changes; the typed text remains immediate.
      pub fn animate_edit_layout(mut self) -> Self {
          if let Some(i) = self.cold.get_mut_if_some().and_then(|c| c.input.as_deref_mut()) { i.animate_layout = true; }
+diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
+index 5995c36dccf8339e3c7d2b383f9d7c5f8b575729..4dce687e40e80658b35c8c2ea00edc03a37027c1 100644
+--- a/crates/rune/src/runtime.rs
++++ b/crates/rune/src/runtime.rs
+@@ -362,6 +362,8 @@ mod build;
+ mod keys;
+ #[path = "runtime/input/pointer.rs"]
+ mod pointer;
++#[path = "runtime/input/press_observer.rs"]
++mod press_observer;
+ use pointer::CLICK_SLOP;
+ #[path = "runtime/motion/live_check.rs"]
+ mod live_check;
+@@ -809,6 +811,14 @@ pub struct Runtime<S: 'static> {
+     drag_ends: crate::drag_out::DragEnds,
+     /// Drag-outs whose `on_drag_start` ran and whose `on_drag_end` hasn't yet.
+     drags_open: usize,
++    /// Presses `El::on_any_press` observers are told of, before this frame's other input.
++    pub(crate) observed_presses: Vec<(String, crate::PointerButton, [f32; 2])>,
++    /// Whether the tree of commit `.0` has an `El::on_any_press` observer, so a press scans the
++    /// nodes once per commit at most.
++    pub(crate) press_observers_in: Option<(u64, bool)>,
++    /// The buttons down now, one bit each (`press_observer::down_bit`): a press while another is down
++    /// starts no new gesture, so the observers aren't told.
++    pub(crate) buttons_down: u8,
+     /// The accessibility tree, while an assistive client listens (`a11y/tree.rs`).
+     a11y: Option<Box<a11y_tree::A11yTree>>,
+ }
+@@ -1067,6 +1077,9 @@ impl<S: 'static> Runtime<S> {
+             drag_out_request: None,
+             drag_ends: Default::default(),
+             drags_open: 0,
++            observed_presses: Vec::new(),
++            press_observers_in: None,
++            buttons_down: 0,
+             a11y: None,
+         }
+     }
+diff --git a/crates/rune/src/runtime/frame.rs b/crates/rune/src/runtime/frame.rs
+index d323f02de00c5c60ef3202c89f5e749b6f173e4d..061ccf285e1b988906cb3457dccd7ce1062846e3 100644
+--- a/crates/rune/src/runtime/frame.rs
++++ b/crates/rune/src/runtime/frame.rs
+@@ -457,6 +457,8 @@ impl<S: 'static> Runtime<S> {
+         if self.commits == 0 && self.queue.iter().any(|a| matches!(a, Action::WindowFocus(_))) {
+             self.commit(&Tx::default());
+         }
++        // `El::on_any_press` observers, before the actions this frame's presses queued.
++        if self.run_press_observers(&mut tx) { ran = true; why |= CommitWhy::INPUT; }
+         let mut ran_layout = false;
+         self.report_visible_rows();
+         // Hosts take a drag-out inside the move that asked for it; by now nothing will.
 diff --git a/crates/rune/src/runtime/input/drop.rs b/crates/rune/src/runtime/input/drop.rs
 index feebb8825f64ab76d535b4d479cb2cd1ef67a352..b072b269be73f997c766d4cf5672be77667f3596 100644
 --- a/crates/rune/src/runtime/input/drop.rs
@@ -77,6 +155,28 @@ index feebb8825f64ab76d535b4d479cb2cd1ef67a352..b072b269be73f997c766d4cf5672be77
      }
  
      /// A hover at `at`: moves the drop hover to the target there, then tells a target that
+diff --git a/crates/rune/src/runtime/input/gesture.rs b/crates/rune/src/runtime/input/gesture.rs
+index cd34a00cd80c2d23f4fa4db6ff7119b194654706..128927b035ffbbe76d20ffad5af2ec2a44f8277c 100644
+--- a/crates/rune/src/runtime/input/gesture.rs
++++ b/crates/rune/src/runtime/input/gesture.rs
+@@ -182,6 +182,9 @@ impl<S: 'static> Runtime<S> {
+             PointerButton::Secondary => return self.secondary_down(x, y),
+             _ => {}
+         }
++        // Noted as down also when a held press keeps it from going anywhere: observe_press then
++        // calls no observer, and a later press still sees this button held.
++        self.observe_press(x, y, button);
+         if self.press.is_held() { return; }
+         self.pointer = Some((x, y));
+         self.dismiss_help();
+@@ -206,6 +209,7 @@ impl<S: 'static> Runtime<S> {
+ 
+     /// A mouse button came up at (x, y): the release of [`Self::button_down`].
+     pub fn button_up(&mut self, x: f32, y: f32, button: PointerButton) {
++        self.released_press(button);
+         match button {
+             PointerButton::Primary => self.pointer_up(x, y),
+             PointerButton::Secondary => self.secondary_up(x, y),
 diff --git a/crates/rune/src/runtime/input/hit.rs b/crates/rune/src/runtime/input/hit.rs
 index fcace5a750061cfb067596e7764369b6769e08e1..0776ac3e7ef1005387da2ec70fc8c5760d556c1b 100644
 --- a/crates/rune/src/runtime/input/hit.rs
@@ -91,10 +191,28 @@ index fcace5a750061cfb067596e7764369b6769e08e1..0776ac3e7ef1005387da2ec70fc8c576
  
      /// Window point (x, y) in node `i`'s own layout points: from its top-left as drawn, divided
 diff --git a/crates/rune/src/runtime/input/pointer.rs b/crates/rune/src/runtime/input/pointer.rs
-index 8f057f13d93b27b1373437a6c0906eb909a496ba..2b002c6ff4566d78624a9c55c3c76b4f8ba476d6 100644
+index 8f057f13d93b27b1373437a6c0906eb909a496ba..4653c8cd54d007074d37e97f582371c7a7e7e538 100644
 --- a/crates/rune/src/runtime/input/pointer.rs
 +++ b/crates/rune/src/runtime/input/pointer.rs
-@@ -334,7 +334,18 @@ impl<S: 'static> Runtime<S> {
+@@ -175,6 +175,9 @@ impl<S: 'static> Runtime<S> {
+     }
+ 
+     pub fn pointer_down(&mut self, x: f32, y: f32) {
++        // Noted as down also when another button's press keeps it from going anywhere: observe_press
++        // then calls no observer, and a later press still sees this button held.
++        self.observe_press(x, y, crate::PointerButton::Primary);
+         if self.press.held().is_some_and(|h| h.button != crate::PointerButton::Primary) {
+             self.pointer = Some((x, y));
+             return;
+@@ -297,6 +300,7 @@ impl<S: 'static> Runtime<S> {
+     }
+ 
+     pub fn pointer_up(&mut self, x: f32, y: f32) {
++        self.released_press(crate::PointerButton::Primary);
+         if self.press.held().is_some_and(|h| h.button != crate::PointerButton::Primary) {
+             self.pointer = Some((x, y));
+             return;
+@@ -334,7 +338,18 @@ impl<S: 'static> Runtime<S> {
          let capture::Held { path, drag: d, button, at, down_at, moved, second: double, link, .. } = *held;
          self.refresh_hover_within();
          if moved { self.press_clicks.clear(); }
@@ -114,11 +232,250 @@ index 8f057f13d93b27b1373437a6c0906eb909a496ba..2b002c6ff4566d78624a9c55c3c76b4f
          let Some(i) = self.live_index(&path) else { return };
          let n = &self.nodes[i];
          let (has_drag, has_press, has_double) = (n.handlers.on_drag.is_some() && !self.drags_out(n), n.handlers.on_press.is_some(), n.handlers.on_double_press.is_some());
+diff --git a/crates/rune/src/runtime/input/press_observer.rs b/crates/rune/src/runtime/input/press_observer.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..0f1a07713509b72bfbc116fff6397d81b8306179
+--- /dev/null
++++ b/crates/rune/src/runtime/input/press_observer.rs
+@@ -0,0 +1,217 @@
++//! `El::on_any_press`: an element observes each press in the window without taking it, so an
++//! in-window popup that isn't focusable can close on a press outside it while the press still
++//! reaches what it lands on, as Compose's outside listener does (`CanvasLayersComposeScene.skiko.kt`
++//! 364-383).
++use super::*;
++use crate::el::El;
++
++impl El {
++    /// Observes each press in the window, of any button, without taking it: `f` gets the button
++    /// and the press's window point. It is told of a press that starts a new gesture, not of one
++    /// while another press is held. The calls run at the start of the frame's input, before the
++    /// actions that frame's presses queued (their focus change, a modal's outside dismissal, their
++    /// press, drag and secondary handlers), the topmost observer first. The press then goes where it
++    /// was routed when it came in. An observer in an inert subtree, behind an open modal, or on its
++    /// way out isn't told.
++    pub fn on_any_press<S: 'static>(mut self, f: impl Fn(&mut S, crate::PointerButton, [f32; 2], &mut crate::Tx) + 'static) -> Self {
++        self.cold_mut().focus.press_observer = Some(std::rc::Rc::new(move |state, button, at, tx| {
++            if let Some(s) = state.cast::<S>() { f(s, button, at, tx) }
++        }));
++        self
++    }
++}
++
++/// `button`'s bit among the buttons down. (`PointerButton::bit` has none for the primary and the
++/// secondary buttons.)
++fn down_bit(button: crate::PointerButton) -> u8 {
++    match button {
++        crate::PointerButton::Primary => 1,
++        crate::PointerButton::Secondary => 2,
++        crate::PointerButton::Middle => 4,
++        crate::PointerButton::Back => 8,
++        crate::PointerButton::Forward => 16,
++        crate::PointerButton::Other(_) => 32,
++    }
++}
++
++impl<S: 'static> Runtime<S> {
++    /// Notes a press at (x, y) for each observer that may hear it, topmost first.
++    pub(super) fn observe_press(&mut self, x: f32, y: f32, button: crate::PointerButton) {
++        // A press while another button is down, or a held press or capture, starts no new gesture.
++        let others = self.buttons_down & !down_bit(button);
++        self.buttons_down |= down_bit(button);
++        if others != 0 || self.press.is_held() || self.secondary.is_held() { return }
++        // The nodes change only with a commit: whether any has an observer is known once per commit.
++        let any = match self.press_observers_in {
++            Some((commit, any)) if commit == self.commits => any,
++            _ => {
++                let any = self.nodes.iter().any(|n| n.focus.press_observer.is_some());
++                self.press_observers_in = Some((self.commits, any));
++                any
++            }
++        };
++        if !any { return }
++        // Later nodes draw over earlier ones: the topmost observer first.
++        let observers: Vec<String> = (0..self.nodes.len()).rev()
++            .filter(|&i| self.nodes[i].focus.press_observer.is_some() && self.allowed(i) && !self.is_exiting(self.nodes[i].id))
++            .map(|i| self.nodes[i].path.clone())
++            .collect();
++        self.observed_presses.extend(observers.into_iter().map(|path| (path, button, [x, y])));
++    }
++
++    /// `button` came up.
++    pub(super) fn released_press(&mut self, button: crate::PointerButton) { self.buttons_down &= !down_bit(button); }
++
++    /// Calls the observers of the presses noted since the last frame. True when one ran.
++    pub(super) fn run_press_observers(&mut self, tx: &mut Tx) -> bool {
++        let mut ran = false;
++        for (path, button, at) in std::mem::take(&mut self.observed_presses) {
++            let Some(f) = self.node(&path).and_then(|n| n.focus.press_observer.clone()) else { continue };
++            let mut one = self.transaction();
++            f(states!(self), button, at, &mut one);
++            merge(tx, one);
++            ran = true;
++        }
++        ran
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::{col, el, PointerButton};
++
++    #[derive(Default)]
++    struct St { log: Vec<String>, modal: bool }
++
++    fn observer(name: &'static str) -> impl Fn(&mut St, PointerButton, [f32; 2], &mut Tx) + 'static {
++        move |s, b, at, _| s.log.push(format!("{name} {b:?} {:.0},{:.0}", at[0], at[1]))
++    }
++
++    /// A button that logs its drag's phases, two observers (the later one draws on top), an inert
++    /// one, and, when `modal` is set, a modal with an observer inside it.
++    fn view(s: &St, _: &mut Cx<St>) -> El {
++        let mut root = col().w_full().h_full()
++            .child(el().key("button").size(40.0, 40.0).pointer_buttons([PointerButton::Primary, PointerButton::Middle])
++                .on_drag(|s: &mut St, d, _| s.log.push(format!("button {:?}", d.phase)))
++                .on_secondary_press(|s: &mut St, _, _| s.log.push("button secondary".into())))
++            .child(el().key("lower").size(10.0, 10.0).on_any_press(observer("lower")))
++            .child(el().key("upper").size(10.0, 10.0).on_any_press(observer("upper")))
++            .child(el().key("inert").size(10.0, 10.0).inert().on_any_press(observer("inert")));
++        if s.modal {
++            root = root.child(col().key("modal").size(50.0, 50.0).modal(false, |_: &mut St| {})
++                .child(el().key("in_modal").size(5.0, 5.0).on_any_press(observer("in_modal"))));
++        }
++        root
++    }
++
++    fn runtime(modal: bool) -> Runtime<St> {
++        let mut rt = Runtime::new(St { modal, ..St::default() }, view, (200.0, 200.0), Env::new(true, 2.0));
++        rt.frame(0.0);
++        rt
++    }
++
++    /// Each observer hears the press, the topmost first, before the press's own handler, and the
++    /// press still reaches the button it lands on. The inert observer hears nothing.
++    #[test]
++    fn observers_hear_a_press_topmost_first_and_before_its_target() {
++        let mut rt = runtime(false);
++        rt.pointer_move(20.0, 20.0);
++        rt.pointer_down(20.0, 20.0);
++        rt.frame(0.016);
++        rt.pointer_up(20.0, 20.0);
++        rt.frame(0.032);
++        assert_eq!(rt.state.log, ["upper Primary 20,20", "lower Primary 20,20", "button Down", "button Up"]);
++    }
++
++    /// Every button is reported, from the secondary and the other buttons' paths too.
++    #[test]
++    fn every_button_is_reported() {
++        let mut rt = runtime(false);
++        for b in [PointerButton::Secondary, PointerButton::Middle] {
++            rt.button_down(150.0, 150.0, b);
++            rt.frame(0.016);
++            rt.button_up(150.0, 150.0, b);
++            rt.frame(0.032);
++        }
++        assert_eq!(rt.state.log, ["upper Secondary 150,150", "lower Secondary 150,150", "upper Middle 150,150", "lower Middle 150,150"]);
++    }
++
++    /// A primary press while the secondary button is held starts no new gesture and isn't
++    /// reported: `pointer_down` reaches the observers' check, which stops it.
++    #[test]
++    fn a_primary_press_while_the_secondary_is_held_isnt_reported() {
++        let mut rt = runtime(false);
++        rt.secondary_down(150.0, 150.0);
++        rt.frame(0.016);
++        rt.pointer_down(20.0, 20.0);
++        rt.frame(0.032);
++        assert_eq!(rt.state.log, ["upper Secondary 150,150", "lower Secondary 150,150", "button Down"]);
++    }
++
++    /// A tree without observers is told of nothing, and a commit that mounts one is: whether the
++    /// tree has one is cached per commit.
++    #[test]
++    fn the_observers_are_found_again_after_a_commit() {
++        fn bare(s: &St, _: &mut Cx<St>) -> El {
++            let root = col().w_full().h_full().child(el().key("button").size(40.0, 40.0).on_drag(|s: &mut St, d, _| s.log.push(format!("button {:?}", d.phase))));
++            if s.modal { root.child(el().key("late").size(10.0, 10.0).on_any_press(observer("late"))) } else { root }
++        }
++        let mut rt = Runtime::new(St::default(), bare, (200.0, 200.0), Env::new(true, 2.0));
++        rt.frame(0.0);
++        rt.pointer_down(150.0, 150.0); rt.frame(0.016); rt.pointer_up(150.0, 150.0); rt.frame(0.032);
++        assert!(rt.state.log.is_empty());
++        rt.update(|s, _| s.modal = true);
++        rt.frame(0.048);
++        rt.pointer_down(150.0, 150.0); rt.frame(0.064);
++        assert_eq!(rt.state.log, ["late Primary 150,150"]);
++    }
++
++    /// A press while another is held starts no new gesture and isn't reported. (`button_down`
++    /// returns before the observers' check here: see the test above for that check.)
++    #[test]
++    fn a_press_while_another_is_held_isnt_reported() {
++        let mut rt = runtime(false);
++        rt.pointer_down(20.0, 20.0);
++        rt.button_down(150.0, 150.0, PointerButton::Middle);
++        rt.frame(0.016);
++        assert_eq!(rt.state.log, ["upper Primary 20,20", "lower Primary 20,20", "button Down"]);
++    }
++
++    /// A button pressed while another one holds a capture isn't reported, but it is still down:
++    /// for each button that holds a capture on the button, and each other one pressed under it,
++    /// releasing the first and pressing the third starts no new gesture either, so no observer
++    /// hears it. Every entry point (`pointer_down`, `button_down`, `secondary_down`) notes its
++    /// button before any early return.
++    #[test]
++    fn a_button_pressed_under_a_capture_still_counts_as_down() {
++        use PointerButton::{Middle, Primary, Secondary};
++        let all = [Primary, Secondary, Middle];
++        for holder in all {
++            for under in all.into_iter().filter(|&b| b != holder) {
++                let third = all.into_iter().find(|&b| b != holder && b != under).unwrap();
++                let mut rt = runtime(false);
++                rt.button_down(20.0, 20.0, holder);
++                rt.frame(0.016);
++                rt.button_down(150.0, 150.0, under);
++                rt.frame(0.032);
++                rt.button_up(20.0, 20.0, holder);
++                rt.frame(0.048);
++                rt.state.log.clear();
++                rt.button_down(150.0, 150.0, third);
++                rt.frame(0.064);
++                assert!(rt.state.log.iter().all(|l| !l.starts_with("upper") && !l.starts_with("lower")),
++                    "{holder:?} held, {under:?} pressed under it, {holder:?} up, {third:?} down: no observer hears it, got {:?}", rt.state.log);
++            }
++        }
++    }
++
++    /// Behind an open modal only the observer inside it hears a press.
++    #[test]
++    fn behind_a_modal_only_the_modal_s_observers_hear_a_press() {
++        let mut rt = runtime(true);
++        rt.pointer_down(150.0, 150.0);
++        rt.frame(0.016);
++        assert_eq!(rt.state.log, ["in_modal Primary 150,150"]);
++    }
++}
 diff --git a/crates/rune/src/runtime/input/secondary.rs b/crates/rune/src/runtime/input/secondary.rs
-index d887aba4623e2b606b5ced2c466ce69d84fa4bf5..c9017becab9b2ed3ca405bbc9e1029c6af4d74fc 100644
+index d887aba4623e2b606b5ced2c466ce69d84fa4bf5..474097cb5480cd93cd6211bef97c5dc862a67f9f 100644
 --- a/crates/rune/src/runtime/input/secondary.rs
 +++ b/crates/rune/src/runtime/input/secondary.rs
-@@ -57,7 +57,7 @@ impl<S: 'static> Runtime<S> {
+@@ -25,6 +25,7 @@ impl<S: 'static> Runtime<S> {
+ 
+     /// Capture a secondary gesture without activating primary actions or text selection.
+     pub fn secondary_down(&mut self, x: f32, y: f32) {
++        self.observe_press(x, y, crate::PointerButton::Secondary);
+         self.pointer = Some((x, y));
+         self.release_hover_hold();
+         self.focus.step(focus_machine::FocusEvent::Pointed);
+@@ -47,6 +48,7 @@ impl<S: 'static> Runtime<S> {
+     }
+ 
+     pub fn secondary_up(&mut self, x: f32, y: f32) {
++        self.released_press(crate::PointerButton::Secondary);
+         self.pointer = Some((x, y));
+         self.secondary_region_up(x, y);
+         let (path, down_link, left) = match std::mem::take(&mut self.secondary) {
+@@ -57,7 +59,7 @@ impl<S: 'static> Runtime<S> {
              && self.secondary_target(x, y) == Some(path.as_str())
          {
              let i = self.nodes.iter().position(|n| n.path == path);
