@@ -6,7 +6,7 @@ secondary press in the area opens it, as the button goes down. The menu is a `ru
 ([menus.md](menus.md)), with the same items, keys, hover and dismissal. Only where it opens
 differs.
 
-![The showcase's Context menus page in the light theme: a box that says to right-click in it, with a context menu open at the pointer, holding Cut, Copy and Paste with icons, a separator, a disabled Go to Line item and Select All](img/context-menus.png)
+![The showcase's Context menus page in the light theme: a box that says to right-click in it, with a context menu open at the pointer, holding Cut, Copy and Paste with icons, a separator, a Share item with its submenu of Copy Link and Email open beside it, a disabled Go to Line item and Select All](img/context-menus.png)
 
 ![The same page in the dark theme](img/context-menus-dark.png)
 
@@ -65,6 +65,16 @@ too, so the two match.
 - **Leaving the menu** takes the focus off the item the pointer focused when nothing had it before
   the menu opened, so Down starts from the first item again (`leave_menu`).
 
+## Submenus
+
+A `MenuEntry::Submenu` in the entries is Jewel's `ContextSubmenu`, which `ContextMenuRepresentation`
+shows as a menu submenu ([menus.md](menus.md)): hovering its item opens it beside the menu, and a
+nested one opens beside that. A submenu with no room on its menu's right opens on its left, and
+each one decides alone: near the window's right edge Share opens on the left, and More, nested in
+it, opens on Share's right again, over the first menu, as in Jewel. The keys are Jewel's: Right opens the focused item's submenu with the item still focused, Down then enters it
+at its first item, Left closes the innermost submenu with its item focused again, and Escape closes
+the whole menu. A click on an item of any submenu runs it and closes them all.
+
 ## Tests
 
 The `context_menus` fixture is the same area on both sides, filling the window less its padding,
@@ -81,3 +91,12 @@ checks the placement on its own, right to left included, and
 `a_press_where_the_area_is_scrolled_out_of_view_opens_nothing` checks an area in a list scrolled
 partly out of view: a right-click over the hidden part opens nothing, and one on the visible part
 opens the menu where the pointer is.
+
+The `context_submenus` fixture opens a menu with Cut, a Share submenu holding Link, Email and a
+nested More submenu with Print, and Select All. Its scenarios, `hover`, `keyboard` and
+`near_right`, open both submenus by pointer and by key, and near the right edge;
+`the_pointer_opens_the_submenus_as_jewels_does` and
+`the_keys_open_and_close_the_submenus_as_jewels_do` check each step's focus, clicks and open
+submenus against the headless oracle's Jewel. The one-item More submenu's corners and shadow edge
+antialias a little darker than Jewel's, as every Ruwel popup's do, which a menu that small shows
+over the chrome budget in `near_right`: an allowed difference records it, owned by #307.

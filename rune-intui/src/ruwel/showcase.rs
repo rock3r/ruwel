@@ -745,20 +745,26 @@ fn ctx_props() -> super::menu::MenuProps<App> {
 /// to Line, and Select All.
 fn ctx_entries() -> Vec<super::menu::MenuEntry<App>> {
     use super::icons::AllIconsKeys::Actions;
-    use super::menu::{MenuEntry, MenuItem};
+    use super::menu::{MenuEntry, MenuItem, Submenu};
     let item = |key, label, pick: fn(&mut App)| MenuItem::new(key, label, pick);
+    let share = Submenu::new("sc_ctx_share", "sc_ctx_share_menu", "Share", vec![
+        MenuEntry::Item(item("sc_ctx_link", "Copy Link", |s| s.ctx_picked = Some("Copy Link"))),
+        MenuEntry::Item(item("sc_ctx_email", "Email", |s| s.ctx_picked = Some("Email"))),
+    ]);
     vec![
         MenuEntry::Item(item("sc_ctx_cut", "Cut", |s| s.ctx_picked = Some("Cut")).icon(Actions::MenuCut)),
         MenuEntry::Item(item("sc_ctx_copy", "Copy", |s| s.ctx_picked = Some("Copy")).icon(Actions::Copy)),
         MenuEntry::Item(item("sc_ctx_paste", "Paste", |s| s.ctx_picked = Some("Paste")).icon(Actions::MenuPaste)),
         MenuEntry::Separator,
+        MenuEntry::Submenu(share),
         MenuEntry::Item(item("sc_ctx_line", "Go to Line…", |s| s.ctx_picked = Some("Go to Line")).enabled(false)),
         MenuEntry::Item(item("sc_ctx_all", "Select All", |s| s.ctx_picked = Some("Select All"))),
     ]
 }
 
 /// Jewel's context menu (`ruwel::context_menu`): a right-click in the area opens it at the
-/// pointer, where the arrows, the pointer, Enter and a click work as in any menu.
+/// pointer, where the arrows, the pointer, Enter and a click work as in any menu, and its Share
+/// submenu opens on hover or Right.
 fn context_menus_page(s: &App, cx: &Cx<App>, t: &Theme, body: El) -> El {
     let picked = s.ctx_picked.unwrap_or("nothing yet");
     let area = col().w(320.0).h(160.0).radius(4.0).border(1.0, t.global_colors.borders.normal).padding(12.0).items_start()
@@ -964,8 +970,8 @@ const SCENES: &[Scene] = &[
     ("list-combo-boxes-dark", |s| { s.section = COMBO_BOXES; s.mode = Mode::Dark; s.fruit = ListComboState { open: true, selected: 3, ..ListComboState::default() } }),
     ("menus", |s| { s.section = MENUS; s.edit_open = true; s.edit_menu.path = vec!["sc_edit_find"]; popup::opened(s, "sc_edit_menu") }),
     ("menus-dark", |s| { s.section = MENUS; s.mode = Mode::Dark; s.edit_open = true; s.edit_menu.path = vec!["sc_edit_find"]; popup::opened(s, "sc_edit_menu") }),
-    ("context-menus", |s| { s.section = CONTEXT_MENUS; s.ctx_at = Some((96.0, 40.0)); popup::opened(s, "sc_ctx_menu") }),
-    ("context-menus-dark", |s| { s.section = CONTEXT_MENUS; s.mode = Mode::Dark; s.ctx_at = Some((96.0, 40.0)); popup::opened(s, "sc_ctx_menu") }),
+    ("context-menus", |s| { s.section = CONTEXT_MENUS; s.ctx_at = Some((96.0, 40.0)); s.ctx_menu.path = vec!["sc_ctx_share"]; popup::opened(s, "sc_ctx_menu") }),
+    ("context-menus-dark", |s| { s.section = CONTEXT_MENUS; s.mode = Mode::Dark; s.ctx_at = Some((96.0, 40.0)); s.ctx_menu.path = vec!["sc_ctx_share"]; popup::opened(s, "sc_ctx_menu") }),
     ("split-buttons", |s| { s.section = SPLIT_BUTTONS; s.run_open = true; popup::opened(s, "sc_run_menu") }),
     ("split-buttons-dark", |s| { s.section = SPLIT_BUTTONS; s.mode = Mode::Dark; s.run_open = true; popup::opened(s, "sc_run_menu") }),
     // An open tooltip on the selected Show as list button, and one on the label.
@@ -1210,6 +1216,13 @@ mod tests {
         let (ax, ay) = rt.find("sc_ctx_all").unwrap();
         rt.pointer_move(ax, ay); rt.pointer_down(ax, ay); rt.pointer_up(ax, ay); settle(&mut rt);
         assert_eq!((rt.state.ctx_picked, rt.state.ctx_at), (Some("Select All"), None));
+        // Its Share submenu opens on hover, and a click on Email in it picks Email and closes both.
+        rt.pointer_move(x, y); rt.button_down(x, y, PointerButton::Secondary); rt.button_up(x, y, PointerButton::Secondary); settle(&mut rt);
+        let (sx, sy) = rt.find("sc_ctx_share").unwrap();
+        rt.pointer_move(sx, sy); settle(&mut rt);
+        let (ex, ey) = rt.find("sc_ctx_email").unwrap();
+        rt.pointer_move(ex, ey); rt.pointer_down(ex, ey); rt.pointer_up(ex, ey); settle(&mut rt);
+        assert_eq!((rt.state.ctx_picked, rt.state.ctx_at), (Some("Email"), None));
     }
 
     /// The Links page's dropdown link: a click opens its menu, and a click on Date picks it, closes

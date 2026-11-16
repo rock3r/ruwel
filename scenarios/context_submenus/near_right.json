@@ -1,0 +1,10 @@
+{
+  "name": "near_right",
+  "doc": "A right-click near the window's right edge (#299): where the menu and its submenus go.",
+  "steps": [
+    {"op": "click", "at": [250, 40], "button": "secondary"},
+    {"op": "move", "key": "csm_share", "snap": "csm_right_share"},
+    {"op": "move", "key": "csm_more", "snap": "csm_right_more"},
+    {"op": "key", "name": "Escape"}
+  ]
+}

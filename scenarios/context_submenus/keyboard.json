@@ -1,0 +1,17 @@
+{
+  "name": "keyboard",
+  "doc": "The keys in the context menu's submenus (#299): Down twice to Share, Right opens it with Share still focused, Down three times to More, Right opens it, Down to Print, Left closes More with More focused, Escape closes the menu.",
+  "steps": [
+    {"op": "click", "at": [80, 60], "button": "secondary"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Right"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Right"},
+    {"op": "key", "name": "Down", "snap": "csm_keyboard_more"},
+    {"op": "key", "name": "Left"},
+    {"op": "key", "name": "Escape"}
+  ]
+}

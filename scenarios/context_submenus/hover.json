@@ -1,0 +1,10 @@
+{
+  "name": "hover",
+  "doc": "The pointer opens the context menu's Share submenu and its nested More submenu, and clicks Print (#299).",
+  "steps": [
+    {"op": "click", "at": [80, 60], "button": "secondary"},
+    {"op": "move", "key": "csm_share", "snap": "csm_share_open"},
+    {"op": "move", "key": "csm_more", "snap": "csm_more_open"},
+    {"op": "click", "key": "csm_print"}
+  ]
+}
