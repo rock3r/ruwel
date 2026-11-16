@@ -227,13 +227,10 @@ pub fn timed_steps(fixture: &str, clocked: bool, timed: bool, steps: &[Value]) -
 
 pub fn run<S: Spec>(sc: &Value) -> Vec<Value> { play::<S>(sc).0 }
 
-/// [`run`], and the runtime as the scenario left it.
-pub fn play<S: Spec>(sc: &Value) -> (Vec<Value>, Runtime<S>) {
+fn play_with<S: Spec>(sc: &Value, mut on_step: impl FnMut(&Value, usize, &mut Runtime<S>)) -> (Vec<Value>, Runtime<S>) {
     check_held_keys(sc["steps"].as_array().unwrap());
     let clock = timed_steps(S::NAME, S::CLOCKED, S::TIMED, sc["steps"].as_array().unwrap());
     let mut rt = runtime::<S>();
-    let mut shadow = ruwel::memo::Shadow::new();
-    let name = sc["name"].as_str().unwrap_or("?");
     let mut obs = vec![];
     let mut last_click: Option<f64> = None;
     for (step, ms) in sc["steps"].as_array().unwrap().iter().zip(clock) {
@@ -299,9 +296,33 @@ pub fn play<S: Spec>(sc: &Value) -> (Vec<Value>, Runtime<S>) {
         if S::TIMED && op != "clock" { rt.frame(0.016); }
         else if op != "clock" { settle(&mut rt); }
         obs.push(observe(&rt));
-        if let Err(e) = shadow.check(&mut rt) { panic!("{}/{name}, step {}: {e}", S::NAME, obs.len()); }
+        on_step(step, obs.len(), &mut rt);
     }
     (obs, rt)
+}
+
+/// [`run`], and the runtime as the scenario left it.
+pub fn play<S: Spec>(sc: &Value) -> (Vec<Value>, Runtime<S>) {
+    let mut shadow = ruwel::memo::Shadow::new();
+    let name = sc["name"].as_str().unwrap_or("?");
+    play_with::<S>(sc, |_, step_n, rt| {
+        if let Err(e) = shadow.check(rt) { panic!("{}/{name}, step {step_n}: {e}", S::NAME); }
+    })
+}
+
+/// Lints `S`'s settled `normal` scene and every scenario step that marks a `snap` (#278).
+pub fn lint_fixture<S: Spec>(scenarios: &[Value]) -> Vec<(String, Vec<ruwel::layout_lint::Violation>)> {
+    let mut rt = runtime::<S>();
+    if crate::fixtures::paused_clock::<S>() { rt.frame(0.0); } else { settle(&mut rt); }
+    let mut frames = vec![("normal".to_owned(), ruwel::layout_lint::lint(&rt.elements(), S::SIZE))];
+    for sc in scenarios {
+        play_with::<S>(sc, |step, _, rt| {
+            if let Some(snap) = step["snap"].as_str() {
+                frames.push((snap.to_owned(), ruwel::layout_lint::lint(&rt.elements(), S::SIZE)));
+            }
+        });
+    }
+    frames
 }
 
 /// A row that counts what Ruwel's tree reads as single and double clicks (`ruwel::tree::ClickHolder`
@@ -433,6 +454,52 @@ fn scenarios_record_per_step_observations() {
         }
     }
     assert!(!names.is_empty(), "no scenarios found");
+}
+
+/// Every parity fixture's settled `normal` scene and every scenario snap passes `layout_lint`
+/// (or is recorded in `parity/allowed_lint.json` with a reason and an open owner issue), and writes
+/// `out/rune/<fixture>/lint.json` for `parity` to include in `out/report.json` (#278).
+#[test]
+fn fixtures_pass_layout_lint() {
+    use ruwel::layout_lint::{LintLedger, Scope, frames_to_json, load_allowances};
+    let allowed_path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../parity/allowed_lint.json"));
+    let entries = load_allowances(allowed_path).unwrap();
+    let mut ledger = LintLedger::new(&entries, Scope::Fixture);
+    let mut failures = Vec::new();
+    for f in fixtures::ALL {
+        let out = Path::new(OUT).join(f.name);
+        std::fs::create_dir_all(&out).unwrap();
+        let scenarios: Vec<Value> = json_files(&Path::new(SCENARIOS).join(f.name))
+            .iter()
+            .map(|p| serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap())
+            .collect();
+        let frames = (f.lint)(&scenarios);
+        std::fs::write(out.join("lint.json"), serde_json::to_string_pretty(&frames_to_json(&frames)).unwrap()).unwrap();
+        for (scene, vs) in &frames {
+            for v in vs {
+                if !ledger.judge(Some(f.name), scene, v).ok {
+                    failures.push(format!(
+                        "{}/{scene} [{}] key={:?} display={} path={} ({:.1}pt): {}",
+                        f.name, v.rule, v.element_key, v.key, v.path, v.overflow_pt, v.detail
+                    ));
+                }
+            }
+        }
+    }
+    let bad_entries: Vec<String> = ledger
+        .report()
+        .into_iter()
+        .filter(|r| r["ok"] != true)
+        .map(|r| format!("{}: {}", r["id"].as_str().unwrap_or("?"), r["status"].as_str().unwrap_or("?")))
+        .collect();
+    assert!(
+        failures.is_empty() && bad_entries.is_empty(),
+        "fixture layout lint failed:\nunallowed violations ({}):\n  {}\nbad allowed_lint.json fixture entries ({}):\n  {}",
+        failures.len(),
+        failures.join("\n  "),
+        bad_entries.len(),
+        bad_entries.join("\n  ")
+    );
 }
 
 /// Both runners find scenarios through the fixture names, so a scenario directory without a

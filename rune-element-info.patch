@@ -1,0 +1,223 @@
+diff --git a/crates/rune/src/el/element_info.rs b/crates/rune/src/el/element_info.rs
+index cff76645..96e81da7 100644
+--- a/crates/rune/src/el/element_info.rs
++++ b/crates/rune/src/el/element_info.rs
+@@ -46,6 +46,15 @@ impl Default for ElementInfo {
+             expanded: None,
+             item_selected: false,
+             stuck: 0.0,
++            inset: [0.0; 4],
++            text_style: None,
++            text_size: None,
++            wrap: false,
++            truncate: false,
++            text_cut: false,
++            clips: false,
++            scroll_axes: [false, false],
++            raised: false,
+         }
+     }
+ }
+@@ -61,7 +70,7 @@ impl ElementInfo {
+ 
+ #[cfg(test)]
+ mod tests {
+-    use crate::{Cx, El, ElementInfo, Env, Runtime, el};
++    use crate::{Cx, El, ElementInfo, Env, Runtime, ScrollSpec, TextStyle, col, el, row, text};
+ 
+     #[test]
+     fn a_stub_matches_what_a_plain_keyed_element_reports() {
+@@ -73,4 +82,51 @@ mod tests {
+         let focused = ElementInfo { focused: true, ..ElementInfo::stub("send") };
+         assert_eq!((focused.key.as_deref(), focused.path.as_str(), focused.focused, focused.opacity), (Some("send"), "send", true, 1.0));
+     }
++
++    #[test]
++    fn reports_laid_out_text_truncation_clips_and_scroll_axes() {
++        const STYLE: TextStyle = TextStyle { line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
++        let mut rt = Runtime::new(
++            (),
++            |_: &(), _: &mut Cx<()>| -> El {
++                col()
++                    .w(200.0)
++                    .h(200.0)
++                    .child(text("Wide heading that overflows a tiny box").font(STYLE).w(60.0).h(6.0).px(4.0).key("cramped"))
++                    .child(row().w(80.0).child(text("Truncated item label in a narrow row").truncate().grow(1.0).min_w(0.0).key("cut")))
++                    .child(col().w(100.0).h(40.0).scroll(ScrollSpec { stick_bottom: false }).key("sc_y"))
++                    .child(row().w(100.0).h(40.0).scroll_x().key("sc_x"))
++                    .child(col().w(100.0).h(40.0).clip_rounded(6.0).key("pill"))
++                    .child(el().w(20.0).h(20.0).raise().key("floating"))
++            },
++            (200.0, 200.0),
++            Env::new(true, 1.0),
++        );
++        rt.frame(0.0);
++        let els = rt.elements();
++        let find = |k: &str| els.iter().find(|e| e.key.as_deref() == Some(k)).unwrap();
++
++        let cramped = find("cramped");
++        assert_eq!(cramped.text_style, Some(STYLE));
++        assert_eq!(cramped.inset, [4.0, 0.0, 4.0, 0.0]);
++        let [tw, th] = cramped.text_size.expect("text_size populated");
++        assert!(tw > 200.0, "full laid-out width reported despite 60 pt box, got {tw}");
++        assert!((th - 24.0).abs() < 1.0, "full laid-out height reported despite 6 pt box, got {th}");
++        assert!(!cramped.truncate && !cramped.text_cut && !cramped.wrap);
++
++        let cut = find("cut");
++        assert!(cut.truncate && cut.text_cut);
++
++        let sc_y = find("sc_y");
++        assert_eq!((sc_y.clips, sc_y.scroll_axes), (true, [false, true]));
++
++        let sc_x = find("sc_x");
++        assert_eq!((sc_x.clips, sc_x.scroll_axes), (true, [true, false]));
++
++        let pill = find("pill");
++        assert_eq!((pill.clips, pill.scroll_axes), (true, [false, false]));
++
++        let floating = find("floating");
++        assert!(floating.raised);
++    }
+ }
+diff --git a/crates/rune/src/runtime/elements.rs b/crates/rune/src/runtime/elements.rs
+index 4c5d201a..7df67ab9 100644
+--- a/crates/rune/src/runtime/elements.rs
++++ b/crates/rune/src/runtime/elements.rs
+@@ -73,6 +73,28 @@ pub struct ElementInfo {
+     /// where scrolling put it this frame, in points: down for a stuck header, up for a stuck
+     /// footer, right for a stuck left element, 0 when it isn't stuck. `rect` already includes it.
+     pub stuck: f32,
++    /// Padding plus border inside `rect` (left, top, right, bottom, in window points).
++    pub inset: [f32; 4],
++    /// Base [`TextStyle`](crate::TextStyle) of a text element (`None` on non-text or secure fields).
++    pub text_style: Option<crate::TextStyle>,
++    /// Laid-out `[width, height]` of this element's text in window points (`None` on non-text or
++    /// secure fields), independent of any fixed box size on the element.
++    pub text_size: Option<[f32; 2]>,
++    /// Whether this text wraps across lines ([`El::wrap`]).
++    pub wrap: bool,
++    /// Whether this text clips or elides overflow by design ([`El::truncate`], [`El::truncate_fade`]
++    /// or [`El::max_lines`]).
++    pub truncate: bool,
++    /// Whether truncation or a line clamp actually cut part of this text at the current width.
++    pub text_cut: bool,
++    /// Whether this element clips its children's paint (a scroll viewport, [`El::clip_rounded`],
++    /// [`El::clip_corners`], [`El::clip_soft`], [`El::clip_fade`] or a scene mask).
++    pub clips: bool,
++    /// Which axes `[x, y]` this element scrolls on (`[false, false]` when it is not a scroll
++    /// viewport).
++    pub scroll_axes: [bool; 2],
++    /// Drawn in the raised pass above siblings in normal flow ([`El::raise`]).
++    pub raised: bool,
+ }
+ 
+ /// An element [`Runtime::element_at`] found.
+@@ -294,6 +316,24 @@ impl<S: 'static> Runtime<S> {
+                     j = pi;
+                 }
+                 let secure = n.is_secure();
++                let elem_scale = if flight.is_some() { 1.0 } else { self.inh_scratch.get(i).map_or(p.transform.scale.x, |h| h.scale) };
++                let text_size = if secure || flight.is_some() {
++                    None
++                } else if let Some(t) = &n.text {
++                    let from_run = t.advance_in.as_ref().zip(n.run_layout.as_ref()).and_then(|((_, at), r)| {
++                        let w = r.advance(*at, s)?;
++                        let h = crate::text::spec_height(&r.layout, t.style, s, t.exact_lines) / s;
++                        Some([w * elem_scale, h * elem_scale])
++                    });
++                    from_run.or_else(|| {
++                        let l = n.text_layout.as_ref()?;
++                        let w = (if t.wrap { l.width() } else { l.full_width() }) / s;
++                        let h = crate::text::spec_height(l, t.style, s, t.exact_lines) / s;
++                        Some([w * elem_scale, h * elem_scale])
++                    })
++                } else {
++                    None
++                };
+                 Some(ElementInfo {
+                     trace_name: n.trace_name,
+                     trace_namespace: n.trace_namespace,
+@@ -318,7 +358,7 @@ impl<S: 'static> Runtime<S> {
+                     rect,
+                     target: [n.target[0], n.target[1], n.target[2] - n.target[0], n.target[3] - n.target[1]],
+                     opacity: flight.map_or_else(|| self.inh_scratch.get(i).map_or(p.opacity, |h| h.opacity), |f| f.target_alpha),
+-                    scale: if flight.is_some() { 1.0 } else { self.inh_scratch.get(i).map_or(p.transform.scale.x, |h| h.scale) },
++                    scale: elem_scale,
+                     blur: if flight.is_some() { 0.0 } else { self.inh_scratch.get(i).map_or(p.blur, |h| h.blur) },
+                     radius: p.radius.0[0],
+                     fill: self.color(n.id, P_FILL, n.vis.fill),
+@@ -346,6 +386,15 @@ impl<S: 'static> Runtime<S> {
+                     expanded: n.a11y.expanded,
+                     item_selected: n.focus.selected,
+                     stuck: self.stuck.get(i).copied().unwrap_or(0.0),
++                    inset: if flight.is_some() { [0.0; 4] } else { n.inset.map(|v| v * elem_scale) },
++                    text_style: n.text.as_ref().filter(|_| !secure).map(|t| t.style),
++                    text_size,
++                    wrap: n.text.as_ref().is_some_and(|t| t.wrap),
++                    truncate: n.text.as_ref().is_some_and(|t| t.truncate || t.truncate_fade || t.max_lines > 0),
++                    text_cut: !secure && n.text_cut(s),
++                    clips: !p.mask.is_none() || n.vis.clip.is_some() || n.vis.clip_radius.is_some() || n.vis.clip_corners.is_some() || n.scroll.is_some(),
++                    scroll_axes: if n.scroll.is_some() { [n.scroll_axes.x(), n.scroll_axes.y()] } else { [false, false] },
++                    raised: n.vis_flags.raise(),
+                     virtual_extent: self.virtuals.contains_key(&n.path) && n.vis.fill.a == 0.0
+                         && n.vis.border_width() == 0.0 && n.vis.shadows.is_empty() && n.text.is_none() && n.vis.icon.is_none(),
+                 })
+@@ -369,6 +418,8 @@ impl<S: 'static> Runtime<S> {
+                     (r.edges()[3].min(c[3]) - r.y.max(c[1])).max(0.0)],
+                 revealing: true, in_growing_row: false, scrolling: false, scrolled: [0.0; 2], virtual_extent: false, live_intent: 0, caret: None, drag_out: false,
+                 help: None, selected: None, level: None, expanded: None, item_selected: false, stuck: 0.0,
++                inset: [0.0; 4], text_style: None, text_size: None, wrap: false, truncate: false, text_cut: false,
++                clips: false, scroll_axes: [false, false], raised: false,
+             });
+         }
+         self.link_elements(&mut elements);
+diff --git a/crates/rune/src/runtime/selection/links.rs b/crates/rune/src/runtime/selection/links.rs
+index 2ccb2733..3876796c 100644
+--- a/crates/rune/src/runtime/selection/links.rs
++++ b/crates/rune/src/runtime/selection/links.rs
+@@ -333,6 +333,7 @@ impl<S: 'static> Runtime<S> {
+                 let (x0, y0) = (r[0].max(v[0]), r[1].max(v[1]));
+                 let (x1, y1) = (r[2].min(v[0] + v[2]), r[3].min(v[1] + v[3]));
+                 let words = (!spec.redacted).then(|| spec.source_slice(l.start, l.end).map(str::to_owned)).flatten();
++                let text_size = words.as_ref().map(|_| [r[2] - r[0], r[3] - r[1]]);
+                 elements.push(ElementInfo {
+                     stuck: 0.0,
+                     path: format!("{}#link-{k}", n.path),
+@@ -355,6 +356,14 @@ impl<S: 'static> Runtime<S> {
+                     expanded: None,
+                     item_selected: false,
+                     help: l.help.clone(),
++                    inset: [0.0; 4],
++                    text_size,
++                    wrap: false,
++                    truncate: false,
++                    text_cut: false,
++                    clips: false,
++                    scroll_axes: [false, false],
++                    raised: false,
+                     ..text.clone()
+                 });
+             }
+@@ -457,6 +466,7 @@ impl<S: 'static> Runtime<S> {
+                 let (x0, y0) = (r[0].max(v[0]), r[1].max(v[1]));
+                 let (x1, y1) = (r[2].min(v[0] + v[2]), r[3].min(v[1] + v[3]));
+                 let words = spec.source_slice(h.start, h.end).map(str::to_owned);
++                let text_size = words.as_ref().map(|_| [r[2] - r[0], r[3] - r[1]]);
+                 elements.push(ElementInfo {
+                     stuck: 0.0,
+                     path: format!("{}#mark-{k}", n.path),
+@@ -481,6 +491,14 @@ impl<S: 'static> Runtime<S> {
+                     level: None,
+                     expanded: None,
+                     item_selected: false,
++                    inset: [0.0; 4],
++                    text_size,
++                    wrap: false,
++                    truncate: false,
++                    text_cut: false,
++                    clips: false,
++                    scroll_axes: [false, false],
++                    raised: false,
+                     ..text.clone()
+                 });
+             }

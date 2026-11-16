@@ -74,16 +74,29 @@ def check(allowed, fetch):
 
 
 def main(argv):
-    path = pathlib.Path(argv[1]) if len(argv) > 1 else ROOT / "parity/allowed_differences.json"
+    paths = [pathlib.Path(p) for p in argv[1:]] if len(argv) > 1 else [
+        ROOT / "parity/allowed_differences.json",
+        ROOT / "parity/allowed_lint.json",
+    ]
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
-    problems = check(json.loads(path.read_text()), lambda p: github(p, token))
-    if not problems:
-        print(f"every owner in {path.name} is an open issue")
-        return 0
-    print(f"{len(problems)} owners in {path.name} are not open issues. Move their entries to an open issue:")
-    for line in problems:
-        print(f"- {line}")
-    return 1
+    cache = {}
+
+    def cached_github(api_path):
+        if api_path not in cache:
+            cache[api_path] = github(api_path, token)
+        return cache[api_path]
+
+    rc = 0
+    for path in paths:
+        problems = check(json.loads(path.read_text()), cached_github)
+        if not problems:
+            print(f"every owner in {path.name} is an open issue")
+            continue
+        rc = 1
+        print(f"{len(problems)} owners in {path.name} are not open issues. Move their entries to an open issue:")
+        for line in problems:
+            print(f"- {line}")
+    return rc
 
 
 if __name__ == "__main__":

@@ -12,6 +12,10 @@ Jewel is always the oracle. The harness compares Rune with Jewel in three ways:
 | Behaviour: clicks and focus after every step of a shared scenario | Compose test input | Rune `Runtime` (pointer, Tab, keys) |
 | Pixels: per control, chrome strict, text budgeted, text colour strict | A real Jewel window on screen, captured twice | Rune headless `--snap`, driven by the same scenario |
 
+The harness and `cargo test` also run a Rune-only layout linter (`rune-intui/src/ruwel/layout_lint.rs`)
+on every fixture frame and showcase page, catching text overflow, clipping, parent escape, offscreen
+nodes and overlapping text without an oracle. See [docs/LAYOUT_LINT.md](docs/LAYOUT_LINT.md).
+
 ## Showcase
 
 `rune-intui/src/ruwel/showcase.rs` is a small app in the style of Jewel's standalone sample. It shows
@@ -268,6 +272,10 @@ The comparator cannot apply these, so it checks that each one is still declared 
 value, and that every `*_SHIM` constant under `rune-intui/src` is recorded. `cargo test` checks the
 file and the shims too, so a malformed file fails without macOS.
 
+`parity/allowed_lint.json` uses the same discipline for intentional layout-linter findings (such as
+scroll-container peeks), with `max_overflow_pt`, a reason and an open `owner` checked by
+`tools/check_owners.py` (see [docs/LAYOUT_LINT.md](docs/LAYOUT_LINT.md)).
+
 ## Layout
 
 ```
@@ -278,6 +286,7 @@ jewel-oracle/                Jewel 0.42 oracle: the fixtures (src/main/kotlin/fi
 parity/jewel_styling/        a copy of Jewel's styling dump, which `cargo test` compares Ruwel's theme tokens with
 scenarios/<fixture>/*.json   shared scenarios, read by both runners
 parity/allowed_differences.json  known differences from Jewel, with reasons and owners (see above)
+parity/allowed_lint.json     intentional layout-linter clips, with max_overflow_pt, reasons and open owners
 scenarios/to_rune_script.py  turns a scenario into a Rune headless script
 capture_goldens.sh           captures on-screen Jewel goldens twice; fails unless both captures match
 run_parity.sh                runs everything and compares
@@ -300,6 +309,7 @@ docs/lists.md                lists, trees and tables: selectable lists so far
 docs/RUNE_PATCHES.md         the patches Ruwel applies to Rune, and why
 docs/icons.md                the icons user guide
 docs/ICONS_ARCHITECTURE.md   how icons are resolved, laid out, painted and cached
+docs/LAYOUT_LINT.md          the Rune tree layout linter, its rules and allowed_lint.json
 docs/CI.md                   the nightly CI run
 docs/HOT_RELOAD.md           hot reload for the showcase (./hot.sh)
 hot.sh                       runs the showcase with Rune's hot reload

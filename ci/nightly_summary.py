@@ -48,6 +48,14 @@ def failed_checks(report):
     for b in report.get("behaviour", []):
         if not b.get("ok"):
             out.append(f"behaviour `{b.get('scenario')}` step {b.get('step')}: {'; '.join(b.get('issues', []))}")
+    for item in report.get("lint", []):
+        if not item.get("ok"):
+            where = f"lint `{item.get('fixture', '')}/{item.get('scene', '')}`"
+            if item.get("rule"):
+                where += f" [{item['rule']}]"
+            if item.get("key") or item.get("path"):
+                where += f" `{item.get('key') or '?'}` ({item.get('path') or '?'})"
+            out.append(f"{where}: {'; '.join(item.get('issues', []))}")
     return out
 
 
@@ -102,7 +110,7 @@ def main():
     report_path = out_dir / "report.json"
     if report_path.exists():
         report = json.loads(report_path.read_text())
-        total = sum(len(report.get(k, [])) for k in ("tree", "behaviour")) + sum(
+        total = sum(len(report.get(k, [])) for k in ("tree", "behaviour", "lint")) + sum(
             len(v.get("controls", [])) for v in report.get("visual", [])
         )
         fails = failed_checks(report)

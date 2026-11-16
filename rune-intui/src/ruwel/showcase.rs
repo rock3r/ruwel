@@ -178,7 +178,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
             .child(row().gap(8.0).center_y()
                 .child(segmented_control(s, t, "seg_view", &SEGMENTS, s.segment, true, |s, i| s.segment = i))
                 .child(segmented_control(s, t, "seg_view_off", &SEGMENTS_OFF, 1, false, |_, _| {}))
-                .child(caption(t, "Segmented controls (SegmentedControl), the second one disabled".into())))
+                .child(caption(t, "Segmented controls (SegmentedControl), the second one disabled".into()).wrap().grow(1.0).min_w(0.0)))
             .child(caption(t, times("Clicked", s.clicks)))
             // Jewel's buttons look the same in an inactive window: only the title bar changes.
             .child(caption(t, if s.ix.window_active { "Window active".into() }
@@ -392,9 +392,11 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     // The sections outgrow a short window, so the list scrolls.
     let nav = col().key("nav").w(180.0).h_full().fill(panel).scroll(rune::ScrollSpec { stick_bottom: false })
         .child(col().w_full().padding(8.0).gap(2.0).children((0..SECTIONS.len()).map(|i| nav_item(s, t, i))));
-    let content = col().grow(1.0).h_full().padding(24.0).gap(24.0).fill(panel)
-        .child(text(SECTIONS[s.section]).font(H1).rounded_lines().color(t.content_color))
-        .child(demo(s, cx, t, cx.env().scale));
+    // Tall sections (Layout, Scrolling, Lists, Speed search) outgrow a 420 pt window too.
+    let content = col().key("content").grow(1.0).min_w(0.0).h_full().fill(panel).scroll(rune::ScrollSpec { stick_bottom: false })
+        .child(col().w_full().padding(24.0).gap(24.0)
+            .child(text(SECTIONS[s.section]).font(H1).rounded_lines().color(t.content_color))
+            .child(demo(s, cx, t, cx.env().scale)));
     // Compose keeps focus when a press lands on nothing focusable; the root opts in (see the fixture).
     let root = col().w_full().h_full().fill(panel).on_press(|_: &mut App| {}).preserve_focus_on_press(true);
     let root = track_window_activation::<App>(root)
@@ -517,13 +519,13 @@ fn lists_page(s: &App, t: &Theme, scale: f32, body: El) -> El {
     let branches = ListAccess { get: |s: &App| &s.branches, get_mut: |s: &mut App| &mut s.branches };
     let framed = |e: El| frame(t, e);
     body
-        .child(row().gap(24.0).items_start()
-            .child(col().gap(8.0)
+        .child(row().w_full().gap(24.0).items_start()
+            .child(col().gap(8.0).items_start().grow(1.0).min_w(222.0)
                 .child(framed(col().w(220.0).h(240.0).child(selectable_lazy_column(s, t, "sc_files", files))))
-                .child(caption(t, "500 rows; Shift and ⌘ (Ctrl) select many".into())))
-            .child(col().gap(8.0)
+                .child(row().w_full().child(caption(t, "500 rows; Shift and ⌘ (Ctrl) select many".into()).wrap().grow(1.0).min_w(0.0))))
+            .child(col().gap(8.0).items_start().grow(1.0).min_w(222.0)
                 .child(framed(col().w(180.0).h(120.0).child(selectable_lazy_column(s, t, "sc_branches", branches))))
-                .child(caption(t, "Selects one row".into()))
+                .child(row().w_full().child(caption(t, "Selects one row".into()).wrap().grow(1.0).min_w(0.0)))
             .children(s.icons.as_ref().map(|icons| {
                 use super::lazy_tree::{TreeAccess, lazy_tree};
                 let project = TreeAccess {
@@ -531,9 +533,9 @@ fn lists_page(s: &App, t: &Theme, scale: f32, body: El) -> El {
                     on_click: |_, _| {}, on_double_click: |s: &mut App, key| s.opened = Some(key.to_string()),
                 };
                 let opened = s.opened.as_deref().and_then(|k| k.rsplit('/').next()).unwrap_or("nothing yet");
-                col().gap(8.0).pt(16.0)
+                col().gap(8.0).pt(16.0).w_full().items_start()
                     .child(framed(col().w(220.0).h(168.0).child(lazy_tree(s, t, icons, scale, "sc_tree", project))))
-                    .child(caption(t, format!("Double-click: {opened}")))
+                    .child(row().w_full().child(caption(t, format!("Double-click: {opened}")).wrap().grow(1.0).min_w(0.0)))
             }))))
 }
 
@@ -604,9 +606,9 @@ fn speed_search_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> 
             MatchResult::NoMatch => row().h(24.0).center_y().child(label.color(t.global_colors.text.disabled)),
         }
     }).collect();
-    let matcher = col().gap(8.0)
+    let matcher = col().gap(8.0).items_start().grow(1.0).min_w(240.0)
         .child(row().w(240.0).child(text_field::<App>(t, "sc_search_query", &s.query, "Type a name", true, query_edit)))
-        .child(caption(t, format!("{matched} of {} names match; try gcu, CU or hreq", SEARCH_NAMES.len())))
+        .child(row().w_full().child(caption(t, format!("{matched} of {} names match; try gcu, CU or hreq", SEARCH_NAMES.len())).wrap().grow(1.0).min_w(0.0)))
         .child(col().children(rows));
     // The search input opens above the list, over the caption.
     let list = frame(t, col().w(220.0).h(240.0)
@@ -616,15 +618,15 @@ fn speed_search_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> 
     let tree = s.icons.as_ref().map(|icons| frame(t, col().w(220.0).h(200.0)
         .child(super::speed_search::speed_searchable_tree(s, cx, t, icons, scale, "sc_search_tree", "sc_search_tree_input",
             SEARCH_TREE, TREE_SEARCH))));
-    let searched = col().gap(8.0)
-        .child(caption(t, "Press a row, then type: try set, vm or url".into()))
+    let searched = col().gap(8.0).items_start().grow(1.0).min_w(222.0)
+        .child(row().w_full().child(caption(t, "Press a row, then type: try set, vm or url".into()).wrap().grow(1.0).min_w(0.0)))
         .child(el().h(20.0))
         .child(list)
         .child(el().h(8.0))
-        .child(caption(t, "In a tree: try set, then open test".into()))
+        .child(row().w_full().child(caption(t, "In a tree: try set, then open test".into()).wrap().grow(1.0).min_w(0.0)))
         .child(el().h(20.0))
         .children(tree);
-    body.child(row().gap(48.0).items_start().child(matcher).child(searched))
+    body.child(row().w_full().gap(24.0).items_start().child(matcher).child(searched))
 }
 
 /// The Popups page's section.
@@ -799,8 +801,8 @@ const COMBO: ComboBoxProps<App> = ComboBoxProps {
 /// isn't focusable, as Jewel's: the field keeps the focus and the keys while the list is open.
 fn combo_boxes_page(s: &App, t: &Theme, scale: f32, body: El) -> El {
     body
-        .child(caption(t, "Space or a click opens it; Down and Up choose; Escape closes it".into()))
-        .child(caption(t, "The second is a list combo box: Down, Up, Home and End choose, Enter closes it".into()))
+        .child(caption(t, "Space or a click opens it; Down and Up choose; Escape closes it".into()).wrap())
+        .child(caption(t, "The second is a list combo box: Down, Up, Home and End choose, Enter closes it".into()).wrap())
         .child(row().gap(16.0)
             .child(combo_box(s, t, s.icons.as_ref(), scale, COMBO, WEEKDAYS[s.combo_choice].1).w(160.0))
             .child(list_combo_box(s, t, s.icons.as_ref(), scale, FRUIT).w(160.0)))
@@ -959,7 +961,7 @@ fn tooltips_page(s: &App, t: &Theme, icons: &Icons, scale: f32, body: El) -> El 
         .child(caption(t, "Icon action buttons with a tooltip".into()));
     let label = row().key(TIPS[5].area).label("Hover this label").child(caption(t, "Hover this label for a longer tooltip".into()));
     body
-        .child(caption(t, "Rest the pointer on a control to show its tooltip. Moving away or pressing hides it.".into()))
+        .child(caption(t, "Rest the pointer on a control to show its tooltip. Moving away or pressing hides it.".into()).wrap())
         .child(actions)
         .child(row().gap(8.0).center_y()
             .child(area(4, button(s, t, TIPS[4].area, "Settings", ButtonKind::Outlined, true, |s| s.clicks += 1)))
@@ -1455,6 +1457,101 @@ mod tests {
             let glyphs: Vec<_> = rt.instances.iter().filter(|i| i.params[1] == rune::render::KIND_GLYPH).collect();
             assert!(glyphs.iter().any(|g| g.rect[1] + g.rect[3] > inner), "at {scale}x a row is cut at the bottom");
             for g in glyphs { assert!(g.clip[3] <= inner, "at {scale}x a glyph clips at {} past the border's inside {inner}", g.clip[3]) }
+        }
+    }
+
+    /// Every showcase section (light, light-header and dark) and every named showcase scene passes
+    /// `layout_lint` across multiple window sizes, or is recorded in `parity/allowed_lint.json`
+    /// with a reason and an open owner issue (#278).
+    #[test]
+    fn every_showcase_page_passes_layout_lint() {
+        use crate::ruwel::layout_lint::{LintLedger, Scope, lint, load_allowances};
+        let allowed_path = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../parity/allowed_lint.json"));
+        let entries = load_allowances(allowed_path).unwrap();
+        let mut ledger = LintLedger::new(&entries, Scope::Showcase);
+        let mut failures = Vec::new();
+        let make_icons = || {
+            Icons::with_sources(
+                std::sync::Arc::new(|| {}),
+                vec![Box::new(crate::ruwel::icons::Bundle::new(icons::APP_ICONS)), Box::new(crate::ruwel::icons::Embedded)],
+            )
+            .with_loader(icons::Ppm)
+            .blocking()
+        };
+        let mut check_case = |scene_id: &str, size: (f32, f32), setup: &dyn Fn(&mut App)| {
+            let mut app = App::default();
+            setup(&mut app);
+            app.icons = Some(make_icons());
+            let mut rt = crate::ruwel::fonts::runtime(app, view, size, Env::new(false, 2.0));
+            rt.frame(0.0);
+            for _ in 0..15 {
+                rt.frame(1.0 / 60.0);
+            }
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            for v in lint(&rt.elements(), size) {
+                if !ledger.judge(None, scene_id, &v).ok {
+                    failures.push(format!(
+                        "{scene_id} [{}] key={:?} display={} path={} ({:.1}pt): {}",
+                        v.rule, v.element_key, v.key, v.path, v.overflow_pt, v.detail
+                    ));
+                }
+            }
+        };
+        for size in [(720.0, 420.0), (720.0, 600.0), (960.0, 640.0)] {
+            for (section, &section_name) in SECTIONS.iter().enumerate() {
+                for mode in [Mode::Light, Mode::LightHeader, Mode::Dark] {
+                    let id = format!("section:{section_name}/{mode:?}/{}x{}", size.0 as u32, size.1 as u32);
+                    check_case(&id, size, &|s| {
+                        s.section = section;
+                        s.mode = mode;
+                    });
+                }
+            }
+        }
+        for size in [(720.0, 420.0), (960.0, 640.0)] {
+            for &(name, set) in SCENES {
+                let id = format!("scene:{name}/{}x{}", size.0 as u32, size.1 as u32);
+                check_case(&id, size, &set);
+            }
+        }
+        let bad_entries: Vec<String> = ledger
+            .report()
+            .into_iter()
+            .filter(|r| r["ok"] != true)
+            .map(|r| format!("{}: {}", r["id"].as_str().unwrap_or("?"), r["status"].as_str().unwrap_or("?")))
+            .collect();
+        assert!(
+            failures.is_empty() && bad_entries.is_empty(),
+            "showcase layout lint failed:\nunallowed violations ({}):\n  {}\nbad allowed_lint.json showcase entries ({}):\n  {}",
+            failures.len(),
+            failures.join("\n  "),
+            bad_entries.len(),
+            bad_entries.join("\n  ")
+        );
+    }
+
+    #[test]
+    fn lists_and_speed_search_captions_stay_on_one_line_when_wide_enough() {
+        let section_of = |title: &str| {
+            SECTIONS.iter().position(|&s| s == title).unwrap_or_else(|| panic!("missing section {title:?}"))
+        };
+        for (title, needle) in [
+            ("Lists", "500 rows; Shift and ⌘ (Ctrl) select many"),
+            ("Speed search", "2 of 12 names match; try gcu, CU or hreq"),
+            ("Speed search", "Press a row, then type: try set, vm or url"),
+        ] {
+            let app = App { section: section_of(title), ..App::default() };
+            let mut rt = crate::ruwel::fonts::runtime(app, view, (960.0, 640.0), Env::new(false, 2.0));
+            for _ in 0..5 {
+                rt.frame(1.0 / 60.0);
+            }
+            let cap = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.text.as_deref() == Some(needle))
+                .unwrap_or_else(|| panic!("missing caption {needle:?}"));
+            assert!(cap.rect[3] < 20.0, "at 960x640 {needle:?} should sit on one line, got rect {:?}", cap.rect);
         }
     }
 }

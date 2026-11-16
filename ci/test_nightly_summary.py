@@ -25,12 +25,18 @@ class NightlySummaryTest(unittest.TestCase):
                 {"key": "ok", "ok": True, "chrome_ratio": 0.0, "text_mean_delta": 0},
                 {"key": "cancel", "ok": False, "chrome_ratio": 0.03, "text_mean_delta": 3}]}],
             "behaviour": [{"scenario": "click", "step": 2, "ok": False, "issues": ["focus"]}],
+            "lint": [
+                {"fixture": "buttons", "scene": "normal", "ok": True, "issues": []},
+                {"fixture": "banners", "scene": "normal", "rule": "text-overflow", "key": "body",
+                 "path": "root/card/body", "ok": False, "issues": ["12.0pt past parent"]},
+            ],
         }))
         s = run(self.dir)
-        self.assertIn("Parity: 2 of 5 checks pass.", s)
+        self.assertIn("Parity: 3 of 7 checks pass.", s)
         self.assertIn("tree `cancel`: bounds", s)
         self.assertIn("pixels `/normal` / `cancel`", s)
         self.assertIn("behaviour `click` step 2: focus", s)
+        self.assertIn("lint `banners/normal` [text-overflow] `body` (root/card/body): 12.0pt past parent", s)
 
     def test_image_controls_report_their_mean_delta(self):
         (self.dir / "report.json").write_text(json.dumps({"visual": [{"fixture": "icons", "scene": "normal", "controls": [

@@ -13,6 +13,9 @@ pub mod interaction;
 pub mod info_text;
 pub mod wrapping;
 pub mod lazy_tree;
+pub mod layout_lint;
+#[cfg(test)]
+mod layout_lint_review;
 pub mod link;
 pub mod popup;
 pub mod menu;

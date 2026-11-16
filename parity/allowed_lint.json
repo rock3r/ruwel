@@ -1,0 +1,21 @@
+{
+  "$comment": "Known layout-lint findings in parity fixtures and the showcase. Every entry must apply in its scope without exceeding max_overflow_pt, or the test fails. See docs/LAYOUT_LINT.md.",
+  "version": 1,
+  "entries": [
+    {
+      "id": "sliders-zero-cap-overhang",
+      "scope": "fixture",
+      "rule": "escape",
+      "target": {
+        "fixture": "sliders",
+        "scene": "real_sl_*",
+        "key": "sl_fill"
+      },
+      "allow": {
+        "max_overflow_pt": 2.0
+      },
+      "reason": "Jewel's filled slider line ends half a thumb before the thumb centre, so at value 0 its round cap overhangs the left edge by 2 pt.",
+      "owner": "#290"
+    }
+  ]
+}

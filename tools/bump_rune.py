@@ -80,7 +80,7 @@ def check_disjoint(named_texts):
 
 # The parity report ----------------------------------------------------------------------------------
 
-IDENTITY = ("fixture", "scenario", "step", "scene", "key", "theme", "check", "id", "constant", "field")
+IDENTITY = ("fixture", "scenario", "step", "scene", "rule", "key", "path", "theme", "check", "id", "constant", "field")
 
 
 def failures(report):
@@ -100,7 +100,7 @@ def failures(report):
             for x in v:
                 walk(x, section, context)
 
-    for section in ("tree", "visual", "behaviour", "tokens", "allowed_differences", "shims"):
+    for section in ("tree", "visual", "behaviour", "tokens", "lint", "allowed_differences", "allowed_lint", "shims"):
         walk(report.get(section, []), section, {})
     return out
 

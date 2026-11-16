@@ -40,6 +40,24 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### A slider at its minimum draws its filled track 2 dp past the left edge
+
+- **Status:** open, not reported upstream yet
+- **Found:** 2026-11-15, while working on #278 (layout linter, PR #288)
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/Slider.kt`, the `Canvas` block in `SliderImpl`: `activeTrackStart` and `activeTrackEnd` (lines 317 to 330)
+- **Certainty:** read in source and measured in the `sliders` parity fixture
+
+**What happens.** `SliderImpl` starts its filled track at `trackStart.x` (`thumbWidthPx / 2`, 7 dp in Int UI) and ends it at `trackStart.x + (trackEnd.x - trackStart.x) * positionFractionEnd - thumbWidthPx / 2`. At `positionFractionEnd = 0`, `activeTrackEnd.x` is 0 dp, so `drawLine` runs backwards from 7 dp to 0 dp with `StrokeCap.Round` and a 4 dp stroke. Because `Canvas(modifier)` does not clip to its bounds, the round cap at 0 dp extends 2 dp past the slider's left edge, to `x = -2 dp` (1 dp past the thumb's 1 dp outer border). In right-to-left layout, line 320 still subtracts `thumbWidthPx / 2` instead of adding it.
+
+**What should happen.** When the thumb's inner edge has not passed `trackStart.x`, the filled segment has zero length and should not draw backwards past the start of the track. In right-to-left layout, the half-thumb offset should move toward `trackStart.x`, not away from it.
+
+**How we found it.** Ruwel's layout linter (`escape` rule, #278) flagged the filled track of `sl` at value 0 in the `sliders` fixture (`real_sl_*` scenes) as extending 2 pt past the left edge of its slider box.
+
+**Minimal repro.** Draw `Slider(value = 0f, onValueChange = {}, modifier = Modifier.width(200.dp))` inside `IntUiTheme` with `16.dp` horizontal padding so the overhang sits inside the window, or inspect `real_sl_home` in `scenarios/sliders/keyboard.json`. At `value = 0f`, `activeTrackStart.x` is `7.dp` and `activeTrackEnd.x` is `0.dp`, with a `2.dp` round cap at `[-2.dp, 0.dp]`.
+
+**Effect on Ruwel.** Ruwel copies Jewel, the parity oracle: `slider` in `rune-intui/src/ruwel/slider.rs` draws the same backwards line (`{key}_fill`), and `parity/allowed_lint.json` records the 2 pt `escape` on `sliders` (`sliders-zero-cap-overhang`, owner #290). If Jewel fixes this, Ruwel clamps the filled line and removes the allowance.
+
 ### The indeterminate progress bar's highlight is 140 pixels wide on every display
 
 - **Status:** open, not reported upstream yet

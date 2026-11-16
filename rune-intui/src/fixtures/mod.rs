@@ -39,6 +39,9 @@ pub trait Spec: HasIx + Default + Sized {
     fn observe(&self, into: &mut Map<String, Value>);
 }
 
+#[cfg(test)]
+pub type LintFrames = Vec<(String, Vec<ruwel::layout_lint::Violation>)>;
+
 /// A registry entry: one fixture, with its state type erased.
 pub struct Fixture {
     pub name: &'static str,
@@ -48,6 +51,9 @@ pub struct Fixture {
     /// Plays a shared scenario through Rune's `Runtime` and returns one observation per step.
     #[cfg(test)]
     pub scenario: fn(&Value) -> Vec<Value>,
+    /// Lints the fixture's `normal` scene and every scenario snap (`ruwel::layout_lint`).
+    #[cfg(test)]
+    pub lint: fn(&[Value]) -> LintFrames,
 }
 
 /// The app a fixture runs as through Rune's tooling (`--snap`, `--tree`, `--script`): its scenes,
@@ -90,6 +96,8 @@ impl Fixture {
             run: |args| rune::App::new(spec::<S>()).args(run_args::<S>(args)).run(),
             #[cfg(test)]
             scenario: crate::tests::run::<S>,
+            #[cfg(test)]
+            lint: crate::tests::lint_fixture::<S>,
         }
     }
 }

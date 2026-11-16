@@ -26,15 +26,15 @@ fn cell(icons: Option<&Icons>, t: &Theme, w: f32, a: Ask) -> El {
 fn short(path: &str) -> String { path.rsplit('/').next().unwrap_or(path).to_string() }
 
 fn heading(t: &Theme, s: &str) -> El {
-    text(s.to_string()).font(t.body()).rounded_lines().color(t.global_colors.text.info)
+    text(s.to_string()).font(t.body()).rounded_lines().color(t.global_colors.text.info).wrap()
 }
 
 fn sizes(icons: Option<&Icons>, t: &Theme, path: &str, scale: f32) -> El {
     let ask = |label, size, sized| Ask { label, path, size, scale, sized };
     row().gap(8.0)
-        .child(cell(icons, t, 150.0, ask("16 pt", 16.0, false)))
-        .child(cell(icons, t, 150.0, ask("20 pt, scaled", 20.0, false)))
-        .child(cell(icons, t, 180.0, ask("20 pt, size variant", 20.0, true)))
+        .child(cell(icons, t, 148.0, ask("16 pt", 16.0, false)))
+        .child(cell(icons, t, 148.0, ask("20 pt, scaled", 20.0, false)))
+        .child(cell(icons, t, 178.0, ask("20 pt, size variant", 20.0, true)))
 }
 
 pub fn page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
@@ -304,7 +304,7 @@ pub fn keys_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
         .color(if info { t.global_colors.text.info } else { t.global_colors.text.normal });
     let key_cell = |name: &str, key: IconKey| {
         let image = match icons { Some(i) => i.icon_key(key, t.is_dark, 16.0, scale), None => el().size(16.0, 16.0) };
-        col().w(170.0).gap(2.0)
+        col().w(158.0).gap(2.0)
             .child(row().h(24.0).center_y().child(image))
             .child(label(name.replace('.', "::"), false))
             .child(label(short(key.new_ui_path()), true))
@@ -312,7 +312,7 @@ pub fn keys_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
     let shown = |path: &str, dark: bool, what: &str| {
         let image = match icons { Some(i) => i.icon(path, dark, 16.0, scale), None => el().size(16.0, 16.0) };
         let file = icons.and_then(|i| i.resolve(path, dark, 16.0, scale, false)).map_or_else(|| "missing".to_string(), |r| short(&r.path));
-        col().w(170.0).gap(2.0).child(row().h(24.0).center_y().child(image)).child(label(what.to_string(), false)).child(label(file, true))
+        col().w(158.0).gap(2.0).child(row().h(24.0).center_y().child(image)).child(label(what.to_string(), false)).child(label(file, true))
     };
     let accent = t.global_colors.outlines.focused;
     let rgba = |c: rune::Color| Tint::hex(&c.hex(), BlendMode::SrcIn).map_or([0, 0, 0, 0xFF], |t| t.color);
@@ -323,7 +323,7 @@ pub fn keys_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
             IconLayer::custom(layer, IconLayout::new().margin(IconUnit::Dp(0.0), IconUnit::Dp(2.0), IconUnit::Dp(0.0), IconUnit::Dp(0.0))),
         ])];
         let image = match icons { Some(i) => i.icon_layered(&layers, t.is_dark, Some(IconScale::Factor(1.5)), scale), None => el().size(24.0, 32.0) };
-        col().w(170.0).gap(2.0).child(row().h(40.0).center_y().child(image)).child(label(format!("{}% done", (done * 100.0) as u32), true))
+        col().w(158.0).gap(2.0).child(row().h(40.0).center_y().child(image)).child(label(format!("{}% done", (done * 100.0) as u32), true))
     };
     col().gap(10.0)
         .child(heading(t, "AllIconsKeys, with Jewel's names. Each key draws its new-UI file."))
@@ -361,9 +361,9 @@ pub fn animation_page(icons: Option<&Icons>, deferred: &DeferredIcon, t: &Theme,
         };
         row().gap(12.0).center_y()
             .child(row().size(48.0, 40.0).center().child(image))
-            .child(col().gap(2.0)
-                .child(text(label.to_string()).font(t.body()).rounded_lines().color(t.global_colors.text.normal))
-                .child(text(code.to_string()).font(t.body()).rounded_lines().color(t.global_colors.text.info)))
+            .child(col().grow(1.0).min_w(0.0).gap(2.0)
+                .child(text(label.to_string()).font(t.body()).rounded_lines().color(t.global_colors.text.normal).wrap())
+                .child(text(code.to_string()).font(t.body()).rounded_lines().color(t.global_colors.text.info).wrap()))
     };
     let run = |l: IconLayout| IconLayer::image("expui/run/run.svg", l);
     let stop = |l: IconLayout| IconLayer::image("expui/run/stop.svg", l);

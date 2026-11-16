@@ -12,6 +12,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-pixel-centring.patch` | Centring rounded to device pixels (#139) |
 | `rune-scroll-a11y.patch` | Children scrolled out of view stay in the accessibility tree (#255) |
 | `rune-input-press-drags.patch` | `El::input_press_drags`: a text field's press goes to its `on_drag` as well; `PointerEvent::pressing` (#285) |
+| `rune-element-info.patch` | Laid-out text size, truncation and clip axes on `ElementInfo` (#289) |
 
 Each patch owns its files: no two patches change the same file. That keeps each patch separable
 from the others when Rune moves on.
@@ -120,6 +121,27 @@ left for 512 ms. The tooltip shows after these eight steps:
 `a_field_removed_while_its_press_is_held_does_not_stop_the_next_tooltip` in
 `rune-intui/src/ruwel/tooltip.rs` removes the field while the button is down, and checks that
 another tooltip shows after the release.
+
+## rune-element-info.patch
+
+This patch exposes the text layout and clip fields that Ruwel's layout linter (#278, #289) reads
+from `Runtime::elements()`.
+
+Unpatched `ElementInfo` reports an element's `text`, `rect`, `visible` and scroll offsets, without
+saying how wide or tall its laid-out glyphs are, whether overflow is truncated on purpose, or
+whether a cut in `visible` comes from a scroll viewport or a fixed clip. Inferring font size from
+`rect[3]` cannot tell a 13-point body label stretched to a 24-point row from a 20-point heading,
+and misses vertical glyph spill when a text has a short fixed height such as `h(6.0)`. A scroll
+viewport's peek also shrinks `visible` in the same way as a fixed `clip_rounded` container that cuts
+a label in half.
+
+The patch changes `crates/rune/src/runtime/elements.rs`, `crates/rune/src/el/element_info.rs` and
+`crates/rune/src/runtime/selection/links.rs`. It adds `inset`, `text_style`, `text_size`, `wrap`,
+`truncate`, `text_cut`, `clips`, `scroll_axes` and `raised` to `ElementInfo`, with matching
+defaults in `ElementInfo::default` and `ElementInfo::stub` and a unit test in `el/element_info.rs`.
+`text_overflow_catches_222pt_body_label_across_narrow_boxes_rows_and_short_heights` and
+`clip_exempts_scroll_axes_at_rest_and_catches_perpendicular_or_nested_clips` in
+`rune-intui/src/ruwel/layout_lint.rs` fail without the patch.
 
 ## Updating Rune
 

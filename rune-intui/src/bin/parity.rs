@@ -15,7 +15,10 @@
 //! each theme, and the dump copy in parity/jewel_styling/ must equal the fresh dump in out/jewel/.
 //! Known differences come from parity/allowed_differences.json (see `allowed`); every entry there
 //! must apply in the run, or the run fails.
+//! Lint: each fixture's `normal` scene and scenario snaps are checked by `ruwel::layout_lint`
+//! (`out/rune/<fx>/lint.json`), with allowed findings in `parity/allowed_lint.json` (#278).
 use ruwel::Theme;
+use ruwel::layout_lint::{self, LintLedger, Scope as LintScope};
 use ruwel::theme::compare::{self, Dump};
 use serde_json::{Value, json};
 use std::{fs::File, path::{Path, PathBuf}};
@@ -705,12 +708,15 @@ fn main() {
     let root = repo.join("out");
     let allowances = allowed::load(&repo.join("parity/allowed_differences.json")).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) });
     let mut ledger = Ledger::new(&allowances.entries);
+    let lint_allowances = layout_lint::load_allowances(&repo.join("parity/allowed_lint.json"))
+        .unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) });
+    let mut lint_ledger = LintLedger::new(&lint_allowances, LintScope::Fixture);
     // The glyph sizes from the fresh dump. Without it the token checks below fail, so the glyphs
     // falling back to the chrome rule cannot pass a run on their own.
     let glyphs = std::fs::read_to_string(root.join("jewel/styling_light.json")).ok()
         .and_then(|s| serde_json::from_str::<Value>(&s).ok()).map_or_else(Glyphs::default, |d| Glyphs::from_dump(&d));
     let (fixtures, fixture_issues) = fixture_list(&root);
-    let (mut tree, mut visual, mut behaviour) = (fixture_issues, vec![], vec![]);
+    let (mut tree, mut visual, mut behaviour, mut lint) = (fixture_issues, vec![], vec![], vec![]);
     let mut seen_keys: Vec<String> = vec![];
     for (fx, manifest) in &fixtures {
     let fx = fx.as_str();
@@ -725,17 +731,27 @@ fn main() {
     // (real input on both sides).
     let forced: Vec<String> = manifest["scenes"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
     let mut scenes = forced.clone();
+    let mut snaps: Vec<String> = vec![];
     let scen_dir = root.join("../scenarios").join(fx);
     let mut scenarios: Vec<Value> = vec![];
     for e in std::fs::read_dir(&scen_dir).unwrap() {
         let p = e.unwrap().path();
         if p.extension().is_some_and(|x| x == "json") {
             let sc: Value = serde_json::from_reader(File::open(&p).unwrap()).unwrap();
-            for st in sc["steps"].as_array().unwrap() { if let Some(n) = st["snap"].as_str() { scenes.push(n.into()); } }
+            for st in sc["steps"].as_array().unwrap() {
+                if let Some(n) = st["snap"].as_str() {
+                    scenes.push(n.into());
+                    if !snaps.iter().any(|x| x == n) { snaps.push(n.into()); }
+                }
+            }
             scenarios.push(sc);
         }
     }
     assert!(!scenarios.is_empty(), "{fx}: no scenarios");
+    snaps.sort();
+    let mut lint_frames = vec!["normal".to_string()];
+    lint_frames.extend(snaps);
+    lint.extend(fixture_lint_checks(&root, fx, &lint_frames, &mut lint_ledger));
     // The keys of popup nodes already checked for uniqueness in this fixture (#206).
     let mut popup_keys_seen: Vec<String> = vec![];
     for s in scenes.iter().map(String::as_str) {
@@ -797,13 +813,14 @@ fn main() {
     let themes: Vec<(&str, Theme)> = Theme::VARIANTS.iter().map(|(id, f)| (*id, f())).collect();
     let tokens = token_checks(&root, &repo, &themes, &mut ledger);
     let entries = ledger.report();
+    let lint_entries = lint_ledger.report();
     let shims = allowed::check_shims(&allowances.shims, &shim_sources(&repo));
     // Where each fixture's on-screen goldens came from: the golden cache or a capture in this run,
     // with the cache key (tools/golden_cache.py writes it into the on-screen record). Null when no
     // record says, as after a --headless run.
     let goldens = provenance("jewel_screen/provenance.json")["goldens"].clone();
-    let report = json!({"goldens": goldens, "tree": tree, "visual": visual, "behaviour": behaviour, "tokens": tokens,
-        "allowed_differences": entries, "shims": shims,
+    let report = json!({"goldens": goldens, "tree": tree, "visual": visual, "behaviour": behaviour, "tokens": tokens, "lint": lint,
+        "allowed_differences": entries, "allowed_lint": lint_entries, "shims": shims,
         "provenance": {"jewel": provenance("jewel/provenance.json"), "jewel_styling": provenance("jewel/styling.provenance.json"),
             "jewel_screen": provenance("jewel_screen/provenance.json"), "rune": provenance("rune/provenance.json")},
         "budgets": {"chrome_tol": CHROME_TOL, "chrome_budget": CHROME_BUDGET, "text_mean_budget": TEXT_MEAN_BUDGET, "text_ink_tol": TEXT_INK_TOL, "text_ink_share": TEXT_INK_SHARE, "text_ink_floor": TEXT_INK_FLOOR, "image_mean_budget": IMAGE_MEAN_BUDGET, "bounds_tol_pt": BOUNDS_TOL_PT}});
@@ -819,10 +836,59 @@ fn main() {
         println!("  {} shim {} in {}: {} ({}): {}", if s["ok"] == true { "ok  " } else { "FAIL" }, s["constant"].as_str().unwrap(), s["file"].as_str().unwrap(),
             s["reason"].as_str().unwrap_or("-"), s["owner"].as_str().unwrap_or("-"), s["status"].as_str().unwrap());
     }
+    println!("ALLOWED LINT (parity/allowed_lint.json): {} fixture entries", lint_entries.len());
+    for e in &lint_entries {
+        println!("  {} {} [{}] {} ({}): {}", if e["ok"] == true { "ok  " } else { "FAIL" }, e["id"].as_str().unwrap(), e["at"].as_array().unwrap().iter()
+            .map(|t| t.as_str().unwrap()).collect::<Vec<_>>().join(", "), e["reason"].as_str().unwrap(), e["owner"].as_str().unwrap(), e["status"].as_str().unwrap());
+    }
     for line in golden_lines(&report["goldens"]) { println!("{line}"); }
     for line in geometry_lines(report["visual"].as_array().unwrap()) { println!("{line}"); }
     println!("FAILED CHECKS: {fails}");
     if fails > 0 { std::process::exit(1); }
+}
+
+/// Layout lint checks for fixture `fx` (#278): reads `out/rune/<fx>/lint.json` written by the Rune
+/// fixture test pass, checks that `normal` and every scenario `snap` are present, and judges each
+/// violation against `parity/allowed_lint.json`, reporting the element's key and path.
+fn fixture_lint_checks(root: &Path, fx: &str, expected_frames: &[String], ledger: &mut LintLedger) -> Vec<Value> {
+    let path = root.join("rune").join(fx).join("lint.json");
+    let frames = match std::fs::read_to_string(&path)
+        .map_err(|e| format!("{}: {e}", path.display()))
+        .and_then(|s| serde_json::from_str::<Value>(&s).map_err(|e| format!("{}: {e}", path.display())))
+        .and_then(|v| layout_lint::frames_from_json(&v).map_err(|e| format!("{}: {e}", path.display())))
+    {
+        Ok(f) => f,
+        Err(e) => return vec![json!({"fixture": fx, "scene": null, "rule": "<lint>", "key": "<lint>", "path": "", "ok": false, "issues": [e]})],
+    };
+    let mut out = Vec::new();
+    for s in expected_frames {
+        let Some(vs) = frames.get(s) else {
+            out.push(json!({"fixture": fx, "scene": s, "rule": "<lint>", "key": "<lint>", "path": "", "ok": false,
+                "issues": [format!("missing frame {s:?} in out/rune/{fx}/lint.json")]}));
+            continue;
+        };
+        if vs.is_empty() {
+            out.push(json!({"fixture": fx, "scene": s, "ok": true, "issues": [], "allowed": []}));
+            continue;
+        }
+        for v in vs {
+            let verdict = ledger.judge(Some(fx), s, v);
+            let issues = if verdict.ok { vec![] } else { vec![format!("[{}] {}: {}", v.rule, v.key, v.detail)] };
+            out.push(json!({
+                "fixture": fx,
+                "scene": s,
+                "rule": v.rule,
+                "key": v.key,
+                "element_key": v.element_key,
+                "path": v.path,
+                "overflow_pt": (v.overflow_pt as f64 * 100.0).round() / 100.0,
+                "ok": verdict.ok,
+                "issues": issues,
+                "allowed": verdict.allowed_by.into_iter().collect::<Vec<_>>(),
+            }));
+        }
+    }
+    out
 }
 
 /// One log line per fixture: where its on-screen goldens came from, and the cache key.
@@ -2002,5 +2068,108 @@ mod popup_tests {
         assert_eq!(verdict(0.0)["chrome_over_tol"], json!(0), "{}", verdict(0.0));
         assert_eq!(verdict(4.0)["ok"], json!(false), "{}", verdict(4.0));
         assert!(verdict(4.0)["chrome_over_tol"].as_u64().unwrap() >= 20);
+    }
+}
+
+#[cfg(test)]
+mod lint_tests {
+    use super::*;
+    use ruwel::layout_lint::{Violation, frames_to_json, parse_allowances};
+
+    fn tmp_out(tag: &str) -> PathBuf {
+        let p = std::env::temp_dir().join(format!("ruwel-lint-{tag}-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let _ = std::fs::remove_dir_all(&p);
+        std::fs::create_dir_all(p.join("rune/demo")).unwrap();
+        p
+    }
+
+    #[test]
+    fn clean_frames_pass_and_unallowed_violation_reports_key_and_path() {
+        let out = tmp_out("report");
+        let v = Violation {
+            rule: "text-overflow".into(),
+            element_key: Some("body_copy".into()),
+            key: "body_copy \"Too wide\"".into(),
+            path: "#0/card/body_copy".into(),
+            text: Some("Too wide".into()),
+            overflow_pt: 24.5,
+            detail: "24.5pt past parent \"card\"".into(),
+        };
+        let lint_json = frames_to_json(&[("normal".into(), vec![]), ("snap_open".into(), vec![v])]);
+        std::fs::write(out.join("rune/demo/lint.json"), lint_json.to_string()).unwrap();
+
+        let mut ledger = LintLedger::new(&[], LintScope::Fixture);
+        let checks = fixture_lint_checks(&out, "demo", &["normal".into(), "snap_open".into()], &mut ledger);
+        std::fs::remove_dir_all(&out).unwrap();
+
+        assert_eq!(checks.len(), 2);
+        assert_eq!(checks[0]["ok"], json!(true));
+        assert_eq!(checks[1]["ok"], json!(false));
+        assert_eq!(checks[1]["rule"], json!("text-overflow"));
+        assert_eq!(checks[1]["element_key"], json!("body_copy"));
+        assert_eq!(checks[1]["key"], json!("body_copy \"Too wide\""));
+        assert_eq!(checks[1]["path"], json!("#0/card/body_copy"));
+    }
+
+    #[test]
+    fn allowed_violation_passes_and_unused_allowance_fails_ledger() {
+        let out = tmp_out("allow");
+        let v = Violation {
+            rule: "clip".into(),
+            element_key: None,
+            key: "col6/…/#0 \"Column 6\"".into(),
+            path: "#0/h_always/col6/#0".into(),
+            text: Some("Column 6".into()),
+            overflow_pt: 51.0,
+            detail: "51.0pt cut horizontally".into(),
+        };
+        std::fs::write(out.join("rune/demo/lint.json"), frames_to_json(&[("normal".into(), vec![v])]).to_string()).unwrap();
+
+        let allowances = parse_allowances(r##"{
+            "version": 1,
+            "entries": [
+                {
+                    "id": "demo-peek",
+                    "scope": "fixture",
+                    "rule": "clip",
+                    "target": { "fixture": "demo", "scene": "normal", "path": "*/col6/#0" },
+                    "allow": { "max_overflow_pt": 52.0 },
+                    "reason": "Horizontal scroll fixture peeks Column 6 at rest.",
+                    "owner": "#10"
+                },
+                {
+                    "id": "demo-stale",
+                    "scope": "fixture",
+                    "rule": "escape",
+                    "target": { "fixture": "demo", "scene": "normal", "key": "gone" },
+                    "allow": { "max_overflow_pt": 2.0 },
+                    "reason": "No longer occurs.",
+                    "owner": "#10"
+                }
+            ]
+        }"##).unwrap();
+        let mut ledger = LintLedger::new(&allowances, LintScope::Fixture);
+        let checks = fixture_lint_checks(&out, "demo", &["normal".into()], &mut ledger);
+        std::fs::remove_dir_all(&out).unwrap();
+
+        assert_eq!(checks[0]["ok"], json!(true));
+        assert_eq!(checks[0]["allowed"], json!(["demo-peek"]));
+        let rep = ledger.report();
+        assert_eq!(rep[0]["ok"], json!(true));
+        assert_eq!(rep[1]["ok"], json!(false));
+    }
+
+    #[test]
+    fn missing_file_or_snap_frame_fails() {
+        let out = tmp_out("missing");
+        let mut ledger = LintLedger::new(&[], LintScope::Fixture);
+        let missing_file = fixture_lint_checks(&out, "demo", &["normal".into()], &mut ledger);
+        assert_eq!(missing_file[0]["ok"], json!(false));
+
+        std::fs::write(out.join("rune/demo/lint.json"), frames_to_json(&[("normal".into(), vec![])]).to_string()).unwrap();
+        let missing_snap = fixture_lint_checks(&out, "demo", &["normal".into(), "snap_after".into()], &mut ledger);
+        std::fs::remove_dir_all(&out).unwrap();
+        assert_eq!(missing_snap[0]["ok"], json!(true));
+        assert_eq!(missing_snap[1]["ok"], json!(false));
     }
 }

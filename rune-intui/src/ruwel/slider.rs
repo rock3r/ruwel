@@ -54,7 +54,7 @@ pub fn slider<S: HasIx>(s: &S, t: &Theme, key: &'static str, value: f32, range: 
         .child(line(start, end, track_y, half, track));
     // Jewel's filled line ends half a thumb before the thumb's middle, and runs backwards past the
     // track's start below that.
-    root = root.child(line(start, start + (end - start) * f - thumb_w / 2.0, track_y, half, filled));
+    root = root.child(line(start, start + (end - start) * f - thumb_w / 2.0, track_y, half, filled).key(format!("{key}_fill")).a11y_hidden());
     for &tick in &ticks {
         let x = start + (end - start) * tick;
         let y = m.track_height + m.track_to_step_spacing;

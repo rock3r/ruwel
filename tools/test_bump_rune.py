@@ -37,11 +37,15 @@ class FailuresTest(unittest.TestCase):
         report = {
             "visual": [{"fixture": "links", "scene": "normal", "controls": [{"key": "lnk", "ok": False}, {"key": "xl", "ok": True}]}],
             "behaviour": [{"fixture": "sliders", "scenario": "pointer", "step": 3, "ok": False}],
+            "lint": [{"fixture": "banners", "scene": "normal", "rule": "clip", "key": "body", "path": "root/body", "ok": False}],
             "allowed_differences": [{"id": "x", "ok": True}],
+            "allowed_lint": [{"id": "stale-lint", "rule": "clip", "ok": False}],
         }
         self.assertEqual(bump_rune.failures(report), {
             "visual fixture=links scene=normal key=lnk",
             "behaviour fixture=sliders scenario=pointer step=3",
+            "lint fixture=banners scene=normal rule=clip key=body path=root/body",
+            "allowed_lint rule=clip id=stale-lint",
         })
 
 

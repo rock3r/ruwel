@@ -52,6 +52,11 @@ class CheckOwnersTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_owners.split("12")
 
+    def test_allowed_lint_entries_without_shims(self):
+        allowed_lint = {"version": 1, "entries": [{"id": "peek-row", "owner": "#3"}]}
+        f = fake({"rock3r/ruwel#3": {"state": "open"}})
+        self.assertEqual(check_owners.check(allowed_lint, f), [])
+
 
 if __name__ == "__main__":
     unittest.main()
