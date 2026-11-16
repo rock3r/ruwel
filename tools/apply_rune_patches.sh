@@ -1,0 +1,48 @@
+#!/bin/sh
+# Applies the Rune patches listed in $PATCHES (each <name>.patch in the repository root $1) to the
+# Rune checkout in $1/vendor/rune, at revision $REV. setup.sh calls it after fetching Rune.
+set -eu
+H=$1
+: "${REV:?}" "${PATCHES?}"
+cd "$H/vendor/rune"
+# Copies of the patches applied to this checkout, in order, so a later run can take them off before it
+# moves to another REV (tools/bump_rune.py moves REV; docs/RUNE_PATCHES.md).
+APPLIED="$H/vendor/rune/.git/ruwel-patches"
+# Whether the patches applied here differ from the ones listed now, in name, order or contents: a
+# patch that changed or was renamed neither applies nor comes off as it is, so all of them come off
+# and go on again.
+stale() {
+  [ -d "$APPLIED" ] || return 1
+  n=0
+  for patch in $PATCHES; do
+    n=$((n + 1))
+    cmp -s "$H/$patch.patch" "$APPLIED/$n-$patch.patch" || return 0
+  done
+  [ "$(ls "$APPLIED" | wc -l)" -eq "$n" ] || return 0
+  return 1
+}
+if [ "$(git rev-parse HEAD)" != "$(git rev-parse "$REV^{commit}")" ] || stale; then
+  if [ -d "$APPLIED" ]; then
+    for p in $(ls -r "$APPLIED"); do git apply -R "$APPLIED/$p"; done
+    rm -rf "$APPLIED"
+  elif [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+    echo "vendor/rune has changes from an earlier setup.sh, which cannot take them off. Delete vendor/rune and run ./setup.sh again." >&2
+    exit 1
+  fi
+  git checkout -q "$REV"
+fi
+mkdir -p "$APPLIED"
+i=0
+for patch in $PATCHES; do
+  i=$((i + 1))
+  if git apply --check "$H/$patch.patch" 2>/dev/null; then
+    git apply "$H/$patch.patch"
+    echo "Rune $REV: applied $patch.patch."
+  elif git apply -R --check "$H/$patch.patch" 2>/dev/null; then
+    echo "Rune $REV: $patch.patch is already applied."
+  else
+    echo "Rune $REV: $patch.patch does not apply. Delete vendor/rune and run ./setup.sh again; if it still fails, the patch needs porting (docs/RUNE_PATCHES.md)." >&2
+    exit 1
+  fi
+  cp "$H/$patch.patch" "$APPLIED/$i-$patch.patch"
+done
