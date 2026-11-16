@@ -104,15 +104,12 @@ pub struct Ix {
     /// Rune doesn't: a component that reacts to any press inside it, as a tooltip hides on one,
     /// sees the count change.
     pub presses: u32,
-    /// A press that began on a Ruwel control is held ([`note_press`]): Compose's
-    /// `buttons.areAnyPressed`, which a tooltip reads before it starts its wait.
-    pub held: bool,
 }
 
 impl Default for Ix {
     fn default() -> Self {
         Ix { hovered: None, pressed: None, focused: None, press_left: None, window_active: true, tracks_activation: false, forced: None,
-             popup: None, hover_behind: None, focused_behind: None, presses: 0, held: false }
+             popup: None, hover_behind: None, focused_behind: None, presses: 0 }
     }
 }
 
@@ -189,18 +186,15 @@ pub fn interactive<S: HasIx>(el: El, key: &'static str, enabled: bool) -> El {
         .on_focus_change(move |s: &mut S, focused, tx| focus_change(s, key, popup, focused, tx))
 }
 
-/// Notes a press of any button that begins (`Down`) or ends (`Up`) on a Ruwel control, in
-/// [`Ix::presses`] and [`Ix::held`]. Every Ruwel handler that takes a press calls it: [`track_press`]
-/// does, for the controls built with [`interactive`], and so does each control's own drag handler
-/// (a slider, a split's handle, a scrollbar, a list's or tree's rows, the in-window popups' layers,
-/// a tooltip's area). A Ruwel control that takes a press without noting it would leave a tooltip
-/// around it shown.
+/// Notes a press of any button that begins (`Down`) on a Ruwel control, in [`Ix::presses`]. Every
+/// Ruwel handler that takes a press calls it: [`track_press`] does, for the controls built with
+/// [`interactive`], and so does each control's own drag handler (a slider, a split's handle, a
+/// scrollbar, a list's or tree's rows, the in-window popups' layers, a tooltip's area). A Ruwel
+/// control that takes a press without noting it would leave a tooltip around it shown.
 pub fn note_press<S: HasIx>(s: &mut S, phase: rune::Phase) {
-    let ix = s.ix_mut();
-    match phase {
-        rune::Phase::Down => { ix.presses = ix.presses.wrapping_add(1); ix.held = true }
-        rune::Phase::Up => ix.held = false,
-        rune::Phase::Move => {}
+    if matches!(phase, rune::Phase::Down) {
+        let ix = s.ix_mut();
+        ix.presses = ix.presses.wrapping_add(1);
     }
 }
 
