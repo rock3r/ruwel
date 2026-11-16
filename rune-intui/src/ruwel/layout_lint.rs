@@ -5,11 +5,14 @@
 //!    content box horizontally (unless `truncate` is set) or vertically, whose box extends past a
 //!    non-scrolling ancestor on either axis, or whose unshrunk width pushes a row mate past an
 //!    ancestor's width, when `clip` or `offscreen` has not already reported the same excess.
-//! 2. `clip`: a text that a non-scrolling ancestor clip cuts, whether at rest or scrolled.
-//! 3. `escape`: a drawn non-text element whose visible part leaves its parent horizontally.
-//!    Vertical spill is not flagged, so vertical scroll content stays quiet.
-//! 4. `offscreen`: the visible part of a text or interactive control leaves the window.
-//! 5. `text-overlap`: two sibling texts whose visible boxes overlap, unless one is stuck sticky.
+//! 2. `clip`: a text, control, icon, or image that a non-scrolling ancestor clip cuts, whether at
+//!    rest or scrolled, including elements cut completely to zero visible size.
+//! 3. `escape`: a drawn non-text element whose visible part leaves a non-scrolling, non-raised
+//!    ancestor horizontally. Vertical spill is not flagged, so vertical scroll content stays quiet.
+//! 4. `offscreen`: a text, control, icon, image, separator, progress bar, or popup frame extending
+//!    past the window on an axis where no scroll viewport clips it.
+//! 5. `text-overlap`: two texts in the same paint layer whose visible boxes overlap, unless one is
+//!    stuck sticky or an opaque fill painted between them covers the earlier text.
 //!
 //! Known cases where a fixture or showcase page trips a rule because of an upstream Jewel bug live
 //! in `parity/allowed_lint.json`, judged through [`LintLedger`] with the same rules as
@@ -93,6 +96,47 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
         }
         None
     };
+    let present = |e: &ElementInfo| -> bool {
+        if !candidate(e) {
+            return false;
+        }
+        if has_visible_area(e) {
+            return true;
+        }
+        let mut fixed = [(e.rect[0], e.rect[0] + e.rect[2]), (e.rect[1], e.rect[1] + e.rect[3])];
+        let mut cur = e;
+        while let Some(a) = parent_of(cur) {
+            if a.clips {
+                for axis in [0, 1] {
+                    let (e0, e1) = (e.rect[axis], e.rect[axis] + e.rect[axis + 2]);
+                    let (a0, a1) = (a.rect[axis], a.rect[axis] + a.rect[axis + 2]);
+                    if a.scroll_axes[axis] {
+                        if e1.min(a1) - e0.max(a0) <= 0.5 {
+                            return false;
+                        }
+                    } else {
+                        fixed[axis] = (fixed[axis].0.max(a0), fixed[axis].1.min(a1));
+                    }
+                }
+            }
+            cur = a;
+        }
+        fixed[0].1 <= fixed[0].0 || fixed[1].1 <= fixed[1].0
+    };
+    let layers: Vec<&str> = els
+        .iter()
+        .map(|e| {
+            let mut cur = e;
+            loop {
+                if cur.raised || is_layer_root(cur) {
+                    return cur.path.as_str();
+                }
+                let Some(a) = parent_of(cur) else { return "" };
+                cur = a;
+            }
+        })
+        .collect();
+
     let mut push = |rule: &str, e: &ElementInfo, overflow_pt: f32, detail: String| {
         out.push(Violation {
             rule: rule.to_owned(),
@@ -105,67 +149,98 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
         });
     };
 
-    // Drawn children by parent path, used to measure horizontal span when a non-truncating text
+    // Present children by parent path, used to measure horizontal span when a non-truncating text
     // refuses to shrink and pushes neighbouring controls past the row's width.
     let mut kids: HashMap<&str, Vec<&ElementInfo>> = HashMap::new();
-    for e in els.iter().filter(|e| drawn(e)) {
+    for e in els.iter().filter(|e| present(e)) {
         if let Some(p) = parent_of(e) {
             kids.entry(p.path.as_str()).or_default().push(e);
         }
     }
 
-    let mut text_by_parent: HashMap<&str, Vec<&ElementInfo>> = HashMap::new();
-    for e in els.iter().filter(|e| drawn(e)) {
+    let unmasked_axis_excess = |e: &ElementInfo, axis: usize, win: f32| -> f32 {
+        let (e0, e1) = (e.rect[axis], e.rect[axis] + e.rect[axis + 2]);
+        let (mut b0, mut b1) = (e0, e1);
+        let vis_ok = has_visible_area(e);
+        let mut cur = e;
+        while let Some(a) = parent_of(cur) {
+            if a.clips {
+                let (a0, a1) = (a.rect[axis], a.rect[axis] + a.rect[axis + 2]);
+                if a.scroll_axes[axis] || (matches!(a.role, "icon" | "image") && vis_ok) {
+                    b0 = b0.max(a0);
+                    b1 = b1.min(a1);
+                } else {
+                    if a0 > TOL && a0 < win - TOL {
+                        b0 = b0.max(a0);
+                    }
+                    if a1 > TOL && a1 < win - TOL {
+                        b1 = b1.min(a1);
+                    }
+                }
+            }
+            cur = a;
+        }
+        if b1 <= b0 { 0.0 } else { (-b0).max(b1 - win) }
+    };
+
+    let non_scroll_edge_cut = |e: &ElementInfo, axis: usize, min_edge: bool, e_edge: f32, vis_edge: f32| {
+        let span = e.rect[axis + 2];
+        let raw_cut = (if min_edge { vis_edge - e_edge } else { e_edge - vis_edge }).clamp(0.0, span);
+        if raw_cut <= TOL {
+            return 0.0;
+        }
+        let vis_ok = has_visible_area(e);
+        let mut cur_edge = e_edge;
+        let mut fixed_cut = 0.0_f32;
+        let mut saw_clip = false;
+        let mut cur = e;
+        while let Some(a) = parent_of(cur) {
+            if a.clips {
+                saw_clip = true;
+                let a_edge = if min_edge { a.rect[axis] } else { a.rect[axis] + a.rect[axis + 2] };
+                let icon_cover = matches!(a.role, "icon" | "image") && vis_ok;
+                if !a.scroll_axes[axis] && !icon_cover {
+                    let c = (if min_edge { a_edge - cur_edge } else { cur_edge - a_edge }).max(0.0);
+                    fixed_cut += c;
+                }
+                cur_edge = if min_edge { cur_edge.max(a_edge) } else { cur_edge.min(a_edge) };
+            }
+            cur = a;
+        }
+        if saw_clip { fixed_cut.min(raw_cut) } else { raw_cut }
+    };
+
+    let mut texts_by_layer: HashMap<&str, Vec<(usize, &ElementInfo)>> = HashMap::new();
+    for (idx, e) in els.iter().enumerate().filter(|(_, e)| present(e)) {
         let is_text = e.role == "text" && e.text.as_deref().is_some_and(|t| !t.trim().is_empty());
+        let p = parent_of(e);
+        let check_control = is_control_or_graphic(e, p);
         let [x, y, w, h] = e.rect;
         let [vx, vy, vw, vh] = e.visible;
 
-        // 4. Offscreen.
-        let off = (-vx).max(vx + vw - viewport.0).max(-vy).max(vy + vh - viewport.1);
-        let check_offscreen = is_text
-            || matches!(e.role, "button" | "checkbox" | "radio" | "combobox" | "textbox" | "slider" | "tab" | "link" | "icon" | "image");
-        if off > TOL && check_offscreen {
+        // 4. Offscreen: check bounds on axes not clipped by a scroll viewport or an interior clip.
+        let off = unmasked_axis_excess(e, 0, viewport.0).max(unmasked_axis_excess(e, 1, viewport.1));
+        if off > TOL && (is_text || check_control) {
             push("offscreen", e, off, format!("{off:.1}pt outside the {}x{} window", viewport.0, viewport.1));
         }
 
-        let Some(p) = parent_of(e) else { continue };
-        let [px, _, pw, _] = p.rect;
-        if is_text {
-            // 2. Clip: partly visible when the cut comes from a non-scrolling clip, whether at
-            // rest or inside a scrolled viewport. Walk outward from `e` so a scroll viewport
-            // absorbs its own edge cut before an outer rounded frame sitting flush around it.
-            // The walk goes past raised elements: raising changes the paint order, not what
-            // clips them, and `visible` already holds the cut (#295).
-            let non_scroll_edge_cut = |axis: usize, min_edge: bool, e_edge: f32, vis_edge: f32| {
-                let raw_cut = (if min_edge { vis_edge - e_edge } else { e_edge - vis_edge }).max(0.0);
-                if raw_cut <= TOL {
-                    return 0.0;
-                }
-                let mut cur_edge = e_edge;
-                let mut fixed_cut = 0.0_f32;
-                let mut saw_clip = false;
-                let mut cur = e;
-                while let Some(a) = parent_of(cur) {
-                    if a.clips {
-                        saw_clip = true;
-                        let a_edge = if min_edge { a.rect[axis] } else { a.rect[axis] + a.rect[axis + 2] };
-                        if !a.scroll_axes[axis] {
-                            let c = (if min_edge { a_edge - cur_edge } else { cur_edge - a_edge }).max(0.0);
-                            fixed_cut += c;
-                        }
-                        cur_edge = if min_edge { cur_edge.max(a_edge) } else { cur_edge.min(a_edge) };
-                    }
-                    cur = a;
-                }
-                if saw_clip { fixed_cut.min(raw_cut) } else { raw_cut }
-            };
-            let hclip = non_scroll_edge_cut(0, true, x, vx).max(non_scroll_edge_cut(0, false, x + w, vx + vw));
-            let vclip = non_scroll_edge_cut(1, true, y, vy).max(non_scroll_edge_cut(1, false, y + h, vy + vh));
-            let clip_over = (if hclip > TOL { hclip } else { 0.0 }).max(if vclip > TOL { vclip } else { 0.0 });
+        let Some(p) = p else { continue };
+
+        // 2. Clip: cut by a non-scrolling clip, whether at rest, scrolled, or cut completely to 0.
+        // Walk outward from `e` so a scroll viewport absorbs its own edge cut before an outer
+        // rounded frame sitting flush around it. The walk goes past raised elements: raising
+        // changes the paint order, not what clips them, and `visible` already holds the cut (#295).
+        let mut clip_over = 0.0_f32;
+        if is_text || check_control {
+            let hclip = non_scroll_edge_cut(e, 0, true, x, vx).max(non_scroll_edge_cut(e, 0, false, x + w, vx + vw));
+            let vclip = non_scroll_edge_cut(e, 1, true, y, vy).max(non_scroll_edge_cut(e, 1, false, y + h, vy + vh));
+            clip_over = (if hclip > TOL { hclip } else { 0.0 }).max(if vclip > TOL { vclip } else { 0.0 });
             if clip_over > TOL {
                 push("clip", e, clip_over, format!("{hclip:.1}pt cut horizontally, {vclip:.1}pt vertically by a non-scrolling clip"));
             }
+        }
 
+        if is_text {
             // 1. Text overflow: exact laid-out width/height against the element's inner content
             // box, plus horizontal/vertical overflow past non-scrolling, non-raised ancestors.
             // A row mate's span counts against this text only when this text refuses to shrink
@@ -232,7 +307,8 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
             }
 
             let text_over = over_x.max(over_y).max(h_spill).max(v_spill);
-            let covered_by_other = (clip_over > TOL && clip_over >= text_over - 0.5) || (off > TOL && off >= text_over - 0.5);
+            let covered_by_other = (clip_over > TOL && (!has_visible_area(e) || clip_over >= text_over - 0.5))
+                || (off > TOL && off >= text_over - 0.5);
             if text_over > TOL && !covered_by_other {
                 push(
                     "text-overflow",
@@ -244,27 +320,62 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
                     ),
                 );
             }
-            text_by_parent.entry(p.path.as_str()).or_default().push(e);
-        } else if e.text.is_none() && (e.role != "group" || e.fill.a > 0.01) {
-            // 3. Escape: still visible outside a parent that does not scroll horizontally.
-            let vis_over = (px - vx).max(vx + vw - (px + pw));
-            if vis_over > TOL && e.scrolled[0].abs() < 0.01 && pw > 1.0 {
-                push("escape", e, vis_over, format!("{vis_over:.1}pt outside parent {:?}", name(p)));
+            if has_visible_area(e) {
+                texts_by_layer.entry(layers[idx]).or_default().push((idx, e));
+            }
+        } else if e.text.is_none() && has_visible_area(e) && (e.role != "group" || e.fill.a > 0.01) {
+            // 3. Escape: still visible outside a non-scrolling, non-raised ancestor horizontally.
+            let mut worst: Option<(f32, &ElementInfo)> = None;
+            if e.scrolled[0].abs() < 0.01 {
+                let mut cur = e;
+                while !cur.raised
+                    && let Some(a) = parent_of(cur)
+                {
+                    if a.scroll_axes[0] {
+                        break;
+                    }
+                    let [ax, _, aw, _] = a.rect;
+                    if aw > 1.0 {
+                        let vis_over = (ax - vx).max(vx + vw - (ax + aw));
+                        if vis_over > TOL && worst.is_none_or(|(w0, _)| vis_over > w0) {
+                            worst = Some((vis_over, a));
+                        }
+                    }
+                    cur = a;
+                }
+            }
+            if let Some((vis_over, anc)) = worst {
+                push("escape", e, vis_over, format!("{vis_over:.1}pt outside ancestor {:?}", name(anc)));
             }
         }
     }
 
-    // 5. Sibling texts that overlap. A stuck sticky element draws over the siblings that scroll
-    // under it by design, so a pair with one stuck is skipped (#295).
-    for sibs in text_by_parent.values() {
-        for (i, a) in sibs.iter().enumerate() {
-            for b in &sibs[i + 1..] {
+    // 5. Texts in the same paint layer that overlap. Stuck sticky elements and pairs separated by
+    // an opaque surface covering the earlier text are skipped (#295, #310).
+    for (layer, texts) in &texts_by_layer {
+        for (i, &(idx_a, a)) in texts.iter().enumerate() {
+            for &(idx_b, b) in &texts[i + 1..] {
                 if a.stuck.abs() > 0.01 || b.stuck.abs() > 0.01 {
                     continue;
                 }
                 let ow = (a.visible[0] + a.visible[2]).min(b.visible[0] + b.visible[2]) - a.visible[0].max(b.visible[0]);
                 let oh = (a.visible[1] + a.visible[3]).min(b.visible[1] + b.visible[3]) - a.visible[1].max(b.visible[1]);
-                if ow > 2.0 && oh > 2.0 {
+                if ow <= 2.0 || oh <= 2.0 {
+                    continue;
+                }
+                let [ax, ay, aw, ah] = a.visible;
+                let occluded = (idx_a + 1..=idx_b).any(|k| {
+                    layers[k] == *layer
+                        && candidate(&els[k])
+                        && els[k].opacity > 0.9
+                        && els[k].fill.a >= 0.9
+                        && !is_ancestor_path(&els[k].path, &a.path)
+                        && els[k].visible[0] <= ax + 0.5
+                        && els[k].visible[1] <= ay + 0.5
+                        && els[k].visible[0] + els[k].visible[2] >= ax + aw - 0.5
+                        && els[k].visible[1] + els[k].visible[3] >= ay + ah - 0.5
+                });
+                if !occluded {
                     push("text-overlap", a, ow.min(oh), format!("overlaps {:?} by {ow:.1}x{oh:.1}pt", name(b)));
                 }
             }
@@ -279,8 +390,54 @@ fn is_inline_span(path: &str) -> bool {
     path.rsplit('/').next().is_some_and(|s| s.starts_with("#link-") || s.starts_with("#mark-"))
 }
 
-/// Whether an element is on screen in a settled, judgeable state.
-fn drawn(e: &ElementInfo) -> bool {
+fn is_ancestor_path(anc: &str, desc: &str) -> bool {
+    desc.strip_prefix(anc).is_some_and(|rest| rest.starts_with('/'))
+}
+
+fn is_layer_root(e: &ElementInfo) -> bool {
+    e.key.as_deref().is_some_and(|k| k.ends_with("__layer"))
+        || e.path.rsplit('/').next().is_some_and(|s| s.ends_with("__layer"))
+}
+
+fn is_control_or_graphic(e: &ElementInfo, parent: Option<&ElementInfo>) -> bool {
+    matches!(
+        e.role,
+        "button"
+            | "toggle"
+            | "swatch"
+            | "sidebar-toggle"
+            | "checkbox"
+            | "switch"
+            | "radio"
+            | "segment"
+            | "combobox"
+            | "textbox"
+            | "searchbox"
+            | "slider"
+            | "spinbutton"
+            | "tab"
+            | "link"
+            | "menuitem"
+            | "menuitemcheckbox"
+            | "menuitemradio"
+            | "option"
+            | "listitem"
+            | "treeitem"
+            | "icon"
+            | "image"
+            | "img"
+            | "separator"
+            | "progressbar"
+            | "meter"
+            | "tooltip"
+            | "dialog"
+            | "alertdialog"
+            | "menu"
+    ) || (e.focusable && !e.scroll_axes[0] && !e.scroll_axes[1])
+        || (e.key.is_some() && parent.is_some_and(is_layer_root))
+}
+
+fn candidate(e: &ElementInfo) -> bool {
     !e.exiting
         && !e.virtual_extent
         && !e.moving
@@ -289,8 +446,10 @@ fn drawn(e: &ElementInfo) -> bool {
         && e.opacity > 0.01
         && e.rect[2] > 0.5
         && e.rect[3] > 0.5
-        && e.visible[2] > 0.0
-        && e.visible[3] > 0.0
+}
+
+fn has_visible_area(e: &ElementInfo) -> bool {
+    e.visible[2] > 0.0 && e.visible[3] > 0.0
 }
 
 /// Laid-out `[width, height]` of `e`'s text in window points.
@@ -1062,5 +1221,236 @@ mod tests {
         assert!(parse_allowances(wild_fx).is_err());
         let empty_reason = r##"{"version":1,"entries":[{"id":"a","scope":"showcase","rule":"clip","target":{"scene":"*","key":"k"},"allow":{"max_overflow_pt":2},"reason":"   ","owner":"#278"}]}"##;
         assert!(parse_allowances(empty_reason).is_err());
+    }
+
+    // #310: six geometric blind spots in the five tree rules -------------------------------------
+
+    #[test]
+    fn clip_catches_completely_clipped_elements_on_both_edges_while_skipping_scrolled_out_rows() {
+        fn right_cut(_: &(), _: &mut Cx<()>) -> El {
+            col().child(
+                row().key("pill").w(100.0).h(24.0).clip_rounded(4.0)
+                    .child(el().w(110.0).h(24.0))
+                    .child(text("Hidden").key("lbl").w(40.0).h(20.0)),
+            )
+        }
+        fn left_cut(_: &(), _: &mut Cx<()>) -> El {
+            col().pl(100.0).child(
+                el().key("pill").w(50.0).h(24.0).clip_rounded(4.0)
+                    .child(text("Left").key("lbl").w(40.0).h(20.0).absolute(-60.0, 0.0)),
+            )
+        }
+        fn scrolled_list(_: &(), _: &mut Cx<()>) -> El {
+            let mut rows = col();
+            for i in 0..12 {
+                rows = rows.child(text(format!("Row {i}")).key(format!("r{i}")).h(24.0));
+            }
+            col().child(col().key("vlist").w(140.0).h(60.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
+        }
+
+        let r_vs = run_view(right_cut, VIEW);
+        let r_clip = r_vs.iter().find(|v| v.rule == "clip" && v.element_key.as_deref() == Some("lbl"))
+            .unwrap_or_else(|| panic!("expected clip on 100% right-clipped label, got {r_vs:?}"));
+        assert!((r_clip.overflow_pt - 40.0).abs() <= 0.5, "expected 40pt cut, got {r_clip:?}");
+        assert_eq!(count_rule(&r_vs, "text-overflow"), 0, "completely clipped label should report clip once: {r_vs:?}");
+
+        let l_vs = run_view(left_cut, VIEW);
+        let l_clip = l_vs.iter().find(|v| v.rule == "clip" && v.element_key.as_deref() == Some("lbl"))
+            .unwrap_or_else(|| panic!("expected clip on 100% left-clipped label, got {l_vs:?}"));
+        assert!((l_clip.overflow_pt - 40.0).abs() <= 0.5, "left 100% cut clamps to element width (40pt), got {l_clip:?}");
+
+        assert_eq!(run_view(scrolled_list, VIEW), Vec::new(), "rows scrolled out of a scroll viewport must stay clean");
+    }
+
+    #[test]
+    fn clip_and_offscreen_catch_chopped_controls_and_window_edge_clips_without_false_positives() {
+        fn chopped_button(_: &(), _: &mut Cx<()>) -> El {
+            col().child(
+                row().w(50.0).h(28.0).clip_rounded(4.0)
+                    .child(el().key("save").role("button").w(90.0).h(28.0).fill(Color::WHITE)),
+            )
+        }
+        fn interior_clip_hides_offscreen_child(_: &(), _: &mut Cx<()>) -> El {
+            col().pl(20.0).child(
+                el().key("pill").w(100.0).h(28.0).clip_rounded(4.0)
+                    .child(el().key("far_right").role("button").w(40.0).h(28.0).fill(Color::WHITE).absolute(320.0, 0.0))
+                    .child(el().key("far_left").role("button").w(40.0).h(28.0).fill(Color::WHITE).absolute(-100.0, 0.0)),
+            )
+        }
+        fn root_clip_masks_offscreen(_: &(), _: &mut Cx<()>) -> El {
+            row().w(320.0).h(200.0).clip_rounded(0.0)
+                .child(el().w(280.0).h(28.0))
+                .child(el().key("edge_btn").role("button").w(80.0).h(28.0).fill(Color::WHITE))
+        }
+        fn negative_in_root_clip(_: &(), _: &mut Cx<()>) -> El {
+            el().w(320.0).h(200.0).clip_rounded(0.0)
+                .child(el().key("left_btn").role("button").w(60.0).h(28.0).fill(Color::WHITE).absolute(-80.0, 10.0))
+        }
+
+        let pill_vs = run_view(chopped_button, VIEW);
+        assert!(pill_vs.iter().any(|v| v.rule == "clip" && v.element_key.as_deref() == Some("save")), "expected clip on chopped button: {pill_vs:?}");
+        assert_eq!(count_rule(&pill_vs, "offscreen"), 0, "interior clip must not double-report offscreen: {pill_vs:?}");
+
+        let hidden_vs = run_view(interior_clip_hides_offscreen_child, VIEW);
+        for key in ["far_right", "far_left"] {
+            let c = hidden_vs.iter().find(|v| v.rule == "clip" && v.element_key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("expected clip on {key}, got {hidden_vs:?}"));
+            assert!((c.overflow_pt - 40.0).abs() <= 0.5, "expected 40pt clip on {key}, got {c:?}");
+        }
+        assert_eq!(count_rule(&hidden_vs, "offscreen"), 0, "interior clip at x=20..120 masking x=340..380 or x=-80..-40 must not report offscreen: {hidden_vs:?}");
+
+        let root_vs = run_view(root_clip_masks_offscreen, VIEW);
+        let right_off = root_vs.iter().find(|v| v.rule == "offscreen" && v.element_key.as_deref() == Some("edge_btn"))
+            .unwrap_or_else(|| panic!("expected offscreen despite full-window clip_rounded, got {root_vs:?}"));
+        assert!((right_off.overflow_pt - 40.0).abs() <= 0.5, "expected 40pt offscreen, got {right_off:?}");
+
+        let left_vs = run_view(negative_in_root_clip, VIEW);
+        let left_off = left_vs.iter().find(|v| v.rule == "offscreen" && v.element_key.as_deref() == Some("left_btn"))
+            .unwrap_or_else(|| panic!("expected offscreen on negative-x button inside root clip, got {left_vs:?}"));
+        assert!((left_off.overflow_pt - 80.0).abs() <= 0.5, "expected 80pt offscreen, got {left_off:?}");
+    }
+
+    #[test]
+    fn text_overlap_catches_cousins_and_half_covers_while_exempting_popups_raised_and_full_covers() {
+        fn cousin_collision(_: &(), _: &mut Cx<()>) -> El {
+            el().w(200.0).h(30.0)
+                .child(row().absolute(0.0, 0.0).child(text("Field label").key("a")))
+                .child(row().absolute(12.0, 0.0).child(text("Selected value").key("b")))
+        }
+        fn half_cover_collision(_: &(), _: &mut Cx<()>) -> El {
+            el().w(200.0).h(30.0)
+                .child(row().absolute(0.0, 0.0).child(text("Field label here").key("a")))
+                .child(row().absolute(40.0, 0.0).fill(Color::WHITE).child(text("Badge").key("b")))
+        }
+        fn full_opaque_cover(_: &(), _: &mut Cx<()>) -> El {
+            el().w(200.0).h(30.0)
+                .child(row().absolute(10.0, 4.0).child(text("Underneath").key("a")))
+                .child(row().absolute(0.0, 0.0).w(180.0).h(28.0).fill(Color::WHITE).child(text("Overlay card").key("b")))
+        }
+        fn raised_and_popup_layers(_: &(), _: &mut Cx<()>) -> El {
+            el().w(200.0).h(60.0)
+                .child(row().absolute(0.0, 0.0).child(text("Base row").key("base")))
+                .child(row().absolute(0.0, 0.0).raise().child(text("Raised search").key("raised")))
+                .child(
+                    el().key("menu__layer").role("presentation").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                        .child(row().key("menu").absolute(0.0, 0.0).child(text("Menu item").key("item"))),
+                )
+        }
+        fn cousins_inside_same_popup_collide(_: &(), _: &mut Cx<()>) -> El {
+            el().w(200.0).h(60.0).child(
+                el().key("menu__layer").role("presentation").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .child(
+                        el().key("menu").w(180.0).h(30.0)
+                            .child(row().absolute(0.0, 0.0).child(text("Item label").key("a")))
+                            .child(row().absolute(16.0, 0.0).child(text("Shortcut").key("b"))),
+                    ),
+            )
+        }
+
+        assert_eq!(count_rule(&run_view(cousin_collision, VIEW), "text-overlap"), 1, "cousin labels in same layer must report text-overlap");
+        assert_eq!(count_rule(&run_view(half_cover_collision, VIEW), "text-overlap"), 1, "partial cover slicing an earlier label must report text-overlap");
+        assert_eq!(count_rule(&run_view(full_opaque_cover, VIEW), "text-overlap"), 0, "opaque surface covering all of earlier label must not report text-overlap");
+        assert_eq!(count_rule(&run_view(raised_and_popup_layers, VIEW), "text-overlap"), 0, "raised and __layer popups over base text must not report text-overlap");
+        assert_eq!(count_rule(&run_view(cousins_inside_same_popup_collide, VIEW), "text-overlap"), 1, "colliding cousin labels inside the same popup must report text-overlap");
+    }
+
+    #[test]
+    fn unkeyed_icons_are_checked_by_lint_and_fill_area_crops_stay_clean_without_a11y_drift() {
+        use crate::ruwel::{IconLayer, IconLayout, IconScale, IconShape, IconUnit, Icons};
+        use std::sync::Arc;
+
+        // 1. Unkeyed icon escaping a narrow box or chopped by a fixed clip is caught; AccessKit omits it.
+        let mut rt = crate::ruwel::fonts::runtime(
+            Icons::new(Arc::new(|| {})).blocking(),
+            |ic: &Icons, _: &mut Cx<Icons>| {
+                col().gap(8.0)
+                    .child(col().key("narrow").w(8.0).h(16.0).child(ic.icon("expui/general/settings.svg", false, 16.0, 2.0)))
+                    .child(col().key("chop").w(8.0).h(16.0).clip_rounded(2.0).child(ic.icon("expui/general/settings.svg", false, 16.0, 2.0)))
+            },
+            VIEW,
+            Env::new(false, 2.0),
+        );
+        rt.frame(0.0);
+        let vs = lint(&rt.elements(), VIEW);
+        assert_eq!(count_rule(&vs, "escape"), 1, "unkeyed icon escaping 8pt parent must trigger escape: {vs:?}");
+        assert_eq!(count_rule(&vs, "clip"), 1, "unkeyed icon chopped by 8pt clip_rounded must trigger clip: {vs:?}");
+        let a11y = rt.accessibility_json();
+        assert!(!a11y.to_string().contains("\"image\""), "unkeyed unlabelled icons must not appear in AccessKit JSON: {a11y}");
+
+        // 2. FillArea cover crop inside a composite icon passes cleanly, while a 100%-cut scaled_row layer fails clip.
+        let mut rt2 = crate::ruwel::fonts::runtime(
+            Icons::new(Arc::new(|| {})).blocking(),
+            |ic: &Icons, _: &mut Cx<Icons>| {
+                let fill = IconLayout::new().scale(IconScale::FillArea { width: IconUnit::Dp(24.0), height: IconUnit::Dp(20.0), relative: true });
+                let half = IconLayout::new().scale(IconScale::Factor(0.5));
+                let plain = IconLayout::new();
+                row().gap(12.0)
+                    .child(ic.icon_laid_out("expui/general/settings.svg", false, &fill, None, 2.0).key("fill").role("image").label("fill"))
+                    .child(ic.icon_layered(&[IconLayer::shape([0xDB, 0x3B, 0x4B, 0xFF], IconShape::circle(IconUnit::Dp(4.0)), plain)], false, None, 2.0))
+                    .child(ic.icon_layered(&[IconLayer::row(half, vec![
+                        IconLayer::image("expui/general/settings.svg", plain),
+                        IconLayer::image("expui/nodes/class.svg", plain),
+                    ])], false, None, 2.0).key("scaled").role("image").label("scaled"))
+            },
+            VIEW,
+            Env::new(false, 2.0),
+        );
+        rt2.frame(0.0);
+        let vs2 = lint(&rt2.elements(), VIEW);
+        assert_eq!(vs2.len(), 1, "expected only scaled_row's 100%-clipped second child to fail, got {vs2:?}");
+        assert_eq!(vs2[0].rule, "clip");
+        assert!(vs2[0].key.starts_with("scaled/"), "expected scaled_row child, got {vs2:?}");
+    }
+
+    #[test]
+    fn offscreen_catches_separators_progress_bars_focusable_groups_and_popup_panels() {
+        fn view(_: &(), _: &mut Cx<()>) -> El {
+            el().w(320.0).h(200.0)
+                .child(el().key("sep").role("separator").w(40.0).h(2.0).fill(Color::WHITE).absolute(300.0, 10.0))
+                .child(el().key("prog").role("progressbar").w(60.0).h(4.0).fill(Color::WHITE).absolute(290.0, 24.0))
+                .child(el().key("mitem").role("group").focusable(true).w(80.0).h(24.0).absolute(280.0, 40.0))
+                .child(
+                    el().key("pop__layer").role("presentation").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                        .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden())
+                        .child(el().key("pop").w(100.0).h(40.0).fill(Color::WHITE).absolute(260.0, 80.0)),
+                )
+        }
+        let vs = run_view(view, VIEW);
+        for key in ["sep", "prog", "mitem", "pop"] {
+            assert!(
+                vs.iter().any(|v| v.rule == "offscreen" && v.element_key.as_deref() == Some(key)),
+                "expected offscreen on {key}, got {vs:?}"
+            );
+        }
+        assert_eq!(count_rule(&vs, "offscreen"), 4, "unkeyed popup catcher must not trigger offscreen: {vs:?}");
+    }
+
+    #[test]
+    fn escape_walks_past_unstyled_wrappers_and_stops_at_raised_or_hscroll_ancestors() {
+        fn wrapped_escape(_: &(), _: &mut Cx<()>) -> El {
+            col().child(
+                col().key("card").w(100.0).h(40.0)
+                    .child(row().w(180.0).child(el().key("bar").w(180.0).h(16.0).fill(Color::WHITE))),
+            )
+        }
+        fn raised_and_hscroll_clean(_: &(), _: &mut Cx<()>) -> El {
+            col().gap(8.0)
+                .child(
+                    col().key("narrow_list").w(80.0).h(30.0)
+                        .child(el().key("popup").w(140.0).h(24.0).raise().child(el().key("field").w(140.0).h(24.0).fill(Color::WHITE))),
+                )
+                .child(
+                    row().w(100.0).h(24.0).scroll_x()
+                        .child(row().gap(8.0).child(el().w(80.0).h(20.0).fill(Color::WHITE)).child(el().w(80.0).h(20.0).fill(Color::WHITE))),
+                )
+        }
+
+        let bad = run_view(wrapped_escape, VIEW);
+        let esc = bad.iter().find(|v| v.rule == "escape" && v.element_key.as_deref() == Some("bar"))
+            .unwrap_or_else(|| panic!("expected escape past fixed-width grandparent card, got {bad:?}"));
+        assert!((esc.overflow_pt - 80.0).abs() <= 0.5, "expected 80pt overhang past 100pt card, got {esc:?}");
+        assert!(esc.detail.contains("\"card\""), "expected card named as escaped ancestor, got {esc:?}");
+
+        assert_eq!(run_view(raised_and_hscroll_clean, VIEW), Vec::new(), "raised overlays and horizontal scroll strips must not trigger escape");
     }
 }

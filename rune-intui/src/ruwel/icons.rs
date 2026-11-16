@@ -383,6 +383,7 @@ impl Icons {
         let pt = |px: i32| px as f32 / scale;
         let overflows = c.drawn.iter().any(|d| d.rect[0] + d.rect[2] > c.width || d.rect[1] + d.rect[3] > c.height);
         let root = el().size(pt(c.width), pt(c.height));
+        let root = if c.drawn.is_empty() { root } else { root.role("icon") };
         let root = if overflows { root.clip_rounded(0.0) } else { root };
         root.children(c.drawn.iter().filter_map(|d| {
             let Ink::Image(path) = &d.ink else { return None };
@@ -410,7 +411,7 @@ impl Icons {
         };
         #[cfg(not(target_arch = "wasm32"))]
         if let (true, Some(i)) = (self.blocking, &image) { let _ = i.wait(); }
-        match image { Some(i) => el().size(w, h).pixels(i.pixels()), None => el().size(w, h) }
+        match image { Some(i) => el().size(w, h).role("icon").pixels(i.pixels()), None => el().size(w, h) }
     }
 
     /// The pixels of [`Icons::composited`], as straight-alpha sRGB RGBA8.
@@ -480,7 +481,7 @@ impl Icons {
         }).clone();
         #[cfg(not(target_arch = "wasm32"))]
         if let (true, Some(i)) = (self.blocking, &image) { let _ = i.wait(); }
-        match image { Some(i) => el().size(size, size).pixels(i.pixels()), None => el().size(size, size) }
+        match image { Some(i) => el().size(size, size).role("icon").pixels(i.pixels()), None => el().size(size, size) }
     }
 
     /// [`Icons::icon_themed`] as Jewel draws a disabled control's content: rasterized on the CPU,
@@ -497,7 +498,7 @@ impl Icons {
         }).clone();
         #[cfg(not(target_arch = "wasm32"))]
         if let (true, Some(i)) = (self.blocking, &image) { let _ = i.wait(); }
-        match image { Some(i) => el().size(size, size).pixels(i.pixels()), None => el().size(size, size) }
+        match image { Some(i) => el().size(size, size).role("icon").pixels(i.pixels()), None => el().size(size, size) }
     }
 
     /// [`Icons::icon_themed`] with Jewel's `Stroke(color)` hint: the icon's `_stroke` variant, or
@@ -577,7 +578,7 @@ impl Icons {
             .clone();
         #[cfg(not(target_arch = "wasm32"))]
         if let (true, Some(i)) = (self.blocking, &image) { let _ = i.wait(); }
-        match image { Some(i) => el().size(size, size).pixels(i.pixels()), None => el().size(size, size) }
+        match image { Some(i) => el().size(size, size).role("icon").pixels(i.pixels()), None => el().size(size, size) }
     }
 }
 

@@ -16,6 +16,21 @@
       },
       "reason": "Jewel's filled slider line ends half a thumb before the thumb centre, so at value 0 its round cap overhangs the left edge by 2 pt.",
       "owner": "#290"
+    },
+    {
+      "id": "icons-scaled-row-clipped-child",
+      "scope": "fixture",
+      "rule": "clip",
+      "target": {
+        "fixture": "icons",
+        "scene": "*",
+        "key": "light_layers_scaled_row/*"
+      },
+      "allow": {
+        "max_overflow_pt": 8.0
+      },
+      "reason": "Jewel's RowIconLayerRenderer steps its cursor at the row's own scaling instead of the accumulated scaling, placing the second 8 pt child at x = 16 outside the 16x8 icon clip.",
+      "owner": "#309"
     }
   ]
 }
