@@ -1,0 +1,9 @@
+{
+  "name": "open",
+  "doc": "A right-click in the area opens the context menu at the pointer (#299); Escape closes it.",
+  "steps": [
+    {"op": "move", "at": [80, 60]},
+    {"op": "click", "at": [80, 60], "button": "secondary", "snap": "ctx_open"},
+    {"op": "key", "name": "Escape", "snap": "ctx_closed"}
+  ]
+}

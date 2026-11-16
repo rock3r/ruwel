@@ -22,7 +22,7 @@ const RUN: SplitButton<App> = SplitButton {
 
 fn props() -> MenuProps<App> {
     MenuProps {
-        key: "run_menu", anchor: "run", alignment: HorizontalAlignment::START, container_key: None,
+        key: "run_menu", anchor: "run", alignment: HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
         state: |s| &s.run_menu, state_mut: |s| &mut s.run_menu,
         on_dismiss: Rc::new(|s: &mut App, _mode, tx| { s.run_open = false; popup::closed(s, tx) }),
     }

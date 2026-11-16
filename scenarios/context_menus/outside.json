@@ -1,0 +1,11 @@
+{
+  "name": "outside",
+  "doc": "A primary click outside the open context menu closes it (#299), and a second right-click elsewhere opens it there.",
+  "steps": [
+    {"op": "click", "at": [80, 60], "button": "secondary"},
+    {"op": "click", "at": [300, 160]},
+    {"op": "click", "at": [80, 60], "button": "secondary"},
+    {"op": "click", "at": [200, 120], "button": "secondary", "snap": "ctx_reopened"},
+    {"op": "key", "name": "Escape"}
+  ]
+}

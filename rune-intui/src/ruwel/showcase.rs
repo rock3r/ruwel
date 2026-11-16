@@ -16,7 +16,7 @@ use rune::{Align, Side, App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, 
 
 pub mod icons;
 
-const SECTIONS: [&str; 25] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips"];
+const SECTIONS: [&str; 26] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -77,6 +77,11 @@ struct App {
     edit_open: bool,
     edit_menu: super::menu::MenuState,
     edit_picked: Option<&'static str>,
+    /// The Context menus page: where its menu was opened in the area, if it is open, its state,
+    /// and the item last picked in it.
+    ctx_at: Option<(f32, f32)>,
+    ctx_menu: super::menu::MenuState,
+    ctx_picked: Option<&'static str>,
     /// The Split buttons page: whether Run's menu is open, its state, and what was run last.
     run_open: bool,
     /// The Links page's dropdown link: whether its menu is open, its state, and the order chosen.
@@ -105,6 +110,7 @@ impl Default for App {
         App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, clock_ms: 0.0,
               name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
               files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit_open: false, edit_menu: Default::default(), edit_picked: None,
+              ctx_at: None, ctx_menu: Default::default(), ctx_picked: None,
               run_open: false, run_menu: Default::default(), ran: None,
               sort_open: false, sort_menu: Default::default(), sort_by: "name", combo_open: false, combo_choice: 0, fruit: ListComboState::default(),
               search_files: showcase_search_files(), file_search: Default::default(),
@@ -243,6 +249,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
         MENUS => menus_page(s, t, body),
         SPLIT_BUTTONS => split_buttons_page(s, cx, t, body),
         TOOLTIPS => tooltips_page(s, t, icons, scale, body),
+        CONTEXT_MENUS => context_menus_page(s, cx, t, body),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
             .child(group_header(t, "Disabled group header", false, None, None).w(320.0))
@@ -294,7 +301,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -421,6 +428,12 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
         let none;
         let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
         return root.child(super::menu::popup_menu(cx, s, t, icons, sort_props(), sort_entries()));
+    }
+    // And the Context menus page's menu, at the press point.
+    if s.section == CONTEXT_MENUS && let Some(at) = s.ctx_at {
+        let none;
+        let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
+        return root.child(super::context_menu::context_menu(cx, s, t, icons, ctx_props(), at, ctx_entries()));
     }
     // And the Tooltips page's open tooltip.
     if s.section == TOOLTIPS { return tooltip_popups(s, cx, t, root) }
@@ -672,7 +685,7 @@ const MENUS: usize = 22;
 /// The Menus page's menu: anchored at the start of its Edit button; a dismissal closes it.
 fn edit_props() -> super::menu::MenuProps<App> {
     super::menu::MenuProps {
-        key: "sc_edit_menu", anchor: "sc_edit_open", alignment: super::menu_position::HorizontalAlignment::START, container_key: None,
+        key: "sc_edit_menu", anchor: "sc_edit_open", alignment: super::menu_position::HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
         state: |s| &s.edit_menu, state_mut: |s| &mut s.edit_menu,
         on_dismiss: std::rc::Rc::new(|s: &mut App, _, tx| { s.edit_open = false; popup::closed(s, tx) }),
     }
@@ -716,10 +729,51 @@ fn menus_page(s: &App, t: &Theme, body: El) -> El {
         .child(row().child(super::menu::menu_opener(open, "sc_edit_open", |s: &App| s.edit_open, &edit_props(), edit_entries())))
 }
 
+/// The Context menus page's section.
+const CONTEXT_MENUS: usize = 25;
+
+/// The Context menus page's menu: in its area; a dismissal closes it.
+fn ctx_props() -> super::menu::MenuProps<App> {
+    super::menu::MenuProps {
+        key: "sc_ctx_menu", anchor: "sc_ctx_area", alignment: super::menu_position::HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
+        state: |s| &s.ctx_menu, state_mut: |s| &mut s.ctx_menu,
+        on_dismiss: std::rc::Rc::new(|s: &mut App, _, tx| { s.ctx_at = None; popup::closed(s, tx) }),
+    }
+}
+
+/// The Context menus page's entries: Cut, Copy and Paste with icons, a separator, a disabled Go
+/// to Line, and Select All.
+fn ctx_entries() -> Vec<super::menu::MenuEntry<App>> {
+    use super::icons::AllIconsKeys::Actions;
+    use super::menu::{MenuEntry, MenuItem};
+    let item = |key, label, pick: fn(&mut App)| MenuItem::new(key, label, pick);
+    vec![
+        MenuEntry::Item(item("sc_ctx_cut", "Cut", |s| s.ctx_picked = Some("Cut")).icon(Actions::MenuCut)),
+        MenuEntry::Item(item("sc_ctx_copy", "Copy", |s| s.ctx_picked = Some("Copy")).icon(Actions::Copy)),
+        MenuEntry::Item(item("sc_ctx_paste", "Paste", |s| s.ctx_picked = Some("Paste")).icon(Actions::MenuPaste)),
+        MenuEntry::Separator,
+        MenuEntry::Item(item("sc_ctx_line", "Go to Line…", |s| s.ctx_picked = Some("Go to Line")).enabled(false)),
+        MenuEntry::Item(item("sc_ctx_all", "Select All", |s| s.ctx_picked = Some("Select All"))),
+    ]
+}
+
+/// Jewel's context menu (`ruwel::context_menu`): a right-click in the area opens it at the
+/// pointer, where the arrows, the pointer, Enter and a click work as in any menu.
+fn context_menus_page(s: &App, cx: &Cx<App>, t: &Theme, body: El) -> El {
+    let picked = s.ctx_picked.unwrap_or("nothing yet");
+    let area = col().w(320.0).h(160.0).radius(4.0).border(1.0, t.global_colors.borders.normal).padding(12.0).items_start()
+        .child(text("Right-click anywhere in this box").font(t.body()).color(t.content_color));
+    let open = |s: &mut App, at: (f32, f32)| { s.ctx_at = Some(at); s.ctx_menu = Default::default(); popup::opened(s, "sc_ctx_menu") };
+    body
+        .child(caption(t, "Near the window's edge it opens on the pointer's other side".into()))
+        .child(caption(t, format!("Picked: {picked}")))
+        .child(super::context_menu::context_menu_area(cx, s, area, "sc_ctx_area", open))
+}
+
 /// The Links page's dropdown link's menu: below the link; a dismissal closes it.
 fn sort_props() -> super::menu::MenuProps<App> {
     super::menu::MenuProps {
-        key: "lnk_sort_menu", anchor: "lnk_sort", alignment: super::menu_position::HorizontalAlignment::START, container_key: None,
+        key: "lnk_sort_menu", anchor: "lnk_sort", alignment: super::menu_position::HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
         state: |s| &s.sort_menu, state_mut: |s| &mut s.sort_menu,
         on_dismiss: std::rc::Rc::new(|s: &mut App, _, tx| { s.sort_open = false; popup::closed(s, tx) }),
     }
@@ -753,7 +807,7 @@ const SAVE: super::split_button::SplitButton<App> = super::split_button::SplitBu
 /// Run's menu: below the button, at least as wide as it; a dismissal closes it.
 fn run_props() -> super::menu::MenuProps<App> {
     super::menu::MenuProps {
-        key: "sc_run_menu", anchor: "sc_run", alignment: super::menu_position::HorizontalAlignment::START, container_key: None,
+        key: "sc_run_menu", anchor: "sc_run", alignment: super::menu_position::HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
         state: |s| &s.run_menu, state_mut: |s| &mut s.run_menu,
         on_dismiss: std::rc::Rc::new(|s: &mut App, _, tx| { s.run_open = false; popup::closed(s, tx) }),
     }
@@ -910,6 +964,8 @@ const SCENES: &[Scene] = &[
     ("list-combo-boxes-dark", |s| { s.section = COMBO_BOXES; s.mode = Mode::Dark; s.fruit = ListComboState { open: true, selected: 3, ..ListComboState::default() } }),
     ("menus", |s| { s.section = MENUS; s.edit_open = true; s.edit_menu.path = vec!["sc_edit_find"]; popup::opened(s, "sc_edit_menu") }),
     ("menus-dark", |s| { s.section = MENUS; s.mode = Mode::Dark; s.edit_open = true; s.edit_menu.path = vec!["sc_edit_find"]; popup::opened(s, "sc_edit_menu") }),
+    ("context-menus", |s| { s.section = CONTEXT_MENUS; s.ctx_at = Some((96.0, 40.0)); popup::opened(s, "sc_ctx_menu") }),
+    ("context-menus-dark", |s| { s.section = CONTEXT_MENUS; s.mode = Mode::Dark; s.ctx_at = Some((96.0, 40.0)); popup::opened(s, "sc_ctx_menu") }),
     ("split-buttons", |s| { s.section = SPLIT_BUTTONS; s.run_open = true; popup::opened(s, "sc_run_menu") }),
     ("split-buttons-dark", |s| { s.section = SPLIT_BUTTONS; s.mode = Mode::Dark; s.run_open = true; popup::opened(s, "sc_run_menu") }),
     // An open tooltip on the selected Show as list button, and one on the label.
@@ -1132,6 +1188,28 @@ mod tests {
         key(&mut rt, Key::Enter);
         assert_eq!((rt.state.edit_picked, rt.state.edit_open, rt.state.edit_menu.path.len()), (Some("Find"), false, 0));
         assert_eq!(rt.state.ix.focused, Some("sc_edit_open"));
+    }
+
+    /// The Context menus page: a right-click in the box opens the menu at the pointer, with nothing
+    /// focused; Down twice reaches Copy, and a click on Select All picks it and closes the menu.
+    #[test]
+    fn the_context_menus_page_opens_its_menu_at_the_pointer() {
+        use rune::{Key, KeyEvent, Mods, PointerButton};
+        let mut rt = crate::ruwel::fonts::runtime(App { section: CONTEXT_MENUS, ..App::default() }, view, (720.0, 420.0), Env::new(false, 2.0));
+        let settle = |rt: &mut Runtime<App>| for _ in 0..5 { rt.frame(1.0 / 60.0); };
+        settle(&mut rt);
+        let area = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("sc_ctx_area")).unwrap().rect;
+        let (x, y) = (area[0] + 60.0, area[1] + 50.0);
+        rt.pointer_move(x, y); rt.button_down(x, y, PointerButton::Secondary); rt.button_up(x, y, PointerButton::Secondary); settle(&mut rt);
+        assert_eq!(rt.state.ctx_at, Some((60.0, 50.0)));
+        let menu = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("sc_ctx_menu")).unwrap().rect;
+        assert_eq!((menu[0], menu[1]), (x, y + 2.0), "at the pointer, 2 pt down");
+        assert_eq!(rt.state.ix.focused, None);
+        for _ in 0..2 { rt.key(KeyEvent { key: Key::Down, mods: Mods::default() }); rt.key_up(KeyEvent { key: Key::Down, mods: Mods::default() }); settle(&mut rt); }
+        assert_eq!(rt.state.ix.focused, Some("sc_ctx_copy"));
+        let (ax, ay) = rt.find("sc_ctx_all").unwrap();
+        rt.pointer_move(ax, ay); rt.pointer_down(ax, ay); rt.pointer_up(ax, ay); settle(&mut rt);
+        assert_eq!((rt.state.ctx_picked, rt.state.ctx_at), (Some("Select All"), None));
     }
 
     /// The Links page's dropdown link: a click opens its menu, and a click on Date picks it, closes

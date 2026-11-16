@@ -177,8 +177,8 @@ and the press holds no capture any more for a move to extend. All 76 input tests
 ### El::on_any_press (#234)
 
 `El::on_any_press(f)` tells an element of each press in the window, of any button, without taking
-it: `f` gets the button and the press's window point, and the press still goes where Rune routes
-it. Rune has no other way to see a press an element isn't the target of. A primary press goes to
+it: `f` gets a `PressSeen` with the button, the press's window point and `on_self`, and the press
+still goes where Rune routes it. Rune has no other way to see a press an element isn't the target of. A primary press goes to
 one target, and a secondary press goes to the element that opens a menu for it
 (`on_secondary_press`, on the release), never to a drag. So Ruwel's popups heard the primary and
 middle buttons outside them, through the layer under the popup, but not the secondary one, where
@@ -196,18 +196,29 @@ Its contract, as the prototype on branch `agent/proto-234` measured and checked 
 - **Who observes.** An element in an inert subtree, behind an open modal, or on its way out isn't
   told. A modal's own subtree is.
 
-Inside or outside is left to the observer. Ruwel's popup layer (`popup_layer` in
+- **On self.** `on_self` says whether the press lands on the observing element by Rune's hit
+  test: inside the part of it its ancestors' clips leave visible (a scrolling viewport's among
+  them), and not on a hit target drawn over it that isn't one of its descendants. Every observer
+  needs it, as it hears presses anywhere (the prototype had none; Codex found the context menu
+  opening on a press over the part of its area a list scrolled away, #299). Rune records each
+  observer's clipped rect and place in the draw order as it registers the hit targets
+  (`register_node_hits` in `runtime/input/hit.rs`), and compares them with the topmost hit target
+  at the press.
+
+Beyond `on_self`, inside or outside is left to the observer. Ruwel's popup layer (`popup_layer` in
 `rune-intui/src/ruwel/popup.rs`) observes on the layer under a focusable popup: a secondary press
 outside the popup's panel, and outside every popup open over it (a menu's submenus, which the menu
 passes as `PopupHandlers::covered_by`), dismisses it as the press goes down. The primary and middle
 buttons still reach the layer's drag.
 
-The patch's seven tests are in `runtime/input/press_observer.rs`:
+The patch's eight tests are in `runtime/input/press_observer.rs`:
 `observers_hear_a_press_topmost_first_and_before_its_target`, `every_button_is_reported`,
 `a_primary_press_while_the_secondary_is_held_isnt_reported`,
 `the_observers_are_found_again_after_a_commit`, `a_press_while_another_is_held_isnt_reported`,
-`a_button_pressed_under_a_capture_still_counts_as_down`, and
-`behind_a_modal_only_the_modal_s_observers_hear_a_press`. All 1821 tests of Rune's library pass.
+`a_button_pressed_under_a_capture_still_counts_as_down`, `on_self_is_the_hit_test_s` (a press on
+the part a viewport scrolled away, on the visible part, on a child, on a sibling drawn over, and on
+the uncovered part), and `behind_a_modal_only_the_modal_s_observers_hear_a_press`. All 1822 tests
+of Rune's library pass.
 A press while another button's press holds the pointer goes nowhere, but every entry point
 (`pointer_down`, `button_down`, `secondary_down`) still notes its button down before any early
 return, so a later press with it held starts no new gesture and calls no observer (the prototype
@@ -262,7 +273,7 @@ Ruwel's focusable popups (`popup_layer` in `rune-intui/src/ruwel/popup.rs`) are 
 send every key to `forward_keys`. A popup that isn't focusable, as a combo box's list or a tooltip,
 isn't one, and leaves the keys where they go.
 
-The patch's sixteen tests are in `runtime/input/key_layer_tests.rs`. All 1821 tests of Rune's
+The patch's sixteen tests are in `runtime/input/key_layer_tests.rs`. All 1822 tests of Rune's
 library pass. In Ruwel, `keys_go_to_the_popup_while_a_control_behind_it_has_focus`,
 `keys_go_to_the_popup_while_a_text_field_behind_it_has_focus` and
 `escape_in_a_text_field_inside_the_popup_closes_it` in `rune-intui/src/ruwel/popup.rs` fail

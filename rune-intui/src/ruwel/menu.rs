@@ -198,6 +198,10 @@ pub struct MenuProps<S> {
     pub key: &'static str,
     pub anchor: &'static str,
     pub alignment: HorizontalAlignment,
+    /// Whether the anchor takes the focus again as the menu closes, as an opener does. A context
+    /// menu's anchor is its area, which never had it: there `popup::closed` gives the focus back to
+    /// the control that had it as the menu opened, or leaves it nowhere, as Jewel's (#299).
+    pub focus_anchor_on_close: bool,
     pub container_key: Option<&'static str>,
     pub state: fn(&S) -> &MenuState,
     pub state_mut: fn(&mut S) -> &mut MenuState,
@@ -205,7 +209,7 @@ pub struct MenuProps<S> {
 }
 impl<S> Clone for MenuProps<S> {
     fn clone(&self) -> Self {
-        MenuProps { key: self.key, anchor: self.anchor, alignment: self.alignment, container_key: self.container_key, state: self.state,
+        MenuProps { key: self.key, anchor: self.anchor, alignment: self.alignment, focus_anchor_on_close: self.focus_anchor_on_close, container_key: self.container_key, state: self.state,
                     state_mut: self.state_mut, on_dismiss: self.on_dismiss.clone() }
     }
 }
@@ -213,18 +217,18 @@ impl<S> Clone for MenuProps<S> {
 /// `closeAll(mode, force = true)`: the menu and every submenu close, and `on_dismiss` hears it once.
 fn close_all<S: HasIx>(p: &MenuProps<S>) -> Dismiss<S> {
     let (state_mut, dismiss) = (p.state_mut, p.on_dismiss.clone());
-    let anchor = p.anchor;
+    let (anchor, focus_anchor) = (p.anchor, p.focus_anchor_on_close);
     Rc::new(move |s: &mut S, mode: InputMode, tx: &mut Tx| {
         let ring = state_mut(s).opener_ring;
         *state_mut(s) = MenuState::default();
         dismiss(s, mode, tx);
-        give_focus_back(anchor, ring, tx);
+        if focus_anchor { give_focus_back(anchor, ring, tx) }
     })
 }
 
 /// Gives the focus back to the opener `anchor` after the menu closed, with the ring it had when the
 /// menu opened. It comes after the app's `on_dismiss`, whose `popup::closed` focuses the opener
-/// with no ring, so it wins.
+/// with no ring, so it wins. Only for a menu with `focus_anchor_on_close`.
 fn give_focus_back(anchor: &'static str, ring: bool, tx: &mut Tx) {
     tx.focus(anchor, ring);
 }
@@ -236,13 +240,13 @@ fn give_focus_back(anchor: &'static str, ring: bool, tx: &mut Tx) {
 /// hovered, which a press outside every level never is: a press inside a level closes the submenus
 /// over it only (`menu_level`'s `press`).
 fn close_on_press_outside<S: HasIx>(p: &MenuProps<S>) -> Action<S> {
-    let (state, state_mut, dismiss, anchor) = (p.state, p.state_mut, p.on_dismiss.clone(), p.anchor);
+    let (state, state_mut, dismiss, anchor, focus_anchor) = (p.state, p.state_mut, p.on_dismiss.clone(), p.anchor, p.focus_anchor_on_close);
     Rc::new(move |s: &mut S, tx: &mut Tx| {
         let levels = state(s).path.len() + 1;
         let ring = state(s).opener_ring;
         *state_mut(s) = MenuState::default();
         for _ in 0..levels { dismiss(s, InputMode::Touch, tx) }
-        give_focus_back(anchor, ring, tx);
+        if focus_anchor { give_focus_back(anchor, ring, tx) }
     })
 }
 
@@ -376,11 +380,21 @@ pub fn popup_menu<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: Menu
 /// as the button (`Modifier.widthIn(min = buttonWidth)`). The submenus keep their own width.
 pub fn popup_menu_at_least<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: MenuProps<S>, entries: Vec<MenuEntry<S>>,
                                      min_width: f32) -> El {
+    let m = &t.popup_container.metrics;
+    let margin = Margin { start: m.menu_margin.start, top: m.menu_margin.top, end: m.menu_margin.end, bottom: m.menu_margin.bottom };
+    let root: Rc<dyn PopupPositionProvider> = Rc::new(AnchorVerticalMenuPositionProvider { offset: (m.offset.x, m.offset.y), margin, alignment: p.alignment, scale: cx.env().scale });
+    popup_menu_placed(cx, s, t, icons, p, entries, min_width, root)
+}
+
+/// [`popup_menu_at_least`] whose menu `root` places on its anchor, as a context menu goes at the
+/// press point (`ruwel::context_menu`). The submenus go beside their items as always.
+#[allow(clippy::too_many_arguments)]
+pub fn popup_menu_placed<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: MenuProps<S>, entries: Vec<MenuEntry<S>>,
+                                   min_width: f32, root: Rc<dyn PopupPositionProvider>) -> El {
     let tree = Rc::new(entries);
     let m = &t.popup_container.metrics;
     let margin = Margin { start: m.menu_margin.start, top: m.menu_margin.top, end: m.menu_margin.end, bottom: m.menu_margin.bottom };
     let scale = cx.env().scale;
-    let root: Rc<dyn PopupPositionProvider> = Rc::new(AnchorVerticalMenuPositionProvider { offset: (m.offset.x, m.offset.y), margin, alignment: p.alignment, scale });
     let mut layers = vec![menu_level(cx, s, t, icons, &p, &tree, 0, p.key, p.container_key, PopupProperties::FOCUSABLE,
         PopupPlacement::Provider { anchor: p.anchor, provider: root }, min_width)];
     let path = (p.state)(s).path.clone();
@@ -488,12 +502,18 @@ fn clear_focus_on_leave<S: HasIx>(keys: Rc<Vec<&'static str>>, depth: usize, sta
         if path.len() > depth { return }
         let ix = s.ix();
         let back = if depth == 0 { ix.focused_behind } else { path.get(depth - 1).copied() };
-        if ix.focused.is_some_and(|f| keys.contains(&f)) && let Some(back) = back {
-            tx.instant();
+        if !ix.focused.is_some_and(|f| keys.contains(&f)) { return }
+        tx.instant();
+        match back {
             // The opener has it back with the ring it had when the menu opened, as Compose never
             // took its focus; a submenu's item shows none.
-            let ring = depth == 0 && state(s).opener_ring;
-            tx.focus(back, ring);
+            Some(back) => tx.focus(back, depth == 0 && state(s).opener_ring),
+            // A menu opened with nothing focused, as a context menu on content that takes no
+            // focus: the item loses it, and Down starts from the first item again (#299,
+            // `leave_menu`). Only while the menu is open: a level that goes as the menu closes
+            // reports its leave too, after `popup::closed` gave the focus back.
+            None if depth == 0 && s.ix().popup.is_some() => tx.blur(),
+            None => {}
         }
     }
 }
@@ -671,7 +691,7 @@ mod tests {
     }
 
     fn props() -> MenuProps<St> {
-        MenuProps { key: "menu", anchor: "open", alignment: HorizontalAlignment::START, container_key: None, state: |s| &s.menu,
+        MenuProps { key: "menu", anchor: "open", alignment: HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None, state: |s| &s.menu,
                     state_mut: |s| &mut s.menu, on_dismiss: Rc::new(|s: &mut St, _, tx| { s.open = false; popup::closed(s, tx) }) }
     }
 

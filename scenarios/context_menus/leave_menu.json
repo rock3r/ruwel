@@ -1,0 +1,11 @@
+{
+  "name": "leave_menu",
+  "doc": "The pointer hovers Copy in the open context menu, which focuses it, then leaves the menu (#299): whether Copy keeps the focus, and where Down goes.",
+  "steps": [
+    {"op": "click", "at": [80, 60], "button": "secondary"},
+    {"op": "move", "key": "ctx_copy"},
+    {"op": "move", "at": [300, 40], "snap": "ctx_left_menu"},
+    {"op": "key", "name": "Down", "snap": "ctx_left_menu_down"},
+    {"op": "key", "name": "Escape"}
+  ]
+}

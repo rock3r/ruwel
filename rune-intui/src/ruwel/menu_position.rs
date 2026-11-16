@@ -160,9 +160,75 @@ impl PopupPositionProvider for AnchorVerticalMenuPositionProvider {
     }
 }
 
+/// Compose's `PopupPositionProviderAtPosition` (ui-desktop 1.12.1, `DesktopPopup.desktop.kt`), as
+/// `rememberPopupPositionProviderAtPosition` builds it: where a context menu goes. Its top-left corner
+/// is at `position` in the anchor, moved by `offset`, with `Alignment.BottomEnd`; it goes to the
+/// point's other side on an axis where it would pass the window's edge less `window_margin`, and is
+/// kept at least `window_margin` from the window's left and top edges.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PopupPositionProviderAtPosition {
+    /// The point in the anchor, in points from its top-left corner (`positionPx`).
+    pub position: (f32, f32),
+    /// `offset`, in points: Jewel's context menu passes `MenuMetrics.offset`.
+    pub offset: (f32, f32),
+    /// `windowMargin`, in points: Compose's default is 4 dp.
+    pub window_margin: f32,
+    /// The display scale: device pixels per point (Compose's density).
+    pub scale: f32,
+}
+
+impl PopupPositionProviderAtPosition {
+    /// The same decision in device pixels, as Compose takes it: the popup's top-left corner.
+    pub fn position_px(&self, anchor: [i32; 4], window: (i32, i32), rtl: bool, content: (i32, i32)) -> (i32, i32) {
+        // `positionPx.round()`: the point rounds to whole pixels; the offset (`offsetPx`) is a float
+        // that stays one until the end, and the margin is `roundToPx`.
+        let (ax, ay) = (anchor[0] + round_px(self.position.0 * self.scale), anchor[1] + round_px(self.position.1 * self.scale));
+        let (off_x, off_y) = (self.offset.0 * self.scale, self.offset.1 * self.scale);
+        let margin = round_px(self.window_margin * self.scale);
+        let (cw, ch) = content;
+        // The area is the content's size on each side of the point; `BottomEnd` puts the popup in
+        // its bottom-end quarter: at the point, or left of it in a right-to-left layout.
+        let end = if rtl { 0 } else { cw };
+        let mut x = (ax - cw + end) as f32 + off_x;
+        let mut y = (ay - ch + ch) as f32 + off_y;
+        if x + cw as f32 > (window.0 - margin) as f32 { x -= cw as f32; }
+        // The anchor is the point, 0 px tall.
+        if y + ch as f32 > (window.1 - margin) as f32 { y -= ch as f32; }
+        x = x.max(margin as f32);
+        y = y.max(margin as f32);
+        // `roundToInt`, half up.
+        (round_px(x), round_px(y))
+    }
+}
+
+impl PopupPositionProvider for PopupPositionProviderAtPosition {
+    fn calculate_position(&self, anchor: [f32; 4], window: (f32, f32), rtl: bool, content: (f32, f32)) -> (f32, f32) {
+        let px = |v: f32| round_px(v * self.scale);
+        let anchor = [px(anchor[0]), px(anchor[1]), px(anchor[2]), px(anchor[3])];
+        let (x, y) = self.position_px(anchor, (px(window.0), px(window.1)), rtl, (px(content.0), px(content.1)));
+        (x as f32 / self.scale, y as f32 / self.scale)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn at(position: (f32, f32)) -> PopupPositionProviderAtPosition {
+        PopupPositionProviderAtPosition { position, offset: (0.0, 2.0), window_margin: 4.0, scale: 2.0 }
+    }
+
+    /// At the point plus the menu's 2 pt offset; to the point's left and above it where it would
+    /// pass the right or bottom edge less 4 pt; never closer than 4 pt to the left or top edge.
+    #[test]
+    fn a_popup_at_a_position_goes_to_the_point_or_its_other_side_near_an_edge() {
+        let (anchor, window, content) = ([16.0, 16.0, 328.0, 168.0], (360.0, 200.0), (120.0, 80.0));
+        assert_eq!(at((40.0, 30.0)).calculate_position(anchor, window, false, content), (56.0, 48.0));
+        assert_eq!(at((300.0, 30.0)).calculate_position(anchor, window, false, content), (196.0, 48.0), "flipped left of the point");
+        assert_eq!(at((40.0, 150.0)).calculate_position(anchor, window, false, content), (56.0, 88.0), "flipped above the point");
+        assert_eq!(at((-14.0, -14.0)).calculate_position(anchor, window, false, content), (4.0, 4.0), "kept 4 pt from the corner");
+        assert_eq!(at((150.0, 30.0)).calculate_position(anchor, window, true, content), (46.0, 48.0), "left of the point in RTL");
+    }
 
     /// Jewel's combo box defaults: offset 2 pt down, a 6 pt margin above and below, start aligned,
     /// at 2x.

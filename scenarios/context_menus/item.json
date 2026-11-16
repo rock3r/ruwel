@@ -1,0 +1,12 @@
+{
+  "name": "item",
+  "doc": "A click on an item of the context menu runs it and closes the menu (#299); a click on the disabled Paste does neither.",
+  "steps": [
+    {"op": "click", "at": [80, 60], "button": "secondary"},
+    {"op": "move", "key": "ctx_copy", "snap": "ctx_hover_copy"},
+    {"op": "click", "key": "ctx_copy"},
+    {"op": "click", "at": [80, 60], "button": "secondary"},
+    {"op": "click", "key": "ctx_paste"},
+    {"op": "key", "name": "Escape"}
+  ]
+}

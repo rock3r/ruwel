@@ -1,0 +1,10 @@
+{
+  "name": "held_right",
+  "doc": "A right press held in the area (#299): Jewel opens the context menu as the button goes down, not on the release, and the release changes nothing.",
+  "steps": [
+    {"op": "move", "at": [80, 60]},
+    {"op": "down", "at": [80, 60], "button": "secondary", "snap": "ctx_right_held"},
+    {"op": "up", "at": [80, 60], "button": "secondary"},
+    {"op": "key", "name": "Escape"}
+  ]
+}

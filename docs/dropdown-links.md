@@ -15,7 +15,7 @@ everything it covers:
 ```rust
 fn props() -> MenuProps<App> {
     MenuProps {
-        key: "sort_menu", anchor: "sort", alignment: HorizontalAlignment::START, container_key: None,
+        key: "sort_menu", anchor: "sort", alignment: HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
         state: |s| &s.sort_menu, state_mut: |s| &mut s.sort_menu,
         on_dismiss: Rc::new(|s: &mut App, _mode, tx| { s.sort_open = false; popup::closed(s, tx) }),
     }

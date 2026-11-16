@@ -97,7 +97,7 @@ fn entries(sp: &Split, h: &Handlers) -> Vec<MenuEntry<State>> {
 fn props(sp: &Split, h: &Handlers) -> MenuProps<State> {
     let close = h.close;
     let on_dismiss: Dismiss<State> = Rc::new(move |s: &mut State, _mode, tx| { close(s); closed(s, tx) });
-    MenuProps { key: sp.menu, anchor: sp.key, alignment: HorizontalAlignment::START, container_key: None,
+    MenuProps { key: sp.menu, anchor: sp.key, alignment: HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
                 state: h.state, state_mut: h.state_mut, on_dismiss }
 }
 

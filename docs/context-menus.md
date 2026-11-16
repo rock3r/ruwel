@@ -1,0 +1,83 @@
+# Context menus
+
+`ruwel::context_menu` is Jewel's context menu: `ContextMenuRepresentation` in `ContextMenu.kt`,
+which shows the items of Compose's `ContextMenuArea` as a Jewel menu where the pointer is. A
+secondary press in the area opens it, as the button goes down. The menu is a `ruwel::menu`
+([menus.md](menus.md)), with the same items, keys, hover and dismissal. Only where it opens
+differs.
+
+![The showcase's Context menus page in the light theme: a box that says to right-click in it, with a context menu open at the pointer, holding Cut, Copy and Paste with icons, a separator, a disabled Go to Line item and Select All](img/context-menus.png)
+
+![The same page in the dark theme](img/context-menus-dark.png)
+
+## Using it
+
+The area and the menu are two elements, because the menu has to sit at the window root, after
+everything it covers. The app keeps where the menu was opened, and a `MenuState` for it:
+
+```rust
+fn props() -> MenuProps<App> {
+    MenuProps {
+        key: "file_menu", anchor: "file_area", alignment: HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
+        state: |s| &s.file_menu, state_mut: |s| &mut s.file_menu,
+        on_dismiss: Rc::new(|s: &mut App, _mode, tx| { s.file_menu_at = None; popup::closed(s, tx) }),
+    }
+}
+
+let open = |s: &mut App, at: (f32, f32)| { s.file_menu_at = Some(at); s.file_menu = MenuState::default(); popup::opened(s, "file_menu") };
+let area = context_menu_area(cx, s, file_row(s), "file_area", open);
+// ... later, at the window root:
+if let Some(at) = s.file_menu_at { root = root.child(context_menu(cx, s, t, &icons, props(), at, entries())) }
+```
+
+`open` gets the press point in the area's own points. The menu's `anchor` is the area, and
+`focus_anchor_on_close` is false: the area never had the focus, so when the menu closes the focus
+goes back to the control that had it as the menu opened, or stays nowhere. Jewel closes a context
+menu that has no items at once, so an app with nothing to offer opens no menu.
+
+The area observes the press (`El::on_any_press`, from rune-ruwel-input.patch) instead of taking
+Rune's secondary gesture, which runs only as the button comes up. That opens the menu as the button
+goes down, as Compose's `contextMenuOpenDetector` does, and only for a pointer: like Compose's, no
+key opens it, where Rune's gesture would also answer the Menu key and Shift+F10. The area counts a
+press only when it lands on it by Rune's hit test (`PressSeen::on_self`): not on the part of it a
+scrolling list hides, nor on something drawn over it.
+
+## Where it opens
+
+The menu's top-left corner goes at the press point, 2 pt lower (`MenuMetrics.offset`, which Jewel's
+`ContextMenu` passes to Compose's `PopupPositionProviderAtPosition`). Where the menu would pass the
+window's right or bottom edge, less 4 pt, it goes to the point's other side on that axis: to its
+left, above it, or both in a corner. It never comes closer than 4 pt to the window's left or top
+edge. Like every Ruwel popup, it stays inside the window. Jewel draws its popups inside the window
+too, so the two match.
+
+## How it behaves
+
+- **Nothing is focused when it opens**, as in Jewel. Down then focuses the first item, and moves
+  past the separator and disabled items. Hovering an item focuses it.
+- **The keys reach the menu wherever the focus is**, on a control behind it or nowhere. The menu is
+  a key layer ([popups.md](popups.md)), so a text field behind it gets no key while it is open.
+- **A click on an item** runs it and closes the menu. A click on a disabled item does nothing.
+- **Escape, a press outside, and a right-click outside** close it. A right-click elsewhere in the
+  area while the menu is open only closes it, as in Jewel: the press is the menu's layer's, and the
+  area, which reads whether a popup was open as the view was built, doesn't open the menu again.
+- **After it closes**, the focus is where it was before, or nowhere (`focused_before`).
+- **Leaving the menu** takes the focus off the item the pointer focused when nothing had it before
+  the menu opened, so Down starts from the first item again (`leave_menu`).
+
+## Tests
+
+The `context_menus` fixture is the same area on both sides, filling the window less its padding,
+with a menu of Cut and Copy with icons, a separator, a disabled Paste, and Select All. Its scenarios,
+in `scenarios/context_menus/`, are `open`, `held_right`, `near_edges`, `item`, `outside`,
+`keyboard`, `leave_menu` and `focused_before`; `held_right` holds the secondary button down before it lets go, and the menu shows from
+the press on, as in Jewel.
+`the_context_menu_takes_the_steps_jewels_does` checks what each step shows, focuses and clicks
+against the headless oracle's Jewel, and `the_menu_goes_where_jewels_does` checks the menu's bounds
+at four points, near each edge and in the corner. The showcase's
+`the_context_menus_page_opens_its_menu_at_the_pointer` opens the page's menu with a right-click.
+`a_popup_at_a_position_goes_to_the_point_or_its_other_side_near_an_edge` in `menu_position.rs`
+checks the placement on its own, right to left included, and
+`a_press_where_the_area_is_scrolled_out_of_view_opens_nothing` checks an area in a list scrolled
+partly out of view: a right-click over the hidden part opens nothing, and one on the visible part
+opens the menu where the pointer is.

@@ -4,8 +4,9 @@
 popup drawn inside the window, as Jewel draws its popups by default. The menu and each open submenu
 are focusable popups on Ruwel's popup layer ([popups.md](popups.md)). The menu sits below the
 control that opens it, and each submenu sits beside its item. A split button opens one from its
-chevron ([split-buttons.md](split-buttons.md)), and a dropdown link from its text
-([dropdown-links.md](dropdown-links.md)).
+chevron ([split-buttons.md](split-buttons.md)), a dropdown link from its text
+([dropdown-links.md](dropdown-links.md)), and a right-click opens one at the pointer as a context
+menu ([context-menus.md](context-menus.md)).
 
 ![The showcase's Menus page in the light theme: an Edit button with its menu open below it, holding Cut, Copy and Paste with icons and keybindings, a separator, a Find item whose submenu is open beside it, and a disabled Go to Line item](img/menus.png)
 
@@ -19,7 +20,7 @@ everything it covers. The opener hands its keys to the menu while the menu is op
 ```rust
 fn props() -> MenuProps<App> {
     MenuProps {
-        key: "edit_menu", anchor: "edit", alignment: HorizontalAlignment::START, container_key: None,
+        key: "edit_menu", anchor: "edit", alignment: HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
         state: |s| &s.edit_menu, state_mut: |s| &mut s.edit_menu,
         on_dismiss: Rc::new(|s: &mut App, _mode, tx| { s.edit_open = false; popup::closed(s, tx) }),
     }
@@ -43,8 +44,10 @@ let opener = menu_opener(edit, "edit", |s| s.edit_open, &props(), entries());
 if s.edit_open { root = root.child(popup_menu(cx, s, t, &icons, props(), entries())) }
 ```
 
-The app keeps whether the menu is open, and a `MenuState` with the submenus that are open. The menu
-calls `on_dismiss` when it closes, with the input mode of the dismissal, as Jewel calls
+The app keeps whether the menu is open, and a `MenuState` with the submenus that are open. With
+`focus_anchor_on_close`, the anchor takes the focus again as the menu closes, as Jewel's openers do; a
+context menu turns it off ([context-menus.md](context-menus.md)). The menu calls `on_dismiss` when it
+closes, with the input mode of the dismissal, as Jewel calls
 `onDismissRequest(InputMode)`. An item's `on_click` runs before the menu closes.
 
 Each entry is one of `MenuScope`'s:

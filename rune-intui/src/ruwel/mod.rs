@@ -19,6 +19,7 @@ mod layout_lint_review;
 pub mod link;
 pub mod popup;
 pub mod menu;
+pub mod context_menu;
 pub mod menu_position;
 pub mod split_button;
 pub mod combo_box;

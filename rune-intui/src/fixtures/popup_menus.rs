@@ -73,7 +73,7 @@ fn props(h: usize) -> MenuProps<State> {
     };
     let state: fn(&State) -> &MenuState = if h == 0 { |s| &s.menus[0] } else { |s| &s.menus[1] };
     let state_mut: fn(&mut State) -> &mut MenuState = if h == 0 { |s| &mut s.menus[0] } else { |s| &mut s.menus[1] };
-    MenuProps { key: KEYS[h].menu, anchor: KEYS[h].open, alignment: HorizontalAlignment::START, container_key: Some(KEYS[h].menu_box),
+    MenuProps { key: KEYS[h].menu, anchor: KEYS[h].open, alignment: HorizontalAlignment::START, focus_anchor_on_close: true, container_key: Some(KEYS[h].menu_box),
                 state, state_mut, on_dismiss }
 }
 

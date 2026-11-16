@@ -1,0 +1,11 @@
+{
+  "name": "focused_before",
+  "doc": "A control has the focus before the context menu opens (#299): where the focus goes when Escape closes the menu, and when a click outside it does.",
+  "steps": [
+    {"op": "key", "name": "Tab"},
+    {"op": "click", "at": [80, 60], "button": "secondary"},
+    {"op": "key", "name": "Escape"},
+    {"op": "click", "at": [80, 60], "button": "secondary"},
+    {"op": "click", "at": [300, 40]}
+  ]
+}

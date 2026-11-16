@@ -1,0 +1,12 @@
+{
+  "name": "near_edges",
+  "doc": "Right-clicks near the window's right and bottom edges and in its bottom-right corner (#299): where the menu goes.",
+  "steps": [
+    {"op": "click", "at": [320, 40], "button": "secondary", "snap": "ctx_right"},
+    {"op": "key", "name": "Escape"},
+    {"op": "click", "at": [60, 170], "button": "secondary", "snap": "ctx_bottom"},
+    {"op": "key", "name": "Escape"},
+    {"op": "click", "at": [330, 175], "button": "secondary", "snap": "ctx_corner"},
+    {"op": "key", "name": "Escape"}
+  ]
+}

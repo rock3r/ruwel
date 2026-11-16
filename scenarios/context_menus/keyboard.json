@@ -1,0 +1,11 @@
+{
+  "name": "keyboard",
+  "doc": "The keys in the open context menu (#299): Down moves through the items past the divider and the disabled Paste, Enter runs the focused one.",
+  "steps": [
+    {"op": "click", "at": [80, 60], "button": "secondary"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down", "snap": "ctx_keyboard_copy"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Enter"}
+  ]
+}
