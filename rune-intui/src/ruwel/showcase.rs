@@ -491,11 +491,11 @@ fn scrolling_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> El 
     };
     let mut columns = row().h_full();
     for n in 1..=12 { columns = columns.child(text(format!("Column {n}")).font(t.body()).rounded_lines().color(t.content_color).w(96.0).h_full().pl(8.0).pt(8.0)); }
-    let framed = |e: El| e.border(1.0, t.global_colors.borders.normal);
-    let column = |keys: ScrollKeys, style: &super::theme::ScrollbarStyle, label: &str| col().gap(8.0)
+    let framed = |e: El| frame(t, e);
+    let column = |keys: ScrollKeys, style: &super::theme::ScrollbarStyle, label: &str| col().gap(8.0).items_start()
         .child(framed(vertically_scrollable_container(s, cx, t, scale, keys, style, rows()).w(140.0).h(160.0)))
         .child(caption(t, label.into()));
-    body
+    body.items_start()
         .child(row().gap(24.0)
             .child(column(ScrollKeys { container: "sc_always", content: "sc_always_content", scrollbar: "sc_always_bar" },
                 &style(VisibilityKind::AlwaysVisible), "Always visible"))
@@ -1603,6 +1603,57 @@ mod tests {
             let glyphs: Vec<_> = rt.instances.iter().filter(|i| i.params[1] == rune::render::KIND_GLYPH).collect();
             assert!(glyphs.iter().any(|g| g.rect[1] + g.rect[3] > inner), "at {scale}x a row is cut at the bottom");
             for g in glyphs { assert!(g.clip[3] <= inner, "at {scale}x a glyph clips at {} past the border's inside {inner}", g.clip[3]) }
+        }
+    }
+
+    #[test]
+    fn scrolling_page_frames_clip_cut_rows_and_columns_inside_their_borders() {
+        let scrolling = SECTIONS.iter().position(|&s| s == "Scrolling").expect("Scrolling section");
+        for scale in [1.0, 2.0] {
+            let app = App { section: scrolling, ..App::default() };
+            let mut rt = super::super::fonts::runtime(app, view, (960.0, 640.0), Env::new(false, scale));
+            for _ in 0..10 { rt.frame(1.0 / 60.0); }
+            let els = rt.elements();
+            for (key, vertical) in [("sc_always", true), ("sc_when", true), ("sc_system", true), ("sc_across", false)] {
+                let c_pt = els.iter().find(|e| e.key.as_deref() == Some(key)).expect(key).rect;
+                if vertical {
+                    rt.wheel(c_pt[0] + 20.0, c_pt[1] + 20.0, -12.0);
+                } else {
+                    rt.update(|_, tx| {
+                        tx.instant();
+                        tx.scroll_to_x("sc_across_content", 66.0);
+                    });
+                }
+                for _ in 0..10 { rt.frame(1.0 / 60.0); }
+                let cr = c_pt.map(|v| v * scale);
+                let border = rt.instances.iter()
+                    .find(|i| i.params[0] > 0.0 && i.border[3] > 0.0
+                        && i.rect[0] <= cr[0] + 0.5 && i.rect[1] <= cr[1] + 0.5
+                        && i.rect[0] + i.rect[2] >= cr[0] + cr[2] - 0.5
+                        && i.rect[1] + i.rect[3] >= cr[1] + cr[3] - 0.5
+                        && i.rect[2] <= cr[2] + 4.0 * scale && i.rect[3] <= cr[3] + 4.0 * scale)
+                    .unwrap_or_else(|| panic!("missing frame border around {key} at {scale}x"));
+                let bw = border.params[0];
+                let inner = [border.rect[0] + bw, border.rect[1] + bw, border.rect[0] + border.rect[2] - bw, border.rect[1] + border.rect[3] - bw];
+                let glyphs: Vec<_> = rt.instances.iter()
+                    .filter(|i| i.params[1] == rune::render::KIND_GLYPH
+                        && i.rect[0] >= border.rect[0] && i.rect[0] < border.rect[0] + border.rect[2]
+                        && i.rect[1] >= border.rect[1] && i.rect[1] < border.rect[1] + border.rect[3])
+                    .collect();
+                if vertical {
+                    assert!(glyphs.iter().any(|g| g.rect[1] + g.rect[3] > inner[3]), "at {scale}x {key} cuts a row at the bottom");
+                } else {
+                    assert!(glyphs.iter().any(|g| g.rect[0] + g.rect[2] > inner[2]), "at {scale}x {key} cuts a column on the right");
+                }
+                for g in glyphs {
+                    assert!(
+                        g.clip[0] >= inner[0] - 0.01 && g.clip[1] >= inner[1] - 0.01
+                            && g.clip[2] <= inner[2] + 0.01 && g.clip[3] <= inner[3] + 0.01,
+                        "at {scale}x {key} glyph clip {:?} crosses frame inner box {:?}",
+                        g.clip, inner
+                    );
+                }
+            }
         }
     }
 

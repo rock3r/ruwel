@@ -194,16 +194,18 @@ pub(crate) fn popup<S: HasIx>(cx: &Cx<S>, t: &Theme, key: &'static str, popup_ke
     // blurs with a sigma of 0.57735 × radius + 0.5 device pixels, and Rune's blur is twice the sigma.
     let blur = (0.57735 * m.shadow_size * scale + 0.5) / scale * 2.0;
     // Keyed with Jewel's test tag for the popup's container, as the oracle sees it.
-    // The shadow is drawn outside the container and the content is clipped inside it, as Jewel's
-    // `popupShadowAndBorder` and `clip`: a clip on the shadow's own element would cut the shadow.
+    // The shadow is drawn outside the container, the content is clipped inside it, and the 1 pt
+    // border sits on a pinned overlay after the clipped content so scrolled rows never paint over
+    // the border (`PopupContainer.kt:55`, where `Modifier.border` draws after `drawContent()`).
     let container = move || {
         let base = col().key("Jewel.ComboBox.Popup").min_w(field_width);
         let base = match width { Some(w) => base.w(w), None => base };
-        base.fill(c.background).border(m.border_width, c.border).radius(corner)
+        base.fill(c.background).radius(corner)
             .shadow(m.shadow_size / 2.0, blur, c.shadow)
             .child(col().w_full().clip_rounded(corner)
                 .pl(m.content_padding.start).pt(m.content_padding.top).pr(m.content_padding.end).pb(m.content_padding.bottom)
                 .child(content()))
+            .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(corner).border(m.border_width, c.border).inert().a11y_hidden())
     };
     popup::popup_layer(cx, popup_key, properties(), handlers(ops),
         PopupPlacement::Provider { anchor: key, provider: Rc::new(provider) }, container)
@@ -372,5 +374,79 @@ mod tests {
         assert_eq!(focused(&rt).as_deref(), Some("behind"), "Tab goes from Top to Behind");
         let fill = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("off")).unwrap().fill;
         assert_eq!(fill, Theme::light().palette.gray(13));
+    }
+
+    /// Scrolled popup rows cut at the top and bottom edges must paint beneath the popup's 1 pt
+    /// border (`PopupContainer.kt:55`), while keeping the popup and row layout bounds unshifted (#312).
+    #[test]
+    fn a_scrolled_popup_paints_its_border_over_cut_rows_without_shifting_bounds() {
+        use crate::ruwel::list_combo_box::{ListComboBoxProps, ListComboState, list_combo_box, list_combo_box_popup};
+        #[derive(Default)]
+        struct LcbSt { ix: Ix, lcb: ListComboState }
+        impl HasIx for LcbSt {
+            fn ix(&self) -> &Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+        }
+        const ITEMS: &[&str] = &[
+            "Row 01", "Row 02", "Row 03", "Row 04", "Row 05",
+            "Row 06", "Row 07", "Row 08", "Row 09", "Row 10",
+            "Row 11", "Row 12", "Row 13", "Row 14", "Row 15",
+        ];
+        const P: ListComboBoxProps<LcbSt> = ListComboBoxProps {
+            key: "lcb", popup_key: "lcb_popup", enabled: true, items: ITEMS,
+            state: |s| &s.lcb, state_mut: |s| &mut s.lcb,
+        };
+        fn lcb_view(s: &LcbSt, cx: &mut Cx<LcbSt>) -> El {
+            let t = &Theme::light();
+            let mut root = col().w_full().h_full().padding(16.0).items_start()
+                .child(list_combo_box(s, t, None, cx.env().scale, P).w(120.0));
+            if s.lcb.open {
+                root = root.child(list_combo_box_popup(s, cx, t, P));
+            }
+            root
+        }
+        for scale in [1.0, 2.0] {
+            let mut rt = crate::ruwel::fonts::runtime(LcbSt::default(), lcb_view, (320.0, 320.0), Env::new(false, scale));
+            for _ in 0..5 { rt.frame(1.0 / 60.0); }
+            let (fx, fy) = rt.find("lcb").unwrap();
+            rt.pointer_move(fx, fy); rt.pointer_down(fx, fy); rt.pointer_up(fx, fy);
+            for _ in 0..5 { rt.frame(1.0 / 60.0); }
+            for _ in 0..11 {
+                rt.key(KeyEvent { key: Key::Down, mods: Mods::default() });
+                rt.key_up(KeyEvent { key: Key::Down, mods: Mods::default() });
+                for _ in 0..3 { rt.frame(1.0 / 60.0); }
+            }
+            let els = rt.elements();
+            let field_rect = els.iter().find(|e| e.key.as_deref() == Some("lcb")).unwrap().rect;
+            let popup_el = els.iter().find(|e| e.key.as_deref() == Some("Jewel.ComboBox.Popup")).unwrap();
+            let item_el = els.iter().find(|e| e.key.as_deref() == Some("lcb_popup_11")).unwrap();
+            assert_eq!(popup_el.rect[2], field_rect[2], "popup width matches field without border_layout growth");
+            let pad_start = Theme::light().popup_container.metrics.content_padding.start
+                + Theme::light().combo_box.metrics.popup_content_padding.start;
+            let pad_end = Theme::light().popup_container.metrics.content_padding.end
+                + Theme::light().combo_box.metrics.popup_content_padding.end;
+            assert!((item_el.rect[0] - (popup_el.rect[0] + pad_start)).abs() < 0.01, "item x is not shifted by border width");
+            assert!((item_el.rect[2] - (popup_el.rect[2] - pad_start - pad_end)).abs() < 0.01, "item width is not shrunk by border width");
+
+            let pr = popup_el.rect.map(|v| v * scale);
+            let first_border_idx = rt.instances.iter().enumerate()
+                .filter(|(_, i)| i.params[0] > 0.0 && i.border[3] > 0.0
+                    && (i.rect[0] - pr[0]).abs() < 0.5 && (i.rect[1] - pr[1]).abs() < 0.5
+                    && (i.rect[2] - pr[2]).abs() < 0.5 && (i.rect[3] - pr[3]).abs() < 0.5)
+                .map(|(idx, _)| idx)
+                .min()
+                .expect("popup border instance");
+            let popup_glyphs: Vec<(usize, &rune::render::Instance)> = rt.instances.iter().enumerate()
+                .filter(|(_, i)| i.params[1] == rune::render::KIND_GLYPH
+                    && i.rect[0] >= pr[0] && i.rect[0] < pr[0] + pr[2]
+                    && i.rect[1] + i.rect[3] > pr[1] && i.rect[1] < pr[1] + pr[3])
+                .collect();
+            assert!(!popup_glyphs.is_empty(), "popup paints item glyphs");
+            let last_glyph_idx = popup_glyphs.iter().map(|&(idx, _)| idx).max().unwrap();
+            assert!(
+                first_border_idx > last_glyph_idx,
+                "at {scale}x popup border (#{first_border_idx}) must paint after clipped popup glyphs (#{last_glyph_idx})"
+            );
+        }
     }
 }

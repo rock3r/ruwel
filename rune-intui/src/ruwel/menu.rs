@@ -473,9 +473,10 @@ fn menu_level<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: &MenuPro
                 MenuEntry::Passive(f) => f(),
                 MenuEntry::Separator => separator(ms),
             }));
-        let frame = col().min_w(min_width).fill(c.background).border(m.border_width, c.border).radius(corner)
+        let frame = col().min_w(min_width).fill(c.background).radius(corner)
             .shadow(m.shadow_size / 2.0, blur, c.shadow)
-            .child(col().clip_rounded(corner).pl(cp.start).pr(cp.end).pt(cp.top).pb(cp.bottom).child(items));
+            .child(col().clip_rounded(corner).pl(cp.start).pr(cp.end).pt(cp.top).pb(cp.bottom).child(items))
+            .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(corner).border(m.border_width, c.border).inert().a11y_hidden());
         match container_key { Some(k) => frame.key(k), None => frame }
     });
     popup::popup_layer(cx, key, props, handlers, placement, container)
@@ -740,5 +741,42 @@ mod tests {
         let mut seen = vec![];
         for k in [Key::Down, Key::Down, Key::Down, Key::Up] { key(&mut rt, k); seen.push(rt.state.ix.focused.unwrap_or("-")); }
         assert_eq!(seen, ["one", "two", "one", "two"]);
+    }
+
+    /// The menu's 1 pt border draws after its clipped items (`Menu.kt:180`), while keeping the
+    /// items' layout bounds unshifted (#312).
+    #[test]
+    fn the_menu_paints_its_border_over_its_clipped_content_without_shifting_bounds() {
+        for scale in [1.0, 2.0] {
+            let mut rt = crate::ruwel::fonts::runtime(St::default(), view, (240.0, 200.0), Env::new(false, scale));
+            settle(&mut rt);
+            let (x, y) = rt.find("open").unwrap();
+            rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
+            let els = rt.elements();
+            let menu_el = els.iter().find(|e| e.key.as_deref() == Some("menu")).unwrap();
+            let header_el = els.iter().find(|e| e.key.as_deref() == Some("header")).unwrap();
+            let pad_top = Theme::light().menu.metrics.content_padding.top;
+            assert!((header_el.rect[1] - (menu_el.rect[1] + pad_top)).abs() < 0.01, "header y is not shifted by border width");
+
+            let mr = menu_el.rect.map(|v| v * scale);
+            let first_border_idx = rt.instances.iter().enumerate()
+                .filter(|(_, i)| i.params[0] > 0.0 && i.border[3] > 0.0
+                    && (i.rect[0] - mr[0]).abs() < 0.5 && (i.rect[1] - mr[1]).abs() < 0.5
+                    && (i.rect[2] - mr[2]).abs() < 0.5 && (i.rect[3] - mr[3]).abs() < 0.5)
+                .map(|(idx, _)| idx)
+                .min()
+                .expect("menu border instance");
+            let last_glyph_idx = rt.instances.iter().enumerate()
+                .filter(|(_, i)| i.params[1] == rune::render::KIND_GLYPH
+                    && i.rect[0] >= mr[0] && i.rect[0] < mr[0] + mr[2]
+                    && i.rect[1] >= mr[1] && i.rect[1] < mr[1] + mr[3])
+                .map(|(idx, _)| idx)
+                .max()
+                .expect("menu item glyphs");
+            assert!(
+                first_border_idx > last_glyph_idx,
+                "at {scale}x menu border (#{first_border_idx}) must paint after menu glyphs (#{last_glyph_idx})"
+            );
+        }
     }
 }

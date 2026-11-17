@@ -110,6 +110,8 @@ That is fine for the short lists a combo box holds. A long list would build its 
 The `combo_boxes` parity fixture puts Jewel's combo box and Ruwel's in a light and a dark block: a
 list that opens below its field, one that opens above it, and a disabled field. Its scenarios open
 and close the lists with clicks and keys, and press outside. Unit tests in `combo_box.rs` check each
-rule above, `menu_position.rs` checks the placement, and a showcase test chooses a day. The
-`list_combo_boxes` fixture checks the list combo box's keys, the pointer's preview and a click on
-an item, with `list_combo_box.rs`'s unit tests and a showcase test that chooses a fruit.
+rule above (including that the popup's 1-point border draws over scrolled list rows without shifting
+their layout bounds, as `PopupContainer`'s `Modifier.border` does), `menu_position.rs` checks the
+placement, and a showcase test chooses a day. The `list_combo_boxes` fixture checks the list combo
+box's keys, the pointer's preview and a click on an item, with `list_combo_box.rs`'s unit tests and
+a showcase test that chooses a fruit.

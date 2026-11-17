@@ -161,5 +161,6 @@ After every kind of closing, the control that opened the menu has the focus agai
   `PopupSubmenusNarrowFixture.kt`): a window too narrow for the submenu, which covers its menu. Its
   scenario takes snapshots with the submenu over the menu. The pixel check leaves out the parts of
   a control that a popup over it covers (#263), and judges that popup's own pixels instead.
-- Unit tests in `menu_position.rs` check both position providers in device pixels, and a unit test
-  in `menu.rs` checks that a passive item takes no focus.
+- Unit tests in `menu_position.rs` check both position providers in device pixels, and unit tests
+  in `menu.rs` check that a passive item takes no focus and that the menu's 1 pt border draws over
+  its clipped content without shifting item bounds.
