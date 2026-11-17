@@ -106,7 +106,8 @@ let (anchor, balloon) = got_it_tooltip(s, cx, t, icons, scale, s.tip_open, &tip,
   controls inside the anchor, as Jewel's preview does (`El::on_key_preview`, #336): with a combo
   box's list open in the anchor, Escape dismisses the tooltip and leaves the list open. The
   anchor's other keys stay its own: Space still clicks a focused button.
-- **`on_show`.** Runs once each time the tooltip appears, when its balloon first comes on screen.
+- **`on_show`.** Runs once each time the tooltip appears, in the frame that mounts its balloon,
+  as Jewel's `LaunchedEffect` (`El::on_mount`, #337).
 - **The timeout.** A `GotItContent` with a `timeout`, in seconds, shows no buttons, as Jewel's.
   `GotItState`, which the app keeps and polls, says when the tooltip has shown that long, once for
   each time it shows, and when to wake:
@@ -131,13 +132,6 @@ differences remain, both recorded as allowed differences owned by #329, which ha
   plain rounded rectangle it doesn't.
 - The arrow has no shadow in Ruwel, as Rune draws a shadow around an element's rounded rectangle
   only. It is about 0.6% of the balloon's pixels.
-
-One difference in the behaviour comes from Rune, recorded as an allowed difference owned by an
-issue with the measurement, and waiting on a Rune patch:
-
-- **`on_show` a frame later (#337).** Jewel runs `onShow` in the frame that first composes the
-  tooltip; Rune reports the balloon's first showing after that frame is drawn, so `on_show` runs one
-  frame, 16 ms, later.
 
 ## Tests
 

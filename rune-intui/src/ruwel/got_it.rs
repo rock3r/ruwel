@@ -409,10 +409,10 @@ pub struct GotItTooltip<S> {
 /// `visible` ([`got_it_anchor`]), and, while it is, the balloon with its content, to attach at the
 /// window root after everything it covers. `on_dismiss` runs when a button is clicked or Escape is
 /// pressed, and the timeout comes from the app's poll ([`GotItState::poll`]). `on_show` runs when
-/// the balloon first comes on screen after it mounts, as Jewel's `LaunchedEffect(Unit)` in the
-/// popup's content does once each time the tooltip appears (`El::on_visible`, which reports a new
-/// element's first showing and no move after it). As in Jewel, the tooltip never hides itself:
-/// `on_dismiss` must make `visible` false.
+/// the balloon mounts, in the frame of the commit that mounts it, as Jewel's `LaunchedEffect(Unit)`
+/// in the popup's content does once each time the tooltip appears (`El::on_mount`,
+/// rune-ruwel-input.patch, #337). As in Jewel, the tooltip never hides itself: `on_dismiss` must make
+/// `visible` false.
 #[allow(clippy::too_many_arguments)]
 pub fn got_it_tooltip<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, scale: f32, visible: bool, tip: &GotItTooltip<S>,
                                 on_dismiss: fn(&mut S), anchor: El) -> (El, Option<El>) {
@@ -420,7 +420,7 @@ pub fn got_it_tooltip<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, sca
     if !visible { return (anchor, None) }
     let content = || got_it_content(s, cx, t, icons, scale, &tip.content, on_dismiss);
     let mut balloon = got_it_balloon(cx, &t.got_it_tooltip, tip.key, tip.anchor_key, tip.container_key, tip.position, tip.alignment, tip.offset, content);
-    if let Some(f) = tip.on_show { balloon = balloon.on_visible(move |s: &mut S, on, _| if on { f(s) }) }
+    if let Some(f) = tip.on_show { balloon = balloon.on_mount(move |s: &mut S, _| f(s)) }
     (anchor, Some(balloon))
 }
 

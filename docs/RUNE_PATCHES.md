@@ -11,7 +11,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-on_focus_change.patch` | `El::on_focus_change` |
 | `rune-pixel-centring.patch` | Centring rounded to device pixels (#139) |
 | `rune-scroll-a11y.patch` | Children scrolled out of view stay in the accessibility tree (#255) |
-| `rune-ruwel-input.patch` | Ruwel's input requests, one patch for the file rule: `El::input_press_drags` and `PointerEvent::pressing` (#285); `El::input_focus_empty_on_release` (#292); `El::on_any_press` (#234); `El::key_layer` (#225); `El::on_key_preview` (#336) |
+| `rune-ruwel-input.patch` | Ruwel's input requests, one patch for the file rule: `El::input_press_drags` and `PointerEvent::pressing` (#285); `El::input_focus_empty_on_release` (#292); `El::on_any_press` (#234); `El::key_layer` (#225); `El::on_key_preview` (#336); `El::on_mount` (#337) |
 | `rune-element-info.patch` | Laid-out text size, truncation and clip axes on `ElementInfo` (#289) |
 
 Each patch owns its files: no two patches change the same file. That keeps each patch separable
@@ -346,6 +346,32 @@ The patch's four tests are in `runtime/input/key_preview_tests.rs`, with the Got
 `an_ancestors_preview_takes_a_key_before_the_focused_control`. All 1829 tests of Rune's library
 pass. In Ruwel, `got_it_anchor` takes Escape with it, and `escape_reaches_the_anchor_before_its_combo_box`
 in `rune-intui/src/fixtures/got_it_behaviour.rs` plays the `got_it_behaviour` fixture's `combo`
+scenario as the headless oracle measures Jewel's.
+
+### El::on_mount (#337)
+
+`El::on_mount(f)` calls `f` once when the element mounts, in the frame of the commit that mounts
+it, as Compose's `LaunchedEffect(Unit)` runs in the frame that first composes its caller. Rune
+reported an element only after a frame drew it (`El::on_visible`, `El::on_layout`), and ran the
+handler a frame later. Jewel's `GotItTooltip` runs `onShow` in a `LaunchedEffect` inside its popup
+(`GotItTooltip.kt:308`, jewel-ui 0.42): in a timed fixture, where a step is two 16 ms frames with
+its input in the first, Jewel's `onShow` came in the click's step and Ruwel's a step later.
+
+The contract:
+
+- **When.** After the frame's commit, and after a commit made outside a frame (`Runtime::update`),
+  at the latest in the next frame's: each element with a handler that wasn't mounted at the last
+  check runs it. A state change it makes commits in the same frame, before anything draws.
+- **Chains.** An element that commit mounts in turn is heard in the same frame too, for up to four
+  rounds.
+- **Once.** An element that stays mounted isn't told again when it moves, resizes or its view runs
+  again. One that unmounts, instantly or through an exit transition, and mounts again is.
+- **Where it lives.** In the element's `FocusSpec`, which this patch owns and which reaches its node:
+  the handler has nothing to do with focus.
+
+The patch's three tests are in `runtime/mount_tests.rs`. All 1832 tests of Rune's library pass. In
+Ruwel, `got_it_tooltip` runs `on_show` from it, and `the_timeout_dismisses_as_jewels_does` in
+`rune-intui/src/fixtures/got_it_timeout.rs` plays the `got_it_timeout` fixture's `timeout`
 scenario as the headless oracle measures Jewel's.
 
 ## rune-element-info.patch

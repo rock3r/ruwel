@@ -1,5 +1,5 @@
 diff --git a/crates/rune/src/el.rs b/crates/rune/src/el.rs
-index ecd8bcaa524ba15139821527ded3ba6f16f6676a..01ba084842ad216552169f7243037d6b62aef86a 100644
+index ecd8bcaa524ba15139821527ded3ba6f16f6676a..72485b1ffe23c3c82fff22a51e9a046da837b6b1 100644
 --- a/crates/rune/src/el.rs
 +++ b/crates/rune/src/el.rs
 @@ -117,6 +117,22 @@ pub enum Phase {
@@ -25,7 +25,16 @@ index ecd8bcaa524ba15139821527ded3ba6f16f6676a..01ba084842ad216552169f7243037d6b
  /// element's own layout points: from its top-left as drawn (after scrolling and live
  /// offsets), divided by any scale it draws at, so they hold on a zoomed canvas.
  #[derive(Clone, Copy, Debug)]
-@@ -203,6 +219,10 @@ pub struct PointerEvent {
+@@ -181,6 +197,8 @@ pub(crate) enum WindowDrag {
+ 
+ pub(crate) type PressFn = Rc<dyn Fn(crate::states::States<'_>, &mut Tx)>;
+ pub(crate) type InputKeyFn = Rc<dyn Fn(crate::states::States<'_>, &crate::KeyEvent, &mut Tx) -> bool>;
++/// `El::on_mount`.
++pub(crate) type MountFn = Rc<dyn Fn(crate::states::States<'_>, &mut Tx)>;
+ pub(crate) type StepFn = Rc<dyn Fn(crate::states::States<'_>, i32, &mut Tx)>;
+ pub(crate) type StepLimitFn = Rc<dyn Fn(crate::states::States<'_>, bool, &mut Tx)>;
+ 
+@@ -203,6 +221,10 @@ pub struct PointerEvent {
      pub y: f32,
      pub window_x: f32,
      pub window_y: f32,
@@ -36,7 +45,7 @@ index ecd8bcaa524ba15139821527ded3ba6f16f6676a..01ba084842ad216552169f7243037d6b
  }
  
  impl PointerEvent {
-@@ -286,6 +306,13 @@ pub struct InputSpec {
+@@ -286,6 +308,13 @@ pub struct InputSpec {
      pub(crate) pill_style: Option<PillStyleFn>,
      pub(crate) access: Option<EditFn>,
      pub(crate) submit: Option<PressFn>,
@@ -50,7 +59,7 @@ index ecd8bcaa524ba15139821527ded3ba6f16f6676a..01ba084842ad216552169f7243037d6b
      pub(crate) key: Option<InputKeyFn>,
      pub(crate) change: Option<PressFn>,
      pub(crate) paste: Option<InputPasteFn>,
-@@ -701,6 +728,9 @@ pub fn text_input(edit: &TextEdit, style: TextStyle) -> El {
+@@ -701,6 +730,9 @@ pub fn text_input(edit: &TextEdit, style: TextStyle) -> El {
          pill_style: None,
          access: None,
          submit: None,
@@ -60,10 +69,19 @@ index ecd8bcaa524ba15139821527ded3ba6f16f6676a..01ba084842ad216552169f7243037d6b
          key: None,
          change: None,
          paste: None,
-@@ -929,6 +959,30 @@ impl El {
+@@ -929,6 +961,39 @@ impl El {
          self.cold_mut().focus.key = Some(Rc::new(move |s, key, tx| f(downcast::<S>(s), key, tx)));
          self
      }
++    /// Called once when this element mounts, in the frame of the commit that mounts it, as Compose's
++    /// `LaunchedEffect(Unit)` runs in the frame that first composes its caller. A state change it
++    /// makes commits in the same frame, before anything draws; so does one made by the handler of an
++    /// element that commit mounts in turn, a few rounds deep. An element that stays mounted, moves
++    /// or resizes isn't told again; one that unmounts and mounts again is.
++    pub fn on_mount<S: 'static>(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
++        self.cold_mut().focus.mount = Some(Rc::new(move |s, tx| f(downcast::<S>(s), tx)));
++        self
++    }
 +    /// Keys while this element, or a control inside it, has focus, before the focused element's
 +    /// own handlers, as Compose's `Modifier.onPreviewKeyEvent`: preview handlers run from the
 +    /// outermost down to the focused element, then [`El::on_key`] handlers from the focused element
@@ -92,10 +110,13 @@ index ecd8bcaa524ba15139821527ded3ba6f16f6676a..01ba084842ad216552169f7243037d6b
      /// point in window points: a context menu's anchor. [`El::on_secondary_press_local`] gives
      /// the element's own points as well. The Menu key and Shift+F10 call it too, while this
 diff --git a/crates/rune/src/el/focus.rs b/crates/rune/src/el/focus.rs
-index d658e7ae880a516893eeab9ca46d4d29e6f2216a..18b08de9833d3a4ec8d96b9521b2d225494cb10d 100644
+index d658e7ae880a516893eeab9ca46d4d29e6f2216a..3744a360864909fbd03a3badd53b1727d3996a0f 100644
 --- a/crates/rune/src/el/focus.rs
 +++ b/crates/rune/src/el/focus.rs
-@@ -3,9 +3,14 @@ use crate::el::{InputKeyFn, StepFn, StepLimitFn};
+@@ -1,11 +1,16 @@
+ //! What `El` holds for focus and keys: `FocusSpec`, kept behind `Cold` because most elements set none of it.
+-use crate::el::{InputKeyFn, StepFn, StepLimitFn};
++use crate::el::{InputKeyFn, MountFn, StepFn, StepLimitFn};
  use crate::color::Color;
  use crate::el::Outline;
  
@@ -110,13 +131,16 @@ index d658e7ae880a516893eeab9ca46d4d29e6f2216a..18b08de9833d3a4ec8d96b9521b2d225
      pub enabled: bool,
      /// `focusable(false)`: not a Tab stop even where [`crate::Cx::web_focus`] would make it one.
      pub opt_out: bool,
-@@ -42,11 +47,19 @@ pub(crate) struct FocusSpec {
+@@ -42,11 +47,22 @@ pub(crate) struct FocusSpec {
      pub key_up: Option<InputKeyFn>,
      /// `El::on_key`: keys while this element or one inside it has focus.
      pub key: Option<InputKeyFn>,
 +    /// `El::on_key_preview`: keys while this element or one inside it has focus, before the
 +    /// focused element's own handlers.
 +    pub preview: Option<InputKeyFn>,
++    /// `El::on_mount`, which isn't about focus: this spec is where an element's rarely set
++    /// handlers that reach its node live.
++    pub mount: Option<MountFn>,
 +    /// `El::key_layer`: keys before the focused element while this is the active key layer.
 +    pub layer: Option<InputKeyFn>,
 +    /// `El::key_layer_up`: the releases of the keys the layer took.
@@ -130,11 +154,12 @@ index d658e7ae880a516893eeab9ca46d4d29e6f2216a..18b08de9833d3a4ec8d96b9521b2d225
          enabled: false,
          opt_out: false,
          autofocus: false,
-@@ -69,5 +82,8 @@ impl crate::cold::Empty for FocusSpec {
+@@ -69,5 +85,9 @@ impl crate::cold::Empty for FocusSpec {
          step_limit: None,
          key_up: None,
          key: None,
 +        preview: None,
++        mount: None,
 +        layer: None,
 +        layer_up: None,
      };
@@ -212,7 +237,7 @@ index 4bd04970d7db72e1839922f725487402c0cd52d5..2def4c18b0505b9bd78d1eedf7c4964f
 +    }
 +}
 diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
-index 5995c36dccf8339e3c7d2b383f9d7c5f8b575729..6878eaefa00a4c86cfcf4d7097745bd4fd3b00d2 100644
+index 5995c36dccf8339e3c7d2b383f9d7c5f8b575729..cf9d735e21659112b63599507fd5ae563dd20e35 100644
 --- a/crates/rune/src/runtime.rs
 +++ b/crates/rune/src/runtime.rs
 @@ -179,6 +179,8 @@ pub use scroll_watch::scroll_watch_state;
@@ -233,7 +258,18 @@ index 5995c36dccf8339e3c7d2b383f9d7c5f8b575729..6878eaefa00a4c86cfcf4d7097745bd4
  use pointer::CLICK_SLOP;
  #[path = "runtime/motion/live_check.rs"]
  mod live_check;
-@@ -623,6 +627,8 @@ pub struct Runtime<S: 'static> {
+@@ -452,6 +456,10 @@ pub struct Runtime<S: 'static> {
+     pub(crate) memo: crate::memo::MemoCache,
+     next_id: u64,
+     commits: u64,
++    /// The nodes with an `El::on_mount` handler that the last mount round saw mounted.
++    pub(super) mounted: HashSet<NodeId>,
++    /// The commit count `mounted` was taken at: with no commit since, nothing mounted.
++    pub(super) mounts_seen: u64,
+     dirty: bool,
+     relayout: bool,
+     /// Every viewport change since the last commit came from the window's own resize
+@@ -623,6 +631,8 @@ pub struct Runtime<S: 'static> {
      /// The innermost open modal this commit shows and what input may reach inside it, worked
      /// out from the nodes at each commit; none while no modal shows.
      modal_scope: Option<focus::ModalScope>,
@@ -242,7 +278,7 @@ index 5995c36dccf8339e3c7d2b383f9d7c5f8b575729..6878eaefa00a4c86cfcf4d7097745bd4
      loops: HashMap<NodeId, rune_motion::LoopTrack>,
      loop_clock: loop_clock::LoopClock,
      loops_active: bool,
-@@ -809,6 +815,17 @@ pub struct Runtime<S: 'static> {
+@@ -809,6 +819,17 @@ pub struct Runtime<S: 'static> {
      drag_ends: crate::drag_out::DragEnds,
      /// Drag-outs whose `on_drag_start` ran and whose `on_drag_end` hasn't yet.
      drags_open: usize,
@@ -260,7 +296,16 @@ index 5995c36dccf8339e3c7d2b383f9d7c5f8b575729..6878eaefa00a4c86cfcf4d7097745bd4
      /// The accessibility tree, while an assistive client listens (`a11y/tree.rs`).
      a11y: Option<Box<a11y_tree::A11yTree>>,
  }
-@@ -963,6 +980,7 @@ impl<S: 'static> Runtime<S> {
+@@ -864,6 +885,8 @@ impl<S: 'static> Runtime<S> {
+             memo: Default::default(),
+             next_id: 1,
+             commits: 0,
++            mounted: HashSet::default(),
++            mounts_seen: 0,
+             dirty: true,
+             relayout: false,
+             viewport_stepped: false,
+@@ -963,6 +986,7 @@ impl<S: 'static> Runtime<S> {
              focus_returned: false,
              unmounted_focused: Vec::new(),
              modal_scope: None,
@@ -268,7 +313,7 @@ index 5995c36dccf8339e3c7d2b383f9d7c5f8b575729..6878eaefa00a4c86cfcf4d7097745bd4
              loops: HashMap::default(),
              loop_clock: Default::default(),
              loops_active: false,
-@@ -1067,6 +1085,10 @@ impl<S: 'static> Runtime<S> {
+@@ -1067,6 +1091,10 @@ impl<S: 'static> Runtime<S> {
              drag_out_request: None,
              drag_ends: Default::default(),
              drags_open: 0,
@@ -301,7 +346,7 @@ index f7ef629cd6c671ec2e3e52925e0fb31796c4f1c0..a609f089c4c835824f5ad7a24369f3ef
          self.loops.retain(|id, _| self.scene.contains(*id));
          self.catch_loops_up();
 diff --git a/crates/rune/src/runtime/frame.rs b/crates/rune/src/runtime/frame.rs
-index d323f02de00c5c60ef3202c89f5e749b6f173e4d..061ccf285e1b988906cb3457dccd7ce1062846e3 100644
+index d323f02de00c5c60ef3202c89f5e749b6f173e4d..3bdedf5e25df0b675d3a8bc5769d0457affb57a7 100644
 --- a/crates/rune/src/runtime/frame.rs
 +++ b/crates/rune/src/runtime/frame.rs
 @@ -457,6 +457,8 @@ impl<S: 'static> Runtime<S> {
@@ -313,6 +358,52 @@ index d323f02de00c5c60ef3202c89f5e749b6f173e4d..061ccf285e1b988906cb3457dccd7ce1
          let mut ran_layout = false;
          self.report_visible_rows();
          // Hosts take a drag-out inside the move that asked for it; by now nothing will.
+@@ -575,6 +577,9 @@ impl<S: 'static> Runtime<S> {
+             { let check = self.live_check.take(); self.compare_live_check(check); }
+             self.apply_keeps();
+         }
++        // `El::on_mount`, for what this frame's commits mounted, and any commit since the last frame
++        // (`Runtime::update` commits outside it).
++        self.run_mounts(&mut tx);
+         #[cfg(debug_assertions)]
+         { self.live_check = None; }
+         tx.keep_on_screen.clear();
+@@ -825,3 +830,35 @@ impl<S: 'static> Runtime<S> {
+         if self.layer_paint_order.iter().copied().eq(0..n) { self.layer_paint_order.clear(); }
+     }
+ }
++
++impl<S: 'static> Runtime<S> {
++    /// `El::on_mount`: runs the handlers of the elements the last commit mounted, and commits what
++    /// they change in this frame, for a few rounds of elements those commits mount in turn.
++    pub(super) fn run_mounts(&mut self, tx: &mut Tx) {
++        const ROUNDS: usize = 4;
++        for _ in 0..ROUNDS {
++            if self.commits == self.mounts_seen { return; }
++            self.mounts_seen = self.commits;
++            // An element on its way out isn't mounted any more, though its node stays to draw the
++            // exit: when it mounts again, with the same id, it is heard again.
++            let live: Vec<usize> = (0..self.nodes.len())
++                .filter(|&i| self.nodes[i].focus.mount.is_some() && !self.subtree_exiting(i) && !self.subtree_unmounted(i))
++                .collect();
++            let now: HashSet<NodeId> = live.iter().map(|&i| self.nodes[i].id).collect();
++            let fresh: Vec<_> = live.iter()
++                .filter(|&&i| !self.mounted.contains(&self.nodes[i].id))
++                .filter_map(|&i| self.nodes[i].focus.mount.clone())
++                .collect();
++            self.mounted = now;
++            if fresh.is_empty() { return; }
++            let mut one = self.transaction();
++            for f in fresh { f(states!(self), &mut one); }
++            merge(tx, one);
++            self.commit_for(tx, CommitWhy::INPUT);
++        }
++    }
++}
++
++#[cfg(test)]
++#[path = "mount_tests.rs"]
++mod mount_tests;
 diff --git a/crates/rune/src/runtime/input/app_ime.rs b/crates/rune/src/runtime/input/app_ime.rs
 index 94606b37b1aed0e1ae0eaa69b7d6c0696da5535d..ac0ef671b62056c52c2d8d3fde08504b01d64831 100644
 --- a/crates/rune/src/runtime/input/app_ime.rs
@@ -1727,6 +1818,70 @@ index 0f599da44e0e01dc31d35700c60426c1198bbe4c..0a09c7df365389f8aa01e1c63a11b3ec
 +    rt.pointer_up(fx + 40.0, fy);
 +    rt.frame(1.0 / 60.0);
 +    assert!(rt.state.full.anchor != rt.state.full.focus, "the drag selected");
++}
+diff --git a/crates/rune/src/runtime/mount_tests.rs b/crates/rune/src/runtime/mount_tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..d8c500a61c20fc51cf3a31ea1f2370c54aa7225f
+--- /dev/null
++++ b/crates/rune/src/runtime/mount_tests.rs
+@@ -0,0 +1,58 @@
++use super::*;
++use crate::{Cx, El, Env, col, el};
++
++/// A panel that mounts while `show` is true and counts its mounts; while `chain` is on, its mount
++/// shows a second panel, which counts its own; `wide` moves and resizes the panel; and the root
++/// is told it mounted.
++#[derive(Default)]
++struct S { show: bool, chain: bool, wide: bool, mounts: u32, seconds: u32, root: u32, other: u32 }
++fn view(s: &S, _: &mut Cx<S>) -> El {
++    let mut root = col().size(300.0, 300.0).on_mount(|s: &mut S, _| s.root += 1);
++    if s.wide { root = root.child(el().size(40.0, 40.0)) }
++    if s.show {
++        root = root.child(el().key("panel").size(if s.wide { 200.0 } else { 100.0 }, 50.0).on_mount(|s: &mut S, _| {
++            s.mounts += 1;
++            if s.chain { s.other += 1 }
++        }));
++    }
++    if s.other > 0 { root = root.child(el().key("second").size(50.0, 50.0).on_mount(|s: &mut S, _| s.seconds += 1)) }
++    // What the handlers changed, drawn: the view saw it in the same frame.
++    root.child(el().key(format!("mounts_{}", s.mounts)).size(10.0, 10.0))
++}
++fn rt() -> Runtime<S> { let mut rt = Runtime::new(S::default(), view, (300.0, 300.0), Env::new(true, 1.0)); rt.frame(0.0); rt }
++fn set(rt: &mut Runtime<S>, f: impl FnOnce(&mut S) + 'static) { rt.update(move |s, _| f(s)); rt.frame(0.0); }
++fn has(rt: &Runtime<S>, k: &str) -> bool { rt.find(k).is_some() }
++
++/// The handler runs in the frame of the commit that mounts the element, and what it changes is
++/// committed in that frame, before anything draws: as Compose's `LaunchedEffect(Unit)`.
++#[test]
++fn a_mount_is_heard_in_the_frame_that_mounts_it() {
++    let mut rt = rt();
++    assert_eq!(rt.state.root, 1, "the first frame's elements mount too");
++    set(&mut rt, |s| s.show = true);
++    assert_eq!(rt.state.mounts, 1);
++    assert!(has(&rt, "mounts_1"), "the view ran again with the handler's change in the same frame");
++}
++
++/// An element that stays mounted isn't told again when it moves or resizes, or when the state
++/// changes; one that unmounts and mounts again is.
++#[test]
++fn a_mount_is_heard_once_until_the_element_mounts_again() {
++    let mut rt = rt();
++    set(&mut rt, |s| s.show = true);
++    set(&mut rt, |s| s.wide = true);
++    set(&mut rt, |s| s.root += 0);
++    assert_eq!(rt.state.mounts, 1);
++    set(&mut rt, |s| s.show = false);
++    set(&mut rt, |s| s.show = true);
++    assert_eq!((rt.state.mounts, rt.state.root), (2, 1));
++}
++
++/// A handler whose change mounts another element: that one is heard in the same frame too.
++#[test]
++fn a_mount_that_mounts_another_is_heard_in_the_same_frame() {
++    let mut rt = rt();
++    set(&mut rt, |s| { s.chain = true; s.show = true });
++    assert_eq!((rt.state.mounts, rt.state.seconds), (1, 1));
++    assert!(has(&rt, "second"));
 +}
 diff --git a/crates/rune/src/runtime/paint/content.rs b/crates/rune/src/runtime/paint/content.rs
 index c7c989952f7e8ac8ab51d318e3b4fd7b1c7c46f2..9645b5663faef90b959405f8bb8d2eefc34676ed 100644
