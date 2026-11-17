@@ -36,6 +36,7 @@ val FIXTURES: List<Fixture> = listOf(
     ContextMenusFixture,
     ContextSubmenusFixture,
     ScrolledPopupsFixture,
+    GotItBalloonFixture,
     TextContextMenuFixture,
     PopupSubmenusFixture,
     PopupSubmenusNarrowFixture,

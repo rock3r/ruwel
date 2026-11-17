@@ -1,0 +1,8 @@
+{
+  "name": "end",
+  "doc": "A click on the end button opens its Got It tooltip, at its end, pointing at its end edge; a click elsewhere leaves it open, as the tooltip does not close on a press outside it.",
+  "steps": [
+    {"op": "click", "key": "gi_end_open", "snap": "gi_end_shown"},
+    {"op": "click", "at": [260, 340]}
+  ]
+}

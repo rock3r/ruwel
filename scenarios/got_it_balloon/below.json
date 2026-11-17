@@ -1,0 +1,8 @@
+{
+  "name": "below",
+  "doc": "A click on the below button opens its Got It tooltip, below the button, its arrow pointing at the bottom centre; a click elsewhere leaves it open, as the tooltip does not close on a press outside it.",
+  "steps": [
+    {"op": "click", "key": "gi_below_open", "snap": "gi_below_shown"},
+    {"op": "click", "at": [260, 340]}
+  ]
+}

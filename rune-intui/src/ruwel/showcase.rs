@@ -16,7 +16,7 @@ use rune::{Align, Side, App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, 
 
 pub mod icons;
 
-const SECTIONS: [&str; 26] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus"];
+const SECTIONS: [&str; 27] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -84,6 +84,8 @@ struct App {
     ctx_at: Option<(f32, f32)>,
     ctx_menu: super::menu::MenuState,
     ctx_picked: Option<&'static str>,
+    /// The Got It page: whether its balloon is open.
+    got_it_open: bool,
     /// The Split buttons page: whether Run's menu is open, its state, and what was run last.
     run_open: bool,
     /// The Links page's dropdown link: whether its menu is open, its state, and the order chosen.
@@ -112,7 +114,7 @@ impl Default for App {
         App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, clock_ms: 0.0,
               name: TextEdit::new(""), text_menu: Default::default(), locked: TextEdit::new("Read-only value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
               files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit_open: false, edit_menu: Default::default(), edit_picked: None,
-              ctx_at: None, ctx_menu: Default::default(), ctx_picked: None,
+              ctx_at: None, ctx_menu: Default::default(), ctx_picked: None, got_it_open: false,
               run_open: false, run_menu: Default::default(), ran: None,
               sort_open: false, sort_menu: Default::default(), sort_by: "name", combo_open: false, combo_choice: 0, fruit: ListComboState::default(),
               search_files: showcase_search_files(), file_search: Default::default(),
@@ -277,6 +279,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
         SPLIT_BUTTONS => split_buttons_page(s, cx, t, body),
         TOOLTIPS => tooltips_page(s, t, icons, scale, body),
         CONTEXT_MENUS => context_menus_page(s, cx, t, body),
+        GOT_IT => got_it_page(s, t, body),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
             .child(group_header(t, "Disabled group header", false, None, None).w(320.0))
@@ -328,7 +331,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -461,6 +464,15 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
         let none;
         let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
         if let Some(menu) = super::text_context_menu::text_context_menu(cx, s, t, icons) { return root.child(menu) }
+    }
+    // And the Got It page's balloon, below its button.
+    if s.section == GOT_IT && s.got_it_open {
+        let style = &t.got_it_tooltip;
+        // Jewel's `Text` in the balloon's foreground, at most 280 pt wide.
+        let tip = || super::wrapping::wrapping_text(&t.default_text_style, "Press Tab to move to the next field")
+            .color(style.colors.foreground).shrink().max_w(280.0);
+        return root.child(super::got_it::got_it_balloon(cx, style, "sc_got_it", "sc_got_it_open", None,
+            super::got_it::GotItBalloonPosition::Below, (0.0, 1.0), 0.0, tip));
     }
     // And the Context menus page's menu, at the press point.
     if s.section == CONTEXT_MENUS && let Some(at) = s.ctx_at {
@@ -764,6 +776,7 @@ fn menus_page(s: &App, t: &Theme, body: El) -> El {
 
 /// The Context menus page's section.
 const CONTEXT_MENUS: usize = 25;
+const GOT_IT: usize = 26;
 const TEXT_FIELDS: usize = 5;
 
 /// The Context menus page's menu: in its area; a dismissal closes it.
@@ -808,6 +821,14 @@ fn context_menus_page(s: &App, cx: &Cx<App>, t: &Theme, body: El) -> El {
         .child(caption(t, "Near the window's edge it opens on the pointer's other side".into()))
         .child(caption(t, format!("Picked: {picked}")))
         .child(super::context_menu::context_menu_area(cx, s, area, "sc_ctx_area", open))
+}
+
+/// Jewel's Got It tooltip's balloon (`ruwel::got_it`): the button opens a balloon below it, which
+/// stays open until the button closes it, as nothing inside or outside the balloon does.
+fn got_it_page(s: &App, t: &Theme, body: El) -> El {
+    body.child(caption(t, "The balloon's arrow points at the button's bottom centre".into()))
+        .child(row().child(super::button::button(s, t, "sc_got_it_open", if s.got_it_open { "Hide tip" } else { "Show tip" },
+            super::button::ButtonKind::Outlined, true, |s| s.got_it_open = !s.got_it_open)))
 }
 
 /// The Links page's dropdown link's menu: below the link; a dismissal closes it.
@@ -1006,6 +1027,8 @@ const SCENES: &[Scene] = &[
     ("menus-dark", |s| { s.section = MENUS; s.mode = Mode::Dark; s.edit_open = true; s.edit_menu.path = vec!["sc_edit_find"]; popup::opened(s, "sc_edit_menu") }),
     ("context-menus", |s| { s.section = CONTEXT_MENUS; s.ctx_at = Some((301.0, 208.0)); s.ctx_menu.path = vec!["sc_ctx_share"]; popup::opened(s, "sc_ctx_menu") }),
     ("context-menus-dark", |s| { s.section = CONTEXT_MENUS; s.mode = Mode::Dark; s.ctx_at = Some((301.0, 208.0)); s.ctx_menu.path = vec!["sc_ctx_share"]; popup::opened(s, "sc_ctx_menu") }),
+    ("got-it", |s| { s.section = GOT_IT; s.got_it_open = true }),
+    ("got-it-dark", |s| { s.section = GOT_IT; s.mode = Mode::Dark; s.got_it_open = true }),
     ("text-fields-menu", |s| text_menu_scene(s, Mode::Light)),
     ("text-fields-menu-dark", |s| text_menu_scene(s, Mode::Dark)),
     ("split-buttons", |s| { s.section = SPLIT_BUTTONS; s.run_open = true; popup::opened(s, "sc_run_menu") }),

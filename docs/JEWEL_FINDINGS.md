@@ -40,6 +40,38 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### An `Inside` border bleeds above the top edge of the Got It balloon's outline
+
+- **Status:** open, not reported upstream yet
+- **Found:** 2026-11-17, while working on the Got It tooltip's balloon (#330, #329)
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** `jewel-foundation`, `org.jetbrains.jewel.foundation.modifier.BorderWithAlignmentNode.drawGenericBorder` (read in the 0.42.0 bytecode: for an `Outline.Generic` it strokes the path at twice the border's width into an offscreen bitmap and keeps the part inside the path); the outline is `createBalloonOutline` in `ui/component/gotit/GotItTooltipBalloonInternals.kt`
+- **Certainty:** measured, in the headless oracle (Skia's software rasteriser) and on screen at 2x (the gate's on-screen goldens, run 44015631162)
+
+**What happens.** `Modifier.border(Stroke.Alignment.Inside, 1.dp, color, shape)` on the Got It
+balloon's outline, the rounded rectangle unioned with the arrow, draws ink outside the shape: the
+row just above the top edge, away from the arrow, is about 37% covered. On a rounded rectangle, as
+a `RoundedCornerShape` or as a `GenericShape` path, and on `createBalloonOutline` without its arrow,
+the same border adds nothing outside the edge.
+
+**What should happen.** An `Inside` border should stay inside the outline, whatever the outline's
+kind, as it does for rectangles and rounded rectangles.
+
+**How we found it.** The `got_it_balloon` fixture failed its chrome check by 3.9% to 4.8%, almost all
+on the row above the balloon's top edge. Scratch fixtures in the oracle took the balloon apart:
+only the border on the outline with the arrow darkens that row.
+
+**Minimal repro.** In an oracle fixture at density 2, on `#F7F8FA`, a 165 by 48 dp `Box` with
+`.dropShadow(shape, Shadow(1.dp, Color(0xFF27282E), DpOffset(0.dp, 0.5.dp)))`, then
+`.border(Stroke.Alignment.Inside, 1.dp, Color(0xFF27282E), shape)` and `.background(Color(0xFF27282E), shape)`, where
+`shape` returns `createBalloonOutline(size, layoutDirection, density, 16.dp, 8.dp, 8.dp, GotItBalloonPosition.BELOW, 24.dp)`.
+The pixel 1 px above the top edge, away from the arrow, has red 170; without the border it is 212,
+as it is with the border and an arrow height of 0.
+
+**Effect on Ruwel.** Ruwel draws the balloon's body as an element with Rune's rounded rectangle,
+shadow and border, and its arrow as a triangle over it, so it has no bleed; its shadow matches
+Jewel's there. The difference is recorded as allowed differences in `got_it_balloon`, owned by #329.
+
 ### Bare `Checkbox` and `TriStateCheckbox` expose no accessible name
 
 - **Status:** open, not reported upstream yet

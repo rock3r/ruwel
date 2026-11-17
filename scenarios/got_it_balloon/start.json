@@ -1,0 +1,8 @@
+{
+  "name": "start",
+  "doc": "A click on the start button opens its Got It tooltip, at its start, pointing at its start edge; a click elsewhere leaves it open, as the tooltip does not close on a press outside it.",
+  "steps": [
+    {"op": "click", "key": "gi_start_open", "snap": "gi_start_shown"},
+    {"op": "click", "at": [260, 340]}
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "name": "edge",
+  "doc": "A click on the edge button opens its Got It tooltip, below a button near the right edge, kept inside the window; a click elsewhere leaves it open, as the tooltip does not close on a press outside it.",
+  "steps": [
+    {"op": "click", "key": "gi_edge_open", "snap": "gi_edge_shown"},
+    {"op": "click", "at": [260, 340]}
+  ]
+}

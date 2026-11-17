@@ -20,6 +20,7 @@ pub mod link;
 pub mod popup;
 pub mod menu;
 pub mod context_menu;
+pub mod got_it;
 pub mod menu_position;
 pub mod split_button;
 pub mod combo_box;

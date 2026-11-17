@@ -155,6 +155,7 @@ registry! {
     context_menus,
     context_submenus,
     scrolled_popups,
+    got_it_balloon,
     text_context_menu,
 }
 
