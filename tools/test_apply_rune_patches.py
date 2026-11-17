@@ -99,5 +99,22 @@ class ApplyRunePatches(unittest.TestCase):
         self.assertEqual((self.read("a.txt"), self.read("b.txt")), ("one, patched\n", "two\n"))
 
 
+    def test_a_checkout_that_is_a_git_worktree_works(self):
+        # vendor/rune as a worktree of another clone: its .git is a file, not a directory.
+        self.patch("rune-a", "a.txt", "one, patched\n")
+        other = os.path.join(self.root, "other")
+        git(self.root, "clone", "-q", self.rune, other)
+        os.rename(self.rune, os.path.join(self.root, "old-rune"))
+        git(other, "worktree", "add", "-q", "--detach", self.rune, self.rev)
+        self.assertTrue(os.path.isfile(os.path.join(self.rune, ".git")))
+        r = self.run_script(["rune-a"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.read("a.txt"), "one, patched\n")
+        self.patch("rune-a", "a.txt", "one, patched again\n")
+        r = self.run_script(["rune-a"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.read("a.txt"), "one, patched again\n")
+
+
 if __name__ == "__main__":
     unittest.main()

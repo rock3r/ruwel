@@ -7,7 +7,9 @@ H=$1
 cd "$H/vendor/rune"
 # Copies of the patches applied to this checkout, in order, so a later run can take them off before it
 # moves to another REV (tools/bump_rune.py moves REV; docs/RUNE_PATCHES.md).
-APPLIED="$H/vendor/rune/.git/ruwel-patches"
+# In the git directory of the checkout: `vendor/rune/.git` is a file when the checkout is a git
+# worktree of another clone.
+APPLIED="$(git rev-parse --absolute-git-dir)/ruwel-patches"
 # Whether the patches applied here differ from the ones listed now, in name, order or contents: a
 # patch that changed or was renamed neither applies nor comes off as it is, so all of them come off
 # and go on again.
