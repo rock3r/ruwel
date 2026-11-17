@@ -16,7 +16,9 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-inline-box.patch` | Elements set in a text's lines: `El::inline` and `rune::text::measure_inline` (#349) |
 
 Each patch owns its files: no two patches change the same file. That keeps each patch separable
-from the others when Rune moves on.
+from the others when Rune moves on. There is one exception: `rune-pixel-centring.patch` and
+`rune-inline-box.patch` both change `crates/rune/src/runtime/anchor.rs`, where Rune places
+elements, and the inline-box patch must go on after the pixel-centring one.
 
 ## rune-on_focus_change.patch
 
@@ -479,6 +481,13 @@ come off and go on again. A copy whose patch is no longer in the files, for exam
 hand, is skipped. A checkout set up before `setup.sh` kept those copies cannot be moved this
 way; `setup.sh` then asks you to delete `vendor/rune` and run it again. The patch step is
 `tools/apply_rune_patches.sh`, and `tools/test_apply_rune_patches.py` tests it.
+
+When the copies match the list, and the checkout's changes are still the ones the patches left,
+`setup.sh` changes nothing. It keeps a fingerprint of those changes, and of the files the patches created, in
+`vendor/rune/.git/ruwel-patches.state`, so it notices a reset by hand and applies the patches again. After a reset of every tracked file,
+it first deletes the files the patches created, which the reset leaves behind, and no other file.
+It doesn't check each patch on its own: a patch whose lines a later patch changed again can't be
+found as applied, or as not applied, by itself.
 
 ## Removed patches
 

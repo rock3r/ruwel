@@ -23,8 +23,33 @@ stale() {
   [ "$(ls "$APPLIED" | wc -l)" -eq "$n" ] || return 0
   return 1
 }
-if [ "$(git rev-parse HEAD)" != "$(git rev-parse "$REV^{commit}")" ] || stale; then
-  if [ -d "$APPLIED" ]; then
+# The files the applied patches created, which git doesn't track.
+created() {
+  for p in "$APPLIED"/*; do
+    [ -f "$p" ] && git apply --summary "$p" | sed -n 's/^ create mode [0-7]* //p'
+  done
+  return 0
+}
+# What the applied patches left in the checkout, recorded after they went on: a fingerprint of the
+# changes in tracked files and of the files the patches created, so a reset or a deleted file shows.
+STATE="$APPLIED.state"
+state() {
+  {
+    git diff HEAD --binary
+    created | while IFS= read -r f; do
+      if [ -f "$f" ]; then echo "$f $(git hash-object -- "$f")"; else echo "$f missing"; fi
+    done
+  } | git hash-object --stdin
+}
+# Whether the checkout is as the patches left it.
+fresh() { [ -f "$STATE" ] && [ "$(cat "$STATE")" = "$(state)" ]; }
+if [ "$(git rev-parse HEAD)" != "$(git rev-parse "$REV^{commit}")" ] || stale || { [ -d "$APPLIED" ] && ! fresh; }; then
+  if [ -d "$APPLIED" ] && [ -z "$(git status --porcelain --untracked-files=no)" ]; then
+    # A reset of the whole checkout by hand took every patch off already, but left the files the
+    # patches created, which are untracked: those go, and only those.
+    created | while IFS= read -r f; do rm -f "$f"; done
+    rm -rf "$APPLIED" "$STATE"
+  elif [ -d "$APPLIED" ]; then
     # A copy whose patch is no longer in the files, as after a reset of the checkout by hand, is
     # skipped: only a patch that is there comes off.
     for p in $(ls -r "$APPLIED"); do
@@ -35,12 +60,17 @@ if [ "$(git rev-parse HEAD)" != "$(git rev-parse "$REV^{commit}")" ] || stale; t
         exit 1
       fi
     done
-    rm -rf "$APPLIED"
+    rm -rf "$APPLIED" "$STATE"
   elif [ -n "$(git status --porcelain --untracked-files=no)" ]; then
     echo "vendor/rune has changes from an earlier setup.sh, which cannot take them off. Delete vendor/rune and run ./setup.sh again." >&2
     exit 1
   fi
   git checkout -q "$REV"
+elif [ -d "$APPLIED" ]; then
+  # Every patch listed is on, as the copies and the fingerprint say. A patch can't tell it is on by
+  # itself when a later one changes the same lines of a file after it, so they decide.
+  echo "Rune $REV: all patches are already applied."
+  exit 0
 fi
 mkdir -p "$APPLIED"
 i=0
@@ -57,3 +87,4 @@ for patch in $PATCHES; do
   fi
   cp "$H/$patch.patch" "$APPLIED/$i-$patch.patch"
 done
+state > "$STATE"

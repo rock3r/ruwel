@@ -53,6 +53,32 @@ class ApplyRunePatches(unittest.TestCase):
         with open(os.path.join(self.root, name + ".patch"), "w") as f:
             f.write(diff)
 
+    def patch_new(self, name, file, text):
+        """Writes <name>.patch: `file`, not in the base, created with `text`."""
+        path = os.path.join(self.maker, file)
+        with open(path, "w") as f:
+            f.write(text)
+        git(self.maker, "add", "-N", "--", file)
+        diff = git(self.maker, "diff", "--", file)
+        git(self.maker, "rm", "-q", "--cached", "--", file)
+        os.remove(path)
+        with open(os.path.join(self.root, name + ".patch"), "w") as f:
+            f.write(diff)
+
+    def patch_on(self, name, file, before, text):
+        """Writes <name>.patch: `file` changed from `before`, as an earlier patch leaves it, to `text`."""
+        path = os.path.join(self.maker, file)
+        with open(path, "w") as f:
+            f.write(before)
+        git(self.maker, "add", "--", file)
+        with open(path, "w") as f:
+            f.write(text)
+        diff = git(self.maker, "diff", "--", file)
+        git(self.maker, "reset", "-q", "--", file)
+        git(self.maker, "checkout", "-q", "--", file)
+        with open(os.path.join(self.root, name + ".patch"), "w") as f:
+            f.write(diff)
+
     def run_script(self, patches):
         env = dict(os.environ, REV=self.rev, PATCHES=" ".join(patches))
         return subprocess.run(["sh", SCRIPT, self.root], env=env, capture_output=True, text=True)
@@ -65,8 +91,45 @@ class ApplyRunePatches(unittest.TestCase):
         self.assertIn("applied rune-a.patch", first.stdout)
         again = self.run_script(["rune-a", "rune-b"])
         self.assertEqual(again.returncode, 0, again.stderr)
-        self.assertIn("rune-b.patch is already applied", again.stdout)
+        self.assertIn("all patches are already applied", again.stdout)
         self.assertEqual((self.read("a.txt"), self.read("b.txt")), ("one, patched\n", "two, patched\n"))
+
+    def test_patches_that_change_the_same_lines_apply_once(self):
+        # rune-b changes the line rune-a changed, so rune-a can neither go on nor come off by itself
+        # while rune-b is on: only the copies of the applied patches can tell it is on.
+        self.patch("rune-a", "a.txt", "one, patched\n")
+        self.patch_on("rune-b", "a.txt", "one, patched\n", "one, patched twice\n")
+        first = self.run_script(["rune-a", "rune-b"])
+        self.assertEqual(first.returncode, 0, first.stderr)
+        again = self.run_script(["rune-a", "rune-b"])
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(self.read("a.txt"), "one, patched twice\n")
+        # And they come off in reverse order when one of them changes.
+        self.patch_on("rune-b", "a.txt", "one, patched\n", "one, patched thrice\n")
+        changed = self.run_script(["rune-a", "rune-b"])
+        self.assertEqual(changed.returncode, 0, changed.stderr)
+        self.assertEqual(self.read("a.txt"), "one, patched thrice\n")
+
+    def test_a_reset_by_hand_with_the_same_list_applies_the_patches_again(self):
+        self.patch("rune-a", "a.txt", "one, patched\n")
+        self.patch_on("rune-b", "a.txt", "one, patched\n", "one, patched twice\n")
+        self.patch_new("rune-c", "c.txt", "new\n")  # a file the patch creates, untracked after a reset
+        self.write("mine.txt", "not from a patch\n")
+        self.assertEqual(self.run_script(["rune-a", "rune-b", "rune-c"]).returncode, 0)
+        git(self.rune, "checkout", "-q", "--", ".")
+        r = self.run_script(["rune-a", "rune-b", "rune-c"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((self.read("a.txt"), self.read("c.txt")), ("one, patched twice\n", "new\n"))
+        self.assertEqual(self.read("mine.txt"), "not from a patch\n")
+
+    def test_a_deleted_file_that_a_patch_created_comes_back(self):
+        self.patch("rune-a", "a.txt", "one, patched\n")
+        self.patch_new("rune-c", "c.txt", "new\n")
+        self.assertEqual(self.run_script(["rune-a", "rune-c"]).returncode, 0)
+        os.remove(os.path.join(self.rune, "c.txt"))
+        r = self.run_script(["rune-a", "rune-c"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((self.read("a.txt"), self.read("c.txt")), ("one, patched\n", "new\n"))
 
     def test_a_patch_that_changed_takes_all_patches_off_and_on_again(self):
         self.patch("rune-a", "a.txt", "one, patched\n")
