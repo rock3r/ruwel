@@ -48,7 +48,10 @@ The app keeps whether the menu is open, and a `MenuState` with the submenus that
 `focus_anchor_on_close`, the anchor takes the focus again as the menu closes, as Jewel's openers do; a
 context menu turns it off ([context-menus.md](context-menus.md)). The menu calls `on_dismiss` when it
 closes, with the input mode of the dismissal, as Jewel calls
-`onDismissRequest(InputMode)`. An item's `on_click` runs before the menu closes.
+`onDismissRequest(InputMode)`. An item's `on_click` runs before the menu closes. `MenuItem::new` takes a
+plain `fn(&mut S)`; `MenuItem::with_tx` takes a closure that gets the transaction too, for the
+clipboard, and may capture what it acts on, as the text menu's items capture their field's `TextEdit`
+accessor.
 
 Each entry is one of `MenuScope`'s:
 

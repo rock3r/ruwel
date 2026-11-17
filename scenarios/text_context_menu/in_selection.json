@@ -1,0 +1,9 @@
+{
+  "name": "in_selection",
+  "doc": "A double-click selects brave; a right press inside the selection, then Copy.",
+  "steps": [
+    {"op": "double_click", "at": [75, 30]},
+    {"op": "click", "at": [80, 30], "button": "secondary", "snap": "tcm_selection_menu"},
+    {"op": "click", "key": "tcm_copy"}
+  ]
+}

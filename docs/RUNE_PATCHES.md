@@ -83,6 +83,8 @@ patch:
 | `El::input_focus_empty_on_release` (#292) | `el.rs`, `el/text.rs`, `runtime/selection/click.rs`, `runtime/input/pointer.rs`, `runtime/input_click_tests.rs` |
 | `El::on_any_press` (#234) | `el/focus.rs`, `runtime.rs`, `runtime/frame.rs`, `runtime/input/gesture.rs`, `runtime/input/pointer.rs`, `runtime/input/secondary.rs`, `runtime/input/press_observer.rs` (new) |
 | `El::key_layer`, `El::key_layer_up` (#225) | `el.rs`, `el/focus.rs`, `runtime.rs`, `runtime/commit/apply.rs`, `runtime/input/app_ime.rs`, `runtime/input/gesture.rs`, `runtime/input/keys.rs`, `runtime/input/key_releases.rs`, `runtime/input/modifier_keys.rs`, `runtime/input/physical.rs`, `runtime/input/key_layer.rs` (new), `runtime/input/key_layer_tests.rs` (new) |
+| `PressSeen::text_offset`, `rune::text::word_at` (TextContextMenu) | `el.rs`, `runtime/input/press_observer.rs`, `text.rs` |
+| `El::input_selection_unfocused` (TextContextMenu) | `el.rs`, `el/text.rs`, `runtime/paint/content.rs` |
 
 ### El::input_press_drags (#285)
 
@@ -233,6 +235,44 @@ nothing. `a_secondary_press_in_a_submenu_is_not_outside_the_menu` in
 `rune-intui/src/fixtures/popup_submenus.rs` checks a secondary press in a submenu that sticks out of
 the menu. Both fail without the observer. `a_press_outside_dismisses_and_goes_no_further` in
 `rune-intui/src/ruwel/popup.rs` checks the secondary button with the others.
+
+### PressSeen::text_offset and rune::text::word_at (TextContextMenu)
+
+Jewel's text field opens its menu on a right press without taking the focus, and selects the word
+under the pointer when the press lands outside the selection (measured with the headless oracle,
+`text_context_menu` fixture). Rune's own field menu (`field_menu`) focuses the field and moves the
+caret instead, and Rune exposes no way to find the text under a point. Two read-only primitives
+fill that, and the policy stays in Ruwel:
+
+- **`PressSeen::text_offset`.** When the topmost element under a press is, or is inside, a text
+  input that edits text (`text_input(...).on_edit`), the byte of its text where a click there puts
+  the caret: the click's own hit rule (`hit` in `runtime/selection/click.rs`), with the field's
+  inset and horizontal scroll, as `field_menu` places its caret. `None` elsewhere.
+  `observe_press` already has the topmost hit target, so it finds the input from there
+  (`text_offset_at` in `runtime/input/press_observer.rs`).
+- **`rune::text::word_at(text, offset)`.** The word a double-click selects: the range from the
+  word segmenter that `unit_at` in `runtime/selection/selectable.rs` uses for `Unit::Word`.
+
+A field that wants its own menu keeps Rune's away with an `on_secondary_press` of its own: Rune then
+moves neither the focus nor the caret on a secondary press, as Jewel doesn't.
+
+The tests: `a_press_on_a_text_input_reports_the_caret_byte_there` in
+`runtime/input/press_observer.rs` (a press before the text, past its end, inside it, where a primary
+click puts the caret, and off the field), and `word_at_takes_the_word_a_double_click_selects` in
+`text.rs`. All 1824 tests of Rune's library pass.
+
+### El::input_selection_unfocused (TextContextMenu)
+
+Compose's text field draws its selection while it is unfocused too, in the same colours: after a
+right press on a field that the press doesn't focus, Jewel's field shows the word the press selected
+(`text_context_menu` fixture, scenario `caret`). Rune draws an input's selection only while the input
+has the focus, as a browser's field does (`runtime/paint/content.rs`). `El::input_selection_unfocused()`
+is an opt-in for a text input: its selection is drawn with or without the focus; the caret still
+shows only with it. Ruwel's `text_field` turns it on.
+
+The test, `an_unfocused_field_draws_its_selection_only_with_the_option` in `el/text.rs`, paints an
+unfocused field with a selection in a colour of its own, and finds that colour's rects with the
+option and none without it. All 1825 tests of Rune's library pass.
 
 ### El::key_layer (#225)
 

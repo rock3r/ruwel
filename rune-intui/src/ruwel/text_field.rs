@@ -1,10 +1,25 @@
 //! TextField (Jewel's `TextField.kt`, styled by `theme.text_field`): a bordered field with a focus
 //! outline over the focused border.
+use super::text_context_menu::{HasTextMenu, TextMenuKeys, text_menu_area};
 use super::{ComponentState, HasIx, Theme};
-use rune::{El, TextEdit, row, text_input};
+use rune::{Cx, El, TextEdit, row, text_input};
 
 pub fn text_field<S: HasIx>(t: &Theme, key: &'static str, edit: &TextEdit, placeholder: &'static str,
                               enabled: bool, access: fn(&mut S) -> &mut TextEdit) -> El {
+    field(t, key, edit, placeholder, enabled, access, false)
+}
+
+/// [`text_field`] with Jewel's text context menu (`ruwel::text_context_menu`): a right press opens
+/// it, and Rune's own field menu stays shut. The app attaches `text_context_menu` at the window
+/// root.
+#[allow(clippy::too_many_arguments)]
+pub fn text_field_with_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, keys: TextMenuKeys, edit: &TextEdit, placeholder: &'static str,
+                                             enabled: bool, access: fn(&mut S) -> &mut TextEdit) -> El {
+    text_menu_area(cx, s, field(t, keys.field, edit, placeholder, enabled, access, true), keys, enabled, access)
+}
+
+fn field<S: HasIx>(t: &Theme, key: &'static str, edit: &TextEdit, placeholder: &'static str,
+                   enabled: bool, access: fn(&mut S) -> &mut TextEdit, own_menu: bool) -> El {
     let focused = edit.focused && enabled;
     let (c, m) = (&t.text_field.colors, &t.text_field.metrics);
     // Rune's text input reports focus but not hover or press, so those stay false. Window
@@ -25,7 +40,14 @@ pub fn text_field<S: HasIx>(t: &Theme, key: &'static str, edit: &TextEdit, place
         // An empty field focuses when the press comes up inside it, as Jewel's does: Compose's
         // mouse selection has no text to start on, so only its tap focuses the field. A field with
         // text focuses on the press, as Rune's does (#292).
-        .input_focus_empty_on_release();
+        .input_focus_empty_on_release()
+        // Compose's text field draws its selection without the focus too, as after a right press
+        // on a field that doesn't take the focus (`ruwel::text_context_menu`).
+        .input_selection_unfocused();
+    // A field with Jewel's menu takes the secondary press itself, so Rune's field menu, which
+    // focuses the field and moves its caret, stays shut; the menu area opens Jewel's as the press
+    // goes down.
+    let input = if own_menu { input.on_secondary_press(|_: &mut S, _, _| {}) } else { input };
     let p = &m.content_padding;
     // The key is on the field's box, as a test tag on Jewel's TextField marks the whole field: the
     // focus of the input inside is reported under it.

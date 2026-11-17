@@ -131,11 +131,14 @@ fn label_rects(v: &Value) -> Vec<[f64; 4]> {
 }
 /// The boxes of the texts that the element keyed `key` draws, from the `elements` of Rune's dump,
 /// which holds every element, those hidden from the accessibility tree too: each text element
-/// under it but not under a keyed descendant, which is a control of its own.
+/// under it but not under a keyed descendant, which is a control of its own, and each text input
+/// there that holds text.
 fn element_text_rects(elements: &[Value], key: &str) -> Vec<[f64; 4]> {
     let Some(base) = elements.iter().find(|e| e["key"] == key).and_then(|e| e["path"].as_str()) else { return vec![] };
     let prefix = format!("{base}/");
-    elements.iter().filter(|e| e["role"] == "text").filter_map(|e| {
+    // A text input that holds text draws it as text too: a text field's value.
+    let is_text = |e: &&Value| e["role"] == "text" || (e["role"] == "textbox" && e["text"].as_str().is_some_and(|t| !t.is_empty()));
+    elements.iter().filter(is_text).filter_map(|e| {
         let rest = e["path"].as_str()?.strip_prefix(&prefix)?;
         rest.split('/').all(|seg| seg.starts_with('#')).then(|| bounds(&e["rect"]))
     }).collect()

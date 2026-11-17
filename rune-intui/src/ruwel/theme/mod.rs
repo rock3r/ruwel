@@ -59,6 +59,12 @@ tokens! {
     }
 }
 
+/// Compose desktop's `DefaultTextSelectionColors.backgroundColor`, which Jewel standalone keeps in
+/// both themes: `Color(0xFF4286F4).copy(alpha = 0.4f)` (foundation-desktop 1.12.1,
+/// `DefaultTextSelectionColors.desktop.kt`). Over a white field it draws #B3CFFB, as the oracle's
+/// text field shows.
+fn compose_selection() -> Color { rune::color::hex("#4286F4").expect("a hex colour").alpha(0.4) }
+
 /// A dump theme id and the constructor of that theme.
 pub type Variant = (&'static str, fn() -> Theme);
 
@@ -239,7 +245,7 @@ impl Theme {
             decorated_window: DecoratedWindowStyle::light(),
             title_bar: TitleBarStyle::light(p),
             extras: Extras {
-                text_selection_background: p.blue(11),
+                text_selection_background: compose_selection(),
             },
         }
     }
@@ -296,7 +302,7 @@ impl Theme {
             decorated_window: DecoratedWindowStyle::dark(),
             title_bar: TitleBarStyle::dark(p),
             extras: Extras {
-                text_selection_background: p.blue(3),
+                text_selection_background: compose_selection(),
             },
         }
     }

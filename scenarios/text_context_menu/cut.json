@@ -1,0 +1,9 @@
+{
+  "name": "cut",
+  "doc": "A double-click selects brave; a right press in it, then Cut removes it.",
+  "steps": [
+    {"op": "double_click", "at": [75, 30]},
+    {"op": "click", "at": [80, 30], "button": "secondary"},
+    {"op": "click", "key": "tcm_cut"}
+  ]
+}

@@ -155,6 +155,7 @@ registry! {
     context_menus,
     context_submenus,
     scrolled_popups,
+    text_context_menu,
 }
 
 pub fn find(name: &str) -> Option<&'static Fixture> { ALL.iter().find(|f| f.name == name) }

@@ -52,6 +52,8 @@ struct App {
     /// The frame clock in ms, from the poll hook: the Layout page's indeterminate progress bar moves on it.
     clock_ms: f64,
     name: TextEdit,
+    /// The Text fields page's text menu (`ruwel::text_context_menu`).
+    text_menu: super::text_context_menu::TextMenuState<App>,
     locked: TextEdit,
     /// The Speed search page's query.
     query: TextEdit,
@@ -108,7 +110,7 @@ struct App {
 impl Default for App {
     fn default() -> Self {
         App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, clock_ms: 0.0,
-              name: TextEdit::new(""), locked: TextEdit::new("Read-only value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
+              name: TextEdit::new(""), text_menu: Default::default(), locked: TextEdit::new("Read-only value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
               files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit_open: false, edit_menu: Default::default(), edit_picked: None,
               ctx_at: None, ctx_menu: Default::default(), ctx_picked: None,
               run_open: false, run_menu: Default::default(), ran: None,
@@ -122,6 +124,14 @@ impl HasIx for App {
     fn ix(&self) -> &Ix { &self.ix }
     fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
 }
+impl super::text_context_menu::HasTextMenu for App {
+    fn text_menu(&self) -> &super::text_context_menu::TextMenuState<App> { &self.text_menu }
+    fn text_menu_mut(&mut self) -> &mut super::text_context_menu::TextMenuState<App> { &mut self.text_menu }
+}
+/// The Text fields page's name field, with Jewel's text menu.
+const NAME_KEYS: super::text_context_menu::TextMenuKeys = super::text_context_menu::TextMenuKeys {
+    field: "tf_name", menu: "tf_name_menu", cut: "tf_name_cut", copy: "tf_name_copy", paste: "tf_name_paste", select_all: "tf_name_select_all",
+};
 impl HasScrolls for App {
     fn scrolls(&self) -> &Scrolls { &self.scrolls }
 }
@@ -229,7 +239,8 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
             .child(slider(s, t, "sl_off", 0.3, (0.0, 1.0), 0, false, |_, _| {}, |_| {}).w(240.0))
             .child(caption(t, "A disabled slider".into())),
         5 => body
-            .child(row().w(240.0).child(text_field::<App>(t, "tf_name", &s.name, "Your name", true, name_edit)))
+            .child(row().w(240.0).child(super::text_field::text_field_with_menu::<App>(cx, s, t, NAME_KEYS, &s.name, "Your name", true, name_edit)))
+            .child(caption(t, "Right-click the first field for its menu".into()))
             .child(row().w(240.0).child(text_field::<App>(t, "tf_locked", &s.locked, "", false, locked_edit))),
         6 => body.child(icons::page(s.icons.as_ref(), t, scale)),
         7 => body.child(icons::patching_page(s.icons.as_ref(), t, scale)),
@@ -428,6 +439,12 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
         let none;
         let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
         return root.child(super::menu::popup_menu(cx, s, t, icons, sort_props(), sort_entries()));
+    }
+    // And the Text fields page's text menu.
+    if s.section == 5 && s.text_menu.open.is_some() {
+        let none;
+        let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
+        if let Some(menu) = super::text_context_menu::text_context_menu(cx, s, t, icons) { return root.child(menu) }
     }
     // And the Context menus page's menu, at the press point.
     if s.section == CONTEXT_MENUS && let Some(at) = s.ctx_at {
@@ -1198,6 +1215,25 @@ mod tests {
 
     /// The Context menus page: a right-click in the box opens the menu at the pointer, with nothing
     /// focused; Down twice reaches Copy, and a click on Select All picks it and closes the menu.
+    /// The Text fields page's name field: a right-click on a word selects it and opens Jewel's
+    /// text menu, and Select all selects the whole name.
+    #[test]
+    fn the_text_fields_page_opens_the_text_menu() {
+        use rune::PointerButton;
+        let mut rt = crate::ruwel::fonts::runtime(App { section: 5, name: TextEdit::new("Ada Lovelace"), ..App::default() }, view, (720.0, 420.0), Env::new(false, 2.0));
+        let settle = |rt: &mut Runtime<App>| for _ in 0..5 { rt.frame(1.0 / 60.0); };
+        settle(&mut rt);
+        let field = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("tf_name")).unwrap().rect;
+        let (x, y) = (field[0] + 14.0, field[1] + field[3] / 2.0);
+        rt.pointer_move(x, y); rt.button_down(x, y, PointerButton::Secondary); rt.button_up(x, y, PointerButton::Secondary); settle(&mut rt);
+        assert!(rt.state.text_menu.open.is_some());
+        assert_eq!(rt.state.name.range(), (0, 3), "the word under the press");
+        let (ax, ay) = rt.find("tf_name_select_all").unwrap();
+        rt.pointer_move(ax, ay); settle(&mut rt); rt.pointer_down(ax, ay); rt.pointer_up(ax, ay); settle(&mut rt);
+        assert_eq!(rt.state.name.range(), (0, 12));
+        assert!(rt.state.text_menu.open.is_none());
+    }
+
     #[test]
     fn the_context_menus_page_opens_its_menu_at_the_pointer() {
         use rune::{Key, KeyEvent, Mods, PointerButton};

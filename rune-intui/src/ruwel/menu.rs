@@ -119,13 +119,19 @@ pub struct MenuItem<S> {
     pub enabled: bool,
     /// Whether the item is selected: it takes the focus when the menu opens (1014-1016).
     pub selected: bool,
-    pub on_click: fn(&mut S),
+    /// What a click, Enter or Space on the item does, before the menu closes.
+    pub on_click: Action<S>,
 }
 
-impl<S> MenuItem<S> {
+impl<S: 'static> MenuItem<S> {
     /// An enabled item with no icon and no keybinding.
     pub fn new(key: &'static str, text: &'static str, on_click: fn(&mut S)) -> MenuItem<S> {
-        MenuItem { key, text, icon: None, keybinding: &[], enabled: true, selected: false, on_click }
+        Self::with_tx(key, text, move |s: &mut S, _: &mut Tx| on_click(s))
+    }
+    /// [`MenuItem::new`] with an action that takes the transaction, for the clipboard, and may
+    /// capture what it acts on, such as a text field's `TextEdit` accessor.
+    pub fn with_tx(key: &'static str, text: &'static str, on_click: impl Fn(&mut S, &mut Tx) + 'static) -> MenuItem<S> {
+        MenuItem { key, text, icon: None, keybinding: &[], enabled: true, selected: false, on_click: Rc::new(on_click) }
     }
     pub fn icon(self, icon: IconKey) -> Self { MenuItem { icon: Some(icon), ..self } }
     pub fn keybinding(self, parts: &'static [&'static str]) -> Self { MenuItem { keybinding: parts, ..self } }
@@ -592,8 +598,8 @@ fn item<S: HasIx>(s: &S, t: &Theme, ms: &MenuStyle, icons: &Icons, lv: &Level<S>
     let (state, state_mut) = (lv.state, lv.state_mut);
     let activate: Action<S> = match e {
         Entry::Item(i) => {
-            let (on_click, close_all) = (i.on_click, lv.close_all.clone());
-            Rc::new(move |s: &mut S, tx: &mut Tx| { on_click(s); let mode = state(s).input_mode; close_all(s, mode, tx) })
+            let (on_click, close_all) = (i.on_click.clone(), lv.close_all.clone());
+            Rc::new(move |s: &mut S, tx: &mut Tx| { on_click(s, tx); let mode = state(s).input_mode; close_all(s, mode, tx) })
         }
         Entry::Submenu(_) => Rc::new(move |s: &mut S, _: &mut Tx| {
             let path = &mut state_mut(s).path;

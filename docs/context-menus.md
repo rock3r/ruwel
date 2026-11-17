@@ -77,6 +77,28 @@ it, opens on Share's right again, over the first menu, as in Jewel. The keys are
 at its first item, Left closes the innermost submenu with its item focused again, and Escape closes
 the whole menu. A click on an item of any submenu runs it and closes them all.
 
+## Text fields
+
+`text_field_with_menu` is a text field with Jewel's `TextContextMenu` (`ruwel::text_context_menu`):
+Cut, Copy and Paste with their icons, a divider, and Select all, each with its keybinding hint
+(`⌘X` on macOS, `Ctrl+X` elsewhere). It is the same context menu: it opens where the secondary
+button goes down, 2 pt lower. The app keeps one `TextMenuState` for all its fields, as one menu
+opens at a time, implements `HasTextMenu`, and attaches `text_context_menu` at the window root.
+
+What the right press does, as the headless oracle measures Jewel's (`text_context_menu` fixture):
+
+- **The focus doesn't move.** An unfocused field stays unfocused, and a control that had the
+  focus keeps it. The items act on the field all the same.
+- **The selection.** A press outside the selection, or with none, selects the word under the
+  pointer, the word a double-click selects. A press inside the selection keeps it.
+- **The items.** Cut and Copy are enabled with a selection; Paste when the clipboard holds text,
+  which the menu reads as it opens. Copy leaves the caret at the selection's end, Cut removes the
+  selection, and Select all selects the whole text.
+
+The field takes its secondary press itself, so Rune's own field menu, which focuses the field and
+moves its caret, stays shut. The area reads the byte under the press from `PressSeen::text_offset`
+and the word from `rune::text::word_at` (rune-ruwel-input.patch, [RUNE_PATCHES.md](RUNE_PATCHES.md)).
+
 ## Tests
 
 The `context_menus` fixture is the same area on both sides, filling the window less its padding,
@@ -102,3 +124,12 @@ nested More submenu with Print, and Select All. Its scenarios, `hover`, `keyboar
 submenus against the headless oracle's Jewel. The one-item More submenu's corners and shadow edge
 antialias a little darker than Jewel's, as every Ruwel popup's do, which a menu that small shows
 over the chrome budget in `near_right`: an allowed difference records it, owned by #307.
+
+The `text_context_menu` fixture is a field holding "Hello brave world" and an Other button. Its
+scenarios `caret`, `in_selection`, `outside_selection`, `cut` and `select_all` measure the focus, the
+selection and the text after each step, which `the_text_menu_takes_the_steps_jewels_does` checks.
+The oracle gives the field a clipboard in memory, empty at each scenario: Compose's desktop
+clipboard is the system's, which Cut would overwrite on the machine that runs it. The headless
+Rune runs have no clipboard, so `cut_and_paste_go_through_the_clipboard` checks Paste with Rune's
+memory clipboard. The showcase's `the_text_fields_page_opens_the_text_menu` opens the menu on the
+Text fields page.

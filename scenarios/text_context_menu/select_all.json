@@ -1,0 +1,9 @@
+{
+  "name": "select_all",
+  "doc": "From the Other button's focus, a right press in the field, then Select All.",
+  "steps": [
+    {"op": "click", "key": "tcm_other"},
+    {"op": "click", "at": [75, 30], "button": "secondary"},
+    {"op": "click", "key": "tcm_select_all"}
+  ]
+}

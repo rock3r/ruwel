@@ -1,26 +1,31 @@
 diff --git a/crates/rune/src/el.rs b/crates/rune/src/el.rs
-index ecd8bcaa524ba15139821527ded3ba6f16f6676a..8c4d19db1b93c97bb0caba061c3d4535e16184be 100644
+index ecd8bcaa524ba15139821527ded3ba6f16f6676a..9152131b3495b54f6dd047db0bdedd5b6f162f36 100644
 --- a/crates/rune/src/el.rs
 +++ b/crates/rune/src/el.rs
-@@ -117,6 +117,17 @@ pub enum Phase {
+@@ -117,6 +117,22 @@ pub enum Phase {
  }
  
  /// A pointer gesture on an element. `x`, `y`, `start_x`, `start_y`, `w` and `h` are in the
 +/// A press an [`El::on_any_press`] observer is told of: its button, its window point, and
 +/// whether it lands on the observing element, as Rune's hit test finds it: inside the part of the
 +/// element its ancestors' clips leave visible, and not on something drawn over it that isn't one
-+/// of its descendants.
++/// of its descendants. When it lands on a text input that edits text, `text_offset` is the byte of
++/// that input's text where a click there puts the caret.
 +#[derive(Clone, Copy, Debug, PartialEq)]
 +pub struct PressSeen {
 +    pub button: crate::PointerButton,
 +    pub at: [f32; 2],
 +    pub on_self: bool,
++    /// The byte of the text where a click at `at` would put the caret, by the click's own hit
++    /// rule, when the topmost element under the press is, or is inside, a text input that edits
++    /// text (`text_input(...).on_edit`); `None` elsewhere.
++    pub text_offset: Option<usize>,
 +}
 +
  /// element's own layout points: from its top-left as drawn (after scrolling and live
  /// offsets), divided by any scale it draws at, so they hold on a zoomed canvas.
  #[derive(Clone, Copy, Debug)]
-@@ -203,6 +214,10 @@ pub struct PointerEvent {
+@@ -203,6 +219,10 @@ pub struct PointerEvent {
      pub y: f32,
      pub window_x: f32,
      pub window_y: f32,
@@ -31,7 +36,7 @@ index ecd8bcaa524ba15139821527ded3ba6f16f6676a..8c4d19db1b93c97bb0caba061c3d4535
  }
  
  impl PointerEvent {
-@@ -286,6 +301,11 @@ pub struct InputSpec {
+@@ -286,6 +306,13 @@ pub struct InputSpec {
      pub(crate) pill_style: Option<PillStyleFn>,
      pub(crate) access: Option<EditFn>,
      pub(crate) submit: Option<PressFn>,
@@ -40,19 +45,22 @@ index ecd8bcaa524ba15139821527ded3ba6f16f6676a..8c4d19db1b93c97bb0caba061c3d4535
 +    /// `El::input_focus_empty_on_release`: a press on the field while it is empty and unfocused
 +    /// focuses it when the press comes up inside it, not when it goes down.
 +    pub(crate) empty_focus_on_release: bool,
++    /// `El::input_selection_unfocused`: the field draws its selection while it is unfocused too.
++    pub(crate) selection_unfocused: bool,
      pub(crate) key: Option<InputKeyFn>,
      pub(crate) change: Option<PressFn>,
      pub(crate) paste: Option<InputPasteFn>,
-@@ -701,6 +721,8 @@ pub fn text_input(edit: &TextEdit, style: TextStyle) -> El {
+@@ -701,6 +728,9 @@ pub fn text_input(edit: &TextEdit, style: TextStyle) -> El {
          pill_style: None,
          access: None,
          submit: None,
 +        press_drags: false,
 +        empty_focus_on_release: false,
++        selection_unfocused: false,
          key: None,
          change: None,
          paste: None,
-@@ -929,6 +951,20 @@ impl El {
+@@ -929,6 +959,20 @@ impl El {
          self.cold_mut().focus.key = Some(Rc::new(move |s, key, tx| f(downcast::<S>(s), key, tx)));
          self
      }
@@ -118,10 +126,10 @@ index d658e7ae880a516893eeab9ca46d4d29e6f2216a..43c90c42cc55e7a8e1d4b71198265238
      };
  }
 diff --git a/crates/rune/src/el/text.rs b/crates/rune/src/el/text.rs
-index 4bd04970d7db72e1839922f725487402c0cd52d5..47f0420f54dc580904f6105791fc0ec76d999a44 100644
+index 4bd04970d7db72e1839922f725487402c0cd52d5..2def4c18b0505b9bd78d1eedf7c4964ffaaf82a8 100644
 --- a/crates/rune/src/el/text.rs
 +++ b/crates/rune/src/el/text.rs
-@@ -596,6 +596,25 @@ impl El {
+@@ -596,9 +596,67 @@ impl El {
          }
          self
      }
@@ -144,9 +152,51 @@ index 4bd04970d7db72e1839922f725487402c0cd52d5..47f0420f54dc580904f6105791fc0ec7
 +        if let Some(i) = self.cold.get_mut_if_some().and_then(|c| c.input.as_deref_mut()) { i.empty_focus_on_release = true; }
 +        self
 +    }
++    /// Draws this text field's selection while it is unfocused too, as Compose's text field does, in
++    /// the same colours. Without it, a field shows its selection only while it has the focus, as a
++    /// browser's does. The caret still shows only with the focus.
++    pub fn input_selection_unfocused(mut self) -> Self {
++        if let Some(i) = self.cold.get_mut_if_some().and_then(|c| c.input.as_deref_mut()) { i.selection_unfocused = true; }
++        self
++    }
      /// Let dependent layout reflow when this input changes; the typed text remains immediate.
      pub fn animate_edit_layout(mut self) -> Self {
          if let Some(i) = self.cold.get_mut_if_some().and_then(|c| c.input.as_deref_mut()) { i.animate_layout = true; }
+         self
+     }
+ }
++
++#[cfg(test)]
++mod selection_unfocused_tests {
++    use crate::{Color, Cx, El, Env, Runtime, TextEdit, TextStyle, col, text_input};
++
++    struct St { field: TextEdit, unfocused: bool }
++
++    /// A field whose selection is pure green, with `input_selection_unfocused` when `unfocused`.
++    fn view(s: &St, _: &mut Cx<St>) -> El {
++        let green = Color { r: 0.0, g: 1.0, b: 0.0, a: 1.0 };
++        let f = text_input(&s.field, TextStyle::new(14.0, 400.0)).single_line().key("field").size(200.0, 24.0)
++            .on_edit(|s: &mut St| &mut s.field).caret(Color::BLACK, green);
++        col().w_full().h_full().child(if s.unfocused { f.input_selection_unfocused() } else { f })
++    }
++
++    /// The pure green rects drawn: the selection's.
++    fn selection_rects(unfocused: bool) -> usize {
++        let mut field = TextEdit::new("Hello brave world");
++        field.set_selection(6, 11);
++        let mut rt = Runtime::new(St { field, unfocused }, view, (300.0, 100.0), Env::new(true, 2.0));
++        rt.frame(0.0);
++        assert!(!rt.state.field.focused);
++        rt.instances.iter().filter(|q| q.fill == [0.0, 1.0, 0.0, 1.0]).count()
++    }
++
++    /// An unfocused field draws its selection with the option, and not without it.
++    #[test]
++    fn an_unfocused_field_draws_its_selection_only_with_the_option() {
++        assert_eq!(selection_rects(false), 0);
++        assert!(selection_rects(true) > 0);
++    }
++}
 diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
 index 5995c36dccf8339e3c7d2b383f9d7c5f8b575729..6878eaefa00a4c86cfcf4d7097745bd4fd3b00d2 100644
 --- a/crates/rune/src/runtime.rs
@@ -991,10 +1041,10 @@ index 8f057f13d93b27b1373437a6c0906eb909a496ba..4653c8cd54d007074d37e97f582371c7
          let (has_drag, has_press, has_double) = (n.handlers.on_drag.is_some() && !self.drags_out(n), n.handlers.on_press.is_some(), n.handlers.on_double_press.is_some());
 diff --git a/crates/rune/src/runtime/input/press_observer.rs b/crates/rune/src/runtime/input/press_observer.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..8b4dddfb751c75357bfa85350c913bbac529b0fe
+index 0000000000000000000000000000000000000000..f77b777d10c06d4a6b781c9e0fa77f09bfabdc37
 --- /dev/null
 +++ b/crates/rune/src/runtime/input/press_observer.rs
-@@ -0,0 +1,275 @@
+@@ -0,0 +1,338 @@
 +//! `El::on_any_press`: an element observes each press in the window without taking it, so an
 +//! in-window popup that isn't focusable can close on a press outside it while the press still
 +//! reaches what it lands on, as Compose's outside listener does (`CanvasLayersComposeScene.skiko.kt`
@@ -1058,8 +1108,26 @@ index 0000000000000000000000000000000000000000..8b4dddfb751c75357bfa85350c913bba
 +            .filter(|&i| self.nodes[i].focus.press_observer.is_some() && self.allowed(i) && !self.is_exiting(self.nodes[i].id))
 +            .map(|i| (self.nodes[i].path.clone(), self.press_lands_on(i, top, x, y)))
 +            .collect();
-+        let seen = |on_self| crate::el::PressSeen { button, at: [x, y], on_self };
++        let text_offset = top.and_then(|(_, t)| self.text_offset_at(t, x, y));
++        let seen = |on_self| crate::el::PressSeen { button, at: [x, y], on_self, text_offset };
 +        self.observed_presses.extend(observers.into_iter().map(|(path, on)| (path, seen(on))));
++    }
++
++    /// The byte of the text a click at window point (x, y) puts the caret at, in the text input
++    /// that edits text nearest to node `t` (it or an ancestor), as `field_menu` places a caret.
++    fn text_offset_at(&mut self, t: usize, x: f32, y: f32) -> Option<usize> {
++        let i = std::iter::successors(Some(t), |&j| self.nodes[j].parent)
++            .find(|&j| self.nodes[j].input.as_ref().is_some_and(|input| input.access.is_some()))?;
++        let n = &self.nodes[i];
++        let input = n.input.as_deref()?;
++        let (access, single) = (input.access.clone()?, input.single_line);
++        let layout = n.text_layout.clone()?;
++        let scroll = self.input_scroll.get(&n.path).copied().unwrap_or(0.0);
++        let inset = n.inset;
++        let [lx, ly] = self.to_local(i, x, y);
++        let s = self.env.scale;
++        let e = access(states!(self));
++        Some(super::input_click::hit(e, &layout, lx - inset[0] + scroll, ly - inset[1], s, single).caret)
 +    }
 +
 +    /// Whether a press at (x, y) lands on observer `i`: inside its clipped rect, and not on a hit
@@ -1270,6 +1338,51 @@ index 0000000000000000000000000000000000000000..8b4dddfb751c75357bfa85350c913bba
 +        assert_eq!(rt.state.log, ["in_modal Primary 150,150"]);
 +    }
 +}
++
++#[cfg(test)]
++mod text_offset_tests {
++    use super::*;
++    use crate::{PointerButton, TextEdit, TextStyle, col, text_input};
++
++    struct St { field: TextEdit, seen: Vec<Option<usize>> }
++
++    /// A text field 200 by 24 at the window's top-left, with a menu of its own, inside a column that
++    /// observes every press, and below it empty space.
++    fn view(s: &St, _: &mut Cx<St>) -> El {
++        col().w_full().h_full().on_any_press(|s: &mut St, p: crate::el::PressSeen, _| s.seen.push(p.text_offset))
++            .child(text_input(&s.field, TextStyle::new(14.0, 400.0)).single_line().key("field").size(200.0, 24.0).on_edit(|s: &mut St| &mut s.field)
++                // A menu of its own, so Rune's field menu, which moves the caret, stays shut.
++                .on_secondary_press(|_: &mut St, _, _| {}))
++    }
++
++    fn press(rt: &mut Runtime<St>, x: f32, y: f32) {
++        rt.button_down(x, y, PointerButton::Secondary);
++        rt.frame(0.016);
++        rt.button_up(x, y, PointerButton::Secondary);
++        rt.frame(0.032);
++    }
++
++    /// A press on a text input reports the byte a click there puts the caret at: before the text,
++    /// past its end, and inside it by the click's own rule. A press off the input reports none, and
++    /// the secondary press on a field with a menu of its own moves no caret.
++    #[test]
++    fn a_press_on_a_text_input_reports_the_caret_byte_there() {
++        let mut rt = Runtime::new(St { field: TextEdit::new("Hello brave world"), seen: vec![] }, view, (300.0, 100.0), Env::new(true, 2.0));
++        rt.frame(0.0);
++        let caret_at = |rt: &mut Runtime<St>, x: f32| { rt.pointer_move(x, 12.0); rt.pointer_down(x, 12.0); rt.pointer_up(x, 12.0); rt.frame(0.1); rt.state.field.range().0 };
++        let mid = 60.0;
++        let clicked = caret_at(&mut rt, mid);
++        rt.state.field.set_caret(17);
++        rt.state.seen.clear();
++        press(&mut rt, 0.5, 12.0);
++        press(&mut rt, 199.0, 12.0);
++        press(&mut rt, mid, 12.0);
++        press(&mut rt, 100.0, 60.0);
++        assert_eq!(rt.state.seen, [Some(0), Some(17), Some(clicked), None]);
++        assert!(clicked > 0 && clicked < 17, "a press inside the text lands inside it: {clicked}");
++        assert_eq!(rt.state.field.range(), (17, 17), "a secondary press moves no caret by itself");
++    }
++}
 diff --git a/crates/rune/src/runtime/input/secondary.rs b/crates/rune/src/runtime/input/secondary.rs
 index d887aba4623e2b606b5ced2c466ce69d84fa4bf5..474097cb5480cd93cd6211bef97c5dc862a67f9f 100644
 --- a/crates/rune/src/runtime/input/secondary.rs
@@ -1477,6 +1590,30 @@ index 0f599da44e0e01dc31d35700c60426c1198bbe4c..0a09c7df365389f8aa01e1c63a11b3ec
 +    rt.frame(1.0 / 60.0);
 +    assert!(rt.state.full.anchor != rt.state.full.focus, "the drag selected");
 +}
+diff --git a/crates/rune/src/runtime/paint/content.rs b/crates/rune/src/runtime/paint/content.rs
+index c7c989952f7e8ac8ab51d318e3b4fd7b1c7c46f2..9645b5663faef90b959405f8bb8d2eefc34676ed 100644
+--- a/crates/rune/src/runtime/paint/content.rs
++++ b/crates/rune/src/runtime/paint/content.rs
+@@ -256,7 +256,8 @@ impl<S: 'static> Runtime<S> {
+                             .map(|g| zoom_glyph(g, pl_origin, pl_r_origin, tk / raster)));
+                     }
+                 }
+-                if e.focused && !departing {
++                // `El::input_selection_unfocused`: the selection shows without the focus too.
++                if (e.focused || inp.selection_unfocused) && !departing {
+                     let (a, b) = e.range();
+                     if a != b && e.preedit().is_none() {
+                         let (da, db) = e.display_selection_range(a, b);
+@@ -266,6 +267,9 @@ impl<S: 'static> Runtime<S> {
+                             origin, tk, premul(highlight, o, srgb), s, clip, fade);
+                         selected_ink = ink.map(|c| (da, db, premul(c, o, srgb)));
+                     }
++                }
++                if e.focused && !departing {
++                    let (a, b) = e.range();
+                     // A range selection hides the caret, as a browser's field and a native one do.
+                     if a == b || e.is_composing() {
+                         caret = input_caret;
 diff --git a/crates/rune/src/runtime/selection/click.rs b/crates/rune/src/runtime/selection/click.rs
 index ce44d6ea12889ab97005c0f306c2e9d945a6a6b0..feab77a761b284268a50c601104222ca70e044b8 100644
 --- a/crates/rune/src/runtime/selection/click.rs
@@ -1556,3 +1693,34 @@ index ce44d6ea12889ab97005c0f306c2e9d945a6a6b0..feab77a761b284268a50c601104222ca
      pub(super) fn input_drag(&mut self, x: f32, y: f32, drag_move: bool) {
          if !drag_move {
              return;
+diff --git a/crates/rune/src/text.rs b/crates/rune/src/text.rs
+index edc6ecc6dd5a24c705664fcbd0baf545989c0822..865bdc77a26e4df1d495225e78cf215672eaaefa 100644
+--- a/crates/rune/src/text.rs
++++ b/crates/rune/src/text.rs
+@@ -1033,3 +1033,26 @@ mod quality_tests;
+ #[cfg(test)]
+ #[path = "text/rewrap_tests.rs"]
+ mod rewrap_tests;
++
++/// The word of `text` around byte `offset`, as a double-click selects it in a text input: Unicode
++/// word boundaries (ICU's word segmenter), so a click on a space or punctuation takes that run.
++/// An offset at the end of the text takes the word before it.
++pub fn word_at(text: &str, offset: usize) -> std::ops::Range<usize> {
++    let (a, b) = crate::runtime::selectable::unit_at(text, offset.min(text.len()), crate::runtime::selectable::Unit::Word);
++    a..b
++}
++
++#[cfg(test)]
++mod word_at_tests {
++    /// A word, the space between two, the end of the text, and an offset past it.
++    #[test]
++    fn word_at_takes_the_word_a_double_click_selects() {
++        let t = "Hello brave world";
++        assert_eq!(super::word_at(t, 8), 6..11);
++        assert_eq!(super::word_at(t, 6), 6..11);
++        assert_eq!(super::word_at(t, 5), 5..6);
++        assert_eq!(super::word_at(t, 17), 12..17);
++        assert_eq!(super::word_at(t, 99), 12..17);
++        assert_eq!(super::word_at("", 0), 0..0);
++    }
++}

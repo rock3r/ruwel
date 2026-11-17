@@ -1,0 +1,9 @@
+{
+  "name": "outside_selection",
+  "doc": "A double-click selects Hello; a right press on world, outside the selection; Escape closes the menu.",
+  "steps": [
+    {"op": "double_click", "at": [40, 30]},
+    {"op": "click", "at": [115, 30], "button": "secondary"},
+    {"op": "key", "name": "Escape"}
+  ]
+}
