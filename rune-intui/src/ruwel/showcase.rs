@@ -128,6 +128,22 @@ impl super::text_context_menu::HasTextMenu for App {
     fn text_menu(&self) -> &super::text_context_menu::TextMenuState<App> { &self.text_menu }
     fn text_menu_mut(&mut self) -> &mut super::text_context_menu::TextMenuState<App> { &mut self.text_menu }
 }
+/// The Text fields page with the name field's text menu open, as a right press on "Ada" in
+/// "Ada Lovelace" leaves it: the word selected, the field unfocused.
+fn text_menu_scene(s: &mut App, mode: Mode) {
+    s.section = TEXT_FIELDS;
+    s.mode = mode;
+    s.name = TextEdit::new("Ada Lovelace");
+    s.name.set_selection(0, 3);
+    s.text_menu = super::text_context_menu::TextMenuState {
+        open: Some(super::text_context_menu::OpenTextMenu { keys: NAME_KEYS, at: TEXT_MENU_AT, edit: name_edit, selected: true }),
+        ..Default::default()
+    };
+    popup::opened(s, NAME_KEYS.menu);
+}
+/// Where the scene's right press went down, in window points: on "Ada".
+const TEXT_MENU_AT: (f32, f32) = (222.0, 127.0);
+
 /// The Text fields page's name field, with Jewel's text menu.
 const NAME_KEYS: super::text_context_menu::TextMenuKeys = super::text_context_menu::TextMenuKeys {
     field: "tf_name", menu: "tf_name_menu", cut: "tf_name_cut", copy: "tf_name_copy", paste: "tf_name_paste", select_all: "tf_name_select_all",
@@ -238,7 +254,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
             .child(caption(t, format!("Zoom step {} of 4", (s.zoom * 4.0).round() as u32)))
             .child(slider(s, t, "sl_off", 0.3, (0.0, 1.0), 0, false, |_, _| {}, |_| {}).w(240.0))
             .child(caption(t, "A disabled slider".into())),
-        5 => body
+        TEXT_FIELDS => body
             .child(row().w(240.0).child(super::text_field::text_field_with_menu::<App>(cx, s, t, NAME_KEYS, &s.name, "Your name", true, name_edit)))
             .child(caption(t, "Right-click the first field for its menu".into()))
             .child(row().w(240.0).child(text_field::<App>(t, "tf_locked", &s.locked, "", false, locked_edit))),
@@ -441,7 +457,7 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
         return root.child(super::menu::popup_menu(cx, s, t, icons, sort_props(), sort_entries()));
     }
     // And the Text fields page's text menu.
-    if s.section == 5 && s.text_menu.open.is_some() {
+    if s.section == TEXT_FIELDS && s.text_menu.open.is_some() {
         let none;
         let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
         if let Some(menu) = super::text_context_menu::text_context_menu(cx, s, t, icons) { return root.child(menu) }
@@ -748,6 +764,7 @@ fn menus_page(s: &App, t: &Theme, body: El) -> El {
 
 /// The Context menus page's section.
 const CONTEXT_MENUS: usize = 25;
+const TEXT_FIELDS: usize = 5;
 
 /// The Context menus page's menu: in its area; a dismissal closes it.
 fn ctx_props() -> super::menu::MenuProps<App> {
@@ -956,10 +973,10 @@ const SCENES: &[Scene] = &[
     ("links", |s| s.section = 3), ("links-dropdown", |s| { s.section = 3; s.sort_open = true; popup::opened(s, "lnk_sort_menu") }),
     ("links-dropdown-dark", |s| { s.section = 3; s.mode = Mode::Dark; s.sort_open = true; popup::opened(s, "lnk_sort_menu") }),
     ("sliders", |s| s.section = 4), ("sliders-dark", |s| { s.section = 4; s.mode = Mode::Dark }),
-    ("fields", |s| s.section = 5),
+    ("fields", |s| s.section = TEXT_FIELDS),
     ("buttons-dark", |s| { s.section = 0; s.mode = Mode::Dark }), ("checkboxes-dark", |s| { s.section = 1; s.mode = Mode::Dark }),
     ("radios-dark", |s| { s.section = 2; s.mode = Mode::Dark }), ("links-dark", |s| { s.section = 3; s.mode = Mode::Dark }),
-    ("fields-dark", |s| { s.section = 5; s.mode = Mode::Dark }),
+    ("fields-dark", |s| { s.section = TEXT_FIELDS; s.mode = Mode::Dark }),
     ("links-lightheader", |s| { s.section = 3; s.mode = Mode::LightHeader }),
     ("icons", |s| s.section = 6), ("icons-dark", |s| { s.section = 6; s.mode = Mode::Dark }),
     ("patching", |s| s.section = 7), ("patching-dark", |s| { s.section = 7; s.mode = Mode::Dark }),
@@ -989,6 +1006,8 @@ const SCENES: &[Scene] = &[
     ("menus-dark", |s| { s.section = MENUS; s.mode = Mode::Dark; s.edit_open = true; s.edit_menu.path = vec!["sc_edit_find"]; popup::opened(s, "sc_edit_menu") }),
     ("context-menus", |s| { s.section = CONTEXT_MENUS; s.ctx_at = Some((301.0, 208.0)); s.ctx_menu.path = vec!["sc_ctx_share"]; popup::opened(s, "sc_ctx_menu") }),
     ("context-menus-dark", |s| { s.section = CONTEXT_MENUS; s.mode = Mode::Dark; s.ctx_at = Some((301.0, 208.0)); s.ctx_menu.path = vec!["sc_ctx_share"]; popup::opened(s, "sc_ctx_menu") }),
+    ("text-fields-menu", |s| text_menu_scene(s, Mode::Light)),
+    ("text-fields-menu-dark", |s| text_menu_scene(s, Mode::Dark)),
     ("split-buttons", |s| { s.section = SPLIT_BUTTONS; s.run_open = true; popup::opened(s, "sc_run_menu") }),
     ("split-buttons-dark", |s| { s.section = SPLIT_BUTTONS; s.mode = Mode::Dark; s.run_open = true; popup::opened(s, "sc_run_menu") }),
     // An open tooltip on the selected Show as list button, and one on the label.
@@ -1220,7 +1239,7 @@ mod tests {
     #[test]
     fn the_text_fields_page_opens_the_text_menu() {
         use rune::PointerButton;
-        let mut rt = crate::ruwel::fonts::runtime(App { section: 5, name: TextEdit::new("Ada Lovelace"), ..App::default() }, view, (720.0, 420.0), Env::new(false, 2.0));
+        let mut rt = crate::ruwel::fonts::runtime(App { section: TEXT_FIELDS, name: TextEdit::new("Ada Lovelace"), ..App::default() }, view, (720.0, 420.0), Env::new(false, 2.0));
         let settle = |rt: &mut Runtime<App>| for _ in 0..5 { rt.frame(1.0 / 60.0); };
         settle(&mut rt);
         let field = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("tf_name")).unwrap().rect;

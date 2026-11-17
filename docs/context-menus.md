@@ -85,6 +85,10 @@ Cut, Copy and Paste with their icons, a divider, and Select all, each with its k
 button goes down, 2 pt lower. The app keeps one `TextMenuState` for all its fields, as one menu
 opens at a time, implements `HasTextMenu`, and attaches `text_context_menu` at the window root.
 
+![The showcase's Text fields page in the light theme: a text field holding "Ada Lovelace" with the word Ada selected, and below the pointer the text menu with Cut and Copy, a disabled Paste, their icons and keybinding hints, a separator and Select all](img/text-fields-menu.png)
+
+![The same page in the dark theme](img/text-fields-menu-dark.png)
+
 What the right press does, as the headless oracle measures Jewel's (`text_context_menu` fixture):
 
 - **The focus doesn't move.** An unfocused field stays unfocused, and a control that had the
