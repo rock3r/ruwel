@@ -12,7 +12,8 @@
 //! 4. `offscreen`: a text, control, icon, image, separator, progress bar, or popup frame extending
 //!    past the window on an axis where no scroll viewport clips it.
 //! 5. `text-overlap`: two texts in the same paint layer whose visible boxes overlap, unless one is
-//!    stuck sticky or an opaque fill painted between them covers the earlier text.
+//!    stuck sticky, one is set in the other's lines (`El::inline`), or an opaque fill painted
+//!    between them covers the earlier text.
 //! 6. `duplicate-key`: two mounted elements in the same frame sharing one `El::key`.
 //! 7. `control-overlap`: two interactive controls in the same paint layer whose visible boxes
 //!    overlap on both axes when neither is an ancestor of the other.
@@ -24,7 +25,8 @@
 //! 10. `unnecessary-ellipsis`: a single-line truncated text (`text_cut == true`) whose parent flex
 //!     container still has unused horizontal space where the label failed to grow.
 //! 11. `text-hygiene`: a non-editable text containing `U+FFFD`, unformatted `{}` / `{:?}`
-//!     placeholders, control characters, or trailing whitespace.
+//!     placeholders, control characters, or trailing whitespace. A text with elements set in its
+//!     lines (`El::inline`) may end in a space before its last one, as a link before its arrow.
 //!
 //! [`lint_runtime`] runs [`lint`] plus seven checks over `Runtime::instances` and
 //! `Runtime::accessibility_json()`:
@@ -467,7 +469,7 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
         if let Some(t) = e.text.as_deref()
             && !t.is_empty()
             && !is_editable(e)
-            && let Some(reason) = text_hygiene_issue(t, e.role == "code")
+            && let Some(reason) = text_hygiene_issue(t, e.role == "code", has_inline_children(els, e))
         {
             push("text-hygiene", e, 0.0, reason.to_owned());
         }
@@ -650,7 +652,7 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
     for (layer, texts) in &texts_by_layer {
         for (i, &(idx_a, a)) in texts.iter().enumerate() {
             for &(idx_b, b) in &texts[i + 1..] {
-                if a.stuck.abs() > 0.01 || b.stuck.abs() > 0.01 {
+                if a.stuck.abs() > 0.01 || b.stuck.abs() > 0.01 || is_ancestor_path(&a.path, &b.path) || is_ancestor_path(&b.path, &a.path) {
                     continue;
                 }
                 let ow = (a.visible[0] + a.visible[2]).min(b.visible[0] + b.visible[2]) - a.visible[0].max(b.visible[0]);
@@ -1549,7 +1551,14 @@ fn covers_rect(cover: [f32; 4], target: [f32; 4]) -> bool {
         && cover[1] + cover[3] >= target[1] + target[3] - 0.5
 }
 
-fn text_hygiene_issue(t: &str, is_code: bool) -> Option<&'static str> {
+/// Whether text `e` has elements set in its lines (`El::inline`): children of its own, which the
+/// runtime's synthetic link and mark spans are not.
+fn has_inline_children(els: &[ElementInfo], e: &ElementInfo) -> bool {
+    e.text.is_some() && els.iter().any(|d| is_ancestor_path(&e.path, &d.path) && !is_inline_span(&d.path))
+}
+
+/// `inline`: the text has elements set in its lines, the last of which may follow its last space.
+fn text_hygiene_issue(t: &str, is_code: bool, inline: bool) -> Option<&'static str> {
     if t.contains('\u{FFFD}') {
         return Some("contains U+FFFD replacement character");
     }
@@ -1559,7 +1568,7 @@ fn text_hygiene_issue(t: &str, is_code: bool) -> Option<&'static str> {
     if !is_code && (t.contains("{:?}") || t.contains("{:#?}") || t.contains("{}")) {
         return Some("contains unformatted format placeholder");
     }
-    if !is_code && t.lines().any(|l| l.ends_with(' ') || l.ends_with('\t')) {
+    if !is_code && !inline && t.lines().any(|l| l.ends_with(' ') || l.ends_with('\t')) {
         return Some("contains trailing whitespace");
     }
     None
@@ -2339,6 +2348,21 @@ mod tests {
         let bad = run_view(broken, VIEW);
         assert!(count_rule(&bad, "text-overlap") > 0, "expected text-overlap on colliding absolute texts, got {bad:?}");
         assert_eq!(count_rule(&run_view(fixed, VIEW), "text-overlap"), 0);
+    }
+
+    /// A text set in another's lines (`El::inline`) lies inside it by design, and a space before an
+    /// element set at the end of a text is not trailing. A text alone that ends in a space still is.
+    #[test]
+    fn texts_set_in_a_texts_lines_neither_overlap_it_nor_make_its_space_trailing() {
+        fn inline(_: &(), _: &mut Cx<()>) -> El {
+            col().child(rune::rich("Run or read the guide ", vec![]).key("para").w(300.0)
+                .inline(4, 60.0, 16.0, rune::InlineAlign::TextCenter, el().child(text("code").key("code")))
+                .inline(22, 13.0, 13.0, rune::InlineAlign::TextCenter, el().key("arrow")))
+        }
+        fn trailing(_: &(), _: &mut Cx<()>) -> El { col().child(text("Run ").key("para")) }
+        let v = run_view(inline, VIEW);
+        assert_eq!((count_rule(&v, "text-overlap"), count_rule(&v, "text-hygiene")), (0, 0), "{v:?}");
+        assert_eq!(count_rule(&run_view(trailing, VIEW), "text-hygiene"), 1);
     }
 
     // Inline span filtering & allowances ----------------------------------------------------------

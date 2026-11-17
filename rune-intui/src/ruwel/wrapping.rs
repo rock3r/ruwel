@@ -48,6 +48,58 @@ pub fn wrapping(style: &TextStyle, scale: f32, el: El) -> El {
     match min { Some(h) => el.min_h(h / scale), None => el }
 }
 
+/// [`wrapping`] for a text with boxes set in its lines (`El::inline`) centred on its letters:
+/// `lines` is how many lines it takes, and `boxes` holds each box's line and height in points.
+/// Skia grows a line whose ascent or descent a box passes (`TextStyle::compose_line_with_box`),
+/// which only Compose's trimmed first and last lines do for a box no taller than a middle line.
+/// Rune lays every line out as a middle one, which holds such a box already, so the margins give
+/// back what Compose's lines grow by: the text is as tall as Compose's, and a box on the first line
+/// moves the glyphs down by half of that line's growth, rounded down to whole device pixels, the
+/// part its ascent takes (one of 3 px alone, of 2 px on a first line, for Got It's code at 2x).
+/// A box taller than a middle line would grow Rune's line too; none is.
+pub fn wrapping_boxed(style: &TextStyle, scale: f32, el: El, lines: usize, boxes: &[(usize, f32)]) -> El {
+    let Some(b) = boxed_lines(style, scale, lines, boxes) else { return wrapping(style, scale, el) };
+    let font = rune::TextStyle { line_height: b.middle / scale, ..style.to_rune() };
+    el.font(font).rounded_lines().wrap().mt(-b.top / scale).mb(-b.bottom / scale)
+}
+
+/// How far each of `boxes` (as [`wrapping_boxed`] takes them) must move down from where Rune's
+/// line puts it, in points, to sit where Compose's does. Skia centres a box on its own line's
+/// baseline, and Compose's lines have their baselines where Rune's even ones, a middle line each
+/// less the margins, don't quite: the second of two lines of Inter 13 on 17 at 2x has its baseline
+/// 0.33 px higher in Compose, which takes Got It's code box a device pixel higher (#349). Zero for
+/// a family whose metrics Ruwel does not know.
+pub fn boxed_shifts(style: &TextStyle, scale: f32, lines: usize, boxes: &[(usize, f32)]) -> Vec<f32> {
+    let (Some(b), Some((ascent, descent))) = (boxed_lines(style, scale, lines, boxes), style.font_extents(scale)) else {
+        return vec![0.0; boxes.len()];
+    };
+    // Rune puts a line's baseline half its leading below its top, plus the font's ascent.
+    let rune_baseline = |i: usize| -b.top + i as f32 * b.middle + (b.middle - ascent - descent) / 2.0 + ascent;
+    boxes.iter().map(|&(i, _)| (b.baselines.get(i).copied().unwrap_or(0.0) - rune_baseline(i)) / scale).collect()
+}
+
+/// A text with boxes in its lines as Compose lays it out, in device pixels: its middle line, what
+/// comes off above and below Rune's lines, and each line's baseline below the text's top.
+struct BoxedLines { middle: f32, top: f32, bottom: f32, baselines: Vec<f32> }
+
+fn boxed_lines(style: &TextStyle, scale: f32, lines: usize, boxes: &[(usize, f32)]) -> Option<BoxedLines> {
+    let c = style.compose_lines(scale).filter(|_| lines > 0 && !boxes.is_empty())?;
+    let (top, _, _) = margins(&c);
+    let last = lines - 1;
+    let plain = |i: usize| if lines == 1 { c.single } else if i == 0 { c.first } else if i == last { c.last } else { c.middle };
+    let (mut height, mut above, mut baselines) = (0.0, 0.0, Vec::with_capacity(lines));
+    for i in 0..lines {
+        let tallest = boxes.iter().filter(|b| b.0 == i).map(|b| b.1 * scale).fold(0.0f32, f32::max);
+        let (line, ascent) = style.compose_box_line(scale, i == 0, i == last, tallest)?;
+        let line = if tallest > 0.0 { line } else { plain(i) };
+        if i == 0 { above = ((line - plain(i)) / 2.0).floor() }
+        baselines.push(height + ascent);
+        height += line;
+    }
+    let top = top - above;
+    Some(BoxedLines { middle: c.middle, top, bottom: lines as f32 * c.middle - height - top, baselines })
+}
+
 /// What [`wrapping_text`] takes off above and below a paragraph laid out with Compose's middle
 /// line, in device pixels, and the text's minimum height, if it needs one: together, the margins make
 /// it the first and the last line with middle ones between, or one line where that would make one
@@ -76,6 +128,20 @@ mod tests {
     /// Compose's height for `n` lines, from Skia's lines (`TextStyle::compose_lines`).
     fn compose_height(c: &ComposeLines, n: f32) -> f32 {
         if n == 1.0 { c.single } else { c.first + (n - 2.0) * c.middle + c.last }
+    }
+
+    /// Got It's 1.3 em code box at 2x (#349): alone on its line, Compose's line grows by 3 px, one of
+    /// them above, and its baseline is 0.4 px lower than Rune's; on the second of two lines, Compose's
+    /// baseline is 0.33 px higher. The box moves by as much, as the oracle's pixels want it.
+    #[test]
+    fn boxes_move_to_compose_s_baselines() {
+        let t = Theme::light();
+        let s = &t.default_text_style;
+        let one = boxed_shifts(s, 2.0, 1, &[(0, 16.9)]);
+        let two = boxed_shifts(s, 2.0, 2, &[(1, 16.9)]);
+        assert!((one[0] * 2.0 - 0.4).abs() < 0.01, "{one:?}");
+        assert!((two[0] * 2.0 + 0.33).abs() < 0.01, "{two:?}");
+        assert_eq!(boxed_shifts(&t.editor_text_style, 2.0, 1, &[(0, 16.9)]), [0.0]);
     }
 
     /// Inter 13 on a 17 pt line at 2x: lines 35 px apart, a single line 31 px tall and five lines

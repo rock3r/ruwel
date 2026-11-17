@@ -1,0 +1,21 @@
+{
+  "name": "shown",
+  "doc": "Each button opens its tooltip: inline code, an icon and a browser link on one line; code that wraps onto the second line of a body 200 pt wide; and the same two lines in plain text.",
+  "steps": [
+    {
+      "op": "click",
+      "key": "gii_mixed_open",
+      "snap": "gii_mixed_shown"
+    },
+    {
+      "op": "click",
+      "key": "gii_wrap_open",
+      "snap": "gii_wrap_shown"
+    },
+    {
+      "op": "click",
+      "key": "gii_plain_open",
+      "snap": "gii_plain_shown"
+    }
+  ]
+}

@@ -26,7 +26,8 @@ use super::button::styled_button;
 use super::link::{external_link_with_style, link_with_style};
 use super::popup::{PopupHandlers, PopupPlacement, PopupPositionProvider, PopupProperties, popup_layer};
 use super::theme::{GotItTooltipStyle, LinkStyle};
-use super::wrapping::{wrapping, wrapping_text};
+use super::icons::IconHints;
+use super::wrapping::{boxed_shifts, wrapping, wrapping_boxed, wrapping_text};
 use super::{HasIx, Icons, Theme};
 use rune::{Cx, El, Key, KeyEvent, Shape, col, el, row, text};
 use std::rc::Rc;
@@ -211,19 +212,43 @@ pub enum GotItSegment<S> {
     /// Text that runs `action` when clicked, or pressed with Enter or Space while focused, in the
     /// tooltip's link colour, underlined while hovered or focused (Jewel's `InlineLink`).
     Link { key: &'static str, text: &'static str, action: fn(&mut S) },
+    /// Text in the editor font, in the code colours, in a box sized from its length as Jewel's
+    /// `code` sizes its placeholder. Its text names the body in the tree but draws only in the box.
+    Code(&'static str),
+    /// A [`GotItSegment::Link`], a space and the external link arrow (Jewel's `browserLink`).
+    BrowserLink { key: &'static str, text: &'static str, action: fn(&mut S) },
+    /// What `build` draws from the tooltip's icons, the hints of the balloon's theme and the display
+    /// scale, centred in a box of 1 em (Jewel's `icon`). `description` names it in the body's text
+    /// in the tree.
+    Icon { description: Option<&'static str>, build: IconBuild },
 }
 impl<S> Clone for GotItSegment<S> {
     fn clone(&self) -> Self {
-        match *self {
+        match self {
             GotItSegment::Plain(t) => GotItSegment::Plain(t),
             GotItSegment::Bold(t) => GotItSegment::Bold(t),
-            GotItSegment::Link { key, text, action } => GotItSegment::Link { key, text, action },
+            GotItSegment::Link { key, text, action } => GotItSegment::Link { key, text, action: *action },
+            GotItSegment::Code(t) => GotItSegment::Code(t),
+            GotItSegment::BrowserLink { key, text, action } => GotItSegment::BrowserLink { key, text, action: *action },
+            GotItSegment::Icon { description, build } => GotItSegment::Icon { description: *description, build: build.clone() },
         }
     }
 }
 
+/// Draws an icon segment from the tooltip's icons, with the hints of the balloon's theme, at a
+/// display scale.
+pub type IconBuild = Rc<dyn Fn(&Icons, &IconHints, f32) -> El>;
+
+/// What a body sets in its lines, at a byte of its drawn text (J GTB `buildInlineContent`).
+enum Inline<'a> {
+    Code(&'a str),
+    Icon(&'a IconBuild),
+    Arrow,
+}
+
 /// A Got It tooltip's body: plain text, or Jewel's `GotItBody` built with `buildGotItBody`, a run of
-/// plain, bold and link segments. A `&'static str` is a body of plain text.
+/// plain, bold, link, code, browser link and icon segments. A `&'static str` is a body of plain
+/// text.
 #[derive(Clone)]
 pub struct GotItBody<S> { pub segments: Vec<GotItSegment<S>> }
 
@@ -239,36 +264,82 @@ impl<S> GotItBody<S> {
         self.segments.push(GotItSegment::Link { key, text, action });
         self
     }
-    /// The body's text, all segments in a row.
+    /// Jewel's `GotItBodyBuilder.code`; empty code adds nothing, as in Jewel.
+    pub fn code(mut self, text: &'static str) -> Self {
+        if !text.is_empty() { self.segments.push(GotItSegment::Code(text)) }
+        self
+    }
+    /// Jewel's `GotItBodyBuilder.browserLink`: `key` names the link in the tree and to its action,
+    /// which opens the address.
+    pub fn browser_link(mut self, key: &'static str, text: &'static str, action: fn(&mut S)) -> Self {
+        self.segments.push(GotItSegment::BrowserLink { key, text, action });
+        self
+    }
+    /// Jewel's `GotItBodyBuilder.icon`.
+    pub fn icon(mut self, description: Option<&'static str>, build: impl Fn(&Icons, &IconHints, f32) -> El + 'static) -> Self {
+        self.segments.push(GotItSegment::Icon { description, build: Rc::new(build) });
+        self
+    }
+    /// The body's text as the tree names it: each segment's text, code's own, a browser link's
+    /// followed by " ↗", and an icon's description (a zero-width space without one), as Jewel's
+    /// `buildBodyAnnotatedString` gives its inline content alternate text.
     pub fn text(&self) -> String {
-        self.segments.iter().map(|g| match g { GotItSegment::Plain(t) | GotItSegment::Bold(t) => *t, GotItSegment::Link { text, .. } => *text }).collect()
+        self.segments.iter().map(|g| match g {
+            GotItSegment::Plain(t) | GotItSegment::Bold(t) | GotItSegment::Code(t) => (*t).to_owned(),
+            GotItSegment::Link { text, .. } => (*text).to_owned(),
+            GotItSegment::BrowserLink { text, .. } => format!("{text} \u{2197}"),
+            GotItSegment::Icon { description, .. } => description.unwrap_or("\u{200B}").to_owned(),
+        }).collect()
     }
-    /// The text's spans: bold and the links' colour.
-    fn spans(&self, link: rune::Color) -> Vec<rune::text::Span> {
+    /// The text the body draws: each segment's but code's and an icon's, and a browser link's
+    /// followed by a space. Code, icons and arrows draw in boxes set in it ([`Self::inline`]).
+    fn drawn_text(&self) -> String {
+        self.segments.iter().map(|g| match g {
+            GotItSegment::Plain(t) | GotItSegment::Bold(t) => (*t).to_owned(),
+            GotItSegment::Link { text, .. } => (*text).to_owned(),
+            GotItSegment::BrowserLink { text, .. } => format!("{text} "),
+            GotItSegment::Code(_) | GotItSegment::Icon { .. } => String::new(),
+        }).collect()
+    }
+    /// Each segment's bytes in the drawn text.
+    fn ranges(&self) -> impl Iterator<Item = (&GotItSegment<S>, std::ops::Range<usize>)> {
         let mut at = 0;
-        let mut spans = Vec::new();
-        for g in &self.segments {
-            let (len, span) = match g {
-                GotItSegment::Plain(t) => (t.len(), None),
-                GotItSegment::Bold(t) => (t.len(), Some(rune::text::Span::new(at, at + t.len()).bold())),
-                GotItSegment::Link { text, .. } => (text.len(), Some(rune::text::Span::new(at, at + text.len()).color(link))),
+        self.segments.iter().map(move |g| {
+            let len = match g {
+                GotItSegment::Plain(t) | GotItSegment::Bold(t) | GotItSegment::Link { text: t, .. } => t.len(),
+                GotItSegment::BrowserLink { text, .. } => text.len() + 1,
+                GotItSegment::Code(_) | GotItSegment::Icon { .. } => 0,
             };
-            spans.extend(span);
             at += len;
-        }
-        spans
+            (g, at - len..at)
+        })
     }
-    /// The links: their bytes in the text, their keys and their actions.
+    /// The drawn text's spans: bold and the links' colour.
+    fn spans(&self, link: rune::Color) -> Vec<rune::text::Span> {
+        self.ranges().filter_map(|(g, r)| match g {
+            GotItSegment::Bold(_) => Some(rune::text::Span::new(r.start, r.end).bold()),
+            GotItSegment::Link { .. } => Some(rune::text::Span::new(r.start, r.end).color(link)),
+            GotItSegment::BrowserLink { .. } => Some(rune::text::Span::new(r.start, r.end - 1).color(link)),
+            _ => None,
+        }).collect()
+    }
+    /// The links: their bytes in the drawn text, their keys and their actions.
     fn links(&self) -> Vec<BodyLink<S>> {
-        let mut at = 0;
-        let mut out = Vec::new();
-        for g in &self.segments {
-            match g {
-                GotItSegment::Plain(t) | GotItSegment::Bold(t) => at += t.len(),
-                GotItSegment::Link { key, text, action } => { out.push((at..at + text.len(), *key, *action)); at += text.len() }
-            }
-        }
-        out
+        self.ranges().filter_map(|(g, r)| match g {
+            GotItSegment::Link { key, action, .. } => Some((r, *key, *action)),
+            GotItSegment::BrowserLink { key, action, .. } => Some((r.start..r.end - 1, *key, *action)),
+            _ => None,
+        }).collect()
+    }
+    /// What the body sets in its lines, and the byte of the drawn text it goes before: code and
+    /// icons where they are, and a browser link's arrow after its space.
+    fn inline(&self) -> Vec<(usize, Inline<'_>)> {
+        self.ranges().filter_map(|(g, r)| match g {
+            GotItSegment::Code(t) => Some((r.start, Inline::Code(t))),
+            GotItSegment::Icon { build, .. } => Some((r.start, Inline::Icon(build))),
+            GotItSegment::BrowserLink { .. } => Some((r.end, Inline::Arrow)),
+            _ => None,
+        }).collect()
     }
 }
 
@@ -324,20 +395,112 @@ const EXTENDED_WIDTH: f32 = 328.0;
 /// How many lines `body` takes in the default text style at `width` pt, as Rune wraps it: measured
 /// with a line of 100 pt, so the height is 100 pt a line whatever the style's line height is.
 fn body_lines<S>(t: &Theme, body: &GotItBody<S>, width: f32) -> usize {
+    let text = body.drawn_text();
+    lines_of(t, &text, &body.spans(t.got_it_tooltip.colors.link), &inline_boxes(t, body), width)
+}
+
+/// The boxes `body` sets in its lines: each one's byte, width and height in points, centred.
+fn inline_boxes<S>(t: &Theme, body: &GotItBody<S>) -> Vec<(usize, f32, f32, rune::InlineAlign)> {
+    body.inline().iter().map(|(at, item)| {
+        let (w, h) = inline_size(item, t.default_text_style.font_size, &t.editor_text_style);
+        (*at, w, h, rune::InlineAlign::TextCenter)
+    }).collect()
+}
+
+/// How many lines `text` with `spans` and `boxes` takes at `width` pt, measured with a line of
+/// 100 pt, which no box is taller than.
+fn lines_of(t: &Theme, text: &str, spans: &[rune::text::Span], boxes: &[(usize, f32, f32, rune::InlineAlign)], width: f32) -> usize {
     let style = rune::TextStyle { line_height: 100.0, ..t.default_text_style.to_rune() };
-    let spans = body.spans(t.got_it_tooltip.colors.link);
-    let (_, h) = rune::text::measure(&body.text(), &spans, style, Some(width.max(1.0)));
+    let (_, h) = rune::text::measure_inline(text, spans, boxes, style, Some(width.max(1.0)));
     ((h / 100.0).round() as usize).max(1)
 }
 
-/// The body's text in `style` and `foreground`, with its bold spans and its links, which Jewel draws
-/// in `link` and underlines while hovered or focused (J GT `buildBodyAnnotatedString`), wrapping
-/// with Compose's line spacing.
-fn body_text<S: HasIx>(body: &GotItBody<S>, style: &super::theme::TextStyle, scale: f32, foreground: rune::Color, link: rune::Color) -> El {
+/// The line each of `body`'s boxes is on at `width` pt, from 0, and its height: the lines the
+/// text up to the box takes, with the box at its end, less one, as lines break the same way
+/// whatever follows them.
+fn box_lines<S>(t: &Theme, body: &GotItBody<S>, width: f32) -> Vec<(usize, f32)> {
+    let (text, spans) = (body.drawn_text(), body.spans(t.got_it_tooltip.colors.link));
+    let boxes = inline_boxes(t, body);
+    boxes.iter().enumerate().map(|(k, b)| {
+        let cut: Vec<rune::text::Span> = spans.iter().filter(|s| (s.start as usize) < b.0)
+            .map(|s| { let mut s = s.clone(); s.end = s.end.min(b.0 as u32); s }).collect();
+        (lines_of(t, &text[..b.0], &cut, &boxes[..=k], width) - 1, b.2)
+    }).collect()
+}
+
+/// The room an inline item takes in text whose em is `em` points (J GTB `buildInlineContent`):
+/// code its length times 0.6 em and the editor font's letter spacing, plus 0.7 em, by 1.3 em; an
+/// icon or the arrow 1 em square.
+fn inline_size(item: &Inline, em: f32, editor: &super::theme::TextStyle) -> (f32, f32) {
+    match item {
+        Inline::Code(t) => {
+            let spacing = editor.letter_spacing.filter(|_| editor.font_size > 0.0).map_or(0.0, |l| l / editor.font_size);
+            ((t.chars().count() as f32 * (0.6 + spacing) + 0.7) * em, CODE_HEIGHT_EM * em)
+        }
+        Inline::Icon(_) | Inline::Arrow => (em, em),
+    }
+}
+
+/// Code's box height in em of the body's text (J GTB:185).
+const CODE_HEIGHT_EM: f32 = 1.3;
+
+/// JetBrains Mono's height, its ascent and descent per em (1020 and 300 of 1000), the editor font's.
+const MONO_LINE_EM: f32 = 1.32;
+
+/// What an inline item draws in its box: code in the editor font and the code foreground, centred
+/// on the code background with a 3 pt radius and a 0.5 pt border in the code foreground, padded
+/// 2 pt at the sides, and kept out of the tree, whose body text names it; an icon centred; the
+/// external link arrow filling its box, and nameless as Jewel's (J GTB:180-232).
+fn inline_el(t: &Theme, icons: &Icons, scale: f32, item: &Inline) -> El {
+    let c = &t.got_it_tooltip.colors;
+    let hints = IconHints::int_ui(t.is_dark);
+    match item {
+        // Compose sizes the placeholder in whole pixels and centres in it a line of the editor font
+        // as tall as the font, so the text starts at the box's top, its baseline the font's ascent
+        // below. Rune puts a line's baseline in the middle of its leading, so the line is the font's
+        // height (JetBrains Mono's ascent and descent, 1.32 em) rounded up to whole device pixels:
+        // at 2x, 35 px puts the glyphs on Jewel's rows, where Rune's 16.5 pt editor line or a
+        // centred one draws them a pixel higher. The text is as tall as the box, which its line
+        // overruns by less than a pixel at 2x, as Compose's does.
+        Inline::Code(code) => {
+            let line = (t.editor_text_style.font_size * MONO_LINE_EM * scale).ceil() / scale;
+            let box_h = (CODE_HEIGHT_EM * t.default_text_style.font_size * scale).floor() / scale;
+            el().justify_center().items_start().radius(3.0).fill(c.code_background).border(0.5, c.code_foreground).px(2.0)
+                .a11y_hidden()
+                .child(text(*code).font(rune::TextStyle { line_height: line, ..t.editor_text_style.to_rune() }).color(c.code_foreground).h(box_h))
+        }
+        Inline::Icon(build) => el().center().child(build(icons, &hints, scale)),
+        Inline::Arrow => {
+            // Jewel asks for 16 dp, which its 1 em box caps (Compose's `size` keeps to the constraints).
+            let side = 16.0f32.min(t.default_text_style.font_size);
+            el().center().child(icons.icon_themed(t.link.icons.external_link.new_ui_path, &hints, side, scale).size(side, side))
+        }
+    }
+}
+
+/// The body's drawn text in the default text style and the foreground, with its bold spans, its
+/// links, which Jewel draws in the link colour and underlines while hovered or focused (J GTB
+/// `buildBodyAnnotatedString`), and its code, icons and arrows set in its lines, wrapping with
+/// Compose's line spacing.
+/// `width` is the text's width in points, at which its boxes' lines are found.
+fn body_text<S: HasIx>(t: &Theme, icons: &Icons, body: &GotItBody<S>, scale: f32, width: f32) -> El {
     use rune::text::{Link, LinkPaint};
-    let mut el = rune::rich(body.text(), body.spans(link)).color(foreground);
+    let (style, foreground, link) = (&t.default_text_style, t.got_it_tooltip.colors.foreground, t.got_it_tooltip.colors.link);
+    let mut el = rune::rich(body.drawn_text(), body.spans(link)).color(foreground);
+    let (boxes, lines) = (box_lines(t, body, width), body_lines(t, body, width));
+    let shifts = boxed_shifts(style, scale, lines, &boxes);
+    for ((at, item), dy) in body.inline().into_iter().zip(shifts) {
+        let (w, h) = inline_size(&item, style.font_size, &t.editor_text_style);
+        // The box keeps its room in the line; what it draws moves to where Compose puts it, at the
+        // size Compose gives it: the placeholder's, cut down to whole pixels (33 px for the 33.8 of
+        // 1.3 em at 2x, as the oracle measures Jewel's code box).
+        let drawn = inline_el(t, icons, scale, &item).size((w * scale).floor() / scale, (h * scale).floor() / scale);
+        let drawn = if dy == 0.0 { drawn } else { rune::el().child(drawn.mt(dy)) };
+        el = el.inline(at, w, h, rune::InlineAlign::TextCenter, drawn);
+    }
+    let wrap = |el: El| if boxes.is_empty() { wrapping(style, scale, el) } else { wrapping_boxed(style, scale, el, lines, &boxes) };
     let links = body.links();
-    if links.is_empty() { return wrapping(style, scale, el) }
+    if links.is_empty() { return wrap(el) }
     let underlined = LinkPaint::new().color(link).underline(link);
     for (range, key, _) in &links {
         el = el.link(Link::new(range.clone(), *key).hover(underlined).focused(underlined).pressed(LinkPaint::new().color(link)));
@@ -347,7 +510,7 @@ fn body_text<S: HasIx>(body: &GotItBody<S>, style: &super::theme::TextStyle, sca
         tx.instant();
         if let Some((_, action)) = actions.iter().find(|(k, _)| *k == id) { action(s) }
     });
-    wrapping(style, scale, el)
+    wrap(el)
 }
 
 /// The link style of an action in the tooltip: the theme's, in `color` in every state but disabled,
@@ -367,6 +530,12 @@ fn action_style(t: &Theme, color: rune::Color) -> LinkStyle {
 #[allow(clippy::too_many_arguments)]
 pub fn got_it_content<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, scale: f32, content: &GotItContent<S>,
                                 on_dismiss: fn(&mut S)) -> El {
+    // Jewel draws what the balloon holds as on a background as dark as the balloon's
+    // (`OverrideDarkMode(isDark = style.colors.background.isDark())`, J GT:628): its icons take
+    // their dark variants on the light theme's dark balloon.
+    let dark = super::title_bar::is_dark(t.got_it_tooltip.colors.background);
+    let themed;
+    let t = if dark == t.is_dark { t } else { themed = Theme { is_dark: dark, ..t.clone() }; &themed };
     let style = &t.got_it_tooltip;
     let (c, m) = (&style.colors, &style.metrics);
     // The width: a set one, or 280 pt, and 328 once the body takes five lines at 280, as Jewel's
@@ -388,7 +557,7 @@ pub fn got_it_content<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, sca
         column = column.child(label(key, header.into()).child(wrapping_text(&h, scale, header).color(c.header_foreground)))
             .child(el().h(m.text_padding));
     }
-    let mut body_el = label(content.body_key, content.body.text()).child(body_text(&content.body, &t.default_text_style, scale, c.foreground, c.link));
+    let mut body_el = label(content.body_key, content.body.text()).child(body_text(t, icons, &content.body, scale, width - lead));
     if let Some(w) = text_width { body_el = body_el.w(w) }
     column = column.child(body_el);
     if let Some(link) = content.link {
@@ -527,6 +696,26 @@ pub fn got_it_tooltip<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, sca
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A body with code, an icon and a browser link: the tree names it with their alternate text,
+    /// as Jewel's `buildBodyAnnotatedString`; it draws the rest, with the link's colour and action
+    /// on the link's own bytes, and sets the code and the icon where they are and the arrow after the
+    /// link's space.
+    #[test]
+    fn inline_content_draws_in_boxes_and_names_the_body_with_its_text() {
+        let body: GotItBody<()> = GotItBody::default().append("Run ").code("gradle build").append(" ").icon(Some("Run"), |_, _, _| el())
+            .append(" or ").browser_link("guide", "read the guide", |_| {}).code("");
+        assert_eq!(body.text(), "Run gradle build Run or read the guide \u{2197}");
+        assert_eq!(body.drawn_text(), "Run   or read the guide ");
+        let link = body.links();
+        assert_eq!((link.len(), link[0].0.clone(), link[0].1), (1, 9..23, "guide"));
+        let at: Vec<(usize, &str)> = body.inline().iter().map(|(at, i)| (*at, match i { Inline::Code(_) => "code", Inline::Icon(_) => "icon", Inline::Arrow => "arrow" })).collect();
+        assert_eq!(at, [(4, "code"), (5, "icon"), (24, "arrow")]);
+        let em = 13.0;
+        let editor = Theme::light().editor_text_style;
+        assert_eq!(inline_size(&Inline::Code("gradle build"), em, &editor), ((12.0 * 0.6 + 0.7) * 13.0, 1.3 * 13.0));
+        assert_eq!(inline_size(&Inline::Arrow, em, &editor), (13.0, 13.0));
+    }
 
     /// The balloon's corner for each side, at 2x, for a 72 by 28 button at (40, 24) and a balloon
     /// 165 by 47.5, as the headless oracle places Jewel's: below at (52, 52), 24 pt left of the

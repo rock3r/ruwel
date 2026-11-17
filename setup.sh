@@ -5,13 +5,14 @@
 # children kept in the accessibility tree (rune-scroll-a11y.patch, #255), Ruwel's input requests
 # (rune-ruwel-input.patch: a text field's press sent to its drag handler as well, #285; an empty
 # field focused on the release, #292; a press observed without being taken, #234; keys for a
-# popup while another element keeps the focus, #225), and laid-out
-# text and clip axes on ElementInfo (rune-element-info.patch, #289).
+# popup while another element keeps the focus, #225), laid-out
+# text and clip axes on ElementInfo (rune-element-info.patch, #289), and elements set in a text's
+# lines (rune-inline-box.patch: El::inline, as Compose's InlineTextContent, #349).
 set -eu
 H=$(cd "$(dirname "$0")" && pwd)
 REV=ba5e7c80
 # The patches applied on top of REV, in order: each is <name>.patch in the repository root.
-PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-ruwel-input rune-element-info"
+PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-ruwel-input rune-element-info rune-inline-box"
 if [ ! -e "$H/vendor/rune/.git" ]; then
   git clone https://github.com/anomalyco/rune.git "$H/vendor/rune"
 fi

@@ -11,7 +11,8 @@ to introduce a feature, and stays until the app hides it. Ruwel is porting it in
 4. The content: header, body, link, buttons, icon or step, and the width rules (#333).
 5. The behaviour: Escape on the anchor, the timeout and `on_show`, and `got_it_tooltip`, which puts
    the pieces together as Jewel's `GotItTooltip` does.
-6. Rich text in the body: plain, bold and links first; code and inline icons next.
+6. Rich text in the body: plain, bold and links first, then code, icons and browser links set in
+   the body's lines (`rune-inline-box.patch`, #349).
 
 ![The showcase's Got It page in the light theme: below an outlined button, beside a Show timed tip button, a dark balloon holding the step 01, the bold header Keyboard navigation, two lines of body text, a blue Learn more link, a gray Got It button and a Skip action](img/got-it.png)
 
@@ -101,6 +102,43 @@ tooltip open. It is drawn in the tooltip's `link` colour, underlined while hover
 Jewel's `TextLinkStyles` draws an inline link. The body's lines, which decide the width, are
 measured with its bold text.
 
+### Code, icons and browser links
+
+`code`, `icon` and `browser_link` set boxes in the body's lines with `El::inline`, as Jewel's
+`buildInlineContent` sets placeholders. Each box is a size in em of the default text style, centred
+on the text's letters. It never splits across lines, and a line with no room for it breaks before
+it:
+
+- `code(text)` takes its length times 0.6 em, plus the editor font's letter spacing, and 0.7 em,
+  by 1.3 em. The text is drawn in the editor font and `code_foreground`, centred on
+  `code_background`, with a 3 pt radius, a 0.5 pt border in `code_foreground` and 2 pt of padding
+  at the sides. Empty code adds nothing, as in Jewel.
+- `icon(description, build)` takes 1 em square, with what `build` draws centred in it. `build` gets
+  the tooltip's icons, the hints of the balloon's theme and the scale.
+- `browser_link(key, text, action)` is a link followed by a space and the external link arrow, which
+  fills a box of 1 em: Jewel asks for 16 dp, and Compose caps it at the box's size.
+
+![The showcase's Got It page with its rich tip open: below a Show rich tip button, a dark balloon whose body has the code ./gradlew is cool in a gray box with a light border, a blue info icon, and a blue link followed by a small arrow](img/got-it-rich.png)
+
+The showcase's Got It page builds its rich tip's body from checkboxes for code, an icon, bold text,
+a link and a browser link, as Jewel's showcase sample does.
+
+```rust
+let body = GotItBody::default()
+    .append("Run ").code("gradle build").append(" ")
+    .icon(Some("Run"), |icons, hints, scale| icons.icon_themed("expui/run/run.svg", hints, 13.0, scale).size(13.0, 13.0))
+    .append(" or ").browser_link("tip_guide", "read the guide", |s| s.open_guide());
+```
+
+The body's node in the tree is named with Jewel's alternate text: the code's text, an icon's
+description (a zero-width space without one), and " ↗" after a browser link. The text draws without
+them. The body's lines, which decide the width, are measured with its boxes
+(`rune::text::measure_inline`).
+
+Jewel draws what the balloon holds as if the theme were as dark as the balloon
+(`OverrideDarkMode`). On the light theme's dark balloon, the icons take their dark variants, the
+arrow and the external link icon of a `GotItLink::Browser` included.
+
 ## The tooltip and its behaviour
 
 `got_it_tooltip` is Jewel's `GotItTooltip`: it takes the anchor, whether the tooltip is visible, a
@@ -150,6 +188,15 @@ differences remain, both recorded as allowed differences owned by #329, which ha
 - The arrow has no shadow in Ruwel, as Rune draws a shadow around an element's rounded rectangle
   only. It is about 0.6% of the balloon's pixels.
 
+Two differences in the tree come with the inline content. A browser link has the role link and its
+text as its name, which Compose's link has not (#343, as for `link`). And Compose puts the node of
+a link that follows code or an icon past the link's glyphs, shifted by the placeholders' alternate
+text; Ruwel's covers them (#350, docs/JEWEL_FINDINGS.md).
+
+In the pixels, Ruwel's link text draws 3 to 4% heavier than Jewel's. In a body where the link is
+about half of the strongest ink, as with code, an icon and a browser link on one line, that is enough
+to flip the parity check's ink colour, a median, from the text's colour to a mix (#352).
+
 ## Tests
 
 The `got_it_balloon` fixture has five buttons, each opening a balloon of plain text: below, above,
@@ -176,3 +223,13 @@ The `got_it_body` fixture opens two tooltips with a rich body: one line with a b
 and a body that wraps over four lines, with a bold phrase and a link on its third line. Its scenarios
 rest the pointer on the first link and click both; `the_bodys_links_are_jewels` checks that each
 runs its action and leaves the focus on the button that opened the tooltip.
+
+The `got_it_inline` fixture opens three tooltips. The first has code, an icon and a browser link on
+one line. The second has code that goes whole to the second line of a body 200 pt wide. The third has
+the same two lines in plain text, the control for the line height. Its scenario opens each one. A body of one line with code is 17 pt tall, as Jewel's, where one of
+plain text is 15.5: Skia grows a trimmed line that a box passes (`TextStyle::compose_line_with_box`,
+`wrapping_boxed`). Each box also draws where Compose puts it: at the size Compose gives it, cut down
+to whole pixels; on its line's baseline as Compose places that line, which Rune's even lines miss by
+a fraction of a pixel (`boxed_shifts`); and, for code, with the editor font's line at the box's top.
+`inline_content_draws_in_boxes_and_names_the_body_with_its_text` checks the body's text, links,
+boxes and sizes.

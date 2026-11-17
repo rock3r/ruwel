@@ -3,6 +3,20 @@
   "version": 1,
   "entries": [
     {
+      "id": "showcase-got-it-code-line-1x",
+      "scope": "showcase",
+      "rule": "text-overflow",
+      "target": {
+        "scene": "scene:got-it-rich*",
+        "path": "*/sc_got_it_rich_body/*"
+      },
+      "allow": {
+        "max_overflow_pt": 2.0
+      },
+      "reason": "Jewel's code placeholder in a Got It body is 1.3 em, shorter than JetBrains Mono's line (1.32 em): at 1x its box is 16 px and Compose's line 17 px, which overruns it as Ruwel's does. Ruwel's line is the font's height rounded up to whole pixels, 18 pt at 1x, so the glyphs sit on Jewel's rows at 2x.",
+      "owner": "#349"
+    },
+    {
       "id": "sliders-zero-cap-overhang",
       "scope": "fixture",
       "rule": "escape",

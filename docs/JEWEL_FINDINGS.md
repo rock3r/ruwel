@@ -58,6 +58,32 @@ Copy this template under "Findings", newest first.
 
 **Effect on Ruwel.** Ruwel keeps its named link. The allowed differences for the links' role and name in `got_it_body` name #343.
 
+### A link after inline content has its node away from its text
+
+- **Status:** open, not reported upstream yet
+- **Found:** 2026-11-17, while working on the Got It tooltip's inline content (#349, #350)
+- **Jewel version:** 0.42.0-263.7307.200, with Compose 1.12.1
+- **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/gotit/GotItTooltipBody.kt`, `buildBodyAnnotatedString`, which adds code and icons with `appendInlineContent(id, alternateText)` and a browser link with `withLink(LinkAnnotation.Url(...))`
+- **Certainty:** measured in the merged semantics tree the headless oracle reads; the cause is inferred from the size of the shift
+
+**What happens.** In the `got_it_inline` fixture's body, "Run [gradle build] [Run icon] or read the
+guide ↗", the link's text draws from x 214.8 to 303.6, but the link's node is at x 296, 24 pt wide,
+at the end of the line. The shift, about 81 pt, is what 13 characters of the body's text take: the
+code's alternate text "gradle build" and the icon's "Run" are 15 characters, and their placeholders
+take the place of 2. The node is clipped where the line ends.
+
+**What should happen.** The link's node should cover the link's glyphs, as it does in a text with no
+inline content (`got_it_body`).
+
+**How we found it.** The fixture keys the link by its place under the body's node
+(`DerivedKey(..., unnamed = 1)`, after the code's placeholder), and the tree check compared its
+bounds with Ruwel's link, which sits on its glyphs.
+
+**Minimal repro.** `Text(buildAnnotatedString { appendInlineContent("c", "gradle build"); append(" or "); withLink(LinkAnnotation.Url("https://example.com")) { append("the docs") } }, inlineContent = mapOf("c" to InlineTextContent(Placeholder(5.em, 1.em, PlaceholderVerticalAlign.TextCenter)) {}))` inside `IntUiTheme`, and its tree dump: the link's node starts past the link's glyphs.
+
+**Effect on Ruwel.** Ruwel's link keeps its bounds on its glyphs. The allowed difference for the
+link's bounds in `got_it_inline` names #350.
+
 ### An `Inside` border bleeds above the top edge of the Got It balloon's outline
 
 - **Status:** open, not reported upstream yet

@@ -160,6 +160,7 @@ registry! {
     got_it_behaviour,
     got_it_timeout,
     got_it_body,
+    got_it_inline,
     text_context_menu,
 }
 

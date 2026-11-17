@@ -13,6 +13,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-scroll-a11y.patch` | Children scrolled out of view stay in the accessibility tree (#255) |
 | `rune-ruwel-input.patch` | Ruwel's input requests, one patch for the file rule: `El::input_press_drags` and `PointerEvent::pressing` (#285); `El::input_focus_empty_on_release` (#292); `El::on_any_press` (#234); `El::key_layer` (#225); `El::on_key_preview` (#336); `El::on_mount` (#337) |
 | `rune-element-info.patch` | Laid-out text size, truncation and clip axes on `ElementInfo` (#289) |
+| `rune-inline-box.patch` | Elements set in a text's lines: `El::inline` and `rune::text::measure_inline` (#349) |
 
 Each patch owns its files: no two patches change the same file. That keeps each patch separable
 from the others when Rune moves on.
@@ -394,6 +395,40 @@ defaults in `ElementInfo::default` and `ElementInfo::stub` and a unit test in `e
 `text_overflow_catches_222pt_body_label_across_narrow_boxes_rows_and_short_heights` and
 `clip_exempts_scroll_axes_at_rest_and_catches_perpendicular_or_nested_clips` in
 `rune-intui/src/ruwel/layout_lint.rs` fail without the patch.
+
+## rune-inline-box.patch
+
+This patch lets an element sit in a text's lines, as Compose's `InlineTextContent` does (#349).
+Jewel's Got It body draws its inline code, icons and browser link arrow that way
+(`GotItTooltipBody.kt` `buildInlineContent`): each is a placeholder of a fixed size in em, centred
+on the text with `PlaceholderVerticalAlign.TextCenter`, that never splits across lines.
+
+Unpatched Rune has pills (`El::pill`), whose label is text that can break across lines and whose
+chip widens with it, and inline icons (`El::inline_icon`), which draw an icon and nothing else.
+Neither is a box of a given size holding any element.
+
+`El::inline(at, w, h, align, child)` on a text or rich element keeps `w` by `h` points before byte
+`at`. The patch changes these files:
+
+- `crates/rune/src/el/inline_slot.rs` and `crates/rune/src/el/text_spec.rs`: the API and the
+  slots on `TextSpec`.
+- `crates/rune/src/text.rs`: Parley gets an `InlineBox` for each slot. `InlineAlign::TextCenter`
+  sets the box's baseline so that its middle sits midway between the primary font's ascent and
+  descent.
+- `crates/rune/src/text/hash.rs`: the slots are in the shape key.
+- `crates/rune-taffy/src/view.rs`: a measured text with children still measures as a leaf, and
+  lays its children out at their own sizes.
+- `crates/rune/src/runtime/anchor.rs` and `crates/rune/src/runtime/commit/text_layout.rs`: each
+  child is placed where the text's layout set its box.
+
+The child is an ordinary node, so it gets its own hit testing and its own accessibility node, and
+scrolls with its text. `rune::text::measure_inline` measures such a text from a view, as Ruwel
+counts a Got It body's lines for its widening.
+
+`crates/rune/src/runtime/inline_slot_tests.rs` checks the box's place and centring, wrapping it
+whole, a taller box making its line taller, presses on the child (also after a scroll), its
+accessibility bounds, and `measure_inline`. `inline_content_draws_in_boxes_and_names_the_body_with_its_text`
+in `rune-intui/src/ruwel/got_it.rs` and the `got_it_inline` fixture need the patch to build.
 
 ## Updating Rune
 
