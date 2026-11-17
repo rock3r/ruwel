@@ -12,7 +12,8 @@
     },
     {
       "op": "key",
-      "name": "Escape"
+      "name": "Escape",
+      "snap": "gib_combo_escaped"
     },
     {
       "op": "key",

@@ -367,15 +367,16 @@ impl GotItState {
 
 /// The anchor of a Got It tooltip: `anchor`, which takes Escape while the tooltip is `visible`, as
 /// Jewel's `GotItTooltip` does on the box around its content (J GT:259-269). Escape runs
-/// `on_escape`, if any, and then `on_dismiss`, and goes no further. Jewel sees the key before the
-/// anchor's controls do (`onPreviewKeyEvent`); Rune gives it to the focused control first, so a
-/// control in the anchor that takes Escape itself keeps it (see the guide).
+/// `on_escape`, if any, and then `on_dismiss`, and goes no further. The box sees the key before the
+/// anchor's controls do, as Jewel's `onPreviewKeyEvent` (`El::on_key_preview`,
+/// rune-ruwel-input.patch, #336): with a combo box's list open in the anchor, Escape dismisses the
+/// tooltip and leaves the list open.
 pub fn got_it_anchor<S: HasIx>(anchor: El, visible: bool, on_escape: Option<fn(&mut S)>, on_dismiss: fn(&mut S)) -> El {
-    // A box around the anchor, as Jewel's: an element has one key handler, so the anchor's own, a
-    // button's activation keys or a combo box's, stays its, and the box hears what it leaves.
+    // A box around the anchor, as Jewel's: the anchor's own key handlers, a button's activation
+    // keys or a combo box's, stay its, and see every key the box's preview leaves.
     let anchor = row().child(anchor);
     if !visible { return anchor }
-    anchor.on_key(move |s: &mut S, k: &KeyEvent, tx| {
+    anchor.on_key_preview(move |s: &mut S, k: &KeyEvent, tx| {
         if k.key != Key::Escape { return false }
         tx.instant();
         if let Some(f) = on_escape { f(s) }

@@ -1,5 +1,5 @@
 diff --git a/crates/rune/src/el.rs b/crates/rune/src/el.rs
-index ecd8bcaa524ba15139821527ded3ba6f16f6676a..9152131b3495b54f6dd047db0bdedd5b6f162f36 100644
+index ecd8bcaa524ba15139821527ded3ba6f16f6676a..01ba084842ad216552169f7243037d6b62aef86a 100644
 --- a/crates/rune/src/el.rs
 +++ b/crates/rune/src/el.rs
 @@ -117,6 +117,22 @@ pub enum Phase {
@@ -60,10 +60,20 @@ index ecd8bcaa524ba15139821527ded3ba6f16f6676a..9152131b3495b54f6dd047db0bdedd5b
          key: None,
          change: None,
          paste: None,
-@@ -929,6 +959,20 @@ impl El {
+@@ -929,6 +959,30 @@ impl El {
          self.cold_mut().focus.key = Some(Rc::new(move |s, key, tx| f(downcast::<S>(s), key, tx)));
          self
      }
++    /// Keys while this element, or a control inside it, has focus, before the focused element's
++    /// own handlers, as Compose's `Modifier.onPreviewKeyEvent`: preview handlers run from the
++    /// outermost down to the focused element, then [`El::on_key`] handlers from the focused element
++    /// out. `f` returns true to consume the key, and then no other handler sees it. A key layer
++    /// that takes a key takes it first; a focused text field's keys come here too, before the field.
++    /// Key-downs only: a release goes where it went before.
++    pub fn on_key_preview<S: 'static>(mut self, f: impl Fn(&mut S, &crate::KeyEvent, &mut Tx) -> bool + 'static) -> Self {
++        self.cold_mut().focus.preview = Some(Rc::new(move |s, key, tx| f(downcast::<S>(s), key, tx)));
++        self
++    }
 +    /// Makes this element a key layer, such as an open popup: while it is the active one (the last
 +    /// mounted, input-reachable key layer in tree order), a key-down goes to `f` instead of a focused
 +    /// element outside it, and the focus stays where it is. A key `f` leaves goes only to the
@@ -82,7 +92,7 @@ index ecd8bcaa524ba15139821527ded3ba6f16f6676a..9152131b3495b54f6dd047db0bdedd5b
      /// point in window points: a context menu's anchor. [`El::on_secondary_press_local`] gives
      /// the element's own points as well. The Menu key and Shift+F10 call it too, while this
 diff --git a/crates/rune/src/el/focus.rs b/crates/rune/src/el/focus.rs
-index d658e7ae880a516893eeab9ca46d4d29e6f2216a..43c90c42cc55e7a8e1d4b7119826523862358a67 100644
+index d658e7ae880a516893eeab9ca46d4d29e6f2216a..18b08de9833d3a4ec8d96b9521b2d225494cb10d 100644
 --- a/crates/rune/src/el/focus.rs
 +++ b/crates/rune/src/el/focus.rs
 @@ -3,9 +3,14 @@ use crate::el::{InputKeyFn, StepFn, StepLimitFn};
@@ -100,10 +110,13 @@ index d658e7ae880a516893eeab9ca46d4d29e6f2216a..43c90c42cc55e7a8e1d4b71198265238
      pub enabled: bool,
      /// `focusable(false)`: not a Tab stop even where [`crate::Cx::web_focus`] would make it one.
      pub opt_out: bool,
-@@ -42,11 +47,16 @@ pub(crate) struct FocusSpec {
+@@ -42,11 +47,19 @@ pub(crate) struct FocusSpec {
      pub key_up: Option<InputKeyFn>,
      /// `El::on_key`: keys while this element or one inside it has focus.
      pub key: Option<InputKeyFn>,
++    /// `El::on_key_preview`: keys while this element or one inside it has focus, before the
++    /// focused element's own handlers.
++    pub preview: Option<InputKeyFn>,
 +    /// `El::key_layer`: keys before the focused element while this is the active key layer.
 +    pub layer: Option<InputKeyFn>,
 +    /// `El::key_layer_up`: the releases of the keys the layer took.
@@ -117,10 +130,11 @@ index d658e7ae880a516893eeab9ca46d4d29e6f2216a..43c90c42cc55e7a8e1d4b71198265238
          enabled: false,
          opt_out: false,
          autofocus: false,
-@@ -69,5 +79,7 @@ impl crate::cold::Empty for FocusSpec {
+@@ -69,5 +82,8 @@ impl crate::cold::Empty for FocusSpec {
          step_limit: None,
          key_up: None,
          key: None,
++        preview: None,
 +        layer: None,
 +        layer_up: None,
      };
@@ -821,6 +835,100 @@ index 0000000000000000000000000000000000000000..2bf21daae1c398f948c3a0b682d25d5a
 +    up(&mut rt, Key::Down);
 +    assert_eq!(take_log(&mut rt), ["back Down", "back-up Down"]);
 +}
+diff --git a/crates/rune/src/runtime/input/key_preview_tests.rs b/crates/rune/src/runtime/input/key_preview_tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..fc0330b9ab5f3e54dd3ab2c0d2afc22ade6948e8
+--- /dev/null
++++ b/crates/rune/src/runtime/input/key_preview_tests.rs
+@@ -0,0 +1,88 @@
++use super::*;
++use crate::{Cx, El, Env, Key, Mods, TextEdit, TextStyle, col, el, text_input};
++
++/// An anchor whose preview takes Escape while `tip` is shown, around a control whose own `on_key`
++/// takes Escape while its `list` is open (a Got It tooltip's anchor around an open combo box), and
++/// a field; the outer column previews and logs every key, and logs what reaches its `on_key`.
++#[derive(Default)]
++struct S { tip: bool, list: bool, layer: bool, field: TextEdit, log: Vec<String> }
++fn push(s: &mut S, who: &str, ev: &KeyEvent) { s.log.push(format!("{who} {:?}", ev.key)); }
++fn view(s: &S, _: &mut Cx<S>) -> El {
++    let anchor = col().key("anchor")
++        .on_key_preview(|s: &mut S, ev, _| {
++            push(s, "anchor-preview", ev);
++            if ev.key == Key::Escape && s.tip { s.tip = false; return true }
++            false
++        })
++        .on_key(|s: &mut S, ev, _| { push(s, "anchor", ev); false })
++        .child(el().key("combo").size(60.0, 30.0).focusable(true)
++            .on_key_preview(|s: &mut S, ev, _| { push(s, "combo-preview", ev); false })
++            .on_key(|s: &mut S, ev, _| {
++                push(s, "combo", ev);
++                if ev.key == Key::Escape && s.list { s.list = false; return true }
++                false
++            }))
++        .child(text_input(&s.field, TextStyle::new(14.0, 400.0)).single_line().key("field").size(100.0, 30.0)
++            .on_edit(|s: &mut S| &mut s.field));
++    let mut root = col().size(300.0, 300.0)
++        .on_key_preview(|s: &mut S, ev, _| { push(s, "root-preview", ev); false })
++        .on_key(|s: &mut S, ev, _| { push(s, "root", ev); false })
++        .child(anchor);
++    if s.layer {
++        root = root.child(el().key("popup").size(50.0, 50.0).key_layer(|s: &mut S, ev, _| { push(s, "layer", ev); true }));
++    }
++    root
++}
++fn rt() -> Runtime<S> { let mut rt = Runtime::new(S::default(), view, (300.0, 300.0), Env::new(true, 1.0)); rt.frame(0.0); rt }
++fn focus(rt: &mut Runtime<S>, k: &'static str) { rt.update(move |_, tx| tx.focus(k, false)); rt.frame(0.0); }
++fn set(rt: &mut Runtime<S>, f: impl FnOnce(&mut S) + 'static) { rt.update(move |s, _| f(s)); rt.frame(0.0); }
++fn down(rt: &mut Runtime<S>, k: Key) { rt.key(KeyEvent { key: k, mods: Mods::default() }); rt.frame(0.0); }
++fn take_log(rt: &mut Runtime<S>) -> Vec<String> { std::mem::take(&mut rt.state.log) }
++
++/// Previews run from the outermost to the focused element, then `on_key` from the focused element
++/// out, as Compose's `onPreviewKeyEvent` and `onKeyEvent`.
++#[test]
++fn previews_run_outermost_first_before_the_focused_elements_keys() {
++    let mut rt = rt();
++    focus(&mut rt, "combo");
++    down(&mut rt, Key::Down);
++    assert_eq!(take_log(&mut rt), ["root-preview Down", "anchor-preview Down", "combo-preview Down", "combo Down", "anchor Down", "root Down"]);
++}
++
++/// The Got It repro (ruwel#336): with the tooltip shown and the combo box's list open, the
++/// anchor's preview takes the first Escape and dismisses the tooltip, and the list stays open; the
++/// second Escape reaches the combo box, which closes the list.
++#[test]
++fn an_ancestors_preview_takes_a_key_before_the_focused_control() {
++    let mut rt = rt();
++    set(&mut rt, |s| { s.tip = true; s.list = true });
++    focus(&mut rt, "combo");
++    down(&mut rt, Key::Escape);
++    assert_eq!((rt.state.tip, rt.state.list), (false, true));
++    assert_eq!(take_log(&mut rt), ["root-preview Escape", "anchor-preview Escape"], "nothing after the preview that took it");
++    down(&mut rt, Key::Escape);
++    assert_eq!((rt.state.tip, rt.state.list), (false, false));
++}
++
++/// A focused text field's keys come to the previews before the field, which still types what they
++/// leave; they don't reach `on_key`.
++#[test]
++fn previews_see_a_focused_fields_keys_first() {
++    let mut rt = rt();
++    focus(&mut rt, "field");
++    down(&mut rt, Key::Text("a".into()));
++    assert_eq!(rt.state.field.text, "a");
++    assert_eq!(take_log(&mut rt), ["root-preview Text(\"a\")", "anchor-preview Text(\"a\")"]);
++}
++
++/// An active key layer, such as an open popup, takes the key before the previews of the focused
++/// element outside it, as a Compose popup's keys never reach the window behind it.
++#[test]
++fn a_key_layer_comes_before_the_previews_behind_it() {
++    let mut rt = rt();
++    set(&mut rt, |s| { s.tip = true; s.layer = true });
++    focus(&mut rt, "combo");
++    down(&mut rt, Key::Escape);
++    assert!(rt.state.tip, "the layer took Escape");
++    assert_eq!(take_log(&mut rt), ["layer Escape"]);
++}
 diff --git a/crates/rune/src/runtime/input/key_releases.rs b/crates/rune/src/runtime/input/key_releases.rs
 index c7f80d4de208d836ee72d87f058fb811fa758628..f89c73bd7944e2d516e12beeb0d0833636643bfc 100644
 --- a/crates/rune/src/runtime/input/key_releases.rs
@@ -894,7 +1002,7 @@ index c7f80d4de208d836ee72d87f058fb811fa758628..f89c73bd7944e2d516e12beeb0d08336
      pub(super) fn lost(&mut self) { *self = Self::default(); }
  }
 diff --git a/crates/rune/src/runtime/input/keys.rs b/crates/rune/src/runtime/input/keys.rs
-index 14e6a414499c5225c79abdb8adc6e7c1a28eb5dc..63d8ff8c164c6a9204a1b0de8f54827dfc50ca3c 100644
+index 14e6a414499c5225c79abdb8adc6e7c1a28eb5dc..dc7360f7fbf20def61c2cc93c8af68a4e80add36 100644
 --- a/crates/rune/src/runtime/input/keys.rs
 +++ b/crates/rune/src/runtime/input/keys.rs
 @@ -10,6 +10,7 @@ impl<S: 'static> Runtime<S> {
@@ -905,8 +1013,11 @@ index 14e6a414499c5225c79abdb8adc6e7c1a28eb5dc..63d8ff8c164c6a9204a1b0de8f54827d
          let shown = self.focus.keyboard() || self.focus.hovered();
          if focus::navigates(ev) { self.focus.step(focus_machine::FocusEvent::Navigated); }
          // With no focused element, app-owned navigation (e.g. a toolbar)
-@@ -20,7 +21,7 @@ impl<S: 'static> Runtime<S> {
+@@ -18,9 +19,10 @@ impl<S: 'static> Runtime<S> {
+         // Return and Escape that reach a field mid-composition belong to the input method: they
+         // confirm or cancel it, and submit, blur and press nothing.
          if matches!(ev.key, crate::Key::Enter | crate::Key::Escape) && self.composing() { return true; }
++        if self.element_preview(ev, one) { return true; }
          if self.element_key(ev, one) { return true; }
          one.physical_key = None;
 -        if self.default_button_key(ev, one) { return true; }
@@ -914,7 +1025,7 @@ index 14e6a414499c5225c79abdb8adc6e7c1a28eb5dc..63d8ff8c164c6a9204a1b0de8f54827d
          one.physical_key = physical_key;
          if self.playground_nav(ev, one) { return true; }
          if app_first && !self.playground_typing() && let Some(f) = self.on_key && Tx::took(self.app_key(f, ev, one), one) { return true; }
-@@ -33,6 +34,7 @@ impl<S: 'static> Runtime<S> {
+@@ -33,6 +35,7 @@ impl<S: 'static> Runtime<S> {
              return true;
          }
          one.physical_key = None;
@@ -922,7 +1033,7 @@ index 14e6a414499c5225c79abdb8adc6e7c1a28eb5dc..63d8ff8c164c6a9204a1b0de8f54827d
          // Inside a list item or code block, Tab (and Shift+Tab in lists) edits the document by default.
          if ev.key == crate::edit::Key::Tab
              && !ev.mods.cmd
-@@ -82,6 +84,7 @@ impl<S: 'static> Runtime<S> {
+@@ -82,6 +85,7 @@ impl<S: 'static> Runtime<S> {
              if handled { return true; }
          }
          one.physical_key = physical_key;
@@ -930,7 +1041,7 @@ index 14e6a414499c5225c79abdb8adc6e7c1a28eb5dc..63d8ff8c164c6a9204a1b0de8f54827d
          if !app_first && !self.playground_typing() && let Some(f) = self.on_key && Tx::took(self.app_key(f, ev, one), one) {
              log_event!(self, "key {:?}", ev.key);
              return true;
-@@ -208,7 +211,7 @@ impl<S: 'static> Runtime<S> {
+@@ -208,7 +212,7 @@ impl<S: 'static> Runtime<S> {
              sub(states!(self), tx);
          } else if out.submit {
              // A field with nothing to submit passes Return to the default button, as in a sheet.
@@ -939,7 +1050,26 @@ index 14e6a414499c5225c79abdb8adc6e7c1a28eb5dc..63d8ff8c164c6a9204a1b0de8f54827d
          }
          true
      }
-@@ -287,21 +290,25 @@ impl<S: 'static> Runtime<S> {
+@@ -226,6 +230,18 @@ impl<S: 'static> Runtime<S> {
+         self.nodes.iter().enumerate().find(|(i, n)| n.path == path && !self.subtree_exiting(*i) && !self.subtree_unmounted(*i)).map(|(_, n)| n)
+     }
+ 
++    /// `El::on_key_preview` handlers on the focused element and its ancestors, outermost first, as
++    /// Compose's `onPreviewKeyEvent`. Unlike `on_key`, they see a focused text field's keys too.
++    pub(super) fn element_preview(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
++        let Some(i) = self.focused_index() else { return false };
++        let mut chain: Vec<usize> = std::iter::successors(Some(i), |&j| self.nodes[j].parent)
++            .take_while(|&j| self.allowed(j) && !self.subtree_exiting(j))
++            .collect();
++        chain.reverse();
++        let handlers: Vec<_> = chain.into_iter().filter_map(|j| self.nodes[j].focus.preview.clone()).collect();
++        handlers.into_iter().any(|f| Tx::took(f(states!(self), ev, tx), tx))
++    }
++
+     /// `El::on_key` handlers on the focused element and its ancestors, innermost first. A
+     /// focused text field's keys stay its own.
+     pub(super) fn element_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+@@ -287,21 +303,25 @@ impl<S: 'static> Runtime<S> {
      }
  
      pub fn paste(&mut self, text: impl Into<String>) {
@@ -965,7 +1095,7 @@ index 14e6a414499c5225c79abdb8adc6e7c1a28eb5dc..63d8ff8c164c6a9204a1b0de8f54827d
          self.focused_input().filter(|i| i.access.is_some()).and(self.focus.owned())
      }
      /// What the paste target hears: every form, images too, for a field with
-@@ -321,6 +328,7 @@ impl<S: 'static> Runtime<S> {
+@@ -321,6 +341,7 @@ impl<S: 'static> Runtime<S> {
          }
      }
      pub(crate) fn paste_result(&mut self, target: Option<String>, content: crate::ClipboardContent) {
@@ -973,6 +1103,14 @@ index 14e6a414499c5225c79abdb8adc6e7c1a28eb5dc..63d8ff8c164c6a9204a1b0de8f54827d
          self.queue.push(Action::Paste(content, Some(target)));
      }
      pub(crate) fn read_result(&mut self, id: u64, content: crate::ClipboardContent) {
+@@ -336,3 +357,7 @@ impl<S: 'static> Runtime<S> {
+         self.focus.path().is_some()
+     }
+ }
++
++#[cfg(test)]
++#[path = "key_preview_tests.rs"]
++mod key_preview_tests;
 diff --git a/crates/rune/src/runtime/input/modifier_keys.rs b/crates/rune/src/runtime/input/modifier_keys.rs
 index a44f7e853509b863fbc10e36199a0c54d7ee2487..b44c071760b44e6c16dcc8b547dd1489b64ed6b8 100644
 --- a/crates/rune/src/runtime/input/modifier_keys.rs

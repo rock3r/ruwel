@@ -102,8 +102,10 @@ let (anchor, balloon) = got_it_tooltip(s, cx, t, icons, scale, s.tip_open, &tip,
 ```
 
 - **Escape.** While the tooltip is visible, Escape on the anchor (`got_it_anchor`, a box around it)
-  runs `on_escape`, if any, and then `on_dismiss`, and goes no further. The anchor's own keys stay
-  its own: Space still clicks a focused button.
+  runs `on_escape`, if any, and then `on_dismiss`, and goes no further. The box sees it before the
+  controls inside the anchor, as Jewel's preview does (`El::on_key_preview`, #336): with a combo
+  box's list open in the anchor, Escape dismisses the tooltip and leaves the list open. The
+  anchor's other keys stay its own: Space still clicks a focused button.
 - **`on_show`.** Runs once each time the tooltip appears, when its balloon first comes on screen.
 - **The timeout.** A `GotItContent` with a `timeout`, in seconds, shows no buttons, as Jewel's.
   `GotItState`, which the app keeps and polls, says when the tooltip has shown that long, once for
@@ -130,14 +132,9 @@ differences remain, both recorded as allowed differences owned by #329, which ha
 - The arrow has no shadow in Ruwel, as Rune draws a shadow around an element's rounded rectangle
   only. It is about 0.6% of the balloon's pixels.
 
-Two differences in the behaviour come from Rune, each recorded as allowed differences owned by an
-issue with the measurement, and each waiting on a Rune patch:
+One difference in the behaviour comes from Rune, recorded as an allowed difference owned by an
+issue with the measurement, and waiting on a Rune patch:
 
-- **Escape before the anchor's controls (#336).** Jewel's anchor sees Escape before the controls
-  inside it (`onPreviewKeyEvent`). Rune has no key preview on ancestors, so Ruwel's anchor hears it
-  only when the focused control leaves it. With the anchor's list combo box open, Jewel's first
-  Escape dismisses the tooltip and leaves the list open; Ruwel's closes the list, and the second
-  dismisses the tooltip. With a button as the anchor, nothing differs.
 - **`on_show` a frame later (#337).** Jewel runs `onShow` in the frame that first composes the
   tooltip; Rune reports the balloon's first showing after that frame is drawn, so `on_show` runs one
   frame, 16 ms, later.

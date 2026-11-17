@@ -11,7 +11,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-on_focus_change.patch` | `El::on_focus_change` |
 | `rune-pixel-centring.patch` | Centring rounded to device pixels (#139) |
 | `rune-scroll-a11y.patch` | Children scrolled out of view stay in the accessibility tree (#255) |
-| `rune-ruwel-input.patch` | Ruwel's input requests, one patch for the file rule: `El::input_press_drags` and `PointerEvent::pressing` (#285); `El::input_focus_empty_on_release` (#292); `El::on_any_press` (#234); `El::key_layer` (#225) |
+| `rune-ruwel-input.patch` | Ruwel's input requests, one patch for the file rule: `El::input_press_drags` and `PointerEvent::pressing` (#285); `El::input_focus_empty_on_release` (#292); `El::on_any_press` (#234); `El::key_layer` (#225); `El::on_key_preview` (#336) |
 | `rune-element-info.patch` | Laid-out text size, truncation and clip axes on `ElementInfo` (#289) |
 
 Each patch owns its files: no two patches change the same file. That keeps each patch separable
@@ -318,6 +318,35 @@ library pass. In Ruwel, `keys_go_to_the_popup_while_a_control_behind_it_has_focu
 `keys_go_to_the_popup_while_a_text_field_behind_it_has_focus` and
 `escape_in_a_text_field_inside_the_popup_closes_it` in `rune-intui/src/ruwel/popup.rs` fail
 without the layer.
+
+### El::on_key_preview (#336)
+
+`El::on_key_preview(f)` lets an element see the keys of the control focused inside it before that
+control does, as Compose's `Modifier.onPreviewKeyEvent`. Rune ran an element's `on_key` handlers
+from the focused element out only, so an ancestor heard a key only when every control below it had
+left it. Jewel's `GotItTooltip` takes Escape on its anchor with a preview (`GotItTooltip.kt:259-269`,
+jewel-ui 0.42): with a list combo box in the anchor and its list open, the first Escape dismisses
+the tooltip and leaves the list open, and the second closes the list. Without a preview, Ruwel's
+anchor heard Escape only after the combo box had closed its list with it.
+
+The contract:
+
+- **Order.** On a key-down, the preview handlers of the focused element and its ancestors run from
+  the outermost down to the focused element, then the `on_key` handlers from the focused element
+  out, as before. A handler that returns true consumes the key, and no other handler sees it.
+- **Key layers first.** An active key layer (`El::key_layer`) takes a key before the previews of a
+  focused element outside it, as a Compose popup's keys never reach the window behind it.
+- **Text fields.** A focused text field's keys come to the previews before the field, which types
+  what they leave, as Compose's `BasicTextField` gets a key after its ancestors' previews. `on_key`
+  still never sees them.
+- **Releases.** Key-downs only. Jewel's anchor previews key-downs only, and Compose's
+  `onPreviewKeyEvent` sees releases too, but no Ruwel control needs them yet.
+
+The patch's four tests are in `runtime/input/key_preview_tests.rs`, with the Got It repro in
+`an_ancestors_preview_takes_a_key_before_the_focused_control`. All 1829 tests of Rune's library
+pass. In Ruwel, `got_it_anchor` takes Escape with it, and `escape_reaches_the_anchor_before_its_combo_box`
+in `rune-intui/src/fixtures/got_it_behaviour.rs` plays the `got_it_behaviour` fixture's `combo`
+scenario as the headless oracle measures Jewel's.
 
 ## rune-element-info.patch
 

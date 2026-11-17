@@ -111,6 +111,19 @@ mod tests {
             t(o, &["escape_shown", "escape_escape", "escape_dismissed", "escape_shown"])]);
     }
 
+    /// With the anchor's combo box list open, the anchor sees Escape first, as Jewel's preview does
+    /// (#336): the first Escape dismisses the tooltip and leaves the list open, the second closes it.
+    #[test]
+    fn escape_reaches_the_anchor_before_its_combo_box() {
+        let (f, b) = ("gib_combo_field", "gib_combo_open");
+        let done = ["combo_shown", "combo_escape", "combo_dismissed"];
+        assert_eq!(steps("combo"), [t(b, &["combo_shown"]), t(f, &["combo_shown"]), t(f, &done), t(f, &done)]);
+        let path = format!("{}/../scenarios/got_it_behaviour/combo.json", env!("CARGO_MANIFEST_DIR"));
+        let sc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let open: Vec<bool> = play::<State>(&sc).0.iter().map(|o| o["gib_list_open"].as_bool().unwrap()).collect();
+        assert_eq!(open, [false, true, true, false]);
+    }
+
     /// The anchor keeps its own keys while its tooltip shows: Space clicks the focused button, which
     /// hides the tooltip without a dismissal, as in Jewel.
     #[test]
