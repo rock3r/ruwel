@@ -53,7 +53,9 @@ returns them as one element, which the window root takes as its last child:
   press on it doesn't move the focus.
 - **Focus:** Rune has one focus. A press on a control in the popup takes it, and Ruwel keeps the
   opener's focus look in `Ix` while the popup is open. When the popup closes, the opener takes
-  Rune's focus back, as in Compose it never lost it.
+  Rune's focus back, as in Compose it never lost it. That includes a focus a control in the popup
+  asked for in the same frame and Rune hasn't moved yet (`Ix::focus_requested`): a menu item
+  focuses itself as the pointer enters it, and a click that enters it closes the menu in that frame.
 - **Keys:** Rune sends a key to the focused element and its ancestors. While the opener has focus,
   its key handler hands every key to the popup (`forward_keys`, or `button_opener` for a Ruwel
   button), as rune-kit's `popup_list` does. While a control in the popup has focus, the popup's own

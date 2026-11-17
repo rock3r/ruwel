@@ -141,12 +141,14 @@ pub fn opened<S: HasIx>(s: &mut S, key: &'static str) {
 
 /// Records that the open popup closed: the content behind takes the hover back, as Compose sends it
 /// an `Enter` when the layer goes (L:523-529), and the control that had focus when it opened takes
-/// Rune's focus back, which a control in the popup may have taken: in Compose it never lost it.
+/// Rune's focus back, which a control in the popup may have taken, or asked for in the same frame
+/// (`Ix::focus_requested`): in Compose it never lost it.
 pub fn closed<S: HasIx>(s: &mut S, tx: &mut Tx) {
     let ix = s.ix_mut();
     if ix.popup.is_some() { ix.hovered = ix.hover_behind.take(); }
     ix.popup = None;
-    if let Some(k) = ix.focused_behind.take() && ix.focused != Some(k) { tx.focus(k, false) }
+    let requested = ix.focus_requested.take();
+    if let Some(k) = ix.focused_behind.take() && (ix.focused != Some(k) || requested.is_some_and(|r| r != k)) { tx.focus(k, false) }
 }
 
 thread_local! {

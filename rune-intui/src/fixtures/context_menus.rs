@@ -131,6 +131,10 @@ mod tests {
         // or by a click outside, and keeps it while the menu is open.
         let other = Some("ctx_other");
         assert_eq!(steps("focused_before"), [t(false, other, &[]), t(true, other, &[]), t(false, other, &[]), t(true, other, &[]), t(false, other, &[])]);
+        // And by an item's click, in the frame the pointer enters the item, whose hover asks Rune
+        // to focus it: `popup::closed` reads that request (`Ix::focus_requested`). Without it, the
+        // focus went to the item, which the closing menu took away, and nothing had it.
+        assert_eq!(steps("item_focused_before"), [t(false, other, &[]), t(true, other, &[]), t(false, other, &["ctx_copy"])]);
     }
 
     /// The menu shows at once, at full opacity, as Int UI animates nothing: the area's handler

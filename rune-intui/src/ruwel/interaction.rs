@@ -99,6 +99,12 @@ pub struct Ix {
     /// so the window's focused control keeps its focus look while a control in the popup takes
     /// Rune's focus; `ruwel::popup` gives Rune's focus back to it when the popup closes.
     pub focused_behind: Option<&'static str>,
+    /// A focus a Ruwel handler asked Rune for (`tx.focus`) that Rune hasn't reported yet: a menu
+    /// item focuses itself as the pointer enters it, and a click on it in the same frame closes the
+    /// menu before Rune moves the focus there. `ix.focused` mirrors only what Rune reports, so
+    /// `popup::closed` reads this too, to give the focus back to the control behind the popup.
+    /// [`focus_change`] clears it as the focus arrives anywhere, and `popup::closed` as it closes.
+    pub focus_requested: Option<&'static str>,
     /// How many presses began on a Ruwel control so far ([`note_press`]). Compose lets an
     /// ancestor see a press before the control under it takes it (`PointerEventPass.Initial`), and
     /// Rune doesn't: a component that reacts to any press inside it, as a tooltip hides on one,
@@ -109,7 +115,7 @@ pub struct Ix {
 impl Default for Ix {
     fn default() -> Self {
         Ix { hovered: None, pressed: None, focused: None, press_left: None, window_active: true, tracks_activation: false, forced: None,
-             popup: None, hover_behind: None, focused_behind: None, presses: 0 }
+             popup: None, hover_behind: None, focused_behind: None, focus_requested: None, presses: 0 }
     }
 }
 
@@ -241,7 +247,7 @@ pub(crate) fn focus_change<S: HasIx>(s: &mut S, key: &'static str, popup: Option
     // takes the focus, which means the focus moved elsewhere behind it.
     if !focused && ix.popup.is_some() && ix.popup != popup && ix.focused == Some(key) { ix.focused_behind = Some(key) }
     if focused && ix.popup.is_some() && ix.popup != popup { ix.focused_behind = None }
-    if focused { ix.focused = Some(key) } else if ix.focused == Some(key) { ix.focused = None }
+    if focused { ix.focused = Some(key); ix.focus_requested = None } else if ix.focused == Some(key) { ix.focused = None }
     // Losing focus ends a press this element holds, as Compose cancels a key press when
     // focus moves on: a control does not stay pressed after Tab while Space is down.
     if !focused {

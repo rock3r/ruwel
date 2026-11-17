@@ -1,0 +1,9 @@
+{
+  "name": "item_focused_before",
+  "doc": "Other has the focus; a right-click opens the menu, and a click on Copy, the pointer moving onto it in the same step, runs it and closes the menu. Other has the focus again, as before the menu opened.",
+  "steps": [
+    {"op": "click", "key": "ctx_other"},
+    {"op": "click", "at": [80, 60], "button": "secondary"},
+    {"op": "click", "key": "ctx_copy"}
+  ]
+}

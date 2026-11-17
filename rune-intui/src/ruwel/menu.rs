@@ -637,7 +637,7 @@ fn item<S: HasIx>(s: &S, t: &Theme, ms: &MenuStyle, icons: &Icons, lv: &Level<S>
                     if d <= wanted.len() { None } else { Some(old[wanted.len()]) },
                 _ => Some(key),
             };
-            if let Some(f) = target && s.ix().focused != Some(f) { tx.instant(); tx.focus(f, false) }
+            if let Some(f) = target && s.ix().focused != Some(f) { tx.instant(); tx.focus(f, false); s.ix_mut().focus_requested = Some(f) }
         });
     let click = activate.clone();
     // `interactive` for the item's key, with the press putting the input mode to `Touch`.
