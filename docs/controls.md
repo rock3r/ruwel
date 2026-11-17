@@ -33,6 +33,11 @@ compares every value with Jewel's styling dump.
 
 A slim button is activated the same way as the other kinds.
 
+`styled_button` draws a button with a `ButtonStyle` of its own instead of a kind's, as Jewel's
+`DefaultButton` takes a `style`. The Got It tooltip's button will have one, with its own colours and
+metrics. The theme still gives the font and the focus outline's width and colour.
+`a_styled_button_takes_its_style` checks that the button is drawn with the style it is given.
+
 The showcase's Buttons page shows the regular buttons, their disabled state, and the slim buttons
 below them, so the difference in size is easy to see:
 
@@ -537,6 +542,10 @@ A link's style is `theme.link`, which follows Jewel's `IntUiLinkStyling`. The te
 colour of its state, and it is underlined while the pointer is over it. An external link adds the
 theme's 16-point external link icon right after the text. A disabled link greys its text, and an
 external link also greys its icon with the theme's disabled appearance.
+
+`link_with_style` and `external_link_with_style` take a `LinkStyle` of their own instead of
+`theme.link`, as Jewel's `Link` and `ExternalLink` take a `style`. The Got It tooltip's links will use
+the theme's link style with their own colours. `links_given_a_style_take_its_colour` checks it.
 
 Ruwel draws the underline itself, from the font's metrics, so it sits where Jewel puts it. Rune's
 own text underline is a fixed 2 points below the baseline and 1 point thick. Jewel takes the

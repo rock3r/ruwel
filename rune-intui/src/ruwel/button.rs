@@ -33,8 +33,15 @@ impl ButtonKind {
 #[track_caller]
 pub fn button<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, kind: ButtonKind,
                         enabled: bool, on_click: fn(&mut S)) -> El {
+    styled_button(s, t, key, label, kind.style(t), enabled, on_click)
+}
+
+/// A Jewel button with a style of its own, as a `DefaultButton` given `style`: the Got It tooltip's
+/// button takes `t.got_it_button`. The theme gives the font and the focus outline.
+#[track_caller]
+pub fn styled_button<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, style: &ButtonStyle,
+                               enabled: bool, on_click: fn(&mut S)) -> El {
     let st = s.ix().state(key, enabled);
-    let style = kind.style(t);
     let (m, c) = (&style.metrics, &style.colors);
     let (bg, content) = (c.background_for(st), c.content_for(st));
     let mut b = row().key(key).role("button").label(label).focusable(enabled).disabled(!enabled)
@@ -108,5 +115,35 @@ mod tests {
         assert_eq!(rt.state.ix.pressed, None, "moving focus on ends the press");
         step(&mut rt, &|rt| { rt.key_up(key("Space")); });
         assert_eq!((rt.state.a, rt.state.b, rt.state.ix.pressed), (a, b, None), "the release ends the press without a click");
+    }
+
+    /// A button given a style of its own is drawn with it, not with the theme's button styles: here
+    /// the default button's with a green fill and red text.
+    #[test]
+    fn a_styled_button_takes_its_style() {
+        #[derive(Default)]
+        struct One { ix: Ix }
+        impl HasIx for One {
+            fn ix(&self) -> &Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+        }
+        fn style() -> ButtonStyle {
+            let (green, red) = (rune::Color { r: 0.0, g: 1.0, b: 0.0, a: 1.0 }, rune::Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 });
+            let mut st = Theme::light().button.default.clone();
+            st.colors.background = Some(green);
+            st.colors.content = red;
+            st
+        }
+        fn view(s: &One, _: &mut Cx<One>) -> El {
+            let t = Theme::light();
+            col().child(styled_button(s, &t, "styled", "Styled", &style(), true, |_| {}))
+        }
+        let mut rt = crate::ruwel::fonts::runtime(One::default(), view, (200.0, 60.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        let els = rt.elements();
+        let b = els.iter().find(|e| e.key.as_deref() == Some("styled")).unwrap();
+        assert_eq!(b.fill, style().colors.background.unwrap());
+        let label = els.iter().find(|e| e.text.as_deref() == Some("Styled")).unwrap();
+        assert_eq!(label.text_color, Some(style().colors.content));
     }
 }

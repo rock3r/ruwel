@@ -8,7 +8,7 @@
 use super::activation::on_activation_keys;
 use super::menu::{MenuEntry, MenuProps, menu_opener};
 use super::icons::IconHints;
-use super::theme::UnderlineBehavior;
+use super::theme::{LinkStyle, UnderlineBehavior};
 use super::{HasIx, Icons, Theme, interactive};
 use rune::{El, el, row, text};
 
@@ -16,7 +16,16 @@ use rune::{El, el, row, text};
 #[track_caller]
 pub fn link<S: HasIx>(s: &S, t: &Theme, scale: f32, key: &'static str, label: &'static str, enabled: bool,
                       on_click: fn(&mut S)) -> El {
-    link_impl(s, t, scale, key, label, None, enabled, on_click)
+    link_with_style(s, t, &t.link, scale, key, label, enabled, on_click)
+}
+
+/// [`link`] with a style of its own, as a Jewel `Link` given `style`: the Got It tooltip's links
+/// take the theme's style with its own colours. The theme gives the font and the focus outline.
+#[allow(clippy::too_many_arguments)]
+#[track_caller]
+pub fn link_with_style<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32, key: &'static str, label: &'static str,
+                                 enabled: bool, on_click: fn(&mut S)) -> El {
+    link_impl(s, t, style, scale, key, label, None, enabled, on_click)
 }
 
 /// A Jewel `ExternalLink` keyed `key`: a link with the theme's external link icon after its text.
@@ -25,8 +34,16 @@ pub fn link<S: HasIx>(s: &S, t: &Theme, scale: f32, key: &'static str, label: &'
 #[track_caller]
 pub fn external_link<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
                                enabled: bool, on_click: fn(&mut S)) -> El {
-    let icon = link_icon(t, icons, scale, t.link.icons.external_link.new_ui_path, enabled);
-    link_impl(s, t, scale, key, label, Some(icon), enabled, on_click)
+    external_link_with_style(s, t, &t.link, icons, scale, key, label, enabled, on_click)
+}
+
+/// [`external_link`] with a style of its own, as a Jewel `ExternalLink` given `style`.
+#[allow(clippy::too_many_arguments)]
+#[track_caller]
+pub fn external_link_with_style<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, icons: &Icons, scale: f32, key: &'static str,
+                                          label: &'static str, enabled: bool, on_click: fn(&mut S)) -> El {
+    let icon = link_icon(t, style, icons, scale, style.icons.external_link.new_ui_path, enabled);
+    link_impl(s, t, style, scale, key, label, Some(icon), enabled, on_click)
 }
 
 /// A Jewel `DropdownLink` keyed `key`: a link with the theme's dropdown chevron after its text,
@@ -39,8 +56,8 @@ pub fn external_link<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key:
 pub fn dropdown_link<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
                                enabled: bool, open: fn(&S) -> bool, on_open: fn(&mut S), menu: &MenuProps<S>,
                                entries: Vec<MenuEntry<S>>) -> El {
-    let icon = link_icon(t, icons, scale, t.link.icons.dropdown_chevron.new_ui_path, enabled);
-    let mut r = link_impl(s, t, scale, key, label, Some(icon), enabled, on_open);
+    let icon = link_icon(t, &t.link, icons, scale, t.link.icons.dropdown_chevron.new_ui_path, enabled);
+    let mut r = link_impl(s, t, &t.link, scale, key, label, Some(icon), enabled, on_open);
     if !enabled { return r }
     // While the menu has the focus, the link keeps the halo it had when the menu opened, as Compose
     // keeps the link focused behind its popup, with the focus look it got. Rune draws the ring only for the element it
@@ -53,8 +70,8 @@ pub fn dropdown_link<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key:
 }
 
 /// The icon after a link's text: the file at `path`, at the link's icon size.
-fn link_icon(t: &Theme, icons: &Icons, scale: f32, path: &str, enabled: bool) -> Icon {
-    let size = &t.link.metrics.icon_size;
+fn link_icon(t: &Theme, style: &LinkStyle, icons: &Icons, scale: f32, path: &str, enabled: bool) -> Icon {
+    let size = &style.metrics.icon_size;
     let hints = IconHints::int_ui(t.is_dark);
     // A disabled link greys its icon with `disabledAppearance`, as Jewel's `LinkImpl` does. The
     // icon has no state variants, so Jewel's `Stateful` hint leaves its file as it is.
@@ -71,13 +88,13 @@ struct Icon { el: El, width: f32, height: f32 }
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-fn link_impl<S: HasIx>(s: &S, t: &Theme, scale: f32, key: &'static str, label: &'static str, icon: Option<Icon>,
+fn link_impl<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32, key: &'static str, label: &'static str, icon: Option<Icon>,
                        enabled: bool, on_click: fn(&mut S)) -> El {
     let f = s.ix().state(key, enabled);
-    let (c, m) = (&t.link.colors, &t.link.metrics);
+    let (c, m) = (&style.colors, &style.metrics);
     let color = c.content_for(f);
     let font = t.body();
-    let underline = match t.link.underline_behavior { UnderlineBehavior::ShowAlways => true, UnderlineBehavior::ShowOnHover => f.hovered };
+    let underline = match style.underline_behavior { UnderlineBehavior::ShowAlways => true, UnderlineBehavior::ShowOnHover => f.hovered };
     // The parent places the row, as in Compose. A Rune column stretches its children, so put a link
     // in a row there, or the focus halo spans the column.
     // The focus halo: Jewel's focus outline, as wide as the theme's and just outside the row, with
@@ -250,5 +267,32 @@ mod tests {
         let (top, thickness) = underline_box(13.0, 15.5);
         assert!((thickness - 0.8887).abs() < 1e-3, "{thickness}");
         assert!((top - 14.2437).abs() < 1e-3, "{top}");
+    }
+
+    /// A link and an external link given a style of their own take its colour, as the Got It
+    /// tooltip's links take the tooltip's link colour.
+    #[test]
+    fn links_given_a_style_take_its_colour() {
+        let red = rune::Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 };
+        fn styled(t: &Theme, red: rune::Color) -> LinkStyle {
+            let mut st = t.link.clone();
+            let c = &mut st.colors;
+            (c.content, c.content_focused, c.content_pressed, c.content_hovered, c.content_visited) = (red, red, red, red, red);
+            st
+        }
+        fn view(s: &S, cx: &mut Cx<S>) -> El {
+            let t = Theme::light();
+            let red = rune::Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 };
+            let st = styled(&t, red);
+            col().child(row().child(external_link_with_style(s, &t, &st, &s.icons, cx.env().scale, "xl", "Docs", true, |_| {})))
+                .child(row().child(link_with_style(s, &t, &st, cx.env().scale, "lnk", "Website", true, |_| {})))
+        }
+        let mut rt = crate::ruwel::fonts::runtime(S::default(), view, (240.0, 80.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        let els = rt.elements();
+        for label in ["Docs", "Website"] {
+            let e = els.iter().find(|e| e.text.as_deref() == Some(label)).unwrap();
+            assert_eq!(e.text_color, Some(red), "{label}");
+        }
     }
 }
