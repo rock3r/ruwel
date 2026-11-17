@@ -1,0 +1,10 @@
+{
+  "name": "rich_link",
+  "doc": "The one-line tooltip's link: the pointer on it underlines it, a click runs its action and leaves the tooltip open, and the pointer away takes the underline off.",
+  "steps": [
+    {"op": "click", "key": "gib2_rich_open"},
+    {"op": "move", "at": [258, 76], "snap": "gib2_rich_link_hovered"},
+    {"op": "click", "at": [258, 76], "snap": "gib2_rich_link_clicked"},
+    {"op": "move", "at": [400, 250], "snap": "gib2_rich_link_left"}
+  ]
+}

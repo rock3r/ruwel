@@ -858,7 +858,7 @@ fn got_it_timed_tooltip(s: &App, cx: &Cx<App>, t: &Theme, icons: &Icons, scale: 
     use super::got_it::{GotItBalloonPosition, GotItContent, GotItTooltip};
     let tip = GotItTooltip {
         key: "sc_got_it_timed", anchor_key: "sc_got_it_timed_open", container_key: None,
-        content: GotItContent { body_key: "sc_got_it_timed_body", body: "This tip closes by itself after 3 seconds.", header: None,
+        content: GotItContent { body_key: "sc_got_it_timed_body", body: "This tip closes by itself after 3 seconds.".into(), header: None,
             icon_or_step: None, link: None, primary: None, secondary: None, max_width: None, timeout: Some(GOT_IT_TIMEOUT) },
         position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0, on_escape: None, on_show: None,
     };
@@ -875,7 +875,9 @@ const GOT_IT_TIMEOUT: f64 = 3.0;
 fn got_it_tip() -> super::got_it::GotItContent<App> {
     use super::got_it::{GotItButton, GotItContent, GotItIconOrStep, GotItLink};
     GotItContent {
-        body_key: "sc_got_it_body", body: "Press Tab to move to the next field, and Shift+Tab to go back.",
+        body_key: "sc_got_it_body",
+        body: super::got_it::GotItBody::default().append("Press ").bold("Tab").append(" to move to the next field, and ").bold("Shift+Tab")
+            .append(" to go back."),
         header: Some(("sc_got_it_header", "Keyboard navigation")),
         icon_or_step: Some(("sc_got_it_step", GotItIconOrStep::Step(1))),
         link: Some(GotItLink::Regular { key: "sc_got_it_link", label: "Learn more", action: |s| s.got_it_picked = Some("Learn more") }),

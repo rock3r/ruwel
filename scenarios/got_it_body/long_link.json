@@ -1,0 +1,8 @@
+{
+  "name": "long_link",
+  "doc": "The wrapped tooltip's link, on its third line: a click runs its action.",
+  "steps": [
+    {"op": "click", "key": "gib2_long_open"},
+    {"op": "click", "at": [201, 230], "snap": "gib2_long_link_clicked"}
+  ]
+}

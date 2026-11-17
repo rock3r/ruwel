@@ -26,7 +26,7 @@ use super::button::styled_button;
 use super::link::{external_link_with_style, link_with_style};
 use super::popup::{PopupHandlers, PopupPlacement, PopupPositionProvider, PopupProperties, popup_layer};
 use super::theme::{GotItTooltipStyle, LinkStyle};
-use super::wrapping::wrapping_text;
+use super::wrapping::{wrapping, wrapping_text};
 use super::{HasIx, Icons, Theme};
 use rune::{Cx, El, Key, KeyEvent, Shape, col, el, row, text};
 use std::rc::Rc;
@@ -202,12 +202,91 @@ pub enum GotItLink<S> {
 impl<S> Clone for GotItLink<S> { fn clone(&self) -> Self { *self } }
 impl<S> Copy for GotItLink<S> {}
 
+/// One part of a Got It tooltip's body (Jewel's `GotItBodySegment`).
+pub enum GotItSegment<S> {
+    /// Text as it is.
+    Plain(&'static str),
+    /// Text in bold.
+    Bold(&'static str),
+    /// Text that runs `action` when clicked, or pressed with Enter or Space while focused, in the
+    /// tooltip's link colour, underlined while hovered or focused (Jewel's `InlineLink`).
+    Link { key: &'static str, text: &'static str, action: fn(&mut S) },
+}
+impl<S> Clone for GotItSegment<S> {
+    fn clone(&self) -> Self {
+        match *self {
+            GotItSegment::Plain(t) => GotItSegment::Plain(t),
+            GotItSegment::Bold(t) => GotItSegment::Bold(t),
+            GotItSegment::Link { key, text, action } => GotItSegment::Link { key, text, action },
+        }
+    }
+}
+
+/// A Got It tooltip's body: plain text, or Jewel's `GotItBody` built with `buildGotItBody`, a run of
+/// plain, bold and link segments. A `&'static str` is a body of plain text.
+#[derive(Clone)]
+pub struct GotItBody<S> { pub segments: Vec<GotItSegment<S>> }
+
+impl<S> Default for GotItBody<S> { fn default() -> Self { GotItBody { segments: Vec::new() } } }
+
+impl<S> GotItBody<S> {
+    /// Jewel's `GotItBodyBuilder.append`.
+    pub fn append(mut self, text: &'static str) -> Self { self.segments.push(GotItSegment::Plain(text)); self }
+    /// Jewel's `GotItBodyBuilder.bold`.
+    pub fn bold(mut self, text: &'static str) -> Self { self.segments.push(GotItSegment::Bold(text)); self }
+    /// Jewel's `GotItBodyBuilder.link`: `key` names the link in the tree and to its action.
+    pub fn link(mut self, key: &'static str, text: &'static str, action: fn(&mut S)) -> Self {
+        self.segments.push(GotItSegment::Link { key, text, action });
+        self
+    }
+    /// The body's text, all segments in a row.
+    pub fn text(&self) -> String {
+        self.segments.iter().map(|g| match g { GotItSegment::Plain(t) | GotItSegment::Bold(t) => *t, GotItSegment::Link { text, .. } => *text }).collect()
+    }
+    /// The text's spans: bold and the links' colour.
+    fn spans(&self, link: rune::Color) -> Vec<rune::text::Span> {
+        let mut at = 0;
+        let mut spans = Vec::new();
+        for g in &self.segments {
+            let (len, span) = match g {
+                GotItSegment::Plain(t) => (t.len(), None),
+                GotItSegment::Bold(t) => (t.len(), Some(rune::text::Span::new(at, at + t.len()).bold())),
+                GotItSegment::Link { text, .. } => (text.len(), Some(rune::text::Span::new(at, at + text.len()).color(link))),
+            };
+            spans.extend(span);
+            at += len;
+        }
+        spans
+    }
+    /// The links: their bytes in the text, their keys and their actions.
+    fn links(&self) -> Vec<BodyLink<S>> {
+        let mut at = 0;
+        let mut out = Vec::new();
+        for g in &self.segments {
+            match g {
+                GotItSegment::Plain(t) | GotItSegment::Bold(t) => at += t.len(),
+                GotItSegment::Link { key, text, action } => { out.push((at..at + text.len(), *key, *action)); at += text.len() }
+            }
+        }
+        out
+    }
+}
+
+/// A link in a body: its bytes in the text, its key and its action.
+type BodyLink<S> = (std::ops::Range<usize>, &'static str, fn(&mut S));
+/// A link's key and its action.
+type LinkAction<S> = (&'static str, fn(&mut S));
+
+impl<S> From<&'static str> for GotItBody<S> {
+    fn from(text: &'static str) -> Self { GotItBody::default().append(text) }
+}
+
 /// What a Got It tooltip holds, as Jewel's `GotItTooltip` takes it: the body and its optional
 /// header, icon or step, link, primary button and secondary action, and a maximum width. Each text
 /// carries a key, so the tree can name it.
 pub struct GotItContent<S> {
     pub body_key: &'static str,
-    pub body: &'static str,
+    pub body: GotItBody<S>,
     pub header: Option<(&'static str, &'static str)>,
     pub icon_or_step: Option<(&'static str, GotItIconOrStep)>,
     pub link: Option<GotItLink<S>>,
@@ -244,10 +323,31 @@ const EXTENDED_WIDTH: f32 = 328.0;
 
 /// How many lines `body` takes in the default text style at `width` pt, as Rune wraps it: measured
 /// with a line of 100 pt, so the height is 100 pt a line whatever the style's line height is.
-fn body_lines(t: &Theme, body: &str, width: f32) -> usize {
+fn body_lines<S>(t: &Theme, body: &GotItBody<S>, width: f32) -> usize {
     let style = rune::TextStyle { line_height: 100.0, ..t.default_text_style.to_rune() };
-    let (_, h) = rune::text::measure(body, &[], style, Some(width.max(1.0)));
+    let spans = body.spans(t.got_it_tooltip.colors.link);
+    let (_, h) = rune::text::measure(&body.text(), &spans, style, Some(width.max(1.0)));
     ((h / 100.0).round() as usize).max(1)
+}
+
+/// The body's text in `style` and `foreground`, with its bold spans and its links, which Jewel draws
+/// in `link` and underlines while hovered or focused (J GT `buildBodyAnnotatedString`), wrapping
+/// with Compose's line spacing.
+fn body_text<S: HasIx>(body: &GotItBody<S>, style: &super::theme::TextStyle, scale: f32, foreground: rune::Color, link: rune::Color) -> El {
+    use rune::text::{Link, LinkPaint};
+    let mut el = rune::rich(body.text(), body.spans(link)).color(foreground);
+    let links = body.links();
+    if links.is_empty() { return wrapping(style, scale, el) }
+    let underlined = LinkPaint::new().color(link).underline(link);
+    for (range, key, _) in &links {
+        el = el.link(Link::new(range.clone(), *key).hover(underlined).focused(underlined).pressed(LinkPaint::new().color(link)));
+    }
+    let actions: Vec<LinkAction<S>> = links.iter().map(|(_, k, a)| (*k, *a)).collect();
+    el = el.on_link(move |s: &mut S, id: &str, tx| {
+        tx.instant();
+        if let Some((_, action)) = actions.iter().find(|(k, _)| *k == id) { action(s) }
+    });
+    wrapping(style, scale, el)
 }
 
 /// The link style of an action in the tooltip: the theme's, in `color` in every state but disabled,
@@ -275,7 +375,7 @@ pub fn got_it_content<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, sca
     // body always gives the same width, whatever the last layout was, and a new body text is measured
     // anew, as Jewel's `remember(maxWidth, body, image)` starts again.
     let lead = content.icon_or_step.as_ref().and_then(|(k, _)| cx.layout(k)).map_or(0.0, |r| r[2] + m.icon_padding);
-    let lines_at = |w: f32| body_lines(t, content.body, w - lead);
+    let lines_at = |w: f32| body_lines(t, &content.body, w - lead);
     let width = content.max_width.unwrap_or_else(|| if lines_at(DEFAULT_WIDTH) >= 5 { EXTENDED_WIDTH } else { DEFAULT_WIDTH });
     // A text of more than one line is as wide as its maximum, as Compose lays out a paragraph that
     // wraps: the row's width less the icon or step and its padding before it.
@@ -288,7 +388,7 @@ pub fn got_it_content<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, sca
         column = column.child(label(key, header.into()).child(wrapping_text(&h, scale, header).color(c.header_foreground)))
             .child(el().h(m.text_padding));
     }
-    let mut body_el = label(content.body_key, content.body.into()).child(wrapping_text(&t.default_text_style, scale, content.body).color(c.foreground));
+    let mut body_el = label(content.body_key, content.body.text()).child(body_text(&content.body, &t.default_text_style, scale, c.foreground, c.link));
     if let Some(w) = text_width { body_el = body_el.w(w) }
     column = column.child(body_el);
     if let Some(link) = content.link {
@@ -465,12 +565,13 @@ mod tests {
             t.default_text_style.line_height = s.line_height;
             let body: &'static str = Box::leak(WORDS.split(' ').take(s.words).collect::<Vec<_>>().join(" ").into_boxed_str());
             let icon = s.icon.then(|| ("icon", GotItIconOrStep::Icon(Rc::new(|| el().size(60.0, 16.0)))));
-            let tip = GotItContent::<St> { body_key: "body", body, header: None, icon_or_step: icon, link: None, primary: None, secondary: None, max_width: None, timeout: None };
+            let tip = GotItContent::<St> { body_key: "body", body: body.into(), header: None, icon_or_step: icon, link: None, primary: None, secondary: None, max_width: None, timeout: None };
             let content = || got_it_content(s, cx, &t, &s.icons, 2.0, &tip, |_| {});
             col().w_full().h_full().child(el().key("anchor").size(20.0, 20.0))
                 .child(got_it_balloon(cx, &t.got_it_tooltip, "tip", "anchor", None, GotItBalloonPosition::Below, (0.0, 1.0), 0.0, content))
         }
         let words_text = |n: usize| WORDS.split(' ').take(n).collect::<Vec<_>>().join(" ");
+        let plain = |n: usize| GotItBody::<St>::from(&*Box::leak(words_text(n).into_boxed_str()));
         // The body's width on six runs of the view in a row.
         let widths = |words: usize, icon: bool, line_height: f32| {
             let st = St { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), words, icon, line_height, runs: 0 };
@@ -483,10 +584,10 @@ mod tests {
         };
         let t = Theme::light();
         // 32 words beside the icon: five lines at 214 pt (280 less the icon), four at 262 (328 less it).
-        assert_eq!((body_lines(&t, &words_text(32), 214.0), body_lines(&t, &words_text(32), 262.0)), (5, 4));
+        assert_eq!((body_lines(&t, &plain(32), 214.0), body_lines(&t, &plain(32), 262.0)), (5, 4));
         assert_eq!(widths(32, true, 17.0), [262.0; 6]);
         // Inter 13 on a 30 pt line: 22 words take three lines at 280, so the tooltip stays at 280.
-        assert_eq!(body_lines(&t, &words_text(22), 280.0), 3);
+        assert_eq!(body_lines(&t, &plain(22), 280.0), 3);
         assert_eq!(widths(22, false, 30.0), [280.0; 6]);
     }
 

@@ -29,16 +29,22 @@ use rune::{El, text};
 /// `label` in `style`, wrapping at the width its parent gives it, with Compose's line spacing at
 /// `scale` (device pixels per point).
 pub fn wrapping_text(style: &TextStyle, scale: f32, label: impl Into<String>) -> El {
+    wrapping(style, scale, text(label.into()))
+}
+
+/// [`wrapping_text`] for a text element built already, such as `rune::rich` with its spans and
+/// links: `style`'s font, wrapping, and Compose's line spacing at `scale`.
+pub fn wrapping(style: &TextStyle, scale: f32, el: El) -> El {
     let Some(c) = style.compose_lines(scale) else {
         // A family whose metrics Ruwel does not know: the style's line height, trimmed evenly.
         let full = style.line_height;
         let trim = (full - style.rune_line_height()).max(0.0) / 2.0;
         let font = rune::TextStyle { line_height: full, ..style.to_rune() };
-        return text(label.into()).font(font).rounded_lines().wrap().mt(-trim).mb(-trim);
+        return el.font(font).rounded_lines().wrap().mt(-trim).mb(-trim);
     };
     let (top, bottom, min) = margins(&c);
     let font = rune::TextStyle { line_height: c.middle / scale, ..style.to_rune() };
-    let el = text(label.into()).font(font).rounded_lines().wrap().mt(-top / scale).mb(-bottom / scale);
+    let el = el.font(font).rounded_lines().wrap().mt(-top / scale).mb(-bottom / scale);
     match min { Some(h) => el.min_h(h / scale), None => el }
 }
 

@@ -159,6 +159,7 @@ registry! {
     got_it_content,
     got_it_behaviour,
     got_it_timeout,
+    got_it_body,
     text_context_menu,
 }
 

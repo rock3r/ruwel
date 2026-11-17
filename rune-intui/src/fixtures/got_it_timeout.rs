@@ -43,7 +43,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let tip = GotItTooltip {
         key: "git_tip", anchor_key: "git_open", container_key: Some("git_box"),
         content: GotItContent {
-            body_key: "git_body", body: "Press Tab to move to the next field.", header: None, icon_or_step: None, link: None,
+            body_key: "git_body", body: "Press Tab to move to the next field.".into(), header: None, icon_or_step: None, link: None,
             // Jewel hides the buttons when a timeout is set: this one never shows.
             primary: Some(GotItButton { key: "git_primary", label: "Got It", action: |s: &mut State| s.log.push("primary") }),
             secondary: None, max_width: None, timeout: Some(TIMEOUT),

@@ -192,6 +192,10 @@ fun main(args: Array<String>) {
             // A clocked fixture's goldens come from this run (#168, Clock.kt). Only clocked
             // fixtures write the field, so the others keep their fixture.json.
             if (fixture.clocked) put("clocked", true)
+            // The derived keys that name a node by its place (`DerivedKey.unnamed`), such as a link in
+            // a text: the judge leaves them to the tree, as their glyphs are their parent's text.
+            val treeOnly = fixture.derivedKeys.filter { it.unnamed != null }.map { it.key }
+            if (treeOnly.isNotEmpty()) putJsonArray("tree_only") { treeOnly.forEach { add(it) } }
         }.toString())
         for (scene in fixture.scenes) {
             runComposeTest(fixture) {

@@ -1,0 +1,8 @@
+{
+  "name": "shown",
+  "doc": "Each button opens its tooltip: the one-line body with a bold word and a link, and the body that wraps over three lines.",
+  "steps": [
+    {"op": "click", "key": "gib2_rich_open", "snap": "gib2_rich_shown"},
+    {"op": "click", "key": "gib2_long_open", "snap": "gib2_long_shown"}
+  ]
+}

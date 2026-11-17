@@ -339,11 +339,11 @@ const MARGIN_PT: f64 = 3.5; // focus ring reach (expand 1.5 + half stroke 1) + 1
 
 /// The keyed nodes that a frame's controls are judged at: Jewel's (`jn`), and Rune's (`rn`) with
 /// the label and image boxes of each one, from one tree on each side.
-struct Geometry { jn: Vec<Node>, rn: Vec<Node>, labels: Vec<(String, [f64; 4])>, images: Vec<(String, [f64; 4])> }
+struct Geometry { jn: Vec<Node>, rn: Vec<Node>, labels: Vec<(String, [f64; 4])>, images: Vec<(String, [f64; 4])>, tree_only: Vec<String> }
 impl Geometry {
     /// The geometry of one frame's trees, for a fixture whose popups have the keys `popups`.
     fn from_trees(jewel: &Value, rune: &Value, popups: &[String]) -> Geometry {
-        let mut g = Geometry { jn: vec![], rn: vec![], labels: vec![], images: vec![] };
+        let mut g = Geometry { jn: vec![], rn: vec![], labels: vec![], images: vec![], tree_only: vec![] };
         jewel_nodes(jewel, &mut g.jn);
         rune_nodes_with(&rune["accessibility"], popups, &mut g.rn, &mut g.labels, &mut g.images);
         // A text hidden from the accessibility tree, as a tab's label that the tab carries as its
@@ -362,8 +362,20 @@ impl Geometry {
             serde_json::from_reader(File::open(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display())))
                 .unwrap_or_else(|e| panic!("{}: {e}", p.display()))
         };
-        Geometry::from_trees(&read("jewel"), &read("rune"), &popup_keys(root, fx))
+        let mut g = Geometry::from_trees(&read("jewel"), &read("rune"), &popup_keys(root, fx));
+        g.tree_only = tree_only_keys(root, fx);
+        g
     }
+}
+
+/// The keys that fixture `fx` leaves to the tree check, from the `tree_only` field of the oracle's
+/// `fixture.json`: derived keys that name a node with no accessible name by its place
+/// (`DerivedKey.unnamed`), such as a link in a text. Jewel's node has no text, so the judge can't tell
+/// its glyphs from its chrome, and its glyphs are judged already, as the text of its parent.
+fn tree_only_keys(root: &Path, fx: &str) -> Vec<String> {
+    let manifest: Value = std::fs::read_to_string(root.join("jewel").join(fx).join("fixture.json")).ok()
+        .and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null);
+    manifest["tree_only"].as_array().into_iter().flatten().filter_map(|k| k.as_str().map(str::to_string)).collect()
 }
 
 /// The keys of the popups that fixture `fx` declares, from the `popups` field of the oracle's
@@ -453,6 +465,11 @@ fn judge_frame(g: &Geometry, normal: &Geometry, glyphs: &Glyphs, a: &Img, b: &Im
         json!({"key": key, "rule": "presence", "ok": false, "issues": [format!("shown in {side}'s tree of this frame, not in {other}'s: not judged")]});
     let mut controls = vec![];
     for n in g.jn.iter().filter(|n| shown(n.b)) {
+        // A node named by its place has its glyphs judged as its parent's text (`tree_only_keys`).
+        if g.tree_only.contains(&n.key) {
+            controls.push(json!({"key": n.key, "rule": "tree_only", "ok": true}));
+            continue;
+        }
         let r = g.rn.iter().find(|r| r.key == n.key);
         // A popup's node is closed in `normal`, so a popup node only Jewel shows fails here too (#206).
         if !r.is_some_and(|r| shown(r.b)) && (normal.rn.iter().any(|r| r.key == n.key) || n.popup.is_some()) {
@@ -2029,6 +2046,27 @@ mod popup_tests {
         let c = judge_frame(&g, &g, &Glyphs::default(), &jewel_img, &rune_img, 1.0, "snap", &mut ledger(), &mut heat);
         let sub = c.iter().find(|c| c["key"] == "sub").unwrap();
         assert_eq!(sub["ok"], json!(false), "{sub}");
+    }
+
+    /// A node the fixture leaves to the tree (`tree_only`, a link in a text that Jewel's tree gives
+    /// no text) isn't judged in pixels, however much its box differs: its glyphs are its parent's.
+    #[test]
+    fn a_tree_only_node_is_not_judged_in_pixels() {
+        let node = |k: &str, b: [f64; 4]| json!({"key": k, "role": null, "text": null, "description": null, "disabled": false, "bounds": b, "children": []});
+        let jewel = json!({"key": null, "role": null, "text": null, "description": null, "disabled": false, "bounds": [0, 0, 60, 40],
+            "children": [node("link", [10.0, 10.0, 30.0, 12.0])]});
+        let rune = json!({"accessibility": {"role": "window", "bounds": [0, 0, 60, 40], "children": [
+            {"key": "link", "role": "link", "bounds": [10.0, 10.0, 30.0, 12.0], "children": []}]}});
+        let jewel_img = Img { w: 60, h: 40, px: vec![[255; 4]; 60 * 40] };
+        let mut rune_img = Img { w: 60, h: 40, px: jewel_img.px.clone() };
+        for y in 10..22 { for x in 10..40 { rune_img.px[y * 60 + x] = [0, 0, 0, 255]; } }
+        let mut heat = vec![0u8; 60 * 40 * 3];
+        let mut g = Geometry::from_trees(&jewel, &rune, &[]);
+        let judged = judge_frame(&g, &g, &Glyphs::default(), &jewel_img, &rune_img, 1.0, "snap", &mut ledger(), &mut heat);
+        assert_eq!(judged[0]["ok"], json!(false), "judged, it fails: {}", judged[0]);
+        g.tree_only = vec!["link".to_string()];
+        let left = judge_frame(&g, &g, &Glyphs::default(), &jewel_img, &rune_img, 1.0, "snap", &mut ledger(), &mut heat);
+        assert_eq!((left[0]["rule"].clone(), left[0]["ok"].clone()), (json!("tree_only"), json!(true)));
     }
 
     /// A popup over the lower half of a label hides the row under the visible text (#263): the ink's

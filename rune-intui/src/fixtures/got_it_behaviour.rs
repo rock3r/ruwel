@@ -43,7 +43,7 @@ fn tip(name: &'static str, anchor_key: &'static str, primary: Option<GotItButton
     };
     GotItTooltip {
         key, anchor_key, container_key: Some(container),
-        content: GotItContent { body_key, body: BODY, header: None, icon_or_step: None, link: None, primary, secondary: None, max_width: None, timeout: None },
+        content: GotItContent { body_key, body: BODY.into(), header: None, icon_or_step: None, link: None, primary, secondary: None, max_width: None, timeout: None },
         position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0,
         on_escape: Some(on_escape), on_show: Some(on_show),
     }

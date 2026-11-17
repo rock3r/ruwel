@@ -66,7 +66,7 @@ fn content(i: usize) -> GotItContent<State> {
     let primary = Some(GotItButton { key: k(n, "primary"), label: "Got It", action: PRIMARY[i] });
     let body = match n { "long" => LONG, "narrow" => NARROW, _ => BODY };
     GotItContent {
-        body_key: k(n, "body"), body,
+        body_key: k(n, "body"), body: body.into(),
         header: (n == "header").then(|| (k(n, "header"), "Keyboard navigation")),
         icon_or_step: (n == "header").then(|| (k(n, "step"), GotItIconOrStep::Step(1))),
         link: (n == "link").then(|| GotItLink::Regular { key: k(n, "link"), label: "Learn more", action: |s: &mut State| s.log.push("gic_link_link") }),

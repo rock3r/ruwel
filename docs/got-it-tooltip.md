@@ -11,7 +11,7 @@ to introduce a feature, and stays until the app hides it. Ruwel is porting it in
 4. The content: header, body, link, buttons, icon or step, and the width rules (#333).
 5. The behaviour: Escape on the anchor, the timeout and `on_show`, and `got_it_tooltip`, which puts
    the pieces together as Jewel's `GotItTooltip` does.
-6. Rich text in the body.
+6. Rich text in the body: plain, bold and links first; code and inline icons next.
 
 ![The showcase's Got It page in the light theme: below an outlined button, beside a Show timed tip button, a dark balloon holding the step 01, the bold header Keyboard navigation, two lines of body text, a blue Learn more link, a gray Got It button and a Skip action](img/got-it.png)
 
@@ -53,7 +53,7 @@ secondary action, and a maximum width.
 
 ```rust
 let tip = GotItContent {
-    body_key: "tip_body", body: "Press Tab to move to the next field.",
+    body_key: "tip_body", body: "Press Tab to move to the next field.".into(),
     header: Some(("tip_header", "Keyboard navigation")),
     icon_or_step: Some(("tip_step", GotItIconOrStep::Step(1))),
     link: Some(GotItLink::Regular { key: "tip_link", label: "Learn more", action: |s| s.open_docs() }),
@@ -83,6 +83,23 @@ root = root.child(got_it_balloon(cx, &t.got_it_tooltip, "tip", "next_button", No
   has the external link icon after its text. A press on any of them focuses it, as in Jewel, and the control that
   had the focus keeps its focus look meanwhile; it takes the focus back when the tooltip is
   dismissed.
+
+### A rich body
+
+The body is a `GotItBody`, as Jewel's `buildGotItBody` makes one: a run of plain text, bold text
+and links. A `&'static str` turns into a body of plain text.
+
+```rust
+let body = GotItBody::default()
+    .append("Press ").bold("Tab").append(" to move on, or ")
+    .link("tip_shortcuts", "see the shortcuts", |s| s.show_shortcuts())
+    .append(".");
+```
+
+A link runs its action when clicked, or pressed with Enter or Space while focused, and leaves the
+tooltip open. It is drawn in the tooltip's `link` colour, underlined while hovered or focused, as
+Jewel's `TextLinkStyles` draws an inline link. The body's lines, which decide the width, are
+measured with its bold text.
 
 ## The tooltip and its behaviour
 
@@ -154,3 +171,8 @@ button, open the tooltip again, press Space on the button while the tooltip show
 with the combo box's list open. `the_anchor_keeps_its_own_keys` and `escape_and_on_show_are_jewels`
 check the button's. The `got_it_timeout` fixture, which is timed (#282), opens a tooltip with a 2 s
 timeout and steps the clock past it; `the_timeout_dismisses_as_jewels_does` checks it.
+
+The `got_it_body` fixture opens two tooltips with a rich body: one line with a bold word and a link,
+and a body that wraps over four lines, with a bold phrase and a link on its third line. Its scenarios
+rest the pointer on the first link and click both; `the_bodys_links_are_jewels` checks that each
+runs its action and leaves the focus on the button that opened the tooltip.

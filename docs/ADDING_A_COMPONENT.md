@@ -58,6 +58,12 @@ judged. When a snap's tree is missing on either side, as in outputs from older r
 `normal.tree.json` and says so in the report (`"geometry"` of the frame) and in the log
 (`GEOMETRY ...`).
 
+A node that a derived key names by its place (`unnamed`), such as a link in a text, is left to the
+tree check: the oracle lists those keys as `tree_only` in `fixture.json`, and the pixel check
+reports them as `tree_only` without judging them. Jewel's node has no text, so the check couldn't
+tell its glyphs from its chrome, and its glyphs are judged already, as the text of its parent. So a
+link's underline, or its hover colour, shows only in its parent text's text mean.
+
 Then add one line to `Registry.kt`:
 
 ```kotlin

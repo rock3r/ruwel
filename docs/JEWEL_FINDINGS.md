@@ -40,6 +40,24 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### A link in a text has no role or name in the semantics tree
+
+- **Status:** open, not reported upstream yet
+- **Found:** 2026-11-17, while working on the Got It tooltip's rich body (#343)
+- **Jewel version:** 0.42.0-263.7307.200, with Compose 1.12.1
+- **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/gotit/GotItTooltipBody.kt`, `buildBodyAnnotatedString`, which wraps a link in `withLink(LinkAnnotation.Clickable(...))`
+- **Certainty:** measured in the merged semantics tree the oracle reads; how a screen reader reads it was not checked
+
+**What happens.** Compose gives each `LinkAnnotation` in a `Text` a semantics node of its own under the text's node. In the tree the oracle reads, that node has no role and no text: only its bounds, over the link's glyphs. The link's text is part of the parent text's.
+
+**What should happen.** A link's node should say it is a link and carry its text as its name, as a `Link` composable's node does, so an accessibility tool can list the links in a text and say what each one is.
+
+**How we found it.** The `got_it_body` fixture keys each body's link by its place (`DerivedKey(..., unnamed = 0)`, #341), and the tree check compares it with Ruwel's link, which has the role "link" and its text.
+
+**Minimal repro.** `Text(buildAnnotatedString { append("Go to "); withLink(LinkAnnotation.Clickable("x") {}) { append("the docs") } })` inside `IntUiTheme`, and its tree dump: the link's node has role null and text null.
+
+**Effect on Ruwel.** Ruwel keeps its named link. The allowed differences for the links' role and name in `got_it_body` name #343.
+
 ### An `Inside` border bleeds above the top edge of the Got It balloon's outline
 
 - **Status:** open, not reported upstream yet
