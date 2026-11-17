@@ -1,6 +1,6 @@
 //! Layout linter for Rune element trees: finds common UI bugs with no oracle and no pixels (#278).
 //!
-//! Checks a settled frame's [`ElementInfo`] list against five geometric rules:
+//! Checks a settled frame's [`ElementInfo`] list against eleven rules:
 //! 1. `text-overflow`: a text whose laid-out glyphs ([`laid_out_text_size`]) run past its own
 //!    content box horizontally (unless `truncate` is set) or vertically, whose box extends past a
 //!    non-scrolling ancestor on either axis, or whose unshrunk width pushes a row mate past an
@@ -13,6 +13,18 @@
 //!    past the window on an axis where no scroll viewport clips it.
 //! 5. `text-overlap`: two texts in the same paint layer whose visible boxes overlap, unless one is
 //!    stuck sticky or an opaque fill painted between them covers the earlier text.
+//! 6. `duplicate-key`: two mounted elements in the same frame sharing one `El::key`.
+//! 7. `control-overlap`: two interactive controls in the same paint layer whose visible boxes
+//!    overlap on both axes when neither is an ancestor of the other.
+//! 8. `focus-occluded`: a focused element that is `inert`, invisible, clipped to zero visible area
+//!    at rest, covered by a later opaque surface in its paint layer, or left behind an open modal
+//!    dialog.
+//! 9. `caret-clipped`: a focused text input whose caret extends past its box, visible clip, or
+//!    window.
+//! 10. `unnecessary-ellipsis`: a single-line truncated text (`text_cut == true`) whose parent flex
+//!     container still has unused horizontal space where the label failed to grow.
+//! 11. `text-hygiene`: a non-editable text containing `U+FFFD`, unformatted `{}` / `{:?}`
+//!     placeholders, control characters, or trailing whitespace.
 //!
 //! Known cases where a fixture or showcase page trips a rule because of an upstream Jewel bug live
 //! in `parity/allowed_lint.json`, judged through [`LintLedger`] with the same rules as
@@ -27,7 +39,23 @@ use std::collections::HashMap;
 pub const TOL: f32 = 1.5;
 
 /// Every rule name [`lint`] can report.
-pub const RULES: &[&str] = &["text-overflow", "clip", "escape", "offscreen", "text-overlap"];
+pub const RULES: &[&str] = &[
+    "text-overflow",
+    "clip",
+    "escape",
+    "offscreen",
+    "text-overlap",
+    "duplicate-key",
+    "control-overlap",
+    "focus-occluded",
+    "caret-clipped",
+    "unnecessary-ellipsis",
+    "text-hygiene",
+];
+
+/// Categorical rules that report `overflow_pt == 0.0` and use `"allow": {}` in
+/// `parity/allowed_lint.json`.
+pub const BOOLEAN_RULES: &[&str] = &["duplicate-key", "focus-occluded", "text-hygiene"];
 
 /// One layout problem found in a settled frame.
 #[derive(Debug, Clone, PartialEq)]
@@ -149,14 +177,180 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
         });
     };
 
-    // Present children by parent path, used to measure horizontal span when a non-truncating text
-    // refuses to shrink and pushes neighbouring controls past the row's width.
+    // Mounted children and present children by parent path, used by `text-overflow` and
+    // `unnecessary-ellipsis` to inspect sibling items and flex spacers along a row.
+    let mut all_kids: HashMap<&str, Vec<&ElementInfo>> = HashMap::new();
     let mut kids: HashMap<&str, Vec<&ElementInfo>> = HashMap::new();
-    for e in els.iter().filter(|e| present(e)) {
-        if let Some(p) = parent_of(e) {
+    for e in els.iter() {
+        if !e.exiting
+            && !e.virtual_extent
+            && !is_inline_span(&e.path)
+            && let Some(p) = parent_of(e)
+        {
+            all_kids.entry(p.path.as_str()).or_default().push(e);
+        }
+        if present(e)
+            && let Some(p) = parent_of(e)
+        {
             kids.entry(p.path.as_str()).or_default().push(e);
         }
     }
+
+    // 6. Duplicate keys: two mounted elements sharing one `El::key` break focus, scroll, hover,
+    // and parity tree lookup, even when one is zero-sized or transparent. Rune renames duplicate
+    // siblings `key#dup1`, `key#dup2`, ... while leaving cousin duplicates under `key`; strip that
+    // suffix so both sibling and cross-container collisions fail. Exiting elements are ignored.
+    let mut first_by_key: HashMap<&str, &ElementInfo> = HashMap::new();
+    for e in els.iter().filter(|e| !e.exiting && !e.virtual_extent && !is_inline_span(&e.path)) {
+        if let Some(raw_k) = e.key.as_deref() {
+            let base_k = raw_k
+                .rsplit_once("#dup")
+                .filter(|(_, n)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+                .map_or(raw_k, |(b, _)| b);
+            if let Some(first) = first_by_key.get(base_k) {
+                push("duplicate-key", e, 0.0, format!("shares El::key {base_k:?} with {:?}", first.path));
+            } else if base_k != raw_k {
+                push("duplicate-key", e, 0.0, format!("duplicate sibling key renamed {raw_k:?} by Rune"));
+            } else {
+                first_by_key.insert(base_k, e);
+            }
+        }
+    }
+
+    // 8 & 9. Focus occlusion and caret clipping on focused elements (including zero-size,
+    // transparent, or `inert` ones that `present()` would otherwise skip).
+    for (idx, e) in els.iter().enumerate() {
+        if !e.focused || e.exiting || e.moving || is_inline_span(&e.path) {
+            continue;
+        }
+        if e.inert {
+            push("focus-occluded", e, 0.0, "focused element is inert".into());
+        } else if e.opacity <= 0.01 || e.rect[2] <= 0.5 || e.rect[3] <= 0.5 {
+            push(
+                "focus-occluded",
+                e,
+                0.0,
+                format!("focused element is invisible (rect {:?}, opacity {:.2})", e.rect, e.opacity),
+            );
+        } else if !has_visible_area(e) && e.scrolled[0].abs() < 0.01 && e.scrolled[1].abs() < 0.01 {
+            push("focus-occluded", e, 0.0, "focused element is clipped to zero visible area at rest".into());
+        } else if has_visible_area(e) {
+            let modal = els[idx + 1..].iter().find(|m| {
+                candidate(m)
+                    && !m.inert
+                    && matches!(m.role, "dialog" | "alertdialog")
+                    && !is_ancestor_path(&m.path, &e.path)
+            });
+            if let Some(m) = modal {
+                push("focus-occluded", e, 0.0, format!("focused element sits behind open modal {:?}", name(m)));
+            } else if let Some(cov) = (idx + 1..els.len()).find_map(|k| {
+                let c = &els[k];
+                (layers[k] == layers[idx]
+                    && candidate(c)
+                    && c.stuck.abs() <= 0.01
+                    && c.opacity > 0.9
+                    && c.fill.a >= 0.9
+                    && !is_ancestor_path(&c.path, &e.path)
+                    && !is_ancestor_path(&e.path, &c.path)
+                    && covers_rect(c.visible, e.visible))
+                .then_some(c)
+            }) {
+                push("focus-occluded", e, 0.0, format!("focused element is covered by {:?}", name(cov)));
+            }
+        }
+
+        if let Some([cx, cy, cw, ch]) = e.caret {
+            let [rx, ry, rw, rh] = e.rect;
+            let box_over = (rx - cx).max(cx + cw - (rx + rw)).max(ry - cy).max(cy + ch - (ry + rh));
+            let vis_over = if has_visible_area(e) && e.scrolled[0].abs() < 0.01 && e.scrolled[1].abs() < 0.01 {
+                let vx0 = e.visible[0].max(0.0);
+                let vy0 = e.visible[1].max(0.0);
+                let vx1 = (e.visible[0] + e.visible[2]).min(viewport.0);
+                let vy1 = (e.visible[1] + e.visible[3]).min(viewport.1);
+                (vx0 - cx).max(cx + cw - vx1).max(vy0 - cy).max(cy + ch - vy1)
+            } else {
+                0.0
+            };
+            let caret_over = box_over.max(vis_over);
+            if caret_over > TOL {
+                push(
+                    "caret-clipped",
+                    e,
+                    caret_over,
+                    format!("caret [{cx:.1}, {cy:.1}, {cw:.1}, {ch:.1}] extends {caret_over:.1}pt past input or window"),
+                );
+            }
+        }
+    }
+
+    let unused_row_space = |item: &ElementInfo, p: &ElementInfo| -> f32 {
+        if p.scroll_axes[0] {
+            return 0.0;
+        }
+        let p_x0 = p.rect[0] + p.inset[0];
+        let p_x1 = p.rect[0] + p.rect[2] - p.inset[2];
+        let p_inner_w = (p_x1 - p_x0).max(0.0);
+        if p_inner_w <= TOL {
+            return 0.0;
+        }
+        let spacer_w = all_kids.get(p.path.as_str()).map_or(0.0, |ks| {
+            ks.iter()
+                .filter(|k| {
+                    k.path != item.path
+                        && !k.raised
+                        && k.text.is_none()
+                        && k.key.is_none()
+                        && !k.focusable
+                        && k.fill.a <= 0.01
+                        && matches!(k.role, "group" | "none" | "presentation")
+                        && !all_kids.contains_key(k.path.as_str())
+                        && k.rect[2] > 24.0
+                })
+                .map(|k| k.rect[2])
+                .fold(0.0_f32, f32::max)
+        });
+        let mut line_items: Vec<&ElementInfo> = kids
+            .get(p.path.as_str())
+            .map(|ks| {
+                ks.iter()
+                    .copied()
+                    .filter(|k| {
+                        k.path == item.path
+                            || (!k.raised
+                                && k.rect[1] < item.rect[1] + item.rect[3] - 0.5
+                                && item.rect[1] < k.rect[1] + k.rect[3] - 0.5)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        line_items.sort_by(|a, b| a.rect[0].total_cmp(&b.rect[0]));
+        if line_items.len() <= 1 {
+            return (p_inner_w - item.rect[2]).max(spacer_w);
+        }
+        let first_x0 = line_items[0].rect[0];
+        let last_x1 = line_items.last().map_or(item.rect[0] + item.rect[2], |k| k.rect[0] + k.rect[2]);
+        let trailing = if first_x0 - p_x0 <= TOL + 0.5 { (p_x1 - last_x1).max(0.0) } else { 0.0 };
+        let pos = line_items.iter().position(|k| k.path == item.path);
+        let gap_excess = match pos.filter(|&i| i + 1 < line_items.len()) {
+            Some(i) => {
+                let gap_after = line_items[i + 1].rect[0] - (item.rect[0] + item.rect[2]);
+                if gap_after <= 24.0 {
+                    0.0
+                } else if line_items.len() >= 3 {
+                    let min_other = (0..line_items.len() - 1)
+                        .filter(|&j| j != i)
+                        .map(|j| (line_items[j + 1].rect[0] - (line_items[j].rect[0] + line_items[j].rect[2])).max(0.0))
+                        .fold(f32::INFINITY, f32::min);
+                    let excess = gap_after - min_other;
+                    if excess > 24.0 { excess } else { 0.0 }
+                } else {
+                    gap_after
+                }
+            }
+            None => 0.0,
+        };
+        trailing.max(spacer_w).max(gap_excess)
+    };
 
     let unmasked_axis_excess = |e: &ElementInfo, axis: usize, win: f32| -> f32 {
         let (e0, e1) = (e.rect[axis], e.rect[axis] + e.rect[axis + 2]);
@@ -210,8 +404,39 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
         if saw_clip { fixed_cut.min(raw_cut) } else { raw_cut }
     };
 
+    let is_editable = |e: &ElementInfo| -> bool {
+        if matches!(e.role, "textbox" | "searchbox") || e.caret.is_some() {
+            return true;
+        }
+        if e.path.split('/').any(|s| s == "SpeedSearchArea.Input" || s.ends_with("_search")) {
+            return true;
+        }
+        let mut cur = e;
+        while let Some(a) = parent_of(cur) {
+            if matches!(a.role, "textbox" | "searchbox") {
+                return true;
+            }
+            cur = a;
+        }
+        false
+    };
+
     let mut texts_by_layer: HashMap<&str, Vec<(usize, &ElementInfo)>> = HashMap::new();
+    let mut controls_by_layer: HashMap<&str, Vec<(usize, &ElementInfo)>> = HashMap::new();
     for (idx, e) in els.iter().enumerate().filter(|(_, e)| present(e)) {
+        if !e.inert && e.visible[2] > 0.5 && e.visible[3] > 0.5 && is_interactive_control(e) {
+            controls_by_layer.entry(layers[idx]).or_default().push((idx, e));
+        }
+
+        // 11. Text hygiene on non-editable rendered text.
+        if let Some(t) = e.text.as_deref()
+            && !t.is_empty()
+            && !is_editable(e)
+            && let Some(reason) = text_hygiene_issue(t, e.role == "code")
+        {
+            push("text-hygiene", e, 0.0, reason.to_owned());
+        }
+
         let is_text = e.role == "text" && e.text.as_deref().is_some_and(|t| !t.trim().is_empty());
         let p = parent_of(e);
         let check_control = is_control_or_graphic(e, p);
@@ -241,6 +466,41 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
         }
 
         if is_text {
+            // 10. Unnecessary ellipsis: single-line truncated text whose parent row still has room.
+            if !e.wrap && e.truncate && e.text_cut {
+                let mut slack = unused_row_space(e, p);
+                let mut slack_box = p;
+                let p_inner_w = (p.rect[2] - p.inset[0] - p.inset[2]).max(0.0);
+                if slack <= TOL
+                    && (p_inner_w - w).abs() <= TOL
+                    && !p.clips
+                    && p.fill.a <= 0.01
+                    && matches!(p.role, "group" | "none" | "presentation")
+                    && let Some(gp) = parent_of(p)
+                {
+                    let gp_is_row = all_kids.get(gp.path.as_str()).is_some_and(|ks| {
+                        ks.iter().any(|k| {
+                            k.path != p.path
+                                && !k.raised
+                                && ((k.rect[2] > 24.0 && k.text.is_none() && k.key.is_none() && !k.focusable && k.fill.a <= 0.01)
+                                    || (present(k) && k.rect[1] < p.rect[1] + p.rect[3] - 0.5 && p.rect[1] < k.rect[1] + k.rect[3] - 0.5))
+                        })
+                    });
+                    if gp_is_row {
+                        slack = unused_row_space(p, gp);
+                        slack_box = gp;
+                    }
+                }
+                if slack > TOL {
+                    push(
+                        "unnecessary-ellipsis",
+                        e,
+                        slack,
+                        format!("truncated with {slack:.1}pt of unused horizontal space in {:?}", name(slack_box)),
+                    );
+                }
+            }
+
             // 1. Text overflow: exact laid-out width/height against the element's inner content
             // box, plus horizontal/vertical overflow past non-scrolling, non-raised ancestors.
             // A row mate's span counts against this text only when this text refuses to shrink
@@ -363,17 +623,13 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
                 if ow <= 2.0 || oh <= 2.0 {
                     continue;
                 }
-                let [ax, ay, aw, ah] = a.visible;
                 let occluded = (idx_a + 1..=idx_b).any(|k| {
                     layers[k] == *layer
                         && candidate(&els[k])
                         && els[k].opacity > 0.9
                         && els[k].fill.a >= 0.9
                         && !is_ancestor_path(&els[k].path, &a.path)
-                        && els[k].visible[0] <= ax + 0.5
-                        && els[k].visible[1] <= ay + 0.5
-                        && els[k].visible[0] + els[k].visible[2] >= ax + aw - 0.5
-                        && els[k].visible[1] + els[k].visible[3] >= ay + ah - 0.5
+                        && covers_rect(els[k].visible, a.visible)
                 });
                 if !occluded {
                     push("text-overlap", a, ow.min(oh), format!("overlaps {:?} by {ow:.1}x{oh:.1}pt", name(b)));
@@ -381,7 +637,68 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
             }
         }
     }
+
+    let is_focus_backing = |proxy: &ElementInfo, inner: &ElementInfo| -> bool {
+        proxy.role == "group"
+            && proxy.focusable
+            && proxy.fill.a <= 0.01
+            && proxy.text.is_none()
+            && !all_kids.contains_key(proxy.path.as_str())
+            && parent_of(proxy).is_some_and(|pa| {
+                is_ancestor_path(&pa.path, &inner.path)
+                    && (proxy.rect[0] - pa.rect[0]).abs() <= TOL
+                    && (proxy.rect[1] - pa.rect[1]).abs() <= TOL
+                    && (proxy.rect[2] - pa.rect[2]).abs() <= TOL
+                    && (proxy.rect[3] - pa.rect[3]).abs() <= TOL
+            })
+    };
+
+    // 7. Interactive controls in the same paint layer whose visible hit boxes collide.
+    for controls in controls_by_layer.values() {
+        for (i, &(_, a)) in controls.iter().enumerate() {
+            for &(_, b) in &controls[i + 1..] {
+                if a.stuck.abs() > 0.01
+                    || b.stuck.abs() > 0.01
+                    || is_ancestor_path(&a.path, &b.path)
+                    || is_ancestor_path(&b.path, &a.path)
+                    || is_focus_backing(a, b)
+                    || is_focus_backing(b, a)
+                {
+                    continue;
+                }
+                let ow = (a.visible[0] + a.visible[2]).min(b.visible[0] + b.visible[2]) - a.visible[0].max(b.visible[0]);
+                let oh = (a.visible[1] + a.visible[3]).min(b.visible[1] + b.visible[3]) - a.visible[1].max(b.visible[1]);
+                if ow <= TOL || oh <= TOL {
+                    continue;
+                }
+                push("control-overlap", a, ow.min(oh), format!("overlaps {:?} by {ow:.1}x{oh:.1}pt", name(b)));
+            }
+        }
+    }
     out
+}
+
+fn covers_rect(cover: [f32; 4], target: [f32; 4]) -> bool {
+    cover[0] <= target[0] + 0.5
+        && cover[1] <= target[1] + 0.5
+        && cover[0] + cover[2] >= target[0] + target[2] - 0.5
+        && cover[1] + cover[3] >= target[1] + target[3] - 0.5
+}
+
+fn text_hygiene_issue(t: &str, is_code: bool) -> Option<&'static str> {
+    if t.contains('\u{FFFD}') {
+        return Some("contains U+FFFD replacement character");
+    }
+    if t.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')) {
+        return Some("contains control character");
+    }
+    if !is_code && (t.contains("{:?}") || t.contains("{:#?}") || t.contains("{}")) {
+        return Some("contains unformatted format placeholder");
+    }
+    if !is_code && t.lines().any(|l| l.ends_with(' ') || l.ends_with('\t')) {
+        return Some("contains trailing whitespace");
+    }
+    None
 }
 
 /// Synthetic inline sub-spans (`#link-0`, `#mark-0`) appended by `Runtime::elements()` under a
@@ -399,7 +716,7 @@ fn is_layer_root(e: &ElementInfo) -> bool {
         || e.path.rsplit('/').next().is_some_and(|s| s.ends_with("__layer"))
 }
 
-fn is_control_or_graphic(e: &ElementInfo, parent: Option<&ElementInfo>) -> bool {
+fn is_interactive_control(e: &ElementInfo) -> bool {
     matches!(
         e.role,
         "button"
@@ -421,19 +738,26 @@ fn is_control_or_graphic(e: &ElementInfo, parent: Option<&ElementInfo>) -> bool 
             | "menuitemcheckbox"
             | "menuitemradio"
             | "option"
-            | "listitem"
             | "treeitem"
-            | "icon"
-            | "image"
-            | "img"
-            | "separator"
-            | "progressbar"
-            | "meter"
-            | "tooltip"
-            | "dialog"
-            | "alertdialog"
-            | "menu"
     ) || (e.focusable && !e.scroll_axes[0] && !e.scroll_axes[1])
+}
+
+fn is_control_or_graphic(e: &ElementInfo, parent: Option<&ElementInfo>) -> bool {
+    is_interactive_control(e)
+        || matches!(
+            e.role,
+            "listitem"
+                | "icon"
+                | "image"
+                | "img"
+                | "separator"
+                | "progressbar"
+                | "meter"
+                | "tooltip"
+                | "dialog"
+                | "alertdialog"
+                | "menu"
+        )
         || (e.key.is_some() && parent.is_some_and(is_layer_root))
 }
 
@@ -605,7 +929,7 @@ pub struct AllowEntry {
     pub scope: Scope,
     pub rule: String,
     pub target: LintTarget,
-    pub max_overflow_pt: f64,
+    pub max_overflow_pt: Option<f64>,
     pub reason: String,
     pub owner: String,
 }
@@ -618,6 +942,7 @@ pub fn load_allowances(path: &std::path::Path) -> Result<Vec<AllowEntry>, String
 
 fn only_keys(o: &Map<String, Value>, allowed: &[&str], ctx: &str) -> Result<(), String> {
     match o.keys().find(|k| !allowed.contains(&k.as_str())) {
+        Some(k) if allowed.is_empty() => Err(format!("{ctx}: unknown key {k:?} (expected an empty object {{}})")),
         Some(k) => Err(format!("{ctx}: unknown key {k:?} (expected one of: {})", allowed.join(", "))),
         None => Ok(()),
     }
@@ -702,12 +1027,18 @@ pub fn parse_allowances(text: &str) -> Result<Vec<AllowEntry>, String> {
 
         let a_ctx = format!("{ctx}, allow");
         let a = o.get("allow").and_then(Value::as_object).ok_or(format!("{a_ctx}: must be an object"))?;
-        only_keys(a, &["max_overflow_pt"], &a_ctx)?;
-        let max_overflow_pt = a
-            .get("max_overflow_pt")
-            .and_then(Value::as_f64)
-            .filter(|&x| x > 0.0)
-            .ok_or(format!("{a_ctx}: \"max_overflow_pt\" must be a number > 0"))?;
+        let max_overflow_pt = if BOOLEAN_RULES.contains(&rule.as_str()) {
+            only_keys(a, &[], &a_ctx)?;
+            None
+        } else {
+            only_keys(a, &["max_overflow_pt"], &a_ctx)?;
+            Some(
+                a.get("max_overflow_pt")
+                    .and_then(Value::as_f64)
+                    .filter(|&x| x > 0.0)
+                    .ok_or(format!("{a_ctx}: \"max_overflow_pt\" must be a number > 0"))?,
+            )
+        };
 
         let reason = req_str(o, "reason", &ctx)?;
         if reason.contains('\n') {
@@ -766,7 +1097,11 @@ impl LintLedger {
             Some(fx) => format!("{fx}/{scene} {}", v.path),
             None => format!("{scene} {}", v.path),
         };
-        if (v.overflow_pt as f64) <= e.max_overflow_pt {
+        let fits = match e.max_overflow_pt {
+            Some(max_pt) => (v.overflow_pt as f64) <= max_pt,
+            None => true,
+        };
+        if fits {
             self.uses[i].push((Use::Applied, where_));
             LintVerdict { ok: true, allowed_by: Some(e.id.clone()) }
         } else {
@@ -792,12 +1127,16 @@ impl LintLedger {
                 };
                 let mut at: Vec<&str> = uses.iter().map(|(_, t)| t.as_str()).collect();
                 at.dedup();
+                let allow = match e.max_overflow_pt {
+                    Some(max_pt) => json!({ "max_overflow_pt": max_pt }),
+                    None => json!({}),
+                };
                 json!({
                     "id": e.id,
                     "scope": e.scope.name(),
                     "rule": e.rule,
                     "target": e.target.to_json(),
-                    "allow": { "max_overflow_pt": e.max_overflow_pt },
+                    "allow": allow,
                     "reason": e.reason,
                     "owner": e.owner,
                     "ok": ok,
@@ -1453,4 +1792,309 @@ mod tests {
 
         assert_eq!(run_view(raised_and_hscroll_clean, VIEW), Vec::new(), "raised overlays and horizontal scroll strips must not trigger escape");
     }
+
+    // #313: structural ElementInfo rules and boolean allowances -----------------------------------
+
+    #[test]
+    fn boolean_allowances_validate_empty_allow_and_track_applied_or_stale() {
+        let valid = r##"{
+            "version": 1,
+            "entries": [
+                {
+                    "id": "dup-ok",
+                    "scope": "fixture",
+                    "rule": "duplicate-key",
+                    "target": { "fixture": "buttons", "scene": "normal", "key": "save" },
+                    "allow": {},
+                    "reason": "Temporary duplicate key test allowance.",
+                    "owner": "#313"
+                },
+                {
+                    "id": "hygiene-stale",
+                    "scope": "showcase",
+                    "rule": "text-hygiene",
+                    "target": { "scene": "*", "key": "lbl*" },
+                    "allow": {},
+                    "reason": "Stale boolean allowance.",
+                    "owner": "#313"
+                }
+            ]
+        }"##;
+        let entries = parse_allowances(valid).expect("empty allow object must parse on boolean rules");
+        assert_eq!(entries[0].max_overflow_pt, None);
+
+        let mut fx_ledger = LintLedger::new(&entries, Scope::Fixture);
+        let v = Violation {
+            rule: "duplicate-key".into(),
+            element_key: Some("save".into()),
+            key: "save".into(),
+            path: "#0/#1/save".into(),
+            text: None,
+            overflow_pt: 0.0,
+            detail: "shares El::key \"save\" with \"#0/#0/save\"".into(),
+        };
+        let verdict = fx_ledger.judge(Some("buttons"), "normal", &v);
+        assert!(verdict.ok);
+        assert_eq!(verdict.allowed_by.as_deref(), Some("dup-ok"));
+        let rep = fx_ledger.report();
+        assert_eq!(rep[0]["ok"], json!(true));
+        assert_eq!(rep[0]["allow"], json!({}));
+
+        let sc_rep = LintLedger::new(&entries, Scope::Showcase).report();
+        assert_eq!(sc_rep[0]["ok"], json!(false));
+        assert!(sc_rep[0]["status"].as_str().unwrap().starts_with("stale:"));
+
+        let max_on_bool = r##"{"version":1,"entries":[{"id":"a","scope":"fixture","rule":"duplicate-key","target":{"fixture":"x","scene":"normal","key":"k"},"allow":{"max_overflow_pt":1},"reason":"bad","owner":"#313"}]}"##;
+        assert!(parse_allowances(max_on_bool).is_err(), "boolean rule must reject max_overflow_pt");
+        let empty_on_geom = r##"{"version":1,"entries":[{"id":"a","scope":"fixture","rule":"control-overlap","target":{"fixture":"x","scene":"normal","key":"k"},"allow":{},"reason":"bad","owner":"#313"}]}"##;
+        assert!(parse_allowances(empty_on_geom).is_err(), "geometric rule must reject empty allow object");
+    }
+
+    #[test]
+    fn duplicate_key_catches_mounted_collisions_including_zero_size_and_skips_exiting() {
+        fn broken(_: &(), _: &mut Cx<()>) -> El {
+            col().gap(8.0)
+                .child(
+                    row().gap(8.0)
+                        .child(el().key("save").role("button").w(60.0).h(24.0).fill(Color::WHITE))
+                        .child(el().key("save").role("button").w(60.0).h(24.0).fill(Color::WHITE))
+                        .child(el().key("probe").w(0.0).h(0.0).opacity(0.0)),
+                )
+                .child(row().child(el().key("probe").w(40.0).h(20.0)))
+        }
+        fn clean(_: &(), _: &mut Cx<()>) -> El {
+            row().gap(8.0)
+                .child(el().key("save").role("button").w(60.0).h(24.0).fill(Color::WHITE))
+                .child(el().key("cancel").role("button").w(60.0).h(24.0).fill(Color::WHITE))
+        }
+        let vs = run_view(broken, VIEW);
+        assert_eq!(count_rule(&vs, "duplicate-key"), 2, "expected duplicate-key on sibling save and cousin probe: {vs:?}");
+        assert!(vs.iter().filter(|v| v.rule == "duplicate-key").all(|v| v.overflow_pt == 0.0));
+        assert_eq!(run_view(clean, VIEW), Vec::new());
+
+        let mut exiting_pair = vec![
+            ElementInfo { path: "#0/save".into(), rect: [0.0, 0.0, 60.0, 24.0], visible: [0.0, 0.0, 60.0, 24.0], ..ElementInfo::stub("save") },
+            ElementInfo { path: "#1/save".into(), exiting: true, rect: [70.0, 0.0, 60.0, 24.0], visible: [70.0, 0.0, 60.0, 24.0], ..ElementInfo::stub("save") },
+        ];
+        assert_eq!(count_rule(&lint(&exiting_pair, VIEW), "duplicate-key"), 0, "exiting duplicate must not fail");
+        exiting_pair[1].exiting = false;
+        assert_eq!(count_rule(&lint(&exiting_pair, VIEW), "duplicate-key"), 1);
+    }
+
+    #[test]
+    fn control_overlap_catches_colliding_controls_and_exempts_ancestors_popups_and_focus_backing() {
+        fn broken(_: &(), _: &mut Cx<()>) -> El {
+            el().w(200.0).h(40.0)
+                .child(el().key("ok").role("button").w(80.0).h(28.0).fill(Color::WHITE).absolute(10.0, 4.0))
+                .child(el().key("apply").role("button").w(80.0).h(28.0).fill(Color::WHITE).absolute(50.0, 4.0))
+        }
+        fn clean(_: &(), _: &mut Cx<()>) -> El {
+            col().gap(8.0)
+                .child(
+                    row().key("tab_a").role("tab").w(120.0).h(32.0).px(8.0).center_y()
+                        .child(el().grow(1.0))
+                        .child(el().key("tab_a_close").role("button").w(16.0).h(16.0).fill(Color::WHITE)),
+                )
+                .child(
+                    col().h(32.0).w(200.0)
+                        .child(el().key("strip").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).focusable(true))
+                        .child(row().h(32.0).gap(4.0).child(el().key("t1").role("tab").w(60.0).h(32.0)).child(el().key("t2").role("tab").w(60.0).h(32.0))),
+                )
+                .child(
+                    el().key("menu__layer").role("presentation").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                        .child(el().key("item").role("menuitem").w(90.0).h(24.0).fill(Color::WHITE).absolute(8.0, 8.0)),
+                )
+        }
+        let vs = run_view(broken, VIEW);
+        let hit = vs.iter().find(|v| v.rule == "control-overlap" && v.element_key.as_deref() == Some("ok"))
+            .unwrap_or_else(|| panic!("expected control-overlap on colliding buttons, got {vs:?}"));
+        assert!((hit.overflow_pt - 28.0).abs() <= 0.5, "expected 40x28 overlap -> 28pt min axis, got {hit:?}");
+        assert_eq!(run_view(clean, VIEW), Vec::new(), "nested close buttons, focus-backing strips, and popup layers must pass");
+    }
+
+    #[test]
+    fn focus_occluded_catches_inert_invisible_zero_clipped_covered_and_modal_focus() {
+        let base = ElementInfo {
+            path: "#0/btn".into(),
+            role: "button",
+            focusable: true,
+            focused: true,
+            rect: [20.0, 20.0, 80.0, 28.0],
+            visible: [20.0, 20.0, 80.0, 28.0],
+            ..ElementInfo::stub("btn")
+        };
+        assert_eq!(count_rule(&lint(&[ElementInfo { inert: true, ..base.clone() }], VIEW), "focus-occluded"), 1);
+        assert_eq!(count_rule(&lint(&[ElementInfo { opacity: 0.0, ..base.clone() }], VIEW), "focus-occluded"), 1);
+        assert_eq!(count_rule(&lint(&[ElementInfo { visible: [20.0, 20.0, 0.0, 28.0], ..base.clone() }], VIEW), "focus-occluded"), 1);
+        assert_eq!(
+            count_rule(&lint(&[ElementInfo { visible: [20.0, 20.0, 0.0, 28.0], scrolled: [0.0, 40.0], ..base.clone() }], VIEW), "focus-occluded"),
+            0,
+            "scrolled-out focused control must not trigger focus-occluded"
+        );
+
+        let same_layer_cover = ElementInfo {
+            path: "#1/card".into(),
+            fill: Color::WHITE,
+            rect: [10.0, 10.0, 120.0, 50.0],
+            visible: [10.0, 10.0, 120.0, 50.0],
+            ..ElementInfo::stub("card")
+        };
+        assert_eq!(count_rule(&lint(&[base.clone(), same_layer_cover], VIEW), "focus-occluded"), 1);
+
+        let popup_layer = ElementInfo {
+            path: "#1/menu__layer".into(),
+            role: "presentation",
+            rect: [0.0, 0.0, 320.0, 200.0],
+            visible: [0.0, 0.0, 320.0, 200.0],
+            ..ElementInfo::stub("menu__layer")
+        };
+        let popup_panel = ElementInfo {
+            path: "#1/menu__layer/panel".into(),
+            fill: Color::WHITE,
+            rect: [10.0, 10.0, 120.0, 50.0],
+            visible: [10.0, 10.0, 120.0, 50.0],
+            ..ElementInfo::stub("panel")
+        };
+        assert_eq!(
+            count_rule(&lint(&[base.clone(), popup_layer, popup_panel], VIEW), "focus-occluded"),
+            0,
+            "non-modal popup over its focused opener must stay clean"
+        );
+
+        let modal = ElementInfo {
+            path: "#1/modal__layer/dlg".into(),
+            role: "dialog",
+            fill: Color::WHITE,
+            rect: [40.0, 40.0, 200.0, 100.0],
+            visible: [40.0, 40.0, 200.0, 100.0],
+            ..ElementInfo::stub("dlg")
+        };
+        assert_eq!(count_rule(&lint(&[base, modal.clone()], VIEW), "focus-occluded"), 1, "focus left behind an open dialog must fail");
+        let inside_modal = ElementInfo {
+            path: "#1/modal__layer/dlg/ok".into(),
+            role: "button",
+            focusable: true,
+            focused: true,
+            rect: [60.0, 80.0, 60.0, 28.0],
+            visible: [60.0, 80.0, 60.0, 28.0],
+            ..ElementInfo::stub("ok")
+        };
+        assert_eq!(count_rule(&lint(&[modal, inside_modal], VIEW), "focus-occluded"), 0);
+    }
+
+    #[test]
+    fn caret_clipped_catches_caret_past_box_clip_or_window_and_passes_when_visible() {
+        let ok_field = ElementInfo {
+            path: "#0/input".into(),
+            role: "textbox",
+            focusable: true,
+            focused: true,
+            rect: [16.0, 16.0, 120.0, 28.0],
+            visible: [16.0, 16.0, 120.0, 28.0],
+            caret: Some([134.5, 21.0, 1.5, 17.0]),
+            ..ElementInfo::stub("input")
+        };
+        assert_eq!(count_rule(&lint(std::slice::from_ref(&ok_field), VIEW), "caret-clipped"), 0, "1.5pt caret at right edge of box must pass");
+
+        let past_box = ElementInfo { caret: Some([150.0, 21.0, 1.5, 17.0]), ..ok_field.clone() };
+        let vs_box = lint(&[past_box], VIEW);
+        assert!(
+            vs_box.iter().any(|v| v.rule == "caret-clipped" && (v.overflow_pt - 15.5).abs() <= 0.5),
+            "expected caret-clipped past input rect, got {vs_box:?}"
+        );
+
+        let past_clip = ElementInfo { visible: [16.0, 16.0, 60.0, 28.0], ..ok_field.clone() };
+        let vs_clip = lint(&[past_clip], VIEW);
+        assert!(
+            vs_clip.iter().any(|v| v.rule == "caret-clipped" && (v.overflow_pt - 60.0).abs() <= 0.5),
+            "expected caret-clipped past fixed visible clip, got {vs_clip:?}"
+        );
+
+        let past_window = ElementInfo {
+            rect: [260.0, 16.0, 120.0, 28.0],
+            visible: [260.0, 16.0, 120.0, 28.0],
+            caret: Some([340.0, 21.0, 1.5, 17.0]),
+            ..ok_field
+        };
+        let vs_win = lint(&[past_window], VIEW);
+        assert!(
+            vs_win.iter().any(|v| v.rule == "caret-clipped" && (v.overflow_pt - 21.5).abs() <= 0.5),
+            "expected caret-clipped past viewport edge, got {vs_win:?}"
+        );
+    }
+
+    #[test]
+    fn unnecessary_ellipsis_catches_truncated_label_with_unused_space_and_exempts_full_rows_and_clamps() {
+        const LONG: &str = "Open files stay visible in the sidebar while editors switch tabs.";
+        fn trailing_slack(_: &(), _: &mut Cx<()>) -> El {
+            col().child(row().key("bar").w(260.0).child(text(LONG).key("lbl").w(80.0).single_line().truncate()))
+        }
+        fn spacer_slack(_: &(), _: &mut Cx<()>) -> El {
+            col().child(
+                row().key("combo").w(260.0).h(28.0).center_y()
+                    .child(row().w(80.0).child(text(LONG).key("lbl").single_line().truncate()))
+                    .child(el().grow(1.0))
+                    .child(el().w(24.0).h(16.0).fill(Color::WHITE)),
+            )
+        }
+        fn between_slack(_: &(), _: &mut Cx<()>) -> El {
+            col().child(
+                row().key("hdr").w(260.0).justify_between().center_y()
+                    .child(text(LONG).key("lbl").w(80.0).single_line().truncate())
+                    .child(el().w(24.0).h(16.0).fill(Color::WHITE)),
+            )
+        }
+        fn clean_combo_and_clamp(_: &(), _: &mut Cx<()>) -> El {
+            col().gap(8.0)
+                .child(
+                    row().w(200.0).h(28.0).center_y()
+                        .child(row().shrink().min_w(0.0).child(text(LONG).single_line().truncate()))
+                        .child(el().grow(1.0))
+                        .child(el().w(24.0).h(16.0).fill(Color::WHITE)),
+                )
+                .child(col().w(120.0).child(text(LONG).max_lines(2)))
+        }
+
+        for (tag, view) in [
+            ("trailing", trailing_slack as fn(&(), &mut Cx<()>) -> El),
+            ("spacer", spacer_slack),
+            ("between", between_slack),
+        ] {
+            let vs = run_view(view, VIEW);
+            let hit = vs.iter().find(|v| v.rule == "unnecessary-ellipsis" && v.element_key.as_deref() == Some("lbl"))
+                .unwrap_or_else(|| panic!("expected unnecessary-ellipsis on {tag}, got {vs:?}"));
+            assert!(hit.overflow_pt > 140.0, "{tag}: expected >140pt unused space, got {hit:?}");
+        }
+        assert_eq!(run_view(clean_combo_and_clamp, VIEW), Vec::new(), "properly shrinking combo row and max_lines(2) clamp must pass");
+    }
+
+    #[test]
+    fn text_hygiene_catches_bad_glyphs_placeholders_and_trailing_space_while_exempting_inputs_and_code() {
+        fn broken(_: &(), _: &mut Cx<()>) -> El {
+            col().gap(4.0)
+                .child(text("Broken \u{FFFD} glyph").key("repl"))
+                .child(text("Items: {}").key("fmt"))
+                .child(text("Debug {:?}").key("dbg"))
+                .child(text("Bell\u{0007}char").key("ctrl"))
+                .child(text("Trailing ").key("trail"))
+        }
+        fn clean(_: &(), _: &mut Cx<()>) -> El {
+            let edit = rune::TextEdit::new("user trailing {} ");
+            col().gap(4.0)
+                .child(text("Save changes").key("ok"))
+                .child(text("fn main() { println!(\"{:?} \", 1); }").role("code").key("snippet"))
+                .child(rune::text_input(&edit, rune::TextStyle::new(13.0, 400.0)).w(180.0))
+                .child(row().key("SpeedSearchArea.Input").child(text("a ").key("ss_q")))
+        }
+        let vs = run_view(broken, VIEW);
+        for key in ["repl", "fmt", "dbg", "ctrl", "trail"] {
+            assert!(
+                vs.iter().any(|v| v.rule == "text-hygiene" && v.element_key.as_deref() == Some(key)),
+                "expected text-hygiene on {key}, got {vs:?}"
+            );
+        }
+        assert_eq!(run_view(clean, VIEW), Vec::new(), "clean copy, code snippets, text inputs, and speed search queries must pass");
+    }
 }
+
+
