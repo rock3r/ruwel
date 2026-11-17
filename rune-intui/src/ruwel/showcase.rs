@@ -84,8 +84,9 @@ struct App {
     ctx_at: Option<(f32, f32)>,
     ctx_menu: super::menu::MenuState,
     ctx_picked: Option<&'static str>,
-    /// The Got It page: whether its balloon is open.
+    /// The Got It page: whether its tooltip is open, and what was picked in it last.
     got_it_open: bool,
+    got_it_picked: Option<&'static str>,
     /// The Split buttons page: whether Run's menu is open, its state, and what was run last.
     run_open: bool,
     /// The Links page's dropdown link: whether its menu is open, its state, and the order chosen.
@@ -114,7 +115,7 @@ impl Default for App {
         App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, clock_ms: 0.0,
               name: TextEdit::new(""), text_menu: Default::default(), locked: TextEdit::new("Read-only value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
               files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit_open: false, edit_menu: Default::default(), edit_picked: None,
-              ctx_at: None, ctx_menu: Default::default(), ctx_picked: None, got_it_open: false,
+              ctx_at: None, ctx_menu: Default::default(), ctx_picked: None, got_it_open: false, got_it_picked: None,
               run_open: false, run_menu: Default::default(), ran: None,
               sort_open: false, sort_menu: Default::default(), sort_by: "name", combo_open: false, combo_choice: 0, fruit: ListComboState::default(),
               search_files: showcase_search_files(), file_search: Default::default(),
@@ -467,11 +468,12 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     }
     // And the Got It page's balloon, below its button.
     if s.section == GOT_IT && s.got_it_open {
-        let style = &t.got_it_tooltip;
-        // Jewel's `Text` in the balloon's foreground, at most 280 pt wide.
-        let tip = || super::wrapping::wrapping_text(&t.default_text_style, "Press Tab to move to the next field")
-            .color(style.colors.foreground).shrink().max_w(280.0);
-        return root.child(super::got_it::got_it_balloon(cx, style, "sc_got_it", "sc_got_it_open", None,
+        let none;
+        let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
+        let scale = cx.env().scale;
+        let content = got_it_tip();
+        let tip = || super::got_it::got_it_content(s, cx, t, icons, scale, &content, |s: &mut App| s.got_it_open = false);
+        return root.child(super::got_it::got_it_balloon(cx, &t.got_it_tooltip, "sc_got_it", "sc_got_it_open", None,
             super::got_it::GotItBalloonPosition::Below, (0.0, 1.0), 0.0, tip));
     }
     // And the Context menus page's menu, at the press point.
@@ -827,8 +829,24 @@ fn context_menus_page(s: &App, cx: &Cx<App>, t: &Theme, body: El) -> El {
 /// stays open until the button closes it, as nothing inside or outside the balloon does.
 fn got_it_page(s: &App, t: &Theme, body: El) -> El {
     body.child(caption(t, "The balloon's arrow points at the button's bottom centre".into()))
+        .child(caption(t, format!("Picked: {}", s.got_it_picked.unwrap_or("nothing yet"))))
         .child(row().child(super::button::button(s, t, "sc_got_it_open", if s.got_it_open { "Hide tip" } else { "Show tip" },
             super::button::ButtonKind::Outlined, true, |s| s.got_it_open = !s.got_it_open)))
+}
+
+/// The Got It page's tooltip: the step 01, a header, the body, a link, and the Got It button with
+/// a Skip action.
+fn got_it_tip() -> super::got_it::GotItContent<App> {
+    use super::got_it::{GotItButton, GotItContent, GotItIconOrStep, GotItLink};
+    GotItContent {
+        body_key: "sc_got_it_body", body: "Press Tab to move to the next field, and Shift+Tab to go back.",
+        header: Some(("sc_got_it_header", "Keyboard navigation")),
+        icon_or_step: Some(("sc_got_it_step", GotItIconOrStep::Step(1))),
+        link: Some(GotItLink::Regular { key: "sc_got_it_link", label: "Learn more", action: |s| s.got_it_picked = Some("Learn more") }),
+        primary: Some(GotItButton { key: "sc_got_it_primary", label: "Got It", action: |s| s.got_it_picked = Some("Got It") }),
+        secondary: Some(GotItButton { key: "sc_got_it_skip", label: "Skip", action: |s| s.got_it_picked = Some("Skip") }),
+        max_width: None,
+    }
 }
 
 /// The Links page's dropdown link's menu: below the link; a dismissal closes it.
@@ -1169,7 +1187,8 @@ fn showcase_spec() -> AppSpec<App> {
         scenes: SCENES,
         setup: Some(|s, waker| s.icons = Some(app_icons(waker))),
         poll: Some(poll),
-        fonts: super::fonts::JEWEL_INTER,
+        fonts: super::fonts::JEWEL_FONTS,
+        families: super::fonts::FAMILIES,
         ..AppSpec::new("Ruwel showcase", (720.0, 420.0), App::default, view)
     }
 }

@@ -59,21 +59,30 @@ fn main() {
 /// text has the same advances and kerning as Jewel's (#172). Rune bundles a later Inter that lacks
 /// some kerning pairs.
 const JEWEL_INTER: &[&str] = &["Regular", "Italic", "Medium", "SemiBold", "Bold"];
+/// The JetBrains Mono faces it ships (`fonts/jetbrains-mono/`), its editor text style's family.
+const JEWEL_MONO: &[&str] = &["Regular", "Italic", "Bold"];
 
-/// Extracts [`JEWEL_INTER`] from `jar` into `out` and returns the code that includes them.
+/// Extracts [`JEWEL_INTER`] and [`JEWEL_MONO`] from `jar` into `out` and returns the code that
+/// includes them: `JEWEL_INTER`, `JEWEL_MONO`, and `JEWEL_FONTS` with both.
 fn fonts(jar: &str, out: &Path) -> String {
     let file = fs::File::open(jar).unwrap_or_else(|e| panic!("{jar}: {e}. Run ./setup.sh first."));
     let mut archive = zip::ZipArchive::new(file).unwrap_or_else(|_| panic!("{jar} is a zip"));
-    let mut code = String::from("/// Jewel's Inter faces, extracted from its Int UI standalone JAR at build time.\npub static JEWEL_INTER: &[&[u8]] = &[\n");
-    for face in JEWEL_INTER {
-        let path = format!("fonts/inter/Inter-{face}.ttf");
-        let mut bytes = Vec::new();
-        archive.by_name(&path).unwrap_or_else(|_| panic!("{path} is not in {jar}")).read_to_end(&mut bytes).unwrap();
-        let name = format!("Inter-{face}.ttf");
-        fs::write(out.join(&name), &bytes).unwrap();
-        code += &format!("    include_bytes!(concat!(env!(\"OUT_DIR\"), \"/{name}\")),\n");
-    }
-    code + "];\n"
+    let mut extract = |dir: &str, prefix: &str, faces: &[&str]| -> Vec<String> {
+        faces.iter().map(|face| {
+            let path = format!("fonts/{dir}/{prefix}-{face}.ttf");
+            let mut bytes = Vec::new();
+            archive.by_name(&path).unwrap_or_else(|_| panic!("{path} is not in {jar}")).read_to_end(&mut bytes).unwrap();
+            let name = format!("{prefix}-{face}.ttf");
+            fs::write(out.join(&name), &bytes).unwrap();
+            format!("    include_bytes!(concat!(env!(\"OUT_DIR\"), \"/{name}\")),\n")
+        }).collect()
+    };
+    let inter = extract("inter", "Inter", JEWEL_INTER);
+    let mono = extract("jetbrains-mono", "JetBrainsMono", JEWEL_MONO);
+    let list = |name: &str, doc: &str, lines: &[String]| format!("/// {doc}\npub static {name}: &[&[u8]] = &[\n{}];\n", lines.concat());
+    list("JEWEL_INTER", "Jewel's Inter faces, extracted from its Int UI standalone JAR at build time.", &inter)
+        + &list("JEWEL_MONO", "Jewel's JetBrains Mono faces, extracted from the same JAR.", &mono)
+        + &list("JEWEL_FONTS", "Every face Ruwel draws with: Jewel's Inter, then its JetBrains Mono.", &[inter, mono].concat())
 }
 
 const JEWEL_UI_SOURCES: &str = "../vendor/jewel/jewel-ui-sources.jar";

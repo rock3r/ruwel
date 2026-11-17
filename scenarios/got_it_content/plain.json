@@ -1,0 +1,8 @@
+{
+  "name": "plain",
+  "doc": "A click on the plain button opens its Got It tooltip: the body and the Got It button. A click on Got It runs its action and dismisses the tooltip.",
+  "steps": [
+    {"op": "click", "key": "gic_plain_open", "snap": "gic_plain_shown"},
+    {"op": "click", "key": "gic_plain_primary"}
+  ]
+}

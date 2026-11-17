@@ -1,0 +1,8 @@
+{
+  "name": "narrow",
+  "doc": "A click on the narrow button opens its Got It tooltip: a body wrapped at the set maximum width of 200 dp. A click on Got It runs its action and dismisses the tooltip.",
+  "steps": [
+    {"op": "click", "key": "gic_narrow_open", "snap": "gic_narrow_shown"},
+    {"op": "click", "key": "gic_narrow_primary"}
+  ]
+}

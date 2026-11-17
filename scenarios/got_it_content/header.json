@@ -1,0 +1,8 @@
+{
+  "name": "header",
+  "doc": "A click on the header button opens its Got It tooltip: a bold header and the step 01 beside the body. A click on Got It runs its action and dismisses the tooltip.",
+  "steps": [
+    {"op": "click", "key": "gic_header_open", "snap": "gic_header_shown"},
+    {"op": "click", "key": "gic_header_primary"}
+  ]
+}

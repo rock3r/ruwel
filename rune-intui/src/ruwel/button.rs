@@ -1,7 +1,7 @@
 //! DefaultButton, OutlinedButton, DefaultSlimButton and OutlinedSlimButton (Jewel's `Button.kt`,
 //! styled by `theme.button`). The slim buttons are the same button with smaller metrics.
 use super::{HasIx, Theme, interactive};
-use super::activation::on_activation_keys;
+use super::activation::on_activation_keys_tx;
 use super::theme::{ButtonStyle, StrokeAlignment};
 use rune::{El, row, text};
 
@@ -33,14 +33,15 @@ impl ButtonKind {
 #[track_caller]
 pub fn button<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, kind: ButtonKind,
                         enabled: bool, on_click: fn(&mut S)) -> El {
-    styled_button(s, t, key, label, kind.style(t), enabled, on_click)
+    styled_button(s, t, key, label, kind.style(t), enabled, move |s: &mut S, _: &mut rune::Tx| on_click(s))
 }
 
 /// A Jewel button with a style of its own, as a `DefaultButton` given `style`: the Got It tooltip's
-/// button takes `t.got_it_button`. The theme gives the font and the focus outline.
+/// button takes `t.got_it_button`. The theme gives the font and the focus outline. `on_click` gets
+/// the transaction, and may capture what it needs.
 #[track_caller]
 pub fn styled_button<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, style: &ButtonStyle,
-                               enabled: bool, on_click: fn(&mut S)) -> El {
+                               enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static) -> El {
     let st = s.ix().state(key, enabled);
     let (m, c) = (&style.metrics, &style.colors);
     let (bg, content) = (c.background_for(st), c.content_for(st));
@@ -63,9 +64,10 @@ pub fn styled_button<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'sta
     if let Some(bg) = bg { b = b.fill(bg); }
     let b = interactive::<S>(b, key, enabled);
     if !enabled { return b; }
-    let b = b.on_press_tx(move |s: &mut S, tx| { tx.instant(); on_click(s) });
+    let press = on_click.clone();
+    let b = b.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s, tx) });
     // The keyboard, as Compose's `clickable`: Space and Enter activate the button on release.
-    on_activation_keys::<S>(b, key, on_click)
+    on_activation_keys_tx::<S>(b, key, on_click)
 }
 
 #[cfg(test)]
@@ -136,7 +138,7 @@ mod tests {
         }
         fn view(s: &One, _: &mut Cx<One>) -> El {
             let t = Theme::light();
-            col().child(styled_button(s, &t, "styled", "Styled", &style(), true, |_| {}))
+            col().child(styled_button(s, &t, "styled", "Styled", &style(), true, |_: &mut One, _: &mut rune::Tx| {}))
         }
         let mut rt = crate::ruwel::fonts::runtime(One::default(), view, (200.0, 60.0), Env::new(false, 2.0));
         rt.frame(0.0);

@@ -5,7 +5,7 @@
 //! Both follow Jewel's `LinkImpl`: a row that is clickable with the button role, so the pointer
 //! activates a link on release, and Space or Enter activates it once when the key comes up, with
 //! the shared code in `activation.rs`. Focus draws the focus halo around the row.
-use super::activation::on_activation_keys;
+use super::activation::on_activation_keys_tx;
 use super::menu::{MenuEntry, MenuProps, menu_opener};
 use super::icons::IconHints;
 use super::theme::{LinkStyle, UnderlineBehavior};
@@ -16,15 +16,16 @@ use rune::{El, el, row, text};
 #[track_caller]
 pub fn link<S: HasIx>(s: &S, t: &Theme, scale: f32, key: &'static str, label: &'static str, enabled: bool,
                       on_click: fn(&mut S)) -> El {
-    link_with_style(s, t, &t.link, scale, key, label, enabled, on_click)
+    link_with_style(s, t, &t.link, scale, key, label, enabled, move |s: &mut S, _: &mut rune::Tx| on_click(s))
 }
 
 /// [`link`] with a style of its own, as a Jewel `Link` given `style`: the Got It tooltip's links
 /// take the theme's style with its own colours. The theme gives the font and the focus outline.
+/// `on_click` gets the transaction, and may capture what it needs.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn link_with_style<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32, key: &'static str, label: &'static str,
-                                 enabled: bool, on_click: fn(&mut S)) -> El {
+                                 enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static) -> El {
     link_impl(s, t, style, scale, key, label, None, enabled, on_click)
 }
 
@@ -34,14 +35,14 @@ pub fn link_with_style<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32
 #[track_caller]
 pub fn external_link<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
                                enabled: bool, on_click: fn(&mut S)) -> El {
-    external_link_with_style(s, t, &t.link, icons, scale, key, label, enabled, on_click)
+    external_link_with_style(s, t, &t.link, icons, scale, key, label, enabled, move |s: &mut S, _: &mut rune::Tx| on_click(s))
 }
 
 /// [`external_link`] with a style of its own, as a Jewel `ExternalLink` given `style`.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn external_link_with_style<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, icons: &Icons, scale: f32, key: &'static str,
-                                          label: &'static str, enabled: bool, on_click: fn(&mut S)) -> El {
+                                          label: &'static str, enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static) -> El {
     let icon = link_icon(t, style, icons, scale, style.icons.external_link.new_ui_path, enabled);
     link_impl(s, t, style, scale, key, label, Some(icon), enabled, on_click)
 }
@@ -57,7 +58,7 @@ pub fn dropdown_link<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key:
                                enabled: bool, open: fn(&S) -> bool, on_open: fn(&mut S), menu: &MenuProps<S>,
                                entries: Vec<MenuEntry<S>>) -> El {
     let icon = link_icon(t, &t.link, icons, scale, t.link.icons.dropdown_chevron.new_ui_path, enabled);
-    let mut r = link_impl(s, t, &t.link, scale, key, label, Some(icon), enabled, on_open);
+    let mut r = link_impl(s, t, &t.link, scale, key, label, Some(icon), enabled, move |s: &mut S, _: &mut rune::Tx| on_open(s));
     if !enabled { return r }
     // While the menu has the focus, the link keeps the halo it had when the menu opened, as Compose
     // keeps the link focused behind its popup, with the focus look it got. Rune draws the ring only for the element it
@@ -89,7 +90,7 @@ struct Icon { el: El, width: f32, height: f32 }
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 fn link_impl<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32, key: &'static str, label: &'static str, icon: Option<Icon>,
-                       enabled: bool, on_click: fn(&mut S)) -> El {
+                       enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static) -> El {
     let f = s.ix().state(key, enabled);
     let (c, m) = (&style.colors, &style.metrics);
     let color = c.content_for(f);
@@ -117,8 +118,9 @@ fn link_impl<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32, key: &'s
     if let Some(icon) = icon { r = r.child(icon.el); }
     let r = interactive::<S>(r, key, enabled);
     if !enabled { return r; }
-    let r = r.on_press_tx(move |s: &mut S, tx| { tx.instant(); on_click(s) });
-    on_activation_keys::<S>(r, key, on_click)
+    let press = on_click.clone();
+    let r = r.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s, tx) });
+    on_activation_keys_tx::<S>(r, key, on_click)
 }
 
 /// `offset` rounded to whole device pixels at `scale`, half up, as Rune places a centred child.
@@ -284,8 +286,8 @@ mod tests {
             let t = Theme::light();
             let red = rune::Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 };
             let st = styled(&t, red);
-            col().child(row().child(external_link_with_style(s, &t, &st, &s.icons, cx.env().scale, "xl", "Docs", true, |_| {})))
-                .child(row().child(link_with_style(s, &t, &st, cx.env().scale, "lnk", "Website", true, |_| {})))
+            col().child(row().child(external_link_with_style(s, &t, &st, &s.icons, cx.env().scale, "xl", "Docs", true, |_: &mut S, _: &mut rune::Tx| {})))
+                .child(row().child(link_with_style(s, &t, &st, cx.env().scale, "lnk", "Website", true, |_: &mut S, _: &mut rune::Tx| {})))
         }
         let mut rt = crate::ruwel::fonts::runtime(S::default(), view, (240.0, 80.0), Env::new(false, 2.0));
         rt.frame(0.0);

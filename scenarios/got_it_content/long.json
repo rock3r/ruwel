@@ -1,0 +1,8 @@
+{
+  "name": "long",
+  "doc": "A click on the long button opens its Got It tooltip: a body of five lines or more, which widens the tooltip from 280 to 328 dp. A click on Got It runs its action and dismisses the tooltip.",
+  "steps": [
+    {"op": "click", "key": "gic_long_open", "snap": "gic_long_shown"},
+    {"op": "click", "key": "gic_long_primary"}
+  ]
+}

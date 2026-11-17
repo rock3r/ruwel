@@ -1,0 +1,12 @@
+{
+  "name": "secondary",
+  "doc": "The secondary action is a link beside the Got It button. The pointer rests on Got It, then presses it and lets go away from it, which runs nothing; it rests on Skip, which underlines; a click on Skip runs its action and dismisses the tooltip.",
+  "steps": [
+    {"op": "click", "key": "gic_secondary_open", "snap": "gic_secondary_shown"},
+    {"op": "move", "key": "gic_secondary_primary", "snap": "gic_secondary_primary_hovered"},
+    {"op": "down", "key": "gic_secondary_primary", "snap": "gic_secondary_primary_pressed"},
+    {"op": "up", "at": [700, 600]},
+    {"op": "move", "key": "gic_secondary_secondary", "snap": "gic_secondary_secondary_hovered"},
+    {"op": "click", "key": "gic_secondary_secondary"}
+  ]
+}

@@ -60,7 +60,7 @@ pub struct Fixture {
 /// and Jewel's Inter faces, so the parity run draws text as Jewel does (#172).
 pub fn spec<S: Spec>() -> rune::AppSpec<S> {
     let poll: Option<fn(&mut S, f64, &mut rune::Tx) -> bool> = paused_clock::<S>().then_some(tick::<S>);
-    rune::AppSpec::<S> { scenes: S::SCENES, fonts: ruwel::fonts::JEWEL_INTER, poll, ..rune::AppSpec::new("Int UI on Rune", S::SIZE, S::default, S::view) }
+    rune::AppSpec::<S> { scenes: S::SCENES, fonts: ruwel::fonts::JEWEL_FONTS, families: ruwel::fonts::FAMILIES, poll, ..rune::AppSpec::new("Int UI on Rune", S::SIZE, S::default, S::view) }
 }
 
 /// The frame rate of a clocked fixture's runs: one frame every 16 ms, as Compose's test clock draws
@@ -156,6 +156,7 @@ registry! {
     context_submenus,
     scrolled_popups,
     got_it_balloon,
+    got_it_content,
     text_context_menu,
 }
 
@@ -168,17 +169,25 @@ mod font_tests {
     /// The fixtures draw with Jewel's Inter, not Rune's: the spec the parity run uses carries
     /// Jewel's faces, whose version is the one Jewel ships, and they measure "Settings" at Inter 13
     /// and 2x as Compose does. A fixture that went back to Rune's built-in Inter (4.001) fails here.
+    /// The mono family is Jewel's JetBrains Mono, its editor text style's: "01" at 13 and 2x is two
+    /// of its 1229/2000 em advances, 32 px, the 16 pt Jewel's Got It step measures, where Inter's
+    /// digits are narrower.
     #[test]
     fn fixtures_draw_with_jewels_inter() {
         let spec = spec::<buttons::State>();
         assert!(!spec.fonts.is_empty(), "the fixture spec has no fonts, so Rune's built-in Inter draws");
-        for face in spec.fonts {
+        assert_eq!(spec.fonts.len(), ruwel::fonts::JEWEL_INTER.len() + ruwel::fonts::JEWEL_MONO.len());
+        for face in &spec.fonts[..ruwel::fonts::JEWEL_INTER.len()] {
             assert_eq!(ruwel::fonts::version(face).as_deref(), Some(ruwel::fonts::JEWEL_INTER_VERSION));
         }
+        assert_eq!(spec.families, ruwel::fonts::FAMILIES);
         let _families = rune::text::with_families(spec.families.0, spec.families.1);
         let _text = rune::text::TextSystem::new(spec.fonts, spec.families);
         let (w, _) = rune::text::measure("Settings", &[], rune::TextStyle::new(26.0, 400.0), None);
         assert_eq!(w, 100.0);
+        let mono = rune::TextStyle { family: rune::Family::Mono, ..rune::TextStyle::new(26.0, 400.0) };
+        let (w, _) = rune::text::measure("01", &[], mono, None);
+        assert_eq!(w, 32.0);
     }
 }
 

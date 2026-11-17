@@ -13,6 +13,12 @@ use rune::El;
 /// Adds Space and Enter activation to `el`, the control keyed `key`: the press shows while the
 /// key is down, and `on_click` runs on its release.
 pub(crate) fn on_activation_keys<S: HasIx>(el: El, key: &'static str, on_click: fn(&mut S)) -> El {
+    on_activation_keys_tx(el, key, move |s: &mut S, _: &mut rune::Tx| on_click(s))
+}
+
+/// [`on_activation_keys`] with an `on_click` that takes the transaction and may capture what it
+/// needs, as the Got It tooltip's buttons run their action, dismiss it, and give the focus back.
+pub(crate) fn on_activation_keys_tx<S: HasIx>(el: El, key: &'static str, on_click: impl Fn(&mut S, &mut rune::Tx) + 'static) -> El {
     // Inside a popup, the popup's preview key handler sees each key first, as Compose's popup layer
     // calls its `onPreviewKeyEvent` before its content (`ruwel::popup`).
     let popup = super::interaction::current_popup_scope();
@@ -26,7 +32,7 @@ pub(crate) fn on_activation_keys<S: HasIx>(el: El, key: &'static str, on_click: 
             if !activates(k) || s.ix().pressed != Some(key) { return false }
             tx.instant();
             s.ix_mut().pressed = None;
-            if tx.focused() == Some(key) { on_click(s) }
+            if tx.focused() == Some(key) { on_click(s, tx) }
             true
         })
 }

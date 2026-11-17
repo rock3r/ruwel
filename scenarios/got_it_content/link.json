@@ -1,0 +1,9 @@
+{
+  "name": "link",
+  "doc": "The link below the body takes the tooltip's link colour. The pointer rests on it, which underlines it; a click runs its action and leaves the tooltip open.",
+  "steps": [
+    {"op": "click", "key": "gic_link_open", "snap": "gic_link_shown"},
+    {"op": "move", "key": "gic_link_link", "snap": "gic_link_link_hovered"},
+    {"op": "click", "key": "gic_link_link"}
+  ]
+}

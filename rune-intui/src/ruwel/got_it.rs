@@ -20,10 +20,13 @@
 //!   (J GT:279-281): the app hides it.
 //!
 //! J is jewel-ui 0.42.0-263.7307.200, the version the oracle runs.
+use super::button::styled_button;
+use super::link::{external_link_with_style, link_with_style};
 use super::popup::{PopupHandlers, PopupPlacement, PopupPositionProvider, PopupProperties, popup_layer};
-use super::theme::GotItTooltipStyle;
-use super::HasIx;
-use rune::{Cx, El, Shape, col, el};
+use super::theme::{GotItTooltipStyle, LinkStyle};
+use super::wrapping::wrapping_text;
+use super::{HasIx, Icons, Theme};
+use rune::{Cx, El, Shape, col, el, row, text};
 use std::rc::Rc;
 
 /// Jewel's `GotItBalloonPosition`: the side of the anchor the balloon goes on. Its arrow is on the
@@ -126,8 +129,11 @@ pub fn got_it_balloon<S: HasIx>(cx: &Cx<S>, style: &GotItTooltipStyle, key: &'st
     let shadow = 1.0;
     let blur = (0.57735 * shadow * scale + 0.5) / scale * 2.0;
     let pad = &m.content_padding;
+    // The content is built in the popup's scope, as `popup_layer` builds what it is given: a press on
+    // one of its controls then takes the focus in the popup (`Ix::focused_in`).
+    let content = super::interaction::in_popup_scope(key, content);
     let body = col().fill(c.background).radius(corner).border(1.0, c.balloon_border_color).shadow(shadow / 2.0, blur, c.background)
-        .pl(pad.start).pt(pad.top).pr(pad.end).pb(pad.bottom).child(content());
+        .pl(pad.start).pt(pad.top).pr(pad.end).pb(pad.bottom).child(content);
     // The panel leaves the arrow's height on its side, as Jewel's container pads it.
     let mut panel = match position {
         GotItBalloonPosition::Below => col().pt(ARROW_HEIGHT),
@@ -171,6 +177,151 @@ pub fn got_it_balloon<S: HasIx>(cx: &Cx<S>, style: &GotItTooltipStyle, key: &'st
     popup_layer(cx, key, GOT_IT_POPUP, handlers, PopupPlacement::Provider { anchor, provider: Rc::new(provider) }, move || panel)
 }
 
+/// Jewel's `GotItIconOrStep`: what goes before the header and the body.
+#[derive(Clone)]
+pub enum GotItIconOrStep {
+    /// Whatever the app builds, as Jewel's `Icon(content)`.
+    Icon(Rc<dyn Fn() -> El>),
+    /// A step number from 1 to 99, shown with two digits ("01") in the editor font.
+    Step(u8),
+}
+
+/// Jewel's `GotItButton`: its label and what it does. The tooltip calls `on_dismiss` after it.
+pub struct GotItButton<S> { pub key: &'static str, pub label: &'static str, pub action: fn(&mut S) }
+impl<S> Clone for GotItButton<S> { fn clone(&self) -> Self { *self } }
+impl<S> Copy for GotItButton<S> {}
+
+/// Jewel's `GotItLink`: a link below the body, which runs its action and leaves the tooltip open.
+/// `Browser` has the external link icon after its text; its action opens the address.
+pub enum GotItLink<S> {
+    Regular { key: &'static str, label: &'static str, action: fn(&mut S) },
+    Browser { key: &'static str, label: &'static str, action: fn(&mut S) },
+}
+impl<S> Clone for GotItLink<S> { fn clone(&self) -> Self { *self } }
+impl<S> Copy for GotItLink<S> {}
+
+/// What a Got It tooltip holds, as Jewel's `GotItTooltip` takes it: the body and its optional
+/// header, icon or step, link, primary button and secondary action, and a maximum width. Each text
+/// carries a key, so the tree can name it.
+pub struct GotItContent<S> {
+    pub body_key: &'static str,
+    pub body: &'static str,
+    pub header: Option<(&'static str, &'static str)>,
+    pub icon_or_step: Option<(&'static str, GotItIconOrStep)>,
+    pub link: Option<GotItLink<S>>,
+    /// Jewel shows the buttons only with a primary one.
+    pub primary: Option<GotItButton<S>>,
+    pub secondary: Option<GotItButton<S>>,
+    /// Jewel's `maxWidth`: a fixed width for the text, which turns off the widening.
+    pub max_width: Option<f32>,
+}
+
+/// Gives the focus back to the control that had it before a press in a tooltip took it, as Jewel's
+/// goes back to the button that opened the tooltip when the tooltip goes. `Ix` keeps that control
+/// in `focused_behind` while a tooltip's control has the focus (`Ix::focused_in`), with its focus
+/// look. Rune reports a press's focus change in its own steps, and a click that dismisses the
+/// tooltip can run between them: after a tooltip's control lost the focus in this commit
+/// (`Ix::focus_left`) and before the next one takes it, or before the control behind lost it,
+/// which is still `Ix::focused`.
+fn give_focus_back<S: HasIx>(s: &mut S, tx: &mut rune::Tx) {
+    let ix = s.ix_mut();
+    if ix.popup.is_some() { return }
+    let left_tooltip = ix.focus_left.is_some_and(|l| l.popup.is_some() && l.at == rune::commit_generation());
+    let in_tooltip = ix.focused_in.take().is_some() || left_tooltip;
+    let back = if in_tooltip { ix.focused_behind.take() } else { ix.focused };
+    if let Some(k) = back { tx.focus(k, false) }
+}
+
+/// The text's width without `max_width`: 280 pt, widened to 328 pt once the body takes five lines or
+/// more at 280 (J GT:653-670 and 702-704).
+const DEFAULT_WIDTH: f32 = 280.0;
+const EXTENDED_WIDTH: f32 = 328.0;
+
+/// How many lines `body` takes in the default text style at `width` pt, as Rune wraps it: measured
+/// with a line of 100 pt, so the height is 100 pt a line whatever the style's line height is.
+fn body_lines(t: &Theme, body: &str, width: f32) -> usize {
+    let style = rune::TextStyle { line_height: 100.0, ..t.default_text_style.to_rune() };
+    let (_, h) = rune::text::measure(body, &[], style, Some(width.max(1.0)));
+    ((h / 100.0).round() as usize).max(1)
+}
+
+/// The link style of an action in the tooltip: the theme's, in `color` in every state but disabled,
+/// as Jewel's `LinkContent` and `ButtonsContent` override it (J GT:776-835).
+fn action_style(t: &Theme, color: rune::Color) -> LinkStyle {
+    let mut st = t.link.clone();
+    let c = &mut st.colors;
+    (c.content, c.content_focused, c.content_pressed, c.content_hovered, c.content_visited) = (color, color, color, color, color);
+    st
+}
+
+/// The content of a Got It tooltip, as Jewel's `GotItTooltipContent` lays it out (J GT:635-721): the
+/// icon or step, `icon_padding` before a column of the bold header, `text_padding`, the body, the
+/// link with `text_padding` above and below it, and the buttons; the column is at most 280 pt wide,
+/// or 328 pt for a body of five lines or more, or `max_width`. A click on the primary button or the
+/// secondary action runs its action and then `on_dismiss`. Build it inside [`got_it_balloon`].
+#[allow(clippy::too_many_arguments)]
+pub fn got_it_content<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, scale: f32, content: &GotItContent<S>,
+                                on_dismiss: fn(&mut S)) -> El {
+    let style = &t.got_it_tooltip;
+    let (c, m) = (&style.colors, &style.metrics);
+    // The width: a set one, or 280 pt, and 328 once the body takes five lines at 280, as Jewel's
+    // `currentWidth` widens. The icon or step and its padding go before the body, so the body has the
+    // row's width less them. Its lines are measured, not worked out from a layout: the same
+    // body always gives the same width, whatever the last layout was, and a new body text is measured
+    // anew, as Jewel's `remember(maxWidth, body, image)` starts again.
+    let lead = content.icon_or_step.as_ref().and_then(|(k, _)| cx.layout(k)).map_or(0.0, |r| r[2] + m.icon_padding);
+    let lines_at = |w: f32| body_lines(t, content.body, w - lead);
+    let width = content.max_width.unwrap_or_else(|| if lines_at(DEFAULT_WIDTH) >= 5 { EXTENDED_WIDTH } else { DEFAULT_WIDTH });
+    // A text of more than one line is as wide as its maximum, as Compose lays out a paragraph that
+    // wraps: the row's width less the icon or step and its padding before it.
+    let text_width = (lines_at(width) > 1).then_some(width - lead);
+    let label = |key: &'static str, text: String| col().key(key).label(text);
+    let mut column = col().items_start();
+    if let Some((key, header)) = content.header {
+        let mut h = t.default_text_style.clone();
+        h.font_weight = 700.0;
+        column = column.child(label(key, header.into()).child(wrapping_text(&h, header).color(c.header_foreground)))
+            .child(el().h(m.text_padding));
+    }
+    let mut body_el = label(content.body_key, content.body.into()).child(wrapping_text(&t.default_text_style, content.body).color(c.foreground));
+    if let Some(w) = text_width { body_el = body_el.w(w) }
+    column = column.child(body_el);
+    if let Some(link) = content.link {
+        let st = action_style(t, c.link);
+        let l = match link {
+            GotItLink::Regular { key, label, action } => link_with_style(s, t, &st, scale, key, label, true, move |s: &mut S, _: &mut rune::Tx| action(s)),
+            GotItLink::Browser { key, label, action } =>
+                external_link_with_style(s, t, &st, icons, scale, key, label, true, move |s: &mut S, _: &mut rune::Tx| action(s)),
+        };
+        column = column.child(el().h(m.text_padding)).child(row().child(l)).child(el().h(m.text_padding));
+    }
+    if let Some(primary) = content.primary {
+        let p = &m.button_padding;
+        let run = move |s: &mut S, tx: &mut rune::Tx| { (primary.action)(s); on_dismiss(s); give_focus_back(s, tx) };
+        let mut buttons = row().gap(16.0).center_y().pl(p.start).pt(p.top).pr(p.end).pb(p.bottom)
+            .child(styled_button(s, t, primary.key, primary.label, &t.got_it_button, true, run));
+        if let Some(secondary) = content.secondary {
+            let st = action_style(t, c.secondary_action_foreground);
+            let run = move |s: &mut S, tx: &mut rune::Tx| { (secondary.action)(s); on_dismiss(s); give_focus_back(s, tx) };
+            buttons = buttons.child(link_with_style(s, t, &st, scale, secondary.key, secondary.label, true, run));
+        }
+        column = column.child(buttons);
+    }
+    let mut top = row().items_start();
+    if let Some((key, icon_or_step)) = &content.icon_or_step {
+        let lead = match icon_or_step {
+            GotItIconOrStep::Icon(build) => col().key(*key).child(build()),
+            GotItIconOrStep::Step(n) => {
+                let digits = format!("{n:02}");
+                label(key, digits.clone()).child(text(digits).font(t.editor_text_style.to_rune()).color(c.step_foreground))
+            }
+        };
+        top = top.child(lead).child(el().w(m.icon_padding));
+    }
+    // The width limit is on the row, the icon or step included, as Jewel's `contentWidthModifier`.
+    top.child(column.shrink()).max_w(width)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,6 +342,50 @@ mod tests {
         // The offset pushes it further from the anchor.
         let pushed = GotItBalloonProvider { position: GotItBalloonPosition::Below, anchor: (0.0, 1.0), offset: 6.0, scale: 2.0 };
         assert_eq!(pushed.calculate_position([40.0, 24.0, 72.0, 28.0], (520.0, 360.0), false, (165.0, 47.5)), (52.0, 58.0));
+    }
+
+    /// The width follows the body's lines at 280 pt, measured, as Jewel's `currentWidth` widens: the
+    /// same on every run of the view, beside a wide icon whose body takes four lines at 328, and with
+    /// a theme whose line height is far taller than the font, where a body of three lines stays at 280.
+    #[test]
+    fn the_width_follows_the_bodys_lines_at_280() {
+        use crate::ruwel::{Icons, Ix, Theme};
+        struct St { ix: Ix, icons: Icons, words: usize, icon: bool, line_height: f32, runs: u32 }
+        impl HasIx for St {
+            fn ix(&self) -> &Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+        }
+        const WORDS: &str = "Press Tab to move to the next field and Shift Tab to go back while fields that are disabled \
+            are skipped and a field with an error keeps the focus until the error is fixed or the change is undone and Escape \
+            leaves the form at once without saving anything that was typed into it so far today";
+        fn v(s: &St, cx: &mut rune::Cx<St>) -> El {
+            let mut t = Theme::light();
+            t.default_text_style.line_height = s.line_height;
+            let body: &'static str = Box::leak(WORDS.split(' ').take(s.words).collect::<Vec<_>>().join(" ").into_boxed_str());
+            let icon = s.icon.then(|| ("icon", GotItIconOrStep::Icon(Rc::new(|| el().size(60.0, 16.0)))));
+            let tip = GotItContent::<St> { body_key: "body", body, header: None, icon_or_step: icon, link: None, primary: None, secondary: None, max_width: None };
+            let content = || got_it_content(s, cx, &t, &s.icons, 2.0, &tip, |_| {});
+            col().w_full().h_full().child(el().key("anchor").size(20.0, 20.0))
+                .child(got_it_balloon(cx, &t.got_it_tooltip, "tip", "anchor", None, GotItBalloonPosition::Below, (0.0, 1.0), 0.0, content))
+        }
+        let words_text = |n: usize| WORDS.split(' ').take(n).collect::<Vec<_>>().join(" ");
+        // The body's width on six runs of the view in a row.
+        let widths = |words: usize, icon: bool, line_height: f32| {
+            let st = St { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), words, icon, line_height, runs: 0 };
+            let mut rt = crate::ruwel::fonts::runtime(st, v, (600.0, 500.0), rune::Env::new(false, 2.0));
+            (0..6).map(|_| {
+                rt.update(|s: &mut St, _| s.runs += 1);
+                for _ in 0..120 { rt.frame(1.0 / 60.0); }
+                rt.elements().into_iter().find(|e| e.key.as_deref() == Some("body")).expect("the body").rect[2]
+            }).collect::<Vec<f32>>()
+        };
+        let t = Theme::light();
+        // 32 words beside the icon: five lines at 214 pt (280 less the icon), four at 262 (328 less it).
+        assert_eq!((body_lines(&t, &words_text(32), 214.0), body_lines(&t, &words_text(32), 262.0)), (5, 4));
+        assert_eq!(widths(32, true, 17.0), [262.0; 6]);
+        // Inter 13 on a 30 pt line: 22 words take three lines at 280, so the tooltip stays at 280.
+        assert_eq!(body_lines(&t, &words_text(22), 280.0), 3);
+        assert_eq!(widths(22, false, 30.0), [280.0; 6]);
     }
 
     /// The arrow 24 pt in, or as far in as the corners let it.
