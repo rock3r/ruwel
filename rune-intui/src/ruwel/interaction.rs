@@ -70,6 +70,16 @@ impl ComponentState {
     pub fn with_selected(self, selected: bool) -> Self { ComponentState { selected, ..self } }
 }
 
+/// A control that lost the focus ([`Ix::focus_left`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FocusLeft {
+    pub key: &'static str,
+    /// The popup it was built in, or none for a control behind every popup.
+    pub popup: Option<&'static str>,
+    /// The commit it lost the focus in (`rune::commit_generation`).
+    pub at: u64,
+}
+
 #[derive(Debug)]
 pub struct Ix {
     pub hovered: Option<&'static str>,
@@ -99,6 +109,15 @@ pub struct Ix {
     /// so the window's focused control keeps its focus look while a control in the popup takes
     /// Rune's focus; `ruwel::popup` gives Rune's focus back to it when the popup closes.
     pub focused_behind: Option<&'static str>,
+    /// The popup that isn't focusable whose control has the focus, if one has: a press on a Got It
+    /// tooltip's button focuses it, as in Jewel. Compose's popup has a focus of its own, so the
+    /// control that had the focus before, in `focused_behind`, keeps its focus look meanwhile.
+    pub focused_in: Option<&'static str>,
+    /// The control that lost the focus last: Rune reports the loss before the gain, so the gain
+    /// reads where the focus came from. It counts only for a gain before the next commit, as Rune
+    /// reports both of one move together; a loss to nothing is over once the view runs again. A
+    /// commit count, not the clock: a fixture with a paused clock runs many commits at one time.
+    pub focus_left: Option<FocusLeft>,
     /// A focus a Ruwel handler asked Rune for (`tx.focus`) that Rune hasn't reported yet: a menu
     /// item focuses itself as the pointer enters it, and a click on it in the same frame closes the
     /// menu before Rune moves the focus there. `ix.focused` mirrors only what Rune reports, so
@@ -115,7 +134,7 @@ pub struct Ix {
 impl Default for Ix {
     fn default() -> Self {
         Ix { hovered: None, pressed: None, focused: None, press_left: None, window_active: true, tracks_activation: false, forced: None,
-             popup: None, hover_behind: None, focused_behind: None, focus_requested: None, presses: 0 }
+             popup: None, hover_behind: None, focused_behind: None, focused_in: None, focus_left: None, focus_requested: None, presses: 0 }
     }
 }
 
@@ -136,7 +155,8 @@ impl Ix {
                 enabled,
                 hovered: self.hovered == Some(key) && self.press_left != Some(key),
                 pressed: self.pressed == Some(key),
-                focused: self.focused == Some(key) || (self.popup.is_some() && self.focused_behind == Some(key)),
+                focused: self.focused == Some(key)
+                    || ((self.popup.is_some() || self.focused_in.is_some()) && self.focused_behind == Some(key)),
                 active: self.active(),
                 selected: false,
                 indeterminate: false,
@@ -247,7 +267,30 @@ pub(crate) fn focus_change<S: HasIx>(s: &mut S, key: &'static str, popup: Option
     // takes the focus, which means the focus moved elsewhere behind it.
     if !focused && ix.popup.is_some() && ix.popup != popup && ix.focused == Some(key) { ix.focused_behind = Some(key) }
     if focused && ix.popup.is_some() && ix.popup != popup { ix.focused_behind = None }
-    if focused { ix.focused = Some(key); ix.focus_requested = None } else if ix.focused == Some(key) { ix.focused = None }
+    // With no focusable popup open, a control built in a popup takes the focus in one that isn't
+    // focusable. The control it came from behind keeps its focus look, and keeps it while the focus
+    // moves between popups' controls; a control behind that takes the focus ends it.
+    let now = rune::commit_generation();
+    let left = ix.focus_left.filter(|l| l.at == now).map(|l| (l.key, l.popup));
+    if focused && ix.popup.is_none() {
+        match popup {
+            Some(_) => {
+                match left {
+                    Some((k, None)) => ix.focused_behind = Some(k),
+                    Some((_, Some(_))) => {}
+                    None => ix.focused_behind = None,
+                }
+                ix.focused_in = popup;
+            }
+            None if matches!(left, Some((_, Some(_)))) => { ix.focused_in = None; ix.focused_behind = None }
+            None => {}
+        }
+    }
+    ix.focus_left = (!focused).then_some(FocusLeft { key, popup, at: now });
+    if focused { ix.focused = Some(key); ix.focus_requested = None } else if ix.focused == Some(key) {
+        ix.focused = None;
+        ix.focused_in = None;
+    }
     // Losing focus ends a press this element holds, as Compose cancels a key press when
     // focus moves on: a control does not stay pressed after Tab while Space is down.
     if !focused {

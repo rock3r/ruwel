@@ -441,6 +441,64 @@ mod tests {
         assert_eq!((rt.state.behind, rt.state.dismissed), (1, 0), "the press reaches the button; nothing here dismisses");
     }
 
+    /// A press on a control in a popup that isn't focusable focuses it, as Jewel's Got It tooltip
+    /// does, and the control that had the focus keeps its focus look meanwhile: Compose's popup has
+    /// a focus of its own (#332). The look goes when the focus moves on behind the popup, and when
+    /// the popup's control loses the focus to nothing.
+    #[test]
+    fn the_focus_look_stays_behind_a_popup_that_isnt_focusable() {
+        fn v(s: &St, cx: &mut rune::Cx<St>) -> El {
+            let t = &Theme::light();
+            let mut root = col().w_full().h_full().padding(16.0).gap(16.0)
+                .child(row().child(button(s, t, "open", "Open", ButtonKind::Outlined, true, |s: &mut St| s.open = true)))
+                .child(row().child(button(s, t, "behind", "Behind", ButtonKind::Outlined, true, |s: &mut St| s.behind += 1)));
+            if s.open {
+                root = root.child(popup_layer(cx, "popup", PopupProperties::NOT_FOCUSABLE, handlers(),
+                    PopupPlacement::Anchored { anchor: "open", side: Side::Right, align: Align::Start, gap: 2.0 },
+                    || col().padding(8.0)
+                        .child(button(s, t, "item", "Item", ButtonKind::Outlined, true, |s: &mut St| s.item += 1))
+                        .child(button(s, t, "item2", "Item 2", ButtonKind::Outlined, true, |s: &mut St| s.item += 1))));
+            }
+            root
+        }
+        let mut rt = crate::ruwel::fonts::runtime(St::default(), v, (360.0, 240.0), Env::new(false, 2.0));
+        settle(&mut rt);
+        click(&mut rt, "open");
+        assert_eq!((rt.state.open, focused(&rt).as_deref()), (true, Some("open")));
+        click(&mut rt, "item");
+        assert_eq!((rt.state.item, focused(&rt).as_deref()), (1, Some("item")));
+        assert!(rt.state.ix.state("item", true).focused && rt.state.ix.state("open", true).focused, "both look focused");
+        click(&mut rt, "item2");
+        assert_eq!(focused(&rt).as_deref(), Some("item2"));
+        assert!(rt.state.ix.state("open", true).focused, "the focus moved inside the popup: Open keeps its look");
+        assert!(!rt.state.ix.state("item", true).focused);
+        rt.update(|_, tx| tx.focus("open", false));
+        settle(&mut rt);
+        assert!(rt.state.ix.state("open", true).focused && !rt.state.ix.state("item2", true).focused);
+        click(&mut rt, "item");
+        click(&mut rt, "behind");
+        assert_eq!(focused(&rt).as_deref(), Some("behind"));
+        assert!(!rt.state.ix.state("open", true).focused, "the focus moved on behind the popup");
+        click(&mut rt, "item");
+        assert!(rt.state.ix.state("behind", true).focused, "Behind keeps its look now");
+        rt.update(|_, tx| tx.blur());
+        settle(&mut rt);
+        assert!(!rt.state.ix.state("behind", true).focused, "the popup's control lost the focus to nothing");
+        // A control behind that loses the focus to nothing has no look to keep: a later press in the
+        // popup doesn't give it one back, with the clock running or paused, as in a timed fixture.
+        for dt in [1.0 / 60.0, 0.0] {
+            let step = |rt: &mut Runtime<St>| for _ in 0..10 { rt.frame(dt); };
+            rt.update(|_, tx| tx.focus("open", false));
+            step(&mut rt);
+            rt.update(|_, tx| tx.blur());
+            step(&mut rt);
+            let (x, y) = centre(&rt, "item");
+            rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); step(&mut rt);
+            assert_eq!(focused(&rt).as_deref(), Some("item"), "dt {dt}");
+            assert!(!rt.state.ix.state("open", true).focused, "Open lost the focus to nothing before the press, dt {dt}");
+        }
+    }
+
     /// Closing the popup clears what Ix kept behind it: the hover and the focus look behind are
     /// None again, so a later popup starts clean.
     #[test]
