@@ -40,6 +40,24 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### Bare `Checkbox` and `TriStateCheckbox` expose no accessible name
+
+- **Status:** open, not reported upstream yet
+- **Found:** 2026-11-16, while working on #314 (runtime accessibility and painter lint checks)
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/Checkbox.kt`, `Checkbox` (lines 86 to 115), `TriStateCheckbox` (lines 146 to 175), and `CheckboxImpl`'s `content == null` branch (lines 487 to 501)
+- **Certainty:** read in source and measured in the `checkboxes` parity fixture
+
+**What happens.** `Checkbox` and `TriStateCheckbox`, the checkbox overloads without a row label, take no `contentDescription` parameter. In `CheckboxImpl`, the `content == null` branch wraps `CheckBoxImage` and the focus outline in `Box(modifier = toggleableModifier.then(checkboxBoxModifier))`, where `toggleableModifier` attaches `triStateToggleable(..., role = Role.Checkbox)` with no `contentDescription` and no text child. Unless the caller manually chains `Modifier.semantics { contentDescription = ... }`, accessibility tools see a focusable checkbox with no name.
+
+**What should happen.** `Checkbox` and `TriStateCheckbox` should take an explicit `contentDescription: String?` parameter (or document and wire it onto `toggleableModifier`), as `Icon` and `IconButton` do when a control has no visible text label.
+
+**How we found it.** Ruwel's layout linter (`a11y-unnamed-control` rule, #314) flagged `cb_bare`, `cb_bare_tri`, `dark_cb_bare`, and `dark_cb_bare_tri` in the `checkboxes` parity fixture as enabled checkboxes with empty accessible names.
+
+**Minimal repro.** Draw `Checkbox(checked = false, onCheckedChange = {}, modifier = Modifier.testTag("cb_bare"))` inside `IntUiTheme`, or inspect `cb_bare` in `CheckboxesFixture.kt`. The semantics node has `Role.Checkbox` and `ToggleableState.Off`, with neither `ContentDescription` nor `Text`.
+
+**Effect on Ruwel.** Ruwel's `bare_checkbox` and `bare_tri_state_checkbox` (`rune-intui/src/ruwel/checkbox.rs`) take a `label: &'static str` argument for accessibility, which showcase callers set. The `checkboxes` parity fixture (`rune-intui/src/fixtures/checkboxes.rs`) passes `""` so its accessibility tree matches `CheckboxesFixture.kt`, and `parity/allowed_lint.json` records `checkboxes-bare-unnamed` under owner #323.
+
 ### A slider at its minimum draws its filled track 2 dp past the left edge
 
 - **Status:** open, not reported upstream yet

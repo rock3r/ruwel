@@ -86,7 +86,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(context_menu_area(cx, s, area, "sp_area", open_ctx))
         .child(col().h(100.0));
     // As in the other menu fixtures: a press on empty space keeps the focus, as in Compose.
-    let root = row().w_full().h_full().on_press(|_: &mut State| {}).preserve_focus_on_press(true);
+    let root = row().w_full().h_full().role("none").on_press(|_: &mut State| {}).preserve_focus_on_press(true);
     let lists = row().w_full().h_full().fill(t.global_colors.panel_background).padding(16.0).gap(16.0).items_start()
         .child(list("sp_list", first)).child(list("sp_list2", second));
     let mut root = track_window_activation::<State>(root).child(lists);

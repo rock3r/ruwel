@@ -1,19 +1,25 @@
 # Layout linter for Rune trees
 
-`rune-intui/src/ruwel/layout_lint.rs` checks Rune element trees for layout bugs without an oracle.
-The parity harness compares controls with Jewel, yet showcase pages have no Jewel twin.
-A layout bug that matches on both sides, or sits outside a keyed control, also needs a direct check.
+`rune-intui/src/ruwel/layout_lint.rs` checks settled Rune frames for UI, layout, paint, and
+accessibility bugs without an oracle. The parity harness compares controls with Jewel, yet showcase
+pages have no Jewel twin. A bug that matches on both sides, or sits outside a keyed control, also
+needs a direct check.
 
-The linter reads `Runtime::elements()` after layout at a given viewport `(width, height)`.
-It needs no GPU, window, or screenshot, so `cargo test` runs every check headlessly on any OS.
+`lint(&[ElementInfo], viewport)` checks eleven geometric and structural tree rules on synthetic or
+recorded `ElementInfo` slices. `lint_runtime(&Runtime<S>, viewport)` runs those eleven rules plus
+seven checks over `Runtime::instances` and `Runtime::accessibility_json()`. Neither entry point
+needs a GPU, window, or screenshot, so `cargo test` runs every check headlessly on any OS.
 
 ```mermaid
 flowchart LR
-    fx["Fixtures<br/>normal + scenario snaps"] --> lint["layout_lint::lint<br/>11 tree rules"]
-    sc["Showcase<br/>25 pages x 3 themes x 3 sizes<br/>+ 47 scenes x 2 sizes"] --> lint
-    lint --> json["out/rune/&lt;fixture&gt;/lint.json"]
+    fx["Fixtures<br/>normal + scenario snaps"] --> lr["layout_lint::lint_runtime<br/>11 tree + 7 paint/a11y rules"]
+    sc["Showcase<br/>26 pages x 3 themes x 3 sizes<br/>+ 51 scenes x 2 sizes"] --> lr
+    els["Runtime::elements()"] --> lr
+    inst["Runtime::instances"] --> lr
+    a11y["Runtime::accessibility_json()"] --> lr
+    lr --> json["out/rune/&lt;fixture&gt;/lint.json"]
     json --> par["parity binary<br/>out/report.json"]
-    allow["parity/allowed_lint.json<br/>reason + open owner"] --> lint
+    allow["parity/allowed_lint.json<br/>reason + open owner"] --> lr
     allow --> par
 ```
 
@@ -22,8 +28,8 @@ flowchart LR
 Each violation reports its `rule`, `element_key` (`El::key`, when set), `key` (display name with
 nearest keyed ancestor and quoted text), `path`, `text`, `overflow_pt` in window points (`0.0` on
 categorical rules in `BOOLEAN_RULES`), and `detail`. Geometric comparisons use `TOL = 1.5 pt` for
-sub-pixel rounding and 1 pt borders. Every rule has unit tests in `layout_lint::tests` and
-`layout_lint_review` with both clean trees and trees built to break it.
+sub-pixel rounding and 1 pt borders. Every rule has unit tests in `layout_lint::tests` with both
+clean frames and frames built to break it.
 
 | Rule | What it flags | Rune data read |
 | --- | --- | --- |
@@ -38,13 +44,20 @@ sub-pixel rounding and 1 pt borders. Every rule has unit tests in `layout_lint::
 | `caret-clipped` | A settled focused input whose `caret` extends more than `1.5 pt` past its own `rect`, or past its `visible` clip or the window while at rest (`scrolled == [0, 0]`). | `focused`, `caret`, `rect`, `visible`, `scrolled`, viewport `(w, h)` |
 | `unnecessary-ellipsis` | A single-line truncated text (`!wrap && truncate && text_cut`) whose parent row (or outer row around an unstyled wrapper) still has more than `1.5 pt` of unused horizontal space, an empty flex spacer wider than `24 pt`, or more than `24 pt` of excess gap right after the item. | `wrap`, `truncate`, `text_cut`, `rect`, `inset`, `scroll_axes`, `raised`, `role`, `fill`, `path` |
 | `text-hygiene` | Present non-editable text containing `U+FFFD`, control characters other than `\n`, `\r`, or `\t`, or (outside `code` elements) unformatted `{}` / `{:?}` / `{:#?}` placeholders or trailing spaces/tabs. | `text`, `role`, `caret`, `path` |
+| `border-overpaint` | Clipped child rect, gradient, glyph, or image in `rt.instances` whose effective clip sits flush with a clipped ancestor's outer border edge instead of being inset by that border, and whose visible pixels intrude into the border strip without a later border redrawing on top (#243, #312). | `rt.instances` (`KIND_RECT`, `KIND_GRADIENT`, `KIND_GLYPH`, `KIND_IMAGE`, `KIND_LAYER`), `rect`, `clips`, `raised`, `path` |
+| `a11y-unnamed-control` | Enabled AccessKit control (`button`, `default-button`, `check-box`, `radio-button`, `combo-box`, `tab`, or `link`) whose resolved accessible `name` is missing or whitespace-only. | `rt.accessibility_json()` (`role`, `name`, `states`, `key`, `bounds`), `elements()` |
+| `a11y-input-role` | AccessKit `multiline-text-input` whose height is `32 pt` or less (a single-line text field missing `El::single_line`). | `rt.accessibility_json()` (`role`, `bounds`), `elements()` |
+| `tiny-hit-target` | Enabled AccessKit interactive control whose target box is smaller than `12x12 pt` on either axis. | `rt.accessibility_json()` (`role`, `states`, `bounds`), `elements()` |
+| `icon-raster-mismatch` | Visible `KIND_IMAGE` instance whose drawn pixel size (`rect[2..4]`) stretches its source atlas texels (`uv[2..4]`) by more than `1.25x` on either axis (such as a `1x` bitmap drawn on a `2x` display). | `rt.instances` (`KIND_IMAGE`, `rect`, `uv`, `clip`), `rt.env.scale`, `elements()` |
+| `icon-pixel-grid` | Visible `1:1` icon (`KIND_IMAGE` with matching texel size, or unrotated `1:1` `KIND_GLYPH` icon) whose device-pixel origin sits more than `0.2 px` away from an integer pixel coordinate. | `rt.instances` (`KIND_IMAGE`, `KIND_GLYPH`, `rect`, `uv`, `params`), `rt.env.scale`, `elements()` |
+| `invisible-text-contrast` | Enabled, non-placeholder text whose WCAG relative-luminance contrast against the composited background at its glyph midpoint is below `1.9:1` (calibrated below Int UI's `2.09:1` dark dimmed-text token). | `rt.instances`, `rt.clear_color()`, `rt.srgb_blend()`, `rt.accessibility_json()`, `text_color`, `visible` |
 
 ## Filtering normal UI patterns
 
-Real UI trees contain invisible probes, inline spans, scroll containers, composite icons, and popups.
-Each rule filters those patterns out before reporting a violation:
+Real UI trees contain invisible probes, inline spans, scroll containers, composite icons, isolated
+compositor layers, and popups. Each rule filters those patterns out before reporting a violation:
 
-| Tree pattern | How the linter handles it |
+| Pattern | How the linter handles it |
 | --- | --- |
 | Hidden, mid-transition, or scrolled-out nodes | `candidate()` skips elements with `opacity <= 0.01`, width or height `<= 0.5 pt`, `virtual_extent`, or `exiting`, `moving`, or `revealing` flags. Elements with empty `visible` area stay in `present()` when a non-scrolling clip cut them to zero while every scroll viewport above them still overlaps them; rows scrolled out of a scroll viewport are skipped. `duplicate-key` and `focus-occluded` run before `candidate()` so zero-size or transparent mounted duplicates and invisible focused nodes still fail, while exiting elements stay exempt. |
 | Inline rich-text spans | `is_inline_span()` skips `#link-N` and `#mark-N` children so links and speed-search highlights do not collide with their host text. |
@@ -52,48 +65,50 @@ Each rule filters those patterns out before reporting a violation:
 | Unkeyed icons and cover-cropped icon layers | `Icons` marks drawn icon elements with `.role("icon")` (which AccessKit omits when unkeyed and unlabelled, preserving parity trees). `clip`, `escape`, and `offscreen` check every drawn icon, while `clip` and `offscreen` exempt partial cover crops inside a composite `icon`/`image` canvas (`IconScale::FillArea`) and still flag sub-layers cut `100%` outside the icon box (#309). |
 | Scroll viewports and interior vs window clips | `clip` compares each cut edge against scrolling vs non-scrolling `clips` ancestors, exempting cuts along active `scroll_axes` while still flagging perpendicular cuts and fixed `clip_rounded` / `clip_fade` boxes inside scrolled lists. `offscreen` clamps against scroll clips and interior clips, while looking past window-sized or overflowing fixed clips so a root `clip_rounded` cannot hide offscreen controls. `focus-occluded` and `caret-clipped` skip visibility-clip checks when the user scrolled a focused field out of view (`scrolled != [0, 0]`). |
 | Single rule per cut or window edge | When `clip` cuts an element completely to zero visible area, or when `clip` or `offscreen` already reports at least the same excess on a text element, `text-overflow` is suppressed so one layout defect needs only one `allowed_lint.json` entry. |
-| Popups, composite controls, and raised overlays | `*__layer` popup roots and `El::raise` (`raised == true`) subtrees form separate paint layers for `text-overlap`, `control-overlap`, and `focus-occluded`, so a combo-box menu, tooltip, or speed-search box over its focused opener stays clean while an open modal `dialog` or `alertdialog` behind which focus remained is flagged. `control-overlap` also skips ancestor-descendant pairs (such as a `tab` around its close `button`, or a `segmented_control` row around its `radio` segments) and transparent `group` focus-backing proxies pinned to a shared composite wrapper (such as `tab_strip` and `slider`). |
+| Popups, composite controls, and raised overlays | `*__layer` popup roots and `El::raise` (`raised == true`) subtrees form separate paint layers for `text-overlap`, `control-overlap`, `focus-occluded`, and `border-overpaint`, so a combo-box menu, tooltip, or speed-search box over its focused opener stays clean while an open modal `dialog` or `alertdialog` behind which focus remained is flagged. `control-overlap` also skips ancestor-descendant pairs and transparent `group` focus-backing proxies pinned to a shared composite wrapper. |
 | Editable fields and code samples | `text-hygiene` skips `textbox`, `searchbox`, `caret`-bearing inputs, and `SpeedSearchArea.Input` queries so user-typed trailing spaces do not fail, and skips `{}` / trailing-whitespace checks on `code` nodes while still rejecting `U+FFFD` and control characters everywhere. |
+| Isolated `KIND_LAYER` scopes, banded borders, and unclipped frames | `lint_instances` maintains a stack of `(effective_clip, effective_opacity)` across `KIND_LAYER`..`KIND_LAYER_END`, ignores `bands::push_ring` shadow/border hole quads (`uv[2] < 0`), strips the 1-texel transparent atlas apron on fractional `KIND_GLYPH` icons (`uv[2] > 0`), checks `border-overpaint` only on clipped containers whose child clip forgot to inset past the border, and passes containers that redraw an overlay border after their children. |
+| Disabled controls, multi-line editors, and non-uniform backdrops | `lint_a11y` propagates `"disabled"` down the AccessKit subtree so disabled buttons, checkboxes, and their labels are skipped by `a11y-unnamed-control`, `tiny-hit-target`, and `invisible-text-contrast`. Multi-line editors taller than `32 pt` pass `a11y-input-role`. `invisible-text-contrast` decodes premultiplied fills in both linear and `srgb_blend` modes, checks rounded corner arcs, and skips text painted over images, radial gradients, backdrop blurs, or custom shader effects unless a later opaque fill covers the sample point. |
 
-## What `rune-element-info.patch` adds and what remains
+## What `rune-element-info.patch` adds and what `lint_runtime` reads directly
 
 `rune-element-info.patch` (tracked by Rune request #289; see [RUNE_PATCHES.md](RUNE_PATCHES.md)) adds
-the layout and clip fields the eleven rules need on `ElementInfo`, while leaving paint-stack fields
-for runtime checks:
+the layout and clip fields the eleven tree rules need on `ElementInfo`, while `lint_runtime` reads
+paint-order quads and resolved AccessKit nodes directly from `Runtime` with no extra Rune patches:
 
-| Needed by linter | On `ElementInfo` (with `rune-element-info.patch`, #289) | Still absent from `ElementInfo` |
-| --- | --- | --- |
-| Box geometry and clipping | `rect`, `inset`, `visible`, `scrolled`, `scrolling`, `clips`, `scroll_axes`, `virtual_extent`, `parent` | Whether a clip edge draws a soft fade (`clip_fade`) vs a hard cut |
-| Text and caret layout | `text`, `text_style`, `text_size`, `wrap`, `truncate`, `text_cut`, `text_color`, `caret` | Per-line boxes on multi-line wrapped paragraphs |
-| Layering | `raised`, tree order, `parent` | Modal backdrop bounds |
-| Semantics and paint | `key`, `path`, `role`, `label`, `fill`, `opacity`, `focusable`, `focused`, `inert` | Inherited painted background behind transparent text and resolved cursor icon |
+| Needed by linter | Source |
+| --- | --- |
+| Box geometry and clipping | `ElementInfo`: `rect`, `inset`, `visible`, `scrolled`, `scrolling`, `clips`, `scroll_axes`, `virtual_extent`, `parent` |
+| Text and caret layout | `ElementInfo`: `text`, `text_style`, `text_size`, `wrap`, `truncate`, `text_cut`, `text_color`, `caret` |
+| Layering | `ElementInfo`: `raised`, tree order, `parent`; `Runtime::instances`: `KIND_LAYER`..`KIND_LAYER_END` |
+| Semantics and paint | `ElementInfo`: `key`, `path`, `role`, `label`, `fill`, `opacity`, `focusable`, `focused`, `inert`; `Runtime::accessibility_json()`; `Runtime::instances`, `clear_color()`, `srgb_blend()` |
 
 ## Remaining candidate checks
 
-Issue #278 and the static-lint audit (#314, #315) track checks that read painted `Instance` quads,
-AccessKit JSON, or multi-frame deltas beyond a single `ElementInfo` slice:
+Issue #315 tracks multi-frame and multi-scale checks that exercise additional scenes and scale factors:
 
 | Candidate | Status | Why |
 | --- | --- | --- |
-| Paint-stream and AccessKit checks (#314) | Planned | Border overpaint, unnamed controls, input roles, tiny hit targets, icon bitmap scale, and painted text contrast read `Runtime::instances` and `Runtime::accessibility_json()`. |
 | Cross-scene and 1x scale coverage (#315) | Planned | Forced fixture scenes, `1.0x` scale, unvisited showcase popups, and hover layout stability run across multiple frames or scale factors. |
 
 ## Where it runs
 
-1. **Showcase (`cargo test`).** `showcase::tests::every_showcase_page_passes_layout_lint` lints all 25 sections across all three themes at `720x420`, `720x600`, and `960x640`, plus all 47 `SCENES` at `720x420` and `960x640` (319 frames).
-2. **Fixtures (`cargo test` and `./run_parity.sh`).** `tests::fixtures_pass_layout_lint` lints every fixture's `normal` frame and every scenario `snap`, writing `out/rune/<fixture>/lint.json`.
+1. **Showcase (`cargo test`).** `showcase::tests::every_showcase_page_passes_layout_lint` runs `lint_runtime` across all 26 sections in all three themes at `720x420`, `720x600`, and `960x640`, plus all 51 `SCENES` at `720x420` and `960x640` (336 frames).
+2. **Fixtures (`cargo test` and `./run_parity.sh`).** `tests::fixtures_pass_layout_lint` runs `lint_runtime` on every fixture's `normal` frame and every scenario `snap`, writing `out/rune/<fixture>/lint.json`.
 3. **Parity report (`out/report.json`).** `parity` reads `out/rune/<fixture>/lint.json`, adds a `lint` check per fixture with each problem's `element_key` and `path`, and records applied entries under `allowed_lint`.
 4. **Nightly CI and `bump_rune.py`.** `ci/nightly_summary.py` counts `lint` checks in the nightly summary, and `tools/bump_rune.py` checks `allowed_lint` status alongside `allowed_differences`.
 
-Running the linter across the showcase caught unwrapped captions on six pages (including `7.5 pt`
-spills on Combo boxes and Tooltips at `720 pt` width), missing vertical scrolling on the content
-pane at `720x420`, horizontal overflow on Icons and Icon keys (`5 pt` and `35 pt`), and fixed-width
-captions on Lists and Speed search that wrapped early even in wide windows.
+Running the linter across the showcase and fixtures caught unwrapped captions on six showcase pages,
+missing vertical scrolling on the showcase content pane at `720x420`, horizontal overflow on Icons
+and Icon keys (`5 pt` and `35 pt`), `1 pt` popup and code-sample border overpaint by flush scroll
+content (#312), unnamed button roles on interactive wrappers and missing `single_line` on
+`text_field` (#311), unlabelled root press catchers in `scrolled_popups` and `text_context_menu`,
+and unnamed bare checkboxes in `checkboxes` (#323).
 
 ## Allowed lint ledger
 
-When Ruwel copies an upstream Jewel quirk that trips a lint rule, `parity/allowed_lint.json` records
-that specific control and bound:
+When Ruwel copies an upstream Jewel quirk or carries an intentional showcase contrast demo that
+trips a lint rule, `parity/allowed_lint.json` records that specific control and bound:
 
 ```json
 {
@@ -113,6 +128,6 @@ that specific control and bound:
 
 `LintLedger` enforces the same rules as `parity/allowed_differences.json`:
 
-- Every entry names a `scope` (`fixture` or `showcase`), `rule`, `target` (`fixture`, `scene`, and `path` or `key` for fixtures; `scene` and `path` or `key` for showcase, with `*` wildcards), `allow` (`{ "max_overflow_pt": N }` with `N > 0` for geometric rules, or `{}` for categorical rules in `BOOLEAN_RULES`: `duplicate-key`, `focus-occluded`, and `text-hygiene`), one-line `reason`, and a dedicated open `owner` issue (never a broad epic). Prefer explicit keys (`key`) over positional `#0/#1` paths so layout refactors do not silently retarget an allowance.
+- Every entry names a `scope` (`fixture` or `showcase`), `rule`, `target` (`fixture`, `scene`, and `path` or `key` for fixtures; `scene` and `path` or `key` for showcase, with `*` wildcards), `allow` (`{ "max_overflow_pt": N }` with `N > 0` for numeric rules, or `{}` for categorical rules in `BOOLEAN_RULES`: `duplicate-key`, `focus-occluded`, `text-hygiene`, `a11y-unnamed-control`, `a11y-input-role`, and `invisible-text-contrast`), one-line `reason`, and a dedicated open `owner` issue (never a broad epic). Prefer explicit keys (`key`) over positional `#0/#1` paths so layout refactors do not silently retarget an allowance.
 - An entry that matches nothing, or whose `max_overflow_pt` is smaller than the measured `overflow_pt`, fails the run.
 - `tools/check_owners.py` checks on every run and in nightly CI that every `owner` in `parity/allowed_lint.json` is an open GitHub issue.

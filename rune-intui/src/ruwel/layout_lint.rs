@@ -1,6 +1,6 @@
-//! Layout linter for Rune element trees: finds common UI bugs with no oracle and no pixels (#278).
+//! Layout linter for Rune trees, painter instances, and accessibility dumps (#278, #314).
 //!
-//! Checks a settled frame's [`ElementInfo`] list against eleven rules:
+//! [`lint`] checks a settled frame's [`ElementInfo`] list against eleven tree rules:
 //! 1. `text-overflow`: a text whose laid-out glyphs ([`laid_out_text_size`]) run past its own
 //!    content box horizontally (unless `truncate` is set) or vertically, whose box extends past a
 //!    non-scrolling ancestor on either axis, or whose unshrunk width pushes a row mate past an
@@ -26,19 +26,39 @@
 //! 11. `text-hygiene`: a non-editable text containing `U+FFFD`, unformatted `{}` / `{:?}`
 //!     placeholders, control characters, or trailing whitespace.
 //!
+//! [`lint_runtime`] runs [`lint`] plus seven checks over `Runtime::instances` and
+//! `Runtime::accessibility_json()`:
+//! 12. `border-overpaint`: a clipped child fill, glyph, or image in `rt.instances` intrudes into a
+//!     clipped ancestor's border strip while painted after that border (#243, #312).
+//! 13. `a11y-unnamed-control`: an enabled interactive control in `rt.accessibility_json()` has an
+//!     empty accessible name.
+//! 14. `a11y-input-role`: a single-line-height (`<= 32 pt`) text input is exposed as
+//!     `multiline-text-input`.
+//! 15. `tiny-hit-target`: an enabled interactive control has a target box smaller than `12x12 pt`.
+//! 16. `icon-raster-mismatch`: a visible image `Instance` stretches its source texels by more than
+//!     `1.25x` into its drawn pixel box.
+//! 17. `icon-pixel-grid`: a crisp `1:1` icon sits more than `0.2 px` off an integer device-pixel
+//!     origin.
+//! 18. `invisible-text-contrast`: enabled, non-placeholder text whose linear-light luminance
+//!     contrast against the composited fill behind it is below `1.9:1`.
+//!
 //! Known cases where a fixture or showcase page trips a rule because of an upstream Jewel bug live
 //! in `parity/allowed_lint.json`, judged through [`LintLedger`] with the same rules as
 //! `parity/allowed_differences.json`: every entry needs a one-line reason and an open owner issue
 //! tracking a fix, and stale or exceeded entries fail.
 
-use rune::{ElementInfo, TextStyle};
+use rune::render::{
+    Instance, KIND_BACKDROP_BLUR, KIND_EFFECT, KIND_GLYPH, KIND_GRADIENT, KIND_IMAGE, KIND_LAYER,
+    KIND_LAYER_END, KIND_RADIAL, KIND_RECT,
+};
+use rune::{ElementInfo, Runtime, TextStyle};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 
 /// Tolerance in points for box comparisons (sub-pixel rounding, 1 pt borders).
 pub const TOL: f32 = 1.5;
 
-/// Every rule name [`lint`] can report.
+/// Every rule name [`lint`] and [`lint_runtime`] can report.
 pub const RULES: &[&str] = &[
     "text-overflow",
     "clip",
@@ -51,11 +71,25 @@ pub const RULES: &[&str] = &[
     "caret-clipped",
     "unnecessary-ellipsis",
     "text-hygiene",
+    "border-overpaint",
+    "a11y-unnamed-control",
+    "a11y-input-role",
+    "tiny-hit-target",
+    "icon-raster-mismatch",
+    "icon-pixel-grid",
+    "invisible-text-contrast",
 ];
 
 /// Categorical rules that report `overflow_pt == 0.0` and use `"allow": {}` in
 /// `parity/allowed_lint.json`.
-pub const BOOLEAN_RULES: &[&str] = &["duplicate-key", "focus-occluded", "text-hygiene"];
+pub const BOOLEAN_RULES: &[&str] = &[
+    "duplicate-key",
+    "focus-occluded",
+    "text-hygiene",
+    "a11y-unnamed-control",
+    "a11y-input-role",
+    "invisible-text-contrast",
+];
 
 /// One layout problem found in a settled frame.
 #[derive(Debug, Clone, PartialEq)]
@@ -676,6 +710,736 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
         }
     }
     out
+}
+
+/// Lints one settled [`Runtime`] frame against all 18 rules: the eleven [`ElementInfo`] checks in
+/// [`lint`] plus seven checks over `Runtime::accessibility_json()` and `Runtime::instances` (#314).
+pub fn lint_runtime<S: 'static>(rt: &Runtime<S>, viewport: (f32, f32)) -> Vec<Violation> {
+    let els = rt.elements();
+    let mut out = lint(&els, viewport);
+    let a11y = rt.accessibility_json();
+    let disabled_paths = lint_a11y(&a11y, &els, &mut out);
+    let ctx = PaintCtx {
+        instances: &rt.instances,
+        els: &els,
+        scale: rt.env.scale.max(0.25),
+        srgb: rt.srgb_blend(),
+        clear: rt.clear_color(),
+        disabled_paths: &disabled_paths,
+    };
+    lint_instances(&ctx, &mut out);
+    out
+}
+
+fn violation_for(rule: &str, e: &ElementInfo, overflow_pt: f32, detail: String) -> Violation {
+    Violation {
+        rule: rule.to_owned(),
+        element_key: e.key.clone(),
+        key: name(e),
+        path: e.path.clone(),
+        text: e.text.clone(),
+        overflow_pt,
+        detail,
+    }
+}
+
+struct A11yWalk<'a> {
+    els: &'a [ElementInfo],
+    by_key: HashMap<&'a str, &'a ElementInfo>,
+    disabled_paths: Vec<String>,
+}
+
+impl<'a> A11yWalk<'a> {
+    fn match_el(&self, key: Option<&str>, bounds: Option<[f32; 4]>) -> Option<&'a ElementInfo> {
+        if let Some(k) = key
+            && let Some(&e) = self.by_key.get(k)
+        {
+            return Some(e);
+        }
+        let [bx, by, bw, bh] = bounds?;
+        self.els
+            .iter()
+            .filter(|e| {
+                !e.exiting
+                    && !e.virtual_extent
+                    && (e.rect[0] - bx).abs() <= 0.35
+                    && (e.rect[1] - by).abs() <= 0.35
+                    && (e.rect[2] - bw).abs() <= 0.35
+                    && (e.rect[3] - bh).abs() <= 0.35
+            })
+            .max_by_key(|e| (is_interactive_control(e) as u8, e.path.len()))
+    }
+}
+
+fn a11y_bounds(node: &Value) -> Option<[f32; 4]> {
+    let arr = node.get("bounds")?.as_array()?;
+    if arr.len() != 4 {
+        return None;
+    }
+    Some([
+        arr[0].as_f64()? as f32,
+        arr[1].as_f64()? as f32,
+        arr[2].as_f64()? as f32,
+        arr[3].as_f64()? as f32,
+    ])
+}
+
+fn lint_a11y(a11y: &Value, els: &[ElementInfo], out: &mut Vec<Violation>) -> Vec<String> {
+    if a11y.is_null() {
+        return Vec::new();
+    }
+    let mut by_key = HashMap::new();
+    for e in els.iter().filter(|e| !e.exiting && !e.virtual_extent && !is_inline_span(&e.path)) {
+        if let Some(k) = e.key.as_deref() {
+            by_key.entry(k).or_insert(e);
+        }
+    }
+    let mut walk = A11yWalk { els, by_key, disabled_paths: Vec::new() };
+    walk_a11y_node(&mut walk, a11y, true, false, "#a11y", out);
+    walk.disabled_paths
+}
+
+fn walk_a11y_node(
+    walk: &mut A11yWalk<'_>,
+    node: &Value,
+    is_root: bool,
+    anc_disabled: bool,
+    a11y_path: &str,
+    out: &mut Vec<Violation>,
+) {
+    let role = node.get("role").and_then(Value::as_str).unwrap_or("");
+    let key = node.get("key").and_then(Value::as_str);
+    let name_str = node.get("name").and_then(Value::as_str);
+    let bounds = a11y_bounds(node);
+    let self_disabled = node
+        .get("states")
+        .and_then(Value::as_array)
+        .is_some_and(|st| st.iter().any(|v| v.as_str() == Some("disabled")));
+    let disabled = anc_disabled || self_disabled;
+    let matched = walk.match_el(key, bounds);
+    if self_disabled && let Some(e) = matched {
+        walk.disabled_paths.push(e.path.clone());
+    }
+
+    let push_node = |out: &mut Vec<Violation>, rule: &str, overflow_pt: f32, detail: String| {
+        if let Some(e) = matched {
+            out.push(violation_for(rule, e, overflow_pt, detail));
+        } else {
+            let disp = match (key, name_str) {
+                (Some(k), Some(t)) => format!("{k} {t:?}"),
+                (Some(k), None) => k.to_owned(),
+                (None, Some(t)) => format!("{a11y_path} {t:?}"),
+                (None, None) => a11y_path.to_owned(),
+            };
+            out.push(Violation {
+                rule: rule.to_owned(),
+                element_key: key.map(str::to_owned),
+                key: disp,
+                path: a11y_path.to_owned(),
+                text: name_str.map(str::to_owned),
+                overflow_pt,
+                detail,
+            });
+        }
+    };
+
+    let transient = matched.is_some_and(|e| e.exiting || e.moving || e.revealing || e.opacity <= 0.01);
+    if !is_root && !transient {
+        // 13. Enabled interactive controls in AccessKit must expose a non-empty accessible name.
+        if !disabled
+            && matches!(
+                role,
+                "button" | "default-button" | "check-box" | "radio-button" | "combo-box" | "tab" | "link"
+            )
+            && name_str.is_none_or(|s| s.trim().is_empty())
+        {
+            push_node(out, "a11y-unnamed-control", 0.0, format!("enabled {role:?} control has an empty accessible name"));
+        }
+
+        // 14. Single-line-height inputs (`<= 32 pt`) must not expose `multiline-text-input`.
+        if role == "multiline-text-input"
+            && let Some([_, _, bw, bh]) = bounds
+            && bw > 0.5
+            && bh > 0.5
+            && bh <= 32.0
+        {
+            push_node(
+                out,
+                "a11y-input-role",
+                0.0,
+                format!("input height {bh:.1}pt (<= 32pt) is exposed as \"multiline-text-input\""),
+            );
+        }
+
+        // 15. Enabled interactive controls must have at least a 12x12 pt hit target.
+        if !disabled
+            && matches!(
+                role,
+                "button"
+                    | "default-button"
+                    | "check-box"
+                    | "radio-button"
+                    | "switch"
+                    | "combo-box"
+                    | "tab"
+                    | "link"
+                    | "menu-item"
+                    | "menu-item-check-box"
+                    | "menu-item-radio"
+                    | "slider"
+                    | "spin-button"
+                    | "text-input"
+                    | "multiline-text-input"
+                    | "search-input"
+                    | "password-input"
+            )
+            && let Some([_, _, bw, bh]) = bounds
+            && bw > 0.1
+            && bh > 0.1
+            && (bw < 11.95 || bh < 11.95)
+        {
+            let short = (12.0 - bw.min(bh)).max(0.1);
+            push_node(
+                out,
+                "tiny-hit-target",
+                short,
+                format!("{role:?} target is {bw:.1}x{bh:.1}pt (smaller than 12x12pt)"),
+            );
+        }
+    }
+
+    if let Some(children) = node.get("children").and_then(Value::as_array) {
+        for (i, child) in children.iter().enumerate() {
+            let next_path = match child.get("key").and_then(Value::as_str) {
+                Some(k) => format!("{a11y_path}/{k}"),
+                None => format!("{a11y_path}/#{i}"),
+            };
+            walk_a11y_node(walk, child, false, disabled, &next_path, out);
+        }
+    }
+}
+
+struct PaintCtx<'a> {
+    instances: &'a [Instance],
+    els: &'a [ElementInfo],
+    scale: f32,
+    srgb: bool,
+    clear: [f32; 4],
+    disabled_paths: &'a [String],
+}
+
+fn intersect_clip(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])]
+}
+
+fn same_px_box(a: [f32; 4], b: [f32; 4]) -> bool {
+    (a[0] - b[0]).abs() <= 0.5
+        && (a[1] - b[1]).abs() <= 0.5
+        && (a[2] - b[2]).abs() <= 0.5
+        && (a[3] - b[3]).abs() <= 0.5
+}
+
+fn is_border_inst(inst: &Instance, layer_op: f32) -> Option<[f32; 4]> {
+    let kind = inst.params[1];
+    let bw = inst.params[0];
+    if bw < 0.5 {
+        return None;
+    }
+    if (kind - KIND_RECT).abs() < 0.01 {
+        if inst.border[3] * layer_op <= 0.05 {
+            return None;
+        }
+        let sides = if inst.uv != [0.0; 4] && inst.uv[2] >= 0.0 { inst.uv } else { [bw; 4] };
+        Some(sides)
+    } else if (kind - KIND_GRADIENT).abs() < 0.01 {
+        if inst.border[3].max(inst.uv[3]) * layer_op <= 0.05 {
+            return None;
+        }
+        Some([bw; 4])
+    } else {
+        None
+    }
+}
+
+/// Drawn `[x0, y0, x1, y1]` in device pixels for a child primitive that could paint over `b_rect`.
+fn child_drawn_bounds(inst: &Instance, layer_op: f32, b_rect: [f32; 4]) -> Option<[f32; 4]> {
+    let kind = inst.params[1];
+    let [rx, ry, rw, rh] = inst.rect;
+    if rw <= 0.25 || rh <= 0.25 {
+        return None;
+    }
+    if (kind - KIND_RECT).abs() < 0.01 {
+        if inst.uv[2] < 0.0 || inst.fill[3] * layer_op <= 0.05 || same_px_box(inst.rect, b_rect) {
+            return None;
+        }
+        Some([rx, ry, rx + rw, ry + rh])
+    } else if (kind - KIND_GRADIENT).abs() < 0.01 {
+        let fill_a = if inst.params[0] > 0.0 { inst.fill[3] } else { inst.fill[3].max(inst.uv[3]) };
+        if fill_a * layer_op <= 0.05 || same_px_box(inst.rect, b_rect) {
+            return None;
+        }
+        Some([rx, ry, rx + rw, ry + rh])
+    } else if (kind - KIND_IMAGE).abs() < 0.01 {
+        if inst.fill[3] * layer_op <= 0.05 {
+            return None;
+        }
+        Some([rx, ry, rx + rw, ry + rh])
+    } else if (kind - KIND_GLYPH).abs() < 0.01 {
+        if inst.fill[3] * layer_op <= 0.05 {
+            return None;
+        }
+        if inst.uv[2] > 0.0 {
+            let t = rw / inst.uv[2];
+            Some([rx + t, ry + t, rx + rw - t, ry + rh - t])
+        } else {
+            Some([rx, ry, rx + rw, ry + rh])
+        }
+    } else {
+        None
+    }
+}
+
+fn unpremul_linear(pm: [f32; 4], layer_op: f32, srgb: bool) -> ([f32; 3], f32) {
+    let raw_a = pm[3].clamp(0.0, 1.0);
+    if raw_a <= 1e-4 {
+        return ([0.0; 3], 0.0);
+    }
+    let inv = 1.0 / raw_a;
+    let (r, g, b) = ((pm[0] * inv).clamp(0.0, 1.0), (pm[1] * inv).clamp(0.0, 1.0), (pm[2] * inv).clamp(0.0, 1.0));
+    let lin = if srgb {
+        [rune::color::srgb_decode(r), rune::color::srgb_decode(g), rune::color::srgb_decode(b)]
+    } else {
+        [r, g, b]
+    };
+    (lin, (raw_a * layer_op).clamp(0.0, 1.0))
+}
+
+fn inside_rounded_px(px: f32, py: f32, rect: [f32; 4], radii: [f32; 4]) -> bool {
+    let [rx, ry, rw, rh] = rect;
+    if px < rx || px > rx + rw || py < ry || py > ry + rh {
+        return false;
+    }
+    let (lx, ly) = (px - rx, py - ry);
+    let (hx, hy) = (rw * 0.5, rh * 0.5);
+    let r_raw = match (lx < hx, ly < hy) {
+        (true, true) => radii[0],
+        (false, true) => radii[1],
+        (false, false) => radii[2],
+        (true, false) => radii[3],
+    };
+    let r = r_raw.abs().min(hx).min(hy);
+    if r <= 0.5 {
+        return true;
+    }
+    let dx = (lx - r).min(0.0) + (lx - (rw - r)).max(0.0);
+    let dy = (ly - r).min(0.0) + (ly - (rh - r)).max(0.0);
+    dx * dx + dy * dy <= (r + 0.5) * (r + 0.5)
+}
+
+fn lint_instances(ctx: &PaintCtx<'_>, out: &mut Vec<Violation>) {
+    const NO_CLIP: [f32; 4] = [-1e6, -1e6, 1e6, 1e6];
+    let instances = ctx.instances;
+    let els = ctx.els;
+    let scale = ctx.scale;
+
+    let mut stack: Vec<([f32; 4], f32)> = Vec::new();
+    let mut eff: Vec<([f32; 4], f32)> = Vec::with_capacity(instances.len());
+    for inst in instances {
+        let (top_clip, top_op) = stack.last().copied().unwrap_or((NO_CLIP, 1.0));
+        let kind = inst.params[1];
+        if (kind - KIND_LAYER).abs() < 0.01 {
+            let lc = intersect_clip(top_clip, inst.clip);
+            let lo = (top_op * inst.fill[3].clamp(0.0, 1.0)).clamp(0.0, 1.0);
+            eff.push((lc, lo));
+            stack.push((lc, lo));
+        } else if (kind - KIND_LAYER_END).abs() < 0.01 {
+            eff.push((top_clip, top_op));
+            stack.pop();
+        } else {
+            eff.push((intersect_clip(top_clip, inst.clip), top_op));
+        }
+    }
+
+    let by_path: HashMap<&str, usize> = els.iter().enumerate().map(|(i, e)| (e.path.as_str(), i)).collect();
+    let parent_of = |e: &ElementInfo| -> Option<&ElementInfo> {
+        let mut p = e.path.as_str();
+        while let Some((head, _)) = p.rsplit_once('/') {
+            if let Some(&i) = by_path.get(head) {
+                return Some(&els[i]);
+            }
+            p = head;
+        }
+        None
+    };
+    let layers: Vec<&str> = els
+        .iter()
+        .map(|e| {
+            let mut cur = e;
+            loop {
+                if cur.raised || is_layer_root(cur) {
+                    return cur.path.as_str();
+                }
+                let Some(a) = parent_of(cur) else { return "" };
+                cur = a;
+            }
+        })
+        .collect();
+
+    // 12. Border overpaint: clipped content painted after a clipped ancestor's border that intrudes
+    // into a side where the content clip sits flush with the outer border edge instead of inset.
+    let mut overpaint_by_el: HashMap<usize, (f32, String)> = HashMap::new();
+    for (bi, b) in instances.iter().enumerate() {
+        let Some([bt, br, bb, bl]) = is_border_inst(b, eff[bi].1) else { continue };
+        let [bx, by, bw_px, bh_px] = b.rect;
+        let (bx1, by1) = (bx + bw_px, by + bh_px);
+        let b_pt = [bx / scale, by / scale, bw_px / scale, bh_px / scale];
+        let Some(b_idx) = (0..els.len())
+            .filter(|&i| {
+                let e = &els[i];
+                candidate(e)
+                    && (e.rect[0] - b_pt[0]).abs() <= 0.75
+                    && (e.rect[1] - b_pt[1]).abs() <= 0.75
+                    && (e.rect[2] - b_pt[2]).abs() <= 0.75
+                    && (e.rect[3] - b_pt[3]).abs() <= 0.75
+                    && (e.clips || els.iter().any(|d| !d.exiting && d.clips && is_ancestor_path(&e.path, &d.path)))
+            })
+            .max_by_key(|&i| {
+                let e = &els[i];
+                (
+                    (!e.scroll_axes[0] && !e.scroll_axes[1]) as u8,
+                    e.key.is_some() as u8,
+                    (e.clips || e.inset.iter().any(|&v| v > 0.0)) as u8,
+                    std::cmp::Reverse(e.path.len()),
+                )
+            })
+        else {
+            continue;
+        };
+        let b_layer = layers[b_idx];
+        let other_layer_clips: Vec<[f32; 4]> = (0..els.len())
+            .filter(|&j| layers[j] != b_layer && !els[j].exiting && els[j].clips)
+            .map(|j| {
+                let r = els[j].rect;
+                [r[0] * scale, r[1] * scale, (r[0] + r[2]) * scale, (r[1] + r[3]) * scale]
+            })
+            .collect();
+
+        for ci in bi + 1..instances.len() {
+            let Some(c_drawn) = child_drawn_bounds(&instances[ci], eff[ci].1, b.rect) else { continue };
+            let c_clip = eff[ci].0;
+            if c_clip[0] < bx - 0.5 || c_clip[1] < by - 0.5 || c_clip[2] > bx1 + 0.5 || c_clip[3] > by1 + 0.5 {
+                continue;
+            }
+            if other_layer_clips.iter().any(|oc| same_px_box(*oc, c_clip)) {
+                continue;
+            }
+            let vis = intersect_clip(c_drawn, c_clip);
+            let (vw, vh) = (vis[2] - vis[0], vis[3] - vis[1]);
+            if vw <= 0.25 || vh <= 0.25 {
+                continue;
+            }
+            let mut intr = 0.0_f32;
+            let mut side_name = "";
+            for (edge, w_side, flush, depth) in [
+                ("top", bt, (c_clip[1] - by).abs() < bt - 0.1, (by + bt - vis[1]).min(bt).min(vh)),
+                ("bottom", bb, (by1 - c_clip[3]).abs() < bb - 0.1, (vis[3] - (by1 - bb)).min(bb).min(vh)),
+                ("left", bl, (c_clip[0] - bx).abs() < bl - 0.1, (bx + bl - vis[0]).min(bl).min(vw)),
+                ("right", br, (bx1 - c_clip[2]).abs() < br - 0.1, (vis[2] - (bx1 - br)).min(br).min(vw)),
+            ] {
+                if w_side >= 0.5 && flush && depth > 0.25 && depth > intr {
+                    intr = depth;
+                    side_name = edge;
+                }
+            }
+            if intr <= 0.25 {
+                continue;
+            }
+            let redrawn_after = (ci + 1..instances.len()).any(|k| {
+                is_border_inst(&instances[k], eff[k].1).is_some() && same_px_box(instances[k].rect, b.rect)
+            });
+            if redrawn_after {
+                continue;
+            }
+            let over_pt = (intr / scale).max(0.1);
+            let replace = overpaint_by_el.get(&b_idx).is_none_or(|(prev, _)| over_pt > *prev);
+            if replace {
+                overpaint_by_el.insert(
+                    b_idx,
+                    (
+                        over_pt,
+                        format!(
+                            "clipped child paints {intr:.1}px ({over_pt:.2}pt) into {side_name} border without inset clip"
+                        ),
+                    ),
+                );
+            }
+        }
+    }
+    let mut overpaint_sorted: Vec<(usize, (f32, String))> = overpaint_by_el.into_iter().collect();
+    overpaint_sorted.sort_by_key(|(idx, _)| *idx);
+    for (b_idx, (over_pt, detail)) in overpaint_sorted {
+        out.push(violation_for("border-overpaint", &els[b_idx], over_pt, detail));
+    }
+
+    // 16 & 17. Icon bitmap stretch (`icon-raster-mismatch`) and crisp icon sub-pixel origin (`icon-pixel-grid`).
+    let match_icon_el = |pt_rect: [f32; 4]| -> Option<&ElementInfo> {
+        if let Some(exact) = els
+            .iter()
+            .filter(|e| {
+                !e.exiting
+                    && !e.virtual_extent
+                    && (e.rect[0] - pt_rect[0]).abs() <= 1.0
+                    && (e.rect[1] - pt_rect[1]).abs() <= 1.0
+                    && (e.rect[2] - pt_rect[2]).abs() <= 1.0
+                    && (e.rect[3] - pt_rect[3]).abs() <= 1.0
+            })
+            .max_by_key(|e| (matches!(e.role, "icon" | "image" | "img") as u8, e.key.is_some() as u8, e.path.len()))
+        {
+            return Some(exact);
+        }
+        let (cx, cy) = (pt_rect[0] + pt_rect[2] * 0.5, pt_rect[1] + pt_rect[3] * 0.5);
+        els.iter()
+            .filter(|e| {
+                !e.exiting
+                    && !e.virtual_extent
+                    && e.rect[2] > 0.5
+                    && e.rect[3] > 0.5
+                    && cx >= e.rect[0] - 0.5
+                    && cx <= e.rect[0] + e.rect[2] + 0.5
+                    && cy >= e.rect[1] - 0.5
+                    && cy <= e.rect[1] + e.rect[3] + 0.5
+            })
+            .min_by(|a, b| {
+                let a_icon = matches!(a.role, "icon" | "image" | "img");
+                let b_icon = matches!(b.role, "icon" | "image" | "img");
+                b_icon.cmp(&a_icon).then_with(|| (a.rect[2] * a.rect[3]).total_cmp(&(b.rect[2] * b.rect[3])))
+            })
+    };
+
+    for (idx, inst) in instances.iter().enumerate() {
+        let (clip, layer_op) = eff[idx];
+        if layer_op <= 0.05 || inst.fill[3] * layer_op <= 0.05 {
+            continue;
+        }
+        let kind = inst.params[1];
+        if (kind - KIND_IMAGE).abs() < 0.01 {
+            let [rx, ry, rw, rh] = inst.rect;
+            let [_, _, uw, uh] = inst.uv;
+            if rw <= 0.5 || rh <= 0.5 || uw <= 0.5 || uh <= 0.5 {
+                continue;
+            }
+            let vis = intersect_clip([rx, ry, rx + rw, ry + rh], clip);
+            if vis[2] - vis[0] <= 0.5 || vis[3] - vis[1] <= 0.5 {
+                continue;
+            }
+            let matched = match_icon_el([rx / scale, ry / scale, rw / scale, rh / scale]);
+            if matched.is_some_and(|e| e.exiting || e.moving || e.revealing || e.opacity <= 0.01) {
+                continue;
+            }
+            let push_inst = |out: &mut Vec<Violation>, rule: &str, over_pt: f32, detail: String| {
+                if let Some(e) = matched {
+                    out.push(violation_for(rule, e, over_pt, detail));
+                } else {
+                    let p = format!("#instance/{idx}");
+                    out.push(Violation {
+                        rule: rule.to_owned(),
+                        element_key: None,
+                        key: p.clone(),
+                        path: p,
+                        text: None,
+                        overflow_pt: over_pt,
+                        detail,
+                    });
+                }
+            };
+            let stretch = (rw / uw).max(rh / uh);
+            if stretch > 1.25 + 1e-3 {
+                let over_pt = (rw - uw).max(rh - uh).max(0.1) / scale;
+                push_inst(
+                    out,
+                    "icon-raster-mismatch",
+                    over_pt,
+                    format!("bitmap {uw:.0}x{uh:.0} texels stretched {stretch:.2}x into {rw:.0}x{rh:.0}px"),
+                );
+            } else if (rw - uw).abs() <= 0.5 && (rh - uh).abs() <= 0.5 {
+                let fract_px = (rx - rx.round()).abs().max((ry - ry.round()).abs());
+                if fract_px > 0.2 {
+                    push_inst(
+                        out,
+                        "icon-pixel-grid",
+                        (fract_px / scale).max(0.05),
+                        format!("1:1 icon pixel origin [{rx:.2}, {ry:.2}] is {fract_px:.2}px off the pixel grid"),
+                    );
+                }
+            }
+        } else if (kind - KIND_GLYPH).abs() < 0.01 && inst.uv[2] > 0.0 && inst.params[0].abs() < 1e-4 {
+            let px = inst.uv[2] - 2.0;
+            let t = inst.rect[2] / inst.uv[2];
+            let drawn = inst.rect[2] - 2.0 * t;
+            let pos = [inst.rect[0] + t, inst.rect[1] + t];
+            let vis = intersect_clip([pos[0], pos[1], pos[0] + drawn, pos[1] + drawn], clip);
+            if px <= 0.5 || drawn <= 0.5 || vis[2] - vis[0] <= 0.5 || vis[3] - vis[1] <= 0.5 {
+                continue;
+            }
+            if (drawn - px).abs() <= 0.1 {
+                let fract_px = (pos[0] - pos[0].round()).abs().max((pos[1] - pos[1].round()).abs());
+                if fract_px > 0.2 {
+                    let matched = match_icon_el([pos[0] / scale, pos[1] / scale, drawn / scale, drawn / scale]);
+                    if matched.is_some_and(|e| e.exiting || e.moving || e.revealing || e.opacity <= 0.01) {
+                        continue;
+                    }
+                    let over_pt = (fract_px / scale).max(0.05);
+                    let detail = format!(
+                        "1:1 vector icon origin [{:.2}, {:.2}] is {fract_px:.2}px off the pixel grid",
+                        pos[0], pos[1]
+                    );
+                    if let Some(e) = matched {
+                        out.push(violation_for("icon-pixel-grid", e, over_pt, detail));
+                    } else {
+                        let p = format!("#instance/{idx}");
+                        out.push(Violation {
+                            rule: "icon-pixel-grid".into(),
+                            element_key: None,
+                            key: p.clone(),
+                            path: p,
+                            text: None,
+                            overflow_pt: over_pt,
+                            detail,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    // 18. Invisible text contrast: composited linear-light luminance contrast behind enabled text.
+    let clear_base = if ctx.clear[3] >= 0.95 {
+        let [r, g, b, _] = ctx.clear;
+        let lin = if ctx.srgb {
+            [rune::color::srgb_decode(r), rune::color::srgb_decode(g), rune::color::srgb_decode(b)]
+        } else {
+            [r, g, b]
+        };
+        Some(lin)
+    } else {
+        None
+    };
+
+    for e in els {
+        if !candidate(e) || !has_visible_area(e) || e.inert || e.opacity <= 0.85 || e.role != "text" {
+            continue;
+        }
+        if !e.text.as_deref().is_some_and(|t| t.chars().any(|c| !c.is_whitespace())) {
+            continue;
+        }
+        if ctx.disabled_paths.iter().any(|dp| e.path == *dp || is_ancestor_path(dp, &e.path)) {
+            continue;
+        }
+        let Some(tc) = e.text_color.filter(|c| c.a > 0.85) else { continue };
+        let [vx, vy, vw, vh] = e.visible;
+        let (vx0, vy0, vx1, vy1) = (vx * scale, vy * scale, (vx + vw) * scale, (vy + vh) * scale);
+        let Some((gi, g_inst)) = instances.iter().enumerate().find(|&(gi, inst)| {
+            if (inst.params[1] - KIND_GLYPH).abs() >= 0.01 || inst.uv[2] != 0.0 || eff[gi].1 <= 0.85 {
+                return false;
+            }
+            let (gx, gy) = (inst.rect[0] + inst.rect[2] * 0.5, inst.rect[1] + inst.rect[3] * 0.5);
+            if gx < vx0 - 2.0 || gx > vx1 + 2.0 || gy < vy0 - 2.0 || gy > vy1 + 2.0 {
+                return false;
+            }
+            let (glin, ga) = unpremul_linear(inst.fill, eff[gi].1, ctx.srgb);
+            ga > 0.8
+                && (glin[0] - tc.r).abs() <= 0.06
+                && (glin[1] - tc.g).abs() <= 0.06
+                && (glin[2] - tc.b).abs() <= 0.06
+        }) else {
+            continue;
+        };
+
+        let gx_mid = g_inst.rect[0] + g_inst.rect[2] * 0.5;
+        let px = if vx1 - vx0 > 4.0 { gx_mid.clamp(vx0 + 2.0, vx1 - 2.0) } else { (vx0 + vx1) * 0.5 };
+        let py = (vy0 + vy1) * 0.5;
+
+        let mut bg = clear_base.unwrap_or([0.0; 3]);
+        let mut bg_known = clear_base.is_some();
+        for (bi, inst) in instances[..gi].iter().enumerate() {
+            let (clip, layer_op) = eff[bi];
+            if layer_op <= 0.005 || px < clip[0] || px > clip[2] || py < clip[1] || py > clip[3] {
+                continue;
+            }
+            let kind = inst.params[1];
+            if (kind - KIND_LAYER).abs() < 0.01 || (kind - KIND_LAYER_END).abs() < 0.01 {
+                continue;
+            }
+            if !inside_rounded_px(px, py, inst.rect, inst.radii) {
+                continue;
+            }
+            if (kind - KIND_RECT).abs() < 0.01 {
+                if inst.uv[2] < 0.0 {
+                    continue;
+                }
+                let (src, a) = unpremul_linear(inst.fill, layer_op, ctx.srgb);
+                if a >= 0.995 {
+                    bg = src;
+                    bg_known = true;
+                } else if a > 1e-3 && bg_known {
+                    bg = [
+                        src[0] * a + bg[0] * (1.0 - a),
+                        src[1] * a + bg[1] * (1.0 - a),
+                        src[2] * a + bg[2] * (1.0 - a),
+                    ];
+                }
+            } else if (kind - KIND_GRADIENT).abs() < 0.01 {
+                let pm = if inst.params[0] > 0.0 {
+                    inst.fill
+                } else {
+                    let t = ((py - inst.rect[1]) / inst.rect[3].max(1.0)).clamp(0.0, 1.0);
+                    [
+                        inst.fill[0] + (inst.uv[0] - inst.fill[0]) * t,
+                        inst.fill[1] + (inst.uv[1] - inst.fill[1]) * t,
+                        inst.fill[2] + (inst.uv[2] - inst.fill[2]) * t,
+                        inst.fill[3] + (inst.uv[3] - inst.fill[3]) * t,
+                    ]
+                };
+                let (src, a) = unpremul_linear(pm, layer_op, ctx.srgb);
+                if a >= 0.995 {
+                    bg = src;
+                    bg_known = true;
+                } else if a > 1e-3 && bg_known {
+                    bg = [
+                        src[0] * a + bg[0] * (1.0 - a),
+                        src[1] * a + bg[1] * (1.0 - a),
+                        src[2] * a + bg[2] * (1.0 - a),
+                    ];
+                }
+            } else if (kind - KIND_IMAGE).abs() < 0.01
+                || (kind - KIND_RADIAL).abs() < 0.01
+                || (kind - KIND_BACKDROP_BLUR).abs() < 0.01
+                || (kind - KIND_EFFECT).abs() < 0.01
+            {
+                bg_known = false;
+            }
+        }
+        if !bg_known {
+            continue;
+        }
+        let fg = [
+            tc.r * tc.a + bg[0] * (1.0 - tc.a),
+            tc.g * tc.a + bg[1] * (1.0 - tc.a),
+            tc.b * tc.a + bg[2] * (1.0 - tc.a),
+        ];
+        let lum = |c: [f32; 3]| (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]).clamp(0.0, 1.0);
+        let (l_fg, l_bg) = (lum(fg), lum(bg));
+        let contrast = (l_fg.max(l_bg) + 0.05) / (l_fg.min(l_bg) + 0.05);
+        if contrast < 1.9 {
+            let bg_hex = rune::Color { r: bg[0], g: bg[1], b: bg[2], a: 1.0 }.hex();
+            out.push(violation_for(
+                "invisible-text-contrast",
+                e,
+                0.0,
+                format!("contrast {contrast:.2}:1 (< 1.9:1) between text {} and background {bg_hex}", tc.hex()),
+            ));
+        }
+    }
 }
 
 fn covers_rect(cover: [f32; 4], target: [f32; 4]) -> bool {
@@ -2095,6 +2859,199 @@ mod tests {
         }
         assert_eq!(run_view(clean, VIEW), Vec::new(), "clean copy, code snippets, text inputs, and speed search queries must pass");
     }
+
+    // #314: lint_runtime checks over instances and the accessibility tree -------------------------
+
+    fn c(s: &str) -> Color {
+        rune::color::hex(s).expect("valid test hex colour")
+    }
+
+    fn test_pixels(w: u32, h: u32) -> rune::Pixels {
+        let p = rune::Pixels::new();
+        p.set(w, h, vec![0x35; (w * h * 4) as usize]);
+        p
+    }
+
+    fn run_runtime(view: fn(&(), &mut Cx<()>) -> El, size: (f32, f32)) -> Vec<Violation> {
+        let mut rt = crate::ruwel::fonts::runtime((), view, size, Env::new(false, 2.0));
+        rt.frame(0.0);
+        for _ in 0..10 {
+            rt.frame(1.0 / 60.0);
+        }
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        lint_runtime(&rt, size)
+    }
+
+    #[test]
+    fn border_overpaint_catches_flush_clipped_child_and_passes_when_inset_or_redrawn_after() {
+        fn flush_scroll(_: &(), _: &mut Cx<()>) -> El {
+            let mut rows = col().w_full();
+            for i in 0..6 {
+                rows = rows.child(row().w_full().h(20.0).fill(c("#3574F0")).child(text(format!("Item {i}")).color(Color::WHITE)));
+            }
+            col().fill(Color::WHITE).padding(16.0).child(
+                col().key("popup").w(160.0).h(64.0)
+                    .fill(Color::WHITE)
+                    .border(1.0, c("#C9CCD6"))
+                    .clip_rounded(6.0)
+                    .child(col().w_full().h_full().scroll(ScrollSpec { stick_bottom: false }).child(rows)),
+            )
+        }
+        fn nested_layer_flush(_: &(), _: &mut Cx<()>) -> El {
+            col().fill(Color::WHITE).padding(16.0).child(
+                col().key("outer").w(160.0).h(48.0)
+                    .fill(Color::WHITE)
+                    .border(1.0, c("#C9CCD6"))
+                    .clip_rounded(8.0)
+                    .child(
+                        col().w_full().h_full().clip_rounded(4.0)
+                            .child(el().w_full().h(20.0).fill(c("#3574F0"))),
+                    ),
+            )
+        }
+        fn inset_and_redrawn_clean(_: &(), _: &mut Cx<()>) -> El {
+            let mut rows = col().w_full();
+            for i in 0..6 {
+                rows = rows.child(row().w_full().h(20.0).fill(c("#3574F0")).child(text(format!("Item {i}")).color(Color::WHITE)));
+            }
+            col().fill(Color::WHITE).padding(16.0).gap(8.0)
+                .child(
+                    col().key("inset_popup").w(160.0).h(64.0)
+                        .fill(Color::WHITE)
+                        .border(1.0, c("#C9CCD6"))
+                        .clip_rounded(6.0)
+                        .padding(1.0)
+                        .child(col().w_full().h_full().clip_rounded(5.0).scroll(ScrollSpec { stick_bottom: false }).child(rows)),
+                )
+                .child(
+                    el().key("redrawn").w(160.0).h(36.0)
+                        .fill(Color::WHITE)
+                        .border(1.0, c("#C9CCD6"))
+                        .clip_rounded(6.0)
+                        .child(el().w_full().h(16.0).fill(c("#3574F0")))
+                        .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(6.0).border(1.0, c("#C9CCD6"))),
+                )
+        }
+
+        let vs = run_runtime(flush_scroll, VIEW);
+        let hit = vs.iter().find(|v| v.rule == "border-overpaint" && v.element_key.as_deref() == Some("popup"))
+            .unwrap_or_else(|| panic!("expected border-overpaint on flush scroll popup, got {vs:?}"));
+        assert!((hit.overflow_pt - 1.0).abs() <= 0.1, "expected 1pt border overpaint, got {hit:?}");
+
+        let vs_layer = run_runtime(nested_layer_flush, VIEW);
+        assert!(
+            vs_layer.iter().any(|v| v.rule == "border-overpaint" && v.element_key.as_deref() == Some("outer")),
+            "expected border-overpaint across isolated KIND_LAYER scope, got {vs_layer:?}"
+        );
+
+        assert_eq!(run_runtime(inset_and_redrawn_clean, VIEW), Vec::new(), "1pt inset scroll clip and redrawn overlay border must pass");
+    }
+
+    #[test]
+    fn a11y_rules_catch_unnamed_controls_single_line_multiline_inputs_and_tiny_targets() {
+        fn broken(_: &(), _: &mut Cx<()>) -> El {
+            let edit = rune::TextEdit::new("hello");
+            col().fill(Color::WHITE).padding(12.0).gap(6.0)
+                .child(el().key("unnamed_btn").role("button").w(28.0).h(28.0).fill(c("#DFE1E5")).on_press(|_: &mut ()| {}))
+                .child(el().key("tiny_btn").role("button").label("Close").w(8.0).h(8.0).fill(c("#DFE1E5")).on_press(|_: &mut ()| {}))
+                .child(rune::text_input(&edit, rune::TextStyle::new(13.0, 400.0)).key("short_multi").w(160.0).h(24.0).color(Color::BLACK))
+        }
+        fn clean(_: &(), _: &mut Cx<()>) -> El {
+            let single = rune::TextEdit::new("hello");
+            let area = rune::TextEdit::new("line 1\nline 2");
+            col().w_full().h_full().fill(Color::WHITE).role("none").on_press(|_: &mut ()| {}).padding(12.0).gap(6.0)
+                .child(el().key("named_btn").role("button").label("Save").w(64.0).h(28.0).fill(c("#DFE1E5")).on_press(|_: &mut ()| {}))
+                .child(el().key("disabled_unnamed").role("button").disabled(true).w(6.0).h(6.0).fill(c("#DFE1E5")))
+                .child(rune::text_input(&single, rune::TextStyle::new(13.0, 400.0)).single_line().key("single_ok").w(160.0).h(24.0).color(Color::BLACK))
+                .child(rune::text_input(&area, rune::TextStyle::new(13.0, 400.0)).key("area_ok").w(160.0).h(64.0).color(Color::BLACK))
+        }
+
+        let vs = run_runtime(broken, VIEW);
+        assert!(
+            vs.iter().any(|v| v.rule == "a11y-unnamed-control" && v.element_key.as_deref() == Some("unnamed_btn") && v.overflow_pt == 0.0),
+            "expected a11y-unnamed-control on unnamed_btn, got {vs:?}"
+        );
+        assert!(
+            vs.iter().any(|v| v.rule == "tiny-hit-target" && v.element_key.as_deref() == Some("tiny_btn") && (v.overflow_pt - 4.0).abs() <= 0.2),
+            "expected tiny-hit-target (~4pt short) on 8x8 tiny_btn, got {vs:?}"
+        );
+        assert!(
+            vs.iter().any(|v| v.rule == "a11y-input-role" && v.element_key.as_deref() == Some("short_multi") && v.overflow_pt == 0.0),
+            "expected a11y-input-role on 24pt non-single-line text_input, got {vs:?}"
+        );
+
+        assert_eq!(run_runtime(clean, VIEW), Vec::new(), "named controls, disabled controls, single_line inputs, and >=64pt text areas must pass");
+    }
+
+    #[test]
+    fn icon_rules_catch_upscaled_bitmaps_and_fractional_pixel_origins_while_passing_crisp_2x_assets() {
+        fn broken(_: &(), _: &mut Cx<()>) -> El {
+            static LOW_RES: std::sync::OnceLock<rune::Pixels> = std::sync::OnceLock::new();
+            static CRISP: std::sync::OnceLock<rune::Pixels> = std::sync::OnceLock::new();
+            let low_res = LOW_RES.get_or_init(|| test_pixels(16, 16));
+            let crisp = CRISP.get_or_init(|| test_pixels(32, 32));
+            el().w_full().h_full().fill(Color::WHITE)
+                .child(el().key("upscaled").role("icon").w(16.0).h(16.0).pixels(low_res).absolute(8.0, 8.0))
+                .child(el().key("half_px").role("icon").w(16.0).h(16.0).pixel_snap(false).pixels(crisp).absolute(32.25, 8.0))
+        }
+        fn clean(_: &(), _: &mut Cx<()>) -> El {
+            static CRISP: std::sync::OnceLock<rune::Pixels> = std::sync::OnceLock::new();
+            let crisp = CRISP.get_or_init(|| test_pixels(32, 32));
+            el().w_full().h_full().fill(Color::WHITE)
+                .child(el().key("aligned").role("icon").w(16.0).h(16.0).pixels(crisp).absolute(8.0, 8.0))
+        }
+
+        let vs = run_runtime(broken, VIEW);
+        let stretch = vs.iter().find(|v| v.rule == "icon-raster-mismatch" && v.element_key.as_deref() == Some("upscaled"))
+            .unwrap_or_else(|| panic!("expected icon-raster-mismatch on 16px bitmap drawn at 32px, got {vs:?}"));
+        assert!((stretch.overflow_pt - 8.0).abs() <= 0.1, "expected 8pt mismatch at 2x, got {stretch:?}");
+
+        let grid = vs.iter().find(|v| v.rule == "icon-pixel-grid" && v.element_key.as_deref() == Some("half_px"))
+            .unwrap_or_else(|| panic!("expected icon-pixel-grid on x=32.25pt (64.5px at 2x), got {vs:?}"));
+        assert!((grid.overflow_pt - 0.25).abs() <= 0.05, "expected 0.25pt (0.5px) grid offset, got {grid:?}");
+
+        assert_eq!(run_runtime(clean, VIEW), Vec::new(), "32x32 bitmap at whole-pixel 2x origin must pass");
+    }
+
+    #[test]
+    fn invisible_text_contrast_catches_dark_on_dark_and_light_on_light_in_linear_and_srgb_modes() {
+        fn broken(_: &(), _: &mut Cx<()>) -> El {
+            col().w_full().h_full().fill(Color::WHITE).padding(12.0).gap(8.0)
+                .child(row().w(160.0).h(28.0).px(8.0).center_y().fill(c("#2B2D30")).child(text("Dark on dark").key("dod").color(c("#222428"))))
+                .child(row().w(160.0).h(28.0).px(8.0).center_y().fill(Color::WHITE).child(text("Light on light").key("lol").color(c("#F2F3F5"))))
+        }
+        fn clean(_: &(), _: &mut Cx<()>) -> El {
+            let dark = crate::ruwel::Theme::dark();
+            col().w_full().h_full().fill(dark.global_colors.panel_background).padding(12.0).gap(8.0)
+                .child(text("Secondary info token").key("info").font(dark.body()).color(dark.global_colors.text.info))
+                .child(
+                    row().key("dis_btn").role("button").label("Disabled").disabled(true).w(120.0).h(28.0).px(8.0).center_y()
+                        .fill(c("#2B2D30"))
+                        .child(text("Disabled").color(c("#35373B"))),
+                )
+                .child(
+                    row().w(140.0).h(28.0).px(8.0).center_y().fill(Color::WHITE)
+                        .child(text("Readable").key("pill").color(Color::BLACK)),
+                )
+        }
+
+        for srgb in [false, true] {
+            let mut rt_bad = crate::ruwel::fonts::runtime((), broken, VIEW, Env::new(false, 2.0));
+            rt_bad.set_srgb_blend(srgb);
+            rt_bad.frame(0.0);
+            let vs = lint_runtime(&rt_bad, VIEW);
+            for key in ["dod", "lol"] {
+                assert!(
+                    vs.iter().any(|v| v.rule == "invisible-text-contrast" && v.element_key.as_deref() == Some(key) && v.overflow_pt == 0.0),
+                    "srgb={srgb}: expected invisible-text-contrast on {key}, got {vs:?}"
+                );
+            }
+
+            let mut rt_ok = crate::ruwel::fonts::runtime((), clean, VIEW, Env::new(true, 2.0));
+            rt_ok.set_srgb_blend(srgb);
+            rt_ok.frame(0.0);
+            assert_eq!(lint_runtime(&rt_ok, VIEW), Vec::new(), "srgb={srgb}: Int UI info token and disabled controls must pass");
+        }
+    }
 }
-
-

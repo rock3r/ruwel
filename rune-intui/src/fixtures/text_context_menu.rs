@@ -38,7 +38,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let other = button(s, &t, "tcm_other", "Other", ButtonKind::Outlined, true, |_: &mut State| {});
     // As in the other menu fixtures: a press on empty space keeps the focus, as in Compose.
     let root = col().w_full().h_full().fill(t.global_colors.panel_background).padding(16.0).gap(12.0).items_start()
-        .on_press(|_: &mut State| {}).preserve_focus_on_press(true);
+        .role("none").on_press(|_: &mut State| {}).preserve_focus_on_press(true);
     let mut root = track_window_activation::<State>(root).child(field).child(other);
     if let Some(menu) = text_context_menu(cx, s, &t, &s.icons) { root = root.child(menu) }
     root

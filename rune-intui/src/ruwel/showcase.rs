@@ -1662,7 +1662,7 @@ mod tests {
     /// with a reason and an open owner issue (#278).
     #[test]
     fn every_showcase_page_passes_layout_lint() {
-        use crate::ruwel::layout_lint::{LintLedger, Scope, lint, load_allowances};
+        use crate::ruwel::layout_lint::{LintLedger, Scope, lint_runtime, load_allowances};
         let allowed_path = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../parity/allowed_lint.json"));
         let entries = load_allowances(allowed_path).unwrap();
         let mut ledger = LintLedger::new(&entries, Scope::Showcase);
@@ -1686,7 +1686,7 @@ mod tests {
             }
             rt.settle_all();
             rt.frame(1.0 / 60.0);
-            for v in lint(&rt.elements(), size) {
+            for v in lint_runtime(&rt, size) {
                 if !ledger.judge(None, scene_id, &v).ok {
                     failures.push(format!(
                         "{scene_id} [{}] key={:?} display={} path={} ({:.1}pt): {}",

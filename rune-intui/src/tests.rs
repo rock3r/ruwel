@@ -341,15 +341,15 @@ pub fn play<S: Spec>(sc: &Value) -> (Vec<Value>, Runtime<S>) {
     })
 }
 
-/// Lints `S`'s settled `normal` scene and every scenario step that marks a `snap` (#278).
+/// Lints `S`'s settled `normal` scene and every scenario step that marks a `snap` (#278, #314).
 pub fn lint_fixture<S: Spec>(scenarios: &[Value]) -> Vec<(String, Vec<ruwel::layout_lint::Violation>)> {
     let mut rt = runtime::<S>();
     if crate::fixtures::paused_clock::<S>() { rt.frame(0.0); } else { settle(&mut rt); }
-    let mut frames = vec![("normal".to_owned(), ruwel::layout_lint::lint(&rt.elements(), S::SIZE))];
+    let mut frames = vec![("normal".to_owned(), ruwel::layout_lint::lint_runtime(&rt, S::SIZE))];
     for sc in scenarios {
         play_with::<S>(sc, |step, _, rt| {
             if let Some(snap) = step["snap"].as_str() {
-                frames.push((snap.to_owned(), ruwel::layout_lint::lint(&rt.elements(), S::SIZE)));
+                frames.push((snap.to_owned(), ruwel::layout_lint::lint_runtime(rt, S::SIZE)));
             }
         });
     }

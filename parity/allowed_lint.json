@@ -31,6 +31,47 @@
       },
       "reason": "Jewel's RowIconLayerRenderer steps its cursor at the row's own scaling instead of the accumulated scaling, placing the second 8 pt child at x = 16 outside the 16x8 icon clip.",
       "owner": "#309"
+    },
+    {
+      "id": "checkboxes-bare-unnamed",
+      "scope": "fixture",
+      "rule": "a11y-unnamed-control",
+      "target": {
+        "fixture": "checkboxes",
+        "scene": "*",
+        "key": "*cb_bare*"
+      },
+      "allow": {},
+      "reason": "Jewel's bare Checkbox and TriStateCheckbox take no contentDescription, so the checkboxes fixture passes an empty label to match CheckboxesFixture.kt.",
+      "owner": "#323"
+    },
+    {
+      "id": "showcase-icons-1x-bitmap-demo",
+      "scope": "showcase",
+      "rule": "icon-raster-mismatch",
+      "target": {
+        "scene": "*",
+        "key": "icons_bitmap_1x"
+      },
+      "allow": {
+        "max_overflow_pt": 8.0
+      },
+      "reason": "The Icons page intentionally requests resumeScaled.png at scale 1.0 beside the @2x bitmap to contrast 1x fallback upscaling with HiDPI resolution.",
+      "owner": "#259"
+    },
+    {
+      "id": "showcase-icons-ppm-custom-loader",
+      "scope": "showcase",
+      "rule": "icon-raster-mismatch",
+      "target": {
+        "scene": "*",
+        "key": "icons_ppm_1x"
+      },
+      "allow": {
+        "max_overflow_pt": 8.0
+      },
+      "reason": "The Icon keys page demonstrates a custom IconLoader with a single-resolution 16x16 PPM asset that has no @2x variant.",
+      "owner": "#259"
     }
   ]
 }

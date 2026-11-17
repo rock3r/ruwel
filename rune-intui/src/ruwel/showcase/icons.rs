@@ -5,17 +5,18 @@ use super::super::icons::{AllIconsKeys, AnimationFrame, CustomLayer, DeferredIco
 use super::super::{BlendMode, Horizontal, IconAlign, IconHints, IconLayer, IconLayout, IconScale, IconShape, IconUnit, Icons, SvgPatcher, Theme, Tint, Vertical};
 use rune::{El, col, el, row, text};
 
-struct Ask<'a> { label: &'a str, path: &'a str, size: f32, scale: f32, sized: bool }
+struct Ask<'a> { label: &'a str, path: &'a str, size: f32, scale: f32, sized: bool, key: Option<&'static str> }
 
 fn cell(icons: Option<&Icons>, t: &Theme, w: f32, a: Ask) -> El {
     let dark = t.is_dark;
-    let (image, file) = match icons {
+    let (mut image, file) = match icons {
         Some(i) => (
             if a.sized { i.icon_sized(a.path, dark, a.size, a.scale) } else { i.icon(a.path, dark, a.size, a.scale) },
             i.resolve(a.path, dark, a.size, a.scale, a.sized).map_or_else(|| "missing".to_string(), |r| short(&r.path)),
         ),
         None => (el().size(a.size, a.size), String::new()),
     };
+    if let Some(k) = a.key { image = image.key(k); }
     col().w(w).gap(2.0)
         .child(row().h(24.0).center_y().child(image))
         .child(text(a.label.to_string()).font(t.body()).rounded_lines().color(t.global_colors.text.normal))
@@ -30,7 +31,7 @@ fn heading(t: &Theme, s: &str) -> El {
 }
 
 fn sizes(icons: Option<&Icons>, t: &Theme, path: &str, scale: f32) -> El {
-    let ask = |label, size, sized| Ask { label, path, size, scale, sized };
+    let ask = |label, size, sized| Ask { label, path, size, scale, sized, key: None };
     row().gap(8.0)
         .child(cell(icons, t, 148.0, ask("16 pt", 16.0, false)))
         .child(cell(icons, t, 148.0, ask("20 pt, scaled", 20.0, false)))
@@ -45,8 +46,8 @@ pub fn page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
         .child(sizes(icons, t, "expui/general/add.svg", scale))
         .child(heading(t, "Bitmaps: HiDPI displays use the @2x file"))
         .child(row().gap(8.0)
-            .child(cell(icons, t, 200.0, Ask { label: "At this display's scale", path: bitmap, size: 16.0, scale, sized: false }))
-            .child(cell(icons, t, 200.0, Ask { label: "At 1x", path: bitmap, size: 16.0, scale: 1.0, sized: false })))
+            .child(cell(icons, t, 200.0, Ask { label: "At this display's scale", path: bitmap, size: 16.0, scale, sized: false, key: None }))
+            .child(cell(icons, t, 200.0, Ask { label: "At 1x", path: bitmap, size: 16.0, scale: 1.0, sized: false, key: Some("icons_bitmap_1x") })))
 }
 
 /// One patched icon: the icon, the operation in words, and the code that builds it.
@@ -309,8 +310,9 @@ pub fn keys_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
             .child(label(name.replace('.', "::"), false))
             .child(label(short(key.new_ui_path()), true))
     };
-    let shown = |path: &str, dark: bool, what: &str| {
-        let image = match icons { Some(i) => i.icon(path, dark, 16.0, scale), None => el().size(16.0, 16.0) };
+    let shown = |path: &str, dark: bool, what: &str, key: Option<&'static str>| {
+        let mut image = match icons { Some(i) => i.icon(path, dark, 16.0, scale), None => el().size(16.0, 16.0) };
+        if let Some(k) = key { image = image.key(k); }
         let file = icons.and_then(|i| i.resolve(path, dark, 16.0, scale, false)).map_or_else(|| "missing".to_string(), |r| short(&r.path));
         col().w(158.0).gap(2.0).child(row().h(24.0).center_y().child(image)).child(label(what.to_string(), false)).child(label(file, true))
     };
@@ -333,9 +335,9 @@ pub fn keys_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
             .child(key_cell("Debugger.RestoreLayout", AllIconsKeys::Debugger::RestoreLayout)))
         .child(heading(t, "A bundle of app icons with their own dark file, and a PPM a custom loader reads."))
         .child(row().gap(8.0)
-            .child(shown("app/ruwel.svg", false, "App icon, light"))
-            .child(shown("app/ruwel.svg", true, "App icon, dark"))
-            .child(shown("app/ruwel.ppm", t.is_dark, "PPM, by the Ppm loader")))
+            .child(shown("app/ruwel.svg", false, "App icon, light", None))
+            .child(shown("app/ruwel.svg", true, "App icon, dark", None))
+            .child(shown("app/ruwel.ppm", t.is_dark, "PPM, by the Ppm loader", Some("icons_ppm_1x"))))
         .child(heading(t, "A custom layer: a progress bar the app paints, under the icon in a column, at 1.5x."))
         .child(row().gap(8.0).child(progress(0.25)).child(progress(0.6)).child(progress(1.0)))
 }
