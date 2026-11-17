@@ -341,11 +341,38 @@ pub fn play<S: Spec>(sc: &Value) -> (Vec<Value>, Runtime<S>) {
     })
 }
 
-/// Lints `S`'s settled `normal` scene and every scenario step that marks a `snap` (#278, #314).
-pub fn lint_fixture<S: Spec>(scenarios: &[Value]) -> Vec<(String, Vec<ruwel::layout_lint::Violation>)> {
-    let mut rt = runtime::<S>();
+fn settled_scene_runtime<S: Spec>(scale: f32, setup: fn(&mut S)) -> Runtime<S> {
+    ruwel::caret::set_blink(false);
+    let mut state = S::default();
+    setup(&mut state);
+    let mut rt = ruwel::fonts::runtime(state, S::view, S::SIZE, Env::new(false, scale));
+    if crate::fixtures::paused_clock::<S>() { rt.poll = crate::fixtures::spec::<S>().poll; }
+    rt.frame(0.0);
     if crate::fixtures::paused_clock::<S>() { rt.frame(0.0); } else { settle(&mut rt); }
-    let mut frames = vec![("normal".to_owned(), ruwel::layout_lint::lint_runtime(&rt, S::SIZE))];
+    rt
+}
+
+/// Lints `S`'s settled `normal` scene, every forced scene in `S::SCENES`, `normal@1x` at `1.0x`
+/// display scale, and every scenario step that marks a `snap` (#278, #314, #315).
+pub fn lint_fixture<S: Spec>(scenarios: &[Value]) -> Vec<(String, Vec<ruwel::layout_lint::Violation>)> {
+    let mut frames = Vec::new();
+    let mut saw_normal = false;
+    for &(name, setup) in S::SCENES {
+        let rt = settled_scene_runtime::<S>(2.0, setup);
+        let key = if name == "normal" {
+            saw_normal = true;
+            "normal".to_owned()
+        } else {
+            format!("scene:{name}")
+        };
+        frames.push((key, ruwel::layout_lint::lint_runtime(&rt, S::SIZE)));
+    }
+    if !saw_normal {
+        let rt = settled_scene_runtime::<S>(2.0, |_| {});
+        frames.insert(0, ("normal".to_owned(), ruwel::layout_lint::lint_runtime(&rt, S::SIZE)));
+    }
+    let rt_1x = settled_scene_runtime::<S>(1.0, |_| {});
+    frames.push(("normal@1x".to_owned(), ruwel::layout_lint::lint_runtime(&rt_1x, S::SIZE)));
     for sc in scenarios {
         play_with::<S>(sc, |step, _, rt| {
             if let Some(snap) = step["snap"].as_str() {
@@ -810,4 +837,36 @@ fn a_clock_step_moves_the_indeterminate_bars() {
     assert_eq!(start.state.clock_ms, 0.0);
     assert!((moved.state.clock_ms - 208.0).abs() < 1e-6, "the clock steps reach Spec::tick: {}", moved.state.clock_ms);
     assert_ne!(format!("{:?}", moved.instances), format!("{:?}", start.instances), "the bars moved with the clock");
+}
+
+#[derive(Default)]
+struct LintCoverageProbe { ix: ruwel::Ix, forced_hover: bool }
+impl ruwel::HasIx for LintCoverageProbe {
+    fn ix(&self) -> &ruwel::Ix { &self.ix }
+    fn ix_mut(&mut self) -> &mut ruwel::Ix { &mut self.ix }
+}
+impl Spec for LintCoverageProbe {
+    const NAME: &'static str = "lint_coverage_probe";
+    const SIZE: (f32, f32) = (160.0, 80.0);
+    const SCENES: &'static [fixtures::Scene<Self>] = &[("normal", |_| {}), ("hovered", |s| s.forced_hover = true)];
+    fn view(s: &Self, cx: &mut rune::Cx<Self>) -> rune::El {
+        let w = if s.forced_hover || cx.env().scale < 1.5 { 220.0 } else { 120.0 };
+        rune::col().w_full().h_full().fill(rune::Color::WHITE).padding(8.0)
+            .child(rune::row().key("probe_btn").role("button").label("Action").w(w).h(28.0).child(rune::text("Action").color(rune::Color::BLACK)))
+    }
+    fn observe(&self, _: &mut Map<String, Value>) {}
+}
+
+#[test]
+fn lint_fixture_checks_forced_scenes_and_1x_scale() {
+    let frames: std::collections::HashMap<_, _> = lint_fixture::<LintCoverageProbe>(&[]).into_iter().collect();
+    assert_eq!(frames.get("normal").map(Vec::len), Some(0), "normal at 2x must be clean: {frames:?}");
+    assert!(
+        frames.get("scene:hovered").is_some_and(|vs| vs.iter().any(|v| v.rule == "offscreen" && v.element_key.as_deref() == Some("probe_btn"))),
+        "forced hovered scene must catch offscreen button: {frames:?}"
+    );
+    assert!(
+        frames.get("normal@1x").is_some_and(|vs| vs.iter().any(|v| v.rule == "offscreen" && v.element_key.as_deref() == Some("probe_btn"))),
+        "1x scale frame must catch 1x-only offscreen button: {frames:?}"
+    );
 }

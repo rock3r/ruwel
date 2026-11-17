@@ -1140,17 +1140,21 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
 /// The Layout page's section.
 const LAYOUT: usize = 16;
 
-pub fn run() {
-    let spec = AppSpec::<App> {
+fn showcase_spec() -> AppSpec<App> {
+    AppSpec::<App> {
+        min_size: Some((720.0, 420.0)),
         scenes: SCENES,
         setup: Some(|s, waker| s.icons = Some(app_icons(waker))),
         poll: Some(poll),
         fonts: super::fonts::JEWEL_INTER,
         ..AppSpec::new("Ruwel showcase", (720.0, 420.0), App::default, view)
-    };
+    }
+}
+
+pub fn run() {
     // macOS: Jewel's DecoratedWindow look. A transparent title bar with the content under it, the
     // traffic lights inside our 40 dp bar, and only `.window_drag()` regions moving the window.
-    RuneApp::new(spec)
+    RuneApp::new(showcase_spec())
         .chrome(Chrome { full_size_content: true, traffic_lights: Some((14.0, 13.0)), drag_regions: true })
         .run();
 }
@@ -1657,9 +1661,9 @@ mod tests {
         }
     }
 
-    /// Every showcase section (light, light-header and dark) and every named showcase scene passes
-    /// `layout_lint` across multiple window sizes, or is recorded in `parity/allowed_lint.json`
-    /// with a reason and an open owner issue (#278).
+    /// Every showcase section (light, light-header and dark), every named showcase scene, and open
+    /// showcase submenus, edge context menus, and tooltips pass `layout_lint` across window sizes
+    /// and `1.0x`/`2.0x` display scales, or are recorded in `parity/allowed_lint.json` (#278, #315).
     #[test]
     fn every_showcase_page_passes_layout_lint() {
         use crate::ruwel::layout_lint::{LintLedger, Scope, lint_runtime, load_allowances};
@@ -1675,11 +1679,11 @@ mod tests {
             .with_loader(icons::Ppm)
             .blocking()
         };
-        let mut check_case = |scene_id: &str, size: (f32, f32), setup: &dyn Fn(&mut App)| {
+        let mut check_case = |scene_id: &str, size: (f32, f32), scale: f32, setup: &dyn Fn(&mut App)| {
             let mut app = App::default();
             setup(&mut app);
             app.icons = Some(make_icons());
-            let mut rt = crate::ruwel::fonts::runtime(app, view, size, Env::new(false, 2.0));
+            let mut rt = crate::ruwel::fonts::runtime(app, view, size, Env::new(false, scale));
             rt.frame(0.0);
             for _ in 0..15 {
                 rt.frame(1.0 / 60.0);
@@ -1699,7 +1703,7 @@ mod tests {
             for (section, &section_name) in SECTIONS.iter().enumerate() {
                 for mode in [Mode::Light, Mode::LightHeader, Mode::Dark] {
                     let id = format!("section:{section_name}/{mode:?}/{}x{}", size.0 as u32, size.1 as u32);
-                    check_case(&id, size, &|s| {
+                    check_case(&id, size, 2.0, &|s| {
                         s.section = section;
                         s.mode = mode;
                     });
@@ -1709,7 +1713,48 @@ mod tests {
         for size in [(720.0, 420.0), (960.0, 640.0)] {
             for &(name, set) in SCENES {
                 let id = format!("scene:{name}/{}x{}", size.0 as u32, size.1 as u32);
-                check_case(&id, size, &set);
+                check_case(&id, size, 2.0, &set);
+            }
+        }
+        // Check 1.0x display scale across every section/theme and every named scene at 720x420.
+        for (section, &section_name) in SECTIONS.iter().enumerate() {
+            for mode in [Mode::Light, Mode::LightHeader, Mode::Dark] {
+                let id = format!("section:{section_name}/{mode:?}/720x420@1x");
+                check_case(&id, (720.0, 420.0), 1.0, &|s| {
+                    s.section = section;
+                    s.mode = mode;
+                });
+            }
+        }
+        for &(name, set) in SCENES {
+            let id = format!("scene:{name}/720x420@1x");
+            check_case(&id, (720.0, 420.0), 1.0, &set);
+        }
+        // Check open showcase submenus, edge-flipped context menus, and all six tooltips in Light
+        // and Dark at both 2.0x and 1.0x.
+        for (scale, suffix) in [(2.0, ""), (1.0, "@1x")] {
+            for mode in [Mode::Light, Mode::Dark] {
+                check_case(&format!("popup:menus-find-in/{mode:?}/720x420{suffix}"), (720.0, 420.0), scale, &|s| {
+                    s.section = MENUS;
+                    s.mode = mode;
+                    s.edit_open = true;
+                    s.edit_menu.path = vec!["sc_edit_find", "sc_edit_find_in"];
+                    popup::opened(s, "sc_edit_menu");
+                });
+                check_case(&format!("popup:context-menus-edge/{mode:?}/720x420{suffix}"), (720.0, 420.0), scale, &|s| {
+                    s.section = CONTEXT_MENUS;
+                    s.mode = mode;
+                    s.ctx_at = Some((500.0, 270.0));
+                    s.ctx_menu.path = vec!["sc_ctx_share"];
+                    popup::opened(s, "sc_ctx_menu");
+                });
+                for (i, tip) in TIPS.iter().enumerate() {
+                    check_case(&format!("popup:{}/{mode:?}/720x420{suffix}", tip.popup), (720.0, 420.0), scale, &|s| {
+                        s.section = TOOLTIPS;
+                        s.mode = mode;
+                        s.tips[i] = TooltipState::showing((12.0, 12.0));
+                    });
+                }
             }
         }
         let bad_entries: Vec<String> = ledger
@@ -1726,6 +1771,87 @@ mod tests {
             bad_entries.len(),
             bad_entries.join("\n  ")
         );
+    }
+
+    #[test]
+    fn showcase_spec_enforces_linted_minimum_window_size() {
+        let spec = showcase_spec();
+        assert_eq!(spec.size, (720.0, 420.0));
+        assert_eq!(spec.min_size, Some((720.0, 420.0)));
+    }
+
+    #[test]
+    fn hovering_showcase_controls_keeps_layout_stable() {
+        use crate::ruwel::layout_lint::lint_hover_stability;
+        let make_icons = || {
+            Icons::with_sources(
+                std::sync::Arc::new(|| {}),
+                vec![Box::new(crate::ruwel::icons::Bundle::new(icons::APP_ICONS)), Box::new(crate::ruwel::icons::Embedded)],
+            )
+            .with_loader(icons::Ppm)
+            .blocking()
+        };
+        let mut failures = Vec::new();
+        for (section, &section_name) in SECTIONS.iter().enumerate() {
+            let app = App { section, icons: Some(make_icons()), ..App::default() };
+            let mut rt = crate::ruwel::fonts::runtime(app, view, (960.0, 640.0), Env::new(false, 2.0));
+            let settle = |rt: &mut Runtime<App>| {
+                rt.frame(0.0);
+                for _ in 0..4 {
+                    rt.frame(1.0 / 60.0);
+                }
+                rt.settle_all();
+                rt.frame(1.0 / 60.0);
+            };
+            rt.pointer_move(-100.0, -100.0);
+            settle(&mut rt);
+            let rest = rt.elements();
+            // Skip sidebar navigation buttons after checking them on section 0 so we don't re-hover
+            // the same 26 nav items on every section.
+            let targets: Vec<(String, f32, f32)> = rest
+                .iter()
+                .filter(|e| {
+                    !e.exiting
+                        && !e.inert
+                        && e.visible[2] > 2.0
+                        && e.visible[3] > 2.0
+                        && (section == 0 || !e.key.as_deref().is_some_and(|k| k.starts_with("nav_")))
+                        && (matches!(
+                            e.role,
+                            "button"
+                                | "toggle"
+                                | "swatch"
+                                | "sidebar-toggle"
+                                | "checkbox"
+                                | "switch"
+                                | "radio"
+                                | "segment"
+                                | "combobox"
+                                | "textbox"
+                                | "searchbox"
+                                | "slider"
+                                | "spinbutton"
+                                | "tab"
+                                | "link"
+                                | "menuitem"
+                                | "option"
+                                | "treeitem"
+                        ) || (e.focusable && !e.scroll_axes[0] && !e.scroll_axes[1]))
+                })
+                .map(|e| {
+                    let label = e.key.clone().unwrap_or_else(|| e.path.clone());
+                    (label, e.visible[0] + e.visible[2] * 0.5, e.visible[1] + e.visible[3] * 0.5)
+                })
+                .collect();
+            for (target, x, y) in targets {
+                rt.pointer_move(x, y);
+                settle(&mut rt);
+                for v in lint_hover_stability(&rest, &rt.elements()) {
+                    failures.push(format!("{section_name} hover {target} ({x:.1},{y:.1}): {} ({:.2}pt) {}", v.key, v.overflow_pt, v.detail));
+                }
+            }
+        }
+        assert!(failures.is_empty(), "hover layout shifts:\n  {}", failures.join("\n  "));
     }
 
     #[test]

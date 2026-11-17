@@ -7,14 +7,18 @@ needs a direct check.
 
 `lint(&[ElementInfo], viewport)` checks eleven geometric and structural tree rules on synthetic or
 recorded `ElementInfo` slices. `lint_runtime(&Runtime<S>, viewport)` runs those eleven rules plus
-seven checks over `Runtime::instances` and `Runtime::accessibility_json()`. Neither entry point
-needs a GPU, window, or screenshot, so `cargo test` runs every check headlessly on any OS.
+seven checks over `Runtime::instances` and `Runtime::accessibility_json()`.
+`lint_hover_stability(rest, hovered)` compares non-popup element boxes across two settled frames so
+hover states cannot shift layout. None of these entry points needs a GPU, window, or screenshot, so
+`cargo test` runs every check headlessly on any OS.
 
 ```mermaid
 flowchart LR
-    fx["Fixtures<br/>normal + scenario snaps"] --> lr["layout_lint::lint_runtime<br/>11 tree + 7 paint/a11y rules"]
-    sc["Showcase<br/>26 pages x 3 themes x 3 sizes<br/>+ 51 scenes x 2 sizes"] --> lr
+    fx["Fixtures<br/>normal + S::SCENES + normal@1x + snaps"] --> lr["layout_lint::lint_runtime<br/>11 tree + 7 paint/a11y rules"]
+    sc["Showcase<br/>26 pages + 51 scenes + popups<br/>at 1x and 2x"] --> lr
+    sc --> hs["layout_lint::lint_hover_stability<br/>hover-shift <= 0.5 pt"]
     els["Runtime::elements()"] --> lr
+    els --> hs
     inst["Runtime::instances"] --> lr
     a11y["Runtime::accessibility_json()"] --> lr
     lr --> json["out/rune/&lt;fixture&gt;/lint.json"]
@@ -51,6 +55,7 @@ clean frames and frames built to break it.
 | `icon-raster-mismatch` | Visible `KIND_IMAGE` instance whose drawn pixel size (`rect[2..4]`) stretches its source atlas texels (`uv[2..4]`) by more than `1.25x` on either axis (such as a `1x` bitmap drawn on a `2x` display). | `rt.instances` (`KIND_IMAGE`, `rect`, `uv`, `clip`), `rt.env.scale`, `elements()` |
 | `icon-pixel-grid` | Visible `1:1` icon (`KIND_IMAGE` with matching texel size, or unrotated `1:1` `KIND_GLYPH` icon) whose device-pixel origin sits more than `0.2 px` away from an integer pixel coordinate. | `rt.instances` (`KIND_IMAGE`, `KIND_GLYPH`, `rect`, `uv`, `params`), `rt.env.scale`, `elements()` |
 | `invisible-text-contrast` | Enabled, non-placeholder text whose WCAG relative-luminance contrast against the composited background at its glyph midpoint is below `1.9:1` (calibrated below Int UI's `2.09:1` dark dimmed-text token). | `rt.instances`, `rt.clear_color()`, `rt.srgb_blend()`, `rt.accessibility_json()`, `text_color`, `visible` |
+| `hover-shift` | Non-popup element whose settled `rect` shifts by more than `0.5 pt` on any `[x, y, w, h]` component between `rest` and `hovered` in `lint_hover_stability`. | `rect`, `key`, `path`, `role`, `text`, `raised`, `exiting`, `virtual_extent` |
 
 ## Filtering normal UI patterns
 
@@ -69,6 +74,7 @@ compositor layers, and popups. Each rule filters those patterns out before repor
 | Editable fields and code samples | `text-hygiene` skips `textbox`, `searchbox`, `caret`-bearing inputs, and `SpeedSearchArea.Input` queries so user-typed trailing spaces do not fail, and skips `{}` / trailing-whitespace checks on `code` nodes while still rejecting `U+FFFD` and control characters everywhere. |
 | Isolated `KIND_LAYER` scopes, banded borders, and unclipped frames | `lint_instances` maintains a stack of `(effective_clip, effective_opacity)` across `KIND_LAYER`..`KIND_LAYER_END`, ignores `bands::push_ring` shadow/border hole quads (`uv[2] < 0`), strips the 1-texel transparent atlas apron on fractional `KIND_GLYPH` icons (`uv[2] > 0`), checks `border-overpaint` only on clipped containers whose child clip forgot to inset past the border, and passes containers that redraw an overlay border after their children. |
 | Disabled controls, multi-line editors, and non-uniform backdrops | `lint_a11y` propagates `"disabled"` down the AccessKit subtree so disabled buttons, checkboxes, and their labels are skipped by `a11y-unnamed-control`, `tiny-hit-target`, and `invisible-text-contrast`. Multi-line editors taller than `32 pt` pass `a11y-input-role`. `invisible-text-contrast` decodes premultiplied fills in both linear and `srgb_blend` modes, checks rounded corner arcs, and skips text painted over images, radial gradients, backdrop blurs, or custom shader effects unless a later opaque fill covers the sample point. |
+| Hover ornaments and hover-triggered popups | `lint_hover_stability` skips `*__layer` and `El::raise` subtrees and groups unkeyed children by `(parent_path, role, text)` so a pinned hover underline (such as `link`'s) inserted before a trailing icon never mispairs the icon with the underline. |
 
 ## What `rune-element-info.patch` adds and what `lint_runtime` reads directly
 
@@ -83,18 +89,10 @@ paint-order quads and resolved AccessKit nodes directly from `Runtime` with no e
 | Layering | `ElementInfo`: `raised`, tree order, `parent`; `Runtime::instances`: `KIND_LAYER`..`KIND_LAYER_END` |
 | Semantics and paint | `ElementInfo`: `key`, `path`, `role`, `label`, `fill`, `opacity`, `focusable`, `focused`, `inert`; `Runtime::accessibility_json()`; `Runtime::instances`, `clear_color()`, `srgb_blend()` |
 
-## Remaining candidate checks
-
-Issue #315 tracks multi-frame and multi-scale checks that exercise additional scenes and scale factors:
-
-| Candidate | Status | Why |
-| --- | --- | --- |
-| Cross-scene and 1x scale coverage (#315) | Planned | Forced fixture scenes, `1.0x` scale, unvisited showcase popups, and hover layout stability run across multiple frames or scale factors. |
-
 ## Where it runs
 
-1. **Showcase (`cargo test`).** `showcase::tests::every_showcase_page_passes_layout_lint` runs `lint_runtime` across all 26 sections in all three themes at `720x420`, `720x600`, and `960x640`, plus all 51 `SCENES` at `720x420` and `960x640` (336 frames).
-2. **Fixtures (`cargo test` and `./run_parity.sh`).** `tests::fixtures_pass_layout_lint` runs `lint_runtime` on every fixture's `normal` frame and every scenario `snap`, writing `out/rune/<fixture>/lint.json`.
+1. **Showcase (`cargo test`).** `showcase::tests::every_showcase_page_passes_layout_lint` runs `lint_runtime` across all 26 sections in all three themes at `720x420`, `720x600`, and `960x640` (`2.0x`), all 51 `SCENES` at `720x420` and `960x640` (`2.0x`), all 26 sections x 3 themes and 51 `SCENES` at `720x420` (`1.0x`), and open nested submenus, edge-flipped context menus, and all six tooltips in Light and Dark at `1.0x` and `2.0x` (`497` frames). `showcase_spec()` enforces `min_size = Some((720.0, 420.0))` so live desktop windows never shrink below the minimum linted viewport, and `showcase::tests::hovering_showcase_controls_keeps_layout_stable` moves the pointer across interactive controls on all 26 pages and checks `lint_hover_stability`.
+2. **Fixtures (`cargo test` and `./run_parity.sh`).** `tests::fixtures_pass_layout_lint` runs `lint_runtime` on every fixture's `normal` frame (`2.0x`), every forced scene in `Spec::SCENES` (`2.0x`), `normal@1x` (`1.0x`), and every scenario `snap`, writing `out/rune/<fixture>/lint.json`.
 3. **Parity report (`out/report.json`).** `parity` reads `out/rune/<fixture>/lint.json`, adds a `lint` check per fixture with each problem's `element_key` and `path`, and records applied entries under `allowed_lint`.
 4. **Nightly CI and `bump_rune.py`.** `ci/nightly_summary.py` counts `lint` checks in the nightly summary, and `tools/bump_rune.py` checks `allowed_lint` status alongside `allowed_differences`.
 

@@ -78,6 +78,7 @@ pub const RULES: &[&str] = &[
     "icon-raster-mismatch",
     "icon-pixel-grid",
     "invisible-text-contrast",
+    "hover-shift",
 ];
 
 /// Categorical rules that report `overflow_pt == 0.0` and use `"allow": {}` in
@@ -728,6 +729,105 @@ pub fn lint_runtime<S: 'static>(rt: &Runtime<S>, viewport: (f32, f32)) -> Vec<Vi
         disabled_paths: &disabled_paths,
     };
     lint_instances(&ctx, &mut out);
+    out
+}
+
+/// Checks that hovering an interactive control keeps non-popup layout geometry within `0.5 pt` of
+/// `rest` (#315). Popup layers (`*__layer`), raised overlays (`El::raise`), exiting elements, and
+/// newly mounted hover ornaments (such as `link`'s pinned hover underline) are exempt.
+pub fn lint_hover_stability(rest: &[ElementInfo], hovered: &[ElementInfo]) -> Vec<Violation> {
+    const HOVER_TOL: f32 = 0.5;
+    fn index_paths(els: &[ElementInfo]) -> HashMap<&str, usize> {
+        els.iter().enumerate().map(|(i, e)| (e.path.as_str(), i)).collect()
+    }
+    fn parent_path<'a>(by_path: &HashMap<&str, usize>, e: &'a ElementInfo) -> &'a str {
+        let mut p = e.path.as_str();
+        while let Some((head, _)) = p.rsplit_once('/') {
+            if by_path.contains_key(head) {
+                return head;
+            }
+            p = head;
+        }
+        ""
+    }
+    fn in_popup(els: &[ElementInfo], by_path: &HashMap<&str, usize>, e: &ElementInfo) -> bool {
+        let mut cur = e;
+        loop {
+            if cur.raised || is_layer_root(cur) {
+                return true;
+            }
+            let mut p = cur.path.as_str();
+            let mut next = None;
+            while let Some((head, _)) = p.rsplit_once('/') {
+                if let Some(&i) = by_path.get(head) {
+                    next = Some(&els[i]);
+                    break;
+                }
+                p = head;
+            }
+            let Some(a) = next else { return false };
+            cur = a;
+        }
+    }
+    fn eligible(els: &[ElementInfo], by_path: &HashMap<&str, usize>, e: &ElementInfo) -> bool {
+        !e.exiting && !e.virtual_extent && !is_inline_span(&e.path) && !in_popup(els, by_path, e)
+    }
+
+    let by_rest = index_paths(rest);
+    let by_hov = index_paths(hovered);
+
+    let mut rest_by_key: HashMap<&str, &ElementInfo> = HashMap::new();
+    let mut rest_groups: HashMap<(&str, &str, Option<&str>), Vec<&ElementInfo>> = HashMap::new();
+    for e in rest.iter().filter(|e| eligible(rest, &by_rest, e)) {
+        if let Some(k) = e.key.as_deref() {
+            rest_by_key.entry(k).or_insert(e);
+        } else {
+            rest_groups
+                .entry((parent_path(&by_rest, e), e.role, e.text.as_deref()))
+                .or_default()
+                .push(e);
+        }
+    }
+
+    let mut hov_groups: HashMap<(&str, &str, Option<&str>), Vec<&ElementInfo>> = HashMap::new();
+    let mut out = Vec::new();
+    let mut check_pair = |r: &ElementInfo, h: &ElementInfo| {
+        let shift = (0..4).map(|i| (h.rect[i] - r.rect[i]).abs()).fold(0.0_f32, f32::max);
+        if shift > HOVER_TOL {
+            out.push(violation_for(
+                "hover-shift",
+                h,
+                shift,
+                format!("rect shifted by {shift:.2}pt on hover ({:?} -> {:?})", r.rect, h.rect),
+            ));
+        }
+    };
+
+    for h in hovered.iter().filter(|e| eligible(hovered, &by_hov, e)) {
+        if let Some(k) = h.key.as_deref() {
+            if let Some(&r) = rest_by_key.get(k) {
+                check_pair(r, h);
+            }
+        } else {
+            hov_groups
+                .entry((parent_path(&by_hov, h), h.role, h.text.as_deref()))
+                .or_default()
+                .push(h);
+        }
+    }
+
+    // Sort group keys by tree order of the first hovered element so violation output is deterministic.
+    let mut ordered_groups: Vec<_> = hov_groups.into_iter().collect();
+    ordered_groups.sort_by_key(|(_, hs)| by_hov.get(hs[0].path.as_str()).copied().unwrap_or(usize::MAX));
+    for (group_key, hs) in ordered_groups {
+        if let Some(rs) = rest_groups.get(&group_key)
+            && rs.len() == hs.len()
+        {
+            for (r, h) in rs.iter().zip(hs.iter()) {
+                check_pair(r, h);
+            }
+        }
+    }
     out
 }
 
@@ -3053,5 +3153,48 @@ mod tests {
             rt_ok.frame(0.0);
             assert_eq!(lint_runtime(&rt_ok, VIEW), Vec::new(), "srgb={srgb}: Int UI info token and disabled controls must pass");
         }
+    }
+
+    #[test]
+    fn hover_stability_catches_box_shifts_and_ignores_popups_and_hover_ornaments() {
+        fn shift_view(hovered: &bool, _: &mut Cx<bool>) -> El {
+            let pad = if *hovered { 10.0 } else { 8.0 };
+            col().w_full().h_full().padding(12.0).gap(8.0)
+                .child(row().key("btn").role("button").label("Save").px(pad).h(28.0).center_y().child(text("Save")))
+                .child(row().key("neighbor").h(24.0).child(text("Below")))
+        }
+        let mut rt_rest = crate::ruwel::fonts::runtime(false, shift_view, VIEW, Env::new(false, 2.0));
+        rt_rest.frame(0.0);
+        let mut rt_hov = crate::ruwel::fonts::runtime(true, shift_view, VIEW, Env::new(false, 2.0));
+        rt_hov.frame(0.0);
+        let vs = lint_hover_stability(&rt_rest.elements(), &rt_hov.elements());
+        assert!(
+            vs.iter().any(|v| v.rule == "hover-shift" && (v.overflow_pt - 2.0).abs() <= 0.1),
+            "2 pt hover padding change must trigger hover-shift, got {vs:?}"
+        );
+
+        fn ornament_and_popup_view(hovered: &bool, _: &mut Cx<bool>) -> El {
+            let mut link_row = row().key("ext_lnk").role("button").label("Docs").center_y().gap(4.0).child(text("Docs"));
+            if *hovered {
+                link_row = link_row.child(el().pin(Some(0.0), Some(14.0), Some(20.0), None).h(1.0).fill(Color::BLACK));
+            }
+            link_row = link_row.child(el().size(16.0, 16.0).role("image"));
+            let mut root = col().w_full().h_full().padding(12.0).child(link_row);
+            if *hovered {
+                root = root.child(
+                    col().key("tip__layer").absolute(20.0, 44.0).w(120.0).h(28.0).fill(Color::WHITE).child(text("Tooltip")),
+                );
+            }
+            root
+        }
+        let mut ok_rest = crate::ruwel::fonts::runtime(false, ornament_and_popup_view, VIEW, Env::new(false, 2.0));
+        ok_rest.frame(0.0);
+        let mut ok_hov = crate::ruwel::fonts::runtime(true, ornament_and_popup_view, VIEW, Env::new(false, 2.0));
+        ok_hov.frame(0.0);
+        assert_eq!(
+            lint_hover_stability(&ok_rest.elements(), &ok_hov.elements()),
+            Vec::new(),
+            "pinned hover underline and popup layer opening on hover must pass"
+        );
     }
 }
