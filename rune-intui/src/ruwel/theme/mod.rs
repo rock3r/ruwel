@@ -27,6 +27,7 @@ pub mod lists;
 pub mod palette;
 pub mod scrollbar;
 pub mod tabs;
+pub mod got_it;
 pub mod tooltip;
 #[cfg(test)]
 mod state_table;
@@ -42,6 +43,7 @@ pub use global::*;
 pub use lists::{LazyTreeIcons, LazyTreeMetrics, LazyTreeStyle, SimpleListItemColors, SimpleListItemMetrics, SimpleListItemStyle};
 pub use palette::Palette;
 pub use tabs::{TabStyle, TabStyles};
+pub use got_it::{GotItColors, GotItMetrics, GotItTooltipStyle};
 pub use tooltip::{BiasAlignment, FixedCursorPoint, TooltipAutoHideBehavior, TooltipColors, TooltipMetrics, TooltipStyle};
 pub use scrollbar::{ScrollbarPlatform, ScrollbarStyle, ScrollbarStyles, SystemScrollbars, TrackClickBehavior, Visibility, VisibilityKind};
 pub use tokens::{CornerSize, FontStyle, IconKey, MinSize, Offset, Padding, RoundedShape, Size, StrokeAlignment, Tokens, UnderlineBehavior};
@@ -138,6 +140,10 @@ pub struct Theme {
     pub menu: MenuStyle,
     /// `JewelTheme.tooltipStyle`.
     pub tooltip: TooltipStyle,
+    /// `JewelTheme.gotItTooltipStyle`.
+    pub got_it_tooltip: GotItTooltipStyle,
+    /// `JewelTheme.gotItButtonStyle`: the Got It tooltip's primary button.
+    pub got_it_button: ButtonStyle,
     /// `JewelTheme.searchTextFieldStyle`: the search field.
     pub search_text_field: SearchTextFieldStyle,
     /// `JewelTheme.speedSearchStyle`: the input a speed search shows over its list or tree.
@@ -188,6 +194,8 @@ impl Tokens for Theme {
         self.popup_container.visit(&k("popup_container"), out);
         self.menu.visit(&k("menu"), out);
         self.tooltip.visit(&k("tooltip"), out);
+        self.got_it_tooltip.visit(&k("got_it_tooltip"), out);
+        self.got_it_button.visit(&k("got_it_button"), out);
         self.search_text_field.visit(&k("search_text_field"), out);
         self.speed_search.visit(&k("speed_search"), out);
         self.search_match.visit(&k("search_match"), out);
@@ -237,6 +245,8 @@ impl Theme {
             combo_box: ComboBoxStyle::light(p),
             popup_container: PopupContainerStyle::light(p),
             tooltip: TooltipStyle::light(p),
+            got_it_tooltip: GotItTooltipStyle::light(p),
+            got_it_button: got_it::got_it_button_light(p),
             menu: MenuStyle::light(p),
             search_text_field: SearchTextFieldStyle::light(p),
             speed_search: SpeedSearchStyle::light(p),
@@ -294,6 +304,8 @@ impl Theme {
             combo_box: ComboBoxStyle::dark(p),
             popup_container: PopupContainerStyle::dark(p),
             tooltip: TooltipStyle::dark(p),
+            got_it_tooltip: GotItTooltipStyle::dark(p),
+            got_it_button: got_it::got_it_button_dark(p),
             menu: MenuStyle::dark(p),
             search_text_field: SearchTextFieldStyle::dark(p),
             speed_search: SpeedSearchStyle::dark(p),

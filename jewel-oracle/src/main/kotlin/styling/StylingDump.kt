@@ -94,6 +94,8 @@ import org.jetbrains.jewel.ui.theme.groupHeaderStyle
 import org.jetbrains.jewel.ui.theme.linkStyle
 import org.jetbrains.jewel.ui.theme.outlinedButtonStyle
 import org.jetbrains.jewel.ui.theme.outlinedSplitButtonStyle
+import org.jetbrains.jewel.ui.theme.gotItButtonStyle
+import org.jetbrains.jewel.ui.theme.gotItTooltipStyle
 import org.jetbrains.jewel.ui.theme.tooltipStyle
 import org.jetbrains.jewel.ui.theme.outlinedSlimButtonStyle
 import org.jetbrains.jewel.ui.theme.radioButtonStyle
@@ -169,6 +171,8 @@ private fun ReadRoots(variant: StylingVariant, onRead: (Map<String, Any?>) -> Un
             "splitButton.default" to JewelTheme.defaultSplitButtonStyle,
             "splitButton.outlined" to JewelTheme.outlinedSplitButtonStyle,
             "tooltip" to JewelTheme.tooltipStyle,
+            "gotItTooltip" to JewelTheme.gotItTooltipStyle,
+            "gotItButton" to JewelTheme.gotItButtonStyle,
             "iconButton" to JewelTheme.iconButtonStyle,
             "checkbox" to JewelTheme.checkboxStyle,
             "chip" to JewelTheme.chipStyle,

@@ -12,7 +12,8 @@ tokens! {
         background: Option<Color>, background_disabled: Option<Color>, background_focused: Option<Color>,
         background_pressed: Option<Color>, background_hovered: Option<Color>,
         content: Color, content_disabled: Color, content_focused: Color, content_pressed: Color, content_hovered: Color,
-        border: Color, border_disabled: Color, border_focused: Color, border_pressed: Color, border_hovered: Color,
+        /// The disabled border may be unspecified, as the Got It button's is: no border is drawn.
+        border: Color, border_disabled: Option<Color>, border_focused: Color, border_pressed: Color, border_hovered: Color,
     }
     /// Jewel's `ButtonMetrics`.
     pub struct ButtonMetrics {
@@ -232,7 +233,7 @@ impl ButtonColors {
             background_pressed: Some(p.blue(2)), background_hovered: Some(p.blue(3)),
             content: p.gray(14), content_disabled: p.gray(8), content_focused: p.gray(14), content_pressed: p.gray(14),
             content_hovered: p.gray(14),
-            border, border_disabled: p.gray(11), border_focused, border_pressed: border_focused, border_hovered: border,
+            border, border_disabled: Some(p.gray(11)), border_focused, border_pressed: border_focused, border_hovered: border,
         }
     }
     /// `ButtonColors.Default.dark()`.
@@ -243,7 +244,7 @@ impl ButtonColors {
             background_pressed: Some(p.blue(4)), background_hovered: Some(p.blue(5)),
             content: p.gray(14), content_disabled: p.gray(6), content_focused: p.gray(14), content_pressed: p.gray(14),
             content_hovered: p.gray(14),
-            border, border_disabled: p.gray(4), border_focused, border_pressed: border_focused, border_hovered: border,
+            border, border_disabled: Some(p.gray(4)), border_focused, border_pressed: border_focused, border_hovered: border,
         }
     }
     /// `ButtonColors.Outlined.light()`.
@@ -253,7 +254,7 @@ impl ButtonColors {
             background, background_disabled: None, background_focused: background, background_pressed: Some(p.gray(13)),
             background_hovered: background,
             content, content_disabled: p.gray(8), content_focused: content, content_pressed: content, content_hovered: content,
-            border: p.gray(9), border_disabled: p.gray(11), border_focused: p.blue(4), border_pressed: p.gray(7), border_hovered: p.gray(8),
+            border: p.gray(9), border_disabled: Some(p.gray(11)), border_focused: p.blue(4), border_pressed: p.gray(7), border_hovered: p.gray(8),
         }
     }
     /// `ButtonColors.Outlined.dark()`. Jewel leaves the hovered background unspecified here, which
@@ -264,7 +265,7 @@ impl ButtonColors {
             background, background_disabled: None, background_focused: background, background_pressed: Some(p.gray(2)),
             background_hovered: None,
             content, content_disabled: p.gray(6), content_focused: content, content_pressed: content, content_hovered: content,
-            border: p.gray(5), border_disabled: p.gray(4), border_focused: p.gray(2), border_pressed: p.gray(7), border_hovered: p.gray(7),
+            border: p.gray(5), border_disabled: Some(p.gray(4)), border_focused: p.gray(2), border_pressed: p.gray(7), border_hovered: p.gray(7),
         }
     }
 }
@@ -281,7 +282,7 @@ impl ButtonColors {
     }
     /// `ButtonColors.borderFor`: the border rule, where focus comes before press and hover.
     pub fn border_for(&self, s: ComponentState) -> Color {
-        s.choose_border(self.border, self.border_disabled, self.border_focused, self.border_pressed, self.border_hovered)
+        s.choose_border(self.border, self.border_disabled.unwrap_or(Color::TRANSPARENT), self.border_focused, self.border_pressed, self.border_hovered)
     }
 }
 
