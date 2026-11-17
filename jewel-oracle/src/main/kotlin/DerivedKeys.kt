@@ -18,8 +18,14 @@ import androidx.compose.ui.test.isFocused
  * tree, which exists only while it is composed: it may match no node, but never more than one.
  * [parent] can also be another derived key (#196), such as a tab's close icon under the tab that a
  * derived key names: that key is resolved first, and its node is the parent.
+ *
+ * A node with no accessible name, such as a link in a text (Compose gives each `LinkAnnotation` a
+ * node of its own, with no text), is named by its place instead: with [unnamed], the key names the
+ * [unnamed]th (from 0) node under [parent] with role [role] and no name, in tree order, and [name]
+ * is empty.
  */
-data class DerivedKey(val key: String, val parent: String, val role: String, val name: String, val lazy: Boolean = false)
+data class DerivedKey(val key: String, val parent: String, val role: String, val name: String, val lazy: Boolean = false,
+    val unnamed: Int? = null)
 
 /** A node's accessible name: its text, or its content description when it has no text. */
 internal fun SemanticsNode.accessibleName(): String? =
@@ -71,10 +77,17 @@ fun resolveDerivedKeys(roots: List<SemanticsNode>, keys: List<DerivedKey>, popup
             require(parents.size == 1) { "derived key ${d.key}: ${parents.size} nodes are tagged ${d.parent}, expected 1" }
             parents.single()
         }
-        val matches = parent.descendants().filter { (nodeRole(it.config) ?: "") == d.role && it.accessibleName() == d.name }.toList()
+        val matches = if (d.unnamed != null) {
+            require(d.name.isEmpty()) { "derived key ${d.key} names an unnamed node by its place, and has the name \"${d.name}\"" }
+            val unnamed = parent.descendants().filter { (nodeRole(it.config) ?: "") == d.role && it.accessibleName() == null }.toList()
+            listOfNotNull(unnamed.getOrNull(d.unnamed))
+        } else {
+            parent.descendants().filter { (nodeRole(it.config) ?: "") == d.role && it.accessibleName() == d.name }.toList()
+        }
         if (matches.isEmpty() && d.lazy) { nodes[d.key] = null; continue }
         require(matches.size == 1) {
-            "derived key ${d.key}: ${matches.size} nodes under ${d.parent} have role ${d.role} and name \"${d.name}\", expected 1"
+            if (d.unnamed != null) "derived key ${d.key}: under ${d.parent}, no node ${d.unnamed} with role ${d.role} and no name"
+            else "derived key ${d.key}: ${matches.size} nodes under ${d.parent} have role ${d.role} and name \"${d.name}\", expected 1"
         }
         require(ids.put(matches.single().id, d.key) == null) { "derived key ${d.key} names a node that another derived key names" }
         nodes[d.key] = matches.single()

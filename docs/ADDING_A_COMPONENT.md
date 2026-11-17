@@ -39,7 +39,10 @@ Add `jewel-oracle/src/main/kotlin/fixtures/<Name>Fixture.kt` with an `object` th
   `DerivedKey("info_resume", parent = "banner_info", role = "button", name = "Resume")`. The
   oracle finds that node in the merged semantics tree and treats the key as its test tag: in the
   tree dump, in the focus it reports, and in the steps and scenes that name it. A key that matches
-  no node, or more than one, fails the run (`DerivedKeys.kt`, #170).
+  no node, or more than one, fails the run (`DerivedKeys.kt`, #170). A node with no accessible
+  name, such as a link in a text (Compose gives each `LinkAnnotation` a node with no text), is
+  named by its place instead: `DerivedKey("tip_link", parent = "tip_body", role = "", name = "",
+  unnamed = 0)` names the first node under `tip_body` with no role and no name.
 
 A node inside a scroll viewport has its bounds clipped to the viewport in both trees, to an empty
 rect when it is wholly out of view (#181), so a fixture can key the rows that the viewport hides, as

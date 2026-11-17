@@ -12,6 +12,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.*
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withLink
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -145,6 +148,38 @@ class DerivedKeysTest {
         assertTrue("\"key\":\"alpha\",\"role\":null,\"text\":\"Alpha\"" in sb.toString(), sb.toString())
         val e = assertFailsWith<IllegalArgumentException> { derivedKeyIds(listOf(DerivedKey("bravo", parent = "tree", role = "", name = "Bravo"))) }
         assertTrue("0 nodes under tree have role  and name \"Bravo\"" in e.message!!, e.message)
+    }
+
+    /**
+     * The links in a text have nodes of their own with no name, as Compose gives each
+     * `LinkAnnotation` one: a key names each by its place under the text, the first from 0.
+     */
+    @Test
+    fun anUnnamedNodeIsNamedByItsPlace() = runSkikoComposeUiTest {
+        setContent {
+            IntUiTheme(isDark = false) {
+                val text = buildAnnotatedString {
+                    append("Go to ")
+                    withLink(LinkAnnotation.Clickable("first") {}) { append("the first") }
+                    append(" or ")
+                    withLink(LinkAnnotation.Clickable("second") {}) { append("the second") }
+                    append(".")
+                }
+                org.jetbrains.jewel.ui.component.Text(text, Modifier.testTag("text"))
+            }
+        }
+        waitForIdle()
+        val keys = listOf(DerivedKey("first", parent = "text", role = "", name = "", unnamed = 0),
+            DerivedKey("second", parent = "text", role = "", name = "", unnamed = 1))
+        val ids = derivedKeyIds(keys)
+        val all = onRoot().fetchSemanticsNode().selfAndDescendants().associateBy { it.id }
+        val (first, second) = listOf("first", "second").map { k -> all.getValue(ids.entries.single { it.value == k }.key) }
+        assertTrue(first.boundsInRoot.left < second.boundsInRoot.left, "the first link is left of the second: ${first.boundsInRoot} ${second.boundsInRoot}")
+        assertEquals(null, first.accessibleName())
+        val e = assertFailsWith<IllegalArgumentException> { derivedKeyIds(listOf(DerivedKey("third", parent = "text", role = "", name = "", unnamed = 2))) }
+        assertTrue("no node 2 with role  and no name" in e.message!!, e.message)
+        val named = assertFailsWith<IllegalArgumentException> { derivedKeyIds(listOf(DerivedKey("x", parent = "text", role = "", name = "first", unnamed = 0))) }
+        assertTrue("names an unnamed node by its place" in named.message!!, named.message)
     }
 
     /** A lazy row that isn't composed has no node: its key may match none, but not two. */
