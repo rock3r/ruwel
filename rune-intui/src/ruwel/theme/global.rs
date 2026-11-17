@@ -58,8 +58,26 @@ tokens! {
     }
 }
 
+/// Inter's ascent per em, from its `hhea` table: 1984 / 2048.
+pub const INTER_ASCENT_EM: f32 = 1984.0 / 2048.0;
+/// Inter's descent per em, from its `hhea` table: 494 / 2048.
+pub const INTER_DESCENT_EM: f32 = 494.0 / 2048.0;
 /// Inter's ascent and descent per em, from its `hhea` table: (1984 + 494) / 2048.
-pub const INTER_LINE_EM: f32 = (1984.0 + 494.0) / 2048.0;
+pub const INTER_LINE_EM: f32 = INTER_ASCENT_EM + INTER_DESCENT_EM;
+
+/// How Compose lays out the lines of a paragraph that wraps, in device pixels at one scale
+/// ([`TextStyle::compose_lines`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ComposeLines {
+    /// The first line's height, whose ascent is the font's own (`Trim.Both`).
+    pub first: f32,
+    /// The height of each line between the first and the last: Compose's pitch.
+    pub middle: f32,
+    /// The last line's height, whose descent is the font's own.
+    pub last: f32,
+    /// A paragraph of one line, which is the first and the last: the font's ascent and descent.
+    pub single: f32,
+}
 
 /// Compose trims the leading above the first line and below the last one (its default
 /// `LineHeightStyle` uses `Trim.Both`). So a single line of Inter takes only its ascent and descent:
@@ -82,6 +100,40 @@ impl TextStyle {
             italic: self.font_style == FontStyle::Italic,
             ..rune::TextStyle::new(self.font_size, self.font_weight)
         }
+    }
+
+    /// How Compose lays out a paragraph of this style that wraps, at `scale`, or none for a family
+    /// whose metrics Ruwel does not know. Compose gives Skia the line height as a multiple of the
+    /// font size, with proportional alignment and both trims (`LineHeightStyle.Default`):
+    ///
+    /// - A run's ascent and descent are the font's, scaled to the line height (Skia's
+    ///   `Run::calculateMetrics`), and each line starts from the empty line's, scaled by the line
+    ///   height over the font's height rounded to whole pixels (`ParagraphImpl`, `fEmptyMetrics`).
+    ///   The line takes the larger of the two, so Inter 13 on a 17 sp line at 2x has an ascent of
+    ///   25.19 × 34 / 31 = 27.63 px and a descent of 6.88.
+    /// - A line is its ascent and descent rounded to whole pixels (`InternalLineMetrics::height`):
+    ///   35 px there, not 34. The first line has the font's own ascent, and the last line its own
+    ///   descent; one line has both.
+    ///
+    /// Skia works in `f32` and rounds the `f64` difference of the descent and the ascent, and this
+    /// does the same in the same order: where the run's metrics are the larger, a line is exactly
+    /// the line height, and a line height of x.5 pixels comes out as x or x + 1 by the error of
+    /// `f32` alone (Inter 13 on 17 sp at 1.5x is 25 px a line, not 26).
+    pub fn compose_lines(&self, scale: f32) -> Option<ComposeLines> {
+        if self.font_family != "Inter" { return None }
+        let (size, line) = (self.font_size * scale, self.line_height * scale);
+        // The font's metrics, with Skia's sign: the ascent is negative.
+        let (ascent, descent) = (-(1984.0f32 / 2048.0) * size, (494.0f32 / 2048.0) * size);
+        let height = |a: f32, d: f32| (f64::from(d) - f64::from(a)).round() as f32;
+        // `Run::calculateMetrics`: the height multiplier Compose gives, times the font size.
+        let run_height = (line / size) * size;
+        let run = run_height / (descent - ascent);
+        // `ParagraphImpl`'s empty line: the font's height rounded, scaled to the line height.
+        let empty = run_height / height(ascent, descent);
+        let (asc, desc) = ((ascent * run).min(ascent * empty), (descent * run).max(descent * empty));
+        Some(ComposeLines {
+            first: height(ascent, desc), middle: height(asc, desc), last: height(asc, descent), single: height(ascent, descent),
+        })
     }
 
     /// The line box Rune gets for one line of this style: Inter's natural height rounded to the
@@ -201,6 +253,49 @@ mod tests {
         let medium = Typography::defaults().medium;
         assert_eq!(medium.rune_line_height(), 14.5);
         assert_line_matches(&medium, &[1.0, 1.5, 2.0, 3.0]);
+    }
+
+    /// Inter's ascent and descent are those of the Inter that Ruwel bundles, read from its `hhea`
+    /// table, so a change of font doesn't leave them wrong.
+    #[test]
+    fn inters_metrics_are_the_bundled_fonts() {
+        let face = crate::ruwel::fonts::JEWEL_INTER[0];
+        let be16 = |at: usize| u16::from_be_bytes([face[at], face[at + 1]]);
+        let be32 = |at: usize| u32::from_be_bytes([face[at], face[at + 1], face[at + 2], face[at + 3]]);
+        let table = |tag: &[u8; 4]| (0..be16(4) as usize).map(|i| 12 + 16 * i)
+            .find(|&r| &face[r..r + 4] == tag).map(|r| be32(r + 8) as usize).expect("the table");
+        let (head, hhea) = (table(b"head"), table(b"hhea"));
+        let em = f32::from(be16(head + 18));
+        let (ascent, descent) = (f32::from(be16(hhea + 4) as i16), -f32::from(be16(hhea + 6) as i16));
+        assert_eq!((ascent / em, descent / em), (INTER_ASCENT_EM, INTER_DESCENT_EM));
+    }
+
+    /// Compose's lines for Inter, as a skiko probe of Jewel's Inter measures them with Compose's
+    /// settings (#331): the first, middle and last lines of a paragraph that wraps, and a paragraph of
+    /// one line, in device pixels. Inter 13 on 17 is 32, 35 and 34 px at 2x, so five lines are
+    /// 85.5 pt and one 15.5; Inter 12 on 15 is 29, 30 and 30, so three are 44.5.
+    #[test]
+    fn compose_lines_are_skias() {
+        let lines = |size: f32, line: f32, scale: f32| {
+            let c = inter(size, 400.0, line).compose_lines(scale).unwrap();
+            [c.first, c.middle, c.last, c.single]
+        };
+        // (size, line height) at each scale, and Skia's lines.
+        type Scales = [(f32, [f32; 4]); 7];
+        let skia: [((f32, f32), Scales); 4] = [
+            ((13.0, 17.0), [(1.0, [16.0, 17.0, 17.0, 16.0]), (1.25, [20.0, 21.0, 21.0, 20.0]), (1.5, [24.0, 25.0, 25.0, 24.0]),
+                (1.75, [28.0, 30.0, 29.0, 28.0]), (2.0, [32.0, 35.0, 34.0, 31.0]), (2.5, [40.0, 43.0, 42.0, 39.0]), (3.0, [48.0, 51.0, 50.0, 47.0])]),
+            ((12.0, 15.0), [(1.0, [15.0, 15.0, 15.0, 15.0]), (1.25, [18.0, 19.0, 19.0, 18.0]), (1.5, [22.0, 23.0, 22.0, 22.0]),
+                (1.75, [26.0, 27.0, 26.0, 25.0]), (2.0, [29.0, 30.0, 30.0, 29.0]), (2.5, [37.0, 38.0, 38.0, 36.0]), (3.0, [44.0, 45.0, 45.0, 44.0])]),
+            ((14.0, 18.0), [(1.0, [17.0, 18.0, 18.0, 17.0]), (1.25, [21.0, 23.0, 22.0, 21.0]), (1.5, [26.0, 27.0, 27.0, 25.0]),
+                (1.75, [30.0, 32.0, 31.0, 30.0]), (2.0, [34.0, 36.0, 36.0, 34.0]), (2.5, [43.0, 45.0, 45.0, 42.0]), (3.0, [51.0, 54.0, 53.0, 51.0])]),
+            ((11.0, 14.0), [(1.0, [14.0, 14.0, 14.0, 13.0]), (1.25, [17.0, 17.0, 17.0, 17.0]), (1.5, [20.0, 21.0, 21.0, 20.0]),
+                (1.75, [24.0, 25.0, 25.0, 23.0]), (2.0, [27.0, 28.0, 28.0, 27.0]), (2.5, [34.0, 35.0, 35.0, 33.0]), (3.0, [40.0, 42.0, 42.0, 40.0])]),
+        ];
+        for ((size, line), scales) in skia {
+            for (scale, want) in scales { assert_eq!(lines(size, line, scale), want, "{size}/{line} at {scale}x") }
+        }
+        assert_eq!(EDITOR_TEXT_STYLE.compose_lines(2.0), None);
     }
 
     /// A family whose metrics Ruwel does not know keeps the line height minus the shim.

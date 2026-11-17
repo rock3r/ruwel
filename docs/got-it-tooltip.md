@@ -22,7 +22,7 @@ to introduce a feature, and stays until the app hides it. Ruwel is porting it in
 
 ```rust
 if s.tip_open {
-    let tip = || wrapping_text(&t.default_text_style, "Press Tab to move to the next field")
+    let tip = || wrapping_text(&t.default_text_style, scale, "Press Tab to move to the next field")
         .color(t.got_it_tooltip.colors.foreground).shrink().max_w(280.0);
     root = root.child(got_it_balloon(cx, &t.got_it_tooltip, "tip", "next_button", None,
         GotItBalloonPosition::Below, (0.0, 1.0), 0.0, tip));
@@ -94,10 +94,6 @@ differences remain, both recorded as allowed differences owned by #329, which ha
   plain rounded rectangle it doesn't.
 - The arrow has no shadow in Ruwel, as Rune draws a shadow around an element's rounded rectangle
   only. It is about 0.6% of the balloon's pixels.
-
-Wrapped text is also spaced half a point a line tighter than Compose spaces Jewel's default text
-style (17 pt against 17.5), so a body of several lines is a little shorter; #331 has the
-measurements and owns the allowed differences for it.
 
 ## Tests
 

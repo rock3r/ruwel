@@ -78,18 +78,17 @@ mod tests {
 
     /// The menu is as wide as the window, at its start, as the oracle measures Jewel's, New and Open
     /// sit as Jewel's do, and the last item's text wraps onto two lines, spaced as Compose spaces them
-    /// (`wrapping::wrapping_text`): Jewel measures the last item 41 pt tall and the menu 102, and
-    /// Ruwel 40.5 and 101.5, as Compose's two lines are 17 + 15.73 pt and Ruwel's 17 + 15.5, the
-    /// single line's box (anomalyco/rune#107). Both are within the tree check's half point.
+    /// (`wrapping::wrapping_text`): the last item is 41 pt tall and the menu 102, as Jewel measures
+    /// them, as Compose's two lines are 16 + 17 pt at 2x (#331).
     #[test]
     fn a_menu_wider_than_the_window_is_narrowed_to_it() {
         let mut rt = runtime::<State>();
         let (x, y) = rt.find("w_button").unwrap();
         rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
         settle(&mut rt);
-        assert_eq!(rect(&rt, "w_menu"), [0.0, 46.0, 180.0, 101.5], "as wide as the window, at its start");
+        assert_eq!(rect(&rt, "w_menu"), [0.0, 46.0, 180.0, 102.0], "as wide as the window, at its start");
         assert_eq!(rect(&rt, "w_new"), [2.0, 53.0, 176.0, 23.5]);
         assert_eq!(rect(&rt, "w_open"), [2.0, 76.5, 176.0, 23.5]);
-        assert_eq!(rect(&rt, "w_long"), [2.0, 100.0, 176.0, 40.5], "two lines, 17 pt apart");
+        assert_eq!(rect(&rt, "w_long"), [2.0, 100.0, 176.0, 41.0], "two lines, 17.5 pt apart");
     }
 }

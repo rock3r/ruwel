@@ -46,7 +46,7 @@ const LABEL_TEXT: &str = "Explains the label in a sentence that is long enough t
 /// The slider's tooltip's text.
 const SLIDER_TEXT: &str = "Sets the value";
 
-fn half(s: &State, dark: bool) -> El {
+fn half(s: &State, dark: bool, scale: f32) -> El {
     let (t, k) = if dark { (&Theme::dark(), &DARK) } else { (&Theme::light(), &LIGHT) };
     let state_mut: fn(&mut State) -> &mut TooltipState = if dark { |s| &mut s.dark } else { |s| &mut s.light };
     let settings = button(s, t, k.button, "Settings", ButtonKind::Outlined, true, |s| s.clicks += 1);
@@ -54,7 +54,7 @@ fn half(s: &State, dark: bool) -> El {
     if !dark {
         // Content that takes no press: a press on it hides its tooltip all the same.
         let label = row().key("tt_label").label(LABEL)
-            .child(ruwel::wrapping::wrapping_text(&t.default_text_style, LABEL).color(t.global_colors.text.normal));
+            .child(ruwel::wrapping::wrapping_text(&t.default_text_style, scale, LABEL).color(t.global_colors.text.normal));
         items = items.child(tooltip_area(&t.tooltip, |s: &mut State| &mut s.label, label));
     }
     let mut half = col().w_full().grow(1.0).fill(t.global_colors.panel_background).padding(16.0).gap(16.0).child(items);
@@ -67,22 +67,23 @@ fn half(s: &State, dark: bool) -> El {
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let mut root = col().w_full().h_full().child(half(s, false)).child(half(s, true));
+    let scale = cx.env().scale;
+    let mut root = col().w_full().h_full().child(half(s, false, scale)).child(half(s, true, scale));
     for dark in [false, true] {
         let (t, k, st) = if dark { (Theme::dark(), &DARK, &s.dark) } else { (Theme::light(), &LIGHT, &s.light) };
         let text = k.text;
         // Keyed as the oracle's test tag on Jewel's Text, named by its text as Compose names it.
-        if let Some(p) = tooltip_popup(s, cx, &t.tooltip, &t.tooltip.metrics.placement, k.button, k.tip, st, || rune::row().shrink().key(text).label(TEXT).child(tooltip_text(&t, &t.tooltip, TEXT))) {
+        if let Some(p) = tooltip_popup(s, cx, &t.tooltip, &t.tooltip.metrics.placement, k.button, k.tip, st, || rune::row().shrink().key(text).label(TEXT).child(tooltip_text(&t, &t.tooltip, scale, TEXT))) {
             root = root.child(p);
         }
     }
     let t = Theme::light();
     if let Some(p) = tooltip_popup(s, cx, &t.tooltip, &t.tooltip.metrics.placement, "tt_label", "tt_label_tip", &s.label,
-        || rune::row().shrink().key("tt_label_text").label(LABEL_TEXT).child(tooltip_text(&t, &t.tooltip, LABEL_TEXT))) {
+        || rune::row().shrink().key("tt_label_text").label(LABEL_TEXT).child(tooltip_text(&t, &t.tooltip, scale, LABEL_TEXT))) {
         root = root.child(p);
     }
     if let Some(p) = tooltip_popup(s, cx, &t.tooltip, &t.tooltip.metrics.placement, "tt_slider", "tt_slider_tip", &s.slider,
-        || rune::row().shrink().key("tt_slider_text").label(SLIDER_TEXT).child(tooltip_text(&t, &t.tooltip, SLIDER_TEXT))) {
+        || rune::row().shrink().key("tt_slider_text").label(SLIDER_TEXT).child(tooltip_text(&t, &t.tooltip, scale, SLIDER_TEXT))) {
         root = root.child(p);
     }
     root

@@ -5,9 +5,9 @@ use super::Theme;
 use rune::El;
 
 /// A Jewel `InfoText` showing `label`. It wraps at the width its parent gives it.
-pub fn info_text(t: &Theme, label: &str) -> El {
+pub fn info_text(t: &Theme, scale: f32, label: &str) -> El {
     // Jewel's Text wraps at its width by default (`softWrap = true`), with Compose's line spacing.
-    super::wrapping::wrapping_text(&t.typography.medium, label).color(t.global_colors.text.info)
+    super::wrapping::wrapping_text(&t.typography.medium, scale, label).color(t.global_colors.text.info)
 }
 
 #[cfg(test)]

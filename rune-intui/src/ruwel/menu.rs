@@ -562,7 +562,7 @@ fn item<S: HasIx>(s: &S, t: &Theme, ms: &MenuStyle, icons: &Icons, lv: &Level<S>
     // The text and the keybinding are labels inside unkeyed rows, as a button's text is a label:
     // the parity run judges their pixels as text.
     // The label wraps, as Jewel's `Text` does (`softWrap`), when the window narrows the menu (#267).
-    r = r.child(row().grow(1.0).shrink().child(super::wrapping::wrapping_text(&t.default_text_style, label).shrink().color(content)));
+    r = r.child(row().grow(1.0).shrink().child(super::wrapping::wrapping_text(&t.default_text_style, lv.scale, label).shrink().color(content)));
     let hint = match e { Entry::Item(i) => keybinding_hint(i.keybinding), Entry::Submenu(_) => String::new() };
     match e {
         Entry::Item(_) if lv.any_keybinding => {

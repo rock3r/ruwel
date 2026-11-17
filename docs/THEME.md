@@ -168,10 +168,15 @@ leading of a line box (anomalyco/rune#107). It is recorded under `shims` in
 - For a family whose metrics Ruwel does not know (JetBrains Mono, the editor style), the line box is
   the theme's line height minus `LINE_TRIM_SHIM`, 1.5 pt.
 
-Text that wraps onto several lines does not match yet. Compose spaces the lines by the full line
-height and trims only the first and the last; Rune spaces them by the line box it is given. Three
-lines of `InfoText` are 44.5 dp in Jewel and shorter in Ruwel. The `info_texts` fixture records
-this as an allowed difference until anomalyco/rune#107.
+Text that wraps onto several lines is laid out by `wrapping::wrapping_text`, which takes the scale.
+Compose doesn't space those lines by the style's line height: Skia rounds each line to whole device
+pixels, from the font's metrics scaled to the line height, and the line that starts every line is
+scaled by the font's height rounded to whole pixels first (`TextStyle::compose_lines` cites the Skia
+code). Inter 13 on a 17 sp line is 32, 35, …, 35 and 34 px at 2x, so lines are 17.5 dp apart, not 17,
+and five lines are 85.5 dp; Inter 12 on 15 is 29, 30 and 30 px, so three lines of `InfoText` are
+44.5 dp. `wrapping_text` gives Rune the middle line as its line height and takes the rest off with
+negative margins, half above, rounded down to whole pixels, which puts the glyphs on Jewel's pixel
+rows (#331).
 
 With the line box right, Compose and Rune place the baseline at the same height, so no constant
 moves the text. An earlier `BASELINE_SHIM` of 0.5 pt only made up for a line box 0.5 pt too tall

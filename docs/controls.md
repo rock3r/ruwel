@@ -711,7 +711,7 @@ Then draw the tooltip at the window root. The popup is anchored to the control b
 
 ```rust
 if let Some(p) = tooltip_popup(s, cx, &t.tooltip, &t.tooltip.metrics.placement, "settings", "settings_tip",
-    &s.settings_tip, || tooltip_text(t, &t.tooltip, "Opens the project settings")) {
+    &s.settings_tip, || tooltip_text(t, &t.tooltip, scale, "Opens the project settings")) {
     root = root.child(p);
 }
 ```
@@ -728,7 +728,7 @@ let area = tooltip_area(&t.tooltip, |s: &mut App| &mut s.list_tip, list);
 // At the window root:
 let placement = icon_action_tooltip_placement();
 if let Some(p) = tooltip_popup(s, cx, &t.tooltip, &placement, "list", "list_tip", &s.list_tip,
-    || tooltip_text(t, &t.tooltip, "Show as list")) {
+    || tooltip_text(t, &t.tooltip, scale, "Show as list")) {
     root = root.child(p);
 }
 ```

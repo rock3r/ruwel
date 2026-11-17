@@ -42,6 +42,7 @@ const TOGGLES: [fn(&mut State); 5] = [|s| s.shown[0] = !s.shown[0], |s| s.shown[
                                       |s| s.shown[3] = !s.shown[3], |s| s.shown[4] = !s.shown[4]];
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let scale = cx.env().scale;
     let t = Theme::light();
     let style = &t.got_it_tooltip;
     // As in the other popup fixtures: a press on empty space keeps the focus, as in Compose.
@@ -53,7 +54,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     for (i, o) in OPENERS.iter().enumerate() {
         if !s.shown[i] { continue }
         // Jewel's `Text` in the balloon's foreground, at most 280 pt wide.
-        let text = || ruwel::wrapping::wrapping_text(&t.default_text_style, "Press Tab to move on").color(style.colors.foreground).shrink().max_w(280.0);
+        let text = || ruwel::wrapping::wrapping_text(&t.default_text_style, scale, "Press Tab to move on").color(style.colors.foreground).shrink().max_w(280.0);
         root = root.child(got_it_balloon(cx, style, o.balloon, o.open, Some(o.container), o.position, o.alignment, 0.0, text));
     }
     root

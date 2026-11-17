@@ -196,11 +196,11 @@ pub fn tooltip_popup<S: HasIx>(s: &S, cx: &Cx<S>, style: &TooltipStyle, placemen
 }
 
 /// A tooltip's text: the theme's default text style in the tooltip's content colour, wrapping at
-/// the window's width as Jewel's `Text` does, with the default style's line height between lines
-/// ([`super::wrapping::wrapping_text`] trims the first and last lines, so one line is 15.5 pt).
-pub fn tooltip_text(t: &Theme, style: &TooltipStyle, label: &str) -> El {
+/// the window's width as Jewel's `Text` does, with Compose's line spacing at `scale`
+/// ([`super::wrapping::wrapping_text`]: one line is 15.5 pt at 2x).
+pub fn tooltip_text(t: &Theme, style: &TooltipStyle, scale: f32, label: &str) -> El {
     // It shrinks to the width the popup gives it, the window's at most, and wraps there.
-    super::wrapping::wrapping_text(&t.default_text_style, label).color(style.colors.content).shrink()
+    super::wrapping::wrapping_text(&t.default_text_style, scale, label).color(style.colors.content).shrink()
 }
 
 #[cfg(test)]

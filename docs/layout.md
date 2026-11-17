@@ -93,8 +93,8 @@ Info text is secondary text, such as a hint under a field or the time of the las
 `info_text` is Jewel's `InfoText`:
 
 ```rust
-info_text(t, "Saved 2 minutes ago")
-info_text(t, "Changes apply after the IDE restarts.").w(240.0)
+info_text(t, scale, "Saved 2 minutes ago")
+info_text(t, scale, "Changes apply after the IDE restarts.").w(240.0)
 ```
 
 ### What info text draws
@@ -107,12 +107,10 @@ Jewel's text does by default. It takes no input or focus, and accessibility tool
 
 ### Where Ruwel differs from Jewel
 
-One line of info text is as tall as Jewel's, 14.5 points (see "Rune adjustments" in `THEME.md`).
-Text that wraps is shorter by up to a point. Compose spaces its lines by the full 15-point line
-height and trims only the leading above the first line and below the last. Rune spaces its lines by
-the trimmed height of a single line. Three lines are 44.5 points in Jewel and 43.5 in Ruwel. The
-words wrap in the same places and draw the same pixels. The difference goes away with
-anomalyco/rune#107.
+One line of info text is as tall as Jewel's, 14.5 points (see "Rune adjustments" in `THEME.md`), and
+text that wraps is spaced as Compose spaces it: three lines are 44.5 points, as in Jewel, and the
+words wrap in the same places and draw on the same pixel rows. `info_text` takes the scale for that
+(#331).
 
 ### How info text is tested
 

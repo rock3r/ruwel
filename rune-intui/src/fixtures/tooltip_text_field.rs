@@ -32,6 +32,7 @@ const TEXT: &str = "Type a name";
 const WIDTH: f32 = 120.0;
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let scale = cx.env().scale;
     let t = Theme::light();
     // Jewel's minimum size is a default (`defaultMinSize`), which a set width overrides, so the
     // field takes the set width also below Ruwel's minimum.
@@ -39,7 +40,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let mut root = col().w_full().h_full().fill(t.global_colors.panel_background).padding(16.0)
         .child(tooltip_area(&t.tooltip, |s: &mut State| &mut s.tip, field));
     if let Some(p) = tooltip_popup(s, cx, &t.tooltip, &t.tooltip.metrics.placement, "ttf_field", "ttf_tip", &s.tip,
-        || rune::row().shrink().key("ttf_text").label(TEXT).child(tooltip_text(&t, &t.tooltip, TEXT))) {
+        || rune::row().shrink().key("ttf_text").label(TEXT).child(tooltip_text(&t, &t.tooltip, scale, TEXT))) {
         root = root.child(p);
     }
     root

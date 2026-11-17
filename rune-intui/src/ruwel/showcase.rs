@@ -284,7 +284,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
             .child(group_header(t, "Disabled group header", false, None, None).w(320.0))
-            .child(info_text(t, "Info text (InfoText): secondary text in the info colour, which wraps at its width.").w(240.0))
+            .child(info_text(t, scale, "Info text (InfoText): secondary text in the info colour, which wraps at its width.").w(240.0))
             .child(row().gap(8.0).center_y()
                 .child(badge(s, cx, t, "bdg_new", "New", &t.badge.blue_secondary, true, Some(|s: &mut App| s.clicks += 1)))
                 .child(badge(s, cx, t, "bdg_blue", "Blue", &t.badge.blue, true, None))
@@ -1111,9 +1111,10 @@ fn tooltips_page(s: &App, t: &Theme, icons: &Icons, scale: f32, body: El) -> El 
 /// The Tooltips page's open tooltip, at the window root after everything it covers.
 fn tooltip_popups(s: &App, cx: &Cx<App>, t: &Theme, mut root: El) -> El {
     let action = icon_action_tooltip_placement();
+    let scale = cx.env().scale;
     for (i, tip) in TIPS.iter().enumerate() {
         let placement = if i < FIRST_PLAIN_TIP { &action } else { &t.tooltip.metrics.placement };
-        let content = || row().shrink().key(tip.text_key).label(tip.text).child(tooltip_text(t, &t.tooltip, tip.text));
+        let content = || row().shrink().key(tip.text_key).label(tip.text).child(tooltip_text(t, &t.tooltip, scale, tip.text));
         if let Some(p) = tooltip_popup(s, cx, &t.tooltip, placement, tip.area, tip.popup, &s.tips[i], content) { root = root.child(p) }
     }
     root

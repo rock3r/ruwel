@@ -280,10 +280,10 @@ pub fn got_it_content<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, sca
     if let Some((key, header)) = content.header {
         let mut h = t.default_text_style.clone();
         h.font_weight = 700.0;
-        column = column.child(label(key, header.into()).child(wrapping_text(&h, header).color(c.header_foreground)))
+        column = column.child(label(key, header.into()).child(wrapping_text(&h, scale, header).color(c.header_foreground)))
             .child(el().h(m.text_padding));
     }
-    let mut body_el = label(content.body_key, content.body.into()).child(wrapping_text(&t.default_text_style, content.body).color(c.foreground));
+    let mut body_el = label(content.body_key, content.body.into()).child(wrapping_text(&t.default_text_style, scale, content.body).color(c.foreground));
     if let Some(w) = text_width { body_el = body_el.w(w) }
     column = column.child(body_el);
     if let Some(link) = content.link {

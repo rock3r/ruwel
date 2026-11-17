@@ -17,19 +17,20 @@ impl HasIx for State {
 const SHORT: &str = "Saved 2 minutes ago";
 const WRAPPED: &str = "Changes apply after the IDE restarts, in every open project.";
 
-fn block(dark: bool) -> El {
+fn block(dark: bool, scale: f32) -> El {
     let t = &if dark { Theme::dark() } else { Theme::light() };
     let k = |key: &'static str, dark_key: &'static str| if dark { dark_key } else { key };
     // Each text in a keyed row named by the text, as the oracle tags the text's own node, which has
     // the text as its name and no role. The block
     // aligns its children to the top, as the oracle's Row does.
     row().w_full().h(72.0).fill(t.global_colors.panel_background).padding(12.0).gap(16.0).items_start()
-        .child(row().key(k("short", "dark_short")).label(SHORT).child(info_text(t, SHORT)))
-        .child(row().key(k("wrapped", "dark_wrapped")).label(WRAPPED).w(160.0).child(info_text(t, WRAPPED).w(160.0)))
+        .child(row().key(k("short", "dark_short")).label(SHORT).child(info_text(t, scale, SHORT)))
+        .child(row().key(k("wrapped", "dark_wrapped")).label(WRAPPED).w(160.0).child(info_text(t, scale, WRAPPED).w(160.0)))
 }
 
-pub fn view(_s: &State, _cx: &mut Cx<State>) -> El {
-    col().w_full().h_full().child(block(false)).child(block(true))
+pub fn view(_s: &State, cx: &mut Cx<State>) -> El {
+    let scale = cx.env().scale;
+    col().w_full().h_full().child(block(false, scale)).child(block(true, scale))
 }
 
 impl Spec for State {

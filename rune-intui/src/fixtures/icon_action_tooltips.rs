@@ -73,7 +73,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         let ((key, text), (tip, text_key)) = (KEYS[i], TIPS[i]);
         // Keyed as the oracle's test tag on Jewel's Text, named by its text as Compose names it.
         if let Some(p) = tooltip_popup(s, cx, &t.tooltip, &placement, key, tip, &s.tips[i],
-            || row().shrink().key(text_key).label(text).child(tooltip_text(&t, &t.tooltip, text))) {
+            || row().shrink().key(text_key).label(text).child(tooltip_text(&t, &t.tooltip, scale, text))) {
             root = root.child(p);
         }
     }
