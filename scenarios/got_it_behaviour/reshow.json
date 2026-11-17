@@ -1,0 +1,18 @@
+{
+  "name": "reshow",
+  "doc": "onShow runs again each time the tooltip appears: opened, dismissed with Escape, and opened again.",
+  "steps": [
+    {
+      "op": "click",
+      "key": "gib_escape_open"
+    },
+    {
+      "op": "key",
+      "name": "Escape"
+    },
+    {
+      "op": "click",
+      "key": "gib_escape_open"
+    }
+  ]
+}

@@ -84,9 +84,12 @@ struct App {
     ctx_at: Option<(f32, f32)>,
     ctx_menu: super::menu::MenuState,
     ctx_picked: Option<&'static str>,
-    /// The Got It page: whether its tooltip is open, and what was picked in it last.
+    /// The Got It page: whether its tooltip is open, and what was picked in it last, and whether its
+    /// timed tooltip is open, with its timeout's state.
     got_it_open: bool,
     got_it_picked: Option<&'static str>,
+    got_it_timed_open: bool,
+    got_it_timed: super::got_it::GotItState,
     /// The Split buttons page: whether Run's menu is open, its state, and what was run last.
     run_open: bool,
     /// The Links page's dropdown link: whether its menu is open, its state, and the order chosen.
@@ -115,7 +118,7 @@ impl Default for App {
         App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, clock_ms: 0.0,
               name: TextEdit::new(""), text_menu: Default::default(), locked: TextEdit::new("Read-only value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
               files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit_open: false, edit_menu: Default::default(), edit_picked: None,
-              ctx_at: None, ctx_menu: Default::default(), ctx_picked: None, got_it_open: false, got_it_picked: None,
+              ctx_at: None, ctx_menu: Default::default(), ctx_picked: None, got_it_open: false, got_it_picked: None, got_it_timed_open: false, got_it_timed: Default::default(),
               run_open: false, run_menu: Default::default(), ran: None,
               sort_open: false, sort_menu: Default::default(), sort_by: "name", combo_open: false, combo_choice: 0, fruit: ListComboState::default(),
               search_files: showcase_search_files(), file_search: Default::default(),
@@ -280,7 +283,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
         SPLIT_BUTTONS => split_buttons_page(s, cx, t, body),
         TOOLTIPS => tooltips_page(s, t, icons, scale, body),
         CONTEXT_MENUS => context_menus_page(s, cx, t, body),
-        GOT_IT => got_it_page(s, t, body),
+        GOT_IT => got_it_page(s, cx, t, icons, scale, body),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
             .child(group_header(t, "Disabled group header", false, None, None).w(320.0))
@@ -466,15 +469,16 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
         let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
         if let Some(menu) = super::text_context_menu::text_context_menu(cx, s, t, icons) { return root.child(menu) }
     }
-    // And the Got It page's balloon, below its button.
-    if s.section == GOT_IT && s.got_it_open {
+    // And the Got It page's balloons, below their buttons.
+    if s.section == GOT_IT {
         let none;
         let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
         let scale = cx.env().scale;
-        let content = got_it_tip();
-        let tip = || super::got_it::got_it_content(s, cx, t, icons, scale, &content, |s: &mut App| s.got_it_open = false);
-        return root.child(super::got_it::got_it_balloon(cx, &t.got_it_tooltip, "sc_got_it", "sc_got_it_open", None,
-            super::got_it::GotItBalloonPosition::Below, (0.0, 1.0), 0.0, tip));
+        let mut root = root;
+        for b in [got_it_tooltip(s, cx, t, icons, scale).1, got_it_timed_tooltip(s, cx, t, icons, scale).1].into_iter().flatten() {
+            root = root.child(b);
+        }
+        return root;
     }
     // And the Context menus page's menu, at the press point.
     if s.section == CONTEXT_MENUS && let Some(at) = s.ctx_at {
@@ -825,14 +829,46 @@ fn context_menus_page(s: &App, cx: &Cx<App>, t: &Theme, body: El) -> El {
         .child(super::context_menu::context_menu_area(cx, s, area, "sc_ctx_area", open))
 }
 
-/// Jewel's Got It tooltip's balloon (`ruwel::got_it`): the button opens a balloon below it, which
-/// stays open until the button closes it, as nothing inside or outside the balloon does.
-fn got_it_page(s: &App, t: &Theme, body: El) -> El {
+/// Jewel's Got It tooltip (`ruwel::got_it::got_it_tooltip`): each button opens a tooltip below it.
+/// The first stays open until its Got It button, its Skip action or Escape on the button closes it;
+/// the second has a 3 s timeout, so it shows no button and closes by itself.
+fn got_it_page(s: &App, cx: &Cx<App>, t: &Theme, icons: &Icons, scale: f32, body: El) -> El {
     body.child(caption(t, "The balloon's arrow points at the button's bottom centre".into()))
+        .child(caption(t, "Escape on a button dismisses its tip; the timed tip closes after 3 s".into()))
         .child(caption(t, format!("Picked: {}", s.got_it_picked.unwrap_or("nothing yet"))))
-        .child(row().child(super::button::button(s, t, "sc_got_it_open", if s.got_it_open { "Hide tip" } else { "Show tip" },
-            super::button::ButtonKind::Outlined, true, |s| s.got_it_open = !s.got_it_open)))
+        .child(row().gap(16.0).child(got_it_tooltip(s, cx, t, icons, scale).0).child(got_it_timed_tooltip(s, cx, t, icons, scale).0))
 }
+
+/// The Got It page's tooltip and its button, as `got_it_tooltip` gives them: the button, and the
+/// balloon while the tooltip is open.
+fn got_it_tooltip(s: &App, cx: &Cx<App>, t: &Theme, icons: &Icons, scale: f32) -> (El, Option<El>) {
+    use super::got_it::{GotItBalloonPosition, GotItTooltip};
+    let tip = GotItTooltip {
+        key: "sc_got_it", anchor_key: "sc_got_it_open", container_key: None, content: got_it_tip(),
+        position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0,
+        on_escape: Some(|s| s.got_it_picked = Some("Escape")), on_show: None,
+    };
+    let open = super::button::button(s, t, "sc_got_it_open", if s.got_it_open { "Hide tip" } else { "Show tip" },
+        super::button::ButtonKind::Outlined, true, |s| s.got_it_open = !s.got_it_open);
+    super::got_it::got_it_tooltip(s, cx, t, icons, scale, s.got_it_open, &tip, |s| s.got_it_open = false, open)
+}
+
+/// The Got It page's timed tooltip and its button: it shows no button and closes after 3 s.
+fn got_it_timed_tooltip(s: &App, cx: &Cx<App>, t: &Theme, icons: &Icons, scale: f32) -> (El, Option<El>) {
+    use super::got_it::{GotItBalloonPosition, GotItContent, GotItTooltip};
+    let tip = GotItTooltip {
+        key: "sc_got_it_timed", anchor_key: "sc_got_it_timed_open", container_key: None,
+        content: GotItContent { body_key: "sc_got_it_timed_body", body: "This tip closes by itself after 3 seconds.", header: None,
+            icon_or_step: None, link: None, primary: None, secondary: None, max_width: None, timeout: Some(GOT_IT_TIMEOUT) },
+        position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0, on_escape: None, on_show: None,
+    };
+    let open = super::button::button(s, t, "sc_got_it_timed_open", "Show timed tip", super::button::ButtonKind::Outlined, true,
+        |s| s.got_it_timed_open = !s.got_it_timed_open);
+    super::got_it::got_it_tooltip(s, cx, t, icons, scale, s.got_it_timed_open, &tip, |s| s.got_it_timed_open = false, open)
+}
+
+/// The Got It page's timed tooltip's timeout, in seconds.
+const GOT_IT_TIMEOUT: f64 = 3.0;
 
 /// The Got It page's tooltip: the step 01, a header, the body, a link, and the Got It button with
 /// a Skip action.
@@ -846,6 +882,7 @@ fn got_it_tip() -> super::got_it::GotItContent<App> {
         primary: Some(GotItButton { key: "sc_got_it_primary", label: "Got It", action: |s| s.got_it_picked = Some("Got It") }),
         secondary: Some(GotItButton { key: "sc_got_it_skip", label: "Skip", action: |s| s.got_it_picked = Some("Skip") }),
         max_width: None,
+        timeout: None,
     }
 }
 
@@ -1166,6 +1203,13 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
             if let Some(at) = next { tx.wake_at(at) }
         }
         return icons || changed;
+    }
+    // The Got It page's timed tooltip closes on the clock: each poll steps its timeout.
+    if s.section == GOT_IT {
+        let p = s.got_it_timed.poll(s.got_it_timed_open, Some(GOT_IT_TIMEOUT), clock);
+        if let Some(at) = p.wake_at { tx.wake_at(at) }
+        if p.timed_out { s.got_it_timed_open = false }
+        return icons || p.timed_out;
     }
     // The Layout page's indeterminate progress bar and spinners move on the frame clock, about 60
     // times a second.

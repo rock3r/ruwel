@@ -73,6 +73,7 @@ fn content(i: usize) -> GotItContent<State> {
         primary,
         secondary: (n == "secondary").then(|| GotItButton { key: k(n, "secondary"), label: "Skip", action: |s: &mut State| s.log.push("gic_secondary_secondary") }),
         max_width: (n == "narrow").then_some(200.0),
+        timeout: None,
     }
 }
 

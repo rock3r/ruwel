@@ -38,6 +38,8 @@ val FIXTURES: List<Fixture> = listOf(
     ScrolledPopupsFixture,
     GotItBalloonFixture,
     GotItContentFixture,
+    GotItBehaviourFixture,
+    GotItTimeoutFixture,
     TextContextMenuFixture,
     PopupSubmenusFixture,
     PopupSubmenusNarrowFixture,

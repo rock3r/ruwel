@@ -17,7 +17,9 @@
 //!   draws an element's shadow around its rounded rectangle only, so the arrow has none: the
 //!   `got_it_balloon` fixture measures what that leaves.
 //! - **Behaviour.** The popup isn't focusable, and neither a press outside it nor Escape closes it
-//!   (J GT:279-281): the app hides it.
+//!   (J GT:279-281): the app hides it. [`got_it_tooltip`] puts the pieces together as Jewel's
+//!   `GotItTooltip` does: Escape on the anchor dismisses it ([`got_it_anchor`]), `on_show` runs each
+//!   time it appears, and a timeout hides its buttons and dismisses it ([`GotItState`]).
 //!
 //! J is jewel-ui 0.42.0-263.7307.200, the version the oracle runs.
 use super::button::styled_button;
@@ -26,7 +28,7 @@ use super::popup::{PopupHandlers, PopupPlacement, PopupPositionProvider, PopupPr
 use super::theme::{GotItTooltipStyle, LinkStyle};
 use super::wrapping::wrapping_text;
 use super::{HasIx, Icons, Theme};
-use rune::{Cx, El, Shape, col, el, row, text};
+use rune::{Cx, El, Key, KeyEvent, Shape, col, el, row, text};
 use std::rc::Rc;
 
 /// Jewel's `GotItBalloonPosition`: the side of the anchor the balloon goes on. Its arrow is on the
@@ -214,6 +216,9 @@ pub struct GotItContent<S> {
     pub secondary: Option<GotItButton<S>>,
     /// Jewel's `maxWidth`: a fixed width for the text, which turns off the widening.
     pub max_width: Option<f32>,
+    /// Jewel's `timeout`, in seconds: a tooltip with one shows no buttons, and is dismissed once it
+    /// has shown that long ([`GotItState::poll`]). None is Jewel's `Duration.INFINITE`.
+    pub timeout: Option<f64>,
 }
 
 /// Gives the focus back to the control that had it before a press in a tooltip took it, as Jewel's
@@ -295,7 +300,8 @@ pub fn got_it_content<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, sca
         };
         column = column.child(el().h(m.text_padding)).child(row().child(l)).child(el().h(m.text_padding));
     }
-    if let Some(primary) = content.primary {
+    // Jewel shows no buttons when a timeout is set (J GT:299-300).
+    if let Some(primary) = content.primary.filter(|_| content.timeout.is_none()) {
         let p = &m.button_padding;
         let run = move |s: &mut S, tx: &mut rune::Tx| { (primary.action)(s); on_dismiss(s); give_focus_back(s, tx) };
         let mut buttons = row().gap(16.0).center_y().pl(p.start).pt(p.top).pr(p.end).pb(p.bottom)
@@ -320,6 +326,101 @@ pub fn got_it_content<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, sca
     }
     // The width limit is on the row, the icon or step included, as Jewel's `contentWidthModifier`.
     top.child(column.shrink()).max_w(width)
+}
+
+/// What a Got It tooltip's state saw on one poll ([`GotItState::poll`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct GotItPoll {
+    /// The tooltip has shown for its timeout: run its `on_dismiss`.
+    pub timed_out: bool,
+    /// When to poll again, on the clock in seconds, for `Tx::wake_at`.
+    pub wake_at: Option<f64>,
+}
+
+/// A Got It tooltip's timeout, which dismisses it once it has shown that long (J GT:310-315). Keep
+/// one per tooltip with a timeout in the app's state, and poll it from the app's poll, as a tooltip
+/// area's `TooltipState`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct GotItState {
+    /// Since when, on the clock in seconds, the tooltip shows.
+    shown_at: Option<f64>,
+    /// The timeout has run out for this showing: Jewel's effect dismisses once.
+    timed_out: bool,
+}
+
+impl GotItState {
+    /// Steps the state to `clock` (seconds, `Tx::clock`) for a tooltip that is `visible` now, with
+    /// `timeout` (seconds, or none). The timeout counts from the first poll that sees the tooltip
+    /// visible; one that isn't visible starts again the next time it is.
+    pub fn poll(&mut self, visible: bool, timeout: Option<f64>, clock: f64) -> GotItPoll {
+        if !visible {
+            *self = GotItState::default();
+            return GotItPoll::default();
+        }
+        let at = *self.shown_at.get_or_insert(clock);
+        let due = timeout.map(|t| at + t).filter(|_| !self.timed_out);
+        let timed_out = due.is_some_and(|d| d <= clock + 1e-9);
+        if timed_out { self.timed_out = true }
+        GotItPoll { timed_out, wake_at: due.filter(|_| !timed_out) }
+    }
+}
+
+/// The anchor of a Got It tooltip: `anchor`, which takes Escape while the tooltip is `visible`, as
+/// Jewel's `GotItTooltip` does on the box around its content (J GT:259-269). Escape runs
+/// `on_escape`, if any, and then `on_dismiss`, and goes no further. Jewel sees the key before the
+/// anchor's controls do (`onPreviewKeyEvent`); Rune gives it to the focused control first, so a
+/// control in the anchor that takes Escape itself keeps it (see the guide).
+pub fn got_it_anchor<S: HasIx>(anchor: El, visible: bool, on_escape: Option<fn(&mut S)>, on_dismiss: fn(&mut S)) -> El {
+    // A box around the anchor, as Jewel's: an element has one key handler, so the anchor's own, a
+    // button's activation keys or a combo box's, stays its, and the box hears what it leaves.
+    let anchor = row().child(anchor);
+    if !visible { return anchor }
+    anchor.on_key(move |s: &mut S, k: &KeyEvent, tx| {
+        if k.key != Key::Escape { return false }
+        tx.instant();
+        if let Some(f) = on_escape { f(s) }
+        on_dismiss(s);
+        true
+    })
+}
+
+/// A Got It tooltip, as Jewel's `GotItTooltip` takes it: what it holds, where its balloon goes
+/// against the anchor, and what Escape does besides dismissing it.
+pub struct GotItTooltip<S> {
+    /// The balloon's popup key.
+    pub key: &'static str,
+    /// The element the balloon points at.
+    pub anchor_key: &'static str,
+    /// Keys the balloon itself, as a test tag in the `modifier` Jewel's `GotItTooltip` takes.
+    pub container_key: Option<&'static str>,
+    pub content: GotItContent<S>,
+    pub position: GotItBalloonPosition,
+    /// The point of the anchor the arrow points at, as a `BiasAlignment`'s biases.
+    pub alignment: (f32, f32),
+    pub offset: f32,
+    /// Jewel's `onEscapePress`: runs before `on_dismiss` when Escape is pressed.
+    pub on_escape: Option<fn(&mut S)>,
+    /// Jewel's `onShow`: runs once each time the tooltip appears (J GT:308).
+    pub on_show: Option<fn(&mut S)>,
+}
+
+/// Jewel's `GotItTooltip`: the `anchor` it wraps, which dismisses the tooltip on Escape while it is
+/// `visible` ([`got_it_anchor`]), and, while it is, the balloon with its content, to attach at the
+/// window root after everything it covers. `on_dismiss` runs when a button is clicked or Escape is
+/// pressed, and the timeout comes from the app's poll ([`GotItState::poll`]). `on_show` runs when
+/// the balloon first comes on screen after it mounts, as Jewel's `LaunchedEffect(Unit)` in the
+/// popup's content does once each time the tooltip appears (`El::on_visible`, which reports a new
+/// element's first showing and no move after it). As in Jewel, the tooltip never hides itself:
+/// `on_dismiss` must make `visible` false.
+#[allow(clippy::too_many_arguments)]
+pub fn got_it_tooltip<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, scale: f32, visible: bool, tip: &GotItTooltip<S>,
+                                on_dismiss: fn(&mut S), anchor: El) -> (El, Option<El>) {
+    let anchor = got_it_anchor(anchor, visible, tip.on_escape, on_dismiss);
+    if !visible { return (anchor, None) }
+    let content = || got_it_content(s, cx, t, icons, scale, &tip.content, on_dismiss);
+    let mut balloon = got_it_balloon(cx, &t.got_it_tooltip, tip.key, tip.anchor_key, tip.container_key, tip.position, tip.alignment, tip.offset, content);
+    if let Some(f) = tip.on_show { balloon = balloon.on_visible(move |s: &mut S, on, _| if on { f(s) }) }
+    (anchor, Some(balloon))
 }
 
 #[cfg(test)]
@@ -363,7 +464,7 @@ mod tests {
             t.default_text_style.line_height = s.line_height;
             let body: &'static str = Box::leak(WORDS.split(' ').take(s.words).collect::<Vec<_>>().join(" ").into_boxed_str());
             let icon = s.icon.then(|| ("icon", GotItIconOrStep::Icon(Rc::new(|| el().size(60.0, 16.0)))));
-            let tip = GotItContent::<St> { body_key: "body", body, header: None, icon_or_step: icon, link: None, primary: None, secondary: None, max_width: None };
+            let tip = GotItContent::<St> { body_key: "body", body, header: None, icon_or_step: icon, link: None, primary: None, secondary: None, max_width: None, timeout: None };
             let content = || got_it_content(s, cx, &t, &s.icons, 2.0, &tip, |_| {});
             col().w_full().h_full().child(el().key("anchor").size(20.0, 20.0))
                 .child(got_it_balloon(cx, &t.got_it_tooltip, "tip", "anchor", None, GotItBalloonPosition::Below, (0.0, 1.0), 0.0, content))
@@ -386,6 +487,22 @@ mod tests {
         // Inter 13 on a 30 pt line: 22 words take three lines at 280, so the tooltip stays at 280.
         assert_eq!(body_lines(&t, &words_text(22), 280.0), 3);
         assert_eq!(widths(22, false, 30.0), [280.0; 6]);
+    }
+
+    /// The timeout dismisses the tooltip once, that long after it appeared; hidden, the tooltip
+    /// starts again (J GT:310-315).
+    #[test]
+    fn the_timeout_dismisses_once_per_showing() {
+        let mut st = GotItState::default();
+        assert_eq!(st.poll(false, Some(2.0), 0.0), GotItPoll::default());
+        assert_eq!(st.poll(true, Some(2.0), 1.0), GotItPoll { timed_out: false, wake_at: Some(3.0) });
+        assert_eq!(st.poll(true, Some(2.0), 2.5), GotItPoll { timed_out: false, wake_at: Some(3.0) });
+        assert_eq!(st.poll(true, Some(2.0), 3.0), GotItPoll { timed_out: true, wake_at: None });
+        assert_eq!(st.poll(true, Some(2.0), 4.0), GotItPoll::default(), "once, while the app hasn't hidden it yet");
+        assert_eq!(st.poll(false, Some(2.0), 4.5), GotItPoll::default());
+        assert_eq!(st.poll(true, Some(2.0), 5.0), GotItPoll { timed_out: false, wake_at: Some(7.0) }, "counted again");
+        let mut forever = GotItState::default();
+        assert_eq!(forever.poll(true, None, 0.0), GotItPoll::default());
     }
 
     /// The arrow 24 pt in, or as far in as the corners let it.

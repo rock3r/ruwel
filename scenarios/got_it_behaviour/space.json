@@ -1,0 +1,8 @@
+{
+  "name": "space",
+  "doc": "The anchor keeps its own keys while its tooltip shows: Space on the focused Escape button clicks it, which hides the tooltip without dismissing it.",
+  "steps": [
+    {"op": "click", "key": "gib_escape_open"},
+    {"op": "key", "name": "Space"}
+  ]
+}

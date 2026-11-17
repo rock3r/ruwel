@@ -1,0 +1,20 @@
+{
+  "name": "timeout",
+  "doc": "The tooltip has a 2 s timeout, so it shows no button, and it is dismissed 2 s after it appears: onShow, then onDismiss.",
+  "steps": [
+    {
+      "op": "click",
+      "key": "git_open",
+      "snap": "git_shown"
+    },
+    {
+      "op": "clock",
+      "ms": 1504,
+      "snap": "git_still_shown"
+    },
+    {
+      "op": "clock",
+      "ms": 512
+    }
+  ]
+}

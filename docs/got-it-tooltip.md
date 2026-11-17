@@ -8,11 +8,12 @@ to introduce a feature, and stays until the app hides it. Ruwel is porting it in
 2. A button and links with styles of their own: `styled_button`, `link_with_style` and
    `external_link_with_style` (#327).
 3. The balloon and where it goes: `ruwel::got_it` (#330).
-4. The content: header, body, link, buttons, icon or step, and the width rules.
-5. The behaviour: buttons, Escape on the anchor, the timeout.
+4. The content: header, body, link, buttons, icon or step, and the width rules (#333).
+5. The behaviour: Escape on the anchor, the timeout and `on_show`, and `got_it_tooltip`, which puts
+   the pieces together as Jewel's `GotItTooltip` does.
 6. Rich text in the body.
 
-![The showcase's Got It page in the light theme: below an outlined button, a dark balloon holding the step 01, the bold header Keyboard navigation, two lines of body text, a blue Learn more link, a gray Got It button and a Skip action](img/got-it.png)
+![The showcase's Got It page in the light theme: below an outlined button, beside a Show timed tip button, a dark balloon holding the step 01, the bold header Keyboard navigation, two lines of body text, a blue Learn more link, a gray Got It button and a Skip action](img/got-it.png)
 
 ![The same page in the dark theme: the balloon is blue](img/got-it-dark.png)
 
@@ -59,6 +60,7 @@ let tip = GotItContent {
     primary: Some(GotItButton { key: "tip_ok", label: "Got It", action: |_| {} }),
     secondary: Some(GotItButton { key: "tip_skip", label: "Skip", action: |s| s.skip_tour() }),
     max_width: None,
+    timeout: None,
 };
 let content = || got_it_content(s, cx, t, icons, scale, &tip, |s| s.tip_open = false);
 root = root.child(got_it_balloon(cx, &t.got_it_tooltip, "tip", "next_button", None, GotItBalloonPosition::Below, (0.0, 1.0), 0.0, content));
@@ -82,6 +84,39 @@ root = root.child(got_it_balloon(cx, &t.got_it_tooltip, "tip", "next_button", No
   had the focus keeps its focus look meanwhile; it takes the focus back when the tooltip is
   dismissed.
 
+## The tooltip and its behaviour
+
+`got_it_tooltip` is Jewel's `GotItTooltip`: it takes the anchor, whether the tooltip is visible, a
+`GotItTooltip` with the content, where the balloon goes and what Escape and showing do, and
+`on_dismiss`. It gives back the anchor, to put where it goes, and the balloon while the tooltip is
+visible, to attach at the window root after everything it covers.
+
+```rust
+let tip = GotItTooltip {
+    key: "tip", anchor_key: "next_button", container_key: None, content,
+    position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0,
+    on_escape: Some(|s| s.skipped_with_escape = true), on_show: Some(|s| s.tips_seen += 1),
+};
+let next = button(s, t, "next_button", "Next", ButtonKind::Outlined, true, |s| s.next());
+let (anchor, balloon) = got_it_tooltip(s, cx, t, icons, scale, s.tip_open, &tip, |s| s.tip_open = false, next);
+```
+
+- **Escape.** While the tooltip is visible, Escape on the anchor (`got_it_anchor`, a box around it)
+  runs `on_escape`, if any, and then `on_dismiss`, and goes no further. The anchor's own keys stay
+  its own: Space still clicks a focused button.
+- **`on_show`.** Runs once each time the tooltip appears, when its balloon first comes on screen.
+- **The timeout.** A `GotItContent` with a `timeout`, in seconds, shows no buttons, as Jewel's.
+  `GotItState`, which the app keeps and polls, says when the tooltip has shown that long, once for
+  each time it shows, and when to wake:
+
+  ```rust
+  let p = s.tip_state.poll(s.tip_open, Some(3.0), clock);
+  if let Some(at) = p.wake_at { tx.wake_at(at) }
+  if p.timed_out { s.tip_open = false }
+  ```
+- **Dismissal.** As in Jewel, the tooltip never hides itself: a button, Escape and the timeout run
+  `on_dismiss`, which must make `visible` false.
+
 ## Where it differs from Jewel
 
 Jewel draws the balloon's 1 pt shadow and its 1 pt border on its whole outline, a path that joins the
@@ -94,6 +129,18 @@ differences remain, both recorded as allowed differences owned by #329, which ha
   plain rounded rectangle it doesn't.
 - The arrow has no shadow in Ruwel, as Rune draws a shadow around an element's rounded rectangle
   only. It is about 0.6% of the balloon's pixels.
+
+Two differences in the behaviour come from Rune, each recorded as allowed differences owned by an
+issue with the measurement, and each waiting on a Rune patch:
+
+- **Escape before the anchor's controls (#336).** Jewel's anchor sees Escape before the controls
+  inside it (`onPreviewKeyEvent`). Rune has no key preview on ancestors, so Ruwel's anchor hears it
+  only when the focused control leaves it. With the anchor's list combo box open, Jewel's first
+  Escape dismisses the tooltip and leaves the list open; Ruwel's closes the list, and the second
+  dismisses the tooltip. With a button as the anchor, nothing differs.
+- **`on_show` a frame later (#337).** Jewel runs `onShow` in the frame that first composes the
+  tooltip; Rune reports the balloon's first showing after that frame is drawn, so `on_show` runs one
+  frame, 16 ms, later.
 
 ## Tests
 
@@ -109,3 +156,10 @@ step 01, a secondary Skip action, a Learn more link, a body of five lines, and a
 200 pt. Its scenarios open each one; Got It, Skip and the link run their actions, the first two
 dismissing the tooltip, and the pointer rests on and presses Got It, Skip and the link on the way.
 The oracle measures Jewel's, and Ruwel's actions, order and dismissals match in every scenario.
+
+The `got_it_behaviour` fixture has an Escape button that opens a tooltip with a Got It button, and a
+list combo box that is the anchor of a second tooltip. Its scenarios press Escape on the focused
+button, open the tooltip again, press Space on the button while the tooltip shows, and press Escape
+with the combo box's list open. `the_anchor_keeps_its_own_keys` and `escape_and_on_show_are_jewels`
+check the button's. The `got_it_timeout` fixture, which is timed (#282), opens a tooltip with a 2 s
+timeout and steps the clock past it; `the_timeout_dismisses_as_jewels_does` checks it.

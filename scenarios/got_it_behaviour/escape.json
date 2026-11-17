@@ -1,0 +1,16 @@
+{
+  "name": "escape",
+  "doc": "A press on the Escape button opens its tooltip, which runs onShow; Escape with the button focused runs onEscapePress and then onDismiss, which hides the tooltip.",
+  "steps": [
+    {
+      "op": "click",
+      "key": "gib_escape_open",
+      "snap": "gib_escape_shown"
+    },
+    {
+      "op": "key",
+      "name": "Escape",
+      "snap": "gib_escape_dismissed"
+    }
+  ]
+}

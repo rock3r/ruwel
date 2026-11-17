@@ -1,0 +1,22 @@
+{
+  "name": "combo",
+  "doc": "The combo box is the anchor of a tooltip, which the Combo tip button shows. With the combo box's list open, Escape: in Jewel the anchor sees it before its content does (onPreviewKeyEvent), unless the list's popup takes it first.",
+  "steps": [
+    {
+      "op": "click",
+      "key": "gib_combo_open"
+    },
+    {
+      "op": "click",
+      "key": "gib_combo_field"
+    },
+    {
+      "op": "key",
+      "name": "Escape"
+    },
+    {
+      "op": "key",
+      "name": "Escape"
+    }
+  ]
+}
