@@ -77,8 +77,9 @@ pub fn segmented_control<S: HasIx>(s: &S, t: &Theme, key: &'static str, buttons:
     // on the box's shape shrunk by the border width (`expand = -borderWidth`), so its middle runs one
     // border width inside the box, over the buttons' own borders. With focus, Jewel's focus outline
     // goes around the box.
-    // Jewel marks the buttons of a disabled control disabled, not the control itself.
-    let b = row().radius(radius(cm.corner_size, key, control_min_h))
+    // Jewel marks the buttons of a disabled control disabled, not the control itself. `role("none")`
+    // keeps this pointer-tracking box from becoming an unnamed button around the radio buttons.
+    let b = row().role("none").radius(radius(cm.corner_size, key, control_min_h))
         .outline(cm.border_width, -(cm.border_width + cm.border_width / 2.0), cc.border_for(st)).child(focus_row);
     let b = interactive::<S>(b, key, enabled);
     // Jewel's focus outline (`Stroke.Alignment.Outside`) also goes around the box's shape shrunk by
@@ -130,5 +131,27 @@ mod tests {
             let side = button.rect[2].min(button.rect[3]);
             assert_eq!((side, button.radius), (27.5, 27.5 * 0.5), "{key}: {:?}", button.rect);
         }
+    }
+
+    #[test]
+    fn the_accessibility_tree_has_no_button_wrapper_around_the_radio_buttons() {
+        fn collect(node: &serde_json::Value, roles: &mut Vec<(String, Option<String>, Option<String>)>) {
+            if let Some(role) = node.get("role").and_then(|v| v.as_str()) {
+                let key = node.get("key").and_then(|v| v.as_str()).map(str::to_owned);
+                let name = node.get("name").and_then(|v| v.as_str()).map(str::to_owned);
+                roles.push((role.to_owned(), key, name));
+            }
+            if let Some(children) = node.get("children").and_then(|v| v.as_array()) {
+                for c in children { collect(c, roles); }
+            }
+        }
+        let mut rt = crate::ruwel::fonts::runtime(S { ix: Ix::default(), theme: Theme::light() }, view, (240.0, 80.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        let mut roles = Vec::new();
+        collect(&rt.accessibility_json(), &mut roles);
+        assert!(!roles.iter().any(|(r, _, _)| r == "button" || r == "default-button"), "{roles:?}");
+        assert!(roles.iter().any(|(r, k, _)| r == "group" && k.as_deref() == Some("seg")), "{roles:?}");
+        let radios: Vec<&str> = roles.iter().filter(|(r, _, _)| r == "radio-button").filter_map(|(_, _, l)| l.as_deref()).collect();
+        assert_eq!(radios, vec!["Alpha", "Beta"]);
     }
 }

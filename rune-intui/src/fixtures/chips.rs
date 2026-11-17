@@ -47,7 +47,7 @@ fn block(s: &State, cx: &Cx<State>, dark: bool) -> El {
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // As in the buttons fixture: a press on a disabled control or on empty space keeps focus.
-    col().w_full().h_full().on_press(|_: &mut State| {}).preserve_focus_on_press(true)
+    col().w_full().h_full().role("none").on_press(|_: &mut State| {}).preserve_focus_on_press(true)
         .child(block(s, cx, false)).child(block(s, cx, true))
 }
 

@@ -78,7 +78,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let themes = [Theme::light(), Theme::dark()];
     let scale = cx.env().scale;
     // As in the buttons fixture: a press on empty space keeps the focus, as in Compose.
-    let root = col().w_full().h_full().on_press(|_: &mut State| {}).preserve_focus_on_press(true);
+    let root = col().w_full().h_full().role("none").on_press(|_: &mut State| {}).preserve_focus_on_press(true);
     let mut root = track_window_activation::<State>(root);
     for (i, r) in ROWS.iter().enumerate() {
         let (t, h) = (&themes[i], &HANDLERS[i]);

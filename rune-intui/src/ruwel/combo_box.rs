@@ -234,7 +234,7 @@ mod tests {
         let t = &Theme::light();
         let rows = |p: &'static str| move || col().pt(8.0).pb(8.0).children(["One", "Two", "Three"].map(|r| text(format!("{p} {r}")).h(24.0).pl(8.0)));
         // As in the fixtures: a press on empty space keeps the focus, as in Compose.
-        let mut root = col().w_full().h_full().padding(16.0).gap(16.0).on_press(|_: &mut St| {}).preserve_focus_on_press(true)
+        let mut root = col().w_full().h_full().padding(16.0).gap(16.0).role("none").on_press(|_: &mut St| {}).preserve_focus_on_press(true)
             .child(row().gap(8.0).child(combo_box(s, t, None, 2.0, TOP, "Top").w(160.0)).child(combo_box(s, t, None, 2.0, OFF, "Off").w(100.0)))
             .child(crate::ruwel::button(s, t, "behind", "Behind", crate::ruwel::ButtonKind::Outlined, true, |s: &mut St| s.behind += 1))
             .child(el().grow(1.0))

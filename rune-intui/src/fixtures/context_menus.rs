@@ -67,7 +67,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(row().w_full().justify_center().pb(8.0).child(button(s, &t, "ctx_other", "Other", ButtonKind::Outlined, true, |_: &mut State| {})));
     let open = |s: &mut State, at: (f32, f32)| { s.at = Some(at); s.menu = MenuState::default(); opened(s, "ctx_menu") };
     // As in the other menu fixtures: a press on empty space keeps the focus, as in Compose.
-    let root = row().w_full().h_full().on_press(|_: &mut State| {}).preserve_focus_on_press(true);
+    let root = row().w_full().h_full().role("none").on_press(|_: &mut State| {}).preserve_focus_on_press(true);
     let mut root = track_window_activation::<State>(root)
         .child(col().w_full().h_full().fill(t.global_colors.panel_background).padding(16.0).child(context_menu_area(cx, s, area, "ctx_area", open)));
     if let Some(at) = s.at {

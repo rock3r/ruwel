@@ -502,8 +502,10 @@ nearest tagged ancestor. The control's labels sit inside its buttons, which have
 own, so the parity run judges the pixels of every label under the control as text.
 
 The tests in `rune-intui/src/fixtures/segmented_controls.rs` cover a click, the arrows at both ends,
-held arrows, Space and Enter, and a disabled control. The state table in
-`rune-intui/src/ruwel/theme/state_table.rs` checks every colour against Jewel's in every state.
+held arrows, Space and Enter, and a disabled control, and `rune-intui/src/ruwel/segmented_control.rs`
+checks that the accessibility tree exposes the group and radio buttons without a button wrapper. The
+state table in `rune-intui/src/ruwel/theme/state_table.rs` checks every colour against Jewel's in
+every state.
 
 The showcase's Buttons page shows two segmented controls below the chips. The first one switches
 between Code, Split and Preview, and the second one is disabled.
@@ -655,9 +657,9 @@ parity run compares each slider's value, in thousandths, and the number of finis
 Jewel's.
 
 The tests in `rune-intui/src/ruwel/slider.rs` cover the steps and pages, held keys, a slider
-disabled during a held key, a click, a drag inside and past the slop, and snapping to a step. The
-state table in `rune-intui/src/ruwel/theme/state_table.rs` checks the thumb's colours against
-Jewel's in every state.
+disabled during a held key, a click, a drag inside and past the slop, snapping to a step, and the
+slider's accessibility tree. The state table in `rune-intui/src/ruwel/theme/state_table.rs` checks
+the thumb's colours against Jewel's in every state.
 
 You can try sliders on the showcase's Sliders page. Its first slider sets a volume from 0 to 100,
 its second sets a zoom in three steps, and its third is disabled. Each value shows below its slider.

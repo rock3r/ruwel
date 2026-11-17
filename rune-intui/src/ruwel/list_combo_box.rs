@@ -234,7 +234,7 @@ mod tests {
     /// The days near the top of a 320x480 window, a list of twelve items below it.
     fn view(s: &St, cx: &mut rune::Cx<St>) -> El {
         let t = &Theme::light();
-        let mut root = col().w_full().h_full().padding(16.0).gap(16.0).on_press(|_: &mut St| {}).preserve_focus_on_press(true)
+        let mut root = col().w_full().h_full().padding(16.0).gap(16.0).role("none").on_press(|_: &mut St| {}).preserve_focus_on_press(true)
             .child(list_combo_box(s, t, None, 2.0, DAYS).w(160.0))
             .child(el().h(200.0))
             .child(list_combo_box(s, t, None, 2.0, MANY).w(160.0));

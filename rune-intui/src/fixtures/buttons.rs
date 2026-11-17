@@ -21,10 +21,11 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
     let t = &Theme::light();
     // Compose leaves focus alone when a press lands on anything that isn't focusable (a disabled
     // button, empty space). Rune blurs on a press with no target before it reads
-    // `preserve_focus_on_press`, so the root becomes an inert press target that keeps focus.
+    // `preserve_focus_on_press`, so the root becomes an inert press target that keeps focus;
+    // `role("none")` keeps that press target out of the accessibility tree.
     // The root also follows window activation, as Jewel's windows do (scenarios/buttons/inactive_window.json).
     let root = col().w_full().h_full().fill(t.palette.gray(14)).padding(16.0).gap(12.0)
-        .on_press(|_: &mut State| {}).preserve_focus_on_press(true);
+        .role("none").on_press(|_: &mut State| {}).preserve_focus_on_press(true);
     track_window_activation::<State>(root)
         .child(row().gap(8.0)
             .child(button(s, t, "ok", "OK", ButtonKind::Default, true, |s| s.clicks_ok += 1))
@@ -112,5 +113,30 @@ mod tests {
         let sc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let (obs, _) = crate::tests::play::<State>(&sc);
         assert!(obs.iter().all(|o| o["clicks_ok"] == 0), "{obs:?}");
+    }
+
+    #[test]
+    fn focus_preserving_roots_and_controls_expose_clean_accessibility_roles() {
+        fn check(fixture: &str, node: &Value, bad: &mut Vec<String>) {
+            if let Some(role) = node.get("role").and_then(|v| v.as_str()) {
+                let key = node.get("key").and_then(|v| v.as_str()).unwrap_or("<unkeyed>");
+                let name = node.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                if matches!(role, "button" | "default-button") && name.trim().is_empty() {
+                    bad.push(format!("{fixture}: unnamed {role} at {key}"));
+                }
+                if role == "multiline-text-input" {
+                    bad.push(format!("{fixture}: multiline-text-input at {key}"));
+                }
+            }
+            if let Some(cs) = node.get("children").and_then(|v| v.as_array()) {
+                for c in cs { check(fixture, c, bad); }
+            }
+        }
+        let mut bad = Vec::new();
+        check("buttons", &runtime::<State>().accessibility_json(), &mut bad);
+        check("segmented_controls", &runtime::<crate::fixtures::segmented_controls::State>().accessibility_json(), &mut bad);
+        check("sliders", &runtime::<crate::fixtures::sliders::State>().accessibility_json(), &mut bad);
+        check("tooltip_text_field", &runtime::<crate::fixtures::tooltip_text_field::State>().accessibility_json(), &mut bad);
+        assert!(bad.is_empty(), "{bad:?}");
     }
 }

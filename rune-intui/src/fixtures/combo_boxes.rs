@@ -52,7 +52,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         let (p, label, is_dark, w) = COMBOS[i];
         combo_box(s, if is_dark { &dark } else { &light }, Some(&s.icons), scale, p, label).w(w)
     };
-    let root = col().w_full().h_full().on_press(|_: &mut State| {}).preserve_focus_on_press(true);
+    let root = col().w_full().h_full().role("none").on_press(|_: &mut State| {}).preserve_focus_on_press(true);
     let mut root = track_window_activation::<State>(root)
         .child(row().w_full().h(150.0).fill(light.global_colors.panel_background).padding(16.0).gap(8.0).child(field(0)).child(field(1)))
         .child(col().w_full().grow(1.0).fill(dark.global_colors.panel_background).padding(16.0)

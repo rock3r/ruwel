@@ -111,7 +111,7 @@ fn button_of(sp: &Split, h: Option<&Handlers>) -> SplitButton<State> {
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let themes = [Theme::light(), Theme::dark()];
     // As in the buttons fixture: a press on empty space keeps the focus, as in Compose.
-    let root = col().w_full().h_full().on_press(|_: &mut State| {}).preserve_focus_on_press(true);
+    let root = col().w_full().h_full().role("none").on_press(|_: &mut State| {}).preserve_focus_on_press(true);
     let mut root = track_window_activation::<State>(root);
     for (r, splits) in ROWS.iter().enumerate() {
         let t = &themes[r];

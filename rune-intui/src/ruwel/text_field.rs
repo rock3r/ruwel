@@ -15,7 +15,7 @@ pub fn text_field<S: HasIx>(t: &Theme, key: &'static str, edit: &TextEdit, place
     // Jewel's disabled background is unspecified. Ruwel keeps the normal background, as the spike
     // did; the text field's own issue checks this against Jewel's pixels.
     let bg = c.background_for(st).unwrap_or(c.background);
-    let input = text_input(edit, t.body()).on_edit(move |s: &mut S| access(s))
+    let input = text_input(edit, t.body()).single_line().on_edit(move |s: &mut S| access(s))
         .placeholder(placeholder, c.placeholder).color(content).caret(caret, t.extras.text_selection_background)
         .disabled(!enabled).w_full()
         // The field's press, down and up, goes to its drag too (`input_press_drags`, from
@@ -35,4 +35,45 @@ pub fn text_field<S: HasIx>(t: &Theme, key: &'static str, edit: &TextEdit, place
     // The focus outline is centred on the border.
     if focused { let w = t.global_metrics.outline_width; f = f.outline(w, -w / 2.0, t.global_colors.outlines.focused); }
     f
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ruwel::Ix;
+    use rune::{Cx, Env, Key, KeyEvent, Mods, col};
+
+    #[derive(Default)]
+    struct S { ix: Ix, edit: TextEdit }
+    impl HasIx for S {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+    fn view(s: &S, _: &mut Cx<S>) -> El {
+        col().padding(8.0).child(text_field(&Theme::light(), "tf", &s.edit, "Name", true, |s: &mut S| &mut s.edit).w(160.0))
+    }
+
+    #[test]
+    fn text_field_exposes_single_line_role_and_strips_line_breaks() {
+        fn collect_roles(node: &serde_json::Value, out: &mut Vec<String>) {
+            if let Some(r) = node.get("role").and_then(|v| v.as_str()) { out.push(r.to_owned()); }
+            if let Some(cs) = node.get("children").and_then(|v| v.as_array()) {
+                for c in cs { collect_roles(c, out); }
+            }
+        }
+        let mut rt = crate::ruwel::fonts::runtime(S::default(), view, (200.0, 60.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        let mut roles = Vec::new();
+        collect_roles(&rt.accessibility_json(), &mut roles);
+        assert!(roles.iter().any(|r| r == "text-input"), "{roles:?}");
+        assert!(!roles.iter().any(|r| r == "multiline-text-input"), "{roles:?}");
+
+        rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        rt.frame(1.0 / 60.0);
+        rt.paste("hello\nworld");
+        rt.frame(1.0 / 60.0);
+        rt.key(KeyEvent { key: Key::Enter, mods: Mods { shift: true, ..Mods::default() } });
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.edit.text, "helloworld");
+    }
 }

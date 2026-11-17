@@ -107,7 +107,10 @@ Add `rune-intui/src/fixtures/<name>.rs` with a `State` that implements `Spec` (s
 - `SCENES`: the same scene names as the Jewel side. Here a scene forces a control's state, for
   example `force(s, "ok", ComponentState { hovered: true, ..Default::default() })`. A Jewel press also
   focuses, so a pressed scene sets `hovered`, `pressed` and `focused`.
-- `view`: the Ruwel controls, in the same layout, with the same keys.
+- `view`: the Ruwel controls, in the same layout, with the same keys. When the root takes inert
+  presses to keep focus on empty space (`.on_press(|_| {}).preserve_focus_on_press(true)`), add
+  `.role("none")` so Rune does not expose the root box as an unnamed button in the accessibility
+  tree.
 - `observe`: the same counters, with the same field names, as the Jewel `observe`.
 
 Unit tests for the component's behaviour can live in the same file, in a `#[cfg(test)] mod tests`.

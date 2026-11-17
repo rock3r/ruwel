@@ -50,7 +50,9 @@ pub fn slider<S: HasIx>(s: &S, t: &Theme, key: &'static str, value: f32, range: 
     // The element that takes focus, keys and the accessibility node, filling the slider behind
     // the track and the thumb (see the module docs).
     let mut focus = el().key(key).role("slider").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).disabled(!enabled);
-    let mut root = el().w_full().h(height).min_w(MIN_WIDTH)
+    // The track, thumb and drag overlay are purely visual and pointer-driven; `focus` is the
+    // slider's accessibility node, so hide `root` from the accessibility tree.
+    let mut root = el().w_full().h(height).min_w(MIN_WIDTH).a11y_hidden()
         .child(line(start, end, track_y, half, track));
     // Jewel's filled line ends half a thumb before the thumb's middle, and runs backwards past the
     // track's start below that.
@@ -336,5 +338,30 @@ mod tests {
         step(&mut rt, |rt| rt.pointer_move(x_of(0.6), y));
         step(&mut rt, |rt| rt.pointer_up(x_of(0.6), y));
         assert_eq!((rt.state.steps, rt.state.finished), (0.5, 3));
+    }
+
+    #[test]
+    fn the_accessibility_tree_exposes_only_slider_nodes() {
+        fn collect(node: &serde_json::Value, out: &mut Vec<(String, Option<String>)>) {
+            if let Some(role) = node.get("role").and_then(|v| v.as_str())
+                && role != "window"
+            {
+                out.push((role.to_owned(), node.get("key").and_then(|v| v.as_str()).map(str::to_owned)));
+            }
+            if let Some(children) = node.get("children").and_then(|v| v.as_array()) {
+                for c in children { collect(c, out); }
+            }
+        }
+        let mut rt = runtime();
+        for enabled in [true, false] {
+            step(&mut rt, |rt| rt.update(|s, _| s.enabled = enabled));
+            let mut nodes = Vec::new();
+            collect(&rt.accessibility_json(), &mut nodes);
+            assert_eq!(
+                nodes,
+                vec![("slider".into(), Some("sl".into())), ("slider".into(), Some("steps".into()))],
+                "enabled={enabled}: {nodes:?}"
+            );
+        }
     }
 }

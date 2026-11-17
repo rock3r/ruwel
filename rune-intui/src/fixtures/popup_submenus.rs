@@ -114,7 +114,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         (if h == 0 { c.items_start() } else { c.items_end() }).child(opener(s, t, h))
     };
     // As in the buttons fixture: a press on empty space keeps the focus, as in Compose.
-    let root = row().w_full().h_full().on_press(|_: &mut State| {}).preserve_focus_on_press(true);
+    let root = row().w_full().h_full().role("none").on_press(|_: &mut State| {}).preserve_focus_on_press(true);
     let mut root = track_window_activation::<State>(root).child(half(0)).child(half(1));
     for h in 0..2 {
         if s.open[h] { root = root.child(popup_menu(cx, s, &theme(h), &s.icons, props(h), entries(h))) }

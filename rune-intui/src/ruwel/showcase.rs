@@ -405,7 +405,7 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
             .child(text(SECTIONS[s.section]).font(H1).rounded_lines().color(t.content_color))
             .child(demo(s, cx, t, cx.env().scale)));
     // Compose keeps focus when a press lands on nothing focusable; the root opts in (see the fixture).
-    let root = col().w_full().h_full().fill(panel).on_press(|_: &mut App| {}).preserve_focus_on_press(true);
+    let root = col().w_full().h_full().fill(panel).role("none").on_press(|_: &mut App| {}).preserve_focus_on_press(true);
     let root = track_window_activation::<App>(root)
         .child(title_bar)
         .child(row().grow(1.0).w_full().min_h(0.0)
@@ -1644,5 +1644,39 @@ mod tests {
                 .unwrap_or_else(|| panic!("missing caption {needle:?}"));
             assert!(cap.rect[3] < 20.0, "at 960x640 {needle:?} should sit on one line, got rect {:?}", cap.rect);
         }
+    }
+
+    #[test]
+    fn every_showcase_page_exposes_clean_accessibility_roles() {
+        fn check_node(case: &str, node: &serde_json::Value, bad: &mut Vec<String>) {
+            if let Some(role) = node.get("role").and_then(|v| v.as_str()) {
+                let key = node.get("key").and_then(|v| v.as_str()).unwrap_or("<unkeyed>");
+                let name = node.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                if matches!(role, "button" | "default-button") && name.trim().is_empty() {
+                    bad.push(format!("{case}: unnamed {role} at {key}"));
+                }
+                if role == "multiline-text-input" {
+                    bad.push(format!("{case}: multiline-text-input on single-line text_field at {key}"));
+                }
+            }
+            if let Some(children) = node.get("children").and_then(|v| v.as_array()) {
+                for c in children { check_node(case, c, bad); }
+            }
+        }
+        let mut bad = Vec::new();
+        for (section, &section_name) in SECTIONS.iter().enumerate() {
+            let app = App { section, ..App::default() };
+            let mut rt = crate::ruwel::fonts::runtime(app, view, (960.0, 640.0), Env::new(false, 2.0));
+            for _ in 0..5 { rt.frame(1.0 / 60.0); }
+            check_node(&format!("section:{section_name}"), &rt.accessibility_json(), &mut bad);
+        }
+        for &(name, set) in SCENES {
+            let mut app = App::default();
+            set(&mut app);
+            let mut rt = crate::ruwel::fonts::runtime(app, view, (960.0, 640.0), Env::new(false, 2.0));
+            for _ in 0..5 { rt.frame(1.0 / 60.0); }
+            check_node(&format!("scene:{name}"), &rt.accessibility_json(), &mut bad);
+        }
+        assert!(bad.is_empty(), "showcase accessibility role issues:\n  {}", bad.join("\n  "));
     }
 }

@@ -80,7 +80,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let scale = cx.env().scale;
     // As in the buttons fixture: a press on a disabled control or on empty space keeps focus, as in
     // Compose, so the root is an inert press target that preserves it.
-    col().w_full().h_full().on_press(|_: &mut State| {}).preserve_focus_on_press(true)
+    col().w_full().h_full().role("none").on_press(|_: &mut State| {}).preserve_focus_on_press(true)
         .child(block(s, false, scale)).child(block(s, true, scale))
 }
 
