@@ -440,7 +440,8 @@ Ruwel text now asks for it, as `LINE_TRIM_SHIM` expects.
 changes, it takes those patches off, checks out the new `REV` and applies the new patches. It does
 the same when the list of patches changed at the same `REV`: a patch was added, removed, renamed, or
 its contents changed. A patch that changed neither applies nor comes off as it is, so all of them
-come off and go on again. A checkout set up before `setup.sh` kept those copies cannot be moved this
+come off and go on again. A copy whose patch is no longer in the files, for example after a reset of `vendor/rune` by
+hand, is skipped. A checkout set up before `setup.sh` kept those copies cannot be moved this
 way; `setup.sh` then asks you to delete `vendor/rune` and run it again. The patch step is
 `tools/apply_rune_patches.sh`, and `tools/test_apply_rune_patches.py` tests it.
 

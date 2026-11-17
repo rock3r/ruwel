@@ -116,5 +116,17 @@ class ApplyRunePatches(unittest.TestCase):
         self.assertEqual(self.read("a.txt"), "one, patched again\n")
 
 
+    def test_copies_of_patches_that_a_reset_took_off_are_skipped(self):
+        # The checkout is reset by hand after a run, while the copies of the applied patches stay.
+        self.patch("rune-a", "a.txt", "one, patched\n")
+        self.patch("rune-b", "b.txt", "two, patched\n")
+        self.assertEqual(self.run_script(["rune-a", "rune-b"]).returncode, 0)
+        git(self.rune, "checkout", "-q", "--", ".")
+        self.patch("rune-b", "b.txt", "two, patched more\n")
+        r = self.run_script(["rune-a", "rune-b"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((self.read("a.txt"), self.read("b.txt")), ("one, patched\n", "two, patched more\n"))
+
+
 if __name__ == "__main__":
     unittest.main()

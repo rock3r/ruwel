@@ -25,7 +25,16 @@ stale() {
 }
 if [ "$(git rev-parse HEAD)" != "$(git rev-parse "$REV^{commit}")" ] || stale; then
   if [ -d "$APPLIED" ]; then
-    for p in $(ls -r "$APPLIED"); do git apply -R "$APPLIED/$p"; done
+    # A copy whose patch is no longer in the files, as after a reset of the checkout by hand, is
+    # skipped: only a patch that is there comes off.
+    for p in $(ls -r "$APPLIED"); do
+      if git apply -R --check "$APPLIED/$p" 2>/dev/null; then
+        git apply -R "$APPLIED/$p"
+      elif ! git apply --check "$APPLIED/$p" 2>/dev/null; then
+        echo "vendor/rune: $p is neither applied nor cleanly off. Delete vendor/rune and run ./setup.sh again." >&2
+        exit 1
+      fi
+    done
     rm -rf "$APPLIED"
   elif [ -n "$(git status --porcelain --untracked-files=no)" ]; then
     echo "vendor/rune has changes from an earlier setup.sh, which cannot take them off. Delete vendor/rune and run ./setup.sh again." >&2
