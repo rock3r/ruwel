@@ -221,9 +221,9 @@ text as its name, which Compose's link has not (#343, as for `link`). And Compos
 a link that follows code or an icon past the link's glyphs, shifted by the placeholders' alternate
 text; Ruwel's covers them (#350, docs/JEWEL_FINDINGS.md).
 
-In the pixels, Ruwel's link text draws 3 to 4% heavier than Jewel's. In a body where the link is
-about half of the strongest ink, as with code, an icon and a browser link on one line, that is enough
-to flip the parity check's ink colour, a median, from the text's colour to a mix (#352).
+In the pixels, Ruwel's link text draws 3 to 4% heavier than Jewel's. The parity check judges the
+text's colour and the link's colour on their own, so this does not move the ink check (#352, see
+"Text in more than one colour" in `docs/PARITY_HARNESS.md`).
 
 ## Tests
 

@@ -231,7 +231,32 @@ const TEXT_INK_TOL: f64 = 4.0;
 fn ink_colour(im: &Img, idx: &[usize]) -> Option<[u8; 3]> { ink_colour_visible(im, idx, &|_| false) }
 /// [`ink_colour`] where `hidden(i)` says pixel `i` is covered by a popup (#263): a background
 /// sample there is the popup's, not the text's, so the sample on the other side stands in.
+#[cfg(test)]
 fn ink_colour_visible(im: &Img, idx: &[usize], hidden: &dyn Fn(usize) -> bool) -> Option<[u8; 3]> {
+    let ink = ink_pixels(im, idx, hidden)?;
+    Some(ink.colour(&(0..ink.px.len()).collect::<Vec<_>>()))
+}
+
+/// The text pixels of a label box: each one's distance from the background behind it (the largest
+/// channel), its colour and its offset from the background. `share` is how many pixels the ink
+/// takes: TEXT_INK_SHARE of the box.
+struct InkPx { px: Vec<(f64, [u8; 3], [f64; 3])>, share: f64 }
+
+impl InkPx {
+    /// The ink colour of the pixels `sel`: the median of their part of the `share` pixels furthest
+    /// from the background, but of no more than the pixels themselves.
+    fn colour(&self, sel: &[usize]) -> [u8; 3] {
+        let mut mine: Vec<&(f64, [u8; 3], [f64; 3])> = sel.iter().map(|&k| &self.px[k]).collect();
+        mine.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        let n = ((self.share * sel.len() as f64 / self.px.len() as f64).ceil() as usize).clamp(1, sel.len());
+        median3(&mine.iter().take(n).map(|p| p.1).collect::<Vec<_>>())
+    }
+}
+
+/// The text pixels of the label box `idx` of `im`, or None when no pixel is TEXT_INK_FLOOR from
+/// the background. The text's pixels are those at least half as far from the background as the
+/// furthest one.
+fn ink_pixels(im: &Img, idx: &[usize], hidden: &dyn Fn(usize) -> bool) -> Option<InkPx> {
     if idx.is_empty() { return None; }
     let ys = idx.iter().map(|i| i / im.w);
     let (y0, y1) = (ys.clone().min().unwrap(), ys.max().unwrap() + 1);
@@ -247,20 +272,132 @@ fn ink_colour_visible(im: &Img, idx: &[usize], hidden: &dyn Fn(usize) -> bool) -
         let t = t / (y1 - y0) as f64;
         [0, 1, 2].map(|c| a[c] as f64 + (b[c] as f64 - a[c] as f64) * t)
     };
-    let dist = |i: usize| -> f64 {
-        let (p, b) = (im.px[i], bg(i % im.w, i / im.w));
-        (0..3).map(|c| (p[c] as f64 - b[c]).abs()).fold(0.0, f64::max)
-    };
-    let dists: Vec<(f64, [u8; 4])> = idx.iter().map(|&i| (dist(i), im.px[i])).collect();
-    let furthest = dists.iter().map(|(d, _)| *d).fold(0.0, f64::max);
+    let px: Vec<(f64, [u8; 3], [f64; 3])> = idx.iter().map(|&i| {
+        let b = bg(i % im.w, i / im.w);
+        let o = [0, 1, 2].map(|c| im.px[i][c] as f64 - b[c]);
+        (o.iter().fold(0.0f64, |m, v| m.max(v.abs())), [im.px[i][0], im.px[i][1], im.px[i][2]], o)
+    }).collect();
+    let furthest = px.iter().map(|p| p.0).fold(0.0, f64::max);
     if furthest < TEXT_INK_FLOOR { return None; }
-    let text = dists.iter().filter(|(d, _)| *d >= furthest / 2.0).count();
-    let n = ((idx.len() as f64 * TEXT_INK_SHARE).ceil() as usize).min(text).max(1);
-    let mut far = dists;
-    far.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-    let far: Vec<[u8; 4]> = far.into_iter().take(n).map(|(_, p)| p).collect();
-    let median = |c: usize| { let mut v: Vec<u8> = far.iter().map(|p| p[c]).collect(); v.sort_unstable(); v[v.len() / 2] };
-    Some([median(0), median(1), median(2)])
+    let text = px.into_iter().filter(|p| p.0 >= furthest / 2.0).collect();
+    Some(InkPx { px: text, share: (idx.len() as f64 * TEXT_INK_SHARE).ceil() })
+}
+
+// A label box can hold text in more than one colour, such as a Got It body with a link (#352). The
+// median of all its ink is then a mix that neither side draws, and it flips with a few pixels when
+// two colours are near half each. So the text's pixels of both sides are first grouped together by
+// the direction of their offset from the background. A colour's anti-aliased edges lie between the
+// colour and the background, in the same direction as the colour, so they stay in its group; another
+// colour points another way. Gray 7 and gray 8 point the same way, so a wrong gray is one group.
+//
+// A group starts from a direction that at least INK_SPLIT_SHARE of the pixels share (on a grid of
+// INK_SPLIT), so a few odd pixels never make a group. Groups closer than INK_SPLIT, or smaller than
+// INK_SPLIT_SHARE, join the nearest other group. With one group, the ink is as for one colour.
+// Grouping both sides together gives both the same groups, so a colour near the share limit cannot
+// make a group on one side only.
+const INK_SPLIT: f64 = 0.1; // the dark Got It body: link blue and text white are 0.21 apart
+const INK_SPLIT_SHARE: f64 = 0.15;
+const INK_COLOURS_MAX: usize = 3;
+// A side holds a group's colour when it has at least this share of its text's pixels in the group.
+const INK_PRESENT_SHARE: f64 = 0.02;
+
+fn median3(px: &[[u8; 3]]) -> [u8; 3] {
+    [0, 1, 2].map(|c| { let mut v: Vec<u8> = px.iter().map(|p| p[c]).collect(); v.sort_unstable(); v[v.len() / 2] })
+}
+fn dist3(a: [f64; 3], b: [f64; 3]) -> f64 { (0..3).map(|c| (a[c] - b[c]).abs()).fold(0.0, f64::max) }
+fn unit3(o: [f64; 3]) -> [f64; 3] { let l = (o[0] * o[0] + o[1] * o[1] + o[2] * o[2]).sqrt().max(1e-9); o.map(|v| v / l) }
+fn nearest3(u: [f64; 3], cs: &[[f64; 3]]) -> usize {
+    (0..cs.len()).fold(0, |b, k| if dist3(u, cs[k]) < dist3(u, cs[b]) { k } else { b })
+}
+
+/// The directions of the text colours in `u` (unit offsets): one, or up to INK_COLOURS_MAX.
+fn ink_centres(u: &[[f64; 3]]) -> Vec<[f64; 3]> {
+    if u.is_empty() { return vec![]; }
+    let n = u.len() as f64;
+    let mean = |sel: &mut dyn Iterator<Item = [f64; 3]>| -> Option<[f64; 3]> {
+        let (mut m, mut k) = ([0.0; 3], 0.0f64);
+        for p in sel { for c in 0..3 { m[c] += p[c]; } k += 1.0; }
+        (k > 0.0).then(|| m.map(|v| v / k))
+    };
+    // Seeds: the fullest cells of a grid of INK_SPLIT, each a share of the pixels and INK_SPLIT from
+    // the seeds before it. Ties go to the smaller cell, so the result is the same on every run.
+    let mut cells: std::collections::BTreeMap<[i64; 3], Vec<[f64; 3]>> = std::collections::BTreeMap::new();
+    for p in u { cells.entry(p.map(|v| (v / INK_SPLIT).round() as i64)).or_default().push(*p); }
+    let mut by_size: Vec<(&[i64; 3], &Vec<[f64; 3]>)> = cells.iter().collect();
+    by_size.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(a.0.cmp(b.0)));
+    let mut cs: Vec<[f64; 3]> = vec![];
+    for (_, ps) in &by_size {
+        if cs.len() == INK_COLOURS_MAX { break; }
+        let c = mean(&mut ps.iter().copied()).unwrap();
+        if cs.is_empty() || ((ps.len() as f64) >= n * INK_SPLIT_SHARE && cs.iter().all(|s| dist3(*s, c) >= INK_SPLIT)) { cs.push(c); }
+    }
+    loop {
+        for _ in 0..16 {
+            let next: Vec<[f64; 3]> = (0..cs.len())
+                .filter_map(|k| mean(&mut u.iter().copied().filter(|p| nearest3(*p, &cs) == k))).collect();
+            if next == cs { break; }
+            cs = next;
+        }
+        if cs.len() < 2 { return cs; }
+        // Drop the smallest group when it is too small or too close to another, and group again.
+        let sizes: Vec<usize> = (0..cs.len()).map(|k| u.iter().filter(|p| nearest3(**p, &cs) == k).count()).collect();
+        let close = |k: usize| (0..cs.len()).any(|j| j != k && dist3(cs[j], cs[k]) < INK_SPLIT);
+        let small = (0..cs.len()).min_by_key(|k| (sizes[*k], *k)).unwrap();
+        if (sizes[small] as f64) < n * INK_SPLIT_SHARE || close(small) { cs.remove(small); } else { return cs; }
+    }
+}
+
+/// The ink of two label boxes, compared: the delta, and each side's colours, largest group first.
+/// With one text colour, each side's ink is the median of its furthest pixels and the delta is the
+/// largest channel difference. With more, each group's colour on one side is compared with the
+/// same group's on the other; a colour that only one side holds is compared with the nearest
+/// colour on the other side. A side with no ink at all differs by 255.
+/// A side's ink colours, largest group first, or None when it has no ink.
+type InkColours = Option<Vec<[u8; 3]>>;
+fn ink_compare(a: Option<&InkPx>, b: Option<&InkPx>) -> (f64, InkColours, InkColours) {
+    let all = |i: &InkPx| (0..i.px.len()).collect::<Vec<_>>();
+    let (a, b) = match (a, b) {
+        (None, None) => return (0.0, None, None),
+        (Some(a), None) => return (255.0, Some(vec![a.colour(&all(a))]), None),
+        (None, Some(b)) => return (255.0, None, Some(vec![b.colour(&all(b))])),
+        (Some(a), Some(b)) => (a, b),
+    };
+    let dirs = |i: &InkPx| i.px.iter().map(|p| unit3(p.2)).collect::<Vec<_>>();
+    let (da, db) = (dirs(a), dirs(b));
+    let cs = ink_centres(&da.iter().chain(&db).copied().collect::<Vec<_>>());
+    if cs.len() < 2 {
+        let (ca, cb) = (a.colour(&all(a)), b.colour(&all(b)));
+        return (ink_delta(ca, cb), Some(vec![ca]), Some(vec![cb]));
+    }
+    // Each side's colour per group, when it holds the group, with the group's size on that side.
+    let side = |i: &InkPx, d: &[[f64; 3]]| -> Vec<Option<(usize, [u8; 3])>> {
+        (0..cs.len()).map(|k| {
+            let sel: Vec<usize> = (0..d.len()).filter(|j| nearest3(d[*j], &cs) == k).collect();
+            let min = (i.px.len() as f64 * INK_PRESENT_SHARE).ceil().max(4.0) as usize;
+            (sel.len() >= min).then(|| (sel.len(), i.colour(&sel)))
+        }).collect()
+    };
+    let (ga, gb) = (side(a, &da), side(b, &db));
+    let colours = |g: &[Option<(usize, [u8; 3])>]| {
+        let mut v: Vec<(usize, [u8; 3])> = g.iter().flatten().copied().collect();
+        v.sort_by(|x, y| y.0.cmp(&x.0).then(x.1.cmp(&y.1)));
+        v.into_iter().map(|(_, c)| c).collect::<Vec<_>>()
+    };
+    let (ca, cb) = (colours(&ga), colours(&gb));
+    // A tiny or mostly covered label can leave a side with no group large enough to hold a colour.
+    // Its ink is then judged as one colour, as without groups.
+    if ca.is_empty() || cb.is_empty() {
+        let (ca, cb) = (a.colour(&all(a)), b.colour(&all(b)));
+        return (ink_delta(ca, cb), Some(vec![ca]), Some(vec![cb]));
+    }
+    let near = |c: [u8; 3], other: &[[u8; 3]]| other.iter().map(|o| ink_delta(c, *o)).fold(255.0, f64::min);
+    let d = (0..cs.len()).map(|k| match (ga[k], gb[k]) {
+        (Some((_, x)), Some((_, y))) => ink_delta(x, y),
+        (Some((_, x)), None) => near(x, &cb),
+        (None, Some((_, y))) => near(y, &ca),
+        (None, None) => 0.0,
+    }).fold(0.0, f64::max);
+    (d, Some(ca), Some(cb))
 }
 /// The largest per-channel difference of two ink colours.
 fn ink_delta(a: [u8; 3], b: [u8; 3]) -> f64 { (0..3).map(|c| a[c].abs_diff(b[c])).max().unwrap() as f64 }
@@ -697,13 +834,19 @@ fn judge_control(n: &Node, rune: RuneFacts, labels: &[(String, [f64; 4])], glyph
     // delta. With no ink on either side there is no text to judge.
     let hidden = |i: usize| { let (fx, fy) = ((i % a.w) as f64 / scale, (i / a.w) as f64 / scale);
         n.covered.iter().any(|k| fx >= k[0] && fx < k[0] + k[2] && fy >= k[1] && fy < k[1] + k[3]) };
-    let (ja, rb) = (ink_colour_visible(a, &text_px, &hidden), ink_colour_visible(b, &text_px, &hidden));
+    let (jp, rp) = (ink_pixels(a, &text_px, &hidden), ink_pixels(b, &text_px, &hidden));
+    let (d, jc, rc) = ink_compare(jp.as_ref(), rp.as_ref());
+    let (ja, rb) = (jc.as_ref().map(|c| c[0]), rc.as_ref().map(|c| c[0]));
     if ja.is_some() || rb.is_some() {
-        let d = match (ja, rb) { (Some(ja), Some(rb)) => ink_delta(ja, rb), _ => 255.0 };
         let v = ledger.judge(&Target::pixels(&n.key, s, "text_ink_delta"), &Measure::Metric { value: d, budget: TEXT_INK_TOL });
         out["text_ink_delta"] = allowed::metric_json(d);
         out["text_ink_jewel"] = json!(ja);
         out["text_ink_rune"] = json!(rb);
+        // A box with text in two colours lists both, larger part first (#352).
+        if jc.as_ref().is_some_and(|c| c.len() > 1) || rc.as_ref().is_some_and(|c| c.len() > 1) {
+            out["text_ink_colours_jewel"] = json!(jc);
+            out["text_ink_colours_rune"] = json!(rc);
+        }
         if ja.is_none() != rb.is_none() { out["text_ink_missing"] = json!(if ja.is_none() { "jewel" } else { "rune" }); }
         allowed_by.extend(v.allowed_by);
         ok = ok && v.ok;
@@ -843,7 +986,7 @@ fn main() {
         "allowed_differences": entries, "allowed_lint": lint_entries, "shims": shims,
         "provenance": {"jewel": provenance("jewel/provenance.json"), "jewel_styling": provenance("jewel/styling.provenance.json"),
             "jewel_screen": provenance("jewel_screen/provenance.json"), "rune": provenance("rune/provenance.json")},
-        "budgets": {"chrome_tol": CHROME_TOL, "chrome_budget": CHROME_BUDGET, "text_mean_budget": TEXT_MEAN_BUDGET, "text_ink_tol": TEXT_INK_TOL, "text_ink_share": TEXT_INK_SHARE, "text_ink_floor": TEXT_INK_FLOOR, "image_mean_budget": IMAGE_MEAN_BUDGET, "bounds_tol_pt": BOUNDS_TOL_PT}});
+        "budgets": {"chrome_tol": CHROME_TOL, "chrome_budget": CHROME_BUDGET, "text_mean_budget": TEXT_MEAN_BUDGET, "text_ink_tol": TEXT_INK_TOL, "text_ink_share": TEXT_INK_SHARE, "text_ink_floor": TEXT_INK_FLOOR, "ink_split": INK_SPLIT, "ink_split_share": INK_SPLIT_SHARE, "ink_present_share": INK_PRESENT_SHARE, "image_mean_budget": IMAGE_MEAN_BUDGET, "bounds_tol_pt": BOUNDS_TOL_PT}});
     std::fs::write(root.join("report.json"), serde_json::to_string_pretty(&report).unwrap()).unwrap();
     let fails = report.to_string().matches("\"ok\":false").count();
     println!("{}", serde_json::to_string_pretty(&report).unwrap());
@@ -1311,6 +1454,94 @@ mod text_ink_tests {
         assert_eq!(v["ok"], json!(true), "{v}");
         let v = verdict(&glyphs(GRAY_8, 0.4, 2), &glyphs(GRAY_7, 0.4, 2));
         assert_eq!(v["text_ink_delta"].as_f64(), Some(23.0), "a wrong colour still fails: {v}");
+    }
+
+    /// A body with white text and a blue link, as in a Got It body (#352): `links` of the 8 glyphs
+    /// are in `link`, the rest in white. With the link near half of the ink, the median of all of
+    /// it was a mix of the two that flipped with one glyph.
+    fn two_colours(link: [u8; 3], links: usize) -> Img { two_colours_aa(link, links, 0.4) }
+    fn two_colours_aa(link: [u8; 3], links: usize, aa: f64) -> Img {
+        let mut im = text(WHITE, aa);
+        let blue = glyphs(link, aa, links);
+        for (k, p) in blue.px.iter().enumerate() { if *p != BG { im.px[k] = *p; } }
+        im
+    }
+    const WHITE: [u8; 3] = [223, 225, 229];
+    const LINK: [u8; 3] = [136, 173, 247];
+
+    #[test]
+    fn text_in_two_colours_is_judged_by_each_colour() {
+        // Four of eight glyphs blue on one side, five on the other: each colour is the same.
+        let v = verdict(&two_colours(LINK, 4), &two_colours(LINK, 5));
+        assert_eq!(v["text_ink_delta"].as_f64(), Some(0.0), "{v}");
+        assert_eq!(v["text_ink_colours_jewel"].as_array().map(|c| c.len()), Some(2), "{v}");
+        assert_eq!(v["ok"], json!(true), "{v}");
+        let ink = ink_pixels(&two_colours(LINK, 3), &(0..120 * 44).collect::<Vec<_>>(), &|_| false).unwrap();
+        let (d, all, _) = ink_compare(Some(&ink), Some(&ink));
+        assert_eq!(d, 0.0);
+        let mut all = all.unwrap();
+        all.sort();
+        assert_eq!(all, vec![LINK, WHITE]);
+    }
+
+    #[test]
+    fn a_wrong_or_missing_second_colour_still_fails() {
+        // The link drawn in a darker blue.
+        let v = verdict(&two_colours(LINK, 4), &two_colours([116, 153, 227], 4));
+        assert_eq!(v["text_ink_delta"].as_f64(), Some(20.0), "{v}");
+        assert_eq!(v["ok"], json!(false), "{v}");
+        // The link drawn in the text's colour: Jewel's blue has no match on Ruwel's side.
+        let v = verdict(&two_colours(LINK, 4), &text(WHITE, 0.4));
+        assert_eq!(v["text_ink_delta"].as_f64(), Some(87.0), "{v}");
+        assert_eq!(v["ok"], json!(false), "{v}");
+    }
+
+    /// A second colour near the share limit: one blue glyph of eight on one side (12.5% of the text)
+    /// and two on the other (25%), as with the dropdown link's edge in the gate. Grouped one side at a
+    /// time, only the second side split, and the white matched against a mix measured 198.
+    #[test]
+    fn a_colour_near_the_share_limit_groups_the_same_on_both_sides() {
+        let v = verdict(&two_colours(LINK, 1), &two_colours(LINK, 2));
+        assert_eq!(v["text_ink_delta"].as_f64(), Some(0.0), "{v}");
+        assert_eq!(v["ok"], json!(true), "{v}");
+    }
+
+    /// One link glyph of eight, with only the anti-aliasing different (Codex on #359): the link's
+    /// share of the text's pixels moves from 12.5% to 22%, across the share limit. Grouped one side
+    /// at a time, only one side had a link colour, and the same colours measured 87.
+    #[test]
+    fn anti_aliasing_alone_does_not_make_a_colour_on_one_side_only() {
+        let v = verdict(&two_colours_aa(LINK, 1, 0.4), &two_colours_aa(LINK, 1, 0.5));
+        assert_eq!(v["text_ink_delta"].as_f64(), Some(0.0), "{v}");
+        assert_eq!(v["ok"], json!(true), "{v}");
+    }
+
+    /// A label with only a few ink pixels in each colour (Codex on #359): no group is large enough
+    /// to hold a colour, so the ink is judged as one colour instead of leaving a side with none.
+    #[test]
+    fn a_few_pixels_in_two_colours_are_judged_as_one() {
+        let few = |a: [u8; 3], b: [u8; 3]| {
+            let mut im = Img { w: 120, h: 44, px: vec![BG; 120 * 44] };
+            for x in 30..33 { im.px[20 * 120 + x] = [a[0], a[1], a[2], 255]; }
+            for x in 60..63 { im.px[20 * 120 + x] = [b[0], b[1], b[2], 255]; }
+            im
+        };
+        let v = verdict(&few(WHITE, LINK), &few(WHITE, LINK));
+        assert_eq!(v["text_ink_delta"].as_f64(), Some(0.0), "{v}");
+        let v = verdict(&few(WHITE, WHITE), &few(LINK, LINK));
+        assert_eq!(v["text_ink_delta"].as_f64(), Some(87.0), "a wrong colour still fails: {v}");
+    }
+
+    /// Gray 7 and gray 8 are one text colour drawn wrong, not two colours: a box with both does
+    /// not split, because they are 23 apart, under INK_SPLIT.
+    #[test]
+    fn close_colours_do_not_split() {
+        let mut im = text(GRAY_8, 0.4);
+        let g7 = glyphs(GRAY_7, 0.4, 4);
+        for (k, p) in g7.px.iter().enumerate() { if *p != BG { im.px[k] = *p; } }
+        let idx: Vec<usize> = (0..120 * 44).collect();
+        let ink = ink_pixels(&im, &idx, &|_| false).unwrap();
+        assert_eq!(ink_centres(&ink.px.iter().map(|p| unit3(p.2)).collect::<Vec<_>>()).len(), 1);
     }
 
     /// A box with no text in it has no ink, rather than the colour of its noise.

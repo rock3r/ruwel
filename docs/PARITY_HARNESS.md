@@ -74,6 +74,38 @@ The tolerance of 4 was calibrated on this Mac (Apple M1 Max, 2x on-screen golden
 renders, every text control of every current fixture measures 0: 264 controls in 40 scenes. With
 the dark disabled radio label drawn in gray 7 instead of gray 8, the label measures 23.
 
+### Text in more than one colour
+
+A label box can hold text in more than one colour, such as a Got It body with a link (#352). The
+median of all its ink is then a mix of the colours, which neither side draws. When two colours are
+near half each, a few pixels move that mix a long way.
+
+So the check first groups the text's pixels by colour. It groups them by the direction of their
+offset from the background, not by their distance. A colour's anti-aliased edges lie between the
+colour and the background, so they point the same way as the colour and stay in its group. A
+different colour points another way. Gray 7 and gray 8 point the same way, so a wrong gray is one
+group, and it still fails as before.
+
+The rules for a group:
+
+- It starts from a direction that at least 15% of the text's pixels share (`INK_SPLIT_SHARE`), on a
+  grid of 0.1 (`INK_SPLIT`). A few odd pixels, such as an icon's, never make a group.
+- Groups closer than 0.1, or smaller than 15%, join the nearest other group. There are at most three.
+- Both sides are grouped together, so they get the same groups. A colour near the 15% limit cannot
+  make a group on one side only.
+
+With one group, the ink is exactly as for one colour. With more, each side's ink per group is the
+median of that group's furthest pixels, and the check compares each group's colour on the two
+sides. A side holds a group's colour when at least 2% of its text's pixels are in the group
+(`INK_PRESENT_SHARE`). A colour that only one side holds, such as a link drawn in the text's colour,
+is compared with the nearest colour on the other side, so it fails. A report entry with more than
+one colour lists them as `text_ink_colours_jewel` and `text_ink_colours_rune`, the larger group
+first.
+
+Measured headless on this Mac, against the comparator before the change: of 3,741 ink values, only
+the two-colour Got It bodies moved. `gii_mixed_body` went from 65 to 0, and `gib2_rich_body` from 1
+to 0.
+
 ## Allowed differences
 
 `parity/allowed_differences.json` lists the differences from Jewel that we know about and accept for
