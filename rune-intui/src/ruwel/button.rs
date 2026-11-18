@@ -33,7 +33,13 @@ impl ButtonKind {
 #[track_caller]
 pub fn button<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, kind: ButtonKind,
                         enabled: bool, on_click: fn(&mut S)) -> El {
-    styled_button(s, t, key, label, kind.style(t), enabled, move |s: &mut S, _: &mut rune::Tx| on_click(s))
+    let comp = match kind {
+        ButtonKind::Default => "DefaultButton",
+        ButtonKind::Outlined => "OutlinedButton",
+        ButtonKind::SlimDefault => "DefaultSlimButton",
+        ButtonKind::SlimOutlined => "OutlinedSlimButton",
+    };
+    styled_button_named(comp, s, t, key, label, kind.style(t), enabled, move |s: &mut S, _: &mut rune::Tx| on_click(s))
 }
 
 /// A Jewel button with a style of its own, as a `DefaultButton` given `style`: the Got It tooltip's
@@ -42,13 +48,28 @@ pub fn button<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str
 #[track_caller]
 pub fn styled_button<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, style: &ButtonStyle,
                                enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static) -> El {
+    styled_button_named("StyledButton", s, t, key, label, style, enabled, on_click)
+}
+
+#[allow(clippy::too_many_arguments)]
+#[track_caller]
+fn styled_button_named<S: HasIx>(comp: &'static str, s: &S, t: &Theme, key: &'static str, label: &'static str, style: &ButtonStyle,
+                                 enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static) -> El {
+    let caller = std::panic::Location::caller();
     let st = s.ix().state(key, enabled);
     let (m, c) = (&style.metrics, &style.colors);
-    let (bg, content) = (c.background_for(st), c.content_for(st));
+    let (bg, content, border_col) = (c.background_for(st), c.content_for(st), c.border_for(st));
+    super::inspector::record_component(key, comp, caller, Some(st), || vec![
+        ("label", label.to_owned()),
+        ("background", bg.map_or_else(|| "None".into(), super::inspector::format_color)),
+        ("border", format!("{} ({:.1} pt)", super::inspector::format_color(border_col), m.border_width)),
+        ("content", super::inspector::format_color(content)),
+        ("min_size", format!("{:.0}×{:.0} pt", m.min_size.width, m.min_size.height)),
+    ]);
     let mut b = row().key(key).role("button").label(label).focusable(enabled).disabled(!enabled)
         .min_w(m.min_size.width).min_h(m.min_size.height)
         .pl(m.padding.start).pr(m.padding.end).pt(m.padding.top).pb(m.padding.bottom)
-        .radius(m.corner_size).border(m.border_width, c.border_for(st))
+        .radius(m.corner_size).border(m.border_width, border_col)
         .center().no_focus_ring()
         .child(text(label).font(t.body()).rounded_lines().color(content));
     if st.focused && enabled {

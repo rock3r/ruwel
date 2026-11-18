@@ -74,14 +74,20 @@ fn checkbox_suffixes(state: ToggleableState, f: ComponentState) -> [&'static str
 /// the next state, as in Jewel.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-fn checkbox_impl<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+fn checkbox_impl<S: HasIx>(comp: &'static str, s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
                            shows_label: bool, state: ToggleableState, enabled: bool, on_click: fn(&mut S)) -> El {
+    let caller = std::panic::Location::caller();
     let mut f = s.ix().state(key, enabled).with_selected(state != ToggleableState::Off);
     f.indeterminate = state == ToggleableState::Indeterminate;
     let (m, cs) = (&t.checkbox.metrics, &t.checkbox.colors);
     let size = m.checkbox_size.width;
     let h = hints(t);
     let path = pick(icons, &h, t.checkbox.icons.checkbox.new_ui_path, &checkbox_suffixes(state, f), size, scale);
+    super::inspector::record_component(key, comp, caller, Some(f), || vec![
+        ("toggle_state", format!("{state:?}")),
+        ("shows_label", shows_label.to_string()),
+        ("icon_asset", path.clone()),
+    ]);
     let cell = row().size(m.checkbox_size.width, m.checkbox_size.height).child(icons.icon_themed(&path, &h, size, scale));
     let r = row().key(key).role("checkbox").label(label).focusable(enabled).disabled(!enabled).no_focus_ring().center_y();
     let r = match state { ToggleableState::Indeterminate => r.checked_mixed(), _ => r.checked(state == ToggleableState::On) };
@@ -103,7 +109,7 @@ fn checkbox_impl<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'s
 #[track_caller]
 pub fn checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
                           checked: bool, enabled: bool, on_toggle: fn(&mut S)) -> El {
-    checkbox_impl(s, t, icons, scale, key, label, true, checked.into(), enabled, on_toggle)
+    checkbox_impl("Checkbox", s, t, icons, scale, key, label, true, checked.into(), enabled, on_toggle)
 }
 
 /// A Jewel checkbox without a label (`Checkbox`): the icon in its cell. `label` names it for
@@ -112,7 +118,7 @@ pub fn checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'st
 #[track_caller]
 pub fn bare_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
                                checked: bool, enabled: bool, on_toggle: fn(&mut S)) -> El {
-    checkbox_impl(s, t, icons, scale, key, label, false, checked.into(), enabled, on_toggle)
+    checkbox_impl("Checkbox", s, t, icons, scale, key, label, false, checked.into(), enabled, on_toggle)
 }
 
 /// A Jewel checkbox that can also be indeterminate (`TriStateCheckboxRow`), with its label.
@@ -120,7 +126,7 @@ pub fn bare_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key:
 #[track_caller]
 pub fn tri_state_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
                                     state: ToggleableState, enabled: bool, on_click: fn(&mut S)) -> El {
-    checkbox_impl(s, t, icons, scale, key, label, true, state, enabled, on_click)
+    checkbox_impl("TriStateCheckbox", s, t, icons, scale, key, label, true, state, enabled, on_click)
 }
 
 /// A Jewel checkbox that can also be indeterminate, without a label (`TriStateCheckbox`).
@@ -128,7 +134,7 @@ pub fn tri_state_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32,
 #[track_caller]
 pub fn bare_tri_state_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
                                          state: ToggleableState, enabled: bool, on_click: fn(&mut S)) -> El {
-    checkbox_impl(s, t, icons, scale, key, label, false, state, enabled, on_click)
+    checkbox_impl("TriStateCheckbox", s, t, icons, scale, key, label, false, state, enabled, on_click)
 }
 
 /// A Jewel radio button (`RadioButtonRow`): the `radio*.svg` icon in its cell, then the label.
@@ -152,11 +158,17 @@ pub fn bare_radio<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'
 #[track_caller]
 fn radio_impl<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
                         shows_label: bool, selected: bool, enabled: bool, on_select: fn(&mut S)) -> El {
+    let caller = std::panic::Location::caller();
     let f = s.ix().state(key, enabled).with_selected(selected);
     let (m, cs) = (&t.radio_button.metrics, &t.radio_button.colors);
     let size = m.radio_button_size.width;
     let h = hints(t);
     let path = pick(icons, &h, t.radio_button.icons.radio_button.new_ui_path, &[if selected { "Selected" } else { "" }, stateful_suffix(f)], size, scale);
+    super::inspector::record_component(key, "RadioButton", caller, Some(f), || vec![
+        ("selected", selected.to_string()),
+        ("shows_label", shows_label.to_string()),
+        ("icon_asset", path.clone()),
+    ]);
     let cell = row().size(m.radio_button_size.width, m.radio_button_size.height).child(icons.icon_themed(&path, &h, size, scale));
     let r = row().key(key).role("radio").label(label).checked(selected).focusable(enabled).disabled(!enabled)
         .no_focus_ring().center_y();

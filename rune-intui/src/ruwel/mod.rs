@@ -11,6 +11,7 @@ pub mod icon_button;
 pub mod icons;
 pub mod interaction;
 pub mod info_text;
+pub mod inspector;
 pub mod wrapping;
 pub mod lazy_tree;
 pub mod layout_lint;
@@ -63,6 +64,7 @@ pub use banner::{BannerIcon, BannerKind, BannerLink, default_banner, inline_bann
 pub use divider::{DividerLook, Orientation, divider, divider_with};
 pub use group_header::group_header;
 pub use info_text::info_text;
+pub use inspector::{HasInspector, Inspector};
 pub use link::{external_link, link};
 pub use progress_bar::{horizontal_progress_bar, indeterminate_horizontal_progress_bar};
 pub use scrollable_container::{HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container};

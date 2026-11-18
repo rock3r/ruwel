@@ -30,7 +30,13 @@ const MOUSE_SLOP: f32 = 0.125;
 #[track_caller]
 pub fn slider<S: HasIx>(s: &S, t: &Theme, key: &'static str, value: f32, range: (f32, f32), steps: u32, enabled: bool,
                         on_change: fn(&mut S, f32), on_finished: fn(&mut S)) -> El {
+    let caller = std::panic::Location::caller();
     let st = s.ix().state(key, enabled);
+    super::inspector::record_component(key, "Slider", caller, Some(st), || vec![
+        ("value", format!("{value:.2}")),
+        ("range", format!("{:.1}..={:.1}", range.0, range.1)),
+        ("steps", steps.to_string()),
+    ]);
     let (c, m) = (&t.slider.colors, &t.slider.metrics);
     let (thumb_w, thumb_h, bw) = (m.thumb_size.width, m.thumb_size.height, m.thumb_border_width);
     let ticks = ticks(steps);

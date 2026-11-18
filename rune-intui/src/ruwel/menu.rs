@@ -121,17 +121,39 @@ pub struct MenuItem<S> {
     pub selected: bool,
     /// What a click, Enter or Space on the item does, before the menu closes.
     pub on_click: Action<S>,
+    caller: &'static std::panic::Location<'static>,
 }
 
 impl<S: 'static> MenuItem<S> {
     /// An enabled item with no icon and no keybinding.
+    #[track_caller]
     pub fn new(key: &'static str, text: &'static str, on_click: fn(&mut S)) -> MenuItem<S> {
-        Self::with_tx(key, text, move |s: &mut S, _: &mut Tx| on_click(s))
+        let caller = std::panic::Location::caller();
+        MenuItem {
+            key,
+            text,
+            icon: None,
+            keybinding: &[],
+            enabled: true,
+            selected: false,
+            on_click: Rc::new(move |s: &mut S, _: &mut Tx| on_click(s)),
+            caller,
+        }
     }
     /// [`MenuItem::new`] with an action that takes the transaction, for the clipboard, and may
     /// capture what it acts on, such as a text field's `TextEdit` accessor.
+    #[track_caller]
     pub fn with_tx(key: &'static str, text: &'static str, on_click: impl Fn(&mut S, &mut Tx) + 'static) -> MenuItem<S> {
-        MenuItem { key, text, icon: None, keybinding: &[], enabled: true, selected: false, on_click: Rc::new(on_click) }
+        MenuItem {
+            key,
+            text,
+            icon: None,
+            keybinding: &[],
+            enabled: true,
+            selected: false,
+            on_click: Rc::new(on_click),
+            caller: std::panic::Location::caller(),
+        }
     }
     pub fn icon(self, icon: IconKey) -> Self { MenuItem { icon: Some(icon), ..self } }
     pub fn keybinding(self, parts: &'static [&'static str]) -> Self { MenuItem { keybinding: parts, ..self } }
@@ -148,12 +170,22 @@ pub struct Submenu<S> {
     pub icon: Option<IconKey>,
     pub enabled: bool,
     pub entries: Vec<MenuEntry<S>>,
+    caller: &'static std::panic::Location<'static>,
 }
 
 impl<S> Submenu<S> {
     /// An enabled submenu item with no icon.
+    #[track_caller]
     pub fn new(key: &'static str, popup_key: &'static str, text: &'static str, entries: Vec<MenuEntry<S>>) -> Submenu<S> {
-        Submenu { key, popup_key, text, icon: None, enabled: true, entries }
+        Submenu {
+            key,
+            popup_key,
+            text,
+            icon: None,
+            enabled: true,
+            entries,
+            caller: std::panic::Location::caller(),
+        }
     }
     pub fn icon(self, icon: IconKey) -> Self { Submenu { icon: Some(icon), ..self } }
     pub fn enabled(self, enabled: bool) -> Self { Submenu { enabled, ..self } }
@@ -477,7 +509,25 @@ fn menu_level<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: &MenuPro
             .shadow(m.shadow_size / 2.0, blur, c.shadow)
             .child(col().clip_rounded(corner).pl(cp.start).pr(cp.end).pt(cp.top).pb(cp.bottom).child(items))
             .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(corner).border(m.border_width, c.border).inert().a11y_hidden());
-        match container_key { Some(k) => frame.key(k), None => frame }
+        if let Some(ck) = container_key {
+            super::inspector::record_component(
+                ck,
+                "PopupMenu",
+                std::panic::Location::caller(),
+                None,
+                || vec![("depth", depth.to_string())],
+            );
+            frame.key(ck)
+        } else {
+            super::inspector::record_component(
+                key,
+                "PopupMenu",
+                std::panic::Location::caller(),
+                None,
+                || vec![("depth", depth.to_string())],
+            );
+            frame
+        }
     });
     popup::popup_layer(cx, key, props, handlers, placement, container)
 }
@@ -527,9 +577,9 @@ fn clear_focus_on_leave<S: HasIx>(keys: Rc<Vec<&'static str>>, depth: usize, sta
 
 /// `MenuItemBase` and `MenuSubmenuItem`, both laid out by `MenuItemLayout`.
 fn item<S: HasIx>(s: &S, t: &Theme, ms: &MenuStyle, icons: &Icons, lv: &Level<S>, e: Entry<S>) -> El {
-    let (key, label, icon, enabled, selected) = match e {
-        Entry::Item(i) => (i.key, i.text, i.icon, i.enabled, i.selected),
-        Entry::Submenu(m) => (m.key, m.text, m.icon, m.enabled, false),
+    let (key, label, icon, enabled, selected, caller) = match e {
+        Entry::Item(i) => (i.key, i.text, i.icon, i.enabled, i.selected, i.caller),
+        Entry::Submenu(m) => (m.key, m.text, m.icon, m.enabled, false, m.caller),
     };
     let submenu = matches!(e, Entry::Submenu(_));
     let depth = lv.depth;
@@ -564,6 +614,25 @@ fn item<S: HasIx>(s: &S, t: &Theme, ms: &MenuStyle, icons: &Icons, lv: &Level<S>
     // The label wraps, as Jewel's `Text` does (`softWrap`), when the window narrows the menu (#267).
     r = r.child(row().grow(1.0).shrink().child(super::wrapping::wrapping_text(&t.default_text_style, lv.scale, label).shrink().color(content)));
     let hint = match e { Entry::Item(i) => keybinding_hint(i.keybinding), Entry::Submenu(_) => String::new() };
+    super::inspector::record_component(
+        key,
+        if submenu { "MenuSubmenuItem" } else { "MenuItem" },
+        caller,
+        Some(st),
+        || {
+            let mut insp_props = Vec::new();
+            if !hint.is_empty() {
+                insp_props.push(("keybinding", hint.clone()));
+            }
+            if let Some(ic) = icon {
+                insp_props.push(("icon_asset", ic.new_ui_path().to_owned()));
+            }
+            if submenu {
+                insp_props.push(("submenu_open", open.to_string()));
+            }
+            insp_props
+        },
+    );
     match e {
         Entry::Item(_) if lv.any_keybinding => {
             let tint = st.choose(c.keybinding_tint, c.keybinding_tint_disabled, c.keybinding_tint_focused, c.keybinding_tint_pressed,

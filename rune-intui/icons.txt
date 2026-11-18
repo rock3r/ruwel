@@ -34,3 +34,8 @@ expui/general/cut.svg
 expui/general/copy.svg
 expui/general/paste.svg
 expui/actions/replace.svg
+expui/general/locate.svg
+expui/general/refreshAuto.svg
+expui/general/filter.svg
+expui/general/moreVertical.svg
+expui/general/hide.svg

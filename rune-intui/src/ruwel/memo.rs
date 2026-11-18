@@ -39,14 +39,20 @@ thread_local! {
 #[track_caller]
 #[allow(clippy::disallowed_methods)]
 pub fn memo_pure<P: Hash>(id: impl Into<String>, props: P, render: fn(&P) -> El) -> El {
+    let caller = std::panic::Location::caller();
     let id = id.into();
     #[cfg(debug_assertions)]
-    let _open = pass::open(&id, std::panic::Location::caller());
+    let _open = pass::open(&id, caller);
     if BYPASS.get() {
         // What Rune does outside a view: build, then key the root.
         return render(&props).key(id);
     }
-    rune::memo::memo(id, &props, || render(&props))
+    let tracking = super::inspector::is_tracking();
+    let visit = super::inspector::note_memo_visit(&id, caller);
+    rune::memo::memo(id, (&props, tracking), || {
+        let _scope = super::inspector::enter_memo_render(visit);
+        render(&props)
+    })
 }
 
 /// Runs `build`, the building of one view, as one pass of the duplicate-id check.

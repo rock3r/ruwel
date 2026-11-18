@@ -255,6 +255,7 @@ pub fn popup_layer<S: HasIx>(cx: &Cx<S>, key: &'static str, props: PopupProperti
         .pointer_buttons([PointerButton::Primary, PointerButton::Secondary, PointerButton::Middle])
         .on_drag(move |s: &mut S, d, tx| { super::interaction::note_press(s, d.phase); if d.phase == rune::Phase::Down && outside { dismiss(s, tx) } })
         .on_any_press(move |s: &mut S, seen: rune::el::PressSeen, tx| {
+            if super::inspector::is_picking_active() { return }
             let (button, at) = (seen.button, seen.at);
             if button != PointerButton::Secondary || !outside { return }
             if panel_rect.is_some_and(|r| within(&r, at)) || covered_by.iter().any(|r| within(r, at)) { return }

@@ -4,6 +4,7 @@ use super::text_context_menu::{HasTextMenu, TextMenuKeys, text_menu_area};
 use super::{ComponentState, HasIx, Theme};
 use rune::{Cx, El, TextEdit, row, text_input};
 
+#[track_caller]
 pub fn text_field<S: HasIx>(t: &Theme, key: &'static str, edit: &TextEdit, placeholder: &'static str,
                               enabled: bool, access: fn(&mut S) -> &mut TextEdit) -> El {
     field(t, key, edit, placeholder, enabled, access, false)
@@ -13,13 +14,16 @@ pub fn text_field<S: HasIx>(t: &Theme, key: &'static str, edit: &TextEdit, place
 /// it, and Rune's own field menu stays shut. The app attaches `text_context_menu` at the window
 /// root.
 #[allow(clippy::too_many_arguments)]
+#[track_caller]
 pub fn text_field_with_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, keys: TextMenuKeys, edit: &TextEdit, placeholder: &'static str,
                                              enabled: bool, access: fn(&mut S) -> &mut TextEdit) -> El {
     text_menu_area(cx, s, field(t, keys.field, edit, placeholder, enabled, access, true), keys, enabled, access)
 }
 
+#[track_caller]
 fn field<S: HasIx>(t: &Theme, key: &'static str, edit: &TextEdit, placeholder: &'static str,
                    enabled: bool, access: fn(&mut S) -> &mut TextEdit, own_menu: bool) -> El {
+    let caller = std::panic::Location::caller();
     let focused = edit.focused && enabled;
     let (c, m) = (&t.text_field.colors, &t.text_field.metrics);
     // Rune's text input reports focus but not hover or press, so those stay false. Window
@@ -30,6 +34,16 @@ fn field<S: HasIx>(t: &Theme, key: &'static str, edit: &TextEdit, placeholder: &
     // Jewel's disabled background is unspecified. Ruwel keeps the normal background, as the spike
     // did; the text field's own issue checks this against Jewel's pixels.
     let bg = c.background_for(st).unwrap_or(c.background);
+    if !key.starts_with("__insp_") {
+        super::inspector::record_component(key, "TextField", caller, Some(st), || {
+            let sel = edit.range();
+            vec![
+                ("text_len", format!("{} chars", edit.text.chars().count())),
+                ("selection", format!("{}..{}", sel.0, sel.1)),
+                ("placeholder", format!("{placeholder:?}")),
+            ]
+        });
+    }
     let input = text_input(edit, t.body()).single_line().on_edit(move |s: &mut S| access(s))
         .placeholder(placeholder, c.placeholder).color(content).caret(caret, t.extras.text_selection_background)
         .disabled(!enabled).w_full()

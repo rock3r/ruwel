@@ -49,6 +49,13 @@ Only the bar's empty space drags the window.
 The `hot` feature that this needs is off in every other build. [HOT_RELOAD.md](HOT_RELOAD.md) says
 which edits patch in place and which need a restart.
 
+## Layout inspector
+
+In debug builds, or with `--inspector` or `RUWEL_INSPECTOR=1`, `Ctrl+Alt+Click`
+(`Control+Option+Click` on macOS) or `F12` opens the layout inspector. It is an Int UI tool window
+that shows the live component tree, layout bounds, state rules, `memo_pure` counters and
+layout-linter findings. See [LAYOUT_INSPECTOR.md](LAYOUT_INSPECTOR.md).
+
 ## Web (Chrome, WebGPU)
 
 ```sh

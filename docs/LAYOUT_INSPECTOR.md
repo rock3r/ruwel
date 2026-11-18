@@ -1,0 +1,105 @@
+# Layout inspector
+
+`rune-intui/src/ruwel/inspector.rs` inspects a live Ruwel tree in place. Hold `Ctrl+Alt`
+(`Control+Option` on macOS) and click any control, or press `F12` (`Ctrl+Shift+I` / `Cmd+Option+I`),
+to open an Int UI tool window next to the app, below it, or in a separate OS window.
+
+When closed and not picking, `inspector::wrap` returns the app's root `El` untouched. No wrapper
+box, event handler, or metadata allocation runs, so tree and pixel parity tests see the exact same
+output (`closed_inspector_leaves_tree_and_rects_identical`).
+
+| Dark (`DefaultButton #ok`, Box Model & Layout) | Light (`TriStateCheckbox #cb_all`, State & Paint) |
+| --- | --- |
+| ![Buttons page with DefaultButton #ok selected in Dark theme](img/inspector-spike-box-dark.png) | ![Checkboxes page with TriStateCheckbox #cb_all inspected in Light theme](img/inspector-spike-state-light.png) |
+
+| Open cascading submenu (`#sc_edit_find_text`) | Bottom-docked lint audit (`:lint`) |
+| --- | --- |
+| ![Menus page with cascading Find submenu kept open during Ctrl+Alt+Click](img/inspector-spike-popup-dark.png) | ![Bottom-docked inspector filtered to :lint problems](img/inspector-spike-lint-dark.png) |
+
+## Opening and gating
+
+`inspector::enabled_by_default()` turns the inspector on in debug builds (`cfg!(debug_assertions)`)
+and when `--features inspector` is enabled. Environment variables and command-line flags override
+that default:
+
+| Input | Effect |
+| --- | --- |
+| `Ctrl+Alt+Click` (`Control+Option+Click`) | Picks the control under the pointer without activating it or closing open popups, opens the tool window, and scrolls the tree to the picked row. |
+| `F12` or `Ctrl+Shift+I` (`Cmd+Option+I`) | Opens or hides the inspector. |
+| `Ctrl+Shift+C` (`Cmd+Shift+C`) | Toggles persistent pick mode (same as the header Locate button). `Escape` cancels it. |
+| `--inspector` | Starts the app with the inspector open. |
+| `--inspect <key-or-path>` | Starts the app with `<key-or-path>` selected and revealed. |
+| `RUWEL_INSPECTOR=1` / `RUWEL_INSPECTOR=0` | Forces the inspector on (including release builds) or off (including debug builds). |
+
+## Architecture
+
+The inspector runs on unpatched Rune by combining Rune's settled `Runtime::elements()` and
+`Runtime::instances` slices with a thread-local pass collector that runs only while the inspector
+is open or picking.
+
+```mermaid
+flowchart LR
+    view["inspector::wrap(s, cx, t, build)"] --> pass["run_tracked_pass<br/>record_component (#[track_caller])<br/>note_memo_visit / note_memo_rebuilt"]
+    pass --> rt["Rune Runtime<br/>elements() + instances + Ix"]
+    rt --> lint["layout_lint<br/>lint + lint_runtime"]
+    lint --> bridge["InspectorBridge::capture_if_changed<br/>strips __insp_* chrome<br/>hashes tree + state + meta"]
+    rt --> bridge
+    bridge --> snap["Arc&lt;InspectorSnapshot&gt;"]
+    snap --> docked["Docked tool window<br/>Right or Bottom"]
+    snap --> win["Detached OS window<br/>InspectorWindowApp"]
+    win -- "RemoteCmd (pick, live, guides, select, dock)" --> rt
+```
+
+1. **Zero-cost idle path.** `record_component` accepts a lazy closure and returns after a single
+   thread-local `Cell<bool>` (`TRACKING`) check when the inspector is closed, and `on_frame_drawn`
+   returns before building a snapshot or running `layout_lint` unless the inspector is open or
+   picking.
+2. **Call-site source location.** Public Ruwel widgets carry `#[track_caller]` and pass
+   `Location::caller()` to `record_component`, so the `Source` row names the caller in the app
+   (such as `showcase.rs:186`) rather than the widget helper inside `button.rs`.
+3. **Popup-preserving pick.** While `Ctrl+Alt` or pick mode is active, `render_pick_veil` mounts a
+   transparent raised overlay with `preserve_focus_on_press(true)` and `keeps_text_selection()`,
+   and `popup_layer` checks `inspector::is_picking_active()` before dismissing on outside presses.
+   Both primary clicks and macOS `Control+Click` secondary presses pick inside or outside open
+   cascading menus without closing them.
+4. **Chrome stripping and digest.** `build_snapshot` removes `__insp_*` nodes, strips the docked
+   stage prefix (`__insp_workspace/__insp_stage/`) so paths match the app's canonical paths, runs
+   [layout_lint](LAYOUT_LINT.md) against the stage viewport, and hashes geometry, state, and
+   `InspectMeta` (`props` included) so live frames redraw only when the inspected app changes.
+5. **Detached window sync.** `DockMode::Window` opens a secondary Rune window sharing the same
+   `InspectorBridge`, syncing selection and hover independently of the tree digest and forwarding
+   toolbar, tree selection, hover, and dock actions back to the inspected `AppHandle` via
+   `RemoteCmd`.
+
+## Tool window layout
+
+The inspector uses Ruwel's own Int UI components and theme tokens (`icon_action_button`,
+`toggleable_icon_action_button`, `group_header`, `divider`, `vertical_split_layout`,
+`horizontal_split_layout`, `t.lazy_tree`, `t.text_field`, `t.menu`, and `t.tooltip`):
+
+- **Header bar.** Shows `Inspector`, the problem status widget (`error.svg` and `warning.svg`
+  counts ordered highest severity first, hidden when `lint_count == 0`), `Locate` (pick mode),
+  `RefreshAuto` (live updates vs paused), `More` (layout guides, layout-only nodes, memo counters,
+  and `Dock Right` / `Dock Bottom` / `Window`), and `Hide`.
+- **Filter row.** Filters the tree or the selected node's property rows, separated from the tree by
+  a `1 pt` `borders.normal` line. Prefix queries filter the tree directly: `:lint` (nodes with lint
+  problems), `:focused`, `:hovered`, `:clipped`, `:memo`, and `#key`. The trailing `Filter` toggle
+  switches between Ruwel/semantic components and all layout boxes.
+- **Component tree.** Uses `t.lazy_tree` row metrics and selection colours, preserves named
+  containers in the hierarchy, pins expanded container ancestors at the top as sticky rows while
+  scrolling, reveals picked elements with their parent chain visible above them, shows chevrons
+  only on nodes with visible children, and marks rows that have lint problems with `warning.svg` or
+  `error.svg`.
+- **Scrolling property sheet.** Groups properties under collapsible `group_header` sections:
+  `Lint` (shown when the node has violations), `Layout` (with the neutral concentric `bounds` /
+  `inset` / accent-outlined content Box Model diagram), `State` (`ComponentState` flags, `choose`
+  fill and border rule winners, component props, source location, and `memo_pure` rebuild/skip
+  counts), `Paint` (`12 pt` bordered colour swatches and `#RRGGBB` / `#RRGGBBAA` hex codes),
+  `Text`, and `Accessibility`. Long paths and asset names use middle ellipsis and copy their full
+  text to the clipboard when clicked.
+- **Viewport overlay.** Hover draws a `1 pt` selection-blue outline; selection adds a subtle `10%`
+  fill, quiet `1 pt` dashed alignment guides stopped at the enclosing parent container's bounds,
+  and a `t.tooltip`-styled floating tag placed `4 pt` above or below the element.
+- **Ancestor breadcrumbs.** Sit at the bottom of the tool window, collapse runs of unkeyed layout
+  boxes and middle segments into `…` when space is tight, and truncate with `…` instead of clipping
+  at the right edge.

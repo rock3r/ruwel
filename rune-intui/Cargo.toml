@@ -19,6 +19,9 @@ window-chrome-patch = []
 # Rune's stateful hot reload, for ../hot.sh only. Off by default, so normal builds, tests, the web
 # build and the parity runs never compile subsecond or dioxus-devtools. See docs/HOT_RELOAD.md.
 hot = ["rune/hot"]
+# Enables the interactive Layout Inspector in release builds without setting RUWEL_INSPECTOR=1.
+# Debug builds enable it automatically unless RUWEL_INSPECTOR=0 is set.
+inspector = []
 
 [dependencies]
 png = "0.17"

@@ -66,6 +66,7 @@ Using the components:
 | [got-it-tooltip.md](docs/got-it-tooltip.md) | The Got It tooltip |
 | [icons.md](docs/icons.md) | Icons |
 | [memo.md](docs/memo.md) | Memoized subtrees and Rune's performance warnings |
+| [LAYOUT_INSPECTOR.md](docs/LAYOUT_INSPECTOR.md) | The live layout inspector: shortcuts, panels and the detached window |
 
 How it works:
 

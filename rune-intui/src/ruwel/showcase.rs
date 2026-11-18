@@ -12,7 +12,7 @@ use super::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip, HasScrolls, S
             TooltipState, icon_action_tooltip_placement, tooltip_area, tooltip_popup, tooltip_text};
 use super::icons::AllIconsKeys;
 use super::popup::{self, PopupHandlers, PopupPlacement, PopupProperties};
-use rune::{Align, Side, App as RuneApp, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
+use rune::{Align, Side, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
 pub mod icons;
 
@@ -117,6 +117,8 @@ struct App {
     tree_search: super::speed_search::SpeedSearch,
     /// The Tooltips page: one tooltip area's state per control, in the order of `TIPS`.
     tips: [TooltipState; TIPS.len()],
+    /// The Layout Inspector (`Ctrl+Alt+Click`, `F12`, or `--inspector`).
+    inspector: super::inspector::Inspector,
 }
 
 impl Default for App {
@@ -130,13 +132,18 @@ impl Default for App {
               run_open: false, run_menu: Default::default(), ran: None,
               sort_open: false, sort_menu: Default::default(), sort_by: "name", combo_open: false, combo_choice: 0, fruit: ListComboState::default(),
               search_files: showcase_search_files(), file_search: Default::default(),
-              search_tree: showcase_search_tree(), tree_search: Default::default(), tips: Default::default() }
+              search_tree: showcase_search_tree(), tree_search: Default::default(), tips: Default::default(),
+              inspector: super::inspector::Inspector::default() }
     }
 }
 
 impl HasIx for App {
     fn ix(&self) -> &Ix { &self.ix }
     fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+}
+impl super::inspector::HasInspector for App {
+    fn inspector(&self) -> &super::inspector::Inspector { &self.inspector }
+    fn inspector_mut(&mut self) -> &mut super::inspector::Inspector { &mut self.inspector }
 }
 impl super::text_context_menu::HasTextMenu for App {
     fn text_menu(&self) -> &super::text_context_menu::TextMenuState<App> { &self.text_menu }
@@ -431,7 +438,9 @@ fn title_bar(s: &App, t: &Theme, scale: f32) -> El {
         .child(row().size(h, h).center().child(theme)))
 }
 
-fn view(s: &App, cx: &mut Cx<App>) -> El { view_pass(|| page(s, cx)) }
+fn view(s: &App, cx: &mut Cx<App>) -> El {
+    super::inspector::wrap(s, cx, &theme(s.mode), |s, cx| view_pass(|| page(s, cx)))
+}
 
 fn page(s: &App, cx: &mut Cx<App>) -> El {
     let t = &theme(s.mode);
@@ -1308,7 +1317,7 @@ fn showcase_spec() -> AppSpec<App> {
 pub fn run() {
     // macOS: Jewel's DecoratedWindow look. A transparent title bar with the content under it, the
     // traffic lights inside our 40 dp bar, and only `.window_drag()` regions moving the window.
-    RuneApp::new(showcase_spec())
+    super::inspector::attach(showcase_spec(), |s| s.mode == Mode::Dark)
         .chrome(Chrome { full_size_content: true, traffic_lights: Some((14.0, 13.0)), drag_regions: true })
         .run();
 }
@@ -2065,4 +2074,344 @@ mod tests {
         }
         assert!(bad.is_empty(), "showcase accessibility role issues:\n  {}", bad.join("\n  "));
     }
+
+    #[test]
+    fn ctrl_alt_click_on_showcase_opens_the_layout_inspector() {
+        let app = App { inspector: super::super::inspector::Inspector::enabled(), ..App::default() };
+        let mut rt = crate::ruwel::fonts::runtime(app, view, (1180.0, 680.0), Env::new(false, 2.0));
+        settle(&mut rt);
+        let (x, y) = rt.find("ok").expect("OK button mounted");
+        super::super::inspector::ctrl_alt_click(&mut rt, x, y);
+        settle(&mut rt);
+        let snap = super::super::inspector::sync_runtime(&mut rt);
+        settle(&mut rt);
+
+        assert_eq!(rt.state.clicks, 0, "Ctrl+Alt+Click inspects without clicking OK");
+        assert!(rt.state.inspector.open, "inspector docked panel opens");
+        let sel = rt.state.inspector.resolve_selected(&snap).expect("selected node");
+        assert_eq!(sel.info.key.as_deref(), Some("ok"));
+        let meta = sel.meta.as_ref().expect("DefaultButton metadata");
+        assert_eq!(meta.component, "DefaultButton");
+        assert!(
+            meta.caller.expect("caller location").file().ends_with("showcase.rs"),
+            "#[track_caller] points at showcase.rs"
+        );
+        assert_eq!(snap.summary.lint_count, 0, "Buttons page reports 0 layout lint violations");
+
+        // Parent container `box #content` stays visible directly above `DefaultButton #ok`,
+        // and unrelated navigation rows (`tab #nav26`) are scrolled out of view.
+        let content_path = snap.find("content").expect("content container").info.path.clone();
+        let nav26_path = snap.find("nav26").expect("nav26 tab").info.path.clone();
+        let content_key = super::super::inspector::tree_row_key(&content_path);
+        let ok_key = super::super::inspector::tree_row_key(&sel.info.path);
+        let nav26_key = super::super::inspector::tree_row_key(&nav26_path);
+        let els = rt.elements();
+        let content_row = els.iter().find(|e| e.key.as_deref() == Some(content_key.as_str())).unwrap();
+        let ok_row = els.iter().find(|e| e.key.as_deref() == Some(ok_key.as_str())).unwrap();
+        let nav26_row = els.iter().find(|e| e.key.as_deref() == Some(nav26_key.as_str())).unwrap();
+        assert!(
+            content_row.visible[3] >= 20.0 && content_row.rect[1] < ok_row.rect[1],
+            "box #content must sit visible above DefaultButton #ok"
+        );
+        assert_eq!(nav26_row.visible[3], 0.0, "tab #nav26 must not appear above DefaultButton #ok");
+    }
+
+    #[test]
+    #[ignore = "regenerates docs/img/inspector-spike-*.png on demand"]
+    fn regenerate_inspector_spike_screenshots() {
+        use crate::ruwel::icons::IconHints;
+        use crate::ruwel::inspector::{DockMode, HasInspector, Inspector, wrap};
+        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer, write_png};
+        use rune::{Key, KeyEvent, Mods, spacer};
+        use std::path::Path;
+
+        fn blocking_icons() -> Icons {
+            Icons::with_sources(
+                std::sync::Arc::new(|| {}),
+                vec![
+                    Box::new(crate::ruwel::icons::Bundle::new(icons::APP_ICONS)),
+                    Box::new(crate::ruwel::icons::Embedded),
+                ],
+            )
+            .with_loader(icons::Ppm)
+            .blocking()
+        }
+
+        fn save_rt_png<S: 'static>(gpu: &Gpu, rt: &mut Runtime<S>, rel: &str) {
+            let (w, h) = (
+                (rt.viewport.0 * rt.env.scale).round() as u32,
+                (rt.viewport.1 * rt.env.scale).round() as u32,
+            );
+            let format = if rt.srgb_blend() {
+                OFFSCREEN_FORMAT.remove_srgb_suffix()
+            } else {
+                OFFSCREEN_FORMAT
+            };
+            let mut renderer = Renderer::new(&gpu.device, format);
+            renderer.set_srgb_blend(rt.srgb_blend());
+            let target = Offscreen::with_format(&gpu.device, w, h, format);
+            renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+            renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, (w, h));
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            renderer.draw(&mut enc, &target.view, rt.clear_color());
+            target.copy(&mut enc);
+            renderer.submit(&gpu.queue, enc);
+            let rgba = target.read(&gpu.device);
+            let out_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(rel);
+            write_png(&out_path, w, h, &rgba).expect("write screenshot png");
+        }
+
+        let gpu = Gpu::headless();
+
+        // 1. Box model & guides on Showcase Buttons (Dark)
+        {
+            let app = App {
+                mode: Mode::Dark,
+                section: 0,
+                icons: Some(blocking_icons()),
+                inspector: Inspector::enabled(),
+                ..App::default()
+            };
+            let mut rt = crate::ruwel::fonts::runtime(app, view, (1180.0, 680.0), Env::new(false, 2.0));
+            settle(&mut rt);
+            let (x, y) = rt.find("ok").unwrap();
+            super::super::inspector::ctrl_alt_click(&mut rt, x, y);
+            settle(&mut rt);
+            let _ = super::super::inspector::sync_runtime(&mut rt);
+            settle(&mut rt);
+            save_rt_png(&gpu, &mut rt, "docs/img/inspector-spike-box-dark.png");
+        }
+
+        // 2. State & Paint on Showcase Checkboxes (Light)
+        {
+            let mut insp = Inspector::enabled();
+            insp.collapsed_groups.insert("layout");
+            let app = App {
+                mode: Mode::Light,
+                section: 1,
+                icons: Some(blocking_icons()),
+                inspector: insp,
+                ..App::default()
+            };
+            let mut rt = crate::ruwel::fonts::runtime(app, view, (1180.0, 680.0), Env::new(false, 2.0));
+            settle(&mut rt);
+            let (x, y) = rt.find("cb_all").unwrap();
+            super::super::inspector::ctrl_alt_click(&mut rt, x, y);
+            settle(&mut rt);
+            let _ = super::super::inspector::sync_runtime(&mut rt);
+            settle(&mut rt);
+            let (hx, hy) = rt.find("cb_all").unwrap();
+            rt.pointer_move(hx, hy);
+            settle(&mut rt);
+            let _ = super::super::inspector::sync_runtime(&mut rt);
+            settle(&mut rt);
+            save_rt_png(&gpu, &mut rt, "docs/img/inspector-spike-state-light.png");
+        }
+
+        // 3. Open nested submenu preserved on Ctrl+Alt+Click (Dark)
+        {
+            let mut insp = Inspector::enabled();
+            insp.collapsed_groups.insert("layout");
+            let app = App {
+                mode: Mode::Dark,
+                section: MENUS,
+                icons: Some(blocking_icons()),
+                inspector: insp,
+                ..App::default()
+            };
+            let mut rt = crate::ruwel::fonts::runtime(app, view, (1180.0, 680.0), Env::new(false, 2.0));
+            settle(&mut rt);
+            let (ox, oy) = rt.find("sc_edit_open").unwrap();
+            rt.pointer_move(ox, oy);
+            rt.pointer_down(ox, oy);
+            rt.pointer_up(ox, oy);
+            settle(&mut rt);
+            let press_key = |rt: &mut Runtime<App>, k: Key| {
+                rt.key(KeyEvent { key: k.clone(), mods: Mods::default() });
+                rt.key_up(KeyEvent { key: k, mods: Mods::default() });
+                settle(rt);
+            };
+            for _ in 0..4 {
+                press_key(&mut rt, Key::Down);
+            }
+            press_key(&mut rt, Key::Right);
+            press_key(&mut rt, Key::Down);
+            let (fx, fy) = rt.find("sc_edit_find_text").unwrap();
+            super::super::inspector::ctrl_alt_click(&mut rt, fx, fy);
+            settle(&mut rt);
+            let _ = super::super::inspector::sync_runtime(&mut rt);
+            settle(&mut rt);
+            let (hx, hy) = rt.find("sc_edit_find_text").unwrap();
+            rt.pointer_move(hx, hy);
+            settle(&mut rt);
+            let _ = super::super::inspector::sync_runtime(&mut rt);
+            settle(&mut rt);
+            save_rt_png(&gpu, &mut rt, "docs/img/inspector-spike-popup-dark.png");
+        }
+
+        // 4. Bottom-docked `:lint` audit with separate error + warning severity counts (Dark)
+        {
+            struct LintScene {
+                ix: Ix,
+                insp: Inspector,
+                project_name: TextEdit,
+                auto_build: bool,
+                icons: Icons,
+            }
+            impl HasIx for LintScene {
+                fn ix(&self) -> &Ix {
+                    &self.ix
+                }
+                fn ix_mut(&mut self) -> &mut Ix {
+                    &mut self.ix
+                }
+            }
+            impl HasInspector for LintScene {
+                fn inspector(&self) -> &Inspector {
+                    &self.insp
+                }
+                fn inspector_mut(&mut self) -> &mut Inspector {
+                    &mut self.insp
+                }
+            }
+            fn lint_view(s: &LintScene, cx: &mut Cx<LintScene>) -> El {
+                let t = Theme::dark();
+                let scale = cx.env().scale;
+                let hints = IconHints::int_ui(true);
+                wrap(s, cx, &t, |s, _| {
+                    view_pass(|| {
+                        let gear = s
+                            .icons
+                            .icon_themed("expui/general/settings.svg", &hints, 16.0, scale)
+                            .size(16.0, 16.0);
+                        col()
+                            .key("settings_root")
+                            .w_full()
+                            .h_full()
+                            .padding(28.0)
+                            .gap(16.0)
+                            .fill(t.global_colors.panel_background)
+                            .child(
+                                text("Project Settings")
+                                    .font(H1)
+                                    .rounded_lines()
+                                    .color(t.content_color),
+                            )
+                            .child(
+                                row()
+                                    .gap(16.0)
+                                    .center_y()
+                                    .child(row().w(180.0).child(text_field::<LintScene>(
+                                        &t,
+                                        "tf_proj",
+                                        &s.project_name,
+                                        "Project name",
+                                        true,
+                                        |s| &mut s.project_name,
+                                    )))
+                                    .child(checkbox(
+                                        s,
+                                        &t,
+                                        &s.icons,
+                                        scale,
+                                        "cb_auto",
+                                        "Build automatically",
+                                        s.auto_build,
+                                        true,
+                                        |s| s.auto_build = !s.auto_build,
+                                    )),
+                            )
+                            .child(
+                                col()
+                                    .key("settings_card")
+                                    .w(470.0)
+                                    .padding(16.0)
+                                    .gap(16.0)
+                                    .radius(6.0)
+                                    .border(1.0, t.global_colors.borders.normal)
+                                    .child(
+                                        row()
+                                            .w_full()
+                                            .center_y()
+                                            .child(
+                                                row()
+                                                    .key("status_chip")
+                                                    .w(84.0)
+                                                    .h(20.0)
+                                                    .center_y()
+                                                    .child(
+                                                        text("Indexing workspace dependencies...")
+                                                            .key("overflow_label")
+                                                            .font(t.body())
+                                                            .rounded_lines()
+                                                            .single_line()
+                                                            .color(t.content_color),
+                                                    ),
+                                            )
+                                            .child(spacer())
+                                            .child(
+                                                row()
+                                                    .key("unnamed_icon_btn")
+                                                    .role("button")
+                                                    .focusable(true)
+                                                    .size(24.0, 24.0)
+                                                    .radius(4.0)
+                                                    .border(1.0, t.global_colors.borders.normal)
+                                                    .center()
+                                                    .child(gear),
+                                            ),
+                                    )
+                                    .child(
+                                        row()
+                                            .gap(8.0)
+                                            .child(button(
+                                                s,
+                                                &t,
+                                                "btn_apply",
+                                                "Apply",
+                                                ButtonKind::Default,
+                                                true,
+                                                |_| {},
+                                            ))
+                                            .child(button(
+                                                s,
+                                                &t,
+                                                "btn_cancel",
+                                                "Cancel",
+                                                ButtonKind::Outlined,
+                                                true,
+                                                |_| {},
+                                            )),
+                                    ),
+                            )
+                    })
+                })
+            }
+
+            let mut insp = Inspector::enabled();
+            insp.open = true;
+            insp.dock = DockMode::Bottom;
+            insp.dock_size = 300.0;
+            insp.filter = TextEdit::new(":lint");
+            insp.selected_path = Some("overflow_label".to_owned());
+            let state = LintScene {
+                ix: Ix::tracking_activation(),
+                insp,
+                project_name: TextEdit::new("ruwel-intui"),
+                auto_build: true,
+                icons: blocking_icons(),
+            };
+            let mut rt =
+                crate::ruwel::fonts::runtime(state, lint_view, (1180.0, 680.0), Env::new(false, 2.0));
+            for _ in 0..8 {
+                rt.frame(1.0 / 60.0);
+            }
+            let _ = super::super::inspector::sync_runtime(&mut rt);
+            for _ in 0..5 {
+                rt.frame(1.0 / 60.0);
+            }
+            save_rt_png(&gpu, &mut rt, "docs/img/inspector-spike-lint-dark.png");
+        }
+    }
 }
+
