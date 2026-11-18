@@ -25,6 +25,8 @@ val ORACLE_INPUTS = listOf(
     "jewel-oracle/gradle/wrapper/gradle-wrapper.properties" to null,
     "jewel-oracle/src/main" to null,
     "scenarios" to ".json",
+    // Images the fixtures load from the classpath (build.gradle.kts adds assets/ as resources).
+    "assets" to null,
 )
 
 /** The repository root: set by Gradle (`oracle.repoRoot`), else the parent of the working directory. */

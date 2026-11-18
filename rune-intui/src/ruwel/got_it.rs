@@ -369,6 +369,50 @@ pub struct GotItContent<S> {
     /// Jewel's `timeout`, in seconds: a tooltip with one shows no buttons, and is dismissed once it
     /// has shown that long ([`GotItState::poll`]). None is Jewel's `Duration.INFINITE`.
     pub timeout: Option<f64>,
+    /// Jewel's `image`: shown above the rest, whose width it sets, which turns off `max_width` and
+    /// the widening.
+    pub image: Option<GotItImage>,
+}
+
+/// Jewel's `GotItImage`: a bitmap shown above a Got It tooltip's content at its size in pixels taken
+/// as points, as Jewel draws it to match IntelliJ's Swing balloon (J GT:744-755), clipped to the
+/// balloon's corner radius and, with `show_border`, outlined in `image_border_color`. `key` names it
+/// in the tree, with `content_description` as its name.
+#[derive(Clone)]
+pub struct GotItImage {
+    pub key: &'static str,
+    pub pixels: rune::Pixels,
+    pub content_description: Option<&'static str>,
+    pub show_border: bool,
+}
+
+impl GotItImage {
+    /// A PNG decoded into pixels, or None when it is not one. Decode it once and keep it, as the
+    /// pixels are shared: the view builds the tooltip on every frame.
+    pub fn png(key: &'static str, bytes: &[u8], content_description: Option<&'static str>, show_border: bool) -> Option<GotItImage> {
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+        decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+        let mut reader = decoder.read_info().ok()?;
+        let mut buf = vec![0; reader.output_buffer_size()];
+        let info = reader.next_frame(&mut buf).ok()?;
+        let px = &buf[..info.buffer_size()];
+        let rgba: Vec<u8> = match info.color_type {
+            png::ColorType::Rgba => px.to_vec(),
+            png::ColorType::Rgb => px.as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+            png::ColorType::GrayscaleAlpha => px.as_chunks::<2>().0.iter().flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+            png::ColorType::Grayscale => px.iter().flat_map(|&g| [g, g, g, 255]).collect(),
+            png::ColorType::Indexed => return None,
+        };
+        let pixels = rune::Pixels::new();
+        pixels.set(info.width, info.height, rgba);
+        Some(GotItImage { key, pixels, content_description, show_border })
+    }
+
+    /// Its size in points: its size in pixels.
+    pub fn size(&self) -> (f32, f32) {
+        let (w, h) = self.pixels.size();
+        (w as f32, h as f32)
+    }
 }
 
 /// Gives the focus back to the control that had it before a press in a tooltip took it, as Jewel's
@@ -525,7 +569,8 @@ fn action_style(t: &Theme, color: rune::Color) -> LinkStyle {
 /// The content of a Got It tooltip, as Jewel's `GotItTooltipContent` lays it out (J GT:635-721): the
 /// icon or step, `icon_padding` before a column of the bold header, `text_padding`, the body, the
 /// link with `text_padding` above and below it, and the buttons; the column is at most 280 pt wide,
-/// or 328 pt for a body of five lines or more, or `max_width`. A click on the primary button or the
+/// or 328 pt for a body of five lines or more, or `max_width`, or with an image above it, the image's
+/// width. A click on the primary button or the
 /// secondary action runs its action and then `on_dismiss`. Build it inside [`got_it_balloon`].
 #[allow(clippy::too_many_arguments)]
 pub fn got_it_content<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, scale: f32, content: &GotItContent<S>,
@@ -545,7 +590,11 @@ pub fn got_it_content<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, sca
     // anew, as Jewel's `remember(maxWidth, body, image)` starts again.
     let lead = content.icon_or_step.as_ref().and_then(|(k, _)| cx.layout(k)).map_or(0.0, |r| r[2] + m.icon_padding);
     let lines_at = |w: f32| body_lines(t, &content.body, w - lead);
-    let width = content.max_width.unwrap_or_else(|| if lines_at(DEFAULT_WIDTH) >= 5 { EXTENDED_WIDTH } else { DEFAULT_WIDTH });
+    // An image sets the width, as Jewel's `contentWidthModifier` takes the image's (J GT:665-670).
+    let width = match &content.image {
+        Some(image) => image.size().0,
+        None => content.max_width.unwrap_or_else(|| if lines_at(DEFAULT_WIDTH) >= 5 { EXTENDED_WIDTH } else { DEFAULT_WIDTH }),
+    };
     // A text of more than one line is as wide as its maximum, as Compose lays out a paragraph that
     // wraps: the row's width less the icon or step and its padding before it.
     let text_width = (lines_at(width) > 1).then_some(width - lead);
@@ -593,8 +642,22 @@ pub fn got_it_content<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, sca
         };
         top = top.child(lead).child(el().w(m.icon_padding));
     }
-    // The width limit is on the row, the icon or step included, as Jewel's `contentWidthModifier`.
-    top.child(column.shrink()).max_w(width)
+    // The width limit is on the row, the icon or step included, as Jewel's `contentWidthModifier`:
+    // with an image, the row is the image's width, below it and centred with it (J GT:672-683).
+    let Some(image) = &content.image else { return top.child(column.shrink()).max_w(width) };
+    let (w, h) = image.size();
+    let p = &m.image_padding;
+    let mut picture = el().key(image.key).role("image").size(w, h).radius(m.corner_radius).pixels(&image.pixels);
+    if let Some(d) = image.content_description { picture = picture.label(d) }
+    // Over the image, as Compose's `Modifier.border` draws after the content: Rune draws an
+    // element's pixels over its own border.
+    if image.show_border {
+        picture = picture.child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(m.corner_radius)
+            .border(1.0, c.image_border_color).inert().a11y_hidden());
+    }
+    col().items_center()
+        .child(col().pl(p.start).pt(p.top).pr(p.end).pb(p.bottom).child(picture))
+        .child(top.child(column.shrink()).w(width))
 }
 
 /// What a Got It tooltip's state saw on one poll ([`GotItState::poll`]).
@@ -735,6 +798,41 @@ mod tests {
         assert_eq!(pushed.calculate_position([40.0, 24.0, 72.0, 28.0], (520.0, 360.0), false, (165.0, 47.5)), (52.0, 58.0));
     }
 
+    /// A PNG decodes to its size in pixels, taken as points; the content takes that width, over a
+    /// `max_width` and over the widening a long body would get, and the image sits 4 pt below the
+    /// content's top, as the oracle measures Jewel's (#353).
+    #[test]
+    fn an_image_sets_the_width() {
+        use crate::ruwel::{Icons, Ix, Theme};
+        struct St { ix: Ix, icons: Icons, image: GotItImage, max_width: Option<f32>, words: &'static str }
+        impl HasIx for St {
+            fn ix(&self) -> &Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+        }
+        fn v(s: &St, cx: &mut rune::Cx<St>) -> El {
+            let t = Theme::light();
+            let tip = GotItContent::<St> { body_key: "body", body: s.words.into(), header: None, icon_or_step: None, link: None, primary: None,
+                secondary: None, max_width: s.max_width, timeout: None, image: Some(s.image.clone()) };
+            col().w_full().h_full().child(row().child(el().key("content").child(got_it_content(s, cx, &t, &s.icons, 2.0, &tip, |_| {}))))
+        }
+        let image = GotItImage::png("image", include_bytes!("../../../assets/got_it_image.png"), Some("A sample image"), true).unwrap();
+        assert_eq!(image.size(), (300.0, 140.0));
+        assert!(GotItImage::png("image", b"not a png", None, false).is_none());
+        let long = "Without its image, this tip would take five lines at 280 dp and widen to 328 dp. With the image, its text is as \
+            wide as the image, whatever its length, and it wraps there instead.";
+        for (max_width, words, body_w) in [(Some(200.0), "An image goes above the text.", None), (None, long, Some(300.0))] {
+            let st = St { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), image: image.clone(), max_width, words };
+            let mut rt = crate::ruwel::fonts::runtime(st, v, (600.0, 500.0), rune::Env::new(false, 2.0));
+            for _ in 0..10 { rt.frame(1.0 / 60.0); }
+            let rect = |k: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).expect(k).rect;
+            let (content, picture, body) = (rect("content"), rect("image"), rect("body"));
+            assert_eq!((picture[2], picture[3], picture[1] - content[1]), (300.0, 140.0, 4.0));
+            assert_eq!(content[2], 300.0);
+            assert_eq!(body[1] - (picture[1] + picture[3]), 12.0);
+            if let Some(w) = body_w { assert_eq!(body[2], w) }
+        }
+    }
+
     /// The width follows the body's lines at 280 pt, measured, as Jewel's `currentWidth` widens: the
     /// same on every run of the view, beside a wide icon whose body takes four lines at 328, and with
     /// a theme whose line height is far taller than the font, where a body of three lines stays at 280.
@@ -754,7 +852,7 @@ mod tests {
             t.default_text_style.line_height = s.line_height;
             let body: &'static str = Box::leak(WORDS.split(' ').take(s.words).collect::<Vec<_>>().join(" ").into_boxed_str());
             let icon = s.icon.then(|| ("icon", GotItIconOrStep::Icon(Rc::new(|| el().size(60.0, 16.0)))));
-            let tip = GotItContent::<St> { body_key: "body", body: body.into(), header: None, icon_or_step: icon, link: None, primary: None, secondary: None, max_width: None, timeout: None };
+            let tip = GotItContent::<St> { body_key: "body", body: body.into(), header: None, icon_or_step: icon, link: None, primary: None, secondary: None, max_width: None, timeout: None, image: None };
             let content = || got_it_content(s, cx, &t, &s.icons, 2.0, &tip, |_| {});
             col().w_full().h_full().child(el().key("anchor").size(20.0, 20.0))
                 .child(got_it_balloon(cx, &t.got_it_tooltip, "tip", "anchor", None, GotItBalloonPosition::Below, (0.0, 1.0), 0.0, content))

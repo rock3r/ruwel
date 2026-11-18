@@ -17,6 +17,21 @@
       "owner": "#349"
     },
     {
+      "id": "got-it-image-pixel-size-as-points",
+      "scope": "fixture",
+      "rule": "icon-raster-mismatch",
+      "target": {
+        "fixture": "got_it_image",
+        "scene": "*",
+        "key": "gim_*_image"
+      },
+      "allow": {
+        "max_overflow_pt": 150.0
+      },
+      "reason": "Jewel's Got It tooltip draws its image at its size in pixels taken as dp, to match IntelliJ's Swing balloon (GotItTooltip.kt ImageContent), so a 300 px wide image is stretched 2x at 2x; Ruwel's GotItImage does the same.",
+      "owner": "#353"
+    },
+    {
       "id": "sliders-zero-cap-overhang",
       "scope": "fixture",
       "rule": "escape",

@@ -39,7 +39,7 @@ fn tip(name: &'static str, body: GotItBody<State>, max_width: Option<f32>) -> Go
     };
     GotItTooltip {
         key, anchor_key: anchor, container_key: Some(container),
-        content: GotItContent { body_key, body, header: None, icon_or_step: None, link: None, primary: None, secondary: None, max_width, timeout: None },
+        content: GotItContent { body_key, body, header: None, icon_or_step: None, link: None, primary: None, secondary: None, max_width, timeout: None, image: None },
         position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0, on_escape: None, on_show: None,
     }
 }

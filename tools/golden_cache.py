@@ -187,7 +187,8 @@ def fixture_closure(own, ci, fixture_files):
 def shared_part(root, ci, files):
     """The shared part of every key from the capture inputs `ci`: the source files the on-screen
     oracle reaches that are not a fixture's own file; the fixture files those shared files use; the
-    task's classpath and configuration (with the Kotlin compiler's); and capture_goldens.sh.
+    task's classpath and configuration (with the Kotlin compiler's); the images in assets/, which
+    the oracle loads from its classpath and the class graph does not show; and capture_goldens.sh.
     Registry.kt is left out while it only lists the fixtures (pure_registry)."""
     fixture_files = set(files.values())
     sources = ci["sources"]
@@ -198,6 +199,7 @@ def shared_part(root, ci, files):
     return {"mode": "reachable",
             "sources": {p: sources[p]["sha256"] for p in sorted(shared)},
             "classpath": ci["classpath"], "task": ci["task"],
+            "assets": {p: h for p, h in sorted(ci["checked"].items()) if p.startswith("assets/")},
             "capture_goldens.sh": provenance.sha256(root / "capture_goldens.sh")}
 
 

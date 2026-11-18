@@ -18,6 +18,10 @@ repositories {
 
 kotlin { jvmToolchain(25) }
 
+// Images the fixtures share with the Rune side, as Jewel loads them from the classpath (Got It's
+// GotItImage): assets/<name> is on the oracle's classpath as <name>.
+sourceSets["main"].resources.srcDir("../assets")
+
 // Jewel's new-API icon renderer is compiled against coroutines 1.11 (IntelliJ's fork, through
 // icons-api), while Compose brings kotlinx-coroutines 1.9. Both land on the classpath, the 1.9
 // classes win, and disposing an icon throws NoSuchMethodError (Job.cancel$default). Align
@@ -430,7 +434,8 @@ tasks.register<CaptureInputs>("captureInputs") {
     dependsOn(main.output)
     // The files the oracle inputs (tools/provenance.py ORACLE_INPUTS) hold, without the scenarios.
     checkedFiles.from(files("build.gradle.kts", "settings.gradle.kts", "gradle/wrapper/gradle-wrapper.properties"),
-        fileTree("src/main") { exclude { it.name.startsWith(".") } })
+        fileTree("src/main") { exclude { it.name.startsWith(".") } },
+        fileTree("../assets") { exclude { it.name.startsWith(".") } })
     taskClasspath.from(oracle.classpath)
     val resolved = configurations["runtimeClasspath"].incoming.artifacts.resolvedArtifacts
     artifacts.set(resolved)

@@ -10,7 +10,8 @@ Usage:
       Write the provenance of the Rune outputs.
 
 The oracle inputs are the files that decide what the Jewel oracle writes: its build files, its
-sources (jewel-oracle/src/main) and the scenarios (scenarios/**/*.json). The oracle writes the same
+sources (jewel-oracle/src/main), the scenarios (scenarios/**/*.json) and the images the fixtures
+load from the classpath (assets/). The oracle writes the same
 hash into its own provenance.json (jewel-oracle/src/main/kotlin/Provenance.kt); the two must use the
 same rules, and the oracle's tests check that they agree.
 """
@@ -35,6 +36,7 @@ ORACLE_INPUTS = [
     ("jewel-oracle/gradle/wrapper/gradle-wrapper.properties", None),
     ("jewel-oracle/src/main", None),
     ("scenarios", ".json"),
+    ("assets", None),
 ]
 
 PATCH = "rune-on_focus_change.patch"

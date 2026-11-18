@@ -1,0 +1,8 @@
+{
+  "name": "shown",
+  "doc": "Each button opens its tooltip: a bordered image above one line of text with a maxWidth of 200 pt, which the image overrides, and an image with no border above a body that would otherwise widen the tooltip.",
+  "steps": [
+    {"op": "click", "key": "gim_border_open", "snap": "gim_border_shown"},
+    {"op": "click", "key": "gim_plain_open", "snap": "gim_plain_shown"}
+  ]
+}

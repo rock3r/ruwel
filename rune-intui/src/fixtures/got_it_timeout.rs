@@ -46,7 +46,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             body_key: "git_body", body: "Press Tab to move to the next field.".into(), header: None, icon_or_step: None, link: None,
             // Jewel hides the buttons when a timeout is set: this one never shows.
             primary: Some(GotItButton { key: "git_primary", label: "Got It", action: |s: &mut State| s.log.push("primary") }),
-            secondary: None, max_width: None, timeout: Some(TIMEOUT),
+            secondary: None, max_width: None, timeout: Some(TIMEOUT), image: None,
         },
         position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0,
         on_escape: None, on_show: Some(|s: &mut State| s.log.push("shown")),

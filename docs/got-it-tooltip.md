@@ -13,6 +13,7 @@ to introduce a feature, and stays until the app hides it. Ruwel is porting it in
    the pieces together as Jewel's `GotItTooltip` does.
 6. Rich text in the body: plain, bold and links first, then code, icons and browser links set in
    the body's lines (`rune-inline-box.patch`, #349).
+7. An image above the content: `GotItImage`.
 
 ![The showcase's Got It page in the light theme: below an outlined button, beside a Show timed tip button, a dark balloon holding the step 01, the bold header Keyboard navigation, two lines of body text, a blue Learn more link, a gray Got It button and a Skip action](img/got-it.png)
 
@@ -50,7 +51,7 @@ if s.tip_open {
 
 `got_it_content` builds what the balloon holds from a `GotItContent`, as Jewel's `GotItTooltip`
 takes it: the body, and optionally a header, an icon or a step, a link, the primary button and a
-secondary action, and a maximum width.
+secondary action, a maximum width, a timeout and an image.
 
 ```rust
 let tip = GotItContent {
@@ -62,6 +63,7 @@ let tip = GotItContent {
     secondary: Some(GotItButton { key: "tip_skip", label: "Skip", action: |s| s.skip_tour() }),
     max_width: None,
     timeout: None,
+    image: None,
 };
 let content = || got_it_content(s, cx, t, icons, scale, &tip, |s| s.tip_open = false);
 root = root.child(got_it_balloon(cx, &t.got_it_tooltip, "tip", "next_button", None, GotItBalloonPosition::Below, (0.0, 1.0), 0.0, content));
@@ -84,6 +86,32 @@ root = root.child(got_it_balloon(cx, &t.got_it_tooltip, "tip", "next_button", No
   has the external link icon after its text. A press on any of them focuses it, as in Jewel, and the control that
   had the focus keeps its focus look meanwhile; it takes the focus back when the tooltip is
   dismissed.
+
+### An image
+
+`image: Some(GotItImage)` shows a bitmap above the rest, as Jewel's `GotItImage` does:
+
+```rust
+// Decoded once, kept in the app's state: the view builds the tooltip on every frame.
+let image = GotItImage::png("tip_image", include_bytes!("promo.png"), Some("The new toolbar"), true).unwrap();
+let tip = GotItContent { image: Some(image.clone()), ..tip };
+```
+
+- **Size.** Its size in pixels, taken as points, as Jewel draws it to match IntelliJ's Swing
+  balloon: a 300 by 140 px PNG is 300 by 140 pt, drawn at twice its pixels at 2x.
+- **Place.** Above the content, centred, with `image_padding` (4 pt above, 12 pt below), clipped to
+  the balloon's `corner_radius`. With `show_border`, a 1 pt `image_border_color` outline is drawn
+  over its edge.
+- **Width.** The content is as wide as the image, which turns off `max_width` and the widening to
+  328 pt, as in Jewel.
+- **Tree.** Its node has the role image, its key, and `content_description` as its name.
+
+![Two Got It tooltips from the got_it_image fixture: on the left, a picture with a yellow circle and a light rectangle on a blue-to-green gradient, outlined in gray, above one line of text; on the right, the same picture without the outline above four lines of text as wide as the picture](img/got-it-image.png)
+
+The showcase's rich tip has an Image and an Image border checkbox, as Jewel's sample has.
+
+`GotItImage::png` decodes a PNG with the `png` crate; `GotItImage { pixels, .. }` takes any
+`rune::Pixels`. Jewel loads the image from the classpath by its path.
 
 ### A rich body
 
@@ -233,3 +261,8 @@ to whole pixels; on its line's baseline as Compose places that line, which Rune'
 a fraction of a pixel (`boxed_shifts`); and, for code, with the editor font's line at the box's top.
 `inline_content_draws_in_boxes_and_names_the_body_with_its_text` checks the body's text, links,
 boxes and sizes.
+
+The `got_it_image` fixture opens two tooltips with `assets/got_it_image.png`, which the oracle has
+on its classpath: one with a border, above one line of text, with a `max_width` of 200 pt that the
+image overrides; one without a border, above a body that would widen the tooltip to 328 pt without
+the image and wraps at its width instead. Its scenario opens each one.

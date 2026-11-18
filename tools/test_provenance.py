@@ -323,6 +323,7 @@ class HashTest(unittest.TestCase):
         self.assertIn("jewel-oracle/src/main/kotlin/Main.kt", inputs)
         self.assertTrue(any(p.startswith("scenarios/") for p in inputs))
         self.assertFalse(any(p.startswith("jewel-oracle/build/") for p in inputs))
+        self.assertIn("assets/got_it_image.png", inputs)
 
 
 if __name__ == "__main__":

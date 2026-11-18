@@ -34,7 +34,7 @@ fn tip(name: &str, body: GotItBody<State>) -> GotItTooltip<State> {
     };
     GotItTooltip {
         key, anchor_key: anchor, container_key: Some(container),
-        content: GotItContent { body_key, body, header: None, icon_or_step: None, link: None, primary: None, secondary: None, max_width: None, timeout: None },
+        content: GotItContent { body_key, body, header: None, icon_or_step: None, link: None, primary: None, secondary: None, max_width: None, timeout: None, image: None },
         position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0, on_escape: None, on_show: None,
     }
 }

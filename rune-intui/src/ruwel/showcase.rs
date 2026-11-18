@@ -92,7 +92,9 @@ struct App {
     /// The Got It page's rich tip: open, and which of code, icon, bold, link and browser link its
     /// body has.
     got_it_rich_open: bool,
-    got_it_rich: [bool; 5],
+    got_it_rich: [bool; 7],
+    /// The rich tip's image, decoded once.
+    got_it_image: Option<super::got_it::GotItImage>,
     got_it_timed: super::got_it::GotItState,
     /// The Split buttons page: whether Run's menu is open, its state, and what was run last.
     run_open: bool,
@@ -122,7 +124,9 @@ impl Default for App {
         App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, clock_ms: 0.0,
               name: TextEdit::new(""), text_menu: Default::default(), locked: TextEdit::new("Read-only value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
               files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit_open: false, edit_menu: Default::default(), edit_picked: None,
-              ctx_at: None, ctx_menu: Default::default(), ctx_picked: None, got_it_open: false, got_it_picked: None, got_it_timed_open: false, got_it_timed: Default::default(), got_it_rich_open: false, got_it_rich: [true, true, false, false, true],
+              ctx_at: None, ctx_menu: Default::default(), ctx_picked: None, got_it_open: false, got_it_picked: None, got_it_timed_open: false, got_it_timed: Default::default(), got_it_rich_open: false, got_it_rich: [true, true, false, false, true, false, true],
+              got_it_image: super::got_it::GotItImage::png("sc_got_it_rich_image", include_bytes!("../../../assets/got_it_image.png"),
+                  Some("A sample image"), true),
               run_open: false, run_menu: Default::default(), ran: None,
               sort_open: false, sort_menu: Default::default(), sort_by: "name", combo_open: false, combo_choice: 0, fruit: ListComboState::default(),
               search_files: showcase_search_files(), file_search: Default::default(),
@@ -840,17 +844,23 @@ fn context_menus_page(s: &App, cx: &Cx<App>, t: &Theme, body: El) -> El {
 /// body, whose parts the checkboxes below pick, as in Jewel's showcase sample (`GotIt.kt`
 /// `RichBodyControls`).
 fn got_it_page(s: &App, cx: &Cx<App>, t: &Theme, icons: &Icons, scale: f32, body: El) -> El {
-    const PARTS: [(&str, &str); 5] = [("sc_got_it_code", "Code"), ("sc_got_it_icon", "Icon"), ("sc_got_it_bold", "Bold"),
-        ("sc_got_it_inline_link", "Link"), ("sc_got_it_browser", "Browser link")];
-    let mut parts = row().gap(16.0);
+    const PARTS: [(&str, &str); 7] = [("sc_got_it_code", "Code"), ("sc_got_it_icon", "Icon"), ("sc_got_it_bold", "Bold"),
+        ("sc_got_it_inline_link", "Link"), ("sc_got_it_browser", "Browser link"), ("sc_got_it_image", "Image"),
+        ("sc_got_it_image_border", "Image border")];
+    let (mut parts, mut image_parts) = (row().gap(16.0), row().gap(16.0));
     for (i, (key, label)) in PARTS.into_iter().enumerate() {
         let toggle: fn(&mut App) = match i {
             0 => |s| s.got_it_rich[0] = !s.got_it_rich[0], 1 => |s| s.got_it_rich[1] = !s.got_it_rich[1],
             2 => |s| s.got_it_rich[2] = !s.got_it_rich[2], 3 => |s| s.got_it_rich[3] = !s.got_it_rich[3],
-            _ => |s| s.got_it_rich[4] = !s.got_it_rich[4],
+            4 => |s| s.got_it_rich[4] = !s.got_it_rich[4], 5 => |s| s.got_it_rich[5] = !s.got_it_rich[5],
+            _ => |s| s.got_it_rich[6] = !s.got_it_rich[6],
         };
-        parts = parts.child(super::checkbox::checkbox(s, t, icons, scale, key, label, s.got_it_rich[i], true, toggle));
+        // The image border means something only with the image, as in Jewel's sample.
+        let enabled = i != 6 || s.got_it_rich[5];
+        let cb = super::checkbox::checkbox(s, t, icons, scale, key, label, s.got_it_rich[i], enabled, toggle);
+        if i < 5 { parts = parts.child(cb) } else { image_parts = image_parts.child(cb) }
     }
+    let parts = col().gap(8.0).child(parts).child(image_parts);
     body.child(caption(t, "The balloon's arrow points at the button's bottom centre".into()))
         .child(caption(t, "Escape on a button dismisses its tip; the timed tip closes after 3 s".into()))
         .child(caption(t, format!("Picked: {}", s.got_it_picked.unwrap_or("nothing yet"))))
@@ -864,7 +874,7 @@ fn got_it_page(s: &App, cx: &Cx<App>, t: &Theme, icons: &Icons, scale: f32, body
 /// texts of Jewel's sample, and no buttons, so a press outside or Escape on the button closes it.
 fn got_it_rich_tooltip(s: &App, cx: &Cx<App>, t: &Theme, icons: &Icons, scale: f32) -> (El, Option<El>) {
     use super::got_it::{GotItBalloonPosition, GotItBody, GotItContent, GotItTooltip};
-    let [code, icon, bold, link, browser] = s.got_it_rich;
+    let [code, icon, bold, link, browser, show_image, image_border] = s.got_it_rich;
     let mut b: GotItBody<App> = GotItBody::default().append("This is an example of a rich body text.");
     if code { b = b.append(" You can add small code snippets here, like: ").code("./gradlew is cool").append(".") }
     if icon {
@@ -882,7 +892,8 @@ fn got_it_rich_tooltip(s: &App, cx: &Cx<App>, t: &Theme, icons: &Icons, scale: f
     let tip = GotItTooltip {
         key: "sc_got_it_rich", anchor_key: "sc_got_it_rich_open", container_key: None,
         content: GotItContent { body_key: "sc_got_it_rich_body", body: b, header: None, icon_or_step: None, link: None,
-            primary: None, secondary: None, max_width: None, timeout: None },
+            primary: None, secondary: None, max_width: None, timeout: None,
+            image: s.got_it_image.clone().filter(|_| show_image).map(|i| super::got_it::GotItImage { show_border: image_border, ..i }) },
         position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0, on_escape: None, on_show: None,
     };
     let open = super::button::button(s, t, "sc_got_it_rich_open", "Show rich tip", super::button::ButtonKind::Outlined, true,
@@ -910,7 +921,7 @@ fn got_it_timed_tooltip(s: &App, cx: &Cx<App>, t: &Theme, icons: &Icons, scale: 
     let tip = GotItTooltip {
         key: "sc_got_it_timed", anchor_key: "sc_got_it_timed_open", container_key: None,
         content: GotItContent { body_key: "sc_got_it_timed_body", body: "This tip closes by itself after 3 seconds.".into(), header: None,
-            icon_or_step: None, link: None, primary: None, secondary: None, max_width: None, timeout: Some(GOT_IT_TIMEOUT) },
+            icon_or_step: None, link: None, primary: None, secondary: None, max_width: None, timeout: Some(GOT_IT_TIMEOUT), image: None },
         position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0, on_escape: None, on_show: None,
     };
     let open = super::button::button(s, t, "sc_got_it_timed_open", "Show timed tip", super::button::ButtonKind::Outlined, true,
@@ -936,6 +947,7 @@ fn got_it_tip() -> super::got_it::GotItContent<App> {
         secondary: Some(GotItButton { key: "sc_got_it_skip", label: "Skip", action: |s| s.got_it_picked = Some("Skip") }),
         max_width: None,
         timeout: None,
+        image: None,
     }
 }
 

@@ -323,6 +323,14 @@ class ReachableKeyTest(unittest.TestCase):
                 self.assertEqual(self.repo.fixtures, self.changed())
                 self.before = self.repo.keys()
 
+    def test_an_image_in_assets_changes_every_key(self):
+        # The oracle loads assets/ from its classpath (GotItImage), which the class graph does not show.
+        for text in ["image one", "image two"]:
+            with self.subTest(text):
+                self.edit("assets/got_it_image.png", text)
+                self.assertEqual(self.repo.fixtures, self.changed())
+                self.before = self.repo.keys()
+
     def test_a_newly_reached_file_changes_every_key(self):
         o = "jewel-oracle/src/main/kotlin"
         self.edit(f"{o}/ring/New.kt", "fun helper() {}\n")
