@@ -20,7 +20,7 @@ The self-hosted Mac runner runs only what GitHub's runners cannot: the harness w
 goldens. Everything else runs on GitHub's hosted Ubuntu runners.
 
 The nightly run passes `--fresh`. A local run takes the on-screen goldens of most fixtures from
-a cache (see "The golden cache" in `README.md`). The nightly run captures every fixture instead,
+a cache (see [GOLDEN_CACHE.md](GOLDEN_CACHE.md)). The nightly run captures every fixture instead,
 and fails if a capture differs from the cached goldens under the same key. Such a difference means
 that something outside the cache key changed what Jewel draws. The run then stores the new
 captures, so the Mac runner's cache stays current.

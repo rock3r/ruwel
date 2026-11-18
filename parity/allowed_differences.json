@@ -1,5 +1,5 @@
 {
-  "$comment": "Known differences from Jewel. Every entry must apply in every run, or the comparator fails. See README.md, 'Allowed differences'.",
+  "$comment": "Known differences from Jewel. Every entry must apply in every run, or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.",
   "version": 1,
   "entries": [
     {

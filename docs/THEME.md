@@ -116,8 +116,8 @@ and `allow.rune` is Ruwel's value as the dump would write it:
 ```
 
 An entry applies only while the values differ and Ruwel has the recorded value. An entry that no
-difference needs fails as stale. The format is the same as for the other checks (see the README,
-"Allowed differences").
+difference needs fails as stale. The format is the same as for the other checks (see "Allowed differences" in
+[PARITY_HARNESS.md](PARITY_HARNESS.md)).
 
 ## Values that are not in the dump
 

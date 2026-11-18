@@ -75,8 +75,8 @@ Mac runner checks them:
 
 ### The golden cache
 
-`./run_parity.sh` takes most on-screen goldens from a cache (`tools/golden_cache.py`, see "The
-golden cache" in `README.md`). After the cache step, `out/jewel_screen/provenance.json` lists every
+`./run_parity.sh` takes most on-screen goldens from a cache (`tools/golden_cache.py`, see
+[GOLDEN_CACHE.md](GOLDEN_CACHE.md)). After the cache step, `out/jewel_screen/provenance.json` lists every
 fixture. It keeps the machine facts and versions of the capture, or of a cache entry when nothing
 was captured (the key makes them the same). It holds the current oracle inputs and the hashes of
 every fixture's headless tree and steps, so `--skip-jewel` checks it as before. It also has

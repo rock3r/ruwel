@@ -1,5 +1,5 @@
 //! Allowed differences: the divergences from Jewel that we know about, each with a reason and an
-//! owning issue. The data lives in `parity/allowed_differences.json`; README.md explains the format.
+//! owning issue. The data lives in `parity/allowed_differences.json`; docs/PARITY_HARNESS.md explains the format.
 //!
 //! The comparator turns every check into an `Observed` value and asks a `Ledger` whether it passes.
 //! An entry applies only to the exact check it names, and only when that check fails without it.

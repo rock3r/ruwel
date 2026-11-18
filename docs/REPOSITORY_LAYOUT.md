@@ -1,0 +1,60 @@
+# Repository layout
+
+This page says where things are in the repository. The [README](../README.md) lists the guides.
+
+## Code
+
+| Path | What it holds |
+| --- | --- |
+| `rune-intui/src/ruwel/` | The `ruwel` component library: one module per component, the theme (`theme/`), the shared interaction state (`interaction.rs`) and the showcase (`showcase.rs`) |
+| `rune-intui/src/fixtures/` | The Rune side of each parity fixture, run by `src/main.rs` |
+| `rune-intui/src/tests.rs` | The scenario runner and the Rune-side tests |
+| `rune-intui/src/bin/parity.rs`, `src/bin/parity/` | The comparator |
+| `rune-intui/src/bin/showcase.rs` | The showcase binary |
+| `rune-intui/icons.txt`, `jewel-icons.txt` | The icons that `build.rs` embeds at build time |
+| `jewel-oracle/` | The Jewel 0.42 oracle: the fixtures (`src/main/kotlin/fixtures`), headless renders, semantics and behaviour, and the on-screen oracle (`src/main/kotlin/ring`) |
+| `assets/` | Images that both sides load, such as the Got It image |
+
+## Parity data
+
+| Path | What it holds |
+| --- | --- |
+| `scenarios/<fixture>/*.json` | The shared scenarios, read by both runners |
+| `scenarios/to_rune_script.py` | Turns a scenario into a Rune headless script |
+| `parity/allowed_differences.json` | Known differences from Jewel, with reasons and owners. See [PARITY_HARNESS.md](PARITY_HARNESS.md) |
+| `parity/allowed_lint.json` | Intentional layout-linter findings. See [LAYOUT_LINT.md](LAYOUT_LINT.md) |
+| `parity/jewel_styling/` | A copy of Jewel's styling dump. `cargo test` compares Ruwel's theme tokens with it. See [THEME.md](THEME.md) |
+| `parity/jewel_search/` | Jewel's speed search matches, which the Ruwel matcher is tested against |
+
+## Scripts and tools
+
+| Path | What it does |
+| --- | --- |
+| `setup.sh` | Clones Rune into `vendor/rune` at the pinned revision, applies the Rune patches and fetches the icon JARs |
+| `run_parity.sh` | Runs both sides and compares them. See [PARITY_HARNESS.md](PARITY_HARNESS.md) |
+| `capture_goldens.sh` | Captures the on-screen Jewel goldens twice, and fails unless both captures match |
+| `hot.sh` | Runs the showcase with Rune's hot reload. See [HOT_RELOAD.md](HOT_RELOAD.md) |
+| `web.sh` | Builds the showcase for the browser. See [SHOWCASE.md](SHOWCASE.md) |
+| `rune-*.patch` | The patches that Ruwel applies to Rune. See [RUNE_PATCHES.md](RUNE_PATCHES.md) |
+| `tools/apply_rune_patches.sh` | Applies the Rune patches for `setup.sh` |
+| `tools/bump_rune.py` | Moves the vendored Rune to its latest commit and opens the update PR |
+| `tools/golden_cache.py` | The cache of on-screen goldens. See [GOLDEN_CACHE.md](GOLDEN_CACHE.md) |
+| `tools/provenance.py` | Checks the provenance of reused Jewel outputs. See [PROVENANCE.md](PROVENANCE.md) |
+| `tools/check_owners.py` | Fails when an allowed difference has a closed owner issue |
+| `tools/ring_ideal.py` | Scores focus-ring corners against the ring's exact geometry |
+| `tools/hot_reload.py`, `tools/hot_smoke.py` | Hot reload support and its end-to-end check |
+| `tools/focus_consent.sh`, `tools/front_app.py` | Ask before a run takes the OS focus, and fail a default run that changed the app in front |
+| `ci/` | The nightly run's summary and the setup of the macOS runner. See [CI.md](CI.md) |
+
+The Python tools have their tests next to them, as `tools/test_*.py`.
+
+## Documents
+
+| Path | What it holds |
+| --- | --- |
+| `PLAN.md` | The original plan and parity strategy |
+| `AGENTS.md` | How agents work on this repository |
+| `docs/` | The guides listed in the README |
+| `docs/JEWEL_FINDINGS.md`, `docs/jewel-findings/` | Bugs and test gaps found in Jewel itself |
+| `docs/FINDING-*.md` | Findings written for co-review |
+| `docs/img/`, `docs/media/`, `docs/scripts/` | Screenshots, recordings and the scripts that make them |

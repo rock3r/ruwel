@@ -47,8 +47,8 @@ Run this on the PR head before every push:
 ```
 
 `./run_parity.sh` takes the on-screen goldens from a local cache and captures only the fixtures
-whose goldens can have changed, so a change to Ruwel alone captures nothing (see "The golden cache"
-in `README.md`).
+whose goldens can have changed, so a change to Ruwel alone captures nothing (see
+`docs/GOLDEN_CACHE.md`).
 
 If you cannot run `./run_parity.sh` (no display, not macOS), say so in the PR description.
 
