@@ -26,7 +26,6 @@
     "tooltip_text_field": ["tooltip"]
   },
   "gaps": [
-    {"fixture": "radios", "part": "image", "issue": "#376"},
     {"fixture": "title_bar", "part": "image", "issue": "#377"}
   ]
 }

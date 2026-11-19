@@ -401,6 +401,11 @@ app decides which option of the group is selected, as in Jewel. A radio button w
 still takes a `label`. Ruwel uses it only as the accessibility name, so pass a short description of
 the option.
 
+![Radio buttons in a light and a dark block: Option A and Option B, a disabled one and a disabled selected one, then two radio buttons without a label](img/radio-buttons.png)
+
+Each block holds a group of two labelled radio buttons with Option B selected, a disabled one of
+each state, and a group of two radio buttons without a label.
+
 The circle is one of the IntelliJ Platform's `radio*.svg` icons. Ruwel picks the file as it does for
 a checkbox, with two suffixes: `Selected` when the radio button is selected, then `Disabled`,
 `Focused`, `Pressed` or `Hovered`.
