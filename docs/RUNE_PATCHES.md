@@ -14,11 +14,44 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-ruwel-input.patch` | Ruwel's input requests, one patch for the file rule: `El::input_press_drags` and `PointerEvent::pressing` (#285); `El::input_focus_empty_on_release` (#292); `El::on_any_press` (#234); `El::key_layer` (#225); `El::on_key_preview` (#336); `El::on_mount` (#337) |
 | `rune-element-info.patch` | Laid-out text size, truncation and clip axes on `ElementInfo` (#289) |
 | `rune-inline-box.patch` | Elements set in a text's lines: `El::inline` and `rune::text::measure_inline` (#349) |
+| `rune-underline.patch` | Underlines placed and sized from the font's `post` table, as Skia's (#342) |
 
 Each patch owns its files: no two patches change the same file. That keeps each patch separable
-from the others when Rune moves on. There is one exception: `rune-pixel-centring.patch` and
+from the others when Rune moves on. `rune-underline.patch` is one exception, described in its
+section. There is one more: `rune-pixel-centring.patch` and
 `rune-inline-box.patch` both change `crates/rune/src/runtime/anchor.rs`, where Rune places
 elements, and the inline-box patch must go on after the pixel-centring one.
+
+## rune-underline.patch
+
+This patch draws a text's underline where Skia's paragraph draws Jewel's, from the font.
+
+Rune drew every underline 2 points below the baseline, rounded to a device pixel, and 1 point
+thick. Skia takes both from the font's `post` table (`Decorations::calculateThickness` and
+`calculatePosition` in `modules/skparagraph/src/Decorations.cpp`). It draws a solid underline as a
+filled band of the font's underline thickness, centred the underline position below the baseline,
+at fractional pixels. Inter's values are -348 and 140 on 2048 units per em. For Inter 13 at 2x,
+the band is 1.78 pixels thick and centred 4.42 pixels below the baseline.
+
+The patch adds `underline_band` in `crates/rune/src/text/underline.rs`. It reads the values from
+the run's `FontMetrics`, which Parley fills from the same table. A font without them gets Skia's
+fallback: a fourteenth of the font size for the thickness, and the thickness for the position. Two
+places use it: a span's underline (`decorations_into` in `text/decorations.rs`), and a link's
+underline while it is hovered, focused or pressed (`runtime/selection/links.rs`, where the link's
+first run on the line gives the metrics). A Rune test in `text/quality_tests.rs` checks the band for
+Inter's values and for the fallback.
+
+Measured headless, fixture `got_it_body`, snap `gib2_rich_link_hovered`, in the column at x 516:
+Jewel's underline covers device row 164 by 74 %, row 165 fully and row 166 by 3 %. Rune's covered
+rows 165 and 166 fully before the patch, and now covers row 164 by 46 %, row 165 fully and row 166
+by 31 %. Over the link's width, both bands are 1.776 pixels thick. Rune's band centre is 0.31 pixels
+lower than Jewel's, as Rune's line puts the baseline at 160.99 and Compose's at about 160.68: the
+glyphs, drawn on the rounded baseline, are within 0.09 pixels on both sides. The body's text mean
+went from 14.43 to 11.80, within the budget of 12.
+
+This patch changes `runtime/selection/links.rs`, which `rune-element-info.patch` also changes, and
+`text.rs`, which `rune-inline-box.patch` and `rune-ruwel-input.patch` also change (one line, to
+export `underline_band`). It goes on after them.
 
 ## rune-on_focus_change.patch
 
@@ -434,9 +467,10 @@ in `rune-intui/src/ruwel/got_it.rs` and the `got_it_inline` fixture need the pat
 
 ## Updating Rune
 
-Rune merges about 80 commits a day. Once a day, the coordinator runs `tools/bump_rune.py` on the test Mac,
-in a clean checkout of `main` after `./setup.sh`, and then runs the on-screen gate on the pull
-request it opens. The pull request is merged like any other once the gate passes.
+Rune merges between 10 and 250 commits a day (counted from its history, 22 October to 18 November
+2026). A scheduled task runs `tools/bump_rune.py` once a day, in a fresh worktree of `main` after
+`./setup.sh`, so each update stays small. The coordinator then runs the on-screen gate on the pull
+request it opens, and merges it like any other once the gate passes.
 
 `tools/bump_rune.py` does the update in this order:
 

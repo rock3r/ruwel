@@ -1,0 +1,115 @@
+diff --git a/crates/rune/src/runtime/selection/links.rs b/crates/rune/src/runtime/selection/links.rs
+index 3876796c..daa6d34b 100644
+--- a/crates/rune/src/runtime/selection/links.rs
++++ b/crates/rune/src/runtime/selection/links.rs
+@@ -104,7 +104,13 @@ impl LinkFx {
+                     }
+                 }
+                 if let (Some(c), Some(l)) = (p.underline, layout.get(line)) {
+-                    let y = (origin[1] + l.metrics().baseline + 2.0 * s).round();
++                    // The font's underline, as for a span's (`text::underline_band`): the first run
++                    // of the link on this line gives its place and thickness.
++                    let run = l.runs().find(|r| { let r = r.text_range(); r.start < b as usize && (a as usize) < r.end });
++                    let (y, thickness) = match run {
++                        Some(r) => crate::text::underline_band(r.font_metrics(), r.font_size(), origin[1] + l.metrics().baseline),
++                        None => ((origin[1] + l.metrics().baseline + 2.0 * s).round(), s.max(1.0)),
++                    };
+                     let (x0, x1) = crate::text::underline_edges(&l, origin[0], bb.x0 as f32, bb.x1 as f32);
+                     let w = x1 - x0;
+                     if let Some(d) = out.iter_mut().find(|d| {
+@@ -115,7 +121,7 @@ impl LinkFx {
+                     }) {
+                         d.color = c;
+                     } else {
+-                        out.push(PaintedDeco { deco: Deco { rect: [x0, y, w, s.max(1.0)], color: c, radius: 0.0 }, ring: None, byte: 0 });
++                        out.push(PaintedDeco { deco: Deco { rect: [x0, y, w, thickness], color: c, radius: 0.0 }, ring: None, byte: 0 });
+                     }
+                 }
+             }
+diff --git a/crates/rune/src/text.rs b/crates/rune/src/text.rs
+index 1d15df73..10419104 100644
+--- a/crates/rune/src/text.rs
++++ b/crates/rune/src/text.rs
+@@ -77,7 +77,7 @@ mod line_metrics;
+ mod windfoil;
+ pub use line_metrics::{last_line_fill, layout_height, stream_height_lag};
+ pub(crate) use line_metrics::spec_height;
+-pub(crate) use underline::underline_edges;
++pub(crate) use underline::{underline_band, underline_edges};
+ pub use case::TextCase;
+ pub use hash::text_hash;
+ pub(crate) use hash::{directed, elide_key, shape_key};
+diff --git a/crates/rune/src/text/decorations.rs b/crates/rune/src/text/decorations.rs
+index 2bf4c338..ab71b487 100644
+--- a/crates/rune/src/text/decorations.rs
++++ b/crates/rune/src/text/decorations.rs
+@@ -129,9 +129,9 @@ impl TextSystem {
+                     }
+                 }
+                 if let Some(uc) = s.underline.filter(|c| c.a > 0.0) {
+-                    let y = (origin[1] + m.baseline + 2.0 * scale).round();
++                    let (y, thickness) = super::underline_band(gr.run().font_metrics(), gr.run().font_size(), origin[1] + m.baseline);
+                     let (l, r) = underline_edges(&line, origin[0], gr.offset(), gr.offset() + w);
+-                    out.push(D::new(Deco { rect: [l, y, r - l, scale.max(1.0)], color: uc, radius: 0.0 }, None, 0));
++                    out.push(D::new(Deco { rect: [l, y, r - l, thickness], color: uc, radius: 0.0 }, None, 0));
+                 }
+             }
+         }
+diff --git a/crates/rune/src/text/quality_tests.rs b/crates/rune/src/text/quality_tests.rs
+index 072fcd43..d154fe7a 100644
+--- a/crates/rune/src/text/quality_tests.rs
++++ b/crates/rune/src/text/quality_tests.rs
+@@ -703,7 +703,7 @@ fn underlines(words: &[&str]) -> Vec<(f32, f32)> {
+     let mut rt = Runtime::new(words.iter().map(|w| w.to_string()).collect(), view, (600.0, 100.0), Env::new(true, 2.0));
+     rt.frame(0.0);
+     let mut out: Vec<(f32, f32)> = rt.instances.iter()
+-        .filter(|i| i.params[1] == crate::render::KIND_RECT && i.rect[3] == 2.0)
++        .filter(|i| i.params[1] == crate::render::KIND_RECT && i.rect[3] > 0.0 && i.rect[3] < 4.0)
+         .map(|i| (i.rect[0], i.rect[0] + i.rect[2]))
+         .collect();
+     out.sort_by(|a, b| a.0.total_cmp(&b.0));
+@@ -720,3 +720,23 @@ fn underlined_words_in_a_row_meet_without_gaps() {
+         assert_eq!(w[0].1, w[1].0, "each line meets the next: {lines:?}");
+     }
+ }
++
++/// An underline sits where Skia's paragraph draws it (Ruwel #342): a band of the font's `post`
++/// underline thickness, centred its underline position below the baseline, at fractional pixels.
++/// Inter's are -348 and 140 on 2048 units per em: at 13 pt and 2x, 26 px, the band is 1.777 px
++/// thick and centred 4.418 px below the baseline.
++#[test]
++fn an_underline_takes_its_place_and_thickness_from_the_font() {
++    let mut fm = parley::FontMetrics::fallback(26.0);
++    fm.underline_offset = -348.0 / 2048.0 * 26.0;
++    fm.underline_size = 140.0 / 2048.0 * 26.0;
++    let (top, thickness) = super::underline_band(&fm, 26.0, 100.0);
++    assert!((thickness - 1.7773).abs() < 1e-3, "{thickness}");
++    assert!((top + thickness / 2.0 - 104.418).abs() < 1e-3, "centre {}", top + thickness / 2.0);
++
++    // A font without the values: Skia's fourteenth of the size, and the thickness below.
++    let none = parley::FontMetrics::fallback(28.0);
++    let (top, thickness) = super::underline_band(&none, 28.0, 100.0);
++    assert_eq!(thickness, 2.0);
++    assert_eq!(top, 101.0, "centred one thickness below the baseline");
++}
+diff --git a/crates/rune/src/text/underline.rs b/crates/rune/src/text/underline.rs
+index d1a222ef..393cc42a 100644
+--- a/crates/rune/src/text/underline.rs
++++ b/crates/rune/src/text/underline.rs
+@@ -16,3 +16,16 @@ pub(crate) fn underline_edges(line: &parley::Line<'_, Ink>, origin_x: f32, a: f3
+     let r = if b >= end - 0.01 { (b - 1e-3).ceil() } else { b.round() };
+     ((origin_x + a.round()).round(), (origin_x + r).round())
+ }
++
++/// The top and thickness of an underline under a run whose baseline is at `baseline` (device px), as
++/// Skia's paragraph draws a solid one (`Decorations::calculateThickness`, `calculatePosition` and
++/// `draw_line_as_rect`): a band of the font's underline thickness, centred the font's underline
++/// position below the baseline, from its `post` table, at fractional pixels. Without the font's
++/// values, Skia takes a fourteenth of the font size for the thickness and the thickness for the
++/// position; Parley gives the thickness an eighteenth then, which this keeps.
++pub(crate) fn underline_band(fm: &parley::FontMetrics, font_size: f32, baseline: f32) -> (f32, f32) {
++    let thickness = if fm.underline_size > 0.0 { fm.underline_size } else { font_size / 14.0 };
++    // Parley's offset is the post table's, upward from the baseline; Skia's position is downward.
++    let below = if -fm.underline_offset > 0.0 { -fm.underline_offset } else { thickness };
++    (baseline + below - thickness / 2.0, thickness)
++}
