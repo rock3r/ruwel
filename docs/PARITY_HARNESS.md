@@ -106,6 +106,43 @@ Measured headless on this Mac, against the comparator before the change: of 3,74
 the two-colour Got It bodies moved. `gii_mixed_body` went from 65 to 0, and `gib2_rich_body` from 1
 to 0.
 
+## Probing one behaviour
+
+`./probe.sh <fixture> <scenario.json>` runs one scenario on the headless Jewel oracle and prints
+what Jewel did. Use it when a review asks "what does Jewel do in this case?". It does not build
+Rune, take goldens or compare pixels. After the first Gradle build it takes about 3 seconds
+(measured on one Mac: 3.4 s for the `buttons` scenario `press_and_hover`).
+
+```sh
+./probe.sh buttons scenarios/buttons/press_and_hover.json
+```
+
+```text
+   1 move ok                            | focus=-  pointer=ok  clicks_ok=0  clicks_cancel=0
+   2 down ok                            | focus=ok  pointer=ok  clicks_ok=0  clicks_cancel=0
+   3 move at=2,2                        | focus=ok  pointer=-  clicks_ok=0  clicks_cancel=0
+   4 up at=2,2                          | focus=ok  pointer=-  clicks_ok=0  clicks_cancel=0
+   5 move cancel                        | focus=ok  pointer=cancel  clicks_ok=0  clicks_cancel=0
+```
+
+There is one line per step. `focus` is the focused control, and `-` means none. `pointer` is the
+control that Jewel shows as hovered. Only fixtures that track their controls report it. The other
+fields are what the fixture itself observes. The scenario can be new: it does not have to be
+committed. It needs a `name` and `steps`, in the format described in `scenarios/`.
+
+The probe starts the oracle's normal entry point (`gradlew run` in `jewel-oracle/`) on a copy of
+the scenario in a scratch directory. It does not change `out/`.
+
+| Option | What it does |
+|---|---|
+| `--vs-rune` | Also runs the scenario in Rune and compares the observations. A step that differs starts with `!`, and the lines under it show both values. The exit status is 1 when any step differs. Rune must be set up (`./setup.sh`). The first run builds the Rune tests, which takes minutes. |
+| `--emit FILE` | Writes the scenario to `FILE`, with Jewel's observation of each step in that step's `expect` object. |
+
+`expect` is a record of what Jewel gave when the scenario was written. The oracle, the script
+converter and Rune ignore it. The gate does not read it: it compares Rune with Jewel's live
+observations. Put the file under `scenarios/<fixture>/` to commit the probe as a scenario that the
+gate runs.
+
 ## Comparing two reports
 
 `tools/report_diff.py` compares two `report.json` files. Use it to see what a change did, instead of

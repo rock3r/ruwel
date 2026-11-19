@@ -506,10 +506,13 @@ fn scenario_clicks_name_their_button() {
 #[test]
 fn scenarios_record_per_step_observations() {
     let mut names = vec![];
+    // `probe.sh --vs-rune` (#370) points these at a scratch directory that holds one scenario.
+    let out_root = std::env::var("RUWEL_PROBE_OUT").unwrap_or_else(|_| OUT.to_owned());
+    let scenarios_root = std::env::var("RUWEL_PROBE_SCENARIOS").unwrap_or_else(|_| SCENARIOS.to_owned());
     for f in fixtures::ALL {
-        let out = Path::new(OUT).join(f.name);
+        let out = Path::new(&out_root).join(f.name);
         std::fs::create_dir_all(&out).unwrap();
-        for p in json_files(&Path::new(SCENARIOS).join(f.name)) {
+        for p in json_files(&Path::new(&scenarios_root).join(f.name)) {
             let sc: Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
             let name = sc["name"].as_str().unwrap().to_owned();
             let obs = (f.scenario)(&sc);
