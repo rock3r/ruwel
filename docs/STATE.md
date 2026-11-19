@@ -139,20 +139,22 @@ component whose style has a different active colour gets it without new wiring.
 ### Buttons in an inactive window
 
 An inactive window draws the buttons as an active window does. A focused button keeps its focus
-ring. The one difference from Jewel is hover: Ruwel ends it when the window loses focus.
+ring, and the button under the pointer stays hovered, as in Jewel.
 
 | What | Jewel | Ruwel | How it was checked |
 | --- | --- | --- | --- |
 | Button colours | Unchanged | Unchanged | Source: every button style passes its normal colour as the `active` value. Parity scenario `scenarios/buttons/inactive_window.json`. |
 | Focus and focus ring | Kept | Kept | Source: Compose's `ComposeSceneMediator.focusLost` does not release focus when the loss is temporary, and AWT reports the deactivation of the whole app as temporary. On screen at 2x, Jewel's OK stays focused while another app is in front, and after the oracle comes back. Rune keeps element focus in `Runtime::window_focus(false)`. The parity scenario observes `focused` after every step. |
-| Hover on the element under the pointer | Kept | Ended | Source: Compose sends no hover exit on a focus loss. On screen and headless, Jewel's OK stays hovered. Rune's `window_focus(false)` makes the pointer leave the window, so the hover ends. |
+| Hover on the element under the pointer | Kept | Kept | Source: Compose sends no hover exit on a focus loss. On screen and headless, Jewel's OK stays hovered. Rune's `window_focus(false)` ends the hover, and Ruwel gives it back (see below). Parity scenario, and `showcase::tests::an_inactive_window_keeps_the_hover_until_the_pointer_moves`. |
 | Hover after the pointer moves | Follows the pointer | Follows the pointer | Parity scenario: the pointer moves to Cancel while the window is inactive. |
 
-Ruwel cannot keep the hover. Rune reports the hover exit before it reports the window focus
-change, in the same way as for a pointer that leaves the window. So Ruwel cannot tell the two apart
-when the exit arrives. The difference is recorded in `parity/allowed_differences.json` as the
-`inactive-window-ends-hover-*` entries (issue #59). A fix needs Rune to keep the pointer, or to
-report the focus change first.
+Rune ends the hover when the window loses focus, and reports that hover exit before the window
+focus change, in the same commit. A pointer that leaves the window reports only the exit. So
+`track_hover` records the control that the pointer left last, with the commit it left in
+(`Ix::hover_left`). When `track_window_activation` hears the window lose focus in that same commit,
+it gives the hover back to that control (`Ix::hover_kept`). Rune hears no more of that hover, so the
+next pointer move or hover ends it, and so does the window's return to active. Rune then hovers
+what is under the pointer again on its own (issue #2).
 
 To see it, open the showcase, focus OK with Tab and click another window. The Buttons page then
 says that the window is inactive. `cargo run --bin showcase -- --snap out.png --scene buttons-inactive`

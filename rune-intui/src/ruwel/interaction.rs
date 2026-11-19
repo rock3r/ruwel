@@ -129,12 +129,21 @@ pub struct Ix {
     /// Rune doesn't: a component that reacts to any press inside it, as a tooltip hides on one,
     /// sees the count change.
     pub presses: u32,
+    /// The control the pointer left last, and the commit it left in (`rune::commit_generation`).
+    /// Rune ends hover when the window loses its focus, and reports that leave before the focus
+    /// change; Compose keeps hover in an inactive window. [`track_window_activation`] reads this to
+    /// give the hover back when both come in one commit.
+    pub hover_left: Option<(&'static str, u64)>,
+    /// Whether `hovered` is a hover kept through the window's loss of focus. Rune hears no more of
+    /// it, so the next hover, pointer move or window activation ends it.
+    pub hover_kept: bool,
 }
 
 impl Default for Ix {
     fn default() -> Self {
         Ix { hovered: None, pressed: None, focused: None, press_left: None, window_active: true, tracks_activation: false, forced: None,
-             popup: None, hover_behind: None, focused_behind: None, focused_in: None, focus_left: None, focus_requested: None, presses: 0 }
+             popup: None, hover_behind: None, focused_behind: None, focused_in: None, focus_left: None, focus_requested: None, presses: 0,
+             hover_left: None, hover_kept: false }
     }
 }
 
@@ -193,7 +202,26 @@ pub fn track_window_activation<S: HasIx>(root: El) -> El {
         let ix = s.ix_mut();
         ix.window_active = active;
         ix.tracks_activation = true;
+        keep_hover_on_blur(ix, active, rune::commit_generation());
     })
+    // A move ends a kept hover: Rune hovers what is under the pointer again from here on.
+    .on_pointer_move_local(|s: &mut S, _, tx| {
+        let ix = s.ix_mut();
+        if ix.hover_kept { tx.instant(); ix.hover_kept = false; ix.hovered = None } else { tx.live_only() }
+    })
+}
+
+/// Keeps the hover of an inactive window, as Compose does: the window lost its focus (`active`
+/// false) in the commit `now`, and Rune ended the hover of the control under the pointer in that
+/// same commit, so that control stays hovered. As the window becomes active again, a kept hover
+/// ends; Rune hovers the control under the pointer again on its own.
+fn keep_hover_on_blur(ix: &mut Ix, active: bool, now: u64) {
+    if active {
+        if ix.hover_kept { ix.hover_kept = false; ix.hovered = None }
+    } else if let Some((key, _)) = ix.hover_left.filter(|&(_, at)| at == now && ix.hovered.is_none() && ix.popup.is_none()) {
+        ix.hovered = Some(key);
+        ix.hover_kept = true;
+    }
 }
 
 /// Wires hover, press (pointer down inside; leaving cancels) and focus into `Ix` for `key`.
@@ -251,8 +279,13 @@ pub fn track_hover<S: HasIx>(el: El, key: &'static str) -> El {
     el.on_hover_change(move |s: &mut S, inside, tx| {
         tx.instant();
         let ix = s.ix_mut();
-        let slot = if ix.popup.is_some() && ix.popup != popup { &mut ix.hover_behind } else { &mut ix.hovered };
-        if inside { *slot = Some(key) } else if *slot == Some(key) { *slot = None }
+        let behind = ix.popup.is_some() && ix.popup != popup;
+        if inside { ix.hover_kept = false }
+        let slot = if behind { &mut ix.hover_behind } else { &mut ix.hovered };
+        if inside { *slot = Some(key) } else if *slot == Some(key) {
+            *slot = None;
+            if !behind { ix.hover_left = Some((key, rune::commit_generation())) }
+        }
     })
 }
 

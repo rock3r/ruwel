@@ -1665,6 +1665,58 @@ mod tests {
         assert!(rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|t| t.starts_with("Window inactive"))));
     }
 
+    /// As in Compose, a window that loses its focus keeps the hover of the control under the pointer
+    /// (#2): Rune ends it, and Ruwel gives it back. The next pointer move hovers what is under the
+    /// pointer again, and so does the window's return to active.
+    #[test]
+    fn an_inactive_window_keeps_the_hover_until_the_pointer_moves() {
+        let mut rt = crate::ruwel::fonts::runtime(App::default(), view, (720.0, 420.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        let (x, y) = rt.find("ok").unwrap();
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
+        for i in 1..10 { rt.frame(i as f64 / 60.0); }
+        assert_eq!(rt.state.ix.hovered, Some("ok"));
+        rt.window_focus(false);
+        for i in 10..20 { rt.frame(i as f64 / 60.0); }
+        assert_eq!(rt.state.ix.hovered, Some("ok"), "OK stays hovered in the inactive window");
+        assert!(rt.state.ix.state("ok", true).hovered);
+        let (cx, cy) = rt.find("cancel").unwrap();
+        rt.pointer_move(cx, cy);
+        for i in 20..30 { rt.frame(i as f64 / 60.0); }
+        assert_eq!(rt.state.ix.hovered, Some("cancel"), "a move hovers Cancel, still inactive");
+        rt.window_focus(true);
+        for i in 30..40 { rt.frame(i as f64 / 60.0); }
+        assert_eq!(rt.state.ix.hovered, Some("cancel"), "active again, Cancel stays hovered");
+
+        // A move to no control ends the kept hover.
+        rt.pointer_move(x, y);
+        for i in 40..50 { rt.frame(i as f64 / 60.0); }
+        rt.window_focus(false);
+        for i in 50..60 { rt.frame(i as f64 / 60.0); }
+        assert_eq!(rt.state.ix.hovered, Some("ok"));
+        rt.pointer_move(2.0, 200.0);
+        for i in 60..70 { rt.frame(i as f64 / 60.0); }
+        assert_eq!(rt.state.ix.hovered, None, "the move away ends OK's hover");
+        assert!(!rt.state.ix.hover_kept);
+    }
+
+    /// A pointer that leaves the window while it keeps its focus ends the hover as before: only a
+    /// leave in the commit of the window's blur is kept.
+    #[test]
+    fn a_pointer_that_leaves_the_window_ends_the_hover() {
+        let mut rt = crate::ruwel::fonts::runtime(App::default(), view, (720.0, 420.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        let (x, y) = rt.find("ok").unwrap();
+        rt.pointer_move(x, y);
+        for i in 1..10 { rt.frame(i as f64 / 60.0); }
+        assert_eq!(rt.state.ix.hovered, Some("ok"));
+        rt.pointer_leave();
+        for i in 10..20 { rt.frame(i as f64 / 60.0); }
+        rt.window_focus(false);
+        for i in 20..30 { rt.frame(i as f64 / 60.0); }
+        assert_eq!(rt.state.ix.hovered, None, "the leave came commits before the blur");
+    }
+
     #[test]
     fn closing_a_tab_keeps_the_selected_tab() {
         // Five tabs left after the close, the third (index 2) selected before it.

@@ -91,16 +91,15 @@ mod tests {
     }
 
     /// The inactive-window scenario through Rune's `Runtime`: the window step reaches the fixture,
-    /// and OK keeps its focus while the window is inactive, as in Jewel. Rune ends hover when the
-    /// window loses focus; Jewel keeps it. That difference is recorded as
-    /// `inactive-window-ends-hover` in parity/allowed_differences.json.
+    /// and OK keeps its focus and its hover while the window is inactive, as in Jewel. Rune ends the
+    /// hover as the window loses focus, and Ruwel gives it back (#2).
     #[test]
-    fn an_inactive_window_keeps_focus_and_ends_hover() {
+    fn an_inactive_window_keeps_focus_and_hover() {
         let sc: Value = serde_json::from_str(include_str!("../../../scenarios/buttons/inactive_window.json")).unwrap();
         let obs = crate::tests::run::<State>(&sc);
         let at = |i: usize, k: &str| obs[i][k].clone();
         assert_eq!((at(0, "focused"), at(0, "hovered"), at(0, "window_active")), ("ok".into(), "ok".into(), true.into()), "after the click");
-        assert_eq!((at(1, "focused"), at(1, "hovered"), at(1, "window_active")), ("ok".into(), Value::Null, false.into()), "inactive");
+        assert_eq!((at(1, "focused"), at(1, "hovered"), at(1, "window_active")), ("ok".into(), "ok".into(), false.into()), "inactive");
         assert_eq!((at(2, "focused"), at(2, "hovered"), at(2, "window_active")), ("ok".into(), "cancel".into(), false.into()), "inactive, on Cancel");
         assert_eq!((at(3, "focused"), at(3, "hovered"), at(3, "window_active")), ("ok".into(), "cancel".into(), true.into()), "active again");
     }

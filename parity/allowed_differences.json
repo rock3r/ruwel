@@ -601,49 +601,6 @@
       "owner": "#258"
     },
     {
-      "id": "inactive-window-ends-hover-observed",
-      "check": "behaviour",
-      "target": {
-        "fixture": "buttons",
-        "scenario": "inactive_window",
-        "step": 2,
-        "field": "hovered"
-      },
-      "allow": {
-        "rune": null
-      },
-      "reason": "Rune ends hover when its window loses focus (Runtime::window_focus calls cancel_pointer, which makes the pointer leave). Compose treats the loss as temporary and keeps hover, so Jewel still draws OK hovered in the inactive window. Ruwel cannot keep it: Rune reports the hover exit before the window focus change, the same way it reports a pointer that leaves the window (docs/STATE.md).",
-      "owner": "#2"
-    },
-    {
-      "id": "inactive-window-ends-hover-chrome",
-      "check": "pixels",
-      "target": {
-        "component": "ok",
-        "scene": "inactive_ok_focused_hovered",
-        "field": "chrome_ratio"
-      },
-      "allow": {
-        "max": 0.615
-      },
-      "reason": "Rune ends hover when its window loses focus (Runtime::window_focus calls cancel_pointer, which makes the pointer leave). Compose treats the loss as temporary and keeps hover, so Jewel still draws OK hovered in the inactive window. Ruwel cannot keep it: Rune reports the hover exit before the window focus change, the same way it reports a pointer that leaves the window (docs/STATE.md). Measured on screen at 2x: 0.6126.",
-      "owner": "#2"
-    },
-    {
-      "id": "inactive-window-ends-hover-text",
-      "check": "pixels",
-      "target": {
-        "component": "ok",
-        "scene": "inactive_ok_focused_hovered",
-        "field": "text_mean_delta"
-      },
-      "allow": {
-        "max": 25.85
-      },
-      "reason": "Rune ends hover when its window loses focus (Runtime::window_focus calls cancel_pointer, which makes the pointer leave). Compose treats the loss as temporary and keeps hover, so Jewel still draws OK hovered in the inactive window. Ruwel cannot keep it: Rune reports the hover exit before the window focus change, the same way it reports a pointer that leaves the window (docs/STATE.md). Measured on screen at 2x: 25.812.",
-      "owner": "#2"
-    },
-    {
       "id": "split-layouts-tab-focuses-handle",
       "check": "behaviour",
       "target": {
