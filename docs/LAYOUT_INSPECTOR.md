@@ -18,9 +18,18 @@ output (`closed_inspector_leaves_tree_and_rects_identical`).
 
 ## Opening and gating
 
-`inspector::enabled_by_default()` turns the inspector on in debug builds (`cfg!(debug_assertions)`)
-and when `--features inspector` is enabled. Environment variables and command-line flags override
-that default:
+Whether the inspector exists depends on the build. One function, `inspector::inspector_enabled`,
+makes the decision from five inputs: the build kind, the `inspector` Cargo feature, the app's
+opt-in, the `--inspector` flag and `RUWEL_INSPECTOR`.
+
+| Build | How to have the inspector |
+| --- | --- |
+| Debug | Always available. Nothing to do. |
+| Release, with the feature | Build with `--features inspector`. |
+| Release, with the app's choice | Call `inspector::enable_in_release()` once at start-up, before `attach`. |
+| Release, with neither | No inspector. `--inspector` and `RUWEL_INSPECTOR=1` do nothing. |
+
+When the inspector is available, the flag and the variable below change how it starts:
 
 | Input | Effect |
 | --- | --- |
@@ -29,7 +38,7 @@ that default:
 | `Ctrl+Shift+C` (`Cmd+Shift+C`) | Toggles persistent pick mode (same as the header Locate button). `Escape` cancels it. |
 | `--inspector` | Starts the app with the inspector open. |
 | `--inspect <key-or-path>` | Starts the app with `<key-or-path>` selected and revealed. |
-| `RUWEL_INSPECTOR=1` / `RUWEL_INSPECTOR=0` | Forces the inspector on (including release builds) or off (including debug builds). |
+| `RUWEL_INSPECTOR=1` / `RUWEL_INSPECTOR=0` | `0` turns the inspector off. `1` keeps it on. It works only when the inspector is available, so it cannot turn the inspector on in a release build that has not opted in. |
 
 ## Architecture
 

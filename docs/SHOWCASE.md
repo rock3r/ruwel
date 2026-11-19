@@ -51,10 +51,12 @@ which edits patch in place and which need a restart.
 
 ## Layout inspector
 
-In debug builds, or with `--inspector` or `RUWEL_INSPECTOR=1`, `Ctrl+Alt+Click`
-(`Control+Option+Click` on macOS) or `F12` opens the layout inspector. It is an Int UI tool window
-that shows the live component tree, layout bounds, state rules, `memo_pure` counters and
-layout-linter findings. See [LAYOUT_INSPECTOR.md](LAYOUT_INSPECTOR.md).
+In debug builds, `Ctrl+Alt+Click` (`Control+Option+Click` on macOS) or `F12` opens the layout
+inspector. It is an Int UI tool window that shows the live component tree, layout bounds, state
+rules, `memo_pure` counters and layout-linter findings. A release build has the inspector only when
+it is built with `--features inspector`, or when the app calls `inspector::enable_in_release()`. In
+a release build without one of these, `--inspector` and `RUWEL_INSPECTOR=1` do nothing. See
+[LAYOUT_INSPECTOR.md](LAYOUT_INSPECTOR.md).
 
 ## Web (Chrome, WebGPU)
 

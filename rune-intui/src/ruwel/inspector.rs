@@ -32,6 +32,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::panic::Location;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 const WORKSPACE_KEY: &str = "__insp_workspace";
@@ -89,33 +90,76 @@ pub(crate) fn tree_row_key(path: &str) -> String {
 // Enablement / gating
 // ---------------------------------------------------------------------------
 
+/// Set by [`enable_in_release`]. An app that ships the inspector in a release build calls it once.
+static APP_OPT_IN: AtomicBool = AtomicBool::new(false);
+
+/// Makes the Layout Inspector available in release builds.
+///
+/// Call this once at start-up, before [`attach`] or the first [`Inspector::default`]. Without this
+/// call (or the `inspector` Cargo feature), a release build has no inspector, and neither the
+/// `--inspector` flag nor `RUWEL_INSPECTOR=1` can turn it on. Debug builds do not need it.
+pub fn enable_in_release() {
+    APP_OPT_IN.store(true, Ordering::Relaxed);
+}
+
+/// Decides whether the Layout Inspector is on. This is a pure function, so tests can cover every
+/// input.
+///
+/// - `is_debug`: the build is a debug build (`cfg!(debug_assertions)`).
+/// - `feature_on`: the `inspector` Cargo feature is enabled.
+/// - `app_opt_in`: the app called [`enable_in_release`].
+/// - `cli_flag`: `--inspector` or `--inspect` is on the command line.
+/// - `env_value`: the value of `RUWEL_INSPECTOR`, if it is set.
+///
+/// A debug build always has the inspector available. A release build has it available only when
+/// `feature_on || app_opt_in`. When the inspector is not available, the flag and the variable do
+/// nothing. When it is available, the flag turns it on, `RUWEL_INSPECTOR=0` turns it off, and
+/// `RUWEL_INSPECTOR=1` turns it on. With none of these, it is on.
+pub fn inspector_enabled(
+    is_debug: bool,
+    feature_on: bool,
+    app_opt_in: bool,
+    cli_flag: bool,
+    env_value: Option<&str>,
+) -> bool {
+    let available = is_debug || feature_on || app_opt_in;
+    if !available {
+        return false;
+    }
+    if cli_flag {
+        return true;
+    }
+    if let Some(v) = env_value {
+        let v = v.trim();
+        if v == "0" || v.eq_ignore_ascii_case("false") || v.eq_ignore_ascii_case("off") {
+            return false;
+        }
+        // "1", "true", "on" and any unknown value keep the default, which is on.
+    }
+    true
+}
+
 /// Returns true when the Layout Inspector should be offered in this process.
 ///
-/// Precedence:
-/// 1. `--inspector` or `--inspect <target>` on the command line enables it.
-/// 2. `RUWEL_INSPECTOR=0` disables it; `RUWEL_INSPECTOR=1` enables it (including release builds).
-/// 3. Otherwise enabled in debug builds (`cfg!(debug_assertions)`) or with `--features inspector`.
+/// Reads the build kind, the `inspector` feature, the app's [`enable_in_release`] call, the
+/// command line and `RUWEL_INSPECTOR`, and passes them to [`inspector_enabled`].
 pub fn enabled_by_default() -> bool {
     #[cfg(not(target_arch = "wasm32"))]
-    {
-        let args = rune::extra_args();
-        if args
+    let (cli_flag, env_value) = (
+        rune::extra_args()
             .iter()
-            .any(|a| a == "--inspector" || a == "--inspect" || a.starts_with("--inspect="))
-        {
-            return true;
-        }
-        if let Ok(v) = std::env::var("RUWEL_INSPECTOR") {
-            let v = v.trim();
-            if v == "0" || v.eq_ignore_ascii_case("false") || v.eq_ignore_ascii_case("off") {
-                return false;
-            }
-            if v == "1" || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("on") {
-                return true;
-            }
-        }
-    }
-    cfg!(debug_assertions) || cfg!(feature = "inspector")
+            .any(|a| a == "--inspector" || a == "--inspect" || a.starts_with("--inspect=")),
+        std::env::var("RUWEL_INSPECTOR").ok(),
+    );
+    #[cfg(target_arch = "wasm32")]
+    let (cli_flag, env_value): (bool, Option<String>) = (false, None);
+    inspector_enabled(
+        cfg!(debug_assertions),
+        cfg!(feature = "inspector"),
+        APP_OPT_IN.load(Ordering::Relaxed),
+        cli_flag,
+        env_value.as_deref(),
+    )
 }
 
 /// Reads `--inspector` / `--inspect <key>` from extra CLI flags so a window or snapshot can launch
@@ -4549,6 +4593,55 @@ fn color_prop(t: &Theme, k: &str, c: Color) -> PropSpec {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn inspector_decision_covers_every_input() {
+        let envs = [None, Some("0"), Some("off"), Some("false"), Some("1"), Some("on"), Some("x")];
+        for is_debug in [false, true] {
+            for feature_on in [false, true] {
+                for app_opt_in in [false, true] {
+                    for cli_flag in [false, true] {
+                        for env in envs {
+                            let available = is_debug || feature_on || app_opt_in;
+                            let off_env = matches!(env, Some("0" | "off" | "false"));
+                            let expected = available && (cli_flag || !off_env);
+                            assert_eq!(
+                                inspector_enabled(is_debug, feature_on, app_opt_in, cli_flag, env),
+                                expected,
+                                "debug={is_debug} feature={feature_on} opt_in={app_opt_in} \
+                                 flag={cli_flag} env={env:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn release_without_opt_in_ignores_flag_and_variable() {
+        assert!(!inspector_enabled(false, false, false, false, None));
+        assert!(!inspector_enabled(false, false, false, true, None));
+        assert!(!inspector_enabled(false, false, false, false, Some("1")));
+        assert!(!inspector_enabled(false, false, false, true, Some("1")));
+    }
+
+    #[test]
+    fn release_with_feature_or_app_opt_in_is_available() {
+        assert!(inspector_enabled(false, true, false, false, None));
+        assert!(inspector_enabled(false, false, true, false, None));
+        assert!(!inspector_enabled(false, true, false, false, Some("0")));
+        assert!(!inspector_enabled(false, false, true, false, Some("0")));
+        assert!(inspector_enabled(false, false, true, true, Some("0")));
+    }
+
+    #[test]
+    fn debug_build_keeps_its_behaviour() {
+        assert!(inspector_enabled(true, false, false, false, None));
+        assert!(!inspector_enabled(true, false, false, false, Some("0")));
+        assert!(inspector_enabled(true, false, false, true, Some("0")));
+        assert!(inspector_enabled(true, false, false, false, Some("1")));
+    }
     use super::*;
     use crate::ruwel::popup::{self, PopupHandlers, PopupPlacement, PopupProperties};
     use crate::ruwel::{
