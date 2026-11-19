@@ -200,6 +200,11 @@ let (anchor, balloon) = got_it_tooltip(s, cx, t, icons, scale, s.tip_open, &tip,
   if let Some(at) = p.wake_at { tx.wake_at(at) }
   if p.timed_out { s.tip_open = false }
   ```
+
+  The timeout starts at the first poll that sees the tooltip visible. Rune runs `poll` at the
+  start of a frame, before the frame's input handlers. So the handler that opens the tooltip also
+  calls `tx.wake_after(Duration::ZERO)`. Otherwise no poll comes until other input wakes the
+  window, and the tooltip does not close.
 - **Dismissal.** As in Jewel, the tooltip never hides itself: a button, Escape and the timeout run
   `on_dismiss`, which must make `visible` false.
 

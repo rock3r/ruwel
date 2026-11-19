@@ -33,13 +33,21 @@ impl ButtonKind {
 #[track_caller]
 pub fn button<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, kind: ButtonKind,
                         enabled: bool, on_click: fn(&mut S)) -> El {
+    button_tx(s, t, key, label, kind, enabled, move |s: &mut S, _: &mut rune::Tx| on_click(s))
+}
+
+/// [`button`], whose `on_click` also gets the transaction: for a click that must ask for more,
+/// such as a poll (`Tx::wake_after`).
+#[track_caller]
+pub fn button_tx<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, kind: ButtonKind,
+                           enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static) -> El {
     let comp = match kind {
         ButtonKind::Default => "DefaultButton",
         ButtonKind::Outlined => "OutlinedButton",
         ButtonKind::SlimDefault => "DefaultSlimButton",
         ButtonKind::SlimOutlined => "OutlinedSlimButton",
     };
-    styled_button_named(comp, s, t, key, label, kind.style(t), enabled, move |s: &mut S, _: &mut rune::Tx| on_click(s))
+    styled_button_named(comp, s, t, key, label, kind.style(t), enabled, on_click)
 }
 
 /// A Jewel button with a style of its own, as a `DefaultButton` given `style`: the Got It tooltip's

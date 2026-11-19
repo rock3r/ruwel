@@ -372,7 +372,7 @@ fn nav_row(&NavRow { t, i, selected, hovered }: &NavRow) -> El {
         else if hovered { Some(if t.is_dark { p.gray(3) } else { p.gray(12) }) } else { None };
     let mut r = row().key(key).role("tab").label(SECTIONS[i]).checked(selected).h(28.0).px(10.0).radius(4.0).center_y()
         .child(text(SECTIONS[i]).font(t.body()).rounded_lines().trim_lines().color(t.content_color))
-        .on_press_tx(move |s: &mut App, tx| { tx.instant(); s.section = i });
+        .on_press_tx(move |s: &mut App, tx| { tx.instant(); s.section = i; wake_poll(tx) });
     if let Some(bg) = bg { r = r.fill(bg); }
     // The row's hover goes into Ix through `track_hover`, so an open popup takes it.
     track_hover::<App>(r, key)
@@ -933,8 +933,9 @@ fn got_it_timed_tooltip(s: &App, cx: &Cx<App>, t: &Theme, icons: &Icons, scale: 
             icon_or_step: None, link: None, primary: None, secondary: None, max_width: None, timeout: Some(GOT_IT_TIMEOUT), image: None },
         position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0, on_escape: None, on_show: None,
     };
-    let open = super::button::button(s, t, "sc_got_it_timed_open", "Show timed tip", super::button::ButtonKind::Outlined, true,
-        |s| s.got_it_timed_open = !s.got_it_timed_open);
+    // The poll counts the timeout from the first poll that sees the tip open: ask for one.
+    let open = super::button::button_tx(s, t, "sc_got_it_timed_open", "Show timed tip", super::button::ButtonKind::Outlined, true,
+        |s: &mut App, tx| { s.got_it_timed_open = !s.got_it_timed_open; wake_poll(tx) });
     super::got_it::got_it_tooltip(s, cx, t, icons, scale, s.got_it_timed_open, &tip, |s| s.got_it_timed_open = false, open)
 }
 
@@ -1264,6 +1265,12 @@ fn app_icons(waker: rune::Waker) -> Icons {
     Icons::with_app_sources(waker, vec![Box::new(crate::ruwel::icons::Bundle::new(icons::APP_ICONS))]).with_loader(icons::Ppm)
 }
 
+/// Asks for a poll on the next frame. Rune runs `poll` at the start of a frame, before the frame's
+/// input handlers. A handler that starts something `poll` drives (a page whose content moves on the
+/// clock, a tooltip that closes after a timeout) calls this. Without it, the window rests after the
+/// handler's frame, and nothing moves until other input wakes the window.
+fn wake_poll(tx: &mut rune::Tx) { tx.wake_after(std::time::Duration::ZERO) }
+
 /// The poll hook: animated and deferred icons move on the frame clock. A function of its own, so
 /// hot reload can patch it in place.
 fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
@@ -1375,6 +1382,66 @@ mod tests {
         rt.pointer_move(x2, y2);
         wait(&mut rt, 0.7);
         assert!(rt.find("tt_button_text").is_some(), "the button's tooltip shows in turn");
+    }
+
+    /// Steps `rt` for `secs` seconds as a window does with no input: a frame only while motion runs
+    /// or a wake is asked for. A window that rests draws nothing more, so the time passes without
+    /// frames. `rt.frame` alone polls on every call and would hide a missing wake.
+    fn run_as_window(rt: &mut Runtime<App>, secs: f64) {
+        let (mut t, mut moving) = (0.0, false);
+        while t < secs && (moving || rt.wake_deadline().is_some()) {
+            moving = rt.frame(1.0 / 60.0);
+            t += 1.0 / 60.0;
+        }
+    }
+
+    /// The turns of the spinners' segments as drawn: each turned layer's angle and pivot.
+    fn drawn_turns(rt: &Runtime<App>) -> Vec<[f32; 3]> {
+        rt.instances.iter().filter(|i| i.params[1] == rune::render::KIND_LAYER && i.border[1] != 0.0)
+            .map(|i| [i.border[1], i.border[2], i.border[3]]).collect()
+    }
+
+    /// Choosing the Layout page in the list starts its clock: the spinners turn and the
+    /// indeterminate bar moves without other input. The click runs after the frame's poll, so
+    /// the handler must ask for the next poll, or the window rests and the page stays at its
+    /// first frame.
+    #[test]
+    fn choosing_the_layout_page_starts_its_spinners_and_bar() {
+        let mut rt = crate::ruwel::fonts::runtime(App::default(), view, (720.0, 1000.0), Env::new(false, 2.0));
+        rt.poll = Some(poll);
+        for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        let (x, y) = rt.find(NAV_KEYS[LAYOUT]).unwrap();
+        rt.pointer_move(x, y);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_down(x, y);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.section, LAYOUT);
+        let (clock, turns) = (rt.state.clock_ms, drawn_turns(&rt));
+        assert!(!turns.is_empty(), "the spinners draw turned segments");
+        run_as_window(&mut rt, 0.3);
+        assert!(rt.state.clock_ms - clock >= 250.0, "the page's clock moves on: {clock} ms, then {} ms", rt.state.clock_ms);
+        assert_ne!(drawn_turns(&rt), turns, "the spinners turn");
+    }
+
+    /// The Got It page's timed tip closes after its timeout with no other input. Its button runs
+    /// after the frame's poll, so it must ask for the poll that starts the timeout.
+    #[test]
+    fn the_timed_got_it_tip_closes_by_itself() {
+        let mut rt = crate::ruwel::fonts::runtime(App { section: GOT_IT, ..App::default() }, view, (720.0, 1000.0), Env::new(false, 2.0));
+        rt.poll = Some(poll);
+        for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        let (x, y) = rt.find("sc_got_it_timed_open").unwrap();
+        rt.pointer_move(x, y);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_down(x, y);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.got_it_timed_open);
+        run_as_window(&mut rt, GOT_IT_TIMEOUT + 0.5);
+        assert!(!rt.state.got_it_timed_open, "the tip closes after {GOT_IT_TIMEOUT} s");
     }
 
     /// The Menus page: the button opens the menu; Down, Right and Down reach Find… in the Find

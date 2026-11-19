@@ -283,6 +283,13 @@ from an infinite animation. In Ruwel the app passes it in, for example from the 
 `poll` hook. So a test can draw any moment of the animation. The hook should commit with
 `tx.instant()`: otherwise Rune eases each frame's change, and the highlight lags behind the clock.
 
+The hook keeps the animation going by asking for its next run with `tx.wake_after`. It can only
+ask once it runs with the bar on screen. Rune runs
+`poll` at the start of a frame, before the frame's input handlers. So a handler that shows the bar,
+for example a click that opens its page, also calls `tx.wake_after(Duration::ZERO)`. Otherwise the
+window rests after the click, and the bar stays still until other input wakes the window. The
+showcase does this in its list of pages.
+
 ### What a progress bar draws
 
 A progress bar's style is `theme.horizontal_progress_bar`, which follows Jewel's
@@ -332,7 +339,8 @@ circular_progress_indicator_big(t, elapsed_ms)
 Each takes the time in milliseconds since it appeared. Jewel's spinner counts its frames in a
 coroutine that waits between them. In Ruwel the app passes the time in, as for the indeterminate
 progress bar, so a test can draw any frame. The `poll` hook that passes it should commit with
-`tx.instant()`.
+`tx.instant()`. As for the bar, a handler that shows a spinner calls
+`tx.wake_after(Duration::ZERO)`, so that the hook runs and starts the spinner.
 
 ### What a spinner draws
 

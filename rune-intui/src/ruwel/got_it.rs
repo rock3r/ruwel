@@ -671,7 +671,9 @@ pub struct GotItPoll {
 
 /// A Got It tooltip's timeout, which dismisses it once it has shown that long (J GT:310-315). Keep
 /// one per tooltip with a timeout in the app's state, and poll it from the app's poll, as a tooltip
-/// area's `TooltipState`.
+/// area's `TooltipState`. A handler that shows the tooltip asks for a poll with
+/// `Tx::wake_after(Duration::ZERO)`: Rune polls before the frame's handlers run, so that frame's
+/// poll did not see the tooltip, and no later frame comes until something asks for one.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GotItState {
     /// Since when, on the clock in seconds, the tooltip shows.
