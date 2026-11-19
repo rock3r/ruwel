@@ -58,6 +58,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/check_owners.py
+      - name: Every component ships all its parts, and each gap names an open issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/check_complete.py --check-open
 
   # Needs a runner inside a logged-in macOS desktop session with the Screen Recording permission:
   # the pixel goldens are captures of real Jewel windows (Metal), not test-runner renders.

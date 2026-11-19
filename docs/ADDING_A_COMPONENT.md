@@ -14,6 +14,31 @@ here; copy it.
 You do not edit `Main.kt`, `ring/OnScreenOracle.kt`, `src/main.rs`, `src/tests.rs` or
 `run_parity.sh`. They find every fixture through the registries.
 
+## The completeness check
+
+`python3 tools/check_complete.py` fails when a fixture lacks one of its parts. It prints each
+failure with the file path and exits with 1. The quality gate in `AGENTS.md` runs it, and so does
+CI. For every fixture it requires:
+
+1. an entry in both registries (`Registry.kt` and `fixtures/mod.rs`);
+2. at least one `.json` file in `scenarios/<fixture>/`;
+3. a showcase page or section that names the component, in `rune-intui/src/ruwel/showcase.rs` or
+   `showcase/`;
+4. a docs section whose heading names the component, in `docs/*.md`, and an image in that section
+   (with its subsections) that exists. Pages about the harness, Jewel bugs and Rune patches do not
+   count.
+
+A name matches by its words. The check splits names and text into lower-case words, so `IconButton`,
+`icon_button` and "Icon buttons" are the same name. The singular and the plural both match. A
+fixture that is a variant of a bigger component, such as `got_it_balloon`, lists that component's
+name under `aliases` in `tools/complete_allowed.json`. Do not use an alias to hide a missing part.
+
+The same file lists what may be missing. `harness_only` holds fixtures that are not components.
+`gaps` holds known missing parts. Each gap names its part (`oracle`, `rune`, `scenarios`,
+`showcase`, `docs` or `image`) and an open issue, such as `"#376"`. The check fails when a gap's
+part exists now, so remove the entry when you add the part. The nightly run also fails when a
+gap's issue is closed.
+
 ## 1. The Jewel fixture
 
 Add `jewel-oracle/src/main/kotlin/fixtures/<Name>Fixture.kt` with an `object` that implements

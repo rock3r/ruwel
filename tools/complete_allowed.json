@@ -1,0 +1,32 @@
+{
+  "harness_only": {},
+  "aliases": {
+    "context_submenus": ["context menu"],
+    "got_it_balloon": ["got it"],
+    "got_it_behaviour": ["got it"],
+    "got_it_body": ["got it"],
+    "got_it_content": ["got it"],
+    "got_it_image": ["got it"],
+    "got_it_inline": ["got it"],
+    "got_it_timeout": ["got it"],
+    "icon_action_tooltips": ["tooltip"],
+    "indeterminate_progress_bars": ["horizontal progress bar"],
+    "list_combo_boxes": ["combo box"],
+    "popup_menus": ["menu"],
+    "popup_submenus": ["menu"],
+    "popup_submenus_narrow": ["menu"],
+    "popup_wide": ["popup"],
+    "scroll_containers": ["scrolling", "scrollable container"],
+    "scrolled_popups": ["popup"],
+    "selectable_icon_buttons": ["selectable and toggleable icon button"],
+    "slim_buttons": ["button"],
+    "speed_search_lists": ["speed search"],
+    "speed_search_trees": ["speed search"],
+    "text_context_menu": ["text field"],
+    "tooltip_text_field": ["tooltip"]
+  },
+  "gaps": [
+    {"fixture": "radios", "part": "image", "issue": "#376"},
+    {"fixture": "title_bar", "part": "image", "issue": "#377"}
+  ]
+}

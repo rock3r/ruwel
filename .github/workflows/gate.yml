@@ -123,6 +123,8 @@ jobs:
             python3 "$f" > "out-$(basename "$f" .py).log" 2>&1; t=$?; [ $t -eq 0 ] || s=$t
             echo "step=$(basename "$f" .py) status=$t" >> gate-status.txt
           done
+          python3 tools/check_complete.py > out-check-complete.log 2>&1; t=$?; [ $t -eq 0 ] || s=$t
+          echo "step=check-complete status=$t" >> gate-status.txt
           ./run_parity.sh 2>&1 | tee out-parity.log; t=${PIPESTATUS[0]}; [ $t -eq 0 ] || s=$t
           echo "step=parity status=$t" >> gate-status.txt
           exit $s

@@ -44,7 +44,8 @@ gh workflow run gate.yml -R rock3r/ruwel -f sha=<full commit SHA> [-f merge_main
 ```
 
 It runs the local gate from `AGENTS.md` on the `ruwel-gui` runner: `cargo test`, Clippy, the
-oracle's tests, the tests in `tools/` and `scenarios/`, and `./run_parity.sh` with no OS focus. The
+oracle's tests, the tests in `tools/` and `scenarios/`, `tools/check_complete.py`, and
+`./run_parity.sh` with no OS focus. The
 golden cache on the test Mac is the same one the nightly run refreshes. With `merge_main`, the commit
 is merged with the current `main` first, on the runner only.
 

@@ -41,6 +41,7 @@ This page says where things are in the repository. The [README](../README.md) li
 | `tools/golden_cache.py` | The cache of on-screen goldens. See [GOLDEN_CACHE.md](GOLDEN_CACHE.md) |
 | `tools/provenance.py` | Checks the provenance of reused Jewel outputs. See [PROVENANCE.md](PROVENANCE.md) |
 | `tools/check_owners.py` | Fails when an allowed difference has a closed owner issue |
+| `tools/check_complete.py` | Fails when a fixture lacks a registry entry, scenarios, a showcase page, or a docs section with an image |
 | `tools/ring_ideal.py` | Scores focus-ring corners against the ring's exact geometry |
 | `tools/hot_reload.py`, `tools/hot_smoke.py` | Hot reload support and its end-to-end check |
 | `tools/focus_consent.sh`, `tools/front_app.py` | Ask before a run takes the OS focus, and fail a default run that changed the app in front |
