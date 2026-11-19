@@ -40,6 +40,53 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### Native popups have no border, where the IntelliJ Platform draws one
+
+- **Status:** filed upstream as [JEWEL-1481](https://youtrack.jetbrains.com/issue/JEWEL-1481), for macOS dark, Windows and Linux. On macOS with a light theme this matches the IntelliJ Platform and is not a bug.
+- **Found:** 2026-11-19, while working on the oracle's native popups (#388)
+- **Jewel version:** intellij-community master `6002879340ab` (after the 0.43 changes), also 0.42.0-263.7307.200
+- **Source:** Jewel: `ui/src/main/kotlin/org/jetbrains/jewel/ui/PopupShadowAndBorder.kt`, `popupShadowAndBorder`, which returns the modifier unchanged when `JewelFlags.useCustomPopupRenderer` is on. `JDialogRenderer.applyRoundedCorners` gives JBR only a corner radius, with no border colour. IntelliJ Platform: `platform/util/ui/src/com/intellij/ui/PopupBorder.java` line 39, `platform/platform-impl/src/com/intellij/ui/popup/AbstractPopup.java` lines 1301–1316, `platform/platform-impl/src/com/intellij/ui/WindowRoundedCornersManager.java`, and the `Popup` keys in `intellijlaf.theme.json`, `expUI/expUI_light.theme.json` and `expUI/expUI_dark.theme.json`
+- **Certainty:** Jewel's side was measured on screen with a Spectre test (JBR 25.0.4.1, macOS 27.2.1, light theme) and read in source. The IntelliJ Platform's side was read in source only, not measured in a running IDE.
+
+**What happens.** With the native popup renderer (`JDialogRenderer`, `-Djewel.customPopupRender=true`), menus, popup containers, tooltips and Got It balloons have no border on any OS or theme. The same modifier drops the drop shadow and the border together. On the light theme on macOS, the six outermost pixels on the left and top edges of a `PopupMenu` window are all `#FFFFFF`.
+
+**What the IntelliJ Platform does.** Its New UI popups (`AbstractPopup`, so `JBPopupFactory` menus and lists) draw a 1 px border everywhere except on macOS with a light theme. A shadowed popup on macOS hides `PopupBorder` unless `Popup.paintBorder` is true (`PopupBorder.java:39`).
+
+| OS and theme | IntelliJ Platform border | Drawn by |
+|---|---|---|
+| macOS, light | None. Only the OS window shadow. | `intellijlaf.theme.json` sets `Popup.paintBorder` for Linux and Windows only. |
+| macOS, dark | 1 px, `Popup.borderColor` = `Gray4` `#43454A` | JBR rounded corners with a border colour (`AbstractPopup.java:1307`) |
+| Windows 11 | 1 px. Light: `#B9BDC9` (`windowsPopupBorder`). Dark: `#43454A`. | JBR rounded corners with a border colour |
+| Windows 10 | 1 px, same colours | `PopupBorder` (`Popup.paintBorder` is true on Windows) |
+| Linux, X11 | 1 px, same colours | `PopupBorder` (`Popup.paintBorder` is true on Linux) |
+| Linux, Wayland | 1 px, same colours | JBR rounded corners with a border colour |
+
+**What should happen.** A native Jewel popup should draw the border where the IntelliJ Platform draws one: on macOS with a dark theme, on Windows and on Linux. On macOS with a light theme, no border matches the platform.
+
+**How we found it.** A source study of the native popup mode for #388, then a Spectre test on Jewel master that reads the edge pixels of a `PopupMenu` window. The IntelliJ Platform's popup code and New UI themes were then read to see what the platform does.
+
+**Minimal repro.** Run a standalone Jewel app with `-Djewel.customPopupRender=true` and a dark theme on macOS, open a `PopupMenu`, and look at its edge. There is no 1 px `#43454A` border. An IDE popup on the same Mac has one.
+
+**Effect on Ruwel.** Ruwel's native popups should follow the IntelliJ Platform's table above. Where the oracle renders with native popups, the missing border on macOS dark, Windows and Linux should be an allowed difference that names #388 and this entry. On macOS light, the oracle and the platform agree.
+
+### Dropdown and DropdownLink do not reopen after a click closes them, with native popups
+
+- **Status:** filed upstream as [JEWEL-1482](https://youtrack.jetbrains.com/issue/JEWEL-1482)
+- **Found:** 2026-11-19, while working on the oracle's native popups (#388)
+- **Jewel version:** intellij-community master `6002879340ab` (after the 0.43 changes)
+- **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/Dropdown.kt` and `Link.kt` (`DropdownLink`): both set `skipNextClick` in `onDismissRequest` when the trigger is hovered
+- **Certainty:** measured with Spectre tests (synthetic in-process input), with a control run on the in-window renderer
+
+**What happens.** With the native popup renderer, a click on the trigger opens the menu, and a second click closes it. A third click does nothing. With the native renderer, the dismissal arrives after the click on the trigger, so `skipNextClick` stays set and swallows the next click. This happens with `Dropdown` and with `DropdownLink`.
+
+**What should happen.** Each click on the trigger toggles the menu, so the third click opens it again. The control run with the in-window renderer does this.
+
+**How we found it.** A source study of the native popup mode for #388, then Spectre tests on Jewel master: open, close and open again by clicking the trigger, with the flag on and with it off.
+
+**Minimal repro.** `DropdownLink("Open menu") { selectableItem(selected = false, onClick = {}) { Text("Item") } }`, run with `-Djewel.customPopupRender=true`. Click the link three times. The menu does not open on the third click.
+
+**Effect on Ruwel.** Ruwel's dropdowns should toggle on every click. A scenario that closes a dropdown by clicking its trigger, with the oracle on native popups, needs an allowed difference that names #388 and this entry. Not yet checked whether such a scenario exists.
+
 ### A link in a text has no role or name in the semantics tree
 
 - **Status:** open, not reported upstream yet
