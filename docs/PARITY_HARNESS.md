@@ -106,6 +106,39 @@ Measured headless on this Mac, against the comparator before the change: of 3,74
 the two-colour Got It bodies moved. `gii_mixed_body` went from 65 to 0, and `gib2_rich_body` from 1
 to 0.
 
+## Comparing two reports
+
+`tools/report_diff.py` compares two `report.json` files. Use it to see what a change did, instead of
+reading two reports by hand. It needs only Python 3.
+
+```sh
+tools/report_diff.py BASE_REPORT HEAD_REPORT
+tools/report_diff.py --base-run 123456 out/report.json      # BASE from a gate or nightly run
+tools/report_diff.py --base-run 123456 --head-run 123789    # both from runs
+```
+
+A report is a file, or a directory that holds `report.json`. A run ID is the ID of a gate or nightly
+workflow run. The tool downloads that run's artefact with `gh run download`, so `gh` must be
+signed in.
+
+The tool prints four parts:
+
+1. **Checks that changed status**, grouped by fixture. `NEW` is a check that fails in HEAD and
+   passed in BASE, or that BASE does not have at all. `FIXED` is the reverse. `ADDED` and `REMOVED`
+   are checks that only one report has.
+2. **Measured values that moved**. A value is listed when it moves by more than its threshold:
+   `chrome_ratio` 0.005, `text_mean_delta` 0.5, `text_ink_delta` 1, `glyph_mean_delta` 0.5,
+   `image_mean_delta` 0.1, `overflow_pt` 0.1. Change one with `--threshold FIELD=VALUE`.
+3. **Allowed differences with room to tighten**. These are entries of `allowed_differences.json`
+   with a `max` whose measured value is more than 20% under the limit. HEAD can allow less. The tool
+   reads the measured value from HEAD's pixel checks and layout lint results.
+4. **Recent commits** for each fixture that has a new failure: the last three commits that touched
+   its Rune module (`rune-intui/src/fixtures/`), its oracle fixture (`jewel-oracle/`) and its
+   scenarios (`scenarios/<fixture>/`).
+
+The exit code is 1 when HEAD has a new failure, 0 otherwise (`--no-fail` always gives 0). Tests are
+in `tools/test_report_diff.py`.
+
 ## Allowed differences
 
 `parity/allowed_differences.json` lists the differences from Jewel that we know about and accept for
