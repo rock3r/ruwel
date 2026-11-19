@@ -15,7 +15,10 @@ It prints:
   * checks that changed status (new failures, fixed checks, checks that only one report has),
   * measured values that moved more than a threshold,
   * allowed-difference entries with a `max` whose measured value is more than 20% under the limit,
-  * for each new failure, the last commits that touched the files of its fixture.
+  * for each new failure, the last commits that touched the files of its fixture,
+  * how often each fixture was unstable in the on-screen captures of the last 30 days, from the log
+    of tools/golden_instability.py (--instability-log, or the log in the golden cache, or the copy
+    in a downloaded run artefact). The section is left out when no log is found.
 
 The exit code is 0 when HEAD has no new failure, and 1 when it has one. Use --no-fail to always
 exit 0. Bad input exits 2.
@@ -320,6 +323,29 @@ def parse_threshold(text):
     return m.group(1), float(m.group(2))
 
 
+def instability_entries(path, head_report_path):
+    """The entries of the golden instability log (#369): `path` if given, else the copy in the
+    artefact of the HEAD run, else the log in the golden cache. Empty when there is none."""
+    import golden_instability
+    if path is None and head_report_path is not None:
+        found = sorted(pathlib.Path(head_report_path).parent.rglob("golden_instability.jsonl"))
+        path = found[0] if found else None
+    return golden_instability.read_log(path or golden_instability.default_log())
+
+
+def instability_section(entries, d):
+    """How often each fixture was unstable recently, and the same for fixtures with a new failure."""
+    import datetime
+    import golden_instability
+    now = datetime.datetime.now(datetime.timezone.utc)
+    lines = ["", f"## Golden instability in the last {golden_instability.DAYS} days"]
+    lines += golden_instability.report_lines(entries, now) or ["None."]
+    new = sorted({r[0].fixture for r in d["new_failures"] if not r[0].fixture.startswith("(")})
+    if new:
+        lines += ["Fixtures with a new failure:"] + golden_instability.report_lines(entries, now, new)
+    return lines
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Compare two parity reports.")
     ap.add_argument("base", nargs="?", help="BASE report.json (or its directory)")
@@ -330,6 +356,8 @@ def main(argv=None):
                     help="change the move threshold of one field; defaults: "
                          + ", ".join(f"{k}={v}" for k, v in THRESHOLDS.items()))
     ap.add_argument("--no-fail", action="store_true", help="exit 0 even when HEAD has a new failure")
+    ap.add_argument("--instability-log", type=pathlib.Path, metavar="PATH",
+                    help="the golden instability log (default: the copy in a downloaded HEAD run, else the golden cache's)")
     args = ap.parse_args(argv)
 
     # A run ID replaces a path, so the positional paths fill the sides that have no run ID.
@@ -350,11 +378,14 @@ def main(argv=None):
     for pos, (path, run) in enumerate(zip(given, runs)):
         sources.append(path if run is None else download_run(run, pathlib.Path(scratch.name) / str(pos)))
     base_report, head_report = (load_report(s) for s in sources)
+    instability = instability_entries(args.instability_log, sources[1] if args.head_run else None)
     scratch.cleanup()
 
     thresholds = {**THRESHOLDS, **dict(args.threshold)}
     d = compare(read_checks(base_report), read_checks(head_report), thresholds)
     print("\n".join(render(base_report, head_report, d)))
+    if instability:
+        print("\n".join(instability_section(instability, d)))
     return 1 if d["new_failures"] and not args.no_fail else 0
 
 

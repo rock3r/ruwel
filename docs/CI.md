@@ -31,6 +31,13 @@ The nightly run always passes it. Nobody uses the test Mac's desktop at night, s
 confirmation that `--focus-tests` asks for. `out/front_app.jsonl` in the artefacts records the
 frontmost app during the run. See "The OS focus" in `docs/ADDING_A_COMPONENT.md`.
 
+After the harness, `tools/golden_instability.py record` appends each unstable or drifting golden
+of the run to the instability log in the golden cache (issue #369). The run summary then says which
+of this run's unstable fixtures are new failures and which are often unstable, and how often each
+fixture was unstable in the last 30 days. See "The instability log" in
+[GOLDEN_CACHE.md](GOLDEN_CACHE.md). The log is bookkeeping only. If the record step fails, the step
+shows a warning, and neither the nightly run nor the gate run fails because of it.
+
 Each step records its exit code and lets the job continue, so a failure still produces every
 artefact. The last step of each job fails the job if any step failed.
 
@@ -54,16 +61,24 @@ gate workflow is the one exception, with two limits: only people with write acce
 `rock3r/ruwel` can start it, and it refuses a commit that is on no branch of `rock3r/ruwel` (for
 example a commit from a fork).
 
-The run summary shows each step's exit code and the parity result. The artefacts hold
-`report.json`, the logs and the diff images.
+The gate run also appends its unstable goldens to the instability log, which it shares with the
+nightly run, and shows the same instability part in its summary.
+
+The run summary shows each step's exit code, the parity result and the golden instability. The
+artefacts hold `report.json`, the logs, the diff images and a copy of the instability log.
 
 ## What a failed run leaves
 
 - **The run summary** lists every step with pass or fail, the number of parity checks that pass,
   each failed check (tree, pixels or behaviour) in one line, and one line on which Jewel and Rune
   runs made the outputs (see `docs/PROVENANCE.md`).
+- **The golden instability part** of the summary: this run's unstable or drifting goldens, split
+  into new failures, fixtures unstable once before and fixtures that are often unstable, then how
+  often each fixture was unstable in the last 30 days. Start with the new failures: an often
+  unstable fixture is most likely flaky.
 - **Artefacts**, kept for 30 days: `report.json`, the `diff_*.png` heatmaps, the trees, the Jewel
-  and Rune renders, the on-screen goldens, and the build, harness and capture logs.
+  and Rune renders, the on-screen goldens, the build, harness and capture logs, and
+  `out/golden_instability.jsonl`, a copy of the instability log.
 
 Each morning, or when asked, the coordinator reads the latest nightly result, opens an issue for
 each failure, and the failures are fixed like any other issue.

@@ -129,6 +129,17 @@ jobs:
           echo "step=parity status=$t" >> gate-status.txt
           exit $s
 
+      # One line per unstable golden of this run, appended to the log in the golden cache, which the
+      # nightly run also writes (issue #369, docs/GOLDEN_CACHE.md). The artefacts keep a copy.
+      # Bookkeeping only: a failure here must not fail the gate.
+      - name: Record golden instability
+        if: always()
+        continue-on-error: true
+        run: |
+          python3 tools/golden_instability.py record --parity-log out-parity.log --workflow gate \
+            --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --sha "${{ inputs.sha }}" \
+            --export out/golden_instability.jsonl
+
       - name: Summary
         if: always()
         run: |
@@ -138,6 +149,7 @@ jobs:
             cat gate-status.txt 2>/dev/null
             grep -E "FAILED CHECKS|goldens:|UNSTABLE|GOLDEN DRIFT|NOT STORED|bad golden|bad capture" out-parity.log 2>/dev/null | tail -40
             echo '```'
+            python3 tools/golden_instability.py summary --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" || echo "(golden instability summary failed)"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload artefacts
@@ -155,4 +167,5 @@ jobs:
             out/capture_*.log
             out/capture_inputs.json
             out/front_app.jsonl
+            out/golden_instability.jsonl
             out/diff_*.png

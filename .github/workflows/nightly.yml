@@ -128,6 +128,18 @@ jobs:
           ./run_parity.sh --focus-tests --yes --fresh 2>&1 | tee out-parity.log; s=${PIPESTATUS[0]}
           echo "step=parity-harness status=$s" >> nightly-status.txt
 
+      # One line per unstable or drifting golden of this run, appended to the log in the golden
+      # cache, which stays on this runner between runs (issue #369, docs/GOLDEN_CACHE.md). The run
+      # summary reads it, and the artefacts keep a copy.
+      # Bookkeeping only: a failure here shows as a warning and does not fail the nightly run.
+      - name: Record golden instability
+        if: always()
+        continue-on-error: true
+        run: |
+          python3 tools/golden_instability.py record --parity-log out-parity.log --workflow nightly \
+            --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --sha "$GITHUB_SHA" \
+            --export out/golden_instability.jsonl
+
       # The patched icon cells drawn by the IDE's Swing renderer (JSVG), then compared with Ruwel's
       # (#56). RUWEL_REQUIRE_JSVG makes the test fail when the renders are missing.
       - name: Patched icons against the IDE's Swing renderer
@@ -157,9 +169,13 @@ jobs:
           python3 tools/hot_smoke.py --log out-hot-smoke-hotsh.log 2>&1 | tee out-hot-smoke.log; s=${PIPESTATUS[0]}
           echo "step=hot-smoke status=$s" >> nightly-status.txt
 
+      # The golden instability part splits this run's unstable fixtures into often unstable ones
+      # and new failures, and lists how often each fixture was unstable in the last 30 days.
       - name: Summary
         if: always()
-        run: python3 ci/nightly_summary.py out nightly-status.txt >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          python3 ci/nightly_summary.py out nightly-status.txt >> "$GITHUB_STEP_SUMMARY"
+          python3 tools/golden_instability.py summary --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_STEP_SUMMARY" || echo "(golden instability summary failed)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload artefacts
         if: always()
@@ -182,6 +198,7 @@ jobs:
             out/parity.log
             out/capture_*.log
             out/front_app.jsonl
+            out/golden_instability.jsonl
             out/diff_*.png
             out/**/*.tree.json
             out/jewel/

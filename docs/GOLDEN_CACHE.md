@@ -79,6 +79,57 @@ one `GOLDEN DRIFT` line per frame that names the fixture and the frame. A differ
 something outside the key changed what Jewel draws. `--focus-tests` implies `--fresh`. The nightly
 run on `main` uses `--fresh`, so it finds such drift within a day.
 
+## The instability log
+
+The nightly and the gate workflows keep a log of goldens that were not stable (issue #369). After
+`./run_parity.sh`, each run calls `tools/golden_instability.py record`, which reads the run's output
+and appends to the log:
+
+- one `run` line, with the date, the run ID and attempt, the workflow, the commit, and the fixtures
+  that the run captured on screen;
+- one line for each `UNSTABLE` frame (the two captures of the run do not agree, from
+  `capture_goldens.sh`) and each `GOLDEN DRIFT` frame (a fresh capture differs from the cache, from
+  `--fresh`). The line gives the date, the run ID, the fixture, the scene and the size of the
+  difference in pixels. The size is `null` when the frames cannot be compared, for example when
+  they have different sizes.
+
+The log is `instability.jsonl` in the golden cache, one JSON object per line, or the file in
+`$RUWEL_INSTABILITY_LOG`. The tool drops lines older than a year. A run that is already in the log
+is not added again.
+
+The log lives in the golden cache, and not in a CI artefact, because the cache is the one place
+that both workflows already share and that stays on the test Mac between runs. An artefact would
+need each run to find and download the artefact of the last run of either workflow. Artefacts
+also expire after 14 or 30 days, and a run that fails before its upload would break the chain.
+The cost is that the log exists on one machine only: deleting the cache, or setting up the runner
+again, also deletes it. So each run also uploads a copy of the whole log as
+`out/golden_instability.jsonl` in its artefacts.
+
+Only a fixture that a run captures on screen can be unstable in that run. A gate run captures only
+the fixtures that miss the cache, and a nightly run captures every fixture. So the rate of a
+fixture is "unstable in N of the M runs that captured it".
+
+`tools/golden_instability.py summary` adds a part to the run summary. It splits the fixtures that
+are unstable in this run into three groups, by the earlier runs of the last 30 days:
+
+| Group | Earlier runs in which the fixture was unstable |
+| --- | --- |
+| New | none |
+| Unstable once before | one |
+| Often unstable | two or more |
+
+A new failure most likely has a cause in the change under test. An often unstable fixture is
+most likely flaky. After the groups, a table lists every fixture that was unstable in the last 30
+days, with the number of unstable runs, the number of runs that captured it, the largest
+difference and the date of the last one.
+
+`python3 tools/golden_instability.py show` prints the same counts. `tools/report_diff.py` adds them
+too, with a separate line for each fixture that has a new failure. It reads the copy of the log in
+the artefact of a `--head-run`, or the log given with `--instability-log`, or the log in the local
+golden cache.
+
+## Results
+
 Results go to `out/`, one directory per fixture under `out/jewel`, `out/jewel_screen` and `out/rune`:
 `report.json` holds every check and the provenance of both sides, and `diff_*.png` are per-state
 heatmaps. Each of `out/jewel`, `out/jewel_screen` and `out/rune` has a `provenance.json`.
