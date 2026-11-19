@@ -52,6 +52,11 @@ jobs:
   owners:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # The workflow's permissions leave out issues, so without this GitHub answers 403 to every read
+    # of an owner issue.
+    permissions:
+      contents: read
+      issues: read
     steps:
       - uses: actions/checkout@v4
       - name: Owners of allowed differences are open issues
@@ -81,12 +86,6 @@ jobs:
           path: vendor
           key: vendor-${{ runner.os }}-${{ hashFiles('setup.sh', '*.patch') }}
 
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rune-intui
-          shared-key: nightly-macos
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -99,6 +98,13 @@ jobs:
 
       - name: Set up Rune and icons
         run: ./setup.sh
+
+      # After setup.sh: the cache runs `cargo metadata`, which needs the vendored Rune checkout.
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rune-intui
+          shared-key: nightly-macos
 
       # Clippy, with warnings as errors. It also rejects direct calls to Rune's memo (docs/memo.md).
       # run_parity.sh runs it too and stops on a failure, so this step names the cause on its own.
@@ -194,18 +200,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The web build and the native debug build share rune-intui/target, and the native link ran out
+      # of disk ("No space left on device", then ld died with a bus error). The runner image carries
+      # SDKs this job never uses.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h /
+
       - name: Cache Rune checkout and icons JAR
         uses: actions/cache@v4
         with:
           path: vendor
           key: vendor-${{ runner.os }}-${{ hashFiles('setup.sh', '*.patch') }}
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rune-intui
-          shared-key: nightly-linux
-          cache-bin: true # keeps wasm-bindgen-cli between runs
 
       - uses: actions/setup-java@v4
         with:
@@ -232,6 +239,14 @@ jobs:
 
       - name: Set up Rune and icons
         run: ./setup.sh
+
+      # After setup.sh: the cache runs `cargo metadata`, which needs the vendored Rune checkout.
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rune-intui
+          shared-key: nightly-linux
+          cache-bin: true # keeps wasm-bindgen-cli between runs
 
       - name: Tests for the CI scripts
         run: |
@@ -264,6 +279,11 @@ jobs:
       - name: Native build and unit tests on Linux (informational until #15)
         continue-on-error: true
         working-directory: rune-intui
+        # With full debug info, the link of the test binaries ran out of disk, and with the disk
+        # freed it was killed (exit 143), most likely for memory. Line tables are much smaller and
+        # keep file and line numbers in backtraces.
+        env:
+          CARGO_PROFILE_DEV_DEBUG: line-tables-only
         run: |
           set +e
           cargo build --all-targets 2>&1 | tee ../out-linux-build.log; s=${PIPESTATUS[0]}

@@ -646,6 +646,8 @@ fun main(args: Array<String>) {
             Window(onCloseRequest = ::exitApplication, state = state, undecorated = true, alwaysOnTop = true, resizable = false,
                 focusable = mode.focusableWindows, title = "jewel-oracle") {
                 if (mode == FocusMode.NONE) remember(window) { guard.watch(window, "the ${run.fixture.name} window") }
+                // Popups see the window's own activation, not oracle.WindowFocus (ComposeWindowFocus.kt).
+                if (mode == FocusMode.NONE) SideEffect { setComposeWindowFocused(window, simulatedActive) }
                 Box(Modifier.fillMaxSize().background(Color.White)) {
                     if (clocked != null) ClockedCanvas(clocked, shown)
                     else if (mode == FocusMode.REAL) oracle.NoCaretBlink { run.fixture.Content() }

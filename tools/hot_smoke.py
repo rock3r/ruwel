@@ -27,8 +27,9 @@ PIXELS = re.compile(r"rune-hot-pixels (\{.*\})")
 
 # A free-function body edit: patches in place.
 BODY_OLD, BODY_NEW = 'times("Clicked", s.clicks)', 'times("Hot smoke clicked", s.clicks)'
-# An impl method body (Default for App): the guard rejects it, so hot.sh must restart.
-IMPL_OLD, IMPL_NEW = "clicks: 0, checks: [true, false]", "clicks: 5, checks: [true, false]"
+# An impl method body (Default for App): the guard rejects it, so hot.sh must restart. The anchor
+# stops before the list of checkbox states, which grows with the showcase.
+IMPL_OLD, IMPL_NEW = "clicks: 0, checks: [", "clicks: 5, checks: ["
 
 
 class Failed(Exception):

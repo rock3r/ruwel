@@ -25,6 +25,8 @@ import kotlinx.serialization.json.put
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
 import org.jetbrains.jewel.ui.component.Text
 import kotlin.test.Test
+import org.junit.jupiter.api.condition.EnabledOnOs
+import org.junit.jupiter.api.condition.OS
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
@@ -77,7 +79,11 @@ class WheelTest {
         }
     }
 
+    // Compose scrolls a notch by a distance that depends on the host OS (MacOSCocoaConfig on macOS,
+    // LinuxGnomeConfig on Linux), and the oracle stands for Jewel on macOS (Wheel.kt), so these
+    // steps play only there. On Linux the calibration rightly refuses the step.
     @Test
+    @EnabledOnOs(OS.MAC)
     fun `a notch scrolls 10 pt toward the end, and back`() {
         assertEquals(
             listOf(30f to 0f, 10f to 0f, 10f to 20f),
@@ -89,7 +95,11 @@ class WheelTest {
         )
     }
 
+    // Compose scrolls a notch by a distance that depends on the host OS (MacOSCocoaConfig on macOS,
+    // LinuxGnomeConfig on Linux), and the oracle stands for Jewel on macOS (Wheel.kt), so these
+    // steps play only there. On Linux the calibration rightly refuses the step.
     @Test
+    @EnabledOnOs(OS.MAC)
     fun `a wheel stops at the end`() {
         // 480 pt of rows in 100 pt: 380 pt to scroll.
         assertEquals(380f, offsets("""[{"op": "wheel", "key": "down", "dy": 50}]""").last().first)
@@ -100,7 +110,11 @@ class WheelTest {
         if (tree["key"]?.jsonPrimitive?.content == key) tree["bounds"]!!.jsonArray.map { it.jsonPrimitive.float }
         else tree["children"]!!.jsonArray.firstNotNullOfOrNull { boundsOf(it.jsonObject, key) }
 
+    // Compose scrolls a notch by a distance that depends on the host OS (MacOSCocoaConfig on macOS,
+    // LinuxGnomeConfig on Linux), and the oracle stands for Jewel on macOS (Wheel.kt), so these
+    // steps play only there. On Linux the calibration rightly refuses the step.
     @Test
+    @EnabledOnOs(OS.MAC)
     fun `each snap writes the tree of its own frame`() {
         val out = kotlin.io.path.createTempDirectory("wheel").toFile()
         runScenario(WheelFixture, steps("""[

@@ -2,9 +2,12 @@
 
 Run: python3 -m unittest discover -s tools
 """
+import io
+import json
 import pathlib
 import sys
 import unittest
+import urllib.error
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import check_owners  # noqa: E402
@@ -56,6 +59,43 @@ class CheckOwnersTest(unittest.TestCase):
         allowed_lint = {"version": 1, "entries": [{"id": "peek-row", "owner": "#3"}]}
         f = fake({"rock3r/ruwel#3": {"state": "open"}})
         self.assertEqual(check_owners.check(allowed_lint, f), [])
+
+
+class FakeResponse(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.close()
+
+
+def opener(answers, seen):
+    """An urlopen that answers each request in turn from `answers` (an HTTP code or a JSON object)
+    and records whether each request carried a token."""
+    def urlopen(req, timeout):
+        seen.append(req.has_header("Authorization"))
+        answer = answers.pop(0)
+        if isinstance(answer, int):
+            body = io.BytesIO(b'{"message": "Resource not accessible by integration"}')
+            raise urllib.error.HTTPError(req.full_url, answer, "refused", {}, body)
+        return FakeResponse(json.dumps(answer).encode())
+    return urlopen
+
+
+class GithubTest(unittest.TestCase):
+    # The nightly owners job failed with 403 on every run: its token had no `issues: read`.
+    def test_a_refused_token_is_retried_without_it(self):
+        seen = []
+        issue = check_owners.github("repos/anomalyco/rune/issues/107", "tok", opener([403, {"state": "open"}], seen))
+        self.assertEqual(issue, {"state": "open"})
+        self.assertEqual(seen, [True, False])
+
+    def test_a_missing_issue_is_none(self):
+        self.assertIsNone(check_owners.github("repos/rock3r/ruwel/issues/9999", None, opener([404], [])))
+
+    def test_a_refusal_without_a_token_names_the_path_and_the_reason(self):
+        with self.assertRaisesRegex(RuntimeError, "403 .*repos/rock3r/ruwel/issues/1.*not accessible"):
+            check_owners.github("repos/rock3r/ruwel/issues/1", "tok", opener([403, 403], []))
 
 
 if __name__ == "__main__":

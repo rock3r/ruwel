@@ -38,19 +38,32 @@ def split(ref, default_repo=REPO):
     return (m.group(1) or default_repo, int(m.group(2)))
 
 
-def github(path, token=None):
-    """The JSON GitHub's REST API returns for `path`, or None when it answers 404."""
-    req = urllib.request.Request(f"https://api.github.com/{path}",
-                                 headers={"Accept": "application/vnd.github+json", "User-Agent": "ruwel-check-owners"})
-    if token:
-        req.add_header("Authorization", f"Bearer {token}")
-    try:
-        with urllib.request.urlopen(req, timeout=30) as r:
+def github(path, token=None, urlopen=urllib.request.urlopen):
+    """The JSON GitHub's REST API returns for `path`, or None when it answers 404.
+
+    A workflow's GITHUB_TOKEN reads issues only with the `issues: read` permission, and only in its
+    own repository. When GitHub refuses the token (401 or 403), the request is made again without
+    it, which works for any public repository, such as Rune's for an "anomalyco/rune#107" owner."""
+    def get(with_token):
+        req = urllib.request.Request(f"https://api.github.com/{path}",
+                                     headers={"Accept": "application/vnd.github+json", "User-Agent": "ruwel-check-owners"})
+        if with_token:
+            req.add_header("Authorization", f"Bearer {token}")
+        with urlopen(req, timeout=30) as r:
             return json.load(r)
+
+    try:
+        try:
+            return get(bool(token))
+        except urllib.error.HTTPError as e:
+            if not (token and e.code in (401, 403)):
+                raise
+            return get(False)
     except urllib.error.HTTPError as e:
         if e.code == 404:
             return None
-        raise
+        body = e.read().decode("utf-8", "replace")[:300] if e.fp else ""
+        raise RuntimeError(f"GitHub answered {e.code} {e.reason} for {path}: {body}") from e
 
 
 def check(allowed, fetch):

@@ -9,6 +9,8 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
+import org.junit.jupiter.api.condition.EnabledOnOs
+import org.junit.jupiter.api.condition.OS
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import androidx.compose.foundation.focusable
@@ -93,7 +95,10 @@ class SceneKeysTest {
         assertEquals(true, obs.last().shown())
     }
 
+    // Jewel picks its list keybindings by host OS: ⌘A selects all only on macOS, where the oracle
+    // stands for Jewel. On Linux Jewel takes Ctrl+A instead.
     @Test
+    @EnabledOnOs(OS.MAC)
     fun aKeyStepsModifiersReachJewel() {
         // Shift+Down adds a row to the selection of a multiple-selection list, and ⌘A selects every
         // row that can be selected; without their modifiers they would move the selection instead.

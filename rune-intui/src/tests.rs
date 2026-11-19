@@ -581,12 +581,25 @@ fn every_scenario_belongs_to_a_registered_fixture() {
     for e in std::fs::read_dir(SCENARIOS).unwrap() {
         let p = e.unwrap().path();
         let n = p.file_name().unwrap().to_str().unwrap().to_owned();
-        if p.is_dir() {
+        if p.is_dir() && !is_tool_cache(&n) {
             assert!(fixtures::find(&n).is_some(), "scenarios/{n}/ has no fixture of that name in src/fixtures/mod.rs");
         } else {
             assert!(p.extension().is_none_or(|x| x != "json"), "scenarios/{n} must be in a fixture directory: scenarios/<fixture>/{n}");
         }
     }
+}
+
+/// A directory in `scenarios/` that a tool makes, not a fixture: Python's bytecode cache, which the
+/// tests of `scenarios/to_rune_script.py` leave there. The nightly Linux job runs them before the
+/// Rust tests, which then failed on `scenarios/__pycache__/`.
+fn is_tool_cache(dir: &str) -> bool {
+    dir == "__pycache__"
+}
+
+#[test]
+fn python_cache_in_scenarios_is_not_a_fixture() {
+    assert!(is_tool_cache("__pycache__"));
+    assert!(!is_tool_cache("buttons"));
 }
 
 /// Every scenario of every fixture prints no unexpected Rune warning (`ruwel::perf_warn`).
