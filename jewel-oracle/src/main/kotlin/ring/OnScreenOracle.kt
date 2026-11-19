@@ -585,7 +585,7 @@ fun main(args: Array<String>) {
             }
     }
     // The behaviour entries that explain an on-screen difference from the headless run (#210).
-    val allowed = Json.parseToJsonElement(File(oracle.repoRoot(), "parity/allowed_differences.json").readText()).jsonObject
+    val allowed = loadAllowed(oracle.repoRoot())
     val knownRuneValues = runeValues(allowed)
     // Recorded with the goldens, so their reuse checks that these entries are still the same.
     val entriesByFixture = buildJsonObject { fixtures.forEach { put(it.name, observationEntries(allowed, it.name)) } }

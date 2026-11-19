@@ -31,10 +31,11 @@ which issue before starting, so they never edit the same files at the same time.
 - Branches: `<agent>/<issue>-<slug>`. Each agent uses its own short prefix.
 - Shared files have one owner, the coordinator: `rune-intui/src/ruwel/theme/`, `interaction.rs`,
   the harness core (`rune-intui/src/bin/parity.rs`, `rune-intui/src/tests.rs`, `run_parity.sh`,
-  `capture_goldens.sh`, the oracle's `Main.kt` and `ring/`), and the list of allowed differences.
-  To change one, ask the coordinator first.
+  `capture_goldens.sh`, the oracle's `Main.kt` and `ring/`), and the shared file of allowed
+  differences (`parity/allowed/shared.json`). To change one, ask the coordinator first.
 - A component owns its own files: its module in `rune-intui/src/ruwel/`, its oracle fixture in
-  `jewel-oracle/`, and its scenarios in `scenarios/`.
+  `jewel-oracle/`, its scenarios in `scenarios/`, and its file of allowed differences,
+  `parity/allowed/<fixture>.json`.
 
 ## Quality gate
 

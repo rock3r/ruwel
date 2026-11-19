@@ -21,7 +21,7 @@ This page says where things are in the repository. The [README](../README.md) li
 | --- | --- |
 | `scenarios/<fixture>/*.json` | The shared scenarios, read by both runners |
 | `scenarios/to_rune_script.py` | Turns a scenario into a Rune headless script |
-| `parity/allowed_differences.json` | Known differences from Jewel, with reasons and owners. See [PARITY_HARNESS.md](PARITY_HARNESS.md) |
+| `parity/allowed/` | Known differences from Jewel, with reasons and owners: `<fixture>.json` for each fixture with entries, and `shared.json` for shims and token entries. See [PARITY_HARNESS.md](PARITY_HARNESS.md) |
 | `parity/allowed_lint.json` | Intentional layout-linter findings. See [LAYOUT_LINT.md](LAYOUT_LINT.md) |
 | `parity/jewel_styling/` | A copy of Jewel's styling dump. `cargo test` compares Ruwel's theme tokens with it. See [THEME.md](THEME.md) |
 | `parity/jewel_search/` | Jewel's speed search matches, which the Ruwel matcher is tested against |

@@ -1,5 +1,12 @@
 //! Allowed differences: the divergences from Jewel that we know about, each with a reason and an
-//! owning issue. The data lives in `parity/allowed_differences.json`; docs/PARITY_HARNESS.md explains the format.
+//! owning issue. The data lives in `parity/allowed/`: one file per fixture, `<fixture>.json`, with
+//! the entries of that fixture, and `shared.json`, with the shims and the entries that no single
+//! fixture owns (the token entries). docs/PARITY_HARNESS.md explains the format.
+//!
+//! An entry must be in the file of the fixture whose checks it covers. A behaviour entry names its
+//! fixture, so `parse_in` checks that when it reads the file. A tree or pixel entry names a key, and
+//! only the run knows which fixture has the key: the ledger records the fixture of every check that
+//! an entry covers, and an entry in the wrong file fails as misplaced.
 //!
 //! The comparator turns every check into an `Observed` value and asks a `Ledger` whether it passes.
 //! An entry applies only to the exact check it names, and only when that check fails without it.
@@ -92,7 +99,24 @@ impl Allow {
 }
 
 #[derive(Clone, Debug)]
-pub struct Entry { pub id: String, pub target: Target, pub allow: Allow, pub reason: String, pub owner: String }
+pub struct Entry {
+    pub id: String, pub target: Target, pub allow: Allow, pub reason: String, pub owner: String,
+    /// The fixture whose file holds the entry, or None for `shared.json`.
+    pub file: Option<String>,
+}
+
+impl Entry {
+    /// The file that holds the entry, from the repository root.
+    pub fn path(&self) -> String { file_path(self.file.as_deref()) }
+}
+
+/// The directory of the allowed differences, from the repository root.
+pub const DIR: &str = "parity/allowed";
+/// The name of the file for shims and for entries that no single fixture owns.
+pub const SHARED: &str = "shared";
+
+/// The file of `fixture`, or `shared.json` for None, from the repository root.
+pub fn file_path(fixture: Option<&str>) -> String { format!("{DIR}/{}.json", fixture.unwrap_or(SHARED)) }
 
 #[derive(Clone, Debug)]
 pub struct Shim { pub id: String, pub constant: String, pub file: String, pub value: f64, pub reason: String, pub owner: String }
@@ -100,9 +124,40 @@ pub struct Shim { pub id: String, pub constant: String, pub file: String, pub va
 #[derive(Clone, Debug, Default)]
 pub struct Allowances { pub entries: Vec<Entry>, pub shims: Vec<Shim> }
 
-pub fn load(path: &std::path::Path) -> Result<Allowances, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: cannot read: {e}", path.display()))?;
-    parse(&text).map_err(|e| format!("{}: {e}", path.display()))
+/// Reads every file of `dir` (`parity/allowed/`): `shared.json`, which must exist, and one
+/// `<fixture>.json` for each fixture with entries. Each file is checked as `parse_in` does, and the
+/// merged entries must have unique ids and targets.
+pub fn load_dir(dir: &std::path::Path) -> Result<Allowances, String> {
+    let read = |path: &std::path::Path, fixture: Option<&str>| -> Result<Allowances, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: cannot read: {e}", path.display()))?;
+        parse_in(&text, fixture).map_err(|e| format!("{}: {e}", path.display()))
+    };
+    let mut out = read(&dir.join(format!("{SHARED}.json")), None)?;
+    let mut files = vec![];
+    for e in std::fs::read_dir(dir).map_err(|e| format!("{}: cannot read: {e}", dir.display()))? {
+        let path = e.map_err(|e| format!("{}: cannot read: {e}", dir.display()))?.path();
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+        if name.starts_with('.') { continue; }
+        match name.strip_suffix(".json") {
+            Some(SHARED) => {}
+            Some(fx) if !fx.is_empty() && fx.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') => files.push((path, fx.to_string())),
+            _ => return Err(format!("{}: not a fixture's file: name it <fixture>.json, with only a-z, 0-9 and '_'", path.display())),
+        }
+    }
+    files.sort();
+    for (path, fx) in files {
+        for e in read(&path, Some(&fx))?.entries {
+            if let Some(other) = out.entries.iter().find(|x| x.id == e.id) {
+                return Err(format!("{}: id {:?} is used in {} too", path.display(), e.id, other.path()));
+            }
+            if let Some(other) = out.entries.iter().find(|x| x.target == e.target) {
+                return Err(format!("{}: entry {:?} has the same target as entry {:?} in {} ({}); merge them",
+                    path.display(), e.id, other.id, other.path(), e.target));
+            }
+            out.entries.push(e);
+        }
+    }
+    Ok(out)
 }
 
 fn only_keys(o: &Map<String, Value>, allowed: &[&str], ctx: &str) -> Result<(), String> {
@@ -232,8 +287,17 @@ fn parse_allow(target: &Target, a: &Value, ctx: &str) -> Result<Allow, String> {
     })
 }
 
-/// Parses and validates the whole file. Errors name the entry and say what is wrong.
-pub fn parse(text: &str) -> Result<Allowances, String> {
+/// Parses and validates one file as `shared.json`, except that it may hold behaviour entries.
+/// Errors name the entry and say what is wrong. Tests use it for small files of their own.
+#[cfg(test)]
+pub fn parse(text: &str) -> Result<Allowances, String> { parse_file(text, None, false) }
+
+/// Parses and validates the file of `fixture`, or `shared.json` for None. A fixture's file holds no
+/// shims and no token entries, and its behaviour entries name that fixture. `shared.json` holds no
+/// behaviour entry, because a behaviour entry always names one fixture.
+pub fn parse_in(text: &str, fixture: Option<&str>) -> Result<Allowances, String> { parse_file(text, fixture, true) }
+
+fn parse_file(text: &str, fixture: Option<&str>, placed: bool) -> Result<Allowances, String> {
     let v: Value = serde_json::from_str(text).map_err(|e| format!("not valid JSON: {e}"))?;
     let top = v.as_object().ok_or("the top level must be an object with \"version\", \"entries\" and \"shims\"")?;
     only_keys(top, &["$comment", "version", "entries", "shims"], "the top level")?;
@@ -255,7 +319,18 @@ pub fn parse(text: &str) -> Result<Allowances, String> {
         if let Some(other) = out.entries.iter().find(|x| x.target == target) {
             return Err(format!("{ctx}: same target as entry {:?} ({target}); merge them", other.id));
         }
-        out.entries.push(Entry { id, target, allow, reason: reason(o, &ctx)?, owner: owner(o, &ctx)? });
+        if placed {
+            match (check, fixture, &target.fixture) {
+                (Check::Tokens, Some(_), _) => return Err(format!("{ctx}: a tokens entry belongs in {}: no single fixture owns it", file_path(None))),
+                (Check::Behaviour, _, Some(named)) if fixture != Some(named.as_str()) =>
+                    return Err(format!("{ctx}: it names fixture {named:?}, so it belongs in {}", file_path(Some(named)))),
+                _ => {}
+            }
+        }
+        out.entries.push(Entry { id, target, allow, reason: reason(o, &ctx)?, owner: owner(o, &ctx)?, file: fixture.map(Into::into) });
+    }
+    if fixture.is_some() && !list("shims")?.is_empty() {
+        return Err(format!("\"shims\" belong in {}", file_path(None)));
     }
     for (i, s) in list("shims")?.iter().enumerate() {
         let ctx = format!("shim {}", i + 1);
@@ -307,16 +382,31 @@ impl Measure {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Use { Applied, NotNeeded, Insufficient }
 
+/// One check that an entry covered: how the entry was used, the check, its measured metric and the
+/// fixture of the check (None for a token check).
+#[derive(Clone, Debug)]
+struct Used { use_: Use, at: String, value: Option<f64>, fixture: Option<String> }
+
 /// The result of one check after allowances. `allowed_by` names the entry that made it pass.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Verdict { pub ok: bool, pub allowed_by: Option<String> }
 
 /// Applies entries to checks and remembers which entries were used, for the report.
-/// Each use keeps the measured metric, for the loose check.
-pub struct Ledger<'a> { entries: &'a [Entry], uses: Vec<Vec<(Use, String, Option<f64>)>>, judge_loose_pixels: bool }
+/// Each use keeps the measured metric, for the loose check, and the fixture of the check, for the
+/// misplaced check.
+pub struct Ledger<'a> {
+    entries: &'a [Entry], uses: Vec<Vec<Used>>, judge_loose_pixels: bool,
+    fixture: Option<String>,
+}
 
 impl<'a> Ledger<'a> {
-    pub fn new(entries: &'a [Entry]) -> Ledger<'a> { Ledger { entries, uses: vec![vec![]; entries.len()], judge_loose_pixels: true } }
+    pub fn new(entries: &'a [Entry]) -> Ledger<'a> {
+        Ledger { entries, uses: vec![vec![]; entries.len()], judge_loose_pixels: true, fixture: None }
+    }
+
+    /// Sets the fixture of the checks judged from now on, or None for checks of no fixture (the
+    /// tokens). An entry that covers a check of another fixture than its file's fails as misplaced.
+    pub fn in_fixture(&mut self, fixture: Option<&str>) { self.fixture = fixture.map(Into::into); }
 
     /// Stops judging `max` entries as loose. The comparator calls it when the goldens are not
     /// on-screen captures (a `--headless` run): the limits were measured on screen, and the
@@ -335,7 +425,7 @@ impl<'a> Ledger<'a> {
             (Use::Insufficient, Verdict { ok: false, allowed_by: None })
         };
         let value = match measure { Measure::Metric { value, .. } => Some(*value), _ => None };
-        self.uses[i].push((use_, target.to_string(), value));
+        self.uses[i].push(Used { use_, at: target.to_string(), value, fixture: self.fixture.clone() });
         v
     }
 
@@ -343,9 +433,13 @@ impl<'a> Ledger<'a> {
     /// `measured` is the largest metric among the checks a `max` entry covered.
     pub fn report(&self) -> Vec<Value> {
         self.entries.iter().zip(&self.uses).map(|(e, uses)| {
-            let has = |u: Use| uses.iter().any(|(x, ..)| *x == u);
-            let measured = uses.iter().filter_map(|(.., v)| *v).reduce(f64::max);
-            let (ok, status) = if has(Use::Insufficient) {
+            let has = |u: Use| uses.iter().any(|x| x.use_ == u);
+            let measured = uses.iter().filter_map(|x| x.value).reduce(f64::max);
+            let elsewhere = uses.iter().map(|x| &x.fixture).find(|fx| fx.as_deref() != e.file.as_deref());
+            let (ok, status) = if let Some(fx) = elsewhere {
+                (false, format!("misplaced: it covers a check of {}, so move it from {} to {}",
+                    fx.as_deref().map_or("no fixture".to_string(), |f| format!("fixture {f}")), e.path(), file_path(fx.as_deref())))
+            } else if has(Use::Insufficient) {
                 (false, "insufficient: the check fails even with this entry; Rune changed, so look again and update or remove it".to_string())
             } else if has(Use::Applied) {
                 match (&e.allow, measured) {
@@ -358,7 +452,7 @@ impl<'a> Ledger<'a> {
                 (false, "stale: matched no check in this run; remove it or fix its target".to_string())
             };
             let mut item = json!({"id": e.id, "check": e.target.check.name(), "target": e.target.to_json(), "allow": e.allow.to_json(),
-                "reason": e.reason, "owner": e.owner, "ok": ok, "status": status, "at": uses.iter().map(|(_, t, _)| t).collect::<Vec<_>>()});
+                "reason": e.reason, "owner": e.owner, "file": e.path(), "ok": ok, "status": status, "at": uses.iter().map(|x| &x.at).collect::<Vec<_>>()});
             if matches!(e.allow, Allow::Max(_)) { item["measured"] = json!(measured); }
             item
         }).collect()
@@ -400,7 +494,7 @@ pub fn check_shims(shims: &[Shim], sources: &[(String, String)]) -> Vec<Value> {
         for name in shim_names(text) {
             if !shims.iter().any(|s| s.constant == name && s.file == *path) {
                 out.push(json!({"constant": name, "file": path, "ok": false,
-                    "status": "not recorded: add it to parity/allowed_differences.json under \"shims\", with a reason and an owner"}));
+                    "status": "not recorded: add it to parity/allowed/shared.json under \"shims\", with a reason and an owner"}));
             }
         }
     }
@@ -642,12 +736,94 @@ mod tests {
         assert_eq!(r[0]["constant"], json!("PADDING_SHIM"));
     }
 
-    /// The real file parses, and every shim it records is present in Ruwel's sources.
+    /// The real files parse, and every shim they record is present in Ruwel's sources.
     #[test]
-    fn repository_file_is_valid_and_its_shims_are_present() {
+    fn repository_files_are_valid_and_their_shims_are_present() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        let a = load(&root.join("parity/allowed_differences.json")).unwrap();
+        let a = load_dir(&root.join(DIR)).unwrap();
+        assert!(!a.entries.is_empty());
         let r = check_shims(&a.shims, &crate::shim_sources(&root));
         assert!(r.iter().all(|x| x["ok"] == json!(true)), "{}", serde_json::to_string_pretty(&r).unwrap());
+    }
+
+    /// A directory of allowance files under the system's temporary directory, removed on drop.
+    struct Dir(std::path::PathBuf);
+    impl Dir {
+        fn new(name: &str, files: &[(&str, Value)]) -> Dir {
+            let d = std::env::temp_dir().join(format!("ruwel-allowed-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(&d).unwrap();
+            for (f, v) in files { std::fs::write(d.join(f), v.to_string()).unwrap(); }
+            Dir(d)
+        }
+    }
+    impl Drop for Dir { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
+
+    fn behaviour_entry(id: &str, fixture: &str) -> Value {
+        json!({"id": id, "check": "behaviour", "target": {"fixture": fixture, "scenario": "keys", "step": 1, "field": "focused"},
+            "allow": {"rune": "ok"}, "reason": "Measured.", "owner": "#5"})
+    }
+
+    /// The files of a directory merge into one list, and each entry knows its file.
+    #[test]
+    fn the_files_of_a_directory_merge() {
+        let d = Dir::new("merge", &[("shared.json", json!({"version": 1, "entries": [], "shims": []})),
+            ("buttons.json", json!({"version": 1, "entries": [ring_entry(0.03), behaviour_entry("enter", "buttons")]})),
+            ("links.json", json!({"version": 1, "entries": [behaviour_entry("tab", "links")]})), (".DS_Store", json!(null))]);
+        let a = load_dir(&d.0).unwrap();
+        let got: Vec<(&str, String)> = a.entries.iter().map(|e| (e.id.as_str(), e.path())).collect();
+        assert_eq!(got, [("ring-corners", "parity/allowed/buttons.json".to_string()), ("enter", "parity/allowed/buttons.json".into()),
+            ("tab", "parity/allowed/links.json".into())]);
+    }
+
+    /// Each kind of entry must be in its own file, ids and targets are unique across files, and
+    /// `shared.json` must exist.
+    #[test]
+    fn a_misfiled_or_repeated_entry_is_refused() {
+        let shared = || ("shared.json", json!({"version": 1, "entries": []}));
+        let fails = |name: &str, files: &[(&str, Value)], want: &str| {
+            let d = Dir::new(name, files);
+            let e = load_dir(&d.0).err().unwrap_or_else(|| panic!("{name}: accepted"));
+            assert!(e.contains(want), "{name}: {e}");
+        };
+        fails("other", &[shared(), ("buttons.json", json!({"version": 1, "entries": [behaviour_entry("tab", "links")]}))],
+            "it names fixture \"links\", so it belongs in parity/allowed/links.json");
+        fails("shared", &[("shared.json", json!({"version": 1, "entries": [behaviour_entry("tab", "links")]}))],
+            "it names fixture \"links\", so it belongs in parity/allowed/links.json");
+        let token = json!({"id": "t", "check": "tokens", "target": {"component": "button", "field": "x"}, "allow": {"rune": 1}, "reason": "Measured.", "owner": "#5"});
+        fails("tokens", &[shared(), ("buttons.json", json!({"version": 1, "entries": [token]}))], "a tokens entry belongs in parity/allowed/shared.json");
+        let shim = json!({"id": "s", "constant": "A_SHIM", "file": "src/a.rs", "value": 1, "reason": "r", "owner": "#2"});
+        fails("shims", &[shared(), ("buttons.json", json!({"version": 1, "entries": [], "shims": [shim]}))], "\"shims\" belong in parity/allowed/shared.json");
+        fails("id", &[shared(), ("buttons.json", json!({"version": 1, "entries": [behaviour_entry("tab", "buttons")]})),
+            ("links.json", json!({"version": 1, "entries": [behaviour_entry("tab", "links")]}))], "id \"tab\" is used in parity/allowed/buttons.json too");
+        let mut other = ring_entry(0.04);
+        other["id"] = json!("ring-2");
+        fails("target", &[shared(), ("buttons.json", json!({"version": 1, "entries": [ring_entry(0.03)]})),
+            ("links.json", json!({"version": 1, "entries": [other]}))], "has the same target as entry \"ring-corners\" in parity/allowed/buttons.json");
+        fails("name", &[shared(), ("Buttons.json", json!({"version": 1, "entries": []}))], "not a fixture's file");
+        fails("missing", &[("buttons.json", json!({"version": 1, "entries": []}))], "shared.json: cannot read");
+    }
+
+    /// A tree or pixel entry covers a check of the fixture whose file holds it; one that covers a
+    /// check of another fixture, or one in shared.json that covers a fixture's check, is misplaced.
+    #[test]
+    fn an_entry_in_another_fixtures_file_is_misplaced() {
+        let status = |home: Option<&str>, fixture: Option<&str>| {
+            let mut a = parse(&file(json!([ring_entry(0.0207)]))).unwrap();
+            a.entries[0].file = home.map(Into::into);
+            let mut l = Ledger::new(&a.entries);
+            l.in_fixture(fixture);
+            l.judge(&ring(), &OVER);
+            let r = l.report().remove(0);
+            (r["ok"].as_bool().unwrap(), r["status"].as_str().unwrap().to_string(), r["file"].as_str().unwrap().to_string())
+        };
+        assert_eq!(status(Some("buttons"), Some("buttons")), (true, "applied".into(), "parity/allowed/buttons.json".into()));
+        assert_eq!(status(None, None), (true, "applied".into(), "parity/allowed/shared.json".into()));
+        assert_eq!(status(Some("links"), Some("buttons")).1,
+            "misplaced: it covers a check of fixture buttons, so move it from parity/allowed/links.json to parity/allowed/buttons.json");
+        assert_eq!(status(None, Some("buttons")).1,
+            "misplaced: it covers a check of fixture buttons, so move it from parity/allowed/shared.json to parity/allowed/buttons.json");
+        assert_eq!(status(Some("buttons"), None).1,
+            "misplaced: it covers a check of no fixture, so move it from parity/allowed/buttons.json to parity/allowed/shared.json");
     }
 }

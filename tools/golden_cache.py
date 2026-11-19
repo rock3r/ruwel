@@ -29,7 +29,7 @@ The key of a fixture is the sha256 of everything that decides its on-screen gold
 - the headless outputs that the on-screen oracle reads for the fixture: its normal.tree.json
   (control positions) and steps_*.json (expected focus and observations). The tree of each snap
   (<snap>.tree.json) is not in the key: only the comparator reads it;
-- the fixture's behaviour entries of parity/allowed_differences.json that give Ruwel's value
+- the fixture's behaviour entries in parity/allowed/ (any of its files) that give Ruwel's value
   (`"allow": {"rune": ...}`): the on-screen observation check (#210) accepts a difference from the
   headless run only where such an entry names it and holds on screen, so they decide whether a
   capture passes. The other entries don't change the key;

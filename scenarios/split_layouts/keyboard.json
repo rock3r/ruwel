@@ -1,6 +1,6 @@
 {
   "name": "keyboard",
-  "doc": "Tab, then Right. Ruwel's split layout handle takes focus, as in the WAI-ARIA window splitter pattern, and Right moves the divider 8 points; Jewel's handle takes no focus, so nothing is focused and nothing moves. parity/allowed_differences.json records both differences (owner #14). Each runner records an observation after every step.",
+  "doc": "Tab, then Right. Ruwel's split layout handle takes focus, as in the WAI-ARIA window splitter pattern, and Right moves the divider 8 points; Jewel's handle takes no focus, so nothing is focused and nothing moves. parity/allowed/split_layouts.json records both differences (owner #14). Each runner records an observation after every step.",
   "steps": [
     {"op": "key", "name": "Tab", "snap": "handle_focused"},
     {"op": "key", "name": "Right"}

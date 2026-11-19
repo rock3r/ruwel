@@ -1,0 +1,9 @@
+{
+  "$comment": "Known differences from Jewel in the got_it_timeout fixture. Every entry must apply in every run, or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.",
+  "version": 1,
+  "entries": [
+    {"id": "got-it-timeout-box-shown", "check": "pixels", "target": {"component": "git_box", "scene": "git_shown", "field": "chrome_ratio"}, "allow": {"max": 0.0376}, "reason": "got_it_timeout (#329): Jewel's 1 dp Inside border bleeds above the top edge of the balloon's outline with the arrow, which Ruwel's balloon doesn't (docs/JEWEL_FINDINGS.md); the row along the top edge is most of this, and a balloon of one line is short, so the row is a larger part of it. Measured on screen at 2x in gate run 44068660205: chrome 0.0346.", "owner": "#329"},
+    {"id": "got-it-timeout-box-still-shown", "check": "pixels", "target": {"component": "git_box", "scene": "git_still_shown", "field": "chrome_ratio"}, "allow": {"max": 0.0376}, "reason": "got_it_timeout (#329): Jewel's 1 dp Inside border bleeds above the top edge of the balloon's outline with the arrow, which Ruwel's balloon doesn't (docs/JEWEL_FINDINGS.md); the row along the top edge is most of this, and a balloon of one line is short, so the row is a larger part of it. Measured on screen at 2x in gate run 44068660205: chrome 0.0346.", "owner": "#329"},
+    {"id": "got-it-timeout-popup-node", "check": "tree", "target": {"component": "git_tip", "field": "bounds"}, "allow": {"rune": [32.0, 48.0, 248.5, 47.5]}, "reason": "got_it_timeout: the oracle finds Jewel's Got It popup node with its content's bounds, not the balloon's, as in got_it_balloon, while git_box, the test tag on the balloon, has the balloon's, which Ruwel's popup matches.", "owner": "#329"}
+  ]
+}

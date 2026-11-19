@@ -4,7 +4,7 @@
 // Jewel's standalone renderer resolves only the base file and its _dark sibling: it never reads
 // @2x files or size variants (docs/JEWEL_FINDINGS.md). So Jewel is the oracle for the
 // "settings16" cells only. The other cells use the same requests, and the differences Jewel's
-// renderer causes there are recorded in parity/allowed_differences.json. Ruwel checks those cells
+// renderer causes there are recorded in parity/allowed/icons.json. Ruwel checks those cells
 // against explicit expected files in rune-intui/tests/icons_render.rs.
 //
 // The last two rows draw checkbox and radio icons through Jewel's classic Icon(key), which applies

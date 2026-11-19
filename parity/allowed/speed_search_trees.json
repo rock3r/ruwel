@@ -1,0 +1,71 @@
+{
+  "$comment": "Known differences from Jewel in the speed_search_trees fixture. Every entry must apply in every run, or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.",
+  "version": 1,
+  "entries": [
+    {
+      "id": "speed-search-trees-sst-icon2-mounted",
+      "check": "tree",
+      "target": {
+        "component": "sst_icon2",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's SpeedSearchableTree is a LazyTree, a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for sst_icon2 (icon2.svg under res), a row below the viewport, where 10 of the 21 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. The same case as the trees' mounted rows; whether lists and trees expose rows out of view to accessibility is #14.",
+      "owner": "#9"
+    },
+    {
+      "id": "speed-search-trees-sst-icon3-mounted",
+      "check": "tree",
+      "target": {
+        "component": "sst_icon3",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's SpeedSearchableTree is a LazyTree, a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for sst_icon3 (icon3.svg under res), a row below the viewport, where 10 of the 21 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. The same case as the trees' mounted rows; whether lists and trees expose rows out of view to accessibility is #14.",
+      "owner": "#9"
+    },
+    {
+      "id": "speed-search-trees-sst-icon4-mounted",
+      "check": "tree",
+      "target": {
+        "component": "sst_icon4",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's SpeedSearchableTree is a LazyTree, a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for sst_icon4 (icon4.svg under res), a row below the viewport, where 10 of the 21 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. The same case as the trees' mounted rows; whether lists and trees expose rows out of view to accessibility is #14.",
+      "owner": "#9"
+    },
+    {
+      "id": "speed-search-trees-sst-icon5-mounted",
+      "check": "tree",
+      "target": {
+        "component": "sst_icon5",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's SpeedSearchableTree is a LazyTree, a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for sst_icon5 (icon5.svg under res), a row below the viewport, where 10 of the 21 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. The same case as the trees' mounted rows; whether lists and trees expose rows out of view to accessibility is #14.",
+      "owner": "#9"
+    },
+    {
+      "id": "speed-search-trees-sst-icon6-mounted",
+      "check": "tree",
+      "target": {
+        "component": "sst_icon6",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's SpeedSearchableTree is a LazyTree, a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for sst_icon6 (icon6.svg under res), a row below the viewport, where 10 of the 21 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. The same case as the trees' mounted rows; whether lists and trees expose rows out of view to accessibility is #14.",
+      "owner": "#9"
+    }
+  ]
+}

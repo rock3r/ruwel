@@ -338,7 +338,7 @@ window: clicking it prints nothing, Tab never focuses it, and `onNodeWithTag("r"
 **Effect on Ruwel.** Ruwel's `bare_radio` works as the labelled radio button does: the pointer and
 Space or Enter select it, and it takes focus. The `radios` fixture wraps each Jewel `RadioButton`
 in a tagged `Box`, so the parity run still compares its bounds and pixels. Its missing role and
-name, and the Tab order that skips it in Jewel, are recorded in `parity/allowed_differences.json`,
+name, and the Tab order that skips it in Jewel, are recorded in `parity/allowed/radios.json`,
 owned by #105.
 
 ### macOS full screen: the in-bar window buttons keep the old colour after a theme switch
@@ -592,7 +592,7 @@ display: it draws the 1x bitmap, not `resumeScaled@2x.png`.
 **Effect on Ruwel.** Ruwel follows the IntelliJ Platform, not Jewel, for which file to read (see
 `docs/icons.md`). `Icons::icon` never uses size variants, and `Icons::icon_sized` is opt-in. Ruwel
 does not draw what Jewel draws everywhere Jewel succeeds, though: for bitmaps it picks the `@2x`
-file on a 2x display and Jewel does not, a difference recorded in `parity/allowed_differences.json`.
+file on a 2x display and Jewel does not, a difference recorded in `parity/allowed/icons.json`.
 Jewel is not the oracle for file selection.
 
 ### Title bar icon buttons swap the hovered and pressed backgrounds
@@ -801,7 +801,7 @@ focus, `-PrenderApi=METAL` or `SOFTWARE`), scored by `tools/glyph_mirror.py`:
 Compose's SVG loader from those patched bytes, and as plain canvas circles.
 
 **Effect on Ruwel.** Ruwel draws the glyphs symmetrically, as the SVGs describe. The eight focused
-radio cells in the parity run are recorded in `parity/allowed_differences.json`, owned by #5.
+radio cells in the parity run are recorded in `parity/allowed/radios.json`, owned by #5.
 
 ### Icon layout: fill area shrinks the icon instead of filling the area
 

@@ -34,6 +34,7 @@ class Repo:
             self.write(rel, text)
         (self.root / "tools").mkdir()
         shutil.copy(REPO / "tools/provenance.py", self.root / "tools/provenance.py")
+        shutil.copy(REPO / "tools/allowed_files.py", self.root / "tools/allowed_files.py")
         shutil.copy(REPO / "tools/front_app.py", self.root / "tools/front_app.py")
         shutil.copy(REPO / "run_parity.sh", self.root / "run_parity.sh")
 
@@ -183,17 +184,20 @@ class CheckTest(unittest.TestCase):
                  "reason": "test", "owner": "#210"}
         other = {"id": "links-focus", "check": "behaviour", "allow": {"rune": None},
                  "target": {"fixture": "links", "scenario": "keys", "step": 1, "field": "focused"}, "reason": "test", "owner": "#210"}
-        self.repo.write("parity/allowed_differences.json", json.dumps({"entries": [entry, other]}))
+        self.repo.write("parity/allowed/shared.json", json.dumps({"entries": []}))
+        self.repo.write("parity/allowed/buttons.json", json.dumps({"entries": [entry]}))
+        self.repo.write("parity/allowed/links.json", json.dumps({"entries": [other]}))
         self.repo.record_run("jewel_screen")
         self.assertEqual(0, self.repo.check("jewel_screen")[0])
         # Another fixture's entry, or the file's formatting, changes nothing.
-        self.repo.write("parity/allowed_differences.json", json.dumps({"entries": [entry]}, indent=2))
+        self.repo.write("parity/allowed/links.json", json.dumps({"entries": []}))
+        self.repo.write("parity/allowed/buttons.json", json.dumps({"entries": [entry]}, indent=2))
         self.assertEqual(0, self.repo.check("jewel_screen")[0])
-        self.repo.write("parity/allowed_differences.json", json.dumps({"entries": [dict(entry, allow={"rune": "ok"})]}))
+        self.repo.write("parity/allowed/buttons.json", json.dumps({"entries": [dict(entry, allow={"rune": "ok"})]}))
         code, out = self.repo.check("jewel_screen")
         self.assertEqual(1, code, out)
         self.assertIn("changed since, for: buttons", out)
-        self.repo.write("parity/allowed_differences.json", json.dumps({"entries": []}))
+        self.repo.write("parity/allowed/buttons.json", json.dumps({"entries": []}))
         code, out = self.repo.check("jewel_screen")
         self.assertEqual(1, code, out)
         self.assertIn("changed since, for: buttons", out)
@@ -291,9 +295,10 @@ class SkipJewelTest(unittest.TestCase):
         entry = {"id": "buttons-ok-focus", "check": "behaviour", "allow": {"rune": "cancel"},
                  "target": {"fixture": "buttons", "scenario": "press_and_hover", "step": 1, "field": "focused"},
                  "reason": "test", "owner": "#210"}
-        self.repo.write("parity/allowed_differences.json", json.dumps({"entries": [entry]}))
+        self.repo.write("parity/allowed/shared.json", json.dumps({"entries": []}))
+        self.repo.write("parity/allowed/buttons.json", json.dumps({"entries": [entry]}))
         self.repo.record_run()
-        self.repo.write("parity/allowed_differences.json", json.dumps({"entries": []}))
+        self.repo.write("parity/allowed/buttons.json", json.dumps({"entries": []}))
         code, out = self.repo.skip_jewel()
         self.assertNotEqual(0, code, out)
         self.assertIn("changed since, for: buttons", out)

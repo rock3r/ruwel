@@ -1,0 +1,71 @@
+{
+  "$comment": "Known differences from Jewel in the speed_search_lists fixture. Every entry must apply in every run, or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.",
+  "version": 1,
+  "entries": [
+    {
+      "id": "speed-search-lists-ss-files-r10-mounted",
+      "check": "tree",
+      "target": {
+        "component": "ss_files_r10",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's SpeedSearchableLazyColumn is a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for ss_files_r10 (FeedRepository.kt), a row below the viewport, where 10 of the 40 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. Whether lists expose rows out of view to accessibility is #14.",
+      "owner": "#9"
+    },
+    {
+      "id": "speed-search-lists-ss-files-r11-mounted",
+      "check": "tree",
+      "target": {
+        "component": "ss_files_r11",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's SpeedSearchableLazyColumn is a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for ss_files_r11 (FeedDao.kt), a row below the viewport, where 10 of the 40 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. Whether lists expose rows out of view to accessibility is #14.",
+      "owner": "#9"
+    },
+    {
+      "id": "speed-search-lists-ss-files-r12-mounted",
+      "check": "tree",
+      "target": {
+        "component": "ss_files_r12",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's SpeedSearchableLazyColumn is a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for ss_files_r12 (FeedItem.kt), a row below the viewport, where 10 of the 40 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. Whether lists expose rows out of view to accessibility is #14.",
+      "owner": "#9"
+    },
+    {
+      "id": "speed-search-lists-ss-files-r13-mounted",
+      "check": "tree",
+      "target": {
+        "component": "ss_files_r13",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's SpeedSearchableLazyColumn is a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for ss_files_r13 (FeedParser.kt), a row below the viewport, where 10 of the 40 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. Whether lists expose rows out of view to accessibility is #14.",
+      "owner": "#9"
+    },
+    {
+      "id": "speed-search-lists-ss-files-r14-mounted",
+      "check": "tree",
+      "target": {
+        "component": "ss_files_r14",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's SpeedSearchableLazyColumn is a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for ss_files_r14 (HttpClient.kt), a row below the viewport, where 10 of the 40 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. Whether lists expose rows out of view to accessibility is #14.",
+      "owner": "#9"
+    }
+  ]
+}

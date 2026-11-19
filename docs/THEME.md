@@ -70,7 +70,7 @@ flowchart LR
   C -->|cargo test| X{compare}
   D -->|run_parity.sh| X
   T --> X
-  A[parity/allowed_differences.json<br/>tokens entries] --> X
+  A[parity/allowed/shared.json<br/>tokens entries] --> X
 ```
 
 1. The Jewel oracle dumps every styling value of the three themes as flat keys, such as
@@ -100,7 +100,7 @@ cd ../rune-intui && cargo test
 
 ### Recording a difference
 
-If Ruwel must differ from Jewel, add a `tokens` entry to `parity/allowed_differences.json`. The
+If Ruwel must differ from Jewel, add a `tokens` entry to `parity/allowed/shared.json`. The
 `component` is the dump's theme id (`light`, `dark` or `light_header`), the `field` is the dump key,
 and `allow.rune` is Ruwel's value as the dump would write it:
 

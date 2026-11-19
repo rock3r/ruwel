@@ -51,7 +51,7 @@ def executable(path, text):
 class Repo:
     def __init__(self):
         self.root = pathlib.Path(tempfile.mkdtemp())
-        for rel in ("run_parity.sh", "capture_goldens.sh", "tools/front_app.py", "tools/focus_consent.sh", "tools/provenance.py",
+        for rel in ("run_parity.sh", "capture_goldens.sh", "tools/front_app.py", "tools/focus_consent.sh", "tools/provenance.py", "tools/allowed_files.py",
                     "tools/golden_cache.py"):
             (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(REPO / rel, self.root / rel)

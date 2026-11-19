@@ -5,9 +5,12 @@
 // the golden would show a state the headless run never reached.
 package ring
 
+import java.io.File
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -38,14 +41,26 @@ internal fun observationMismatches(headless: JsonObject, onScreen: JsonObject): 
     }
 }
 
-/** A field of one step of one scenario: what a behaviour entry of parity/allowed_differences.json names. */
+/**
+ * The allowed differences under [repoRoot] as one object, `{"entries": [...]}`: the entries of every
+ * file in parity/allowed/ (shared.json and one file per fixture), in file name order. The comparator
+ * (rune-intui/src/bin/parity/allowed.rs, `load_dir`) checks each file; the oracle only reads them.
+ */
+internal fun loadAllowed(repoRoot: File): JsonObject {
+    val files = File(repoRoot, "parity/allowed").listFiles { f -> f.isFile && f.name.endsWith(".json") }.orEmpty().sortedBy { it.name }
+    require(files.any { it.name == "shared.json" }) { "${File(repoRoot, "parity/allowed/shared.json")} is missing" }
+    val entries = files.flatMap { Json.parseToJsonElement(it.readText()).jsonObject["entries"]?.jsonArray.orEmpty() }
+    return buildJsonObject { put("entries", JsonArray(entries)) }
+}
+
+/** A field of one step of one scenario: what a behaviour entry of the allowed differences (parity/allowed/) names. */
 internal data class StepField(val fixture: String, val scenario: String, val step: Int, val field: String)
 
 /** A behaviour entry that gives the value Ruwel observes (`"allow": {"rune": ...}`), by its id. */
 internal data class RuneValue(val id: String, val rune: JsonElement)
 
 /**
- * The behaviour entries of [allowed] (parity/allowed_differences.json) that give Ruwel's value. Some
+ * The behaviour entries of [allowed] ([loadAllowed]) that give Ruwel's value. Some
  * of them say why the headless oracle differs from Jewel on screen: Jewel on screen observes what
  * Ruwel does, and the headless test input drives it differently (#209). The on-screen check holds
  * such an entry to its word ([checkObservations]).

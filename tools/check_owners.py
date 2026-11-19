@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Fails when an allowed difference is owned by a closed issue (#260).
 
-Every entry and shim in parity/allowed_differences.json names an owner: the issue that tracks
+Every entry and shim in the files of parity/allowed/ names an owner: the issue that tracks
 removing the difference. A closed owner means nothing tracks it any more, so the difference stays
 allowed with nobody looking at it. This check asks GitHub for the state of each owner and lists the
 entries whose owner is closed, with the closed issue's open parent epic where it has one.
 
-Usage: python3 tools/check_owners.py [path/to/allowed_differences.json]
+Usage: python3 tools/check_owners.py [path/to/file.json ...]
+Without paths it checks every file of parity/allowed/ and parity/allowed_lint.json.
 Reads GH_TOKEN or GITHUB_TOKEN when set (an anonymous request works for a public repository, with a
 lower rate limit). The default repository for "#12" owners is rock3r/ruwel.
 """
@@ -17,6 +18,9 @@ import re
 import sys
 import urllib.error
 import urllib.request
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import allowed_files  # noqa: E402
 
 REPO = "rock3r/ruwel"
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -88,7 +92,7 @@ def check(allowed, fetch):
 
 def main(argv):
     paths = [pathlib.Path(p) for p in argv[1:]] if len(argv) > 1 else [
-        ROOT / "parity/allowed_differences.json",
+        *(ROOT / p for p in allowed_files.paths(ROOT)),
         ROOT / "parity/allowed_lint.json",
     ]
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
@@ -102,11 +106,12 @@ def main(argv):
     rc = 0
     for path in paths:
         problems = check(json.loads(path.read_text()), cached_github)
+        name = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
         if not problems:
-            print(f"every owner in {path.name} is an open issue")
+            print(f"every owner in {name} is an open issue")
             continue
         rc = 1
-        print(f"{len(problems)} owners in {path.name} are not open issues. Move their entries to an open issue:")
+        print(f"{len(problems)} owners in {name} are not open issues. Move their entries to an open issue:")
         for line in problems:
             print(f"- {line}")
     return rc

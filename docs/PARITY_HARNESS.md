@@ -166,8 +166,8 @@ The tool prints four parts:
 2. **Measured values that moved**. A value is listed when it moves by more than its threshold:
    `chrome_ratio` 0.005, `text_mean_delta` 0.5, `text_ink_delta` 1, `glyph_mean_delta` 0.5,
    `image_mean_delta` 0.1, `overflow_pt` 0.1. Change one with `--threshold FIELD=VALUE`.
-3. **Allowed differences with room to tighten**. These are entries of `allowed_differences.json`
-   with a `max` whose measured value is more than 20% under the limit. HEAD can allow less. The tool
+3. **Allowed differences with room to tighten**. These are entries in `parity/allowed/` with a
+   `max` whose measured value is more than 20% under the limit. HEAD can allow less. The tool
    reads the measured value from HEAD's pixel checks and layout lint results.
 4. **Recent commits** for each fixture that has a new failure: the last three commits that touched
    its Rune module (`rune-intui/src/fixtures/`), its oracle fixture (`jewel-oracle/`) and its
@@ -178,14 +178,37 @@ in `tools/test_report_diff.py`.
 
 ## Allowed differences
 
-`parity/allowed_differences.json` lists the differences from Jewel that we know about and accept for
-now. Each one has a reason and an owning issue. Generic budgets (chrome tolerance, text budget,
-±0.5 pt bounds) stay in `parity.rs`; a divergence of one control in one place goes in this file.
+The files in `parity/allowed/` list the differences from Jewel that we know about and accept for
+now. Each entry has a reason and an owning issue. Generic budgets (chrome tolerance, text budget,
+±0.5 pt bounds) stay in `parity.rs`; a divergence of one control in one place goes in these files.
+
+The entries are split by fixture, so that two people who work on two components do not edit the
+same file:
+
+| File | Holds | Owner |
+| --- | --- | --- |
+| `parity/allowed/<fixture>.json` | The `tree`, `behaviour` and `pixels` entries of one fixture. A fixture without entries has no file. | The component, as its module and scenarios |
+| `parity/allowed/shared.json` | The `shims`, and the entries that no single fixture owns: the `tokens` entries. It must exist, even when it is empty. | The coordinator |
+
+Every file has the same format: `version` (1), `entries`, and an optional `$comment`. Only
+`shared.json` has `shims`. The comparator reads every file of the directory and merges them. Ids and
+targets must be unique across all the files.
+
+An entry must be in the right file. The comparator checks this in two ways:
+
+- When it reads the files, it refuses a `behaviour` entry whose `target.fixture` is not the file's
+  fixture, a `tokens` entry or a shim in a fixture's file, and a `behaviour` entry in `shared.json`.
+- A `tree` or `pixels` entry names a key, not a fixture, and only the run knows which fixture has
+  the key. So the comparator records the fixture of every check that an entry covers. An entry that
+  covers a check of another fixture fails as misplaced, and its status names the file to move it
+  to. An entry in `shared.json` that covers a fixture's check is misplaced too.
 
 An entry applies only to the check it names, and only when that check fails without it. The
-comparator lists every entry in `report.json` (`allowed_differences`) and in its output. It fails the
-run if an entry is stale (it matched no check, or the check now passes without it), insufficient
-(the check fails even with it) or loose (see below). When a difference is fixed, remove its entry.
+comparator lists every entry in `report.json` (`allowed_differences`, with the `file` that holds
+each entry) and in its output. It fails the run if an entry is stale (it matched no check, or the
+check now passes without it), insufficient (the check fails even with it), loose (see below) or
+misplaced. When a difference is fixed, remove its entry. When a fixture's file has no entries left,
+delete the file.
 
 ### Loose limits
 
@@ -234,7 +257,7 @@ Why 20%, and which runs judge it:
 | `check` | `target` keys | `field` | `allow` |
 | --- | --- | --- | --- |
 | `tree` | `component`, `field` | `role`, `name`, `disabled`, `bounds`, `presence` | `{"rune": value}`; for `bounds` also `{"tolerance_pt": n}`; for `presence`, `"present"` when only Rune's tree has the node and `"absent"` when only Jewel's has it |
-| `behaviour` | `scenario`, `step` (1-based), `field` | an observed field | `{"rune": value}` |
+| `behaviour` | `fixture`, `scenario`, `step` (1-based), `field` | an observed field | `{"rune": value}` |
 | `pixels` | `component`, `scene`, `field` | `chrome_ratio`, `text_mean_delta`, `text_ink_delta`, `image_mean_delta`, `glyph_mean_delta` | `{"max": n}` |
 | `tokens` | `component` (the theme: `light`, `dark` or `light_header`), `field` | a key of Jewel's styling dump | `{"rune": value}`, written as the dump writes it (see [THEME.md](THEME.md)) |
 
@@ -247,8 +270,9 @@ closed owner, and a nightly job runs it every night, also when main has not chan
 
 ### Adding an entry: `tools/allow.py`
 
-Use `tools/allow.py` to add a `pixels` entry here, or a `fixture` entry to
-`parity/allowed_lint.json`. Do not copy values out of `report.json` by hand. The tool needs only
+Use `tools/allow.py` to add a `pixels` entry, or a `fixture` entry to
+`parity/allowed_lint.json`. The tool writes a new `pixels` entry into the file of the fixture that
+has the control, and makes that file when the fixture has none yet. Do not copy values out of `report.json` by hand. The tool needs only
 Python 3.
 
 ```sh

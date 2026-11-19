@@ -1,0 +1,22 @@
+{
+  "$comment": "Known differences from Jewel in the list_combo_boxes fixture. Every entry must apply in every run, or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.",
+  "version": 1,
+  "entries": [
+    {
+      "id": "list-combo-boxes-lcb-days-popup-11-mounted",
+      "check": "tree",
+      "target": { "component": "lcb_days_popup_11", "field": "presence" },
+      "allow": { "rune": "present" },
+      "reason": "Jewel's ListComboBox lists its items in a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for a row scrolled out of view. Ruwel builds every row of the popup, and Rune puts the one out of view in its tree with an empty rect, clipped by the scroll view it lies in. A screen reader reaches it, read in Rune's code, not measured with VoiceOver: Rune leaves an element out of the AccessKit tree only when it is hidden, transparent, leaving or out of the scene (a11y/tree.rs, 332), not when a scroll view clips it, and gives every node inside a scroll view the ScrollIntoView action (tree.rs, 329, and node.rs, 234), so moving to it scrolls it into view. This entry names only December, the twelfth row, which is out of view while the list is at its top: in the steps real_lcb_open, real_lcb_down_twice, real_lcb_home and real_lcb_reopened of keys.json, and real_lcb_previewed and real_lcb_down_from_preview of pointer.json. A row inside the viewport that is missing or extra still fails. A long list would build its rows with El::virtual_rows, as the selectable list does (docs/combo_boxes.md).",
+      "owner": "#7"
+    },
+    {
+      "id": "list-combo-boxes-lcb-days-popup-0-mounted",
+      "check": "tree",
+      "target": { "component": "lcb_days_popup_0", "field": "presence" },
+      "allow": { "rune": "present" },
+      "reason": "Jewel's ListComboBox lists its items in a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for a row scrolled out of view. Ruwel builds every row of the popup, and Rune puts the one out of view in its tree with an empty rect, clipped by the scroll view it lies in. A screen reader reaches it, read in Rune's code, not measured with VoiceOver: Rune leaves an element out of the AccessKit tree only when it is hidden, transparent, leaving or out of the scene (a11y/tree.rs, 332), not when a scroll view clips it, and gives every node inside a scroll view the ScrollIntoView action (tree.rs, 329, and node.rs, 234), so moving to it scrolls it into view. This entry names only January, the first row, which is out of view after End scrolls the list to its end: in the step real_lcb_end of keys.json. A row inside the viewport that is missing or extra still fails. A long list would build its rows with El::virtual_rows, as the selectable list does (docs/combo_boxes.md).",
+      "owner": "#7"
+    }
+  ]
+}

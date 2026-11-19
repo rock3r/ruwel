@@ -1,0 +1,110 @@
+{
+  "$comment": "Known differences from Jewel in the trees fixture. Every entry must apply in every run, or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.",
+  "version": 1,
+  "entries": [
+    {
+      "id": "trees-tree-icon1-mounted",
+      "check": "tree",
+      "target": {
+        "component": "tree_icon1",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's LazyTree is a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for a row below the viewport. Ruwel builds its rows with Rune's El::virtual_rows, which also mounts rows beyond the one that shows, and those are real nodes that a screen reader can reach. This entry names only the rows the fixture mounts below each viewport (icon1.svg to icon4.svg under res), so a row inside the viewport that is missing or extra still fails. The same case as the selectable lists' mounted rows; whether lists and trees expose rows out of view to accessibility is #14.",
+      "owner": "#9"
+    },
+    {
+      "id": "trees-tree-icon2-mounted",
+      "check": "tree",
+      "target": {
+        "component": "tree_icon2",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's LazyTree is a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for a row below the viewport. Ruwel builds its rows with Rune's El::virtual_rows, which also mounts rows beyond the one that shows, and those are real nodes that a screen reader can reach. This entry names only the rows the fixture mounts below each viewport (icon1.svg to icon4.svg under res), so a row inside the viewport that is missing or extra still fails. The same case as the selectable lists' mounted rows; whether lists and trees expose rows out of view to accessibility is #14.",
+      "owner": "#9"
+    },
+    {
+      "id": "trees-tree-icon3-mounted",
+      "check": "tree",
+      "target": {
+        "component": "tree_icon3",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's LazyTree is a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for a row below the viewport. Ruwel builds its rows with Rune's El::virtual_rows, which also mounts rows beyond the one that shows, and those are real nodes that a screen reader can reach. This entry names only the rows the fixture mounts below each viewport (icon1.svg to icon4.svg under res), so a row inside the viewport that is missing or extra still fails. The same case as the selectable lists' mounted rows; whether lists and trees expose rows out of view to accessibility is #14.",
+      "owner": "#9"
+    },
+    {
+      "id": "trees-tree-icon4-mounted",
+      "check": "tree",
+      "target": {
+        "component": "tree_icon4",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's LazyTree is a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for a row below the viewport. Ruwel builds its rows with Rune's El::virtual_rows, which also mounts rows beyond the one that shows, and those are real nodes that a screen reader can reach. This entry names only the rows the fixture mounts below each viewport (icon1.svg to icon4.svg under res), so a row inside the viewport that is missing or extra still fails. The same case as the selectable lists' mounted rows; whether lists and trees expose rows out of view to accessibility is #14.",
+      "owner": "#9"
+    },
+    {
+      "id": "trees-dark-tree-icon1-mounted",
+      "check": "tree",
+      "target": {
+        "component": "dark_tree_icon1",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's LazyTree is a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for a row below the viewport. Ruwel builds its rows with Rune's El::virtual_rows, which also mounts rows beyond the one that shows, and those are real nodes that a screen reader can reach. This entry names only the rows the fixture mounts below each viewport (icon1.svg to icon4.svg under res), so a row inside the viewport that is missing or extra still fails. The same case as the selectable lists' mounted rows; whether lists and trees expose rows out of view to accessibility is #14.",
+      "owner": "#9"
+    },
+    {
+      "id": "trees-dark-tree-icon2-mounted",
+      "check": "tree",
+      "target": {
+        "component": "dark_tree_icon2",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's LazyTree is a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for a row below the viewport. Ruwel builds its rows with Rune's El::virtual_rows, which also mounts rows beyond the one that shows, and those are real nodes that a screen reader can reach. This entry names only the rows the fixture mounts below each viewport (icon1.svg to icon4.svg under res), so a row inside the viewport that is missing or extra still fails. The same case as the selectable lists' mounted rows; whether lists and trees expose rows out of view to accessibility is #14.",
+      "owner": "#9"
+    },
+    {
+      "id": "trees-dark-tree-icon3-mounted",
+      "check": "tree",
+      "target": {
+        "component": "dark_tree_icon3",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's LazyTree is a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for a row below the viewport. Ruwel builds its rows with Rune's El::virtual_rows, which also mounts rows beyond the one that shows, and those are real nodes that a screen reader can reach. This entry names only the rows the fixture mounts below each viewport (icon1.svg to icon4.svg under res), so a row inside the viewport that is missing or extra still fails. The same case as the selectable lists' mounted rows; whether lists and trees expose rows out of view to accessibility is #14.",
+      "owner": "#9"
+    },
+    {
+      "id": "trees-dark-tree-icon4-mounted",
+      "check": "tree",
+      "target": {
+        "component": "dark_tree_icon4",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "present"
+      },
+      "reason": "Jewel's LazyTree is a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for a row below the viewport. Ruwel builds its rows with Rune's El::virtual_rows, which also mounts rows beyond the one that shows, and those are real nodes that a screen reader can reach. This entry names only the rows the fixture mounts below each viewport (icon1.svg to icon4.svg under res), so a row inside the viewport that is missing or extra still fails. The same case as the selectable lists' mounted rows; whether lists and trees expose rows out of view to accessibility is #14.",
+      "owner": "#9"
+    }
+  ]
+}

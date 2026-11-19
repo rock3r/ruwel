@@ -661,7 +661,7 @@ The `icons` parity fixture draws five requests in a light row and a dark row. It
   Ruwel draws it and the badge at the same pixels and sizes as Jewel, but resvg and Jewel's on-screen
   Skia antialias the edges of the glyph differently. Most of the difference is on `class.svg`, and
   it is the same when Ruwel draws the image without the badge. Headless, the cell differs by 0.8;
-  on screen it differs by up to 1.05, so `parity/allowed_differences.json` allows up to 1.08.
+  on screen it differs by up to 1.05, so `parity/allowed/icons.json` allows up to 1.08.
 - **Stroke.** Two rows, light and dark, stroke `run.svg` (which has a hand-drawn variant) in blue
   and in white, `settings.svg` in red, `class.svg` in green, a row of `stop.svg` and `settings.svg`
   in orange, and `settings.svg` stroked and faded. Jewel draws the same icons, so the parity run
@@ -671,7 +671,7 @@ The `icons` parity fixture draws five requests in a light row and a dark row. It
   `rune-intui/src/ruwel/icons/stroke.rs` and `rune-intui/src/ruwel/icons.rs`. In the light row,
   the green outline of `class.svg` sits on the light panel, where resvg and Skia antialias the
   edges of the ring and the glyph differently. The fill is transparent on both sides, and the
-  colours and sizes match. The cell differs by 1.02, so `parity/allowed_differences.json` allows
+  colours and sizes match. The cell differs by 1.02, so `parity/allowed/icons.json` allows
   up to 1.05; the same cell in the dark row differs by 0.44.
 - **Keys.** Two rows, light and dark, draw five keys whose new-UI file differs from the old-UI
   one, such as `AllIconsKeys::Actions::Execute` (`run.svg`). Jewel draws them with
@@ -690,7 +690,7 @@ The `icons` parity fixture draws five requests in a light row and a dark row. It
   matter, and the parity run compares the cells. The badge cell is drawn at the same pixels and
   sizes as Jewel, but resvg and Jewel's on-screen Skia antialias the edges of the badge's circle and
   of `class.svg` differently. Headless the cell differs by 0.93; on screen by 1.12, so
-  `parity/allowed_differences.json` allows up to 1.15. The timelines are tested on a virtual clock
+  `parity/allowed/icons.json` allows up to 1.15. The timelines are tested on a virtual clock
   against the platform's rules: unit tests in `rune-intui/src/ruwel/icons/animation.rs` and
   `rune-intui/src/ruwel/icons.rs` check the frame and the alpha at given times and when the next
   draw is due. `rune-intui/tests/icon_timeline.rs` runs a Rune window on its virtual frame clock
@@ -752,7 +752,7 @@ Platform at 263.7307.200, for the icons JAR and for `icons-api` and `icons-impl`
 | Theme change on a cached icon | the fixture's `theme-switch` scene and render test `a_theme_switch_patches_a_cached_icon_again`; `new_theme_hints_resolve_and_patch_a_cached_icon_again` (`icons.rs`) | Jewel's palette |
 
 Jewel's own gaps are in [JEWEL_FINDINGS.md](JEWEL_FINDINGS.md), apart from Ruwel's differences,
-which are in `parity/allowed_differences.json`.
+which are in `parity/allowed/` (the icons fixture's are in `icons.json`).
 
 The selection palette is the only item of the epic's scope that Ruwel does not port, because the
 new icon pipeline does not use it. At 263.7307.200 these are its only uses:

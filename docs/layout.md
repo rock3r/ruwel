@@ -416,7 +416,7 @@ first pane's share of the space in percent, between the shares that the minimums
 increment and decrement actions move it one step of 8 points.
 
 This changes the Tab order: Jewel's Tab passes over a split layout, and Ruwel's stops on its divider.
-`parity/allowed_differences.json` records the difference, and the `keyboard` scenario shows it.
+`parity/allowed/split_layouts.json` records the difference, and the `keyboard` scenario shows it.
 
 ### How split layouts are tested
 

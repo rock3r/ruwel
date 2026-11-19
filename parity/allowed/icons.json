@@ -1,0 +1,286 @@
+{
+  "$comment": "Known differences from Jewel in the icons fixture. Every entry must apply in every run, or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.",
+  "version": 1,
+  "entries": [
+    {
+      "id": "icons-light-sized20-normal",
+      "check": "pixels",
+      "target": {
+        "component": "light_sized20",
+        "scene": "normal",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 4.133
+      },
+      "reason": "Ruwel draws the settings@20x20 size variant, as IntelliJ's toolbars do; Jewel's standalone renderer never reads size variants and scales the 16 pt settings.svg (docs/JEWEL_FINDINGS.md).",
+      "owner": "#259"
+    },
+    {
+      "id": "icons-light-add20-normal",
+      "check": "pixels",
+      "target": {
+        "component": "light_add20",
+        "scene": "normal",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 4.349
+      },
+      "reason": "Ruwel draws the add@20x20 size variant, as IntelliJ's toolbars do; Jewel's standalone renderer never reads size variants and scales the 16 pt add.svg (docs/JEWEL_FINDINGS.md).",
+      "owner": "#259"
+    },
+    {
+      "id": "icons-light-bitmap-normal",
+      "check": "pixels",
+      "target": {
+        "component": "light_bitmap",
+        "scene": "normal",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 2.116
+      },
+      "reason": "At 2x Ruwel draws resumeScaled@2x.png, as the IntelliJ Platform does on HiDPI displays; Jewel's standalone renderer never reads @2x files and upscales the 1x bitmap (docs/JEWEL_FINDINGS.md).",
+      "owner": "#259"
+    },
+    {
+      "id": "icons-dark-sized20-normal",
+      "check": "pixels",
+      "target": {
+        "component": "dark_sized20",
+        "scene": "normal",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 5.024
+      },
+      "reason": "Ruwel draws the settings@20x20 size variant, as IntelliJ's toolbars do; Jewel's standalone renderer never reads size variants and scales the 16 pt settings.svg (docs/JEWEL_FINDINGS.md).",
+      "owner": "#259"
+    },
+    {
+      "id": "icons-dark-add20-normal",
+      "check": "pixels",
+      "target": {
+        "component": "dark_add20",
+        "scene": "normal",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 11.169
+      },
+      "reason": "Ruwel draws the add@20x20 size variant, as IntelliJ's toolbars do; Jewel's standalone renderer never reads size variants and scales the 16 pt add.svg (docs/JEWEL_FINDINGS.md).",
+      "owner": "#259"
+    },
+    {
+      "id": "icons-dark-bitmap-normal",
+      "check": "pixels",
+      "target": {
+        "component": "dark_bitmap",
+        "scene": "normal",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 1.859
+      },
+      "reason": "At 2x Ruwel draws resumeScaled@2x.png, as the IntelliJ Platform does on HiDPI displays; Jewel's standalone renderer never reads @2x files and upscales the 1x bitmap (docs/JEWEL_FINDINGS.md).",
+      "owner": "#259"
+    },
+    {
+      "id": "icons-light-sized20-real-still",
+      "check": "pixels",
+      "target": {
+        "component": "light_sized20",
+        "scene": "real_still",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 4.133
+      },
+      "reason": "Ruwel draws the settings@20x20 size variant, as IntelliJ's toolbars do; Jewel's standalone renderer never reads size variants and scales the 16 pt settings.svg (docs/JEWEL_FINDINGS.md).",
+      "owner": "#259"
+    },
+    {
+      "id": "icons-light-add20-real-still",
+      "check": "pixels",
+      "target": {
+        "component": "light_add20",
+        "scene": "real_still",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 4.349
+      },
+      "reason": "Ruwel draws the add@20x20 size variant, as IntelliJ's toolbars do; Jewel's standalone renderer never reads size variants and scales the 16 pt add.svg (docs/JEWEL_FINDINGS.md).",
+      "owner": "#259"
+    },
+    {
+      "id": "icons-light-bitmap-real-still",
+      "check": "pixels",
+      "target": {
+        "component": "light_bitmap",
+        "scene": "real_still",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 2.116
+      },
+      "reason": "At 2x Ruwel draws resumeScaled@2x.png, as the IntelliJ Platform does on HiDPI displays; Jewel's standalone renderer never reads @2x files and upscales the 1x bitmap (docs/JEWEL_FINDINGS.md).",
+      "owner": "#259"
+    },
+    {
+      "id": "icons-dark-sized20-real-still",
+      "check": "pixels",
+      "target": {
+        "component": "dark_sized20",
+        "scene": "real_still",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 5.024
+      },
+      "reason": "Ruwel draws the settings@20x20 size variant, as IntelliJ's toolbars do; Jewel's standalone renderer never reads size variants and scales the 16 pt settings.svg (docs/JEWEL_FINDINGS.md).",
+      "owner": "#259"
+    },
+    {
+      "id": "icons-dark-add20-real-still",
+      "check": "pixels",
+      "target": {
+        "component": "dark_add20",
+        "scene": "real_still",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 11.169
+      },
+      "reason": "Ruwel draws the add@20x20 size variant, as IntelliJ's toolbars do; Jewel's standalone renderer never reads size variants and scales the 16 pt add.svg (docs/JEWEL_FINDINGS.md).",
+      "owner": "#259"
+    },
+    {
+      "id": "icons-dark-bitmap-real-still",
+      "check": "pixels",
+      "target": {
+        "component": "dark_bitmap",
+        "scene": "real_still",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 1.859
+      },
+      "reason": "At 2x Ruwel draws resumeScaled@2x.png, as the IntelliJ Platform does on HiDPI displays; Jewel's standalone renderer never reads @2x files and upscales the 1x bitmap (docs/JEWEL_FINDINGS.md).",
+      "owner": "#259"
+    },
+    {
+      "id": "icons-light-shapes-scaled-badge-normal",
+      "check": "pixels",
+      "target": {
+        "component": "light_shapes_scaled_badge",
+        "scene": "normal",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 1.08
+      },
+      "reason": "class.svg at 1.5x (48 px) and the badge are drawn at the same pixels and sizes as Jewel; the difference is edge antialiasing (resvg against Skia on screen), mostly on the class.svg glyph. Headless the cell is 0.79/0.80; on screen 1.029/1.048 (docs/icons.md, How icon rendering is tested).",
+      "owner": "#258"
+    },
+    {
+      "id": "icons-light-shapes-scaled-badge-real-still",
+      "check": "pixels",
+      "target": {
+        "component": "light_shapes_scaled_badge",
+        "scene": "real_still",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 1.08
+      },
+      "reason": "class.svg at 1.5x (48 px) and the badge are drawn at the same pixels and sizes as Jewel; the difference is edge antialiasing (resvg against Skia on screen), mostly on the class.svg glyph. Headless the cell is 0.79/0.80; on screen 1.029/1.048 (docs/icons.md, How icon rendering is tested).",
+      "owner": "#258"
+    },
+    {
+      "id": "icons-dark-shapes-scaled-badge-normal",
+      "check": "pixels",
+      "target": {
+        "component": "dark_shapes_scaled_badge",
+        "scene": "normal",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 1.08
+      },
+      "reason": "class.svg at 1.5x (48 px) and the badge are drawn at the same pixels and sizes as Jewel; the difference is edge antialiasing (resvg against Skia on screen), mostly on the class.svg glyph. Headless the cell is 0.79/0.80; on screen 1.029/1.048 (docs/icons.md, How icon rendering is tested).",
+      "owner": "#258"
+    },
+    {
+      "id": "icons-dark-shapes-scaled-badge-real-still",
+      "check": "pixels",
+      "target": {
+        "component": "dark_shapes_scaled_badge",
+        "scene": "real_still",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 1.08
+      },
+      "reason": "class.svg at 1.5x (48 px) and the badge are drawn at the same pixels and sizes as Jewel; the difference is edge antialiasing (resvg against Skia on screen), mostly on the class.svg glyph. Headless the cell is 0.79/0.80; on screen 1.029/1.048 (docs/icons.md, How icon rendering is tested).",
+      "owner": "#258"
+    },
+    {
+      "id": "icons-light-animation-badge-normal",
+      "check": "pixels",
+      "target": {
+        "component": "light_animation_badge",
+        "scene": "normal",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 1.15
+      },
+      "reason": "The first frame of an animation (class.svg and the default badge) is drawn at the same pixels and sizes as Jewel; the difference is edge antialiasing (resvg against Skia on screen) on the badge's circle and class.svg's ring and glyph, as in light_shapes_scaled_badge. Headless the cell is 0.93; on screen 1.1224 (docs/icons.md, How icon rendering is tested).",
+      "owner": "#258"
+    },
+    {
+      "id": "icons-light-animation-badge-real-still",
+      "check": "pixels",
+      "target": {
+        "component": "light_animation_badge",
+        "scene": "real_still",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 1.15
+      },
+      "reason": "The first frame of an animation (class.svg and the default badge) is drawn at the same pixels and sizes as Jewel; the difference is edge antialiasing (resvg against Skia on screen) on the badge's circle and class.svg's ring and glyph, as in light_shapes_scaled_badge. Headless the cell is 0.93; on screen 1.1224 (docs/icons.md, How icon rendering is tested).",
+      "owner": "#258"
+    },
+    {
+      "id": "icons-light-stroke-class-normal",
+      "check": "pixels",
+      "target": {
+        "component": "light_stroke_class",
+        "scene": "normal",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 1.05
+      },
+      "reason": "class.svg stroked in green is drawn at the same pixels and in the same colours as Jewel, and its fill is transparent on both sides; the difference is edge antialiasing (resvg against Skia) on the ring and the C, where green meets the light panel. 1.0198 headless and on screen; the dark cell is 0.44 (docs/icons.md, How icon rendering is tested).",
+      "owner": "#258"
+    },
+    {
+      "id": "icons-light-stroke-class-real-still",
+      "check": "pixels",
+      "target": {
+        "component": "light_stroke_class",
+        "scene": "real_still",
+        "field": "image_mean_delta"
+      },
+      "allow": {
+        "max": 1.05
+      },
+      "reason": "class.svg stroked in green is drawn at the same pixels and in the same colours as Jewel, and its fill is transparent on both sides; the difference is edge antialiasing (resvg against Skia) on the ring and the C, where green meets the light panel. 1.0198 headless and on screen; the dark cell is 0.44 (docs/icons.md, How icon rendering is tested).",
+      "owner": "#258"
+    }
+  ]
+}

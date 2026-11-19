@@ -42,7 +42,7 @@ therefore leaves no record, and `--skip-jewel` refuses to reuse its outputs.
 | `scenario_root` | the scenario directory the run read |
 | `consumed` | other oracle outputs the run read, with their sha256: for the on-screen oracle, the headless `normal.tree.json` files it takes control positions from, and the `steps_*.json` files it takes the expected focus from |
 | `outputs` | files the run wrote that the check pins, with their sha256: for the styling dump, its `styling_*.json` files |
-| `observation_entries` | on-screen oracle only: by fixture, the behaviour entries of `parity/allowed_differences.json` that give Ruwel's value, sorted by id. These are the entries the observation check read (#210): one of them can explain why Jewel on screen observes what the headless run doesn't |
+| `observation_entries` | on-screen oracle only: by fixture, the behaviour entries of the allowed differences (every file in `parity/allowed/`) that give Ruwel's value, sorted by id. These are the entries the observation check read (#210): one of them can explain why Jewel on screen observes what the headless run doesn't |
 | `versions` | Jewel, Compose (`ui-desktop`), Skiko and the Kotlin standard library, read from the jars on the oracle's classpath (see below) |
 | `git` | the repository commit, and `dirty`: whether the oracle sources or scenarios had uncommitted changes |
 | `inputs`, `inputs_sha256` | the sha256 of every oracle input, and one hash over all of them (see below) |

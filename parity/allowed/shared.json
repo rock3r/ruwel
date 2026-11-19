@@ -1,0 +1,6 @@
+{
+  "$comment": "Allowed differences that no single fixture owns, and the shims. Each fixture's entries are in parity/allowed/<fixture>.json. Every entry must apply in every run, or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.",
+  "version": 1,
+  "entries": [],
+  "shims": []
+}

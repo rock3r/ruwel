@@ -70,7 +70,7 @@ and captures that (#247). See [Clocked fixtures](ADDING_A_COMPONENT.md#clocked-f
 
 The new goldens are closer to Ruwel. Most icon and button differences went down (for example, the
 OK button's text difference from 7.90 to 7.17). Two recorded differences went up slightly, and their
-allowed limits in `parity/allowed_differences.json` changed with them:
+allowed limits in the allowed differences (now `parity/allowed/`) changed with them:
 
 | Entry | Before | After |
 | --- | --- | --- |

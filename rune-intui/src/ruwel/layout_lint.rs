@@ -46,7 +46,7 @@
 //!
 //! Known cases where a fixture or showcase page trips a rule because of an upstream Jewel bug live
 //! in `parity/allowed_lint.json`, judged through [`LintLedger`] with the same rules as
-//! `parity/allowed_differences.json`: every entry needs a one-line reason and an open owner issue
+//! `parity/allowed/` (the allowed differences): every entry needs a one-line reason and an open owner issue
 //! tracking a fix, and stale, exceeded or loose entries fail.
 
 use rune::render::{
@@ -1937,7 +1937,7 @@ pub fn parse_allowances(text: &str) -> Result<Vec<AllowEntry>, String> {
 /// The share of a limit that an allowance may leave unused. An entry whose largest measured value
 /// is under `limit * (1 - LOOSE_SHARE)` is loose and fails, so a limit comes down after a fix and
 /// cannot hide a new divergence under it. The same share applies to `max` in
-/// `parity/allowed_differences.json` and to `max_overflow_pt` here. docs/PARITY_HARNESS.md explains
+/// the files of `parity/allowed/` and to `max_overflow_pt` here. docs/PARITY_HARNESS.md explains
 /// the value.
 pub const LOOSE_SHARE: f64 = 0.2;
 

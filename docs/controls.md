@@ -446,7 +446,7 @@ and a group of two radio buttons without a label.
 The parity run compares their trees and their pixels with Jewel's, at rest and forced into their
 hovered and pressed states. Jewel's radio buttons without a label have no node in its tree, so the
 fixture puts a tagged box around each of them. The parity run then compares their bounds and pixels.
-It records their missing role and name in `parity/allowed_differences.json`, along with the Tab
+It records their missing role and name in `parity/allowed/radios.json`, along with the Tab
 order, since Tab skips them in Jewel.
 
 Three scenarios drive the labelled radio buttons. In `click_and_keyboard`, a person clicks them,

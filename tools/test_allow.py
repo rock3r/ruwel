@@ -17,6 +17,14 @@ import report_diff  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 
+# The tests' files of allowed differences: shared.json, and the file of fixture "x", which holds
+# the entry of control "old". make_report's failing control b_blue is in fixture "buttons", which
+# has no file yet.
+SHARED = "parity/allowed/shared.json"
+OLD = "parity/allowed/x.json"
+BUTTONS = "parity/allowed/buttons.json"
+SHARED_TEXT = '{\n  "version": 1,\n  "entries": [],\n  "shims": []\n}\n'
+
 DIFFERENCES = """{
   "$comment": "test",
   "version": 1,
@@ -100,6 +108,12 @@ def make_report(kind="on_screen", visual=None, lint=None, allowed_differences=No
     }
 
 
+def in_x(**values):
+    """A report where b_blue fails in fixture "x", whose file already exists."""
+    return make_report(visual=[{"fixture": "x", "scene": "hovered", "controls": [
+        control("b_blue", chrome_ratio=0.0362, text_mean_delta=1.0, **values)]}])
+
+
 class AllowTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -112,11 +126,16 @@ class AllowTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def write_files(self, differences, lint):
-        (self.root / allow.DIFFERENCES).write_text(differences)
+        (self.root / "parity/allowed").mkdir(exist_ok=True)
+        (self.root / SHARED).write_text(SHARED_TEXT)
+        (self.root / OLD).write_text(differences)
         (self.root / allow.LINT).write_text(lint)
 
     def read(self, name):
         return (self.root / name).read_text()
+
+    def entries(self, name):
+        return json.loads(self.read(name))["entries"]
 
     def report_file(self, report):
         self.n += 1
@@ -136,7 +155,9 @@ class AllowTest(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def snapshot(self):
-        return self.read(allow.DIFFERENCES), self.read(allow.LINT)
+        """Every file of allowed differences and the lint file, by name."""
+        files = sorted((self.root / "parity/allowed").glob("*.json")) + [self.root / allow.LINT]
+        return {f.name: f.read_text() for f in files}
 
 
 def open_issue(path):
@@ -258,7 +279,7 @@ class GuardTest(AllowTest):
         with mock.patch.object(report_diff, "download_run", lambda run, dest: pathlib.Path(self.report_file(report))):
             code, out, _ = self.run_tool("--run", "4242", "--owner", "#7", "--reason", REASON, "--write")
         self.assertEqual(code, 0, out)
-        entry = json.loads(self.read(allow.DIFFERENCES))["entries"][-1]
+        entry = json.loads(self.read(BUTTONS))["entries"][-1]
         self.assertTrue(entry["reason"].startswith(REASON + " "))
         self.assertIn("in gate run 4242", entry["reason"])
         self.assertIn("on screen at 2x", entry["reason"])
@@ -267,14 +288,14 @@ class GuardTest(AllowTest):
 
     def test_a_report_path_records_when_it_was_made(self):
         self.propose("--owner", "#7", "--reason", REASON, "--write")
-        entry = json.loads(self.read(allow.DIFFERENCES))["entries"][-1]
+        entry = json.loads(self.read(BUTTONS))["entries"][-1]
         self.assertIn("in a report made 2026-11-19T10:00:00Z", entry["reason"])
 
 
 class LimitTest(AllowTest):
     def test_limit_is_the_measured_value_times_the_factor(self):
         self.run_tool(self.report_file(make_report()), "--owner", "#7", "--reason", REASON, "--write")
-        entry = json.loads(self.read(allow.DIFFERENCES))["entries"][-1]
+        entry = json.loads(self.read(BUTTONS))["entries"][-1]
         self.assertEqual(entry["id"], "b-blue-hovered-chrome-ratio")
         self.assertEqual(entry["check"], "pixels")
         self.assertEqual(entry["target"], {"component": "b_blue", "scene": "hovered", "field": "chrome_ratio"})
@@ -297,7 +318,7 @@ class LimitTest(AllowTest):
         a = make_report(visual=[{"fixture": "f", "scene": "s", "controls": [control("c", chrome_ratio=0.05)]}])
         b = make_report(visual=[{"fixture": "f", "scene": "s", "controls": [control("c", chrome_ratio=0.0562)]}])
         self.run_tool(self.report_file(a), self.report_file(b), "--owner", "#7", "--reason", REASON, "--write")
-        entry = json.loads(self.read(allow.DIFFERENCES))["entries"][-1]
+        entry = self.entries("parity/allowed/f.json")[-1]
         self.assertEqual(entry["allow"], {"max": 0.0619})
 
     def test_lint_entry_has_a_limit_from_the_measured_overflow(self):
@@ -332,11 +353,12 @@ class RaiseTest(AllowTest):
         code, out, _ = self.run_tool(self.exceeded(), "--owner", "#7", "--reason", REASON, "--raise", "--write")
         self.assertEqual(code, 0)
         self.assertIn("old-pixel: max 0.03 -> 0.044 (measured 0.04)", out)
-        entries = json.loads(self.read(allow.DIFFERENCES))["entries"]
+        entries = self.entries(OLD)
         self.assertEqual(len(entries), 1)
         self.assertEqual(entries[0]["allow"]["max"], 0.044)
-        # Only the number changed.
-        self.assertEqual(self.read(allow.DIFFERENCES), DIFFERENCES.replace('"max": 0.03', '"max": 0.044'))
+        # Only the number changed, in the file that holds the entry.
+        self.assertEqual(self.read(OLD), DIFFERENCES.replace('"max": 0.03', '"max": 0.044'))
+        self.assertEqual(self.read(SHARED), SHARED_TEXT)
 
     def test_a_lint_limit_is_raised_with_the_flag(self):
         r = make_report(lint=[lint_item("icons", "a", "clip", "old_icon", 3.0)])
@@ -349,7 +371,7 @@ class RaiseTest(AllowTest):
         report = make_report(visual=[{"fixture": "x", "scene": "normal", "controls": [
             control("old", chrome_ratio=0.04), control("fresh", chrome_ratio=0.05)]}])
         self.run_tool(self.report_file(report), "--owner", "#7", "--reason", REASON, "--raise", "--write")
-        entries = json.loads(self.read(allow.DIFFERENCES))["entries"]
+        entries = self.entries(OLD)
         self.assertEqual([e["id"] for e in entries], ["old-pixel", "fresh-normal-chrome-ratio"])
         self.assertEqual(entries[0]["allow"]["max"], 0.044)
         self.assertEqual(entries[0]["reason"], "Existing.")
@@ -361,14 +383,14 @@ class WriteTest(AllowTest):
         code, out, _ = self.run_tool(self.report_file(make_report()), "--owner", "#7", "--reason", REASON)
         self.assertEqual(code, 0)
         self.assertEqual(self.snapshot(), before)
-        self.assertIn("+++ b/parity/allowed_differences.json", out)
+        self.assertIn("--- /dev/null\n+++ b/parity/allowed/buttons.json", out)
         self.assertIn("Nothing written. Add --write to apply.", out)
         removed = [l for l in out.splitlines() if l.startswith("-") and not l.startswith("---")]
         self.assertEqual(removed, [])
 
     def test_write_keeps_the_old_text_and_the_file_style(self):
-        self.run_tool(self.report_file(make_report()), "--owner", "#7", "--reason", REASON, "--write")
-        text = self.read(allow.DIFFERENCES)
+        self.run_tool(self.report_file(in_x()), "--owner", "#7", "--reason", REASON, "--write")
+        text = self.read(OLD)
         old_end = DIFFERENCES.index("    }\n  ],")
         self.assertTrue(text.startswith(DIFFERENCES[:old_end + len("    }")]))
         self.assertTrue(text.endswith('  ],\n  "shims": []\n}\n'))
@@ -377,8 +399,8 @@ class WriteTest(AllowTest):
 
     def test_a_file_with_one_line_entries_gets_a_one_line_entry(self):
         self.write_files(ONE_LINE_DIFFERENCES, LINT)
-        self.run_tool(self.report_file(make_report()), "--owner", "#7", "--reason", REASON, "--write")
-        text = self.read(allow.DIFFERENCES)
+        self.run_tool(self.report_file(in_x()), "--owner", "#7", "--reason", REASON, "--write")
+        text = self.read(OLD)
         lines = text.splitlines()
         self.assertTrue(lines[3].endswith("},"), lines[3])
         self.assertTrue(lines[4].startswith('    {"id": "b-blue-hovered-chrome-ratio", "check": "pixels"'), lines[4])
@@ -394,20 +416,59 @@ class WriteTest(AllowTest):
 
     def test_ids_stay_unique(self):
         self.write_files(DIFFERENCES.replace("old-pixel", "b-blue-hovered-chrome-ratio"), LINT)
-        self.run_tool(self.report_file(make_report()), "--owner", "#7", "--reason", REASON, "--write")
-        ids = [e["id"] for e in json.loads(self.read(allow.DIFFERENCES))["entries"]]
+        self.run_tool(self.report_file(in_x()), "--owner", "#7", "--reason", REASON, "--write")
+        ids = [e["id"] for e in self.entries(OLD)]
         self.assertEqual(ids, ["b-blue-hovered-chrome-ratio", "b-blue-hovered-chrome-ratio-2"])
+
+    def test_ids_stay_unique_across_files(self):
+        # The id is taken in fixture x's file; the new entry goes into buttons.json.
+        self.write_files(DIFFERENCES.replace("old-pixel", "b-blue-hovered-chrome-ratio"), LINT)
+        self.run_tool(self.report_file(make_report()), "--owner", "#7", "--reason", REASON, "--write")
+        self.assertEqual([e["id"] for e in self.entries(BUTTONS)], ["b-blue-hovered-chrome-ratio-2"])
+
+    def test_a_new_entry_goes_into_its_fixtures_new_file(self):
+        before = self.snapshot()
+        code, out, _ = self.run_tool(self.report_file(make_report()), "--owner", "#7", "--reason", REASON, "--write")
+        self.assertEqual(code, 0, out)
+        text = self.read(BUTTONS)
+        data = json.loads(text)
+        self.assertEqual(data["version"], 1)
+        self.assertIn("buttons fixture", data["$comment"])
+        self.assertEqual([e["id"] for e in data["entries"]], ["b-blue-hovered-chrome-ratio"])
+        self.assertIn('  "entries": [\n    {\n      "id": "b-blue-hovered-chrome-ratio",', text)
+        self.assertTrue(text.endswith("    }\n  ]\n}\n"), text)
+        # The other files are as they were.
+        after = self.snapshot()
+        del after["buttons.json"]
+        self.assertEqual(after, before)
+
+    def test_a_control_without_one_fixture_is_refused(self):
+        before = self.snapshot()
+        for fixtures in (["a", "b"], [""]):
+            r = make_report(visual=[{"fixture": f, "scene": "s", "controls": [control("c", chrome_ratio=0.05)]} for f in fixtures])
+            code, out, _ = self.run_tool(self.report_file(r), "--owner", "#7", "--reason", REASON, "--write")
+            self.assertEqual(code, 1, fixtures)
+            self.assertIn("cannot tell whose file of allowed differences takes the entry", out)
+            self.assertEqual(self.snapshot(), before)
+
+    def test_without_shared_json_nothing_is_read(self):
+        (self.root / SHARED).unlink()
+        code, _, err = self.run_tool(self.report_file(make_report()))
+        self.assertEqual(code, 2)
+        self.assertIn("parity/allowed/shared.json is missing", err)
 
     def test_the_real_files_take_new_entries_in_their_style(self):
         # Copies of the repository's own files: the result parses and the old text stays.
-        for name in (allow.DIFFERENCES, allow.LINT):
-            shutil.copy(REPO / name, self.root / name)
-        before = self.snapshot()
-        r = make_report(visual=[{"fixture": "f", "scene": "s", "controls": [control("zz_new", chrome_ratio=0.5)]}],
+        shutil.rmtree(self.root / "parity/allowed")
+        shutil.copytree(REPO / "parity/allowed", self.root / "parity/allowed")
+        shutil.copy(REPO / allow.LINT, self.root / allow.LINT)
+        names = ("parity/allowed/icons.json", allow.LINT)
+        before = [self.read(name) for name in names]
+        r = make_report(visual=[{"fixture": "icons", "scene": "s", "controls": [control("zz_new", chrome_ratio=0.5)]}],
                         lint=[lint_item("icons", "n", "escape", "zz_icon", 2.0)])
         code, out, _ = self.run_tool(self.report_file(r), "--owner", "#7", "--reason", REASON, "--write")
         self.assertEqual(code, 0, out)
-        for old, name in zip(before, (allow.DIFFERENCES, allow.LINT)):
+        for old, name in zip(before, names):
             new = self.read(name)
             data = json.loads(new)
             self.assertEqual(data["entries"][:-1], json.loads(old)["entries"])
@@ -454,7 +515,8 @@ class HeadlessTest(AllowTest):
         self.assertEqual(code, 1)  # the pixel check was refused
         entries = json.loads(self.read(allow.LINT))["entries"]
         self.assertEqual(entries[-1]["target"]["key"], "new_icon")
-        self.assertEqual(len(json.loads(self.read(allow.DIFFERENCES))["entries"]), 1)
+        self.assertEqual(len(self.entries(OLD)), 1)
+        self.assertFalse((self.root / BUTTONS).exists())
 
     def test_an_on_screen_report_overrides_a_headless_one(self):
         headless = make_report(kind="headless")
@@ -463,7 +525,7 @@ class HeadlessTest(AllowTest):
         code, _, _ = self.run_tool(self.report_file(headless), self.report_file(screen),
                                    "--owner", "#7", "--reason", REASON, "--write")
         self.assertEqual(code, 0)
-        entry = json.loads(self.read(allow.DIFFERENCES))["entries"][-1]
+        entry = json.loads(self.read(BUTTONS))["entries"][-1]
         self.assertEqual(entry["allow"], {"max": 0.033})
 
 
@@ -505,7 +567,7 @@ class MergeTest(AllowTest):
         r = make_report(visual=[{"fixture": "f", "scene": "a", "controls": [control("c", chrome_ratio=0.05)]},
                                 {"fixture": "f", "scene": "b", "controls": [control("c", chrome_ratio=0.05)]}])
         self.run_tool(self.report_file(r), "--owner", "#7", "--reason", REASON, "--write")
-        entries = json.loads(self.read(allow.DIFFERENCES))["entries"][1:]
+        entries = self.entries("parity/allowed/f.json")
         self.assertEqual([e["target"]["scene"] for e in entries], ["a", "b"])
 
 

@@ -3,7 +3,7 @@
 //! Every key in the dump must have a Ruwel token with an equal value. [`differences`] lists each key
 //! where that is not so: a dump key with no Ruwel token, a Ruwel token with no dump key, or a
 //! different value. The parity comparator (`src/bin/parity.rs`) turns each difference into a failed
-//! check, unless `parity/allowed_differences.json` records it.
+//! check, unless `parity/allowed/shared.json` records it.
 use super::Theme;
 use serde_json::Value;
 use std::collections::BTreeMap;

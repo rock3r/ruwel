@@ -13,7 +13,7 @@
 //! Behaviour: scenario observations must be equal. Writes out/report.json and diff heatmaps.
 //! Tokens: every value in Jewel's styling dump must equal Ruwel's theme token with the same key, for
 //! each theme, and the dump copy in parity/jewel_styling/ must equal the fresh dump in out/jewel/.
-//! Known differences come from parity/allowed_differences.json (see `allowed`); every entry there
+//! Known differences come from parity/allowed/, one file per fixture and shared.json (see `allowed`); every entry there
 //! must apply in the run, or the run fails.
 //! Lint: each fixture's `normal` scene and scenario snaps are checked by `ruwel::layout_lint`
 //! (`out/rune/<fx>/lint.json`), with allowed findings in `parity/allowed_lint.json` (#278).
@@ -869,7 +869,7 @@ fn judge_control(n: &Node, rune: RuneFacts, labels: &[(String, [f64; 4])], glyph
 fn main() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let root = repo.join("out");
-    let allowances = allowed::load(&repo.join("parity/allowed_differences.json")).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) });
+    let allowances = allowed::load_dir(&repo.join(allowed::DIR)).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) });
     // The pixel limits were measured against on-screen goldens. A --headless run's goldens are the
     // headless oracle's frames, which measure differently, so it does not judge them as loose.
     let headless = std::fs::read_to_string(root.join("jewel_screen/provenance.json")).ok()
@@ -888,6 +888,9 @@ fn main() {
     let mut seen_keys: Vec<String> = vec![];
     for (fx, manifest) in &fixtures {
     let fx = fx.as_str();
+    // Every check from here to the end of the loop is this fixture's, so the ledger can tell an
+    // entry that is not in this fixture's file of allowed differences.
+    ledger.in_fixture(Some(fx));
     let normal = Geometry::read(&root, fx, "normal");
     let (jn, rn) = (&normal.jn, &normal.rn);
 
@@ -979,6 +982,8 @@ fn main() {
     let provenance = |record: &str| -> Value { std::fs::read_to_string(root.join(record)).ok()
         .and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null) };
     let themes: Vec<(&str, Theme)> = Theme::VARIANTS.iter().map(|(id, f)| (*id, f())).collect();
+    // The token checks belong to no fixture: their entries are in shared.json.
+    ledger.in_fixture(None);
     let tokens = token_checks(&root, &repo, &themes, &mut ledger);
     let entries = ledger.report();
     let lint_entries = lint_ledger.report();
@@ -995,7 +1000,7 @@ fn main() {
     std::fs::write(root.join("report.json"), serde_json::to_string_pretty(&report).unwrap()).unwrap();
     let fails = report.to_string().matches("\"ok\":false").count();
     println!("{}", serde_json::to_string_pretty(&report).unwrap());
-    println!("ALLOWED DIFFERENCES (parity/allowed_differences.json): {} entries, {} shims", entries.len(), shims.len());
+    println!("ALLOWED DIFFERENCES (parity/allowed/): {} entries, {} shims", entries.len(), shims.len());
     for e in &entries {
         println!("  {} {} [{}] {} ({}): {}", if e["ok"] == true { "ok  " } else { "FAIL" }, e["id"].as_str().unwrap(), e["at"].as_array().unwrap().iter()
             .map(|t| t.as_str().unwrap()).collect::<Vec<_>>().join(", "), e["reason"].as_str().unwrap(), e["owner"].as_str().unwrap(), e["status"].as_str().unwrap());
@@ -1147,7 +1152,7 @@ mod token_tests {
     /// `cargo test` checks without Gradle.
     #[test]
     fn every_theme_matches_jewels_dump() {
-        let allowances = allowed::load(&repo().join("parity/allowed_differences.json")).unwrap();
+        let allowances = allowed::load_dir(&repo().join(allowed::DIR)).unwrap();
         let (checks, report) = run(&themes(), &allowances.entries, |_| {});
         assert_eq!(checks.len(), 6);
         assert!(failed(&checks).is_empty(), "{:#?}", failed(&checks));

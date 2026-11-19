@@ -234,7 +234,12 @@ class KeyTest(unittest.TestCase):
         # The on-screen check reads the behaviour entries with Ruwel's value (#210): changing one
         # recaptures its fixture; other entries change no key.
         def entries(*es):
-            self.repo.write("parity/allowed_differences.json", json.dumps({"version": 1, "entries": list(es), "shims": []}))
+            # Each entry in its fixture's file of parity/allowed/; the pixel entry's "ok" is a buttons control.
+            files = {"shared": []}
+            for e in es:
+                files.setdefault(e["target"].get("fixture", "buttons"), []).append(e)
+            for fx, group in files.items():
+                self.repo.write(f"parity/allowed/{fx}.json", json.dumps({"version": 1, "entries": group}))
         tab = {"id": "tab", "check": "behaviour", "target": {"fixture": "links", "scenario": "s", "step": 1, "field": "f"}, "allow": {"rune": []}}
         entries(tab)
         before = self.repo.keys()

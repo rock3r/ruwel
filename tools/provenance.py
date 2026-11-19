@@ -26,6 +26,9 @@ import shutil
 import subprocess
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import allowed_files  # noqa: E402
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 # (path relative to the repository root, file suffix a directory keeps; None keeps every file).
@@ -108,13 +111,12 @@ def diff(stored, fresh):
 
 
 def observation_entries(root, fx):
-    """The behaviour entries of parity/allowed_differences.json for fixture `fx` that give Ruwel's
-    value, which the on-screen observation check reads (#210, jewel-oracle ring/ObservationCheck.kt),
-    sorted by id. None when the file is missing."""
-    p = pathlib.Path(root) / "parity/allowed_differences.json"
-    if not p.is_file():
+    """The behaviour entries of the allowed differences (every file in parity/allowed/) for fixture
+    `fx` that give Ruwel's value, which the on-screen observation check reads (#210, jewel-oracle
+    ring/ObservationCheck.kt), sorted by id. None when there are no such files."""
+    if not allowed_files.paths(root):
         return None
-    entries = json.loads(p.read_text()).get("entries") or []
+    entries = allowed_files.entries(root)
     return sorted((e for e in entries if e.get("check") == "behaviour" and "rune" in (e.get("allow") or {})
                    and (e.get("target") or {}).get("fixture") == fx), key=lambda e: e.get("id", ""))
 
@@ -178,13 +180,13 @@ def check(path, root=ROOT, out=sys.stdout, kind=None):
         recorded = rec.get("observation_entries")
         if recorded is None:
             print(f"ERROR: the on-screen record {path} does not hold the behaviour entries its observation"
-                  " check read (parity/allowed_differences.json). It may be from before they were recorded,"
+                  " check read (parity/allowed/). It may be from before they were recorded,"
                   " so nothing says which entries explained the goldens' observations.", file=out)
             print("Run ./run_parity.sh without --skip-jewel to make them again.", file=out)
             return 1
         stale = [f for f in sorted(written) if recorded.get(f) != (observation_entries(root, f) or [])]
         if stale:
-            print(f"ERROR: the behaviour entries of parity/allowed_differences.json that the observation check"
+            print(f"ERROR: the behaviour entries of parity/allowed/ that the observation check"
                   f" of the goldens in {path.parent} read changed since, for: {', '.join(stale)}. An entry that"
                   " changed or went may no longer explain what Jewel showed on screen.", file=out)
             print("Run ./run_parity.sh without --skip-jewel to make them again.", file=out)

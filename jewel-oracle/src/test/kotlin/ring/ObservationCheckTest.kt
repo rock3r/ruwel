@@ -73,10 +73,28 @@ class ObservationCheckTest {
     @Test
     fun theRepositoryNeedsNoEntriesForTheTabDifferences() {
         val root = java.io.File(System.getProperty("oracle.repoRoot"))
-        val real = runeValues(obs(java.io.File(root, "parity/allowed_differences.json").readText()))
+        val real = runeValues(loadAllowed(root))
         for ((fx, sc, field) in listOf(Triple("selectable_lists", "keyboard", "multi_selected"), Triple("speed_search_lists", "keys", "ss_files_selected"),
                                        Triple("trees", "keyboard", "tree_selected"))) {
             assertEquals(null, real[StepField(fx, sc, 1, field)], "$fx $sc $field")
+        }
+    }
+
+    /** The entries of shared.json and of every fixture's file in parity/allowed/ read as one list. */
+    @Test
+    fun theAllowedFilesMergeIntoOneList() {
+        val root = kotlin.io.path.createTempDirectory("allowed").toFile()
+        try {
+            val dir = java.io.File(root, "parity/allowed").apply { mkdirs() }
+            java.io.File(dir, "shared.json").writeText("""{"version": 1, "entries": [], "shims": []}""")
+            java.io.File(dir, "lists.json").writeText("""{"version": 1, "entries": [
+                {"id": "b", "check": "behaviour", "allow": {"rune": []}, "target": {"fixture": "lists", "scenario": "k", "step": 1, "field": "f"}}]}""")
+            java.io.File(dir, "trees.json").writeText("""{"version": 1, "entries": [
+                {"id": "e", "check": "behaviour", "allow": {"rune": 0}, "target": {"fixture": "trees", "scenario": "k", "step": 1, "field": "f"}}]}""")
+            java.io.File(dir, "notes.txt").writeText("not read")
+            assertEquals(setOf(StepField("lists", "k", 1, "f"), StepField("trees", "k", 1, "f")), runeValues(loadAllowed(root)).keys)
+        } finally {
+            root.deleteRecursively()
         }
     }
 

@@ -10,8 +10,8 @@ Usage:
 REPORT is a report.json, or a directory that holds one. Give more than one report (or run) when
 you have more than one capture of the same check: the tool uses the larger measured value.
 
-It reads two files: parity/allowed_differences.json (pixel checks) and parity/allowed_lint.json
-(layout lint, fixture scope). It lists:
+It reads the allowed differences in parity/allowed/ (pixel checks: shared.json and one file per
+fixture) and parity/allowed_lint.json (layout lint, fixture scope). It lists:
   * failing pixel and lint checks that no entry covers,
   * entries whose limit the check exceeds ("insufficient"), and
   * entries in the reports that fail for a reason this tool does not handle.
@@ -30,6 +30,9 @@ With --owner and --reason it proposes one new entry per uncovered check. Rules:
     refused. Lint values do not depend on the run kind.
   * An existing limit is raised only with --raise. The tool then prints the old and the new value.
   * Existing entries are never touched, except the limit of an entry raised with --raise.
+  * A new pixel entry goes into the file of the fixture that has the control,
+    parity/allowed/<fixture>.json. The tool makes that file when the fixture has none yet. A raised
+    limit stays in the file that holds its entry.
   * Lint entries for the same fixture, rule and key that fail in several scenes become one entry
     when a scene pattern matches exactly those scenes. Pixel entries name one scene each: the
     entry format has no scene list.
@@ -47,11 +50,11 @@ import re
 import sys
 import tempfile
 
+import allowed_files
 import check_owners
 import report_diff
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-DIFFERENCES = "parity/allowed_differences.json"
 LINT = "parity/allowed_lint.json"
 
 # The new limit is the measured value times this factor. The comparator fails an entry as loose
@@ -161,7 +164,8 @@ class Pixel:
         self.sources = []   # the sources that measured the largest value
 
     def add(self, value, fixture, source):
-        self.fixtures.add(fixture)
+        if fixture:
+            self.fixtures.add(fixture)
         if value > self.value:
             self.value, self.sources = value, [source]
         elif value == self.value and source not in self.sources:
@@ -257,7 +261,10 @@ def is_jewel_internal(key):
     return key.startswith(JEWEL_INTERNAL_PREFIX) or key in JEWEL_INTERNAL_KEYS
 
 
-def plan(sources, diff_entries, lint_entries):
+def plan(sources, diff_entries, lint_entries, diff_files=None):
+    """The plan for `sources`. `diff_files` maps an entry id of `diff_entries` to the file that holds
+    it (parity/allowed/shared.json when it is not given)."""
+    diff_files = diff_files or {}
     p = Plan()
     measured, headless = read_pixels(sources)
     budgets = sources[0].budgets if sources else DEFAULT_BUDGETS
@@ -277,11 +284,15 @@ def plan(sources, diff_entries, lint_entries):
                              f"allow it under the fixture's own key")
             continue
         entry = pixel_by_target.get(key)
-        if entry is None:
+        if entry is None and len(px.fixtures) != 1:
+            p.refused.append(f"pixels {px.component} {px.scene} {px.field} measures {fmt(px.value)} in "
+                             f"{len(px.fixtures)} fixtures ({', '.join(sorted(px.fixtures)) or 'none named'}), so the "
+                             f"tool cannot tell whose file of allowed differences takes the entry")
+        elif entry is None:
             p.new_pixel.append((px, pixel_limit(px.value)))
         elif px.value > (entry.get("allow") or {}).get("max", math.inf):
             old = entry["allow"]["max"]
-            p.raises.append((DIFFERENCES, entry["id"], old, pixel_limit(px.value), px.value,
+            p.raises.append((diff_files.get(entry["id"], allowed_files.SHARED), entry["id"], old, pixel_limit(px.value), px.value,
                              f"{px.component} {px.scene} {px.field}", px))
     for key in sorted(headless):
         if key in measured and measured[key].value > budgets[BUDGET_OF[key[2]]]:
@@ -421,6 +432,14 @@ def render_entry(entry, one_line):
         return "    " + json.dumps(entry, ensure_ascii=False)
     body = json.dumps(entry, indent=2, ensure_ascii=False)
     return "\n".join("    " + line for line in body.splitlines())
+
+
+def new_file_text(name):
+    """The text of a fixture's file of allowed differences with no entries yet."""
+    fixture = pathlib.PurePath(name).stem
+    comment = (f"Known differences from Jewel in the {fixture} fixture. Every entry must apply in every run, "
+               "or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.")
+    return f'{{\n  "$comment": {json.dumps(comment)},\n  "version": 1,\n  "entries": [\n  ]\n}}\n'
 
 
 def add_entries(text, entries):
@@ -563,17 +582,22 @@ def main(argv=None, fetch=None, out=None):
         print(text, file=out)
 
     sources = load_sources(args.report, args.run)
-    paths = {DIFFERENCES: root / DIFFERENCES, LINT: root / LINT}
-    texts = {}
+    diff_names = allowed_files.paths(root)
+    if allowed_files.SHARED not in diff_names:
+        die(f"cannot read the allowance files under {root}: {allowed_files.SHARED} is missing")
+    texts, diff_entries, diff_files = {}, [], {}
     try:
-        for name, path in paths.items():
-            texts[name] = path.read_text()
-        diff_entries = json.loads(texts[DIFFERENCES])["entries"]
+        for name in diff_names + [LINT]:
+            texts[name] = (root / name).read_text()
+        for name in diff_names:
+            for e in json.loads(texts[name])["entries"]:
+                diff_entries.append(e)
+                diff_files[e["id"]] = name
         lint_entries = json.loads(texts[LINT])["entries"]
     except (OSError, ValueError, KeyError) as e:
         die(f"cannot read the allowance files under {root}: {e}")
 
-    p = plan(sources, diff_entries, lint_entries)
+    p = plan(sources, diff_entries, lint_entries, diff_files)
     for line in list_text(p, diff_entries, lint_entries):
         say(line)
     wants = args.owner is not None or args.reason is not None or args.write
@@ -598,6 +622,8 @@ def main(argv=None, fetch=None, out=None):
                  "target": {"component": px.component, "scene": px.scene, "field": px.field},
                  "allow": {"max": limit}, "reason": reason_for(reason, pixel_provenance(px)), "owner": args.owner.strip()}
                 for px, limit in p.new_pixel]
+    # Each new pixel entry goes into the file of the fixture that has the control.
+    diff_file_of = [allowed_files.fixture_file(next(iter(px.fixtures))) for px, _ in p.new_pixel]
     new_lint = []
     for entry, top, scenes, rows in p.new_lint:
         entry["reason"] = reason_for(reason, lint_provenance(rows, top))
@@ -606,52 +632,58 @@ def main(argv=None, fetch=None, out=None):
     unique_ids(new_diff, [e["id"] for e in diff_entries])
     unique_ids(new_lint, [e["id"] for e in lint_entries])
 
+    added = {}
+    for name, entry in zip(diff_file_of, new_diff):
+        added.setdefault(name, []).append(entry)
+    if new_lint:
+        added[LINT] = new_lint
     new_texts = dict(texts)
-    new_texts[DIFFERENCES] = add_entries(new_texts[DIFFERENCES], new_diff)
-    new_texts[LINT] = add_entries(new_texts[LINT], new_lint)
+    for name, entries in added.items():
+        new_texts[name] = add_entries(texts.get(name) or new_file_text(name), entries)
     raised = []
     if args.raise_:
         for name, entry_id, old, new, top, what, _ in p.raises:
             key = "max_overflow_pt" if name == LINT else "max"
             new_texts[name] = raise_limit(new_texts[name], entry_id, key, new)
-            raised.append((entry_id, old, new, top))
+            raised.append((name, entry_id, old, new, top))
     elif p.raises:
         say("\nNot raised (needs --raise): " + ", ".join(r[1] for r in p.raises))
         exit_code = 1
 
-    verify(texts, new_texts, new_diff, new_lint, raised)
-    for name in (DIFFERENCES, LINT):
-        if new_texts[name] != texts[name]:
-            say()
-            for line in difflib.unified_diff(texts[name].splitlines(), new_texts[name].splitlines(),
-                                             f"a/{name}", f"b/{name}", lineterm="", n=2):
-                say(line)
+    verify(texts, new_texts, added, raised)
+    changed = [name for name in sorted(new_texts) if new_texts[name] != texts.get(name)]
+    for name in changed:
+        say()
+        old = texts.get(name)
+        for line in difflib.unified_diff(old.splitlines() if old is not None else [], new_texts[name].splitlines(),
+                                         f"a/{name}" if old is not None else "/dev/null", f"b/{name}", lineterm="", n=2):
+            say(line)
     if raised:
         say("\nRaised limits, for the PR description:")
-        for entry_id, old, new, top in raised:
+        for _, entry_id, old, new, top in raised:
             say(f"  {entry_id}: max {old} -> {new} (measured {fmt(top)})")
     if args.write:
-        for name in (DIFFERENCES, LINT):
-            if new_texts[name] != texts[name]:
-                paths[name].write_text(new_texts[name])
+        for name in changed:
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(new_texts[name])
         say("\nWritten.")
     else:
         say("\nNothing written. Add --write to apply.")
     return exit_code
 
 
-def verify(old_texts, new_texts, new_diff, new_lint, raised):
-    """The new files parse, hold the old entries unchanged (but raised limits), and the new ones."""
-    raised_ids = {r[0]: r[2] for r in raised}
-    for name, added in ((DIFFERENCES, new_diff), (LINT, new_lint)):
-        old, new = json.loads(old_texts[name]), json.loads(new_texts[name])
+def verify(old_texts, new_texts, added, raised):
+    """The new files parse, hold the old entries unchanged (but raised limits), and the new ones.
+    `added` maps a file to its new entries; `raised` holds (file, id, old, new, measured)."""
+    for name, new_text in new_texts.items():
         key = "max_overflow_pt" if name == LINT else "max"
-        expect = json.loads(old_texts[name])
+        expect = json.loads(old_texts.get(name) or new_file_text(name))
+        raised_ids = {r[1]: r[3] for r in raised if r[0] == name}
         for e in expect["entries"]:
             if e["id"] in raised_ids:
                 e["allow"][key] = raised_ids[e["id"]]
-        expect["entries"] += added
-        if new != expect:
+        expect["entries"] += added.get(name, [])
+        if json.loads(new_text) != expect:
             raise Refusal(f"internal check failed: the new {name} differs from what was planned")
 
 
