@@ -151,7 +151,7 @@ fn keys(java: &str) -> String {
 fn embed(jar: &str, list: &str, variants: bool, out: &Path, code: &mut String) {
     let file = fs::File::open(jar).unwrap_or_else(|e| panic!("{jar}: {e}. Run ./setup.sh first."));
     let mut archive = zip::ZipArchive::new(file).unwrap_or_else(|_| panic!("{jar} is a zip"));
-    let names: Vec<String> = archive.file_names().map(String::from).collect();
+    let names: Vec<String> = archive.file_names().filter_map(Result::ok).map(std::borrow::Cow::into_owned).collect();
     let list = fs::read_to_string(list).unwrap_or_else(|_| panic!("{list}"));
     for path in list.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
         let (stem, ext) = path.rsplit_once('.').unwrap_or_else(|| panic!("{path} has no extension"));
