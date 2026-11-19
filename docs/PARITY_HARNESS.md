@@ -206,9 +206,64 @@ applying and the check fails, so someone looks at it again. `owner` is `#N` or `
 open issue that tracks removing the difference. Do not use the issue of the PR that adds the entry,
 because merging the PR closes it. When an owner closes, move its entries to an open issue: its
 parent epic, or a new issue that describes the difference. `tools/check_owners.py` fails on a
-closed owner, and a nightly job runs it every night, also when main has not changed (#260). To
-add an entry: run the harness, find the failing check in `report.json`, copy its component, scene
-or step and field into `target`, and allow no more than what you measured.
+closed owner, and a nightly job runs it every night, also when main has not changed (#260).
+
+### Adding an entry: `tools/allow.py`
+
+Use `tools/allow.py` to add a `pixels` entry here, or a `fixture` entry to
+`parity/allowed_lint.json`. Do not copy values out of `report.json` by hand. The tool needs only
+Python 3.
+
+```sh
+tools/allow.py out/report.json                       # list failing checks that have no entry
+tools/allow.py --run 123456                          # the same, from a gate or nightly run
+tools/allow.py --run 123456 --owner '#259' --reason 'Ruwel draws ...'           # print a diff
+tools/allow.py --run 123456 --owner '#259' --reason 'Ruwel draws ...' --write   # apply it
+```
+
+Without `--owner` and `--reason`, the tool only lists. It lists failing pixel and lint checks that
+no entry covers, and entries whose limit the check exceeds ("insufficient"). With both, it prints
+the new entries as a unified diff of the JSON files, in the style of each file. `--write` applies
+the diff. Give more than one report or `--run` when you have more than one capture of the same
+check. The tool then uses the larger measured value.
+
+The tool has these guards. Each one is tested in `tools/test_allow.py`.
+
+- **Reason and owner are required.** The tool never proposes or writes an entry without `--reason`
+  and `--owner`. The reason says why Ruwel differs from Jewel. A reason that is only a run ID or a
+  report name is refused.
+- **The owner must be an open issue.** The tool asks GitHub, as `tools/check_owners.py` does.
+  `--offline` skips only this lookup, and the tool says so in its output. A failed lookup is an
+  error, not a pass.
+- **The run ID is provenance.** The tool appends where the value came from to the reason, for
+  example `Measured on screen at 2x in gate run 123456: chrome_ratio 0.0362.` The entry format
+  has no `source` key, so the reason carries it.
+- **A limit is never raised by accident.** When a check exceeds an existing limit, the tool does not
+  change it. With `--raise` it changes the number and prints the old and the new value, for the PR
+  description. Explain the raise there.
+- **Other entries stay as they are.** The tool adds entries and, with `--raise`, changes one number.
+  It checks that the rewritten file equals the old file plus exactly those changes.
+- **Pixel limits come only from on-screen reports.** Limits are judged against on-screen goldens
+  (see "Loose limits"). The tool refuses a pixel check from a headless report, because headless
+  values measure differently, and says so. The report's `provenance.jewel_screen.kind` tells the
+  kind. A lint value is the same in every run kind, so lint entries come from any report.
+- **The tool exits with 1 when it refused something.** The other proposals still go through.
+
+The limit is the measured value times 1.10, rounded up to three significant digits. The comparator
+fails an entry as loose when the measured value is under 80% of the limit, so the factor must be
+well under 1.25 (1 / 0.8). With 1.10 a new entry starts at about 91% of its limit, and a capture
+that measures 10% lower still passes. The layout linter reports overflow in steps of 0.01 pt, so
+a lint limit is at least the reported value plus 0.005 pt. `LIMIT_FACTOR` in the tool holds the
+factor. The tool does not estimate the spread between captures: with more than one capture it uses
+the largest value, times the same factor.
+
+Entries that differ only by scene become one lint entry when a scene pattern (`real_*`, or `*`)
+matches exactly the scenes that fail, and no other scene of the fixture. A `pixels` entry names one
+scene, so the tool writes one entry per scene. A lint entry for a rule that has no limit
+(`a11y-unnamed-control` and the other boolean rules) gets `"allow": {}`.
+
+The tool does not touch `tree`, `behaviour` or `tokens` entries, which need a decision about
+Rune's value (`{"rune": value}`). It lists their insufficient entries so you can look at them.
 
 `shims` records constants in Ruwel's code that bend Ruwel towards Jewel. It is empty now: the last
 one, `LINE_TRIM_SHIM`, went when Rune got the line trim (`rune-line-trim.patch`).
