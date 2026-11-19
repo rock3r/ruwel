@@ -635,3 +635,37 @@ wider and moves the label after it.
 
 The showcase's Scrolling page has a default tab strip whose tabs close and an editor tab strip whose
 tabs have file type icons.
+
+## Title bar
+
+A title bar is the bar at the top of a window. Ruwel's `title_bar` is Jewel's `TitleBar`. It draws a
+bar 40 points high with a 1 point border under it, and it puts the content you give it on top.
+
+```rust
+title_bar(t, s.ix.window_active, Some(project_color), |tb| {
+    row().w_full().h_full().center().child(text("Ruwel").font(t.body()).color(tb.content))
+})
+```
+
+The second argument says whether the window is active. The third is an optional project colour. When
+you pass one, the bar draws a horizontal gradient that is the project colour in the middle and the
+bar fill at both ends. Pass `None` for a solid bar. The closure gets a `TitleBarScope` with the
+fill, the content colour and whether the content should use its dark variant.
+
+![A title bar in the light theme with a project colour gradient and a centred title, Ruwel, above the window panel](img/title-bar.png)
+
+The bar also starts a window drag, so a person can move the window by it.
+
+When the window is not active, the bar fill changes to `inactiveBackground`. The title text and the
+border keep their colours. `docs/STATE.md` lists every title bar value and whether it follows
+activation.
+
+Ruwel draws only the bar. It does not yet draw the macOS traffic lights, the Linux or Windows window
+control buttons, or the layout that places content around them.
+
+### How the title bar is tested
+
+The `title_bar` parity fixture draws the bar in the light theme with a gradient and a centred title.
+Its scenario, `inactive_window`, compares an active, an inactive and an active frame with Jewel's.
+Jewel's own `TitleBar` needs a real window, so the Jewel side of the fixture copies its drawing
+code. The tests are described in `docs/STATE.md`.

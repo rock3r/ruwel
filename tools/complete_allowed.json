@@ -26,6 +26,5 @@
     "tooltip_text_field": ["tooltip"]
   },
   "gaps": [
-    {"fixture": "title_bar", "part": "image", "issue": "#377"}
   ]
 }
