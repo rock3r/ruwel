@@ -9,12 +9,17 @@
 # text and clip axes on ElementInfo (rune-element-info.patch, #289), elements set in a text's
 # lines (rune-inline-box.patch: El::inline, as Compose's InlineTextContent, #349), and the leading
 # of a text's first and last lines trimmed as Compose does (rune-line-trim.patch: El::trim_lines,
-# anomalyco/rune#107).
+# anomalyco/rune#107), and the native popups prototype (#387): drawing a subtree on a second
+# surface (rune-popup-surface.patch), the shared popup API with placement, input routing and
+# reports (rune-popup-api.patch), one host per platform (rune-popup-macos.patch,
+# rune-popup-windows.patch, rune-popup-x11.patch, rune-popup-wayland.patch) and what
+# popup_host_probe measures (rune-popup-probe.patch). docs/POPUP_HOSTS.md says which Rune files
+# each popup patch owns.
 set -eu
 H=$(cd "$(dirname "$0")" && pwd)
 REV=ba5e7c80
 # The patches applied on top of REV, in order: each is <name>.patch in the repository root.
-PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-ruwel-input rune-element-info rune-inline-box rune-underline rune-line-trim"
+PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-ruwel-input rune-element-info rune-inline-box rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe"
 if [ ! -e "$H/vendor/rune/.git" ]; then
   git clone https://github.com/anomalyco/rune.git "$H/vendor/rune"
 fi
@@ -72,6 +77,37 @@ if [ ! -s "$JEWEL_UI_SOURCES" ] || [ "$(cat "$JEWEL_DIR/ui-sources.version" 2>/d
   mv "$JEWEL_UI_SOURCES.part" "$JEWEL_UI_SOURCES"
   echo "$JEWEL_V" > "$JEWEL_DIR/ui-sources.version"
   echo "Fetched jewel-ui-$JEWEL_V-sources.jar."
+fi
+# winit at the version in Rune's Cargo.lock, with winit-popup.patch applied: the Wayland popup host
+# needs the parent window's xdg_surface, and the X11 host the X server time of the latest event
+# (docs/POPUP_HOSTS.md, section 5). .cargo/config.toml makes every build in this repository use
+# vendor/winit instead of the crates.io copy. WINIT_SHA256 is the crate file, as Rune's Cargo.lock
+# has it. A changed patch makes vendor/winit again.
+WINIT_V=0.30.13
+WINIT_SHA256=a6755fa58a9f8350bd1e472d4c3fcc25f824ec358933bba33306d0b63df5978d
+WINIT_DIR="$H/vendor/winit"
+WINIT_STAMP="$WINIT_V $(cksum < "$H/winit-popup.patch")"
+if [ "$(cat "$WINIT_DIR/.ruwel-patch" 2>/dev/null)" != "$WINIT_STAMP" ]; then
+  rm -rf "$WINIT_DIR" "$WINIT_DIR.part"
+  mkdir -p "$WINIT_DIR.part"
+  curl -sL --fail -o "$WINIT_DIR.part.crate" "https://static.crates.io/crates/winit/winit-$WINIT_V.crate"
+  if command -v sha256sum >/dev/null 2>&1; then SUM=$(sha256sum "$WINIT_DIR.part.crate"); else SUM=$(shasum -a 256 "$WINIT_DIR.part.crate"); fi
+  SUM=${SUM%% *}
+  if [ "$SUM" != "$WINIT_SHA256" ]; then
+    rm -rf "$WINIT_DIR.part" "$WINIT_DIR.part.crate"
+    echo "winit-$WINIT_V.crate has sha256 $SUM, expected $WINIT_SHA256." >&2
+    exit 1
+  fi
+  tar xzf "$WINIT_DIR.part.crate" -C "$WINIT_DIR.part" --strip-components=1
+  rm -f "$WINIT_DIR.part.crate"
+  if ! (cd "$WINIT_DIR.part" && patch -p1 -s --no-backup-if-mismatch < "$H/winit-popup.patch"); then
+    rm -rf "$WINIT_DIR.part"
+    echo "winit-popup.patch does not apply to winit $WINIT_V." >&2
+    exit 1
+  fi
+  echo "$WINIT_STAMP" > "$WINIT_DIR.part/.ruwel-patch"
+  mv "$WINIT_DIR.part" "$WINIT_DIR"
+  echo "Fetched winit $WINIT_V and applied winit-popup.patch."
 fi
 cd "$H/vendor/rune"
 git fetch -q origin

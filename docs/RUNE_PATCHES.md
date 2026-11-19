@@ -16,14 +16,26 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-inline-box.patch` | Elements set in a text's lines: `El::inline` and `rune::text::measure_inline` (#349) |
 | `rune-underline.patch` | Underlines placed and sized from the font's `post` table, as Skia's (#342) |
 | `rune-line-trim.patch` | `El::trim_lines`: the leading above a text's first line and below its last line taken off, as Compose does (anomalyco/rune#107) |
+| `rune-popup-surface.patch` | Drawing a subtree on a second surface (`El::native_popup`, #387) |
+| `rune-popup-api.patch` | Native popups: the shared API, placement, input routing, reports and the dispatch to the hosts (#387) |
+| `rune-popup-macos.patch`, `rune-popup-windows.patch`, `rune-popup-x11.patch`, `rune-popup-wayland.patch` | One native popup host per platform, prototypes; X11 and Wayland need `winit-popup.patch` (#387) |
+| `rune-popup-probe.patch` | What `popup_host_probe` measures of the macOS popup host (#387) |
 
 Each patch owns its files: no two patches change the same file. That keeps each patch separable
 from the others when Rune moves on. `rune-underline.patch` and `rune-line-trim.patch` are
 exceptions, described in their sections. There is one more: `rune-pixel-centring.patch` and
 `rune-inline-box.patch` both change `crates/rune/src/runtime/anchor.rs`, where Rune places
 elements, and the inline-box patch must go on after the pixel-centring one. `rune-line-trim.patch`
-goes on last and changes files that earlier patches change too, because Rune computes where a
-text's lines start in each place that draws, hits or reports them (see its section).
+goes on after the patches above it and changes files that earlier patches change too, because
+Rune computes where a text's lines start in each place that draws, hits or reports them (see its
+section). The popup patches go on last, in the order of `setup.sh`. Two of them change files that
+earlier patches change too, in lines of their own: `rune-popup-api.patch` changes
+`crates/rune/src/runtime.rs` (also changed by `rune-ruwel-input.patch` and `rune-line-trim.patch`)
+and `crates/rune/src/runtime/frame.rs` (also changed by `rune-ruwel-input.patch`), to declare its
+modules and to hook its input routing into the frame. `rune-popup-probe.patch` changes
+`crates/rune/src/lib.rs` (also changed by `rune-inline-box.patch`), to declare
+`rune::native_popup_probe`. Every other popup patch owns its files
+([POPUP_HOSTS.md](POPUP_HOSTS.md), section 3).
 
 ## rune-underline.patch
 
@@ -513,6 +525,84 @@ from the untrimmed top. A text cut by `El::max_lines` takes its last shown line'
 unrounded descent too, as `text::line_trim` does, so it is as tall as the same lines uncut.
 `a_clamped_text_is_as_tall_as_the_same_lines_uncut` checks this at 1x to 2x; with Parley's rounded
 descent, one line of Inter 13 at 1.75x was a device pixel short.
+
+## rune-popup-surface.patch
+
+This patch adds drawing a subtree on a second surface. `El::native_popup(name)` marks an element
+as a popup root. The popup stays a subtree of the window's own element tree, with the window's
+`Runtime`, state and coordinates, and can be laid out outside the window. Rune paints it into the
+window's instance stream as usual, but doesn't cull it to the viewport or clip it to its
+ancestors. `Split` finds each popup's run of the stream, and `Split::window_instances` is the
+stream without the runs. A `PopupRenderer` draws a run on another surface: shifted to the
+surface's origin, with a renderer and a glyph atlas of its own. `render_offscreen` does that
+headless, so the drawing is tested without AppKit.
+
+The request this patch prototypes is [rune-requests/POPUP_SURFACE.md](rune-requests/POPUP_SURFACE.md), a draft that is not filed.
+
+- The code is `crates/rune/src/popup_surface.rs`, declared in `runtime.rs` as
+  `runtime::popup_surface`. The hooks are in `runtime/paint/build.rs` and `runtime.rs`, and
+  `text/atlas.rs` lets the crate make an `Atlas`. `runtime.rs` belongs to
+  `rune-popup-api.patch`, so this patch needs that one.
+- The popup's glyph instances point into the window's atlas. The popup's atlas copies each mask
+  they read from the window atlas's CPU pages, once, and points the instance at the copy. The
+  window's atlas moves a mask only when it evicts a page, so a copy is kept by where it came from
+  until the window's atlas resets. The popup's atlas is one 2048x2048 page: a frame whose masks
+  don't all fit starts it over once, and a mask that still can't be copied isn't drawn.
+- A popup whose root starts to leave is marked `exiting`, and `window_instances` leaves it out.
+  This patch alone changes nothing the window draws: the window keeps drawing the whole stream,
+  popups and their exits included, clipped to the window. A host draws `window_instances`
+  instead, as the native popup host does.
+- The popup root must be a trailing child of the window root, as Ruwel attaches popups. It takes
+  part in the window's hit test like any element (`rune-popup-api.patch` routes a native
+  surface's input to it).
+- Not drawn on a popup's surface: a matched flight or `El::raise` inside the popup, images, native
+  surfaces and videos, `El::cache` layers and text drawn from outlines.
+- `Runtime::paint_popups_at` paints popups again at the scale of the display each is on: it
+  shapes their text at that scale, runs a paint pass that draws only the popups, and then runs
+  the window's own paint again. `PopupRenderer::draw_scaled` draws the result
+  ([POPUP_HOSTS.md](POPUP_HOSTS.md), section 4).
+
+`cargo test -p rune --lib popup_surface` in `vendor/rune` runs its tests. One renders a popup
+with text offscreen and checks it pixel for pixel against the window's own render of it. Three
+paint a popup at another scale (1x, 2x, 1.5x) and check it pixel for pixel against a window at
+that scale.
+
+## The popup patches: rune-popup-api, rune-popup-macos, the other hosts, rune-popup-probe
+
+These patches are the real popups prototype. [POPUP_HOSTS.md](POPUP_HOSTS.md) describes the API,
+the placement rules, which Rune files each patch owns, and what each platform host must do and
+measure.
+
+- `rune-popup-api.patch`: `rune::runtime::popup_api` (`place`, `PopupRequest`, `PopupEvent`,
+  the `xdg_positioner` placement in `popup_api/place.rs`), input routing from a popup's surface
+  (`Runtime::popup_input`), dismissal, the reports, and `native_popup.rs`, the one place the
+  window calls a host, with `restack`: the order in which a host closes popups when it may close only the topmost one (Wayland). `cargo test -p rune --lib popup` in `vendor/rune` runs its tests.
+- `rune-popup-macos.patch`: each popup on a borderless, non-activating `NSPanel`, a child window
+  of the window, placed before its first frame shows and closed as soon as its root starts to
+  leave. That follows Jewel as read in its source: `PopupContainer.kt` and `Popup.kt` (jewel-ui
+  0.42.0-263.7307.200) have no enter or exit transition, and the combo box composes its popup only
+  while it is visible (`ComboBox.kt:473`). It wasn't measured against Jewel. The panel takes the
+  mouse and a local event monitor routes it to the popup. A global event monitor dismisses the
+  popups on a press in another app. Each panel draws at its display's scale. The request it prototypes is
+  [rune-requests/NATIVE_POPUP.md](rune-requests/NATIVE_POPUP.md), a draft that is not filed.
+  `cargo test -p rune --lib native_popup` runs its test.
+- `rune-popup-windows.patch`: the Windows host. Each popup is a window of its own that never
+  takes the keyboard (`WS_EX_NOACTIVATE`), owned by the window, and drawn at its display's scale.
+  [POPUP_HOSTS.md](POPUP_HOSTS.md) section 10 says what it does and what was measured.
+- `rune-popup-x11.patch`, `rune-popup-wayland.patch`: the X11 host (override-redirect windows on a
+  libxcb connection of its own) and the Wayland host (`xdg_popup` on the parent's `xdg_surface`,
+  from `winit-popup.patch`). [POPUP_HOSTS.md](POPUP_HOSTS.md) sections 4, 5 and 8 say what they do
+  and what was measured.
+- `rune-popup-probe.patch`: an event log, the panels' present times and a snapshot of the windows,
+  in `crates/rune/src/native_popup/probe.rs`, declared in `lib.rs` as `rune::native_popup_probe`.
+  It watches the macOS host through `macos::WATCH` and changes nothing it does.
+  `cargo run --bin popup_host_probe` in `rune-intui` measures placement, owner moves, the cost of 1
+  to 3 panels and what happens when the window is made again; `--drag` adds a title-bar drag by a
+  person, `--menu 10|20|mixed` times a menu popup's first frame, `--cost` runs only the cost
+  phase, and `--placement --rounds N` only the placement phase, N times. `--input` measures input
+  on a popup and each way it is dismissed, with mouse and key events the probe posts to its own
+  event queue (`native_popup_probe::post`); it never moves the cursor or sends input to another
+  app.
 
 ## Updating Rune
 

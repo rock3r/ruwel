@@ -32,10 +32,14 @@ created() {
 }
 # What the applied patches left in the checkout, recorded after they went on: a fingerprint of the
 # changes in tracked files and of the files the patches created, so a reset or a deleted file shows.
+# Of Cargo.lock it takes only the added lines. Cargo removes the `source` and `checksum` lines of a
+# crate that the repository's .cargo/config.toml replaces (winit, setup.sh) when it builds in the
+# checkout, and that is not a change to the patches.
 STATE="$APPLIED.state"
 state() {
   {
-    git diff HEAD --binary
+    git diff HEAD --binary -- . ':(exclude)Cargo.lock'
+    git diff HEAD -U0 -- Cargo.lock | grep '^+' || true
     created | while IFS= read -r f; do
       if [ -f "$f" ]; then echo "$f $(git hash-object -- "$f")"; else echo "$f missing"; fi
     done
@@ -65,6 +69,9 @@ if [ "$(git rev-parse HEAD)" != "$(git rev-parse "$REV^{commit}")" ] || stale ||
     echo "vendor/rune has changes from an earlier setup.sh, which cannot take them off. Delete vendor/rune and run ./setup.sh again." >&2
     exit 1
   fi
+  # The patches are off, so what is left in Cargo.lock is Cargo's change for .cargo/config.toml,
+  # which would stop the checkout of another REV. Cargo makes it again at the next build.
+  git checkout -q -- Cargo.lock 2>/dev/null || true
   git checkout -q "$REV"
 elif [ -d "$APPLIED" ]; then
   # Every patch listed is on, as the copies and the fingerprint say. A patch can't tell it is on by

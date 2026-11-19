@@ -85,6 +85,20 @@ class ApplyTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_take_off_leaves_out_cargos_change_to_cargo_lock(self):
+        # A build in vendor/rune removes winit's source and checksum lines from Cargo.lock, for the
+        # winit that .cargo/config.toml replaces. Taking the patches off must not stop on it.
+        (self.vendor / "Cargo.lock").write_text('name = "winit"\nsource = "registry"\n')
+        git(self.vendor, "add", "Cargo.lock")
+        git(self.vendor, "commit", "-qm", "lock")
+        (self.vendor / "a.rs").write_text((self.vendor / "a.rs").read_text().replace("line 9\n", "line 9 patched\n"))
+        applied = self.vendor / ".git/ruwel-patches"
+        applied.mkdir()
+        (applied / "1-rune-a.patch").write_text(git(self.vendor, "diff", "--full-index", "--", "a.rs"))
+        (self.vendor / "Cargo.lock").write_text('name = "winit"\n')
+        bump_rune.take_off(self.vendor)
+        self.assertEqual(git(self.vendor, "status", "--porcelain", "--untracked-files=no"), "")
+
     def test_applies_drops_the_upstreamed_patch_and_stops_on_a_clash(self):
         done, redundant = [], []
         with self.assertRaises(bump_rune.Stop) as stop:

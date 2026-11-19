@@ -1,0 +1,1175 @@
+diff --git a/crates/rune/src/popup_surface.rs b/crates/rune/src/popup_surface.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..610bcef2e1f95fb52cdb56789b6393d290380f4e
+--- /dev/null
++++ b/crates/rune/src/popup_surface.rs
+@@ -0,0 +1,538 @@
++//! Drawing a subtree on a second surface.
++//!
++//! A popup is a subtree of a window's own element tree, marked with [`El::native_popup`]: it
++//! shares the window's `Runtime`, state and coordinate space, and may be laid out outside the
++//! window (`0..width`, `0..height`). The window paints it into its own instance stream as usual,
++//! without culling it to the viewport or clipping it to its ancestors; [`Split`] finds each
++//! popup's run of that stream ([`Split::window_instances`] is everything else), and a
++//! [`PopupRenderer`] draws a run on another surface: shifted to the surface's origin, with a
++//! renderer and a glyph atlas of its own. [`render_offscreen`] does that headless. This module
++//! changes nothing the window draws: a host that draws the popups elsewhere has the window draw
++//! `window_instances` instead of the whole stream.
++//!
++//! Limits:
++//! - The popup root must be a trailing child of the window root (Ruwel attaches popups there).
++//!   Its instances are then one contiguous run of the stream (`Split::visit`).
++//! - Input: the popup takes part in the window's hit test like any element. A native host
++//!   hands the pointer events on the popup's surface to `Runtime::popup_input`
++//!   (`runtime::popup_api`), which hit-tests them at the popup's place in window points.
++//! - What paints out of tree order is drawn by the window, not the popup's surface: a matched
++//!   flight or an `El::raise` inside the popup, and retained exits that paint after the popup.
++//! - Images, native surfaces, videos, `El::cache` layers and text drawn from outlines
++//!   (`FontSmoothing` modes Windfoil draws) are not drawn on a popup's surface.
++//! - A popup whose root starts leaving is marked `exiting`, and `window_instances` leaves it out,
++//!   so a host can close its surface at once and keep the window from drawing its exit.
++//! - The popup's atlas is one 2048x2048 page. A frame whose masks don't all fit starts it over,
++//!   once; a mask that still can't be copied isn't drawn. Nothing is evicted by age.
++
++use crate::el::El;
++use crate::render::{Gpu, Instance, KIND_GLYPH, KIND_LAYER, KIND_LAYER_END, KIND_SEGMENT, KIND_TRIANGLE, NO_CLIP, Offscreen, Renderer};
++use crate::text::{ATLAS_SIZE, Atlas};
++use std::ops::Range;
++
++#[cfg(test)]
++#[path = "popup_surface/tests.rs"]
++mod tests;
++
++/// The key prefix that marks a native popup root (`El::native_popup`).
++pub const KEY_PREFIX: &str = "rune.native_popup/";
++
++impl El {
++    /// Marks this element as a popup root named `name`, to be drawn on a surface of its own at
++    /// its laid-out rectangle in window points, which may lie outside the window (on macOS, a
++    /// child panel: the native popup host). It takes the element's key
++    /// (`rune.native_popup/<name>`), so `name` must be unique among the window's popups. Its
++    /// handlers get the input a native host routes from the popup's surface
++    /// (`runtime::popup_api`), and, in a window that draws the popup itself, the window's own.
++    ///
++    /// The element must be a trailing child of the window's root element.
++    pub fn native_popup(self, name: &str) -> El {
++        self.key(format!("{KEY_PREFIX}{name}")).instant_changes()
++    }
++}
++
++/// One popup in this frame's instance stream.
++#[derive(Clone, Debug, PartialEq)]
++pub struct PopupPaint {
++    /// The name `El::native_popup` was given.
++    pub name: String,
++    /// The popup root's node index.
++    pub node: usize,
++    /// The popup root as drawn this frame, in window points: `[x, y, w, h]`.
++    pub rect: [f32; 4],
++    /// Its instances in `Runtime::instances`.
++    pub range: Range<usize>,
++    /// The popup root is leaving (its exit motion). `Split::window_instances` leaves it out, so
++    /// a host can close its surface at once. Jewel's popups have no exit transition, as read in
++    /// jewel-ui's source (`PopupContainer.kt`, `ComboBox.kt:473`); not measured against Jewel.
++    pub exiting: bool,
++}
++
++/// Where this frame's popups are in the instance stream, which `Runtime::build` records as it
++/// paints (`visit`, `finish`), and the popups painted again at another display's scale
++/// (`Runtime::paint_popups_at`).
++#[derive(Default)]
++pub struct Split {
++    popups: Vec<PopupPaint>,
++    /// The popup being painted: its index in `popups` and root node.
++    open: Option<(usize, usize)>,
++    /// A pass of `paint_popups_at` runs: the window's own nodes draw nothing.
++    popups_only: bool,
++    /// The popups painted at another scale, by name.
++    scaled: std::collections::HashMap<String, ScaledRun>,
++    /// Where each scaled popup's glyph masks are kept, by name: copied out of the window's
++    /// atlas right after the pass that rasterised them.
++    scaled_atlas: std::collections::HashMap<String, PopupAtlas>,
++    /// The paint-time pixel snapping of each other scale (`El::pixel_snap`), by the scale's
++    /// bits: a glide's corrections are device pixels of one scale.
++    glides: std::collections::HashMap<u32, super::pixel_snap::Glides>,
++}
++
++impl std::fmt::Debug for Split {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.debug_struct("Split").field("popups", &self.popups).field("scaled", &self.scaled.keys().collect::<Vec<_>>()).finish()
++    }
++}
++
++/// A popup painted at the scale of the display it is on, which is not its window's
++/// (`Runtime::paint_popups_at`).
++#[derive(Clone, Debug)]
++pub struct ScaledRun {
++    /// The display's scale: the device pixels per point of these instances.
++    pub scale: f32,
++    /// The popup root as drawn at that scale, in window points.
++    pub rect: [f32; 4],
++    /// Its run of instances, in window device pixels at `scale`, its glyphs in its own atlas.
++    pub instances: Vec<Instance>,
++}
++
++/// What `Split::visit` found the node to be.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum Visit {
++    /// Drawn by the window.
++    Window,
++    /// Inside a popup; `root` for the popup root itself.
++    Popup { root: bool },
++}
++
++impl Split {
++    pub(crate) fn begin(&mut self) {
++        self.popups.clear();
++        self.open = None;
++    }
++
++    /// The popups this frame painted, in paint order.
++    pub fn popups(&self) -> &[PopupPaint] { &self.popups }
++
++    /// A pass of `Runtime::paint_popups_at` runs.
++    pub(crate) fn popups_only(&self) -> bool { self.popups_only }
++
++    /// Popup `name` as last painted at another scale, with the atlas its glyphs sample; `None`
++    /// when it draws at its window's scale.
++    pub fn scaled(&self, name: &str) -> Option<(&ScaledRun, &Atlas)> {
++        Some((self.scaled.get(name)?, &self.scaled_atlas.get(name)?.atlas))
++    }
++
++    /// The scale popup `name` draws at: its display's, or `window` when that is the window's.
++    pub fn surface_scale(&self, name: &str, window: f32) -> f32 {
++        self.scaled.get(name).map_or(window, |r| r.scale)
++    }
++
++    /// Called as the paint loop reaches node `i`, after it closed the layers `i` is outside of
++    /// and before it paints `i`: `instances` is the stream so far.
++    pub(crate) fn visit(&mut self, i: usize, key: Option<&str>, parent: impl Fn(usize) -> Option<usize>, exiting: impl Fn(usize) -> bool,
++        instances: &[Instance]) -> Visit {
++        if let Some((_, root)) = self.open {
++            if descends(i, root, &parent) { return Visit::Popup { root: false }; }
++            self.close(instances);
++        }
++        let Some(name) = key.and_then(|k| k.strip_prefix(KEY_PREFIX)) else { return Visit::Window };
++        let at = instances.len();
++        self.popups.push(PopupPaint { name: name.to_owned(), node: i, rect: [0.0; 4], range: at..at, exiting: exiting(i) });
++        self.open = Some((self.popups.len() - 1, i));
++        Visit::Popup { root: true }
++    }
++
++    /// The paint loop ended and closed its last layers: closes the open popup and reads each
++    /// popup's drawn rect (`drawn`, points, per node).
++    pub(crate) fn finish(&mut self, instances: &[Instance], drawn: &[[f32; 4]]) {
++        if self.open.is_some() { self.close(instances); }
++        for p in &mut self.popups {
++            p.rect = drawn.get(p.node).copied().unwrap_or_default();
++        }
++    }
++
++    /// The open popup ends where the stream first closes a layer opened before it: the layers
++    /// the popup opened close first, and the ones after belong to its ancestors.
++    fn close(&mut self, instances: &[Instance]) {
++        let Some((k, _)) = self.open.take() else { return };
++        let start = self.popups[k].range.start;
++        self.popups[k].range.end = scope_end(instances, start);
++    }
++
++    /// The instances the window itself draws: all but the popups'. `scratch` holds them when
++    /// that isn't one slice of `all`.
++    pub fn window_instances<'a>(&self, all: &'a [Instance], scratch: &'a mut Vec<Instance>) -> &'a [Instance] {
++        match self.popups.as_slice() {
++            [] => all,
++            [p] if p.range.end == all.len() => &all[..p.range.start],
++            popups => {
++                scratch.clear();
++                let mut at = 0;
++                for p in popups {
++                    scratch.extend_from_slice(&all[at..p.range.start]);
++                    at = p.range.end;
++                }
++                scratch.extend_from_slice(&all[at..]);
++                scratch
++            }
++        }
++    }
++}
++
++/// Whether node `i` is `root` or inside it.
++fn descends(mut i: usize, root: usize, parent: impl Fn(usize) -> Option<usize>) -> bool {
++    loop {
++        if i == root { return true; }
++        match parent(i) {
++            Some(p) => i = p,
++            None => return false,
++        }
++    }
++}
++
++/// The end of the scope that starts at `start`: the first layer end with no begin after
++/// `start`, or the end of the stream.
++pub(crate) fn scope_end(instances: &[Instance], start: usize) -> usize {
++    let mut depth = 0i32;
++    for (i, instance) in instances.iter().enumerate().skip(start) {
++        let kind = instance.params[1];
++        if kind == KIND_LAYER {
++            depth += 1;
++        } else if kind == KIND_LAYER_END {
++            if depth == 0 { return i; }
++            depth -= 1;
++        }
++    }
++    instances.len()
++}
++
++/// Copies `src` into `out` moved by `(dx, dy)` device pixels, for a target whose top-left is at
++/// `(-dx, -dy)` in window device pixels. Every field that holds a window position moves: the
++/// rect's origin and the clip everywhere, a segment's ends, a triangle's corners and a layer's
++/// turn pivot. Fade offsets are relative to the clip and stay; layer ends carry nothing.
++pub fn shift_into(src: &[Instance], (dx, dy): (f32, f32), out: &mut Vec<Instance>) {
++    out.clear();
++    out.extend(src.iter().map(|i| shifted(*i, dx, dy)));
++}
++
++pub(crate) fn shifted(mut i: Instance, dx: f32, dy: f32) -> Instance {
++    let kind = i.params[1];
++    if kind == KIND_LAYER_END { return i; }
++    i.rect[0] += dx;
++    i.rect[1] += dy;
++    if i.clip != NO_CLIP {
++        i.clip = [i.clip[0] + dx, i.clip[1] + dy, i.clip[2] + dx, i.clip[3] + dy];
++    }
++    if kind == KIND_SEGMENT || kind == KIND_TRIANGLE {
++        i.radii = [i.radii[0] + dx, i.radii[1] + dy, i.radii[2] + dx, i.radii[3] + dy];
++    }
++    if kind == KIND_TRIANGLE {
++        i.uv[0] += dx;
++        i.uv[1] += dy;
++    }
++    // A glyph drawn from its outline (`radii.w > 0`, text whose scale moves) has its pen in
++    // `radii.xy`, in window device pixels.
++    if kind == KIND_GLYPH && i.radii[3] > 0.0 {
++        i.radii[0] += dx;
++        i.radii[1] += dy;
++    }
++    if kind == KIND_LAYER && i.border[1] != 0.0 {
++        i.border[2] += dx;
++        i.border[3] += dy;
++    }
++    i
++}
++
++/// A popup's surface in window device pixels, from its drawn rect in points: the origin rounded to
++/// whole device pixels, the size grown to cover the rect.
++pub fn surface_pixels(rect: [f32; 4], scale: f32) -> ([f32; 2], (u32, u32)) {
++    let (x0, y0) = ((rect[0] * scale).round(), (rect[1] * scale).round());
++    let (x1, y1) = (((rect[0] + rect[2]) * scale).ceil(), ((rect[1] + rect[3]) * scale).ceil());
++    ([x0, y0], ((x1 - x0).max(1.0) as u32, (y1 - y0).max(1.0) as u32))
++}
++
++/// A popup surface's own glyph atlas. The popup's glyph instances sample the window's atlas; each mask
++/// they read is copied, with a texel of margin, from the window atlas's CPU pages into this one,
++/// once, and the instance is pointed at the copy (re-rasterising would need the glyph's key,
++/// which an instance doesn't carry). The window atlas only moves a mask when it
++/// evicts a page (`Atlas::resets`), so a copy stays valid until then and is keyed by where it
++/// came from.
++///
++/// Text drawn from outlines (`FontSmoothing::Windfoil`, the default off macOS) has masks whose
++/// texels the GPU fills: the CPU page holds zeros there. So the atlas also holds a copy of the
++/// window's outline store (`OutlineStore::mirror`), and each such mask's copy is filled on the
++/// popup's GPU page with the window's fill (`Atlas::filled_in`, `Atlas::fill_copy`). Glyphs drawn
++/// straight from their outlines read the same records.
++pub(crate) struct PopupAtlas {
++    pub(crate) atlas: Atlas,
++    copies: std::collections::HashMap<[u32; 5], [u32; 2]>,
++    /// The window atlas's `resets` the copies were made at.
++    resets: u64,
++    /// The shelf packer: the next free x and y, and the tallest block on this row.
++    at: [u32; 3],
++}
++
++impl PopupAtlas {
++    pub(crate) fn new() -> Self {
++        PopupAtlas { atlas: Atlas::new(), copies: Default::default(), resets: 0, at: [0; 3] }
++    }
++
++    /// A free `w` x `h` block, or None when the page is full.
++    fn place(&mut self, w: u32, h: u32) -> Option<[u32; 2]> {
++        let [x, y, row] = &mut self.at;
++        if *x + w > ATLAS_SIZE { (*x, *y, *row) = (0, *y + *row, 0); }
++        if *y + h > ATLAS_SIZE || w > ATLAS_SIZE { return None; }
++        let at = [*x, *y];
++        *x += w;
++        *row = (*row).max(h);
++        Some(at)
++    }
++
++    /// Points `instances`' glyphs at copies in this atlas, copying the masks they read from
++    /// `window`. Glyphs drawn from outlines (no mask) are left alone: they read the mirrored
++    /// outline store. A frame whose masks don't all fit starts the page over once, so each glyph
++    /// points at a copy made since; a mask that still can't be copied isn't drawn.
++    pub(crate) fn remap(&mut self, window: &Atlas, instances: &mut [Instance]) {
++        // The window's outline store started again: the fills of earlier copies name records
++        // that are gone.
++        if self.atlas.outlines.mirror(&window.outlines) | (window.resets() != self.resets) { self.clear(window.resets()); }
++        self.atlas.lcd = window.lcd;
++        let glyph = |i: &Instance| i.params[1] == KIND_GLYPH && i.radii[3] <= 0.0;
++        let mut moves = Vec::new();
++        for pass in 0..2 {
++            moves = instances.iter().enumerate().filter(|(_, i)| glyph(i)).map(|(k, i)| (k, self.copy(window, i))).collect::<Vec<_>>();
++            if pass == 1 || moves.iter().all(|(_, m)| m.is_some()) { break; }
++            self.clear(window.resets());
++        }
++        for (k, by) in moves {
++            let i = &mut instances[k];
++            match by {
++                Some([dx, dy]) => { i.uv[0] += dx; i.uv[1] += dy; i.params[2] = 0.0; }
++                None => i.fill = [0.0; 4],
++            }
++        }
++    }
++
++    fn clear(&mut self, resets: u64) {
++        (self.resets, self.at) = (resets, [0; 3]);
++        self.copies.clear();
++        self.atlas.forget_outline_masks();
++        // A renderer that copies from this atlas (a scaled popup's, `ScaledRun`) must start
++        // over too: the page holds other masks now.
++        self.atlas.resets += 1;
++    }
++
++    /// Where `i`'s mask is in this atlas, from where it is in `window`'s, copying it the first
++    /// time: what to add to its `uv`.
++    fn copy(&mut self, window: &Atlas, i: &Instance) -> Option<[f32; 2]> {
++        let page = i.params[2] as usize;
++        let src = window.page_data(page)?;
++        // What the shader reads: `uv.zw` texels when set, else the quad's size; three texels a
++        // pixel for a subpixel mask; one more each way for filtering.
++        let mut span = if i.uv[2] > 0.0 { [i.uv[2], i.uv[3]] } else { [i.rect[2], i.rect[3]] };
++        if i.radii[0] == 1.0 { span[0] *= 3.0; }
++        let (x0, y0) = ((i.uv[0].floor() - 1.0).max(0.0) as u32, (i.uv[1].floor() - 1.0).max(0.0) as u32);
++        let x1 = ((i.uv[0] + span[0]).ceil() as u32 + 2).min(ATLAS_SIZE);
++        let y1 = ((i.uv[1] + span[1]).ceil() as u32 + 2).min(ATLAS_SIZE);
++        let key = [page as u32, x0, y0, x1, y1];
++        let at = match self.copies.get(&key) {
++            Some(at) => *at,
++            None => {
++                let at = self.place(x1 - x0, y1 - y0)?;
++                let row = ATLAS_SIZE as usize;
++                for y in 0..(y1 - y0) as usize {
++                    let from = (y0 as usize + y) * row + x0 as usize;
++                    let to = (at[1] as usize + y) * row + at[0] as usize;
++                    self.atlas.data[to..to + (x1 - x0) as usize].copy_from_slice(&src[from..from + (x1 - x0) as usize]);
++                }
++                let rows = (at[1], at[1] + (y1 - y0));
++                self.atlas.dirty = Some(self.atlas.dirty.map_or(rows, |d| (d.0.min(rows.0), d.1.max(rows.1))));
++                // A mask the window's GPU fills: fill its copy here too.
++                if let Some(mut fill) = window.filled_in(page, [x0, y0, x1, y1]) {
++                    fill.rect[0] = fill.rect[0] - x0 + at[0];
++                    fill.rect[1] = fill.rect[1] - y0 + at[1];
++                    self.atlas.fill_copy(fill);
++                }
++                self.copies.insert(key, at);
++                at
++            }
++        };
++        Some([at[0] as f32 - x0 as f32, at[1] as f32 - y0 as f32])
++    }
++}
++
++/// What draws one popup's run on a surface of its own: a renderer and a glyph atlas.
++///
++/// Making a `Renderer` compiles its pipelines, which is most of the time a popup takes to open
++/// (measured: 170 to 190 ms on llvmpipe). So a closed popup's renderer is kept, and the next
++/// popup on the same device, format and blending takes it: only the first popup pays. At most
++/// [`SPARE_RENDERERS`] wait. The glyph atlas is always new.
++pub struct PopupRenderer {
++    pub(crate) renderer: std::mem::ManuallyDrop<Renderer>,
++    pub(crate) atlas: PopupAtlas,
++    shifted: Vec<Instance>,
++    key: (wgpu::Device, wgpu::TextureFormat, bool),
++}
++
++/// How many closed popups' renderers wait for the next popup.
++pub const SPARE_RENDERERS: usize = 2;
++
++type Spare = ((wgpu::Device, wgpu::TextureFormat, bool), Renderer);
++
++thread_local! {
++    static SPARE: std::cell::RefCell<Vec<Spare>> = const { std::cell::RefCell::new(Vec::new()) };
++    static MADE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
++}
++
++/// How many popup renderers this thread has made (not taken from the spares).
++pub fn renderers_made() -> u64 { MADE.get() }
++
++impl PopupRenderer {
++    /// A renderer for targets of `format` (sRGB blending as `srgb_blend`): a closed popup's, when
++    /// one with the same device, format and blending waits, else a new one.
++    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, srgb_blend: bool) -> Self {
++        let key = (device.clone(), format, srgb_blend);
++        let spare = SPARE.with_borrow_mut(|s| s.iter().position(|(k, _)| *k == key).map(|i| s.swap_remove(i).1));
++        let renderer = spare.unwrap_or_else(|| {
++            MADE.set(MADE.get() + 1);
++            let mut renderer = Renderer::new(device, format);
++            renderer.set_srgb_blend(srgb_blend);
++            renderer
++        });
++        PopupRenderer { renderer: std::mem::ManuallyDrop::new(renderer), atlas: PopupAtlas::new(), shifted: Vec::new(), key }
++    }
++
++    /// Uploads `popup`'s run of `instances`, moved to the surface's origin with its glyphs in
++    /// this atlas, and encodes it into `view` (`surface_pixels(popup.rect, scale).1` pixels)
++    /// over a transparent clear. Submit `encoder` with [`Self::submit`].
++    pub fn draw(&mut self, gpu: &Gpu, window_atlas: &Atlas, instances: &[Instance], popup: &PopupPaint, scale: f32,
++        view: &wgpu::TextureView, encoder: &mut wgpu::CommandEncoder) {
++        self.draw_run(gpu, window_atlas, &instances[popup.range.clone()], popup.rect, scale, view, encoder);
++    }
++
++    /// [`Self::draw`] for a popup painted at its display's scale (`Split::scaled`): at
++    /// `run.scale`, from the atlas that came with it.
++    pub fn draw_scaled(&mut self, gpu: &Gpu, (run, atlas): (&ScaledRun, &Atlas), view: &wgpu::TextureView, encoder: &mut wgpu::CommandEncoder) {
++        self.draw_run(gpu, atlas, &run.instances, run.rect, run.scale, view, encoder);
++    }
++
++    #[allow(clippy::too_many_arguments)]
++    fn draw_run(&mut self, gpu: &Gpu, atlas: &Atlas, run: &[Instance], rect: [f32; 4], scale: f32,
++        view: &wgpu::TextureView, encoder: &mut wgpu::CommandEncoder) {
++        let (origin, size) = surface_pixels(rect, scale);
++        shift_into(run, (-origin[0], -origin[1]), &mut self.shifted);
++        self.atlas.remap(atlas, &mut self.shifted);
++        self.renderer.prepare(&gpu.device, &gpu.queue, &mut self.atlas.atlas, &self.shifted, size);
++        self.renderer.draw(encoder, view, [0.0; 4]);
++    }
++
++    pub fn submit(&self, queue: &wgpu::Queue, encoder: wgpu::CommandEncoder) { self.renderer.submit(queue, encoder); }
++}
++
++impl Drop for PopupRenderer {
++    fn drop(&mut self) {
++        // SAFETY: taken once, here, and not used after.
++        let renderer = unsafe { std::mem::ManuallyDrop::take(&mut self.renderer) };
++        let key = self.key.clone();
++        SPARE.with_borrow_mut(|s| if s.len() < SPARE_RENDERERS { s.push((key, renderer)); });
++    }
++}
++
++impl<S: 'static> crate::Runtime<S> {
++    /// Paints each popup in `wants` (its name and the scale of the display it is on) again at
++    /// that scale, with its glyphs rasterised at that scale, for a host to draw with
++    /// `Split::scaled` and [`PopupRenderer::draw_scaled`]. A popup at its window's scale, or not
++    /// in `wants`, draws from the window's own paint. Call it after each frame: it keeps only
++    /// what `wants` names.
++    ///
++    /// Each other scale costs one paint pass that draws only the popups. The window's own paint
++    /// then runs once more, so what the window keeps from its paint (hit rects, its instances)
++    /// is its own again. Layout does not run again: text whose lines round to device pixels
++    /// keeps the lines of the window's scale.
++    pub fn paint_popups_at(&mut self, wants: &[(String, f32)]) {
++        let window = self.env.scale;
++        let wants: Vec<(String, f32)> = wants.iter().filter(|(_, k)| *k > 0.0 && (k - window).abs() > 1e-4).cloned().collect();
++        self.popup_runs.scaled.retain(|n, _| wants.iter().any(|(w, _)| w == n));
++        self.popup_runs.scaled_atlas.retain(|n, _| wants.iter().any(|(w, _)| w == n));
++        self.popup_runs.glides.retain(|k, _| wants.iter().any(|(_, w)| w.to_bits() == *k));
++        if wants.is_empty() || !self.built { return; }
++        let mut scales: Vec<f32> = Vec::new();
++        for (_, k) in &wants { if !scales.contains(k) { scales.push(*k); } }
++        for k in scales {
++            // Text is shaped in device pixels: shape the popups' text again at `k` for this pass,
++            // as a window at `k` would, and put the window's own back after it.
++            let roots: Vec<usize> = self.popup_runs.popups.iter()
++                .filter(|p| wants.iter().any(|(n, w)| *w == k && *n == p.name)).map(|p| p.node).collect();
++            let texts: Vec<usize> = (0..self.nodes.len())
++                .filter(|&i| self.nodes[i].text.is_some() && roots.iter().any(|&r| descends(i, r, |j| self.nodes[j].parent)))
++                .collect();
++            let saved: Vec<_> = texts.iter().map(|&i| {
++                let n = &self.nodes[i];
++                (i, n.text_layout.clone(), n.elided.clone(), n.run_layout.clone())
++            }).collect();
++            for &i in &texts { super::relayout::lay_out_text_in_place(&mut self.text, &mut self.nodes[i], k); }
++            let mut glides = self.popup_runs.glides.remove(&k.to_bits()).unwrap_or_default();
++            std::mem::swap(&mut self.pixel_snap, &mut glides);
++            self.env.scale = k;
++            self.popup_runs.popups_only = true;
++            self.build();
++            self.popup_runs.popups_only = false;
++            self.env.scale = window;
++            std::mem::swap(&mut self.pixel_snap, &mut glides);
++            self.popup_runs.glides.insert(k.to_bits(), glides);
++            for (i, layout, elided, run) in saved {
++                let n = &mut self.nodes[i];
++                (n.text_layout, n.elided) = (layout, elided);
++                if run.is_some() || n.run_layout.is_some() { n.cold_mut().run_layout = run; }
++            }
++            for (name, _) in wants.iter().filter(|(_, w)| *w == k) {
++                let Some(p) = self.popup_runs.popups.iter().find(|p| &p.name == name && !p.exiting) else { continue };
++                let (rect, mut instances) = (p.rect, self.instances[p.range.clone()].to_vec());
++                let atlas = self.popup_runs.scaled_atlas.entry(name.clone()).or_insert_with(PopupAtlas::new);
++                atlas.remap(&self.text.atlas, &mut instances);
++                self.popup_runs.scaled.insert(name.clone(), ScaledRun { scale: k, rect, instances });
++            }
++        }
++        // The window's own paint, last, at its own scale.
++        self.build();
++    }
++}
++
++/// Renders a popup painted at another scale (`Split::scaled`) headless, as
++/// [`render_offscreen`] does for one at its window's scale.
++#[cfg(not(target_arch = "wasm32"))]
++pub fn render_scaled_offscreen(gpu: &Gpu, scaled: (&ScaledRun, &Atlas), srgb_blend: bool) -> (Vec<u8>, (u32, u32)) {
++    let size = surface_pixels(scaled.0.rect, scaled.0.scale).1;
++    let target = Offscreen::with_format(&gpu.device, size.0, size.1, wgpu::TextureFormat::Rgba8Unorm);
++    let mut popups = PopupRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, srgb_blend);
++    let mut encoder = gpu.device.create_command_encoder(&Default::default());
++    popups.draw_scaled(gpu, scaled, &target.view, &mut encoder);
++    target.copy(&mut encoder);
++    popups.submit(&gpu.queue, encoder);
++    (target.read(&gpu.device), size)
++}
++
++/// Renders `popup`, as `rt`'s last frame painted it, headless: RGBA8 rows of its surface and the
++/// surface's size in pixels.
++#[cfg(not(target_arch = "wasm32"))]
++pub fn render_offscreen<S: 'static>(gpu: &Gpu, rt: &crate::Runtime<S>, popup: &PopupPaint) -> (Vec<u8>, (u32, u32)) {
++    let size = surface_pixels(popup.rect, rt.env.scale).1;
++    let target = Offscreen::with_format(&gpu.device, size.0, size.1, wgpu::TextureFormat::Rgba8Unorm);
++    let mut popups = PopupRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, rt.srgb_blend());
++    let mut encoder = gpu.device.create_command_encoder(&Default::default());
++    popups.draw(gpu, &rt.text.atlas, &rt.instances, popup, rt.env.scale, &target.view, &mut encoder);
++    target.copy(&mut encoder);
++    popups.submit(&gpu.queue, encoder);
++    (target.read(&gpu.device), size)
++}
+diff --git a/crates/rune/src/popup_surface/tests.rs b/crates/rune/src/popup_surface/tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..5422f3466bc221cf58182abea73b3baac410d849
+--- /dev/null
++++ b/crates/rune/src/popup_surface/tests.rs
+@@ -0,0 +1,459 @@
++use super::*;
++use crate::render::{KIND_GLYPH, KIND_RECT};
++use crate::runtime::{Env, Runtime};
++use crate::{Cx, el};
++use bytemuck::Zeroable;
++use crate::render::Gpu;
++use crate::text::{ATLAS_SIZE, Atlas};
++
++fn rect(x: f32, y: f32) -> Instance {
++    Instance { rect: [x, y, 10.0, 10.0], clip: [x, y, x + 10.0, y + 10.0], params: [0.0, KIND_RECT, 0.0, 1.0], ..Instance::zeroed() }
++}
++fn begin() -> Instance { Instance::begin_layer([0.0, 0.0, 50.0, 50.0], [0.0, 0.0, 50.0, 50.0], Default::default()) }
++fn end() -> Instance { Instance::end_layer() }
++
++#[test]
++fn a_scope_ends_at_the_first_layer_end_it_did_not_open() {
++    // A window layer around [popup: rect, layer [rect], rect], then the window layer's end.
++    let s = [begin(), rect(0.0, 0.0), begin(), rect(1.0, 1.0), end(), rect(2.0, 2.0), end(), rect(3.0, 3.0)];
++    assert_eq!(scope_end(&s, 2), 6, "the popup's own layer end is its; the window layer's end is not");
++    assert_eq!(scope_end(&s, 7), 8, "a run with no stray end lasts to the end of the stream");
++    assert_eq!(scope_end(&s, 1), 6);
++}
++
++#[test]
++fn the_window_draws_everything_but_its_popups() {
++    let all: Vec<Instance> = (0..8).map(|i| rect(i as f32, 0.0)).collect();
++    let mut split = Split::default();
++    let mut scratch = Vec::new();
++    assert_eq!(split.window_instances(&all, &mut scratch).len(), 8, "no popup: the whole stream");
++    split.popups = vec![PopupPaint { name: "a".into(), node: 3, rect: [0.0; 4], range: 5..8, exiting: false }];
++    let w = split.window_instances(&all, &mut scratch);
++    assert_eq!(w.len(), 5);
++    assert_eq!(w[4].rect[0], 4.0, "a popup at the tail: the slice before it");
++    split.popups = vec![
++        PopupPaint { name: "a".into(), node: 3, rect: [0.0; 4], range: 2..4, exiting: false },
++        PopupPaint { name: "b".into(), node: 5, rect: [0.0; 4], range: 5..7, exiting: false },
++    ];
++    let xs: Vec<f32> = split.window_instances(&all, &mut scratch).iter().map(|i| i.rect[0]).collect();
++    assert_eq!(xs, [0.0, 1.0, 4.0, 7.0], "two popups and what paints after them (exits, flights)");
++}
++
++#[test]
++fn visit_follows_the_popup_subtree() {
++    // 0 root; 1 content; 2 popup root; 3, 4 inside it (4 under 3); 5 a retained exit after it.
++    let parents = [None, Some(0), Some(0), Some(2), Some(3), Some(1)];
++    let keys = [None, None, Some("rune.native_popup/menu"), None, None, None];
++    let mut split = Split::default();
++    split.begin();
++    let mut stream = Vec::new();
++    let mut seen = Vec::new();
++    for i in 0..parents.len() {
++        seen.push(split.visit(i, keys[i], |j| parents[j], |_| false, &stream));
++        stream.push(rect(i as f32, 0.0));
++    }
++    split.finish(&stream, &[[0.0; 4], [0.0; 4], [5.0, 6.0, 7.0, 8.0]]);
++    assert_eq!(seen, [Visit::Window, Visit::Window, Visit::Popup { root: true }, Visit::Popup { root: false },
++        Visit::Popup { root: false }, Visit::Window]);
++    assert_eq!(split.popups(), &[PopupPaint { name: "menu".into(), node: 2, rect: [5.0, 6.0, 7.0, 8.0], range: 2..5, exiting: false }]);
++}
++
++#[test]
++fn shifting_moves_every_window_position_and_leaves_the_rest() {
++    let mut r = rect(100.0, 200.0);
++    r.fade = [7, 8, 9, 10];
++    let s = shifted(r, -40.0, -150.0);
++    assert_eq!(s.rect, [60.0, 50.0, 10.0, 10.0], "the origin moves, the size stays");
++    assert_eq!(s.clip, [60.0, 50.0, 70.0, 60.0]);
++    assert_eq!(s.fade, r.fade, "fade offsets are relative to the clip");
++    let unclipped = Instance { clip: NO_CLIP, ..rect(0.0, 0.0) };
++    assert_eq!(shifted(unclipped, 5.0, 5.0).clip, NO_CLIP, "no clip stays no clip");
++    let seg = Instance { radii: [1.0, 2.0, 3.0, 4.0], params: [1.0, KIND_SEGMENT, 0.0, 0.0], ..Instance::zeroed() };
++    assert_eq!(shifted(seg, 10.0, 20.0).radii, [11.0, 22.0, 13.0, 24.0]);
++    let tri = Instance { radii: [1.0, 2.0, 3.0, 4.0], uv: [5.0, 6.0, 0.0, 0.0], params: [0.0, KIND_TRIANGLE, 0.0, 0.0], ..Instance::zeroed() };
++    let t = shifted(tri, 10.0, 20.0);
++    assert_eq!((t.radii, t.uv), ([11.0, 22.0, 13.0, 24.0], [15.0, 26.0, 0.0, 0.0]));
++    let turned = begin().turned(0.5, [30.0, 40.0]);
++    let l = shifted(turned, -10.0, -10.0);
++    assert_eq!((l.rect[0], l.border), (-10.0, [0.0, 0.5, 20.0, 30.0]), "a turned layer's pivot moves");
++    assert_eq!(shifted(end(), 3.0, 3.0).rect, [0.0; 4], "a layer end carries nothing");
++    let glyph = Instance { uv: [0.1, 0.2, 0.3, 0.4], params: [0.0, KIND_GLYPH, 1.0, 1.0], ..rect(10.0, 10.0) };
++    assert_eq!(shifted(glyph, 1.0, 1.0).uv, glyph.uv, "atlas coordinates stay");
++    let outline = Instance { radii: [12.0, 20.0, 0.01, 1.0], border: [5.0, 0.0, 0.0, 1.0], params: [0.0, KIND_GLYPH, 0.0, 1.0], ..rect(10.0, 10.0) };
++    let o = shifted(outline, -4.0, -6.0);
++    assert_eq!(o.radii, [8.0, 14.0, 0.01, 1.0], "an outline glyph's pen moves with it; its scale and zoom stay");
++    assert_eq!(o.border, outline.border, "its outline record stays");
++    let mut out = Vec::new();
++    shift_into(&[r, r], (1.0, 1.0), &mut out);
++    assert_eq!(out.len(), 2);
++}
++
++#[test]
++fn surface_pixels_round_the_origin_and_cover_the_rect() {
++    assert_eq!(surface_pixels([20.0, 302.0, 220.0, 300.0], 2.0), ([40.0, 604.0], (440, 600)));
++    assert_eq!(surface_pixels([10.25, 0.0, 10.0, 10.0], 2.0), ([21.0, 0.0], (20, 20)), "x0 20.5 rounds to 21, x1 40.5 ceils to 41");
++    assert_eq!(surface_pixels([0.0, 0.0, 0.0, 0.0], 2.0).1, (1, 1));
++}
++
++struct S { open: bool, base: u32, popup: u32 }
++
++/// A 300x200 window: a full-size button under everything, and a 220x300 popup 2 pt below an
++/// anchor near the bottom edge, so most of it lies outside the window.
++fn view(s: &S, _: &mut Cx<S>) -> crate::El {
++    el().size(300.0, 200.0)
++        .child(el().key("base").size(300.0, 200.0).fill(crate::Color { r: 0.2, g: 0.2, b: 0.2, a: 1.0 }).on_press(|s: &mut S| s.base += 1))
++        .children(s.open.then(|| el().absolute(20.0, 182.0).size(220.0, 300.0).fill(crate::Color { r: 0.9, g: 0.9, b: 0.9, a: 1.0 })
++            .child(el().key("item").size(200.0, 40.0).fill(crate::Color { r: 0.5, g: 0.5, b: 0.9, a: 1.0 }).on_press(|s: &mut S| s.popup += 1))
++            .native_popup("menu")))
++}
++
++fn runtime() -> Runtime<S> {
++    let mut rt = Runtime::new(S { open: true, base: 0, popup: 0 }, view, (300.0, 200.0), Env { system_dark: true, scale: 2.0 });
++    for _ in 0..3 { rt.frame(0.0); }
++    rt
++}
++
++#[test]
++fn the_popup_is_the_tail_of_the_stream_and_paints_outside_the_window() {
++    let mut rt = runtime();
++    let popups = rt.popup_runs.popups().to_vec();
++    assert_eq!(popups.len(), 1);
++    let p = &popups[0];
++    assert_eq!(p.name, "menu");
++    assert_eq!(p.rect, [20.0, 182.0, 220.0, 300.0], "laid out where the window put it, past its bottom edge");
++    assert_eq!(p.range.end, rt.instances.len(), "the popup root is the root's last child: the tail");
++    assert!(p.range.len() >= 2, "the popup's fill and its item's: {:?}", p.range);
++    // The item at y 182..222 pt is inside the window, but the popup's fill reaches y 482 pt:
++    // nothing outside the viewport was culled.
++    let fill = rt.instances[p.range.clone()].iter().find(|i| i.rect[3] > 500.0).expect("the popup's fill");
++    assert_eq!(fill.rect, [40.0, 364.0, 440.0, 600.0], "device pixels at 2x");
++    let mut scratch = Vec::new();
++    let window = rt.popup_runs.window_instances(&rt.instances, &mut scratch).len();
++    assert_eq!(window, p.range.start, "the window draws only what comes before");
++    let (origin, size) = surface_pixels(p.rect, 2.0);
++    let mut shifted = Vec::new();
++    shift_into(&rt.instances[p.range.clone()], (-origin[0], -origin[1]), &mut shifted);
++    assert_eq!(size, (440, 600));
++    assert!(shifted.iter().any(|i| i.rect == [0.0, 0.0, 440.0, 600.0]), "the fill at the panel's top-left");
++    rt.update(|s, _| s.open = false);
++    rt.frame(1.0 / 60.0);
++    let leaving = rt.popup_runs.popups().to_vec();
++    assert!(leaving.len() == 1 && leaving[0].exiting, "the next frame paints the popup leaving: {leaving:?}");
++    let window = rt.popup_runs.window_instances(&rt.instances, &mut scratch).len();
++    assert_eq!(window, leaving[0].range.start, "the window doesn't draw its exit either");
++    for _ in 0..30 { rt.frame(1.0 / 60.0); }
++    assert!(rt.popup_runs.popups().is_empty(), "closed: no popup, the window draws the whole stream");
++}
++
++#[test]
++fn the_window_hit_test_reaches_the_popup() {
++    let mut rt = runtime();
++    let (x, centre) = rt.find("item").expect("the popup item lays out");
++    assert_eq!(centre, 202.0, "the item spans y 182..222 pt, across the window's bottom edge");
++    // A point on the item and inside the window, over the window's base button.
++    let y = 190.0;
++    rt.pointer_move(x, y);
++    rt.pointer_down(x, y);
++    rt.pointer_up(x, y);
++    rt.frame(0.0);
++    assert_eq!((rt.state.popup, rt.state.base), (1, 0), "the popup is on top of the window's button and takes the press");
++}
++
++#[test]
++fn a_popup_that_is_not_last_still_splits_out() {
++    fn view(_: &S, _: &mut Cx<S>) -> crate::El {
++        el().size(300.0, 200.0)
++            .child(el().size(10.0, 10.0).fill(crate::Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 }).native_popup("first"))
++            .child(el().size(20.0, 20.0).fill(crate::Color { r: 0.0, g: 1.0, b: 0.0, a: 1.0 }))
++    }
++    let mut rt = Runtime::new(S { open: true, base: 0, popup: 0 }, view, (300.0, 200.0), Env { system_dark: true, scale: 1.0 });
++    rt.frame(0.0);
++    let p = rt.popup_runs.popups()[0].clone();
++    assert!(p.range.end < rt.instances.len(), "content after the popup belongs to the window");
++    let mut scratch = Vec::new();
++    let window = rt.popup_runs.window_instances(&rt.instances, &mut scratch).to_vec();
++    assert_eq!(window.len(), rt.instances.len() - p.range.len());
++    assert!(window.iter().all(|i| i.rect[2] != 10.0), "the popup's square is not in the window's stream");
++}
++
++#[test]
++fn a_glyph_samples_its_copy_in_the_popup_atlas() {
++    let mut window = Atlas::new();
++    // A 4x3 mask at (100, 200) on the window's first page.
++    for y in 200..203 { for x in 100..104 { window.data[y * ATLAS_SIZE as usize + x] = (x + y) as u8; } }
++    let glyph = Instance { rect: [10.0, 10.0, 4.0, 3.0], uv: [100.0, 200.0, 0.0, 0.0], params: [0.0, KIND_GLYPH, 0.0, 1.0],
++        ..bytemuck::Zeroable::zeroed() };
++    let mut panel = PopupAtlas::new();
++    let mut list = [glyph, glyph];
++    panel.remap(&window, &mut list);
++    assert_eq!(list[0].uv, [1.0, 1.0, 0.0, 0.0], "the copy sits at the popup atlas's origin, a texel of margin around it");
++    assert_eq!(list[1].uv, list[0].uv, "one copy per mask");
++    assert_eq!(panel.copies.len(), 1);
++    let at = |a: &Atlas, x: usize, y: usize| a.data[y * ATLAS_SIZE as usize + x];
++    for y in 0..3 { for x in 0..4 { assert_eq!(at(&panel.atlas, 1 + x, 1 + y), at(&window, 100 + x, 200 + y)); } }
++    assert_eq!(panel.atlas.dirty, Some((0, 6)), "rows 199..205 of the window copied: 3 rows, a margin above, two below");
++    let other = Instance { uv: [300.0, 200.0, 0.0, 0.0], ..glyph };
++    let mut list = [other];
++    panel.remap(&window, &mut list);
++    assert_eq!(list[0].uv[..2], [1.0 + 7.0, 1.0], "the next copy packs beside the first");
++}
++
++/// A 600x600 window with a 220x300 popup at (20, 182): a flat fill and a column of text.
++fn text_view(s: &S, _: &mut Cx<S>) -> crate::El {
++    let grey = |v: f32| crate::Color { r: v, g: v, b: v, a: 1.0 };
++    el().size(600.0, 600.0).fill(grey(0.1))
++        .children(s.open.then(|| el().absolute(20.0, 182.0).size(220.0, 300.0).fill(grey(0.2))
++            .child(crate::col().absolute(8.0, 8.0).children((1..=8).map(|k| el().size(200.0, 24.0)
++                .child(crate::text(format!("Item {k}")).color(grey(0.95))))))
++            .native_popup("menu")))
++}
++
++#[test]
++fn a_second_popup_takes_the_first_ones_renderer_and_draws_the_same() {
++    let gpu = Gpu::headless();
++    let mut rt = Runtime::new(S { open: true, base: 0, popup: 0 }, text_view, (600.0, 600.0), Env::new(true, 2.0));
++    for _ in 0..60 { rt.frame(1.0 / 60.0); }
++    let popup = rt.popup_runs.popups()[0].clone();
++    let made = renderers_made();
++    // Each call makes a `PopupRenderer` and drops it, as a popup that opens and closes.
++    let first = render_offscreen(&gpu, &rt, &popup);
++    assert_eq!(renderers_made(), made + 1, "the first popup makes its renderer");
++    let second = render_offscreen(&gpu, &rt, &popup);
++    assert_eq!(renderers_made(), made + 1, "the second takes the first one's: no pipelines compiled again");
++    assert!(first.0 == second.0, "and draws the same pixels");
++    let other = PopupRenderer::new(&gpu.device, wgpu::TextureFormat::Bgra8Unorm, rt.srgb_blend());
++    assert_eq!(renderers_made(), made + 2, "another format makes its own");
++    drop(other);
++}
++
++#[test]
++fn the_popup_surface_draws_what_the_window_would_pixel_for_pixel() {
++    let gpu = Gpu::headless();
++    let mut rt = Runtime::new(S { open: true, base: 0, popup: 0 }, text_view, (600.0, 600.0), Env::new(true, 2.0));
++    for _ in 0..60 { rt.frame(1.0 / 60.0); }
++    let popup = rt.popup_runs.popups()[0].clone();
++    let (pixels, (w, h)) = render_offscreen(&gpu, &rt, &popup);
++    assert_eq!((w, h), (440, 600));
++    // The window's own render of its whole stream, popup included, with the window's atlas.
++    let target = Offscreen::with_format(&gpu.device, 1200, 1200, wgpu::TextureFormat::Rgba8Unorm);
++    let mut renderer = Renderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm);
++    renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, (1200, 1200));
++    let mut enc = gpu.device.create_command_encoder(&Default::default());
++    renderer.draw(&mut enc, &target.view, [0.0; 4]);
++    target.copy(&mut enc);
++    renderer.submit(&gpu.queue, enc);
++    let window = target.read(&gpu.device);
++    let (ox, oy) = (40usize, 364usize);
++    let mut text = 0;
++    for y in 0..h as usize {
++        for x in 0..w as usize {
++            let p = &pixels[(y * w as usize + x) * 4..][..4];
++            let q = &window[((oy + y) * 1200 + ox + x) * 4..][..4];
++            assert_eq!(p, q, "pixel ({x}, {y}) of the popup's surface");
++            if p[0] > 128 { text += 1; }
++        }
++    }
++    assert!(text > 500, "the items' text draws, from the surface's own atlas: {text} bright pixels");
++}
++
++#[test]
++fn a_frame_whose_masks_do_not_fit_starts_the_popup_atlas_over() {
++    let mut window = Atlas::new();
++    for y in 200..203 { for x in 100..104 { window.data[y * ATLAS_SIZE as usize + x] = 7; } }
++    for y in 200..203 { for x in 300..304 { window.data[y * ATLAS_SIZE as usize + x] = 9; } }
++    let a = Instance { rect: [10.0, 10.0, 4.0, 3.0], uv: [100.0, 200.0, 0.0, 0.0], params: [0.0, KIND_GLYPH, 0.0, 1.0], fill: [1.0; 4],
++        ..Zeroable::zeroed() };
++    let b = Instance { uv: [300.0, 200.0, 0.0, 0.0], ..a };
++    let mut popup = PopupAtlas::new();
++    popup.remap(&window, &mut [a]);
++    // Earlier frames filled the page: only two rows are left, too few for `b`'s mask.
++    popup.at = [0, ATLAS_SIZE - 2, 0];
++    let mut list = [a, b];
++    popup.remap(&window, &mut list);
++    assert_eq!(([list[0].uv[0], list[0].uv[1]], [list[1].uv[0], list[1].uv[1]]), ([1.0, 1.0], [8.0, 1.0]),
++        "the page starts over, and both masks are copied again, side by side");
++    assert_eq!(list[1].params[2], 0.0, "`b` samples the popup's atlas, not the window's page");
++    let at = |x: usize, y: usize| popup.atlas.data[y * ATLAS_SIZE as usize + x];
++    assert_eq!((at(1, 1), at(8, 1)), (7, 9));
++    // A mask that can't be copied (here, on a page the window's atlas doesn't have) isn't drawn,
++    // rather than drawn from the wrong place.
++    let lost = Instance { params: [0.0, KIND_GLYPH, 5.0, 1.0], ..a };
++    let mut list = [lost];
++    popup.remap(&window, &mut list);
++    assert_eq!(list[0].fill, [0.0; 4]);
++}
++
++/// The popup of `text_view`, painted by a window at `window` and drawn at `display`: the
++/// window's own render at `display` must be the same, pixel for pixel.
++fn scaled_matches_a_window_at_that_scale(window: f32, display: f32) {
++    let gpu = Gpu::headless();
++    let settled = |scale: f32| {
++        let mut rt = Runtime::new(S { open: true, base: 0, popup: 0 }, text_view, (600.0, 600.0), Env::new(true, scale));
++        for _ in 0..60 { rt.frame(1.0 / 60.0); }
++        rt
++    };
++    let mut rt = settled(window);
++    let window_instances: Vec<[f32; 4]> = rt.instances.iter().map(|i| i.rect).collect();
++    rt.paint_popups_at(&[("menu".to_owned(), display)]);
++    let after: Vec<[f32; 4]> = rt.instances.iter().map(|i| i.rect).collect();
++    assert_eq!(after, window_instances, "the window's own paint is back after the popup's pass");
++    let scaled = rt.popup_runs.scaled("menu").expect("painted at the display's scale");
++    assert_eq!(scaled.0.scale, display);
++    let (pixels, size) = render_scaled_offscreen(&gpu, scaled, rt.srgb_blend());
++    let reference = settled(display);
++    let popup = reference.popup_runs.popups()[0].clone();
++    let (expect, expect_size) = render_offscreen(&gpu, &reference, &popup);
++    assert_eq!(size, expect_size, "a surface of the display's pixels");
++    assert_eq!(size, ((220.0 * display) as u32, (300.0 * display) as u32));
++    let differ = pixels.chunks(4).zip(expect.chunks(4)).filter(|(a, b)| a != b).count();
++    assert_eq!(differ, 0, "{window}x window, {display}x display: {differ} pixels differ");
++    let bright = pixels.chunks(4).filter(|p| p[0] > 128).count();
++    assert!(bright as f32 > 125.0 * display * display, "the text draws: {bright} bright pixels");
++    // Back on a display of the window's scale: nothing is painted again.
++    rt.paint_popups_at(&[("menu".to_owned(), window)]);
++    assert!(rt.popup_runs.scaled("menu").is_none());
++}
++
++#[test]
++fn a_popup_on_a_1x_display_of_a_2x_window_draws_as_a_1x_window_would() {
++    scaled_matches_a_window_at_that_scale(2.0, 1.0);
++}
++
++#[test]
++fn a_popup_on_a_2x_display_of_a_1x_window_draws_as_a_2x_window_would() {
++    scaled_matches_a_window_at_that_scale(1.0, 2.0);
++}
++
++#[test]
++fn a_popup_on_a_fractional_display_draws_as_a_window_at_that_scale_would() {
++    scaled_matches_a_window_at_that_scale(2.0, 1.5);
++}
++
++struct Moving { at: f32, open: bool }
++
++/// A 600x600 window with a 100x100 popup at (`at`, 100) while `open`.
++fn moving_view(s: &Moving, _: &mut Cx<Moving>) -> crate::El {
++    el().size(600.0, 600.0)
++        .children(s.open.then(|| el().absolute(s.at, 100.0).size(100.0, 100.0).fill(crate::Color { r: 0.9, g: 0.9, b: 0.9, a: 1.0 })
++            .native_popup("menu")))
++}
++
++/// A native surface moves at once, so its popup root must too: a popup opened again at another
++/// place, or moved while open, is laid out there in the first frame, not animated from where
++/// it was (`El::native_popup` lands its changes at once).
++#[test]
++fn a_popup_opened_again_somewhere_else_lands_there_at_once() {
++    let mut rt = Runtime::new(Moving { at: 20.0, open: true }, moving_view, (600.0, 600.0), Env::new(true, 1.0));
++    assert!(!rt.reduced_motion, "with the system's animations on, as on a desktop console");
++    for _ in 0..60 { rt.frame(1.0 / 60.0); }
++    assert_eq!(rt.popup_runs.popups()[0].rect, [20.0, 100.0, 100.0, 100.0]);
++    rt.update(|s, _| s.open = false);
++    for _ in 0..60 { rt.frame(1.0 / 60.0); }
++    assert!(rt.popup_runs.popups().is_empty(), "closed");
++    rt.update(|s, _| { s.open = true; s.at = 300.0; });
++    rt.frame(1.0 / 60.0);
++    assert_eq!(rt.popup_runs.popups()[0].rect, [300.0, 100.0, 100.0, 100.0], "opened again: at its new place in its first frame");
++    rt.update(|s, _| s.at = 400.0);
++    rt.frame(1.0 / 60.0);
++    assert_eq!(rt.popup_runs.popups()[0].rect, [400.0, 100.0, 100.0, 100.0], "moved while open: there in the next frame");
++}
++
++/// Text drawn from outlines (`FontSmoothing::Windfoil`, the default off macOS) once the renderer
++/// builds the outline shader: the window's masks are filled on the GPU and their CPU rows hold
++/// zeros, so the popup's surface must fill its copies on its own page. It then draws what the
++/// window draws, pixel for pixel.
++#[test]
++fn a_popup_draws_text_whose_masks_the_gpu_fills() {
++    let gpu = Gpu::headless();
++    let mut rt = Runtime::new(S { open: true, base: 0, popup: 0 }, text_view, (600.0, 600.0), Env::new(true, 2.0));
++    rt.text.set_font_smoothing(crate::FontSmoothing::Windfoil);
++    // What the window's renderer reports when it builds the outline shader.
++    rt.text.atlas.outlines.set_support(crate::text::outline::Support::Drawn);
++    for _ in 0..60 { rt.frame(1.0 / 60.0); }
++    let filled = rt.text.atlas.filled_in(0, [0, 0, ATLAS_SIZE, ATLAS_SIZE]);
++    assert!(filled.is_some(), "the window's text masks are GPU fills");
++    let popup = rt.popup_runs.popups()[0].clone();
++    let (pixels, (w, h)) = render_offscreen(&gpu, &rt, &popup);
++    if matches!(crate::FontSmoothing::Windfoil.support(), crate::SmoothingSupport::Fallback(_)) {
++        eprintln!("skipped: this GPU can't build the outline shader");
++        return;
++    }
++    let target = Offscreen::with_format(&gpu.device, 1200, 1200, wgpu::TextureFormat::Rgba8Unorm);
++    let mut renderer = Renderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm);
++    renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, (1200, 1200));
++    let mut enc = gpu.device.create_command_encoder(&Default::default());
++    renderer.draw(&mut enc, &target.view, [0.0; 4]);
++    target.copy(&mut enc);
++    renderer.submit(&gpu.queue, enc);
++    let window = target.read(&gpu.device);
++    let (ox, oy) = (40usize, 364usize);
++    let (mut text, mut window_text, mut differ) = (0, 0, 0);
++    for y in 0..h as usize {
++        for x in 0..w as usize {
++            let p = &pixels[(y * w as usize + x) * 4..][..4];
++            let q = &window[((oy + y) * 1200 + ox + x) * 4..][..4];
++            if p != q { differ += 1; }
++            if p[0] > 128 { text += 1; }
++            if q[0] > 128 { window_text += 1; }
++        }
++    }
++    assert!(window_text > 500, "the window draws the items' text: {window_text} bright pixels");
++    assert!(text > 500, "the popup's surface draws it too: {text} bright pixels");
++    assert_eq!(differ, 0, "the popup's surface draws what the window does: {differ} pixels differ");
++}
++
++/// Text drawn straight from its outlines (text whose scale moves): its glyphs carry their pen in
++/// window device pixels and read the window's outline store. Each of the popup's settled mask
++/// glyphs is turned into the outline glyph that draws the same coverage, as
++/// `runtime::paint::blend::glyph` makes it; the popup's surface must draw them where the window
++/// does, from its copy of the store.
++#[test]
++fn a_popup_draws_text_drawn_from_its_outlines() {
++    let gpu = Gpu::headless();
++    let mut rt = Runtime::new(S { open: true, base: 0, popup: 0 }, text_view, (600.0, 600.0), Env::new(true, 2.0));
++    rt.text.set_font_smoothing(crate::FontSmoothing::Windfoil);
++    rt.text.atlas.outlines.set_support(crate::text::outline::Support::Drawn);
++    for _ in 0..60 { rt.frame(1.0 / 60.0); }
++    let popup = rt.popup_runs.popups()[0].clone();
++    let mut outlines = 0;
++    for k in popup.range.clone() {
++        let i = rt.instances[k];
++        if i.params[1] != KIND_GLYPH || i.radii[3] > 0.0 { continue; }
++        let (x, y) = (i.uv[0] as u32, i.uv[1] as u32);
++        let around = [x.saturating_sub(1), y.saturating_sub(1), x + i.rect[2] as u32 + 1, y + i.rect[3] as u32 + 1];
++        let Some(f) = rt.text.atlas.filled_in(i.params[2] as usize, around) else { continue };
++        let g = &mut rt.instances[k];
++        g.radii = [i.rect[0] + f.fill.pen[0], i.rect[1] + f.fill.pen[1], f.fill.scale, 1.0];
++        g.border = [f.fill.record as f32, f.fill.hint as f32, f.fill.radius, f.fill.coverage as f32];
++        (g.uv, g.params[2]) = ([0.0; 4], 0.0);
++        outlines += 1;
++    }
++    assert!(outlines > 20, "the labels' glyphs draw from outlines now: {outlines}");
++    let (pixels, (w, h)) = render_offscreen(&gpu, &rt, &popup);
++    if matches!(crate::FontSmoothing::Windfoil.support(), crate::SmoothingSupport::Fallback(_)) {
++        eprintln!("skipped: this GPU can't build the outline shader");
++        return;
++    }
++    let target = Offscreen::with_format(&gpu.device, 1200, 1200, wgpu::TextureFormat::Rgba8Unorm);
++    let mut renderer = Renderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm);
++    renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, (1200, 1200));
++    let mut enc = gpu.device.create_command_encoder(&Default::default());
++    renderer.draw(&mut enc, &target.view, [0.0; 4]);
++    target.copy(&mut enc);
++    renderer.submit(&gpu.queue, enc);
++    let window = target.read(&gpu.device);
++    let (ox, oy) = (40usize, 364usize);
++    let (mut text, mut window_text, mut differ) = (0, 0, 0);
++    for y in 0..h as usize {
++        for x in 0..w as usize {
++            let p = &pixels[(y * w as usize + x) * 4..][..4];
++            let q = &window[((oy + y) * 1200 + ox + x) * 4..][..4];
++            if p != q { differ += 1; }
++            if p[0] > 128 { text += 1; }
++            if q[0] > 128 { window_text += 1; }
++        }
++    }
++    assert!(window_text > 500, "the window draws the labels from their outlines: {window_text} bright pixels");
++    assert!(text > 500, "the popup's surface draws them too: {text} bright pixels");
++    assert_eq!(differ, 0, "where the window does: {differ} pixels differ");
++}
+diff --git a/crates/rune/src/runtime/paint/build.rs b/crates/rune/src/runtime/paint/build.rs
+index 79119144bf90d05296199454e819b2907051766d..ada8e1d6e7cf06b3aeff8d178b9dee58cad12fe5 100644
+--- a/crates/rune/src/runtime/paint/build.rs
++++ b/crates/rune/src/runtime/paint/build.rs
+@@ -7,6 +7,7 @@ impl<S: 'static> Runtime<S> {
+         let s = self.env.scale;
+         let snap_px = |v: f32| grid(v, s) * s;
+         self.instances.clear();
++        self.popup_runs.begin();
+         let mut pinned_pages = 0u32;
+         for f in &self.flights {
+             for q in &f.glyphs {
+@@ -136,9 +137,22 @@ impl<S: 'static> Runtime<S> {
+                 }
+                 layers.pop();
+             }
++            // A popup's run of the stream starts here (`runtime::popup_surface`). It paints
++            // outside the window, so the viewport doesn't cull it, nor its ancestors' clips.
++            let popup = self.popup_runs.visit(i, self.nodes[i].key.as_deref(), |j| self.nodes[j].parent,
++                |j| matches!(self.scene.phase(self.nodes[j].id), Some(PresencePhase::Exiting { .. })), &self.instances);
++            let vp = if popup == popup_surface::Visit::Window { vp } else { NO_CLIP };
+             let n = &self.nodes[i];
+             let Some(p) = self.scene.presented(n.id) else { continue };
+             let mut pinh = n.parent.map_or_else(|| self.root_inh(), |pr| self.inh_scratch[pr]);
++            if popup == (popup_surface::Visit::Popup { root: true }) {
++                (pinh.clip, pinh.paint_clip, pinh.rounded) = (NO_CLIP, NO_CLIP, None);
++                (pinh.fade, pinh.paint_fade) = ([0.0; 4], [0.0; 4]);
++                pinh.skip_paint = false;
++            }
++            // A pass that paints only the popups, at another display's scale
++            // (`Runtime::paint_popups_at`): the window's own nodes lay out but draw nothing.
++            if popup == popup_surface::Visit::Window && self.popup_runs.popups_only() { pinh.skip_paint = true; }
+             // A stuck header's title (its first child) fades as the next header comes up.
+             if pinh.first_fade < 1.0 && n.parent.is_some_and(|pr| pr + 1 == i) {
+                 pinh.opacity *= pinh.first_fade;
+@@ -1259,6 +1273,7 @@ impl<S: 'static> Runtime<S> {
+                 crate::render::end_layer(&mut self.instances, &mut self.surfaces, &mut self.marks, start, surface_start);
+             }
+         }
++        self.popup_runs.finish(&self.instances, &self.drawn);
+         // A moving chip can enter a stationary pointer. Re-evaluate against this frame's
+         // geometry without inventing pointer-move or drag events on animation frames. Tooltips
+         // follow the hold this decides.
+diff --git a/crates/rune/src/text/atlas.rs b/crates/rune/src/text/atlas.rs
+index c9806a68ad000db21f3ec83069cc5b7b651810d7..05a041c3d56673f73ec561a18b72fde316e93c2c 100644
+--- a/crates/rune/src/text/atlas.rs
++++ b/crates/rune/src/text/atlas.rs
+@@ -236,7 +236,7 @@ impl Atlas {
+     #[cfg(test)]
+     pub(crate) fn glyph_entries(&self) -> usize { self.map.len() }
+ 
+-    pub(super) fn new() -> Self {
++    pub(crate) fn new() -> Self {
+         Atlas {
+             data: vec![0; (ATLAS_SIZE * ATLAS_SIZE) as usize],
+             dirty: None,
+diff --git a/crates/rune/src/text/atlas_fill.rs b/crates/rune/src/text/atlas_fill.rs
+index be7a7da9a585314a508c8fe747cdd128a698107e..26d2c9b0a642c8d88d8598130ec26e754bf6a381 100644
+--- a/crates/rune/src/text/atlas_fill.rs
++++ b/crates/rune/src/text/atlas_fill.rs
+@@ -141,9 +141,33 @@ impl Atlas {
+         out
+     }
+ 
++    /// The GPU-filled mask that lies inside texels `[x0, y0, x1, y1)` of `page`, and its fill:
++    /// its texels are on the GPU only, so a copy of the page's CPU rows (a popup surface's atlas)
++    /// must fill it again.
++    pub(crate) fn filled_in(&self, page: usize, [x0, y0, x1, y1]: [u32; 4]) -> Option<QueuedFill> {
++        self.map.values().find_map(|e| match *e {
++            Residency::Pending(g, fill) | Residency::Filled(g, fill)
++                if g.page as usize == page && g.x >= x0 && g.y >= y0 && g.x + g.w <= x1 && g.y + g.h <= y1 =>
++                Some(QueuedFill { rect: [g.x, g.y, g.w, g.h], fill }),
++            _ => None,
++        })
++    }
++
++    /// Queues `fill` at its rect on page 0 of this atlas, as `reserve` does for a new mask: the
++    /// copy of a window's GPU-filled mask in a popup surface's atlas (`filled_in`). Like any
++    /// filled mask, it is filled again after its rows go up from the CPU copy.
++    pub(crate) fn fill_copy(&mut self, fill: QueuedFill) {
++        let [x, y, w, h] = fill.rect;
++        // A key no glyph has: copies are found by place, not by key.
++        let key = GlyphKey { font: u64::MAX, index: x, glyph: y, size: 0, coords: 0, subpx: 0, subpy: 0, dilation: 0, apple: 0, skew: 0, bold: false };
++        let g = AtlasGlyph { page: 0, x, y, w, h, left: 0, top: 0, lcd: fill.fill.coverage == 3 };
++        self.map.insert(key, Residency::Pending(g, fill.fill));
++        self.queue(0, key);
++    }
++
+     /// Drops every mask an outline record filled: the outline store started again, so their
+     /// records are gone. Their texels stay until their shelves are reused.
+-    pub(super) fn forget_outline_masks(&mut self) {
++    pub(crate) fn forget_outline_masks(&mut self) {
+         self.map.retain(|_, e| !e.outline_filled());
+         self.fills.clear();
+         self.clock += 1;
+diff --git a/crates/rune/src/text/outline/store.rs b/crates/rune/src/text/outline/store.rs
+index be10471f9bb1b30f711e59e74e9880844b02f10c..22236db09e8f7023e0c548cb9dad271eaa377125 100644
+--- a/crates/rune/src/text/outline/store.rs
++++ b/crates/rune/src/text/outline/store.rs
+@@ -66,11 +66,22 @@ pub(crate) struct OutlineStore {
+     /// A record didn't fit: start again at the next frame.
+     full: bool,
+     support: Support,
++    /// Which store this is, and how often its records changed (`version`) and started again
++    /// (`generation`), for a copy of it (`mirror`).
++    id: u64,
++    version: u64,
++    generation: u64,
++    /// The store this one copies and the version and generation copied (`mirror`).
++    mirrored: Option<(u64, u64, u64)>,
+ }
+ 
++/// Each store's `id`.
++static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
++
+ impl Default for OutlineStore {
+     fn default() -> Self {
+-        OutlineStore { texels: vec![[0; 4]; WIDTH as usize], used: 1, glyphs: Default::default(), hints: Default::default(), dirty: None, full: false, support: Support::Untried }
++        OutlineStore { texels: vec![[0; 4]; WIDTH as usize], used: 1, glyphs: Default::default(), hints: Default::default(), dirty: None, full: false, support: Support::Untried,
++            id: NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed), version: 0, generation: 0, mirrored: None }
+     }
+ }
+ 
+@@ -121,6 +132,7 @@ impl OutlineStore {
+             }
+         }
+         self.used = end;
++        self.version += 1;
+         let rows = (at as u32 / WIDTH, (end as u32).div_ceil(WIDTH));
+         let d = self.dirty.get_or_insert(rows);
+         *d = (d.0.min(rows.0), d.1.max(rows.1));
+@@ -135,6 +147,8 @@ impl OutlineStore {
+         }
+         self.full = false;
+         self.used = 1;
++        self.version += 1;
++        self.generation += 1;
+         self.glyphs.clear();
+         self.hints.clear();
+         true
+@@ -155,6 +169,25 @@ impl OutlineStore {
+         super::super::support::note_outlines(support);
+     }
+ 
++    /// Makes this store hold `from`'s records at the same places, so instances and atlas fills
++    /// that name `from`'s records draw from this one: a popup surface's renderer draws the
++    /// window's text with it (`runtime::popup_surface`). Only the records it gained since the
++    /// last call go up again, or every row when `from` started again. Whether `from` is not the
++    /// store this one copied last time or started again since: records this one handed out
++    /// before are gone.
++    pub(crate) fn mirror(&mut self, from: &OutlineStore) -> bool {
++        if self.mirrored == Some((from.id, from.version, from.generation)) { return false; }
++        let restarted = self.mirrored.is_none_or(|(id, _, generation)| id != from.id || generation != from.generation);
++        let first = if restarted { 0 } else { self.used.min(from.used) as u32 / WIDTH };
++        self.texels.clear();
++        self.texels.extend_from_slice(&from.texels);
++        self.used = from.used;
++        self.version += 1;
++        self.dirty = Some((first, self.rows()));
++        self.mirrored = Some((from.id, from.version, from.generation));
++        restarted
++    }
++
+     /// Rows the texture needs.
+     pub(crate) fn rows(&self) -> u32 { (self.texels.len() / WIDTH as usize) as u32 }
+ 

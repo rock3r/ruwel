@@ -141,6 +141,9 @@ def take_off(vendor):
         for p in sorted(applied.iterdir(), reverse=True):
             git(vendor, "apply", "-R", str(p))
             p.unlink()
+    # With the patches off, a change left in Cargo.lock is Cargo's, for the winit that
+    # .cargo/config.toml replaces (setup.sh); the next build makes it again.
+    git(vendor, "checkout", "-q", "--", "Cargo.lock", check=False)
     if git(vendor, "status", "--porcelain", "--untracked-files=no"):
         raise Stop("vendor/rune has changes that are not recorded patches; delete vendor/rune and run ./setup.sh")
 

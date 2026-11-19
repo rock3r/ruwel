@@ -1,0 +1,6 @@
+# Every Cargo build under this repository (rune-intui, and vendor/rune for `cargo test -p rune`)
+# uses the winit that setup.sh makes in vendor/winit: crates.io's winit 0.30.13 with
+# winit-popup.patch (docs/POPUP_HOSTS.md, section 5). Cargo reads [patch] from a config file
+# since Cargo 1.56. A path here is relative to the directory that holds .cargo.
+[patch.crates-io]
+winit = { path = "vendor/winit" }

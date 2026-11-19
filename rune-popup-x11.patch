@@ -1,0 +1,771 @@
+diff --git a/crates/rune/src/native_popup/x11.rs b/crates/rune/src/native_popup/x11.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..c0638cfb77b3ccbe92713ed3c44491dc4b40617d
+--- /dev/null
++++ b/crates/rune/src/native_popup/x11.rs
+@@ -0,0 +1,765 @@
++//! The X11 popup host: one override-redirect window per popup, on a libxcb connection of the
++//! host's own, with its own wgpu surface and `PopupRenderer` on the owner's GPU device.
++//!
++//! A window is made unmapped at the popup's place, of the `_NET_WM_WINDOW_TYPE_POPUP_MENU` type
++//! (a popup that grabs) or `_DROPDOWN_MENU` (one that does not), with `WM_TRANSIENT_FOR` set to
++//! the parent. Its first frame is drawn off screen, with the popup's own renderer, and set as
++//! the window's background pixmap, so the server paints it in the same request that maps the
++//! window. A frame presented to an unmapped window does not survive the map on a server without
++//! backing store (measured on Xvfb: 0 of 56,320 pixels changed at the map). From the map on, the
++//! window's own wgpu surface draws every frame, and the background pixmap is let go.
++//!
++//! Placement: Rune places popups with `popup_api::place_in_window`, against `screen()`: the RandR
++//! monitors, each cut to `_NET_WORKAREA` when a window manager sets it. X11 does not move a
++//! popup with its parent, so `follows_parent()` is false and the window dismisses popups when
++//! it moves or resizes (`DismissReason::ParentMoved`, `ParentResized`).
++//!
++//! Input: the host reads its windows' pointer events on its own connection (a thread wakes the
++//! owner when the socket is readable) and routes them as `HostEvent::Pointer`. X11's implicit
++//! grab keeps a drag that starts on a popup with that popup. When the drag ends over the parent,
++//! the server sends winit's window an enter at the release point; winit 0.30.13 reported it
++//! without remembering it, so the next motion back to where the window last saw the pointer was
++//! dropped and the next press hit-tested the drag's end. `winit-popup.patch` fixes that in winit
++//! (measured on Xvfb). A `PopupInput::Grab`
++//! popup also grabs the pointer on the parent window (owner events on), at the server time of
++//! the press or key that opened it (its token's native value, which the window records with
++//! `native_stamp` from winit's latest event time), and keeps the grab until the release of a
++//! press that dismissed it: presses
++//! anywhere else then come to the host, which dismisses the popups (`OutsideClick`), and never
++//! reach the parent window. The grab is on the parent window for every grabbing popup, so the
++//! host holds one grab and records which popup owns it: the latest one to grab. When that popup
++//! closes and another grabbing popup stays open, the topmost of those owns the grab, which the
++//! server still holds (`native_popup::grab_after_close`); the host releases the grab only when
++//! no grabbing popup is left. A grab the server refuses (`AlreadyGrabbed`, `Frozen`, ...) dismisses
++//! the popup as `GrabFailed`. The host never grabs the keyboard: the popups take no keyboard
++//! focus, keys reach them through the parent window, and a keyboard grab on this connection
++//! would take the keys from winit's connection.
++//!
++//! Dismissal the host adds: a press outside the popups while it grabs, the parent unmapped
++//! (`ParentDeactivated`) or destroyed (`ParentClosed`).
++//!
++//! With `RUNE_POPUP_TRACE=1` in the environment the host writes one `popup-trace` line to stderr
++//! for each thing it does, with times from `native_popup_probe::now_ms`; with
++//! `RUNE_POPUP_TRACE=2` it also reads the screen under each new popup just before and after its
++//! map, and again 30 presents later, and says how many pixels changed. The lines go to the file
++//! that `RUNE_POPUP_TRACE_FILE` names, or to stderr. Ruwel's `popup_host_probe` reads them.
++
++use super::{GrabAfterClose, HostEvent};
++use crate::input::canvas_input::PointerButton;
++use crate::render::{Gpu, Instance};
++use crate::runtime::popup_api::{DismissReason, HostPointer, Monitor, PopupInput, ScreenGeometry};
++use crate::runtime::popup_surface::{PopupPaint, PopupRenderer, Split, surface_pixels};
++use std::cell::Cell;
++use std::num::NonZeroU32;
++use std::os::fd::AsRawFd;
++use std::ptr::NonNull;
++use std::sync::{Arc, Weak};
++use winit::platform::x11::WindowExtX11;
++use winit::raw_window_handle::{HasWindowHandle, RawDisplayHandle, RawWindowHandle, XcbDisplayHandle, XcbWindowHandle};
++use winit::window::Window;
++use x11rb::connection::Connection;
++use x11rb::protocol::Event;
++use x11rb::protocol::randr::ConnectionExt as _;
++use x11rb::protocol::xproto::{
++    AtomEnum, ChangeWindowAttributesAux, ColormapAlloc, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux,
++    EventMask, GrabMode, GrabStatus, ImageFormat, KeyButMask, NotifyMode, PropMode, StackMode, VisualClass, WindowClass,
++};
++use x11rb::wrapper::ConnectionExt as _;
++use x11rb::xcb_ffi::XCBConnection;
++
++/// Whether to write `popup-trace` lines: 0 no, 1 events, 2 events and screen samples.
++fn trace_level() -> u8 {
++    static LEVEL: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
++    *LEVEL.get_or_init(|| std::env::var("RUNE_POPUP_TRACE").ok().and_then(|v| v.parse().ok()).unwrap_or(0))
++}
++
++/// Writes one `popup-trace` line: to the file `RUNE_POPUP_TRACE_FILE` names, else to stderr.
++fn trace_line(line: std::fmt::Arguments<'_>) {
++    use std::io::Write;
++    static FILE: std::sync::OnceLock<Option<std::sync::Mutex<std::fs::File>>> = std::sync::OnceLock::new();
++    let file = FILE.get_or_init(|| std::env::var_os("RUNE_POPUP_TRACE_FILE")
++        .and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok()).map(std::sync::Mutex::new));
++    let text = format!("popup-trace x11 t={:.2} {line}\n", crate::native_popup_probe::now_ms());
++    match file {
++        Some(f) => { let _ = f.lock().map(|mut f| f.write_all(text.as_bytes())); }
++        None => eprint!("{text}"),
++    }
++}
++
++macro_rules! trace {
++    ($($arg:tt)*) => {
++        if trace_level() > 0 { trace_line(format_args!($($arg)*)); }
++    };
++}
++
++/// The host's own connection to the X server, with what it looked up once.
++struct Conn {
++    c: XCBConnection,
++    screen: usize,
++    root: u32,
++    /// A 32-bit TrueColor visual and a colormap for it, for popups with translucent corners;
++    /// `None` on a server without one (the root visual then, opaque).
++    argb: Option<(u32, u32)>,
++    root_visual: u32,
++    root_depth: u8,
++    atoms: Atoms,
++}
++
++struct Atoms { window_type: u32, popup_menu: u32, dropdown_menu: u32, workarea: u32, current_desktop: u32 }
++
++impl Conn {
++    fn new() -> Option<Conn> {
++        std::env::var_os("DISPLAY").filter(|d| !d.is_empty())?;
++        let (c, screen) = XCBConnection::connect(None).ok()?;
++        let s = c.setup().roots.get(screen)?;
++        let (root, root_visual, root_depth) = (s.root, s.root_visual, s.root_depth);
++        let argb_visual = s.allowed_depths.iter().filter(|d| d.depth == 32).flat_map(|d| d.visuals.iter())
++            .find(|v| v.class == VisualClass::TRUE_COLOR).map(|v| v.visual_id);
++        let argb = argb_visual.and_then(|visual| {
++            let colormap = c.generate_id().ok()?;
++            c.create_colormap(ColormapAlloc::NONE, colormap, root, visual).ok()?.check().ok()?;
++            Some((visual, colormap))
++        });
++        let atom = |name: &[u8]| c.intern_atom(false, name).ok()?.reply().ok().map(|r| r.atom);
++        let atoms = Atoms {
++            window_type: atom(b"_NET_WM_WINDOW_TYPE")?,
++            popup_menu: atom(b"_NET_WM_WINDOW_TYPE_POPUP_MENU")?,
++            dropdown_menu: atom(b"_NET_WM_WINDOW_TYPE_DROPDOWN_MENU")?,
++            workarea: atom(b"_NET_WORKAREA")?,
++            current_desktop: atom(b"_NET_CURRENT_DESKTOP")?,
++        };
++        // Work area and monitor changes come as root PropertyNotify and RandR events.
++        let _ = c.change_window_attributes(root, &ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE));
++        let _ = c.randr_select_input(root, x11rb::protocol::randr::NotifyMask::SCREEN_CHANGE);
++        c.flush().ok()?;
++        Some(Conn { c, screen, root, argb, root_visual, root_depth, atoms })
++    }
++
++    /// Every RandR monitor in root pixels, each cut to the work area when the window manager sets
++    /// `_NET_WORKAREA`; the whole root window without RandR.
++    fn monitors(&self) -> Vec<[i32; 4]> {
++        let c = &self.c;
++        let mut monitors: Vec<[i32; 4]> = c.randr_get_monitors(self.root, true).ok().and_then(|r| r.reply().ok())
++            .map(|r| r.monitors.iter().map(|m| [i32::from(m.x), i32::from(m.y), i32::from(m.width), i32::from(m.height)]).collect())
++            .unwrap_or_default();
++        if monitors.is_empty() {
++            let s = &c.setup().roots[self.screen];
++            monitors.push([0, 0, i32::from(s.width_in_pixels), i32::from(s.height_in_pixels)]);
++        }
++        let desktop = c.get_property(false, self.root, self.atoms.current_desktop, AtomEnum::CARDINAL, 0, 1).ok()
++            .and_then(|r| r.reply().ok()).and_then(|r| r.value32().and_then(|mut v| v.next())).unwrap_or(0);
++        let work = c.get_property(false, self.root, self.atoms.workarea, AtomEnum::CARDINAL, desktop * 4, 4).ok()
++            .and_then(|r| r.reply().ok()).and_then(|r| {
++                let v: Vec<u32> = r.value32()?.collect();
++                (v.len() == 4).then(|| [v[0] as i32, v[1] as i32, v[2] as i32, v[3] as i32])
++            });
++        if let Some(w) = work {
++            for m in &mut monitors {
++                let (x0, y0) = (m[0].max(w[0]), m[1].max(w[1]));
++                let (x1, y1) = ((m[0] + m[2]).min(w[0] + w[2]), (m[1] + m[3]).min(w[1] + w[3]));
++                if x1 > x0 && y1 > y0 { *m = [x0, y0, x1 - x0, y1 - y0]; }
++            }
++        }
++        monitors
++    }
++
++    /// `rect` (root pixels) as the server shows it now, one `u32` per pixel.
++    fn sample(&self, rect: [i32; 4]) -> Vec<u32> {
++        let (w, h) = (rect[2].clamp(1, 4096) as u16, rect[3].clamp(1, 4096) as u16);
++        self.c.get_image(ImageFormat::Z_PIXMAP, self.root, rect[0] as i16, rect[1] as i16, w, h, !0).ok()
++            .and_then(|r| r.reply().ok())
++            .map(|r| r.data.chunks_exact(4).map(|p| u32::from_le_bytes([p[0], p[1], p[2], 0])).collect())
++            .unwrap_or_default()
++    }
++}
++
++/// The parent's X window.
++fn xid(owner: &Window) -> Option<u32> {
++    match owner.window_handle().ok()?.as_raw() {
++        RawWindowHandle::Xlib(h) => u32::try_from(h.window).ok(),
++        RawWindowHandle::Xcb(h) => Some(h.window.get()),
++        _ => None,
++    }
++}
++
++/// With `RUNE_POPUP_TRACE=3`: writes `pixels` (a `sample` of `rect`) as a PPM image next to the
++/// trace file, named after the popup and `tag`.
++fn dump(name: &str, tag: &str, pixels: &[u32], rect: [i32; 4]) {
++    if trace_level() < 3 { return; }
++    let Some(base) = std::env::var_os("RUNE_POPUP_TRACE_FILE") else { return };
++    let path = format!("{}.{name}.{tag}.ppm", base.to_string_lossy());
++    let mut out = format!("P6\n{} {}\n255\n", rect[2], rect[3]).into_bytes();
++    out.extend(pixels.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]));
++    let _ = std::fs::write(path, out);
++}
++
++/// Pixels that differ between two samples of the same rect.
++fn changed(a: &[u32], b: &[u32]) -> usize {
++    if a.len() != b.len() { return a.len().max(b.len()); }
++    a.iter().zip(b).filter(|(x, y)| x != y).count()
++}
++
++/// One popup's window.
++struct Popup {
++    name: String,
++    /// Dropped by hand, before the window it draws into is destroyed.
++    surface: std::mem::ManuallyDrop<wgpu::Surface<'static>>,
++    config: wgpu::SurfaceConfiguration,
++    renderer: PopupRenderer,
++    window: u32,
++    /// The popup's rect in window points, as last drawn, and the window's in root pixels.
++    rect: [f32; 4],
++    root: [i32; 4],
++    /// The scale it draws at: its display's.
++    scale: f32,
++    mapped: bool,
++    grabs: bool,
++    presents: u64,
++    /// For `RUNE_POPUP_TRACE=2`: the screen under the popup just after its map.
++    first: Option<Vec<u32>>,
++    conn: Arc<Conn>,
++}
++
++impl Drop for Popup {
++    fn drop(&mut self) {
++        // SAFETY: the surface is dropped once, here, and not used after.
++        unsafe { std::mem::ManuallyDrop::drop(&mut self.surface) };
++        let _ = self.conn.c.destroy_window(self.window);
++        let _ = self.conn.c.flush();
++    }
++}
++
++/// What the host keeps between frames.
++#[derive(Default)]
++pub(crate) struct PopupHost {
++    conn: Option<Arc<Conn>>,
++    /// Tried to connect once: a failure is not tried again.
++    tried: bool,
++    popups: Vec<Popup>,
++    window: Vec<Instance>,
++    queue: Vec<HostEvent>,
++    /// The parent window, watched for unmap and destroy.
++    parent: Option<u32>,
++    owner: Weak<Window>,
++    watch: Option<crate::platform::layer_shell::Watch>,
++    /// The popup the pointer is over, and the one a button went down on.
++    over: Option<String>,
++    pressed: Option<String>,
++    /// The popup whose window holds the pointer grab.
++    grab: Option<String>,
++    /// A press outside the popups dismissed them under the grab: the grab holds until its
++    /// release, so the parent window sees neither half of that click.
++    release_pending: bool,
++    /// Cached: the parent's content top-left in root pixels, and the monitors.
++    origin: Cell<Option<[i32; 2]>>,
++    monitors: std::cell::RefCell<Option<Vec<[i32; 4]>>>,
++    scale: Cell<f32>,
++}
++
++impl PopupHost {
++    /// It shows popups on every X11 window, once its own connection to the server is made.
++    pub(crate) fn hosts(&mut self, owner: &Window) -> bool {
++        if !self.tried {
++            self.tried = true;
++            self.conn = Conn::new().map(Arc::new);
++            trace!("connect ok={}", self.conn.is_some());
++        }
++        self.scale.set(owner.scale_factor() as f32);
++        self.conn.is_some()
++    }
++
++    /// Closes every popup, topmost first, and releases the pointer grab, before the parent window
++    /// hides, loses its surface or goes. An override-redirect window stays mapped when its parent
++    /// unmaps, and a grab held on an unmapped parent keeps the pointer from every other client.
++    /// A popup the view still paints is made again when the window draws next.
++    pub(crate) fn close_all(&mut self) {
++        while let Some(p) = self.popups.pop() { trace!("close-all name={} presents={}", p.name, p.presents); }
++        (self.over, self.pressed) = (None, None);
++        self.release_pending = false;
++        if self.grab.take().is_some() && let Some(conn) = &self.conn {
++            let _ = conn.c.ungrab_pointer(x11rb::CURRENT_TIME);
++            let _ = conn.c.flush();
++            trace!("ungrab");
++        }
++    }
++
++    /// X11 leaves popups where they are when their parent moves.
++    pub(crate) fn follows_parent(&self) -> bool { false }
++    /// Rune places popups (`popup_api::place_in_window`).
++    pub(crate) fn places(&self) -> bool { false }
++
++    pub(crate) fn screen(&self, owner: &Window) -> Option<ScreenGeometry> {
++        let conn = self.conn.as_ref()?;
++        let scale = owner.scale_factor() as f32;
++        if self.origin.get().is_none() {
++            let parent = xid(owner)?;
++            let t = conn.c.translate_coordinates(parent, conn.root, 0, 0).ok()?.reply().ok()?;
++            self.origin.set(Some([i32::from(t.dst_x), i32::from(t.dst_y)]));
++        }
++        let origin = self.origin.get()?;
++        let mut cached = self.monitors.borrow_mut();
++        let monitors = cached.get_or_insert_with(|| conn.monitors());
++        // X11 has one scale for every monitor: the window's (Xft.dpi or RandR, as winit reads it).
++        let points = |v: i32| v as f32 / scale;
++        Some(ScreenGeometry {
++            origin: [points(origin[0]), points(origin[1])],
++            monitors: monitors.iter().map(|m| Monitor::new([points(m[0]), points(m[1]), points(m[2]), points(m[3])], scale)).collect(),
++        })
++    }
++
++    pub(crate) fn window_instances<'a>(&'a mut self, split: &Split, all: &'a [Instance]) -> &'a [Instance] {
++        split.window_instances(all, &mut self.window)
++    }
++
++    /// The parent moved: its content origin is read again.
++    pub(crate) fn owner_moved(&self, _: &Arc<Window>) { self.origin.set(None); }
++
++    /// The server time of the event winit read last: the press or key the window handles now.
++    pub(crate) fn native_stamp(&mut self, owner: &Window) -> Option<u64> { owner.x11_timestamp().filter(|t| *t != 0).map(u64::from) }
++
++    /// The popups never take the keyboard on X11.
++    pub(crate) fn holds_keyboard(&mut self) -> bool { false }
++
++    /// What the server sent since the last call, as host events.
++    pub(crate) fn take_input(&mut self) -> Vec<HostEvent> {
++        if let Some(conn) = self.conn.clone() {
++            while let Ok(Some(event)) = conn.c.poll_for_event() { self.event(&conn, event); }
++            if let Some(watch) = &self.watch { watch.turned(); }
++        }
++        std::mem::take(&mut self.queue)
++    }
++
++    /// The topmost mapped popup under `at` (root pixels).
++    fn hit(&self, at: (i32, i32)) -> Option<String> {
++        self.popups.iter().rev().filter(|p| p.mapped)
++            .find(|p| at.0 >= p.root[0] && at.0 < p.root[0] + p.root[2] && at.1 >= p.root[1] && at.1 < p.root[1] + p.root[3])
++            .map(|p| p.name.clone())
++    }
++
++    fn push(&mut self, popup: &str, at: (i32, i32), event: HostPointer) { self.push_at(popup, at, event, 0); }
++
++    /// `push`, with the event's server time (a press's: a grab from it uses it).
++    fn push_at(&mut self, popup: &str, at: (i32, i32), event: HostPointer, time: u32) {
++        let Some(p) = self.popups.iter().find(|p| p.name == popup) else { return };
++        let scale = p.scale;
++        let local = [(at.0 - p.root[0]) as f32 / scale, (at.1 - p.root[1]) as f32 / scale];
++        self.queue.push(HostEvent::Pointer { popup: popup.to_owned(), at: local, event, native: u64::from(time) });
++    }
++
++    /// Whether `at` (root pixels) is in the parent window's content.
++    fn in_parent(&self, at: (i32, i32)) -> bool {
++        let (Some(origin), Some(owner)) = (self.origin.get(), self.owner.upgrade()) else { return false };
++        let size = owner.inner_size();
++        at.0 >= origin[0] && at.1 >= origin[1] && at.0 < origin[0] + size.width as i32 && at.1 < origin[1] + size.height as i32
++    }
++
++    fn dismiss_all(&mut self, reason: DismissReason) {
++        trace!("dismiss reason={reason:?}");
++        self.queue.push(HostEvent::Dismiss { popup: None, reason });
++    }
++
++    fn event(&mut self, conn: &Conn, event: Event) {
++        let button = |detail: u8| match detail {
++            1 => Some(PointerButton::Primary),
++            2 => Some(PointerButton::Middle),
++            3 => Some(PointerButton::Secondary),
++            8 => Some(PointerButton::Back),
++            9 => Some(PointerButton::Forward),
++            _ => None,
++        };
++        match event {
++            Event::ButtonPress(e) => {
++                let at = (i32::from(e.root_x), i32::from(e.root_y));
++                let hit = self.hit(at);
++                trace!("press button={} root={},{} popup={hit:?} time={}", e.detail, at.0, at.1, e.time);
++                // The wheel: buttons 4 to 7, one line (40 points) a click, as winit's X11 backend.
++                let wheel = match e.detail { 4 => Some((0.0, 40.0)), 5 => Some((0.0, -40.0)), 6 => Some((40.0, 0.0)), 7 => Some((-40.0, 0.0)), _ => None };
++                match (hit, wheel) {
++                    (Some(p), Some((dx, dy))) => self.push(&p, at, HostPointer::Wheel { dx, dy }),
++                    (Some(p), None) => if let Some(b) = button(e.detail) {
++                        // The press's own time: a grabbing popup it opens (a submenu) grabs with it.
++                        self.push_at(&p, at, HostPointer::Press(b), e.time);
++                        self.pressed = Some(p);
++                    },
++                    // Only a grab brings a press outside every popup here: it never reaches the
++                    // parent, and it closes the popups.
++                    (None, None) if self.grab.is_some() => {
++                        self.release_pending = true;
++                        self.dismiss_all(DismissReason::OutsideClick);
++                    }
++                    _ => {}
++                }
++            }
++            Event::ButtonRelease(e) => {
++                if std::mem::take(&mut self.release_pending) {
++                    self.ungrab(conn, e.time);
++                    return;
++                }
++                let at = (i32::from(e.root_x), i32::from(e.root_y));
++                if let Some(b) = button(e.detail) && let Some(p) = self.pressed.take() {
++                    trace!("release button={} popup={p}", e.detail);
++                    self.push(&p, at, HostPointer::Release(b));
++                }
++            }
++            Event::MotionNotify(e) => {
++                let at = (i32::from(e.root_x), i32::from(e.root_y));
++                if let Some(p) = self.pressed.clone() { return self.push(&p, at, HostPointer::Move); }
++                match self.hit(at) {
++                    Some(p) => {
++                        self.push(&p, at, HostPointer::Move);
++                        self.over = Some(p);
++                    }
++                    // Under a grab, moves outside the popups come here too.
++                    None => if let Some(p) = self.over.take() && !self.in_parent(at) { self.push(&p, at, HostPointer::Leave); },
++                }
++            }
++            Event::EnterNotify(e) if e.mode == NotifyMode::NORMAL => {
++                let at = (i32::from(e.root_x), i32::from(e.root_y));
++                if let Some(p) = self.hit(at) {
++                    self.push(&p, at, HostPointer::Move);
++                    self.over = Some(p);
++                }
++            }
++            Event::LeaveNotify(e) if e.mode == NotifyMode::NORMAL => {
++                let held = KeyButMask::BUTTON1 | KeyButMask::BUTTON2 | KeyButMask::BUTTON3;
++                let at = (i32::from(e.root_x), i32::from(e.root_y));
++                // Into the parent window, the window's own pointer events take over.
++                if !e.state.intersects(held) && self.hit(at).is_none() && let Some(p) = self.over.take()
++                    && !self.in_parent(at) { self.push(&p, at, HostPointer::Leave); }
++            }
++            Event::UnmapNotify(e) if Some(e.window) == self.parent => self.dismiss_all(DismissReason::ParentDeactivated),
++            Event::DestroyNotify(e) if Some(e.window) == self.parent => self.dismiss_all(DismissReason::ParentClosed),
++            Event::ConfigureNotify(e) if Some(e.window) == self.parent => self.origin.set(None),
++            Event::PropertyNotify(e) if e.window == conn.root && (e.atom == conn.atoms.workarea || e.atom == conn.atoms.current_desktop) => {
++                *self.monitors.borrow_mut() = None;
++            }
++            Event::RandrScreenChangeNotify(_) => *self.monitors.borrow_mut() = None,
++            Event::Error(e) => trace!("x error {e:?}"),
++            _ => {}
++        }
++    }
++
++    fn ungrab(&mut self, conn: &Conn, time: u32) {
++        if self.grab.take().is_some() {
++            let _ = conn.c.ungrab_pointer(time);
++            let _ = conn.c.flush();
++            trace!("ungrab");
++        }
++    }
++
++    /// Starts watching the parent and the connection's socket, once.
++    fn attach(&mut self, conn: &Arc<Conn>, owner: &Arc<Window>) {
++        let parent = xid(owner);
++        if parent != self.parent {
++            if let Some(p) = parent {
++                let _ = conn.c.change_window_attributes(p, &ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY));
++            }
++            self.parent = parent;
++            self.origin.set(None);
++        }
++        self.owner = Arc::downgrade(owner);
++        if self.watch.is_none() {
++            let owner = Arc::downgrade(owner);
++            let wake: crate::runtime::Waker = Arc::new(move || if let Some(w) = owner.upgrade() { w.request_redraw(); });
++            self.watch = Some(crate::platform::layer_shell::Watch::spawn(conn.c.as_raw_fd(), wake));
++        }
++    }
++
++    pub(crate) fn frame<S: 'static>(&mut self, owner: &Arc<Window>, gpu: &Gpu, rt: &mut crate::Runtime<S>) {
++        if rt.popup_runs.popups().is_empty() && self.popups.is_empty() { return; }
++        let Some(conn) = self.conn.clone() else { return };
++        self.attach(&conn, owner);
++        let scale = owner.scale_factor() as f32;
++        self.scale.set(scale);
++        // Each popup at its display's scale (`popup_display_scale`): on X11 every monitor has the
++        // window's scale, so this paints nothing again unless the screen says otherwise.
++        let wants: Vec<(String, f32)> = rt.popup_runs.popups().iter().filter(|p| !p.exiting)
++            .map(|p| (p.name.clone(), rt.popup_display_scale(&p.name).unwrap_or(scale))).collect();
++        rt.paint_popups_at(&wants);
++        let rt = &*rt;
++        let popups: Vec<&PopupPaint> = rt.popup_runs.popups().iter().filter(|p| !p.exiting).collect();
++        let before = self.popups.len();
++        self.popups.retain(|p| {
++            let keep = popups.iter().any(|q| q.name == p.name);
++            if !keep {
++                // The popup's last frame, against the one the map showed.
++                if let Some(first) = &p.first {
++                    let last = conn.sample(p.root);
++                    trace!("sample name={} at=close changed-from-map={} of={}", p.name, changed(first, &last), last.len());
++                    dump(&p.name, "close", &last, p.root);
++                }
++                trace!("close name={} presents={}", p.name, p.presents);
++            }
++            keep
++        });
++        if self.popups.len() != before {
++            let names: Vec<String> = self.popups.iter().map(|p| p.name.clone()).collect();
++            let gone = |n: &Option<String>| n.as_ref().is_some_and(|n| !names.contains(n));
++            if gone(&self.over) { self.over = None; }
++            if gone(&self.pressed) { self.pressed = None; }
++            // The grab is on the parent window, with the same mask, for every popup that grabs:
++            // when its owner closes and another grabbing popup stays open, that popup owns the
++            // grab the server still holds, and the grab is released only when none is left.
++            if !self.release_pending {
++                let open: Vec<(&str, bool)> = self.popups.iter().map(|p| (p.name.as_str(), p.grabs && p.mapped)).collect();
++                match super::grab_after_close(&open, self.grab.as_deref()) {
++                    GrabAfterClose::Keep => {}
++                    GrabAfterClose::Move(n) => {
++                        trace!("grab moved to={n}");
++                        self.grab = Some(n);
++                    }
++                    GrabAfterClose::Release => {
++                        self.grab = None;
++                        let _ = conn.c.ungrab_pointer(x11rb::CURRENT_TIME);
++                        trace!("ungrab");
++                    }
++                }
++            }
++            let _ = conn.c.flush();
++        }
++        if self.origin.get().is_none() { let _ = self.screen(owner); }
++        let Some(origin) = self.origin.get() else { return };
++        let srgb = rt.srgb_blend();
++        for &popup in &popups {
++            let scaled = rt.popup_runs.scaled(&popup.name);
++            let (rect, scale) = scaled.map_or((popup.rect, scale), |(r, _)| (r.rect, r.scale));
++            let (at, size) = surface_pixels(rect, scale);
++            let root = [origin[0] + at[0].round() as i32, origin[1] + at[1].round() as i32, size.0 as i32, size.1 as i32];
++            let token = match rt.popup_request(&popup.name).map(|r| r.1) { Some(PopupInput::Grab(t)) => Some(t), _ => None };
++            let grabs = token.is_some();
++            let k = match self.popups.iter().position(|p| p.name == popup.name) {
++                Some(k) => k,
++                None => {
++                    let start = crate::native_popup_probe::now_ms();
++                    match Popup::new(&conn, &popup.name, gpu, srgb, root, grabs, self.parent) {
++                        Ok(p) => {
++                            trace!("made name={} start={start:.2} grabs={grabs} root={},{},{},{}", popup.name, root[0], root[1], root[2], root[3]);
++                            self.popups.push(p);
++                            self.popups.len() - 1
++                        }
++                        Err(why) => {
++                            trace!("failed name={} why={why}", popup.name);
++                            eprintln!("rune: native popup {}: {why}", popup.name);
++                            continue;
++                        }
++                    }
++                }
++            };
++            let p = &mut self.popups[k];
++            p.rect = popup.rect;
++            p.scale = scale;
++            if p.root != root {
++                trace!("place name={} from={:?} to={:?}", p.name, p.root, root);
++                let aux = ConfigureWindowAux::new().x(root[0]).y(root[1]).width(root[2] as u32).height(root[3] as u32);
++                let _ = conn.c.configure_window(p.window, &aux);
++                p.root = root;
++            }
++            if (p.config.width, p.config.height) != size {
++                (p.config.width, p.config.height) = size;
++                if let Err(why) = crate::window::configure(&p.surface, gpu, &p.config) {
++                    trace!("failed name={} why={why}", p.name);
++                    continue;
++                }
++            }
++            if !p.mapped {
++                // The first frame: drawn off screen and made the window's background, so the
++                // server paints it as it maps the window. A frame presented to an unmapped window
++                // is lost on a server without backing store (measured on Xvfb).
++                let first = crate::native_popup_probe::now_ms();
++                let pixels = p.offscreen(gpu, rt, popup, scale, srgb, scaled);
++                let drawn = crate::native_popup_probe::now_ms();
++                let background = pixels.is_some_and(|px| p.background(&px));
++                let under = (trace_level() > 1).then(|| { let _ = conn.c.sync(); conn.sample(p.root) });
++                let _ = conn.c.map_window(p.window);
++                let _ = conn.c.configure_window(p.window, &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE));
++                let _ = conn.c.sync();
++                p.mapped = true;
++                let mapped = crate::native_popup_probe::now_ms();
++                if let Some(under) = under {
++                    let first = conn.sample(p.root);
++                    trace!("sample name={} at=map changed-from-under={} of={}", p.name, changed(&under, &first), first.len());
++                    dump(&p.name, "under", &under, p.root);
++                    dump(&p.name, "map", &first, p.root);
++                    p.first = Some(first);
++                }
++                let geometry = conn.c.get_geometry(p.window).ok().and_then(|r| r.reply().ok());
++                let placed = conn.c.translate_coordinates(p.window, conn.root, 0, 0).ok().and_then(|r| r.reply().ok());
++                trace!("mapped name={} first={first:.2} drawn={drawn:.2} background={background} mapped={mapped:.2} want={},{},{},{} got={},{},{},{} scale={scale}",
++                    p.name, root[0], root[1], root[2], root[3],
++                    placed.as_ref().map_or(-1, |t| i32::from(t.dst_x)), placed.as_ref().map_or(-1, |t| i32::from(t.dst_y)),
++                    geometry.as_ref().map_or(-1, |g| i32::from(g.width)), geometry.as_ref().map_or(-1, |g| i32::from(g.height)));
++                if p.grabs {
++                    // The opening press's or key's time; a press handler runs at the release,
++                    // and the press time is still a valid grab time then.
++                    let time = token.map(|t| t.native as u32).filter(|t| *t != 0)
++                        .or_else(|| owner.x11_timestamp()).unwrap_or(x11rb::CURRENT_TIME);
++                    let mask = EventMask::BUTTON_PRESS | EventMask::BUTTON_RELEASE | EventMask::POINTER_MOTION | EventMask::ENTER_WINDOW | EventMask::LEAVE_WINDOW;
++                    let status = conn.c.grab_pointer(true, self.parent.unwrap_or(conn.root), mask, GrabMode::ASYNC, GrabMode::ASYNC, x11rb::NONE, x11rb::NONE, time).ok()
++                        .and_then(|r| r.reply().ok()).map(|r| r.status);
++                    trace!("grab name={} time={time} status={status:?}", p.name);
++                    if status == Some(GrabStatus::SUCCESS) {
++                        self.grab = Some(p.name.clone());
++                    } else {
++                        self.queue.push(HostEvent::Dismiss { popup: Some(p.name.clone()), reason: DismissReason::GrabFailed });
++                        owner.request_redraw();
++                    }
++                }
++            }
++            let p = &mut self.popups[k];
++            let texture = match p.surface.get_current_texture() {
++                wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
++                other => {
++                    let lost = matches!(other, wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost);
++                    trace!("no-drawable name={} lost={lost}", p.name);
++                    if lost { let _ = crate::window::configure(&p.surface, gpu, &p.config); }
++                    continue;
++                }
++            };
++            let target = if srgb { p.config.format.remove_srgb_suffix() } else { p.config.format };
++            let view = texture.texture.create_view(&wgpu::TextureViewDescriptor { format: (target != p.config.format).then_some(target), ..Default::default() });
++            let mut enc = gpu.device.create_command_encoder(&Default::default());
++            match scaled {
++                Some(run) => p.renderer.draw_scaled(gpu, run, &view, &mut enc),
++                None => p.renderer.draw(gpu, &rt.text.atlas, &rt.instances, popup, scale, &view, &mut enc),
++            }
++            p.renderer.submit(&gpu.queue, enc);
++            gpu.queue.present(texture);
++            p.presents += 1;
++            // The window's own frames are on it now: its background no longer needs the pixmap.
++            if p.presents == 2 { let _ = conn.c.change_window_attributes(p.window, &ChangeWindowAttributesAux::new().background_pixmap(x11rb::NONE)); }
++        }
++        let _ = conn.c.flush();
++    }
++}
++
++impl Popup {
++    /// Draws `popup` off screen with the popup's own renderer (no second pipeline to compile)
++    /// and reads it back: the window's pixels as X11 wants them, 32 bits each, B, G, R, A.
++    fn offscreen<S: 'static>(&mut self, gpu: &Gpu, rt: &crate::Runtime<S>, popup: &PopupPaint, scale: f32, srgb: bool,
++        scaled: Option<(&crate::runtime::popup_surface::ScaledRun, &crate::text::Atlas)>) -> Option<Vec<u8>> {
++        let (w, h) = (self.config.width, self.config.height);
++        let format = if srgb { self.config.format.remove_srgb_suffix() } else { self.config.format };
++        let swap = match format {
++            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb => false,
++            wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => true,
++            _ => return None,
++        };
++        let extent = wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 };
++        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
++            label: Some("popup first frame"), size: extent, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
++            format, usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[],
++        });
++        let view = texture.create_view(&Default::default());
++        let row = (w * 4).div_ceil(256) * 256;
++        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
++            label: Some("popup first frame"), size: u64::from(row * h), usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
++        });
++        let mut enc = gpu.device.create_command_encoder(&Default::default());
++        match scaled {
++            Some(run) => self.renderer.draw_scaled(gpu, run, &view, &mut enc),
++            None => self.renderer.draw(gpu, &rt.text.atlas, &rt.instances, popup, scale, &view, &mut enc),
++        }
++        enc.copy_texture_to_buffer(
++            wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
++            wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) } },
++            extent);
++        self.renderer.submit(&gpu.queue, enc);
++        let slice = buffer.slice(..);
++        slice.map_async(wgpu::MapMode::Read, |_| {});
++        gpu.device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
++        let data = slice.get_mapped_range().ok()?;
++        let mut out = Vec::with_capacity((w * h * 4) as usize);
++        for y in 0..h as usize {
++            let line = &data[y * row as usize..y * row as usize + w as usize * 4];
++            if swap { out.extend(line.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]])); } else { out.extend_from_slice(line); }
++        }
++        Some(out)
++    }
++
++    /// Makes `bgra` (the window's size, as `offscreen` reads it) the window's background. False
++    /// when the size does not match the window or a request failed.
++    fn background(&self, bgra: &[u8]) -> bool {
++        let c = &self.conn.c;
++        let (w, h) = (self.root[2].max(0) as usize, self.root[3].max(0) as usize);
++        if w == 0 || h == 0 || bgra.len() != w * h * 4 { return false; }
++        let depth = if self.conn.argb.is_some() { 32 } else { self.conn.root_depth };
++        let (Ok(pixmap), Ok(gc)) = (c.generate_id(), c.generate_id()) else { return false };
++        if c.create_pixmap(depth, pixmap, self.window, w as u16, h as u16).is_err() { return false; }
++        let _ = c.create_gc(gc, pixmap, &x11rb::protocol::xproto::CreateGCAux::new());
++        // In strips that fit a request without BIG-REQUESTS.
++        let rows = (200_000 / (w * 4)).max(1);
++        let mut ok = true;
++        for y in (0..h).step_by(rows) {
++            let n = rows.min(h - y);
++            ok &= c.put_image(ImageFormat::Z_PIXMAP, pixmap, gc, w as u16, n as u16, 0, y as i16, 0, depth, &bgra[y * w * 4..(y + n) * w * 4]).is_ok();
++        }
++        let _ = c.change_window_attributes(self.window, &ChangeWindowAttributesAux::new().background_pixmap(pixmap));
++        let _ = c.free_gc(gc);
++        let _ = c.free_pixmap(pixmap);
++        ok
++    }
++
++    /// An unmapped window at `root` (root pixels) and a configured surface on it.
++    fn new(conn: &Arc<Conn>, name: &str, gpu: &Gpu, srgb_blend: bool, root: [i32; 4], grabs: bool, parent: Option<u32>) -> Result<Popup, String> {
++        let c = &conn.c;
++        let window = c.generate_id().map_err(|e| e.to_string())?;
++        let (depth, visual, colormap) = match conn.argb {
++            Some((visual, colormap)) => (32, visual, colormap),
++            None => (conn.root_depth, conn.root_visual, x11rb::COPY_FROM_PARENT),
++        };
++        let events = EventMask::BUTTON_PRESS | EventMask::BUTTON_RELEASE | EventMask::POINTER_MOTION | EventMask::ENTER_WINDOW | EventMask::LEAVE_WINDOW;
++        let aux = CreateWindowAux::new().override_redirect(1).background_pixmap(x11rb::NONE).border_pixel(0).colormap(colormap)
++            .event_mask(events);
++        let (w, h) = (root[2].clamp(1, 32767) as u16, root[3].clamp(1, 32767) as u16);
++        c.create_window(depth, window, conn.root, root[0] as i16, root[1] as i16, w, h, 0, WindowClass::INPUT_OUTPUT, visual, &aux)
++            .map_err(|e| e.to_string())?.check().map_err(|e| format!("CreateWindow: {e:?}"))?;
++        let kind = if grabs { conn.atoms.popup_menu } else { conn.atoms.dropdown_menu };
++        let _ = c.change_property32(PropMode::REPLACE, window, conn.atoms.window_type, AtomEnum::ATOM, &[kind]);
++        if let Some(parent) = parent { let _ = c.change_property32(PropMode::REPLACE, window, AtomEnum::WM_TRANSIENT_FOR, AtomEnum::WINDOW, &[parent]); }
++        let _ = c.change_property8(PropMode::REPLACE, window, AtomEnum::WM_NAME, AtomEnum::STRING, name.as_bytes());
++        let id = crate::tooling::app_id().unwrap_or(name);
++        let class = [id.as_bytes(), b"\0", id.as_bytes(), b"\0"].concat();
++        let _ = c.change_property8(PropMode::REPLACE, window, AtomEnum::WM_CLASS, AtomEnum::STRING, &class);
++        let _ = c.flush();
++        // From here the window is destroyed with the popup.
++        let surface = {
++            let display = XcbDisplayHandle::new(NonNull::new(c.get_raw_xcb_connection()), i32::try_from(conn.screen).unwrap_or(0));
++            let handle = XcbWindowHandle::new(NonZeroU32::new(window).ok_or("no window id")?);
++            // SAFETY: the window and the connection it lives on (`conn`, which `Popup` holds) outlive
++            // the surface: `Popup` drops the surface before it destroys the window.
++            unsafe {
++                gpu.instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
++                    raw_display_handle: Some(RawDisplayHandle::Xcb(display)),
++                    raw_window_handle: RawWindowHandle::Xcb(handle),
++                })
++            }
++        };
++        let surface = match surface {
++            Ok(s) => s,
++            Err(e) => {
++                let _ = c.destroy_window(window);
++                return Err(format!("could not create its surface: {e}"));
++            }
++        };
++        let size = (u32::from(w), u32::from(h));
++        let made = (|| {
++            let (mut config, translucent) = crate::window::surface_config(&surface, &gpu.adapter, size, srgb_blend)
++                .ok_or("the GPU adapter can't present to the window")?;
++            config.alpha_mode = translucent.unwrap_or(wgpu::CompositeAlphaMode::Opaque);
++            crate::window::configure(&surface, gpu, &config)?;
++            Ok::<_, String>(config)
++        })();
++        let config = match made {
++            Ok(config) => config,
++            Err(why) => {
++                drop(surface);
++                let _ = c.destroy_window(window);
++                return Err(why);
++            }
++        };
++        let target = if srgb_blend { config.format.remove_srgb_suffix() } else { config.format };
++        let renderer = PopupRenderer::new(&gpu.device, target, srgb_blend);
++        trace!("surface name={name} format={:?} alpha={:?} present={:?} depth={depth}", config.format, config.alpha_mode, config.present_mode);
++        Ok(Popup { name: name.to_owned(), surface: std::mem::ManuallyDrop::new(surface), config, renderer, window, rect: [0.0; 4], root, scale: 1.0, mapped: false, grabs, presents: 0, first: None, conn: conn.clone() })
++    }
++}

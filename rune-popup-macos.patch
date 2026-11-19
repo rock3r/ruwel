@@ -1,0 +1,651 @@
+diff --git a/crates/rune/src/native_popup/macos.rs b/crates/rune/src/native_popup/macos.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..cf2d1ec9ccf99ebf36f19d45ff3d48a8379ff04f
+--- /dev/null
++++ b/crates/rune/src/native_popup/macos.rs
+@@ -0,0 +1,645 @@
++//! The macOS popup host: one borderless, non-activating `NSPanel` per popup, a child window of
++//! the popup's owner, with its own wgpu surface and `PopupRenderer` on the owner's GPU device.
++//!
++//! A new panel is placed and drawn while it is still hidden (`PresumeShown` gets wgpu a drawable
++//! for it), the GPU is waited for, and only then is the panel added to its owner as a child
++//! window, which orders it in: it comes on screen at its place with its first frame. AppKit
++//! moves child windows with their parent, so owner moves need nothing from the host; the host
++//! places a panel again only when its popup's rect or the owner's content origin changes.
++//!
++//! Input: the panel takes the mouse. A local event monitor (`Router`) sees every mouse event
++//! the app gets; one on a panel, or a drag that started on one, becomes a `HostEvent::Pointer`
++//! for that popup, and the monitor keeps it from AppKit (the window under the panel must not
++//! also handle it). A tracking area on each panel's view makes AppKit send moves over the
++//! panel. Presses elsewhere in the app go on to their window, where the window dismisses its
++//! popups. A global monitor sees presses in other apps (the menu bar, the Dock, another app's
++//! window) and dismisses every popup with `OutsideClick`.
++//!
++//! Scale: each panel draws at the scale of the display it is on (`Runtime::popup_display_scale`).
++//! A popup on a display whose scale is not its owner's is painted again at that scale
++//! (`Runtime::paint_popups_at`), and its layer's `contentsScale` is set to match.
++
++use super::HostEvent;
++use crate::input::canvas_input::PointerButton;
++use crate::runtime::popup_api::{HostPointer, Monitor, ScreenGeometry};
++use crate::runtime::popup_surface::{PopupPaint, PopupRenderer, Split, surface_pixels};
++use crate::render::{Gpu, Instance};
++use objc2::rc::Retained;
++use objc2::runtime::AnyObject;
++use objc2::{ClassType, class, msg_send, msg_send_id};
++use objc2_app_kit::{NSBackingStoreType, NSColor, NSEvent, NSPanel, NSScreen, NSView, NSWindow, NSWindowOrderingMode, NSWindowStyleMask};
++use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
++use std::cell::RefCell;
++use std::rc::Rc;
++use std::sync::{Arc, Weak};
++use winit::window::Window;
++
++/// What the host just did, for a watcher that set `WATCH` (the native popup probe, a patch of its
++/// own). Nothing the host does depends on it, and without a watcher nothing reads its fields.
++#[allow(dead_code)]
++pub(crate) enum Moment<'a> {
++    Making(&'a str),
++    Made(&'a Panel),
++    Placing(&'a Panel, NSRect),
++    Reattaching(&'a Panel, &'a NSWindow),
++    /// A frame was presented on the panel, which asked for this frame; true: drawn hidden.
++    Presented(&'a Panel, NSRect, bool),
++    OrderingIn(&'a Panel),
++    OrderedIn(&'a Panel),
++    Closing(&'a Panel),
++    Failed(&'a str, &'a str),
++    /// A host's panels after its frame (false) or at its owner's `windowDidMove` (true).
++    Panels(usize, &'a Arc<Window>, &'a [Panel], bool),
++}
++
++thread_local! {
++    pub(crate) static WATCH: std::cell::Cell<Option<fn(Moment<'_>)>> = const { std::cell::Cell::new(None) };
++}
++
++fn watch(moment: Moment<'_>) {
++    if let Some(f) = WATCH.get() { f(moment); }
++}
++
++/// One popup's panel.
++pub(crate) struct Panel {
++    pub(crate) name: String,
++    /// Drops before the panel and view it draws into.
++    pub(crate) surface: wgpu::Surface<'static>,
++    pub(crate) config: wgpu::SurfaceConfiguration,
++    popup: PopupRenderer,
++    /// The popup's rect, in window points, as last drawn.
++    pub(crate) rect: [f32; 4],
++    /// The scale it draws at: its display's.
++    pub(crate) scale: f32,
++    /// Ordered in as a child of its owner.
++    pub(crate) shown: bool,
++    pub(crate) presents: u64,
++    /// The owner it is a child of: its NSWindow's address and number.
++    pub(crate) owner: (usize, i64),
++    pub(crate) panel: Retained<NSPanel>,
++    _view: Retained<NSView>,
++}
++
++impl Drop for Panel {
++    fn drop(&mut self) {
++        // SAFETY: AppKit calls on the main thread, where hosts live.
++        unsafe {
++            if let Some(parent) = self.panel.parentWindow() { parent.removeChildWindow(&self.panel); }
++        }
++        self.panel.orderOut(None);
++        self.panel.close();
++    }
++}
++
++/// A window's popup panels.
++#[derive(Default)]
++pub(crate) struct PopupHost {
++    panels: Vec<Panel>,
++    /// The window's instances when they aren't one slice of the stream.
++    window: Vec<Instance>,
++    /// Routes the mouse on the panels; made with the first panel.
++    router: Option<Router>,
++}
++
++/// `NSTrackingArea` options: entered and exited, moved, whether or not the app is active, over
++/// the view's visible rect.
++const TRACKING: usize = 0x01 | 0x02 | 0x80 | 0x200;
++
++/// Asks AppKit for mouse moves, entries and exits over `view` (they reach the `Router`).
++fn track_mouse(view: &NSView) {
++    // SAFETY: AppKit calls on the main thread; the view retains the area.
++    unsafe {
++        let area: objc2::rc::Allocated<AnyObject> = msg_send_id![class!(NSTrackingArea), alloc];
++        let area: Option<Retained<AnyObject>> = msg_send_id![area, initWithRect: NSRect::ZERO, options: TRACKING,
++            owner: view, userInfo: std::ptr::null::<AnyObject>()];
++        if let Some(area) = area { let _: () = msg_send![view, addTrackingArea: &*area]; }
++    }
++}
++
++/// `NSEventType` values the router handles.
++mod ev {
++    pub(super) const LEFT_DOWN: usize = 1;
++    pub(super) const LEFT_UP: usize = 2;
++    pub(super) const RIGHT_DOWN: usize = 3;
++    pub(super) const RIGHT_UP: usize = 4;
++    pub(super) const MOVED: usize = 5;
++    pub(super) const LEFT_DRAGGED: usize = 6;
++    pub(super) const RIGHT_DRAGGED: usize = 7;
++    pub(super) const ENTERED: usize = 8;
++    pub(super) const EXITED: usize = 9;
++    pub(super) const SCROLL: usize = 22;
++    pub(super) const OTHER_DOWN: usize = 25;
++    pub(super) const OTHER_UP: usize = 26;
++    pub(super) const OTHER_DRAGGED: usize = 27;
++    const ALL: [usize; 13] = [LEFT_DOWN, LEFT_UP, RIGHT_DOWN, RIGHT_UP, MOVED, LEFT_DRAGGED, RIGHT_DRAGGED, ENTERED, EXITED,
++        SCROLL, OTHER_DOWN, OTHER_UP, OTHER_DRAGGED];
++    pub(super) const MASK: u64 = {
++        let (mut m, mut i) = (0u64, 0);
++        while i < ALL.len() { m |= 1u64 << ALL[i]; i += 1; }
++        m
++    };
++    /// Presses of any button.
++    pub(super) const PRESSES: u64 = 1 << LEFT_DOWN | 1 << RIGHT_DOWN | 1 << OTHER_DOWN;
++}
++
++/// What the router shares with its host.
++#[derive(Default)]
++struct Routes {
++    /// Each shown panel: its popup's name, its window number and frame (AppKit), topmost last.
++    panels: Vec<(String, i64, NSRect)>,
++    queue: Vec<HostEvent>,
++    /// The popup the pointer is over, and the one a button went down on.
++    over: Option<String>,
++    pressed: Option<String>,
++    owner: Weak<Window>,
++    /// The owner's content rect (AppKit global points), as of the host's last frame or the
++    /// owner's last move.
++    parent: Option<NSRect>,
++}
++
++impl Routes {
++    /// Where `screen` (AppKit global points) is on the panel of `name`, in the popup's
++    /// top-down points.
++    fn local(&self, name: &str, screen: NSPoint) -> Option<[f32; 2]> {
++        let (_, _, f) = self.panels.iter().find(|p| p.0 == name)?;
++        Some([(screen.x - f.origin.x) as f32, (f.origin.y + f.size.height - screen.y) as f32])
++    }
++
++    /// The topmost panel under `screen`.
++    fn hit(&self, screen: NSPoint) -> Option<String> {
++        self.panels.iter().rev().find(|(_, _, f)| screen.x >= f.origin.x && screen.x < f.origin.x + f.size.width
++            && screen.y >= f.origin.y && screen.y < f.origin.y + f.size.height)
++            .map(|p| p.0.clone())
++    }
++
++    fn push(&mut self, popup: &str, screen: NSPoint, event: HostPointer) {
++        let Some(at) = self.local(popup, screen) else { return };
++        self.queue.push(HostEvent::Pointer { popup: popup.to_owned(), at, event, native: 0 });
++    }
++
++    /// Whether `screen` is in the owner's content: there the owner gets the same mouse event,
++    /// and its own move takes the pointer over.
++    fn in_parent(&self, screen: NSPoint) -> bool {
++        self.parent.is_some_and(|f| screen.x >= f.origin.x && screen.x < f.origin.x + f.size.width
++            && screen.y >= f.origin.y && screen.y < f.origin.y + f.size.height)
++    }
++
++    /// One AppKit mouse event at `screen`: true when it was on a popup and must not go on.
++    fn route(&mut self, kind: usize, screen: NSPoint, button: isize, wheel: (f32, f32)) -> bool {
++        let hit = self.hit(screen);
++        let button = match button {
++            0 => PointerButton::Primary,
++            1 => PointerButton::Secondary,
++            2 => PointerButton::Middle,
++            3 => PointerButton::Back,
++            4 => PointerButton::Forward,
++            n => PointerButton::Other(n as u16),
++        };
++        let dragged = matches!(kind, ev::LEFT_DRAGGED | ev::RIGHT_DRAGGED | ev::OTHER_DRAGGED);
++        let taken = match kind {
++            ev::LEFT_DOWN | ev::RIGHT_DOWN | ev::OTHER_DOWN => match hit {
++                Some(p) => {
++                    self.push(&p, screen, HostPointer::Press(button));
++                    self.pressed = Some(p);
++                    true
++                }
++                None => false,
++            },
++            ev::LEFT_UP | ev::RIGHT_UP | ev::OTHER_UP => match self.pressed.take() {
++                Some(p) => {
++                    self.push(&p, screen, HostPointer::Release(button));
++                    true
++                }
++                None => false,
++            },
++            // A drag that started on a popup stays its own wherever it goes.
++            _ if dragged && self.pressed.is_some() => {
++                let p = self.pressed.clone().unwrap_or_default();
++                self.push(&p, screen, HostPointer::Move);
++                true
++            }
++            ev::MOVED | ev::ENTERED | ev::EXITED | ev::LEFT_DRAGGED | ev::RIGHT_DRAGGED | ev::OTHER_DRAGGED => match hit {
++                Some(p) => {
++                    self.push(&p, screen, HostPointer::Move);
++                    self.over = Some(p);
++                    kind == ev::MOVED
++                }
++                None => {
++                    // Into the parent window, the window's own pointer events take over, as on X11
++                    // and Windows. The event goes on to the window, whose move sets the hover at
++                    // once; a `Leave` queued here would reach the runtime after it, at the next
++                    // frame, and clear that hover.
++                    if let Some(p) = self.over.take() && !self.in_parent(screen) { self.push(&p, screen, HostPointer::Leave); }
++                    false
++                }
++            },
++            ev::SCROLL => match hit {
++                Some(p) => {
++                    self.push(&p, screen, HostPointer::Wheel { dx: wheel.0, dy: wheel.1 });
++                    true
++                }
++                None => false,
++            },
++            _ => false,
++        };
++        if !self.queue.is_empty() && let Some(owner) = self.owner.upgrade() { owner.request_redraw(); }
++        taken
++    }
++}
++
++/// The local event monitor that routes the mouse on a host's panels.
++struct Router {
++    routes: Rc<RefCell<Routes>>,
++    token: Retained<AnyObject>,
++    /// The global monitor for presses in other apps.
++    global: Option<Retained<AnyObject>>,
++}
++
++impl Router {
++    fn new(owner: &Arc<Window>) -> Option<Router> {
++        let routes = Rc::new(RefCell::new(Routes { owner: Arc::downgrade(owner), ..Routes::default() }));
++        let seen = routes.clone();
++        let handler = block2::RcBlock::new(move |event: *mut NSEvent| -> *mut NSEvent {
++            // SAFETY: AppKit passes a live mouse event on the main thread.
++            let taken = unsafe {
++                let kind: usize = msg_send![event, type];
++                let at: NSPoint = msg_send![event, locationInWindow];
++                let window: *mut NSWindow = msg_send![event, window];
++                // Where the event is, in AppKit global points: the event's own place, so an
++                // event an app posts is routed where it says, not where the cursor is.
++                let screen = if window.is_null() { at } else {
++                    let r: NSRect = msg_send![window, convertRectToScreen: NSRect::new(at, NSSize::new(0.0, 0.0))];
++                    r.origin
++                };
++                let button: isize = msg_send![event, buttonNumber];
++                let wheel = if kind == ev::SCROLL {
++                    let dx: f64 = msg_send![event, scrollingDeltaX];
++                    let dy: f64 = msg_send![event, scrollingDeltaY];
++                    let precise: bool = msg_send![event, hasPreciseScrollingDeltas];
++                    // A line is 40 points, as `runtime::wheel_delta` counts them.
++                    let k = if precise { 1.0 } else { 40.0 };
++                    ((dx * k) as f32, (dy * k) as f32)
++                } else { (0.0, 0.0) };
++                seen.try_borrow_mut().is_ok_and(|mut r| r.route(kind, screen, button, wheel))
++            };
++            if taken { std::ptr::null_mut() } else { event }
++        });
++        // SAFETY: the handler outlives the monitor, which `Drop` removes.
++        let token: Option<Retained<AnyObject>> = unsafe {
++            msg_send_id![NSEvent::class(), addLocalMonitorForEventsMatchingMask: ev::MASK, handler: &*handler]
++        };
++        // A press that goes to another app (its windows, the menu bar, the Dock, the desktop)
++        // dismisses every popup. AppKit tells a global monitor only of events for other apps, and
++        // tells it of mouse events without the Accessibility permission.
++        let outside = routes.clone();
++        let global = block2::RcBlock::new(move |_: *mut NSEvent| {
++            if let Ok(mut r) = outside.try_borrow_mut() && !r.panels.is_empty() {
++                r.queue.push(HostEvent::Dismiss { popup: None, reason: crate::runtime::popup_api::DismissReason::OutsideClick });
++                if let Some(owner) = r.owner.upgrade() { owner.request_redraw(); }
++            }
++        });
++        // SAFETY: as above.
++        let global: Option<Retained<AnyObject>> = unsafe {
++            msg_send_id![NSEvent::class(), addGlobalMonitorForEventsMatchingMask: ev::PRESSES, handler: &*global]
++        };
++        Some(Router { routes, token: token?, global })
++    }
++}
++
++impl Drop for Router {
++    fn drop(&mut self) {
++        // SAFETY: the tokens came from addLocalMonitorForEventsMatchingMask and
++        // addGlobalMonitorForEventsMatchingMask.
++        unsafe {
++            let _: () = msg_send![NSEvent::class(), removeMonitor: &*self.token];
++            if let Some(global) = &self.global { let _: () = msg_send![NSEvent::class(), removeMonitor: &**global]; }
++        }
++    }
++}
++
++/// Every display, and where `owner`'s content is, in global top-down points.
++fn screen_geometry(mtm: MainThreadMarker, owner: &NSWindow) -> ScreenGeometry {
++    let screens = NSScreen::screens(mtm);
++    // AppKit's global space is bottom-up from the primary display's bottom-left.
++    let height = screens.iter().next().map_or(0.0, |s| s.frame().size.height);
++    let top_down = |r: NSRect| [r.origin.x as f32, (height - r.origin.y - r.size.height) as f32, r.size.width as f32, r.size.height as f32];
++    let monitors = screens.iter().map(|s| Monitor::new(top_down(s.visibleFrame()), s.backingScaleFactor() as f32)).collect();
++    let content = top_down(owner.contentRectForFrameRect(owner.frame()));
++    ScreenGeometry { origin: [content[0], content[1]], monitors }
++}
++
++/// The panel frame (AppKit) for a popup at `origin` (window device pixels) of `size` device
++/// pixels, in a window whose content rect (AppKit) is `content`.
++pub(crate) fn panel_frame(content: NSRect, origin: [f32; 2], size: (u32, u32), scale: f32) -> NSRect {
++    let s = f64::from(scale);
++    let (w, h) = (f64::from(size.0) / s, f64::from(size.1) / s);
++    let top = content.origin.y + content.size.height - f64::from(origin[1]) / s;
++    NSRect::new(NSPoint::new(content.origin.x + f64::from(origin[0]) / s, top - h), NSSize::new(w, h))
++}
++
++/// Sets the scale of `view`'s layer (the CAMetalLayer wgpu draws into), so a surface of `scale`
++/// device pixels per point fills the view one to one.
++fn set_contents_scale(view: &NSView, scale: f32) {
++    // SAFETY: AppKit and Core Animation calls on the main thread; the layer belongs to the view.
++    unsafe {
++        let layer: *mut AnyObject = msg_send![view, layer];
++        if !layer.is_null() { let _: () = msg_send![layer, setContentsScale: f64::from(scale)]; }
++    }
++}
++
++fn same(a: NSRect, b: NSRect) -> bool {
++    (a.origin.x - b.origin.x).abs() < 0.01 && (a.origin.y - b.origin.y).abs() < 0.01
++        && (a.size.width - b.size.width).abs() < 0.01 && (a.size.height - b.size.height).abs() < 0.01
++}
++
++pub(crate) fn number(window: &NSWindow) -> i64 {
++    // SAFETY: a property read on the main thread.
++    unsafe { window.windowNumber() as i64 }
++}
++
++impl Panel {
++    fn new(mtm: MainThreadMarker, name: &str, gpu: &Gpu, srgb_blend: bool, size: (u32, u32), frame: NSRect) -> Result<Panel, String> {
++        // SAFETY: AppKit calls on the main thread; the panel and view are retained here.
++        let panel: Retained<NSPanel> = unsafe {
++            msg_send_id![mtm.alloc::<NSPanel>(), initWithContentRect: frame,
++                styleMask: NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel,
++                backing: NSBackingStoreType::NSBackingStoreBuffered,
++                defer: false]
++        };
++        // SAFETY: as above.
++        let view = unsafe { NSView::initWithFrame(mtm.alloc(), NSRect::new(NSPoint::new(0.0, 0.0), frame.size)) };
++        // SAFETY: property writes on the main thread.
++        unsafe {
++            panel.setReleasedWhenClosed(false);
++            panel.setHidesOnDeactivate(false);
++            panel.setAnimationBehavior(objc2_app_kit::NSWindowAnimationBehavior::None);
++        }
++        panel.setOpaque(false);
++        panel.setHasShadow(false);
++        // SAFETY: a class method with no preconditions.
++        let clear = unsafe { NSColor::clearColor() };
++        panel.setBackgroundColor(Some(&clear));
++        panel.setIgnoresMouseEvents(false);
++        panel.setAcceptsMouseMovedEvents(true);
++        view.setWantsLayer(true);
++        track_mouse(&view);
++        panel.setContentView(Some(&view));
++        panel.setFrame_display(frame, false);
++        let surface = {
++            use winit::raw_window_handle::{AppKitDisplayHandle, AppKitWindowHandle, RawDisplayHandle, RawWindowHandle};
++            let ptr = std::ptr::NonNull::from(&*view).cast();
++            // SAFETY: the panel keeps its view (and the layer wgpu puts on it) alive while this
++            // surface lives: `Panel` drops the surface first.
++            unsafe {
++                gpu.instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
++                    raw_display_handle: Some(RawDisplayHandle::AppKit(AppKitDisplayHandle::new())),
++                    raw_window_handle: RawWindowHandle::AppKit(AppKitWindowHandle::new(ptr)),
++                })
++            }.map_err(|e| format!("could not create its surface: {e}"))?
++        };
++        let (mut config, translucent) = crate::window::surface_config(&surface, &gpu.adapter, size, srgb_blend)
++            .ok_or("the GPU adapter can't present to the panel")?;
++        config.alpha_mode = translucent.unwrap_or(wgpu::CompositeAlphaMode::Opaque);
++        crate::window::configure(&surface, gpu, &config)?;
++        crate::platform::macos::pin_contents_top_left(&surface);
++        let target = if srgb_blend { config.format.remove_srgb_suffix() } else { config.format };
++        let popup = PopupRenderer::new(&gpu.device, target, srgb_blend);
++        Ok(Panel { name: name.to_owned(), surface, config, popup, rect: [0.0; 4], scale: 0.0, shown: false, presents: 0, owner: (0, 0), panel, _view: view })
++    }
++
++    /// Attaches the panel to `owner` as a child window above it, which orders it in.
++    fn attach(&mut self, owner: &NSWindow) {
++        // SAFETY: AppKit calls on the main thread; both windows are alive.
++        unsafe {
++            if let Some(parent) = self.panel.parentWindow() { parent.removeChildWindow(&self.panel); }
++            owner.addChildWindow_ordered(&self.panel, NSWindowOrderingMode::NSWindowAbove);
++        }
++        self.owner = (owner as *const NSWindow as usize, number(owner));
++    }
++}
++
++impl PopupHost {
++    /// The instances the window draws this frame, all but its popups'.
++    pub(crate) fn window_instances<'a>(&'a mut self, split: &Split, all: &'a [Instance]) -> &'a [Instance] {
++        split.window_instances(all, &mut self.window)
++    }
++
++    /// After the window presented its frame: makes, places, draws and closes the panels for the
++    /// popups this frame painted. A popup that started leaving closes its panel at once.
++    /// It shows popups on every window without a compositor.
++    pub(crate) fn hosts(&mut self, _: &Window) -> bool { true }
++    /// Closes every panel, topmost first, before the parent window hides, loses its surface or
++    /// goes: a hidden window draws no frame that would close them. A popup the view still paints
++    /// is made again when the window draws next.
++    pub(crate) fn close_all(&mut self) {
++        while let Some(p) = self.panels.pop() { watch(Moment::Closing(&p)); }
++        if let Some(router) = &self.router && let Ok(mut r) = router.routes.try_borrow_mut() {
++            r.panels.clear();
++            (r.over, r.pressed) = (None, None);
++        }
++    }
++    /// AppKit moves child windows with their parent.
++    pub(crate) fn follows_parent(&self) -> bool { true }
++    /// The host places popups with `popup_api::place_in_window` (the app's request).
++    pub(crate) fn places(&self) -> bool { false }
++
++    pub(crate) fn screen(&self, owner: &Window) -> Option<ScreenGeometry> {
++        let mtm = MainThreadMarker::new()?;
++        let ns = crate::platform::macos::ns_window(owner)?;
++        Some(screen_geometry(mtm, &ns))
++    }
++
++    /// What the router saw on the panels since the last call.
++    pub(crate) fn take_input(&mut self) -> Vec<HostEvent> {
++        self.router.as_ref().map(|r| std::mem::take(&mut r.routes.borrow_mut().queue)).unwrap_or_default()
++    }
++
++    pub(crate) fn frame<S: 'static>(&mut self, owner: &Arc<Window>, gpu: &Gpu, rt: &mut crate::Runtime<S>) {
++        if rt.popup_runs.popups().is_empty() && self.panels.is_empty() { return; }
++        let Some(mtm) = MainThreadMarker::new() else { return };
++        let Some(owner_ns) = crate::platform::macos::ns_window(owner) else { return };
++        let scale = owner_ns.backingScaleFactor() as f32;
++        let content = owner_ns.contentRectForFrameRect(owner_ns.frame());
++        let owner_addr = Retained::as_ptr(&owner_ns) as usize;
++        // Each popup draws at the scale of the display it is on: one on a display of another
++        // scale is painted again at that scale.
++        let wants: Vec<(String, f32)> = rt.popup_runs.popups().iter().filter(|p| !p.exiting)
++            .map(|p| (p.name.clone(), rt.popup_display_scale(&p.name).unwrap_or(scale))).collect();
++        rt.paint_popups_at(&wants);
++        let rt = &*rt;
++        let popups: Vec<&PopupPaint> = rt.popup_runs.popups().iter().filter(|p| !p.exiting).collect();
++        self.panels.retain(|p| {
++            let keep = popups.iter().any(|q| q.name == p.name);
++            if !keep { watch(Moment::Closing(p)); }
++            keep
++        });
++        let srgb = rt.srgb_blend();
++        for &popup in &popups {
++            let scaled = rt.popup_runs.scaled(&popup.name);
++            let (rect, scale) = scaled.map_or((popup.rect, scale), |(r, _)| (r.rect, r.scale));
++            let (origin, size) = surface_pixels(rect, scale);
++            let want = panel_frame(content, origin, size, scale);
++            let k = match self.panels.iter().position(|p| p.name == popup.name) {
++                Some(k) => k,
++                None => {
++                    watch(Moment::Making(&popup.name));
++                    match Panel::new(mtm, &popup.name, gpu, srgb, size, want) {
++                        Ok(panel) => {
++                            self.panels.push(panel);
++                            watch(Moment::Made(&self.panels[self.panels.len() - 1]));
++                            self.panels.len() - 1
++                        }
++                        Err(why) => {
++                            watch(Moment::Failed(&popup.name, &why));
++                            eprintln!("rune: native popup {}: {why}", popup.name);
++                            continue;
++                        }
++                    }
++                }
++            };
++            let panel = &mut self.panels[k];
++            panel.rect = popup.rect;
++            if panel.scale != scale {
++                // One surface pixel per device pixel of the display the panel is on.
++                panel.scale = scale;
++                set_contents_scale(&panel._view, scale);
++            }
++            // The host's native window was made again (`App::release_gpu_when_closed`): a panel
++            // already shown goes to the new one. One not shown yet attaches when it orders in.
++            if panel.shown && panel.owner != (owner_addr, number(&owner_ns)) {
++                watch(Moment::Reattaching(panel, &owner_ns));
++                panel.attach(&owner_ns);
++            }
++            if (panel.config.width, panel.config.height) != size {
++                (panel.config.width, panel.config.height) = size;
++                if let Err(why) = crate::window::configure(&panel.surface, gpu, &panel.config) {
++                    watch(Moment::Failed(&panel.name, &why));
++                    continue;
++                }
++            }
++            if !same(panel.panel.frame(), want) {
++                watch(Moment::Placing(panel, want));
++                panel.panel.setFrame_display(want, false);
++            }
++            // A hidden panel reads as occluded, and wgpu gives it no drawable unless it is
++            // presumed shown. One on screen and covered waits, keeping what it shows.
++            let presumed = !panel.shown || !panel.panel.isVisible();
++            if !presumed && crate::platform::macos::surface_occluded(&panel.surface) { continue; }
++            let shown_guard = if presumed { crate::platform::macos::PresumeShown::new(&panel.surface) } else { None };
++            let texture = match panel.surface.get_current_texture() {
++                wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
++                other => {
++                    let lost = matches!(other, wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost);
++                    watch(Moment::Failed(&panel.name, if lost { "no drawable: outdated or lost" } else { "no drawable" }));
++                    if lost { let _ = crate::window::configure(&panel.surface, gpu, &panel.config); }
++                    continue;
++                }
++            };
++            drop(shown_guard);
++            let target = if srgb { panel.config.format.remove_srgb_suffix() } else { panel.config.format };
++            let view = texture.texture.create_view(&wgpu::TextureViewDescriptor {
++                format: (target != panel.config.format).then_some(target),
++                ..Default::default()
++            });
++            let mut enc = gpu.device.create_command_encoder(&Default::default());
++            match scaled {
++                Some(run) => panel.popup.draw_scaled(gpu, run, &view, &mut enc),
++                None => panel.popup.draw(gpu, &rt.text.atlas, &rt.instances, popup, scale, &view, &mut enc),
++            }
++            panel.popup.submit(&gpu.queue, enc);
++            gpu.queue.present(texture);
++            panel.presents += 1;
++            watch(Moment::Presented(panel, want, presumed));
++            if panel.shown { continue; }
++            // The first frame: on the GPU before the panel comes on screen with it.
++            let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
++            watch(Moment::OrderingIn(panel));
++            panel.attach(&owner_ns);
++            panel.shown = true;
++            watch(Moment::OrderedIn(panel));
++        }
++        if self.router.is_none() && !self.panels.is_empty() { self.router = Router::new(owner); }
++        if let Some(router) = &self.router && let Ok(mut routes) = router.routes.try_borrow_mut() {
++            routes.parent = Some(content);
++            routes.panels = self.panels.iter().filter(|p| p.shown).map(|p| (p.name.clone(), number(&p.panel), p.panel.frame())).collect();
++            let gone = |name: &Option<String>, panels: &[(String, i64, NSRect)]| name.as_ref().is_some_and(|n| !panels.iter().any(|p| &p.0 == n));
++            if gone(&routes.over, &routes.panels) { routes.over = None; }
++            if gone(&routes.pressed, &routes.panels) { routes.pressed = None; }
++        }
++        watch(Moment::Panels(self as *const Self as usize, owner, &self.panels, false));
++    }
++
++    /// The owner moved (`windowDidMove`).
++    pub(crate) fn owner_moved(&self, owner: &Arc<Window>) {
++        if let Some(router) = &self.router && let Ok(mut routes) = router.routes.try_borrow_mut()
++            && let Some(ns) = crate::platform::macos::ns_window(owner) {
++            routes.parent = Some(ns.contentRectForFrameRect(ns.frame()));
++        }
++        watch(Moment::Panels(self as *const Self as usize, owner, &self.panels, true));
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn a_panel_frame_hangs_from_the_content_top_left() {
++        // Content 400x300 pt with its bottom-left at (100, 50) (AppKit, bottom-up).
++        let content = NSRect::new(NSPoint::new(100.0, 50.0), NSSize::new(400.0, 300.0));
++        // A popup at (20, 250) pt, 220x300 pt, at 2x: below the content's bottom edge.
++        let (origin, size) = surface_pixels([20.0, 250.0, 220.0, 300.0], 2.0);
++        let f = panel_frame(content, origin, size, 2.0);
++        assert_eq!((f.origin.x, f.size.width, f.size.height), (120.0, 220.0, 300.0));
++        // Its top is 250 pt below the content top (350): 100; its bottom 300 pt lower.
++        assert_eq!(f.origin.y + f.size.height, 100.0);
++        assert_eq!(f.origin.y, -200.0);
++    }
++
++    /// A panel at (100..300, 100..200) over the bottom of a parent whose content is
++    /// (0..400, 150..450), in AppKit's bottom-up points.
++    fn routes() -> Routes {
++        let panel = NSRect::new(NSPoint::new(100.0, 100.0), NSSize::new(200.0, 100.0));
++        let parent = NSRect::new(NSPoint::new(0.0, 150.0), NSSize::new(400.0, 300.0));
++        Routes { panels: vec![("menu".to_owned(), 1, panel)], parent: Some(parent), ..Routes::default() }
++    }
++
++    fn events(r: &mut Routes) -> Vec<HostPointer> {
++        std::mem::take(&mut r.queue).into_iter().map(|e| match e {
++            HostEvent::Pointer { event, .. } => event,
++            _ => panic!("only pointer events"),
++        }).collect()
++    }
++
++    #[test]
++    fn a_move_from_a_panel_into_its_parent_queues_no_leave() {
++        let mut r = routes();
++        assert!(r.route(ev::MOVED, NSPoint::new(150.0, 120.0), 0, (0.0, 0.0)), "a move on the panel is the popup's");
++        assert_eq!(events(&mut r), [HostPointer::Move]);
++        // Up into the parent's content, outside the panel: the parent gets this move.
++        assert!(!r.route(ev::MOVED, NSPoint::new(150.0, 300.0), 0, (0.0, 0.0)), "the move goes on to the parent");
++        assert_eq!(events(&mut r), [], "no Leave that would clear the hover the parent's move sets");
++        assert_eq!(r.over, None);
++    }
++
++    #[test]
++    fn a_move_from_a_panel_to_outside_every_window_queues_a_leave() {
++        let mut r = routes();
++        r.route(ev::MOVED, NSPoint::new(150.0, 120.0), 0, (0.0, 0.0));
++        events(&mut r);
++        r.route(ev::MOVED, NSPoint::new(150.0, 50.0), 0, (0.0, 0.0));
++        assert_eq!(events(&mut r), [HostPointer::Leave]);
++    }
++
++    #[test]
++    fn a_drag_from_a_panel_released_over_the_parent_leaves_no_late_leave() {
++        let mut r = routes();
++        r.route(ev::MOVED, NSPoint::new(150.0, 120.0), 0, (0.0, 0.0));
++        r.route(ev::LEFT_DOWN, NSPoint::new(150.0, 120.0), 0, (0.0, 0.0));
++        r.route(ev::LEFT_DRAGGED, NSPoint::new(150.0, 300.0), 0, (0.0, 0.0));
++        r.route(ev::LEFT_UP, NSPoint::new(150.0, 300.0), 0, (0.0, 0.0));
++        events(&mut r);
++        r.route(ev::MOVED, NSPoint::new(160.0, 300.0), 0, (0.0, 0.0));
++        assert_eq!(events(&mut r), [], "the parent's own move has the pointer");
++    }
++}

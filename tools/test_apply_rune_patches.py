@@ -131,6 +131,29 @@ class ApplyRunePatches(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual((self.read("a.txt"), self.read("c.txt")), ("one, patched\n", "new\n"))
 
+    def test_cargo_taking_lines_out_of_cargo_lock_keeps_the_patches_on(self):
+        # A build in the checkout removes the source and checksum lines of a crate that
+        # .cargo/config.toml replaces. That is not a change to the patches.
+        self.write("Cargo.lock", "[[package]]\nname = \"a\"\n\n[[package]]\nname = \"winit\"\nsource = \"registry\"\nchecksum = \"x\"\n")
+        git(self.rune, "add", "Cargo.lock")
+        git(self.rune, "commit", "-q", "-m", "lock")
+        self.rev = git(self.rune, "rev-parse", "HEAD").strip()
+        git(self.maker, "pull", "-q")
+        self.patch("rune-a", "Cargo.lock", "[[package]]\nname = \"a\"\ndependencies = [\"b\"]\n\n[[package]]\nname = \"winit\"\nsource = \"registry\"\nchecksum = \"x\"\n")
+        self.assertEqual(self.run_script(["rune-a"]).returncode, 0)
+        built = "[[package]]\nname = \"a\"\ndependencies = [\"b\"]\n\n[[package]]\nname = \"winit\"\n"
+        self.write("Cargo.lock", built)
+        again = self.run_script(["rune-a"])
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertIn("all patches are already applied", again.stdout)
+        self.assertEqual(self.read("Cargo.lock"), built)
+        # A reset of the patch's own line still shows.
+        self.write("Cargo.lock", "[[package]]\nname = \"a\"\n\n[[package]]\nname = \"winit\"\n")
+        r = self.run_script(["rune-a"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("applied rune-a.patch", r.stdout)
+        self.assertIn("dependencies", self.read("Cargo.lock"))
+
     def test_a_patch_that_changed_takes_all_patches_off_and_on_again(self):
         self.patch("rune-a", "a.txt", "one, patched\n")
         self.patch("rune-b", "b.txt", "two, patched\n")

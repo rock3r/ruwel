@@ -1,0 +1,810 @@
+diff --git a/crates/rune/src/native_popup/windows.rs b/crates/rune/src/native_popup/windows.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..5de261849cf8a64f7e0b45c3fd830ec40c7d5f9f
+--- /dev/null
++++ b/crates/rune/src/native_popup/windows.rs
+@@ -0,0 +1,622 @@
++//! The Windows popup host: one Win32 window per popup, owned by the popup's parent window, with
++//! its own wgpu surface (DX12 through DirectComposition, as every Rune surface on Windows) and
++//! `PopupRenderer` on the parent's GPU device.
++//!
++//! The host makes the window itself with `CreateWindowExW`, not with winit: `frame` has no event
++//! loop to make a winit window with, and the host needs the window's messages. Styles:
++//! `WS_POPUP` with the parent as owner (it stays above the parent, hides when the parent is
++//! minimised, and goes away when the parent is destroyed), `WS_EX_NOACTIVATE` (a click on it never
++//! activates it, so the parent keeps the keyboard), `WS_EX_TOOLWINDOW` (no taskbar button, no
++//! Alt+Tab entry) and `WS_EX_NOREDIRECTIONBITMAP` (DirectComposition draws it, as Rune's overlays).
++//!
++//! A new popup window is made hidden, at its place and size. Its first frame is drawn and
++//! presented while it is hidden, the GPU is waited for, and only then is it shown with
++//! `SW_SHOWNOACTIVATE`: it comes on screen at its place with its first frame.
++//!
++//! Owned windows do not move with their owner. `follows_parent` is false, so the window
++//! dismisses its popups when it moves or resizes (`ParentMoved`, `ParentResized`). Until the
++//! app drops them, `owner_moved` moves the popup windows by the owner's move, in the same
++//! message, so no frame shows them at the old place.
++//!
++//! Input: each popup window's own messages. Mouse messages become `HostEvent::Pointer` for that
++//! popup, in its points. A press captures the mouse (`SetCapture`), so a drag that starts on a
++//! popup stays with it until the buttons go up. `WM_MOUSEACTIVATE` answers `MA_NOACTIVATE`.
++//!
++//! Dismissal the host adds: a press on the owner's non-client area (its title bar or frame),
++//! which winit does not report, is `OutsideClick`. A press in another app or on the desktop
++//! activates that app, so the owner loses focus: the window reports `ParentDeactivated`.
++//!
++//! Scale: each popup draws at the scale of the display it is on (`Runtime::popup_display_scale`).
++//! One on a display whose scale is not its owner's is painted again at that scale
++//! (`Runtime::paint_popups_at`), and its window gets that many device pixels per point. Windows has
++//! no global space in points, so the host places the window's top-left from the owner's client
++//! origin at the owner's scale, and sizes it at the popup's scale.
++
++use super::HostEvent;
++use crate::input::canvas_input::PointerButton;
++use crate::render::{Gpu, Instance};
++use crate::runtime::popup_api::{DismissReason, HostPointer, Monitor, ScreenGeometry};
++use crate::runtime::popup_surface::{PopupPaint, PopupRenderer, Split, surface_pixels};
++use std::cell::{Cell, RefCell};
++use std::collections::HashMap;
++use std::rc::Rc;
++use std::sync::{Arc, Weak};
++use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
++use windows_sys::Win32::Graphics::Gdi::{ClientToScreen, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, ScreenToClient, ValidateRect};
++use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
++use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
++use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetCapture, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
++use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
++use windows_sys::Win32::UI::WindowsAndMessaging::*;
++use winit::window::Window;
++
++/// Something the host just did, for a watcher that set `WATCH` (the native popup probe): the
++/// popup's name, what happened, the popup window's rect then (`GetWindowRect`, physical desktop
++/// pixels), the rect its popup asks for, and a count (presents so far). Nothing the host does
++/// depends on it.
++pub(crate) type Watch = fn(&str, &'static str, [i32; 4], [i32; 4], u64);
++
++thread_local! {
++    static WATCH: Cell<Option<Watch>> = const { Cell::new(None) };
++    /// The routes of every popup window and of every owner a host subclassed, by HWND.
++    static ROUTES: RefCell<HashMap<usize, std::rc::Weak<RefCell<Routes>>>> = RefCell::new(HashMap::new());
++}
++
++fn watch(name: &str, what: &'static str, hwnd: HWND, want: [i32; 4], n: u64) {
++    if let Some(f) = WATCH.get() { f(name, what, window_rect(hwnd), want, n); }
++}
++
++/// `hwnd`'s rect as `[x, y, w, h]` in physical desktop pixels.
++pub(crate) fn window_rect(hwnd: HWND) -> [i32; 4] {
++    let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
++    // SAFETY: GetWindowRect writes `r`; a dead window leaves it zero.
++    unsafe { GetWindowRect(hwnd, &mut r) };
++    [r.left, r.top, r.right - r.left, r.bottom - r.top]
++}
++
++/// Where `hwnd`'s client area starts, in physical desktop pixels.
++fn client_origin(hwnd: HWND) -> POINT {
++    let mut p = POINT { x: 0, y: 0 };
++    // SAFETY: ClientToScreen writes `p`.
++    unsafe { ClientToScreen(hwnd, &mut p) };
++    p
++}
++
++const CLASS: &str = "RunePopup";
++/// `SetWindowSubclass`'s id for the owner hook: "RPOP".
++const SUBCLASS_ID: usize = 0x52504f50;
++const WM_MOUSELEAVE: u32 = 0x02A3;
++const MK_SHIFT: usize = 0x0004;
++/// Every mouse button bit of a mouse message's `wParam`.
++const MK_BUTTONS: usize = 0x0001 | 0x0002 | 0x0010 | 0x0020 | 0x0040;
++
++fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
++
++/// Registers the popup window class once per process.
++fn class() -> &'static [u16] {
++    static CLASS_NAME: std::sync::OnceLock<Vec<u16>> = std::sync::OnceLock::new();
++    CLASS_NAME.get_or_init(|| {
++        let name = wide(CLASS);
++        // SAFETY: a class description that lives for the call; the name is copied.
++        unsafe {
++            let wc = WNDCLASSEXW {
++                cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
++                style: 0,
++                lpfnWndProc: Some(popup_proc),
++                cbClsExtra: 0,
++                cbWndExtra: 0,
++                hInstance: GetModuleHandleW(std::ptr::null()),
++                hIcon: std::ptr::null_mut(),
++                hCursor: LoadCursorW(std::ptr::null_mut(), IDC_ARROW),
++                hbrBackground: std::ptr::null_mut(),
++                lpszMenuName: std::ptr::null(),
++                lpszClassName: name.as_ptr(),
++                hIconSm: std::ptr::null_mut(),
++            };
++            RegisterClassExW(&wc);
++        }
++        name
++    })
++}
++
++/// What the popup windows' and the owner's messages share with their host.
++#[derive(Default)]
++struct Routes {
++    /// Each shown popup window, its popup's name and the scale it draws at (device pixels per
++    /// point).
++    popups: Vec<(usize, String, f32)>,
++    queue: Vec<HostEvent>,
++    /// The popup the buttons went down on, until they are all up.
++    pressed: Option<String>,
++    /// The popup window `TrackMouseEvent` watches for a leave.
++    tracking: Option<usize>,
++    owner: Weak<Window>,
++    owner_hwnd: usize,
++}
++
++impl Routes {
++    fn name(&self, hwnd: HWND) -> Option<String> {
++        self.popups.iter().find(|p| p.0 == hwnd as usize).map(|p| p.1.clone())
++    }
++
++    /// `client` is in device pixels of `popup`'s window; the event goes in its points.
++    fn push(&mut self, popup: String, client: POINT, event: HostPointer) {
++        let s = self.popups.iter().find(|p| p.1 == popup).map_or(1.0, |p| p.2);
++        let s = if s > 0.0 { s } else { 1.0 };
++        self.queue.push(HostEvent::Pointer { popup, at: [client.x as f32 / s, client.y as f32 / s], event, native: 0 });
++    }
++
++    fn wake(&self) {
++        if !self.queue.is_empty() && let Some(owner) = self.owner.upgrade() { owner.request_redraw(); }
++    }
++}
++
++/// Whether a popup window's `WM_MOUSELEAVE`, with the cursor now over window `under` (0: none),
++/// is a `Leave` for Rune: not when `under` is the owner or another popup of the same owner.
++fn leaves_to_rune(r: &Routes, under: usize) -> bool {
++    under == 0 || (under != r.owner_hwnd && !r.popups.iter().any(|p| p.0 == under))
++}
++
++fn routes_of(hwnd: HWND) -> Option<Rc<RefCell<Routes>>> {
++    ROUTES.with(|r| r.borrow().get(&(hwnd as usize)).and_then(|w| w.upgrade()))
++}
++
++fn button_of(message: u32, wparam: WPARAM) -> Option<(bool, PointerButton)> {
++    let x = || if (wparam >> 16) & 0xffff == 1 { PointerButton::Back } else { PointerButton::Forward };
++    Some(match message {
++        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => (true, PointerButton::Primary),
++        WM_LBUTTONUP => (false, PointerButton::Primary),
++        WM_RBUTTONDOWN | WM_RBUTTONDBLCLK => (true, PointerButton::Secondary),
++        WM_RBUTTONUP => (false, PointerButton::Secondary),
++        WM_MBUTTONDOWN | WM_MBUTTONDBLCLK => (true, PointerButton::Middle),
++        WM_MBUTTONUP => (false, PointerButton::Middle),
++        WM_XBUTTONDOWN | WM_XBUTTONDBLCLK => (true, x()),
++        WM_XBUTTONUP => (false, x()),
++        _ => return None,
++    })
++}
++
++/// A wheel message's scroll in points: a notch is 120, and a line is 40 points, as
++/// `runtime::wheel_delta` counts winit's lines (which turns the horizontal wheel round, as winit
++/// does). Shift turns a vertical wheel horizontal, as for the window.
++fn wheel_points(message: u32, wparam: WPARAM) -> (f32, f32) {
++    let notches = ((wparam >> 16) as u16 as i16) as f32 / WHEEL_DELTA as f32;
++    let (dx, dy) = if message == WM_MOUSEWHEEL { (0.0, notches * 40.0) } else { (-notches * 40.0, 0.0) };
++    if wparam & MK_SHIFT != 0 && dx == 0.0 { (dy, 0.0) } else { (dx, dy) }
++}
++
++/// A hidden popup window owned by `owner`, at `at` (physical desktop pixels).
++fn create_window(owner: HWND, at: [i32; 4]) -> Result<HWND, String> {
++    let class = class();
++    // SAFETY: a hidden window owned by `owner`, which this thread made.
++    let hwnd = unsafe {
++        CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP, class.as_ptr(), class.as_ptr(),
++            WS_POPUP, at[0], at[1], at[2], at[3], owner, std::ptr::null_mut(), GetModuleHandleW(std::ptr::null()), std::ptr::null())
++    };
++    if hwnd.is_null() {
++        // SAFETY: reads this thread's last error.
++        return Err(format!("CreateWindowExW failed: Win32 error {}", unsafe { windows_sys::Win32::Foundation::GetLastError() }));
++    }
++    Ok(hwnd)
++}
++
++fn client_point(lparam: LPARAM) -> POINT { POINT { x: lparam as i16 as i32, y: (lparam >> 16) as i16 as i32 } }
++
++/// The popup windows' window procedure.
++unsafe extern "system" fn popup_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
++    match message {
++        // A click must not activate the popup: the parent keeps the keyboard.
++        WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
++        // DirectComposition draws the window; there is nothing to erase or paint with GDI.
++        WM_ERASEBKGND => return 1,
++        WM_PAINT => {
++            // SAFETY: validates the whole client area of this live window.
++            unsafe { ValidateRect(hwnd, std::ptr::null()) };
++            return 0;
++        }
++        // The popup keeps its size on another display: its host sizes it.
++        WM_DPICHANGED => return 0,
++        _ => {}
++    }
++    if let Some(routes) = routes_of(hwnd) && let Ok(mut r) = routes.try_borrow_mut() && let Some(name) = r.name(hwnd) {
++        let handled = match message {
++            WM_MOUSEMOVE => {
++                if r.tracking != Some(hwnd as usize) {
++                    let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
++                    // SAFETY: asks for a WM_MOUSELEAVE on this live window.
++                    unsafe { TrackMouseEvent(&mut t) };
++                    r.tracking = Some(hwnd as usize);
++                }
++                // A drag that started on another popup belongs to that one (it has the capture).
++                let to = r.pressed.clone().unwrap_or(name);
++                r.push(to, client_point(lparam), HostPointer::Move);
++                true
++            }
++            WM_MOUSELEAVE => {
++                if r.tracking == Some(hwnd as usize) { r.tracking = None; }
++                // Onto the parent window, the window's own events take the pointer over; onto
++                // another popup, that popup's WM_MOUSEMOVE does. Either may come before this
++                // leave, and a Leave after it would clear the hover it set.
++                let mut p = POINT { x: 0, y: 0 };
++                // SAFETY: plain reads of the cursor and the window under it.
++                let under = unsafe { GetCursorPos(&mut p); WindowFromPoint(p) };
++                if r.pressed.is_none() && leaves_to_rune(&r, under as usize) {
++                    // SAFETY: converts a point to this window's client space.
++                    unsafe { ScreenToClient(hwnd, &mut p) };
++                    r.push(name, p, HostPointer::Leave);
++                }
++                true
++            }
++            WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
++                let mut p = client_point(lparam);
++                // SAFETY: wheel messages carry screen coordinates.
++                unsafe { ScreenToClient(hwnd, &mut p) };
++                let (dx, dy) = wheel_points(message, wparam);
++                r.push(name, p, HostPointer::Wheel { dx, dy });
++                true
++            }
++            WM_CAPTURECHANGED => {
++                r.pressed = None;
++                false
++            }
++            _ => match button_of(message, wparam) {
++                Some((true, button)) => {
++                    // SAFETY: this thread's window takes the mouse until the buttons go up.
++                    if unsafe { GetCapture() } != hwnd { unsafe { SetCapture(hwnd) }; }
++                    let to = r.pressed.clone().unwrap_or(name);
++                    r.pressed = Some(to.clone());
++                    r.push(to, client_point(lparam), HostPointer::Press(button));
++                    true
++                }
++                Some((false, button)) => {
++                    let to = r.pressed.clone().unwrap_or(name);
++                    r.push(to, client_point(lparam), HostPointer::Release(button));
++                    if wparam & MK_BUTTONS == 0 {
++                        r.pressed = None;
++                        // SAFETY: gives back the mouse this window took.
++                        unsafe { ReleaseCapture() };
++                    }
++                    true
++                }
++                None => false,
++            },
++        };
++        r.wake();
++        drop(r);
++        if handled { return 0; }
++    }
++    // SAFETY: the default handling of every other message.
++    unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
++}
++
++/// The owner's subclass: a press on its non-client area (title bar, frame) is outside every
++/// popup, and winit does not report it.
++unsafe extern "system" fn owner_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM, _: usize, _: usize) -> LRESULT {
++    if matches!(message, WM_NCLBUTTONDOWN | WM_NCRBUTTONDOWN | WM_NCMBUTTONDOWN | WM_NCXBUTTONDOWN | WM_NCLBUTTONDBLCLK)
++        && let Some(routes) = routes_of(hwnd) && let Ok(mut r) = routes.try_borrow_mut() && !r.popups.is_empty() {
++        r.queue.push(HostEvent::Dismiss { popup: None, reason: DismissReason::OutsideClick });
++        r.wake();
++    }
++    // SAFETY: the next handler in the owner's chain.
++    unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
++}
++
++/// One popup's window.
++pub(crate) struct Popup {
++    pub(crate) name: String,
++    /// Taken before the window is destroyed.
++    surface: Option<wgpu::Surface<'static>>,
++    pub(crate) config: wgpu::SurfaceConfiguration,
++    popup: PopupRenderer,
++    pub(crate) hwnd: HWND,
++    /// The owner it was made for.
++    owner: HWND,
++    /// Its rect in physical desktop pixels, as last placed.
++    placed: Cell<[i32; 4]>,
++    /// Its origin in the owner's client area, in physical pixels.
++    pub(crate) offset: [i32; 2],
++    /// The scale it draws at: its display's.
++    pub(crate) scale: f32,
++    pub(crate) shown: bool,
++    pub(crate) presents: u64,
++}
++
++impl Drop for Popup {
++    fn drop(&mut self) {
++        self.surface.take();
++        // SAFETY: this thread made the window; a window its owner already took with it is gone.
++        unsafe {
++            if IsWindow(self.hwnd) != 0 { DestroyWindow(self.hwnd); }
++        }
++        ROUTES.with(|r| r.borrow_mut().remove(&(self.hwnd as usize)));
++    }
++}
++
++impl Popup {
++    fn new(name: &str, owner: HWND, gpu: &Gpu, srgb_blend: bool, at: [i32; 4], routes: &Rc<RefCell<Routes>>) -> Result<Popup, String> {
++        let hwnd = create_window(owner, at)?;
++        ROUTES.with(|r| r.borrow_mut().insert(hwnd as usize, Rc::downgrade(routes)));
++        let destroy = |why: String| {
++            // SAFETY: the window this call just made.
++            unsafe { DestroyWindow(hwnd) };
++            ROUTES.with(|r| r.borrow_mut().remove(&(hwnd as usize)));
++            why
++        };
++        let surface = {
++            use winit::raw_window_handle::{RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle};
++            let Some(handle) = std::num::NonZeroIsize::new(hwnd as isize) else { return Err(destroy("no window".into())) };
++            // SAFETY: the window outlives the surface: `Popup` drops the surface first.
++            unsafe {
++                gpu.instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
++                    raw_display_handle: Some(RawDisplayHandle::Windows(WindowsDisplayHandle::new())),
++                    raw_window_handle: RawWindowHandle::Win32(Win32WindowHandle::new(handle)),
++                })
++            }.map_err(|e| destroy(format!("could not create its surface: {e}")))?
++        };
++        let size = (at[2].max(1) as u32, at[3].max(1) as u32);
++        let Some((mut config, translucent)) = crate::window::surface_config(&surface, &gpu.adapter, size, srgb_blend) else {
++            drop(surface);
++            return Err(destroy("the GPU adapter can't present to the popup window".into()));
++        };
++        config.alpha_mode = translucent.unwrap_or(wgpu::CompositeAlphaMode::Opaque);
++        if let Err(why) = crate::window::configure(&surface, gpu, &config) {
++            drop(surface);
++            return Err(destroy(why));
++        }
++        let target = if srgb_blend { config.format.remove_srgb_suffix() } else { config.format };
++        let popup = PopupRenderer::new(&gpu.device, target, srgb_blend);
++        Ok(Popup { name: name.to_owned(), surface: Some(surface), config, popup, hwnd, owner, placed: Cell::new(at),
++            offset: [0, 0], scale: 0.0, shown: false, presents: 0 })
++    }
++}
++
++/// A window's popup windows.
++#[derive(Default)]
++pub(crate) struct PopupHost {
++    popups: Vec<Popup>,
++    /// The window's instances when they aren't one slice of the stream.
++    window: Vec<Instance>,
++    routes: Option<Rc<RefCell<Routes>>>,
++    /// The owner window the subclass is on.
++    subclassed: usize,
++}
++
++impl Drop for PopupHost {
++    fn drop(&mut self) {
++        self.popups.clear();
++        self.unhook();
++    }
++}
++
++/// `displays` (physical desktop pixels, each with its scale) in the owner's points: every
++/// coordinate divided by `owner`, the owner's scale. A point on a display at `scale` is then
++/// `scale / owner` units of that space, which is the display's `size_scale` when it is not 1:
++/// `place_in_window` sizes a popup on that display at the display's scale (section 2 of
++/// `docs/POPUP_HOSTS.md` in Ruwel).
++pub(crate) fn monitors(displays: &[([i32; 4], f32)], owner: f32) -> Vec<Monitor> {
++    displays.iter().map(|&(r, scale)| Monitor {
++        work: r.map(|v| v as f32 / owner),
++        scale,
++        size_scale: ((scale - owner).abs() > 1e-4).then(|| scale / owner),
++    }).collect()
++}
++
++/// Every display: its work area and scale, primary first, in physical desktop pixels.
++fn displays() -> Vec<([i32; 4], f32)> {
++    unsafe extern "system" fn each(monitor: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
++        // SAFETY: `data` is the Vec `displays` passed, alive for the enumeration.
++        let out = unsafe { &mut *(data as *mut Vec<([i32; 4], f32, bool)>) };
++        // SAFETY: MONITORINFO is plain data; cbSize says which struct it is.
++        let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
++        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
++        if unsafe { GetMonitorInfoW(monitor, &mut info) } == 0 { return 1; }
++        let (mut dx, mut dy) = (96u32, 96u32);
++        // SAFETY: writes two integers.
++        let dpi = if unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) } >= 0 { dx } else { 96 };
++        let w = info.rcWork;
++        out.push(([w.left, w.top, w.right - w.left, w.bottom - w.top], dpi as f32 / 96.0, info.dwFlags & 1 != 0));
++        1
++    }
++    let mut all: Vec<([i32; 4], f32, bool)> = Vec::new();
++    // SAFETY: the callback only writes `all`, which outlives the call.
++    unsafe { EnumDisplayMonitors(std::ptr::null_mut(), std::ptr::null(), Some(each), &mut all as *mut _ as LPARAM) };
++    all.sort_by_key(|d| !d.2);
++    all.into_iter().map(|(r, s, _)| (r, s)).collect()
++}
++
++impl PopupHost {
++    /// It shows popups on every window without a compositor.
++    pub(crate) fn hosts(&mut self, _: &Window) -> bool { true }
++    /// Closes every popup window, topmost first, before the owner hides, loses its surface or
++    /// goes: an owned window stays on screen when its owner is hidden (not minimised). A popup
++    /// the view still paints is made again when the window draws next.
++    pub(crate) fn close_all(&mut self) {
++        while let Some(p) = self.popups.pop() { drop(p); }
++        if let Some(routes) = &self.routes && let Ok(mut r) = routes.try_borrow_mut() {
++            r.popups.clear();
++            (r.pressed, r.tracking) = (None, None);
++        }
++    }
++    /// Owned windows stay where they are when their owner moves: the window dismisses its
++    /// popups instead (`owner_moved` keeps them with it until then).
++    pub(crate) fn follows_parent(&self) -> bool { false }
++    /// The host places popups with `popup_api::place_in_window` (the app's request).
++    pub(crate) fn places(&self) -> bool { false }
++
++    /// Starts or stops the probe's watcher (`native_popup_probe`).
++    #[allow(dead_code)]
++    pub(crate) fn set_watch(f: Option<Watch>) { WATCH.set(f); }
++
++    /// Every display and where `owner`'s content is. Windows has no global space in points: a
++    /// position is in physical desktop pixels on every display. The host divides them all by the
++    /// owner's scale, so a popup placed in these points lands on the owner's device pixels.
++    /// Each display's `scale` is its own, and a display whose scale is not the owner's has a
++    /// `size_scale` (`monitors`).
++    pub(crate) fn screen(&self, owner: &Window) -> Option<ScreenGeometry> {
++        let hwnd = crate::platform::win32::hwnd(owner)?;
++        let s = owner.scale_factor() as f32;
++        let o = client_origin(hwnd);
++        Some(ScreenGeometry { origin: [o.x as f32 / s, o.y as f32 / s], monitors: monitors(&displays(), s) })
++    }
++
++    /// The instances the window draws this frame, all but its popups'.
++    pub(crate) fn window_instances<'a>(&'a mut self, split: &Split, all: &'a [Instance]) -> &'a [Instance] {
++        split.window_instances(all, &mut self.window)
++    }
++
++    /// What the popup windows and the owner's non-client area saw since the last call.
++    pub(crate) fn take_input(&mut self) -> Vec<HostEvent> {
++        self.routes.as_ref().map(|r| std::mem::take(&mut r.borrow_mut().queue)).unwrap_or_default()
++    }
++
++    fn unhook(&mut self) {
++        if self.subclassed == 0 { return; }
++        let owner = self.subclassed as HWND;
++        // SAFETY: removes the subclass this host set on a window of this thread, if it lives.
++        unsafe { if IsWindow(owner) != 0 { RemoveWindowSubclass(owner, Some(owner_proc), SUBCLASS_ID); } }
++        ROUTES.with(|r| r.borrow_mut().remove(&self.subclassed));
++        self.subclassed = 0;
++    }
++
++    /// After the window presented its frame: makes, places, draws, shows and closes the popup
++    /// windows for the popups this frame painted. A popup that started leaving closes at once.
++    pub(crate) fn frame<S: 'static>(&mut self, owner: &Arc<Window>, gpu: &Gpu, rt: &mut crate::Runtime<S>) {
++        if rt.popup_runs.popups().is_empty() && self.popups.is_empty() { return; }
++        let Some(owner_hwnd) = crate::platform::win32::hwnd(owner) else { return };
++        let scale = owner.scale_factor() as f32;
++        let origin = client_origin(owner_hwnd);
++        // Each popup draws at the scale of the display it is on: one on a display of another
++        // scale is painted again at that scale.
++        let wants: Vec<(String, f32)> = rt.popup_runs.popups().iter().filter(|p| !p.exiting)
++            .map(|p| (p.name.clone(), rt.popup_display_scale(&p.name).unwrap_or(scale))).collect();
++        rt.paint_popups_at(&wants);
++        let rt = &*rt;
++        let popups: Vec<&PopupPaint> = rt.popup_runs.popups().iter().filter(|p| !p.exiting).collect();
++        // A popup that left closes; one whose owner was destroyed (and it with it) is made again.
++        self.popups.retain(|p| {
++            // SAFETY: a plain check of a window handle.
++            let keep = popups.iter().any(|q| q.name == p.name) && unsafe { IsWindow(p.hwnd) } != 0 && p.owner == owner_hwnd;
++            if !keep { watch(&p.name, "closing", p.hwnd, p.placed.get(), p.presents); }
++            keep
++        });
++        let routes = self.routes.get_or_insert_with(Default::default).clone();
++        {
++            let mut r = routes.borrow_mut();
++            r.owner = Arc::downgrade(owner);
++            r.owner_hwnd = owner_hwnd as usize;
++        }
++        if self.subclassed != owner_hwnd as usize {
++            self.unhook();
++            // SAFETY: a subclass on this thread's window, removed in `unhook` before the host goes.
++            if unsafe { SetWindowSubclass(owner_hwnd, Some(owner_proc), SUBCLASS_ID, 0) } != 0 {
++                self.subclassed = owner_hwnd as usize;
++                ROUTES.with(|r| r.borrow_mut().insert(owner_hwnd as usize, Rc::downgrade(&routes)));
++            }
++        }
++        let srgb = rt.srgb_blend();
++        for &popup in &popups {
++            let scaled = rt.popup_runs.scaled(&popup.name);
++            let (rect, pscale) = scaled.map_or((popup.rect, scale), |(r, _)| (r.rect, r.scale));
++            // The top-left from the owner's client origin at the owner's scale; the size at the
++            // popup's.
++            let (o, _) = surface_pixels(rect, scale);
++            let (_, size) = surface_pixels(rect, pscale);
++            let offset = [o[0] as i32, o[1] as i32];
++            let want = [origin.x + offset[0], origin.y + offset[1], size.0 as i32, size.1 as i32];
++            let k = match self.popups.iter().position(|p| p.name == popup.name) {
++                Some(k) => k,
++                None => {
++                    watch(&popup.name, "making", std::ptr::null_mut(), want, 0);
++                    match Popup::new(&popup.name, owner_hwnd, gpu, srgb, want, &routes) {
++                        Ok(p) => {
++                            watch(&p.name, "made", p.hwnd, want, 0);
++                            self.popups.push(p);
++                            self.popups.len() - 1
++                        }
++                        Err(why) => {
++                            watch(&popup.name, "failed", std::ptr::null_mut(), want, 0);
++                            eprintln!("rune: native popup {}: {why}", popup.name);
++                            continue;
++                        }
++                    }
++                }
++            };
++            let p = &mut self.popups[k];
++            p.offset = offset;
++            if p.scale != pscale {
++                if p.shown { watch(&p.name, "rescaled", p.hwnd, want, (pscale * 100.0).round() as u64); }
++                p.scale = pscale;
++            }
++            let Some(surface) = p.surface.as_ref() else { continue };
++            if (p.config.width, p.config.height) != size {
++                (p.config.width, p.config.height) = size;
++                if let Err(why) = crate::window::configure(surface, gpu, &p.config) {
++                    watch(&p.name, "failed", p.hwnd, want, p.presents);
++                    eprintln!("rune: native popup {}: {why}", p.name);
++                    continue;
++                }
++            }
++            if p.placed.get() != want || window_rect(p.hwnd) != want {
++                // SAFETY: moves this thread's window without activating it or changing its order.
++                unsafe { SetWindowPos(p.hwnd, std::ptr::null_mut(), want[0], want[1], want[2], want[3], SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER) };
++                p.placed.set(want);
++                if p.shown { watch(&p.name, "placed", p.hwnd, want, p.presents); }
++            }
++            let texture = match surface.get_current_texture() {
++                wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
++                other => {
++                    if matches!(other, wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost) {
++                        let _ = crate::window::configure(surface, gpu, &p.config);
++                    }
++                    watch(&p.name, "failed", p.hwnd, want, p.presents);
++                    continue;
++                }
++            };
++            let target = if srgb { p.config.format.remove_srgb_suffix() } else { p.config.format };
++            let view = texture.texture.create_view(&wgpu::TextureViewDescriptor {
++                format: (target != p.config.format).then_some(target),
++                ..Default::default()
++            });
++            let mut enc = gpu.device.create_command_encoder(&Default::default());
++            match scaled {
++                Some(run) => p.popup.draw_scaled(gpu, run, &view, &mut enc),
++                None => p.popup.draw(gpu, &rt.text.atlas, &rt.instances, popup, scale, &view, &mut enc),
++            }
++            p.popup.submit(&gpu.queue, enc);
++            gpu.queue.present(texture);
++            p.presents += 1;
++            watch(&p.name, if p.shown { "presented" } else { "presented-hidden" }, p.hwnd, want, p.presents);
++            if p.shown { continue; }
++            // The first frame: on the GPU before the window comes on screen with it.
++            let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
++            watch(&p.name, "showing", p.hwnd, want, p.presents);
++            // SAFETY: shows this thread's window without activating it; owned, it is above its owner.
++            unsafe { ShowWindow(p.hwnd, SW_SHOWNOACTIVATE) };
++            p.shown = true;
++            watch(&p.name, "shown", p.hwnd, want, p.presents);
++        }
++        let mut r = routes.borrow_mut();
++        r.popups = self.popups.iter().filter(|p| p.shown).map(|p| (p.hwnd as usize, p.name.clone(), p.scale)).collect();
++        if r.pressed.as_ref().is_some_and(|n| !r.popups.iter().any(|p| &p.1 == n)) { r.pressed = None; }
++    }
++
++    /// The owner moved: the popup windows move with it at once, so none shows at the old place
++    /// before the window dismisses them.
++    pub(crate) fn owner_moved(&self, owner: &Arc<Window>) {
++        let Some(owner_hwnd) = crate::platform::win32::hwnd(owner) else { return };
++        let origin = client_origin(owner_hwnd);
++        for p in self.popups.iter().filter(|p| p.owner == owner_hwnd) {
++            let at = p.placed.get();
++            let want = [origin.x + p.offset[0], origin.y + p.offset[1], at[2], at[3]];
++            if want == at { continue; }
++            // SAFETY: moves this thread's window without activating it or changing its order.
++            unsafe { SetWindowPos(p.hwnd, std::ptr::null_mut(), want[0], want[1], 0, 0, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOSIZE) };
++            p.placed.set(want);
++            watch(&p.name, "owner-moved", p.hwnd, want, p.presents);
++        }
++    }
++}
++
++#[cfg(test)]
++#[path = "windows_tests.rs"]
++mod tests;
+diff --git a/crates/rune/src/native_popup/windows_tests.rs b/crates/rune/src/native_popup/windows_tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..b5c851f69726f316e448176ece56849bdcd86189
+--- /dev/null
++++ b/crates/rune/src/native_popup/windows_tests.rs
+@@ -0,0 +1,176 @@
++//! The Windows host's windows and message routing, without a GPU: real Win32 windows made on the
++//! test's thread, with messages sent straight to them.
++
++use super::*;
++
++/// A plain hidden top-level window to own popups.
++fn owner_window() -> HWND {
++    let class = wide("Static");
++    // SAFETY: a hidden window on this thread, destroyed by the test.
++    let hwnd = unsafe {
++        CreateWindowExW(0, class.as_ptr(), class.as_ptr(), WS_OVERLAPPEDWINDOW, 100, 100, 400, 300,
++            std::ptr::null_mut(), std::ptr::null_mut(), GetModuleHandleW(std::ptr::null()), std::ptr::null())
++    };
++    assert!(!hwnd.is_null(), "an owner window");
++    hwnd
++}
++
++fn send(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
++    // SAFETY: a window of this thread.
++    unsafe { SendMessageW(hwnd, message, wparam, lparam) }
++}
++
++fn at(x: i32, y: i32) -> LPARAM { ((y as u16 as u32) << 16 | x as u16 as u32) as LPARAM }
++
++/// A popup window named "p" for `owner`, drawing at `scale`, with its routes.
++fn routed(owner: HWND, scale: f32) -> (HWND, Rc<RefCell<Routes>>) {
++    let popup = create_window(owner, [150, 150, 200, 100]).expect("a popup window");
++    let routes = Rc::new(RefCell::new(Routes { owner_hwnd: owner as usize, ..Routes::default() }));
++    routes.borrow_mut().popups.push((popup as usize, "p".into(), scale));
++    ROUTES.with(|r| r.borrow_mut().insert(popup as usize, Rc::downgrade(&routes)));
++    (popup, routes)
++}
++
++fn pointers(routes: &Rc<RefCell<Routes>>) -> Vec<([f32; 2], HostPointer)> {
++    std::mem::take(&mut routes.borrow_mut().queue).into_iter().filter_map(|e| match e {
++        HostEvent::Pointer { popup, at, event, .. } => { assert_eq!(popup, "p"); Some((at, event)) }
++        _ => None,
++    }).collect()
++}
++
++fn destroy(hwnd: HWND) {
++    ROUTES.with(|r| r.borrow_mut().remove(&(hwnd as usize)));
++    // SAFETY: a window this test made.
++    unsafe { DestroyWindow(hwnd) };
++}
++
++#[test]
++fn a_popup_window_is_owned_hidden_and_never_activates() {
++    let owner = owner_window();
++    let popup = create_window(owner, [150, 160, 200, 100]).expect("a popup window");
++    // SAFETY: plain reads of this thread's windows.
++    unsafe {
++        assert_eq!(GetWindow(popup, GW_OWNER), owner, "owned by its parent");
++        assert_eq!(IsWindowVisible(popup), 0, "made hidden: it shows only with its first frame");
++        let style = GetWindowLongPtrW(popup, GWL_STYLE) as u32;
++        let ex = GetWindowLongPtrW(popup, GWL_EXSTYLE) as u32;
++        assert_eq!(style & WS_POPUP, WS_POPUP);
++        assert_eq!(style & WS_CAPTION, 0, "no frame");
++        for (flag, what) in [(WS_EX_NOACTIVATE, "NOACTIVATE"), (WS_EX_TOOLWINDOW, "TOOLWINDOW"), (WS_EX_NOREDIRECTIONBITMAP, "NOREDIRECTIONBITMAP")] {
++            assert_eq!(ex & flag, flag, "{what}");
++        }
++    }
++    assert_eq!(window_rect(popup), [150, 160, 200, 100], "made at its place and size");
++    assert_eq!(send(popup, WM_MOUSEACTIVATE, owner as usize, 0), MA_NOACTIVATE as LRESULT, "a click does not activate it");
++    destroy(popup);
++    // SAFETY: the owner this test made.
++    unsafe { DestroyWindow(owner) };
++}
++
++#[test]
++fn mouse_messages_become_pointer_events_in_the_popups_points() {
++    let owner = owner_window();
++    let (popup, routes) = routed(owner, 2.0);
++    send(popup, WM_MOUSEMOVE, 0, at(40, 20));
++    assert_eq!(pointers(&routes), vec![([20.0, 10.0], HostPointer::Move)]);
++    send(popup, WM_LBUTTONDOWN, 0x0001, at(40, 20));
++    assert_eq!(pointers(&routes), vec![([20.0, 10.0], HostPointer::Press(PointerButton::Primary))]);
++    assert_eq!(routes.borrow().pressed.as_deref(), Some("p"));
++    // A drag out of the popup stays its own: the press took the capture.
++    // SAFETY: a plain read.
++    assert_eq!(unsafe { GetCapture() }, popup, "the press captures the mouse");
++    send(popup, WM_MOUSEMOVE, 0x0001, at(-10, 500));
++    assert_eq!(pointers(&routes), vec![([-5.0, 250.0], HostPointer::Move)]);
++    send(popup, WM_LBUTTONUP, 0, at(-10, 500));
++    assert_eq!(pointers(&routes), vec![([-5.0, 250.0], HostPointer::Release(PointerButton::Primary))]);
++    assert_eq!(routes.borrow().pressed, None, "every button is up");
++    // SAFETY: a plain read.
++    assert!(unsafe { GetCapture() }.is_null(), "the release gives the mouse back");
++    send(popup, WM_RBUTTONDOWN, 0x0002, at(2, 4));
++    send(popup, WM_RBUTTONUP, 0, at(2, 4));
++    assert_eq!(pointers(&routes), vec![([1.0, 2.0], HostPointer::Press(PointerButton::Secondary)),
++        ([1.0, 2.0], HostPointer::Release(PointerButton::Secondary))]);
++    destroy(popup);
++    // SAFETY: the owner this test made.
++    unsafe { DestroyWindow(owner) };
++}
++
++#[test]
++fn a_wheel_notch_is_forty_points_as_for_the_window() {
++    let down = (-120i16 as u16 as usize) << 16;
++    assert_eq!(wheel_points(WM_MOUSEWHEEL, down), (0.0, -40.0));
++    assert_eq!(wheel_points(WM_MOUSEWHEEL, 120 << 16), (0.0, 40.0));
++    assert_eq!(wheel_points(WM_MOUSEWHEEL, down | MK_SHIFT), (-40.0, 0.0), "Shift + wheel scrolls sideways");
++    assert_eq!(wheel_points(WM_MOUSEHWHEEL, 120 << 16), (-40.0, 0.0), "a horizontal wheel, turned round as winit does");
++    let owner = owner_window();
++    let (popup, routes) = routed(owner, 1.0);
++    let r = window_rect(popup);
++    // Wheel messages carry screen coordinates.
++    send(popup, WM_MOUSEWHEEL, down, at(r[0] + 30, r[1] + 7));
++    assert_eq!(pointers(&routes), vec![([30.0, 7.0], HostPointer::Wheel { dx: 0.0, dy: -40.0 })]);
++    destroy(popup);
++    // SAFETY: the owner this test made.
++    unsafe { DestroyWindow(owner) };
++}
++
++#[test]
++fn a_press_on_the_owners_frame_dismisses_its_popups() {
++    let owner = owner_window();
++    let (popup, routes) = routed(owner, 1.0);
++    ROUTES.with(|r| r.borrow_mut().insert(owner as usize, Rc::downgrade(&routes)));
++    // SAFETY: a subclass on this thread's window, removed below.
++    assert_ne!(unsafe { SetWindowSubclass(owner, Some(owner_proc), SUBCLASS_ID, 0) }, 0);
++    send(owner, WM_NCRBUTTONDOWN, HTCAPTION as usize, at(150, 105));
++    let dismissed: Vec<_> = std::mem::take(&mut routes.borrow_mut().queue).into_iter()
++        .filter_map(|e| match e { HostEvent::Dismiss { popup, reason } => Some((popup, reason)), _ => None }).collect();
++    assert_eq!(dismissed, vec![(None, DismissReason::OutsideClick)]);
++    // Without popups, a press on the frame reports nothing.
++    routes.borrow_mut().popups.clear();
++    send(owner, WM_NCRBUTTONDOWN, HTCAPTION as usize, at(150, 105));
++    assert!(routes.borrow().queue.is_empty());
++    // SAFETY: removes the subclass set above.
++    unsafe { RemoveWindowSubclass(owner, Some(owner_proc), SUBCLASS_ID) };
++    ROUTES.with(|r| r.borrow_mut().remove(&(owner as usize)));
++    destroy(popup);
++    // SAFETY: the owner this test made.
++    unsafe { DestroyWindow(owner) };
++}
++
++#[test]
++fn every_display_has_a_work_area_and_a_scale_primary_first() {
++    let all = displays();
++    assert!(!all.is_empty(), "at least one display");
++    for (work, scale) in &all {
++        assert!(work[2] > 0 && work[3] > 0, "a work area {work:?}");
++        assert!(*scale >= 1.0, "a scale {scale}");
++    }
++}
++
++#[test]
++fn a_display_of_another_scale_than_the_owners_gets_a_size_scale() {
++    // The owner on a 1x display at the origin; a 2x display to its right, 3840 px wide.
++    let all = [([0, 0, 1920, 1040], 1.0), ([1920, 0, 3840, 2120], 2.0)];
++    let at_1x = monitors(&all, 1.0);
++    assert_eq!(at_1x[0], Monitor::new([0.0, 0.0, 1920.0, 1040.0], 1.0), "the owner's display: no size_scale");
++    assert_eq!(at_1x[1], Monitor { work: [1920.0, 0.0, 3840.0, 2120.0], scale: 2.0, size_scale: Some(2.0) });
++    // The same displays seen from an owner at 2x: the 1x display takes half a unit a point.
++    let at_2x = monitors(&all, 2.0);
++    assert_eq!(at_2x[0], Monitor { work: [0.0, 0.0, 960.0, 520.0], scale: 1.0, size_scale: Some(0.5) });
++    assert_eq!(at_2x[1].size_scale, None);
++    // A 200x100 pt popup anchored near the 2x display's right edge takes 400 px there: it slides
++    // left by its 400 px, and its size comes back in its own points.
++    let geo = ScreenGeometry { origin: [0.0, 0.0], monitors: at_1x };
++    let p = crate::runtime::popup_api::place_in_window(&geo, [5600.0, 100.0, 100.0, 20.0], [200.0, 100.0], [0.0; 2],
++        &crate::runtime::popup_api::PopupPosition::below(2.0));
++    assert_eq!(p.rect, [5360.0, 122.0, 200.0, 100.0]);
++    assert_eq!(p.scale, 2.0);
++}
++
++#[test]
++fn a_leave_onto_the_owner_or_another_popup_is_not_a_leave_for_rune() {
++    let routes = Routes { owner_hwnd: 10, popups: vec![(20, "menu".into(), 1.0), (30, "submenu".into(), 1.0)], ..Routes::default() };
++    assert!(!leaves_to_rune(&routes, 10), "onto the owner: its own move sets the hover");
++    assert!(!leaves_to_rune(&routes, 30), "onto another popup: its WM_MOUSEMOVE sets the hover, maybe before this leave");
++    assert!(leaves_to_rune(&routes, 40), "onto another app's window");
++    assert!(leaves_to_rune(&routes, 0), "onto nothing");
++}

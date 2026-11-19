@@ -1,0 +1,892 @@
+diff --git a/crates/rune/src/native_popup/wayland.rs b/crates/rune/src/native_popup/wayland.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..6094addcdd0228ba3423e366f8dc500b95be50a5
+--- /dev/null
++++ b/crates/rune/src/native_popup/wayland.rs
+@@ -0,0 +1,886 @@
++//! The Wayland popup host: one `xdg_popup` per popup, on the parent window's `xdg_surface`
++//! (from winit, with `winit-popup.patch`), in a private event queue on winit's own display
++//! connection, as `platform/layer_shell.rs` does for overlays. Each popup has its own
++//! `wl_surface`, wgpu surface and `PopupRenderer` on the owner's GPU device.
++//!
++//! Placement: the compositor places popups. The host gives it an `xdg_positioner` and reports
++//! each `xdg_popup.configure` as `HostEvent::Placed`, in window points. `places()` is true.
++//! The positioner is the app's whole request (`Runtime::popup_asked`): the anchor rect, anchor
++//! edge, gravity, offset, adjustments, `reactive` and the popup's asked size. When the app asks
++//! for another place, the host sends a new positioner (`xdg_popup.reposition`, version 3). The
++//! runtime lays the popup out at the rect the compositor configured (`Runtime::popup_placed`),
++//! and the host presents a frame only when the laid-out size is the configured one.
++//!
++//! First frame: the protocol allows no buffer before the first `xdg_surface.configure`. The host
++//! commits the new popup without a buffer, keeps drawing the window, and draws the popup's first
++//! frame in the frame after the configure arrives: the popup comes on screen at the place the
++//! compositor chose, with its first frame. That costs one round trip to the compositor.
++//!
++//! Presenting: each popup surface presents in mailbox (or immediate) mode when the adapter has
++//! it. In FIFO mode a present waits for the compositor's frame callback, and a compositor sends
++//! none to a popup it does not show: measured on sway, the window's thread then blocked in
++//! `vkQueuePresentKHR` for good.
++//!
++//! Input: the host binds its own `wl_seat` in its queue. Its `wl_pointer` gets the events of
++//! the popups' surfaces, which become `HostEvent::Pointer`. It also gets the events of winit's
++//! surface (the compositor sends a client's input to each of its pointers): the serial of the
++//! latest button, key or touch press, on any surface of the app, is what a `PopupInput::Grab`
++//! popup grabs with (`xdg_popup.grab`, before the first commit). The window records that serial
++//! in the press's token (`native_stamp`, `popup_api::note_native_input`), so a popup opened at
++//! the release grabs with its press's serial. So the winit patch needs no serial accessor; that
++//! the compositor does send the events to both pointers is measured (`popup-trace` lines with
++//! `serial`).
++//!
++//! Keys: a grabbing `xdg_popup` takes the keyboard focus on wlroots. The host's `wl_keyboard`
++//! then gets the keys on the popup's surface, maps them with the compositor's keymap (as
++//! `platform/layer_shell.rs` does) and sends them as `HostEvent::Key`. winit sees its window lose
++//! the keyboard; `holds_keyboard` tells the window that the focus went to its own popup, so the
++//! window keeps its focus and does not dismiss the popup as `ParentDeactivated`.
++//!
++//! Closing: xdg-shell lets a client destroy only its topmost popup. When the view stops painting
++//! a popup that has popups above it, the host closes those first, top down, and makes again the
++//! ones the view still paints, in their old order (`native_popup::restack`). A popup made again
++//! is off screen for one round trip, as a new one is, and a grabbing one grabs again with its
++//! first press's serial, which the compositor may refuse (`GrabFailed`).
++//!
++//! Dismissal: `xdg_popup.popup_done` is `DismissReason::System`, or `GrabFailed` when it comes
++//! before the popup's first frame and the popup grabs (the compositor refused the grab).
++//!
++//! Scale: the popup draws at the scale the compositor prefers for its own surface
++//! (`wp_fractional_scale_v1`, else `wl_surface.preferred_buffer_scale`; the window's scale until
++//! one arrives), through `Runtime::paint_popups_at`. It tells the compositor with a viewport
++//! (`wp_viewporter`) when there is one, else with `wl_surface.set_buffer_scale`. That scale is
++//! also `Placed.scale`.
++//!
++//! With `RUNE_POPUP_TRACE=1` the host writes `popup-trace` lines, as the X11 host does, to the
++//! file that `RUNE_POPUP_TRACE_FILE` names, or to stderr.
++
++use super::{BatchPointer, Batched, HostEvent};
++use crate::input::canvas_input::PointerButton;
++use crate::render::{Gpu, Instance};
++use crate::runtime::popup_api::{Adjust, AskedPopup, DismissReason, Edge, Placement, PopupInput, ScreenGeometry};
++use crate::runtime::popup_surface::{PopupPaint, PopupRenderer, Split, surface_pixels};
++use std::os::fd::AsRawFd;
++use std::ptr::NonNull;
++use std::sync::{Arc, Weak};
++use wayland_backend::client::{Backend, ObjectId};
++use wayland_client::globals::{GlobalListContents, registry_queue_init};
++use wayland_client::protocol::wl_compositor::WlCompositor;
++use wayland_client::protocol::wl_keyboard::{self, WlKeyboard};
++use wayland_client::protocol::wl_pointer::{self, WlPointer};
++use wayland_client::protocol::wl_registry::WlRegistry;
++use wayland_client::protocol::wl_seat::{self, WlSeat};
++use wayland_client::protocol::wl_surface::{self, WlSurface};
++use wayland_client::protocol::wl_touch::{self, WlTouch};
++use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum};
++use wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1;
++use wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_v1::{self, WpFractionalScaleV1};
++use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
++use wayland_protocols::wp::viewporter::client::wp_viewporter::WpViewporter;
++use wayland_protocols::xdg::shell::client::xdg_popup::{self, XdgPopup};
++use wayland_protocols::xdg::shell::client::xdg_positioner::{self, XdgPositioner};
++use wayland_protocols::xdg::shell::client::xdg_surface::{self, XdgSurface};
++use wayland_protocols::xdg::shell::client::xdg_wm_base::{self, XdgWmBase};
++use winit::platform::wayland::WindowExtWayland;
++use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle, RawWindowHandle, WaylandDisplayHandle, WaylandWindowHandle};
++use winit::window::Window;
++
++fn trace_level() -> u8 {
++    static LEVEL: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
++    *LEVEL.get_or_init(|| std::env::var("RUNE_POPUP_TRACE").ok().and_then(|v| v.parse().ok()).unwrap_or(0))
++}
++
++/// Writes one `popup-trace` line: to the file `RUNE_POPUP_TRACE_FILE` names, else to stderr.
++fn trace_line(line: std::fmt::Arguments<'_>) {
++    use std::io::Write;
++    static FILE: std::sync::OnceLock<Option<std::sync::Mutex<std::fs::File>>> = std::sync::OnceLock::new();
++    let file = FILE.get_or_init(|| std::env::var_os("RUNE_POPUP_TRACE_FILE")
++        .and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok()).map(std::sync::Mutex::new));
++    let text = format!("popup-trace wayland t={:.2} {line}\n", crate::native_popup_probe::now_ms());
++    match file {
++        Some(f) => { let _ = f.lock().map(|mut f| f.write_all(text.as_bytes())); }
++        None => eprint!("{text}"),
++    }
++}
++
++macro_rules! trace {
++    ($($arg:tt)*) => {
++        if trace_level() > 0 { trace_line(format_args!($($arg)*)); }
++    };
++}
++
++/// What an `xdg_positioner` is made from: the app's request, in window points.
++#[derive(Clone, Copy, Debug, PartialEq)]
++struct Positioner {
++    anchor: [f32; 4],
++    anchor_edge: Edge,
++    gravity: Edge,
++    offset: [f32; 2],
++    adjust: Adjust,
++    reactive: bool,
++    size: [f32; 2],
++}
++
++impl Positioner {
++    /// The anchor rect is the request's, grown by its `gap` (`PopupPosition::anchor_rect`), so the
++    /// compositor's flip keeps the gap as `place` does.
++    fn asked(a: &AskedPopup) -> Positioner {
++        Positioner { anchor: a.position.anchor_rect(a.anchor), anchor_edge: a.position.anchor_edge, gravity: a.position.gravity, offset: a.position.offset,
++            adjust: a.position.adjust, reactive: a.position.reactive, size: a.size }
++    }
++}
++
++/// A Wayland serial as a token's native value: bit 32 says there is one (a serial may be 0).
++fn native_of(serial: u32) -> u64 { (1 << 32) | u64::from(serial) }
++fn serial_of(native: u64) -> Option<u32> { (native >> 32 == 1).then_some(native as u32) }
++
++fn anchor_of(e: Edge) -> xdg_positioner::Anchor {
++    use xdg_positioner::Anchor as A;
++    match e {
++        Edge::Center => A::None, Edge::Top => A::Top, Edge::Bottom => A::Bottom, Edge::Left => A::Left, Edge::Right => A::Right,
++        Edge::TopLeft => A::TopLeft, Edge::TopRight => A::TopRight, Edge::BottomLeft => A::BottomLeft, Edge::BottomRight => A::BottomRight,
++    }
++}
++
++fn gravity_of(e: Edge) -> xdg_positioner::Gravity {
++    use xdg_positioner::Gravity as G;
++    match e {
++        Edge::Center => G::None, Edge::Top => G::Top, Edge::Bottom => G::Bottom, Edge::Left => G::Left, Edge::Right => G::Right,
++        Edge::TopLeft => G::TopLeft, Edge::TopRight => G::TopRight, Edge::BottomLeft => G::BottomLeft, Edge::BottomRight => G::BottomRight,
++    }
++}
++
++/// One popup's protocol objects and what the compositor said about them.
++struct Proto {
++    name: String,
++    surface: WlSurface,
++    xdg: XdgSurface,
++    popup: XdgPopup,
++    viewport: Option<WpViewport>,
++    fractional: Option<WpFractionalScaleV1>,
++    /// The latest `xdg_popup.configure` (parent-geometry logical px), and whether its
++    /// `xdg_surface.configure` was acked.
++    configured: Option<[i32; 4]>,
++    acked: bool,
++    /// A configure that the host has not reported yet.
++    fresh: bool,
++    done: bool,
++    /// The compositor's preferred scale for this surface: fractional (`/120`) or integer.
++    preferred: Option<f32>,
++}
++
++/// A pointer event on one of the app's surfaces, in that surface's logical px.
++enum Seen {
++    Enter(WlSurface, f64, f64),
++    Leave(WlSurface),
++    Motion(f64, f64),
++    /// A button, down or up, with its serial.
++    Button(u32, bool, u32),
++    Axis(f32, f32),
++}
++
++#[derive(Default)]
++struct State {
++    protos: Vec<Proto>,
++    seen: Vec<Seen>,
++    /// The latest press (pointer button, key or touch down) on any surface of the app: its
++    /// serial, and whether it was on one of the popups.
++    serial: Option<(u32, bool)>,
++    /// Pointer axis values since the last frame, in logical px, and in wheel clicks (`value120`).
++    axis: [f64; 2],
++    clicks: [i32; 2],
++    keyboard_on_popup: bool,
++    /// A grabbing popup was committed and the keyboard has not come to it yet.
++    grab_pending: bool,
++    /// The compositor's keymap, and the keys on a popup's surface since the last frame.
++    xkb: Option<xkbcommon::xkb::State>,
++    keys: Vec<(crate::PhysicalInput, Option<crate::KeyEvent>, u64)>,
++    caps: Option<wl_seat::Capability>,
++    pointer: Option<WlPointer>,
++    keyboard: Option<WlKeyboard>,
++    touch: Option<WlTouch>,
++}
++
++impl State {
++    fn proto(&mut self, surface: &WlSurface) -> Option<&mut Proto> { self.protos.iter_mut().find(|p| &p.surface == surface) }
++    fn is_popup(&self, surface: &WlSurface) -> bool { self.protos.iter().any(|p| &p.surface == surface) }
++}
++
++impl Dispatch<WlRegistry, GlobalListContents> for State {
++    fn event(_: &mut Self, _: &WlRegistry, _: <WlRegistry as Proxy>::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
++}
++impl Dispatch<WlCompositor, ()> for State {
++    fn event(_: &mut Self, _: &WlCompositor, _: <WlCompositor as Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
++}
++impl Dispatch<WpViewporter, ()> for State {
++    fn event(_: &mut Self, _: &WpViewporter, _: <WpViewporter as Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
++}
++impl Dispatch<WpViewport, ()> for State {
++    fn event(_: &mut Self, _: &WpViewport, _: <WpViewport as Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
++}
++impl Dispatch<WpFractionalScaleManagerV1, ()> for State {
++    fn event(_: &mut Self, _: &WpFractionalScaleManagerV1, _: <WpFractionalScaleManagerV1 as Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
++}
++impl Dispatch<XdgPositioner, ()> for State {
++    fn event(_: &mut Self, _: &XdgPositioner, _: xdg_positioner::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
++}
++impl Dispatch<XdgWmBase, ()> for State {
++    fn event(_: &mut Self, base: &XdgWmBase, event: xdg_wm_base::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
++        if let xdg_wm_base::Event::Ping { serial } = event { base.pong(serial); }
++    }
++}
++impl Dispatch<WpFractionalScaleV1, WlSurface> for State {
++    fn event(state: &mut Self, _: &WpFractionalScaleV1, event: wp_fractional_scale_v1::Event, surface: &WlSurface, _: &Connection, _: &QueueHandle<Self>) {
++        if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event && let Some(p) = state.proto(surface) {
++            p.preferred = Some(scale as f32 / 120.0);
++            trace!("preferred name={} fractional={}", p.name, scale as f32 / 120.0);
++        }
++    }
++}
++impl Dispatch<WlSurface, ()> for State {
++    fn event(state: &mut Self, surface: &WlSurface, event: wl_surface::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
++        if let wl_surface::Event::PreferredBufferScale { factor } = event && let Some(p) = state.proto(surface) {
++            if p.fractional.is_none() { p.preferred = Some(factor as f32); }
++            trace!("preferred name={} integer={factor}", p.name);
++        }
++    }
++}
++impl Dispatch<XdgSurface, WlSurface> for State {
++    fn event(state: &mut Self, xdg: &XdgSurface, event: xdg_surface::Event, surface: &WlSurface, _: &Connection, _: &QueueHandle<Self>) {
++        if let xdg_surface::Event::Configure { serial } = event {
++            xdg.ack_configure(serial);
++            if let Some(p) = state.proto(surface) {
++                p.acked = true;
++                trace!("acked name={} serial={serial}", p.name);
++            }
++        }
++    }
++}
++impl Dispatch<XdgPopup, WlSurface> for State {
++    fn event(state: &mut Self, _: &XdgPopup, event: xdg_popup::Event, surface: &WlSurface, _: &Connection, _: &QueueHandle<Self>) {
++        let Some(p) = state.proto(surface) else { return };
++        match event {
++            xdg_popup::Event::Configure { x, y, width, height } => {
++                p.configured = Some([x, y, width, height]);
++                p.fresh = true;
++                trace!("configure name={} rect={x},{y},{width},{height}", p.name);
++            }
++            xdg_popup::Event::PopupDone => {
++                p.done = true;
++                trace!("popup-done name={}", p.name);
++            }
++            xdg_popup::Event::Repositioned { token } => trace!("repositioned name={} token={token}", p.name),
++            _ => {}
++        }
++    }
++}
++impl Dispatch<WlSeat, ()> for State {
++    fn event(state: &mut Self, seat: &WlSeat, event: wl_seat::Event, _: &(), _: &Connection, qh: &QueueHandle<Self>) {
++        if let wl_seat::Event::Capabilities { capabilities: WEnum::Value(caps) } = event {
++            state.caps = Some(caps);
++            if caps.contains(wl_seat::Capability::Pointer) && state.pointer.is_none() { state.pointer = Some(seat.get_pointer(qh, ())); }
++            if caps.contains(wl_seat::Capability::Keyboard) && state.keyboard.is_none() { state.keyboard = Some(seat.get_keyboard(qh, ())); }
++            if caps.contains(wl_seat::Capability::Touch) && state.touch.is_none() { state.touch = Some(seat.get_touch(qh, ())); }
++        }
++    }
++}
++impl Dispatch<WlPointer, ()> for State {
++    fn event(state: &mut Self, _: &WlPointer, event: wl_pointer::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
++        match event {
++            wl_pointer::Event::Enter { surface, surface_x, surface_y, .. } => {
++                trace!("pointer-enter on-popup={} at={surface_x:.1},{surface_y:.1}", state.is_popup(&surface));
++                state.seen.push(Seen::Enter(surface, surface_x, surface_y));
++            }
++            wl_pointer::Event::Leave { surface, .. } => {
++                trace!("pointer-leave on-popup={}", state.is_popup(&surface));
++                state.seen.push(Seen::Leave(surface));
++            }
++            wl_pointer::Event::Motion { surface_x, surface_y, .. } => state.seen.push(Seen::Motion(surface_x, surface_y)),
++            wl_pointer::Event::Button { serial, button, state: WEnum::Value(s), .. } => {
++                let down = s == wl_pointer::ButtonState::Pressed;
++                if down {
++                    let on_popup = state.seen.iter().rev().find_map(|e| match e { Seen::Enter(s, ..) => Some(s.clone()), _ => None });
++                    let popup = on_popup.is_some_and(|s| state.is_popup(&s));
++                    state.serial = Some((serial, popup));
++                    trace!("serial pointer-button serial={serial} on-popup={popup}");
++                }
++                state.seen.push(Seen::Button(button, down, serial));
++            }
++            wl_pointer::Event::Axis { axis: WEnum::Value(a), value, .. } => {
++                state.axis[usize::from(a == wl_pointer::Axis::VerticalScroll)] += value;
++            }
++            wl_pointer::Event::AxisValue120 { axis: WEnum::Value(a), value120 } => {
++                state.clicks[usize::from(a == wl_pointer::Axis::VerticalScroll)] += value120;
++            }
++            wl_pointer::Event::AxisDiscrete { axis: WEnum::Value(a), discrete } => {
++                state.clicks[usize::from(a == wl_pointer::Axis::VerticalScroll)] += discrete * 120;
++            }
++            wl_pointer::Event::Frame => {
++                // A line is 40 points, as `runtime::wheel_delta` counts winit's lines; Wayland's
++                // axis is positive down and right, Rune's wheel positive up and left.
++                let line = |clicks: i32, px: f64| if clicks != 0 { -(clicks as f32) / 120.0 * 40.0 } else { -(px as f32) };
++                let (dx, dy) = (line(state.clicks[0], state.axis[0]), line(state.clicks[1], state.axis[1]));
++                if dx != 0.0 || dy != 0.0 { state.seen.push(Seen::Axis(dx, dy)); }
++                state.axis = [0.0; 2];
++                state.clicks = [0; 2];
++            }
++            _ => {}
++        }
++    }
++}
++impl Dispatch<WlKeyboard, ()> for State {
++    fn event(state: &mut Self, _: &WlKeyboard, event: wl_keyboard::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
++        match event {
++            wl_keyboard::Event::Enter { surface, .. } => {
++                state.keyboard_on_popup = state.is_popup(&surface);
++                state.grab_pending = false;
++                trace!("keyboard-enter on-popup={}", state.keyboard_on_popup);
++            }
++            wl_keyboard::Event::Leave { surface, .. } => {
++                if state.is_popup(&surface) { state.keyboard_on_popup = false; }
++                trace!("keyboard-leave on-popup={}", state.is_popup(&surface));
++            }
++            wl_keyboard::Event::Keymap { format: WEnum::Value(wl_keyboard::KeymapFormat::XkbV1), fd, size } => {
++                use std::io::Read;
++                use xkbcommon::xkb;
++                let mut map = String::new();
++                if size <= 16 * 1024 * 1024 && std::fs::File::from(fd).take(u64::from(size)).read_to_string(&mut map).is_ok() {
++                    let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
++                    state.xkb = xkb::Keymap::new_from_string(&context, map.trim_end_matches('\0').to_owned(), xkb::KEYMAP_FORMAT_TEXT_V1, xkb::COMPILE_NO_FLAGS)
++                        .map(|map| xkb::State::new(&map));
++                }
++            }
++            wl_keyboard::Event::Modifiers { mods_depressed, mods_latched, mods_locked, group, .. } => {
++                if let Some(xkb) = &mut state.xkb { xkb.update_mask(mods_depressed, mods_latched, mods_locked, 0, 0, group); }
++            }
++            wl_keyboard::Event::Key { serial, key, state: WEnum::Value(pressed), .. } => {
++                let pressed = pressed == wl_keyboard::KeyState::Pressed;
++                if pressed {
++                    state.serial = Some((serial, state.keyboard_on_popup));
++                    trace!("serial key key={key} serial={serial} on-popup={}", state.keyboard_on_popup);
++                }
++                // Keys on winit's surface are winit's; only a popup's are the host's to send.
++                if state.keyboard_on_popup && let Some(xkb) = &state.xkb {
++                    use winit::platform::scancode::PhysicalKeyExtScancode;
++                    let fallback = key_event(xkb, key);
++                    if let winit::keyboard::PhysicalKey::Code(code) = crate::PhysicalKeyCode::from_scancode(key) {
++                        let event = crate::PhysicalInput::Key { key: code, mods: key_mods(xkb), pressed, repeat: false };
++                        state.keys.push((event, fallback, native_of(serial)));
++                    }
++                }
++            }
++            // The keymap's fd closes as the event drops.
++            _ => {}
++        }
++    }
++}
++impl Dispatch<WlTouch, ()> for State {
++    fn event(state: &mut Self, _: &WlTouch, event: wl_touch::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
++        if let wl_touch::Event::Down { serial, surface, .. } = event { state.serial = Some((serial, state.is_popup(&surface))); }
++    }
++}
++
++fn key_mods(state: &xkbcommon::xkb::State) -> crate::Mods {
++    use xkbcommon::xkb;
++    let active = |name: &str| state.mod_name_is_active(name, xkb::STATE_MODS_EFFECTIVE);
++    crate::Mods { shift: active(xkb::MOD_NAME_SHIFT), ctrl: active(xkb::MOD_NAME_CTRL), cmd: active(xkb::MOD_NAME_CTRL), alt: active(xkb::MOD_NAME_ALT), logo: active(xkb::MOD_NAME_LOGO) }
++}
++
++/// What a key types or names, as `platform/layer_shell.rs` maps an overlay's keys.
++fn key_event(state: &xkbcommon::xkb::State, key: u32) -> Option<crate::KeyEvent> {
++    use xkbcommon::xkb;
++    let code = xkb::Keycode::new(key + 8);
++    let symbol = state.key_get_one_sym(code).raw();
++    let mods = key_mods(state);
++    let key = match named_keysym(symbol) {
++        Some(key) => key,
++        None => {
++            let text = state.key_get_utf8(code);
++            if mods.cmd { crate::Key::Command(char::from_u32(xkb::keysym_to_utf32(state.key_get_one_sym(code)))?.to_ascii_lowercase()) }
++            else if !text.is_empty() && !text.chars().any(char::is_control) { crate::Key::Text(text) } else { return None; }
++        }
++    };
++    Some(crate::KeyEvent { key, mods })
++}
++
++fn named_keysym(symbol: u32) -> Option<crate::Key> {
++    Some(match symbol {
++        0xff1b => crate::Key::Escape, 0xff0d => crate::Key::Enter, 0xff08 => crate::Key::Backspace,
++        0xffff => crate::Key::Delete, 0xff09 | 0xfe20 => crate::Key::Tab,
++        0xff50 => crate::Key::Home, 0xff57 => crate::Key::End, 0xff55 => crate::Key::PageUp, 0xff56 => crate::Key::PageDown,
++        0xff51 => crate::Key::Left, 0xff52 => crate::Key::Up, 0xff53 => crate::Key::Right, 0xff54 => crate::Key::Down,
++        0xffbe..=0xffd5 => crate::Key::Function((symbol - 0xffbe + 1) as u8),
++        0xff67 => crate::Key::ContextMenu,
++        0xff63 => crate::Key::Insert, 0xff61 | 0xff15 => crate::Key::PrintScreen,
++        0xff14 => crate::Key::ScrollLock, 0xff13 | 0xff6b => crate::Key::Pause,
++        _ => return None,
++    })
++}
++
++/// The host's binding on winit's display connection.
++struct Wl {
++    conn: Connection,
++    queue: EventQueue<State>,
++    state: State,
++    compositor: WlCompositor,
++    base: XdgWmBase,
++    seat: Option<WlSeat>,
++    viewporter: Option<WpViewporter>,
++    fractional: Option<WpFractionalScaleManagerV1>,
++    display: NonNull<std::ffi::c_void>,
++    watch: Option<crate::platform::layer_shell::Watch>,
++}
++
++impl Wl {
++    fn new(owner: &Window) -> Option<Wl> {
++        let RawDisplayHandle::Wayland(display) = owner.display_handle().ok()?.as_raw() else { return None };
++        // SAFETY: winit owns this `wl_display` for the life of the event loop, which outlives
++        // every window and so every host; a foreign backend never closes it.
++        let backend = unsafe { Backend::from_foreign_display(display.display.as_ptr().cast()) };
++        let conn = Connection::from_backend(backend);
++        let (globals, queue) = registry_queue_init::<State>(&conn).ok()?;
++        let qh = queue.handle();
++        let compositor: WlCompositor = globals.bind(&qh, 1..=6, ()).ok()?;
++        let base: XdgWmBase = globals.bind(&qh, 1..=6, ()).ok()?;
++        let seat: Option<WlSeat> = globals.bind(&qh, 1..=8, ()).ok();
++        let viewporter: Option<WpViewporter> = globals.bind(&qh, 1..=1, ()).ok();
++        let fractional: Option<WpFractionalScaleManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
++        trace!("connect xdg_wm_base=v{} seat={} viewporter={} fractional-scale={}", base.version(), seat.is_some(), viewporter.is_some(), fractional.is_some());
++        Some(Wl { conn, queue, state: State::default(), compositor, base, seat, viewporter, fractional, display: display.display, watch: None })
++    }
++
++    fn turn(&mut self) {
++        let _ = self.queue.dispatch_pending(&mut self.state);
++        let _ = self.queue.flush();
++        if let Some(w) = &self.watch { w.turned(); }
++    }
++
++    fn positioner(&self, p: &Positioner) -> XdgPositioner {
++        let qh = self.queue.handle();
++        let pos = self.base.create_positioner(&qh, ());
++        let r = |v: f32| v.round() as i32;
++        pos.set_size(r(p.size[0]).max(1), r(p.size[1]).max(1));
++        pos.set_anchor_rect(r(p.anchor[0]), r(p.anchor[1]), r(p.anchor[2]).max(1), r(p.anchor[3]).max(1));
++        pos.set_anchor(anchor_of(p.anchor_edge));
++        pos.set_gravity(gravity_of(p.gravity));
++        pos.set_offset(r(p.offset[0]), r(p.offset[1]));
++        pos.set_constraint_adjustment(xdg_positioner::ConstraintAdjustment::from_bits_truncate(u32::from(p.adjust.0)));
++        if p.reactive && pos.version() >= 3 { pos.set_reactive(); }
++        pos
++    }
++}
++
++/// One popup's wgpu side.
++struct Popup {
++    name: String,
++    /// Dropped by hand, before the protocol objects it draws into.
++    surface: std::mem::ManuallyDrop<wgpu::Surface<'static>>,
++    config: wgpu::SurfaceConfiguration,
++    renderer: PopupRenderer,
++    /// What its positioner was made from, and the popup's rect as last drawn (window points).
++    asked: Positioner,
++    rect: [f32; 4],
++    /// The configure last reported as `Placed`.
++    reported: Option<[i32; 4]>,
++    grabs: bool,
++    presents: u64,
++    made_ms: f64,
++    /// Window-only placement flips, which the host reports until it knows better.
++    flipped: (bool, bool),
++    /// No request from `place` (a popup root the view laid out itself): the positioner is a 1x1
++    /// anchor at the laid-out top-left.
++    fallback: bool,
++    /// Frames the first present waited for the layout to take the configured size (at most 30).
++    waits: u32,
++}
++
++/// What the host keeps between frames.
++#[derive(Default)]
++pub(crate) struct PopupHost {
++    wl: Option<Wl>,
++    tried: bool,
++    popups: Vec<Popup>,
++    window: Vec<Instance>,
++    queue: Vec<HostEvent>,
++    owner: Weak<Window>,
++    /// The popup the pointer is over, the one a button is held on, and where the pointer is.
++    pointer: BatchPointer,
++    scale: f32,
++}
++
++impl PopupHost {
++    /// It shows popups on a Wayland window whose `xdg_surface` the patched winit gives.
++    pub(crate) fn hosts(&mut self, owner: &Window) -> bool {
++        if !self.tried {
++            self.tried = true;
++            self.wl = owner.xdg_surface().and_then(|_| Wl::new(owner));
++            trace!("hosts ok={}", self.wl.is_some());
++        }
++        self.wl.is_some()
++    }
++    /// The compositor keeps popups where they are relative to their parent.
++    pub(crate) fn follows_parent(&self) -> bool { true }
++    /// The compositor places popups; the host reports where.
++    pub(crate) fn places(&self) -> bool { true }
++    /// A Wayland client does not know where its window or the outputs are.
++    pub(crate) fn screen(&self, _: &Window) -> Option<ScreenGeometry> { None }
++
++    pub(crate) fn window_instances<'a>(&'a mut self, split: &Split, all: &'a [Instance]) -> &'a [Instance] {
++        split.window_instances(all, &mut self.window)
++    }
++
++    pub(crate) fn owner_moved(&self, _: &Arc<Window>) {}
++
++    /// The serial of the latest press the host's own seat saw: winit's surface's too.
++    pub(crate) fn native_stamp(&mut self, _: &Window) -> Option<u64> {
++        let wl = self.wl.as_mut()?;
++        wl.turn();
++        wl.state.serial.map(|(serial, _)| native_of(serial))
++    }
++
++    /// The keyboard is on one of the popups, or a grabbing popup is about to take it.
++    pub(crate) fn holds_keyboard(&mut self) -> bool {
++        let Some(wl) = self.wl.as_mut() else { return false };
++        wl.turn();
++        let held = wl.state.keyboard_on_popup || (wl.state.grab_pending && !wl.state.protos.is_empty());
++        trace!("holds-keyboard {held} on-popup={} pending={}", wl.state.keyboard_on_popup, wl.state.grab_pending);
++        held
++    }
++
++    pub(crate) fn take_input(&mut self) -> Vec<HostEvent> {
++        let Some(wl) = self.wl.as_mut() else { return Vec::new() };
++        wl.turn();
++        let seen = std::mem::take(&mut wl.state.seen);
++        let names: Vec<(WlSurface, String)> = wl.state.protos.iter().map(|p| (p.surface.clone(), p.name.clone())).collect();
++        let name_of = |s: &WlSurface| names.iter().find(|(x, _)| x == s).map(|(_, n)| n.clone());
++        let batch = seen.into_iter().map(|e| match e {
++            Seen::Enter(surface, x, y) => Batched::Enter(name_of(&surface), [x as f32, y as f32]),
++            Seen::Leave(surface) => Batched::Leave(name_of(&surface)),
++            Seen::Motion(x, y) => Batched::Motion([x as f32, y as f32]),
++            // A press carries its serial: a grabbing popup it opens (a submenu) grabs with it.
++            Seen::Button(code, down, serial) => Batched::Button(match code {
++                0x110 => PointerButton::Primary, 0x111 => PointerButton::Secondary, 0x112 => PointerButton::Middle,
++                0x113 => PointerButton::Back, 0x114 => PointerButton::Forward, n => PointerButton::Other(n as u16),
++            }, down, if down { native_of(serial) } else { 0 }),
++            Seen::Axis(dx, dy) => Batched::Wheel(dx, dy),
++        });
++        self.pointer.take(batch, &mut self.queue);
++        for (event, fallback, native) in std::mem::take(&mut wl.state.keys) {
++            trace!("key {event:?} fallback={fallback:?}");
++            self.queue.push(HostEvent::Key { event, fallback, native });
++        }
++        // What the compositor said about the popups.
++        for proto in &mut wl.state.protos {
++            let Some(popup) = self.popups.iter_mut().find(|p| p.name == proto.name) else { continue };
++            if proto.done {
++                let reason = if popup.presents == 0 && popup.grabs { DismissReason::GrabFailed } else { DismissReason::System };
++                trace!("dismiss name={} reason={reason:?}", proto.name);
++                self.queue.push(HostEvent::Dismiss { popup: Some(proto.name.clone()), reason });
++                proto.done = false;
++            }
++            if proto.fresh && let Some(c) = proto.configured {
++                proto.fresh = false;
++                if popup.reported != Some(c) {
++                    popup.reported = Some(c);
++                    // winit gives SSD windows a window geometry at the surface's origin, so
++                    // the parent's geometry and its content share their top-left. Client-side
++                    // decorations would move it (not measured: no CSD compositor here).
++                    let rect = [c[0] as f32, c[1] as f32, c[2] as f32, c[3] as f32];
++                    let a = popup.asked;
++                    // Flipped: nearer the place the flipped positioner gives than the unflipped one
++                    // (before any slide). The flipped place is taken with the offset mirrored and
++                    // without: compositors differ there (measured on sway: not mirrored).
++                    let start = |pos: f32, len: f32, edge: i8, gravity: i8, offset: f32, size: f32| {
++                        let point = pos + len * (f32::from(edge) + 1.0) / 2.0 + offset;
++                        point - size * (1.0 - f32::from(gravity)) / 2.0
++                    };
++                    let flipped = |at: f32, pos: f32, len: f32, edge: i8, gravity: i8, offset: f32, size: f32| {
++                        if gravity == 0 && edge == 0 { return false; }
++                        let plain = (at - start(pos, len, edge, gravity, offset, size)).abs();
++                        let mirrored = (at - start(pos, len, -edge, -gravity, -offset, size)).abs()
++                            .min((at - start(pos, len, -edge, -gravity, offset, size)).abs());
++                        mirrored < plain
++                    };
++                    let flipped_y = flipped(rect[1], a.anchor[1], a.anchor[3], a.anchor_edge.y(), a.gravity.y(), a.offset[1], rect[3]);
++                    let flipped_x = flipped(rect[0], a.anchor[0], a.anchor[2], a.anchor_edge.x(), a.gravity.x(), a.offset[0], rect[2]);
++                    let (fx, fy) = if popup.fallback { popup.flipped } else { (flipped_x, flipped_y) };
++                    let placement = Placement { rect, flipped_x: fx, flipped_y: fy, constrained: false, scale: proto.preferred.unwrap_or(self.scale) };
++                    trace!("placed name={} rect={},{},{},{} fx={fx} fy={fy}", proto.name, c[0], c[1], c[2], c[3]);
++                    self.queue.push(HostEvent::Placed { popup: proto.name.clone(), placement });
++                }
++            }
++        }
++        std::mem::take(&mut self.queue)
++    }
++
++    pub(crate) fn frame<S: 'static>(&mut self, owner: &Arc<Window>, gpu: &Gpu, rt: &mut crate::Runtime<S>) {
++        if rt.popup_runs.popups().is_empty() && self.popups.is_empty() { return; }
++        let Some(wl) = self.wl.as_mut() else { return };
++        self.owner = Arc::downgrade(owner);
++        if wl.watch.is_none() {
++            let weak = Arc::downgrade(owner);
++            let wake: crate::runtime::Waker = Arc::new(move || if let Some(w) = weak.upgrade() { w.request_redraw(); });
++            wl.watch = Some(crate::platform::layer_shell::Watch::spawn(wl.conn.backend().poll_fd().as_raw_fd(), wake));
++        }
++        wl.turn();
++        let scale = owner.scale_factor() as f32;
++        self.scale = scale;
++        // Each popup at the scale the compositor prefers for its surface (fractional scale, or
++        // `preferred_buffer_scale`), which plays `popup_display_scale`'s part on Wayland: the
++        // client knows no display geometry. Until the compositor says, the window's scale.
++        let wants: Vec<(String, f32)> = rt.popup_runs.popups().iter().filter(|p| !p.exiting).map(|p| {
++            let preferred = wl.state.protos.iter().find(|q| q.name == p.name).and_then(|q| q.preferred);
++            (p.name.clone(), preferred.unwrap_or(scale))
++        }).collect();
++        rt.paint_popups_at(&wants);
++        let rt = &*rt;
++        let mut popups: Vec<&PopupPaint> = rt.popup_runs.popups().iter().filter(|p| !p.exiting).collect();
++        // Close what left. xdg-shell lets a client destroy only its topmost popup (else the
++        // `not_the_topmost_popup` error, which ends the connection that winit's windows share),
++        // so every popup above one that left closes too, top down (`restack`). The ones the view
++        // still paints are made again below, in the order they were open, before any new one.
++        let plan = {
++            let open: Vec<&str> = self.popups.iter().map(|p| p.name.as_str()).collect();
++            let wanted: Vec<&str> = popups.iter().map(|p| p.name.as_str()).collect();
++            super::restack(&open, &wanted)
++        };
++        popups.sort_by_key(|p| plan.make.iter().position(|n| n == &p.name).map_or(0, |i| i + 1));
++        for name in &plan.close {
++            // `close` is the open popups' top, topmost first: each one is the last of `self.popups`.
++            debug_assert_eq!(self.popups.last().map(|p| &p.name), Some(name));
++            let Some(p) = self.popups.pop() else { break };
++            trace!("close name={} presents={} again={}", p.name, p.presents, plan.make.contains(&p.name));
++            close(wl, p);
++        }
++        let open = &self.popups;
++        self.pointer.retain(|n| open.iter().any(|p| p.name == n));
++        if self.popups.is_empty() { wl.state.grab_pending = false; }
++        let srgb = rt.srgb_blend();
++        for &popup in &popups {
++            let scaled = rt.popup_runs.scaled(&popup.name);
++            let pscale = scaled.map_or(scale, |(r, _)| r.scale);
++            let (_, size) = surface_pixels(scaled.map_or(popup.rect, |(r, _)| r.rect), pscale);
++            let k = match self.popups.iter().position(|p| p.name == popup.name) {
++                Some(k) => k,
++                None => {
++                    let request = rt.popup_request(&popup.name);
++                    let whole = rt.popup_asked(&popup.name);
++                    let token = match request.map(|r| r.1) { Some(PopupInput::Grab(t)) => Some(t), _ => None };
++                    let grabs = token.is_some();
++                    let flipped = request.map_or((false, false), |r| (r.0.flipped_x, r.0.flipped_y));
++                    let asked = whole.as_ref().map(Positioner::asked).unwrap_or(Positioner {
++                        anchor: [popup.rect[0], popup.rect[1], 1.0, 1.0], anchor_edge: Edge::TopLeft, gravity: Edge::BottomRight,
++                        offset: [0.0; 2], adjust: Adjust::SLIDE_X | Adjust::SLIDE_Y, reactive: false, size: [popup.rect[2], popup.rect[3]],
++                    });
++                    match Self::make(wl, owner, gpu, srgb, &popup.name, size, &asked, token) {
++                        Ok(surface_and_config) => {
++                            let (surface, config) = surface_and_config;
++                            let target = if srgb { config.format.remove_srgb_suffix() } else { config.format };
++                            let renderer = PopupRenderer::new(&gpu.device, target, srgb);
++                            self.popups.push(Popup { name: popup.name.clone(), surface: std::mem::ManuallyDrop::new(surface), config, renderer, asked,
++                                rect: popup.rect, reported: None, grabs, presents: 0, made_ms: crate::native_popup_probe::now_ms(), flipped,
++                                fallback: whole.is_none(), waits: 0 });
++                            self.popups.len() - 1
++                        }
++                        Err(why) => {
++                            trace!("failed name={} why={why}", popup.name);
++                            eprintln!("rune: native popup {}: {why}", popup.name);
++                            continue;
++                        }
++                    }
++                }
++            };
++            let p = &mut self.popups[k];
++            let Some(proto) = wl.state.protos.iter().find(|q| q.name == p.name) else { continue };
++            // The app asked for another place (another anchor, size or position): a new
++            // positioner, where the compositor can reposition. A popup without a request
++            // follows its laid-out rect.
++            let wanted = if p.fallback {
++                let mut a = p.asked;
++                if p.rect != popup.rect { a.anchor = [popup.rect[0], popup.rect[1], 1.0, 1.0]; a.size = [popup.rect[2], popup.rect[3]]; }
++                a
++            } else {
++                rt.popup_asked(&p.name).as_ref().map_or(p.asked, Positioner::asked)
++            };
++            p.rect = popup.rect;
++            if wanted != p.asked && proto.popup.version() >= 3 {
++                p.asked = wanted;
++                let pos = wl.positioner(&wanted);
++                proto.popup.reposition(&pos, p.presents as u32);
++                pos.destroy();
++                trace!("reposition name={} anchor={:?} size={:?}", p.name, wanted.anchor, wanted.size);
++            }
++            if !proto.acked { continue; }
++            // Present only once the configure is reported and the popup is laid out at its size:
++            // the surface's size is the configured one from its first frame on.
++            let configured = proto.configured.filter(|c| p.reported == Some(*c));
++            let fits = |c: [i32; 4]| (c[2] as f32 - popup.rect[2]).abs() <= 0.5 && (c[3] as f32 - popup.rect[3]).abs() <= 0.5;
++            if !p.fallback && p.presents == 0 && p.waits < 30 && !configured.is_some_and(fits) {
++                p.waits += 1;
++                trace!("wait name={} configured={:?} rect={:?}", p.name, proto.configured, popup.rect);
++                owner.request_redraw();
++                continue;
++            }
++            if let Some(v) = &proto.viewport { v.set_destination(popup.rect[2].round().max(1.0) as i32, popup.rect[3].round().max(1.0) as i32); }
++            else { proto.surface.set_buffer_scale(pscale.round().max(1.0) as i32); }
++            if (p.config.width, p.config.height) != size {
++                trace!("buffer name={} from={}x{} to={}x{} scale={pscale}", p.name, p.config.width, p.config.height, size.0, size.1);
++                (p.config.width, p.config.height) = size;
++                if let Err(why) = crate::window::configure(&p.surface, gpu, &p.config) {
++                    trace!("failed name={} why={why}", p.name);
++                    continue;
++                }
++            }
++            let texture = match p.surface.get_current_texture() {
++                wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
++                other => {
++                    let lost = matches!(other, wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost);
++                    trace!("no-drawable name={} lost={lost}", p.name);
++                    if lost { let _ = crate::window::configure(&p.surface, gpu, &p.config); }
++                    continue;
++                }
++            };
++            let target = if srgb { p.config.format.remove_srgb_suffix() } else { p.config.format };
++            let view = texture.texture.create_view(&wgpu::TextureViewDescriptor { format: (target != p.config.format).then_some(target), ..Default::default() });
++            let mut enc = gpu.device.create_command_encoder(&Default::default());
++            match scaled {
++                Some(run) => p.renderer.draw_scaled(gpu, run, &view, &mut enc),
++                None => p.renderer.draw(gpu, &rt.text.atlas, &rt.instances, popup, scale, &view, &mut enc),
++            }
++            p.renderer.submit(&gpu.queue, enc);
++            gpu.queue.present(texture);
++            p.presents += 1;
++            if p.presents == 1 {
++                let c = proto.configured.unwrap_or_default();
++                trace!("first-present name={} made={:.2} want={},{},{},{} got={},{},{},{} buffer={}x{} scale={pscale} preferred={:?}",
++                    p.name, p.made_ms, popup.rect[0], popup.rect[1], popup.rect[2], popup.rect[3], c[0], c[1], c[2], c[3], size.0, size.1, proto.preferred);
++            }
++        }
++        let _ = wl.queue.flush();
++    }
++
++    /// Makes popup `name`'s protocol objects and wgpu surface, and commits it without a buffer.
++    #[allow(clippy::too_many_arguments)]
++    fn make(wl: &mut Wl, owner: &Window, gpu: &Gpu, srgb: bool, name: &str, size: (u32, u32), asked: &Positioner, token: Option<crate::runtime::popup_api::InputToken>)
++        -> Result<(wgpu::Surface<'static>, wgpu::SurfaceConfiguration), String> {
++        let qh = wl.queue.handle();
++        let parent_ptr = owner.xdg_surface().ok_or("the window has no xdg_surface")?;
++        // SAFETY: the pointer is the live `xdg_surface` proxy winit made for this window, which
++        // outlives its popups: the window's host closes them before the window goes.
++        let id = unsafe { ObjectId::from_ptr(XdgSurface::interface(), parent_ptr.as_ptr().cast()) }.map_err(|_| "a foreign xdg_surface")?;
++        let parent = XdgSurface::from_id(&wl.conn, id).map_err(|_| "a foreign xdg_surface")?;
++        let surface = wl.compositor.create_surface(&qh, ());
++        let handle = WaylandWindowHandle::new(NonNull::new(surface.id().as_ptr().cast()).ok_or("no wl_surface")?);
++        // SAFETY: the `wl_surface` and the display outlive the wgpu surface: `Popup` drops it before
++        // the host destroys the protocol objects.
++        let wgpu_surface = unsafe {
++            gpu.instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
++                raw_display_handle: Some(RawDisplayHandle::Wayland(WaylandDisplayHandle::new(wl.display))),
++                raw_window_handle: RawWindowHandle::Wayland(handle),
++            })
++        };
++        let made = wgpu_surface.map_err(|e| format!("could not create its surface: {e}")).and_then(|wgpu_surface| {
++            let (mut config, translucent) = crate::window::surface_config(&wgpu_surface, &gpu.adapter, size, srgb)
++                .ok_or("the GPU adapter can't present to the popup's surface")?;
++            config.alpha_mode = translucent.unwrap_or(wgpu::CompositeAlphaMode::Opaque);
++            // A present must never wait for a frame callback the compositor may not send.
++            let modes = wgpu_surface.get_capabilities(&gpu.adapter).present_modes;
++            if let Some(mode) = [wgpu::PresentMode::Mailbox, wgpu::PresentMode::Immediate].into_iter().find(|m| modes.contains(m)) {
++                config.present_mode = mode;
++            }
++            trace!("present-mode name={name} mode={:?}", config.present_mode);
++            crate::window::configure(&wgpu_surface, gpu, &config)?;
++            Ok((wgpu_surface, config))
++        });
++        let (wgpu_surface, config) = match made {
++            Ok(m) => m,
++            Err(why) => { surface.destroy(); return Err(why); }
++        };
++        // Read what came since the last frame: the serial of the press that opens a grabbing popup.
++        wl.turn();
++        let fractional = wl.fractional.as_ref().map(|m| m.get_fractional_scale(&surface, &qh, surface.clone()));
++        let viewport = wl.viewporter.as_ref().map(|v| v.get_viewport(&surface, &qh, ()));
++        let xdg = wl.base.get_xdg_surface(&surface, &qh, surface.clone());
++        let pos = wl.positioner(asked);
++        let popup = xdg.get_popup(Some(&parent), &pos, &qh, surface.clone());
++        pos.destroy();
++        if let Some(token) = token {
++            // The serial of the press or key that opened it (its token), else the latest one.
++            let serial = serial_of(token.native).or(wl.state.serial.map(|(s, _)| s));
++            match (&wl.seat, serial) {
++                (Some(seat), Some(serial)) => {
++                    popup.grab(seat, serial);
++                    wl.state.grab_pending = true;
++                    trace!("grab name={name} serial={serial} from-token={}", serial_of(token.native).is_some());
++                }
++                _ => trace!("grab name={name} no-serial"),
++            }
++        }
++        surface.commit();
++        let _ = wl.queue.flush();
++        trace!("get-popup name={name} anchor={:?} edge={:?} gravity={:?} offset={:?} adjust={} reactive={} size={:?}",
++            asked.anchor, asked.anchor_edge, asked.gravity, asked.offset, asked.adjust.0, asked.reactive, asked.size);
++        wl.state.protos.push(Proto { name: name.to_owned(), surface, xdg, popup, viewport, fractional, configured: None, acked: false,
++            fresh: false, done: false, preferred: None });
++        Ok((wgpu_surface, config))
++    }
++}
++
++/// Closes one popup: its wgpu surface first, then its protocol objects, in the compositor too.
++/// The caller closes popups topmost first (`restack`).
++fn close(wl: &mut Wl, p: Popup) {
++    let name = p.name.clone();
++    drop(p);
++    if let Some(i) = wl.state.protos.iter().position(|q| q.name == name) {
++        let q = wl.state.protos.remove(i);
++        destroy(&q);
++    }
++}
++
++/// Sends the destructor requests of one popup's protocol objects. Dropping a proxy sends none:
++/// the compositor keeps the object until the client destroys it or disconnects.
++fn destroy(q: &Proto) {
++    if let Some(v) = &q.viewport { v.destroy(); }
++    if let Some(f) = &q.fractional { f.destroy(); }
++    q.popup.destroy();
++    q.xdg.destroy();
++    q.surface.destroy();
++}
++
++impl PopupHost {
++    /// Closes every popup, topmost first, before the parent window goes: it hides (Wayland unmaps
++    /// a hidden window by destroying it), loses its surface, or drops. xdg-shell wants a popup
++    /// destroyed before its parent: on Mutter, a parent destroyed under a live popup is the
++    /// `not_the_topmost_popup` protocol error, which ends the connection that every window of the
++    /// app shares. The runtime reports the dismissal (`DismissReason::ParentClosed`); a popup the
++    /// view still paints is made again when the window draws next.
++    pub(crate) fn close_all(&mut self) {
++        let Some(wl) = self.wl.as_mut() else { self.popups.clear(); return };
++        if self.popups.is_empty() && wl.state.protos.is_empty() { return; }
++        let open: Vec<&str> = self.popups.iter().map(|p| p.name.as_str()).collect();
++        let plan = super::restack(&open, &[]);
++        for name in &plan.close {
++            debug_assert_eq!(self.popups.last().map(|p| &p.name), Some(name));
++            let Some(p) = self.popups.pop() else { break };
++            trace!("close-all name={} presents={}", p.name, p.presents);
++            close(wl, p);
++        }
++        // Protocol objects without a wgpu side (none are expected), topmost first too.
++        while let Some(q) = wl.state.protos.pop() { destroy(&q); }
++        self.pointer.retain(|_| false);
++        wl.state.grab_pending = false;
++        wl.state.keyboard_on_popup = false;
++        let _ = wl.queue.flush();
++    }
++}
++
++impl Drop for PopupHost {
++    fn drop(&mut self) { self.close_all(); }
++}
++
++impl Drop for Popup {
++    fn drop(&mut self) {
++        // SAFETY: dropped once, here, and not used after; the protocol objects go after it.
++        unsafe { std::mem::ManuallyDrop::drop(&mut self.surface) };
++    }
++}

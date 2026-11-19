@@ -1,0 +1,2735 @@
+diff --git a/crates/rune/src/native_popup.rs b/crates/rune/src/native_popup.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..e9f03f9bf92342a29448f7fd42c1d3e9c1e99035
+--- /dev/null
++++ b/crates/rune/src/native_popup.rs
+@@ -0,0 +1,367 @@
++//! The native popup hosts, and the one place the window calls them (prototype).
++//!
++//! A window draws each popup it paints (`El::native_popup`, `crate::runtime::popup_surface`) on
++//! a native surface of its own through its platform's host. Each platform host lives in one file,
++//! owned by one Ruwel patch, and provides `PopupHost` with the methods below. The window
++//! (`window/draw.rs`, `window/events.rs`) calls only this module's `PopupHost`:
++//!
++//! - `hosts(owner)`: it shows popups itself now. False: the window draws them, clipped
++//!   (`PopupEvent::InWindow`).
++//! - `follows_parent()`: the system moves popups with their parent window. False: the window
++//!   dismisses them when it moves or resizes (`DismissReason::ParentMoved`, `ParentResized`).
++//! - `places()`: the system places popups and the host reports where (Wayland).
++//! - `screen(owner)`: the parent's content origin and every display's work area and scale, in
++//!   global top-down points, for `popup_api::place_in_window`.
++//! - `window_instances(split, all)`: what the window draws itself: all but the hosted popups.
++//! - `frame(owner, gpu, rt)`: after the window presented its frame, make, place, draw and close
++//!   the popups' surfaces, at each popup's laid-out rect.
++//! - `owner_moved(owner)`: the parent moved.
++//! - `take_input()`: the native events since the last call, as [`HostEvent`]s.
++//! - `close_all()`: close every popup, topmost first, before the window hides, loses its
++//!   surface or device, or goes (`Host::wind_down`, `Host::reattach`, and the host's drop).
++//!
++//! The macOS host is built. The Windows, X11 and Wayland files hold stubs that show no popup,
++//! so every platform builds; each platform's patch replaces its stub.
++
++use crate::runtime::popup_api::{DismissReason, HostPointer, InputSource, Placement};
++use crate::Runtime;
++
++/// What a host saw on its popups' native surfaces.
++#[allow(dead_code)]
++pub(crate) enum HostEvent {
++    /// A pointer event at `at`, in the popup's own points from its surface's top-left. `native`
++    /// is a press's server time (X11) or serial (Wayland), as `Key`'s; 0 when there is none,
++    /// and on every other event.
++    Pointer { popup: String, at: [f32; 2], event: HostPointer, native: u64 },
++    /// The system closed one popup, or every popup of the window for `None`.
++    Dismiss { popup: Option<String>, reason: DismissReason },
++    /// The system placed a popup (Wayland's `xdg_popup.configure`), in parent-window points.
++    Placed { popup: String, placement: Placement },
++    /// A key on a popup's surface, where the system gives a popup the keyboard (a grabbing
++    /// `xdg_popup` on wlroots): what the parent window would have handled. `native` is the
++    /// event's serial or timestamp (`popup_api::note_native_input`), 0 when there is none.
++    Key { event: crate::PhysicalInput, fallback: Option<crate::KeyEvent>, native: u64 },
++}
++
++/// Hands a host's events to the runtime. True when any arrived.
++pub(crate) fn apply<S: 'static>(events: Vec<HostEvent>, rt: &mut Runtime<S>) -> bool {
++    let any = !events.is_empty();
++    for e in events {
++        match e {
++            HostEvent::Pointer { popup, at, event, native } => {
++                // A press on a popup's surface makes a token (`Runtime::popup_input`), which
++                // must carry this press's own native value: a grabbing popup opened from it (a
++                // submenu) grabs with it. The value of an earlier event in the parent window is
++                // stale, and the system may refuse a grab with it.
++                if matches!(event, HostPointer::Press(_)) { crate::runtime::popup_api::note_native_input(native); }
++                rt.popup_input(&popup, at, event);
++            }
++            HostEvent::Dismiss { popup, reason } => { rt.popup_dismissed(popup.as_deref(), reason); }
++            HostEvent::Placed { popup, placement } => rt.popup_placed(&popup, placement),
++            HostEvent::Key { event, fallback, native } => {
++                // As the window handles a key (`window/events.rs`): a press makes a token, and
++                // Escape closes the topmost popup without reaching the app.
++                let pressed = matches!(event, crate::PhysicalInput::Key { pressed: true, .. });
++                let source = match event {
++                    crate::PhysicalInput::Key { key, .. } => Some(InputSource::Key(winit::keyboard::PhysicalKey::Code(key))),
++                    _ => None,
++                };
++                if let Some(source) = source {
++                    if pressed && matches!(event, crate::PhysicalInput::Key { repeat: false, .. }) {
++                        // 0 (none) too: an earlier event's value would be stale.
++                        crate::runtime::popup_api::note_native_input(native);
++                        crate::runtime::popup_api::input_event(source);
++                    }
++                    if !pressed { crate::runtime::popup_api::input_release(source); }
++                }
++                if pressed && fallback.as_ref().is_some_and(|k| k.key == crate::Key::Escape) && rt.popup_escape() { continue; }
++                let keep = pressed || rt.wants_key_up();
++                rt.physical_with_fallback(event, fallback.filter(|_| keep));
++            }
++        }
++    }
++    any
++}
++
++/// Before the window handles a press, key press or touch: on X11 and Wayland, records the
++/// event's server time or serial in the token its handlers get (`popup_api::note_native_input`).
++#[allow(unused_variables)]
++pub(crate) fn note_input(host: &mut PopupHost, owner: &winit::window::Window) {
++    #[cfg(target_os = "linux")]
++    if let Some(native) = host.native_stamp(owner) { crate::runtime::popup_api::note_native_input(native); }
++}
++
++/// The parent window lost the keyboard to one of its own popups (Wayland: a grabbing popup on
++/// wlroots takes it). False on every other platform.
++#[allow(unused_variables)]
++pub(crate) fn holds_keyboard(host: &mut PopupHost) -> bool {
++    #[cfg(target_os = "linux")]
++    { host.holds_keyboard() }
++    #[cfg(not(target_os = "linux"))]
++    { false }
++}
++
++#[cfg(target_os = "macos")]
++#[path = "native_popup/macos.rs"]
++pub(crate) mod macos;
++#[cfg(target_os = "macos")]
++pub(crate) use macos::PopupHost;
++
++#[cfg(target_os = "windows")]
++#[path = "native_popup/windows.rs"]
++mod windows;
++#[cfg(target_os = "windows")]
++pub(crate) use windows::PopupHost;
++
++#[cfg(target_os = "linux")]
++#[path = "native_popup/x11.rs"]
++mod x11;
++#[cfg(target_os = "linux")]
++#[path = "native_popup/wayland.rs"]
++mod wayland;
++#[cfg(target_os = "linux")]
++pub(crate) use linux::PopupHost;
++
++#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
++pub(crate) use fallback::PopupHost;
++
++/// The calls a host that shows no popup answers.
++#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
++mod fallback {
++    use super::HostEvent;
++    use crate::render::{Gpu, Instance};
++    use crate::runtime::popup_api::ScreenGeometry;
++    use crate::runtime::popup_surface::Split;
++    use std::sync::Arc;
++    use winit::window::Window;
++
++    #[derive(Default)]
++    pub(crate) struct PopupHost;
++
++    #[allow(dead_code)]
++    impl PopupHost {
++        pub(crate) fn hosts(&mut self, _: &Window) -> bool { false }
++        pub(crate) fn follows_parent(&self) -> bool { false }
++        pub(crate) fn places(&self) -> bool { false }
++        pub(crate) fn screen(&self, _: &Window) -> Option<ScreenGeometry> { None }
++        pub(crate) fn window_instances<'a>(&'a mut self, _: &Split, all: &'a [Instance]) -> &'a [Instance] { all }
++        pub(crate) fn frame<S: 'static>(&mut self, _: &Arc<Window>, _: &Gpu, _: &mut crate::Runtime<S>) {}
++        pub(crate) fn owner_moved(&self, _: &Arc<Window>) {}
++        pub(crate) fn take_input(&mut self) -> Vec<HostEvent> { Vec::new() }
++        pub(crate) fn close_all(&mut self) {}
++    }
++}
++
++/// On Linux a window is either an X11 or a Wayland window: the host picks at its first call.
++#[cfg(target_os = "linux")]
++mod linux {
++    use super::{HostEvent, wayland, x11};
++    use crate::render::{Gpu, Instance};
++    use crate::runtime::popup_api::ScreenGeometry;
++    use crate::runtime::popup_surface::Split;
++    use std::sync::Arc;
++    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
++    use winit::window::Window;
++
++    #[derive(Default)]
++    pub(crate) enum PopupHost {
++        #[default]
++        Unknown,
++        X11(x11::PopupHost),
++        Wayland(wayland::PopupHost),
++    }
++
++    macro_rules! each {
++        ($self:expr, $h:ident => $e:expr, $none:expr) => {
++            match $self {
++                PopupHost::X11($h) => $e,
++                PopupHost::Wayland($h) => $e,
++                PopupHost::Unknown => $none,
++            }
++        };
++    }
++
++    impl PopupHost {
++        fn pick(&mut self, owner: &Window) {
++            if !matches!(self, PopupHost::Unknown) { return; }
++            *self = match owner.window_handle().map(|h| h.as_raw()) {
++                Ok(RawWindowHandle::Wayland(_)) => PopupHost::Wayland(Default::default()),
++                Ok(RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_)) => PopupHost::X11(Default::default()),
++                _ => return,
++            };
++        }
++
++        pub(crate) fn hosts(&mut self, owner: &Window) -> bool {
++            self.pick(owner);
++            each!(self, h => h.hosts(owner), false)
++        }
++        pub(crate) fn follows_parent(&self) -> bool { each!(self, h => h.follows_parent(), false) }
++        pub(crate) fn places(&self) -> bool { each!(self, h => h.places(), false) }
++        pub(crate) fn screen(&self, owner: &Window) -> Option<ScreenGeometry> { each!(self, h => h.screen(owner), None) }
++        pub(crate) fn window_instances<'a>(&'a mut self, split: &Split, all: &'a [Instance]) -> &'a [Instance] {
++            match self {
++                PopupHost::X11(h) => h.window_instances(split, all),
++                PopupHost::Wayland(h) => h.window_instances(split, all),
++                PopupHost::Unknown => all,
++            }
++        }
++        pub(crate) fn frame<S: 'static>(&mut self, owner: &Arc<Window>, gpu: &Gpu, rt: &mut crate::Runtime<S>) {
++            each!(self, h => h.frame(owner, gpu, rt), ())
++        }
++        pub(crate) fn owner_moved(&self, owner: &Arc<Window>) { each!(self, h => h.owner_moved(owner), ()) }
++        pub(crate) fn take_input(&mut self) -> Vec<HostEvent> { each!(self, h => h.take_input(), Vec::new()) }
++        pub(crate) fn close_all(&mut self) { each!(self, h => h.close_all(), ()) }
++        /// The server time (X11) or serial (Wayland) of the input event the window reads now.
++        pub(crate) fn native_stamp(&mut self, owner: &Window) -> Option<u64> {
++            self.pick(owner);
++            each!(self, h => h.native_stamp(owner), None)
++        }
++        pub(crate) fn holds_keyboard(&mut self) -> bool { each!(self, h => h.holds_keyboard(), false) }
++    }
++}
++
++/// A pointer event that a host reads in batches (Wayland: every event since the last frame).
++/// An enter or a leave names the popup its surface shows, or `None` for a surface that shows no
++/// popup (the parent window).
++#[derive(Clone, Debug, PartialEq)]
++#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
++pub(crate) enum Batched {
++    Enter(Option<String>, [f32; 2]),
++    Leave(Option<String>),
++    Motion([f32; 2]),
++    /// A button down (true) or up, with the press's native serial (0 for none).
++    Button(crate::input::canvas_input::PointerButton, bool, u64),
++    Wheel(f32, f32),
++}
++
++/// Where the pointer is, for a host that reads its pointer events in batches.
++#[derive(Default)]
++#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
++pub(crate) struct BatchPointer {
++    /// The popup the pointer is over (the surface of the latest enter), and the popup a button
++    /// is held on.
++    pub(crate) over: Option<String>,
++    pub(crate) pressed: Option<String>,
++    /// The pointer's latest position on the popup it is over, in that popup's points.
++    pub(crate) at: [f32; 2],
++}
++
++#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
++impl BatchPointer {
++    /// Turns one batch of pointer events into the events Rune gets, in `queue`.
++    ///
++    /// A leave becomes one `Leave` at the end of the batch, and only when no enter came after
++    /// it. An enter into another popup or into the parent window drops the pending leave:
++    /// `Runtime::popup_input` handles every `Leave` by clearing the hover, so a `Leave` for the
++    /// old popup after the `Move` on the new one would clear the new popup's hover. While a
++    /// button is held, the pointer stays with the popup the button went down on.
++    pub(crate) fn take(&mut self, batch: impl IntoIterator<Item = Batched>, queue: &mut Vec<HostEvent>) {
++        let mut left: Option<String> = None;
++        for e in batch {
++            match e {
++                Batched::Enter(popup, at) => {
++                    self.at = at;
++                    left = None;
++                    match popup {
++                        Some(n) => {
++                            queue.push(HostEvent::Pointer { popup: n.clone(), at, event: HostPointer::Move, native: 0 });
++                            self.over = Some(n);
++                        }
++                        // Into the parent window: its own pointer events take over, no Leave.
++                        None => self.over = None,
++                    }
++                }
++                Batched::Leave(Some(n)) => {
++                    if self.over.as_ref() == Some(&n) { self.over = None; }
++                    if self.pressed.is_none() { left = Some(n); }
++                }
++                Batched::Leave(None) => {}
++                Batched::Motion(at) => {
++                    self.at = at;
++                    if let Some(n) = self.pressed.clone().or_else(|| self.over.clone()) {
++                        queue.push(HostEvent::Pointer { popup: n, at, event: HostPointer::Move, native: 0 });
++                    }
++                }
++                Batched::Button(button, true, native) => if let Some(n) = self.over.clone() {
++                    queue.push(HostEvent::Pointer { popup: n.clone(), at: self.at, event: HostPointer::Press(button), native });
++                    self.pressed = Some(n);
++                },
++                Batched::Button(button, false, _) => if let Some(n) = self.pressed.take() {
++                    queue.push(HostEvent::Pointer { popup: n, at: self.at, event: HostPointer::Release(button), native: 0 });
++                },
++                Batched::Wheel(dx, dy) => if let Some(n) = self.over.clone() {
++                    queue.push(HostEvent::Pointer { popup: n, at: self.at, event: HostPointer::Wheel { dx, dy }, native: 0 });
++                },
++            }
++        }
++        if let Some(n) = left { queue.push(HostEvent::Pointer { popup: n, at: self.at, event: HostPointer::Leave, native: 0 }); }
++    }
++
++    /// Forgets the popups that are no longer open.
++    pub(crate) fn retain(&mut self, open: impl Fn(&str) -> bool) {
++        if self.over.as_deref().is_some_and(|n| !open(n)) { self.over = None; }
++        if self.pressed.as_deref().is_some_and(|n| !open(n)) { self.pressed = None; }
++    }
++}
++
++#[cfg(test)]
++#[path = "native_popup/batch_tests.rs"]
++mod batch_tests;
++
++/// What a host whose system closes popups only from the top (Wayland: `xdg_popup.destroy` on a
++/// popup that is not the topmost is the `not_the_topmost_popup` protocol error) does when the
++/// view stops painting some of its popups.
++#[derive(Debug, PartialEq, Eq)]
++#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
++pub(crate) struct Restack {
++    /// The open popups to close, topmost first: each one that left, and every popup above the
++    /// lowest one that left.
++    pub(crate) close: Vec<String>,
++    /// The popups to make, bottom first: the closed ones the view still paints, in the order
++    /// they were open, then the new ones, in the view's order.
++    pub(crate) make: Vec<String>,
++}
++
++/// The order of closes and makes that keeps every close on the topmost popup. `open` is the
++/// host's open popups, bottom first (the order it made them); `wanted` is what the view paints.
++#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
++pub(crate) fn restack(open: &[&str], wanted: &[&str]) -> Restack {
++    let lowest = open.iter().position(|n| !wanted.contains(n)).unwrap_or(open.len());
++    let close = open[lowest..].iter().rev().map(|n| (*n).to_owned()).collect();
++    let mut make: Vec<String> = open[lowest..].iter().filter(|n| wanted.contains(n)).map(|n| (*n).to_owned()).collect();
++    make.extend(wanted.iter().filter(|n| !open.contains(n)).map(|n| (*n).to_owned()));
++    Restack { close, make }
++}
++
++#[cfg(test)]
++#[path = "native_popup/restack_tests.rs"]
++mod restack_tests;
++
++/// What a host that holds one pointer grab for all its grabbing popups (X11) does with the grab
++/// after some popups closed.
++#[derive(Debug, PartialEq, Eq)]
++#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
++pub(crate) enum GrabAfterClose {
++    /// The popup that owns the grab is still open, or no popup owns one: nothing changes.
++    Keep,
++    /// The owner closed: this popup, the topmost open one that holds a grab, owns it now.
++    Move(String),
++    /// The owner closed and no open popup grabs: the host releases the grab.
++    Release,
++}
++
++/// Who owns the grab after a close. `open` is the popups still open, bottom first, each with
++/// whether it grabbed; `owner` is the popup that owned the grab before the close.
++#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
++pub(crate) fn grab_after_close(open: &[(&str, bool)], owner: Option<&str>) -> GrabAfterClose {
++    let Some(owner) = owner else { return GrabAfterClose::Keep };
++    if open.iter().any(|(n, _)| *n == owner) { return GrabAfterClose::Keep; }
++    match open.iter().rev().find(|(_, grabs)| *grabs) {
++        Some((n, _)) => GrabAfterClose::Move((*n).to_owned()),
++        None => GrabAfterClose::Release,
++    }
++}
++
++#[cfg(test)]
++#[path = "native_popup/grab_tests.rs"]
++mod grab_tests;
+diff --git a/crates/rune/src/native_popup/batch_tests.rs b/crates/rune/src/native_popup/batch_tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..6884c20ff37c11ade977cb4ad3c442fc33c2adec
+--- /dev/null
++++ b/crates/rune/src/native_popup/batch_tests.rs
+@@ -0,0 +1,106 @@
++//! How a host that reads its pointer events in batches (Wayland) turns them into the events Rune
++//! gets (`BatchPointer::take`).
++
++use super::{BatchPointer, Batched, HostEvent};
++use crate::input::canvas_input::PointerButton;
++use crate::runtime::popup_api::HostPointer;
++
++fn some(n: &str) -> Option<String> { Some(n.to_owned()) }
++
++fn take(p: &mut BatchPointer, batch: Vec<Batched>) -> Vec<(String, HostPointer)> {
++    let mut queue = Vec::new();
++    p.take(batch, &mut queue);
++    queue.into_iter().map(|e| match e {
++        HostEvent::Pointer { popup, event, .. } => (popup, event),
++        _ => panic!("only pointer events"),
++    }).collect()
++}
++
++fn on(n: &str) -> BatchPointer {
++    let mut p = BatchPointer::default();
++    take(&mut p, vec![Batched::Enter(some(n), [1.0, 1.0])]);
++    p
++}
++
++#[test]
++fn popup_a_move_from_one_popup_into_another_in_one_batch_reports_no_leave() {
++    let mut p = on("menu");
++    let got = take(&mut p, vec![Batched::Leave(some("menu")), Batched::Enter(some("submenu"), [2.0, 3.0])]);
++    assert_eq!(got, vec![("submenu".to_owned(), HostPointer::Move)]);
++    assert_eq!(p.over, some("submenu"));
++    assert_eq!(p.at, [2.0, 3.0]);
++}
++
++#[test]
++fn popup_a_leave_with_no_enter_after_it_reports_one_leave_at_the_end() {
++    let mut p = on("menu");
++    let got = take(&mut p, vec![Batched::Leave(some("menu"))]);
++    assert_eq!(got, vec![("menu".to_owned(), HostPointer::Leave)]);
++    assert_eq!(p.over, None);
++}
++
++#[test]
++fn popup_a_leave_then_an_enter_in_the_next_batch_reports_the_leave_first() {
++    let mut p = on("menu");
++    assert_eq!(take(&mut p, vec![Batched::Leave(some("menu"))]), vec![("menu".to_owned(), HostPointer::Leave)]);
++    let got = take(&mut p, vec![Batched::Enter(some("submenu"), [0.0, 0.0])]);
++    assert_eq!(got, vec![("submenu".to_owned(), HostPointer::Move)]);
++}
++
++#[test]
++fn popup_a_move_into_the_parent_window_reports_no_leave() {
++    let mut p = on("menu");
++    let got = take(&mut p, vec![Batched::Leave(some("menu")), Batched::Enter(None, [5.0, 5.0])]);
++    assert!(got.is_empty(), "the parent window's own events take over: {got:?}");
++    assert_eq!(p.over, None);
++}
++
++#[test]
++fn popup_crossing_two_popups_and_leaving_the_second_reports_its_leave_only() {
++    let mut p = on("menu");
++    let got = take(&mut p, vec![
++        Batched::Leave(some("menu")),
++        Batched::Enter(some("submenu"), [0.0, 0.0]),
++        Batched::Leave(some("submenu")),
++    ]);
++    assert_eq!(got, vec![("submenu".to_owned(), HostPointer::Move), ("submenu".to_owned(), HostPointer::Leave)]);
++}
++
++#[test]
++fn popup_a_held_button_keeps_the_pointer_on_its_popup_and_reports_no_leave() {
++    let mut p = on("menu");
++    let got = take(&mut p, vec![
++        Batched::Button(PointerButton::Primary, true, 0),
++        Batched::Leave(some("menu")),
++        Batched::Motion([9.0, 9.0]),
++        Batched::Button(PointerButton::Primary, false, 0),
++    ]);
++    assert_eq!(got, vec![
++        ("menu".to_owned(), HostPointer::Press(PointerButton::Primary)),
++        ("menu".to_owned(), HostPointer::Move),
++        ("menu".to_owned(), HostPointer::Release(PointerButton::Primary)),
++    ]);
++}
++
++#[test]
++fn popup_retain_forgets_closed_popups() {
++    let mut p = on("menu");
++    take(&mut p, vec![Batched::Button(PointerButton::Primary, true, 0)]);
++    p.retain(|n| n != "menu");
++    assert_eq!((p.over, p.pressed), (None, None));
++}
++
++#[test]
++fn popup_a_press_on_a_popup_carries_its_own_serial_and_its_release_none() {
++    let mut p = on("menu");
++    let mut queue = Vec::new();
++    p.take(vec![Batched::Button(PointerButton::Primary, true, 0x1_0000_0042), Batched::Button(PointerButton::Primary, false, 0)], &mut queue);
++    let natives: Vec<(HostPointer, u64)> = queue.into_iter().map(|e| match e {
++        HostEvent::Pointer { event, native, .. } => (event, native),
++        _ => panic!("only pointer events"),
++    }).collect();
++    assert_eq!(natives, vec![
++        (HostPointer::Press(PointerButton::Primary), 0x1_0000_0042),
++        (HostPointer::Release(PointerButton::Primary), 0),
++    ], "the press's serial reaches the press, so a submenu it opens grabs with it");
++}
+diff --git a/crates/rune/src/native_popup/grab_tests.rs b/crates/rune/src/native_popup/grab_tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..e860271f04385666b0af25a6e94c853163cb4187
+--- /dev/null
++++ b/crates/rune/src/native_popup/grab_tests.rs
+@@ -0,0 +1,42 @@
++//! Who owns a host's one pointer grab after some of its popups closed (`grab_after_close`): the
++//! grab moves to the topmost open popup that grabs, and goes only when none is left.
++
++use super::{GrabAfterClose, grab_after_close};
++
++#[test]
++fn popup_grab_closing_the_top_of_two_grabbing_popups_moves_the_grab_to_the_lower() {
++    // "menu" grabbed, then "sub" grabbed and owns the grab; "sub" closes.
++    assert_eq!(grab_after_close(&[("menu", true)], Some("sub")), GrabAfterClose::Move("menu".into()));
++}
++
++#[test]
++fn popup_grab_closing_the_lower_of_two_grabbing_popups_keeps_the_grab_with_the_top() {
++    assert_eq!(grab_after_close(&[("sub", true)], Some("sub")), GrabAfterClose::Keep);
++}
++
++#[test]
++fn popup_grab_closing_both_grabbing_popups_releases_the_grab() {
++    assert_eq!(grab_after_close(&[], Some("sub")), GrabAfterClose::Release);
++}
++
++#[test]
++fn popup_grab_closing_a_popup_that_does_not_grab_on_top_keeps_the_grab() {
++    // "menu" grabs; "tip" on top of it does not, and closes.
++    assert_eq!(grab_after_close(&[("menu", true)], Some("menu")), GrabAfterClose::Keep);
++}
++
++#[test]
++fn popup_grab_moves_to_the_topmost_grabbing_popup_past_ones_that_do_not_grab() {
++    let open = [("menu", true), ("sub", true), ("tip", false)];
++    assert_eq!(grab_after_close(&open, Some("subsub")), GrabAfterClose::Move("sub".into()));
++}
++
++#[test]
++fn popup_grab_released_when_only_popups_that_do_not_grab_stay_open() {
++    assert_eq!(grab_after_close(&[("tip", false)], Some("menu")), GrabAfterClose::Release);
++}
++
++#[test]
++fn popup_grab_with_no_owner_changes_nothing() {
++    assert_eq!(grab_after_close(&[("menu", false)], None), GrabAfterClose::Keep);
++}
+diff --git a/crates/rune/src/native_popup/restack_tests.rs b/crates/rune/src/native_popup/restack_tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..2be965e63891ab2766a1d67b0c0fb160d5a581a2
+--- /dev/null
++++ b/crates/rune/src/native_popup/restack_tests.rs
+@@ -0,0 +1,43 @@
++//! The order in which a host closes and makes popups when the view stops painting some of them
++//! (`restack`): every close is on the topmost open popup.
++
++use super::{Restack, restack};
++
++fn names(v: &[&str]) -> Vec<String> { v.iter().map(|n| (*n).to_owned()).collect() }
++
++#[test]
++fn popup_removing_the_middle_of_three_closes_the_top_first_and_makes_it_again() {
++    let r = restack(&["a", "b", "c"], &["a", "c"]);
++    assert_eq!(r, Restack { close: names(&["c", "b"]), make: names(&["c"]) });
++}
++
++#[test]
++fn popup_removing_the_bottom_of_three_closes_all_top_down_and_makes_two_again_in_order() {
++    let r = restack(&["a", "b", "c"], &["b", "c"]);
++    assert_eq!(r, Restack { close: names(&["c", "b", "a"]), make: names(&["b", "c"]) });
++}
++
++#[test]
++fn popup_removing_the_top_closes_only_it() {
++    let r = restack(&["a", "b", "c"], &["a", "b"]);
++    assert_eq!(r, Restack { close: names(&["c"]), make: vec![] });
++}
++
++#[test]
++fn popup_made_again_keeps_its_open_order_whatever_the_view_order() {
++    // The view paints c before b, but b was open below c.
++    let r = restack(&["a", "b", "c"], &["c", "b"]);
++    assert_eq!(r, Restack { close: names(&["c", "b", "a"]), make: names(&["b", "c"]) });
++}
++
++#[test]
++fn popup_new_ones_go_on_top_of_the_ones_made_again() {
++    let r = restack(&["a", "b", "c"], &["a", "d", "c"]);
++    assert_eq!(r, Restack { close: names(&["c", "b"]), make: names(&["c", "d"]) });
++}
++
++#[test]
++fn popup_none_left_closes_nothing() {
++    let r = restack(&["a", "b"], &["a", "b", "c"]);
++    assert_eq!(r, Restack { close: vec![], make: names(&["c"]) });
++}
+diff --git a/crates/rune/src/popup_api.rs b/crates/rune/src/popup_api.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..00808f27751789c08166eec5c4bf65ecc8faeb5a
+--- /dev/null
++++ b/crates/rune/src/popup_api.rs
+@@ -0,0 +1,616 @@
++//! Real popups: the shared, platform-independent part (prototype).
++//!
++//! A popup is a subtree of its window's element tree, marked with `El::native_popup(name)`
++//! (`popup_surface`). The app describes where the popup goes relative to the window, never in
++//! screen coordinates, with a [`PopupRequest`] passed to [`place`] while its view runs. [`place`]
++//! answers with the [`Placement`]: the rect in window points, which may lie outside the window.
++//! The app lays the popup root out at that rect (`El::absolute` and `El::size`).
++//!
++//! Who decides the placement:
++//! - macOS, Windows, X11: [`place_in_window`], with the rules of Wayland's `xdg_positioner`
++//!   (`place.rs`), against the work area of the display the anchor is on. The host publishes
++//!   the screen ([`Runtime::set_popup_screen`]) before each frame.
++//! - Wayland: the compositor. The host reports what it chose with [`Runtime::popup_placed`];
++//!   until then [`place`] answers with [`place_in_window`] against the window only.
++//! - No native host (a window with a compositor, a host not built yet): the window is the work
++//!   area, the window draws the popup itself, and the app gets [`PopupEvent::InWindow`].
++//!
++//! What Rune reports back, to the `on_event` function given to [`place`] (run like a handler,
++//! with the app's state): [`PopupEvent::Placed`] when the popup is placed or moves,
++//! [`PopupEvent::Dismissed`] once when the system or the user closes it, and
++//! [`PopupEvent::InWindow`] when no native host shows it. On `Dismissed` the app must drop the
++//! popup from its state.
++//!
++//! Input: a host turns each native pointer event on a popup's surface into a [`HostPointer`] at
++//! a point in the popup's own points and calls [`Runtime::popup_input`], which hit-tests the
++//! window's element tree there, so the popup's own handlers run as if it were in the window.
++//! Keys always come through the parent window, whose focused element the app may move into the
++//! popup (a grabbing popup does that). See `docs/POPUP_HOSTS.md` in Ruwel.
++
++use super::*;
++use crate::input::canvas_input::PointerButton;
++use std::cell::{Cell, RefCell};
++use std::collections::HashMap;
++
++#[path = "popup_api/place.rs"]
++mod place;
++pub use place::*;
++
++#[cfg(test)]
++#[path = "popup_api/tests.rs"]
++mod tests;
++
++/// What the popup hangs from.
++#[derive(Clone, Debug, PartialEq)]
++pub enum Anchor {
++    /// The laid-out rect of the element with this key (`Cx::layout`).
++    Key(String),
++    /// A rect in parent-window points: `[x, y, w, h]`.
++    Rect([f32; 4]),
++}
++
++/// Proof that the popup opens in answer to a press, a key press or a touch: Wayland's popup
++/// grab needs the input serial of such an event, and X11's grab its timestamp. Only
++/// [`input_token`] makes one, and only while a press or key handler runs.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub struct InputToken {
++    /// Which press or key event, counted by Rune.
++    pub serial: u64,
++    /// The native serial (Wayland) or timestamp (X11) of that event, as the host recorded it
++    /// with [`note_native_input`]; 0 on macOS and Windows.
++    pub native: u64,
++}
++
++/// Whether the popup takes the keyboard and pointer from its parent.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub enum PopupInput {
++    /// Tooltips, completion lists, a combo box's list while its field keeps typing: keys stay
++    /// in the parent window.
++    #[default]
++    None,
++    /// Menus: the press that dismisses it (outside the popup) does not reach the window, and
++    /// the app moves keyboard focus into the popup.
++    Grab(InputToken),
++}
++
++/// Why a popup was closed by the system or the user.
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
++pub enum DismissReason {
++    /// A press of any button outside every popup: in the parent window, another window of the
++    /// app, or another app.
++    OutsideClick,
++    /// Escape, with the parent window focused.
++    Escape,
++    /// The parent window lost focus (another app or window came to the front).
++    ParentDeactivated,
++    /// The parent moved and the system does not move the popup with it (Windows, X11).
++    ParentMoved,
++    /// The parent resized and the system does not move the popup with it (Windows, X11).
++    ParentResized,
++    /// The parent window is closing.
++    ParentClosed,
++    /// A `PopupInput::Grab` without a fresh token, or a grab the system refused.
++    GrabFailed,
++    /// The system closed it (Wayland's `popup_done`).
++    System,
++}
++
++/// What Rune reports about a popup.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub enum PopupEvent {
++    /// Where the popup is, in parent-window points, and which axes flipped.
++    Placed(Placement),
++    /// The app must drop the popup from its state.
++    Dismissed(DismissReason),
++    /// No native host shows it: the window draws it, clipped to the window.
++    InWindow,
++}
++
++/// What the app asks for one popup.
++#[derive(Clone, Debug, PartialEq)]
++pub struct PopupRequest {
++    pub anchor: Anchor,
++    pub position: PopupPosition,
++    /// The popup's size in points: fixed, or measured from its content (`Cx::layout_size`).
++    pub size: [f32; 2],
++    /// The smallest size a resize may leave.
++    pub min_size: [f32; 2],
++    pub input: PopupInput,
++}
++
++impl PopupRequest {
++    pub fn new(anchor: Anchor, position: PopupPosition, size: [f32; 2]) -> Self {
++        PopupRequest { anchor, position, size, min_size: [0.0; 2], input: PopupInput::None }
++    }
++    pub fn min_size(mut self, min: [f32; 2]) -> Self { self.min_size = min; self }
++    pub fn input(mut self, input: PopupInput) -> Self { self.input = input; self }
++}
++
++/// The app's report function: state, the popup's name, the event, the transaction.
++pub type OnPopup<S> = fn(&mut S, &str, PopupEvent, &mut Tx);
++
++/// A native pointer event on a popup's surface, which a host hands to
++/// [`Runtime::popup_input`].
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub enum HostPointer {
++    Move,
++    Press(PointerButton),
++    Release(PointerButton),
++    /// Points to scroll by, as `WheelEvent`.
++    Wheel { dx: f32, dy: f32 },
++    /// The pointer left the popup's surface for somewhere that is neither the parent window nor
++    /// another popup.
++    Leave,
++}
++
++/// What the app asked for one popup, with its anchor resolved to a rect in window points: what a
++/// host that places popups itself (Wayland's `xdg_positioner`) builds its request from.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct AskedPopup {
++    /// The anchor rect, `[x, y, w, h]` in window points (`Anchor::Key` read from the layout).
++    pub anchor: [f32; 4],
++    pub position: PopupPosition,
++    pub size: [f32; 2],
++    pub min_size: [f32; 2],
++    pub input: PopupInput,
++}
++
++impl AskedPopup {
++    /// The same place asked for: everything but the input.
++    pub fn same_place(&self, other: &AskedPopup) -> bool {
++        self.anchor == other.anchor && self.position == other.position && self.size == other.size && self.min_size == other.min_size
++    }
++}
++
++struct Requested {
++    placement: Placement,
++    asked: AskedPopup,
++    on_event: Option<Rc<dyn Any>>,
++}
++
++/// One opening of a popup: from the first `place` of a name with no live request until the
++/// popup leaves a painted frame (`Runtime::popups_painted`).
++#[derive(Default)]
++struct Shown {
++    /// The rect last reported as `Placed` in this opening.
++    placed: Option<[f32; 4]>,
++    dismissed: bool,
++    /// A host that places popups itself (Wayland): where it put the popup, and the request
++    /// that placement answers.
++    host: Option<(Placement, AskedPopup)>,
++}
++
++#[derive(Default)]
++struct Inner {
++    screen: Option<ScreenGeometry>,
++    /// A native host shows the window's popups.
++    hosted: bool,
++    /// The host reports placements itself (Wayland): `Placed` comes from `popup_placed`.
++    host_places: bool,
++    /// The window, for the in-window fallback: viewport and scale at the last commit.
++    viewport: (f32, f32),
++    scale: f32,
++    requests: HashMap<String, Requested>,
++    shown: HashMap<String, Shown>,
++    queue: Vec<(String, PopupEvent)>,
++}
++
++impl Inner {
++    fn geometry(&self) -> ScreenGeometry {
++        match &self.screen {
++            Some(g) if self.hosted => g.clone(),
++            _ => ScreenGeometry::window(self.viewport, self.scale),
++        }
++    }
++
++    /// Dismisses popup `name` for `reason`, once per opening. A `GrabFailed` that came from the
++    /// host (the system refused the grab) also prints a warning on stderr.
++    fn dismiss(&mut self, name: &str, reason: DismissReason) -> bool { self.dismiss_for(name, reason, GrabFailure::Refused) }
++
++    /// As `dismiss`; `failure` says why a `GrabFailed` failed, for its warning.
++    fn dismiss_for(&mut self, name: &str, reason: DismissReason, failure: GrabFailure) -> bool {
++        let Some(s) = self.shown.get_mut(name).filter(|s| !s.dismissed) else { return false };
++        s.dismissed = true;
++        self.queue.push((name.to_owned(), PopupEvent::Dismissed(reason)));
++        if reason == DismissReason::GrabFailed { warn(&grab_failed_warning(name, failure)); }
++        true
++    }
++}
++
++/// Why a grabbing popup was dismissed with `DismissReason::GrabFailed`.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum GrabFailure {
++    /// The popup asked for a grab without the token of the press or key being handled now.
++    NoFreshInput,
++    /// The system refused the grab: the compositor (Wayland) or the X server (X11).
++    Refused,
++}
++
++/// The warning line Rune prints on stderr when it closes popup `name` because its grab failed.
++pub(crate) fn grab_failed_warning(name: &str, failure: GrabFailure) -> String {
++    let why = match failure {
++        GrabFailure::NoFreshInput => "the popup asked for a grab without the press or key that opens it, so Rune refused the grab",
++        GrabFailure::Refused => "the system (the compositor or the X server) refused the popup's grab",
++    };
++    format!("rune: native popup {name}: {why}; the popup was closed")
++}
++
++#[cfg(test)]
++thread_local! {
++    /// The warnings printed on this thread, for the tests.
++    pub(crate) static WARNINGS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
++}
++
++/// Prints `line` on stderr.
++fn warn(line: &str) {
++    eprintln!("{line}");
++    #[cfg(test)]
++    WARNINGS.with(|w| w.borrow_mut().push(line.to_owned()));
++}
++
++/// A window's popups: what the view asked, what the host shows, what is still to report.
++#[derive(Default)]
++pub struct PopupState(Rc<RefCell<Inner>>);
++
++thread_local! {
++    /// The popups of the window whose view runs now (`Runtime::commit`).
++    static CURRENT: RefCell<Option<Rc<RefCell<Inner>>>> = const { RefCell::new(None) };
++    /// The press or key event being handled now: Rune's count, and the native serial.
++    static INPUT: Cell<Option<InputToken>> = const { Cell::new(None) };
++    static SERIAL: Cell<u64> = const { Cell::new(0) };
++    static NATIVE: Cell<u64> = const { Cell::new(0) };
++    /// The latest press and the input it came from, until the release of that input
++    /// (`input_release`).
++    static PRESS: Cell<Option<(InputSource, InputToken)>> = const { Cell::new(None) };
++    /// A handler of a press, key press or touch runs now (`handling`).
++    static HANDLING: Cell<bool> = const { Cell::new(false) };
++}
++
++/// Marks the run of one queued action's handlers: `input` when the action is a press, a key
++/// press or a touch (`runtime/frame.rs`). Only then does [`input_token`] answer, so a timer,
++/// `poll` or another handler in the same frame gets no token.
++pub(crate) struct Handling(bool);
++
++pub(crate) fn handling(input: bool) -> Handling { Handling(HANDLING.replace(input)) }
++
++impl Drop for Handling {
++    fn drop(&mut self) { HANDLING.set(self.0); }
++}
++
++/// Makes `state` the popups [`place`] records into until the guard drops.
++pub(crate) struct Scope(Option<Rc<RefCell<Inner>>>);
++
++pub(crate) fn enter(state: &PopupState, viewport: (f32, f32), scale: f32) -> Scope {
++    {
++        let mut inner = state.0.borrow_mut();
++        inner.viewport = viewport;
++        inner.scale = scale;
++    }
++    Scope(CURRENT.replace(Some(state.0.clone())))
++}
++
++impl Drop for Scope {
++    fn drop(&mut self) {
++        CURRENT.set(self.0.take());
++        // Rune runs a press's handlers in the frame after it, before that frame's commit: once a
++        // commit ends, the press is no longer being handled.
++        INPUT.set(None);
++    }
++}
++
++/// Which input a press and its release came from: a release gives back only the token of a
++/// press of the same input (`input_release`).
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum InputSource {
++    /// A pointer button, in the parent window or on a popup's surface.
++    Button(PointerButton),
++    /// A key, by its physical key.
++    Key(winit::keyboard::PhysicalKey),
++    /// A finger, by its touch id.
++    Touch(u64),
++}
++
++/// A press, key press or touch down of `source` arrived: its handlers, which run in the next
++/// frame before its commit, can make an [`InputToken`] (`input_token`) until that commit ends.
++pub(crate) fn input_event(source: InputSource) {
++    let serial = SERIAL.get() + 1;
++    SERIAL.set(serial);
++    let token = InputToken { serial, native: NATIVE.get() };
++    INPUT.set(Some(token));
++    PRESS.set(Some((source, token)));
++}
++
++/// A pointer button, a key or a finger (`source`) went up. Rune runs `on_press` at the release,
++/// so the release of the latest press gives that event's token again to the handlers of the
++/// release's frame: the same serial and the same native serial or timestamp, which a grab then
++/// uses. Only the release of the input that made the latest press does that, and it uses the
++/// token up. The release of any other input leaves the token alone: when a button is held while
++/// a key goes down, the key's release gets the key's token, whichever of the two goes up first,
++/// and the button's release gets nothing. A release after a later press of another input gives
++/// nothing either: that later event has the token. As with the press, only handlers of a press,
++/// key press or touch get it (`handling`); a timer or `poll` in the same frame does not.
++pub(crate) fn input_release(source: InputSource) {
++    let Some((pressed, token)) = PRESS.get() else { return };
++    if pressed != source { return; }
++    PRESS.set(None);
++    if token.serial == SERIAL.get() { INPUT.set(Some(token)); }
++}
++
++/// For the X11 and Wayland hosts: the native timestamp or serial of the press or key event the
++/// window is about to handle.
++pub fn note_native_input(native: u64) { NATIVE.set(native); }
++
++/// Keeps the token of the event being handled across a commit that runs before that event's
++/// handlers: the routing commit a frame makes before it routes a key to the focused element, when
++/// an earlier action or a state change is pending. Only the commit after the handlers ends it.
++pub(crate) struct KeepInput(Option<InputToken>);
++
++pub(crate) fn keep_input() -> KeepInput { KeepInput(INPUT.get()) }
++
++impl Drop for KeepInput {
++    fn drop(&mut self) { INPUT.set(self.0); }
++}
++
++/// The token of the latest press, key press or touch, while one of that event's handlers
++/// runs (in the frame after the event, or after the release of that press: Rune runs
++/// `on_press` at the release); `None` anywhere else: in a timer, `poll`, the view, or a hover or
++/// layout handler, even in the same frame.
++pub fn input_token() -> Option<InputToken> { INPUT.get().filter(|_| HANDLING.get()) }
++
++/// Places the popup `name` as `request` asks, records the request for the window's host, and
++/// returns where it goes in window points; `None` while an `Anchor::Key` is not laid out. Call
++/// it from the view, every time the view builds the popup. `on_event` gets the popup's
++/// [`PopupEvent`]s.
++pub fn place<S: 'static>(cx: &Cx<S>, name: &str, request: &PopupRequest, on_event: Option<OnPopup<S>>) -> Option<Placement> {
++    let anchor = match &request.anchor {
++        Anchor::Rect(r) => *r,
++        Anchor::Key(k) => cx.layout(k)?,
++    };
++    let Some(state) = CURRENT.with_borrow(|c| c.clone()) else {
++        // Outside a commit: nothing constrains the popup and nothing is recorded.
++        return Some(place_in_window(&ScreenGeometry::default(), anchor, request.size, request.min_size, &request.position));
++    };
++    let mut inner = state.borrow_mut();
++    let asked = AskedPopup { anchor, position: request.position, size: request.size, min_size: request.min_size, input: request.input };
++    let fresh = !inner.requests.contains_key(name);
++    // A new opening: no live request for the name (the last one left a painted frame), or asked
++    // for again after a dismissal the app did not act on. Nothing of an earlier opening stays.
++    if fresh || inner.shown.get(name).is_some_and(|s| s.dismissed) { inner.shown.remove(name); }
++    // A host that places popups itself answered this same request: lay the popup out where it
++    // is. Until then, and after the app asks for another place, the window-only guess.
++    let hosted = inner.shown.get(name).and_then(|s| s.host).filter(|(_, a)| inner.host_places && a.same_place(&asked)).map(|(p, _)| p);
++    let placement = hosted.unwrap_or_else(|| place_in_window(&inner.geometry(), anchor, request.size, request.min_size, &request.position));
++    if let PopupInput::Grab(token) = request.input
++        && inner.hosted && fresh && token.serial != SERIAL.get()
++    {
++        // A grab needs the press or key that opens it: anything later is refused.
++        inner.shown.entry(name.to_owned()).or_default();
++        inner.dismiss_for(name, DismissReason::GrabFailed, GrabFailure::NoFreshInput);
++    }
++    let on_event = on_event.map(|f| Rc::new(f) as Rc<dyn Any>);
++    inner.requests.insert(name.to_owned(), Requested { placement, asked, on_event });
++    Some(placement)
++}
++
++impl<S: 'static> Runtime<S> {
++    /// For a native popup host, before each frame: the screen around the window (`None`: not
++    /// known), and whether the host shows popups itself (`hosted`) and reports their
++    /// placement itself (`host_places`, Wayland).
++    ///
++    /// When the screen changes (the parent moved or resized, a display came or went), the view
++    /// runs again if a popup with `PopupPosition::reactive` is open, so `place` places it again
++    /// against the new screen. Other popups stay where they were placed.
++    pub fn set_popup_screen(&mut self, screen: Option<ScreenGeometry>, hosted: bool, host_places: bool) {
++        let mut inner = self.native_popups.0.borrow_mut();
++        let moved = inner.screen != screen;
++        inner.screen = screen;
++        inner.hosted = hosted;
++        inner.host_places = host_places;
++        if moved && inner.requests.iter().any(|(n, r)| r.asked.position.reactive && inner.shown.get(n).is_none_or(|s| !s.dismissed)) {
++            self.dirty = true;
++        }
++    }
++
++    /// The parent moved or resized where the system does not move popups with it (Windows,
++    /// X11): dismisses the open popups that are not `reactive` with `reason`. The reactive ones
++    /// are placed again at the next frame (`set_popup_screen`). True when one was dismissed.
++    pub fn popup_parent_moved(&mut self, reason: DismissReason) -> bool {
++        let open = self.popups_open();
++        let mut inner = self.native_popups.0.borrow_mut();
++        let fixed: Vec<String> = open.into_iter().filter(|n| !inner.requests.get(n).is_some_and(|r| r.asked.position.reactive)).collect();
++        fixed.iter().fold(false, |any, n| inner.dismiss(n, reason) | any)
++    }
++
++    /// The scale of the display popup `name` is on: the display its rect overlaps most, from
++    /// the screen the host published (`set_popup_screen`). `None` without a screen.
++    pub fn popup_display_scale(&self, name: &str) -> Option<f32> {
++        let rect = self.popup_runs.popups().iter().find(|p| p.name == name)?.rect;
++        let inner = self.native_popups.0.borrow();
++        let screen = inner.screen.as_ref().filter(|_| inner.hosted)?;
++        let global = [screen.origin[0] + rect[0], screen.origin[1] + rect[1], rect[2], rect[3]];
++        let overlap = |w: [f32; 4]| {
++            let x = ((global[0] + global[2]).min(w[0] + w[2]) - global[0].max(w[0])).max(0.0);
++            let y = ((global[1] + global[3]).min(w[1] + w[3]) - global[1].max(w[1])).max(0.0);
++            x * y
++        };
++        let mut best: Option<(f32, f32)> = None;
++        for m in &screen.monitors {
++            let a = overlap(m.work);
++            if best.is_none_or(|(b, _)| a > b) { best = Some((a, m.scale)); }
++        }
++        best.map(|(_, s)| s)
++    }
++
++    /// The popups a native host shows now and that are not dismissed.
++    pub fn popups_open(&self) -> Vec<String> {
++        if !self.native_popups.0.borrow().hosted { return Vec::new(); }
++        let inner = self.native_popups.0.borrow();
++        self.popup_runs.popups().iter().filter(|p| !p.exiting && inner.shown.get(&p.name).is_some_and(|s| !s.dismissed))
++            .map(|p| p.name.clone()).collect()
++    }
++
++    /// The placement the view asked for popup `name`, with the flips.
++    pub fn popup_request(&self, name: &str) -> Option<(Placement, PopupInput)> {
++        self.native_popups.0.borrow().requests.get(name).map(|r| (r.placement, r.asked.input))
++    }
++
++    /// The whole request the view made for popup `name` in its last run, with the anchor
++    /// resolved to window points: what a host that places popups itself builds its request
++    /// from (Wayland's `xdg_positioner`).
++    pub fn popup_asked(&self, name: &str) -> Option<AskedPopup> {
++        self.native_popups.0.borrow().requests.get(name).map(|r| r.asked)
++    }
++
++    /// For a host that places popups itself (Wayland): popup `name` is at `placement`, in answer
++    /// to the request `popup_asked` gave. The view runs again in this frame and `place` returns
++    /// that placement, so the popup is laid out where the system put it. `Placed` is reported
++    /// once for each new rect in each opening. A name without a live request (a popup already
++    /// gone) is ignored.
++    pub fn popup_placed(&mut self, name: &str, placement: Placement) {
++        let mut inner = self.native_popups.0.borrow_mut();
++        let Some(asked) = inner.requests.get(name).map(|r| r.asked) else { return };
++        let s = inner.shown.entry(name.to_owned()).or_default();
++        if s.dismissed { return; }
++        let moved = s.host.is_none_or(|(p, a)| p != placement || !a.same_place(&asked));
++        if moved { s.host = Some((placement, asked)); }
++        let report = s.placed != Some(placement.rect);
++        if report {
++            s.placed = Some(placement.rect);
++            inner.queue.push((name.to_owned(), PopupEvent::Placed(placement)));
++        }
++        drop(inner);
++        // The popup's root lands at the system's rect in the next commit, without the move or
++        // resize that a layout change animates: its surface is already there.
++        if moved { self.update_if(|_, tx| { tx.instant(); true }); }
++    }
++
++    /// After each paint pass: an opening ends when its popup is not in the painted frame. Runs
++    /// in every frame, drawn or not (a hidden window's frames too), so a popup that closed and
++    /// opened again while no frame reached the screen starts a new opening.
++    pub(crate) fn popups_painted(&mut self) {
++        let painted: Vec<String> = self.popup_runs.popups().iter().filter(|p| !p.exiting).map(|p| p.name.clone()).collect();
++        let mut inner = self.native_popups.0.borrow_mut();
++        inner.shown.retain(|n, _| painted.contains(n));
++        inner.requests.retain(|n, _| painted.contains(n));
++    }
++
++    /// Popup `name` (every open one for `None`) was dismissed. Reports each once; true when
++    /// one was open.
++    pub fn popup_dismissed(&mut self, name: Option<&str>, reason: DismissReason) -> bool {
++        let names = match name {
++            Some(n) => vec![n.to_owned()],
++            None => self.popups_open(),
++        };
++        let mut inner = self.native_popups.0.borrow_mut();
++        names.iter().fold(false, |any, n| inner.dismiss(n, reason) | any)
++    }
++
++    /// A press in the parent window, outside every popup. Dismisses the open popups; true when
++    /// one of them grabs, and the press must not reach the window.
++    pub fn popup_outside_press(&mut self) -> bool {
++        let open = self.popups_open();
++        let grabs = {
++            let inner = self.native_popups.0.borrow();
++            open.iter().any(|n| inner.requests.get(n).is_some_and(|r| matches!(r.asked.input, PopupInput::Grab(_))))
++        };
++        self.popup_dismissed(None, DismissReason::OutsideClick);
++        grabs
++    }
++
++    /// Escape in the parent window: dismisses the topmost open popup. True when there was one,
++    /// and the key must not reach the window.
++    pub fn popup_escape(&mut self) -> bool {
++        let Some(top) = self.popups_open().pop() else { return false };
++        self.popup_dismissed(Some(&top), DismissReason::Escape)
++    }
++
++    /// A native pointer event on popup `name`'s surface, at `at` in the popup's own points
++    /// (from the surface's top-left). The window's element tree handles it at the same place
++    /// in window points, so the popup's handlers (press, release, hover, wheel) run. True when
++    /// the popup was found.
++    pub fn popup_input(&mut self, name: &str, at: [f32; 2], event: HostPointer) -> bool {
++        let Some(rect) = self.popup_runs.popups().iter().find(|p| p.name == name).map(|p| p.rect) else { return false };
++        // The surface's origin, as the host placed it: on whole pixels of the scale it draws at.
++        let scale = self.popup_runs.surface_scale(name, self.env.scale);
++        let (origin, _) = crate::runtime::popup_surface::surface_pixels(rect, scale);
++        let (x, y) = (origin[0] / scale + at[0], origin[1] / scale + at[1]);
++        match event {
++            HostPointer::Move => self.pointer_move(x, y),
++            HostPointer::Press(button) => {
++                input_event(InputSource::Button(button));
++                self.pointer_move(x, y);
++                match button {
++                    PointerButton::Primary => self.pointer_down(x, y),
++                    PointerButton::Secondary => self.secondary_down(x, y),
++                    other => self.button_down(x, y, other),
++                }
++            }
++            HostPointer::Release(button) => {
++                input_release(InputSource::Button(button));
++                match button {
++                    PointerButton::Primary => self.pointer_up(x, y),
++                    PointerButton::Secondary => self.secondary_up(x, y),
++                    other => self.button_up(x, y, other),
++                }
++            }
++            HostPointer::Wheel { dx, dy } => {
++                self.pointer_move(x, y);
++                self.wheel_event(crate::WheelEvent::new(dx, dy).at(x, y));
++            }
++            HostPointer::Leave => self.pointer_leave(),
++        }
++        true
++    }
++
++    /// The pointer left the parent window (winit's `CursorLeft`). It ends the hover, unless the
++    /// pointer is on a popup a native host shows: the host reads the popup's events on a queue
++    /// of its own (X11, Wayland), so the popup's move can reach the runtime before the parent's
++    /// leave, and that late leave must not clear the hover the popup just set.
++    pub fn parent_pointer_left(&mut self) {
++        let on_popup = self.native_popups.0.borrow().hosted && self.pointer().is_some_and(|(x, y)| {
++            self.popup_runs.popups().iter().filter(|p| !p.exiting)
++                .any(|p| x >= p.rect[0] && y >= p.rect[1] && x < p.rect[0] + p.rect[2] && y < p.rect[1] + p.rect[3])
++        });
++        if !on_popup { self.pointer_leave(); }
++    }
++
++    /// After a frame (and the host's frame): starts and ends what `shown` tracks from the
++    /// popups this frame painted, reports `InWindow` and `Placed`, then runs the app's
++    /// `on_event` for every queued event. True when one ran (the view must run again).
++    pub fn popup_turn(&mut self) -> bool {
++        {
++            let mut inner = self.native_popups.0.borrow_mut();
++            let painted: Vec<(String, [f32; 4])> = self.popup_runs.popups().iter().filter(|p| !p.exiting)
++                .map(|p| (p.name.clone(), p.rect)).collect();
++            let (hosted, host_places) = (inner.hosted, inner.host_places);
++            for (name, rect) in painted {
++                let new = !inner.shown.contains_key(&name);
++                let placement = inner.requests.get(&name).map(|r| r.placement);
++                let s = inner.shown.entry(name.clone()).or_default();
++                if s.dismissed { continue; }
++                let mut events = Vec::new();
++                if new && !hosted { events.push(PopupEvent::InWindow); }
++                if (!hosted || !host_places) && s.placed != Some(rect) {
++                    s.placed = Some(rect);
++                    let p = placement.unwrap_or(Placement { rect, flipped_x: false, flipped_y: false, constrained: false, scale: self.env.scale });
++                    events.push(PopupEvent::Placed(Placement { rect, ..p }));
++                }
++                inner.queue.extend(events.into_iter().map(|e| (name.clone(), e)));
++            }
++        }
++        self.deliver_popup_events()
++    }
++
++    /// Runs the app's `on_event` for each queued event, in order. True when one ran.
++    pub fn deliver_popup_events(&mut self) -> bool {
++        let queue = std::mem::take(&mut self.native_popups.0.borrow_mut().queue);
++        let mut ran = false;
++        for (name, event) in queue {
++            let f = self.native_popups.0.borrow().requests.get(&name).and_then(|r| r.on_event.clone());
++            let Some(f) = f.as_ref().and_then(|f| f.downcast_ref::<OnPopup<S>>()).copied() else { continue };
++            self.update(|s, tx| f(s, &name, event, tx));
++            ran = true;
++        }
++        ran
++    }
++}
+diff --git a/crates/rune/src/popup_api/place.rs b/crates/rune/src/popup_api/place.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..0abd7453b5455ed488ffb93158182621f423d08b
+--- /dev/null
++++ b/crates/rune/src/popup_api/place.rs
+@@ -0,0 +1,349 @@
++//! Where a popup goes: the rules of Wayland's `xdg_positioner`, for the hosts that place popups
++//! themselves (macOS, Windows, X11) and for the in-window fallback. On Wayland the compositor
++//! applies the same rules and the host only reports what it chose.
++//!
++//! The rules, from the `xdg_positioner` protocol text (xdg-shell, version 6):
++//!
++//! 1. The anchor point is a point of the anchor rectangle: one of its 4 corners, the middle of
++//!    one of its 4 edges, or its centre (`anchor_edge`).
++//! 2. `gravity` says which way the popup grows from that point: `BottomRight` puts the popup's
++//!    top-left corner on the point, `Center` centres the popup on it.
++//! 3. `offset` moves the popup after that.
++//! 4. A popup is *constrained* on an axis when it reaches past the work area on that axis.
++//!    The adjustments run in this order, on each axis on its own: flip, then slide, then
++//!    resize. Each one runs only when its flag is set and the popup is still constrained.
++//! 5. Flip: the anchor edge and the gravity are mirrored on that axis. The offset is not: the
++//!    protocol computes the flipped position "given the original anchor rectangle and offset,
++//!    but with the new flipped anchor and gravity values" (`flip_y`). sway 1.11 and GNOME Shell
++//!    50 both do so (measured). If the flipped popup is still constrained, the flip is undone.
++//! 6. Slide: the popup moves along the axis, first towards its gravity until the edge opposite
++//!    the gravity is inside, then back until the edge on the gravity side is inside, never
++//!    moving an edge out that was inside.
++//! 7. Resize: the popup is cut to the part inside the work area. If that part is smaller than
++//!    the minimum size (at least one point), the resize is undone.
++
++/// A point of a rectangle (the anchor), or a direction (the gravity), as `xdg_positioner`'s
++/// `anchor` and `gravity` enums.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
++pub enum Edge {
++    #[default]
++    Center,
++    Top,
++    Bottom,
++    Left,
++    Right,
++    TopLeft,
++    TopRight,
++    BottomLeft,
++    BottomRight,
++}
++
++impl Edge {
++    /// -1 for left, 0 for the middle, 1 for right.
++    pub fn x(self) -> i8 {
++        match self {
++            Edge::Left | Edge::TopLeft | Edge::BottomLeft => -1,
++            Edge::Right | Edge::TopRight | Edge::BottomRight => 1,
++            _ => 0,
++        }
++    }
++
++    /// -1 for top, 0 for the middle, 1 for bottom.
++    pub fn y(self) -> i8 {
++        match self {
++            Edge::Top | Edge::TopLeft | Edge::TopRight => -1,
++            Edge::Bottom | Edge::BottomLeft | Edge::BottomRight => 1,
++            _ => 0,
++        }
++    }
++
++    pub fn from_xy(x: i8, y: i8) -> Edge {
++        match (x.signum(), y.signum()) {
++            (-1, -1) => Edge::TopLeft,
++            (0, -1) => Edge::Top,
++            (1, -1) => Edge::TopRight,
++            (-1, 0) => Edge::Left,
++            (1, 0) => Edge::Right,
++            (-1, 1) => Edge::BottomLeft,
++            (0, 1) => Edge::Bottom,
++            (1, 1) => Edge::BottomRight,
++            _ => Edge::Center,
++        }
++    }
++}
++
++/// Which adjustments may move or resize a constrained popup: `xdg_positioner`'s
++/// `constraint_adjustment`, with the same bit values.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
++pub struct Adjust(pub u8);
++
++impl Adjust {
++    pub const NONE: Adjust = Adjust(0);
++    pub const SLIDE_X: Adjust = Adjust(1);
++    pub const SLIDE_Y: Adjust = Adjust(2);
++    pub const FLIP_X: Adjust = Adjust(4);
++    pub const FLIP_Y: Adjust = Adjust(8);
++    pub const RESIZE_X: Adjust = Adjust(16);
++    pub const RESIZE_Y: Adjust = Adjust(32);
++    pub const ALL: Adjust = Adjust(63);
++
++    pub fn contains(self, other: Adjust) -> bool { self.0 & other.0 == other.0 }
++}
++
++impl std::ops::BitOr for Adjust {
++    type Output = Adjust;
++    fn bitor(self, other: Adjust) -> Adjust { Adjust(self.0 | other.0) }
++}
++
++/// Where a popup goes relative to its anchor, and what may change when it does not fit.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct PopupPosition {
++    /// The point of the anchor rectangle the popup hangs from.
++    pub anchor_edge: Edge,
++    /// Which way the popup grows from that point.
++    pub gravity: Edge,
++    /// Points added after the anchor point and gravity, before the adjustments. A flip keeps the
++    /// offset (rule 5), so an offset used as a gap below the anchor overlaps it after a flip.
++    pub offset: [f32; 2],
++    /// Points the anchor rect grows by on both sides of each axis before the rules run. A gap
++    /// here holds on both sides of a flip: a popup below the anchor is `gap[1]` below it, and the
++    /// same popup flipped above is `gap[1]` above it. A Wayland host gives the compositor the
++    /// grown rect as its anchor rect, so the compositor's flip keeps the gap too.
++    pub gap: [f32; 2],
++    pub adjust: Adjust,
++    /// Place the popup again when the parent window moves or resizes (Wayland's `reactive`).
++    /// Hosts whose system does not move the popup with its parent close it instead
++    /// (`DismissReason::ParentMoved`).
++    pub reactive: bool,
++}
++
++impl PopupPosition {
++    /// Below the anchor, left edges aligned, `gap` points down: a combo box's or a menu bar's
++    /// popup. It flips above when it does not fit below, `gap` points above the anchor. It
++    /// slides sideways, and gets shorter when it fits on neither side. The gap is in the anchor
++    /// rect (`gap`), not in the offset, so it holds after a flip.
++    pub fn below(gap: f32) -> Self {
++        PopupPosition {
++            anchor_edge: Edge::BottomLeft,
++            gravity: Edge::BottomRight,
++            offset: [0.0, 0.0],
++            gap: [0.0, gap],
++            adjust: Adjust::FLIP_Y | Adjust::SLIDE_X | Adjust::RESIZE_Y,
++            reactive: false,
++        }
++    }
++
++    /// To the right of the anchor, `gap` points away, top edges aligned: a submenu. It flips to
++    /// the left when it does not fit on the right, still `gap` points away, and slides up or
++    /// down.
++    pub fn beside(gap: f32) -> Self {
++        PopupPosition {
++            anchor_edge: Edge::TopRight,
++            gravity: Edge::BottomRight,
++            offset: [0.0, 0.0],
++            gap: [gap, 0.0],
++            adjust: Adjust::FLIP_X | Adjust::SLIDE_Y | Adjust::RESIZE_Y,
++            reactive: false,
++        }
++    }
++
++    /// `anchor` (`[x, y, w, h]`) grown by `gap` on both sides of each axis: the anchor rect the
++    /// rules run with, and the one a Wayland host gives its `xdg_positioner`.
++    pub fn anchor_rect(&self, anchor: [f32; 4]) -> [f32; 4] {
++        let [gx, gy] = self.gap;
++        [anchor[0] - gx, anchor[1] - gy, anchor[2] + 2.0 * gx, anchor[3] + 2.0 * gy]
++    }
++}
++
++/// Where a popup was placed: `[x, y, w, h]` in the space of the inputs (window points for
++/// [`place_in_window`]), and whether each axis flipped.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct Placement {
++    pub rect: [f32; 4],
++    pub flipped_x: bool,
++    pub flipped_y: bool,
++    /// Still reaching past the work area after every allowed adjustment.
++    pub constrained: bool,
++    /// The scale of the display the popup is on: its surface draws at this scale.
++    pub scale: f32,
++}
++
++/// One display: its work area (without the menu bar, dock or task bar) in global top-down
++/// points, and its scale (device pixels per point).
++///
++/// `size_scale` is for a host whose global space is not in this display's points: Windows has no
++/// global space in points, so its host measures every display in the parent's points (device
++/// pixels divided by the parent's scale). A popup of `w` points on this display is then
++/// `w * size_scale` units of that space wide: `size_scale` is this display's device pixels per
++/// point divided by the space's device pixels per unit. `None` means 1 (macOS, X11, the
++/// in-window fallback).
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct Monitor {
++    pub work: [f32; 4],
++    pub scale: f32,
++    pub size_scale: Option<f32>,
++}
++
++impl Monitor {
++    /// A display whose work area is in its own points (`size_scale` 1).
++    pub fn new(work: [f32; 4], scale: f32) -> Self { Monitor { work, scale, size_scale: None } }
++}
++
++/// What a host knows of the screen around a parent window, in global top-down points: where the
++/// window's content top-left is, and every display.
++#[derive(Clone, Debug, Default, PartialEq)]
++pub struct ScreenGeometry {
++    /// The parent window's content top-left.
++    pub origin: [f32; 2],
++    pub monitors: Vec<Monitor>,
++}
++
++impl ScreenGeometry {
++    /// The in-window fallback: the window is the only work area.
++    pub fn window(viewport: (f32, f32), scale: f32) -> Self {
++        ScreenGeometry { origin: [0.0, 0.0], monitors: vec![Monitor::new([0.0, 0.0, viewport.0, viewport.1], scale)] }
++    }
++}
++
++/// The anchor point on one axis: the start, middle or end of `[a0, a0 + alen]`.
++fn anchor_point(a0: f32, alen: f32, dir: i8) -> f32 {
++    match dir {
++        d if d < 0 => a0,
++        0 => a0 + alen / 2.0,
++        _ => a0 + alen,
++    }
++}
++
++/// The popup's start on one axis from its anchor point and gravity.
++fn start(point: f32, len: f32, gravity: i8) -> f32 {
++    match gravity {
++        g if g < 0 => point - len,
++        0 => point - len / 2.0,
++        _ => point,
++    }
++}
++
++/// One axis of the anchor rectangle, the popup's wish on it, and the work area on it.
++struct Axis {
++    a0: f32,
++    alen: f32,
++    anchor: i8,
++    gravity: i8,
++    offset: f32,
++    len: f32,
++    min: f32,
++    lo: f32,
++    hi: f32,
++}
++
++/// Rule 4.
++fn constrained(x: f32, len: f32, lo: f32, hi: f32) -> bool {
++    x < lo - 1e-3 || x + len > hi + 1e-3
++}
++
++/// Rule 6, on one axis: `forward` when the gravity points to the end (or the middle).
++fn slide(mut x: f32, len: f32, lo: f32, hi: f32, forward: bool) -> f32 {
++    let fix_start = |x: f32| if x < lo { lo.min(x.max(hi - len)) } else { x };
++    let fix_end = |x: f32| if x + len > hi { (hi - len).max(x.min(lo)) } else { x };
++    if forward {
++        x = fix_start(x);
++        x = fix_end(x);
++    } else {
++        x = fix_end(x);
++        x = fix_start(x);
++    }
++    x
++}
++
++/// Rules 1-7 on one axis: the start, the length, whether it flipped, whether it is still
++/// constrained.
++fn axis(a: &Axis, flip: bool, slides: bool, resize: bool) -> (f32, f32, bool, bool) {
++    let at = |anchor: i8, gravity: i8, offset: f32| start(anchor_point(a.a0, a.alen, anchor) + offset, a.len, gravity);
++    let mut x = at(a.anchor, a.gravity, a.offset);
++    let mut flipped = false;
++    if flip && constrained(x, a.len, a.lo, a.hi) && (a.anchor != 0 || a.gravity != 0) {
++        let fx = at(-a.anchor, -a.gravity, a.offset);
++        if !constrained(fx, a.len, a.lo, a.hi) {
++            x = fx;
++            flipped = true;
++        }
++    }
++    let gravity = if flipped { -a.gravity } else { a.gravity };
++    if slides && constrained(x, a.len, a.lo, a.hi) {
++        x = slide(x, a.len, a.lo, a.hi, gravity >= 0);
++    }
++    let mut len = a.len;
++    if resize && constrained(x, len, a.lo, a.hi) {
++        let (x0, x1) = (x.max(a.lo), (x + len).min(a.hi));
++        if x1 - x0 >= a.min.max(1.0) {
++            (x, len) = (x0, x1 - x0);
++        }
++    }
++    (x, len, flipped, constrained(x, len, a.lo, a.hi))
++}
++
++/// Places a popup of `size` (at least `min` after a resize) at `anchor` (`[x, y, w, h]`, grown by
++/// `pos.gap`) inside `work`, all in one space of points. No rounding: see [`snap`].
++pub fn place(anchor: [f32; 4], size: [f32; 2], min: [f32; 2], pos: &PopupPosition, work: [f32; 4]) -> Placement {
++    let anchor = pos.anchor_rect(anchor);
++    let ax = Axis {
++        a0: anchor[0], alen: anchor[2], anchor: pos.anchor_edge.x(), gravity: pos.gravity.x(), offset: pos.offset[0],
++        len: size[0], min: min[0], lo: work[0], hi: work[0] + work[2],
++    };
++    let ay = Axis {
++        a0: anchor[1], alen: anchor[3], anchor: pos.anchor_edge.y(), gravity: pos.gravity.y(), offset: pos.offset[1],
++        len: size[1], min: min[1], lo: work[1], hi: work[1] + work[3],
++    };
++    let adj = pos.adjust;
++    let (x, w, flipped_x, cx) = axis(&ax, adj.contains(Adjust::FLIP_X), adj.contains(Adjust::SLIDE_X), adj.contains(Adjust::RESIZE_X));
++    let (y, h, flipped_y, cy) = axis(&ay, adj.contains(Adjust::FLIP_Y), adj.contains(Adjust::SLIDE_Y), adj.contains(Adjust::RESIZE_Y));
++    Placement { rect: [x, y, w, h], flipped_x, flipped_y, constrained: cx || cy, scale: 1.0 }
++}
++
++/// `rect`'s origin and size each rounded to whole device pixels at `scale`, halves away from
++/// zero, so the popup's surface starts and ends on its display's pixel grid.
++pub fn snap(rect: [f32; 4], scale: f32) -> [f32; 4] {
++    if scale <= 0.0 { return rect; }
++    rect.map(|v| (v * scale).round() / scale)
++}
++
++/// The display a popup at `anchor` (global points) goes on: the one holding the anchor point,
++/// else the one the anchor rectangle overlaps most, else the first.
++pub fn pick_monitor<'a>(monitors: &'a [Monitor], anchor: [f32; 4], edge: Edge) -> Option<&'a Monitor> {
++    let p = [anchor_point(anchor[0], anchor[2], edge.x()), anchor_point(anchor[1], anchor[3], edge.y())];
++    let inside = |r: [f32; 4]| p[0] >= r[0] && p[0] < r[0] + r[2] && p[1] >= r[1] && p[1] < r[1] + r[3];
++    let overlap = |r: [f32; 4]| {
++        let w = (anchor[0] + anchor[2]).min(r[0] + r[2]) - anchor[0].max(r[0]);
++        let h = (anchor[1] + anchor[3]).min(r[1] + r[3]) - anchor[1].max(r[1]);
++        w.max(0.0) * h.max(0.0)
++    };
++    monitors.iter().find(|d| inside(d.work))
++        .or_else(|| monitors.iter().filter(|d| overlap(d.work) > 0.0).max_by(|a, b| overlap(a.work).total_cmp(&overlap(b.work))))
++        .or_else(|| monitors.first())
++}
++
++/// Places a popup anchored at `anchor` in parent-window points: on the display `pick_monitor`
++/// chooses, inside its work area, snapped to its pixels. The result is in parent-window points
++/// and may lie outside the window. With no display, nothing constrains the popup.
++///
++/// On a display with a `size_scale` other than 1, the popup takes `size * size_scale` units of
++/// the global space: the rules run with that size, the origin snaps to that display's device
++/// pixels in the global space (`scale / size_scale` a unit), and the size comes back in the
++/// popup's own points, snapped to `scale`.
++pub fn place_in_window(geometry: &ScreenGeometry, anchor: [f32; 4], size: [f32; 2], min: [f32; 2], pos: &PopupPosition) -> Placement {
++    let [ox, oy] = geometry.origin;
++    let global = [anchor[0] + ox, anchor[1] + oy, anchor[2], anchor[3]];
++    let (work, scale, k) = pick_monitor(&geometry.monitors, global, pos.anchor_edge)
++        .map_or(([f32::MIN / 4.0, f32::MIN / 4.0, f32::MAX / 2.0, f32::MAX / 2.0], 1.0, 1.0),
++            |d| (d.work, d.scale, d.size_scale.filter(|k| *k > 0.0).unwrap_or(1.0)));
++    let mut p = place(global, [size[0] * k, size[1] * k], [min[0] * k, min[1] * k], pos, work);
++    let origin = snap([p.rect[0], p.rect[1], 0.0, 0.0], scale / k);
++    let extent = snap([0.0, 0.0, p.rect[2] / k, p.rect[3] / k], scale);
++    p.rect = [origin[0] - ox, origin[1] - oy, extent[2], extent[3]];
++    p.scale = scale;
++    p
++}
++
++#[cfg(test)]
++#[path = "place_tests.rs"]
++mod tests;
+diff --git a/crates/rune/src/popup_api/place_tests.rs b/crates/rune/src/popup_api/place_tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..422c0a3c8f82b590bf1ee429ed9735df84c3d31d
+--- /dev/null
++++ b/crates/rune/src/popup_api/place_tests.rs
+@@ -0,0 +1,210 @@
++use super::*;
++
++/// A 1000x800 pt work area at the origin.
++const WORK: [f32; 4] = [0.0, 0.0, 1000.0, 800.0];
++/// A 100x20 pt anchor.
++fn anchor(x: f32, y: f32) -> [f32; 4] { [x, y, 100.0, 20.0] }
++fn pos(anchor_edge: Edge, gravity: Edge, offset: [f32; 2], adjust: Adjust) -> PopupPosition {
++    PopupPosition { anchor_edge, gravity, offset, gap: [0.0; 2], adjust, reactive: false }
++}
++
++#[test]
++fn the_anchor_point_and_gravity_place_the_popup() {
++    let p = place(anchor(100.0, 100.0), [200.0, 300.0], [0.0; 2], &PopupPosition::below(2.0), WORK);
++    assert_eq!(p.rect, [100.0, 122.0, 200.0, 300.0], "below: top-left on the anchor's bottom-left, 2 pt down");
++    assert!(!p.flipped_x && !p.flipped_y && !p.constrained);
++    let c = place(anchor(100.0, 100.0), [40.0, 30.0], [0.0; 2], &pos(Edge::Center, Edge::Center, [0.0; 2], Adjust::NONE), WORK);
++    assert_eq!(c.rect, [130.0, 95.0, 40.0, 30.0], "centre on centre");
++    let tl = place(anchor(500.0, 400.0), [40.0, 30.0], [0.0; 2], &pos(Edge::TopLeft, Edge::TopLeft, [-1.0, -2.0], Adjust::NONE), WORK);
++    assert_eq!(tl.rect, [459.0, 368.0, 40.0, 30.0], "grows up and left from the top-left corner, then the offset");
++    let r = place(anchor(500.0, 400.0), [40.0, 30.0], [0.0; 2], &pos(Edge::Right, Edge::Right, [0.0; 2], Adjust::NONE), WORK);
++    assert_eq!(r.rect, [600.0, 395.0, 40.0, 30.0], "the middle of the right edge, growing right, centred across");
++}
++
++#[test]
++fn near_the_bottom_edge_it_flips_above_with_the_offset_kept() {
++    let below = pos(Edge::BottomLeft, Edge::BottomRight, [0.0, 2.0], Adjust::FLIP_Y);
++    let p = place(anchor(100.0, 700.0), [200.0, 300.0], [0.0; 2], &below, WORK);
++    assert_eq!(p.rect, [100.0, 402.0, 200.0, 300.0], "above the anchor, and still 2 pt down, as the protocol says");
++    assert!(p.flipped_y && !p.flipped_x && !p.constrained);
++}
++
++#[test]
++fn below_keeps_its_gap_when_it_flips_above() {
++    let p = place(anchor(100.0, 700.0), [200.0, 300.0], [0.0; 2], &PopupPosition::below(2.0), WORK);
++    assert!(p.flipped_y);
++    assert_eq!(p.rect, [100.0, 398.0, 200.0, 300.0], "its bottom 2 pt above the anchor's top (700), not 2 pt over the anchor");
++}
++
++#[test]
++fn below_keeps_its_gap_when_it_does_not_flip() {
++    let p = place(anchor(100.0, 100.0), [200.0, 300.0], [0.0; 2], &PopupPosition::below(2.0), WORK);
++    assert!(!p.flipped_y);
++    assert_eq!(p.rect, [100.0, 122.0, 200.0, 300.0], "its top 2 pt below the anchor's bottom (120)");
++    let below = PopupPosition::below(2.0);
++    assert_eq!((below.offset, below.anchor_rect(anchor(100.0, 100.0))), ([0.0; 2], [100.0, 98.0, 100.0, 24.0]),
++        "the gap is in the anchor rect, which a Wayland host gives the compositor, not in the offset");
++}
++
++#[test]
++fn beside_keeps_its_gap_on_both_sides() {
++    let right = place(anchor(100.0, 100.0), [200.0, 300.0], [0.0; 2], &PopupPosition::beside(3.0), WORK);
++    assert_eq!(right.rect, [203.0, 100.0, 200.0, 300.0], "its left 3 pt right of the anchor's right (200)");
++    assert!(!right.flipped_x);
++    let left = place(anchor(850.0, 100.0), [200.0, 300.0], [0.0; 2], &PopupPosition::beside(3.0), WORK);
++    assert_eq!(left.rect, [647.0, 100.0, 200.0, 300.0], "flipped: its right 3 pt left of the anchor's left (850)");
++    assert!(left.flipped_x);
++}
++
++#[test]
++fn near_the_top_edge_a_popup_above_flips_below() {
++    let above = pos(Edge::TopLeft, Edge::TopRight, [0.0, -4.0], Adjust::FLIP_Y);
++    let p = place(anchor(100.0, 50.0), [200.0, 100.0], [0.0; 2], &above, WORK);
++    assert_eq!(p.rect, [100.0, 66.0, 200.0, 100.0], "below the anchor, and still 4 pt up");
++    assert!(p.flipped_y);
++}
++
++#[test]
++fn near_the_right_edge_a_submenu_flips_left() {
++    let beside = pos(Edge::TopRight, Edge::BottomRight, [1.0, 0.0], Adjust::FLIP_X);
++    let p = place(anchor(850.0, 100.0), [200.0, 300.0], [0.0; 2], &beside, WORK);
++    assert_eq!(p.rect, [651.0, 100.0, 200.0, 300.0], "left of the anchor, and still 1 pt right");
++    assert!(p.flipped_x && !p.flipped_y);
++}
++
++#[test]
++fn near_the_left_edge_a_popup_growing_left_flips_right() {
++    let left = pos(Edge::TopLeft, Edge::BottomLeft, [-1.0, 0.0], Adjust::FLIP_X);
++    let p = place(anchor(50.0, 100.0), [200.0, 100.0], [0.0; 2], &left, WORK);
++    assert_eq!(p.rect, [149.0, 100.0, 200.0, 100.0], "right of the anchor, and still 1 pt left");
++    assert!(p.flipped_x);
++}
++
++#[test]
++fn in_the_bottom_right_corner_both_axes_flip() {
++    let p = place(anchor(880.0, 760.0), [150.0, 200.0], [0.0; 2], &pos(Edge::BottomRight, Edge::BottomRight, [0.0; 2], Adjust::FLIP_X | Adjust::FLIP_Y), WORK);
++    assert_eq!(p.rect, [730.0, 560.0, 150.0, 200.0], "up and left from the anchor's top-left");
++    assert!(p.flipped_x && p.flipped_y && !p.constrained);
++}
++
++#[test]
++fn a_flip_that_does_not_fit_either_is_undone() {
++    // 500 pt tall, anchor in the middle: fits neither below (800 - 420 = 380) nor above (400).
++    let p = place(anchor(100.0, 400.0), [200.0, 500.0], [0.0; 2], &pos(Edge::BottomLeft, Edge::BottomRight, [0.0; 2], Adjust::FLIP_Y), WORK);
++    assert_eq!(p.rect, [100.0, 420.0, 200.0, 500.0]);
++    assert!(!p.flipped_y && p.constrained);
++}
++
++#[test]
++fn without_the_flag_nothing_moves() {
++    let p = place(anchor(100.0, 700.0), [200.0, 300.0], [0.0; 2], &pos(Edge::BottomLeft, Edge::BottomRight, [0.0; 2], Adjust::NONE), WORK);
++    assert_eq!(p.rect, [100.0, 720.0, 200.0, 300.0]);
++    assert!(p.constrained);
++}
++
++#[test]
++fn near_the_right_edge_it_slides_left_to_fit() {
++    let p = place(anchor(900.0, 100.0), [200.0, 300.0], [0.0; 2], &PopupPosition::below(0.0), WORK);
++    assert_eq!(p.rect, [800.0, 120.0, 200.0, 300.0], "its right edge on the work area's");
++    assert!(!p.flipped_x && !p.constrained);
++}
++
++#[test]
++fn near_the_left_edge_it_slides_right_to_fit() {
++    let left = pos(Edge::BottomRight, Edge::BottomLeft, [0.0; 2], Adjust::SLIDE_X);
++    let p = place(anchor(20.0, 100.0), [200.0, 50.0], [0.0; 2], &left, WORK);
++    assert_eq!(p.rect, [0.0, 120.0, 200.0, 50.0], "its left edge on the work area's");
++}
++
++#[test]
++fn near_the_bottom_edge_a_submenu_slides_up() {
++    let p = place(anchor(100.0, 700.0), [200.0, 300.0], [0.0; 2], &PopupPosition::beside(0.0), WORK);
++    assert_eq!(p.rect, [200.0, 500.0, 200.0, 300.0], "its bottom on the work area's");
++}
++
++#[test]
++fn when_no_side_fits_it_gets_shorter() {
++    // 600 pt below an anchor in the middle: no room below (380) or above (400).
++    let p = place(anchor(100.0, 400.0), [200.0, 600.0], [0.0; 2], &PopupPosition::below(0.0), WORK);
++    assert_eq!(p.rect, [100.0, 420.0, 200.0, 380.0], "cut at the work area's bottom");
++    assert!(!p.flipped_y && !p.constrained);
++}
++
++#[test]
++fn a_resize_below_the_minimum_is_undone() {
++    let p = place(anchor(100.0, 400.0), [200.0, 600.0], [0.0, 400.0], &PopupPosition::below(0.0), WORK);
++    assert_eq!(p.rect, [100.0, 420.0, 200.0, 600.0]);
++    assert!(p.constrained);
++}
++
++#[test]
++fn larger_than_the_work_area_it_fills_it() {
++    let all = pos(Edge::BottomLeft, Edge::BottomRight, [0.0; 2], Adjust::ALL);
++    let p = place(anchor(300.0, 300.0), [1500.0, 1200.0], [0.0; 2], &all, WORK);
++    assert_eq!(p.rect, WORK);
++    assert!(!p.constrained);
++    let slide_only = pos(Edge::BottomLeft, Edge::BottomRight, [0.0; 2], Adjust::SLIDE_X | Adjust::SLIDE_Y);
++    let s = place(anchor(300.0, 300.0), [1500.0, 1200.0], [0.0; 2], &slide_only, WORK);
++    assert_eq!(&s.rect[..2], &[0.0, 0.0], "sliding alone puts the start edges on the work area's");
++    assert!(s.constrained);
++}
++
++#[test]
++fn a_work_area_away_from_the_origin_constrains_the_same_way() {
++    // A second display right of the first, with a 25 pt menu bar.
++    let work = [1000.0, 25.0, 1440.0, 875.0];
++    let p = place([2300.0, 850.0, 100.0, 20.0], [200.0, 300.0], [0.0; 2], &PopupPosition::below(2.0), work);
++    assert_eq!(p.rect, [2240.0, 548.0, 200.0, 300.0], "flipped above (2 pt above the anchor) and slid left inside that display");
++    assert!(p.flipped_y);
++}
++
++#[test]
++fn snapping_puts_a_fractional_scale_rect_on_device_pixels() {
++    let r = snap([10.3, 20.5, 100.2, 50.0], 1.5);
++    for v in r { assert!((v * 1.5 - (v * 1.5).round()).abs() < 1e-4, "{v} pt is not on a device pixel at 1.5x"); }
++    assert_eq!(r.map(|v| (v * 1.5).round()), [15.0, 31.0, 150.0, 75.0], "10.3 pt is 15.45 px: 15; 20.5 pt is 30.75 px: 31");
++    assert_eq!(snap([10.3, 0.0, 1.0, 1.0], 2.0)[0], 10.5);
++}
++
++#[test]
++fn the_popup_goes_on_the_display_that_holds_its_anchor_point() {
++    let a = Monitor::new([0.0, 25.0, 1000.0, 775.0], 2.0);
++    let b = Monitor::new([1000.0, 0.0, 1920.0, 1080.0], 1.0);
++    let both = [a, b];
++    assert_eq!(pick_monitor(&both, [950.0, 100.0, 100.0, 20.0], Edge::BottomLeft), Some(&a), "the bottom-left point is on a");
++    assert_eq!(pick_monitor(&both, [950.0, 100.0, 100.0, 20.0], Edge::BottomRight), Some(&b), "the bottom-right point is on b");
++    assert_eq!(pick_monitor(&both, [990.0, 5.0, 100.0, 10.0], Edge::TopLeft), Some(&b), "the point is in no work area: the most overlap");
++    assert_eq!(pick_monitor(&both, [-500.0, -500.0, 10.0, 10.0], Edge::TopLeft), Some(&a), "nowhere: the first");
++}
++
++#[test]
++fn placing_in_a_window_works_in_window_points_with_the_displays_scale() {
++    // The window's content at (200, 100) on a 1.5x display.
++    let geo = ScreenGeometry { origin: [200.0, 100.0], monitors: vec![Monitor::new([0.0, 0.0, 1000.0, 800.0], 1.5)] };
++    // The anchor 10 pt above the work area's bottom (100 + 670 + 20 = 790).
++    let p = place_in_window(&geo, [50.3, 670.0, 100.0, 20.0], [200.0, 300.0], [0.0; 2], &PopupPosition::below(2.0));
++    assert!(p.flipped_y);
++    assert_eq!(p.scale, 1.5);
++    assert_eq!(p.rect[0], 50.0, "x: 250.3 global points is 375.45 px, snapped to 375 px, 250 pt, then back");
++    for (v, o) in [(p.rect[0], 200.0), (p.rect[1], 100.0)] { assert_eq!(((v + o) * 1.5).round(), (v + o) * 1.5); }
++    assert_eq!(p.rect[1], 368.0, "above the anchor, with the gap: 670 - 300 - 2");
++    let inside = place_in_window(&ScreenGeometry::window((400.0, 300.0), 2.0), [10.0, 250.0, 100.0, 20.0], [100.0, 100.0], [0.0; 2], &PopupPosition::below(0.0));
++    assert_eq!(inside.rect, [10.0, 150.0, 100.0, 100.0], "the in-window fallback: the window is the work area");
++}
++
++#[test]
++fn on_a_display_of_another_scale_the_popup_takes_that_displays_size_in_the_global_space() {
++    // Windows: the global space is the parent's points at 1x (device pixels). Display b is at 2x,
++    // so a 200 pt popup on it is 400 device pixels: 400 units of the space (`size_scale` 2).
++    let a = Monitor::new([0.0, 0.0, 1000.0, 1000.0], 1.0);
++    let b = Monitor { work: [1000.0, 0.0, 1000.0, 1000.0], scale: 2.0, size_scale: Some(2.0) };
++    let geo = ScreenGeometry { origin: [0.0, 0.0], monitors: vec![a, b] };
++    // The anchor at x 1700: 200 units would fit (1900 < 2000), 400 do not.
++    let p = place_in_window(&geo, [1700.0, 100.0, 100.0, 20.0], [200.0, 150.0], [0.0; 2], &PopupPosition::below(0.0));
++    assert_eq!(p.rect, [1600.0, 120.0, 200.0, 150.0], "slid left by its 400 units; its size still in its own points");
++    assert_eq!(p.scale, 2.0);
++    // One unit of this space is one device pixel on b too (2 px a point / 2 units a point): the
++    // origin snaps to whole units, not to b's half points.
++    let q = place_in_window(&geo, [1500.3, 100.0, 100.0, 20.0], [100.0, 50.0], [0.0; 2], &PopupPosition::below(0.0));
++    assert_eq!(q.rect[0], 1500.0);
++}
+diff --git a/crates/rune/src/popup_api/tests.rs b/crates/rune/src/popup_api/tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..c7daf6874035da7027eab24de5676422840fc09d
+--- /dev/null
++++ b/crates/rune/src/popup_api/tests.rs
+@@ -0,0 +1,568 @@
++//! The popup API with a real `Runtime`: the request recorded from the view, input routed from a
++//! popup's surface into the window's element tree, and the reports.
++use super::*;
++use crate::runtime::{Env, Runtime};
++use crate::{Cx, El, el};
++
++/// A 400x300 pt window with an anchor near its bottom and, while `open`, a 200x120 pt popup
++/// placed below it, which reaches past the window's bottom edge on a tall display.
++#[derive(Default)]
++struct App {
++    open: bool,
++    input: PopupInput,
++    presses: usize,
++    hovered: bool,
++    events: Vec<(String, PopupEvent)>,
++    token: Option<InputToken>,
++    /// The token the popup's item got from its press.
++    item_token: Option<InputToken>,
++}
++
++const ANCHOR: [f32; 4] = [20.0, 260.0, 100.0, 20.0];
++
++/// The primary button, and a key, as the window names their presses and releases.
++const LEFT: InputSource = InputSource::Button(PointerButton::Primary);
++const KEY_A: InputSource = InputSource::Key(winit::keyboard::PhysicalKey::Code(winit::keyboard::KeyCode::KeyA));
++
++/// Whether a press or key handler running now gets a token, and its serial.
++fn token_now() -> Option<u64> {
++    let _handling = handling(true);
++    input_token().map(|t| t.serial)
++}
++
++/// Ends the turn of the event being handled, as a frame's commit does.
++fn end_turn() { INPUT.set(None); }
++
++#[test]
++fn a_held_button_released_before_a_later_key_leaves_the_token_for_the_key() {
++    end_turn();
++    input_event(LEFT);
++    end_turn();
++    input_event(KEY_A);
++    let key = token_now().expect("the key press's token");
++    end_turn();
++    // The button goes up first: the token is the key's, so the button's release gets none.
++    input_release(LEFT);
++    assert_eq!(token_now(), None, "the button's release does not take the key's token");
++    end_turn();
++    input_release(KEY_A);
++    assert_eq!(token_now(), Some(key), "the key's release still gets its press's token");
++    end_turn();
++    input_release(KEY_A);
++    assert_eq!(token_now(), None, "and uses it up");
++}
++
++#[test]
++fn a_key_released_before_the_held_button_gets_its_token_and_the_button_gets_none() {
++    end_turn();
++    input_event(LEFT);
++    end_turn();
++    input_event(KEY_A);
++    let key = token_now().expect("the key press's token");
++    end_turn();
++    input_release(KEY_A);
++    assert_eq!(token_now(), Some(key), "the key's release gets its press's token");
++    end_turn();
++    // The button's press was followed by the key's: its release gets nothing.
++    input_release(LEFT);
++    assert_eq!(token_now(), None);
++}
++
++#[test]
++fn a_later_press_of_another_input_leaves_an_older_release_without_a_token() {
++    end_turn();
++    input_event(KEY_A);
++    end_turn();
++    input_event(LEFT);
++    end_turn();
++    // The key's press is older than the button's: its release gets nothing.
++    input_release(KEY_A);
++    assert_eq!(token_now(), None);
++    end_turn();
++    // A press of the same input again: only the newest press's release gets a token.
++    input_event(LEFT);
++    let second = token_now().expect("the second press's token");
++    end_turn();
++    input_release(LEFT);
++    assert_eq!(token_now(), Some(second));
++}
++
++fn on_popup(s: &mut App, name: &str, event: PopupEvent, _: &mut Tx) {
++    s.events.push((name.to_owned(), event));
++    if matches!(event, PopupEvent::Dismissed(_)) { s.open = false; }
++}
++
++fn view(s: &App, cx: &mut Cx<App>) -> El {
++    let mut root = el().w_full().h_full()
++        .child(el().absolute(ANCHOR[0], ANCHOR[1]).size(ANCHOR[2], ANCHOR[3]).key("anchor")
++            .on_press(|s: &mut App| s.token = input_token()));
++    if s.open {
++        let request = PopupRequest::new(Anchor::Rect(ANCHOR), PopupPosition::below(2.0), [200.0, 120.0]).input(s.input);
++        if let Some(p) = place(cx, "menu", &request, Some(on_popup)) {
++            root = root.child(el().absolute(p.rect[0], p.rect[1]).size(p.rect[2], p.rect[3])
++                .child(el().absolute(10.0, 10.0).size(180.0, 40.0).key("item")
++                    .on_press(|s: &mut App| { s.presses += 1; s.item_token = input_token(); })
++                    .on_hover_change(|s: &mut App, h, _| s.hovered = h))
++                .native_popup("menu"));
++        }
++    }
++    root
++}
++
++/// A display of 1000x2000 pt with the window's content at (100, 100).
++fn tall_screen() -> ScreenGeometry {
++    ScreenGeometry { origin: [100.0, 100.0], monitors: vec![Monitor::new([0.0, 0.0, 1000.0, 2000.0], 2.0)] }
++}
++
++fn runtime(app: App, hosted: bool) -> Runtime<App> {
++    let mut rt = Runtime::new(app, view, (400.0, 300.0), Env::new(true, 2.0));
++    rt.set_popup_screen(hosted.then(tall_screen), hosted, false);
++    rt.frame(0.0);
++    rt.popup_turn();
++    rt
++}
++
++#[test]
++fn the_view_places_its_popup_on_the_screen_and_rune_reports_it() {
++    let rt = runtime(App { open: true, ..App::default() }, true);
++    let expect = [20.0, 282.0, 200.0, 120.0];
++    assert_eq!(rt.popup_runs.popups()[0].rect, expect, "laid out where `place` put it: past the window's bottom");
++    let (p, _) = rt.popup_request("menu").expect("the request is recorded");
++    assert_eq!((p.rect, p.flipped_y, p.scale), (expect, false, 2.0));
++    assert_eq!(rt.state.events, [("menu".to_owned(), PopupEvent::Placed(p))], "Placed, once, and no InWindow");
++}
++
++#[test]
++fn without_a_native_host_the_window_is_the_work_area_and_rune_says_so() {
++    let rt = runtime(App { open: true, ..App::default() }, false);
++    let rect = [20.0, 138.0, 200.0, 120.0];
++    assert_eq!(rt.popup_runs.popups()[0].rect, rect, "flipped above the anchor to stay in the window, 2 pt above it");
++    let events = &rt.state.events;
++    assert_eq!(events[0], ("menu".to_owned(), PopupEvent::InWindow));
++    assert!(matches!(events[1].1, PopupEvent::Placed(p) if p.rect == rect && p.flipped_y));
++    assert_eq!(events.len(), 2);
++}
++
++#[test]
++fn a_press_on_the_popups_surface_runs_the_popups_handler() {
++    let mut rt = runtime(App { open: true, ..App::default() }, true);
++    // (30, 25) in the popup's points: inside "item" (10..190, 10..50).
++    assert!(rt.popup_input("menu", [30.0, 25.0], HostPointer::Move));
++    rt.frame(1.0 / 60.0);
++    assert!(rt.state.hovered, "hover inside the popup reaches its element");
++    rt.popup_input("menu", [30.0, 25.0], HostPointer::Press(PointerButton::Primary));
++    rt.popup_input("menu", [30.0, 25.0], HostPointer::Release(PointerButton::Primary));
++    rt.frame(1.0 / 60.0);
++    assert_eq!(rt.state.presses, 1, "the press at window point (50, 307), below the window, hit the popup's item");
++    rt.popup_input("menu", [30.0, 25.0], HostPointer::Leave);
++    rt.frame(1.0 / 60.0);
++    assert!(!rt.state.hovered, "leaving the surface ends the hover");
++    assert!(!rt.popup_input("nothing", [0.0, 0.0], HostPointer::Move), "an unknown popup is refused");
++}
++
++#[test]
++fn a_press_outside_dismisses_once_and_a_grab_keeps_the_press_from_the_window() {
++    let mut rt = runtime(App { open: true, ..App::default() }, true);
++    assert_eq!(rt.popups_open(), ["menu"]);
++    assert!(!rt.popup_outside_press(), "a popup without a grab lets the press through");
++    assert!(!rt.popup_outside_press(), "and reports nothing twice");
++    rt.popup_turn();
++    let dismissed: Vec<_> = rt.state.events.iter().filter(|(_, e)| matches!(e, PopupEvent::Dismissed(_))).collect();
++    assert_eq!(dismissed, [&("menu".to_owned(), PopupEvent::Dismissed(DismissReason::OutsideClick))]);
++    assert!(!rt.state.open, "the app dropped it in on_event");
++
++    // A grab with a token from the press that opened it.
++    let token = pressed();
++    let mut rt = runtime(App { open: true, input: PopupInput::Grab(token), ..App::default() }, true);
++    assert!(rt.popup_outside_press(), "a grabbing popup takes the dismissing press");
++}
++
++#[test]
++fn escape_and_the_parent_losing_focus_dismiss() {
++    let mut rt = runtime(App { open: true, ..App::default() }, true);
++    assert!(rt.popup_escape());
++    assert!(!rt.popup_escape(), "nothing left open");
++    rt.deliver_popup_events();
++    assert_eq!(rt.state.events.last(), Some(&("menu".to_owned(), PopupEvent::Dismissed(DismissReason::Escape))));
++    let mut rt = runtime(App { open: true, ..App::default() }, true);
++    assert!(rt.popup_dismissed(None, DismissReason::ParentDeactivated));
++    rt.deliver_popup_events();
++    assert_eq!(rt.state.events.last(), Some(&("menu".to_owned(), PopupEvent::Dismissed(DismissReason::ParentDeactivated))));
++    let mut rt = runtime(App { open: true, ..App::default() }, false);
++    assert!(!rt.popup_escape() && !rt.popup_outside_press(), "an in-window popup is the app's to close");
++}
++
++#[test]
++fn a_token_exists_only_while_a_press_is_handled() {
++    assert_eq!(input_token(), None);
++    let mut rt = runtime(App::default(), true);
++    rt.pointer_move(30.0, 270.0);
++    input_event(LEFT);
++    rt.pointer_down(30.0, 270.0);
++    rt.pointer_up(30.0, 270.0);
++    rt.frame(1.0 / 60.0);
++    assert!(rt.state.token.is_some(), "the anchor's press handler, run in the frame after the press, got a token");
++    assert_eq!(input_token(), None, "and nothing has one after that frame's commit");
++}
++
++/// An anchor element at `y` with a key, and a popup below it that hangs from that key.
++#[derive(Default)]
++struct Keyed {
++    y: f32,
++    reactive: bool,
++    placed: Vec<Placement>,
++}
++
++fn keyed_on_popup(s: &mut Keyed, _: &str, event: PopupEvent, _: &mut Tx) {
++    if let PopupEvent::Placed(p) = event { s.placed.push(p); }
++}
++
++fn keyed_view(s: &Keyed, cx: &mut Cx<Keyed>) -> El {
++    let mut root = el().w_full().h_full().child(el().absolute(20.0, s.y).size(100.0, 20.0).key("anchor"));
++    let mut position = PopupPosition::below(2.0);
++    position.reactive = s.reactive;
++    let request = PopupRequest::new(Anchor::Key("anchor".into()), position, [200.0, 120.0]);
++    if let Some(p) = place(cx, "list", &request, Some(keyed_on_popup)) {
++        root = root.child(el().absolute(p.rect[0], p.rect[1]).size(p.rect[2], p.rect[3]).native_popup("list"));
++    }
++    root
++}
++
++fn keyed(y: f32, reactive: bool) -> Runtime<Keyed> {
++    let mut rt = Runtime::new(Keyed { y, reactive, placed: Vec::new() }, keyed_view, (400.0, 300.0), Env::new(true, 2.0));
++    rt.set_popup_screen(Some(tall_screen()), true, false);
++    for _ in 0..3 { rt.frame(1.0 / 60.0); rt.popup_turn(); }
++    rt
++}
++
++#[test]
++fn a_key_anchor_places_the_popup_once_it_is_laid_out_and_follows_it() {
++    let mut rt = keyed(100.0, false);
++    assert_eq!(rt.popup_runs.popups()[0].rect, [20.0, 122.0, 200.0, 120.0], "below the anchor's laid-out rect");
++    assert_eq!(rt.state.placed.last().map(|p| p.rect), Some([20.0, 122.0, 200.0, 120.0]));
++    // The app moves the anchor: the layout read runs the view again, and the popup follows.
++    rt.update(|s, _| s.y = 150.0);
++    // The popup root's move animates, as any layout change does: let it land.
++    for _ in 0..90 { rt.frame(1.0 / 60.0); rt.popup_turn(); }
++    assert_eq!(rt.popup_runs.popups()[0].rect, [20.0, 172.0, 200.0, 120.0]);
++    assert_eq!(rt.state.placed.last().map(|p| p.rect), Some([20.0, 172.0, 200.0, 120.0]), "and Rune reports the new place");
++}
++
++/// The window's content moves down the display to `y`: the popup below an anchor at window
++/// y 100 then reaches past the display's bottom (2000 pt) when `y` is near it.
++fn moved_screen(y: f32) -> ScreenGeometry {
++    ScreenGeometry { origin: [100.0, y], ..tall_screen() }
++}
++
++#[test]
++fn a_reactive_popup_is_placed_again_when_the_parent_moves_and_another_is_not() {
++    for reactive in [true, false] {
++        let mut rt = keyed(100.0, reactive);
++        assert_eq!(rt.popup_runs.popups()[0].rect[1], 122.0);
++        // The parent moves so that a popup below the anchor no longer fits on the display:
++        // its bottom, at window y 242, would be at global y 1800 + 242 = 2042.
++        rt.set_popup_screen(Some(moved_screen(1800.0)), true, false);
++        for _ in 0..90 { rt.frame(1.0 / 60.0); rt.popup_turn(); }
++        let rect = rt.popup_runs.popups()[0].rect;
++        if reactive {
++            assert_eq!(rect, [20.0, -22.0, 200.0, 120.0], "placed again: flipped above the anchor, with the gap (100 - 120 - 2)");
++            assert!(rt.state.placed.last().is_some_and(|p| p.flipped_y));
++        } else {
++            assert_eq!(rect, [20.0, 122.0, 200.0, 120.0], "not reactive: it stays where it was placed");
++        }
++    }
++}
++
++#[test]
++fn where_popups_do_not_follow_the_parent_only_the_reactive_ones_stay_open() {
++    for reactive in [true, false] {
++        let mut rt = keyed(100.0, reactive);
++        let dismissed = rt.popup_parent_moved(DismissReason::ParentMoved);
++        assert_eq!(dismissed, !reactive);
++        assert_eq!(rt.popups_open().is_empty(), !reactive);
++    }
++}
++
++/// The token a press handler would get, for a press that arrives now.
++fn pressed() -> InputToken {
++    input_event(LEFT);
++    let _handling = handling(true);
++    input_token().expect("a press handler gets a token")
++}
++
++#[derive(Default)]
++struct Timed {
++    in_press: Option<InputToken>,
++    in_poll: Option<InputToken>,
++    in_hover: Option<InputToken>,
++    polls: usize,
++}
++
++fn timed_view(_: &Timed, _: &mut Cx<Timed>) -> El {
++    el().w_full().h_full().child(el().absolute(0.0, 0.0).size(100.0, 100.0).key("button")
++        .on_press(|s: &mut Timed| s.in_press = input_token())
++        .on_hover_change(|s: &mut Timed, _, _| { if s.in_hover.is_none() { s.in_hover = input_token(); } }))
++}
++
++fn timed_poll(s: &mut Timed, _: f64, _: &mut Tx) -> bool {
++    s.polls += 1;
++    if s.in_poll.is_none() { s.in_poll = input_token(); }
++    false
++}
++
++#[test]
++fn a_poll_or_hover_in_the_same_frame_as_a_press_gets_no_token() {
++    let mut rt = Runtime::new(Timed::default(), timed_view, (400.0, 300.0), Env::new(true, 2.0));
++    rt.poll = Some(timed_poll);
++    rt.frame(0.0);
++    // The pointer arrives, presses and lets go before the next frame: in that frame the poll,
++    // the hover handler and the press handler all run.
++    rt.pointer_move(50.0, 50.0);
++    input_event(LEFT);
++    rt.pointer_down(50.0, 50.0);
++    rt.pointer_up(50.0, 50.0);
++    rt.frame(1.0 / 60.0);
++    assert!(rt.state.polls >= 2, "the poll ran in the press's frame");
++    assert!(rt.state.in_press.is_some(), "the press handler got the token");
++    assert_eq!(rt.state.in_poll, None, "the poll in the same frame did not");
++    assert_eq!(rt.state.in_hover, None, "nor did the hover handler");
++}
++
++#[derive(Default)]
++struct KeyToken {
++    token: Option<InputToken>,
++    keys: usize,
++    changes: usize,
++}
++
++fn key_token_view(_: &KeyToken, _: &mut Cx<KeyToken>) -> El {
++    el().w_full().h_full().child(el().absolute(0.0, 0.0).size(100.0, 30.0).key("field").focusable(true)
++        .on_key(|s: &mut KeyToken, _: &crate::KeyEvent, _| { s.keys += 1; s.token = input_token(); true }))
++}
++
++#[test]
++fn a_key_handler_gets_the_key_token_after_a_routing_commit_in_the_same_frame() {
++    let mut rt = Runtime::new(KeyToken::default(), key_token_view, (400.0, 300.0), Env::new(true, 2.0));
++    rt.frame(0.0);
++    rt.update(|_, tx| tx.focus("field", false));
++    rt.frame(1.0 / 60.0);
++    // A state change and a key press arrive before the same frame. The frame commits the change
++    // before it routes the key to the focused element; that commit must not end the key's token.
++    rt.update(|s, _| s.changes += 1);
++    note_native_input(91);
++    input_event(LEFT);
++    let down = crate::PhysicalInput::Key { key: crate::PhysicalKeyCode::ArrowDown, mods: crate::Mods::default(), pressed: true, repeat: false };
++    rt.physical_with_fallback(down, Some(crate::KeyEvent { key: crate::Key::Down, mods: crate::Mods::default() }));
++    rt.frame(1.0 / 60.0);
++    assert_eq!(rt.state.keys, 1, "the focused element got the key");
++    assert_eq!(rt.state.token.map(|t| t.native), Some(91), "its handler got the key's token");
++    assert_eq!(input_token(), None, "the commit after the handler ends it");
++}
++
++#[test]
++fn a_grab_without_a_fresh_token_fails() {
++    let stale = pressed();
++    input_event(LEFT);
++    WARNINGS.with(|w| w.borrow_mut().clear());
++    let rt = runtime(App { open: true, input: PopupInput::Grab(stale), ..App::default() }, true);
++    assert!(rt.state.events.contains(&("menu".to_owned(), PopupEvent::Dismissed(DismissReason::GrabFailed))));
++    let warned = WARNINGS.with(|w| w.borrow().clone());
++    assert_eq!(warned, [grab_failed_warning("menu", GrabFailure::NoFreshInput)], "one warning for the one dismissal");
++}
++
++#[test]
++fn a_grab_the_system_refused_warns_once_on_stderr() {
++    let token = pressed();
++    let mut rt = runtime(App { open: true, input: PopupInput::Grab(token), ..App::default() }, true);
++    WARNINGS.with(|w| w.borrow_mut().clear());
++    // The host reports the refusal (X11's `GrabPointer` status, Wayland's `popup_done` before the
++    // first present); a second report of the same opening changes nothing.
++    assert!(rt.popup_dismissed(Some("menu"), DismissReason::GrabFailed));
++    assert!(!rt.popup_dismissed(Some("menu"), DismissReason::GrabFailed));
++    let warned = WARNINGS.with(|w| w.borrow().clone());
++    assert_eq!(warned, ["rune: native popup menu: the system (the compositor or the X server) refused the popup's grab; the popup was closed"]);
++    // Other reasons print nothing.
++    let mut rt = runtime(App { open: true, ..App::default() }, true);
++    WARNINGS.with(|w| w.borrow_mut().clear());
++    assert!(rt.popup_dismissed(None, DismissReason::ParentDeactivated));
++    assert!(WARNINGS.with(|w| w.borrow().is_empty()));
++}
++
++#[test]
++fn the_grab_warning_names_the_popup_and_the_reason() {
++    assert_eq!(
++        grab_failed_warning("menu", GrabFailure::NoFreshInput),
++        "rune: native popup menu: the popup asked for a grab without the press or key that opens it, so Rune refused the grab; the popup was closed",
++    );
++}
++
++#[test]
++fn a_press_handler_that_runs_at_the_release_gets_the_press_token_and_a_poll_does_not() {
++    let mut rt = Runtime::new(Timed::default(), timed_view, (400.0, 300.0), Env::new(true, 2.0));
++    rt.poll = Some(timed_poll);
++    rt.frame(0.0);
++    rt.pointer_move(50.0, 50.0);
++    note_native_input(77);
++    input_event(LEFT);
++    rt.pointer_down(50.0, 50.0);
++    // The press's frame: its commit ends the press's own turn.
++    rt.frame(1.0 / 60.0);
++    assert_eq!(rt.state.in_press, None, "`on_press` waits for the release");
++    // The release, frames later: the press handler runs now, with the press's token.
++    rt.frame(1.0 / 60.0);
++    rt.pointer_up(50.0, 50.0);
++    input_release(LEFT);
++    rt.frame(1.0 / 60.0);
++    assert_eq!(rt.state.in_press.map(|t| t.native), Some(77), "the press's token, with its native time or serial");
++    assert_eq!(rt.state.in_poll, None, "a poll in the release's frame gets none");
++    assert_eq!(rt.state.in_hover, None, "nor does a hover handler");
++    assert_eq!(input_token(), None, "and nothing has one after that frame's commit");
++    // A second release (no press since) gives nothing.
++    input_release(LEFT);
++    let _handling = handling(true);
++    assert_eq!(input_token(), None);
++}
++
++#[test]
++fn a_popup_closed_and_opened_again_while_no_frame_was_drawn_is_a_new_opening() {
++    let mut rt = runtime(App { open: true, ..App::default() }, true);
++    let placed = |rt: &Runtime<App>| rt.state.events.iter().filter(|(_, e)| matches!(e, PopupEvent::Placed(_))).count();
++    assert_eq!(placed(&rt), 1);
++    // A hidden window builds frames without drawing them: no `popup_turn`.
++    rt.update(|s, _| s.open = false);
++    rt.frame(1.0 / 60.0);
++    rt.update(|s, _| s.open = true);
++    rt.frame(1.0 / 60.0);
++    rt.popup_turn();
++    assert_eq!(placed(&rt), 2, "the new opening reports its place, though it is the old one's");
++}
++
++#[test]
++fn where_the_host_places_the_popup_the_view_lays_it_out_there_in_each_opening() {
++    let mut rt = Runtime::new(App { open: true, ..App::default() }, view, (400.0, 300.0), Env::new(true, 2.0));
++    rt.set_popup_screen(None, true, true);
++    rt.frame(0.0);
++    rt.popup_turn();
++    let asked = rt.popup_asked("menu").expect("the whole request is kept for the host");
++    assert_eq!((asked.anchor, asked.size, asked.position), (ANCHOR, [200.0, 120.0], PopupPosition::below(2.0)));
++    assert_eq!(rt.popup_runs.popups()[0].rect, [20.0, 138.0, 200.0, 120.0], "first the window-only guess: above");
++    // The compositor puts it below, past the window's bottom.
++    let host = Placement { rect: [20.0, 282.0, 200.0, 120.0], flipped_x: false, flipped_y: false, constrained: false, scale: 2.0 };
++    let settle = |rt: &mut Runtime<App>| for _ in 0..90 { rt.frame(1.0 / 60.0); rt.popup_turn(); };
++    rt.popup_placed("menu", host);
++    settle(&mut rt);
++    assert_eq!(rt.popup_runs.popups()[0].rect, host.rect, "laid out where the host put it");
++    assert_eq!(rt.state.events, [("menu".to_owned(), PopupEvent::Placed(host))]);
++    rt.popup_placed("gone", host);
++    settle(&mut rt);
++    assert_eq!(rt.state.events.len(), 1, "a report for a popup with no request is ignored");
++    // Dismissed, then opened again at the same place: the new opening reports it too.
++    rt.popup_outside_press();
++    settle(&mut rt);
++    assert!(!rt.state.open);
++    rt.update(|s, _| s.open = true);
++    settle(&mut rt);
++    rt.popup_placed("menu", host);
++    settle(&mut rt);
++    let placed = rt.state.events.iter().filter(|(_, e)| matches!(e, PopupEvent::Placed(_))).count();
++    assert_eq!(placed, 2, "{:?}", rt.state.events);
++}
++
++#[derive(Default)]
++struct Keys {
++    open: bool,
++    keys: Vec<crate::Key>,
++    events: Vec<PopupEvent>,
++}
++
++fn keys_on_popup(s: &mut Keys, _: &str, event: PopupEvent, _: &mut Tx) {
++    s.events.push(event);
++    if matches!(event, PopupEvent::Dismissed(_)) { s.open = false; }
++}
++
++fn keys_view(s: &Keys, cx: &mut Cx<Keys>) -> El {
++    let mut root = el().w_full().h_full();
++    if s.open {
++        let request = PopupRequest::new(Anchor::Rect(ANCHOR), PopupPosition::below(2.0), [200.0, 120.0]);
++        if let Some(p) = place(cx, "menu", &request, Some(keys_on_popup)) {
++            root = root.child(el().absolute(p.rect[0], p.rect[1]).size(p.rect[2], p.rect[3])
++                .child(el().absolute(10.0, 10.0).size(180.0, 40.0).key("item").focusable(true)
++                    .on_key(|s: &mut Keys, k: &crate::KeyEvent, _| { s.keys.push(k.key.clone()); true }))
++                .native_popup("menu"));
++        }
++    }
++    root
++}
++
++#[test]
++fn keys_on_a_popups_surface_reach_the_focused_element_and_escape_closes_the_popup() {
++    use crate::window::native_popup::{HostEvent, apply};
++    let key = |code, pressed, key: crate::Key| HostEvent::Key {
++        event: crate::PhysicalInput::Key { key: code, mods: crate::Mods::default(), pressed, repeat: false },
++        fallback: Some(crate::KeyEvent { key, mods: crate::Mods::default() }), native: 0,
++    };
++    let mut rt = Runtime::new(Keys { open: true, ..Keys::default() }, keys_view, (400.0, 300.0), Env::new(true, 2.0));
++    rt.set_popup_screen(Some(tall_screen()), true, false);
++    rt.frame(0.0);
++    rt.popup_turn();
++    rt.update(|_, tx| tx.focus("item", false));
++    rt.frame(1.0 / 60.0);
++    let down = crate::PhysicalKeyCode::ArrowDown;
++    apply(vec![key(down, true, crate::Key::Down), key(down, false, crate::Key::Down)], &mut rt);
++    rt.frame(1.0 / 60.0);
++    assert_eq!(rt.state.keys, [crate::Key::Down], "the popup's focused item got the key");
++    apply(vec![key(crate::PhysicalKeyCode::Escape, true, crate::Key::Escape)], &mut rt);
++    rt.frame(1.0 / 60.0);
++    rt.popup_turn();
++    assert_eq!(rt.state.events.last(), Some(&PopupEvent::Dismissed(DismissReason::Escape)));
++    assert_eq!(rt.state.keys, [crate::Key::Down], "Escape closed the popup and reached no handler");
++}
++
++#[test]
++fn a_press_on_a_popups_surface_gets_its_own_native_serial_not_the_parent_windows_last() {
++    use crate::window::native_popup::{HostEvent, apply};
++    let mut rt = runtime(App { open: true, ..App::default() }, true);
++    // The press in the parent window that opened the popup recorded its serial.
++    note_native_input(0x1_0000_0005);
++    input_event(LEFT);
++    rt.frame(1.0 / 60.0);
++    let pointer = |event, native| HostEvent::Pointer { popup: "menu".to_owned(), at: [30.0, 25.0], event, native };
++    apply(vec![
++        pointer(HostPointer::Move, 0),
++        pointer(HostPointer::Press(PointerButton::Primary), 0x1_0000_0042),
++        pointer(HostPointer::Release(PointerButton::Primary), 0),
++    ], &mut rt);
++    rt.frame(1.0 / 60.0);
++    assert_eq!(rt.state.presses, 1);
++    assert_eq!(rt.state.item_token.map(|t| t.native), Some(0x1_0000_0042),
++        "the item's press handler (at the release) has the token of the press on the popup, with that press's serial");
++}
++
++#[test]
++fn a_late_leave_of_the_parent_window_keeps_the_hover_of_a_hosted_popup() {
++    let mut rt = runtime(App { open: true, ..App::default() }, true);
++    rt.popup_input("menu", [30.0, 25.0], HostPointer::Move);
++    rt.frame(1.0 / 60.0);
++    assert!(rt.state.hovered);
++    // winit's leave of the parent, read after the popup's move.
++    rt.parent_pointer_left();
++    rt.frame(1.0 / 60.0);
++    assert!(rt.state.hovered, "the pointer is on the popup: the parent's leave does not end its hover");
++    // Over the parent, its leave ends the hover.
++    rt.pointer_move(50.0, 50.0);
++    rt.parent_pointer_left();
++    rt.frame(1.0 / 60.0);
++    assert_eq!(rt.pointer(), None, "the pointer left the window and no popup has it");
++}
++
++#[test]
++fn without_a_native_host_the_parents_leave_ends_the_popups_hover() {
++    let mut rt = runtime(App { open: true, ..App::default() }, false);
++    // In the window, the popup is at (20, 138); its item at (30..210, 148..188).
++    rt.pointer_move(60.0, 160.0);
++    rt.frame(1.0 / 60.0);
++    assert!(rt.state.hovered);
++    rt.parent_pointer_left();
++    rt.frame(1.0 / 60.0);
++    assert!(!rt.state.hovered, "the popup is part of the window: leaving the window leaves it");
++}
+diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
+index 12c0db3cc22844b5437b1cde2938081ee50a2b37..d66f4c45c2d254e3440b5a79ec2df57b0027e35c 100644
+--- a/crates/rune/src/runtime.rs
++++ b/crates/rune/src/runtime.rs
+@@ -75,6 +75,12 @@ pub(crate) fn handler_state_ref<S: 'static>(state: &S) -> &dyn Any {
+     state
+ }
+ 
++/// Drawing a subtree on a second surface (`El::native_popup`).
++#[path = "popup_surface.rs"]
++pub mod popup_surface;
++/// Real popups: placement, input and reports (`popup_api.rs`).
++#[path = "popup_api.rs"]
++pub mod popup_api;
+ #[cfg(debug_assertions)]
+ #[path = "runtime/commit/layout_diagnostics.rs"]
+ mod layout_diagnostics;
+@@ -517,6 +523,10 @@ pub struct Runtime<S: 'static> {
+     #[cfg(debug_assertions)]
+     matched_warned: HashSet<Rc<str>>,
+     layer_scratch: Vec<(usize, usize, usize)>,
++    /// Where this frame's popups (`El::native_popup`) are in `instances`.
++    pub(crate) popup_runs: popup_surface::Split,
++    /// What the view asked of its popups and what is still to report (`popup_api`).
++    pub(crate) native_popups: popup_api::PopupState,
+     /// Sideways scroll of focused single-line fields, in points, keyed by node path.
+     input_scroll: HashMap<String, f32>,
+     dissolve_scratch: Vec<bool>,
+@@ -921,6 +931,8 @@ impl<S: 'static> Runtime<S> {
+             #[cfg(debug_assertions)]
+             matched_warned: HashSet::default(),
+             layer_scratch: Vec::new(),
++            popup_runs: Default::default(),
++            native_popups: Default::default(),
+             input_scroll: HashMap::default(),
+             dissolve_scratch: Vec::new(),
+             exit_mask: Default::default(),
+diff --git a/crates/rune/src/runtime/commit.rs b/crates/rune/src/runtime/commit.rs
+index a229599d1f0fd6df97c41a41c677746f6b382eb8..15767eb2ca3e7d7ff608a441cb3c03bc84af47f5 100644
+--- a/crates/rune/src/runtime/commit.rs
++++ b/crates/rune/src/runtime/commit.rs
+@@ -82,6 +82,7 @@ impl<S: 'static> Runtime<S> {
+         let budget = crate::tooling::perf_warn::budget::Commit::start();
+         self.apply_playground();
+         let _history = crate::memo::snapshot::enter();
++        let _popups = popup_api::enter(&self.native_popups, self.viewport, self.env.scale);
+         COMMITS.set(COMMITS.get() + 1);
+         self.last_commit_clock = self.clock;
+         self.memo_since = self.memo.next_pass();
+diff --git a/crates/rune/src/runtime/frame.rs b/crates/rune/src/runtime/frame.rs
+index 3bdedf5e25df0b675d3a8bc5769d0457affb57a7..745b3bbe9090d913c7f6710249a443b9da73a266 100644
+--- a/crates/rune/src/runtime/frame.rs
++++ b/crates/rune/src/runtime/frame.rs
+@@ -490,6 +490,7 @@ impl<S: 'static> Runtime<S> {
+                     #[cfg(debug_assertions)]
+                     if ran_other || self.dirty || ran_layout { self.live_check = None; }
+                     self.capture_keeps(&mut tx);
++                    let _keep = popup_api::keep_input();
+                     self.commit_for(&tx, std::mem::take(&mut why) | CommitWhy::ROUTE | if self.dirty { CommitWhy::DIRTY } else { 0 });
+                     #[cfg(debug_assertions)]
+                     { let check = self.live_check.take(); self.compare_live_check(check); ran_other = false; }
+@@ -513,6 +514,9 @@ impl<S: 'static> Runtime<S> {
+             } else {
+                 #[cfg(debug_assertions)]
+                 let checks = self.live_checks;
++                // A press's or key press's handlers may make a popup grab's token; nothing else.
++                let _handling = popup_api::handling(matches!(action, Action::Press(..) | Action::DoublePress(_)
++                    | Action::SecondaryPress(..) | Action::Link(..) | Action::LinkSecondary(..) | Action::Key { .. } | Action::Physical(..)));
+                 let r = self.run_action(action, &mut tx);
+                 #[cfg(debug_assertions)]
+                 { ran_other |= r && checks == self.live_checks; }
+@@ -741,6 +745,8 @@ impl<S: 'static> Runtime<S> {
+             animating |= self.build();
+         }
+         self.finish_keeps();
++        // A popup's opening ends with the first painted frame without it (`popup_api`).
++        self.popups_painted();
+         animating |= self.write_drawn_rects();
+         self.report_at_bottom();
+         animating |= self.report_visible_rows();
+diff --git a/crates/rune/src/window.rs b/crates/rune/src/window.rs
+index 722c5348c02117fecfbd7cbd5c841f9ed1f76b2d..29a765b938225c16c6098d564a61039e05bc11fe 100644
+--- a/crates/rune/src/window.rs
++++ b/crates/rune/src/window.rs
+@@ -36,6 +36,9 @@ pub(crate) use configure::configure;
+ mod create;
+ mod native;
+ use native::Native;
++/// The native popup host (`El::native_popup`).
++#[path = "native_popup.rs"]
++pub(crate) mod native_popup;
+ mod win;
+ use win::{SurfaceRetries, SurfaceStep, SURFACE_TRIES, Win};
+ mod first_frame;
+@@ -432,6 +435,10 @@ struct Host<S: 'static> {
+     trace_start: Option<Instant>,
+     trace_frames: usize,
+     meter: SurfaceMeter,
++    /// Its native popups' panels (`El::native_popup`). Before `win`: they are its child windows.
++    popups: native_popup::PopupHost,
++    /// Where winit last put the cursor inside the window (window points), until it leaves.
++    cursor_in: Option<(f32, f32)>,
+     win: Option<Win>,
+     gpu: Option<(Arc<Gpu>, Renderer)>,
+     gpu_pool: Rc<RefCell<Weak<Gpu>>>,
+@@ -576,6 +583,8 @@ impl<S: 'static> Host<S> {
+             popup,
+             file_dialog,
+             rt,
++            popups: Default::default(),
++            cursor_in: None,
+             win: None,
+             gpu: None,
+             gpu_pool,
+diff --git a/crates/rune/src/window/create.rs b/crates/rune/src/window/create.rs
+index 9becbb80f0985d307e978a193fe9a5fe717c9fa8..5a142f7798dcb4e63e26ed47ac7a86f454bf5577 100644
+--- a/crates/rune/src/window/create.rs
++++ b/crates/rune/src/window/create.rs
+@@ -293,6 +293,9 @@ impl<S: 'static> Host<S> {
+         w.alpha = None;
+         w.presented = None;
+         drop(w.surface.take());
++        // The native popups' surfaces and renderers belong to the old device too: they go with
++        // it, and the next frame makes the popups the view still paints on the new one.
++        self.popups.close_all();
+         self.gpu = None;
+         self.rt.text.atlas.invalidate();
+         self.rt.images.invalidate();
+diff --git a/crates/rune/src/window/draw.rs b/crates/rune/src/window/draw.rs
+index d0a7215410d8d0b0d278a964fed14e73dc0f7981..b92b5dd1927afcf24055241d08cb2ecab22843d9 100644
+--- a/crates/rune/src/window/draw.rs
++++ b/crates/rune/src/window/draw.rs
+@@ -219,6 +219,11 @@ impl<S: 'static> Host<S> {
+         let presents_at = target;
+         self.rt.window_resting = self.frame_move.is_none() && self.rt.window_frame.is_none();
+         let target_ms = target.zip(self.trace_start).map(|(target, start)| crate::frame::present_time::ms_since(start, target));
++        // Native popups (`crate::window::native_popup`): the screen `popup_api::place` places
++        // them on, and what the host saw on their surfaces since the last frame.
++        let hosted = self.comp.is_none() && self.popups.hosts(&l.window);
++        self.rt.set_popup_screen(if hosted { self.popups.screen(&l.window) } else { None }, hosted, hosted && self.popups.places());
++        native_popup::apply(self.popups.take_input(), &mut self.rt);
+         let rt = &mut self.rt;
+         if hidden && l.first_frame.settles() { rt.settle_all(); }
+         let (mut animating, dt) = if let Some((animating, dt, _)) = built {
+@@ -302,7 +307,9 @@ impl<S: 'static> Host<S> {
+             c.render(&mut f);
+             animating |= c.animating();
+         } else {
+-            renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, (l.config.width, l.config.height));
++            // Hosted popups draw on surfaces of their own after this frame.
++            let instances = if hosted { self.popups.window_instances(&rt.popup_runs, &rt.instances) } else { &rt.instances };
++            renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, instances, (l.config.width, l.config.height));
+             renderer.draw(&mut enc, target, rt.clear_color());
+         }
+         if let Some(alpha) = &l.alpha { alpha.draw(&mut enc, &view); }
+@@ -314,6 +321,9 @@ impl<S: 'static> Host<S> {
+         #[cfg(not(target_os = "macos"))]
+         gpu.queue.present(frame);
+         crate::render::gpu_events::presented();
++        if hosted { self.popups.frame(&l.window, gpu, rt); }
++        // Reports `Placed`, `InWindow` and what the host saw, to the app's `on_event`.
++        if rt.popup_turn() { l.request_redraw(); }
+         // The frame reached the screen: a surface replaced by `replace_lost_surface` works, and
+         // the next loss starts its retries over.
+         l.surface_retries.worked();
+diff --git a/crates/rune/src/window/events.rs b/crates/rune/src/window/events.rs
+index 1003f32e6a46a324dc3a8a1fd0d1c547141d6191..541221916110543a2d2e51acab967a5f3ad0dc10 100644
+--- a/crates/rune/src/window/events.rs
++++ b/crates/rune/src/window/events.rs
+@@ -2,6 +2,7 @@
+ //! window events.
+ 
+ use super::*;
++use crate::runtime::popup_api::DismissReason;
+ 
+ impl<S: 'static> Host<S> {
+     pub(super) fn resume(&mut self, event_loop: &ActiveEventLoop) {
+@@ -182,6 +183,10 @@ impl<S: 'static> Host<S> {
+         if matches!(&event, WindowEvent::ScaleFactorChanged { .. }) { self.apply_placement(event_loop); }
+         match event {
+             WindowEvent::Focused(focused) => {
++                // The keyboard went to one of this window's own popups (a grabbing `xdg_popup` on
++                // wlroots takes it): the window keeps its focus, and the popup's keys come
++                // through the host (`HostEvent::Key`).
++                if !focused && native_popup::holds_keyboard(&mut self.popups) { return; }
+                 // winit queues an initial false from its hidden source window before
+                 // adoption. It must not dismiss an already-key panel on first open.
+                 #[cfg(target_os = "macos")]
+@@ -203,6 +208,7 @@ impl<S: 'static> Host<S> {
+                 if self.life.finished() || self.win.is_none() { return; }
+             }
+             WindowEvent::CloseRequested => {
++                if self.rt.popup_dismissed(None, DismissReason::ParentClosed) { self.rt.deliver_popup_events(); }
+                 self.close(event_loop);
+                 return;
+             }
+@@ -223,6 +229,15 @@ impl<S: 'static> Host<S> {
+         };
+         if stops { self.land_frame(); }
+         if matches!(event, WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. }) { self.sync_origin(); }
++        if matches!(event, WindowEvent::Moved(_)) && let Some(w) = &self.win { self.popups.owner_moved(&w.window); }
++        // Where the system leaves popups behind when their parent moves, they close.
++        let left_behind = match event {
++            WindowEvent::Moved(_) => Some(DismissReason::ParentMoved),
++            WindowEvent::Resized(_) => Some(DismissReason::ParentResized),
++            _ => None,
++        };
++        if let Some(reason) = left_behind.filter(|_| !self.popups.follows_parent())
++            && self.rt.popup_parent_moved(reason) { self.rt.deliver_popup_events(); }
+         let (Some(l), Some((gpu, ..))) = (self.win.as_mut(), self.gpu.as_ref()) else { return };
+         let rt = &mut self.rt;
+         let scale = l.window.scale_factor() as f32;
+@@ -231,6 +246,33 @@ impl<S: 'static> Host<S> {
+         // from it (Windows promotes touches) would press a second time.
+         if matches!(event, WindowEvent::CursorMoved { .. } | WindowEvent::CursorLeft { .. } | WindowEvent::MouseInput { .. })
+             && (rt.touching() || touch_promoted()) { return; }
++        // A press, key press or touch: its handlers may make a `popup_api::InputToken`.
++        let pressed = matches!(&event, WindowEvent::MouseInput { state: ElementState::Pressed, .. })
++            || matches!(&event, WindowEvent::Touch(t) if t.phase == winit::event::TouchPhase::Started)
++            || matches!(&event, WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed && !event.repeat);
++        let source = input_source(&event);
++        if pressed && let Some(source) = source {
++            // X11 and Wayland: the event's own server time or serial, which a grab uses.
++            native_popup::note_input(&mut self.popups, &l.window);
++            crate::runtime::popup_api::input_event(source);
++        }
++        // Rune runs `on_press` at the release (and may act on a key at its release): the release
++        // of the latest press or key gives that event's token back, and only to the release of
++        // the same button, key or finger.
++        if releases(&event) && let Some(source) = source {
++            crate::runtime::popup_api::input_release(source);
++        }
++        if presses_outside_popups(&event) {
++            let grabs = rt.popup_outside_press();
++            if rt.deliver_popup_events() { l.request_redraw(); }
++            if grabs { return; }
++        }
++        if let WindowEvent::KeyboardInput { event: key, .. } = &event && key.state == ElementState::Pressed
++            && key.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape) && rt.popup_escape() {
++            rt.deliver_popup_events();
++            l.request_redraw();
++            return;
++        }
+         match event {
+             WindowEvent::Moved(_) => {
+                 // winit queues `ScaleFactorChanged` in `kCFRunLoopDefaultMode`, which waits
+@@ -359,6 +401,12 @@ impl<S: 'static> Host<S> {
+                 rt.set_system_scroll_bars_state(crate::platform::scroll_bars::reread().with_override(self.args.scroll_bars));
+                 self.secure_input.set(focused && self.life.uncovered() && rt.has_secure_focus());
+                 sync_chrome(rt, l, chrome, titlebar);
++                if !focused && rt.popup_dismissed(None, DismissReason::ParentDeactivated) { rt.deliver_popup_events(); }
++                // Losing focus ends the pointer's hover (`Runtime::window_focus`). Focus that comes
++                // back while the cursor never left the window (sway sends a keyboard leave and
++                // enter on the click that follows a grabbing popup's dismissal) puts it back where
++                // winit last saw it: no motion may come before the next press.
++                if focused && rt.pointer().is_none() && let Some((x, y)) = self.cursor_in { rt.pointer_move(x, y); }
+                 if !focused {
+                     rt.cancel_composition();
+                     l.window.set_ime_allowed(false);
+@@ -453,6 +501,7 @@ impl<S: 'static> Host<S> {
+             }
+             WindowEvent::CursorMoved { position, .. } => {
+                 rt.pointer_move(position.x as f32 / scale, position.y as f32 / scale);
++                self.cursor_in = Some((position.x as f32 / scale, position.y as f32 / scale));
+                 // AppKit needs the drag session started inside this mouse-dragged event.
+                 if let Some(start) = rt.take_drag_out() {
+                     let image = self.gpu.as_ref().filter(|_| start.item.drag_image().is_none()).and_then(|(gpu, renderer)|
+@@ -468,7 +517,9 @@ impl<S: 'static> Host<S> {
+                 l.request_redraw();
+             }
+             WindowEvent::CursorLeft { .. } => {
+-                rt.pointer_leave();
++                self.cursor_in = None;
++                // A late leave must not end the hover of a popup the pointer moved onto.
++                rt.parent_pointer_left();
+                 l.request_redraw();
+             }
+             WindowEvent::Touch(touch) => {
+@@ -530,6 +581,33 @@ impl<S: 'static> Host<S> {
+     }
+ }
+ 
++/// Whether `event` presses in the window, so outside every hosted popup (their surfaces cover
++/// them): a button press, or a finger's touch. Windows' mouse events made up from a touch return
++/// before this is asked, so the touch itself must count.
++fn presses_outside_popups(event: &WindowEvent) -> bool {
++    matches!(event, WindowEvent::MouseInput { state: ElementState::Pressed, .. })
++        || matches!(event, WindowEvent::Touch(t) if t.phase == winit::event::TouchPhase::Started)
++}
++
++/// Whether `event` lifts a button, a key or a finger: Rune runs `on_press` at that release.
++fn releases(event: &WindowEvent) -> bool {
++    matches!(event, WindowEvent::MouseInput { state: ElementState::Released, .. })
++        || matches!(event, WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Released)
++        || matches!(event, WindowEvent::Touch(t) if t.phase == winit::event::TouchPhase::Ended)
++}
++
++/// The button, key or finger of a press or release, which ties a release to its own press's
++/// token (`popup_api::input_release`); `None` for every other event.
++fn input_source(event: &WindowEvent) -> Option<crate::runtime::popup_api::InputSource> {
++    use crate::runtime::popup_api::InputSource;
++    match event {
++        WindowEvent::MouseInput { button, .. } => Some(InputSource::Button(crate::window::pointer_button(*button))),
++        WindowEvent::KeyboardInput { event, .. } => Some(InputSource::Key(event.physical_key)),
++        WindowEvent::Touch(t) => Some(InputSource::Touch(t.id)),
++        _ => None,
++    }
++}
++
+ /// Whether the mouse message being handled is one Windows made up from a touch or a pen
+ /// (`GetMessageExtraInfo` carries `MI_WP_SIGNATURE`). winit handles the message inside the
+ /// window procedure, so the extra info is still the message's own.
+@@ -587,3 +665,41 @@ impl<S: 'static> Host<S> {
+         if let Some(l) = &self.win { l.redraw_step(RedrawEvent::Painted); }
+     }
+ }
++
++#[cfg(test)]
++mod popup_press_tests {
++    use super::*;
++    use winit::event::{DeviceId, MouseButton, Touch, TouchPhase};
++
++    fn touch(phase: TouchPhase) -> WindowEvent {
++        let device_id = DeviceId::dummy();
++        WindowEvent::Touch(Touch { device_id, phase, location: winit::dpi::PhysicalPosition::new(10.0, 10.0), force: None, id: 1 })
++    }
++
++    #[test]
++    fn a_finger_down_in_the_window_presses_outside_its_popups() {
++        assert!(presses_outside_popups(&touch(TouchPhase::Started)), "a touch outside a popup dismisses it, as a click does");
++        assert!(!presses_outside_popups(&touch(TouchPhase::Moved)));
++        assert!(!presses_outside_popups(&touch(TouchPhase::Ended)));
++        let device_id = DeviceId::dummy();
++        assert!(presses_outside_popups(&WindowEvent::MouseInput { device_id, state: ElementState::Pressed, button: MouseButton::Left }));
++        assert!(!presses_outside_popups(&WindowEvent::MouseInput { device_id, state: ElementState::Released, button: MouseButton::Left }));
++    }
++
++    #[test]
++    fn a_release_names_the_same_input_as_its_press_and_a_finger_lifted_releases() {
++        use crate::runtime::popup_api::InputSource;
++        let device_id = DeviceId::dummy();
++        let mouse = |state, button| WindowEvent::MouseInput { device_id, state, button };
++        let left = input_source(&mouse(ElementState::Pressed, MouseButton::Left));
++        assert_eq!(left, Some(InputSource::Button(crate::PointerButton::Primary)));
++        assert_eq!(input_source(&mouse(ElementState::Released, MouseButton::Left)), left);
++        assert_ne!(input_source(&mouse(ElementState::Released, MouseButton::Right)), left, "another button is another input");
++        assert!(releases(&mouse(ElementState::Released, MouseButton::Left)));
++        // A finger's press and lift: the lift gives the press's token back, as a button's release does.
++        assert_eq!(input_source(&touch(TouchPhase::Started)), Some(InputSource::Touch(1)));
++        assert_eq!(input_source(&touch(TouchPhase::Ended)), Some(InputSource::Touch(1)));
++        assert!(releases(&touch(TouchPhase::Ended)));
++        assert!(!releases(&touch(TouchPhase::Moved)) && !releases(&touch(TouchPhase::Cancelled)));
++    }
++}
+diff --git a/crates/rune/src/window/lifecycle.rs b/crates/rune/src/window/lifecycle.rs
+index e242d70e24c644e799f0424ef30607c0c8d692e2..ae11865ea5fd697f041acbf19e899fdf77ef6b8f 100644
+--- a/crates/rune/src/window/lifecycle.rs
++++ b/crates/rune/src/window/lifecycle.rs
+@@ -401,10 +401,11 @@ impl<S: 'static> Host<S> {
+         self.fn_key();
+     }
+ 
+-    /// What a window stops doing when it hides: keys released, secure input and IME off, popups
+-    /// and file dialogs cancelled, the pointer cancelled, drops dropped, modifiers reset, the
+-    /// cursor back to normal, and the native window hidden. No event loop is needed, so a window
+-    /// that loses its surface does the same from `draw` (`Host::replace_lost_surface`).
++    /// What a window stops doing when it hides: keys released, secure input and IME off, native
++    /// popups dismissed and closed, popups and file dialogs cancelled, the pointer cancelled,
++    /// drops dropped, modifiers reset, the cursor back to normal, and the native window hidden.
++    /// No event loop is needed, so a window that loses its surface does the same from `draw`
++    /// (`Host::replace_lost_surface`).
+     pub(super) fn wind_down(&mut self) {
+         self.rt.keys_lost();
+         if let Some(w) = &mut self.win {
+@@ -417,6 +418,11 @@ impl<S: 'static> Host<S> {
+         if let Some(w) = &self.win { w.window.set_ime_allowed(false); }
+         self.rt.set_live_visible(false);
+         self.rt.cancel_timer_frame();
++        // Native popups close with their window, topmost first, while it is still there: a
++        // hidden window draws no frame that would close them, and on Wayland the window goes
++        // next (`hide`), which must not reach the compositor while a popup of it is open.
++        if self.rt.popup_dismissed(None, crate::runtime::popup_api::DismissReason::ParentClosed) { self.rt.deliver_popup_events(); }
++        self.popups.close_all();
+         self.popup.cancel(&mut self.rt);
+         self.file_dialog.cancel(&mut self.rt);
+         self.rt.cancel_pointer();

@@ -1,0 +1,468 @@
+diff --git a/crates/rune/src/lib.rs b/crates/rune/src/lib.rs
+index d4e7da4b5adc689177601bf4c22e5af451411616..dd57c0733eaf71136710c6354328b850df9c2ee4 100644
+--- a/crates/rune/src/lib.rs
++++ b/crates/rune/src/lib.rs
+@@ -49,6 +49,9 @@ pub mod live;
+ pub mod machine;
+ pub mod memo;
+ pub mod motion_gate;
++/// The native popup probe: what `popup_host_probe` measures of the native popup host.
++#[path = "native_popup/probe.rs"]
++pub mod native_popup_probe;
+ pub mod native_surface;
+ pub mod playground;
+ pub mod prefs;
+diff --git a/crates/rune/src/native_popup/probe.rs b/crates/rune/src/native_popup/probe.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..b7f2f32617fff79f5672edd45773a5c6253a1e4b
+--- /dev/null
++++ b/crates/rune/src/native_popup/probe.rs
+@@ -0,0 +1,448 @@
++//! The native popup probe: what `rune-intui`'s `popup_host_probe` measures of the native popup
++//! host, a patch of its own. Off until [`enable`]: then it watches the macOS host (its `WATCH`)
++//! and logs what its panels do, with times in milliseconds from the first use of this module
++//! ([`now_ms`]), and [`snapshot`] reads the live windows.
++#![doc(hidden)]
++
++use std::sync::Mutex;
++use std::sync::OnceLock;
++use crate::time::Instant;
++
++/// A rectangle in top-down global points: `[x, y, w, h]` from the primary display's top-left.
++pub type Frame = [f64; 4];
++
++/// Something a popup panel did.
++#[derive(Clone, Debug)]
++pub enum Event {
++    /// A panel was made and shown for the first time.
++    Created {
++        name: String,
++        /// When the frame that found the new popup started making its panel.
++        start_ms: f64,
++        /// When its surface was configured and its renderer made.
++        surface_ms: f64,
++        /// When its first frame was submitted and presented (to the hidden panel).
++        first_present_ms: f64,
++        /// When the GPU finished that frame (a blocking poll).
++        gpu_done_ms: f64,
++        /// When it was added to its owner as a child and ordered in.
++        ordered_in_ms: f64,
++        /// The panel's frame (AppKit) just before it was ordered in, and the one the popup's
++        /// laid-out rect asks for.
++        frame_at_order_in: Frame,
++        expected: Frame,
++        /// The panel's frame as its first frame was presented (still hidden).
++        frame_at_first_present: Frame,
++        /// Whether AppKit reported it visible right after ordering in.
++        visible_after_order_in: bool,
++        /// Whether wgpu needed `PresumeShown` for the hidden panel's drawable.
++        presumed: bool,
++        size_px: (u32, u32),
++        scale: f32,
++    },
++    /// A frame presented on a panel: when, its sequence number, its frame then and the frame
++    /// its popup asks for.
++    Present { name: String, seq: u64, ms: f64, frame: Frame, expected: Frame, visible: bool },
++    /// Metal reported a panel's drawable on screen (`presentedTime`; `None` for one it never
++    /// showed, as a drawable presented while the panel was hidden can be).
++    OnGlass { name: String, seq: u64, ms: Option<f64> },
++    /// A panel moved or changed size because its popup's rect did (not its owner).
++    Placed { name: String, ms: f64, from: Frame, to: Frame },
++    /// The owner window behind a panel changed (the host's native window was made again):
++    /// what the panel looked like when the host noticed, before it was attached to the new one.
++    OwnerChanged { name: String, ms: f64, old_owner: i64, new_owner: i64, parent_then: i64, visible_then: bool },
++    /// The owner's `windowDidMove` (winit's `Moved`): both frames as AppKit has them then.
++    OwnerMoved { ms: f64, owner: Frame, panels: Vec<(String, Frame)> },
++    /// A panel closed because its popup left the tree.
++    Closed { name: String, ms: f64 },
++    /// Something failed; the popup is drawn nowhere.
++    Failed { name: String, why: String },
++}
++
++/// A panel as AppKit and the window server have it now.
++#[derive(Clone, Debug)]
++pub struct PanelState {
++    pub name: String,
++    pub window_number: i64,
++    /// AppKit's `frame`.
++    pub frame: Frame,
++    /// What its popup's last drawn rect asks for, from the owner's frame now.
++    pub expected: Frame,
++    pub visible: bool,
++    /// Its parent window's number, 0 for none.
++    pub parent: i64,
++    pub presents: u64,
++}
++
++/// The owner window and its panels now.
++#[derive(Clone, Debug)]
++pub struct Snapshot {
++    /// The owner's window number; 0 when its window is gone.
++    pub owner: i64,
++    pub owner_frame: Frame,
++    /// The owner's content top-left, in top-down global points.
++    pub owner_content: [f64; 2],
++    pub owner_visible: bool,
++    /// The owner's backing scale.
++    pub owner_scale: f32,
++    /// Whether AppKit reports the owner covered (its occlusion state): it draws no frames then,
++    /// so its panels don't either.
++    pub owner_occluded: bool,
++    /// Windows the app has (`NSApp.windows`, shown or not), to see closed panels go away.
++    pub app_windows: usize,
++    pub panels: Vec<PanelState>,
++}
++
++static EVENTS: Mutex<Vec<Event>> = Mutex::new(Vec::new());
++
++fn epoch() -> Instant {
++    static EPOCH: OnceLock<Instant> = OnceLock::new();
++    *EPOCH.get_or_init(Instant::now)
++}
++
++/// Milliseconds since this module was first used.
++pub fn now_ms() -> f64 { ms_at(Instant::now()) }
++
++fn ms_at(at: Instant) -> f64 {
++    let epoch = epoch();
++    if at >= epoch { (at - epoch).as_secs_f64() * 1000.0 } else { -((epoch - at).as_secs_f64() * 1000.0) }
++}
++
++#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
++fn log(event: Event) { EVENTS.lock().unwrap().push(event); }
++
++/// The events logged since the last call.
++pub fn take_events() -> Vec<Event> { std::mem::take(&mut *EVENTS.lock().unwrap()) }
++
++/// Starts or stops watching. Call on the main thread, where the hosts run.
++pub fn enable(on: bool) {
++    epoch();
++    #[cfg(target_os = "macos")]
++    mac::WATCH_HOST.with(|w| w.set(if on { Some(mac::seen) } else { None }));
++    #[cfg(target_os = "windows")]
++    crate::window::native_popup::PopupHost::set_watch(if on { Some(win_seen) } else { None });
++    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
++    let _ = on;
++}
++
++/// Something a Windows popup window did (the Windows host's watcher): its popup's name, what
++/// (`making`, `made`, `presented-hidden`, `showing`, `shown`, `presented`, `placed`,
++/// `owner-moved`, `rescaled` (its count is then the new scale x 100), `closing`, `failed`), when, the window's rect then (`GetWindowRect`, physical
++/// desktop pixels), the rect its popup asks for, and its presents so far.
++#[cfg(target_os = "windows")]
++#[derive(Clone, Debug)]
++pub struct WinStep { pub name: String, pub what: &'static str, pub ms: f64, pub rect: [i32; 4], pub want: [i32; 4], pub presents: u64 }
++
++#[cfg(target_os = "windows")]
++static WIN_STEPS: Mutex<Vec<WinStep>> = Mutex::new(Vec::new());
++
++#[cfg(target_os = "windows")]
++fn win_seen(name: &str, what: &'static str, rect: [i32; 4], want: [i32; 4], presents: u64) {
++    WIN_STEPS.lock().unwrap().push(WinStep { name: name.to_owned(), what, ms: now_ms(), rect, want, presents });
++}
++
++/// The Windows host's steps since the last call.
++#[cfg(target_os = "windows")]
++pub fn take_win_steps() -> Vec<WinStep> { std::mem::take(&mut *WIN_STEPS.lock().unwrap()) }
++
++/// The owner window and panels of every window host, as they are now. Call on the main thread
++/// (an `AppHandle::update` closure); elsewhere, and off macOS, it is empty.
++pub fn snapshot() -> Vec<Snapshot> {
++    #[cfg(target_os = "macos")]
++    return mac::snapshot();
++    #[cfg(not(target_os = "macos"))]
++    Vec::new()
++}
++
++#[cfg(target_os = "macos")]
++mod mac {
++    use super::*;
++    use crate::frame::present_time::{Source, metal::{LayerHook, Log}};
++    use crate::window::native_popup::macos::{Moment, Panel, number, panel_frame};
++    pub(super) use crate::window::native_popup::macos::WATCH as WATCH_HOST;
++    use crate::runtime::popup_surface::surface_pixels;
++    use objc2::rc::Retained;
++    use objc2_app_kit::{NSApplication, NSPanel, NSScreen};
++    use objc2_foundation::{MainThreadMarker, NSRect};
++    use std::cell::RefCell;
++    use std::sync::Arc;
++    use winit::window::Window;
++
++    /// A panel's first show, as it goes.
++    #[derive(Default, Clone)]
++    struct Opening { start: f64, surface: f64, first_present: f64, gpu_done: f64, frame_at_first_present: Frame,
++        frame_at_order_in: Frame, expected: Frame, presumed: bool }
++
++    /// What the probe keeps per panel: its present-time hook (on its surface's layer) and log.
++    struct Watched { name: String, hook: Option<LayerHook>, log: Arc<Log>, opening: Opening }
++
++    /// A host's owner and panels, as its last frame left them.
++    struct Host { id: usize, owner: std::sync::Weak<Window>, panels: Vec<(String, Retained<NSPanel>, [f32; 4], u64)> }
++
++    thread_local! {
++        static WATCHED: RefCell<Vec<Watched>> = const { RefCell::new(Vec::new()) };
++        static HOSTS: RefCell<Vec<Host>> = const { RefCell::new(Vec::new()) };
++    }
++
++    /// `r` (AppKit, bottom-up) in top-down global points.
++    fn top_down(r: NSRect) -> Frame {
++        let primary = MainThreadMarker::new().and_then(|m| NSScreen::screens(m).iter().next().map(|s| s.frame().size.height)).unwrap_or(0.0);
++        [r.origin.x, primary - r.origin.y - r.size.height, r.size.width, r.size.height]
++    }
++
++    fn with<R>(name: &str, f: impl FnOnce(&mut Watched) -> R) -> Option<R> {
++        WATCHED.with(|w| w.borrow_mut().iter_mut().find(|w| w.name == name).map(f))
++    }
++
++    fn drain_glass() {
++        WATCHED.with(|w| for watched in w.borrow().iter() {
++            let mut out = Vec::new();
++            watched.log.take(&mut out);
++            for (seq, at) in out { log(Event::OnGlass { name: watched.name.clone(), seq, ms: at.map(ms_at) }); }
++        });
++    }
++
++    pub(super) fn seen(moment: Moment<'_>) {
++        let now = now_ms();
++        match moment {
++            Moment::Making(name) => {
++                let log = Arc::new(Log::default());
++                WATCHED.with(|w| w.borrow_mut().push(Watched { name: name.to_owned(), hook: None, log,
++                    opening: Opening { start: now, ..Default::default() } }));
++            }
++            Moment::Made(p) => { with(&p.name, |w| { w.hook = LayerHook::attach(&p.surface, w.log.clone()); w.opening.surface = now; }); }
++            Moment::Placing(p, to) => if p.shown {
++                log(Event::Placed { name: p.name.clone(), ms: now, from: top_down(p.panel.frame()), to: top_down(to) });
++            },
++            Moment::Reattaching(p, owner) => {
++                // SAFETY: a property read on the main thread.
++                let parent_then = unsafe { p.panel.parentWindow() }.map_or(0, |w| number(&w));
++                log(Event::OwnerChanged { name: p.name.clone(), ms: now, old_owner: p.owner.1, new_owner: number(owner),
++                    parent_then, visible_then: p.panel.isVisible() });
++            }
++            Moment::Presented(p, want, presumed) => {
++                let frame = top_down(p.panel.frame());
++                if p.shown {
++                    log(Event::Present { name: p.name.clone(), seq: p.presents, ms: now, frame, expected: top_down(want), visible: p.panel.isVisible() });
++                } else {
++                    with(&p.name, |w| { w.opening.first_present = now; w.opening.frame_at_first_present = frame; w.opening.expected = top_down(want); w.opening.presumed = presumed; });
++                }
++            }
++            Moment::OrderingIn(p) => { with(&p.name, |w| { w.opening.gpu_done = now; w.opening.frame_at_order_in = top_down(p.panel.frame()); }); }
++            Moment::OrderedIn(p) => if let Some(o) = with(&p.name, |w| w.opening.clone()) {
++                log(Event::Created { name: p.name.clone(), start_ms: o.start, surface_ms: o.surface, first_present_ms: o.first_present,
++                    gpu_done_ms: o.gpu_done, ordered_in_ms: now, frame_at_order_in: o.frame_at_order_in, expected: o.expected,
++                    frame_at_first_present: o.frame_at_first_present, visible_after_order_in: p.panel.isVisible(), presumed: o.presumed,
++                    size_px: (p.config.width, p.config.height), scale: p.panel.backingScaleFactor() as f32 });
++            },
++            Moment::Closing(p) => {
++                log(Event::Closed { name: p.name.clone(), ms: now });
++                // The hook goes before the panel's surface does.
++                WATCHED.with(|w| w.borrow_mut().retain(|w| w.name != p.name));
++            }
++            Moment::Failed(name, why) => log(Event::Failed { name: name.to_owned(), why: why.to_owned() }),
++            Moment::Panels(id, owner, panels, moved) => {
++                if moved {
++                    if panels.is_empty() { return; }
++                    let Some(o) = crate::platform::macos::ns_window(owner) else { return };
++                    log(Event::OwnerMoved { ms: now, owner: top_down(o.frame()),
++                        panels: panels.iter().map(|p| (p.name.clone(), top_down(p.panel.frame()))).collect() });
++                } else {
++                    let host = Host { id, owner: Arc::downgrade(owner), panels: panels.iter().map(|p: &Panel| (p.name.clone(), p.panel.clone(), p.rect, p.presents)).collect() };
++                    HOSTS.with(|h| { let mut h = h.borrow_mut(); h.retain(|x| x.id != id); h.push(host); });
++                }
++                drain_glass();
++            }
++        }
++    }
++
++    pub(super) fn snapshot() -> Vec<Snapshot> {
++        let Some(mtm) = MainThreadMarker::new() else { return Vec::new() };
++        HOSTS.with(|h| h.borrow().iter().map(|host| {
++            let owner = host.owner.upgrade().and_then(|w| crate::platform::macos::ns_window(&w));
++            let (owner_number, owner_frame, content, owner_visible, scale) = match &owner {
++                Some(o) => (number(o), top_down(o.frame()), Some(o.contentRectForFrameRect(o.frame())), o.isVisible(), o.backingScaleFactor() as f32),
++                None => (0, [0.0; 4], None, false, 2.0),
++            };
++            let panels = host.panels.iter().map(|(name, panel, rect, presents)| {
++                let expected = content.map_or([0.0; 4], |c| {
++                    let (origin, size) = surface_pixels(*rect, scale);
++                    top_down(panel_frame(c, origin, size, scale))
++                });
++                // SAFETY: a property read on the main thread.
++                let parent = unsafe { panel.parentWindow() }.map_or(0, |p| number(&p));
++                PanelState { name: name.clone(), window_number: number(panel), frame: top_down(panel.frame()), expected,
++                    visible: panel.isVisible(), parent, presents: *presents }
++            }).collect();
++            Snapshot {
++                owner: owner_number, owner_frame,
++                owner_content: content.map_or([0.0; 2], |c| { let t = top_down(c); [t[0], t[1]] }),
++                owner_visible, owner_scale: scale, panels,
++                owner_occluded: owner.as_ref().is_some_and(|o| !o.occlusionState().contains(objc2_app_kit::NSWindowOcclusionState::Visible)),
++                app_windows: NSApplication::sharedApplication(mtm).windows().count(),
++            }
++        }).collect())
++    }
++}
++
++/// Synthetic input for the probe, posted to this app's own event queue
++/// (`[NSApp postEvent:atStart:]`): it reaches this app's windows only, through the same
++/// `sendEvent:` and event monitors as a person's input, and it never moves the cursor. Call on
++/// the main thread. Points are top-down global points, as in [`Frame`].
++#[cfg(target_os = "macos")]
++pub mod post {
++    use objc2::rc::Retained;
++    use objc2::runtime::AnyObject;
++    use objc2::{ClassType, msg_send, msg_send_id};
++    use objc2_app_kit::{NSApplication, NSEvent, NSScreen, NSWindow};
++    use objc2_foundation::{MainThreadMarker, NSPoint, NSString};
++    use std::ffi::c_void;
++
++    /// `NSEventType` values.
++    pub const LEFT_DOWN: usize = 1;
++    pub const LEFT_UP: usize = 2;
++    pub const RIGHT_DOWN: usize = 3;
++    pub const MOVED: usize = 5;
++    pub const LEFT_DRAGGED: usize = 6;
++    pub const KEY_DOWN: usize = 10;
++    pub const KEY_UP: usize = 11;
++
++    #[repr(C)]
++    #[derive(Clone, Copy)]
++    struct CGPoint { x: f64, y: f64 }
++
++    /// A `CGEventRef`, with the type code AppKit's `eventWithCGEvent:` declares.
++    #[repr(transparent)]
++    struct CGEventRef(*mut c_void);
++
++    // SAFETY: a pointer to Core Graphics' opaque `__CGEvent` struct.
++    unsafe impl objc2::encode::Encode for CGEventRef {
++        const ENCODING: objc2::encode::Encoding = objc2::encode::Encoding::Pointer(&objc2::encode::Encoding::Struct("__CGEvent", &[]));
++    }
++
++    #[link(name = "CoreGraphics", kind = "framework")]
++    unsafe extern "C" {
++        fn CGEventCreateScrollWheelEvent(source: *const c_void, units: u32, count: u32, wheel1: i32, ...) -> *mut c_void;
++        fn CGEventSetLocation(event: *mut c_void, at: CGPoint);
++        fn CFRelease(object: *const c_void);
++    }
++
++    fn primary_height(mtm: MainThreadMarker) -> f64 {
++        NSScreen::screens(mtm).iter().next().map_or(0.0, |s| s.frame().size.height)
++    }
++
++    fn window(mtm: MainThreadMarker, number: i64) -> Option<Retained<NSWindow>> {
++        let app = NSApplication::sharedApplication(mtm);
++        // SAFETY: a lookup on the main thread.
++        unsafe { msg_send_id![&app, windowWithWindowNumber: number as isize] }
++    }
++
++    fn send(mtm: MainThreadMarker, event: &NSEvent) {
++        let app = NSApplication::sharedApplication(mtm);
++        // SAFETY: posting an event this app made, on the main thread.
++        unsafe { let _: () = msg_send![&app, postEvent: event, atStart: false]; }
++    }
++
++    /// A mouse event of `kind` at `at`, for window `number` (one of this app's).
++    pub fn mouse(number: i64, kind: usize, at: [f64; 2]) -> bool {
++        let Some(mtm) = MainThreadMarker::new() else { return false };
++        let Some(w) = window(mtm, number) else { return false };
++        let f = w.frame();
++        let local = NSPoint::new(at[0] - f.origin.x, primary_height(mtm) - at[1] - f.origin.y);
++        let clicks: isize = if matches!(kind, MOVED) { 0 } else { 1 };
++        let pressure: f32 = if matches!(kind, LEFT_DOWN | RIGHT_DOWN | LEFT_DRAGGED) { 1.0 } else { 0.0 };
++        // SAFETY: a class method making an event, on the main thread.
++        let event: Option<Retained<NSEvent>> = unsafe {
++            msg_send_id![NSEvent::class(), mouseEventWithType: kind, location: local, modifierFlags: 0usize,
++                timestamp: 0.0f64, windowNumber: number as isize, context: std::ptr::null::<AnyObject>(),
++                eventNumber: 0isize, clickCount: clicks, pressure: pressure]
++        };
++        event.map(|e| send(mtm, &e)).is_some()
++    }
++
++    /// A wheel event of `dy` pixels at `at`, for whatever window is there.
++    pub fn scroll(at: [f64; 2], dy: i32) -> bool {
++        let Some(mtm) = MainThreadMarker::new() else { return false };
++        // SAFETY: Core Graphics makes an event this function owns and releases.
++        unsafe {
++            let cg = CGEventCreateScrollWheelEvent(std::ptr::null(), 0, 1, dy);
++            if cg.is_null() { return false; }
++            CGEventSetLocation(cg, CGPoint { x: at[0], y: at[1] });
++            let event: Option<Retained<NSEvent>> = msg_send_id![NSEvent::class(), eventWithCGEvent: CGEventRef(cg)];
++            CFRelease(cg);
++            event.map(|e| send(mtm, &e)).is_some()
++        }
++    }
++
++    /// A key event of `kind` (`KEY_DOWN`, `KEY_UP`) for window `number`: `code` is the virtual
++    /// key code (53 is Escape, 125 the down arrow), `chars` what it types.
++    pub fn key(number: i64, kind: usize, code: u16, chars: &str) -> bool {
++        let Some(mtm) = MainThreadMarker::new() else { return false };
++        let chars = NSString::from_str(chars);
++        // SAFETY: a class method making an event, on the main thread.
++        let event: Option<Retained<NSEvent>> = unsafe {
++            msg_send_id![NSEvent::class(), keyEventWithType: kind, location: NSPoint::new(0.0, 0.0), modifierFlags: 0usize,
++                timestamp: 0.0f64, windowNumber: number as isize, context: std::ptr::null::<AnyObject>(),
++                characters: &*chars, charactersIgnoringModifiers: &*chars, isARepeat: false, keyCode: code]
++        };
++        event.map(|e| send(mtm, &e)).is_some()
++    }
++
++    /// Makes this app inactive: AppKit gives the keyboard back to the app before it.
++    pub fn deactivate() {
++        // SAFETY: on the main thread.
++        if let Some(mtm) = MainThreadMarker::new() { unsafe { NSApplication::sharedApplication(mtm).deactivate() }; }
++    }
++
++    /// Asks window `number` (one of this app's) to close, as its close button does.
++    pub fn close(number: i64) -> bool {
++        let Some(mtm) = MainThreadMarker::new() else { return false };
++        // SAFETY: on the main thread; the window is alive.
++        window(mtm, number).map(|w| unsafe { w.performClose(None) }).is_some()
++    }
++
++    /// Activates this app (its window becomes key again).
++    pub fn activate() {
++        if let Some(mtm) = MainThreadMarker::new() {
++            #[allow(deprecated)]
++            NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
++        }
++    }
++
++    /// Makes window `number` (one of this app's) key, which takes the keyboard from the others.
++    pub fn make_key(number: i64) -> bool {
++        let Some(mtm) = MainThreadMarker::new() else { return false };
++        window(mtm, number).map(|w| w.makeKeyAndOrderFront(None)).is_some()
++    }
++
++    /// Grows window `number` (one of this app's) by `dw` x `dh` points, keeping its top-left.
++    pub fn grow(number: i64, dw: f64, dh: f64) -> bool {
++        let Some(mtm) = MainThreadMarker::new() else { return false };
++        let Some(w) = window(mtm, number) else { return false };
++        let mut f = w.frame();
++        f.origin.y -= dh;
++        f.size.width += dw;
++        f.size.height += dh;
++        w.setFrame_display(f, true);
++        true
++    }
++
++    /// Window `number`'s content rect, in top-down global points.
++    pub fn content(number: i64) -> Option<super::Frame> {
++        let mtm = MainThreadMarker::new()?;
++        let w = window(mtm, number)?;
++        let c = w.contentRectForFrameRect(w.frame());
++        Some([c.origin.x, primary_height(mtm) - c.origin.y - c.size.height, c.size.width, c.size.height])
++    }
++
++    /// Whether this app is active, and the number of its key window (0 for none).
++    pub fn focus() -> (bool, i64) {
++        let Some(mtm) = MainThreadMarker::new() else { return (false, 0) };
++        let app = NSApplication::sharedApplication(mtm);
++        // SAFETY: a property read on the main thread.
++        (unsafe { app.isActive() }, app.keyWindow().map_or(0, |w| super::mac_number(&w)))
++    }
++}
++
++#[cfg(target_os = "macos")]
++fn mac_number(w: &objc2_app_kit::NSWindow) -> i64 { crate::window::native_popup::macos::number(w) }
