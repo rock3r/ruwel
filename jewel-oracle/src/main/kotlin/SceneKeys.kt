@@ -82,6 +82,7 @@ class SceneKeys(private val test: SkikoComposeUiTest) {
     fun keyDown(key: Key) {
         check(down.add(key)) { "$key is already down" }
         event(key, KeyEventType.KeyDown)
+        typed(key)
     }
 
     fun keyUp(key: Key) {
@@ -101,6 +102,7 @@ class SceneKeys(private val test: SkikoComposeUiTest) {
         check(key in down) { "$key is not down, so it cannot repeat" }
         pause(at - test.mainClock.currentTime)
         event(key, KeyEventType.KeyDown)
+        typed(key)
     }
 
     /** Moves the test clock on by [ms] without rounding to frames, as the test input does between events. */
@@ -114,9 +116,23 @@ class SceneKeys(private val test: SkikoComposeUiTest) {
      * scene's input handler fills them in from the modifier keys it saw go down and up, which gives
      * the same flags as these. Setting them here keeps an event right on its own.
      */
-    private fun event(key: Key, type: KeyEventType) {
+    private fun event(key: Key, type: KeyEventType) = send(key, type, codePoint(key))
+
+    /**
+     * The KEY_TYPED event that follows a key down which types a character, as on screen: AWT sends
+     * it between KEY_PRESSED and KEY_RELEASED, and Compose's window gives it to the scene as a key
+     * event of type Unknown, with no key and the character (`toComposeEvent`). The on-screen runner
+     * sends it too (`OnScreenOracle`). Without it, a list that Tab focuses selected its first row
+     * headless and nothing on screen (#9): the typed Tab sets the list's anchor first.
+     */
+    private fun typed(key: Key) {
+        val ch = codePoint(key)
+        if (ch != 0) send(Key.Unknown, KeyEventType.Unknown, ch)
+    }
+
+    private fun send(key: Key, type: KeyEventType, codePoint: Int) {
         val event = KeyEvent(
-            key = key, type = type, codePoint = codePoint(key),
+            key = key, type = type, codePoint = codePoint,
             isCtrlPressed = Key.CtrlLeft in down || Key.CtrlRight in down,
             isMetaPressed = Key.MetaLeft in down || Key.MetaRight in down,
             isAltPressed = Key.AltLeft in down || Key.AltRight in down,
@@ -126,16 +142,17 @@ class SceneKeys(private val test: SkikoComposeUiTest) {
     }
 
     /**
-     * The character a key types with the modifier keys that are down, as on screen (`awtKey`): a
-     * letter by `letterChar` (#239), Backspace the backspace character, other keys none.
+     * The character a key types with the modifier keys that are down, as on screen: the one
+     * `awtKey` gives the on-screen runner's KEY_PRESSED and KEY_TYPED events (a letter by
+     * `letterChar`, #239), or none.
      */
     private fun codePoint(key: Key): Int {
-        if (key == Key.Backspace) return '\b'.code
-        val letter = SCENARIO_KEY_NAMES.firstNotNullOfOrNull { n -> scenarioLetter(n)?.takeIf { composeKey(n) == key } } ?: return 0
+        val name = SCENARIO_KEY_NAMES.firstOrNull { composeKey(it) == key } ?: return 0
         val mods = StepMods(
             shift = Key.ShiftLeft in down || Key.ShiftRight in down, ctrl = Key.CtrlLeft in down || Key.CtrlRight in down,
             meta = Key.MetaLeft in down || Key.MetaRight in down, alt = Key.AltLeft in down || Key.AltRight in down,
         )
-        return letterChar(letter, mods)?.code ?: 0
+        val ch = awtKey(name, mods).second
+        return if (ch == java.awt.event.KeyEvent.CHAR_UNDEFINED) 0 else ch.code
     }
 }

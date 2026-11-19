@@ -757,51 +757,6 @@
       "owner": "#7"
     },
     {
-      "id": "speed-search-lists-keys-tab-selects-nothing",
-      "check": "behaviour",
-      "target": {
-        "fixture": "speed_search_lists",
-        "scenario": "keys",
-        "step": 1,
-        "field": "ss_files_selected"
-      },
-      "allow": {
-        "rune": []
-      },
-      "reason": "Jewel's SpeedSearchableLazyColumn is a SelectableLazyColumn, which selects its first row when Tab focuses it with no anchor, unless the typed '\\t' that a real Tab sends on macOS sets the anchor first: on screen Jewel then selects nothing, as Ruwel does, while the headless oracle's test input sends no typed character and selects the first row. The same Tab as selectable-lists-keyboard-tab-selects-nothing, in the keys scenario of the speed search lists.",
-      "owner": "#9"
-    },
-    {
-      "id": "speed-search-lists-off-screen-tab-selects-nothing",
-      "check": "behaviour",
-      "target": {
-        "fixture": "speed_search_lists",
-        "scenario": "off_screen",
-        "step": 1,
-        "field": "ss_files_selected"
-      },
-      "allow": {
-        "rune": []
-      },
-      "reason": "Jewel's SpeedSearchableLazyColumn is a SelectableLazyColumn, which selects its first row when Tab focuses it with no anchor, unless the typed '\\t' that a real Tab sends on macOS sets the anchor first: on screen Jewel then selects nothing, as Ruwel does, while the headless oracle's test input sends no typed character and selects the first row. The same Tab as selectable-lists-keyboard-tab-selects-nothing, in the off_screen scenario of the speed search lists.",
-      "owner": "#9"
-    },
-    {
-      "id": "speed-search-lists-tab-tab-selects-nothing",
-      "check": "behaviour",
-      "target": {
-        "fixture": "speed_search_lists",
-        "scenario": "tab",
-        "step": 1,
-        "field": "ss_files_selected"
-      },
-      "allow": {
-        "rune": []
-      },
-      "reason": "The same Tab as speed-search-lists-off-screen-tab-selects-nothing, in the tab scenario of the speed search lists: on screen Jewel selects nothing, as Ruwel does, while the headless oracle's test input sends no typed character and selects the first row.",
-      "owner": "#9"
-    },
-    {
       "id": "speed-search-lists-ss-files-r10-mounted",
       "check": "tree",
       "target": {
@@ -864,66 +819,6 @@
         "rune": "present"
       },
       "reason": "Jewel's SpeedSearchableLazyColumn is a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for ss_files_r14 (HttpClient.kt), a row below the viewport, where 10 of the 40 rows show. Ruwel builds the rows with Rune's El::virtual_rows, which also mounts rows beyond the viewport, and those are real nodes a screen reader can reach. This entry names only that row, so a row inside the viewport that is missing or extra still fails. Whether lists expose rows out of view to accessibility is #14.",
-      "owner": "#9"
-    },
-    {
-      "id": "speed-search-trees-keys-tab-selects-nothing",
-      "check": "behaviour",
-      "target": {
-        "fixture": "speed_search_trees",
-        "scenario": "keys",
-        "step": 1,
-        "field": "sst_selected"
-      },
-      "allow": {
-        "rune": []
-      },
-      "reason": "Jewel's SpeedSearchableTree is a LazyTree, a SelectableLazyColumn, so a Tab into it is the list's case: on screen the typed '\\t' that a real Tab sends on macOS anchors the first row and the focus effect then selects nothing, as Ruwel does, while the headless oracle, whose test input sends no typed character, selects src. The same Tab as trees-keyboard-tab-selects-nothing, in the keys scenario of the speed search trees.",
-      "owner": "#9"
-    },
-    {
-      "id": "speed-search-trees-left-right-tab-selects-nothing",
-      "check": "behaviour",
-      "target": {
-        "fixture": "speed_search_trees",
-        "scenario": "left_right",
-        "step": 1,
-        "field": "sst_selected"
-      },
-      "allow": {
-        "rune": []
-      },
-      "reason": "Jewel's SpeedSearchableTree is a LazyTree, a SelectableLazyColumn, so a Tab into it is the list's case: on screen the typed '\\t' that a real Tab sends on macOS anchors the first row and the focus effect then selects nothing, as Ruwel does, while the headless oracle, whose test input sends no typed character, selects src. The same Tab as trees-keyboard-tab-selects-nothing, in the left_right scenario of the speed search trees.",
-      "owner": "#9"
-    },
-    {
-      "id": "speed-search-trees-tab-tab-selects-nothing",
-      "check": "behaviour",
-      "target": {
-        "fixture": "speed_search_trees",
-        "scenario": "tab",
-        "step": 1,
-        "field": "sst_selected"
-      },
-      "allow": {
-        "rune": []
-      },
-      "reason": "Jewel's SpeedSearchableTree is a LazyTree, a SelectableLazyColumn, so a Tab into it is the list's case: on screen the typed '\\t' that a real Tab sends on macOS anchors the first row and the focus effect then selects nothing, as Ruwel does, while the headless oracle, whose test input sends no typed character, selects src. The same Tab as trees-keyboard-tab-selects-nothing, in the tab scenario of the speed search trees.",
-      "owner": "#9"
-    },
-    {
-      "id": "speed-search-trees-pointer-tab-selects-nothing",
-      "check": "behaviour",
-      "target": {
-        "fixture": "speed_search_trees",
-        "scenario": "pointer",
-        "step": 1,
-        "field": "sst_selected"
-      },
-      "allow": {
-        "rune": []
-      },
-      "reason": "Jewel's SpeedSearchableTree is a LazyTree, a SelectableLazyColumn, so a Tab into it is the list's case: on screen the typed '\\t' that a real Tab sends on macOS anchors the first row and the focus effect then selects nothing, as Ruwel does, while the headless oracle, whose test input sends no typed character, selects src. The same Tab as trees-keyboard-tab-selects-nothing, in the pointer scenario of the speed search trees.",
       "owner": "#9"
     },
     {
@@ -1249,51 +1144,6 @@
         "rune": "present"
       },
       "reason": "Jewel's LazyTree is a LazyColumn, which composes only the rows that show, so Jewel's tree has no node for a row below the viewport. Ruwel builds its rows with Rune's El::virtual_rows, which also mounts rows beyond the one that shows, and those are real nodes that a screen reader can reach. This entry names only the rows the fixture mounts below each viewport (icon1.svg to icon4.svg under res), so a row inside the viewport that is missing or extra still fails. The same case as the selectable lists' mounted rows; whether lists and trees expose rows out of view to accessibility is #14.",
-      "owner": "#9"
-    },
-    {
-      "id": "selectable-lists-keyboard-tab-selects-nothing",
-      "check": "behaviour",
-      "target": {
-        "fixture": "selectable_lists",
-        "scenario": "keyboard",
-        "step": 1,
-        "field": "multi_selected"
-      },
-      "allow": {
-        "rune": []
-      },
-      "reason": "Jewel's SelectableLazyColumn selects its first row when it takes focus with no anchor (LaunchedEffect(isFocused)), but a real Tab on macOS also sends a typed '\\t' after the press that moved focus. Jewel's preview key handler lets only Key.Tab through, so the typed character sets the anchor to the first row first, and the effect then selects nothing: the on-screen oracle shows no row selected. The headless oracle's test input sends no typed character, so it selects the first row. Ruwel follows Jewel as users see it, on screen. Deduced from the event path; a Tab from a real keyboard is not verified yet.",
-      "owner": "#9"
-    },
-    {
-      "id": "selectable-lists-keyboard-tab-to-single-selects-nothing",
-      "check": "behaviour",
-      "target": {
-        "fixture": "selectable_lists",
-        "scenario": "keyboard",
-        "step": 13,
-        "field": "single_selected"
-      },
-      "allow": {
-        "rune": []
-      },
-      "reason": "The same Tab as step 1, into the single-selection list: on screen Jewel anchors its first row and selects nothing, while the headless oracle, whose test input sends no typed '\\t', selects it. See selectable-lists-keyboard-tab-selects-nothing.",
-      "owner": "#9"
-    },
-    {
-      "id": "trees-keyboard-tab-selects-nothing",
-      "check": "behaviour",
-      "target": {
-        "fixture": "trees",
-        "scenario": "keyboard",
-        "step": 1,
-        "field": "tree_selected"
-      },
-      "allow": {
-        "rune": []
-      },
-      "reason": "A lazy tree is a SelectableLazyColumn, so a Tab into it is the list's case: on screen the typed '\\t' anchors the first row and the focus effect then selects nothing, while the headless oracle, whose test input sends no typed character, selects it. Ruwel follows Jewel as users see it. See selectable-lists-keyboard-tab-selects-nothing.",
       "owner": "#9"
     },
     {"id": "spinner-turned-edges-cpi-big-spin-192", "check": "pixels", "target": {"component": "cpi_big", "scene": "spin_192", "field": "chrome_ratio"}, "allow": {"max": 0.0302}, "reason": "On-screen goldens (#247): Jewel draws each spinner segment, a rounded rectangle 2 by 4 units turned in steps of 45 degrees, with Skia's GPU backend, and Ruwel as a turned Rune element with Rune's shader. The shapes agree: at 896 ms the big light spinner has ink in 924 pixels on both sides, and the pixels over the tolerance split 94 lighter and 97 darker in Ruwel; interiors differ by at most one level. Only the shading of the edges differs, and more at larger angles (#249). Measured on screen at 2x: 0.0274.", "owner": "#249"},

@@ -82,10 +82,11 @@ When the rows change and none of the selected rows is left, Jewel leaves the anc
 even past the end of a list that got shorter, where its key actions would then index out of bounds.
 Ruwel drops that anchor instead, and the next key starts from the first row.
 
-Ruwel follows Jewel as it behaves on screen. The headless oracle's test input sends no typed
-character with a Tab, so there the list selects its first row on Tab. The parity check allows that
-difference at the two Tab steps of the keyboard scenario, and the headless pixel check of the
-`multi_focused` snap differs for the same reason.
+On Tab, a list selects nothing, as Jewel does on screen. A real Tab on macOS also types a `'\t'`
+after the key press that moves the focus. Jewel's preview key handler lets only `Key.Tab` through,
+so the typed character sets the anchor to the first row, and the focus effect then selects nothing.
+Both oracles send that typed character, as a desktop window does (`SceneKeys.kt` headless,
+`OnScreenOracle.kt` on screen).
 
 Jewel's `LazyColumn` composes only the rows that show. Rune's `virtual_rows` also mounts rows up to
 two viewports beyond, so Ruwel's accessibility tree has rows that Jewel's doesn't. The parity check
@@ -348,10 +349,8 @@ Jewel's popup escapes: a list in a scrolling container with no room above it can
 off. The input also stays in the window only at its top and left edges, since a view in Rune
 doesn't know the window's size.
 
-The headless oracle's test input sends no typed character with a Tab, so there the list selects its
-first row on Tab, as in the selectable lists. The parity check allows that difference at the Tab
-step of each scenario. Rune also mounts rows below the view that Jewel doesn't compose, and the
-check allows those rows too.
+A Tab into the list selects nothing, as in the selectable lists. Rune also mounts rows below the
+view that Jewel doesn't compose, and the parity check allows those rows.
 
 ### How the search is tested
 

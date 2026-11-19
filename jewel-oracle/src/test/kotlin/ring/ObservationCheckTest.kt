@@ -66,14 +66,17 @@ class ObservationCheckTest {
         assertEquals(listOf("""multi_selected: headless ["multi_r0"], on screen []"""), v.wrong)
     }
 
-    /** The real file holds the three Tab entries that the on-screen capture found (#210). */
+    /**
+     * The Tab differences that the on-screen capture found (#210) are gone: the headless oracle
+     * sends the typed '\t' too (SceneKeys.kt, #9), so the real file needs no entry for them.
+     */
     @Test
-    fun theRepositorysEntriesExplainTheTabDifferences() {
+    fun theRepositoryNeedsNoEntriesForTheTabDifferences() {
         val root = java.io.File(System.getProperty("oracle.repoRoot"))
         val real = runeValues(obs(java.io.File(root, "parity/allowed_differences.json").readText()))
         for ((fx, sc, field) in listOf(Triple("selectable_lists", "keyboard", "multi_selected"), Triple("speed_search_lists", "keys", "ss_files_selected"),
                                        Triple("trees", "keyboard", "tree_selected"))) {
-            assertEquals(Json.parseToJsonElement("[]"), real[StepField(fx, sc, 1, field)]?.rune, "$fx $sc $field")
+            assertEquals(null, real[StepField(fx, sc, 1, field)], "$fx $sc $field")
         }
     }
 

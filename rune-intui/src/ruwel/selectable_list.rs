@@ -219,8 +219,8 @@ pub(crate) fn column<S: super::HasIx>(s: &S, t: &Theme, key: &'static str, acces
                 let mut sel = l.selection.clone();
                 // A Tab on macOS sends a typed '\t' after the press that moved focus, and Jewel's
                 // preview key handler lets only Key.Tab through, so the typed character sets the
-                // anchor (`init_anchor`) and the focus effect then selects nothing. Deduced from the
-                // event path and seen in the on-screen oracle; a focus that the keyboard didn't
+                // anchor (`init_anchor`) and the focus effect then selects nothing. Both oracles send
+                // that typed character, as a desktop window does; a focus that the keyboard didn't
                 // bring selects the first row.
                 // The app may have changed the rows or the selection while the list didn't have
                 // focus: reconcile first, as Jewel's effect would have, then take the focus.
