@@ -9,11 +9,18 @@
 //! The segments' opacities fade from 1 to 0 behind the leading one. The frame moves on once every
 //! `frame_time` (125 ms) and comes back to 0 after eight, so the spinner turns once a second.
 //!
-//! Jewel moves the frame with a coroutine that waits `frame_time` between steps; Ruwel takes the time
-//! since the spinner appeared, so a test can draw any moment. Like Jewel's, it has no semantics.
+//! Jewel moves the frame with a coroutine that waits `frame_time` between steps. Ruwel's spinner
+//! moves by itself too, with no clock or poll from the app: it is a strip of the eight frames side
+//! by side, clipped to the spinner's square, that a Rune loop (`El::looping`) slides one frame to the
+//! left every `frame_time`. The slide is `LoopSpec::slide` on the `Easing::Steps(8)` curve, so Rune
+//! steps it on its own animation clock: the virtual clock headless, so a run is deterministic.
+//! Rune sleeps the loop while the spinner is off screen, while the window is hidden and while
+//! frozen by `El::time_scale(0.0)` or `Cx::time_scale(0.0)`; under Reduce Motion it holds frame 4.
+//! [`circular_progress_indicator_at`] draws one given moment instead, for tests and the parity
+//! fixture. Like Jewel's, the spinner has no semantics.
 use super::Theme;
 use super::theme::CircularProgressStyle;
-use rune::{El, el};
+use rune::{Easing, El, LoopSpec, StepPosition, el, row};
 
 /// The opacity of each segment, from the leading one back (`spinnerSegmentOpacities`).
 pub const SEGMENT_OPACITIES: [f32; 8] = [1.0, 0.93, 0.78, 0.69, 0.62, 0.48, 0.38, 0.0];
@@ -33,12 +40,12 @@ pub fn segments(frame: usize) -> Vec<(f32, f32)> {
         .map(|(i, a)| (((frame as f32 - i as f32) * step).rem_euclid(360.0), *a)).collect()
 }
 
-fn spinner(t: &Theme, size: f32, elapsed_ms: f64) -> El {
-    let style = &t.circular_progress;
+/// The segments of `frame`, in a box `size` points square.
+fn frame_el(style: &CircularProgressStyle, size: f32, frame: usize) -> El {
     let unit = size / 16.0;
     let (w, h) = (2.0 * unit, 4.0 * unit);
     let mut root = el().w(size).h(size);
-    for (deg, alpha) in segments(frame_at(style, elapsed_ms)) {
+    for (deg, alpha) in segments(frame) {
         // A box the size of the spinner, turned about its centre, with the segment at its top.
         let seg = el().w(w).h(h).radius(unit).fill(style.color.alpha(alpha)).pixel_snap(false).absolute((size - w) / 2.0, unit);
         root = root.child(el().w(size).h(size).absolute(0.0, 0.0).rotate(deg.to_radians()).pixel_snap(false).child(seg));
@@ -46,11 +53,40 @@ fn spinner(t: &Theme, size: f32, elapsed_ms: f64) -> El {
     root
 }
 
-/// A Jewel `CircularProgressIndicator`, 16 points square, `elapsed_ms` after it appeared.
-pub fn circular_progress_indicator(t: &Theme, elapsed_ms: f64) -> El { spinner(t, 16.0, elapsed_ms) }
+/// The loop that moves a spinner's strip: one frame to the left every `frame_time` ms, eight to a
+/// turn, back to frame 0 after the eighth. None for a frame time of 0 or less: Jewel's static
+/// spinner.
+pub fn spinner_loop(style: &CircularProgressStyle) -> Option<LoopSpec> {
+    let n = SEGMENT_OPACITIES.len();
+    (style.frame_time > 0).then(|| LoopSpec::slide(n as f64 * style.frame_time as f64 / 1000.0, [0.0, 0.0], [-1.0, 0.0])
+        .easing(Easing::Steps(n as u16, StepPosition::End)))
+}
 
-/// A Jewel `CircularProgressIndicatorBig`, 32 points square, `elapsed_ms` after it appeared.
-pub fn circular_progress_indicator_big(t: &Theme, elapsed_ms: f64) -> El { spinner(t, 32.0, elapsed_ms) }
+fn spinner(t: &Theme, size: f32) -> El {
+    let style = &t.circular_progress;
+    let Some(spec) = spinner_loop(style) else { return frame_el(style, size, 0) };
+    let mut strip = row().w(size * SEGMENT_OPACITIES.len() as f32).h(size).absolute(0.0, 0.0).looping(spec);
+    for frame in 0..SEGMENT_OPACITIES.len() { strip = strip.child(frame_el(style, size, frame)); }
+    el().w(size).h(size).clip_rounded(0.0).child(strip)
+}
+
+/// A Jewel `CircularProgressIndicator`, 16 points square, that turns by itself from the moment it
+/// appears.
+pub fn circular_progress_indicator(t: &Theme) -> El { spinner(t, 16.0) }
+
+/// A Jewel `CircularProgressIndicatorBig`, 32 points square, that turns by itself from the moment it
+/// appears.
+pub fn circular_progress_indicator_big(t: &Theme) -> El { spinner(t, 32.0) }
+
+/// [`circular_progress_indicator`] as it looks `elapsed_ms` after it appeared, standing still.
+pub fn circular_progress_indicator_at(t: &Theme, elapsed_ms: f64) -> El {
+    frame_el(&t.circular_progress, 16.0, frame_at(&t.circular_progress, elapsed_ms))
+}
+
+/// [`circular_progress_indicator_big`] as it looks `elapsed_ms` after it appeared, standing still.
+pub fn circular_progress_indicator_big_at(t: &Theme, elapsed_ms: f64) -> El {
+    frame_el(&t.circular_progress, 32.0, frame_at(&t.circular_progress, elapsed_ms))
+}
 
 #[cfg(test)]
 mod tests {

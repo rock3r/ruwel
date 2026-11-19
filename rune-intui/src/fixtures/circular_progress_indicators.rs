@@ -6,7 +6,7 @@
 
 use super::Spec;
 use rune::{Cx, El, col, row};
-use ruwel::{HasIx, Ix, Theme, circular_progress_indicator, circular_progress_indicator_big};
+use ruwel::{HasIx, Ix, Theme, circular_progress_indicator_at, circular_progress_indicator_big_at};
 use serde_json::{Map, Value};
 
 #[derive(Default)]
@@ -20,8 +20,8 @@ fn block(dark: bool, clock_ms: f64) -> El {
     let t = &if dark { Theme::dark() } else { Theme::light() };
     let k = |key: &'static str, dark_key: &'static str| if dark { dark_key } else { key };
     row().w_full().h(56.0).fill(t.global_colors.panel_background).padding(12.0).gap(16.0).center_y()
-        .child(circular_progress_indicator(t, clock_ms).key(k("cpi", "dark_cpi")))
-        .child(circular_progress_indicator_big(t, clock_ms).key(k("cpi_big", "dark_cpi_big")))
+        .child(circular_progress_indicator_at(t, clock_ms).key(k("cpi", "dark_cpi")))
+        .child(circular_progress_indicator_big_at(t, clock_ms).key(k("cpi_big", "dark_cpi_big")))
 }
 
 pub fn view(s: &State, _cx: &mut Cx<State>) -> El {

@@ -49,8 +49,6 @@ struct App {
     volume: f32,
     zoom: f32,
     link_clicks: u32,
-    /// The frame clock in ms, from the poll hook: the Layout page's indeterminate progress bar moves on it.
-    clock_ms: f64,
     name: TextEdit,
     /// The Text fields page's text menu (`ruwel::text_context_menu`).
     text_menu: super::text_context_menu::TextMenuState<App>,
@@ -123,7 +121,7 @@ struct App {
 
 impl Default for App {
     fn default() -> Self {
-        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, clock_ms: 0.0,
+        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0,
               name: TextEdit::new(""), text_menu: Default::default(), locked: TextEdit::new("Read-only value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
               files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit_open: false, edit_menu: Default::default(), edit_picked: None,
               ctx_at: None, ctx_menu: Default::default(), ctx_picked: None, got_it_open: false, got_it_picked: None, got_it_timed_open: false, got_it_timed: Default::default(), got_it_rich_open: false, got_it_rich: [true, true, false, false, true, false, true],
@@ -323,11 +321,11 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
             .child(caption(t, "An inline banner with a title (InlineInformationBanner)".into()))
             .child(horizontal_progress_bar(t, 0.3).w(240.0))
             .child(caption(t, "A progress bar at 30 % (HorizontalProgressBar)".into()))
-            .child(indeterminate_horizontal_progress_bar(t, 240.0, s.clock_ms, scale))
+            .child(indeterminate_horizontal_progress_bar(t, 240.0, scale))
             .child(caption(t, "An indeterminate progress bar (IndeterminateHorizontalProgressBar)".into()))
             .child(row().gap(16.0).center_y()
-                .child(circular_progress_indicator(t, s.clock_ms))
-                .child(circular_progress_indicator_big(t, s.clock_ms)))
+                .child(circular_progress_indicator(t))
+                .child(circular_progress_indicator_big(t)))
             .child(caption(t, "Spinners (CircularProgressIndicator, CircularProgressIndicatorBig)".into()))
             .child(caption(t, "A horizontal divider (Divider)".into()))
             .child(divider(t, Orientation::Horizontal).w(240.0))
@@ -372,7 +370,7 @@ fn nav_row(&NavRow { t, i, selected, hovered }: &NavRow) -> El {
         else if hovered { Some(if t.is_dark { p.gray(3) } else { p.gray(12) }) } else { None };
     let mut r = row().key(key).role("tab").label(SECTIONS[i]).checked(selected).h(28.0).px(10.0).radius(4.0).center_y()
         .child(text(SECTIONS[i]).font(t.body()).rounded_lines().trim_lines().color(t.content_color))
-        .on_press_tx(move |s: &mut App, tx| { tx.instant(); s.section = i; wake_poll(tx) });
+        .on_press_tx(move |s: &mut App, tx| { tx.instant(); s.section = i });
     if let Some(bg) = bg { r = r.fill(bg); }
     // The row's hover goes into Ix through `track_hover`, so an open popup takes it.
     track_hover::<App>(r, key)
@@ -1266,8 +1264,8 @@ fn app_icons(waker: rune::Waker) -> Icons {
 }
 
 /// Asks for a poll on the next frame. Rune runs `poll` at the start of a frame, before the frame's
-/// input handlers. A handler that starts something `poll` drives (a page whose content moves on the
-/// clock, a tooltip that closes after a timeout) calls this. Without it, the window rests after the
+/// input handlers. A handler that starts something `poll` drives (a tooltip that closes after a
+/// timeout) calls this. Without it, the window rests after the
 /// handler's frame, and nothing moves until other input wakes the window.
 fn wake_poll(tx: &mut rune::Tx) { tx.wake_after(std::time::Duration::ZERO) }
 
@@ -1293,15 +1291,6 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
         if let Some(at) = p.wake_at { tx.wake_at(at) }
         if p.timed_out { s.got_it_timed_open = false }
         return icons || p.timed_out;
-    }
-    // The Layout page's indeterminate progress bar and spinners move on the frame clock, about 60
-    // times a second.
-    // Instant, as Jewel's bar: Rune would otherwise ease each frame's change and the bar would lag.
-    if s.section == LAYOUT {
-        tx.instant();
-        s.clock_ms = clock * 1000.0;
-        tx.wake_after(std::time::Duration::from_millis(16));
-        return true;
     }
     icons
 }
@@ -1386,9 +1375,10 @@ mod tests {
 
     /// Steps `rt` for `secs` seconds as a window does with no input: a frame only while motion runs
     /// or a wake is asked for. A window that rests draws nothing more, so the time passes without
-    /// frames. `rt.frame` alone polls on every call and would hide a missing wake.
-    fn run_as_window(rt: &mut Runtime<App>, secs: f64) {
-        let (mut t, mut moving) = (0.0, false);
+    /// frames. `rt.frame` alone polls on every call and would hide a missing wake. `moving` is what
+    /// the last frame returned: a window that just drew a moving frame draws the next one.
+    fn run_as_window(rt: &mut Runtime<App>, secs: f64, moving: bool) {
+        let (mut t, mut moving) = (0.0, moving);
         while t < secs && (moving || rt.wake_deadline().is_some()) {
             moving = rt.frame(1.0 / 60.0);
             t += 1.0 / 60.0;
@@ -1401,10 +1391,9 @@ mod tests {
             .map(|i| [i.border[1], i.border[2], i.border[3]]).collect()
     }
 
-    /// Choosing the Layout page in the list starts its clock: the spinners turn and the
-    /// indeterminate bar moves without other input. The click runs after the frame's poll, so
-    /// the handler must ask for the next poll, or the window rests and the page stays at its
-    /// first frame.
+    /// Choosing the Layout page in the list starts its spinners and indeterminate bar with no other
+    /// input. They move by themselves (#432): the page needs nothing from the poll hook, and the
+    /// window keeps drawing while they are on screen.
     #[test]
     fn choosing_the_layout_page_starts_its_spinners_and_bar() {
         let mut rt = crate::ruwel::fonts::runtime(App::default(), view, (720.0, 1000.0), Env::new(false, 2.0));
@@ -1416,13 +1405,18 @@ mod tests {
         rt.pointer_down(x, y);
         rt.frame(1.0 / 60.0);
         rt.pointer_up(x, y);
-        rt.frame(1.0 / 60.0);
+        let moving = rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.section, LAYOUT);
-        let (clock, turns) = (rt.state.clock_ms, drawn_turns(&rt));
+        let turns = drawn_turns(&rt);
         assert!(!turns.is_empty(), "the spinners draw turned segments");
-        run_as_window(&mut rt, 0.3);
-        assert!(rt.state.clock_ms - clock >= 250.0, "the page's clock moves on: {clock} ms, then {} ms", rt.state.clock_ms);
+        // The bar's gradient strip: the rectangles drawn 4 points tall.
+        let bar = |rt: &Runtime<App>| rt.instances.iter().filter(|i| i.rect[3] == 8.0).map(|i| i.rect[0].to_bits()).collect::<Vec<_>>();
+        let strip = bar(&rt);
+        let clock = rt.clock;
+        run_as_window(&mut rt, 0.3, moving);
+        assert!(rt.clock - clock >= 0.29, "the window keeps drawing: {clock} s, then {} s", rt.clock);
         assert_ne!(drawn_turns(&rt), turns, "the spinners turn");
+        assert_ne!(bar(&rt), strip, "the bar moves");
     }
 
     /// The Got It page's timed tip closes after its timeout with no other input. Its button runs
@@ -1440,7 +1434,7 @@ mod tests {
         rt.pointer_up(x, y);
         rt.frame(1.0 / 60.0);
         assert!(rt.state.got_it_timed_open);
-        run_as_window(&mut rt, GOT_IT_TIMEOUT + 0.5);
+        run_as_window(&mut rt, GOT_IT_TIMEOUT + 0.5, false);
         assert!(!rt.state.got_it_timed_open, "the tip closes after {GOT_IT_TIMEOUT} s");
     }
 
@@ -1655,7 +1649,7 @@ mod tests {
         }
     }
 
-    /// The poll hook animates the Layout page's indeterminate progress bar, so `LAYOUT` must name
+    /// The `layout` scenes and the tests below choose the Layout page by `LAYOUT`, so it must name
     /// that page, not the last one.
     #[test]
     fn layout_names_the_layout_page() { assert_eq!(SECTIONS[LAYOUT], "Layout") }
@@ -2077,6 +2071,10 @@ mod tests {
         for (section, &section_name) in SECTIONS.iter().enumerate() {
             let app = App { section, icons: Some(make_icons()), ..App::default() };
             let mut rt = crate::ruwel::fonts::runtime(app, view, (960.0, 640.0), Env::new(false, 2.0));
+            // The window's animation clock stands still, so what moves by itself (the Layout page's
+            // spinners and indeterminate bar) stays where it was between the two looks. Hover
+            // changes still land: `settle_all` lands every track.
+            rt.time_scale = 0.0;
             let settle = |rt: &mut Runtime<App>| {
                 rt.frame(0.0);
                 for _ in 0..4 {

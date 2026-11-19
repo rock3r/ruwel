@@ -258,6 +258,11 @@ Compose's `SkikoComposeUiTest`, which `ClockedSceneTest` checks on every run of 
 
 See `scenarios/indeterminate_progress_bars/clock.json`.
 
+A component that animates by itself, as a spinner does, also has a function that draws one given
+moment, named with `_at` (`circular_progress_indicator_at`). The Rune side of a clocked fixture
+draws that function at the time `Spec::tick` gives, so the picture follows the fixture's clock and
+not the component's own loop (see "How spinners and indeterminate bars move" in `docs/layout.md`).
+
 ### Timed fixtures
 
 Some behaviour waits on the clock: a tooltip shows 500 ms after the pointer comes to rest and hides

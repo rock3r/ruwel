@@ -6,7 +6,7 @@
 
 use super::Spec;
 use rune::{Cx, El, col, row};
-use ruwel::{HasIx, Ix, Theme, indeterminate_horizontal_progress_bar};
+use ruwel::{HasIx, Ix, Theme, indeterminate_horizontal_progress_bar_at};
 use serde_json::{Map, Value};
 
 #[derive(Default)]
@@ -19,7 +19,7 @@ impl HasIx for State {
 fn block(dark: bool, clock_ms: f64, scale: f32) -> El {
     let t = &if dark { Theme::dark() } else { Theme::light() };
     row().w_full().h(48.0).fill(t.global_colors.panel_background).padding(12.0).center_y()
-        .child(indeterminate_horizontal_progress_bar(t, 240.0, clock_ms, scale).key(if dark { "dark_ipb" } else { "ipb" }))
+        .child(indeterminate_horizontal_progress_bar_at(t, 240.0, clock_ms, scale).key(if dark { "dark_ipb" } else { "ipb" }))
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {

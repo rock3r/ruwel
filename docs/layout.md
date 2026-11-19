@@ -274,21 +274,15 @@ A horizontal progress bar shows how far a task has gone. Ruwel has Jewel's two:
 
 ```rust
 horizontal_progress_bar(t, 0.3).w(240.0)
-indeterminate_horizontal_progress_bar(t, 240.0, elapsed_ms, cx.env().scale)
+indeterminate_horizontal_progress_bar(t, 240.0, cx.env().scale)
 ```
 
 The caller gives a determinate bar its width, with `.w(...)` or by stretching it. The indeterminate
-bar takes its width, the time in milliseconds since it appeared, and the display scale. Jewel's bar reads that time
-from an infinite animation. In Ruwel the app passes it in, for example from the frame clock of its
-`poll` hook. So a test can draw any moment of the animation. The hook should commit with
-`tx.instant()`: otherwise Rune eases each frame's change, and the highlight lags behind the clock.
-
-The hook keeps the animation going by asking for its next run with `tx.wake_after`. It can only
-ask once it runs with the bar on screen. Rune runs
-`poll` at the start of a frame, before the frame's input handlers. So a handler that shows the bar,
-for example a click that opens its page, also calls `tx.wake_after(Duration::ZERO)`. Otherwise the
-window rests after the click, and the bar stays still until other input wakes the window. The
-showcase does this in its list of pages.
+bar takes its width and the display scale. It moves by itself from the moment it appears, as
+Jewel's does. The app gives it no clock and needs no `poll` hook for it (see "How spinners and
+indeterminate bars move" below). `indeterminate_horizontal_progress_bar_at(t, width, elapsed_ms,
+scale)` draws the bar as it looks `elapsed_ms` milliseconds after it appeared, standing still. Tests
+and the parity fixture use it.
 
 ### What a progress bar draws
 
@@ -332,15 +326,15 @@ A circular progress indicator is a spinner for a task with no known end. Ruwel h
 | `circular_progress_indicator_big` | `CircularProgressIndicatorBig` | 32 points square |
 
 ```rust
-circular_progress_indicator(t, elapsed_ms)
-circular_progress_indicator_big(t, elapsed_ms)
+circular_progress_indicator(t)
+circular_progress_indicator_big(t)
 ```
 
-Each takes the time in milliseconds since it appeared. Jewel's spinner counts its frames in a
-coroutine that waits between them. In Ruwel the app passes the time in, as for the indeterminate
-progress bar, so a test can draw any frame. The `poll` hook that passes it should commit with
-`tx.instant()`. As for the bar, a handler that shows a spinner calls
-`tx.wake_after(Duration::ZERO)`, so that the hook runs and starts the spinner.
+Each spinner turns by itself from the moment it appears, as Jewel's does. Jewel's spinner counts its
+frames in a coroutine that waits between them. Ruwel's needs no clock and no `poll` hook from the
+app (see "How spinners and indeterminate bars move" below). `circular_progress_indicator_at(t,
+elapsed_ms)` and `circular_progress_indicator_big_at(t, elapsed_ms)` draw the frame a spinner shows
+`elapsed_ms` milliseconds after it appeared, standing still. Tests and the parity fixture use them.
 
 ### What a spinner draws
 
@@ -370,6 +364,65 @@ their chrome pixels, at most 10 % over what was measured, owned by #249. The tes
 sits.
 
 The showcase's Layout page has both spinners.
+
+## How spinners and indeterminate bars move
+
+A spinner and an indeterminate bar animate by themselves (#432). Each one is a Rune loop
+(`El::looping`) that Rune steps on its own animation clock, so the app does not pass a time and does
+not ask for frames.
+
+- **The spinner** draws its eight frames side by side in a strip, and clips the strip to the
+  spinner's square. A slide loop (`LoopSpec::slide`) on the `Easing::Steps(8)` curve moves the
+  strip one frame to the left every 125 milliseconds, the theme's `frame_time`. So the spinner
+  shows frame 0 for 125 milliseconds, then frame 1, and is back at frame 0 after one second.
+- **The indeterminate bar** draws its gradient on a strip two highlight widths wider than the bar,
+  which starts two widths to the left of the bar. A slide loop on a linear curve moves the strip two
+  widths to the right every 800 milliseconds, the theme's `indeterminate_cycle_duration`. The
+  pattern repeats every two widths, so at each moment the bar shows the colours that Jewel's bar
+  shows.
+
+Rune decides when a loop needs a frame, so the components follow Rune's rules for loops:
+
+| Situation | What happens |
+| --- | --- |
+| On screen, in a window that shows | Rune asks for a frame each display refresh while the loop runs. |
+| Removed from the view | The loop ends with the element. Once its exit fade ends, no more frames. |
+| Off screen (scrolled away, or outside the window) | The loop sleeps and asks for no frame. |
+| The window is hidden or covered | The loop sleeps and asks for no frame. It goes on when the window shows. |
+| Frozen with `El::time_scale(0.0)` on it or an ancestor, or `Cx::time_scale(0.0)` | It stands still where it is and asks for no frame. |
+| Reduce Motion is on in the system | The spinner stands still at frame 4, and the bar at the middle of its sweep. |
+
+Headless, Rune's animation clock is the virtual clock that `Runtime::frame(dt)` moves, never the wall
+clock. So the same frames always draw the same pixels.
+
+**For tests and goldens.** A test that needs a fixed picture draws the `_at` functions, which take
+the moment as an argument, as the parity fixtures do. A test or a tool that draws a whole view with
+a self-animating component in it can freeze it with `.time_scale(0.0)` on the view's root: the
+component then stays at its first frame, and the runtime asks for no frame. The helpers that step
+a runtime "until it settles" all stop after a fixed number of frames (`settle` in
+`rune-intui/src/tests.rs`, Rune's `--html` settle, Rune's `--snap --at` timeline), so a spinner on
+screen cannot make them wait forever.
+
+**Two differences from Jewel**, both owned by #432:
+
+- **Reduce Motion.** Jewel's spinner and bar ignore the system's Reduce Motion setting. Rune's loops
+  follow it, and Ruwel keeps that, because Reduce Motion is an accessibility setting that a user
+  turns on on purpose.
+- **Frames asked for.** Jewel's spinner asks Compose for a new frame only every 125 milliseconds.
+  Rune runs a loop on every display refresh, so a spinner on screen draws about 60 frames a second
+  on a 60 Hz display, of which 8 are new pictures. Rune's loops have no way to ask for a frame only
+  when a step changes. The cost is measured in the test `the_spinner_turns_by_itself_at_jewels_pace`
+  (`rune-intui/src/ruwel/progress_motion_tests.rs`): 15 frames in 250 milliseconds, 2 new pictures.
+
+The tests in `rune-intui/src/ruwel/progress_motion_tests.rs` run a small app with no `poll` hook. A
+runtime draws a frame only when Rune asks for one, as a window does. The tests check that:
+
+- the spinners turn by themselves, and each drawn frame is the one that
+  `circular_progress_indicator_at` draws at that moment;
+- the bar's strip moves two highlight widths every 800 milliseconds at a constant speed;
+- two runtimes given the same frames draw the same instances;
+- nothing asks for a frame once the component is gone, or while it is off screen, in a hidden
+  window, frozen, or under Reduce Motion.
 
 ## Split layouts
 

@@ -9,14 +9,23 @@
 //! IndeterminateHorizontalProgressBar draws the track, then a horizontal gradient from the base
 //! colour to the highlight colour over `indeterminate_highlight_width`, mirrored to repeat
 //! (Compose's `TileMode.Mirror`), starting at `x = width_of_highlight x progress`, where progress
-//! runs from 0 to 2 once every `indeterminate_cycle_duration`. Jewel reads the progress from an
-//! infinite transition; Ruwel takes the time since the bar appeared, so a test can draw any moment.
+//! runs from 0 to 2 once every `indeterminate_cycle_duration`, at a constant speed. Jewel reads the
+//! progress from an infinite transition. Ruwel's bar moves by itself too, with no clock or poll from
+//! the app: the gradient is drawn on a strip two highlight widths wider than the bar, that starts
+//! two widths left of it and that a Rune loop (`El::looping`, `LoopSpec::slide` on a linear curve)
+//! slides two widths to the right once a cycle. The pattern repeats every two widths, so the strip
+//! shows the same colours as Jewel's bar at each moment. Rune steps the loop on its own animation
+//! clock (the virtual clock headless, so a run is deterministic) and sleeps it while the bar is off
+//! screen, while the window is hidden and while frozen by `El::time_scale(0.0)` or
+//! `Cx::time_scale(0.0)`; under Reduce Motion it holds the middle of the sweep.
+//! [`indeterminate_horizontal_progress_bar_at`] draws one given moment instead, for tests and the
+//! parity fixture.
 //!
 //! Jewel takes the highlight width's dp value as pixels (`highlightWidth.value` in the draw scope),
 //! so the highlight is 140 pixels wide on every display: 70 points at 2x. Ruwel does the same, with
 //! the display scale (#168).
 use super::Theme;
-use rune::{El, el, row};
+use rune::{Easing, El, LoopSpec, el, row};
 
 /// A Jewel `HorizontalProgressBar` at `progress`, from 0 to 1 (values outside are clamped). Give it
 /// a width with `.w(...)` or let its parent stretch it.
@@ -45,7 +54,8 @@ pub fn indeterminate_stops(t: &Theme, width: f32, elapsed_ms: f64, scale: f32) -
     let (w, c) = (style.metrics.indeterminate_highlight_width / scale, &style.colors);
     let cycle = style.indeterminate_cycle_duration as f64;
     // Jewel's animated progress: 0 to 2 over one cycle, then it restarts.
-    let progress = (2.0 * (elapsed_ms.rem_euclid(cycle) / cycle)) as f32;
+    // A cycle of 0 or less stands still at the start.
+    let progress = if cycle > 0.0 && elapsed_ms.is_finite() { (2.0 * (elapsed_ms.rem_euclid(cycle) / cycle)) as f32 } else { 0.0 };
     let x = w * progress;
     // The colour at position p: t is how far p is from the nearest base point, as a fraction of w.
     let at = |p: f32| -> rune::Color {
@@ -81,9 +91,36 @@ fn mix_srgb(a: rune::Color, b: rune::Color, t: f32) -> rune::Color {
     rune::color::hex(&format!("#{:02X}{:02X}{:02X}{:02X}", m(0), m(1), m(2), m(3))).unwrap_or(a)
 }
 
-/// A Jewel `IndeterminateHorizontalProgressBar` `width` points wide, `elapsed_ms` after it appeared,
-/// on a display of `scale` pixels a point (`cx.env().scale`).
-pub fn indeterminate_horizontal_progress_bar(t: &Theme, width: f32, elapsed_ms: f64, scale: f32) -> El {
+/// A Jewel `IndeterminateHorizontalProgressBar` `width` points wide, on a display of `scale` pixels
+/// a point (`cx.env().scale`), that moves by itself from the moment it appears.
+pub fn indeterminate_horizontal_progress_bar(t: &Theme, width: f32, scale: f32) -> El {
+    let style = &t.horizontal_progress_bar;
+    let h = style.metrics.min_height;
+    let radius = style.metrics.corner_size.resolve(h, h);
+    let bar = row().w(width).h(h).radius(radius).clip_rounded(radius).fill(style.colors.track);
+    let Some(spec) = indeterminate_loop(t, width, scale) else { return indeterminate_horizontal_progress_bar_at(t, width, 0.0, scale) };
+    // Two highlight widths: one period of the mirrored pattern.
+    let period = 2.0 * style.metrics.indeterminate_highlight_width / scale;
+    let strip = el().w(width + period).h(h).absolute(-period, 0.0).pixel_snap(false)
+        .linear_gradient(std::f32::consts::FRAC_PI_2, indeterminate_stops(t, width + period, 0.0, scale)).looping(spec);
+    bar.child(strip)
+}
+
+/// The loop that moves the indeterminate bar's strip, `width + 2w` points wide: `2w` to the right,
+/// at a constant speed, once every `indeterminate_cycle_duration`. None for a cycle of 0 or less,
+/// which draws the first moment.
+pub fn indeterminate_loop(t: &Theme, width: f32, scale: f32) -> Option<LoopSpec> {
+    let style = &t.horizontal_progress_bar;
+    let period = 2.0 * style.metrics.indeterminate_highlight_width / scale;
+    (style.indeterminate_cycle_duration > 0 && period > 0.0 && width > 0.0).then(|| {
+        LoopSpec::slide(style.indeterminate_cycle_duration as f64 / 1000.0, [0.0, 0.0], [period / (width + period), 0.0])
+            .easing(Easing::LINEAR)
+    })
+}
+
+/// [`indeterminate_horizontal_progress_bar`] as it looks `elapsed_ms` after it appeared, standing
+/// still.
+pub fn indeterminate_horizontal_progress_bar_at(t: &Theme, width: f32, elapsed_ms: f64, scale: f32) -> El {
     let m = &t.horizontal_progress_bar.metrics;
     let h = m.min_height;
     let radius = m.corner_size.resolve(h, h);
