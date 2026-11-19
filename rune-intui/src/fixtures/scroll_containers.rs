@@ -53,7 +53,7 @@ fn rows(t: &Theme, key: &str, count: usize) -> El {
         // A keyed row named by its text, as the oracle tags the text's own node, which has no role.
         let label = format!("Row {n}");
         c = c.child(row().key(format!("{key}_row_{n}")).label(label.clone()).w_full().h(24.0).pl(8.0).items_start()
-            .child(text(label).font(t.body()).rounded_lines().color(t.content_color)));
+            .child(text(label).font(t.body()).rounded_lines().trim_lines().color(t.content_color)));
     }
     c
 }
@@ -69,7 +69,7 @@ fn block(s: &State, cx: &Cx<State>, dark: bool, scale: f32) -> El {
     for n in 1..=8 {
         let label = format!("Column {n}");
         columns = columns.child(col().key(format!("{}_col_{n}", horizontal.container)).label(label.clone()).w(80.0).h_full().pl(8.0).pt(8.0).items_start()
-            .child(text(label).font(t.body()).rounded_lines().color(t.content_color)));
+            .child(text(label).font(t.body()).rounded_lines().trim_lines().color(t.content_color)));
     }
     col().w_full().h(240.0).fill(t.global_colors.panel_background).padding(12.0).gap(12.0)
         .child(row().gap(12.0)

@@ -87,24 +87,17 @@ pub struct ComposeLines {
     pub single: f32,
 }
 
-/// Compose trims the leading above the first line and below the last one (its default
-/// `LineHeightStyle` uses `Trim.Both`). So a single line of Inter takes only its ascent and descent:
-/// 13 sp gives 13 x 1.2100 = 15.73 dp, and 12 sp gives 14.52 dp, rounded to whole device pixels.
-/// Rune cannot trim a line box (anomalyco/rune#107), so `TextStyle::to_rune` gives Rune a line box
-/// of Inter's natural height instead of the theme's line height, rounded to the nearest half point:
-/// 15.5 pt for Inter 13 and 14.5 pt for Inter 12, which are Compose's heights at 2x. Every Ruwel text
-/// asks Rune to round its line box up to whole device pixels (`El::rounded_lines`).
-///
-/// For a family whose metrics Ruwel does not know (JetBrains Mono), the line box is the theme's line
-/// height minus this constant, as before natural heights were used for Inter.
-pub const LINE_TRIM_SHIM: f32 = 1.5;
-
 impl TextStyle {
-    /// The Rune text style that draws this style the way Jewel draws a single line of it.
+    /// The Rune text style for this style, with the theme's line height. Compose trims the leading
+    /// above a text's first line and below its last one (its default `LineHeightStyle` uses
+    /// `Trim.Both`), so every Ruwel text asks Rune for the same trim (`El::trim_lines`,
+    /// rune-line-trim.patch) and for whole device pixels (`El::rounded_lines`): one line of Inter
+    /// 13 then takes Inter's ascent and descent, 15.73 dp, which Rune's layout rounds to 31 px at 2x
+    /// as Skia does.
     pub fn to_rune(&self) -> rune::TextStyle {
         let family = match self.font_family { "Inter" => Family::Sans, "JetBrains Mono" => Family::Mono, other => Family::Named(other) };
         rune::TextStyle {
-            family, line_height: self.rune_line_height(), tracking: self.letter_spacing.unwrap_or(0.0),
+            family, line_height: self.line_height, tracking: self.letter_spacing.unwrap_or(0.0),
             italic: self.font_style == FontStyle::Italic,
             ..rune::TextStyle::new(self.font_size, self.font_weight)
         }
@@ -176,16 +169,6 @@ impl TextStyle {
         let empty = run_height / line_height(ascent, descent);
         let (asc, desc) = ((ascent * run).min(ascent * empty), (descent * run).max(descent * empty));
         Some(ComposeMetrics { ascent, descent, asc, desc })
-    }
-
-    /// The line box Rune gets for one line of this style: Inter's natural height rounded to the
-    /// nearest half point, which is Compose's trimmed line at 2x, or the line height minus
-    /// `LINE_TRIM_SHIM` for another family. See `LINE_TRIM_SHIM`.
-    pub fn rune_line_height(&self) -> f32 {
-        match self.font_family {
-            "Inter" => (self.font_size * INTER_LINE_EM * 2.0).round() / 2.0,
-            _ => self.line_height - LINE_TRIM_SHIM,
-        }
     }
 
     /// Jewel's `createDefaultTextStyle` and `createEditorTextStyle`: no colour, normal style.
@@ -266,35 +249,33 @@ impl DisabledAppearanceValues {
 mod tests {
     use super::*;
 
-    /// Compose's single line of Inter: its ascent and descent, trimmed of leading, rounded to the
-    /// nearest device pixel. Rune's line box, rounded up to device pixels, must give the same height.
-    fn assert_line_matches(style: &TextStyle, scales: &[f64]) {
-        let compose_line = style.font_size as f64 * (1984.0 + 494.0) / 2048.0;
-        let rune_line = style.rune_line_height() as f64;
-        for &scale in scales {
-            let compose = (compose_line * scale).round();
-            let rune = (rune_line * scale - 1e-9).ceil();
-            assert_eq!(rune, compose, "Inter {}: at {scale}x Rune draws {rune} px, Compose {compose} px", style.font_size);
+    const SCALES: [f32; 7] = [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
+
+    /// One line of `style` as Rune lays it out with Ruwel's trim (`El::trim_lines`) at `scale`, in
+    /// device pixels.
+    fn rune_line(style: &TextStyle, scale: f32) -> f32 {
+        fn view(font: &rune::TextStyle, _: &mut rune::Cx<rune::TextStyle>) -> rune::El {
+            rune::col().child(rune::text("Settings").key("label").font(*font).rounded_lines().trim_lines())
         }
+        let mut rt = crate::ruwel::fonts::runtime(style.to_rune(), view, (200.0, 100.0), rune::Env::new(false, scale));
+        rt.frame(0.0);
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("label")).expect("the label").rect[3] * scale
     }
 
-    /// The default text style, Inter 13 on a 17 sp line: a 15.5 pt box matches Compose's 15.73 dp at
-    /// every common scale. A 16 pt box was right at 1x but half a pixel too tall at 2x, where a
-    /// chip, whose height comes from its label, showed it.
+    /// Compose's single line of Inter: its ascent and descent, trimmed of leading, rounded to the
+    /// nearest device pixel (`ComposeLines::single`). Rune's trimmed line, rounded to device pixels,
+    /// is the same at every common scale, for the default style (Inter 13 on a 17 sp line, 15.73 dp)
+    /// and the medium one (Inter 12 on 15, 14.52 dp, InfoText, #154). The shorter line height Ruwel
+    /// gave Rune before the trim matched Inter 13 everywhere but Inter 12 only at 1x, 1.5x, 2x and 3x.
     #[test]
     fn line_trim_matches_compose_at_every_common_scale() {
-        assert_eq!(DEFAULT_TEXT_STYLE.rune_line_height(), 15.5);
-        assert_line_matches(&DEFAULT_TEXT_STYLE, &[1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]);
-    }
-
-    /// The medium style, Inter 12 on a 15 sp line (InfoText, #154): a 14.5 pt box matches Compose's
-    /// 14.52 dp at 1x, 1.5x, 2x and 3x. No single size in points matches it at 1.25x, 1.75x and
-    /// 2.5x too, because Compose rounds to the nearest pixel and Rune rounds up.
-    #[test]
-    fn the_medium_line_matches_compose_at_whole_and_half_scales() {
-        let medium = Typography::defaults().medium;
-        assert_eq!(medium.rune_line_height(), 14.5);
-        assert_line_matches(&medium, &[1.0, 1.5, 2.0, 3.0]);
+        for style in [DEFAULT_TEXT_STYLE, Typography::defaults().medium] {
+            for scale in SCALES {
+                let compose = style.compose_lines(scale).unwrap().single;
+                assert_eq!(rune_line(&style, scale), compose, "Inter {} at {scale}x", style.font_size);
+            }
+        }
+        assert_eq!(DEFAULT_TEXT_STYLE.compose_lines(2.0).unwrap().single, 31.0);
     }
 
     /// Inter's ascent and descent are those of the Inter that Ruwel bundles, read from its `hhea`
@@ -355,9 +336,10 @@ mod tests {
         assert_eq!(EDITOR_TEXT_STYLE.compose_lines(2.0), None);
     }
 
-    /// A family whose metrics Ruwel does not know keeps the line height minus the shim.
+    /// Rune gives Ruwel's text styles the theme's line height, and trims it.
     #[test]
-    fn the_editor_style_keeps_the_shim() {
-        assert_eq!(EDITOR_TEXT_STYLE.rune_line_height(), 18.0 - LINE_TRIM_SHIM);
+    fn the_rune_style_keeps_the_themes_line_height() {
+        assert_eq!(DEFAULT_TEXT_STYLE.to_rune().line_height, 17.0);
+        assert_eq!(EDITOR_TEXT_STYLE.to_rune().line_height, EDITOR_TEXT_STYLE.line_height);
     }
 }

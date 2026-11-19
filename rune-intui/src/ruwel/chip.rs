@@ -63,7 +63,7 @@ fn chip_impl<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, label: &
         .pl(m.padding.start).pr(m.padding.end).pt(m.padding.top).pb(m.padding.bottom)
         .radius(radius(m.corner_size, cx.layout_size(key), m.min_size.width, m.min_size.height)).center().no_focus_ring()
         .fill(c.background_for(st))
-        .child(text(label).font(t.body()).rounded_lines().color(c.content_for(st)));
+        .child(text(label).font(t.body()).rounded_lines().trim_lines().color(c.content_for(st)));
     // Jewel draws the border inside the shape, wider when selected, and only while the chip does not
     // have focus. With focus it draws its focus outline instead: the global outline width, outside
     // the shape, in the focused outline colour.

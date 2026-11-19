@@ -112,7 +112,7 @@ pub(crate) fn field<S: HasIx + 'static>(s: &S, t: &Theme, icons: Option<&Icons>,
     let label_color = if enabled { c.content_for(st) } else { c.border_disabled };
     let pad = &m.content_padding;
     let label_box = row().h(m.min_size.height).center_y().shrink().min_w(0.0)
-        .child(text(label.to_string()).font(t.body()).rounded_lines().single_line().truncate().color(label_color)
+        .child(text(label.to_string()).font(t.body()).rounded_lines().trim_lines().single_line().truncate().color(label_color)
             .pl(pad.start).pt(pad.top).pr(pad.end).pb(pad.bottom));
     let chevron = match icons {
         Some(i) => i.icon(style.icons.chevron_down.new_ui_path, t.is_dark, 16.0, scale),

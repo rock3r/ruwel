@@ -3,9 +3,10 @@
 //! Compose trims the leading of a paragraph's first and last lines only (`LineHeightStyle`
 //! `Trim.Both`), and Skia rounds every line to whole device pixels from metrics that aren't the
 //! style's line height alone: Inter 13 on a 17 sp line is 32 px, then 35 px a line, then 34 px for
-//! the last line at 2x, not 34 a line (`TextStyle::compose_lines` has the rule). Rune can't trim or
-//! round a line box, so [`wrapping_text`] lays the text out with Compose's middle line as its line
-//! height, and takes the difference off outside it: negative top and bottom margins pull its
+//! the last line at 2x, not 34 a line (`TextStyle::compose_lines` has the rule). Rune can trim a
+//! text's first and last lines (`El::trim_lines`), but it spaces every line by one line height and
+//! can't round each line on its own, so [`wrapping_text`] doesn't trim: it lays the text out with
+//! Compose's middle line as its line height, and takes the difference off outside it: negative top and bottom margins pull its
 //! neighbours in, while the glyphs draw where they are, unclipped. One line then takes Compose's
 //! trimmed line, 15.5 pt for Inter 13, and five lines 85.5 pt, as Jewel measures them.
 //!
@@ -21,8 +22,8 @@
 //! comes out a pixel short (Inter 13 on 17 at 1.5x: 24 + 25 − 25 = 24, but 28 + 29 − 30 = 27 at
 //! 1.75x against 28), the text takes a minimum height that only one line is short of. Where it
 //! comes out a pixel tall (Inter 12 on 15 at 2.5x), the margins follow the single line, which most
-//! text is, and a paragraph of several lines is that pixel shorter than Compose's: Rune can't trim
-//! a line box (anomalyco/rune#107), so no margins make both right.
+//! text is, and a paragraph of several lines is that pixel shorter than Compose's: Rune can't round
+//! each line on its own, so no margins make both right.
 use super::theme::{ComposeLines, TextStyle};
 use rune::{El, text};
 
@@ -36,11 +37,8 @@ pub fn wrapping_text(style: &TextStyle, scale: f32, label: impl Into<String>) ->
 /// links: `style`'s font, wrapping, and Compose's line spacing at `scale`.
 pub fn wrapping(style: &TextStyle, scale: f32, el: El) -> El {
     let Some(c) = style.compose_lines(scale) else {
-        // A family whose metrics Ruwel does not know: the style's line height, trimmed evenly.
-        let full = style.line_height;
-        let trim = (full - style.rune_line_height()).max(0.0) / 2.0;
-        let font = rune::TextStyle { line_height: full, ..style.to_rune() };
-        return el.font(font).rounded_lines().wrap().mt(-trim).mb(-trim);
+        // A family whose metrics Ruwel does not know: the style's line height, trimmed by Rune.
+        return el.font(style.to_rune()).rounded_lines().trim_lines().wrap();
     };
     let (top, bottom, min) = margins(&c);
     let font = rune::TextStyle { line_height: c.middle / scale, ..style.to_rune() };

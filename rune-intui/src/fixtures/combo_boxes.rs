@@ -42,7 +42,7 @@ fn rows(t: &Theme, key: &'static str) -> El {
     };
     // Each row is as wide as its text, as a Compose `Text` in a `Column` is.
     col().pt(8.0).pb(8.0).items_start().children(keyed.map(|(k, label)|
-        row().key(k).label(label).h(24.0).pl(8.0).pr(8.0).child(text(label).font(t.body()).rounded_lines().color(t.content_color))))
+        row().key(k).label(label).h(24.0).pl(8.0).pr(8.0).child(text(label).font(t.body()).rounded_lines().trim_lines().color(t.content_color))))
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {

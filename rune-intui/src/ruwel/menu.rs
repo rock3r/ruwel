@@ -637,7 +637,7 @@ fn item<S: HasIx>(s: &S, t: &Theme, ms: &MenuStyle, icons: &Icons, lv: &Level<S>
         Entry::Item(_) if lv.any_keybinding => {
             let tint = st.choose(c.keybinding_tint, c.keybinding_tint_disabled, c.keybinding_tint_focused, c.keybinding_tint_pressed,
                 c.keybinding_tint_hovered, c.keybinding_tint);
-            r = r.child(row().pl(im.keybindings_padding.start).child(text(hint.clone()).font(t.body()).rounded_lines().color(tint)));
+            r = r.child(row().pl(im.keybindings_padding.start).child(text(hint.clone()).font(t.body()).rounded_lines().trim_lines().color(tint)));
         }
         Entry::Submenu(_) => {
             // The submenu's chevron, tinted as the item's icons are.

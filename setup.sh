@@ -6,13 +6,15 @@
 # (rune-ruwel-input.patch: a text field's press sent to its drag handler as well, #285; an empty
 # field focused on the release, #292; a press observed without being taken, #234; keys for a
 # popup while another element keeps the focus, #225), laid-out
-# text and clip axes on ElementInfo (rune-element-info.patch, #289), and elements set in a text's
-# lines (rune-inline-box.patch: El::inline, as Compose's InlineTextContent, #349).
+# text and clip axes on ElementInfo (rune-element-info.patch, #289), elements set in a text's
+# lines (rune-inline-box.patch: El::inline, as Compose's InlineTextContent, #349), and the leading
+# of a text's first and last lines trimmed as Compose does (rune-line-trim.patch: El::trim_lines,
+# anomalyco/rune#107).
 set -eu
 H=$(cd "$(dirname "$0")" && pwd)
 REV=ba5e7c80
 # The patches applied on top of REV, in order: each is <name>.patch in the repository root.
-PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-ruwel-input rune-element-info rune-inline-box rune-underline"
+PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-ruwel-input rune-element-info rune-inline-box rune-underline rune-line-trim"
 if [ ! -e "$H/vendor/rune/.git" ]; then
   git clone https://github.com/anomalyco/rune.git "$H/vendor/rune"
 fi

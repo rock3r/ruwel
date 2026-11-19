@@ -75,7 +75,7 @@ pub fn split_button<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, b: &S
         .min_w(m.min_size.width).h(m.min_size.height).radius(m.corner_size).border(m.border_width, c.border_for(st))
         .center().no_focus_ring()
         .child(row().pl(m.padding.start).pr(m.padding.end).pt(m.padding.top).pb(m.padding.bottom)
-            .child(text(b.label).font(t.body()).rounded_lines().color(content)))
+            .child(text(b.label).font(t.body()).rounded_lines().trim_lines().color(content)))
         .child(chevron(cx, t, icons, b, style, menu.state_mut));
     if st.focused && b.enabled {
         // As `button`: an outline of globalMetrics.outlineWidth on the shape grown by

@@ -1194,14 +1194,5 @@
     {"id": "got-it-body-long-box-long-shown", "check": "pixels", "target": {"component": "gib2_long_box", "scene": "gib2_long_shown", "field": "chrome_ratio"}, "allow": {"max": 0.0385}, "reason": "got_it_body (#329): Jewel's 1 dp Inside border bleeds above the top edge of the balloon's outline with the arrow, which Ruwel's balloon doesn't (docs/JEWEL_FINDINGS.md); the row along the top edge is most of this. Measured on screen at 2x in gate run 44098151714: chrome 0.0355.", "owner": "#329"},
     {"id": "got-it-body-long-box-long-link-clicked", "check": "pixels", "target": {"component": "gib2_long_box", "scene": "gib2_long_link_clicked", "field": "chrome_ratio"}, "allow": {"max": 0.0385}, "reason": "got_it_body (#329): Jewel's 1 dp Inside border bleeds above the top edge of the balloon's outline with the arrow, which Ruwel's balloon doesn't (docs/JEWEL_FINDINGS.md); the row along the top edge is most of this. Measured on screen at 2x in gate run 44098151714: chrome 0.0355.", "owner": "#329"}
   ],
-  "shims": [
-    {
-      "id": "text-line-trim",
-      "constant": "LINE_TRIM_SHIM",
-      "file": "rune-intui/src/ruwel/theme/global.rs",
-      "value": 1.5,
-      "reason": "Compose trims the leading of a single line (LineHeightStyle Trim.Both), so one line of Inter takes its ascent and descent, size x (1984 + 494) / 2048: 15.73 dp for Inter 13 and 14.52 dp for Inter 12, rounded to device pixels. Rune cannot trim a line box, and rounds one up to device pixels when the text asks (El::rounded_lines, as every Ruwel text does), so TextStyle::rune_line_height gives Rune Inter's natural height rounded to the nearest half point (15.5 pt and 14.5 pt). For a family whose metrics Ruwel does not know (JetBrains Mono), the line box is the theme's line height minus LINE_TRIM_SHIM, 1.5 pt. Text that wraps is spaced by the full line height instead, as Compose spaces the lines after the first, and its box loses the difference at its top and bottom (ruwel::wrapping::wrapping_text, #267): an InfoText of three lines is 44.5 pt, as Jewel's, and popup_wide's two-line item is 40.5 pt against Jewel's 41, as Ruwel's last line keeps the rounded single-line box.",
-      "owner": "anomalyco/rune#107"
-    }
-  ]
+  "shims": []
 }

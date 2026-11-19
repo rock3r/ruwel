@@ -184,7 +184,7 @@ fn all_state(checks: &[bool; 3]) -> ToggleableState {
 
 fn times(what: &str, n: u32) -> String { format!("{what} {n} {}", if n == 1 { "time" } else { "times" }) }
 
-fn caption(t: &Theme, s: String) -> El { text(s).font(t.body()).rounded_lines().color(t.global_colors.text.info) }
+fn caption(t: &Theme, s: String) -> El { text(s).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info) }
 
 fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
     let body = col().gap(12.0);
@@ -371,7 +371,7 @@ fn nav_row(&NavRow { t, i, selected, hovered }: &NavRow) -> El {
     let bg = if selected { Some(if t.is_dark { p.blue(2) } else { p.blue(11) }) }
         else if hovered { Some(if t.is_dark { p.gray(3) } else { p.gray(12) }) } else { None };
     let mut r = row().key(key).role("tab").label(SECTIONS[i]).checked(selected).h(28.0).px(10.0).radius(4.0).center_y()
-        .child(text(SECTIONS[i]).font(t.body()).rounded_lines().color(t.content_color))
+        .child(text(SECTIONS[i]).font(t.body()).rounded_lines().trim_lines().color(t.content_color))
         .on_press_tx(move |s: &mut App, tx| { tx.instant(); s.section = i });
     if let Some(bg) = bg { r = r.fill(bg); }
     // The row's hover goes into Ix through `track_hover`, so an open popup takes it.
@@ -411,7 +411,7 @@ fn title_bar(s: &App, t: &Theme, scale: f32) -> El {
     let dropdown = interactive::<App>(row().key("tb_view").role("button").label("Components").focusable(true).no_focus_ring()
         .h(d.metrics.min_size.height).pl(d.metrics.content_padding.start).radius(d.metrics.corner_size).gap(4.0).center_y()
         .child(icon(s, "expui/toolwindows/palette.svg", dark_icons, 20.0, scale))
-        .child(text("Components").font(t.body()).rounded_lines().color(d.colors.content))
+        .child(text("Components").font(t.body()).rounded_lines().trim_lines().color(d.colors.content))
         .child(row().size(d.metrics.arrow_min_size.width, d.metrics.arrow_min_size.height).center()
             .child(icon(s, d.icons.chevron_down.new_ui_path, dark_icons, 16.0, scale))), "tb_view", true);
     let dropdown = if drop_f.pressed { dropdown.fill(d.colors.background_pressed) }
@@ -432,7 +432,7 @@ fn title_bar(s: &App, t: &Theme, scale: f32) -> El {
     ruwel_title_bar(t, s.ix.window_active, Some(project_color(s.mode)), |_| row().w_full().h_full().center_y().pl(LEFT_INSET).pr(5.0)
         // The centred title sits behind the controls and takes no input.
         .child(row().absolute(0.0, 0.0).w_full().h(h).center().inert()
-            .child(text("Ruwel showcase").font(t.body()).rounded_lines().color(scope.content)))
+            .child(text("Ruwel showcase").font(t.body()).rounded_lines().trim_lines().color(scope.content)))
         .child(dropdown)
         .child(el().grow(1.0))
         .child(row().size(h, h).center().child(theme)))
@@ -453,7 +453,7 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     // Tall sections (Layout, Scrolling, Lists, Speed search) outgrow a 420 pt window too.
     let content = col().key("content").grow(1.0).min_w(0.0).h_full().fill(panel).scroll(rune::ScrollSpec { stick_bottom: false })
         .child(col().w_full().padding(24.0).gap(24.0)
-            .child(text(SECTIONS[s.section]).font(H1).rounded_lines().color(t.content_color))
+            .child(text(SECTIONS[s.section]).font(H1).rounded_lines().trim_lines().color(t.content_color))
             .child(demo(s, cx, t, cx.env().scale)));
     // Compose keeps focus when a press lands on nothing focusable; the root opts in (see the fixture).
     let root = col().w_full().h_full().fill(panel).role("none").on_press(|_: &mut App| {}).preserve_focus_on_press(true);
@@ -522,11 +522,11 @@ fn scrolling_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> El 
     let style = |v| t.scrollbar.style(ScrollbarPlatform::host(), v, TrackClickBehavior::JumpToSpot);
     let rows = || {
         let mut c = col().w_full();
-        for n in 1..=30 { c = c.child(text(format!("Row {n}")).font(t.body()).rounded_lines().color(t.content_color).w_full().h(24.0).pl(8.0)); }
+        for n in 1..=30 { c = c.child(text(format!("Row {n}")).font(t.body()).rounded_lines().trim_lines().color(t.content_color).w_full().h(24.0).pl(8.0)); }
         c
     };
     let mut columns = row().h_full();
-    for n in 1..=12 { columns = columns.child(text(format!("Column {n}")).font(t.body()).rounded_lines().color(t.content_color).w(96.0).h_full().pl(8.0).pt(8.0)); }
+    for n in 1..=12 { columns = columns.child(text(format!("Column {n}")).font(t.body()).rounded_lines().trim_lines().color(t.content_color).w(96.0).h_full().pl(8.0).pt(8.0)); }
     let framed = |e: El| frame(t, e);
     let column = |keys: ScrollKeys, style: &super::theme::ScrollbarStyle, label: &str| col().gap(8.0).items_start()
         .child(framed(vertically_scrollable_container(s, cx, t, scale, keys, style, rows()).w(140.0).h(160.0)))
@@ -678,7 +678,7 @@ fn speed_search_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> 
     let (bg, fg) = if t.is_dark { (t.palette.yellow(5), rune::color::hex("#000000").expect("valid hex")) } else { (t.palette.yellow(7), rune::color::hex("#323232").expect("valid hex")) };
     let mut matched = 0;
     let rows: Vec<El> = SEARCH_NAMES.iter().map(|name| {
-        let label = text(*name).font(t.body()).rounded_lines();
+        let label = text(*name).font(t.body()).rounded_lines().trim_lines();
         match matcher.matches(name) {
             MatchResult::Match(ranges) => {
                 matched += 1;
@@ -839,7 +839,7 @@ fn ctx_entries() -> Vec<super::menu::MenuEntry<App>> {
 fn context_menus_page(s: &App, cx: &Cx<App>, t: &Theme, body: El) -> El {
     let picked = s.ctx_picked.unwrap_or("nothing yet");
     let area = col().w(320.0).h(160.0).radius(4.0).border(1.0, t.global_colors.borders.normal).padding(12.0).items_start()
-        .child(text("Right-click anywhere in this box").font(t.body()).color(t.content_color));
+        .child(text("Right-click anywhere in this box").font(t.body()).rounded_lines().trim_lines().color(t.content_color));
     let open = |s: &mut App, at: (f32, f32)| { s.ctx_at = Some(at); s.ctx_menu = Default::default(); popup::opened(s, "sc_ctx_menu") };
     body
         .child(caption(t, "Near the window's edge it opens on the pointer's other side".into()))
@@ -1062,7 +1062,7 @@ const FRUIT: ListComboBoxProps<App> = ListComboBoxProps { key: "sc_fruit", popup
 fn weekday_rows(s: &App, t: &Theme) -> El {
     col().pt(8.0).pb(8.0).w_full().children(WEEKDAYS.iter().enumerate().map(|(i, &(key, label))| {
         let mut r = row().key(key).label(label).w_full().h(24.0).pl(8.0).pr(8.0).center_y()
-            .child(text(label).font(t.body()).rounded_lines().color(t.content_color))
+            .child(text(label).font(t.body()).rounded_lines().trim_lines().color(t.content_color))
             .on_press_tx(move |s: &mut App, tx| { tx.instant(); s.combo_choice = i; s.combo_open = false });
         if let Some(bg) = t.simple_list_item.colors.background_for(i == s.combo_choice, true) { r = r.fill(bg) }
         r
@@ -2346,7 +2346,7 @@ mod tests {
                             .child(
                                 text("Project Settings")
                                     .font(H1)
-                                    .rounded_lines()
+                                    .rounded_lines().trim_lines()
                                     .color(t.content_color),
                             )
                             .child(
@@ -2395,7 +2395,7 @@ mod tests {
                                                         text("Indexing workspace dependencies...")
                                                             .key("overflow_label")
                                                             .font(t.body())
-                                                            .rounded_lines()
+                                                            .rounded_lines().trim_lines()
                                                             .single_line()
                                                             .color(t.content_color),
                                                     ),

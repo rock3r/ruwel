@@ -39,7 +39,7 @@ const SPLITS: [(&str, &str, Option<f32>, Option<f32>); 4] = [
 fn pane(t: &Theme, key: String, label: &str) -> El {
     // `Box(Modifier.fillMaxSize()) { Text(label, Modifier.padding(8.dp)) }`.
     col().key(key).w_full().h_full().padding(8.0).items_start()
-        .child(text(label.to_string()).font(t.body()).rounded_lines().color(t.content_color))
+        .child(text(label.to_string()).font(t.body()).rounded_lines().trim_lines().color(t.content_color))
 }
 
 fn block(s: &State, cx: &Cx<State>, dark: bool, scale: f32) -> El {

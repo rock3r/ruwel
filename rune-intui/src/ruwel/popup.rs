@@ -680,7 +680,7 @@ mod tests {
         }
         /// A text input keyed `key` itself, so the test can focus it: Ruwel's text field keys its box.
         fn field(t: &Theme, key: &'static str, edit: &TextEdit, access: fn(&mut K) -> &mut TextEdit) -> El {
-            rune::text_input(edit, t.body()).single_line().key(key).w(120.0).on_edit(move |s: &mut K| access(s))
+            rune::text_input(edit, t.body()).rounded_lines().trim_lines().single_line().key(key).w(120.0).on_edit(move |s: &mut K| access(s))
         }
         fn v(s: &K, cx: &mut rune::Cx<K>) -> El {
             let t = &Theme::light();

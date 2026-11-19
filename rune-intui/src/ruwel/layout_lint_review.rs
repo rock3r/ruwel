@@ -185,7 +185,7 @@ fn an_end_packed_label_that_pushes_its_mate_past_the_start_is_blamed() {
         col().pl(40.0).child(
             row().key("row").w(223.0).justify_end()
                 .child(el().key("chip").w(40.0).h(16.0).fill(Color::WHITE))
-                .child(text(LABEL).key("lbl").font(crate::ruwel::Theme::light().body()).rounded_lines()),
+                .child(text(LABEL).key("lbl").font(crate::ruwel::Theme::light().body()).rounded_lines().trim_lines()),
         )
     }
     let vs = lint_of(view);

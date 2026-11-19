@@ -62,7 +62,7 @@ fn props() -> MenuProps<State> {
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = Theme::light();
     let area = col().w_full().h_full().items_start()
-        .child(col().padding(8.0).child(text("Right-click anywhere here").font(t.body()).color(t.content_color)));
+        .child(col().padding(8.0).child(text("Right-click anywhere here").font(t.body()).rounded_lines().trim_lines().color(t.content_color)));
     let open = |s: &mut State, at: (f32, f32)| { s.at = Some(at); s.menu = MenuState::default(); opened(s, "csm_menu") };
     // As in the other menu fixtures: a press on empty space keeps the focus, as in Compose.
     let root = row().w_full().h_full().role("none").on_press(|_: &mut State| {}).preserve_focus_on_press(true);

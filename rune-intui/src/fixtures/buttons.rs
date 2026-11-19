@@ -63,7 +63,7 @@ mod tests {
     /// the unmerged Text measured 45 px from the top and 31 px tall (22.5 and 15.5 dp). At 1x the
     /// oracle does not run, so the values are Compose's rounding of the same layout: the 15.73 dp
     /// line rounded to 16 px, centred in the 28 dp button at 16 dp, so 22 px from the top.
-    /// `LINE_TRIM_SHIM` gives Rune the line box Compose rounds to, and Rune centres it on whole device
+    /// Rune trims the label's line as Compose does (`El::trim_lines`), and centres it on whole device
     /// pixels as Compose does, so the label lands on Jewel's pixels at both scales.
     #[test]
     fn the_ok_label_has_jewels_top_and_height_in_device_pixels() {
@@ -74,6 +74,49 @@ mod tests {
             // Compose places a layout on whole device pixels, rounding half up.
             let px = |v: f32| (v * scale + 0.5).floor();
             assert_eq!((px(label.rect[1]), label.rect[3] * scale), (top, height), "{scale}x: {:?}", label.rect);
+        }
+    }
+
+    /// The labels' glyphs at 1.25x, drawn headless, land on the rows where Jewel draws them. The rows
+    /// are the solid rows of each label's ink: rows where some pixel differs from the button's fill
+    /// by more than half of the most any pixel of the button's inside does. "OK" and "Cancel" have no
+    /// descender, so the last solid row is the baseline's. In device pixels from the window's top,
+    /// Jewel's are rows 32 to 43 for both buttons. They were measured on the headless oracle with
+    /// its `SCALE` set to 1.25 (jewel-oracle `Main.kt`, buttons fixture, `normal.png`), with the
+    /// same rule. Ruwel before the trim (`El::trim_lines`), with Inter's natural height as its line
+    /// height, drew both labels one row higher, on rows 31 to 42, although its line was as tall.
+    #[test]
+    fn the_labels_glyphs_sit_on_jewels_rows_at_a_fractional_scale() {
+        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        let scale = 1.25_f32;
+        let mut rt = ruwel::fonts::runtime(State::default(), view, <State as Spec>::SIZE, rune::Env::new(false, scale));
+        // The parity snaps blend in sRGB, as a Rune app does by default (`App::new`).
+        rt.set_srgb_blend(true);
+        settle(&mut rt);
+        let gpu = Gpu::headless();
+        let (w, h) = ((rt.viewport.0 * scale).round() as u32, (rt.viewport.1 * scale).round() as u32);
+        let format = if rt.srgb_blend() { OFFSCREEN_FORMAT.remove_srgb_suffix() } else { OFFSCREEN_FORMAT };
+        let mut renderer = Renderer::new(&gpu.device, format);
+        renderer.set_srgb_blend(rt.srgb_blend());
+        let target = Offscreen::with_format(&gpu.device, w, h, format);
+        renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+        renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, (w, h));
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        renderer.draw(&mut enc, &target.view, rt.clear_color());
+        target.copy(&mut enc);
+        renderer.submit(&gpu.queue, enc);
+        let px = target.read(&gpu.device);
+        let at = |x: u32, y: u32| { let i = ((y * w + x) * 4) as usize; [px[i], px[i + 1], px[i + 2]] };
+        for key in ["ok", "cancel"] {
+            let r = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).expect("the button").rect;
+            // The button's inside, 6 px clear of its border and its rounded corners.
+            let (x0, x1) = ((r[0] * scale) as u32 + 6, ((r[0] + r[2]) * scale) as u32 - 6);
+            let (y0, y1) = ((r[1] * scale) as u32 + 3, ((r[1] + r[3]) * scale) as u32 - 3);
+            let fill = at(x0, y0);
+            let ink = |y: u32| (x0..x1).map(|x| (0..3).map(|c| at(x, y)[c].abs_diff(fill[c])).max().unwrap()).max().unwrap();
+            let most = (y0..y1).map(ink).max().unwrap();
+            let solid: Vec<u32> = (y0..y1).filter(|&y| u32::from(ink(y)) * 2 > u32::from(most)).collect();
+            assert_eq!((solid.first().copied(), solid.last().copied()), (Some(32), Some(43)), "{key}: solid ink rows {solid:?}");
         }
     }
 

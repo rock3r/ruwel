@@ -304,7 +304,7 @@ fn tree_row<S: super::HasIx>(t: &Theme, chevrons: &(El, El), tree_key: &'static 
     let (c, m) = (&t.lazy_tree.colors, &t.lazy_tree.metrics);
     let lm = &m.simple_list_item_metrics;
     let content_color = c.content_for(r.selected, false).unwrap_or(t.content_color);
-    let label = if r.matches.is_empty() { text(r.label.clone()).font(t.body()).rounded_lines().single_line().color(content_color) }
+    let label = if r.matches.is_empty() { text(r.label.clone()).font(t.body()).rounded_lines().trim_lines().single_line().color(content_color) }
         else { super::selectable_list::matched_label(t, &r.label, content_color, &r.matches) };
     let key = r.key.clone();
     // The row's own click (`clickable` on the content, BasicLazyTree.kt:205-214): a click or, the

@@ -104,15 +104,17 @@ fn link_impl<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32, key: &'s
     // drawn only for keyboard focus.
     let mut r = row().key(key).role("button").label(label).focusable(enabled).disabled(!enabled)
         .radius(m.focus_halo_corner_size).focus_ring(t.global_metrics.outline_width, 0.0, t.global_colors.outlines.focused)
-        .center_y().gap(m.text_icon_gap).child(text(label).font(font).rounded_lines().color(color));
+        .center_y().gap(m.text_icon_gap).child(text(label).font(font).rounded_lines().trim_lines().color(color));
     // The underline runs under the text only: it is pinned in the row, short of the icon by the
     // icon and the gap, and as far down as the text sits once the row centres it beside the icon.
     // Rune rounds that centring to device pixels, as Compose does (rune-pixel-centring.patch), and
     // the underline is out of the flow, so it takes the same rounding here.
     if underline && enabled {
         let (icon_w, icon_h) = icon.as_ref().map_or((0.0, 0.0), |i| (i.width + m.text_icon_gap, i.height));
-        let text_top = centred_on_pixels((font.line_height.max(icon_h) - font.line_height) / 2.0, scale);
-        let (top, thickness) = underline_box(font.size, font.line_height);
+        // The label is one trimmed line (`El::trim_lines`), as tall as Compose's: 15.5 pt at 2x.
+        let line = t.default_text_style.compose_lines(scale).map_or(font.line_height, |c| c.single / scale);
+        let text_top = centred_on_pixels((line.max(icon_h) - line) / 2.0, scale);
+        let (top, thickness) = underline_box(font.size, line);
         r = r.child(el().pin(Some(0.0), Some(text_top + top), Some(icon_w), None).h(thickness).fill(color));
     }
     if let Some(icon) = icon { r = r.child(icon.el); }

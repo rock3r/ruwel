@@ -504,7 +504,7 @@ fn search_field(t: &Theme, icons: Option<&Icons>, scale: f32, ss: &SpeedSearch, 
     let min_w = rune::text::measure("HHHHHHHHHH", &[], t.body(), None).0;
     let caret_x = super::caret::advance(&value[..ss.caret().min(value.len())], t.body());
     let line = rune::el()
-        .child(text(value.to_string()).font(t.body()).single_line().color(color).min_w(min_w))
+        .child(text(value.to_string()).font(t.body()).rounded_lines().trim_lines().single_line().color(color).min_w(min_w))
         .child(super::caret::caret(caret_color, caret_x, scale, ss.caret_epoch));
     row().min_h(tf.metrics.min_size.height).center_y().child(leading).child(line)
 }

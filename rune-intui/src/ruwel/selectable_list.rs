@@ -90,7 +90,7 @@ pub fn simple_list_item_matched(t: &Theme, label: &str, selected: bool, active: 
     let (c, m) = (&t.simple_list_item.colors, &t.simple_list_item.metrics);
     let content = c.content_for(selected, active).unwrap_or(t.content_color);
     let label = if matches.is_empty() {
-        text(label.to_string()).font(t.body()).rounded_lines().single_line().truncate().color(content)
+        text(label.to_string()).font(t.body()).rounded_lines().trim_lines().single_line().truncate().color(content)
     } else { matched_label(t, label, content, matches) };
     let mut inner = row().w_full().h_full().center_y().gap(m.icon_text_gap)
         .pl(m.inner_padding.start).pr(m.inner_padding.end).pt(m.inner_padding.top).pb(m.inner_padding.bottom)
@@ -138,8 +138,10 @@ fn match_boxes(label: &str, style: rune::TextStyle, matches: &[Range<usize>]) ->
 /// padding: the leading Rune's line box lacks against the line height, split as Compose's
 /// `getBoundingBox` puts it (see [`matched_label`]).
 fn highlight_spread(t: &Theme, style: rune::TextStyle) -> (f32, f32) {
-    let leading = (t.default_text_style.line_height - style.line_height).max(0.0);
     let natural = style.size * super::theme::INTER_LINE_EM;
+    // The trimmed line the label takes at 2x, where the parity run measures it: 15.5 points.
+    let trimmed = t.default_text_style.compose_lines(2.0).map_or(natural, |c| c.single / 2.0);
+    let leading = (t.default_text_style.line_height - trimmed).max(0.0);
     let below = ((t.default_text_style.line_height - natural) * (1.0 - INTER_ASCENT_SHARE)).clamp(0.0, leading);
     (leading - below, below)
 }
@@ -154,8 +156,8 @@ pub(crate) fn matched_label(t: &Theme, label: &str, content: rune::Color, matche
     let spans: Vec<rune::Span> = matches.iter().map(|r| rune::Span::new(r.start, r.end).color(mc.foreground)).collect();
     // Compose's `getBoundingBox` gives the line untrimmed, `lineHeight` (17 points) tall, while the
     // text takes the trimmed line, Inter's ascent and descent, rounded up to device pixels with the
-    // baseline kept a descent above its bottom; Rune's line box (`TextStyle::rune_line_height`) ends
-    // where Compose's does. The untrimmed line spreads its leading over Inter's natural height in
+    // baseline kept a descent above its bottom; Rune's trimmed line (`El::trim_lines`) ends where
+    // Compose's does. The untrimmed line spreads its leading over Inter's natural height in
     // proportion to the ascent and descent (`LineHeightStyle.Alignment.Proportional`), from that
     // baseline: the descent's share goes below the box, and the rest, with the rounding, above it.
     let (above, below) = highlight_spread(t, style);
@@ -170,7 +172,7 @@ pub(crate) fn matched_label(t: &Theme, label: &str, content: rune::Color, matche
         let fill = el().fill(mc.start_background).pixel_snap(false);
         stack = stack.child(fill.pin(Some(x0), Some(-mm.padding.top - above), None, Some(-mm.padding.bottom - below)).w(x1 - x0).radius(radius));
     }
-    stack.child(text(label.to_string()).spans(spans).font(style).rounded_lines().single_line().truncate().color(content))
+    stack.child(text(label.to_string()).spans(spans).font(style).rounded_lines().trim_lines().single_line().truncate().color(content))
 }
 
 /// Jewel's `SelectableLazyColumn`: the list keyed `key`, its state at `access`, its rows drawn as

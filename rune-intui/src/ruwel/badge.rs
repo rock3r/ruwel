@@ -26,7 +26,7 @@ pub fn badge<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, label: &
     // radius to half the shorter side, so 100% is a pill.
     let [w, h] = cx.layout_size(key).unwrap_or([m.min_height, m.min_height]);
     b = b.radius(m.corner_size.resolve(w, h)).fill(c.background_for(st))
-        .child(text(label).font(t.typography.small.to_rune()).rounded_lines().color(c.content_for(st)));
+        .child(text(label).font(t.typography.small.to_rune()).rounded_lines().trim_lines().color(c.content_for(st)));
     let Some(on_click) = on_click else { return b.no_focus_ring() };
     b = b.label(label).role("button").focusable(enabled).disabled(!enabled);
     // Jewel's `focusOutline`: the global outline width, outside the shape, in the focused outline

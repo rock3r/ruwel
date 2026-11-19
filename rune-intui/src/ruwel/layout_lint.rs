@@ -2080,7 +2080,7 @@ mod tests {
         // Measure the exact laid-out width and height through Runtime::elements() at 2x scale.
         fn probe(_: &(), _: &mut Cx<()>) -> El {
             let body = crate::ruwel::Theme::light().body();
-            col().items_start().child(text(LABEL).key("lbl").font(body).rounded_lines())
+            col().items_start().child(text(LABEL).key("lbl").font(body).rounded_lines().trim_lines())
         }
         let mut rt = crate::ruwel::fonts::runtime((), probe, (400.0, 200.0), Env::new(false, 2.0));
         rt.frame(0.0);
@@ -2093,19 +2093,19 @@ mod tests {
         // Cases 1-4: lone ~222 pt label in 189 pt, 160 pt, 150 pt and 60 pt boxes, both stretched
         // (`col().w(w)`) and left-aligned (`col().w(w).items_start()`), reports true point excess.
         fn box_189(_: &(), _: &mut Cx<()>) -> El {
-            col().child(col().w(189.0).child(text(LABEL).key("lbl").font(crate::ruwel::Theme::light().body()).rounded_lines()))
+            col().child(col().w(189.0).child(text(LABEL).key("lbl").font(crate::ruwel::Theme::light().body()).rounded_lines().trim_lines()))
         }
         fn box_160(_: &(), _: &mut Cx<()>) -> El {
-            col().child(col().w(160.0).child(text(LABEL).key("lbl").font(crate::ruwel::Theme::light().body()).rounded_lines()))
+            col().child(col().w(160.0).child(text(LABEL).key("lbl").font(crate::ruwel::Theme::light().body()).rounded_lines().trim_lines()))
         }
         fn box_150(_: &(), _: &mut Cx<()>) -> El {
-            col().child(col().w(150.0).child(text(LABEL).key("lbl").font(crate::ruwel::Theme::light().body()).rounded_lines()))
+            col().child(col().w(150.0).child(text(LABEL).key("lbl").font(crate::ruwel::Theme::light().body()).rounded_lines().trim_lines()))
         }
         fn box_60(_: &(), _: &mut Cx<()>) -> El {
-            col().child(col().w(60.0).child(text(LABEL).key("lbl").font(crate::ruwel::Theme::light().body()).rounded_lines()))
+            col().child(col().w(60.0).child(text(LABEL).key("lbl").font(crate::ruwel::Theme::light().body()).rounded_lines().trim_lines()))
         }
         fn box_189_start(_: &(), _: &mut Cx<()>) -> El {
-            col().child(col().w(189.0).items_start().child(text(LABEL).key("lbl").font(crate::ruwel::Theme::light().body()).rounded_lines()))
+            col().child(col().w(189.0).items_start().child(text(LABEL).key("lbl").font(crate::ruwel::Theme::light().body()).rounded_lines().trim_lines()))
         }
         for (box_w, view) in [
             (189.0_f32, box_189 as fn(&(), &mut Cx<()>) -> El),
@@ -2132,7 +2132,7 @@ mod tests {
             let body = crate::ruwel::Theme::light().body();
             col().child(
                 row().w(223.0)
-                    .child(text(LABEL).key("lbl").font(body).rounded_lines())
+                    .child(text(LABEL).key("lbl").font(body).rounded_lines().trim_lines())
                     .child(el().key("chip").w(40.0).h(16.0).fill(Color::WHITE)),
             )
         }
@@ -2140,7 +2140,7 @@ mod tests {
             let body = crate::ruwel::Theme::light().body();
             col().child(
                 row().w(223.0)
-                    .child(text(LABEL).key("lbl").font(body).rounded_lines().grow(1.0).min_w(0.0))
+                    .child(text(LABEL).key("lbl").font(body).rounded_lines().trim_lines().grow(1.0).min_w(0.0))
                     .child(el().key("chip").w(40.0).h(16.0).fill(Color::WHITE)),
             )
         }
@@ -2148,7 +2148,7 @@ mod tests {
             let body = crate::ruwel::Theme::light().body();
             col().child(
                 row().w(223.0)
-                    .child(text(LABEL).key("lbl").font(body).rounded_lines().truncate().grow(1.0).min_w(0.0))
+                    .child(text(LABEL).key("lbl").font(body).rounded_lines().trim_lines().truncate().grow(1.0).min_w(0.0))
                     .child(el().key("chip").w(40.0).h(16.0).fill(Color::WHITE)),
             )
         }
@@ -2168,11 +2168,11 @@ mod tests {
         // Case 6: label in a 6 pt tall unclipped box (fixed on the text or on its parent).
         fn short_self(_: &(), _: &mut Cx<()>) -> El {
             let body = crate::ruwel::Theme::light().body();
-            col().items_start().child(text(LABEL).key("lbl").font(body).rounded_lines().h(6.0))
+            col().items_start().child(text(LABEL).key("lbl").font(body).rounded_lines().trim_lines().h(6.0))
         }
         fn short_parent(_: &(), _: &mut Cx<()>) -> El {
             let body = crate::ruwel::Theme::light().body();
-            col().child(col().h(6.0).items_start().child(text(LABEL).key("lbl").font(body).rounded_lines()))
+            col().child(col().h(6.0).items_start().child(text(LABEL).key("lbl").font(body).rounded_lines().trim_lines()))
         }
         for (tag, view) in [("self h(6)", short_self as fn(&(), &mut Cx<()>) -> El), ("parent h(6)", short_parent)] {
             let vs = run_once(view);
@@ -2191,11 +2191,11 @@ mod tests {
     fn text_overflow_ignores_body_text_stretched_to_row_height_but_catches_h1_at_same_height() {
         fn body_stretched(_: &(), _: &mut Cx<()>) -> El {
             let body = crate::ruwel::Theme::light().body();
-            col().child(row().h(24.0).pl(8.0).pr(8.0).child(text("Three").font(body).rounded_lines()))
+            col().child(row().h(24.0).pl(8.0).pr(8.0).child(text("Three").font(body).rounded_lines().trim_lines()))
         }
         fn h1_narrow(_: &(), _: &mut Cx<()>) -> El {
             let h1 = crate::ruwel::Theme::light().typography.h1_text_style.to_rune();
-            col().child(row().w(90.0).h(24.0).child(text("Heading copy").key("h1").font(h1).rounded_lines().grow(1.0).min_w(0.0)))
+            col().child(row().w(90.0).h(24.0).child(text("Heading copy").key("h1").font(h1).rounded_lines().trim_lines().grow(1.0).min_w(0.0)))
         }
         assert_eq!(count_rule(&run_view(body_stretched, VIEW), "text-overflow"), 0);
         let vs = run_view(h1_narrow, VIEW);
@@ -3148,7 +3148,7 @@ mod tests {
         fn clean(_: &(), _: &mut Cx<()>) -> El {
             let dark = crate::ruwel::Theme::dark();
             col().w_full().h_full().fill(dark.global_colors.panel_background).padding(12.0).gap(8.0)
-                .child(text("Secondary info token").key("info").font(dark.body()).color(dark.global_colors.text.info))
+                .child(text("Secondary info token").key("info").font(dark.body()).rounded_lines().trim_lines().color(dark.global_colors.text.info))
                 .child(
                     row().key("dis_btn").role("button").label("Disabled").disabled(true).w(120.0).h(28.0).px(8.0).center_y()
                         .fill(c("#2B2D30"))

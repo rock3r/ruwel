@@ -15,12 +15,15 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-element-info.patch` | Laid-out text size, truncation and clip axes on `ElementInfo` (#289) |
 | `rune-inline-box.patch` | Elements set in a text's lines: `El::inline` and `rune::text::measure_inline` (#349) |
 | `rune-underline.patch` | Underlines placed and sized from the font's `post` table, as Skia's (#342) |
+| `rune-line-trim.patch` | `El::trim_lines`: the leading above a text's first line and below its last line taken off, as Compose does (anomalyco/rune#107) |
 
 Each patch owns its files: no two patches change the same file. That keeps each patch separable
-from the others when Rune moves on. `rune-underline.patch` is one exception, described in its
-section. There is one more: `rune-pixel-centring.patch` and
+from the others when Rune moves on. `rune-underline.patch` and `rune-line-trim.patch` are
+exceptions, described in their sections. There is one more: `rune-pixel-centring.patch` and
 `rune-inline-box.patch` both change `crates/rune/src/runtime/anchor.rs`, where Rune places
-elements, and the inline-box patch must go on after the pixel-centring one.
+elements, and the inline-box patch must go on after the pixel-centring one. `rune-line-trim.patch`
+goes on last and changes files that earlier patches change too, because Rune computes where a
+text's lines start in each place that draws, hits or reports them (see its section).
 
 ## rune-underline.patch
 
@@ -465,6 +468,52 @@ whole, a taller box making its line taller, presses on the child (also after a s
 accessibility bounds, and `measure_inline`. `inline_content_draws_in_boxes_and_names_the_body_with_its_text`
 in `rune-intui/src/ruwel/got_it.rs` and the `got_it_inline` fixture need the patch to build.
 
+## rune-line-trim.patch
+
+This patch adds `El::trim_lines`, which takes the leading off above a text's first line and below
+its last line, as Compose's default `LineHeightStyle` (`Trim.Both`) does. One line is then as tall
+as the font's ascent and descent, `n` lines at line height `h` are `(n - 1) * h + ascent + descent`,
+and the first baseline sits one ascent below the text's top. Before it, Ruwel gave Rune a shorter
+line height for each style instead (`LINE_TRIM_SHIM`, anomalyco/rune#107).
+
+Parley still lays the text out with whole line boxes. The patch reads the trim from the first and
+last lines (`text::line_trim` in `crates/rune/src/text/line_metrics.rs`): the space between a line
+box and its content, which is the fonts' ascent and descent, or an inline box that is taller. It
+takes the ascent and descent from the shaped runs, unrounded, because Parley's own content box
+rounds each to whole pixels, and Skia rounds only their sum. The text's height loses both parts.
+Every place that turns a text's top into the top of its lines moves up by the top part. A caret, a
+selection and a link stay inside the trimmed lines (`text::trim_box`), as in Compose, whose trimmed
+lines bound them:
+
+| File | What it places |
+| --- | --- |
+| `runtime/commit/text_layout.rs` | `text_extent`, for flights and inline boxes, and the measured height |
+| `runtime/paint/content.rs` | The glyphs, and which spec the selection highlights use |
+| `runtime/paint/helpers.rs` | A field's caret and IME area as painted |
+| `runtime/selection/selectable.rs` | Selection highlights, in fields and in selectable text |
+| `runtime/selection/caret.rs` | A field's caret for scrolling |
+| `runtime/selection/click.rs`, `runtime/input/secondary.rs`, `runtime/input/press_observer.rs` | Presses on a field |
+| `runtime/selection/links.rs` | Link boxes, and the boxes of a selection that the view reads |
+| `a11y/text.rs` | Text runs in the accessibility tree |
+| `runtime/elements.rs` | The text size on `ElementInfo` |
+
+`runtime/types.rs` adds `Node::text_top`, which most of them use. Several of these files are
+changed by `rune-ruwel-input.patch`, `rune-element-info.patch` or `rune-inline-box.patch` too, so
+this patch must go on after them. Without the trim a text lays out exactly as before.
+
+With `El::rounded_lines`, a trimmed height rounds to the nearest device pixel, as Skia rounds a
+line, and not up. One line of Inter then has Compose's height at every common scale (see
+[THEME.md](THEME.md)).
+
+`crates/rune/src/runtime/line_trim_tests.rs` checks one line's height against the font's ascent and
+descent, the height of several lines, the rounding, the first baseline as the layout and the
+painting origin place it, the accessibility tree's first line, a link's box, a field's caret, and
+that a press on a field's second line lands on that line. That test fails when presses are mapped
+from the untrimmed top. A text cut by `El::max_lines` takes its last shown line's bottom from the
+unrounded descent too, as `text::line_trim` does, so it is as tall as the same lines uncut.
+`a_clamped_text_is_as_tall_as_the_same_lines_uncut` checks this at 1x to 2x; with Parley's rounded
+descent, one line of Inter 13 at 1.75x was a device pixel short.
+
 ## Updating Rune
 
 Rune merges between 10 and 250 commits a day (counted from its history, 22 October to 18 November
@@ -503,7 +552,7 @@ script stops after step 4 with the error. Fix the patch in `vendor/rune` and run
 same way. When the new Rune needs a change in Ruwel itself, make it under `rune-intui` before
 `--continue`: the update commits `rune-intui` with the patches. For example, Rune 415b03be stopped
 rounding a text's height to device pixels unless the text asks for `El::rounded_lines`, so every
-Ruwel text now asks for it, as `LINE_TRIM_SHIM` expects.
+Ruwel text now asks for it.
 
 ### Existing checkouts
 

@@ -44,7 +44,7 @@ fn field<S: HasIx>(t: &Theme, key: &'static str, edit: &TextEdit, placeholder: &
             ]
         });
     }
-    let input = text_input(edit, t.body()).single_line().on_edit(move |s: &mut S| access(s))
+    let input = text_input(edit, t.body()).rounded_lines().trim_lines().single_line().on_edit(move |s: &mut S| access(s))
         .placeholder(placeholder, c.placeholder).color(content).caret(caret, t.extras.text_selection_background)
         .disabled(!enabled).w_full()
         // The field's press, down and up, goes to its drag too (`input_press_drags`, from

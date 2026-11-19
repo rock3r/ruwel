@@ -737,7 +737,7 @@ fn the_runners_name_the_same_keys() {
 fn a_letter_types_into_a_field() {
     struct F { edit: rune::TextEdit }
     fn view(s: &F, _: &mut rune::Cx<F>) -> rune::El {
-        rune::col().child(rune::text_input(&s.edit, ruwel::Theme::light().body()).key("field").on_edit(|s: &mut F| &mut s.edit).w(100.0))
+        rune::col().child(rune::text_input(&s.edit, ruwel::Theme::light().body()).rounded_lines().trim_lines().key("field").on_edit(|s: &mut F| &mut s.edit).w(100.0))
     }
     let mut rt = ruwel::fonts::runtime(F { edit: rune::TextEdit::new("") }, view, (200.0, 100.0), Env::new(false, 2.0));
     rt.frame(1.0 / 60.0);
