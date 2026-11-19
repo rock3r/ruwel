@@ -47,7 +47,7 @@
 //! Known cases where a fixture or showcase page trips a rule because of an upstream Jewel bug live
 //! in `parity/allowed_lint.json`, judged through [`LintLedger`] with the same rules as
 //! `parity/allowed_differences.json`: every entry needs a one-line reason and an open owner issue
-//! tracking a fix, and stale or exceeded entries fail.
+//! tracking a fix, and stale, exceeded or loose entries fail.
 
 use rune::render::{
     Instance, KIND_BACKDROP_BLUR, KIND_EFFECT, KIND_GLYPH, KIND_GRADIENT, KIND_IMAGE, KIND_LAYER,
@@ -1934,6 +1934,27 @@ pub fn parse_allowances(text: &str) -> Result<Vec<AllowEntry>, String> {
     Ok(out)
 }
 
+/// The share of a limit that an allowance may leave unused. An entry whose largest measured value
+/// is under `limit * (1 - LOOSE_SHARE)` is loose and fails, so a limit comes down after a fix and
+/// cannot hide a new divergence under it. The same share applies to `max` in
+/// `parity/allowed_differences.json` and to `max_overflow_pt` here. docs/PARITY_HARNESS.md explains
+/// the value.
+pub const LOOSE_SHARE: f64 = 0.2;
+
+/// Whether a limit is loose for `measured`, the largest value among the checks that its entry
+/// covers: under `limit * (1 - LOOSE_SHARE)`. A limit of 0 is never loose.
+pub fn is_loose(limit: f64, measured: f64) -> bool {
+    limit > 0.0 && measured < limit * (1.0 - LOOSE_SHARE)
+}
+
+/// The status of an applied entry whose limit is loose.
+pub fn loose_status(key: &str, limit: f64, measured: f64) -> String {
+    format!(
+        "loose: measured {measured} under limit {limit} (less than {}% of it); lower {key} to the measured value",
+        ((1.0 - LOOSE_SHARE) * 100.0).round()
+    )
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Use {
     Applied,
@@ -1951,7 +1972,8 @@ pub struct LintVerdict {
 /// entry in that scope applied without being exceeded.
 pub struct LintLedger {
     entries: Vec<AllowEntry>,
-    uses: Vec<Vec<(Use, String)>>,
+    /// Each use: how the entry was used, where, and the violation's overflow in points.
+    uses: Vec<Vec<(Use, String, f64)>>,
 }
 
 impl LintLedger {
@@ -1974,31 +1996,37 @@ impl LintLedger {
             Some(max_pt) => (v.overflow_pt as f64) <= max_pt,
             None => true,
         };
+        let overflow = v.overflow_pt as f64;
         if fits {
-            self.uses[i].push((Use::Applied, where_));
+            self.uses[i].push((Use::Applied, where_, overflow));
             LintVerdict { ok: true, allowed_by: Some(e.id.clone()) }
         } else {
-            self.uses[i].push((Use::Insufficient, where_));
+            self.uses[i].push((Use::Insufficient, where_, overflow));
             LintVerdict { ok: false, allowed_by: None }
         }
     }
 
-    /// One report item per entry in this ledger's scope. Only an entry that applied and was never
-    /// exceeded has `"ok": true`.
+    /// One report item per entry in this ledger's scope. Only an entry that applied, was never
+    /// exceeded and is not loose has `"ok": true`. `measured_overflow_pt` is the largest overflow
+    /// among the violations the entry covered.
     pub fn report(&self) -> Vec<Value> {
         self.entries
             .iter()
             .zip(&self.uses)
             .map(|(e, uses)| {
-                let has = |u: Use| uses.iter().any(|(x, _)| *x == u);
+                let has = |u: Use| uses.iter().any(|(x, ..)| *x == u);
+                let measured = uses.iter().map(|(.., o)| *o).reduce(f64::max);
                 let (ok, status) = if has(Use::Insufficient) {
-                    (false, "insufficient: a matching violation exceeded max_overflow_pt; inspect it and fix or update the allowance")
+                    (false, "insufficient: a matching violation exceeded max_overflow_pt; inspect it and fix or update the allowance".to_string())
                 } else if has(Use::Applied) {
-                    (true, "applied")
+                    match (e.max_overflow_pt, measured) {
+                        (Some(max_pt), Some(m)) if is_loose(max_pt, m) => (false, loose_status("max_overflow_pt", max_pt, m)),
+                        _ => (true, "applied".to_string()),
+                    }
                 } else {
-                    (false, "stale: matched no violation in this run; remove it or fix its target")
+                    (false, "stale: matched no violation in this run; remove it or fix its target".to_string())
                 };
-                let mut at: Vec<&str> = uses.iter().map(|(_, t)| t.as_str()).collect();
+                let mut at: Vec<&str> = uses.iter().map(|(_, t, _)| t.as_str()).collect();
                 at.dedup();
                 let allow = match e.max_overflow_pt {
                     Some(max_pt) => json!({ "max_overflow_pt": max_pt }),
@@ -2014,6 +2042,7 @@ impl LintLedger {
                     "owner": e.owner,
                     "ok": ok,
                     "status": status,
+                    "measured_overflow_pt": if e.max_overflow_pt.is_some() { json!(measured) } else { Value::Null },
                     "at": at,
                 })
             })
@@ -2438,6 +2467,49 @@ mod tests {
         let rep2 = ledger2.report();
         assert_eq!(rep2[0]["ok"], json!(false));
         assert!(rep2[0]["status"].as_str().unwrap().starts_with("insufficient:"));
+    }
+
+    /// An entry whose largest covered overflow is under 80% of `max_overflow_pt` is loose and
+    /// fails; at 80% or more it applies. Only violations of the entry's own rule count.
+    #[test]
+    fn ledger_fails_a_loose_limit() {
+        let src = r##"{"version":1,"entries":[{"id":"cap","scope":"fixture","rule":"escape",
+            "target":{"fixture":"sliders","scene":"*","key":"sl_fill"},"allow":{"max_overflow_pt":2.0},"reason":"r","owner":"#365"}]}"##;
+        let entries = parse_allowances(src).unwrap();
+        let v = |rule: &str, overflow_pt: f32| Violation {
+            rule: rule.into(),
+            element_key: Some("sl_fill".into()),
+            key: "sl_fill".into(),
+            path: "#0/sl_fill".into(),
+            text: None,
+            overflow_pt,
+            detail: String::new(),
+        };
+        let report = |vs: &[Violation]| {
+            let mut ledger = LintLedger::new(&entries, Scope::Fixture);
+            for x in vs {
+                ledger.judge(Some("sliders"), "normal", x);
+            }
+            ledger.report().remove(0)
+        };
+        // 1.5 of 2.0 is 75%: loose, with the measured value and the limit in the status.
+        let r = report(&[v("escape", 1.5), v("escape", 0.5)]);
+        assert_eq!(r["ok"], json!(false), "{r}");
+        assert_eq!(r["status"].as_str().unwrap().split(';').next().unwrap(), "loose: measured 1.5 under limit 2 (less than 80% of it)");
+        assert_eq!(r["measured_overflow_pt"], json!(1.5));
+        // The largest covered value counts: 1.6 is 80%, so the entry fits.
+        let r = report(&[v("escape", 0.5), v("escape", 1.6)]);
+        assert_eq!((r["ok"].clone(), r["status"].clone()), (json!(true), json!("applied")), "{r}");
+        // A violation of another rule on the same element is not the entry's, so it neither
+        // applies the entry nor counts towards its measured value.
+        let r = report(&[v("escape", 1.5), v("clip", 2.0)]);
+        assert!(r["status"].as_str().unwrap().starts_with("loose:"), "{r}");
+        // An insufficient entry still fails as insufficient.
+        let r = report(&[v("escape", 3.0)]);
+        assert!(r["status"].as_str().unwrap().starts_with("insufficient:"), "{r}");
+        // A limit of 0 is never loose, and nothing measured is stale, not loose.
+        assert!(!is_loose(0.0, 0.0));
+        assert!(report(&[])["status"].as_str().unwrap().starts_with("stale:"));
     }
 
     #[test]

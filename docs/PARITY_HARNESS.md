@@ -147,8 +147,41 @@ now. Each one has a reason and an owning issue. Generic budgets (chrome toleranc
 
 An entry applies only to the check it names, and only when that check fails without it. The
 comparator lists every entry in `report.json` (`allowed_differences`) and in its output. It fails the
-run if an entry is stale (it matched no check, or the check now passes without it) or insufficient
-(the check fails even with it). When a difference is fixed, remove its entry.
+run if an entry is stale (it matched no check, or the check now passes without it), insufficient
+(the check fails even with it) or loose (see below). When a difference is fixed, remove its entry.
+
+### Loose limits
+
+A limit must stay close to what it allows. The comparator fails an entry as loose when its limit is
+more than 20% above the largest value it covers:
+
+> loose when measured < limit × (1 − 0.2)
+
+The rule covers `max` of a `pixels` entry here and `max_overflow_pt` of an entry in
+`parity/allowed_lint.json`. The measured value is the largest one among the checks that the entry
+covers. For a lint entry, only violations of the entry's own rule count. The report gives it as
+`measured` (pixels) or `measured_overflow_pt` (lint), and the status names both numbers, for
+example `loose: measured 0.0207 under limit 0.03`. A limit of 0 is never loose. An entry that
+measured nothing is stale, not loose. The share, `LOOSE_SHARE`, is in
+`rune-intui/src/ruwel/layout_lint.rs`.
+
+Without this rule a limit only goes up. After a fix, a loose limit stays and can hide a new
+divergence under it. When an entry is loose, set its limit to the measured value and update the
+measured number and its source in the reason.
+
+Why 20%, and which runs judge it:
+
+- Entries are written with a limit of about 1.06 to 1.15 times the measured value, so a correct
+  entry starts at 87% to 94% of its limit.
+- On the on-screen gate report of #363 (gate run 44452824612, Apple M1 Max, 2x), every `max`
+  entry measured at least 87% of its limit, and every lint limit 100%. So the rule leaves main
+  green with room for a capture that measures a few percent lower.
+- The pixel limits were measured against on-screen goldens. A `--headless` run compares Rune with
+  the headless oracle's frames, which measure differently, so it does not judge `max` entries as
+  loose. It says so in its output. For example, `spinner-turned-edges-cpi-big-spin-896` measures
+  91% of its limit on screen but 75% headless, on the same Ruwel. The gate always uses on-screen goldens, so it judges them.
+- The layout linter reads only Rune's frames, so its values are the same in every run kind, and
+  `cargo test` judges lint limits too.
 
 ```json
 {

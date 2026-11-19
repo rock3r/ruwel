@@ -870,7 +870,12 @@ fn main() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let root = repo.join("out");
     let allowances = allowed::load(&repo.join("parity/allowed_differences.json")).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) });
+    // The pixel limits were measured against on-screen goldens. A --headless run's goldens are the
+    // headless oracle's frames, which measure differently, so it does not judge them as loose.
+    let headless = std::fs::read_to_string(root.join("jewel_screen/provenance.json")).ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok()).is_some_and(|p| p["kind"] == "headless");
     let mut ledger = Ledger::new(&allowances.entries);
+    if headless { ledger = ledger.without_loose_pixels(); }
     let lint_allowances = layout_lint::load_allowances(&repo.join("parity/allowed_lint.json"))
         .unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) });
     let mut lint_ledger = LintLedger::new(&lint_allowances, LintScope::Fixture);
@@ -999,6 +1004,7 @@ fn main() {
         println!("  {} shim {} in {}: {} ({}): {}", if s["ok"] == true { "ok  " } else { "FAIL" }, s["constant"].as_str().unwrap(), s["file"].as_str().unwrap(),
             s["reason"].as_str().unwrap_or("-"), s["owner"].as_str().unwrap_or("-"), s["status"].as_str().unwrap());
     }
+    if headless { println!("  (headless goldens: pixel limits are not judged as loose; see docs/PARITY_HARNESS.md)"); }
     println!("ALLOWED LINT (parity/allowed_lint.json): {} fixture entries", lint_entries.len());
     for e in &lint_entries {
         println!("  {} {} [{}] {} ({}): {}", if e["ok"] == true { "ok  " } else { "FAIL" }, e["id"].as_str().unwrap(), e["at"].as_array().unwrap().iter()

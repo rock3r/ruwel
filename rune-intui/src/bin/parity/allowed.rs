@@ -5,10 +5,13 @@
 //! An entry applies only to the exact check it names, and only when that check fails without it.
 //! Every entry must apply in every run: an entry that matched nothing, or that the check no longer
 //! needs, fails the run, so fixed divergences are removed from the file and not kept by accident.
+//! A `max` entry also fails when it is loose: its largest measured value is under 80% of the limit
+//! (`layout_lint::LOOSE_SHARE`), so a limit comes down after a fix.
 //!
 //! Shims are allowances that live in Ruwel's source code (a constant that bends Ruwel towards
 //! Jewel). The comparator cannot apply them, so it checks that each recorded shim still exists in
 //! the source with the recorded value, and that every `*_SHIM` constant in the source is recorded.
+use ruwel::layout_lint::{is_loose, loose_status};
 use serde_json::{Map, Value, json};
 use std::fmt;
 
@@ -309,10 +312,16 @@ enum Use { Applied, NotNeeded, Insufficient }
 pub struct Verdict { pub ok: bool, pub allowed_by: Option<String> }
 
 /// Applies entries to checks and remembers which entries were used, for the report.
-pub struct Ledger<'a> { entries: &'a [Entry], uses: Vec<Vec<(Use, String)>> }
+/// Each use keeps the measured metric, for the loose check.
+pub struct Ledger<'a> { entries: &'a [Entry], uses: Vec<Vec<(Use, String, Option<f64>)>>, judge_loose_pixels: bool }
 
 impl<'a> Ledger<'a> {
-    pub fn new(entries: &'a [Entry]) -> Ledger<'a> { Ledger { entries, uses: vec![vec![]; entries.len()] } }
+    pub fn new(entries: &'a [Entry]) -> Ledger<'a> { Ledger { entries, uses: vec![vec![]; entries.len()], judge_loose_pixels: true } }
+
+    /// Stops judging `max` entries as loose. The comparator calls it when the goldens are not
+    /// on-screen captures (a `--headless` run): the limits were measured on screen, and the
+    /// headless oracle's frames measure differently.
+    pub fn without_loose_pixels(mut self) -> Ledger<'a> { self.judge_loose_pixels = false; self }
 
     pub fn judge(&mut self, target: &Target, measure: &Measure) -> Verdict {
         let alone = measure.passes(None);
@@ -325,25 +334,33 @@ impl<'a> Ledger<'a> {
         } else {
             (Use::Insufficient, Verdict { ok: false, allowed_by: None })
         };
-        self.uses[i].push((use_, target.to_string()));
+        let value = match measure { Measure::Metric { value, .. } => Some(*value), _ => None };
+        self.uses[i].push((use_, target.to_string(), value));
         v
     }
 
-    /// One report item per entry. Only an entry that was applied is ok.
+    /// One report item per entry. Only an entry that was applied, and is not loose, is ok.
+    /// `measured` is the largest metric among the checks a `max` entry covered.
     pub fn report(&self) -> Vec<Value> {
         self.entries.iter().zip(&self.uses).map(|(e, uses)| {
-            let has = |u: Use| uses.iter().any(|(x, _)| *x == u);
+            let has = |u: Use| uses.iter().any(|(x, ..)| *x == u);
+            let measured = uses.iter().filter_map(|(.., v)| *v).reduce(f64::max);
             let (ok, status) = if has(Use::Insufficient) {
-                (false, "insufficient: the check fails even with this entry; Rune changed, so look again and update or remove it")
+                (false, "insufficient: the check fails even with this entry; Rune changed, so look again and update or remove it".to_string())
             } else if has(Use::Applied) {
-                (true, "applied")
+                match (&e.allow, measured) {
+                    (Allow::Max(max), Some(m)) if self.judge_loose_pixels && is_loose(*max, m) => (false, loose_status("max", *max, m)),
+                    _ => (true, "applied".to_string()),
+                }
             } else if has(Use::NotNeeded) {
-                (false, "stale: the check passes without this entry; remove it")
+                (false, "stale: the check passes without this entry; remove it".to_string())
             } else {
-                (false, "stale: matched no check in this run; remove it or fix its target")
+                (false, "stale: matched no check in this run; remove it or fix its target".to_string())
             };
-            json!({"id": e.id, "check": e.target.check.name(), "target": e.target.to_json(), "allow": e.allow.to_json(),
-                "reason": e.reason, "owner": e.owner, "ok": ok, "status": status, "at": uses.iter().map(|(_, t)| t).collect::<Vec<_>>()})
+            let mut item = json!({"id": e.id, "check": e.target.check.name(), "target": e.target.to_json(), "allow": e.allow.to_json(),
+                "reason": e.reason, "owner": e.owner, "ok": ok, "status": status, "at": uses.iter().map(|(_, t, _)| t).collect::<Vec<_>>()});
+            if matches!(e.allow, Allow::Max(_)) { item["measured"] = json!(measured); }
+            item
         }).collect()
     }
 }
@@ -409,7 +426,7 @@ mod tests {
 
     #[test]
     fn recorded_difference_passes_and_is_reported() {
-        let a = parse(&file(json!([ring_entry(0.03)]))).unwrap();
+        let a = parse(&file(json!([ring_entry(0.025)]))).unwrap();
         let mut l = Ledger::new(&a.entries);
         assert_eq!(l.judge(&ring(), &OVER), Verdict { ok: true, allowed_by: Some("ring-corners".into()) });
         let r = l.report();
@@ -493,6 +510,48 @@ mod tests {
         let mut l = Ledger::new(&a.entries);
         assert!(!l.judge(&ring(), &Measure::Metric { value: 0.05, budget: 0.02 }).ok);
         assert_eq!(l.report()[0]["ok"], json!(false));
+    }
+
+    /// A `max` far above what it covers is loose and fails, with the measured value and the
+    /// limit in its status; a limit that fits applies; an insufficient one still fails.
+    #[test]
+    fn a_loose_limit_fails_and_a_fitting_one_passes() {
+        let status = |max: f64, values: &[f64], judge_loose: bool| {
+            let a = parse(&file(json!([ring_entry(max)]))).unwrap();
+            let mut l = Ledger::new(&a.entries);
+            if !judge_loose { l = l.without_loose_pixels(); }
+            for v in values { l.judge(&ring(), &Measure::Metric { value: *v, budget: 0.02 }); }
+            let r = l.report().remove(0);
+            (r["ok"].as_bool().unwrap(), r["status"].as_str().unwrap().to_string(), r["measured"].clone())
+        };
+        // 0.0207 is 69% of 0.03: loose.
+        let (ok, s, measured) = status(0.03, &[0.0207], true);
+        assert!(!ok);
+        assert_eq!(s.split(';').next().unwrap(), "loose: measured 0.0207 under limit 0.03 (less than 80% of it)");
+        assert_eq!(measured, json!(0.0207));
+        // The largest value the entry covers counts: 0.0245 is 82% of 0.03.
+        assert_eq!(status(0.03, &[0.0207, 0.0245], true), (true, "applied".into(), json!(0.0245)));
+        // A limit set at the measured value fits.
+        assert!(status(0.0207, &[0.0207], true).0);
+        // An insufficient entry still fails as insufficient, not as loose.
+        let (ok, s, _) = status(0.03, &[0.0207, 0.05], true);
+        assert!(!ok && s.starts_with("insufficient:"), "{s}");
+        // With headless goldens, pixel limits are not judged as loose.
+        assert!(status(0.03, &[0.0207], false).0);
+        // A limit of 0 is never loose.
+        assert!(!is_loose(0.0, 0.0));
+    }
+
+    /// A limit of 0 is never loose, and an entry that measured nothing is stale, not loose.
+    #[test]
+    fn a_zero_limit_or_nothing_measured_is_not_loose() {
+        let a = parse(&file(json!([ring_entry(0.0)]))).unwrap();
+        let mut l = Ledger::new(&a.entries);
+        // A budget below 0 makes the check fail alone, so the entry of 0 applies to a measured 0.
+        assert!(l.judge(&ring(), &Measure::Metric { value: 0.0, budget: -1.0 }).ok);
+        assert_eq!(l.report()[0]["status"], json!("applied"));
+        let l = Ledger::new(&a.entries);
+        assert!(l.report()[0]["status"].as_str().unwrap().starts_with("stale:"));
     }
 
     #[test]
