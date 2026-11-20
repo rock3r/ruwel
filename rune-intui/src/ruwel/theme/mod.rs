@@ -151,6 +151,8 @@ pub struct Theme {
     /// `JewelTheme.searchMatchStyle`: the highlight of a speed search's match.
     pub search_match: SearchMatchStyle,
     pub text_field: TextFieldStyle,
+    /// `JewelTheme.textAreaStyle`: the multi-line text field.
+    pub text_area: TextAreaStyle,
     pub decorated_window: DecoratedWindowStyle,
     pub title_bar: TitleBarStyle,
     pub extras: Extras,
@@ -200,6 +202,7 @@ impl Tokens for Theme {
         self.speed_search.visit(&k("speed_search"), out);
         self.search_match.visit(&k("search_match"), out);
         self.text_field.visit(&k("text_field"), out);
+        self.text_area.visit(&k("text_area"), out);
         self.decorated_window.visit(&k("decorated_window"), out);
         self.title_bar.visit(&k("title_bar"), out);
     }
@@ -252,6 +255,7 @@ impl Theme {
             speed_search: SpeedSearchStyle::light(p),
             search_match: SearchMatchStyle::light(p),
             text_field: TextFieldStyle::light(p),
+            text_area: TextAreaStyle::light(p),
             decorated_window: DecoratedWindowStyle::light(),
             title_bar: TitleBarStyle::light(p),
             extras: Extras {
@@ -311,6 +315,7 @@ impl Theme {
             speed_search: SpeedSearchStyle::dark(p),
             search_match: SearchMatchStyle::dark(p),
             text_field: TextFieldStyle::dark(p),
+            text_area: TextAreaStyle::dark(p),
             decorated_window: DecoratedWindowStyle::dark(),
             title_bar: TitleBarStyle::dark(p),
             extras: Extras {

@@ -174,6 +174,20 @@ mod tests {
         ]);
     }
 
+    /// The text area's values are their own tokens: its padding is not the text field's.
+    #[test]
+    fn a_changed_text_area_token_is_a_difference() {
+        assert!(differences(&Theme::light(), &committed("light")).is_empty());
+        let mut t = Theme::light();
+        t.text_area.metrics.content_padding = t.text_field.metrics.content_padding.clone();
+        assert_eq!(lines(differences(&t, &committed("light"))), vec![
+            "textArea.metrics.contentPadding.bottom: Jewel 4.0, Ruwel 0.0",
+            "textArea.metrics.contentPadding.end: Jewel 5.0, Ruwel 9.0",
+            "textArea.metrics.contentPadding.start: Jewel 5.0, Ruwel 9.0",
+            "textArea.metrics.contentPadding.top: Jewel 4.0, Ruwel 0.0",
+        ]);
+    }
+
     #[test]
     fn a_key_with_no_token_and_a_token_with_no_key_are_differences() {
         let mut dump = committed("light");

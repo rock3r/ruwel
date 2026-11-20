@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use super::text_context_menu::{HasTextMenu, TextMenuKeys, text_menu_area};
 use super::{ComponentState, HasIx, Theme};
-use rune::{Color, Cx, El, KeyEvent, TextEdit, Tx, el, row, text, text_input};
+use rune::{Color, Cx, El, KeyEvent, TextEdit, Tx, col, el, row, text, text_input};
 
 /// Jewel's `Outline`: the validation outline of a field. `Error` takes the place of the field's
 /// border and focus outline, in red; `Warning` does the same in yellow. Both are brighter while the
@@ -60,6 +60,10 @@ pub struct TextField<S> {
     key_preview: Option<KeyPreview<S>>,
     leading: Option<Slot>,
     trailing: Option<Slot>,
+    /// A [`TextArea`]: several lines, in Jewel's text area style.
+    area: bool,
+    /// A text area's device pixels per point, for Compose's line spacing.
+    scale: f32,
 }
 
 impl<S: HasIx + 'static> TextField<S> {
@@ -67,7 +71,7 @@ impl<S: HasIx + 'static> TextField<S> {
     /// placeholder and no outline.
     pub fn new(key: impl Into<String>) -> Self {
         TextField { key: key.into(), placeholder: String::new(), enabled: true, read_only: false, outline: Outline::None, access: None, submit: None, key_preview: None,
-                    leading: None, trailing: None }
+                    leading: None, trailing: None, area: false, scale: 1.0 }
     }
     /// The text shown, in Jewel's placeholder colour, while the field is empty.
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self { self.placeholder = placeholder.into(); self }
@@ -135,7 +139,7 @@ pub fn text_field_with_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, keys: 
 fn legacy<S: HasIx>(key: &'static str, placeholder: &'static str, enabled: bool, access: fn(&mut S) -> &mut TextEdit) -> TextField<S> {
     TextField { key: key.to_owned(), placeholder: placeholder.to_owned(), enabled, read_only: false, outline: Outline::None,
                 access: Some(Rc::new(access)), submit: None, key_preview: None,
-                leading: None, trailing: None }
+                leading: None, trailing: None, area: false, scale: 1.0 }
 }
 
 /// A leading or trailing slot: any content, or a text that names the field too.
@@ -154,11 +158,11 @@ type KeepSelection<S> = Rc<dyn Fn(&S) -> bool>;
 fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<KeepSelection<S>>) -> El {
     let own_menu = menu.is_some();
     let caller = std::panic::Location::caller();
-    let TextField { key, placeholder, enabled, read_only, outline, access, submit, key_preview, leading, trailing } = f;
+    let TextField { key, placeholder, enabled, read_only, outline, access, submit, key_preview, leading, trailing, area, scale } = f;
     // A field with no binding can't change its text: it is read-only.
     let read_only = read_only || access.is_none();
     let focused = edit.focused && enabled;
-    let (c, m) = (&t.text_field.colors, &t.text_field.metrics);
+    let (c, m) = if area { (&t.text_area.colors, &t.text_area.metrics) } else { (&t.text_field.colors, &t.text_field.metrics) };
     // Rune's text input reports focus but not hover or press, so those stay false. Window
     // activation does not change any text field colour in Jewel (every `active` value is the
     // normal one), so it is not read here. Jewel's field state has no read-only flag: a read-only
@@ -172,7 +176,7 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
     let bg = c.background_for(st);
     if !key.starts_with("__insp_") {
         let placeholder = placeholder.clone();
-        super::inspector::record_component(&key, "TextField", caller, Some(st), || {
+        super::inspector::record_component(&key, if area { "TextArea" } else { "TextField" }, caller, Some(st), || {
             let sel = edit.range();
             vec![
                 ("text_len", format!("{} chars", edit.text.chars().count())),
@@ -188,7 +192,16 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
     // does the same, rather than with Rune's input placeholder, so the placeholder is laid-out text
     // in Ruwel's tree too (the parity comparator judges it as text, not as the field's chrome).
     let shown_placeholder = (edit.text.is_empty() && edit.preedit().is_none() && !placeholder.is_empty()).then_some(placeholder);
-    let mut input = text_input(edit, t.body()).rounded_lines().trim_lines().single_line()
+    // A text area's lines are spaced as Compose spaces wrapped text (`ruwel::wrapping`): Rune
+    // spaces every line by one line height, Skia rounds each line on its own.
+    // The area's input fills the area's content box, as Jewel's text field does, so a press
+    // anywhere inside reaches it.
+    let input = if area {
+        super::wrapping::wrapping(&t.default_text_style, scale, text_input(edit, t.body())).h_full()
+    } else {
+        text_input(edit, t.body()).rounded_lines().trim_lines().single_line()
+    };
+    let mut input = input
         .color(content).caret(caret, t.extras.text_selection_background)
         .disabled(!enabled).w_full()
         // The field's press, down and up, goes to its drag too (`input_press_drags`, from
@@ -207,6 +220,7 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
     // every key away, as in Jewel.
     let access = if enabled { access } else { None };
     let slot_access = access.clone();
+    let edit_access = access.clone();
     // Compose collapses a field's selection to its end when the field loses the focus, read-only
     // or not (`collapseSelectionToMax` in its `TextFieldDecoratorModifier`). A window that goes
     // inactive keeps it.
@@ -229,7 +243,23 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
     // A disabled field takes no keys, so its hooks stay off.
     if enabled {
         if let Some(f) = submit { input = input.on_submit(move |s: &mut S, tx| f(s, tx)); }
-        if let Some(f) = key_preview { input = input.on_input_key(move |s: &mut S, k, tx| f(s, k, tx)); }
+        // Rune's multi-line field submits on a plain Return and breaks the line on Shift+Return;
+        // Jewel's text area breaks the line on Return, and types a tab on Tab. So an editable area
+        // takes a plain Return or Tab and inserts it, after the app's key preview, which sees
+        // every key first.
+        let area_return = if area && !read_only { edit_access } else { None };
+        if key_preview.is_some() || area_return.is_some() {
+            input = input.on_input_key(move |s: &mut S, k: &KeyEvent, tx| {
+                if key_preview.as_ref().is_some_and(|f| f(s, k, tx)) { return true }
+                let Some(access) = &area_return else { return false };
+                let plain = !(k.mods.shift || k.mods.alt || k.mods.cmd || k.mods.ctrl);
+                // As Compose's multi-line field, Tab types a tab; Shift+Tab still moves the focus.
+                let typed = match k.key { rune::Key::Enter => "\n", rune::Key::Tab => "\t", _ => return false };
+                if !plain || access(s).preedit().is_some() { return false }
+                access(s).insert(typed);
+                true
+            });
+        }
     }
     // A field with Jewel's menu takes the secondary press itself, so Rune's field menu, which
     // focuses the field and moves its caret, stays shut; the menu area opens Jewel's as the press
@@ -237,9 +267,14 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
     let input = if own_menu { input.on_secondary_press(|_: &mut S, _, _| {}) } else { input };
     // The placeholder is pinned over the input's own box, so its line sits where the input's does.
     let input = match shown_placeholder {
-        Some(p) => el().w_full().child(input)
-            .child(text(p).font(t.body()).rounded_lines().trim_lines().color(c.placeholder)
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert().a11y_hidden()),
+        Some(p) => {
+            let shown = if area { super::wrapping::wrapping(&t.default_text_style, scale, text(p)) }
+                        else { text(p).font(t.body()).rounded_lines().trim_lines() };
+            let wrap = el().w_full();
+            let wrap = if area { wrap.h_full() } else { wrap };
+            wrap.child(input)
+                .child(shown.color(c.placeholder).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert().a11y_hidden())
+        }
         None => input,
     };
     let p = &m.content_padding;
@@ -281,9 +316,16 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
     let (leading, trailing) = (leading.map(|s| slot(text_slot(s, true))), trailing.map(|s| slot(text_slot(s, false))));
     let mut f = row().key(key).disabled(!enabled);
     if !names.is_empty() { f = f.label(names.join(" ")) }
-    let mut f = f.min_w(m.min_size.width).min_h(m.min_size.height).pl(p.start).pr(p.end).pt(p.top).pb(p.bottom)
-        .radius(m.corner_size).center_y();
-    if leading.is_none() && trailing.is_none() {
+    // A text area's content sits inside its border too: Jewel pads it by the border width as well
+    // as by the content padding, and starts it at the top.
+    let inset = if area { m.border_width } else { 0.0 };
+    let f = f.min_w(m.min_size.width).min_h(m.min_size.height)
+        .pl(p.start + inset).pr(p.end + inset).pt(p.top + inset).pb(p.bottom + inset).radius(m.corner_size);
+    let mut f = if area { f.items_start() } else { f.center_y() };
+    if area {
+        // Lines past the bottom are cut off inside the padding, not over the border or outline.
+        f = f.child(col().w_full().h_full().clip_rounded(0.0).child(input));
+    } else if leading.is_none() && trailing.is_none() {
         f = f.child(input);
     } else {
         // The text takes the width the slots leave, as the decoration box measures it.
@@ -309,6 +351,33 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
         Outline::Warning => f.outline(w, -w / 2.0, if focused { o.focused_warning } else { o.warning }),
     };
     f
+}
+
+/// Jewel's `TextArea`: a text field of several lines, in `theme.text_area`'s style. Return breaks
+/// the line. It takes the options a [`TextField`] does, except the leading and trailing content and
+/// the submit hook. Give it a height: its content starts at the top, and lines past the bottom are
+/// cut off (scrolling with Jewel's scrollbar is #452).
+pub struct TextArea<S>(TextField<S>);
+
+impl<S: HasIx + 'static> TextArea<S> {
+    /// An area with the key `key`, enabled, editable once it has [`TextArea::on_edit`].
+    pub fn new(key: impl Into<String>) -> Self { let mut f = TextField::new(key); f.area = true; TextArea(f) }
+    /// The text shown, in Jewel's placeholder colour, at the top while the area is empty.
+    pub fn placeholder(self, placeholder: impl Into<String>) -> Self { TextArea(self.0.placeholder(placeholder)) }
+    /// As [`TextField::enabled`].
+    pub fn enabled(self, enabled: bool) -> Self { TextArea(self.0.enabled(enabled)) }
+    /// As [`TextField::read_only`].
+    pub fn read_only(self, read_only: bool) -> Self { TextArea(self.0.read_only(read_only)) }
+    /// As [`TextField::outline`].
+    pub fn outline(self, outline: Outline) -> Self { TextArea(self.0.outline(outline)) }
+    /// As [`TextField::on_edit`].
+    pub fn on_edit(self, f: impl for<'a> Fn(&'a mut S) -> &'a mut TextEdit + 'static) -> Self { TextArea(self.0.on_edit(f)) }
+    /// As [`TextField::on_key_preview`]; it sees Return before the area breaks the line.
+    pub fn on_key_preview(self, f: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static) -> Self { TextArea(self.0.on_key_preview(f)) }
+    /// The area, drawn from `edit` at `scale` device pixels per point (`cx.env().scale`), which
+    /// Compose's line spacing depends on.
+    #[track_caller]
+    pub fn view(mut self, t: &Theme, scale: f32, edit: &TextEdit) -> El { self.0.scale = scale; field(t, self.0, edit, None) }
 }
 
 /// Collapses the selection to its end, as Compose's `collapseSelectionToMax`.
@@ -669,6 +738,29 @@ mod tests {
         assert!(!rt.state.edit.focused, "the field didn't take the button's press");
         click(&mut rt, "icon", 0.2);
         assert!(rt.state.edit.focused, "a press on the plain leading slot focuses the field");
+    }
+
+    /// A text area breaks the line on Return, as Jewel's does, where Rune's multi-line field would
+    /// submit, and it is a multi-line input for assistive technology.
+    #[test]
+    fn a_text_area_breaks_the_line_on_return() {
+        fn area_view(s: &S, _: &mut Cx<S>) -> El {
+            col().padding(8.0).child(TextArea::new("notes").on_edit(|s: &mut S| &mut s.edit).view(&Theme::light(), 2.0, &s.edit).w(160.0).h(64.0))
+        }
+        let s = S { edit: TextEdit::new("one"), ..S::default() };
+        let mut rt = crate::ruwel::fonts::runtime(s, area_view, (200.0, 100.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        rt.frame(1.0 / 60.0);
+        rt.key(KeyEvent { key: Key::End, mods: Mods::default() });
+        rt.frame(2.0 / 60.0);
+        rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+        rt.frame(3.0 / 60.0);
+        rt.paste("two");
+        rt.frame(4.0 / 60.0);
+        assert_eq!(rt.state.edit.text, "one\ntwo");
+        let tree = rt.accessibility_json().to_string();
+        assert!(tree.contains("multiline-text-input"), "{tree}");
     }
 
     #[test]

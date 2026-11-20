@@ -102,6 +102,7 @@ import org.jetbrains.jewel.ui.theme.radioButtonStyle
 import org.jetbrains.jewel.ui.theme.segmentedControlButtonStyle
 import org.jetbrains.jewel.ui.theme.segmentedControlStyle
 import org.jetbrains.jewel.ui.theme.sliderStyle
+import org.jetbrains.jewel.ui.theme.textAreaStyle
 import org.jetbrains.jewel.ui.theme.textFieldStyle
 import org.jetbrains.jewel.ui.typography
 import org.jetbrains.jewel.window.styling.LocalDecoratedWindowStyle
@@ -221,6 +222,7 @@ private fun ReadRoots(variant: StylingVariant, onRead: (Map<String, Any?>) -> Un
             "tab.editor.icons" to JewelTheme.editorTabStyle.icons,
             "tab.editor.contentAlpha" to JewelTheme.editorTabStyle.contentAlpha,
             "textField" to JewelTheme.textFieldStyle,
+            "textArea" to JewelTheme.textAreaStyle,
             "decoratedWindow" to LocalDecoratedWindowStyle.current,
             "titleBar" to LocalTitleBarStyle.current,
         ))

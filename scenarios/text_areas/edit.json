@@ -1,0 +1,17 @@
+{
+  "name": "edit",
+  "doc": "A click on the first area focuses it. At the end of its second line, Return breaks the line and Backspace takes the break out again; Tab types a tab, as in Jewel's text area, and Backspace takes it out; Shift+Tab moves the focus back out of the area. In the error area, Shift+Return breaks the line too. Steps with `snap` are captured as images on both sides and compared.",
+  "steps": [
+    {"op": "click", "key": "area_text"},
+    {"op": "key", "name": "End"},
+    {"op": "key", "name": "Enter", "snap": "area_text_return"},
+    {"op": "key", "name": "Backspace"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Backspace"},
+    {"op": "key", "name": "Tab", "mods": ["shift"]},
+    {"op": "click", "key": "area_error"},
+    {"op": "key", "name": "End"},
+    {"op": "key", "name": "Enter", "mods": ["shift"], "snap": "area_error_return"},
+    {"op": "click", "key": "dark_area_text", "snap": "dark_area_text_focused"}
+  ]
+}

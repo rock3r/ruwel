@@ -205,6 +205,9 @@ tokens! {
     pub struct TextFieldMetrics { corner_size: f32, content_padding: Padding, min_size: Size, border_width: f32 }
     /// Jewel's `TextFieldStyle`.
     pub struct TextFieldStyle { colors: TextFieldColors, metrics: TextFieldMetrics, icon_button_style: IconButtonStyle }
+    /// Jewel's `TextAreaStyle`. Its `TextAreaColors` and `TextAreaMetrics` have the text field's
+    /// fields, so Ruwel uses the text field's types.
+    pub struct TextAreaStyle { colors: TextFieldColors, metrics: TextFieldMetrics }
 }
 
 impl ButtonMetrics {
@@ -955,4 +958,19 @@ impl TextFieldStyle {
     pub fn light(p: &Palette) -> TextFieldStyle { TextFieldStyle::new(p, TextFieldColors::light(p)) }
     /// `TextFieldStyle.dark()`.
     pub fn dark(p: &Palette) -> TextFieldStyle { TextFieldStyle::new(p, TextFieldColors::dark(p)) }
+}
+
+impl TextAreaStyle {
+    /// `IntUiTextAreaStyling.kt`: the text field's colours, and its metrics with a padding of 5 by 4.
+    fn new(colors: TextFieldColors) -> TextAreaStyle {
+        TextAreaStyle {
+            colors,
+            metrics: TextFieldMetrics { corner_size: 4.0, content_padding: Padding::hv(5.0, 4.0), min_size: Size::new(144.0, 28.0),
+                border_width: 1.0 },
+        }
+    }
+    /// `TextAreaStyle.light()`.
+    pub fn light(p: &Palette) -> TextAreaStyle { TextAreaStyle::new(TextFieldColors::light(p)) }
+    /// `TextAreaStyle.dark()`.
+    pub fn dark(p: &Palette) -> TextAreaStyle { TextAreaStyle::new(TextFieldColors::dark(p)) }
 }

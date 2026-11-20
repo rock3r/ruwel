@@ -73,6 +73,35 @@ Jewel adds no space between the content and the text, so content given to `leadi
 A press on a slot focuses the field, as in Jewel, where the slots are inside the text field. A slot
 whose content takes the press itself, such as a clear button, keeps it.
 
+### Text areas
+
+`TextArea` is Jewel's `TextArea`: a field of several lines, in `theme.text_area`'s style, which has
+the text field's colours and a content padding of 5 by 4 points.
+
+![Three text areas in the light and the dark theme: one with the two lines First line and Second, an empty one with the placeholder Notes, and one holding Too short with the red error outline](img/text-areas.png)
+
+```rust
+TextArea::new("notes")
+    .placeholder("Notes")
+    .on_edit(|s: &mut App| &mut s.notes)
+    .view(t, cx.env().scale, &s.notes)
+    .h(72.0)
+```
+
+It takes the options a `TextField` does except the leading and trailing content and the submit
+hook. `view` takes the scale, because its lines are spaced as Compose spaces wrapped text
+(`ruwel::wrapping`): Rune spaces every line by one line height, while Skia rounds each line on its
+own. As in Jewel, Return and Shift+Return break the line, and Tab types a tab, while Shift+Tab moves
+the focus on. Rune's own multi-line field would submit on Return, so the area takes Return and Tab
+itself, after the app's key preview. Give the area a height: its text starts at the top, inside the
+border and the padding, and lines past the bottom are cut off. Jewel's area scrolls with a
+scrollbar; Ruwel's doesn't yet (#452).
+
+The `text_areas` fixture (`rune-intui/src/fixtures/text_areas.rs`, and
+`jewel-oracle/src/main/kotlin/fixtures/TextAreasFixture.kt`) has an area with two lines, an empty
+one with a placeholder and one with the error outline, in both themes. Its `edit` scenario breaks a
+line with Return and with Shift+Return, types a tab, and leaves the area with Shift+Tab.
+
 ### What the outlines draw
 
 `Outline::Error` and `Outline::Warning` are validation outlines. As in Jewel's `InputField`, a

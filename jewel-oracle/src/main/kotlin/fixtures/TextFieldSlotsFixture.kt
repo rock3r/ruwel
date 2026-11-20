@@ -1,6 +1,7 @@
 // Text field slots: Jewel's TextField (Int UI standalone) with leading and trailing content, a light
-// block and a dark block. Each block has an empty 160 dp search field with a search icon before its
-// placeholder, and a 160 dp field holding 12 with a "px" unit after it (#444).
+// block and a dark block. Each block has three 104 dp fields: an empty search field with a search icon
+// before its placeholder, a field holding 12 with a "px" unit after it, and the same unit field
+// disabled, which shows the colour a slot's Text takes in a disabled field (#444).
 // Rune side: rune-intui/src/fixtures/text_field_slots.rs. Scenarios: scenarios/text_field_slots/.
 package fixtures
 
@@ -32,16 +33,16 @@ object TextFieldSlotsFixture : Fixture {
     // No ControlStates, as in TextFieldsFixture: Jewel's InputField takes its hover from an
     // interaction source of its own.
 
-    private val names = listOf("slot_search", "slot_unit", "dark_slot_search", "dark_slot_unit")
+    private val names = listOf("slot_search", "slot_unit", "slot_unit_disabled", "dark_slot_search", "dark_slot_unit", "dark_slot_unit_disabled")
 
-    /** The search field and the unit field, light then dark. */
+    /** The search field, the unit field and the disabled unit field, light then dark. */
     private var edits = initial()
 
-    private fun initial() = listOf(TextFieldState(""), TextFieldState("12"), TextFieldState(""), TextFieldState("12"))
+    private fun initial() = (0..1).flatMap { listOf(TextFieldState(""), TextFieldState("12"), TextFieldState("12")) }
 
     @Composable
     private fun Block(dark: Boolean) {
-        val n = if (dark) 2 else 0
+        val n = if (dark) 3 else 0
         Row(
             Modifier.fillMaxWidth().height(56.dp).background(JewelTheme.globalColors.panelBackground).padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -49,13 +50,19 @@ object TextFieldSlotsFixture : Fixture {
         ) {
             TextField(
                 edits[n],
-                Modifier.width(160.dp).testTag(names[n]),
+                Modifier.width(104.dp).testTag(names[n]),
                 placeholder = { Text("Search") },
                 leadingIcon = { Icon(AllIconsKeys.Actions.Search, contentDescription = null, Modifier.padding(end = 8.dp)) },
             )
             TextField(
                 edits[n + 1],
-                Modifier.width(160.dp).testTag(names[n + 1]),
+                Modifier.width(104.dp).testTag(names[n + 1]),
+                trailingIcon = { Text("px", Modifier.padding(start = 8.dp)) },
+            )
+            TextField(
+                edits[n + 2],
+                Modifier.width(104.dp).testTag(names[n + 2]),
+                enabled = false,
                 trailingIcon = { Text("px", Modifier.padding(start = 8.dp)) },
             )
         }
