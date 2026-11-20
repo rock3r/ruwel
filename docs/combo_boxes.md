@@ -70,14 +70,27 @@ the previewed one) and gives the items as a `&'static [&'static str]`:
 ![The same in the dark theme](img/list-combo-boxes-dark.png)
 
 ```rust
-const FRUIT: ListComboBoxProps<App> = ListComboBoxProps {
-    key: "fruit", popup_key: "fruit_popup", enabled: true, items: &["Apple", "Banana", "Cherry"],
-    state: |s| &s.fruit, state_mut: |s| &mut s.fruit,
-};
+const FRUIT: ListComboBoxProps<App> = ListComboBoxProps::new("fruit", "fruit_popup", true, &["Apple", "Banana", "Cherry"], |s| &s.fruit, |s| &mut s.fruit);
 
 let field = list_combo_box(s, t, Some(&icons), scale, FRUIT).w(160.0);
 // ... later, at the window root:
 if s.fruit.open { root = root.child(list_combo_box_popup(s, cx, t, FRUIT)) }
+```
+
+A combo box in each row of a table, such as the type of each column, keeps its state in that
+row. Build its props in the view, with closures that capture the row's index; they are `Copy`,
+as the props are:
+
+```rust
+const TYPE_KEYS: [(&str, &str); 3] = [("type_0", "type_0_popup"), ("type_1", "type_1_popup"), ("type_2", "type_2_popup")];
+const TYPES: &[&str] = &["Text", "Number", "Date"];
+
+for row in 0..3 {
+    let p = ListComboBoxProps::new(TYPE_KEYS[row].0, TYPE_KEYS[row].1, true, TYPES,
+        move |s: &App| &s.columns[row].kind, move |s: &mut App| &mut s.columns[row].kind);
+    cells = cells.child(list_combo_box(s, t, Some(&icons), scale, p).w(120.0));
+    if s.columns[row].kind.open { popups.push(list_combo_box_popup(s, cx, t, p)) }
+}
 ```
 
 What it adds to the base combo box:

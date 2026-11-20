@@ -28,12 +28,9 @@ const DAYS: &[&str] = &["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
 /// The light list's items: more than its popup's ten rows, so it scrolls.
 const MONTHS: &[&str] = &["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-const LIGHT: ListComboBoxProps<State> = ListComboBoxProps { key: "lcb_days", popup_key: "lcb_days_popup", enabled: true, items: MONTHS,
-    state: |s| &s.lists[0], state_mut: |s| &mut s.lists[0] };
-const OFF: ListComboBoxProps<State> = ListComboBoxProps { key: "lcb_off", popup_key: "lcb_off_popup", enabled: false, items: DAYS,
-    state: |s| &s.lists[1], state_mut: |s| &mut s.lists[1] };
-const DARK: ListComboBoxProps<State> = ListComboBoxProps { key: "dark_lcb_days", popup_key: "dark_lcb_days_popup", enabled: true, items: DAYS,
-    state: |s| &s.lists[2], state_mut: |s| &mut s.lists[2] };
+const LIGHT: ListComboBoxProps<State> = ListComboBoxProps::new("lcb_days", "lcb_days_popup", true, MONTHS, |s| &s.lists[0], |s| &mut s.lists[0]);
+const OFF: ListComboBoxProps<State> = ListComboBoxProps::new("lcb_off", "lcb_off_popup", false, DAYS, |s| &s.lists[1], |s| &mut s.lists[1]);
+const DARK: ListComboBoxProps<State> = ListComboBoxProps::new("dark_lcb_days", "dark_lcb_days_popup", true, DAYS, |s| &s.lists[2], |s| &mut s.lists[2]);
 
 /// The list combo boxes, each with its theme and width, in the order of `State::lists`.
 const LISTS: [(ListComboBoxProps<State>, bool, f32); 3] = [(LIGHT, false, 120.0), (OFF, false, 80.0), (DARK, true, 120.0)];

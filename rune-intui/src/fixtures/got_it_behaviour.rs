@@ -32,8 +32,7 @@ impl HasIx for State {
 
 const BODY: &str = "Press Tab to move to the next field.";
 const ITEMS: &[&str] = &["Alpha", "Beta", "Gamma"];
-const LIST: ListComboBoxProps<State> = ListComboBoxProps { key: "gib_combo_field", popup_key: "gib_list", enabled: true, items: ITEMS,
-    state: |s| &s.list, state_mut: |s| &mut s.list };
+const LIST: ListComboBoxProps<State> = ListComboBoxProps::new("gib_combo_field", "gib_list", true, ITEMS, |s| &s.list, |s| &mut s.list);
 
 /// A tooltip below `anchor_key`, keyed `gib_<name>`, with a Got It button when `primary` has one.
 fn tip(name: &'static str, anchor_key: &'static str, primary: Option<GotItButton<State>>, on_show: fn(&mut State), on_escape: fn(&mut State)) -> GotItTooltip<State> {

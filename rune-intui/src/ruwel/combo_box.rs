@@ -392,10 +392,7 @@ mod tests {
             "Row 06", "Row 07", "Row 08", "Row 09", "Row 10",
             "Row 11", "Row 12", "Row 13", "Row 14", "Row 15",
         ];
-        const P: ListComboBoxProps<LcbSt> = ListComboBoxProps {
-            key: "lcb", popup_key: "lcb_popup", enabled: true, items: ITEMS,
-            state: |s| &s.lcb, state_mut: |s| &mut s.lcb,
-        };
+        const P: ListComboBoxProps<LcbSt> = ListComboBoxProps::new("lcb", "lcb_popup", true, ITEMS, |s| &s.lcb, |s| &mut s.lcb);
         fn lcb_view(s: &LcbSt, cx: &mut Cx<LcbSt>) -> El {
             let t = &Theme::light();
             let mut root = col().w_full().h_full().padding(16.0).items_start()

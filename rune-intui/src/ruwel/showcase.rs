@@ -1098,9 +1098,7 @@ fn combo_boxes_page(s: &App, t: &Theme, scale: f32, body: El) -> El {
 }
 
 /// The Combo boxes page's list combo box (`ruwel::list_combo_box`), with a list of fruit.
-const FRUIT: ListComboBoxProps<App> = ListComboBoxProps { key: "sc_fruit", popup_key: "sc_fruit_popup", enabled: true,
-    items: &["Apple", "Banana", "Cherry", "Grape", "Lemon", "Mango", "Orange", "Peach"],
-    state: |s| &s.fruit, state_mut: |s| &mut s.fruit };
+const FRUIT: ListComboBoxProps<App> = ListComboBoxProps::new("sc_fruit", "sc_fruit_popup", true, &["Apple", "Banana", "Cherry", "Grape", "Lemon", "Mango", "Orange", "Peach"], |s| &s.fruit, |s| &mut s.fruit);
 
 /// The weekdays, the chosen one in Jewel's list selection colour. A press on one chooses it and
 /// closes the list.

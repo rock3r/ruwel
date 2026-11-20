@@ -21,6 +21,7 @@ use super::combo_box::{self, Ops};
 use super::selectable_list::simple_list_item;
 use super::{HasIx, Icons, Theme};
 use rune::{Cx, El, Key, KeyEvent, Tx, col, el};
+use std::marker::PhantomData;
 use std::rc::Rc;
 
 /// The state a list combo box keeps in the app: whether its list is open, the selected item and
@@ -41,7 +42,7 @@ pub struct ListComboState {
 struct Geometry { row: f32, top: f32, viewport: f32, scrolls: bool }
 
 impl Geometry {
-    fn of<S>(t: &Theme, p: ListComboBoxProps<S>) -> Geometry {
+    fn of<S, A, M>(t: &Theme, p: &ListComboBoxProps<S, A, M>) -> Geometry {
         let m = &t.combo_box.metrics;
         let rows = p.items.len().min(m.max_popup_row_count.max(0) as usize);
         let row = t.global_metrics.row_height;
@@ -65,24 +66,46 @@ impl Geometry {
 /// viewport it scrolls in.
 const LIST_KEY: &str = "Jewel.ComboBox.List";
 
+/// How a list combo box reads its state in the app: a `fn`, or a closure that captures what it
+/// needs, such as the row the combo box is in (#442). It is `Copy`, as the props are.
+pub trait StateRef<S>: Fn(&S) -> &ListComboState + Copy + 'static {}
+impl<S, F: Fn(&S) -> &ListComboState + Copy + 'static> StateRef<S> for F {}
+
+/// How a list combo box changes its state in the app, as [`StateRef`] reads it.
+pub trait StateMut<S>: Fn(&mut S) -> &mut ListComboState + Copy + 'static {}
+impl<S, F: Fn(&mut S) -> &mut ListComboState + Copy + 'static> StateMut<S> for F {}
+
 /// What a list combo box needs from the app: its keys, its items and where it keeps its state.
-pub struct ListComboBoxProps<S> {
+/// Build it with [`ListComboBoxProps::new`], in a `const` with `fn` accessors, or in the view with
+/// closures that capture the row the combo box is in.
+pub struct ListComboBoxProps<S, A = fn(&S) -> &ListComboState, M = fn(&mut S) -> &mut ListComboState> {
     /// The field's key. The popup is keyed `popup_key`, and each item `{popup_key}_{index}`.
     pub key: &'static str,
     pub popup_key: &'static str,
     pub enabled: bool,
     pub items: &'static [&'static str],
-    pub state: fn(&S) -> &ListComboState,
-    pub state_mut: fn(&mut S) -> &mut ListComboState,
+    pub state: A,
+    pub state_mut: M,
+    /// The app's state type, which only the accessors name.
+    _s: PhantomData<fn(&S)>,
 }
-impl<S> Clone for ListComboBoxProps<S> {
-    fn clone(&self) -> Self { *self }
+impl<S, A: Clone, M: Clone> Clone for ListComboBoxProps<S, A, M> {
+    fn clone(&self) -> Self {
+        ListComboBoxProps { key: self.key, popup_key: self.popup_key, enabled: self.enabled, items: self.items,
+                            state: self.state.clone(), state_mut: self.state_mut.clone(), _s: PhantomData }
+    }
 }
-impl<S> Copy for ListComboBoxProps<S> {}
+impl<S, A: Copy, M: Copy> Copy for ListComboBoxProps<S, A, M> {}
+
+impl<S, A: StateRef<S>, M: StateMut<S>> ListComboBoxProps<S, A, M> {
+    pub const fn new(key: &'static str, popup_key: &'static str, enabled: bool, items: &'static [&'static str], state: A, state_mut: M) -> Self {
+        ListComboBoxProps { key, popup_key, enabled, items, state, state_mut, _s: PhantomData }
+    }
+}
 
 /// `setSelectedItem` (630-640): a valid index other than the selected one becomes the selection,
 /// which ends the preview.
-fn select<S>(s: &mut S, p: ListComboBoxProps<S>, index: usize) {
+fn select<S, A: StateRef<S>, M: StateMut<S>>(s: &mut S, p: ListComboBoxProps<S, A, M>, index: usize) {
     let st = (p.state_mut)(s);
     if index == st.selected || index >= p.items.len() { return }
     st.selected = index;
@@ -92,7 +115,7 @@ fn select<S>(s: &mut S, p: ListComboBoxProps<S>, index: usize) {
 /// The keys of the open list (`handlePopupKeyDown`, 732-756). True when the key was taken. A key
 /// that changes the selection scrolls the selected row into view, as Jewel's `setSelectedItem`
 /// does (`scrollToIndex`, 637).
-fn list_key<S>(s: &mut S, p: ListComboBoxProps<S>, g: Geometry, k: &KeyEvent, tx: &mut Tx) -> bool {
+fn list_key<S, A: StateRef<S>, M: StateMut<S>>(s: &mut S, p: ListComboBoxProps<S, A, M>, g: Geometry, k: &KeyEvent, tx: &mut Tx) -> bool {
     let before = (p.state)(s).selected;
     let took = list_key_moves(s, p, k, tx);
     let st = (p.state)(s);
@@ -103,7 +126,7 @@ fn list_key<S>(s: &mut S, p: ListComboBoxProps<S>, g: Geometry, k: &KeyEvent, tx
     took
 }
 
-fn list_key_moves<S>(s: &mut S, p: ListComboBoxProps<S>, k: &KeyEvent, tx: &mut Tx) -> bool {
+fn list_key_moves<S, A: StateRef<S>, M: StateMut<S>>(s: &mut S, p: ListComboBoxProps<S, A, M>, k: &KeyEvent, tx: &mut Tx) -> bool {
     let st = (p.state)(s).clone();
     if !st.open || p.items.is_empty() { return false }
     let last = p.items.len() - 1;
@@ -135,7 +158,7 @@ fn list_key_moves<S>(s: &mut S, p: ListComboBoxProps<S>, k: &KeyEvent, tx: &mut 
 
 /// The base combo box's behaviour for this list: its open state, the list's keys first, and no
 /// Down and Up of its own.
-fn ops<S: super::HasIx>(p: ListComboBoxProps<S>, g: Geometry) -> Ops<S> {
+fn ops<S: super::HasIx, A: StateRef<S>, M: StateMut<S>>(p: ListComboBoxProps<S, A, M>, g: Geometry) -> Ops<S> {
     Ops {
         open: Rc::new(move |s: &S| (p.state)(s).open),
         // Opening or closing ends the preview (`PopupManager.onPopupVisibleChange`, 684-692).
@@ -147,14 +170,14 @@ fn ops<S: super::HasIx>(p: ListComboBoxProps<S>, g: Geometry) -> Ops<S> {
 }
 
 /// The field, showing the selected item.
-pub fn list_combo_box<S: HasIx + 'static>(s: &S, t: &Theme, icons: Option<&Icons>, scale: f32, p: ListComboBoxProps<S>) -> El {
+pub fn list_combo_box<S: HasIx + 'static, A: StateRef<S>, M: StateMut<S>>(s: &S, t: &Theme, icons: Option<&Icons>, scale: f32, p: ListComboBoxProps<S, A, M>) -> El {
     let label = p.items.get((p.state)(s).selected).copied().unwrap_or("");
-    combo_box::field(s, t, icons, scale, p.key, p.enabled, label, ops(p, Geometry::of(t, p)))
+    combo_box::field(s, t, icons, scale, p.key, p.enabled, label, ops(p, Geometry::of(t, &p)))
 }
 
 /// Item `i` of the open list: a `SimpleListItem`, drawn selected when it's previewed or, with no
 /// item previewed, selected.
-fn item<S: super::HasIx>(t: &Theme, p: ListComboBoxProps<S>, st: &ListComboState, i: usize) -> El {
+fn item<S: super::HasIx, A: StateRef<S>, M: StateMut<S>>(t: &Theme, p: ListComboBoxProps<S, A, M>, st: &ListComboState, i: usize) -> El {
     let label = p.items[i];
     let shown = st.preview == Some(i) || (st.preview.is_none() && st.selected == i);
     // An item has no role, as Jewel's has none: the press lies on a layer over it that
@@ -188,7 +211,7 @@ fn item<S: super::HasIx>(t: &Theme, p: ListComboBoxProps<S>, st: &ListComboState
 
 /// The list's popup, while the list is open: each item a `SimpleListItem`, the previewed item or,
 /// without one, the selected item drawn selected. Attach it at the window root.
-pub fn list_combo_box_popup<S: HasIx + 'static>(s: &S, cx: &Cx<S>, t: &Theme, p: ListComboBoxProps<S>) -> El {
+pub fn list_combo_box_popup<S: HasIx + 'static, A: StateRef<S>, M: StateMut<S>>(s: &S, cx: &Cx<S>, t: &Theme, p: ListComboBoxProps<S, A, M>) -> El {
     let st = (p.state)(s).clone();
     let m = &t.combo_box.metrics;
     let pad = &m.popup_content_padding;
@@ -210,7 +233,7 @@ pub fn list_combo_box_popup<S: HasIx + 'static>(s: &S, cx: &Cx<S>, t: &Theme, p:
             .on_scroll_offset(move |at| scroll.set(at.offset[1]))
             .child(list)
     };
-    combo_box::popup(cx, t, p.key, p.popup_key, &ops(p, Geometry::of(t, p)), width, content)
+    combo_box::popup(cx, t, p.key, p.popup_key, &ops(p, Geometry::of(t, &p)), width, content)
 }
 
 #[cfg(test)]
@@ -226,10 +249,10 @@ mod tests {
         fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
     }
 
-    const DAYS: ListComboBoxProps<St> = ListComboBoxProps { key: "days", popup_key: "days_popup", enabled: true,
-        items: &["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], state: |s| &s.days, state_mut: |s| &mut s.days };
-    const MANY: ListComboBoxProps<St> = ListComboBoxProps { key: "many", popup_key: "many_popup", enabled: true,
-        items: &["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"], state: |s| &s.many, state_mut: |s| &mut s.many };
+    const DAYS: ListComboBoxProps<St> = ListComboBoxProps::new("days", "days_popup", true,
+        &["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], |s| &s.days, |s| &mut s.days);
+    const MANY: ListComboBoxProps<St> = ListComboBoxProps::new("many", "many_popup", true,
+        &["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"], |s| &s.many, |s| &mut s.many);
 
     /// The days near the top of a 320x480 window, a list of twelve items below it.
     fn view(s: &St, cx: &mut rune::Cx<St>) -> El {
@@ -343,5 +366,39 @@ mod tests {
         key(&mut rt, Key::Escape);
         click(&mut rt, "many");
         assert_eq!(rect(&rt, "many_popup")[3], 10.0 * 24.0 + 16.0);
+    }
+
+    #[derive(Default)]
+    struct Rows { ix: Ix, combos: [ListComboState; 2] }
+    impl HasIx for Rows {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+    const COLUMNS: &[&str] = &["Text", "Number", "Date"];
+
+    /// List combo boxes built from rows, each reaching its state through closures that capture its
+    /// row's index (#442): a combo box opens and picks in its own row's state only.
+    #[test]
+    fn accessors_capture_their_row() {
+        fn props(row: usize) -> ListComboBoxProps<Rows, impl Fn(&Rows) -> &ListComboState + Copy, impl Fn(&mut Rows) -> &mut ListComboState + Copy> {
+            const KEYS: [(&str, &str); 2] = [("col_0", "col_0_popup"), ("col_1", "col_1_popup")];
+            ListComboBoxProps::new(KEYS[row].0, KEYS[row].1, true, COLUMNS, move |s: &Rows| &s.combos[row], move |s: &mut Rows| &mut s.combos[row])
+        }
+        fn rows_view(s: &Rows, cx: &mut rune::Cx<Rows>) -> El {
+            let t = &Theme::light();
+            let mut root = col().w_full().h_full().padding(16.0).gap(16.0).role("none").on_press(|_: &mut Rows| {}).preserve_focus_on_press(true);
+            for row in 0..2 { root = root.child(list_combo_box(s, t, None, 2.0, props(row)).w(160.0)) }
+            for row in 0..2 { if s.combos[row].open { root = root.child(list_combo_box_popup(s, cx, t, props(row))) } }
+            root
+        }
+        let mut rt = crate::ruwel::fonts::runtime(Rows::default(), rows_view, (320.0, 320.0), Env::new(false, 2.0));
+        for _ in 0..10 { rt.frame(1.0 / 60.0); }
+        for k in ["col_1", "col_1_popup_2"] {
+            let (x, y) = rt.find(k).unwrap_or_else(|| panic!("no element {k}"));
+            rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
+            for _ in 0..10 { rt.frame(1.0 / 60.0); }
+        }
+        let [a, b] = &rt.state.combos;
+        assert_eq!((a.open, a.selected, b.open, b.selected), (false, 0, false, 2));
     }
 }
