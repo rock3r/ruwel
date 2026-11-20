@@ -1,18 +1,21 @@
 // Text fields: Jewel's TextField (Int UI standalone) in its states, a light block and a dark block.
 // Each block has two rows of three 104 dp fields: a field with text, an empty field with a
 // placeholder and a disabled field; then a read-only field, a field with Outline.Error and one with
-// Outline.Warning (#444). Rune side: rune-intui/src/fixtures/text_fields.rs.
+// Outline.Warning (#444). Return in a field with text counts a submit (onKeyboardAction, with ImeAction.Done). Rune side: rune-intui/src/fixtures/text_fields.rs.
 // Scenarios: scenarios/text_fields/.
 package fixtures
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.add
@@ -51,6 +54,9 @@ object TextFieldsFixture : Fixture {
     /** The light block's fields, then the dark block's. */
     private var edits = initial()
 
+    /** Returns pressed in the fields with text, light and dark. */
+    private var submits = 0
+
     private fun initial(): List<TextFieldState> = (0..1).flatMap { fields.map { TextFieldState(it.text) } }
 
     private fun key(dark: Boolean, name: String) = if (dark) "dark_$name" else name
@@ -73,6 +79,10 @@ object TextFieldsFixture : Fixture {
                             enabled = f.enabled,
                             readOnly = f.readOnly,
                             outline = f.outline,
+                            // Compose calls onKeyboardAction on Return only for an IME action other
+                            // than Default, so a field that submits asks for Done.
+                            keyboardOptions = if (f.name == "text") KeyboardOptions(imeAction = ImeAction.Done) else KeyboardOptions.Default,
+                            onKeyboardAction = if (f.name == "text") KeyboardActionHandler { submits++ } else null,
                             placeholder = if (f.placeholder.isEmpty()) null else ({ Text(f.placeholder) }),
                         )
                     }
@@ -90,9 +100,13 @@ object TextFieldsFixture : Fixture {
         }
     }
 
-    override fun reset() { edits = initial() }
+    override fun reset() {
+        edits = initial()
+        submits = 0
+    }
 
     override fun observe(into: JsonObjectBuilder) {
+        into.put("submits", submits)
         for (dark in listOf(false, true)) {
             val base = if (dark) fields.size else 0
             fields.forEachIndexed { i, f ->

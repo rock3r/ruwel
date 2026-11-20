@@ -1,7 +1,8 @@
 //! Text fields: Ruwel's `TextField` in its states, a light block and a dark block, the same layout
 //! and keys as the Jewel oracle's `TextFieldsFixture.kt`. Each block has two rows of three fields:
 //! a field with text, an empty field with a placeholder and a disabled field; then a read-only
-//! field, a field with the error outline and one with the warning outline (#444). Scenarios:
+//! field, a field with the error outline and one with the warning outline (#444). Return in a
+//! field with text counts a submit. Scenarios:
 //! `scenarios/text_fields/`.
 use super::Spec;
 use rune::{Cx, El, TextEdit, col, row};
@@ -24,11 +25,13 @@ pub struct State {
     pub ix: Ix,
     /// The light block's fields, then the dark block's, in the order of [`FIELDS`].
     pub edits: Vec<TextEdit>,
+    /// Returns pressed in the fields with text, light and dark (`on_submit`).
+    pub submits: u32,
 }
 impl Default for State {
     fn default() -> Self {
         let edits = (0..2).flat_map(|_| FIELDS.iter().map(|f| TextEdit::new(f.1))).collect();
-        State { ix: Ix::default(), edits }
+        State { ix: Ix::default(), edits, submits: 0 }
     }
 }
 impl HasIx for State {
@@ -44,9 +47,10 @@ fn block(s: &State, dark: bool) -> El {
     let field = |i: usize| {
         let (name, _, placeholder, enabled, read_only, outline) = FIELDS[i];
         let n = base + i;
-        TextField::new(key(dark, name)).placeholder(placeholder).enabled(enabled).read_only(read_only).outline(outline)
-            .on_edit(move |s: &mut State| &mut s.edits[n])
-            .view(t, &s.edits[n]).w(WIDTH).min_w(WIDTH)
+        let f = TextField::new(key(dark, name)).placeholder(placeholder).enabled(enabled).read_only(read_only).outline(outline)
+            .on_edit(move |s: &mut State| &mut s.edits[n]);
+        let f = if name == "text" { f.on_submit(|s: &mut State, _| s.submits += 1) } else { f };
+        f.view(t, &s.edits[n]).w(WIDTH).min_w(WIDTH)
     };
     // The rows align their fields to the top, as the oracle's Rows do.
     let line = |from: usize| row().gap(8.0).items_start().child(field(from)).child(field(from + 1)).child(field(from + 2));
@@ -65,6 +69,7 @@ impl Spec for State {
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[("normal", |_| {})];
     fn view(s: &Self, cx: &mut Cx<Self>) -> El { view(s, cx) }
     fn observe(&self, into: &mut Map<String, Value>) {
+        into.insert("submits".into(), self.submits.into());
         for (dark, edits) in [(false, &self.edits[..FIELDS.len()]), (true, &self.edits[FIELDS.len()..])] {
             for (f, e) in FIELDS.iter().zip(edits) {
                 into.insert(format!("{}_text", key(dark, f.0)), e.text.clone().into());

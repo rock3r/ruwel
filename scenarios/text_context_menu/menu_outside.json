@@ -1,0 +1,10 @@
+{
+  "name": "menu_outside",
+  "doc": "A double-click selects brave; a right press in it opens the menu, Down focuses Cut, and a click on Other closes the menu and focuses Other. Compose collapses the field's selection when the field loses the focus, so the menu closing elsewhere leaves it collapsed.",
+  "steps": [
+    {"op": "double_click", "at": [75, 30]},
+    {"op": "click", "at": [80, 30], "button": "secondary"},
+    {"op": "key", "name": "Down"},
+    {"op": "click", "key": "tcm_other", "snap": "tcm_menu_outside"}
+  ]
+}

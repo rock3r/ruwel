@@ -33,6 +33,15 @@ TextField::new(format!("email_{row}"))
 - `read_only(true)` is Jewel's `readOnly`. The field takes the focus, and its text can be
   selected and copied, but not changed. It keeps the normal colours and shows no caret.
 - `outline` is Jewel's `Outline`: `None`, `Warning` or `Error`.
+- `on_submit` is Jewel's `onKeyboardAction`: it is called when Return is pressed in the focused
+  field. Without it, Return presses the window's default button, as in every Rune field. In Jewel,
+  Compose calls `onKeyboardAction` on Return only when the field's `keyboardOptions` ask for an IME
+  action other than `Default`, such as `ImeAction.Done`; Ruwel needs no such option.
+- `on_key_preview` sees each key of the focused field before the field's editor does, and before
+  the window's `on_key` and a modal dialog's key handler. It returns true to take the key. Use it
+  for keys a form needs inside a dialog, such as Escape to clear the field.
+
+A disabled field calls neither hook.
 
 `text_field` and `text_field_with_menu` are the older forms. Their keys and placeholders are
 `&'static str` and their binding is a `fn` pointer. They stay as thin wrappers, so existing code
@@ -54,10 +63,12 @@ The colours come from Jewel's `GlobalColors.outlines`, in `theme/global.rs`.
 
 ### How a read-only field works
 
-Rune has no read-only text input: an input without an edit binding takes no focus and keeps no
-selection. So a read-only Ruwel field keeps its binding, for the focus, the caret position and the
-selection. Ruwel undoes any change to its text as it happens (`on_input_change`), and a paste never
-reaches it (`on_input_paste`). The field is also marked read-only in the accessibility tree.
+A read-only field is Rune's read-only input, `El::input_read_only`, from
+`rune-read-only-input.patch` ([RUNE_PATCHES.md](RUNE_PATCHES.md#rune-read-only-input-patch)). The
+input keeps its edit binding, so it takes the focus and its caret and selection move, while no key,
+paste, cut, undo, input method or assistive technology changes its text. Rune's own field menu greys
+Cut and Paste out, and the accessibility tree reports the field read-only. An input with no binding
+is read-only too, but takes no focus, which is why a read-only field keeps its binding.
 
 ### How text fields are tested
 
@@ -79,9 +90,12 @@ has a `snap`:
   takes it. Each focused field, outlined or not, is captured.
 - `read_only` presses Backspace in the read-only field, and its text stays the same. Select All
   still selects the text.
+- `submit` presses Return in the two fields with a submit hook and in one without. Each press in a
+  field with a hook calls it once, and the text and the focus stay as they are.
 - `edit` deletes with Backspace in a field with text and in the error field, and checks that a
   click on the disabled field neither focuses it nor lets it take keys. The scenarios use no letter
   keys: the oracle's key step sends a key, not typed text.
 
-The unit tests in `text_field.rs` check that a captured binding edits its own row and that a
-read-only field takes the focus and moves its selection but keeps its text.
+The unit tests in `text_field.rs` check that a captured binding edits its own row, that a
+read-only field takes the focus and moves its selection but keeps its text, and that the key
+preview takes only the keys it returns true for.

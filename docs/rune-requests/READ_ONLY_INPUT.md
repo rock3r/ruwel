@@ -27,9 +27,10 @@ So a field without a binding is skipped by Tab: in the test
 `an_unbound_field_takes_no_focus`, Tab from the window goes to the next field, `g`, and never to
 `f`. Its text can't be selected from the keyboard.
 
-Ruwel's text field works around this today (`rune-intui/src/ruwel/text_field.rs`): a read-only field
-keeps its binding, undoes any change to its text in `on_input_change`, and takes every paste in
-`on_input_paste`. The workaround has these limits, which the request removes:
+Before the patch, Ruwel's text field worked around this: a read-only field kept its binding, undid
+any change to its text in `on_input_change`, and took every paste in `on_input_paste`. The
+workaround had these limits, which the request removes (Ruwel's text field now uses
+`El::input_read_only`):
 
 - The change happens before it is undone, so `on_input_change` hears it, and so does anything else
   that reads the model in between.

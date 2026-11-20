@@ -58,6 +58,8 @@ struct App {
     read_only: TextEdit,
     /// The validated field of the text fields page: its outline is the error one while the text has no `@`.
     email: TextEdit,
+    /// The address last submitted with Return in the validated field.
+    email_sent: Option<String>,
     /// The text fields page's field with the warning outline.
     warned: TextEdit,
     /// The Speed search page's query.
@@ -129,7 +131,7 @@ struct App {
 impl Default for App {
     fn default() -> Self {
         App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0,
-              name: TextEdit::new(""), text_menu: Default::default(), locked: TextEdit::new("Disabled value"), read_only: TextEdit::new("Selectable text"), email: TextEdit::new("name.example.com"), warned: TextEdit::new("Unusual value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
+              name: TextEdit::new(""), text_menu: Default::default(), locked: TextEdit::new("Disabled value"), read_only: TextEdit::new("Selectable text"), email: TextEdit::new("name.example.com"), email_sent: None, warned: TextEdit::new("Unusual value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
               files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit_open: false, edit_menu: Default::default(), edit_picked: None,
               ctx_at: None, ctx_menu: Default::default(), ctx_picked: None, got_it_open: false, got_it_picked: None, got_it_timed_open: false, got_it_timed: Default::default(), got_it_rich_open: false, got_it_rich: [true, true, false, false, true, false, true],
               got_it_image: super::got_it::GotItImage::png("sc_got_it_rich_image", include_bytes!(concat!(env!("OUT_DIR"), "/got_it_image.png")),
@@ -289,8 +291,13 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
             .child(caption(t, "A read-only field: it takes the focus and you can select its text".into()))
             .child(row().w(240.0).child(TextField::new("tf_email").placeholder("Email")
                 .outline(if s.email.text.contains('@') { Outline::None } else { Outline::Error })
-                .on_edit(|s: &mut App| &mut s.email).view(t, &s.email)))
-            .child(caption(t, "The error outline shows while the address has no @".into()))
+                .on_edit(|s: &mut App| &mut s.email)
+                .on_submit(|s: &mut App, _| if s.email.text.contains('@') { s.email_sent = Some(s.email.text.clone()) })
+                .view(t, &s.email)))
+            .child(caption(t, match &s.email_sent {
+                Some(sent) => format!("Return sent {sent}"),
+                None => "The error outline shows while the address has no @. Return sends a valid one".into(),
+            }))
             .child(row().w(240.0).child(TextField::new("tf_warned").outline(Outline::Warning).on_edit(|s: &mut App| &mut s.warned).view(t, &s.warned)))
             .child(caption(t, "A field with the warning outline".into())),
         6 => body.child(icons::page(s.icons.as_ref(), t, scale)),

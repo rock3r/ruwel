@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use super::text_context_menu::{HasTextMenu, TextMenuKeys, text_menu_area};
 use super::{ComponentState, HasIx, Theme};
-use rune::{Color, Cx, El, TextEdit, el, row, text, text_input};
+use rune::{Color, Cx, El, KeyEvent, TextEdit, Tx, el, row, text, text_input};
 
 /// Jewel's `Outline`: the validation outline of a field. `Error` takes the place of the field's
 /// border and focus outline, in red; `Warning` does the same in yellow. Both are brighter while the
@@ -31,6 +31,11 @@ impl Outline {
 /// The edit binding of a field: the state's `TextEdit` for the field. It may capture, for example a
 /// row index.
 type Access<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut TextEdit>;
+/// A submit hook: Return in the field.
+type Submit<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
+/// A key preview hook: sees each key of the focused field before the editor, and takes it by
+/// returning true.
+type KeyPreview<S> = Rc<dyn Fn(&mut S, &KeyEvent, &mut Tx) -> bool>;
 
 /// A text field with Jewel's options. Build it, then draw it with [`TextField::view`]:
 ///
@@ -51,13 +56,15 @@ pub struct TextField<S> {
     read_only: bool,
     outline: Outline,
     access: Option<Access<S>>,
+    submit: Option<Submit<S>>,
+    key_preview: Option<KeyPreview<S>>,
 }
 
 impl<S: HasIx + 'static> TextField<S> {
     /// A field with the key `key`, enabled, editable once it has [`TextField::on_edit`], with no
     /// placeholder and no outline.
     pub fn new(key: impl Into<String>) -> Self {
-        TextField { key: key.into(), placeholder: String::new(), enabled: true, read_only: false, outline: Outline::None, access: None }
+        TextField { key: key.into(), placeholder: String::new(), enabled: true, read_only: false, outline: Outline::None, access: None, submit: None, key_preview: None }
     }
     /// The text shown, in Jewel's placeholder colour, while the field is empty.
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self { self.placeholder = placeholder.into(); self }
@@ -71,6 +78,16 @@ impl<S: HasIx + 'static> TextField<S> {
     /// Binds the field to its `TextEdit` in the state. `f` may capture, as Rune's `on_edit` does.
     pub fn on_edit(mut self, f: impl for<'a> Fn(&'a mut S) -> &'a mut TextEdit + 'static) -> Self {
         self.access = Some(Rc::new(f));
+        self
+    }
+    /// Jewel's `onKeyboardAction`: called when Return is pressed in the focused field. Without it,
+    /// Return presses the window's default button, as Rune's fields do.
+    pub fn on_submit(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self { self.submit = Some(Rc::new(f)); self }
+    /// Sees each key of the focused field before the field's editor, the window's `on_key` and a
+    /// modal dialog's keys do; returns true to take the key. Use it for keys a form needs inside a
+    /// dialog, for example Escape to clear the field or Down to move to a list of suggestions.
+    pub fn on_key_preview(mut self, f: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static) -> Self {
+        self.key_preview = Some(Rc::new(f));
         self
     }
     /// The field, drawn from `edit`, the same `TextEdit` that [`TextField::on_edit`] returns.
@@ -100,7 +117,7 @@ pub fn text_field_with_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, keys: 
 
 fn legacy<S: HasIx>(key: &'static str, placeholder: &'static str, enabled: bool, access: fn(&mut S) -> &mut TextEdit) -> TextField<S> {
     TextField { key: key.to_owned(), placeholder: placeholder.to_owned(), enabled, read_only: false, outline: Outline::None,
-                access: Some(Rc::new(access)) }
+                access: Some(Rc::new(access)), submit: None, key_preview: None }
 }
 
 /// Whether a field that lost the focus keeps its selection: true while its own menu has the focus.
@@ -112,7 +129,7 @@ type KeepSelection<S> = Rc<dyn Fn(&S) -> bool>;
 fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<KeepSelection<S>>) -> El {
     let own_menu = menu.is_some();
     let caller = std::panic::Location::caller();
-    let TextField { key, placeholder, enabled, read_only, outline, access } = f;
+    let TextField { key, placeholder, enabled, read_only, outline, access, submit, key_preview } = f;
     // A field with no binding can't change its text: it is read-only.
     let read_only = read_only || access.is_none();
     let focused = edit.focused && enabled;
@@ -175,19 +192,17 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
     }
     match (read_only, access) {
         (false, Some(access)) => input = input.on_edit(move |s: &mut S| access(s)),
-        // Rune has no read-only field: a field without a binding takes no focus and no selection.
-        // So a read-only field keeps its binding, for the focus, the caret and the selection, and
-        // undoes every change to its text as it happens. A paste never reaches the text.
-        (true, Some(access)) => {
-            let text = edit.text.clone();
-            let undo = access.clone();
-            input = input.on_edit(move |s: &mut S| access(s))
-                .on_input_change(move |s: &mut S, _| keep_text(undo(s), &text))
-                .on_input_paste(|_: &mut S, _, _| true)
-                .read_only(true);
-        }
+        // Rune's read-only input (`El::input_read_only`, rune-read-only-input.patch, #448) keeps
+        // its binding, so the field takes the focus and its caret and selection move, while no
+        // key, paste, cut, undo or input method changes its text.
+        (true, Some(access)) => input = input.on_edit(move |s: &mut S| access(s)).input_read_only(true),
         // With no binding at all, Rune shows the text and reports the field read-only itself.
         (_, None) => {}
+    }
+    // A disabled field takes no keys, so its hooks stay off.
+    if enabled {
+        if let Some(f) = submit { input = input.on_submit(move |s: &mut S, tx| f(s, tx)); }
+        if let Some(f) = key_preview { input = input.on_input_key(move |s: &mut S, k, tx| f(s, k, tx)); }
     }
     // A field with Jewel's menu takes the secondary press itself, so Rune's field menu, which
     // focuses the field and moves its caret, stays shut; the menu area opens Jewel's as the press
@@ -232,22 +247,6 @@ fn collapse_to_end(edit: &mut TextEdit) {
     let end = edit.anchor.max(edit.focus);
     edit.anchor = end;
     edit.focus = end;
-}
-
-/// Puts `text` back in a read-only field after a change: Rune's undo restores the text and the
-/// selection it had, and the history is then cleared so a redo cannot bring the change back.
-fn keep_text(edit: &mut TextEdit, text: &str) {
-    if edit.text == text { return }
-    edit.undo();
-    if edit.text != text {
-        edit.text = text.to_owned();
-        let end = text.len();
-        edit.anchor = edit.anchor.min(end);
-        edit.focus = edit.focus.min(end);
-        while !text.is_char_boundary(edit.anchor) { edit.anchor -= 1; }
-        while !text.is_char_boundary(edit.focus) { edit.focus -= 1; }
-    }
-    edit.clear_history();
 }
 
 #[cfg(test)]
@@ -411,6 +410,43 @@ mod tests {
         rt.frame(4.0 / 60.0);
         rt.frame(5.0 / 60.0);
         assert_eq!((rt.state.rows[1].anchor, rt.state.rows[1].focus), (1, 1), "collapsed to its end");
+    }
+
+    #[derive(Default)]
+    struct Hooks { ix: Ix, edit: TextEdit, submits: u32, escapes: u32 }
+    impl HasIx for Hooks {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+
+    #[test]
+    fn submit_and_key_preview_hooks() {
+        fn hooks_view(s: &Hooks, _: &mut Cx<Hooks>) -> El {
+            let f = TextField::new("hooked").on_edit(|s: &mut Hooks| &mut s.edit)
+                .on_submit(|s: &mut Hooks, _| s.submits += 1)
+                // Escape clears the field and is taken; every other key goes on to the editor.
+                .on_key_preview(|s: &mut Hooks, k, _| {
+                    if k.key != Key::Escape { return false }
+                    s.escapes += 1;
+                    s.edit = TextEdit::new("");
+                    true
+                });
+            col().padding(8.0).child(f.view(&Theme::light(), &s.edit).w(160.0))
+        }
+        let s = Hooks { edit: TextEdit::new("query"), ..Hooks::default() };
+        let mut rt = crate::ruwel::fonts::runtime(s, hooks_view, (200.0, 60.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        rt.frame(1.0 / 60.0);
+        rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+        rt.frame(2.0 / 60.0);
+        assert_eq!((rt.state.submits, rt.state.edit.text.as_str()), (1, "query"), "Return submits and adds no line");
+        rt.key(KeyEvent { key: Key::Backspace, mods: Mods::default() });
+        rt.frame(3.0 / 60.0);
+        assert_eq!(rt.state.edit.text, "quer", "keys the preview doesn't take reach the editor");
+        rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+        rt.frame(4.0 / 60.0);
+        assert_eq!((rt.state.escapes, rt.state.edit.text.as_str()), (1, ""));
     }
 
     #[test]

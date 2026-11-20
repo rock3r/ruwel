@@ -1,0 +1,13 @@
+{
+  "name": "submit",
+  "doc": "Return in a field with a submit hook calls it once per press and leaves the text and the focus as they are. Return in a field without one does nothing. Return in the dark block's field with a hook counts too.",
+  "steps": [
+    {"op": "click", "key": "text"},
+    {"op": "key", "name": "Enter"},
+    {"op": "key", "name": "Enter", "snap": "text_submitted"},
+    {"op": "click", "key": "error"},
+    {"op": "key", "name": "Enter"},
+    {"op": "click", "key": "dark_text"},
+    {"op": "key", "name": "Enter"}
+  ]
+}
