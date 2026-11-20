@@ -60,6 +60,8 @@ struct App {
     email: TextEdit,
     /// The address last submitted with Return in the validated field.
     email_sent: Option<String>,
+    /// The text fields page's search field, with a search icon before it and a clear button after.
+    filter: TextEdit,
     /// The text fields page's field with the warning outline.
     warned: TextEdit,
     /// The Speed search page's query.
@@ -131,7 +133,7 @@ struct App {
 impl Default for App {
     fn default() -> Self {
         App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0,
-              name: TextEdit::new(""), text_menu: Default::default(), locked: TextEdit::new("Disabled value"), read_only: TextEdit::new("Selectable text"), email: TextEdit::new("name.example.com"), email_sent: None, warned: TextEdit::new("Unusual value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
+              name: TextEdit::new(""), text_menu: Default::default(), locked: TextEdit::new("Disabled value"), read_only: TextEdit::new("Selectable text"), email: TextEdit::new("name.example.com"), email_sent: None, filter: TextEdit::new("menu"), warned: TextEdit::new("Unusual value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
               files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit_open: false, edit_menu: Default::default(), edit_picked: None,
               ctx_at: None, ctx_menu: Default::default(), ctx_picked: None, got_it_open: false, got_it_picked: None, got_it_timed_open: false, got_it_timed: Default::default(), got_it_rich_open: false, got_it_rich: [true, true, false, false, true, false, true],
               got_it_image: super::got_it::GotItImage::png("sc_got_it_rich_image", include_bytes!(concat!(env!("OUT_DIR"), "/got_it_image.png")),
@@ -178,6 +180,20 @@ const NAME_KEYS: super::text_context_menu::TextMenuKeys = super::text_context_me
 };
 impl HasScrolls for App {
     fn scrolls(&self) -> &Scrolls { &self.scrolls }
+}
+
+/// The text fields page's search field: Jewel's leading and trailing slots, with a search icon and,
+/// while there is text, a clear button that empties the field.
+fn filter_field(s: &App, t: &Theme, scale: f32) -> El {
+    let dark = s.mode == Mode::Dark;
+    let icon = |path: &str| s.icons.as_ref().map(|i| i.icon(path, dark, 16.0, scale)).unwrap_or_else(|| el().size(16.0, 16.0));
+    let mut f = TextField::new("tf_filter").placeholder("Filter").leading(row().pr(8.0).child(icon("expui/general/search.svg")));
+    if !s.filter.text.is_empty() {
+        let clear = row().key("tf_filter_clear").role("button").label("Clear").focusable(true).pl(8.0).child(icon("expui/general/closeSmall.svg"))
+            .on_press(|s: &mut App| s.filter = TextEdit::new(""));
+        f = f.trailing(clear);
+    }
+    f.on_edit(|s: &mut App| &mut s.filter).view(t, &s.filter)
 }
 
 fn name_edit(s: &mut App) -> &mut TextEdit { &mut s.name }
@@ -299,7 +315,9 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
                 None => "The error outline shows while the address has no @. Return sends a valid one".into(),
             }))
             .child(row().w(240.0).child(TextField::new("tf_warned").outline(Outline::Warning).on_edit(|s: &mut App| &mut s.warned).view(t, &s.warned)))
-            .child(caption(t, "A field with the warning outline".into())),
+            .child(caption(t, "A field with the warning outline".into()))
+            .child(row().w(240.0).child(filter_field(s, t, scale)))
+            .child(caption(t, "Text field slots: a search icon, and a clear button".into())),
         6 => body.child(icons::page(s.icons.as_ref(), t, scale)),
         7 => body.child(icons::patching_page(s.icons.as_ref(), t, scale)),
         8 => body.child(icons::theme_page(s.icons.as_ref(), t, scale)),

@@ -2,7 +2,6 @@
   "$comment": "Known differences from Jewel in the text_fields fixture. Every entry must apply in every run, or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.",
   "version": 1,
   "entries": [
-    {"id": "text-fields-warning-focused-outline-colour", "check": "pixels", "target": {"component": "warning", "scene": "warning_focused", "field": "chrome_ratio"}, "allow": {"max": 0.2057}, "reason": "text_fields (#446): the focused warning outline is yellow(4), #FFAF0F, a full 4 px stroke at 2x. Jewel draws it 255,175,15; Ruwel's headless fixtures blend in linear light (only buttons use sRGB), so the low channel comes out 255,175,21 and most of the stroke is over the chrome tolerance. The blue focus outline is exact. Measured on screen at 2x in gate run 44649539529: chrome 0.2027.", "owner": "#446"},
     {"id": "text-fields-error-edited-glyphs", "check": "pixels", "target": {"component": "error", "scene": "dark_text_edited", "field": "text_ink_delta"}, "allow": {"max": 8.003}, "reason": "text_fields (#449): after Backspace leaves \"Erro\" in the unfocused error field, Ruwel draws the two r glyphs at a different subpixel position from Jewel (78 px). Measured on screen at 2x in gate run 44649539529: text ink delta 8.", "owner": "#449"}
   ]
 }

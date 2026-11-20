@@ -1,0 +1,12 @@
+{
+  "name": "slots",
+  "doc": "A click on a field's leading icon or trailing unit focuses the field, as a click on its text does, and Backspace then edits it. Steps with `snap` are captured as images on both sides and compared.",
+  "steps": [
+    {"op": "click", "at": [26, 26], "snap": "search_icon_clicked"},
+    {"op": "click", "at": [324, 26], "snap": "unit_clicked"},
+    {"op": "key", "name": "End"},
+    {"op": "key", "name": "Backspace"},
+    {"op": "key", "name": "Tab", "snap": "dark_search_focused"},
+    {"op": "click", "at": [324, 82], "snap": "dark_unit_clicked"}
+  ]
+}

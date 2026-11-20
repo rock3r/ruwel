@@ -58,13 +58,16 @@ pub struct TextField<S> {
     access: Option<Access<S>>,
     submit: Option<Submit<S>>,
     key_preview: Option<KeyPreview<S>>,
+    leading: Option<Slot>,
+    trailing: Option<Slot>,
 }
 
 impl<S: HasIx + 'static> TextField<S> {
     /// A field with the key `key`, enabled, editable once it has [`TextField::on_edit`], with no
     /// placeholder and no outline.
     pub fn new(key: impl Into<String>) -> Self {
-        TextField { key: key.into(), placeholder: String::new(), enabled: true, read_only: false, outline: Outline::None, access: None, submit: None, key_preview: None }
+        TextField { key: key.into(), placeholder: String::new(), enabled: true, read_only: false, outline: Outline::None, access: None, submit: None, key_preview: None,
+                    leading: None, trailing: None }
     }
     /// The text shown, in Jewel's placeholder colour, while the field is empty.
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self { self.placeholder = placeholder.into(); self }
@@ -86,6 +89,20 @@ impl<S: HasIx + 'static> TextField<S> {
     /// Sees each key of the focused field before the field's editor, the window's `on_key` and a
     /// modal dialog's keys do; returns true to take the key. Use it for keys a form needs inside a
     /// dialog, for example Escape to clear the field or Down to move to a list of suggestions.
+    /// Jewel's `leadingIcon`: content before the text, centred on the field's height, such as a
+    /// search icon. The text starts after it. A press on it focuses the field, as in Jewel, unless
+    /// the content takes the press itself.
+    pub fn leading(mut self, content: El) -> Self { self.leading = Some(Slot::El(content)); self }
+    /// [`TextField::leading`] with `text` in the field's text style and Jewel's text colour, with
+    /// `gap` points between it and the field's text. As in Jewel, where a `Text` in a slot joins
+    /// the field's semantics, the text is part of the field's accessible name.
+    pub fn leading_text(mut self, text: impl Into<String>, gap: f32) -> Self { self.leading = Some(Slot::Text(text.into(), gap)); self }
+    /// Jewel's `trailingIcon`: content after the text, at the field's end and centred on its
+    /// height, such as a clear button, a reveal toggle or a unit label. A press on it focuses the
+    /// field unless the content takes the press itself, as a clear button does.
+    pub fn trailing(mut self, content: El) -> Self { self.trailing = Some(Slot::El(content)); self }
+    /// [`TextField::trailing`] with `text`, such as a unit, as [`TextField::leading_text`] has it.
+    pub fn trailing_text(mut self, text: impl Into<String>, gap: f32) -> Self { self.trailing = Some(Slot::Text(text.into(), gap)); self }
     pub fn on_key_preview(mut self, f: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static) -> Self {
         self.key_preview = Some(Rc::new(f));
         self
@@ -117,7 +134,15 @@ pub fn text_field_with_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, keys: 
 
 fn legacy<S: HasIx>(key: &'static str, placeholder: &'static str, enabled: bool, access: fn(&mut S) -> &mut TextEdit) -> TextField<S> {
     TextField { key: key.to_owned(), placeholder: placeholder.to_owned(), enabled, read_only: false, outline: Outline::None,
-                access: Some(Rc::new(access)), submit: None, key_preview: None }
+                access: Some(Rc::new(access)), submit: None, key_preview: None,
+                leading: None, trailing: None }
+}
+
+/// A leading or trailing slot: any content, or a text that names the field too.
+enum Slot {
+    El(El),
+    /// The text, and the gap in points between it and the field's text.
+    Text(String, f32),
 }
 
 /// Whether a field that lost the focus keeps its selection: true while its own menu has the focus.
@@ -129,7 +154,7 @@ type KeepSelection<S> = Rc<dyn Fn(&S) -> bool>;
 fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<KeepSelection<S>>) -> El {
     let own_menu = menu.is_some();
     let caller = std::panic::Location::caller();
-    let TextField { key, placeholder, enabled, read_only, outline, access, submit, key_preview } = f;
+    let TextField { key, placeholder, enabled, read_only, outline, access, submit, key_preview, leading, trailing } = f;
     // A field with no binding can't change its text: it is read-only.
     let read_only = read_only || access.is_none();
     let focused = edit.focused && enabled;
@@ -169,7 +194,7 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
         // The field's press, down and up, goes to its drag too (`input_press_drags`, from
         // rune-ruwel-input.patch), which notes it as a control's press is (`note_press`): a press
         // in the field hides a tooltip around it (#285).
-        .on_drag(|s: &mut S, d, _| super::interaction::note_press(s, d.phase)).input_press_drags()
+        .on_drag(|s: &mut S, d, tx| { tx.instant(); super::interaction::note_press(s, d.phase) }).input_press_drags()
         // An empty field focuses when the press comes up inside it, as Jewel's does: Compose's
         // mouse selection has no text to start on, so only its tap focuses the field. A field with
         // text focuses on the press, as Rune's does (#292).
@@ -181,11 +206,13 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
     // the focus and the keys. So a disabled field has no binding at all, which keeps the focus and
     // every key away, as in Jewel.
     let access = if enabled { access } else { None };
+    let slot_access = access.clone();
     // Compose collapses a field's selection to its end when the field loses the focus, read-only
     // or not (`collapseSelectionToMax` in its `TextFieldDecoratorModifier`). A window that goes
     // inactive keeps it.
     if let Some(access) = access.clone() {
-        input = input.on_focus_change(move |s: &mut S, focused, _| {
+        input = input.on_focus_change(move |s: &mut S, focused, tx| {
+            tx.instant();
             if focused || menu.as_ref().is_some_and(|open| open(s)) { return }
             collapse_to_end(access(s))
         });
@@ -220,13 +247,55 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
     // focus of the input inside is reported under it.
     // Jewel's field node is named by its placeholder while it is empty (the placeholder's text joins
     // the field's semantics), and is disabled with the field.
-    let empty_name = edit.text.is_empty() && !placeholder_name.is_empty();
+    // A text slot's text joins the name too, in the decoration box's order: the leading slot, the
+    // trailing slot, then the placeholder.
+    let slot_text = |s: &Option<Slot>| match s { Some(Slot::Text(text, _)) => Some(text.clone()), _ => None };
+    let mut names: Vec<String> = [slot_text(&leading), slot_text(&trailing)].into_iter().flatten().collect();
+    if edit.text.is_empty() && !placeholder_name.is_empty() { names.push(placeholder_name) }
+    // Jewel's decoration box lays the leading content, the text and the trailing content out in a
+    // row, each centred on the field's height; the text takes what the two leave. A press on a
+    // slot reaches the field's pointer input there, so it focuses the field: here it asks for the
+    // focus of the field's key, whose first focusable child is the input.
+    // The press focuses the field through its model, in the press's own change, as a click on the
+    // text does: Rune applies `Tx::focus` only once the change is on screen, a frame later, so
+    // the field that had the focus would draw it for one more frame.
+    let slot = |content: El| {
+        // No role of its own: a row with a press handler would be a button to assistive
+        // technology, and the slot is the field's, not a control.
+        let s = row().role("none").center_y().child(content);
+        match slot_access.clone() {
+            // The press is noted as a press on the input is (`note_press`, through its drag): a
+            // press in the field hides a tooltip around it (#285), on a slot too.
+            Some(access) => s.on_press_tx(move |s: &mut S, tx| { tx.instant(); access(s).focused = true })
+                .on_drag(|s: &mut S, d, tx| { tx.instant(); super::interaction::note_press(s, d.phase) }),
+            None => s,
+        }
+    };
+    let text_slot = |slot: Slot, leading: bool| match slot {
+        Slot::El(content) => content,
+        Slot::Text(label, gap) => {
+            let t = text(label).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.normal).a11y_hidden();
+            if leading { t.pr(gap) } else { t.pl(gap) }
+        }
+    };
+    let (leading, trailing) = (leading.map(|s| slot(text_slot(s, true))), trailing.map(|s| slot(text_slot(s, false))));
     let mut f = row().key(key).disabled(!enabled);
-    if empty_name { f = f.label(placeholder_name) }
+    if !names.is_empty() { f = f.label(names.join(" ")) }
     let mut f = f.min_w(m.min_size.width).min_h(m.min_size.height).pl(p.start).pr(p.end).pt(p.top).pb(p.bottom)
-        .radius(m.corner_size).center_y()
-        .child(input);
+        .radius(m.corner_size).center_y();
+    if leading.is_none() && trailing.is_none() {
+        f = f.child(input);
+    } else {
+        // The text takes the width the slots leave, as the decoration box measures it.
+        if let Some(l) = leading { f = f.child(l) }
+        f = f.child(row().grow(1.0).shrink().center_y().child(input));
+        if let Some(t) = trailing { f = f.child(t) }
+    }
     if let Some(bg) = bg { f = f.fill(bg) }
+    // Int UI doesn't animate the focus: the outline and the border change at once. Ruwel's own
+    // handlers commit with `Tx::instant()`, but Rune moves the focus on Tab in a commit of its
+    // own, which would fade the outline in and out over a few frames (#451).
+    f = f.motion(rune::Spring::NONE);
     let w = t.global_metrics.outline_width;
     let o = &t.global_colors.outlines;
     // Jewel's `InputField` draws the border and the focus outline only with no validation outline;
@@ -447,6 +516,159 @@ mod tests {
         rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
         rt.frame(4.0 / 60.0);
         assert_eq!((rt.state.escapes, rt.state.edit.text.as_str()), (1, ""));
+    }
+
+    #[derive(Default)]
+    struct Two { ix: Ix, a: TextEdit, b: TextEdit }
+    impl HasIx for Two {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+
+    /// A press on a field's slot moves the focus to it in the frame the press comes up in, as a
+    /// press on its text does: the field that had the focus loses it in that frame, not the next
+    /// (on screen, the frame in between was captured with both fields focused). Tab then goes on
+    /// from the field the slot belongs to.
+    #[test]
+    fn a_press_on_a_slot_moves_the_focus_in_the_same_frame() {
+        fn two_view(s: &Two, _: &mut Cx<Two>) -> El {
+            let t = Theme::light();
+            let a = TextField::new("a").on_edit(|s: &mut Two| &mut s.a).view(&t, &s.a).w(160.0);
+            let b = TextField::new("b").trailing(el().key("unit").size(16.0, 16.0)).on_edit(|s: &mut Two| &mut s.b).view(&t, &s.b).w(160.0);
+            col().padding(8.0).gap(8.0).role("none").on_press(|_: &mut Two| {}).preserve_focus_on_press(true).child(a).child(b)
+        }
+        let s = Two { a: TextEdit::new("first"), b: TextEdit::new("12"), ..Two::default() };
+        let mut rt = crate::ruwel::fonts::runtime(s, two_view, (200.0, 120.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.a.focused && !rt.state.b.focused);
+        let (x, y) = rt.find("unit").unwrap();
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(2.0 / 60.0);
+        assert!(!rt.state.a.focused && rt.state.b.focused, "the focus moved in the press's frame");
+        let els = rt.elements();
+        let focused: Vec<_> = els.iter().filter(|e| e.focused).map(|e| e.path.clone()).collect();
+        assert_eq!(focused.len(), 1, "{focused:?}");
+        assert!(focused[0].contains("/b/"), "{focused:?}");
+        rt.key(KeyEvent { key: Key::Tab, mods: Mods { shift: true, ..Mods::default() } });
+        rt.frame(3.0 / 60.0);
+        assert!(rt.state.a.focused && !rt.state.b.focused, "Shift+Tab goes back from the slot's field");
+    }
+
+    /// The focus moves at once, as in Int UI: a press on a slot, a press on the text and Tab start
+    /// no paint animation, so the field that had the focus loses its focus outline in that frame.
+    /// Animated, the outline faded out over the next frames and the gate's capture caught the old
+    /// field's border tinted blue (#451).
+    #[test]
+    fn the_focus_moves_without_animating() {
+        fn two_view(s: &Two, _: &mut Cx<Two>) -> El {
+            let t = Theme::light();
+            let a = TextField::new("a").on_edit(|s: &mut Two| &mut s.a).view(&t, &s.a).w(160.0);
+            let b = TextField::new("b").trailing(el().key("unit").size(16.0, 16.0)).on_edit(|s: &mut Two| &mut s.b).view(&t, &s.b).w(160.0);
+            col().padding(8.0).gap(8.0).role("none").on_press(|_: &mut Two| {}).preserve_focus_on_press(true).child(a).child(b)
+        }
+        let s = Two { a: TextEdit::new("first"), b: TextEdit::new("12"), ..Two::default() };
+        let mut rt = crate::ruwel::fonts::runtime(s, two_view, (200.0, 120.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        rt.frame(1.0 / 60.0);
+        rt.frame(2.0 / 60.0);
+        assert!(rt.state.a.focused);
+        assert!(!rt.scene.store().running(), "Tab animates nothing");
+        rt.frame(1.0);
+        let (x, y) = rt.find("unit").unwrap();
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 + 1.0 / 60.0);
+        rt.frame(1.0 + 2.0 / 60.0);
+        assert!(rt.state.b.focused);
+        assert!(!rt.scene.store().running(), "a press on a slot animates nothing");
+        rt.frame(2.0);
+        let (x, y) = rt.find("a").unwrap();
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(2.0 + 1.0 / 60.0);
+        rt.frame(2.0 + 2.0 / 60.0);
+        assert!(rt.state.a.focused);
+        assert!(!rt.scene.store().running(), "a press on the text animates nothing");
+    }
+
+    /// A press on a slot hides a tooltip shown around the field, as a press on its text does.
+    #[test]
+    fn a_press_on_a_slot_hides_the_fields_tooltip() {
+        use crate::ruwel::tooltip::{TooltipState, tooltip_area};
+        #[derive(Default)]
+        struct App { ix: Ix, tip: TooltipState, edit: TextEdit }
+        impl HasIx for App {
+            fn ix(&self) -> &Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+        }
+        fn view(s: &App, _: &mut Cx<App>) -> El {
+            let t = Theme::light();
+            let f = TextField::new("field").leading(el().key("icon").size(16.0, 16.0)).on_edit(|s: &mut App| &mut s.edit)
+                .view(&t, &s.edit).w(160.0);
+            col().padding(16.0).child(tooltip_area(&t.tooltip, |s: &mut App| &mut s.tip, f))
+        }
+        fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
+            let (c, next) = s.tip.poll(&Theme::light().tooltip, clock, s.ix.presses);
+            if let Some(at) = next { tx.wake_at(at) }
+            c
+        }
+        let mut rt = crate::ruwel::fonts::runtime(App { edit: TextEdit::new("query"), ..App::default() }, view, (240.0, 120.0), Env::new(false, 2.0));
+        rt.poll = Some(poll);
+        let wait = |rt: &mut rune::Runtime<App>, secs: f64| for _ in 0..(secs * 60.0).round() as u32 { rt.frame(1.0 / 60.0); };
+        wait(&mut rt, 0.1);
+        let (x, y) = rt.find("icon").unwrap();
+        rt.pointer_move(x, y);
+        wait(&mut rt, 1.0);
+        assert!(rt.state.tip.visible(rt.state.ix.presses), "the tooltip shows over the slot");
+        rt.pointer_down(x, y);
+        wait(&mut rt, 0.1);
+        assert!(!rt.state.tip.visible(rt.state.ix.presses), "the press on the slot hid it");
+        rt.pointer_up(x, y);
+        wait(&mut rt, 0.1);
+    }
+
+    #[derive(Default)]
+    struct Clear { ix: Ix, edit: TextEdit, clears: u32 }
+    impl HasIx for Clear {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+
+    /// A press on a button in the trailing slot is the button's: it runs, and the field doesn't
+    /// take the focus from it first. A press on a plain slot focuses the field.
+    #[test]
+    fn a_button_in_a_slot_keeps_its_press() {
+        fn clear_view(s: &Clear, _: &mut Cx<Clear>) -> El {
+            let clear = row().key("clear").role("button").label("Clear").focusable(true).size(16.0, 16.0)
+                .on_press(|s: &mut Clear| { s.clears += 1; s.edit = TextEdit::new("") });
+            let f = TextField::new("search").leading(el().key("icon").size(16.0, 16.0)).trailing(clear)
+                .on_edit(|s: &mut Clear| &mut s.edit);
+            col().padding(8.0).child(f.view(&Theme::light(), &s.edit).w(160.0))
+        }
+        let s = Clear { edit: TextEdit::new("query"), ..Clear::default() };
+        let mut rt = crate::ruwel::fonts::runtime(s, clear_view, (200.0, 60.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        let click = |rt: &mut rune::Runtime<Clear>, key: &str, t: f64| {
+            let (x, y) = rt.find(key).unwrap();
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.frame(t);
+            rt.pointer_up(x, y);
+            rt.frame(t + 1.0 / 60.0);
+            rt.frame(t + 2.0 / 60.0);
+        };
+        click(&mut rt, "clear", 0.1);
+        assert_eq!((rt.state.clears, rt.state.edit.text.as_str()), (1, ""));
+        assert!(!rt.state.edit.focused, "the field didn't take the button's press");
+        click(&mut rt, "icon", 0.2);
+        assert!(rt.state.edit.focused, "a press on the plain leading slot focuses the field");
     }
 
     #[test]

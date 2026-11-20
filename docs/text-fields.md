@@ -47,6 +47,32 @@ A disabled field calls neither hook.
 `&'static str` and their binding is a `fn` pointer. They stay as thin wrappers, so existing code
 keeps working.
 
+### Text field slots: leading and trailing content
+
+`leading` and `trailing` are Jewel's `leadingIcon` and `trailingIcon`. Each takes an `El`, such as
+a search icon, a clear button, a reveal toggle or a unit label.
+
+![Two text fields in the light and the dark theme: an empty search field with a magnifier icon before the placeholder Search, and a field holding 12 with the unit px at its end](img/text-field-slots.png)
+
+```rust
+TextField::new("width")
+    .trailing_text("px", 8.0)
+    .on_edit(|s: &mut App| &mut s.width)
+    .view(t, &s.width)
+```
+
+`leading_text` and `trailing_text` draw a text in the field's style, `gap` points from the field's
+text. In Jewel a `Text` in a slot joins the field's semantics, so these texts are part of the
+field's accessible name, before the placeholder; content given to `leading` or `trailing` is not.
+
+As in Jewel's decoration box, the leading content sits at the field's start and the trailing
+content at its end, both centred on the field's height. The text takes the width between them.
+Jewel adds no space between the content and the text, so content given to `leading` or
+`trailing` brings its own padding.
+
+A press on a slot focuses the field, as in Jewel, where the slots are inside the text field. A slot
+whose content takes the press itself, such as a clear button, keeps it.
+
 ### What the outlines draw
 
 `Outline::Error` and `Outline::Warning` are validation outlines. As in Jewel's `InputField`, a
@@ -95,6 +121,11 @@ has a `snap`:
 - `edit` deletes with Backspace in a field with text and in the error field, and checks that a
   click on the disabled field neither focuses it nor lets it take keys. The scenarios use no letter
   keys: the oracle's key step sends a key, not typed text.
+
+The `text_field_slots` fixture (`rune-intui/src/fixtures/text_field_slots.rs`, and
+`jewel-oracle/src/main/kotlin/fixtures/TextFieldSlotsFixture.kt`) has a search field with a leading
+icon and a field with a trailing unit, in both themes. Its `slots` scenario clicks the icon and the
+unit, and each click focuses its field.
 
 The unit tests in `text_field.rs` check that a captured binding edits its own row, that a
 read-only field takes the focus and moves its selection but keeps its text, and that the key
