@@ -24,10 +24,10 @@ impl HasIx for State {
     fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
 }
 
-const TOP: ComboBoxProps<State> = ComboBoxProps { key: "combo_top", popup_key: "combo_top_popup", enabled: true, open: |s| s.open[0], set_open: |s, o| s.open[0] = o, on_arrow_down: |_| {}, on_arrow_up: |_| {} };
-const OFF: ComboBoxProps<State> = ComboBoxProps { key: "combo_off", popup_key: "combo_off_popup", enabled: false, open: |s| s.open[1], set_open: |s, o| s.open[1] = o, on_arrow_down: |_| {}, on_arrow_up: |_| {} };
-const DARK_TOP: ComboBoxProps<State> = ComboBoxProps { key: "dark_combo_top", popup_key: "dark_combo_top_popup", enabled: true, open: |s| s.open[2], set_open: |s, o| s.open[2] = o, on_arrow_down: |_| {}, on_arrow_up: |_| {} };
-const DARK_LOW: ComboBoxProps<State> = ComboBoxProps { key: "dark_combo_low", popup_key: "dark_combo_low_popup", enabled: true, open: |s| s.open[3], set_open: |s, o| s.open[3] = o, on_arrow_down: |_| {}, on_arrow_up: |_| {} };
+const TOP: ComboBoxProps<State> = ComboBoxProps::new("combo_top", "combo_top_popup", true, |s| s.open[0], |s, o| s.open[0] = o, |_| {}, |_| {});
+const OFF: ComboBoxProps<State> = ComboBoxProps::new("combo_off", "combo_off_popup", false, |s| s.open[1], |s, o| s.open[1] = o, |_| {}, |_| {});
+const DARK_TOP: ComboBoxProps<State> = ComboBoxProps::new("dark_combo_top", "dark_combo_top_popup", true, |s| s.open[2], |s, o| s.open[2] = o, |_| {}, |_| {});
+const DARK_LOW: ComboBoxProps<State> = ComboBoxProps::new("dark_combo_low", "dark_combo_low_popup", true, |s| s.open[3], |s, o| s.open[3] = o, |_| {}, |_| {});
 
 /// The combo boxes, each with its theme and width, in the order of `State::open`.
 const COMBOS: [(ComboBoxProps<State>, &str, bool, f32); 4] =

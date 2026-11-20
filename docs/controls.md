@@ -25,6 +25,8 @@ Ruwel has one button function, `button`. Its `ButtonKind` picks which of Jewel's
 button(s, t, "ok", "OK", ButtonKind::Default, true, |s| s.save())
 ```
 
+The function may be a closure that captures what it needs, such as the row the button is in.
+
 A slim button is the same button with smaller metrics. It has the colours of its regular kind, but
 it is at least 60 by 24 points instead of 72 by 28, and it has 2 points of padding above and below
 its label instead of 6. Ruwel reads these metrics from `theme.button.slim_default` and

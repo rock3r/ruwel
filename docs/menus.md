@@ -59,7 +59,8 @@ fn row_props(i: usize) -> MenuProps<App, impl MenuStateRef<App>, impl MenuStateM
 }
 ```
 
-An item that captures its row uses `MenuItem::with_tx`, and its opener `button_tx`. With
+An item's and an opener's function may capture its row too: `MenuItem::new` and `button` take
+closures, and `MenuItem::with_tx` and `button_tx` give them the transaction as well. With
 `focus_anchor_on_close`, the anchor takes the focus again as the menu closes, as Jewel's openers do; a
 context menu turns it off ([context-menus.md](context-menus.md)). The menu calls `on_dismiss` when it
 closes, with the input mode of the dismissal, as Jewel calls

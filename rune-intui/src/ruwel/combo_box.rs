@@ -26,28 +26,43 @@ use super::menu_position::{AnchorVerticalMenuPositionProvider, HorizontalAlignme
 use super::popup::{self, PopupHandlers, PopupPlacement, PopupProperties};
 use super::{HasIx, Icons, Theme};
 use rune::{Cx, El, Key, KeyEvent, Tx, col, el, row, text};
+use std::marker::PhantomData;
 use std::rc::Rc;
 
-/// What a combo box needs from the app: its keys, and its open state, which the app keeps.
-pub struct ComboBoxProps<S> {
+/// What a combo box needs from the app: its keys, and its open state, which the app keeps. Build it
+/// with [`ComboBoxProps::new`], in a `const` with `fn`s, or in the view with closures that capture
+/// what they need, such as the row of a table the combo box is in (#442); closures that capture only
+/// `Copy` values keep it `Copy`.
+pub struct ComboBoxProps<S, O = fn(&S) -> bool, W = fn(&mut S, bool), D = fn(&mut S), U = fn(&mut S)> {
     /// The field's key.
     pub key: &'static str,
     /// The popup's key.
     pub popup_key: &'static str,
     pub enabled: bool,
     /// Whether the list is open.
-    pub open: fn(&S) -> bool,
+    pub open: O,
     /// Sets whether the list is open.
-    pub set_open: fn(&mut S, bool),
+    pub set_open: W,
     /// Down and Up while the list is open (`onArrowDownPress`, `onArrowUpPress`): a list moves its
     /// selection.
-    pub on_arrow_down: fn(&mut S),
-    pub on_arrow_up: fn(&mut S),
+    pub on_arrow_down: D,
+    pub on_arrow_up: U,
+    /// The app's state type, which only the callbacks name.
+    _s: PhantomData<fn(&S)>,
 }
-impl<S> Clone for ComboBoxProps<S> {
+impl<S, O: Copy, W: Copy, D: Copy, U: Copy> Clone for ComboBoxProps<S, O, W, D, U> {
     fn clone(&self) -> Self { *self }
 }
-impl<S> Copy for ComboBoxProps<S> {}
+impl<S, O: Copy, W: Copy, D: Copy, U: Copy> Copy for ComboBoxProps<S, O, W, D, U> {}
+impl<S, O, W, D, U> ComboBoxProps<S, O, W, D, U>
+where O: Fn(&S) -> bool + Copy + 'static, W: Fn(&mut S, bool) + Copy + 'static, D: Fn(&mut S) + Copy + 'static, U: Fn(&mut S) + Copy + 'static {
+    /// The combo box keyed `key`, with its popup keyed `popup_key`, its open state read by `open`
+    /// and set by `set_open`, and Down and Up while the list is open.
+    #[allow(clippy::too_many_arguments)]
+    pub const fn new(key: &'static str, popup_key: &'static str, enabled: bool, open: O, set_open: W, on_arrow_down: D, on_arrow_up: U) -> Self {
+        ComboBoxProps { key, popup_key, enabled, open, set_open, on_arrow_down, on_arrow_up, _s: PhantomData }
+    }
+}
 
 type SetOpen<S> = Rc<dyn Fn(&mut S, bool)>;
 type PreviewKey<S> = Rc<dyn Fn(&mut S, &KeyEvent, &mut Tx) -> bool>;
@@ -70,7 +85,8 @@ impl<S> Clone for Ops<S> {
     }
 }
 impl<S: HasIx> Ops<S> {
-    fn of(p: ComboBoxProps<S>) -> Ops<S> {
+    fn of<O, W, D, U>(p: ComboBoxProps<S, O, W, D, U>) -> Ops<S>
+    where O: Fn(&S) -> bool + Copy + 'static, W: Fn(&mut S, bool) + Copy + 'static, D: Fn(&mut S) + Copy + 'static, U: Fn(&mut S) + Copy + 'static {
         Ops { open: Rc::new(p.open), set_open: Rc::new(p.set_open), preview_key: None,
             on_arrow_down: Rc::new(p.on_arrow_down), on_arrow_up: Rc::new(p.on_arrow_up) }
     }
@@ -97,7 +113,8 @@ fn properties() -> PopupProperties { PopupProperties::NOT_FOCUSABLE }
 
 /// The field: `label` at the start, the chevron at the end, in Jewel's `ComboBoxStyle`. Give it a
 /// width, as Jewel advises; without one it is as wide as its label, and at least `min_size` wide.
-pub fn combo_box<S: HasIx + 'static>(s: &S, t: &Theme, icons: Option<&Icons>, scale: f32, p: ComboBoxProps<S>, label: &str) -> El {
+pub fn combo_box<S: HasIx + 'static, O, W, D, U>(s: &S, t: &Theme, icons: Option<&Icons>, scale: f32, p: ComboBoxProps<S, O, W, D, U>, label: &str) -> El
+where O: Fn(&S) -> bool + Copy + 'static, W: Fn(&mut S, bool) + Copy + 'static, D: Fn(&mut S) + Copy + 'static, U: Fn(&mut S) + Copy + 'static {
     field(s, t, icons, scale, p.key, p.enabled, label, Ops::of(p))
 }
 
@@ -171,7 +188,8 @@ pub(crate) fn field<S: HasIx + 'static>(s: &S, t: &Theme, icons: Option<&Icons>,
 /// The list's popup: Jewel's `PopupContainer` in its `PopupContainerStyle`, at least as wide as
 /// the field, placed by Jewel's `AnchorVerticalMenuPositionProvider`. `content` is built inside the
 /// popup's scope.
-pub fn combo_box_popup<S: HasIx + 'static>(cx: &Cx<S>, t: &Theme, p: ComboBoxProps<S>, content: impl FnOnce() -> El) -> El {
+pub fn combo_box_popup<S: HasIx + 'static, O, W, D, U>(cx: &Cx<S>, t: &Theme, p: ComboBoxProps<S, O, W, D, U>, content: impl FnOnce() -> El) -> El
+where O: Fn(&S) -> bool + Copy + 'static, W: Fn(&mut S, bool) + Copy + 'static, D: Fn(&mut S) + Copy + 'static, U: Fn(&mut S) + Copy + 'static {
     popup(cx, t, p.key, p.popup_key, &Ops::of(p), None, content)
 }
 
@@ -224,10 +242,37 @@ mod tests {
         fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
     }
 
-    const TOP: ComboBoxProps<St> = ComboBoxProps { key: "top", popup_key: "top_popup", enabled: true, open: |s| s.open[0], set_open: |s, o| s.open[0] = o,
-        on_arrow_down: |s| s.arrows.push("down"), on_arrow_up: |s| s.arrows.push("up") };
+    const TOP: ComboBoxProps<St> = ComboBoxProps::new("top", "top_popup", true, |s| s.open[0], |s, o| s.open[0] = o, |s| s.arrows.push("down"), |s| s.arrows.push("up"));
     const OFF: ComboBoxProps<St> = ComboBoxProps { key: "off", popup_key: "off_popup", enabled: false, open: |s| s.open[2], set_open: |s, o| s.open[2] = o, ..TOP };
     const LOW: ComboBoxProps<St> = ComboBoxProps { key: "low", popup_key: "low_popup", enabled: true, open: |s| s.open[1], set_open: |s, o| s.open[1] = o, ..TOP };
+
+    /// Combo boxes built from rows, each reading and setting its open state through closures that
+    /// capture the row's index (#442): a click opens its own row's list only.
+    #[test]
+    fn callbacks_capture_their_row() {
+        #[derive(Default)]
+        struct Rows { ix: Ix, open: [bool; 2] }
+        impl HasIx for Rows {
+            fn ix(&self) -> &Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+        }
+        fn rows_view(s: &Rows, cx: &mut rune::Cx<Rows>) -> El {
+            let t = &Theme::light();
+            let mut root = col().padding(16.0).gap(16.0);
+            for (r, (key, popup)) in [("c_0", "c_0_popup"), ("c_1", "c_1_popup")].into_iter().enumerate() {
+                let p = ComboBoxProps::new(key, popup, true, move |s: &Rows| s.open[r], move |s: &mut Rows, o| s.open[r] = o, |_: &mut Rows| {}, |_: &mut Rows| {});
+                root = root.child(combo_box(s, t, None, 2.0, p, "Pick").w(160.0));
+                if s.open[r] { root = root.child(combo_box_popup(cx, t, p, || col().h(24.0))) }
+            }
+            root
+        }
+        let mut rt = crate::ruwel::fonts::runtime(Rows::default(), rows_view, (320.0, 240.0), Env::new(false, 2.0));
+        for _ in 0..10 { rt.frame(1.0 / 60.0); }
+        let (x, y) = rt.find("c_1").unwrap();
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.frame(0.2); rt.pointer_up(x, y);
+        for i in 0..10 { rt.frame(0.3 + f64::from(i) / 60.0); }
+        assert_eq!(rt.state.open, [false, true]);
+    }
 
     /// A combo box near the top of a 320x240 window, a disabled one beside it, a button behind,
     /// and one near the window's bottom; each list holds three rows of plain text, which take no

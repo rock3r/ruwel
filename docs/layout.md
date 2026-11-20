@@ -439,7 +439,8 @@ horizontal_split_layout(cx, t, scale, SplitKeys { container: "split", handle: "s
 ```
 
 The split fraction, the first pane's share, lives in the app's state, as Jewel's
-`SplitLayoutState` does. The layout reads it, and calls the function it is given with a new
+`SplitLayoutState` does. The function the layout calls may be a closure that captures what it needs, such
+as the row of a table the layout is in. The layout reads it, and calls the function it is given with a new
 fraction while the divider is dragged. Each pane can have a minimum size in points, and `None` means
 no minimum.
 

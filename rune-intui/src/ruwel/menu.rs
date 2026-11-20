@@ -127,7 +127,7 @@ pub struct MenuItem<S> {
 impl<S: 'static> MenuItem<S> {
     /// An enabled item with no icon and no keybinding.
     #[track_caller]
-    pub fn new(key: &'static str, text: &'static str, on_click: fn(&mut S)) -> MenuItem<S> {
+    pub fn new(key: &'static str, text: &'static str, on_click: impl Fn(&mut S) + 'static) -> MenuItem<S> {
         let caller = std::panic::Location::caller();
         MenuItem {
             key,
@@ -830,7 +830,7 @@ mod tests {
                         on_dismiss: Rc::new(move |s: &mut Rows, _, tx| { s.open[r] = false; popup::closed(s, tx) }) }
         }
         fn entries(r: usize) -> Vec<MenuEntry<Rows>> {
-            vec![MenuEntry::Item(MenuItem::with_tx(ROWS[r].2, "Pick", move |s: &mut Rows, _: &mut Tx| s.picked[r] += 1))]
+            vec![MenuEntry::Item(MenuItem::new(ROWS[r].2, "Pick", move |s: &mut Rows| s.picked[r] += 1))]
         }
         fn rows_view(s: &Rows, cx: &mut Cx<Rows>) -> El {
             let t = &Theme::light();

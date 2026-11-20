@@ -14,17 +14,15 @@ The field and its list are two elements, because the list has to sit at the wind
 everything it covers:
 
 ```rust
-const DAYS: ComboBoxProps<App> = ComboBoxProps {
-    key: "days", popup_key: "days_popup", enabled: true,
-    open: |s| s.days_open, set_open: |s, open| s.days_open = open,
-    on_arrow_down: |s| s.day = (s.day + 1).min(6),
-    on_arrow_up: |s| s.day = s.day.saturating_sub(1),
-};
+const DAYS: ComboBoxProps<App> = ComboBoxProps::new("days", "days_popup", true, |s| s.days_open, |s, open| s.days_open = open, |s| s.day = (s.day + 1).min(6), |s| s.day = s.day.saturating_sub(1));
 
 let field = combo_box(s, t, Some(&icons), scale, DAYS, DAY_NAMES[s.day]).w(160.0);
 // ... later, at the window root:
 if s.days_open { root = root.child(combo_box_popup(cx, t, DAYS, || day_rows(s, t))) }
 ```
+
+`ComboBoxProps::new` takes `fn`s, in a `const`, or closures that capture what they need, such as the
+row of a table the combo box is in, which keep it `Copy` when they capture only `Copy` values.
 
 The app keeps whether the list is open, as Jewel's `PopupManager` does. A row that picks a value
 sets it and closes the list itself. Give the field a width, as Jewel advises: without one it is as

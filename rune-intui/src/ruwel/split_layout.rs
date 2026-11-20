@@ -53,14 +53,14 @@ pub struct Panes { pub first: El, pub second: El, pub first_min: Option<f32>, pu
 /// first taking `fraction` of the width. Size the returned element.
 #[track_caller]
 pub fn horizontal_split_layout<S: HasIx>(cx: &Cx<S>, t: &Theme, scale: f32, keys: SplitKeys, fraction: f32,
-                                         on_change: fn(&mut S, f32), panes: Panes) -> El {
+                                         on_change: impl Fn(&mut S, f32) + Clone + 'static, panes: Panes) -> El {
     split(cx, t, scale, keys, fraction, on_change, panes, true)
 }
 
 /// Jewel's `VerticalSplitLayout`: `panes.first` above and `panes.second` below.
 #[track_caller]
 pub fn vertical_split_layout<S: HasIx>(cx: &Cx<S>, t: &Theme, scale: f32, keys: SplitKeys, fraction: f32,
-                                       on_change: fn(&mut S, f32), panes: Panes) -> El {
+                                       on_change: impl Fn(&mut S, f32) + Clone + 'static, panes: Panes) -> El {
     split(cx, t, scale, keys, fraction, on_change, panes, false)
 }
 
@@ -111,18 +111,19 @@ pub fn dragged(size_px: i32, fraction: f32, delta_px: f32, first_min_px: f32, se
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-fn split<S: HasIx>(cx: &Cx<S>, t: &Theme, scale: f32, keys: SplitKeys, fraction: f32, on_change: fn(&mut S, f32),
+fn split<S: HasIx>(cx: &Cx<S>, t: &Theme, scale: f32, keys: SplitKeys, fraction: f32, on_change: impl Fn(&mut S, f32) + Clone + 'static,
                    panes: Panes, horizontal: bool) -> El {
     let px = |pt: f32| (pt * scale).round() as i32;
     let thickness = t.divider.metrics.thickness;
     let thickness_px = px(thickness);
     let (min1, min2) = (panes.first_min.map_or(0, px), panes.second_min.map_or(0, px));
+    let settle = on_change.clone();
     let outer = if horizontal { row() } else { col() }.key(keys.container).min_w(0.0).min_h(0.0)
         // Jewel's `doLayout` writes the fraction back to its state on every layout.
         .on_layout(move |st: &mut S, r| {
             let len = ((if horizontal { r[2] } else { r[3] }) * scale).round() as i32;
             let settled = split_sizes(len, thickness_px, fraction, min1, min2).fraction;
-            if settled != fraction { on_change(st, settled) }
+            if settled != fraction { settle(st, settled) }
         });
     // Jewel lays out nothing until it knows its size.
     let Some(size) = cx.layout_size(keys.container) else { return outer };
@@ -144,6 +145,7 @@ fn split<S: HasIx>(cx: &Cx<S>, t: &Theme, scale: f32, keys: SplitKeys, fraction:
     let percent = |p: f64| p / avail * 100.0;
     let (range_min, range_max) = handle_range(avail_px, s.first_px, min1, min2);
     // `data` holds the pointer travel already applied, past the slop.
+    let (drag_step, key_step, a11y_step) = (step.clone(), step.clone(), step);
     let drag = move |st: &mut S, d: &mut rune::Drag, tx: &mut rune::Tx| {
         super::interaction::note_press(st, d.phase);
         tx.instant();
@@ -153,12 +155,12 @@ fn split<S: HasIx>(cx: &Cx<S>, t: &Theme, scale: f32, keys: SplitKeys, fraction:
         let delta = past - d.data;
         d.data = past;
         if delta == 0.0 { return; }
-        step(st, delta * scale);
+        drag_step(st, delta * scale);
     };
     // The pointer drags the invisible handle, which takes no focus, as Jewel's does.
     let handle = el().a11y_hidden()
         .cursor(if horizontal { Cursor::ResizeColumn } else { Cursor::ResizeRow })
-        .on_drag(drag);
+        .on_drag(drag.clone());
     // The keyboard and assistive technology use the divider line: a separator that Tab reaches.
     // It takes the drag too, which makes it a splitter for assistive technology; the handle over
     // it gets the pointer's presses first.
@@ -172,11 +174,11 @@ fn split<S: HasIx>(cx: &Cx<S>, t: &Theme, scale: f32, keys: SplitKeys, fraction:
         .on_key(move |st: &mut S, k, tx| {
             let Some(steps) = key_steps(&k.key, horizontal) else { return false };
             tx.instant();
-            if steps != 0.0 { step(st, steps * KEY_STEP * scale) }
+            if steps != 0.0 { key_step(st, steps * KEY_STEP * scale) }
             true
         })
         // Assistive technology's increment and decrement.
-        .on_step(move |st: &mut S, n, tx| { tx.instant(); step(st, n as f32 * KEY_STEP * scale) });
+        .on_step(move |st: &mut S, n, tx| { tx.instant(); a11y_step(st, n as f32 * KEY_STEP * scale) });
     if horizontal {
         outer
             .child(col().w(first).h_full().min_w(0.0).child(panes.first))
@@ -215,6 +217,38 @@ fn key_steps(key: &rune::Key, horizontal: bool) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Split layouts built from rows, each reporting its fraction through a closure that captures the
+    /// row's index (#442): a key on a row's divider moves its own row's fraction only.
+    #[test]
+    fn on_change_captures_its_row() {
+        struct Rows { ix: crate::ruwel::Ix, fractions: [f32; 2] }
+        impl HasIx for Rows {
+            fn ix(&self) -> &crate::ruwel::Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut crate::ruwel::Ix { &mut self.ix }
+        }
+        const KEYS: [SplitKeys; 2] = [
+            SplitKeys { container: "split_0", handle: "handle_0", label: "First" },
+            SplitKeys { container: "split_1", handle: "handle_1", label: "Second" },
+        ];
+        fn rows_view(s: &Rows, cx: &mut Cx<Rows>) -> El {
+            let t = Theme::light();
+            let mut root = col().gap(8.0);
+            for (r, keys) in KEYS.into_iter().enumerate() {
+                let panes = Panes { first: el(), second: el(), first_min: None, second_min: None };
+                root = root.child(horizontal_split_layout(cx, &t, 2.0, keys, s.fractions[r], move |s: &mut Rows, f| s.fractions[r] = f, panes).w(300.0).h(60.0));
+            }
+            root
+        }
+        let mut rt = crate::ruwel::fonts::runtime(Rows { ix: Default::default(), fractions: [0.5; 2] }, rows_view, (320.0, 160.0), rune::Env::new(false, 2.0));
+        for _ in 0..10 { rt.frame(1.0 / 60.0); }
+        let before = rt.state.fractions;
+        for i in 0..2 { rt.key(rune::KeyEvent { key: rune::Key::Tab, mods: rune::Mods::default() }); rt.frame(0.2 + f64::from(i) / 10.0); }
+        rt.key(rune::KeyEvent { key: rune::Key::Right, mods: rune::Mods::default() });
+        for i in 0..6 { rt.frame(0.5 + f64::from(i) / 60.0); }
+        assert_eq!(rt.state.fractions[0], before[0], "row zero's divider stays");
+        assert!(rt.state.fractions[1] > before[1], "row one's divider moved: {:?} from {:?}", rt.state.fractions, before);
+    }
 
     #[test]
     fn the_first_pane_takes_its_fraction_of_the_rest_in_pixels() {

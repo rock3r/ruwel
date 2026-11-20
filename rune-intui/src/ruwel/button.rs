@@ -32,7 +32,7 @@ impl ButtonKind {
 /// A Jewel button, sized and coloured by `kind`'s style in `t`.
 #[track_caller]
 pub fn button<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, kind: ButtonKind,
-                        enabled: bool, on_click: fn(&mut S)) -> El {
+                        enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static) -> El {
     button_tx(s, t, key, label, kind, enabled, move |s: &mut S, _: &mut rune::Tx| on_click(s))
 }
 
@@ -101,6 +101,31 @@ fn styled_button_named<S: HasIx>(comp: &'static str, s: &S, t: &Theme, key: &'st
 
 #[cfg(test)]
 mod tests {
+
+    /// Buttons built from rows, each clicking through a closure that captures the row's index
+    /// (#442): a click runs its own row's action only.
+    #[test]
+    fn on_click_captures_its_row() {
+        struct Rows { ix: crate::ruwel::Ix, clicks: [u32; 2] }
+        impl HasIx for Rows {
+            fn ix(&self) -> &crate::ruwel::Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut crate::ruwel::Ix { &mut self.ix }
+        }
+        fn rows_view(s: &Rows, _: &mut rune::Cx<Rows>) -> El {
+            let t = Theme::light();
+            let mut root = rune::col().padding(8.0).gap(8.0);
+            for (r, key) in ["go_0", "go_1"].into_iter().enumerate() {
+                root = root.child(button(s, &t, key, "Go", ButtonKind::Outlined, true, move |s: &mut Rows| s.clicks[r] += 1));
+            }
+            root
+        }
+        let mut rt = crate::ruwel::fonts::runtime(Rows { ix: Default::default(), clicks: [0; 2] }, rows_view, (200.0, 120.0), rune::Env::new(false, 2.0));
+        for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        let (x, y) = rt.find("go_1").unwrap();
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.frame(0.2); rt.pointer_up(x, y);
+        for i in 0..6 { rt.frame(0.3 + f64::from(i) / 60.0); }
+        assert_eq!(rt.state.clicks, [0, 1]);
+    }
     use super::*;
     use crate::ruwel::Ix;
     use rune::{Cx, Env, Runtime, col};

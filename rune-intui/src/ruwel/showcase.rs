@@ -1084,12 +1084,7 @@ const WEEKDAYS: [(&str, &str); 7] = [("sc_day_0", "Monday"), ("sc_day_1", "Tuesd
 
 /// The Combo boxes page's combo box: the app keeps whether its list is open, and Down and Up move
 /// the chosen day while it is.
-const COMBO: ComboBoxProps<App> = ComboBoxProps {
-    key: "sc_combo", popup_key: "sc_combo_popup", enabled: true,
-    open: |s| s.combo_open, set_open: |s, o| s.combo_open = o,
-    on_arrow_down: |s| s.combo_choice = (s.combo_choice + 1).min(WEEKDAYS.len() - 1),
-    on_arrow_up: |s| s.combo_choice = s.combo_choice.saturating_sub(1),
-};
+const COMBO: ComboBoxProps<App> = ComboBoxProps::new("sc_combo", "sc_combo_popup", true, |s| s.combo_open, |s, o| s.combo_open = o, |s| s.combo_choice = (s.combo_choice + 1).min(WEEKDAYS.len() - 1), |s| s.combo_choice = s.combo_choice.saturating_sub(1));
 
 /// Jewel's base combo box (`ruwel::combo_box`) with a list of weekdays in an in-window popup that
 /// isn't focusable, as Jewel's: the field keeps the focus and the keys while the list is open.
