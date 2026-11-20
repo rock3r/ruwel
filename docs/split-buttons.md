@@ -14,11 +14,13 @@ The split button and its menu are two elements, because the menu has to sit at t
 after everything it covers:
 
 ```rust
-const RUN: SplitButton<App> = SplitButton {
-    key: "run", chevron_key: "run_chevron", label: "Run", kind: SplitButtonKind::Default, enabled: true,
-    on_click: |s| s.run(), on_chevron: |_| {}, open: |s| s.run_open,
-    on_open: |s| { s.run_open = true; popup::opened(s, "run_menu") },
-};
+fn run_button() -> SplitButton<App> {
+    SplitButton {
+        key: "run", chevron_key: "run_chevron", label: "Run", kind: SplitButtonKind::Default, enabled: true,
+        on_click: Rc::new(|s: &mut App| s.run()), on_chevron: Rc::new(|_: &mut App| {}), open: Rc::new(|s: &App| s.run_open),
+        on_open: Rc::new(|s: &mut App| { s.run_open = true; popup::opened(s, "run_menu") }),
+    }
+}
 
 fn props() -> MenuProps<App> {
     MenuProps {
@@ -28,14 +30,16 @@ fn props() -> MenuProps<App> {
     }
 }
 
-let run = split_button(cx, s, t, &icons, &RUN, &props(), entries());
+let run = split_button(cx, s, t, &icons, &run_button(), &props(), entries());
 // ... later, at the window root:
-if s.run_open { root = root.child(split_button_menu(cx, s, t, &icons, &RUN, props(), entries())) }
+if s.run_open { root = root.child(split_button_menu(cx, s, t, &icons, &run_button(), props(), entries())) }
 ```
 
 The app keeps whether the menu is open, and a `MenuState` for it. `on_open` opens the menu, and
 `on_dismiss` closes it. `on_chevron` is Jewel's `secondaryOnClick`, which runs when the chevron is
-clicked.
+clicked. Every callback of a split button is an `Rc` closure, `open` too, though it only reads the
+app's state, so the button holds one kind of callback; each may capture what it needs, such as the
+row the button is in.
 
 ## What it looks like
 

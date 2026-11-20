@@ -61,10 +61,10 @@ const TABS: [&[TabItem]; 4] = [
 
 /// Each strip's actions: select and close tab `i` of strip `N`.
 const ACTIONS: [TabActions<State>; 4] = [
-    TabActions { on_select: |s, i| s.selected[0] = i, on_close: |s, _| s.closed[0] += 1 },
-    TabActions { on_select: |s, i| s.selected[1] = i, on_close: |s, _| s.closed[1] += 1 },
-    TabActions { on_select: |s, i| s.selected[2] = i, on_close: |s, _| s.closed[2] += 1 },
-    TabActions { on_select: |s, i| s.selected[3] = i, on_close: |s, _| s.closed[3] += 1 },
+    TabActions::new(|s, i| s.selected[0] = i, |s, _| s.closed[0] += 1),
+    TabActions::new(|s, i| s.selected[1] = i, |s, _| s.closed[1] += 1),
+    TabActions::new(|s, i| s.selected[2] = i, |s, _| s.closed[2] += 1),
+    TabActions::new(|s, i| s.selected[3] = i, |s, _| s.closed[3] += 1),
 ];
 
 fn block(s: &State, cx: &Cx<State>, dark: bool, scale: f32) -> El {

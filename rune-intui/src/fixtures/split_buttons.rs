@@ -103,9 +103,10 @@ fn props(sp: &Split, h: &Handlers) -> MenuProps<State> {
 
 fn button_of(sp: &Split, h: Option<&Handlers>) -> SplitButton<State> {
     let none: fn(&mut State) = |_| {};
+    let closed: fn(&State) -> bool = |_| false;
     SplitButton { key: sp.key, chevron_key: sp.chevron, label: sp.label, kind: sp.kind, enabled: h.is_some(),
-                  on_click: h.map_or(none, |h| h.click), on_chevron: h.map_or(none, |h| h.chevron),
-                  open: h.map_or(|_| false, |h| h.is_open), on_open: h.map_or(none, |h| h.open) }
+                  on_click: Rc::new(h.map_or(none, |h| h.click)), on_chevron: Rc::new(h.map_or(none, |h| h.chevron)),
+                  open: Rc::new(h.map_or(closed, |h| h.is_open)), on_open: Rc::new(h.map_or(none, |h| h.open)) }
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {

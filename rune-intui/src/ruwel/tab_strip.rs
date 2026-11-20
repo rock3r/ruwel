@@ -30,6 +30,7 @@ use super::scrollable_container::{HasScrolls, ScrollKeys, horizontal_scroll_with
 use super::theme::{ScrollbarStyle, TabStyle};
 use super::{HasIx, Icons, Theme};
 use rune::{Cx, El, Key, col, el, row, text};
+use std::marker::PhantomData;
 
 /// Which of Jewel's `TabData` kinds a strip's tabs are: they differ only in when the close icon shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,19 +49,34 @@ pub struct TabItem {
 #[derive(Clone, Copy, Debug)]
 pub struct TabStripKeys { pub strip: &'static str, pub area: &'static str, pub content: &'static str, pub scrollbar: &'static str }
 
-/// What the strip calls when a tab is selected or closed, with the tab's index.
-pub struct TabActions<S> { pub on_select: fn(&mut S, usize), pub on_close: fn(&mut S, usize) }
+/// What a tab strip calls with a tab's index: a `fn`, or a closure that captures what it needs, such
+/// as the row of a table the strip is in (#442). It is `Copy`, as a `fn` is.
+pub trait TabAction<S>: Fn(&mut S, usize) + Copy + 'static {}
+impl<S, F: Fn(&mut S, usize) + Copy + 'static> TabAction<S> for F {}
+
+/// What the strip calls when a tab is selected or closed, with the tab's index. Build it with
+/// [`TabActions::new`], in a `const` with `fn`s or in the view with closures that capture what they
+/// need.
+pub struct TabActions<S, F = fn(&mut S, usize), C = fn(&mut S, usize)> {
+    pub on_select: F,
+    pub on_close: C,
+    /// The app's state type, which only the callbacks name.
+    _s: PhantomData<fn(&mut S)>,
+}
 // By hand: a derive would ask `S` to be `Copy` too.
-impl<S> Clone for TabActions<S> { fn clone(&self) -> Self { *self } }
-impl<S> Copy for TabActions<S> {}
+impl<S, F: Copy, C: Copy> Clone for TabActions<S, F, C> { fn clone(&self) -> Self { *self } }
+impl<S, F: Copy, C: Copy> Copy for TabActions<S, F, C> {}
+impl<S, F: TabAction<S>, C: TabAction<S>> TabActions<S, F, C> {
+    pub const fn new(on_select: F, on_close: C) -> Self { TabActions { on_select, on_close, _s: PhantomData } }
+}
 
 /// Jewel's `TabStrip`: `tabs` in a row that scrolls sideways, `selected` selected, drawn in `style`
 /// (`theme.tab.default` or `theme.tab.editor`) with `scrollbar` over its top.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn tab_strip<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, scale: f32, keys: TabStripKeys,
+pub fn tab_strip<S: HasIx + HasScrolls, F: TabAction<S>, C: TabAction<S>>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, scale: f32, keys: TabStripKeys,
                                         kind: TabKind, style: &TabStyle, scrollbar: &ScrollbarStyle, tabs: &[TabItem],
-                                        selected: usize, actions: TabActions<S>) -> El {
+                                        selected: usize, actions: TabActions<S, F, C>) -> El {
     // Where each tab sits in the strip's row, measured from the row's start, and how wide the
     // strip is, from the last layout. The row scrolls with its tabs, so a scroll moves neither, and
     // how far to scroll to show a tab is worked out from the offset when it is needed.
@@ -138,9 +154,9 @@ pub fn tab_strip<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Ic
 
 /// Jewel's `TabImpl`.
 #[allow(clippy::too_many_arguments)]
-fn tab_el<S: HasIx + HasScrolls>(s: &S, t: &Theme, icons: &Icons, scale: f32, kind: TabKind, style: &TabStyle, tab: &TabItem,
+fn tab_el<S: HasIx + HasScrolls, F: TabAction<S>, C: TabAction<S>>(s: &S, t: &Theme, icons: &Icons, scale: f32, kind: TabKind, style: &TabStyle, tab: &TabItem,
                                  selected: bool, index: usize, reveal: impl Fn(&S) -> Option<f32> + 'static, content_key: &'static str,
-                                 actions: TabActions<S>, marker: Option<El>) -> El {
+                                 actions: TabActions<S, F, C>, marker: Option<El>) -> El {
     // A tab is always enabled, and never active: Jewel's `TabStripState` never turns active. The
     // pointer over the close icon is over the tab too, as Compose's nested hover is.
     let st = s.ix().state(tab.key, true).with_selected(selected);
@@ -219,7 +235,7 @@ mod tests {
         let scale = cx.env().scale;
         let t = Theme::light();
         let bar = t.scrollbar.tab_strip_style(ScrollbarPlatform::MacOs, VisibilityKind::AlwaysVisible, TrackClickBehavior::JumpToSpot);
-        let actions = TabActions { on_select: |s: &mut St, i| s.selected = i, on_close: |s: &mut St, i| s.closed.push(i) };
+        let actions = TabActions::new(|s: &mut St, i| s.selected = i, |s: &mut St, i| s.closed.push(i));
         col().child(tab_strip(s, cx, &t, &s.icons, scale, KEYS, TabKind::Default, &t.tab.default, &bar, &s.tabs, s.selected, actions).w(300.0))
     }
 
@@ -231,6 +247,42 @@ mod tests {
         rt
     }
     fn settle(rt: &mut Runtime<St>) { for _ in 0..10 { rt.frame(1.0 / 60.0); } }
+
+    /// Tab strips built from rows, each selecting and closing through closures that capture its row's
+    /// index (#442): a click on a tab selects it in its own row only.
+    #[test]
+    fn actions_capture_their_row() {
+        struct Rows { ix: Ix, icons: Icons, scrolls: Scrolls, selected: [usize; 2], closed: [u32; 2] }
+        impl HasIx for Rows {
+            fn ix(&self) -> &Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+        }
+        impl HasScrolls for Rows { fn scrolls(&self) -> &Scrolls { &self.scrolls } }
+        const ROW_KEYS: [TabStripKeys; 2] = [
+            TabStripKeys { strip: "t0", area: "t0_area", content: "t0_row", scrollbar: "t0_bar" },
+            TabStripKeys { strip: "t1", area: "t1_area", content: "t1_row", scrollbar: "t1_bar" },
+        ];
+        const ROW_TABS: [[TabItem; 2]; 2] = [[tab!("A 1"), tab!("A 2")], [tab!("B 1"), tab!("B 2")]];
+        fn rows_view(s: &Rows, cx: &mut Cx<Rows>) -> El {
+            let scale = cx.env().scale;
+            let t = Theme::light();
+            let bar = t.scrollbar.tab_strip_style(ScrollbarPlatform::MacOs, VisibilityKind::AlwaysVisible, TrackClickBehavior::JumpToSpot);
+            let mut root = col().gap(8.0);
+            for (r, keys) in ROW_KEYS.into_iter().enumerate() {
+                let actions = TabActions::new(move |s: &mut Rows, i| s.selected[r] = i, move |s: &mut Rows, _| s.closed[r] += 1);
+                root = root.child(tab_strip(s, cx, &t, &s.icons, scale, keys, TabKind::Default, &t.tab.default, &bar, &ROW_TABS[r], s.selected[r], actions).w(300.0));
+            }
+            root
+        }
+        let st = Rows { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), scrolls: Scrolls::default(), selected: [0; 2], closed: [0; 2] };
+        let mut rt = crate::ruwel::fonts::runtime(st, rows_view, (400.0, 160.0), Env::new(false, 2.0));
+        for _ in 0..10 { rt.frame(1.0 / 60.0); }
+        let (x, y) = rt.find("B 2").unwrap();
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.frame(0.3); rt.pointer_up(x, y);
+        for i in 0..6 { rt.frame(0.4 + f64::from(i) / 60.0); }
+        assert_eq!(rt.state.selected, [0, 1]);
+    }
+
     fn offset(rt: &Runtime<St>) -> f32 { rt.state.scrolls.offset(KEYS.area) }
     /// The selected tab's span in the strip's viewport, as `[start, end]`.
     fn shown(rt: &Runtime<St>) -> [f32; 2] {

@@ -20,6 +20,7 @@
 //! press outside the menu, which closes it and runs no `on_chevron`; Escape closes the menu, and
 //! choosing an item clicks it and closes the menu, as for any `ruwel::menu`, and the button has the
 //! focus again.
+use std::rc::Rc;
 use super::activation::{activation_key_down, on_activation_keys};
 use super::menu::{InputMode, MenuEntry, MenuProps, MenuStateMut, MenuStateRef, menu_opener_with, popup_menu_at_least};
 use super::theme::{SplitButtonStyle, StrokeAlignment};
@@ -45,19 +46,25 @@ impl SplitButtonKind {
     }
 }
 
+/// What a split button calls: an `Rc` closure, written `Rc::new(|s: &mut App| ...)` as a menu's
+/// `on_dismiss` is, which may capture what it needs, such as the row the button is in (#442).
+pub type SplitAction<S> = Rc<dyn Fn(&mut S)>;
+
 /// A split button: its key, its chevron's key, its label and kind, whether it is enabled, what a
-/// click on it and on its chevron does, whether its menu is open, and how the app opens it.
+/// click on it and on its chevron does, whether its menu is open, and how the app opens it. Every
+/// callback is an `Rc` closure, `open` too, though it only reads the app's state: the button holds
+/// one kind of callback.
 pub struct SplitButton<S> {
     pub key: &'static str,
     pub chevron_key: &'static str,
     pub label: &'static str,
     pub kind: SplitButtonKind,
     pub enabled: bool,
-    pub on_click: fn(&mut S),
-    pub on_chevron: fn(&mut S),
-    pub open: fn(&S) -> bool,
+    pub on_click: SplitAction<S>,
+    pub on_chevron: SplitAction<S>,
+    pub open: Rc<dyn Fn(&S) -> bool>,
     /// Opens the menu: the app keeps it open, and tells the popup layer (`popup::opened`).
-    pub on_open: fn(&mut S),
+    pub on_open: SplitAction<S>,
 }
 
 /// The split button `b`, whose menu is `entries` with `menu`'s props. The menu itself goes at the
@@ -89,10 +96,10 @@ pub fn split_button<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>
     if let Some(bg) = c.background_for(st) { r = r.fill(bg) }
     let r = interactive::<S>(r, b.key, b.enabled);
     if !b.enabled { return r }
-    let on_click = b.on_click;
-    let r = on_activation_keys::<S>(r.on_press_tx(move |s: &mut S, tx| { tx.instant(); on_click(s) }), b.key, on_click);
-    let (key, on_open) = (b.key, b.on_open);
-    menu_opener_with(r, b.key, b.open, menu, entries, move |s: &mut S, k, tx| {
+    let (press, keys) = (b.on_click.clone(), b.on_click.clone());
+    let r = on_activation_keys::<S>(r.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s) }), b.key, move |s: &mut S| keys(s));
+    let (key, on_open, open) = (b.key, b.on_open.clone(), b.open.clone());
+    menu_opener_with(r, b.key, move |s: &S| open(s), menu, entries, move |s: &mut S, k, tx| {
         if k.key == Key::Down {
             if !tx.key_repeat() { tx.instant(); on_open(s) }
             return true
@@ -124,7 +131,7 @@ fn chevron<S: HasIx>(cx: &Cx<S>, t: &Theme, icons: &Icons, b: &SplitButton<S>, s
     let r = row().key(b.chevron_key).role("button").label("Chevron").disabled(!b.enabled).w(size).h(size).center()
         .child(divider).child(icon.a11y_hidden());
     if !b.enabled { return r }
-    let (on_chevron, open, on_open, key) = (b.on_chevron, b.open, b.on_open, b.key);
+    let (on_chevron, open, on_open, key) = (b.on_chevron.clone(), b.open.clone(), b.on_open.clone(), b.key);
     r.on_press_tx(move |s: &mut S, tx| {
         tx.instant();
         // A press, so the menu opens in `Touch`, as from a press on a menu's opener.
@@ -145,3 +152,58 @@ pub fn split_button_menu<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &
     popup_menu_at_least(cx, s, t, icons, menu, entries, width)
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ruwel::Ix;
+    use crate::ruwel::menu::{MenuItem, MenuState, menu_state, menu_state_mut};
+    use crate::ruwel::menu_position::HorizontalAlignment;
+    use rune::{Env, col};
+
+    #[derive(Default)]
+    struct Rows { ix: Ix, ran: [u32; 2], chevrons: [u32; 2], open: [bool; 2], menus: [MenuState; 2] }
+    impl HasIx for Rows {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+    /// Each row's button, chevron and menu keys.
+    const ROWS: [(&str, &str, &str); 2] = [("run_0", "chev_0", "menu_0"), ("run_1", "chev_1", "menu_1")];
+
+    /// Split buttons built from rows, each with callbacks and a menu that capture the row's index
+    /// (#442): a click on a button runs its own row's action, and one on a chevron opens its own row's
+    /// menu.
+    #[test]
+    fn callbacks_capture_their_row() {
+        fn button(r: usize) -> SplitButton<Rows> {
+            let (key, chevron_key, menu) = ROWS[r];
+            SplitButton { key, chevron_key, label: "Run", kind: SplitButtonKind::Default, enabled: true,
+                          on_click: Rc::new(move |s: &mut Rows| s.ran[r] += 1), on_chevron: Rc::new(move |s: &mut Rows| s.chevrons[r] += 1),
+                          open: Rc::new(move |s: &Rows| s.open[r]),
+                          on_open: Rc::new(move |s: &mut Rows| { s.open[r] = true; super::super::popup::opened(s, menu) }) }
+        }
+        fn props(r: usize) -> MenuProps<Rows, impl MenuStateRef<Rows>, impl MenuStateMut<Rows>> {
+            MenuProps { key: ROWS[r].2, anchor: ROWS[r].0, alignment: HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
+                        state: menu_state(move |s: &Rows| &s.menus[r]), state_mut: menu_state_mut(move |s: &mut Rows| &mut s.menus[r]),
+                        on_dismiss: Rc::new(move |s: &mut Rows, _, tx| { s.open[r] = false; super::super::popup::closed(s, tx) }) }
+        }
+        fn rows_view(s: &Rows, cx: &mut Cx<Rows>) -> El {
+            let t = Theme::light();
+            thread_local! { static ICONS: Icons = Icons::new(std::sync::Arc::new(|| {})).blocking(); }
+            let mut root = col().padding(8.0).gap(8.0);
+            for r in 0..2 {
+                let entries = vec![MenuEntry::Item(MenuItem::new(["a_0", "a_1"][r], "Again", |_| {}))];
+                root = root.child(ICONS.with(|i| split_button(cx, s, &t, i, &button(r), &props(r), entries)));
+            }
+            root
+        }
+        let mut rt = crate::ruwel::fonts::runtime(Rows::default(), rows_view, (320.0, 160.0), Env::new(false, 2.0));
+        for _ in 0..10 { rt.frame(1.0 / 60.0); }
+        for (k, t0) in [("run_1", 0.2), ("chev_0", 0.5)] {
+            let (x, y) = rt.find(k).unwrap_or_else(|| panic!("no {k}"));
+            rt.pointer_move(x, y); rt.pointer_down(x, y); rt.frame(t0); rt.pointer_up(x, y);
+            for i in 0..6 { rt.frame(t0 + 0.1 + f64::from(i) / 60.0); }
+        }
+        assert_eq!((rt.state.ran, rt.state.chevrons, rt.state.open), ([0, 1], [1, 0], [true, false]));
+    }
+}

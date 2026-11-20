@@ -557,7 +557,7 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     if s.section == SPLIT_BUTTONS && s.run_open {
         let none;
         let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
-        return root.child(super::split_button::split_button_menu(cx, s, t, icons, &RUN, run_props(), run_entries()));
+        return root.child(super::split_button::split_button_menu(cx, s, t, icons, &run_button(), run_props(), run_entries()));
     }
     root
 }
@@ -1031,16 +1031,23 @@ fn sort_entries() -> Vec<super::menu::MenuEntry<App>> {
 const SPLIT_BUTTONS: usize = 23;
 
 /// The Split buttons page's default split button: Run runs, and its chevron opens a menu of ways to.
-const RUN: super::split_button::SplitButton<App> = super::split_button::SplitButton {
-    key: "sc_run", chevron_key: "sc_run_chevron", label: "Run", kind: super::split_button::SplitButtonKind::Default, enabled: true,
-    on_click: |s| s.ran = Some("Run"), on_chevron: |_| {}, open: |s| s.run_open,
-    on_open: |s| { s.run_open = true; popup::opened(s, "sc_run_menu") },
-};
+fn run_button() -> super::split_button::SplitButton<App> {
+    use std::rc::Rc;
+    super::split_button::SplitButton {
+        key: "sc_run", chevron_key: "sc_run_chevron", label: "Run", kind: super::split_button::SplitButtonKind::Default, enabled: true,
+        on_click: Rc::new(|s: &mut App| s.ran = Some("Run")), on_chevron: Rc::new(|_: &mut App| {}), open: Rc::new(|s: &App| s.run_open),
+        on_open: Rc::new(|s: &mut App| { s.run_open = true; popup::opened(s, "sc_run_menu") }),
+    }
+}
 /// Its outlined twin, which saves.
-const SAVE: super::split_button::SplitButton<App> = super::split_button::SplitButton {
-    key: "sc_save", chevron_key: "sc_save_chevron", label: "Save", kind: super::split_button::SplitButtonKind::Outlined, enabled: false,
-    on_click: |_| {}, on_chevron: |_| {}, open: |_| false, on_open: |_| {},
-};
+fn save_button() -> super::split_button::SplitButton<App> {
+    use std::rc::Rc;
+    let none: super::split_button::SplitAction<App> = Rc::new(|_: &mut App| {});
+    super::split_button::SplitButton {
+        key: "sc_save", chevron_key: "sc_save_chevron", label: "Save", kind: super::split_button::SplitButtonKind::Outlined, enabled: false,
+        on_click: none.clone(), on_chevron: none.clone(), open: Rc::new(|_: &App| false), on_open: none,
+    }
+}
 
 /// Run's menu: below the button, at least as wide as it; a dismissal closes it.
 fn run_props() -> super::menu::MenuProps<App> {
@@ -1068,8 +1075,8 @@ fn split_buttons_page(s: &App, cx: &Cx<App>, t: &Theme, body: El) -> El {
     let none;
     let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
     let ran = s.ran.unwrap_or("nothing yet");
-    let run = super::split_button::split_button(cx, s, t, icons, &RUN, &run_props(), run_entries());
-    let save = super::split_button::split_button(cx, s, t, icons, &SAVE, &run_props(), vec![]);
+    let run = super::split_button::split_button(cx, s, t, icons, &run_button(), &run_props(), run_entries());
+    let save = super::split_button::split_button(cx, s, t, icons, &save_button(), &run_props(), vec![]);
     // The captions sit above the buttons, so the menu opens over empty space.
     body
         .child(caption(t, "The chevron, or Down, opens the menu".into()))
@@ -1141,10 +1148,10 @@ fn tab_strips(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
     };
     col().gap(8.0)
         .child(tab_strip(s, cx, t, icons, scale, TabStripKeys { strip: "sc_tabs", area: "sc_tabs_area", content: "sc_tabs_row", scrollbar: "sc_tabs_bar" },
-            TabKind::Default, &t.tab.default, &bar, &tabs, s.tab[0], TabActions { on_select: |s, i| s.tab[0] = i, on_close: close }).w(344.0))
+            TabKind::Default, &t.tab.default, &bar, &tabs, s.tab[0], TabActions::new(|s: &mut App, i| s.tab[0] = i, close)).w(344.0))
         .child(caption(t, "A tab strip (TabStrip): click a tab, or Tab to it and use the arrows; × closes".into()))
         .child(tab_strip(s, cx, t, icons, scale, TabStripKeys { strip: "sc_files", area: "sc_files_area", content: "sc_files_row", scrollbar: "sc_files_bar" },
-            TabKind::Editor, &t.tab.editor, &bar, &files, s.tab[1], TabActions { on_select: |s, i| s.tab[1] = i, on_close: |_, _| {} }).w(344.0))
+            TabKind::Editor, &t.tab.editor, &bar, &files, s.tab[1], TabActions::new(|s: &mut App, i| s.tab[1] = i, |_: &mut App, _| {})).w(344.0))
         .child(caption(t, "Editor tabs show × when hovered or selected".into()))
 }
 

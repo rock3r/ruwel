@@ -629,14 +629,15 @@ Ruwel's `tab_strip` is Jewel's `TabStrip`:
 ```rust
 tab_strip(s, cx, t, icons, scale, TabStripKeys { strip: "tabs", area: "tabs_area", content: "tabs_row", scrollbar: "tabs_bar" },
     TabKind::Default, &t.tab.default, &bar, &tabs, s.selected,
-    TabActions { on_select: |s, i| s.selected = i, on_close: |s, i| s.close(i) })
+    TabActions::new(|s: &mut App, i| s.selected = i, |s: &mut App, i| s.close(i)))
     .w(400.0)
 ```
 
 Each `TabItem` has a key, the key of its close icon, a label, an optional icon key, and whether it
 can be closed. The app
 keeps the selected index and the list of tabs, as a Jewel app keeps its `TabData`, and the strip
-calls `on_select` and `on_close` with a tab's index. `TabKind::Default` and `TabKind::Editor` are
+calls `on_select` and `on_close` with a tab's index. `TabActions::new` takes `fn`s, in a `const`, or
+closures that capture what they need, such as the row of a table the strip is in. `TabKind::Default` and `TabKind::Editor` are
 Jewel's two kinds of tab, and `theme.tab.default` and `theme.tab.editor` their styles. The scrollbar
 style comes from `ScrollbarStyles::tab_strip_style`, the thin scrollbar Jewel draws over the tabs.
 
