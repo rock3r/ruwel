@@ -138,9 +138,17 @@ fn element_text_rects(elements: &[Value], key: &str) -> Vec<[f64; 4]> {
     let prefix = format!("{base}/");
     // A text input that holds text draws it as text too: a text field's value.
     let is_text = |e: &&Value| e["role"] == "text" || (e["role"] == "textbox" && e["text"].as_str().is_some_and(|t| !t.is_empty()));
+    // A keyed element on the way is a control of its own, unless it has no role of its own
+    // ("presentation" or "none"), as a scrollable container's content: the accessibility tree
+    // passes over that one, and so does this.
+    let presentational = |path: &str| elements.iter().any(|e| e["path"] == path && matches!(e["role"].as_str(), Some("presentation" | "none")));
     elements.iter().filter(is_text).filter_map(|e| {
-        let rest = e["path"].as_str()?.strip_prefix(&prefix)?;
-        rest.split('/').all(|seg| seg.starts_with('#')).then(|| bounds(&e["rect"]))
+        let path = e["path"].as_str()?;
+        let rest = path.strip_prefix(&prefix)?;
+        let segs: Vec<&str> = rest.split('/').collect();
+        // Every segment but the text's own, by the path that ends at it.
+        let through = (0..segs.len()).all(|n| segs[n].starts_with('#') || (n + 1 < segs.len() && presentational(&format!("{base}/{}", segs[..=n].join("/")))));
+        through.then(|| bounds(&e["rect"]))
     }).collect()
 }
 fn jewel_nodes(v: &Value, out: &mut Vec<Node>) { jewel_nodes_in(v, None, out); }
@@ -1667,6 +1675,29 @@ mod label_tests {
             ]});
         let g = Geometry::from_trees(&jewel, &rune, &[]);
         assert_eq!(g.labels, vec![("tab".to_string(), [28.0, 12.5, 34.5, 15.5]), ("close".to_string(), [82.0, 12.0, 10.0, 16.0])]);
+    }
+
+    /// A text area's text sits under its scrollable container's content, a keyed column with no
+    /// role of its own: that key is passed over, as the accessibility tree passes over it, so the
+    /// text is the area's. A keyed control under that column keeps its text.
+    #[test]
+    fn a_text_under_a_presentational_key_is_judged_as_its_controls() {
+        let jewel = json!({"key": "area", "role": "text-field", "text": "First", "bounds": [0.0, 0.0, 100.0, 60.0]});
+        let rune = json!({
+            "accessibility": {"key": "area", "role": "group", "bounds": [0.0, 0.0, 100.0, 60.0], "children": [
+                {"role": "scroll-view", "bounds": [1.0, 1.0, 98.0, 58.0], "children": [
+                    {"role": "multiline-text-input", "value": "First", "bounds": [6.0, 4.0, 80.0, 16.0]}]},
+                {"key": "clear", "role": "button", "bounds": [80.0, 40.0, 16.0, 16.0], "children": []}]},
+            "elements": [
+                {"key": "area", "path": "#0/area", "role": "group", "rect": [0.0, 0.0, 100.0, 60.0]},
+                {"path": "#0/area/#0", "role": "scroll-view", "rect": [1.0, 1.0, 98.0, 58.0]},
+                {"key": "area_content", "path": "#0/area/#0/area_content", "role": "presentation", "rect": [1.0, 1.0, 98.0, 80.0]},
+                {"path": "#0/area/#0/area_content/#0", "role": "textbox", "text": "First", "rect": [6.0, 4.0, 80.0, 16.0]},
+                {"key": "clear", "path": "#0/area/#0/area_content/clear", "role": "button", "rect": [80.0, 40.0, 16.0, 16.0]},
+                {"path": "#0/area/#0/area_content/clear/#0", "role": "text", "text": "x", "rect": [82.0, 40.0, 10.0, 16.0]},
+            ]});
+        let g = Geometry::from_trees(&jewel, &rune, &[]);
+        assert_eq!(g.labels, vec![("area".to_string(), [6.0, 4.0, 80.0, 16.0]), ("clear".to_string(), [82.0, 40.0, 10.0, 16.0])]);
     }
 
     /// A control with a label of its own keeps only that one, as before.

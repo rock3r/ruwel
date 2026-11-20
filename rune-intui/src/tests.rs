@@ -33,13 +33,18 @@ fn point<S: 'static>(rt: &Runtime<S>, step: &Value) -> (f32, f32) {
 }
 
 /// The key of the focused element or, when it has none, of its nearest keyed ancestor, as the
-/// oracle's `focusedKey` reports Jewel's focus: a tree's chevron has no key of its own (#212).
+/// oracle's `focusedKey` reports Jewel's focus: a tree's chevron has no key of its own (#212). A
+/// keyed ancestor with no role of its own ("presentation" or "none"), as a scrollable container's
+/// content is, is passed over, as the accessibility tree passes over it.
 fn focused_key(els: &[rune::ElementInfo]) -> Option<String> {
     let f = els.iter().find(|e| e.focused)?;
     if f.key.is_some() { return f.key.clone() }
-    els.iter().filter(|e| e.key.is_some() && f.path.starts_with(&format!("{}/", e.path)))
+    els.iter().filter(|e| e.key.is_some() && !presentational(e.role) && f.path.starts_with(&format!("{}/", e.path)))
         .max_by_key(|e| e.path.len()).and_then(|e| e.key.clone())
 }
+
+/// A role that leaves the element out of the accessibility tree.
+fn presentational(role: &str) -> bool { matches!(role, "presentation" | "none") }
 
 fn observe<S: Spec>(rt: &Runtime<S>) -> Value {
     let mut o = Map::new();
@@ -662,6 +667,34 @@ fn a_key_tap_goes_down_and_comes_up() {
     let obs = run::<OnRelease>(&sc);
     assert_eq!(obs.last().unwrap()["focused"], json!("c"));
     assert_eq!(obs.last().unwrap()["activations"], json!(1));
+}
+
+/// A keyed box holding a keyed column that has no role of its own, as a scrollable container's
+/// content does, and inside it a focusable element with no key.
+#[derive(Default)]
+struct Presentational { ix: ruwel::Ix }
+impl ruwel::HasIx for Presentational {
+    fn ix(&self) -> &ruwel::Ix { &self.ix }
+    fn ix_mut(&mut self) -> &mut ruwel::Ix { &mut self.ix }
+}
+impl Spec for Presentational {
+    const NAME: &'static str = "presentational_test";
+    const SCENES: &'static [fixtures::Scene<Self>] = &[("normal", |_| {})];
+    fn view(_: &Self, _: &mut rune::Cx<Self>) -> rune::El {
+        rune::col().child(rune::col().key("box").child(rune::col().key("box_content").role("presentation")
+            .child(rune::el().size(40.0, 20.0).focusable(true))))
+    }
+    fn observe(&self, _: &mut Map<String, Value>) {}
+}
+
+/// A keyed ancestor that is presentational, as a scrollable container's content is, is passed over
+/// as the accessibility tree passes over it: the focus inside it is reported under the control
+/// around it, as the oracle reports Jewel's.
+#[test]
+fn the_focus_is_reported_past_a_presentational_key() {
+    let sc = json!({ "steps": [{ "op": "key", "name": "Tab" }] });
+    let obs = run::<Presentational>(&sc);
+    assert_eq!(obs.last().unwrap()["focused"], json!("box"));
 }
 
 /// A vertical list 100 pt tall over 480 pt of rows, and a horizontal one 100 pt wide over 480 pt:
