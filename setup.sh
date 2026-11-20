@@ -14,12 +14,13 @@
 # reports (rune-popup-api.patch), one host per platform (rune-popup-macos.patch,
 # rune-popup-windows.patch, rune-popup-x11.patch, rune-popup-wayland.patch) and what
 # popup_host_probe measures (rune-popup-probe.patch). docs/POPUP_HOSTS.md says which Rune files
-# each popup patch owns.
+# each popup patch owns. Last, a read-only text field that keeps its focus and selection
+# (rune-read-only-input.patch: El::input_read_only, #444).
 set -eu
 H=$(cd "$(dirname "$0")" && pwd)
 REV=ba5e7c80
 # The patches applied on top of REV, in order: each is <name>.patch in the repository root.
-PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-ruwel-input rune-element-info rune-inline-box rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe"
+PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-ruwel-input rune-element-info rune-inline-box rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-read-only-input"
 if [ ! -e "$H/vendor/rune/.git" ]; then
   git clone https://github.com/anomalyco/rune.git "$H/vendor/rune"
 fi

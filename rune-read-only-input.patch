@@ -1,0 +1,327 @@
+--- a/crates/rune/src/a11y/actions.rs
++++ b/crates/rune/src/a11y/actions.rs
+@@ -42,7 +42,8 @@
+         let handlers = n.handlers.get();
+         let pressable = handlers.is_some_and(|h| h.on_press.is_some());
+         let secondary = handlers.is_some_and(|h| h.on_secondary_press.is_some());
+-        let (input, editable) = (n.input.is_some(), n.input.as_ref().is_some_and(|i| i.access.is_some()));
++        let bound = n.input.as_ref().is_some_and(|i| i.access.is_some());
++        let (input, editable) = (n.input.is_some(), bound && n.input.as_ref().is_some_and(|i| !i.read_only));
+         let (expanded, steps, scrolls) = (n.a11y.expanded, n.focus.step.is_some(), n.scroll.is_some());
+         let focusable = self.can_focus(i);
+         let action = match (request.action, link) {
+@@ -83,7 +84,7 @@
+                 Some(ActionData::Value(v)) => Action::A11y(path, A11yAct::Replace(v.to_string())),
+                 _ => return false,
+             },
+-            (Ak::SetTextSelection, None) if editable => {
++            (Ak::SetTextSelection, None) if bound => {
+                 let Some(ActionData::SetTextSelection(sel)) = &request.data else { return false };
+                 let lines = self.a11y_lines(i).unwrap_or_default();
+                 let byte = |p: accesskit::TextPosition| {
+--- a/crates/rune/src/a11y/node.rs
++++ b/crates/rune/src/a11y/node.rs
+@@ -218,8 +218,11 @@
+                 if more.and_then(|m| m.range).is_some_and(|r| r.step.is_some_and(|s| s > 0.0)) { node.add_action(Ak::SetValue); }
+             }
+             if input.is_some_and(|i| i.access.is_some()) {
+-                node.add_action(Ak::SetValue);
+-                node.add_action(Ak::ReplaceSelectedText);
++                // A read-only field's text can be selected but not set.
++                if !input.is_some_and(|i| i.read_only) {
++                    node.add_action(Ak::SetValue);
++                    node.add_action(Ak::ReplaceSelectedText);
++                }
+                 node.add_action(Ak::SetTextSelection);
+             }
+             if scroll.is_some() {
+--- a/crates/rune/src/a11y/text.rs
++++ b/crates/rune/src/a11y/text.rs
+@@ -184,6 +184,6 @@
+     pub(super) fn a11y_input(&self, _i: usize, input: &crate::el::InputSpec, node: &mut AkNode) {
+         if !input.placeholder.is_empty() { node.set_placeholder(input.placeholder.as_str()); }
+         if !input.edit.is_secure() { node.set_value(input.edit.text.as_str()); }
+-        if input.access.is_none() { node.set_read_only(); }
++        if input.access.is_none() || input.read_only { node.set_read_only(); }
+     }
+ }
+--- a/crates/rune/src/el.rs
++++ b/crates/rune/src/el.rs
+@@ -325,6 +325,9 @@
+     pub(crate) spellcheck: bool,
+     /// [`El::selection_style`]: the selection's highlight and ink, by window focus, over `selection`.
+     pub(crate) selection_style: Option<SelectionStyle>,
++    /// [`El::input_read_only`]: the field keeps its binding, focus, caret and selection, and
++    /// nothing changes its text.
++    pub(crate) read_only: bool,
+ }
+ 
+ impl std::fmt::Debug for InputSpec {
+@@ -337,6 +340,7 @@
+             .field("caret", &self.caret)
+             .field("selection", &self.selection)
+             .field("single_line", &self.single_line)
++            .field("read_only", &self.read_only)
+             .finish_non_exhaustive()
+     }
+ }
+@@ -742,6 +746,7 @@
+         paste: None,
+         spellcheck: false,
+         selection_style: None,
++        read_only: false,
+     }));
+     e.sync_input_pills();
+     e.sync_input_rich();
+--- a/crates/rune/src/el/text.rs
++++ b/crates/rune/src/el/text.rs
+@@ -633,6 +633,16 @@
+     /// browser's does. The caret still shows only with the focus.
+     pub fn input_selection_unfocused(mut self) -> Self {
+         if let Some(i) = self.cold.get_mut_if_some().and_then(|c| c.input.as_deref_mut()) { i.selection_unfocused = true; }
++        self
++    }
++    /// A read-only field, as HTML's `readonly` and Compose's `readOnly`: it keeps its
++    /// [`El::on_edit`] binding, so it takes the focus and its caret and selection move as in any
++    /// field, and Copy and Select All work, but no key, paste, cut, undo, input method or
++    /// assistive technology changes its text. Its menu greys Cut and Paste out, and the
++    /// accessibility tree reports it read-only. A field without a binding is read-only too, but
++    /// takes no focus.
++    pub fn input_read_only(mut self, read_only: bool) -> Self {
++        if let Some(i) = self.cold.get_mut_if_some().and_then(|c| c.input.as_deref_mut()) { i.read_only = read_only; }
+         self
+     }
+     /// Let dependent layout reflow when this input changes; the typed text remains immediate.
+--- a/crates/rune/src/runtime.rs
++++ b/crates/rune/src/runtime.rs
+@@ -266,6 +266,9 @@
+ #[path = "runtime/line_trim_tests.rs"]
+ mod line_trim_tests;
+ #[cfg(test)]
++#[path = "runtime/read_only_input_tests.rs"]
++mod read_only_input_tests;
++#[cfg(test)]
+ #[path = "runtime/aspect_fit_tests.rs"]
+ mod aspect_fit_tests;
+ #[cfg(test)]
+--- a/crates/rune/src/runtime/input/app_ime.rs
++++ b/crates/rune/src/runtime/input/app_ime.rs
+@@ -29,6 +29,8 @@
+     pub(super) fn run_ime(&mut self, ev: Ime, one: &mut Tx) -> bool {
+         if self.layer_outside().is_some() && self.focused_input().is_some() && !self.app_ime.composing() { return false; }
+         let app = self.app_ime.composing() || matches!(ev, Ime::Enabled | Ime::Disabled) || self.focused_input().is_none();
++        // A read-only field opens no composition: what the input method would type goes nowhere.
++        if !app && self.focused_input().is_some_and(|i| i.read_only) { return false; }
+         let active = self.composing() || matches!(&ev, Ime::Preedit(s, _) | Ime::Commit(s) if !s.is_empty());
+         let ran = if app { self.app_ime_event(&ev, one) } else { self.with_focused(|e| e.ime(&ev), one) };
+         // The key that confirmed or cancelled a composition comes back up unheard.
+--- a/crates/rune/src/runtime/input/field_menu.rs
++++ b/crates/rune/src/runtime/input/field_menu.rs
+@@ -28,7 +28,7 @@
+         let Some(i) = self.live(&path) else { return false };
+         let Some(input) = self.nodes[i].input.as_deref() else { return false };
+         let Some(access) = input.access.clone() else { return false };
+-        let (single, secure) = (input.single_line, input.edit.is_secure());
++        let (single, secure, read_only) = (input.single_line, input.edit.is_secure(), input.read_only);
+         let spell = input.spellcheck && !secure;
+         let layout = self.nodes[i].text_layout.clone();
+         let scroll = self.input_scroll.get(&path).copied().unwrap_or(0.0);
+@@ -70,9 +70,9 @@
+         }
+         let selected = a != b && !secure;
+         menu = menu
+-            .item(PopupItem::new("cut", label(Label::Cut)).enabled(selected))
++            .item(PopupItem::new("cut", label(Label::Cut)).enabled(selected && !read_only))
+             .item(PopupItem::new("copy", label(Label::Copy)).enabled(selected))
+-            .item(PopupItem::new("paste", label(Label::Paste)));
++            .item(PopupItem::new("paste", label(Label::Paste)).enabled(!read_only));
+         if !cfg!(target_os = "macos") {
+             menu = menu.item(PopupItem::new("select-all", label(Label::SelectAll)));
+         }
+--- a/crates/rune/src/runtime/input/keys.rs
++++ b/crates/rune/src/runtime/input/keys.rs
+@@ -172,8 +172,8 @@
+     /// [`Self::with_focused`] for an edit that needs the app state (an app's paste hook).
+     pub(super) fn with_focused_state(&mut self, f: impl FnOnce(crate::states::States<'_>, &crate::el::EditFn, &mut Tx) -> EditOutcome, tx: &mut Tx) -> bool {
+         let Some(path) = self.focus.owned() else { return false };
+-        let Some((access, submit, change, animate_layout, single_line, secure, revealed_override)) =
+-            self.focused_input().map(|i| (i.access.clone(), i.submit.clone(), i.change.clone(), i.animate_layout, i.single_line, i.edit.is_secure(), i.revealed_override))
++        let Some((access, submit, change, animate_layout, single_line, secure, revealed_override, read_only)) =
++            self.focused_input().map(|i| (i.access.clone(), i.submit.clone(), i.change.clone(), i.animate_layout, i.single_line, i.edit.is_secure(), i.revealed_override, i.read_only))
+         else {
+             return false;
+         };
+@@ -186,7 +186,24 @@
+             if let Some(rev) = revealed_override { edit.set_revealed(rev); }
+         }
+         let before = change.as_ref().map(|_| zeroize::Zeroizing::new(access(states!(self)).text.clone()));
++        // A read-only field runs the edit, so keys still move its caret and selection and Copy still
++        // copies, then puts back the model it had if the edit changed anything but the caret and
++        // the selection: the text, a rich field's marks and blocks, or the history. A caret or
++        // selection that moved stays, unless the text changed under it. The history stays as it
++        // was, so a later undo or redo has nothing of the edit to bring back.
++        let kept = read_only.then(|| access(states!(self)).clone());
+         let mut out = f(states!(self), &access, tx);
++        if let Some(kept) = kept {
++            let edit = access(states!(self));
++            let (anchor, focus) = (edit.anchor, edit.focus);
++            let mut moved = kept.clone();
++            (moved.anchor, moved.focus) = (anchor, focus);
++            if *edit != moved {
++                let text_kept = edit.text == kept.text;
++                *edit = kept;
++                if text_kept { (edit.anchor, edit.focus) = (anchor, focus); }
++            }
++        }
+         // Submit and Escape's blur act once per press; held keys still type, move and delete.
+         if tx.key_repeat { out.submit = false; out.blur = false; }
+         // Typing is the user's own hand: no animation.
+@@ -322,7 +339,7 @@
+     }
+     pub(crate) fn paste_target(&self) -> Option<String> {
+         if self.layer_outside().is_some() { return None; }
+-        self.focused_input().filter(|i| i.access.is_some()).and(self.focus.owned())
++        self.focused_input().filter(|i| i.access.is_some() && !i.read_only).and(self.focus.owned())
+     }
+     /// What the paste target hears: every form, images too, for a field with
+     /// `on_input_paste` or a root `on_paste_content` handler; text, HTML and RTF for a rich
+--- /dev/null
++++ b/crates/rune/src/runtime/read_only_input_tests.rs
+@@ -0,0 +1,137 @@
++//! `El::input_read_only`: a bound field that takes the focus and moves its caret and selection,
++//! but whose text no key, paste, cut, undo, input method or assistive technology changes.
++use super::*;
++use crate::{Cx, El, Env, Ime, Key, KeyEvent, Mods, TextEdit, TextStyle, col, text_input};
++
++const STYLE: TextStyle = TextStyle::new(13.0, 400.0);
++
++#[derive(Default)]
++struct S {
++    edit: TextEdit,
++    /// A rich field, read-only as `edit` is.
++    rich: TextEdit,
++    other: TextEdit,
++    read_only: bool,
++    bound: bool,
++    changes: u32,
++}
++
++fn view(s: &S, _: &mut Cx<S>) -> El {
++    let mut f = text_input(&s.edit, STYLE).key("f").w(160.0).single_line().input_read_only(s.read_only)
++        .on_input_change(|s: &mut S, _| s.changes += 1);
++    if s.bound { f = f.on_edit(|s: &mut S| &mut s.edit); }
++    let rich = text_input(&s.rich, STYLE).key("r").w(160.0).input_read_only(s.read_only).on_edit(|s: &mut S| &mut s.rich);
++    let other = text_input(&s.other, STYLE).key("g").w(160.0).single_line().on_edit(|s: &mut S| &mut s.other);
++    col().padding(10.0).gap(10.0).child(f).child(other).child(rich)
++}
++
++fn run(read_only: bool, bound: bool) -> Runtime<S> {
++    let s = S { edit: TextEdit::new("Read me"), rich: TextEdit::new("Bold me").rich(), read_only, bound, ..S::default() };
++    let mut rt = Runtime::new(s, view, (300.0, 200.0), Env::new(true, 2.0));
++    rt.frame(0.0);
++    rt
++}
++
++fn key(rt: &mut Runtime<S>, key: Key, mods: Mods) {
++    rt.key(KeyEvent { key, mods });
++    rt.frame(0.0);
++}
++
++fn focused(rt: &Runtime<S>) -> Option<String> {
++    rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key)
++}
++
++/// The gap at `ba5e7c80`: the only read-only field Rune has is one without a binding, and that
++/// field takes no focus, so its text can't be selected or copied from the keyboard.
++#[test]
++fn an_unbound_field_takes_no_focus() {
++    let mut rt = run(false, false);
++    key(&mut rt, Key::Tab, Mods::default());
++    assert_eq!(focused(&rt).as_deref(), Some("g"), "Tab skips the unbound field");
++}
++
++#[test]
++fn a_read_only_field_takes_the_focus_and_moves_its_selection() {
++    let mut rt = run(true, true);
++    key(&mut rt, Key::Tab, Mods::default());
++    assert_eq!(focused(&rt).as_deref(), Some("f"));
++    key(&mut rt, Key::End, Mods::default());
++    key(&mut rt, Key::Left, Mods { shift: true, ..Mods::default() });
++    key(&mut rt, Key::Left, Mods { shift: true, ..Mods::default() });
++    assert_eq!(rt.state.edit.range(), (5, 7), "Shift+Left selects as in any field");
++}
++
++#[test]
++fn nothing_changes_a_read_only_fields_text() {
++    let mut rt = run(true, true);
++    key(&mut rt, Key::Tab, Mods::default());
++    key(&mut rt, Key::End, Mods::default());
++    key(&mut rt, Key::Text("x".into()), Mods::default());
++    key(&mut rt, Key::Backspace, Mods::default());
++    key(&mut rt, Key::Left, Mods { shift: true, ..Mods::default() });
++    // Cut, then undo and redo.
++    key(&mut rt, Key::Command('x'), Mods { cmd: true, ..Mods::default() });
++    key(&mut rt, Key::Command('z'), Mods { cmd: true, ..Mods::default() });
++    key(&mut rt, Key::Command('z'), Mods { cmd: true, shift: true, ..Mods::default() });
++    rt.paste("pasted");
++    rt.frame(0.0);
++    rt.ime(Ime::Preedit("か".into(), Some((3, 3))));
++    rt.frame(0.0);
++    rt.ime(Ime::Commit("か".into()));
++    rt.frame(0.0);
++    assert_eq!(rt.state.edit.text, "Read me");
++    assert!(rt.state.edit.preedit().is_none(), "no composition opened in the field");
++    assert_eq!(rt.state.changes, 0, "on_input_change hears no change");
++    assert_eq!(focused(&rt).as_deref(), Some("f"));
++}
++
++/// The same keys change an editable field, so the test above fails without the read-only flag.
++#[test]
++fn the_same_keys_change_an_editable_field() {
++    let mut rt = run(false, true);
++    key(&mut rt, Key::Tab, Mods::default());
++    key(&mut rt, Key::End, Mods::default());
++    key(&mut rt, Key::Text("x".into()), Mods::default());
++    rt.paste("!");
++    rt.frame(0.0);
++    assert_eq!(rt.state.edit.text, "Read mex!");
++    key(&mut rt, Key::Left, Mods { shift: true, ..Mods::default() });
++    key(&mut rt, Key::Command('x'), Mods { cmd: true, ..Mods::default() });
++    assert_eq!(rt.state.edit.text, "Read mex", "Cut cuts");
++}
++
++#[test]
++fn assistive_technology_reads_a_read_only_field_and_can_select_but_not_set() {
++    let rt = run(true, true);
++    let tree = crate::a11y::dump::json(&rt.accessibility_tree(), false).to_string();
++    let field = tree.find("\"Read me\"").map(|i| &tree[tree[..i].rfind('{').unwrap()..]).unwrap();
++    let field = &field[..field.find('}').unwrap_or(field.len())];
++    assert!(field.contains("read-only"), "{field}");
++    assert!(field.contains("set-text-selection"), "{field}");
++    assert!(!field.contains("set-value") && !field.contains("replace-selected-text"), "{field}");
++}
++
++/// ⌘B in the rich field after selecting all of its text, then the number of marks it holds and its
++/// selection.
++fn bold_all(read_only: bool) -> (usize, (usize, usize)) {
++    let mut rt = run(read_only, true);
++    for _ in 0..3 { key(&mut rt, Key::Tab, Mods::default()); }
++    assert_eq!(focused(&rt).as_deref(), Some("r"));
++    key(&mut rt, Key::End, Mods::default());
++    key(&mut rt, Key::Home, Mods { shift: true, ..Mods::default() });
++    key(&mut rt, Key::Command('b'), Mods { cmd: true, ..Mods::default() });
++    (rt.state.rich.marks().len(), rt.state.rich.range())
++}
++
++/// A command that changes only a rich field's formatting changes nothing in a read-only field, and
++/// the selection it was given stays.
++#[test]
++fn formatting_changes_nothing_in_a_read_only_rich_field() {
++    assert_eq!(bold_all(true), (0, (0, 7)));
++}
++
++/// ⌘B does bold an editable rich field's selection, so the test above fails without the patch.
++#[test]
++fn formatting_bolds_an_editable_rich_field() {
++    assert_eq!(bold_all(false).0, 1);
++}

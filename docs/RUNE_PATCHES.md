@@ -604,6 +604,32 @@ measure.
   event queue (`native_popup_probe::post`); it never moves the cursor or sends input to another
   app.
 
+## rune-read-only-input.patch
+
+This patch adds `El::input_read_only`, a read-only text field as HTML's `readonly` and Compose's
+`readOnly` are (#444). Before it, the only read-only field Rune had was one without an `on_edit`
+binding, and Rune gives such a field no focus, no caret and no selection: Tab skips it, and its text
+can't be selected or copied from the keyboard. A read-only field keeps its binding instead, so it
+behaves as any field for the focus, the caret, the selection, Copy and Select All. What would change
+its text does nothing:
+
+| File | What it stops |
+| --- | --- |
+| `runtime/input/keys.rs` | Keys, cut, undo, redo and a rich field's format commands: `with_focused_state` runs the edit and puts the model back when anything but the caret and the selection changed. A paste finds no target (`paste_target`). |
+| `runtime/input/app_ime.rs` | An input method composition: `run_ime` sends the field nothing. |
+| `runtime/input/field_menu.rs` | Cut and Paste in Rune's own field menu, which are greyed out. |
+| `a11y/node.rs`, `a11y/actions.rs`, `a11y/text.rs` | The `set-value` and `replace-selected-text` actions. The node is marked read-only and keeps `set-text-selection`. |
+
+`el.rs` adds the flag to `InputSpec` and `el/text.rs` the builder. Several of these files are changed
+by earlier patches too, so this patch goes on last.
+
+`crates/rune/src/runtime/read_only_input_tests.rs` checks the gap (Tab skips an unbound field), that
+a read-only field takes the focus and moves its selection, that typing, Backspace, cut, undo, redo,
+a paste and an input method composition leave its text and `on_input_change` alone, that ⌘B leaves a
+read-only rich field's formatting alone and keeps its selection, that the same keys change an
+editable field, and the accessibility node. The request this patch prototypes is
+[rune-requests/READ_ONLY_INPUT.md](rune-requests/READ_ONLY_INPUT.md), a draft that is not filed.
+
 ## Updating Rune
 
 Rune merges between 10 and 250 commits a day (counted from its history, 22 October to 18 November
