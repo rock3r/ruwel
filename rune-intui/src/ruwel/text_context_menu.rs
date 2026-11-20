@@ -119,7 +119,7 @@ pub fn text_context_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, icons: &I
     let edit = open.edit.clone();
     let (cut, copy, paste, all) = (edit.clone(), edit.clone(), edit.clone(), edit);
     let on_dismiss: Dismiss<S> = Rc::new(|s: &mut S, _, tx| { s.text_menu_mut().open = None; popup::closed(s, tx) });
-    let props = MenuProps { key: open.keys.menu, anchor: open.keys.field, alignment: HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
+    let props: MenuProps<S> = MenuProps { key: open.keys.menu, anchor: open.keys.field, alignment: HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
                             state: |s: &S| &s.text_menu().menu, state_mut: |s: &mut S| &mut s.text_menu_mut().menu, on_dismiss };
     let (selected, k) = (open.selected, open.keys);
     let entries = vec![

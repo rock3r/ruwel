@@ -44,7 +44,22 @@ let opener = menu_opener(edit, "edit", |s| s.edit_open, &props(), entries());
 if s.edit_open { root = root.child(popup_menu(cx, s, t, &icons, props(), entries())) }
 ```
 
-The app keeps whether the menu is open, and a `MenuState` with the submenus that are open. With
+The app keeps whether the menu is open, and a `MenuState` with the submenus that are open. Its
+accessors, the opener's `open` and the items' callbacks may be closures that capture what they need,
+such as the row of a table the opener is in. A capturing accessor goes through `menu_state` and
+`menu_state_mut`, which give the closure the signature a struct literal can't:
+
+```rust
+fn row_props(i: usize) -> MenuProps<App, impl MenuStateRef<App>, impl MenuStateMut<App>> {
+    MenuProps {
+        key: ROW_KEYS[i].menu, anchor: ROW_KEYS[i].open, alignment: HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
+        state: menu_state(move |s: &App| &s.rows[i].menu), state_mut: menu_state_mut(move |s: &mut App| &mut s.rows[i].menu),
+        on_dismiss: Rc::new(move |s: &mut App, _mode, tx| { s.rows[i].open = false; popup::closed(s, tx) }),
+    }
+}
+```
+
+An item that captures its row uses `MenuItem::with_tx`, and its opener `button_tx`. With
 `focus_anchor_on_close`, the anchor takes the focus again as the menu closes, as Jewel's openers do; a
 context menu turns it off ([context-menus.md](context-menus.md)). The menu calls `on_dismiss` when it
 closes, with the input mode of the dismissal, as Jewel calls

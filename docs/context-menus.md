@@ -30,7 +30,8 @@ let area = context_menu_area(cx, s, file_row(s), "file_area", open);
 if let Some(at) = s.file_menu_at { root = root.child(context_menu(cx, s, t, &icons, props(), at, entries())) }
 ```
 
-`open` gets the press point in window points, and `context_menu` turns it into the area's points with
+`open` may be a closure that captures what it needs, such as the row the area is in, and the menu's
+accessors may too (see [menus.md](menus.md)). It gets the press point in window points, and `context_menu` turns it into the area's points with
 the area as drawn, after any scrolling around it (#306): a rect the view read before a scroll can be
 stale by the press, as a viewport that scrolled without the view running again leaves it. The
 menu's `anchor` is the area, and `focus_anchor_on_close` is false: the area never had the focus, so when the menu closes the focus

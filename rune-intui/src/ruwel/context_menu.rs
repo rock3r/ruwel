@@ -17,7 +17,7 @@
 //! - **No items.** J closes a context menu that has none at once; an app opens no menu then.
 //!
 //! J is jewel-ui 0.42.0-263.7307.200, the version the oracle runs.
-use super::menu::{MenuEntry, MenuProps, popup_menu_placed};
+use super::menu::{MenuEntry, MenuProps, MenuStateMut, MenuStateRef, popup_menu_placed};
 use super::menu_position::PopupPositionProviderAtPosition;
 use super::{HasIx, Icons, Theme};
 use rune::{Cx, El, PointerButton};
@@ -39,7 +39,7 @@ const WINDOW_MARGIN: f32 = 4.0;
 /// The press observer hears every press in the window, so the area counts only the presses that
 /// land on it by Rune's hit test (`PressSeen::on_self`): on its part a scrolling viewport's clip
 /// leaves visible, and not on something drawn over it.
-pub fn context_menu_area<S: HasIx>(_cx: &Cx<S>, s: &S, el: El, key: &'static str, open: fn(&mut S, (f32, f32))) -> El {
+pub fn context_menu_area<S: HasIx>(_cx: &Cx<S>, s: &S, el: El, key: &'static str, open: impl Fn(&mut S, (f32, f32)) + 'static) -> El {
     let popup_open = s.ix().popup.is_some();
     // The window point, not one in the area: the area's rect as the view was built can be stale by
     // the press, as a viewport that scrolled without the view running again leaves it.
@@ -52,7 +52,7 @@ pub fn context_menu_area<S: HasIx>(_cx: &Cx<S>, s: &S, el: El, key: &'static str
 
 /// The context menu `entries` builds, open at the window point `at` in its area `p.anchor`: attach
 /// it at the window root, after everything it covers, while it is open.
-pub fn context_menu<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: MenuProps<S>, at: (f32, f32), entries: Vec<MenuEntry<S>>) -> El {
+pub fn context_menu<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: MenuProps<S, A, M>, at: (f32, f32), entries: Vec<MenuEntry<S>>) -> El {
     let offset = &t.menu.metrics.offset;
     // Compose's position is in the area's points, and the placement adds the area's window origin
     // back: the area as drawn (`cx.window_layout`), as the popup layer reads its anchor (#306). The
@@ -100,6 +100,35 @@ mod tests {
     }
 
     fn settle(rt: &mut Runtime<St>) { for _ in 0..10 { rt.frame(1.0 / 60.0); } }
+
+    #[derive(Default)]
+    struct Rows { ix: Ix, at: [Option<(f32, f32)>; 2] }
+    impl HasIx for Rows {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+
+    /// Context menu areas built from rows, each opening through a closure that captures its row's
+    /// index (#442): a secondary press opens the menu of its own row only.
+    #[test]
+    fn areas_capture_their_row() {
+        fn rows_view(s: &Rows, cx: &mut Cx<Rows>) -> El {
+            let mut root = col().w(200.0).h_full();
+            for (r, key) in ["area_0", "area_1"].into_iter().enumerate() {
+                let open = move |s: &mut Rows, at: (f32, f32)| s.at[r] = Some(at);
+                root = root.child(context_menu_area(cx, s, el().w_full().h(60.0), key, open));
+            }
+            root
+        }
+        let mut rt = crate::ruwel::fonts::runtime(Rows::default(), rows_view, (200.0, 160.0), Env::new(false, 2.0));
+        for _ in 0..10 { rt.frame(1.0 / 60.0); }
+        let (x, y) = rt.find("area_1").unwrap();
+        rt.pointer_move(x, y);
+        rt.button_down(x, y, PointerButton::Secondary); rt.button_up(x, y, PointerButton::Secondary);
+        for _ in 0..10 { rt.frame(1.0 / 60.0); }
+        assert!(rt.state.at[0].is_none(), "row zero's menu stays shut");
+        assert!(rt.state.at[1].is_some(), "row one's menu opened");
+    }
     fn right_click(rt: &mut Runtime<St>, x: f32, y: f32) {
         rt.pointer_move(x, y); settle(rt);
         rt.button_down(x, y, PointerButton::Secondary); rt.button_up(x, y, PointerButton::Secondary); settle(rt);

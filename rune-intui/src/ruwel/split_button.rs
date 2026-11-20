@@ -21,7 +21,7 @@
 //! choosing an item clicks it and closes the menu, as for any `ruwel::menu`, and the button has the
 //! focus again.
 use super::activation::{activation_key_down, on_activation_keys};
-use super::menu::{InputMode, MenuEntry, MenuProps, MenuState, menu_opener_with, popup_menu_at_least};
+use super::menu::{InputMode, MenuEntry, MenuProps, MenuStateMut, MenuStateRef, menu_opener_with, popup_menu_at_least};
 use super::theme::{SplitButtonStyle, StrokeAlignment};
 use super::{HasIx, IconHints, Icons, Theme, interactive};
 use rune::{Cx, El, Key, el, row, text};
@@ -63,7 +63,7 @@ pub struct SplitButton<S> {
 /// The split button `b`, whose menu is `entries` with `menu`'s props. The menu itself goes at the
 /// window root, after everything it covers, with [`split_button_menu`].
 #[track_caller]
-pub fn split_button<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, b: &SplitButton<S>, menu: &MenuProps<S>,
+pub fn split_button<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, b: &SplitButton<S>, menu: &MenuProps<S, A, M>,
                               entries: Vec<MenuEntry<S>>) -> El {
     let style = b.kind.style(t);
     let (m, c) = (&style.button.metrics, &style.button.colors);
@@ -103,7 +103,7 @@ pub fn split_button<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, b: &S
 
 /// `SplitButtonChevron`: the divider and the chevron icon, in a box as wide as the button is tall.
 fn chevron<S: HasIx>(cx: &Cx<S>, t: &Theme, icons: &Icons, b: &SplitButton<S>, style: &SplitButtonStyle,
-                     state_mut: fn(&mut S) -> &mut MenuState) -> El {
+                     state_mut: impl MenuStateMut<S>) -> El {
     let (sc, sm) = (&style.colors, &style.metrics);
     let scale = cx.env().scale;
     let size = style.button.metrics.min_size.height;
@@ -137,7 +137,7 @@ fn chevron<S: HasIx>(cx: &Cx<S>, t: &Theme, icons: &Icons, b: &SplitButton<S>, s
 
 /// The menu of the split button `b`, below it and at least as wide as it, to attach at the window
 /// root while it is open.
-pub fn split_button_menu<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, b: &SplitButton<S>, menu: MenuProps<S>,
+pub fn split_button_menu<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, b: &SplitButton<S>, menu: MenuProps<S, A, M>,
                                    entries: Vec<MenuEntry<S>>) -> El {
     let width = cx.layout(b.key).map_or(0.0, |r| r[2]);
     // Jewel tags every split button's menu `Jewel.SplitButton.Popup`; only one is open at a time.

@@ -222,6 +222,22 @@ impl MenuState {
 /// with `+` (951-956). Ruwel follows the platform it runs on, as Jewel's `hostOs` does.
 fn keybinding_hint(parts: &[&str]) -> String { parts.join(if cfg!(target_os = "macos") { "" } else { "+" }) }
 
+/// How a menu reads its state in the app: a `fn`, or a closure that captures what it needs, such as
+/// the row the menu's opener is in (#442). It is `Copy`, as a `fn` is.
+pub trait MenuStateRef<S>: Fn(&S) -> &MenuState + Copy + 'static {}
+impl<S, F: Fn(&S) -> &MenuState + Copy + 'static> MenuStateRef<S> for F {}
+
+/// How a menu changes its state in the app, as [`MenuStateRef`] reads it.
+pub trait MenuStateMut<S>: Fn(&mut S) -> &mut MenuState + Copy + 'static {}
+impl<S, F: Fn(&mut S) -> &mut MenuState + Copy + 'static> MenuStateMut<S> for F {}
+
+/// `f`, as a [`MenuProps::state`] that captures what it needs, such as a row's index:
+/// `state: menu_state(move |s: &App| &s.rows[i].menu)`. A closure in a struct literal has no
+/// signature to take its lifetimes from; this gives it one.
+pub fn menu_state<S, F: Fn(&S) -> &MenuState + Copy + 'static>(f: F) -> F { f }
+/// [`menu_state`] for [`MenuProps::state_mut`].
+pub fn menu_state_mut<S, F: Fn(&mut S) -> &mut MenuState + Copy + 'static>(f: F) -> F { f }
+
 /// A menu: its key (the popup's), the key of the element it is anchored to, its horizontal
 /// alignment on that anchor, the key of its container if it has one (a test tag in the `modifier`
 /// Jewel's `PopupMenu` takes), where the app keeps its [`MenuState`], and what closes it.
@@ -232,7 +248,7 @@ fn keybinding_hint(parts: &[&str]) -> String { parts.join(if cfg!(target_os = "m
 /// `anchor` is also the opener: the control whose keys `menu_opener` forwards, and which has the
 /// focus again after the menu closes, with the focus ring it had when the menu opened. A menu
 /// anchored to something other than its opener would give the focus to the anchor.
-pub struct MenuProps<S> {
+pub struct MenuProps<S, A = fn(&S) -> &MenuState, M = fn(&mut S) -> &mut MenuState> {
     pub key: &'static str,
     pub anchor: &'static str,
     pub alignment: HorizontalAlignment,
@@ -241,11 +257,12 @@ pub struct MenuProps<S> {
     /// the control that had it as the menu opened, or leaves it nowhere, as Jewel's (#299).
     pub focus_anchor_on_close: bool,
     pub container_key: Option<&'static str>,
-    pub state: fn(&S) -> &MenuState,
-    pub state_mut: fn(&mut S) -> &mut MenuState,
+    /// Where the menu keeps its state: `fn`s, or closures that capture what they need.
+    pub state: A,
+    pub state_mut: M,
     pub on_dismiss: Dismiss<S>,
 }
-impl<S> Clone for MenuProps<S> {
+impl<S, A: Copy, M: Copy> Clone for MenuProps<S, A, M> {
     fn clone(&self) -> Self {
         MenuProps { key: self.key, anchor: self.anchor, alignment: self.alignment, focus_anchor_on_close: self.focus_anchor_on_close, container_key: self.container_key, state: self.state,
                     state_mut: self.state_mut, on_dismiss: self.on_dismiss.clone() }
@@ -253,7 +270,7 @@ impl<S> Clone for MenuProps<S> {
 }
 
 /// `closeAll(mode, force = true)`: the menu and every submenu close, and `on_dismiss` hears it once.
-fn close_all<S: HasIx>(p: &MenuProps<S>) -> Dismiss<S> {
+fn close_all<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(p: &MenuProps<S, A, M>) -> Dismiss<S> {
     let (state_mut, dismiss) = (p.state_mut, p.on_dismiss.clone());
     let (anchor, focus_anchor) = (p.anchor, p.focus_anchor_on_close);
     Rc::new(move |s: &mut S, mode: InputMode, tx: &mut Tx| {
@@ -277,7 +294,7 @@ fn give_focus_back(anchor: &'static str, ring: bool, tx: &mut Tx) {
 /// once for each level open, as measured. An unforced `Touch` dismissal is ignored while its menu is
 /// hovered, which a press outside every level never is: a press inside a level closes the submenus
 /// over it only (`menu_level`'s `press`).
-fn close_on_press_outside<S: HasIx>(p: &MenuProps<S>) -> Action<S> {
+fn close_on_press_outside<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(p: &MenuProps<S, A, M>) -> Action<S> {
     let (state, state_mut, dismiss, anchor, focus_anchor) = (p.state, p.state_mut, p.on_dismiss.clone(), p.anchor, p.focus_anchor_on_close);
     Rc::new(move |s: &mut S, tx: &mut Tx| {
         let levels = state(s).path.len() + 1;
@@ -317,7 +334,7 @@ fn depth_of<S>(tree: &[MenuEntry<S>], path: &[&'static str], key: &'static str) 
 /// Moves the focus one item on (`forward`) or back, round the ends, from the focused item, or from
 /// none to the first or the last. The focused item is the one the focus is moving to, if a key
 /// earlier in this frame moved it.
-fn move_focus<S: HasIx>(s: &mut S, state_mut: fn(&mut S) -> &mut MenuState, keys: &[&'static str], forward: bool, tx: &mut Tx) {
+fn move_focus<S: HasIx>(s: &mut S, state_mut: impl MenuStateMut<S>, keys: &[&'static str], forward: bool, tx: &mut Tx) {
     if keys.is_empty() { return }
     let focused = state_mut(s).moving.or(s.ix().focused);
     let at = focused.and_then(|f| keys.iter().position(|k| *k == f));
@@ -337,7 +354,7 @@ fn move_focus<S: HasIx>(s: &mut S, state_mut: fn(&mut S) -> &mut MenuState, keys
 /// level opened, which takes the keys: Down, Up, Tab and Shift-Tab move the focus among its items;
 /// Right on a submenu item opens its submenu; Left closes a submenu and gives the focus back to its
 /// item; Escape closes every level. The arrows, Tab and Escape put the input mode to `Keyboard`.
-fn on_key<S: HasIx>(tree: Rc<Vec<MenuEntry<S>>>, p: &MenuProps<S>) -> impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + use<S> {
+fn on_key<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(tree: Rc<Vec<MenuEntry<S>>>, p: &MenuProps<S, A, M>) -> impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + use<S, A, M> {
     let (state, state_mut, close_all) = (p.state, p.state_mut, close_all(p));
     move |s: &mut S, k: &KeyEvent, tx: &mut Tx| {
         let path = state(s).path.clone();
@@ -362,7 +379,7 @@ fn on_key<S: HasIx>(tree: Rc<Vec<MenuEntry<S>>>, p: &MenuProps<S>) -> impl Fn(&m
     }
 }
 
-fn handlers<S: HasIx>(p: &MenuProps<S>, tree: Rc<Vec<MenuEntry<S>>>) -> PopupHandlers<S> {
+fn handlers<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(p: &MenuProps<S, A, M>, tree: Rc<Vec<MenuEntry<S>>>) -> PopupHandlers<S> {
     let outside = close_on_press_outside(p);
     PopupHandlers::dismiss(move |s: &mut S, tx| outside(s, tx)).key(on_key(tree, p))
 }
@@ -370,14 +387,14 @@ fn handlers<S: HasIx>(p: &MenuProps<S>, tree: Rc<Vec<MenuEntry<S>>>) -> PopupHan
 /// `el`, the enabled control keyed `key` that opens the menu `entries` builds: while `open(s)` holds,
 /// its keys go to the menu; otherwise Space and Enter press it, as a button's do, and the menu they
 /// open starts in the `Keyboard` input mode. A press on it opens the menu in `Touch`.
-pub fn menu_opener<S: HasIx>(el: El, key: &'static str, open: fn(&S) -> bool, p: &MenuProps<S>, entries: Vec<MenuEntry<S>>) -> El {
+pub fn menu_opener<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(el: El, key: &'static str, open: impl Fn(&S) -> bool + 'static, p: &MenuProps<S, A, M>, entries: Vec<MenuEntry<S>>) -> El {
     menu_opener_with(el, key, open, p, entries, move |s: &mut S, k, tx| activation_key_down(s, key, k, tx))
 }
 
 /// [`menu_opener`] whose keys, while the menu is closed, go to `closed`, as a split button's Down
 /// opens its menu and its Space and Enter click it. A key `closed` takes starts the menu in the
 /// `Keyboard` input mode, if it opens it.
-pub fn menu_opener_with<S: HasIx>(el: El, key: &'static str, open: fn(&S) -> bool, p: &MenuProps<S>, entries: Vec<MenuEntry<S>>,
+pub fn menu_opener_with<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(el: El, key: &'static str, open: impl Fn(&S) -> bool + 'static, p: &MenuProps<S, A, M>, entries: Vec<MenuEntry<S>>,
                                   closed: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static) -> El {
     let handlers = handlers(p, Rc::new(entries));
     let state_mut = p.state_mut;
@@ -410,13 +427,13 @@ const SUBMENU: PopupProperties = PopupProperties { consume_pointer_input_outside
 
 /// The menu, and its open submenus over it, to attach at the window root after everything they
 /// cover while the menu is open.
-pub fn popup_menu<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: MenuProps<S>, entries: Vec<MenuEntry<S>>) -> El {
+pub fn popup_menu<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: MenuProps<S, A, M>, entries: Vec<MenuEntry<S>>) -> El {
     popup_menu_at_least(cx, s, t, icons, p, entries, 0.0)
 }
 
 /// [`popup_menu`] whose menu is at least `min_width` wide, as a split button's is at least as wide
 /// as the button (`Modifier.widthIn(min = buttonWidth)`). The submenus keep their own width.
-pub fn popup_menu_at_least<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: MenuProps<S>, entries: Vec<MenuEntry<S>>,
+pub fn popup_menu_at_least<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: MenuProps<S, A, M>, entries: Vec<MenuEntry<S>>,
                                      min_width: f32) -> El {
     let m = &t.popup_container.metrics;
     let margin = Margin { start: m.menu_margin.start, top: m.menu_margin.top, end: m.menu_margin.end, bottom: m.menu_margin.bottom };
@@ -427,7 +444,7 @@ pub fn popup_menu_at_least<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons
 /// [`popup_menu_at_least`] whose menu `root` places on its anchor, as a context menu goes at the
 /// press point (`ruwel::context_menu`). The submenus go beside their items as always.
 #[allow(clippy::too_many_arguments)]
-pub fn popup_menu_placed<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: MenuProps<S>, entries: Vec<MenuEntry<S>>,
+pub fn popup_menu_placed<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: MenuProps<S, A, M>, entries: Vec<MenuEntry<S>>,
                                    min_width: f32, root: Rc<dyn PopupPositionProvider>) -> El {
     let tree = Rc::new(entries);
     let m = &t.popup_container.metrics;
@@ -448,7 +465,7 @@ pub fn popup_menu_placed<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, 
 
 /// One level of the menu: the menu itself (`depth` 0) or a submenu, as a popup keyed `key`.
 #[allow(clippy::too_many_arguments)]
-fn menu_level<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: &MenuProps<S>, tree: &Rc<Vec<MenuEntry<S>>>, depth: usize,
+fn menu_level<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: &MenuProps<S, A, M>, tree: &Rc<Vec<MenuEntry<S>>>, depth: usize,
                         key: &'static str, container_key: Option<&'static str>, props: PopupProperties, placement: PopupPlacement,
                         min_width: f32) -> El {
     let path = (p.state)(s).path.clone();
@@ -533,14 +550,14 @@ fn menu_level<S: HasIx>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: &MenuPro
 }
 
 /// What an item needs to know of its level.
-struct Level<S> {
+struct Level<S, A, M> {
     depth: usize,
     tree: Rc<Vec<MenuEntry<S>>>,
     /// The bounds of the open submenus over this level, as last laid out: they take the pointer.
     covers: Rc<Vec<[f32; 4]>>,
     close_all: Dismiss<S>,
-    state: fn(&S) -> &MenuState,
-    state_mut: fn(&mut S) -> &mut MenuState,
+    state: A,
+    state_mut: M,
     any_icon: bool,
     any_keybinding: bool,
     scale: f32,
@@ -552,7 +569,7 @@ enum Entry<'a, S> { Item(&'a MenuItem<S>), Submenu(&'a Submenu<S>) }
 /// The items' column's hover handler: the pointer leaving it, while one of its items has the focus
 /// and no submenu of this level is open, clears that focus. The menu's opener has it again, as
 /// Compose never took it from it; for a submenu, its item has it again, as its menu's layer kept it.
-fn clear_focus_on_leave<S: HasIx>(keys: Rc<Vec<&'static str>>, depth: usize, state: fn(&S) -> &MenuState) -> impl Fn(&mut S, bool, &mut Tx) + 'static {
+fn clear_focus_on_leave<S: HasIx>(keys: Rc<Vec<&'static str>>, depth: usize, state: impl MenuStateRef<S>) -> impl Fn(&mut S, bool, &mut Tx) + 'static {
     move |s: &mut S, inside: bool, tx: &mut Tx| {
         if inside { return }
         let path = &state(s).path;
@@ -576,7 +593,7 @@ fn clear_focus_on_leave<S: HasIx>(keys: Rc<Vec<&'static str>>, depth: usize, sta
 }
 
 /// `MenuItemBase` and `MenuSubmenuItem`, both laid out by `MenuItemLayout`.
-fn item<S: HasIx>(s: &S, t: &Theme, ms: &MenuStyle, icons: &Icons, lv: &Level<S>, e: Entry<S>) -> El {
+fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: &MenuStyle, icons: &Icons, lv: &Level<S, A, M>, e: Entry<S>) -> El {
     let (key, label, icon, enabled, selected, caller) = match e {
         Entry::Item(i) => (i.key, i.text, i.icon, i.enabled, i.selected, i.caller),
         Entry::Submenu(m) => (m.key, m.text, m.icon, m.enabled, false, m.caller),
@@ -792,6 +809,57 @@ mod tests {
     }
 
     fn settle(rt: &mut Runtime<St>) { for _ in 0..10 { rt.frame(1.0 / 60.0); } }
+
+    #[derive(Default)]
+    struct Rows { ix: Ix, open: [bool; 2], menus: [MenuState; 2], picked: [u32; 2] }
+    impl HasIx for Rows {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+    /// Each row's opener, menu and item keys.
+    const ROWS: [(&str, &str, &str); 2] = [("open_0", "menu_0", "item_0"), ("open_1", "menu_1", "item_1")];
+
+    /// Menus built from rows, each reaching its state, its open flag and its item's row through
+    /// closures that capture the row's index (#442): a menu opens, moves its focus and runs its item
+    /// in its own row only.
+    #[test]
+    fn menus_capture_their_row() {
+        fn props(r: usize) -> MenuProps<Rows, impl MenuStateRef<Rows>, impl MenuStateMut<Rows>> {
+            MenuProps { key: ROWS[r].1, anchor: ROWS[r].0, alignment: HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
+                        state: menu_state(move |s: &Rows| &s.menus[r]), state_mut: menu_state_mut(move |s: &mut Rows| &mut s.menus[r]),
+                        on_dismiss: Rc::new(move |s: &mut Rows, _, tx| { s.open[r] = false; popup::closed(s, tx) }) }
+        }
+        fn entries(r: usize) -> Vec<MenuEntry<Rows>> {
+            vec![MenuEntry::Item(MenuItem::with_tx(ROWS[r].2, "Pick", move |s: &mut Rows, _: &mut Tx| s.picked[r] += 1))]
+        }
+        fn rows_view(s: &Rows, cx: &mut Cx<Rows>) -> El {
+            let t = &Theme::light();
+            let mut root = col().w_full().h_full().padding(16.0).gap(8.0);
+            for (r, &(open, menu, _)) in ROWS.iter().enumerate() {
+                let b = crate::ruwel::button::button_tx(s, t, open, "Open", ButtonKind::Outlined, true, move |s: &mut Rows, _: &mut Tx| { s.open[r] = true; popup::opened(s, menu) });
+                root = root.child(row().child(menu_opener(b, open, move |s: &Rows| s.open[r], &props(r), entries(r))));
+            }
+            for r in 0..2 {
+                if s.open[r] {
+                    thread_local! { static ICONS: Icons = Icons::new(std::sync::Arc::new(|| {})).blocking(); }
+                    root = root.child(ICONS.with(|i| popup_menu(cx, s, t, i, props(r), entries(r))));
+                }
+            }
+            root
+        }
+        let mut rt = crate::ruwel::fonts::runtime(Rows::default(), rows_view, (240.0, 240.0), Env::new(false, 2.0));
+        for _ in 0..10 { rt.frame(1.0 / 60.0); }
+        let (x, y) = rt.find("open_1").unwrap();
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
+        for _ in 0..10 { rt.frame(1.0 / 60.0); }
+        assert_eq!(rt.state.open, [false, true]);
+        for k in [Key::Down, Key::Enter] {
+            rt.key(KeyEvent { key: k.clone(), mods: Mods::default() }); rt.key_up(KeyEvent { key: k, mods: Mods::default() });
+            for _ in 0..10 { rt.frame(1.0 / 60.0); }
+        }
+        assert_eq!(rt.state.picked, [0, 1], "the item of row one ran");
+        assert_eq!(rt.state.open, [false, false], "row one's menu closed");
+    }
     fn key(rt: &mut Runtime<St>, k: Key) {
         rt.key(KeyEvent { key: k.clone(), mods: Mods::default() }); rt.key_up(KeyEvent { key: k, mods: Mods::default() }); settle(rt);
     }

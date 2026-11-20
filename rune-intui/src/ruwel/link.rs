@@ -6,7 +6,7 @@
 //! activates a link on release, and Space or Enter activates it once when the key comes up, with
 //! the shared code in `activation.rs`. Focus draws the focus halo around the row.
 use super::activation::on_activation_keys_tx;
-use super::menu::{MenuEntry, MenuProps, menu_opener};
+use super::menu::{MenuEntry, MenuProps, MenuStateMut, MenuStateRef, menu_opener};
 use super::icons::IconHints;
 use super::theme::{LinkStyle, UnderlineBehavior};
 use super::{HasIx, Icons, Theme, interactive};
@@ -54,8 +54,8 @@ pub fn external_link_with_style<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, i
 /// itself goes at the window root with `menu::popup_menu` while `open(s)` holds.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn dropdown_link<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
-                               enabled: bool, open: fn(&S) -> bool, on_open: impl Fn(&mut S) + Clone + 'static, menu: &MenuProps<S>,
+pub fn dropdown_link<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+                               enabled: bool, open: impl Fn(&S) -> bool + 'static, on_open: impl Fn(&mut S) + Clone + 'static, menu: &MenuProps<S, A, M>,
                                entries: Vec<MenuEntry<S>>) -> El {
     let icon = link_icon(t, &t.link, icons, scale, t.link.icons.dropdown_chevron.new_ui_path, enabled);
     let mut r = link_impl(s, t, &t.link, scale, key, label, Some(icon), enabled, move |s: &mut S, _: &mut rune::Tx| on_open(s));
