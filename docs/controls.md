@@ -98,7 +98,8 @@ icon_button(s, t, icons, scale, "settings", "Settings", AllIconsKeys::General::S
 ```
 
 The `label` is not drawn. Ruwel uses it only as the accessibility name, as Jewel uses the icon's
-content description, so pass a short name for what the button does.
+content description, so pass a short name for what the button does. The function may be a closure
+that captures what it needs, such as the row the button is in.
 
 ### What an icon button draws
 
@@ -551,6 +552,7 @@ external_link(s, t, icons, scale, "docs", "Documentation", true, |s| s.open_docs
 ```
 
 A link does not open anything by itself. It calls your function, and your app opens the target.
+The function may be a closure that captures what it needs, such as the row the link is in.
 Jewel's `ExternalLink` can also take a URI and open it in the browser; in Ruwel, your function opens
 the URI. Accessibility tools see a link as a button, as in Jewel.
 

@@ -15,7 +15,7 @@ use rune::{El, el, row, text};
 /// A Jewel `Link` keyed `key`, drawn at the display's `scale`. Activation calls `on_click`.
 #[track_caller]
 pub fn link<S: HasIx>(s: &S, t: &Theme, scale: f32, key: &'static str, label: &'static str, enabled: bool,
-                      on_click: fn(&mut S)) -> El {
+                      on_click: impl Fn(&mut S) + Clone + 'static) -> El {
     link_with_style(s, t, &t.link, scale, key, label, enabled, move |s: &mut S, _: &mut rune::Tx| on_click(s))
 }
 
@@ -34,7 +34,7 @@ pub fn link_with_style<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn external_link<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
-                               enabled: bool, on_click: fn(&mut S)) -> El {
+                               enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static) -> El {
     external_link_with_style(s, t, &t.link, icons, scale, key, label, enabled, move |s: &mut S, _: &mut rune::Tx| on_click(s))
 }
 
@@ -55,7 +55,7 @@ pub fn external_link_with_style<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, i
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn dropdown_link<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
-                               enabled: bool, open: fn(&S) -> bool, on_open: fn(&mut S), menu: &MenuProps<S>,
+                               enabled: bool, open: fn(&S) -> bool, on_open: impl Fn(&mut S) + Clone + 'static, menu: &MenuProps<S>,
                                entries: Vec<MenuEntry<S>>) -> El {
     let icon = link_icon(t, &t.link, icons, scale, t.link.icons.dropdown_chevron.new_ui_path, enabled);
     let mut r = link_impl(s, t, &t.link, scale, key, label, Some(icon), enabled, move |s: &mut S, _: &mut rune::Tx| on_open(s));
@@ -298,5 +298,39 @@ mod tests {
             let e = els.iter().find(|e| e.text.as_deref() == Some(label)).unwrap();
             assert_eq!(e.text_color, Some(red), "{label}");
         }
+    }
+
+    struct Rows { ix: Ix, icons: Icons, clicks: [u32; 2], opened: [u32; 2] }
+    impl HasIx for Rows {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+
+    /// Links built from rows, each callback capturing its row's index (#442): a click acts on its
+    /// own row only.
+    #[test]
+    fn callbacks_capture_their_row() {
+        fn rows_view(s: &Rows, cx: &mut Cx<Rows>) -> El {
+            let t = Theme::light();
+            let mut c = col().padding(8.0).gap(8.0);
+            for (row_ix, (l, xl)) in [("lnk_0", "xl_0"), ("lnk_1", "xl_1")].into_iter().enumerate() {
+                c = c.child(row().gap(8.0)
+                    .child(link(s, &t, cx.env().scale, l, "Website", true, move |s: &mut Rows| s.clicks[row_ix] += 1))
+                    .child(external_link(s, &t, &s.icons, cx.env().scale, xl, "Docs", true, move |s: &mut Rows| s.opened[row_ix] += 1)));
+            }
+            c
+        }
+        let s = Rows { ix: Ix::default(), icons: Icons::new(Arc::new(|| {})).blocking(), clicks: [0; 2], opened: [0; 2] };
+        let mut rt = crate::ruwel::fonts::runtime(s, rows_view, (240.0, 120.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        for (k, t0) in [("lnk_1", 0.1), ("xl_0", 0.3)] {
+            let (x, y) = rt.find(k).unwrap();
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.frame(t0);
+            rt.pointer_up(x, y);
+            rt.frame(t0 + 0.1);
+        }
+        assert_eq!((rt.state.clicks, rt.state.opened), ([0, 1], [1, 0]));
     }
 }

@@ -16,7 +16,7 @@ const ICON_SIZE: f32 = 16.0;
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn icon_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
-                             icon: IconKey, enabled: bool, on_click: fn(&mut S)) -> El {
+                             icon: IconKey, enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static) -> El {
     icon_button_impl(s, t, icons, scale, key, label, icon, Kind::Plain, enabled, on_click)
 }
 
@@ -27,7 +27,7 @@ pub fn icon_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn selectable_icon_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
-                                        icon: IconKey, selected: bool, enabled: bool, on_select: fn(&mut S)) -> El {
+                                        icon: IconKey, selected: bool, enabled: bool, on_select: impl Fn(&mut S) + Clone + 'static) -> El {
     icon_button_impl(s, t, icons, scale, key, label, icon, Kind::Selectable(selected), enabled, on_select)
 }
 
@@ -37,7 +37,7 @@ pub fn selectable_icon_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn toggleable_icon_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
-                                        icon: IconKey, on: bool, enabled: bool, on_toggle: fn(&mut S)) -> El {
+                                        icon: IconKey, on: bool, enabled: bool, on_toggle: impl Fn(&mut S) + Clone + 'static) -> El {
     icon_button_impl(s, t, icons, scale, key, label, icon, Kind::Toggleable(on), enabled, on_toggle)
 }
 
@@ -58,7 +58,7 @@ pub fn icon_action_tooltip_placement() -> super::theme::FixedCursorPoint {
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn icon_action_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
-                                    icon: IconKey, enabled: bool, on_click: fn(&mut S)) -> El {
+                                    icon: IconKey, enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static) -> El {
     icon_button_impl(s, t, icons, scale, key, label, icon, Kind::Plain, enabled, on_click)
 }
 
@@ -68,7 +68,7 @@ pub fn icon_action_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32,
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn selectable_icon_action_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
-                                               icon: IconKey, selected: bool, enabled: bool, on_select: fn(&mut S)) -> El {
+                                               icon: IconKey, selected: bool, enabled: bool, on_select: impl Fn(&mut S) + Clone + 'static) -> El {
     icon_button_impl(s, t, icons, scale, key, label, icon, Kind::SelectableAction(selected), enabled, on_select)
 }
 
@@ -77,7 +77,7 @@ pub fn selectable_icon_action_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn toggleable_icon_action_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
-                                               icon: IconKey, on: bool, enabled: bool, on_toggle: fn(&mut S)) -> El {
+                                               icon: IconKey, on: bool, enabled: bool, on_toggle: impl Fn(&mut S) + Clone + 'static) -> El {
     icon_button_impl(s, t, icons, scale, key, label, icon, Kind::ToggleableAction(on), enabled, on_toggle)
 }
 
@@ -107,7 +107,7 @@ pub(crate) fn rgba(c: rune::Color) -> [u8; 4] {
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 fn icon_button_impl<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
-                              icon: IconKey, kind: Kind, enabled: bool, on_click: fn(&mut S)) -> El {
+                              icon: IconKey, kind: Kind, enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static) -> El {
     let st = s.ix().state(key, enabled);
     let (m, c) = (&t.icon_button.metrics, &t.icon_button.colors);
     let (background, border, stroke) = match kind.selected() {
@@ -146,7 +146,8 @@ fn icon_button_impl<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: 
     if let Some(border) = border { b = b.border(m.border_width, border); }
     let b = interactive::<S>(b, key, enabled);
     if !enabled { return b; }
-    let b = b.on_press_tx(move |s: &mut S, tx| { tx.instant(); on_click(s) });
+    let press = on_click.clone();
+    let b = b.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s) });
     // The keyboard, as Compose's `clickable`, `selectable` and `toggleable`: Space and Enter activate
     // the icon button on release.
     on_activation_keys::<S>(b, key, on_click)
@@ -199,5 +200,46 @@ mod tests {
     #[test]
     fn without_activation_tracking_nothing_is_stroked() {
         assert_eq!(stroked(Ix::default()), vec![]);
+    }
+
+    struct Rows { ix: Ix, icons: Icons, clicks: [u32; 2], on: [bool; 2] }
+    impl HasIx for Rows {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+
+    /// Icon buttons built from rows, each callback capturing its row's index (#442): a press, and
+    /// Space on the focused button, act on its own row only.
+    #[test]
+    fn callbacks_capture_their_row() {
+        fn rows_view(s: &Rows, _: &mut Cx<Rows>) -> El {
+            let t = Theme::light();
+            let i = &s.icons;
+            let mut c = rune::col().padding(8.0).gap(8.0);
+            for (row_ix, (plain, toggle)) in [("ib_0", "tb_0"), ("ib_1", "tb_1")].into_iter().enumerate() {
+                c = c.child(row().gap(8.0)
+                    .child(icon_button(s, &t, i, 2.0, plain, "Run", AllIconsKeys::Actions::Execute, true, move |s: &mut Rows| s.clicks[row_ix] += 1))
+                    .child(toggleable_icon_button(s, &t, i, 2.0, toggle, "Tree", AllIconsKeys::Actions::ShowAsTree, s.on[row_ix], true,
+                        move |s: &mut Rows| s.on[row_ix] = !s.on[row_ix])));
+            }
+            c
+        }
+        let s = Rows { ix: Ix::default(), icons: Icons::new(Arc::new(|| {})).blocking(), clicks: [0; 2], on: [false; 2] };
+        let mut rt = crate::ruwel::fonts::runtime(s, rows_view, (200.0, 120.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        let (x, y) = rt.find("ib_1").unwrap();
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.frame(0.1);
+        rt.pointer_up(x, y);
+        rt.frame(0.2);
+        assert_eq!(rt.state.clicks, [0, 1]);
+        let (x, y) = rt.find("tb_0").unwrap();
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.frame(0.3);
+        rt.pointer_up(x, y);
+        rt.frame(0.4);
+        assert_eq!(rt.state.on, [true, false]);
     }
 }
