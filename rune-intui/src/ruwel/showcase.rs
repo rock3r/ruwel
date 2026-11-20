@@ -211,6 +211,9 @@ fn times(what: &str, n: u32) -> String { format!("{what} {n} {}", if n == 1 { "t
 
 fn caption(t: &Theme, s: String) -> El { text(s).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info) }
 
+/// The notes text area's keys: the area, its scrollable content and its scrollbar.
+const NOTES_KEYS: ScrollKeys = ScrollKeys { container: "tf_notes", content: "tf_notes_content", scrollbar: "tf_notes_scrollbar" };
+
 fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
     let body = col().gap(12.0);
     // The window's icons exist from setup on; before it, the checkboxes and radios draw empty cells.
@@ -320,9 +323,9 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
             .child(caption(t, "A field with the warning outline".into()))
             .child(row().w(240.0).child(filter_field(s, t, scale)))
             .child(caption(t, "Text field slots: a search icon, and a clear button".into()))
-            .child(row().w(240.0).child(TextArea::new("tf_notes").placeholder("Notes").on_edit(|s: &mut App| &mut s.notes)
-                .view(t, scale, &s.notes).w_full().h(72.0)))
-            .child(caption(t, "A text area: several lines, in Jewel's text area style".into())),
+            .child(row().w(240.0).child(TextArea::new(NOTES_KEYS).placeholder("Notes").on_edit(|s: &mut App| &mut s.notes)
+                .view(s, cx, t, &s.notes).w_full().h(72.0)))
+            .child(caption(t, "A text area: several lines, in Jewel's text area style; longer text scrolls".into())),
         6 => body.child(icons::page(s.icons.as_ref(), t, scale)),
         7 => body.child(icons::patching_page(s.icons.as_ref(), t, scale)),
         8 => body.child(icons::theme_page(s.icons.as_ref(), t, scale)),

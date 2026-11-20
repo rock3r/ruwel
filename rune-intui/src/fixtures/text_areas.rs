@@ -1,11 +1,13 @@
 //! Text areas: Ruwel's `TextArea` in a light block and a dark block, the same layout and keys as the
 //! Jewel oracle's `TextAreasFixture.kt`. Each block has three 104 by 64 point areas: one with two
-//! lines of text, an empty one with a placeholder, and one with the error outline (#444).
-//! Scenarios: `scenarios/text_areas/`.
+//! lines of text, an empty one with a placeholder, and one with the error outline (#444). Below
+//! them, a light area of the same size holds eight lines, more than fit, and scrolls with macOS's
+//! always visible scrollbar (#452). Scenarios: `scenarios/text_areas/`.
 use super::Spec;
 use rune::{Cx, El, TextEdit, col, row};
 use ruwel::text_field::{Outline, TextArea};
-use ruwel::{HasIx, Ix, Theme};
+use ruwel::theme::{ScrollbarPlatform, TrackClickBehavior, VisibilityKind};
+use ruwel::{HasIx, HasScrolls, Ix, ScrollKeys, Scrolls, Theme};
 use serde_json::{Map, Value};
 
 /// The areas of one block, in order: key, initial text, placeholder, outline.
@@ -15,47 +17,72 @@ const AREAS: [(&str, &str, &str, Outline); 3] = [
     ("area_error", "Too short", "", Outline::Error),
 ];
 const SIZE: (f32, f32) = (104.0, 64.0);
+/// Each area's keys, as [`AREAS`] names them: the light block's, then the dark block's. An area's
+/// scrollable content and scrollbar are keyed after it.
+const KEYS: [ScrollKeys; 6] = [
+    ScrollKeys { container: "area_text", content: "area_text_content", scrollbar: "area_text_scrollbar" },
+    ScrollKeys { container: "area_empty", content: "area_empty_content", scrollbar: "area_empty_scrollbar" },
+    ScrollKeys { container: "area_error", content: "area_error_content", scrollbar: "area_error_scrollbar" },
+    ScrollKeys { container: "dark_area_text", content: "dark_area_text_content", scrollbar: "dark_area_text_scrollbar" },
+    ScrollKeys { container: "dark_area_empty", content: "dark_area_empty_content", scrollbar: "dark_area_empty_scrollbar" },
+    ScrollKeys { container: "dark_area_error", content: "dark_area_error_content", scrollbar: "dark_area_error_scrollbar" },
+];
+/// The area with more lines than fit, and its text.
+const LONG: ScrollKeys = ScrollKeys { container: "area_long", content: "area_long_content", scrollbar: "area_long_scrollbar" };
+const LONG_TEXT: &str = "Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6\nLine 7\nLine 8";
 
 pub struct State {
     pub ix: Ix,
     /// The light block's areas, then the dark block's, in the order of [`AREAS`].
     pub edits: Vec<TextEdit>,
+    pub long: TextEdit,
+    pub scrolls: Scrolls,
 }
 impl Default for State {
     fn default() -> Self {
-        State { ix: Ix::default(), edits: (0..2).flat_map(|_| AREAS.iter().map(|a| TextEdit::new(a.1))).collect() }
+        State { ix: Ix::default(), edits: (0..2).flat_map(|_| AREAS.iter().map(|a| TextEdit::new(a.1))).collect(),
+                long: TextEdit::new(LONG_TEXT), scrolls: Scrolls::default() }
     }
 }
 impl HasIx for State {
     fn ix(&self) -> &Ix { &self.ix }
     fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
 }
+impl HasScrolls for State { fn scrolls(&self) -> &Scrolls { &self.scrolls } }
 
 fn key(dark: bool, name: &str) -> String { if dark { format!("dark_{name}") } else { name.to_owned() } }
 
-fn block(s: &State, dark: bool, scale: f32) -> El {
+fn block(s: &State, cx: &Cx<State>, dark: bool) -> El {
     let t = &if dark { Theme::dark() } else { Theme::light() };
     let base = if dark { AREAS.len() } else { 0 };
     let mut r = row().w_full().h(88.0).fill(t.global_colors.panel_background).padding(12.0).gap(8.0).items_start();
-    for (i, (name, _, placeholder, outline)) in AREAS.iter().enumerate() {
+    for (i, (_, _, placeholder, outline)) in AREAS.iter().enumerate() {
         let n = base + i;
-        let area = TextArea::new(key(dark, name)).placeholder(*placeholder).outline(*outline)
-            .on_edit(move |s: &mut State| &mut s.edits[n]).view(t, scale, &s.edits[n]);
+        let area = TextArea::new(KEYS[n]).placeholder(*placeholder).outline(*outline)
+            .on_edit(move |s: &mut State| &mut s.edits[n]).view(s, cx, t, &s.edits[n]);
         r = r.child(area.w(SIZE.0).min_w(SIZE.0).h(SIZE.1));
     }
     r
 }
 
+/// The light row with the long area, which scrolls with macOS's always visible scrollbar, as the
+/// oracle's sets `scrollbarStyle` explicitly so the system's setting can't change it.
+fn long_row(s: &State, cx: &Cx<State>) -> El {
+    let t = &Theme::light();
+    let bar = t.scrollbar.style(ScrollbarPlatform::MacOs, VisibilityKind::AlwaysVisible, TrackClickBehavior::JumpToSpot);
+    let area = TextArea::new(LONG).scrollbar(bar).on_edit(|s: &mut State| &mut s.long).view(s, cx, t, &s.long);
+    row().w_full().h(88.0).fill(t.global_colors.panel_background).padding(12.0).items_start().child(area.w(SIZE.0).min_w(SIZE.0).h(SIZE.1))
+}
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let scale = cx.env().scale;
     // As in the other fixtures with fields: a press on empty space keeps the focus, as in Compose.
     col().w_full().h_full().role("none").on_press(|_: &mut State| {}).preserve_focus_on_press(true)
-        .child(block(s, false, scale)).child(block(s, true, scale))
+        .child(block(s, cx, false)).child(block(s, cx, true)).child(long_row(s, cx))
 }
 
 impl Spec for State {
     const NAME: &'static str = "text_areas";
-    const SIZE: (f32, f32) = (352.0, 176.0);
+    const SIZE: (f32, f32) = (352.0, 264.0);
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[("normal", |_| {})];
     fn view(s: &Self, cx: &mut Cx<Self>) -> El { view(s, cx) }
     fn observe(&self, into: &mut Map<String, Value>) {
@@ -64,5 +91,7 @@ impl Spec for State {
                 into.insert(format!("{}_text", key(dark, a.0)), e.text.clone().into());
             }
         }
+        into.insert("area_long_text".into(), self.long.text.clone().into());
+        into.insert("area_long_offset".into(), self.scrolls.offset(LONG.container).into());
     }
 }

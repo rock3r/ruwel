@@ -55,7 +55,31 @@ impl Axis {
 #[track_caller]
 pub fn vertically_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
                                                  style: &ScrollbarStyle, content: El) -> El {
-    container(s, cx, t, scale, keys, style, content, Axis::Vertical, false)
+    container(s, cx, t, scale, keys, style, content, Axis::Vertical, false, ([0.0; 4], 0.0))
+}
+
+/// Jewel's `TextAreaScrollableContainer`: [`vertically_scrollable_container`] whose scrollbar keeps
+/// 1 pt from the container's edges (`VerticalScrollbar(modifier = Modifier.padding(1.dp))`), and
+/// whose content scrolls in a viewport `edges` (start, top, end, bottom) in from them: Jewel's text
+/// area scrolls its text field inside the border and the content padding, which stay still.
+#[allow(clippy::too_many_arguments)]
+#[track_caller]
+pub(crate) fn text_area_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
+                                                         style: &ScrollbarStyle, edges: [f32; 4], content: El) -> El {
+    container(s, cx, t, scale, keys, style, content, Axis::Vertical, false, (edges, 1.0))
+}
+
+/// Jewel's `scrollbarContentSafePadding`: how much room content under `style`'s scrollbar keeps at
+/// its end so the scrollbar doesn't cover it. On macOS an always visible scrollbar takes room of its
+/// own, so none; a when-scrolling one lies over the content as wide as it expands to. Elsewhere the
+/// scrollbar always lies over the content, expanded, plus 1 pt.
+pub fn scrollbar_content_safe_padding(style: &ScrollbarStyle) -> f32 {
+    let expanded = style.visibility.metrics().track_thickness_expanded;
+    match (style.platform, style.visibility.is_always_visible()) {
+        (super::theme::ScrollbarPlatform::WindowsAndLinux, _) => expanded + 1.0,
+        (super::theme::ScrollbarPlatform::MacOs, true) => 0.0,
+        (super::theme::ScrollbarPlatform::MacOs, false) => expanded,
+    }
 }
 
 /// Jewel's `HorizontallyScrollableContainer` with a `ScrollState`: `content` scrolls sideways, with
@@ -63,7 +87,7 @@ pub fn vertically_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>,
 #[track_caller]
 pub fn horizontally_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
                                                    style: &ScrollbarStyle, content: El) -> El {
-    container(s, cx, t, scale, keys, style, content, Axis::Horizontal, false)
+    container(s, cx, t, scale, keys, style, content, Axis::Horizontal, false, ([0.0; 4], 0.0))
 }
 
 /// A row that scrolls sideways with Jewel's `HorizontalScrollbar` over its top, as Jewel's
@@ -71,21 +95,24 @@ pub fn horizontally_scrollable_container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S
 #[track_caller]
 pub(crate) fn horizontal_scroll_with_top_bar<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, t: &Theme, scale: f32, keys: ScrollKeys,
                                                          style: &ScrollbarStyle, content: El) -> El {
-    container(s, cx, t, scale, keys, style, content, Axis::Horizontal, true)
+    container(s, cx, t, scale, keys, style, content, Axis::Horizontal, true, ([0.0; 4], 0.0))
 }
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, keys: ScrollKeys, style: &ScrollbarStyle,
-                       content: El, axis: Axis, bar_at_start: bool) -> El {
+                       content: El, axis: Axis, bar_at_start: bool, (edges, inset): ([f32; 4], f32)) -> El {
     let i = axis.i();
-    // Along the axis the viewport is as long as the container: the scrollbar takes room across.
+    // Along the axis the viewport is as long as the container, less `edges` there: the scrollbar
+    // takes room across, and runs the container's length less `inset` at each end.
+    let along = match axis { Axis::Vertical => edges[1] + edges[3], Axis::Horizontal => edges[0] + edges[2] };
+    let track_extra = along - 2.0 * inset;
     let viewport_size = cx.layout_size(keys.container);
     let content_size = cx.layout_size(keys.content);
     let kept = s.scrolls().kept(keys.container);
     // Jewel's `ScrollState.canScroll`: the content is longer than the viewport.
     let can_scroll = match (viewport_size, content_size) {
-        (Some(v), Some(c)) => c[i] - v[i] > 0.25,
+        (Some(v), Some(c)) => c[i] - (v[i] - along) > 0.25,
         _ => false,
     };
     let hovered = s.ix().state(keys.scrollbar, true).hovered;
@@ -112,16 +139,17 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
     // a live offset, which the scroll callback sets, moves it: a view built again (or a fresh
     // build) never moves it twice.
     let (v, c) = (viewport_size.unwrap_or([0.0; 2]), content_size.unwrap_or([0.0; 2]));
+    let view = v[i] - along;
     let (offset, max) = match kept.pos.get() {
         Some(at) => (at.offset[i], at.max[i]),
-        None => (0.0, (c[i] - v[i]).max(0.0)),
+        None => (0.0, (c[i] - view).max(0.0)),
     };
-    let first = (0.0, span(offset, max, v[i], track_len(v[i])).1);
-    let thumb_shows = first.1 < track_len(v[i]) - 0.25;
+    let first = (0.0, span(offset, max, view, track_len(view + track_extra)).1);
+    let thumb_shows = first.1 < track_len(view + track_extra) - 0.25;
     let (live, follow) = (kept.offset.clone(), kept.clone());
     let viewport = viewport.chain_scroll_offset(move |at| {
         follow.pos.set(Some(at));
-        let start = span(at.offset[i], at.max[i], at.viewport[i], track_len(at.viewport[i])).0;
+        let start = span(at.offset[i], at.max[i], at.viewport[i], track_len(at.viewport[i] + track_extra)).0;
         live.set(match axis { Axis::Vertical => [0.0, start], Axis::Horizontal => [start, 0.0] });
     });
 
@@ -129,7 +157,7 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
     inner = match axis { Axis::Vertical => inner.w(bar.thumb_thickness).h_full(), Axis::Horizontal => inner.h(bar.thumb_thickness).w_full() };
     // Where the pointer is along the axis, in an element's own points.
     let along = move |d: &rune::Drag| match axis { Axis::Vertical => (d.y, d.dy), Axis::Horizontal => (d.x, d.dx) };
-    let geometry = Geometry { axis, scale, min_len, pad };
+    let geometry = Geometry { axis, scale, min_len, pad, track_extra };
     if can_scroll && thumb_shows {
         // Jewel's `ScrollbarDragNode` and `SliderAdapter.onDragDelta`: the thumb follows the
         // pointer from the press, without slop, and the travel past either end waits until the
@@ -185,15 +213,25 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
         .a11y_hidden().child(inner);
     if let Some(fill) = bar.track_fill.filter(|_| can_scroll) { track = track.fill(fill); }
     track = match axis { Axis::Vertical => track.w(bar.thickness), Axis::Horizontal => track.h(bar.thickness) };
+    // `edges` pad the viewport in from the container's edges; the scrollbar keeps `inset` from them.
+    let viewport = if edges == [0.0; 4] { viewport } else {
+        let wrap = match axis { Axis::Vertical => col().h_full(), Axis::Horizontal => row().w_full() };
+        wrap.grow(1.0).min_w(0.0).min_h(0.0).pl(edges[0]).pt(edges[1]).pr(edges[2]).pb(edges[3]).child(viewport)
+    };
     if !can_scroll { return outer.child(viewport); }
+    // A scrollbar kept `inset` from the edges takes that much more room next to the content, as
+    // Compose measures a padded scrollbar, or lies that far inside the container over it.
     if reserves {
-        outer.child(viewport).child(match axis { Axis::Vertical => track.h_full(), Axis::Horizontal => track.w_full() })
+        let track = match axis { Axis::Vertical => track.h_full(), Axis::Horizontal => track.w_full() };
+        let track = if inset > 0.0 { col().padding(inset).child(track) } else { track };
+        outer.child(viewport).child(track)
     } else {
+        let i = Some(inset);
         let track = match (axis, bar_at_start) {
-            (Axis::Vertical, false) => track.pin(None, Some(0.0), Some(0.0), Some(0.0)),
-            (Axis::Horizontal, false) => track.pin(Some(0.0), None, Some(0.0), Some(0.0)),
-            (Axis::Vertical, true) => track.pin(Some(0.0), Some(0.0), None, Some(0.0)),
-            (Axis::Horizontal, true) => track.pin(Some(0.0), Some(0.0), Some(0.0), None),
+            (Axis::Vertical, false) => track.pin(None, i, i, i),
+            (Axis::Horizontal, false) => track.pin(i, None, i, i),
+            (Axis::Vertical, true) => track.pin(i, i, None, i),
+            (Axis::Horizontal, true) => track.pin(i, i, i, None),
         };
         outer.child(viewport).child(track)
     }
@@ -202,7 +240,7 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
 /// A scrollbar's geometry in device pixels, as Jewel's `SliderAdapter` measures it, for the thumb
 /// drag and the track press.
 #[derive(Clone, Copy, Debug)]
-struct Geometry { axis: Axis, scale: f32, min_len: f32, pad: f32 }
+struct Geometry { axis: Axis, scale: f32, min_len: f32, pad: f32, track_extra: f32 }
 
 /// A viewport along its axis, in points: its length, its largest offset and its offset.
 #[derive(Clone, Copy, Debug)]
@@ -217,7 +255,7 @@ impl Geometry {
     /// (track, viewport, max offset, offset) of a viewport at `at`, in pixels.
     fn px(&self, at: At) -> (f64, f64, f64, f64) {
         let r = |v: f32| (v * self.scale).round() as f64;
-        (r((at.viewport - self.pad).max(0.0)), r(at.viewport), r(at.max), r(at.offset))
+        (r((at.viewport + self.track_extra - self.pad).max(0.0)), r(at.viewport), r(at.max), r(at.offset))
     }
     /// Jewel's `thumbSize` and `scrollScale`.
     fn thumb(&self, at: At) -> (f64, f64) {
@@ -401,7 +439,7 @@ mod tests {
 
     /// A 120 pt viewport over 240 pt of content at 2x, with 2 pt of padding at each end.
     fn at(offset: f32) -> (Geometry, At) {
-        (Geometry { axis: Axis::Vertical, scale: 2.0, min_len: 24.0, pad: 4.0 }, At { viewport: 120.0, max: 120.0, offset })
+        (Geometry { axis: Axis::Vertical, scale: 2.0, min_len: 24.0, pad: 4.0, track_extra: 0.0 }, At { viewport: 120.0, max: 120.0, offset })
     }
 
     #[test]

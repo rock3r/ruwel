@@ -6,7 +6,9 @@
 //! [`text_field_with_menu`] are the older forms, kept as thin wrappers.
 use std::rc::Rc;
 
+use super::scrollable_container::{HasScrolls, ScrollKeys, scrollbar_content_safe_padding, text_area_scrollable_container};
 use super::text_context_menu::{HasTextMenu, TextMenuKeys, text_menu_area};
+use super::theme::ScrollbarStyle;
 use super::{ComponentState, HasIx, Theme};
 use rune::{Color, Cx, El, KeyEvent, TextEdit, Tx, col, el, row, text, text_input};
 
@@ -113,13 +115,13 @@ impl<S: HasIx + 'static> TextField<S> {
     }
     /// The field, drawn from `edit`, the same `TextEdit` that [`TextField::on_edit`] returns.
     #[track_caller]
-    pub fn view(self, t: &Theme, edit: &TextEdit) -> El { field(t, self, edit, None) }
+    pub fn view(self, t: &Theme, edit: &TextEdit) -> El { field(t, self, edit, None, None) }
 }
 
 #[track_caller]
 pub fn text_field<S: HasIx>(t: &Theme, key: &'static str, edit: &TextEdit, placeholder: &'static str,
                               enabled: bool, access: impl for<'a> Fn(&'a mut S) -> &'a mut TextEdit + 'static) -> El {
-    field(t, legacy(key, placeholder, enabled, Rc::new(access)), edit, None)
+    field(t, legacy(key, placeholder, enabled, Rc::new(access)), edit, None, None)
 }
 
 /// [`text_field`] with Jewel's text context menu (`ruwel::text_context_menu`): a right press opens
@@ -134,7 +136,7 @@ pub fn text_field_with_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, keys: 
     // items), but the field keeps its selection for Cut and Copy, as Compose's does.
     let field_key = keys.field;
     let menu_open: KeepSelection<S> = Rc::new(move |s: &S| s.text_menu().open.as_ref().is_some_and(|o| o.keys.field == field_key));
-    text_menu_area(cx, s, field(t, legacy(keys.field, placeholder, enabled, access.clone()), edit, Some(menu_open)), keys, enabled, access)
+    text_menu_area(cx, s, field(t, legacy(keys.field, placeholder, enabled, access.clone()), edit, Some(menu_open), None), keys, enabled, access)
 }
 
 fn legacy<S: HasIx>(key: &'static str, placeholder: &'static str, enabled: bool, access: Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut TextEdit>) -> TextField<S> {
@@ -154,9 +156,10 @@ enum Slot {
 type KeepSelection<S> = Rc<dyn Fn(&S) -> bool>;
 
 /// The field. `menu` is set for a field with Jewel's text menu, which takes the secondary press:
-/// it says whether that menu is open.
+/// it says whether that menu is open. `scroll` is set for a text area: it puts the area's input, in
+/// a column, into the scrollable container that becomes the area's box.
 #[track_caller]
-fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<KeepSelection<S>>) -> El {
+fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<KeepSelection<S>>, scroll: Option<&dyn Fn(El) -> El>) -> El {
     let own_menu = menu.is_some();
     let caller = std::panic::Location::caller();
     let TextField { key, placeholder, enabled, read_only, outline, access, submit, key_preview, leading, trailing, area, scale } = f;
@@ -195,10 +198,10 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
     let shown_placeholder = (edit.text.is_empty() && edit.preedit().is_none() && !placeholder.is_empty()).then_some(placeholder);
     // A text area's lines are spaced as Compose spaces wrapped text (`ruwel::wrapping`): Rune
     // spaces every line by one line height, Skia rounds each line on its own.
-    // The area's input fills the area's content box, as Jewel's text field does, so a press
-    // anywhere inside reaches it.
+    // The area's input fills the area's content, at least the area's height, as Jewel's text field
+    // does, so a press anywhere inside reaches it.
     let input = if area {
-        super::wrapping::wrapping(&t.default_text_style, scale, text_input(edit, t.body())).h_full()
+        super::wrapping::wrapping(&t.default_text_style, scale, text_input(edit, t.body())).grow(1.0)
     } else {
         text_input(edit, t.body()).rounded_lines().trim_lines().single_line()
     };
@@ -271,8 +274,7 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
         Some(p) => {
             let shown = if area { super::wrapping::wrapping(&t.default_text_style, scale, text(p)) }
                         else { text(p).font(t.body()).rounded_lines().trim_lines() };
-            let wrap = el().w_full();
-            let wrap = if area { wrap.h_full() } else { wrap };
+            let wrap = if area { col().w_full().grow(1.0) } else { el().w_full() };
             wrap.child(input)
                 .child(shown.color(c.placeholder).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert().a11y_hidden())
         }
@@ -315,24 +317,25 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
         }
     };
     let (leading, trailing) = (leading.map(|s| slot(text_slot(s, true))), trailing.map(|s| slot(text_slot(s, false))));
-    let mut f = row().key(key).disabled(!enabled);
+    // A text area's box is its scrollable container, keyed with the area's key, which pads the
+    // content itself; a text field's is a row.
+    let (mut f, input) = match scroll {
+        Some(scroll) => (scroll(input), None),
+        None => (row().key(key), Some(input)),
+    };
+    f = f.disabled(!enabled);
     if !names.is_empty() { f = f.label(names.join(" ")) }
-    // A text area's content sits inside its border too: Jewel pads it by the border width as well
-    // as by the content padding, and starts it at the top.
-    let inset = if area { m.border_width } else { 0.0 };
-    let f = f.min_w(m.min_size.width).min_h(m.min_size.height)
-        .pl(p.start + inset).pr(p.end + inset).pt(p.top + inset).pb(p.bottom + inset).radius(m.corner_size);
-    let mut f = if area { f.items_start() } else { f.center_y() };
-    if area {
-        // Lines past the bottom are cut off inside the padding, not over the border or outline.
-        f = f.child(col().w_full().h_full().clip_rounded(0.0).child(input));
-    } else if leading.is_none() && trailing.is_none() {
-        f = f.child(input);
-    } else {
-        // The text takes the width the slots leave, as the decoration box measures it.
-        if let Some(l) = leading { f = f.child(l) }
-        f = f.child(row().grow(1.0).shrink().center_y().child(input));
-        if let Some(t) = trailing { f = f.child(t) }
+    f = f.min_w(m.min_size.width).min_h(m.min_size.height).radius(m.corner_size);
+    if let Some(input) = input {
+        f = f.pl(p.start).pr(p.end).pt(p.top).pb(p.bottom).center_y();
+        if leading.is_none() && trailing.is_none() {
+            f = f.child(input);
+        } else {
+            // The text takes the width the slots leave, as the decoration box measures it.
+            if let Some(l) = leading { f = f.child(l) }
+            f = f.child(row().grow(1.0).shrink().center_y().child(input));
+            if let Some(t) = trailing { f = f.child(t) }
+        }
     }
     if let Some(bg) = bg { f = f.fill(bg) }
     // Int UI doesn't animate the focus: the outline and the border change at once. Ruwel's own
@@ -356,29 +359,59 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
 
 /// Jewel's `TextArea`: a text field of several lines, in `theme.text_area`'s style. Return breaks
 /// the line. It takes the options a [`TextField`] does, except the leading and trailing content and
-/// the submit hook. Give it a height: its content starts at the top, and lines past the bottom are
-/// cut off (scrolling with Jewel's scrollbar is #452).
-pub struct TextArea<S>(TextField<S>);
+/// the submit hook. Give it a height: its content starts at the top, and text taller than the area
+/// scrolls, with Jewel's scrollbar inside the area's border (`TextAreaScrollableContainer`). The
+/// caret stays in view as it moves and as the text changes, and while the text can scroll its end
+/// keeps room for the scrollbar (`scrollbarContentSafePadding`).
+pub struct TextArea<S>(TextField<S>, ScrollKeys, Option<ScrollbarStyle>);
 
 impl<S: HasIx + 'static> TextArea<S> {
-    /// An area with the key `key`, enabled, editable once it has [`TextArea::on_edit`].
-    pub fn new(key: impl Into<String>) -> Self { let mut f = TextField::new(key); f.area = true; TextArea(f) }
+    /// An area keyed `keys.container`, enabled, editable once it has [`TextArea::on_edit`]. Its
+    /// scrollable content is keyed `keys.content` and its scrollbar `keys.scrollbar`. The keys are
+    /// `&'static str`, as every scrollable container's are, until [`ScrollKeys`] owns them (#441).
+    pub fn new(keys: ScrollKeys) -> Self { let mut f = TextField::new(keys.container); f.area = true; TextArea(f, keys, None) }
+    /// The scrollbar's style, as Jewel's `scrollbarStyle`: the system's, as `JewelTheme.scrollbarStyle`
+    /// is, unless one is given.
+    pub fn scrollbar(mut self, style: ScrollbarStyle) -> Self { self.2 = Some(style); self }
     /// The text shown, in Jewel's placeholder colour, at the top while the area is empty.
-    pub fn placeholder(self, placeholder: impl Into<String>) -> Self { TextArea(self.0.placeholder(placeholder)) }
+    pub fn placeholder(self, placeholder: impl Into<String>) -> Self { TextArea(self.0.placeholder(placeholder), self.1, self.2) }
     /// As [`TextField::enabled`].
-    pub fn enabled(self, enabled: bool) -> Self { TextArea(self.0.enabled(enabled)) }
+    pub fn enabled(self, enabled: bool) -> Self { TextArea(self.0.enabled(enabled), self.1, self.2) }
     /// As [`TextField::read_only`].
-    pub fn read_only(self, read_only: bool) -> Self { TextArea(self.0.read_only(read_only)) }
+    pub fn read_only(self, read_only: bool) -> Self { TextArea(self.0.read_only(read_only), self.1, self.2) }
     /// As [`TextField::outline`].
-    pub fn outline(self, outline: Outline) -> Self { TextArea(self.0.outline(outline)) }
+    pub fn outline(self, outline: Outline) -> Self { TextArea(self.0.outline(outline), self.1, self.2) }
     /// As [`TextField::on_edit`].
-    pub fn on_edit(self, f: impl for<'a> Fn(&'a mut S) -> &'a mut TextEdit + 'static) -> Self { TextArea(self.0.on_edit(f)) }
+    pub fn on_edit(self, f: impl for<'a> Fn(&'a mut S) -> &'a mut TextEdit + 'static) -> Self { TextArea(self.0.on_edit(f), self.1, self.2) }
     /// As [`TextField::on_key_preview`]; it sees Return before the area breaks the line.
-    pub fn on_key_preview(self, f: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static) -> Self { TextArea(self.0.on_key_preview(f)) }
-    /// The area, drawn from `edit` at `scale` device pixels per point (`cx.env().scale`), which
-    /// Compose's line spacing depends on.
+    pub fn on_key_preview(self, f: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static) -> Self { TextArea(self.0.on_key_preview(f), self.1, self.2) }
+    /// The area, drawn from `edit`. `s` keeps the scroll offset (`HasScrolls`), and `cx` gives the
+    /// display's scale, which Compose's line spacing depends on, and the area's last layout.
     #[track_caller]
-    pub fn view(mut self, t: &Theme, scale: f32, edit: &TextEdit) -> El { self.0.scale = scale; field(t, self.0, edit, None) }
+    pub fn view(self, s: &S, cx: &Cx<S>, t: &Theme, edit: &TextEdit) -> El where S: HasScrolls {
+        let TextArea(mut f, keys, style) = self;
+        let scale = cx.env().scale;
+        f.scale = scale;
+        let style = style.unwrap_or_else(|| t.scrollbar.system_style(cx));
+        let m = &t.text_area.metrics;
+        let (p, b) = (&m.content_padding, m.border_width);
+        // Jewel's `calculatePaddings`: while the text can scroll, its end keeps room for the
+        // scrollbar too.
+        // Jewel scrolls the text field inside the border and the content padding, which stay
+        // still: the viewport is that far in from the area's edges.
+        let along = 2.0 * b + p.top + p.bottom;
+        let (viewport, content) = (cx.layout_size(keys.container), cx.layout_size(keys.content));
+        let can_scroll = matches!((viewport, content), (Some(v), Some(c)) if c[1] - (v[1] - along) > 0.25);
+        let end = p.end + if can_scroll { scrollbar_content_safe_padding(&style) } else { 0.0 };
+        let edges = [b + p.start, b + p.top, b + end, b + p.bottom];
+        // The text is at least as tall as the viewport, so a press anywhere in it reaches the input.
+        let min_h = viewport.map_or(0.0, |v| (v[1] - along).max(0.0));
+        let wrap = |input: El| {
+            let content = col().w_full().min_h(min_h).child(input);
+            text_area_scrollable_container(s, cx, t, scale, keys, &style, edges, content)
+        };
+        field(t, f, edit, None, Some(&wrap))
+    }
 }
 
 /// Collapses the selection to its end, as Compose's `collapseSelectionToMax`.
@@ -743,22 +776,69 @@ mod tests {
 
     /// A text area breaks the line on Return, as Jewel's does, where Rune's multi-line field would
     /// submit, and it is a multi-line input for assistive technology.
+    #[derive(Default)]
+    struct Area { ix: Ix, edit: TextEdit, scrolls: crate::ruwel::Scrolls }
+    impl HasIx for Area {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+    impl HasScrolls for Area { fn scrolls(&self) -> &crate::ruwel::Scrolls { &self.scrolls } }
+    const NOTES: ScrollKeys = ScrollKeys { container: "notes", content: "notes_content", scrollbar: "notes_scrollbar" };
+    /// A 160 by 64 point area keyed `notes`, with macOS's always visible scrollbar.
+    fn area_view(s: &Area, cx: &mut Cx<Area>) -> El {
+        let t = Theme::light();
+        let bar = t.scrollbar.style(crate::ruwel::theme::ScrollbarPlatform::MacOs, crate::ruwel::theme::VisibilityKind::AlwaysVisible,
+            crate::ruwel::theme::TrackClickBehavior::JumpToSpot);
+        col().padding(8.0).child(TextArea::new(NOTES).scrollbar(bar).on_edit(|s: &mut Area| &mut s.edit).view(s, cx, &t, &s.edit).w(160.0).h(64.0))
+    }
+    fn area_runtime(text: &str) -> rune::Runtime<Area> {
+        let s = Area { edit: TextEdit::new(text), ..Area::default() };
+        let mut rt = crate::ruwel::fonts::runtime(s, area_view, (200.0, 100.0), Env::new(false, 2.0));
+        for i in 0..4 { rt.frame(f64::from(i) / 60.0); }
+        rt
+    }
+    fn has(rt: &rune::Runtime<Area>, key: &str) -> bool { rt.elements().iter().any(|e| e.key.as_deref() == Some(key)) }
+
+    /// Text taller than the area scrolls: the scrollbar shows only then, and the caret stays in view
+    /// after Return at the end of the last line, which leaves the area scrolled to its end (#452).
+    #[test]
+    fn a_long_text_area_scrolls_and_follows_the_caret() {
+        let mut rt = area_runtime("one");
+        assert!(!has(&rt, "notes_scrollbar"), "short text shows no scrollbar");
+        let mut rt2 = area_runtime(&(1..=8).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n"));
+        assert!(has(&rt2, "notes_scrollbar"), "text taller than the area shows the scrollbar");
+        assert_eq!(rt2.state.scrolls.offset("notes"), 0.0);
+        rt2.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        rt2.frame(5.0 / 60.0);
+        let end = rt2.state.edit.text.len();
+        rt2.state.edit.set_caret(end);
+        // Return goes through the area's own key handler, which Rune follows the caret after too
+        // (rune-caret-follow.patch).
+        rt2.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+        for i in 6..12 { rt2.frame(f64::from(i) / 60.0); }
+        assert!(rt2.state.edit.text.ends_with("line 8\n"), "{:?}", rt2.state.edit.text);
+        let rect = |key: &str| rt2.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap().rect;
+        let (content, area) = (rect("notes_content"), rect("notes"));
+        assert!(rt2.state.scrolls.offset("notes") > 0.0, "the area scrolled");
+        // The new last line, the content's end, is in view above the bottom padding and the border,
+        // which stay still, as Jewel's text field scrolls inside them.
+        let m = &Theme::light().text_area.metrics;
+        let view_bottom = area[1] + area[3] - m.border_width - m.content_padding.bottom;
+        assert!(content[1] + content[3] <= view_bottom + 0.5, "the caret's line is in view: {} vs {view_bottom}", content[1] + content[3]);
+        rt.frame(1.0);
+    }
+
     #[test]
     fn a_text_area_breaks_the_line_on_return() {
-        fn area_view(s: &S, _: &mut Cx<S>) -> El {
-            col().padding(8.0).child(TextArea::new("notes").on_edit(|s: &mut S| &mut s.edit).view(&Theme::light(), 2.0, &s.edit).w(160.0).h(64.0))
-        }
-        let s = S { edit: TextEdit::new("one"), ..S::default() };
-        let mut rt = crate::ruwel::fonts::runtime(s, area_view, (200.0, 100.0), Env::new(false, 2.0));
-        rt.frame(0.0);
+        let mut rt = area_runtime("one");
         rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
-        rt.frame(1.0 / 60.0);
+        rt.frame(5.0 / 60.0);
         rt.key(KeyEvent { key: Key::End, mods: Mods::default() });
-        rt.frame(2.0 / 60.0);
+        rt.frame(6.0 / 60.0);
         rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
-        rt.frame(3.0 / 60.0);
+        rt.frame(7.0 / 60.0);
         rt.paste("two");
-        rt.frame(4.0 / 60.0);
+        rt.frame(8.0 / 60.0);
         assert_eq!(rt.state.edit.text, "one\ntwo");
         let tree = rt.accessibility_json().to_string();
         assert!(tree.contains("multiline-text-input"), "{tree}");

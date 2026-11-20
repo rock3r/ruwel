@@ -1,0 +1,17 @@
+{
+  "name": "scroll",
+  "doc": "The long area holds eight lines, more than its 64 points show, with macOS's always visible scrollbar. The wheel scrolls it two notches down and back. A click focuses it, and Down moves the caret past its bottom line, line by line, which scrolls the area to keep the caret in view, as Jewel's does. At the end of the last line, Return adds a line, and the area scrolls on to show it. Steps with `snap` are captured as images on both sides and compared; each runner records an observation, with the area's scroll offset, after every step.",
+  "steps": [
+    {"op": "wheel", "key": "area_long", "dy": 2, "snap": "long_wheeled"},
+    {"op": "wheel", "key": "area_long", "dy": -2},
+    {"op": "click", "key": "area_long"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down", "snap": "long_caret_below"},
+    {"op": "key", "name": "End"},
+    {"op": "key", "name": "Enter", "snap": "long_return"}
+  ]
+}

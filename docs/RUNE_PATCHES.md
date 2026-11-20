@@ -630,6 +630,26 @@ read-only rich field's formatting alone and keeps its selection, that the same k
 editable field, and the accessibility node. The request this patch prototypes is
 [rune-requests/READ_ONLY_INPUT.md](rune-requests/READ_ONLY_INPUT.md), a draft that is not filed.
 
+## rune-caret-follow.patch
+
+This patch keeps the caret in its scroll viewport in two cases where Rune didn't follow it (#452).
+Rune follows the caret after every edit it runs itself (`with_focused_state` sets `caret_follow`):
+
+| File | Case it adds |
+| --- | --- |
+| `runtime/input/keys.rs` | A key that the input's own key handler (`El::on_input_key`) takes: Rune returned before following. Ruwel's `TextArea` types Return and Tab itself, as Jewel's area breaks the line where Rune's multi-line field would submit, so a line break at the bottom of a scrolled area left the new line below the view. |
+| `runtime/input/focus.rs` | A field that gains the focus (`set_focus`), as Compose's text field brings its cursor into view when it is focused. Tab into a scrolled area left its viewport where it was, the caret out of view. |
+
+Following a caret that is already in view scrolls nothing.
+
+`crates/rune/src/runtime/caret_follow_tests.rs` has a field of forty lines in a 160 point viewport.
+A line break its key handler types leaves the caret 20 points below the viewport without the patch
+(180 against 160), and in view with it; the same break pasted, which Rune runs itself, was in view
+before. Tab into the field, unfocused with its caret at the end and its viewport at the top, leaves
+the caret at 800 against 160 without the patch, and in view with it. The patch goes on after
+`rune-read-only-input`, whose lines in `runtime.rs` it follows. The request this patch prototypes
+is [rune-requests/CARET_FOLLOW.md](rune-requests/CARET_FOLLOW.md), a draft that is not filed.
+
 ## Updating Rune
 
 Rune merges between 10 and 250 commits a day (counted from its history, 22 October to 18 November

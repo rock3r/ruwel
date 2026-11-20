@@ -82,26 +82,43 @@ the text field's colours and a content padding of 5 by 4 points.
 ![Three text areas in the light and the dark theme: one with the two lines First line and Second, an empty one with the placeholder Notes, and one holding Too short with the red error outline](img/text-areas.png)
 
 ```rust
-TextArea::new("notes")
+const NOTES: ScrollKeys = ScrollKeys { container: "notes", content: "notes_content", scrollbar: "notes_scrollbar" };
+
+TextArea::new(NOTES)
     .placeholder("Notes")
     .on_edit(|s: &mut App| &mut s.notes)
-    .view(t, cx.env().scale, &s.notes)
+    .view(s, cx, t, &s.notes)
     .h(72.0)
 ```
 
 It takes the options a `TextField` does except the leading and trailing content and the submit
-hook. `view` takes the scale, because its lines are spaced as Compose spaces wrapped text
-(`ruwel::wrapping`): Rune spaces every line by one line height, while Skia rounds each line on its
-own. As in Jewel, Return and Shift+Return break the line, and Tab types a tab, while Shift+Tab moves
-the focus on. Rune's own multi-line field would submit on Return, so the area takes Return and Tab
-itself, after the app's key preview. Give the area a height: its text starts at the top, inside the
-border and the padding, and lines past the bottom are cut off. Jewel's area scrolls with a
-scrollbar; Ruwel's doesn't yet (#452).
+hook. Its lines are spaced as Compose spaces wrapped text (`ruwel::wrapping`), at the scale `cx`
+gives: Rune spaces every line by one line height, while Skia rounds each line on its own. As in
+Jewel, Return and Shift+Return break the line, and Tab types a tab, while Shift+Tab moves the focus
+on. Rune's own multi-line field would submit on Return, so the area takes Return and Tab itself,
+after the app's key preview. Give the area a height: its text starts at the top, inside the border
+and the padding.
+
+Text taller than the area scrolls, as in Jewel's `TextAreaScrollableContainer`. The area is a
+scrollable container (`ruwel::scrollable_container`): the app keeps its offset in its `Scrolls`
+(`HasScrolls`), and the area takes `ScrollKeys`, with `&'static str` keys, as every scrollable
+container does until #441 lets them be owned. The scrollbar is the system's, as Jewel's
+`JewelTheme.scrollbarStyle` is, unless `.scrollbar(style)` gives one, and it keeps 1 point from the
+area's edges. The text scrolls inside the border and the content padding, which stay still, as
+Jewel's text field scrolls inside its decoration: the caret is kept in view of that padded box. While the text can scroll, its end keeps room for the scrollbar,
+Jewel's `scrollbarContentSafePadding`: none for macOS's always visible scrollbar, which takes room
+of its own, and the expanded track for one that shows while scrolling. The wheel scrolls the area,
+and the caret stays in view as it moves, as the text changes and when the area takes the focus.
+Return and Tab, which the area types itself, and the focus keep it in view through
+`rune-caret-follow.patch`.
 
 The `text_areas` fixture (`rune-intui/src/fixtures/text_areas.rs`, and
 `jewel-oracle/src/main/kotlin/fixtures/TextAreasFixture.kt`) has an area with two lines, an empty
-one with a placeholder and one with the error outline, in both themes. Its `edit` scenario breaks a
-line with Return and with Shift+Return, types a tab, and leaves the area with Shift+Tab.
+one with a placeholder and one with the error outline, in both themes, and a light area with eight
+lines, more than fit, under macOS's always visible scrollbar. Its `edit` scenario breaks a line
+with Return and with Shift+Return, types a tab, and leaves the area with Shift+Tab. Its `scroll`
+scenario scrolls the long area with the wheel, moves the caret past its bottom with Down, and adds
+a line with Return at the end.
 
 ### What the outlines draw
 
