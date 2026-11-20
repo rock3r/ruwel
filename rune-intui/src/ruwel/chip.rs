@@ -6,11 +6,12 @@ use super::theme::CornerSize;
 use super::{HasIx, Theme, interactive};
 use rune::{Cx, El, row, text};
 
-/// A Jewel chip (`Chip`): a button. `selected` only changes its look.
+/// A Jewel chip (`Chip`): a button. `selected` only changes its look. `on_click` may capture, for
+/// example the index of the row the chip is in; a `fn` works too.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn chip<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, label: &'static str, selected: bool, enabled: bool,
-                      on_click: fn(&mut S)) -> El {
+                      on_click: impl Fn(&mut S) + Clone + 'static) -> El {
     chip_impl(s, cx, t, key, label, Kind::Button, selected, enabled, on_click)
 }
 
@@ -19,7 +20,7 @@ pub fn chip<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, label: &'
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn toggleable_chip<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, label: &'static str, checked: bool, enabled: bool,
-                                 on_toggle: fn(&mut S)) -> El {
+                                 on_toggle: impl Fn(&mut S) + Clone + 'static) -> El {
     chip_impl(s, cx, t, key, label, Kind::Toggleable, checked, enabled, on_toggle)
 }
 
@@ -28,7 +29,7 @@ pub fn toggleable_chip<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn radio_button_chip<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, label: &'static str, selected: bool, enabled: bool,
-                                   on_select: fn(&mut S)) -> El {
+                                   on_select: impl Fn(&mut S) + Clone + 'static) -> El {
     chip_impl(s, cx, t, key, label, Kind::Radio, selected, enabled, on_select)
 }
 
@@ -50,7 +51,7 @@ fn radius(size: CornerSize, laid_out: Option<[f32; 2]>, min_w: f32, min_h: f32) 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 fn chip_impl<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, label: &'static str, kind: Kind, selected: bool, enabled: bool,
-                       on_click: fn(&mut S)) -> El {
+                       on_click: impl Fn(&mut S) + Clone + 'static) -> El {
     let st = s.ix().state(key, enabled).with_selected(selected);
     let (m, c) = (&t.chip.metrics, &t.chip.colors);
     let b = row().key(key).label(label).focusable(enabled).disabled(!enabled);
@@ -74,7 +75,8 @@ fn chip_impl<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, label: &
     }
     let b = interactive::<S>(b, key, enabled);
     if !enabled { return b; }
-    let b = b.on_press_tx(move |s: &mut S, tx| { tx.instant(); on_click(s) });
+    let press = on_click.clone();
+    let b = b.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s) });
     // The keyboard, as Compose's `clickable`, `toggleable` and `selectable`: Space and Enter activate
     // the chip on release.
     on_activation_keys::<S>(b, key, on_click)
@@ -92,6 +94,43 @@ mod tests {
         fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
     }
     fn view(s: &S, cx: &mut Cx<S>) -> El { col().child(chip(s, cx, &s.theme, "c", "Chip", false, true, |_| {})) }
+
+    #[derive(Default)]
+    struct Rows { ix: Ix, on: [bool; 3] }
+    impl HasIx for Rows {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+    const KEYS: [&str; 3] = ["row_0", "row_1", "row_2"];
+
+    /// Each chip's callback captures its row's index, as a list built from app data needs (#442):
+    /// a press and Space each toggle their own row only.
+    #[test]
+    fn a_chip_callback_captures_its_row() {
+        fn rows_view(s: &Rows, cx: &mut Cx<Rows>) -> El {
+            let t = Theme::light();
+            let mut c = col().padding(8.0).gap(8.0);
+            for (i, key) in KEYS.iter().enumerate() {
+                c = c.child(toggleable_chip(s, cx, &t, key, "Row", s.on[i], true, move |s: &mut Rows| s.on[i] = !s.on[i]));
+            }
+            c
+        }
+        let mut rt = crate::ruwel::fonts::runtime(Rows::default(), rows_view, (200.0, 200.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        let (x, y) = rt.find("row_1").unwrap();
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.frame(0.1);
+        rt.pointer_up(x, y);
+        rt.frame(0.2);
+        assert_eq!(rt.state.on, [false, true, false]);
+        rt.key(rune::KeyEvent { key: rune::Key::Tab, mods: rune::Mods::default() });
+        rt.frame(0.3);
+        rt.key(rune::KeyEvent { key: rune::Key::Text(" ".into()), mods: rune::Mods::default() });
+        rt.key_up(rune::KeyEvent { key: rune::Key::Text(" ".into()), mods: rune::Mods::default() });
+        rt.frame(0.4);
+        assert_eq!(rt.state.on, [false, true, true], "Space toggles the focused chip, the next row");
+    }
 
     /// A percentage corner is taken of the chip's laid-out size, as Compose does: with 12 pt of
     /// padding above and below its label, a chip whose minimum is 72 x 28 is 39.5 pt tall, so a 25%

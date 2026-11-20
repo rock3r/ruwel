@@ -270,7 +270,13 @@ radio_button_chip(s, cx, t, "day", "Day", s.period == Period::Day, true, |s| s.p
 ```
 
 None of them changes its own state: each calls your function, and your app selects the option or
-flips the value. Each takes the view's `Cx`, because a corner given as a percentage is taken of the
+flips the value. The function may be a closure that captures what it needs, such as the index of
+the row a chip is in, built from app data:
+
+```rust
+toggleable_chip(s, cx, t, keys[i], "Pinned", s.rows[i].pinned, true, move |s: &mut App| s.rows[i].pinned ^= true)
+```
+ Each takes the view's `Cx`, because a corner given as a percentage is taken of the
 chip's laid-out size, as in Compose, and only `Cx` knows that size. Accessibility tools see a `chip` as a button, a `toggleable_chip` as a checkbox and
 a `radio_button_chip` as a radio button.
 

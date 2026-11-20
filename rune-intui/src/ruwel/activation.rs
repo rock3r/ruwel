@@ -12,7 +12,7 @@ use rune::El;
 
 /// Adds Space and Enter activation to `el`, the control keyed `key`: the press shows while the
 /// key is down, and `on_click` runs on its release.
-pub(crate) fn on_activation_keys<S: HasIx>(el: El, key: &'static str, on_click: fn(&mut S)) -> El {
+pub(crate) fn on_activation_keys<S: HasIx>(el: El, key: &'static str, on_click: impl Fn(&mut S) + 'static) -> El {
     on_activation_keys_tx(el, key, move |s: &mut S, _: &mut rune::Tx| on_click(s))
 }
 
