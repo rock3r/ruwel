@@ -154,6 +154,24 @@ class ApplyRunePatches(unittest.TestCase):
         self.assertIn("applied rune-a.patch", r.stdout)
         self.assertIn("dependencies", self.read("Cargo.lock"))
 
+    def test_ten_patches_or_more_come_off_in_reverse_order_of_their_numbers(self):
+        # Ten patches, each on the line the one before it changed, so they come off only from the
+        # last. The copies are numbered 1 to 10: in the names' text order, 10 sorts between 1 and 2,
+        # so taking them off in that reverse order would start with 9 while 10 is still on.
+        names = [f"rune-{n:02}" for n in range(1, 11)]
+        texts = [f"one, patched {n}\n" for n in range(1, 11)]
+        self.patch(names[0], "a.txt", texts[0])
+        for n in range(1, 10):
+            self.patch_on(names[n], "a.txt", texts[n - 1], texts[n])
+        first = self.run_script(names)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(self.read("a.txt"), texts[9])
+        # The last one changes, so all of them come off and go on again.
+        self.patch_on(names[9], "a.txt", texts[8], "one, patched 10 again\n")
+        r = self.run_script(names)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.read("a.txt"), "one, patched 10 again\n")
+
     def test_a_patch_that_changed_takes_all_patches_off_and_on_again(self):
         self.patch("rune-a", "a.txt", "one, patched\n")
         self.patch("rune-b", "b.txt", "two, patched\n")

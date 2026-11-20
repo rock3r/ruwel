@@ -55,8 +55,9 @@ if [ "$(git rev-parse HEAD)" != "$(git rev-parse "$REV^{commit}")" ] || stale ||
     rm -rf "$APPLIED" "$STATE"
   elif [ -d "$APPLIED" ]; then
     # A copy whose patch is no longer in the files, as after a reset of the checkout by hand, is
-    # skipped: only a patch that is there comes off.
-    for p in $(ls -r "$APPLIED"); do
+    # skipped: only a patch that is there comes off. They come off last first, by the number each
+    # copy's name starts with: in the names' text order, 10 would sort before 9.
+    for p in $(ls "$APPLIED" | sort -t- -k1,1nr); do
       if git apply -R --check "$APPLIED/$p" 2>/dev/null; then
         git apply -R "$APPLIED/$p"
       elif ! git apply --check "$APPLIED/$p" 2>/dev/null; then
