@@ -1,0 +1,35 @@
+# Theme, Color Blending, and Layout Geometry
+
+## Contents
+- [Using `Theme` Tokens in Light and Dark Modes](#using-theme-tokens-in-light-and-dark-modes)
+- [Blending Differences Between Screen and Headless Runs](#blending-differences-between-screen-and-headless-runs)
+- [Preventing Double Borders and Clipped Geometry](#preventing-double-borders-and-clipped-geometry)
+- [Fonts, Line Trim, and DPI-Safe Icons](#fonts-line-trim-and-dpi-safe-icons)
+
+---
+
+## Using `Theme` Tokens in Light and Dark Modes
+
+- Read all surface, border, text, caption, divider, error, and focus colors from `&Theme` (`t.global_colors.panel_background`, `t.global_colors.borders.normal`, `t.global_colors.outlines.{focused,error}`, `t.global_colors.text.{normal,disabled,info,error}`, `t.content_color`). Remove hardcoded fallback hex constants from view functions.
+- Render and check every screen in both `Theme::light()` and `Theme::dark()`. Low-contrast mistakes and theme-specific colors often fail in only one mode.
+- When a Jewel component is not in `ruwel` yet (such as `OnOffButton`, `#445`), build it from existing `&Theme` tokens (`t.global_colors`, `t.button`, `t.horizontal_progress_bar`, `ComponentState::choose` and `choose_border`) so light and dark themes work together.
+
+## Blending Differences Between Screen and Headless Runs
+
+- On-screen `rune::App` windows set `srgb_blend: true` and blend translucent colors in sRGB space, like Compose and browsers.
+- Headless `rune::Runtime`, `Renderer`, and `SurfaceRenderer` default to linear-light blending (`#446` tracks making sRGB blending the default everywhere).
+- Because of this difference, a contrast failure seen only in a headless screenshot may not occur on screen. Conversely, a low-alpha black or white overlay tuned in one mode changes brightness in the other.
+- Prefer opaque `&Theme` surface, border, and text tokens because they look identical in both blend modes.
+- When you must draw a translucent color over an opaque backdrop in linear-light mode (`!rune::theme::blends_srgb()`), pass it through `rune::theme::for_blend(color, backdrop)`. When comparing headless screenshots to on-screen windows, keep `rt.set_srgb_blend(...)` and `renderer.set_srgb_blend(...)` aligned.
+
+## Preventing Double Borders and Clipped Geometry
+
+- **Do not stack frames around framed widgets:** Controls such as `TextField`, `segmented_control`, and outlined buttons already draw their own background, corner radius, border, and focus outline. Placing them inside another `.border(...)` or tinted row creates two visible borders and changes the background shade.
+- **Keep border overlays off text (`border-overpaint`):** When drawing a border layer with `.pin(...)`, inset child text past the border width or put the border on an `inert().a11y_hidden()` sibling outside the padded content.
+- **Give editable fields vertical room (`caret-clipped`):** Set container height and vertical padding from `t.global_metrics.row_height` or `t.text_field.metrics` so ascenders, descenders, and carets never touch the border stroke at 1x or fractional scales.
+- **Prevent silent text clipping (`text-overflow`, `unnecessary-ellipsis`):** Give flexible labels `.grow(1.0)` and `.min_w(0.0)` instead of tight fixed widths that truncate single lines early.
+
+## Fonts, Line Trim, and DPI-Safe Icons
+
+- **Fonts:** Initialize windows with `ruwel::fonts::text_system()` and headless tests with `ruwel::fonts::runtime(...)` (`FAMILIES = ("Inter", "JetBrains Mono")`). Use `.font(t.body()).rounded_lines().trim_lines()` on UI labels so vertical alignment matches Jewel rows.
+- **Icons and DPI scale:** Pass the active window `scale` to `Icons` helpers and size icons to integer pixel multiples that pass `ruwel::layout_lint` (`icon-pixel-grid`, `icon-raster-mismatch`). Do not stretch small bitmap icons across mismatched DPI scales.

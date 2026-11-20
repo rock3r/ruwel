@@ -1,0 +1,47 @@
+# Headless Testing, Motion Verification, and `ruwel::layout_lint`
+
+## Contents
+- [Headless `Runtime` Setup and Multi-Frame Stepping](#headless-runtime-setup-and-multi-frame-stepping)
+- [Verifying Wakes and Animations Accurately](#verifying-wakes-and-animations-accurately)
+- [Running and Fixing `ruwel::layout_lint` Checks](#running-and-fixing-ruwellayout_lint-checks)
+- [Runtime Inspector Setup](#runtime-inspector-setup)
+
+---
+
+## Headless `Runtime` Setup and Multi-Frame Stepping
+
+- **Initialize Jewel fonts and active `Ix`:** Build headless test runtimes with `ruwel::fonts::runtime(state, view, (width, height), Env::new(dark, scale))` so Rune measures text with `JEWEL_FONTS` (`FAMILIES = ("Inter", "JetBrains Mono")`), and initialize state with `Ix::tracking_activation()` so components start active without needing a native window-focus event. Remember that Rune text measurement reads the last `TextSystem` created in the process.
+- **Step multiple frames before reading results:**
+  1. Run initial settle frames (`rt.frame(1.0 / 60.0)`) before reading hit bounds (`rt.find(key)`).
+  2. Drive full pointer and key sequences (`rt.pointer_move`, `rt.pointer_down`, `rt.pointer_up`, `rt.key`, `rt.key_up`) with settle frames in between.
+  3. Test both light and dark `Env` values at default and minimum window widths.
+
+## Verifying Wakes and Animations Accurately
+
+- **Do not run unconditional `rt.frame` loops:** Stepping `rt.frame(1.0 / 60.0)` unconditionally in a fixed `for` loop masks missing `tx.wake_after(...)` calls because each call forces a redraw.
+- **Match window wake scheduling:** Advance frames only while the previous `rt.frame(...)` returned `moving == true` or `rt.wake_deadline().is_some()`. This checks that spinners, progress bars, and delayed transitions actually schedule their next frame.
+
+## Running and Fixing `ruwel::layout_lint` Checks
+
+Run `ruwel::layout_lint` against key views and states (empty, populated, long strings, narrow window, open popups, open modals, error states). All 17 rule names below match `ruwel::layout_lint`:
+
+| Rule | Common Cause | Fix |
+|---|---|---|
+| `text-overflow` / `unnecessary-ellipsis` | Tight fixed width on label, or `.truncate()` where the row can grow | Set `.grow(1.0).min_w(0.0)`, widen the row, or remove the fixed width |
+| `clip` / `escape` / `offscreen` | Child wider than viewport, or fixed overlay offset outside bounds | Let containers shrink or wrap, and position popups with Ruwel popup APIs |
+| `text-overlap` / `control-overlap` | Missing spacing or pinned overlay overlapping row elements | Use row/column gaps instead of overlapping `.pin(...)` elements |
+| `duplicate-key` | Same `&'static str` key reused across repeated rows or branches | Assign a distinct key to each visible item |
+| `focus-occluded` | Focus outline clipped by parent padding | Add outer padding equal to `t.global_metrics.outline_width` |
+| `caret-clipped` | Input box too short or border stroke overlaps text area | Match `TextField` / `t.global_metrics.row_height` padding and place borders outside padding |
+| `border-overpaint` | Pinned border overlay overlaps child text | Inset child text past the border width or render the border outside content padding |
+| `a11y-unnamed-control` / `a11y-input-role` | Focusable control lacks `.label(...)`, single-line input lacks single-line role, or scrim lacks `.a11y_hidden()` | Set `.role(...)` and `.label(...)` on controls; mark decorative scrims `.a11y_hidden()` |
+| `tiny-hit-target` | Icon trigger smaller than `12x12 pt` | Increase interactive wrapper size/padding while keeping the visual icon centered |
+| `icon-raster-mismatch` / `icon-pixel-grid` | Icon stretched across DPI scale or placed off the pixel grid | Pass window `scale` to `Icons` and align icon sizes to integer pixels |
+| `invisible-text-contrast` | Low-contrast text or low-alpha overlay shifting under linear-light headless blending (`rt.srgb_blend() == false`) | Use opaque `&Theme` tokens; check `rune::theme::for_blend` or `rt.set_srgb_blend(...)` when comparing with on-screen windows |
+| `hover-shift` | Hover state changes border thickness or adds elements without reserving space | Keep rest and hover dimensions identical (`choose_border` with constant width) |
+
+Do not silence lint rules or loosen test assertions to hide clipping, focus occlusion, or low contrast.
+
+## Runtime Inspector Setup
+
+- In release builds that expose the layout inspector, call `ruwel::inspector::enable_in_release()` once at startup or gate it with `ruwel::inspector_enabled(is_debug, feature_on, app_opt_in, cli_flag, env_value)`.
