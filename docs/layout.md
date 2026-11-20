@@ -179,12 +179,13 @@ optional actions. Ruwel's `default_banner` is Jewel's `DefaultInformationBanner`
 
 ```rust
 default_banner(s, t, icons, scale, BannerKind::Information, "Indexing is paused.",
-    &[BannerLink { key: "resume", label: "Resume", on_click: |s| s.resume() }],
-    &[BannerIcon { key: "close", label: "Close", icon: AllIconsKeys::General::Close, on_click: |s| s.close() }])
+    &[BannerLink::new("resume", "Resume", |s| s.resume())],
+    &[BannerIcon::new("close", "Close", AllIconsKeys::General::Close, |s| s.close())])
 ```
 
 The kind picks the style and the icon. Link actions are links, and icon actions are icon action
-buttons, as in Jewel. Give the banner a width; the text takes what the icon and the actions leave,
+buttons, as in Jewel. Build each action with `BannerLink::new` or `BannerIcon::new`; its function may
+be a closure that captures what it needs, such as the row the banner is in. Give the banner a width; the text takes what the icon and the actions leave,
 and wraps.
 
 ### What a default banner draws

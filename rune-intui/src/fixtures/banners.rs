@@ -25,12 +25,11 @@ fn block(s: &State, dark: bool, scale: f32) -> El {
     let t = &if dark { Theme::dark() } else { Theme::light() };
     let k = |key: &'static str, dark_key: &'static str| if dark { dark_key } else { key };
     let links = [
-        BannerLink { key: k("info_resume", "dark_info_resume"), label: "Resume", on_click: |s: &mut State| s.resumed += 1 },
-        BannerLink { key: k("info_settings", "dark_info_settings"), label: "Settings", on_click: |s: &mut State| s.settings += 1 },
+        BannerLink::new(k("info_resume", "dark_info_resume"), "Resume", |s: &mut State| s.resumed += 1),
+        BannerLink::new(k("info_settings", "dark_info_settings"), "Settings", |s: &mut State| s.settings += 1),
     ];
-    let close = [BannerIcon { key: k("info_close", "dark_info_close"), label: "Close", icon: AllIconsKeys::General::Close,
-        on_click: |s: &mut State| s.closed += 1 }];
-    let retry = [BannerLink { key: k("error_retry", "dark_error_retry"), label: "Retry", on_click: |s: &mut State| s.retried += 1 }];
+    let close = [BannerIcon::new(k("info_close", "dark_info_close"), "Close", AllIconsKeys::General::Close, |s: &mut State| s.closed += 1)];
+    let retry = [BannerLink::new(k("error_retry", "dark_error_retry"), "Retry", |s: &mut State| s.retried += 1)];
     let banner = |kind, message, links: &[BannerLink<State>], icons: &[BannerIcon<State>], key| {
         default_banner(s, t, &s.icons, scale, kind, message, links, icons).w_full().key(key)
     };

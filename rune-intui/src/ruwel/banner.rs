@@ -13,6 +13,7 @@
 //! Jewel shows up to three link actions. With more, it shows the first two and a "More" dropdown
 //! link with the rest. Ruwel has no dropdown link yet (#115, waiting for popups in #8), so it shows
 //! the same first two and leaves "More" out; see `docs/layout.md`.
+use std::rc::Rc;
 use super::divider::{DividerLook, Orientation, divider_with};
 use super::icons::{AllIconsKeys, IconHints, IconKey};
 use super::theme::BannerStyle;
@@ -43,11 +44,31 @@ impl BannerKind {
     }
 }
 
-/// A link action: a link keyed `key` with the text `label`.
-pub struct BannerLink<S> { pub key: &'static str, pub label: &'static str, pub on_click: fn(&mut S) }
+/// A link action: a link keyed `key` with the text `label`. Its callback may capture what it
+/// needs, such as the row the banner is in (#442).
+pub struct BannerLink<S> { pub key: &'static str, pub label: &'static str, pub on_click: Rc<dyn Fn(&mut S)> }
 
-/// An icon action: an icon action button keyed `key`, named `label` for accessibility tools.
-pub struct BannerIcon<S> { pub key: &'static str, pub label: &'static str, pub icon: IconKey, pub on_click: fn(&mut S) }
+impl<S> BannerLink<S> {
+    pub fn new(key: &'static str, label: &'static str, on_click: impl Fn(&mut S) + 'static) -> Self {
+        BannerLink { key, label, on_click: Rc::new(on_click) }
+    }
+}
+
+/// An icon action: an icon action button keyed `key`, named `label` for accessibility tools. Its
+/// callback may capture what it needs, as a [`BannerLink`]'s does.
+pub struct BannerIcon<S> { pub key: &'static str, pub label: &'static str, pub icon: IconKey, pub on_click: Rc<dyn Fn(&mut S)> }
+
+impl<S> BannerIcon<S> {
+    pub fn new(key: &'static str, label: &'static str, icon: IconKey, on_click: impl Fn(&mut S) + 'static) -> Self {
+        BannerIcon { key, label, icon, on_click: Rc::new(on_click) }
+    }
+}
+
+/// The callback of an action, as the closure a link or an icon action button takes.
+fn action<S: 'static>(f: &Rc<dyn Fn(&mut S)>) -> impl Fn(&mut S) + Clone + 'static {
+    let f = f.clone();
+    move |s: &mut S| f(s)
+}
 
 /// The most link actions a banner shows, as Jewel's `BANNER_MAX_LINK_ACTIONS`.
 pub const MAX_LINK_ACTIONS: usize = 3;
@@ -74,8 +95,8 @@ pub fn default_banner<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, kin
         .child(row().grow(1.0).w(0.0).child(super::wrapping::wrapping_text(&t.default_text_style, scale, message).color(t.content_color)));
     if !links.is_empty() || !icon_actions.is_empty() {
         let mut actions = row().gap(8.0).center_y();
-        for l in links.iter().take(visible_links(links.len())) { actions = actions.child(link(s, t, scale, l.key, l.label, true, l.on_click)); }
-        for i in icon_actions { actions = actions.child(icon_action_button(s, t, icons, scale, i.key, i.label, i.icon, true, i.on_click)); }
+        for l in links.iter().take(visible_links(links.len())) { actions = actions.child(link(s, t, scale, l.key, l.label, true, action(&l.on_click))); }
+        for i in icon_actions { actions = actions.child(icon_action_button(s, t, icons, scale, i.key, i.label, i.icon, true, action(&i.on_click))); }
         body = body.child(row().w(8.0)).child(actions);
     }
     col().child(line()).child(body).child(line())
@@ -122,7 +143,7 @@ pub fn inline_banner<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, kind
         // Jewel's action row always lays out its "More" dropdown link, 16 points tall, even when it
         // hides it, so the row is at least 16 points tall and the links are centred in it.
         let mut row_of_links = row().flex_wrap().gap(16.0).min_h(MORE_HEIGHT).center_y();
-        for l in links.iter().take(visible_links(links.len())) { row_of_links = row_of_links.child(link(s, t, scale, l.key, l.label, true, l.on_click)); }
+        for l in links.iter().take(visible_links(links.len())) { row_of_links = row_of_links.child(link(s, t, scale, l.key, l.label, true, action(&l.on_click))); }
         column = column.child(row().h(SPACING)).child(row_of_links);
     }
     let body = row().w_full().items_start()
@@ -134,7 +155,7 @@ pub fn inline_banner<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, kind
         .pl(m.padding.start).pr(end).pt(m.padding.top).pb(m.padding.bottom).child(body);
     if !icon_actions.is_empty() {
         let mut icon_row = row().gap(2.0);
-        for i in icon_actions { icon_row = icon_row.child(icon_action_button(s, t, icons, scale, i.key, i.label, i.icon, true, i.on_click)); }
+        for i in icon_actions { icon_row = icon_row.child(icon_action_button(s, t, icons, scale, i.key, i.label, i.icon, true, action(&i.on_click))); }
         // Jewel places them half the top padding from the top and half the end padding from the end
         // of the banner; Rune pins inside the padding box, which starts at the banner's edge.
         b = b.child(icon_row.pin(None, Some(m.padding.top / 2.0), Some(half_end), None));
@@ -158,5 +179,41 @@ mod tests {
     #[test]
     fn more_than_three_links_show_two() {
         assert_eq!((visible_links(2), visible_links(3), visible_links(4), visible_links(6)), (2, 3, 2, 2));
+    }
+
+    struct Rows { ix: crate::ruwel::Ix, icons: Icons, resumed: [u32; 2], closed: [u32; 2] }
+    impl HasIx for Rows {
+        fn ix(&self) -> &crate::ruwel::Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut crate::ruwel::Ix { &mut self.ix }
+    }
+
+    /// Banners built from rows, each action capturing its row's index (#442): a click on a link or
+    /// an icon action acts on its own row only, in a default banner and in an inline one.
+    #[test]
+    fn actions_capture_their_row() {
+        fn rows_view(s: &Rows, _: &mut rune::Cx<Rows>) -> El {
+            let t = Theme::light();
+            let mut c = rune::col().padding(8.0).gap(8.0);
+            for (r, (link_key, close_key)) in [("resume_0", "close_0"), ("resume_1", "close_1")].into_iter().enumerate() {
+                let links = [BannerLink::new(link_key, "Resume", move |s: &mut Rows| s.resumed[r] += 1)];
+                let close = [BannerIcon::new(close_key, "Close", AllIconsKeys::General::Close, move |s: &mut Rows| s.closed[r] += 1)];
+                let b = if r == 0 { default_banner(s, &t, &s.icons, 2.0, BannerKind::Information, "Paused.", &links, &close) }
+                    else { inline_banner(s, &t, &s.icons, 2.0, BannerKind::Information, None, "Paused.", &links, &close) };
+                c = c.child(b.w(360.0));
+            }
+            c
+        }
+        let s = Rows { ix: crate::ruwel::Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), resumed: [0; 2], closed: [0; 2] };
+        let mut rt = crate::ruwel::fonts::runtime(s, rows_view, (400.0, 200.0), rune::Env::new(false, 2.0));
+        rt.frame(0.0);
+        for (k, t0) in [("resume_1", 0.1), ("close_0", 0.3)] {
+            let (x, y) = rt.find(k).unwrap();
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.frame(t0);
+            rt.pointer_up(x, y);
+            rt.frame(t0 + 0.1);
+        }
+        assert_eq!((rt.state.resumed, rt.state.closed), ([0, 1], [1, 0]));
     }
 }

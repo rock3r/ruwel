@@ -25,12 +25,11 @@ fn block(s: &State, dark: bool, scale: f32) -> El {
     let t = &if dark { Theme::dark() } else { Theme::light() };
     let k = |key: &'static str, dark_key: &'static str| if dark { dark_key } else { key };
     let links = [
-        BannerLink { key: k("inline_update", "dark_inline_update"), label: "Update", on_click: |s: &mut State| s.updated += 1 },
-        BannerLink { key: k("inline_later", "dark_inline_later"), label: "Later", on_click: |s: &mut State| s.later += 1 },
+        BannerLink::new(k("inline_update", "dark_inline_update"), "Update", |s: &mut State| s.updated += 1),
+        BannerLink::new(k("inline_later", "dark_inline_later"), "Later", |s: &mut State| s.later += 1),
     ];
-    let close = [BannerIcon { key: k("inline_close", "dark_inline_close"), label: "Close", icon: AllIconsKeys::General::Close,
-        on_click: |s: &mut State| s.closed += 1 }];
-    let details = [BannerLink { key: k("inline_details", "dark_inline_details"), label: "Details", on_click: |s: &mut State| s.details += 1 }];
+    let close = [BannerIcon::new(k("inline_close", "dark_inline_close"), "Close", AllIconsKeys::General::Close, |s: &mut State| s.closed += 1)];
+    let details = [BannerLink::new(k("inline_details", "dark_inline_details"), "Details", |s: &mut State| s.details += 1)];
     col().w_full().h(240.0).fill(t.global_colors.panel_background).padding(12.0).gap(8.0)
         .child(inline_banner(s, t, &s.icons, scale, BannerKind::Information, Some("Update available"), "Version 2.4 is ready to install.",
             &links, &close).w_full().key(k("inline_info", "dark_inline_info")))

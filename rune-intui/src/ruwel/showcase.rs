@@ -352,13 +352,13 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
                 .child(badge(s, cx, t, "bdg_off", "Off", &t.badge.blue_secondary, false, Some(|_: &mut App| {}))))
             .child(caption(t, "Badges (Badge): New is clickable, Off is disabled".into()))
             .child(default_banner(s, t, icons, scale, BannerKind::Information, "Indexing is paused.",
-                &[BannerLink { key: "bn_resume", label: "Resume", on_click: |s: &mut App| s.clicks += 1 }],
-                &[BannerIcon { key: "bn_close", label: "Close", icon: AllIconsKeys::General::Close, on_click: |s: &mut App| s.clicks += 1 }]).w(480.0))
+                &[BannerLink::new("bn_resume", "Resume", |s: &mut App| s.clicks += 1)],
+                &[BannerIcon::new("bn_close", "Close", AllIconsKeys::General::Close, |s: &mut App| s.clicks += 1)]).w(480.0))
             .child(default_banner(s, t, icons, scale, BannerKind::Warning, "The SDK is out of date.", &[], &[]).w(480.0))
             .child(caption(t, "Default banners (DefaultInformationBanner, DefaultWarningBanner)".into()))
             .child(inline_banner(s, t, icons, scale, BannerKind::Information, Some("Update available"), "Version 2.4 is ready to install.",
-                &[BannerLink { key: "ib_update", label: "Update", on_click: |s: &mut App| s.clicks += 1 }],
-                &[BannerIcon { key: "ib_close", label: "Close", icon: AllIconsKeys::General::Close, on_click: |s: &mut App| s.clicks += 1 }]).w(480.0))
+                &[BannerLink::new("ib_update", "Update", |s: &mut App| s.clicks += 1)],
+                &[BannerIcon::new("ib_close", "Close", AllIconsKeys::General::Close, |s: &mut App| s.clicks += 1)]).w(480.0))
             .child(caption(t, "An inline banner with a title (InlineInformationBanner)".into()))
             .child(horizontal_progress_bar(t, 0.3).w(240.0))
             .child(caption(t, "A progress bar at 30 % (HorizontalProgressBar)".into()))
