@@ -29,7 +29,7 @@ const MOUSE_SLOP: f32 = 0.125;
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn slider<S: HasIx>(s: &S, t: &Theme, key: &'static str, value: f32, range: (f32, f32), steps: u32, enabled: bool,
-                        on_change: fn(&mut S, f32), on_finished: fn(&mut S)) -> El {
+                        on_change: impl Fn(&mut S, f32) + Clone + 'static, on_finished: impl Fn(&mut S) + Clone + 'static) -> El {
     let caller = std::panic::Location::caller();
     let st = s.ix().state(key, enabled);
     super::inspector::record_component(key, "Slider", caller, Some(st), || vec![
@@ -95,17 +95,18 @@ pub fn slider<S: HasIx>(s: &S, t: &Theme, key: &'static str, value: f32, range: 
         });
     if !enabled { return el().min_w(MIN_WIDTH).child(focus).child(root.child(thumb)); }
 
+    let (key_change, key_finished) = (on_change.clone(), on_finished.clone());
     let focus = focus.focusable(true).no_focus_ring()
         .on_key(move |s: &mut S, k, tx| {
             let Some(next) = key_value(&k.key, value, range, steps) else { return false };
             tx.instant();
-            on_change(s, next);
+            key_change(s, next);
             true
         })
         .on_key_up(move |s: &mut S, k, tx| {
             if key_value(&k.key, value, range, steps).is_none() { return false }
             tx.instant();
-            on_finished(s);
+            key_finished(s);
             true
         });
     // A press leaves focus where it was, as a press on a Compose slider does.
@@ -236,6 +237,37 @@ mod tests {
     /// Window x of `value` on a slider at x 12 that is 200 wide: its thumb's middle runs from 14 to
     /// 186 within it.
     fn x_of(value: f32) -> f32 { 12.0 + 14.0 + 172.0 * value }
+
+    #[derive(Default)]
+    struct Rows { ix: Ix, values: [f32; 3], finished: [u32; 3] }
+    impl HasIx for Rows {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+    const ROWS: [&str; 3] = ["vol_0", "vol_1", "vol_2"];
+
+    /// Sliders built from rows, each callback capturing its row's index (#442): the arrows change
+    /// and finish the focused row's value only.
+    #[test]
+    fn callbacks_capture_their_row() {
+        fn rows_view(s: &Rows, _: &mut Cx<Rows>) -> El {
+            let t = Theme::light();
+            let mut c = col().padding(12.0).gap(8.0);
+            for (i, key) in ROWS.iter().enumerate() {
+                c = c.child(slider(s, &t, key, s.values[i], (0.0, 1.0), 4, true,
+                    move |s: &mut Rows, v| s.values[i] = v, move |s: &mut Rows| s.finished[i] += 1).w(200.0));
+            }
+            c
+        }
+        let mut rt = crate::ruwel::fonts::runtime(Rows::default(), rows_view, (240.0, 160.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        for _ in 0..2 { rt.key(key(Key::Tab)); rt.frame(1.0 / 60.0); }
+        rt.key(key(Key::Right));
+        rt.frame(1.0 / 60.0);
+        rt.key_up(key(Key::Right));
+        rt.frame(1.0 / 60.0);
+        assert_eq!((rt.state.values, rt.state.finished), ([0.0, 0.2, 0.0], [0, 1, 0]), "4 steps inside the range: one step is 0.2");
+    }
 
     #[test]
     fn steps_and_pages_follow_jewel() {

@@ -15,7 +15,7 @@ use rune::{El, row, text};
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn segmented_control<S: HasIx>(s: &S, t: &Theme, key: &'static str, buttons: &'static [(&'static str, &'static str)],
-                                   selected: usize, enabled: bool, on_select: fn(&mut S, usize)) -> El {
+                                   selected: usize, enabled: bool, on_select: impl Fn(&mut S, usize) + Clone + 'static) -> El {
     let ix = s.ix();
     let st = ix.state(key, enabled);
     let (cm, cc) = (&t.segmented_control.metrics, &t.segmented_control.colors);
@@ -39,7 +39,8 @@ pub fn segmented_control<S: HasIx>(s: &S, t: &Theme, key: &'static str, buttons:
             .outline(bm.border_width, -bm.border_width / 2.0, bc.border_for(bs, control_focused))
             .child(content);
         let b = interactive::<S>(b, button_key, enabled);
-        let b = if enabled { b.on_press_tx(move |s: &mut S, tx| { tx.instant(); on_select(s, i) }) } else { b };
+        let pick = on_select.clone();
+        let b = if enabled { b.on_press_tx(move |s: &mut S, tx| { tx.instant(); pick(s, i) }) } else { b };
         items = items.child(row().key(button_key).role("none").child(b));
     }
 
@@ -111,6 +112,37 @@ mod tests {
     }
     const BUTTONS: [(&str, &str); 2] = [("a", "Alpha"), ("b", "Beta")];
     fn view(s: &S, _: &mut Cx<S>) -> El { col().child(segmented_control(s, &s.theme, "seg", &BUTTONS, 0, true, |_, _| {})) }
+
+    #[derive(Default)]
+    struct Rows { ix: Ix, picked: [usize; 2] }
+    impl HasIx for Rows {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+    const ROW_BUTTONS: [&[(&str, &str)]; 2] = [&[("r0_a", "Alpha"), ("r0_b", "Beta")], &[("r1_a", "Alpha"), ("r1_b", "Beta")]];
+
+    /// Segmented controls built from rows, each callback capturing its row's index (#442): a press
+    /// picks the button in its own row only.
+    #[test]
+    fn callbacks_capture_their_row() {
+        fn rows_view(s: &Rows, _: &mut Cx<Rows>) -> El {
+            let t = Theme::light();
+            let mut c = col().padding(8.0).gap(8.0);
+            for (row, key) in ["seg_0", "seg_1"].into_iter().enumerate() {
+                c = c.child(segmented_control(s, &t, key, ROW_BUTTONS[row], s.picked[row], true, move |s: &mut Rows, i| s.picked[row] = i));
+            }
+            c
+        }
+        let mut rt = crate::ruwel::fonts::runtime(Rows::default(), rows_view, (240.0, 120.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        let (x, y) = rt.find("r1_b").unwrap();
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.frame(0.1);
+        rt.pointer_up(x, y);
+        rt.frame(0.2);
+        assert_eq!(rt.state.picked, [0, 1]);
+    }
 
     /// A percentage corner is taken of the laid-out size, as Compose does, for the control and for
     /// each button: a control 29.5 pt tall with a 50% corner has 14.75 pt corners, and its 27.5 pt

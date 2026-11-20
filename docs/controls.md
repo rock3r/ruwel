@@ -486,7 +486,8 @@ segmented_control(s, t, "view", &VIEWS, s.view, true, |s, i| s.view = i)
 ```
 
 You give each button a key and a label. The control does not select a button by itself. It calls
-your function with the index of the button to select, and your app then selects it. Accessibility tools see the control as a
+your function with the index of the button to select, and your app then selects it. The function
+may be a closure that captures what it needs, such as the row the control is in. Accessibility tools see the control as a
 group and each button as a radio button.
 
 ### What a segmented control draws
@@ -615,7 +616,8 @@ slider(s, t, "volume", s.volume, (0.0, 100.0), 0, true, |s, v| s.volume = v, |s|
 ```
 
 The slider does not change its own value. It calls your first function with each new value, and
-your app then shows that value. Your second function runs when a change finishes: at the end of a
+your app then shows that value. Both functions may be closures that capture what they need, such as
+the row the slider is in. Your second function runs when a change finishes: at the end of a
 click or a drag, and when a key comes up. Accessibility tools see a slider, with its value and its
 range.
 
