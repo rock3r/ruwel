@@ -333,6 +333,13 @@ means that only some of what the checkbox controls is on, as a "Select all" box 
 some of its options are on. When the checkbox is activated, it calls your function and does not
 change its state itself. Your app decides the next state, as in Jewel.
 
+The function, here and in `radio` and `bare_radio`, may be a closure that captures what it needs,
+such as the index of the row the checkbox is in:
+
+```rust
+checkbox(s, t, icons, scale, keys[i], "Done", s.tasks[i].done, true, move |s: &mut App| s.tasks[i].done ^= true)
+```
+
 ### What a checkbox draws
 
 The box is one of the IntelliJ Platform's `checkBox*.svg` icons. Ruwel picks the file as Jewel

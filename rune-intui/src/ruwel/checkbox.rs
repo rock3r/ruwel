@@ -75,7 +75,7 @@ fn checkbox_suffixes(state: ToggleableState, f: ComponentState) -> [&'static str
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 fn checkbox_impl<S: HasIx>(comp: &'static str, s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
-                           shows_label: bool, state: ToggleableState, enabled: bool, on_click: fn(&mut S)) -> El {
+                           shows_label: bool, state: ToggleableState, enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static) -> El {
     let caller = std::panic::Location::caller();
     let mut f = s.ix().state(key, enabled).with_selected(state != ToggleableState::Off);
     f.indeterminate = state == ToggleableState::Indeterminate;
@@ -99,7 +99,8 @@ fn checkbox_impl<S: HasIx>(comp: &'static str, s: &S, t: &Theme, icons: &Icons, 
     };
     let r = interactive::<S>(r, key, enabled);
     if !enabled { return r }
-    let r = r.on_press_tx(move |s: &mut S, tx| { tx.instant(); on_click(s) });
+    let press = on_click.clone();
+    let r = r.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s) });
     // The keyboard, as Compose's `triStateToggleable`.
     on_activation_keys::<S>(r, key, on_click)
 }
@@ -108,7 +109,7 @@ fn checkbox_impl<S: HasIx>(comp: &'static str, s: &S, t: &Theme, icons: &Icons, 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
-                          checked: bool, enabled: bool, on_toggle: fn(&mut S)) -> El {
+                          checked: bool, enabled: bool, on_toggle: impl Fn(&mut S) + Clone + 'static) -> El {
     checkbox_impl("Checkbox", s, t, icons, scale, key, label, true, checked.into(), enabled, on_toggle)
 }
 
@@ -117,7 +118,7 @@ pub fn checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'st
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn bare_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
-                               checked: bool, enabled: bool, on_toggle: fn(&mut S)) -> El {
+                               checked: bool, enabled: bool, on_toggle: impl Fn(&mut S) + Clone + 'static) -> El {
     checkbox_impl("Checkbox", s, t, icons, scale, key, label, false, checked.into(), enabled, on_toggle)
 }
 
@@ -125,7 +126,7 @@ pub fn bare_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key:
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn tri_state_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
-                                    state: ToggleableState, enabled: bool, on_click: fn(&mut S)) -> El {
+                                    state: ToggleableState, enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static) -> El {
     checkbox_impl("TriStateCheckbox", s, t, icons, scale, key, label, true, state, enabled, on_click)
 }
 
@@ -133,7 +134,7 @@ pub fn tri_state_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32,
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn bare_tri_state_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
-                                         state: ToggleableState, enabled: bool, on_click: fn(&mut S)) -> El {
+                                         state: ToggleableState, enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static) -> El {
     checkbox_impl("TriStateCheckbox", s, t, icons, scale, key, label, false, state, enabled, on_click)
 }
 
@@ -141,7 +142,7 @@ pub fn bare_tri_state_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale:
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn radio<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
-                       selected: bool, enabled: bool, on_select: fn(&mut S)) -> El {
+                       selected: bool, enabled: bool, on_select: impl Fn(&mut S) + Clone + 'static) -> El {
     radio_impl(s, t, icons, scale, key, label, true, selected, enabled, on_select)
 }
 
@@ -150,14 +151,14 @@ pub fn radio<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'stati
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn bare_radio<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
-                            selected: bool, enabled: bool, on_select: fn(&mut S)) -> El {
+                            selected: bool, enabled: bool, on_select: impl Fn(&mut S) + Clone + 'static) -> El {
     radio_impl(s, t, icons, scale, key, label, false, selected, enabled, on_select)
 }
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 fn radio_impl<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
-                        shows_label: bool, selected: bool, enabled: bool, on_select: fn(&mut S)) -> El {
+                        shows_label: bool, selected: bool, enabled: bool, on_select: impl Fn(&mut S) + Clone + 'static) -> El {
     let caller = std::panic::Location::caller();
     let f = s.ix().state(key, enabled).with_selected(selected);
     let (m, cs) = (&t.radio_button.metrics, &t.radio_button.colors);
@@ -180,7 +181,8 @@ fn radio_impl<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'stat
     };
     let r = interactive::<S>(r, key, enabled);
     if !enabled { return r }
-    let r = r.on_press_tx(move |s: &mut S, tx| { tx.instant(); on_select(s) });
+    let press = on_select.clone();
+    let r = r.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s) });
     // The keyboard, as Compose's `selectable`, which Jewel's radio buttons use.
     on_activation_keys::<S>(r, key, on_select)
 }
@@ -212,6 +214,43 @@ mod tests {
         let mut rt = crate::ruwel::fonts::runtime(S { dark, ..S::default() }, view, (240.0, 112.0), Env::new(false, 2.0));
         rt.frame(0.0);
         rt.elements().into_iter().filter_map(|e| Some((e.text?, e.text_color?.hex().to_uppercase()))).collect()
+    }
+
+    struct Rows { ix: Ix, icons: Icons, checked: [bool; 3], picked: Option<usize> }
+    impl HasIx for Rows {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+    const CHECKS: [&str; 3] = ["check_0", "check_1", "check_2"];
+    const PICKS: [&str; 3] = ["pick_0", "pick_1", "pick_2"];
+
+    /// Checkboxes and radio buttons built from rows, each callback capturing its row's index
+    /// (#442): a press toggles or picks its own row only.
+    #[test]
+    fn callbacks_capture_their_row() {
+        fn rows_view(s: &Rows, _: &mut Cx<Rows>) -> El {
+            let t = Theme::light();
+            let mut c = col().padding(8.0).gap(4.0);
+            for i in 0..3 {
+                c = c.child(checkbox(s, &t, &s.icons, 2.0, CHECKS[i], "Row", s.checked[i], true, move |s: &mut Rows| s.checked[i] ^= true))
+                    .child(radio(s, &t, &s.icons, 2.0, PICKS[i], "Pick", s.picked == Some(i), true, move |s: &mut Rows| s.picked = Some(i)));
+            }
+            c
+        }
+        let rows = Rows { ix: Ix::default(), icons: Icons::new(Arc::new(|| {})).blocking(), checked: [false; 3], picked: None };
+        let mut rt: Runtime<Rows> = crate::ruwel::fonts::runtime(rows, rows_view, (240.0, 240.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        let click = |rt: &mut Runtime<Rows>, key: &str, t: f64| {
+            let (x, y) = rt.find(key).unwrap();
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.frame(t);
+            rt.pointer_up(x, y);
+            rt.frame(t + 0.05);
+        };
+        click(&mut rt, "check_2", 0.1);
+        click(&mut rt, "pick_1", 0.2);
+        assert_eq!((rt.state.checked, rt.state.picked), ([false, false, true], Some(1)));
     }
 
     #[test]
