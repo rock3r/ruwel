@@ -10,11 +10,12 @@
 //!   still takes the key (`handleDeleteKeyInput`).
 //! - Alt with Backspace or Delete clears the whole text.
 //! - Matches are kept by text (`allMatches`), so two rows with the same text share one result.
+use std::marker::PhantomData;
 use super::popup::PopupPositionProvider;
 use super::search::{self, MatchResult, MatchingCaseSensitivity, SpeedSearchMatcher};
 use super::lazy_tree::{self, TreeAccess};
 use super::list_selection::{ListRow, ListSelection};
-use super::selectable_list::{self, ListAccess};
+use super::selectable_list::{self, ListAccess, ListAccessor};
 use super::{Icons, Theme, list_selection};
 use rune::{Cx, El, Key, KeyEvent, Tx, col, el, row, text};
 use std::collections::HashMap;
@@ -224,18 +225,38 @@ impl SpeedSearch {
 pub const INPUT_KEY: &str = "SpeedSearchArea.Input";
 
 /// Where a speed search's state lives in the app's state.
-pub struct SearchAccess<S> { pub get: fn(&S) -> &SpeedSearch, pub get_mut: fn(&mut S) -> &mut SpeedSearch }
-impl<S> Clone for SearchAccess<S> { fn clone(&self) -> Self { *self } }
-impl<S> Copy for SearchAccess<S> {}
+/// Build it with [`SearchAccess::new`], in a `const` with `fn`s or in the view with closures that
+/// capture what they need, such as the row of a table the search is in (#442).
+pub struct SearchAccess<S, G = fn(&S) -> &SpeedSearch, M = fn(&mut S) -> &mut SpeedSearch> {
+    pub get: G,
+    pub get_mut: M,
+    /// The app's state type, which only the accessors name.
+    _s: PhantomData<fn(&S)>,
+}
+impl<S, G: Copy, M: Copy> Clone for SearchAccess<S, G, M> { fn clone(&self) -> Self { *self } }
+impl<S, G: Copy, M: Copy> Copy for SearchAccess<S, G, M> {}
+impl<S, G: Fn(&S) -> &SpeedSearch + Copy + 'static, M: Fn(&mut S) -> &mut SpeedSearch + Copy + 'static> SearchAccess<S, G, M> {
+    pub const fn new(get: G, get_mut: M) -> Self { SearchAccess { get, get_mut, _s: PhantomData } }
+}
+
+/// Where a speed search's state lives, as its functions reach it: a [`SearchAccess`].
+pub trait SearchAccessor<S>: Copy + 'static {
+    fn get<'a>(&self, s: &'a S) -> &'a SpeedSearch;
+    fn get_mut<'a>(&self, s: &'a mut S) -> &'a mut SpeedSearch;
+}
+impl<S: 'static, G: Fn(&S) -> &SpeedSearch + Copy + 'static, M: Fn(&mut S) -> &mut SpeedSearch + Copy + 'static> SearchAccessor<S> for SearchAccess<S, G, M> {
+    fn get<'a>(&self, s: &'a S) -> &'a SpeedSearch { (self.get)(s) }
+    fn get_mut<'a>(&self, s: &'a mut S) -> &'a mut SpeedSearch { (self.get_mut)(s) }
+}
 
 /// What a speed search searches: a selectable list (Jewel's `SpeedSearchableLazyColumn`) or a lazy
 /// tree (`SpeedSearchableTree`). Both take the same keys, step through their matches the same way
 /// and follow them with the same scroll effect, over their rows in order.
-pub(crate) enum Searched<S> { List(ListAccess<S>), Tree(TreeAccess<S>) }
-impl<S> Clone for Searched<S> { fn clone(&self) -> Self { *self } }
-impl<S> Copy for Searched<S> {}
+pub(crate) enum Searched<S, L> { List(L), Tree(TreeAccess<S>) }
+impl<S, L: Copy> Clone for Searched<S, L> { fn clone(&self) -> Self { *self } }
+impl<S, L: Copy> Copy for Searched<S, L> {}
 
-impl<S: super::HasIx> Searched<S> {
+impl<S: super::HasIx, L: ListAccessor<S>> Searched<S, L> {
     /// The entries the search matches. A list's are its rows' texts, none for a row that can't be
     /// selected (`textContent(item)?.takeIf { selectable(item) }`). A tree's are the texts of the
     /// rows it shows, depth first: Jewel's `toList` takes the nodes whose parent is open
@@ -243,7 +264,7 @@ impl<S: super::HasIx> Searched<S> {
     /// (`BasicLazyTree.kt` 106-115), so those are the rows that show.
     fn entries(self, s: &S) -> Vec<Option<String>> {
         match self {
-            Searched::List(a) => (a.get)(s).items.iter().map(|i| i.selectable.then(|| i.label.clone())).collect(),
+            Searched::List(a) => a.get(s).items.iter().map(|i| i.selectable.then(|| i.label.clone())).collect(),
             Searched::Tree(a) => (a.get)(s).rows().iter().map(|r| Some(r.label.to_string())).collect(),
         }
     }
@@ -253,7 +274,7 @@ impl<S: super::HasIx> Searched<S> {
     fn with_selection<R>(self, s: &mut S, f: impl FnOnce(&[ListRow], &mut ListSelection, Range<usize>) -> R) -> R {
         match self {
             Searched::List(a) => {
-                let l = (a.get_mut)(s);
+                let l = a.get_mut(s);
                 let mut sel = l.selection.clone();
                 let rows: Vec<ListRow> = l.items.iter().map(|i| ListRow { key: &i.key, selectable: i.selectable }).collect();
                 let r = f(&rows, &mut sel, l.visible.clone());
@@ -278,7 +299,7 @@ impl<S: super::HasIx> Searched<S> {
     }
 
     /// A key down on the list or tree keyed `key`, with this search over it.
-    fn key_down(self, s: &mut S, k: &KeyEvent, tx: &mut Tx, key: &'static str, search: SearchAccess<S>, row_h: f32) -> bool {
+    fn key_down(self, s: &mut S, k: &KeyEvent, tx: &mut Tx, key: &'static str, search: impl SearchAccessor<S>, row_h: f32) -> bool {
         match self {
             Searched::List(a) => selectable_list::key_down(s, k, tx, key, a, Some(search), row_h),
             Searched::Tree(a) => lazy_tree::key_down(s, k, tx, key, a, Some(search), row_h),
@@ -292,8 +313,8 @@ impl<S: super::HasIx> Searched<S> {
 /// (see [`follow_matches`]). The search input, keyed `input_key`, shows above the list (or below
 /// it) while the search shows ([`speed_search_input`]); its icon comes from `icons`, at `scale`.
 #[allow(clippy::too_many_arguments)]
-pub fn speed_searchable_lazy_column<S: super::HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: Option<&Icons>, scale: f32, key: &'static str,
-                                                input_key: &'static str, list: ListAccess<S>, search: SearchAccess<S>) -> El {
+pub fn speed_searchable_lazy_column<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>>(s: &S, cx: &Cx<S>, t: &Theme, icons: Option<&Icons>, scale: f32, key: &'static str,
+                                                input_key: &'static str, list: L, search: Q) -> El {
     // The input comes right after the list in the tree, so Tab from it goes on to what follows the
     // list, as Jewel's does. The list leaves the Tab order while the search shows (`column`), so
     // Shift+Tab goes back to what comes before it.
@@ -307,16 +328,16 @@ pub fn speed_searchable_lazy_column<S: super::HasIx>(s: &S, cx: &Cx<S>, t: &Them
 /// The search matches the rows the tree shows, each by its label; Left and Right hide it and go on
 /// to the tree, which opens, closes and moves as it does without a search.
 #[allow(clippy::too_many_arguments)]
-pub fn speed_searchable_tree<S: super::HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, scale: f32, key: &'static str,
-                                         input_key: &'static str, tree: TreeAccess<S>, search: SearchAccess<S>) -> El {
-    let input = speed_search_input(s, cx, t, Some(icons), scale, input_key, key, Searched::Tree(tree), search);
+pub fn speed_searchable_tree<S: super::HasIx, Q: SearchAccessor<S>>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, scale: f32, key: &'static str,
+                                         input_key: &'static str, tree: TreeAccess<S>, search: Q) -> El {
+    let input = speed_search_input(s, cx, t, Some(icons), scale, input_key, key, Searched::<S, ListAccess<S>>::Tree(tree), search);
     lazy_tree::column(s, t, icons, scale, key, tree, Some(search), input)
 }
 
 /// Finds the matches again among the entries of `target` ([`Searched::entries`]).
-fn refresh<S: super::HasIx>(s: &mut S, target: Searched<S>, search: SearchAccess<S>) {
+fn refresh<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>>(s: &mut S, target: Searched<S, L>, search: Q) {
     let entries = target.entries(s);
-    (search.get_mut)(s).refresh(entries.iter().map(Option::as_deref));
+    search.get_mut(s).refresh(entries.iter().map(Option::as_deref));
 }
 
 /// A hash of a search's entries, to tell when they change.
@@ -328,8 +349,8 @@ fn entries_hash<'a>(entries: impl IntoIterator<Item = Option<&'a str>>) -> u64 {
 }
 
 /// While the search shows, whether the entries changed since its matches were found.
-fn entries_changed<S: super::HasIx>(s: &S, target: Searched<S>, search: SearchAccess<S>) -> bool {
-    let ss = (search.get)(s);
+fn entries_changed<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>>(s: &S, target: Searched<S, L>, search: Q) -> bool {
+    let ss = search.get(s);
     ss.visible && ss.entries != entries_hash(target.entries(s).iter().map(Option::as_deref))
 }
 
@@ -338,7 +359,7 @@ fn entries_changed<S: super::HasIx>(s: &S, target: Searched<S>, search: SearchAc
 /// while the rows differ from those the matches were found among, the list carries this empty
 /// element: its first layout finds the matches again and lets the selection follow them, and the
 /// next view, with the matches up to date, leaves it out.
-pub(crate) fn entries_watch<S: super::HasIx>(s: &S, key: &'static str, target: Searched<S>, search: SearchAccess<S>, row_h: f32) -> Option<El> {
+pub(crate) fn entries_watch<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>>(s: &S, key: &'static str, target: Searched<S, L>, search: Q, row_h: f32) -> Option<El> {
     if !entries_changed(s, target, search) { return None }
     Some(rune::el().w(0.0).h(0.0).a11y_hidden().on_layout_tx(move |s: &mut S, _, tx| {
         if !entries_changed(s, target, search) { return }
@@ -350,21 +371,21 @@ pub(crate) fn entries_watch<S: super::HasIx>(s: &S, key: &'static str, target: S
 /// The list's preview of a key (`processKeyEvent` in its `onPreviewKeyEvent`): the search takes the
 /// keys it types. The input shows with the first character and takes the focus, as Jewel's field
 /// asks for it; when the search hides, the focus goes back to the list. True when it took the key.
-pub(crate) fn list_key_preview<S: super::HasIx>(s: &mut S, k: &KeyEvent, tx: &mut Tx, key: &'static str, target: Searched<S>,
-                                           search: SearchAccess<S>, row_h: f32) -> bool {
-    let was_visible = (search.get)(s).visible;
-    let out = (search.get_mut)(s).key(k, cfg!(target_os = "macos"));
+pub(crate) fn list_key_preview<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>>(s: &mut S, k: &KeyEvent, tx: &mut Tx, key: &'static str, target: Searched<S, L>,
+                                           search: Q, row_h: f32) -> bool {
+    let was_visible = search.get(s).visible;
+    let out = search.get_mut(s).key(k, cfg!(target_os = "macos"));
     if out.changed {
         refresh(s, target, search);
         follow_matches(s, tx, key, target, search, row_h);
     }
-    let visible = (search.get)(s).visible;
+    let visible = search.get(s).visible;
     // The caret starts to blink again, shown, on every change of the text or the caret.
-    if out.took { (search.get_mut)(s).caret_epoch = tx.clock() }
+    if out.took { search.get_mut(s).caret_epoch = tx.clock() }
     if !was_visible && visible { tx.instant(); tx.focus(INPUT_KEY, false) }
     if was_visible && !visible {
         dismissed(s, target);
-        (search.get_mut)(s).returning = true;
+        search.get_mut(s).returning = true;
         tx.focus(key, false);
     }
     out.took
@@ -373,11 +394,11 @@ pub(crate) fn list_key_preview<S: super::HasIx>(s: &mut S, k: &KeyEvent, tx: &mu
 /// When the search hides, the list's anchor goes back to its first selected row (the dismissal
 /// branch of `SpeedSearchableLazyColumnScrollEffect`).
 /// `dismissOnLoseFocus`: the input lost the focus, so the search hides.
-pub(crate) fn hide_on_focus_loss<S: super::HasIx>(s: &mut S, target: Searched<S>, search: SearchAccess<S>) {
-    if (search.get_mut)(s).hide() { dismissed(s, target); refresh(s, target, search) }
+pub(crate) fn hide_on_focus_loss<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>>(s: &mut S, target: Searched<S, L>, search: Q) {
+    if search.get_mut(s).hide() { dismissed(s, target); refresh(s, target, search) }
 }
 
-fn dismissed<S: super::HasIx>(s: &mut S, target: Searched<S>) {
+fn dismissed<S: super::HasIx, L: ListAccessor<S>>(s: &mut S, target: Searched<S, L>) {
     target.with_selection(s, |rows, sel, _| {
         if let Some(i) = rows.iter().position(|r| sel.is_selected(r.key)) { sel.anchor = Some(i) }
     });
@@ -394,8 +415,8 @@ fn dismissed<S: super::HasIx>(s: &mut S, target: Searched<S>) {
 /// With no match, the anchor goes to the first selected row. As Jewel's `scrollToItem`, a list
 /// that shows 6 rows or fewer doesn't scroll (**Q**: its range without 2 rows above and 4 below is
 /// empty), so a match below it stays out of view.
-pub(crate) fn follow_matches<S: super::HasIx>(s: &mut S, tx: &mut Tx, key: &'static str, target: Searched<S>, search: SearchAccess<S>, row_h: f32) {
-    let ss = (search.get)(s);
+pub(crate) fn follow_matches<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>>(s: &mut S, tx: &mut Tx, key: &'static str, target: Searched<S, L>, search: Q, row_h: f32) {
+    let ss = search.get(s);
     if !ss.visible { return }
     let matching = ss.matching_indexes().to_vec();
     // `visibleItemsRange`: the rows that show, partly shown ones included.
@@ -452,9 +473,9 @@ impl PopupPositionProvider for EdgeProvider {
 /// into the window when there is no room above the list, and right when there is none to its left.
 /// Unlike a popup, an ancestor that clips the list clips it too.
 #[allow(clippy::too_many_arguments)]
-fn speed_search_input<S: super::HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: Option<&Icons>, scale: f32, input_key: &'static str,
-                                  list_key: &'static str, target: Searched<S>, search: SearchAccess<S>) -> Option<El> {
-    let ss = (search.get)(s);
+fn speed_search_input<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>>(s: &S, cx: &Cx<S>, t: &Theme, icons: Option<&Icons>, scale: f32, input_key: &'static str,
+                                  list_key: &'static str, target: Searched<S, L>, search: Q) -> Option<El> {
+    let ss = search.get(s);
     if !ss.visible { return None }
     let row_h = target.row_h(t);
     let field = search_field(t, icons, scale, ss, !ss.has_matches())
@@ -628,6 +649,42 @@ mod tests {
         assert!(!ss.has_matches() && ss.search_text() == "scr");
     }
 
+    /// Searchable lists built from rows, each reaching its list and its search through closures that
+    /// capture the row's index (#442): typing into a row's list opens that row's search only.
+    #[test]
+    fn accessors_capture_their_row() {
+        use crate::ruwel::list_selection::SelectionMode;
+        use crate::ruwel::selectable_list::{ListItem, SelectableList};
+        use rune::{Env, Mods, col};
+        struct Rows { ix: crate::ruwel::Ix, lists: [SelectableList; 2], searches: [SpeedSearch; 2] }
+        impl crate::ruwel::HasIx for Rows { fn ix(&self) -> &crate::ruwel::Ix { &self.ix } fn ix_mut(&mut self) -> &mut crate::ruwel::Ix { &mut self.ix } }
+        const KEYS: [(&str, &str); 2] = [("files_0", "input_0"), ("files_1", "input_1")];
+        fn rows_view(s: &Rows, cx: &mut Cx<Rows>) -> El {
+            let t = &Theme::light();
+            let mut root = col().gap(8.0).pl(16.0).pt(40.0);
+            for (r, (key, input)) in KEYS.into_iter().enumerate() {
+                let list = ListAccess::new(move |s: &Rows| &s.lists[r], move |s: &mut Rows| &mut s.lists[r]);
+                let search = SearchAccess::new(move |s: &Rows| &s.searches[r], move |s: &mut Rows| &mut s.searches[r]);
+                root = root.child(col().w(220.0).h(100.0).child(speed_searchable_lazy_column(s, cx, t, None, 2.0, key, input, list, search)));
+            }
+            root
+        }
+        let list = |p: &str| SelectableList::new(vec![ListItem::new(format!("{p}a"), "Alpha.kt"), ListItem::new(format!("{p}b"), "Beta.kt")], SelectionMode::Single);
+        let st = Rows { ix: Default::default(), lists: [list("r0_"), list("r1_")], searches: [SpeedSearch::default(), SpeedSearch::default()] };
+        let mut rt = crate::ruwel::fonts::runtime(st, rows_view, (260.0, 360.0), Env::new(false, 2.0));
+        for _ in 0..20 { rt.frame(1.0 / 60.0); }
+        let (x, y) = rt.find("r1_a").unwrap();
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.frame(0.4); rt.pointer_up(x, y);
+        for i in 0..20 { rt.frame(0.5 + f64::from(i) / 60.0); }
+        rt.key(KeyEvent { key: Key::Text("b".into()), mods: Mods::default() });
+        rt.key_up(KeyEvent { key: Key::Text("b".into()), mods: Mods::default() });
+        for i in 0..20 { rt.frame(1.0 + f64::from(i) / 60.0); }
+        assert!(!rt.state.searches[0].visible, "row zero's search stays shut");
+        assert!(rt.state.searches[1].visible, "row one's search opened");
+        assert_eq!(rt.state.lists[1].selected_keys(), ["r1_b"], "row one's selection follows the match");
+        assert!(rt.state.lists[0].selected_keys().is_empty());
+    }
+
     /// The list with its search, in a window as the fixture lays it out.
     mod list {
         use super::super::*;
@@ -637,8 +694,8 @@ mod tests {
 
         pub struct St { ix: crate::ruwel::Ix, pub list: SelectableList, pub search: SpeedSearch, pub height: f32 }
         impl crate::ruwel::HasIx for St { fn ix(&self) -> &crate::ruwel::Ix { &self.ix } fn ix_mut(&mut self) -> &mut crate::ruwel::Ix { &mut self.ix } }
-        const LIST: ListAccess<St> = ListAccess { get: |s| &s.list, get_mut: |s| &mut s.list };
-        const SEARCH: SearchAccess<St> = SearchAccess { get: |s| &s.search, get_mut: |s| &mut s.search };
+        const LIST: ListAccess<St> = ListAccess::new(|s| &s.list, |s| &mut s.list);
+        const SEARCH: SearchAccess<St> = SearchAccess::new(|s| &s.search, |s| &mut s.search);
         const NAMES: [&str; 14] = ["Alpha.kt", "build.gradle.kts", "settings.gradle.kts", "Beta.kt", "Gamma.kt", "Delta.kt", "Main.kt",
             "Epsilon.kt", "SettingsScreen.kt", "Zeta.kt", "Eta.kt", "Theta.kt", "UrlUtils.kt", "Iota.kt"];
 
@@ -845,7 +902,7 @@ mod tests {
         pub struct St { ix: crate::ruwel::Ix, pub tree: LazyTree, pub search: SpeedSearch }
         impl crate::ruwel::HasIx for St { fn ix(&self) -> &crate::ruwel::Ix { &self.ix } fn ix_mut(&mut self) -> &mut crate::ruwel::Ix { &mut self.ix } }
         const TREE: TreeAccess<St> = TreeAccess { get: |s| &s.tree, get_mut: |s| &mut s.tree, on_click: |_, _| {}, on_double_click: |_, _| {} };
-        const SEARCH: SearchAccess<St> = SearchAccess { get: |s| &s.search, get_mut: |s| &mut s.search };
+        const SEARCH: SearchAccess<St> = SearchAccess::new(|s| &s.search, |s| &mut s.search);
 
         fn view(s: &St, cx: &mut Cx<St>) -> El {
             let t = &Theme::light();

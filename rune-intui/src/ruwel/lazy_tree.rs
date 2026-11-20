@@ -21,7 +21,7 @@
 use super::icons::{IconHints, Icons};
 use super::list_selection::{self, Bindings, KeySet, ListKey, ListRow, ListSelection, Mods, SelectionMode};
 use super::tree::{self, Click, ClickHolder, TreeItem, TreeKey, TreeKeyName, TreeRow};
-use super::speed_search::{self, SearchAccess, Searched};
+use super::speed_search::{self, SearchAccess, Searched, SearchAccessor};
 use super::Theme;
 use rune::{El, GrowthSpec, Key, ScrollSpec, col, el, row, text};
 use std::collections::HashSet;
@@ -122,17 +122,17 @@ struct Row { key: String, label: String, depth: usize, node: bool, open: bool, s
 /// Jewel's `LazyTree`: the tree keyed `key`, its state at `access`, its rows drawn from
 /// `theme.lazy_tree` with the chevrons from `icons`. The caller sizes it; its rows scroll inside it.
 pub fn lazy_tree<S: super::HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, access: TreeAccess<S>) -> El {
-    column(s, t, icons, scale, key, access, None, None)
+    column(s, t, icons, scale, key, access, None::<SearchAccess<S>>, None)
 }
 
 /// The tree, with a speed search over it when `search` is given (`speed_search`), and its search
 /// input. The input is the tree's first child, so that in Rune's Tab order it takes the tree's own
 /// place, before the chevrons.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn column<S: super::HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, access: TreeAccess<S>,
-                                 search: Option<SearchAccess<S>>, input: Option<El>) -> El {
+pub(crate) fn column<S: super::HasIx, Q: SearchAccessor<S>>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, access: TreeAccess<S>,
+                                 search: Option<Q>, input: Option<El>) -> El {
     let tr = (access.get)(s);
-    let ss = search.map(|a| (a.get)(s)).filter(|ss| ss.visible);
+    let ss = search.map(|a| a.get(s)).filter(|ss| ss.visible);
     let flat = tr.rows();
     let rows: Rc<Vec<Row>> = Rc::new(flat.iter().enumerate().map(|(i, r)| {
         let sel = |j: Option<usize>| j.and_then(|j| flat.get(j)).is_some_and(|r| tr.selection.is_selected(r.key));
@@ -178,8 +178,8 @@ pub(crate) fn column<S: super::HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f3
             tx.instant();
             // The focus goes to the search's input and back while the tree keeps it in Jewel: the
             // tree's own focus rules don't run for that.
-            let searching = search.is_some_and(|a| (a.get)(s).visible || (a.get)(s).returning);
-            if let Some(a) = search { (a.get_mut)(s).returning = false }
+            let searching = search.is_some_and(|a| a.get(s).visible || a.get(s).returning);
+            if let Some(a) = search { a.get_mut(s).returning = false }
             let tr = (access.get_mut)(s);
             tr.focused = focused;
             if focused && !searching {
@@ -200,7 +200,7 @@ pub(crate) fn column<S: super::HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f3
         .child(input.unwrap_or_else(|| el().a11y_hidden()))
         .child(beside)
         .child(viewport)
-        .children(search.and_then(|a| speed_search::entries_watch(s, key, Searched::Tree(access), a, row_h)))
+        .children(search.and_then(|a| speed_search::entries_watch(s, key, Searched::<S, super::selectable_list::ListAccess<S>>::Tree(access), a, row_h)))
 }
 
 /// A key down on the tree keyed `key`: the speed search's first, when there is one, then the
@@ -208,13 +208,13 @@ pub(crate) fn column<S: super::HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f3
 /// shows. While a search shows text, Down and Up step through its matches, and Select All does
 /// nothing (`SpeedSearchableLazyColumnKeyActions`, which `SpeedSearchableTree` wraps around the
 /// tree's key actions); Left and Right stay the tree's.
-pub(crate) fn key_down<S: super::HasIx>(s: &mut S, k: &rune::KeyEvent, tx: &mut rune::Tx, key: &'static str, access: TreeAccess<S>,
-                                    search: Option<SearchAccess<S>>, row_h: f32) -> bool {
-    if let Some(a) = search && speed_search::list_key_preview(s, k, tx, key, Searched::Tree(access), a, row_h) { return true }
+pub(crate) fn key_down<S: super::HasIx, Q: SearchAccessor<S>>(s: &mut S, k: &rune::KeyEvent, tx: &mut rune::Tx, key: &'static str, access: TreeAccess<S>,
+                                    search: Option<Q>, row_h: f32) -> bool {
+    if let Some(a) = search && speed_search::list_key_preview(s, k, tx, key, Searched::<S, super::selectable_list::ListAccess<S>>::Tree(access), a, row_h) { return true }
     if k.key == Key::Tab { return false }
     let viewport_key = format!("{key}_viewport");
     let mods = Mods { shift: k.mods.shift, ctrl: k.mods.ctrl, meta: k.mods.cmd };
-    let searching = search.map(|a| (a.get)(s)).filter(|ss| ss.visible);
+    let searching = search.map(|a| a.get(s)).filter(|ss| ss.visible);
     let matching = searching.filter(|ss| !ss.search_text().is_empty()).map(|ss| ss.matching_indexes().to_vec());
     let select_all_blocked = searching.is_some();
     let tr = (access.get_mut)(s);
@@ -258,7 +258,7 @@ pub(crate) fn key_down<S: super::HasIx>(s: &mut S, k: &rune::KeyEvent, tx: &mut 
         tx.instant();
         if let Some(first) = to { tx.scroll_to_y(viewport_key, first as f32 * row_h) }
     }
-    if changed && let Some(a) = search { speed_search::follow_matches(s, tx, key, Searched::Tree(access), a, row_h) }
+    if changed && let Some(a) = search { speed_search::follow_matches(s, tx, key, Searched::<S, super::selectable_list::ListAccess<S>>::Tree(access), a, row_h) }
     handled || scrolling
 }
 
@@ -278,13 +278,13 @@ fn list_key(k: &Key) -> Option<ListKey> {
 /// pointer comes up inside after going down there. A press while the tree's search shows takes the
 /// focus off its input, which hides the search (`dismissOnLoseFocus`): it hides first, so the tree
 /// is back in the Tab order and takes the focus.
-fn press_layer<S: super::HasIx>(tree: &'static str, hide: Option<(TreeAccess<S>, SearchAccess<S>)>, down: impl Fn(&mut S, &mut rune::Tx) + 'static,
+fn press_layer<S: super::HasIx, Q: SearchAccessor<S>>(tree: &'static str, hide: Option<(TreeAccess<S>, Q)>, down: impl Fn(&mut S, &mut rune::Tx) + 'static,
                            up: impl Fn(&mut S, &mut rune::Tx) + 'static) -> El {
     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden()
         .on_drag(move |s: &mut S, d, tx| { super::interaction::note_press(s, d.phase); match d.phase {
             rune::Phase::Down => {
                 tx.instant();
-                if let Some((t, a)) = hide { speed_search::hide_on_focus_loss(s, Searched::Tree(t), a) }
+                if let Some((t, a)) = hide { speed_search::hide_on_focus_loss(s, Searched::<S, super::selectable_list::ListAccess<S>>::Tree(t), a) }
                 down(s, tx);
                 tx.focus(tree, false)
             }
@@ -298,7 +298,7 @@ fn mods(tx: &rune::Tx) -> Mods { let m = tx.mods(); Mods { shift: m.shift, ctrl:
 /// Row `i` (`BasicLazyTree.kt:153-257`): the outer padding, the background with its corners, the
 /// inner padding and the indent, then the chevron of a node and the label.
 #[allow(clippy::too_many_arguments)]
-fn tree_row<S: super::HasIx>(t: &Theme, chevrons: &(El, El), tree_key: &'static str, access: TreeAccess<S>, search: Option<SearchAccess<S>>,
+fn tree_row<S: super::HasIx, Q: SearchAccessor<S>>(t: &Theme, chevrons: &(El, El), tree_key: &'static str, access: TreeAccess<S>, search: Option<Q>,
                         r: &Row, active: bool) -> El {
     let hide = search.map(|a| (access, a));
     let (c, m) = (&t.lazy_tree.colors, &t.lazy_tree.metrics);

@@ -10,14 +10,17 @@ A selectable list shows rows that the user selects with the pointer and the keyb
 `SimpleListItem`:
 
 ```rust
-let access = ListAccess { get: |s: &App| &s.files, get_mut: |s: &mut App| &mut s.files };
+let access = ListAccess::new(|s: &App| &s.files, |s: &mut App| &mut s.files);
 col().w(220.0).h(240.0).child(selectable_lazy_column(s, t, "files", access))
 ```
 
 The app keeps each list's state in a `SelectableList`: its rows (`ListItem`, with a key, a text, and
 whether it can be selected), its `SelectionMode` (`Single` or `Multiple`), its selection, and what
 the list last reported about itself. `SelectableList::selected_keys` gives the selected rows in list
-order. The caller sizes the list, and its rows scroll inside it.
+order. The caller sizes the list, and its rows scroll inside it. `ListAccess::new` takes `fn`s, in a
+`const`, or closures that capture what they need, such as the row of a table the list is in:
+`ListAccess::new(move |s: &App| &s.rows[i].files, move |s: &mut App| &mut s.rows[i].files)`. A
+speed search's `SearchAccess::new` takes the same.
 
 The rows are built with Rune's `El::virtual_rows`, so a commit builds only the rows around the
 viewport, however long the list is. A unit test checks a list of 10,000 rows.
@@ -265,8 +268,8 @@ draws the search's input itself, under the second key it is given. For that it n
 `Cx`, the icons and the display scale, as in this view:
 
 ```rust
-const FILES: ListAccess<App> = ListAccess { get: |s| &s.files, get_mut: |s| &mut s.files };
-const SEARCH: SearchAccess<App> = SearchAccess { get: |s| &s.search, get_mut: |s| &mut s.search };
+const FILES: ListAccess<App> = ListAccess::new(|s| &s.files, |s| &mut s.files);
+const SEARCH: SearchAccess<App> = SearchAccess::new(|s| &s.search, |s| &mut s.search);
 
 col().w(220.0).h(240.0)
     .child(speed_searchable_lazy_column(s, cx, t, Some(&icons), scale, "files", "files_input", FILES, SEARCH))
@@ -382,7 +385,7 @@ does. The app keeps a `SpeedSearch` beside the tree's `LazyTree`:
 const PROJECT: TreeAccess<App> = TreeAccess {
     get: |s| &s.project, get_mut: |s| &mut s.project, on_click: |_, _| {}, on_double_click: |_, _| {},
 };
-const SEARCH: SearchAccess<App> = SearchAccess { get: |s| &s.search, get_mut: |s| &mut s.search };
+const SEARCH: SearchAccess<App> = SearchAccess::new(|s| &s.search, |s| &mut s.search);
 
 col().w(220.0).h(240.0)
     .child(speed_searchable_tree(s, cx, t, &icons, scale, "project", "project_input", PROJECT, SEARCH))

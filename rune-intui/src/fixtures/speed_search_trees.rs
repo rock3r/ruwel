@@ -47,7 +47,7 @@ impl HasIx for State {
 }
 
 const TREE: TreeAccess<State> = TreeAccess { get: |s| &s.tree, get_mut: |s| &mut s.tree, on_click: |_, _| {}, on_double_click: |_, _| {} };
-const SEARCH: SearchAccess<State> = SearchAccess { get: |s| &s.search, get_mut: |s| &mut s.search };
+const SEARCH: SearchAccess<State> = SearchAccess::new(|s| &s.search, |s| &mut s.search);
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = &Theme::light();

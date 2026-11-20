@@ -18,8 +18,9 @@
 //!
 //! The rows are built by index with Rune's `El::virtual_rows`, so only those around the viewport
 //! exist, however long the list is.
+use std::marker::PhantomData;
 use super::list_selection::{self, Bindings, ListKey, ListRow, ListSelection, Mods, SelectionMode};
-use super::speed_search::{self, SearchAccess, Searched};
+use super::speed_search::{self, SearchAccess, Searched, SearchAccessor};
 use super::Theme;
 use rune::{El, GrowthSpec, Key, ScrollSpec, col, el, row, text};
 use std::ops::Range;
@@ -73,9 +74,30 @@ impl SelectableList {
 }
 
 /// Where a list's state lives in the app's state: one function to read it, one to change it.
-pub struct ListAccess<S> { pub get: fn(&S) -> &SelectableList, pub get_mut: fn(&mut S) -> &mut SelectableList }
-impl<S> Clone for ListAccess<S> { fn clone(&self) -> Self { *self } }
-impl<S> Copy for ListAccess<S> {}
+///
+/// Build it with [`ListAccess::new`], in a `const` with `fn`s or in the view with closures that
+/// capture what they need, such as the row of a table the list is in (#442).
+pub struct ListAccess<S, G = fn(&S) -> &SelectableList, M = fn(&mut S) -> &mut SelectableList> {
+    pub get: G,
+    pub get_mut: M,
+    /// The app's state type, which only the accessors name.
+    _s: PhantomData<fn(&S)>,
+}
+impl<S, G: Copy, M: Copy> Clone for ListAccess<S, G, M> { fn clone(&self) -> Self { *self } }
+impl<S, G: Copy, M: Copy> Copy for ListAccess<S, G, M> {}
+impl<S, G: Fn(&S) -> &SelectableList + Copy + 'static, M: Fn(&mut S) -> &mut SelectableList + Copy + 'static> ListAccess<S, G, M> {
+    pub const fn new(get: G, get_mut: M) -> Self { ListAccess { get, get_mut, _s: PhantomData } }
+}
+
+/// Where a list's state lives, as the list's functions reach it: a [`ListAccess`].
+pub trait ListAccessor<S>: Copy + 'static {
+    fn get<'a>(&self, s: &'a S) -> &'a SelectableList;
+    fn get_mut<'a>(&self, s: &'a mut S) -> &'a mut SelectableList;
+}
+impl<S: 'static, G: Fn(&S) -> &SelectableList + Copy + 'static, M: Fn(&mut S) -> &mut SelectableList + Copy + 'static> ListAccessor<S> for ListAccess<S, G, M> {
+    fn get<'a>(&self, s: &'a S) -> &'a SelectableList { (self.get)(s) }
+    fn get_mut<'a>(&self, s: &'a mut S) -> &'a mut SelectableList { (self.get_mut)(s) }
+}
 
 /// Jewel's `SimpleListItem` with a text: a row `row_height` tall, its background drawn inside the
 /// outer padding with rounded corners, and one line of text, ellipsized, inside the inner padding.
@@ -177,19 +199,19 @@ pub(crate) fn matched_label(t: &Theme, label: &str, content: rune::Color, matche
 
 /// Jewel's `SelectableLazyColumn`: the list keyed `key`, its state at `access`, its rows drawn as
 /// [`simple_list_item`]. The caller sizes it; its rows scroll inside it.
-pub fn selectable_lazy_column<S: super::HasIx>(s: &S, t: &Theme, key: &'static str, access: ListAccess<S>) -> El { column(s, t, key, access, None) }
+pub fn selectable_lazy_column<S: super::HasIx, L: ListAccessor<S>>(s: &S, t: &Theme, key: &'static str, access: L) -> El { column(s, t, key, access, None::<SearchAccess<S>>) }
 
 /// The list, with a speed search over it when `search` is given (`speed_search`).
-pub(crate) fn column<S: super::HasIx>(s: &S, t: &Theme, key: &'static str, access: ListAccess<S>, search: Option<SearchAccess<S>>) -> El {
-    let l = (access.get)(s);
+pub(crate) fn column<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>>(s: &S, t: &Theme, key: &'static str, access: L, search: Option<Q>) -> El {
+    let l = access.get(s);
     let row_h = t.global_metrics.row_height;
     let theme = t.clone();
     let viewport_key = format!("{key}_viewport");
     let rows = col().key(viewport_key.clone()).role("presentation").w_full().growth(GrowthSpec::default())
         .virtual_rows(l.items.len(), row_h,
-            move |s: &S, i| (access.get)(s).items[i].key.as_str().into(),
+            move |s: &S, i| access.get(s).items[i].key.as_str().into(),
             move |s: &S, i| list_row(s, &theme, key, access, search, i))
-        .on_visible_rows(move |s: &mut S, r| { (access.get_mut)(s).visible = r; false });
+        .on_visible_rows(move |s: &mut S, r| { access.get_mut(s).visible = r; false });
     // The rows scroll in a viewport of their own, with no key and no role, as in
     // `scrollable_container`: Rune exposes it as a scroll view that clips, so the rows' bounds in the
     // accessibility tree follow the scroll (#217). Left out of the tree ("presentation"), it took the
@@ -205,16 +227,16 @@ pub(crate) fn column<S: super::HasIx>(s: &S, t: &Theme, key: &'static str, acces
         .keeps_text_selection().on_drag(|s: &mut S, d, _| super::interaction::note_press(s, d.phase));
     // While the search shows, its input has the focus and comes next in the Tab order: the list
     // leaves the order, so Shift+Tab from the input goes to what comes before the list.
-    let searching = search.is_some_and(|a| (a.get)(s).visible);
+    let searching = search.is_some_and(|a| a.get(s).visible);
     col().key(key).role("group").w_full().h_full()
         .focusable(!searching).no_focus_ring()
         .on_focus_change(move |s: &mut S, focused, tx| {
             tx.instant();
             // The focus goes to the search's input and back while the list keeps it in Jewel
             // (`speed_search`): the list's own focus rules don't run for that.
-            let searching = search.is_some_and(|a| (a.get)(s).visible || (a.get)(s).returning);
-            if let Some(a) = search { (a.get_mut)(s).returning = false }
-            let l = (access.get_mut)(s);
+            let searching = search.is_some_and(|a| a.get(s).visible || a.get(s).returning);
+            if let Some(a) = search { a.get_mut(s).returning = false }
+            let l = access.get_mut(s);
             l.focused = focused;
             if focused && !searching {
                 let rows: Vec<ListRow> = l.rows();
@@ -241,18 +263,18 @@ pub(crate) fn column<S: super::HasIx>(s: &S, t: &Theme, key: &'static str, acces
 
 /// A key down on the list keyed `key`: the speed search's first, when there is one, then the list's.
 /// The search's input calls it too, as the list takes the keys in Jewel while the input shows.
-pub(crate) fn key_down<S: super::HasIx>(s: &mut S, k: &rune::KeyEvent, tx: &mut rune::Tx, key: &'static str, access: ListAccess<S>,
-                                    search: Option<SearchAccess<S>>, row_h: f32) -> bool {
+pub(crate) fn key_down<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>>(s: &mut S, k: &rune::KeyEvent, tx: &mut rune::Tx, key: &'static str, access: L,
+                                    search: Option<Q>, row_h: f32) -> bool {
     let viewport_key = format!("{key}_viewport");
     if let Some(a) = search && speed_search::list_key_preview(s, k, tx, key, Searched::List(access), a, row_h) { return true }
     if k.key == Key::Tab { return false }
     let mods = Mods { shift: k.mods.shift, ctrl: k.mods.ctrl, meta: k.mods.cmd };
     // While a search shows text, Down and Up step through its matches, and Select All does nothing
     // (`SpeedSearchableLazyColumnKeyActions`).
-    let searching = search.map(|a| (a.get)(s)).filter(|ss| ss.visible);
+    let searching = search.map(|a| a.get(s)).filter(|ss| ss.visible);
     let matching = searching.filter(|ss| !ss.search_text().is_empty()).map(|ss| ss.matching_indexes().to_vec());
     let select_all_blocked = searching.is_some();
-    let l = (access.get_mut)(s);
+    let l = access.get_mut(s);
     let rows: Vec<ListRow> = l.rows();
     let mut sel = l.selection.clone();
     l.reconcile(&rows, &mut sel);
@@ -301,9 +323,9 @@ fn list_key(k: &Key) -> Option<ListKey> {
 
 /// Row `i`: keyed by its item's key, with the selected look while selected, and a press that acts
 /// when the pointer goes down.
-fn list_row<S: super::HasIx>(s: &S, t: &Theme, list_key: &'static str, access: ListAccess<S>, search: Option<SearchAccess<S>>, i: usize) -> El {
-    let l = (access.get)(s);
-    let ss = search.map(|a| (a.get)(s));
+fn list_row<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>>(s: &S, t: &Theme, list_key: &'static str, access: L, search: Option<Q>, i: usize) -> El {
+    let l = access.get(s);
+    let ss = search.map(|a| a.get(s));
     let item = &l.items[i];
     let selected = l.selection.is_selected(&item.key);
     let row_key = item.key.clone();
@@ -322,7 +344,7 @@ fn list_row<S: super::HasIx>(s: &S, t: &Theme, list_key: &'static str, access: L
             tx.focus(list_key, false);
             let m = tx.mods();
             let mods = Mods { shift: m.shift, ctrl: m.ctrl, meta: m.cmd };
-            let l = (access.get_mut)(s);
+            let l = access.get_mut(s);
             let rows: Vec<ListRow> = l.rows();
             let mut sel = l.selection.clone();
             l.reconcile(&rows, &mut sel);
@@ -347,6 +369,35 @@ mod tests {
     use super::*;
     use crate::ruwel::list_selection::ListSelection;
     use rune::{Cx, Env, KeyEvent, Runtime};
+
+    /// Lists built from rows, each reaching its state through closures that capture the row's index
+    /// (#442): a click on an item selects it in its own row's list only.
+    #[test]
+    fn accessors_capture_their_row() {
+        struct Rows { ix: crate::ruwel::Ix, lists: [SelectableList; 2] }
+        impl crate::ruwel::HasIx for Rows {
+            fn ix(&self) -> &crate::ruwel::Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut crate::ruwel::Ix { &mut self.ix }
+        }
+        fn rows_view(s: &Rows, _: &mut Cx<Rows>) -> El {
+            let t = Theme::light();
+            let mut root = col().gap(8.0);
+            for (r, key) in ["list_0", "list_1"].into_iter().enumerate() {
+                let access = ListAccess::new(move |s: &Rows| &s.lists[r], move |s: &mut Rows| &mut s.lists[r]);
+                root = root.child(col().w(200.0).h(80.0).child(selectable_lazy_column(s, &t, key, access)));
+            }
+            root
+        }
+        let list = |p: &str| SelectableList::new(vec![ListItem::new(format!("{p}a"), "A"), ListItem::new(format!("{p}b"), "B")], SelectionMode::Single);
+        let st = Rows { ix: crate::ruwel::Ix::default(), lists: [list("r0_"), list("r1_")] };
+        let mut rt = crate::ruwel::fonts::runtime(st, rows_view, (240.0, 200.0), Env::new(false, 2.0));
+        for _ in 0..10 { rt.frame(1.0 / 60.0); }
+        let (x, y) = rt.find("r1_b").unwrap();
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.frame(0.3); rt.pointer_up(x, y);
+        for i in 0..6 { rt.frame(0.4 + f64::from(i) / 60.0); }
+        assert!(rt.state.lists[0].selected_keys().is_empty(), "row zero's list keeps no selection");
+        assert_eq!(rt.state.lists[1].selected_keys(), ["r1_b"]);
+    }
 
     /// Inter 13 in a 17-point line: Rune's line box is 15.5 points, Inter's natural height 15.73.
     /// Compose's box reaches a descent's share of 17 - 15.73 below the line box, 0.253 points, and
@@ -378,7 +429,7 @@ mod tests {
 
     struct St { ix: crate::ruwel::Ix, list: SelectableList, height: f32 }
     impl crate::ruwel::HasIx for St { fn ix(&self) -> &crate::ruwel::Ix { &self.ix } fn ix_mut(&mut self) -> &mut crate::ruwel::Ix { &mut self.ix } }
-    const ACCESS: ListAccess<St> = ListAccess { get: |s| &s.list, get_mut: |s| &mut s.list };
+    const ACCESS: ListAccess<St> = ListAccess::new(|s| &s.list, |s| &mut s.list);
     fn view(s: &St, _: &mut Cx<St>) -> El {
         let t = Theme::light();
         col().child(col().w(200.0).h(s.height).child(selectable_lazy_column(s, &t, "list", ACCESS)))
@@ -560,7 +611,7 @@ mod shadow_tests {
     use rune::{Cx, Env, KeyEvent};
     struct St { ix: crate::ruwel::Ix, list: SelectableList }
     impl crate::ruwel::HasIx for St { fn ix(&self) -> &crate::ruwel::Ix { &self.ix } fn ix_mut(&mut self) -> &mut crate::ruwel::Ix { &mut self.ix } }
-    const A: ListAccess<St> = ListAccess { get: |s| &s.list, get_mut: |s| &mut s.list };
+    const A: ListAccess<St> = ListAccess::new(|s| &s.list, |s| &mut s.list);
     fn view(s: &St, _: &mut Cx<St>) -> El {
         crate::ruwel::view_pass(|| col().child(col().w(200.0).h(168.0).child(selectable_lazy_column(s, &Theme::light(), "list", A))))
     }
@@ -591,7 +642,7 @@ mod focus_return_tests {
     use rune::{Cx, Env, KeyEvent};
     struct St { ix: crate::ruwel::Ix, list: SelectableList }
     impl crate::ruwel::HasIx for St { fn ix(&self) -> &crate::ruwel::Ix { &self.ix } fn ix_mut(&mut self) -> &mut crate::ruwel::Ix { &mut self.ix } }
-    const A: ListAccess<St> = ListAccess { get: |s| &s.list, get_mut: |s| &mut s.list };
+    const A: ListAccess<St> = ListAccess::new(|s| &s.list, |s| &mut s.list);
     fn view(s: &St, _: &mut Cx<St>) -> El {
         col().child(col().w(200.0).h(240.0).child(selectable_lazy_column(s, &Theme::light(), "list", A)))
             .child(el().key("other").size(20.0, 20.0).focusable(true))

@@ -644,8 +644,8 @@ fn frame(t: &Theme, content: El) -> El {
 
 fn lists_page(s: &App, t: &Theme, scale: f32, body: El) -> El {
     use super::selectable_list::{ListAccess, selectable_lazy_column};
-    let files = ListAccess { get: |s: &App| &s.files, get_mut: |s: &mut App| &mut s.files };
-    let branches = ListAccess { get: |s: &App| &s.branches, get_mut: |s: &mut App| &mut s.branches };
+    let files = ListAccess::new(|s: &App| &s.files, |s: &mut App| &mut s.files);
+    let branches = ListAccess::new(|s: &App| &s.branches, |s: &mut App| &mut s.branches);
     let framed = |e: El| frame(t, e);
     body
         .child(row().w_full().gap(24.0).items_start()
@@ -706,11 +706,11 @@ const SEARCH_TREE: super::lazy_tree::TreeAccess<App> = super::lazy_tree::TreeAcc
     get: |s| &s.search_tree, get_mut: |s| &mut s.search_tree, on_click: |_, _| {}, on_double_click: |_, _| {},
 };
 const TREE_SEARCH: super::speed_search::SearchAccess<App> =
-    super::speed_search::SearchAccess { get: |s| &s.tree_search, get_mut: |s| &mut s.tree_search };
+    super::speed_search::SearchAccess::new(|s| &s.tree_search, |s| &mut s.tree_search);
 const SEARCH_FILES_LIST: super::selectable_list::ListAccess<App> =
-    super::selectable_list::ListAccess { get: |s| &s.search_files, get_mut: |s| &mut s.search_files };
+    super::selectable_list::ListAccess::new(|s| &s.search_files, |s| &mut s.search_files);
 const FILE_SEARCH: super::speed_search::SearchAccess<App> =
-    super::speed_search::SearchAccess { get: |s| &s.file_search, get_mut: |s| &mut s.file_search };
+    super::speed_search::SearchAccess::new(|s| &s.file_search, |s| &mut s.file_search);
 
 /// Speed search's matcher (`ruwel::search`) on a fixed list of names: the parts of each name that
 /// the typed pattern matches are highlighted with Jewel's Int UI search match colours, and the names

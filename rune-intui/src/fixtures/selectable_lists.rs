@@ -37,10 +37,10 @@ impl HasIx for State {
 }
 
 const ACCESS: [ListAccess<State>; 4] = [
-    ListAccess { get: |s| &s.lists[0], get_mut: |s| &mut s.lists[0] },
-    ListAccess { get: |s| &s.lists[1], get_mut: |s| &mut s.lists[1] },
-    ListAccess { get: |s| &s.lists[2], get_mut: |s| &mut s.lists[2] },
-    ListAccess { get: |s| &s.lists[3], get_mut: |s| &mut s.lists[3] },
+    ListAccess::new(|s| &s.lists[0], |s| &mut s.lists[0]),
+    ListAccess::new(|s| &s.lists[1], |s| &mut s.lists[1]),
+    ListAccess::new(|s| &s.lists[2], |s| &mut s.lists[2]),
+    ListAccess::new(|s| &s.lists[3], |s| &mut s.lists[3]),
 ];
 
 fn block(s: &State, dark: bool) -> El {
