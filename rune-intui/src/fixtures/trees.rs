@@ -50,10 +50,8 @@ impl HasIx for State {
 }
 
 const ACCESS: [TreeAccess<State>; 2] = [
-    TreeAccess { get: |s| &s.trees[0].tree, get_mut: |s| &mut s.trees[0].tree,
-        on_click: |s, _| s.trees[0].clicks += 1, on_double_click: |s, _| s.trees[0].doubles += 1 },
-    TreeAccess { get: |s| &s.trees[1].tree, get_mut: |s| &mut s.trees[1].tree,
-        on_click: |s, _| s.trees[1].clicks += 1, on_double_click: |s, _| s.trees[1].doubles += 1 },
+    TreeAccess::new(|s| &s.trees[0].tree, |s| &mut s.trees[0].tree, |s, _| s.trees[0].clicks += 1, |s, _| s.trees[0].doubles += 1),
+    TreeAccess::new(|s| &s.trees[1].tree, |s| &mut s.trees[1].tree, |s, _| s.trees[1].clicks += 1, |s, _| s.trees[1].doubles += 1),
 ];
 
 fn block(s: &State, dark: bool, scale: f32) -> El {

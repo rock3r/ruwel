@@ -121,11 +121,19 @@ A tree shows nested rows that the user opens, closes and selects. Ruwel's `lazy_
 `LazyTree`, on the selectable list's machinery:
 
 ```rust
-let access = TreeAccess {
-    get: |s: &App| &s.project, get_mut: |s: &mut App| &mut s.project,
-    on_click: |_, _| {}, on_double_click: |s: &mut App, key| s.open_file(key),
-};
+let access = TreeAccess::new(|s: &App| &s.project, |s: &mut App| &mut s.project, |_, _| {}, |s: &mut App, key| s.open_file(key));
 col().w(220.0).h(240.0).child(lazy_tree(s, t, &s.icons, scale, "project", access))
+```
+
+`TreeAccess::new` takes where the tree's state lives, then `on_click` and `on_double_click`: `fn`s,
+in a `const`, or closures. A tree in each row of a table captures the row's index in all four, which
+keeps the access `Copy`:
+
+```rust
+let access = TreeAccess::new(
+    move |s: &App| &s.rows[i].tree, move |s: &mut App| &mut s.rows[i].tree,
+    move |s: &mut App, key: &str| s.rows[i].select(key), move |s: &mut App, key: &str| s.rows[i].open(key),
+);
 ```
 
 The app gives the tree its elements as `TreeItem`s: a leaf has no children, and a node has a list of
@@ -382,9 +390,7 @@ inside it. It is a lazy tree that passes the keys a user types on to its search,
 does. The app keeps a `SpeedSearch` beside the tree's `LazyTree`:
 
 ```rust
-const PROJECT: TreeAccess<App> = TreeAccess {
-    get: |s| &s.project, get_mut: |s| &mut s.project, on_click: |_, _| {}, on_double_click: |_, _| {},
-};
+const PROJECT: TreeAccess<App> = TreeAccess::new(|s| &s.project, |s| &mut s.project, |_, _| {}, |_, _| {});
 const SEARCH: SearchAccess<App> = SearchAccess::new(|s| &s.search, |s| &mut s.search);
 
 col().w(220.0).h(240.0)

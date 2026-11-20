@@ -46,7 +46,7 @@ impl HasIx for State {
     fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
 }
 
-const TREE: TreeAccess<State> = TreeAccess { get: |s| &s.tree, get_mut: |s| &mut s.tree, on_click: |_, _| {}, on_double_click: |_, _| {} };
+const TREE: TreeAccess<State> = TreeAccess::new(|s| &s.tree, |s| &mut s.tree, |_, _| {}, |_, _| {});
 const SEARCH: SearchAccess<State> = SearchAccess::new(|s| &s.search, |s| &mut s.search);
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {

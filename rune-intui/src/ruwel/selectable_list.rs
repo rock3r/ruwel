@@ -258,7 +258,7 @@ pub(crate) fn column<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>>(
         .on_key(move |s: &mut S, k, tx| key_down(s, k, tx, key, access, search, row_h))
         .child(beside)
         .child(viewport)
-        .children(search.and_then(|a| super::speed_search::entries_watch(s, key, Searched::List(access), a, row_h)))
+        .children(search.and_then(|a| super::speed_search::entries_watch(s, key, Searched::<_, super::lazy_tree::TreeAccess<S>>::List(access), a, row_h)))
 }
 
 /// A key down on the list keyed `key`: the speed search's first, when there is one, then the list's.
@@ -266,7 +266,7 @@ pub(crate) fn column<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>>(
 pub(crate) fn key_down<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>>(s: &mut S, k: &rune::KeyEvent, tx: &mut rune::Tx, key: &'static str, access: L,
                                     search: Option<Q>, row_h: f32) -> bool {
     let viewport_key = format!("{key}_viewport");
-    if let Some(a) = search && speed_search::list_key_preview(s, k, tx, key, Searched::List(access), a, row_h) { return true }
+    if let Some(a) = search && speed_search::list_key_preview(s, k, tx, key, Searched::<_, super::lazy_tree::TreeAccess<S>>::List(access), a, row_h) { return true }
     if k.key == Key::Tab { return false }
     let mods = Mods { shift: k.mods.shift, ctrl: k.mods.ctrl, meta: k.mods.cmd };
     // While a search shows text, Down and Up step through its matches, and Select All does nothing
@@ -306,7 +306,7 @@ pub(crate) fn key_down<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>
         tx.instant();
         if let Some(first) = to { tx.scroll_to_y(viewport_key.clone(), first as f32 * row_h) }
     }
-    if changed && let Some(a) = search { speed_search::follow_matches(s, tx, key, Searched::List(access), a, row_h) }
+    if changed && let Some(a) = search { speed_search::follow_matches(s, tx, key, Searched::<_, super::lazy_tree::TreeAccess<S>>::List(access), a, row_h) }
     handled || scrolling
 }
 
@@ -340,7 +340,7 @@ fn list_row<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>>(s: &S, t:
             // A press while the search shows takes the focus off its input, which hides the search
             // (`dismissOnLoseFocus`). It hides here, so the list is back in the Tab order and takes
             // the focus this asks for.
-            if let Some(a) = search { super::speed_search::hide_on_focus_loss(s, Searched::List(access), a) }
+            if let Some(a) = search { super::speed_search::hide_on_focus_loss(s, Searched::<_, super::lazy_tree::TreeAccess<S>>::List(access), a) }
             tx.focus(list_key, false);
             let m = tx.mods();
             let mods = Mods { shift: m.shift, ctrl: m.ctrl, meta: m.cmd };

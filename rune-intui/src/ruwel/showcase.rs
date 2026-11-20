@@ -657,10 +657,7 @@ fn lists_page(s: &App, t: &Theme, scale: f32, body: El) -> El {
                 .child(row().w_full().child(caption(t, "Selects one row".into()).wrap().grow(1.0).min_w(0.0)))
             .children(s.icons.as_ref().map(|icons| {
                 use super::lazy_tree::{TreeAccess, lazy_tree};
-                let project = TreeAccess {
-                    get: |s: &App| &s.project, get_mut: |s: &mut App| &mut s.project,
-                    on_click: |_, _| {}, on_double_click: |s: &mut App, key| s.opened = Some(key.to_string()),
-                };
+                let project = TreeAccess::new(|s: &App| &s.project, |s: &mut App| &mut s.project, |_, _| {}, |s: &mut App, key| s.opened = Some(key.to_string()));
                 let opened = s.opened.as_deref().and_then(|k| k.rsplit('/').next()).unwrap_or("nothing yet");
                 col().gap(8.0).pt(16.0).w_full().items_start()
                     .child(framed(col().w(220.0).h(168.0).child(lazy_tree(s, t, icons, scale, "sc_tree", project))))
@@ -702,9 +699,7 @@ fn showcase_search_tree() -> super::lazy_tree::LazyTree {
     ];
     super::lazy_tree::LazyTree::new(roots, &["sc_stree_src", "sc_stree_main"])
 }
-const SEARCH_TREE: super::lazy_tree::TreeAccess<App> = super::lazy_tree::TreeAccess {
-    get: |s| &s.search_tree, get_mut: |s| &mut s.search_tree, on_click: |_, _| {}, on_double_click: |_, _| {},
-};
+const SEARCH_TREE: super::lazy_tree::TreeAccess<App> = super::lazy_tree::TreeAccess::new(|s| &s.search_tree, |s| &mut s.search_tree, |_, _| {}, |_, _| {});
 const TREE_SEARCH: super::speed_search::SearchAccess<App> =
     super::speed_search::SearchAccess::new(|s| &s.tree_search, |s| &mut s.tree_search);
 const SEARCH_FILES_LIST: super::selectable_list::ListAccess<App> =
@@ -1921,7 +1916,7 @@ mod tests {
         use super::super::tree::TreeItem;
         struct St { ix: crate::ruwel::Ix, tree: LazyTree, icons: Icons }
         impl crate::ruwel::HasIx for St { fn ix(&self) -> &crate::ruwel::Ix { &self.ix } fn ix_mut(&mut self) -> &mut crate::ruwel::Ix { &mut self.ix } }
-        const A: TreeAccess<St> = TreeAccess { get: |s| &s.tree, get_mut: |s| &mut s.tree, on_click: |_, _| {}, on_double_click: |_, _| {} };
+        const A: TreeAccess<St> = TreeAccess::new(|s| &s.tree, |s| &mut s.tree, |_, _| {}, |_, _| {});
         fn view(s: &St, cx: &mut rune::Cx<St>) -> El {
             let scale = cx.env().scale;
             col().pt(10.0).child(frame(&Theme::light(), col().w(200.0).h(200.0).child(lazy_tree(s, &Theme::light(), &s.icons, scale, "tree", A))))

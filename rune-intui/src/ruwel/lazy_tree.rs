@@ -18,6 +18,7 @@
 //!
 //! The rows are built by index with Rune's `El::virtual_rows`, so only those around the viewport
 //! exist, however large the tree is.
+use std::marker::PhantomData;
 use super::icons::{IconHints, Icons};
 use super::list_selection::{self, Bindings, KeySet, ListKey, ListRow, ListSelection, Mods, SelectionMode};
 use super::tree::{self, Click, ClickHolder, TreeItem, TreeKey, TreeKeyName, TreeRow};
@@ -105,14 +106,51 @@ impl LazyTree {
 /// Where a tree's state lives in the app's state, and what the tree reports to the app:
 /// `on_click` and `on_double_click` get the key of the row (Jewel's `onElementClick` and
 /// `onElementDoubleClick`).
-pub struct TreeAccess<S> {
-    pub get: fn(&S) -> &LazyTree,
-    pub get_mut: fn(&mut S) -> &mut LazyTree,
-    pub on_click: fn(&mut S, &str),
-    pub on_double_click: fn(&mut S, &str),
+///
+/// Build it with [`TreeAccess::new`], in a `const` with `fn`s, or in the view with closures that
+/// capture what they need, such as the row of a table the tree is in (#442). Closures that capture
+/// only `Copy` values, such as an index, keep it `Copy`:
+///
+/// ```ignore
+/// let access = TreeAccess::new(
+///     move |s: &App| &s.rows[i].tree, move |s: &mut App| &mut s.rows[i].tree,
+///     move |s: &mut App, key: &str| s.rows[i].open(key), move |s: &mut App, key: &str| s.rows[i].run(key),
+/// );
+/// ```
+pub struct TreeAccess<S, G = fn(&S) -> &LazyTree, M = fn(&mut S) -> &mut LazyTree, C = fn(&mut S, &str), D = fn(&mut S, &str)> {
+    pub get: G,
+    pub get_mut: M,
+    pub on_click: C,
+    pub on_double_click: D,
+    /// The app's state type, which only the callbacks name.
+    _s: PhantomData<fn(&S)>,
 }
-impl<S> Clone for TreeAccess<S> { fn clone(&self) -> Self { *self } }
-impl<S> Copy for TreeAccess<S> {}
+impl<S, G: Copy, M: Copy, C: Copy, D: Copy> Clone for TreeAccess<S, G, M, C, D> { fn clone(&self) -> Self { *self } }
+impl<S, G: Copy, M: Copy, C: Copy, D: Copy> Copy for TreeAccess<S, G, M, C, D> {}
+impl<S, G, M, C, D> TreeAccess<S, G, M, C, D>
+where G: Fn(&S) -> &LazyTree + Copy + 'static, M: Fn(&mut S) -> &mut LazyTree + Copy + 'static,
+      C: Fn(&mut S, &str) + Copy + 'static, D: Fn(&mut S, &str) + Copy + 'static {
+    pub const fn new(get: G, get_mut: M, on_click: C, on_double_click: D) -> Self {
+        TreeAccess { get, get_mut, on_click, on_double_click, _s: PhantomData }
+    }
+}
+
+/// Where a tree's state lives and what it reports, as the tree's functions reach them: a
+/// [`TreeAccess`].
+pub trait TreeAccessor<S>: Copy + 'static {
+    fn get<'a>(&self, s: &'a S) -> &'a LazyTree;
+    fn get_mut<'a>(&self, s: &'a mut S) -> &'a mut LazyTree;
+    fn on_click(&self, s: &mut S, key: &str);
+    fn on_double_click(&self, s: &mut S, key: &str);
+}
+impl<S: 'static, G, M, C, D> TreeAccessor<S> for TreeAccess<S, G, M, C, D>
+where G: Fn(&S) -> &LazyTree + Copy + 'static, M: Fn(&mut S) -> &mut LazyTree + Copy + 'static,
+      C: Fn(&mut S, &str) + Copy + 'static, D: Fn(&mut S, &str) + Copy + 'static {
+    fn get<'a>(&self, s: &'a S) -> &'a LazyTree { (self.get)(s) }
+    fn get_mut<'a>(&self, s: &'a mut S) -> &'a mut LazyTree { (self.get_mut)(s) }
+    fn on_click(&self, s: &mut S, key: &str) { (self.on_click)(s, key) }
+    fn on_double_click(&self, s: &mut S, key: &str) { (self.on_double_click)(s, key) }
+}
 
 /// One row as the view draws it, owned so the row builder can outlive the view's borrow, with the
 /// byte ranges of its label that a speed search matches.
@@ -121,7 +159,7 @@ struct Row { key: String, label: String, depth: usize, node: bool, open: bool, s
 
 /// Jewel's `LazyTree`: the tree keyed `key`, its state at `access`, its rows drawn from
 /// `theme.lazy_tree` with the chevrons from `icons`. The caller sizes it; its rows scroll inside it.
-pub fn lazy_tree<S: super::HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, access: TreeAccess<S>) -> El {
+pub fn lazy_tree<S: super::HasIx, T: TreeAccessor<S>>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, access: T) -> El {
     column(s, t, icons, scale, key, access, None::<SearchAccess<S>>, None)
 }
 
@@ -129,9 +167,9 @@ pub fn lazy_tree<S: super::HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, k
 /// input. The input is the tree's first child, so that in Rune's Tab order it takes the tree's own
 /// place, before the chevrons.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn column<S: super::HasIx, Q: SearchAccessor<S>>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, access: TreeAccess<S>,
+pub(crate) fn column<S: super::HasIx, Q: SearchAccessor<S>, T: TreeAccessor<S>>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, access: T,
                                  search: Option<Q>, input: Option<El>) -> El {
-    let tr = (access.get)(s);
+    let tr = access.get(s);
     let ss = search.map(|a| a.get(s)).filter(|ss| ss.visible);
     let flat = tr.rows();
     let rows: Rc<Vec<Row>> = Rc::new(flat.iter().enumerate().map(|(i, r)| {
@@ -158,7 +196,7 @@ pub(crate) fn column<S: super::HasIx, Q: SearchAccessor<S>>(s: &S, t: &Theme, ic
             // The slot around a row takes this key; the row keeps the item's.
             move |_: &S, i| format!("{}__slot", keys[i].key).into(),
             move |_: &S, i| tree_row(&theme, &chevrons, key, access, search, &rows[i], active))
-        .on_visible_rows(move |s: &mut S, r| { (access.get_mut)(s).visible = r; false });
+        .on_visible_rows(move |s: &mut S, r| { access.get_mut(s).visible = r; false });
     // The viewport has no key and no role, so Rune exposes it as a scroll view that clips and the
     // rows' bounds in the accessibility tree follow the scroll; the rows inside carry the key that
     // `scroll_to_y` targets (#217, as the selectable list).
@@ -180,7 +218,7 @@ pub(crate) fn column<S: super::HasIx, Q: SearchAccessor<S>>(s: &S, t: &Theme, ic
             // tree's own focus rules don't run for that.
             let searching = search.is_some_and(|a| a.get(s).visible || a.get(s).returning);
             if let Some(a) = search { a.get_mut(s).returning = false }
-            let tr = (access.get_mut)(s);
+            let tr = access.get_mut(s);
             tr.focused = focused;
             if focused && !searching {
                 let rows = tr.rows();
@@ -200,7 +238,7 @@ pub(crate) fn column<S: super::HasIx, Q: SearchAccessor<S>>(s: &S, t: &Theme, ic
         .child(input.unwrap_or_else(|| el().a11y_hidden()))
         .child(beside)
         .child(viewport)
-        .children(search.and_then(|a| speed_search::entries_watch(s, key, Searched::<S, super::selectable_list::ListAccess<S>>::Tree(access), a, row_h)))
+        .children(search.and_then(|a| speed_search::entries_watch(s, key, Searched::<super::selectable_list::ListAccess<S>, _>::Tree(access), a, row_h)))
 }
 
 /// A key down on the tree keyed `key`: the speed search's first, when there is one, then the
@@ -208,16 +246,16 @@ pub(crate) fn column<S: super::HasIx, Q: SearchAccessor<S>>(s: &S, t: &Theme, ic
 /// shows. While a search shows text, Down and Up step through its matches, and Select All does
 /// nothing (`SpeedSearchableLazyColumnKeyActions`, which `SpeedSearchableTree` wraps around the
 /// tree's key actions); Left and Right stay the tree's.
-pub(crate) fn key_down<S: super::HasIx, Q: SearchAccessor<S>>(s: &mut S, k: &rune::KeyEvent, tx: &mut rune::Tx, key: &'static str, access: TreeAccess<S>,
+pub(crate) fn key_down<S: super::HasIx, Q: SearchAccessor<S>, T: TreeAccessor<S>>(s: &mut S, k: &rune::KeyEvent, tx: &mut rune::Tx, key: &'static str, access: T,
                                     search: Option<Q>, row_h: f32) -> bool {
-    if let Some(a) = search && speed_search::list_key_preview(s, k, tx, key, Searched::<S, super::selectable_list::ListAccess<S>>::Tree(access), a, row_h) { return true }
+    if let Some(a) = search && speed_search::list_key_preview(s, k, tx, key, Searched::<super::selectable_list::ListAccess<S>, _>::Tree(access), a, row_h) { return true }
     if k.key == Key::Tab { return false }
     let viewport_key = format!("{key}_viewport");
     let mods = Mods { shift: k.mods.shift, ctrl: k.mods.ctrl, meta: k.mods.cmd };
     let searching = search.map(|a| a.get(s)).filter(|ss| ss.visible);
     let matching = searching.filter(|ss| !ss.search_text().is_empty()).map(|ss| ss.matching_indexes().to_vec());
     let select_all_blocked = searching.is_some();
-    let tr = (access.get_mut)(s);
+    let tr = access.get_mut(s);
     let tk = match &k.key {
         Key::Left => Some(TreeKeyName::Left),
         Key::Right => Some(TreeKeyName::Right),
@@ -258,7 +296,7 @@ pub(crate) fn key_down<S: super::HasIx, Q: SearchAccessor<S>>(s: &mut S, k: &run
         tx.instant();
         if let Some(first) = to { tx.scroll_to_y(viewport_key, first as f32 * row_h) }
     }
-    if changed && let Some(a) = search { speed_search::follow_matches(s, tx, key, Searched::<S, super::selectable_list::ListAccess<S>>::Tree(access), a, row_h) }
+    if changed && let Some(a) = search { speed_search::follow_matches(s, tx, key, Searched::<super::selectable_list::ListAccess<S>, _>::Tree(access), a, row_h) }
     handled || scrolling
 }
 
@@ -278,13 +316,13 @@ fn list_key(k: &Key) -> Option<ListKey> {
 /// pointer comes up inside after going down there. A press while the tree's search shows takes the
 /// focus off its input, which hides the search (`dismissOnLoseFocus`): it hides first, so the tree
 /// is back in the Tab order and takes the focus.
-fn press_layer<S: super::HasIx, Q: SearchAccessor<S>>(tree: &'static str, hide: Option<(TreeAccess<S>, Q)>, down: impl Fn(&mut S, &mut rune::Tx) + 'static,
+fn press_layer<S: super::HasIx, Q: SearchAccessor<S>, T: TreeAccessor<S>>(tree: &'static str, hide: Option<(T, Q)>, down: impl Fn(&mut S, &mut rune::Tx) + 'static,
                            up: impl Fn(&mut S, &mut rune::Tx) + 'static) -> El {
     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden()
         .on_drag(move |s: &mut S, d, tx| { super::interaction::note_press(s, d.phase); match d.phase {
             rune::Phase::Down => {
                 tx.instant();
-                if let Some((t, a)) = hide { speed_search::hide_on_focus_loss(s, Searched::<S, super::selectable_list::ListAccess<S>>::Tree(t), a) }
+                if let Some((t, a)) = hide { speed_search::hide_on_focus_loss(s, Searched::<super::selectable_list::ListAccess<S>, _>::Tree(t), a) }
                 down(s, tx);
                 tx.focus(tree, false)
             }
@@ -298,7 +336,7 @@ fn mods(tx: &rune::Tx) -> Mods { let m = tx.mods(); Mods { shift: m.shift, ctrl:
 /// Row `i` (`BasicLazyTree.kt:153-257`): the outer padding, the background with its corners, the
 /// inner padding and the indent, then the chevron of a node and the label.
 #[allow(clippy::too_many_arguments)]
-fn tree_row<S: super::HasIx, Q: SearchAccessor<S>>(t: &Theme, chevrons: &(El, El), tree_key: &'static str, access: TreeAccess<S>, search: Option<Q>,
+fn tree_row<S: super::HasIx, Q: SearchAccessor<S>, T: TreeAccessor<S>>(t: &Theme, chevrons: &(El, El), tree_key: &'static str, access: T, search: Option<Q>,
                         r: &Row, active: bool) -> El {
     let hide = search.map(|a| (access, a));
     let (c, m) = (&t.lazy_tree.colors, &t.lazy_tree.metrics);
@@ -313,15 +351,15 @@ fn tree_row<S: super::HasIx, Q: SearchAccessor<S>>(t: &Theme, chevrons: &(El, El
     let (k1, k2) = (key.clone(), key.clone());
     let node = r.node;
     let content_press = press_layer(tree_key, hide,
-        move |s: &mut S, tx| (access.get_mut)(s).press(&k1, mods(tx)),
+        move |s: &mut S, tx| access.get_mut(s).press(&k1, mods(tx)),
         move |s: &mut S, tx| {
-            let tr = (access.get_mut)(s);
+            let tr = access.get_mut(s);
             let click = tr.holder.click(&k2, tx.clock());
             if click == Click::Double && node { tr.toggle(&k2) }
-            let tr = (access.get_mut)(s);
+            let tr = access.get_mut(s);
             tr.selection.anchor = tr.rows().iter().position(|r| r.key == k2);
             tr.saw();
-            match click { Click::Single => (access.on_click)(s, &k2), Click::Double => (access.on_double_click)(s, &k2) }
+            match click { Click::Single => access.on_click(s, &k2), Click::Double => access.on_double_click(s, &k2) }
         });
     // The content (the chevron, the gap and the label) is the node Jewel's tree dump keys: the row
     // merges its text into it, with "expanded" or "collapsed" for a node. The item around it, the
@@ -334,8 +372,8 @@ fn tree_row<S: super::HasIx, Q: SearchAccessor<S>>(t: &Theme, chevrons: &(El, El
         // reports a double click; the press under it still selects the row and focuses the tree,
         // not the chevron (`keeps_text_selection`), as a click focuses no `clickable` in Compose.
         let chevron_press = press_layer(tree_key, hide,
-            move |s: &mut S, tx| (access.get_mut)(s).press(&k1, mods(tx)),
-            move |s: &mut S, _| { (access.get_mut)(s).toggle(&k2); (access.on_double_click)(s, &k2) })
+            move |s: &mut S, tx| access.get_mut(s).press(&k1, mods(tx)),
+            move |s: &mut S, _| { access.get_mut(s).toggle(&k2); access.on_double_click(s, &k2) })
             .keeps_text_selection();
         // A `clickable` takes focus from the keyboard on the desktop, so Tab goes from the tree to
         // each node's chevron in turn, with no ring (`indication = null`), and Space or Enter does
@@ -347,8 +385,8 @@ fn tree_row<S: super::HasIx, Q: SearchAccessor<S>>(t: &Theme, chevrons: &(El, El
                 let activates = match &k.key { Key::Enter => true, Key::Text(t) => t == " ", _ => false };
                 if !activates { return false }
                 tx.instant();
-                (access.get_mut)(s).toggle(&k3);
-                (access.on_double_click)(s, &k3);
+                access.get_mut(s).toggle(&k3);
+                access.on_double_click(s, &k3);
                 true
             })
             .child(if r.open { chevrons.1.clone() } else { chevrons.0.clone() })
@@ -367,7 +405,7 @@ fn tree_row<S: super::HasIx, Q: SearchAccessor<S>>(t: &Theme, chevrons: &(El, El
         background = background.fill(bg).corners([top, top, bottom, bottom]);
     }
     let k1 = key;
-    let row_press = press_layer(tree_key, hide, move |s: &mut S, tx| (access.get_mut)(s).press(&k1, mods(tx)), |_: &mut S, _| {});
+    let row_press = press_layer(tree_key, hide, move |s: &mut S, tx| access.get_mut(s).press(&k1, mods(tx)), |_: &mut S, _| {});
     let item = el().role("group").min_h(m.element_min_height)
         .pl(lm.outer_padding.start).pr(lm.outer_padding.end).pt(lm.outer_padding.top).pb(lm.outer_padding.bottom)
         .child(row_press).child(background);
@@ -382,10 +420,7 @@ mod tests {
 
     struct St { ix: crate::ruwel::Ix, tree: LazyTree, icons: Icons, clicks: Vec<String>, doubles: Vec<String> }
     impl crate::ruwel::HasIx for St { fn ix(&self) -> &crate::ruwel::Ix { &self.ix } fn ix_mut(&mut self) -> &mut crate::ruwel::Ix { &mut self.ix } }
-    const ACCESS: TreeAccess<St> = TreeAccess {
-        get: |s| &s.tree, get_mut: |s| &mut s.tree,
-        on_click: |s, k| s.clicks.push(k.to_string()), on_double_click: |s, k| s.doubles.push(k.to_string()),
-    };
+    const ACCESS: TreeAccess<St> = TreeAccess::new(|s| &s.tree, |s| &mut s.tree, |s, k| s.clicks.push(k.to_string()), |s, k| s.doubles.push(k.to_string()));
     fn view(s: &St, _: &mut Cx<St>) -> El {
         col().child(col().w(200.0).h(240.0).child(lazy_tree(s, &Theme::light(), &s.icons, 2.0, "tree", ACCESS)))
     }
@@ -406,6 +441,36 @@ mod tests {
         rt
     }
     fn settle(rt: &mut Runtime<St>) { for _ in 0..10 { rt.frame(1.0 / 60.0); } }
+
+    /// Trees built from rows, each reaching its state and reporting its clicks through closures that
+    /// capture the row's index (#442): a click on a tree's row selects it, and reports it, in its own
+    /// row only.
+    #[test]
+    fn accessors_capture_their_row() {
+        struct Rows { ix: crate::ruwel::Ix, icons: Icons, trees: [LazyTree; 2], clicks: [Vec<String>; 2] }
+        impl crate::ruwel::HasIx for Rows {
+            fn ix(&self) -> &crate::ruwel::Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut crate::ruwel::Ix { &mut self.ix }
+        }
+        fn rows_view(s: &Rows, _: &mut Cx<Rows>) -> El {
+            let mut root = col().gap(8.0);
+            for (r, key) in ["tree_0", "tree_1"].into_iter().enumerate() {
+                let access = TreeAccess::new(move |s: &Rows| &s.trees[r], move |s: &mut Rows| &mut s.trees[r],
+                    move |s: &mut Rows, k: &str| s.clicks[r].push(k.to_string()), |_: &mut Rows, _: &str| {});
+                root = root.child(col().w(200.0).h(80.0).child(lazy_tree(s, &Theme::light(), &s.icons, 2.0, key, access)));
+            }
+            root
+        }
+        let tree = |p: &str| LazyTree::new(vec![TreeItem::leaf(format!("{p}a"), "Alpha"), TreeItem::leaf(format!("{p}b"), "Bravo")], &[]);
+        let st = Rows { ix: Default::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), trees: [tree("r0_"), tree("r1_")], clicks: Default::default() };
+        let mut rt = crate::ruwel::fonts::runtime(st, rows_view, (240.0, 220.0), Env::new(false, 2.0));
+        for _ in 0..10 { rt.frame(1.0 / 60.0); }
+        let (x, y) = rt.find("r1_b").unwrap();
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.frame(0.3); rt.pointer_up(x, y);
+        for i in 0..6 { rt.frame(0.4 + f64::from(i) / 60.0); }
+        assert_eq!(rt.state.clicks, [vec![], vec!["r1_b".to_string()]]);
+        assert!(rt.state.trees[0].selection.anchor.is_none(), "row zero's tree keeps no selection");
+    }
     /// Long enough that the next click is a click of its own.
     fn wait(rt: &mut Runtime<St>) { for _ in 0..40 { rt.frame(1.0 / 60.0); } }
     fn key(rt: &mut Runtime<St>, k: Key) {
