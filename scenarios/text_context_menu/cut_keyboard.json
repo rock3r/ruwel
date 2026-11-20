@@ -1,0 +1,10 @@
+{
+  "name": "cut_keyboard",
+  "doc": "A double-click selects brave; a right press in it opens the menu, Down moves to Cut and Return cuts it. The menu's items take the focus, and the field keeps its selection until Cut uses it.",
+  "steps": [
+    {"op": "double_click", "at": [75, 30]},
+    {"op": "click", "at": [80, 30], "button": "secondary"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Enter"}
+  ]
+}

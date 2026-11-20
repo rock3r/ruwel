@@ -1,0 +1,17 @@
+{
+  "name": "focus",
+  "doc": "Tab moves the focus through the fields in order. The disabled field takes no focus; the read-only field takes it. A focused field shows the focus outline over its border; a focused field with a validation outline shows the brighter error or warning outline instead, and no focus outline. Steps with `snap` are captured as images on both sides and compared.",
+  "steps": [
+    {"op": "key", "name": "Tab", "snap": "text_focused"},
+    {"op": "key", "name": "Tab", "snap": "empty_focused"},
+    {"op": "key", "name": "Tab", "snap": "read_only_focused"},
+    {"op": "key", "name": "Tab", "snap": "error_focused"},
+    {"op": "key", "name": "Tab", "snap": "warning_focused"},
+    {"op": "key", "name": "Tab", "snap": "dark_text_focused"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Tab", "snap": "dark_read_only_focused"},
+    {"op": "key", "name": "Tab", "snap": "dark_error_focused"},
+    {"op": "key", "name": "Tab", "snap": "dark_warning_focused"},
+    {"op": "key", "name": "Tab", "mods": ["shift"]}
+  ]
+}

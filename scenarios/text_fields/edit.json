@@ -1,0 +1,17 @@
+{
+  "name": "edit",
+  "doc": "Backspace deletes in a field with text and in a field with the error outline, whose outline stays. A click on the disabled field neither focuses it nor lets it take keys. Letter keys are left out: the oracle's key step sends a key, not typed text.",
+  "steps": [
+    {"op": "click", "key": "text"},
+    {"op": "key", "name": "End"},
+    {"op": "key", "name": "Backspace"},
+    {"op": "click", "key": "error"},
+    {"op": "key", "name": "End"},
+    {"op": "key", "name": "Backspace", "snap": "error_edited"},
+    {"op": "click", "key": "disabled"},
+    {"op": "key", "name": "Backspace"},
+    {"op": "click", "key": "dark_text"},
+    {"op": "key", "name": "End"},
+    {"op": "key", "name": "Backspace", "snap": "dark_text_edited"}
+  ]
+}

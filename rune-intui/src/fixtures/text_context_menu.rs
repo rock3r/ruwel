@@ -94,6 +94,9 @@ mod tests {
         assert_eq!(steps("in_selection"), [t(f, [6, 11], TEXT, false), t(f, [6, 11], TEXT, true), t(f, [11, 11], TEXT, false)]);
         assert_eq!(steps("outside_selection"), [t(f, [0, 5], TEXT, false), t(f, [12, 17], TEXT, true), t(f, [12, 17], TEXT, false)]);
         assert_eq!(steps("cut"), [t(f, [6, 11], TEXT, false), t(f, [6, 11], TEXT, true), t(f, [6, 6], "Hello  world", false)]);
+        // Down focuses Cut, so the field loses the focus to its own menu and keeps its selection.
+        assert_eq!(steps("cut_keyboard"), [t(f, [6, 11], TEXT, false), t(f, [6, 11], TEXT, true), t(Some("tcm_cut"), [6, 11], TEXT, true),
+                                           t(f, [6, 6], "Hello  world", false)]);
         let o = Some("tcm_other");
         assert_eq!(steps("select_all"), [t(o, [17, 17], TEXT, false), t(o, [6, 11], TEXT, true), t(o, [0, 17], TEXT, false)]);
     }

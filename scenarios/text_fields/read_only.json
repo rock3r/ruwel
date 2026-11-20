@@ -1,0 +1,12 @@
+{
+  "name": "read_only",
+  "doc": "A click focuses the read-only field. Backspace changes nothing; Select All still selects its text, which shows the selection.",
+  "steps": [
+    {"op": "click", "key": "read_only"},
+    {"op": "key", "name": "End"},
+    {"op": "key", "name": "Backspace"},
+    {"op": "key", "name": "A", "mods": ["meta"], "snap": "read_only_selected"},
+    {"op": "click", "key": "dark_read_only"},
+    {"op": "key", "name": "A", "mods": ["meta"], "snap": "dark_read_only_selected"}
+  ]
+}
