@@ -285,8 +285,9 @@ pub fn forward_keys<S>(s: &mut S, ev: &KeyEvent, tx: &mut Tx, props: PopupProper
 /// `el`, a Ruwel button keyed `key` that opens the popup: while `open(s)` holds, its keys go to the
 /// popup ([`forward_keys`]); otherwise Space and Enter press it, as before. A Ruwel control keeps
 /// one key handler, so this replaces the button's own, and the button's key release still
-/// activates it only after a press it took.
-pub fn button_opener<S: HasIx>(el: El, key: &'static str, open: fn(&S) -> bool, props: PopupProperties, handlers: PopupHandlers<S>) -> El {
+/// activates it only after a press it took. `open` may be a closure that captures what it needs,
+/// such as the row the button is in.
+pub fn button_opener<S: HasIx>(el: El, key: &'static str, open: impl Fn(&S) -> bool + 'static, props: PopupProperties, handlers: PopupHandlers<S>) -> El {
     el.on_key(move |s: &mut S, k, tx| {
         if open(s) { forward_keys(s, k, tx, props, &handlers) } else { super::activation::activation_key_down(s, key, k, tx) }
     })
@@ -775,5 +776,41 @@ mod tests {
         settle(&mut rt);
         let r = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("p")).unwrap().rect;
         assert_eq!((r[0], r[1], r[2], r[3]), (270.0, 0.0, 50.0, 30.0));
+    }
+
+    #[derive(Default)]
+    struct Openers { ix: Ix, open: [bool; 2], forwarded: [u32; 2] }
+    impl HasIx for Openers {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+
+    /// Openers built from rows, each `open` capturing its row's index (#442): a key on an opener
+    /// goes to the popup only when its own row's popup is open.
+    #[test]
+    fn open_captures_its_row() {
+        fn rows_view(s: &Openers, _: &mut rune::Cx<Openers>) -> El {
+            let t = &Theme::light();
+            let mut c = col().padding(8.0).gap(8.0);
+            for (r, key) in ["open_0", "open_1"].into_iter().enumerate() {
+                let handlers = PopupHandlers::dismiss(|_: &mut Openers, _| {}).key(move |s: &mut Openers, _, _| { s.forwarded[r] += 1; true });
+                let b = button(s, t, key, "Open", ButtonKind::Outlined, true, |_: &mut Openers| {});
+                c = c.child(row().child(button_opener(b, key, move |s: &Openers| s.open[r], PopupProperties::FOCUSABLE, handlers)));
+            }
+            c
+        }
+        let s = Openers { open: [false, true], ..Openers::default() };
+        let mut rt = crate::ruwel::fonts::runtime(s, rows_view, (200.0, 120.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        let down = KeyEvent { key: Key::Down, mods: Mods::default() };
+        rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        rt.frame(0.1);
+        rt.key(down.clone());
+        rt.frame(0.2);
+        rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        rt.frame(0.3);
+        rt.key(down);
+        rt.frame(0.4);
+        assert_eq!(rt.state.forwarded, [0, 1]);
     }
 }

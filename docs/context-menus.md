@@ -84,6 +84,8 @@ Cut, Copy and Paste with their icons, a divider, and Select all, each with its k
 (`⌘X` on macOS, `Ctrl+X` elsewhere). It is the same context menu: it opens where the secondary
 button goes down, 2 pt lower. The app keeps one `TextMenuState` for all its fields, as one menu
 opens at a time, implements `HasTextMenu`, and attaches `text_context_menu` at the window root.
+The field's binding may be a closure that captures what it needs, such as the row the field is in;
+the open menu keeps it to reach that field's text.
 
 ![The showcase's Text fields page in the light theme: a text field holding "Ada Lovelace" with the word Ada selected, and below the pointer the text menu with Cut and Copy, a disabled Paste, their icons and keybinding hints, a separator and Select all](img/text-fields-menu.png)
 

@@ -83,6 +83,9 @@ if s.open {
 }
 ```
 
+`button_opener`'s `open` may be a closure that captures what it needs, such as the row the button
+is in.
+
 `handlers()` gives the popup's `on_dismiss`, which sets `open` to false and calls `popup::closed`,
 and its key handlers. The popup is attached at the window root, after everything it covers. Its
 content is built inside the closure, so that its controls take hover. Content built later, such as

@@ -44,16 +44,20 @@ pub struct TextMenuKeys {
     pub select_all: &'static str,
 }
 
+/// How a text menu reaches its field's text: a closure, which may capture what it needs, such as
+/// the row the field is in (#442).
+pub type EditAccess<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut TextEdit>;
+
 /// The field the menu is open on: its keys, where the press went down in window points, how to reach
 /// its text, and whether it had a selection once the press set it.
 pub struct OpenTextMenu<S> {
     pub keys: TextMenuKeys,
     pub at: (f32, f32),
-    pub edit: fn(&mut S) -> &mut TextEdit,
+    pub edit: EditAccess<S>,
     pub selected: bool,
 }
 impl<S> Clone for OpenTextMenu<S> {
-    fn clone(&self) -> Self { OpenTextMenu { keys: self.keys, at: self.at, edit: self.edit, selected: self.selected } }
+    fn clone(&self) -> Self { OpenTextMenu { keys: self.keys, at: self.at, edit: self.edit.clone(), selected: self.selected } }
 }
 
 /// The app's text menu: the field it is open on, if any, its `MenuState`, and whether the clipboard
@@ -82,7 +86,7 @@ const KEYS: [&[&str]; 4] = [&["Ctrl", "X"], &["Ctrl", "C"], &["Ctrl", "V"], &["C
 /// The field box `field` (a text field keyed `keys.field`) as the area of its menu: a secondary
 /// press on it, while no popup is open, sets the selection as Jewel's does and opens the menu at the
 /// press point. `field` must keep Rune's field menu away, as `text_field_with_menu`'s does.
-pub fn text_menu_area<S: HasTextMenu>(_cx: &Cx<S>, s: &S, field: El, keys: TextMenuKeys, enabled: bool, edit: fn(&mut S) -> &mut TextEdit) -> El {
+pub fn text_menu_area<S: HasTextMenu>(_cx: &Cx<S>, s: &S, field: El, keys: TextMenuKeys, enabled: bool, edit: EditAccess<S>) -> El {
     let popup_open = s.ix().popup.is_some();
     field.on_any_press(move |s: &mut S, seen: rune::el::PressSeen, tx: &mut Tx| {
         if seen.button != PointerButton::Secondary || !seen.on_self || popup_open || !enabled { return }
@@ -97,7 +101,7 @@ pub fn text_menu_area<S: HasTextMenu>(_cx: &Cx<S>, s: &S, field: El, keys: TextM
         }
         let (a, b) = edit(s).range();
         // The window point: `context_menu` turns it into the field's points with the field as drawn.
-        let open = OpenTextMenu { keys, at: (seen.at[0], seen.at[1]), edit, selected: a != b };
+        let open = OpenTextMenu { keys, at: (seen.at[0], seen.at[1]), edit: edit.clone(), selected: a != b };
         *s.text_menu_mut() = TextMenuState { open: Some(open), menu: MenuState::default(), can_paste: false };
         tx.read_clipboard(|s: &mut S, content: &rune::ClipboardContent, _| s.text_menu_mut().can_paste = !content.text().is_empty());
         let field_focused = edit(s).focused;
@@ -112,21 +116,22 @@ pub fn text_menu_area<S: HasTextMenu>(_cx: &Cx<S>, s: &S, field: El, keys: TextM
 pub fn text_context_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons) -> Option<El> {
     let m = s.text_menu();
     let open = m.open.clone()?;
-    let edit = open.edit;
+    let edit = open.edit.clone();
+    let (cut, copy, paste, all) = (edit.clone(), edit.clone(), edit.clone(), edit);
     let on_dismiss: Dismiss<S> = Rc::new(|s: &mut S, _, tx| { s.text_menu_mut().open = None; popup::closed(s, tx) });
     let props = MenuProps { key: open.keys.menu, anchor: open.keys.field, alignment: HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
                             state: |s: &S| &s.text_menu().menu, state_mut: |s: &mut S| &mut s.text_menu_mut().menu, on_dismiss };
     let (selected, k) = (open.selected, open.keys);
     let entries = vec![
         MenuEntry::Item(MenuItem::with_tx(k.cut, "Cut", move |s: &mut S, tx: &mut Tx| {
-            let e = edit(s);
+            let e = cut(s);
             let text = e.selected().to_owned();
             if text.is_empty() { return }
             tx.copy(text);
             e.insert("");
         }).icon(AllIconsKeys::Actions::MenuCut).keybinding(KEYS[0]).enabled(selected)),
         MenuEntry::Item(MenuItem::with_tx(k.copy, "Copy", move |s: &mut S, tx: &mut Tx| {
-            let e = edit(s);
+            let e = copy(s);
             let text = e.selected().to_owned();
             if text.is_empty() { return }
             tx.copy(text);
@@ -134,19 +139,85 @@ pub fn text_context_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, icons: &I
             e.set_caret(b);
         }).icon(AllIconsKeys::Actions::Copy).keybinding(KEYS[1]).enabled(selected)),
         MenuEntry::Item(MenuItem::with_tx(k.paste, "Paste", move |_: &mut S, tx: &mut Tx| {
+            let paste = paste.clone();
             tx.read_clipboard(move |s: &mut S, content: &rune::ClipboardContent, _| {
                 // `TextEdit::paste`, as a paste from the keyboard: it sanitises the text, so a
                 // single-line field drops its line breaks.
                 let text = content.text().to_owned();
-                if !text.is_empty() { edit(s).paste(&text); }
+                if !text.is_empty() { paste(s).paste(&text); }
             });
         }).icon(AllIconsKeys::Actions::MenuPaste).keybinding(KEYS[2]).enabled(m.can_paste)),
         MenuEntry::Separator,
         MenuEntry::Item(MenuItem::with_tx(k.select_all, "Select all", move |s: &mut S, _: &mut Tx| {
-            let e = edit(s);
+            let e = all(s);
             let n = e.text.len();
             e.set_selection(0, n);
         }).keybinding(KEYS[3])),
     ];
     Some(context_menu(cx, s, t, icons, props, open.at, entries))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ruwel::{Ix, text_field_with_menu};
+    use rune::{Env, col};
+
+    struct Rows { ix: Ix, icons: Icons, edits: [TextEdit; 2], text_menu: TextMenuState<Rows> }
+    impl HasIx for Rows {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+    impl HasTextMenu for Rows {
+        fn text_menu(&self) -> &TextMenuState<Rows> { &self.text_menu }
+        fn text_menu_mut(&mut self) -> &mut TextMenuState<Rows> { &mut self.text_menu }
+    }
+    const KEYS: [TextMenuKeys; 2] = [
+        TextMenuKeys { field: "f0", menu: "m0", cut: "c0", copy: "y0", paste: "p0", select_all: "a0" },
+        TextMenuKeys { field: "f1", menu: "m1", cut: "c1", copy: "y1", paste: "p1", select_all: "a1" },
+    ];
+
+    /// Fields with a text menu built from rows, each reaching its text through an accessor that
+    /// captures its row's index (#442): a right press selects a word in its own row's text only,
+    /// and Cut from the menu it opens cuts that word from that row's text only.
+    #[test]
+    fn accessors_capture_their_row() {
+        fn rows_view(s: &Rows, cx: &mut Cx<Rows>) -> El {
+            let t = Theme::light();
+            let mut c = col().padding(8.0).gap(8.0).items_start();
+            for (row, keys) in KEYS.into_iter().enumerate() {
+                c = c.child(text_field_with_menu(cx, s, &t, keys, &s.edits[row], "", true, move |s: &mut Rows| &mut s.edits[row]).w(200.0));
+            }
+            if let Some(menu) = text_context_menu(cx, s, &t, &s.icons) { c = c.child(menu) }
+            c
+        }
+        let s = Rows { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(),
+                       edits: [TextEdit::new("row zero"), TextEdit::new("row one")], text_menu: TextMenuState::default() };
+        let mut rt = crate::ruwel::fonts::runtime(s, rows_view, (320.0, 240.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        let (x, y) = rt.find("f1").unwrap();
+        rt.button_down(x, y, PointerButton::Secondary);
+        rt.button_up(x, y, PointerButton::Secondary);
+        rt.frame(0.1);
+        rt.frame(0.2);
+        let (a0, b0) = rt.state.edits[0].range();
+        let (a1, b1) = rt.state.edits[1].range();
+        assert_eq!(a0, b0, "row zero keeps no selection");
+        assert!(a1 < b1, "the right press selected a word in row one");
+        let open = rt.state.text_menu.open.clone().expect("the menu opened");
+        assert_eq!(open.keys.field, "f1");
+        assert_eq!((open.edit)(&mut rt.state).text, "row one");
+        // Cut, from the open menu: the word the right press selected goes from row one only.
+        let selected = rt.state.edits[1].selected().to_owned();
+        let (x, y) = rt.find("c1").expect("the menu shows Cut");
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.frame(0.3);
+        rt.pointer_up(x, y);
+        for i in 0..6 { rt.frame(0.4 + f64::from(i) / 60.0); }
+        assert_eq!(rt.state.edits[0].text, "row zero", "row zero keeps its text");
+        assert_ne!(rt.state.edits[1].text, "row one", "Cut changed row one");
+        assert_eq!(rt.state.edits[1].text, "row one".replacen(&selected, "", 1), "Cut took {selected:?} from row one");
+        assert!(rt.state.text_menu.open.is_none(), "the menu closed");
+    }
 }

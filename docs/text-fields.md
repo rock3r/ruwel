@@ -44,8 +44,9 @@ TextField::new(format!("email_{row}"))
 A disabled field calls neither hook.
 
 `text_field` and `text_field_with_menu` are the older forms. Their keys and placeholders are
-`&'static str` and their binding is a `fn` pointer. They stay as thin wrappers, so existing code
-keeps working.
+`&'static str`. Their binding may be a closure that captures what it needs, such as the row the
+field is in, as the builder's `on_edit` may. They stay as thin wrappers, so existing code keeps
+working.
 
 ### Text field slots: leading and trailing content
 

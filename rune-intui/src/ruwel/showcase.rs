@@ -168,7 +168,7 @@ fn text_menu_scene(s: &mut App, mode: Mode) {
     s.name = TextEdit::new("Ada Lovelace");
     s.name.set_selection(0, 3);
     s.text_menu = super::text_context_menu::TextMenuState {
-        open: Some(super::text_context_menu::OpenTextMenu { keys: NAME_KEYS, at: TEXT_MENU_AT, edit: name_edit, selected: true }),
+        open: Some(super::text_context_menu::OpenTextMenu { keys: NAME_KEYS, at: TEXT_MENU_AT, edit: std::rc::Rc::new(name_edit), selected: true }),
         ..Default::default()
     };
     popup::opened(s, NAME_KEYS.menu);
