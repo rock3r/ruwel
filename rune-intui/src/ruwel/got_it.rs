@@ -189,19 +189,30 @@ pub enum GotItIconOrStep {
     Step(u8),
 }
 
+/// What a Got It button or link does: a closure, which may capture what it needs, such as the row
+/// the tooltip belongs to (#442). Write it as `Rc::new(|s: &mut App| ...)`, as a menu's `on_dismiss`.
+pub type GotItAction<S> = Rc<dyn Fn(&mut S)>;
+
 /// Jewel's `GotItButton`: its label and what it does. The tooltip calls `on_dismiss` after it.
-pub struct GotItButton<S> { pub key: &'static str, pub label: &'static str, pub action: fn(&mut S) }
-impl<S> Clone for GotItButton<S> { fn clone(&self) -> Self { *self } }
-impl<S> Copy for GotItButton<S> {}
+pub struct GotItButton<S> { pub key: &'static str, pub label: &'static str, pub action: GotItAction<S> }
+impl<S> Clone for GotItButton<S> {
+    fn clone(&self) -> Self { GotItButton { key: self.key, label: self.label, action: self.action.clone() } }
+}
 
 /// Jewel's `GotItLink`: a link below the body, which runs its action and leaves the tooltip open.
 /// `Browser` has the external link icon after its text; its action opens the address.
 pub enum GotItLink<S> {
-    Regular { key: &'static str, label: &'static str, action: fn(&mut S) },
-    Browser { key: &'static str, label: &'static str, action: fn(&mut S) },
+    Regular { key: &'static str, label: &'static str, action: GotItAction<S> },
+    Browser { key: &'static str, label: &'static str, action: GotItAction<S> },
 }
-impl<S> Clone for GotItLink<S> { fn clone(&self) -> Self { *self } }
-impl<S> Copy for GotItLink<S> {}
+impl<S> Clone for GotItLink<S> {
+    fn clone(&self) -> Self {
+        match self {
+            GotItLink::Regular { key, label, action } => GotItLink::Regular { key, label, action: action.clone() },
+            GotItLink::Browser { key, label, action } => GotItLink::Browser { key, label, action: action.clone() },
+        }
+    }
+}
 
 /// One part of a Got It tooltip's body (Jewel's `GotItBodySegment`).
 pub enum GotItSegment<S> {
@@ -211,12 +222,12 @@ pub enum GotItSegment<S> {
     Bold(&'static str),
     /// Text that runs `action` when clicked, or pressed with Enter or Space while focused, in the
     /// tooltip's link colour, underlined while hovered or focused (Jewel's `InlineLink`).
-    Link { key: &'static str, text: &'static str, action: fn(&mut S) },
+    Link { key: &'static str, text: &'static str, action: GotItAction<S> },
     /// Text in the editor font, in the code colours, in a box sized from its length as Jewel's
     /// `code` sizes its placeholder. Its text names the body in the tree but draws only in the box.
     Code(&'static str),
     /// A [`GotItSegment::Link`], a space and the external link arrow (Jewel's `browserLink`).
-    BrowserLink { key: &'static str, text: &'static str, action: fn(&mut S) },
+    BrowserLink { key: &'static str, text: &'static str, action: GotItAction<S> },
     /// What `build` draws from the tooltip's icons, the hints of the balloon's theme and the display
     /// scale, centred in a box of 1 em (Jewel's `icon`). `description` names it in the body's text
     /// in the tree.
@@ -227,9 +238,9 @@ impl<S> Clone for GotItSegment<S> {
         match self {
             GotItSegment::Plain(t) => GotItSegment::Plain(t),
             GotItSegment::Bold(t) => GotItSegment::Bold(t),
-            GotItSegment::Link { key, text, action } => GotItSegment::Link { key, text, action: *action },
+            GotItSegment::Link { key, text, action } => GotItSegment::Link { key, text, action: action.clone() },
             GotItSegment::Code(t) => GotItSegment::Code(t),
-            GotItSegment::BrowserLink { key, text, action } => GotItSegment::BrowserLink { key, text, action: *action },
+            GotItSegment::BrowserLink { key, text, action } => GotItSegment::BrowserLink { key, text, action: action.clone() },
             GotItSegment::Icon { description, build } => GotItSegment::Icon { description: *description, build: build.clone() },
         }
     }
@@ -260,8 +271,8 @@ impl<S> GotItBody<S> {
     /// Jewel's `GotItBodyBuilder.bold`.
     pub fn bold(mut self, text: &'static str) -> Self { self.segments.push(GotItSegment::Bold(text)); self }
     /// Jewel's `GotItBodyBuilder.link`: `key` names the link in the tree and to its action.
-    pub fn link(mut self, key: &'static str, text: &'static str, action: fn(&mut S)) -> Self {
-        self.segments.push(GotItSegment::Link { key, text, action });
+    pub fn link(mut self, key: &'static str, text: &'static str, action: impl Fn(&mut S) + 'static) -> Self {
+        self.segments.push(GotItSegment::Link { key, text, action: Rc::new(action) });
         self
     }
     /// Jewel's `GotItBodyBuilder.code`; empty code adds nothing, as in Jewel.
@@ -271,8 +282,8 @@ impl<S> GotItBody<S> {
     }
     /// Jewel's `GotItBodyBuilder.browserLink`: `key` names the link in the tree and to its action,
     /// which opens the address.
-    pub fn browser_link(mut self, key: &'static str, text: &'static str, action: fn(&mut S)) -> Self {
-        self.segments.push(GotItSegment::BrowserLink { key, text, action });
+    pub fn browser_link(mut self, key: &'static str, text: &'static str, action: impl Fn(&mut S) + 'static) -> Self {
+        self.segments.push(GotItSegment::BrowserLink { key, text, action: Rc::new(action) });
         self
     }
     /// Jewel's `GotItBodyBuilder.icon`.
@@ -326,8 +337,8 @@ impl<S> GotItBody<S> {
     /// The links: their bytes in the drawn text, their keys and their actions.
     fn links(&self) -> Vec<BodyLink<S>> {
         self.ranges().filter_map(|(g, r)| match g {
-            GotItSegment::Link { key, action, .. } => Some((r, *key, *action)),
-            GotItSegment::BrowserLink { key, action, .. } => Some((r.start..r.end - 1, *key, *action)),
+            GotItSegment::Link { key, action, .. } => Some((r, *key, action.clone())),
+            GotItSegment::BrowserLink { key, action, .. } => Some((r.start..r.end - 1, *key, action.clone())),
             _ => None,
         }).collect()
     }
@@ -344,9 +355,9 @@ impl<S> GotItBody<S> {
 }
 
 /// A link in a body: its bytes in the text, its key and its action.
-type BodyLink<S> = (std::ops::Range<usize>, &'static str, fn(&mut S));
+type BodyLink<S> = (std::ops::Range<usize>, &'static str, GotItAction<S>);
 /// A link's key and its action.
-type LinkAction<S> = (&'static str, fn(&mut S));
+type LinkAction<S> = (&'static str, GotItAction<S>);
 
 impl<S> From<&'static str> for GotItBody<S> {
     fn from(text: &'static str) -> Self { GotItBody::default().append(text) }
@@ -549,7 +560,7 @@ fn body_text<S: HasIx>(t: &Theme, icons: &Icons, body: &GotItBody<S>, scale: f32
     for (range, key, _) in &links {
         el = el.link(Link::new(range.clone(), *key).hover(underlined).focused(underlined).pressed(LinkPaint::new().color(link)));
     }
-    let actions: Vec<LinkAction<S>> = links.iter().map(|(_, k, a)| (*k, *a)).collect();
+    let actions: Vec<LinkAction<S>> = links.iter().map(|(_, k, a)| (*k, a.clone())).collect();
     el = el.on_link(move |s: &mut S, id: &str, tx| {
         tx.instant();
         if let Some((_, action)) = actions.iter().find(|(k, _)| *k == id) { action(s) }
@@ -574,7 +585,7 @@ fn action_style(t: &Theme, color: rune::Color) -> LinkStyle {
 /// secondary action runs its action and then `on_dismiss`. Build it inside [`got_it_balloon`].
 #[allow(clippy::too_many_arguments)]
 pub fn got_it_content<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, scale: f32, content: &GotItContent<S>,
-                                on_dismiss: fn(&mut S)) -> El {
+                                on_dismiss: impl Fn(&mut S) + Clone + 'static) -> El {
     // Jewel draws what the balloon holds as on a background as dark as the balloon's
     // (`OverrideDarkMode(isDark = style.colors.background.isDark())`, J GT:628): its icons take
     // their dark variants on the light theme's dark balloon.
@@ -609,7 +620,7 @@ pub fn got_it_content<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, sca
     let mut body_el = label(content.body_key, content.body.text()).child(body_text(t, icons, &content.body, scale, width - lead));
     if let Some(w) = text_width { body_el = body_el.w(w) }
     column = column.child(body_el);
-    if let Some(link) = content.link {
+    if let Some(link) = content.link.clone() {
         let st = action_style(t, c.link);
         let l = match link {
             GotItLink::Regular { key, label, action } => link_with_style(s, t, &st, scale, key, label, true, move |s: &mut S, _: &mut rune::Tx| action(s)),
@@ -619,14 +630,16 @@ pub fn got_it_content<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, sca
         column = column.child(el().h(m.text_padding)).child(row().child(l)).child(el().h(m.text_padding));
     }
     // Jewel shows no buttons when a timeout is set (J GT:299-300).
-    if let Some(primary) = content.primary.filter(|_| content.timeout.is_none()) {
+    if let Some(primary) = content.primary.clone().filter(|_| content.timeout.is_none()) {
         let p = &m.button_padding;
-        let run = move |s: &mut S, tx: &mut rune::Tx| { (primary.action)(s); on_dismiss(s); give_focus_back(s, tx) };
+        let (action, dismiss) = (primary.action.clone(), on_dismiss.clone());
+        let run = move |s: &mut S, tx: &mut rune::Tx| { action(s); dismiss(s); give_focus_back(s, tx) };
         let mut buttons = row().gap(16.0).center_y().pl(p.start).pt(p.top).pr(p.end).pb(p.bottom)
             .child(styled_button(s, t, primary.key, primary.label, &t.got_it_button, true, run));
-        if let Some(secondary) = content.secondary {
+        if let Some(secondary) = content.secondary.clone() {
             let st = action_style(t, c.secondary_action_foreground);
-            let run = move |s: &mut S, tx: &mut rune::Tx| { (secondary.action)(s); on_dismiss(s); give_focus_back(s, tx) };
+            let (action, dismiss) = (secondary.action.clone(), on_dismiss.clone());
+            let run = move |s: &mut S, tx: &mut rune::Tx| { action(s); dismiss(s); give_focus_back(s, tx) };
             buttons = buttons.child(link_with_style(s, t, &st, scale, secondary.key, secondary.label, true, run));
         }
         column = column.child(buttons);
@@ -705,7 +718,7 @@ impl GotItState {
 /// anchor's controls do, as Jewel's `onPreviewKeyEvent` (`El::on_key_preview`,
 /// rune-ruwel-input.patch, #336): with a combo box's list open in the anchor, Escape dismisses the
 /// tooltip and leaves the list open.
-pub fn got_it_anchor<S: HasIx>(anchor: El, visible: bool, on_escape: Option<fn(&mut S)>, on_dismiss: fn(&mut S)) -> El {
+pub fn got_it_anchor<S: HasIx>(anchor: El, visible: bool, on_escape: Option<GotItAction<S>>, on_dismiss: impl Fn(&mut S) + 'static) -> El {
     // A box around the anchor, as Jewel's: the anchor's own key handlers, a button's activation
     // keys or a combo box's, stay its, and see every key the box's preview leaves.
     let anchor = row().child(anchor);
@@ -713,7 +726,7 @@ pub fn got_it_anchor<S: HasIx>(anchor: El, visible: bool, on_escape: Option<fn(&
     anchor.on_key_preview(move |s: &mut S, k: &KeyEvent, tx| {
         if k.key != Key::Escape { return false }
         tx.instant();
-        if let Some(f) = on_escape { f(s) }
+        if let Some(f) = &on_escape { f(s) }
         on_dismiss(s);
         true
     })
@@ -734,9 +747,9 @@ pub struct GotItTooltip<S> {
     pub alignment: (f32, f32),
     pub offset: f32,
     /// Jewel's `onEscapePress`: runs before `on_dismiss` when Escape is pressed.
-    pub on_escape: Option<fn(&mut S)>,
+    pub on_escape: Option<GotItAction<S>>,
     /// Jewel's `onShow`: runs once each time the tooltip appears (J GT:308).
-    pub on_show: Option<fn(&mut S)>,
+    pub on_show: Option<GotItAction<S>>,
 }
 
 /// Jewel's `GotItTooltip`: the `anchor` it wraps, which dismisses the tooltip on Escape while it is
@@ -749,18 +762,56 @@ pub struct GotItTooltip<S> {
 /// `visible` false.
 #[allow(clippy::too_many_arguments)]
 pub fn got_it_tooltip<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, icons: &Icons, scale: f32, visible: bool, tip: &GotItTooltip<S>,
-                                on_dismiss: fn(&mut S), anchor: El) -> (El, Option<El>) {
-    let anchor = got_it_anchor(anchor, visible, tip.on_escape, on_dismiss);
+                                on_dismiss: impl Fn(&mut S) + Clone + 'static, anchor: El) -> (El, Option<El>) {
+    let anchor = got_it_anchor(anchor, visible, tip.on_escape.clone(), on_dismiss.clone());
     if !visible { return (anchor, None) }
-    let content = || got_it_content(s, cx, t, icons, scale, &tip.content, on_dismiss);
+    let content = || got_it_content(s, cx, t, icons, scale, &tip.content, on_dismiss.clone());
     let mut balloon = got_it_balloon(cx, &t.got_it_tooltip, tip.key, tip.anchor_key, tip.container_key, tip.position, tip.alignment, tip.offset, content);
-    if let Some(f) = tip.on_show { balloon = balloon.on_mount(move |s: &mut S, _| f(s)) }
+    if let Some(f) = tip.on_show.clone() { balloon = balloon.on_mount(move |s: &mut S, _| f(s)) }
     (anchor, Some(balloon))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[derive(Default)]
+    struct Rows { ix: crate::ruwel::Ix, picked: [u32; 2], linked: [u32; 2], dismissed: [u32; 2] }
+    impl HasIx for Rows {
+        fn ix(&self) -> &crate::ruwel::Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut crate::ruwel::Ix { &mut self.ix }
+    }
+    /// Each row's body, primary button and link keys.
+    const ROWS: [(&str, &str, &str); 2] = [("body_0", "ok_0", "more_0"), ("body_1", "ok_1", "more_1")];
+
+    /// Got It contents built from rows, each with a button action, a link action and a dismissal
+    /// that capture the row's index (#442): a click acts on its own row only.
+    #[test]
+    fn actions_capture_their_row() {
+        fn rows_view(s: &Rows, cx: &mut Cx<Rows>) -> El {
+            let t = Theme::light();
+            thread_local! { static ICONS: Icons = Icons::new(std::sync::Arc::new(|| {})).blocking(); }
+            let mut root = col().padding(8.0).gap(8.0);
+            for (r, &(body_key, ok, more)) in ROWS.iter().enumerate() {
+                let content = GotItContent {
+                    body_key, body: GotItBody::default().append("A tip"), header: None, icon_or_step: None,
+                    link: Some(GotItLink::Regular { key: more, label: "More", action: Rc::new(move |s: &mut Rows| s.linked[r] += 1) }),
+                    primary: Some(GotItButton { key: ok, label: "Got It", action: Rc::new(move |s: &mut Rows| s.picked[r] += 1) }),
+                    secondary: None, max_width: None, timeout: None, image: None,
+                };
+                root = root.child(ICONS.with(|i| got_it_content(s, cx, &t, i, 2.0, &content, move |s: &mut Rows| s.dismissed[r] += 1)));
+            }
+            root
+        }
+        let mut rt = crate::ruwel::fonts::runtime(Rows::default(), rows_view, (360.0, 360.0), rune::Env::new(false, 2.0));
+        for _ in 0..10 { rt.frame(1.0 / 60.0); }
+        for (k, t0) in [("ok_1", 0.2), ("more_0", 0.5)] {
+            let (x, y) = rt.find(k).unwrap_or_else(|| panic!("no {k}"));
+            rt.pointer_move(x, y); rt.pointer_down(x, y); rt.frame(t0); rt.pointer_up(x, y);
+            for i in 0..6 { rt.frame(t0 + 0.1 + f64::from(i) / 60.0); }
+        }
+        assert_eq!((rt.state.picked, rt.state.linked, rt.state.dismissed), ([0, 1], [1, 0], [0, 1]));
+    }
 
     /// A body with code, an icon and a browser link: the tree names it with their alternate text,
     /// as Jewel's `buildBodyAnnotatedString`; it draws the rest, with the link's colour and action

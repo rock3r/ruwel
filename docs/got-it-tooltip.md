@@ -58,9 +58,9 @@ let tip = GotItContent {
     body_key: "tip_body", body: "Press Tab to move to the next field.".into(),
     header: Some(("tip_header", "Keyboard navigation")),
     icon_or_step: Some(("tip_step", GotItIconOrStep::Step(1))),
-    link: Some(GotItLink::Regular { key: "tip_link", label: "Learn more", action: |s| s.open_docs() }),
-    primary: Some(GotItButton { key: "tip_ok", label: "Got It", action: |_| {} }),
-    secondary: Some(GotItButton { key: "tip_skip", label: "Skip", action: |s| s.skip_tour() }),
+    link: Some(GotItLink::Regular { key: "tip_link", label: "Learn more", action: Rc::new(|s: &mut App| s.open_docs()) }),
+    primary: Some(GotItButton { key: "tip_ok", label: "Got It", action: Rc::new(|_: &mut App| {}) }),
+    secondary: Some(GotItButton { key: "tip_skip", label: "Skip", action: Rc::new(|s: &mut App| s.skip_tour()) }),
     max_width: None,
     timeout: None,
     image: None,
@@ -68,6 +68,10 @@ let tip = GotItContent {
 let content = || got_it_content(s, cx, t, icons, scale, &tip, |s| s.tip_open = false);
 root = root.child(got_it_balloon(cx, &t.got_it_tooltip, "tip", "next_button", None, GotItBalloonPosition::Below, (0.0, 1.0), 0.0, content));
 ```
+
+A button's or a link's `action`, and a tooltip's `on_escape` and `on_show`, are a `GotItAction`, an
+`Rc` closure written `Rc::new(|s: &mut App| ...)`, as a menu's `on_dismiss` is: each may capture
+what it needs, such as the row a tooltip belongs to. So may the body's links and `on_dismiss`.
 
 - **Layout.** A step is its number in two digits, in the editor font (JetBrains Mono, which Ruwel
   bundles as Jewel does) and `step_foreground`; an icon is whatever the app builds. It goes 6 pt
@@ -178,7 +182,7 @@ visible, to attach at the window root after everything it covers.
 let tip = GotItTooltip {
     key: "tip", anchor_key: "next_button", container_key: None, content,
     position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0,
-    on_escape: Some(|s| s.skipped_with_escape = true), on_show: Some(|s| s.tips_seen += 1),
+    on_escape: Some(Rc::new(|s: &mut App| s.skipped_with_escape = true)), on_show: Some(Rc::new(|s: &mut App| s.tips_seen += 1)),
 };
 let next = button(s, t, "next_button", "Next", ButtonKind::Outlined, true, |s| s.next());
 let (anchor, balloon) = got_it_tooltip(s, cx, t, icons, scale, s.tip_open, &tip, |s| s.tip_open = false, next);

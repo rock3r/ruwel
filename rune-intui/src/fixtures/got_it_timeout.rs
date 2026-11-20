@@ -3,6 +3,7 @@
 //! `GotItTimeoutFixture.kt`. A Timed button opens a tooltip with a 2 s timeout below it, which shows
 //! no button and is dismissed 2 s after it appears; `on_show` and `on_dismiss` go into the log. The
 //! timeout waits on the clock, so the fixture is timed (#282). Scenarios: `scenarios/got_it_timeout/`.
+use std::rc::Rc;
 use super::Spec;
 use rune::{Cx, El, col, row};
 use ruwel::got_it::{GotItBalloonPosition, GotItButton, GotItContent, GotItState, GotItTooltip, got_it_tooltip};
@@ -45,11 +46,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         content: GotItContent {
             body_key: "git_body", body: "Press Tab to move to the next field.".into(), header: None, icon_or_step: None, link: None,
             // Jewel hides the buttons when a timeout is set: this one never shows.
-            primary: Some(GotItButton { key: "git_primary", label: "Got It", action: |s: &mut State| s.log.push("primary") }),
+            primary: Some(GotItButton { key: "git_primary", label: "Got It", action: Rc::new(|s: &mut State| s.log.push("primary")) }),
             secondary: None, max_width: None, timeout: Some(TIMEOUT), image: None,
         },
         position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0,
-        on_escape: None, on_show: Some(|s: &mut State| s.log.push("shown")),
+        on_escape: None, on_show: Some(Rc::new(|s: &mut State| s.log.push("shown"))),
     };
     let open = button(s, &t, "git_open", "Timed", ButtonKind::Outlined, true, |s: &mut State| s.shown = !s.shown);
     let (anchor, balloon) = got_it_tooltip(s, cx, &t, &s.icons, scale, s.shown, &tip, dismiss, open);

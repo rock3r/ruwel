@@ -114,7 +114,7 @@ fn disappear_delay(style: &TooltipStyle) -> Option<f64> {
 /// `content` in a tooltip area, whose state `state_mut` gives: Jewel's `Tooltip` without its popup,
 /// which [`tooltip_popup`] draws at the window root. The area has no key of its own, as Jewel's
 /// `Box` has no semantics; it is as large as `content`, which the popup is anchored to by its key.
-pub fn tooltip_area<S: HasIx>(style: &TooltipStyle, state_mut: fn(&mut S) -> &mut TooltipState, content: El) -> El {
+pub fn tooltip_area<S: HasIx>(style: &TooltipStyle, state_mut: impl Fn(&mut S) -> &mut TooltipState + Copy + 'static, content: El) -> El {
     let delay = f64::from(style.metrics.show_delay) / 1000.0;
     el().child(content)
         // Jewel's Enter and Move: the pointer's position, and the wait when none is under way.
@@ -208,6 +208,34 @@ mod tests {
     use super::*;
 
     fn style() -> TooltipStyle { Theme::light().tooltip }
+
+    /// Tooltip areas built from rows, each reaching its state through a closure that captures its
+    /// row's index (#442): the pointer over an area starts the wait of its own row's tooltip only.
+    #[test]
+    fn areas_capture_their_row() {
+        use rune::{Cx, Env, col};
+        #[derive(Default)]
+        struct Rows { ix: super::super::Ix, tips: [TooltipState; 2] }
+        impl HasIx for Rows {
+            fn ix(&self) -> &super::super::Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut super::super::Ix { &mut self.ix }
+        }
+        fn rows_view(_: &Rows, _: &mut Cx<Rows>) -> El {
+            let t = Theme::light();
+            let mut root = col().w_full().h_full().padding(16.0).gap(16.0);
+            for (r, key) in ["tip_0", "tip_1"].into_iter().enumerate() {
+                root = root.child(tooltip_area(&t.tooltip, move |s: &mut Rows| &mut s.tips[r], el().key(key).size(80.0, 20.0)));
+            }
+            root
+        }
+        let mut rt = crate::ruwel::fonts::runtime(Rows::default(), rows_view, (200.0, 120.0), Env::new(false, 2.0));
+        for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        let (x, y) = rt.find("tip_1").unwrap();
+        rt.pointer_move(x, y);
+        for i in 0..5 { rt.frame(0.1 + f64::from(i) / 60.0); }
+        assert!(rt.state.tips[0].due.is_none() && rt.state.tips[0].shown.is_none(), "row zero's tooltip stays idle");
+        assert!(rt.state.tips[1].due.is_some() || rt.state.tips[1].shown.is_some(), "row one's tooltip waits to show");
+    }
 
     #[test]
     fn it_shows_once_the_wait_is_over_and_hides_itself_10_s_later() {

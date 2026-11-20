@@ -728,6 +728,9 @@ let settings = button(s, t, "settings", "Settings", ButtonKind::Outlined, true, 
 let area = tooltip_area(&t.tooltip, |s: &mut App| &mut s.settings_tip, settings);
 ```
 
+The function that reaches the tooltip's state may be a closure that captures what it needs, such as
+the row the area is in: `move |s: &mut App| &mut s.rows[i].tip`.
+
 Then draw the tooltip at the window root. The popup is anchored to the control by its key, here
 `"settings"`:
 

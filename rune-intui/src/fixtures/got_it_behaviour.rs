@@ -4,6 +4,7 @@
 //! list combo box is the anchor of a second tooltip, without buttons, which the Combo tip button
 //! beside it shows. `on_show`, `on_escape` and `on_dismiss` go into the log.
 //! Scenarios: `scenarios/got_it_behaviour/`.
+use std::rc::Rc;
 use super::Spec;
 use rune::{Cx, El, col, row};
 use ruwel::got_it::{GotItBalloonPosition, GotItButton, GotItContent, GotItTooltip, got_it_tooltip};
@@ -44,14 +45,14 @@ fn tip(name: &'static str, anchor_key: &'static str, primary: Option<GotItButton
         key, anchor_key, container_key: Some(container),
         content: GotItContent { body_key, body: BODY.into(), header: None, icon_or_step: None, link: None, primary, secondary: None, max_width: None, timeout: None, image: None },
         position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0,
-        on_escape: Some(on_escape), on_show: Some(on_show),
+        on_escape: Some(Rc::new(on_escape)), on_show: Some(Rc::new(on_show)),
     }
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = Theme::light();
     let scale = cx.env().scale;
-    let escape_tip = tip("escape", "gib_escape_open", Some(GotItButton { key: "gib_escape_primary", label: "Got It", action: |s| s.log.push("gib_escape_primary") }),
+    let escape_tip = tip("escape", "gib_escape_open", Some(GotItButton { key: "gib_escape_primary", label: "Got It", action: Rc::new(|s: &mut State| s.log.push("gib_escape_primary")) }),
         |s| s.log.push("escape_shown"), |s| s.log.push("escape_escape"));
     let combo_tip = tip("combo", "gib_combo_field", None, |s| s.log.push("combo_shown"), |s| s.log.push("combo_escape"));
     let escape_button = button(s, &t, "gib_escape_open", "Escape", ButtonKind::Outlined, true, |s: &mut State| s.escape = !s.escape);

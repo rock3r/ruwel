@@ -964,7 +964,7 @@ fn got_it_tooltip(s: &App, cx: &Cx<App>, t: &Theme, icons: &Icons, scale: f32) -
     let tip = GotItTooltip {
         key: "sc_got_it", anchor_key: "sc_got_it_open", container_key: None, content: got_it_tip(),
         position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0,
-        on_escape: Some(|s| s.got_it_picked = Some("Escape")), on_show: None,
+        on_escape: Some(std::rc::Rc::new(|s: &mut App| s.got_it_picked = Some("Escape"))), on_show: None,
     };
     let open = super::button::button(s, t, "sc_got_it_open", if s.got_it_open { "Hide tip" } else { "Show tip" },
         super::button::ButtonKind::Outlined, true, |s| s.got_it_open = !s.got_it_open);
@@ -999,9 +999,9 @@ fn got_it_tip() -> super::got_it::GotItContent<App> {
             .append(" to go back."),
         header: Some(("sc_got_it_header", "Keyboard navigation")),
         icon_or_step: Some(("sc_got_it_step", GotItIconOrStep::Step(1))),
-        link: Some(GotItLink::Regular { key: "sc_got_it_link", label: "Learn more", action: |s| s.got_it_picked = Some("Learn more") }),
-        primary: Some(GotItButton { key: "sc_got_it_primary", label: "Got It", action: |s| s.got_it_picked = Some("Got It") }),
-        secondary: Some(GotItButton { key: "sc_got_it_skip", label: "Skip", action: |s| s.got_it_picked = Some("Skip") }),
+        link: Some(GotItLink::Regular { key: "sc_got_it_link", label: "Learn more", action: std::rc::Rc::new(|s: &mut App| s.got_it_picked = Some("Learn more")) }),
+        primary: Some(GotItButton { key: "sc_got_it_primary", label: "Got It", action: std::rc::Rc::new(|s: &mut App| s.got_it_picked = Some("Got It")) }),
+        secondary: Some(GotItButton { key: "sc_got_it_skip", label: "Skip", action: std::rc::Rc::new(|s: &mut App| s.got_it_picked = Some("Skip")) }),
         max_width: None,
         timeout: None,
         image: None,

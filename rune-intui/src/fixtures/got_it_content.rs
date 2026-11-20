@@ -3,6 +3,7 @@
 //! `GotItContentFixture.kt`. Six buttons each open a tooltip below them: the body and the Got It
 //! button; a bold header with the step 01; a secondary Skip action; a Learn more link; a body of five
 //! lines, which widens the tooltip; and a set maximum width. Scenarios: `scenarios/got_it_content/`.
+use std::rc::Rc;
 use super::Spec;
 use rune::{Cx, El, col};
 use ruwel::got_it::{GotItBalloonPosition, GotItButton, GotItContent, GotItIconOrStep, GotItLink, got_it_balloon, got_it_content};
@@ -63,15 +64,15 @@ const PRIMARY: [fn(&mut State); 6] = [|s| s.log.push("gic_plain_primary"), |s| s
 /// What tooltip `i` holds.
 fn content(i: usize) -> GotItContent<State> {
     let n = TIPS[i].name;
-    let primary = Some(GotItButton { key: k(n, "primary"), label: "Got It", action: PRIMARY[i] });
+    let primary = Some(GotItButton { key: k(n, "primary"), label: "Got It", action: Rc::new(PRIMARY[i]) });
     let body = match n { "long" => LONG, "narrow" => NARROW, _ => BODY };
     GotItContent {
         body_key: k(n, "body"), body: body.into(),
         header: (n == "header").then(|| (k(n, "header"), "Keyboard navigation")),
         icon_or_step: (n == "header").then(|| (k(n, "step"), GotItIconOrStep::Step(1))),
-        link: (n == "link").then(|| GotItLink::Regular { key: k(n, "link"), label: "Learn more", action: |s: &mut State| s.log.push("gic_link_link") }),
+        link: (n == "link").then(|| GotItLink::Regular { key: k(n, "link"), label: "Learn more", action: Rc::new(|s: &mut State| s.log.push("gic_link_link")) }),
         primary,
-        secondary: (n == "secondary").then(|| GotItButton { key: k(n, "secondary"), label: "Skip", action: |s: &mut State| s.log.push("gic_secondary_secondary") }),
+        secondary: (n == "secondary").then(|| GotItButton { key: k(n, "secondary"), label: "Skip", action: Rc::new(|s: &mut State| s.log.push("gic_secondary_secondary")) }),
         max_width: (n == "narrow").then_some(200.0),
         timeout: None,
         image: None,
