@@ -205,8 +205,12 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
     } else {
         text_input(edit, t.body()).rounded_lines().trim_lines().single_line()
     };
+    // The caret is Compose's cursor (`El::compose_caret`, rune-compose-caret.patch): the font's
+    // ascent and descent around the baseline, scaled to the style's line height but where Compose
+    // trims, and 2 px wide at 2x, centred on a pixel (#479).
     let mut input = input
         .color(content).caret(caret, t.extras.text_selection_background)
+        .compose_caret(t.default_text_style.line_height)
         .disabled(!enabled).w_full()
         // The field's press, down and up, goes to its drag too (`input_press_drags`, from
         // rune-ruwel-input.patch), which notes it as a control's press is (`note_press`): a press

@@ -1,20 +1,5 @@
 {
   "$comment": "Known differences from Jewel in the text_areas fixture. Every entry must apply in every run, or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.",
   "version": 1,
-  "entries": [
-    {
-      "id": "text-areas-long-caret-last-line-box",
-      "check": "pixels",
-      "target": {
-        "component": "area_long",
-        "scene": "long_caret_below",
-        "field": "text_ink_delta"
-      },
-      "allow": {
-        "max": 11.003
-      },
-      "reason": "text_areas (#479): with the caret on the long area's last line, Rune draws it over the middle 80% of the line box, 27 px tall and 3 px wide at 2x, where Compose's cursor spans the line, 33 px, and is 2 px wide. The line box and the scroll offset are Jewel's (#464). Measured on screen at 2x in gate run 44891912236: text_ink_delta 11.",
-      "owner": "#479"
-    }
-  ]
+  "entries": []
 }

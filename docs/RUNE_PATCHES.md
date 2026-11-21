@@ -35,8 +35,9 @@ and `crates/rune/src/runtime/frame.rs` (also changed by `rune-ruwel-input.patch`
 modules and to hook its input routing into the frame. `rune-popup-probe.patch` changes
 `crates/rune/src/lib.rs` (also changed by `rune-inline-box.patch`), to declare
 `rune::native_popup_probe`. Every other popup patch owns its files
-([POPUP_HOSTS.md](POPUP_HOSTS.md), section 3). `rune-skia-pens.patch` and `rune-line-boxes.patch`
-change files that earlier patches change too and go on after them, last; their sections say which.
+([POPUP_HOSTS.md](POPUP_HOSTS.md), section 3). `rune-skia-pens.patch`, `rune-line-boxes.patch` and
+`rune-compose-caret.patch` change files that earlier patches change too and go on after them, in
+that order; their sections say which.
 
 ## rune-underline.patch
 
@@ -709,6 +710,30 @@ its callers in `runtime/paint/helpers.rs`, `runtime/selection/caret.rs`,
 `runtime/selection/links.rs` and `runtime/selection/selectable.rs`, and the setting in `el.rs`,
 `el/text.rs`, `el/text_spec.rs` and `runtime/line_trim_tests.rs`. `rune-line-trim.patch` changes
 all of these files too, so this patch goes on after it, last.
+
+## rune-compose-caret.patch
+
+This patch draws a text field's caret as Compose draws its cursor, when the field asks for it
+(#479). Rune draws the caret over the middle 80% of its line box, 1.5 points wide: 27 px tall and
+three pixels wide at 2x on a text area's line, 25 px in a one-line field. Compose's cursor
+(`SkiaParagraph.getCursorRect`) runs from the line's baseline up by its ascent and down by its
+descent, which Skia scales by the line height over the font's height, except the first line's
+ascent and the last line's descent, which `Trim.Both` keeps the font's own. On a new empty last
+line neither is more than the font's own. It is `floor(1.dp)` pixels wide, centred on a pixel
+(`TextFieldSelectionState.calculateCursorRect`). Measured in the oracle at 2x: 33.5 px on a text
+area's last line, 31.5 px on a new empty line and 31 px in a one-line field, each 2 px wide.
+
+`El::compose_caret(line_height)` takes the style's line height, not the pitch the text is laid
+out at, since Ruwel's wrapped text is laid out at Compose's middle line. `input_caret` in
+`runtime/paint/helpers.rs` then draws it that way; the caret that a scroll reveals keeps the line
+box. Ruwel's text fields and areas turn it on. Rune's
+`a_compose_caret_spans_the_fonts_extents_around_the_baseline` checks the span on the first, the
+middle and the last line and on a new empty one; in the text_areas fixture the caret's columns and
+rows are Jewel's to a partial pixel, and the text_areas allowance for the last line's caret goes.
+
+The patch changes `el.rs`, `el/text.rs`, `el/text_spec.rs`, `runtime/line_trim_tests.rs` and
+`runtime/paint/helpers.rs`, which `rune-line-trim.patch` and `rune-line-boxes.patch` change too;
+it goes on after them, last.
 
 ## Updating Rune
 
