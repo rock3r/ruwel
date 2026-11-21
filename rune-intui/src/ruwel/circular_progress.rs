@@ -14,6 +14,8 @@
 //! by side, clipped to the spinner's square, that a Rune loop (`El::looping`) slides one frame to the
 //! left every `frame_time`. The slide is `LoopSpec::slide` on the `Easing::Steps(8)` curve, so Rune
 //! steps it on its own animation clock: the virtual clock headless, so a run is deterministic.
+//! Between steps the window draws nothing for it: with `rune-stepped-loops.patch` Rune wakes a
+//! stepped slide at its next step instead of on every refresh, 8 frames a second as Jewel's (#434).
 //! Rune sleeps the loop while the spinner is off screen, while the window is hidden and while
 //! frozen by `El::time_scale(0.0)` or `Cx::time_scale(0.0)`; under Reduce Motion it holds frame 4.
 //! [`circular_progress_indicator_at`] draws one given moment instead, for tests and the parity

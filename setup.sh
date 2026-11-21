@@ -20,7 +20,7 @@ set -eu
 H=$(cd "$(dirname "$0")" && pwd)
 REV=ba5e7c80
 # The patches applied on top of REV, in order: each is <name>.patch in the repository root.
-PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-ruwel-input rune-element-info rune-inline-box rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-read-only-input rune-caret-follow rune-skia-pens rune-line-boxes rune-compose-caret"
+PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-ruwel-input rune-element-info rune-inline-box rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-read-only-input rune-caret-follow rune-skia-pens rune-line-boxes rune-compose-caret rune-stepped-loops"
 if [ ! -e "$H/vendor/rune/.git" ]; then
   git clone https://github.com/anomalyco/rune.git "$H/vendor/rune"
 fi

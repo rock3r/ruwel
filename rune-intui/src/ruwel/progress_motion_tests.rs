@@ -43,15 +43,19 @@ fn drawing(rt: &Runtime<App>) -> Vec<u32> {
 }
 
 /// Steps `rt` for `secs` seconds at 60 frames a second as a window with no input does: a frame
-/// only while the last frame moved or a wake is asked for. Returns the frames drawn and how many
-/// times the drawing changed. A window that rests draws nothing more, so the time passes without
-/// frames. `rt.frame` alone draws on every call and would hide a missing request.
+/// only while the last frame moved or once the clock reaches the wake it asked for. Returns the
+/// frames drawn and how many times the drawing changed. A window that rests draws nothing more,
+/// so the time passes without frames. `rt.frame` alone draws on every call and would hide a
+/// missing request.
 fn run_as_window(rt: &mut Runtime<App>, secs: f64) -> (usize, usize) {
     let (mut frames, mut changes, mut last) = (0, 0, drawing(rt));
     let mut moving = rt.frame(1.0 / 60.0);
-    for _ in 0..(secs * 60.0).round() as usize {
-        if !(moving || rt.wake_deadline().is_some()) { continue }
-        moving = rt.frame(1.0 / 60.0);
+    let (start, mut drawn) = (1.0 / 60.0, 1.0 / 60.0);
+    for tick in 1..=(secs * 60.0).round() as usize {
+        let clock = start + tick as f64 / 60.0;
+        if !(moving || rt.wake_deadline().is_some_and(|w| w <= clock)) { continue }
+        moving = rt.frame(clock - drawn);
+        drawn = clock;
         frames += 1;
         let now = drawing(rt);
         if now != last { changes += 1; last = now; }
@@ -78,7 +82,7 @@ fn the_spinner_turns_by_itself_at_jewels_pace() {
         let first = drawing(&rt);
         let (frames, changes) = run_as_window(&mut rt, 0.25);
         assert_ne!(drawing(&rt), first, "{show:?}: the spinner turns in 250 ms with no poll");
-        assert_eq!((frames, changes), (15, 2), "{show:?}: a frame each 60th of a second, a new step every 125 ms");
+        assert_eq!((frames, changes), (2, 2), "{show:?}: a frame for each new step, every 125 ms, and none between");
         // Frame by frame against the fixed moments, over a turn and a half.
         let mut rt = runtime(show);
         for n in 1..=90 {

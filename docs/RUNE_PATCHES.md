@@ -35,9 +35,9 @@ and `crates/rune/src/runtime/frame.rs` (also changed by `rune-ruwel-input.patch`
 modules and to hook its input routing into the frame. `rune-popup-probe.patch` changes
 `crates/rune/src/lib.rs` (also changed by `rune-inline-box.patch`), to declare
 `rune::native_popup_probe`. Every other popup patch owns its files
-([POPUP_HOSTS.md](POPUP_HOSTS.md), section 3). `rune-skia-pens.patch`, `rune-line-boxes.patch` and
-`rune-compose-caret.patch` change files that earlier patches change too and go on after them, in
-that order; their sections say which.
+([POPUP_HOSTS.md](POPUP_HOSTS.md), section 3). `rune-skia-pens.patch`, `rune-line-boxes.patch`,
+`rune-compose-caret.patch` and `rune-stepped-loops.patch` change files that earlier patches change
+too and go on after them, in that order; their sections say which.
 
 ## rune-underline.patch
 
@@ -734,6 +734,35 @@ rows are Jewel's to a partial pixel, and the text_areas allowance for the last l
 The patch changes `el.rs`, `el/text.rs`, `el/text_spec.rs`, `runtime/line_trim_tests.rs` and
 `runtime/paint/helpers.rs`, which `rune-line-trim.patch` and `rune-line-boxes.patch` change too;
 it goes on after them, last.
+
+## rune-stepped-loops.patch
+
+This patch lets a slide loop on `Easing::Steps(n, _)` sleep between its steps (#434). Rune counts
+every running periodic loop as active, so a window with a spinner on screen draws on every display
+refresh, 60 frames a second at 60 Hz, though Ruwel's spinner (a slide on `Easing::Steps(8, End)`)
+shows a new picture only every 125 ms, as Jewel's does.
+
+`LoopTrack::next_change(now)` in `rune-motion/src/looping.rs` gives, for a running stepped slide
+at full amplitude, the time of its next step boundary, where a frame samples the same step as a
+frame drawn on every refresh. It is `None` for every other loop, and while a stepped slide
+waits for its delay or warms up or cools down, which keep their continuous frames. Where
+`runtime/paint/build.rs` marks a visible loop active, a loop with a next change sets the loop
+wake to it instead, converted to the window clock as a pending start is; the visibility, hidden
+window, Reduce Motion and time scale checks stay as they were.
+
+Rune's `a_stepped_slide_wakes_only_at_its_steps` checks that a 1 s slide on 8 steps asks for no
+continuous frame, draws 8 frames a second, each within a frame of its step, and shows at each the
+pose of a slide drawn every frame; `an_eased_slide_still_draws_every_frame` checks that an
+ease-in-out slide keeps its 60. Ruwel's `the_spinner_turns_by_itself_at_jewels_pace` now counts
+2 frames in 250 ms, one for each step, where it counted 15. The indeterminate bar, a linear slide,
+draws every frame as before.
+
+Measured on screen with a window holding only the spinner, at 60 Hz: 60.0 frames a second without
+the patch, 8.0 with it. The request this patch prototypes is
+[rune-requests/STEPPED_LOOPS.md](rune-requests/STEPPED_LOOPS.md), a draft that is not filed.
+
+The patch changes `runtime/paint/build.rs`, which `rune-popup-surface.patch` changes too, and adds
+`runtime/tests/stepped_loops.rs` to `runtime/tests/mod.rs`; it goes on last.
 
 ## Updating Rune
 
