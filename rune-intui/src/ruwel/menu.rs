@@ -916,4 +916,16 @@ mod tests {
             );
         }
     }
+
+    /// The title bar dropdown's menu style is the menu's own `MenuStyle` (#485): the menu draws
+    /// with it, and it holds the same values as the theme's menu style. Before #485 the title bar
+    /// had a copy of the type in `theme/window.rs`, and this test did not compile.
+    #[test]
+    fn the_title_bar_dropdown_uses_the_menu_style() {
+        for t in [Theme::light(), Theme::light_with_light_header(), Theme::dark()] {
+            let ms: &MenuStyle = &t.title_bar.dropdown_style.menu_style;
+            let _ = separator(ms);
+            assert_eq!(ms, &t.menu);
+        }
+    }
 }

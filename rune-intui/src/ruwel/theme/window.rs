@@ -1,9 +1,10 @@
 //! Decorated window and title bar styles: Jewel's `IntUiDecoratedWindowStyling.kt` and
-//! `IntUiTitleBarStyling.kt`, with the dropdown and menu styles the title bar builds on
-//! (`IntUiDropdownStyling.kt`, `IntUiMenuStyling.kt`).
+//! `IntUiTitleBarStyling.kt`, with the dropdown style the title bar builds on
+//! (`IntUiDropdownStyling.kt`). The dropdown's menu style is the one in `menu.rs`.
 use super::components::{IconButtonColors, IconButtonMetrics, IconButtonStyle};
+use super::menu::MenuStyle;
 use super::palette::{self, Palette};
-use super::tokens::{IconKey, Offset, Padding, Size, tokens};
+use super::tokens::{IconKey, Padding, Size, tokens};
 use rune::Color;
 
 fn hex(s: &str) -> Color { rune::color::hex(s).expect("valid hex") }
@@ -54,34 +55,6 @@ tokens! {
     pub struct DropdownIcons { chevron_down: IconKey }
     /// Jewel's `DropdownStyle`.
     pub struct DropdownStyle { colors: DropdownColors, metrics: DropdownMetrics, icons: DropdownIcons, menu_style: MenuStyle }
-
-    /// Jewel's `MenuItemColors`.
-    pub struct MenuItemColors {
-        background: Color, background_disabled: Color, background_focused: Color, background_pressed: Color, background_hovered: Color,
-        content: Color, content_disabled: Color, content_focused: Color, content_pressed: Color, content_hovered: Color,
-        icon_tint: Color, icon_tint_disabled: Color, icon_tint_focused: Color, icon_tint_pressed: Color, icon_tint_hovered: Color,
-        keybinding_tint: Color, keybinding_tint_disabled: Color, keybinding_tint_focused: Color, keybinding_tint_pressed: Color,
-        keybinding_tint_hovered: Color,
-        separator: Color,
-    }
-    /// Jewel's `MenuColors`.
-    pub struct MenuColors { background: Color, border: Color, shadow: Color, item_colors: MenuItemColors }
-    /// Jewel's `MenuItemMetrics`.
-    pub struct MenuItemMetrics {
-        selection_corner_size: f32, outer_padding: Padding, content_padding: Padding, separator_padding: Padding,
-        keybindings_padding: Padding, separator_thickness: f32, separator_height: f32, icon_size: f32, min_height: f32,
-    }
-    /// Jewel's `SubmenuMetrics`.
-    pub struct SubmenuMetrics { offset: Offset }
-    /// Jewel's `MenuMetrics`.
-    pub struct MenuMetrics {
-        corner_size: f32, menu_margin: Padding, content_padding: Padding, offset: Offset, shadow_size: f32, border_width: f32,
-        item_metrics: MenuItemMetrics, submenu_metrics: SubmenuMetrics,
-    }
-    /// Jewel's `MenuIcons`.
-    pub struct MenuIcons { submenu_chevron: IconKey }
-    /// Jewel's `MenuStyle`.
-    pub struct MenuStyle { is_dark: bool, colors: MenuColors, metrics: MenuMetrics, icons: MenuIcons }
 }
 
 impl DecoratedWindowColors {
@@ -103,55 +76,6 @@ impl DecoratedWindowStyle {
     pub fn light() -> DecoratedWindowStyle { DecoratedWindowStyle::new(hex("#5A5D6B")) }
     /// `DecoratedWindowStyle.dark()`.
     pub fn dark() -> DecoratedWindowStyle { DecoratedWindowStyle::new(hex("#5A5D63")) }
-}
-
-impl MenuStyle {
-    fn metrics() -> MenuMetrics {
-        MenuMetrics {
-            corner_size: 8.0, menu_margin: Padding::all(0.0), content_padding: Padding::hv(2.0, 7.0), offset: Offset::new(0.0, 2.0),
-            shadow_size: 12.0, border_width: 1.0,
-            item_metrics: MenuItemMetrics {
-                selection_corner_size: 4.0, outer_padding: Padding::hv(6.0, 0.0), content_padding: Padding::hv(12.0, 4.0),
-                separator_padding: Padding::hv(12.0, 4.0), keybindings_padding: Padding::new(36.0, 0.0, 0.0, 0.0),
-                separator_thickness: 1.0, separator_height: 9.0, icon_size: 16.0, min_height: 20.0,
-            },
-            submenu_metrics: SubmenuMetrics { offset: Offset::new(0.0, -8.0) },
-        }
-    }
-    fn icons() -> MenuIcons { MenuIcons { submenu_chevron: IconKey::new("general/chevron-right.svg", "expui/general/chevronRight.svg") } }
-
-    #[allow(clippy::too_many_arguments)]
-    fn item_colors(background: Color, selected: Color, content: Color, content_disabled: Color, icon_tint: Color,
-                   keybinding: Color, separator: Color) -> MenuItemColors {
-        MenuItemColors {
-            background, background_disabled: background, background_focused: selected, background_pressed: background,
-            background_hovered: selected,
-            content, content_disabled, content_focused: content, content_pressed: content, content_hovered: content,
-            icon_tint, icon_tint_disabled: icon_tint, icon_tint_focused: icon_tint, icon_tint_pressed: icon_tint, icon_tint_hovered: icon_tint,
-            keybinding_tint: keybinding, keybinding_tint_disabled: keybinding, keybinding_tint_focused: content,
-            keybinding_tint_pressed: content, keybinding_tint_hovered: content,
-            separator,
-        }
-    }
-
-    /// `MenuStyle.light()`.
-    pub fn light(p: &Palette) -> MenuStyle {
-        MenuStyle {
-            is_dark: false,
-            colors: MenuColors { background: p.gray(14), border: p.gray(9), shadow: hex("#91919178"),
-                item_colors: MenuStyle::item_colors(p.gray(14), p.blue(11), p.gray(1), p.gray(8), p.gray(7), p.gray(8), p.gray(12)) },
-            metrics: MenuStyle::metrics(), icons: MenuStyle::icons(),
-        }
-    }
-    /// `MenuStyle.dark()`.
-    pub fn dark(p: &Palette) -> MenuStyle {
-        MenuStyle {
-            is_dark: true,
-            colors: MenuColors { background: p.gray(2), border: p.gray(3), shadow: hex("#00000066"),
-                item_colors: MenuStyle::item_colors(p.gray(2), p.blue(2), p.gray(12), p.gray(7), p.gray(10), p.gray(7), p.gray(3)) },
-            metrics: MenuStyle::metrics(), icons: MenuStyle::icons(),
-        }
-    }
 }
 
 impl DropdownStyle {
