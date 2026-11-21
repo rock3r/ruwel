@@ -57,4 +57,5 @@ val FIXTURES: List<Fixture> = listOf(
     TooltipTextFieldFixture,
     SpeedSearchListsFixture,
     SpeedSearchTreesFixture,
+    GlyphOffsetsFixture,
 )

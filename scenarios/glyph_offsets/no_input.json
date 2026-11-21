@@ -1,0 +1,10 @@
+{
+  "name": "no_input",
+  "doc": "Plain text takes no input: the pointer over it, a click on it and Tab change nothing, and nothing takes focus. Steps with `snap` are captured as images on both sides and compared.",
+  "steps": [
+    {"op": "move", "key": "glyph_er", "snap": "real_er_hover"},
+    {"op": "click", "key": "glyph_error"},
+    {"op": "key", "name": "Tab"},
+    {"op": "move", "key": "glyph_mirror", "snap": "real_mirror_hover"}
+  ]
+}

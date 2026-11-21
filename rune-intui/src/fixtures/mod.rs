@@ -166,6 +166,7 @@ registry! {
     text_fields,
     text_field_slots,
     text_areas,
+    glyph_offsets,
 }
 
 pub fn find(name: &str) -> Option<&'static Fixture> { ALL.iter().find(|f| f.name == name) }

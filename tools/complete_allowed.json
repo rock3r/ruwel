@@ -1,5 +1,7 @@
 {
-  "harness_only": {},
+  "harness_only": {
+    "glyph_offsets": "a measuring fixture for where glyphs land at fractional pens (#449), not a component"
+  },
   "aliases": {
     "context_submenus": ["context menu"],
     "got_it_balloon": ["got it"],
