@@ -17,8 +17,8 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-underline.patch` | Underlines placed and sized from the font's `post` table, as Skia's (#342) |
 | `rune-line-trim.patch` | `El::trim_lines`: the leading above a text's first line and below its last line taken off, as Compose does (anomalyco/rune#107) |
 | `rune-popup-surface.patch` | Drawing a subtree on a second surface (`El::native_popup`, #387) |
-| `rune-popup-api.patch` | Native popups: the shared API, placement, input routing, reports and the dispatch to the hosts (#387) |
-| `rune-popup-macos.patch`, `rune-popup-windows.patch`, `rune-popup-x11.patch`, `rune-popup-wayland.patch` | One native popup host per platform, prototypes; X11 and Wayland need `winit-popup.patch` (#387) |
+| `rune-popup-api.patch` | Native popups: the shared API, placement, input routing, reports and the dispatch to the hosts (#387); touch on a popup's surface routed like the window's own touches (#436) |
+| `rune-popup-macos.patch`, `rune-popup-windows.patch`, `rune-popup-x11.patch`, `rune-popup-wayland.patch` | One native popup host per platform, prototypes; X11 and Wayland need `winit-popup.patch` (#387). The Wayland host reads touches on its popups' surfaces (#436) |
 | `rune-popup-probe.patch` | What `popup_host_probe` measures of the macOS popup host (#387) |
 
 Each patch owns its files: no two patches change the same file. That keeps each patch separable

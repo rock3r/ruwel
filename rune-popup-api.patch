@@ -1,9 +1,9 @@
 diff --git a/crates/rune/src/native_popup.rs b/crates/rune/src/native_popup.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..e9f03f9bf92342a29448f7fd42c1d3e9c1e99035
+index 0000000000000000000000000000000000000000..7628779ba8fb99eda7d0420e1ccef34fcb417a3a
 --- /dev/null
 +++ b/crates/rune/src/native_popup.rs
-@@ -0,0 +1,367 @@
+@@ -0,0 +1,443 @@
 +//! The native popup hosts, and the one place the window calls them (prototype).
 +//!
 +//! A window draws each popup it paints (`El::native_popup`, `crate::runtime::popup_surface`) on
@@ -30,7 +30,7 @@ index 0000000000000000000000000000000000000000..e9f03f9bf92342a29448f7fd42c1d3e9
 +//! so every platform builds; each platform's patch replaces its stub.
 +
 +use crate::runtime::popup_api::{DismissReason, HostPointer, InputSource, Placement};
-+use crate::Runtime;
++use crate::{Runtime, TouchPhase};
 +
 +/// What a host saw on its popups' native surfaces.
 +#[allow(dead_code)]
@@ -55,11 +55,11 @@ index 0000000000000000000000000000000000000000..e9f03f9bf92342a29448f7fd42c1d3e9
 +    for e in events {
 +        match e {
 +            HostEvent::Pointer { popup, at, event, native } => {
-+                // A press on a popup's surface makes a token (`Runtime::popup_input`), which
-+                // must carry this press's own native value: a grabbing popup opened from it (a
++                // A press or a finger down on a popup's surface makes a token
++                // (`Runtime::popup_input`), which must carry this press's own native value: a grabbing popup opened from it (a
 +                // submenu) grabs with it. The value of an earlier event in the parent window is
 +                // stale, and the system may refuse a grab with it.
-+                if matches!(event, HostPointer::Press(_)) { crate::runtime::popup_api::note_native_input(native); }
++                if matches!(event, HostPointer::Press(_) | HostPointer::Touch { phase: TouchPhase::Started, .. }) { crate::runtime::popup_api::note_native_input(native); }
 +                rt.popup_input(&popup, at, event);
 +            }
 +            HostEvent::Dismiss { popup, reason } => { rt.popup_dismissed(popup.as_deref(), reason); }
@@ -310,6 +310,82 @@ index 0000000000000000000000000000000000000000..e9f03f9bf92342a29448f7fd42c1d3e9
 +    }
 +}
 +
++/// A touch event that a host reads in batches (Wayland's `wl_touch`: every event since the last
++/// frame). Only a finger's down names a surface; its motion and lift belong to the surface it went
++/// down on. `time` is in seconds on the host's clock.
++#[derive(Clone, Debug, PartialEq)]
++#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
++pub(crate) enum BatchedTouch {
++    /// Finger `id` went down on the popup a surface shows, or on a surface that shows no popup
++    /// (`None`: the parent window, whose own touch events handle it), with the down's native
++    /// serial.
++    Down { id: u64, popup: Option<String>, at: [f32; 2], time: f64, native: u64 },
++    Motion { id: u64, at: [f32; 2], time: f64 },
++    Up { id: u64, time: f64 },
++    /// The system took every finger (a gesture of its own): nothing they pressed is clicked.
++    Cancel,
++}
++
++/// The fingers that went down on a popup, for a host that reads its touch events in batches.
++#[derive(Default)]
++#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
++pub(crate) struct BatchTouch {
++    /// Each finger down on a popup: its id, the popup, its latest position there (in that popup's
++    /// points) and the time of its latest event.
++    fingers: Vec<(u64, String, [f32; 2], f64)>,
++}
++
++#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
++impl BatchTouch {
++    /// Turns one batch of touch events into the events Rune gets, in `queue`: each finger down
++    /// on a popup becomes a `HostPointer::Touch` sequence on that popup, which ends at its lift
++    /// (where it last moved: a lift has no position) or at a cancel.
++    pub(crate) fn take(&mut self, batch: impl IntoIterator<Item = BatchedTouch>, queue: &mut Vec<HostEvent>) {
++        for e in batch {
++            match e {
++                BatchedTouch::Down { id, popup, at, time, native } => {
++                    // A down with an id still held: the lift was lost. The old touch ends first.
++                    if let Some(i) = self.fingers.iter().position(|f| f.0 == id) {
++                        let (_, popup, at, time) = self.fingers.remove(i);
++                        queue.push(touch(popup, at, id, TouchPhase::Cancelled, time, 0));
++                    }
++                    if let Some(popup) = popup {
++                        queue.push(touch(popup.clone(), at, id, TouchPhase::Started, time, native));
++                        self.fingers.push((id, popup, at, time));
++                    }
++                }
++                BatchedTouch::Motion { id, at, time } => if let Some(f) = self.fingers.iter_mut().find(|f| f.0 == id) {
++                    (f.2, f.3) = (at, time);
++                    queue.push(touch(f.1.clone(), at, id, TouchPhase::Moved, time, 0));
++                },
++                BatchedTouch::Up { id, time } => if let Some(i) = self.fingers.iter().position(|f| f.0 == id) {
++                    let (_, popup, at, _) = self.fingers.remove(i);
++                    queue.push(touch(popup, at, id, TouchPhase::Ended, time, 0));
++                },
++                BatchedTouch::Cancel => for (id, popup, at, time) in self.fingers.drain(..) {
++                    queue.push(touch(popup, at, id, TouchPhase::Cancelled, time, 0));
++                },
++            }
++        }
++    }
++
++    /// Ends the touches of the popups that are no longer open: each becomes a cancel, which
++    /// `Runtime::popup_input` turns into a touch that clicks nothing.
++    pub(crate) fn retain(&mut self, open: impl Fn(&str) -> bool, queue: &mut Vec<HostEvent>) {
++        let mut i = 0;
++        while i < self.fingers.len() {
++            if open(&self.fingers[i].1) { i += 1; continue; }
++            let (id, popup, at, time) = self.fingers.remove(i);
++            queue.push(touch(popup, at, id, TouchPhase::Cancelled, time, 0));
++        }
++    }
++}
++
++#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
++fn touch(popup: String, at: [f32; 2], id: u64, phase: TouchPhase, time: f64, native: u64) -> HostEvent {
++    HostEvent::Pointer { popup, at, event: HostPointer::Touch { id, phase, time }, native }
++}
++
 +#[cfg(test)]
 +#[path = "native_popup/batch_tests.rs"]
 +mod batch_tests;
@@ -373,14 +449,15 @@ index 0000000000000000000000000000000000000000..e9f03f9bf92342a29448f7fd42c1d3e9
 +mod grab_tests;
 diff --git a/crates/rune/src/native_popup/batch_tests.rs b/crates/rune/src/native_popup/batch_tests.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..6884c20ff37c11ade977cb4ad3c442fc33c2adec
+index 0000000000000000000000000000000000000000..4704cfa254c5794baa161c9c88f2d6d069f80e8c
 --- /dev/null
 +++ b/crates/rune/src/native_popup/batch_tests.rs
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,178 @@
 +//! How a host that reads its pointer events in batches (Wayland) turns them into the events Rune
-+//! gets (`BatchPointer::take`).
++//! gets (`BatchPointer::take`), and its touch events (`BatchTouch::take`).
 +
-+use super::{BatchPointer, Batched, HostEvent};
++use super::{BatchPointer, BatchTouch, Batched, BatchedTouch, HostEvent};
++use crate::TouchPhase;
 +use crate::input::canvas_input::PointerButton;
 +use crate::runtime::popup_api::HostPointer;
 +
@@ -483,6 +560,77 @@ index 0000000000000000000000000000000000000000..6884c20ff37c11ade977cb4ad3c442fc
 +        (HostPointer::Release(PointerButton::Primary), 0),
 +    ], "the press's serial reaches the press, so a submenu it opens grabs with it");
 +}
++
++/// A batch of touch events as `(popup, phase, at, native)`.
++fn touches(t: &mut BatchTouch, batch: Vec<BatchedTouch>) -> Vec<(String, TouchPhase, [f32; 2], u64)> {
++    let mut queue = Vec::new();
++    t.take(batch, &mut queue);
++    queue.into_iter().map(|e| match e {
++        HostEvent::Pointer { popup, at, event: HostPointer::Touch { phase, .. }, native } => (popup, phase, at, native),
++        _ => panic!("only touch events"),
++    }).collect()
++}
++
++fn down(id: u64, popup: Option<&str>, at: [f32; 2]) -> BatchedTouch {
++    BatchedTouch::Down { id, popup: popup.map(str::to_owned), at, time: 0.0, native: 0x1_0000_0007 }
++}
++
++#[test]
++fn popup_a_tap_on_a_popup_is_a_touch_that_starts_with_its_serial_and_ends_where_it_last_was() {
++    let mut t = BatchTouch::default();
++    let got = touches(&mut t, vec![
++        down(3, Some("menu"), [30.0, 25.0]),
++        BatchedTouch::Motion { id: 3, at: [31.0, 26.0], time: 0.01 },
++        BatchedTouch::Up { id: 3, time: 0.02 },
++    ]);
++    let menu = || "menu".to_owned();
++    assert_eq!(got, vec![
++        (menu(), TouchPhase::Started, [30.0, 25.0], 0x1_0000_0007),
++        (menu(), TouchPhase::Moved, [31.0, 26.0], 0),
++        (menu(), TouchPhase::Ended, [31.0, 26.0], 0),
++    ], "a lift has no position: it ends where the finger last moved; only the down carries the serial");
++    assert!(touches(&mut t, vec![BatchedTouch::Up { id: 3, time: 0.03 }]).is_empty(), "the finger is gone");
++}
++
++#[test]
++fn popup_a_cancel_ends_every_finger_on_the_popups_without_a_lift() {
++    let mut t = BatchTouch::default();
++    let got = touches(&mut t, vec![down(1, Some("menu"), [5.0, 5.0]), BatchedTouch::Cancel, BatchedTouch::Up { id: 1, time: 0.1 }]);
++    assert_eq!(got, vec![
++        ("menu".to_owned(), TouchPhase::Started, [5.0, 5.0], 0x1_0000_0007),
++        ("menu".to_owned(), TouchPhase::Cancelled, [5.0, 5.0], 0),
++    ], "the cancel ends the touch, and no lift follows it");
++}
++
++#[test]
++fn popup_a_finger_on_the_parent_window_is_left_to_the_window() {
++    let mut t = BatchTouch::default();
++    let got = touches(&mut t, vec![
++        down(2, None, [5.0, 5.0]),
++        BatchedTouch::Motion { id: 2, at: [6.0, 6.0], time: 0.01 },
++        BatchedTouch::Up { id: 2, time: 0.02 },
++        BatchedTouch::Cancel,
++    ]);
++    assert!(got.is_empty(), "winit's own touch events handle it: {got:?}");
++}
++
++#[test]
++fn popup_a_down_with_a_held_id_ends_the_old_touch_first() {
++    let mut t = BatchTouch::default();
++    let got = touches(&mut t, vec![down(6, Some("menu"), [1.0, 1.0]), down(6, Some("menu"), [2.0, 2.0])]);
++    let phases: Vec<TouchPhase> = got.iter().map(|g| g.1).collect();
++    assert_eq!(phases, [TouchPhase::Started, TouchPhase::Cancelled, TouchPhase::Started]);
++}
++
++#[test]
++fn popup_a_finger_on_a_popup_that_closed_is_cancelled() {
++    let mut t = BatchTouch::default();
++    touches(&mut t, vec![down(4, Some("submenu"), [1.0, 2.0]), down(5, Some("menu"), [3.0, 4.0])]);
++    let mut queue = Vec::new();
++    t.retain(|n| n == "menu", &mut queue);
++    assert!(matches!(&queue[..], [HostEvent::Pointer { popup, event: HostPointer::Touch { id: 4, phase: TouchPhase::Cancelled, .. }, .. }] if popup == "submenu"));
++    assert_eq!(touches(&mut t, vec![BatchedTouch::Up { id: 5, time: 0.1 }]).len(), 1, "the finger on the open popup stays");
++}
 diff --git a/crates/rune/src/native_popup/grab_tests.rs b/crates/rune/src/native_popup/grab_tests.rs
 new file mode 100644
 index 0000000000000000000000000000000000000000..e860271f04385666b0af25a6e94c853163cb4187
@@ -582,10 +730,10 @@ index 0000000000000000000000000000000000000000..2be965e63891ab2766a1d67b0c0fb160
 +}
 diff --git a/crates/rune/src/popup_api.rs b/crates/rune/src/popup_api.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..00808f27751789c08166eec5c4bf65ecc8faeb5a
+index 0000000000000000000000000000000000000000..cd4fa236aeb528b425424599270121b15778b2df
 --- /dev/null
 +++ b/crates/rune/src/popup_api.rs
-@@ -0,0 +1,616 @@
+@@ -0,0 +1,638 @@
 +//! Real popups: the shared, platform-independent part (prototype).
 +//!
 +//! A popup is a subtree of its window's element tree, marked with `El::native_popup(name)`
@@ -729,6 +877,11 @@ index 0000000000000000000000000000000000000000..00808f27751789c08166eec5c4bf65ec
 +    /// The pointer left the popup's surface for somewhere that is neither the parent window nor
 +    /// another popup.
 +    Leave,
++    /// A finger on the popup's surface (Wayland's `wl_touch`), as the window hands winit's
++    /// touches to [`Runtime::touch`]: `id` tells fingers apart, `time` is in seconds on the
++    /// host's own steady clock. A tap presses and releases what it lands on; a cancelled touch
++    /// clicks nothing.
++    Touch { id: u64, phase: crate::TouchPhase, time: f64 },
 +}
 +
 +/// What the app asked for one popup, with its anchor resolved to a rect in window points: what a
@@ -1117,7 +1270,14 @@ index 0000000000000000000000000000000000000000..00808f27751789c08166eec5c4bf65ec
 +    /// in window points, so the popup's handlers (press, release, hover, wheel) run. True when
 +    /// the popup was found.
 +    pub fn popup_input(&mut self, name: &str, at: [f32; 2], event: HostPointer) -> bool {
-+        let Some(rect) = self.popup_runs.popups().iter().find(|p| p.name == name).map(|p| p.rect) else { return false };
++        let Some(rect) = self.popup_runs.popups().iter().find(|p| p.name == name).map(|p| p.rect) else {
++            // The popup closed under a finger: its touch ends without a click, so the runtime
++            // does not keep a finger down (`touching`) that no event would lift.
++            if let HostPointer::Touch { id, phase: crate::TouchPhase::Ended | crate::TouchPhase::Cancelled, time } = event {
++                self.touch(id, crate::TouchPhase::Cancelled, 0.0, 0.0, time);
++            }
++            return false;
++        };
 +        // The surface's origin, as the host placed it: on whole pixels of the scale it draws at.
 +        let scale = self.popup_runs.surface_scale(name, self.env.scale);
 +        let (origin, _) = crate::runtime::popup_surface::surface_pixels(rect, scale);
@@ -1146,6 +1306,16 @@ index 0000000000000000000000000000000000000000..00808f27751789c08166eec5c4bf65ec
 +                self.wheel_event(crate::WheelEvent::new(dx, dy).at(x, y));
 +            }
 +            HostPointer::Leave => self.pointer_leave(),
++            HostPointer::Touch { id, phase, time } => {
++                // As the window does for `WindowEvent::Touch`: a finger down makes a token, and
++                // its lift gives that token back to the handlers that run at the release.
++                match phase {
++                    crate::TouchPhase::Started => input_event(InputSource::Touch(id)),
++                    crate::TouchPhase::Ended => input_release(InputSource::Touch(id)),
++                    _ => {}
++                }
++                self.touch(id, phase, x, y, time);
++            }
 +        }
 +        true
 +    }
@@ -1775,10 +1945,10 @@ index 0000000000000000000000000000000000000000..422c0a3c8f82b590bf1ee429ed9735df
 +}
 diff --git a/crates/rune/src/popup_api/tests.rs b/crates/rune/src/popup_api/tests.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..c7daf6874035da7027eab24de5676422840fc09d
+index 0000000000000000000000000000000000000000..7c340321f691635d6d3c048e16a7c73d4e58c7b6
 --- /dev/null
 +++ b/crates/rune/src/popup_api/tests.rs
-@@ -0,0 +1,568 @@
+@@ -0,0 +1,621 @@
 +//! The popup API with a real `Runtime`: the request recorded from the view, input routed from a
 +//! popup's surface into the window's element tree, and the reports.
 +use super::*;
@@ -1939,6 +2109,59 @@ index 0000000000000000000000000000000000000000..c7daf6874035da7027eab24de5676422
 +    rt.frame(1.0 / 60.0);
 +    assert!(!rt.state.hovered, "leaving the surface ends the hover");
 +    assert!(!rt.popup_input("nothing", [0.0, 0.0], HostPointer::Move), "an unknown popup is refused");
++}
++
++/// A finger's event on the popup "menu" at (30, 25) in its points: inside "item".
++fn finger(rt: &mut Runtime<App>, phase: crate::TouchPhase, time: f64) -> bool {
++    rt.popup_input("menu", [30.0, 25.0], HostPointer::Touch { id: 7, phase, time })
++}
++
++#[test]
++fn a_tap_on_the_popups_surface_picks_its_item_with_the_touchs_serial() {
++    let mut rt = runtime(App { open: true, ..App::default() }, true);
++    end_turn();
++    // The host notes the down's serial before it hands the touch over (`native_popup::apply`).
++    note_native_input(0x1_0000_0099);
++    assert!(finger(&mut rt, crate::TouchPhase::Started, 0.0));
++    rt.frame(1.0 / 60.0);
++    note_native_input(0);
++    assert!(rt.touching(), "the finger is down");
++    finger(&mut rt, crate::TouchPhase::Ended, 0.05);
++    rt.frame(2.0 / 60.0);
++    assert_eq!(rt.state.presses, 1, "the tap pressed the popup's item");
++    assert_eq!(rt.state.item_token.map(|t| t.native), Some(0x1_0000_0099), "on_press runs at the lift with the down's token: a submenu it opens grabs with the touch's serial");
++    assert!(!rt.touching(), "the lift ends the touch");
++}
++
++#[test]
++fn a_cancelled_touch_on_the_popups_surface_picks_nothing() {
++    let mut rt = runtime(App { open: true, ..App::default() }, true);
++    finger(&mut rt, crate::TouchPhase::Started, 0.0);
++    rt.frame(1.0 / 60.0);
++    finger(&mut rt, crate::TouchPhase::Cancelled, 0.05);
++    rt.frame(2.0 / 60.0);
++    assert_eq!(rt.state.presses, 0, "the system took the touch: nothing is clicked");
++    assert!(!rt.touching());
++}
++
++#[test]
++fn a_touch_whose_popup_closed_ends_without_a_click() {
++    let mut rt = runtime(App { open: true, ..App::default() }, true);
++    finger(&mut rt, crate::TouchPhase::Started, 0.0);
++    rt.frame(1.0 / 60.0);
++    rt.update(|s, _| s.open = false);
++    // Until the popup has left the window's paint (an exit may keep it for some frames).
++    let mut t = 2.0 / 60.0;
++    while !rt.popup_runs.popups().is_empty() && t < 3.0 {
++        rt.frame(t);
++        t += 1.0 / 60.0;
++    }
++    // The host cancels a finger on a closed popup (`BatchTouch::retain`); a lift that came
++    // first is refused the same way.
++    assert!(!finger(&mut rt, crate::TouchPhase::Ended, t), "the popup is gone");
++    rt.frame(t + 1.0 / 60.0);
++    assert_eq!(rt.state.presses, 0);
++    assert!(!rt.touching(), "no finger stays down, so the window's own pointer events are not ignored for good");
 +}
 +
 +#[test]

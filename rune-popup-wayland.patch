@@ -1,9 +1,9 @@
 diff --git a/crates/rune/src/native_popup/wayland.rs b/crates/rune/src/native_popup/wayland.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..6094addcdd0228ba3423e366f8dc500b95be50a5
+index 0000000000000000000000000000000000000000..8fab3ef3c40763fa2081949b9353ec1a524655a5
 --- /dev/null
 +++ b/crates/rune/src/native_popup/wayland.rs
-@@ -0,0 +1,886 @@
+@@ -0,0 +1,960 @@
 +//! The Wayland popup host: one `xdg_popup` per popup, on the parent window's `xdg_surface`
 +//! (from winit, with `winit-popup.patch`), in a private event queue on winit's own display
 +//! connection, as `platform/layer_shell.rs` does for overlays. Each popup has its own
@@ -37,6 +37,12 @@ index 0000000000000000000000000000000000000000..6094addcdd0228ba3423e366f8dc500b
 +//! the compositor does send the events to both pointers is measured (`popup-trace` lines with
 +//! `serial`).
 +//!
++//! Touch: the host's `wl_touch` gets the touches on the popups' surfaces, which winit never
++//! sees. Each finger that goes down on a popup is followed until it lifts or the compositor
++//! cancels it (`BatchTouch`), and goes to the runtime as `HostPointer::Touch`, as the window hands
++//! it winit's touches: a tap presses and releases what it lands on, a cancel clicks nothing. The
++//! down carries its serial, so a grabbing popup a tap opens (a submenu) grabs with it.
++//!
 +//! Keys: a grabbing `xdg_popup` takes the keyboard focus on wlroots. The host's `wl_keyboard`
 +//! then gets the keys on the popup's surface, maps them with the compositor's keymap (as
 +//! `platform/layer_shell.rs` does) and sends them as `HostEvent::Key`. winit sees its window lose
@@ -61,7 +67,7 @@ index 0000000000000000000000000000000000000000..6094addcdd0228ba3423e366f8dc500b
 +//! With `RUNE_POPUP_TRACE=1` the host writes `popup-trace` lines, as the X11 host does, to the
 +//! file that `RUNE_POPUP_TRACE_FILE` names, or to stderr.
 +
-+use super::{BatchPointer, Batched, HostEvent};
++use super::{BatchPointer, BatchTouch, Batched, BatchedTouch, HostEvent};
 +use crate::input::canvas_input::PointerButton;
 +use crate::render::{Gpu, Instance};
 +use crate::runtime::popup_api::{Adjust, AskedPopup, DismissReason, Edge, Placement, PopupInput, ScreenGeometry};
@@ -201,6 +207,9 @@ index 0000000000000000000000000000000000000000..6094addcdd0228ba3423e366f8dc500b
 +    /// The compositor's keymap, and the keys on a popup's surface since the last frame.
 +    xkb: Option<xkbcommon::xkb::State>,
 +    keys: Vec<(crate::PhysicalInput, Option<crate::KeyEvent>, u64)>,
++    /// The touch events since the last frame. A down names the popup its surface shows (`None`
++    /// for winit's surface, whose touches winit handles).
++    touches: Vec<BatchedTouch>,
 +    caps: Option<wl_seat::Capability>,
 +    pointer: Option<WlPointer>,
 +    keyboard: Option<WlKeyboard>,
@@ -284,6 +293,7 @@ index 0000000000000000000000000000000000000000..6094addcdd0228ba3423e366f8dc500b
 +    fn event(state: &mut Self, seat: &WlSeat, event: wl_seat::Event, _: &(), _: &Connection, qh: &QueueHandle<Self>) {
 +        if let wl_seat::Event::Capabilities { capabilities: WEnum::Value(caps) } = event {
 +            state.caps = Some(caps);
++            trace!("seat caps={caps:?}");
 +            if caps.contains(wl_seat::Capability::Pointer) && state.pointer.is_none() { state.pointer = Some(seat.get_pointer(qh, ())); }
 +            if caps.contains(wl_seat::Capability::Keyboard) && state.keyboard.is_none() { state.keyboard = Some(seat.get_keyboard(qh, ())); }
 +            if caps.contains(wl_seat::Capability::Touch) && state.touch.is_none() { state.touch = Some(seat.get_touch(qh, ())); }
@@ -382,9 +392,67 @@ index 0000000000000000000000000000000000000000..6094addcdd0228ba3423e366f8dc500b
 +}
 +impl Dispatch<WlTouch, ()> for State {
 +    fn event(state: &mut Self, _: &WlTouch, event: wl_touch::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
-+        if let wl_touch::Event::Down { serial, surface, .. } = event { state.serial = Some((serial, state.is_popup(&surface))); }
++        let event = match event {
++            wl_touch::Event::Down { serial, time, surface, id, x, y } => {
++                let popup = state.protos.iter().find(|p| p.surface == surface).map(|p| p.name.clone());
++                TouchIn::Down { serial, time, id, x, y, popup }
++            }
++            wl_touch::Event::Motion { time, id, x, y } => TouchIn::Motion { time, id, x, y },
++            wl_touch::Event::Up { time, id, .. } => TouchIn::Up { time, id },
++            wl_touch::Event::Cancel => TouchIn::Cancel,
++            _ => return,
++        };
++        state.touch_event(event);
 +    }
 +}
++
++/// A `wl_touch` event, with a down's surface resolved to the popup it shows (`None` for winit's
++/// surface). The seam between the protocol objects and what the host does with a touch, which the
++/// tests drive without a compositor (`native_popup/wayland_touch_tests.rs`).
++#[derive(Clone, Debug)]
++enum TouchIn {
++    Down { serial: u32, time: u32, id: i32, x: f64, y: f64, popup: Option<String> },
++    Motion { time: u32, id: i32, x: f64, y: f64 },
++    Up { time: u32, id: i32 },
++    Cancel,
++}
++
++impl State {
++    /// One `wl_touch` event: a down is the latest press (its serial, for a grab), and every event
++    /// waits in `touches` for the next `take_input`.
++    fn touch_event(&mut self, event: TouchIn) {
++        // Seconds from the event's millisecond time: the runtime measures a fling's speed with it.
++        let secs = |time: u32| f64::from(time) / 1000.0;
++        let finger = |id: i32| id as u32 as u64;
++        let touch = match event {
++            TouchIn::Down { serial, time, id, x, y, popup } => {
++                self.serial = Some((serial, popup.is_some()));
++                trace!("serial touch-down serial={serial} id={id} on-popup={} at={x:.1},{y:.1}", popup.is_some());
++                BatchedTouch::Down { id: finger(id), popup, at: [x as f32, y as f32], time: secs(time), native: native_of(serial) }
++            }
++            TouchIn::Motion { time, id, x, y } => BatchedTouch::Motion { id: finger(id), at: [x as f32, y as f32], time: secs(time) },
++            TouchIn::Up { time, id } => {
++                trace!("touch-up id={id}");
++                BatchedTouch::Up { id: finger(id), time: secs(time) }
++            }
++            TouchIn::Cancel => {
++                trace!("touch-cancel");
++                BatchedTouch::Cancel
++            }
++        };
++        self.touches.push(touch);
++    }
++
++    /// The touches since the last frame, as the runtime's events, in `queue`. Winit sees none of
++    /// the touches on the popups' surfaces, as the surfaces are the host's.
++    fn take_touches(&mut self, fingers: &mut BatchTouch, queue: &mut Vec<HostEvent>) {
++        fingers.take(std::mem::take(&mut self.touches), queue);
++    }
++}
++
++#[cfg(test)]
++#[path = "wayland_touch_tests.rs"]
++mod wayland_touch_tests;
 +
 +fn key_mods(state: &xkbcommon::xkb::State) -> crate::Mods {
 +    use xkbcommon::xkb;
@@ -511,6 +579,8 @@ index 0000000000000000000000000000000000000000..6094addcdd0228ba3423e366f8dc500b
 +    owner: Weak<Window>,
 +    /// The popup the pointer is over, the one a button is held on, and where the pointer is.
 +    pointer: BatchPointer,
++    /// The fingers down on a popup.
++    touch: BatchTouch,
 +    scale: f32,
 +}
 +
@@ -571,6 +641,7 @@ index 0000000000000000000000000000000000000000..6094addcdd0228ba3423e366f8dc500b
 +            Seen::Axis(dx, dy) => Batched::Wheel(dx, dy),
 +        });
 +        self.pointer.take(batch, &mut self.queue);
++        wl.state.take_touches(&mut self.touch, &mut self.queue);
 +        for (event, fallback, native) in std::mem::take(&mut wl.state.keys) {
 +            trace!("key {event:?} fallback={fallback:?}");
 +            self.queue.push(HostEvent::Key { event, fallback, native });
@@ -660,6 +731,8 @@ index 0000000000000000000000000000000000000000..6094addcdd0228ba3423e366f8dc500b
 +        }
 +        let open = &self.popups;
 +        self.pointer.retain(|n| open.iter().any(|p| p.name == n));
++        // A finger on a popup that closed ends without a click, in the next `take_input`.
++        self.touch.retain(|n| open.iter().any(|p| p.name == n), &mut self.queue);
 +        if self.popups.is_empty() { wl.state.grab_pending = false; }
 +        let srgb = rt.srgb_blend();
 +        for &popup in &popups {
@@ -874,6 +947,7 @@ index 0000000000000000000000000000000000000000..6094addcdd0228ba3423e366f8dc500b
 +        // Protocol objects without a wgpu side (none are expected), topmost first too.
 +        while let Some(q) = wl.state.protos.pop() { destroy(&q); }
 +        self.pointer.retain(|_| false);
++        self.touch.retain(|_| false, &mut self.queue);
 +        wl.state.grab_pending = false;
 +        wl.state.keyboard_on_popup = false;
 +        let _ = wl.queue.flush();
@@ -889,4 +963,93 @@ index 0000000000000000000000000000000000000000..6094addcdd0228ba3423e366f8dc500b
 +        // SAFETY: dropped once, here, and not used after; the protocol objects go after it.
 +        unsafe { std::mem::ManuallyDrop::drop(&mut self.surface) };
 +    }
++}
+diff --git a/crates/rune/src/native_popup/wayland_touch_tests.rs b/crates/rune/src/native_popup/wayland_touch_tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..b9fb107fec232540eaed50c68f308468a1e0b142
+--- /dev/null
++++ b/crates/rune/src/native_popup/wayland_touch_tests.rs
+@@ -0,0 +1,83 @@
++//! The Wayland host's touch path, from its `wl_touch` handling to the runtime, without a
++//! compositor: `State::touch_event` gets what `Dispatch<WlTouch>` makes of each event (the down's
++//! surface already resolved to its popup), `State::take_touches` makes the host's events, and
++//! `native_popup::apply` hands them to a runtime whose view shows a menu as a native popup.
++use super::*;
++use crate::runtime::popup_api::{self, Anchor, InputToken, Monitor, PopupPosition, PopupRequest};
++use crate::runtime::{Env, Runtime};
++use crate::{Cx, El, el};
++
++/// A menu of three 40 pt rows, open from the start, below an anchor near the window's top.
++#[derive(Default)]
++struct App {
++    picked: Vec<usize>,
++    token: Option<InputToken>,
++}
++
++fn view(_: &App, cx: &mut Cx<App>) -> El {
++    let mut root = el().w_full().h_full();
++    let request = PopupRequest::new(Anchor::Rect([20.0, 20.0, 120.0, 30.0]), PopupPosition::below(2.0), [160.0, 120.0]);
++    if let Some(p) = popup_api::place(cx, "menu", &request, None) {
++        let mut menu = el().absolute(p.rect[0], p.rect[1]).size(p.rect[2], p.rect[3]);
++        for i in 0..3 {
++            menu = menu.child(el().absolute(0.0, i as f32 * 40.0).size(160.0, 40.0)
++                .on_press(move |s: &mut App| { s.picked.push(i); s.token = popup_api::input_token(); }));
++        }
++        root = root.child(menu.native_popup("menu"));
++    }
++    root
++}
++
++fn runtime() -> Runtime<App> {
++    let mut rt = Runtime::new(App::default(), view, (400.0, 300.0), Env::new(true, 1.0));
++    let screen = ScreenGeometry { origin: [0.0, 0.0], monitors: vec![Monitor::new([0.0, 0.0, 1000.0, 1000.0], 1.0)] };
++    rt.set_popup_screen(Some(screen), true, false);
++    rt.frame(0.0);
++    rt.popup_turn();
++    rt
++}
++
++/// What the host does at its next `take_input` with the `wl_touch` events since the last one.
++fn host_turn(state: &mut State, fingers: &mut BatchTouch, rt: &mut Runtime<App>, events: Vec<TouchIn>, at: f64) {
++    for e in events { state.touch_event(e); }
++    let mut queue = Vec::new();
++    state.take_touches(fingers, &mut queue);
++    super::super::apply(queue, rt);
++    rt.frame(at);
++}
++
++fn down(serial: u32, popup: Option<&str>, y: f64) -> TouchIn {
++    TouchIn::Down { serial, time: 1000, id: 5, x: 80.0, y, popup: popup.map(str::to_owned) }
++}
++
++#[test]
++fn a_tap_on_a_popup_surface_picks_its_item_with_the_downs_serial() {
++    let (mut state, mut fingers, mut rt) = (State::default(), BatchTouch::default(), runtime());
++    // Item 1 spans 40..80 pt of the popup's surface.
++    host_turn(&mut state, &mut fingers, &mut rt, vec![down(42, Some("menu"), 60.0), TouchIn::Motion { time: 1010, id: 5, x: 81.0, y: 61.0 }], 1.0 / 60.0);
++    assert_eq!(state.serial, Some((42, true)), "the down is the latest press, on a popup: a grab uses its serial");
++    assert!(rt.state.picked.is_empty(), "nothing is picked while the finger is down");
++    host_turn(&mut state, &mut fingers, &mut rt, vec![TouchIn::Up { time: 1060, id: 5 }], 2.0 / 60.0);
++    assert_eq!(rt.state.picked, [1], "the tap picked the item under it");
++    assert_eq!(rt.state.token.map(|t| t.native), Some(native_of(42)), "on_press runs at the lift with the down's serial");
++    assert!(!rt.touching());
++}
++
++#[test]
++fn a_touch_the_compositor_cancels_picks_nothing() {
++    let (mut state, mut fingers, mut rt) = (State::default(), BatchTouch::default(), runtime());
++    host_turn(&mut state, &mut fingers, &mut rt, vec![down(7, Some("menu"), 20.0)], 1.0 / 60.0);
++    host_turn(&mut state, &mut fingers, &mut rt, vec![TouchIn::Cancel], 2.0 / 60.0);
++    // Some compositors send the lift after a cancel too: it ends nothing.
++    host_turn(&mut state, &mut fingers, &mut rt, vec![TouchIn::Up { time: 1200, id: 5 }], 3.0 / 60.0);
++    assert!(rt.state.picked.is_empty(), "the cancel ends the touch without a click");
++    assert!(!rt.touching());
++}
++
++#[test]
++fn a_touch_on_the_parent_windows_surface_is_left_to_winit() {
++    let (mut state, mut fingers, mut rt) = (State::default(), BatchTouch::default(), runtime());
++    host_turn(&mut state, &mut fingers, &mut rt, vec![down(9, None, 60.0), TouchIn::Up { time: 1050, id: 5 }], 1.0 / 60.0);
++    assert_eq!(state.serial, Some((9, false)), "its serial is still the latest press");
++    assert!(rt.state.picked.is_empty() && !rt.touching(), "the host routes nothing: winit's own touch events handle it");
 +}

@@ -20,6 +20,7 @@ making them native is #389.
 | macOS host: presses in other apps | Built (a global monitor) | Not measured: the probe sends no input to other apps | No |
 | X11 host | Built | Measured on Xvfb with openbox, 1x and 2x (section 8) | No: not built on Linux |
 | Wayland host, with a winit patch (2 accessors and an X11 fix) | Built | Measured on headless sway at 1, 1.5 and 2, and across two outputs; placement and open latency on headless GNOME Shell 50 (section 8) | No: not built on Linux |
+| Wayland host: touch on popups (#436) | Built | Unit tests in shared code, and measured on headless GNOME Shell 50.1 with Mutter's virtual touchscreen (section 8): a tap picks an item, a cancelled touch picks nothing | Yes: built and run on Linux |
 | Windows host | Built | Measured on screen on Windows 11, on the physical console, with a 2x and a 1x display (section 10) | No: not built on Windows |
 
 ## 1. The API
@@ -320,11 +321,11 @@ between earlier patches that RUNE_PATCHES.md records.
 | Patch | Owns | What it does |
 | --- | --- | --- |
 | `rune-popup-surface.patch` | `popup_surface.rs`, `popup_surface/tests.rs`, `runtime/paint/build.rs`, `text/atlas.rs`, `text/atlas_fill.rs`, `text/outline/store.rs` | Draws a subtree on a second surface (`El::native_popup`, `Split`, `PopupRenderer`), with text whose masks the GPU fills or that draws from glyph outlines (section 4) |
-| `rune-popup-api.patch` | `runtime.rs`, `runtime/commit.rs`, `runtime/frame.rs`, `popup_api.rs`, `popup_api/place.rs`, `popup_api/place_tests.rs`, `popup_api/tests.rs`, `native_popup.rs`, `native_popup/batch_tests.rs`, `native_popup/grab_tests.rs`, `native_popup/restack_tests.rs`, `window.rs`, `window/create.rs`, `window/draw.rs`, `window/events.rs`, `window/lifecycle.rs` | The API, placement, input routing (with `popup_api::keep_input`), reports, dismissal (a mouse press or a finger down outside the popups: `presses_outside_popups`), the one dispatch point to the hosts, `restack`, the order of closes for a host that may close only its topmost popup (Wayland), `BatchPointer`, the pointer events of a host that reads them in batches (Wayland), and `grab_after_close`, which popup owns a host's one pointer grab after a close (X11), and the calls of `close_all` before the window hides, loses its device or goes |
+| `rune-popup-api.patch` | `runtime.rs`, `runtime/commit.rs`, `runtime/frame.rs`, `popup_api.rs`, `popup_api/place.rs`, `popup_api/place_tests.rs`, `popup_api/tests.rs`, `native_popup.rs`, `native_popup/batch_tests.rs`, `native_popup/grab_tests.rs`, `native_popup/restack_tests.rs`, `window.rs`, `window/create.rs`, `window/draw.rs`, `window/events.rs`, `window/lifecycle.rs` | The API, placement, input routing (with `popup_api::keep_input`), reports, dismissal (a mouse press or a finger down outside the popups: `presses_outside_popups`), the one dispatch point to the hosts, `restack`, the order of closes for a host that may close only its topmost popup (Wayland), `BatchPointer`, the pointer events of a host that reads them in batches (Wayland), `BatchTouch`, its touch events (Wayland: each finger down on a popup until its lift or cancel, as `HostPointer::Touch`), and `grab_after_close`, which popup owns a host's one pointer grab after a close (X11), and the calls of `close_all` before the window hides, loses its device or goes |
 | `rune-popup-macos.patch` | `native_popup/macos.rs` | The macOS host |
 | `rune-popup-windows.patch` | `native_popup/windows.rs`, `native_popup/windows_tests.rs` | The Windows host |
 | `rune-popup-x11.patch` | `native_popup/x11.rs` | The X11 host |
-| `rune-popup-wayland.patch` | `native_popup/wayland.rs` (the winit patch is `winit-popup.patch`, outside Rune; section 5) | The Wayland host |
+| `rune-popup-wayland.patch` | `native_popup/wayland.rs`, `native_popup/wayland_touch_tests.rs` (the winit patch is `winit-popup.patch`, outside Rune; section 5) | The Wayland host |
 | `rune-popup-probe.patch` | `lib.rs`, `native_popup/probe.rs` | What `popup_host_probe` measures of the macOS host, and the synthetic input it posts to itself; on Windows, the host's steps (`WinStep`, `take_win_steps`, `set_watch`) |
 
 `rune-popup-surface.patch` does not build alone. Apply it and `rune-popup-api.patch` together,
@@ -443,6 +444,30 @@ Every host:
   `CursorLeft` after a popup's `Move`. The window calls `Runtime::parent_pointer_left`, which keeps
   the hover while the pointer is on a hosted popup
   (`a_late_leave_of_the_parent_window_keeps_the_hover_of_a_hosted_popup` in `popup_api/tests.rs`).
+- Turns each touch on a popup's surface into `HostPointer::Touch` events, where the window does
+  not see it. This matters on Wayland only: the popup surfaces belong to the host, so winit never
+  gets their touches. On Windows the system makes up mouse events from a touch, and the popup's
+  own window gets them. The Wayland host's `wl_touch` reads the touches of a frame in one batch;
+  `native_popup::BatchTouch` follows each finger that goes down on a popup until it lifts or the
+  compositor cancels it. A lift has no position in `wl_touch`, so it ends where the finger last
+  moved. A finger down on the parent window is left to winit. `Runtime::popup_input` hands a
+  `Touch` to `Runtime::touch`, the same code that handles the window's own touches: a tap presses
+  and releases what it lands on, and a cancel (`wl_touch.cancel`) clicks nothing. The down carries
+  its serial in `native`, so `on_press`, which runs at the lift, gets a token with that serial,
+  and a submenu it opens grabs with it. A finger on a popup that closes ends as a cancel
+  (`BatchTouch::retain`), so the runtime never keeps a finger down that no event would lift.
+  The tests are in `native_popup/batch_tests.rs` (`popup_a_tap_on_a_popup_is_...`,
+  `popup_a_cancel_ends_every_finger_...`, `popup_a_finger_on_the_parent_window_is_left_to_the_window`,
+  `popup_a_finger_on_a_popup_that_closed_is_cancelled`) and in `popup_api/tests.rs`
+  (`a_tap_on_the_popups_surface_picks_its_item_with_the_touchs_serial`,
+  `a_cancelled_touch_on_the_popups_surface_picks_nothing`,
+  `a_touch_whose_popup_closed_ends_without_a_click`). The Wayland host's own path has tests too, in
+  `native_popup/wayland_touch_tests.rs`: they feed the host's `State::touch_event` the events its
+  `wl_touch` handler makes (a down with its serial on a popup's surface, motion, a lift or a
+  cancel), take them with `State::take_touches` and hand them to a runtime whose view shows a menu
+  as a native popup. A tap picks the item with the down's serial in its token, a cancel picks
+  nothing, and a finger on the parent window's surface is left to winit. They run on Linux only,
+  where the Wayland host builds.
 - Reports with `HostEvent::Dismiss` what the window cannot see: a press outside the app, if the
   platform allows a host to see it, and the system's own dismissal.
 - Draws each popup at the scale of the display it is on, and draws it again when it moves to a
@@ -768,7 +793,65 @@ the scale of the opening.
 | --- | --- |
 | Placement, plain (the window is centred, so the menu flips above) | Step 5: 20, 42 pt, the gap kept. Step 4, with the 2 pt in the offset: 20, 46 pt, the offset kept, as on sway and in the protocol |
 | Open latency, ask to first present | 102.5 ms, then 38.0 to 67.4 ms; with `--only 8`: 100.2, then 58.3 to 70.4 ms |
-| Everything else | Not measured: no input and no way to move the window here |
+| Everything else | Not measured: no input and no way to move the window here (but see the touch run below) |
+
+### Wayland: touch on GNOME Shell 50.1 (#436)
+
+Measured on the Linux host with Ubuntu's GNOME Shell 50.1 (mutter 50.1), headless
+(`gnome-shell --headless --wayland --no-x11 --virtual-monitor 800x600`), in its own session bus
+(`dbus-run-session`), its own `XDG_RUNTIME_DIR` and its own PipeWire. The touches came from
+Mutter's RemoteDesktop D-Bus API on that private bus: a RemoteDesktop session, a ScreenCast
+session linked to it that records the virtual monitor, then `NotifyTouchDown`, `NotifyTouchMotion`
+and `NotifyTouchUp` with the stream's path. The probe was a test-only example (not committed): a
+400x300 pt window with an "open" button, and a three-item menu of 160x40 pt rows below it as a
+native popup, each row printing what it picked.
+
+| What | Result |
+| --- | --- |
+| A tap on item 1 of a menu opened without a grab | The host traced `touch-down ... on-popup=true at=80.0,60.0` and `touch-up`; the app printed `PICK 1` |
+| A tap on item 1 of a grabbing menu opened by a click | The same: `PICK 1` |
+| A finger held on item 0 while the overview opens (`OverviewActive`), then lifted | The compositor sent `wl_touch.cancel` (`touch-cancel` in the trace); the app picked nothing. The same hold without a cancel picks item 0 (`PICK 0`), which shows the cancel is what stops the click |
+| A grabbing menu opened by a tap | GNOME Shell crashed (SIGSEGV) after `xdg_popup.grab` with the tap's serial, 2 of 2 runs; the popup got no configure first. A click-opened grab did not crash. Not a part of this change: the grab uses the serial since #419 |
+
+Three things the run showed that matter for later work:
+
+- Mutter makes its virtual touchscreen at the first touch, and the seat's touch capability reaches
+  the clients only after that, so the first touch of a session is lost. A first tap on the empty
+  desktop primes it.
+- GNOME Shell starts in the overview. Setting `org.gnome.Shell.OverviewActive` to false on the
+  private bus closes it.
+- The popup landed 31 pt above the place asked for. The parent's `xdg_surface` window geometry
+  includes winit's client-side title bar, and the positioner is relative to that geometry (the
+  "CSD offset" row in section 6). Not fixed here.
+
+sway 1.11 has no protocol for a virtual touchscreen, so touch was not run on sway.
+
+#### Checking touch on a Linux host
+
+`tools/wayland/run_touch_check.sh` repeats the tap and cancel rows above. It is not part of
+`cargo test` or of the parity run. It needs Linux with `gnome-shell` (50 was measured),
+`pipewire`, `wireplumber`, `dbus-run-session` and `python3-gi`, and a `vendor/rune` made by
+`./setup.sh`. From the repository root:
+
+```sh
+CARGO_TARGET_DIR=$HOME/.cache/ruwel-target tools/wayland/run_touch_check.sh
+```
+
+The script builds `rune-intui`'s `popup_touch_probe` (`src/bin/popup_touch_probe.rs`), then runs
+`tools/wayland/touch_check.py` in its own session bus and `XDG_RUNTIME_DIR`, with its own PipeWire,
+so it never reaches a desktop session on the same machine. `touch_check.py` starts the headless
+GNOME Shell, the virtual touchscreen (`tools/wayland/gtouch.py`, Mutter's RemoteDesktop API) and the
+probe, then prints `PASS` or `FAIL` for the tap and for the cancel, and exits 1 when one fails.
+
+Each run works in a directory of its own, which `mktemp -d` makes under `$TOUCH_CHECK_LOGS`
+(default `$TMPDIR`, else `/tmp`). The directory holds the runtime directory with the compositor's
+sockets, the logs (with the host's `popup-trace` lines in `trace.log`) and a copy of the probe, so
+two runs at the same time share nothing. GNOME Shell keeps its settings in memory
+(`GSETTINGS_BACKEND=memory`), so a run does not touch the user's dconf database. The script prints
+the directory. On every way out it stops the run's own process group, and no other process. It
+removes the directory after a run that passes, and keeps the logs of a run that fails.
+`--open click` opens the menu with a click instead of a tap.
+`--grab` lets the menu grab; with `--open tap` that crashes GNOME Shell 50.1, as the table says.
 
 ### Step 5 re-check (`154046e` and `a7699f8`)
 
@@ -835,7 +918,10 @@ other six: `edit::tests::hidden_multiline_pristine_replace_and_delete`,
   compositor. It is unit-tested only: sway 1.11 did not move the keyboard to the popup, and
   GNOME Shell got no input here.
 - **Popup text ink on headless GNOME Shell.** Measured on X11 and sway only (section 8).
-- **KWin and Hyprland, and CSD on Wayland**: not run (section 8).
+- **KWin and Hyprland**: not run (section 8). **CSD on Wayland**: measured once, on GNOME Shell with
+  winit's title bar, where a popup lands 31 pt above the asked place (section 8); not fixed.
+- **A grabbing popup opened by a tap on GNOME Shell 50.1** crashes the compositor (section 8).
+  Touch on sway: no virtual touchscreen there, not run.
 - **The Ruwel checks for issues 8 to 10 on Windows at 100 %**: not run.
 - **The first popup still compiles its pipelines** (about 180 ms on llvmpipe, 92 to 201 ms on
   Windows). Sharing the window renderer's pipelines needs a change to Rune's `Renderer`.

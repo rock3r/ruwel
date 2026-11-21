@@ -53,6 +53,11 @@ path = "src/bin/showcase.rs"
 name = "popup_host_probe"
 path = "src/bin/popup_host_probe.rs"
 
+# The app tools/wayland/touch_check.py drives with touches on a headless GNOME Shell (#436).
+[[bin]]
+name = "popup_touch_probe"
+path = "src/bin/popup_touch_probe.rs"
+
 # popup_host_probe drives its window on a private X server through XTEST.
 [target.'cfg(target_os = "linux")'.dependencies]
 x11rb = { version = "0.13", features = ["xtest", "randr"] }
