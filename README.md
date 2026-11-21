@@ -94,3 +94,7 @@ The parity harness:
 Also: [REPOSITORY_LAYOUT.md](docs/REPOSITORY_LAYOUT.md) says where everything is.
 [JEWEL_FINDINGS.md](docs/JEWEL_FINDINGS.md) lists bugs found in Jewel itself. [PLAN.md](PLAN.md) is
 the original plan. [AGENTS.md](AGENTS.md) says how agents work on this repository.
+
+## License
+
+Ruwel is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE).
