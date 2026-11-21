@@ -120,7 +120,8 @@ class Repo:
         """Writes the headless record for the current oracle inputs."""
         inputs = provenance.oracle_inputs(self.root)
         rec = {"kind": "headless", "fixtures": self.fixtures, "inputs_sha256": provenance.combined(inputs), "inputs": inputs,
-               "versions": {"jewel": "0.42.0", "compose": "1.12.1", "skiko": "0.150.1", "kotlin_stdlib": "2.3.0"},
+               "versions": {"jewel": "0.43.0", "jewel_source": "38b420a718f54c5cebcff747675051b7e3e1b9b3", "compose": "1.13.0-beta01",
+                            "skiko": "0.156.0", "kotlin_stdlib": "2.3.0"},
                "jdk": {"version": "25.0.1"}, "fonts": {"a.jar!/fonts/inter/Inter.ttf": "00"}}
         rec.update(changes)
         self.write("out/jewel/provenance.json", json.dumps(rec))
@@ -202,6 +203,7 @@ class KeyTest(unittest.TestCase):
 
     def test_shared_capture_code_changes_every_key(self):
         for rel in ["jewel-oracle/build.gradle.kts", "jewel-oracle/settings.gradle.kts",
+                    "jewel-oracle/jewel.properties", "jewel-oracle/gradle.properties",
                     "jewel-oracle/gradle/wrapper/gradle-wrapper.properties", "jewel-oracle/src/main/kotlin/Main.kt",
                     "jewel-oracle/src/main/kotlin/ring/OnScreenOracle.kt", "jewel-oracle/src/main/kotlin/ring/New.kt",
                     f"{FIX}/Fixture.kt", f"{FIX}/ControlStates.kt", "capture_goldens.sh"]:
@@ -211,9 +213,14 @@ class KeyTest(unittest.TestCase):
                 self.before = self.repo.keys()
 
     def test_the_versions_in_the_headless_record_change_every_key(self):
-        for change in [{"versions": {"jewel": "0.43.0", "compose": "1.12.1", "skiko": "0.150.1", "kotlin_stdlib": "2.3.0"}},
-                       {"versions": {"jewel": "0.42.0", "compose": "1.13.0", "skiko": "0.150.1", "kotlin_stdlib": "2.3.0"}},
-                       {"versions": {"jewel": "0.42.0", "compose": "1.12.1", "skiko": "0.151.0", "kotlin_stdlib": "2.3.0"}},
+        base = {"jewel": "0.43.0", "jewel_source": "38b420a718f54c5cebcff747675051b7e3e1b9b3", "compose": "1.13.0-beta01", "skiko": "0.156.0", "kotlin_stdlib": "2.3.0"}
+        for change in [{"versions": dict(base, jewel="0.44.0")},
+                       # Jewel built from another commit, at the same version.
+                       {"versions": dict(base, jewel_source="0123456789abcdef0123456789abcdef01234567")},
+                       # Jewel from Maven Central instead of from source.
+                       {"versions": dict(base, jewel_source=None)},
+                       {"versions": dict(base, compose="1.13.0")},
+                       {"versions": dict(base, skiko="0.157.0")},
                        {"jdk": {"version": "25.0.2"}}, {"fonts": {"a.jar!/fonts/inter/Inter.ttf": "01"}}]:
             with self.subTest(change):
                 self.repo.headless(**change)

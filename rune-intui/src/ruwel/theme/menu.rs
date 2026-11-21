@@ -40,16 +40,16 @@ tokens! {
 fn pad(start: f32, top: f32, end: f32, bottom: f32) -> Padding { Padding { start, top, end, bottom } }
 
 impl MenuStyle {
-    /// `MenuStyle.light()`: a white menu with a gray 9 border, blue 11 behind the focused or hovered
-    /// item, black text, gray 8 for disabled text and keybindings, gray 7 icons, and a gray 12
-    /// separator.
+    /// `MenuStyle.light()`: a white menu with a gray 9 border, blue 11 behind the focused, hovered or
+    /// pressed item (pressed since Jewel 0.43), black text, gray 8 for disabled text and keybindings,
+    /// gray 7 icons, and a gray 12 separator.
     pub fn light(p: &Palette) -> MenuStyle {
         MenuStyle {
             is_dark: false,
             colors: MenuColors {
                 background: p.gray(14), border: p.gray(9), shadow: hex("#91919178"),
                 item_colors: MenuItemColors {
-                    background: p.gray(14), background_disabled: p.gray(14), background_focused: p.blue(11), background_pressed: p.gray(14),
+                    background: p.gray(14), background_disabled: p.gray(14), background_focused: p.blue(11), background_pressed: p.blue(11),
                     background_hovered: p.blue(11),
                     content: p.gray(1), content_disabled: p.gray(8), content_focused: p.gray(1), content_pressed: p.gray(1), content_hovered: p.gray(1),
                     icon_tint: p.gray(7), icon_tint_disabled: p.gray(7), icon_tint_focused: p.gray(7), icon_tint_pressed: p.gray(7),
@@ -63,16 +63,16 @@ impl MenuStyle {
             icons: MenuIcons::defaults(),
         }
     }
-    /// `MenuStyle.dark()`: a gray 2 menu with a gray 3 border, blue 2 behind the focused or hovered
-    /// item, gray 12 text, gray 7 for disabled text and keybindings, gray 10 icons, and a gray 3
-    /// separator.
+    /// `MenuStyle.dark()`: a gray 2 menu with a gray 3 border, blue 2 behind the focused, hovered or
+    /// pressed item (pressed since Jewel 0.43), gray 12 text, gray 7 for disabled text and
+    /// keybindings, gray 10 icons, and a gray 3 separator.
     pub fn dark(p: &Palette) -> MenuStyle {
         MenuStyle {
             is_dark: true,
             colors: MenuColors {
                 background: p.gray(2), border: p.gray(3), shadow: hex("#00000066"),
                 item_colors: MenuItemColors {
-                    background: p.gray(2), background_disabled: p.gray(2), background_focused: p.blue(2), background_pressed: p.gray(2),
+                    background: p.gray(2), background_disabled: p.gray(2), background_focused: p.blue(2), background_pressed: p.blue(2),
                     background_hovered: p.blue(2),
                     content: p.gray(12), content_disabled: p.gray(7), content_focused: p.gray(12), content_pressed: p.gray(12),
                     content_hovered: p.gray(12),

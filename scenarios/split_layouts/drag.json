@@ -1,13 +1,12 @@
 {
   "name": "drag",
-  "doc": "The pointer drags the horizontal split's divider 40 points right, then on past the second pane's minimum, where it stops. It then drags the divider far left, where the first pane's minimum stops it, and drags the vertical split's divider 30 points down. Each runner records an observation after every step: each split's first pane size in device pixels.",
+  "doc": "The pointer drags the horizontal split's divider 40 points right, then on past the second pane's minimum, where it stops. It then drags the divider far left and releases it there, in one step, where the first pane's minimum stops it. (Jewel 0.43 on Compose 1.13 never gets idle while the divider is held at the first minimum: docs/JEWEL_FINDINGS.md.) Last it drags the vertical split's divider 30 points down. Each runner records an observation after every step: each split's first pane size in device pixels.",
   "steps": [
     {"op": "down", "at": [219, 60]},
     {"op": "move", "at": [259, 60], "snap": "dragged_right"},
     {"op": "move", "at": [419, 60]},
     {"op": "up", "at": [419, 60], "snap": "at_second_minimum"},
     {"op": "down", "at": [307, 60]},
-    {"op": "move", "at": [20, 60]},
     {"op": "up", "at": [20, 60], "snap": "at_first_minimum"},
     {"op": "down", "at": [100, 178]},
     {"op": "move", "at": [100, 208]},

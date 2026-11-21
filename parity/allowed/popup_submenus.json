@@ -1,0 +1,198 @@
+{
+  "$comment": "Known differences from Jewel in the popup_submenus fixture. Every entry must apply in every run, or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.",
+  "version": 1,
+  "entries": [
+    {
+      "id": "popup-submenus-0-43-new-menu-open",
+      "check": "tree",
+      "target": {
+        "component": "new_menu",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "absent"
+      },
+      "reason": "Jewel 0.43 keeps a submenu open after a click on its hovered item (JEWEL-1462), so at real_submenus_new_clicked_closed of the toggle scenario Jewel's tree still has the New submenu and its items. Ruwel closes the submenu, as Jewel 0.42 did. Recorded from the headless run, before the on-screen gate. Ruwel should follow Jewel (#480).",
+      "owner": "#480"
+    },
+    {
+      "id": "popup-submenus-0-43-file-open",
+      "check": "tree",
+      "target": {
+        "component": "file",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "absent"
+      },
+      "reason": "Jewel 0.43 keeps a submenu open after a click on its hovered item (JEWEL-1462), so at real_submenus_new_clicked_closed of the toggle scenario Jewel's tree still has the New submenu and its items. Ruwel closes the submenu, as Jewel 0.42 did. Recorded from the headless run, before the on-screen gate. Ruwel should follow Jewel (#480).",
+      "owner": "#480"
+    },
+    {
+      "id": "popup-submenus-0-43-folder-open",
+      "check": "tree",
+      "target": {
+        "component": "folder",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "absent"
+      },
+      "reason": "Jewel 0.43 keeps a submenu open after a click on its hovered item (JEWEL-1462), so at real_submenus_new_clicked_closed of the toggle scenario Jewel's tree still has the New submenu and its items. Ruwel closes the submenu, as Jewel 0.42 did. Recorded from the headless run, before the on-screen gate. Ruwel should follow Jewel (#480).",
+      "owner": "#480"
+    },
+    {
+      "id": "popup-submenus-0-43-template-open",
+      "check": "tree",
+      "target": {
+        "component": "template",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "absent"
+      },
+      "reason": "Jewel 0.43 keeps a submenu open after a click on its hovered item (JEWEL-1462), so at real_submenus_new_clicked_closed of the toggle scenario Jewel's tree still has the New submenu and its items. Ruwel closes the submenu, as Jewel 0.42 did. Recorded from the headless run, before the on-screen gate. Ruwel should follow Jewel (#480).",
+      "owner": "#480"
+    },
+    {
+      "id": "popup-submenus-0-43-file-menu-clicked",
+      "check": "pixels",
+      "target": {
+        "component": "file_menu",
+        "scene": "real_submenus_new_clicked_closed",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0346
+      },
+      "reason": "Jewel 0.43 keeps the New submenu open after the click on its hovered item (JEWEL-1462); Ruwel closes it, as Jewel 0.42 did. At this snap Jewel's submenu covers part of the File menu, and its hovered row stays highlighted, so the menu's chrome differs. Ruwel should follow Jewel (#480). Measured on screen at 2x in gate run 44929494888: chrome 0.03137.",
+      "owner": "#480"
+    },
+    {
+      "id": "popup-submenus-0-43-file-menu-box-clicked",
+      "check": "pixels",
+      "target": {
+        "component": "file_menu_box",
+        "scene": "real_submenus_new_clicked_closed",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.063
+      },
+      "reason": "Jewel 0.43 keeps the New submenu open after the click on its hovered item (JEWEL-1462); Ruwel closes it, as Jewel 0.42 did. At this snap Jewel's submenu covers part of the File menu, and its hovered row stays highlighted, so the menu's chrome differs. Ruwel should follow Jewel (#480). Measured on screen at 2x in gate run 44929494888: chrome 0.05721.",
+      "owner": "#480"
+    },
+    {
+      "id": "popup-submenus-0-43-new-clicked",
+      "check": "pixels",
+      "target": {
+        "component": "new",
+        "scene": "real_submenus_new_clicked_closed",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.184
+      },
+      "reason": "Jewel 0.43 keeps the New submenu open after the click on its hovered item (JEWEL-1462); Ruwel closes it, as Jewel 0.42 did. At this snap Jewel's submenu covers part of the File menu, and its hovered row stays highlighted, so the menu's chrome differs. Ruwel should follow Jewel (#480). Measured on screen at 2x in gate run 44929494888: chrome 0.1669.",
+      "owner": "#480"
+    },
+    {
+      "id": "popup-submenus-0-43-open-clicked",
+      "check": "pixels",
+      "target": {
+        "component": "open",
+        "scene": "real_submenus_new_clicked_closed",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.202
+      },
+      "reason": "Jewel 0.43 keeps the New submenu open after the click on its hovered item (JEWEL-1462); Ruwel closes it, as Jewel 0.42 did. At this snap Jewel's submenu covers part of the File menu, and its hovered row stays highlighted, so the menu's chrome differs. Ruwel should follow Jewel (#480). Measured on screen at 2x in gate run 44929494888: chrome 0.1833.",
+      "owner": "#480"
+    },
+    {
+      "id": "popup-submenus-0-43-recent-clicked",
+      "check": "pixels",
+      "target": {
+        "component": "recent",
+        "scene": "real_submenus_new_clicked_closed",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.209
+      },
+      "reason": "Jewel 0.43 keeps the New submenu open after the click on its hovered item (JEWEL-1462); Ruwel closes it, as Jewel 0.42 did. At this snap Jewel's submenu covers part of the File menu, and its hovered row stays highlighted, so the menu's chrome differs. Ruwel should follow Jewel (#480). Measured on screen at 2x in gate run 44929494888: chrome 0.1895.",
+      "owner": "#480"
+    },
+    {
+      "id": "popup-submenus-0-43-close-clicked",
+      "check": "pixels",
+      "target": {
+        "component": "close",
+        "scene": "real_submenus_new_clicked_closed",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0562
+      },
+      "reason": "Jewel 0.43 keeps the New submenu open after the click on its hovered item (JEWEL-1462); Ruwel closes it, as Jewel 0.42 did. At this snap Jewel's submenu covers part of the File menu, and its hovered row stays highlighted, so the menu's chrome differs. Ruwel should follow Jewel (#480). Measured on screen at 2x in gate run 44929494888: chrome 0.05103.",
+      "owner": "#480"
+    },
+    {
+      "id": "popup-submenus-0-43-new-menu-frame",
+      "check": "pixels",
+      "target": {
+        "component": "new_menu",
+        "scene": "real_submenus_new_clicked_closed",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "hidden"
+      },
+      "reason": "Jewel 0.43 keeps the New submenu open after the click on its hovered item (JEWEL-1462); Ruwel closes it, as Jewel 0.42 did. At this snap Jewel's submenu covers part of the File menu, and its hovered row stays highlighted, so the menu's chrome differs. Ruwel should follow Jewel (#480). The submenu's node and its items show only in Jewel's frame, measured on screen at 2x in gate run 44929494888.",
+      "owner": "#480"
+    },
+    {
+      "id": "popup-submenus-0-43-file-frame",
+      "check": "pixels",
+      "target": {
+        "component": "file",
+        "scene": "real_submenus_new_clicked_closed",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "hidden"
+      },
+      "reason": "Jewel 0.43 keeps the New submenu open after the click on its hovered item (JEWEL-1462); Ruwel closes it, as Jewel 0.42 did. At this snap Jewel's submenu covers part of the File menu, and its hovered row stays highlighted, so the menu's chrome differs. Ruwel should follow Jewel (#480). The submenu's node and its items show only in Jewel's frame, measured on screen at 2x in gate run 44929494888.",
+      "owner": "#480"
+    },
+    {
+      "id": "popup-submenus-0-43-folder-frame",
+      "check": "pixels",
+      "target": {
+        "component": "folder",
+        "scene": "real_submenus_new_clicked_closed",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "hidden"
+      },
+      "reason": "Jewel 0.43 keeps the New submenu open after the click on its hovered item (JEWEL-1462); Ruwel closes it, as Jewel 0.42 did. At this snap Jewel's submenu covers part of the File menu, and its hovered row stays highlighted, so the menu's chrome differs. Ruwel should follow Jewel (#480). The submenu's node and its items show only in Jewel's frame, measured on screen at 2x in gate run 44929494888.",
+      "owner": "#480"
+    },
+    {
+      "id": "popup-submenus-0-43-template-frame",
+      "check": "pixels",
+      "target": {
+        "component": "template",
+        "scene": "real_submenus_new_clicked_closed",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "hidden"
+      },
+      "reason": "Jewel 0.43 keeps the New submenu open after the click on its hovered item (JEWEL-1462); Ruwel closes it, as Jewel 0.42 did. At this snap Jewel's submenu covers part of the File menu, and its hovered row stays highlighted, so the menu's chrome differs. Ruwel should follow Jewel (#480). The submenu's node and its items show only in Jewel's frame, measured on screen at 2x in gate run 44929494888.",
+      "owner": "#480"
+    }
+  ]
+}

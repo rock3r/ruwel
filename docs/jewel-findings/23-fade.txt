@@ -1,6 +1,6 @@
 # Finding: icon animation, a fading frame loses its slot, and its nested layers lose the fade
 # Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
-# Jewel 0.42.0-263.7307.200, IntelliJ Platform 263.7307.200, Compose 1.12.1.
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
 
 Every icon: animation { frame(fadeIn = 0, stay = 1 h, fadeOut = 1 000 000 ms) { ... } }, at density 1.
 Frame index 0 is the plain frame; index 1 is its fade-out.
@@ -19,10 +19,10 @@ Frame index 0 is the plain frame; index 1 is its fade-out.
    (no alignment: in the fading frame every layer lands at the top left anyway, as part 1 shows), at fade 0.5.
    Fading each draw gives the overlap alpha 1 - 0.5 * 0.5 = 0.75 (191.25 of 255) and a red and blue mix; fading the frame
    as one group would keep it at 0.5 (128) and blue only.
-   inside the overlap (2, 2) = #BF5500AA, outside it (12, 12) = #7FFF0000
+   inside the overlap (2, 2) = #C05500AA, outside it (12, 12) = #80FF0000
 
 Result: the fading frame draws its content with no slot, so BottomRight lands at the top left (0, 0) instead
 of (8, 8). A layer drawn directly in the frame takes the fade (alpha 128), but the same layer inside a box is
 opaque (alpha 255): the nested context takes alpha 1 instead of the parent's. Reproduced. The direct case
-also shows that Jewel fades each draw separately (overlap alpha about 0.75, measured 191 of 255), not the frame as a group, so
+also shows that Jewel fades each draw separately (overlap alpha about 0.75, measured 192 of 255), not the frame as a group, so
 multiplying the inherited alpha into nested layers would still not fade a frame as one image.

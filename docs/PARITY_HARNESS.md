@@ -258,7 +258,7 @@ Why 20%, and which runs judge it:
 | --- | --- | --- | --- |
 | `tree` | `component`, `field` | `role`, `name`, `disabled`, `bounds`, `presence` | `{"rune": value}`; for `bounds` also `{"tolerance_pt": n}`; for `presence`, `"present"` when only Rune's tree has the node and `"absent"` when only Jewel's has it |
 | `behaviour` | `fixture`, `scenario`, `step` (1-based), `field` | an observed field | `{"rune": value}` |
-| `pixels` | `component`, `scene`, `field` | `chrome_ratio`, `text_mean_delta`, `text_ink_delta`, `image_mean_delta`, `glyph_mean_delta` | `{"max": n}` |
+| `pixels` | `component`, `scene`, `field` | `chrome_ratio`, `text_mean_delta`, `text_ink_delta`, `image_mean_delta`, `glyph_mean_delta`, `presence` | `{"max": n}`; for `presence`, `{"rune": "hidden"}` when only Jewel's frame shows the control in that scene and `{"rune": "shown"}` when only Rune's does (#472) |
 | `tokens` | `component` (the theme: `light`, `dark` or `light_header`), `field` | a key of Jewel's styling dump | `{"rune": value}`, written as the dump writes it (see [THEME.md](THEME.md)) |
 
 `{"rune": value}` means Rune must show exactly that value. If Rune changes, the entry stops

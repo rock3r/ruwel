@@ -476,9 +476,11 @@ Jewel name, such as `"General.Settings"`.
 Use it for your own icons.
 
 The build generates `AllIconsKeys` from the `AllIconsKeys.java` file in Jewel's `jewel-ui`
-sources JAR. `setup.sh` downloads that JAR at the Jewel version the oracle uses. A test checks
-that every key's new-UI path is in the icons JAR. Only `AllIconsKeys::Icon`, the product icon,
-has no file there, and Jewel marks that key as deprecated.
+sources JAR. `setup.sh` builds that JAR from the same Jewel sources the oracle uses
+(`docs/PROVENANCE.md`, section "Which Jewel"). A test checks that every key's new-UI path is in the
+icons JAR. Two keys have no file there. `AllIconsKeys::Icon`, the product icon, is one, and Jewel
+marks that key as deprecated. `AllIconsKeys::General::Home` (`expui/general/home.svg`), new in
+Jewel 0.43, is the other: its icon came after the 263.7307.200 icons JAR that Ruwel pins.
 
 Keys do not add icons to the web build. On the web, a key draws only when its new-UI path is in
 `icons.txt`.
@@ -715,8 +717,9 @@ The `icons` parity fixture draws five requests in a light row and a dark row. It
 Epic #11 lists what the new icon API can do. This table maps each item to what checks it. A
 *parity cell* is a cell of the `icons` fixture that Jewel draws too, so the parity run compares it
 with Jewel. A *render test* is in `rune-intui/tests/icons_render.rs`, and a *unit test* is in the
-module named. The reference revisions are pinned: Jewel 0.42.0-263.7307.200, and the IntelliJ
-Platform at 263.7307.200, for the icons JAR and for `icons-api` and `icons-impl`.
+module named. The reference revisions are pinned: Jewel 0.43.0 with its `icons-api` and
+`icons-impl`, all built from intellij-community commit `38b420a718f5`, and the IntelliJ Platform
+icons JAR at 263.7307.200.
 
 | Capability | Checked by | Reference |
 | --- | --- | --- |

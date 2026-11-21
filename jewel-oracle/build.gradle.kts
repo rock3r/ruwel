@@ -1,11 +1,12 @@
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.security.MessageDigest
+import java.util.Properties
 
 plugins {
     kotlin("jvm") version "2.3.20"
     id("org.jetbrains.kotlin.plugin.compose") version "2.3.20"
-    id("org.jetbrains.compose") version "1.12.1"
+    id("org.jetbrains.compose") version "1.13.0-beta01"
     application
 }
 
@@ -17,6 +18,19 @@ repositories {
 }
 
 kotlin { jvmToolchain(25) }
+
+// The oracle has no Compose resources of its own. Without this, the Compose plugin generates a
+// `Res` class (package jewel_oracle.generated.resources) because components-resources is a
+// dependency. That class has no source under src/main, so captureInputs could not hash it, and the
+// golden cache keys fell back to every shared input. CaptureSourcesTest checks this.
+compose.resources { generateResClass = org.jetbrains.compose.resources.ResourcesExtension.ResourceClassGeneration.Never }
+
+// The Jewel version, from jewel.properties (the only place that names it; docs/PROVENANCE.md). In
+// source mode, settings.gradle.kts puts the Jewel build of setup.sh's sources in place of these
+// coordinates, and jewelSourceCommit names the commit of those sources.
+val jewelProperties = Properties().apply { file("jewel.properties").reader().use { load(it) } }
+val jewelVersion: String = jewelProperties.getProperty("jewel.version").trim()
+val jewelSourceCommit: String = jewelProperties.getProperty("jewel.source.commit").orEmpty().trim()
 
 // Images the fixtures share with the Rune side, as Jewel loads them from the classpath (Got It's
 // GotItImage): assets/<name> is on the oracle's classpath as <name>.
@@ -46,7 +60,7 @@ configurations.matching { !it.name.startsWith("unaligned") }.configureEach {
 
 dependencies {
     implementation(compose.desktop.currentOs) { exclude(group = "org.jetbrains.compose.material") }
-    implementation("org.jetbrains.jewel:jewel-int-ui-standalone:0.42.0-263.7307.200")
+    implementation("org.jetbrains.jewel:jewel-int-ui-standalone:$jewelVersion")
     // The IntelliJ Platform icons JAR (setup.sh fetches it), for the icons fixture.
     implementation(files("../vendor/icons/icons-263.7307.200.jar"))
     @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
@@ -56,8 +70,12 @@ dependencies {
     implementation("org.jetbrains.androidx.navigationevent:navigationevent-compose:1.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
     // For the styling dump: decorated-window styles and reflection over Jewel's style classes.
-    implementation("org.jetbrains.jewel:jewel-decorated-window:0.42.0-263.7307.200")
+    implementation("org.jetbrains.jewel:jewel-decorated-window:$jewelVersion")
     implementation(kotlin("reflect"))
+    // Compose resources' SVG decoder, for the raster evidence (ring/RasterEvidence.kt). jewel-ui uses
+    // it too, but since Jewel 0.43 only as an `implementation` dependency, so it is not on this
+    // compile classpath through Jewel.
+    implementation(compose.components.resources)
     testImplementation(kotlin("test"))
 }
 
@@ -103,6 +121,9 @@ tasks.named<JavaExec>("run") { systemProperty("apple.awt.UIElement", "true") }
 
 // Provenance.kt hashes the oracle sources and scenarios relative to the repository root.
 tasks.withType<JavaExec>().configureEach { systemProperty("oracle.repoRoot", rootDir.parentFile.path) }
+// The commit that Jewel was built from, for the provenance records (Provenance.kt). Empty in Maven mode.
+tasks.withType<JavaExec>().configureEach { systemProperty("oracle.jewelSourceCommit", jewelSourceCommit) }
+tasks.withType<Test>().configureEach { systemProperty("oracle.jewelSourceCommit", jewelSourceCommit) }
 
 tasks.register<JavaExec>("ringProbe") {
     classpath = sourceSets["main"].runtimeClasspath
@@ -235,7 +256,7 @@ dependencies {
 // The reproduction of "two coroutines libraries on the classpath": a probe on the classpath a
 // standalone Jewel app gets without the alignment above: the oracle's own dependencies, resolved by
 // a configuration the alignment skips. ./gradlew findingsTest runs it first. (It extends
-// `implementation` rather than repeating the Jewel coordinate, which setup.sh reads from this file.)
+// `implementation` rather than repeating the Jewel coordinate.)
 val unaligned: SourceSet by sourceSets.creating
 configurations["unalignedImplementation"].extendsFrom(configurations["implementation"])
 tasks.register<JavaExec>("findingsCoroutines") {
@@ -245,6 +266,11 @@ tasks.register<JavaExec>("findingsCoroutines") {
     systemProperty("java.awt.headless", "true")
     systemProperty("apple.awt.UIElement", "true")
     args(rootDir.parentFile.resolve("docs/jewel-findings").path)
+    // The finding is about the published POMs: icons-api on Maven depends on IntelliJ's coroutines
+    // fork. Jewel built from source builds icons-api with plain kotlinx-coroutines, so this classpath
+    // has one coroutines library and cannot show the finding (docs/JEWEL_FINDINGS.md).
+    val fromSource = jewelSourceCommit.isNotEmpty()
+    onlyIf("Jewel comes from Maven Central, not from source") { !fromSource }
 }
 
 tasks.register<Test>("findingsTest") {
@@ -433,7 +459,7 @@ tasks.register<CaptureInputs>("captureInputs") {
     classesDirs.from(main.output.classesDirs)
     dependsOn(main.output)
     // The files the oracle inputs (tools/provenance.py ORACLE_INPUTS) hold, without the scenarios.
-    checkedFiles.from(files("build.gradle.kts", "settings.gradle.kts", "gradle/wrapper/gradle-wrapper.properties"),
+    checkedFiles.from(files("build.gradle.kts", "settings.gradle.kts", "jewel.properties", "gradle.properties", "gradle/wrapper/gradle-wrapper.properties"),
         fileTree("src/main") { exclude { it.name.startsWith(".") } },
         fileTree("../assets") { exclude { it.name.startsWith(".") } })
     taskClasspath.from(oracle.classpath)

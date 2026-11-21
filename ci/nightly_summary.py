@@ -73,7 +73,9 @@ def provenance_line(report):
         j = jewel or screen
         v, git, jdk, os_ = (j.get(k) or {} for k in ("versions", "git", "jdk", "os"))
         dirty = "+dirty" if git.get("dirty") else ""
-        jewel_part = (f"Jewel {v.get('jewel', '?')}, Compose {v.get('compose', '?')}"
+        # Jewel built from source also names its intellij-community commit (jewel-oracle/jewel.properties).
+        source = f" from {short(v['jewel_source'])}" if v.get("jewel_source") else ""
+        jewel_part = (f"Jewel {v.get('jewel', '?')}{source}, Compose {v.get('compose', '?')}"
                       f" (oracle {short(git.get('commit'))}{dirty}, JDK {jdk.get('version', '?')},"
                       f" {os_.get('name', '?')} {os_.get('version', '?')}")
         if screen:

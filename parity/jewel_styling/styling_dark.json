@@ -1,5 +1,6 @@
 {
-    "jewelVersion": "0.42.0-263.7307.200",
+    "jewelSourceCommit": "38b420a718f54c5cebcff747675051b7e3e1b9b3",
+    "jewelVersion": "0.43.0",
     "theme": "dark",
     "units": {
         "brush": "solid brushes as a color string; linear gradients as {\"type\":\"linearGradient\",...}",
@@ -577,7 +578,7 @@
         "menu.colors.itemColors.backgroundDisabled": "#2B2D30FF",
         "menu.colors.itemColors.backgroundFocused": "#2E436EFF",
         "menu.colors.itemColors.backgroundHovered": "#2E436EFF",
-        "menu.colors.itemColors.backgroundPressed": "#2B2D30FF",
+        "menu.colors.itemColors.backgroundPressed": "#2E436EFF",
         "menu.colors.itemColors.content": "#DFE1E5FF",
         "menu.colors.itemColors.contentDisabled": "#6F737AFF",
         "menu.colors.itemColors.contentFocused": "#DFE1E5FF",
@@ -1193,7 +1194,7 @@
         "titleBar.dropdownStyle.menuStyle.colors.itemColors.backgroundDisabled": "#2B2D30FF",
         "titleBar.dropdownStyle.menuStyle.colors.itemColors.backgroundFocused": "#2E436EFF",
         "titleBar.dropdownStyle.menuStyle.colors.itemColors.backgroundHovered": "#2E436EFF",
-        "titleBar.dropdownStyle.menuStyle.colors.itemColors.backgroundPressed": "#2B2D30FF",
+        "titleBar.dropdownStyle.menuStyle.colors.itemColors.backgroundPressed": "#2E436EFF",
         "titleBar.dropdownStyle.menuStyle.colors.itemColors.content": "#DFE1E5FF",
         "titleBar.dropdownStyle.menuStyle.colors.itemColors.contentDisabled": "#6F737AFF",
         "titleBar.dropdownStyle.menuStyle.colors.itemColors.contentFocused": "#DFE1E5FF",

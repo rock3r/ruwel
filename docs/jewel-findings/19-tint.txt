@@ -1,6 +1,6 @@
 # Finding: icon tint, Jewel and the Swing renderer paint different colours
 # Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
-# Jewel 0.42.0-263.7307.200, IntelliJ Platform 263.7307.200, Compose 1.12.1.
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
 
 Input pixels as the platform's SVG loader draws them (#AARRGGBB, not premultiplied):
   opaque #6C707E #FF6C707E; opaque white #FFFFFFFF; 50% #6C707E #806C707E; transparent #00000000

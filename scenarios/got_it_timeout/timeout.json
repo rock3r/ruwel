@@ -1,15 +1,19 @@
 {
   "name": "timeout",
-  "doc": "The tooltip has a 2 s timeout, so it shows no button, and it is dismissed 2 s after it appears: onShow, then onDismiss.",
+  "doc": "The tooltip has a 2 s timeout, so it shows no button, and it is dismissed 2 s after it appears: onShow, then onDismiss. The first snap comes one 16 ms frame after the click: since Compose 1.13, Jewel's popup draws its balloon a frame after the click that opens it, while its node is in the tree at once. The steps keep the old timeline: the click, 16 ms, 1488 ms and 512 ms.",
   "steps": [
     {
       "op": "click",
-      "key": "git_open",
+      "key": "git_open"
+    },
+    {
+      "op": "clock",
+      "ms": 16,
       "snap": "git_shown"
     },
     {
       "op": "clock",
-      "ms": 1504,
+      "ms": 1488,
       "snap": "git_still_shown"
     },
     {

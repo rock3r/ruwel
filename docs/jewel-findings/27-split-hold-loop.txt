@@ -1,0 +1,18 @@
+# Finding: a split layout never gets idle while its divider is held at a pane minimum
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+
+A 416 x 100 dp HorizontalSplitLayout at density 2, 12 dp from the window's left edge (the
+split_layouts fixture's light split), minimums 80 and 120 dp, at 0.5. The mouse presses the divider,
+moves far left and holds there. The events go to the Compose scene directly, and the test clock
+does not advance by itself: the test steps it one frame at a time and counts the writes to
+state.dividerPosition. (A node query or waitForIdle would wait for an idle that never comes.)
+
+Held at the first minimum for 30 frames: 60 writes to the divider position,
+distinct values [0.19277106, 0.19277108].
+After the release, over 30 more frames: 0 writes.
+
+Result: while the divider is held, every frame writes the divider position again, with two values
+one Float step apart, so Compose never gets idle; the release stops it. Reproduced. The same
+scenario settles with Jewel 0.42 on Compose 1.12.1 and hangs with Jewel 0.42 on Compose
+1.13.0-beta01, so Compose 1.13 starts the loop, and Jewel's two formulas keep it going.

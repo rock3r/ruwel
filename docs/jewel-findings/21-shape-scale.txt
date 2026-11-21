@@ -1,6 +1,6 @@
 # Finding: icon shapes, a shape's scale modifier changes its space but not its size
 # Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
-# Jewel 0.42.0-263.7307.200, IntelliJ Platform 263.7307.200, Compose 1.12.1.
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
 
 A row: a red 4 x 4 dp rectangle shape with its own IconModifier.scale(factor(2f)), then a solid blue 8 x 8 dp image.
 The red ink is the painted shape; where blue starts is the space the shape takes.

@@ -84,7 +84,7 @@ no class loaders, and the order of the sources replaces them.
 
 ```mermaid
 flowchart LR
-    gradle["jewel-oracle/build.gradle.kts<br/>Jewel version"] --> setup["setup.sh<br/>jewel-ui sources JAR,<br/>checked by SHA-256"]
+    gradle["jewel-oracle/jewel.properties<br/>Jewel version and commit"] --> setup["setup.sh<br/>jewel-ui sources JAR,<br/>built from that commit"]
     setup --> build["build.rs<br/>reads AllIconsKeys.java"]
     build --> gen["keys_gen.rs<br/>one module per class,<br/>one const per key"]
 ```

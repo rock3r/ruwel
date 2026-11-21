@@ -1,6 +1,6 @@
 # Finding: SVG patcher, path filters are never applied
 # Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
-# Jewel 0.42.0-263.7307.200, IntelliJ Platform 263.7307.200, Compose 1.12.1.
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
 
 two-rects.svg: root fill="none"; left rect fill="#00FF00"; right rect without fill (so it inherits none).
 Pixels: left rect at (4, 8), right rect at (12, 8).

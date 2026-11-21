@@ -1,6 +1,6 @@
 # Finding: SVG patcher, set is recorded as add
 # Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
-# Jewel 0.42.0-263.7307.200, IntelliJ Platform 263.7307.200, Compose 1.12.1.
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
 
 Operations the public designer records (com.intellij.platform.icons.patchers.svgPatcher):
   set("fill", "#FF0000") -> [SvgPatchOperation(attributeName='fill', value=#FF0000, conditional=false, negatedCondition=false, expectedValue=null, operation=Add)]

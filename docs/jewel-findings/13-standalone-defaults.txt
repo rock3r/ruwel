@@ -1,6 +1,6 @@
 # Finding: Int UI standalone defaults that differ from the IDE theme
 # Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
-# Jewel 0.42.0-263.7307.200, IntelliJ Platform 263.7307.200, Compose 1.12.1.
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
 
 IDE: themes/expUI/expUI_light.theme.json (parent IntelliJ, which has no theme file) and expUI_dark.theme.json
 (parent Darcula, themes/darcula.theme.json), from com.jetbrains.intellij.platform:resources:263.7307.200.

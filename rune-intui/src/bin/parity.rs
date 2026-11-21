@@ -604,10 +604,17 @@ fn with_covered_left_out(n: &Node, g: &Geometry) -> Node {
 /// have it, fails as `presence` and is not judged: its box on one side would be the wrong place on
 /// the other. A key that one side's `normal` tree lacks is the tree check's to report, so a control
 /// only Jewel has is judged at Jewel's box, as before, and one only Rune has is not judged.
+/// An allowed difference with the pixel field `presence` of that control in that scene can cover
+/// a one-sided control: `"allow": {"rune": "hidden"}` when only Jewel shows it, `"shown"` when only
+/// Rune does (#472).
 #[allow(clippy::too_many_arguments)]
 fn judge_frame(g: &Geometry, normal: &Geometry, glyphs: &Glyphs, a: &Img, b: &Img, scale: f64, s: &str, ledger: &mut Ledger, heat: &mut [u8]) -> Vec<Value> {
-    let one_sided = |key: &str, side: &str, other: &str|
-        json!({"key": key, "rule": "presence", "ok": false, "issues": [format!("shown in {side}'s tree of this frame, not in {other}'s: not judged")]});
+    let one_sided = |ledger: &mut Ledger, key: &str, side: &str, other: &str| {
+        let (jewel, rune) = if side == "Jewel" { ("shown", "hidden") } else { ("hidden", "shown") };
+        let verdict = ledger.judge(&Target::pixels(key, s, "presence"), &Measure::Exact { jewel: json!(jewel), rune: json!(rune) });
+        let issues: Vec<String> = if verdict.ok { vec![] } else { vec![format!("shown in {side}'s tree of this frame, not in {other}'s: not judged")] };
+        json!({"key": key, "rule": "presence", "ok": verdict.ok, "issues": issues, "allowed": verdict.allowed_by.into_iter().collect::<Vec<_>>()})
+    };
     let mut controls = vec![];
     for n in g.jn.iter().filter(|n| shown(n.b)) {
         // A node named by its place has its glyphs judged as its parent's text (`tree_only_keys`).
@@ -618,7 +625,7 @@ fn judge_frame(g: &Geometry, normal: &Geometry, glyphs: &Glyphs, a: &Img, b: &Im
         let r = g.rn.iter().find(|r| r.key == n.key);
         // A popup's node is closed in `normal`, so a popup node only Jewel shows fails here too (#206).
         if !r.is_some_and(|r| shown(r.b)) && (normal.rn.iter().any(|r| r.key == n.key) || n.popup.is_some()) {
-            controls.push(one_sided(&n.key, "Jewel", "Rune"));
+            controls.push(one_sided(ledger, &n.key, "Jewel", "Rune"));
             continue;
         }
         let rune = RuneFacts { role: r.map(|r| r.role.as_str()), image: g.images.iter().find(|(k, _)| *k == n.key).map(|(_, b)| *b) };
@@ -626,7 +633,7 @@ fn judge_frame(g: &Geometry, normal: &Geometry, glyphs: &Glyphs, a: &Img, b: &Im
         controls.push(judge_control(n, rune, &g.labels, glyphs, a, b, scale, s, ledger, heat));
     }
     for r in g.rn.iter().filter(|r| shown(r.b) && !g.jn.iter().any(|j| j.key == r.key && shown(j.b))) {
-        if normal.jn.iter().any(|j| j.key == r.key) || r.popup.is_some() { controls.push(one_sided(&r.key, "Rune", "Jewel")); }
+        if normal.jn.iter().any(|j| j.key == r.key) || r.popup.is_some() { controls.push(one_sided(ledger, &r.key, "Rune", "Jewel")); }
     }
     controls
 }
@@ -2080,6 +2087,30 @@ mod frame_geometry_tests {
         let (controls, _) = judge(&root, "moved", true);
         assert_eq!(row(&controls)["rule"], json!("presence"));
         assert!(row(&controls)["issues"][0].as_str().unwrap().contains("shown in Rune's tree of this frame, not in Jewel's"));
+    }
+
+    /// A pixel `presence` entry for the control in that scene covers a control only one side shows
+    /// (#472), and only with the side it names.
+    #[test]
+    fn a_presence_entry_covers_a_control_only_one_side_shows_in_a_frame() {
+        let root = out(&[("jewel", "normal", jewel(Some(0.0), &[])), ("rune", "normal", rune(Some(0.0), &[])),
+            ("jewel", "moved", jewel(Some(20.0), &[])), ("rune", "moved", rune(Some(-1.0), &[]))]);
+        let normal = Geometry::read(&root, "fx", "normal");
+        let (own, _) = frame_geometry(&root, "fx", "moved", true);
+        let (a, b) = frames();
+        let judged = |rune: &str| {
+            let allowances = allowed::parse(&json!({"version": 1, "entries": [{"id": "p", "check": "pixels",
+                "target": {"component": "row", "scene": "moved", "field": "presence"}, "allow": {"rune": rune},
+                "reason": "test", "owner": "#472"}]}).to_string()).unwrap();
+            let mut ledger = Ledger::new(&allowances.entries);
+            let mut heat = vec![0u8; 40 * 40 * 3];
+            let controls = judge_frame(own.as_ref().unwrap_or(&normal), &normal, &Glyphs::default(), &a, &b, 1.0, "moved", &mut ledger, &mut heat);
+            row(&controls).clone()
+        };
+        let covered = judged("hidden");
+        assert_eq!(covered["ok"], json!(true), "{covered}");
+        assert_eq!(covered["allowed"], json!(["p"]));
+        assert_eq!(judged("shown")["ok"], json!(false), "an entry for the other side does not cover it");
     }
 
     #[test]

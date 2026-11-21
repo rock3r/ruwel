@@ -1,6 +1,6 @@
 # Finding: icon layout, fill area shrinks the icon instead of filling the area
 # Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
-# Jewel 0.42.0-263.7307.200, IntelliJ Platform 263.7307.200, Compose 1.12.1.
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
 
 Scale factors from the platform's own IconScale.toFactor (DefaultFillAreaScale / DefaultFitAreaScale),
 for a 32 x 32 px source (a 16 dp icon at density 2) and a 24 x 20 dp area (48 x 40 px):

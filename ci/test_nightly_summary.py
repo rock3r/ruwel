@@ -62,7 +62,7 @@ class NightlySummaryTest(unittest.TestCase):
 
     def test_provenance_line(self):
         (self.dir / "report.json").write_text(json.dumps({"provenance": {
-            "jewel": {"versions": {"jewel": "0.42.0-263.7307.200", "compose": "1.12.1"},
+            "jewel": {"versions": {"jewel": "0.43.0", "jewel_source": "38b420a718f54c5cebcff747675051b7e3e1b9b3", "compose": "1.13.0-beta01"},
                       "git": {"commit": "0123456789abcdef", "dirty": False},
                       "jdk": {"version": "25.0.1+8"}, "os": {"name": "Mac OS X", "version": "15.1"}},
             "jewel_screen": {"renderer": {"api": "METAL"}, "display": {"scale": 2.0}},
@@ -71,7 +71,7 @@ class NightlySummaryTest(unittest.TestCase):
                      "gpu": {"name": "Apple M2 Max", "backend": "Metal"}, "display": {"scale": 2.0}},
         }}))
         self.assertIn(
-            "Provenance: Jewel 0.42.0-263.7307.200, Compose 1.12.1 (oracle 0123456, JDK 25.0.1+8, Mac OS X 15.1,"
+            "Provenance: Jewel 0.43.0 from 38b420a, Compose 1.13.0-beta01 (oracle 0123456, JDK 25.0.1+8, Mac OS X 15.1,"
             " on screen METAL at 2.0x) vs Rune 781e2b6 with patch (Ruwel fedcba9+dirty, Apple M2 Max Metal, 2.0x).",
             run(self.dir))
 

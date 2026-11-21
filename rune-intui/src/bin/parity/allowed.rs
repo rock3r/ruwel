@@ -50,7 +50,7 @@ impl Target {
         Target { fixture: Some(fixture.into()), scenario: Some(scenario.into()), step: Some(step), ..Target::new(Check::Behaviour, field) }
     }
     /// A pixel metric (chrome_ratio, text_mean_delta, text_ink_delta, image_mean_delta or
-    /// glyph_mean_delta) of one control in one scene.
+    /// glyph_mean_delta) of one control in one scene, or its `presence` in that scene's frame.
     pub fn pixels(component: &str, scene: &str, field: &str) -> Target {
         Target { component: Some(component.into()), scene: Some(scene.into()), ..Target::new(Check::Pixels, field) }
     }
@@ -251,7 +251,7 @@ fn parse_target(check: Check, t: &Value, ctx: &str) -> Result<Target, String> {
         }
         Check::Pixels => {
             only_keys(o, &["component", "scene", "field"], ctx)?;
-            one_of(&["chrome_ratio", "text_mean_delta", "text_ink_delta", "image_mean_delta", "glyph_mean_delta"])?;
+            one_of(&["chrome_ratio", "text_mean_delta", "text_ink_delta", "image_mean_delta", "glyph_mean_delta", "presence"])?;
             Target::pixels(&component(o, ctx)?, &string(o, "scene", ctx)?, &field)
         }
         Check::Tokens => {
@@ -265,6 +265,8 @@ fn parse_allow(target: &Target, a: &Value, ctx: &str) -> Result<Allow, String> {
     let ctx = &format!("{ctx}, allow");
     let o = a.as_object().ok_or(format!("{ctx}: must be an object"))?;
     let expected: &[&str] = match (target.check, target.field.as_str()) {
+        // A control shown on one side only in a frame (#472): "rune": "hidden" or "shown".
+        (Check::Pixels, "presence") => &["rune"],
         (Check::Pixels, _) => &["max"],
         (Check::Tree, "bounds") => &["tolerance_pt", "rune"],
         _ => &["rune"],

@@ -27,7 +27,7 @@ case "$*" in
   *" run --args="*)
     all="$*"; o=${all#*--args=}; o=${o%% *}; mkdir -p "$o"
     h=$(python3 "$root/tools/provenance.py" hash --root "$root" | tail -1)
-    echo '{"kind": "headless", "fixtures": ["buttons"], "inputs_sha256": "'$h'", "versions": {"jewel": "0.42.0"}, "jdk": {"version": "25"}, "fonts": {}}' > "$o/provenance.json" ;;
+    echo '{"kind": "headless", "fixtures": ["buttons"], "inputs_sha256": "'$h'", "versions": {"jewel": "0.43.0"}, "jdk": {"version": "25"}, "fonts": {}}' > "$o/provenance.json" ;;
 esac
 for a in "$@"; do
   case "$a" in

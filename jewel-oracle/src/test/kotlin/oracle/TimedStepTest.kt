@@ -55,7 +55,9 @@ class TimedStepTest {
         val obs = runScenario(EventCountFixture, Json.parseToJsonElement("""[{"op": "clock", "ms": 0}, {"op": "move", "at": [10, 10]}, {"op": "move", "at": [20, 20]}, {"op": "window", "state": "inactive"}]""").jsonArray, out)
         val drawn = obs.map { it.jsonObject["drawn"]!!.jsonPrimitive.int }
         val events = obs.map { it.jsonObject["events"]!!.jsonPrimitive.int }
-        assertEquals(listOf(0, 1, 2, 2), events)
+        // Since Compose 1.13 (with Jewel 0.43), the first move into the box delivers both an Enter and
+        // a Move event. Compose 1.12 delivered the Enter alone, so the counts were 0, 1, 2, 2.
+        assertEquals(listOf(0, 2, 3, 3), events)
         assertEquals(events, drawn, "each step's composition shows its own events")
     }
 }

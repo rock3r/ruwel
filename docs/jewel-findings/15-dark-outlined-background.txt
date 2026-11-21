@@ -1,6 +1,6 @@
 # Finding: dark outlined button background differs from the IDE theme
 # Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
-# Jewel 0.42.0-263.7307.200, IntelliJ Platform 263.7307.200, Compose 1.12.1.
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
 
 IDE, dark: Button.startBackground = (Gray2, Dark), Button.endBackground = (Gray2, Dark)
   JBUI.CurrentTheme.Button.buttonColorStart() -> #2B2D30

@@ -13,6 +13,20 @@ import kotlinx.serialization.json.*
 class ProvenanceTest {
     private val root = repoRoot()
 
+    /** A value from jewel-oracle/jewel.properties, the one place that names the Jewel the oracle runs on. */
+    private fun jewelProperty(name: String): String =
+        java.util.Properties().apply { File(root, "jewel-oracle/jewel.properties").reader().use { load(it) } }.getProperty(name).orEmpty().trim()
+
+    /** Jewel from Maven Central sits in Gradle's cache; Jewel built from source is a jar named after its Gradle project. */
+    @Test
+    fun readsTheJewelVersionFromEitherJar() {
+        val maven = File("/g/files-2.1/org.jetbrains.jewel/jewel-int-ui-standalone/0.42.0-263.7307.200/abc/jewel-int-ui-standalone-0.42.0-263.7307.200.jar")
+        val source = File("/c/platform/jewel/int-ui/int-ui-standalone/build/libs/int-ui-standalone-0.43.0.jar")
+        assertEquals("0.42.0-263.7307.200", jewelArtifactVersion(listOf(maven)))
+        assertEquals("0.43.0", jewelArtifactVersion(listOf(source)))
+        assertEquals(null, jewelArtifactVersion(listOf(File("/c/ui/build/libs/ui-0.43.0.jar"))))
+    }
+
     /** `./run_parity.sh --skip-jewel` checks the oracle's record with tools/provenance.py: both must hash alike. */
     @Test
     fun theOracleHashesItsInputsAsToolsProvenancePyDoes() {
@@ -88,9 +102,8 @@ class ProvenanceTest {
      */
     @Test
     fun findsTheJarsWithoutJavaClassPath() {
-        val declared = Regex("jewel-int-ui-standalone:([^\"]+)").find(File(root, "jewel-oracle/build.gradle.kts").readText())!!.groupValues[1]
         val jars = classpathJars(classPath = "")
-        assertEquals(declared, artifactVersion("org.jetbrains.jewel", "jewel-int-ui-standalone", jars))
+        assertEquals(jewelProperty("jewel.version"), jewelArtifactVersion(jars))
         assertTrue(!artifactVersion("org.jetbrains.compose.ui", "ui-desktop", jars).isNullOrEmpty(), "Compose version in $jars")
         assertTrue(!artifactVersion("org.jetbrains.skiko", "skiko-awt", jars).isNullOrEmpty(), "Skiko version in $jars")
         assertTrue(fontHashes(jars).keys.any { it.endsWith("fonts/inter/Inter-Regular.ttf") }, "Jewel's Inter is hashed")
@@ -125,8 +138,9 @@ class ProvenanceTest {
         writeProvenance(dir, File(root, "scenarios"), "headless", 2.0, "test", listOf("buttons"), buildJsonObject { put("api", "SOFTWARE") })
         val rec = Json.parseToJsonElement(File(dir, "provenance.json").readText()).jsonObject
         val versions = rec["versions"]!!.jsonObject
-        val declared = Regex("jewel-int-ui-standalone:([^\"]+)").find(File(root, "jewel-oracle/build.gradle.kts").readText())!!.groupValues[1]
-        assertEquals(declared, versions["jewel"]!!.jsonPrimitive.content)
+        assertEquals(jewelProperty("jewel.version"), versions["jewel"]!!.jsonPrimitive.content)
+        // The commit Jewel was built from, as jewel.properties names it; null in Maven mode.
+        assertEquals(jewelProperty("jewel.source.commit").ifEmpty { null }, versions["jewel_source"]!!.jsonPrimitive.contentOrNull)
         assertTrue(versions["compose"]!!.jsonPrimitive.content.isNotEmpty())
         assertEquals(combinedHash(oracleInputs(root)), rec["inputs_sha256"]!!.jsonPrimitive.content)
         assertEquals(2.0, rec["display"]!!.jsonObject["scale"]!!.jsonPrimitive.double)

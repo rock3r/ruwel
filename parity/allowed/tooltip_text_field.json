@@ -1,0 +1,138 @@
+{
+  "$comment": "Known differences from Jewel in the tooltip_text_field fixture. Every entry must apply in every run, or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.",
+  "version": 1,
+  "entries": [
+    {
+      "id": "tooltip-text-field-0-43-tip-after-release",
+      "check": "tree",
+      "target": {
+        "component": "ttf_tip",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "absent"
+      },
+      "reason": "On Jewel 0.43 with Compose 1.13, the text field's tooltip shows again 512 ms after the release of a press (field_released of field_press), where Jewel 0.42 and Ruwel show none. Recorded from the headless run, before the on-screen gate. Not explained yet (#482).",
+      "owner": "#482"
+    },
+    {
+      "id": "tooltip-text-field-0-43-text-after-release",
+      "check": "tree",
+      "target": {
+        "component": "ttf_text",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "absent"
+      },
+      "reason": "On Jewel 0.43 with Compose 1.13, the text field's tooltip shows again 512 ms after the release of a press (field_released of field_press), where Jewel 0.42 and Ruwel show none. Recorded from the headless run, before the on-screen gate. Not explained yet (#482).",
+      "owner": "#482"
+    },
+    {
+      "id": "tooltip-text-field-0-43-tip-x",
+      "check": "tree",
+      "target": {
+        "component": "ttf_tip",
+        "field": "bounds"
+      },
+      "allow": {
+        "rune": [
+          88.0,
+          54.0,
+          103.0,
+          33.5
+        ]
+      },
+      "reason": "On Jewel 0.43 with Compose 1.13, the text field's tooltip at field_shown_again of field_press is 8 points further left (x 80, text at 92) than on Jewel 0.42, where Ruwel draws it (x 88, text at 100). Recorded from the headless run, before the on-screen gate. Not explained yet (#482).",
+      "owner": "#482"
+    },
+    {
+      "id": "tooltip-text-field-0-43-text-x",
+      "check": "tree",
+      "target": {
+        "component": "ttf_text",
+        "field": "bounds"
+      },
+      "allow": {
+        "rune": [
+          100.0,
+          63.0,
+          79.0,
+          15.5
+        ]
+      },
+      "reason": "On Jewel 0.43 with Compose 1.13, the text field's tooltip at field_shown_again of field_press is 8 points further left (x 80, text at 92) than on Jewel 0.42, where Ruwel draws it (x 88, text at 100). Recorded from the headless run, before the on-screen gate. Not explained yet (#482).",
+      "owner": "#482"
+    },
+    {
+      "id": "tooltip-text-field-0-43-tip-x-chrome",
+      "check": "pixels",
+      "target": {
+        "component": "ttf_tip",
+        "scene": "field_shown_again",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.24
+      },
+      "reason": "On Jewel 0.43 with Compose 1.13, the text field's tooltip shows again after the release of a press, and at field_shown_again it sits 8 points further left (x 80) than on Jewel 0.42, where Ruwel draws it (x 88). Not explained yet (#482). Measured on screen at 2x in gate run 44929494888: chrome 0.2181.",
+      "owner": "#482"
+    },
+    {
+      "id": "tooltip-text-field-0-43-text-x-chrome",
+      "check": "pixels",
+      "target": {
+        "component": "ttf_text",
+        "scene": "field_shown_again",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0449
+      },
+      "reason": "On Jewel 0.43 with Compose 1.13, the text field's tooltip shows again after the release of a press, and at field_shown_again it sits 8 points further left (x 80) than on Jewel 0.42, where Ruwel draws it (x 88). Not explained yet (#482). Measured on screen at 2x in gate run 44929494888: chrome 0.04073.",
+      "owner": "#482"
+    },
+    {
+      "id": "tooltip-text-field-0-43-text-x-mean",
+      "check": "pixels",
+      "target": {
+        "component": "ttf_text",
+        "scene": "field_shown_again",
+        "field": "text_mean_delta"
+      },
+      "allow": {
+        "max": 42.1
+      },
+      "reason": "On Jewel 0.43 with Compose 1.13, the text field's tooltip shows again after the release of a press, and at field_shown_again it sits 8 points further left (x 80) than on Jewel 0.42, where Ruwel draws it (x 88). Not explained yet (#482). The text is the same, 8 points apart. Measured on screen at 2x in gate run 44929494888: text mean delta 38.22.",
+      "owner": "#482"
+    },
+    {
+      "id": "tooltip-text-field-0-43-tip-after-release-frame",
+      "check": "pixels",
+      "target": {
+        "component": "ttf_tip",
+        "scene": "field_released",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "hidden"
+      },
+      "reason": "On Jewel 0.43 with Compose 1.13, the text field's tooltip shows again after the release of a press, and at field_shown_again it sits 8 points further left (x 80) than on Jewel 0.42, where Ruwel draws it (x 88). Not explained yet (#482). At field_released only Jewel's frame shows the tooltip, measured on screen at 2x in gate run 44929494888.",
+      "owner": "#482"
+    },
+    {
+      "id": "tooltip-text-field-0-43-text-after-release-frame",
+      "check": "pixels",
+      "target": {
+        "component": "ttf_text",
+        "scene": "field_released",
+        "field": "presence"
+      },
+      "allow": {
+        "rune": "hidden"
+      },
+      "reason": "On Jewel 0.43 with Compose 1.13, the text field's tooltip shows again after the release of a press, and at field_shown_again it sits 8 points further left (x 80) than on Jewel 0.42, where Ruwel draws it (x 88). Not explained yet (#482). At field_released only Jewel's frame shows the tooltip, measured on screen at 2x in gate run 44929494888.",
+      "owner": "#482"
+    }
+  ]
+}

@@ -25,6 +25,7 @@ class Repo:
         for rel, text in {
             "jewel-oracle/build.gradle.kts": "plugins {}\n",
             "jewel-oracle/settings.gradle.kts": "rootProject.name = \"jewel-oracle\"\n",
+            "jewel-oracle/jewel.properties": "jewel.version=0.43.0\njewel.source.commit=38b420a718f54c5cebcff747675051b7e3e1b9b3\n",
             "jewel-oracle/src/main/kotlin/Main.kt": "fun main() {}\n",
             "jewel-oracle/src/main/kotlin/fixtures/ButtonsFixture.kt": "object ButtonsFixture\n",
             "jewel-oracle/src/test/kotlin/SomeTest.kt": "class SomeTest\n",
@@ -50,7 +51,7 @@ class Repo:
             (self.root / f"out/{d}/buttons").mkdir(parents=True, exist_ok=True)
             rec = {"side": "jewel", "kind": "headless" if d == "jewel" else "on_screen", "time": "2026-11-06T12:00:00Z",
                    "fixtures": ["buttons"],
-                   "versions": {"jewel": "0.42.0-263.7307.200", "compose": "1.12.1"},
+                   "versions": {"jewel": "0.43.0", "jewel_source": "38b420a718f54c5cebcff747675051b7e3e1b9b3", "compose": "1.13.0-beta01"},
                    "git": {"commit": "0123456789abcdef", "dirty": False},
                    "inputs_sha256": provenance.combined(inputs), "inputs": inputs,
                    "jdk": {"version": "25.0.1"}, "os": {"name": "Mac OS X", "version": "15.1", "arch": "aarch64"},
@@ -92,7 +93,7 @@ class CheckTest(unittest.TestCase):
     def test_unchanged_inputs_pass_and_print_the_provenance(self):
         code, out = self.repo.check()
         self.assertEqual(0, code, out)
-        self.assertIn("Jewel 0.42.0-263.7307.200, Compose 1.12.1, JDK 25.0.1", out)
+        self.assertIn("Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, JDK 25.0.1", out)
         self.assertIn("Mac OS X 15.1 aarch64, scale 2.0, renderer METAL", out)
         self.assertIn("oracle commit 0123456789ab", out)
         self.assertIn("fixtures: buttons", out)
@@ -111,6 +112,21 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertIn("ERROR: the oracle sources or scenarios changed since that run", out)
         self.assertIn("changed: jewel-oracle/src/main/kotlin/fixtures/ButtonsFixture.kt", out)
+
+    def test_a_jewel_from_maven_prints_its_version_alone(self):
+        rec = json.loads((self.repo.root / "out/jewel/provenance.json").read_text())
+        rec["versions"] = {"jewel": "0.43.0-263.1", "jewel_source": None, "compose": "1.13.0"}
+        self.repo.write("out/jewel/provenance.json", json.dumps(rec))
+        code, out = self.repo.check()
+        self.assertEqual(0, code, out)
+        self.assertIn("Jewel 0.43.0-263.1, Compose 1.13.0,", out)
+
+    def test_another_jewel_fails(self):
+        # jewel.properties names the Jewel the oracle runs on: another version or commit is another oracle.
+        self.repo.write("jewel-oracle/jewel.properties", "jewel.version=0.43.0\njewel.source.commit=0123\n")
+        code, out = self.repo.check()
+        self.assertEqual(1, code)
+        self.assertIn("changed: jewel-oracle/jewel.properties", out)
 
     def test_an_edited_build_file_fails(self):
         self.repo.write("jewel-oracle/build.gradle.kts", "plugins { application }\n")

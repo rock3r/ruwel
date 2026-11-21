@@ -489,7 +489,9 @@ panes are at least 40 points tall. Every split has minimums, so Jewel's divider 
 run compares the trees, the pixels and the behaviour with Jewel's. Its scenario, `drag`, drags the
 horizontal divider 40 points right, on to the second pane's minimum, then back to the first pane's
 minimum, and drags the vertical divider 30 points down. After every step it compares each split's
-first pane size in device pixels.
+first pane size in device pixels. The drag back to the first pane's minimum ends with the release in
+the same step: Jewel 0.43 on Compose 1.13 never gets idle while that divider is held there
+(`docs/JEWEL_FINDINGS.md`), so the oracle cannot observe the held state.
 
 Its `keyboard` scenario presses Tab, then Right. Ruwel's divider takes focus and moves 8 points,
 and Jewel's takes no focus, so nothing moves. The allowed differences record the focus and the

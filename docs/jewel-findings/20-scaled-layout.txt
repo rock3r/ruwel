@@ -1,6 +1,6 @@
 # Finding: icon layers, a scaled row or column moves its children by their unscaled size
 # Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
-# Jewel 0.42.0-263.7307.200, IntelliJ Platform 263.7307.200, Compose 1.12.1.
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
 
 A row and a column at IconModifier.scale(factor(0.5f)) with two 16 x 16 dp children, red then blue, in a 32 dp box.
 At half scale each child is 8 x 8 px and the row reserves 16 x 8 px (the column 8 x 16 px). Laid out by its scaled

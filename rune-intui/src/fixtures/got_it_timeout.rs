@@ -85,9 +85,9 @@ mod tests {
     use super::*;
     use crate::tests::play;
 
-    /// As the headless oracle measures Jewel's: shown when the button opens it, still shown 1.5 s
-    /// later, and dismissed 2 s after it appeared, with no Got It button; `on_show` runs in the
-    /// click's step, as Jewel's `onShow` (#337).
+    /// As the headless oracle measures Jewel's: shown when the button opens it, shown one frame
+    /// later (the first snap, #472), still shown 1.5 s later, and dismissed 2 s after it appeared,
+    /// with no Got It button; `on_show` runs in the click's step, as Jewel's `onShow` (#337).
     #[test]
     fn the_timeout_dismisses_as_jewels_does() {
         let path = format!("{}/../scenarios/got_it_timeout/timeout.json", env!("CARGO_MANIFEST_DIR"));
@@ -97,6 +97,6 @@ mod tests {
             .map(|o| (o["git_shown"].as_bool().unwrap(), o["log"].as_array().unwrap().iter().map(|c| c.as_str().unwrap().to_owned()).collect()))
             .collect();
         let log = |l: &[&str]| l.iter().map(|c| c.to_string()).collect::<Vec<_>>();
-        assert_eq!(seen, [(true, log(&["shown"])), (true, log(&["shown"])), (false, log(&["shown", "dismissed"]))]);
+        assert_eq!(seen, [(true, log(&["shown"])), (true, log(&["shown"])), (true, log(&["shown"])), (false, log(&["shown", "dismissed"]))]);
     }
 }

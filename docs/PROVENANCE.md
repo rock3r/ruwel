@@ -43,7 +43,7 @@ therefore leaves no record, and `--skip-jewel` refuses to reuse its outputs.
 | `consumed` | other oracle outputs the run read, with their sha256: for the on-screen oracle, the headless `normal.tree.json` files it takes control positions from, and the `steps_*.json` files it takes the expected focus from |
 | `outputs` | files the run wrote that the check pins, with their sha256: for the styling dump, its `styling_*.json` files |
 | `observation_entries` | on-screen oracle only: by fixture, the behaviour entries of the allowed differences (every file in `parity/allowed/`) that give Ruwel's value, sorted by id. These are the entries the observation check read (#210): one of them can explain why Jewel on screen observes what the headless run doesn't |
-| `versions` | Jewel, Compose (`ui-desktop`), Skiko and the Kotlin standard library, read from the jars on the oracle's classpath (see below) |
+| `versions` | Jewel, Compose (`ui-desktop`), Skiko and the Kotlin standard library, read from the jars on the oracle's classpath (see below). `jewel_source` is the intellij-community commit that Jewel was built from, or `null` when Jewel came from Maven Central (see "Which Jewel") |
 | `git` | the repository commit, and `dirty`: whether the oracle sources or scenarios had uncommitted changes |
 | `inputs`, `inputs_sha256` | the sha256 of every oracle input, and one hash over all of them (see below) |
 | `jdk`, `os` | JDK version, vendor and VM; OS name, version and architecture |
@@ -111,11 +111,51 @@ The machine facts in the key come from `./gradlew machineProbe` (`ring/MachinePr
 screen's ICC profile (`ScreenCapture.primaryScreenIcc`), Skiko's render API and `scrollbars` with
 the same code as the on-screen record (`scrollbarsRecord` in `Provenance.kt`). It opens no window.
 
+## Which Jewel
+
+The oracle runs on Jewel 0.43.0, built from source at intellij-community commit
+`38b420a718f54c5cebcff747675051b7e3e1b9b3`. This is an unreleased build. JetBrains had not published
+0.43 on Maven Central (or on any JetBrains repository) when Ruwel moved to it; the latest published
+version was 0.42.0-263.7307.200. Ruwel moved early because 0.43 fixes and changes behaviour that Ruwel
+copies (#472).
+
+`jewel-oracle/jewel.properties` is the only file that names the Jewel. It has two modes:
+
+| Mode | `jewel.properties` | What `setup.sh` does | What the oracle runs on |
+| --- | --- | --- | --- |
+| Source (now) | `jewel.source.commit` is a commit | fetches only the paths that Jewel's Gradle build reads, at that commit, and builds the Int UI standalone JAR and the jewel-ui sources JAR into `vendor/jewel` | the same sources, as a Gradle included build (`jewel-oracle/settings.gradle.kts`) |
+| Maven | `jewel.source.commit` is empty | downloads the two JARs of `jewel.version` from Maven Central and checks them against the two `jewel.maven.sha256.*` values | `jewel.version` from Maven Central |
+
+In source mode, `setup.sh` makes a sparse, blob-less fetch of `jewel.source.repo` into
+`${RUWEL_JEWEL_SRC:-~/.cache/ruwel-jewel}/<commit>`, outside the repository, and fails unless the
+checkout is at the pinned commit and its `jewel.release.version` is `jewel.version`. The oracle's
+`settings.gradle.kts` finds the same directory, and replaces the Maven modules `jewel-foundation`,
+`jewel-ui`, `jewel-decorated-window`, `jewel-int-ui-standalone` and `jewel-int-ui-decorated-window`
+with the Gradle projects that build them. So the oracle, the icons and fonts that Ruwel embeds, and
+Ruwel's icon keys all come from the same commit. `jewel-oracle/gradle.properties` makes the included
+build use `jewel.release.version` for its JARs, as `setup.sh` does, instead of `1.0.0-SNAPSHOT`.
+
+To go back to a published Jewel (for example when 0.43 is on Maven Central), set `jewel.version` to
+the Maven version, empty `jewel.source.commit`, and fill in the two checksums. Nothing else changes.
+
+A build from source is not the same as the published JARs, in three ways that matter here:
+
+- JetBrains publishes Jewel from its Bazel build. Ruwel uses Jewel's Gradle build, the one Jewel's
+  developers use. The classes come from the same sources, but the JARs hold other files (for
+  example, no `__index__`, and Compose resources under `composeResources/`).
+- The published POMs name the IntelliJ Platform artifacts (such as `icons-api`) by version. The
+  Gradle build compiles those modules from the same commit instead. One effect: the published
+  `icons-api` depends on IntelliJ's coroutines fork, the source build does not, so the coroutines
+  finding in `docs/JEWEL_FINDINGS.md` cannot show on this classpath.
+- Jewel 0.43 builds against Compose Multiplatform 1.13.0-beta01, so the oracle uses that version too
+  (it used 1.12.1 with Jewel 0.42).
+
 ## The oracle inputs
 
 The oracle inputs are the files that decide what the oracle writes:
 
-- `jewel-oracle/build.gradle.kts`, `jewel-oracle/settings.gradle.kts` and
+- `jewel-oracle/build.gradle.kts`, `jewel-oracle/settings.gradle.kts`,
+  `jewel-oracle/jewel.properties`, `jewel-oracle/gradle.properties` and
   `jewel-oracle/gradle/wrapper/gradle-wrapper.properties`;
 - every file in `jewel-oracle/src/main/`;
 - every `scenarios/**/*.json`.
@@ -135,7 +175,7 @@ compares:
 
 ```
 Reusing out/jewel:
-  made 2026-11-06T12:00:00Z by the headless oracle: Jewel 0.42.0-263.7307.200, Compose 1.12.1, JDK 25.0.1
+  made 2026-11-06T12:00:00Z by the headless oracle: Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, JDK 25.0.1
   on Mac OS X 15.1 aarch64, scale 2.0, renderer SOFTWARE (Skia CPU raster in runSkikoComposeUiTest, no GPU)
   oracle commit 0123456789ab, 34 font files hashed
 ERROR: the oracle sources or scenarios changed since that run, so the Jewel outputs in out/jewel are stale:
@@ -188,13 +228,13 @@ missing).
 `ci/nightly_summary.py` prints them as one line, for example:
 
 ```
-Provenance: Jewel 0.42.0-263.7307.200, Compose 1.12.1 (oracle 0123456, JDK 25.0.1, Mac OS X 15.1, on screen METAL at 2.0x) vs Rune 781e2b6 with patch (Ruwel fedcba9, Apple M2 Max Metal, 2.0x).
+Provenance: Jewel 0.43.0 from 38b420a, Compose 1.13.0-beta01 (oracle 0123456, JDK 25.0.1, Mac OS X 15.1, on screen METAL at 2.0x) vs Rune 781e2b6 with patch (Ruwel fedcba9, Apple M2 Max Metal, 2.0x).
 ```
 
 ## Tests
 
 - `tools/test_provenance.py`: the check passes on unchanged inputs and fails on an edited oracle
-  source, build file or scenario, on added and removed scenarios, on a missing record and on an
+  source, build file, `jewel.properties` or scenario, on added and removed scenarios, on a missing record and on an
   on-screen record without tree hashes, and on a fixture's observation entry changed or removed
   after the capture, or a record without them. It also runs the real `run_parity.sh --skip-jewel` in a
   copy of the repository and edits an input after a run. Run it with `python3 -m unittest discover -s tools`.

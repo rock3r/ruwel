@@ -84,7 +84,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: vendor
-          key: vendor-${{ runner.os }}-${{ hashFiles('setup.sh', '*.patch') }}
+          key: vendor-${{ runner.os }}-${{ hashFiles('setup.sh', '*.patch', 'jewel-oracle/jewel.properties') }}
 
       - uses: actions/setup-java@v4
         with:
@@ -229,7 +229,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: vendor
-          key: vendor-${{ runner.os }}-${{ hashFiles('setup.sh', '*.patch') }}
+          key: vendor-${{ runner.os }}-${{ hashFiles('setup.sh', '*.patch', 'jewel-oracle/jewel.properties') }}
 
       - uses: actions/setup-java@v4
         with:

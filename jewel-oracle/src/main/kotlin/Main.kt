@@ -228,7 +228,7 @@ fun main(args: Array<String>) {
             val sc = Json.parseToJsonElement(file.readText()).jsonObject
             val name = sc["name"]!!.jsonPrimitive.content
             val popups = mutableListOf<JsonElement>()
-            val observations = JsonArray(runScenario(fixture, sc["steps"]!!.jsonArray, out, popups))
+            val observations = JsonArray(runScenario(fixture, sc["steps"]!!.jsonArray, out, popups, name))
             File(out, "steps_$name.json").writeText(Json { prettyPrint = true }.encodeToString(JsonElement.serializer(), observations))
             // The open popups after each step, for the on-screen oracle (#206). Its name starts
             // with steps_, so the golden cache key and the on-screen provenance include it.
@@ -264,8 +264,40 @@ fun windowActive(step: JsonObject): Boolean = when (val s = step["state"]?.jsonP
  * Plays [steps] on [fixture] and returns one observation per step. For a fixture with popups, it
  * also adds the open popups after each step to [popups] ([popupsJson]).
  */
-fun runScenario(fixture: Fixture, steps: JsonArray, out: File, popups: MutableList<JsonElement> = mutableListOf()): List<JsonElement> {
+/**
+ * How long one scenario may run, in seconds: `oracle.scenarioTimeout` (default 300). A scenario
+ * that Compose never lets get idle would otherwise block the run for hours (#472).
+ */
+val SCENARIO_TIMEOUT_S: Long = System.getProperty("oracle.scenarioTimeout")?.toLongOrNull() ?: 300
+
+/**
+ * Runs [block] and stops the process with exit code 3 when it takes longer than [seconds], naming
+ * [what] and the step that [step] reports. A hung Compose test cannot be interrupted, so the
+ * watchdog halts the JVM; the run then writes no provenance record, and nothing reuses its outputs.
+ */
+fun <T> withScenarioTimeout(what: String, seconds: Long = SCENARIO_TIMEOUT_S, step: () -> String,
+                            onTimeout: (String) -> Unit = { System.err.println(it); System.err.flush(); Runtime.getRuntime().halt(3) },
+                            block: () -> T): T {
+    val done = java.util.concurrent.CountDownLatch(1)
+    val watchdog = Thread({
+        if (!done.await(seconds, java.util.concurrent.TimeUnit.SECONDS)) {
+            onTimeout("ERROR: $what did not finish in $seconds s; it was at ${step()}. " +
+                "Compose never got idle there. Set -Doracle.scenarioTimeout=<seconds> to wait longer.")
+        }
+    }, "scenario-watchdog").apply { isDaemon = true; start() }
+    try {
+        return block()
+    } finally {
+        done.countDown()
+        watchdog.join()
+    }
+}
+
+fun runScenario(fixture: Fixture, steps: JsonArray, out: File, popups: MutableList<JsonElement> = mutableListOf(),
+                name: String = "scenario"): List<JsonElement> {
     val obs = mutableListOf<JsonElement>()
+    var at = "the start"
+    withScenarioTimeout("${fixture.name}, scenario $name", step = { at }) {
     runComposeTest(fixture) {
         fixture.reset()
         val player = ScenarioPlayer(this, fixture)
@@ -274,8 +306,9 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File, popups: MutableLi
         requireContentFillsWindow(fixture.name, fixture.width, fixture.height, fixture.popups, fixture.derivedKeys)
         player.startClock()
         fun root() = mainRoot(fixture.popups)
-        for (el in steps) {
+        for ((i, el) in steps.withIndex()) {
             val step = el.jsonObject
+            at = "step ${i + 1} (${step["op"]?.jsonPrimitive?.content})"
             player.perform(step)
             val focused = focusedKey(fixture.derivedKeys, fixture::focusFlagOnly, fixture.popups)
             if (fixture.popups.isNotEmpty()) popups.add(popupsJson(fixture))
@@ -293,6 +326,7 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File, popups: MutableLi
                 writeTree(fixture, File(out, "$snap.tree.json"))
             }
         }
+    }
     }
     return obs
 }

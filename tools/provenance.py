@@ -36,6 +36,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 ORACLE_INPUTS = [
     ("jewel-oracle/build.gradle.kts", None),
     ("jewel-oracle/settings.gradle.kts", None),
+    # Which Jewel: the version, and the source commit when Jewel is built from source.
+    ("jewel-oracle/jewel.properties", None),
+    ("jewel-oracle/gradle.properties", None),
     ("jewel-oracle/gradle/wrapper/gradle-wrapper.properties", None),
     ("jewel-oracle/src/main", None),
     ("scenarios", ".json"),
@@ -83,11 +86,18 @@ def combined(inputs):
     return hashlib.sha256("".join(f"{h}  {p}\n" for p, h in sorted(inputs.items())).encode()).hexdigest()
 
 
+def jewel_version(versions):
+    """The Jewel of a record's `versions`: "0.43.0 built from intellij-community 38b420a718f5" when
+    Jewel was built from source (`jewel_source`, the commit), else the version alone."""
+    source = versions.get("jewel_source")
+    return f"{versions.get('jewel', '?')}" + (f" built from intellij-community {str(source)[:12]}" if source else "")
+
+
 def describe(rec):
     """Two or three lines that say which run made a set of outputs."""
     v, jdk, os_, disp, rend, git = (rec.get(k) or {} for k in ("versions", "jdk", "os", "display", "renderer", "git"))
     lines = [
-        f"made {rec.get('time', '?')} by the {str(rec.get('kind', '?')).replace('_', '-')} oracle: Jewel {v.get('jewel', '?')},"
+        f"made {rec.get('time', '?')} by the {str(rec.get('kind', '?')).replace('_', '-')} oracle: Jewel {jewel_version(v)},"
         f" Compose {v.get('compose', '?')}, JDK {jdk.get('version', '?')}",
         f"on {os_.get('name', '?')} {os_.get('version', '?')} {os_.get('arch', '')}".rstrip()
         + f", scale {disp.get('scale', '?')}, renderer {rend.get('api', '?')}"

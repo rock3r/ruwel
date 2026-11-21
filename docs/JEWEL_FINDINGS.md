@@ -8,9 +8,15 @@ entry that a review shows to be wrong is the exception: remove it, and say why i
 
 Most entries have a headless reproduction in `jewel-oracle/src/findings/` (and
 `jewel-oracle/src/unaligned/` for the coroutines one). `./gradlew findingsTest` in `jewel-oracle/`
-runs them against Jewel 0.42.0-263.7307.200 and the IntelliJ Platform 263.7307.200 artifacts. Each
-test passes while its finding holds and fails once Jewel or the platform changes, and writes what it
-measured to `docs/jewel-findings/`. A finding's "Minimal repro" names its test and output file. The
+runs them against the Jewel the oracle runs on (`jewel-oracle/jewel.properties`) and the IntelliJ
+Platform 263.7307.200 artifacts. Each test passes while its finding holds and fails once Jewel or
+the platform changes, and writes what it measured, with the Jewel and Compose versions, to
+`docs/jewel-findings/`.
+
+Most findings were found on Jewel 0.42.0-263.7307.200. On 2026-11-21 (#472) every headless
+reproduction ran again on Jewel 0.43.0, built from intellij-community `38b420a718f5`, with Compose
+1.13.0-beta01. All of them still reproduce, except the coroutines one, which cannot run on Jewel
+built from source (see its entry). A finding's "Minimal repro" names its test and output file. The
 on-screen findings (macOS full screen, the software ring, the radio glyphs) need captures on a 2x
 display instead.
 
@@ -75,6 +81,45 @@ Copy this template under "Findings", newest first.
 **Minimal repro.** Hover a `Slider` in `IntUiTheme` with the light theme. The thumb's border changes from `#A8ADBD` to `#C9CCD6`. `slider.colors.thumbBorder` and `slider.colors.thumbBorderHovered` in `parity/jewel_styling/styling_light.json` show the same values.
 
 **Effect on Ruwel.** Ruwel keeps Jewel's values: `theme/components.rs` sets `thumb_border_hovered` to `gray(9)` in both themes, and `cargo test` compares it with the dump. Nothing changes in Ruwel unless Jewel changes.
+
+### A split layout never gets idle while its divider is held at a pane minimum
+
+- **Status:** open, not reported upstream yet
+- **Found:** 2026-11-21, while working on #472
+- **Jewel version:** 0.43.0 (intellij-community `38b420a718f5`) with Compose 1.13.0-beta01; also
+  0.42.0-263.7307.200 with Compose 1.13.0-beta01
+- **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/SplitLayout.kt`: the drag callback
+  writes `state.dividerPosition` at line 197, and `doLayout` writes it again at line 372
+- **Certainty:** measured
+
+**What happens.** While the mouse holds the divider at the first pane's minimum, Jewel writes the
+divider position again in every frame, with two values that differ in the last bit of the `Float`
+(`0.19277106` and `0.19277108`). So Compose never gets idle, and the app redraws without end until
+the mouse button is released. In a Compose test, `waitForIdle` never returns.
+
+**What should happen.** A divider that does not move should not change the state, and the layout
+should get idle.
+
+**How we found it.** The headless oracle ran for 7 hours at full CPU in the `split_layouts`
+fixture, scenario `drag`, after the step that holds the divider far left. A write observer showed
+the two writers in turn: the drag callback (`position / size`, with `position = size *
+dividerPosition + dragOffset`) and the measure pass (`adjustedFirstSize / availableSpace`). The two
+formulas do not round to the same `Float`. Each measure changes the layout, so Compose 1.13 sends a
+synthetic move to the held pointer after it, and the draggable passes that move on as a drag of
+zero, which writes again. Jewel 0.42 on Compose 1.12.1 settles in the same scenario; Jewel 0.42 on
+Compose 1.13.0-beta01 hangs too. So Compose 1.13 starts the loop, and Jewel's two formulas keep it
+going. At the second pane's minimum the two formulas happen to agree, and that hold settles.
+
+**Minimal repro.** `Finding27SplitHoldLoopTest` (`./gradlew findingsTest` in `jewel-oracle/`),
+output `docs/jewel-findings/27-split-hold-loop.txt`. It sends the press and moves to the scene
+directly and steps the clock itself: 30 frames held at the minimum give 60 writes of the two
+values, and the release stops them.
+
+**Effect on Ruwel.** Ruwel's split layout has no such loop. The `drag` scenario of `split_layouts`
+now drags far left and releases in one `up` step, so the oracle never waits for idle with the
+divider held at the first minimum. The step it replaced observed the same pane size as the release
+(160 px). The oracle also stops any scenario that runs longer than `oracle.scenarioTimeout` seconds
+(300 by default), naming the fixture, scenario and step, instead of running for hours.
 
 ### Native popups have no border, where the IntelliJ Platform draws one
 
@@ -646,6 +691,14 @@ and the mix crashed the on-screen oracle at random (#192). Nothing on the oracle
 the classes only the fork has, and `CoroutinesClasspathTest` fails if a second coroutines JAR comes
 back. That is still a workaround for the oracle: a real fix needs one supported coroutines provider
 for standalone Jewel and a dispose test.
+
+**On Jewel 0.43 built from source (#472).** Not checked. The finding is about the published POMs:
+`icons-api` 263.7307.200 depends on IntelliJ's fork. The oracle now builds `icons-api` from source,
+and that Gradle build depends on plain `kotlinx-coroutines-core`, so the unaligned classpath has only
+`kotlinx-coroutines-core-jvm` 1.11.0, and the `Icon` disposes without an error (measured on
+2026-11-21). That says nothing about the published 0.43. `findingsCoroutines` is skipped while Jewel
+comes from source, and `08-coroutines.txt` stays the 0.42 evidence. Run it again when the oracle
+uses a published Jewel.
 
 ### New-API icons: no @2x or size variants, and a missing dark file fails
 

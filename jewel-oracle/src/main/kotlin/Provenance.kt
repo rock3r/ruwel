@@ -22,6 +22,9 @@ import kotlinx.serialization.json.*
 val ORACLE_INPUTS = listOf(
     "jewel-oracle/build.gradle.kts" to null,
     "jewel-oracle/settings.gradle.kts" to null,
+    // Which Jewel: the version, and the source commit when Jewel is built from source.
+    "jewel-oracle/jewel.properties" to null,
+    "jewel-oracle/gradle.properties" to null,
     "jewel-oracle/gradle/wrapper/gradle-wrapper.properties" to null,
     "jewel-oracle/src/main" to null,
     "scenarios" to ".json",
@@ -111,6 +114,30 @@ internal fun artifactVersion(group: String, artifact: String, jars: List<File> =
     return jars.firstNotNullOfOrNull { Regex("^${Regex.escape(artifact)}-(\\d[^/]*)\\.jar$").find(it.name)?.groupValues?.get(1) }
 }
 
+/**
+ * The version of Jewel's Int UI standalone on the classpath: from Maven Central, a jar named
+ * `jewel-int-ui-standalone-<version>.jar`; built from source (an included build), a jar named after
+ * its Gradle project, `int-ui-standalone-<version>.jar`.
+ */
+internal fun jewelArtifactVersion(jars: List<File> = classpathJars()): String? =
+    artifactVersion("org.jetbrains.jewel", "jewel-int-ui-standalone", jars)
+        ?: jars.firstNotNullOfOrNull { Regex("^int-ui-standalone-(\\d[^/]*)\\.jar$").find(it.name)?.groupValues?.get(1) }
+
+/**
+ * The intellij-community commit that Jewel was built from: Gradle passes it from
+ * jewel-oracle/jewel.properties as `oracle.jewelSourceCommit`. Null in Maven mode, where it is empty.
+ */
+fun jewelSourceCommit(): String? = System.getProperty("oracle.jewelSourceCommit")?.trim()?.takeIf { it.isNotEmpty() }
+
+/**
+ * The Jewel and Compose on this classpath, for the header of a finding's evidence file:
+ * "Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01".
+ */
+fun jewelAndComposeVersions(jars: List<File> = classpathJars()): String {
+    val source = jewelSourceCommit()?.let { " built from intellij-community ${it.take(12)}" }.orEmpty()
+    return "Jewel ${jewelArtifactVersion(jars) ?: "?"}$source, Compose ${artifactVersion("org.jetbrains.compose.ui", "ui-desktop", jars) ?: "?"}"
+}
+
 /** sha256 of every font file bundled in a classpath jar, such as Jewel's Inter (/fonts/inter/). */
 internal fun fontHashes(jars: List<File> = classpathJars()): Map<String, String> {
     val out = sortedMapOf<String, String>()
@@ -148,7 +175,10 @@ fun writeProvenance(out: File, scenarioRoot: File, kind: String, scale: Double?,
         put("time", Instant.now().truncatedTo(ChronoUnit.SECONDS).toString())
         putJsonArray("fixtures") { fixtures.forEach { add(it) } }
         putJsonObject("versions") {
-            put("jewel", artifactVersion("org.jetbrains.jewel", "jewel-int-ui-standalone"))
+            put("jewel", jewelArtifactVersion())
+            // The intellij-community commit that Jewel was built from (jewel-oracle/jewel.properties),
+            // or null when Jewel came from Maven Central.
+            put("jewel_source", jewelSourceCommit())
             put("compose", artifactVersion("org.jetbrains.compose.ui", "ui-desktop"))
             put("skiko", artifactVersion("org.jetbrains.skiko", "skiko-awt"))
             put("kotlin_stdlib", KotlinVersion.CURRENT.toString())

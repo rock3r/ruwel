@@ -33,51 +33,95 @@ if [ ! -s "$ICONS_JAR" ]; then
     "https://www.jetbrains.com/intellij-repository/releases/com/jetbrains/intellij/platform/icons/$ICONS_V/icons-$ICONS_V.jar"
   echo "Fetched icons-$ICONS_V.jar."
 fi
-# Jewel's Int UI standalone JAR, at the version the oracle depends on (read from
-# jewel-oracle/build.gradle.kts, so there is one version to change). Ruwel embeds the checkbox and
-# radio SVGs listed in rune-intui/jewel-icons.txt from it. JEWEL_SHA256 is the JAR at that version:
-# a new version fails here until the checksum is updated with it.
-JEWEL_V=$(sed -n 's/.*"org\.jetbrains\.jewel:jewel-int-ui-standalone:\([^"]*\)".*/\1/p' "$H/jewel-oracle/build.gradle.kts")
-JEWEL_SHA256=90ee74d1f6ae001d8e695c4d314e839d7022c2006366253791b33071085fac97
+# Jewel, as jewel-oracle/jewel.properties names it (the only place that does). Ruwel embeds the
+# checkbox and radio SVGs listed in rune-intui/jewel-icons.txt and the Inter and JetBrains Mono fonts
+# from the Int UI standalone JAR, and generates its icon keys from the AllIconsKeys.java in the
+# jewel-ui sources JAR. Both JARs go to vendor/jewel. In source mode they come from the same build of
+# the same commit that the oracle runs on; in Maven mode, from Maven Central (docs/PROVENANCE.md).
+jewel_prop() { sed -n "s/^$1=//p" "$H/jewel-oracle/jewel.properties" | tail -n 1; }
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then S=$(sha256sum "$1"); else S=$(shasum -a 256 "$1"); fi
+  echo "${S%% *}"
+}
+JEWEL_V=$(jewel_prop jewel.version)
+JEWEL_COMMIT=$(jewel_prop jewel.source.commit)
+JEWEL_REPO=$(jewel_prop jewel.source.repo)
 JEWEL_DIR="$H/vendor/jewel"
 JEWEL_JAR="$JEWEL_DIR/jewel-int-ui-standalone.jar"
+JEWEL_UI_SOURCES="$JEWEL_DIR/jewel-ui-sources.jar"
+# What vendor/jewel was made from: "<version> <commit>", or "<version> maven".
+JEWEL_STAMP="$JEWEL_V ${JEWEL_COMMIT:-maven}"
 if [ -z "$JEWEL_V" ]; then
-  echo "No jewel-int-ui-standalone version in jewel-oracle/build.gradle.kts." >&2
+  echo "No jewel.version in jewel-oracle/jewel.properties." >&2
   exit 1
 fi
-if [ ! -s "$JEWEL_JAR" ] || [ "$(cat "$JEWEL_DIR/version" 2>/dev/null)" != "$JEWEL_V" ]; then
-  mkdir -p "$JEWEL_DIR"
-  curl -sL --fail -o "$JEWEL_JAR.part" \
-    "https://repo1.maven.org/maven2/org/jetbrains/jewel/jewel-int-ui-standalone/$JEWEL_V/jewel-int-ui-standalone-$JEWEL_V.jar"
-  if command -v sha256sum >/dev/null 2>&1; then SUM=$(sha256sum "$JEWEL_JAR.part"); else SUM=$(shasum -a 256 "$JEWEL_JAR.part"); fi
-  SUM=${SUM%% *}
-  if [ "$SUM" != "$JEWEL_SHA256" ]; then
-    rm -f "$JEWEL_JAR.part"
-    echo "jewel-int-ui-standalone-$JEWEL_V.jar has sha256 $SUM, expected $JEWEL_SHA256." >&2
+if [ -n "$JEWEL_COMMIT" ]; then
+  # A sparse, blob-less fetch of only the paths Jewel's Gradle build reads, at the pinned commit, into
+  # a cache outside the repository: RUWEL_JEWEL_SRC (default ~/.cache/ruwel-jewel)/<commit>.
+  # jewel-oracle/settings.gradle.kts finds the same directory. Files at the root of the repository,
+  # such as build.txt, come with any sparse checkout.
+  JEWEL_SRC="${RUWEL_JEWEL_SRC:-$HOME/.cache/ruwel-jewel}/$JEWEL_COMMIT"
+  JEWEL_PATHS="platform/jewel platform/bazel-runfiles platform/icons-api platform/icons-impl plugins/devkit/intellij.devkit.compose platform/platform-resources/src/themes"
+  if [ "$(git -C "$JEWEL_SRC" rev-parse HEAD 2>/dev/null)" != "$JEWEL_COMMIT" ]; then
+    rm -rf "$JEWEL_SRC" "$JEWEL_SRC.part"
+    mkdir -p "$JEWEL_SRC.part"
+    git -C "$JEWEL_SRC.part" init -q
+    git -C "$JEWEL_SRC.part" remote add origin "$JEWEL_REPO"
+    git -C "$JEWEL_SRC.part" sparse-checkout set $JEWEL_PATHS
+    git -C "$JEWEL_SRC.part" fetch -q --depth 1 --filter=blob:none origin "$JEWEL_COMMIT"
+    git -C "$JEWEL_SRC.part" checkout -q FETCH_HEAD
+    mv "$JEWEL_SRC.part" "$JEWEL_SRC"
+    echo "Fetched Jewel sources at $JEWEL_COMMIT."
+  fi
+  HEAD_COMMIT=$(git -C "$JEWEL_SRC" rev-parse HEAD)
+  if [ "$HEAD_COMMIT" != "$JEWEL_COMMIT" ]; then
+    echo "$JEWEL_SRC is at $HEAD_COMMIT, expected $JEWEL_COMMIT." >&2
     exit 1
   fi
-  mv "$JEWEL_JAR.part" "$JEWEL_JAR"
-  echo "$JEWEL_V" > "$JEWEL_DIR/version"
-  echo "Fetched jewel-int-ui-standalone-$JEWEL_V.jar."
-fi
-# The sources JAR of jewel-ui at the same version. Ruwel generates its icon keys from the
-# AllIconsKeys.java in it, so they have Jewel's names and paths. JEWEL_UI_SOURCES_SHA256 is that JAR.
-JEWEL_UI_SOURCES_SHA256=4f09ef05422334bb9d14c4f7d189aa6b5846e8c4097565e43d731c7189ae55c9
-JEWEL_UI_SOURCES="$JEWEL_DIR/jewel-ui-sources.jar"
-if [ ! -s "$JEWEL_UI_SOURCES" ] || [ "$(cat "$JEWEL_DIR/ui-sources.version" 2>/dev/null)" != "$JEWEL_V" ]; then
-  mkdir -p "$JEWEL_DIR"
-  curl -sL --fail -o "$JEWEL_UI_SOURCES.part" \
-    "https://repo1.maven.org/maven2/org/jetbrains/jewel/jewel-ui/$JEWEL_V/jewel-ui-$JEWEL_V-sources.jar"
-  if command -v sha256sum >/dev/null 2>&1; then SUM=$(sha256sum "$JEWEL_UI_SOURCES.part"); else SUM=$(shasum -a 256 "$JEWEL_UI_SOURCES.part"); fi
-  SUM=${SUM%% *}
-  if [ "$SUM" != "$JEWEL_UI_SOURCES_SHA256" ]; then
-    rm -f "$JEWEL_UI_SOURCES.part"
-    echo "jewel-ui-$JEWEL_V-sources.jar has sha256 $SUM, expected $JEWEL_UI_SOURCES_SHA256." >&2
+  # The checkout must hold exactly the pinned sources: an edit there would change the oracle unseen.
+  if [ -n "$(git -C "$JEWEL_SRC" status --porcelain --untracked-files=no)" ]; then
+    echo "$JEWEL_SRC has local changes. Remove the directory and run ./setup.sh again." >&2
+    git -C "$JEWEL_SRC" status --short --untracked-files=no >&2
     exit 1
   fi
-  mv "$JEWEL_UI_SOURCES.part" "$JEWEL_UI_SOURCES"
-  echo "$JEWEL_V" > "$JEWEL_DIR/ui-sources.version"
-  echo "Fetched jewel-ui-$JEWEL_V-sources.jar."
+  SRC_V=$(sed -n 's/^jewel\.release\.version=//p' "$JEWEL_SRC/platform/jewel/gradle.properties")
+  if [ "$SRC_V" != "$JEWEL_V" ]; then
+    echo "Jewel at $JEWEL_COMMIT is version $SRC_V, but jewel-oracle/jewel.properties says $JEWEL_V." >&2
+    exit 1
+  fi
+  if [ ! -s "$JEWEL_JAR" ] || [ ! -s "$JEWEL_UI_SOURCES" ] || [ "$(cat "$JEWEL_DIR/version" 2>/dev/null)" != "$JEWEL_STAMP" ]; then
+    # Jewel's build has no publishing tasks. The init script adds a sources JAR to each module.
+    # -PuseCurrentVersion gives the JARs jewel.release.version instead of 1.0.0-SNAPSHOT.
+    (cd "$JEWEL_SRC/platform/jewel" && ./gradlew -q --console=plain \
+      --init-script "$H/jewel-oracle/jewel-sources-jar.init.gradle.kts" -PuseCurrentVersion \
+      :int-ui:int-ui-standalone:jar :ui:sourcesJar)
+    mkdir -p "$JEWEL_DIR"
+    cp "$JEWEL_SRC/platform/jewel/int-ui/int-ui-standalone/build/libs/int-ui-standalone-$JEWEL_V.jar" "$JEWEL_JAR"
+    cp "$JEWEL_SRC/platform/jewel/ui/build/libs/ui-$JEWEL_V-sources.jar" "$JEWEL_UI_SOURCES"
+    echo "$JEWEL_STAMP" > "$JEWEL_DIR/version"
+    rm -f "$JEWEL_DIR/ui-sources.version"
+    echo "Built Jewel $JEWEL_V at $JEWEL_COMMIT into vendor/jewel."
+  fi
+elif [ ! -s "$JEWEL_JAR" ] || [ ! -s "$JEWEL_UI_SOURCES" ] || [ "$(cat "$JEWEL_DIR/version" 2>/dev/null)" != "$JEWEL_STAMP" ]; then
+  mkdir -p "$JEWEL_DIR"
+  # Each JAR is checked against its sha256 in jewel.properties: a new version fails here until the
+  # checksums are updated with it.
+  for PART in "int-ui-standalone jewel-int-ui-standalone/$JEWEL_V/jewel-int-ui-standalone-$JEWEL_V.jar $JEWEL_JAR" \
+              "ui-sources jewel-ui/$JEWEL_V/jewel-ui-$JEWEL_V-sources.jar $JEWEL_UI_SOURCES"; do
+    set -- $PART
+    WANT=$(jewel_prop "jewel.maven.sha256.$1")
+    curl -sL --fail -o "$3.part" "https://repo1.maven.org/maven2/org/jetbrains/jewel/$2"
+    SUM=$(sha256_of "$3.part")
+    if [ "$SUM" != "$WANT" ]; then
+      rm -f "$3.part"
+      echo "${2##*/} has sha256 $SUM, expected '$WANT' (jewel.maven.sha256.$1 in jewel-oracle/jewel.properties)." >&2
+      exit 1
+    fi
+    mv "$3.part" "$3"
+  done
+  echo "$JEWEL_STAMP" > "$JEWEL_DIR/version"
+  rm -f "$JEWEL_DIR/ui-sources.version"
+  echo "Fetched Jewel $JEWEL_V from Maven Central into vendor/jewel."
 fi
 # winit at the version in Rune's Cargo.lock, with winit-popup.patch applied: the Wayland popup host
 # needs the parent window's xdg_surface, and the X11 host the X server time of the latest event

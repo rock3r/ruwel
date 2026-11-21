@@ -436,6 +436,8 @@ fun buildStylingJson(variant: StylingVariant, roots: Map<String, Any?> = capture
     return JsonObject(
         sortedMapOf(
             "jewelVersion" to JsonPrimitive(jewelVersion()),
+            // The intellij-community commit Jewel was built from; null when it came from Maven Central.
+            "jewelSourceCommit" to JsonPrimitive(oracle.jewelSourceCommit()),
             "theme" to JsonPrimitive(variant.id),
             "units" to JsonObject(UNITS.toSortedMap().mapValues { JsonPrimitive(it.value) }),
             "values" to JsonObject(flat.values),
@@ -444,10 +446,13 @@ fun buildStylingJson(variant: StylingVariant, roots: Map<String, Any?> = capture
     )
 }
 
-/** The Jewel version, read from the name of the jar that holds JewelTheme. */
+/**
+ * The Jewel version, read from the name of the jar that holds JewelTheme: `jewel-foundation-<version>.jar`
+ * from Maven Central, or `foundation-<version>.jar` when Jewel is built from source.
+ */
 fun jewelVersion(): String {
     val location = JewelTheme::class.java.protectionDomain?.codeSource?.location?.path ?: return "unknown"
-    return Regex("""jewel-foundation-([^/]+)\.jar$""").find(location)?.groupValues?.get(1) ?: "unknown"
+    return Regex("""(?:^|/)(?:jewel-)?foundation-(\d[^/]*)\.jar$""").find(location)?.groupValues?.get(1) ?: "unknown"
 }
 
 private val prettyJson = Json { prettyPrint = true }

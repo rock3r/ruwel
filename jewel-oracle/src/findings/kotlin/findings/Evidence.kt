@@ -9,7 +9,7 @@ class Evidence(private val file: String, title: String) {
     private val lines = mutableListOf(
         "# $title",
         "# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).",
-        "# Jewel 0.42.0-263.7307.200, IntelliJ Platform 263.7307.200, Compose ${composeVersion()}.",
+        "# ${oracle.jewelAndComposeVersions()}, IntelliJ Platform 263.7307.200.",
         "",
     )
 
@@ -37,8 +37,5 @@ fun evidence(file: String, title: String, block: Evidence.() -> Unit) {
         e.write()
     }
 }
-
-private fun composeVersion(): String =
-    androidx.compose.ui.Modifier::class.java.`package`?.implementationVersion ?: "1.12.1"
 
 fun hex(argb: Int) = "#%08X".format(argb)
