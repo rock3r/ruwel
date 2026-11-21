@@ -11,6 +11,7 @@
 ## Using `Theme` Tokens in Light and Dark Modes
 
 - Read all surface, border, text, caption, divider, error, and focus colors from `&Theme` (`t.global_colors.panel_background`, `t.global_colors.borders.normal`, `t.global_colors.outlines.{focused,error}`, `t.global_colors.text.{normal,disabled,info,error}`, `t.content_color`). Remove hardcoded fallback hex constants from view functions.
+- Do not change a `Theme` token that matches Jewel only because a contrast check flags it. The tokens are Jewel's values, and Jewel is the reference. Change your own colors instead, or record the difference from Jewel with its reason.
 - Render and check every screen in both `Theme::light()` and `Theme::dark()`. Low-contrast mistakes and theme-specific colors often fail in only one mode.
 - When a Jewel component is not in `ruwel` yet (such as `OnOffButton`, `#445`), build it from existing `&Theme` tokens (`t.global_colors`, `t.button`, `t.horizontal_progress_bar`, `ComponentState::choose` and `choose_border`) so light and dark themes work together.
 

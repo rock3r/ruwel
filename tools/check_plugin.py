@@ -15,7 +15,11 @@ there, through a manifest or through a symbolic link. This check makes sure that
      plugins/ruwel/.claude-plugin/plugin.json (Claude Code), .claude-plugin/marketplace.json
      (Claude Code) and .agents/plugins/marketplace.json (Codex) all name the plugin "ruwel", the two
      plugin manifests have the same description, and both marketplaces point at ./plugins/ruwel;
-  6. every file that the skill's evals (plugins/ruwel-evals/) name exists.
+  6. every file that the skill's evals (plugins/ruwel-evals/) name exists;
+  7. every `ruwel::` path in the skill's Markdown files names an item that Ruwel's sources declare
+     or re-export with `pub` (rune-intui/src/ruwel/), so the skill never sends an agent to a path
+     that does not compile. The check follows modules down to the first segment that is not a
+     module, such as a type, and stops there.
 
 Usage: python3 tools/check_plugin.py [--root DIR]
 Exits 1 and prints each problem; exits 0 when the plugin is consistent.
@@ -41,6 +45,52 @@ CODEX_MARKETPLACE = ".agents/plugins/marketplace.json"
 # Files and folders that must never be part of the installed plugin.
 NOT_SHIPPED = ("evals", "babysit-pr")
 LINK = re.compile(r"\]\(([^)\s]+)\)")
+SOURCES = "rune-intui/src/ruwel"
+BUILD_SCRIPT = "rune-intui/build.rs"
+# `ruwel::a::b`, `ruwel::a::{b, c}` or `ruwel::a::*`. `ruwel::f::<S>` matches as `ruwel::f`.
+RUST_PATH = re.compile(r"\bruwel::((?:\w+::)*(?:\w+|\{[^}]*\}|\*))")
+
+
+def declares(root, file, name):
+    """Whether a Rust file declares `name` with `pub`, or re-exports it with `pub use`, also through
+    `pub use child::*`. A file that includes build.rs output also declares each name that build.rs
+    writes as a string."""
+    source = file.read_text()
+    item = rf"\bpub(?:\([^)]*\))?\s+(?:unsafe\s+)?(?:fn|struct|enum|trait|const|static|type|mod)\s+{name}\b"
+    if re.search(item, source) or re.search(rf"\bpub\s+use\s[^;]*\b{name}\b[^;]*;", source):
+        return True
+    for child in re.findall(r"\bpub\s+use\s+(\w+)::\*;", source):
+        child_file = module_file(file, child)
+        if child_file is not None and declares(root, child_file, name):
+            return True
+    build = root / BUILD_SCRIPT
+    return 'env!("OUT_DIR")' in source and build.is_file() and f'"{name}"' in build.read_text()
+
+
+def module_file(parent, name):
+    """The file of module `name` declared in the file `parent`, or None."""
+    folder = parent.parent if parent.name in ("mod.rs", "lib.rs") else parent.with_suffix("")
+    for path in (folder / f"{name}.rs", folder / name / "mod.rs"):
+        if path.is_file():
+            return path
+    return None
+
+
+def missing_rust_item(root, path):
+    """The first name in `path` (after `ruwel::`) that Ruwel does not declare, or None."""
+    *modules, last = path.split("::")
+    names = [n.strip() for n in last.strip("{}").split(",") if n.strip()]
+    module = root / SOURCES / "mod.rs"
+    for seg in modules:
+        if not declares(root, module, seg):
+            return seg
+        module = module_file(module, seg)
+        if module is None:
+            return None
+    for name in names:
+        if name != "*" and not declares(root, module, name):
+            return name
+    return None
 
 
 def load(root, rel, problems):
@@ -117,6 +167,11 @@ def check(root):
             dest = (md.parent / target.split("#")[0]).resolve()
             if not dest.is_relative_to(skill.resolve()) or not dest.exists():
                 problems.append(f"{md.relative_to(root)}: link {target} does not point to a file in the skill")
+        if (root / SOURCES / "mod.rs").is_file():
+            for path in sorted(set(RUST_PATH.findall(md.read_text()))):
+                name = missing_rust_item(root, path)
+                if name is not None:
+                    problems.append(f"{md.relative_to(root)}: ruwel::{path} names {name}, which {SOURCES} does not declare")
 
     manifest = load(root, MANIFEST, problems)
     claude = load(root, CLAUDE_MANIFEST, problems)

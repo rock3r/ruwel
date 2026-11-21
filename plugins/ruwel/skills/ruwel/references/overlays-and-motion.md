@@ -10,7 +10,7 @@
 
 ## Popups and Anchor Positioning
 
-- **Prefer high-level Ruwel popup controls:** Start with `ruwel::popup_menu`, `ruwel::list_combo_box`, `ruwel::dropdown_link`, and `ruwel::tooltip_area` + `tooltip_popup` rather than writing custom overlay trees.
+- **Prefer high-level Ruwel popup controls:** Start with `ruwel::menu::popup_menu`, `ruwel::list_combo_box`, `ruwel::link::dropdown_link`, and `ruwel::tooltip_area` + `tooltip_popup` rather than writing custom overlay trees.
 - **Note on in-window popups (`#389`, `#435`, `#438`):** Ruwel is moving menus, popups, and tooltips to native OS popup windows, keeping in-window popups as an explicit opt-in. For today's in-window `popup_layer` overlays, read the anchor's current bounds with `cx.window_layout(anchor_key)` during render instead of caching coordinates outside layout, so scrolled or resized anchors do not leave the popup in the wrong place.
 - **Clean up state on dismiss:** Always wire `on_dismiss` to close popup state and clear `Ix::popup` so controls underneath receive hover and pointer events again.
 

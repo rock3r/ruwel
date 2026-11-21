@@ -11,8 +11,9 @@
 //! as Jewel's are.
 //!
 //! Jewel shows up to three link actions. With more, it shows the first two and a "More" dropdown
-//! link with the rest. Ruwel has no dropdown link yet (#115, waiting for popups in #8), so it shows
-//! the same first two and leaves "More" out; see `docs/layout.md`.
+//! link with the rest. Ruwel shows the same first two and leaves "More" out, so the rest cannot be
+//! reached. `ruwel::link::dropdown_link` exists since #115; #486 tracks using it here. See
+//! `docs/layout.md`.
 use std::rc::Rc;
 use super::divider::{DividerLook, Orientation, divider_with};
 use super::icons::{AllIconsKeys, IconHints, IconKey};

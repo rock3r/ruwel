@@ -23,13 +23,14 @@
 
 ## Running and Fixing `ruwel::layout_lint` Checks
 
-Run `ruwel::layout_lint` against key views and states (empty, populated, long strings, narrow window, open popups, open modals, error states). All 17 rule names below match `ruwel::layout_lint`:
+Run `ruwel::layout_lint` against key views and states (empty, populated, long strings, narrow window, open popups, open modals, error states). All 19 rule names below match `ruwel::layout_lint::RULES`:
 
 | Rule | Common Cause | Fix |
 |---|---|---|
 | `text-overflow` / `unnecessary-ellipsis` | Tight fixed width on label, or `.truncate()` where the row can grow | Set `.grow(1.0).min_w(0.0)`, widen the row, or remove the fixed width |
 | `clip` / `escape` / `offscreen` | Child wider than viewport, or fixed overlay offset outside bounds | Let containers shrink or wrap, and position popups with Ruwel popup APIs |
 | `text-overlap` / `control-overlap` | Missing spacing or pinned overlay overlapping row elements | Use row/column gaps instead of overlapping `.pin(...)` elements |
+| `text-hygiene` | Visible text with `U+FFFD`, a control character, an unformatted `{}` or `{:?}` placeholder, or trailing whitespace | Format the value before you show it, and trim the text. The rule skips editable fields. Text with the `code` role may contain placeholders and trailing whitespace |
 | `duplicate-key` | Same `&'static str` key reused across repeated rows or branches | Assign a distinct key to each visible item |
 | `focus-occluded` | Focus outline clipped by parent padding | Add outer padding equal to `t.global_metrics.outline_width` |
 | `caret-clipped` | Input box too short or border stroke overlaps text area | Match `TextField` / `t.global_metrics.row_height` padding and place borders outside padding |
@@ -44,4 +45,5 @@ Do not silence lint rules or loosen test assertions to hide clipping, focus occl
 
 ## Runtime Inspector Setup
 
-- In release builds that expose the layout inspector, call `ruwel::inspector::enable_in_release()` once at startup or gate it with `ruwel::inspector_enabled(is_debug, feature_on, app_opt_in, cli_flag, env_value)`.
+- **Shortcuts the inspector takes:** While the inspector is enabled (debug builds have it unless `RUWEL_INSPECTOR=0` is set), it handles these keys at window level: `F12`, `Ctrl+Shift+I` or `Cmd+Option+I` open and close it, `Ctrl+Shift+C` or `Cmd+Shift+C` start and stop picking an element, and `Escape` cancels picking. `Ctrl+Alt+Click` also opens it on an element. Do not bind these keys in your app, or test them in a build with the inspector off.
+- In release builds that expose the layout inspector, call `ruwel::inspector::enable_in_release()` once at startup or gate it with `ruwel::inspector::inspector_enabled(is_debug, feature_on, app_opt_in, cli_flag, env_value)`.

@@ -40,6 +40,42 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### The slider uses the thumb's width for a height, and its height for a width
+
+- **Status:** filed upstream as [JEWEL-1483](https://youtrack.jetbrains.com/issue/JEWEL-1483)
+- **Found:** 2026-11-21, by an external audit of Ruwel (#491)
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/Slider.kt`, line 295 (`trackYPx`) and line 154 (`requiredSizeIn(minWidth = ...)`)
+- **Certainty:** read in source. Not measured, because Int UI's thumb is square.
+
+**What happens.** Line 295 computes the vertical centre of the track as `trackYPx = thumbSize.width / 2 + thumbBorderWidth`. A vertical position should use `thumbSize.height`. Line 154 gives the slider a minimum width of `thumbSize.height * 2`, where a width should use `thumbSize.width`. Int UI's thumb is 14 × 14 dp, so neither mix-up shows. With a thumb that is not square, the track is not on the thumb's centre line, and the minimum width follows the wrong side.
+
+**What should happen.** `trackYPx` should be `thumbSize.height / 2 + thumbBorderWidth`, and the minimum width should be `thumbSize.width * 2`.
+
+**How we found it.** An external audit of Ruwel compared `slider.rs` with `Slider.kt`. The lines were then read in the Jewel sources.
+
+**Minimal repro.** Give `Slider` a style whose `SliderMetrics.thumbSize` is `DpSize(14.dp, 28.dp)`. `SliderThumb` places the thumb at `top = thumbBorderWidth` (line 355), so the thumb's centre is at `14.dp + thumbBorderWidth`. The track's centre is at `7.dp + thumbBorderWidth`, so the track runs 7 dp above the thumb's centre.
+
+**Effect on Ruwel.** Ruwel copies the track position to match Jewel: `slider.rs:50` sets `track_y` from `thumb_w`. Ruwel does not copy the minimum width. It has only Jewel's outer minimum of 100 points (`SliderMinWidth`), which is larger than `thumbSize.height * 2` for any thumb up to 50 points tall. Ruwel's theme has the square Int UI thumb, so neither difference shows. If Jewel fixes the track position, Ruwel uses `thumb_h` too.
+
+### The light slider's thumb border gets fainter on hover
+
+- **Status:** open, not reported upstream yet
+- **Found:** 2026-11-21, by an external audit of Ruwel (#491)
+- **Jewel version:** 0.42.0-263.7307.200
+- **Source:** `int-ui/int-ui-standalone/src/main/kotlin/org/jetbrains/jewel/intui/standalone/styling/IntUiSliderStyling.kt`, lines 41 and 45 (`SliderColors.light`), and lines 77 and 81 (`SliderColors.dark`)
+- **Certainty:** read in source. The colours are measured in Jewel's styling dump (`parity/jewel_styling/styling_light.json` and `styling_dark.json`).
+
+**What happens.** The light theme's thumb border is `gray(8)`, `#A8ADBD`, at rest and `gray(9)`, `#C9CCD6`, on hover. In the light ramp a higher index is lighter, so on the white thumb the border gets fainter when the pointer moves over it. The pressed border, `gray(7)`, `#818594`, is darker than both. In the dark theme the border is `gray(7)`, `#6F737A`, at rest and `gray(9)`, `#9DA0A8`, on hover, so it gets stronger on hover.
+
+**What should happen.** Hover should make the border stronger in both themes, as it does in dark. In the light theme that is an index lower than 8, not higher. The light value looks like the dark index copied to the light ramp, but this is not confirmed.
+
+**How we found it.** An external audit of Ruwel compared the light and dark slider colours. The values were then read in the Jewel sources and in the styling dump.
+
+**Minimal repro.** Hover a `Slider` in `IntUiTheme` with the light theme. The thumb's border changes from `#A8ADBD` to `#C9CCD6`. `slider.colors.thumbBorder` and `slider.colors.thumbBorderHovered` in `parity/jewel_styling/styling_light.json` show the same values.
+
+**Effect on Ruwel.** Ruwel keeps Jewel's values: `theme/components.rs` sets `thumb_border_hovered` to `gray(9)` in both themes, and `cargo test` compares it with the dump. Nothing changes in Ruwel unless Jewel changes.
+
 ### Native popups have no border, where the IntelliJ Platform draws one
 
 - **Status:** filed upstream as [JEWEL-1481](https://youtrack.jetbrains.com/issue/JEWEL-1481), for macOS dark, Windows and Linux. On macOS with a light theme this matches the IntelliJ Platform and is not a bug.

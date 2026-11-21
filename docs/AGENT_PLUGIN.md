@@ -105,6 +105,8 @@ on this repository, and it is not part of the plugin.
 `python3 tools/check_plugin.py` fails when the links, the manifests or the evals do not agree. It
 also fails when the plugin folder holds evals or another skill, and when a link in the skill points
 outside the skill folder. An installed copy has only the skill folder, so such a link would break.
+It also fails when a `ruwel::` path in the skill names an item that `rune-intui/src/ruwel/` does not
+declare or re-export with `pub`, such as `ruwel::dropdown_link` for `ruwel::link::dropdown_link`.
 `tools/test_check_plugin.py` tests the check and runs it on the repository.
 
 To check the manifests, run the validator of each agent:

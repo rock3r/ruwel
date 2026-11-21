@@ -92,9 +92,6 @@ impl<S: HasIx + 'static> TextField<S> {
     /// Jewel's `onKeyboardAction`: called when Return is pressed in the focused field. Without it,
     /// Return presses the window's default button, as Rune's fields do.
     pub fn on_submit(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self { self.submit = Some(Rc::new(f)); self }
-    /// Sees each key of the focused field before the field's editor, the window's `on_key` and a
-    /// modal dialog's keys do; returns true to take the key. Use it for keys a form needs inside a
-    /// dialog, for example Escape to clear the field or Down to move to a list of suggestions.
     /// Jewel's `leadingIcon`: content before the text, centred on the field's height, such as a
     /// search icon. The text starts after it. A press on it focuses the field, as in Jewel, unless
     /// the content takes the press itself.
@@ -109,6 +106,9 @@ impl<S: HasIx + 'static> TextField<S> {
     pub fn trailing(mut self, content: El) -> Self { self.trailing = Some(Slot::El(content)); self }
     /// [`TextField::trailing`] with `text`, such as a unit, as [`TextField::leading_text`] has it.
     pub fn trailing_text(mut self, text: impl Into<String>, gap: f32) -> Self { self.trailing = Some(Slot::Text(text.into(), gap)); self }
+    /// Sees each key of the focused field before the field's editor, the window's `on_key` and a
+    /// modal dialog's keys do; returns true to take the key. Use it for keys a form needs inside a
+    /// dialog, for example Escape to clear the field or Down to move to a list of suggestions.
     pub fn on_key_preview(mut self, f: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static) -> Self {
         self.key_preview = Some(Rc::new(f));
         self

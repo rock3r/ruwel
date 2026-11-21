@@ -13,12 +13,14 @@
 
 - **Top-level `ruwel::*`**: `Theme`, `ComponentState`, `HasIx`, `Ix`, `interactive`, `track_window_activation`, `button`, `ButtonKind`, `segmented_control`, `TextField`, `Outline`, `text_field`, `text_field_with_menu`, `circular_progress_indicator`, `indeterminate_horizontal_progress_bar`, `vertically_scrollable_container`, `horizontally_scrollable_container`, `HasScrolls`, `ScrollKeys`, `Scrolls`, `TooltipState`, `tooltip_area`, `tooltip_popup`, `ListComboBoxProps`, `ListComboState`, `list_combo_box`, `list_combo_box_popup`, `badge`, `default_banner`, `inline_banner`, `BannerLink`, `BannerIcon`, `divider`.
 - **Submodules**:
-  - `ruwel::button::{button_tx, styled_button, ButtonStyle}`
+  - `ruwel::button::{button_tx, styled_button}`
+  - `ruwel::link::dropdown_link` (a link that opens a menu)
+  - `ruwel::menu::{popup_menu, MenuEntry, MenuProps}`
   - `ruwel::text_context_menu::{HasTextMenu, TextMenuKeys, TextMenuState, text_context_menu}`
   - `ruwel::inspector::{enable_in_release, inspector_enabled}`
   - `ruwel::fonts::{FAMILIES, JEWEL_FONTS, text_system, runtime}`
   - `ruwel::popup::{PopupHandlers, PopupProperties, popup_layer}`
-  - `ruwel::theme::{ScrollbarPlatform, TrackClickBehavior, VisibilityKind}`
+  - `ruwel::theme::{ButtonStyle, ScrollbarPlatform, TrackClickBehavior, VisibilityKind}`
 
 ## Interaction, State, and Buttons
 
@@ -37,7 +39,8 @@ button_tx<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str,
     kind: ButtonKind, enabled: bool, on_click: impl Fn(&mut S, &mut Tx) + Clone + 'static) -> El
 styled_button<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str,
     style: &ButtonStyle, enabled: bool, on_click: impl Fn(&mut S, &mut Tx) + Clone + 'static) -> El
-tooltip_area<S: HasIx>(style: &TooltipStyle, state_mut: fn(&mut S) -> &mut TooltipState, content: El) -> El
+tooltip_area<S: HasIx>(style: &TooltipStyle,
+    state_mut: impl Fn(&mut S) -> &mut TooltipState + Copy + 'static, content: El) -> El
 ```
 
 ## Scrollables, Text Fields, Popups, and Inspector
@@ -55,7 +58,8 @@ pub trait HasTextMenu: HasIx + Sized + 'static {
     fn text_menu(&self) -> &TextMenuState<Self>;
     fn text_menu_mut(&mut self) -> &mut TextMenuState<Self>;
 }
-text_field_with_menu(cx: &Cx<S>, s, t, keys, edit, placeholder, enabled, access: fn(&mut S) -> &mut TextEdit) -> El
+text_field_with_menu(cx: &Cx<S>, s, t, keys, edit, placeholder, enabled,
+    access: impl for<'a> Fn(&'a mut S) -> &'a mut TextEdit + 'static) -> El
 text_context_menu(cx: &Cx<S>, s, t, icons: &Icons) -> Option<El> // attach at root when Some
 TextField::new(key).placeholder(p).enabled(b).read_only(b).outline(Outline::of(w, e))
     .on_edit(|s| &mut s.edit).on_submit(|s, tx| ...).leading(el).trailing(el).view(t, &s.edit) -> El
@@ -75,7 +79,7 @@ ruwel::inspector::enable_in_release() // 0-arg startup opt-in before window laun
 
 ## Rune Element and Headless Test Helpers
 
-- **Builders:** `col()`, `row()`, `el()`, `text(s)` with `.font(t.body())`, `.color(c)`, `.rounded_lines()`, `.trim_lines()`, `.padding(f32)`, `.pl()`/`.pr()`/`.pt()`/`.pb()`, `.gap()`, `.w()`/`.h()`/`.min_w()`/`.min_h()`/`.w_full()`/`.h_full()`/`.grow(1.0)`, `.center()`, `.center_y()`, `.radius()`, `.fill()`, `.border(w, color)`, `.pin(top: Option<f32>, right, bottom, left)`, `.inert()`, `.a11y_hidden()`, `.role("button" | "switch" | ...)`, `.label(s)`, `.checked(bool)`, `.focusable(bool)`, `.disabled(bool)`, `.no_focus_ring()`, `.motion(rune::Spring::NONE)`, `.on_press_tx(...)`, `.on_key(...)`, `.on_key_up(...)`, `.on_key_preview(...)`.
+- **Builders:** `col()`, `row()`, `el()`, `text(s)` with `.font(t.body())`, `.color(c)`, `.rounded_lines()`, `.trim_lines()`, `.padding(f32)`, `.pl()`/`.pr()`/`.pt()`/`.pb()`, `.gap()`, `.w()`/`.h()`/`.min_w()`/`.min_h()`/`.w_full()`/`.h_full()`/`.grow(1.0)`, `.center()`, `.center_y()`, `.radius()`, `.fill()`, `.border(w, color)`, `.pin(left: Option<f32>, top, right, bottom)`, `.inert()`, `.a11y_hidden()`, `.role("button" | "switch" | ...)`, `.label(s)`, `.checked(bool)`, `.focusable(bool)`, `.disabled(bool)`, `.no_focus_ring()`, `.motion(rune::Spring::NONE)`, `.on_press_tx(...)`, `.on_key(...)`, `.on_key_up(...)`, `.on_key_preview(...)`.
 - **Activation keys:** Space is `Key::Text(t) if t == " "` and Enter is `Key::Enter` (press on key-down, activate on key-up when focused and pressed; ignore repeats with `!tx.key_repeat()`).
 - **Headless tests:** `let mut rt = ruwel::fonts::runtime(state, view, (w, h), Env::new(dark, scale));`
   - `rt.frame(1.0 / 60.0) -> bool` (`moving`), `rt.wake_deadline() -> Option<_>`, `rt.find(key) -> Option<(f32, f32)>`, `rt.state.<field>`, `rt.key(KeyEvent { key, mods })`, `rt.key_up(KeyEvent { key, mods })`, `TextEdit::new("")`, `Key::Text("a".to_string())`.

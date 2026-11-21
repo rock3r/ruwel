@@ -204,8 +204,8 @@ and `General.BalloonError`.
 ### Where Ruwel differs from Jewel
 
 Jewel shows up to three link actions. With more, it shows the first two and a "More" dropdown link
-that opens the rest. Ruwel shows the same first two, but has no dropdown link yet (#115, which waits
-for popups in #8), so the others cannot be reached. Jewel also hides link actions that do not fit
+that opens the rest. Ruwel shows the same first two, but no "More", so the others cannot be reached.
+Ruwel has a dropdown link since #115, and #486 tracks using it here. Jewel also hides link actions that do not fit
 the banner's width; Ruwel lets them overflow.
 
 ### How default banners are tested

@@ -49,11 +49,11 @@ while its list is open, and the content behind the list keeps its hover and its 
 ## What it doesn't do yet
 
 - **A press outside that doesn't move the focus.** Jewel closes the list on a press outside it with
-  any button, unless the field is hovered, and the press still reaches what it lands on. Rune can't
-  see a press without taking it, so Ruwel closes the list only when the press moves the focus off
-  the field. A press of the secondary or middle button, and a primary press on empty space in a
-  window that keeps the focus there, as Compose does, leave it open. Our request to Rune for a press
-  observer has a measured prototype on the branch `agent/proto-234`.
+  any button, unless the field is hovered, and the press still reaches what it lands on. Ruwel
+  closes the list only when the press moves the focus off the field. A press of the secondary or
+  middle button, and a primary press on empty space in a window that keeps the focus there, as
+  Compose does, leave it open. `El::on_any_press` (rune-ruwel-input.patch, #234) now lets an element
+  see a press without taking it, but the combo boxes do not use it yet (#490).
 - **The editable combo box and the menu combo box,** which Jewel builds on the same base as the
   list combo box below.
 

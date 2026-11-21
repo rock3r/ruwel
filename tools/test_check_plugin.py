@@ -92,6 +92,22 @@ class CheckPluginTest(unittest.TestCase):
         os.remove(self.root / cp.EVALS / "files/action_pill.rs")
         self.assertProblem("names files/action_pill.rs, which does not exist")
 
+    def test_ruwel_paths_must_exist(self):
+        os.symlink(REPO / "rune-intui", self.root / "rune-intui")
+        path = self.root / cp.SKILL / "SKILL.md"
+        text = path.read_text()
+        # A re-export through `pub use theme::*`, a generated name and a generic call all resolve.
+        path.write_text(text + "\n`ruwel::theme::ButtonStyle`, `ruwel::fonts::JEWEL_FONTS`, `ruwel::link::<S>`.\n")
+        self.assertEqual(cp.check(self.root), [])
+        path.write_text(text + "\n`ruwel::dropdown_link` and `ruwel::inspector::{attach, nope}`.\n")
+        self.assertProblem("ruwel::dropdown_link names dropdown_link")
+        self.assertProblem("ruwel::inspector::{attach, nope} names nope")
+
+    def test_ruwel_paths_are_skipped_without_sources(self):
+        path = self.root / cp.SKILL / "SKILL.md"
+        path.write_text(path.read_text() + "\n`ruwel::no_such_item`\n")
+        self.assertEqual(cp.check(self.root), [])
+
 
 if __name__ == "__main__":
     unittest.main()
