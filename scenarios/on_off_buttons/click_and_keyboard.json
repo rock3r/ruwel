@@ -1,0 +1,16 @@
+{
+  "name": "click_and_keyboard",
+  "doc": "The pointer and the keyboard on Jewel's OnOffButton (#445). A click turns the on button off and the off button on; a click on a disabled one does nothing. Tab focuses the first button, which draws its focused image, and Space turns it back on; Tab moves to the second, and Enter turns it off; Tab passes over the disabled ones to the dark block's first button. Each runner records an observation after every step.",
+  "steps": [
+    {"op": "move", "key": "sw_on", "snap": "real_sw_hovered"},
+    {"op": "click", "key": "sw_on", "snap": "real_sw_clicked_off"},
+    {"op": "click", "key": "sw_off", "snap": "real_sw_clicked_on"},
+    {"op": "click", "key": "sw_on_disabled", "snap": "real_sw_disabled_clicked"},
+    {"op": "click", "key": "dark_sw_off", "snap": "real_dark_sw_clicked_on"},
+    {"op": "key", "name": "Tab", "snap": "real_sw_focused"},
+    {"op": "key", "name": "Space", "snap": "real_sw_space"},
+    {"op": "key", "name": "Tab", "snap": "real_sw_off_focused"},
+    {"op": "key", "name": "Enter", "snap": "real_sw_enter"},
+    {"op": "key", "name": "Tab", "snap": "real_dark_sw_focused"}
+  ]
+}

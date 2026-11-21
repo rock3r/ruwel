@@ -59,4 +59,5 @@ val FIXTURES: List<Fixture> = listOf(
     SpeedSearchListsFixture,
     SpeedSearchTreesFixture,
     GlyphOffsetsFixture,
+    OnOffButtonsFixture,
 )

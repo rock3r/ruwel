@@ -32,6 +32,8 @@ struct App {
     clicks: u32,
     /// The two options under "Select all", then the checkbox without a label.
     checks: [bool; 3],
+    /// The Checkboxes page's on/off button.
+    switched: bool,
     choice: usize,
     /// The selected radio button of the group without labels.
     bare_choice: usize,
@@ -137,7 +139,7 @@ struct App {
 
 impl Default for App {
     fn default() -> Self {
-        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0,
+        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], switched: true, choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0,
               name: TextEdit::new(""), text_menu: Default::default(), locked: TextEdit::new("Disabled value"), read_only: TextEdit::new("Selectable text"), email: TextEdit::new("name.example.com"), email_sent: None, filter: TextEdit::new("menu"), notes: TextEdit::new("Return breaks the line.\nTab types a tab."), warned: TextEdit::new("Unusual value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
               files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit_open: false, edit_menu: Default::default(), edit_picked: None,
               ctx_at: None, ctx_menu: Default::default(), ctx_picked: None, got_it_open: false, got_it_picked: None, got_it_timed_open: false, got_it_timed: Default::default(), got_it_rich_open: false, got_it_rich: [true, true, false, false, true, false, true],
@@ -279,7 +281,11 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
             .child(tri_state_checkbox(s, t, icons, scale, "cb_mixed_off", "Disabled, some selected", ToggleableState::Indeterminate, false, |_| {}))
             .child(row().gap(8.0).center_y()
                 .child(bare_checkbox(s, t, icons, scale, "cb_bare", "A checkbox without a label", s.checks[2], true, |s| s.checks[2] = !s.checks[2]))
-                .child(caption(t, "A checkbox without a label (Checkbox)".into()))),
+                .child(caption(t, "A checkbox without a label (Checkbox)".into())))
+            .child(row().gap(8.0).center_y()
+                .child(super::on_off_button(s, t, icons, scale, "sw_wifi", s.switched, true, |s: &mut App, v| s.switched = v).label("Wi-Fi"))
+                .child(super::on_off_button(s, t, icons, scale, "sw_locked", true, false, |_: &mut App, _| {}).label("Locked"))
+                .child(caption(t, format!("On/off buttons (OnOffButton): Wi-Fi is {}, the second is disabled", if s.switched { "on" } else { "off" })))),
         2 => body
             .child(radio(s, t, icons, scale, "r_small", "Small", s.choice == 0, true, |s| s.choice = 0))
             .child(radio(s, t, icons, scale, "r_medium", "Medium", s.choice == 1, true, |s| s.choice = 1))

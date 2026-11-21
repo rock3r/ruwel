@@ -79,6 +79,7 @@ import org.jetbrains.jewel.ui.ComponentStyling
 import org.jetbrains.jewel.ui.icon.IconKey
 import org.jetbrains.jewel.ui.theme.badgeStyle
 import org.jetbrains.jewel.ui.theme.checkboxStyle
+import org.jetbrains.jewel.ui.theme.onOffButtonStyle
 import org.jetbrains.jewel.ui.theme.chipStyle
 import org.jetbrains.jewel.ui.theme.defaultButtonStyle
 import org.jetbrains.jewel.ui.theme.defaultSplitButtonStyle
@@ -176,6 +177,7 @@ private fun ReadRoots(variant: StylingVariant, onRead: (Map<String, Any?>) -> Un
             "gotItButton" to JewelTheme.gotItButtonStyle,
             "iconButton" to JewelTheme.iconButtonStyle,
             "checkbox" to JewelTheme.checkboxStyle,
+            "onOffButton" to JewelTheme.onOffButtonStyle,
             "chip" to JewelTheme.chipStyle,
             "radioButton" to JewelTheme.radioButtonStyle,
             "segmentedControl" to JewelTheme.segmentedControlStyle,

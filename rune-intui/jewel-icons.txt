@@ -46,3 +46,10 @@ themes/expUI/icons/dark/radioFocused.svg
 themes/expUI/icons/dark/radioSelected.svg
 themes/expUI/icons/dark/radioSelectedDisabled.svg
 themes/expUI/icons/dark/radioSelectedFocused.svg
+# Jewel's on/off button images (Jewel 0.43), recoloured by the theme's toggle-* colours.
+com/intellij/ide/ui/laf/icons/toggleOff.svg
+com/intellij/ide/ui/laf/icons/toggleOffDisabled.svg
+com/intellij/ide/ui/laf/icons/toggleOffFocused.svg
+com/intellij/ide/ui/laf/icons/toggleOn.svg
+com/intellij/ide/ui/laf/icons/toggleOnDisabled.svg
+com/intellij/ide/ui/laf/icons/toggleOnFocused.svg

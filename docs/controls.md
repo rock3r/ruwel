@@ -399,6 +399,51 @@ checkbox without a label:
 | --- | --- |
 | ![The showcase's Checkboxes page, light theme](img/checkboxes-light.png) | ![The showcase's Checkboxes page, dark theme](img/checkboxes-dark.png) |
 
+## On/off buttons
+
+`on_off_button` is Jewel's `OnOffButton`, the IntelliJ Platform's toggle switch, which Jewel adds
+in 0.43:
+
+```rust
+on_off_button(s, t, icons, scale, "wifi", s.wifi, true, |s: &mut App, on| s.wifi = on).label("Wi-Fi")
+```
+
+Activating it calls your function with the new value, `!checked`, and your app decides, as in Jewel.
+The function may capture what it needs. Accessibility tools see a switch that is on or off. Jewel
+gives the button no name, so add one with `.label(..)` on the result.
+
+### What an on/off button draws
+
+The button is one of the IntelliJ Platform's `toggle*.svg` images in a 32 by 22 point box, the
+size of the images (`OnOffButtonMetrics.default()`). Ruwel picks the file as Jewel does: `toggleOn`
+or `toggleOff`, then `Disabled` for a disabled button or `Focused` for a focused one. Jewel has no
+hovered or pressed images, so those states draw the image at rest. The images leave room for the
+focus ring, so the button keeps its size when it gains the focus, and Ruwel draws no ring of its
+own.
+
+The images name the theme's colours in `color-fill-key` and `color-stroke-key` attributes, such as
+`toggle-on-bg`, and the theme recolours them, as Jewel's `ColorKeyPaletteReplacement` does. The
+colours are IntelliJ's for the light theme and Int UI dark's for the dark one: the off track is 19%
+black in light and 23% white in dark, and the on track is blue `#3871E1` in both.
+
+![On/off buttons in a light and a dark block: on, off, disabled on and disabled off](img/on-off-buttons.png)
+
+### How an on/off button is activated
+
+The button follows Compose's `toggleable` with the switch role: a click, or Space or Enter while it
+has the focus, activates it, as a checkbox does. A disabled button takes no input and no focus.
+
+### How on/off buttons are tested
+
+The `on_off_buttons` parity fixture shows an on and an off button that toggle, and a disabled on and
+off one, in a light block and a dark one. The parity run compares their trees and pixels with
+Jewel's. Its scenario, `click_and_keyboard`, clicks them, focuses them with Tab and toggles them
+with Space and Enter, and compares their states and the focus after every step.
+
+The unit tests in `rune-intui/src/ruwel/on_off_button.rs` check that a click or Space flips the
+button, that a disabled one does nothing, that each state reads Jewel's file, and that the theme
+recolours the track. The showcase's Checkboxes page has an on/off button and a disabled one.
+
 ## Radio buttons
 
 Ruwel has two radio button functions, one for each of Jewel's:

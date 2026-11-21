@@ -1,7 +1,7 @@
 {
     "side": "jewel",
     "kind": "styling",
-    "time": "2026-11-21T15:44:15Z",
+    "time": "2026-11-21T21:01:41Z",
     "fixtures": [],
     "versions": {
         "jewel": "0.43.0",
@@ -11,14 +11,14 @@
         "kotlin_stdlib": "2.4.20"
     },
     "git": {
-        "commit": "2609cb8c2d15d25b0b7265a257c65ed82f0db9c4",
+        "commit": "9fb7597d988ef53df2910553c5a85e321d786064",
         "dirty": true
     },
     "scenario_root": "/home/ann/ruwel/scenarios",
-    "inputs_sha256": "4d5943d7ef1bceda9387ae515721c4636bbc0ddb21cafd25cfdb092409098280",
+    "inputs_sha256": "b2e568fcceba408c6abf5809f3bc07d547e257641cb0e2f0aca4c65f55c28eaf",
     "inputs": {
         "assets/got_it_image.png": "cb653896f0e0019465d8780ce75d5afcfec754faf01c08bdf5442068807dee00",
-        "jewel-oracle/build.gradle.kts": "c51145c23c71b9b587e298a859a4fcdab64e8c00201161924c8a450b83ee8ec0",
+        "jewel-oracle/build.gradle.kts": "08f00687de537633f60368ab322cb4c1ae096e8ee124e820c87340f51239fb16",
         "jewel-oracle/gradle.properties": "ad766d0e3ac3e302a47d3e8ef946498c7cbc7fed157c03e2ab1b9f98367c0329",
         "jewel-oracle/gradle/wrapper/gradle-wrapper.properties": "d5af567ad117ba311cc4cf12639407dda372f4eb7fd06e3d1772eff65894e9eb",
         "jewel-oracle/jewel.properties": "d715b97121d861e6e308387d2e1325549ab0367702296d59bdfbf9d1e429dbd1",
@@ -29,7 +29,7 @@
         "jewel-oracle/src/main/kotlin/Clock.kt": "c237eaf07f6956b5e519d8c3e99e54296bdd0b323b0fdf2b56623096b15d344b",
         "jewel-oracle/src/main/kotlin/DerivedKeys.kt": "2df0f0f18d49a3cbdf3a1312817fd0b1a7de36cde938395f3a4623f2ceb17ff2",
         "jewel-oracle/src/main/kotlin/HeldKeys.kt": "2e264c50fcdaa9e6659c5d9bd2288e7a2f8ff3fc5f10793a6c6f9c3f66d8e9d8",
-        "jewel-oracle/src/main/kotlin/Main.kt": "ad7e6665605e32db52ef09e6e6cb20b7607ef6061ae70189477e95a8237e079b",
+        "jewel-oracle/src/main/kotlin/Main.kt": "2f3e4fa31c5e58dbad31127fbb7f36368c67982f1755919db49768d28ebe2f85",
         "jewel-oracle/src/main/kotlin/Popups.kt": "10a1404f8338647bc9033cc04c87dc4c0b0b263e8fa936761c2d1e5a60a31d74",
         "jewel-oracle/src/main/kotlin/Provenance.kt": "15b0b5343b629056e541f5b201750e99a3ca56a1f3c53ac7cd31815028d7f0c0",
         "jewel-oracle/src/main/kotlin/ScenarioKeys.kt": "6287950945784ed76720cd21920eba6da5a594459a12a553c8691980f02b20b5",
@@ -50,6 +50,7 @@
         "jewel-oracle/src/main/kotlin/fixtures/DividersFixture.kt": "c06036d8127bc725eaa45a24d6bc9e7d6f54c1f005353931f11b2b290804a944",
         "jewel-oracle/src/main/kotlin/fixtures/DropdownLinksFixture.kt": "731ab344eaa3158d9ae625d49e7fe148ae76f9d84550635b93a0b42f2c362692",
         "jewel-oracle/src/main/kotlin/fixtures/Fixture.kt": "f733cc364faca8278f9c9fa676dc3af70d77202785933d4e9544dddc2113ec3f",
+        "jewel-oracle/src/main/kotlin/fixtures/GlyphOffsetsFixture.kt": "ddd3dd9e16aeb413be2039601440181cd3e7fbcc1c1387fd04652975f7e8c3d3",
         "jewel-oracle/src/main/kotlin/fixtures/GotItBalloonFixture.kt": "dde6d75ba31f5d4ceb9b757b478b7d4a6e9ffe797933348d95f85499b2426bf2",
         "jewel-oracle/src/main/kotlin/fixtures/GotItBehaviourFixture.kt": "e3ac8578166ad4aa5a9444f673c1cc556ed3edc65d7b2a5764e939242d7e83c6",
         "jewel-oracle/src/main/kotlin/fixtures/GotItBodyFixture.kt": "a5dbdbd96c759d3b670775ae0f3e2c021ae9410fe9c36b894d1b5bcc16ccd17a",
@@ -67,6 +68,7 @@
         "jewel-oracle/src/main/kotlin/fixtures/InlineBannersFixture.kt": "573e3218feb412abf1b3326692c96f90aa791540e06497044a552710dab22c40",
         "jewel-oracle/src/main/kotlin/fixtures/LinksFixture.kt": "a79e635328efe5b645d631429a865887f9abfc478bbc20322325710de5f525a9",
         "jewel-oracle/src/main/kotlin/fixtures/ListComboBoxesFixture.kt": "73c719294096bd3b622381068cbe0286875336a4f9e8bcf03bc384de99f1ff9d",
+        "jewel-oracle/src/main/kotlin/fixtures/OnOffButtonsFixture.kt": "2728a2d8956502c0b144989b2f60ffcdf88e983cf4cd0658c15b9cadb8f19ab9",
         "jewel-oracle/src/main/kotlin/fixtures/PopupMenusFixture.kt": "37a9003d10448ae2d31eef9e42cda2c6c79726ac453999a2de5450bfbb8317a3",
         "jewel-oracle/src/main/kotlin/fixtures/PopupSubmenusFixture.kt": "2447478cd5ccad66644019f27ecd0f324fbd5df2194deb6bd7c763fcc1c7b6a8",
         "jewel-oracle/src/main/kotlin/fixtures/PopupSubmenusNarrowFixture.kt": "1ab6b09c7160197e9b2782c99456bc8621b9f842404100262dd8302ce5911f98",
@@ -74,7 +76,7 @@
         "jewel-oracle/src/main/kotlin/fixtures/PopupsFixture.kt": "704269beda9c495f5da9d3372954bde6ca933ec94a06eedcbf021eeaafbfeb99",
         "jewel-oracle/src/main/kotlin/fixtures/ProgressBarsFixture.kt": "d3b1979ed2699de421a0c5c564cb7350e46b8c46f812cc90697b6f84d2e9637d",
         "jewel-oracle/src/main/kotlin/fixtures/RadiosFixture.kt": "66c7efe03d26db9f309f62656109241430fe4dfdb615086f21374888a3494cdd",
-        "jewel-oracle/src/main/kotlin/fixtures/Registry.kt": "914bd4a2b44edb49788c20c752e691ff69b7ca1961acfd49d46e2bd826b4c30f",
+        "jewel-oracle/src/main/kotlin/fixtures/Registry.kt": "568061dea7ab8d4fb2f1700642697600e9c0729e90785fbb1d1ba4c538e80ba7",
         "jewel-oracle/src/main/kotlin/fixtures/ScrollContainersFixture.kt": "ad592dc48dad6354f624fb3ebd2e226e9c094755da70b746f415430b49538411",
         "jewel-oracle/src/main/kotlin/fixtures/ScrolledPopupsFixture.kt": "d88547d5efc4e71268f031727cbfd4aa5cc7e96aba62e4d4a748a97d04694308",
         "jewel-oracle/src/main/kotlin/fixtures/SegmentedControlsFixture.kt": "d59e6124083835ec54b202b3a9b85c7eadcd753d0bdd0f52a008ccd9ef28ed8b",
@@ -114,7 +116,7 @@
         "jewel-oracle/src/main/kotlin/ring/ScreenCapture.kt": "aa98530538469a4ed70714d99acff8ed3e8326bb71092991073fe2066ea33d04",
         "jewel-oracle/src/main/kotlin/ring/StateCheck.kt": "cba8a35d215fee042eda8e1e2264523f225dc440c80b1e85f16fa4fb34fdae46",
         "jewel-oracle/src/main/kotlin/search/SpeedSearchDump.kt": "266ef8d217817d98df0938fd518b6584dd5862b263d3265c1dd6a5d1d8281b85",
-        "jewel-oracle/src/main/kotlin/styling/StylingDump.kt": "112b18a4fd6164154989166bde0a7606839e955e185a6b18881d5e90aea5b4b8",
+        "jewel-oracle/src/main/kotlin/styling/StylingDump.kt": "682aadcf1f975539b94a7e7f6982355f802ccf0140715e9cae56e69d74042059",
         "scenarios/badges/click_and_keyboard.json": "052018446bbf6a575ca8215fc4e3c36be003c8c641d3b30f56fc328824ae5b08",
         "scenarios/banners/keyboard.json": "0a364a525029a0da639ceeb1695513e24abe9db0f216b5c03c1fed470864d64b",
         "scenarios/buttons/click_and_keyboard.json": "0e584bff5a3780938d8ba69775ef6daee7cf23b01bc007bf7ba4306f14507047",
@@ -151,6 +153,7 @@
         "scenarios/dropdown_links/keyboard.json": "ea713f4a601c24504796886e54be79b2b434fcd39feb8bf6dc19963384ee0722",
         "scenarios/dropdown_links/pointer.json": "32dcdb0e8b2b16e4e6ee3d0b6e0e6d80a61cdbb16b56f84a39f678863beb90b0",
         "scenarios/dropdown_links/pointer_leaves.json": "0494111128e41f02a05da6cb797138d318d13f5216eee2f8dc30c731c7b08086",
+        "scenarios/glyph_offsets/no_input.json": "c8cb67f512e11153e8b02f1c31740e2c418889fdcc80192d8bfacda83cdcda08",
         "scenarios/got_it_balloon/above.json": "9ea18663594fc69db2ff935f0a1c37c414d9dab20ba9a9bc4909fd5ad7787a68",
         "scenarios/got_it_balloon/below.json": "05b26e562c4148f85d9189477fa464d3cd2011e039a7f276ab57c1c3ade7b5d6",
         "scenarios/got_it_balloon/edge.json": "cd0df26e0eb4c4e83cdea1027e7724da5eca9e9b78c6882bb094d5b672a57664",
@@ -171,7 +174,7 @@
         "scenarios/got_it_content/secondary.json": "afefd7e76a940a61f62741fe2891a07ece784703bf43ebd48df7762e4e7866f8",
         "scenarios/got_it_image/shown.json": "e1d560418d839775b7ba4c41ba493bf8f16d8704ba01f8e66f6765f7cc702ed4",
         "scenarios/got_it_inline/shown.json": "b20091a0e3a50184bc7676497852708487d87a019bce39fec2832c9bff47501c",
-        "scenarios/got_it_timeout/timeout.json": "a827d87aa94b1f654f2083545932c0d39199cdf7de81da26f8fa5d2e77fcc982",
+        "scenarios/got_it_timeout/timeout.json": "951f0abe933d36d390c5a2b3fa952b6b523b7d0d1e0562af91539e42760ec4af",
         "scenarios/group_headers/no_input.json": "517c5a2505d7767c41ec90fd7ad8f4c7ddabda7aa68e54716cd4fdb086c915a4",
         "scenarios/icon_action_buttons/click_and_keyboard.json": "361314d452f842b5513f9badf1bbd936cdcf217dc46eb6d8d8c1fc0a98ad3a81",
         "scenarios/icon_action_buttons/held_keys.json": "62aeca279d0e973214d0479f0f75f70335190cccf18592f33f028dbb2d2dc520",
@@ -190,6 +193,7 @@
         "scenarios/links/press_and_hover.json": "a94d9eb5aafa1d08ee7746eb9a46f79b6b4d0b8b71e855dd1e6a5136fe3ac881",
         "scenarios/list_combo_boxes/keys.json": "7a9f02b5616b78b237282e4df562959954b941fb76ba7262ab8f0ba3b48648ab",
         "scenarios/list_combo_boxes/pointer.json": "5a3eb5422adb7cdcf191b517f2ecfb5d08535effbe85c7cf83452b57fe0c1a01",
+        "scenarios/on_off_buttons/click_and_keyboard.json": "d845792aa09807c138722f5e235cf0a6b93d345f7259e7fa45fcc7b4413ff034",
         "scenarios/popup_menus/hover.json": "c5e3a1a6edf48ca59ff6a5505f38f188c7e633954ba8da097ea9b4b669d8168e",
         "scenarios/popup_menus/keyboard.json": "66a7488fcaa6d52d6c5b8316e4f6fd126b0be9bdbdb2ff2f9ef248d0b617bb4d",
         "scenarios/popup_menus/right_press_outside.json": "f15daf3128967ee70f259629dc8d703929a1cde36d058ed5470b3b17ce1cc0a3",
@@ -218,7 +222,7 @@
         "scenarios/selectable_icon_buttons/held_keys.json": "1d1a47f55d644ef0bfafe187f5f8817976fc37d3e9566f43778cad12e737080b",
         "scenarios/selectable_icon_buttons/press_and_hover.json": "0d702c1c41430429ea5611e5e62f693aa66dcf1b6c31f2fe47fbfd05d079a2b6",
         "scenarios/selectable_lists/keyboard.json": "4fec0dc867b9b07b03d31ca75144313f0f8f982adbf7cb585ced1373ac2fd0eb",
-        "scenarios/selectable_lists/pointer.json": "8182741fde031d83068ba9b4f43430332dc5ab4f53128b5af14d47f5fed55040",
+        "scenarios/selectable_lists/pointer.json": "4615b429a0b1f53100b8dd7fa7e78a7e2e3b63d5ae6369079407b01479c7928e",
         "scenarios/sliders/held_keys.json": "b63e999eb6b1c5fd4de97b9b1448456047d0edadcac5e39cf388a8d412e7ba88",
         "scenarios/sliders/keyboard.json": "7b9d0bf296a444f088c6cccb2e41a33a2d364369202fb8807b0679e996ef804f",
         "scenarios/sliders/pointer.json": "83d8dfaa72043295674b30275f40bfaeb3b3e8847c1dd0f3dffaa9f7446d4c57",
@@ -237,7 +241,7 @@
         "scenarios/split_buttons/held_keys.json": "e17dc8859e1e6e18c842e3a74e6a946a5d24ec8f2bd4a5f89aa9c3c7a9cbf070",
         "scenarios/split_buttons/keyboard.json": "3bfac9a52ed87930fae36af063a732a7f0e9d5f73b60f49ee5935fe8fe98c0ac",
         "scenarios/split_buttons/pointer.json": "3c85f9359bb2dc2a46ff27a4734d9cacde1425f4c8cb058b7125dd0322609e93",
-        "scenarios/split_layouts/drag.json": "eee511ba587f41bfc87a30b0e0485f21ddfdc1cf7710846ef2601d343b80ef05",
+        "scenarios/split_layouts/drag.json": "296ac1d6768ac08a5d2daf52c2c7c24c67dc6035e23f8308b7df398cfda10e90",
         "scenarios/split_layouts/keyboard.json": "9dc0f6f0248c64655ec50de4a4d35a86b3d8c8f3ce4ef814df71c44acc6b8d0f",
         "scenarios/tab_strips/select_and_keys.json": "d03b7aa519a8872489f2ae6db919f41a7395a56d935463c1f5ba49cbdb941722",
         "scenarios/text_areas/edit.json": "34d885897af4e972e2ed197d5525297f3f96f9d9a85a1cb2586400abe8d5a0ec",
@@ -268,13 +272,13 @@
         "scenarios/trees/pointer.json": "1cf66728525f6c9f97c9d13f5144a04990198f2d0e4190dc1467ca5fada0ef07"
     },
     "jdk": {
-        "version": "25.0.4.1+1-b623.69",
-        "vendor": "JetBrains s.r.o.",
+        "version": "25.0.3+9-LTS",
+        "vendor": "Eclipse Adoptium",
         "vm": "OpenJDK 64-Bit Server VM"
     },
     "os": {
         "name": "Mac OS X",
-        "version": "27.2.1",
+        "version": "27.2",
         "arch": "aarch64"
     },
     "display": {
@@ -322,8 +326,8 @@
     },
     "consumed": {},
     "outputs": {
-        "styling_dark.json": "bf1599864a6a5a99fb2e37248c3d68b7a433c68aa53fef652510f8ac02b5a41d",
-        "styling_light.json": "4f8c22d7a2622570acb0cfc1e3d24b6f2c5f272ed108099af890d0f9deb69c84",
-        "styling_light_header.json": "143dfb9d9d65d48652a84c361b647bb25adb866d9a60fd12160714a371c99735"
+        "styling_dark.json": "4c5fe268716db1802a95f793b53fcc10173ad56e0e592310a0bf469e8b0976ff",
+        "styling_light.json": "d65887842a7245fdf7a036e833dc7d479cb8c375018ec4feb09cb6ea1f39d94d",
+        "styling_light_header.json": "617ce2d6602af0c664f616734efddff1c784fd130b5fa7f8ba2e8d515126d894"
     }
 }

@@ -136,7 +136,7 @@ type Rgba = [u8; 4];
 
 /// Which palette an icon gets, from its original path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Scope { Checkbox, Tree, Ui, None }
+enum Scope { Checkbox, Toggle, Tree, Ui, None }
 
 /// A theme's icon data, resolved against its colour palette and ready to apply: Jewel's
 /// `StandalonePainterHintsProvider`. Two hints compare equal when they patch alike, so the icon
@@ -146,6 +146,9 @@ pub struct IconHints {
     dark: bool,
     overrides: Vec<(String, String)>,
     checkbox: Vec<(String, Rgba)>,
+    /// The `toggle-*` colours the on/off button's `toggle*.svg` files name in `color-fill-key` and
+    /// `color-stroke-key` attributes.
+    toggle: Vec<(String, Rgba)>,
     tree: Vec<(Rgba, Rgba)>,
     ui: Vec<(Rgba, Rgba)>,
 }
@@ -172,7 +175,8 @@ impl IconHints {
             // `resolveKeyColor`: only IntelliJ's default palette is searched, so a `#...` key is dropped here.
             if let (Some(from), Some(to)) = (intellij_color(key, dark), resolve(value)) { set(map, from, to) }
         }
-        IconHints { dark, overrides, checkbox, tree, ui }
+        let toggle = if dark { DARK_TOGGLE } else { LIGHT_TOGGLE }.iter().map(|&(k, c)| (k.to_string(), c)).collect();
+        IconHints { dark, overrides, checkbox, toggle, tree, ui }
     }
 
     /// Int UI's hints: [`INT_UI_LIGHT`] or [`INT_UI_DARK`] with Jewel's default palette.
@@ -194,6 +198,7 @@ impl IconHints {
     pub fn patch(&self, path: &str, svg: &[u8]) -> Option<Vec<u8>> {
         match scope(path) {
             Scope::Checkbox if !self.checkbox.is_empty() => rewrite(svg, |a| patch_by_key(a, &self.checkbox)),
+            Scope::Toggle => rewrite(svg, |a| patch_by_color_key(a, &self.toggle)),
             Scope::Tree if !self.tree.is_empty() => rewrite(svg, |a| patch_by_colour(a, &self.tree)),
             Scope::Ui if !self.ui.is_empty() => rewrite(svg, |a| patch_by_colour(a, &self.ui)),
             _ => None,
@@ -212,6 +217,7 @@ fn scope(path: &str) -> Scope {
     match file {
         "treeCollapsed.svg" | "treeExpanded.svg" => Scope::Tree,
         f if f.starts_with("check") || f.starts_with("radio") => Scope::Checkbox,
+        f if f.starts_with("toggle") => Scope::Toggle,
         _ => Scope::None,
     }
 }
@@ -254,6 +260,45 @@ fn patch_by_key(attrs: &mut Attrs, colors: &[(String, Rgba)]) {
         if c[3] != 0xFF { attrs.set(&opacity, kotlin_float(alpha(c))) } else { attrs.remove(&opacity) }
     }
 }
+
+/// `ColorKeyPaletteReplacement`: an element that names a colour in `color-fill-key` or
+/// `color-stroke-key` gets it in the `fill` or `stroke` it already carries, with the colour's alpha
+/// as the opacity, as [`patch_by_key`] writes it.
+fn patch_by_color_key(attrs: &mut Attrs, colors: &[(String, Rgba)]) {
+    let find = |k: &str| colors.iter().find(|(n, _)| n == k).map(|(_, c)| *c);
+    for (name, key_attr) in [("fill", "color-fill-key"), ("stroke", "color-stroke-key")] {
+        let Some(c) = attrs.get(key_attr).filter(|k| !k.is_empty()).and_then(find) else { continue };
+        if attrs.get(name).is_none() { continue }
+        attrs.set(name, rgb_hex(c));
+        let opacity = format!("{name}-opacity");
+        if c[3] != 0xFF { attrs.set(&opacity, kotlin_float(alpha(c))) } else { attrs.remove(&opacity) }
+    }
+}
+
+/// The `toggle-*` colours of IntelliJ's light theme, which Int UI light inherits
+/// (`StandalonePainterHintsProvider.lightToggleColors`, Jewel 0.43). Jewel's default light palette
+/// names the same colours, so its theme adds nothing to them.
+const LIGHT_TOGGLE: [(&str, Rgba); 13] = [
+    ("toggle-on-bg", [0x38, 0x71, 0xE1, 0xFF]), ("toggle-off-bg", [0x00, 0x00, 0x00, 0x30]),
+    ("toggle-off-border", [0xFF, 0xFF, 0xFF, 0x00]), ("toggle-on-border", [0x38, 0x71, 0xE1, 0xFF]),
+    ("toggle-on-disabled-bg", [0xF7, 0xF8, 0xF9, 0xFF]), ("toggle-off-disabled-bg", [0xF7, 0xF8, 0xF9, 0xFF]),
+    ("toggle-on-disabled-border", [0xDD, 0xDF, 0xE4, 0xFF]), ("toggle-off-disabled-border", [0xDD, 0xDF, 0xE4, 0xFF]),
+    ("toggle-focus-border", [0x38, 0x71, 0xE1, 0xFF]), ("toggle-on-notch", [0xFF, 0xFF, 0xFF, 0xFF]),
+    ("toggle-off-notch", [0xFF, 0xFF, 0xFF, 0xFF]), ("toggle-on-disabled-notch", [0xC3, 0xC5, 0xCB, 0xFF]),
+    ("toggle-off-disabled-notch", [0xC3, 0xC5, 0xCB, 0xFF]),
+];
+
+/// The `toggle-*` colours of Int UI dark (`expUI_dark.theme.json`, Jewel's `darkToggleColors`),
+/// which Jewel's default dark palette names too.
+const DARK_TOGGLE: [(&str, Rgba); 13] = [
+    ("toggle-on-bg", [0x38, 0x71, 0xE1, 0xFF]), ("toggle-off-bg", [0xFF, 0xFF, 0xFF, 0x3B]),
+    ("toggle-off-border", [0x19, 0x1A, 0x1C, 0x00]), ("toggle-on-border", [0x38, 0x71, 0xE1, 0xFF]),
+    ("toggle-on-disabled-bg", [0x19, 0x1A, 0x1C, 0x00]), ("toggle-off-disabled-bg", [0x19, 0x1A, 0x1C, 0x00]),
+    ("toggle-on-disabled-border", [0x33, 0x35, 0x3B, 0xFF]), ("toggle-off-disabled-border", [0x33, 0x35, 0x3B, 0xFF]),
+    ("toggle-focus-border", [0x38, 0x71, 0xE1, 0xFF]), ("toggle-on-notch", [0xFF, 0xFF, 0xFF, 0xFF]),
+    ("toggle-off-notch", [0xD1, 0xD3, 0xD9, 0xFF]), ("toggle-on-disabled-notch", [0x5F, 0x62, 0x69, 0xFF]),
+    ("toggle-off-disabled-notch", [0x5F, 0x62, 0x69, 0xFF]),
+];
 
 /// `ColorBasedPaletteReplacement`: a `fill` or `stroke` whose colour, with its opacity, is a key
 /// of `map` becomes the mapped colour.

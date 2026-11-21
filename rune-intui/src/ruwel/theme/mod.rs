@@ -19,6 +19,7 @@
 //! generation must hold the same values: call [`Theme::touch`] after every change.
 pub mod combo_box;
 pub mod menu;
+pub mod on_off_button;
 pub mod search;
 pub mod compare;
 pub mod components;
@@ -34,6 +35,7 @@ mod state_table;
 pub mod tokens;
 pub mod window;
 
+pub use on_off_button::{OnOffButtonIcons, OnOffButtonMetrics, OnOffButtonStyle};
 pub use menu::{MenuColors, MenuIcons, MenuItemColors, MenuItemMetrics, MenuMetrics, MenuStyle, SubmenuMetrics};
 pub use combo_box::{ComboBoxColors, ComboBoxIcons, ComboBoxMetrics, ComboBoxStyle, PopupContainerColors, PopupContainerMetrics, PopupContainerStyle};
 pub use search::{SearchMatchColors, SearchMatchMetrics, SearchMatchStyle, SearchTextFieldColors, SearchTextFieldIcons, SearchTextFieldMetrics,
@@ -100,6 +102,8 @@ pub struct Theme {
     /// text field keep icon button styles of their own.
     pub icon_button: IconButtonStyle,
     pub checkbox: CheckboxStyle,
+    /// `JewelTheme.onOffButtonStyle` (Jewel 0.43).
+    pub on_off_button: OnOffButtonStyle,
     /// `JewelTheme.chipStyle`.
     pub chip: ChipStyle,
     pub radio_button: RadioButtonStyle,
@@ -175,6 +179,7 @@ impl Tokens for Theme {
         self.split_button.visit(&k("splitButton"), out);
         self.icon_button.visit(&k("icon_button"), out);
         self.checkbox.visit(&k("checkbox"), out);
+        self.on_off_button.visit(&k("on_off_button"), out);
         self.chip.visit(&k("chip"), out);
         self.radio_button.visit(&k("radio_button"), out);
         self.segmented_control.visit(&k("segmented_control"), out);
@@ -228,6 +233,7 @@ impl Theme {
             button,
             icon_button: IconButtonStyle::light(p),
             checkbox: CheckboxStyle::light(p),
+            on_off_button: OnOffButtonStyle::int_ui(),
             chip: ChipStyle::light(p),
             radio_button: RadioButtonStyle::light(p),
             segmented_control: SegmentedControlStyle::light(p),
@@ -288,6 +294,7 @@ impl Theme {
             button,
             icon_button: IconButtonStyle::dark(p),
             checkbox: CheckboxStyle::dark(p),
+            on_off_button: OnOffButtonStyle::int_ui(),
             chip: ChipStyle::dark(p),
             radio_button: RadioButtonStyle::dark(p),
             segmented_control: SegmentedControlStyle::dark(p),
