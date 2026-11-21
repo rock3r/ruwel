@@ -128,17 +128,22 @@ The showcase's Layout page has an info text that wraps.
 ## Badges
 
 A badge is a small pill with a short label, such as "New" or "Beta". Ruwel's `badge` is Jewel's
-`Badge`:
+`Badge` without an action, which only shows its label, and `clickable_badge` is Jewel's `Badge`
+given an `onClick`, which is a button:
 
 ```rust
-badge(s, cx, t, "beta", "Beta", &t.badge.purple_secondary, true, None)
-badge(s, cx, t, "new", "New", &t.badge.blue_secondary, true, Some(|s| s.show_whats_new()))
+badge(s, cx, t, "beta", "Beta", &t.badge.purple_secondary, true)
+clickable_badge(s, cx, t, "new", "New", &t.badge.blue_secondary, true, |s: &mut App| s.show_whats_new())
 ```
 
 The style is one of `theme.badge`'s six: `blue`, `blue_secondary` (Jewel's default), `green`,
-`green_secondary`, `purple_secondary` and `gray_secondary`. The second-to-last argument is
-`enabled`. The last is the action: a badge with one is a button, and a badge with `None` only shows
-its label.
+`green_secondary`, `purple_secondary` and `gray_secondary`. The argument after it is `enabled`. A
+clickable badge's action may be a closure that captures what it needs, such as the row the badge is
+in (#487):
+
+```rust
+clickable_badge(s, cx, t, keys[i], "New", &t.badge.blue_secondary, true, move |s: &mut App| s.open_row(i))
+```
 
 ### What a badge draws
 
@@ -153,7 +158,7 @@ in every style. Hover and press do not change the colours.
 
 ### How a badge is activated
 
-A badge with an action is activated the same way as a button. The pointer activates it on release,
+A clickable badge is activated the same way as a button. The pointer activates it on release,
 and Space or Enter activates it once when the key comes up. Tab reaches it, and the focus outline
 appears only when the keyboard moved focus, as in Jewel. A badge without an action, or a disabled
 one, takes no input, and Tab skips it.
@@ -167,7 +172,8 @@ the clickable badge hovered and pressed, and after Tab focuses it. Its scenario,
 the keyboard. After every step it compares how many times the badge was activated, and the focus.
 
 The theme comparison checks `theme.badge` against Jewel's styling dump, which records
-`JewelTheme.badgeStyle`. A unit test in `rune-intui/src/ruwel/badge.rs` checks the default style.
+`JewelTheme.badgeStyle`. The unit tests in `rune-intui/src/ruwel/badge.rs` check the default style, and that each badge
+built in a loop runs its own row's action.
 
 The showcase's Layout page has one badge in each style, a clickable one and a disabled one.
 

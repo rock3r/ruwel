@@ -63,7 +63,7 @@ pub use icon_button::{icon_action_button, icon_action_tooltip_placement, icon_bu
                       toggleable_icon_action_button, toggleable_icon_button};
 pub use icons::{BlendMode, Horizontal, IconAlign, IconHints, IconLayer, IconLayout, Shape as IconShape, IconScale, IconUnit, Icons, SvgPatcher, ThemeIconData, Tint, Vertical};
 pub use interaction::{ComponentState, FocusLeft, HasIx, Ix, interactive, note_press, track_hover, track_window_activation};
-pub use badge::badge;
+pub use badge::{badge, clickable_badge};
 pub use banner::{BannerIcon, BannerKind, BannerLink, BannerMore, default_banner, inline_banner};
 pub use divider::{DividerLook, Orientation, divider, divider_with};
 pub use group_header::group_header;

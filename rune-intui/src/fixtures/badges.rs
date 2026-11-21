@@ -5,7 +5,7 @@
 
 use super::Spec;
 use rune::{Cx, El, col, row};
-use ruwel::{ComponentState, HasIx, Ix, Theme, badge};
+use ruwel::{ComponentState, HasIx, Ix, Theme, badge, clickable_badge};
 use serde_json::{Map, Value};
 
 #[derive(Default)]
@@ -20,13 +20,13 @@ fn block(s: &State, cx: &Cx<State>, dark: bool) -> El {
     let k = |key: &'static str, dark_key: &'static str| if dark { dark_key } else { key };
     let b = &t.badge;
     row().w_full().h(48.0).fill(t.global_colors.panel_background).padding(12.0).gap(8.0).center_y()
-        .child(badge(s, cx, t, k("b_new", "dark_b_new"), "New", &b.blue_secondary, true, Some(|s: &mut State| s.clicked += 1)))
-        .child(badge(s, cx, t, k("b_blue", "dark_b_blue"), "Blue", &b.blue, true, None))
-        .child(badge(s, cx, t, k("b_green", "dark_b_green"), "Green", &b.green, true, None))
-        .child(badge(s, cx, t, k("b_green2", "dark_b_green2"), "Done", &b.green_secondary, true, None))
-        .child(badge(s, cx, t, k("b_purple2", "dark_b_purple2"), "Beta", &b.purple_secondary, true, None))
-        .child(badge(s, cx, t, k("b_gray2", "dark_b_gray2"), "Old", &b.gray_secondary, true, None))
-        .child(badge(s, cx, t, k("b_off", "dark_b_off"), "Off", &b.blue_secondary, false, Some(|_: &mut State| {})))
+        .child(clickable_badge(s, cx, t, k("b_new", "dark_b_new"), "New", &b.blue_secondary, true, |s: &mut State| s.clicked += 1))
+        .child(badge(s, cx, t, k("b_blue", "dark_b_blue"), "Blue", &b.blue, true))
+        .child(badge(s, cx, t, k("b_green", "dark_b_green"), "Green", &b.green, true))
+        .child(badge(s, cx, t, k("b_green2", "dark_b_green2"), "Done", &b.green_secondary, true))
+        .child(badge(s, cx, t, k("b_purple2", "dark_b_purple2"), "Beta", &b.purple_secondary, true))
+        .child(badge(s, cx, t, k("b_gray2", "dark_b_gray2"), "Old", &b.gray_secondary, true))
+        .child(clickable_badge(s, cx, t, k("b_off", "dark_b_off"), "Off", &b.blue_secondary, false, |_: &mut State| {}))
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
