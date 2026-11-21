@@ -1417,10 +1417,10 @@ fn dispatch_window_key<S: HasInspector>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -
 /// tracking, reactive `on_frame_drawn` snapshots, and an optional undocked OS window onto `app`.
 pub fn attach<S: HasInspector>(mut spec: AppSpec<S>, is_dark: fn(&S) -> bool) -> RuneApp<S> {
     if !enabled_by_default() {
-        return RuneApp::new(spec);
+        return RuneApp::new(spec).skia_pens(true);
     }
     let init_chained_key = chain_spec_on_key(&mut spec);
-    let mut app = RuneApp::new(spec);
+    let mut app = RuneApp::new(spec).skia_pens(true);
     let main_handle = app.handle();
     let bridge = InspectorBridge::default();
 
@@ -1468,6 +1468,7 @@ pub fn attach<S: HasInspector>(mut spec: AppSpec<S>, is_dark: fn(&S) -> bool) ->
         let win_frame_slot = win_self_slot.clone();
         let win_frame_bridge = win_bridge.clone();
         let win_app = RuneApp::new(win_spec_inner)
+            .skia_pens(true)
             .windowless()
             .on_close(|w, _| {
                 w.local.open = false;

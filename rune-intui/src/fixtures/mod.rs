@@ -93,7 +93,7 @@ impl Fixture {
         Fixture {
             name: S::NAME,
             scenes: || S::SCENES.iter().map(|(n, _)| *n).collect(),
-            run: |args| rune::App::new(spec::<S>()).args(run_args::<S>(args)).run(),
+            run: |args| rune::App::new(spec::<S>()).skia_pens(true).args(run_args::<S>(args)).run(),
             #[cfg(test)]
             scenario: crate::tests::run::<S>,
             #[cfg(test)]

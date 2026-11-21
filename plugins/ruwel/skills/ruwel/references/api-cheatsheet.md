@@ -64,6 +64,8 @@ cx.window_layout(anchor_key) -> Option<[f32; 4]> // [x, y, w, h] in window coord
 ruwel::inspector::enable_in_release() // 0-arg startup opt-in before window launch
 ```
 
+- **Launching an app:** start it with `ruwel::inspector::attach(spec, is_dark)`, or, with `rune::App::new(spec)` directly, call `.skia_pens(true)`. Compose places glyph pens on Skia's quarter pixels, where Rune's CoreText modes floor them to half pixels at Inter 13 and 2x, so without it a glyph after the first draws up to half a pixel left of Jewel's (#449). `ruwel::fonts::text_system` and `runtime` set it for headless tests.
+
 ## Theme Tokens and Color Blending
 
 - **Global colors and metrics:** `t.is_dark`, `t.content_color`, `t.body()`, `t.global_colors.panel_background`, `t.global_colors.borders.{normal, focused, disabled}`, `t.global_colors.outlines.{focused, warning, error, focused_warning, focused_error}`, `t.global_colors.text.{normal, selected, disabled, disabled_selected, info, error, warning}`, `t.global_metrics.{outline_width, row_height}`.

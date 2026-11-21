@@ -5,7 +5,9 @@
 //! faces from the Jewel JAR that setup.sh fetches.
 //!
 //! Give every Rune app and runtime these fonts: an `AppSpec` takes `fonts: JEWEL_INTER`, and a
-//! headless runtime comes from [`runtime`].
+//! headless runtime comes from [`runtime`]. Every app also takes `App::skia_pens(true)`, which
+//! [`text_system`] sets too: Compose places glyph pens on Skia's quarter pixels, where Rune's
+//! CoreText modes floor them to half pixels at Inter 13 and 2x, half a pixel left of Jewel's (#449).
 //!
 //! Both families are under the SIL Open Font License 1.1: `rune-intui/fonts/Inter-LICENSE.txt` and
 //! `rune-intui/fonts/JetBrainsMono-LICENSE.txt`, which go with any build that embeds them. Rune's text measuring follows the last text system made
@@ -38,8 +40,13 @@ pub fn version(font: &[u8]) -> Option<String> {
 /// Rune's sans and mono families: Jewel's Inter, and the JetBrains Mono of its editor text style.
 pub const FAMILIES: (&str, &str) = ("Inter", "JetBrains Mono");
 
-/// A text system with Jewel's Inter and JetBrains Mono faces.
-pub fn text_system() -> TextSystem { TextSystem::new(JEWEL_FONTS, FAMILIES) }
+/// A text system with Jewel's Inter and JetBrains Mono faces, its glyph pens on Skia's quarter
+/// pixels as Compose draws them (#449). An app gets the same from `App::skia_pens(true)`.
+pub fn text_system() -> TextSystem {
+    let mut text = TextSystem::new(JEWEL_FONTS, FAMILIES);
+    text.set_skia_pens(true);
+    text
+}
 
 /// `Runtime::new` with Jewel's faces instead of Rune's built-in fonts.
 pub fn runtime<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, viewport: (f32, f32), env: Env) -> Runtime<S> {
@@ -64,5 +71,32 @@ mod tests {
         let _text = text_system();
         let (w, _) = rune::text::measure("Settings", &[], rune::TextStyle::new(26.0, 400.0), None);
         assert_eq!(w, 100.0, "Inter 13 at 2x");
+    }
+
+    /// Each r of "rrrrrrrr" at Inter 13 and 2x draws where Skia puts it: the mask and pixel of a
+    /// lone r whose pen is the run's pen on Skia's quarter pixels ((x + 1/8) * 4, floored). With
+    /// Rune's CoreText pens, which floor to half pixels at 26 ppem, some r land a quarter or half
+    /// a pixel left, as the glyph_offsets fixture measured (#449).
+    #[test]
+    fn glyph_pens_sit_on_skias_quarter_pixels() {
+        let _families = rune::text::with_families(FAMILIES.0, FAMILIES.1);
+        let mut text = text_system();
+        let style = rune::TextStyle::new(13.0, 400.0);
+        let run = text.run_layout(&rune::text::Run::new("rrrrrrrr"), style, 2.0);
+        let lone = text.run_layout(&rune::text::Run::new("r"), style, 2.0);
+        let quad = |text: &mut TextSystem, run: &rune::text::RunLayout, at: usize, x: f32| {
+            let mut out = Vec::new();
+            text.glyphs_in(run, at, 2.0, [x, 0.0], &mut out);
+            assert_eq!(out.len(), 1);
+            (out[0].rect, out[0].uv)
+        };
+        let mut off_quarter = 0;
+        for at in 0..8 {
+            let pen = run.x(at).unwrap();
+            let skia = ((pen + 0.125) * 4.0).floor() / 4.0;
+            if skia != (pen * 2.0).floor() / 2.0 { off_quarter += 1; }
+            assert_eq!(quad(&mut text, &run, at, 0.0), quad(&mut text, &lone, 0, skia), "r {at} at pen {pen} px");
+        }
+        assert!(off_quarter >= 2, "the run has pens where Skia's quarters and CoreText's halves differ");
     }
 }

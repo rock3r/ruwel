@@ -650,6 +650,33 @@ the caret at 800 against 160 without the patch, and in view with it. The patch g
 `rune-read-only-input`, whose lines in `runtime.rs` it follows. The request this patch prototypes
 is [rune-requests/CARET_FOLLOW.md](rune-requests/CARET_FOLLOW.md), a draft that is not filed.
 
+## rune-skia-pens.patch
+
+This patch places glyph pens on Skia's quarter pixels when an app asks for it (#449). Rune's
+CoreText modes, the default on macOS, floor each pen to the steps CoreGraphics quantises to at the
+glyph's size: halves from 16.7 to 33.3 ppem, so Inter 13 at 2x (26 ppem). Skia, which draws
+Compose's text on every platform, rounds pens to quarter pixels instead ((x + 1/8) × 4, floored).
+A glyph after the first then lands up to half a pixel left of where Jewel draws it: in the
+glyph_offsets fixture, the r of "Er" was 0.27 px left of Jewel's and the r's of "rrrrrrrr" 0 to
+0.53 px, in quarter steps, the same on screen and headless.
+
+`App::skia_pens(true)` (and `WindowSpec::skia_pens`) turns it on for an app's windows, headless
+runs, hot reload and the web; `Runtime::set_skia_pens` and `TextSystem::set_skia_pens` for a
+runtime or a text system of its own. `place` in `text/glyph_emit.rs` and `quarter_pens` in
+`text/windfoil.rs` then take Skia's pens in every mode. The glyphs still rasterise in the mode's
+own way, CoreText's masks with its dilation by default, each kept in the atlas under its phase.
+Off by default, so Rune draws as before.
+
+Ruwel turns it on for every app (`fixtures/mod.rs`, `inspector::attach`) and in
+`ruwel::fonts::text_system`. With it, every r of the glyph_offsets fixture is within 0.03 px of
+Jewel's, and the text_fields allowance for "Erro" (text ink delta 8) is no longer needed.
+`ruwel::fonts`'s `glyph_pens_sit_on_skias_quarter_pixels` checks that each r of "rrrrrrrr" draws
+the mask and pixel of a lone r at Skia's pen; without the option the third r lands a pixel left
+with another mask.
+
+The patch changes `text.rs` (the field, its setter and getter) and `window.rs` (one setter call),
+which earlier patches change too, in lines of its own; it goes on last.
+
 ## Updating Rune
 
 Rune merges between 10 and 250 commits a day (counted from its history, 22 October to 18 November

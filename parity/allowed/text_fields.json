@@ -1,7 +1,5 @@
 {
   "$comment": "Known differences from Jewel in the text_fields fixture. Every entry must apply in every run, or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.",
   "version": 1,
-  "entries": [
-    {"id": "text-fields-error-edited-glyphs", "check": "pixels", "target": {"component": "error", "scene": "dark_text_edited", "field": "text_ink_delta"}, "allow": {"max": 8.003}, "reason": "text_fields (#449): after Backspace leaves \"Erro\" in the unfocused error field, Ruwel draws the two r glyphs at a different subpixel position from Jewel (78 px). Measured on screen at 2x in gate run 44649539529: text ink delta 8.", "owner": "#449"}
-  ]
+  "entries": []
 }

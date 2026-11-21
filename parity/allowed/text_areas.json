@@ -71,9 +71,9 @@
         "field": "text_ink_delta"
       },
       "allow": {
-        "max": 16.003
+        "max": 11.003
       },
-      "reason": "text_areas (#464): with the caret on the long area's last line, Rune draws it over the line's trimmed box, 28 px tall at 2x, where Compose's cursor spans the whole last line, 34 px: Ruwel's wrapped lines (ruwel::wrapping) don't have Compose's line boxes. The text and the scroll offset are Jewel's. Measured on screen at 2x in gate run 44741757599: text_ink_delta 16.",
+      "reason": "text_areas (#464): with the caret on the long area's last line, Rune draws it over the line's trimmed box, 28 px tall at 2x, where Compose's cursor spans the whole last line, 34 px: Ruwel's wrapped lines (ruwel::wrapping) don't have Compose's line boxes. The text and the scroll offset are Jewel's. Measured on screen at 2x in gate run 44891912236: text_ink_delta 11.",
       "owner": "#464"
     }
   ]

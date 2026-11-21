@@ -1,0 +1,240 @@
+--- a/crates/rune/src/app.rs
++++ b/crates/rune/src/app.rs
+@@ -101,6 +101,7 @@
+     pub(crate) tab_visits_controls: bool,
+     pub(crate) srgb_blend: bool,
+     pub(crate) font_smoothing: crate::FontSmoothing,
++    pub(crate) skia_pens: bool,
+     pub(crate) dev_stats: Option<fn() -> String>,
+     pub(crate) playground: Option<crate::Playground<S>>,
+ }
+@@ -153,6 +154,7 @@
+             tab_visits_controls: false,
+             srgb_blend: true,
+             font_smoothing: crate::FontSmoothing::default(),
++            skia_pens: false,
+             dev_stats: None,
+             playground: None,
+         }
+@@ -173,6 +175,14 @@
+     /// `Tx::set_font_smoothing` switches it while running.
+     pub fn font_smoothing(mut self, mode: crate::FontSmoothing) -> Self {
+         self.font_smoothing = mode;
++        self
++    }
++
++    /// Place glyph pens on Skia's quarter pixels in every font smoothing mode, as an app that
++    /// matches Skia-drawn text wants (Compose for Desktop, Chromium). Off by default: CoreText's
++    /// modes floor pens to CoreGraphics' steps. The glyphs' rasterisation stays the mode's.
++    pub fn skia_pens(mut self, on: bool) -> Self {
++        self.skia_pens = on;
+         self
+     }
+ 
+--- a/crates/rune/src/hot.rs
++++ b/crates/rune/src/hot.rs
+@@ -115,7 +115,7 @@
+         for (name, _) in app.spec.scenes { println!("{name}"); }
+         return;
+     }
+-    let (srgb_blend, modifier_keys, font_smoothing) = (app.srgb_blend, app.modifier_keys, app.font_smoothing);
++    let (srgb_blend, modifier_keys, font_smoothing, skia_pens) = (app.srgb_blend, app.modifier_keys, app.font_smoothing, app.skia_pens);
+     let frame = (app.chrome, app.titlebar);
+     let scene = args.scene.take();
+     let (spec, state, _) = app.into_parts(scene.as_deref());
+@@ -129,7 +129,7 @@
+         on_key: Some(|s: &mut HostState, key, tx| (s.key)(s, key, tx)),
+     };
+     let state = HostState { value, spec: Box::new(spec), view: view_adapter::<S>, poll: poll_adapter::<S>, setup: setup_adapter::<S>, key: key_adapter::<S> };
+-    run_host(shell, state, args, (srgb_blend, font_smoothing), modifier_keys, frame);
++    run_host(shell, state, args, (srgb_blend, font_smoothing, skia_pens), modifier_keys, frame);
+ }
+ 
+ #[inline(never)]
+@@ -139,7 +139,7 @@
+         let state = initial_state(&spec, args.scene.as_deref());
+         return headless(&spec, state, args, look);
+     }
+-    let mut app = crate::App::new(spec).font_smoothing(look.1).srgb_blend(look.0);
++    let mut app = crate::App::new(spec).font_smoothing(look.1).srgb_blend(look.0).skia_pens(look.2);
+     app.modifier_keys = modifier_keys;
+     // The window's frame is the app's, as without hot reload.
+     (app.chrome, app.titlebar) = frame;
+@@ -151,7 +151,7 @@
+ /// the same typed `Runtime<S>` a native window builds, so its view, poll and on_key patch the
+ /// way they do on screen.
+ pub(crate) fn snap_window<S: 'static>(app: crate::App<S>, args: Args) {
+-    let look = (app.srgb_blend, app.font_smoothing);
++    let look = (app.srgb_blend, app.font_smoothing, app.skia_pens);
+     let (spec, state, _) = app.into_parts(args.scene.as_deref());
+     headless(&spec, state, args, look);
+ }
+@@ -312,9 +312,9 @@
+ /// `{"id":3,"pause":true}`, `{"id":4,"step":0.05}`, or `{"id":5,"quit":true}`.
+ /// Every request and patch publishes a PNG + JSON tree, then a flushed completion marker.
+ /// A window's blending (sRGB or not) and font smoothing.
+-type Look = (bool, crate::FontSmoothing);
++type Look = (bool, crate::FontSmoothing, bool);
+ 
+-fn headless<S: 'static>(spec: &AppSpec<S>, state: S, args: Args, (srgb_blend, font_smoothing): Look) {
++fn headless<S: 'static>(spec: &AppSpec<S>, state: S, args: Args, (srgb_blend, font_smoothing, skia_pens): Look) {
+     assert!(enabled(), "--snap-on-patch requires --hot or RUNE_HOT=1 (use scripts/rune-dev)");
+     let size = args.size.unwrap_or(spec.size);
+     let scale = args.scale.unwrap_or(2.0);
+@@ -322,6 +322,7 @@
+     let mut rt = runtime_for(spec, state, size, Env { system_dark: args.theme.as_deref() != Some("light"), scale }, Arc::new(move || { let _ = wake.send(()); }));
+     rt.set_srgb_blend(srgb_blend);
+     rt.set_font_smoothing(font_smoothing);
++    rt.set_skia_pens(skia_pens);
+     if let Some(bars) = args.scroll_bars { rt.set_system_scroll_bars(bars); }
+     let gpu = Gpu::new(Gpu::instance(), None);
+     let target_format = if srgb_blend { OFFSCREEN_FORMAT.remove_srgb_suffix() } else { OFFSCREEN_FORMAT };
+--- a/crates/rune/src/platform/web.rs
++++ b/crates/rune/src/platform/web.rs
+@@ -407,7 +407,7 @@
+             let compositor = app.compositor.take();
+             let (on_focus, modifier_keys, srgb_blend) = (app.on_focus, app.modifier_keys, app.srgb_blend);
+             let on_mods = app.on_mods;
+-            let (font_smoothing, fit_height) = (app.font_smoothing, app.fit_content_height);
++            let (font_smoothing, fit_height, skia_pens) = (app.font_smoothing, app.fit_content_height, app.skia_pens);
+             let tab_visits_controls = app.tab_visits_controls;
+             let playground = app.playground.take();
+             let (spec, state, shared) = app.into_parts(None);
+@@ -456,6 +456,7 @@
+             rt.set_tab_visits_controls(tab_visits_controls);
+             rt.set_srgb_blend(srgb_blend);
+             rt.set_font_smoothing(font_smoothing);
++            rt.set_skia_pens(skia_pens);
+             rt.set_os_drag(false);
+             let now = Instant::now();
+             rt.wall_start = Some(now);
+--- a/crates/rune/src/runtime/paint/blend.rs
++++ b/crates/rune/src/runtime/paint/blend.rs
+@@ -32,6 +32,19 @@
+         }
+     }
+ 
++    /// Places glyph pens on Skia's quarter pixels from the next frame, as `App::skia_pens` does
++    /// for a window ([`crate::text::TextSystem::set_skia_pens`]).
++    pub fn set_skia_pens(&mut self, on: bool) {
++        if self.text.skia_pens() != on {
++            self.text.set_skia_pens(on);
++            self.dirty = true;
++        }
++    }
++
++    pub fn skia_pens(&self) -> bool {
++        self.text.skia_pens()
++    }
++
+     pub fn font_smoothing(&self) -> FontSmoothing {
+         self.text.font_smoothing()
+     }
+--- a/crates/rune/src/text.rs
++++ b/crates/rune/src/text.rs
+@@ -203,6 +203,8 @@
+     pub(crate) smoothing: FontSmoothing,
+     /// The mode the app asked for ([`Self::set_font_smoothing`]).
+     requested: FontSmoothing,
++    /// Whether pens sit on Skia's quarter pixels in every mode ([`Self::set_skia_pens`]).
++    skia_pens: bool,
+     /// The `trak` table of the first font of a family slot at a weight, upright or italic.
+     primary_traks: FxHashMap<(Family, u32, bool), Option<Rc<Trak>>>,
+     /// The hidden-axis coordinates (`hidden_axes`) of the same first font.
+@@ -343,6 +345,7 @@
+             traks: Traks::new(),
+             smoothing: FontSmoothing::default(),
+             requested: FontSmoothing::default(),
++            skia_pens: false,
+             primary_traks: Default::default(),
+             primary_axes: Default::default(),
+             apple: Default::default(),
+@@ -486,6 +489,16 @@
+         self.atlas.lcd = self.smoothing.lcd();
+     }
+ 
++    /// Places every glyph's pen on Skia's quarter pixels, as Skia draws text on every platform,
++    /// whatever `mode` rasterises the glyphs. Off by default: CoreText's modes floor pens to the
++    /// steps CoreGraphics quantises to at each size (halves from 16.7 to 33.3 ppem), so a glyph
++    /// after the first can land up to half a pixel left of where Skia puts it. Masks stay the
++    /// mode's own, keyed by their phase.
++    pub fn set_skia_pens(&mut self, on: bool) { self.skia_pens = on; }
++
++    /// Whether pens sit on Skia's quarter pixels in every mode ([`Self::set_skia_pens`]).
++    pub fn skia_pens(&self) -> bool { self.skia_pens }
++
+     /// Whether subpixel text draws here now: the renderer draws outlines and blends by channel,
+     /// and for ClearType, DirectWrite is there.
+     fn lcd_ok(&mut self) -> bool {
+--- a/crates/rune/src/text/glyph_emit.rs
++++ b/crates/rune/src/text/glyph_emit.rs
+@@ -124,7 +124,7 @@
+         let windfoil = self.smoothing.look().is_some();
+         let radius = if direct_write { 0.0 } else { self.apple.radius(ink, font_size) * if windfoil { outline::TEXT_WEIGHT } else { 1.0 } };
+         let gamma = self.windows.bucket(ink);
+-        let ([fx, fy], [subpx, subpy]) = place(at, font_size, self.glide, direct_write || windfoil);
++        let ([fx, fy], [subpx, subpy]) = place(at, font_size, self.glide, direct_write || windfoil || self.skia_pens);
+         let key = GlyphKey {
+             font: font.data.id(),
+             index: font.index,
+--- a/crates/rune/src/text/windfoil.rs
++++ b/crates/rune/src/text/windfoil.rs
+@@ -43,7 +43,7 @@
+ 
+     /// Whether pens sit on quarter pixels (Skia's) rather than CoreGraphics' steps.
+     pub(super) fn quarter_pens(&mut self) -> bool {
+-        self.direct_write() || self.smoothing.look().is_some()
++        self.direct_write() || self.smoothing.look().is_some() || self.skia_pens
+     }
+ 
+     /// Whether glyphs in this mode sit on whole-pixel pens: a TrueType-hinted outline's
+--- a/crates/rune/src/tooling/headless.rs
++++ b/crates/rune/src/tooling/headless.rs
+@@ -70,7 +70,7 @@
+     }
+     crate::tooling::interaction::gate::headless();
+     let mut comp = app.compositor.take();
+-    let (srgb_blend, font_smoothing) = (app.srgb_blend, app.font_smoothing);
++    let (srgb_blend, font_smoothing, skia_pens) = (app.srgb_blend, app.font_smoothing, app.skia_pens);
+     let (on_focus, on_ime, on_mods) = (app.on_focus, app.on_ime, app.on_mods);
+     let (on_reopen, on_open_url) = (app.on_reopen, app.on_open_url);
+     // A `--realtime` run stands in for a window, so it starts the app's live work as one does.
+@@ -116,6 +116,7 @@
+     rt.fit_height = fit_height;
+     rt.set_srgb_blend(srgb_blend);
+     rt.set_font_smoothing(font_smoothing);
++    rt.set_skia_pens(skia_pens);
+     rt.set_modifier_keys(modifier_keys);
+     rt.set_tab_visits_controls(tab_visits_controls);
+     if let Some(bars) = args.scroll_bars { rt.set_system_scroll_bars(bars); }
+--- a/crates/rune/src/window.rs
++++ b/crates/rune/src/window.rs
+@@ -494,7 +494,7 @@
+         let (on_focus, on_ime, on_visibility) = (app.on_focus, app.on_ime, app.on_visibility);
+         let titlebar = app.titlebar.filter(|_| !options.borderless);
+         let chrome = app.chrome;
+-        let (srgb_blend, font_smoothing) = (app.srgb_blend, app.font_smoothing);
++        let (srgb_blend, font_smoothing, skia_pens) = (app.srgb_blend, app.font_smoothing, app.skia_pens);
+         let modifier_keys = app.modifier_keys;
+         let tab_visits_controls = app.tab_visits_controls;
+         let fit_height = app.fit_content_height;
+@@ -523,7 +523,7 @@
+         rt.on_visibility = on_visibility;
+         rt.app_ime.hook = on_ime;
+         rt.set_modifier_keys(modifier_keys);
+-        rt.set_srgb_blend(srgb_blend); rt.set_font_smoothing(font_smoothing);
++        rt.set_srgb_blend(srgb_blend); rt.set_font_smoothing(font_smoothing); rt.set_skia_pens(skia_pens);
+         rt.set_system_reduced_motion(crate::platform::preferences::reduced_motion());
+         rt.set_full_keyboard_access(crate::platform::preferences::full_keyboard_access());
+         rt.set_tab_visits_controls(tab_visits_controls);
+--- a/crates/rune/src/windows.rs
++++ b/crates/rune/src/windows.rs
+@@ -256,6 +256,8 @@
+     pub fn srgb_blend(mut self, enabled: bool) -> Self { self.app = self.app.srgb_blend(enabled); self }
+     /// This window's font smoothing (`App::font_smoothing`).
+     pub fn font_smoothing(mut self, mode: crate::FontSmoothing) -> Self { self.app = self.app.font_smoothing(mode); self }
++    /// This window's glyph pens on Skia's quarter pixels (`App::skia_pens`).
++    pub fn skia_pens(mut self, on: bool) -> Self { self.app = self.app.skia_pens(on); self }
+     pub fn on_focus(mut self, f: fn(&mut S, bool, &mut crate::Tx)) -> Self { self.app = self.app.on_focus(f); self }
+     pub fn on_modifiers(mut self, f: fn(&mut S, crate::Mods, &mut crate::Tx)) -> Self { self.app = self.app.on_modifiers(f); self }
+     /// This window going off screen and back, like `App::on_visibility`.
