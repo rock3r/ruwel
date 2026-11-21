@@ -80,7 +80,7 @@ focus only when it changes. `track_window_activation` also sets the flag when th
 arrives. Of the controls so far, only a selected icon button looks different when it is active: it
 turns blue.
 
-In an inactive window, only the window chrome changes colour in Jewel 0.42:
+In an inactive window, only the window chrome changes colour in Jewel 0.43.0 (the two values below were checked on 0.43.0; that nothing else changes was checked on 0.42):
 
 - the title bar uses `titleBar.colors.inactiveBackground`;
 - the window border uses `decoratedWindow.colors.borderInactive`. In Int UI it has the same value
@@ -91,7 +91,7 @@ In an inactive window, only the window chrome changes colour in Jewel 0.42:
 Ruwel's title bar is `ruwel::title_bar` (`rune-intui/src/ruwel/title_bar.rs`). It draws what
 Jewel's `TitleBarImpl` draws (`decorated-window/.../window/TitleBar.kt`). The table lists every
 title bar value and whether it follows window activation. It was checked in the Jewel source at
-the version in this repository and in the 0.42 JAR's bytecode with `javap`.
+the version in this repository (0.43.0) and in the 0.43.0 JAR's bytecode with `javap`.
 
 | Value | Follows activation | Jewel source (`TitleBar.kt`) |
 | --- | --- | --- |

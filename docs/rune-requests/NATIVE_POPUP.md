@@ -20,7 +20,7 @@ place, moving with the window, and gone as soon as the popup closes. Ruwel's pop
 in-window and kept inside it (`clip_position`, `rune-intui/src/ruwel/popup.rs:63-65`).
 
 Closing at once follows Jewel, as read in its source, not measured: in jewel-ui
-0.42.0-263.7307.200, `PopupContainer.kt` and `Popup.kt` have no enter or exit transition, and the
+0.43.0, `PopupContainer.kt` and `Popup.kt` have no enter or exit transition, and the
 combo box composes its popup only while it is visible (`ComboBox.kt:473`, `if (popupVisible) {
 PopupContainer(…) }`), so the popup leaves the screen in the frame it's dismissed.
 

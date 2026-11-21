@@ -377,8 +377,8 @@ without the layer.
 `El::on_key_preview(f)` lets an element see the keys of the control focused inside it before that
 control does, as Compose's `Modifier.onPreviewKeyEvent`. Rune ran an element's `on_key` handlers
 from the focused element out only, so an ancestor heard a key only when every control below it had
-left it. Jewel's `GotItTooltip` takes Escape on its anchor with a preview (`GotItTooltip.kt:259-269`,
-jewel-ui 0.42): with a list combo box in the anchor and its list open, the first Escape dismisses
+left it. Jewel's `GotItTooltip` takes Escape on its anchor with a preview (`GotItTooltip.kt:261-271`,
+jewel-ui 0.43.0): with a list combo box in the anchor and its list open, the first Escape dismisses
 the tooltip and leaves the list open, and the second closes the list. Without a preview, Ruwel's
 anchor heard Escape only after the combo box had closed its list with it.
 
@@ -407,7 +407,7 @@ scenario as the headless oracle measures Jewel's.
 it, as Compose's `LaunchedEffect(Unit)` runs in the frame that first composes its caller. Rune
 reported an element only after a frame drew it (`El::on_visible`, `El::on_layout`), and ran the
 handler a frame later. Jewel's `GotItTooltip` runs `onShow` in a `LaunchedEffect` inside its popup
-(`GotItTooltip.kt:308`, jewel-ui 0.42): in a timed fixture, where a step is two 16 ms frames with
+(`GotItTooltip.kt:308`, jewel-ui 0.43.0): in a timed fixture, where a step is two 16 ms frames with
 its input in the first, Jewel's `onShow` came in the click's step and Ruwel's a step later.
 
 The contract:
@@ -582,7 +582,7 @@ measure.
 - `rune-popup-macos.patch`: each popup on a borderless, non-activating `NSPanel`, a child window
   of the window, placed before its first frame shows and closed as soon as its root starts to
   leave. That follows Jewel as read in its source: `PopupContainer.kt` and `Popup.kt` (jewel-ui
-  0.42.0-263.7307.200) have no enter or exit transition, and the combo box composes its popup only
+  0.43.0) have no enter or exit transition, and the combo box composes its popup only
   while it is visible (`ComboBox.kt:473`). It wasn't measured against Jewel. The panel takes the
   mouse and a local event monitor routes it to the popup. A global event monitor dismisses the
   popups on a press in another app. Each panel draws at its display's scale. The request it prototypes is
