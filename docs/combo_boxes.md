@@ -40,6 +40,13 @@ while its list is open, and the content behind the list keeps its hover and its 
 - **Losing the focus** closes the list: Tab, or a press on another focusable control, which still
   reaches that control.
 - **A click inside the list** that no row takes closes it, as Jewel's `onClick` on the popup does.
+- **A press outside the list** closes it, with any button, and still reaches what it lands on: a
+  secondary or middle press anywhere outside, and a primary press on empty space, which keeps the
+  focus on the field. The popup sees each press without taking it (`El::on_any_press`,
+  rune-ruwel-input.patch). A press on the field is the field's own, which toggles the list, as
+  Jewel turns its outside dismissal off while the field is hovered. Jewel reads that hover from the
+  frame before, so a press in the same frame as a move off the field leaves its list open; Ruwel
+  decides by where the press lands, which is what a person's press after a move does too (#490).
 - **Placement:** below the field when the list fits there, or when there is at least as much room
   below as above; otherwise above it. Then it is kept inside the window, 6 points from its top and
   bottom edges. It opens 2 points from the field and at least as wide as it.
@@ -48,12 +55,6 @@ while its list is open, and the content behind the list keeps its hover and its 
 
 ## What it doesn't do yet
 
-- **A press outside that doesn't move the focus.** Jewel closes the list on a press outside it with
-  any button, unless the field is hovered, and the press still reaches what it lands on. Ruwel
-  closes the list only when the press moves the focus off the field. A press of the secondary or
-  middle button, and a primary press on empty space in a window that keeps the focus there, as
-  Compose does, leave it open. `El::on_any_press` (rune-ruwel-input.patch, #234) now lets an element
-  see a press without taking it, but the combo boxes do not use it yet (#490).
 - **The editable combo box and the menu combo box,** which Jewel builds on the same base as the
   list combo box below.
 

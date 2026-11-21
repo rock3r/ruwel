@@ -1,8 +1,9 @@
 {
   "name": "press_outside",
-  "doc": "Jewel's ComboBox (#205): a press outside the open list, on empty space and with any button, closes it, unless the field is hovered. The list's popup isn't focusable, so the press isn't taken from what it lands on. Rune can't see a press without taking it, so Ruwel's list stays open here: an allowed difference until Rune can (our issue).",
+  "doc": "Jewel's ComboBox (#205, #490): a middle press outside the open list, after the pointer has moved there, closes it, and still reaches what it lands on: the list's popup isn't focusable, so the focus stays on the field. Jewel turns Compose's outside listener off while the field is hovered, and a move and a press in the same frame still find the field hovered, so the press comes a step after its move.",
   "steps": [
     {"op": "click", "key": "combo_top"},
+    {"op": "move", "at": [200, 120]},
     {"op": "click", "at": [200, 120], "button": "middle", "snap": "real_combo_top_middle_outside"}
   ]
 }

@@ -16,9 +16,11 @@
 //!   `on_arrow_up` when it is open; Escape closes it when it is open (415-443).
 //! - Losing the focus closes the list (389-396): Tab, or a press on another focusable control.
 //! - A click inside the popup that no control in it takes closes it (`onClick`, 482).
-//! - A press outside closes it, unless the field is hovered (488-497), and still reaches what it
-//!   lands on. Rune can't see a press without taking it, so a press outside closes the list only
-//!   when it moves the focus off the field (see `ruwel::popup` for the presses that don't).
+//! - A press outside closes it, of any button, unless the field is hovered (488-497), and still
+//!   reaches what it lands on. The popup sees each press without taking it (`El::on_any_press`),
+//!   and a press on the field is the field's, which toggles the list (#490). Jewel reads the hover
+//!   from the last frame, so a press in the same frame as a move off the field leaves its list
+//!   open; Ruwel decides by where the press lands, as a person's press after a move does.
 //!
 //! J is jewel-ui 0.42.0-263.7307.200, the version the oracle runs.
 use super::interaction::track_press;
@@ -106,9 +108,9 @@ fn handlers<S: HasIx>(ops: &Ops<S>) -> PopupHandlers<S> {
     PopupHandlers::dismiss(move |s: &mut S, tx| set_open(s, &a, false, tx)).click(move |s: &mut S, tx| set_open(s, &b, false, tx))
 }
 
-/// The popup's properties: not focusable, as Jewel's combo box asks. Jewel also turns off the
-/// dismissal on a press outside while the field is hovered (488-497); Ruwel's popup can't see a
-/// press outside yet (`ruwel::popup`), so there is nothing to turn off.
+/// The popup's properties: not focusable, as Jewel's combo box asks. Its dismissal on a press
+/// outside, which the popup layer leaves to a popup that isn't focusable, is the popup's own
+/// `on_any_press` in [`popup`].
 fn properties() -> PopupProperties { PopupProperties::NOT_FOCUSABLE }
 
 /// The field: `label` at the start, the chevron at the end, in Jewel's `ComboBoxStyle`. Give it a
@@ -206,6 +208,19 @@ pub(crate) fn popup<S: HasIx>(cx: &Cx<S>, t: &Theme, key: &'static str, popup_ke
         scale: cx.env().scale,
     };
     let field_width = cx.layout(key).map_or(0.0, |r| r[2]);
+    // A press outside the popup closes it, of any button, and still reaches what it lands on, unless
+    // it lands on the field (Jewel's `dismissOnClickOutside && !chevronHovered`, 493): the field's
+    // own press toggles the list. Rune tells the popup of each press without taking it
+    // (`El::on_any_press`), before the press's own actions.
+    let field = cx.window_layout(key);
+    let outside = ops.clone();
+    let on_any_press = move |s: &mut S, seen: rune::el::PressSeen, tx: &mut Tx| {
+        // The inspector's pick veil takes every press while it picks, so a press on the list lands
+        // outside it then; the pick must find the list open, as the popup layer's observer leaves it.
+        if super::inspector::is_picking_active() { return }
+        let on_field = field.is_some_and(|r| seen.at[0] >= r[0] && seen.at[0] < r[0] + r[2] && seen.at[1] >= r[1] && seen.at[1] < r[1] + r[3]);
+        if !seen.on_self && !on_field { set_open(s, &outside, false, tx) }
+    };
     let corner = m.corner_size.resolve(field_width, 0.0);
     let scale = cx.env().scale;
     // `popupShadowAndBorder`: a drop shadow of radius `shadow_size`, offset half of it down; Compose
@@ -216,7 +231,7 @@ pub(crate) fn popup<S: HasIx>(cx: &Cx<S>, t: &Theme, key: &'static str, popup_ke
     // border sits on a pinned overlay after the clipped content so scrolled rows never paint over
     // the border (`PopupContainer.kt:55`, where `Modifier.border` draws after `drawContent()`).
     let container = move || {
-        let base = col().key("Jewel.ComboBox.Popup").min_w(field_width);
+        let base = col().key("Jewel.ComboBox.Popup").min_w(field_width).on_any_press(on_any_press);
         let base = match width { Some(w) => base.w(w), None => base };
         base.fill(c.background).radius(corner)
             .shadow(m.shadow_size / 2.0, blur, c.shadow)
@@ -329,15 +344,48 @@ mod tests {
         assert_eq!(focused(&rt).as_deref(), Some("behind"));
     }
 
-    /// A press on empty space outside the list, in a window that keeps the focus there as Compose
-    /// does, leaves it open: Compose closes it there, but Rune can't see a press without taking it
-    /// (see `ruwel::popup`, and our issue #234).
+    /// A press outside the list closes it, as Compose's outside listener does (#490): a primary
+    /// press on empty space in a window that keeps the focus there, and a secondary or a middle
+    /// press anywhere outside, the field keeping the focus.
     #[test]
-    fn a_press_on_empty_space_leaves_the_list_open() {
+    fn a_press_outside_the_list_closes_it_with_any_button() {
         let mut rt = runtime();
         click(&mut rt, "top");
         press_at(&mut rt, (300.0, 120.0));
+        assert!(!rt.state.open[0], "a primary press on empty space");
+        assert_eq!(focused(&rt).as_deref(), Some("top"), "the empty space keeps the focus where it was");
+        for button in [PointerButton::Secondary, PointerButton::Middle] {
+            click(&mut rt, "top");
+            assert!(rt.state.open[0]);
+            rt.pointer_move(300.0, 200.0); rt.button_down(300.0, 200.0, button); rt.button_up(300.0, 200.0, button); settle(&mut rt);
+            assert!(!rt.state.open[0], "a {button:?} press outside");
+            assert_eq!(focused(&rt).as_deref(), Some("top"));
+        }
+    }
+
+    /// While the inspector picks, its veil takes every press, so a press on the list reads as one
+    /// outside it: the list stays open for the pick, as the popup layer's observer leaves it.
+    #[test]
+    fn a_press_while_the_inspector_picks_leaves_the_list_open() {
+        let mut rt = runtime();
+        click(&mut rt, "top");
+        crate::ruwel::inspector::set_picking_active_for_test(true);
+        press_at(&mut rt, (300.0, 120.0));
+        crate::ruwel::inspector::set_picking_active_for_test(false);
+        assert!(rt.state.open[0], "the pick finds the list open");
+    }
+
+    /// A press on the field doesn't count as outside: it toggles the list, as Jewel's
+    /// `dismissOnClickOutside && !chevronHovered` keeps it from closing and opening again at once.
+    #[test]
+    fn a_press_on_the_field_only_toggles_the_list() {
+        let mut rt = runtime();
+        click(&mut rt, "top");
         assert!(rt.state.open[0]);
+        click(&mut rt, "top");
+        assert!(!rt.state.open[0]);
+        click(&mut rt, "top");
+        assert!(rt.state.open[0], "a third press opens it again");
     }
 
     /// The list opens below a field with room under it, 2 points below and as wide as the field, and

@@ -38,13 +38,10 @@
 //! `ComboBox.kt:250`) leaves the window alone: the focus and the keys stay where they are, the
 //! content behind keeps its hover and takes its presses, and the popup is only drawn over it. Its
 //! opener doesn't call [`opened`] and [`closed`], and handles the keys itself. Compose still
-//! dismisses it on a press outside, without taking the press (P:440-452, L:376-382). This layer
-//! doesn't yet: a control that opens such a popup closes it when it loses the focus, as a primary
-//! press on another control or on empty space moves it. A press of another button, and a primary
-//! press on empty space in a window that keeps the focus there (`preserve_focus_on_press`, as
-//! Compose does), leave the popup open, where Compose closes it. `El::on_any_press`
-//! (rune-ruwel-input.patch, #234) now lets an element see such a press without taking it; the
-//! combo boxes don't use it yet.
+//! dismisses it on a press outside, of any button, without taking the press (P:440-452,
+//! L:376-382). This layer leaves that to the popup's content: the combo boxes' popup sees each
+//! press with `El::on_any_press` (rune-ruwel-input.patch, #234) and closes on one outside it
+//! (#490).
 //!
 use super::HasIx;
 use rune::{Cx, El, KeyEvent, Key, PointerButton, Tx, el};

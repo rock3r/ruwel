@@ -1,0 +1,12 @@
+{
+  "name": "outside_buttons",
+  "doc": "Jewel's ComboBox (#490): presses outside the open list, on empty space, with each button, after the pointer has moved there, as a person's does. The list's popup isn't focusable, so a press outside doesn't move the focus, which stays on the field, and Compose's outside listener closes the list, of any button. Jewel turns that listener off while the field is hovered, and a move and a press in the same frame still find the field hovered, so each press here comes a step after its move. A secondary press, then a primary press on empty space, after the list is opened again (press_outside has the middle press). Each runner records an observation after every step.",
+  "steps": [
+    {"op": "click", "key": "combo_top"},
+    {"op": "move", "at": [200, 120]},
+    {"op": "click", "at": [200, 120], "button": "secondary", "snap": "real_combo_top_secondary_outside"},
+    {"op": "click", "key": "combo_top"},
+    {"op": "move", "at": [200, 120]},
+    {"op": "click", "at": [200, 120], "snap": "real_combo_top_primary_outside"}
+  ]
+}

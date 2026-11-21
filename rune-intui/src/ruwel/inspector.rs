@@ -263,6 +263,10 @@ pub(crate) fn is_picking_active() -> bool {
     PICKING_ACTIVE.get()
 }
 
+/// Sets what [`is_picking_active`] reads, for a test without an inspected window.
+#[cfg(test)]
+pub(crate) fn set_picking_active_for_test(picking: bool) { PICKING_ACTIVE.set(picking) }
+
 /// Records component metadata for `key` when an inspected view pass is running. Zero-cost (`Cell`
 /// read; `props` is not called) when the inspector is idle or disabled.
 #[inline]
