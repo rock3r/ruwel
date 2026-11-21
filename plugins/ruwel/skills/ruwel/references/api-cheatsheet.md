@@ -11,9 +11,10 @@
 
 ## Module Imports and Exports
 
-- **Top-level `ruwel::*`**: `Theme`, `ComponentState`, `HasIx`, `Ix`, `interactive`, `track_window_activation`, `button`, `ButtonKind`, `segmented_control`, `TextField`, `Outline`, `text_field`, `text_field_with_menu`, `circular_progress_indicator`, `indeterminate_horizontal_progress_bar`, `vertically_scrollable_container`, `horizontally_scrollable_container`, `HasScrolls`, `ScrollKeys`, `Scrolls`, `TooltipState`, `tooltip_area`, `tooltip_popup`, `ListComboBoxProps`, `ListComboState`, `list_combo_box`, `list_combo_box_popup`, `badge`, `default_banner`, `inline_banner`, `BannerLink`, `BannerIcon`, `divider`.
+- **Top-level `ruwel::*`**: `Theme`, `ComponentState`, `HasIx`, `Ix`, `interactive`, `track_window_activation`, `button`, `ButtonKind`, `segmented_control`, `TextField`, `Outline`, `text_field`, `text_field_with_menu`, `circular_progress_indicator`, `indeterminate_horizontal_progress_bar`, `vertically_scrollable_container`, `horizontally_scrollable_container`, `HasScrolls`, `ScrollKeys`, `Scrolls`, `TooltipState`, `tooltip_area`, `tooltip_popup`, `ListComboBoxProps`, `ListComboState`, `list_combo_box`, `list_combo_box_popup`, `badge`, `default_banner`, `inline_banner`, `BannerLink`, `BannerIcon`, `BannerMore`, `divider`.
 - **Submodules**:
   - `ruwel::button::{button_tx, styled_button}`
+  - `ruwel::banner::{more_entries, MAX_LINK_ACTIONS}`: a banner with more than three link actions takes `Some(&BannerMore::new(key, open, on_open, menu_props))`, and the app shows `menu::popup_menu(cx, s, t, icons, menu_props, more_entries(&links))` at the window root while it is open
   - `ruwel::link::dropdown_link` (a link that opens a menu)
   - `ruwel::menu::{popup_menu, MenuEntry, MenuProps}`
   - `ruwel::text_context_menu::{HasTextMenu, TextMenuKeys, TextMenuState, text_context_menu}`

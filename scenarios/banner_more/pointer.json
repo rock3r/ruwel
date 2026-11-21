@@ -1,0 +1,15 @@
+{
+  "name": "pointer",
+  "doc": "The pointer on the banners' More links (#486). A click on the information banner's More opens its menu of Logs and Help; a click on Help runs it and closes the menu. A click on the warning banner's More opens its menu of Later, Notes and Ignore; a click on Ignore runs it. The dark block's More opens its own menu, which a click on empty space closes. Each runner records an observation after every step.",
+  "steps": [
+    {"op": "move", "key": "bm_info_more", "snap": "real_more_hovered"},
+    {"op": "click", "key": "bm_info_more", "snap": "real_info_more_open"},
+    {"op": "move", "key": "bm_info_help"},
+    {"op": "click", "key": "bm_info_help", "snap": "real_info_help_clicked"},
+    {"op": "click", "key": "bm_warning_more", "snap": "real_warning_more_open"},
+    {"op": "move", "key": "bm_warning_ignore"},
+    {"op": "click", "key": "bm_warning_ignore"},
+    {"op": "click", "key": "dark_bm_info_more", "snap": "real_dark_info_more_open"},
+    {"op": "click", "at": [440, 500], "snap": "real_dark_more_outside_closes"}
+  ]
+}

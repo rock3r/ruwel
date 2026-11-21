@@ -147,6 +147,7 @@ registry! {
     split_buttons,
     popup_wide,
     dropdown_links,
+    banner_more,
     speed_search_lists,
     speed_search_trees,
     tooltips,

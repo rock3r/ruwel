@@ -1,0 +1,19 @@
+{
+  "name": "keyboard",
+  "doc": "The keyboard on the banners' More links (#486). Tab moves through Resume, Settings and the information banner's More; Enter opens its menu, Down focuses Logs, and Enter runs it, closes the menu and gives the focus back to More. Tab then reaches the warning banner's Update, Skip and More; Space opens its menu, Down twice focuses Notes, and Escape closes the menu without running it. Each runner records an observation after every step.",
+  "steps": [
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Tab", "snap": "real_more_focused"},
+    {"op": "key", "name": "Enter", "snap": "real_more_enter_opens"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Enter", "snap": "real_logs_entered"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Space"},
+    {"op": "key", "name": "Down"},
+    {"op": "key", "name": "Down", "snap": "real_notes_focused"},
+    {"op": "key", "name": "Escape", "snap": "real_escape_closes"}
+  ]
+}

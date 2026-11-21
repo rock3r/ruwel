@@ -31,7 +31,7 @@ fn block(s: &State, dark: bool, scale: f32) -> El {
     let close = [BannerIcon::new(k("info_close", "dark_info_close"), "Close", AllIconsKeys::General::Close, |s: &mut State| s.closed += 1)];
     let retry = [BannerLink::new(k("error_retry", "dark_error_retry"), "Retry", |s: &mut State| s.retried += 1)];
     let banner = |kind, message, links: &[BannerLink<State>], icons: &[BannerIcon<State>], key| {
-        default_banner(s, t, &s.icons, scale, kind, message, links, icons).w_full().key(key)
+        default_banner(s, t, &s.icons, scale, kind, message, links, None, icons).w_full().key(key)
     };
     col().w_full().h(224.0).fill(t.global_colors.panel_background).padding(12.0).gap(8.0)
         .child(banner(BannerKind::Information, "Indexing is paused.", &links, &close, k("banner_info", "dark_banner_info")))

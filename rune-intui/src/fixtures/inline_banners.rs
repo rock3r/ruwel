@@ -32,10 +32,10 @@ fn block(s: &State, dark: bool, scale: f32) -> El {
     let details = [BannerLink::new(k("inline_details", "dark_inline_details"), "Details", |s: &mut State| s.details += 1)];
     col().w_full().h(240.0).fill(t.global_colors.panel_background).padding(12.0).gap(8.0)
         .child(inline_banner(s, t, &s.icons, scale, BannerKind::Information, Some("Update available"), "Version 2.4 is ready to install.",
-            &links, &close).w_full().key(k("inline_info", "dark_inline_info")))
-        .child(inline_banner(s, t, &s.icons, scale, BannerKind::Error, None, "The connection was refused.", &details, &[])
+            &links, None, &close).w_full().key(k("inline_info", "dark_inline_info")))
+        .child(inline_banner(s, t, &s.icons, scale, BannerKind::Error, None, "The connection was refused.", &details, None, &[])
             .w_full().key(k("inline_error", "dark_inline_error")))
-        .child(inline_banner(s, t, &s.icons, scale, BannerKind::Success, None, "All tests passed.", &[], &[])
+        .child(inline_banner(s, t, &s.icons, scale, BannerKind::Success, None, "All tests passed.", &[], None, &[])
             .w_full().key(k("inline_success", "dark_inline_success")))
 }
 

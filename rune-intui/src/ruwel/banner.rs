@@ -11,13 +11,15 @@
 //! as Jewel's are.
 //!
 //! Jewel shows up to three link actions. With more, it shows the first two and a "More" dropdown
-//! link with the rest. Ruwel shows the same first two and leaves "More" out, so the rest cannot be
-//! reached. `ruwel::link::dropdown_link` exists since #115; #486 tracks using it here. See
-//! `docs/layout.md`.
+//! link (`ruwel::link::dropdown_link`) whose menu holds the rest and runs their actions, as Ruwel
+//! does (#486). The menu's state is the app's, as any dropdown link's: a banner with more than three
+//! links takes a [`BannerMore`], and the app shows [`more_entries`] with `menu::popup_menu` at the
+//! window root while the menu is open. See `docs/layout.md`.
 use std::rc::Rc;
 use super::divider::{DividerLook, Orientation, divider_with};
 use super::icons::{AllIconsKeys, IconHints, IconKey};
 use super::theme::BannerStyle;
+use super::menu::{MenuEntry, MenuItem, MenuProps};
 use super::{HasIx, Icons, Theme, icon_action_button, link};
 use rune::{El, row, col};
 
@@ -65,6 +67,48 @@ impl<S> BannerIcon<S> {
     }
 }
 
+/// A banner's "More" dropdown link, which it shows when it has more than [`MAX_LINK_ACTIONS`] link
+/// actions: the link's key, whether its menu is open, what opening it does (set the app's flag and
+/// call `popup::opened` with the menu's key), and the menu's props, anchored to `key`. Jewel labels
+/// the link "More" (`action.text.more`).
+pub struct BannerMore<S> {
+    pub key: &'static str,
+    pub open: Rc<dyn Fn(&S) -> bool>,
+    pub on_open: Rc<dyn Fn(&mut S)>,
+    pub menu: MenuProps<S>,
+}
+
+impl<S> BannerMore<S> {
+    pub fn new(key: &'static str, open: impl Fn(&S) -> bool + 'static, on_open: impl Fn(&mut S) + 'static, menu: MenuProps<S>) -> Self {
+        BannerMore { key, open: Rc::new(open), on_open: Rc::new(on_open), menu }
+    }
+}
+
+/// The label of Jewel's "More" dropdown link, IntelliJ's `action.text.more`.
+pub const MORE_LABEL: &str = "More";
+
+/// The items of a banner's "More" menu: the link actions it doesn't show, each keyed and labelled as
+/// its link and running its action, as Jewel's `items(allActions.drop(visibleItems))`. Give them to
+/// `menu::popup_menu` with the [`BannerMore`]'s props while its menu is open.
+pub fn more_entries<S: 'static>(links: &[BannerLink<S>]) -> Vec<MenuEntry<S>> {
+    links.iter().skip(visible_links(links.len())).map(|l| MenuEntry::Item(MenuItem::new(l.key, l.label, action(&l.on_click)))).collect()
+}
+
+/// The banner's link actions: the ones it shows as links, then its "More" dropdown link when it has
+/// more than [`MAX_LINK_ACTIONS`]. Without a [`BannerMore`] the rest could not be reached, so that
+/// panics.
+#[track_caller]
+fn link_actions<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, links: &[BannerLink<S>], more: Option<&BannerMore<S>>) -> Vec<El> {
+    let mut out: Vec<El> = links.iter().take(visible_links(links.len())).map(|l| link(s, t, scale, l.key, l.label, true, action(&l.on_click))).collect();
+    if links.len() > MAX_LINK_ACTIONS {
+        let more = more.unwrap_or_else(|| panic!("a banner with {} link actions needs a BannerMore for the ones after the second", links.len()));
+        let (open, on_open) = (more.open.clone(), more.on_open.clone());
+        out.push(super::link::dropdown_link(s, t, icons, scale, more.key, MORE_LABEL, true, move |s: &S| open(s),
+            move |s: &mut S| on_open(s), &more.menu, more_entries(links)));
+    }
+    out
+}
+
 /// The callback of an action, as the closure a link or an icon action button takes.
 fn action<S: 'static>(f: &Rc<dyn Fn(&mut S)>) -> impl Fn(&mut S) + Clone + 'static {
     let f = f.clone();
@@ -84,7 +128,7 @@ pub fn visible_links(count: usize) -> usize { if count > MAX_LINK_ACTIONS { MAX_
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn default_banner<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, kind: BannerKind, message: &'static str,
-                                links: &[BannerLink<S>], icon_actions: &[BannerIcon<S>]) -> El {
+                                links: &[BannerLink<S>], more: Option<&BannerMore<S>>, icon_actions: &[BannerIcon<S>]) -> El {
     let style = kind.style(&t.default_banner);
     let (c, m) = (&style.colors, &style.metrics);
     let line = || divider_with(t, Orientation::Horizontal, DividerLook { color: Some(c.border), ..Default::default() }).w_full();
@@ -96,7 +140,7 @@ pub fn default_banner<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, kin
         .child(row().grow(1.0).w(0.0).child(super::wrapping::wrapping_text(&t.default_text_style, scale, message).color(t.content_color)));
     if !links.is_empty() || !icon_actions.is_empty() {
         let mut actions = row().gap(8.0).center_y();
-        for l in links.iter().take(visible_links(links.len())) { actions = actions.child(link(s, t, scale, l.key, l.label, true, action(&l.on_click))); }
+        actions = actions.children(link_actions(s, t, icons, scale, links, more));
         for i in icon_actions { actions = actions.child(icon_action_button(s, t, icons, scale, i.key, i.label, i.icon, true, action(&i.on_click))); }
         body = body.child(row().w(8.0)).child(actions);
     }
@@ -123,7 +167,7 @@ const SPACING: f32 = 8.0;
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn inline_banner<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, kind: BannerKind, title: Option<&'static str>,
-                               message: &'static str, links: &[BannerLink<S>], icon_actions: &[BannerIcon<S>]) -> El {
+                               message: &'static str, links: &[BannerLink<S>], more: Option<&BannerMore<S>>, icon_actions: &[BannerIcon<S>]) -> El {
     let style = kind.style(&t.inline_banner);
     let (c, m) = (&style.colors, &style.metrics);
     let icon = icons.icon_themed(kind.icon().new_ui_path(), &IconHints::int_ui(t.is_dark), 16.0, scale).size(16.0, 16.0).role("image");
@@ -144,7 +188,7 @@ pub fn inline_banner<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, kind
         // Jewel's action row always lays out its "More" dropdown link, 16 points tall, even when it
         // hides it, so the row is at least 16 points tall and the links are centred in it.
         let mut row_of_links = row().flex_wrap().gap(16.0).min_h(MORE_HEIGHT).center_y();
-        for l in links.iter().take(visible_links(links.len())) { row_of_links = row_of_links.child(link(s, t, scale, l.key, l.label, true, action(&l.on_click))); }
+        row_of_links = row_of_links.children(link_actions(s, t, icons, scale, links, more));
         column = column.child(row().h(SPACING)).child(row_of_links);
     }
     let body = row().w_full().items_start()
@@ -198,8 +242,8 @@ mod tests {
             for (r, (link_key, close_key)) in [("resume_0", "close_0"), ("resume_1", "close_1")].into_iter().enumerate() {
                 let links = [BannerLink::new(link_key, "Resume", move |s: &mut Rows| s.resumed[r] += 1)];
                 let close = [BannerIcon::new(close_key, "Close", AllIconsKeys::General::Close, move |s: &mut Rows| s.closed[r] += 1)];
-                let b = if r == 0 { default_banner(s, &t, &s.icons, 2.0, BannerKind::Information, "Paused.", &links, &close) }
-                    else { inline_banner(s, &t, &s.icons, 2.0, BannerKind::Information, None, "Paused.", &links, &close) };
+                let b = if r == 0 { default_banner(s, &t, &s.icons, 2.0, BannerKind::Information, "Paused.", &links, None, &close) }
+                    else { inline_banner(s, &t, &s.icons, 2.0, BannerKind::Information, None, "Paused.", &links, None, &close) };
                 c = c.child(b.w(360.0));
             }
             c

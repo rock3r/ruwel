@@ -113,6 +113,9 @@ struct App {
     sort_open: bool,
     sort_menu: super::menu::MenuState,
     sort_by: &'static str,
+    /// The Layout page's banner with four link actions: whether its More menu is open, and its state.
+    bn_more_open: bool,
+    bn_more_menu: super::menu::MenuState,
     run_menu: super::menu::MenuState,
     ran: Option<&'static str>,
     /// The Combo boxes page: whether its list is open, and the day chosen in it.
@@ -141,7 +144,7 @@ impl Default for App {
               got_it_image: super::got_it::GotItImage::png("sc_got_it_rich_image", include_bytes!(concat!(env!("OUT_DIR"), "/got_it_image.png")),
                   Some("A sample image"), true),
               run_open: false, run_menu: Default::default(), ran: None,
-              sort_open: false, sort_menu: Default::default(), sort_by: "name", combo_open: false, combo_choice: 0, fruit: ListComboState::default(),
+              sort_open: false, sort_menu: Default::default(), sort_by: "name", bn_more_open: false, bn_more_menu: Default::default(), combo_open: false, combo_choice: 0, fruit: ListComboState::default(),
               search_files: showcase_search_files(), file_search: Default::default(),
               search_tree: showcase_search_tree(), tree_search: Default::default(), tips: Default::default(),
               inspector: super::inspector::Inspector::default() }
@@ -360,12 +363,14 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
                 .child(badge(s, cx, t, "bdg_off", "Off", &t.badge.blue_secondary, false, Some(|_: &mut App| {}))))
             .child(caption(t, "Badges (Badge): New is clickable, Off is disabled".into()))
             .child(default_banner(s, t, icons, scale, BannerKind::Information, "Indexing is paused.",
-                &[BannerLink::new("bn_resume", "Resume", |s: &mut App| s.clicks += 1)],
+                &[BannerLink::new("bn_resume", "Resume", |s: &mut App| s.clicks += 1)], None,
                 &[BannerIcon::new("bn_close", "Close", AllIconsKeys::General::Close, |s: &mut App| s.clicks += 1)]).w(480.0))
-            .child(default_banner(s, t, icons, scale, BannerKind::Warning, "The SDK is out of date.", &[], &[]).w(480.0))
+            .child(default_banner(s, t, icons, scale, BannerKind::Warning, "The SDK is out of date.", &[], None, &[]).w(480.0))
             .child(caption(t, "Default banners (DefaultInformationBanner, DefaultWarningBanner)".into()))
+            .child(default_banner(s, t, icons, scale, BannerKind::Error, "The build failed.", &bn_more_links(), Some(&bn_more()), &[]).w(480.0))
+            .child(caption(t, "A banner with four link actions: the banner More menu holds Logs and Report".into()))
             .child(inline_banner(s, t, icons, scale, BannerKind::Information, Some("Update available"), "Version 2.4 is ready to install.",
-                &[BannerLink::new("ib_update", "Update", |s: &mut App| s.clicks += 1)],
+                &[BannerLink::new("ib_update", "Update", |s: &mut App| s.clicks += 1)], None,
                 &[BannerIcon::new("ib_close", "Close", AllIconsKeys::General::Close, |s: &mut App| s.clicks += 1)]).w(480.0))
             .child(caption(t, "An inline banner with a title (InlineInformationBanner)".into()))
             .child(horizontal_progress_bar(t, 0.3).w(240.0))
@@ -520,6 +525,12 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
         let none;
         let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
         return root.child(super::menu::popup_menu(cx, s, t, icons, edit_props(), edit_entries()));
+    }
+    // And the Layout page's banner More menu.
+    if s.section == LAYOUT && s.bn_more_open {
+        let none;
+        let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
+        return root.child(super::menu::popup_menu(cx, s, t, icons, bn_more_props(), super::banner::more_entries(&bn_more_links())));
     }
     // And the Links page's dropdown link's menu.
     if s.section == 3 && s.sort_open {
@@ -1010,6 +1021,24 @@ fn sort_props() -> super::menu::MenuProps<App> {
         state: |s| &s.sort_menu, state_mut: |s| &mut s.sort_menu,
         on_dismiss: std::rc::Rc::new(|s: &mut App, _, tx| { s.sort_open = false; popup::closed(s, tx) }),
     }
+}
+
+/// The Layout page's banner with four link actions, two of them in its More menu.
+fn bn_more_links() -> [BannerLink<App>; 4] {
+    [BannerLink::new("bn_retry", "Retry", |s: &mut App| s.clicks += 1), BannerLink::new("bn_details", "Details", |s: &mut App| s.clicks += 1),
+     BannerLink::new("bn_logs", "Logs", |s: &mut App| s.clicks += 1), BannerLink::new("bn_report", "Report", |s: &mut App| s.clicks += 1)]
+}
+
+fn bn_more_props() -> super::menu::MenuProps<App> {
+    super::menu::MenuProps {
+        key: "bn_more_menu", anchor: "bn_more", alignment: super::menu_position::HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
+        state: |s| &s.bn_more_menu, state_mut: |s| &mut s.bn_more_menu,
+        on_dismiss: std::rc::Rc::new(|s: &mut App, _, tx| { s.bn_more_open = false; popup::closed(s, tx) }),
+    }
+}
+
+fn bn_more() -> super::banner::BannerMore<App> {
+    super::banner::BannerMore::new("bn_more", |s: &App| s.bn_more_open, |s: &mut App| { s.bn_more_open = true; popup::opened(s, "bn_more_menu") }, bn_more_props())
 }
 
 /// The orders the dropdown link offers.

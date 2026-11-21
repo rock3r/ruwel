@@ -179,7 +179,7 @@ optional actions. Ruwel's `default_banner` is Jewel's `DefaultInformationBanner`
 
 ```rust
 default_banner(s, t, icons, scale, BannerKind::Information, "Indexing is paused.",
-    &[BannerLink::new("resume", "Resume", |s| s.resume())],
+    &[BannerLink::new("resume", "Resume", |s| s.resume())], None,
     &[BannerIcon::new("close", "Close", AllIconsKeys::General::Close, |s| s.close())])
 ```
 
@@ -201,12 +201,32 @@ and `General.BalloonError`.
 
 ![Default banners in a light and a dark block: information with Resume, Settings and a close icon, success, warning, and error with Retry](img/banners.png)
 
+### The banner More menu
+
+A banner shows up to three link actions. With more, it shows the first two and a "More" dropdown
+link whose menu holds the rest, as Jewel's does (#486). The menu runs a link action when an item is
+clicked or picked with Enter or Space, and closes. Its state is the app's, as any dropdown link's:
+give the banner a `BannerMore` with the More link's key, whether its menu is open, what opening it
+does, and the menu's props, anchored to that key. Then show the menu at the window root while it is
+open, with the link actions the banner doesn't show:
+
+```rust
+let more = BannerMore::new("more", |s: &App| s.more_open,
+    |s: &mut App| { s.more_open = true; popup::opened(s, "more_menu") }, more_props());
+default_banner(s, t, icons, scale, BannerKind::Error, "The build failed.", &links, Some(&more), &[])
+// At the window root:
+if s.more_open { root = root.child(popup_menu(cx, s, t, icons, more_props(), more_entries(&links))) }
+```
+
+A banner with more than three link actions and no `BannerMore` panics, since the rest could not
+be reached. Inline banners take a `BannerMore` the same way.
+
+![Banners with four and five link actions in a light and a dark block: Resume, Settings and More, its menu open over Logs and Help; Update, Skip and More](img/banner-more.png)
+
 ### Where Ruwel differs from Jewel
 
-Jewel shows up to three link actions. With more, it shows the first two and a "More" dropdown link
-that opens the rest. Ruwel shows the same first two, but no "More", so the others cannot be reached.
-Ruwel has a dropdown link since #115, and #486 tracks using it here. Jewel also hides link actions that do not fit
-the banner's width; Ruwel lets them overflow.
+Jewel also hides link actions that do not fit the banner's width, and moves them into its More
+menu. Ruwel lets them overflow.
 
 ### How default banners are tested
 
@@ -216,12 +236,17 @@ banner actions come from a small DSL that takes no test tag, so the Jewel fixtur
 keys (#170). Its scenario, `keyboard`, moves focus through the actions with Tab and activates each
 one with Space or Enter, and compares the focus and how many times each action ran.
 
+The `banner_more` parity fixture shows a default banner with four link actions and an inline
+banner with five, in a light and a dark block, and compares their More links and menus with
+Jewel's. Its scenarios, `pointer` and `keyboard`, open each menu with a click and with Enter or
+Space, run an item, and close a menu with a click outside it and with Escape.
+
 The tests in `rune-intui/src/ruwel/banner.rs` check each kind's colours and icon, and how many link
 actions show. The theme comparison checks `theme.default_banner` and `theme.inline_banner` against
 Jewel's styling dump.
 
-The showcase's Layout page has an information banner with an action and a close icon, and a
-warning banner.
+The showcase's Layout page has an information banner with an action and a close icon, a warning
+banner, and an error banner with four link actions, two of them in its More menu.
 
 ## Inline banners
 
@@ -232,7 +257,7 @@ bold title:
 
 ```rust
 inline_banner(s, t, icons, scale, BannerKind::Information, Some("Update available"),
-    "Version 2.4 is ready to install.", &links, &icon_actions)
+    "Version 2.4 is ready to install.", &links, None, &icon_actions)
 ```
 
 ### What an inline banner draws
