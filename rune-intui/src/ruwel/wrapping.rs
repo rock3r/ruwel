@@ -42,7 +42,8 @@ pub fn wrapping(style: &TextStyle, scale: f32, el: El) -> El {
     };
     let (top, bottom, min) = margins(&c);
     let font = rune::TextStyle { line_height: c.middle / scale, ..style.to_rune() };
-    let el = el.font(font).rounded_lines().wrap().mt(-top / scale).mb(-bottom / scale);
+    let el = el.font(font).rounded_lines().wrap().mt(-top / scale).mb(-bottom / scale)
+        .line_boxes(lift(&c, top) / scale, top / scale, bottom / scale, min.unwrap_or(0.0) / scale);
     match min { Some(h) => el.min_h(h / scale), None => el }
 }
 
@@ -110,6 +111,17 @@ fn margins(c: &ComposeLines) -> (f32, f32, Option<f32>) {
     let min = (one < c.single).then_some(c.middle + c.single - one);
     (top, trim - top, min)
 }
+
+/// How far Compose's line boxes sit above Rune's on the same glyphs, in device pixels, for a text
+/// that [`wrapping_text`] pulls up by `top`. Compose's line k (from 0, past the first) starts at
+/// `first + (k - 1) * middle` below the text's top, Rune's at `k * middle - top`: the same lift for
+/// every line, since both step by a middle line. Rune centres a line's leading on the font, where
+/// Compose's proportional alignment puts more of it above the baseline (#464): 1 px for Inter 13
+/// on 17 at 2x, whose middle lines end 0.5 pt higher than Rune's. With
+/// [`El::line_boxes`](rune::El::line_boxes) the caret, the selection and a scroll that reveals the
+/// caret take Compose's boxes, kept inside the text: its first line from the text's top, its last
+/// to the text's bottom, Compose's trimmed first and last lines.
+fn lift(c: &ComposeLines, top: f32) -> f32 { c.middle - top - c.first }
 
 #[cfg(test)]
 mod tests {

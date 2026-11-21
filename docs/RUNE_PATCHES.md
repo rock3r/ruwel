@@ -35,7 +35,8 @@ and `crates/rune/src/runtime/frame.rs` (also changed by `rune-ruwel-input.patch`
 modules and to hook its input routing into the frame. `rune-popup-probe.patch` changes
 `crates/rune/src/lib.rs` (also changed by `rune-inline-box.patch`), to declare
 `rune::native_popup_probe`. Every other popup patch owns its files
-([POPUP_HOSTS.md](POPUP_HOSTS.md), section 3).
+([POPUP_HOSTS.md](POPUP_HOSTS.md), section 3). `rune-skia-pens.patch` and `rune-line-boxes.patch`
+change files that earlier patches change too and go on after them, last; their sections say which.
 
 ## rune-underline.patch
 
@@ -676,6 +677,38 @@ with another mask.
 
 The patch changes `text.rs` (the field, its setter and getter) and `window.rs` (one setter call),
 which earlier patches change too, in lines of its own; it goes on last.
+
+## rune-line-boxes.patch
+
+This patch lets a text move its line boxes off Rune's lines (#464). `El::line_boxes(lift, top,
+bottom, min_height)` draws the caret, the selection and the link boxes `lift` points above the
+lines Rune lays out, and keeps them between `top` points below the text's top and `bottom` points
+above its bottom. The text's bottom is its lines' or `min_height` points down, whichever is
+lower: a text taller than its lines (`El::min_h`) keeps its boxes to the height it shows. The
+glyphs stay where they are. A scroll that reveals the caret takes the same box.
+
+Ruwel's wrapped text (`ruwel::wrapping`) is laid out at Compose's middle line pitch and pulled into
+place with margins, so its glyphs sit on Jewel's rows. Its line boxes did not: Rune centres a
+line's leading on the font, where Compose's proportional alignment puts more of it above the
+baseline, so Compose's line boxes sit higher on the same glyphs, by `middle - top margin - first
+line` device pixels, the same for every line: 1 px for Inter 13 on 17 at 2x. A text area's caret
+on a middle line ended 0.5 pt lower than Jewel's, and moving it past the area's bottom scrolled
+0.5 pt further than Jewel at each line (15, 32.5, 50 and 67.5 points against 14.5, 32, 49.5 and
+67 in the text_areas fixture). With the lift, and the box kept inside the text, which gives
+Compose's trimmed first and last lines, the area scrolls as Jewel's does.
+`text_field`'s `down_reveals_the_caret_s_line_as_compose_boxes_it` checks the four offsets and
+fails without the lift; Rune's `line_boxes_lift_the_caret_and_keep_it_inside_the_text` checks
+the box on a first, a middle and a last line. At 1.75x, Inter 13 on 17 has lines of 28, 30 and 29
+px, and one line takes a minimum height of 31 px less 3 px of margins; measured from the layout's
+30 px the box of one line was 27 px, against Compose's 28. `text_field`'s
+`a_one_line_area_s_caret_is_compose_s_single_line_at_1_75x` and Rune's
+`line_boxes_keep_to_a_minimum_height` fail without the minimum height.
+
+The patch adds an argument for the scale to `trim_box` in `text/line_metrics.rs` and so changes
+its callers in `runtime/paint/helpers.rs`, `runtime/selection/caret.rs`,
+`runtime/selection/links.rs` and `runtime/selection/selectable.rs`, and the setting in `el.rs`,
+`el/text.rs`, `el/text_spec.rs` and `runtime/line_trim_tests.rs`. `rune-line-trim.patch` changes
+all of these files too, so this patch goes on after it, last.
 
 ## Updating Rune
 

@@ -828,6 +828,43 @@ mod tests {
         rt.frame(1.0);
     }
 
+    /// Down past the area's bottom scrolls just far enough to show the caret's line as Compose
+    /// boxes it, a middle line ending 0.5 pt higher than Rune lays it out (`ruwel::wrapping`'s line
+    /// boxes, #464): 14.5, 32, 49.5 and 67 points for lines 4 to 7, as Jewel's area in the
+    /// text_areas fixture scrolls.
+    #[test]
+    fn down_reveals_the_caret_s_line_as_compose_boxes_it() {
+        let mut rt = area_runtime(&(1..=8).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n"));
+        let r = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("notes")).unwrap().rect;
+        rt.pointer_down(r[0] + 40.0, r[1] + 8.0);
+        rt.pointer_up(r[0] + 40.0, r[1] + 8.0);
+        rt.frame(5.0 / 60.0);
+        assert_eq!((rt.state.edit.range().0 <= "line 1".len(), rt.state.scrolls.offset("notes")), (true, 0.0), "the caret is on the first line");
+        let mut offsets = Vec::new();
+        for i in 0..6 {
+            rt.key(KeyEvent { key: Key::Down, mods: Mods::default() });
+            for f in 0..3 { rt.frame(f64::from(6 + 3 * i + f) / 60.0); }
+            offsets.push(rt.state.scrolls.offset("notes"));
+        }
+        assert_eq!(offsets[2..], [14.5, 32.0, 49.5, 67.0], "{offsets:?}");
+    }
+
+    /// A one-line area's caret spans Compose's single line at 1.75x, 28 px, though the text is
+    /// laid out at a 30 px middle line and takes a minimum height of 31 px less its margins
+    /// (`ruwel::wrapping`): the line box stays inside the height the text shows, not its layout's.
+    #[test]
+    fn a_one_line_area_s_caret_is_compose_s_single_line_at_1_75x() {
+        let s = Area { edit: TextEdit::new("one"), ..Area::default() };
+        let mut rt = crate::ruwel::fonts::runtime(s, area_view, (200.0, 100.0), Env::new(false, 1.75));
+        for i in 0..4 { rt.frame(f64::from(i) / 60.0); }
+        rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        for i in 4..8 { rt.frame(f64::from(i) / 60.0); }
+        let c = Theme::light().default_text_style.compose_lines(1.75).unwrap();
+        assert_eq!((c.middle, c.single), (30.0, 28.0));
+        let caret = rt.elements().into_iter().find_map(|e| e.caret).expect("a caret");
+        assert_eq!((caret[3] * 1.75).round(), c.single, "{caret:?}");
+    }
+
     #[test]
     fn a_text_area_breaks_the_line_on_return() {
         let mut rt = area_runtime("one");

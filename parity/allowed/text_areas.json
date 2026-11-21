@@ -3,66 +3,6 @@
   "version": 1,
   "entries": [
     {
-      "id": "text-areas-scroll-caret-line-box-step-5",
-      "check": "behaviour",
-      "target": {
-        "fixture": "text_areas",
-        "scenario": "scroll",
-        "step": 5,
-        "field": "area_long_offset"
-      },
-      "allow": {
-        "rune": 15.0
-      },
-      "reason": "text_areas (#464): moving the caret down past the long area's bottom, Ruwel reveals a caret whose line box ends 0.5 pt lower than Compose's, so it scrolls 0.5 pt further than Jewel at each line. Ruwel lays wrapped lines at Compose's middle height with a 1 pt top margin (ruwel::wrapping): line k ends at 17.5(k+1) - 1 pt, Compose's at 17.5(k+1) - 1.5 pt for Inter 13 at 2x. The glyphs sit on Jewel's rows. Measured headless at 2x: Jewel 14.5, Rune 15.0.",
-      "owner": "#464"
-    },
-    {
-      "id": "text-areas-scroll-caret-line-box-step-6",
-      "check": "behaviour",
-      "target": {
-        "fixture": "text_areas",
-        "scenario": "scroll",
-        "step": 6,
-        "field": "area_long_offset"
-      },
-      "allow": {
-        "rune": 32.5
-      },
-      "reason": "text_areas (#464): moving the caret down past the long area's bottom, Ruwel reveals a caret whose line box ends 0.5 pt lower than Compose's, so it scrolls 0.5 pt further than Jewel at each line. Ruwel lays wrapped lines at Compose's middle height with a 1 pt top margin (ruwel::wrapping): line k ends at 17.5(k+1) - 1 pt, Compose's at 17.5(k+1) - 1.5 pt for Inter 13 at 2x. The glyphs sit on Jewel's rows. Measured headless at 2x: Jewel 32.0, Rune 32.5.",
-      "owner": "#464"
-    },
-    {
-      "id": "text-areas-scroll-caret-line-box-step-7",
-      "check": "behaviour",
-      "target": {
-        "fixture": "text_areas",
-        "scenario": "scroll",
-        "step": 7,
-        "field": "area_long_offset"
-      },
-      "allow": {
-        "rune": 50.0
-      },
-      "reason": "text_areas (#464): moving the caret down past the long area's bottom, Ruwel reveals a caret whose line box ends 0.5 pt lower than Compose's, so it scrolls 0.5 pt further than Jewel at each line. Ruwel lays wrapped lines at Compose's middle height with a 1 pt top margin (ruwel::wrapping): line k ends at 17.5(k+1) - 1 pt, Compose's at 17.5(k+1) - 1.5 pt for Inter 13 at 2x. The glyphs sit on Jewel's rows. Measured headless at 2x: Jewel 49.5, Rune 50.0.",
-      "owner": "#464"
-    },
-    {
-      "id": "text-areas-scroll-caret-line-box-step-8",
-      "check": "behaviour",
-      "target": {
-        "fixture": "text_areas",
-        "scenario": "scroll",
-        "step": 8,
-        "field": "area_long_offset"
-      },
-      "allow": {
-        "rune": 67.5
-      },
-      "reason": "text_areas (#464): moving the caret down past the long area's bottom, Ruwel reveals a caret whose line box ends 0.5 pt lower than Compose's, so it scrolls 0.5 pt further than Jewel at each line. Ruwel lays wrapped lines at Compose's middle height with a 1 pt top margin (ruwel::wrapping): line k ends at 17.5(k+1) - 1 pt, Compose's at 17.5(k+1) - 1.5 pt for Inter 13 at 2x. The glyphs sit on Jewel's rows. Measured headless at 2x: Jewel 67.0, Rune 67.5.",
-      "owner": "#464"
-    },
-    {
       "id": "text-areas-long-caret-last-line-box",
       "check": "pixels",
       "target": {
@@ -73,8 +13,8 @@
       "allow": {
         "max": 11.003
       },
-      "reason": "text_areas (#464): with the caret on the long area's last line, Rune draws it over the line's trimmed box, 28 px tall at 2x, where Compose's cursor spans the whole last line, 34 px: Ruwel's wrapped lines (ruwel::wrapping) don't have Compose's line boxes. The text and the scroll offset are Jewel's. Measured on screen at 2x in gate run 44891912236: text_ink_delta 11.",
-      "owner": "#464"
+      "reason": "text_areas (#479): with the caret on the long area's last line, Rune draws it over the middle 80% of the line box, 27 px tall and 3 px wide at 2x, where Compose's cursor spans the line, 33 px, and is 2 px wide. The line box and the scroll offset are Jewel's (#464). Measured on screen at 2x in gate run 44891912236: text_ink_delta 11.",
+      "owner": "#479"
     }
   ]
 }
