@@ -1,0 +1,15 @@
+{
+  "name": "ruwel",
+  "description": "Agent plugins for building apps with Ruwel",
+  "owner": {
+    "name": "Sebastiano Poggi",
+    "url": "https://github.com/rock3r"
+  },
+  "plugins": [
+    {
+      "name": "ruwel",
+      "source": "./plugins/ruwel",
+      "description": "Build, style, debug and test IntelliJ New UI (Jewel-parity) desktop interfaces in Rust with the ruwel crate and Rune."
+    }
+  ]
+}

@@ -1,0 +1,97 @@
+import json
+import os
+import pathlib
+import shutil
+import tempfile
+import unittest
+
+import check_plugin as cp
+
+REPO = cp.ROOT
+
+
+class CheckPluginTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = pathlib.Path(self.tmp.name)
+        for rel in (cp.PLUGIN, cp.EVALS):
+            shutil.copytree(REPO / rel, self.root / rel, symlinks=True)
+        for rel in (cp.CLAUDE_MARKETPLACE, cp.CODEX_MARKETPLACE):
+            (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(REPO / rel, self.root / rel)
+        (self.root / ".agents/skills").mkdir(parents=True, exist_ok=True)
+        os.symlink("../../plugins/ruwel/skills/ruwel", self.root / cp.AGENTS_LINK)
+        (self.root / ".claude").mkdir()
+        os.symlink("../.agents/skills", self.root / cp.CLAUDE_LINK)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def edit_json(self, rel, change):
+        path = self.root / rel
+        data = json.loads(path.read_text())
+        change(data)
+        path.write_text(json.dumps(data))
+
+    def assertProblem(self, text):
+        problems = cp.check(self.root)
+        self.assertTrue(any(text in p for p in problems), problems)
+
+    def test_repository_is_consistent(self):
+        self.assertEqual(cp.check(REPO), [])
+
+    def test_copy_is_consistent(self):
+        self.assertEqual(cp.check(self.root), [])
+        self.assertEqual(cp.main(["--root", str(self.root)]), 0)
+
+    def test_agents_skill_must_be_a_link(self):
+        os.remove(self.root / cp.AGENTS_LINK)
+        shutil.copytree(self.root / cp.SKILL, self.root / cp.AGENTS_LINK)
+        self.assertProblem("must be a relative symbolic link")
+
+    def test_agents_link_must_point_at_the_plugin_skill(self):
+        os.remove(self.root / cp.AGENTS_LINK)
+        os.symlink("../../plugins/ruwel/skills", self.root / cp.AGENTS_LINK)
+        self.assertProblem("expected ../../plugins/ruwel/skills/ruwel")
+
+    def test_claude_skills_must_be_a_link(self):
+        os.remove(self.root / cp.CLAUDE_LINK)
+        self.assertProblem(".claude/skills: must be a relative symbolic link")
+
+    def test_evals_must_not_ship(self):
+        (self.root / cp.SKILL / "evals").mkdir()
+        self.assertProblem("evals: must not ship in the plugin")
+
+    def test_internal_skill_must_not_ship(self):
+        (self.root / cp.PLUGIN / "skills/babysit-pr").mkdir()
+        (self.root / cp.PLUGIN / "skills/babysit-pr/SKILL.md").write_text("---\nname: babysit-pr\n---\n")
+        self.assertProblem("babysit-pr: must not ship in the plugin")
+        self.assertProblem("expected only ['ruwel']")
+
+    def test_skill_name_must_match_folder(self):
+        path = self.root / cp.SKILL / "SKILL.md"
+        path.write_text(path.read_text().replace("name: ruwel", "name: other", 1))
+        self.assertProblem("name is 'other'")
+
+    def test_links_must_stay_in_the_skill(self):
+        path = self.root / cp.SKILL / "SKILL.md"
+        path.write_text(path.read_text() + "\nSee [the guide](../../../../docs/THEME.md).\n")
+        self.assertProblem("does not point to a file in the skill")
+
+    def test_manifest_descriptions_must_agree(self):
+        self.edit_json(cp.CLAUDE_MANIFEST, lambda d: d.update(description="something else"))
+        self.assertProblem("descriptions differ")
+
+    def test_marketplaces_must_point_at_the_plugin(self):
+        self.edit_json(cp.CLAUDE_MARKETPLACE, lambda d: d["plugins"][0].update(source="./plugins/other"))
+        self.edit_json(cp.CODEX_MARKETPLACE, lambda d: d["plugins"][0]["source"].update(path="./"))
+        self.assertProblem(f"{cp.CLAUDE_MARKETPLACE}: plugin source")
+        self.assertProblem(f"{cp.CODEX_MARKETPLACE}: plugin source")
+
+    def test_eval_files_must_exist(self):
+        os.remove(self.root / cp.EVALS / "files/action_pill.rs")
+        self.assertProblem("names files/action_pill.rs, which does not exist")
+
+
+if __name__ == "__main__":
+    unittest.main()

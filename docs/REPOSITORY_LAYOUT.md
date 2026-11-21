@@ -14,6 +14,8 @@ This page says where things are in the repository. The [README](../README.md) li
 | `rune-intui/icons.txt`, `jewel-icons.txt` | The icons that `build.rs` embeds at build time |
 | `jewel-oracle/` | The Jewel 0.42 oracle: the fixtures (`src/main/kotlin/fixtures`), headless renders, semantics and behaviour, and the on-screen oracle (`src/main/kotlin/ring`) |
 | `assets/` | Images that both sides load, such as the Got It image |
+| `plugins/ruwel/` | The Ruwel skill for coding agents, packaged as a plugin. `.agents/skills/ruwel` links to its skill folder. See [AGENT_PLUGIN.md](AGENT_PLUGIN.md) |
+| `plugins/ruwel-evals/` | The evals of the Ruwel skill. They do not ship in the plugin |
 
 ## Parity data
 
@@ -42,6 +44,7 @@ This page says where things are in the repository. The [README](../README.md) li
 | `tools/provenance.py` | Checks the provenance of reused Jewel outputs. See [PROVENANCE.md](PROVENANCE.md) |
 | `tools/check_owners.py` | Fails when an allowed difference has a closed owner issue |
 | `tools/check_complete.py` | Fails when a fixture lacks a registry entry, scenarios, a showcase page, or a docs section with an image |
+| `tools/check_plugin.py` | Fails when the agent plugin's links, manifests or evals do not agree. See [AGENT_PLUGIN.md](AGENT_PLUGIN.md) |
 | `tools/ring_ideal.py` | Scores focus-ring corners against the ring's exact geometry |
 | `tools/hot_reload.py`, `tools/hot_smoke.py` | Hot reload support and its end-to-end check |
 | `tools/focus_consent.sh`, `tools/front_app.py` | Ask before a run takes the OS focus, and fail a default run that changed the app in front |

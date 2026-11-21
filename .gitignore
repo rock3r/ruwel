@@ -6,3 +6,7 @@ build/
 .kotlin/
 *.log
 __pycache__/
+
+# Claude Code: track only the skills link; keep local settings and worktrees out.
+.claude/*
+!.claude/skills

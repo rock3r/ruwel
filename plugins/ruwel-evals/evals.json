@@ -6,7 +6,7 @@
       "name": "custom-pill-click-focus-and-instant",
       "prompt": "Review and fix `fixtures/action_pill.rs`: clicking our custom `action_pill` updates `count`, but it never gets a focus ring after click, nearby expandable rows slightly jitter on press, adjacent tooltips don't hide when the pill is pressed, and hover stays stuck when the window loses focus.",
       "expected_output": "Updates `fixtures/action_pill.rs` so `action_pill` acquires focus and displays a focus outline on click, updates state in one frame without triggering unintended animations, increments press tracking so tooltips dismiss, and clears hover when the window loses focus.",
-      "files": ["evals/files/action_pill.rs"],
+      "files": ["files/action_pill.rs"],
       "expectations": [
         "Initializes or wires root window activation tracking so hover and active component states follow window focus",
         "Preserves Ruwel interaction press tracking (`Ix::presses`) so adjacent tooltips dismiss when the pill is pressed",
@@ -19,7 +19,7 @@
       "name": "theme-switcher-double-border-and-light-contrast",
       "prompt": "Fix `fixtures/theme_switcher.rs`: `theme_switcher` renders a double border around `segmented_control`, shows a grey track around it, looks broken in dark mode, and its subtle border/muted label copied from sRGB `rgba(0, 0, 0, 48)` lose contrast in headless pixel checks.",
       "expected_output": "Removes the extra outer border and background wrapping `segmented_control`, derives surfaces/text/borders from active Light and Dark `&Theme` tokens, explains why translucent colors differ between on-screen sRGB windows and linear-light headless runs, and uses opaque theme tokens (or blend compensation) instead of low-alpha black overlays.",
-      "files": ["evals/files/theme_switcher.rs"],
+      "files": ["files/theme_switcher.rs"],
       "expectations": [
         "Renders a single border around `segmented_control` instead of stacking an extra outer frame and background",
         "Derives surfaces, borders, and labels from active Light and Dark `&Theme` tokens",
@@ -32,7 +32,7 @@
       "name": "modal-scroll-popup-and-escape-stacking",
       "prompt": "Fix `fixtures/modal_settings.rs`: after scrolling the modal body, the open region dropdown menu floats at the wrong spot; pressing Escape closes the entire modal even when the dropdown is open; and the backdrop scrim shows up as an unnamed button in accessibility.",
       "expected_output": "Keeps the open dropdown aligned with its scrolled anchor (using current layout bounds or Ruwel's high-level combo/popup controls), closes only the open dropdown on the first Escape key press before closing the modal on the next Escape, blocks background interactions behind the modal, and hides the backdrop scrim from accessibility.",
-      "files": ["evals/files/modal_settings.rs"],
+      "files": ["files/modal_settings.rs"],
       "expectations": [
         "Positions the open menu from current anchor layout bounds (or a high-level Ruwel popup/combo control) so it stays aligned after scrolling",
         "Handles Escape from top layer to bottom layer so pressing Escape closes the open dropdown without dismissing the underlying modal",
@@ -45,7 +45,7 @@
       "name": "validation-input-lint-fixes",
       "prompt": "Running `layout_lint` on `fixtures/validated_input.rs` reports `caret-clipped`, `border-overpaint`, `a11y-unnamed-control`, and `hover-shift`. Edit `fixtures/validated_input.rs` to fix all four findings cleanly without disabling or suppressing lint rules.",
       "expected_output": "Gives the input container enough height and vertical padding for text and carets, separates borders from text so borders never paint over text, gives the clear button an accessible role, name, and adequate hit target, and keeps border thickness equal across rest and hover states.",
-      "files": ["evals/files/validated_input.rs"],
+      "files": ["files/validated_input.rs"],
       "expectations": [
         "Gives the input box adequate height and vertical padding from `Theme` metrics so text and carets do not clip (`caret-clipped`)",
         "Keeps the border stroke outside the text bounds via padding or a separate container layer (`border-overpaint`)",
@@ -58,7 +58,7 @@
       "name": "wake-aware-headless-spinner-test",
       "prompt": "Update `fixtures/busy_row_test.rs`: replace the static `\"Installing...\"` text with Ruwel's built-in spinner, fix font initialization in the headless test, and fix the test loop so it fails if a spinner/animation fails to schedule window wakes.",
       "expected_output": "Replaces static text with Ruwel's built-in circular progress indicator, builds the headless runtime with Jewel fonts, drives pointer hover/press/release with settle frames, and steps frames only while `moving` or `wake_deadline()` is present.",
-      "files": ["evals/files/busy_row_test.rs"],
+      "files": ["files/busy_row_test.rs"],
       "expectations": [
         "Uses Ruwel's built-in progress indicator instead of static text or a manual frame counter",
         "Initializes the headless test runtime with Ruwel's Jewel fonts rather than missing default fonts",
@@ -71,7 +71,7 @@
       "name": "scrollable-list-and-shim-cleanup",
       "prompt": "Refactor `fixtures/device_list.rs` to remove `ui_kit` shims and the manual `\"+N more\"` band in favor of idiomatic upstream Ruwel primitives.",
       "expected_output": "Removes the custom `ui_kit` helpers and manual `\"+N more\"` pagination band, renders the list inside a Ruwel scrollable container with a standard scrollbar, and replaces the text spinner with Ruwel's built-in progress indicator.",
-      "files": ["evals/files/device_list.rs"],
+      "files": ["files/device_list.rs"],
       "expectations": [
         "Replaces the manual `\"+N more\"` band with a Ruwel scrollable container (`HasScrolls` / `ScrollKeys`)",
         "Removes the custom `ui_kit` wrapper helpers instead of keeping parallel hover/spinner shims",
@@ -83,7 +83,7 @@
       "name": "unported-toggle-switch-with-theme",
       "prompt": "Implement `toggle_switch` in `fixtures/switch_control.rs` since `ruwel` does not ship `OnOffButton` yet. It must look native in both `Theme::light()` and `Theme::dark()`, support keyboard focus and disabled styling, and behave consistently with Ruwel controls.",
       "expected_output": "Implements `toggle_switch` using `ComponentState` and `&Theme` tokens so checked, focused, hovered, pressed, and disabled states work in both light and dark modes, exposes accessible switch semantics and keyboard activation (Enter and Space), displays a Jewel-consistent focus outline, and updates state in one frame.",
-      "files": ["evals/files/switch_control.rs"],
+      "files": ["files/switch_control.rs"],
       "expectations": [
         "Resolves colors and borders from `&Theme` and `ComponentState` (including selected and disabled states) instead of hardcoded palette constants",
         "Attaches switch accessibility semantics, focusability, disabled state, and keyboard activation (`Enter` and Space)",
@@ -96,7 +96,7 @@
       "name": "scoped-reveal-without-breaking-instant",
       "prompt": "Fix `fixtures/collapsible_section.rs`: toggling `Advanced options` snaps immediately instead of animating open smoothly because of `tx.instant()`, yet we still want `save_btn` and unrelated buttons to snap cleanly on click without animating. Fix the section while keeping `ruwel` button semantics intact.",
       "expected_output": "Allows only the expand/collapse toggle (`adv_toggle`) to animate smoothly (temporary #443 workaround) while keeping `save_btn` on standard instant Ruwel button behavior, and preserves accessible button semantics, keyboard activation, and focus visibility on `adv_toggle`.",
-      "files": ["evals/files/collapsible_section.rs"],
+      "files": ["files/collapsible_section.rs"],
       "expectations": [
         "Keeps `save_btn` and ordinary click buttons updating in one frame (`tx.instant()`) without unintended layout animation",
         "Omits `tx.instant()` only on the expand toggle mutation so `advanced_open` animates open and closed",
@@ -108,7 +108,7 @@
       "name": "dynamic-collection-no-leak-and-closures",
       "prompt": "Fix `fixtures/dynamic_devices.rs`: iterating `Vec<TargetDevice>` currently uses `Box::leak` every render for keys and labels, and cannot pass `dev.serial` into `ruwel::button` because `on_click` takes `fn(&mut S)`. Refactor cleanly without per-frame memory leaks.",
       "expected_output": "Eliminates per-render `Box::leak` calls on device labels and unbounded dynamic keys, captures each row's `dev.serial` cleanly on click, and assigns a distinct key per visible row while keeping Ruwel interaction behavior.",
-      "files": ["evals/files/dynamic_devices.rs"],
+      "files": ["files/dynamic_devices.rs"],
       "expectations": [
         "Eliminates per-frame heap leaks (`Box::leak`) on dynamic labels and unbounded dynamic keys",
         "Captures each row's `dev.serial` cleanly in the click handler instead of being blocked by a stateless `fn(&mut S)` signature",
@@ -120,7 +120,7 @@
       "name": "greenfield-form-wiring-and-inspector",
       "prompt": "Complete `fixtures/new_window.rs`: build a minimal settings window with `text_field_with_menu` (`HasTextMenu`), root window-activation tracking, an opt-in release inspector gate, `fonts::text_system()` initialization, and a headless unit test exercising dark and light themes.",
       "expected_output": "Initializes `Ix::tracking_activation()` and wires `track_window_activation` on the root element, integrates `text_field_with_menu` with `HasTextMenu` and distinct `TextMenuKeys`, opts into the release inspector via Ruwel's helper, uses `fonts::text_system()` for window font setup, and tests both light and dark themes across multiple headless frames.",
-      "files": ["evals/files/new_window.rs"],
+      "files": ["files/new_window.rs"],
       "expectations": [
         "Initializes `Ix::tracking_activation()` and wraps the root element with window activation tracking",
         "Wires a text field with context menu support (`HasTextMenu` and distinct `TextMenuKeys`)",

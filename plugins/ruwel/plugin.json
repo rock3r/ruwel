@@ -1,0 +1,12 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "ruwel",
+  "description": "Build, style, debug and test IntelliJ New UI (Jewel-parity) desktop interfaces in Rust with the ruwel crate and Rune.",
+  "author": {
+    "name": "Sebastiano Poggi",
+    "url": "https://github.com/rock3r"
+  },
+  "homepage": "https://github.com/rock3r/ruwel/blob/main/docs/AGENT_PLUGIN.md",
+  "repository": "https://github.com/rock3r/ruwel",
+  "keywords": ["ruwel", "rune", "jewel", "intellij", "rust", "desktop-ui"]
+}

@@ -67,6 +67,7 @@ Using the components:
 | [icons.md](docs/icons.md) | Icons |
 | [memo.md](docs/memo.md) | Memoized subtrees and Rune's performance warnings |
 | [LAYOUT_INSPECTOR.md](docs/LAYOUT_INSPECTOR.md) | The live layout inspector: shortcuts, panels and the detached window |
+| [AGENT_PLUGIN.md](docs/AGENT_PLUGIN.md) | The Ruwel skill for coding agents: install and update it in Claude Code, Codex, Antigravity and other agents |
 
 How it works:
 
