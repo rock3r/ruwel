@@ -6,8 +6,9 @@
 //! never focus. When Right comes up the next button is selected, when Left comes up the one before,
 //! and at either end nothing changes. A held arrow's repeats are key presses, which the control
 //! ignores, so a held arrow selects once, on release. Space and Enter do nothing.
+use super::content::Content;
 use super::{HasIx, Theme, interactive};
-use rune::{El, row, text};
+use rune::{El, row};
 
 /// A Jewel segmented control keyed `key`, with one button per `(key, label)` in `buttons` and the
 /// button at `selected` selected. `on_select` runs with a button's index when the pointer selects it
@@ -16,6 +17,18 @@ use rune::{El, row, text};
 #[track_caller]
 pub fn segmented_control<S: HasIx>(s: &S, t: &Theme, key: &'static str, buttons: &'static [(&'static str, &'static str)],
                                    selected: usize, enabled: bool, on_select: impl Fn(&mut S, usize) + Clone + 'static) -> El {
+    segmented_control_with(s, t, key, buttons, selected, enabled, on_select, |i, c| c.text(buttons[i].1))
+}
+
+/// [`segmented_control`] whose buttons' content is a slot, as Jewel's `SegmentedControlButtonData`
+/// `content` (#514): `content` gets a button's index in `buttons` and its [`Content`], the content
+/// colour and text style for the button's state, and returns the button's content. Each button's
+/// label in `buttons` names it for accessibility.
+#[allow(clippy::too_many_arguments)]
+#[track_caller]
+pub fn segmented_control_with<S: HasIx>(s: &S, t: &Theme, key: &'static str, buttons: &'static [(&'static str, &'static str)],
+                                        selected: usize, enabled: bool, on_select: impl Fn(&mut S, usize) + Clone + 'static,
+                                        content: impl Fn(usize, &Content) -> El) -> El {
     let ix = s.ix();
     let st = ix.state(key, enabled);
     let (cm, cc) = (&t.segmented_control.metrics, &t.segmented_control.colors);
@@ -28,7 +41,7 @@ pub fn segmented_control<S: HasIx>(s: &S, t: &Theme, key: &'static str, buttons:
         let content = row().min_h(bm.min_size.height.unwrap_or(0.0))
             .pl(bm.segmented_button_padding.start).pr(bm.segmented_button_padding.end)
             .pt(bm.segmented_button_padding.top).pb(bm.segmented_button_padding.bottom).center()
-            .child(text(label).font(t.body()).rounded_lines().trim_lines().color(bc.content_for(bs)));
+            .child(content(i, &Content { color: bc.content_for(bs), font: t.body(), state: bs, theme: t }));
         let content = match bm.min_size.width { Some(w) => content.min_w(w), None => content };
         // Jewel's buttons are selectable with the radio button role, and cannot take focus. They have
         // no test tag in Jewel, so the button has no key here: `button_key` names it for hover and

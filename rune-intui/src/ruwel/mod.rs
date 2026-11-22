@@ -58,7 +58,7 @@ pub mod tree;
 
 pub use button::{ButtonKind, button, button_with};
 pub use content::Content;
-pub use chip::{chip, radio_button_chip, toggleable_chip};
+pub use chip::{chip, chip_with, radio_button_chip, radio_button_chip_with, toggleable_chip, toggleable_chip_with};
 pub use on_off_button::on_off_button;
 pub use checkbox::{ToggleableState, bare_checkbox, bare_radio, bare_tri_state_checkbox, checkbox, radio, tri_state_checkbox};
 pub use icon_button::{icon_action_button, icon_action_tooltip_placement, icon_button, selectable_icon_action_button, selectable_icon_button,
@@ -74,7 +74,7 @@ pub use inspector::{HasInspector, Inspector};
 pub use link::{external_link, link};
 pub use progress_bar::{horizontal_progress_bar, indeterminate_horizontal_progress_bar, indeterminate_horizontal_progress_bar_at};
 pub use scrollable_container::{HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container};
-pub use segmented_control::segmented_control;
+pub use segmented_control::{segmented_control, segmented_control_with};
 pub use slider::slider;
 pub use split_layout::{Panes, SplitKeys, horizontal_split_layout, vertical_split_layout};
 pub use tab_strip::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip};

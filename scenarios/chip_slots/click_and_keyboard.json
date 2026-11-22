@@ -1,0 +1,9 @@
+{
+  "name": "click_and_keyboard",
+  "doc": "Chips and a segmented control with an icon beside a label in their content (#514): a click on the chip runs it, a click on the toggleable chip turns it off, a click on the disabled chip does nothing (the segmented control's buttons take no key, so the parity run compares them in the trees and the pixels). Each runner records the clicks, the toggle, and the focus after every step.",
+  "steps": [
+    {"op": "click", "key": "chs_chip", "snap": "real_chs_clicked"},
+    {"op": "click", "key": "chs_toggle", "snap": "real_chs_toggled"},
+    {"op": "click", "key": "chs_off"}
+  ]
+}

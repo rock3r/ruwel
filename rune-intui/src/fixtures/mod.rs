@@ -147,6 +147,7 @@ registry! {
     split_buttons,
     popup_wide,
     dropdown_links,
+    chip_slots,
     button_slots,
     banner_more,
     speed_search_lists,

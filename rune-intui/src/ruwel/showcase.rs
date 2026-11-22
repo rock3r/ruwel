@@ -266,6 +266,12 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
                 .child(radio_button_chip(s, cx, t, "chip_day", "Day", s.period == 0, true, |s| s.period = 0))
                 .child(radio_button_chip(s, cx, t, "chip_week", "Week", s.period == 1, true, |s| s.period = 1))
                 .child(chip(s, cx, t, "chip_off", "Off", false, false, |_| {})))
+            // A chip whose content is a slot (#514): an icon beside its label, in its content colour.
+            .child(row().gap(8.0).center_y()
+                .child(super::chip::chip_with(s, cx, t, "chip_add", "Add", false, true, |s| s.clicks += 1, |c| row().gap(4.0).center_y()
+                    .child(icons.icon_themed(AllIconsKeys::General::Add.new_ui_path(), &super::icons::IconHints::int_ui(t.is_dark), 16.0, scale))
+                    .child(c.text("Add"))))
+                .child(caption(t, "A chip slot with an icon".into())))
             .child(row().gap(8.0).center_y()
                 .child(segmented_control(s, t, "seg_view", &SEGMENTS, s.segment, true, |s, i| s.segment = i))
                 .child(segmented_control(s, t, "seg_view_off", &SEGMENTS_OFF, 1, false, |_, _| {}))

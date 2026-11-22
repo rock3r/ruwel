@@ -324,6 +324,32 @@ Chips are activated the same way as buttons. The pointer activates one on releas
 Enter activates it once when the key comes up. Moving focus on while the key is down ends the press.
 A disabled chip takes no input, and Tab skips it.
 
+### Chip slots
+
+`chip_with`, `toggleable_chip_with` and `radio_button_chip_with` take their content as a slot, as
+Jewel's `Chip { content }` does, and `segmented_control_with` takes its buttons' content as a slot,
+as `SegmentedControlButtonData`'s `content` (#514). A chip's slot is a function of the chip's
+`Content`, its content colour and text style for its state (see [Button slots](#button-slots));
+a segmented control's slot also gets the button's index in `buttons`. The label, or each button's
+label, names the control for accessibility:
+
+```rust
+chip_with(s, cx, t, "add", "Add", false, true, |s: &mut App| s.add(),
+    |c| row().gap(4.0).center_y().child(add_icon).child(c.text("Add")))
+segmented_control_with(s, t, "view", &VIEWS, s.view, true, |s: &mut App, i| s.view = i,
+    |i, c| row().gap(4.0).center_y().child(view_icon(i)).child(c.text(VIEWS[i].1)))
+```
+
+Jewel puts the content straight in a centred row, so a centred row in the slot lays out as Jewel's.
+The text functions are the slot with their label in it. The `chip_slots` parity fixture puts an icon
+beside a label in each kind of chip, enabled and disabled, and in a segmented control's buttons,
+light and dark, and compares them with Jewel's; its scenario clicks the chips.
+`a_slot_takes_the_content_colour_of_its_state` checks the colours of plain, selected and disabled
+chips and of the selected and the other segment. The showcase's Buttons page has a chip with an
+icon in its slot.
+
+![Chips and a segmented control with an icon beside the label in their slot, in a light and a dark block](img/chip-slots.png)
+
 ### How chips are tested
 
 The `chips` parity fixture shows the chips in the image above, in a light block and a dark block.
