@@ -36,7 +36,7 @@ fn block(s: &State, dark: bool, scale: f32) -> El {
     col().w_full().h(160.0).fill(t.global_colors.panel_background).padding(12.0).gap(4.0)
         .child(row().child(radio(s, t, &s.icons, scale, k("r_a", "dark_r_a"), "Option A", sel == "a", true,
             if dark { |s: &mut State| s.dark_selected = "a" } else { |s: &mut State| s.selected = "a" })))
-        .child(row().child(radio(s, t, &s.icons, scale, k("r_b", "dark_r_b"), "Option B", sel == "b", true,
+        .child(row().child(radio(s, t, &s.icons, scale, k("r_b", "dark_r_b"), format!("Option {}", 'B'), sel == "b", true,
             if dark { |s: &mut State| s.dark_selected = "b" } else { |s: &mut State| s.selected = "b" })))
         .child(row().child(radio(s, t, &s.icons, scale, k("r_off_disabled", "dark_r_off_disabled"), "Disabled", false, false, |_| {})))
         .child(row().child(radio(s, t, &s.icons, scale, k("r_on_disabled", "dark_r_on_disabled"), "Disabled, selected", true, false, |_| {})))

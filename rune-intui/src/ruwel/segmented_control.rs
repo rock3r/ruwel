@@ -15,9 +15,9 @@ use rune::{El, row};
 /// or an arrow key moves the selection to it; the app then selects it, as Jewel's `onSelect` asks.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn segmented_control<S: HasIx>(s: &S, t: &Theme, key: &'static str, buttons: &'static [(&'static str, &'static str)],
+pub fn segmented_control<S: HasIx>(s: &S, t: &Theme, key: &'static str, buttons: &[(&'static str, impl AsRef<str>)],
                                    selected: usize, enabled: bool, on_select: impl Fn(&mut S, usize) + Clone + 'static) -> El {
-    segmented_control_with(s, t, key, buttons, selected, enabled, on_select, |i, c| c.text(buttons[i].1))
+    segmented_control_with(s, t, key, buttons, selected, enabled, on_select, |i, c| c.text(buttons[i].1.as_ref()))
 }
 
 /// [`segmented_control`] whose buttons' content is a slot, as Jewel's `SegmentedControlButtonData`
@@ -26,7 +26,7 @@ pub fn segmented_control<S: HasIx>(s: &S, t: &Theme, key: &'static str, buttons:
 /// label in `buttons` names it for accessibility.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn segmented_control_with<S: HasIx>(s: &S, t: &Theme, key: &'static str, buttons: &'static [(&'static str, &'static str)],
+pub fn segmented_control_with<S: HasIx>(s: &S, t: &Theme, key: &'static str, buttons: &[(&'static str, impl AsRef<str>)],
                                         selected: usize, enabled: bool, on_select: impl Fn(&mut S, usize) + Clone + 'static,
                                         content: impl Fn(usize, &Content) -> El) -> El {
     let ix = s.ix();
@@ -36,7 +36,8 @@ pub fn segmented_control_with<S: HasIx>(s: &S, t: &Theme, key: &'static str, but
     let control_focused = st.focused && enabled;
 
     let mut items = row().center_y();
-    for (i, &(button_key, label)) in buttons.iter().enumerate() {
+    for (i, (button_key, label)) in buttons.iter().enumerate() {
+        let (button_key, label) = (*button_key, label.as_ref());
         let bs = ix.state(button_key, enabled).with_selected(i == selected);
         let content = row().min_h(bm.min_size.height.unwrap_or(0.0))
             .pl(bm.segmented_button_padding.start).pr(bm.segmented_button_padding.end)

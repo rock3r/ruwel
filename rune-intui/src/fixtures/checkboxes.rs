@@ -58,11 +58,11 @@ fn block(s: &State, dark: bool, scale: f32) -> El {
     col().w_full().h(BLOCK).fill(t.global_colors.panel_background).padding(12.0).gap(4.0)
         .child(row().child(checkbox(s, t, &s.icons, scale, k("cb_off", "dark_cb_off"), "Unchecked", off, true,
             if dark { |s: &mut State| s.dark_cb_off = !s.dark_cb_off } else { |s: &mut State| s.cb_off = !s.cb_off })))
-        .child(row().child(checkbox(s, t, &s.icons, scale, k("cb_on", "dark_cb_on"), "Checked", on, true,
+        .child(row().child(checkbox(s, t, &s.icons, scale, k("cb_on", "dark_cb_on"), String::from("Checked"), on, true,
             if dark { |s: &mut State| s.dark_cb_on = !s.dark_cb_on } else { |s: &mut State| s.cb_on = !s.cb_on })))
         .child(row().child(checkbox(s, t, &s.icons, scale, k("cb_off_disabled", "dark_cb_off_disabled"), "Disabled", false, false, |_| {})))
         .child(row().child(checkbox(s, t, &s.icons, scale, k("cb_on_disabled", "dark_cb_on_disabled"), "Disabled, checked", true, false, |_| {})))
-        .child(row().child(tri_state_checkbox(s, t, &s.icons, scale, k("cb_tri", "dark_cb_tri"), "Some selected", tri, true,
+        .child(row().child(tri_state_checkbox(s, t, &s.icons, scale, k("cb_tri", "dark_cb_tri"), format!("Some {}", "selected"), tri, true,
             if dark { |s: &mut State| s.dark_cb_tri = next(s.dark_cb_tri) } else { |s: &mut State| s.cb_tri = next(s.cb_tri) })))
         .child(row().child(tri_state_checkbox(s, t, &s.icons, scale, k("cb_tri_disabled", "dark_cb_tri_disabled"), "Disabled, some selected",
             ToggleableState::Indeterminate, false, |_| {})))

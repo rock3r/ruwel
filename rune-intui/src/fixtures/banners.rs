@@ -28,9 +28,9 @@ fn block(s: &State, dark: bool, scale: f32) -> El {
         BannerLink::new(k("info_resume", "dark_info_resume"), "Resume", |s: &mut State| s.resumed += 1),
         BannerLink::new(k("info_settings", "dark_info_settings"), "Settings", |s: &mut State| s.settings += 1),
     ];
-    let close = [BannerIcon::new(k("info_close", "dark_info_close"), "Close", AllIconsKeys::General::Close, |s: &mut State| s.closed += 1)];
-    // The messages and the Retry label are built at run time, as an app builds them from its data
-    // (#523), so the parity run covers owned labels as well as literals.
+    let close = [BannerIcon::new(k("info_close", "dark_info_close"), String::from("Close"), AllIconsKeys::General::Close, |s: &mut State| s.closed += 1)];
+    // The messages, the Retry label and the close action's label above are built at run time, as an
+    // app builds them from its data (#523), so the parity run covers owned labels as well as literals.
     let retry = [BannerLink::new(k("error_retry", "dark_error_retry"), String::from("Retry"), |s: &mut State| s.retried += 1)];
     let banner = |kind, message: String, links: &[BannerLink<State>], icons: &[BannerIcon<State>], key| {
         default_banner(s, t, &s.icons, scale, kind, message, links, None, icons).w_full().key(key)

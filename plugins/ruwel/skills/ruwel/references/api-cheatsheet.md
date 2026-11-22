@@ -25,7 +25,7 @@
 
 ## Interaction, State, and Buttons
 
-- **Labels (#523):** a component's label, title or message is `impl Into<Label>` (`Cow<'static, str>`): a literal or a `String` built at run time (`format!("Open {name}")`). Struct fields such as `BannerLink::label`, `MenuItem::text` and `GotItButton::label` are `Label`; write `"x".into()` in a struct literal. Keys are still `&'static str` until #524.
+- **Labels (#523):** a component's label, title or message is `impl Into<Label>` (`Cow<'static, str>`): a literal or a `String` built at run time (`format!("Open {name}")`). Struct fields such as `BannerLink::label`, `MenuItem::text` and `GotItButton::label` are `Label`; write `"x".into()` in a struct literal. Chips, checkboxes, radio buttons and icon buttons (and `IconButton::new`, `BannerIcon::new`) take `impl Into<Label>` too; a segmented control's buttons are `&[(&'static str, impl AsRef<str>)]`, so `&[("k", "A")]` and a `Vec<(&'static str, String)>` both work. Keys are still `&'static str` until #524.
 
 ```rust
 // ComponentState token selection (precedence: disabled -> focused/pressed/hovered/active -> normal)
@@ -38,9 +38,9 @@ interactive::<S>(el, key: &'static str, enabled: bool) -> El
 track_window_activation::<S>(root: El) -> El
 
 // Closure-capable buttons (note module: ruwel::button::*)
-button_tx<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str,
+button_tx<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: impl Into<Label>,
     kind: ButtonKind, enabled: bool, on_click: impl Fn(&mut S, &mut Tx) + Clone + 'static) -> El
-styled_button<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str,
+styled_button<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: impl Into<Label>,
     style: &ButtonStyle, enabled: bool, on_click: impl Fn(&mut S, &mut Tx) + Clone + 'static) -> El
 // Content slots (#440): the slot gets the button's Content (color, font, state, theme) for its state;
 // `label` names the button for accessibility. c.text(s) draws a label as `button` does.

@@ -8,7 +8,7 @@
 //! them with its palette (see `icons::theme_data`).
 use super::activation::on_activation_keys;
 use super::icons::IconHints;
-use super::content::Content;
+use super::content::{Content, Label};
 use super::{ComponentState, HasIx, Icons, Theme, interactive};
 use rune::{El, row};
 
@@ -74,7 +74,7 @@ fn checkbox_suffixes(state: ToggleableState, f: ComponentState) -> [&'static str
 /// the next state, as in Jewel.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-fn checkbox_impl<S: HasIx>(comp: &'static str, s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+fn checkbox_impl<S: HasIx>(comp: &'static str, s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: Label,
                            slot: Option<impl FnOnce(&Content) -> El>, state: ToggleableState, enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static) -> El {
     let shows_label = slot.is_some();
     let caller = std::panic::Location::caller();
@@ -110,9 +110,10 @@ fn checkbox_impl<S: HasIx>(comp: &'static str, s: &S, t: &Theme, icons: &Icons, 
 /// A Jewel checkbox (`CheckboxRow`): the `checkBox*.svg` icon in its cell, then the label.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+pub fn checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
                           checked: bool, enabled: bool, on_toggle: impl Fn(&mut S) + Clone + 'static) -> El {
-    checkbox_impl("Checkbox", s, t, icons, scale, key, label, Some(move |c: &Content| c.text(label)), checked.into(), enabled, on_toggle)
+    let label = label.into();
+    checkbox_impl("Checkbox", s, t, icons, scale, key, label.clone(), Some(move |c: &Content| c.text(label)), checked.into(), enabled, on_toggle)
 }
 
 /// [`checkbox`] with `content` in a slot in place of the label, as Jewel's
@@ -120,76 +121,78 @@ pub fn checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'st
 /// [`Content`], the content colour and text style for its state. `label` names it for accessibility.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn checkbox_with<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+pub fn checkbox_with<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
                                checked: bool, enabled: bool, on_toggle: impl Fn(&mut S) + Clone + 'static,
                                content: impl FnOnce(&Content) -> El) -> El {
-    checkbox_impl("Checkbox", s, t, icons, scale, key, label, Some(content), checked.into(), enabled, on_toggle)
+    checkbox_impl("Checkbox", s, t, icons, scale, key, label.into(), Some(content), checked.into(), enabled, on_toggle)
 }
 
 /// [`tri_state_checkbox`] with `content` in a slot, as [`checkbox_with`].
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn tri_state_checkbox_with<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+pub fn tri_state_checkbox_with<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
                                          state: ToggleableState, enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static,
                                          content: impl FnOnce(&Content) -> El) -> El {
-    checkbox_impl("TriStateCheckbox", s, t, icons, scale, key, label, Some(content), state, enabled, on_click)
+    checkbox_impl("TriStateCheckbox", s, t, icons, scale, key, label.into(), Some(content), state, enabled, on_click)
 }
 
 /// [`radio`] with `content` in a slot in place of the label, as Jewel's `RadioButtonRow { content }`
 /// (#513). `label` names it for accessibility.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn radio_with<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+pub fn radio_with<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
                             selected: bool, enabled: bool, on_select: impl Fn(&mut S) + Clone + 'static,
                             content: impl FnOnce(&Content) -> El) -> El {
-    radio_impl(s, t, icons, scale, key, label, Some(content), selected, enabled, on_select)
+    radio_impl(s, t, icons, scale, key, label.into(), Some(content), selected, enabled, on_select)
 }
 
 /// A Jewel checkbox without a label (`Checkbox`): the icon in its cell. `label` names it for
 /// accessibility only.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn bare_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+pub fn bare_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
                                checked: bool, enabled: bool, on_toggle: impl Fn(&mut S) + Clone + 'static) -> El {
-    checkbox_impl("Checkbox", s, t, icons, scale, key, label, BARE, checked.into(), enabled, on_toggle)
+    checkbox_impl("Checkbox", s, t, icons, scale, key, label.into(), BARE, checked.into(), enabled, on_toggle)
 }
 
 /// A Jewel checkbox that can also be indeterminate (`TriStateCheckboxRow`), with its label.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn tri_state_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+pub fn tri_state_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
                                     state: ToggleableState, enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static) -> El {
-    checkbox_impl("TriStateCheckbox", s, t, icons, scale, key, label, Some(move |c: &Content| c.text(label)), state, enabled, on_click)
+    let label = label.into();
+    checkbox_impl("TriStateCheckbox", s, t, icons, scale, key, label.clone(), Some(move |c: &Content| c.text(label)), state, enabled, on_click)
 }
 
 /// A Jewel checkbox that can also be indeterminate, without a label (`TriStateCheckbox`).
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn bare_tri_state_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+pub fn bare_tri_state_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
                                          state: ToggleableState, enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static) -> El {
-    checkbox_impl("TriStateCheckbox", s, t, icons, scale, key, label, BARE, state, enabled, on_click)
+    checkbox_impl("TriStateCheckbox", s, t, icons, scale, key, label.into(), BARE, state, enabled, on_click)
 }
 
 /// A Jewel radio button (`RadioButtonRow`): the `radio*.svg` icon in its cell, then the label.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn radio<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+pub fn radio<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
                        selected: bool, enabled: bool, on_select: impl Fn(&mut S) + Clone + 'static) -> El {
-    radio_impl(s, t, icons, scale, key, label, Some(move |c: &Content| c.text(label)), selected, enabled, on_select)
+    let label = label.into();
+    radio_impl(s, t, icons, scale, key, label.clone(), Some(move |c: &Content| c.text(label)), selected, enabled, on_select)
 }
 
 /// A Jewel radio button without a label (`RadioButton`): the icon in its cell. `label` names it
 /// for accessibility only.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn bare_radio<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+pub fn bare_radio<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
                             selected: bool, enabled: bool, on_select: impl Fn(&mut S) + Clone + 'static) -> El {
-    radio_impl(s, t, icons, scale, key, label, BARE, selected, enabled, on_select)
+    radio_impl(s, t, icons, scale, key, label.into(), BARE, selected, enabled, on_select)
 }
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-fn radio_impl<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+fn radio_impl<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: Label,
                         slot: Option<impl FnOnce(&Content) -> El>, selected: bool, enabled: bool, on_select: impl Fn(&mut S) + Clone + 'static) -> El {
     let shows_label = slot.is_some();
     let caller = std::panic::Location::caller();
@@ -227,6 +230,30 @@ mod tests {
     use crate::ruwel::{ComponentState, Ix};
     use rune::{Cx, Env, Runtime, col};
     use std::sync::Arc;
+
+    /// Labels built at run time, from the app's data, name and show checkboxes and radio buttons
+    /// (#523), with a label and without one.
+    #[test]
+    fn checkboxes_and_radios_take_labels_built_at_run_time() {
+        fn view(s: &S, cx: &mut Cx<S>) -> El {
+            let t = Theme::light();
+            let scale = cx.env().scale;
+            let n = 3;
+            col().padding(8.0).gap(4.0)
+                .child(checkbox(s, &t, &s.icons, scale, "cb", format!("{n} files"), true, true, |_: &mut S| {}))
+                .child(tri_state_checkbox(s, &t, &s.icons, scale, "tri", format!("All {n}"), ToggleableState::Indeterminate, true, |_: &mut S| {}))
+                .child(bare_checkbox(s, &t, &s.icons, scale, "bare", format!("Row {n}"), false, true, |_: &mut S| {}))
+                .child(radio(s, &t, &s.icons, scale, "r", format!("Size {n}"), true, true, |_: &mut S| {}))
+        }
+        let mut rt = crate::ruwel::fonts::runtime(S::default(), view, (240.0, 200.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        let els = rt.elements();
+        let name = |k: &str| els.iter().find(|e| e.key.as_deref() == Some(k)).and_then(|e| e.label.clone()).expect(k);
+        assert_eq!([name("cb"), name("tri"), name("bare"), name("r")], ["3 files", "All 3", "Row 3", "Size 3"]);
+        for shown in ["3 files", "All 3", "Size 3"] {
+            assert!(els.iter().any(|e| e.text.as_deref() == Some(shown)), "{shown} is shown");
+        }
+    }
 
     /// A checkbox's and a radio button's slot takes their content colour, enabled and disabled, as
     /// Jewel's `LocalContentColor` gives it (#513); the label names the control.

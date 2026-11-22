@@ -33,14 +33,14 @@ fn block(s: &State, cx: &Cx<State>, dark: bool) -> El {
     let k = |key: &'static str, dark_key: &'static str| if dark { dark_key } else { key };
     col().w_full().h(96.0).fill(t.global_colors.panel_background).padding(12.0).gap(8.0)
         .child(row().gap(8.0)
-            .child(chip(s, cx, t, k("chip_a", "dark_chip_a"), "Default", false, true, |s: &mut State| s.clicks += 1))
+            .child(chip(s, cx, t, k("chip_a", "dark_chip_a"), String::from("Default"), false, true, |s: &mut State| s.clicks += 1))
             .child(chip(s, cx, t, k("chip_selected", "dark_chip_selected"), "Selected", true, true, |s: &mut State| s.clicks += 1))
             .child(toggleable_chip(s, cx, t, k("tchip", "dark_tchip"), "Bold", bold, true,
                 if dark { |s: &mut State| s.dark_bold = !s.dark_bold } else { |s: &mut State| s.bold = !s.bold })))
         .child(row().gap(8.0)
             .child(radio_button_chip(s, cx, t, k("rchip_a", "dark_rchip_a"), "Day", sel == "a", true,
                 if dark { |s: &mut State| s.dark_selected = "a" } else { |s: &mut State| s.selected = "a" }))
-            .child(radio_button_chip(s, cx, t, k("rchip_b", "dark_rchip_b"), "Week", sel == "b", true,
+            .child(radio_button_chip(s, cx, t, k("rchip_b", "dark_rchip_b"), format!("W{}", "eek"), sel == "b", true,
                 if dark { |s: &mut State| s.dark_selected = "b" } else { |s: &mut State| s.selected = "b" }))
             .child(chip(s, cx, t, k("chip_disabled", "dark_chip_disabled"), "Off", true, false, |_| {})))
 }

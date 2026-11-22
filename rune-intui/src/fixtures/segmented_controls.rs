@@ -30,10 +30,13 @@ fn block(s: &State, dark: bool) -> El {
     let (key, periods, selected) = if dark { ("dark_seg", &DARK_PERIODS, s.dark_selected) } else { ("seg", &PERIODS, s.selected) };
     let on_select: fn(&mut State, usize) = if dark { |s, i| s.dark_selected = i } else { |s, i| s.selected = i };
     let (off_key, switch) = if dark { ("dark_seg_off", &DARK_SWITCH) } else { ("seg_off", &SWITCH) };
+    // The disabled control's labels are built at run time, as an app builds them from its data
+    // (#523), so the parity run covers owned labels as well as literals.
+    let switch: Vec<(&'static str, String)> = switch.iter().map(|&(k, l)| (k, l.to_string())).collect();
     col().w_full().h(80.0).fill(t.global_colors.panel_background).padding(12.0).gap(8.0)
         .child(row().gap(8.0)
             .child(segmented_control(s, t, key, periods, selected, true, on_select))
-            .child(segmented_control(s, t, off_key, switch, 1, false, |_, _| {})))
+            .child(segmented_control(s, t, off_key, &switch, 1, false, |_, _| {})))
 }
 
 pub fn view(s: &State, _cx: &mut Cx<State>) -> El {

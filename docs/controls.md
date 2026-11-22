@@ -122,8 +122,9 @@ icon_button(s, t, icons, scale, "settings", "Settings", AllIconsKeys::General::S
 ```
 
 The `label` is not drawn. Ruwel uses it only as the accessibility name, as Jewel uses the icon's
-content description, so pass a short name for what the button does. The function may be a closure
-that captures what it needs, such as the row the button is in.
+content description, so pass a short name for what the button does. It is a `Label`
+(`Cow<'static, str>`): a literal, or a `String` built at run time, such as `format!("Delete {name}")`
+(#523). The function may be a closure that captures what it needs, such as the row the button is in.
 
 ### What an icon button draws
 
@@ -334,6 +335,9 @@ the row a chip is in, built from app data:
 ```rust
 toggleable_chip(s, cx, t, keys[i], "Pinned", s.rows[i].pinned, true, move |s: &mut App| s.rows[i].pinned ^= true)
 ```
+
+The label is a `Label` (`Cow<'static, str>`), so it can be a literal or a `String` built at run
+time, such as `format!("{} files", s.rows[i].files)` (#523).
  Each takes the view's `Cx`, because a corner given as a percentage is taken of the
 chip's laid-out size, as in Compose, and only `Cx` knows that size. Accessibility tools see a `chip` as a button, a `toggleable_chip` as a checkbox and
 a `radio_button_chip` as a radio button.
@@ -410,7 +414,9 @@ tri_state_checkbox(s, t, icons, scale, "all", "Select all", state, true, |s| s.s
 ```
 
 A checkbox without a label still takes a `label`. Ruwel uses it only as the accessibility name, so
-pass a short description of what the box controls.
+pass a short description of what the box controls. A label is a `Label` (`Cow<'static, str>`): a
+literal, or a `String` built at run time, such as `format!("Select all {n}")` (#523). Radio buttons
+take one too.
 
 A three-state checkbox takes a `ToggleableState`: `On`, `Off` or `Indeterminate`. Indeterminate
 means that only some of what the checkbox controls is on, as a "Select all" box shows when only
@@ -636,7 +642,9 @@ const VIEWS: [(&str, &str); 3] = [("view_code", "Code"), ("view_split", "Split")
 segmented_control(s, t, "view", &VIEWS, s.view, true, |s, i| s.view = i)
 ```
 
-You give each button a key and a label. The control does not select a button by itself. It calls
+You give each button a key and a label. A label is any string: a literal, as above, or a `String`
+built at run time, with the buttons in a `Vec<(&'static str, String)>` (#523). The control does
+not select a button by itself. It calls
 your function with the index of the button to select, and your app then selects it. The function
 may be a closure that captures what it needs, such as the row the control is in. Accessibility tools see the control as a
 group and each button as a radio button.

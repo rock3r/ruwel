@@ -25,7 +25,7 @@ impl HasIx for State {
 /// The enabled icon buttons, whose clicks the scenarios observe.
 const CLICKED: [&str; 4] = ["ib_settings", "ib_refresh", "dark_ib_settings", "dark_ib_refresh"];
 
-fn button(s: &State, t: &Theme, scale: f32, key: &'static str, label: &'static str, icon: IconKey, enabled: bool) -> El {
+fn button(s: &State, t: &Theme, scale: f32, key: &'static str, label: impl Into<ruwel::Label>, icon: IconKey, enabled: bool) -> El {
     let on_click: fn(&mut State) = match key {
         "ib_settings" => |s| s.clicks[0] += 1,
         "ib_refresh" => |s| s.clicks[1] += 1,
@@ -42,7 +42,9 @@ fn block(s: &State, dark: bool, scale: f32) -> El {
     let k = |key: &'static str, dark_key: &'static str| if dark { dark_key } else { key };
     row().w_full().h(48.0).fill(t.global_colors.panel_background).padding(12.0).gap(8.0)
         .child(button(s, t, scale, k("ib_settings", "dark_ib_settings"), "Settings", AllIconsKeys::General::Settings, true))
-        .child(button(s, t, scale, k("ib_refresh", "dark_ib_refresh"), "Refresh", AllIconsKeys::Actions::Refresh, true))
+        // Built at run time, as an app builds a name from its data (#523), so the parity run covers
+        // owned labels as well as literals.
+        .child(button(s, t, scale, k("ib_refresh", "dark_ib_refresh"), format!("Re{}", "fresh"), AllIconsKeys::Actions::Refresh, true))
         .child(button(s, t, scale, k("ib_disabled", "dark_ib_disabled"), "Run", AllIconsKeys::Actions::Execute, false))
 }
 

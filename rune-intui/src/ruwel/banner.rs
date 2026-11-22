@@ -59,11 +59,11 @@ impl<S> BannerLink<S> {
 
 /// An icon action: an icon action button keyed `key`, named `label` for accessibility tools. Its
 /// callback may capture what it needs, as a [`BannerLink`]'s does.
-pub struct BannerIcon<S> { pub key: &'static str, pub label: &'static str, pub icon: IconKey, pub on_click: Rc<dyn Fn(&mut S)> }
+pub struct BannerIcon<S> { pub key: &'static str, pub label: super::Label, pub icon: IconKey, pub on_click: Rc<dyn Fn(&mut S)> }
 
 impl<S> BannerIcon<S> {
-    pub fn new(key: &'static str, label: &'static str, icon: IconKey, on_click: impl Fn(&mut S) + 'static) -> Self {
-        BannerIcon { key, label, icon, on_click: Rc::new(on_click) }
+    pub fn new(key: &'static str, label: impl Into<super::Label>, icon: IconKey, on_click: impl Fn(&mut S) + 'static) -> Self {
+        BannerIcon { key, label: label.into(), icon, on_click: Rc::new(on_click) }
     }
 }
 
@@ -141,7 +141,7 @@ pub fn default_banner<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, kin
     if !links.is_empty() || !icon_actions.is_empty() {
         let mut actions = row().gap(8.0).center_y();
         actions = actions.children(link_actions(s, t, icons, scale, links, more));
-        for i in icon_actions { actions = actions.child(icon_action_button(s, t, icons, scale, i.key, i.label, i.icon, true, action(&i.on_click))); }
+        for i in icon_actions { actions = actions.child(icon_action_button(s, t, icons, scale, i.key, i.label.clone(), i.icon, true, action(&i.on_click))); }
         body = body.child(row().w(8.0)).child(actions);
     }
     col().child(line()).child(body).child(line())
@@ -200,7 +200,7 @@ pub fn inline_banner<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, kind
         .pl(m.padding.start).pr(end).pt(m.padding.top).pb(m.padding.bottom).child(body);
     if !icon_actions.is_empty() {
         let mut icon_row = row().gap(2.0);
-        for i in icon_actions { icon_row = icon_row.child(icon_action_button(s, t, icons, scale, i.key, i.label, i.icon, true, action(&i.on_click))); }
+        for i in icon_actions { icon_row = icon_row.child(icon_action_button(s, t, icons, scale, i.key, i.label.clone(), i.icon, true, action(&i.on_click))); }
         // Jewel places them half the top padding from the top and half the end padding from the end
         // of the banner; Rune pins inside the padding box, which starts at the banner's edge.
         b = b.child(icon_row.pin(None, Some(m.padding.top / 2.0), Some(half_end), None));
@@ -260,5 +260,25 @@ mod tests {
             rt.frame(t0 + 0.1);
         }
         assert_eq!((rt.state.resumed, rt.state.closed), ([0, 1], [1, 0]));
+    }
+
+    /// An icon action's label built at run time names the action (#523), in a default banner and
+    /// in an inline one.
+    #[test]
+    fn an_icon_action_takes_a_label_built_at_run_time() {
+        fn view(s: &Rows, _: &mut rune::Cx<Rows>) -> El {
+            let t = Theme::light();
+            let file = "notes.md";
+            let close = |key| [BannerIcon::new(key, format!("Close {file}"), AllIconsKeys::General::Close, |_: &mut Rows| {})];
+            rune::col().padding(8.0).gap(8.0)
+                .child(default_banner(s, &t, &s.icons, 2.0, BannerKind::Information, "Paused.", &[], None, &close("close_default")).w(360.0))
+                .child(inline_banner(s, &t, &s.icons, 2.0, BannerKind::Information, None, "Paused.", &[], None, &close("close_inline")).w(360.0))
+        }
+        let s = Rows { ix: crate::ruwel::Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), resumed: [0; 2], closed: [0; 2] };
+        let mut rt = crate::ruwel::fonts::runtime(s, view, (400.0, 200.0), rune::Env::new(false, 2.0));
+        rt.frame(0.0);
+        let els = rt.elements();
+        let name = |k: &str| els.iter().find(|e| e.key.as_deref() == Some(k)).and_then(|e| e.label.clone()).expect(k);
+        assert_eq!((name("close_default"), name("close_inline")), ("Close notes.md".to_string(), "Close notes.md".to_string()));
     }
 }

@@ -28,7 +28,9 @@ fn block(s: &State, dark: bool, scale: f32) -> El {
         BannerLink::new(k("inline_update", "dark_inline_update"), "Update", |s: &mut State| s.updated += 1),
         BannerLink::new(k("inline_later", "dark_inline_later"), "Later", |s: &mut State| s.later += 1),
     ];
-    let close = [BannerIcon::new(k("inline_close", "dark_inline_close"), "Close", AllIconsKeys::General::Close, |s: &mut State| s.closed += 1)];
+    // The close action's label is built at run time, as an app builds it from its data (#523), so
+    // the parity run checks its accessible name on the owned path too.
+    let close = [BannerIcon::new(k("inline_close", "dark_inline_close"), String::from("Close"), AllIconsKeys::General::Close, |s: &mut State| s.closed += 1)];
     let details = [BannerLink::new(k("inline_details", "dark_inline_details"), "Details", |s: &mut State| s.details += 1)];
     col().w_full().h(240.0).fill(t.global_colors.panel_background).padding(12.0).gap(8.0)
         .child(inline_banner(s, t, &s.icons, scale, BannerKind::Information, Some("Update available"), "Version 2.4 is ready to install.",
