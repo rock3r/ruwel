@@ -25,7 +25,7 @@ use super::{
 };
 use rune::render::{KIND_GLYPH, KIND_IMAGE, KIND_LAYER, KIND_RECT};
 use rune::{
-    App as RuneApp, AppHandle, AppSpec, Color, Cursor, Cx, Drag, El, ElementInfo, Key, KeyEvent,
+    App as RuneApp, AppHandle, AppSpec, Chord, Color, Cursor, Cx, Drag, El, ElementInfo, Key, KeyEvent,
     Mods, Phase, PointerButton, PointerEvent, PointerPress, Runtime, ScrollSpec, Shadow, TextEdit,
     Tx, WindowHandle, WindowOptions, WindowSpec, col, el, row, spacer, text,
 };
@@ -1081,6 +1081,40 @@ pub enum RemoteCmd {
 type ErasedKeyHandler =
     Arc<dyn Fn(&mut dyn std::any::Any, &KeyEvent, &mut Tx) -> bool + Send + Sync>;
 
+/// The inspector's shortcuts (#553), which an app can remap or turn off: an empty list, or
+/// `click_pick: None`, turns that shortcut off. Each chord is a `rune::Chord`, as
+/// `Chord::parse("mod+alt+i")` writes it (`mod` is ⌘ on macOS and Ctrl elsewhere).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InspectorShortcuts {
+    /// Open or close the inspector. By default `F12`, `Ctrl+Shift+I`, and `Cmd+Option+I`
+    /// (`Ctrl+Alt+I` off macOS).
+    pub toggle: Vec<Chord>,
+    /// Start or stop picking an element, while the inspector is open: it does nothing while the
+    /// inspector is closed. By default `Ctrl+Shift+C` and `Cmd+Shift+C`.
+    pub pick: Vec<Chord>,
+    /// The modifiers that, held, make a click pick the element under the pointer and open the
+    /// inspector on it. By default `Ctrl+Alt` (`Control+Option` on macOS).
+    pub click_pick: Option<Mods>,
+}
+
+impl Default for InspectorShortcuts {
+    fn default() -> Self {
+        let chords = |specs: &[&str]| specs.iter().map(|s| Chord::parse(s).expect("a valid chord")).collect();
+        InspectorShortcuts {
+            toggle: chords(&["f12", "ctrl+shift+i", "mod+alt+i"]),
+            pick: chords(&["ctrl+shift+c", "mod+shift+c"]),
+            click_pick: Some(Mods { ctrl: true, alt: true, ..Mods::default() }),
+        }
+    }
+}
+
+impl InspectorShortcuts {
+    /// Whether `mods` hold every modifier of the click-pick shortcut, when it is on.
+    fn click_picks(&self, mods: Mods) -> bool {
+        self.click_pick.is_some_and(|m| (!m.ctrl || mods.ctrl) && (!m.alt || mods.alt) && (!m.shift || mods.shift) && (!m.cmd || mods.cmd))
+    }
+}
+
 /// State of the Layout Inspector embedded in an app's state struct (`HasInspector`).
 pub struct Inspector {
     pub enabled: bool,
@@ -1103,6 +1137,8 @@ pub struct Inspector {
     pub collapsed: HashSet<String>,
     pub collapsed_groups: HashSet<&'static str>,
     pub bridge: InspectorBridge,
+    /// The shortcuts the inspector takes (#553).
+    pub shortcuts: InspectorShortcuts,
     window_opener: Option<Arc<dyn Fn() + Send + Sync>>,
     window_closer: Option<Arc<dyn Fn() + Send + Sync>>,
     remote_sync: Option<Arc<dyn Fn(RemoteCmd) + Send + Sync>>,
@@ -1147,6 +1183,7 @@ impl Default for Inspector {
             collapsed: HashSet::new(),
             collapsed_groups: HashSet::new(),
             bridge: InspectorBridge::default(),
+            shortcuts: InspectorShortcuts::default(),
             window_opener: None,
             window_closer: None,
             remote_sync: None,
@@ -1539,7 +1576,8 @@ pub fn attach<S: HasInspector>(mut spec: AppSpec<S>, is_dark: fn(&S) -> bool) ->
     let frame_win = win_app_opt;
     app = app
         .on_modifiers(|s: &mut S, mods: Mods, tx: &mut Tx| {
-            s.inspector_mut().set_ctrl_alt(mods.ctrl && mods.alt, tx);
+            let held = s.inspector().shortcuts.click_picks(mods);
+            s.inspector_mut().set_ctrl_alt(held, tx);
         })
         .on_frame_drawn(move |rt: &Runtime<S>| {
             if !rt.state.inspector().enabled {
@@ -1830,6 +1868,8 @@ struct DetachedUiSync {
     show_overlay: bool,
     tree_mode: TreeFilterMode,
     show_memo_in_sheet: bool,
+    /// The app's shortcuts, so the detached inspector window takes the same keys (#553).
+    shortcuts: InspectorShortcuts,
 }
 
 impl DetachedUiSync {
@@ -1843,6 +1883,7 @@ impl DetachedUiSync {
             show_overlay: insp.show_overlay,
             tree_mode: insp.tree_mode,
             show_memo_in_sheet: insp.show_memo_in_sheet,
+            shortcuts: insp.shortcuts.clone(),
         }
     }
 }
@@ -1897,6 +1938,9 @@ fn apply_detached_ui_sync(
     if prev.is_none_or(|p| p.show_memo_in_sheet != ui.show_memo_in_sheet) {
         local.show_memo_in_sheet = ui.show_memo_in_sheet;
     }
+    if prev.is_none_or(|p| p.shortcuts != ui.shortcuts) {
+        local.shortcuts = ui.shortcuts;
+    }
 }
 
 /// Handles window-level inspector keyboard shortcuts (`F12`, `Ctrl+Shift+I` / `Cmd+Option+I`,
@@ -1905,11 +1949,8 @@ pub fn handle_window_key<S: HasInspector>(s: &mut S, ev: &KeyEvent, tx: &mut Tx)
     if !s.inspector().enabled {
         return false;
     }
-    let is_i = matches!(&ev.key, Key::Command('i') | Key::Command('I'))
-        || matches!(&ev.key, Key::Text(c) if c.eq_ignore_ascii_case("i"));
-    let toggle_open = ev.key == Key::Function(12)
-        || (is_i && ((ev.mods.ctrl && ev.mods.shift) || (ev.mods.cmd && ev.mods.alt)));
-    if toggle_open {
+    let hits = |chords: &[Chord]| chords.iter().any(|c| c.matches(ev));
+    if hits(&s.inspector().shortcuts.toggle) {
         tx.instant();
         let insp = s.inspector_mut();
         insp.open = !insp.open;
@@ -1928,10 +1969,8 @@ pub fn handle_window_key<S: HasInspector>(s: &mut S, ev: &KeyEvent, tx: &mut Tx)
         }
         return true;
     }
-    let is_c = matches!(&ev.key, Key::Command('c') | Key::Command('C'))
-        || matches!(&ev.key, Key::Text(c) if c.eq_ignore_ascii_case("c"));
-    let toggle_pick = is_c && ((ev.mods.ctrl && ev.mods.shift) || (ev.mods.cmd && ev.mods.shift));
-    if toggle_pick {
+    // Picking is the open inspector's: a closed one leaves the key to the app (#553).
+    if s.inspector().open && hits(&s.inspector().shortcuts.pick) {
         tx.instant();
         let insp = s.inspector_mut();
         let next = !insp.pick_mode;
@@ -5603,6 +5642,7 @@ mod tests {
             show_overlay: true,
             tree_mode: TreeFilterMode::AllNodes,
             show_memo_in_sheet: true,
+            shortcuts: InspectorShortcuts::default(),
         };
         apply_detached_ui_sync(&mut local, &mut local_dark, None, ui, None);
 
@@ -6178,4 +6218,80 @@ mod tests {
             tree_vp_after.rect
         );
     }
+
+    /// The inspector's shortcuts (#553): the pick shortcut acts only while the inspector is open,
+    /// and an app can remap or turn off each shortcut.
+    mod shortcuts {
+        use super::super::*;
+
+        struct App { ix: Ix, insp: Inspector }
+        impl HasIx for App {
+            fn ix(&self) -> &Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+        }
+        impl HasInspector for App {
+            fn inspector(&self) -> &Inspector { &self.insp }
+            fn inspector_mut(&mut self) -> &mut Inspector { &mut self.insp }
+        }
+        fn view(_: &App, _: &mut Cx<App>) -> El { col() }
+        fn runtime(shortcuts: InspectorShortcuts) -> Runtime<App> {
+            let insp = Inspector { shortcuts, ..Inspector::enabled() };
+            let mut rt = Runtime::new(App { ix: Ix::default(), insp }, view, (100.0, 100.0), rune::Env::new(false, 2.0));
+            rt.frame(0.0);
+            rt
+        }
+        fn press(rt: &mut Runtime<App>, chord: &str) -> bool {
+            let c = Chord::parse(chord).expect("a valid chord");
+            let mods = Mods { ctrl: c.has(rune::ChordMod::Ctrl), alt: c.has(rune::ChordMod::Alt), shift: c.has(rune::ChordMod::Shift), ..Mods::default() };
+            let key = match c.key() { rune::ChordKey::Char(ch) => Key::Text(ch.to_string()), rune::ChordKey::Function(n) => Key::Function(n), _ => unreachable!() };
+            let ev = KeyEvent { key, mods };
+            let mut took = false;
+            rt.update(|s, tx| took = handle_window_key(s, &ev, tx));
+            took
+        }
+
+        #[test]
+        fn the_pick_shortcut_acts_only_while_the_inspector_is_open() {
+            let mut rt = runtime(InspectorShortcuts::default());
+            assert!(!press(&mut rt, "ctrl+shift+c"), "a closed inspector leaves the key to the app");
+            assert!(!rt.state.insp.pick_mode);
+            assert!(press(&mut rt, "f12"));
+            assert!(rt.state.insp.open);
+            assert!(press(&mut rt, "ctrl+shift+c"));
+            assert!(rt.state.insp.pick_mode, "an open inspector starts picking");
+            assert!(press(&mut rt, "ctrl+shift+c"));
+            assert!(!rt.state.insp.pick_mode);
+        }
+
+        #[test]
+        fn a_remapped_or_disabled_shortcut_acts_as_configured() {
+            let shortcuts = InspectorShortcuts { toggle: vec![Chord::parse("ctrl+alt+d").unwrap()], pick: vec![], click_pick: None };
+            let mut rt = runtime(shortcuts);
+            assert!(!press(&mut rt, "f12"), "the default toggle is gone");
+            assert!(!rt.state.insp.open);
+            assert!(press(&mut rt, "ctrl+alt+d"), "the remapped toggle opens it");
+            assert!(rt.state.insp.open);
+            assert!(!press(&mut rt, "ctrl+shift+c"), "picking by key is off");
+            assert!(!rt.state.insp.pick_mode);
+            let held = Mods { ctrl: true, alt: true, ..Mods::default() };
+            assert!(!rt.state.insp.shortcuts.click_picks(held), "click to pick is off");
+            assert!(InspectorShortcuts::default().click_picks(held), "and on by default");
+        }
+
+        /// The detached inspector window takes the app's shortcuts too (#553): a remapped toggle and
+        /// a turned-off pick reach its own inspector through the sync from the main window.
+        #[test]
+        fn the_detached_window_takes_the_apps_shortcuts() {
+            let mut main = Inspector::enabled();
+            main.shortcuts = InspectorShortcuts { toggle: vec![Chord::parse("ctrl+alt+d").unwrap()], pick: vec![], click_pick: None };
+            let (mut win, mut dark) = (Inspector::enabled(), false);
+            apply_detached_ui_sync(&mut win, &mut dark, None, DetachedUiSync::from_main(&main, false), None);
+            let mut rt = Runtime::new(App { ix: Ix::default(), insp: win }, view, (100.0, 100.0), rune::Env::new(false, 2.0));
+            rt.frame(0.0);
+            assert!(!press(&mut rt, "f12"), "the default toggle is gone in the detached window");
+            assert!(press(&mut rt, "ctrl+alt+d"), "the remapped toggle works there");
+            assert!(!press(&mut rt, "ctrl+shift+c"), "picking by key is off there too");
+        }
+    }
 }
+

@@ -35,10 +35,22 @@ When the inspector is available, the flag and the variable below change how it s
 | --- | --- |
 | `Ctrl+Alt+Click` (`Control+Option+Click`) | Picks the control under the pointer without activating it or closing open popups, opens the tool window, and scrolls the tree to the picked row. |
 | `F12` or `Ctrl+Shift+I` (`Cmd+Option+I`) | Opens or hides the inspector. |
-| `Ctrl+Shift+C` (`Cmd+Shift+C`) | Toggles persistent pick mode (same as the header Locate button). `Escape` cancels it. |
+| `Ctrl+Shift+C` (`Cmd+Shift+C`) | While the inspector is open, toggles persistent pick mode (same as the header Locate button). `Escape` cancels it. While it is closed, the key goes to the app. |
 | `--inspector` | Starts the app with the inspector open. |
 | `--inspect <key-or-path>` | Starts the app with `<key-or-path>` selected and revealed. |
 | `RUWEL_INSPECTOR=1` / `RUWEL_INSPECTOR=0` | `0` turns the inspector off. `1` keeps it on. It works only when the inspector is available, so it cannot turn the inspector on in a release build that has not opted in. |
+
+An app can remap or turn off each of these shortcuts with `Inspector::shortcuts`, an
+`InspectorShortcuts` (#553). Each list holds `rune::Chord`s, and an empty list turns that shortcut
+off; `click_pick` holds the modifiers of the click that picks, or `None` to turn it off:
+
+```rust
+state.inspector_mut().shortcuts = InspectorShortcuts {
+    toggle: vec![Chord::parse("mod+alt+d").unwrap()],
+    pick: vec![],
+    ..InspectorShortcuts::default()
+};
+```
 
 ## Architecture
 

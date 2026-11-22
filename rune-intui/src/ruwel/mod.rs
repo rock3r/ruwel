@@ -74,7 +74,7 @@ pub use banner::{BannerIcon, BannerKind, BannerLink, BannerMore, default_banner,
 pub use divider::{DividerLook, Orientation, divider, divider_with};
 pub use group_header::group_header;
 pub use info_text::info_text;
-pub use inspector::{HasInspector, Inspector};
+pub use inspector::{HasInspector, Inspector, InspectorShortcuts};
 pub use link::{external_link, link};
 pub use progress_bar::{horizontal_progress_bar, indeterminate_horizontal_progress_bar, indeterminate_horizontal_progress_bar_at};
 pub use scrollable_container::{HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container};
