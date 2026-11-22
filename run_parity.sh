@@ -137,22 +137,23 @@ cd "$H/rune-intui"
 # Clippy first: it also rejects direct calls to Rune's memo (clippy.toml, docs/memo.md).
 cargo clippy -q --all-targets -- -D warnings
 cargo build -q
-B=target/debug/rune-intui
+# cargo honours CARGO_TARGET_DIR (the shared target directory), so the binary is there.
+B="${CARGO_TARGET_DIR:-target}/debug/rune-intui"
 # Rune's debug warnings from every run below go to one log, which is checked at the end
 # (ruwel::perf_warn). The canary is a warning caused on purpose: without it, the check fails,
 # because warnings exist only in debug builds.
 PW="$H/out/rune/perf_warn.log"
 unset RUNE_PERF_WARN
 : > "$PW"
-$B --perf-warn-canary 2>>"$PW"
-for fx in $($B --list-fixtures); do
+"$B" --perf-warn-canary 2>>"$PW"
+for fx in $("$B" --list-fixtures); do
   O="$H/out/rune/$fx"
   mkdir -p "$O/scripts"
   # Forced-state scenes: checks the colour resolver in isolation.
-  for s in $($B --fixture "$fx" --list-scenes); do
-    $B --fixture "$fx" --snap "$O/$s.png" --scene "$s" --scale 2 --theme light >/dev/null 2>>"$PW"
+  for s in $("$B" --fixture "$fx" --list-scenes); do
+    "$B" --fixture "$fx" --snap "$O/$s.png" --scene "$s" --scale 2 --theme light >/dev/null 2>>"$PW"
   done
-  $B --fixture "$fx" --tree "$O/normal.tree.json" --scene normal >/dev/null 2>>"$PW"
+  "$B" --fixture "$fx" --tree "$O/normal.tree.json" --scene normal >/dev/null 2>>"$PW"
   # Shared scenarios: real input through Rune's headless script runner, one snap per marked step.
   for f in "$H/scenarios/$fx"/*.json; do
     [ -e "$f" ] || continue
@@ -160,7 +161,7 @@ for fx in $($B --list-fixtures); do
     snaps=$(python3 "$H/scenarios/to_rune_script.py" "$f" "$O/scripts/$n.json")
     for s in $snaps; do
       # The tree of the same frame: the comparator judges the snap's controls at its bounds (#214).
-      $B --fixture "$fx" --script "$O/scripts/$n.json" --snap "$O/$s.png" --tree "$O/$s.tree.json" --at "mark:$s" --scale 2 --theme light >/dev/null 2>>"$PW"
+      "$B" --fixture "$fx" --script "$O/scripts/$n.json" --snap "$O/$s.png" --tree "$O/$s.tree.json" --at "mark:$s" --scale 2 --theme light >/dev/null 2>>"$PW"
     done
   done
 done
@@ -177,7 +178,7 @@ tail -1 "$H/out/parity.log"
 if ! python3 "$H/tools/ring_ideal.py" --gate "$H/out/jewel_screen/buttons/real_ok_down.png" "$H/out/rune/buttons/real_ok_down.png" \
      "$H/out/jewel_screen/buttons/ok_pressed.png" "$H/out/rune/buttons/ok_pressed.png"; then status=1; fi
 # Fails on a deterministic Rune warning that is not known, or a missing canary; reports the others.
-if ! $B --check-perf-warnings "$PW"; then status=1; fi
+if ! "$B" --check-perf-warnings "$PW"; then status=1; fi
 if [ $golden_drift -eq 1 ]; then
   echo "GOLDEN DRIFT: a fresh capture differs from the cached goldens with the same key (lines starting GOLDEN DRIFT above)."
   status=1
