@@ -69,6 +69,30 @@ of a component takes `.<part>` after the component's key, as a search field's cl
 
 The Buttons page of the showcase has a row of buttons keyed this way.
 
+## A control that unmounts
+
+Rune tells no handler of an element that unmounts, so `Ix` keeps whatever it held for the control's
+key: the focus, the hover and the press it had when it went. In Compose a node that leaves the
+composition loses its focus, and comes back unfocused, unhovered and unpressed. So `interactive`
+gives a control whose key `Ix` holds an `on_mount` handler (#555): as the control mounts again, `Ix`
+drops the hover and the press it held for the key, and the focus too unless Rune has given the
+control the focus again. The control comes back drawn without a focus outline, as Jewel's does, and
+Enter doesn't reach it, since Rune didn't give it the focus. Tab focuses it again as usual.
+
+Only a control whose key `Ix` holds gets the handler: `Ix::state` notes it as the control reads its
+state, just before it calls `interactive`. Rune commits again after a frame that mounts an element
+with `on_mount`, so a handler on every control would cost a commit each time a list row scrolls into
+view. Rune also runs the handler as an element on screen first carries one, in the commit that first
+finds the key held; `Ix` notes that commit for each held key, and the handler drops nothing in it or
+the one after, since a control that went and came back was missing from one commit at least.
+
+An app that sets `on_mount` on a control built with `interactive` replaces Ruwel's handler while
+the control holds state: put the app's own on an element around the control.
+
+The `remount` behaviour fixture (`rune-intui/src/fixtures/remount.rs`, and
+`jewel-oracle/src/main/kotlin/fixtures/RemountFixture.kt`) removes a focused button and adds it back,
+and compares the focus, the clicks and the image with Jewel's at each step.
+
 ## The two priority rules
 
 Jewel has two orders in which state flags win. Ruwel has both on `ComponentState`, and nowhere else:

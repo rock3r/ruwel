@@ -5280,25 +5280,19 @@ mod tests {
             t: &'a Theme,
             label: &'static str,
         }
-        struct EmptyIx(Ix);
-        impl HasIx for EmptyIx {
-            fn ix(&self) -> &Ix {
-                &self.0
-            }
-            fn ix_mut(&mut self) -> &mut Ix {
-                &mut self.0
-            }
-        }
+        // A `memo_pure` build reads nothing outside its props, so the cached button reads a fresh
+        // state's `Ix`; its handlers are still the app's type, which every handler of a window
+        // must be (`interactive`'s mount handler runs as the button mounts, #555).
         fn render_cached_btn(p: &CachedBtnProps<'_>) -> El {
-            let dummy = EmptyIx(Ix::default());
+            let fresh = MemoMetaApp::default();
             col().child(button(
-                &dummy,
+                &fresh,
                 p.t,
                 "cached_btn",
                 p.label,
                 ButtonKind::Default,
                 true,
-                |_: &mut EmptyIx| {},
+                |_: &mut MemoMetaApp| {},
             ))
         }
 

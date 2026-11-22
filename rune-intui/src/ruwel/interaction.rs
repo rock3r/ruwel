@@ -140,13 +140,20 @@ pub struct Ix {
     /// Whether `hovered` is a hover kept through the window's loss of focus. Rune hears no more of
     /// it, so the next hover, pointer move or window activation ends it.
     pub hover_kept: bool,
+    /// Each key that [`Ix::state`] found held (focused, hovered or pressed) when it last read it, and
+    /// `Ix` still holds,
+    /// with the commit (`rune::commit_generation`) of the read that first found it so (#555). Rune
+    /// runs an element's `on_mount` as the element first carries one, which for a control already
+    /// on screen is the commit that first finds it held, not a mount: [`forget_unmounted`] reads
+    /// this to tell the two apart. A view reads `Ix` through `&self`, hence the cell.
+    held_since: std::cell::RefCell<Vec<(UiKey, u64)>>,
 }
 
 impl Default for Ix {
     fn default() -> Self {
         Ix { hovered: None, pressed: None, focused: None, press_left: None, window_active: true, tracks_activation: false, forced: None,
              popup: None, hover_behind: None, focused_behind: None, focused_in: None, focus_left: None, focus_requested: None, presses: 0,
-             hover_left: None, hover_kept: false }
+             hover_left: None, hover_kept: false, held_since: Default::default() }
     }
 }
 
@@ -164,6 +171,22 @@ impl Ix {
     /// `key` may be a literal or a key built at run time, as the control's key is.
     pub fn state(&self, key: &str, enabled: bool) -> ComponentState {
         let is = |k: &Option<UiKey>| k.as_deref() == Some(key);
+        // What `interactive` reads for the same key next (#555): whether this `Ix` holds anything
+        // for it that would outlive the control's unmounting.
+        let held = [&self.focused, &self.hovered, &self.pressed, &self.press_left].into_iter().any(is);
+        HELD.with(|h| *h.borrow_mut() = held.then(|| key.to_owned()));
+        let mut since = self.held_since.borrow_mut();
+        // Only keys `Ix` still holds: one control may hold each of the four, so at most four
+        // entries, and a control that went for good or lost its state while gone drops out.
+        let holds = |k: &UiKey| [&self.focused, &self.hovered, &self.pressed, &self.press_left].into_iter().any(|h| h.as_ref() == Some(k));
+        since.retain(|(k, _)| holds(k));
+        let known = since.iter().position(|(k, _)| k.as_str() == key);
+        match (held, known) {
+            (true, None) => since.push((UiKey::from(key.to_owned()), rune::commit_generation())),
+            (false, Some(i)) => { since.swap_remove(i); }
+            _ => {}
+        }
+        drop(since);
         match &self.forced {
             Some((k, f)) if k == key => ComponentState { enabled, active: f.active && self.active(), ..*f },
             _ => ComponentState {
@@ -183,6 +206,17 @@ impl Ix {
 pub trait HasIx: 'static { fn ix(&self) -> &Ix; fn ix_mut(&mut self) -> &mut Ix; }
 
 thread_local! {
+    /// The key that the last [`Ix::state`] read on this thread found held in `Ix` (focused, hovered
+    /// or pressed), if it did (#555). `interactive` gets no state, only the element and its key, so
+    /// this is how it learns that the control it wires has state that would outlive an unmount: a
+    /// Ruwel control reads its state with `Ix::state` just before it calls `interactive`. Only then
+    /// does `interactive` give the element a mount handler, since Rune commits again after a frame
+    /// that mounts any element with one, and a handler on every row of a list would cost a commit
+    /// each time a row scrolls into view.
+    static HELD: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    /// How many mount handlers `interactive` gave on this thread, for the tests.
+    #[cfg(test)]
+    static MOUNT_HANDLERS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     /// The popup whose content is being built, if any ([`in_popup_scope`]).
     static POPUP_SCOPE: std::cell::RefCell<Option<UiKey>> = const { std::cell::RefCell::new(None) };
 }
@@ -239,6 +273,11 @@ fn keep_hover_on_blur(ix: &mut Ix, active: bool, now: u64) {
 /// after this: with Ruwel's Rune patches the hover and focus handlers add up, in the order they
 /// were set (`rune-on_focus_change.patch`, #488). Other handlers, such as `on_drag`, replace.
 ///
+/// As the element mounts again after it unmounted, `Ix` drops the focus, the hover and the press it
+/// still holds for `key`, as a Compose node coming back to the composition has none (#555). The
+/// element gets an `on_mount` for that only while `Ix` holds `key`, which a later `on_mount` on the
+/// same element replaces.
+///
 /// `#[track_caller]`, so Rune's debug warnings about these handlers name the code that built the
 /// control, not this file. Every public control that calls it carries `#[track_caller]` too.
 #[track_caller]
@@ -247,11 +286,43 @@ pub fn interactive<S: HasIx>(el: El, key: impl Into<UiKey>, enabled: bool) -> El
     let popup = current_popup_scope();
     let focus_key = key.clone();
     let focus = move |s: &mut S, focused, tx: &mut rune::Tx| focus_change(s, &focus_key, popup.as_ref(), focused, tx);
+    // A control whose key `Ix` holds forgets that state if it mounts again (see `HELD`).
+    let held = HELD.with(|h| h.borrow_mut().take()).is_some_and(|k| k == key.as_str());
+    let el = if held {
+        #[cfg(test)]
+        MOUNT_HANDLERS.with(|n| n.set(n.get() + 1));
+        let mount_key = key.clone();
+        el.on_mount(move |s: &mut S, tx| {
+            // The look it comes back with is its first: nothing to animate from.
+            tx.instant();
+            forget_unmounted(s.ix_mut(), &mount_key, tx.focused())
+        })
+    } else { el };
     if !enabled { return el.on_focus_change(focus); }
     let press_key = key.clone();
     track_hover::<S>(el, key)
         .on_drag(move |s: &mut S, d, tx| track_press(s, &press_key, d, tx))
         .on_focus_change(focus)
+}
+
+/// A control keyed `key` mounts (#555): what `Ix` still holds for it is from before it unmounted, as
+/// Rune tells no handler of the element that goes. In Compose a node that leaves the composition
+/// loses its focus, and comes back unfocused, unhovered and unpressed, so the control drops the
+/// hover and the press it had, and the focus too unless Rune has given it the focus again
+/// (`rune_focus`, the key Rune has focused). A control mounting for the first time has nothing to drop.
+fn forget_unmounted(ix: &mut Ix, key: &UiKey, rune_focus: Option<&str>) {
+    // Rune runs the handler as the element first carries one: for a control that stays on screen,
+    // that is the commit whose view first found it held, or the one after a handler that read it
+    // held before that view. A control that went and came back was last read held two commits ago
+    // at the latest, since one commit at least built the view without it.
+    let now = rune::commit_generation();
+    let since = ix.held_since.borrow().iter().find(|(k, _)| k == key).map(|&(_, at)| at);
+    if since.is_none_or(|at| at + 2 > now) { return }
+    let is = |k: &Option<UiKey>| k.as_ref() == Some(key);
+    if is(&ix.focused) && rune_focus != Some(key.as_str()) { ix.focused = None }
+    if is(&ix.hovered) { ix.hovered = None; ix.hover_kept = false }
+    if is(&ix.pressed) { ix.pressed = None }
+    if is(&ix.press_left) { ix.press_left = None }
 }
 
 /// Notes a press of any button that begins (`Down`) on a Ruwel control, in [`Ix::presses`]. Every
@@ -509,5 +580,120 @@ mod tests {
         assert!(rt.state.ix.state("row_2", true).focused);
         let copy = rt.state.ix.clone();
         assert_eq!((copy.hovered, copy.focused), (rt.state.ix.hovered.clone(), rt.state.ix.focused.clone()), "Ix clones");
+    }
+
+    /// A control that unmounts and mounts again comes back unfocused, unhovered and unpressed, as a
+    /// Compose node leaving the composition does (#555): `Ix` drops what it held for its key, so the
+    /// control doesn't draw a focus it doesn't have, and Enter goes nowhere.
+    #[test]
+    fn a_control_that_mounts_again_forgets_its_focus_hover_and_press() {
+        #[derive(Default)]
+        struct Remount { ix: Ix, shown: bool, clicks: u32 }
+        impl HasIx for Remount {
+            fn ix(&self) -> &Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+        }
+        fn view(s: &Remount, _: &mut rune::Cx<Remount>) -> El {
+            let t = crate::ruwel::Theme::light();
+            let mut c = rune::col().w_full().h_full().items_start();
+            if s.shown { c = c.child(crate::ruwel::button(s, &t, "target", "Target", crate::ruwel::ButtonKind::Default, true, |s: &mut Remount| s.clicks += 1)) }
+            c
+        }
+        let mut rt = crate::ruwel::fonts::runtime(Remount { shown: true, ..Default::default() }, view, (200.0, 100.0), rune::Env::new(false, 2.0));
+        rt.frame(0.0);
+        let (x, y) = rt.find("target").expect("target");
+        rt.pointer_move(x, y);
+        // A click focuses it; a second press holds it pressed.
+        rt.pointer_down(x, y);
+        rt.frame(0.05);
+        rt.pointer_up(x, y);
+        rt.frame(0.08);
+        rt.pointer_down(x, y);
+        rt.frame(0.1);
+        let ix = &rt.state.ix;
+        assert_eq!((ix.focused.as_deref(), ix.hovered.as_deref(), ix.pressed.as_deref()), (Some("target"), Some("target"), Some("target")));
+        // It goes while focused, hovered and pressed, and comes back.
+        rt.update(|s, _| s.shown = false);
+        rt.frame(0.2);
+        rt.update(|s, _| s.shown = true);
+        rt.frame(0.3);
+        let ix = &rt.state.ix;
+        assert_eq!((ix.focused.clone(), ix.hovered.clone(), ix.pressed.clone()), (None, None, None), "it comes back with none of them");
+        let st = ix.state("target", true);
+        assert!(!st.focused && !st.hovered && !st.pressed, "{st:?}");
+        let enter = rune::KeyEvent { key: rune::Key::Enter, mods: rune::Mods::default() };
+        rt.key(enter.clone());
+        rt.key_up(enter);
+        rt.frame(0.4);
+        assert_eq!(rt.state.clicks, 1, "Enter doesn't reach a control that has no focus: only the first click counts");
+    }
+
+    #[test]
+    fn rows_that_mount_with_nothing_held_get_no_mount_handler() {
+        // Rune commits again after a frame that mounts an element with `on_mount`: rows scrolling
+        // into view, with no focus, hover or press in `Ix`, mount without one (#555).
+        #[derive(Default)]
+        struct Rows { ix: Ix, n: usize }
+        impl HasIx for Rows {
+            fn ix(&self) -> &Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+        }
+        fn view(s: &Rows, _: &mut rune::Cx<Rows>) -> El {
+            let t = crate::ruwel::Theme::light();
+            let mut c = rune::col().w_full().h_full().items_start();
+            for i in 0..s.n {
+                c = c.child(crate::ruwel::button(s, &t, ("row", i), "Row", crate::ruwel::ButtonKind::Default, true, |_: &mut Rows| {}));
+            }
+            c
+        }
+        MOUNT_HANDLERS.with(|n| n.set(0));
+        let mut rt = crate::ruwel::fonts::runtime(Rows { n: 3, ..Default::default() }, view, (200.0, 400.0), rune::Env::new(false, 2.0));
+        rt.frame(0.0);
+        rt.update(|s, _| s.n = 10);
+        rt.frame(0.1);
+        assert_eq!(MOUNT_HANDLERS.with(|n| n.get()), 0, "no row holds anything, so none gets a mount handler");
+        // The one row the pointer is over gets one; the rows that mount after it don't.
+        let (x, y) = rt.find("row_2").expect("row_2");
+        rt.pointer_move(x, y);
+        rt.frame(0.2);
+        let after_hover = MOUNT_HANDLERS.with(|n| n.get());
+        assert!(after_hover > 0, "the hovered row gets one");
+        rt.update(|s, _| s.n = 14);
+        rt.frame(0.3);
+        let given = MOUNT_HANDLERS.with(|n| n.get()) - after_hover;
+        assert!(given <= 2, "only the hovered row gets one again, {given} given");
+    }
+
+    #[test]
+    fn held_since_keeps_only_the_keys_ix_holds() {
+        // Controls that each take the hover and then go for good leave no entry behind (#555).
+        #[derive(Default)]
+        struct Many { ix: Ix, shown: usize }
+        impl HasIx for Many {
+            fn ix(&self) -> &Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+        }
+        fn view(s: &Many, _: &mut rune::Cx<Many>) -> El {
+            let t = crate::ruwel::Theme::light();
+            rune::col().w_full().h_full().items_start()
+                .child(crate::ruwel::button(s, &t, ("many", s.shown), "Many", crate::ruwel::ButtonKind::Default, true, |_: &mut Many| {}))
+        }
+        let mut rt = crate::ruwel::fonts::runtime(Many::default(), view, (200.0, 100.0), rune::Env::new(false, 2.0));
+        rt.frame(0.0);
+        let mut at = 0.1;
+        for i in 0..20 {
+            let (x, y) = rt.find(&format!("many_{i}")).expect("the control");
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.frame(at);
+            rt.pointer_up(x, y);
+            rt.frame(at + 0.05);
+            // It goes, focused and hovered, and the next one takes its place.
+            rt.update(|s, _| s.shown = i + 1);
+            rt.frame(at + 0.1);
+            at += 0.2;
+            let n = rt.state.ix.held_since.borrow().len();
+            assert!(n <= 4, "{n} entries after {} controls", i + 1);
+        }
     }
 }

@@ -154,6 +154,7 @@ registry! {
     button_slots,
     checkbox_slots,
     search_text_fields,
+    remount,
     tinted_icons,
     matched_text,
     banner_more,

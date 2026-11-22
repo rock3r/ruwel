@@ -1,0 +1,11 @@
+{
+  "name": "focus_back",
+  "doc": "A click focuses the button. A tap on the text that takes no focus removes the button while it has the focus, and a second tap adds it back: it comes back unfocused, with no focus outline, and Enter doesn't click it. Tab then focuses it.",
+  "steps": [
+    {"op": "click", "key": "rm_target"},
+    {"op": "click", "key": "rm_toggle"},
+    {"op": "click", "key": "rm_toggle", "snap": "back"},
+    {"op": "key", "name": "Enter"},
+    {"op": "key", "name": "Tab", "snap": "tabbed"}
+  ]
+}
