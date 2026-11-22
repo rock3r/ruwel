@@ -12,6 +12,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.put
@@ -38,10 +40,10 @@ object OnOffButtonsFixture : Fixture {
             Modifier.fillMaxWidth().height(46.dp).background(JewelTheme.globalColors.panelBackground).padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            OnOffButton(on, onOn, Modifier.testTag("${prefix}sw_on"))
-            OnOffButton(off, onOff, Modifier.testTag("${prefix}sw_off"))
-            OnOffButton(true, {}, Modifier.testTag("${prefix}sw_on_disabled"), enabled = false)
-            OnOffButton(false, {}, Modifier.testTag("${prefix}sw_off_disabled"), enabled = false)
+            OnOffButton(on, onOn, Modifier.testTag("${prefix}sw_on").semantics { contentDescription = "Wi-Fi" })
+            OnOffButton(off, onOff, Modifier.testTag("${prefix}sw_off").semantics { contentDescription = "Bluetooth" })
+            OnOffButton(true, {}, Modifier.testTag("${prefix}sw_on_disabled").semantics { contentDescription = "Location" }, enabled = false)
+            OnOffButton(false, {}, Modifier.testTag("${prefix}sw_off_disabled").semantics { contentDescription = "Hotspot" }, enabled = false)
         }
     }
 

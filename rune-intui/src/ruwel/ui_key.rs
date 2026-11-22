@@ -116,7 +116,7 @@ mod control_tests {
             .child(checkbox::checkbox(s, &t, i, 2.0, k(5), "Check", false, true, hit(5)))
             .child(checkbox::radio(s, &t, i, 2.0, k(6), "Radio", false, true, hit(6)))
             .child(on_off_button(s, &t, i, 2.0, k(7), false, true, |s: &mut St, _| s.clicks[7] += 1))
-            .child(slider::slider(s, &t, format!("slider_{ROW}"), s.value, (0.0, 1.0), 0, true, |s: &mut St, v| s.value = v, |_: &mut St| {}).w(160.0))
+            .child(slider::slider(s, &t, format!("slider_{ROW}"), "Value", s.value, (0.0, 1.0), 0, true, |s: &mut St, v| s.value = v, |_: &mut St| {}).w(160.0))
     }
 
     /// Each control keyed at run time is keyed so in the tree, takes its click, and `Ix` tracks

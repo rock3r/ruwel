@@ -18,6 +18,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.put
@@ -64,7 +66,7 @@ object TooltipsFixture : Fixture {
                 }
                 // A control with a drag of its own: a press on it hides its tooltip too.
                 if (!dark) Tooltip(tooltip = { Text("Sets the value", Modifier.testTag("tt_slider_text")) }) {
-                    Slider(value, { value = it }, Modifier.width(160.dp).testTag("tt_slider"))
+                    Slider(value, { value = it }, Modifier.width(160.dp).testTag("tt_slider").semantics { contentDescription = "Value" })
                 }
             }
         }

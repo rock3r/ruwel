@@ -60,7 +60,7 @@ fn half(s: &State, dark: bool, scale: f32) -> El {
     let mut half = col().w_full().grow(1.0).fill(t.global_colors.panel_background).padding(16.0).gap(16.0).child(items);
     if !dark {
         // A control with a drag of its own: a press on it hides its tooltip too.
-        let slider = ruwel::slider(s, t, "tt_slider", s.value, (0.0, 1.0), 0, true, |s: &mut State, v| s.value = v, |_| {}).w(160.0);
+        let slider = ruwel::slider(s, t, "tt_slider", "Value", s.value, (0.0, 1.0), 0, true, |s: &mut State, v| s.value = v, |_| {}).w(160.0);
         half = half.child(tooltip_area(&t.tooltip, |s: &mut State| &mut s.slider, slider));
     }
     half

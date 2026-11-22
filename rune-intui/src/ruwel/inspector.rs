@@ -4751,7 +4751,7 @@ mod tests {
                     },
                 ))
                 .child(
-                    slider(s, &t, "sld_vol", s.vol, (0.0, 100.0), 0, true, |s, v| s.vol = v, |_| {})
+                    slider(s, &t, "sld_vol", "Volume", s.vol, (0.0, 100.0), 0, true, |s, v| s.vol = v, |_| {})
                         .w(200.0),
                 )
                 .child(

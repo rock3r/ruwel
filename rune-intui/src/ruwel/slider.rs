@@ -24,17 +24,23 @@ const MIN_WIDTH: f32 = 100.0;
 /// has moved this far along the track, and starts with only the movement past it.
 const MOUSE_SLOP: f32 = 0.125;
 
-/// A Jewel slider keyed `key`, at `value` in `range`, with `steps` steps between the ends (0 for a
-/// continuous slider). `on_change` runs with each new value, which the app then shows, and
-/// `on_finished` when a click, a drag or a key press ends.
+/// A Jewel slider keyed `key`, named `label` for accessibility, at `value` in `range`, with `steps`
+/// steps between the ends (0 for a continuous slider). `on_change` runs with each new value, which
+/// the app then shows, and `on_finished` when a click, a drag or a key press ends.
+///
+/// Jewel's `Slider` draws no label; a Compose app names it with `Modifier.semantics`. `label` goes
+/// on the element with the slider's role, which `.label(..)` on the returned element can't reach:
+/// that element is hidden from accessibility (#562).
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn slider<S: HasIx>(s: &S, t: &Theme, key: impl Into<UiKey>, value: f32, range: (f32, f32), steps: u32, enabled: bool,
+pub fn slider<S: HasIx>(s: &S, t: &Theme, key: impl Into<UiKey>, label: impl Into<super::Label>, value: f32, range: (f32, f32), steps: u32, enabled: bool,
                         on_change: impl Fn(&mut S, f32) + Clone + 'static, on_finished: impl Fn(&mut S) + Clone + 'static) -> El {
     let key: UiKey = key.into();
+    let label = label.into();
     let caller = std::panic::Location::caller();
     let st = s.ix().state(&key, enabled);
     super::inspector::record_component(&key, "Slider", caller, Some(st), || vec![
+        ("label", label.to_string()),
         ("value", format!("{value:.2}")),
         ("range", format!("{:.1}..={:.1}", range.0, range.1)),
         ("steps", steps.to_string()),
@@ -57,7 +63,7 @@ pub fn slider<S: HasIx>(s: &S, t: &Theme, key: impl Into<UiKey>, value: f32, ran
     // `progressSemantics` and `setProgress`.
     // The element that takes focus, keys and the accessibility node, filling the slider behind
     // the track and the thumb (see the module docs).
-    let mut focus = el().key(key.as_str()).role("slider").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).disabled(!enabled);
+    let mut focus = el().key(key.as_str()).role("slider").label(label).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).disabled(!enabled);
     // The track, thumb and drag overlay are purely visual and pointer-driven; `focus` is the
     // slider's accessibility node, so hide `root` from the accessibility tree.
     let mut root = el().w_full().h(height).min_w(MIN_WIDTH).a11y_hidden()
@@ -224,8 +230,8 @@ mod tests {
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let t = Theme::light();
         col().padding(12.0).gap(8.0)
-            .child(slider(s, &t, "sl", s.value, (0.0, 1.0), 0, s.enabled, |s, v| s.value = v, |s| s.finished += 1).w(200.0))
-            .child(slider(s, &t, "steps", s.steps, (0.0, 1.0), 3, s.enabled, |s, v| s.steps = v, |s| s.finished += 1).w(200.0))
+            .child(slider(s, &t, "sl", "Value", s.value, (0.0, 1.0), 0, s.enabled, |s, v| s.value = v, |s| s.finished += 1).w(200.0))
+            .child(slider(s, &t, "steps", "Steps", s.steps, (0.0, 1.0), 3, s.enabled, |s, v| s.steps = v, |s| s.finished += 1).w(200.0))
     }
     fn runtime() -> Runtime<S> {
         let mut rt = crate::ruwel::fonts::runtime(S::default(), view, (240.0, 120.0), Env::new(false, 2.0));
@@ -256,7 +262,7 @@ mod tests {
             let t = Theme::light();
             let mut c = col().padding(12.0).gap(8.0);
             for (i, key) in ROWS.iter().enumerate() {
-                c = c.child(slider(s, &t, *key, s.values[i], (0.0, 1.0), 4, true,
+                c = c.child(slider(s, &t, *key, *key, s.values[i], (0.0, 1.0), 4, true,
                     move |s: &mut Rows, v| s.values[i] = v, move |s: &mut Rows| s.finished[i] += 1).w(200.0));
             }
             c
@@ -381,15 +387,16 @@ mod tests {
     }
 
     #[test]
-    fn the_accessibility_tree_exposes_only_slider_nodes() {
-        fn collect(node: &serde_json::Value, out: &mut Vec<(String, Option<String>)>) {
+    fn the_accessibility_tree_exposes_only_slider_nodes_named_by_their_labels() {
+        fn collect(node: &serde_json::Value, out: &mut Vec<(String, Option<String>, Option<String>)>) {
             // Rune's window always holds a status node without a key, which speaks `Tx::announce`.
             let key = node.get("key").and_then(|v| v.as_str());
             if let Some(role) = node.get("role").and_then(|v| v.as_str())
                 && role != "window"
                 && !(role == "status" && key.is_none())
             {
-                out.push((role.to_owned(), key.map(str::to_owned)));
+                let name = node.get("name").and_then(|v| v.as_str()).map(str::to_owned);
+                out.push((role.to_owned(), key.map(str::to_owned), name));
             }
             if let Some(children) = node.get("children").and_then(|v| v.as_array()) {
                 for c in children { collect(c, out); }
@@ -402,7 +409,8 @@ mod tests {
             collect(&rt.accessibility_json(), &mut nodes);
             assert_eq!(
                 nodes,
-                vec![("slider".into(), Some("sl".into())), ("slider".into(), Some("steps".into()))],
+                // The label reaches the node with the role, not the hidden element around it (#562).
+                vec![("slider".into(), Some("sl".into()), Some("Value".into())), ("slider".into(), Some("steps".into()), Some("Steps".into()))],
                 "enabled={enabled}: {nodes:?}"
             );
         }

@@ -353,11 +353,11 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
             .child(row().child(super::link::dropdown_link(s, t, icons, scale, "lnk_sort", "Sort by", true, |s| s.sort_open,
                 |s| { s.sort_open = true; popup::opened(s, "lnk_sort_menu") }, &sort_props(), sort_entries()))),
         4 => body
-            .child(slider(s, t, "sl_volume", s.volume, (0.0, 100.0), 0, true, |s, v| s.volume = v, |_| {}).w(240.0))
+            .child(slider(s, t, "sl_volume", "Volume", s.volume, (0.0, 100.0), 0, true, |s, v| s.volume = v, |_| {}).w(240.0))
             .child(caption(t, format!("Volume {:.0}", s.volume)))
-            .child(slider(s, t, "sl_zoom", s.zoom, (0.0, 1.0), 3, true, |s, v| s.zoom = v, |_| {}).w(240.0))
+            .child(slider(s, t, "sl_zoom", "Zoom", s.zoom, (0.0, 1.0), 3, true, |s, v| s.zoom = v, |_| {}).w(240.0))
             .child(caption(t, format!("Zoom step {} of 4", (s.zoom * 4.0).round() as u32)))
-            .child(slider(s, t, "sl_off", 0.3, (0.0, 1.0), 0, false, |_, _| {}, |_| {}).w(240.0))
+            .child(slider(s, t, "sl_off", "Disabled", 0.3, (0.0, 1.0), 0, false, |_, _| {}, |_| {}).w(240.0))
             .child(caption(t, "A disabled slider".into())),
         TEXT_FIELDS => body
             .child(row().w(240.0).child(super::text_field::text_field_with_menu::<App>(cx, s, t, NAME_KEYS, &s.name, "Your name", true, name_edit)))

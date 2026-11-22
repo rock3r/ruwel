@@ -35,9 +35,9 @@ fn block(s: &State, dark: bool) -> El {
     let set: fn(&mut State, f32) = if dark { |s, v| s.dark_value = v } else { |s, v| s.value = v };
     let set_steps: fn(&mut State, f32) = if dark { |s, v| s.dark_steps_value = v } else { |s, v| s.steps_value = v };
     col().w_full().h(112.0).fill(t.global_colors.panel_background).padding(12.0).gap(8.0)
-        .child(slider(s, t, k("sl", "dark_sl"), value, (0.0, 1.0), 0, true, set, finish).w(200.0))
-        .child(slider(s, t, k("sl_steps", "dark_sl_steps"), steps, (0.0, 1.0), 3, true, set_steps, finish).w(200.0))
-        .child(slider(s, t, k("sl_off", "dark_sl_off"), 0.75, (0.0, 1.0), 0, false, |_, _| {}, |_| {}).w(200.0))
+        .child(slider(s, t, k("sl", "dark_sl"), "Volume", value, (0.0, 1.0), 0, true, set, finish).w(200.0))
+        .child(slider(s, t, k("sl_steps", "dark_sl_steps"), "Zoom", steps, (0.0, 1.0), 3, true, set_steps, finish).w(200.0))
+        .child(slider(s, t, k("sl_off", "dark_sl_off"), "Balance", 0.75, (0.0, 1.0), 0, false, |_, _| {}, |_| {}).w(200.0))
 }
 
 pub fn view(s: &State, _cx: &mut Cx<State>) -> El {

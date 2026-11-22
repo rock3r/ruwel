@@ -27,11 +27,11 @@ fn block(s: &State, dark: bool, scale: f32) -> El {
     let (on, off) = if dark { (s.dark_sw_on, s.dark_sw_off) } else { (s.sw_on, s.sw_off) };
     row().w_full().h(BLOCK).fill(t.global_colors.panel_background).padding(12.0).gap(12.0).items_start()
         .child(on_off_button(s, t, &s.icons, scale, k("sw_on", "dark_sw_on"), on, true,
-            move |s: &mut State, v| if dark { s.dark_sw_on = v } else { s.sw_on = v }))
+            move |s: &mut State, v| if dark { s.dark_sw_on = v } else { s.sw_on = v }).label("Wi-Fi"))
         .child(on_off_button(s, t, &s.icons, scale, k("sw_off", "dark_sw_off"), off, true,
-            move |s: &mut State, v| if dark { s.dark_sw_off = v } else { s.sw_off = v }))
-        .child(on_off_button(s, t, &s.icons, scale, k("sw_on_disabled", "dark_sw_on_disabled"), true, false, |_: &mut State, _| {}))
-        .child(on_off_button(s, t, &s.icons, scale, k("sw_off_disabled", "dark_sw_off_disabled"), false, false, |_: &mut State, _| {}))
+            move |s: &mut State, v| if dark { s.dark_sw_off = v } else { s.sw_off = v }).label("Bluetooth"))
+        .child(on_off_button(s, t, &s.icons, scale, k("sw_on_disabled", "dark_sw_on_disabled"), true, false, |_: &mut State, _| {}).label("Location"))
+        .child(on_off_button(s, t, &s.icons, scale, k("sw_off_disabled", "dark_sw_off_disabled"), false, false, |_: &mut State, _| {}).label("Hotspot"))
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {

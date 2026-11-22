@@ -12,6 +12,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -49,11 +51,11 @@ object SlidersFixture : Fixture {
             Modifier.fillMaxWidth().height(112.dp).background(JewelTheme.globalColors.panelBackground).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Slider(value, set, Modifier.width(200.dp).testTag("${prefix}sl"), onValueChangeFinished = { finished++ },
+            Slider(value, set, Modifier.width(200.dp).testTag("${prefix}sl").semantics { contentDescription = "Volume" }, onValueChangeFinished = { finished++ },
                 interactionSource = states.source("${prefix}sl"))
-            Slider(steps, setSteps, Modifier.width(200.dp).testTag("${prefix}sl_steps"), steps = 3,
+            Slider(steps, setSteps, Modifier.width(200.dp).testTag("${prefix}sl_steps").semantics { contentDescription = "Zoom" }, steps = 3,
                 onValueChangeFinished = { finished++ }, interactionSource = states.source("${prefix}sl_steps"))
-            Slider(0.75f, {}, Modifier.width(200.dp).testTag("${prefix}sl_off"), enabled = false,
+            Slider(0.75f, {}, Modifier.width(200.dp).testTag("${prefix}sl_off").semantics { contentDescription = "Balance" }, enabled = false,
                 interactionSource = states.source("${prefix}sl_off"))
         }
     }

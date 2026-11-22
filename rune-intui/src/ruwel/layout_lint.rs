@@ -32,7 +32,8 @@
 //! `Runtime::accessibility_json()`:
 //! 12. `border-overpaint`: a clipped child fill, glyph, or image in `rt.instances` intrudes into a
 //!     clipped ancestor's border strip while painted after that border (#243, #312).
-//! 13. `a11y-unnamed-control`: an enabled interactive control in `rt.accessibility_json()` has an
+//! 13. `a11y-unnamed-control`: an enabled interactive control (a button, check box, radio button,
+//!     combo box, tab, link, slider or switch) in `rt.accessibility_json()` has an
 //!     empty accessible name.
 //! 14. `a11y-input-role`: a single-line-height (`<= 32 pt`) text input is exposed as
 //!     `multiline-text-input`.
@@ -952,7 +953,7 @@ fn walk_a11y_node(
         if !disabled
             && matches!(
                 role,
-                "button" | "default-button" | "check-box" | "radio-button" | "combo-box" | "tab" | "link"
+                "button" | "default-button" | "check-box" | "radio-button" | "combo-box" | "tab" | "link" | "slider" | "switch"
             )
             && name_str.is_none_or(|s| s.trim().is_empty())
         {
@@ -3162,6 +3163,8 @@ mod tests {
             let edit = rune::TextEdit::new("hello");
             col().fill(Color::WHITE).padding(12.0).gap(6.0)
                 .child(el().key("unnamed_btn").role("button").w(28.0).h(28.0).fill(c("#DFE1E5")).on_press(|_: &mut ()| {}))
+                .child(el().key("unnamed_slider").role("slider").focusable(true).w(120.0).h(20.0).fill(c("#DFE1E5")))
+                .child(el().key("unnamed_switch").role("switch").checked(true).focusable(true).w(32.0).h(22.0).fill(c("#DFE1E5")).on_press(|_: &mut ()| {}))
                 .child(el().key("tiny_btn").role("button").label("Close").w(8.0).h(8.0).fill(c("#DFE1E5")).on_press(|_: &mut ()| {}))
                 .child(rune::text_input(&edit, rune::TextStyle::new(13.0, 400.0)).key("short_multi").w(160.0).h(24.0).color(Color::BLACK))
         }
@@ -3170,6 +3173,9 @@ mod tests {
             let area = rune::TextEdit::new("line 1\nline 2");
             col().w_full().h_full().fill(Color::WHITE).role("none").on_press(|_: &mut ()| {}).padding(12.0).gap(6.0)
                 .child(el().key("named_btn").role("button").label("Save").w(64.0).h(28.0).fill(c("#DFE1E5")).on_press(|_: &mut ()| {}))
+                .child(rune::row().gap(6.0)
+                    .child(el().key("named_slider").role("slider").label("Volume").focusable(true).w(120.0).h(20.0).fill(c("#DFE1E5")))
+                    .child(el().key("named_switch").role("switch").label("Wi-Fi").checked(true).focusable(true).w(32.0).h(22.0).fill(c("#DFE1E5")).on_press(|_: &mut ()| {})))
                 .child(el().key("disabled_unnamed").role("button").disabled(true).w(6.0).h(6.0).fill(c("#DFE1E5")))
                 .child(rune::text_input(&single, rune::TextStyle::new(13.0, 400.0)).single_line().key("single_ok").w(160.0).h(24.0).color(Color::BLACK))
                 .child(rune::text_input(&area, rune::TextStyle::new(13.0, 400.0)).key("area_ok").w(160.0).h(64.0).color(Color::BLACK))
@@ -3180,6 +3186,13 @@ mod tests {
             vs.iter().any(|v| v.rule == "a11y-unnamed-control" && v.element_key.as_deref() == Some("unnamed_btn") && v.overflow_pt == 0.0),
             "expected a11y-unnamed-control on unnamed_btn, got {vs:?}"
         );
+        // Sliders and switches too (#562).
+        for key in ["unnamed_slider", "unnamed_switch"] {
+            assert!(
+                vs.iter().any(|v| v.rule == "a11y-unnamed-control" && v.element_key.as_deref() == Some(key)),
+                "expected a11y-unnamed-control on {key}, got {vs:?}"
+            );
+        }
         assert!(
             vs.iter().any(|v| v.rule == "tiny-hit-target" && v.element_key.as_deref() == Some("tiny_btn") && (v.overflow_pt - 4.0).abs() <= 0.2),
             "expected tiny-hit-target (~4pt short) on 8x8 tiny_btn, got {vs:?}"
