@@ -32,6 +32,8 @@ struct App {
     clicks: u32,
     /// The two options under "Select all", then the checkbox without a label.
     checks: [bool; 3],
+    /// The Checkboxes page's checkbox with styled text in its slot.
+    styled_check: bool,
     /// The Checkboxes page's on/off button.
     switched: bool,
     choice: usize,
@@ -139,7 +141,7 @@ struct App {
 
 impl Default for App {
     fn default() -> Self {
-        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], switched: true, choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0,
+        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], styled_check: false, switched: true, choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0,
               name: TextEdit::new(""), text_menu: Default::default(), locked: TextEdit::new("Disabled value"), read_only: TextEdit::new("Selectable text"), email: TextEdit::new("name.example.com"), email_sent: None, filter: TextEdit::new("menu"), notes: TextEdit::new("Return breaks the line.\nTab types a tab."), warned: TextEdit::new("Unusual value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
               files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit_open: false, edit_menu: Default::default(), edit_picked: None,
               ctx_at: None, ctx_menu: Default::default(), ctx_picked: None, got_it_open: false, got_it_picked: None, got_it_timed_open: false, got_it_timed: Default::default(), got_it_rich_open: false, got_it_rich: [true, true, false, false, true, false, true],
@@ -293,6 +295,14 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
             .child(row().gap(8.0).center_y()
                 .child(bare_checkbox(s, t, icons, scale, "cb_bare", "A checkbox without a label", s.checks[2], true, |s| s.checks[2] = !s.checks[2]))
                 .child(caption(t, "A checkbox without a label (Checkbox)".into())))
+            // A checkbox whose label is a slot (#513): plain and bold text, both in its content colour.
+            .child(caption(t, "A checkbox slot with bold text".into()))
+            .child(super::checkbox::checkbox_with(s, t, icons, scale, "cb_styled", "Notify me about beta builds", s.styled_check, true,
+                |s: &mut App| s.styled_check = !s.styled_check,
+                |c| {
+                    let bold = super::theme::TextStyle { font_weight: 700.0, ..c.theme.default_text_style.clone() }.to_rune();
+                    row().gap(4.0).child(c.text("Notify me about")).child(text("beta builds").font(bold).rounded_lines().trim_lines().color(c.color))
+                }))
             .child(row().gap(8.0).center_y()
                 .child(super::on_off_button(s, t, icons, scale, "sw_wifi", s.switched, true, |s: &mut App, v| s.switched = v).label("Wi-Fi"))
                 .child(super::on_off_button(s, t, icons, scale, "sw_locked", true, false, |_: &mut App, _| {}).label("Locked"))

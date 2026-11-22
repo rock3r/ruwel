@@ -1,0 +1,12 @@
+{
+  "name": "click_and_keyboard",
+  "doc": "Checkboxes and radio buttons with a plain and a bold text in their slot (#513): a click toggles the checkbox, a click on Large selects it, and a click on a disabled one does nothing. Space on the focused checkbox toggles it back. Each runner records the checkbox, the radio choice and the focus after every step.",
+  "steps": [
+    {"op": "click", "key": "cs_notify", "snap": "real_cs_toggled"},
+    {"op": "click", "key": "cs_large", "snap": "real_cs_large"},
+    {"op": "click", "key": "cs_off"},
+    {"op": "click", "key": "cs_none"},
+    {"op": "click", "key": "cs_notify"},
+    {"op": "key", "name": "Space", "snap": "real_cs_space"}
+  ]
+}

@@ -60,7 +60,7 @@ pub use button::{ButtonKind, button, button_with};
 pub use content::Content;
 pub use chip::{chip, chip_with, radio_button_chip, radio_button_chip_with, toggleable_chip, toggleable_chip_with};
 pub use on_off_button::on_off_button;
-pub use checkbox::{ToggleableState, bare_checkbox, bare_radio, bare_tri_state_checkbox, checkbox, radio, tri_state_checkbox};
+pub use checkbox::{ToggleableState, bare_checkbox, bare_radio, bare_tri_state_checkbox, checkbox, checkbox_with, radio, radio_with, tri_state_checkbox, tri_state_checkbox_with};
 pub use icon_button::{icon_action_button, icon_action_tooltip_placement, icon_button, selectable_icon_action_button, selectable_icon_button,
                       toggleable_icon_action_button, toggleable_icon_button};
 pub use icons::{BlendMode, Horizontal, IconAlign, IconHints, IconLayer, IconLayout, Shape as IconShape, IconScale, IconUnit, Icons, SvgPatcher, ThemeIconData, Tint, Vertical};

@@ -1,0 +1,20 @@
+{
+  "$comment": "Known differences from Jewel in the checkbox_slots fixture. Every entry must apply in every run, or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.",
+  "version": 1,
+  "entries": [
+    {
+      "id": "checkbox-slots-cs-large-pressed-glyph",
+      "check": "pixels",
+      "target": {
+        "component": "cs_large",
+        "scene": "real_cs_large",
+        "field": "glyph_mean_delta"
+      },
+      "allow": {
+        "max": 1.6918
+      },
+      "reason": "The radio button pressed and focused after its click: both sides rasterize the same radio SVG, and Jewel's Skia rasterizer draws the bottom arc thinner than the top, as in the radios fixture (docs/JEWEL_FINDINGS.md). Measured on screen at 2x (gate 44976393821): 1.6888.",
+      "owner": "#5"
+    }
+  ]
+}

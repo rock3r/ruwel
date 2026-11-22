@@ -423,6 +423,28 @@ when the key comes up. So the control checks, on release, that it still has focu
 buttons too. The press ends
 when focus moves on because `interactive` clears an element's press when the element loses focus.
 
+### Checkbox slots
+
+`checkbox_with`, `tri_state_checkbox_with` and `radio_with` take their label as a slot, as Jewel's
+`CheckboxRow(checked, onCheckedChange) { content }` and `RadioButtonRow { content }` do (#513): a
+function of the control's `Content`, its content colour and text style for its state (see
+[Button slots](#button-slots)), that returns what goes after the box or the circle. The `label`
+names the control for accessibility only:
+
+```rust
+checkbox_with(s, t, icons, scale, "notify", "Notify me about beta builds", s.notify, true,
+    |s: &mut App| s.notify ^= true,
+    |c| row().gap(4.0).child(c.text("Notify me about")).child(text("beta builds").font(bold).color(c.color)))
+```
+
+The text functions are the slot with their label in it. The `checkbox_slots` parity fixture puts an
+icon beside a label in the slot of checkboxes and radio buttons, enabled and disabled, light and
+dark, and compares the slot's size, alignment and colour with Jewel's; its scenario clicks them and
+toggles one with Space. `a_slot_takes_the_content_colour_enabled_and_disabled` checks the colours.
+The showcase's Checkboxes page has a checkbox with bold text in its slot.
+
+![Checkboxes and radio buttons with an icon beside the label in their slot, enabled and disabled, in a light and a dark block](img/checkbox-slots.png)
+
 ### How checkboxes are tested
 
 The `checkboxes` parity fixture shows every kind of checkbox twice, once in a light block and once

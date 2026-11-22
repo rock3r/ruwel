@@ -54,6 +54,7 @@ val FIXTURES: List<Fixture> = listOf(
     DropdownLinksFixture,
     ChipSlotsFixture,
     ButtonSlotsFixture,
+    CheckboxSlotsFixture,
     BannerMoreFixture,
     TooltipsFixture,
     IconActionTooltipsFixture,

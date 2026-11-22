@@ -149,6 +149,7 @@ registry! {
     dropdown_links,
     chip_slots,
     button_slots,
+    checkbox_slots,
     banner_more,
     speed_search_lists,
     speed_search_trees,
