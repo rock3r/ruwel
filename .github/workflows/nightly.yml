@@ -301,9 +301,16 @@ jobs:
         # keep file and line numbers in backtraces.
         env:
           CARGO_PROFILE_DEV_DEBUG: line-tables-only
+          CARGO_BUILD_JOBS: "2"
         run: |
           set +e
+          # The Jewel build and the oracle leave Gradle and Kotlin daemons running; free their memory
+          # before rustc links the binaries. The runner was lost twice here, most likely out of memory.
+          (cd ../jewel-oracle && ./gradlew --stop) >/dev/null 2>&1
+          pkill -f -i 'gradle|kotlin' || true
+          free -m
           cargo build --all-targets 2>&1 | tee ../out-linux-build.log; s=${PIPESTATUS[0]}
+          free -m
           [ $s -eq 0 ] && { cargo test 2>&1 | tee -a ../out-linux-build.log; s=${PIPESTATUS[0]}; }
           echo "Linux native build and unit tests (informational): exit $s" >> "$GITHUB_STEP_SUMMARY"
 

@@ -92,7 +92,7 @@ if [ -n "$JEWEL_COMMIT" ]; then
   if [ ! -s "$JEWEL_JAR" ] || [ ! -s "$JEWEL_UI_SOURCES" ] || [ "$(cat "$JEWEL_DIR/version" 2>/dev/null)" != "$JEWEL_STAMP" ]; then
     # Jewel's build has no publishing tasks. The init script adds a sources JAR to each module.
     # -PuseCurrentVersion gives the JARs jewel.release.version instead of 1.0.0-SNAPSHOT.
-    (cd "$JEWEL_SRC/platform/jewel" && ./gradlew -q --console=plain \
+    (cd "$JEWEL_SRC/platform/jewel" && ./gradlew --no-daemon -q --console=plain \
       --init-script "$H/jewel-oracle/jewel-sources-jar.init.gradle.kts" -PuseCurrentVersion \
       :int-ui:int-ui-standalone:jar :ui:sourcesJar)
     mkdir -p "$JEWEL_DIR"
