@@ -510,20 +510,18 @@ fn speed_search_input<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>,
 fn search_field(t: &Theme, icons: Option<&Icons>, scale: f32, ss: &SpeedSearch, error: bool) -> El {
     let value = ss.input_text();
     let (st, tf) = (&t.search_text_field, &t.text_field);
-    let p = &st.metrics.content_padding;
     let icon = match icons {
         Some(i) => i.icon(st.icons.search_icon.new_ui_path, t.is_dark, 16.0, scale),
         None => rune::el().size(16.0, 16.0),
     };
-    let leading = row().pl(p.start).pr(p.end).pt(p.top).pb(p.bottom).child(row().pr(st.metrics.space_between_icons).child(icon));
+    let leading = super::search_text_field::leading(t, icon);
     let state = super::ComponentState { focused: true, ..super::ComponentState::default() };
     // The search's foreground replaces the text field's content and caret colours
     // (`withSearchInputStyle`, `SearchTextField.kt` 355-398): the error colour, or with Int UI's
     // unspecified foreground, the field's own.
-    let (color, caret_color) = match (error, st.colors.foreground) {
-        (true, _) => (st.colors.error, st.colors.error),
-        (false, Some(f)) => (f, f),
-        (false, None) => (tf.colors.content_for(state), tf.colors.caret_for(state)),
+    let (color, caret_color) = match super::search_text_field::foreground(t, error) {
+        Some(f) => (f, f),
+        None => (tf.colors.content_for(state), tf.colors.caret_for(state)),
     };
     let min_w = rune::text::measure("HHHHHHHHHH", &[], t.body(), None).0;
     let caret_x = super::caret::advance(&value[..ss.caret().min(value.len())], t.body());

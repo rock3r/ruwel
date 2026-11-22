@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use super::scrollable_container::{HasScrolls, ScrollKeys, scrollbar_content_safe_padding, text_area_scrollable_container};
 use super::text_context_menu::{HasTextMenu, TextMenuKeys, text_menu_area};
-use super::theme::ScrollbarStyle;
+use super::theme::{Padding, ScrollbarStyle};
 use super::{ComponentState, HasIx, Theme};
 use rune::{Color, Cx, El, KeyEvent, TextEdit, Tx, col, el, row, text, text_input};
 
@@ -66,6 +66,16 @@ pub struct TextField<S> {
     area: bool,
     /// A text area's device pixels per point, for Compose's line spacing.
     scale: f32,
+    /// Jewel's `undecorated`: no background, border, focus outline, content padding or minimum size.
+    undecorated: bool,
+    /// The content and caret colour in every state, in place of the style's: the search field's
+    /// foreground or error colour (`withSearchInputStyle`, `SearchTextField.kt` 371-398).
+    foreground: Option<Color>,
+    /// The content padding in place of the style's, as the search field's (`withSearchInputStyle`).
+    content_padding: Option<Padding>,
+    /// The leading slot's width, when its content takes the focus: the slot is drawn over a gap of
+    /// that width, after the text in the tree, so Tab reaches it after the text, as in Jewel.
+    leading_width: Option<f32>,
 }
 
 impl<S: HasIx + 'static> TextField<S> {
@@ -73,8 +83,23 @@ impl<S: HasIx + 'static> TextField<S> {
     /// placeholder and no outline.
     pub fn new(key: impl Into<String>) -> Self {
         TextField { key: key.into(), placeholder: String::new(), enabled: true, read_only: false, outline: Outline::None, access: None, submit: None, key_preview: None,
-                    leading: None, trailing: None, area: false, scale: 1.0 }
+                    leading: None, trailing: None, area: false, scale: 1.0, undecorated: false, foreground: None, content_padding: None,
+                    leading_width: None }
     }
+    /// Jewel's `undecorated`: the field draws no background, border or focus outline, and its
+    /// decoration has no content padding and no minimum size, so the text and the slots sit at its
+    /// edges. A validation outline still shows.
+    pub fn undecorated(mut self, undecorated: bool) -> Self { self.undecorated = undecorated; self }
+    /// The content and caret colour in every state, as the search field's foreground or error
+    /// colour replaces the style's.
+    pub(crate) fn foreground(mut self, color: Option<Color>) -> Self { self.foreground = color; self }
+    /// The content padding in place of the style's, as the search field's.
+    pub(crate) fn content_padding(mut self, padding: Padding) -> Self { self.content_padding = Some(padding); self }
+    /// Jewel's focus order for leading content that takes the focus, such as the search field's
+    /// history button: Compose's text field takes the focus before the content of its decoration
+    /// box, so Tab reaches the leading button after the text. Rune's Tab follows the tree, so the
+    /// leading slot, `width` points wide, is drawn over a gap of its width after the text.
+    pub(crate) fn leading_focus_after_text(mut self, width: f32) -> Self { self.leading_width = Some(width); self }
     /// The text shown, in Jewel's placeholder colour, while the field is empty.
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self { self.placeholder = placeholder.into(); self }
     /// Jewel's `enabled`: a disabled field takes no focus and no input, in the disabled colours.
@@ -142,7 +167,8 @@ pub fn text_field_with_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, keys: 
 fn legacy<S: HasIx>(key: &'static str, placeholder: super::Label, enabled: bool, access: Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut TextEdit>) -> TextField<S> {
     TextField { key: key.to_owned(), placeholder: placeholder.into_owned(), enabled, read_only: false, outline: Outline::None,
                 access: Some(access), submit: None, key_preview: None,
-                leading: None, trailing: None, area: false, scale: 1.0 }
+                leading: None, trailing: None, area: false, scale: 1.0, undecorated: false, foreground: None, content_padding: None,
+                leading_width: None }
 }
 
 /// A leading or trailing slot: any content, or a text that names the field too.
@@ -162,7 +188,8 @@ type KeepSelection<S> = Rc<dyn Fn(&S) -> bool>;
 fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<KeepSelection<S>>, scroll: Option<&dyn Fn(El) -> El>) -> El {
     let own_menu = menu.is_some();
     let caller = std::panic::Location::caller();
-    let TextField { key, placeholder, enabled, read_only, outline, access, submit, key_preview, leading, trailing, area, scale } = f;
+    let TextField { key, placeholder, enabled, read_only, outline, access, submit, key_preview, leading, trailing, area, scale,
+                    undecorated, foreground, content_padding, leading_width } = f;
     // A field with no binding can't change its text: it is read-only.
     let read_only = read_only || access.is_none();
     let focused = edit.focused && enabled;
@@ -172,12 +199,13 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
     // normal one), so it is not read here. Jewel's field state has no read-only flag: a read-only
     // field keeps the normal colours.
     let st = ComponentState { enabled, focused, ..ComponentState::default() };
-    let (border, content) = (c.border_for(st), c.content_for(st));
+    let (border, content) = (c.border_for(st), foreground.unwrap_or_else(|| c.content_for(st)));
     // Compose shows no cursor in a read-only field.
-    let caret = if read_only { Color::TRANSPARENT } else { c.caret_for(st) };
+    let caret = if read_only { Color::TRANSPARENT } else { foreground.unwrap_or_else(|| c.caret_for(st)) };
     // Jewel's disabled background is unspecified, and `InputField` draws no background then: the
     // panel shows through a disabled field (#444, checked on screen by the text_fields fixture).
-    let bg = c.background_for(st);
+    // An undecorated field draws none.
+    let bg = if undecorated { None } else { c.background_for(st) };
     if !key.starts_with("__insp_") {
         let placeholder = placeholder.clone();
         super::inspector::record_component(&key, if area { "TextArea" } else { "TextField" }, caller, Some(st), || {
@@ -284,7 +312,8 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
         }
         None => input,
     };
-    let p = &m.content_padding;
+    // Jewel's decoration box pads the content only when the field is decorated.
+    let p = &if undecorated { Padding::all(0.0) } else { content_padding.unwrap_or_else(|| m.content_padding.clone()) };
     // The key is on the field's box, as a test tag on Jewel's TextField marks the whole field: the
     // focus of the input inside is reported under it.
     // Jewel's field node is named by its placeholder while it is empty (the placeholder's text joins
@@ -329,15 +358,23 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
     };
     f = f.disabled(!enabled);
     if !names.is_empty() { f = f.label(names.join(" ")) }
-    f = f.min_w(m.min_size.width).min_h(m.min_size.height).radius(m.corner_size);
+    f = f.radius(m.corner_size);
+    if !undecorated { f = f.min_w(m.min_size.width).min_h(m.min_size.height) }
     if let Some(input) = input {
         f = f.pl(p.start).pr(p.end).pt(p.top).pb(p.bottom).center_y();
         if leading.is_none() && trailing.is_none() {
             f = f.child(input);
         } else {
             // The text takes the width the slots leave, as the decoration box measures it.
+            let (start, top, bottom) = (p.start, p.top, p.bottom);
+            let (leading, after_text) = match (leading, leading_width) {
+                // A gap in the leading slot's place, and the slot over it after the text.
+                (Some(l), Some(w)) => (Some(el().w(w)), Some(l.pin(Some(start), Some(top), None, Some(bottom)))),
+                (l, _) => (l, None),
+            };
             if let Some(l) = leading { f = f.child(l) }
             f = f.child(row().grow(1.0).shrink().center_y().child(input));
+            if let Some(l) = after_text { f = f.child(l) }
             if let Some(t) = trailing { f = f.child(t) }
         }
     }
@@ -351,6 +388,7 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
     // Jewel's `InputField` draws the border and the focus outline only with no validation outline;
     // a validation outline takes their place. Each outline is centred on the field's edge.
     f = match outline {
+        Outline::None if undecorated => f,
         Outline::None => {
             f = f.border(m.border_width, border);
             if focused { f.outline(w, -w / 2.0, o.focused) } else { f }

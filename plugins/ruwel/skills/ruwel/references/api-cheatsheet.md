@@ -69,7 +69,12 @@ text_field_with_menu(cx: &Cx<S>, s, t, keys, edit, placeholder, enabled,
     access: impl for<'a> Fn(&'a mut S) -> &'a mut TextEdit + 'static) -> El
 text_context_menu(cx: &Cx<S>, s, t, icons: &Icons) -> Option<El> // attach at root when Some
 TextField::new(key).placeholder(p).enabled(b).read_only(b).outline(Outline::of(w, e))
-    .on_edit(|s| &mut s.edit).on_submit(|s, tx| ...).leading(el).trailing(el).view(t, &s.edit) -> El
+    .on_edit(|s| &mut s.edit).on_submit(|s, tx| ...).leading(el).trailing(el).view(t, &s.edit) -> El // .undecorated(b): no box, as Jewel's undecorated
+// Search field (module ruwel::search_text_field, #537): undecorated by default, clear button while it
+// holds text, Escape keeps the text; keys derive from the field's ("<field>.clear", "<field>.search_history")
+SearchTextField::new(SearchKeys { field, clear, history }).placeholder(p).enabled(b).error(b)
+    .decorated(b).allow_clear(b).history(b).on_edit(|s| &mut s.query)
+    .on_show_history(|s, tx| ...).view(s, t, icons: &Icons, scale, &s.query) -> El
 
 cx.window_layout(anchor_key) -> Option<[f32; 4]> // [x, y, w, h] in window coordinates (for in-window popups)
 ruwel::inspector::enable_in_release() // 0-arg startup opt-in before window launch

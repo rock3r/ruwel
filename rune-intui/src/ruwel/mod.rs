@@ -40,6 +40,7 @@ pub mod memo;
 pub mod perf_warn;
 pub mod scrollable_container;
 pub mod search;
+pub mod search_text_field;
 pub mod segmented_control;
 pub mod list_selection;
 pub mod selectable_list;

@@ -30,6 +30,7 @@ expui/fileTypes/anyType.svg
 expui/fileTypes/text.svg
 expui/fileTypes/json.svg
 expui/general/search.svg
+expui/inline/searchHistory.svg
 expui/general/cut.svg
 expui/general/copy.svg
 expui/general/paste.svg

@@ -16,6 +16,7 @@
 //!   `:clipped`, `:memo`), and right, bottom, or separate OS window view modes.
 
 use super::icons::{Embedded, IconHints, IconKey};
+use super::search_text_field::{SearchKeys, SearchTextField};
 use super::layout_lint::{self, Violation};
 use super::{
     ComponentState, DividerLook, HasIx, Icons, Ix, Orientation, Panes, SplitKeys, Theme,
@@ -26,7 +27,7 @@ use rune::render::{KIND_GLYPH, KIND_IMAGE, KIND_LAYER, KIND_RECT};
 use rune::{
     App as RuneApp, AppHandle, AppSpec, Color, Cursor, Cx, Drag, El, ElementInfo, Key, KeyEvent,
     Mods, Phase, PointerButton, PointerEvent, PointerPress, Runtime, ScrollSpec, Shadow, TextEdit,
-    Tx, WindowHandle, WindowOptions, WindowSpec, col, el, row, spacer, text, text_input,
+    Tx, WindowHandle, WindowOptions, WindowSpec, col, el, row, spacer, text,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -2822,86 +2823,16 @@ fn more_menu_item<S: HasInspector>(
     })
 }
 
-/// Int UI search field (`search.svg` + input + `closeSmall.svg` clear button) followed by a single
-/// `Filter` icon toggle for showing layout-only nodes.
+/// Ruwel's search field ([`super::search_text_field::SearchTextField`], decorated, with Jewel's
+/// clear button) followed by a single `Filter` icon toggle for showing layout-only nodes.
 fn render_filter_bar<S: HasInspector>(s: &S, t: &Theme, scale: f32) -> El {
     let insp = s.inspector();
-    let focused = insp.filter.focused;
-    let (c, m) = (&t.text_field.colors, &t.text_field.metrics);
-    let sm = &t.search_text_field.metrics;
-    let st = ComponentState { enabled: true, focused, ..ComponentState::default() };
-    let (border, content, caret) = (c.border_for(st), c.content_for(st), c.caret_for(st));
-    let bg = c.background_for(st).unwrap_or(c.background);
-
-    let hints = IconHints::int_ui(t.is_dark);
-    let search_icon = with_icons(|icons| {
-        icons.icon_themed(t.search_text_field.icons.search_icon.new_ui_path, &hints, 16.0, scale)
-    })
-    .size(16.0, 16.0)
-    .role("image");
-
-    let input = text_input(&insp.filter, t.body())
-        .rounded_lines().trim_lines()
-        .single_line()
+    let keys = SearchKeys { field: FILTER_KEY, clear: "__insp_filter.clear", history: "__insp_filter.search_history" };
+    // The field takes the width the toggle leaves, however narrow the panel is.
+    let search_box = with_icons(|icons| SearchTextField::new(keys).placeholder("Filter").decorated(true)
         .on_edit(|s: &mut S| &mut s.inspector_mut().filter)
-        .placeholder("Filter", c.placeholder)
-        .color(content)
-        .caret(caret, t.extras.text_selection_background)
-        .grow(1.0)
-        .min_w(0.0)
-        .on_drag(|s: &mut S, d, _| super::interaction::note_press(s, d.phase))
-        .input_press_drags()
-        .input_focus_empty_on_release()
-        .input_selection_unfocused();
-
-    let mut search_box = row()
-        .key(FILTER_KEY)
-        .grow(1.0)
-        .min_w(0.0)
-        .min_h(m.min_size.height)
-        .pl(6.0)
-        .pr(6.0)
-        .gap(sm.space_between_icons)
-        .radius(m.corner_size)
-        .fill(bg)
-        .border(m.border_width, border)
-        .center_y()
-        .child(search_icon)
-        .child(input);
-
-    if !insp.filter.text.is_empty() {
-        let clear_st = s.ix().state("__insp_filter_clear", true);
-        let clear_path = if clear_st.hovered {
-            "expui/general/closeSmallHovered.svg"
-        } else {
-            t.search_text_field.icons.clear_icon.new_ui_path
-        };
-        let clear_glyph = with_icons(|icons| icons.icon_themed(clear_path, &hints, 16.0, scale))
-            .size(16.0, 16.0)
-            .role("image");
-        let clear_btn = super::interactive::<S>(
-            row()
-                .key("__insp_filter_clear")
-                .role("button")
-                .label("Clear filter")
-                .size(16.0, 16.0)
-                .center()
-                .cursor(Cursor::Pointer)
-                .child(clear_glyph),
-            "__insp_filter_clear",
-            true,
-        )
-        .on_press_tx(|s: &mut S, tx| {
-            tx.instant();
-            s.inspector_mut().filter = TextEdit::new("");
-        });
-        search_box = search_box.child(clear_btn);
-    }
-
-    if focused {
-        let w = t.global_metrics.outline_width;
-        search_box = search_box.outline(w, -w / 2.0, t.global_colors.outlines.focused);
-    }
+        .view(s, t, icons, scale, &insp.filter))
+        .grow(1.0).min_w(0.0);
 
     let filter_toggle = with_icons(|icons| {
         toggleable_icon_action_button(

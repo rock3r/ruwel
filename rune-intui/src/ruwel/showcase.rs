@@ -12,6 +12,7 @@ use super::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip, HasScrolls, S
             TooltipState, icon_action_tooltip_placement, tooltip_area, tooltip_popup, tooltip_text};
 use super::icons::AllIconsKeys;
 use super::text_field::{Outline, TextArea, TextField};
+use super::search_text_field::{SearchKeys, SearchTextField};
 use super::popup::{self, PopupHandlers, PopupPlacement, PopupProperties};
 use rune::{Align, Side, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
@@ -66,6 +67,9 @@ struct App {
     email_sent: Option<String>,
     /// The text fields page's search field, with a search icon before it and a clear button after.
     filter: TextEdit,
+    /// The Text fields page's search text field, and how often it asked for its history.
+    search: TextEdit,
+    history_asks: u32,
     /// The text fields page's text area.
     notes: TextEdit,
     /// The text fields page's field with the warning outline.
@@ -142,7 +146,7 @@ struct App {
 impl Default for App {
     fn default() -> Self {
         App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], styled_check: false, switched: true, choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0,
-              name: TextEdit::new(""), text_menu: Default::default(), locked: TextEdit::new("Disabled value"), read_only: TextEdit::new("Selectable text"), email: TextEdit::new("name.example.com"), email_sent: None, filter: TextEdit::new("menu"), notes: TextEdit::new("Return breaks the line.\nTab types a tab."), warned: TextEdit::new("Unusual value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
+              name: TextEdit::new(""), text_menu: Default::default(), locked: TextEdit::new("Disabled value"), read_only: TextEdit::new("Selectable text"), email: TextEdit::new("name.example.com"), email_sent: None, filter: TextEdit::new("menu"), search: TextEdit::new(""), history_asks: 0, notes: TextEdit::new("Return breaks the line.\nTab types a tab."), warned: TextEdit::new("Unusual value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
               files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit_open: false, edit_menu: Default::default(), edit_picked: None,
               ctx_at: None, ctx_menu: Default::default(), ctx_picked: None, got_it_open: false, got_it_picked: None, got_it_timed_open: false, got_it_timed: Default::default(), got_it_rich_open: false, got_it_rich: [true, true, false, false, true, false, true],
               got_it_image: super::got_it::GotItImage::png("sc_got_it_rich_image", include_bytes!(concat!(env!("OUT_DIR"), "/got_it_image.png")),
@@ -204,6 +208,9 @@ fn filter_field(s: &App, t: &Theme, scale: f32) -> El {
     }
     f.on_edit(|s: &mut App| &mut s.filter).view(t, &s.filter)
 }
+
+/// The Text fields page's search text field's keys: its buttons' keys derive from the field's (#494).
+const SEARCH_KEYS: SearchKeys = SearchKeys { field: "tf_search", clear: "tf_search.clear", history: "tf_search.search_history" };
 
 fn name_edit(s: &mut App) -> &mut TextEdit { &mut s.name }
 fn locked_edit(s: &mut App) -> &mut TextEdit { &mut s.locked }
@@ -359,6 +366,10 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
             .child(caption(t, "A field with the warning outline".into()))
             .child(row().w(240.0).child(filter_field(s, t, scale)))
             .child(caption(t, "Text field slots: a search icon, and a clear button".into()))
+            .children(s.icons.as_ref().map(|icons| row().w(240.0).child(SearchTextField::new(SEARCH_KEYS).decorated(true).history(true)
+                .on_edit(|s: &mut App| &mut s.search).on_show_history(|s: &mut App, _| s.history_asks += 1)
+                .view(s, t, icons, scale, &s.search).w_full())))
+            .child(caption(t, format!("A search text field: history asked for {} times", s.history_asks)))
             .child(row().w(240.0).child(TextArea::new(NOTES_KEYS).placeholder("Notes").on_edit(|s: &mut App| &mut s.notes)
                 .view(s, cx, t, &s.notes).w_full().h(72.0)))
             .child(caption(t, "A text area: several lines, in Jewel's text area style; longer text scrolls".into())),

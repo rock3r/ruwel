@@ -74,6 +74,46 @@ Jewel adds no space between the content and the text, so content given to `leadi
 A press on a slot focuses the field, as in Jewel, where the slots are inside the text field. A slot
 whose content takes the press itself, such as a clear button, keeps it.
 
+### Search text fields
+
+`SearchTextField` (`ruwel::search_text_field`) is Jewel's `SearchTextField`: a text field for a
+search, with the search icon before the text and a clear button after it while it holds text.
+
+![Search text fields in the light and the dark theme: an empty field with the placeholder Search, a field holding Query with its clear button, a field with the history icon, a field in the error style, a disabled field and a decorated field with a border](img/search-text-fields.png)
+
+```rust
+const SEARCH: SearchKeys = SearchKeys { field: "search", clear: "search.clear", history: "search.search_history" };
+
+SearchTextField::new(SEARCH)
+    .history(!s.recent.is_empty())
+    .on_edit(|s: &mut App| &mut s.query)
+    .on_show_history(|s: &mut App, _| s.show_recent = true)
+    .view(s, t, icons, scale, &s.query)
+```
+
+It works as Jewel 0.43's does:
+
+- It is undecorated by default, as Jewel's is: no background, border or focus outline, and the
+  icons sit at its edges. `decorated(true)` draws the text field's box around it.
+- The clear button empties the field, and hides with the text. Escape keeps the text and the focus:
+  in Jewel it only closes the history popup. The clear button of a disabled field stays enabled, as
+  Jewel's does.
+- `error(true)` draws the text and the caret in the search style's error colour, as when nothing
+  matches.
+- With `history(true)`, the search icon is the history button. A click on it, or Alt+Down in the
+  field, calls `on_show_history`. Ruwel doesn't draw the history popup yet, since it needs native
+  popups (#389), so the app decides what showing the history means.
+- Tab reaches the text before the history button and the clear button, as Compose focuses a text
+  field before the content of its decoration box.
+
+The keys of the buttons are the app's, in `SearchKeys`: a key is an element's identity in Rune and
+must be unique in a frame, so derive them from the field's key, as above (#494). Jewel tags every
+clear button `Jewel.Search.Clear`; the oracle's fixture gives each one a derived key instead.
+
+The speed search's input and the inspector's filter use the same parts: the inspector's filter is
+a decorated `SearchTextField`, and the speed search draws its input with the search field's icon
+slot and colours, since its text is the speed search's own state rather than a `TextEdit`.
+
 ### Text areas
 
 `TextArea` is Jewel's `TextArea`: a field of several lines, in `theme.text_area`'s style, which has
@@ -168,6 +208,12 @@ has a `snap`:
 - `edit` deletes with Backspace in a field with text and in the error field, and checks that a
   click on the disabled field neither focuses it nor lets it take keys. The scenarios use no letter
   keys: the oracle's key step sends a key, not typed text.
+
+The `search_text_fields` fixture (`rune-intui/src/fixtures/search_text_fields.rs`, and
+`jewel-oracle/src/main/kotlin/fixtures/SearchTextFieldsFixture.kt`) has six search fields in each
+theme: empty, with text, with a history, in the error style, disabled and decorated. Its scenarios
+check that Escape keeps the text, that the clear button empties a field (a disabled one too), and
+that Tab reaches each field's text before its buttons.
 
 The `text_field_slots` fixture (`rune-intui/src/fixtures/text_field_slots.rs`, and
 `jewel-oracle/src/main/kotlin/fixtures/TextFieldSlotsFixture.kt`) has a search field with a leading

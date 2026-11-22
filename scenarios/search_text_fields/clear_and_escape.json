@@ -1,0 +1,15 @@
+{
+  "name": "clear_and_escape",
+  "doc": "Escape keeps a search field's text, as in Jewel, and the clear button empties it, which hides the button. The clear button of a disabled field stays enabled in Jewel and empties it too. Letter keys are left out: the oracle's key step sends a key, not typed text.",
+  "steps": [
+    {"op": "click", "key": "search_text"},
+    {"op": "key", "name": "End"},
+    {"op": "key", "name": "Backspace"},
+    {"op": "key", "name": "Escape", "snap": "escape_keeps_text"},
+    {"op": "click", "key": "search_text.clear", "snap": "text_cleared"},
+    {"op": "click", "key": "dark_search_decorated"},
+    {"op": "key", "name": "Escape"},
+    {"op": "click", "key": "dark_search_decorated.clear", "snap": "dark_decorated_cleared"},
+    {"op": "click", "key": "search_disabled.clear", "snap": "disabled_cleared"}
+  ]
+}
