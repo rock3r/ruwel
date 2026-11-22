@@ -80,7 +80,8 @@ let two_column = cx.layout_with("split_pane", |r| r[2] >= 600.0).unwrap_or(false
 // Reserve `cx.window_layout(anchor_key)` for anchoring in-window popups over scrolled content.
 ```
 
-- `cx.layout(key)` / `cx.layout_size(key)`: unscrolled layout coordinates; unaffected by scrolling.
+- `cx.layout(key)` / `cx.layout_size(key)`: unscrolled layout coordinates; unaffected by scrolling. `layout` is `[x, y, w, h]`, `layout_size` is `[w, h]` (`[f32; 2]`). `Runtime` has no `layout`; a test reads the drawn frame with `rt.presented(key)`.
+- Padding on one axis is `.px(p)` (left and right) and `.py(p)` (top and bottom); `.pt`, `.pb`, `.pl`, `.pr` set one side.
 - `cx.layout_with(key, f)`: stores `f(rect)` (`T: PartialEq + 'static`) and schedules a commit after layout only when
   the derived value changes. Keep `f` non-capturing so its `TypeId` stays stable.
 - `cx.window_layout(key)` / `cx.window_layout_with(key, f)`: post-scroll window coordinates.

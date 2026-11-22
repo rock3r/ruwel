@@ -11,7 +11,7 @@
 ## Headless `Runtime` Setup and Multi-Frame Stepping
 
 - **Initialize Jewel fonts and active `Ix`:** Build headless test runtimes with `ruwel::fonts::runtime(state, view, (width, height), Env::new(dark, scale))` so Rune measures text with `JEWEL_FONTS` (`FAMILIES = ("Inter", "JetBrains Mono")`), and initialize state with `Ix::tracking_activation()` so components start active without needing a native window-focus event. Remember that Rune text measurement reads the last `TextSystem` created in the process.
-- **Snapshots from the command line:** an app built on `rune::App` takes `--snap out.png --scene NAME --scale 2 --theme light|dark` (and `--size WxH`): it renders headless, without a window, and writes the image. `NAME` is one of `AppSpec::scenes`, a list of `(name, fn(&mut S))` pairs that each change the initial state, such as an open menu or a filled form.
+- **Snapshots from the command line:** an app built on `rune::App` takes `--snap out.png --scene NAME --scale 2 --theme light|dark` (and `--size WxH`): it renders headless, without a window, and writes the image. `NAME` is one of `AppSpec::scenes`, a list of `(name, fn(&mut S))` pairs that each change the initial state, such as an open menu or a filled form. It renders on the GPU, so it needs a GPU device (Metal on macOS): inside a sandbox that hides the GPU it fails, so run it outside one, and use a headless `Runtime` test for anything that doesn't need pixels.
 - **Step multiple frames before reading results:**
   1. Run initial settle frames (`rt.frame(1.0 / 60.0)`) before reading hit bounds (`rt.find(key)`).
   2. Drive full pointer and key sequences (`rt.pointer_move`, `rt.pointer_down`, `rt.pointer_up`, `rt.key`, `rt.key_up`) with settle frames in between.

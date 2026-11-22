@@ -89,7 +89,16 @@ Critical stepping rules:
    AppKit `Tab` stops (`text_input`, elements with `.on_key(...)`, and list/tree/grid groups), skipping buttons that
    only set `.focusable(true)` and `.on_press`. Call `rt.set_full_keyboard_access(true)` (or
    `rt.set_tab_visits_controls(true)`) when `Tab` should visit every focusable button.
-4. **Never hide missing wakes behind an unconditional `for _ in 0..60 { rt.frame(1.0 / 60.0); }` loop:** Each
+4. **Change state through the runtime, not `rt.state` alone:** assigning to `rt.state.x` runs no view and commits
+   nothing, so the next `rt.frame(..)` draws the old tree. Use `rt.update(|s, tx| ...)` (it commits on the next frame,
+   with the motion `tx` asks for), send input, or let `poll` return `true`.
+5. **An exiting element is gone for `rt.find`:** while an element plays its exit transition, `rt.find(key)` returns
+   `None`; `rt.presented(key)` still reads it, as its drawn `[x, y, w, h]` and effective opacity. To check that
+   something left at once, commit with `tx.instant()`; to check it fades, read `rt.presented`.
+6. **Read layout from a view, the drawn frame from the runtime:** inside a view, `cx.layout(key)` gives
+   `[x, y, w, h]` at the end of the last layout and `cx.layout_size(key)` gives `[f32; 2]`; `Runtime` has no
+   `layout`. From a test, `rt.presented(key)` gives where the last frame drew it, motion included.
+7. **Never hide missing wakes behind an unconditional `for _ in 0..60 { rt.frame(1.0 / 60.0); }` loop:** Each
    `rt.frame(dt)` advances the clock even if the app forgot `tx.wake_after(...)`. Drive animations and timers using
    `moving` (returned by `rt.frame`) and `rt.wake_deadline() -> Option<f64>` (logical-clock seconds, **not** `Duration`;
    there is no `rt.next_wake()`):

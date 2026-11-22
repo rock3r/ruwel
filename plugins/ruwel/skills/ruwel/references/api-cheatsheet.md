@@ -16,7 +16,7 @@
   - `ruwel::button::{button_tx, styled_button, button_tx_with, styled_button_with}`
   - `ruwel::banner::{more_entries, MAX_LINK_ACTIONS}`: a banner with more than three link actions takes `Some(&BannerMore::new(key, open, on_open, menu_props))`, and the app shows `menu::popup_menu(cx, s, t, icons, menu_props, more_entries(&links))` at the window root while it is open
   - `ruwel::link::dropdown_link` (a link that opens a menu)
-  - `ruwel::menu::{popup_menu, MenuEntry, MenuProps}`
+  - `ruwel::menu::{popup_menu, MenuEntry, MenuProps}`; an item's action is `MenuItem::new(key, text, |s| ...)`, or `MenuItem::with_tx(key, text, |s, tx| ...)` when it needs the transaction: the clipboard, `tx.resize_window`, `tx.toggle_full_screen`, focus or scrolling
   - `ruwel::text_context_menu::{HasTextMenu, TextMenuKeys, TextMenuState, text_context_menu}`
   - `ruwel::inspector::{enable_in_release, inspector_enabled}`
   - `ruwel::fonts::{FAMILIES, JEWEL_FONTS, text_system, runtime}`

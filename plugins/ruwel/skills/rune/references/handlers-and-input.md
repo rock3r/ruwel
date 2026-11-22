@@ -118,8 +118,18 @@ let trigger = rune::row()
 ```
 
 Key names: `rune::Key::{Left, Right, Up, Down}` for the arrows, `Key::Enter`, `Key::Escape`, `Key::Tab`,
-`Key::Backspace`, `Key::Home`, `Key::End`, and `Key::Text(" ")` for Space or any typed text. Modifiers are
-`rune::Mods { shift, alt, ctrl, cmd }`.
+`Key::Backspace`, `Key::Home`, `Key::End`, and `Key::Text(" ")` for Space or any typed text. A function key is
+`Key::Function(n)` (`Key::Function(8)` for F8). A character typed with ⌘ (Ctrl off macOS) arrives as
+`Key::Command(c)`, lowercased (`Key::Command('p')` for ⌘P), with `mods.shift`, `mods.alt` (⌥) or `mods.ctrl` set
+when those were held too; `KeyEvent::is_command` also matches Cmd-Space, which arrives as `Text(" ")`. Modifiers are
+`rune::Mods { shift, cmd, alt, ctrl, logo }`: `cmd` is the primary shortcut modifier (⌘ on macOS, Ctrl elsewhere),
+`logo` the Super/Windows key.
+
+- **Window shortcuts go in `AppSpec::on_key`, not on the root `El`:** keys bubble from the focused element outward
+  (see the routing order below), so an `.on_key(...)` on the root element hears nothing while no element has focus,
+  or after the focused element unmounts. `AppSpec::on_key` gets the keys the focused control left, and every key
+  while nothing has focus (`tx.focused()` says which); return `true` to consume one. In a headless test set
+  `rt.on_key = Some(on_key)` to the same function.
 
 ## Key Routing Order: `key_layer`, `on_key_preview`, and `on_key`
 
