@@ -1193,3 +1193,30 @@ centred on the text where the checkbox's is aligned to the top.
 circle, `icon_content_gap` away, centred in the row. An app that needs Jewel's exact layout writes it in
 the slot: `rune-intui/src/fixtures/checkbox_slots.rs` aligns a checkbox's slot row to the top and adds
 `icon_content_gap` to a radio button's gap.
+
+### A disabled search field's clear button stays enabled and empties the field
+
+- **Status:** open, not reported upstream yet
+- **Found:** 2026-11-22, while working on #537 (a public search text field)
+- **Jewel version:** 0.43.0, built from source at `38b420a7`
+- **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/SearchTextField.kt`: `SearchTextField` passes its `enabled` to the `TextField` (line 149) but not to the trailing icon, `ClearIconButton(state, style, textFieldStyle.iconButtonStyle, allowClear)` (line 162). `ClearIconButton` (from line 341) draws an `IconButton` with no `enabled`, so the button is enabled whatever the field is, and its `onClick` empties the field's state (line 349).
+- **Certainty:** read in source and measured in the `search_text_fields` parity fixture
+
+**What happens.** A disabled `SearchTextField` that holds text shows its clear button enabled: its icon
+isn't greyed, it is in the accessibility tree without the disabled state, Tab reaches it, and a click on
+it empties the field. The field itself takes no focus and no input.
+
+**What should happen.** The clear button should follow the field's `enabled`: disabled, greyed, out of
+the Tab order, and leaving the text as it is. The history button has the same gap (line 319).
+
+**How we found it.** The `search_text_fields` fixture has a disabled field holding "Disabled". In the
+oracle's tree its clear button (derived key `search_disabled.clear`) has no disabled state, the `focus`
+scenario's Tab lands on it, and the `clear_and_escape` scenario's click on it empties the field.
+
+**Minimal repro.** Inside `IntUiTheme`, draw
+`SearchTextField(rememberSearchTextFieldState("Disabled"), enabled = false)` and click the clear button
+at the field's end. The field empties.
+
+**Effect on Ruwel.** `SearchTextField` (`rune-intui/src/ruwel/search_text_field.rs`) matches Jewel: the
+clear button of a disabled field stays enabled and empties it. An app that doesn't want that sets
+`allow_clear(false)` on a disabled field.
