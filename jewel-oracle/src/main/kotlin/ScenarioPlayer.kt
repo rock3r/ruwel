@@ -59,7 +59,7 @@ class ScenarioPlayer(private val test: SkikoComposeUiTest, private val fixture: 
     /** Composes the fixture, as a window shows it, and waits until it is idle. */
     fun setContent() {
         if (fixture.pausedClock) test.mainClock.autoAdvance = false
-        test.setContent { keys.Window { WindowFocus(windowFocused) { NoCaretBlink { fixture.Content() } } } }
+        test.setContent { HeadlessPopups(fixture.width, fixture.height) { keys.Window { WindowFocus(windowFocused) { NoCaretBlink { fixture.Content() } } } } }
         test.waitForIdle()
     }
 
@@ -76,13 +76,27 @@ class ScenarioPlayer(private val test: SkikoComposeUiTest, private val fixture: 
 
     private fun point(step: JsonObject): Offset {
         step["key"]?.jsonPrimitive?.content?.let { k ->
-            return test.nodeWithKey(k, fixture.derivedKeys, fixture.popups).pointerCentre()
+            return requireInScene(test.nodeWithKey(k, fixture.derivedKeys, fixture.popups).pointerCentre(), step)
         }
         val a = step["at"]!!.jsonArray
         return Offset(a[0].jsonPrimitive.float * SCALE, a[1].jsonPrimitive.float * SCALE)
     }
 
     private fun scenarioKey(step: JsonObject) = composeKey(step["name"]!!.jsonPrimitive.content)
+
+    /**
+     * Fails unless [p] (px) lies in the scene: Compose's test input refuses a gesture outside it. A
+     * native popup can reach past the window's right and bottom edges, where the scene of a fixture
+     * with popups has room ([sceneSize]); it cannot go past the left or top edge.
+     */
+    private fun requireInScene(p: Offset, step: JsonObject): Offset {
+        val (w, h) = sceneSize(fixture)
+        require(p.x >= 0 && p.y >= 0 && p.x < w * SCALE && p.y < h * SCALE) {
+            "${fixture.name}, step $played: ${step["key"] ?: step["at"]} is at (${p.x / SCALE}, ${p.y / SCALE}) dp, outside the headless scene " +
+                "(${w} x ${h} dp): a native popup past the window's left or top edge cannot be reached headless"
+        }
+        return p
+    }
 
     /** Plays [step] and waits until the test is idle, so the next capture shows it. */
     fun perform(step: JsonObject) {

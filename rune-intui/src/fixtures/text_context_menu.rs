@@ -97,10 +97,10 @@ mod tests {
         // Down focuses Cut, so the field loses the focus to its own menu and keeps its selection.
         assert_eq!(steps("cut_keyboard"), [t(f, [6, 11], TEXT, false), t(f, [6, 11], TEXT, true), t(Some("tcm_cut"), [6, 11], TEXT, true),
                                            t(f, [6, 6], "Hello  world", false)]);
-        // A press outside the open menu only closes it, as Compose's popup takes the press: the
-        // focus goes back to the field, which keeps its selection.
+        // A click outside the open menu reaches Other, which takes the focus, then closes the menu,
+        // as Jewel's native popup does: the field loses the focus and its selection collapses.
         assert_eq!(steps("menu_outside"), [t(f, [6, 11], TEXT, false), t(f, [6, 11], TEXT, true), t(Some("tcm_cut"), [6, 11], TEXT, true),
-                                           t(f, [6, 11], TEXT, false)]);
+                                           t(Some("tcm_other"), [11, 11], TEXT, false)]);
         let o = Some("tcm_other");
         assert_eq!(steps("select_all"), [t(o, [17, 17], TEXT, false), t(o, [6, 11], TEXT, true), t(o, [0, 17], TEXT, false)]);
     }

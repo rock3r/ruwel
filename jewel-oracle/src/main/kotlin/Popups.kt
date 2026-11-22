@@ -103,10 +103,18 @@ fun SemanticsNodeInteractionsProvider.mainRoot(specs: List<PopupSpec>): Semantic
 
 /**
  * Where a step aims at this node, in the window: the centre of its bounds. A node inside a popup
- * has its bounds in the popup's root, so it uses its bounds in the window. Other nodes keep their
+ * has its bounds in the popup's root, so it uses its bounds in the window, which can lie past the
+ * window's edge for a native popup. Other nodes keep their
  * bounds in the root, as before #206: the main root fills the window.
  */
-fun SemanticsNode.pointerCentre(): Offset = if (inPopup()) boundsInWindow.center else boundsInRoot.center
+fun SemanticsNode.pointerCentre(): Offset = if (inPopup()) unclippedBoundsInWindow().center else boundsInRoot.center
+
+/**
+ * This node's bounds in the window, not clipped to the window. A native popup can reach past the
+ * window's edge (#388), and Compose's `boundsInWindow` would cut its nodes off there.
+ */
+fun SemanticsNode.unclippedBoundsInWindow(): androidx.compose.ui.geometry.Rect =
+    androidx.compose.ui.geometry.Rect(positionInWindow, androidx.compose.ui.geometry.Size(size.width.toFloat(), size.height.toFloat()))
 
 /**
  * Fails unless the main root fills the window of [width] × [height] dp, for a fixture with [specs]

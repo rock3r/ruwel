@@ -1,0 +1,76 @@
+{
+  "$comment": "Known differences from Jewel in the combo_boxes fixture. Every entry must apply in every run, or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.",
+  "version": 1,
+  "entries": [
+    {
+      "id": "combo-boxes-jewel-combobox-popup-real-dark-combo-low-open-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "combo_boxes:Jewel.ComboBox.Popup",
+        "scene": "real_dark_combo_low_open",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0448
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.04069.",
+      "owner": "#388"
+    },
+    {
+      "id": "dark-combo-low-real-dark-combo-low-open-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_combo_low",
+        "scene": "real_dark_combo_low_open",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0383
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03475.",
+      "owner": "#388"
+    },
+    {
+      "id": "dark-combo-low-one-real-dark-combo-low-open-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_combo_low_one",
+        "scene": "real_dark_combo_low_open",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0473
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.04298.",
+      "owner": "#388"
+    },
+    {
+      "id": "dark-combo-low-three-real-dark-combo-low-open-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_combo_low_three",
+        "scene": "real_dark_combo_low_open",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0387
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03517.",
+      "owner": "#388"
+    },
+    {
+      "id": "dark-combo-low-two-real-dark-combo-low-open-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_combo_low_two",
+        "scene": "real_dark_combo_low_open",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0478
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.04339.",
+      "owner": "#388"
+    }
+  ]
+}

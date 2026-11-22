@@ -14,7 +14,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.graphics.toAwtImage
@@ -48,7 +49,8 @@ fun nodeRole(c: SemanticsConfiguration): String? =
  * written as the last children of this node, the main root (see [OpenPopup.toJson]). Nodes inside a popup
  * ([inWindow]) give their bounds in the window, as their own root is the popup's.
  */
-fun SemanticsNode.toJson(sb: StringBuilder, derived: Map<Int, String> = emptyMap(), popups: List<OpenPopup> = emptyList(), inWindow: Boolean = false) {
+fun SemanticsNode.toJson(sb: StringBuilder, derived: Map<Int, String> = emptyMap(), popups: List<OpenPopup> = emptyList(), inWindow: Boolean = false,
+    window: androidx.compose.ui.geometry.Size? = null) {
     val c = config
     val tag = keyIn(derived)
     val text = c.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
@@ -56,7 +58,12 @@ fun SemanticsNode.toJson(sb: StringBuilder, derived: Map<Int, String> = emptyMap
     val description = c.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ")
     val role = nodeRole(c)
     val disabled = c.contains(SemanticsProperties.Disabled)
-    val b = if (inWindow) boundsInWindow else boundsInRoot
+    // The root's bounds are the window's: a fixture with popups has a larger scene (sceneSize).
+    val b = when {
+        inWindow -> unclippedBoundsInWindow()
+        window != null -> androidx.compose.ui.geometry.Rect(Offset.Zero, window)
+        else -> boundsInRoot
+    }
     sb.append("{\"key\":").append(tag?.let { "\"$it\"" } ?: "null")
         .append(",\"role\":").append(role?.let { "\"$it\"" } ?: "null")
         .append(",\"text\":").append(text?.let { JsonPrimitive(it).toString() } ?: "null")
@@ -78,12 +85,13 @@ fun SemanticsNode.toJson(sb: StringBuilder, derived: Map<Int, String> = emptyMap
  * the text in Jewel's tooltip does (#280), so the bounds are the content's, not its nodes'.
  */
 fun OpenPopup.toJson(sb: StringBuilder, derived: Map<Int, String>) {
-    val b = box.children.map { contentRoot(it).boundsInWindow() }
-        .reduceOrNull { u, r -> androidx.compose.ui.geometry.Rect(minOf(u.left, r.left), minOf(u.top, r.top), maxOf(u.right, r.right), maxOf(u.bottom, r.bottom)) } ?: box.boundsInWindow
+    val b = box.children.map { contentRoot(it).let { c -> androidx.compose.ui.geometry.Rect(c.positionInWindow(), c.size.toSize()) } }
+        .reduceOrNull { u, r -> androidx.compose.ui.geometry.Rect(minOf(u.left, r.left), minOf(u.top, r.top), maxOf(u.right, r.right), maxOf(u.bottom, r.bottom)) } ?: box.unclippedBoundsInWindow()
     sb.append("{\"key\":").append(JsonPrimitive(spec.key))
         .append(",\"role\":null,\"text\":null,\"description\":null,\"disabled\":false")
         .append(",\"bounds\":[${b.left / SCALE},${b.top / SCALE},${b.width / SCALE},${b.height / SCALE}]")
-        .append(",\"popup\":{\"anchor\":").append(JsonPrimitive(spec.anchor)).append(",\"shadow\":${spec.shadow}}")
+        .append(",\"popup\":{\"anchor\":").append(JsonPrimitive(spec.anchor)).append(",\"shadow\":${spec.drawnShadow()}")
+        .append(",\"window\":\"${popupWindowKind()}\"}")
         .append(",\"children\":[")
     box.children.forEachIndexed { i, ch -> if (i > 0) sb.append(','); ch.toJson(sb, derived, inWindow = true) }
     sb.append("]}")
@@ -125,11 +133,12 @@ fun SemanticsNodeInteractionsProvider.writeTree(fixture: Fixture, file: File) {
  */
 fun SemanticsNodeInteractionsProvider.treeJson(fixture: Fixture): String {
     val sb = StringBuilder()
+    val window = androidx.compose.ui.geometry.Size(fixture.width * SCALE, fixture.height * SCALE)
     if (fixture.popups.isEmpty()) {
-        onRoot(useUnmergedTree = false).fetchSemanticsNode().toJson(sb, derivedKeyIds(fixture.derivedKeys))
+        onRoot(useUnmergedTree = false).fetchSemanticsNode().toJson(sb, derivedKeyIds(fixture.derivedKeys), window = window)
     } else {
         val r = roots(fixture.popups, fixture.derivedKeys)
-        r.main.toJson(sb, derivedKeyIds(fixture.derivedKeys, fixture.popups), r.popups)
+        r.main.toJson(sb, derivedKeyIds(fixture.derivedKeys, fixture.popups), r.popups, window = window)
     }
     return sb.toString()
 }
@@ -155,8 +164,26 @@ fun SemanticsNodeInteractionsProvider.popupsJson(fixture: Fixture): JsonObject {
  */
 fun SkikoComposeUiTest.startClock() = mainClock.advanceTimeBy(CLOCK_FRAME_MS, ignoreFrameDuration = true)
 
-fun runComposeTest(fixture: Fixture, block: SkikoComposeUiTest.() -> Unit) =
-    runSkikoComposeUiTest(size = androidx.compose.ui.geometry.Size(fixture.width * SCALE, fixture.height * SCALE), density = Density(SCALE), block = block)
+/**
+ * The size of [fixture]'s headless scene, in dp: its window, and for a fixture with popups also
+ * [HEADLESS_POPUP_ROOM_DP] past the window's right and bottom edges (#388). A native popup can reach
+ * past the window's edge, and Compose's test input reaches only what lies in the scene. The fixture's
+ * content keeps the window's size, at the scene's top left ([HeadlessPopups]), and its frames are the
+ * window's part of the scene ([windowFrame]).
+ */
+fun sceneSize(fixture: Fixture): Pair<Int, Int> =
+    if (fixture.popups.isEmpty()) fixture.width to fixture.height
+    else fixture.width + HEADLESS_POPUP_ROOM_DP to fixture.height + HEADLESS_POPUP_ROOM_DP
+
+fun runComposeTest(fixture: Fixture, block: SkikoComposeUiTest.() -> Unit) = sceneSize(fixture).let { (w, h) ->
+    runSkikoComposeUiTest(size = androidx.compose.ui.geometry.Size(w * SCALE, h * SCALE), density = Density(SCALE), block = block)
+}
+
+/** The window's part of a frame of [fixture]'s scene ([sceneSize]). */
+fun windowFrame(fixture: Fixture, img: java.awt.image.BufferedImage): java.awt.image.BufferedImage {
+    val (w, h) = (fixture.width * SCALE).toInt() to (fixture.height * SCALE).toInt()
+    return if (img.width == w && img.height == h) img else img.getSubimage(0, 0, w, h)
+}
 
 /**
  * The test tag of the focused node or, when it has none, of its nearest tagged ancestor: the
@@ -172,6 +199,7 @@ fun main(args: Array<String>) {
     val outRoot = File(args.getOrElse(0) { "out/jewel" })
     val scenarioRoot = File(args.getOrElse(1) { "../scenarios" })
     val only = args.drop(2)
+    requireNativePopups()
     require(only.all { n -> FIXTURES.any { it.name == n } }) { "unknown fixture in $only" }
     require(FIXTURES.map { it.name }.toSet().size == FIXTURES.size) { "a fixture name is registered twice" }
     // Written last, so a run that fails part way leaves no record and --skip-jewel refuses to reuse it.
@@ -187,7 +215,7 @@ fun main(args: Array<String>) {
             // The popups the fixture opens (#206), for the comparator. Only fixtures with popups
             // write the field, so the others keep their fixture.json.
             if (fixture.popups.isNotEmpty()) putJsonArray("popups") {
-                fixture.popups.forEach { p -> addJsonObject { put("key", p.key); put("anchor", p.anchor); put("shadow", p.shadow) } }
+                fixture.popups.forEach { p -> addJsonObject { put("key", p.key); put("anchor", p.anchor); put("shadow", p.drawnShadow()); put("window", popupWindowKind()) } }
             }
             // A clocked fixture's goldens come from this run (#168, Clock.kt). Only clocked
             // fixtures write the field, so the others keep their fixture.json.
@@ -202,16 +230,16 @@ fun main(args: Array<String>) {
                 // A clocked fixture's scene shows its animations' first frame.
                 if (fixture.clocked) require(scene.key == null) { "${fixture.name}, scene ${scene.name}: a clocked fixture's scene can't hover or press, its clock stays paused" }
                 if (fixture.clocked) mainClock.autoAdvance = false
-                setContent { NoCaretBlink { fixture.Content() } }
+                setContent { HeadlessPopups(fixture.width, fixture.height) { NoCaretBlink { fixture.Content() } } }
                 waitForIdle()
-                requireContentFillsWindow(fixture.name, fixture.width, fixture.height, fixture.popups, fixture.derivedKeys)
+                requireContentFillsWindow(fixture.name, sceneSize(fixture).first, sceneSize(fixture).second, fixture.popups, fixture.derivedKeys)
                 scene.key?.let { k ->
                     val c = nodeWithKey(k, fixture.derivedKeys, fixture.popups).pointerCentre()
                     mainRoot(fixture.popups).performMouseInput { moveTo(c); if (scene.press) press() }
                 }
                 if (fixture.clocked) startClock() else mainClock.advanceTimeBy(1000)
                 waitForIdle()
-                val img = mainRoot(fixture.popups).captureToImage().toAwtImage()
+                val img = windowFrame(fixture, mainRoot(fixture.popups).captureToImage().toAwtImage())
                 ImageIO.write(img, "png", File(out, "${scene.name}.png"))
                 // A forced-state scene is judged at normal.tree.json, which holds no popup, so its
                 // popups would not be checked (#206). A popup is opened by a scenario step instead.
@@ -236,7 +264,8 @@ fun main(args: Array<String>) {
         }
     }
     writeProvenance(outRoot, scenarioRoot, "headless", SCALE.toDouble(), "Compose test density", fixtures.map { it.name },
-        buildJsonObject { put("api", "SOFTWARE"); put("info", "Skia CPU raster in runSkikoComposeUiTest, no GPU") })
+        buildJsonObject { put("api", "SOFTWARE"); put("info", "Skia CPU raster in runSkikoComposeUiTest, no GPU") },
+        popups = popupsRecord(HEADLESS_POPUP_RENDERER))
     println("wrote ${outRoot.absolutePath}")
 }
 
@@ -303,7 +332,7 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File, popups: MutableLi
         val player = ScenarioPlayer(this, fixture)
         player.check(steps)
         player.setContent()
-        requireContentFillsWindow(fixture.name, fixture.width, fixture.height, fixture.popups, fixture.derivedKeys)
+        requireContentFillsWindow(fixture.name, sceneSize(fixture).first, sceneSize(fixture).second, fixture.popups, fixture.derivedKeys)
         player.startClock()
         fun root() = mainRoot(fixture.popups)
         for ((i, el) in steps.withIndex()) {
@@ -321,7 +350,7 @@ fun runScenario(fixture: Fixture, steps: JsonArray, out: File, popups: MutableLi
                 }
             }
             step["snap"]?.jsonPrimitive?.content?.let { snap ->
-                ImageIO.write(root().captureToImage().toAwtImage(), "png", File(out, "$snap.png"))
+                ImageIO.write(windowFrame(fixture, root().captureToImage().toAwtImage()), "png", File(out, "$snap.png"))
                 // The geometry of this frame: a step can move rows (a scroll, an expanded node).
                 writeTree(fixture, File(out, "$snap.tree.json"))
             }

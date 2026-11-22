@@ -182,13 +182,11 @@ pub fn tooltip_popup<S: HasIx>(s: &S, cx: &Cx<S>, style: &TooltipStyle, placemen
     let p = placement;
     let provider = AtCursor { cursor, offset: (p.offset.x, p.offset.y), bias: (p.alignment.horizontal_bias, p.alignment.vertical_bias),
                               margin: p.window_margin, scale };
-    // `popupShadowAndBorder`, as the combo box's and the menu's popups: a drop shadow of radius
-    // `shadow_size`, offset half of it down; Compose blurs with a sigma of 0.57735 × radius + 0.5
-    // device pixels, and Rune's blur is twice the sigma.
-    let blur = (0.57735 * m.shadow_size * scale + 0.5) / scale * 2.0;
+    // `popupShadowAndBorder`, as the combo box's and the menu's popups: the border, and no shadow in
+    // a native popup's content, whose window the system draws the shadow of (#389).
     let corner = m.corner_size.resolve(0.0, 0.0);
     let pad = &m.content_padding;
-    let panel = || col().fill(c.background).border(m.border_width, c.border).radius(corner).shadow(m.shadow_size / 2.0, blur, c.shadow)
+    let panel = || col().fill(c.background).border(if super::popup::paints_border(super::popup::on_dark(c.background)) { m.border_width } else { 0.0 }, c.border).radius(corner)
         .pl(pad.start).pt(pad.top).pr(pad.end).pb(pad.bottom).child(content());
     // Nothing dismisses it from inside the popup: the area hides it.
     let handlers = PopupHandlers::dismiss(|_: &mut S, _| {});

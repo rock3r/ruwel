@@ -881,8 +881,8 @@ its second sets a zoom in three steps, and its third is disabled. Each value sho
 
 A tooltip is a small popup with text that shows while the pointer rests on a control. Ruwel's
 tooltip is Jewel's `Tooltip`, with the `JewelTooltipArea` it is built on, in
-`rune-intui/src/ruwel/tooltip.rs`. Like Ruwel's other popups ([popups.md](popups.md)), it is drawn
-inside the window.
+`rune-intui/src/ruwel/tooltip.rs`. Like Ruwel's other popups ([popups.md](popups.md)), it is a
+native popup window, so a long tooltip can reach past the window's edge.
 
 ![The showcase's Tooltips page in the light theme: the selected Show as list icon action button with its tooltip, "Show as list", 16 points below the pointer](img/tooltips.png)
 

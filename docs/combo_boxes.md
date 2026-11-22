@@ -48,8 +48,10 @@ while its list is open, and the content behind the list keeps its hover and its 
   frame before, so a press in the same frame as a move off the field leaves its list open; Ruwel
   decides by where the press lands, which is what a person's press after a move does too (#490).
 - **Placement:** below the field when the list fits there, or when there is at least as much room
-  below as above; otherwise above it. Then it is kept inside the window, 6 points from its top and
-  bottom edges. It opens 2 points from the field and at least as wide as it.
+  below as above; otherwise above it. The list is a native popup window ([popups.md](popups.md)), so
+  "room" is the screen's, not the window's: near the window's bottom edge the list still opens below,
+  past the window, as Jewel's native list does. It stays 6 points from the screen's top and bottom
+  edges. It opens 2 points from the field and at least as wide as it.
 - **The field takes no hover state,** as Jewel's doesn't: it tracks the pointer with its own
   `onHover`, not through the interaction source its colours read.
 

@@ -101,13 +101,25 @@ pub struct Ix {
     pub tracks_activation: bool,
     /// Forces one element's state, for fixtures that check colour resolution alone.
     pub forced: Option<(UiKey, ComponentState)>,
-    /// The focusable in-window popup that is open (`ruwel::popup`), by its key. While one is, the
-    /// content behind it isn't interactive, as under Compose's focusable popup layer: only the
-    /// controls built inside the popup take hover.
+    /// The focusable popup that is open (`ruwel::popup`), by its key. A native popup (every Ruwel
+    /// component's) is a window of its own, as Jewel's are: the content behind it keeps its hover
+    /// and takes its presses while the pointer is outside the popup (`popup_in_window` false). Behind
+    /// an in-window popup (`ruwel::in_window_popup`), the content isn't interactive, as under
+    /// Compose's focusable popup layer: only the controls built inside the popup take hover.
     pub popup: Option<UiKey>,
-    /// The control the pointer is over behind the open popup: Rune's hover, which Ruwel doesn't
-    /// show while the popup is open, and gives back when it closes.
+    /// Whether the open popup is an in-window one (`ruwel::in_window_popup::opened`).
+    pub popup_in_window: bool,
+    /// The control the pointer is over behind the open popup: Rune's hover. Behind an in-window
+    /// popup Ruwel doesn't show it while the popup is open, and gives it back when it closes. Behind
+    /// a native popup it is `hovered` while the pointer is outside every open popup.
     pub hover_behind: Option<UiKey>,
+    /// The control built inside an open native popup that the pointer is over: `hovered` while the
+    /// pointer is on a popup.
+    pub hover_in_popup: Option<UiKey>,
+    /// How many of the open native popups' panels the pointer is over (`popup::native_root`). While
+    /// it is over one, the content behind has no hover, as Jewel's main window gets `MOUSE_EXITED`
+    /// when the pointer moves onto a popup window.
+    pub on_popup: u8,
     /// The control that had focus when the popup opened. Compose's popup has a focus of its own,
     /// so the window's focused control keeps its focus look while a control in the popup takes
     /// Rune's focus; `ruwel::popup` gives Rune's focus back to it when the popup closes.
@@ -152,7 +164,7 @@ pub struct Ix {
 impl Default for Ix {
     fn default() -> Self {
         Ix { hovered: None, pressed: None, focused: None, press_left: None, window_active: true, tracks_activation: false, forced: None,
-             popup: None, hover_behind: None, focused_behind: None, focused_in: None, focus_left: None, focus_requested: None, presses: 0,
+             popup: None, popup_in_window: false, hover_behind: None, hover_in_popup: None, on_popup: 0, focused_behind: None, focused_in: None, focus_left: None, focus_requested: None, presses: 0,
              hover_left: None, hover_kept: false, held_since: Default::default() }
     }
 }
@@ -354,10 +366,11 @@ pub(crate) fn track_press<S: HasIx>(s: &mut S, key: &UiKey, d: &rune::Drag, tx: 
 /// too, such as a sidebar row's: Rune gives hover to every element under the pointer, whatever is
 /// drawn over it, so this is where an open popup takes it from the content behind.
 ///
-/// Behind an open popup, the content isn't interactive (Compose's
+/// Behind an open in-window popup, the content isn't interactive (Compose's
 /// `CanvasLayersComposeScene.isInteractive`): its hover is kept aside in `Ix::hover_behind` for
 /// when the popup closes. An element built inside the popup's content (`in_popup_scope`) is hovered
-/// as usual.
+/// as usual. Behind an open native popup, the content keeps its hover while the pointer is outside
+/// the popup, and has none while it is on the popup ([`settle_native_hover`]).
 #[track_caller]
 pub fn track_hover<S: HasIx>(el: El, key: impl Into<UiKey>) -> El {
     let key = key.into();
@@ -367,12 +380,25 @@ pub fn track_hover<S: HasIx>(el: El, key: impl Into<UiKey>) -> El {
         let ix = s.ix_mut();
         let behind = ix.popup.is_some() && ix.popup != popup;
         if inside { ix.hover_kept = false }
+        if ix.popup.is_some() && !ix.popup_in_window {
+            let slot = if behind { &mut ix.hover_behind } else { &mut ix.hover_in_popup };
+            if inside { *slot = Some(key.clone()) } else if slot.as_ref() == Some(&key) { *slot = None }
+            settle_native_hover(ix);
+            return;
+        }
         let slot = if behind { &mut ix.hover_behind } else { &mut ix.hovered };
         if inside { *slot = Some(key.clone()) } else if slot.as_ref() == Some(&key) {
             *slot = None;
             if !behind { ix.hover_left = Some((key.clone(), rune::commit_generation())) }
         }
     })
+}
+
+/// The hover while a native popup is open: the control in a popup under the pointer while the
+/// pointer is on a popup (`Ix::on_popup`), and the control behind under it otherwise, as Jewel's
+/// popup windows and main window each track the pointer over themselves.
+pub(crate) fn settle_native_hover(ix: &mut Ix) {
+    ix.hovered = if ix.on_popup > 0 { ix.hover_in_popup.clone() } else { ix.hover_behind.clone() };
 }
 
 /// Records that the element keyed `key`, built in the popup `popup` or behind any, gained or lost

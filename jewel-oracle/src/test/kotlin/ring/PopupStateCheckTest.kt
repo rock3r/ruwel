@@ -24,7 +24,9 @@ import oracle.writeTree
  * The on-screen state check of the popups fixture (#206), against the headless run: for each step
  * of its scenario, the hover the check expects, from normal.tree.json and the popups open after the
  * step, is the hover the headless oracle observed. Before the fix for the on-screen gate of #222,
- * the check expected the Open button hovered after the click that opens the focusable popup.
+ * the check expected the Open button hovered after the click that opens the focusable popup. With
+ * native popups (#388) the popup takes no pointer outside it, so the Open button stays hovered, in
+ * both the check and the headless run.
  */
 class PopupStateCheckTest {
     @Test

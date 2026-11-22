@@ -31,14 +31,14 @@
 //!
 //! Submenus (`MenuScope.submenu`, `MenuSubmenuItem` 1051-1124, `Submenu` 1207-1249):
 //! - A submenu item shows a chevron at its end. Hovering it, with no press held, opens its submenu
-//!   and focuses it; hovering another item of its menu closes it (582, 567). A click on it opens or
-//!   closes it (1076-1081), and so do Enter and Space. Right on it opens it (1082-1089). The item
+//!   and focuses it; hovering another item of its menu closes it (582, 567). A click on it opens it
+//!   and never closes it (1076-1081, Jewel 0.43), and so do Enter and Space. Right on it opens it (1082-1089). The item
 //!   keeps its focus look while its submenu is open, as its menu's layer keeps its focus (1069).
 //! - A submenu is a focusable popup of its own beside its item, placed by
 //!   `AnchorHorizontalMenuPositionProvider` (`menu_position`), 8 pt up, at the item's end unless the
 //!   start has more room. It doesn't consume the pointer outside it (1235): a press on the menu under
 //!   it reaches that menu, and closes the submenus over the level it lands on, unless it lands on
-//!   the item whose submenu is open, which toggles it. Like Left, that press gives the focus back
+//!   the item whose submenu is open, which leaves it open. Like Left, that press gives the focus back
 //!   to the item whose submenu closed (scenario `press_separator`). Where a submenu covers the menu
 //!   under it, as when it fits on neither side and is moved inside the window, it alone takes the
 //!   pointer, so the items it covers aren't hovered (scenario `popup_submenus_narrow/covered`).
@@ -210,9 +210,37 @@ pub struct MenuState {
     /// ring showing. Compose keeps a control's focus look from how it got the focus, so the opener
     /// keeps it while the menu is open and has it again after.
     opener_ring: bool,
+    /// The input mode of each open submenu, by its item, as `path` holds them: each of Jewel's
+    /// native popups is a Compose scene of its own, whose mode starts as `Keyboard` and turns to
+    /// `Touch` only on a press inside it (docs/NATIVE_POPUPS.md). `input_mode` is the menu's own.
+    submenu_modes: Vec<(&'static str, InputMode)>,
 }
 
 impl MenuState {
+    /// The input mode of the level at `depth`: the menu at 0, then each open submenu. A submenu
+    /// with no mode of its own yet is in `Keyboard`, as it opens.
+    fn mode_at(&self, depth: usize) -> InputMode {
+        if depth == 0 { return self.input_mode }
+        let open = self.path.iter().zip(&self.submenu_modes).take_while(|(p, (k, _))| *p == k).count();
+        if depth <= open { self.submenu_modes[depth - 1].1 } else { InputMode::Keyboard }
+    }
+
+    /// Sets the input mode of the level at `depth`, as [`MenuState::mode_at`] reads it.
+    fn set_mode(&mut self, depth: usize, mode: InputMode) {
+        if depth == 0 { self.input_mode = mode; return }
+        self.sync_modes();
+        if let Some(m) = self.submenu_modes.get_mut(depth - 1) { m.1 = mode }
+    }
+
+    /// Keeps a mode for each open submenu only: one that closed drops its mode, and one that opens
+    /// starts in `Keyboard`. Called after each change of `path`.
+    fn sync_modes(&mut self) {
+        let open = self.path.iter().zip(&self.submenu_modes).take_while(|(p, (k, _))| *p == k).count();
+        self.submenu_modes.truncate(open);
+        let more: Vec<_> = self.path[open..].iter().map(|k| (*k, InputMode::Keyboard)).collect();
+        self.submenu_modes.extend(more);
+    }
+
     /// Whether the opener showed its focus ring when the menu opened, which it keeps while the
     /// menu is open, as Compose keeps the focus behind its popups.
     pub fn opener_ring(&self) -> bool { self.opener_ring }
@@ -294,15 +322,30 @@ fn give_focus_back(anchor: &'static str, ring: bool, tx: &mut Tx) {
 /// once for each level open, as measured. An unforced `Touch` dismissal is ignored while its menu is
 /// hovered, which a press outside every level never is: a press inside a level closes the submenus
 /// over it only (`menu_level`'s `press`).
-fn close_on_press_outside<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(p: &MenuProps<S, A, M>) -> Action<S> {
+///
+/// The menu is a native popup, which closes after the click outside has reached what it landed on
+/// (`popup::popup_layer`). A click that focused a control behind the menu leaves the focus there, as
+/// on Jewel's screen: the anchor takes the focus back only from the menu's items, or from nothing.
+fn close_on_press_outside<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(p: &MenuProps<S, A, M>, tree: &[MenuEntry<S>]) -> Action<S> {
     let (state, state_mut, dismiss, anchor, focus_anchor) = (p.state, p.state_mut, p.on_dismiss.clone(), p.anchor, p.focus_anchor_on_close);
+    let items = Rc::new(all_item_keys(tree));
     Rc::new(move |s: &mut S, tx: &mut Tx| {
         let levels = state(s).path.len() + 1;
         let ring = state(s).opener_ring;
+        let focus_in_menu = s.ix().focused.as_deref().is_none_or(|f| f == anchor || items.contains(&f));
         *state_mut(s) = MenuState::default();
         for _ in 0..levels { dismiss(s, InputMode::Touch, tx) }
-        if focus_anchor { give_focus_back(anchor, ring, tx) }
+        if focus_anchor && focus_in_menu { give_focus_back(anchor, ring, tx) }
     })
+}
+
+/// The keys of every item and submenu item of `entries`, at every level.
+fn all_item_keys<S>(entries: &[MenuEntry<S>]) -> Vec<&'static str> {
+    entries.iter().flat_map(|e| match e {
+        MenuEntry::Item(i) => vec![i.key],
+        MenuEntry::Submenu(m) => std::iter::once(m.key).chain(all_item_keys(&m.entries)).collect(),
+        _ => vec![],
+    }).collect()
 }
 
 /// The entries of the level that `path` opens: the menu's own for an empty path.
@@ -362,18 +405,18 @@ fn on_key<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(tree: Rc<Vec<MenuEnt
         let path = state(s).path.clone();
         let Some(entries) = level(&tree, &path) else { return false };
         let keys = focusable_keys(entries);
-        if matches!(k.key, Key::Down | Key::Up | Key::Tab | Key::Left | Key::Escape) { state_mut(s).input_mode = InputMode::Keyboard }
+        if matches!(k.key, Key::Down | Key::Up | Key::Tab | Key::Left | Key::Escape) { state_mut(s).set_mode(path.len(), InputMode::Keyboard) }
         match k.key {
             Key::Down => { move_focus(s, state_mut, &keys, true, tx); true }
             Key::Up => { move_focus(s, state_mut, &keys, false, tx); true }
             Key::Tab => { move_focus(s, state_mut, &keys, !k.mods.shift, tx); true }
             Key::Escape => { tx.instant(); close_all(s, InputMode::Keyboard, tx); true }
             Key::Right => match s.ix().focused.as_deref().and_then(|f| submenu_in(entries, f)) {
-                Some(m) if m.enabled => { tx.instant(); state_mut(s).path.push(m.key); true }
+                Some(m) if m.enabled => { tx.instant(); let st = state_mut(s); st.path.push(m.key); st.sync_modes(); true }
                 _ => false,
             },
             Key::Left => match path.last() {
-                Some(&item) => { tx.instant(); state_mut(s).path.pop(); tx.focus(item, false); true }
+                Some(&item) => { tx.instant(); let st = state_mut(s); st.path.pop(); st.sync_modes(); tx.focus(item, false); true }
                 None => false,
             },
             _ => false,
@@ -382,13 +425,14 @@ fn on_key<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(tree: Rc<Vec<MenuEnt
 }
 
 fn handlers<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(p: &MenuProps<S, A, M>, tree: Rc<Vec<MenuEntry<S>>>) -> PopupHandlers<S> {
-    let outside = close_on_press_outside(p);
+    let outside = close_on_press_outside(p, &tree);
     PopupHandlers::dismiss(move |s: &mut S, tx| outside(s, tx)).key(on_key(tree, p))
 }
 
 /// `el`, the enabled control keyed `key` that opens the menu `entries` builds: while `open(s)` holds,
-/// its keys go to the menu; otherwise Space and Enter press it, as a button's do, and the menu they
-/// open starts in the `Keyboard` input mode. A press on it opens the menu in `Touch`.
+/// its keys go to the menu; otherwise Space and Enter press it, as a button's do. The menu starts in
+/// the `Keyboard` input mode however it opens, as Jewel's native popup does, and turns to `Touch` on
+/// a press inside it.
 pub fn menu_opener<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(el: El, key: &'static str, open: impl Fn(&S) -> bool + 'static, p: &MenuProps<S, A, M>, entries: Vec<MenuEntry<S>>) -> El {
     menu_opener_with(el, key, open, p, entries, move |s: &mut S, k, tx| activation_key_down(s, &key.into(), k, tx))
 }
@@ -400,13 +444,14 @@ pub fn menu_opener_with<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(el: El
                                   closed: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static) -> El {
     let handlers = handlers(p, Rc::new(entries));
     let state_mut = p.state_mut;
-    // A press on the opener puts the mode to `Touch`, as any press puts Compose's: the menu it
-    // opens starts in `Touch`, whatever key went down on the opener before. The opener's press
+    // The menu is a native popup, a Compose scene of its own in Jewel, whose input mode starts as
+    // `Keyboard` and turns to `Touch` only on a press inside it (docs/NATIVE_POPUPS.md, measured
+    // on screen): a press on the opener leaves the menu it opens in `Keyboard`. The opener's press
     // tracking (`interactive`) is this handler's own `track_press`.
     el.on_drag(move |s: &mut S, d, tx| {
         if d.phase == rune::Phase::Down {
             let st = state_mut(s);
-            st.input_mode = InputMode::Touch;
+            st.input_mode = InputMode::Keyboard;
             st.opener_ring = false;
         }
         track_press(s, &key.into(), d, tx)
@@ -480,10 +525,8 @@ fn menu_level<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &
     let (m, c) = (&style.metrics, &style.colors);
     let scale = cx.env().scale;
     let corner = m.corner_size.resolve(cx.layout(key).map_or(0.0, |r| r[2]), 0.0);
-    // `popupShadowAndBorder`, as the combo box's popup: a drop shadow of radius `shadow_size`, offset
-    // half of it down; Compose blurs with a sigma of 0.57735 × radius + 0.5 device pixels, and
-    // Rune's blur is twice the sigma.
-    let blur = (0.57735 * m.shadow_size * scale + 0.5) / scale * 2.0;
+    // `popupShadowAndBorder`, as the combo box's popup: the border, and no shadow in a native popup's
+    // content, whose window the system draws the shadow of (#389).
     // Only the selectable items count, as Jewel's `MenuContentImpl` counts them (482-487).
     let any_icon = entries.iter().any(|e| matches!(e, MenuEntry::Item(i) if i.icon.is_some()));
     let any_keybinding = entries.iter().any(|e| matches!(e, MenuEntry::Item(i) if !i.keybinding.is_empty()));
@@ -497,10 +540,11 @@ fn menu_level<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &
     let handlers = handlers(p, tree.clone()).press(move |s: &mut S, tx| {
         tx.instant();
         let st = state_mut(s);
-        st.input_mode = InputMode::Touch;
+        st.set_mode(depth, InputMode::Touch);
         if st.path.len() <= depth { return }
         let item = st.path[depth];
         st.path.truncate(depth);
+        st.sync_modes();
         if !s.ix().focused.as_deref().is_some_and(|f| level_keys.contains(&f)) { tx.focus(item, false) }
     });
     // Each submenu over this level is a popup that takes the pointer in its bounds, so the items
@@ -514,6 +558,8 @@ fn menu_level<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &
     // Built in the menu's own popup scope, whatever level this is: the submenus are part of the
     // menu, whose popup `Ix` knows as the one open.
     let root = p.key;
+    // The border is the platform's, not Jewel's (`popup::native_border`).
+    let border = popup::native_border(t);
     let container = move || in_popup_scope(root, || {
         // The items' column, inside the menu's content padding. Its hover is the level's (519): the
         // padding is outside it, and the pointer leaving it gives the focus back.
@@ -525,9 +571,8 @@ fn menu_level<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &
                 MenuEntry::Separator => separator(ms),
             }));
         let frame = col().min_w(min_width).fill(c.background).radius(corner)
-            .shadow(m.shadow_size / 2.0, blur, c.shadow)
             .child(col().clip_rounded(corner).pl(cp.start).pr(cp.end).pt(cp.top).pb(cp.bottom).child(items))
-            .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(corner).border(m.border_width, c.border).inert().a11y_hidden());
+            .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(corner).border(border.0, border.1).inert().a11y_hidden());
         if let Some(ck) = container_key {
             super::inspector::record_component(
                 ck,
@@ -689,13 +734,16 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
     let activate: Action<S> = match e {
         Entry::Item(i) => {
             let (on_click, close_all) = (i.on_click.clone(), lv.close_all.clone());
-            Rc::new(move |s: &mut S, tx: &mut Tx| { on_click(s, tx); let mode = state(s).input_mode; close_all(s, mode, tx) })
+            Rc::new(move |s: &mut S, tx: &mut Tx| { let mode = state(s).mode_at(depth); on_click(s, tx); close_all(s, mode, tx) })
         }
+        // Jewel 0.43's `MenuSubmenuItem` only opens its submenu on a click (`onSelectedChange(true)`,
+        // 1076-1081): a click on the item whose submenu is open leaves it, and what it opened, open.
         Entry::Submenu(_) => Rc::new(move |s: &mut S, _: &mut Tx| {
-            let path = &mut state_mut(s).path;
-            let was_open = path.get(depth) == Some(&key);
-            path.truncate(depth);
-            if !was_open { path.push(key) }
+            let st = state_mut(s);
+            if st.path.get(depth) == Some(&key) { return }
+            st.path.truncate(depth);
+            st.path.push(key);
+            st.sync_modes()
         }),
     };
     // Rune makes an element with a pointer handler a button, so the item has none, and keeps no
@@ -723,7 +771,7 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
             state_mut(s).hover = Some(key);
             let old = state(s).path.clone();
             let wanted: Vec<&'static str> = old.iter().take(depth).copied().chain(submenu.then_some(key)).collect();
-            if old != wanted { tx.instant(); state_mut(s).path = wanted.clone() }
+            if old != wanted { tx.instant(); let st = state_mut(s); st.path = wanted.clone(); st.sync_modes() }
             // Each level is a popup with a focus of its own, and the keys go to the topmost. The
             // item takes its level's focus; when its own submenu stays open, that submenu keeps
             // its focus, or, if the focus was in a level this hover closes, its item has it again.
@@ -739,7 +787,7 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
     // `interactive` for the item's key, with the press putting the input mode to `Touch`.
     let press = track_hover::<S>(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden(), key)
         .on_drag(move |s: &mut S, d, tx| {
-            if d.phase == rune::Phase::Down { state_mut(s).input_mode = InputMode::Touch }
+            if d.phase == rune::Phase::Down { state_mut(s).set_mode(depth, InputMode::Touch) }
             track_press(s, &key.into(), d, tx)
         })
         .on_press_tx(move |s: &mut S, tx| { tx.instant(); click(s, tx) });
@@ -898,6 +946,8 @@ mod tests {
             let pad_top = Theme::light().menu.metrics.content_padding.top;
             assert!((header_el.rect[1] - (menu_el.rect[1] + pad_top)).abs() < 0.01, "header y is not shifted by border width");
 
+            // On light macOS the platform's native popup draws no border (`popup::native_border`).
+            if crate::ruwel::popup::native_border(&Theme::light()).0 == 0.0 { continue }
             let mr = menu_el.rect.map(|v| v * scale);
             let first_border_idx = rt.instances.iter().enumerate()
                 .filter(|(_, i)| i.params[0] > 0.0 && i.border[3] > 0.0

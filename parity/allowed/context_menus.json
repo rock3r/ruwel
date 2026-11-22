@@ -1,0 +1,272 @@
+{
+  "$comment": "Known differences from Jewel in the context_menus fixture. Every entry must apply in every run, or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.",
+  "version": 1,
+  "entries": [
+    {
+      "id": "ctx-copy-ctx-bottom-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "ctx_copy",
+        "scene": "ctx_bottom",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0345
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03134.",
+      "owner": "#548"
+    },
+    {
+      "id": "ctx-copy-ctx-corner-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "ctx_copy",
+        "scene": "ctx_corner",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0349
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.0317.",
+      "owner": "#548"
+    },
+    {
+      "id": "ctx-copy-ctx-hover-copy-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "ctx_copy",
+        "scene": "ctx_hover_copy",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0345
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03134.",
+      "owner": "#548"
+    },
+    {
+      "id": "ctx-copy-ctx-keyboard-copy-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "ctx_copy",
+        "scene": "ctx_keyboard_copy",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0345
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03134.",
+      "owner": "#548"
+    },
+    {
+      "id": "ctx-copy-ctx-left-menu-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "ctx_copy",
+        "scene": "ctx_left_menu",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0345
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03134.",
+      "owner": "#548"
+    },
+    {
+      "id": "ctx-copy-ctx-left-menu-down-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "ctx_copy",
+        "scene": "ctx_left_menu_down",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0345
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03134.",
+      "owner": "#548"
+    },
+    {
+      "id": "ctx-copy-ctx-open-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "ctx_copy",
+        "scene": "ctx_open",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0345
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03134.",
+      "owner": "#548"
+    },
+    {
+      "id": "ctx-copy-ctx-right-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "ctx_copy",
+        "scene": "ctx_right",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0349
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.0317.",
+      "owner": "#548"
+    },
+    {
+      "id": "ctx-copy-ctx-right-held-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "ctx_copy",
+        "scene": "ctx_right_held",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0345
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03134.",
+      "owner": "#548"
+    },
+    {
+      "id": "ctx-cut-ctx-bottom-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "ctx_cut",
+        "scene": "ctx_bottom",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0297
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02693.",
+      "owner": "#548"
+    },
+    {
+      "id": "ctx-cut-ctx-corner-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "ctx_cut",
+        "scene": "ctx_corner",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.03
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02721.",
+      "owner": "#548"
+    },
+    {
+      "id": "ctx-cut-ctx-hover-copy-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "ctx_cut",
+        "scene": "ctx_hover_copy",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0297
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02693.",
+      "owner": "#548"
+    },
+    {
+      "id": "ctx-cut-ctx-keyboard-copy-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "ctx_cut",
+        "scene": "ctx_keyboard_copy",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0297
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02693.",
+      "owner": "#548"
+    },
+    {
+      "id": "ctx-cut-ctx-left-menu-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "ctx_cut",
+        "scene": "ctx_left_menu",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0297
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02693.",
+      "owner": "#548"
+    },
+    {
+      "id": "ctx-cut-ctx-left-menu-down-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "ctx_cut",
+        "scene": "ctx_left_menu_down",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0297
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02693.",
+      "owner": "#548"
+    },
+    {
+      "id": "ctx-cut-ctx-open-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "ctx_cut",
+        "scene": "ctx_open",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0297
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02693.",
+      "owner": "#548"
+    },
+    {
+      "id": "ctx-cut-ctx-right-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "ctx_cut",
+        "scene": "ctx_right",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.03
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02721.",
+      "owner": "#548"
+    },
+    {
+      "id": "ctx-cut-ctx-right-held-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "ctx_cut",
+        "scene": "ctx_right_held",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0297
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02693.",
+      "owner": "#548"
+    },
+    {
+      "id": "ctx-menu-ctx-corner-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "ctx_menu",
+        "scene": "ctx_corner",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0225
+      },
+      "reason": "The edge of a native popup window: Jewel's JDialogRenderer rounds the window's size down to whole points and cuts its content, and the oracle's capture of the anti-aliased rounded corners comes premultiplied from the window server and is divided by its alpha; Ruwel's popup keeps its half point and Rune writes straight alpha. In tooltips/label_shown, a clocked fixture whose oracle draws its tooltip in the scene frame, the oracle's tooltip is at y 54.5 and Ruwel's native one at the whole point 54. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02044.",
+      "owner": "#550"
+    }
+  ]
+}

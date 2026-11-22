@@ -10,6 +10,11 @@
 //! judged over its box grown by its shadow. Where an open popup lies over a control's layer (a
 //! window control under a menu, a menu item under its submenu), those pixels are the popup's, and
 //! the control's check leaves them out (#263).
+//! Native popups (#389): each popup is a window of its own on both sides. A snap's popups are listed
+//! in `<snap>.popups.json` with their rectangles and frames; each frame is drawn over its main frame
+//! at the popup's rectangle, on a canvas that can reach past the window, and the controls are judged
+//! there. The rectangles must match the oracle's (`popup_frames`). Ruwel's tree holds each popup's
+//! content under its native root, `rune.native_popup/<key>`, which is not a control of its own.
 //! Behaviour: scenario observations must be equal. Writes out/report.json and diff heatmaps.
 //! Tokens: every value in Jewel's styling dump must equal Ruwel's theme token with the same key, for
 //! each theme, and the dump copy in parity/jewel_styling/ must equal the fresh dump in out/jewel/.
@@ -27,6 +32,8 @@ use std::{fs::File, path::{Path, PathBuf}};
 mod allowed;
 #[path = "parity/jewel_tags.rs"]
 mod jewel_tags;
+#[path = "parity/popup_frames.rs"]
+mod popup_frames;
 use allowed::{Ledger, Measure, Target};
 
 /// Ruwel sources that may declare `*_SHIM` constants, as (path from the repository root, text).
@@ -94,6 +101,12 @@ struct Within<'a> { popups: &'a [String], popup: Option<String> }
 /// of it shows. So Rune's bounds are clipped here, and both sides compare as equals.
 fn rune_nodes_in(v: &Value, clip: Option<[f64; 4]>, within: &Within, out: &mut Vec<Node>, label: &mut Vec<(String, [f64; 4])>, image: &mut Vec<(String, [f64; 4])>) {
     let clipped = |b: [f64; 4]| clip.map_or(b, |c| clip_rect(b, c));
+    // A native popup's root (`El::native_popup`) only holds the popup's panel, which has the popup's
+    // key: it is not a control of its own (#389).
+    if v["key"].as_str().is_some_and(|k| k.starts_with(NATIVE_ROOT)) {
+        for c in v["children"].as_array().into_iter().flatten() { rune_nodes_in(c, clip, within, out, label, image); }
+        return;
+    }
     let opens = v["key"].as_str().filter(|k| within.popups.iter().any(|p| p == k));
     let inner_within = Within { popups: within.popups, popup: opens.map(str::to_string).or_else(|| within.popup.clone()) };
     let within = &inner_within;
@@ -178,21 +191,30 @@ fn element_image_rect(elements: &[Value], key: &str) -> Option<[f64; 4]> {
         (!rest.contains('/') && rest.starts_with('#')).then(|| bounds(&e["rect"]))
     })
 }
-fn jewel_nodes(v: &Value, out: &mut Vec<Node>) { jewel_nodes_in(v, None, out); }
+fn jewel_nodes(v: &Value, out: &mut Vec<Node>) { jewel_nodes_in(v, None, None, out); }
 /// [`jewel_nodes`] inside the popup `popup`. The oracle writes an open popup as a node with a
 /// `popup` field (its anchor and its shadow size), whose children are the popup's nodes (#206).
-fn jewel_nodes_in(v: &Value, popup: Option<&str>, out: &mut Vec<Node>) {
+///
+/// A native popup (`"window": "native"`, #388) is a window of its own, which shows nothing of its
+/// content past its edges, while the headless oracle's tree gives a node in it its bounds clipped
+/// only to the scene: a list row half out of a combo box's list reaches past the list. So the nodes
+/// inside a native popup are clipped to the popup's box (`clip`), as Rune's tree clips them to the
+/// scroll viewport that holds them (#389).
+fn jewel_nodes_in(v: &Value, popup: Option<&str>, clip: Option<[f64; 4]>, out: &mut Vec<Node>) {
     let opens = v["popup"].is_object().then(|| v["key"].as_str()).flatten();
     let popup = opens.or(popup);
     if let Some(k) = v["key"].as_str() {
         // The accessible name: the node's text, or its content description when it has no text (icons).
         let name = v["text"].as_str().or_else(|| v["description"].as_str()).unwrap_or("");
+        let b = bounds(&v["bounds"]);
         out.push(Node { key: k.into(), role: role(&v["role"]), name: name.into(),
-            disabled: v["disabled"].as_bool().unwrap_or(false), b: bounds(&v["bounds"]), keyed_inside: keyed_below(v),
+            disabled: v["disabled"].as_bool().unwrap_or(false), b: clip.map_or(b, |c| clip_rect(b, c)), keyed_inside: keyed_below(v),
             popup: popup.map(str::to_string), shadow: if opens.is_some() { v["popup"]["shadow"].as_f64().unwrap_or(0.0) } else { 0.0 },
             neighbours: vec![], covered: vec![] });
     }
-    for c in v["children"].as_array().into_iter().flatten() { jewel_nodes_in(c, popup, out); }
+    let native = opens.is_some() && v["popup"]["window"] == "native";
+    let inner = if native { Some(bounds(&v["bounds"])) } else { clip };
+    for c in v["children"].as_array().into_iter().flatten() { jewel_nodes_in(c, popup, inner, out); }
 }
 /// The boxes of every keyed node below `v`, at any depth.
 fn keyed_below(v: &Value) -> Vec<[f64; 4]> {
@@ -511,8 +533,34 @@ const MARGIN_PT: f64 = 3.5; // focus ring reach (expand 1.5 + half stroke 1) + 1
 
 /// The keyed nodes that a frame's controls are judged at: Jewel's (`jn`), and Rune's (`rn`) with
 /// the label and image boxes of each one, from one tree on each side.
+/// The key prefix of a native popup's root in Rune's tree (`rune.native_popup/<name>`).
+const NATIVE_ROOT: &str = "rune.native_popup/";
+
+#[derive(Clone)]
 struct Geometry { jn: Vec<Node>, rn: Vec<Node>, labels: Vec<(String, [f64; 4])>, images: Vec<(String, [f64; 4])>, tree_only: Vec<String> }
 impl Geometry {
+    /// This geometry with each Jewel-internal key (`allowed::is_jewel_internal`, such as
+    /// `Jewel.SplitButton.Popup`) qualified by the fixture `fx`, as `<fx>:<key>`: the pixel checks
+    /// then name one fixture's control, so an allowed difference can cover it (#389). Jewel draws
+    /// no border in a native popup on dark macOS (JEWEL-1481), and the container that holds a
+    /// popup's border often has only Jewel's internal tag.
+    fn qualified(&self, fx: &str) -> Geometry {
+        let q = |k: &str| if allowed::is_jewel_internal(k) { format!("{fx}:{k}") } else { k.to_string() };
+        let node = |n: &Node| Node { key: q(&n.key), popup: n.popup.as_deref().map(q), ..n.clone() };
+        Geometry { jn: self.jn.iter().map(node).collect(), rn: self.rn.iter().map(node).collect(),
+            labels: self.labels.iter().map(|(k, b)| (q(k), *b)).collect(), images: self.images.iter().map(|(k, b)| (q(k), *b)).collect(),
+            tree_only: self.tree_only.iter().map(|k| q(k)).collect() }
+    }
+    /// This geometry moved by `(dx, dy)` points, for a canvas whose origin is not the window's
+    /// (`popup_frames::canvas`).
+    fn moved(&self, dx: f64, dy: f64) -> Geometry {
+        let mv = |b: [f64; 4]| [b[0] + dx, b[1] + dy, b[2], b[3]];
+        let node = |n: &Node| Node { b: mv(n.b), keyed_inside: n.keyed_inside.iter().copied().map(mv).collect(),
+            neighbours: n.neighbours.iter().copied().map(mv).collect(), covered: n.covered.iter().copied().map(mv).collect(), ..n.clone() };
+        Geometry { jn: self.jn.iter().map(node).collect(), rn: self.rn.iter().map(node).collect(),
+            labels: self.labels.iter().map(|(k, b)| (k.clone(), mv(*b))).collect(), images: self.images.iter().map(|(k, b)| (k.clone(), mv(*b))).collect(),
+            tree_only: self.tree_only.clone() }
+    }
     /// The geometry of one frame's trees, for a fixture whose popups have the keys `popups`.
     fn from_trees(jewel: &Value, rune: &Value, popups: &[String]) -> Geometry {
         let mut g = Geometry { jn: vec![], rn: vec![], labels: vec![], images: vec![], tree_only: vec![] };
@@ -792,6 +840,14 @@ fn popup_tree_checks(fx: &str, s: &str, g: &Geometry, checked: &mut Vec<String>,
     out
 }
 
+/// The index, in a frame `w` × `h` pixels at `scale`, of the pixel that the text diagnostics take as
+/// the fill of a control with the box `b` (points): 6 px right of its left edge, at half its height.
+/// `None` when that pixel is not in the frame, as for a native popup's node past the window's edge.
+fn fill_sample(b: [f64; 4], scale: f64, w: usize, h: usize) -> Option<usize> {
+    let (x, y) = ((b[0] * scale).round() + 6.0, ((b[1] + b[3] / 2.0) * scale).round());
+    (x >= 0.0 && y >= 0.0 && (x as usize) < w && (y as usize) < h).then(|| y as usize * w + x as usize)
+}
+
 /// Judges one control's pixels in one scene (Jewel golden `a`, Rune render `b`) and returns its
 /// report entry. Image controls use the image rule; others the chrome and text rules. Writes the
 /// control's box into the `heat` diff image.
@@ -841,12 +897,13 @@ fn judge_control(n: &Node, rune: RuneFacts, labels: &[(String, [f64; 4])], glyph
     }
     // Text diagnostics: ink centroid (weighted by distance from the fill colour) and ink mass,
     // so "glyphs sit in a different place" separates from "glyphs rasterize differently".
+    // A node of a native popup can lie past the frame's edge (#389): no diagnostics where its fill
+    // or its label is not in the frame.
     let mut text_diag = json!(null);
-    if let Some(l) = lab {
+    if let Some(l) = lab && let Some(bg_i) = fill_sample(n.b, scale, a.w, a.h) {
         let (x0, y0, x1, y1) = (px((l[0] - 2.0).max(0.0)), px(l[1].max(0.0)), px(l[0] + l[2] + 2.0).min(a.w), px(l[1] + l[3]).min(a.h));
-        let bg_at = |im: &Img| im.px[px(n.b[1] + n.b[3] / 2.0) * a.w + px(n.b[0]) + 6];
         let ink = |im: &Img| {
-            let bg = bg_at(im);
+            let bg = im.px[bg_i];
             let (mut m, mut sx, mut sy) = (0f64, 0f64, 0f64);
             for y in y0..y1 { for x in x0..x1 { let w = delta(im.px[y * a.w + x], bg) as f64; m += w; sx += w * x as f64; sy += w * y as f64; } }
             (m, sx / m.max(1.0), sy / m.max(1.0))
@@ -986,10 +1043,23 @@ fn main() {
         let (a, b) = (load(&root.join(golden)), load(&root.join(format!("rune/{fx}/{s}.png"))));
         assert_eq!((a.w, a.h), (b.w, b.h), "{s}: size differs");
         let scale = a.w as f64 / manifest["width"].as_f64().unwrap();
-        let mut heat = vec![0u8; a.w * a.h * 3];
         let (own, geometry) = frame_geometry(&root, fx, s, !forced.iter().any(|f| f == s));
         if let Some(g) = &own { tree.extend(popup_tree_checks(fx, s, g, &mut popup_keys_seen, &mut seen_keys, &mut ledger)); }
-        let controls = judge_frame(own.as_ref().unwrap_or(&normal), &normal, &glyphs, &a, &b, scale, s, &mut ledger, &mut heat);
+        // Native popups (#389): each side's popup frames over its main frame, on a canvas that holds
+        // every popup, and the popups' rectangles against the oracle's.
+        let (jdir, rdir) = (root.join("jewel_screen").join(fx), root.join("rune").join(fx));
+        let (jp, rp) = (popup_frames::read(&jdir, s), popup_frames::read(&rdir, s));
+        tree.extend(popup_frames::rect_checks(fx, s, jp.as_ref(), rp.as_ref(), &mut ledger));
+        let size = (manifest["width"].as_f64().unwrap(), manifest["height"].as_f64().unwrap());
+        let c = popup_frames::canvas_for(size, jp.as_ref(), rp.as_ref());
+        let has_frames = [jp.as_ref(), rp.as_ref()].iter().flatten().any(|f| f.popups.iter().any(|p| p.frame.is_some()));
+        let (a, b, moved) = if has_frames {
+            let g = own.as_ref().unwrap_or(&normal).moved(-c[0], -c[1]);
+            (popup_frames::compose(&a, jp.as_ref(), &jdir, c, scale), popup_frames::compose(&b, rp.as_ref(), &rdir, c, scale), Some(g))
+        } else { (a, b, None) };
+        let mut heat = vec![0u8; a.w * a.h * 3];
+        let judged = moved.as_ref().or(own.as_ref()).unwrap_or(&normal).qualified(fx);
+        let controls = judge_frame(&judged, &normal.qualified(fx), &glyphs, &a, &b, scale, s, &mut ledger, &mut heat);
         let f = File::create(root.join(format!("diff_{fx}_{s}.png"))).unwrap();
         let mut e = png::Encoder::new(f, a.w as u32, a.h as u32);
         e.set_color(png::ColorType::Rgb); e.set_depth(png::BitDepth::Eight);
@@ -1278,6 +1348,25 @@ mod glyph_tests {
     /// Changes `count` pixels of the box starting at (x, y), 10 pixels a row, by `by`.
     fn mark(img: &mut Img, x: usize, y: usize, count: usize, by: u8) {
         for k in 0..count { let (xx, yy) = (x + k % 10, y + k / 10); img.px[yy * img.w + xx] = [255 - by, 255 - by, 255 - by, 255]; }
+    }
+
+    /// A native popup's item past the frame's bottom edge (#389), whose label starts inside the
+    /// frame: the text diagnostics took its fill pixel from outside the frame and panicked with an
+    /// index out of bounds. It is judged without diagnostics now.
+    #[test]
+    fn a_node_past_the_frames_edge_is_judged_without_text_diagnostics() {
+        let white = Img { w: 120, h: 44, px: vec![[255, 255, 255, 255]; 120 * 44] };
+        let allowances = allowed::parse(&json!({"version": 1, "entries": []}).to_string()).unwrap();
+        let mut ledger = Ledger::new(&allowances.entries);
+        let mut heat = vec![0u8; 120 * 44 * 3];
+        let n = Node { key: "item".into(), role: "button".into(), name: "Item".into(), disabled: false, b: [10.0, 30.0, 100.0, 40.0], ..Default::default() };
+        let labels = [("item".to_string(), [16.0, 36.0, 60.0, 16.0])];
+        let v = judge_control(&n, RuneFacts { role: None, image: None }, &labels, &Glyphs { checkbox: None, radio: None }, &white, &white, 1.0, "normal", &mut ledger, &mut heat);
+        assert_eq!(v["text_diag"], json!(null), "{v}");
+        assert_eq!(v["ok"], json!(true), "{v}");
+        assert_eq!(fill_sample([10.0, 30.0, 100.0, 40.0], 1.0, 120, 44), None);
+        assert_eq!(fill_sample([10.0, 10.0, 100.0, 24.0], 1.0, 120, 44), Some(22 * 120 + 16));
+        assert_eq!(fill_sample([-20.0, 10.0, 100.0, 24.0], 1.0, 120, 44), None);
     }
 
     #[test]
@@ -2220,6 +2309,53 @@ mod popup_tests {
     use super::*;
 
     fn ledger() -> Ledger<'static> { Ledger::new(&[]) }
+
+    /// A Jewel-internal key is qualified by its fixture for the pixel checks, and an allowed
+    /// difference can name the qualified key, while it still refuses the bare one (#389).
+    #[test]
+    fn a_jewel_internal_key_is_qualified_by_its_fixture() {
+        let node = |k: &str, popup: Option<&str>| Node { key: k.into(), popup: popup.map(str::to_string), ..Default::default() };
+        let g = Geometry { jn: vec![node("Jewel.SplitButton.Popup", Some("Jewel.SplitButton.Popup")), node("sb_run", None)], rn: vec![],
+            labels: vec![("Jewel.SplitButton.Popup".into(), [0.0; 4])], images: vec![], tree_only: vec![] }.qualified("split_buttons");
+        let keys: Vec<(&str, Option<&str>)> = g.jn.iter().map(|n| (n.key.as_str(), n.popup.as_deref())).collect();
+        assert_eq!(keys, [("split_buttons:Jewel.SplitButton.Popup", Some("split_buttons:Jewel.SplitButton.Popup")), ("sb_run", None)]);
+        assert_eq!(g.labels[0].0, "split_buttons:Jewel.SplitButton.Popup");
+        let entry = |component: &str| json!({"version": 1, "entries": [{"id": "x", "check": "pixels", "owner": "#388", "reason": "r",
+            "target": {"component": component, "scene": "real_sb_dark_open", "field": "chrome_ratio"}, "allow": {"max": 0.1}}]}).to_string();
+        assert!(allowed::parse(&entry("split_buttons:Jewel.SplitButton.Popup")).is_ok());
+        assert!(allowed::parse(&entry("Jewel.SplitButton.Popup")).is_err());
+    }
+
+    /// A native popup's root in Rune's tree (`rune.native_popup/<key>`, #389) is not a control: its
+    /// panel, keyed with the popup's key, and the panel's nodes are, as part of the popup. Moving a
+    /// geometry moves every box in it.
+    #[test]
+    fn a_native_popups_root_is_not_a_node_and_its_panel_is_the_popup() {
+        let tree = json!({"role": "window", "bounds": [0.0, 0.0, 240.0, 120.0], "children": [
+            {"key": "rune.native_popup/menu", "role": "group", "bounds": [16.0, 46.0, 88.0, 44.0], "children": [
+                {"key": "menu", "role": "group", "bounds": [16.0, 46.0, 88.0, 44.0], "children": [
+                    {"key": "item", "role": "button", "name": "Item", "bounds": [24.0, 54.0, 72.0, 28.0]}]}]}]});
+        let (mut out, mut label, mut image) = (vec![], vec![], vec![]);
+        rune_nodes_with(&tree, &["menu".to_string()], &mut out, &mut label, &mut image);
+        let seen: Vec<(&str, Option<&str>)> = out.iter().map(|n| (n.key.as_str(), n.popup.as_deref())).collect();
+        assert_eq!(seen, [("menu", Some("menu")), ("item", Some("menu"))]);
+        let g = Geometry { jn: vec![], rn: out, labels: vec![("item".into(), [30.0, 60.0, 20.0, 10.0])], images: vec![], tree_only: vec![] }.moved(4.0, -2.0);
+        assert_eq!((g.rn[1].b, g.labels[0].1), ([28.0, 52.0, 72.0, 28.0], [34.0, 58.0, 20.0, 10.0]));
+    }
+
+    /// A node inside a native popup of Jewel's tree is clipped to the popup's box, which its window
+    /// shows nothing past, as a list row half out of a combo box's list (#389); inside an in-window
+    /// popup it keeps its bounds.
+    #[test]
+    fn a_node_in_a_native_popup_is_clipped_to_the_popup() {
+        let tree = |window: &str| json!({"role": "window", "bounds": [0.0, 0.0, 240.0, 320.0], "children": [
+            {"key": "list", "role": "list", "bounds": [16.0, 46.0, 120.0, 256.0], "popup": {"anchor": "combo", "shadow": 0.0, "window": window}, "children": [
+                {"key": "row_10", "role": "listitem", "bounds": [16.0, 294.0, 120.0, 24.0]},
+                {"key": "row_0", "role": "listitem", "bounds": [16.0, 38.0, 120.0, 24.0]}]}]});
+        let rows = |window: &str| { let mut out = vec![]; jewel_nodes(&tree(window), &mut out); out.into_iter().skip(1).map(|n| n.b).collect::<Vec<_>>() };
+        assert_eq!(rows("native"), [[16.0, 294.0, 120.0, 8.0], [16.0, 46.0, 120.0, 16.0]]);
+        assert_eq!(rows("in_window"), [[16.0, 294.0, 120.0, 24.0], [16.0, 38.0, 120.0, 24.0]]);
+    }
 
     /// Jewel's tree of a snap: a button `open`, and, when `open`, the popup `menu` the oracle writes
     /// for an open popup, with the button `item` inside it.

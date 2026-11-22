@@ -101,7 +101,7 @@ impl PopupPositionProvider for GotItBalloonProvider {
 /// outside dismisses it (J GT:279-281). Compose keeps it inside the window.
 pub const GOT_IT_POPUP: PopupProperties = PopupProperties {
     focusable: false, dismiss_on_back_press: false, dismiss_on_click_outside: false, clipping_enabled: true,
-    consume_pointer_input_outside: false,
+    consume_pointer_input_outside: false, dismissed_by_content: false,
 };
 
 /// The arrow's centre along its side of a balloon `len` long: 24 pt in, kept clear of the corners
@@ -127,15 +127,13 @@ pub fn got_it_balloon<S: HasIx>(cx: &Cx<S>, style: &GotItTooltipStyle, key: &'st
     let (c, m) = (&style.colors, &style.metrics);
     let corner = m.corner_radius;
     let size = cx.layout(key).map(|r| (r[2], r[3]));
-    // `popupShadowAndBorder` with a 1 pt shadow, as the tooltip's: offset half of it down, and blurred
-    // with Compose's sigma of 0.57735 × radius + 0.5 device pixels, which Rune's blur doubles.
-    let shadow = 1.0;
-    let blur = (0.57735 * shadow * scale + 0.5) / scale * 2.0;
+    // `popupShadowAndBorder`: the border, and no shadow in a native popup's content, whose window the
+    // system draws the shadow of (#389).
     let pad = &m.content_padding;
     // The content is built in the popup's scope, as `popup_layer` builds what it is given: a press on
     // one of its controls then takes the focus in the popup (`Ix::focused_in`).
     let content = super::interaction::in_popup_scope(key, content);
-    let body = col().fill(c.background).radius(corner).border(1.0, c.balloon_border_color).shadow(shadow / 2.0, blur, c.background)
+    let body = col().fill(c.background).radius(corner).border(if super::popup::paints_border(super::popup::on_dark(c.background)) { 1.0 } else { 0.0 }, c.balloon_border_color)
         .pl(pad.start).pt(pad.top).pr(pad.end).pb(pad.bottom).child(content);
     // The panel leaves the arrow's height on its side, as Jewel's container pads it.
     let mut panel = match position {

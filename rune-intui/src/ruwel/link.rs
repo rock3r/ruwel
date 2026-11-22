@@ -50,16 +50,20 @@ pub fn external_link_with_style<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, i
 
 /// A Jewel `DropdownLink` keyed `key`: a link with the theme's dropdown chevron after its text,
 /// whose click, Space or Enter opens the menu `entries` builds (`on_open`), as Jewel's toggles its
-/// `expanded`. While the menu is open, its keys go to the menu, and a press on the link is a press
-/// outside the menu, which closes it and doesn't open it again (Jewel's `skipNextClick`). The menu
-/// itself goes at the window root with `menu::popup_menu` while `open(s)` holds.
+/// `expanded`. While the menu is open, its keys go to the menu, and a click on the link is a click
+/// outside the menu, which reaches the link, doesn't open the menu again, and then closes it, as
+/// Jewel's native popup does (`popup::popup_layer`). The menu itself goes at the window root with
+/// `menu::popup_menu` while `open(s)` holds. Jewel then skips the next click (JEWEL-1482,
+/// docs/JEWEL_FINDINGS.md); Ruwel's link opens the menu on it.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn dropdown_link<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
                                enabled: bool, open: impl Fn(&S) -> bool + 'static, on_open: impl Fn(&mut S) + Clone + 'static, menu: &MenuProps<S, A, M>,
                                entries: Vec<MenuEntry<S>>) -> El {
     let icon = link_icon(t, &t.link, icons, scale, t.link.icons.dropdown_chevron.new_ui_path, enabled);
-    let mut r = link_impl(s, t, &t.link, scale, key, label.into(), Some(icon), enabled, move |s: &mut S, _: &mut rune::Tx| on_open(s));
+    let open = std::rc::Rc::new(open);
+    let is_open = open.clone();
+    let mut r = link_impl(s, t, &t.link, scale, key, label.into(), Some(icon), enabled, move |s: &mut S, _: &mut rune::Tx| if !is_open(s) { on_open(s) });
     if !enabled { return r }
     // While the menu has the focus, the link keeps the halo it had when the menu opened, as Compose
     // keeps the link focused behind its popup, with the focus look it got. Rune draws the ring only for the element it
@@ -68,7 +72,7 @@ pub fn dropdown_link<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t:
     if open(s) && ix.focused.as_deref() != Some(key) && ix.state(key, true).focused && (menu.state)(s).opener_ring() {
         r = r.outline(t.global_metrics.outline_width, 0.0, t.global_colors.outlines.focused);
     }
-    menu_opener(r, key, open, menu, entries)
+    menu_opener(r, key, move |s: &S| open(s), menu, entries)
 }
 
 /// The icon after a link's text: the file at `path`, at the link's icon size.

@@ -49,15 +49,17 @@ pub struct TextMenuKeys {
 pub type EditAccess<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut TextEdit>;
 
 /// The field the menu is open on: its keys, where the press went down in window points, how to reach
-/// its text, and whether it had a selection once the press set it.
+/// its text, whether it had a selection once the press set it, and whether it had the focus as the
+/// menu opened.
 pub struct OpenTextMenu<S> {
     pub keys: TextMenuKeys,
     pub at: (f32, f32),
     pub edit: EditAccess<S>,
     pub selected: bool,
+    pub field_focused: bool,
 }
 impl<S> Clone for OpenTextMenu<S> {
-    fn clone(&self) -> Self { OpenTextMenu { keys: self.keys, at: self.at, edit: self.edit.clone(), selected: self.selected } }
+    fn clone(&self) -> Self { OpenTextMenu { keys: self.keys, at: self.at, edit: self.edit.clone(), selected: self.selected, field_focused: self.field_focused } }
 }
 
 /// The app's text menu: the field it is open on, if any, its `MenuState`, and whether the clipboard
@@ -101,10 +103,10 @@ pub fn text_menu_area<S: HasTextMenu>(_cx: &Cx<S>, s: &S, field: El, keys: TextM
         }
         let (a, b) = edit(s).range();
         // The window point: `context_menu` turns it into the field's points with the field as drawn.
-        let open = OpenTextMenu { keys, at: (seen.at[0], seen.at[1]), edit: edit.clone(), selected: a != b };
+        let field_focused = edit(s).focused;
+        let open = OpenTextMenu { keys, at: (seen.at[0], seen.at[1]), edit: edit.clone(), selected: a != b, field_focused };
         *s.text_menu_mut() = TextMenuState { open: Some(open), menu: MenuState::default(), can_paste: false };
         tx.read_clipboard(|s: &mut S, content: &rune::ClipboardContent, _| s.text_menu_mut().can_paste = !content.text().is_empty());
-        let field_focused = edit(s).focused;
         popup::opened(s, keys.menu);
         // Ruwel tracks the focus of its controls, and Rune that of a text input: a focused field
         // takes the focus back when the menu closes, as Compose's never lost it.
@@ -118,7 +120,18 @@ pub fn text_context_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, icons: &I
     let open = m.open.clone()?;
     let edit = open.edit.clone();
     let (cut, copy, paste, all) = (edit.clone(), edit.clone(), edit.clone(), edit);
-    let on_dismiss: Dismiss<S> = Rc::new(|s: &mut S, _, tx| { s.text_menu_mut().open = None; popup::closed(s, tx) });
+    let on_dismiss: Dismiss<S> = Rc::new(|s: &mut S, _, tx| {
+        // A click outside the native menu that focused a control behind it (`Ix::focused_behind`
+        // cleared) took the focus from the field, which kept it in Jewel's main window while the
+        // menu was open: Compose collapses the field's selection to its end as it loses the focus.
+        let open = s.text_menu_mut().open.take();
+        if let Some(o) = open && o.field_focused && s.ix().focused_behind.is_none() && s.ix().focused.as_deref().is_some_and(|f| f != o.keys.field) {
+            let e = (o.edit)(s);
+            let (_, b) = e.range();
+            e.set_selection(b, b);
+        }
+        popup::closed(s, tx)
+    });
     let props: MenuProps<S> = MenuProps { key: open.keys.menu, anchor: open.keys.field, alignment: HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
                             state: |s: &S| &s.text_menu().menu, state_mut: |s: &mut S| &mut s.text_menu_mut().menu, on_dismiss };
     let (selected, k) = (open.selected, open.keys);

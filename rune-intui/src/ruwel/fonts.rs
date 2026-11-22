@@ -71,10 +71,13 @@ pub fn app<S: 'static>(spec: rune::AppSpec<S>) -> rune::App<S> {
 
 /// `Runtime::new` with Jewel's faces instead of Rune's built-in fonts. Focus whose element leaves
 /// goes nowhere, as in Compose (`Runtime::set_focus_fallback`); an app gets the same from
-/// `App::focus_fallback(false)`.
+/// `App::focus_fallback(false)`. It stands in for a native popup host, as the parity runs do
+/// (`popup::headless_host`): Ruwel's popups are always native windows, placed on a virtual screen
+/// around the window.
 pub fn runtime<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, viewport: (f32, f32), env: Env) -> Runtime<S> {
     let mut rt = Runtime::with_text(state, view, viewport, env, text_system());
     rt.set_focus_fallback(false);
+    super::popup::headless_host(&mut rt);
     rt
 }
 

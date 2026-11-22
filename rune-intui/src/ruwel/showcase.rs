@@ -183,7 +183,7 @@ fn text_menu_scene(s: &mut App, mode: Mode) {
     s.name = TextEdit::new("Ada Lovelace");
     s.name.set_selection(0, 3);
     s.text_menu = super::text_context_menu::TextMenuState {
-        open: Some(super::text_context_menu::OpenTextMenu { keys: NAME_KEYS, at: TEXT_MENU_AT, edit: std::rc::Rc::new(name_edit), selected: true }),
+        open: Some(super::text_context_menu::OpenTextMenu { keys: NAME_KEYS, at: TEXT_MENU_AT, edit: std::rc::Rc::new(name_edit), selected: true, field_focused: false }),
         ..Default::default()
     };
     popup::opened(s, NAME_KEYS.menu);
@@ -827,10 +827,12 @@ const POPUPS: usize = 20;
 /// The Popups page's handlers: a press outside or Escape closes the popup.
 fn popup_handlers() -> PopupHandlers<App> { PopupHandlers::dismiss(|s: &mut App, tx| { s.menu_open = false; popup::closed(s, tx) }) }
 
-/// An in-window popup (`ruwel::popup`), focusable as Jewel's `PopupContainer`: the button opens it
-/// and keeps its focus outline, and the content behind it takes no hover or press while it is open.
+/// A native popup window (`ruwel::popup`, #389), focusable as Jewel's `PopupContainer`: the button
+/// opens it and keeps its focus outline, and the content behind it takes no hover or press while it
+/// is open. Every Ruwel popup is a native window; the in-window primitive is for an app's own special
+/// cases only (`ruwel::in_window_popup`), and no page shows it.
 fn popups_page(s: &App, t: &Theme, body: El) -> El {
-    let open = button(s, t, "sc_popup_open", "Open popup", ButtonKind::Outlined, true, |s: &mut App| { s.menu_open = true; popup::opened(s, "sc_popup") });
+    let open = button(s, t, "sc_popup_open", "Open popup", ButtonKind::Outlined, true, |s: &mut App| if !s.menu_open { s.menu_open = true; popup::opened(s, "sc_popup") });
     let picked = s.picked.unwrap_or("nothing yet");
     // The captions sit above the button, so the popup opens over empty space.
     body
@@ -839,17 +841,16 @@ fn popups_page(s: &App, t: &Theme, body: El) -> El {
         .child(row().child(popup::button_opener(open, "sc_popup_open", |s: &App| s.menu_open, PopupProperties::FOCUSABLE, popup_handlers())))
 }
 
-/// The Popups page's popup, with the look of Jewel's Int UI `PopupContainerStyle`: an 8 pt corner,
-/// a 1 pt border and a 12 pt drop shadow, offset 2 pt below the button. Light: background gray 14,
-/// border gray 9, shadow #91919178. Dark: background gray 2, border gray 3, shadow #00000066.
+/// The Popups page's popup, a native popup window (#389) with the look of Jewel's Int UI
+/// `PopupContainerStyle`: an 8 pt corner, 2 pt below the button, on background gray 14 (light) or
+/// gray 2 (dark). Its border is the platform's (`popup::native_border`), and the system draws its
+/// window's shadow.
 fn popup_menu(s: &App, cx: &Cx<App>, t: &Theme) -> El {
-    let (bg, border, shadow) = if t.is_dark { (t.palette.gray(2), t.palette.gray(3), "#00000066") } else { (t.palette.gray(14), t.palette.gray(9), "#91919178") };
-    let shadow = rune::color::hex(shadow).expect("valid hex");
-    let blur = (0.57735 * 12.0 * cx.env().scale + 0.5) / cx.env().scale * 2.0;
+    let bg = if t.is_dark { t.palette.gray(2) } else { t.palette.gray(14) };
     let item = |key: &'static str, label: &'static str, pick: fn(&mut App)| button(s, t, key, label, ButtonKind::Outlined, true, pick).w_full();
     popup::popup_layer(cx, "sc_popup", PopupProperties::FOCUSABLE, popup_handlers(),
         PopupPlacement::Anchored { anchor: "sc_popup_open", side: Side::Bottom, align: Align::Start, gap: 2.0 },
-        || col().w(140.0).padding(8.0).gap(6.0).fill(bg).border(1.0, border).radius(8.0).shadow(6.0, blur, shadow)
+        || col().w(140.0).padding(8.0).gap(6.0).fill(bg).border(popup::native_border(t).0, popup::native_border(t).1).radius(8.0)
             .child(item("sc_popup_cut", "Cut", |s| s.picked = Some("Cut")))
             .child(item("sc_popup_copy", "Copy", |s| s.picked = Some("Copy")))
             .child(item("sc_popup_paste", "Paste", |s| s.picked = Some("Paste"))))
@@ -898,7 +899,7 @@ fn edit_entries() -> Vec<super::menu::MenuEntry<App>> {
 /// Jewel's popup menu (`ruwel::menu`): the Edit button opens it, the arrows, Tab, hover and Right
 /// and Left move through it and its submenus, and a click, Enter or Space picks an item.
 fn menus_page(s: &App, t: &Theme, body: El) -> El {
-    let open = button(s, t, "sc_edit_open", "Edit", ButtonKind::Outlined, true, |s: &mut App| { s.edit_open = true; popup::opened(s, "sc_edit_menu") });
+    let open = button(s, t, "sc_edit_open", "Edit", ButtonKind::Outlined, true, |s: &mut App| if !s.edit_open { s.edit_open = true; popup::opened(s, "sc_edit_menu") });
     let picked = s.edit_picked.unwrap_or("nothing yet");
     // The captions sit above the button, so the menu opens over empty space.
     body
@@ -1172,7 +1173,7 @@ const WEEKDAYS: [(&str, &str); 7] = [("sc_day_0", "Monday"), ("sc_day_1", "Tuesd
 /// the chosen day while it is.
 const COMBO: ComboBoxProps<App> = ComboBoxProps::new("sc_combo", "sc_combo_popup", true, |s| s.combo_open, |s, o| s.combo_open = o, |s| s.combo_choice = (s.combo_choice + 1).min(WEEKDAYS.len() - 1), |s| s.combo_choice = s.combo_choice.saturating_sub(1));
 
-/// Jewel's base combo box (`ruwel::combo_box`) with a list of weekdays in an in-window popup that
+/// Jewel's base combo box (`ruwel::combo_box`) with a list of weekdays in a native popup that
 /// isn't focusable, as Jewel's: the field keeps the focus and the keys while the list is open.
 fn combo_boxes_page(s: &App, t: &Theme, scale: f32, body: El) -> El {
     body
@@ -1477,6 +1478,28 @@ mod tests {
         assert_eq!(rt.state.ix.focused.as_deref(), Some("sc_popup_open"));
     }
 
+    /// On a native host, a click on the button of an open popup or menu closes it and does not
+    /// open it again, as Jewel's `open = !open` does: the press is outside the popup, so it closes
+    /// it after the click, and the button leaves the popup's pending dismissal alone.
+    #[test]
+    fn a_click_on_the_opener_of_an_open_popup_closes_it() {
+        for (section, opener, open) in [(POPUPS, "sc_popup_open", (|s: &App| s.menu_open) as fn(&App) -> bool),
+                                        (MENUS, "sc_edit_open", |s: &App| s.edit_open)] {
+            let mut rt = crate::ruwel::fonts::runtime(App { section, ..App::default() }, view, (720.0, 420.0), Env::new(false, 2.0));
+            let settle = |rt: &mut Runtime<App>| for _ in 0..5 { rt.frame(1.0 / 60.0); };
+            settle(&mut rt);
+            let (x, y) = rt.find(opener).unwrap();
+            rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
+            assert!(open(&rt.state), "{opener} opens it");
+            rt.popup_turn();
+            // The native host's order: the press outside every popup first, then the window's press.
+            assert!(!rt.popup_outside_press(), "the press reaches the window");
+            rt.deliver_popup_events();
+            rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
+            assert!(!open(&rt.state), "{opener}: closed, not closed and opened again");
+        }
+    }
+
     /// The Tooltips page, with the showcase's poll: resting on an icon action button shows its
     /// tooltip once the show delay is over, below the pointer, and leaving the button hides it.
     #[test]
@@ -1673,11 +1696,11 @@ mod tests {
         assert_eq!((rt.state.ran, rt.state.run_open, rt.state.ix.focused.as_deref()), (Some("Run with Coverage"), false, Some("sc_run")));
     }
 
-    /// The sidebar's rows, whose hover handlers are written by hand, take no hover while the
-    /// Popups page's popup is open, as nothing behind a Compose popup does, and the row under the
-    /// pointer is hovered again once it closes.
+    /// The sidebar's rows, whose hover handlers are written by hand, keep their hover while the
+    /// Popups page's native popup is open and the pointer is outside it, as Jewel's main window
+    /// does, and the row under the pointer stays hovered once the popup closes.
     #[test]
-    fn the_sidebar_takes_no_hover_behind_the_open_popup() {
+    fn the_sidebar_keeps_its_hover_behind_the_open_popup() {
         use rune::{Key, KeyEvent, Mods};
         let mut rt = crate::ruwel::fonts::runtime(App { section: POPUPS, ..App::default() }, view, (720.0, 420.0), Env::new(false, 2.0));
         let settle = |rt: &mut Runtime<App>| for _ in 0..5 { rt.frame(1.0 / 60.0); };
@@ -1687,7 +1710,7 @@ mod tests {
         assert!(rt.state.menu_open);
         let (x, y) = rt.find("nav3").unwrap();
         rt.pointer_move(x, y); settle(&mut rt);
-        assert_eq!(rt.state.ix.hovered.as_deref(), None, "the sidebar row behind the popup is not hovered");
+        assert_eq!(rt.state.ix.hovered.as_deref(), Some("nav3"), "the sidebar row outside the popup is hovered");
         rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() }); settle(&mut rt);
         assert_eq!(rt.state.ix.hovered.as_deref(), Some("nav3"), "the row under the pointer is hovered once the popup closes");
     }

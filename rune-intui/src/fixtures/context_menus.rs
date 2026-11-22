@@ -150,8 +150,9 @@ mod tests {
         assert_eq!(cut.opacity, 1.0);
     }
 
-    /// The menu sits where the oracle dumps Jewel's: at the press point moved 2 pt down, on its
-    /// left near the right edge, above it near the bottom edge, and both in the corner.
+    /// The menu sits where the oracle dumps Jewel's native menu: at the press point moved 2 pt down.
+    /// It is a native popup placed on the screen (#389), so near the window's right and bottom
+    /// edges it does not flip: it reaches past the window, as the oracle's (`near_edges`).
     #[test]
     fn the_menu_goes_where_jewels_does() {
         let menu_at = |at: (f32, f32)| {
@@ -163,8 +164,8 @@ mod tests {
             rt.elements().into_iter().find(|e| e.key.as_deref() == Some("ctx_menu")).expect("the menu").rect
         };
         assert_eq!(menu_at((80.0, 60.0)), [80.0, 62.0, 105.5, 119.0]);
-        assert_eq!(menu_at((320.0, 40.0)), [214.5, 42.0, 105.5, 119.0]);
-        assert_eq!(menu_at((60.0, 170.0)), [60.0, 53.0, 105.5, 119.0]);
-        assert_eq!(menu_at((330.0, 175.0)), [224.5, 58.0, 105.5, 119.0]);
+        assert_eq!(menu_at((320.0, 40.0)), [320.0, 42.0, 105.5, 119.0]);
+        assert_eq!(menu_at((60.0, 170.0)), [60.0, 172.0, 105.5, 119.0]);
+        assert_eq!(menu_at((330.0, 175.0)), [330.0, 177.0, 105.5, 119.0]);
     }
 }

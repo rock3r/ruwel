@@ -12,6 +12,7 @@
 //! - Matches are kept by text (`allMatches`), so two rows with the same text share one result.
 use std::marker::PhantomData;
 use super::popup::PopupPositionProvider;
+use rune::runtime::popup_api::{self, Anchor, PopupRequest};
 use super::search::{self, MatchResult, MatchingCaseSensitivity, SpeedSearchMatcher};
 use super::lazy_tree::{self, TreeAccess, TreeAccessor};
 use super::list_selection::{ListRow, ListSelection};
@@ -471,10 +472,11 @@ impl PopupPositionProvider for EdgeProvider {
 /// has it here and passes the keys on to the list. Tab and Shift+Tab leave it, as the focus leaves
 /// Jewel's: the search hides and the focus goes on from the list's place in the Tab order.
 ///
-/// Ruwel draws it in the tree, right after the list, raised over everything ([`El::raise`]), so
-/// that Rune's Tab order runs through it from the list's place. Like Compose's popup, it moves down
-/// into the window when there is no room above the list, and right when there is none to its left.
-/// Unlike a popup, an ancestor that clips the list clips it too.
+/// It is a native popup window, as every Ruwel popup (#389, `ruwel::popup`): Ruwel builds its root
+/// (`El::native_popup`) in the tree right after the list, raised over everything ([`El::raise`]),
+/// so that Rune's Tab order runs through it from the list's place, and Rune draws it on a surface of
+/// its own. Like Jewel's native popup, it moves down only when the screen has no room above the
+/// list, and right when the screen has none to its left, and no ancestor of the list clips it.
 #[allow(clippy::too_many_arguments)]
 fn speed_search_input<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>, T: TreeAccessor<S>>(s: &S, cx: &Cx<S>, t: &Theme, icons: Option<&Icons>, scale: f32, input_key: &'static str,
                                   list_key: &'static str, target: Searched<L, T>, search: Q) -> Option<El> {
@@ -492,15 +494,47 @@ fn speed_search_input<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>,
         })
         // `dismissOnLoseFocus`: the focus going elsewhere hides the search.
         .on_focus_change(move |s: &mut S, focused, _| { if !focused { hide_on_focus_loss(s, target, search) } });
-    // Compose's `rememberComponentRectPositionProvider` and `clipPosition`, in the list's own
-    // coordinates: the window's top and left edges come from where the window shows the list.
+    // Compose's `rememberComponentRectPositionProvider`, in the list's own coordinates. The popup is
+    // a native popup window (#389), placed on the screen as Jewel's `JDialogRenderer` places it: it
+    // moves in only at the screen's top and left edges, not the window's.
     let size = cx.layout_size(input_key).unwrap_or([0.0, 0.0]);
     let list_at = cx.window_layout(list_key).unwrap_or([0.0, 0.0, 0.0, 0.0]);
     let (x, y) = EdgeProvider(ss.position).calculate_position([0.0, 0.0, list_at[2], list_at[3]], (0.0, 0.0), false, (size[0], size[1]));
-    let (x, y) = (x.max(-list_at[0]), y.max(-list_at[1]));
+    let work = super::popup::work_area_at(list_at);
+    let (x, y) = (x.max(work[0] - list_at[0]), y.max(work[1] - list_at[1]));
+    // Rune records the popup for its host, at the same place in window points, snapped to pixels.
+    let request = PopupRequest::new(Anchor::Rect([list_at[0] + x, list_at[1] + y, 0.0, 0.0]), super::popup::exactly(), size);
+    // A dismissal the native host reports (Escape, the window losing its focus, a press in another
+    // app) hides the search as Escape in the field does, and gives the focus back to the list.
+    let on_dismiss: InputDismiss<S> = Rc::new(move |s: &mut S, tx: &mut Tx| {
+        if search.get_mut(s).hide() {
+            dismissed(s, target);
+            refresh(s, target, search);
+            search.get_mut(s).returning = true;
+            tx.focus(list_key, false);
+        }
+    });
+    INPUT_DISMISS.with(|d| d.borrow_mut().insert(input_key, Rc::new(on_dismiss) as Rc<dyn std::any::Any>));
+    let (x, y) = popup_api::place(cx, input_key, &request, Some(on_input_event::<S>)).map_or((x, y), |p| (p.rect[0] - list_at[0], p.rect[1] - list_at[1]));
     // A press on the input stays in it: the content under it takes none.
     let fill = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().preserve_focus_on_press(true).on_drag(|s: &mut S, d, _| super::interaction::note_press(s, d.phase));
-    Some(el().key(input_key).absolute(x, y).raise().child(fill).child(field))
+    Some(el().native_popup(input_key).absolute(x, y).raise().transition(rune::Transition::none())
+        .child(el().key(input_key).child(fill).child(field)))
+}
+
+/// What hides a search whose input popup the native host dismissed, by the input's key.
+type InputDismiss<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
+
+thread_local! {
+    /// Each speed search input's [`InputDismiss`], by the input popup's key, as its view builds it.
+    static INPUT_DISMISS: std::cell::RefCell<std::collections::HashMap<&'static str, Rc<dyn std::any::Any>>> = Default::default();
+}
+
+/// What Rune reports about a speed search's input popup: a dismissal hides the search.
+fn on_input_event<S: 'static>(s: &mut S, name: &str, event: popup_api::PopupEvent, tx: &mut Tx) {
+    if !matches!(event, popup_api::PopupEvent::Dismissed(_)) { return }
+    let Some(f) = INPUT_DISMISS.with(|d| d.borrow().get(name).cloned()) else { return };
+    if let Some(f) = f.downcast_ref::<InputDismiss<S>>() { f(s, tx) }
 }
 
 /// Jewel's `SearchTextField`, undecorated and with no clear button, as the speed search shows it:
@@ -732,6 +766,41 @@ mod tests {
                 .chain(v.as_object().into_iter().flat_map(|o| o.values()).filter(|c| c.is_object()));
             kids.filter_map(|c| a11y_node(c, key)).next()
         }
+    }
+
+    /// A dismissal of the input popup that the native host reports, here the window losing its
+    /// focus, hides the search as Escape in the field does: the input goes, the list shows every
+    /// row again and has the focus, and the next frame doesn't open the input again.
+    #[test]
+    fn a_native_dismissal_hides_the_search() {
+        let mut rt = list::runtime();
+        list::press(&mut rt, Key::Tab);
+        list::typed(&mut rt, "set");
+        rt.popup_turn();
+        let name = rt.popup_paints().iter().find(|p| !p.exiting).map(|p| p.name.clone()).expect("the input");
+        assert!(rt.popup_dismissed(Some(&name), popup_api::DismissReason::ParentDeactivated));
+        rt.deliver_popup_events();
+        for _ in 0..10 { rt.frame(1.0 / 60.0); }
+        assert!(!rt.state.search.visible, "the search hides");
+        assert!(rt.popup_paints().iter().all(|p| p.exiting), "no input popup is left");
+        assert_eq!(list::focused(&rt).as_deref(), Some("files"), "the list has the focus again");
+    }
+
+    /// The input is a native popup window (#389): Rune paints it on a surface of its own, its
+    /// content is under its native root in the accessibility tree, and it goes when the search hides.
+    #[test]
+    fn the_input_is_a_native_popup() {
+        let mut rt = list::runtime();
+        list::press(&mut rt, Key::Tab);
+        list::typed(&mut rt, "set");
+        let paints = |rt: &rune::Runtime<list::St>| rt.popup_paints().iter().filter(|p| !p.exiting).map(|p| p.name.clone()).collect::<Vec<_>>();
+        assert_eq!(paints(&rt).len(), 1, "one native popup");
+        let name = paints(&rt)[0].clone();
+        let tree = rt.accessibility_json();
+        let root = list::a11y_node(&tree, &format!("rune.native_popup/{name}")).expect("the native root");
+        assert!(list::a11y_node(root, &search_input_key("files")).is_some(), "the field is in it");
+        list::press(&mut rt, Key::Escape);
+        assert!(paints(&rt).is_empty());
     }
 
     /// Typing shows the input, whose field takes the focus as Jewel's asks for it, and the

@@ -38,4 +38,58 @@ class SyntheticMouseTest {
     fun aPressThatMovesDrags() {
         assertEquals(listOf("moved 10,10", "pressed", "dragged 20,10", "released"), events { down(10, 10); up(20, 10) })
     }
+
+    /**
+     * A native popup (#388) is a window of its own: a pointer event over it goes to the popup's
+     * content, at the point relative to the popup, and one beside it to the main window's content.
+     */
+    @Test
+    fun aPointOverANativePopupGoesToThePopup() {
+        val main = JPanel().apply { setSize(100, 100) }
+        val popup = JPanel().apply { setSize(40, 30) }
+        val seen = mutableListOf<String>()
+        fun listen(panel: JPanel, name: String) = panel.addMouseListener(object : MouseAdapter() {
+            override fun mousePressed(e: MouseEvent) { seen += "$name pressed ${e.x},${e.y}" }
+            override fun mouseReleased(e: MouseEvent) { seen += "$name released ${e.x},${e.y}" }
+        })
+        listen(main, "main"); listen(popup, "popup")
+        runBlocking {
+            val input = Synthetic(main) { listOf(PopupTarget(popup, 50, 60)) }
+            input.down(55, 70); input.up(55, 70)
+            input.down(10, 10); input.up(10, 10)
+            // Past the main window's edge, over the popup only.
+            input.down(85, 85); input.up(85, 85)
+        }
+        assertEquals(listOf("popup pressed 5,10", "popup released 5,10", "main pressed 10,10", "main released 10,10",
+            "popup pressed 35,25", "popup released 35,25"), seen)
+    }
+
+    /**
+     * When the pointer moves from the main window into a native popup, the main window gets
+     * MOUSE_EXITED and the popup MOUSE_ENTERED, as AWT sends them for a real pointer, so the control
+     * under the pointer in the main window loses its hover. A popup that has closed gets no exit.
+     */
+    @Test
+    fun movingIntoAPopupLeavesTheMainWindow() {
+        val main = JPanel().apply { setSize(100, 100) }
+        val popup = JPanel().apply { setSize(40, 30) }
+        val seen = mutableListOf<String>()
+        fun listen(panel: JPanel, name: String) = panel.addMouseListener(object : MouseAdapter() {
+            override fun mouseEntered(e: MouseEvent) { seen += "$name entered" }
+            override fun mouseExited(e: MouseEvent) { seen += "$name exited" }
+        })
+        listen(main, "main"); listen(popup, "popup")
+        var open = true
+        runBlocking {
+            val input = Synthetic(main) { if (open) listOf(PopupTarget(popup, 50, 60)) else emptyList() }
+            input.move(10, 10)
+            input.move(55, 70)
+            input.move(20, 20)
+            input.move(55, 70)
+            open = false
+            input.move(56, 70)
+        }
+        assertEquals(listOf("main exited", "popup entered", "popup exited", "main entered", "main exited", "popup entered",
+            "main entered"), seen)
+    }
 }

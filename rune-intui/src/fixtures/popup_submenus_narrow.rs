@@ -97,21 +97,21 @@ mod tests {
         rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).unwrap_or_else(|| panic!("no {k}")).rect
     }
 
-    /// The submenu, too wide for either side of New, is moved inside the window over the menu. Only
-    /// it takes the pointer there, as Compose gives it to the topmost layer (scenario `covered`):
-    /// the items it covers aren't hovered, so it stays open, and Enter clicks its focused item.
+    /// The submenu is a native popup (#389): the screen has room at New's end, so it opens there,
+    /// past the window, as the oracle measures Jewel's native submenu. The pointer over it reaches
+    /// its items (scenario `covered`), so it stays open, and Enter clicks its focused item.
     #[test]
-    fn a_submenu_over_its_menu_takes_the_pointer() {
+    fn a_submenu_past_the_window_takes_the_pointer() {
         let mut rt = runtime::<State>();
         click(&mut rt, "n_button");
         press(&mut rt, Key::Down);
         press(&mut rt, Key::Right);
-        assert_eq!(rect(&rt, "n_new_menu"), [40.5, 45.0, 139.5, 61.0], "moved inside the window, over the menu, as the oracle measures");
+        assert_eq!(rect(&rt, "n_new_menu"), [90.0, 45.0, 139.5, 61.0], "at New's end, past the window, as the oracle measures");
         let hover_at = |rt: &mut rune::Runtime<State>, x, y| { rt.pointer_move(x, y); settle(rt); };
-        hover_at(&mut rt, 70.0, 64.0);
+        hover_at(&mut rt, 120.0, 64.0);
         assert_eq!((rt.state.menu.path.as_slice(), rt.state.ix.focused.as_deref()), (&["n_new"][..], Some("n_long1")));
-        hover_at(&mut rt, 70.0, 87.0);
-        assert_eq!((rt.state.menu.path.as_slice(), rt.state.ix.focused.as_deref()), (&["n_new"][..], Some("n_long2")), "Open, under it, isn't hovered");
+        hover_at(&mut rt, 120.0, 87.0);
+        assert_eq!((rt.state.menu.path.as_slice(), rt.state.ix.focused.as_deref()), (&["n_new"][..], Some("n_long2")), "past the window, its items take the pointer");
         press(&mut rt, Key::Enter);
         assert_eq!((rt.state.clicked.as_slice(), rt.state.open), (&["n_long2"][..], false));
         let _ = hover;

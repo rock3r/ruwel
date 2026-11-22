@@ -16,24 +16,24 @@
     <text x="16" y="52" fill="#494b57">the page, with the opener button</text>
   </g>
   <text x="408" y="282" fill="#1e1f22">Keeps its focus look and its place in the</text>
-  <text x="408" y="302" fill="#1e1f22">accessibility tree. Hover set aside in Ix.</text>
-  <text x="408" y="322" fill="#1e1f22">The opener forwards every key to the popup.</text>
+  <text x="408" y="302" fill="#1e1f22">accessibility tree. Keeps its hover and presses</text>
+  <text x="408" y="322" fill="#1e1f22">outside the popup; its keys go to the popup.</text>
 
   <!-- 2. The layer (catcher) -->
   <g transform="translate(24,160)">
     <rect width="360" height="72" rx="6" fill="#f7f8fa" stroke="#818594" stroke-width="1.5" stroke-dasharray="6 4"/>
-    <text x="16" y="28" font-weight="600" fill="#1e1f22">The layer: key {key}__layer</text>
-    <text x="16" y="52" fill="#494b57">fills the window, draws nothing</text>
+    <text x="16" y="28" font-weight="600" fill="#1e1f22">The outside-click observer, in {key}__layer</text>
+    <text x="16" y="52" fill="#494b57">draws nothing, takes nothing, focusable popups only</text>
   </g>
-  <text x="408" y="182" fill="#1e1f22">Takes a press outside the popup (any button)</text>
-  <text x="408" y="202" fill="#1e1f22">and calls on_dismiss. Takes the wheel. Hidden</text>
-  <text x="408" y="222" fill="#1e1f22">from accessibility; a press on it moves no focus.</text>
+  <text x="408" y="182" fill="#1e1f22">Notes a press outside the popup (any button);</text>
+  <text x="408" y="202" fill="#1e1f22">its release calls on_dismiss, after the click</text>
+  <text x="408" y="222" fill="#1e1f22">reached what it landed on. Hidden from accessibility.</text>
 
   <!-- 3. The panel -->
   <g transform="translate(24,60)">
     <rect width="360" height="72" rx="8" fill="#ffffff" stroke="#c9ccd6" stroke-width="1.5"/>
-    <text x="16" y="28" font-weight="600" fill="#1e1f22">The panel: key {key}</text>
-    <text x="16" y="52" fill="#494b57">anchored to the opener, content in popup scope</text>
+    <text x="16" y="28" font-weight="600" fill="#1e1f22">The native root, holding the panel {key}</text>
+    <text x="16" y="52" fill="#494b57">a surface of its own, placed on the screen</text>
   </g>
   <text x="408" y="82" fill="#1e1f22">Its controls take hover, presses and focus; a</text>
   <text x="408" y="102" fill="#1e1f22">press on its padding stops here. Its on_key runs</text>

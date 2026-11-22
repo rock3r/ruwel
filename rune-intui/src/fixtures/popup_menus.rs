@@ -226,18 +226,18 @@ mod tests {
         }
     }
 
-    /// `right_press_outside` (#299): the secondary button going down outside the open menu dismisses
-    /// it once, as Compose's outside listener does, and a right-click with the menu closed opens
-    /// nothing. This fails without the press observer (rune-ruwel-input.patch): Rune sends the
-    /// secondary press to no drag, so the menu stays open.
+    /// `right_press_outside` (#299): the secondary button going down outside the open menu leaves it
+    /// open, and its release dismisses it once, as Jewel's native popup does after a click outside
+    /// (docs/NATIVE_POPUPS.md); a right-click with the menu closed opens nothing. This fails without
+    /// the release observer (rune-popup-outside-click.patch).
     #[test]
-    fn a_secondary_press_outside_dismisses_the_menu_as_it_goes_down() {
+    fn a_secondary_click_outside_dismisses_the_menu_as_it_comes_up() {
         let path = format!("{}/../scenarios/popup_menus/right_press_outside.json", env!("CARGO_MANIFEST_DIR"));
         let sc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let (obs, _) = crate::tests::play::<State>(&sc);
         let shown: Vec<bool> = obs.iter().map(|o| o["menu_shown"] == true).collect();
         let dismissals: Vec<u64> = obs.iter().map(|o| o["dismissals"].as_u64().unwrap()).collect();
-        assert_eq!(shown, vec![true, false, false, false]);
-        assert_eq!(dismissals, vec![0, 1, 1, 1]);
+        assert_eq!(shown, vec![true, true, false, false]);
+        assert_eq!(dismissals, vec![0, 0, 1, 1]);
     }
 }

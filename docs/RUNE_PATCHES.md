@@ -22,6 +22,8 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-popup-probe.patch` | What `popup_host_probe` measures of the macOS popup host (#387) |
 | `rune-focus-fallback.patch` | `Runtime::set_focus_fallback` and `App::focus_fallback`: focus whose element leaves the tree can go nowhere, as in Compose (#532) |
 | `rune-whole-pixel-widths.patch` | `rune::text::set_whole_pixel_widths`: text widths rounded up to whole device pixels, as Compose sizes a paragraph (#532) |
+| `rune-popup-headless.patch` | A headless run that stands in for a native popup host (`--popup-screen MARGIN`): popups placed on a virtual screen, not drawn by the window, and written by `--snap` as frames of their own with `<snap>.popups.json` (#389) |
+| `rune-popup-outside-click.patch` | `El::on_any_release`, and `PopupInput::AfterClick`: a popup the app dismisses itself after a click outside it, as Jewel's native popups are (#389) |
 
 Each patch owns its files: no two patches change the same file. That keeps each patch separable
 from the others when Rune moves on. `rune-underline.patch` and `rune-line-trim.patch` are
@@ -39,7 +41,9 @@ modules and to hook its input routing into the frame. `rune-popup-probe.patch` c
 `rune::native_popup_probe`. Every other popup patch owns its files
 ([POPUP_HOSTS.md](POPUP_HOSTS.md), section 3). `rune-skia-pens.patch`, `rune-line-boxes.patch`,
 `rune-compose-caret.patch` and `rune-stepped-loops.patch` change files that earlier patches change
-too and go on after them, in that order; their sections say which.
+too and go on after them, in that order; their sections say which. `rune-popup-headless.patch` and
+`rune-popup-outside-click.patch` go on last, in that order, and change files that earlier patches
+change too, in lines of their own; their sections say which.
 
 Since Rune fd85a132, a text's record, `TextSpec`, keeps only the fields most texts set. The rest
 wait behind `TextSpec::cold`, a `TextCold` that is made on the first write, and Rune asserts that
@@ -949,3 +953,56 @@ found as applied, or as not applied, by itself.
 ## Removed patches
 
 None yet.
+
+## rune-popup-headless.patch
+
+Ruwel's popups are always native windows (#389), and the parity run must place and capture them as
+the headless oracle does (#388). This patch adds `--popup-screen MARGIN` to Rune's tooling
+(`crates/rune/src/tooling/args.rs`, `headless.rs`, and a test in `tests.rs`). It goes on last.
+`rune-skia-pens.patch` also changes `tooling/headless.rs`, and `rune-popup-api.patch` owns
+`crates/rune/src/popup_api.rs`, which this patch extends in lines of its own (below).
+
+- The run publishes a virtual screen with `Runtime::set_popup_screen`: one display whose work area
+  reaches MARGIN points past each edge of the window, marked as hosted. `popup_api::place` then
+  places popups against it, and they may lie past the window's edge.
+- The window draws only `Split::window_instances`: no popup, as on a native host.
+- At `--snap`, each popup is drawn on a surface of its own (`popup_surface::render_offscreen`) and
+  written as `<snap>.popup.<name>.png`, with straight alpha, and listed in `<snap>.popups.json`
+  with its rectangle in window points: the same files the on-screen oracle writes.
+
+Ruwel passes `--popup-screen 1000` to every fixture run (`fixtures::run_args`).
+The patch also adds three calls to `popup_api.rs`: `popup_api::screen()`, the screen `place` uses
+while the view runs (Ruwel's position providers read it, as Jewel's get the screen's size), and
+`Runtime::popup_paints()` and `Runtime::popups_hosted()`. They are in this patch, not in
+`rune-popup-api.patch`, so that the patch can come off without touching the shared popup API.
+
+## rune-popup-outside-click.patch
+
+Jewel 0.43's native popups close after a click outside them, not on the press, and the click
+reaches what it lands on first (docs/NATIVE_POPUPS.md, #388). Rune had no way to see a release
+that another element takes, and its hosts closed every popup on a press in the parent window. This
+patch adds both, for Ruwel's popups (#389). It goes on last, after `rune-popup-headless.patch`, and
+changes files that earlier patches change too, in lines of its own:
+
+- `El::on_any_release` (`runtime/input/press_observer.rs`, `el/focus.rs`, `runtime.rs`): an element
+  observes each release of a button that went down in the window, without taking it. The observers
+  run in the frame after the release, after that frame's input: after the click and the focus
+  change it made, as Jewel's `invokeLater`. A keyed observer is found again by its key, as an
+  unkeyed ancestor may have moved by then (a second popup opened by the click). `released_press` now
+  takes the release's point (`runtime/input/pointer.rs`, `gesture.rs`, `secondary.rs`), and
+  `runtime/frame.rs` runs the observers. `rune-ruwel-input.patch` owns these files, and
+  `rune-popup-api.patch` also changes `runtime.rs` and `frame.rs`. Test:
+  `release_tests::an_observer_hears_a_release_after_its_click`.
+- `PopupInput::AfterClick` (`popup_api.rs`, which `rune-popup-api.patch` owns, and its tests):
+  `Runtime::popup_outside_press` leaves such a popup open and does not stop the press. A press in
+  another app and the parent losing its focus still dismiss it. Test:
+  `a_press_outside_leaves_a_popup_the_app_dismisses_itself`.
+- Escape (`Runtime::popup_escape`, and its comment in `native_popup.rs`): the host takes Escape
+  before the window, in the parent window and on a popup's surface, only to dismiss a grabbing
+  popup (`PopupInput::Grab`). Any other popup leaves Escape to the focused element and the app's
+  handlers, which dismiss it if they leave the key. This changes lines of `rune-popup-api.patch`:
+  `popup_escape` and two of its tests (`escape_and_the_parent_losing_focus_dismiss`,
+  `keys_on_a_popups_surface_reach_the_focused_element_also_escape_when_it_does_not_grab`).
+
+Ruwel's focusable popups ask for `AfterClick` and dismiss themselves with the release observer
+(`popup::outside_clicks`).

@@ -84,10 +84,15 @@ fn tick<S: Spec>(s: &mut S, clock: f64, tx: &mut rune::Tx) -> bool {
 /// Whether `S` runs on the frame clock of a clocked fixture: a clocked or a timed fixture.
 pub fn paused_clock<S: Spec>() -> bool { S::CLOCKED || S::TIMED }
 
-/// The tooling arguments of a run of `S`: a clocked or timed fixture's runs draw at [`CLOCKED_FPS`].
+/// The tooling arguments of a run of `S`. Every run stands in for a native popup host, as the
+/// headless oracle does (#389): `--popup-screen` places the popups on a virtual screen that reaches
+/// [`ruwel::popup::HEADLESS_SCREEN_MARGIN`] points past each window edge, the window draws none of
+/// them, and `--snap` writes each popup as a frame of its own, with `<snap>.popups.json`. A clocked
+/// or timed fixture's runs draw at [`CLOCKED_FPS`].
 fn run_args<S: Spec>(args: Vec<String>) -> Vec<String> {
-    if !paused_clock::<S>() { return args; }
-    ["--fps".to_string(), CLOCKED_FPS.to_string()].into_iter().chain(args).collect()
+    let host = ["--popup-screen".to_string(), ruwel::popup::HEADLESS_SCREEN_MARGIN.to_string()];
+    let clock = paused_clock::<S>().then(|| ["--fps".to_string(), CLOCKED_FPS.to_string()]);
+    host.into_iter().chain(clock.into_iter().flatten()).chain(args).collect()
 }
 
 impl Fixture {
@@ -217,12 +222,12 @@ mod clock_tests {
     use super::*;
 
     /// A clocked fixture's runs draw one frame every 16 ms, as Compose's test clock (#168); the
-    /// others keep Rune's default frame rate.
+    /// others keep Rune's default frame rate. Every run stands in for a native popup host (#389).
     #[test]
     fn a_clocked_fixtures_runs_draw_a_frame_every_16_ms() {
         let args = vec!["--snap".to_string(), "x.png".to_string()];
-        assert_eq!(run_args::<indeterminate_progress_bars::State>(args.clone()), ["--fps", "62.5", "--snap", "x.png"]);
-        assert_eq!(run_args::<progress_bars::State>(args.clone()), args);
+        assert_eq!(run_args::<indeterminate_progress_bars::State>(args.clone()), ["--popup-screen", "1000", "--fps", "62.5", "--snap", "x.png"]);
+        assert_eq!(run_args::<progress_bars::State>(args.clone()), ["--popup-screen", "1000", "--snap", "x.png"]);
         assert_eq!(1000.0 / CLOCKED_FPS.parse::<f64>().unwrap(), 16.0);
     }
 }

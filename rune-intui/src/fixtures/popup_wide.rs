@@ -76,19 +76,17 @@ mod tests {
         rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).unwrap_or_else(|| panic!("no {k}")).rect
     }
 
-    /// The menu is as wide as the window, at its start, as the oracle measures Jewel's, New and Open
-    /// sit as Jewel's do, and the last item's text wraps onto two lines, spaced as Compose spaces them
-    /// (`wrapping::wrapping_text`): the last item is 41 pt tall and the menu 102, as Jewel measures
-    /// them, as Compose's two lines are 16 + 17 pt at 2x (#331).
+    /// The menu is a native popup (#389): at most as wide as the screen, not the window, so it keeps
+    /// its own width, 204.5 pt, below its button and past the 180 pt window, as the oracle measures
+    /// Jewel's native menu. Its items keep one line each.
     #[test]
-    fn a_menu_wider_than_the_window_is_narrowed_to_it() {
+    fn a_menu_wider_than_the_window_keeps_its_width() {
         let mut rt = runtime::<State>();
         let (x, y) = rt.find("w_button").unwrap();
         rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
         settle(&mut rt);
-        assert_eq!(rect(&rt, "w_menu"), [0.0, 46.0, 180.0, 102.0], "as wide as the window, at its start");
-        assert_eq!(rect(&rt, "w_new"), [2.0, 53.0, 176.0, 23.5]);
-        assert_eq!(rect(&rt, "w_open"), [2.0, 76.5, 176.0, 23.5]);
-        assert_eq!(rect(&rt, "w_long"), [2.0, 100.0, 176.0, 41.0], "two lines, 17.5 pt apart");
+        assert_eq!(rect(&rt, "w_menu"), [16.0, 46.0, 204.5, 84.5], "its own width, past the window");
+        let long = rect(&rt, "w_long");
+        assert_eq!((long[2], long[3]), (200.5, 23.5), "one line");
     }
 }

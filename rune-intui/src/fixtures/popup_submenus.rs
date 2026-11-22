@@ -171,14 +171,13 @@ mod tests {
         hover(&mut rt, "template");
         assert_eq!(rect(&rt, "file_menu"), [16.0, 46.0, 91.0, 118.0]);
         assert_eq!(rect(&rt, "new_menu"), [105.0, 45.0, 104.5, 85.0]);
-        assert_eq!(rect(&rt, "template_menu"), [207.5, 91.0, 62.5, 61.0]);
+        assert_eq!(rect(&rt, "template_menu"), [207.0, 91.0, 62.5, 61.0], "at a whole point, as Jewel's native window");
         press(&mut rt, Key::Escape);
         click(&mut rt, "tools_button");
         hover(&mut rt, "end_export");
         hover(&mut rt, "end_format");
-        assert_eq!(rect(&rt, "tools_menu"), [428.0, 46.0, 92.0, 118.0]);
-        assert_eq!(rect(&rt, "end_export_menu"), [339.0, 45.0, 91.0, 85.0], "no room at the end: at the start");
-        assert_eq!(rect(&rt, "end_format_menu"), [428.0, 91.0, 58.5, 61.0], "room at Format's end: there, over the Tools menu");
+        assert_eq!(rect(&rt, "tools_menu"), [432.0, 46.0, 92.0, 118.0], "past the window's end, as the oracle's native menu");
+        assert_eq!(rect(&rt, "end_export_menu")[0], 522.0, "the screen has room at Export's end: there, past the window");
     }
 
     /// Hovering opens a submenu and focuses its item; the keys go to the submenu; Left closes it
@@ -205,10 +204,10 @@ mod tests {
     }
 
     /// Under an open submenu, Enter and Space on its item do nothing: the keys go to the submenu,
-    /// which has no item focused. A click on the item, with the pointer on it, closes the submenu,
-    /// and another opens it again.
+    /// which has no item focused. A click on the item, with the pointer on it, leaves the submenu
+    /// open, as Jewel 0.43's `MenuSubmenuItem` only opens it (scenario `toggle`, on screen).
     #[test]
-    fn a_submenu_item_toggles_on_click_and_leaves_its_keys_to_the_submenu() {
+    fn a_submenu_item_opens_on_click_and_leaves_its_keys_to_the_submenu() {
         let mut rt = runtime::<State>();
         click(&mut rt, "file_button");
         press(&mut rt, Key::Down);
@@ -218,7 +217,7 @@ mod tests {
         assert_eq!(rt.state.menus[0].path, ["new"], "Space went to the submenu");
         hover(&mut rt, "new");
         click(&mut rt, "new");
-        assert!(rt.state.menus[0].path.is_empty());
+        assert_eq!(rt.state.menus[0].path, ["new"]);
         click(&mut rt, "new");
         assert_eq!(rt.state.menus[0].path, ["new"]);
     }
@@ -246,8 +245,8 @@ mod tests {
     }
 
     /// A secondary press in a submenu that sticks out of the menu is the submenu's, not a press
-    /// outside the menu (#299): the menu stays open. Outside every level it dismisses the menu once
-    /// per level open, as a primary press does.
+    /// outside the menu (#299): the menu stays open. Outside every level the click dismisses the
+    /// menu once per level open, as a primary click does, as its button comes up.
     #[test]
     fn a_secondary_press_in_a_submenu_is_not_outside_the_menu() {
         let mut rt = runtime::<State>();
@@ -260,8 +259,9 @@ mod tests {
         rt.pointer_move(x, y); rt.button_down(x, y, rune::PointerButton::Secondary); rt.button_up(x, y, rune::PointerButton::Secondary); settle(&mut rt);
         assert_eq!((rt.state.open[0], rt.state.modes.len()), (true, 0));
         rt.pointer_move(300.0, 200.0); rt.button_down(300.0, 200.0, rune::PointerButton::Secondary); settle(&mut rt);
-        assert_eq!((rt.state.open[0], rt.state.modes.len()), (false, 2), "once per level open");
+        assert_eq!((rt.state.open[0], rt.state.modes.len()), (true, 0), "open while the button is down");
         rt.button_up(300.0, 200.0, rune::PointerButton::Secondary); settle(&mut rt);
+        assert_eq!((rt.state.open[0], rt.state.modes.len()), (false, 2), "once per level open");
     }
 
     /// A press on the menu, outside its submenus, closes the submenus only, calls nothing, and gives
@@ -277,8 +277,9 @@ mod tests {
         assert_eq!(rt.state.ix.focused.as_deref(), Some("new"));
     }
 
-    /// An item activated reports the mode of the last input: `Touch` after a press, even with Enter,
-    /// and `Keyboard` after the arrows.
+    /// An item activated reports the menu's own input mode: `Keyboard` from its opening, which a
+    /// press on the opener does not change (each of Jewel's native popups has a mode of its own,
+    /// measured on screen), and after the arrows.
     #[test]
     fn an_activated_item_reports_the_last_input_mode() {
         let mut rt = runtime::<State>();
@@ -289,14 +290,31 @@ mod tests {
         press(&mut rt, Key::Down);
         press(&mut rt, Key::Down);
         press(&mut rt, Key::Enter);
-        assert_eq!((rt.state.clicked.as_slice(), rt.state.modes.as_slice()), (&["open", "open"][..], &["Touch".to_string(), "Keyboard".to_string()][..]));
+        assert_eq!((rt.state.clicked.as_slice(), rt.state.modes.as_slice()), (&["open", "open"][..], &["Keyboard".to_string(), "Keyboard".to_string()][..]));
+    }
+
+    /// Each level of the menu has its own input mode, as each of Jewel's native popups does: a
+    /// click on the submenu item puts the menu in `Touch`, but its submenu, which saw no press,
+    /// stays in `Keyboard`, so Enter on a hovered item there reports `Keyboard`. A click in the
+    /// submenu reports `Touch`.
+    #[test]
+    fn each_submenu_keeps_its_own_input_mode() {
+        let mut rt = runtime::<State>();
+        click(&mut rt, "file_button");
+        click(&mut rt, "new");
+        hover(&mut rt, "file");
+        press(&mut rt, Key::Enter);
+        click(&mut rt, "file_button");
+        click(&mut rt, "new");
+        click(&mut rt, "folder");
+        assert_eq!((rt.state.clicked.as_slice(), rt.state.modes.as_slice()), (&["file", "folder"][..], &["Keyboard".to_string(), "Touch".to_string()][..]));
     }
 
     /// A Space press on the File button that the focus leaves before the release opens nothing, and
-    /// a click that then opens the menu starts it in `Touch`, as any press puts Compose in `Touch`:
-    /// Enter on a hovered item reports `Touch`.
+    /// a click that then opens the menu starts it in `Keyboard`, as every native popup starts:
+    /// Enter on a hovered item reports `Keyboard`.
     #[test]
-    fn a_click_after_a_cancelled_key_press_opens_the_menu_in_touch() {
+    fn a_click_after_a_cancelled_key_press_opens_the_menu_in_keyboard() {
         let space = || rune::KeyEvent { key: Key::Text(" ".into()), mods: rune::Mods::default() };
         let mut rt = runtime::<State>();
         press(&mut rt, Key::Tab);
@@ -308,7 +326,7 @@ mod tests {
         click(&mut rt, "file_button");
         hover(&mut rt, "open");
         press(&mut rt, Key::Enter);
-        assert_eq!((rt.state.clicked.as_slice(), rt.state.modes.as_slice()), (&["open"][..], &["Touch".to_string()][..]));
+        assert_eq!((rt.state.clicked.as_slice(), rt.state.modes.as_slice()), (&["open"][..], &["Keyboard".to_string()][..]));
     }
 
     /// Each level keeps its own focus, as each of Jewel's popups does (scenario `hover_parent`):

@@ -7,8 +7,8 @@ what each host must do and measure.
 Status of this prototype on `main` (#387). The steps below were built and measured on a branch
 of their own, on Rune `ba5e7c80` with Ruwel's two first patches. #387 moved the popup patches on
 top of all of Ruwel's other Rune patches, at the same Rune revision. The column "Re-checked on
-`main`" says what was run again after that move. Ruwel's own popups still draw inside the window;
-making them native is #389.
+`main`" says what was run again after that move. Since #389, every Ruwel component's popup is a
+native popup (docs/popups.md).
 
 | Part | State | How it was checked | Re-checked on `main` (#387) |
 | --- | --- | --- | --- |
@@ -327,6 +327,8 @@ between earlier patches that RUNE_PATCHES.md records.
 | `rune-popup-x11.patch` | `native_popup/x11.rs` | The X11 host |
 | `rune-popup-wayland.patch` | `native_popup/wayland.rs`, `native_popup/wayland_touch_tests.rs` (the winit patch is `winit-popup.patch`, outside Rune; section 5) | The Wayland host |
 | `rune-popup-probe.patch` | `lib.rs`, `native_popup/probe.rs` | What `popup_host_probe` measures of the macOS host, and the synthetic input it posts to itself; on Windows, the host's steps (`WinStep`, `take_win_steps`, `set_watch`) |
+| `rune-popup-outside-click.patch` | `popup_api.rs` and its tests (lines of its own), and the release observer in `runtime/input/` (docs/RUNE_PATCHES.md) | `PopupInput::AfterClick`: a popup the app dismisses itself after a click outside it (#389) |
+| `rune-popup-headless.patch` | `tooling/args.rs`, `tooling/headless.rs`, `tooling/tests.rs`; three calls added to `popup_api.rs` | A headless run that stands in for a native host (`--popup-screen`, #389): popups placed on a virtual screen, not drawn by the window, and written by `--snap` as frames of their own (docs/RUNE_PATCHES.md) |
 
 `rune-popup-surface.patch` does not build alone. Apply it and `rune-popup-api.patch` together,
 in that order. The reason: `runtime.rs` declares the `popup_surface` module and holds

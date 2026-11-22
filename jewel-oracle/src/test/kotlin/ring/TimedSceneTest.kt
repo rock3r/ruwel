@@ -55,7 +55,8 @@ private object TimedTooltipFixture : Fixture {
 
 /**
  * #282: a timed fixture's paused scene, which the on-screen oracle draws, plays pointer steps as the
- * headless oracle does, and its popups show in the drawing with their shadow.
+ * headless oracle does, and its popups show in the drawing, without a shadow since Jewel draws
+ * them as native popups (#388).
  */
 class TimedSceneTest {
     private val steps = """[{"op": "move", "key": "button", "snap": "rest"}, {"op": "clock", "ms": 400, "snap": "early"}, {"op": "clock", "ms": 64, "snap": "before"}, {"op": "clock", "ms": 48, "snap": "shown"}]"""
@@ -95,21 +96,24 @@ class TimedSceneTest {
         return box
     }
 
+    /**
+     * With native popups (#388), Jewel draws no shadow or border inside the popup
+     * (`popupShadowAndBorder` draws nothing when the flag is on), so the scene shows only the
+     * tooltip's own box: its text plus 12/9 pt of padding, 15.5 + 18 pt high at most.
+     */
     @Test
-    fun theTooltipShowsInTheSceneWithItsShadow() {
+    fun theTooltipShowsInTheSceneWithoutAShadow() {
         val w = (240 * SCALE).toInt()
         val (_, early, before, shown) = drawn()
         // The button's hover has settled by 416 ms, and the tooltip waits until 500 ms.
         assertTrue(diffBox(early, before, w) == null, "no tooltip 480 ms after the pointer came to rest")
         val box = assertNotNullBox(diffBox(before, shown, w))
-        // The tooltip's own box is its text plus 12/9 pt of padding; its shadow (12 pt) spreads past
-        // it, so the change covers more than the text's height and padding: 15.5 + 18 pt at 2x.
         val height = (box[3] - box[1] + 1) / SCALE
         println("tooltip change box ${box.toList()} px, $height pt high")
-        assertTrue(height > 15.5f + 18f + 4f, "the shadow shows around the tooltip: the change is ${box.toList()}, $height pt high")
-        // Under the tooltip's box, in the shadow, the panel is darker than it was.
-        val below = (box[3] - 4) * w + (box[0] + box[2]) / 2
-        assertTrue(shown[below] != before[below], "the shadow darkens the panel below the tooltip")
+        assertTrue(height <= 15.5f + 18f + 1f, "no shadow spreads past the tooltip: the change is ${box.toList()}, $height pt high")
+        // Under the tooltip's box the panel is as it was.
+        val below = (box[3] + 4) * w + (box[0] + box[2]) / 2
+        assertTrue(shown[below] == before[below], "nothing darkens the panel below the tooltip")
     }
 
     @Test

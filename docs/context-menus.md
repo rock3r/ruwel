@@ -48,11 +48,12 @@ scrolling list hides, nor on something drawn over it.
 ## Where it opens
 
 The menu's top-left corner goes at the press point, 2 pt lower (`MenuMetrics.offset`, which Jewel's
-`ContextMenu` passes to Compose's `PopupPositionProviderAtPosition`). Where the menu would pass the
-window's right or bottom edge, less 4 pt, it goes to the point's other side on that axis: to its
-left, above it, or both in a corner. It never comes closer than 4 pt to the window's left or top
-edge. Like every Ruwel popup, it stays inside the window. Jewel draws its popups inside the window
-too, so the two match.
+`ContextMenu` passes to Compose's `PopupPositionProviderAtPosition`). The menu is a native popup
+window, like every Ruwel popup ([popups.md](popups.md)), so the provider works on the screen, as
+Jewel's native renderer gives it: where the menu would pass the screen's right or bottom edge, less
+4 pt, it goes to the point's other side on that axis, and it never comes closer than 4 pt to the
+screen's left or top edge. Near the window's edge it does not flip: it reaches past the window, as
+Jewel's native menu does.
 
 ## How it behaves
 
@@ -61,9 +62,11 @@ too, so the two match.
 - **The keys reach the menu wherever the focus is**, on a control behind it or nowhere. The menu is
   a key layer ([popups.md](popups.md)), so a text field behind it gets no key while it is open.
 - **A click on an item** runs it and closes the menu. A click on a disabled item does nothing.
-- **Escape, a press outside, and a right-click outside** close it. A right-click elsewhere in the
-  area while the menu is open only closes it, as in Jewel: the press is the menu's layer's, and the
-  area, which reads whether a popup was open as the view was built, doesn't open the menu again.
+- **Escape, a click outside, and a right-click outside** close it, after the click has reached what
+  it lands on, when the button comes up. The release of the right button that opened the menu
+  leaves it open, as the menu never saw that press. A right-click elsewhere in the area while the
+  menu is open only closes it, as in Jewel: the area reads whether a popup was open as the view was
+  built, and doesn't open the menu again.
 - **After it closes**, the focus is where it was before, or nowhere (`focused_before`).
 - **Leaving the menu** takes the focus off the item the pointer focused when nothing had it before
   the menu opened, so Down starts from the first item again (`leave_menu`).

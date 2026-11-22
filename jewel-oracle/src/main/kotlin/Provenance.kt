@@ -165,7 +165,8 @@ internal fun fontHashes(jars: List<File> = classpathJars()): Map<String, String>
  */
 fun writeProvenance(out: File, scenarioRoot: File, kind: String, scale: Double?, scaleSource: String, fixtures: List<String>, renderer: JsonObject,
                     consumed: Map<String, String> = emptyMap(), outputs: List<File> = emptyList(), fileName: String = "provenance.json",
-                    iccSha256: String? = null, scrollbars: JsonObject? = null, observationEntries: JsonObject? = null) {
+                    iccSha256: String? = null, scrollbars: JsonObject? = null, observationEntries: JsonObject? = null,
+                    popups: JsonObject? = null) {
     val root = repoRoot()
     val inputs = oracleInputs(root, scenarioRoot)
     val dirty = git(root, "status", "--porcelain", "--", *ORACLE_INPUTS.map { it.first }.toTypedArray())
@@ -204,6 +205,8 @@ fun writeProvenance(out: File, scenarioRoot: File, kind: String, scale: Double?,
         put("renderer", renderer)
         // The on-screen oracle: the system scrollbar settings that its Jewel theme follows.
         if (scrollbars != null) put("scrollbars", scrollbars)
+        // How Jewel drew its popups (#388): native windows or in the window, and what drew them.
+        if (popups != null) put("popups", popups)
         putJsonObject("fonts") { fontHashes().forEach { (p, h) -> put(p, h) } }
         putJsonObject("consumed") { consumed.toSortedMap().forEach { (p, h) -> put(p, h) } }
         // The on-screen oracle: by fixture, the behaviour entries its observation check read (#210).

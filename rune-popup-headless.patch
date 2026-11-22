@@ -1,0 +1,181 @@
+diff --git a/crates/rune/src/popup_api.rs b/crates/rune/src/popup_api.rs
+index cd4fa23..f68cfbf 100644
+--- a/crates/rune/src/popup_api.rs
++++ b/crates/rune/src/popup_api.rs
+@@ -397,6 +397,15 @@ pub fn place<S: 'static>(cx: &Cx<S>, name: &str, request: &PopupRequest, on_even
+     Some(placement)
+ }
+ 
++/// The screen [`place`] places popups against while the view runs: the screen a native host
++/// published ([`Runtime::set_popup_screen`]; a headless run may publish a virtual one), or the
++/// window alone when no host shows the window's popups. An app that places a popup itself, as
++/// Compose's `PopupPositionProvider` does from the screen's size, reads it here. `None` outside a
++/// commit.
++pub fn screen() -> Option<ScreenGeometry> {
++    CURRENT.with_borrow(|c| c.as_ref().map(|state| state.borrow().geometry()))
++}
++
+ impl<S: 'static> Runtime<S> {
+     /// For a native popup host, before each frame: the screen around the window (`None`: not
+     /// known), and whether the host shows popups itself (`hosted`) and reports their
+@@ -446,6 +455,15 @@ impl<S: 'static> Runtime<S> {
+         best.map(|(_, s)| s)
+     }
+ 
++    /// The popups the last frame painted, in paint order: each one's name, rect in window points
++    /// and run of instances. A headless run uses it to draw each popup on a surface of its own
++    /// (`popup_surface::render_offscreen`), as a native host does.
++    pub fn popup_paints(&self) -> &[crate::runtime::popup_surface::PopupPaint] { self.popup_runs.popups() }
++
++    /// Whether a native host shows this window's popups, or a headless run stands in for one
++    /// ([`Runtime::set_popup_screen`] with `hosted`): the window then does not draw them.
++    pub fn popups_hosted(&self) -> bool { self.native_popups.0.borrow().hosted }
++
+     /// The popups a native host shows now and that are not dismissed.
+     pub fn popups_open(&self) -> Vec<String> {
+         if !self.native_popups.0.borrow().hosted { return Vec::new(); }
+diff --git a/crates/rune/src/tooling/args.rs b/crates/rune/src/tooling/args.rs
+index 7335cb7..e4c39ca 100644
+--- a/crates/rune/src/tooling/args.rs
++++ b/crates/rune/src/tooling/args.rs
+@@ -9,6 +9,10 @@ pub struct Args {
+     #[cfg(feature = "hot")]
+     pub(crate) hot_control: Option<PathBuf>,
+     pub snap: Option<PathBuf>,
++    /// `--popup-screen MARGIN`: a headless run stands in for a native popup host, on a virtual
++    /// screen that reaches MARGIN points past each edge of the window. Popups are placed against
++    /// it, the window does not draw them, and `--snap` writes each one as a frame of its own.
++    pub popup_screen: Option<f32>,
+     pub scene: Option<String>,
+     pub at: Option<f64>,
+     pub size: Option<(f32, f32)>,
+@@ -136,6 +140,7 @@ impl Args {
+                 #[cfg(not(feature = "hot"))]
+                 "--hot" | "--snap-on-patch" | "--hot-control" => die("live editing requires the rune/hot feature; use scripts/rune-dev"),
+                 "--snap" => a.snap = Some(val(&mut i).into()),
++                "--popup-screen" => a.popup_screen = Some(val(&mut i).parse().unwrap_or_else(|_| die("--popup-screen needs a number of points"))),
+                 "--scene" => a.scene = Some(val(&mut i)),
+                 "--playground" => a.playground = Some(crate::playground::arg(&argv, &mut i)),
+                 "--variant" => a.variant = Some(val(&mut i)),
+@@ -247,6 +252,9 @@ pub fn is_headless() -> bool {
+ 
+ const HELP: &str = "usage: <app> [window]
+   --snap out.png        render offscreen (no window) at --at seconds
++  --popup-screen MARGIN stand in for a native popup host on a virtual screen MARGIN points past
++                        each window edge: the window does not draw popups, and --snap writes
++                        each popup as out.popup.NAME.png, listed in out.popups.json
+   --scene NAME          start from a named scene (--list-scenes)
+   --playground [NAME]   open App::playground at launch, at a story; headless too
+   --variant N|NAME      open --playground's story on a variant (1 is the first)
+diff --git a/crates/rune/src/tooling/headless.rs b/crates/rune/src/tooling/headless.rs
+index 30a98e2..ccf8081 100644
+--- a/crates/rune/src/tooling/headless.rs
++++ b/crates/rune/src/tooling/headless.rs
+@@ -10,7 +10,6 @@ use super::*;
+ 
+ // Render targets contain sRGB-encoded premultiplied linear colour. PNG uses straight
+ // colour, so unpremultiply in linear space, not in the encoded byte domain.
+-#[cfg(test)]
+ pub(crate) fn straight_alpha(pixels: &mut [u8]) {
+     for pixel in pixels.chunks_exact_mut(4) {
+         let alpha = f32::from(pixel[3]) / 255.0;
+@@ -112,6 +111,9 @@ pub(crate) fn headless_configured<S: 'static>(mut app: crate::app::App<S>, args:
+     rt.transparent = transparent;
+     rt.fit_height = fit_height;
+     if let Some(bars) = args.scroll_bars { rt.set_system_scroll_bars(bars); }
++    // `--popup-screen`: the run stands in for a native popup host on a virtual screen around the
++    // window. The window then draws none of its popups, and `--snap` writes each one on its own.
++    if let Some(margin) = args.popup_screen { rt.set_popup_screen(Some(virtual_popup_screen(size, scale, margin)), true, false); }
+     // Only limits the app set: the canvas opens at any size, below the default minimum too.
+     let limits = (app_options.min_size.or(spec.min_size).unwrap_or((0.0, 0.0)), app_options.max_size);
+     if fit_height {
+@@ -369,7 +371,10 @@ pub(crate) fn headless_configured<S: 'static>(mut app: crate::app::App<S>, args:
+             c.render(&mut f);
+             animating |= c.animating();
+         } else {
+-            renderer.prepare_ui(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, (wp, hp));
++            // A popup a host shows is not the window's to draw (`--popup-screen`).
++            let mut own = Vec::new();
++            let drawn = if rt.popups_hosted() { rt.popup_runs.window_instances(&rt.instances, &mut own) } else { &rt.instances[..] };
++            renderer.prepare_ui(&gpu.device, &gpu.queue, &mut rt.text.atlas, drawn, (wp, hp));
+             renderer.draw(&mut enc, view, rt.clear_color());
+         }
+         if let Some((ov, ui)) = overlay.as_mut() {
+@@ -395,6 +400,7 @@ pub(crate) fn headless_configured<S: 'static>(mut app: crate::app::App<S>, args:
+             readback.copy(&mut enc, &target, shot);
+         }
+         renderer.submit(&gpu.queue, enc);
++        if shot.snap && rt.popups_hosted() && let Some(path) = &args.snap { write_popup_frames(&gpu, &rt, path); }
+         reports.drawn(reports.stamp(), None, frame_start, update_ms);
+         rt.interaction_presented(Instant::now(), None);
+         if want_pixels { readback.submitted(); }
+@@ -650,3 +656,31 @@ fn report_traffic_light_overlaps<S>(rt: &Runtime<S>, lights: &[[f32; 4]; 3]) {
+     }
+     eprintln!("rune: chrome: traffic lights at {:?}, {n} overlapping elements", lights[0].map(r2));
+ }
++
++/// The virtual screen of `--popup-screen`: one display whose work area reaches `margin` points
++/// past each edge of a window of `size` points, with the window's content at (`margin`, `margin`).
++pub(crate) fn virtual_popup_screen(size: (f32, f32), scale: f32, margin: f32) -> crate::runtime::popup_api::ScreenGeometry {
++    use crate::runtime::popup_api::{Monitor, ScreenGeometry};
++    ScreenGeometry { origin: [margin, margin], monitors: vec![Monitor::new([0.0, 0.0, size.0 + 2.0 * margin, size.1 + 2.0 * margin], scale)] }
++}
++
++/// The popups of the snap frame of a `--popup-screen` run, each drawn on a surface of its own as
++/// a native host draws it: `<snap>.popup.<name>.png` (straight alpha: a popup's corners are
++/// transparent), next to the snap, and `<snap>.popups.json`, which lists each popup's name, its
++/// rect in window points (which may lie outside the window) and its frame's file name.
++fn write_popup_frames<S: 'static>(gpu: &Gpu, rt: &Runtime<S>, snap: &std::path::Path) {
++    let stem = snap.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
++    let dir = snap.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
++    let mut listed = Vec::new();
++    for p in rt.popup_paints().iter().filter(|p| !p.exiting) {
++        let (mut px, (w, h)) = crate::runtime::popup_surface::render_offscreen(gpu, rt, p);
++        straight_alpha(&mut px);
++        let file = format!("{stem}.popup.{}.png", p.name);
++        let path = dir.join(&file);
++        write_png(&path, w, h, &px).unwrap_or_else(|e| die(&format!("{}: {e}", path.display())));
++        listed.push(json!({ "key": p.name, "bounds": p.rect, "frame": file }));
++    }
++    let path = dir.join(format!("{stem}.popups.json"));
++    std::fs::write(&path, json!({ "window": "native", "popups": listed }).to_string())
++        .unwrap_or_else(|e| die(&format!("{}: {e}", path.display())));
++}
+diff --git a/crates/rune/src/tooling/tests.rs b/crates/rune/src/tooling/tests.rs
+index ada4ff4..6f822e1 100644
+--- a/crates/rune/src/tooling/tests.rs
++++ b/crates/rune/src/tooling/tests.rs
+@@ -976,3 +976,33 @@ fn a_trace_says_how_far_scrolling_carries_an_element_when_that_changes() {
+     assert_eq!(lines[2]["sc"], json!([[row, 0.0, 30.0]]));
+     assert!(lines[3].get("sc").is_none(), "only when it changes");
+ }
++
++/// `--popup-screen`: the run stands in for a native popup host. A popup past the window's edge is
++/// placed on the virtual screen, the window's snap does not draw it, and the snap's popup frame and
++/// `popups.json` hold it, at its rect in window points.
++#[test]
++fn a_popup_screen_run_writes_each_popup_as_a_frame_of_its_own() {
++    let _turn = HEADLESS.lock().unwrap_or_else(|e| e.into_inner());
++    let dir = std::env::temp_dir().join(format!("rune-popup-screen-{}", std::process::id()));
++    std::fs::create_dir_all(&dir).unwrap();
++    let snap = dir.join("s.png");
++    let view = |_: &(), cx: &mut Cx<()>| {
++        let at = crate::runtime::popup_api::place(cx, "tip", &crate::runtime::popup_api::PopupRequest::new(
++            crate::runtime::popup_api::Anchor::Rect([30.0, 10.0, 0.0, 0.0]), crate::runtime::popup_api::PopupPosition::below(0.0), [20.0, 16.0]), None)
++            .map_or([0.0, 0.0], |p| [p.rect[0], p.rect[1]]);
++        crate::el().w_full().h_full().fill(crate::Color::WHITE)
++            .child(crate::el().native_popup("tip").absolute(at[0], at[1]).size(20.0, 16.0).fill(crate::Color::BLACK))
++    };
++    let app = crate::App::new(AppSpec::new("popups", (40.0, 20.0), || (), view));
++    headless(app, Args::parse_from(["--snap", snap.to_str().unwrap(), "--popup-screen", "1000", "--scale", "1", "--at", "0.1"].map(String::from).into()));
++    let listed: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("s.popups.json")).unwrap()).unwrap();
++    assert_eq!(listed, json!({"window": "native", "popups": [{"key": "tip", "bounds": [30.0, 10.0, 20.0, 16.0], "frame": "s.popup.tip.png"}]}),
++        "below its anchor point, past the window's edge, unclipped");
++    let read = |p: std::path::PathBuf| image::open(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display())).to_rgba8();
++    let popup = read(dir.join("s.popup.tip.png"));
++    assert_eq!((popup.width(), popup.height()), (20, 16));
++    assert_eq!(popup.get_pixel(10, 8).0, [0, 0, 0, 255], "the popup's frame holds the popup");
++    let window = read(snap);
++    assert_eq!(window.get_pixel(35, 15).0, [255, 255, 255, 255], "the window does not draw the popup");
++    std::fs::remove_dir_all(dir).unwrap();
++}

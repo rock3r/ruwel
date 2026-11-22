@@ -1,9 +1,20 @@
 # Popups
 
-Jewel draws its popups, such as a combo box's list, inside the window, as Compose does by default.
-Ruwel's `ruwel::popup` draws them the same way. This page covers what a popup does, how a control
-opens one, and what it doesn't do yet. The combo box (#205, [combo_boxes.md](combo_boxes.md)) and
-the menu (#256, [menus.md](menus.md)) use it.
+Ruwel's popups are always native windows. Every component's popup opens in a window of its own
+(#389, epic #8): popup menus and submenus, context menus, combo box and dropdown lists, tooltips,
+Got It balloons and the speed search's input. No Ruwel component draws a popup inside its window.
+No setting makes one do so, and Ruwel never falls back to that on its own. A native popup that
+cannot open is a bug to fix. When Rune draws a Ruwel popup inside its window because no native host
+shows the window's popups, Ruwel prints one warning line for that popup on stderr.
+
+`ruwel::popup` opens them through Rune's native popup API (docs/POPUP_HOSTS.md). Jewel does the
+same with its `useCustomPopupRenderer` flag, which the oracle sets (#388, [NATIVE_POPUPS.md](NATIVE_POPUPS.md)).
+A popup can therefore reach past the window's edge: it flips only at the screen's edge, and it can
+be as large as the screen.
+
+An app that must draw a popup inside its window, for a case of its own, can use the separate
+in-window primitive, `ruwel::in_window_popup`. It is not recommended, and no Ruwel component uses
+it. See "The in-window primitive" below.
 
 The showcase's Popups page opens one from a button. Its items are Ruwel buttons, and a press on one
 picks it and leaves the popup open, as Jewel's `PopupContainer` does with its content:
@@ -14,62 +25,101 @@ picks it and leaves the popup open, as Jewel's `PopupContainer` does with its co
 
 ## What a popup does
 
-A Jewel `PopupContainer` is a focusable Compose `Popup`. While it is open, Compose's scene treats it
-as the focused layer, and Ruwel copies each of its rules:
+A Jewel `PopupContainer` is a focusable Compose `Popup`. With native popups on, Jewel 0.43 shows it
+in a window of its own (`JDialogRenderer`). [NATIVE_POPUPS.md](NATIVE_POPUPS.md) reads its rules in
+Jewel's sources and measures them on screen, and Ruwel copies each of them:
 
 - **The opener keeps its focus.** The control that opened the popup stays focused and keeps its
   focus outline. The popup has a focus of its own, so a press on a button in the popup focuses that
   button too, and both show focus.
-- **While the popup is open, it receives every key.** The content behind it receives no key, and
-  that includes Tab. When nothing in the popup handles Escape, Escape closes the popup.
-- **The popup closes when any mouse button goes down outside it.** The content behind the popup
-  doesn't receive that press. A press inside the popup's bounds leaves the popup open, and its
-  padding is inside its bounds. The opener is outside the popup, so a press on the opener closes
-  the popup, and the opener doesn't receive the press either.
-- **The content behind isn't interactive.** It loses its hover when the popup opens and gets none
-  while the popup is open, and the mouse wheel over it scrolls nothing. When the popup closes, the
-  control under the pointer is hovered again.
+- **While the popup is open, it receives every key.** No popup window takes the system's focus.
+  The keys go to the main window, which passes each one to the topmost focusable popup. The content
+  behind receives no key, and that includes Tab. When nothing in the popup handles Escape, Escape
+  closes the popup.
+- **A click outside the popup reaches what it lands on, and then closes the popup.** The popup
+  closes when the button comes up, of any mouse button, and only when it saw that button go down
+  outside it while it was open. So the release of the right button that opened a context menu
+  leaves the menu open. A click on the opener reaches the opener first: a dropdown that toggles its
+  menu closes it on every second click. A click in a menu, outside its submenus, closes the
+  submenus.
+- **A popup that is not focusable closes when a mouse button goes down outside it.** The press
+  still reaches what it lands on.
+- **The content behind keeps its hover** while the pointer is outside the popup, and has none while
+  the pointer is on the popup, as the main window and the popup window each track the pointer.
+- **Each popup has its own input mode.** A menu starts in the `Keyboard` mode however it opens, and
+  turns to `Touch` on a press inside it. The mode is what the menu reports when it closes.
 - **The content behind stays in the accessibility tree,** with the popup's content.
 
-A focusable popup can also leave the pointer outside it to what is under it, as Jewel's submenus
-do (`PopupProperties::consume_pointer_input_outside` false). Such a popup has no layer under it: a
-press outside reaches the content under it, and the popup's owner decides whether it closes.
+A focusable popup can also leave its dismissal to the popup under it, as Jewel's submenus do
+(`PopupProperties::consume_pointer_input_outside` false): a click in the main window closes the
+menu, and the menu closes its submenus.
 
-The rules come from Compose ui-desktop 1.12.1, the version the oracle runs: `window/Popup.skiko.kt`
-and `scene/CanvasLayersComposeScene.skiko.kt`. `rune-intui/src/ruwel/popup.rs` names the file and
-line of each one.
+`rune-intui/src/ruwel/popup.rs` names the Jewel and Compose source of each rule.
 
-## Why it isn't a Rune modal
+## How the popup host works
 
-Rune's `El::modal` moves the focus into the popup and hides the content behind it from
-accessibility, as a dialog does. Compose's popup does neither, and the parity harness would see
-both. So the popup is built from parts that leave the focus and the tree alone. `popup_layer`
-returns them as one element, which the window root takes as its last child:
+A popup's content stays part of the window's element tree, with the same keys as before. Ruwel
+attaches one element at the window root, after everything the popup covers. That element holds two
+things:
 
-![The window root's children, back to front: the content behind with the opener, the layer that fills the window, and the popup's panel](img/popup-layers.svg)
+- **The outside-click observer**, for a focusable popup only: an element that takes nothing. It
+  observes each press and release in the window (`El::on_any_press` and `El::on_any_release`,
+  rune-popup-outside-click.patch). It notes the button of a press outside the popup, and outside the
+  popups over it, such as a menu's submenus. The release of that button calls the popup's
+  `on_dismiss`, after the click has reached what it landed on. Accessibility doesn't see it.
+- **The native root** (`El::native_popup`), which holds the popup's panel. Rune lays it out where
+  Ruwel places it, draws it on a surface of its own, and sends the pointer events on that surface
+  to the panel's own handlers. The window does not draw it.
 
-- **The layer under the popup:** an element that fills the window sits under the popup and takes
-  the presses, the hover and the wheel outside it. Accessibility doesn't see this element, and a
-  press on it doesn't move the focus.
-- **Focus:** Rune has one focus. A press on a control in the popup takes it, and Ruwel keeps the
-  opener's focus look in `Ix` while the popup is open. When the popup closes, the opener takes
-  Rune's focus back, as in Compose it never lost it. That includes a focus a control in the popup
-  asked for in the same frame and Rune hasn't moved yet (`Ix::focus_requested`): a menu item
-  focuses itself as the pointer enters it, and a click that enters it closes the menu in that frame.
-- **Keys:** Rune sends a key to the focused element and its ancestors. While the opener has focus,
-  its key handler hands every key to the popup (`forward_keys`, or `button_opener` for a Ruwel
-  button), as rune-kit's `popup_list` does. While a control in the popup has focus, the popup's own
-  key handler does the same. An element's key handler runs before Tab, the default button and the
-  window's key handler, so nothing behind the popup sees the key. Compose calls the popup's
-  preview handler (`onPreviewKeyEvent`) before its content, but Rune calls the focused control's
-  handler before its ancestors'. So a Ruwel control built inside the popup calls the popup's
-  preview handler first, and the popup's own handler then skips it for that key.
-- **Hover:** Rune gives hover to every element under the pointer, whatever is drawn over it, so the
-  layer can't block it. Ruwel keeps the open popup in `Ix` instead. Every hover handler that writes
-  `Ix` goes through `track_hover`: Ruwel's controls, and rows with a handler written by hand, such
-  as the showcase's sidebar. An element built inside the popup's content takes hover, and one behind
-  it has its hover set aside until the popup closes. An app's own hover handler must go through
-  `track_hover` too, or it stays lit behind the popup.
+![The window root's children, back to front: the content behind with the opener, the outside-click observer, and the popup's native root, drawn on a surface of its own](img/popup-layers.svg)
+
+The other rules stay in the window, because Rune has one focus and the keys always come through
+the parent window:
+
+- **Focus:** a press on a control in the popup takes Rune's focus, and Ruwel keeps the opener's
+  focus look in `Ix` while the popup is open. When the popup closes, the opener takes Rune's focus
+  back, as in Compose it never lost it. That includes a focus a control in the popup asked for in
+  the same frame and Rune hasn't moved yet (`Ix::focus_requested`).
+- **Keys:** while the opener has focus, its key handler hands every key to the popup
+  (`forward_keys`, or `button_opener` for a Ruwel button). While a control in the popup has focus,
+  the popup's own key handler does the same. A focusable popup is also a Rune key layer, so it gets
+  the keys while the focus is anywhere else. A Ruwel control built inside the popup calls the
+  popup's preview handler first, as Compose does.
+- **Hover:** every hover handler that writes `Ix` goes through `track_hover`. Rune gives the hover
+  to every element under the pointer, also to one under the popup, so Ruwel keeps two hovers while
+  a focusable popup is open: the one behind (`Ix::hover_behind`) and the one in the popups
+  (`Ix::hover_in_popup`). `Ix::hovered` is the second while the pointer is on a popup's panel
+  (`Ix::on_popup`), and the first otherwise. An app's own hover handler must go through
+  `track_hover` too.
+- **Dismissal by the system:** a focusable popup asks Rune to leave a press in the window to the
+  window (`PopupInput::AfterClick`, rune-popup-outside-click.patch): Rune neither closes it on that
+  press nor stops the press, and the outside-click observer closes it after the click. A combo
+  box's list asks for the same (`PopupProperties::dismissed_by_content`): its content closes it on
+  a press outside, but a press on its field is the field's, which toggles the list. A press in
+  another app and the window losing its focus still close a popup. Rune reports each dismissal,
+  and Ruwel passes it to the popup's `on_dismiss`; the speed search's input hides the search on one.
+  Rune closes any other popup that is not focusable on a press outside, which still reaches the
+  window.
+- **Escape:** Rune's host takes Escape before the window only for a grabbing popup
+  (`Runtime::popup_escape`), and Ruwel's popups grab nothing. So Escape goes to the focused
+  control and the popup's own key handlers first, and a focusable popup closes only when they leave
+  it (`forward_keys`). A tooltip never takes Escape.
+- **Placement:** a `PopupPositionProvider` gets the anchor's rectangle on the screen and the
+  screen's size, as Jewel's native renderer gives them (`JDialogRenderer`), and its answer is not
+  clipped to the window. `PopupPlacement::Anchored` becomes Rune's `PopupPosition`: below or beside
+  the anchor, flipped at the screen's edge. The popup's position is rounded down to whole points,
+  as `JDialogRenderer` rounds its window's.
+- **Border and shadow:** the popup draws no shadow in its content. The border follows the IntelliJ
+  Platform's own popups (`popup::native_border`, `Theme::native_popup_border`): none on macOS in the
+  light theme, 1 pt in `Popup.borderColor` on macOS in the dark theme and on Windows and Linux. Jewel
+  draws no border in a native popup on any platform (JEWEL-1481, docs/JEWEL_FINDINGS.md, owner
+  #388). Jewel's dropdown link also skips the click after one that closed its menu (JEWEL-1482);
+  Ruwel's reopens it.
+
+A headless run has no screen. `popup::headless_host` (in every test runtime) and the tooling's
+`--popup-screen 1000` (in every parity run) make Rune stand in for a native host, as the headless
+oracle does: the popups go on a virtual screen that reaches 1000 points past each edge of the
+window, the window does not draw them, and `--snap` writes each popup as a frame of its own.
 
 ## How a control opens a popup
 
@@ -91,45 +141,64 @@ and its key handlers. The popup is attached at the window root, after everything
 content is built inside the closure, so that its controls take hover. Content built later, such as
 virtual rows, must be built inside `ruwel::interaction::in_popup_scope` too.
 
-A popup is placed by Rune's `El::anchored`, or by a `PopupPositionProvider`: Compose's interface,
-given the anchor's rectangle, the window's size and the popup's size. The anchor's rectangle is where
-it is drawn, after the scrolling of every container around it (`Cx::window_layout`), as Compose
-places a popup from its anchor's position in the window: a menu opened from a button in a scrolled
-list goes below the button, not where the button was before the scroll (#306). With `clipping_enabled`, the
-position is then kept inside the window, as Compose's `clipPosition` does. A popup is never larger
-than the window: Compose gives its content the window's size as its maximum, and so does Ruwel, so
-a wider popup is as wide as the window and its text wraps (#267).
+The anchor's rectangle is where it is drawn, after the scrolling of every container around it
+(`Cx::window_layout`), as Compose places a popup from its anchor's position in the window: a menu
+opened from a button in a scrolled list goes below the button, not where the button was before the
+scroll (#306). A popup is at most as large as the screen, as Jewel's native popup is.
+
+## The in-window primitive
+
+`ruwel::in_window_popup::in_window_popup_layer` draws a popup inside its window, over the window's
+content, as Compose's in-window `Popup` does. It takes the same properties and handlers as
+`popup_layer`. It is not recommended, and no Ruwel component uses it: such a popup is clipped to the
+window, cannot reach past its edges, and looks and behaves unlike Jewel's popups. It is there only
+for an app's own special case, such as a popup that must stay inside its window.
+
+It keeps Compose's rules for an in-window focusable popup, not those of Jewel's native popups: open
+it with `in_window_popup::opened`. A shield under it takes every press outside it, the hover and the
+wheel, and a press on the shield closes it and goes no further; the content behind takes no hover
+while it is open. It also differs in three more ways: Rune's `El::anchored` or a position provider
+given the window's size places it, with Compose's `clipPosition` when `clipping_enabled`; it is at
+most as large as the window, so a wider popup's text wraps; and only its shield and Escape close
+it, as Rune reports nothing about it. Its own unit tests in `in_window_popup.rs` check each rule.
 
 ## What it doesn't do yet
 
-- **Closing a popup that isn't focusable on any press outside it.** Such a popup, Compose's default
-  and what Jewel's combo boxes use, leaves the focus, the keys, the hover and the presses to the
-  window (`PopupProperties::NOT_FOCUSABLE`). Compose still closes it on a press outside it. Rune
-  can't see a press without taking it, so its opener closes it when the press moves the focus; see
-  [combo_boxes.md](combo_boxes.md).
+- **Images in a popup.** Rune's popup surface draws no images, so a menu item's icon, a submenu
+  item's chevron and a Got It balloon's image are missing (#548). The parity run records each
+  such control as an allowed difference.
+- **The edges of the popup window.** Jewel rounds its popup window's size down to whole points and
+  cuts the content; Ruwel rounds only the position, as a popup root smaller than its panel would
+  make the panel's text wrap (#550).
+
 - **A popup that opens while another element has focus, or none has.** Its keys need a way to
   reach it without the opener's handler. That needs Rune: the request is our issue #225.
 - **Tab inside the popup.** In Compose, Tab moves the popup's focus from one of its controls to the
   next. Ruwel's popup takes the Tab key and moves the focus nowhere, unless the popup's own key
-  handler moves it, as the menu's does. Speed search needs a text field inside a popup, and that
-  case will be planned together with speed search.
+  handler moves it, as the menu's does.
+- **The window's shadow.** Rune's macOS host opens its panels without a shadow (`setHasShadow(false)`
+  in rune-popup-macos.patch), where macOS draws one around Jewel's popup window. No frame of either
+  side holds the shadow, so the parity run does not see it.
+- **Not run on screen.** The native hosts were measured with Rune's probe (docs/POPUP_HOSTS.md), not
+  with Ruwel's components. Touch on a popup's surface was run on a real Wayland compositor with
+  Rune's touch probe (docs/POPUP_HOSTS.md, section 8).
 
 ## How popups are tested
 
 The `popups` parity fixture opens Jewel's `PopupContainer` and Ruwel's popup from a button. Its
-scenario `open_and_pick` opens the popup, presses its item, and closes it with a press on the opener
+scenario `open_and_pick` opens the popup, presses its item, and closes it with a click on the opener
 and with the middle button outside it. Its scenario `keys_and_escape` opens the popup, presses Space,
 which the popup takes and the button behind it doesn't, and closes the popup with Escape. Both
 compare the tree, the behaviour and the pixels with Jewel's at each step.
 
-The `scrolled_popups` fixture holds an Edit button with its menu and a context menu area inside a
-container that scrolls. Its scenarios `menu` and `context` scroll the container, then open each menu,
-and `menus_follow_their_anchor_as_the_list_scrolls` checks that both go where the headless oracle puts
-Jewel's.
+Each side writes a snap's popups as frames of their own, listed in `<snap>.popups.json` with their
+rectangles. The comparator draws each side's popup frames over its main frame, on a canvas that
+holds the window and every popup, and judges each control there; it also checks each popup's
+rectangle against the oracle's, within one point (`parity/popup_frames.rs`).
 
-The headless oracle gets these right because it sends input to the Compose scene as a desktop
-window does (#233). In Compose, Escape closes a popup through the window's back navigation: the
-window turns an Escape that nothing in the scene takes into a "back" event. The oracle does the
-same. `SceneKeysTest` checks, headless, that keys go to the open popup and not to the content
-behind it, that a press outside is consumed and closes the popup, and that Escape closes it. Unit tests in `popup.rs` check each rule above, and a showcase test opens the Popups
-page's popup, picks an item and closes it with Escape.
+Unit tests in `popup_tests.rs` check that a popup is a native popup (Rune paints it on a surface
+of its own, and the tree holds it under `rune.native_popup/<key>`), where it goes on the screen, how
+the system's dismissals and a click outside close it, that the click reaches what it lands on first,
+that the content behind keeps its hover, and the warning for a popup drawn in the window.
+Each component has a test that its popup is native. The in-window primitive keeps its own tests in
+`in_window_popup.rs`.

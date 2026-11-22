@@ -134,8 +134,9 @@ fn chevron<S: HasIx>(cx: &Cx<S>, t: &Theme, icons: &Icons, b: &SplitButton<S>, s
     let (on_chevron, open, on_open, key) = (b.on_chevron.clone(), b.open.clone(), b.on_open.clone(), b.key);
     r.on_press_tx(move |s: &mut S, tx| {
         tx.instant();
-        // A press, so the menu opens in `Touch`, as from a press on a menu's opener.
-        state_mut(s).input_mode = InputMode::Touch;
+        // The menu is a native popup, whose input mode starts as `Keyboard` however it opens, as
+        // from a press on a menu's opener (`menu::menu_opener_with`).
+        state_mut(s).input_mode = InputMode::Keyboard;
         on_chevron(s);
         if !open(s) { on_open(s) }
         if s.ix().focused.as_deref() != Some(key) { tx.focus(key, false) }

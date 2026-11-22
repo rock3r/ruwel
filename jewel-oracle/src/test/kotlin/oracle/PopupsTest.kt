@@ -97,7 +97,7 @@ class PopupsTest {
         val popup = t["children"]!!.jsonArray.last().jsonObject
         assertEquals("menu", popup["key"]!!.jsonPrimitive.content)
         assertEquals(JsonNull, popup["role"])
-        assertEquals(buildJsonObject { put("anchor", "opener"); put("shadow", 12.0) }, popup["popup"])
+        assertEquals(buildJsonObject { put("anchor", "opener"); put("shadow", 0.0); put("window", "native") }, popup["popup"], "Jewel draws no in-content shadow around a native popup (#388)")
         val opener = t.find("opener")!!.bounds()
         val box = popup.bounds()
         // Jewel's PopupContainer sits below its anchor, 2 dp lower (PopupContainerMetrics.offset).

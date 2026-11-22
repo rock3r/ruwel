@@ -166,7 +166,9 @@ divider held at the first minimum. The step it replaced observed the same pane s
 
 **Minimal repro.** `DropdownLink("Open menu") { selectableItem(selected = false, onClick = {}) { Text("Item") } }`, run with `-Djewel.customPopupRender=true`. Click the link three times. The menu does not open on the third click.
 
-**Effect on Ruwel.** Ruwel's dropdowns should toggle on every click. A scenario that closes a dropdown by clicking its trigger, with the oracle on native popups, needs an allowed difference that names #388 and this entry. Not yet checked whether such a scenario exists.
+**Still in 0.43.** Read again in the sources of Jewel 0.43.0 (`38b420a718f5`): `Link.kt` line 349 and `Dropdown.kt` line 191 still set `skipNextClick` on a `Touch` dismissal while the trigger is hovered, and `JDialogRenderer` still dismisses a focusable popup in `invokeLater` after the release. In the headless oracle, which follows `JDialogRenderer`'s dismissal rules, `dropdown_links/pointer` in its old order (open, close by a click on the link, click again) found no Date item after the third click. That was measured on 0.42, not run again on 0.43.
+
+**Effect on Ruwel.** Ruwel's dropdowns should toggle on every click. One scenario closed a dropdown link by clicking it and then clicked it again: `dropdown_links/pointer`. For #388 it now closes the menu with a click on the link only as its last click on the link, so the swallowed click is not in any scenario and needs no allowed difference. A new scenario that clicks a trigger again after closing its menu with a click needs an allowed difference that names #388 and this entry.
 
 ### A link in a text has no role or name in the semantics tree
 

@@ -460,6 +460,9 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
         false
     };
 
+    // A native popup's root is a surface of its own (`ruwel::popup`): what is inside it neither
+    // overflows nor escapes the window's elements around it.
+    let native_root = |e: &ElementInfo| e.key.as_deref().is_some_and(|k| k.starts_with(rune::runtime::popup_surface::KEY_PREFIX));
     let mut texts_by_layer: HashMap<&str, Vec<(usize, &ElementInfo)>> = HashMap::new();
     let mut controls_by_layer: HashMap<&str, Vec<(usize, &ElementInfo)>> = HashMap::new();
     for (idx, e) in els.iter().enumerate().filter(|(_, e)| present(e)) {
@@ -483,7 +486,10 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
         let [vx, vy, vw, vh] = e.visible;
 
         // 4. Offscreen: check bounds on axes not clipped by a scroll viewport or an interior clip.
-        let off = unmasked_axis_excess(e, 0, viewport.0).max(unmasked_axis_excess(e, 1, viewport.1));
+        // A native popup is a window of its own, placed on the screen: it may lie past the
+        // window's edge (`ruwel::popup`), so nothing inside one is offscreen.
+        let in_native_popup = e.path.contains(rune::runtime::popup_surface::KEY_PREFIX);
+        let off = if in_native_popup { 0.0 } else { unmasked_axis_excess(e, 0, viewport.0).max(unmasked_axis_excess(e, 1, viewport.1)) };
         if off > TOL && (is_text || check_control) {
             push("offscreen", e, off, format!("{off:.1}pt outside the {}x{} window", viewport.0, viewport.1));
         }
@@ -570,6 +576,7 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
             let mut over_x = 0.0_f32;
             let mut cur = e;
             while !cur.raised
+                && !native_root(cur)
                 && let Some(a) = parent_of(cur)
             {
                 if a.scroll_axes[0] {
@@ -593,6 +600,7 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
             let mut over_y = 0.0_f32;
             let mut cur = e;
             while !cur.raised
+                && !native_root(cur)
                 && let Some(a) = parent_of(cur)
             {
                 if a.scroll_axes[1] {
@@ -628,6 +636,7 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
             if e.scrolled[0].abs() < 0.01 {
                 let mut cur = e;
                 while !cur.raised
+                    && !native_root(cur)
                     && let Some(a) = parent_of(cur)
                 {
                     if a.scroll_axes[0] {
@@ -2371,6 +2380,24 @@ mod tests {
         assert!(count_rule(&narrow, "offscreen") > 0, "expected offscreen at 300pt window width, got {narrow:?}");
         let wide = run_view(view, (400.0, 120.0));
         assert_eq!(count_rule(&wide, "offscreen"), 0);
+    }
+
+    /// A native popup is a window of its own (`ruwel::popup`): it may lie past the window's edge,
+    /// and its text past every element of the window around it, without a finding. The same panel
+    /// outside a native popup is offscreen.
+    #[test]
+    fn a_native_popup_past_the_windows_edge_is_not_offscreen() {
+        fn panel(native: bool) -> El {
+            let body = el().key("tip").role("button").h(28.0).fill(Color::WHITE)
+                .child(rune::text("A tooltip wider than the window it belongs to").key("tip_text"));
+            let root = if native { el().native_popup("tip") } else { el() };
+            el().w_full().h_full().child(root.absolute(150.0, 100.0).child(body))
+        }
+        fn native(_: &(), _: &mut Cx<()>) -> El { panel(true) }
+        fn in_window(_: &(), _: &mut Cx<()>) -> El { panel(false) }
+        let vs = run_view(native, (200.0, 120.0));
+        assert!(vs.iter().all(|v| !matches!(v.rule.as_str(), "offscreen" | "escape" | "text-overflow")), "{vs:?}");
+        assert!(count_rule(&run_view(in_window, (200.0, 120.0)), "offscreen") > 0);
     }
 
     // 5. text-overlap -----------------------------------------------------------------------------

@@ -203,6 +203,10 @@ An entry must be in the right file. The comparator checks this in two ways:
   covers a check of another fixture fails as misplaced, and its status names the file to move it
   to. An entry in `shared.json` that covers a fixture's check is misplaced too.
 
+A Jewel-internal key, such as `Jewel.SplitButton.Popup`, is not unique across fixtures, so no entry
+can name it. Its pixel checks name it qualified by the fixture, as `<fixture>:<key>`
+(`split_buttons:Jewel.SplitButton.Popup`), and an entry names that (#389).
+
 An entry applies only to the check it names, and only when that check fails without it. The
 comparator lists every entry in `report.json` (`allowed_differences`, with the `file` that holds
 each entry) and in its output. It fails the run if an entry is stale (it matched no check, or the

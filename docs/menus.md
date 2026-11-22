@@ -1,8 +1,8 @@
 # Menus
 
 `ruwel::menu` is Jewel's `PopupMenu`: a menu of items, separators and submenus that opens in a
-popup drawn inside the window, as Jewel draws its popups by default. The menu and each open submenu
-are focusable popups on Ruwel's popup layer ([popups.md](popups.md)). The menu sits below the
+native popup window, as every Ruwel popup ([popups.md](popups.md)). The menu and each open submenu
+are focusable native popups. The menu sits below the
 control that opens it, and each submenu sits beside its item. A split button opens one from its
 chevron ([split-buttons.md](split-buttons.md)), a dropdown link from its text
 ([dropdown-links.md](dropdown-links.md)), and a right-click opens one at the pointer as a context
@@ -115,13 +115,15 @@ The pointer:
 
 - Hovering an item focuses it, unless a mouse button is held. Hovering a disabled item does
   nothing.
-- Hovering a submenu item opens its submenu. Hovering another item of the same menu closes it.
+- Hovering a submenu item opens its submenu. Hovering another item of the same menu closes it. A
+  click on a submenu item opens its submenu and never closes it, as Jewel 0.43's does.
 - Each menu and submenu keeps a focus of its own, as each popup does in Compose. With the keys in a
   submenu, moving the pointer onto the item that opened it leaves the submenu's item focused, so
   Enter clicks that item.
-- A submenu that fits on neither side of its item is moved inside the window, and may cover the
-  menu under it. Only the submenu takes the pointer there, so the menu's items under it aren't
-  hovered.
+- A submenu goes beside its item on the screen, not in the window: near the window's end it opens
+  past the window's edge, as Jewel's native submenu does. Only at the screen's edge does it move to
+  the other side, or over the menu under it; it then takes the pointer there, so the menu's items
+  under it aren't hovered.
 - When the pointer leaves a menu's items, the item that had the focus loses it. For the menu itself,
   the opener has the focus again, and for a submenu, its item has it. The menu's padding counts as
   outside its items.
@@ -143,25 +145,27 @@ Placement:
 
 | What happens | The menu | `on_dismiss` |
 | --- | --- | --- |
-| A press outside the menu and its submenus, with any button | Closes. The press reaches nothing else. | Called once for each open level, in `Touch` |
+| A click outside the menu and its submenus, with any button | The click reaches what it lands on; then the menu closes, when the button comes up | Called once for each open level, in `Touch` |
 | A press on a menu, outside the submenus over it | Its submenus close, and their item has the focus again | Not called |
 | Escape | Closes | Called once, in `Keyboard` |
 | An item clicked, or run with Enter or Space | Closes, after the item's `on_click` | Called once, in the mode of the last input |
 | The window goes inactive | Stays open | Not called |
 
-The menu switches the input mode to `Keyboard` when the user presses an arrow key, Tab or Escape,
-and to `Touch` when the user presses a mouse button. Hovering an item doesn't change the mode, and
-neither do Enter and Space. So if the user clicks, hovers over an item and then presses Enter, the
-menu closes in `Touch`.
+The menu is a native popup, which in Jewel is a Compose scene of its own with its own input mode
+([NATIVE_POPUPS.md](NATIVE_POPUPS.md)). The menu starts in `Keyboard` however it opens, switches to
+`Keyboard` when the user presses an arrow key, Tab or Escape, and to `Touch` when the user presses a
+mouse button inside the menu. Hovering an item doesn't change the mode, and neither do Enter and
+Space. So if the user clicks the opener, hovers over an item and then presses Enter, the menu closes
+in `Keyboard`, as measured on Jewel's screen. Each submenu has its own mode too, which `MenuState`
+keeps for each open level. A click on a submenu item puts the menu in `Touch`, but its submenu
+starts in `Keyboard`, so Enter on an item there closes the menu in `Keyboard`.
 
-After every kind of closing, the control that opened the menu has the focus again.
+After every kind of closing, the control that opened the menu has the focus again, unless a click
+outside the menu focused another control: that control keeps the focus, as in Jewel.
 
 ## Differences from Jewel
 
-- Compose keeps the input mode for the whole window. Ruwel keeps it in the menu's `MenuState` while
-  the menu is open. A menu opened by Space or Enter on its opener starts in `Keyboard`, and one
-  opened by a press starts in `Touch`. So the mode differs from Jewel's in one case only: the user
-  presses, then opens the menu with a key without using the arrows or Tab first.
+None known.
 
 ## Tests
 

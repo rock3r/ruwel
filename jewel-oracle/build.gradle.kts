@@ -125,6 +125,12 @@ tasks.withType<JavaExec>().configureEach { systemProperty("oracle.repoRoot", roo
 tasks.withType<JavaExec>().configureEach { systemProperty("oracle.jewelSourceCommit", jewelSourceCommit) }
 tasks.withType<Test>().configureEach { systemProperty("oracle.jewelSourceCommit", jewelSourceCommit) }
 
+// Jewel draws its popups in native windows (#388, NativePopups.kt): JewelFlags.useCustomPopupRenderer
+// reads this property when the JVM starts. It is set here, once, for every oracle JVM and every test
+// JVM, so both oracles and the tests see the same Jewel. The oracles fail without it.
+tasks.withType<JavaExec>().configureEach { systemProperty("jewel.customPopupRender", "true") }
+tasks.withType<Test>().configureEach { systemProperty("jewel.customPopupRender", "true") }
+
 tasks.register<JavaExec>("ringProbe") {
     classpath = sourceSets["main"].runtimeClasspath
     mainClass.set("ring.RingProbeKt")
@@ -173,6 +179,12 @@ tasks.register<JavaExec>("onScreenOracle") {
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
     // ring/ScreenCapture.kt calls CoreGraphics and the Objective-C runtime through the FFM API.
     jvmArgs("--enable-native-access=ALL-UNNAMED")
+    // Jewel's JDialogRenderer draws a popup in a window of its own only on the JetBrains Runtime or
+    // with Compose's interop blending; on any other JDK it falls back to the in-window popup. The
+    // toolchain asks only for Java 25, so the JDK can be any vendor's. The oracle turns blending on
+    // always, as Jewel's own on-screen tests and its standalone sample do, so the popups take the same
+    // path on every JDK (#388, docs/NATIVE_POPUPS.md). OnScreenOracle.kt fails without it.
+    systemProperty("compose.interop.blending", "true")
     // -PoracleFocus=real changes the real OS focus (ring/FocusMode.kt, issue #97). Without it the
     // oracle is an accessory app that takes no focus.
     val focus = project.findProperty("oracleFocus") as String?

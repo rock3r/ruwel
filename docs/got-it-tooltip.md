@@ -37,9 +37,9 @@ if s.tip_open {
   as a Compose `BiasAlignment`'s biases: `(0.0, 1.0)` is the bottom centre. The arrow sits 24 pt
   from the balloon's leading edge, or its top edge at the start or the end, so the balloon goes
   24 pt before that point. The offset pushes it further from the anchor.
-- **Near the window's edge.** Nothing flips it. The popup is kept inside the window, as Compose's
-  `clipPosition` keeps Jewel's, and the arrow stays 24 pt in, so it no longer points at the anchor,
-  as in Jewel.
+- **Near the window's edge.** Nothing flips it, and nothing moves it in: the balloon is a native
+  popup window ([popups.md](popups.md)), so it reaches past the window's edge, as Jewel's native
+  balloon does.
 - **Its shape.** A rounded rectangle with 8 pt corners and an arrow 16 pt wide and 8 pt tall on the
   side facing the anchor, kept clear of the corners. The fill is `got_it_tooltip.colors.background`,
   and the 1 pt border is `balloon_border_color`, which Int UI makes the same colour.

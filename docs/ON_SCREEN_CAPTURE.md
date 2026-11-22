@@ -60,6 +60,32 @@ converted goldens.
 `ScreenCaptureTest` checks the parts that run without a display: the byte decoding and the colour
 comparison. The rest runs only on macOS with a display, in `capture_goldens.sh`.
 
+## Native popups
+
+Jewel draws each popup in a window of its own (#388, [NATIVE_POPUPS.md](NATIVE_POPUPS.md)). The
+oracle captures each open popup window as a frame of its own, in the same way as the main window:
+
+1. When a popup window opens, the oracle tags its Metal layer with the colour space of its screen,
+   as it does for the main window. The popup must be on the main window's screen.
+2. At a snap, after the main window's frame (`<snap>.png`), it captures each popup window alone
+   with `CGWindowListCreateImage`, once the popup has stopped changing, as
+   `<snap>.popup.<key>.png`.
+3. It writes `<snap>.popups.json`: for each open popup, its key, its rectangle in pt relative to the
+   main window's content, and its frame file.
+
+The oracle names each popup window by the popup of the headless run at the same place, within one
+point. A popup that is somewhere else, or a popup of the headless run that is not on screen, is a
+bad golden.
+
+A popup's corners are transparent, so its frame keeps the alpha channel. An opaque pixel keeps its
+exact value. A pixel that is not opaque comes premultiplied from the window server, and the oracle
+divides it by its alpha, so its colour can be off by one step. macOS draws the popup's shadow
+outside the popup window, so no frame holds the shadow.
+
+The main window's frame no longer shows the popups. A clocked or timed fixture (below) is the
+exception: its frames are a Compose test's scene, which draws its popups inside the frame, and its
+`<snap>.popups.json` says `"window": "in_frame"`.
+
 ## Clocked fixtures
 
 A clocked fixture (#168) must be drawn at fixed times, and the window's clock can't be paused. So

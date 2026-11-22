@@ -207,8 +207,9 @@ The headless oracle sends keys to the Compose scene as a desktop window does (#2
 `SceneKeys.kt`). The scene gives a key to an open focusable popup, or else to the window's
 content. When nothing takes an Escape key, the oracle turns it into a "back" event, as the window
 does, and an open popup closes. Pointer steps use Compose's test input, which enters the same
-input handler of the scene, so a popup also gets presses, and a press outside it closes it and
-reaches nothing else.
+input handler of the scene, so a popup also gets presses. A click outside a focusable popup reaches
+what it lands on and then closes the popup, and a press outside any other popup closes it, as
+Jewel's native popups do ([NATIVE_POPUPS.md](NATIVE_POPUPS.md)).
 
 ### The wheel
 
@@ -431,9 +432,9 @@ scenario file directly in `scenarios/`, is an error.
 
 ### Popups
 
-A fixture can open an in-window popup, such as Jewel's `PopupContainer` (issue #206). Jewel draws
-its popups inside the window by default. In a Compose test, each open popup is a separate
-semantics root. The harness compares the nodes of a popup like the other nodes. The `popups`
+A fixture can open a popup, such as Jewel's `PopupContainer` (issue #206). Both sides draw it as
+a native popup window ([NATIVE_POPUPS.md](NATIVE_POPUPS.md), [popups.md](popups.md)). In the
+headless oracle's Compose test, each open popup is a separate semantics root. The harness compares the nodes of a popup like the other nodes. The `popups`
 fixture is the example: a button opens a small popup with one button inside.
 
 **Jewel side.** Declare each popup in `popups`:
@@ -466,8 +467,11 @@ the window, and a step could then not reach it. So the oracle checks this for ev
 declares popups, in every scene and scenario, and fails the run with a message that names the
 fixture and the size it found. Give the content `Modifier.fillMaxSize()`.
 
-**Rune side.** Draw the popup in the same window, inside an element at the window root that has
-the popup's key and no role. Rune's tree then has the same shape as the oracle's tree.
+**Rune side.** Open the popup with `ruwel::popup::popup_layer`, which keys its panel with the
+popup's key, with no role, inside the popup's native root (`rune.native_popup/<key>`, which the
+comparator does not count as a control). Rune's tree then has the same shape as the oracle's tree.
+Each run writes the popup as a frame of its own, listed in `<snap>.popups.json`, and the comparator
+checks its rectangle and its pixels.
 
 **Scenarios.** A popup is closed in `normal`, so open it in a scenario step and snap it.
 **Forced-state scenes cannot show a popup.** A forced-state scene is judged at `normal.tree.json`,

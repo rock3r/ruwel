@@ -30,6 +30,7 @@ pub mod scrollbar;
 pub mod tabs;
 pub mod got_it;
 pub mod tooltip;
+pub mod native_popup;
 #[cfg(test)]
 mod state_table;
 pub mod tokens;
@@ -140,6 +141,9 @@ pub struct Theme {
     pub combo_box: ComboBoxStyle,
     /// `JewelTheme.popupContainerStyle`: a popup's container, such as a combo box's list.
     pub popup_container: PopupContainerStyle,
+    /// The border of a native popup window, as the IntelliJ Platform draws it (not Jewel's, which
+    /// draws none; not in Jewel's styling dump).
+    pub native_popup_border: native_popup::NativePopupBorder,
     /// `JewelTheme.menuStyle`.
     pub menu: MenuStyle,
     /// `JewelTheme.tooltipStyle`.
@@ -253,6 +257,7 @@ impl Theme {
             lazy_tree: LazyTreeStyle::light(p),
             combo_box: ComboBoxStyle::light(p),
             popup_container: PopupContainerStyle::light(p),
+            native_popup_border: native_popup::NativePopupBorder::light(),
             tooltip: TooltipStyle::light(p),
             got_it_tooltip: GotItTooltipStyle::light(p),
             got_it_button: got_it::got_it_button_light(p),
@@ -314,6 +319,7 @@ impl Theme {
             lazy_tree: LazyTreeStyle::dark(p),
             combo_box: ComboBoxStyle::dark(p),
             popup_container: PopupContainerStyle::dark(p),
+            native_popup_border: native_popup::NativePopupBorder::dark(),
             tooltip: TooltipStyle::dark(p),
             got_it_tooltip: GotItTooltipStyle::dark(p),
             got_it_button: got_it::got_it_button_dark(p),

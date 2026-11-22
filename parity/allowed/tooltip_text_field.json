@@ -73,7 +73,7 @@
         "field": "chrome_ratio"
       },
       "allow": {
-        "max": 0.24
+        "max": 0.15
       },
       "reason": "On Jewel 0.43 with Compose 1.13, the text field's tooltip shows again after the release of a press, and at field_shown_again it sits 8 points further left (x 80) than on Jewel 0.42, where Ruwel draws it (x 88). Not explained yet (#482). Measured on screen at 2x in gate run 44929494888: chrome 0.2181.",
       "owner": "#482"
@@ -132,6 +132,37 @@
         "rune": "hidden"
       },
       "reason": "On Jewel 0.43 with Compose 1.13, the text field's tooltip shows again after the release of a press, and at field_shown_again it sits 8 points further left (x 80) than on Jewel 0.42, where Ruwel draws it (x 88). Not explained yet (#482). At field_released only Jewel's frame shows the tooltip, measured on screen at 2x in gate run 44929494888.",
+      "owner": "#482"
+    },
+    {
+      "id": "tooltip-text-field-0-43-tip-window-after-release",
+      "check": "tree",
+      "target": {
+        "component": "ttf_tip",
+        "field": "popup_window"
+      },
+      "allow": {
+        "rune": "closed"
+      },
+      "reason": "On Jewel 0.43 with Compose 1.13, the text field's tooltip shows again 512 ms after the release of a press (field_released of field_press), where Ruwel shows none, as tooltip-text-field-0-43-tip-after-release records for the tree. The oracle lists that tooltip in field_released.popups.json, so the popup check finds it open in Jewel and closed in Ruwel. Measured in the on-screen run of #435 with #438.",
+      "owner": "#482"
+    },
+    {
+      "id": "tooltip-text-field-0-43-tip-window-x",
+      "check": "tree",
+      "target": {
+        "component": "ttf_tip",
+        "field": "popup_rect"
+      },
+      "allow": {
+        "rune": [
+          88.0,
+          54.0,
+          103.0,
+          33.5
+        ]
+      },
+      "reason": "On Jewel 0.43 with Compose 1.13, the tooltip that showed again after the release stays at x 80 when the pointer moves (field_shown_again of field_press); Ruwel's opens at the moved pointer, x 88, as tooltip-text-field-0-43-tip-x records for the tree. The popup check compares the rectangles in field_shown_again.popups.json: Jewel [80, 54, 103, 33.5], Ruwel [88, 54, 103, 33.5], measured in the on-screen run of #435 with #438.",
       "owner": "#482"
     }
   ]

@@ -91,4 +91,22 @@ class ScreenCaptureTest {
         assertEquals(listOf("drew #3574F0, captured nothing"), ScreenCapture.colourMismatches(listOf(0x3574F0), emptyList()))
         for (c in listOf(0x3574F0, 0x3369D6, 0xDFE1E5, 0x868A91, 0x6F737A)) assertTrue(c in drawn, "#%06X".format(c))
     }
+
+    /**
+     * A native popup's window (#388) has transparent corners: its capture keeps the alpha. An opaque
+     * pixel keeps its exact value, a premultiplied one is divided by its alpha, and a capture with
+     * nothing visible is still refused as a window that is not on screen.
+     */
+    @Test
+    fun aTranslucentWindowKeepsItsAlpha() {
+        // #3574F0 opaque, then #3574F0 at alpha 0x80 premultiplied (0x1B, 0x3A, 0x78), which reads back as #3674EF, then nothing.
+        val raw = bytes(0xF0, 0x74, 0x35, 0xFF, 0x78, 0x3A, 0x1B, 0x80, 0, 0, 0, 0)
+        val px = ScreenCapture.decode(raw, 3, 1, 12, 32, 8, bgra, translucent = true)
+        assertEquals(0xFF3574F0.toInt(), px[0])
+        assertEquals(0x80, px[1] ushr 24)
+        assertEquals(listOf(0x36, 0x74, 0xEF), listOf((px[1] shr 16) and 255, (px[1] shr 8) and 255, px[1] and 255))
+        assertEquals(0, px[2])
+        assertFailsWith<ScreenCapture.NotOpaque> { ScreenCapture.decode(bytes(0, 0, 0, 0), 1, 1, 4, 32, 8, bgra, translucent = true) }
+        assertFailsWith<ScreenCapture.NotOpaque> { ScreenCapture.decode(raw, 3, 1, 12, 32, 8, bgra) }
+    }
 }

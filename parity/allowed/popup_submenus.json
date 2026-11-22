@@ -3,196 +3,466 @@
   "version": 1,
   "entries": [
     {
-      "id": "popup-submenus-0-43-new-menu-open",
-      "check": "tree",
-      "target": {
-        "component": "new_menu",
-        "field": "presence"
-      },
-      "allow": {
-        "rune": "absent"
-      },
-      "reason": "Jewel 0.43 keeps a submenu open after a click on its hovered item (JEWEL-1462), so at real_submenus_new_clicked_closed of the toggle scenario Jewel's tree still has the New submenu and its items. Ruwel closes the submenu, as Jewel 0.42 did. Recorded from the headless run, before the on-screen gate. Ruwel should follow Jewel (#480).",
-      "owner": "#480"
-    },
-    {
-      "id": "popup-submenus-0-43-file-open",
-      "check": "tree",
-      "target": {
-        "component": "file",
-        "field": "presence"
-      },
-      "allow": {
-        "rune": "absent"
-      },
-      "reason": "Jewel 0.43 keeps a submenu open after a click on its hovered item (JEWEL-1462), so at real_submenus_new_clicked_closed of the toggle scenario Jewel's tree still has the New submenu and its items. Ruwel closes the submenu, as Jewel 0.42 did. Recorded from the headless run, before the on-screen gate. Ruwel should follow Jewel (#480).",
-      "owner": "#480"
-    },
-    {
-      "id": "popup-submenus-0-43-folder-open",
-      "check": "tree",
-      "target": {
-        "component": "folder",
-        "field": "presence"
-      },
-      "allow": {
-        "rune": "absent"
-      },
-      "reason": "Jewel 0.43 keeps a submenu open after a click on its hovered item (JEWEL-1462), so at real_submenus_new_clicked_closed of the toggle scenario Jewel's tree still has the New submenu and its items. Ruwel closes the submenu, as Jewel 0.42 did. Recorded from the headless run, before the on-screen gate. Ruwel should follow Jewel (#480).",
-      "owner": "#480"
-    },
-    {
-      "id": "popup-submenus-0-43-template-open",
-      "check": "tree",
-      "target": {
-        "component": "template",
-        "field": "presence"
-      },
-      "allow": {
-        "rune": "absent"
-      },
-      "reason": "Jewel 0.43 keeps a submenu open after a click on its hovered item (JEWEL-1462), so at real_submenus_new_clicked_closed of the toggle scenario Jewel's tree still has the New submenu and its items. Ruwel closes the submenu, as Jewel 0.42 did. Recorded from the headless run, before the on-screen gate. Ruwel should follow Jewel (#480).",
-      "owner": "#480"
-    },
-    {
-      "id": "popup-submenus-0-43-file-menu-clicked",
+      "id": "template-menu-real-submenus-java-focused-chrome-ratio",
       "check": "pixels",
       "target": {
-        "component": "file_menu",
-        "scene": "real_submenus_new_clicked_closed",
+        "component": "template_menu",
+        "scene": "real_submenus_java_focused",
         "field": "chrome_ratio"
       },
       "allow": {
-        "max": 0.0346
+        "max": 0.0279
       },
-      "reason": "Jewel 0.43 keeps the New submenu open after the click on its hovered item (JEWEL-1462); Ruwel closes it, as Jewel 0.42 did. At this snap Jewel's submenu covers part of the File menu, and its hovered row stays highlighted, so the menu's chrome differs. Ruwel should follow Jewel (#480). Measured on screen at 2x in gate run 44929494888: chrome 0.03137.",
-      "owner": "#480"
+      "reason": "The edge of a native popup window: Jewel's JDialogRenderer rounds the window's size down to whole points and cuts its content, and the oracle's capture of the anti-aliased rounded corners comes premultiplied from the window server and is divided by its alpha; Ruwel's popup keeps its half point and Rune writes straight alpha. In tooltips/label_shown, a clocked fixture whose oracle draws its tooltip in the scene frame, the oracle's tooltip is at y 54.5 and Ruwel's native one at the whole point 54. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.0253.",
+      "owner": "#550"
     },
     {
-      "id": "popup-submenus-0-43-file-menu-box-clicked",
+      "id": "template-menu-real-submenus-kotlin-hovered-chrome-ratio",
       "check": "pixels",
       "target": {
-        "component": "file_menu_box",
-        "scene": "real_submenus_new_clicked_closed",
+        "component": "template_menu",
+        "scene": "real_submenus_kotlin_hovered",
         "field": "chrome_ratio"
       },
       "allow": {
-        "max": 0.063
+        "max": 0.0279
       },
-      "reason": "Jewel 0.43 keeps the New submenu open after the click on its hovered item (JEWEL-1462); Ruwel closes it, as Jewel 0.42 did. At this snap Jewel's submenu covers part of the File menu, and its hovered row stays highlighted, so the menu's chrome differs. Ruwel should follow Jewel (#480). Measured on screen at 2x in gate run 44929494888: chrome 0.05721.",
-      "owner": "#480"
+      "reason": "The edge of a native popup window: Jewel's JDialogRenderer rounds the window's size down to whole points and cuts its content, and the oracle's capture of the anti-aliased rounded corners comes premultiplied from the window server and is divided by its alpha; Ruwel's popup keeps its half point and Rune writes straight alpha. In tooltips/label_shown, a clocked fixture whose oracle draws its tooltip in the scene frame, the oracle's tooltip is at y 54.5 and Ruwel's native one at the whole point 54. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.0253.",
+      "owner": "#550"
     },
     {
-      "id": "popup-submenus-0-43-new-clicked",
+      "id": "template-menu-real-submenus-nested-open-chrome-ratio",
       "check": "pixels",
       "target": {
-        "component": "new",
-        "scene": "real_submenus_new_clicked_closed",
+        "component": "template_menu",
+        "scene": "real_submenus_nested_open",
         "field": "chrome_ratio"
       },
       "allow": {
-        "max": 0.184
+        "max": 0.0279
       },
-      "reason": "Jewel 0.43 keeps the New submenu open after the click on its hovered item (JEWEL-1462); Ruwel closes it, as Jewel 0.42 did. At this snap Jewel's submenu covers part of the File menu, and its hovered row stays highlighted, so the menu's chrome differs. Ruwel should follow Jewel (#480). Measured on screen at 2x in gate run 44929494888: chrome 0.1669.",
-      "owner": "#480"
+      "reason": "The edge of a native popup window: Jewel's JDialogRenderer rounds the window's size down to whole points and cuts its content, and the oracle's capture of the anti-aliased rounded corners comes premultiplied from the window server and is divided by its alpha; Ruwel's popup keeps its half point and Rune writes straight alpha. In tooltips/label_shown, a clocked fixture whose oracle draws its tooltip in the scene frame, the oracle's tooltip is at y 54.5 and Ruwel's native one at the whole point 54. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.0253.",
+      "owner": "#550"
     },
     {
-      "id": "popup-submenus-0-43-open-clicked",
+      "id": "template-menu-real-submenus-template-hovered-chrome-ratio",
       "check": "pixels",
       "target": {
-        "component": "open",
-        "scene": "real_submenus_new_clicked_closed",
+        "component": "template_menu",
+        "scene": "real_submenus_template_hovered",
         "field": "chrome_ratio"
       },
       "allow": {
-        "max": 0.202
+        "max": 0.0279
       },
-      "reason": "Jewel 0.43 keeps the New submenu open after the click on its hovered item (JEWEL-1462); Ruwel closes it, as Jewel 0.42 did. At this snap Jewel's submenu covers part of the File menu, and its hovered row stays highlighted, so the menu's chrome differs. Ruwel should follow Jewel (#480). Measured on screen at 2x in gate run 44929494888: chrome 0.1833.",
-      "owner": "#480"
+      "reason": "The edge of a native popup window: Jewel's JDialogRenderer rounds the window's size down to whole points and cuts its content, and the oracle's capture of the anti-aliased rounded corners comes premultiplied from the window server and is divided by its alpha; Ruwel's popup keeps its half point and Rune writes straight alpha. In tooltips/label_shown, a clocked fixture whose oracle draws its tooltip in the scene frame, the oracle's tooltip is at y 54.5 and Ruwel's native one at the whole point 54. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.0253.",
+      "owner": "#550"
     },
     {
-      "id": "popup-submenus-0-43-recent-clicked",
+      "id": "end-dark-real-submenus-end-format-hovered-chrome-ratio",
       "check": "pixels",
       "target": {
-        "component": "recent",
-        "scene": "real_submenus_new_clicked_closed",
+        "component": "end_dark",
+        "scene": "real_submenus_end_format_hovered",
         "field": "chrome_ratio"
       },
       "allow": {
-        "max": 0.209
+        "max": 0.0577
       },
-      "reason": "Jewel 0.43 keeps the New submenu open after the click on its hovered item (JEWEL-1462); Ruwel closes it, as Jewel 0.42 did. At this snap Jewel's submenu covers part of the File menu, and its hovered row stays highlighted, so the menu's chrome differs. Ruwel should follow Jewel (#480). Measured on screen at 2x in gate run 44929494888: chrome 0.1895.",
-      "owner": "#480"
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.05239.",
+      "owner": "#388"
     },
     {
-      "id": "popup-submenus-0-43-close-clicked",
+      "id": "end-export-real-submenus-end-export-hovered-chrome-ratio",
       "check": "pixels",
       "target": {
-        "component": "close",
-        "scene": "real_submenus_new_clicked_closed",
+        "component": "end_export",
+        "scene": "real_submenus_end_export_hovered",
         "field": "chrome_ratio"
       },
       "allow": {
-        "max": 0.0562
+        "max": 0.0422
       },
-      "reason": "Jewel 0.43 keeps the New submenu open after the click on its hovered item (JEWEL-1462); Ruwel closes it, as Jewel 0.42 did. At this snap Jewel's submenu covers part of the File menu, and its hovered row stays highlighted, so the menu's chrome differs. Ruwel should follow Jewel (#480). Measured on screen at 2x in gate run 44929494888: chrome 0.05103.",
-      "owner": "#480"
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03827.",
+      "owner": "#388"
     },
     {
-      "id": "popup-submenus-0-43-new-menu-frame",
+      "id": "end-export-real-submenus-end-format-hovered-chrome-ratio",
       "check": "pixels",
       "target": {
-        "component": "new_menu",
-        "scene": "real_submenus_new_clicked_closed",
-        "field": "presence"
+        "component": "end_export",
+        "scene": "real_submenus_end_format_hovered",
+        "field": "chrome_ratio"
       },
       "allow": {
-        "rune": "hidden"
+        "max": 0.0422
       },
-      "reason": "Jewel 0.43 keeps the New submenu open after the click on its hovered item (JEWEL-1462); Ruwel closes it, as Jewel 0.42 did. At this snap Jewel's submenu covers part of the File menu, and its hovered row stays highlighted, so the menu's chrome differs. Ruwel should follow Jewel (#480). The submenu's node and its items show only in Jewel's frame, measured on screen at 2x in gate run 44929494888.",
-      "owner": "#480"
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03827.",
+      "owner": "#388"
     },
     {
-      "id": "popup-submenus-0-43-file-frame",
+      "id": "end-export-real-submenus-press-on-other-button-chrome-ratio",
       "check": "pixels",
       "target": {
-        "component": "file",
-        "scene": "real_submenus_new_clicked_closed",
-        "field": "presence"
+        "component": "end_export",
+        "scene": "real_submenus_press_on_other_button",
+        "field": "chrome_ratio"
       },
       "allow": {
-        "rune": "hidden"
+        "max": 0.0429
       },
-      "reason": "Jewel 0.43 keeps the New submenu open after the click on its hovered item (JEWEL-1462); Ruwel closes it, as Jewel 0.42 did. At this snap Jewel's submenu covers part of the File menu, and its hovered row stays highlighted, so the menu's chrome differs. Ruwel should follow Jewel (#480). The submenu's node and its items show only in Jewel's frame, measured on screen at 2x in gate run 44929494888.",
-      "owner": "#480"
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03898.",
+      "owner": "#388"
     },
     {
-      "id": "popup-submenus-0-43-folder-frame",
+      "id": "end-export-menu-real-submenus-end-export-hovered-chrome-ratio",
       "check": "pixels",
       "target": {
-        "component": "folder",
-        "scene": "real_submenus_new_clicked_closed",
-        "field": "presence"
+        "component": "end_export_menu",
+        "scene": "real_submenus_end_export_hovered",
+        "field": "chrome_ratio"
       },
       "allow": {
-        "rune": "hidden"
+        "max": 0.16
       },
-      "reason": "Jewel 0.43 keeps the New submenu open after the click on its hovered item (JEWEL-1462); Ruwel closes it, as Jewel 0.42 did. At this snap Jewel's submenu covers part of the File menu, and its hovered row stays highlighted, so the menu's chrome differs. Ruwel should follow Jewel (#480). The submenu's node and its items show only in Jewel's frame, measured on screen at 2x in gate run 44929494888.",
-      "owner": "#480"
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.145.",
+      "owner": "#388"
     },
     {
-      "id": "popup-submenus-0-43-template-frame",
+      "id": "end-export-menu-real-submenus-end-format-hovered-chrome-ratio",
       "check": "pixels",
       "target": {
-        "component": "template",
-        "scene": "real_submenus_new_clicked_closed",
-        "field": "presence"
+        "component": "end_export_menu",
+        "scene": "real_submenus_end_format_hovered",
+        "field": "chrome_ratio"
       },
       "allow": {
-        "rune": "hidden"
+        "max": 0.139
       },
-      "reason": "Jewel 0.43 keeps the New submenu open after the click on its hovered item (JEWEL-1462); Ruwel closes it, as Jewel 0.42 did. At this snap Jewel's submenu covers part of the File menu, and its hovered row stays highlighted, so the menu's chrome differs. Ruwel should follow Jewel (#480). The submenu's node and its items show only in Jewel's frame, measured on screen at 2x in gate run 44929494888.",
-      "owner": "#480"
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.1257.",
+      "owner": "#388"
+    },
+    {
+      "id": "end-format-real-submenus-end-export-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "end_format",
+        "scene": "real_submenus_end_export_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0445
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.04038.",
+      "owner": "#388"
+    },
+    {
+      "id": "end-format-real-submenus-end-format-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "end_format",
+        "scene": "real_submenus_end_format_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0432
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03927.",
+      "owner": "#388"
+    },
+    {
+      "id": "end-format-menu-real-submenus-end-format-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "end_format_menu",
+        "scene": "real_submenus_end_format_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.165
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.1491.",
+      "owner": "#388"
+    },
+    {
+      "id": "end-history-real-submenus-end-export-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "end_history",
+        "scene": "real_submenus_end_export_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0435
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03949.",
+      "owner": "#388"
+    },
+    {
+      "id": "end-history-real-submenus-end-format-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "end_history",
+        "scene": "real_submenus_end_format_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0435
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03949.",
+      "owner": "#388"
+    },
+    {
+      "id": "end-history-real-submenus-press-on-other-button-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "end_history",
+        "scene": "real_submenus_press_on_other_button",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0423
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03845.",
+      "owner": "#388"
+    },
+    {
+      "id": "end-light-real-submenus-end-format-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "end_light",
+        "scene": "real_submenus_end_format_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0558
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.05072.",
+      "owner": "#388"
+    },
+    {
+      "id": "end-pdf-real-submenus-end-export-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "end_pdf",
+        "scene": "real_submenus_end_export_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0319
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02895.",
+      "owner": "#388"
+    },
+    {
+      "id": "end-pdf-real-submenus-end-format-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "end_pdf",
+        "scene": "real_submenus_end_format_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0313
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.0284.",
+      "owner": "#388"
+    },
+    {
+      "id": "end-png-real-submenus-end-export-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "end_png",
+        "scene": "real_submenus_end_export_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0293
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02657.",
+      "owner": "#388"
+    },
+    {
+      "id": "end-png-real-submenus-end-format-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "end_png",
+        "scene": "real_submenus_end_format_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0306
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02775.",
+      "owner": "#388"
+    },
+    {
+      "id": "end-print-real-submenus-end-export-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "end_print",
+        "scene": "real_submenus_end_export_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0284
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02581.",
+      "owner": "#388"
+    },
+    {
+      "id": "end-print-real-submenus-end-format-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "end_print",
+        "scene": "real_submenus_end_format_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0284
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02581.",
+      "owner": "#388"
+    },
+    {
+      "id": "end-print-real-submenus-press-on-other-button-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "end_print",
+        "scene": "real_submenus_press_on_other_button",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.029
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02632.",
+      "owner": "#388"
+    },
+    {
+      "id": "end-quit-real-submenus-end-export-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "end_quit",
+        "scene": "real_submenus_end_export_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0294
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02669.",
+      "owner": "#388"
+    },
+    {
+      "id": "end-quit-real-submenus-end-format-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "end_quit",
+        "scene": "real_submenus_end_format_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0294
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02669.",
+      "owner": "#388"
+    },
+    {
+      "id": "end-quit-real-submenus-press-on-other-button-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "end_quit",
+        "scene": "real_submenus_press_on_other_button",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.03
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02721.",
+      "owner": "#388"
+    },
+    {
+      "id": "tools-button-real-submenus-end-export-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "tools_button",
+        "scene": "real_submenus_end_export_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0357
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.0324.",
+      "owner": "#388"
+    },
+    {
+      "id": "tools-button-real-submenus-end-format-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "tools_button",
+        "scene": "real_submenus_end_format_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0357
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.0324.",
+      "owner": "#388"
+    },
+    {
+      "id": "tools-button-real-submenus-press-on-other-button-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "tools_button",
+        "scene": "real_submenus_press_on_other_button",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0357
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.0324.",
+      "owner": "#388"
+    },
+    {
+      "id": "tools-menu-box-real-submenus-end-export-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "tools_menu_box",
+        "scene": "real_submenus_end_export_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.104
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.09387.",
+      "owner": "#388"
+    },
+    {
+      "id": "tools-menu-box-real-submenus-end-format-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "tools_menu_box",
+        "scene": "real_submenus_end_format_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.104
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.09387.",
+      "owner": "#388"
+    },
+    {
+      "id": "tools-menu-box-real-submenus-press-on-other-button-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "tools_menu_box",
+        "scene": "real_submenus_press_on_other_button",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.128
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.1161.",
+      "owner": "#388"
     }
   ]
 }

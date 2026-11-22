@@ -178,24 +178,26 @@ mod tests {
     }
 
     /// A click on the chevron runs its action, opens the menu and focuses the button; a second click
-    /// on it is a press outside the open menu, which closes it and runs nothing (scenario `pointer`).
-    /// A disabled split button takes no click.
+    /// on it is a click outside the open menu, which reaches the chevron, runs its action again, and
+    /// then closes the menu, as Jewel's native popup does (scenario `pointer`). A disabled split
+    /// button takes no click.
     #[test]
-    fn the_chevron_opens_the_menu_and_a_second_click_only_closes_it() {
+    fn the_chevron_opens_the_menu_and_a_second_click_closes_it() {
         let mut rt = runtime::<State>();
         click(&mut rt, "sb_run_chevron");
         assert_eq!((rt.state.open[0], rt.state.ix.focused.as_deref(), rt.state.clicked.as_slice()), (true, Some("sb_run"), &["sb_run_chevron"][..]));
         click(&mut rt, "sb_run_chevron");
-        assert_eq!((rt.state.open[0], rt.state.clicked.as_slice()), (false, &["sb_run_chevron"][..]));
+        assert_eq!((rt.state.open[0], rt.state.clicked.as_slice()), (false, &["sb_run_chevron", "sb_run_chevron"][..]));
         click(&mut rt, "sb_run_off_chevron");
         click(&mut rt, "sb_run_off");
-        assert_eq!(rt.state.clicked.as_slice(), &["sb_run_chevron"][..]);
+        assert_eq!(rt.state.clicked.as_slice(), &["sb_run_chevron", "sb_run_chevron"][..]);
     }
 
-    /// A click on the chevron opens the menu in `Touch`, even after a Space press on the button
-    /// that the focus left before the release.
+    /// A click on the chevron opens the menu in `Keyboard`, as every native popup starts (each of
+    /// Jewel's has an input mode of its own), even after a Space press on the button that the focus
+    /// left before the release.
     #[test]
-    fn the_chevron_opens_the_menu_in_touch() {
+    fn the_chevron_opens_the_menu_in_keyboard() {
         let space = || ev(Key::Text(" ".into()));
         let mut rt = runtime::<State>();
         press(&mut rt, Key::Tab);
@@ -203,6 +205,6 @@ mod tests {
         press(&mut rt, Key::Tab);
         rt.key_up(space()); settle(&mut rt);
         click(&mut rt, "sb_run_chevron");
-        assert_eq!((rt.state.open[0], rt.state.menus[0].input_mode), (true, ruwel::menu::InputMode::Touch));
+        assert_eq!((rt.state.open[0], rt.state.menus[0].input_mode), (true, ruwel::menu::InputMode::Keyboard));
     }
 }

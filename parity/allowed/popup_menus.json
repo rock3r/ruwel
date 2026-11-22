@@ -1,0 +1,594 @@
+{
+  "$comment": "Known differences from Jewel in the popup_menus fixture. Every entry must apply in every run, or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.",
+  "version": 1,
+  "entries": [
+    {
+      "id": "copy-real-menu-copy-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "copy",
+        "scene": "real_menu_copy_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0319
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02894.",
+      "owner": "#548"
+    },
+    {
+      "id": "copy-real-menu-cut-focused-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "copy",
+        "scene": "real_menu_cut_focused",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0306
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02777.",
+      "owner": "#548"
+    },
+    {
+      "id": "copy-real-menu-cut-pressed-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "copy",
+        "scene": "real_menu_cut_pressed",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0306
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02777.",
+      "owner": "#548"
+    },
+    {
+      "id": "copy-real-menu-cut-pressed-out-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "copy",
+        "scene": "real_menu_cut_pressed_out",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0306
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02777.",
+      "owner": "#548"
+    },
+    {
+      "id": "copy-real-menu-on-padding-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "copy",
+        "scene": "real_menu_on_padding",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0306
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02777.",
+      "owner": "#548"
+    },
+    {
+      "id": "copy-real-menu-on-separator-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "copy",
+        "scene": "real_menu_on_separator",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0319
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02894.",
+      "owner": "#548"
+    },
+    {
+      "id": "copy-real-menu-open-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "copy",
+        "scene": "real_menu_open",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0306
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02777.",
+      "owner": "#548"
+    },
+    {
+      "id": "copy-real-menu-paste-clicked-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "copy",
+        "scene": "real_menu_paste_clicked",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0306
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02777.",
+      "owner": "#548"
+    },
+    {
+      "id": "copy-real-menu-paste-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "copy",
+        "scene": "real_menu_paste_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0306
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02777.",
+      "owner": "#548"
+    },
+    {
+      "id": "copy-real-menu-select-all-focused-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "copy",
+        "scene": "real_menu_select_all_focused",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0306
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02777.",
+      "owner": "#548"
+    },
+    {
+      "id": "copy-right-down-outside-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "copy",
+        "scene": "right_down_outside",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0306
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02777.",
+      "owner": "#548"
+    },
+    {
+      "id": "cut-real-menu-copy-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "cut",
+        "scene": "real_menu_copy_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0283
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02564.",
+      "owner": "#548"
+    },
+    {
+      "id": "cut-real-menu-cut-focused-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "cut",
+        "scene": "real_menu_cut_focused",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0289
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02626.",
+      "owner": "#548"
+    },
+    {
+      "id": "cut-real-menu-cut-pressed-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "cut",
+        "scene": "real_menu_cut_pressed",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0289
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02626.",
+      "owner": "#548"
+    },
+    {
+      "id": "cut-real-menu-cut-pressed-out-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "cut",
+        "scene": "real_menu_cut_pressed_out",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0289
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02626.",
+      "owner": "#548"
+    },
+    {
+      "id": "cut-real-menu-on-padding-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "cut",
+        "scene": "real_menu_on_padding",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0283
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02564.",
+      "owner": "#548"
+    },
+    {
+      "id": "cut-real-menu-on-separator-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "cut",
+        "scene": "real_menu_on_separator",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0283
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02564.",
+      "owner": "#548"
+    },
+    {
+      "id": "cut-real-menu-open-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "cut",
+        "scene": "real_menu_open",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0283
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02564.",
+      "owner": "#548"
+    },
+    {
+      "id": "cut-real-menu-paste-clicked-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "cut",
+        "scene": "real_menu_paste_clicked",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0289
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02626.",
+      "owner": "#548"
+    },
+    {
+      "id": "cut-real-menu-paste-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "cut",
+        "scene": "real_menu_paste_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0283
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02564.",
+      "owner": "#548"
+    },
+    {
+      "id": "cut-real-menu-select-all-focused-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "cut",
+        "scene": "real_menu_select_all_focused",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0283
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02564.",
+      "owner": "#548"
+    },
+    {
+      "id": "cut-right-down-outside-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "cut",
+        "scene": "right_down_outside",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0283
+      },
+      "reason": "Rune's popup surface draws no images (rune-popup-surface.patch), so the icon or image this control holds is missing from Ruwel's native popup, where Jewel draws it. Every Ruwel popup is a native popup window since #389. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02564.",
+      "owner": "#548"
+    },
+    {
+      "id": "dark-copy-real-dark-menu-open-copy-selected-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_copy",
+        "scene": "real_dark_menu_open_copy_selected",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0461
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.04186.",
+      "owner": "#388"
+    },
+    {
+      "id": "dark-copy-real-dark-menu-reopened-copy-selected-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_copy",
+        "scene": "real_dark_menu_reopened_copy_selected",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0461
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.04186.",
+      "owner": "#388"
+    },
+    {
+      "id": "dark-copy-real-dark-menu-select-all-focused-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_copy",
+        "scene": "real_dark_menu_select_all_focused",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0383
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03476.",
+      "owner": "#388"
+    },
+    {
+      "id": "dark-copy-real-dark-menu-select-all-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_copy",
+        "scene": "real_dark_menu_select_all_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0383
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03476.",
+      "owner": "#388"
+    },
+    {
+      "id": "dark-cut-real-dark-menu-open-copy-selected-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_cut",
+        "scene": "real_dark_menu_open_copy_selected",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0356
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03231.",
+      "owner": "#388"
+    },
+    {
+      "id": "dark-cut-real-dark-menu-reopened-copy-selected-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_cut",
+        "scene": "real_dark_menu_reopened_copy_selected",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0356
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03231.",
+      "owner": "#388"
+    },
+    {
+      "id": "dark-cut-real-dark-menu-select-all-focused-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_cut",
+        "scene": "real_dark_menu_select_all_focused",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0356
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03231.",
+      "owner": "#388"
+    },
+    {
+      "id": "dark-cut-real-dark-menu-select-all-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_cut",
+        "scene": "real_dark_menu_select_all_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0356
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03231.",
+      "owner": "#388"
+    },
+    {
+      "id": "dark-menu-box-real-dark-menu-open-copy-selected-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_menu_box",
+        "scene": "real_dark_menu_open_copy_selected",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.099
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.08997.",
+      "owner": "#388"
+    },
+    {
+      "id": "dark-menu-box-real-dark-menu-reopened-copy-selected-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_menu_box",
+        "scene": "real_dark_menu_reopened_copy_selected",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.099
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.08997.",
+      "owner": "#388"
+    },
+    {
+      "id": "dark-menu-box-real-dark-menu-select-all-focused-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_menu_box",
+        "scene": "real_dark_menu_select_all_focused",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.099
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.08997.",
+      "owner": "#388"
+    },
+    {
+      "id": "dark-menu-box-real-dark-menu-select-all-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_menu_box",
+        "scene": "real_dark_menu_select_all_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.099
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.08997.",
+      "owner": "#388"
+    },
+    {
+      "id": "dark-menu-open-real-dark-menu-open-copy-selected-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_menu_open",
+        "scene": "real_dark_menu_open_copy_selected",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0335
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03038.",
+      "owner": "#388"
+    },
+    {
+      "id": "dark-menu-open-real-dark-menu-reopened-copy-selected-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_menu_open",
+        "scene": "real_dark_menu_reopened_copy_selected",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0335
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03038.",
+      "owner": "#388"
+    },
+    {
+      "id": "dark-menu-open-real-dark-menu-select-all-focused-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_menu_open",
+        "scene": "real_dark_menu_select_all_focused",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0335
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03038.",
+      "owner": "#388"
+    },
+    {
+      "id": "dark-menu-open-real-dark-menu-select-all-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_menu_open",
+        "scene": "real_dark_menu_select_all_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0335
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03038.",
+      "owner": "#388"
+    },
+    {
+      "id": "dark-select-all-real-dark-menu-open-copy-selected-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_select_all",
+        "scene": "real_dark_menu_open_copy_selected",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0253
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02291.",
+      "owner": "#388"
+    },
+    {
+      "id": "dark-select-all-real-dark-menu-reopened-copy-selected-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_select_all",
+        "scene": "real_dark_menu_reopened_copy_selected",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0253
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.02291.",
+      "owner": "#388"
+    },
+    {
+      "id": "dark-select-all-real-dark-menu-select-all-focused-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_select_all",
+        "scene": "real_dark_menu_select_all_focused",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0331
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03004.",
+      "owner": "#388"
+    },
+    {
+      "id": "dark-select-all-real-dark-menu-select-all-hovered-chrome-ratio",
+      "check": "pixels",
+      "target": {
+        "component": "dark_select_all",
+        "scene": "real_dark_menu_select_all_hovered",
+        "field": "chrome_ratio"
+      },
+      "allow": {
+        "max": 0.0331
+      },
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Where the control holds an icon or a submenu chevron, Rune's popup surface also draws no image (#548). Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.03004.",
+      "owner": "#388"
+    }
+  ]
+}

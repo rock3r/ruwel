@@ -111,7 +111,9 @@ fn handlers<S: HasIx>(ops: &Ops<S>) -> PopupHandlers<S> {
 /// The popup's properties: not focusable, as Jewel's combo box asks. Its dismissal on a press
 /// outside, which the popup layer leaves to a popup that isn't focusable, is the popup's own
 /// `on_any_press` in [`popup`].
-fn properties() -> PopupProperties { PopupProperties::NOT_FOCUSABLE }
+/// Its content closes the list on a press outside it, but not on the field, whose own press
+/// toggles the list (`dismissed_by_content`): on a native host Rune must not dismiss it first.
+fn properties() -> PopupProperties { PopupProperties { dismissed_by_content: true, ..PopupProperties::NOT_FOCUSABLE } }
 
 /// The field: `label` at the start, the chevron at the end, in Jewel's `ComboBoxStyle`. Give it a
 /// width, as Jewel advises; without one it is as wide as its label, and at least `min_size` wide.
@@ -222,25 +224,24 @@ pub(crate) fn popup<S: HasIx>(cx: &Cx<S>, t: &Theme, key: &'static str, popup_ke
         if !seen.on_self && !on_field { set_open(s, &outside, false, tx) }
     };
     let corner = m.corner_size.resolve(field_width, 0.0);
-    let scale = cx.env().scale;
-    // `popupShadowAndBorder`: a drop shadow of radius `shadow_size`, offset half of it down; Compose
-    // blurs with a sigma of 0.57735 × radius + 0.5 device pixels, and Rune's blur is twice the sigma.
-    let blur = (0.57735 * m.shadow_size * scale + 0.5) / scale * 2.0;
+    // `popupShadowAndBorder` draws no shadow in a native popup's content: the popup is a window of
+    // its own, whose shadow the system draws outside it (#389). It keeps its border.
     // Keyed from the popup's key (#494): Jewel tags the container of every combo box popup the
     // same, and a Rune key must be unique in a frame.
     let container_key = super::derived_keys::combo_box_popup_container(popup_key);
-    // The shadow is drawn outside the container, the content is clipped inside it, and the 1 pt
+    // The content is clipped inside the container, and the 1 pt
     // border sits on a pinned overlay after the clipped content so scrolled rows never paint over
     // the border (`PopupContainer.kt:55`, where `Modifier.border` draws after `drawContent()`).
+    // The border is the platform's, not Jewel's (`popup::native_border`).
+    let border = popup::native_border(t);
     let container = move || {
         let base = col().key(container_key).min_w(field_width).on_any_press(on_any_press);
         let base = match width { Some(w) => base.w(w), None => base };
         base.fill(c.background).radius(corner)
-            .shadow(m.shadow_size / 2.0, blur, c.shadow)
             .child(col().w_full().clip_rounded(corner)
                 .pl(m.content_padding.start).pt(m.content_padding.top).pr(m.content_padding.end).pb(m.content_padding.bottom)
                 .child(content()))
-            .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(corner).border(m.border_width, c.border).inert().a11y_hidden())
+            .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(corner).border(border.0, border.1).inert().a11y_hidden())
     };
     popup::popup_layer(cx, popup_key, properties(), handlers(ops),
         PopupPlacement::Provider { anchor: key, provider: Rc::new(provider) }, container)
@@ -321,6 +322,25 @@ mod tests {
     fn click(rt: &mut Runtime<St>, k: &str) { let c = rt.find(k).unwrap(); press_at(rt, c); }
     fn key(rt: &mut Runtime<St>, k: Key) { rt.key(KeyEvent { key: k.clone(), mods: Mods::default() }); rt.key_up(KeyEvent { key: k, mods: Mods::default() }); settle(rt); }
     fn focused(rt: &Runtime<St>) -> Option<String> { rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key) }
+
+    /// A press on the field of an open list closes it, also on a native host, which dismisses the
+    /// popups it may on a press in the window before the window handles it
+    /// (`Runtime::popup_outside_press`, as `window/events.rs` calls it): the list asks Rune to leave
+    /// that press to it, so the field's toggle is not undone (`dismissed_by_content`).
+    #[test]
+    fn a_press_on_the_field_closes_the_open_list_on_a_native_host() {
+        let mut rt = runtime();
+        click(&mut rt, "top");
+        assert!(rt.state.open[0]);
+        rt.popup_turn();
+        let (x, y) = rt.find("top").unwrap();
+        rt.pointer_move(x, y);
+        // The native host's order: the press outside every popup first, then the window's press.
+        assert!(!rt.popup_outside_press(), "the press reaches the window");
+        rt.deliver_popup_events();
+        rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
+        assert!(!rt.state.open[0], "closed, not closed and opened again");
+    }
 
     /// Two combo box popups open in one frame, as when one closes while another opens, each key
     /// their container from their own popup key, so no key repeats (#494): Jewel's test tag,
@@ -404,15 +424,27 @@ mod tests {
         assert!(rt.state.open[0], "a third press opens it again");
     }
 
-    /// The list opens below a field with room under it, 2 points below and as wide as the field, and
-    /// above a field near the window's bottom, 2 points above.
+    /// The list is a native popup, placed on the screen as Jewel's `AnchorVerticalMenuPositionProvider`
+    /// says: 2 points below the field and as wide as it. Near the window's bottom it still opens below,
+    /// past the window's edge, as the screen has room there (#389); it flips above only at the
+    /// screen's edge.
     #[test]
     fn the_list_opens_below_or_above_as_jewels_menu_provider_says() {
         let mut rt = runtime();
         click(&mut rt, "top");
         let (f, p) = (rect(&rt, "top"), rect(&rt, "top_popup"));
         assert_eq!((p[0], p[1], p[2]), (f[0], f[1] + f[3] + 2.0, f[2]));
+        assert!(rt.popup_paints().iter().any(|n| n.name == "top_popup" && !n.exiting), "a native popup");
         key(&mut rt, Key::Escape);
+        click(&mut rt, "low");
+        let (f, p) = (rect(&rt, "low"), rect(&rt, "low_popup"));
+        assert_eq!(p[1], f[1] + f[3] + 2.0);
+        assert!(p[1] + p[3] > 240.0, "past the window's bottom edge: {p:?}");
+        key(&mut rt, Key::Escape);
+        // A screen that ends at the window's bottom edge: the list flips above, 2 points clear.
+        let screen = rune::runtime::popup_api::ScreenGeometry { origin: [0.0, 0.0],
+            monitors: vec![rune::runtime::popup_api::Monitor::new([0.0, 0.0, 320.0, 240.0], 2.0)] };
+        rt.set_popup_screen(Some(screen), true, false);
         click(&mut rt, "low");
         let (f, p) = (rect(&rt, "low"), rect(&rt, "low_popup"));
         assert_eq!(p[1] + p[3], f[1] - 2.0);
@@ -534,6 +566,8 @@ mod tests {
             assert!((item_el.rect[0] - (popup_el.rect[0] + pad_start)).abs() < 0.01, "item x is not shifted by border width");
             assert!((item_el.rect[2] - (popup_el.rect[2] - pad_start - pad_end)).abs() < 0.01, "item width is not shrunk by border width");
 
+            // On light macOS the platform's native popup draws no border (`popup::native_border`).
+            if crate::ruwel::popup::native_border(&Theme::light()).0 == 0.0 { continue }
             let pr = popup_el.rect.map(|v| v * scale);
             let first_border_idx = rt.instances.iter().enumerate()
                 .filter(|(_, i)| i.params[0] > 0.0 && i.border[3] > 0.0

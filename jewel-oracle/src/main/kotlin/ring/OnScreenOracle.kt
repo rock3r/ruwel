@@ -58,7 +58,20 @@ import oracle.writeProvenance
 private fun awtKey(step: kotlinx.serialization.json.JsonObject): Pair<Int, Char> =
     oracle.awtKey(step["name"]!!.jsonPrimitive.content, oracle.stepMods(step))
 
-internal class Synthetic(private val root: java.awt.Container) : PrimaryMouse {
+/**
+ * A native popup window that pointer events can reach (#388): its content [root], at ([x], [y]) pt
+ * from the main window's content.
+ */
+internal class PopupTarget(val root: java.awt.Container, val x: Int, val y: Int)
+
+/**
+ * The synthetic input of one window. Pointer positions are in pt from [root], the main window's
+ * content. A position inside one of the open native popups ([popups], topmost last) goes to that
+ * popup's window, as the window server sends a real pointer event to the window under it. Keys go
+ * to the main window, which holds the focus while a popup is open: Jewel's native popup takes no
+ * focus, and JDialogRenderer passes the main window's keys to the popup's key handlers.
+ */
+internal class Synthetic(private val root: java.awt.Container, private val popups: () -> List<PopupTarget> = { emptyList() }) : PrimaryMouse {
     var x = 0; var y = 0
     /** Where the pointer is after the last pointer event, or null before the first one. */
     var pointer: Pair<Int, Int>? = null; private set
@@ -66,14 +79,23 @@ internal class Synthetic(private val root: java.awt.Container) : PrimaryMouse {
     /** Whether a key from a `key_down` is still down (no `key_up` yet). */
     val keyHeld get() = keysDown.any
     private val keysDown = HeldKeyCodes()
-    private var grab: Component? = null
+    private var grab: Hit? = null
     private var pressAt: Pair<Int, Int>? = null
     /** The down mask of the button a `down` holds, which every drag until its release carries. */
     private var buttonMask = InputEvent.BUTTON1_DOWN_MASK
-    private fun target(px: Int, py: Int) = SwingUtilities.getDeepestComponentAt(root, px, py) ?: root
-    private fun send(c: Component, id: Int, px: Int, py: Int, mods: Int, button: Int, clicks: Int = 0) {
-        val p = SwingUtilities.convertPoint(root, px, py, c)
-        c.dispatchEvent(MouseEvent(c, id, System.currentTimeMillis(), mods or heldMask, p.x, p.y, clicks, false, button))
+    /** The component under a point, and the window content it is in, at ([dx], [dy]) pt from [root]. */
+    private class Hit(val c: Component, val base: java.awt.Container, val dx: Int, val dy: Int)
+    private fun target(px: Int, py: Int): Hit {
+        for (t in popups().asReversed()) {
+            val (lx, ly) = px - t.x to py - t.y
+            if (lx >= 0 && ly >= 0 && lx < t.root.width && ly < t.root.height)
+                return Hit(SwingUtilities.getDeepestComponentAt(t.root, lx, ly) ?: t.root, t.root, t.x, t.y)
+        }
+        return Hit(SwingUtilities.getDeepestComponentAt(root, px, py) ?: root, root, 0, 0)
+    }
+    private fun send(h: Hit, id: Int, px: Int, py: Int, mods: Int, button: Int, clicks: Int = 0) {
+        val p = SwingUtilities.convertPoint(h.base, px - h.dx, py - h.dy, h.c)
+        h.c.dispatchEvent(MouseEvent(h.c, id, System.currentTimeMillis(), mods or heldMask, p.x, p.y, clicks, false, button))
     }
 
     /** The modifier flags of the keys [holdMods] holds down, which every event carries meanwhile. */
@@ -113,7 +135,26 @@ internal class Synthetic(private val root: java.awt.Container) : PrimaryMouse {
         // Unknown, and when a press outside a popup has closed the popup before it, that event
         // reaches the control under the pointer as a press, so the release clicks it (#233).
         if (g != null) { if (moved) send(g, MouseEvent.MOUSE_DRAGGED, px, py, buttonMask, MouseEvent.NOBUTTON) }
-        else send(target(px, py), MouseEvent.MOUSE_MOVED, px, py, 0, MouseEvent.NOBUTTON)
+        else {
+            val h = target(px, py)
+            crossWindows(h, px, py)
+            send(h, MouseEvent.MOUSE_MOVED, px, py, 0, MouseEvent.NOBUTTON)
+        }
+    }
+    /** The window content that the last pointer event without a held button went to, and its component. */
+    private var lastHover: Hit? = null
+    /**
+     * When the pointer moves from one window to another, such as from the main window into a native
+     * popup (#388), the window it leaves gets MOUSE_EXITED and the window it enters MOUSE_ENTERED, as
+     * AWT sends them for a real pointer. Without them the control under the pointer in the main window
+     * would stay hovered while the pointer is over a popup. A window that has closed gets nothing.
+     */
+    private fun crossWindows(h: Hit, px: Int, py: Int) {
+        val last = lastHover
+        lastHover = h
+        if (last == null || last.base === h.base) return
+        if (last.base === root || popups().any { it.root === last.base }) send(last, MouseEvent.MOUSE_EXITED, px, py, 0, MouseEvent.NOBUTTON)
+        send(h, MouseEvent.MOUSE_ENTERED, px, py, 0, MouseEvent.NOBUTTON)
     }
     /** [count] is AWT's click count: 2 for the second click of a double click. */
     private fun downNow(px: Int, py: Int, count: Int, button: oracle.ClickButton = oracle.ClickButton.Primary) {
@@ -152,9 +193,10 @@ internal class Synthetic(private val root: java.awt.Container) : PrimaryMouse {
      * (FocusMode.NONE) AWT never has a focus owner, but Compose still has its own focus.
      */
     private fun keyTarget(): Component {
-        var c: Component? = target(x, y)
+        val under = SwingUtilities.getDeepestComponentAt(root, x, y) ?: root
+        var c: Component? = under
         while (c != null) { if (c.keyListeners.isNotEmpty()) return c; c = c.parent }
-        return target(x, y)
+        return under
     }
     private fun keyNow(code: Int, ch: Char) { keyDownNow(code, ch); keyUpNow(code, ch) }
 
@@ -166,8 +208,9 @@ internal class Synthetic(private val root: java.awt.Container) : PrimaryMouse {
      */
     private fun wheelNow(px: Int, py: Int, n: oracle.WheelNotches) {
         moveNow(px, py)
-        val c = target(px, py)
-        val p = SwingUtilities.convertPoint(root, px, py, c)
+        val h = target(px, py)
+        val c = h.c
+        val p = SwingUtilities.convertPoint(h.base, px - h.dx, py - h.dy, c)
         val (mods, notches) = if (n.dy != 0) 0 to n.dy else InputEvent.SHIFT_DOWN_MASK to n.dx
         c.dispatchEvent(java.awt.event.MouseWheelEvent(c, MouseEvent.MOUSE_WHEEL, System.currentTimeMillis(), mods, p.x, p.y,
             px, py, 0, false, java.awt.event.MouseWheelEvent.WHEEL_UNIT_SCROLL, 1, notches, notches.toDouble()))
@@ -309,7 +352,25 @@ internal fun controls(tree: JsonObject, into: MutableMap<String, Control> = muta
  * The popups after one step, from the headless run's `steps_<scenario>.popups.json` (#206): the
  * controls inside the open popups, each popup's box, and the focus the window's content keeps.
  */
-internal class OpenPopups(val controls: Map<String, Control>, val boxes: List<Control>, val windowFocus: String?)
+internal class OpenPopups(val controls: Map<String, Control>, val boxes: List<Control>, val windowFocus: String?, val keys: List<String> = emptyList()) {
+    /** Each open popup's key with its box. */
+    val named: List<Pair<String, Control>> get() = keys.zip(boxes)
+}
+
+/**
+ * The rectangle of the native window that holds the popup [node] of a headless tree: the union of
+ * the popup's node and its direct children. The node that Compose's `Popup` marks can be smaller
+ * than the content it lays out: Jewel's Got It balloon reports only its text there, while its
+ * content, with the balloon's padding and arrow, is the size of the native window (measured on
+ * screen, #388). Deeper nodes are left out, as a scrolled list's items can lie outside the popup.
+ */
+internal fun popupWindowBounds(node: JsonObject): List<Float> {
+    fun b(n: JsonObject) = n["bounds"]!!.jsonArray.map { it.jsonPrimitive.float }
+    val all = listOf(b(node)) + node["children"]?.jsonArray.orEmpty().map { b(it.jsonObject) }
+    val l = all.minOf { it[0] }; val t = all.minOf { it[1] }
+    val r = all.maxOf { it[0] + it[2] }; val btm = all.maxOf { it[1] + it[3] }
+    return listOf(l, t, r - l, btm - t)
+}
 
 internal fun openPopups(step: JsonObject, specs: List<oracle.PopupSpec>): OpenPopups {
     val nodes = step["open"]!!.jsonArray.map { it.jsonObject }
@@ -318,8 +379,12 @@ internal fun openPopups(step: JsonObject, specs: List<oracle.PopupSpec>): OpenPo
     return OpenPopups(into, nodes.map { n ->
         val key = n["key"]!!.jsonPrimitive.content
         val spec = specs.firstOrNull { it.key == key } ?: error("popup $key is open, but the fixture does not declare it")
-        n["bounds"]!!.jsonArray.map { it.jsonPrimitive.float }.let { b -> Control(b[0], b[1], b[2], b[3], false, popup = true, takesPointer = spec.focusable) }
-    }, step["window_focused"]?.jsonPrimitive?.contentOrNull)
+        // A native popup (#388) is a window of its own, which grabs no pointer: the main window's
+        // controls take the pointer outside it, also while a focusable popup is open.
+        popupWindowBounds(n).let { b ->
+            Control(b[0], b[1], b[2], b[3], false, popup = true, takesPointer = spec.focusable && !oracle.nativePopupsOn())
+        }
+    }, step["window_focused"]?.jsonPrimitive?.contentOrNull, nodes.map { it["key"]!!.jsonPrimitive.content })
 }
 
 /**
@@ -451,6 +516,67 @@ private suspend fun captureSettled(window: androidx.compose.ui.awt.ComposeWindow
  * The wait of [captureSettled], without the screen: calls [capture] every [interval] ms until two
  * captures in a row match, for at most [timeout] ms. Returns the last capture and whether it settled.
  */
+/**
+ * Tags the Metal layer of the native popup [dialog] with its screen's colour space (#388), as
+ * [useScreenColourSpace] does for the window, and has Skia draw a new frame. The popup must be on
+ * the window's screen: its colour space must be [icc], or its frames would not be comparable.
+ */
+private suspend fun tagPopup(dialog: java.awt.Window, icc: ByteArray, what: String) {
+    val popupIcc = runCatching { ScreenCapture.useScreenColourSpace(nsWindowOf(dialog)) }.getOrElse {
+        System.err.println("$what: a native popup's pixels can't be read without colour conversion: ${it.message}")
+        kotlin.system.exitProcess(2)
+    }
+    if (!popupIcc.contentEquals(icc)) {
+        System.err.println("$what: a native popup is on another screen than the window, with another colour space")
+        kotlin.system.exitProcess(2)
+    }
+    redraw(dialog)
+    delay(300)
+}
+
+/**
+ * Captures each open native popup of [window] as a frame of its own, `<snap>.popup.<key>.png` in
+ * [out], once it has stopped changing (#388). Each popup is named by the headless run's popup that
+ * lies at the same place ([expected], [namePopups]); a popup that lies elsewhere, or a popup of the
+ * headless run that is not on screen, is a bad golden. Its corners are transparent, so the frame
+ * keeps the alpha channel. Returns each popup's key, rectangle and frame file.
+ */
+private suspend fun capturePopups(window: androidx.compose.ui.awt.ComposeWindow, expected: List<Pair<String, Control>>, icc: ByteArray,
+    tagged: MutableSet<java.awt.Window>, out: File, snap: String): List<Triple<String, List<Float>, String?>> {
+    val dialogs = popupWindows(window)
+    for (d in dialogs.filter { tagged.add(it) }) tagPopup(d, icc, "bad golden $snap")
+    val rects = dialogs.map { popupRect(window, it) }
+    val names = namePopups(rects, expected).getOrElse {
+        System.err.println("bad golden $snap: the native popups are not where the headless run placed them: ${it.message}")
+        kotlin.system.exitProcess(2)
+    }
+    return dialogs.indices.map { k ->
+        val (d, r, key) = Triple(dialogs[k], rects[k], names[k])
+        val what = "bad golden $snap, popup $key"
+        val (img, settled) = settle({
+            withContext(Dispatchers.IO) {
+                val c = ScreenCapture.retryTransparent(
+                    capture = { val p = d.popupContent.locationOnScreen; ScreenCapture.capture(ScreenCapture.windowNumber(nsWindowOf(d)), p.x, p.y, r.w, r.h, translucent = true) },
+                    giveUp = { e, seconds -> System.err.println("$what: the popup still captures as transparent after $seconds s (${e.message})"); kotlin.system.exitProcess(2) })
+                if (c.icc == null || !c.icc.contentEquals(icc)) {
+                    System.err.println("$what: the capture is not in the colour space of the window's screen, so its pixels were converted")
+                    kotlin.system.exitProcess(2)
+                }
+                c.image
+            }
+        })
+        if (!settled) println("$what: the popup was still changing after $SETTLE_TIMEOUT_MS ms")
+        if (img.width != r.w * 2 || img.height != r.h * 2) {
+            System.err.println("$what: ${img.width}x${img.height}, want ${r.w * 2}x${r.h * 2}")
+            kotlin.system.exitProcess(2)
+        }
+        val file = "$snap.popup.$key.png"
+        ImageIO.write(img, "png", File(out, file))
+        println("snap $snap popup $key at ${r.json()} ${img.width}x${img.height}")
+        Triple(key, r.bounds, file)
+    }
+}
+
 internal suspend fun settle(
     capture: suspend () -> java.awt.image.BufferedImage,
     interval: Long = SETTLE_INTERVAL_MS,
@@ -541,6 +667,8 @@ fun main(args: Array<String>) {
     // instead of leaving the oracle and its window on screen.
     FailFast.install()
     FailFast.watchdog()
+    // Jewel draws its popups in windows of their own (#388); fail before any window opens if it would not.
+    requireNativePopupWindows()
     val mode = FocusMode.fromSystemProperties()
     // An accessory app: launching it and showing its windows does not activate it. This must be set
     // before AWT starts. The Gradle task sets it too.
@@ -614,17 +742,22 @@ fun main(args: Array<String>) {
             }
             writeProvenance(outRoot, scenarioRoot, "on_screen", scale, "screen transform of the oracle window",
                 fixtures.map { it.name }, renderer ?: buildJsonObject { put("api", "none: no frame was captured") }, consumed,
-                iccSha256 = iccSha256, scrollbars = oracle.scrollbarsRecord(), observationEntries = entriesByFixture)
+                iccSha256 = iccSha256, scrollbars = oracle.scrollbarsRecord(), observationEntries = entriesByFixture,
+                popups = oracle.popupsRecord(ON_SCREEN_POPUP_RENDERER))
             Interference.stop()
             exitApplication(); return@CompositionLocalProvider
         }
         key(index) {
             // Open away from the real cursor, so real OS mouse events can't mix with synthetic ones.
+            // The screen also holds every native popup the run opens (#388), so none moves
+            // because of the screen's edge, and each lies where the headless run placed it.
             val pos = remember {
                 val cursor = java.awt.MouseInfo.getPointerInfo()?.location ?: java.awt.Point(0, 0)
                 val screen = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
-                val x = if (cursor.x < screen.centerX) screen.maxX.toInt() - scenarios[index].fixture.width - 60 else screen.x + 60
-                val y = if (cursor.y < screen.centerY) screen.maxY.toInt() - scenarios[index].fixture.height - 68 else screen.y + 60
+                val f = scenarios[index].fixture
+                val reach = popupReach(scenarios[index].popups.flatMap { it.boxes }, f.width, f.height)
+                val x = if (cursor.x < screen.centerX) screen.maxX.toInt() - f.width - 60 - reach.right else screen.x + 60 + reach.left
+                val y = if (cursor.y < screen.centerY) screen.maxY.toInt() - f.height - 68 - reach.bottom else screen.y + 60 + reach.top
                 WindowPosition(x.dp, y.dp)
             }
             val run = scenarios[index]
@@ -650,13 +783,19 @@ fun main(args: Array<String>) {
                 if (mode == FocusMode.NONE) SideEffect { setComposeWindowFocused(window, simulatedActive) }
                 Box(Modifier.fillMaxSize().background(Color.White)) {
                     if (clocked != null) ClockedCanvas(clocked, shown)
-                    else if (mode == FocusMode.REAL) oracle.NoCaretBlink { run.fixture.Content() }
-                    else oracle.WindowFocus(simulatedActive) { oracle.NoCaretBlink { run.fixture.Content() } }
+                    else NativePopupHost(window) {
+                        if (mode == FocusMode.REAL) oracle.NoCaretBlink { run.fixture.Content() }
+                        else oracle.WindowFocus(simulatedActive) { oracle.NoCaretBlink { run.fixture.Content() } }
+                    }
                 }
                 LaunchedEffect(Unit) {
                     delay(800)
                     val icc = useScreenColourSpace(window)
-                    val input = Synthetic(window.contentPane)
+                    val input = Synthetic(window.contentPane) {
+                        popupWindows(window).map { d -> popupRect(window, d).let { r -> PopupTarget(d.popupContent, r.x, r.y) } }
+                    }
+                    // The native popups that the guard watches and whose Metal layer has the screen's colour space.
+                    val taggedPopups = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<java.awt.Window, Boolean>())
                     val steps = run.scenario["steps"]!!.jsonArray
                     // Every scenario starts from an active window, as a window the user works in
                     // would. Some fixtures draw differently in an inactive window (the title bar
@@ -743,6 +882,12 @@ fun main(args: Array<String>) {
                             }
                         }
                         delay(500)
+                        // Each new native popup: it must take no OS focus either (FocusMode.NONE), and it
+                        // shows its pixels without colour conversion, as the window does.
+                        if (clocked == null) for (d in popupWindows(window).filter { taggedPopups.add(it) }) {
+                            if (mode == FocusMode.NONE) guard.watch(d, "a popup window of ${run.fixture.name}")
+                            tagPopup(d, icc, "bad golden ${run.fixture.name}, step ${i + 1}")
+                        }
                         if (step["op"]!!.jsonPrimitive.content == "wheel") {
                             val after = (run.fixture as? oracle.ScrollProbe)?.scrollPositions().orEmpty()
                             oracle.wheelCalibration(scrollsBefore, after, oracle.wheelNotches(step))?.let {
@@ -821,6 +966,13 @@ fun main(args: Array<String>) {
                                 iccSha256 = oracle.sha256(icc)
                             }
                             ImageIO.write(img, "png", File(out, "$snap.png"))
+                            // Each native popup is a frame of its own (#388); a clocked scene draws its popups in its frame.
+                            if (run.fixture.popups.isNotEmpty()) {
+                                val open = run.popups.getOrNull(i)?.named.orEmpty()
+                                val frames = if (clocked != null) popupFramesJson("in_frame", open.map { (k, c) -> Triple(k, listOf(c.x, c.y, c.w, c.h), null) })
+                                    else popupFramesJson("native", capturePopups(window, open, icc, taggedPopups, out, snap))
+                                File(out, "$snap.popups.json").writeText(frames.toString())
+                            }
                             File(out, "$snap.json").writeText(
                                 (if (clocked != null) "{\"golden\":\"on_screen_scene\"," else "{") + "\"renderApi\":\"$api\",\"width\":${img.width},\"height\":${img.height}," +
                                     "\"os\":\"${System.getProperty("os.name")} ${System.getProperty("os.version")}\"," +

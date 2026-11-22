@@ -140,7 +140,7 @@ object ScreenCapture {
      * Captures the screen rectangle (in points) of the window [window] (a [windowNumber]) at the
      * display's full resolution, as the bytes are. Other windows are left out, even when on top.
      */
-    fun capture(window: Long, x: Int, y: Int, width: Int, height: Int): Capture = Arena.ofConfined().use { arena ->
+    fun capture(window: Long, x: Int, y: Int, width: Int, height: Int, translucent: Boolean = false): Capture = Arena.ofConfined().use { arena ->
         val rect = arena.allocate(RECT)
         rect.set(JAVA_DOUBLE, 0, x.toDouble()); rect.set(JAVA_DOUBLE, 8, y.toDouble())
         rect.set(JAVA_DOUBLE, 16, width.toDouble()); rect.set(JAVA_DOUBLE, 24, height.toDouble())
@@ -152,8 +152,8 @@ object ScreenCapture {
             val bytes = try { cfData(data) } finally { release.invokeExact(data) }
             val w = imageInfo("CGImageGetWidth", image).toInt(); val h = imageInfo("CGImageGetHeight", image).toInt()
             val argb = decode(bytes, w, h, imageInfo("CGImageGetBytesPerRow", image).toInt(), imageInfo("CGImageGetBitsPerPixel", image).toInt(),
-                imageInfo("CGImageGetBitsPerComponent", image).toInt(), imageBitmapInfo.invokeExact(image) as Int)
-            val out = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB).apply { setRGB(0, 0, w, h, argb, 0, w) }
+                imageInfo("CGImageGetBitsPerComponent", image).toInt(), imageBitmapInfo.invokeExact(image) as Int, translucent)
+            val out = BufferedImage(w, h, if (translucent) BufferedImage.TYPE_INT_ARGB else BufferedImage.TYPE_INT_RGB).apply { setRGB(0, 0, w, h, argb, 0, w) }
             Capture(out, iccOf(imageColorSpace.invokeExact(image) as MemorySegment))
         } finally {
             release.invokeExact(image)
@@ -164,8 +164,15 @@ object ScreenCapture {
      * Turns the bytes of a CGImage into 0xAARRGGBB pixels, without changing any value. Accepts only
      * 8-bit RGB with alpha or a padding byte first, in either byte order. Every pixel must be opaque:
      * an opaque pixel is the same premultiplied or not, so no division can round a value.
+     *
+     * A [translucent] window, a native popup (#388), has pixels that are not opaque at its rounded
+     * corners. Then a pixel may have any alpha, and the result keeps it. A premultiplied pixel that is
+     * not opaque is divided by its alpha, so its colour can be off by a rounding step; an opaque pixel
+     * keeps its exact value. Only a capture whose every pixel is fully transparent is refused, as a
+     * window that macOS does not composite.
      */
-    fun decode(bytes: ByteArray, width: Int, height: Int, bytesPerRow: Int, bitsPerPixel: Int, bitsPerComponent: Int, bitmapInfo: Int): IntArray {
+    fun decode(bytes: ByteArray, width: Int, height: Int, bytesPerRow: Int, bitsPerPixel: Int, bitsPerComponent: Int, bitmapInfo: Int,
+               translucent: Boolean = false): IntArray {
         require(bitsPerPixel == 32 && bitsPerComponent == 8) { "unsupported pixel format: $bitsPerPixel bits per pixel, $bitsPerComponent per component" }
         val alpha = bitmapInfo and 0x1F // kCGBitmapAlphaInfoMask
         val order = bitmapInfo and 0x7000 // kCGBitmapByteOrderMask
@@ -177,15 +184,21 @@ object ScreenCapture {
             else -> throw IllegalArgumentException("unsupported byte order 0x${order.toString(16)}") }
         require(bytesPerRow >= width * 4 && bytes.size >= (height - 1) * bytesPerRow + width * 4) { "too few bytes for a ${width}x$height image" }
         val out = IntArray(width * height)
+        var anyVisible = false
         for (y in 0 until height) for (x in 0 until width) {
             val o = y * bytesPerRow + x * 4
             val b0 = bytes[o].toInt() and 255; val b1 = bytes[o + 1].toInt() and 255
             val b2 = bytes[o + 2].toInt() and 255; val b3 = bytes[o + 3].toInt() and 255
             val (a, r, g, b) = if (little) listOf(b3, b2, b1, b0) else listOf(b0, b1, b2, b3)
             val opaque = if (alpha == 6) 255 else a
-            if (opaque != 255) throw NotOpaque(x, y, a)
-            out[y * width + x] = (255 shl 24) or (r shl 16) or (g shl 8) or b
+            if (opaque == 255) { out[y * width + x] = (255 shl 24) or (r shl 16) or (g shl 8) or b; anyVisible = true; continue }
+            if (!translucent) throw NotOpaque(x, y, a)
+            if (opaque > 0) anyVisible = true
+            // kCGImageAlphaPremultipliedFirst: the colour was multiplied by the alpha.
+            fun straight(c: Int) = if (alpha != 2 || opaque == 0) c else minOf(255, (c * 255 + opaque / 2) / opaque)
+            out[y * width + x] = (opaque shl 24) or (straight(r) shl 16) or (straight(g) shl 8) or straight(b)
         }
+        if (translucent && !anyVisible) throw NotOpaque(0, 0, 0)
         return out
     }
 

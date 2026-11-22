@@ -238,7 +238,9 @@ fn parse_target(check: Check, t: &Value, ctx: &str) -> Result<Target, String> {
     Ok(match check {
         Check::Tree => {
             only_keys(o, &["component", "field"], ctx)?;
-            one_of(&["role", "name", "disabled", "bounds", "presence"])?;
+            // `popup_window` and `popup_rect`: a native popup open on one side only, and its window's
+            // rectangle against the oracle's (`popup_frames::rect_checks`, #389).
+            one_of(&["role", "name", "disabled", "bounds", "presence", "popup_window", "popup_rect"])?;
             Target::tree(&component(o, ctx)?, &field)
         }
         Check::Behaviour => {
@@ -268,7 +270,7 @@ fn parse_allow(target: &Target, a: &Value, ctx: &str) -> Result<Allow, String> {
         // A control shown on one side only in a frame (#472): "rune": "hidden" or "shown".
         (Check::Pixels, "presence") => &["rune"],
         (Check::Pixels, _) => &["max"],
-        (Check::Tree, "bounds") => &["tolerance_pt", "rune"],
+        (Check::Tree, "bounds" | "popup_rect") => &["tolerance_pt", "rune"],
         _ => &["rune"],
     };
     only_keys(o, expected, ctx)?;

@@ -1,0 +1,341 @@
+diff --git a/crates/rune/src/el/focus.rs b/crates/rune/src/el/focus.rs
+index 191a1a1..6cfb152 100644
+--- a/crates/rune/src/el/focus.rs
++++ b/crates/rune/src/el/focus.rs
+@@ -14,6 +14,8 @@ pub(crate) struct FocusSpec {
+     pub physical: Option<crate::input::physical_input::Handler>,
+     /// [`crate::El::on_any_press`].
+     pub press_observer: Option<PressObserver>,
++    /// [`crate::El::on_any_release`].
++    pub release_observer: Option<PressObserver>,
+     pub enabled: bool,
+     /// `focusable(false)`: not a Tab stop even where [`crate::Cx::web_focus`] would make it one.
+     pub opt_out: bool,
+@@ -66,6 +68,7 @@ impl crate::cold::Empty for FocusSpec {
+     const EMPTY: &'static Self = &FocusSpec {
+         physical: None,
+         press_observer: None,
++        release_observer: None,
+         enabled: false,
+         opt_out: false,
+         autofocus: false,
+diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
+index aefa908..da60483 100644
+--- a/crates/rune/src/runtime.rs
++++ b/crates/rune/src/runtime.rs
+@@ -924,6 +924,10 @@ pub struct Runtime<S: 'static> {
+     drags_open: usize,
+     /// Presses `El::on_any_press` observers are told of, before this frame's other input.
+     pub(crate) observed_presses: Vec<(String, crate::el::PressSeen)>,
++    /// Releases `El::on_any_release` observers are told of, noted since the last frame.
++    pub(crate) observed_releases: Vec<(String, Option<String>, crate::el::PressSeen)>,
++    /// The releases of the frame before, which observers are told of after this frame's input.
++    pub(crate) due_releases: Vec<(String, Option<String>, crate::el::PressSeen)>,
+     /// Each `El::on_any_press` observer's rect, clipped by its ancestors as a hit target's is, and
+     /// the number of hit targets registered before it, drawn under it: whether a press lands on it.
+     pub(crate) press_observer_hits: Vec<(NodeId, [f32; 4], usize)>,
+@@ -1215,6 +1219,8 @@ impl<S: 'static> Runtime<S> {
+             drag_ends: Default::default(),
+             drags_open: 0,
+             observed_presses: Vec::new(),
++            observed_releases: Vec::new(),
++            due_releases: Vec::new(),
+             press_observer_hits: Vec::new(),
+             press_observers_in: None,
+             buttons_down: 0,
+diff --git a/crates/rune/src/runtime/frame.rs b/crates/rune/src/runtime/frame.rs
+index 5a44362..1f29f3e 100644
+--- a/crates/rune/src/runtime/frame.rs
++++ b/crates/rune/src/runtime/frame.rs
+@@ -655,6 +655,8 @@ impl<S: 'static> Runtime<S> {
+         }
+         #[cfg(target_os = "linux")]
+         self.note_primary_selection();
++        // `El::on_any_release` observers, after the actions this frame's releases queued.
++        if self.run_release_observers(&mut tx) { ran = true; why |= CommitWhy::INPUT; }
+         let mut open_urls = std::mem::take(&mut tx.open_urls);
+         self.latch_requests(&mut tx);
+         // A handler asked for a menu: the hover it takes ends in this commit, not a frame later.
+diff --git a/crates/rune/src/runtime/input/press_observer.rs b/crates/rune/src/runtime/input/press_observer.rs
+index 9f6e473..d63cf45 100644
+--- a/crates/rune/src/runtime/input/press_observer.rs
++++ b/crates/rune/src/runtime/input/press_observer.rs
+@@ -21,6 +21,21 @@ impl El {
+         }));
+         self
+     }
++
++    /// Observes each release of a button that went down in the window, of any button, without
++    /// taking it: `f` gets a [`PressSeen`](crate::el::PressSeen) for the release, with its button
++    /// and window point. `on_self` and `text_offset` are not computed for a release: they are
++    /// `false` and `None`. The calls run in the frame after the release, after that frame's input,
++    /// the topmost observer first: after the click and the focus change it made, as Jewel's native
++    /// popups close in an `invokeLater` once a click outside them has reached what it landed on.
++    /// An observer in an inert subtree, behind an open modal, on its way out, or gone by then isn't
++    /// told. One whose unkeyed ancestors moved by then is found by its own key: key it.
++    pub fn on_any_release<S: 'static>(mut self, f: impl Fn(&mut S, crate::el::PressSeen, &mut crate::Tx) + 'static) -> Self {
++        self.cold_mut().focus.release_observer = Some(std::rc::Rc::new(move |state, seen, tx| {
++            if let Some(s) = state.cast::<S>() { f(s, seen, tx) }
++        }));
++        self
++    }
+ }
+ 
+ /// `button`'s bit among the buttons down. (`PointerButton::bit` has none for the primary and the
+@@ -96,8 +111,44 @@ impl<S: 'static> Runtime<S> {
+         }
+     }
+ 
+-    /// `button` came up.
+-    pub(super) fn released_press(&mut self, button: crate::PointerButton) { self.buttons_down &= !down_bit(button); }
++    /// `button` came up. The observers of releases hear of it once, when it was down.
++    pub(super) fn released_press(&mut self, button: crate::PointerButton, x: f32, y: f32) {
++        let was_down = self.buttons_down & down_bit(button) != 0;
++        self.buttons_down &= !down_bit(button);
++        if !was_down { return }
++        let seen = crate::el::PressSeen { button, at: [x, y], on_self: false, text_offset: None };
++        let observers: Vec<(String, Option<String>)> = (0..self.nodes.len()).rev()
++            .filter(|&i| self.nodes[i].focus.release_observer.is_some() && self.allowed(i) && !self.is_exiting(self.nodes[i].id))
++            .map(|i| (self.nodes[i].path.clone(), self.nodes[i].key.clone()))
++            .collect();
++        self.observed_releases.extend(observers.into_iter().map(|(path, key)| (path, key, seen)));
++    }
++
++    /// The release observer noted with `key`, found by its key, as the place of an unkeyed
++    /// ancestor may have changed since; an unkeyed one at its `path`.
++    fn release_observer_at(&self, path: &str, key: Option<&str>) -> Option<std::rc::Rc<dyn Fn(crate::states::States<'_>, crate::el::PressSeen, &mut crate::Tx)>> {
++        let node = match key {
++            Some(key) => self.nodes.iter().find(|n| n.key.as_deref() == Some(key)),
++            None => self.node(path),
++        };
++        node.and_then(|n| n.focus.release_observer.clone())
++    }
++
++    /// Calls the observers of the releases noted before the last frame, after this frame's input,
++    /// and keeps those noted since for the next frame, which it asks for. True when one ran.
++    pub(super) fn run_release_observers(&mut self, tx: &mut Tx) -> bool {
++        let due = std::mem::replace(&mut self.due_releases, std::mem::take(&mut self.observed_releases));
++        if !self.due_releases.is_empty() { tx.wake_after(std::time::Duration::ZERO) }
++        let mut ran = false;
++        for (path, key, seen) in due {
++            let Some(f) = self.release_observer_at(&path, key.as_deref()) else { continue };
++            let mut one = self.transaction();
++            f(states!(self), seen, &mut one);
++            merge(tx, one);
++            ran = true;
++        }
++        ran
++    }
+ 
+     /// Calls the observers of the presses noted since the last frame. True when one ran.
+     pub(super) fn run_press_observers(&mut self, tx: &mut Tx) -> bool {
+@@ -336,3 +387,42 @@ mod text_offset_tests {
+         assert_eq!(rt.state.field.range(), (17, 17), "a secondary press moves no caret by itself");
+     }
+ }
++
++#[cfg(test)]
++mod release_tests {
++    use super::*;
++    use crate::{col, el};
++
++    #[derive(Default)]
++    struct St { log: Vec<String> }
++
++    /// A button that logs its click, and an observer of presses and releases over it.
++    fn view(_: &St, _: &mut Cx<St>) -> El {
++        col().w_full().h_full()
++            .child(el().key("button").size(40.0, 40.0).on_press(|s: &mut St| s.log.push("button click".into())))
++            .child(el().key("observer").size(10.0, 10.0)
++                .on_any_press(|s: &mut St, p: crate::el::PressSeen, _| s.log.push(format!("press {:?}", p.button)))
++                .on_any_release(|s: &mut St, p: crate::el::PressSeen, _| s.log.push(format!("release {:?} {:.0},{:.0}", p.button, p.at[0], p.at[1]))))
++    }
++
++    /// An observer hears each release once, in the frame after it, so after the click it ends has
++    /// run, for every button, and the click still reaches the button it lands on.
++    #[test]
++    fn an_observer_hears_a_release_after_its_click() {
++        let mut rt = Runtime::new(St::default(), view, (200.0, 200.0), Env::new(true, 2.0));
++        rt.frame(0.0);
++        rt.pointer_move(20.0, 20.0);
++        rt.pointer_down(20.0, 20.0);
++        rt.frame(0.016);
++        rt.pointer_up(22.0, 20.0);
++        rt.frame(0.032);
++        assert_eq!(rt.state.log, ["press Primary", "button click"], "the release is told of in the next frame");
++        rt.frame(0.048);
++        rt.secondary_down(100.0, 100.0);
++        rt.frame(0.064);
++        rt.secondary_up(100.0, 100.0);
++        rt.frame(0.080);
++        rt.frame(0.096);
++        assert_eq!(rt.state.log, ["press Primary", "button click", "release Primary 22,20", "press Secondary", "release Secondary 100,100"]);
++    }
++}
+diff --git a/crates/rune/src/runtime/input/secondary.rs b/crates/rune/src/runtime/input/secondary.rs
+index 91dd544..1bb68dc 100644
+--- a/crates/rune/src/runtime/input/secondary.rs
++++ b/crates/rune/src/runtime/input/secondary.rs
+@@ -91,7 +91,7 @@ impl<S: 'static> Runtime<S> {
+     }
+ 
+     pub fn secondary_up(&mut self, x: f32, y: f32) {
+-        self.released_press(crate::PointerButton::Secondary);
++        self.released_press(crate::PointerButton::Secondary, x, y);
+         self.pointer = Some((x, y));
+         self.tint.release(crate::PointerButton::Secondary);
+         if self.autoscroll_release(crate::PointerButton::Secondary) { return; }
+diff --git a/crates/rune/src/runtime/input/gesture.rs b/crates/rune/src/runtime/input/gesture.rs
+index 9312e9c..e08715d 100644
+--- a/crates/rune/src/runtime/input/gesture.rs
++++ b/crates/rune/src/runtime/input/gesture.rs
+@@ -266,7 +266,7 @@ impl<S: 'static> Runtime<S> {
+ 
+     /// A mouse button came up at (x, y): the release of [`Self::button_down`].
+     pub fn button_up(&mut self, x: f32, y: f32, button: PointerButton) {
+-        self.released_press(button);
++        self.released_press(button, x, y);
+         self.tint.release(button);
+         if !matches!(button, PointerButton::Primary | PointerButton::Secondary) && self.autoscroll_release(button) { self.pointer = Some((x, y)); return; }
+         match button {
+diff --git a/crates/rune/src/runtime/input/pointer.rs b/crates/rune/src/runtime/input/pointer.rs
+index f5c4dae..1e06d7b 100644
+--- a/crates/rune/src/runtime/input/pointer.rs
++++ b/crates/rune/src/runtime/input/pointer.rs
+@@ -343,7 +343,7 @@ impl<S: 'static> Runtime<S> {
+     }
+ 
+     pub fn pointer_up(&mut self, x: f32, y: f32) {
+-        self.released_press(crate::PointerButton::Primary);
++        self.released_press(crate::PointerButton::Primary, x, y);
+         if self.autoscroll_release(crate::PointerButton::Primary) { self.pointer = Some((x, y)); return; }
+         #[cfg(target_os = "linux")]
+         self.primary_released();
+diff --git a/crates/rune/src/popup_api.rs b/crates/rune/src/popup_api.rs
+index f68cfbf..af01e68 100644
+--- a/crates/rune/src/popup_api.rs
++++ b/crates/rune/src/popup_api.rs
+@@ -71,6 +71,11 @@ pub enum PopupInput {
+     /// Menus: the press that dismisses it (outside the popup) does not reach the window, and
+     /// the app moves keyboard focus into the popup.
+     Grab(InputToken),
++    /// A popup that the app dismisses itself after a click outside it, as Jewel's native popups
++    /// are (`JDialogRenderer`): a press in the parent window outside every popup neither
++    /// dismisses it nor stops there, so the click reaches what it lands on. Keys stay in the
++    /// parent window, as with `None`. A press in another app still dismisses it.
++    AfterClick,
+ }
+ 
+ /// Why a popup was closed by the system or the user.
+@@ -528,23 +533,31 @@ impl<S: 'static> Runtime<S> {
+         names.iter().fold(false, |any, n| inner.dismiss(n, reason) | any)
+     }
+ 
+-    /// A press in the parent window, outside every popup. Dismisses the open popups; true when
+-    /// one of them grabs, and the press must not reach the window.
++    /// A press in the parent window, outside every popup. Dismisses the open popups, but for
++    /// those the app dismisses itself (`PopupInput::AfterClick`); true when one of them grabs,
++    /// and the press must not reach the window.
+     pub fn popup_outside_press(&mut self) -> bool {
+         let open = self.popups_open();
+-        let grabs = {
++        let (grabs, dismissed) = {
+             let inner = self.native_popups.0.borrow();
+-            open.iter().any(|n| inner.requests.get(n).is_some_and(|r| matches!(r.asked.input, PopupInput::Grab(_))))
++            let input = |n: &String| inner.requests.get(n).map(|r| r.asked.input);
++            (open.iter().any(|n| matches!(input(n), Some(PopupInput::Grab(_)))),
++             open.iter().filter(|n| input(n) != Some(PopupInput::AfterClick)).cloned().collect::<Vec<_>>())
+         };
+-        self.popup_dismissed(None, DismissReason::OutsideClick);
++        let mut inner = self.native_popups.0.borrow_mut();
++        for n in &dismissed { inner.dismiss(n, DismissReason::OutsideClick); }
+         grabs
+     }
+ 
+-    /// Escape in the parent window: dismisses the topmost open popup. True when there was one,
+-    /// and the key must not reach the window.
++    /// Escape in the parent window: dismisses the topmost open popup when it grabs
++    /// (`PopupInput::Grab`), which takes the keyboard from the window. True when it did, and the
++    /// key must not reach the window. Any other popup leaves Escape to the window's handlers, so
++    /// the focused control and the app's own popup handlers see it first, and the app dismisses
++    /// the popup if they leave it: a tooltip never takes Escape.
+     pub fn popup_escape(&mut self) -> bool {
+         let Some(top) = self.popups_open().pop() else { return false };
+-        self.popup_dismissed(Some(&top), DismissReason::Escape)
++        let grabs = self.native_popups.0.borrow().requests.get(&top).is_some_and(|r| matches!(r.asked.input, PopupInput::Grab(_)));
++        grabs && self.popup_dismissed(Some(&top), DismissReason::Escape)
+     }
+ 
+     /// A native pointer event on popup `name`'s surface, at `at` in the popup's own points
+diff --git a/crates/rune/src/popup_api/tests.rs b/crates/rune/src/popup_api/tests.rs
+index 7c34032..eb80a52 100644
+--- a/crates/rune/src/popup_api/tests.rs
++++ b/crates/rune/src/popup_api/tests.rs
+@@ -232,7 +232,15 @@ fn a_press_outside_dismisses_once_and_a_grab_keeps_the_press_from_the_window() {
+ 
+ #[test]
+ fn escape_and_the_parent_losing_focus_dismiss() {
+-    let mut rt = runtime(App { open: true, ..App::default() }, true);
++    // Escape dismisses a grabbing popup only; any other leaves the key to the window's handlers.
++    for input in [PopupInput::None, PopupInput::AfterClick] {
++        let mut rt = runtime(App { open: true, input, ..App::default() }, true);
++        assert!(!rt.popup_escape(), "{input:?}: the key reaches the window");
++        rt.deliver_popup_events();
++        assert!(rt.state.open && !rt.state.events.iter().any(|(_, e)| matches!(e, PopupEvent::Dismissed(_))), "{input:?}");
++    }
++    let token = pressed();
++    let mut rt = runtime(App { open: true, input: PopupInput::Grab(token), ..App::default() }, true);
+     assert!(rt.popup_escape());
+     assert!(!rt.popup_escape(), "nothing left open");
+     rt.deliver_popup_events();
+@@ -548,7 +556,7 @@ fn keys_view(s: &Keys, cx: &mut Cx<Keys>) -> El {
+ }
+ 
+ #[test]
+-fn keys_on_a_popups_surface_reach_the_focused_element_and_escape_closes_the_popup() {
++fn keys_on_a_popups_surface_reach_the_focused_element_also_escape_when_it_does_not_grab() {
+     use crate::window::native_popup::{HostEvent, apply};
+     let key = |code, pressed, key: crate::Key| HostEvent::Key {
+         event: crate::PhysicalInput::Key { key: code, mods: crate::Mods::default(), pressed, repeat: false },
+@@ -567,8 +575,10 @@ fn keys_on_a_popups_surface_reach_the_focused_element_and_escape_closes_the_popu
+     apply(vec![key(crate::PhysicalKeyCode::Escape, true, crate::Key::Escape)], &mut rt);
+     rt.frame(1.0 / 60.0);
+     rt.popup_turn();
+-    assert_eq!(rt.state.events.last(), Some(&PopupEvent::Dismissed(DismissReason::Escape)));
+-    assert_eq!(rt.state.keys, [crate::Key::Down], "Escape closed the popup and reached no handler");
++    // The popup does not grab: Escape goes to the focused element's handler, as any key, and the
++    // app decides whether the popup closes (`popup_escape`).
++    assert!(!rt.state.events.iter().any(|e| matches!(e, PopupEvent::Dismissed(_))), "{:?}", rt.state.events);
++    assert_eq!(rt.state.keys, [crate::Key::Down, crate::Key::Escape], "Escape reached the focused item");
+ }
+ 
+ #[test]
+@@ -619,3 +629,15 @@ fn without_a_native_host_the_parents_leave_ends_the_popups_hover() {
+     rt.frame(1.0 / 60.0);
+     assert!(!rt.state.hovered, "the popup is part of the window: leaving the window leaves it");
+ }
++
++/// A popup that the app dismisses itself after a click (`PopupInput::AfterClick`): a press in the
++/// parent window neither dismisses it nor stops there, and a press in another app still does.
++#[test]
++fn a_press_outside_leaves_a_popup_the_app_dismisses_itself() {
++    let mut rt = runtime(App { open: true, input: PopupInput::AfterClick, ..App::default() }, true);
++    assert!(!rt.popup_outside_press(), "the press reaches the window");
++    rt.popup_turn();
++    assert!(!rt.state.events.iter().any(|(_, e)| matches!(e, PopupEvent::Dismissed(_))), "{:?}", rt.state.events);
++    assert_eq!(rt.popups_open(), ["menu"]);
++    assert!(rt.popup_dismissed(None, DismissReason::OutsideClick), "a press in another app");
++}
+diff --git a/crates/rune/src/native_popup.rs b/crates/rune/src/native_popup.rs
+index 7628779..ab74322 100644
+--- a/crates/rune/src/native_popup.rs
++++ b/crates/rune/src/native_popup.rs
+@@ -60,7 +60,7 @@ pub(crate) fn apply<S: 'static>(events: Vec<HostEvent>, rt: &mut Runtime<S>) ->
+             HostEvent::Placed { popup, placement } => rt.popup_placed(&popup, placement),
+             HostEvent::Key { event, fallback, native } => {
+                 // As the window handles a key (`window/events.rs`): a press makes a token, and
+-                // Escape closes the topmost popup without reaching the app.
++                // Escape closes the topmost grabbing popup without reaching the app (`popup_escape`).
+                 let pressed = matches!(event, crate::PhysicalInput::Key { pressed: true, .. });
+                 let source = match event {
+                     crate::PhysicalInput::Key { key, .. } => Some(InputSource::Key(winit::keyboard::PhysicalKey::Code(key))),
