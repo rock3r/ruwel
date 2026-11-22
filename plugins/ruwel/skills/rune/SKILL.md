@@ -26,7 +26,9 @@ full list.
   `format!("{key}.popup")`, `format!("{key}.opt.{i}")`, and `format!("{key}.clear")`. Never put `/` inside a key because
   Rune joins ancestor paths with `/`.
 - **Never copy a Jewel test tag as a key (`#494`):** A shared tag such as `"Jewel.ComboBox.Popup"` collides as soon as
-  two instances mount in the same window, causing focus, state, and exit transitions to jump between them.
+  two instances mount in the same window, causing focus, state, and exit transitions to jump between them. Ruwel derives
+  those keys from the component's key (`ruwel::derived_keys`, such as `<popup_key>.container`) and maps them back to
+  Jewel's tags only in its parity harness.
 
 ## Core Model: `El`, `Cx`, and `Tx`
 

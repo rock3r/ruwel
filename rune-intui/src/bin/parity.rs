@@ -25,6 +25,8 @@ use std::{fs::File, path::{Path, PathBuf}};
 
 #[path = "parity/allowed.rs"]
 mod allowed;
+#[path = "parity/jewel_tags.rs"]
+mod jewel_tags;
 use allowed::{Ledger, Measure, Target};
 
 /// Ruwel sources that may declare `*_SHIM` constants, as (path from the repository root, text).
@@ -106,6 +108,21 @@ fn rune_nodes_in(v: &Value, clip: Option<[f64; 4]>, within: &Within, out: &mut V
     let clips = v["states"].as_array().is_some_and(|s| s.iter().any(|x| x == "clips"));
     let inner = if clips { Some(clipped(bounds(&v["bounds"]))) } else { clip };
     for c in v["children"].as_array().into_iter().flatten() { rune_nodes_in(c, inner, within, out, label, image); }
+}
+/// `v`, a key, as the Jewel test tag it stands for, when Ruwel derives it where Jewel's component
+/// has a tag of its own (`jewel_tags`, #494): Ruwel keys a combo box popup's container
+/// `<popup_key>.container`, and Jewel tags every one `Jewel.ComboBox.Popup`. Anything else is kept.
+fn as_jewel_tag(v: &mut Value) {
+    if let Some(tag) = v.as_str().and_then(jewel_tags::jewel_tag) { *v = Value::from(tag) }
+}
+/// Every `key` in a dump of Rune's, its accessibility tree and its elements, as [`as_jewel_tag`]
+/// reads it. Paths are left as they are: they only locate elements under each other.
+fn as_jewel_tags(v: &mut Value) {
+    match v {
+        Value::Object(o) => for (k, x) in o.iter_mut() { if k == "key" { as_jewel_tag(x) } else { as_jewel_tags(x) } },
+        Value::Array(a) => a.iter_mut().for_each(as_jewel_tags),
+        _ => {}
+    }
 }
 /// `b` clipped to `c`, both `[x, y, w, h]`: what Compose's `boundsInRoot` gives, with an empty
 /// rect at the origin when nothing is left.
@@ -501,13 +518,16 @@ impl Geometry {
         g
     }
     /// The geometry in the `name` trees of fixture `fx`: `out/{jewel,rune}/<fx>/<name>.tree.json`.
+    /// Rune's keys derived where Jewel has a test tag of its own are read as that tag (#494).
     fn read(root: &Path, fx: &str, name: &str) -> Geometry {
         let read = |side: &str| -> Value {
             let p = root.join(side).join(fx).join(format!("{name}.tree.json"));
             serde_json::from_reader(File::open(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display())))
                 .unwrap_or_else(|e| panic!("{}: {e}", p.display()))
         };
-        let mut g = Geometry::from_trees(&read("jewel"), &read("rune"), &popup_keys(root, fx));
+        let mut rune = read("rune");
+        as_jewel_tags(&mut rune);
+        let mut g = Geometry::from_trees(&read("jewel"), &rune, &popup_keys(root, fx));
         g.tree_only = tree_only_keys(root, fx);
         g
     }
@@ -969,7 +989,12 @@ fn main() {
         let name = sc["name"].as_str().unwrap();
         let load = |side: &str| -> Value { serde_json::from_reader(File::open(root.join(format!("{side}/{fx}/steps_{name}.json")))
             .unwrap_or_else(|e| panic!("{side} steps for {name}: {e}"))).unwrap() };
-        let (j, r) = (load("jewel"), load("rune"));
+        let (j, mut r) = (load("jewel"), load("rune"));
+        // The keys Rune's steps name, focused, pressed or hovered, as Jewel's tags where Rune derives
+        // a key for one (#494).
+        for step in r.as_array_mut().into_iter().flatten() {
+            for field in ["focused", "pressed", "hovered"] { if let Some(v) = step.get_mut(field) { as_jewel_tag(v) } }
+        }
         let (j, r) = (j.as_array().unwrap(), r.as_array().unwrap());
         let steps = sc["steps"].as_array().unwrap();
         if j.len() != steps.len() || r.len() != steps.len() {
@@ -1948,6 +1973,28 @@ mod presence_tests {
         assert_eq!(again, vec![json!({"fixture": "g", "key": "handle", "ok": false, "issues": ["key used by another node"]})]);
         // A Jewel key another fixture used still fails as before.
         assert_eq!(key_checks("h", &[n("a")], &[n("a")], &mut seen)[0]["issues"], json!(["key used by another fixture"]));
+    }
+
+    /// Rune's keys derived where Jewel has a test tag of its own read as that tag (#494), in a dump's
+    /// accessibility tree and its elements, while every other key, path and name stays as it is.
+    #[test]
+    fn derived_keys_read_as_jewels_tags() {
+        let mut dump = json!({
+            "accessibility": {"key": "root", "children": [
+                {"key": "cb_popup", "children": [{"key": "cb_popup.container", "name": "x.list", "children": []}]},
+                {"key": "lcb_popup.list", "children": []}, {"key": "files.search_input", "children": []}]},
+            "elements": [{"key": "cb_popup.container", "path": "root/cb_popup/cb_popup.container"}, {"key": "cb_popup_1", "path": "root/x"}],
+        });
+        as_jewel_tags(&mut dump);
+        let a = &dump["accessibility"]["children"];
+        assert_eq!((a[0]["key"].as_str(), a[0]["children"][0]["key"].as_str()), (Some("cb_popup"), Some("Jewel.ComboBox.Popup")));
+        assert_eq!(a[0]["children"][0]["name"], "x.list", "a name is not a key");
+        assert_eq!((a[1]["key"].as_str(), a[2]["key"].as_str()), (Some("Jewel.ComboBox.List"), Some("SpeedSearchArea.Input")));
+        assert_eq!(dump["elements"][0], json!({"key": "Jewel.ComboBox.Popup", "path": "root/cb_popup/cb_popup.container"}));
+        assert_eq!(dump["elements"][1]["key"], "cb_popup_1");
+        let mut focused = json!("files.search_input");
+        as_jewel_tag(&mut focused);
+        assert_eq!(focused, "SpeedSearchArea.Input");
     }
 
     /// Jewel's own test tags are on every component of a kind, so two fixtures may both have one,

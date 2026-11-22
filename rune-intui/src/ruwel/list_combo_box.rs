@@ -62,9 +62,6 @@ impl Geometry {
     }
 }
 
-/// The key of the list, Jewel's test tag for it: the element `scroll_to_y` targets, inside the
-/// viewport it scrolls in.
-const LIST_KEY: &str = "Jewel.ComboBox.List";
 
 /// How a list combo box reads its state in the app: a `fn`, or a closure that captures what it
 /// needs, such as the row the combo box is in (#442). It is `Copy`, as the props are.
@@ -121,7 +118,7 @@ fn list_key<S, A: StateRef<S>, M: StateMut<S>>(s: &mut S, p: ListComboBoxProps<S
     let st = (p.state)(s);
     if took && st.selected != before && let Some(to) = g.reveal(st.selected, st.scroll.get()) {
         st.scroll.set(to);
-        tx.scroll_to_y(LIST_KEY, to);
+        tx.scroll_to_y(super::derived_keys::combo_box_list(p.popup_key), to);
     }
     took
 }
@@ -220,8 +217,9 @@ pub fn list_combo_box_popup<S: HasIx + 'static, A: StateRef<S>, M: StateMut<S>>(
     let height = row_height * rows as f32 + pad.top + pad.bottom;
     let width = cx.layout(p.key).map(|r| r[2]);
     let content = move || {
-        // Keyed with Jewel's test tag for the list, as the oracle sees it.
-        let list = col().key(LIST_KEY).w_full().pl(pad.start).pt(pad.top).pr(pad.end).pb(pad.bottom)
+        // The list, the element `scroll_to_y` targets inside the viewport it scrolls in, keyed from
+        // the popup's key (#494), where Jewel tags every combo box's list the same.
+        let list = col().key(super::derived_keys::combo_box_list(p.popup_key)).w_full().pl(pad.start).pt(pad.top).pr(pad.end).pb(pad.bottom)
             .children((0..p.items.len()).map(|i| item(t, p, &st, i)));
         if p.items.len() <= rows { return list }
         // A longer list scrolls in a viewport with no key and no role, as the selectable list's:

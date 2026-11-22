@@ -221,8 +221,10 @@ impl SpeedSearch {
     }
 }
 
-/// The test tag of Jewel's search input (`SpeedSearchArea.kt` 442), the key of Ruwel's.
-pub const INPUT_KEY: &str = "SpeedSearchArea.Input";
+/// The key of the search field over the list or tree keyed `list_key`. Jewel tags every speed
+/// search's field the same (`SpeedSearchArea.kt` 442); Ruwel keys it from the list's key, as a Rune
+/// key must be unique in a frame (#494).
+pub fn search_input_key(list_key: &str) -> String { super::derived_keys::speed_search_input(list_key) }
 
 /// Where a speed search's state lives in the app's state.
 /// Build it with [`SearchAccess::new`], in a `const` with `fn`s or in the view with closures that
@@ -383,7 +385,7 @@ pub(crate) fn list_key_preview<S: super::HasIx, L: ListAccessor<S>, Q: SearchAcc
     let visible = search.get(s).visible;
     // The caret starts to blink again, shown, on every change of the text or the caret.
     if out.took { search.get_mut(s).caret_epoch = tx.clock() }
-    if !was_visible && visible { tx.instant(); tx.focus(INPUT_KEY, false) }
+    if !was_visible && visible { tx.instant(); tx.focus(search_input_key(key), false) }
     if was_visible && !visible {
         dismissed(s, target);
         search.get_mut(s).returning = true;
@@ -480,7 +482,7 @@ fn speed_search_input<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>,
     if !ss.visible { return None }
     let row_h = target.row_h(t);
     let field = search_field(t, icons, scale, ss, !ss.has_matches())
-        .key(INPUT_KEY).focusable(true).no_focus_ring()
+        .key(search_input_key(list_key)).focusable(true).no_focus_ring()
         .fill(t.speed_search.colors.background).border(1.0, t.speed_search.colors.border)
         .on_key(move |s: &mut S, k, tx| {
             // Tab goes on to Rune's traversal; the focus leaving hides the search (below).
@@ -744,7 +746,7 @@ mod tests {
         assert_eq!(list::focused(&rt).as_deref(), Some("files"));
         list::typed(&mut rt, "set");
         assert!(rt.state.search.visible);
-        assert_eq!(list::focused(&rt).as_deref(), Some(INPUT_KEY));
+        assert_eq!(list::focused(&rt).as_deref(), Some(search_input_key("files").as_str()));
         assert_eq!(list::selected(&rt), ["r2"], "settings.gradle.kts, the first visible match");
         assert!(rt.state.list.focused || rt.state.search.visible, "the rows draw active");
         list::press(&mut rt, Key::Escape);
@@ -857,7 +859,7 @@ mod tests {
         let mut rt = list::runtime();
         list::press(&mut rt, Key::Tab);
         list::typed(&mut rt, "s");
-        assert_eq!(list::focused(&rt).as_deref(), Some(INPUT_KEY));
+        assert_eq!(list::focused(&rt).as_deref(), Some(search_input_key("files").as_str()));
         // Out of the Tab order, the list stays in the accessibility tree, with its rows.
         let tree = rt.accessibility_json();
         let node = list::a11y_node(&tree, "files").expect("the list is in the accessibility tree while the search shows");
@@ -958,7 +960,7 @@ mod tests {
         let mut rt = tree::runtime();
         tree::focus(&mut rt);
         tree::typed(&mut rt, "set");
-        assert_eq!(tree::focused(&rt).as_deref(), Some(INPUT_KEY));
+        assert_eq!(tree::focused(&rt).as_deref(), Some(search_input_key("files").as_str()));
         let ss = &rt.state.search;
         assert_eq!(ss.matching_indexes(), [2, 5], "settings.rs and settings.gradle.kts; not setup.rs or settings.md");
         assert!(ss.match_for("setup.rs").is_none() && ss.match_for("settings.md").is_none());

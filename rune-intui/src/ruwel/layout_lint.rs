@@ -445,7 +445,8 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
         if matches!(e.role, "textbox" | "searchbox") || e.caret.is_some() {
             return true;
         }
-        if e.path.split('/').any(|s| s == "SpeedSearchArea.Input" || s.ends_with("_search")) {
+        // A speed search's input, keyed from its list's key (#494), holds what the user types.
+        if e.path.split('/').any(|s| super::derived_keys::has_suffix(s, super::derived_keys::SEARCH_INPUT) || s.ends_with("_search")) {
             return true;
         }
         let mut cur = e;
@@ -3055,7 +3056,7 @@ mod tests {
                 .child(text("Save changes").key("ok"))
                 .child(text("fn main() { println!(\"{:?} \", 1); }").role("code").key("snippet"))
                 .child(rune::text_input(&edit, rune::TextStyle::new(13.0, 400.0)).w(180.0))
-                .child(row().key("SpeedSearchArea.Input").child(text("a ").key("ss_q")))
+                .child(row().key(crate::ruwel::derived_keys::speed_search_input("ss")).child(text("a ").key("ss_q")))
         }
         let vs = run_view(broken, VIEW);
         for key in ["repl", "fmt", "dbg", "ctrl", "trail"] {

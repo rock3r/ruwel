@@ -226,12 +226,14 @@ pub(crate) fn popup<S: HasIx>(cx: &Cx<S>, t: &Theme, key: &'static str, popup_ke
     // `popupShadowAndBorder`: a drop shadow of radius `shadow_size`, offset half of it down; Compose
     // blurs with a sigma of 0.57735 × radius + 0.5 device pixels, and Rune's blur is twice the sigma.
     let blur = (0.57735 * m.shadow_size * scale + 0.5) / scale * 2.0;
-    // Keyed with Jewel's test tag for the popup's container, as the oracle sees it.
+    // Keyed from the popup's key (#494): Jewel tags the container of every combo box popup the
+    // same, and a Rune key must be unique in a frame.
+    let container_key = super::derived_keys::combo_box_popup_container(popup_key);
     // The shadow is drawn outside the container, the content is clipped inside it, and the 1 pt
     // border sits on a pinned overlay after the clipped content so scrolled rows never paint over
     // the border (`PopupContainer.kt:55`, where `Modifier.border` draws after `drawContent()`).
     let container = move || {
-        let base = col().key("Jewel.ComboBox.Popup").min_w(field_width).on_any_press(on_any_press);
+        let base = col().key(container_key).min_w(field_width).on_any_press(on_any_press);
         let base = match width { Some(w) => base.w(w), None => base };
         base.fill(c.background).radius(corner)
             .shadow(m.shadow_size / 2.0, blur, c.shadow)
@@ -319,6 +321,20 @@ mod tests {
     fn click(rt: &mut Runtime<St>, k: &str) { let c = rt.find(k).unwrap(); press_at(rt, c); }
     fn key(rt: &mut Runtime<St>, k: Key) { rt.key(KeyEvent { key: k.clone(), mods: Mods::default() }); rt.key_up(KeyEvent { key: k, mods: Mods::default() }); settle(rt); }
     fn focused(rt: &Runtime<St>) -> Option<String> { rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key) }
+
+    /// Two combo box popups open in one frame, as when one closes while another opens, each key
+    /// their container from their own popup key, so no key repeats (#494): Jewel's test tag,
+    /// `Jewel.ComboBox.Popup`, is the same in both, and a Rune key is an element's identity.
+    #[test]
+    fn two_open_popups_share_no_key() {
+        let st = St { open: [true, true, false], ..St::default() };
+        let mut rt = crate::ruwel::fonts::runtime(st, view, (320.0, 240.0), Env::new(false, 2.0));
+        settle(&mut rt);
+        let els = rt.elements();
+        let dups: Vec<_> = crate::ruwel::layout_lint::lint(&els, (320.0, 240.0)).into_iter().filter(|v| v.rule == "duplicate-key").collect();
+        assert!(dups.is_empty(), "{dups:?}");
+        for k in ["top_popup.container", "low_popup.container"] { assert!(els.iter().any(|e| e.key.as_deref() == Some(k)), "{k}") }
+    }
 
     /// A press on the field opens the list and focuses the field; a second one closes it. The list
     /// isn't focusable, so the field stays focused while it is open.
@@ -508,7 +524,7 @@ mod tests {
             }
             let els = rt.elements();
             let field_rect = els.iter().find(|e| e.key.as_deref() == Some("lcb")).unwrap().rect;
-            let popup_el = els.iter().find(|e| e.key.as_deref() == Some("Jewel.ComboBox.Popup")).unwrap();
+            let popup_el = els.iter().find(|e| e.key.as_deref() == Some("lcb_popup.container")).unwrap();
             let item_el = els.iter().find(|e| e.key.as_deref() == Some("lcb_popup_11")).unwrap();
             assert_eq!(popup_el.rect[2], field_rect[2], "popup width matches field without border_layout growth");
             let pad_start = Theme::light().popup_container.metrics.content_padding.start

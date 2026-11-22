@@ -69,6 +69,14 @@ Add `jewel-oracle/src/main/kotlin/fixtures/<Name>Fixture.kt` with an `object` th
   named by its place instead: `DerivedKey("tip_link", parent = "tip_body", role = "", name = "",
   unnamed = 0)` names the first node under `tip_body` with no role and no name.
 
+Where Jewel's component tags a node of its own, such as `Jewel.ComboBox.Popup` on every combo box
+popup or `SpeedSearchArea.Input` on every speed search input, don't copy the tag as a Rune key: a
+Rune key is an element's identity and must be unique in a frame, while a test tag may repeat. Derive
+the key from the component's key with `ruwel::derived_keys` (`<popup_key>.container`,
+`<popup_key>.list`, `<list_key>.search_input`), and add its suffix and the tag it stands for to the
+harness's table (`rune-intui/src/bin/parity/jewel_tags.rs`). Only the harness knows Jewel's tags: it
+reads those keys as the tags, in Rune's trees and in the keys its steps name (#494).
+
 A node inside a scroll viewport has its bounds clipped to the viewport in both trees, to an empty
 rect when it is wholly out of view (#181), so a fixture can key the rows that the viewport hides, as
 the `scroll_containers` fixture does.

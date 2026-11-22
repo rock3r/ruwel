@@ -12,6 +12,7 @@ pub mod chip;
 pub mod icon_button;
 pub mod icons;
 pub mod interaction;
+pub mod derived_keys;
 pub mod info_text;
 pub mod inspector;
 pub mod wrapping;
