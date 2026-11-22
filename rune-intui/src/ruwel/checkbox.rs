@@ -6,6 +6,7 @@
 //! `radio*.svg` icons, drawn through the theme's icon data as Jewel draws them: the theme's path
 //! overrides send the old `laf/icons` paths to the new UI's files, and the light theme recolours
 //! them with its palette (see `icons::theme_data`).
+use super::UiKey;
 use super::activation::on_activation_keys;
 use super::icons::IconHints;
 use super::content::{Content, Label};
@@ -74,23 +75,24 @@ fn checkbox_suffixes(state: ToggleableState, f: ComponentState) -> [&'static str
 /// the next state, as in Jewel.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-fn checkbox_impl<S: HasIx>(comp: &'static str, s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: Label,
+fn checkbox_impl<S: HasIx>(comp: &'static str, s: &S, t: &Theme, icons: &Icons, scale: f32, key: impl Into<UiKey>, label: Label,
                            slot: Option<impl FnOnce(&Content) -> El>, state: ToggleableState, enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static) -> El {
+    let key: UiKey = key.into();
     let shows_label = slot.is_some();
     let caller = std::panic::Location::caller();
-    let mut f = s.ix().state(key, enabled).with_selected(state != ToggleableState::Off);
+    let mut f = s.ix().state(&key, enabled).with_selected(state != ToggleableState::Off);
     f.indeterminate = state == ToggleableState::Indeterminate;
     let (m, cs) = (&t.checkbox.metrics, &t.checkbox.colors);
     let size = m.checkbox_size.width;
     let h = hints(t);
     let path = pick(icons, &h, t.checkbox.icons.checkbox.new_ui_path, &checkbox_suffixes(state, f), size, scale);
-    super::inspector::record_component(key, comp, caller, Some(f), || vec![
+    super::inspector::record_component(&key, comp, caller, Some(f), || vec![
         ("toggle_state", format!("{state:?}")),
         ("shows_label", shows_label.to_string()),
         ("icon_asset", path.clone()),
     ]);
     let cell = row().size(m.checkbox_size.width, m.checkbox_size.height).child(icons.icon_themed(&path, &h, size, scale));
-    let r = row().key(key).role("checkbox").label(label).focusable(enabled).disabled(!enabled).no_focus_ring().center_y();
+    let r = row().key(key.as_str()).role("checkbox").label(label).focusable(enabled).disabled(!enabled).no_focus_ring().center_y();
     let r = match state { ToggleableState::Indeterminate => r.checked_mixed(), _ => r.checked(state == ToggleableState::On) };
     let r = match slot {
         Some(slot) => {
@@ -99,7 +101,7 @@ fn checkbox_impl<S: HasIx>(comp: &'static str, s: &S, t: &Theme, icons: &Icons, 
         }
         None => r.child(cell),
     };
-    let r = interactive::<S>(r, key, enabled);
+    let r = interactive::<S>(r, key.clone(), enabled);
     if !enabled { return r }
     let press = on_click.clone();
     let r = r.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s) });
@@ -110,7 +112,7 @@ fn checkbox_impl<S: HasIx>(comp: &'static str, s: &S, t: &Theme, icons: &Icons, 
 /// A Jewel checkbox (`CheckboxRow`): the `checkBox*.svg` icon in its cell, then the label.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
+pub fn checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: impl Into<UiKey>, label: impl Into<Label>,
                           checked: bool, enabled: bool, on_toggle: impl Fn(&mut S) + Clone + 'static) -> El {
     let label = label.into();
     checkbox_impl("Checkbox", s, t, icons, scale, key, label.clone(), Some(move |c: &Content| c.text(label)), checked.into(), enabled, on_toggle)
@@ -121,7 +123,7 @@ pub fn checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'st
 /// [`Content`], the content colour and text style for its state. `label` names it for accessibility.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn checkbox_with<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
+pub fn checkbox_with<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: impl Into<UiKey>, label: impl Into<Label>,
                                checked: bool, enabled: bool, on_toggle: impl Fn(&mut S) + Clone + 'static,
                                content: impl FnOnce(&Content) -> El) -> El {
     checkbox_impl("Checkbox", s, t, icons, scale, key, label.into(), Some(content), checked.into(), enabled, on_toggle)
@@ -130,7 +132,7 @@ pub fn checkbox_with<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key:
 /// [`tri_state_checkbox`] with `content` in a slot, as [`checkbox_with`].
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn tri_state_checkbox_with<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
+pub fn tri_state_checkbox_with<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: impl Into<UiKey>, label: impl Into<Label>,
                                          state: ToggleableState, enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static,
                                          content: impl FnOnce(&Content) -> El) -> El {
     checkbox_impl("TriStateCheckbox", s, t, icons, scale, key, label.into(), Some(content), state, enabled, on_click)
@@ -140,7 +142,7 @@ pub fn tri_state_checkbox_with<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale:
 /// (#513). `label` names it for accessibility.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn radio_with<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
+pub fn radio_with<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: impl Into<UiKey>, label: impl Into<Label>,
                             selected: bool, enabled: bool, on_select: impl Fn(&mut S) + Clone + 'static,
                             content: impl FnOnce(&Content) -> El) -> El {
     radio_impl(s, t, icons, scale, key, label.into(), Some(content), selected, enabled, on_select)
@@ -150,7 +152,7 @@ pub fn radio_with<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'
 /// accessibility only.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn bare_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
+pub fn bare_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: impl Into<UiKey>, label: impl Into<Label>,
                                checked: bool, enabled: bool, on_toggle: impl Fn(&mut S) + Clone + 'static) -> El {
     checkbox_impl("Checkbox", s, t, icons, scale, key, label.into(), BARE, checked.into(), enabled, on_toggle)
 }
@@ -158,7 +160,7 @@ pub fn bare_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key:
 /// A Jewel checkbox that can also be indeterminate (`TriStateCheckboxRow`), with its label.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn tri_state_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
+pub fn tri_state_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: impl Into<UiKey>, label: impl Into<Label>,
                                     state: ToggleableState, enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static) -> El {
     let label = label.into();
     checkbox_impl("TriStateCheckbox", s, t, icons, scale, key, label.clone(), Some(move |c: &Content| c.text(label)), state, enabled, on_click)
@@ -167,7 +169,7 @@ pub fn tri_state_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32,
 /// A Jewel checkbox that can also be indeterminate, without a label (`TriStateCheckbox`).
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn bare_tri_state_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
+pub fn bare_tri_state_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: impl Into<UiKey>, label: impl Into<Label>,
                                          state: ToggleableState, enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static) -> El {
     checkbox_impl("TriStateCheckbox", s, t, icons, scale, key, label.into(), BARE, state, enabled, on_click)
 }
@@ -175,7 +177,7 @@ pub fn bare_tri_state_checkbox<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale:
 /// A Jewel radio button (`RadioButtonRow`): the `radio*.svg` icon in its cell, then the label.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn radio<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
+pub fn radio<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: impl Into<UiKey>, label: impl Into<Label>,
                        selected: bool, enabled: bool, on_select: impl Fn(&mut S) + Clone + 'static) -> El {
     let label = label.into();
     radio_impl(s, t, icons, scale, key, label.clone(), Some(move |c: &Content| c.text(label)), selected, enabled, on_select)
@@ -185,29 +187,30 @@ pub fn radio<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'stati
 /// for accessibility only.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn bare_radio<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
+pub fn bare_radio<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: impl Into<UiKey>, label: impl Into<Label>,
                             selected: bool, enabled: bool, on_select: impl Fn(&mut S) + Clone + 'static) -> El {
     radio_impl(s, t, icons, scale, key, label.into(), BARE, selected, enabled, on_select)
 }
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-fn radio_impl<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: Label,
+fn radio_impl<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: impl Into<UiKey>, label: Label,
                         slot: Option<impl FnOnce(&Content) -> El>, selected: bool, enabled: bool, on_select: impl Fn(&mut S) + Clone + 'static) -> El {
+    let key: UiKey = key.into();
     let shows_label = slot.is_some();
     let caller = std::panic::Location::caller();
-    let f = s.ix().state(key, enabled).with_selected(selected);
+    let f = s.ix().state(&key, enabled).with_selected(selected);
     let (m, cs) = (&t.radio_button.metrics, &t.radio_button.colors);
     let size = m.radio_button_size.width;
     let h = hints(t);
     let path = pick(icons, &h, t.radio_button.icons.radio_button.new_ui_path, &[if selected { "Selected" } else { "" }, stateful_suffix(f)], size, scale);
-    super::inspector::record_component(key, "RadioButton", caller, Some(f), || vec![
+    super::inspector::record_component(&key, "RadioButton", caller, Some(f), || vec![
         ("selected", selected.to_string()),
         ("shows_label", shows_label.to_string()),
         ("icon_asset", path.clone()),
     ]);
     let cell = row().size(m.radio_button_size.width, m.radio_button_size.height).child(icons.icon_themed(&path, &h, size, scale));
-    let r = row().key(key).role("radio").label(label).checked(selected).focusable(enabled).disabled(!enabled)
+    let r = row().key(key.as_str()).role("radio").label(label).checked(selected).focusable(enabled).disabled(!enabled)
         .no_focus_ring().center_y();
     let r = match slot {
         Some(slot) => {
@@ -216,7 +219,7 @@ fn radio_impl<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'stat
         }
         None => r.child(cell),
     };
-    let r = interactive::<S>(r, key, enabled);
+    let r = interactive::<S>(r, key.clone(), enabled);
     if !enabled { return r }
     let press = on_select.clone();
     let r = r.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s) });

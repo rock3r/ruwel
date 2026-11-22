@@ -5,6 +5,7 @@
 //! Both follow Jewel's `LinkImpl`: a row that is clickable with the button role, so the pointer
 //! activates a link on release, and Space or Enter activates it once when the key comes up, with
 //! the shared code in `activation.rs`. Focus draws the focus halo around the row.
+use super::UiKey;
 use super::activation::on_activation_keys_tx;
 use super::menu::{MenuEntry, MenuProps, MenuStateMut, MenuStateRef, menu_opener};
 use super::icons::IconHints;
@@ -14,7 +15,7 @@ use rune::{El, el, row, text};
 
 /// A Jewel `Link` keyed `key`, drawn at the display's `scale`. Activation calls `on_click`.
 #[track_caller]
-pub fn link<S: HasIx>(s: &S, t: &Theme, scale: f32, key: &'static str, label: impl Into<Label>, enabled: bool,
+pub fn link<S: HasIx>(s: &S, t: &Theme, scale: f32, key: impl Into<UiKey>, label: impl Into<Label>, enabled: bool,
                       on_click: impl Fn(&mut S) + Clone + 'static) -> El {
     link_with_style(s, t, &t.link, scale, key, label, enabled, move |s: &mut S, _: &mut rune::Tx| on_click(s))
 }
@@ -24,7 +25,7 @@ pub fn link<S: HasIx>(s: &S, t: &Theme, scale: f32, key: &'static str, label: im
 /// `on_click` gets the transaction, and may capture what it needs.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn link_with_style<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32, key: &'static str, label: impl Into<Label>,
+pub fn link_with_style<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32, key: impl Into<UiKey>, label: impl Into<Label>,
                                  enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static) -> El {
     link_impl(s, t, style, scale, key, label.into(), None, enabled, on_click)
 }
@@ -33,7 +34,7 @@ pub fn link_with_style<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32
 /// Activation calls `on_click`, which opens the target.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn external_link<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
+pub fn external_link<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: impl Into<UiKey>, label: impl Into<Label>,
                                enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static) -> El {
     external_link_with_style(s, t, &t.link, icons, scale, key, label, enabled, move |s: &mut S, _: &mut rune::Tx| on_click(s))
 }
@@ -41,7 +42,7 @@ pub fn external_link<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key:
 /// [`external_link`] with a style of its own, as a Jewel `ExternalLink` given `style`.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn external_link_with_style<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, icons: &Icons, scale: f32, key: &'static str,
+pub fn external_link_with_style<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, icons: &Icons, scale: f32, key: impl Into<UiKey>,
                                           label: impl Into<Label>, enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static) -> El {
     let icon = link_icon(t, style, icons, scale, style.icons.external_link.new_ui_path, enabled);
     link_impl(s, t, style, scale, key, label.into(), Some(icon), enabled, on_click)
@@ -89,9 +90,10 @@ struct Icon { el: El, width: f32, height: f32 }
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-fn link_impl<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32, key: &'static str, label: Label, icon: Option<Icon>,
+fn link_impl<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32, key: impl Into<UiKey>, label: Label, icon: Option<Icon>,
                        enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static) -> El {
-    let f = s.ix().state(key, enabled);
+    let key: UiKey = key.into();
+    let f = s.ix().state(&key, enabled);
     let (c, m) = (&style.colors, &style.metrics);
     let color = c.content_for(f);
     let font = t.body();
@@ -102,7 +104,7 @@ fn link_impl<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32, key: &'s
     // focusHaloCornerSize corners. Jewel's link counts as focused only when the keyboard moved focus
     // (`InputMode.Keyboard`), so a click focuses it without a halo: Rune's focus ring is the same,
     // drawn only for keyboard focus.
-    let mut r = row().key(key).role("button").label(label.clone()).focusable(enabled).disabled(!enabled)
+    let mut r = row().key(key.as_str()).role("button").label(label.clone()).focusable(enabled).disabled(!enabled)
         .radius(m.focus_halo_corner_size).focus_ring(t.global_metrics.outline_width, 0.0, t.global_colors.outlines.focused)
         .center_y().gap(m.text_icon_gap).child(text(label).font(font).rounded_lines().trim_lines().color(color));
     // The underline runs under the text only: it is pinned in the row, short of the icon by the
@@ -118,7 +120,7 @@ fn link_impl<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32, key: &'s
         r = r.child(el().pin(Some(0.0), Some(text_top + top), Some(icon_w), None).h(thickness).fill(color));
     }
     if let Some(icon) = icon { r = r.child(icon.el); }
-    let r = interactive::<S>(r, key, enabled);
+    let r = interactive::<S>(r, key.clone(), enabled);
     if !enabled { return r; }
     let press = on_click.clone();
     let r = r.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s, tx) });

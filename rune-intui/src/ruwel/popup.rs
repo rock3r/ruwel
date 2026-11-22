@@ -286,7 +286,7 @@ pub fn forward_keys<S>(s: &mut S, ev: &KeyEvent, tx: &mut Tx, props: PopupProper
 /// such as the row the button is in.
 pub fn button_opener<S: HasIx>(el: El, key: &'static str, open: impl Fn(&S) -> bool + 'static, props: PopupProperties, handlers: PopupHandlers<S>) -> El {
     el.on_key(move |s: &mut S, k, tx| {
-        if open(s) { forward_keys(s, k, tx, props, &handlers) } else { super::activation::activation_key_down(s, key, k, tx) }
+        if open(s) { forward_keys(s, k, tx, props, &handlers) } else { super::activation::activation_key_down(s, &key.into(), k, tx) }
     })
 }
 

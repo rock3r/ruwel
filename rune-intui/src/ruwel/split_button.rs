@@ -104,7 +104,7 @@ pub fn split_button<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>
             if !tx.key_repeat() { tx.instant(); on_open(s) }
             return true
         }
-        activation_key_down(s, key, k, tx)
+        activation_key_down(s, &key.into(), k, tx)
     })
 }
 

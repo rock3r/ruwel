@@ -85,3 +85,62 @@ mod tests {
         assert_ne!(UiKey::from(("row", 1)), UiKey::from(("row", 2)));
     }
 }
+
+/// The simple controls with keys built at run time (#525).
+#[cfg(test)]
+mod control_tests {
+    use crate::ruwel::icons::AllIconsKeys;
+    use crate::ruwel::*;
+    use rune::{Cx, El, Env, col};
+    use std::sync::Arc;
+
+    struct St { ix: Ix, icons: Icons, clicks: Vec<u32>, value: f32 }
+    impl HasIx for St {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+    /// The controls' kinds, in the order of their clicks; each control's key is `<kind>_<row>`.
+    const KINDS: [&str; 8] = ["button", "icon", "link", "badge", "chip", "check", "radio", "switch"];
+    const ROW: usize = 7;
+
+    fn view(s: &St, cx: &mut Cx<St>) -> El {
+        let t = Theme::light();
+        let (i, k) = (&s.icons, |n: usize| UiKey::from((KINDS[n], ROW)));
+        let hit = |n: usize| move |s: &mut St| s.clicks[n] += 1;
+        col().padding(8.0).gap(6.0).items_start()
+            .child(button(s, &t, k(0), "Button", ButtonKind::Default, true, hit(0)))
+            .child(icon_button(s, &t, i, 2.0, k(1), "Add", AllIconsKeys::General::Add, true, hit(1)))
+            .child(link::link(s, &t, 2.0, k(2), "Link", true, hit(2)))
+            .child(clickable_badge(s, cx, &t, k(3), "Badge", &t.badge.blue_secondary, true, hit(3)))
+            .child(chip(s, cx, &t, k(4), "Chip", false, true, hit(4)))
+            .child(checkbox::checkbox(s, &t, i, 2.0, k(5), "Check", false, true, hit(5)))
+            .child(checkbox::radio(s, &t, i, 2.0, k(6), "Radio", false, true, hit(6)))
+            .child(on_off_button(s, &t, i, 2.0, k(7), false, true, |s: &mut St, _| s.clicks[7] += 1))
+            .child(slider::slider(s, &t, format!("slider_{ROW}"), s.value, (0.0, 1.0), 0, true, |s: &mut St, v| s.value = v, |_: &mut St| {}).w(160.0))
+    }
+
+    /// Each control keyed at run time is keyed so in the tree, takes its click, and `Ix` tracks
+    /// its focus by that key.
+    #[test]
+    fn simple_controls_take_keys_built_at_run_time() {
+        let st = St { ix: Ix::default(), icons: Icons::new(Arc::new(|| {})).blocking(), clicks: vec![0; KINDS.len()], value: 0.0 };
+        let mut rt = fonts::runtime(st, view, (240.0, 420.0), Env::new(false, 2.0));
+        for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        let mut t = 0.1;
+        let keys: Vec<String> = KINDS.iter().map(|k| format!("{k}_{ROW}")).chain([format!("slider_{ROW}")]).collect();
+        for key in &keys {
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is keyed in the tree"));
+            rt.pointer_move(x, y);
+            rt.frame(t);
+            if !key.starts_with("slider") { assert_eq!(rt.state.ix.hovered.as_deref(), Some(key.as_str()), "{key} is hovered") }
+            rt.pointer_down(x, y);
+            rt.frame(t + 0.05);
+            rt.pointer_up(x, y);
+            for i in 0..3 { rt.frame(t + 0.1 + f64::from(i) / 60.0); }
+            t += 0.5;
+        }
+        assert_eq!(rt.state.clicks, vec![1; KINDS.len()], "each control takes its click");
+        assert_eq!(rt.state.ix.focused.as_deref(), Some(format!("slider_{ROW}").as_str()), "the slider takes the focus by its key");
+        assert!(rt.state.ix.state(&format!("slider_{ROW}"), true).focused);
+    }
+}

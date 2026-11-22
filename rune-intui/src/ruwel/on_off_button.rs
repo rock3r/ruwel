@@ -8,6 +8,7 @@
 //! As Compose's `toggleable` with `Role.Switch`: a click, or Space or Enter while it has the focus,
 //! calls `on_checked_change` with the new value, and the app decides. A disabled button can't be
 //! focused. Jewel gives the button no accessible name; give it one with `.label(..)` on the result.
+use super::UiKey;
 use super::checkbox::{pick, stateful_suffix};
 use super::icons::IconHints;
 use super::{HasIx, Icons, Theme, interactive};
@@ -18,24 +19,25 @@ use rune::{El, row};
 /// `!checked`.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn on_off_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, checked: bool, enabled: bool,
+pub fn on_off_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: impl Into<UiKey>, checked: bool, enabled: bool,
                                on_checked_change: impl Fn(&mut S, bool) + Clone + 'static) -> El {
+    let key: UiKey = key.into();
     let caller = std::panic::Location::caller();
-    let f = s.ix().state(key, enabled).with_selected(checked);
+    let f = s.ix().state(&key, enabled).with_selected(checked);
     let hints = IconHints::int_ui(t.is_dark);
     let (m, base) = (&t.on_off_button.metrics.size, t.on_off_button.icons.on_off_button.new_ui_path);
     let (w, h) = (m.width, m.height);
     let path = pick(icons, &hints, base, &[if checked { "On" } else { "Off" }, stateful_suffix(f)], w.max(h), scale);
-    super::inspector::record_component(key, "OnOffButton", caller, Some(f), || vec![
+    super::inspector::record_component(&key, "OnOffButton", caller, Some(f), || vec![
         ("checked", checked.to_string()),
         ("icon_asset", path.clone()),
     ]);
-    let r = row().key(key).role("switch").checked(checked).focusable(enabled).disabled(!enabled).no_focus_ring()
+    let r = row().key(key.as_str()).role("switch").checked(checked).focusable(enabled).disabled(!enabled).no_focus_ring()
         .size(w, h)
         // Icons rasterize an SVG at its longer side in a square; the image is 32 by 22, so it is
         // drawn at 32 points into a box of its own shape, a texel to a device pixel.
         .child(icons.icon_themed(&path, &hints, w.max(h), scale).size(w, h));
-    let r = interactive::<S>(r, key, enabled);
+    let r = interactive::<S>(r, key.clone(), enabled);
     if !enabled { return r }
     let (press, keys) = (on_checked_change.clone(), on_checked_change);
     let r = r.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s, !checked) });

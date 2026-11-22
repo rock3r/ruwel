@@ -6,6 +6,7 @@
 //! content colour. A [`clickable_badge`], Jewel's `Badge` given an `onClick`, is clickable with the button role: the pointer
 //! activates it on release, and Space or Enter once when the key comes up. It takes focus, and draws
 //! the focus outline only when the keyboard focuses it. A [`badge`] takes no input.
+use super::UiKey;
 use super::activation::on_activation_keys;
 use super::theme::BadgeStyle;
 use super::{HasIx, Label, Theme, interactive};
@@ -14,7 +15,7 @@ use rune::{Cx, El, row, text};
 /// A Jewel `Badge` keyed `key` showing `label` in `style` (Jewel's default is
 /// `theme.badge.blue_secondary`), without an action: it takes no input. `enabled` picks its colours.
 #[track_caller]
-pub fn badge<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, label: impl Into<Label>, style: &BadgeStyle, enabled: bool) -> El {
+pub fn badge<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, label: impl Into<Label>, style: &BadgeStyle, enabled: bool) -> El {
     badge_impl(s, cx, t, key, label.into(), style, enabled, None::<fn(&mut S)>)
 }
 
@@ -22,22 +23,23 @@ pub fn badge<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, label: i
 /// needs, such as the row the badge is in (#487).
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn clickable_badge<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, label: impl Into<Label>, style: &BadgeStyle,
+pub fn clickable_badge<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, label: impl Into<Label>, style: &BadgeStyle,
                                  enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static) -> El {
     badge_impl(s, cx, t, key, label.into(), style, enabled, Some(on_click))
 }
 
 #[allow(clippy::too_many_arguments)]
-fn badge_impl<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, label: Label, style: &BadgeStyle,
+fn badge_impl<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, label: Label, style: &BadgeStyle,
                         enabled: bool, on_click: Option<impl Fn(&mut S) + Clone + 'static>) -> El {
+    let key: UiKey = key.into();
     // A badge without an action is still enabled, and draws its normal colours, as in Jewel.
-    let st = s.ix().state(key, enabled);
+    let st = s.ix().state(&key, enabled);
     let (m, c) = (&style.metrics, &style.colors);
-    let mut b = row().key(key).min_h(m.min_height)
+    let mut b = row().key(key.as_str()).min_h(m.min_height)
         .pl(m.padding.start).pr(m.padding.end).pt(m.padding.top).pb(m.padding.bottom).center();
     // The pill: a percentage corner is taken of the laid-out size, as Compose does, and Rune clamps a
     // radius to half the shorter side, so 100% is a pill.
-    let [w, h] = cx.layout_size(key).unwrap_or([m.min_height, m.min_height]);
+    let [w, h] = cx.layout_size(&key).unwrap_or([m.min_height, m.min_height]);
     b = b.radius(m.corner_size.resolve(w, h)).fill(c.background_for(st))
         .child(text(label.clone()).font(t.typography.small.to_rune()).rounded_lines().trim_lines().color(c.content_for(st)));
     let Some(on_click) = on_click else { return b.no_focus_ring() };
@@ -45,7 +47,7 @@ fn badge_impl<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, label: 
     // Jewel's `focusOutline`: the global outline width, outside the shape, in the focused outline
     // colour, and only when the keyboard moved focus (`InputMode.Keyboard`), as Rune's focus ring is.
     b = b.focus_ring(t.global_metrics.outline_width, 0.0, t.global_colors.outlines.focused);
-    let b = interactive::<S>(b, key, enabled);
+    let b = interactive::<S>(b, key.clone(), enabled);
     if !enabled { return b; }
     let press = on_click.clone();
     let b = b.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s) });

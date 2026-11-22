@@ -14,6 +14,7 @@
 //! Up add one step, Left and Down take one away, Home and End go to the ends. Page Down adds a page
 //! of steps and Page Up takes one away, as in Jewel. A slider without steps moves by 1 % of its
 //! range. Each of these keys calls `on_finished` when it comes up. Space and Enter do nothing.
+use super::UiKey;
 use super::{HasIx, Theme};
 use rune::{El, Key, el};
 
@@ -28,11 +29,12 @@ const MOUSE_SLOP: f32 = 0.125;
 /// `on_finished` when a click, a drag or a key press ends.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn slider<S: HasIx>(s: &S, t: &Theme, key: &'static str, value: f32, range: (f32, f32), steps: u32, enabled: bool,
+pub fn slider<S: HasIx>(s: &S, t: &Theme, key: impl Into<UiKey>, value: f32, range: (f32, f32), steps: u32, enabled: bool,
                         on_change: impl Fn(&mut S, f32) + Clone + 'static, on_finished: impl Fn(&mut S) + Clone + 'static) -> El {
+    let key: UiKey = key.into();
     let caller = std::panic::Location::caller();
-    let st = s.ix().state(key, enabled);
-    super::inspector::record_component(key, "Slider", caller, Some(st), || vec![
+    let st = s.ix().state(&key, enabled);
+    super::inspector::record_component(&key, "Slider", caller, Some(st), || vec![
         ("value", format!("{value:.2}")),
         ("range", format!("{:.1}..={:.1}", range.0, range.1)),
         ("steps", steps.to_string()),
@@ -43,7 +45,7 @@ pub fn slider<S: HasIx>(s: &S, t: &Theme, key: &'static str, value: f32, range: 
     let ticks_h = if ticks.is_empty() { 0.0 } else { m.track_to_step_spacing + m.step_line_height };
     let height = thumb_h + bw * 2.0 + ticks_h;
     // The width the parent gives the slider; before the first layout, its minimum.
-    let w = rune::memo::layout_size(key).map_or(MIN_WIDTH, |[w, _]| w).max(MIN_WIDTH);
+    let w = rune::memo::layout_size(&key).map_or(MIN_WIDTH, |[w, _]| w).max(MIN_WIDTH);
     let f = fraction(value, range);
 
     // The track and its filled part are lines with round caps, along the middle of the thumb.
@@ -55,7 +57,7 @@ pub fn slider<S: HasIx>(s: &S, t: &Theme, key: &'static str, value: f32, range: 
     // `progressSemantics` and `setProgress`.
     // The element that takes focus, keys and the accessibility node, filling the slider behind
     // the track and the thumb (see the module docs).
-    let mut focus = el().key(key).role("slider").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).disabled(!enabled);
+    let mut focus = el().key(key.as_str()).role("slider").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).disabled(!enabled);
     // The track, thumb and drag overlay are purely visual and pointer-driven; `focus` is the
     // slider's accessibility node, so hide `root` from the accessibility tree.
     let mut root = el().w_full().h(height).min_w(MIN_WIDTH).a11y_hidden()
@@ -81,18 +83,18 @@ pub fn slider<S: HasIx>(s: &S, t: &Theme, key: &'static str, value: f32, range: 
     };
     // Only the thumb is hoverable, as in Jewel.
     if enabled {
-        thumb = super::track_hover::<S>(thumb, key);
+        thumb = super::track_hover::<S>(thumb, key.clone());
     }
     let (lo, hi) = range;
     // Focus is recorded on a disabled slider too: disabling a focused slider moves focus off it,
     // and the slider must not show focus or a press when it is enabled again.
     focus = focus.range_value(f64::from(value), f64::from(lo), f64::from(hi))
-        .on_focus_change(move |s: &mut S, focused, tx| {
+        .on_focus_change({ let key = key.clone(); move |s: &mut S, focused, tx| {
             tx.instant();
             let ix = s.ix_mut();
-            if focused { ix.focused = Some(key.into()) } else if ix.focused.as_deref() == Some(key) { ix.focused = None }
-            if !focused && ix.pressed.as_deref() == Some(key) { ix.pressed = None }
-        });
+            if focused { ix.focused = Some(key.clone()) } else if ix.focused.as_deref() == Some(&key) { ix.focused = None }
+            if !focused && ix.pressed.as_deref() == Some(&key) { ix.pressed = None }
+        }});
     if !enabled { return el().min_w(MIN_WIDTH).child(focus).child(root.child(thumb)); }
 
     let (key_change, key_finished) = (on_change.clone(), on_finished.clone());
@@ -128,14 +130,14 @@ pub fn slider<S: HasIx>(s: &S, t: &Theme, key: &'static str, value: f32, range: 
                         if moved == 0.0 || moved.abs() < MOUSE_SLOP { return }
                         d.data = moved.signum();
                     }
-                    s.ix_mut().pressed = Some(key.into());
+                    s.ix_mut().pressed = Some(key.clone());
                     on_change(s, value_at(d.x - MOUSE_SLOP * d.data, width, thumb_w, range));
                 }
                 rune::Phase::Up => {
-                    if s.ix().pressed.as_deref() == Some(key) { s.ix_mut().pressed = None }
+                    if s.ix().pressed.as_deref() == Some(&key) { s.ix_mut().pressed = None }
                     // Jewel's `gestureEndAction` focuses the slider after a tap and when a drag
                     // stops, a cancelled drag too, but not after a cancelled tap.
-                    if !d.cancelled() || d.data != 0.0 { tx.focus(key, false) }
+                    if !d.cancelled() || d.data != 0.0 { tx.focus(key.as_str(), false) }
                     if d.cancelled() { return }
                     let x = if d.data != 0.0 { d.x - MOUSE_SLOP * d.data } else { d.start_x };
                     on_change(s, snapped(x, width, thumb_w, range, steps));
@@ -254,7 +256,7 @@ mod tests {
             let t = Theme::light();
             let mut c = col().padding(12.0).gap(8.0);
             for (i, key) in ROWS.iter().enumerate() {
-                c = c.child(slider(s, &t, key, s.values[i], (0.0, 1.0), 4, true,
+                c = c.child(slider(s, &t, *key, s.values[i], (0.0, 1.0), 4, true,
                     move |s: &mut Rows, v| s.values[i] = v, move |s: &mut Rows| s.finished[i] += 1).w(200.0));
             }
             c

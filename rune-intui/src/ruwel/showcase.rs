@@ -31,6 +31,8 @@ struct App {
     mode: Mode,
     section: usize,
     clicks: u32,
+    /// The file the Buttons page's row of keys built at run time opened last.
+    opened_file: Option<usize>,
     /// The two options under "Select all", then the checkbox without a label.
     checks: [bool; 3],
     /// The Checkboxes page's checkbox with styled text in its slot.
@@ -145,7 +147,7 @@ struct App {
 
 impl Default for App {
     fn default() -> Self {
-        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], styled_check: false, switched: true, choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0,
+        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], styled_check: false, switched: true, choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, opened_file: None,
               name: TextEdit::new(""), text_menu: Default::default(), locked: TextEdit::new("Disabled value"), read_only: TextEdit::new("Selectable text"), email: TextEdit::new("name.example.com"), email_sent: None, filter: TextEdit::new("menu"), search: TextEdit::new(""), history_asks: 0, notes: TextEdit::new("Return breaks the line.\nTab types a tab."), warned: TextEdit::new("Unusual value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
               files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit_open: false, edit_menu: Default::default(), edit_picked: None,
               ctx_at: None, ctx_menu: Default::default(), ctx_picked: None, got_it_open: false, got_it_picked: None, got_it_timed_open: false, got_it_timed: Default::default(), got_it_rich_open: false, got_it_rich: [true, true, false, false, true, false, true],
@@ -241,6 +243,11 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
             .child(row().gap(8.0)
                 .child(button(s, t, "ok_off", "OK", ButtonKind::Default, false, |_| {}))
                 .child(button(s, t, "cancel_off", "Cancel", ButtonKind::Outlined, false, |_| {})))
+            // Buttons keyed at run time from the app's data (#525): each key is ("open", i), "open_i".
+            .child(row().gap(8.0).center_y()
+                .children(["a.md", "b.md", "c.md"].iter().enumerate().map(|(i, name)|
+                    button(s, t, ("open", i), format!("Open {name}"), ButtonKind::Outlined, true, move |s: &mut App| s.opened_file = Some(i))))
+                .child(caption(t, match s.opened_file { Some(i) => format!("Run-time keys: opened {}", i + 1), None => "Run-time keys".into() })))
             .child(row().gap(8.0).center_y()
                 .child(button(s, t, "slim_ok", "OK", ButtonKind::SlimDefault, true, |s| s.clicks += 1))
                 .child(button(s, t, "slim_cancel", "Cancel", ButtonKind::SlimOutlined, true, |s| s.clicks += 1))

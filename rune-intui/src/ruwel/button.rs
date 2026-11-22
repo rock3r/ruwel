@@ -7,7 +7,7 @@
 //! `label` then names the button for accessibility only. The text functions show the label in a
 //! slot, so there is one implementation.
 use super::content::{Content, Label};
-use super::{HasIx, Theme, interactive};
+use super::{HasIx, Theme, UiKey, interactive};
 use super::activation::on_activation_keys_tx;
 use super::theme::{ButtonStyle, StrokeAlignment};
 use rune::{El, row};
@@ -38,7 +38,7 @@ impl ButtonKind {
 
 /// A Jewel button, sized and coloured by `kind`'s style in `t`.
 #[track_caller]
-pub fn button<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: impl Into<Label>, kind: ButtonKind,
+pub fn button<S: HasIx>(s: &S, t: &Theme, key: impl Into<UiKey>, label: impl Into<Label>, kind: ButtonKind,
                         enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static) -> El {
     let label = label.into();
     button_with(s, t, key, label.clone(), kind, enabled, on_click, move |c| c.text(label))
@@ -48,7 +48,7 @@ pub fn button<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: impl Into<La
 /// `label` names the button for accessibility.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn button_with<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: impl Into<Label>, kind: ButtonKind,
+pub fn button_with<S: HasIx>(s: &S, t: &Theme, key: impl Into<UiKey>, label: impl Into<Label>, kind: ButtonKind,
                              enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static, content: impl FnOnce(&Content) -> El) -> El {
     button_tx_with(s, t, key, label, kind, enabled, move |s: &mut S, _: &mut rune::Tx| on_click(s), content)
 }
@@ -56,7 +56,7 @@ pub fn button_with<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: impl In
 /// [`button`], whose `on_click` also gets the transaction: for a click that must ask for more,
 /// such as a poll (`Tx::wake_after`).
 #[track_caller]
-pub fn button_tx<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: impl Into<Label>, kind: ButtonKind,
+pub fn button_tx<S: HasIx>(s: &S, t: &Theme, key: impl Into<UiKey>, label: impl Into<Label>, kind: ButtonKind,
                            enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static) -> El {
     let label = label.into();
     button_tx_with(s, t, key, label.clone(), kind, enabled, on_click, move |c| c.text(label))
@@ -65,7 +65,7 @@ pub fn button_tx<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: impl Into
 /// [`button_tx`] with `content` in a slot, as [`button_with`].
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn button_tx_with<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: impl Into<Label>, kind: ButtonKind,
+pub fn button_tx_with<S: HasIx>(s: &S, t: &Theme, key: impl Into<UiKey>, label: impl Into<Label>, kind: ButtonKind,
                                 enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static,
                                 content: impl FnOnce(&Content) -> El) -> El {
     let comp = match kind {
@@ -81,7 +81,7 @@ pub fn button_tx_with<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: impl
 /// button takes `t.got_it_button`. The theme gives the font and the focus outline. `on_click` gets
 /// the transaction, and may capture what it needs.
 #[track_caller]
-pub fn styled_button<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: impl Into<Label>, style: &ButtonStyle,
+pub fn styled_button<S: HasIx>(s: &S, t: &Theme, key: impl Into<UiKey>, label: impl Into<Label>, style: &ButtonStyle,
                                enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static) -> El {
     let label = label.into();
     styled_button_named("StyledButton", s, t, key, label.clone(), style, enabled, on_click, move |c| c.text(label))
@@ -90,7 +90,7 @@ pub fn styled_button<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: impl 
 /// [`styled_button`] with `content` in a slot, as [`button_with`].
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn styled_button_with<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: impl Into<Label>, style: &ButtonStyle,
+pub fn styled_button_with<S: HasIx>(s: &S, t: &Theme, key: impl Into<UiKey>, label: impl Into<Label>, style: &ButtonStyle,
                                     enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static,
                                     content: impl FnOnce(&Content) -> El) -> El {
     styled_button_named("StyledButton", s, t, key, label, style, enabled, on_click, content)
@@ -98,22 +98,22 @@ pub fn styled_button_with<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: 
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-fn styled_button_named<S: HasIx>(comp: &'static str, s: &S, t: &Theme, key: &'static str, label: impl Into<Label>, style: &ButtonStyle,
+fn styled_button_named<S: HasIx>(comp: &'static str, s: &S, t: &Theme, key: impl Into<UiKey>, label: impl Into<Label>, style: &ButtonStyle,
                                  enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static,
                                  content_slot: impl FnOnce(&Content) -> El) -> El {
     let caller = std::panic::Location::caller();
-    let label: Label = label.into();
-    let st = s.ix().state(key, enabled);
+    let (key, label): (UiKey, Label) = (key.into(), label.into());
+    let st = s.ix().state(&key, enabled);
     let (m, c) = (&style.metrics, &style.colors);
     let (bg, content, border_col) = (c.background_for(st), c.content_for(st), c.border_for(st));
-    super::inspector::record_component(key, comp, caller, Some(st), || vec![
+    super::inspector::record_component(&key, comp, caller, Some(st), || vec![
         ("label", label.to_string()),
         ("background", bg.map_or_else(|| "None".into(), super::inspector::format_color)),
         ("border", format!("{} ({:.1} pt)", super::inspector::format_color(border_col), m.border_width)),
         ("content", super::inspector::format_color(content)),
         ("min_size", format!("{:.0}×{:.0} pt", m.min_size.width, m.min_size.height)),
     ]);
-    let mut b = row().key(key).role("button").label(label).focusable(enabled).disabled(!enabled)
+    let mut b = row().key(key.as_str()).role("button").label(label).focusable(enabled).disabled(!enabled)
         .min_w(m.min_size.width).min_h(m.min_size.height)
         .pl(m.padding.start).pr(m.padding.end).pt(m.padding.top).pb(m.padding.bottom)
         .radius(m.corner_size).border(m.border_width, border_col)
@@ -130,7 +130,7 @@ fn styled_button_named<S: HasIx>(comp: &'static str, s: &S, t: &Theme, key: &'st
         b = b.outline(w, m.focus_outline_expand.unwrap_or(0.0) - inside, t.global_colors.outlines.focused);
     }
     if let Some(bg) = bg { b = b.fill(bg); }
-    let b = interactive::<S>(b, key, enabled);
+    let b = interactive::<S>(b, key.clone(), enabled);
     if !enabled { return b; }
     let press = on_click.clone();
     let b = b.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s, tx) });

@@ -1,6 +1,7 @@
 //! Chip, ToggleableChip and RadioButtonChip (Jewel's `Chip.kt`, styled by `theme.chip`): a pill with a
 //! label that shows its state through its fill, border and label colour. All three share `ChipImpl`
 //! in Jewel; they differ in what an activation means and in the role accessibility tools see.
+use super::UiKey;
 use super::activation::on_activation_keys;
 use super::content::{Content, Label};
 use super::theme::CornerSize;
@@ -11,7 +12,7 @@ use rune::{Cx, El, row};
 /// example the index of the row the chip is in; a `fn` works too.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn chip<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, label: impl Into<Label>, selected: bool, enabled: bool,
+pub fn chip<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, label: impl Into<Label>, selected: bool, enabled: bool,
                       on_click: impl Fn(&mut S) + Clone + 'static) -> El {
     let label = label.into();
     chip_impl(s, cx, t, key, label.clone(), Kind::Button, selected, enabled, on_click, move |c| c.text(label))
@@ -21,7 +22,7 @@ pub fn chip<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, label: im
 /// [`Content`], its content colour and text style for its state. `label` names it for accessibility.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn chip_with<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, label: impl Into<Label>, selected: bool, enabled: bool,
+pub fn chip_with<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, label: impl Into<Label>, selected: bool, enabled: bool,
                            on_click: impl Fn(&mut S) + Clone + 'static, content: impl FnOnce(&Content) -> El) -> El {
     chip_impl(s, cx, t, key, label.into(), Kind::Button, selected, enabled, on_click, content)
 }
@@ -30,7 +31,7 @@ pub fn chip_with<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, labe
 /// flips its value, as Jewel's `onClick(Boolean)` asks it to.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn toggleable_chip<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, label: impl Into<Label>, checked: bool, enabled: bool,
+pub fn toggleable_chip<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, label: impl Into<Label>, checked: bool, enabled: bool,
                                  on_toggle: impl Fn(&mut S) + Clone + 'static) -> El {
     let label = label.into();
     chip_impl(s, cx, t, key, label.clone(), Kind::Toggleable, checked, enabled, on_toggle, move |c| c.text(label))
@@ -39,7 +40,7 @@ pub fn toggleable_chip<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str
 /// [`toggleable_chip`] with `content` in a slot, as [`chip_with`].
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn toggleable_chip_with<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, label: impl Into<Label>, checked: bool, enabled: bool,
+pub fn toggleable_chip_with<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, label: impl Into<Label>, checked: bool, enabled: bool,
                                       on_toggle: impl Fn(&mut S) + Clone + 'static, content: impl FnOnce(&Content) -> El) -> El {
     chip_impl(s, cx, t, key, label.into(), Kind::Toggleable, checked, enabled, on_toggle, content)
 }
@@ -48,7 +49,7 @@ pub fn toggleable_chip_with<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'stati
 /// activation, selected or not, as Jewel's `onClick` does.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn radio_button_chip<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, label: impl Into<Label>, selected: bool, enabled: bool,
+pub fn radio_button_chip<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, label: impl Into<Label>, selected: bool, enabled: bool,
                                    on_select: impl Fn(&mut S) + Clone + 'static) -> El {
     let label = label.into();
     chip_impl(s, cx, t, key, label.clone(), Kind::Radio, selected, enabled, on_select, move |c| c.text(label))
@@ -57,7 +58,7 @@ pub fn radio_button_chip<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static s
 /// [`radio_button_chip`] with `content` in a slot, as [`chip_with`].
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn radio_button_chip_with<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, label: impl Into<Label>, selected: bool, enabled: bool,
+pub fn radio_button_chip_with<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, label: impl Into<Label>, selected: bool, enabled: bool,
                                         on_select: impl Fn(&mut S) + Clone + 'static, content: impl FnOnce(&Content) -> El) -> El {
     chip_impl(s, cx, t, key, label.into(), Kind::Radio, selected, enabled, on_select, content)
 }
@@ -79,11 +80,12 @@ fn radius(size: CornerSize, laid_out: Option<[f32; 2]>, min_w: f32, min_h: f32) 
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-fn chip_impl<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, label: Label, kind: Kind, selected: bool, enabled: bool,
+fn chip_impl<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, label: Label, kind: Kind, selected: bool, enabled: bool,
                        on_click: impl Fn(&mut S) + Clone + 'static, content: impl FnOnce(&Content) -> El) -> El {
-    let st = s.ix().state(key, enabled).with_selected(selected);
+    let key: UiKey = key.into();
+    let st = s.ix().state(&key, enabled).with_selected(selected);
     let (m, c) = (&t.chip.metrics, &t.chip.colors);
-    let b = row().key(key).label(label).focusable(enabled).disabled(!enabled);
+    let b = row().key(key.as_str()).label(label).focusable(enabled).disabled(!enabled);
     let b = match kind {
         Kind::Button => b.role("button"),
         Kind::Toggleable => b.role("checkbox").checked(selected),
@@ -91,7 +93,7 @@ fn chip_impl<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, label: L
     };
     let mut b = b.min_w(m.min_size.width).min_h(m.min_size.height)
         .pl(m.padding.start).pr(m.padding.end).pt(m.padding.top).pb(m.padding.bottom)
-        .radius(radius(m.corner_size, cx.layout_size(key), m.min_size.width, m.min_size.height)).center().no_focus_ring()
+        .radius(radius(m.corner_size, cx.layout_size(&key), m.min_size.width, m.min_size.height)).center().no_focus_ring()
         .fill(c.background_for(st))
         .child(content(&Content { color: c.content_for(st), font: t.body(), state: st, theme: t }));
     // Jewel draws the border inside the shape, wider when selected, and only while the chip does not
@@ -102,7 +104,7 @@ fn chip_impl<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: &'static str, label: L
     } else {
         b = b.border(if selected { m.border_width_selected } else { m.border_width }, c.border_for(st));
     }
-    let b = interactive::<S>(b, key, enabled);
+    let b = interactive::<S>(b, key.clone(), enabled);
     if !enabled { return b; }
     let press = on_click.clone();
     let b = b.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s) });
@@ -197,7 +199,7 @@ mod tests {
             let t = Theme::light();
             let mut c = col().padding(8.0).gap(8.0);
             for (i, key) in KEYS.iter().enumerate() {
-                c = c.child(toggleable_chip(s, cx, &t, key, "Row", s.on[i], true, move |s: &mut Rows| s.on[i] = !s.on[i]));
+                c = c.child(toggleable_chip(s, cx, &t, *key, "Row", s.on[i], true, move |s: &mut Rows| s.on[i] = !s.on[i]));
             }
             c
         }

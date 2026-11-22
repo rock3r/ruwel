@@ -3,6 +3,7 @@
 //! `SelectableIconActionButton.kt`, `ToggleableIconActionButton.kt`, the overloads without a
 //! tooltip): an icon with no label and no tooltip, which shows its state through its fill and border. It has no focus outline: the focused fill and border show focus. A disabled icon
 //! button draws its icon with Jewel's disabled appearance, the theme's gray filter.
+use super::UiKey;
 use super::activation::on_activation_keys_tx;
 use super::content::{Content, Label};
 use super::icons::{IconHints, IconKey};
@@ -18,7 +19,7 @@ const ICON_SIZE: f32 = 16.0;
 /// `label` names it for accessibility tools, as the icon's content description does in Jewel.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn icon_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
+pub fn icon_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: impl Into<UiKey>, label: impl Into<Label>,
                              icon: IconKey, enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static) -> El {
     icon_button_impl(s, t, icons, scale, key, label, icon, Kind::Plain, enabled, on_click)
 }
@@ -29,7 +30,7 @@ pub fn icon_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &
 /// ones. `on_select` runs on each activation, selected or not, as Jewel's `onClick` does.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn selectable_icon_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
+pub fn selectable_icon_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: impl Into<UiKey>, label: impl Into<Label>,
                                         icon: IconKey, selected: bool, enabled: bool, on_select: impl Fn(&mut S) + Clone + 'static) -> El {
     icon_button_impl(s, t, icons, scale, key, label, icon, Kind::Selectable(selected), enabled, on_select)
 }
@@ -39,7 +40,7 @@ pub fn selectable_icon_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: 
 /// flips its value, as Jewel's `onValueChange` asks it to.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn toggleable_icon_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
+pub fn toggleable_icon_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: impl Into<UiKey>, label: impl Into<Label>,
                                         icon: IconKey, on: bool, enabled: bool, on_toggle: impl Fn(&mut S) + Clone + 'static) -> El {
     icon_button_impl(s, t, icons, scale, key, label, icon, Kind::Toggleable(on), enabled, on_toggle)
 }
@@ -60,7 +61,7 @@ pub fn icon_action_tooltip_placement() -> super::theme::FixedCursorPoint {
 /// so it draws exactly what [`icon_button`] draws. Jewel's tooltip overloads need popups (#8).
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn icon_action_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
+pub fn icon_action_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: impl Into<UiKey>, label: impl Into<Label>,
                                     icon: IconKey, enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static) -> El {
     icon_button_impl(s, t, icons, scale, key, label, icon, Kind::Plain, enabled, on_click)
 }
@@ -70,7 +71,7 @@ pub fn icon_action_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32,
 /// foreground (white on the blue fill), as Jewel adds `Stroke(selectableForegroundFor(state))`.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn selectable_icon_action_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
+pub fn selectable_icon_action_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: impl Into<UiKey>, label: impl Into<Label>,
                                                icon: IconKey, selected: bool, enabled: bool, on_select: impl Fn(&mut S) + Clone + 'static) -> El {
     icon_button_impl(s, t, icons, scale, key, label, icon, Kind::SelectableAction(selected), enabled, on_select)
 }
@@ -79,7 +80,7 @@ pub fn selectable_icon_action_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, 
 /// on in an active app that tracks activation, is stroked in the selected-and-activated foreground.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn toggleable_icon_action_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
+pub fn toggleable_icon_action_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: impl Into<UiKey>, label: impl Into<Label>,
                                                icon: IconKey, on: bool, enabled: bool, on_toggle: impl Fn(&mut S) + Clone + 'static) -> El {
     icon_button_impl(s, t, icons, scale, key, label, icon, Kind::ToggleableAction(on), enabled, on_toggle)
 }
@@ -122,7 +123,7 @@ pub(crate) fn rgba(c: rune::Color) -> [u8; 4] {
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-fn icon_button_impl<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
+fn icon_button_impl<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: impl Into<UiKey>, label: impl Into<Label>,
                               icon: IconKey, kind: Kind, enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static) -> El {
     IconButton::new(key, label).icon(icon).kind(kind).enabled(enabled).on_click(on_click).view(s, t, icons, scale)
 }
@@ -154,7 +155,7 @@ enum Body<'a> { Icon(IconKey), Content(Box<dyn FnOnce(&Content) -> El + 'a>) }
 ///     .view(s, t, icons, scale)
 /// ```
 pub struct IconButton<'a, S> {
-    key: &'static str,
+    key: UiKey,
     label: Label,
     body: Body<'a>,
     icon_size: f32,
@@ -167,8 +168,8 @@ pub struct IconButton<'a, S> {
 impl<'a, S: HasIx> IconButton<'a, S> {
     /// An enabled plain icon button keyed `key` that shows nothing yet. `label` names it for
     /// accessibility, as the icon's content description does in Jewel.
-    pub fn new(key: &'static str, label: impl Into<Label>) -> Self {
-        IconButton { key, label: label.into(), body: Body::Content(Box::new(|_| rune::el())), icon_size: ICON_SIZE, style: None,
+    pub fn new(key: impl Into<UiKey>, label: impl Into<Label>) -> Self {
+        IconButton { key: key.into(), label: label.into(), body: Body::Content(Box::new(|_| rune::el())), icon_size: ICON_SIZE, style: None,
                      kind: Kind::Plain, enabled: true, on_click: None }
     }
     /// Shows `icon`, as `IconButton { Icon(icon, label) }`, drawn with the theme's icon data, with
@@ -204,7 +205,7 @@ impl<'a, S: HasIx> IconButton<'a, S> {
     #[track_caller]
     pub fn view(self, s: &S, t: &Theme, icons: &Icons, scale: f32) -> El {
         let IconButton { key, label, body, icon_size, style, kind, enabled, on_click } = self;
-        let st = s.ix().state(key, enabled);
+        let st = s.ix().state(&key, enabled);
         let style = style.unwrap_or(&t.icon_button);
         let (m, c) = (&style.metrics, &style.colors);
         let (background, border, stroke) = match kind.selected() {
@@ -242,7 +243,7 @@ impl<'a, S: HasIx> IconButton<'a, S> {
         };
         // Jewel's roles: `clickable` with the button role, `selectable` with the radio button role and
         // `toggleable` with the checkbox role.
-        let b = row().key(key).label(label).focusable(enabled).disabled(!enabled);
+        let b = row().key(key.as_str()).label(label).focusable(enabled).disabled(!enabled);
         let mut b = match kind {
             Kind::Plain => b.role("button"),
             Kind::Selectable(on) | Kind::SelectableAction(on) => b.role("radio").checked(on),
@@ -254,7 +255,7 @@ impl<'a, S: HasIx> IconButton<'a, S> {
             .child(child);
         if let Some(bg) = background { b = b.fill(bg); }
         if let Some(border) = border { b = b.border(m.border_width, border); }
-        let b = interactive::<S>(b, key, enabled);
+        let b = interactive::<S>(b, key.clone(), enabled);
         let Some(on_click) = on_click.filter(|_| enabled) else { return b };
         let press = on_click.clone();
         let b = b.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s, tx) });

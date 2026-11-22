@@ -36,6 +36,39 @@ App state holds the flags in an `Ix`, which the app reaches through the `HasIx` 
 `interactive` helper wires hover, press and focus for one element. `Ix::forced` overrides one
 element's state, for fixtures that check colour resolution alone.
 
+## Keys built at run time
+
+`Ix` names each control by its key, a `UiKey` (#524). A control's key can be:
+
+- a string literal, such as `"ok"`;
+- a `String` built at run time, such as `format!("row_{id}")`;
+- a key and an index, such as `("open", i)`, which is the key `"open_i"`.
+
+So a row of controls built from the app's data keys each control on its own:
+
+```rust
+for (i, name) in files.iter().enumerate() {
+    row = row.child(button(s, t, ("open", i), format!("Open {name}"), ButtonKind::Outlined, true,
+        move |s: &mut App| s.open(i)));
+}
+```
+
+The simple controls take `impl Into<UiKey>` (#525): buttons, icon buttons and `IconButton::new`,
+links, badges, chips, checkboxes, radio buttons, the on/off button and the slider. Composite controls,
+such as menus, `dropdown_link`, combo boxes, popups, tabs, splits and text fields, still take
+`&'static str` keys (#526).
+
+A key must be unique in a frame: it is the element's identity in Rune, which carries its state, focus,
+animations and accessibility node. Ruwel builds keys two ways. The `i`th of a series takes `_i` after
+the series' key, as `("open", i)` does and as a combo box's items are `<popup_key>_<i>`. A fixed part
+of a component takes `.<part>` after the component's key, as a search field's clear button is
+`<field>.clear` (#494).
+
+`Ix` reads a key as a `str`: `ix.state(&key, enabled)` takes a borrowed key, and
+`ix.focused.as_deref() == Some("open_2")` compares the focused control's key.
+
+The Buttons page of the showcase has a row of buttons keyed this way.
+
 ## The two priority rules
 
 Jewel has two orders in which state flags win. Ruwel has both on `ComponentState`, and nowhere else:

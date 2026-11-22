@@ -390,7 +390,7 @@ fn handlers<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(p: &MenuProps<S, A
 /// its keys go to the menu; otherwise Space and Enter press it, as a button's do, and the menu they
 /// open starts in the `Keyboard` input mode. A press on it opens the menu in `Touch`.
 pub fn menu_opener<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(el: El, key: &'static str, open: impl Fn(&S) -> bool + 'static, p: &MenuProps<S, A, M>, entries: Vec<MenuEntry<S>>) -> El {
-    menu_opener_with(el, key, open, p, entries, move |s: &mut S, k, tx| activation_key_down(s, key, k, tx))
+    menu_opener_with(el, key, open, p, entries, move |s: &mut S, k, tx| activation_key_down(s, &key.into(), k, tx))
 }
 
 /// [`menu_opener`] whose keys, while the menu is closed, go to `closed`, as a split button's Down
@@ -750,7 +750,7 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
     r.on_key(move |s: &mut S, k, tx| {
             if let Some(p) = &popup && popup::preview_in_popup(p, s, k, tx) { return true }
             if state(s).path.len() > depth { return false }
-            let took = activation_key_down(s, key, k, tx);
+            let took = activation_key_down(s, &key.into(), k, tx);
             if took { popup::clear_previewed() }
             took
         })
