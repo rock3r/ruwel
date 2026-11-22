@@ -29,13 +29,22 @@ fn is_variant(name: &str, stem: &str, ext: &str) -> bool {
     matches!(without_size(rest), "" | "_dark" | "@2x" | "@2x_dark" | "_dark@2x" | "_stroke")
 }
 
+/// Tells Cargo to run this script again when `path` changes, named by its absolute path. Cargo keeps
+/// the paths it was told with the script's fingerprint and runs it again when they differ, so a
+/// worktree that shares a `CARGO_TARGET_DIR` with another, whose script ran last with the same
+/// relative paths and inputs older than that run, still gets its own icons and keys (#501).
+fn watch(path: &str) {
+    let dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    println!("cargo:rerun-if-changed={}", dir.join(path).display());
+}
+
 /// `default`, or the path in the environment variable `var` when it is set and not empty. hot.sh
 /// sets RUWEL_ICONS_JAR, RUWEL_JEWEL_JAR and RUWEL_JEWEL_UI_SOURCES, because Rune's hot reload
 /// builds a copy of this crate that has no ../vendor beside it.
 fn input(var: &str, default: &str) -> String {
     println!("cargo:rerun-if-env-changed={var}");
     let path = env::var(var).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| default.into());
-    println!("cargo:rerun-if-changed={path}");
+    watch(&path);
     path
 }
 
@@ -43,8 +52,8 @@ fn main() {
     let jar = input("RUWEL_ICONS_JAR", JAR);
     let jewel_jar = input("RUWEL_JEWEL_JAR", JEWEL_JAR);
     let jewel_ui_sources = input("RUWEL_JEWEL_UI_SOURCES", JEWEL_UI_SOURCES);
-    println!("cargo:rerun-if-changed=icons.txt");
-    println!("cargo:rerun-if-changed=jewel-icons.txt");
+    watch("icons.txt");
+    watch("jewel-icons.txt");
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let mut code = String::from("pub static EMBEDDED: &[(&str, &[u8])] = &[\n");
     embed(&jar, "icons.txt", true, &out, &mut code);
