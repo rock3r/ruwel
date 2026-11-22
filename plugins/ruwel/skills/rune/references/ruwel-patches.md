@@ -43,6 +43,8 @@ in an unpatched upstream `rune` checkout. Always note when code relies on a patc
 | `El::compose_caret(line_height)` | `rune-compose-caret.patch` | Draws `1 dp` Compose-sized text cursor spans from font ascent/descent |
 | `El::inline(at, w, h, align, child)`, `rune::InlineAlign`, `rune::text::measure_inline` | `rune-inline-box.patch` | Places child elements inline inside text runs (`InlineTextContent`) |
 | `App::skia_pens`, `WindowSpec::skia_pens`, `Runtime::set_skia_pens`, `rune::text::TextSystem::set_skia_pens` | `rune-skia-pens.patch` | Rounds glyph pen X positions to Skia quarter-pixels instead of CoreText half-pixels |
+| `rune::text::set_whole_pixel_widths` | `rune-whole-pixel-widths.patch` | Rounds text widths up to whole device pixels, as Compose does, instead of a 64th of one (process-wide) |
+| `App::focus_fallback`, `WindowSpec::focus_fallback`, `Runtime::set_focus_fallback` | `rune-focus-fallback.patch` | With `false`, focus whose element leaves the tree goes nowhere, as in Compose, instead of to a neighbour |
 | `ElementInfo::{inset, text_style, text_size, wrap, truncate, text_cut, clips, scroll_axes, raised}` | `rune-element-info.patch` | Exposes laid-out glyph bounds and clip metadata read by `ruwel::layout_lint` |
 | `El::native_popup`, `rune::runtime::{popup_surface, popup_api}`, `rune::native_popup_probe` | `rune-popup-*.patch` | Multi-surface native OS popup host prototype and probe |
 

@@ -1,8 +1,8 @@
 diff --git a/crates/rune/src/el/element_info.rs b/crates/rune/src/el/element_info.rs
-index cff766452f54b0cfec70ba63b3d20ff7bcf3c27d..96e81da76ae7507e25e7c0ed6866a432ab44d3c1 100644
+index 8041c2a194d82009ecd3e502de0cb1b142112e30..acb71dcdcd66e4eb9a90221f28896dd421590577 100644
 --- a/crates/rune/src/el/element_info.rs
 +++ b/crates/rune/src/el/element_info.rs
-@@ -46,6 +46,15 @@ impl Default for ElementInfo {
+@@ -47,6 +47,15 @@ impl Default for ElementInfo {
              expanded: None,
              item_selected: false,
              stuck: 0.0,
@@ -18,7 +18,7 @@ index cff766452f54b0cfec70ba63b3d20ff7bcf3c27d..96e81da76ae7507e25e7c0ed6866a432
          }
      }
  }
-@@ -61,7 +70,7 @@ impl ElementInfo {
+@@ -62,7 +71,7 @@ impl ElementInfo {
  
  #[cfg(test)]
  mod tests {
@@ -27,7 +27,7 @@ index cff766452f54b0cfec70ba63b3d20ff7bcf3c27d..96e81da76ae7507e25e7c0ed6866a432
  
      #[test]
      fn a_stub_matches_what_a_plain_keyed_element_reports() {
-@@ -73,4 +82,51 @@ mod tests {
+@@ -74,4 +83,51 @@ mod tests {
          let focused = ElementInfo { focused: true, ..ElementInfo::stub("send") };
          assert_eq!((focused.key.as_deref(), focused.path.as_str(), focused.focused, focused.opacity), (Some("send"), "send", true, 1.0));
      }
@@ -80,10 +80,10 @@ index cff766452f54b0cfec70ba63b3d20ff7bcf3c27d..96e81da76ae7507e25e7c0ed6866a432
 +    }
  }
 diff --git a/crates/rune/src/runtime/elements.rs b/crates/rune/src/runtime/elements.rs
-index acac75c3ef43d3e6c5e1c71cd105d6297d0788fe..0a4dfc07a875095f659870886b27cf03dba204d4 100644
+index 8f99c1a32159722dc18466204eef5eb297bfcf04..dcf19b987f6e4f76354335c75aed24576e257e8d 100644
 --- a/crates/rune/src/runtime/elements.rs
 +++ b/crates/rune/src/runtime/elements.rs
-@@ -73,6 +73,28 @@ pub struct ElementInfo {
+@@ -76,6 +76,28 @@ pub struct ElementInfo {
      /// where scrolling put it this frame, in points: down for a stuck header, up for a stuck
      /// footer, right for a stuck left element, 0 when it isn't stuck. `rect` already includes it.
      pub stuck: f32,
@@ -112,7 +112,7 @@ index acac75c3ef43d3e6c5e1c71cd105d6297d0788fe..0a4dfc07a875095f659870886b27cf03
  }
  
  /// An element [`Runtime::element_at`] found.
-@@ -294,6 +316,24 @@ impl<S: 'static> Runtime<S> {
+@@ -297,6 +319,24 @@ impl<S: 'static> Runtime<S> {
                      j = pi;
                  }
                  let secure = n.is_secure();
@@ -120,15 +120,15 @@ index acac75c3ef43d3e6c5e1c71cd105d6297d0788fe..0a4dfc07a875095f659870886b27cf03
 +                let text_size = if secure || flight.is_some() {
 +                    None
 +                } else if let Some(t) = &n.text {
-+                    let from_run = t.advance_in.as_ref().zip(n.run_layout.as_ref()).and_then(|((_, at), r)| {
++                    let from_run = t.cold.advance_in.as_ref().zip(n.run_layout.as_ref()).and_then(|((_, at), r)| {
 +                        let w = r.advance(*at, s)?;
 +                        let h = crate::text::spec_height(&r.layout, t.style, s, t.exact_lines) / s;
 +                        Some([w * elem_scale, h * elem_scale])
 +                    });
 +                    from_run.or_else(|| {
-+                        let l = n.text_layout.as_ref()?;
++                        let l = n.text_layout.as_ref()?.view();
 +                        let w = (if t.wrap { l.width() } else { l.full_width() }) / s;
-+                        let h = crate::text::spec_height(l, t.style, s, t.exact_lines) / s;
++                        let h = l.spec_height(t.style, s, t.exact_lines) / s;
 +                        Some([w * elem_scale, h * elem_scale])
 +                    })
 +                } else {
@@ -137,7 +137,7 @@ index acac75c3ef43d3e6c5e1c71cd105d6297d0788fe..0a4dfc07a875095f659870886b27cf03
                  Some(ElementInfo {
                      trace_name: n.trace_name,
                      trace_namespace: n.trace_namespace,
-@@ -318,7 +358,7 @@ impl<S: 'static> Runtime<S> {
+@@ -321,7 +361,7 @@ impl<S: 'static> Runtime<S> {
                      rect,
                      target: [n.target[0], n.target[1], n.target[2] - n.target[0], n.target[3] - n.target[1]],
                      opacity: flight.map_or_else(|| self.inh_scratch.get(i).map_or(p.opacity, |h| h.opacity), |f| f.target_alpha),
@@ -146,7 +146,7 @@ index acac75c3ef43d3e6c5e1c71cd105d6297d0788fe..0a4dfc07a875095f659870886b27cf03
                      blur: if flight.is_some() { 0.0 } else { self.inh_scratch.get(i).map_or(p.blur, |h| h.blur) },
                      radius: p.radius.0[0],
                      fill: self.color(n.id, P_FILL, n.vis.fill),
-@@ -346,6 +386,15 @@ impl<S: 'static> Runtime<S> {
+@@ -350,6 +390,15 @@ impl<S: 'static> Runtime<S> {
                      expanded: n.a11y.expanded,
                      item_selected: n.focus.selected,
                      stuck: self.stuck.get(i).copied().unwrap_or(0.0),
@@ -162,9 +162,9 @@ index acac75c3ef43d3e6c5e1c71cd105d6297d0788fe..0a4dfc07a875095f659870886b27cf03
                      virtual_extent: self.virtuals.contains_key(&n.path) && n.vis.fill.a == 0.0
                          && n.vis.border_width() == 0.0 && n.vis.shadows.is_empty() && n.text.is_none() && n.vis.icon.is_none(),
                  })
-@@ -369,6 +418,8 @@ impl<S: 'static> Runtime<S> {
+@@ -373,6 +422,8 @@ impl<S: 'static> Runtime<S> {
                      (r.edges()[3].min(c[3]) - r.y.max(c[1])).max(0.0)],
-                 revealing: true, in_growing_row: false, scrolling: false, scrolled: [0.0; 2], virtual_extent: false, live_intent: 0, caret: None, drag_out: false,
+                 revealing: true, in_growing_row: false, scrolling: false, scrolled: [0.0; 2], virtual_extent: false, live_intent: 0, caret: None, edit_range: None, drag_out: false,
                  help: None, selected: None, level: None, expanded: None, item_selected: false, stuck: 0.0,
 +                inset: [0.0; 4], text_style: None, text_size: None, wrap: false, truncate: false, text_cut: false,
 +                clips: false, scroll_axes: [false, false], raised: false,
@@ -172,10 +172,10 @@ index acac75c3ef43d3e6c5e1c71cd105d6297d0788fe..0a4dfc07a875095f659870886b27cf03
          }
          self.link_elements(&mut elements);
 diff --git a/crates/rune/src/runtime/selection/links.rs b/crates/rune/src/runtime/selection/links.rs
-index 2ccb2733c1adb79e76d14b2f18618213df81a68f..3876796c0e33e9a8a84c23999767ef09f27f688f 100644
+index 3db0918c09d01b98d3b2db53df41931d02d5dfd1..e46e1e0403026474fd66fcf60d931e0ec05b9910 100644
 --- a/crates/rune/src/runtime/selection/links.rs
 +++ b/crates/rune/src/runtime/selection/links.rs
-@@ -333,6 +333,7 @@ impl<S: 'static> Runtime<S> {
+@@ -345,6 +345,7 @@ impl<S: 'static> Runtime<S> {
                  let (x0, y0) = (r[0].max(v[0]), r[1].max(v[1]));
                  let (x1, y1) = (r[2].min(v[0] + v[2]), r[3].min(v[1] + v[3]));
                  let words = (!spec.redacted).then(|| spec.source_slice(l.start, l.end).map(str::to_owned)).flatten();
@@ -183,7 +183,7 @@ index 2ccb2733c1adb79e76d14b2f18618213df81a68f..3876796c0e33e9a8a84c23999767ef09
                  elements.push(ElementInfo {
                      stuck: 0.0,
                      path: format!("{}#link-{k}", n.path),
-@@ -355,6 +356,14 @@ impl<S: 'static> Runtime<S> {
+@@ -367,6 +368,14 @@ impl<S: 'static> Runtime<S> {
                      expanded: None,
                      item_selected: false,
                      help: l.help.clone(),
@@ -198,7 +198,7 @@ index 2ccb2733c1adb79e76d14b2f18618213df81a68f..3876796c0e33e9a8a84c23999767ef09
                      ..text.clone()
                  });
              }
-@@ -457,6 +466,7 @@ impl<S: 'static> Runtime<S> {
+@@ -471,6 +480,7 @@ impl<S: 'static> Runtime<S> {
                  let (x0, y0) = (r[0].max(v[0]), r[1].max(v[1]));
                  let (x1, y1) = (r[2].min(v[0] + v[2]), r[3].min(v[1] + v[3]));
                  let words = spec.source_slice(h.start, h.end).map(str::to_owned);
@@ -206,7 +206,7 @@ index 2ccb2733c1adb79e76d14b2f18618213df81a68f..3876796c0e33e9a8a84c23999767ef09
                  elements.push(ElementInfo {
                      stuck: 0.0,
                      path: format!("{}#mark-{k}", n.path),
-@@ -481,6 +491,14 @@ impl<S: 'static> Runtime<S> {
+@@ -495,6 +505,14 @@ impl<S: 'static> Runtime<S> {
                      level: None,
                      expanded: None,
                      item_selected: false,

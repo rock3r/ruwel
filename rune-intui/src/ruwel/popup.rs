@@ -139,7 +139,9 @@ pub fn opened<S: HasIx>(s: &mut S, key: &'static str) {
 /// Records that the open popup closed: the content behind takes the hover back, as Compose sends it
 /// an `Enter` when the layer goes (L:523-529), and the control that had focus when it opened takes
 /// Rune's focus back, which a control in the popup may have taken, or asked for in the same frame
-/// (`Ix::focus_requested`): in Compose it never lost it.
+/// (`Ix::focus_requested`): in Compose it never lost it. When nothing had it, nothing has it after:
+/// the control in the popup leaves the tree, and Ruwel's runtimes keep no focus then
+/// (`Runtime::set_focus_fallback`).
 pub fn closed<S: HasIx>(s: &mut S, tx: &mut Tx) {
     let ix = s.ix_mut();
     if ix.popup.is_some() { ix.hovered = ix.hover_behind.take(); }

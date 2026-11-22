@@ -81,7 +81,7 @@ cx.window_layout(anchor_key) -> Option<[f32; 4]> // [x, y, w, h] in window coord
 ruwel::inspector::enable_in_release() // 0-arg startup opt-in before window launch
 ```
 
-- **Launching an app:** start it with `ruwel::inspector::attach(spec, is_dark)`, or, with `rune::App::new(spec)` directly, call `.skia_pens(true)` **(Ruwel patch)**. Compose places glyph pens on Skia's quarter pixels, where Rune's CoreText modes floor them to half pixels at Inter 13 and 2x, so without it a glyph after the first draws up to half a pixel left of Jewel's (#449). `ruwel::fonts::text_system` and `runtime` set it for headless tests.
+- **Launching an app:** start it with `ruwel::inspector::attach(spec, is_dark)` or `ruwel::fonts::app(spec)`, not `rune::App::new(spec)`. `ruwel::fonts::app` sets the three settings Ruwel needs to draw and behave as Jewel: `.skia_pens(true)` **(Ruwel patch)**, glyph pens on Skia's quarter pixels (#449); `ruwel::fonts::compose_widths()`, text widths in whole device pixels as Compose has them (`rune::text::set_whole_pixel_widths`, **Ruwel patch**); and `.focus_fallback(false)` **(Ruwel patch)**, no focus after the focused element leaves, as in Compose. An `App` built another way needs the same three calls. `ruwel::fonts::runtime` sets them for headless tests.
 
 ## Theme Tokens and Color Blending
 
@@ -98,4 +98,4 @@ See [../../rune/SKILL.md](../../rune/SKILL.md) and [../../rune/references/core-a
 
 - **Jewel text metrics:** `text(s).font(t.body()).rounded_lines().trim_lines()` (`.trim_lines()` is a **Ruwel patch**).
 - **Overlay key preview:** `.on_key_preview(...)` **(Ruwel patch)** intercepts `Key::Escape` outer-to-inner before focused descendants.
-- **Headless runtime with Jewel fonts:** `let mut rt = ruwel::fonts::runtime(state, view, (w, h), Env::new(dark, scale));` (configures `JEWEL_FONTS`, `FAMILIES`, and `skia_pens` **(Ruwel patch)**; call `rt.set_srgb_blend(true)` to match `App` blending).
+- **Headless runtime with Jewel fonts:** `let mut rt = ruwel::fonts::runtime(state, view, (w, h), Env::new(dark, scale));` (configures `JEWEL_FONTS`, `FAMILIES`, `skia_pens`, whole-pixel text widths and no focus fallback **(Ruwel patches)**; call `rt.set_srgb_blend(true)` to match `App` blending).

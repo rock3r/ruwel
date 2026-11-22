@@ -1,8 +1,8 @@
 diff --git a/crates/rune/src/lib.rs b/crates/rune/src/lib.rs
-index a2109a76db3aad13fc09a3710d415c818a0cbdda..a51b2d5c2204bfb0b3513c21c2a62f32d683b89a 100644
+index 33fdf615beb4b285ed3f389e93a1af34cc31c7e2..df59b9c2fce34e55c8905771fd6086e4ef4f70d4 100644
 --- a/crates/rune/src/lib.rs
 +++ b/crates/rune/src/lib.rs
-@@ -45,6 +45,9 @@ pub mod machine;
+@@ -46,6 +46,9 @@ pub mod machine;
  pub mod marks;
  pub mod memo;
  pub mod motion_gate;

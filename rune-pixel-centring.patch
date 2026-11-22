@@ -1,5 +1,5 @@
 diff --git a/crates/rune/src/runtime/anchor.rs b/crates/rune/src/runtime/anchor.rs
-index b478085b3675f71c2ae49579e4c369fe64596bc8..de8dba2e8ac5b24f692c6bfac39922bd9e70efa9 100644
+index 6daa993879672bcf849348161f85d238d936420b..6ec7fe00ce234015917b6ef9685527bf1a6b2e9e 100644
 --- a/crates/rune/src/runtime/anchor.rs
 +++ b/crates/rune/src/runtime/anchor.rs
 @@ -74,6 +74,27 @@ fn fit_bound(a: &Anchor, t: [f32; 4], len: f32, vp: (f32, f32)) -> Option<f32> {

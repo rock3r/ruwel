@@ -57,8 +57,10 @@ pub struct Fixture {
 }
 
 /// The app a fixture runs as through Rune's tooling (`--snap`, `--tree`, `--script`): its scenes,
-/// and Jewel's Inter faces, so the parity run draws text as Jewel does (#172).
+/// and Jewel's Inter faces, so the parity run draws text as Jewel does (#172), sized to whole
+/// device pixels as Compose sizes it ([`ruwel::fonts::compose_widths`]).
 pub fn spec<S: Spec>() -> rune::AppSpec<S> {
+    ruwel::fonts::compose_widths();
     let poll: Option<fn(&mut S, f64, &mut rune::Tx) -> bool> = paused_clock::<S>().then_some(tick::<S>);
     rune::AppSpec::<S> { scenes: S::SCENES, fonts: ruwel::fonts::JEWEL_FONTS, families: ruwel::fonts::FAMILIES, poll, ..rune::AppSpec::new("Int UI on Rune", S::SIZE, S::default, S::view) }
 }
@@ -93,7 +95,7 @@ impl Fixture {
         Fixture {
             name: S::NAME,
             scenes: || S::SCENES.iter().map(|(n, _)| *n).collect(),
-            run: |args| rune::App::new(spec::<S>()).skia_pens(true).args(run_args::<S>(args)).run(),
+            run: |args| ruwel::fonts::app(spec::<S>()).args(run_args::<S>(args)).run(),
             #[cfg(test)]
             scenario: crate::tests::run::<S>,
             #[cfg(test)]

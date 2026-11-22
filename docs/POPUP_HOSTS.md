@@ -569,8 +569,11 @@ Tests that fail without the fix: `a_popup_draws_text_whose_masks_the_gpu_fills`,
 Rune's winit 0.30.13 has no `xdg_popup` and does not expose the parent's `xdg_surface`. The
 owner allowed patching winit. This is built and measured (step 3, Linux):
 
-1. `setup.sh` fetches the winit 0.30.13 crate from crates.io into `vendor/winit`, checks its
-   sha256 against Rune's `Cargo.lock`, and applies `winit-popup.patch` (95 lines, 4 files). The
+1. `setup.sh` copies the winit that Rune vendors at `REV` (Rune's `vendor/winit`: crates.io's
+   winit 0.30.13 with Rune's own `vendor/winit.patch`) into Ruwel's `vendor/winit`, and applies
+   `winit-popup.patch` (95 lines, 4 files) on top. Before Rune vendored winit, `setup.sh` fetched
+   the crate from crates.io. Rune's patch adds the macOS input-method calls that Rune now uses, so
+   a plain crates.io winit no longer builds Rune. The
    patch adds two accessors and fixes one X11 bug:
    - `WindowExtWayland::xdg_surface()`, next to `xdg_toplevel()`: the parent's `xdg_surface`,
      which `xdg_surface.get_popup` needs.
@@ -586,8 +589,9 @@ owner allowed patching winit. This is built and measured (step 3, Linux):
 2. `.cargo/config.toml` in the repository has `[patch.crates-io] winit = { path = "vendor/winit" }`.
    Checked on the Linux test computer (Cargo 1.99.1): builds in `vendor/rune` and in `rune-intui` both compile
    `winit v0.30.13 (vendor/winit)`. A path there is relative to the directory that holds
-   `.cargo`. Cargo then rewrites winit's entry in `vendor/rune/Cargo.lock` (2 lines: the source
-   and the checksum go). `setup.sh` restores that file before it moves Rune to another `REV`.
+   `.cargo`. In `vendor/rune` this patch takes the place of Rune's own `[patch.crates-io]` entry
+   for winit, which points at Rune's `vendor/winit`; Ruwel's copy is that one plus
+   `winit-popup.patch`.
 3. The winit patch needs no serial accessor. The Wayland host binds its own `wl_seat` in its
    own queue, and the compositor sends the button events of winit's surface to that seat's
    `wl_pointer` too: measured on sway (`serial pointer-button ... on-popup=false` trace lines).

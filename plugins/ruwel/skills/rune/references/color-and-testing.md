@@ -74,8 +74,8 @@ A headless `Runtime` doesn't call `AppSpec::setup`, so a test builds what `setup
 with `ruwel::Icons::new(std::sync::Arc::new(|| {})).blocking()` (decoded before the frame, so pixels and sizes are
 ready), and set `rt.poll` to the app's `AppSpec::poll` when the view depends on it.
 
-*(In `ruwel` projects, prefer `ruwel::fonts::runtime(state, view_fn, (w, h), env)` so Inter, JetBrains Mono, and
-`skia_pens` **(Ruwel patch)** are configured; still call `rt.set_srgb_blend(true)` when matching window blending.)*
+*(In `ruwel` projects, prefer `ruwel::fonts::runtime(state, view_fn, (w, h), env)` so Inter, JetBrains Mono,
+`skia_pens`, whole-pixel text widths and no focus fallback **(Ruwel patches)** are configured; still call `rt.set_srgb_blend(true)` when matching window blending.)*
 
 Critical stepping rules:
 

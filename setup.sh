@@ -19,9 +19,9 @@
 # (rune-read-only-input.patch: El::input_read_only, #444).
 set -eu
 H=$(cd "$(dirname "$0")" && pwd)
-REV=a987187b
+REV=745f98ec
 # The patches applied on top of REV, in order: each is <name>.patch in the repository root.
-PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-ruwel-input rune-element-info rune-inline-box rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-read-only-input rune-caret-follow rune-skia-pens rune-line-boxes rune-compose-caret rune-stepped-loops"
+PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-ruwel-input rune-element-info rune-inline-box rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-read-only-input rune-caret-follow rune-skia-pens rune-line-boxes rune-compose-caret rune-stepped-loops rune-whole-pixel-widths rune-focus-fallback"
 if [ ! -e "$H/vendor/rune/.git" ]; then
   git clone https://github.com/anomalyco/rune.git "$H/vendor/rune"
 fi
@@ -124,38 +124,31 @@ elif [ ! -s "$JEWEL_JAR" ] || [ ! -s "$JEWEL_UI_SOURCES" ] || [ "$(cat "$JEWEL_D
   rm -f "$JEWEL_DIR/ui-sources.version"
   echo "Fetched Jewel $JEWEL_V from Maven Central into vendor/jewel."
 fi
-# winit at the version in Rune's Cargo.lock, with winit-popup.patch applied: the Wayland popup host
-# needs the parent window's xdg_surface, and the X11 host the X server time of the latest event
-# (docs/POPUP_HOSTS.md, section 5). .cargo/config.toml makes every build in this repository use
-# vendor/winit instead of the crates.io copy. WINIT_SHA256 is the crate file, as Rune's Cargo.lock
-# has it. A changed patch makes vendor/winit again.
-WINIT_V=0.30.13
-WINIT_SHA256=a6755fa58a9f8350bd1e472d4c3fcc25f824ec358933bba33306d0b63df5978d
-WINIT_DIR="$H/vendor/winit"
-WINIT_STAMP="$WINIT_V $(cksum < "$H/winit-popup.patch")"
-if [ "$(cat "$WINIT_DIR/.ruwel-patch" 2>/dev/null)" != "$WINIT_STAMP" ]; then
-  rm -rf "$WINIT_DIR" "$WINIT_DIR.part"
-  mkdir -p "$WINIT_DIR.part"
-  curl -sL --fail -o "$WINIT_DIR.part.crate" "https://static.crates.io/crates/winit/winit-$WINIT_V.crate"
-  if command -v sha256sum >/dev/null 2>&1; then SUM=$(sha256sum "$WINIT_DIR.part.crate"); else SUM=$(shasum -a 256 "$WINIT_DIR.part.crate"); fi
-  SUM=${SUM%% *}
-  if [ "$SUM" != "$WINIT_SHA256" ]; then
-    rm -rf "$WINIT_DIR.part" "$WINIT_DIR.part.crate"
-    echo "winit-$WINIT_V.crate has sha256 $SUM, expected $WINIT_SHA256." >&2
-    exit 1
-  fi
-  tar xzf "$WINIT_DIR.part.crate" -C "$WINIT_DIR.part" --strip-components=1
-  rm -f "$WINIT_DIR.part.crate"
-  if ! (cd "$WINIT_DIR.part" && patch -p1 -s --no-backup-if-mismatch < "$H/winit-popup.patch"); then
-    rm -rf "$WINIT_DIR.part"
-    echo "winit-popup.patch does not apply to winit $WINIT_V." >&2
-    exit 1
-  fi
-  echo "$WINIT_STAMP" > "$WINIT_DIR.part/.ruwel-patch"
-  mv "$WINIT_DIR.part" "$WINIT_DIR"
-  echo "Fetched winit $WINIT_V and applied winit-popup.patch."
-fi
 cd "$H/vendor/rune"
 git fetch -q origin
 # The patches go on through tools/apply_rune_patches.sh, which tools/test_apply_rune_patches.py tests.
 REV="$REV" PATCHES="$PATCHES" sh "$H/tools/apply_rune_patches.sh" "$H"
+# winit as Rune vendors it at REV (vendor/winit in Rune: crates.io's winit with Rune's own
+# winit.patch), with winit-popup.patch applied on top: the Wayland popup host needs the parent
+# window's xdg_surface, and the X11 host the X server time of the latest event
+# (docs/POPUP_HOSTS.md, section 5). .cargo/config.toml makes every build in this repository use
+# vendor/winit instead of the crates.io copy. A changed winit in Rune or a changed patch makes
+# vendor/winit again.
+WINIT_DIR="$H/vendor/winit"
+WINIT_STAMP="$(git rev-parse "$REV:vendor/winit") $(cksum < "$H/winit-popup.patch")"
+if [ "$(cat "$WINIT_DIR/.ruwel-patch" 2>/dev/null)" != "$WINIT_STAMP" ]; then
+  rm -rf "$WINIT_DIR" "$WINIT_DIR.part"
+  mkdir -p "$WINIT_DIR.part"
+  # -m: the files take the time they are written, not their commit's. Cargo rebuilds a path
+  # dependency only when a source file is newer than its last build, so with the commit's older
+  # times a build of the vendor/winit before (a CI cache) would be kept.
+  git archive "$REV" vendor/winit | tar x -m -C "$WINIT_DIR.part" --strip-components=2
+  if ! (cd "$WINIT_DIR.part" && patch -p1 -s --no-backup-if-mismatch < "$H/winit-popup.patch"); then
+    rm -rf "$WINIT_DIR.part"
+    echo "winit-popup.patch does not apply to Rune's vendor/winit at $REV." >&2
+    exit 1
+  fi
+  echo "$WINIT_STAMP" > "$WINIT_DIR.part/.ruwel-patch"
+  mv "$WINIT_DIR.part" "$WINIT_DIR"
+  echo "Made vendor/winit from Rune's vendor/winit and winit-popup.patch."
+fi

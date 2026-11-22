@@ -1,8 +1,8 @@
 diff --git a/crates/rune-taffy/src/view.rs b/crates/rune-taffy/src/view.rs
-index ef02a6a7b1f543933aede13d48d9b398780c62e5..7b1f46357dfc4baaa347c872a46e6de8767fd79e 100644
+index bd41bd5bdf7f013340f8c0ac78f2a9b1e877f94b..ec1b92f8f29284e28cdb2c3f53194e5d362715e5 100644
 --- a/crates/rune-taffy/src/view.rs
 +++ b/crates/rune-taffy/src/view.rs
-@@ -45,6 +45,28 @@ where
+@@ -144,6 +144,28 @@ where
          unsafe { self.store.slots.get_unchecked_mut(idx) }
      }
  
@@ -31,18 +31,18 @@ index ef02a6a7b1f543933aede13d48d9b398780c62e5..7b1f46357dfc4baaa347c872a46e6de8
      #[inline(always)]
      fn compute_child_layout_inner(
          &mut self,
-@@ -60,13 +82,28 @@ where
-         compute_cached_layout(self, node_id, inputs, |view, node_id, inputs| {
+@@ -162,13 +184,28 @@ where
+         let mut out = compute_cached_layout(self, node_id, inputs, |view, node_id, inputs| {
              let idx = u64::from(node_id) as usize;
              // SAFETY: `node_id` is a live `SlotId` index into `slots`.
--            let (display_mode, has_children) = unsafe {
-+            let (display_mode, has_children, measured) = unsafe {
+-            let (display_mode, has_children, whole_col) = unsafe {
++            let (display_mode, has_children, whole_col, measured) = unsafe {
                  let s = view.store.slots.get_unchecked(idx);
--                (s.style.display(), s.child_len() != 0)
-+                (s.style.display(), s.child_len() != 0, s.has_context())
+-                (s.style.display(), s.child_len() != 0, s.style.whole_rows_column())
++                (s.style.display(), s.child_len() != 0, s.style.whole_rows_column(), s.has_context())
              };
  
-             let mut output = match (display_mode, has_children) {
+             match (display_mode, has_children) {
                  (Display::None, _) => compute_hidden_layout(view, node_id),
 +                // A measured leaf with children (text with boxes set in its lines) measures as a
 +                // leaf. Its children take their own styled sizes at its top-left corner, and the
@@ -59,14 +59,14 @@ index ef02a6a7b1f543933aede13d48d9b398780c62e5..7b1f46357dfc4baaa347c872a46e6de8
 +                    }
 +                    output
 +                }
-                 (Display::Block, true) => compute_block_layout(view, node_id, inputs, block_ctx),
-                 (Display::FlowRoot, true) => compute_block_layout(view, node_id, inputs, None),
-                 (Display::Flex, true) => compute_flexbox_layout(view, node_id, inputs),
+                 (Display::Block | Display::FlowRoot | Display::Flex | Display::Grid, true) => {
+                     crate::stack::maybe_grow(|| {
+                         let mut output = match display_mode {
 diff --git a/crates/rune/src/el.rs b/crates/rune/src/el.rs
-index 6c85c9e2718c44863158fdec402d5f8653946010..65efdeb9ab5b0688fbf2c6fa3df76180fc83ea19 100644
+index 3933a08eaa3fa615c336e20192dbf01a4ca40fb7..365de08de3fc036e3688b2e28bd9d91c9fd3a59a 100644
 --- a/crates/rune/src/el.rs
 +++ b/crates/rune/src/el.rs
-@@ -33,6 +33,7 @@ pub(crate) mod layout_watch;
+@@ -35,6 +35,7 @@ pub(crate) mod layout_watch;
  mod live_colors;
  pub mod motion;
  mod paragraphs;
@@ -74,7 +74,7 @@ index 6c85c9e2718c44863158fdec402d5f8653946010..65efdeb9ab5b0688fbf2c6fa3df76180
  mod pills;
  mod pixel_snap;
  mod rare;
-@@ -63,6 +64,7 @@ pub use handlers::{Drag, Phase, PointerEvent, PointerPress, PressSeen};
+@@ -66,6 +67,7 @@ pub use handlers::{Drag, Phase, PointerEvent, PointerPress, PressSeen};
  pub(crate) use handlers::{DragEndFn, DragFn, DragOutFn, InputKeyFn, MountFn, PointerFn, PressFn, StepFn, StepLimitFn, WindowDrag};
  pub(crate) use help::{HELP_KEY, HELP_ROW, help_words};
  pub use input::{InputSpec, auto_grow, edit_access, text_input};
@@ -82,17 +82,9 @@ index 6c85c9e2718c44863158fdec402d5f8653946010..65efdeb9ab5b0688fbf2c6fa3df76180
  pub use pills::InlineIcon;
  pub(crate) use rare::{ElCold, ElFlags, RoleTag};
  pub use rune_motion::Cycle;
-@@ -124,6 +126,7 @@ pub fn text(content: impl Into<String>) -> El {
-         blocks: Vec::new(),
-         soft_breaks: Vec::new(),
-         pills: Vec::new(),
-+        slots: Vec::new(),
-         pill_colors: None,
-         rich_style: crate::edit::RichStyle::default(),
-         redacted: false,
 diff --git a/crates/rune/src/el/inline_slot.rs b/crates/rune/src/el/inline_slot.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..c66e5f7ae826889962b0ec041163af854d94a1f5
+index 0000000000000000000000000000000000000000..fbe391fca6ba76eb4889e4ea518c89a6f5e94b38
 --- /dev/null
 +++ b/crates/rune/src/el/inline_slot.rs
 @@ -0,0 +1,40 @@
@@ -132,38 +124,46 @@ index 0000000000000000000000000000000000000000..c66e5f7ae826889962b0ec041163af85
 +            return self;
 +        }
 +        let (w, h) = (if w.is_finite() { w.max(0.0) } else { 0.0 }, if h.is_finite() { h.max(0.0) } else { 0.0 });
-+        t.slots.push(InlineSlot { at: at as u32, w, h, centred: align == InlineAlign::TextCenter });
++        t.cold.slots.push(InlineSlot { at: at as u32, w, h, centred: align == InlineAlign::TextCenter });
 +        self.child(child.size(w, h))
 +    }
 +}
 diff --git a/crates/rune/src/el/text_spec.rs b/crates/rune/src/el/text_spec.rs
-index 7b3d9f92e31727fc79e4ef31064497d74629536a..16d0c110c67be997df4004202c5b4fbeecafb512 100644
+index a98ba3ae87c06026d3a115adae9b81fd9cc79f55..1f30ca683ef2abf1da059aad6999529a5d338806 100644
 --- a/crates/rune/src/el/text_spec.rs
 +++ b/crates/rune/src/el/text_spec.rs
-@@ -69,6 +69,9 @@ pub struct TextSpec {
-     /// Visual palette for rich block and inline decorations.
-     /// [`Mark::Pill`](crate::Mark::Pill) chips in `content`, sorted.
+@@ -131,6 +131,9 @@ pub(crate) struct TextCold {
      pub(crate) pills: Vec<crate::text::PillChip>,
+     /// See [`El::isolate`](crate::El::isolate): byte ranges of `content` still to mark, sorted.
+     pub(crate) isolates: Vec<(u32, u32, crate::Direction)>,
 +    /// Room in the lines for the text's children ([`El::inline`](crate::El::inline)), in child
 +    /// order.
 +    pub(crate) slots: Vec<crate::text::InlineSlot>,
      /// See [`El::pill_colors`](crate::El::pill_colors).
      pub(crate) pill_colors: Option<(Color, Option<Color>)>,
-     pub(crate) rich_style: crate::edit::RichStyle,
-@@ -136,7 +139,7 @@ impl TextSpec {
+     /// Visual palette for rich block and inline decorations; the default's when unset.
+@@ -158,6 +161,7 @@ impl Empty for TextCold {
+         soft_breaks: Vec::new(),
+         pills: Vec::new(),
+         isolates: Vec::new(),
++        slots: Vec::new(),
+         pill_colors: None,
+         rich_style: None,
+         secure_revealed: false,
+@@ -265,7 +269,7 @@ impl TextSpec {
  
      /// [`crate::text::shape_key`] of this text in its direction.
      pub(crate) fn fresh_shape_key(&self, scale: f32) -> u64 {
--        let key = crate::text::shape_key(&self.content, &self.spans, self.style, scale, self.wrap_anywhere, &self.pills);
-+        let key = crate::text::shape_key(&self.content, &self.spans, self.style, scale, self.wrap_anywhere, &self.pills, &self.slots);
+-        let key = crate::text::shape_key(&self.content, &self.spans, self.style, scale, self.wrap_anywhere, &self.cold.pills);
++        let key = crate::text::shape_key(&self.content, &self.spans, self.style, scale, self.wrap_anywhere, &self.cold.pills, &self.cold.slots);
          crate::text::directed(key, self.base())
      }
  
 diff --git a/crates/rune/src/lib.rs b/crates/rune/src/lib.rs
-index b2ec8f2d5214f06caba62c43cb73a6aa060ce526..a2109a76db3aad13fc09a3710d415c818a0cbdda 100644
+index c708b4643a3c6c115c6e94ed6f5a2f1996e6644c..33fdf615beb4b285ed3f389e93a1af34cc31c7e2 100644
 --- a/crates/rune/src/lib.rs
 +++ b/crates/rune/src/lib.rs
-@@ -107,7 +107,7 @@ pub use el::Direction;
+@@ -112,7 +112,7 @@ pub use el::Direction;
  pub use el::Drag;
  pub use el::El;
  pub use el::GrowthSpec;
@@ -173,7 +173,7 @@ index b2ec8f2d5214f06caba62c43cb73a6aa060ce526..a2109a76db3aad13fc09a3710d415c81
  pub use el::Outline;
  pub use el::Phase;
 diff --git a/crates/rune/src/runtime/anchor.rs b/crates/rune/src/runtime/anchor.rs
-index de8dba2e8ac5b24f692c6bfac39922bd9e70efa9..28df84813868b86a103244b42d91b7a971d57ce8 100644
+index 6ec7fe00ce234015917b6ef9685527bf1a6b2e9e..b23a9bc02a8edcb58964a9b36f0b042370aa1d79 100644
 --- a/crates/rune/src/runtime/anchor.rs
 +++ b/crates/rune/src/runtime/anchor.rs
 @@ -101,6 +101,8 @@ impl<S: 'static> Measurement<'_, S> {
@@ -190,7 +190,7 @@ index de8dba2e8ac5b24f692c6bfac39922bd9e70efa9..28df84813868b86a103244b42d91b7a9
              }
              (l.x, l.y) = centred_on_pixels(taffy, nodes, i, (l.x, l.y), self.env.scale);
 +            // A text's child draws in the box its lines set for it (`El::inline`).
-+            if let Some(p) = nodes[i].parent.filter(|&p| nodes[p].text.as_ref().is_some_and(|t| !t.slots.is_empty())) {
++            if let Some(p) = nodes[i].parent.filter(|&p| nodes[p].text.as_ref().is_some_and(|t| !t.cold.slots.is_empty())) {
 +                let k = slots_seen.entry(p).or_default();
 +                if let Some((x, y)) = slot_at(self.text, &nodes[p], *k, self.env.scale) {
 +                    (l.x, l.y) = (x, y);
@@ -211,11 +211,11 @@ index de8dba2e8ac5b24f692c6bfac39922bd9e70efa9..28df84813868b86a103244b42d91b7a9
  #[path = "anchor_zoom_tests.rs"]
  mod zoom_tests;
 diff --git a/crates/rune/src/runtime/commit/text_layout.rs b/crates/rune/src/runtime/commit/text_layout.rs
-index 2c3c764484d017772d9a988f2a1dc1d5151d03eb..cc130d8dd85da3f6024d0219c32c49aa7a1698e0 100644
+index 977e2acbc82559c1faa35939ebf2a64a16ed9e3e..9401c2578c21eed685f0c915dcdfaeeac3154416 100644
 --- a/crates/rune/src/runtime/commit/text_layout.rs
 +++ b/crates/rune/src/runtime/commit/text_layout.rs
-@@ -73,6 +73,24 @@ pub(super) fn text_extent(n: &Node, spec: &TextSpec, layout: &Layout<Ink>, r: [f
-         (crate::text::spec_height(layout, spec.style, scale, spec.exact_lines) / scale).min(r[3] - n.inset[1] - n.inset[3])), origin)
+@@ -84,6 +84,24 @@ pub(super) fn text_extent(n: &Node, spec: &TextSpec, layout: TextFlow<'_>, r: [f
+         (layout.spec_height(spec.style, scale, spec.exact_lines) / scale).min(r[3] - n.inset[1] - n.inset[3])), origin)
  }
  
 +/// Where text node `n` set the box of its `k`th inline slot ([`crate::El::inline`]): the box's
@@ -223,12 +223,12 @@ index 2c3c764484d017772d9a988f2a1dc1d5151d03eb..cc130d8dd85da3f6024d0219c32c49aa
 +/// when its lines hold no such box.
 +pub(super) fn slot_at(text: &mut TextSystem, n: &Node, k: usize, scale: f32) -> Option<(f32, f32)> {
 +    let spec: &TextSpec = n.text.as_ref()?;
-+    if k >= spec.slots.len() {
++    if k >= spec.cold.slots.len() {
 +        return None;
 +    }
 +    let w = (n.local.w - n.inset[0] - n.inset[2]).max(0.0);
 +    let layout = text.layout_for_spec(spec, scale, spec.wrap.then_some(w * scale), line_alignment(spec));
-+    let (_, origin) = text_extent(n, spec, &layout, [0.0, 0.0, n.local.w, n.local.h], scale);
++    let (_, origin) = text_extent(n, spec, crate::text::TextFlow::Single(&layout), [0.0, 0.0, n.local.w, n.local.h], scale);
 +    let id = crate::text::SLOT_BOX | k as u64;
 +    layout.lines().flat_map(|l| l.items()).find_map(|item| match item {
 +        parley::PositionedLayoutItem::InlineBox(b) if b.id == id => Some((origin[0] + b.x / scale, origin[1] + b.y / scale)),
@@ -374,32 +374,32 @@ index 0000000000000000000000000000000000000000..5a61f14845b0825ba822999dbabd820f
 +    assert!(h > plain, "measured {h} plain {plain}");
 +}
 diff --git a/crates/rune/src/runtime/tests/text_keys.rs b/crates/rune/src/runtime/tests/text_keys.rs
-index 1d328fb4bdbb7f92b26edd87b69e8d18cead6372..ad96626886cc294ef358a74f11fa08e354e14d96 100644
+index 0de4a2e4e44a7dc32d7c80a69b3c6527ddb5cfc9..1dd7caa8b68753873047fe3f8142b008635b571e 100644
 --- a/crates/rune/src/runtime/tests/text_keys.rs
 +++ b/crates/rune/src/runtime/tests/text_keys.rs
 @@ -23,7 +23,7 @@ fn texts_carry_one_shape_key_that_names_their_cached_layout() {
          let s = spec(&rt, key).clone();
          let (bits, shape) = s.shape.unwrap_or_else(|| panic!("{key} has no shape key"));
          assert_eq!(bits, 2f32.to_bits());
--        assert_eq!(shape, crate::text::shape_key(&s.content, &s.spans, s.style, 2.0, s.wrap_anywhere, &s.pills));
-+        assert_eq!(shape, crate::text::shape_key(&s.content, &s.spans, s.style, 2.0, s.wrap_anywhere, &s.pills, &s.slots));
+-        assert_eq!(shape, crate::text::shape_key(&s.content, &s.spans, s.style, 2.0, s.wrap_anywhere, &s.cold.pills));
++        assert_eq!(shape, crate::text::shape_key(&s.content, &s.spans, s.style, 2.0, s.wrap_anywhere, &s.cold.pills, &s.cold.slots));
          assert_eq!(s.shape_key(1.0), None, "a key at another scale isn't reused");
          let keyed = rt.text.layout_for_spec(&s, 2.0, Some(300.0), parley::Alignment::Start);
-         let unkeyed = rt.text.layout_blocks_inner(&s.content, &s.spans, &s.blocks, &s.pills, s.style, 2.0, Some(300.0), parley::Alignment::Start, s.wrap_anywhere, true);
+         let unkeyed = rt.text.layout_blocks_inner(&s.content, &s.spans, &s.cold.blocks, &s.cold.pills, s.style, 2.0, Some(300.0), parley::Alignment::Start, s.wrap_anywhere, true);
 diff --git a/crates/rune/src/text.rs b/crates/rune/src/text.rs
-index 865bdc77a26e4df1d495225e78cf215672eaaefa..1d15df73e06a677335a328b8e1d61e3bbdf22504 100644
+index e086a7cb3e39fca4c6704abae0e34e6fed538199..c316cbed6f7e264a3ede95bf4e06019f76d1af72 100644
 --- a/crates/rune/src/text.rs
 +++ b/crates/rune/src/text.rs
-@@ -82,7 +82,7 @@ pub use case::TextCase;
+@@ -103,7 +103,7 @@ pub use case::TextCase;
  pub use hash::text_hash;
  pub(crate) use hash::{directed, elide_key, shape_key};
  pub(crate) use families::choose_families;
 -pub use measure::{FamiliesGuard, TextInk, advance, content_widths, font_epoch, ink, measure, measure_with, with_families};
 +pub use measure::{FamiliesGuard, TextInk, advance, content_widths, font_epoch, ink, measure, measure_inline, measure_with, with_families};
- pub use rich_layout::RichLayoutOptions;
- pub use run::{Run, RunLayout};
- pub(crate) use case::Source as CaseSource;
-@@ -105,7 +105,7 @@ pub(crate) use cursor::{cursor_from_point, cursor_geometry, line_edge, move_line
+ #[cfg(target_arch = "wasm32")]
+ pub(crate) use measure::line_starts;
+ pub(crate) use measure::lend;
+@@ -133,7 +133,7 @@ pub(crate) use cursor::{cursor_from_point, cursor_geometry, line_edge, move_line
  pub use decorations::{Deco, SPAN_RADIUS};
  pub(crate) use decorations::PaintedDeco;
  pub use span::{Ink, Link, LinkPaint, Span, TextHighlight};
@@ -408,7 +408,7 @@ index 865bdc77a26e4df1d495225e78cf215672eaaefa..1d15df73e06a677335a328b8e1d61e3b
  
  use decorations::Decoration;
  use atlas::{AtlasGlyph, COLOR_GLYPH_BUDGET, ColorGlyph, GlyphKey, GlyphMap, Rasterized};
-@@ -544,6 +544,7 @@ impl TextSystem {
+@@ -622,6 +622,7 @@ impl TextSystem {
          spans: &[Span],
          blocks: &[crate::edit::Block],
          pills: &[PillChip],
@@ -416,16 +416,16 @@ index 865bdc77a26e4df1d495225e78cf215672eaaefa..1d15df73e06a677335a328b8e1d61e3b
          style: TextStyle,
          scale: f32,
          max_width: Option<f32>,
-@@ -558,7 +559,7 @@ impl TextSystem {
+@@ -638,7 +639,7 @@ impl TextSystem {
          // Shaping depends on the text, spans, style, scale, overflow-wrap and pills; line
          // breaking adds the width, alignment and block indents. A layout cached at one width
          // is re-broken at another rather than shaped again.
 -        let shape_key = shape.unwrap_or_else(|| hash::directed(shape_key(text, spans, style, scale, wrap_anywhere, pills), base));
 +        let shape_key = shape.unwrap_or_else(|| hash::directed(shape_key(text, spans, style, scale, wrap_anywhere, pills, slots), base));
-         let key = hash::break_key(shape_key, max_width, align, has_indented_blocks.then_some(blocks));
-         let g = self.generation;
-         if cache && let Some(Entry { value: l, used, .. }) = self.layouts.get_mut(&key) {
-@@ -682,6 +683,12 @@ impl TextSystem {
+         // Pretty wrapping breaks only wrapped proportional text again.
+         let pretty = pretty && max_width.is_some() && !matches!(style.family, Family::Mono | Family::SystemMono);
+         let key = hash::break_key(shape_key, max_width, align, has_indented_blocks.then_some(blocks)) ^ if pretty { 0x7072_6574_7479_0001 } else { 0 };
+@@ -745,6 +746,12 @@ impl TextSystem {
              .collect();
          // Each style range's predicted first font at its weight, drawn at its named instance.
          let base_axes = self.primary_axes(style.family, style.weight, style.italic);
@@ -438,7 +438,7 @@ index 865bdc77a26e4df1d495225e78cf215672eaaefa..1d15df73e06a677335a328b8e1d61e3b
          // The strut inline code keeps inside (`inline_fit`).
          let strut = if mono_style || !spans.iter().any(|s| s.mono) { None } else { self.primary_extents(style.family, style.weight, style.italic) };
          let span_axes: Vec<Rc<[parley::FontVariation]>> = spans
-@@ -862,6 +869,22 @@ impl TextSystem {
+@@ -931,6 +938,22 @@ impl TextSystem {
                      });
                  }
              }
@@ -462,7 +462,7 @@ index 865bdc77a26e4df1d495225e78cf215672eaaefa..1d15df73e06a677335a328b8e1d61e3b
              break_lines(&mut layout);
              layout
 diff --git a/crates/rune/src/text/hash.rs b/crates/rune/src/text/hash.rs
-index 430ff21a3e3072d41260dd48dd7cdfb30b6f10f7..5daa97ee0f000a11c46d1c49b28161200624f3a7 100644
+index 2e34dafa6d08096221030cf37a45cc6bcbd9b2a6..ab2fd7df1516b134f078e9aac68324163541e9f5 100644
 --- a/crates/rune/src/text/hash.rs
 +++ b/crates/rune/src/text/hash.rs
 @@ -3,7 +3,7 @@
@@ -474,7 +474,7 @@ index 430ff21a3e3072d41260dd48dd7cdfb30b6f10f7..5daa97ee0f000a11c46d1c49b2816120
  use crate::tok::{OpticalSize, TextStyle};
  
  /// A fast, non-cryptographic hasher: bytes go through `rustc_hash`'s string hash and each word
-@@ -49,10 +49,11 @@ pub fn text_hash(text: &str, spans: &[Span], style: TextStyle, scale: f32, width
+@@ -50,10 +50,11 @@ pub fn text_hash(text: &str, spans: &[Span], style: TextStyle, scale: f32, width
      h.finish()
  }
  
@@ -489,7 +489,7 @@ index 430ff21a3e3072d41260dd48dd7cdfb30b6f10f7..5daa97ee0f000a11c46d1c49b2816120
          return key;
      }
      let mut h = KeyHasher::default();
-@@ -60,6 +61,9 @@ pub(crate) fn shape_key(text: &str, spans: &[Span], style: TextStyle, scale: f32
+@@ -61,6 +62,9 @@ pub(crate) fn shape_key(text: &str, spans: &[Span], style: TextStyle, scale: f32
      for p in pills {
          (p.start, p.end, p.icon.is_some(), p.bare.as_ref().map(|b| (b.size.to_bits(), b.gap.to_bits()))).hash(&mut h);
      }
@@ -500,10 +500,10 @@ index 430ff21a3e3072d41260dd48dd7cdfb30b6f10f7..5daa97ee0f000a11c46d1c49b2816120
  }
  
 diff --git a/crates/rune/src/text/layout_cache.rs b/crates/rune/src/text/layout_cache.rs
-index 7cec275fe9b30a4c110d9a7978f61e1c026aa15b..172d01a18c97cfd4e543fee181383070e3dd6cb9 100644
+index 035bfc43b59925b5fd453b5107b391135dc5a4f4..381b9f660c6d761bf2587eb75d22e720f8d03d8c 100644
 --- a/crates/rune/src/text/layout_cache.rs
 +++ b/crates/rune/src/text/layout_cache.rs
-@@ -113,7 +113,7 @@ impl TextSystem {
+@@ -190,7 +190,7 @@ impl TextSystem {
  
      /// A live run owns its latest layout; don't retain every timer tick in the commit cache.
      pub(crate) fn layout_live(&mut self, text: &str, style: TextStyle, scale: f32) -> Rc<Layout<Ink>> {
@@ -513,19 +513,19 @@ index 7cec275fe9b30a4c110d9a7978f61e1c026aa15b..172d01a18c97cfd4e543fee181383070
          let prev_shape = self.shapes.get(&key).copied();
          let layout = self.layout_rich(text, &[], style, scale, None);
 diff --git a/crates/rune/src/text/measure.rs b/crates/rune/src/text/measure.rs
-index f215ef8cafc79dce7ae40ce01b29f6246c224cc8..be509159d3cd32de72b6aa165f400f00737d2990 100644
+index f2bc4acda96abb66858d2fc9ff716d91f2f90ce7..2fc16710b33fff7eb7df1664422c5a233a1ecf8b 100644
 --- a/crates/rune/src/text/measure.rs
 +++ b/crates/rune/src/text/measure.rs
-@@ -8,7 +8,7 @@ use std::marker::PhantomData;
+@@ -9,7 +9,7 @@ use std::marker::PhantomData;
  use std::sync::Mutex;
  use std::sync::atomic::{AtomicU64, Ordering};
  
 -use super::{RichLayoutOptions, Span, TextSystem};
-+use super::{InlineSlot, RichLayoutOptions, Span, TextSystem};
++use super::{InlineSlot, Keep, RichLayoutOptions, Span, TextSystem};
  
  mod ink;
  pub use ink::{TextInk, ink};
-@@ -200,6 +200,20 @@ pub fn measure_with(
+@@ -229,6 +229,20 @@ pub fn measure_with(
      })
  }
  
@@ -537,60 +537,106 @@ index f215ef8cafc79dce7ae40ce01b29f6246c224cc8..be509159d3cd32de72b6aa165f400f00
 +        .map(|&(at, w, h, align)| InlineSlot { at: at as u32, w, h, centred: align == crate::InlineAlign::TextCenter })
 +        .collect();
 +    with_text(|t| {
-+        let l = t.layout_keyed(None, text, spans, &[], &[], &slots, style, 1.0, max_width, parley::Alignment::Start, false, true, parley::BaseDirection::Auto);
++        let l = t.layout_keyed(None, text, spans, &[], &[], &slots, style, 1.0, max_width, parley::Alignment::Start, false, false, Keep::Cached, parley::BaseDirection::Auto);
 +        let w = if max_width.is_some() { l.width() } else { l.full_width() };
-+        (w.ceil(), super::line_metrics::spec_height(&l, style, 1.0, true))
++        (crate::runtime::text_width(w), super::line_metrics::spec_height(&l, style, 1.0, true))
 +    })
 +}
 +
  /// CSS's min-content and max-content widths of `text` (with `spans`) in `style`, in points and
  /// unrounded, as a browser's automatic table layout reads a cell: its widest unbreakable run,
  /// and its width on one line, neither counting the spaces that end a line.
+diff --git a/crates/rune/src/text/paragraphs.rs b/crates/rune/src/text/paragraphs.rs
+index c48caf5a1dfb9fde2156a5237ccce34e5a9f6cc0..39007be955e3d7f78d440fb180e076ca5661a72a 100644
+--- a/crates/rune/src/text/paragraphs.rs
++++ b/crates/rune/src/text/paragraphs.rs
+@@ -592,7 +592,7 @@ impl TextSystem {
+             let base = forced.or_else(|| flow_of(&spec.content, &[])).unwrap_or(spec.plaintext_flow()).base();
+             let shape = spec.shape_key(scale).map(|k| hash::directed(k, base));
+             let style = (&spec.content, &spec.spans, &spec.cold.blocks);
+-            return TextLayout::Single(self.layout_keyed(shape, style.0, style.1, style.2, &[], spec.style, scale, max_width, align, spec.wrap_anywhere, false, Keep::Cached, base));
++            return TextLayout::Single(self.layout_keyed(shape, style.0, style.1, style.2, &[], &spec.cold.slots, spec.style, scale, max_width, align, spec.wrap_anywhere, false, Keep::Cached, base));
+         }
+         let whole = spec.shape_key(scale).unwrap_or_else(|| spec.fresh_shape_key(scale));
+         // Lines with no strong character take the element's flow, so it keys the whole too.
+@@ -748,7 +748,7 @@ impl TextSystem {
+                     let text: Cow<str> = if isolates.is_empty() { Cow::Borrowed(words) } else { Cow::Owned(with_isolates(words, &isolates)) };
+                     let spans: Vec<Span> = spans_in(&layout_spans, a, b, &isolates, layout_disjoint).collect();
+                     let pills: Vec<PillChip> = pills_in(&spec.cold.pills, a, b, &isolates).collect();
+-                    self.layout_keyed(Some(key), &text, &spans, blocks, &pills, style, scale, max_width, align, spec.wrap_anywhere, pretty, Keep::Owned, flow.base())
++                    self.layout_keyed(Some(key), &text, &spans, blocks, &pills, &[], style, scale, max_width, align, spec.wrap_anywhere, pretty, Keep::Owned, flow.base())
+                 }
+             };
+             // A paragraph kept as it was keeps its measures too: touching 2,000 layouts to read
+diff --git a/crates/rune/src/text/paragraphs/lazy.rs b/crates/rune/src/text/paragraphs/lazy.rs
+index 8409a1caad85de4e04dc67b36ab9ab942bdde820..4ee73916b8e0af8a155f340dad58b2c24ae21d12 100644
+--- a/crates/rune/src/text/paragraphs/lazy.rs
++++ b/crates/rune/src/text/paragraphs/lazy.rs
+@@ -154,8 +154,8 @@ impl TextSystem {
+         };
+         if let Some(m) = self.ascii.get(&key) { return m.clone(); }
+         let sample: String = (0x21u8..0x7f).flat_map(|b| [b as char, ' ']).collect();
+-        let l = self.layout_keyed(None, &sample, &[], &[], &[], style, scale, None, Alignment::Start, wrap_anywhere, false, Keep::Owned, Flow::Ltr.base());
+-        let empty = self.layout_keyed(None, "", &[], &[], &[], style, scale, None, Alignment::Start, wrap_anywhere, false, Keep::Owned, Flow::Ltr.base());
++        let l = self.layout_keyed(None, &sample, &[], &[], &[], &[], style, scale, None, Alignment::Start, wrap_anywhere, false, Keep::Owned, Flow::Ltr.base());
++        let empty = self.layout_keyed(None, "", &[], &[], &[], &[], style, scale, None, Alignment::Start, wrap_anywhere, false, Keep::Owned, Flow::Ltr.base());
+         let measured = (|| {
+             let line = l.lines().next().filter(|_| l.lines().count() == 1)?;
+             let mut runs = line.runs();
+@@ -208,7 +208,7 @@ impl TextSystem {
+             let p = &mut paragraphs[k];
+             let words = &lazy.content[p.start..p.end];
+             let spans: Vec<Span> = spans_in(&lazy.spans, p.start, p.end, &[], lazy.disjoint_spans).collect();
+-            let l = self.layout_keyed(Some(p.key), words, &spans, &[], &[], lazy.style, lazy.scale, laid.max_width, laid.align, lazy.wrap_anywhere, false, Keep::Owned, p.flow.base());
++            let l = self.layout_keyed(Some(p.key), words, &spans, &[], &[], &[], lazy.style, lazy.scale, laid.max_width, laid.align, lazy.wrap_anywhere, false, Keep::Owned, p.flow.base());
+             moved |= l.height() != p.height;
+             (p.height, p.widths, p.layout, p.shaped) = (l.height(), [l.width(), l.full_width()], l, true);
+             shaped_any = true;
 diff --git a/crates/rune/src/text/rich_layout.rs b/crates/rune/src/text/rich_layout.rs
-index f3d2de0265060b77a2b3239f638b942e29b61302..61404e7ac08008b3364e3da689125dae54ed736a 100644
+index 491f1c89c79949d111104d643c206c86ac25b2e9..e8daf893b1b5554ee5aa7621189ce187d241152a 100644
 --- a/crates/rune/src/text/rich_layout.rs
 +++ b/crates/rune/src/text/rich_layout.rs
-@@ -94,7 +94,7 @@ impl TextSystem {
+@@ -95,7 +95,7 @@ impl TextSystem {
          max_width: Option<f32>,
          options: RichLayoutOptions,
      ) -> Rc<Layout<Ink>> {
--        self.layout_keyed(None, text, spans, &[], &[], style, scale, max_width, options.align, options.wrap_anywhere, true, options.direction)
-+        self.layout_keyed(None, text, spans, &[], &[], &[], style, scale, max_width, options.align, options.wrap_anywhere, true, options.direction)
+-        self.layout_keyed(None, text, spans, &[], &[], style, scale, max_width, options.align, options.wrap_anywhere, false, Keep::Cached, options.direction)
++        self.layout_keyed(None, text, spans, &[], &[], &[], style, scale, max_width, options.align, options.wrap_anywhere, false, Keep::Cached, options.direction)
      }
  
      /// [`layout_aligned`](Self::layout_aligned) with per-paragraph [`Block`](crate::Block)
-@@ -131,7 +131,7 @@ impl TextSystem {
+@@ -132,7 +132,7 @@ impl TextSystem {
          wrap_anywhere: bool,
          cache: bool,
      ) -> Rc<Layout<Ink>> {
--        self.layout_keyed(None, text, spans, blocks, pills, style, scale, max_width, align, wrap_anywhere, cache, parley::BaseDirection::Auto)
-+        self.layout_keyed(None, text, spans, blocks, pills, &[], style, scale, max_width, align, wrap_anywhere, cache, parley::BaseDirection::Auto)
+-        self.layout_keyed(None, text, spans, blocks, pills, style, scale, max_width, align, wrap_anywhere, false, if cache { Keep::Cached } else { Keep::Secret }, parley::BaseDirection::Auto)
++        self.layout_keyed(None, text, spans, blocks, pills, &[], style, scale, max_width, align, wrap_anywhere, false, if cache { Keep::Cached } else { Keep::Secret }, parley::BaseDirection::Auto)
      }
  
      /// Secure display runs must not enter the shared layout cache or leave character
-@@ -145,7 +145,7 @@ impl TextSystem {
+@@ -146,7 +146,7 @@ impl TextSystem {
          align: Alignment,
      ) -> Rc<Layout<Ink>> {
          let shape = spec.shape_key(scale);
--        self.layout_keyed(shape, &spec.content, &spec.spans, &spec.blocks, &spec.pills, spec.style, scale, max_width, align, spec.wrap_anywhere, !spec.redacted, spec.base())
-+        self.layout_keyed(shape, &spec.content, &spec.spans, &spec.blocks, &spec.pills, &spec.slots, spec.style, scale, max_width, align, spec.wrap_anywhere, !spec.redacted, spec.base())
+-        self.layout_keyed(shape, &spec.content, &spec.spans, &spec.cold.blocks, &spec.cold.pills, spec.style, scale, max_width, align, spec.wrap_anywhere, spec.pretty(), if spec.redacted { Keep::Secret } else { Keep::Cached }, spec.base())
++        self.layout_keyed(shape, &spec.content, &spec.spans, &spec.cold.blocks, &spec.cold.pills, &spec.cold.slots, spec.style, scale, max_width, align, spec.wrap_anywhere, spec.pretty(), if spec.redacted { Keep::Secret } else { Keep::Cached }, spec.base())
      }
  
      /// [`Self::layout_blocks_inner`] of a cut of `spec`'s content, in its direction.
-@@ -160,7 +160,7 @@ impl TextSystem {
+@@ -161,7 +161,7 @@ impl TextSystem {
          align: Alignment,
          cache: bool,
      ) -> Rc<Layout<Ink>> {
--        self.layout_keyed(None, text, spans, &spec.blocks, &[], spec.style, scale, max_width, align, spec.wrap_anywhere, cache, spec.base())
-+        self.layout_keyed(None, text, spans, &spec.blocks, &[], &[], spec.style, scale, max_width, align, spec.wrap_anywhere, cache, spec.base())
+-        self.layout_keyed(None, text, spans, &spec.cold.blocks, &[], spec.style, scale, max_width, align, spec.wrap_anywhere, false, if cache { Keep::Cached } else { Keep::Secret }, spec.base())
++        self.layout_keyed(None, text, spans, &spec.cold.blocks, &[], &[], spec.style, scale, max_width, align, spec.wrap_anywhere, false, if cache { Keep::Cached } else { Keep::Secret }, spec.base())
      }
  }
  
 diff --git a/crates/rune/src/text/span.rs b/crates/rune/src/text/span.rs
-index 04c7f649a859bd9f208a87384adeded27b9cf335..dd90c01169614d308e9ddb24d34f10b17a8b2d5d 100644
+index 8a1d903f095e9067e8ec69b0a8a797dba92199e2..5bd87a460a8f9fc95d3283bb6ff1cff4bd0a88ce 100644
 --- a/crates/rune/src/text/span.rs
 +++ b/crates/rune/src/text/span.rs
-@@ -122,6 +122,21 @@ impl PillMetrics {
+@@ -158,6 +158,21 @@ impl PillMetrics {
  /// left once, with the low bit set on the box after the label.
  pub(super) const PILL_BOX: u64 = 1 << 62;
  

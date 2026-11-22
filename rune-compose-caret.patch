@@ -1,17 +1,5 @@
-diff --git a/crates/rune/src/el.rs b/crates/rune/src/el.rs
-index 5f45e97b121a8530b60ca133643ac7b1e4c37a81..ed1d75fb1cc3cb8b9de2ffad1666911e1d0e2540 100644
---- a/crates/rune/src/el.rs
-+++ b/crates/rune/src/el.rs
-@@ -135,6 +135,7 @@ pub fn text(content: impl Into<String>) -> El {
-         exact_lines: true,
-         trim_lines: false,
-         line_boxes: None,
-+        compose_caret: None,
-         flow: None,
-         plaintext: false,
-         shape: None,
 diff --git a/crates/rune/src/el/text.rs b/crates/rune/src/el/text.rs
-index c50add4ae0f76fb8c1212e4ca0427661de0963cb..6b7aecfcfa213312acda76a6e9192f436fd30ee8 100644
+index 04aa824d1212a9018d429a117ebed7687fc4a268..e8525247552b314a674f97bbdae25cae7c7d9109 100644
 --- a/crates/rune/src/el/text.rs
 +++ b/crates/rune/src/el/text.rs
 @@ -49,6 +49,20 @@ impl El {
@@ -28,7 +16,7 @@ index c50add4ae0f76fb8c1212e4ca0427661de0963cb..6b7aecfcfa213312acda76a6e9192f43
 +    /// `line_height` is in points, the style's own, not the pitch the text is laid out at.
 +    pub fn compose_caret(mut self, line_height: f32) -> Self {
 +        if let Some(t) = &mut self.text {
-+            t.compose_caret = Some(line_height);
++            t.cold.compose_caret = Some(line_height);
 +        }
 +        self
 +    }
@@ -36,24 +24,40 @@ index c50add4ae0f76fb8c1212e4ca0427661de0963cb..6b7aecfcfa213312acda76a6e9192f43
      pub fn font(mut self, s: TextStyle) -> Self {
          self.set_font(s);
 diff --git a/crates/rune/src/el/text_spec.rs b/crates/rune/src/el/text_spec.rs
-index 3298c04d733e35eaa46278505e36b5298bd3fc8d..1fa895cfd476928dbe5236976d6458ca33e724f4 100644
+index 59e93fcf448c65f25779fbded8bed44465a1f599..f1cd6a8ad201eb1798c0ae1a8b57ceb378218487 100644
 --- a/crates/rune/src/el/text_spec.rs
 +++ b/crates/rune/src/el/text_spec.rs
-@@ -87,6 +87,9 @@ pub struct TextSpec {
+@@ -145,6 +145,9 @@ pub(crate) struct TextCold {
      /// See [`El::line_boxes`](crate::El::line_boxes): how far the line boxes lift, in points,
      /// how far inside the text's top and bottom they stay, and the least height the text takes.
      pub(crate) line_boxes: Option<[f32; 4]>,
 +    /// See [`El::compose_caret`](crate::El::compose_caret): the line height, in points, that
 +    /// scales the caret's ascent and descent.
 +    pub(crate) compose_caret: Option<f32>,
-     /// Lays out with a right-to-left paragraph direction: the element's resolved `El::dir`,
-     /// set when it's flattened.
-     pub(crate) flow: Option<crate::el::Flow>,
+ }
+ 
+ impl Empty for TextCold {
+@@ -173,6 +176,7 @@ impl Empty for TextCold {
+         secure_revealed: false,
+         trim_lines: false,
+         line_boxes: None,
++        compose_caret: None,
+     };
+ }
+ 
 diff --git a/crates/rune/src/runtime/line_trim_tests.rs b/crates/rune/src/runtime/line_trim_tests.rs
-index 12aa52d844e4840bc6a27e4839ae701df5fbeee7..ca09b0d4f4b7f21566949f2052565b0d8ad9defd 100644
+index eae1a7fef21aa0e3f0057457ae151f48be6d9260..b4cbe4c268ba9cefd11b0ce5d10742f8d0faf2a6 100644
 --- a/crates/rune/src/runtime/line_trim_tests.rs
 +++ b/crates/rune/src/runtime/line_trim_tests.rs
-@@ -293,3 +293,40 @@ fn line_boxes_keep_to_a_minimum_height() {
+@@ -3,6 +3,7 @@
+ //! accessibility and linked from the same trimmed top.
+ use super::*;
+ use crate::{Cx, El, Env, Link, TextEdit, TextStyle, col, rich, text_input};
++use crate::text::TextFlow;
+ use accesskit::Role;
+ 
+ /// A line height well above the font's ascent and descent, so the trim is several points.
+@@ -317,3 +318,49 @@ fn line_boxes_keep_to_a_minimum_height() {
      let caret = rt.caret_rect(&rt.nodes, i).expect("a caret");
      assert_eq!((caret[1], caret[1] + caret[3]), (r[1] + 1.0, r[1] + 24.0), "{caret:?} in {r:?}");
  }
@@ -67,7 +71,7 @@ index 12aa52d844e4840bc6a27e4839ae701df5fbeee7..ca09b0d4f4b7f21566949f2052565b0d
 +    edit.focused = true;
 +    let mut rt = Runtime::new(Boxed { edit, boxes: false }, boxed_view, (400.0, 400.0), Env::new(true, SCALE));
 +    rt.frame(0.0);
-+    let l = node_boxed(&rt).text_layout.clone().unwrap();
++    let l = node_boxed(&rt).text_layout.as_ref().and_then(|l| l.single()).cloned().unwrap();
 +    let count = l.len();
 +    assert!(count >= 3, "the field wraps to three lines or more");
 +    let m = *l.lines().next().unwrap().runs().next().unwrap().font_metrics();
@@ -77,32 +81,46 @@ index 12aa52d844e4840bc6a27e4839ae701df5fbeee7..ca09b0d4f4b7f21566949f2052565b0d
 +        let bb = parley::BoundingBox::new(0.0, f64::from(lm.block_min_coord), 1.0, f64::from(lm.block_max_coord));
 +        let above = if i == 0 { m.ascent } else { m.ascent * k };
 +        let below = if i + 1 == count { m.descent } else { m.descent * k };
-+        assert_eq!(compose_caret_span(&l, bb, false, line_px), Some((lm.baseline - above, lm.baseline + below)), "line {i}");
++        assert_eq!(compose_caret_span(TextFlow::Single(&l), bb, false, line_px), Some((lm.baseline - above, lm.baseline + below)), "line {i}");
 +    }
-+    // On a new empty last line, the font's own ascent and descent.
-+    let mut edit = TextEdit::new("Read the spec\n");
++    // A field with a line break lays out by paragraph. On its first line, the font's own ascent
++    // above the baseline; on a new empty last line, the font's own ascent and descent.
++    let content = "Read the spec\n";
++    let mut edit = TextEdit::new(content);
 +    edit.focused = true;
 +    let mut rt = Runtime::new(Boxed { edit, boxes: false }, boxed_view, (400.0, 400.0), Env::new(true, SCALE));
 +    rt.frame(0.0);
-+    let l = node_boxed(&rt).text_layout.clone().unwrap();
-+    let last = l.lines().last().unwrap();
-+    let lm = *last.metrics();
-+    let bb = parley::BoundingBox::new(0.0, f64::from(lm.block_min_coord), 1.0, f64::from(lm.block_max_coord));
-+    assert_eq!(compose_caret_span(&l, bb, true, line_px), Some((lm.baseline - m.ascent, lm.baseline + m.descent)));
++    let laid = node_boxed(&rt).text_layout.clone().unwrap();
++    let flow = laid.view();
++    let TextFlow::Paragraphs(p) = flow else { panic!("a field with a line break lays out by paragraph") };
++    let first = p.paragraphs[0].layout.lines().next().unwrap();
++    let fm = *first.metrics();
++    let bb = flow.caret(0, parley::layout::Affinity::Downstream, 1.0);
++    let (top, _) = compose_caret_span(flow, bb, false, line_px).unwrap();
++    assert_eq!(top, fm.baseline - m.ascent, "the first line keeps the font's ascent");
++    let bb = flow.caret(content.len(), parley::layout::Affinity::Downstream, 1.0);
++    let (top, bottom) = compose_caret_span(flow, bb, true, line_px).unwrap();
++    assert!((bottom - top - (m.ascent + m.descent)).abs() < 1e-3, "{top}..{bottom}: the font's own");
++    assert!(f64::from(top) >= bb.y0 && f64::from(bottom) <= bb.y1, "{top}..{bottom} inside the last line's box {bb:?}");
 +}
 +
 +fn node_boxed(rt: &Runtime<Boxed>) -> &Node {
 +    rt.nodes.iter().find(|n| n.key.as_deref() == Some("f")).unwrap()
 +}
 diff --git a/crates/rune/src/runtime/paint/helpers.rs b/crates/rune/src/runtime/paint/helpers.rs
-index d04ff861c071280a8ec9d019c8e494c88ea4b3db..e997187d5a19e4be113cc77196564a3dcffe512a 100644
+index b3823db503a4ccda68739b0e17a573a163fff827..6b648f956a231dc40d9eb9c445dbef3fb5dc2839 100644
 --- a/crates/rune/src/runtime/paint/helpers.rs
 +++ b/crates/rune/src/runtime/paint/helpers.rs
-@@ -209,6 +209,16 @@ pub(super) fn input_caret(n: &Node, r: [f32; 4], scale: f32, s: f32, gliding: bo
-     let bb = crate::text::trim_box(layout, spec, crate::text::cursor_geometry(&cur, layout, 1.5 * s), s);
+@@ -202,9 +202,20 @@ pub(super) fn input_caret(n: &Node, r: [f32; 4], scale: f32, s: f32, gliding: bo
+     if input.single_line && let Some(l) = laid.single() {
+         x -= single_line_scroll(scrolls, &n.path, input, &spec.content, l, s, (x1 - x0) / scale.max(1e-4)) * scale;
+     }
+-    let bb = crate::text::trim_box(layout, spec, layout.caret(caret_index(e, &spec.content), e.affinity, 1.5 * s), s);
++    let ci = caret_index(e, &spec.content);
++    let bb = crate::text::trim_box(layout, spec, layout.caret(ci, e.affinity, 1.5 * s), s);
      let (cx, cy) = (x + bb.x0 as f32 * scale, r[1] + ins[1] + (bb.y0 as f32 - crate::text::top_trim(layout, spec)) * scale);
      let h = (if bb.y1 > bb.y0 { (bb.y1 - bb.y0) as f32 } else { spec.style.line_px() * s }) * scale;
-+    if let Some(line_height) = spec.compose_caret
++    if let Some(line_height) = spec.cold.compose_caret
 +        && let Some((top, bottom)) = compose_caret_span(layout, bb, ci == spec.content.len() && spec.content.ends_with('\n'), line_height * s)
 +    {
 +        let y = r[1] + ins[1] - crate::text::top_trim(layout, spec) * scale;
@@ -115,31 +133,112 @@ index d04ff861c071280a8ec9d019c8e494c88ea4b3db..e997187d5a19e4be113cc77196564a3d
      let (caret_x, caret_w) = if (scale - 1.0).abs() <= 1e-5 {
          let gx = if gliding { pixel_snap::text_glide(r[0]) } else { 0.0 };
          ((cx - gx).round() + gx, (1.5 * s).round().max(1.0))
-@@ -218,6 +228,27 @@ pub(super) fn input_caret(n: &Node, r: [f32; 4], scale: f32, s: f32, gliding: bo
-     Some(([caret_x, cy + h * 0.1, caret_w, h * 0.8], [cx / s, cy / s, 2.0 * scale, h / s]))
+@@ -226,6 +237,20 @@ pub(super) fn input_caret(n: &Node, r: [f32; 4], scale: f32, s: f32, gliding: bo
+     Some(([caret_x, cy + h * 0.1, caret_w, h * 0.8], area))
  }
  
 +/// The top and bottom of a Compose caret on the line of `bb` in `layout`, in its device px:
 +/// the line's baseline less the font's ascent and plus its descent, scaled to `line_px` but on
-+/// the first line's ascent and the last line's descent, and no more than the font's own on a new
-+/// empty last line (`empty_end`). None when the layout has no glyphs to take the font from.
-+pub(super) fn compose_caret_span(layout: &parley::Layout<crate::text::Ink>, bb: parley::BoundingBox, empty_end: bool, line_px: f32) -> Option<(f32, f32)> {
-+    let mid = ((bb.y0 + bb.y1) / 2.0) as f32;
-+    let count = layout.len();
-+    let (index, line) = layout.lines().enumerate()
-+        .find(|(_, l)| mid < l.metrics().block_max_coord)
-+        .or_else(|| layout.lines().enumerate().last())?;
-+    let font = line.runs().next().or_else(|| layout.lines().find_map(|l| l.runs().next()))?;
-+    let m = font.font_metrics();
-+    let (ascent, descent) = (m.ascent, m.descent);
++/// the text's first line's ascent and its last line's descent, and no more than the font's own on
++/// a new empty last line (`empty_end`). None when the text has no font to take.
++pub(super) fn compose_caret_span(layout: crate::text::TextFlow<'_>, bb: parley::BoundingBox, empty_end: bool, line_px: f32) -> Option<(f32, f32)> {
++    let line = crate::text::caret_line(layout, bb)?;
++    let (ascent, descent) = (line.ascent, line.descent);
 +    let k = line_px / (ascent + descent);
-+    let mut above = if index == 0 { ascent } else { ascent * k };
-+    let mut below = if index + 1 == count { descent } else { descent * k };
++    let mut above = if line.first { ascent } else { ascent * k };
++    let mut below = if line.last { descent } else { descent * k };
 +    if empty_end { (above, below) = (above.min(ascent), below.min(descent)); }
-+    let baseline = line.metrics().baseline;
-+    Some((baseline - above, baseline + below))
++    Some((line.baseline - above, line.baseline + below))
 +}
 +
  /// Whether `looping`'s sampled value multiplies the element's opacity.
  pub(super) fn fades(looping: Option<rune_motion::LoopSpec>) -> bool {
      matches!(looping.map(|l| l.kind), Some(rune_motion::LoopKind::Opacity { .. } | rune_motion::LoopKind::OpacityCycle(_) | rune_motion::LoopKind::Sequence(_)))
+diff --git a/crates/rune/src/text.rs b/crates/rune/src/text.rs
+index c85e7c1e3ca156debcded37c17e18ac9baf42583..6ec8b47803426cf8b5833db6dd10c879584486f5 100644
+--- a/crates/rune/src/text.rs
++++ b/crates/rune/src/text.rs
+@@ -97,7 +97,7 @@ mod underline;
+ mod line_metrics;
+ mod windfoil;
+ pub use line_metrics::{last_line_fill, layout_height, stream_height_lag};
+-pub(crate) use line_metrics::{height_to_line, spec_height, text_height, top_trim, trim_box};
++pub(crate) use line_metrics::{caret_line, height_to_line, spec_height, text_height, top_trim, trim_box};
+ pub(crate) use underline::{underline_band, underline_edges};
+ pub use case::TextCase;
+ pub use hash::text_hash;
+diff --git a/crates/rune/src/text/line_metrics.rs b/crates/rune/src/text/line_metrics.rs
+index 63d8b314efcdc3dd1920f40609470209069304af..f1af0c80facef3a3151778bc6823e2c646d2e409 100644
+--- a/crates/rune/src/text/line_metrics.rs
++++ b/crates/rune/src/text/line_metrics.rs
+@@ -51,6 +51,70 @@ fn flow_trim(flow: TextFlow<'_>) -> (f32, f32) {
+     (top, bottom)
+ }
+ 
++/// A caret's line in a text's lines: whether it is the text's first and its last line, its
++/// baseline in device px of the text, and its font's unrounded ascent and descent.
++pub(crate) struct CaretLine {
++    pub(crate) first: bool,
++    pub(crate) last: bool,
++    pub(crate) baseline: f32,
++    pub(crate) ascent: f32,
++    pub(crate) descent: f32,
++}
++
++/// The line of `flow` that caret box `bb` (device px of the text) stands on. Its font is the
++/// line's first run's, or another line's when it has none (an empty last line); an empty
++/// paragraph of a by-paragraph field takes the field's base font. None with no font to take.
++pub(crate) fn caret_line(flow: TextFlow<'_>, bb: parley::BoundingBox) -> Option<CaretLine> {
++    let mid = ((bb.y0 + bb.y1) / 2.0) as f32;
++    let (layout, y, first_piece, last_piece) = match flow {
++        TextFlow::Single(l) => (l, 0.0, true, true),
++        TextFlow::Paragraphs(pl) => {
++            let n = pl.paragraphs.len();
++            let k = pl.paragraphs.partition_point(|q| q.y + q.height <= mid).min(n.checked_sub(1)?);
++            let q = &pl.paragraphs[k];
++            if q.start == q.end {
++                let [baseline, ascent, descent] = pl.blank_box;
++                return Some(CaretLine { first: k == 0, last: k + 1 == n, baseline: q.y + baseline, ascent, descent });
++            }
++            (&*q.layout, q.y, k == 0, k + 1 == n)
++        }
++    };
++    let count = layout.len();
++    let (index, line) = layout.lines().enumerate()
++        .find(|(_, l)| mid - y < l.metrics().block_max_coord)
++        .or_else(|| layout.lines().enumerate().last())?;
++    let font = line.runs().next().or_else(|| layout.lines().find_map(|l| l.runs().next()))?;
++    let m = font.font_metrics();
++    Some(CaretLine {
++        first: first_piece && index == 0,
++        last: last_piece && index + 1 == count,
++        baseline: y + line.metrics().baseline,
++        ascent: m.ascent,
++        descent: m.descent,
++    })
++}
++
++/// The top of `line`'s content in device px: its fonts' largest ascent above the baseline,
++/// unrounded, or an inline box that reaches higher. Parley's content box is the rounded font box
++/// unless an inline box reaches past it.
++fn content_top(line: &parley::Line<'_, Ink>) -> f32 {
++    let m = line.metrics();
++    match content_edge(line, true) {
++        Some(a) if m.content_block_min_coord >= m.baseline - a.round() => m.baseline - a,
++        _ => m.content_block_min_coord,
++    }
++}
++
++/// The bottom of `line`'s content in device px: its fonts' largest descent below the baseline,
++/// unrounded, or an inline box that reaches lower.
++fn content_bottom(line: &parley::Line<'_, Ink>) -> f32 {
++    let m = line.metrics();
++    match content_edge(line, false) {
++        Some(d) if m.content_block_max_coord <= m.baseline + d.round() => m.baseline + d,
++        _ => m.content_block_max_coord,
++    }
++}
++
+ /// `bb`, a caret, selection or link box in `l`'s device px, kept inside the lines `spec` shows:
+ /// with [`El::trim_lines`](crate::El::trim_lines) its top is no higher than the first line's
+ /// content and its bottom no lower than the last line's, as Compose's trimmed lines bound a caret

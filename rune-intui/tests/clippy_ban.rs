@@ -17,12 +17,23 @@ fn clippy_rejects_direct_calls_to_runes_memo() {
     std::fs::write(dir.join("src/lib.rs"), &fixture).unwrap();
     let rune = here.join("../vendor/rune/crates/rune").canonicalize().expect("vendor/rune: run ./setup.sh");
     // The crate is outside the repository, where .cargo/config.toml does not reach: it names the
-    // patched winit itself (setup.sh, docs/POPUP_HOSTS.md section 5).
-    let winit = here.join("../vendor/winit").canonicalize().expect("vendor/winit: run ./setup.sh");
+    // crates that file patches itself (the patched winit, setup.sh and docs/POPUP_HOSTS.md section 5,
+    // and the crates Rune vendors), each at its absolute path.
+    let config = std::fs::read_to_string(here.join("../.cargo/config.toml")).unwrap();
+    let patches: String = config.lines()
+        .skip_while(|l| l.trim() != "[patch.crates-io]")
+        .filter_map(|l| {
+            let (name, rest) = l.split_once(" = { path = \"")?;
+            let path = here.join("..").join(rest.strip_suffix("\" }")?);
+            let path = path.canonicalize().unwrap_or_else(|_| panic!("{}: run ./setup.sh", path.display()));
+            Some(format!("{name} = {{ path = {:?} }}\n", path.display().to_string()))
+        })
+        .collect();
+    assert!(patches.contains("winit = "), "no winit patch in .cargo/config.toml");
     std::fs::write(dir.join("Cargo.toml"), format!(
         "[package]\nname = \"clippy-ban-fixture\"\nversion = \"0.0.0\"\nedition = \"2024\"\npublish = false\n\n\
-         [workspace]\n\n[dependencies]\nrune = {{ path = {:?} }}\n\n[patch.crates-io]\nwinit = {{ path = {:?} }}\n",
-        rune.display().to_string(), winit.display().to_string())).unwrap();
+         [workspace]\n\n[dependencies]\nrune = {{ path = {:?} }}\n\n[patch.crates-io]\n{patches}",
+        rune.display().to_string())).unwrap();
     // The same versions as Ruwel, so no download and no other build of Rune's dependencies.
     std::fs::copy(here.join("Cargo.lock"), dir.join("Cargo.lock")).unwrap();
     let out = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))

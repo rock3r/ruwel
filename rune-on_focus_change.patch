@@ -1,9 +1,9 @@
 diff --git a/crates/rune/src/el/handler_set.rs b/crates/rune/src/el/handler_set.rs
-index 6d4dcb2bfd8a11598e04d824c3eed4ce38433e8d..c6e1e9a3b41a57aec217cf504aaf9a69d646c46c 100644
+index a36b64aa10eaa947ec81a9309910dac3c7a2b4a1..ed903ead80db484a9788f26fe427c97870425b35 100644
 --- a/crates/rune/src/el/handler_set.rs
 +++ b/crates/rune/src/el/handler_set.rs
-@@ -21,6 +21,8 @@ pub(crate) struct Handlers {
-     pub on_secondary_press: Option<PointerFn>,
+@@ -23,6 +23,8 @@ pub(crate) struct Handlers {
+     pub on_middle_press: Option<PressFn>,
      pub on_hover: Option<PressFn>,
      pub on_hover_change: Option<WindowFocusFn>,
 +    /// `El::on_focus_change`: this element gained (`true`) or lost (`false`) focus.
@@ -11,8 +11,8 @@ index 6d4dcb2bfd8a11598e04d824c3eed4ce38433e8d..c6e1e9a3b41a57aec217cf504aaf9a69
      /// Seconds the pointer must stay inside, then outside, before `on_hover_change` hears it.
      pub hover_delay: [f32; 2],
      pub on_pointer_move: Option<PointerFn>,
-@@ -107,6 +109,7 @@ impl Empty for Handlers {
-         on_secondary_press: None,
+@@ -115,6 +117,7 @@ impl Empty for Handlers {
+         on_middle_press: None,
          on_hover: None,
          on_hover_change: None,
 +        on_focus_change: None,
@@ -20,10 +20,10 @@ index 6d4dcb2bfd8a11598e04d824c3eed4ce38433e8d..c6e1e9a3b41a57aec217cf504aaf9a69
          on_pointer_move: None,
          gestures: None,
 diff --git a/crates/rune/src/el/layout.rs b/crates/rune/src/el/layout.rs
-index f05763a2674f38ceb1ca548bb486b498bf989bec..55a0e566f30a1ad6643b289200313ef0610c8c8a 100644
+index 9427df2058f1c681457b4b2aeb76f9c65421274a..7f8855b90c73677e93380bf737f9cc23a10fb77b 100644
 --- a/crates/rune/src/el/layout.rs
 +++ b/crates/rune/src/el/layout.rs
-@@ -672,17 +672,33 @@ impl El {
+@@ -683,17 +683,33 @@ impl El {
      /// it leaves, descendants included (moving onto a child button is not a leave). It is not a
      /// hit target, so it never takes presses or hover from its children. A held press keeps the
      /// pointer inside until it releases.
@@ -60,7 +60,7 @@ index f05763a2674f38ceb1ca548bb486b498bf989bec..55a0e566f30a1ad6643b289200313ef0
          #[cfg(debug_assertions)]
          { self.handlers.sites.hover_change = Some(std::panic::Location::caller()); }
          self
-@@ -744,3 +760,19 @@ impl El {
+@@ -755,3 +771,19 @@ impl El {
          (area, key, outer, self)
      }
  }
@@ -152,19 +152,19 @@ index 0000000000000000000000000000000000000000..f39c46e16edf99831e86efa5a2684235
 +    assert_eq!(*rt.state.log.borrow(), ["app true", "any true"]);
 +}
 diff --git a/crates/rune/src/runtime/commit/memo_reuse.rs b/crates/rune/src/runtime/commit/memo_reuse.rs
-index f74203d37b77e939a26059ee7ed6c699f3a50c16..6a40e64a796aad4a03e3202bb3044b6fc65a061b 100644
+index 0bcd7cbda0e58d6ea1d78e175eba8d3ece26f15f..c45fe670ac27907eb0fb4d953b4172288d83d41b 100644
 --- a/crates/rune/src/runtime/commit/memo_reuse.rs
 +++ b/crates/rune/src/runtime/commit/memo_reuse.rs
-@@ -335,6 +335,7 @@ fn same_handlers(
-         on_secondary_press,
+@@ -346,6 +346,7 @@ fn same_handlers(
+         on_middle_press,
          on_hover,
          on_hover_change,
 +        on_focus_change,
          hover_delay,
          on_pointer_move,
          gestures,
-@@ -379,6 +380,7 @@ fn same_handlers(
-         && opt_rc_eq(&a.on_secondary_press, on_secondary_press)
+@@ -393,6 +394,7 @@ fn same_handlers(
+         && opt_rc_eq(&a.on_middle_press, on_middle_press)
          && opt_rc_eq(&a.on_hover, on_hover)
          && opt_rc_eq(&a.on_hover_change, on_hover_change)
 +        && opt_rc_eq(&a.on_focus_change, on_focus_change)
@@ -172,7 +172,7 @@ index f74203d37b77e939a26059ee7ed6c699f3a50c16..6a40e64a796aad4a03e3202bb3044b6f
          && opt_rc_eq(&a.on_pointer_move, on_pointer_move)
          && same_gestures(&a.gestures, gestures)
 diff --git a/crates/rune/src/runtime/input/action.rs b/crates/rune/src/runtime/input/action.rs
-index 9f3c80d1f998caff8f3918083e19ce6b4e62cccd..489c8b8391c8d27287e34b439c327e70df3f04d7 100644
+index 93293feff312be9a4679d2beeae326a394ea3029..7b26350036059173f556b5f0543daaa7e07796f7 100644
 --- a/crates/rune/src/runtime/input/action.rs
 +++ b/crates/rune/src/runtime/input/action.rs
 @@ -13,6 +13,8 @@ pub(super) enum Action {
@@ -184,7 +184,7 @@ index 9f3c80d1f998caff8f3918083e19ce6b4e62cccd..489c8b8391c8d27287e34b439c327e70
      /// `El::on_selection_change`.
      SelectionChange(String, crate::SelectionChange),
      AtBottom(String, bool),
-@@ -116,6 +118,7 @@ pub(super) fn live_only_handler(action: &Action) -> Option<&'static str> {
+@@ -138,6 +140,7 @@ pub(super) fn live_only_handler(action: &Action) -> Option<&'static str> {
          Action::PointerMove(..) => "on_pointer_move_local",
          Action::Hover(_) => "on_hover",
          Action::HoverChange(..) => "on_hover_change",
@@ -192,7 +192,7 @@ index 9f3c80d1f998caff8f3918083e19ce6b4e62cccd..489c8b8391c8d27287e34b439c327e70
          Action::SelectionChange(..) => "on_selection_change",
          Action::Press(..) => "on_press",
          Action::DoublePress(_) => "on_double_press",
-@@ -391,6 +394,11 @@ impl<S: 'static> Runtime<S> {
+@@ -415,6 +418,11 @@ impl<S: 'static> Runtime<S> {
                  f(states!(self), inside, &mut one);
                  true
              }
@@ -205,10 +205,10 @@ index 9f3c80d1f998caff8f3918083e19ce6b4e62cccd..489c8b8391c8d27287e34b439c327e70
                  let Some(f) = self.node(&path).and_then(|n| n.handlers.on_selection_change.clone()) else { return false };
                  f(states!(self), &change, &mut one);
 diff --git a/crates/rune/src/runtime/input/focus.rs b/crates/rune/src/runtime/input/focus.rs
-index dc38598c8783aa07f5f60939e0dacebf665c55f4..fb74c850844cbfe60aad0ad504b55cbb7e4a4c79 100644
+index cc3a7497334c11c83b09d9b558f49595cc4a2757..2e229d24bc6e31a7564ca134208b5063d754384e 100644
 --- a/crates/rune/src/runtime/input/focus.rs
 +++ b/crates/rune/src/runtime/input/focus.rs
-@@ -230,6 +230,11 @@ impl<S: 'static> Runtime<S> {
+@@ -244,6 +244,11 @@ impl<S: 'static> Runtime<S> {
              .unwrap_or(crate::el::Outline { width: 3.0, offset: 0.0, color: self.system_accent.focus(self.env.system_dark) })
      }
      pub(super) fn set_focus(&mut self, path: Option<String>, keyboard: bool) -> bool {
@@ -219,4 +219,4 @@ index dc38598c8783aa07f5f60939e0dacebf665c55f4..fb74c850844cbfe60aad0ad504b55cbb
 +        }
          self.input_click.on_focus_change(path.as_deref());
          let moved = self.focus.path() != path.as_deref();
-         // Tabbing away or into a field takes the selection's keyboard; a hovered row doesn't.
+         // A field left mid-composition keeps what it showed, as a browser's does (Tab the input

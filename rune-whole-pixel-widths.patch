@@ -1,0 +1,76 @@
+diff --git a/crates/rune/src/runtime/commit/text_layout.rs b/crates/rune/src/runtime/commit/text_layout.rs
+index 2930d2808112b0feabbb8767e4136f6d171c251a..3b856f241494974dc0cbccd719413e9200634949 100644
+--- a/crates/rune/src/runtime/commit/text_layout.rs
++++ b/crates/rune/src/runtime/commit/text_layout.rs
+@@ -13,9 +13,11 @@ impl CeilTo for f32 {
+ 
+ /// `px` device pixels rounded up to a 64th of one, the unit Chromium's layout keeps a text
+ /// run's width in (`LayoutUnit`): a label is as wide as its glyphs, so what follows it sits
+-/// where Chromium puts it, never up to a pixel further on.
++/// where Chromium puts it, never up to a pixel further on. With
++/// [`set_whole_pixel_widths`](crate::text::set_whole_pixel_widths), up to a whole pixel, as
++/// Compose sizes a paragraph.
+ pub(crate) fn text_width(px: f32) -> f32 {
+-    ((px - 1e-3) * 64.0).ceil().max(0.0) / 64.0
++    crate::text::round_width(px, crate::text::whole_pixel_widths())
+ }
+ 
+ /// Device px a text may run past the width it wraps at and still fit: [`text_width`] can round
+diff --git a/crates/rune/src/text.rs b/crates/rune/src/text.rs
+index 6ec8b47803426cf8b5833db6dd10c879584486f5..aca14341487e33fcce34a219a1d27cc76b05c7b1 100644
+--- a/crates/rune/src/text.rs
++++ b/crates/rune/src/text.rs
+@@ -83,6 +83,9 @@ pub use outline::Outline;
+ mod pill_chips;
+ mod pretty;
+ pub use pretty::set_pretty_wrap;
++mod whole_pixel_widths;
++pub use whole_pixel_widths::set_whole_pixel_widths;
++pub(crate) use whole_pixel_widths::{round_width, whole_pixel_widths};
+ pub(crate) use pretty::pretty_wrap;
+ mod rich_layout;
+ mod run;
+diff --git a/crates/rune/src/text/whole_pixel_widths.rs b/crates/rune/src/text/whole_pixel_widths.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..a509ec5b700fbc7f0ac3160ce5ce7c62eb9a565b
+--- /dev/null
++++ b/crates/rune/src/text/whole_pixel_widths.rs
+@@ -0,0 +1,38 @@
++//! Text widths in whole device pixels, as Compose sizes a paragraph (`ceil(width)`), for an app
++//! that matches Compose's layout. Rune rounds a text's width up to a 64th of a device pixel, as
++//! Chromium keeps it in `LayoutUnit`s.
++
++use std::sync::atomic::{AtomicBool, Ordering};
++
++static WHOLE: AtomicBool = AtomicBool::new(false);
++
++/// Rounds every text's width up to a whole device pixel, as Compose does, instead of a 64th of
++/// one: a text node's measured width, and [`measure`](crate::text::measure)'s, which then rounds
++/// up to a whole point. It holds for the whole process. Call it before any text is laid out:
++/// layouts and measures are cached.
++pub fn set_whole_pixel_widths(on: bool) {
++    WHOLE.store(on, Ordering::Relaxed);
++}
++
++pub(crate) fn whole_pixel_widths() -> bool {
++    WHOLE.load(Ordering::Relaxed)
++}
++
++/// `px` device pixels rounded up to a 64th of one, or with `whole` to a whole one.
++pub(crate) fn round_width(px: f32, whole: bool) -> f32 {
++    if whole {
++        return (px - 1e-3).ceil().max(0.0);
++    }
++    ((px - 1e-3) * 64.0).ceil().max(0.0) / 64.0
++}
++
++#[cfg(test)]
++mod tests {
++    #[test]
++    fn a_width_rounds_up_to_a_64th_or_to_a_whole_pixel() {
++        // "Settings" in Jewel's Inter 13 at 2x: Compose sizes it 100 px.
++        assert_eq!(super::round_width(99.546_875, false), 99.546_875);
++        assert_eq!(super::round_width(99.546_875, true), 100.0);
++        assert_eq!(super::round_width(100.0005, true), 100.0);
++    }
++}

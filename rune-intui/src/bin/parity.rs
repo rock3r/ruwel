@@ -168,6 +168,16 @@ fn element_text_rects(elements: &[Value], key: &str) -> Vec<[f64; 4]> {
         through.then(|| bounds(&e["rect"]))
     }).collect()
 }
+/// The box of the image that is a direct, unkeyed child of the element keyed `key` in a dump's
+/// elements, as the accessibility tree would hold it as the control's image child.
+fn element_image_rect(elements: &[Value], key: &str) -> Option<[f64; 4]> {
+    let base = elements.iter().find(|e| e["key"] == key).and_then(|e| e["path"].as_str())?;
+    let prefix = format!("{base}/");
+    elements.iter().filter(|e| e["role"] == "image" && e["key"].is_null()).find_map(|e| {
+        let rest = e["path"].as_str()?.strip_prefix(&prefix)?;
+        (!rest.contains('/') && rest.starts_with('#')).then(|| bounds(&e["rect"]))
+    })
+}
 fn jewel_nodes(v: &Value, out: &mut Vec<Node>) { jewel_nodes_in(v, None, out); }
 /// [`jewel_nodes`] inside the popup `popup`. The oracle writes an open popup as a node with a
 /// `popup` field (its anchor and its shadow size), whose children are the popup's nodes (#206).
@@ -515,6 +525,12 @@ impl Geometry {
             .flat_map(|n| element_text_rects(elements, &n.key).into_iter().map(|b| (n.key.clone(), clip_rect(b, n.b))))
             .filter(|(_, b)| b[2] > 0.0).collect();
         g.labels.extend(hidden);
+        // An icon inside a button or a link is left out of Rune's accessibility tree, as a part of a
+        // control that its name already says (Rune 32eb7811): its box comes from the elements too.
+        let icons: Vec<(String, [f64; 4])> = g.rn.iter().filter(|n| !g.images.iter().any(|(k, _)| *k == n.key))
+            .filter_map(|n| element_image_rect(elements, &n.key).map(|b| (n.key.clone(), clip_rect(b, n.b))))
+            .filter(|(_, b)| b[2] > 0.0).collect();
+        g.images.extend(icons);
         g
     }
     /// The geometry in the `name` trees of fixture `fx`: `out/{jewel,rune}/<fx>/<name>.tree.json`.
@@ -1730,6 +1746,23 @@ mod label_tests {
             ]});
         let g = Geometry::from_trees(&jewel, &rune, &[]);
         assert_eq!(g.labels, vec![("area".to_string(), [6.0, 4.0, 80.0, 16.0]), ("clear".to_string(), [82.0, 40.0, 10.0, 16.0])]);
+    }
+
+    /// Rune leaves a button's icon out of its accessibility tree (32eb7811): the icon's box comes
+    /// from the dump's elements, as a direct, unkeyed image child, so the icon is still judged as
+    /// a glyph. A keyed image under it is a control of its own and isn't taken.
+    #[test]
+    fn an_icon_left_out_of_the_accessibility_tree_is_still_judged_as_a_glyph() {
+        let jewel = json!({"key": "ib", "role": "button", "bounds": [12.0, 12.0, 24.0, 24.0]});
+        let rune = json!({
+            "accessibility": {"key": "ib", "role": "button", "name": "Settings", "bounds": [12.0, 12.0, 24.0, 24.0]},
+            "elements": [
+                {"key": "ib", "path": "#0/ib", "role": "button", "rect": [12.0, 12.0, 24.0, 24.0]},
+                {"path": "#0/ib/#0", "role": "image", "rect": [16.0, 16.0, 16.0, 16.0]},
+                {"key": "badge", "path": "#0/ib/badge", "role": "image", "rect": [30.0, 12.0, 6.0, 6.0]},
+            ]});
+        let g = Geometry::from_trees(&jewel, &rune, &[]);
+        assert_eq!(g.images, vec![("ib".to_string(), [16.0, 16.0, 16.0, 16.0])]);
     }
 
     /// A control with a label of its own keeps only that one, as before.

@@ -383,10 +383,13 @@ mod tests {
     #[test]
     fn the_accessibility_tree_exposes_only_slider_nodes() {
         fn collect(node: &serde_json::Value, out: &mut Vec<(String, Option<String>)>) {
+            // Rune's window always holds a status node without a key, which speaks `Tx::announce`.
+            let key = node.get("key").and_then(|v| v.as_str());
             if let Some(role) = node.get("role").and_then(|v| v.as_str())
                 && role != "window"
+                && !(role == "status" && key.is_none())
             {
-                out.push((role.to_owned(), node.get("key").and_then(|v| v.as_str()).map(str::to_owned)));
+                out.push((role.to_owned(), key.map(str::to_owned)));
             }
             if let Some(children) = node.get("children").and_then(|v| v.as_array()) {
                 for c in children { collect(c, out); }

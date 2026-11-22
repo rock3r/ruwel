@@ -4,10 +4,11 @@
 //! is 50.09 points in it and 49.78 in Jewel's, a device pixel wider at 2x. build.rs extracts the
 //! faces from the Jewel JAR that setup.sh fetches.
 //!
-//! Give every Rune app and runtime these fonts: an `AppSpec` takes `fonts: JEWEL_INTER`, and a
-//! headless runtime comes from [`runtime`]. Every app also takes `App::skia_pens(true)`, which
-//! [`text_system`] sets too: Compose places glyph pens on Skia's quarter pixels, where Rune's
-//! CoreText modes floor them to half pixels at Inter 13 and 2x, half a pixel left of Jewel's (#449).
+//! Give every Rune app and runtime these fonts: an `AppSpec` takes `fonts: JEWEL_INTER`, an app
+//! comes from [`app`] and a headless runtime from [`runtime`]. Both also set what Compose does and
+//! Rune doesn't by default: glyph pens on Skia's quarter pixels, where Rune's CoreText modes floor
+//! them to half pixels at Inter 13 and 2x (#449); text widths in whole device pixels
+//! ([`compose_widths`]); and no focus after its element leaves (`Runtime::set_focus_fallback`).
 //!
 //! Both families are under the SIL Open Font License 1.1: `rune-intui/fonts/Inter-LICENSE.txt` and
 //! `rune-intui/fonts/JetBrainsMono-LICENSE.txt`, which go with any build that embeds them. Rune's text measuring follows the last text system made
@@ -41,16 +42,40 @@ pub fn version(font: &[u8]) -> Option<String> {
 pub const FAMILIES: (&str, &str) = ("Inter", "JetBrains Mono");
 
 /// A text system with Jewel's Inter and JetBrains Mono faces, its glyph pens on Skia's quarter
-/// pixels as Compose draws them (#449). An app gets the same from `App::skia_pens(true)`.
+/// pixels as Compose draws them (#449). An app gets the same from `App::skia_pens(true)`. It
+/// also sizes texts as Compose does ([`compose_widths`]).
 pub fn text_system() -> TextSystem {
+    compose_widths();
     let mut text = TextSystem::new(JEWEL_FONTS, FAMILIES);
     text.set_skia_pens(true);
     text
 }
 
-/// `Runtime::new` with Jewel's faces instead of Rune's built-in fonts.
+/// Sizes every text to whole device pixels, as Compose rounds a paragraph's width up
+/// (`ceil(width)`), where Rune rounds up to a 64th of one as Chromium does. It holds for the
+/// whole process, so every Ruwel app and runtime calls it before it lays out text: [`app`],
+/// [`text_system`] (and so [`runtime`]) and the fixtures' specs. A test that measures text on a
+/// bare `rune::Runtime::new` gets whichever setting the process has: give it [`runtime`] instead.
+pub fn compose_widths() {
+    rune::text::set_whole_pixel_widths(true);
+}
+
+/// `rune::App::new(spec)` with everything Ruwel needs from Rune to draw and behave as Jewel:
+/// glyph pens on Skia's quarter pixels (`App::skia_pens(true)`), whole-pixel text widths
+/// ([`compose_widths`]) and no focus after its element leaves (`App::focus_fallback(false)`).
+/// Start every Ruwel app with it, or call the same three on an `App` built another way.
+pub fn app<S: 'static>(spec: rune::AppSpec<S>) -> rune::App<S> {
+    compose_widths();
+    rune::App::new(spec).skia_pens(true).focus_fallback(false)
+}
+
+/// `Runtime::new` with Jewel's faces instead of Rune's built-in fonts. Focus whose element leaves
+/// goes nowhere, as in Compose (`Runtime::set_focus_fallback`); an app gets the same from
+/// `App::focus_fallback(false)`.
 pub fn runtime<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, viewport: (f32, f32), env: Env) -> Runtime<S> {
-    Runtime::with_text(state, view, viewport, env, text_system())
+    let mut rt = Runtime::with_text(state, view, viewport, env, text_system());
+    rt.set_focus_fallback(false);
+    rt
 }
 
 #[cfg(test)]

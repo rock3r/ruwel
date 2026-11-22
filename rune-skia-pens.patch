@@ -1,24 +1,8 @@
 diff --git a/crates/rune/src/app.rs b/crates/rune/src/app.rs
-index b4b059ee9207fc6ad66704afffe556b168d4ee8a..21ec8661797a9966a0b4804c7dc85fc377afbd67 100644
+index 4b1a0ef1a7219346575377adbbfab49460c4b5bb..64339073f95e3c372dab42e5f576a575996266ab 100644
 --- a/crates/rune/src/app.rs
 +++ b/crates/rune/src/app.rs
-@@ -101,6 +101,7 @@ pub struct App<S: 'static> {
-     pub(crate) tab_visits_controls: bool,
-     pub(crate) srgb_blend: bool,
-     pub(crate) font_smoothing: crate::FontSmoothing,
-+    pub(crate) skia_pens: bool,
-     pub(crate) dev_stats: Option<fn() -> String>,
-     pub(crate) playground: Option<crate::Playground<S>>,
- }
-@@ -153,6 +154,7 @@ impl<S: 'static> App<S> {
-             tab_visits_controls: false,
-             srgb_blend: true,
-             font_smoothing: crate::FontSmoothing::default(),
-+            skia_pens: false,
-             dev_stats: None,
-             playground: None,
-         }
-@@ -176,6 +178,14 @@ impl<S: 'static> App<S> {
+@@ -171,6 +171,14 @@ impl<S: 'static> App<S> {
          self
      }
  
@@ -26,96 +10,68 @@ index b4b059ee9207fc6ad66704afffe556b168d4ee8a..21ec8661797a9966a0b4804c7dc85fc3
 +    /// matches Skia-drawn text wants (Compose for Desktop, Chromium). Off by default: CoreText's
 +    /// modes floor pens to CoreGraphics' steps. The glyphs' rasterisation stays the mode's.
 +    pub fn skia_pens(mut self, on: bool) -> Self {
-+        self.skia_pens = on;
++        self.runtime.skia_pens = on;
 +        self
 +    }
 +
      /// Configure this window's frame. Overlays retain their own native behaviour.
      pub fn chrome(mut self, chrome: crate::Chrome) -> Self {
          self.chrome = chrome;
-diff --git a/crates/rune/src/hot.rs b/crates/rune/src/hot.rs
-index 845ca61b60a628efafde201fe1b0f6368dde9bf5..ea9cb7874c901b64e60c43ce664cc790b14b8b61 100644
---- a/crates/rune/src/hot.rs
-+++ b/crates/rune/src/hot.rs
-@@ -115,7 +115,7 @@ pub(crate) fn run_app<S: 'static>(app: crate::App<S>, mut args: Args) {
-         for (name, _) in app.spec.scenes { println!("{name}"); }
-         return;
-     }
--    let (srgb_blend, modifier_keys, font_smoothing) = (app.srgb_blend, app.modifier_keys, app.font_smoothing);
-+    let (srgb_blend, modifier_keys, font_smoothing, skia_pens) = (app.srgb_blend, app.modifier_keys, app.font_smoothing, app.skia_pens);
-     let frame = (app.chrome, app.titlebar);
-     let scene = args.scene.take();
-     let (spec, state, _) = app.into_parts(scene.as_deref());
-@@ -129,7 +129,7 @@ pub(crate) fn run_app<S: 'static>(app: crate::App<S>, mut args: Args) {
-         on_key: Some(|s: &mut HostState, key, tx| (s.key)(s, key, tx)),
-     };
-     let state = HostState { value, spec: Box::new(spec), view: view_adapter::<S>, poll: poll_adapter::<S>, setup: setup_adapter::<S>, key: key_adapter::<S> };
--    run_host(shell, state, args, (srgb_blend, font_smoothing), modifier_keys, frame);
-+    run_host(shell, state, args, (srgb_blend, font_smoothing, skia_pens), modifier_keys, frame);
+diff --git a/crates/rune/src/app/config.rs b/crates/rune/src/app/config.rs
+index 4db1ccbc7127e43963294b8b7b6f5293d94dd1d1..cf9f8d752a3b5a2e3be0bf2c8a8c55375a266bab 100644
+--- a/crates/rune/src/app/config.rs
++++ b/crates/rune/src/app/config.rs
+@@ -18,6 +18,8 @@ pub(crate) struct RuntimeConfig<S: 'static> {
+     pub(crate) tab_visits_controls: bool,
+     pub(crate) srgb_blend: bool,
+     pub(crate) font_smoothing: crate::FontSmoothing,
++    /// See `App::skia_pens`.
++    pub(crate) skia_pens: bool,
+     pub(crate) dev_stats: Option<fn() -> String>,
  }
  
- #[inline(never)]
-@@ -139,7 +139,7 @@ fn run_host(spec: AppSpec<HostState>, state: HostState, args: Args, look: Look,
-         let state = initial_state(&spec, args.scene.as_deref());
-         return headless(&spec, state, args, look);
+@@ -38,6 +40,7 @@ impl<S: 'static> Default for RuntimeConfig<S> {
+             tab_visits_controls: false,
+             srgb_blend: true,
+             font_smoothing: crate::FontSmoothing::default(),
++            skia_pens: false,
+             dev_stats: None,
+         }
      }
--    let mut app = crate::App::new(spec).font_smoothing(look.1).srgb_blend(look.0);
-+    let mut app = crate::App::new(spec).font_smoothing(look.1).srgb_blend(look.0).skia_pens(look.2);
-     app.modifier_keys = modifier_keys;
-     // The window's frame is the app's, as without hot reload.
-     (app.chrome, app.titlebar) = frame;
-@@ -151,7 +151,7 @@ fn run_host(spec: AppSpec<HostState>, state: HostState, args: Args, look: Look,
- /// the same typed `Runtime<S>` a native window builds, so its view, poll and on_key patch the
- /// way they do on screen.
- pub(crate) fn snap_window<S: 'static>(app: crate::App<S>, args: Args) {
--    let look = (app.srgb_blend, app.font_smoothing);
-+    let look = (app.srgb_blend, app.font_smoothing, app.skia_pens);
-     let (spec, state, _) = app.into_parts(args.scene.as_deref());
-     headless(&spec, state, args, look);
+@@ -57,6 +60,7 @@ impl<S: 'static> RuntimeConfig<S> {
+             tab_visits_controls,
+             srgb_blend,
+             font_smoothing,
++            skia_pens,
+             dev_stats,
+         } = self;
+         RuntimeConfig {
+@@ -68,6 +72,7 @@ impl<S: 'static> RuntimeConfig<S> {
+             tab_visits_controls,
+             srgb_blend,
+             font_smoothing,
++            skia_pens,
+             dev_stats,
+         }
+     }
+@@ -85,6 +90,7 @@ impl<S: 'static> Runtime<S> {
+             tab_visits_controls,
+             srgb_blend,
+             font_smoothing,
++            skia_pens,
+             dev_stats,
+         } = config;
+         self.on_focus = on_focus;
+@@ -95,6 +101,7 @@ impl<S: 'static> Runtime<S> {
+         self.set_tab_visits_controls(tab_visits_controls);
+         self.set_srgb_blend(srgb_blend);
+         self.set_font_smoothing(font_smoothing);
++        self.set_skia_pens(skia_pens);
+         self.app_stats = dev_stats;
+     }
  }
-@@ -312,9 +312,9 @@ fn control_input<S: 'static>(rt: &mut crate::Runtime<S>, command: &Value) {
- /// `{"id":3,"pause":true}`, `{"id":4,"step":0.05}`, or `{"id":5,"quit":true}`.
- /// Every request and patch publishes a PNG + JSON tree, then a flushed completion marker.
- /// A window's blending (sRGB or not) and font smoothing.
--type Look = (bool, crate::FontSmoothing);
-+type Look = (bool, crate::FontSmoothing, bool);
- 
--fn headless<S: 'static>(spec: &AppSpec<S>, state: S, args: Args, (srgb_blend, font_smoothing): Look) {
-+fn headless<S: 'static>(spec: &AppSpec<S>, state: S, args: Args, (srgb_blend, font_smoothing, skia_pens): Look) {
-     assert!(enabled(), "--snap-on-patch requires --hot or RUNE_HOT=1 (use scripts/rune-dev)");
-     let size = args.size.unwrap_or(spec.size);
-     let scale = args.scale.unwrap_or(2.0);
-@@ -322,6 +322,7 @@ fn headless<S: 'static>(spec: &AppSpec<S>, state: S, args: Args, (srgb_blend, fo
-     let mut rt = runtime_for(spec, state, size, Env { system_dark: args.theme.as_deref() != Some("light"), scale }, Arc::new(move || { let _ = wake.send(()); }));
-     rt.set_srgb_blend(srgb_blend);
-     rt.set_font_smoothing(font_smoothing);
-+    rt.set_skia_pens(skia_pens);
-     if let Some(bars) = args.scroll_bars { rt.set_system_scroll_bars(bars); }
-     let gpu = Gpu::new(Gpu::instance(), None);
-     let target_format = if srgb_blend { OFFSCREEN_FORMAT.remove_srgb_suffix() } else { OFFSCREEN_FORMAT };
-diff --git a/crates/rune/src/platform/web.rs b/crates/rune/src/platform/web.rs
-index 348eaf49068947b67c2a2f451ab6198ff222949b..c634afe58df798415a31f42a32b409fea01ad0cb 100644
---- a/crates/rune/src/platform/web.rs
-+++ b/crates/rune/src/platform/web.rs
-@@ -407,7 +407,7 @@ impl<S: 'static> ApplicationHandler<Wake> for Browser<S> {
-             let compositor = app.compositor.take();
-             let (on_focus, modifier_keys, srgb_blend) = (app.on_focus, app.modifier_keys, app.srgb_blend);
-             let on_mods = app.on_mods;
--            let (font_smoothing, fit_height) = (app.font_smoothing, app.fit_content_height);
-+            let (font_smoothing, fit_height, skia_pens) = (app.font_smoothing, app.fit_content_height, app.skia_pens);
-             let tab_visits_controls = app.tab_visits_controls;
-             let playground = app.playground.take();
-             let (spec, state, shared) = app.into_parts(None);
-@@ -456,6 +456,7 @@ impl<S: 'static> ApplicationHandler<Wake> for Browser<S> {
-             rt.set_tab_visits_controls(tab_visits_controls);
-             rt.set_srgb_blend(srgb_blend);
-             rt.set_font_smoothing(font_smoothing);
-+            rt.set_skia_pens(skia_pens);
-             rt.set_os_drag(false);
-             let now = Instant::now();
-             rt.wall_start = Some(now);
 diff --git a/crates/rune/src/runtime/paint/blend.rs b/crates/rune/src/runtime/paint/blend.rs
-index 664e1f504f16ea690a51a33632f52563e382e69d..d7226a7ec3047d6a776bad3f1b896b515ea2a07d 100644
+index 4ef5dafce2cc3ef40efaf2cc91ff1f65c30dd9d9..ed40981a30635be710e2857059b303688039fb1e 100644
 --- a/crates/rune/src/runtime/paint/blend.rs
 +++ b/crates/rune/src/runtime/paint/blend.rs
 @@ -32,6 +32,19 @@ impl<S: 'static> Runtime<S> {
@@ -139,10 +95,10 @@ index 664e1f504f16ea690a51a33632f52563e382e69d..d7226a7ec3047d6a776bad3f1b896b51
          self.text.font_smoothing()
      }
 diff --git a/crates/rune/src/text.rs b/crates/rune/src/text.rs
-index d95c5985097cdf06a7298e28307e5c742e7aa4a9..4b573719d549605369f6617a45dcdc70932b265b 100644
+index d8c57c8398bcfb467bef6a0c3973ba7c1e43104e..c85e7c1e3ca156debcded37c17e18ac9baf42583 100644
 --- a/crates/rune/src/text.rs
 +++ b/crates/rune/src/text.rs
-@@ -203,6 +203,8 @@ pub struct TextSystem {
+@@ -262,6 +262,8 @@ pub struct TextSystem {
      pub(crate) smoothing: FontSmoothing,
      /// The mode the app asked for ([`Self::set_font_smoothing`]).
      requested: FontSmoothing,
@@ -151,7 +107,7 @@ index d95c5985097cdf06a7298e28307e5c742e7aa4a9..4b573719d549605369f6617a45dcdc70
      /// The `trak` table of the first font of a family slot at a weight, upright or italic.
      primary_traks: FxHashMap<(Family, u32, bool), Option<Rc<Trak>>>,
      /// The hidden-axis coordinates (`hidden_axes`) of the same first font.
-@@ -343,6 +345,7 @@ impl TextSystem {
+@@ -388,6 +390,7 @@ impl TextSystem {
              traks: Traks::new(),
              smoothing: FontSmoothing::default(),
              requested: FontSmoothing::default(),
@@ -159,8 +115,8 @@ index d95c5985097cdf06a7298e28307e5c742e7aa4a9..4b573719d549605369f6617a45dcdc70
              primary_traks: Default::default(),
              primary_axes: Default::default(),
              apple: Default::default(),
-@@ -486,6 +489,16 @@ impl TextSystem {
-         self.atlas.lcd = self.smoothing.lcd();
+@@ -552,6 +555,16 @@ impl TextSystem {
+         self.atlas.lcd_wanted = mode.lcd();
      }
  
 +    /// Places every glyph's pen on Skia's quarter pixels, as Skia draws text on every platform,
@@ -177,10 +133,10 @@ index d95c5985097cdf06a7298e28307e5c742e7aa4a9..4b573719d549605369f6617a45dcdc70
      /// and for ClearType, DirectWrite is there.
      fn lcd_ok(&mut self) -> bool {
 diff --git a/crates/rune/src/text/glyph_emit.rs b/crates/rune/src/text/glyph_emit.rs
-index f73253ad22c031501298334754c852510d6e835f..860ce97e3abcdf808021abc347cdc4fa18c8c033 100644
+index bf6aa08e788604d1670e396ee4abe3bf5d2de911..27d651f1096806a0ef6b91525b88cfda1df2fccb 100644
 --- a/crates/rune/src/text/glyph_emit.rs
 +++ b/crates/rune/src/text/glyph_emit.rs
-@@ -124,7 +124,7 @@ impl TextSystem {
+@@ -175,7 +175,7 @@ impl TextSystem {
          let windfoil = self.smoothing.look().is_some();
          let radius = if direct_write { 0.0 } else { self.apple.radius(ink, font_size) * if windfoil { outline::TEXT_WEIGHT } else { 1.0 } };
          let gamma = self.windows.bucket(ink);
@@ -190,10 +146,10 @@ index f73253ad22c031501298334754c852510d6e835f..860ce97e3abcdf808021abc347cdc4fa
              font: font.data.id(),
              index: font.index,
 diff --git a/crates/rune/src/text/windfoil.rs b/crates/rune/src/text/windfoil.rs
-index ad128e4b2c616901909aa81df1d9893a4fe81299..d3e561fd4c189f075a76e7096aea6d5b9846bbf3 100644
+index 942b64a754f4e8863bc7f874af9be56db4b735f3..8f3006c9638f227093b7c14666ea125f3a92964a 100644
 --- a/crates/rune/src/text/windfoil.rs
 +++ b/crates/rune/src/text/windfoil.rs
-@@ -43,7 +43,7 @@ impl TextSystem {
+@@ -45,7 +45,7 @@ impl TextSystem {
  
      /// Whether pens sit on quarter pixels (Skia's) rather than CoreGraphics' steps.
      pub(super) fn quarter_pens(&mut self) -> bool {
@@ -202,59 +158,16 @@ index ad128e4b2c616901909aa81df1d9893a4fe81299..d3e561fd4c189f075a76e7096aea6d5b
      }
  
      /// Whether glyphs in this mode sit on whole-pixel pens: a TrueType-hinted outline's
-diff --git a/crates/rune/src/tooling/headless.rs b/crates/rune/src/tooling/headless.rs
-index f37e6427ac733a581bf970022cca8b8f0bc02c23..710c4c303cb4fe6add64a9e1f53ee2a0d1e38b12 100644
---- a/crates/rune/src/tooling/headless.rs
-+++ b/crates/rune/src/tooling/headless.rs
-@@ -70,7 +70,7 @@ pub(crate) fn headless_configured<S: 'static>(mut app: crate::app::App<S>, args:
-     }
-     crate::tooling::interaction::gate::headless();
-     let mut comp = app.compositor.take();
--    let (srgb_blend, font_smoothing) = (app.srgb_blend, app.font_smoothing);
-+    let (srgb_blend, font_smoothing, skia_pens) = (app.srgb_blend, app.font_smoothing, app.skia_pens);
-     let (on_focus, on_ime, on_mods) = (app.on_focus, app.on_ime, app.on_mods);
-     let (on_reopen, on_open_url) = (app.on_reopen, app.on_open_url);
-     // A `--realtime` run stands in for a window, so it starts the app's live work as one does.
-@@ -116,6 +116,7 @@ pub(crate) fn headless_configured<S: 'static>(mut app: crate::app::App<S>, args:
-     rt.fit_height = fit_height;
-     rt.set_srgb_blend(srgb_blend);
-     rt.set_font_smoothing(font_smoothing);
-+    rt.set_skia_pens(skia_pens);
-     rt.set_modifier_keys(modifier_keys);
-     rt.set_tab_visits_controls(tab_visits_controls);
-     if let Some(bars) = args.scroll_bars { rt.set_system_scroll_bars(bars); }
-diff --git a/crates/rune/src/window.rs b/crates/rune/src/window.rs
-index 229929b5557d1d33377e05b2d6867f668f6a799a..5c90070bf8f5dc70ed053e069b10314b87063336 100644
---- a/crates/rune/src/window.rs
-+++ b/crates/rune/src/window.rs
-@@ -509,7 +509,7 @@ impl<S: 'static> Host<S> {
-         let (on_focus, on_ime, on_visibility) = (app.on_focus, app.on_ime, app.on_visibility);
-         let titlebar = app.titlebar.filter(|_| !options.borderless);
-         let chrome = app.chrome;
--        let (srgb_blend, font_smoothing) = (app.srgb_blend, app.font_smoothing);
-+        let (srgb_blend, font_smoothing, skia_pens) = (app.srgb_blend, app.font_smoothing, app.skia_pens);
-         let modifier_keys = app.modifier_keys;
-         let tab_visits_controls = app.tab_visits_controls;
-         let fit_height = app.fit_content_height;
-@@ -538,7 +538,7 @@ impl<S: 'static> Host<S> {
-         rt.on_visibility = on_visibility;
-         rt.app_ime.hook = on_ime;
-         rt.set_modifier_keys(modifier_keys);
--        rt.set_srgb_blend(srgb_blend); rt.set_font_smoothing(font_smoothing);
-+        rt.set_srgb_blend(srgb_blend); rt.set_font_smoothing(font_smoothing); rt.set_skia_pens(skia_pens);
-         rt.set_system_reduced_motion(crate::platform::preferences::reduced_motion());
-         rt.set_full_keyboard_access(crate::platform::preferences::full_keyboard_access());
-         rt.set_tab_visits_controls(tab_visits_controls);
 diff --git a/crates/rune/src/window/spec.rs b/crates/rune/src/window/spec.rs
-index a786ba2e434db8ba153591bd1ed1c80808ed8449..0faaf2aba8238feb8ce71e9cb359cdaa688d720c 100644
+index 3ff382a8da3666f3e9c2f60ad51d9cde0bf06c50..196a56f2a26fddbed9bdf9139860463189912505 100644
 --- a/crates/rune/src/window/spec.rs
 +++ b/crates/rune/src/window/spec.rs
-@@ -256,6 +256,8 @@ impl<S> WindowSpec<S> {
-     pub fn srgb_blend(mut self, enabled: bool) -> Self { self.app = self.app.srgb_blend(enabled); self }
-     /// This window's font smoothing (`App::font_smoothing`).
-     pub fn font_smoothing(mut self, mode: crate::FontSmoothing) -> Self { self.app = self.app.font_smoothing(mode); self }
-+    /// This window's glyph pens on Skia's quarter pixels (`App::skia_pens`).
-+    pub fn skia_pens(mut self, on: bool) -> Self { self.app = self.app.skia_pens(on); self }
-     pub fn on_focus(mut self, f: fn(&mut S, bool, &mut crate::Tx)) -> Self { self.app = self.app.on_focus(f); self }
-     pub fn on_modifiers(mut self, f: fn(&mut S, crate::Mods, &mut crate::Tx)) -> Self { self.app = self.app.on_modifiers(f); self }
-     /// This window going off screen and back, like `App::on_visibility`.
+@@ -275,6 +275,8 @@ impl<S: 'static> WindowSpec<S> {
+         srgb_blend(enabled: bool);
+         /// This window's font smoothing (`App::font_smoothing`).
+         font_smoothing(mode: crate::FontSmoothing);
++        /// This window's glyph pens on Skia's quarter pixels (`App::skia_pens`).
++        skia_pens(on: bool);
+         /// Size this window's height to its content, like `App::fit_content_height`.
+         fit_content_height();
+         /// Ask a tiling window manager to float this window when it opens, like `App::float_on_open`.

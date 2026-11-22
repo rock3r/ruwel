@@ -87,3 +87,23 @@ impl Spec for State {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::play;
+
+    /// A click on a field's Clear button empties the field, which hides the button: nothing has the
+    /// focus after, as Jewel's oracle measures (`focused` is null). Rune would hand the focus to a
+    /// neighbour of the button that left; Ruwel's runtimes turn that off
+    /// (`Runtime::set_focus_fallback`, rune-focus-fallback.patch).
+    #[test]
+    fn a_clear_button_that_goes_leaves_nothing_focused() {
+        let path = format!("{}/../scenarios/search_text_fields/clear_and_escape.json", env!("CARGO_MANIFEST_DIR"));
+        let sc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let (obs, _) = play::<State>(&sc);
+        let focused: Vec<Option<&str>> = obs.iter().map(|o| o["focused"].as_str()).collect();
+        // Steps 5, 8 and 9 click a Clear button (search_text, dark_search_decorated, search_disabled).
+        assert_eq!((focused[4], focused[7], focused[8]), (None, None, None), "{focused:?}");
+    }
+}

@@ -1,0 +1,182 @@
+diff --git a/crates/rune/src/app.rs b/crates/rune/src/app.rs
+index 64339073f95e3c372dab42e5f576a575996266ab..6cb970b689f47db05ebb0aac1814e3e7e279dd74 100644
+--- a/crates/rune/src/app.rs
++++ b/crates/rune/src/app.rs
+@@ -179,6 +179,13 @@ impl<S: 'static> App<S> {
+         self
+     }
+ 
++    /// Whether focus whose element leaves the tree goes to a neighbour of it (on, the default)
++    /// or nowhere (off), as Compose clears it (`Runtime::set_focus_fallback`).
++    pub fn focus_fallback(mut self, on: bool) -> Self {
++        self.runtime.focus_fallback = on;
++        self
++    }
++
+     /// Configure this window's frame. Overlays retain their own native behaviour.
+     pub fn chrome(mut self, chrome: crate::Chrome) -> Self {
+         self.chrome = chrome;
+diff --git a/crates/rune/src/app/config.rs b/crates/rune/src/app/config.rs
+index cf9f8d752a3b5a2e3be0bf2c8a8c55375a266bab..8eda3dfe8399456f6ce81cb67b305ccfe4114177 100644
+--- a/crates/rune/src/app/config.rs
++++ b/crates/rune/src/app/config.rs
+@@ -20,6 +20,8 @@ pub(crate) struct RuntimeConfig<S: 'static> {
+     pub(crate) font_smoothing: crate::FontSmoothing,
+     /// See `App::skia_pens`.
+     pub(crate) skia_pens: bool,
++    /// See `App::focus_fallback`.
++    pub(crate) focus_fallback: bool,
+     pub(crate) dev_stats: Option<fn() -> String>,
+ }
+ 
+@@ -41,6 +43,7 @@ impl<S: 'static> Default for RuntimeConfig<S> {
+             srgb_blend: true,
+             font_smoothing: crate::FontSmoothing::default(),
+             skia_pens: false,
++            focus_fallback: true,
+             dev_stats: None,
+         }
+     }
+@@ -61,6 +64,7 @@ impl<S: 'static> RuntimeConfig<S> {
+             srgb_blend,
+             font_smoothing,
+             skia_pens,
++            focus_fallback,
+             dev_stats,
+         } = self;
+         RuntimeConfig {
+@@ -73,6 +77,7 @@ impl<S: 'static> RuntimeConfig<S> {
+             srgb_blend,
+             font_smoothing,
+             skia_pens,
++            focus_fallback,
+             dev_stats,
+         }
+     }
+@@ -91,6 +96,7 @@ impl<S: 'static> Runtime<S> {
+             srgb_blend,
+             font_smoothing,
+             skia_pens,
++            focus_fallback,
+             dev_stats,
+         } = config;
+         self.on_focus = on_focus;
+@@ -102,6 +108,7 @@ impl<S: 'static> Runtime<S> {
+         self.set_srgb_blend(srgb_blend);
+         self.set_font_smoothing(font_smoothing);
+         self.set_skia_pens(skia_pens);
++        self.set_focus_fallback(focus_fallback);
+         self.app_stats = dev_stats;
+     }
+ }
+diff --git a/crates/rune/src/runtime/input/focus.rs b/crates/rune/src/runtime/input/focus.rs
+index af3994c71905291a7c8aba8de7365f25377af855..b824467ba0843ef575c0b47ed84145469dad690c 100644
+--- a/crates/rune/src/runtime/input/focus.rs
++++ b/crates/rune/src/runtime/input/focus.rs
+@@ -72,6 +72,13 @@ fn sync_input_focus(input: &mut crate::el::InputSpec, states: crate::states::Sta
+ }
+ 
+ impl<S: 'static> Runtime<S> {
++    /// Whether focus whose element leaves the tree, with nothing asking for it, goes to a
++    /// neighbour of that element (on, the default) or nowhere (off), as Compose clears the focus
++    /// of a node that leaves its composition. An app that matches Compose turns it off.
++    pub fn set_focus_fallback(&mut self, on: bool) {
++        self.focus.no_fallback = !on;
++    }
++
+     pub(super) fn active_modal(&self) -> Option<usize> {
+         self.modal_scope.as_ref().map(|m| m.index)
+     }
+@@ -429,6 +436,9 @@ impl<S: 'static> Runtime<S> {
+     /// nothing: a screen reader went back to the window and Tab started over at its top. A
+     /// modal's own focus is left to the modal machine, which returns it where it was.
+     fn focus_fallback(&self, nodes: &[Node], shown: &dyn Fn(usize) -> bool) -> Option<String> {
++        // `Runtime::set_focus_fallback(false)`: nothing takes it, as Compose clears the focus of a
++        // node that leaves its tree.
++        if self.focus.no_fallback { return None; }
+         // A field that Escape blurred and that then closed (a comment box cancelled, gone once
+         // its exit ends) counts as focused: the keyboard was on it, and nothing took focus since.
+         let gone = self.focus.path().or_else(|| self.focus.now_or_blurred().or(self.focus.tab_start()).filter(|_| self.focus.keyboard()))?;
+@@ -1683,3 +1693,7 @@ mod tests {
+         assert_eq!(rt.focus.tab_start(), was.as_deref(), "Tab still starts from where the keyboard was");
+     }
+ }
++
++#[cfg(test)]
++#[path = "focus_fallback_tests.rs"]
++mod focus_fallback_tests;
+diff --git a/crates/rune/src/runtime/input/focus_fallback_tests.rs b/crates/rune/src/runtime/input/focus_fallback_tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..22a3b579a6c365eae0c7cae02e67dd4428ee236a
+--- /dev/null
++++ b/crates/rune/src/runtime/input/focus_fallback_tests.rs
+@@ -0,0 +1,42 @@
++//! `Runtime::set_focus_fallback`: where focus goes when its element leaves the tree.
++use crate::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col, el};
++
++struct S {
++    clear: bool,
++}
++
++fn button(key: &str) -> El {
++    el().key(key).size(30.0, 30.0).focusable(true).role("button")
++}
++
++/// A field's Clear button, which goes once it ran, and a control after it.
++fn view(s: &S, _: &mut Cx<S>) -> El {
++    let mut c = col().size(200.0, 200.0);
++    if s.clear {
++        c = c.child(button("clear"));
++    }
++    c.child(button("next"))
++}
++
++/// Tab to Clear, then Clear leaves the tree: where the focus is after.
++fn focus_after_clear(fallback: bool) -> Option<String> {
++    let mut rt = Runtime::new(S { clear: true }, view, (200.0, 200.0), Env::new(true, 1.0));
++    rt.set_focus_fallback(fallback);
++    rt.frame(0.0);
++    rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
++    rt.frame(0.0);
++    assert_eq!(rt.focused_key().as_deref(), Some("clear"));
++    rt.update(|s, _| s.clear = false);
++    for _ in 0..3 { rt.frame(1.0 / 60.0); }
++    rt.focused_key()
++}
++
++#[test]
++fn focus_falls_back_to_a_neighbour_by_default() {
++    assert_eq!(focus_after_clear(true).as_deref(), Some("next"));
++}
++
++#[test]
++fn without_the_fallback_focus_goes_nowhere_as_in_compose() {
++    assert_eq!(focus_after_clear(false), None);
++}
+diff --git a/crates/rune/src/runtime/input/focus_machine.rs b/crates/rune/src/runtime/input/focus_machine.rs
+index ea88327b67206e21d6fefaef9bef87499403f59b..30c4861427d5d8e7afce60854f37005421184e63 100644
+--- a/crates/rune/src/runtime/input/focus_machine.rs
++++ b/crates/rune/src/runtime/input/focus_machine.rs
+@@ -71,6 +71,9 @@ pub(crate) struct FocusState {
+     /// Per landmark (by path), the element focused last inside it, most recent first: where F6
+     /// lands when it comes back to that pane.
+     scopes: Vec<(String, String)>,
++    /// See [`Runtime::set_focus_fallback`](crate::Runtime::set_focus_fallback): with it off, focus
++    /// whose element leaves the tree goes nowhere, as in Compose.
++    pub(crate) no_fallback: bool,
+ }
+ 
+ /// How many panes F6 remembers a focus for.
+diff --git a/crates/rune/src/window/spec.rs b/crates/rune/src/window/spec.rs
+index 196a56f2a26fddbed9bdf9139860463189912505..d14b8d11e418d31069f7e113c999f6f2935d459a 100644
+--- a/crates/rune/src/window/spec.rs
++++ b/crates/rune/src/window/spec.rs
+@@ -277,6 +277,8 @@ impl<S: 'static> WindowSpec<S> {
+         font_smoothing(mode: crate::FontSmoothing);
+         /// This window's glyph pens on Skia's quarter pixels (`App::skia_pens`).
+         skia_pens(on: bool);
++        /// Where this window's focus goes when its element leaves (`App::focus_fallback`).
++        focus_fallback(on: bool);
+         /// Size this window's height to its content, like `App::fit_content_height`.
+         fit_content_height();
+         /// Ask a tiling window manager to float this window when it opens, like `App::float_on_open`.
