@@ -1038,9 +1038,9 @@ fn got_it_tip() -> super::got_it::GotItContent<App> {
             .append(" to go back."),
         header: Some(("sc_got_it_header", "Keyboard navigation")),
         icon_or_step: Some(("sc_got_it_step", GotItIconOrStep::Step(1))),
-        link: Some(GotItLink::Regular { key: "sc_got_it_link", label: "Learn more", action: std::rc::Rc::new(|s: &mut App| s.got_it_picked = Some("Learn more")) }),
-        primary: Some(GotItButton { key: "sc_got_it_primary", label: "Got It", action: std::rc::Rc::new(|s: &mut App| s.got_it_picked = Some("Got It")) }),
-        secondary: Some(GotItButton { key: "sc_got_it_skip", label: "Skip", action: std::rc::Rc::new(|s: &mut App| s.got_it_picked = Some("Skip")) }),
+        link: Some(GotItLink::Regular { key: "sc_got_it_link", label: "Learn more".into(), action: std::rc::Rc::new(|s: &mut App| s.got_it_picked = Some("Learn more")) }),
+        primary: Some(GotItButton { key: "sc_got_it_primary", label: "Got It".into(), action: std::rc::Rc::new(|s: &mut App| s.got_it_picked = Some("Got It")) }),
+        secondary: Some(GotItButton { key: "sc_got_it_skip", label: "Skip".into(), action: std::rc::Rc::new(|s: &mut App| s.got_it_picked = Some("Skip")) }),
         max_width: None,
         timeout: None,
         image: None,
@@ -1091,7 +1091,7 @@ const SPLIT_BUTTONS: usize = 23;
 fn run_button() -> super::split_button::SplitButton<App> {
     use std::rc::Rc;
     super::split_button::SplitButton {
-        key: "sc_run", chevron_key: "sc_run_chevron", label: "Run", kind: super::split_button::SplitButtonKind::Default, enabled: true,
+        key: "sc_run", chevron_key: "sc_run_chevron", label: "Run".into(), kind: super::split_button::SplitButtonKind::Default, enabled: true,
         on_click: Rc::new(|s: &mut App| s.ran = Some("Run")), on_chevron: Rc::new(|_: &mut App| {}), open: Rc::new(|s: &App| s.run_open),
         on_open: Rc::new(|s: &mut App| { s.run_open = true; popup::opened(s, "sc_run_menu") }),
     }
@@ -1101,7 +1101,7 @@ fn save_button() -> super::split_button::SplitButton<App> {
     use std::rc::Rc;
     let none: super::split_button::SplitAction<App> = Rc::new(|_: &mut App| {});
     super::split_button::SplitButton {
-        key: "sc_save", chevron_key: "sc_save_chevron", label: "Save", kind: super::split_button::SplitButtonKind::Outlined, enabled: false,
+        key: "sc_save", chevron_key: "sc_save_chevron", label: "Save".into(), kind: super::split_button::SplitButtonKind::Outlined, enabled: false,
         on_click: none.clone(), on_chevron: none.clone(), open: Rc::new(|_: &App| false), on_open: none,
     }
 }

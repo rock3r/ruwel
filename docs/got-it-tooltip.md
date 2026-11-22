@@ -58,9 +58,9 @@ let tip = GotItContent {
     body_key: "tip_body", body: "Press Tab to move to the next field.".into(),
     header: Some(("tip_header", "Keyboard navigation")),
     icon_or_step: Some(("tip_step", GotItIconOrStep::Step(1))),
-    link: Some(GotItLink::Regular { key: "tip_link", label: "Learn more", action: Rc::new(|s: &mut App| s.open_docs()) }),
-    primary: Some(GotItButton { key: "tip_ok", label: "Got It", action: Rc::new(|_: &mut App| {}) }),
-    secondary: Some(GotItButton { key: "tip_skip", label: "Skip", action: Rc::new(|s: &mut App| s.skip_tour()) }),
+    link: Some(GotItLink::Regular { key: "tip_link", label: "Learn more".into(), action: Rc::new(|s: &mut App| s.open_docs()) }),
+    primary: Some(GotItButton { key: "tip_ok", label: "Got It".into(), action: Rc::new(|_: &mut App| {}) }),
+    secondary: Some(GotItButton { key: "tip_skip", label: "Skip".into(), action: Rc::new(|s: &mut App| s.skip_tour()) }),
     max_width: None,
     timeout: None,
     image: None,
@@ -68,6 +68,10 @@ let tip = GotItContent {
 let content = || got_it_content(s, cx, t, icons, scale, &tip, |s| s.tip_open = false);
 root = root.child(got_it_balloon(cx, &t.got_it_tooltip, "tip", "next_button", None, GotItBalloonPosition::Below, (0.0, 1.0), 0.0, content));
 ```
+
+A button's and a link's `label` is a `Label` (`Cow<'static, str>`): a literal with `.into()`, as
+above, or a `String` built at run time, such as `format!("Open {name}").into()` (#523). The body's
+builder takes `impl Into<Label>` for each segment, so it needs no `.into()`.
 
 A button's or a link's `action`, and a tooltip's `on_escape` and `on_show`, are a `GotItAction`, an
 `Rc` closure written `Rc::new(|s: &mut App| ...)`, as a menu's `on_dismiss` is: each may capture

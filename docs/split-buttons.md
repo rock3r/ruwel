@@ -16,7 +16,7 @@ after everything it covers:
 ```rust
 fn run_button() -> SplitButton<App> {
     SplitButton {
-        key: "run", chevron_key: "run_chevron", label: "Run", kind: SplitButtonKind::Default, enabled: true,
+        key: "run", chevron_key: "run_chevron", label: "Run".into(), kind: SplitButtonKind::Default, enabled: true,
         on_click: Rc::new(|s: &mut App| s.run()), on_chevron: Rc::new(|_: &mut App| {}), open: Rc::new(|s: &App| s.run_open),
         on_open: Rc::new(|s: &mut App| { s.run_open = true; popup::opened(s, "run_menu") }),
     }
@@ -34,6 +34,9 @@ let run = split_button(cx, s, t, &icons, &run_button(), &props(), entries());
 // ... later, at the window root:
 if s.run_open { root = root.child(split_button_menu(cx, s, t, &icons, &run_button(), props(), entries())) }
 ```
+
+The label is a `Label` (`Cow<'static, str>`): a literal with `.into()`, as above, or a `String`
+built at run time, such as `format!("Run {name}").into()` (#523).
 
 The app keeps whether the menu is open, and a `MenuState` for it. `on_open` opens the menu, and
 `on_dismiss` closes it. `on_chevron` is Jewel's `secondaryOnClick`, which runs when the chevron is

@@ -57,7 +57,7 @@ pub use tooltip::{TooltipState, tooltip_area, tooltip_popup, tooltip_text};
 pub mod tree;
 
 pub use button::{ButtonKind, button, button_with};
-pub use content::Content;
+pub use content::{Content, Label};
 pub use chip::{chip, chip_with, radio_button_chip, radio_button_chip_with, toggleable_chip, toggleable_chip_with};
 pub use on_off_button::on_off_button;
 pub use checkbox::{ToggleableState, bare_checkbox, bare_radio, bare_tri_state_checkbox, checkbox, checkbox_with, radio, radio_with, tri_state_checkbox, tri_state_checkbox_with};

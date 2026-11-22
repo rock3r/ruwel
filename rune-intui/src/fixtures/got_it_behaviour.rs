@@ -52,7 +52,7 @@ fn tip(name: &'static str, anchor_key: &'static str, primary: Option<GotItButton
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = Theme::light();
     let scale = cx.env().scale;
-    let escape_tip = tip("escape", "gib_escape_open", Some(GotItButton { key: "gib_escape_primary", label: "Got It", action: Rc::new(|s: &mut State| s.log.push("gib_escape_primary")) }),
+    let escape_tip = tip("escape", "gib_escape_open", Some(GotItButton { key: "gib_escape_primary", label: "Got It".into(), action: Rc::new(|s: &mut State| s.log.push("gib_escape_primary")) }),
         |s| s.log.push("escape_shown"), |s| s.log.push("escape_escape"));
     let combo_tip = tip("combo", "gib_combo_field", None, |s| s.log.push("combo_shown"), |s| s.log.push("combo_escape"));
     let escape_button = button(s, &t, "gib_escape_open", "Escape", ButtonKind::Outlined, true, |s: &mut State| s.escape = !s.escape);

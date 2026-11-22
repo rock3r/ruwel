@@ -28,10 +28,12 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
         .role("none").on_press(|_: &mut State| {}).preserve_focus_on_press(true);
     track_window_activation::<State>(root)
         .child(row().gap(8.0)
-            .child(button(s, t, "ok", "OK", ButtonKind::Default, true, |s| s.clicks_ok += 1))
+            // The OK labels are built at run time, as an app builds them from its data (#523), so the
+            // parity run covers owned labels as well as literals.
+            .child(button(s, t, "ok", String::from("OK"), ButtonKind::Default, true, |s| s.clicks_ok += 1))
             .child(button(s, t, "cancel", "Cancel", ButtonKind::Outlined, true, |s| s.clicks_cancel += 1)))
         .child(row().gap(8.0)
-            .child(button(s, t, "ok_disabled", "OK", ButtonKind::Default, false, |_| {}))
+            .child(button(s, t, "ok_disabled", String::from("OK"), ButtonKind::Default, false, |_| {}))
             .child(button(s, t, "cancel_disabled", "Cancel", ButtonKind::Outlined, false, |_| {})))
 }
 

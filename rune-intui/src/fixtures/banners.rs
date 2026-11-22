@@ -29,15 +29,17 @@ fn block(s: &State, dark: bool, scale: f32) -> El {
         BannerLink::new(k("info_settings", "dark_info_settings"), "Settings", |s: &mut State| s.settings += 1),
     ];
     let close = [BannerIcon::new(k("info_close", "dark_info_close"), "Close", AllIconsKeys::General::Close, |s: &mut State| s.closed += 1)];
-    let retry = [BannerLink::new(k("error_retry", "dark_error_retry"), "Retry", |s: &mut State| s.retried += 1)];
-    let banner = |kind, message, links: &[BannerLink<State>], icons: &[BannerIcon<State>], key| {
+    // The messages and the Retry label are built at run time, as an app builds them from its data
+    // (#523), so the parity run covers owned labels as well as literals.
+    let retry = [BannerLink::new(k("error_retry", "dark_error_retry"), String::from("Retry"), |s: &mut State| s.retried += 1)];
+    let banner = |kind, message: String, links: &[BannerLink<State>], icons: &[BannerIcon<State>], key| {
         default_banner(s, t, &s.icons, scale, kind, message, links, None, icons).w_full().key(key)
     };
     col().w_full().h(224.0).fill(t.global_colors.panel_background).padding(12.0).gap(8.0)
-        .child(banner(BannerKind::Information, "Indexing is paused.", &links, &close, k("banner_info", "dark_banner_info")))
-        .child(banner(BannerKind::Success, "The project was built.", &[], &[], k("banner_success", "dark_banner_success")))
-        .child(banner(BannerKind::Warning, "The SDK is out of date.", &[], &[], k("banner_warning", "dark_banner_warning")))
-        .child(banner(BannerKind::Error, "The build failed.", &retry, &[], k("banner_error", "dark_banner_error")))
+        .child(banner(BannerKind::Information, format!("Indexing is {}.", "paused"), &links, &close, k("banner_info", "dark_banner_info")))
+        .child(banner(BannerKind::Success, "The project was built.".to_string(), &[], &[], k("banner_success", "dark_banner_success")))
+        .child(banner(BannerKind::Warning, "The SDK is out of date.".to_string(), &[], &[], k("banner_warning", "dark_banner_warning")))
+        .child(banner(BannerKind::Error, "The build failed.".to_string(), &retry, &[], k("banner_error", "dark_banner_error")))
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {

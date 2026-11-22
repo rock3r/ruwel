@@ -57,7 +57,7 @@ pub type SplitAction<S> = Rc<dyn Fn(&mut S)>;
 pub struct SplitButton<S> {
     pub key: &'static str,
     pub chevron_key: &'static str,
-    pub label: &'static str,
+    pub label: super::Label,
     pub kind: SplitButtonKind,
     pub enabled: bool,
     pub on_click: SplitAction<S>,
@@ -78,11 +78,11 @@ pub fn split_button<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>
     let mut st = s.ix().state(b.key, b.enabled);
     st.focused |= open;
     let content = c.content_for(st);
-    let mut r = row().key(b.key).role("button").label(b.label).focusable(b.enabled).disabled(!b.enabled)
+    let mut r = row().key(b.key).role("button").label(b.label.clone()).focusable(b.enabled).disabled(!b.enabled)
         .min_w(m.min_size.width).h(m.min_size.height).radius(m.corner_size).border(m.border_width, c.border_for(st))
         .center().no_focus_ring()
         .child(row().pl(m.padding.start).pr(m.padding.end).pt(m.padding.top).pb(m.padding.bottom)
-            .child(text(b.label).font(t.body()).rounded_lines().trim_lines().color(content)))
+            .child(text(b.label.clone()).font(t.body()).rounded_lines().trim_lines().color(content)))
         .child(chevron(cx, t, icons, b, style, menu.state_mut));
     if st.focused && b.enabled {
         // As `button`: an outline of globalMetrics.outlineWidth on the shape grown by
@@ -177,7 +177,7 @@ mod tests {
     fn callbacks_capture_their_row() {
         fn button(r: usize) -> SplitButton<Rows> {
             let (key, chevron_key, menu) = ROWS[r];
-            SplitButton { key, chevron_key, label: "Run", kind: SplitButtonKind::Default, enabled: true,
+            SplitButton { key, chevron_key, label: "Run".into(), kind: SplitButtonKind::Default, enabled: true,
                           on_click: Rc::new(move |s: &mut Rows| s.ran[r] += 1), on_chevron: Rc::new(move |s: &mut Rows| s.chevrons[r] += 1),
                           open: Rc::new(move |s: &Rows| s.open[r]),
                           on_open: Rc::new(move |s: &mut Rows| { s.open[r] = true; super::super::popup::opened(s, menu) }) }

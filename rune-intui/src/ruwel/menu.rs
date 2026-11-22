@@ -112,7 +112,7 @@ pub enum MenuEntry<S> {
 /// text as the content. `key` names the item in the accessibility tree and for focus.
 pub struct MenuItem<S> {
     pub key: &'static str,
-    pub text: &'static str,
+    pub text: super::Label,
     pub icon: Option<IconKey>,
     /// The keybinding's parts, such as `["⌘", "X"]`.
     pub keybinding: &'static [&'static str],
@@ -127,11 +127,11 @@ pub struct MenuItem<S> {
 impl<S: 'static> MenuItem<S> {
     /// An enabled item with no icon and no keybinding.
     #[track_caller]
-    pub fn new(key: &'static str, text: &'static str, on_click: impl Fn(&mut S) + 'static) -> MenuItem<S> {
+    pub fn new(key: &'static str, text: impl Into<super::Label>, on_click: impl Fn(&mut S) + 'static) -> MenuItem<S> {
         let caller = std::panic::Location::caller();
         MenuItem {
             key,
-            text,
+            text: text.into(),
             icon: None,
             keybinding: &[],
             enabled: true,
@@ -143,10 +143,10 @@ impl<S: 'static> MenuItem<S> {
     /// [`MenuItem::new`] with an action that takes the transaction, for the clipboard, and may
     /// capture what it acts on, such as a text field's `TextEdit` accessor.
     #[track_caller]
-    pub fn with_tx(key: &'static str, text: &'static str, on_click: impl Fn(&mut S, &mut Tx) + 'static) -> MenuItem<S> {
+    pub fn with_tx(key: &'static str, text: impl Into<super::Label>, on_click: impl Fn(&mut S, &mut Tx) + 'static) -> MenuItem<S> {
         MenuItem {
             key,
-            text,
+            text: text.into(),
             icon: None,
             keybinding: &[],
             enabled: true,
@@ -166,7 +166,7 @@ impl<S: 'static> MenuItem<S> {
 pub struct Submenu<S> {
     pub key: &'static str,
     pub popup_key: &'static str,
-    pub text: &'static str,
+    pub text: super::Label,
     pub icon: Option<IconKey>,
     pub enabled: bool,
     pub entries: Vec<MenuEntry<S>>,
@@ -176,11 +176,11 @@ pub struct Submenu<S> {
 impl<S> Submenu<S> {
     /// An enabled submenu item with no icon.
     #[track_caller]
-    pub fn new(key: &'static str, popup_key: &'static str, text: &'static str, entries: Vec<MenuEntry<S>>) -> Submenu<S> {
+    pub fn new(key: &'static str, popup_key: &'static str, text: impl Into<super::Label>, entries: Vec<MenuEntry<S>>) -> Submenu<S> {
         Submenu {
             key,
             popup_key,
-            text,
+            text: text.into(),
             icon: None,
             enabled: true,
             entries,
@@ -595,8 +595,8 @@ fn clear_focus_on_leave<S: HasIx>(keys: Rc<Vec<&'static str>>, depth: usize, sta
 /// `MenuItemBase` and `MenuSubmenuItem`, both laid out by `MenuItemLayout`.
 fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: &MenuStyle, icons: &Icons, lv: &Level<S, A, M>, e: Entry<S>) -> El {
     let (key, label, icon, enabled, selected, caller) = match e {
-        Entry::Item(i) => (i.key, i.text, i.icon, i.enabled, i.selected, i.caller),
-        Entry::Submenu(m) => (m.key, m.text, m.icon, m.enabled, false, m.caller),
+        Entry::Item(i) => (i.key, i.text.clone(), i.icon, i.enabled, i.selected, i.caller),
+        Entry::Submenu(m) => (m.key, m.text.clone(), m.icon, m.enabled, false, m.caller),
     };
     let submenu = matches!(e, Entry::Submenu(_));
     let depth = lv.depth;
@@ -629,7 +629,7 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
     // The text and the keybinding are labels inside unkeyed rows, as a button's text is a label:
     // the parity run judges their pixels as text.
     // The label wraps, as Jewel's `Text` does (`softWrap`), when the window narrows the menu (#267).
-    r = r.child(row().grow(1.0).shrink().child(super::wrapping::wrapping_text(&t.default_text_style, lv.scale, label).shrink().color(content)));
+    r = r.child(row().grow(1.0).shrink().child(super::wrapping::wrapping_text(&t.default_text_style, lv.scale, label.clone()).shrink().color(content)));
     let hint = match e { Entry::Item(i) => keybinding_hint(i.keybinding), Entry::Submenu(_) => String::new() };
     super::inspector::record_component(
         key,

@@ -9,12 +9,12 @@ use super::activation::on_activation_keys_tx;
 use super::menu::{MenuEntry, MenuProps, MenuStateMut, MenuStateRef, menu_opener};
 use super::icons::IconHints;
 use super::theme::{LinkStyle, UnderlineBehavior};
-use super::{HasIx, Icons, Theme, interactive};
+use super::{HasIx, Icons, Label, Theme, interactive};
 use rune::{El, el, row, text};
 
 /// A Jewel `Link` keyed `key`, drawn at the display's `scale`. Activation calls `on_click`.
 #[track_caller]
-pub fn link<S: HasIx>(s: &S, t: &Theme, scale: f32, key: &'static str, label: &'static str, enabled: bool,
+pub fn link<S: HasIx>(s: &S, t: &Theme, scale: f32, key: &'static str, label: impl Into<Label>, enabled: bool,
                       on_click: impl Fn(&mut S) + Clone + 'static) -> El {
     link_with_style(s, t, &t.link, scale, key, label, enabled, move |s: &mut S, _: &mut rune::Tx| on_click(s))
 }
@@ -24,16 +24,16 @@ pub fn link<S: HasIx>(s: &S, t: &Theme, scale: f32, key: &'static str, label: &'
 /// `on_click` gets the transaction, and may capture what it needs.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn link_with_style<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32, key: &'static str, label: &'static str,
+pub fn link_with_style<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32, key: &'static str, label: impl Into<Label>,
                                  enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static) -> El {
-    link_impl(s, t, style, scale, key, label, None, enabled, on_click)
+    link_impl(s, t, style, scale, key, label.into(), None, enabled, on_click)
 }
 
 /// A Jewel `ExternalLink` keyed `key`: a link with the theme's external link icon after its text.
 /// Activation calls `on_click`, which opens the target.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn external_link<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+pub fn external_link<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
                                enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static) -> El {
     external_link_with_style(s, t, &t.link, icons, scale, key, label, enabled, move |s: &mut S, _: &mut rune::Tx| on_click(s))
 }
@@ -42,9 +42,9 @@ pub fn external_link<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key:
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn external_link_with_style<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, icons: &Icons, scale: f32, key: &'static str,
-                                          label: &'static str, enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static) -> El {
+                                          label: impl Into<Label>, enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static) -> El {
     let icon = link_icon(t, style, icons, scale, style.icons.external_link.new_ui_path, enabled);
-    link_impl(s, t, style, scale, key, label, Some(icon), enabled, on_click)
+    link_impl(s, t, style, scale, key, label.into(), Some(icon), enabled, on_click)
 }
 
 /// A Jewel `DropdownLink` keyed `key`: a link with the theme's dropdown chevron after its text,
@@ -54,11 +54,11 @@ pub fn external_link_with_style<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, i
 /// itself goes at the window root with `menu::popup_menu` while `open(s)` holds.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn dropdown_link<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
+pub fn dropdown_link<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
                                enabled: bool, open: impl Fn(&S) -> bool + 'static, on_open: impl Fn(&mut S) + Clone + 'static, menu: &MenuProps<S, A, M>,
                                entries: Vec<MenuEntry<S>>) -> El {
     let icon = link_icon(t, &t.link, icons, scale, t.link.icons.dropdown_chevron.new_ui_path, enabled);
-    let mut r = link_impl(s, t, &t.link, scale, key, label, Some(icon), enabled, move |s: &mut S, _: &mut rune::Tx| on_open(s));
+    let mut r = link_impl(s, t, &t.link, scale, key, label.into(), Some(icon), enabled, move |s: &mut S, _: &mut rune::Tx| on_open(s));
     if !enabled { return r }
     // While the menu has the focus, the link keeps the halo it had when the menu opened, as Compose
     // keeps the link focused behind its popup, with the focus look it got. Rune draws the ring only for the element it
@@ -89,7 +89,7 @@ struct Icon { el: El, width: f32, height: f32 }
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-fn link_impl<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32, key: &'static str, label: &'static str, icon: Option<Icon>,
+fn link_impl<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32, key: &'static str, label: Label, icon: Option<Icon>,
                        enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static) -> El {
     let f = s.ix().state(key, enabled);
     let (c, m) = (&style.colors, &style.metrics);
@@ -102,7 +102,7 @@ fn link_impl<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32, key: &'s
     // focusHaloCornerSize corners. Jewel's link counts as focused only when the keyboard moved focus
     // (`InputMode.Keyboard`), so a click focuses it without a halo: Rune's focus ring is the same,
     // drawn only for keyboard focus.
-    let mut r = row().key(key).role("button").label(label).focusable(enabled).disabled(!enabled)
+    let mut r = row().key(key).role("button").label(label.clone()).focusable(enabled).disabled(!enabled)
         .radius(m.focus_halo_corner_size).focus_ring(t.global_metrics.outline_width, 0.0, t.global_colors.outlines.focused)
         .center_y().gap(m.text_icon_gap).child(text(label).font(font).rounded_lines().trim_lines().color(color));
     // The underline runs under the text only: it is pinned in the row, short of the icon by the

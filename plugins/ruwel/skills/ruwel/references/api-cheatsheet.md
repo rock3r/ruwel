@@ -11,7 +11,7 @@
 
 ## Module Imports and Exports
 
-- **Top-level `ruwel::*`**: `Theme`, `ComponentState`, `HasIx`, `Ix`, `interactive`, `track_window_activation`, `button`, `button_with`, `Content`, `ButtonKind`, `segmented_control`, `segmented_control_with`, `chip_with`, `toggleable_chip_with`, `radio_button_chip_with`, `TextField`, `Outline`, `text_field`, `text_field_with_menu`, `circular_progress_indicator`, `indeterminate_horizontal_progress_bar`, `vertically_scrollable_container`, `horizontally_scrollable_container`, `HasScrolls`, `ScrollKeys`, `Scrolls`, `TooltipState`, `tooltip_area`, `tooltip_popup`, `ListComboBoxProps`, `ListComboState`, `list_combo_box`, `list_combo_box_popup`, `IconButton`, `IconButtonKind`, `badge`, `clickable_badge`, `default_banner`, `inline_banner`, `BannerLink`, `BannerIcon`, `BannerMore`, `divider`, `on_off_button`.
+- **Top-level `ruwel::*`**: `Theme`, `ComponentState`, `HasIx`, `Ix`, `interactive`, `track_window_activation`, `Label`, `button`, `button_with`, `Content`, `ButtonKind`, `segmented_control`, `segmented_control_with`, `chip_with`, `toggleable_chip_with`, `radio_button_chip_with`, `TextField`, `Outline`, `text_field`, `text_field_with_menu`, `circular_progress_indicator`, `indeterminate_horizontal_progress_bar`, `vertically_scrollable_container`, `horizontally_scrollable_container`, `HasScrolls`, `ScrollKeys`, `Scrolls`, `TooltipState`, `tooltip_area`, `tooltip_popup`, `ListComboBoxProps`, `ListComboState`, `list_combo_box`, `list_combo_box_popup`, `IconButton`, `IconButtonKind`, `badge`, `clickable_badge`, `default_banner`, `inline_banner`, `BannerLink`, `BannerIcon`, `BannerMore`, `divider`, `on_off_button`.
 - **Submodules**:
   - `ruwel::button::{button_tx, styled_button, button_tx_with, styled_button_with}`
   - `ruwel::banner::{more_entries, MAX_LINK_ACTIONS}`: a banner with more than three link actions takes `Some(&BannerMore::new(key, open, on_open, menu_props))`, and the app shows `menu::popup_menu(cx, s, t, icons, menu_props, more_entries(&links))` at the window root while it is open
@@ -24,6 +24,8 @@
   - `ruwel::theme::{ButtonStyle, ScrollbarPlatform, TrackClickBehavior, VisibilityKind}`
 
 ## Interaction, State, and Buttons
+
+- **Labels (#523):** a component's label, title or message is `impl Into<Label>` (`Cow<'static, str>`): a literal or a `String` built at run time (`format!("Open {name}")`). Struct fields such as `BannerLink::label`, `MenuItem::text` and `GotItButton::label` are `Label`; write `"x".into()` in a struct literal. Keys are still `&'static str` until #524.
 
 ```rust
 // ComponentState token selection (precedence: disabled -> focused/pressed/hovered/active -> normal)

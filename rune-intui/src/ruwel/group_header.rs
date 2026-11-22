@@ -10,7 +10,8 @@ use super::Theme;
 use rune::{El, row, text};
 
 /// A Jewel `GroupHeader` with the title `label`, and optional `start` and `end` components.
-pub fn group_header(t: &Theme, label: &'static str, enabled: bool, start: Option<El>, end: Option<El>) -> El {
+pub fn group_header(t: &Theme, label: impl Into<super::Label>, enabled: bool, start: Option<El>, end: Option<El>) -> El {
+    let label = label.into();
     let style = &t.group_header;
     let color = if enabled { style.colors.divider } else { style.colors.divider_disabled };
     let line = divider_with(t, Orientation::Horizontal,

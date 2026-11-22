@@ -194,22 +194,22 @@ pub enum GotItIconOrStep {
 pub type GotItAction<S> = Rc<dyn Fn(&mut S)>;
 
 /// Jewel's `GotItButton`: its label and what it does. The tooltip calls `on_dismiss` after it.
-pub struct GotItButton<S> { pub key: &'static str, pub label: &'static str, pub action: GotItAction<S> }
+pub struct GotItButton<S> { pub key: &'static str, pub label: super::Label, pub action: GotItAction<S> }
 impl<S> Clone for GotItButton<S> {
-    fn clone(&self) -> Self { GotItButton { key: self.key, label: self.label, action: self.action.clone() } }
+    fn clone(&self) -> Self { GotItButton { key: self.key, label: self.label.clone(), action: self.action.clone() } }
 }
 
 /// Jewel's `GotItLink`: a link below the body, which runs its action and leaves the tooltip open.
 /// `Browser` has the external link icon after its text; its action opens the address.
 pub enum GotItLink<S> {
-    Regular { key: &'static str, label: &'static str, action: GotItAction<S> },
-    Browser { key: &'static str, label: &'static str, action: GotItAction<S> },
+    Regular { key: &'static str, label: super::Label, action: GotItAction<S> },
+    Browser { key: &'static str, label: super::Label, action: GotItAction<S> },
 }
 impl<S> Clone for GotItLink<S> {
     fn clone(&self) -> Self {
         match self {
-            GotItLink::Regular { key, label, action } => GotItLink::Regular { key, label, action: action.clone() },
-            GotItLink::Browser { key, label, action } => GotItLink::Browser { key, label, action: action.clone() },
+            GotItLink::Regular { key, label, action } => GotItLink::Regular { key, label: label.clone(), action: action.clone() },
+            GotItLink::Browser { key, label, action } => GotItLink::Browser { key, label: label.clone(), action: action.clone() },
         }
     }
 }
@@ -217,31 +217,31 @@ impl<S> Clone for GotItLink<S> {
 /// One part of a Got It tooltip's body (Jewel's `GotItBodySegment`).
 pub enum GotItSegment<S> {
     /// Text as it is.
-    Plain(&'static str),
+    Plain(super::Label),
     /// Text in bold.
-    Bold(&'static str),
+    Bold(super::Label),
     /// Text that runs `action` when clicked, or pressed with Enter or Space while focused, in the
     /// tooltip's link colour, underlined while hovered or focused (Jewel's `InlineLink`).
-    Link { key: &'static str, text: &'static str, action: GotItAction<S> },
+    Link { key: &'static str, text: super::Label, action: GotItAction<S> },
     /// Text in the editor font, in the code colours, in a box sized from its length as Jewel's
     /// `code` sizes its placeholder. Its text names the body in the tree but draws only in the box.
-    Code(&'static str),
+    Code(super::Label),
     /// A [`GotItSegment::Link`], a space and the external link arrow (Jewel's `browserLink`).
-    BrowserLink { key: &'static str, text: &'static str, action: GotItAction<S> },
+    BrowserLink { key: &'static str, text: super::Label, action: GotItAction<S> },
     /// What `build` draws from the tooltip's icons, the hints of the balloon's theme and the display
     /// scale, centred in a box of 1 em (Jewel's `icon`). `description` names it in the body's text
     /// in the tree.
-    Icon { description: Option<&'static str>, build: IconBuild },
+    Icon { description: Option<super::Label>, build: IconBuild },
 }
 impl<S> Clone for GotItSegment<S> {
     fn clone(&self) -> Self {
         match self {
-            GotItSegment::Plain(t) => GotItSegment::Plain(t),
-            GotItSegment::Bold(t) => GotItSegment::Bold(t),
-            GotItSegment::Link { key, text, action } => GotItSegment::Link { key, text, action: action.clone() },
-            GotItSegment::Code(t) => GotItSegment::Code(t),
-            GotItSegment::BrowserLink { key, text, action } => GotItSegment::BrowserLink { key, text, action: action.clone() },
-            GotItSegment::Icon { description, build } => GotItSegment::Icon { description: *description, build: build.clone() },
+            GotItSegment::Plain(t) => GotItSegment::Plain(t.clone()),
+            GotItSegment::Bold(t) => GotItSegment::Bold(t.clone()),
+            GotItSegment::Link { key, text, action } => GotItSegment::Link { key, text: text.clone(), action: action.clone() },
+            GotItSegment::Code(t) => GotItSegment::Code(t.clone()),
+            GotItSegment::BrowserLink { key, text, action } => GotItSegment::BrowserLink { key, text: text.clone(), action: action.clone() },
+            GotItSegment::Icon { description, build } => GotItSegment::Icon { description: description.clone(), build: build.clone() },
         }
     }
 }
@@ -267,28 +267,31 @@ impl<S> Default for GotItBody<S> { fn default() -> Self { GotItBody { segments: 
 
 impl<S> GotItBody<S> {
     /// Jewel's `GotItBodyBuilder.append`.
-    pub fn append(mut self, text: &'static str) -> Self { self.segments.push(GotItSegment::Plain(text)); self }
+    pub fn append(mut self, text: impl Into<super::Label>) -> Self { self.segments.push(GotItSegment::Plain(text.into())); self }
     /// Jewel's `GotItBodyBuilder.bold`.
-    pub fn bold(mut self, text: &'static str) -> Self { self.segments.push(GotItSegment::Bold(text)); self }
+    pub fn bold(mut self, text: impl Into<super::Label>) -> Self { self.segments.push(GotItSegment::Bold(text.into())); self }
     /// Jewel's `GotItBodyBuilder.link`: `key` names the link in the tree and to its action.
-    pub fn link(mut self, key: &'static str, text: &'static str, action: impl Fn(&mut S) + 'static) -> Self {
+    pub fn link(mut self, key: &'static str, text: impl Into<super::Label>, action: impl Fn(&mut S) + 'static) -> Self {
+        let text = text.into();
         self.segments.push(GotItSegment::Link { key, text, action: Rc::new(action) });
         self
     }
     /// Jewel's `GotItBodyBuilder.code`; empty code adds nothing, as in Jewel.
-    pub fn code(mut self, text: &'static str) -> Self {
+    pub fn code(mut self, text: impl Into<super::Label>) -> Self {
+        let text = text.into();
         if !text.is_empty() { self.segments.push(GotItSegment::Code(text)) }
         self
     }
     /// Jewel's `GotItBodyBuilder.browserLink`: `key` names the link in the tree and to its action,
     /// which opens the address.
-    pub fn browser_link(mut self, key: &'static str, text: &'static str, action: impl Fn(&mut S) + 'static) -> Self {
+    pub fn browser_link(mut self, key: &'static str, text: impl Into<super::Label>, action: impl Fn(&mut S) + 'static) -> Self {
+        let text = text.into();
         self.segments.push(GotItSegment::BrowserLink { key, text, action: Rc::new(action) });
         self
     }
     /// Jewel's `GotItBodyBuilder.icon`.
-    pub fn icon(mut self, description: Option<&'static str>, build: impl Fn(&Icons, &IconHints, f32) -> El + 'static) -> Self {
-        self.segments.push(GotItSegment::Icon { description, build: Rc::new(build) });
+    pub fn icon(mut self, description: Option<&str>, build: impl Fn(&Icons, &IconHints, f32) -> El + 'static) -> Self {
+        self.segments.push(GotItSegment::Icon { description: description.map(|d| super::Label::from(d.to_owned())), build: Rc::new(build) });
         self
     }
     /// The body's text as the tree names it: each segment's text, code's own, a browser link's
@@ -296,18 +299,18 @@ impl<S> GotItBody<S> {
     /// `buildBodyAnnotatedString` gives its inline content alternate text.
     pub fn text(&self) -> String {
         self.segments.iter().map(|g| match g {
-            GotItSegment::Plain(t) | GotItSegment::Bold(t) | GotItSegment::Code(t) => (*t).to_owned(),
-            GotItSegment::Link { text, .. } => (*text).to_owned(),
+            GotItSegment::Plain(t) | GotItSegment::Bold(t) | GotItSegment::Code(t) => t.to_string(),
+            GotItSegment::Link { text, .. } => text.to_string(),
             GotItSegment::BrowserLink { text, .. } => format!("{text} \u{2197}"),
-            GotItSegment::Icon { description, .. } => description.unwrap_or("\u{200B}").to_owned(),
+            GotItSegment::Icon { description, .. } => description.as_deref().unwrap_or("\u{200B}").to_owned(),
         }).collect()
     }
     /// The text the body draws: each segment's but code's and an icon's, and a browser link's
     /// followed by a space. Code, icons and arrows draw in boxes set in it ([`Self::inline`]).
     fn drawn_text(&self) -> String {
         self.segments.iter().map(|g| match g {
-            GotItSegment::Plain(t) | GotItSegment::Bold(t) => (*t).to_owned(),
-            GotItSegment::Link { text, .. } => (*text).to_owned(),
+            GotItSegment::Plain(t) | GotItSegment::Bold(t) => t.to_string(),
+            GotItSegment::Link { text, .. } => text.to_string(),
             GotItSegment::BrowserLink { text, .. } => format!("{text} "),
             GotItSegment::Code(_) | GotItSegment::Icon { .. } => String::new(),
         }).collect()
@@ -795,8 +798,8 @@ mod tests {
             for (r, &(body_key, ok, more)) in ROWS.iter().enumerate() {
                 let content = GotItContent {
                     body_key, body: GotItBody::default().append("A tip"), header: None, icon_or_step: None,
-                    link: Some(GotItLink::Regular { key: more, label: "More", action: Rc::new(move |s: &mut Rows| s.linked[r] += 1) }),
-                    primary: Some(GotItButton { key: ok, label: "Got It", action: Rc::new(move |s: &mut Rows| s.picked[r] += 1) }),
+                    link: Some(GotItLink::Regular { key: more, label: "More".into(), action: Rc::new(move |s: &mut Rows| s.linked[r] += 1) }),
+                    primary: Some(GotItButton { key: ok, label: "Got It".into(), action: Rc::new(move |s: &mut Rows| s.picked[r] += 1) }),
                     secondary: None, max_width: None, timeout: None, image: None,
                 };
                 root = root.child(ICONS.with(|i| got_it_content(s, cx, &t, i, 2.0, &content, move |s: &mut Rows| s.dismissed[r] += 1)));
