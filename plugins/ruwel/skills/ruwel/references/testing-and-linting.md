@@ -32,7 +32,7 @@ Run `ruwel::layout_lint` against key views and states (empty, populated, long st
 | `clip` / `escape` / `offscreen` | Child wider than viewport, or fixed overlay offset outside bounds | Let containers shrink or wrap, and position popups with Ruwel popup APIs |
 | `text-overlap` / `control-overlap` | Missing spacing or pinned overlay overlapping row elements | Use row/column gaps instead of overlapping `.pin(...)` elements |
 | `text-hygiene` | Visible text with `U+FFFD`, a control character, an unformatted `{}` or `{:?}` placeholder, or trailing whitespace | Format the value before you show it, and trim the text. The rule skips editable fields. Text with the `code` role may contain placeholders and trailing whitespace |
-| `duplicate-key` | Same `&'static str` key reused across repeated rows or branches | Assign a distinct key to each visible item |
+| `duplicate-key` | Two mounted elements in one frame share a key: a literal reused across rows or branches, or a run-time `UiKey` built the same way twice | Give each visible item its own key, such as `("row", i)` or `format!("row_{id}")` |
 | `focus-occluded` | Focus outline clipped by parent padding | Add outer padding equal to `t.global_metrics.outline_width` |
 | `caret-clipped` | Input box too short or border stroke overlaps text area | Match `TextField` / `t.global_metrics.row_height` padding and place borders outside padding |
 | `border-overpaint` | Pinned border overlay overlaps child text | Inset child text past the border width or render the border outside content padding |
