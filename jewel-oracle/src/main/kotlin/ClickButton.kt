@@ -15,9 +15,18 @@ enum class ClickButton { Primary, Secondary, Middle }
 /** The ops that take a "button": a click, and a press that goes down or comes up. */
 val BUTTON_OPS = setOf("click", "down", "up")
 
-fun clickButton(step: JsonObject): ClickButton {
+/** Whether the oracle runs on macOS, where a click with Control held is a secondary click. */
+val IS_MAC_OS = System.getProperty("os.name").orEmpty().startsWith("Mac")
+
+/**
+ * The step's button. On macOS ([mac]), a primary click with "ctrl" in its "mods" is a secondary one,
+ * as Compose's window makes it on screen (`isMacOsCtrlClick`, ComposeSceneMediator.desktop.kt) and
+ * as Rune's does (#483): the headless oracle presses it so too.
+ */
+fun clickButton(step: JsonObject, mac: Boolean = IS_MAC_OS): ClickButton {
     val op = step["op"]?.jsonPrimitive?.content
-    val name = step["button"]?.jsonPrimitive?.content ?: return ClickButton.Primary
+    val name = step["button"]?.jsonPrimitive?.content
+        ?: return if (mac && op == "click" && stepMods(step).ctrl) ClickButton.Secondary else ClickButton.Primary
     require(op in BUTTON_OPS) { "only a click, down or up step takes a \"button\", not a $op step" }
     return when (name) {
         "primary" -> ClickButton.Primary

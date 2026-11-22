@@ -74,9 +74,16 @@ pub fn wheel_notches(step: &Value) -> (i64, i64) {
 
 /// The button of a `{"op": "click", "button": "secondary"}` step, or of a `down` or `up` step
 /// (#201, #299): primary without one. Only these steps take a button, as in the oracle's
-/// `clickButton` and `scenarios/to_rune_script.py`.
-pub fn click_button(step: &Value) -> rune::PointerButton {
-    let Some(name) = step.get("button").and_then(Value::as_str) else { return rune::PointerButton::Primary };
+/// `clickButton` and `scenarios/to_rune_script.py`. On macOS a primary click with `ctrl` in its
+/// `mods` is a secondary one, as Compose's window and Rune's make it on screen (#483).
+pub fn click_button(step: &Value) -> rune::PointerButton { click_button_on(step, cfg!(target_os = "macos")) }
+
+/// [`click_button`] on macOS (`mac`) or another host.
+pub fn click_button_on(step: &Value, mac: bool) -> rune::PointerButton {
+    let Some(name) = step.get("button").and_then(Value::as_str) else {
+        let ctrl_click = mac && step["op"].as_str() == Some("click") && step_mods(step).ctrl;
+        return if ctrl_click { rune::PointerButton::Secondary } else { rune::PointerButton::Primary };
+    };
     let op = step["op"].as_str().unwrap_or("");
     assert!(matches!(op, "click" | "down" | "up"), "only a click, down or up step takes a \"button\", not a {op} step");
     match name {
@@ -506,6 +513,17 @@ fn scenario_clicks_name_their_button() {
     let held = |steps: Value| std::panic::catch_unwind(|| check_held_buttons(steps.as_array().unwrap())).is_ok();
     assert!(held(json!([{"op": "down", "at": [1, 2], "button": "secondary"}, {"op": "up", "at": [1, 2], "button": "secondary"}])));
     assert!(!held(json!([{"op": "down", "at": [1, 2], "button": "secondary"}, {"op": "up", "at": [1, 2]}])), "an up lets go of the button its down held");
+}
+
+/// On macOS a primary click with Control held is a secondary click, as Compose's window and Rune's
+/// make it on screen (#483); elsewhere, and with another button named, it stays as it is.
+#[test]
+fn a_ctrl_click_is_a_secondary_click_on_macos_only() {
+    let ctrl = json!({"op": "click", "key": "k", "mods": ["shift", "ctrl"]});
+    assert_eq!(click_button_on(&ctrl, true), rune::PointerButton::Secondary);
+    assert_eq!(click_button_on(&ctrl, false), rune::PointerButton::Primary);
+    assert_eq!(click_button_on(&json!({"op": "click", "key": "k", "mods": ["meta"]}), true), rune::PointerButton::Primary);
+    assert_eq!(click_button_on(&json!({"op": "click", "key": "k", "button": "middle", "mods": ["ctrl"]}), true), rune::PointerButton::Middle);
 }
 
 #[test]

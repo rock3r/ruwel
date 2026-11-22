@@ -171,7 +171,11 @@ Add `scenarios/<name>/*.json`. Each file has a `name`, a `doc` and `steps`. A st
 `"button": "middle"`, as a tab strip's middle click needs (#201). The other steps take no button,
 and every runner stops on another value. A `click` or a `key` can also hold modifier keys:
 `"mods": ["shift", "ctrl", "meta", "alt"]` (#207). The scenarios are written for macOS, where the
-oracle runs, so `"meta"` is ⌘ and Jewel's multi-selection key there. The on-screen oracle presses and
+oracle runs, so `"meta"` is ⌘ and Jewel's multi-selection key there. On macOS a primary `click`
+with `"ctrl"` is a secondary click, as Compose's window and Rune's make it on screen
+(`isMacOsCtrlClick`), so every runner presses it with the secondary button: the oracle's
+`clickButton`, Rune's `click_button` in `rune-intui/src/tests.rs` and
+`scenarios/to_rune_script.py` share that rule (#483). The on-screen oracle presses and
 releases each modifier as a real key around the step, and lets them go also when the step fails.
 Every runner stops on another name, or on `mods` in another step. A `double_click` clicks the
 primary button twice, 100 ms apart, as a tree's double click needs (#212); it takes no button and

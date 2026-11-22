@@ -112,6 +112,14 @@ class ClickButton(unittest.TestCase):
         ev = convert({"steps": [{"op": "down", "key": "k", "button": "secondary"}, {"op": "up", "key": "k", "button": "secondary"}]})["events"]
         self.assertEqual([e.get("button") for e in ev if e["type"] in ("down", "up")], ["secondary", "secondary"])
 
+    def test_a_ctrl_click_is_a_secondary_click_on_macos_only(self):
+        from to_rune_script import click_button
+        ctrl = {"op": "click", "key": "k", "mods": ["shift", "ctrl"]}
+        self.assertEqual(click_button(ctrl, mac=True), {"button": "secondary"})
+        self.assertEqual(click_button(ctrl, mac=False), {})
+        self.assertEqual(click_button({"op": "click", "key": "k", "mods": ["meta"]}, mac=True), {})
+        self.assertEqual(click_button({"op": "click", "key": "k", "button": "middle", "mods": ["ctrl"]}, mac=True), {"button": "middle"})
+
     def test_an_up_lets_go_of_the_button_its_down_held(self):
         with self.assertRaises(ValueError):
             convert({"steps": [{"op": "down", "key": "k", "button": "secondary"}, {"op": "up", "key": "k"}]})

@@ -88,9 +88,13 @@ def check_held_keys(steps):
     if down:
         raise ValueError(f"the scenario ends with {', '.join(sorted(down))} still down; end each held key with key_up")
 
-def click_button(st):
-    """The button field of a click step, for Rune's script: none for the primary button."""
+def click_button(st, mac=sys.platform == "darwin"):
+    """The button field of a click step, for Rune's script: none for the primary button. On macOS
+    (`mac`) a primary click with "ctrl" in its "mods" is a secondary one, as Compose's window and
+    Rune's make it on screen (#483), so both runners press it so."""
     button = st.get("button")
+    if button is None and mac and st["op"] == "click" and "ctrl" in (st.get("mods") or []):
+        return {"button": "secondary"}
     if button is None or button == "primary":
         return {}
     if st["op"] not in ("click", "down", "up"):

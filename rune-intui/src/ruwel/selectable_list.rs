@@ -332,7 +332,24 @@ fn list_row<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>>(s: &S, t:
     // A row has no role, as Jewel's has none, and accessibility can't press it, as Jewel's
     // `pointerInput` exposes no click: the press lies on a layer over the row that accessibility
     // doesn't see, since a pressable element reads as a button.
+    // A secondary press, which Rune reports only on its release, acts as it goes down, as Jewel's
+    // row handles the press (0.43, `list_selection::secondary_press`), and focuses the list too.
+    let secondary_key = row_key.clone();
     let press = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden()
+        .on_any_press(move |s: &mut S, seen: rune::el::PressSeen, tx| {
+            if !seen.on_self || seen.button != rune::PointerButton::Secondary || super::inspector::is_picking_active() { return }
+            tx.instant();
+            if let Some(a) = search { super::speed_search::hide_on_focus_loss(s, Searched::<_, super::lazy_tree::TreeAccess<S>>::List(access), a) }
+            tx.focus(list_key, false);
+            let l = access.get_mut(s);
+            let rows: Vec<ListRow> = l.rows();
+            let mut sel = l.selection.clone();
+            l.reconcile(&rows, &mut sel);
+            list_selection::secondary_press(&rows, &mut sel, l.mode, &secondary_key);
+            list_selection::sync_anchor(&rows, &l.selection.selected, &mut sel);
+            l.selection = sel;
+            l.saw();
+        })
         .on_drag(move |s: &mut S, d, tx| {
             super::interaction::note_press(s, d.phase);
             if d.phase != rune::Phase::Down { return }
@@ -484,6 +501,28 @@ mod tests {
         let multi = if cfg!(target_os = "macos") { rune::Mods { cmd: true, ..plain() } } else { rune::Mods { ctrl: true, ..plain() } };
         press_row(&mut rt, "row2", multi);
         assert_eq!(selected(&rt), ["row1", "row3"]);
+    }
+
+    /// A secondary press (a right press, or a Ctrl-press on macOS) acts as it goes down, as Jewel
+    /// 0.43's row does: on a row the selection holds it changes nothing, whatever the modifiers,
+    /// and on another it selects only that row; either way it focuses the list (#483).
+    #[test]
+    fn a_secondary_press_selects_only_an_unselected_row() {
+        let mut rt = runtime(20, SelectionMode::Multiple);
+        press_row(&mut rt, "row1", plain());
+        press_row(&mut rt, "row3", rune::Mods { shift: true, ..plain() });
+        let at = |rt: &Runtime<St>, k: &str| { let r = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).map(|e| e.rect).expect(k); (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0) };
+        let (x, y) = at(&rt, "row2");
+        rt.pointer_move(x, y); rt.secondary_down(x, y);
+        assert_eq!(selected(&rt), ["row1", "row2", "row3"], "a selected row keeps the selection, on the press already");
+        rt.secondary_up(x, y); settle(&mut rt);
+        rt.physical_input(rune::PhysicalInput::Modifiers(rune::Mods { shift: true, ctrl: true, ..plain() }));
+        let (x, y) = at(&rt, "row4");
+        rt.pointer_move(x, y); rt.secondary_down(x, y); settle(&mut rt);
+        assert_eq!((selected(&rt), rt.state.list.selection.anchor), (vec!["row4".to_string()], Some(4)), "Shift and Ctrl change nothing");
+        rt.secondary_up(x, y); settle(&mut rt);
+        rt.physical_input(rune::PhysicalInput::Modifiers(plain()));
+        assert!(rt.state.list.focused);
     }
 
     /// Jewel's `scrollToItem`: a key scrolls only when the anchor leaves the rows that show minus

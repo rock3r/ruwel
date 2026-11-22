@@ -232,6 +232,16 @@ pub fn press(rows: &[ListRow], s: &mut ListSelection, mode: SelectionMode, b: Bi
     s.anchor = index_of(rows, key);
 }
 
+/// A secondary press on the row keyed `key` (Jewel 0.43, JEWEL-1295, `handlePointerEventPress`'s
+/// first branches): on a selected row it changes nothing, and on another it selects only that row,
+/// whatever modifiers are held. On macOS a Ctrl-press is a secondary press, as Compose's window and
+/// Rune's both make it.
+pub fn secondary_press(rows: &[ListRow], s: &mut ListSelection, mode: SelectionMode, key: &str) {
+    if mode == SelectionMode::None || s.selected.contains(key) { return }
+    s.selected = KeySet::only(key.to_string());
+    s.anchor = index_of(rows, key);
+}
+
 /// The list's preview key handler (`SelectableLazyColumn.kt:434-454`) and
 /// `DefaultSelectableLazyColumnKeyActions.handleOnKeyEvent`: a key going down, `page` rows showing.
 /// Returns whether the key was handled, after which the list shows the anchor.
@@ -381,6 +391,18 @@ mod tests {
         let mut s = sel(&["r1"], 1);
         press(&r, &mut s, Multiple, MAC, Mods { shift: true, ctrl: true, meta: false }, "r5");
         assert_eq!(s, sel(&["r1"], 1), "Shift+Ctrl does nothing, on macOS too");
+    }
+
+    /// Jewel 0.43's secondary press: a selected row keeps the selection; another becomes the only
+    /// one, and the anchor, in single and multiple mode alike.
+    #[test]
+    fn a_secondary_press_selects_only_a_row_the_selection_lacks() {
+        let r = rows(6, &[]);
+        let mut s = sel(&["r1", "r2", "r3"], 1);
+        secondary_press(&r, &mut s, Multiple, "r2");
+        assert_eq!((s.selected.iter().cloned().collect::<Vec<_>>(), s.anchor), (vec!["r1".to_string(), "r2".into(), "r3".into()], Some(1)));
+        secondary_press(&r, &mut s, Multiple, "r5");
+        assert_eq!((s.selected.iter().cloned().collect::<Vec<_>>(), s.anchor), (vec!["r5".to_string()], Some(5)));
     }
 
     #[test]

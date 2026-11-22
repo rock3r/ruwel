@@ -27,6 +27,15 @@ class ClickButtonTest {
     }
 
     @Test
+    fun aCtrlClickIsASecondaryClickOnMacOsOnly() {
+        val ctrl = step("""{"op": "click", "key": "k", "mods": ["shift", "ctrl"]}""")
+        assertEquals(ClickButton.Secondary, clickButton(ctrl, mac = true))
+        assertEquals(ClickButton.Primary, clickButton(ctrl, mac = false))
+        assertEquals(ClickButton.Primary, clickButton(step("""{"op": "click", "key": "k", "mods": ["meta"]}"""), mac = true))
+        assertEquals(ClickButton.Middle, clickButton(step("""{"op": "click", "key": "k", "button": "middle", "mods": ["ctrl"]}"""), mac = true))
+    }
+
+    @Test
     fun anUnknownButtonOrAButtonOnAnotherStepFails() {
         assertFailsWith<IllegalStateException> { clickButton(step("""{"op": "click", "key": "k", "button": "back"}""")) }
         assertFailsWith<IllegalArgumentException> { clickButton(step("""{"op": "move", "key": "k", "button": "middle"}""")) }

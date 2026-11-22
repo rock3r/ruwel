@@ -92,11 +92,18 @@ impl LazyTree {
     }
     /// A press on the row keyed `key`, as the list's.
     fn press(&mut self, key: &str, mods: Mods) {
+        self.select_with(|lrows, sel| list_selection::press(lrows, sel, SelectionMode::Multiple, Bindings::host(), mods, key));
+    }
+    /// A secondary press on the row keyed `key`, as the list's (`list_selection::secondary_press`).
+    fn secondary_press(&mut self, key: &str) {
+        self.select_with(|lrows, sel| list_selection::secondary_press(lrows, sel, SelectionMode::Multiple, key));
+    }
+    fn select_with(&mut self, f: impl FnOnce(&[list_selection::ListRow], &mut list_selection::ListSelection)) {
         let rows = self.rows();
         let lrows = tree::list_rows(&rows);
         let mut sel = self.selection.clone();
         self.reconcile(&lrows, &mut sel);
-        list_selection::press(&lrows, &mut sel, SelectionMode::Multiple, Bindings::host(), mods, key);
+        f(&lrows, &mut sel);
         list_selection::sync_anchor(&lrows, &self.selection.selected, &mut sel);
         self.selection = sel;
         self.saw();
@@ -315,10 +322,19 @@ fn list_key(k: &Key) -> Option<ListKey> {
 /// when the pointer goes down on it, after it focuses the tree keyed `tree`, and `up` when the
 /// pointer comes up inside after going down there. A press while the tree's search shows takes the
 /// focus off its input, which hides the search (`dismissOnLoseFocus`): it hides first, so the tree
-/// is back in the Tab order and takes the focus.
+/// is back in the Tab order and takes the focus. A secondary press on it, which Rune reports only on
+/// its release, runs `secondary` when it goes down, as Jewel's row handles the press (0.43), then
+/// focuses the tree, as a primary one does: `secondary` is the row's [`TreeState`] secondary press.
 fn press_layer<S: super::HasIx, Q: SearchAccessor<S>, T: TreeAccessor<S>>(tree: &'static str, hide: Option<(T, Q)>, down: impl Fn(&mut S, &mut rune::Tx) + 'static,
-                           up: impl Fn(&mut S, &mut rune::Tx) + 'static) -> El {
+                           up: impl Fn(&mut S, &mut rune::Tx) + 'static, secondary: impl Fn(&mut S) + 'static) -> El {
     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden()
+        .on_any_press(move |s: &mut S, seen: rune::el::PressSeen, tx| {
+            if !seen.on_self || seen.button != rune::PointerButton::Secondary || super::inspector::is_picking_active() { return }
+            tx.instant();
+            if let Some((t, a)) = hide { speed_search::hide_on_focus_loss(s, Searched::<super::selectable_list::ListAccess<S>, _>::Tree(t), a) }
+            secondary(s);
+            tx.focus(tree, false)
+        })
         .on_drag(move |s: &mut S, d, tx| { super::interaction::note_press(s, d.phase); match d.phase {
             rune::Phase::Down => {
                 tx.instant();
@@ -348,7 +364,7 @@ fn tree_row<S: super::HasIx, Q: SearchAccessor<S>, T: TreeAccessor<S>>(t: &Theme
     // The row's own click (`clickable` on the content, BasicLazyTree.kt:205-214): a click or, the
     // second time within 500 ms on this row, a double click, which opens or closes a node. Either
     // way the row becomes the anchor (`lastActiveItemIndex = index`).
-    let (k1, k2) = (key.clone(), key.clone());
+    let (k1, k2, k3) = (key.clone(), key.clone(), key.clone());
     let node = r.node;
     let content_press = press_layer(tree_key, hide,
         move |s: &mut S, tx| access.get_mut(s).press(&k1, mods(tx)),
@@ -360,20 +376,22 @@ fn tree_row<S: super::HasIx, Q: SearchAccessor<S>, T: TreeAccessor<S>>(t: &Theme
             tr.selection.anchor = tr.rows().iter().position(|r| r.key == k2);
             tr.saw();
             match click { Click::Single => access.on_click(s, &k2), Click::Double => access.on_double_click(s, &k2) }
-        });
+        },
+        move |s: &mut S| access.get_mut(s).secondary_press(&k3));
     // The content (the chevron, the gap and the label) is the node Jewel's tree dump keys: the row
     // merges its text into it, with "expanded" or "collapsed" for a node. The item around it, the
     // whole row with its paddings, has no key and no role.
     let mut content = row().key(key.clone()).label(r.label.clone()).role("group").center_y().child(content_press);
     if r.node {
         content = content.description(if r.open { "expanded" } else { "collapsed" });
-        let (k1, k2, k3) = (key.clone(), key.clone(), key.clone());
+        let (k1, k2, k3, k4) = (key.clone(), key.clone(), key.clone(), key.clone());
         // The chevron's own `clickable` (BasicLazyTree.kt:218-227): it opens or closes the node and
         // reports a double click; the press under it still selects the row and focuses the tree,
         // not the chevron (`keeps_text_selection`), as a click focuses no `clickable` in Compose.
         let chevron_press = press_layer(tree_key, hide,
             move |s: &mut S, tx| access.get_mut(s).press(&k1, mods(tx)),
-            move |s: &mut S, _| { access.get_mut(s).toggle(&k2); access.on_double_click(s, &k2) })
+            move |s: &mut S, _| { access.get_mut(s).toggle(&k2); access.on_double_click(s, &k2) },
+            move |s: &mut S| access.get_mut(s).secondary_press(&k4))
             .keeps_text_selection();
         // A `clickable` takes focus from the keyboard on the desktop, so Tab goes from the tree to
         // each node's chevron in turn, with no ring (`indication = null`), and Space or Enter does
@@ -404,8 +422,9 @@ fn tree_row<S: super::HasIx, Q: SearchAccessor<S>, T: TreeAccessor<S>>(t: &Theme
         let (top, bottom) = (if r.prev_selected { 0.0 } else { rad }, if r.next_selected { 0.0 } else { rad });
         background = background.fill(bg).corners([top, top, bottom, bottom]);
     }
-    let k1 = key;
-    let row_press = press_layer(tree_key, hide, move |s: &mut S, tx| access.get_mut(s).press(&k1, mods(tx)), |_: &mut S, _| {});
+    let (k1, k2) = (key.clone(), key);
+    let row_press = press_layer(tree_key, hide, move |s: &mut S, tx| access.get_mut(s).press(&k1, mods(tx)), |_: &mut S, _| {},
+        move |s: &mut S| access.get_mut(s).secondary_press(&k2));
     let item = el().role("group").min_h(m.element_min_height)
         .pl(lm.outer_padding.start).pr(lm.outer_padding.end).pt(lm.outer_padding.top).pb(lm.outer_padding.bottom)
         .child(row_press).child(background);
@@ -486,6 +505,28 @@ mod tests {
     }
     fn keys(rt: &Runtime<St>) -> Vec<String> { rt.state.tree.rows().iter().map(|r| r.key.to_string()).collect() }
     fn selected(rt: &Runtime<St>) -> Vec<String> { rt.state.tree.selected_keys().into_iter().map(String::from).collect() }
+
+    /// A secondary press on a row, as the list's (#483): it selects only an unselected row and
+    /// focuses the tree, and leaves a selection that holds the row as it is. It doesn't open or
+    /// close a node and reports no click.
+    #[test]
+    fn a_secondary_press_selects_only_an_unselected_row() {
+        let mut rt = runtime();
+        click_label(&mut rt, "e");
+        let r = rect(&rt, "f");
+        let (x, y) = (r[0] + 4.0, r[1] + r[3] / 2.0);
+        rt.pointer_move(x, y); rt.secondary_down(x, y); rt.secondary_up(x, y); settle(&mut rt);
+        assert_eq!(selected(&rt), ["f"]);
+        assert!(rt.state.tree.focused);
+        rt.pointer_move(x, y); rt.secondary_down(x, y); rt.secondary_up(x, y); settle(&mut rt);
+        assert_eq!(selected(&rt), ["f"], "a second one on the selected row changes nothing");
+        let r = rect(&rt, "a");
+        let (x, y) = (r[0] + 22.0, r[1] + r[3] / 2.0);
+        rt.pointer_move(x, y); rt.secondary_down(x, y); rt.secondary_up(x, y); settle(&mut rt);
+        assert_eq!(selected(&rt), ["a"]);
+        assert!(keys(&rt).contains(&"b".to_string()), "the node stays open");
+        assert_eq!(rt.state.clicks, ["e"], "only the primary click reported a click");
+    }
 
     #[test]
     fn right_opens_left_closes_and_otherwise_they_move() {
