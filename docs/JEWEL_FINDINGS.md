@@ -1161,3 +1161,35 @@ them. `rune-intui/tests/jsvg_patched.rs` compares Ruwel with saved output of the
 change in Ruwel but not one in Jewel or in the platform; the reproduction above does. Before either
 renderer changes, the root's place in the contract has to be decided: keeping the older Swing
 contract would mean changing Jewel.
+
+### A checkbox's content slot is top-aligned, and a radio button's is spread out and centred
+
+- **Status:** open, not reported upstream yet
+- **Found:** 2026-11-22, while working on #513 (content slots for checkboxes and radio buttons)
+- **Jewel version:** 0.43.0, built from source at `38b420a7`
+- **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/Checkbox.kt`, `CheckboxImpl` (from line 581): the slot goes in `Row(contentModifier) { content() }` (line 670). `RadioButton.kt`, `RadioButtonImpl` (from line 286): `content()` is called straight in the row that holds the circle (lines 358 to 377).
+- **Certainty:** read in source and measured in the `checkbox_slots` parity fixture
+
+**What happens.** `CheckboxRow { content }` and `RadioButtonRow { content }` lay out the same slot in two
+ways. A checkbox wraps the slot in a `Row` of its own, with the default `Alignment.Top` and no spacing, so
+a 16 dp icon beside a 15.5 dp line of text sits half a point higher than the text's centre, whatever the
+row's `verticalAlignment` says. A radio button calls `content()` straight in its own row, so each child of
+the slot is spaced `iconContentGap` (4 dp) from the next and centred by `verticalAlignment`: the same
+content is 4 dp wider per child in a radio button, and centred.
+
+**What should happen.** Both should lay out the slot alike, as the `RowScope` they pass suggests: in the
+control's row, aligned by `verticalAlignment`, with the spacing the caller gives.
+
+**How we found it.** The `checkbox_slots` fixture puts an icon beside a label in both. Laid out as one
+row, Ruwel's radio buttons were 4 points narrower than Jewel's, and Ruwel's checkbox icons half a point
+lower, until the fixture copied each of Jewel's layouts.
+
+**Minimal repro.** Inside `IntUiTheme`, draw
+`CheckboxRow(true, {}) { Icon(AllIconsKeys.General.Add, null, Modifier.padding(end = 4.dp)); Text("Add") }`
+and the same content in `RadioButtonRow(true, {})`. The radio button is 4 dp wider, and its icon is
+centred on the text where the checkbox's is aligned to the top.
+
+**Effect on Ruwel.** `checkbox_with` and `radio_with` place the slot's one element after the box or the
+circle, `icon_content_gap` away, centred in the row. An app that needs Jewel's exact layout writes it in
+the slot: `rune-intui/src/fixtures/checkbox_slots.rs` aligns a checkbox's slot row to the top and adds
+`icon_content_gap` to a radio button's gap.
