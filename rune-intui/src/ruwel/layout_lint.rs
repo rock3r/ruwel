@@ -773,8 +773,10 @@ pub fn lint_hover_stability(rest: &[ElementInfo], hovered: &[ElementInfo]) -> Ve
             cur = a;
         }
     }
+    // An element that animates in a loop (`El::looping`, such as an indeterminate progress bar's
+    // strip) is somewhere else in each frame, hovered or not (#564).
     fn eligible(els: &[ElementInfo], by_path: &HashMap<&str, usize>, e: &ElementInfo) -> bool {
-        !e.exiting && !e.virtual_extent && !is_inline_span(&e.path) && !in_popup(els, by_path, e)
+        !e.exiting && !e.virtual_extent && e.loop_phase.is_none() && !is_inline_span(&e.path) && !in_popup(els, by_path, e)
     }
 
     let by_rest = index_paths(rest);
@@ -3337,5 +3339,22 @@ mod tests {
             Vec::new(),
             "pinned hover underline and popup layer opening on hover must pass"
         );
+    }
+
+    /// An indeterminate progress bar's strip slides in a loop, so it is somewhere else in each frame,
+    /// hovered or not: the hover check skips looping elements (#564).
+    #[test]
+    fn hover_stability_skips_elements_that_loop() {
+        fn view(_: &(), cx: &mut Cx<()>) -> El {
+            let t = crate::ruwel::Theme::light();
+            col().w_full().h_full().padding(12.0)
+                .child(crate::ruwel::indeterminate_horizontal_progress_bar(&t, 200.0, cx.env().scale))
+        }
+        let mut rest = crate::ruwel::fonts::runtime((), view, VIEW, Env::new(false, 2.0));
+        rest.frame(0.0);
+        let mut later = crate::ruwel::fonts::runtime((), view, VIEW, Env::new(false, 2.0));
+        later.frame(0.0);
+        later.frame(0.4);
+        assert_eq!(lint_hover_stability(&rest.elements(), &later.elements()), Vec::new());
     }
 }

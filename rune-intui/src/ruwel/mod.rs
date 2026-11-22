@@ -76,7 +76,7 @@ pub use group_header::group_header;
 pub use info_text::info_text;
 pub use inspector::{HasInspector, Inspector, InspectorShortcuts};
 pub use link::{external_link, link};
-pub use progress_bar::{horizontal_progress_bar, indeterminate_horizontal_progress_bar, indeterminate_horizontal_progress_bar_at};
+pub use progress_bar::{horizontal_progress_bar, indeterminate_horizontal_progress_bar, indeterminate_horizontal_progress_bar_at, indeterminate_horizontal_progress_bar_filling};
 pub use scrollable_container::{HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container};
 pub use segmented_control::{segmented_control, segmented_control_with};
 pub use slider::slider;

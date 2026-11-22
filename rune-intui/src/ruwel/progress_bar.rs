@@ -4,7 +4,8 @@
 //! As Jewel's: a box at least `min_height` tall, clipped to a fully rounded shape, that draws the
 //! track colour, then the progress colour from the start edge over `progress` of its width, as a
 //! rounded rectangle with the same corner. Jewel gives the bar no semantics, so accessibility tools
-//! do not see it, and neither do they see Ruwel's. The caller gives the bar its width.
+//! do not see it, and neither do they see Ruwel's. The caller gives the bar its width, as Jewel's
+//! takes it from its modifier: `.w(...)`, or `.w_full()` to fill the parent (`fillMaxWidth()`).
 //!
 //! IndeterminateHorizontalProgressBar draws the track, then a horizontal gradient from the base
 //! colour to the highlight colour over `indeterminate_highlight_width`, mirrored to repeat
@@ -20,6 +21,9 @@
 //! `Cx::time_scale(0.0)`; under Reduce Motion it holds the middle of the sweep.
 //! [`indeterminate_horizontal_progress_bar_at`] draws one given moment instead, for tests and the
 //! parity fixture.
+//!
+//! The indeterminate bar takes a width, or fills its parent with
+//! [`indeterminate_horizontal_progress_bar_filling`], which reads the width it was laid out at.
 //!
 //! Jewel takes the highlight width's dp value as pixels (`highlightWidth.value` in the draw scope),
 //! so the highlight is 140 pixels wide on every display: 70 points at 2x. Ruwel does the same, with
@@ -94,11 +98,37 @@ fn mix_srgb(a: rune::Color, b: rune::Color, t: f32) -> rune::Color {
 /// A Jewel `IndeterminateHorizontalProgressBar` `width` points wide, on a display of `scale` pixels
 /// a point (`cx.env().scale`), that moves by itself from the moment it appears.
 pub fn indeterminate_horizontal_progress_bar(t: &Theme, width: f32, scale: f32) -> El {
+    indeterminate_strip(t, row().w(width), width, scale)
+}
+
+/// [`indeterminate_horizontal_progress_bar`] as wide as its parent gives it, as Jewel's bar with
+/// `Modifier.fillMaxWidth()` (#564). The highlight's pattern and its sweep depend on the width, so
+/// the bar is keyed `key` and reads the width it was laid out at (`rune::memo::layout_size`): until
+/// its first layout it draws the track alone, and it follows the parent as it resizes.
+pub fn indeterminate_horizontal_progress_bar_filling(t: &Theme, key: impl Into<super::UiKey>, scale: f32) -> El {
+    let key: super::UiKey = key.into();
+    let bar = row().key(key.as_str()).w_full();
+    match rune::memo::layout_size(&key).map(|[w, _]| w).filter(|w| *w > 0.0) {
+        Some(width) => indeterminate_strip(t, bar, width, scale),
+        None => {
+            let style = &t.horizontal_progress_bar;
+            let h = style.metrics.min_height;
+            let radius = style.metrics.corner_size.resolve(h, h);
+            bar.h(h).radius(radius).clip_rounded(radius).fill(style.colors.track)
+        }
+    }
+}
+
+/// The indeterminate bar on `bar`, which has its width: the track, and the sliding strip for a bar
+/// `width` points wide.
+fn indeterminate_strip(t: &Theme, bar: El, width: f32, scale: f32) -> El {
     let style = &t.horizontal_progress_bar;
     let h = style.metrics.min_height;
     let radius = style.metrics.corner_size.resolve(h, h);
-    let bar = row().w(width).h(h).radius(radius).clip_rounded(radius).fill(style.colors.track);
-    let Some(spec) = indeterminate_loop(t, width, scale) else { return indeterminate_horizontal_progress_bar_at(t, width, 0.0, scale) };
+    let bar = bar.h(h).radius(radius).clip_rounded(radius).fill(style.colors.track);
+    let Some(spec) = indeterminate_loop(t, width, scale) else {
+        return bar.linear_gradient(std::f32::consts::FRAC_PI_2, indeterminate_stops(t, width, 0.0, scale))
+    };
     // Two highlight widths: one period of the mirrored pattern.
     let period = 2.0 * style.metrics.indeterminate_highlight_width / scale;
     let strip = el().w(width + period).h(h).absolute(-period, 0.0).pixel_snap(false)
@@ -170,5 +200,29 @@ mod tests {
         let half = indeterminate_stops(&t, 280.0, 400.0, 2.0);
         assert_eq!(half[0], (0.0, c.indeterminate_highlight), "{half:?}");
         assert!(half.iter().any(|&(p, col)| (p - 0.25).abs() < 1e-6 && col == c.indeterminate_base), "{half:?}");
+    }
+
+    /// The filling bar is as wide as its parent, and its strip is sized for that width, also after the
+    /// parent resizes (#564).
+    #[test]
+    fn the_filling_bar_takes_its_parents_width() {
+        struct S { w: f32 }
+        fn view(s: &S, cx: &mut rune::Cx<S>) -> El {
+            let t = Theme::light();
+            rune::col().w_full().h_full().items_start()
+                .child(rune::col().w(s.w).child(indeterminate_horizontal_progress_bar_filling(&t, "bar", cx.env().scale)))
+        }
+        let mut rt = crate::ruwel::fonts::runtime(S { w: 300.0 }, view, (400.0, 100.0), rune::Env::new(false, 2.0));
+        let period = 2.0 * Theme::light().horizontal_progress_bar.metrics.indeterminate_highlight_width / 2.0;
+        for w in [300.0, 180.0] {
+            rt.update(|s, tx| { tx.instant(); s.w = w });
+            rt.frame(0.0);
+            rt.frame(0.0);
+            let els = rt.elements();
+            let bar = els.iter().find(|e| e.key.as_deref() == Some("bar")).expect("bar");
+            assert_eq!(bar.rect[2], w);
+            let strip = els.iter().find(|e| e.loop_phase.is_some()).expect("the sliding strip");
+            assert!((strip.rect[2] - (w + period)).abs() < 0.01, "{w}: strip {:?}", strip.rect);
+        }
     }
 }
