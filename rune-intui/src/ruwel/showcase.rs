@@ -248,6 +248,12 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
                 .child(icon_button(s, t, icons, scale, "ib_refresh", "Refresh", AllIconsKeys::Actions::Refresh, true, |s| s.clicks += 1))
                 .child(icon_button(s, t, icons, scale, "ib_run_off", "Run", AllIconsKeys::Actions::Execute, false, |_| {}))
                 .child(caption(t, "Icon buttons (IconButton), the last one disabled".into())))
+            // An icon button built with its content in a slot (#516): an icon beside a label.
+            .child(row().gap(8.0).center_y()
+                .child(super::IconButton::new("ib_new", "New file").content(|c| row().gap(4.0).center_y()
+                    .child(super::IconButton::<App>::slot_icon(c, icons, AllIconsKeys::General::Add, 16.0, scale)).child(c.text("New file")))
+                    .on_click(|s: &mut App| s.clicks += 1).view(s, t, icons, scale))
+                .child(caption(t, "An icon button slot with a label".into())))
             .child(row().gap(8.0).center_y()
                 .child(selectable_icon_button(s, t, icons, scale, "sib_list", "Show as list", AllIconsKeys::Actions::ListFiles, s.view == 0, true, |s| s.view = 0))
                 .child(selectable_icon_button(s, t, icons, scale, "sib_tree", "Show as tree", AllIconsKeys::Actions::ShowAsTree, s.view == 1, true, |s| s.view = 1))

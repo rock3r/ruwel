@@ -154,6 +154,39 @@ An icon button is activated the same way as the other buttons: the pointer click
 and Space or Enter clicks it once when the key comes up. Moving focus on while the key is down ends
 the press without a click. A disabled icon button takes no input, and Tab skips it.
 
+### Icon button slots
+
+`IconButton` builds an icon button step by step, for what the functions above don't take (#516):
+content in a slot instead of an icon, such as an icon beside a label, as Jewel's
+`IconButton(onClick) { content }`; an icon size other than 16 points; a style other than the
+theme's `icon_button`, such as a text field's; and a click that gets the transaction:
+
+```rust
+IconButton::new("new", "New file")
+    .content(|c| row().gap(4.0).center_y()
+        .child(IconButton::<App>::slot_icon(c, icons, AllIconsKeys::General::Add, 16.0, scale))
+        .child(c.text("New file")))
+    .on_click(|s: &mut App| s.new_file())
+    .view(s, t, icons, scale)
+```
+
+`.icon(key)` and `.content(slot)` replace each other, and so do the kinds: `.kind(IconButtonKind::
+Toggleable(on))` and the others make it a selectable, toggleable or action button, plain by
+default. The functions above are this builder in one line each. Jewel's icon button gives its
+content no colour of its own, so the slot's `Content` holds the theme's content colour, and Jewel
+greys a disabled icon button's whole content (`disabledAppearance`). Rune has no filter for a
+subtree, so a disabled button's `Content.color` is that colour through the same grey filter, and
+`IconButton::slot_icon` draws an icon greyed with it.
+
+The `icon_button_slots` parity fixture puts an icon beside a label in an icon button, enabled and
+disabled, a 20-point icon in another, and a third in the text field's style, light and dark, and
+compares them with Jewel's at rest, hovered and pressed; its scenario clicks them.
+`the_builder_takes_a_slot_a_size_a_style_and_a_click_with_its_transaction` checks the slot's
+colours, the icon size, the style and the click. The showcase's Buttons page has an icon button
+with an icon and a label in its slot.
+
+![Icon buttons with an icon beside a label, a 20-point icon and the text field's style, and a disabled one, in a light and a dark block](img/icon-button-slots.png)
+
 ### How icon buttons are tested
 
 The `icon_buttons` parity fixture shows Settings, Refresh and a disabled Run, once in a light block

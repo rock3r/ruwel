@@ -3,10 +3,13 @@
 //! `SelectableIconActionButton.kt`, `ToggleableIconActionButton.kt`, the overloads without a
 //! tooltip): an icon with no label and no tooltip, which shows its state through its fill and border. It has no focus outline: the focused fill and border show focus. A disabled icon
 //! button draws its icon with Jewel's disabled appearance, the theme's gray filter.
-use super::activation::on_activation_keys;
+use super::activation::on_activation_keys_tx;
+use super::content::Content;
 use super::icons::{IconHints, IconKey};
+use super::theme::IconButtonStyle;
 use super::{HasIx, Icons, Theme, interactive};
 use rune::{El, row};
+use std::rc::Rc;
 
 /// The size Jewel's `Icon` draws an icon at when nothing sets one.
 const ICON_SIZE: f32 = 16.0;
@@ -81,10 +84,23 @@ pub fn toggleable_icon_action_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, 
     icon_button_impl(s, t, icons, scale, key, label, icon, Kind::ToggleableAction(on), enabled, on_toggle)
 }
 
-/// Which of Jewel's icon buttons to draw. The action kinds stroke their icon in the foreground
-/// colour, which is unspecified, so no stroke, unless the button is selected and active.
-#[derive(Clone, Copy)]
-enum Kind { Plain, Selectable(bool), Toggleable(bool), SelectableAction(bool), ToggleableAction(bool) }
+/// Which of Jewel's icon buttons to draw: its role, its colours and, for the action kinds, the
+/// stroke of its icon. The action kinds stroke their icon in the foreground colour, which is
+/// unspecified, so no stroke, unless the button is selected and active.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IconButtonKind {
+    /// `IconButton` and `IconActionButton`: a button.
+    Plain,
+    /// `SelectableIconButton`: one option of a group, selected or not.
+    Selectable(bool),
+    /// `ToggleableIconButton`: on or off.
+    Toggleable(bool),
+    /// `SelectableIconActionButton`: a selectable one whose icon is stroked when selected and active.
+    SelectableAction(bool),
+    /// `ToggleableIconActionButton`: a toggleable one whose icon is stroked when on and active.
+    ToggleableAction(bool),
+}
+use IconButtonKind as Kind;
 
 impl Kind {
     /// The selected (or on) state, for the kinds that have one.
@@ -108,49 +124,144 @@ pub(crate) fn rgba(c: rune::Color) -> [u8; 4] {
 #[track_caller]
 fn icon_button_impl<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str,
                               icon: IconKey, kind: Kind, enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static) -> El {
-    let st = s.ix().state(key, enabled);
-    let (m, c) = (&t.icon_button.metrics, &t.icon_button.colors);
-    let (background, border, stroke) = match kind.selected() {
-        None => (c.background_for(st), c.border_for(st), None),
-        Some(on) => {
-            let st = st.with_selected(on);
-            let stroke = if kind.strokes() { c.selectable_foreground_for(st) } else { None };
-            (c.selectable_background_for(st), c.selectable_border_for(st), stroke)
-        }
-    };
-    let hints = IconHints::int_ui(t.is_dark);
-    let glyph = if enabled {
-        match stroke {
-            Some(color) => icons.icon_themed_stroked(icon.new_ui_path(), &hints, ICON_SIZE, scale, rgba(color)),
-            None => icons.icon_themed(icon.new_ui_path(), &hints, ICON_SIZE, scale),
-        }
-    } else {
-        let d = &t.disabled_appearance_values;
-        icons.icon_disabled(icon.new_ui_path(), &hints, ICON_SIZE, scale, [d.brightness, d.contrast, d.alpha])
-    };
-    // An image inside the button, as Jewel's `Icon` is: the parity run judges its pixels as an image.
-    let glyph = glyph.role("image");
-    // Jewel's roles: `clickable` with the button role, `selectable` with the radio button role and
-    // `toggleable` with the checkbox role.
-    let b = row().key(key).label(label).focusable(enabled).disabled(!enabled);
-    let mut b = match kind {
-        Kind::Plain => b.role("button"),
-        Kind::Selectable(on) | Kind::SelectableAction(on) => b.role("radio").checked(on),
-        Kind::Toggleable(on) | Kind::ToggleableAction(on) => b.role("checkbox").checked(on),
+    IconButton::new(key, label).icon(icon).kind(kind).enabled(enabled).on_click(on_click).view(s, t, icons, scale)
+}
+
+/// `color` through Jewel's disabled appearance (`icons::paint::disabled_appearance`), as a disabled
+/// icon button greys its content.
+fn disabled_color(t: &Theme, color: rune::Color) -> rune::Color {
+    let d = &t.disabled_appearance_values;
+    let mut px = rgba(color);
+    super::icons::paint::disabled_appearance(&mut px, d.brightness, d.contrast, d.alpha);
+    rune::color::hex(&format!("#{:02x}{:02x}{:02x}{:02x}", px[0], px[1], px[2], px[3])).unwrap_or(color)
+}
+
+/// A click handler that gets the transaction.
+type OnClickTx<S> = Rc<dyn Fn(&mut S, &mut rune::Tx)>;
+
+/// What an icon button shows: one of the platform's icons, or content of the app's.
+enum Body<'a> { Icon(IconKey), Content(Box<dyn FnOnce(&Content) -> El + 'a>) }
+
+/// A Jewel icon button, built step by step (#516): what it shows (`icon`, or `content` in a slot
+/// such as an icon beside a text), the icon's size, its style (the theme's `icon_button` by
+/// default, or the title bar's or a text field's), its kind, whether it is enabled, and what a click
+/// does, with or without the transaction. The setters that choose between options replace each
+/// other: the last `icon` or `content`, and the last `kind`, wins.
+///
+/// ```ignore
+/// IconButton::new("run", "Run").icon(AllIconsKeys::Actions::Execute).icon_size(20.0)
+///     .kind(IconButtonKind::Toggleable(s.running)).on_click(|s: &mut App| s.running ^= true)
+///     .view(s, t, icons, scale)
+/// ```
+pub struct IconButton<'a, S> {
+    key: &'static str,
+    label: &'static str,
+    body: Body<'a>,
+    icon_size: f32,
+    style: Option<&'a IconButtonStyle>,
+    kind: Kind,
+    enabled: bool,
+    on_click: Option<OnClickTx<S>>,
+}
+
+impl<'a, S: HasIx> IconButton<'a, S> {
+    /// An enabled plain icon button keyed `key` that shows nothing yet. `label` names it for
+    /// accessibility, as the icon's content description does in Jewel.
+    pub fn new(key: &'static str, label: &'static str) -> Self {
+        IconButton { key, label, body: Body::Content(Box::new(|_| rune::el())), icon_size: ICON_SIZE, style: None,
+                     kind: Kind::Plain, enabled: true, on_click: None }
     }
-        .min_w(m.min_size.width).min_h(m.min_size.height)
-        .pl(m.padding.start).pr(m.padding.end).pt(m.padding.top).pb(m.padding.bottom)
-        .radius(m.corner_size).center().no_focus_ring()
-        .child(glyph);
-    if let Some(bg) = background { b = b.fill(bg); }
-    if let Some(border) = border { b = b.border(m.border_width, border); }
-    let b = interactive::<S>(b, key, enabled);
-    if !enabled { return b; }
-    let press = on_click.clone();
-    let b = b.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s) });
-    // The keyboard, as Compose's `clickable`, `selectable` and `toggleable`: Space and Enter activate
-    // the icon button on release.
-    on_activation_keys::<S>(b, key, on_click)
+    /// Shows `icon`, as `IconButton { Icon(icon, label) }`, drawn with the theme's icon data, with
+    /// Jewel's disabled appearance when disabled and the action kinds' stroke. Replaces `content`.
+    pub fn icon(mut self, icon: IconKey) -> Self { self.body = Body::Icon(icon); self }
+    /// Shows `content` in a slot, as `IconButton { content }`: a function of the button's
+    /// [`Content`], the theme's content colour, as Jewel's icon button provides none of its own,
+    /// and its state. Jewel centres the content in a `Box`; put an icon beside a text in a row.
+    /// Replaces `icon`.
+    pub fn content(mut self, content: impl FnOnce(&Content) -> El + 'a) -> Self { self.body = Body::Content(Box::new(content)); self }
+    /// An icon for the slot of [`IconButton::content`]: the platform icon `icon` at `size`, drawn
+    /// with the theme's icon data, and with Jewel's disabled appearance when the button is disabled,
+    /// as Jewel greys a disabled icon button's whole content.
+    pub fn slot_icon(c: &Content, icons: &Icons, icon: IconKey, size: f32, scale: f32) -> El {
+        let hints = IconHints::int_ui(c.theme.is_dark);
+        let d = &c.theme.disabled_appearance_values;
+        if c.state.enabled { icons.icon_themed(icon.new_ui_path(), &hints, size, scale) }
+        else { icons.icon_disabled(icon.new_ui_path(), &hints, size, scale, [d.brightness, d.contrast, d.alpha]) }
+    }
+    /// The size `icon` draws at, 16 points by default, as Jewel's `Icon` without a size.
+    pub fn icon_size(mut self, size: f32) -> Self { self.icon_size = size; self }
+    /// The style instead of the theme's `icon_button`: the title bar's, a text field's, or the app's.
+    pub fn style(mut self, style: &'a IconButtonStyle) -> Self { self.style = Some(style); self }
+    /// Which of Jewel's icon buttons it is; plain by default.
+    pub fn kind(mut self, kind: Kind) -> Self { self.kind = kind; self }
+    pub fn enabled(mut self, enabled: bool) -> Self { self.enabled = enabled; self }
+    /// What a click, Space or Enter does. It may capture what it needs. Replaces `on_click_tx`.
+    pub fn on_click(self, f: impl Fn(&mut S) + 'static) -> Self { self.on_click_tx(move |s: &mut S, _: &mut rune::Tx| f(s)) }
+    /// [`IconButton::on_click`] with the transaction. Replaces `on_click`.
+    pub fn on_click_tx(mut self, f: impl Fn(&mut S, &mut rune::Tx) + 'static) -> Self { self.on_click = Some(Rc::new(f)); self }
+
+    /// The button.
+    #[track_caller]
+    pub fn view(self, s: &S, t: &Theme, icons: &Icons, scale: f32) -> El {
+        let IconButton { key, label, body, icon_size, style, kind, enabled, on_click } = self;
+        let st = s.ix().state(key, enabled);
+        let style = style.unwrap_or(&t.icon_button);
+        let (m, c) = (&style.metrics, &style.colors);
+        let (background, border, stroke) = match kind.selected() {
+            None => (c.background_for(st), c.border_for(st), None),
+            Some(on) => {
+                let st = st.with_selected(on);
+                let stroke = if kind.strokes() { c.selectable_foreground_for(st) } else { None };
+                (c.selectable_background_for(st), c.selectable_border_for(st), stroke)
+            }
+        };
+        let child = match body {
+            Body::Icon(icon) => {
+                let hints = IconHints::int_ui(t.is_dark);
+                let glyph = if enabled {
+                    match stroke {
+                        Some(color) => icons.icon_themed_stroked(icon.new_ui_path(), &hints, icon_size, scale, rgba(color)),
+                        None => icons.icon_themed(icon.new_ui_path(), &hints, icon_size, scale),
+                    }
+                } else {
+                    let d = &t.disabled_appearance_values;
+                    icons.icon_disabled(icon.new_ui_path(), &hints, icon_size, scale, [d.brightness, d.contrast, d.alpha])
+                };
+                // An image inside the button, as Jewel's `Icon` is: the parity run judges its pixels as an image.
+                glyph.role("image")
+            }
+            // Jewel greys a disabled icon button's whole content (`disabledAppearance`), a filter on
+            // each pixel; Rune has no filter for a subtree, so the slot gets the content colour
+            // through the same filter, and draws its icons with [`IconButton::slot_icon`].
+            Body::Content(content) => {
+                let color = if enabled { t.content_color } else { disabled_color(t, t.content_color) };
+                // The state the slot sees carries the kind's selection, as the colours above do.
+                let state = kind.selected().map_or(st, |on| st.with_selected(on));
+                content(&Content { color, font: t.body(), state, theme: t })
+            }
+        };
+        // Jewel's roles: `clickable` with the button role, `selectable` with the radio button role and
+        // `toggleable` with the checkbox role.
+        let b = row().key(key).label(label).focusable(enabled).disabled(!enabled);
+        let mut b = match kind {
+            Kind::Plain => b.role("button"),
+            Kind::Selectable(on) | Kind::SelectableAction(on) => b.role("radio").checked(on),
+            Kind::Toggleable(on) | Kind::ToggleableAction(on) => b.role("checkbox").checked(on),
+        }
+            .min_w(m.min_size.width).min_h(m.min_size.height)
+            .pl(m.padding.start).pr(m.padding.end).pt(m.padding.top).pb(m.padding.bottom)
+            .radius(m.corner_size).center().no_focus_ring()
+            .child(child);
+        if let Some(bg) = background { b = b.fill(bg); }
+        if let Some(border) = border { b = b.border(m.border_width, border); }
+        let b = interactive::<S>(b, key, enabled);
+        let Some(on_click) = on_click.filter(|_| enabled) else { return b };
+        let press = on_click.clone();
+        let b = b.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s, tx) });
+        // The keyboard, as Compose's `clickable`, `selectable` and `toggleable`: Space and Enter activate
+        // the icon button on release.
+        on_activation_keys_tx::<S>(b, key, move |s: &mut S, tx: &mut rune::Tx| on_click(s, tx))
+    }
 }
 
 #[cfg(test)]
@@ -160,6 +271,79 @@ mod tests {
     use crate::ruwel::icons::AllIconsKeys;
     use rune::{Cx, Env};
     use std::sync::Arc;
+
+    /// The builder's options (#516): a content slot that gets the theme's content colour, greyed
+    /// by Jewel's disabled appearance when the button is disabled (black text becomes #AEAEAE in
+    /// the light theme, as Jewel draws it); an icon size; a style; and a click with the transaction.
+    /// A slot sees the selection its kind gives it (Codex on #522): selected for a selected or an on
+    /// button of each selectable and toggleable kind, and not for a plain one.
+    #[test]
+    fn a_slot_sees_the_selection_of_its_kind() {
+        use std::cell::RefCell;
+        thread_local! { static SEEN: RefCell<Vec<(&'static str, bool)>> = const { RefCell::new(Vec::new()) }; }
+        #[derive(Default)]
+        struct K { ix: Ix }
+        impl HasIx for K {
+            fn ix(&self) -> &Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+        }
+        fn view(s: &K, _: &mut Cx<K>) -> El {
+            let t = Theme::light();
+            let icons = Icons::new(Arc::new(|| {}));
+            let mut r = row();
+            for (key, kind) in [("plain", IconButtonKind::Plain), ("sel", IconButtonKind::Selectable(true)), ("tog", IconButtonKind::Toggleable(true)),
+                                ("sel_act", IconButtonKind::SelectableAction(true)), ("tog_act", IconButtonKind::ToggleableAction(true)),
+                                ("off", IconButtonKind::Toggleable(false))] {
+                r = r.child(IconButton::new(key, key).kind(kind).content(move |c: &Content| {
+                    SEEN.with(|v| v.borrow_mut().push((key, c.state.selected)));
+                    rune::el()
+                }).view(s, &t, &icons, 2.0));
+            }
+            r
+        }
+        let mut rt = crate::ruwel::fonts::runtime(K::default(), view, (300.0, 60.0), Env::new(false, 2.0));
+        SEEN.with(|v| v.borrow_mut().clear());
+        rt.frame(0.0);
+        let seen = SEEN.with(|v| v.borrow().clone());
+        for (key, selected) in [("plain", false), ("sel", true), ("tog", true), ("sel_act", true), ("tog_act", true), ("off", false)] {
+            assert!(seen.contains(&(key, selected)), "{key}: {seen:?}");
+        }
+    }
+
+    #[test]
+    fn the_builder_takes_a_slot_a_size_a_style_and_a_click_with_its_transaction() {
+        #[derive(Default)]
+        struct B { ix: Ix, clicks: u32, woke: bool }
+        impl HasIx for B {
+            fn ix(&self) -> &Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+        }
+        thread_local! { static ICONS: Icons = Icons::new(Arc::new(|| {})).blocking(); }
+        fn view(s: &B, _: &mut Cx<B>) -> El {
+            let t = Theme::light();
+            ICONS.with(|i| row().gap(8.0)
+                .child(IconButton::new("on", "On").content(|c: &Content| c.text("On").key("on_text")).on_click(|s: &mut B| s.clicks += 1).view(s, &t, i, 2.0))
+                .child(IconButton::new("off", "Off").content(|c: &Content| c.text("Off").key("off_text")).enabled(false).view(s, &t, i, 2.0))
+                .child(IconButton::new("big", "Big").icon(AllIconsKeys::General::Add).icon_size(20.0)
+                    .style(&t.text_field.icon_button_style)
+                    .on_click_tx(|s: &mut B, tx: &mut rune::Tx| { s.woke = true; tx.instant() }).view(s, &t, i, 2.0)))
+        }
+        let t = Theme::light();
+        let mut rt = crate::ruwel::fonts::runtime(B::default(), view, (240.0, 60.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        let els = rt.elements();
+        let color = |k: &str| els.iter().find(|e| e.key.as_deref() == Some(k)).and_then(|e| e.text_color).expect(k);
+        assert_eq!(color("on_text"), t.content_color);
+        assert_eq!(color("off_text").hex(), "#aeaeaeff", "Jewel's disabled appearance of black text");
+        let big = els.iter().find(|e| e.key.as_deref() == Some("big")).unwrap().rect;
+        let m = &t.text_field.icon_button_style.metrics;
+        assert_eq!(big[2], (20.0 + m.padding.start + m.padding.end).max(m.min_size.width), "a 20-point icon in the text field style's padding");
+        for k in ["on", "big"] {
+            let (x, y) = rt.find(k).unwrap();
+            rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); rt.frame(0.0);
+        }
+        assert_eq!((rt.state.clicks, rt.state.woke), (1, true));
+    }
 
     /// A selected icon action button, a selected plain selectable icon button, an unselected icon
     /// action button and a toggleable icon action button that is on.

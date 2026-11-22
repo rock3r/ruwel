@@ -1,0 +1,11 @@
+{
+  "name": "click_and_keyboard",
+  "doc": "Icon buttons with an icon beside a label, a 20 pt icon and the text field's style (#516): a click on each enabled one runs it, a click on the disabled one does nothing, and Space runs the focused one again. Each runner records the clicks and the focus after every step.",
+  "steps": [
+    {"op": "click", "key": "ibs_add", "snap": "real_ibs_add_clicked"},
+    {"op": "click", "key": "ibs_big"},
+    {"op": "click", "key": "ibs_field", "snap": "real_ibs_field_clicked"},
+    {"op": "click", "key": "ibs_off"},
+    {"op": "key", "name": "Space"}
+  ]
+}

@@ -147,6 +147,7 @@ registry! {
     split_buttons,
     popup_wide,
     dropdown_links,
+    icon_button_slots,
     chip_slots,
     button_slots,
     checkbox_slots,
