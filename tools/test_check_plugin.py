@@ -14,13 +14,14 @@ class CheckPluginTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = pathlib.Path(self.tmp.name)
-        for rel in (cp.PLUGIN, cp.EVALS):
+        for rel in (cp.PLUGIN, cp.EVALS, cp.RUNE_EVALS):
             shutil.copytree(REPO / rel, self.root / rel, symlinks=True)
         for rel in (cp.CLAUDE_MARKETPLACE, cp.CODEX_MARKETPLACE):
             (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(REPO / rel, self.root / rel)
         (self.root / ".agents/skills").mkdir(parents=True, exist_ok=True)
         os.symlink("../../plugins/ruwel/skills/ruwel", self.root / cp.AGENTS_LINK)
+        os.symlink("../../plugins/ruwel/skills/rune", self.root / cp.RUNE_AGENTS_LINK)
         (self.root / ".claude").mkdir()
         os.symlink("../.agents/skills", self.root / cp.CLAUDE_LINK)
 
@@ -54,6 +55,11 @@ class CheckPluginTest(unittest.TestCase):
         os.symlink("../../plugins/ruwel/skills", self.root / cp.AGENTS_LINK)
         self.assertProblem("expected ../../plugins/ruwel/skills/ruwel")
 
+    def test_rune_agents_link_must_point_at_the_plugin_skill(self):
+        os.remove(self.root / cp.RUNE_AGENTS_LINK)
+        os.symlink("../../plugins/ruwel/skills", self.root / cp.RUNE_AGENTS_LINK)
+        self.assertProblem("expected ../../plugins/ruwel/skills/rune")
+
     def test_claude_skills_must_be_a_link(self):
         os.remove(self.root / cp.CLAUDE_LINK)
         self.assertProblem(".claude/skills: must be a relative symbolic link")
@@ -66,15 +72,16 @@ class CheckPluginTest(unittest.TestCase):
         (self.root / cp.PLUGIN / "skills/babysit-pr").mkdir()
         (self.root / cp.PLUGIN / "skills/babysit-pr/SKILL.md").write_text("---\nname: babysit-pr\n---\n")
         self.assertProblem("babysit-pr: must not ship in the plugin")
-        self.assertProblem("expected only ['ruwel']")
+        self.assertProblem("expected ['rune', 'ruwel']")
 
     def test_skill_name_must_match_folder(self):
-        path = self.root / cp.SKILL / "SKILL.md"
-        path.write_text(path.read_text().replace("name: ruwel", "name: other", 1))
+        path = self.root / cp.RUNE_SKILL / "SKILL.md"
+        path.write_text(path.read_text().replace("name: rune", "name: other", 1))
         self.assertProblem("name is 'other'")
 
-    def test_links_must_stay_in_the_skill(self):
+    def test_links_must_stay_in_the_plugin_skills(self):
         path = self.root / cp.SKILL / "SKILL.md"
+        self.assertEqual(cp.check(self.root), [])
         path.write_text(path.read_text() + "\nSee [the guide](../../../../docs/THEME.md).\n")
         self.assertProblem("does not point to a file in the skill")
 
@@ -92,6 +99,10 @@ class CheckPluginTest(unittest.TestCase):
         os.remove(self.root / cp.EVALS / "files/action_pill.rs")
         self.assertProblem("names files/action_pill.rs, which does not exist")
 
+    def test_rune_eval_files_must_exist(self):
+        os.remove(self.root / cp.RUNE_EVALS / "files/dual_filter_popups.rs")
+        self.assertProblem("names files/dual_filter_popups.rs, which does not exist")
+
     def test_ruwel_paths_must_exist(self):
         os.symlink(REPO / "rune-intui", self.root / "rune-intui")
         path = self.root / cp.SKILL / "SKILL.md"
@@ -106,6 +117,34 @@ class CheckPluginTest(unittest.TestCase):
     def test_ruwel_paths_are_skipped_without_sources(self):
         path = self.root / cp.SKILL / "SKILL.md"
         path.write_text(path.read_text() + "\n`ruwel::no_such_item`\n")
+        self.assertEqual(cp.check(self.root), [])
+
+    @unittest.skipUnless((REPO / cp.RUNE_SOURCES / "lib.rs").is_file(), "vendor/rune is not set up")
+    def test_rune_paths_must_exist(self):
+        os.symlink(REPO / "vendor", self.root / "vendor")
+        path = self.root / cp.RUNE_SKILL / "SKILL.md"
+        text = path.read_text()
+        # Re-exports, submodules, patched APIs and #[path = "..."] modules all resolve.
+        path.write_text(
+            text
+            + "\n`rune::App::new`, `rune::Spring::NONE`, `rune::InlineAlign`, "
+            + "`rune::color::{hex, srgb_decode}`, `rune::runtime::{popup_api, popup_surface}`, "
+            + "`rune::native_popup_probe`.\n"
+        )
+        self.assertEqual(cp.check(self.root), [])
+        # Missing items, private modules (`mod app;`) and `pub(crate)` items all fail.
+        path.write_text(
+            text
+            + "\n`rune::hex`, `rune::color::{hex, nope}`, `rune::app::App`, `rune::with_scene_clock`.\n"
+        )
+        self.assertProblem("rune::hex names hex")
+        self.assertProblem("rune::color::{hex, nope} names nope")
+        self.assertProblem("rune::app::App names app")
+        self.assertProblem("rune::with_scene_clock names with_scene_clock")
+
+    def test_rune_paths_are_skipped_without_vendor(self):
+        path = self.root / cp.RUNE_SKILL / "SKILL.md"
+        path.write_text(path.read_text() + "\n`rune::no_such_item`\n")
         self.assertEqual(cp.check(self.root), [])
 
 

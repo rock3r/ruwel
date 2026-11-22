@@ -73,7 +73,7 @@ cx.window_layout(anchor_key) -> Option<[f32; 4]> // [x, y, w, h] in window coord
 ruwel::inspector::enable_in_release() // 0-arg startup opt-in before window launch
 ```
 
-- **Launching an app:** start it with `ruwel::inspector::attach(spec, is_dark)`, or, with `rune::App::new(spec)` directly, call `.skia_pens(true)`. Compose places glyph pens on Skia's quarter pixels, where Rune's CoreText modes floor them to half pixels at Inter 13 and 2x, so without it a glyph after the first draws up to half a pixel left of Jewel's (#449). `ruwel::fonts::text_system` and `runtime` set it for headless tests.
+- **Launching an app:** start it with `ruwel::inspector::attach(spec, is_dark)`, or, with `rune::App::new(spec)` directly, call `.skia_pens(true)` **(Ruwel patch)**. Compose places glyph pens on Skia's quarter pixels, where Rune's CoreText modes floor them to half pixels at Inter 13 and 2x, so without it a glyph after the first draws up to half a pixel left of Jewel's (#449). `ruwel::fonts::text_system` and `runtime` set it for headless tests.
 
 ## Theme Tokens and Color Blending
 
@@ -84,7 +84,8 @@ ruwel::inspector::enable_in_release() // 0-arg startup opt-in before window laun
 
 ## Rune Element and Headless Test Helpers
 
-- **Builders:** `col()`, `row()`, `el()`, `text(s)` with `.font(t.body())`, `.color(c)`, `.rounded_lines()`, `.trim_lines()`, `.padding(f32)`, `.pl()`/`.pr()`/`.pt()`/`.pb()`, `.gap()`, `.w()`/`.h()`/`.min_w()`/`.min_h()`/`.w_full()`/`.h_full()`/`.grow(1.0)`, `.center()`, `.center_y()`, `.radius()`, `.fill()`, `.border(w, color)`, `.pin(left: Option<f32>, top, right, bottom)`, `.inert()`, `.a11y_hidden()`, `.role("button" | "switch" | ...)`, `.label(s)`, `.checked(bool)`, `.focusable(bool)`, `.disabled(bool)`, `.no_focus_ring()`, `.motion(rune::Spring::NONE)`, `.on_press_tx(...)`, `.on_key(...)`, `.on_key_up(...)`, `.on_key_preview(...)`.
-- **Activation keys:** Space is `Key::Text(t) if t == " "` and Enter is `Key::Enter` (press on key-down, activate on key-up when focused and pressed; ignore repeats with `!tx.key_repeat()`).
-- **Headless tests:** `let mut rt = ruwel::fonts::runtime(state, view, (w, h), Env::new(dark, scale));`
-  - `rt.frame(1.0 / 60.0) -> bool` (`moving`), `rt.wake_deadline() -> Option<_>`, `rt.find(key) -> Option<(f32, f32)>`, `rt.state.<field>`, `rt.key(KeyEvent { key, mods })`, `rt.key_up(KeyEvent { key, mods })`, `TextEdit::new("")`, `Key::Text("a".to_string())`.
+See [../../rune/SKILL.md](../../rune/SKILL.md) and [../../rune/references/core-and-layout.md](../../rune/references/core-and-layout.md) for `El` builders, key derivation, `Cx` layout reads, `Tx` actions, and `Runtime` loops. Ruwel-specific glue on `rune`:
+
+- **Jewel text metrics:** `text(s).font(t.body()).rounded_lines().trim_lines()` (`.trim_lines()` is a **Ruwel patch**).
+- **Overlay key preview:** `.on_key_preview(...)` **(Ruwel patch)** intercepts `Key::Escape` outer-to-inner before focused descendants.
+- **Headless runtime with Jewel fonts:** `let mut rt = ruwel::fonts::runtime(state, view, (w, h), Env::new(dark, scale));` (configures `JEWEL_FONTS`, `FAMILIES`, and `skia_pens` **(Ruwel patch)**; call `rt.set_srgb_blend(true)` to match `App` blending).

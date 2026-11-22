@@ -1,0 +1,22 @@
+[
+  {"query": "In our Rust rune view, calling El::pin(Some(8.0), Some(12.0), None, None) puts the badge on the top-left instead of top-right, and our col().grow(1.0) scroll pane overflows.", "should_trigger": true},
+  {"query": "Why do focus and exit animations jump between two dropdown popups in Rune when both use .key(\"Jewel.ComboBox.Popup\")?", "should_trigger": true},
+  {"query": "Our headless rune::Runtime snapshot looks washed out compared to rune::App when using Color { r: 53.0 / 255.0, .. } and translucent borders.", "should_trigger": true},
+  {"query": "Adding .on_hover_change and .on_focus_change to a custom control broke earlier hover and focus handlers on the same rune::El.", "should_trigger": true},
+  {"query": "How do I animate an expandable drawer with Spring in rune without tx.instant() snapping it, while settling scroll glides on tab switch?", "should_trigger": true},
+  {"query": "In rune, clicking our menu button highlights item 0 like keyboard Space, Enter does nothing, and closing the menu steals focus from a newly opened modal.", "should_trigger": true},
+  {"query": "Scrolling our rune ScrollSpec pane re-runs the whole view function every frame because we check width with cx.window_layout.", "should_trigger": true},
+  {"query": "Write a wake-aware headless rune::Runtime test for tx.wake_after and check which El methods (on_key_preview, trim_lines, on_focus_change) come from Ruwel's Rune patches.", "should_trigger": true},
+  {"query": "How do I cancel an in-progress El::on_drag resize gesture on Escape without committing Phase::Up in rune?", "should_trigger": true},
+  {"query": "Center a specific row inside one of two rune scroll viewports without scrolling the left sidebar list.", "should_trigger": true},
+  {"query": "Write a Kotlin Jetpack Compose Jewel ComboBox with IntUiTheme in an IntelliJ plugin.", "should_trigger": false},
+  {"query": "Compile a .rn script with the rune-vm embedded scripting language in our Rust game server.", "should_trigger": false},
+  {"query": "Fix CSS position: absolute top/right inset and flexbox min-height: 0 scrolling in our React Tailwind dashboard.", "should_trigger": false},
+  {"query": "Debug an egui/eframe ScrollArea and Color32 gamma blending mismatch in our Rust OpenGL tool.", "should_trigger": false},
+  {"query": "Implement a custom iced::widget::Shader and Subscription::run timer in Rust.", "should_trigger": false},
+  {"query": "Optimize tokio::time::sleep batching in our Rust gRPC telemetry worker.", "should_trigger": false},
+  {"query": "Configure wgpu Rgba8UnormSrgb mipmap generation in a standalone Bevy 3D terrain renderer.", "should_trigger": false},
+  {"query": "Update Cargo.toml workspace dependencies and GitHub Actions release tags for our Rust CLI.", "should_trigger": false},
+  {"query": "Check Jewel parity allowance JSON owners in parity/allowed/shared.json with tools/check_owners.py.", "should_trigger": false},
+  {"query": "Fix SwiftUI .matchedGeometryEffect and ScrollViewReader.scrollTo jitter on macOS.", "should_trigger": false}
+]

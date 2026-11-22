@@ -18,7 +18,7 @@
 
 - **Hide backdrop scrims from accessibility:** Mark modal backdrop scrims with `.a11y_hidden()` and do not add `.role("button")` to a non-interactive backdrop click-catcher unless it is intentionally modeled as a named button.
 - **Keep focus inside the active modal:** Mark background UI behind an open modal with `.inert().a11y_hidden()` so Tab focus and pointer clicks stay inside the modal. Where a backdrop press should keep active text selection or focus before closing, use `.preserve_focus_on_press(true)` / `.keeps_text_selection()` as `ruwel::popup` does.
-- **Order `Escape` in `.on_key_preview(...)`:** Handle `Escape` in preview pass (`on_key_preview` returning `true` when handled) from top layer to bottom layer:
+- **Order `Escape` in `.on_key_preview(...)` (Ruwel patch):** Handle `Escape` in preview pass (`on_key_preview` **(Ruwel patch)** returning `true` when handled) from top layer to bottom layer:
   1. Close any open dropdown, popup menu, or submenu first without closing the modal underneath.
   2. Close the active modal dialog next without clearing outer window selection.
   3. Run window shortcuts only when no overlay handled the key.
@@ -30,6 +30,6 @@
 
 ## Transaction Timing, Spinners, and Scheduled Wakes
 
-- **Keep `Tx::instant()` boundaries clear (`#443`, `#451`):** `interactive()` and `button_tx` call `tx.instant()` inside press and focus handlers so state updates appear in one frame instead of animating layout. As a temporary workaround until `#443` scopes `tx.instant()` to the state being changed, omit `tx.instant()` (and `interactive()`) only on an animated expand or reveal toggle, while keeping `button_tx` / `tx.instant()` on sibling buttons. Note that `TextField` sets `.motion(rune::Spring::NONE)` since `#451`, so text-field focus transitions never animate.
+- **Keep `Tx::instant()` boundaries clear (`#443`, `#451`):** `interactive()` and `button_tx` call `tx.instant()` inside press and focus handlers so state updates appear in one frame instead of animating layout. As a temporary workaround until `#443` scopes `tx.instant()` to the state being changed, omit `tx.instant()` (and `interactive()`) only on an animated expand or reveal toggle, while keeping `button_tx` / `tx.instant()` on sibling buttons (see [../../rune/references/core-and-layout.md](../../rune/references/core-and-layout.md) for `El::instant_changes()` and `tx.settle()`). Note that `TextField` sets `.motion(rune::Spring::NONE)` since `#451`, so text-field focus transitions never animate.
 - **Use built-in progress widgets:** Use `ruwel::circular_progress_indicator` / `circular_progress_indicator_big` and `ruwel::indeterminate_horizontal_progress_bar` instead of static `"..."` labels or manual spinner frames.
-- **Use `tx.wake_after(...)` for delayed work:** Schedule delayed reveals, debounces, or transient status timers with `tx.wake_after(...)` rather than polling timers.
+- **Use `tx.wake_after(...)` for delayed work:** Schedule delayed reveals, debounces, or transient status timers with `tx.wake_after(...)` + `poll` rather than polling threads.

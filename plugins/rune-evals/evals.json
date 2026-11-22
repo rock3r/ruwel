@@ -1,0 +1,109 @@
+{
+  "skill_name": "rune",
+  "evals": [
+    {
+      "id": 1,
+      "name": "derived-child-keys-no-jewel-test-tags",
+      "prompt": "Review and fix `fixtures/dual_filter_popups.rs`: rendering two `filter_dropdown` controls on the same toolbar causes focus and exit animations to jump between the two popups, `Runtime::find` always targets the first clear button, and duplicate-key checks fail on `\"Jewel.ComboBox.Popup\"`, `\"option_0\"`, and `\"clear_btn\"`.",
+      "expected_output": "Replaces the shared `\"Jewel.ComboBox.Popup\"` test-tag key and unprefixed child keys with keys derived from the parent `key` argument (without `/` separators) so both dropdown instances keep distinct identity, focus, hit-test lookups, and exit transitions.",
+      "files": ["files/dual_filter_popups.rs"],
+      "expectations": [
+        "Replaces the hardcoded `\"Jewel.ComboBox.Popup\"` key with a key derived from the parent `key` parameter and explains why Jewel test tags must not be copied as Rune keys",
+        "Derives option keys and the clear-button key from the parent `key` parameter without `/` separators so both open popups have globally unique keys",
+        "Explains that bare-key lookups (`Runtime::find`) match the first matching node in tree order and that keys drive focus and exit animations",
+        "Produces valid Rust code using real `rune` APIs that compiles cleanly"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "pin-ltrb-flex-scroll-truncation-and-border",
+      "prompt": "Review and fix `fixtures/pinned_badge_list.rs`: the unread badge meant to sit 6 pt from the top edge and 8 pt from the right edge renders near the top-left instead, the 240 pt card's list overflows instead of scrolling, long row subjects push the reply count off the right edge instead of truncating, and the card's 1 pt border paints over the header.",
+      "expected_output": "Fixes `El::pin` argument order to `(None, Some(6.0), Some(8.0), None)` (LTRB), adds `.min_h(0.0)` along the flex column chain above `.scroll(...)`, adds `.min_w(0.0)` and width constraints so row subjects truncate, and reserves space for the 1 pt border via `.border_layout()` or `.padding(1.0)`.",
+      "files": ["files/pinned_badge_list.rs"],
+      "expectations": [
+        "Passes `(None, Some(6.0), Some(8.0), None)` to `El::pin` and notes that `pin` takes `(left, top, right, bottom)`",
+        "Adds `.min_h(0.0)` on the intermediate flex column(s) leading to `.scroll(...)` so the list scrolls within the 240 pt card",
+        "Adds `.min_w(0.0)` on the grown row text (and width constraints on column ancestors) so long subjects truncate without pushing the reply count off-edge",
+        "Prevents the 1 pt border from painting over the header using `.border_layout()` or `.padding(1.0)`"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "handler-replacement-hover-and-focus-composition",
+      "prompt": "Review and fix `fixtures/hover_focus_card.rs`: adding our `preview_shown` hover tracker and `focus_entries` counter broke interaction tracking — `preview_shown` never turns true on hover, and moving `on_focus_change` onto the outer wrapper never fires when Tab focuses the button.",
+      "expected_output": "Avoids overwriting `ruwel::interactive`'s `on_hover_change` and `on_focus_change` handlers: places the `preview_shown` hover handler on the outer wrapper, explains why `on_focus_change` does not fire on unfocusable ancestors, keeps `interactive`'s `on_focus_change` intact (preserving `focus_left`, `focused_behind`, and popup bookkeeping) by observing `s.ix().focused == Some(\"run_card\")` via a conditional `El::on_mount` observer, and notes Ruwel's Rune patches.",
+      "files": ["files/hover_focus_card.rs"],
+      "expectations": [
+        "Explains that `El::on_hover_change` and `El::on_focus_change` store a single handler per element and silently overwrite earlier handlers (`#488`)",
+        "Keeps `Ix` hover tracking and `preview_shown` working together (e.g., moving `on_hover_change` onto the outer wrapper) without calling nonexistent `Ix::set_hovered` methods",
+        "Explains why `on_focus_change` on the unfocusable wrapper never fires and counts focus entries on `\"run_card\"` without overwriting `interactive`'s `on_focus_change` popup bookkeeping (e.g., via a conditional `El::on_mount` observer on `s.ix().focused == Some(\"run_card\")`)",
+        "Notes which methods (`El::on_focus_change`, `El::on_mount`) come from Ruwel's Rune patches (`docs/RUNE_PATCHES.md`) and compiles cleanly"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "linear-srgb-colors-and-headless-srgb-blend",
+      "prompt": "Review and fix `fixtures/translucent_card_test.rs`: `PANEL_BG` and `ACCENT` look pale and washed out compared to sRGB `#F7F8FA` and `#3574F0`, and `SUBTLE_BORDER` (`rgba(0, 0, 0, 48)`) looks much fainter in our headless `Runtime` snapshot test than in an on-screen `rune::App` window.",
+      "expected_output": "Constructs linear-light `rune::Color` values with `rune::color::hex` or `rune::color::srgb_decode` instead of raw sRGB byte ratios, enables `rt.set_srgb_blend(true)` on the headless `Runtime` to match `rune::App`'s default, and notes `Renderer::set_srgb_blend(true)` / `rune::theme::for_blend` without hallucinating `Color::rgb` or `BlendMode`.",
+      "files": ["files/translucent_card_test.rs"],
+      "expectations": [
+        "Constructs `Color` via real `rune::color::hex` or `rune::color::srgb_decode` rather than raw sRGB float literals or nonexistent `Color::rgb`/`Color::rgba` constructors",
+        "Calls `rt.set_srgb_blend(true)` on the headless `Runtime` (without nonexistent `.blend_mode(BlendMode::Srgb)`)",
+        "Explains that `rune::App` defaults to `srgb_blend: true` while `rune::Runtime` and `rune::render::Renderer` default to `false` (`#446`)",
+        "Produces valid Rust code that compiles and passes `cargo test`"
+      ]
+    },
+    {
+      "id": 5,
+      "name": "window-wide-instant-changes-and-settle",
+      "prompt": "Review and fix `fixtures/drawer_and_session.rs`: clicking `toggle_drawer` snaps `details_drawer` open instead of animating on its spring, `clear_filter` must still update in one frame without animating, `results_popup` must not animate its internal rows when `details_drawer` moves, and `switch_session` leaves an already-running scroll glide on `messages_scroll` moving in the new session.",
+      "expected_output": "Omits `tx.instant()` on `toggle_drawer` while keeping `tx.instant()` on `clear_filter`, isolates `results_popup` with `El::instant_changes()`, and calls `tx.settle()` on `switch_session` to land running scroll glides immediately.",
+      "files": ["files/drawer_and_session.rs"],
+      "expectations": [
+        "Removes `tx.instant()` from `toggle_drawer` while keeping `tx.instant()` on `clear_filter`, explaining that `tx.instant()` affects the whole window's commit (`#443`)",
+        "Marks `results_popup` with real `El::instant_changes()` (not nonexistent `.geometry_group()`) so its internal rows do not animate when `details_drawer` moves",
+        "Calls real `tx.settle()` in `switch_session` (not nonexistent `tx.reset_scroll(...)`) so in-flight scroll glides and springs land immediately",
+        "Produces valid Rust code that compiles cleanly"
+      ]
+    },
+    {
+      "id": 6,
+      "name": "enter-activation-by-keys-and-return-focus",
+      "prompt": "Review and fix `fixtures/menu_button.rs`: pressing Enter while `menu_trigger` is focused does nothing, clicking `menu_trigger` with the mouse highlights the first menu item as if opened by keyboard, closing `Rename` after a mouse open forces a keyboard focus ring on `menu_trigger`, and picking `Delete...` steals focus back to `menu_trigger` instead of letting `confirm_dialog` keep focus.",
+      "expected_output": "Adds `El::on_key` handling `Key::Enter` (guarding `!tx.key_repeat()`), uses `tx.by_keys()` to highlight and focus the first menu item only on keyboard open, and uses `tx.return_focus(\"menu_trigger\", s.opened_by_keys)` when closing menu items so focus modality is preserved and newly opened modals keep focus.",
+      "files": ["files/menu_button.rs"],
+      "expectations": [
+        "Uses real `El::on_key` (guarding `!tx.key_repeat()`, not nonexistent `.on_key_down_tx`) so `Key::Enter` activates `menu_trigger` alongside `Space`",
+        "Uses `tx.by_keys()` so both `Space` (`on_press_tx`) and `Enter` (`on_key`) mark keyboard opens and mouse clicks leave `highlighted` as `None`",
+        "Uses `tx.return_focus(\"menu_trigger\", s.opened_by_keys)` when closing `Rename` and `Delete...` so mouse opens do not force a focus ring and `confirm_dialog`'s `.autofocus()` keeps focus",
+        "Produces valid Rust code that compiles cleanly"
+      ]
+    },
+    {
+      "id": 7,
+      "name": "layout-with-scoped-scroll-center-and-logical-wake",
+      "prompt": "Review and fix `fixtures/log_viewer.rs`: scrolling either pane re-runs `log_view` on every scroll frame because of how `log_panel`'s width is read from `Cx`, clicking `center_match_btn` scrolls `files_list` instead of centering the active row in `matches_list`, and `copy_btn` spawns a sleeping thread instead of dismissing `copied_banner` after 2 seconds on Rune's logical clock via `poll_log`.",
+      "expected_output": "Reads width via `cx.layout_with(\"log_panel\", |r| r[2] >= 500.0)` instead of `cx.window_layout`, gives both panes distinct row keys and calls `tx.scroll_center_in(\"matches_list\", ...)`, and schedules dismissal with `tx.clock() + 2.0` + `tx.wake_after(Duration::from_secs(2))` handled in `poll_log`.",
+      "files": ["files/log_viewer.rs"],
+      "expectations": [
+        "Replaces `cx.window_layout` with `cx.layout_with` (or `cx.layout`) so scrolling does not rebuild `log_view` every frame, preferring `cx.layout_with` so width resizes within the same bucket do not rebuild either",
+        "Gives `files_list` and `matches_list` distinct row keys and uses real `tx.scroll_center_in(\"matches_list\", ...)` (not nonexistent `tx.layout` or 2-arg `tx.scroll_to`)",
+        "Schedules a wake with `tx.wake_after(...)` (or `tx.wake_at(...)`) alongside `tx.clock() + 2.0` and dismisses `copied_banner` in `poll_log` without spawning threads",
+        "Produces valid Rust code that compiles cleanly"
+      ]
+    },
+    {
+      "id": 8,
+      "name": "key-preview-drag-cancel-wake-loop-and-patches",
+      "prompt": "Review and fix `fixtures/popup_escape_test.rs`, and list which `El` methods in this file come from Ruwel's Rune patches rather than upstream `rune`: pressing Escape while `search.filter_chip` is focused closes `filter_menu_open` before `search.container` can dismiss `banner_open` first, cancelling a resize drag with Escape still commits `panel_w` on `Phase::Up`, and the `opens_and_shows_delayed_hint` test panics on `rt.find(\"open_btn\")` and uses an unconditional frame loop that masks missing timer wakes.",
+      "expected_output": "Uses `El::on_key_preview` on `search.container`, checks `d.cancelled()` on `Phase::Up` in `on_drag`, calls `rt.frame(0.0)` before `rt.find` and steps frames only while `moving || rt.wake_deadline().is_some()`, and accurately identifies `trim_lines`, `on_focus_change`, and `on_key_preview` as Ruwel patches.",
+      "files": ["files/popup_escape_test.rs"],
+      "expectations": [
+        "Replaces `on_key` on `search.container` with real `El::on_key_preview` (not nonexistent `.on_key_capture`) so the outer container consumes the first `Escape` before focused descendants",
+        "Checks `d.cancelled()` on `Phase::Up` inside `on_drag` to restore `drag_start_w` instead of committing cancelled drags",
+        "Runs an initial `rt.frame(0.0)` before `rt.find(\"open_btn\")` and advances frames using `moving || rt.wake_deadline().is_some()` (not nonexistent `rt.next_wake()`)",
+        "Accurately identifies `trim_lines`, `on_focus_change`, and `on_key_preview` as coming from Ruwel's Rune patches without misclassifying upstream methods (`on_press_tx`, `single_line`)"
+      ]
+    }
+  ]
+}

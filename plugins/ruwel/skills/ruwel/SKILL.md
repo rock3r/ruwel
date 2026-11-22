@@ -1,16 +1,16 @@
 ---
 name: ruwel
-description: Build, style, debug, and test IntelliJ New UI (Jewel-parity) desktop interfaces in Rust with the `ruwel` crate and `rune`. Use when creating or refactoring Ruwel screens, writing custom controls wired to `Ix`/`HasIx`, adapting `Theme` tokens for light/dark themes, implementing popups/modals/scrollbars/animations, fixing `layout_lint` findings, or writing headless multi-frame UI tests.
+description: Build, style, debug, and test IntelliJ New UI (Jewel-parity) desktop interfaces in Rust with the `ruwel` crate on `rune`. Use when creating or refactoring Ruwel screens and widgets, wiring custom controls to `Ix`/`HasIx`, resolving `Theme` and `ComponentState` tokens for light/dark themes, implementing Ruwel popups/modals/scrollbars, fixing `ruwel::layout_lint` findings, or testing Ruwel UIs with `ruwel::fonts::runtime`.
 compatibility: Requires a Rust project using the `ruwel` and `rune` crates.
 ---
 
 # Ruwel
 
-Build Jewel-parity Rust desktop UIs on `rune` by using Ruwel's shared contracts (`Ix`, `Theme`, `ComponentState`, `fonts`, and `ruwel::layout_lint`) as one system.
+Build Jewel-parity Rust desktop UIs on `rune` by using Ruwel's shared contracts (`Ix`, `Theme`, `ComponentState`, `fonts`, and `ruwel::layout_lint`) as one system. For Rune fundamentals — element keys, `El`/`Cx`/`Tx`, `pin` and flex layout, single-slot handlers, linear sRGB `Color`, and headless `Runtime` mechanics — load [../rune/SKILL.md](../rune/SKILL.md) alongside this skill.
 
 ## Before Editing UI Code
 
-1. **Check exact signatures before writing code.** If the `ruwel` and `rune` source files are not in your workspace, read [references/api-cheatsheet.md](references/api-cheatsheet.md) instead of guessing signatures. Check built-in widgets (`button_tx`, `styled_button`, `icon_action_button`, `toggleable_icon_action_button`, `segmented_control`, `TextField`, `chip`, `checkbox`, `radio`, `link`, `slider`, `list_combo_box`, `popup_menu`, `tooltip_area`, `default_banner`, `circular_progress_indicator`, `indeterminate_horizontal_progress_bar`, `vertically_scrollable_container`, `memo_pure`) before writing a custom control.
+1. **Check exact signatures before writing code.** Read [references/api-cheatsheet.md](references/api-cheatsheet.md) for `ruwel` signatures and [../rune/SKILL.md](../rune/SKILL.md) for `rune` APIs instead of guessing. Check built-in widgets (`button_tx`, `styled_button`, `icon_action_button`, `toggleable_icon_action_button`, `segmented_control`, `TextField`, `chip`, `checkbox`, `radio`, `link`, `slider`, `list_combo_box`, `popup_menu`, `tooltip_area`, `default_banner`, `circular_progress_indicator`, `indeterminate_horizontal_progress_bar`, `vertically_scrollable_container`, `memo_pure`) before writing a custom control.
 2. **Replace local workarounds when `ruwel` adds a widget.** Remove app-level spinners, popup containers, and hand-written focus wrappers once `ruwel` provides the widget. Local wrappers that copy `interaction.rs` miss updates to focus, `Tx::instant()`, and tooltip press hiding (`Ix::presses`).
 3. **Check `Ix`, `Theme`, and font setup.** Confirm that app and test states start with `Ix::tracking_activation()`, the root view wraps its element in `track_window_activation::<S>(root)`, and fonts come from `ruwel::fonts::text_system()` or `ruwel::fonts::runtime(...)`.
 

@@ -18,7 +18,7 @@
 ## Blending Differences Between Screen and Headless Runs
 
 - On-screen `rune::App` windows set `srgb_blend: true` and blend translucent colors in sRGB space, like Compose and browsers.
-- Headless `rune::Runtime`, `Renderer`, and `SurfaceRenderer` default to linear-light blending (`#446` tracks making sRGB blending the default everywhere).
+- Headless `rune::Runtime`, `rune::render::Renderer`, and `rune::native_surface::SurfaceRenderer` default to linear-light blending (`#446` tracks making sRGB blending the default everywhere). See [../../rune/references/color-and-testing.md](../../rune/references/color-and-testing.md) for linear sRGB `Color` construction and headless `srgb_blend` setup.
 - Because of this difference, a contrast failure seen only in a headless screenshot may not occur on screen. Conversely, a low-alpha black or white overlay tuned in one mode changes brightness in the other.
 - Prefer opaque `&Theme` surface, border, and text tokens because they look identical in both blend modes.
 - When you must draw a translucent color over an opaque backdrop in linear-light mode (`!rune::theme::blends_srgb()`), pass it through `rune::theme::for_blend(color, backdrop)`. When comparing headless screenshots to on-screen windows, keep `rt.set_srgb_blend(...)` and `renderer.set_srgb_blend(...)` aligned.
@@ -32,5 +32,5 @@
 
 ## Fonts, Line Trim, and DPI-Safe Icons
 
-- **Fonts:** Initialize windows with `ruwel::fonts::text_system()` and headless tests with `ruwel::fonts::runtime(...)` (`FAMILIES = ("Inter", "JetBrains Mono")`). Use `.font(t.body()).rounded_lines().trim_lines()` on UI labels so vertical alignment matches Jewel rows.
+- **Fonts:** Initialize windows with `ruwel::fonts::text_system()` and headless tests with `ruwel::fonts::runtime(...)` (`FAMILIES = ("Inter", "JetBrains Mono")`). Use `.font(t.body()).rounded_lines().trim_lines()` (`.trim_lines()` is a **Ruwel patch**) on UI labels so vertical alignment matches Jewel rows.
 - **Icons and DPI scale:** Pass the active window `scale` to `Icons` helpers and size icons to integer pixel multiples that pass `ruwel::layout_lint` (`icon-pixel-grid`, `icon-raster-mismatch`). Do not stretch small bitmap icons across mismatched DPI scales.

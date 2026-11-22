@@ -19,7 +19,7 @@
 ## Verifying Wakes and Animations Accurately
 
 - **Do not run unconditional `rt.frame` loops:** Stepping `rt.frame(1.0 / 60.0)` unconditionally in a fixed `for` loop masks missing `tx.wake_after(...)` calls because each call forces a redraw.
-- **Match window wake scheduling:** Advance frames only while the previous `rt.frame(...)` returned `moving == true` or `rt.wake_deadline().is_some()`. This checks that spinners, progress bars, and delayed transitions actually schedule their next frame.
+- **Match window wake scheduling:** Advance frames only while the previous `rt.frame(...)` returned `moving == true` or `rt.wake_deadline().is_some()`. This checks that spinners, progress bars, and delayed transitions actually schedule their next frame (see [../../rune/references/color-and-testing.md](../../rune/references/color-and-testing.md)).
 
 ## Running and Fixing `ruwel::layout_lint` Checks
 
