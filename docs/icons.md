@@ -163,6 +163,28 @@ blends the tint into the transparent pixels around the icon, so the icon's whole
 tint colour. Ruwel does the same; the IntelliJ Platform's Swing renderer does not (see
 `docs/JEWEL_FINDINGS.md`).
 
+### Tinted icons
+
+Jewel's `Icon(key, contentDescription, tint = color)` has a short form in Ruwel, `Icons::of`. It
+takes the icon's key and a `rune::Color`, and reads the scale from the window and the light or dark
+variant from the theme, so the icon is never drawn at the wrong scale:
+
+```rust
+icons.of(AllIconsKeys::Actions::Refresh).size(24.0).tint(Color::WHITE).description("Refresh").view(cx, t)
+```
+
+As in Jewel, the tint is `ColorFilter.tint`: `SrcIn`, so each pixel takes the tint's colour and keeps
+its own coverage, and a translucent tint fades the icon with it. Without `tint` the icon takes the
+theme's icon colours, as Jewel's `Icon(key)` does. Without `description` it is decorative and hidden
+from assistive technology, as with a null `contentDescription`. Where there is no `Cx`,
+`Icons::icon_key_tinted(key, dark, size, scale, color)` draws the same icon.
+
+![Tinted icons in the light and the dark theme: Refresh in white on a blue square, Settings in red at 24 points, Refresh in a half-transparent red, and Add untinted](img/tinted-icons.png)
+
+The `tinted_icons` fixture (`rune-intui/src/fixtures/tinted_icons.rs`, and
+`jewel-oracle/src/main/kotlin/fixtures/TintedIconsFixture.kt`) compares these four icons with
+Jewel's tinted `Icon`, in both themes (#539).
+
 The showcase's Icon paint page draws `class.svg` faded and in each blend mode:
 
 | Light | Dark |

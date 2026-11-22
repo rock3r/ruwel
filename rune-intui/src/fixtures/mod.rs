@@ -152,6 +152,7 @@ registry! {
     button_slots,
     checkbox_slots,
     search_text_fields,
+    tinted_icons,
     banner_more,
     speed_search_lists,
     speed_search_trees,

@@ -17,6 +17,12 @@ pub enum BlendMode { SrcIn, Hue, Saturation, Luminosity, Color, Multiply }
 pub struct Tint { pub color: [u8; 4], pub mode: BlendMode }
 
 impl Tint {
+    /// A tint from a Rune colour, in straight sRGB bytes as the painter takes it.
+    pub fn color(color: rune::Color, mode: BlendMode) -> Tint {
+        let h = color.hex();
+        let b = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap_or(0);
+        Tint { color: [b(1), b(3), b(5), b(7)], mode }
+    }
     /// A tint from a `#RRGGBB` or `#RRGGBBAA` colour.
     pub fn hex(color: &str, mode: BlendMode) -> Option<Tint> {
         let d = color.strip_prefix('#')?;

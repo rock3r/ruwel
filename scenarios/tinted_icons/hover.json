@@ -1,0 +1,7 @@
+{
+  "name": "hover",
+  "doc": "A tinted icon takes no input: the pointer over one changes nothing.",
+  "steps": [
+    {"op": "move", "key": "tint_red", "snap": "pointer_over_red"}
+  ]
+}

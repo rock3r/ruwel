@@ -353,6 +353,21 @@ impl Icons {
     /// [`Icons::icon`] for a key: its new-UI path, as Jewel's `Icon(key)` draws it.
     pub fn icon_key(&self, key: IconKey, dark: bool, size: f32, scale: f32) -> El { self.icon(key.new_ui_path(), dark, size, scale) }
 
+    /// Jewel's `Icon(key, contentDescription, tint = tint)`: the icon `key` at `size` points, each
+    /// pixel in `tint` with its own coverage (`ColorFilter.tint`, `BlendMode.SrcIn`, #539). `scale`
+    /// is the window's device pixels per point; [`Icons::of`] reads it from the window.
+    pub fn icon_key_tinted(&self, key: IconKey, dark: bool, size: f32, scale: f32, tint: rune::Color) -> El {
+        self.draw_painted(key.new_ui_path(), dark, size, scale, &IconLayout::new().tint(paint::Tint::color(tint, paint::BlendMode::SrcIn)))
+    }
+
+    /// The icon `key`, built step by step and drawn at the window's scale, as Jewel's
+    /// `Icon(key, contentDescription, modifier.size(..), tint = ..)` draws it (#539):
+    ///
+    /// ```ignore
+    /// icons.of(AllIconsKeys::Actions::Refresh).size(24.0).tint(Color::WHITE).view(cx, t)
+    /// ```
+    pub fn of(&self, key: IconKey) -> KeyIcon<'_> { KeyIcon { icons: self, key, size: 16.0, tint: None, description: None } }
+
     /// Like [`Icons::icon`], but uses the size variant made for `size` when the JAR has one
     /// (`settings@20x20.svg` for `settings.svg` at 20 points), as IntelliJ's toolbars do.
     pub fn icon_sized(&self, path: &str, dark: bool, size: f32, scale: f32) -> El { self.draw(path, dark, size, scale, true, None) }
@@ -582,8 +597,57 @@ impl Icons {
     }
 }
 
+/// An icon by its key, built by [`Icons::of`]: its size (16 points, as Jewel's `Icon` draws one
+/// with no size), its tint and its accessible description.
+pub struct KeyIcon<'a> { icons: &'a Icons, key: IconKey, size: f32, tint: Option<rune::Color>, description: Option<String> }
+
+impl KeyIcon<'_> {
+    /// The icon's size in points, as `Modifier.size` on Jewel's `Icon`.
+    pub fn size(mut self, size: f32) -> Self { self.size = size; self }
+    /// Jewel's `tint`: every pixel in `color`, with its own coverage (`BlendMode.SrcIn`).
+    pub fn tint(mut self, color: rune::Color) -> Self { self.tint = Some(color); self }
+    /// Jewel's `contentDescription`: names the icon as an image to assistive technology. Without
+    /// it the icon is decorative, as with a null description.
+    pub fn description(mut self, text: impl Into<String>) -> Self { self.description = Some(text.into()); self }
+    /// The icon, at the window's scale (`Cx::env`), in `theme`'s light or dark variant. Untinted,
+    /// it takes the theme's icon colours, as Jewel's painter hints give them.
+    pub fn view<S>(self, cx: &rune::Cx<S>, theme: &super::Theme) -> El {
+        let (scale, dark) = (cx.env().scale, theme.is_dark);
+        let icon = match self.tint {
+            Some(tint) => self.icons.icon_key_tinted(self.key, dark, self.size, scale, tint),
+            None => self.icons.icon_themed(self.key.new_ui_path(), &IconHints::int_ui(dark), self.size, scale),
+        };
+        match self.description {
+            Some(d) => icon.role("image").label(d),
+            None => icon.a11y_hidden(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    /// `Icons::of` (#539): a described icon is an image named by its description, an icon with
+    /// none is hidden, and the window's scale and the theme's variant come from `Cx` and the theme.
+    #[test]
+    fn an_icon_by_key_reads_the_scale_from_the_window() {
+        struct S { icons: Icons }
+        fn view(s: &S, cx: &mut rune::Cx<S>) -> El {
+            let t = crate::ruwel::Theme::light();
+            rune::col()
+                .child(s.icons.of(AllIconsKeys::Actions::Refresh).size(24.0).tint(rune::Color::WHITE).description("Refresh").view(cx, &t).key("named"))
+                .child(s.icons.of(AllIconsKeys::General::Add).view(cx, &t).key("plain"))
+        }
+        let s = S { icons: Icons::new(Arc::new(|| {})).blocking() };
+        let mut rt = rune::Runtime::new(s, view, (100.0, 100.0), rune::Env::new(false, 2.0));
+        rt.frame(0.0);
+        let els = rt.elements();
+        let el = |k: &str| els.iter().find(|e| e.key.as_deref() == Some(k)).unwrap_or_else(|| panic!("{k}"));
+        assert_eq!((el("named").role, el("named").label.as_deref()), ("image", Some("Refresh")));
+        assert_eq!(el("named").rect[2], 24.0);
+        assert_eq!(el("plain").rect[2], 16.0, "16 points with no size, as Jewel's Icon");
+        assert_eq!(el("plain").label, None, "an icon with no description has no name");
+    }
+
     use super::*;
 
     /// The build script names each input it watches by its absolute path, so a worktree sharing a
@@ -1134,3 +1198,4 @@ mod tests {
         assert!(svg.to_lowercase().contains(r##"fill="#3574f0""##), "{svg}");
     }
 }
+

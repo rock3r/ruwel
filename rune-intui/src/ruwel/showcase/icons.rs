@@ -165,6 +165,12 @@ pub fn paint_page(icons: Option<&Icons>, t: &Theme, scale: f32) -> El {
             .child(cell("Luminosity", red(BlendMode::Luminosity)))
             .child(cell("Color", red(BlendMode::Color)))
             .child(cell("Multiply", red(BlendMode::Multiply))))
+        .child(heading(t, "Tinted icons by key, as Jewel's Icon(key, tint = ..): Icons::of(key).tint(color)."))
+        .child(row().gap(8.0).children(icons.map(|i| {
+            let tinted = |key, color: &str| i.icon_key_tinted(key, t.is_dark, 24.0, scale, rune::color::hex(color).expect("valid hex"));
+            [tinted(AllIconsKeys::Actions::Refresh, "#3574F0"), tinted(AllIconsKeys::General::Settings, "#DB3B4B"),
+             tinted(AllIconsKeys::General::Add, "#DB3B4B80")]
+        }).into_iter().flatten()))
 }
 
 /// The Icon layers page: icons made of several layers, at 1.5x. A thin frame shows the space each
