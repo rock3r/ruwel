@@ -37,6 +37,8 @@ struct App {
     checks: [bool; 3],
     /// The Checkboxes page's checkbox with styled text in its slot.
     styled_check: bool,
+    /// The Checkboxes page's checkbox with matched text in its label (#552).
+    matched_check: bool,
     /// The Checkboxes page's on/off button.
     switched: bool,
     choice: usize,
@@ -147,7 +149,7 @@ struct App {
 
 impl Default for App {
     fn default() -> Self {
-        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], styled_check: false, switched: true, choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, opened_file: None,
+        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], styled_check: false, matched_check: true, switched: true, choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, opened_file: None,
               name: TextEdit::new(""), text_menu: Default::default(), locked: TextEdit::new("Disabled value"), read_only: TextEdit::new("Selectable text"), email: TextEdit::new("name.example.com"), email_sent: None, filter: TextEdit::new("menu"), search: TextEdit::new(""), history_asks: 0, notes: TextEdit::new("Return breaks the line.\nTab types a tab."), warned: TextEdit::new("Unusual value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
               files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit_open: false, edit_menu: Default::default(), edit_picked: None,
               ctx_at: None, ctx_menu: Default::default(), ctx_picked: None, got_it_open: false, got_it_picked: None, got_it_timed_open: false, got_it_timed: Default::default(), got_it_rich_open: false, got_it_rich: [true, true, false, false, true, false, true],
@@ -317,6 +319,10 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
                 .child(caption(t, "A checkbox without a label (Checkbox)".into())))
             // A checkbox whose label is a slot (#513): plain and bold text, both in its content colour.
             .child(caption(t, "A checkbox slot with bold text".into()))
+            // Matched text in a checkbox's label (#552), as a settings search highlights "line".
+            .child(super::checkbox::checkbox_with(s, t, icons, scale, "cb_matched", "Show line numbers", s.matched_check, true,
+                |s: &mut App| s.matched_check = !s.matched_check, |c| c.matched_text("Show line numbers", std::slice::from_ref(&(5..9)))))
+            .child(caption(t, "Matched text: a search match in a checkbox label".into()))
             .child(super::checkbox::checkbox_with(s, t, icons, scale, "cb_styled", "Notify me about beta builds", s.styled_check, true,
                 |s: &mut App| s.styled_check = !s.styled_check,
                 |c| {

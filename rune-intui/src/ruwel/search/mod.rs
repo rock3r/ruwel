@@ -28,6 +28,17 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::ops::Range;
 
+
+/// Jewel's speed search highlight on any label (#552): `text`, in the theme's content colour, with
+/// each byte range in `matches` drawn in the search match style's foreground over its background,
+/// as Jewel's `highlightTextSearch` and `highlightSpeedSearchMatches` draw a list row's match.
+/// Ranges side by side on the line merge into one highlight. A match from this module's matchers or
+/// any other search gives the ranges. In a content slot, such as a checkbox's, use
+/// [`crate::ruwel::Content::matched_text`], which takes the slot's content colour.
+pub fn matched_text(t: &crate::ruwel::Theme, text: &str, matches: &[std::ops::Range<usize>]) -> rune::El {
+    crate::ruwel::selectable_list::matched_label(t, text, t.content_color, matches, crate::ruwel::selectable_list::MatchLine::Text)
+}
+
 mod java_chars;
 
 /// How a pattern matcher treats case: `None` ignores it, `FirstLetter` ignores it except for the

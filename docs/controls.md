@@ -484,6 +484,28 @@ The showcase's Checkboxes page has a checkbox with bold text in its slot.
 
 ![Checkboxes and radio buttons with an icon beside the label in their slot, enabled and disabled, in a light and a dark block](img/checkbox-slots.png)
 
+### Matched text in a label
+
+A search over controls, such as a settings search, highlights what matched in each label, as
+Jewel's speed search highlights a list row's match (`highlightTextSearch` and
+`highlightSpeedSearchMatches`, #552). `ruwel::search::matched_text(t, text, matches)` draws a label
+with each byte range in `matches` in the search match style, and `Content::matched_text` does the
+same in a slot, in the slot's content colour:
+
+```rust
+checkbox_with(s, t, icons, scale, "line_numbers", "Show line numbers", s.line_numbers, true,
+    |s: &mut App| s.line_numbers ^= true,
+    |c| c.matched_text("Show line numbers", std::slice::from_ref(&(5..9))))
+```
+
+Ranges side by side on the line merge into one highlight, as in Jewel. The list rows of a speed
+search draw their matches the same way. The `matched_text` parity fixture
+(`rune-intui/src/fixtures/matched_text.rs`, and `jewel-oracle/src/main/kotlin/fixtures/MatchedTextFixture.kt`)
+compares a checkbox label with one match and a plain label with two against Jewel's highlight, in
+both themes. The showcase's Checkboxes page has a checkbox with matched text in its label.
+
+![A checkbox labelled Show line numbers with line highlighted, and the label Editor font size with Ed and font highlighted, in a light and a dark block](img/matched-text.png)
+
 ### How checkboxes are tested
 
 The `checkboxes` parity fixture shows every kind of checkbox twice, once in a light block and once

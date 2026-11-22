@@ -113,7 +113,7 @@ pub fn simple_list_item_matched(t: &Theme, label: &str, selected: bool, active: 
     let content = c.content_for(selected, active).unwrap_or(t.content_color);
     let label = if matches.is_empty() {
         text(label.to_string()).font(t.body()).rounded_lines().trim_lines().single_line().truncate().color(content)
-    } else { matched_label(t, label, content, matches) };
+    } else { matched_label(t, label, content, matches, MatchLine::ListRow) };
     let mut inner = row().w_full().h_full().center_y().gap(m.icon_text_gap)
         .pl(m.inner_padding.start).pr(m.inner_padding.end).pt(m.inner_padding.top).pb(m.inner_padding.bottom)
         .child(label);
@@ -156,22 +156,38 @@ fn match_boxes(label: &str, style: rune::TextStyle, matches: &[Range<usize>]) ->
     boxes
 }
 
+/// Which line Compose's `getBoundingBox` gives a matched label (#552), which the highlight grows
+/// from: the parity runs measure each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MatchLine {
+    /// A row of a list or tree (`SimpleListItem`): the untrimmed line, `lineHeight` tall.
+    ListRow,
+    /// A label anywhere else, a plain `Text`: Inter's natural line, ascent and descent, ending
+    /// where the trimmed text ends (`getBoundingBox` of a `Text` outside a list, as the
+    /// `matched_text` fixture's oracle reads it: -0.4 to 31 px at 2x, for 31 px of text).
+    Text,
+}
+
 /// How far the highlight reaches above and below the label's line box, before the style's
-/// padding: the leading Rune's line box lacks against the line height, split as Compose's
-/// `getBoundingBox` puts it (see [`matched_label`]).
-fn highlight_spread(t: &Theme, style: rune::TextStyle) -> (f32, f32) {
+/// padding: the line `getBoundingBox` gives against Rune's trimmed line (see [`matched_label`]).
+fn highlight_spread(t: &Theme, style: rune::TextStyle, line: MatchLine) -> (f32, f32) {
     let natural = style.size * super::theme::INTER_LINE_EM;
     // The trimmed line the label takes at 2x, where the parity run measures it: 15.5 points.
     let trimmed = t.default_text_style.compose_lines(2.0).map_or(natural, |c| c.single / 2.0);
-    let leading = (t.default_text_style.line_height - trimmed).max(0.0);
-    let below = ((t.default_text_style.line_height - natural) * (1.0 - INTER_ASCENT_SHARE)).clamp(0.0, leading);
-    (leading - below, below)
+    match line {
+        MatchLine::ListRow => {
+            let leading = (t.default_text_style.line_height - trimmed).max(0.0);
+            let below = ((t.default_text_style.line_height - natural) * (1.0 - INTER_ASCENT_SHARE)).clamp(0.0, leading);
+            (leading - below, below)
+        }
+        MatchLine::Text => ((natural - trimmed).max(0.0), 0.0),
+    }
 }
 
 /// A label with its matches highlighted (see [`simple_list_item_matched`]). The rectangles lie
 /// behind the text, placed by the advance of the text before each range, as Compose's
 /// `getBoundingBox` places a character by its advance; ranges side by side on the line merge.
-pub(crate) fn matched_label(t: &Theme, label: &str, content: rune::Color, matches: &[Range<usize>]) -> El {
+pub(crate) fn matched_label(t: &Theme, label: &str, content: rune::Color, matches: &[Range<usize>], line: MatchLine) -> El {
     let style = t.body();
     let (mc, mm) = (&t.search_match.colors, &t.search_match.metrics);
     let boxes = match_boxes(label, style, matches);
@@ -182,7 +198,7 @@ pub(crate) fn matched_label(t: &Theme, label: &str, content: rune::Color, matche
     // Compose's does. The untrimmed line spreads its leading over Inter's natural height in
     // proportion to the ascent and descent (`LineHeightStyle.Alignment.Proportional`), from that
     // baseline: the descent's share goes below the box, and the rest, with the rounding, above it.
-    let (above, below) = highlight_spread(t, style);
+    let (above, below) = highlight_spread(t, style, line);
     let mut stack = el();
     for (x0, x1) in boxes {
         let h = t.global_metrics.row_height;
@@ -423,9 +439,20 @@ mod tests {
     #[test]
     fn the_highlight_spreads_the_leading_as_composes_bounding_box() {
         let t = Theme::light();
-        let (above, below) = highlight_spread(&t, t.body());
+        let (above, below) = highlight_spread(&t, t.body(), MatchLine::ListRow);
         assert!((below - 0.2534).abs() < 1e-3, "{below}");
         assert!((above - 1.2466).abs() < 1e-3, "{above}");
+    }
+
+    /// A label outside a list (#552): Compose's box is Inter's natural line, 15.73 points, ending
+    /// where Rune's 15.5-point line ends, so the highlight reaches 0.23 points above the line box and
+    /// none below it, as the `matched_text` fixture's oracle reads `getBoundingBox` (-0.4 to 31 px at 2x).
+    #[test]
+    fn a_label_outside_a_list_spreads_to_inters_natural_line() {
+        let t = Theme::light();
+        let (above, below) = highlight_spread(&t, t.body(), MatchLine::Text);
+        assert_eq!(below, 0.0);
+        assert!((above - 0.2290).abs() < 2e-3, "{above}");
     }
 
     /// A match ends where its last character ends in the whole shaped label, so the kerning pair it

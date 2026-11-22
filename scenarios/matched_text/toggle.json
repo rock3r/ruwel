@@ -1,0 +1,7 @@
+{
+  "name": "toggle",
+  "doc": "A click on the checkbox whose label is matched text toggles it, as with a plain label.",
+  "steps": [
+    {"op": "click", "key": "mt_check", "snap": "unchecked"}
+  ]
+}

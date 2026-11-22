@@ -359,7 +359,7 @@ fn tree_row<S: super::HasIx, Q: SearchAccessor<S>, T: TreeAccessor<S>>(t: &Theme
     let lm = &m.simple_list_item_metrics;
     let content_color = c.content_for(r.selected, false).unwrap_or(t.content_color);
     let label = if r.matches.is_empty() { text(r.label.clone()).font(t.body()).rounded_lines().trim_lines().single_line().color(content_color) }
-        else { super::selectable_list::matched_label(t, &r.label, content_color, &r.matches) };
+        else { super::selectable_list::matched_label(t, &r.label, content_color, &r.matches, super::selectable_list::MatchLine::ListRow) };
     let key = r.key.clone();
     // The row's own click (`clickable` on the content, BasicLazyTree.kt:205-214): a click or, the
     // second time within 500 ms on this row, a double click, which opens or closes a node. Either

@@ -29,6 +29,13 @@ impl Content<'_> {
     pub fn text(&self, label: impl Into<String>) -> El {
         text(label.into()).font(self.font).rounded_lines().trim_lines().color(self.color)
     }
+
+    /// A one-line label in the content's colour with each byte range in `matches` highlighted, as
+    /// Jewel's speed search highlights a match (`ruwel::search::matched_text`, #552): a settings
+    /// search's match in a checkbox's or a radio button's label.
+    pub fn matched_text(&self, label: &str, matches: &[std::ops::Range<usize>]) -> El {
+        super::selectable_list::matched_label(self.theme, label, self.color, matches, super::selectable_list::MatchLine::Text)
+    }
 }
 
 #[cfg(test)]
