@@ -5,7 +5,7 @@
 - [Callback Signatures and Dynamic Keys](#callback-signatures-and-dynamic-keys)
 - [Preventing Local Wrapper Drift](#preventing-local-wrapper-drift)
 - [Click-Focus, Hover, and Disable Hygiene](#click-focus-hover-and-disable-hygiene)
-- [Handlers That Replace Each Other](#handlers-that-replace-each-other)
+- [Hover and Focus Handlers Add Up](#hover-and-focus-handlers-add-up)
 
 ---
 
@@ -37,6 +37,6 @@ App-local wrapper helpers create bugs when they copy only part of `ruwel::intera
 - **Complete every custom focusable control:** Do not leave a custom focusable element with only `.focusable(true)` and `.on_press_tx(...)`. Add `.role(...)`, `.label(...)`, `.disabled(!enabled)`, `Key::Enter` / `Key::Text(" ")` activation, and either Rune's default focus ring or `ruwel::interactive::<S>` + a Jewel focus border with `.no_focus_ring()`. As a temporary workaround for `#443` on an animated reveal toggle, omit `tx.instant()` and `interactive()` on that toggle and wire focus, accessibility, and key handlers directly so the height or reveal transition can animate.
 - **Clear state when controls unmount or disable:** When an action disables or removes the focused or hovered element, make sure modal or busy flags do not wait for an `Up` or `Leave` event that never runs on the removed node. Verify `Ix` and busy state in multi-frame headless tests.
 
-## Handlers That Replace Each Other
+## Hover and Focus Handlers Add Up
 
-- **Do not add `on_hover_change` or `on_focus_change` (Ruwel patch) to an element that `interactive()` wires:** `ruwel::interactive` sets `on_hover_change`, `on_drag`, and `on_focus_change` **(Ruwel patch)** on the element. A second call replaces the handler set before it (`#488`). Read hover and focus from `s.ix().state(key, enabled)` in `view`, put `on_hover_change` on an outer wrapper, and never put `on_focus_change` **(Ruwel patch)** on an unfocusable wrapper; see [../../rune/references/handlers-and-input.md](../../rune/references/handlers-and-input.md).
+- **You can add `on_hover_change` or `on_focus_change` (Ruwel patch) to an element that `interactive()` wires:** `ruwel::interactive` sets `on_hover_change`, `on_drag`, and `on_focus_change` **(Ruwel patch)** on the element. With Ruwel's Rune patches, a second hover or focus handler on the same element runs after the first one, and the first one keeps running (`#488`). This holds whether you set your handler before or after `interactive()`: `Ix` keeps tracking hover and focus for the key, and your handler runs too. The handlers run in the order they were set, so a handler set after `interactive()` already sees the new hover or focus in `Ix`. `on_drag` still replaces the one set before it, so don't add your own `on_drag` to the control. Never put `on_focus_change` **(Ruwel patch)** on an unfocusable wrapper; see [../../rune/references/handlers-and-input.md](../../rune/references/handlers-and-input.md).

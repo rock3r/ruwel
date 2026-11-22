@@ -2,7 +2,7 @@
 
 ## Contents
 
-- [Single-Slot Handlers and Safe Composition (`#488`)](#single-slot-handlers-and-safe-composition-488)
+- [Handlers That Add Up and Handlers That Replace (`#488`)](#handlers-that-add-up-and-handlers-that-replace-488)
 - [Combining Handlers with `ruwel::interactive`](#combining-handlers-with-ruwelinteractive)
 - [Button Keyboard Activation (`Space` vs. `Enter`) and
   `tx.by_keys()`](#button-keyboard-activation-space-vs-enter-and-txby_keys)
@@ -12,34 +12,30 @@
 
 ---
 
-## Single-Slot Handlers and Safe Composition (`#488`)
+## Handlers That Add Up and Handlers That Replace (`#488`)
 
-Every `El` event builder stores a single `Option<Rc<...>>` callback on that element (`#488`):
+Hover and focus handlers add up. With Ruwel's Rune patches, `on_hover_change`, `on_hover_change_any` and
+`on_focus_change` **(Ruwel patch)** run a second handler on the same element after the first one, which keeps running.
+They run in the order they were set (`#488`).
 
-- Upstream `rune`: `on_press` / `on_press_tx` (same press slot), `on_secondary_press`, `on_click`, `on_hover_change`,
-  `on_drag`, `on_key`, `on_key_up`, `on_layout`, `on_visible`, `on_scroll`
-- **Ruwel patches** ([ruwel-patches.md](ruwel-patches.md)): `on_focus_change` **(Ruwel patch)**, `on_key_preview`
-  **(Ruwel patch)**, `key_layer` / `key_layer_up` **(Ruwel patch)**, `on_mount` **(Ruwel patch)**, `on_any_press`
-  **(Ruwel patch)**
+Every other `El` event builder stores a single `Option<Rc<...>>` callback on the element, and a second call replaces
+the first with no compiler warning:
 
-Calling the same builder twice on one `El` overwrites the first closure with no compiler warning. On a plain `El`,
-combine both actions inside one closure:
+- Upstream `rune`: `on_press` / `on_press_tx` (same press slot), `on_secondary_press`, `on_click`, `on_drag`, `on_key`,
+  `on_key_up`, `on_layout`, `on_visible`, `on_scroll`
+- **Ruwel patches** ([ruwel-patches.md](ruwel-patches.md)): `on_key_preview` **(Ruwel patch)**, `key_layer` /
+  `key_layer_up` **(Ruwel patch)**, `on_mount` **(Ruwel patch)**, `on_any_press` **(Ruwel patch)**
+
+For these, combine both actions inside one closure:
 
 ```rust
 let item = rune::row()
     .key("item")
     .focusable(true)
-    .on_hover_change(|s: &mut AppState, inside, tx| {
+    .on_press_tx(|s: &mut AppState, tx| {
         tx.instant();
-        s.hovered = inside;
-        s.tooltip_ready = inside;
-    })
-    .on_focus_change(|s: &mut AppState, focused, tx| { // (Ruwel patch)
-        tx.instant();
-        s.focused = focused;
-        if focused {
-            s.focus_count += 1;
-        }
+        s.runs += 1;
+        s.last_action = Some("item");
     });
 ```
 
@@ -50,47 +46,33 @@ let item = rune::row()
 `ix.focused`, `ix.press_left`, `ix.focus_requested`) and `ix.state(key, enabled)` — it has **no** `set_hovered` or
 `set_focused` methods.
 
-Follow these three rules when you need custom hover or focus behaviour on a `ruwel::interactive` control:
+Follow these rules when you need custom hover or focus behaviour on a `ruwel::interactive` control:
 
 1. **Read `Ix` in `view` first:** When you only need to show a preview or change styling while hovered or focused, read
    `let st = s.ix().state(key, enabled);` (`st.hovered`, `st.focused`) directly in `view` without adding another
    handler.
-2. **Put extra `on_hover_change` on an outer wrapper:** Rune's hover hit-testing includes all descendants and does not
-   block clicks. Wrapping `interactive(btn, "save_btn", true)` in `row().key("save_btn.wrap").on_hover_change(...)` runs
-   both `Ix` hover tracking on `"save_btn"` and your custom hover callback on `"save_btn.wrap"`.
-3. **Never put `on_focus_change` (Ruwel patch) on an unfocusable wrapper, and never overwrite `interactive`'s focus
-   handler:** `on_focus_change` **(Ruwel patch)** fires **only** on the focused element itself, never on ancestor
-   containers. Do not replace `interactive`'s `on_focus_change` with hand-written `s.ix_mut()` assignments either,
-   because `interactive`'s crate-private `focus_change` also tracks `focus_left`, `focused_behind`, `focused_in`, and
-   popup scope (`in_popup_scope`). When you need an imperative side-effect on focus entry while keeping `interactive`'s
-   handler intact, mount an inert, hidden child conditioned on `s.ix().focused == Some(key)` with `El::on_mount`
-   **(Ruwel patch)** and `Transition::none()` (it runs in the same frame before drawing, like Compose
-   `LaunchedEffect(focused)`):
+2. **Add your own hover or focus handler to the control itself:** It runs together with `interactive`'s, whether you set
+   it before or after `interactive`, and `Ix` keeps tracking hover and focus. A handler set after `interactive` already
+   sees the new state in `Ix`.
+3. **Never put `on_focus_change` (Ruwel patch) on an unfocusable wrapper:** `on_focus_change` **(Ruwel patch)** fires
+   **only** on the focused element itself, never on ancestor containers.
+4. **Don't add your own `on_drag`:** it replaces `interactive`'s press tracking.
 
 ```rust
-let btn = interactive::<FormState>(btn, "save_btn", true);
-
-let mut wrap = rune::row()
-    .key("save_btn.wrap")
+let btn = rune::row()
+    .key("save_btn")
+    .focusable(true)
     .on_hover_change(|s: &mut FormState, inside, tx| {
         tx.instant();
         s.details_shown = inside;
-    })
-    .child(btn);
-
-if s.ix().focused == Some("save_btn") {
-    wrap = wrap.child(
-        rune::el()
-            .key("save_btn.on_focus")
-            .inert()
-            .a11y_hidden()
-            .transition(rune::Transition::none())
-            .on_mount(|s: &mut FormState, tx| { // (Ruwel patch)
-                tx.instant();
-                s.focus_count += 1;
-            }),
-    );
-}
+    });
+let btn = interactive::<FormState>(btn, "save_btn", true)
+    .on_focus_change(|s: &mut FormState, focused, tx| { // (Ruwel patch)
+        if focused {
+            tx.instant();
+            s.focus_count += 1;
+        }
+    });
 ```
 
 ## Button Keyboard Activation (`Space` vs. `Enter`) and `tx.by_keys()`

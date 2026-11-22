@@ -6,7 +6,7 @@ compatibility: Requires a Rust project using the `ruwel` and `rune` crates.
 
 # Ruwel
 
-Build Jewel-parity Rust desktop UIs on `rune` by using Ruwel's shared contracts (`Ix`, `Theme`, `ComponentState`, `fonts`, and `ruwel::layout_lint`) as one system. For Rune fundamentals — element keys, `El`/`Cx`/`Tx`, `pin` and flex layout, single-slot handlers, linear sRGB `Color`, and headless `Runtime` mechanics — load [../rune/SKILL.md](../rune/SKILL.md) alongside this skill.
+Build Jewel-parity Rust desktop UIs on `rune` by using Ruwel's shared contracts (`Ix`, `Theme`, `ComponentState`, `fonts`, and `ruwel::layout_lint`) as one system. For Rune fundamentals — element keys, `El`/`Cx`/`Tx`, `pin` and flex layout, which handlers add up and which replace, linear sRGB `Color`, and headless `Runtime` mechanics — load [../rune/SKILL.md](../rune/SKILL.md) alongside this skill.
 
 ## Before Editing UI Code
 

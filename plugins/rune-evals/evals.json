@@ -29,15 +29,15 @@
     },
     {
       "id": 3,
-      "name": "handler-replacement-hover-and-focus-composition",
-      "prompt": "Review and fix `fixtures/hover_focus_card.rs`: adding our `preview_shown` hover tracker and `focus_entries` counter broke interaction tracking — `preview_shown` never turns true on hover, and moving `on_focus_change` onto the outer wrapper never fires when Tab focuses the button.",
-      "expected_output": "Avoids overwriting `ruwel::interactive`'s `on_hover_change` and `on_focus_change` handlers: places the `preview_shown` hover handler on the outer wrapper, explains why `on_focus_change` does not fire on unfocusable ancestors, keeps `interactive`'s `on_focus_change` intact (preserving `focus_left`, `focused_behind`, and popup bookkeeping) by observing `s.ix().focused == Some(\"run_card\")` via a conditional `El::on_mount` observer, and notes Ruwel's Rune patches.",
+      "name": "hover-and-focus-handlers-add-up-with-interactive",
+      "prompt": "Review and fix `fixtures/hover_focus_card.rs`: we added a `preview_shown` hover tracker and a `focus_entries` counter to a `ruwel::interactive` button. `focus_entries` never counts when Tab focuses the button, and a teammate says our hover handler must be breaking `Ix` hover tracking. Is the hover handler a problem, and how do we fix the counter?",
+      "expected_output": "Explains that with Ruwel's Rune patches `on_hover_change` and `on_focus_change` add up instead of replacing (`#488`), so the button's own hover handler runs together with `interactive`'s and `Ix` still tracks hover. Explains that `on_focus_change` on the unfocusable wrapper never fires, and moves the counter's `on_focus_change` onto the focusable `\"run_card\"` element, before or after `interactive`, where it runs together with `interactive`'s focus handler. Notes which methods come from Ruwel's Rune patches.",
       "files": ["files/hover_focus_card.rs"],
       "expectations": [
-        "Explains that `El::on_hover_change` and `El::on_focus_change` store a single handler per element and silently overwrite earlier handlers (`#488`)",
-        "Keeps `Ix` hover tracking and `preview_shown` working together (e.g., moving `on_hover_change` onto the outer wrapper) without calling nonexistent `Ix::set_hovered` methods",
-        "Explains why `on_focus_change` on the unfocusable wrapper never fires and counts focus entries on `\"run_card\"` without overwriting `interactive`'s `on_focus_change` popup bookkeeping (e.g., via a conditional `El::on_mount` observer on `s.ix().focused == Some(\"run_card\")`)",
-        "Notes which methods (`El::on_focus_change`, `El::on_mount`) come from Ruwel's Rune patches (`docs/RUNE_PATCHES.md`) and compiles cleanly"
+        "Explains that `El::on_hover_change` and `El::on_focus_change` add up with Ruwel's Rune patches: a second handler on the same element runs after the first, and `interactive`'s handlers keep running whether the app's handler is set before or after it (`#488`)",
+        "Keeps the `preview_shown` hover handler working together with `Ix` hover tracking, without calling nonexistent `Ix::set_hovered` methods and without claiming it overwrites `interactive`'s handler",
+        "Explains why `on_focus_change` on the unfocusable wrapper never fires, and counts focus entries with an `on_focus_change` on the focusable `\"run_card\"` element itself, which runs together with `interactive`'s focus handler",
+        "Notes that `El::on_focus_change` comes from Ruwel's Rune patches (`docs/RUNE_PATCHES.md`), and that other handlers such as `on_drag` still replace the one set before them, and compiles cleanly"
       ]
     },
     {

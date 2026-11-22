@@ -229,6 +229,10 @@ fn keep_hover_on_blur(ix: &mut Ix, active: bool, now: u64) {
 /// A disabled element gets none of them. In Jewel a disabled control's `hoverable` is off, so it
 /// is never hovered (the scenarios observe `hovered` on both sides).
 ///
+/// An app may set its own `on_hover_change` or `on_focus_change` on the same element, before or
+/// after this: with Ruwel's Rune patches the hover and focus handlers add up, in the order they
+/// were set (`rune-on_focus_change.patch`, #488). Other handlers, such as `on_drag`, replace.
+///
 /// `#[track_caller]`, so Rune's debug warnings about these handlers name the code that built the
 /// control, not this file. Every public control that calls it carries `#[track_caller]` too.
 #[track_caller]
@@ -390,4 +394,62 @@ mod tests {
         let s = ix.state("a", false);
         assert!(!s.active && s.pressed && !s.enabled && !s.hovered);
     }
+
+    /// An app's own hover and focus handlers on an element that `interactive` wires, set before
+    /// `interactive` (`app_first`) or after it. Both kinds of handler must run (#488).
+    #[derive(Default)]
+    struct Both { ix: Ix, app_first: bool, hovers: Vec<bool>, focuses: Vec<bool>, seen_hovered: Vec<bool> }
+    impl HasIx for Both {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+
+    fn both_view(s: &Both, _: &mut rune::Cx<Both>) -> El {
+        let app = |e: El| e
+            .on_hover_change(|s: &mut Both, inside, _| {
+                s.hovers.push(inside);
+                let seen = s.ix.hovered == Some("b");
+                s.seen_hovered.push(seen);
+            })
+            .on_focus_change(|s: &mut Both, focused, _| s.focuses.push(focused));
+        let b = rune::el().key("b").size(100.0, 24.0).focusable(true);
+        let b = if s.app_first { interactive::<Both>(app(b), "b", true) } else { app(interactive::<Both>(b, "b", true)) };
+        rune::col().w_full().h_full().items_start()
+            .child(b)
+            .child(rune::el().key("c").size(100.0, 24.0).focusable(true))
+    }
+
+    /// Hovers and focuses "b", then moves the pointer and the focus to "c", and checks what `Ix`
+    /// and the app's handlers saw.
+    fn hover_and_focus_both_ways(app_first: bool) {
+        let mut rt = rune::Runtime::new(Both { app_first, ..Default::default() }, both_view, (200.0, 100.0), rune::Env::new(false, 2.0));
+        rt.frame(0.0);
+        let at = |rt: &rune::Runtime<Both>, k: &str| rt.find(k).unwrap_or_else(|| panic!("no element {k}"));
+        let tab = || rune::KeyEvent { key: rune::Key::Tab, mods: rune::Mods::default() };
+        let (bx, by) = at(&rt, "b");
+        rt.pointer_move(bx, by);
+        for _ in 0..3 { rt.frame(1.0 / 60.0); }
+        assert_eq!(rt.state.ix.hovered, Some("b"), "app_first {app_first}: Ix tracks the hover");
+        rt.key(tab());
+        rt.key_up(tab());
+        for _ in 0..3 { rt.frame(1.0 / 60.0); }
+        assert_eq!(rt.state.ix.focused, Some("b"), "app_first {app_first}: Ix tracks the focus");
+        let (cx, cy) = at(&rt, "c");
+        rt.pointer_move(cx, cy);
+        rt.key(tab());
+        rt.key_up(tab());
+        for _ in 0..3 { rt.frame(1.0 / 60.0); }
+        assert_eq!((rt.state.ix.hovered, rt.state.ix.focused), (None, None), "app_first {app_first}: Ix sees both end");
+        assert_eq!(rt.state.hovers, [true, false], "app_first {app_first}: the app's hover handler runs");
+        assert_eq!(rt.state.focuses, [true, false], "app_first {app_first}: the app's focus handler runs");
+        // The handlers run in the order they were set: an app handler set after `interactive`
+        // already sees the hover in `Ix`, and one set before it does not yet.
+        assert_eq!(rt.state.seen_hovered, [!app_first, app_first], "app_first {app_first}: the handlers run in order");
+    }
+
+    #[test]
+    fn an_app_hover_and_focus_handler_set_before_interactive_runs_with_it() { hover_and_focus_both_ways(true) }
+
+    #[test]
+    fn an_app_hover_and_focus_handler_set_after_interactive_runs_with_it() { hover_and_focus_both_ways(false) }
 }

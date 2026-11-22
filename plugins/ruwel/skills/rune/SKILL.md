@@ -68,16 +68,18 @@ full list.
 - **Borders take zero layout space:** `.border(width, color)` paints inside the box over fill and children without
   adding inset. Add `.padding(width)` or call `.border_layout()` so borders do not paint over content.
 
-## Handlers Replace Earlier Handlers (`#488`)
+## Which Handlers Replace Earlier Ones (`#488`)
 
-- **One handler per slot:** Calling `on_hover_change`, `on_focus_change` **(Ruwel patch)**, `on_press` / `on_press_tx`,
-  `on_drag`, `on_key`, `on_key_preview` **(Ruwel patch)**, `key_layer` **(Ruwel patch)**, `on_mount` **(Ruwel patch)**,
-  or `on_any_press` **(Ruwel patch)** a second time on the same `El` silently replaces the earlier closure.
-- **Combine safely:** On a plain `El`, run both effects inside one closure. When `ruwel::interactive::<S>(el, key,
-  enabled)` wires `el`, it owns `on_hover_change`, `on_drag`, and `on_focus_change` **(Ruwel patch)** on `el`: read
-  `s.ix().state(key, enabled)` in `view`, or put `on_hover_change` on an outer wrapper `row()`/`el()`. Never put
-  `on_focus_change` **(Ruwel patch)** on an unfocusable wrapper; it fires only on the focused node itself (see
-  [references/handlers-and-input.md](references/handlers-and-input.md)).
+- **Hover and focus handlers add up:** With Ruwel's Rune patches, `on_hover_change`, `on_hover_change_any` and
+  `on_focus_change` **(Ruwel patch)** run a second handler on the same `El` after the first one, in the order they were
+  set. So an app handler on an element that `ruwel::interactive::<S>(el, key, enabled)` wires runs together with
+  `interactive`'s, set before or after it, and `Ix` keeps tracking hover and focus.
+- **Other handlers replace:** Calling `on_press` / `on_press_tx`, `on_drag`, `on_key`, `on_key_preview` **(Ruwel
+  patch)**, `key_layer` **(Ruwel patch)**, `on_mount` **(Ruwel patch)**, or `on_any_press` **(Ruwel patch)** a second
+  time on the same `El` silently replaces the earlier closure. Run both effects inside one closure, and don't add your
+  own `on_drag` to an `interactive` control.
+- **Focus fires only on the focused node:** Never put `on_focus_change` **(Ruwel patch)** on an unfocusable wrapper; it
+  fires only on the focused node itself (see [references/handlers-and-input.md](references/handlers-and-input.md)).
 
 ## Colour and Headless Testing (`#446`)
 
@@ -96,7 +98,7 @@ full list.
 
 - Read [references/core-and-layout.md](references/core-and-layout.md) when constructing `El` trees, reading layout from
   `Cx`, queuing focus/scroll/timer/motion actions on `Tx` (`#443`), or laying out `pin` and scrolling flex containers.
-- Read [references/handlers-and-input.md](references/handlers-and-input.md) when combining single-slot handlers
+- Read [references/handlers-and-input.md](references/handlers-and-input.md) when combining handlers on one element
   (`#488`), handling `Enter` vs. `Space` activation, cancelling `on_drag` gestures, or routing keys with
   `on_key_preview` **(Ruwel patch)**.
 - Read [references/color-and-testing.md](references/color-and-testing.md) when decoding sRGB into linear `Color`,

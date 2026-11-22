@@ -8,7 +8,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 
 | Patch | What it adds |
 | --- | --- |
-| `rune-on_focus_change.patch` | `El::on_focus_change` |
+| `rune-on_focus_change.patch` | `El::on_focus_change`, and hover and focus handlers that add up instead of replacing each other (#488) |
 | `rune-pixel-centring.patch` | Centring rounded to device pixels (#139) |
 | `rune-scroll-a11y.patch` | Children scrolled out of view stay in the accessibility tree (#255) |
 | `rune-ruwel-input.patch` | Ruwel's input requests, one patch for the file rule: `El::input_press_drags` and `PointerEvent::pressing` (#285); `El::input_focus_empty_on_release` (#292); `El::on_any_press` (#234); `El::key_layer` (#225); `El::on_key_preview` (#336); `El::on_mount` (#337) |
@@ -75,6 +75,20 @@ export `underline_band`). It goes on after them.
 This patch adds `El::on_focus_change`, which calls a handler when an element gains or loses focus.
 Ruwel's controls style themselves from their focus, as Jewel's Int UI does, so they need to know
 when focus moves. `interactive` in `rune-intui/src/ruwel/interaction.rs` records it in `Ix`.
+
+The patch also makes the hover and focus handlers add up instead of replacing each other (#488).
+In Rune, `El::on_hover_change` and `on_hover_change_any` replace the hover handler an element
+already has. `interactive` sets a hover handler and a focus handler, so an app that set its own on
+the same element lost one of them with no warning. With the patch, `on_hover_change`,
+`on_hover_change_any` and `on_focus_change` run the new handler after the one the element already
+has, in the order they were set. The change is live-only when both handlers say so, as Rune's
+`chain_hover_change_any` does it. Other handlers, such as `on_drag`, still replace.
+
+Measured before the change, with the tests in `rune-intui/src/ruwel/interaction.rs`: an app handler
+set before `interactive` never ran, and with one set after `interactive`, `Ix` didn't track the
+hover. Both tests pass with the patch. `crates/rune/src/el/observer_chain_tests.rs`, which the
+patch adds, checks the order in Rune alone. The request for the hover part is
+[rune-requests/CHAINED_HOVER.md](rune-requests/CHAINED_HOVER.md), a draft that is not filed.
 
 ## rune-pixel-centring.patch
 

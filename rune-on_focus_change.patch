@@ -20,23 +20,137 @@ index 6d4dcb2bfd8a11598e04d824c3eed4ce38433e8d..c6e1e9a3b41a57aec217cf504aaf9a69
          on_pointer_move: None,
          gestures: None,
 diff --git a/crates/rune/src/el/layout.rs b/crates/rune/src/el/layout.rs
-index f05763a2674f38ceb1ca548bb486b498bf989bec..cc93494cdca8d781e19edc67724bbe6ceb1c4bb9 100644
+index f05763a2674f38ceb1ca548bb486b498bf989bec..55a0e566f30a1ad6643b289200313ef0610c8c8a 100644
 --- a/crates/rune/src/el/layout.rs
 +++ b/crates/rune/src/el/layout.rs
-@@ -679,6 +679,13 @@ impl El {
+@@ -672,17 +672,33 @@ impl El {
+     /// it leaves, descendants included (moving onto a child button is not a leave). It is not a
+     /// hit target, so it never takes presses or hover from its children. A held press keeps the
+     /// pointer inside until it releases.
++    ///
++    /// A second hover handler on the same element runs after the first one, which keeps running:
++    /// a component that tracks the hover and an app that adds its own both hear it.
+     #[track_caller]
+     pub fn on_hover_change<S: 'static>(mut self, f: impl Fn(&mut S, bool, &mut Tx) + 'static) -> Self {
+-        self.handlers.on_hover_change = Some(Rc::new(move |s, inside, tx| f(downcast::<S>(s), inside, tx)));
++        let prev = self.handlers.get_mut_if_some().and_then(|h| h.on_hover_change.take());
++        self.handlers.on_hover_change = Some(chain_observer(prev, Rc::new(move |s, inside, tx| f(downcast::<S>(s), inside, tx))));
+         #[cfg(debug_assertions)]
          { self.handlers.sites.hover_change = Some(std::panic::Location::caller()); }
          self
      }
+-    /// [`El::on_hover_change`] for a component that doesn't read the app's state.
 +    /// Called with `true` when this element gains focus (from the keyboard, a pointer press or
 +    /// a request) and `false` when it loses it. Lets a control style itself from its focus,
 +    /// as a state-driven design system (Jewel's Int UI) does. Not a hit target.
++    ///
++    /// A second focus handler on the same element runs after the first one, which keeps running.
 +    pub fn on_focus_change<S: 'static>(mut self, f: impl Fn(&mut S, bool, &mut Tx) + 'static) -> Self {
-+        self.handlers.on_focus_change = Some(Rc::new(move |s, focused, tx| f(downcast::<S>(s), focused, tx)));
++        let prev = self.handlers.get_mut_if_some().and_then(|h| h.on_focus_change.take());
++        self.handlers.on_focus_change = Some(chain_observer(prev, Rc::new(move |s, focused, tx| f(downcast::<S>(s), focused, tx))));
 +        self
 +    }
-     /// [`El::on_hover_change`] for a component that doesn't read the app's state.
++    /// [`El::on_hover_change`] for a component that doesn't read the app's state. It runs after
++    /// any hover handler the element already has, as `on_hover_change` does.
      #[track_caller]
      pub fn on_hover_change_any(mut self, f: impl Fn(bool, &mut Tx) + 'static) -> Self {
+-        self.handlers.on_hover_change = Some(Rc::new(move |_, inside, tx| f(inside, tx)));
++        let prev = self.handlers.get_mut_if_some().and_then(|h| h.on_hover_change.take());
++        self.handlers.on_hover_change = Some(chain_observer(prev, Rc::new(move |_, inside, tx| f(inside, tx))));
+         #[cfg(debug_assertions)]
+         { self.handlers.sites.hover_change = Some(std::panic::Location::caller()); }
+         self
+@@ -744,3 +760,19 @@ impl El {
+         (area, key, outer, self)
+     }
+ }
++
++/// `next` after `prev`, an observer handler (hover or focus) that the element already has: both
++/// run, in the order they were set. The change is live-only when both handlers say so.
++fn chain_observer(prev: Option<WindowFocusFn>, next: WindowFocusFn) -> WindowFocusFn {
++    let Some(prev) = prev else { return next };
++    Rc::new(move |mut s, on, tx| {
++        prev(s.reborrow(), on, tx);
++        let prev_live = std::mem::take(&mut tx.live_only);
++        next(s, on, tx);
++        tx.live_only &= prev_live;
++    })
++}
++
++#[cfg(test)]
++#[path = "observer_chain_tests.rs"]
++mod observer_chain_tests;
+diff --git a/crates/rune/src/el/observer_chain_tests.rs b/crates/rune/src/el/observer_chain_tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..f39c46e16edf99831e86efa5a268423547620fcc
+--- /dev/null
++++ b/crates/rune/src/el/observer_chain_tests.rs
+@@ -0,0 +1,65 @@
++//! `El::on_hover_change`, `on_hover_change_any` and `on_focus_change` add to the handler an element
++//! already has: a component that tracks an element's hover or focus, and an app that sets its own
++//! handler on the same element, both hear the change, in the order they were set.
++use crate::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col, el};
++
++#[derive(Default)]
++struct S { log: Vec<String> }
++
++fn view(_: &S, _: &mut Cx<S>) -> El {
++    let a = el().key("a").size(100.0, 24.0).focusable(true)
++        .on_hover_change(|s: &mut S, on, _| s.log.push(format!("first hover {on}")))
++        .on_focus_change(|s: &mut S, on, _| s.log.push(format!("first focus {on}")))
++        .on_hover_change(|s: &mut S, on, _| s.log.push(format!("second hover {on}")))
++        .on_focus_change(|s: &mut S, on, _| s.log.push(format!("second focus {on}")));
++    col().child(a).child(el().key("b").size(100.0, 24.0).focusable(true))
++}
++
++fn frames(rt: &mut Runtime<S>) { for _ in 0..3 { rt.frame(1.0 / 60.0); } }
++
++fn tab(rt: &mut Runtime<S>) {
++    let ev = || KeyEvent { key: Key::Tab, mods: Mods::default() };
++    rt.key(ev());
++    rt.key_up(ev());
++    frames(rt);
++}
++
++#[test]
++fn both_hover_and_both_focus_handlers_run_in_order() {
++    let mut rt = Runtime::new(S::default(), view, (200.0, 100.0), Env::new(false, 2.0));
++    rt.frame(0.0);
++    let (ax, ay) = rt.find("a").unwrap();
++    rt.pointer_move(ax, ay);
++    frames(&mut rt);
++    tab(&mut rt);
++    let (bx, by) = rt.find("b").unwrap();
++    rt.pointer_move(bx, by);
++    frames(&mut rt);
++    tab(&mut rt);
++    assert_eq!(rt.state.log, [
++        "first hover true", "second hover true",
++        "first focus true", "second focus true",
++        "first hover false", "second hover false",
++        "first focus false", "second focus false",
++    ]);
++}
++
++#[derive(Default)]
++struct Any { log: std::rc::Rc<std::cell::RefCell<Vec<String>>> }
++
++fn any_view(s: &Any, _: &mut Cx<Any>) -> El {
++    let log = s.log.clone();
++    el().key("a").size(100.0, 24.0)
++        .on_hover_change(|s: &mut Any, on, _| s.log.borrow_mut().push(format!("app {on}")))
++        .on_hover_change_any(move |on, _| log.borrow_mut().push(format!("any {on}")))
++}
++
++#[test]
++fn a_hover_handler_that_reads_no_state_runs_after_the_one_set_before_it() {
++    let mut rt = Runtime::new(Any::default(), any_view, (200.0, 100.0), Env::new(false, 2.0));
++    rt.frame(0.0);
++    let (ax, ay) = rt.find("a").unwrap();
++    rt.pointer_move(ax, ay);
++    for _ in 0..3 { rt.frame(1.0 / 60.0); }
++    assert_eq!(*rt.state.log.borrow(), ["app true", "any true"]);
++}
 diff --git a/crates/rune/src/runtime/commit/memo_reuse.rs b/crates/rune/src/runtime/commit/memo_reuse.rs
 index f74203d37b77e939a26059ee7ed6c699f3a50c16..6a40e64a796aad4a03e3202bb3044b6fc65a061b 100644
 --- a/crates/rune/src/runtime/commit/memo_reuse.rs

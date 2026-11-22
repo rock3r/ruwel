@@ -19,7 +19,7 @@ in an unpatched upstream `rune` checkout. Always note when code relies on a patc
 
 | API | Patch | Purpose |
 |---|---|---|
-| `El::on_focus_change(f)` | `rune-on_focus_change.patch` | Calls `f(&mut S, focused: bool, &mut Tx)` when the focused node itself gains or loses focus |
+| `El::on_focus_change(f)` | `rune-on_focus_change.patch` | Calls `f(&mut S, focused: bool, &mut Tx)` when the focused node itself gains or loses focus; a second handler, and a second `on_hover_change`, runs after the first (#488) |
 | `El::on_key_preview(f)` | `rune-ruwel-input.patch` | Outer-to-inner key-down preview before the focused descendant (including `text_input`) or bubble `on_key` |
 | `El::key_layer(f)`, `El::key_layer_up(f)` | `rune-ruwel-input.patch` | Routes window keys to an open focusable in-window popup while focus stays on a control behind it |
 | `El::on_any_press(f)`, `rune::el::PressSeen` | `rune-ruwel-input.patch` | Observes every pointer button press (`on_self`, `text_offset`) before target routing without consuming it |
