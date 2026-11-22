@@ -1,5 +1,5 @@
 diff --git a/crates/rune/src/a11y/text.rs b/crates/rune/src/a11y/text.rs
-index f6ba8d68..c56dba2d 100644
+index f6ba8d68690de726b5e8bcd3cdd3132ce534ac03..c56dba2dedd99619b12c38f1ae862f4e9c0c9de0 100644
 --- a/crates/rune/src/a11y/text.rs
 +++ b/crates/rune/src/a11y/text.rs
 @@ -162,7 +162,7 @@ impl<S: 'static> Runtime<S> {
@@ -12,10 +12,10 @@ index f6ba8d68..c56dba2d 100644
  
      /// A field's caret or selection, in its lines.
 diff --git a/crates/rune/src/el.rs b/crates/rune/src/el.rs
-index c7053fc5..53e9abed 100644
+index 65efdeb9ab5b0688fbf2c6fa3df76180fc83ea19..195d5259941da177a557236d238a0ccd0109b68c 100644
 --- a/crates/rune/src/el.rs
 +++ b/crates/rune/src/el.rs
-@@ -98,6 +98,7 @@ pub fn text(content: impl Into<String>) -> El {
+@@ -133,6 +133,7 @@ pub fn text(content: impl Into<String>) -> El {
          secure_revealed: false,
          wrap_anywhere: false,
          exact_lines: true,
@@ -24,7 +24,7 @@ index c7053fc5..53e9abed 100644
          plaintext: false,
          shape: None,
 diff --git a/crates/rune/src/el/text.rs b/crates/rune/src/el/text.rs
-index 2def4c18..88b788f1 100644
+index 92db69b74701a1284b233970d0693056de3c2f84..3e8927f357d2447765c0acfca57c94cd0fa81c2c 100644
 --- a/crates/rune/src/el/text.rs
 +++ b/crates/rune/src/el/text.rs
 @@ -23,6 +23,19 @@ impl El {
@@ -48,7 +48,7 @@ index 2def4c18..88b788f1 100644
      pub fn font(mut self, s: TextStyle) -> Self {
          self.set_font(s);
 diff --git a/crates/rune/src/el/text_spec.rs b/crates/rune/src/el/text_spec.rs
-index 16d0c110..f2f2fa6e 100644
+index 16d0c110c67be997df4004202c5b4fbeecafb512..f2f2fa6eba1aaf79022e20e113df5ded7c0c19ed 100644
 --- a/crates/rune/src/el/text_spec.rs
 +++ b/crates/rune/src/el/text_spec.rs
 @@ -81,6 +81,9 @@ pub struct TextSpec {
@@ -62,10 +62,10 @@ index 16d0c110..f2f2fa6e 100644
      /// set when it's flattened.
      pub(crate) flow: Option<crate::el::Flow>,
 diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
-index cf9d735e..12c0db3c 100644
+index cf209645b467bf2b38101cb97ec17bb82e5f4d3d..7d6f319b52fe12e19ea24453e586496e967c4c74 100644
 --- a/crates/rune/src/runtime.rs
 +++ b/crates/rune/src/runtime.rs
-@@ -257,6 +257,9 @@ mod truncate_fade_tests;
+@@ -260,6 +260,9 @@ mod truncate_fade_tests;
  #[path = "runtime/line_clamp_tests.rs"]
  mod line_clamp_tests;
  #[cfg(test)]
@@ -76,7 +76,7 @@ index cf9d735e..12c0db3c 100644
  mod aspect_fit_tests;
  #[cfg(test)]
 diff --git a/crates/rune/src/runtime/commit/text_layout.rs b/crates/rune/src/runtime/commit/text_layout.rs
-index 52b9c09f..86c92e9f 100644
+index cc130d8dd85da3f6024d0219c32c49aa7a1698e0..10d5a275ef69cbaef29e0f2c10d78c3d6f56e7d3 100644
 --- a/crates/rune/src/runtime/commit/text_layout.rs
 +++ b/crates/rune/src/runtime/commit/text_layout.rs
 @@ -67,10 +67,11 @@ pub(super) fn text_extent(n: &Node, spec: &TextSpec, layout: &Layout<Ink>, r: [f
@@ -94,7 +94,7 @@ index 52b9c09f..86c92e9f 100644
  }
  
  /// Where text node `n` set the box of its `k`th inline slot ([`crate::El::inline`]): the box's
-@@ -367,7 +368,7 @@ pub(super) fn compute_layout(taffy: &mut LayoutEngine, root: SlotId, room: Size<
+@@ -369,7 +370,7 @@ pub(super) fn compute_layout(taffy: &mut LayoutEngine, root: SlotId, room: Size<
                  if let Some(w) = r.advance(*at, scale) {
                      return Size {
                          width: known.width.unwrap_or(w),
@@ -103,7 +103,7 @@ index 52b9c09f..86c92e9f 100644
                      };
                  }
              }
-@@ -389,9 +390,9 @@ pub(super) fn compute_layout(taffy: &mut LayoutEngine, root: SlotId, room: Size<
+@@ -403,9 +404,9 @@ fn picture_size(known: Size<Option<f32>>, avail: Size<AvailableSpace>, ratio: f3
  
  /// The height (device px) of `l` as `spec` shows it: its first `max_lines` lines when set.
  pub(super) fn clamped_height(l: &Layout<Ink>, spec: &TextSpec, scale: f32) -> f32 {
@@ -116,7 +116,7 @@ index 52b9c09f..86c92e9f 100644
      }
  }
 diff --git a/crates/rune/src/runtime/elements.rs b/crates/rune/src/runtime/elements.rs
-index 7df67ab9..15a33a65 100644
+index 0a4dfc07a875095f659870886b27cf03dba204d4..25a69a3496ede896fe2f3a4b9f6b2753ca042afc 100644
 --- a/crates/rune/src/runtime/elements.rs
 +++ b/crates/rune/src/runtime/elements.rs
 @@ -322,13 +322,13 @@ impl<S: 'static> Runtime<S> {
@@ -136,7 +136,7 @@ index 7df67ab9..15a33a65 100644
                      })
                  } else {
 diff --git a/crates/rune/src/runtime/input/press_observer.rs b/crates/rune/src/runtime/input/press_observer.rs
-index f77b777d..7f7216eb 100644
+index f77b777d10c06d4a6b781c9e0fa77f09bfabdc37..7f7216eba6a4c3b9d46eeb6cefd5ced9c8bb558a 100644
 --- a/crates/rune/src/runtime/input/press_observer.rs
 +++ b/crates/rune/src/runtime/input/press_observer.rs
 @@ -76,11 +76,11 @@ impl<S: 'static> Runtime<S> {
@@ -155,7 +155,7 @@ index f77b777d..7f7216eb 100644
  
      /// Whether a press at (x, y) lands on observer `i`: inside its clipped rect, and not on a hit
 diff --git a/crates/rune/src/runtime/input/secondary.rs b/crates/rune/src/runtime/input/secondary.rs
-index 474097cb..15eb5cb6 100644
+index 474097cb5480cd93cd6211bef97c5dc862a67f9f..15eb5cb623882925223ef78f8ec718934ccdf801 100644
 --- a/crates/rune/src/runtime/input/secondary.rs
 +++ b/crates/rune/src/runtime/input/secondary.rs
 @@ -79,7 +79,7 @@ impl<S: 'static> Runtime<S> {
@@ -169,7 +169,7 @@ index 474097cb..15eb5cb6 100644
      }
 diff --git a/crates/rune/src/runtime/line_trim_tests.rs b/crates/rune/src/runtime/line_trim_tests.rs
 new file mode 100644
-index 00000000..5215b16e
+index 0000000000000000000000000000000000000000..5215b16eb2d7c8c22ff5d5a59e0619692ac4aa8b
 --- /dev/null
 +++ b/crates/rune/src/runtime/line_trim_tests.rs
 @@ -0,0 +1,233 @@
@@ -407,7 +407,7 @@ index 00000000..5215b16e
 +    }
 +}
 diff --git a/crates/rune/src/runtime/paint/content.rs b/crates/rune/src/runtime/paint/content.rs
-index 9645b566..fc2afcad 100644
+index 9645b5663faef90b959405f8bb8d2eefc34676ed..fc2afcad2b699c67618969f778dca9cf04dff113 100644
 --- a/crates/rune/src/runtime/paint/content.rs
 +++ b/crates/rune/src/runtime/paint/content.rs
 @@ -182,7 +182,7 @@ impl<S: 'static> Runtime<S> {
@@ -438,7 +438,7 @@ index 9645b566..fc2afcad 100644
                      selected_ink = Some((a, b, premul(c, o, srgb)));
                  }
 diff --git a/crates/rune/src/runtime/paint/helpers.rs b/crates/rune/src/runtime/paint/helpers.rs
-index b2c87117..7f9e4502 100644
+index b2c87117debc3e25966205dd616568848248b6b5..7f9e4502dce083b2d2b9b223f6fde313a98896e0 100644
 --- a/crates/rune/src/runtime/paint/helpers.rs
 +++ b/crates/rune/src/runtime/paint/helpers.rs
 @@ -206,8 +206,8 @@ pub(super) fn input_caret(n: &Node, r: [f32; 4], scale: f32, s: f32, gliding: bo
@@ -453,7 +453,7 @@ index b2c87117..7f9e4502 100644
      let (caret_x, caret_w) = if (scale - 1.0).abs() <= 1e-5 {
          let gx = if gliding { pixel_snap::text_glide(r[0]) } else { 0.0 };
 diff --git a/crates/rune/src/runtime/selection/caret.rs b/crates/rune/src/runtime/selection/caret.rs
-index 78c71f11..e63ce594 100644
+index 78c71f11fbc05d9a1966089145904bdd09e7ed08..e63ce594c81e03d52e1849f72f8a919a245ce4c1 100644
 --- a/crates/rune/src/runtime/selection/caret.rs
 +++ b/crates/rune/src/runtime/selection/caret.rs
 @@ -47,9 +47,9 @@ impl<S: 'static> Runtime<S> {
@@ -469,7 +469,7 @@ index 78c71f11..e63ce594 100644
  
      /// After an edit, scrolls the focused field's nearest scroll viewport on each axis just far
 diff --git a/crates/rune/src/runtime/selection/click.rs b/crates/rune/src/runtime/selection/click.rs
-index feab77a7..90378406 100644
+index feab77a761b284268a50c601104222ca70e044b8..903784069bdf9f9dd58d639393d24966d0cb04ac 100644
 --- a/crates/rune/src/runtime/selection/click.rs
 +++ b/crates/rune/src/runtime/selection/click.rs
 @@ -158,7 +158,7 @@ impl<S: 'static> Runtime<S> {
@@ -500,7 +500,7 @@ index feab77a7..90378406 100644
          self.queue.push(Action::Focus(path, ix, iy));
      }
 diff --git a/crates/rune/src/runtime/selection/links.rs b/crates/rune/src/runtime/selection/links.rs
-index daa6d34b..13aea1b9 100644
+index daa6d34b88d2c2105fbfaec03dfb60bc5895ad84..13aea1b94d9b8fb5df1f467a7c6ebb83749add79 100644
 --- a/crates/rune/src/runtime/selection/links.rs
 +++ b/crates/rune/src/runtime/selection/links.rs
 @@ -15,7 +15,7 @@ pub(super) struct LinkState {
@@ -522,7 +522,7 @@ index daa6d34b..13aea1b9 100644
              }
          }
 diff --git a/crates/rune/src/runtime/selection/selectable.rs b/crates/rune/src/runtime/selection/selectable.rs
-index 801fbacc..7419b7e4 100644
+index 801fbacca9fac2dc6bda8c06ceec995df31f84a2..7419b7e4b2e0a5d540500343f86ca881eb526462 100644
 --- a/crates/rune/src/runtime/selection/selectable.rs
 +++ b/crates/rune/src/runtime/selection/selectable.rs
 @@ -140,9 +140,10 @@ pub(crate) fn extend(origin: (usize, usize), at: (usize, usize)) -> (usize, usiz
@@ -550,7 +550,7 @@ index 801fbacc..7419b7e4 100644
          out.push(rect_inst(rect, fill, 2.0 * s * k, clip, fade));
      }
 diff --git a/crates/rune/src/runtime/types.rs b/crates/rune/src/runtime/types.rs
-index 02969f13..0ba549be 100644
+index 6a4f344feaef0b3c0b28919a1c59425cac4a97e6..92a4bbd75f9ee827ea8b4cc409350ff8905d4f76 100644
 --- a/crates/rune/src/runtime/types.rs
 +++ b/crates/rune/src/runtime/types.rs
 @@ -155,6 +155,12 @@ impl std::ops::Deref for Node {
@@ -567,7 +567,7 @@ index 02969f13..0ba549be 100644
      pub(super) fn cold_mut(&mut self) -> &mut NodeCold {
          &mut self.cold
 diff --git a/crates/rune/src/text.rs b/crates/rune/src/text.rs
-index 10419104..d95c5985 100644
+index 1041910449d7699cbf6faa18385b1b5ec9b46a42..d95c5985097cdf06a7298e28307e5c742e7aa4a9 100644
 --- a/crates/rune/src/text.rs
 +++ b/crates/rune/src/text.rs
 @@ -76,7 +76,7 @@ mod underline;
@@ -580,7 +580,7 @@ index 10419104..d95c5985 100644
  pub use case::TextCase;
  pub use hash::text_hash;
 diff --git a/crates/rune/src/text/line_metrics.rs b/crates/rune/src/text/line_metrics.rs
-index 263cb2f4..3c513bb6 100644
+index 263cb2f4fbd310401f0afef07245c9cd7d600511..3c513bb6c8cf1a8a9fcd809fd8c1cba7ecd595e9 100644
 --- a/crates/rune/src/text/line_metrics.rs
 +++ b/crates/rune/src/text/line_metrics.rs
 @@ -3,6 +3,7 @@

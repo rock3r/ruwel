@@ -1,5 +1,5 @@
 diff --git a/crates/rune/src/runtime/selection/links.rs b/crates/rune/src/runtime/selection/links.rs
-index 3876796c..daa6d34b 100644
+index 3876796c0e33e9a8a84c23999767ef09f27f688f..daa6d34b88d2c2105fbfaec03dfb60bc5895ad84 100644
 --- a/crates/rune/src/runtime/selection/links.rs
 +++ b/crates/rune/src/runtime/selection/links.rs
 @@ -104,7 +104,13 @@ impl LinkFx {
@@ -27,7 +27,7 @@ index 3876796c..daa6d34b 100644
                  }
              }
 diff --git a/crates/rune/src/text.rs b/crates/rune/src/text.rs
-index 1d15df73..10419104 100644
+index 1d15df73e06a677335a328b8e1d61e3bbdf22504..1041910449d7699cbf6faa18385b1b5ec9b46a42 100644
 --- a/crates/rune/src/text.rs
 +++ b/crates/rune/src/text.rs
 @@ -77,7 +77,7 @@ mod line_metrics;
@@ -40,7 +40,7 @@ index 1d15df73..10419104 100644
  pub use hash::text_hash;
  pub(crate) use hash::{directed, elide_key, shape_key};
 diff --git a/crates/rune/src/text/decorations.rs b/crates/rune/src/text/decorations.rs
-index 2bf4c338..ab71b487 100644
+index 2bf4c3387dc5d934c1fdb39635f4675c82ba7bbd..ab71b487657d76374ae18644af5a57e2ed01fb97 100644
 --- a/crates/rune/src/text/decorations.rs
 +++ b/crates/rune/src/text/decorations.rs
 @@ -129,9 +129,9 @@ impl TextSystem {
@@ -56,7 +56,7 @@ index 2bf4c338..ab71b487 100644
              }
          }
 diff --git a/crates/rune/src/text/quality_tests.rs b/crates/rune/src/text/quality_tests.rs
-index 072fcd43..d154fe7a 100644
+index 072fcd4354adaf05ba5896c63a7a60693d32b362..d154fe7a8ade2c7abf0d35934e586c0f0581a033 100644
 --- a/crates/rune/src/text/quality_tests.rs
 +++ b/crates/rune/src/text/quality_tests.rs
 @@ -703,7 +703,7 @@ fn underlines(words: &[&str]) -> Vec<(f32, f32)> {
@@ -93,7 +93,7 @@ index 072fcd43..d154fe7a 100644
 +    assert_eq!(top, 101.0, "centred one thickness below the baseline");
 +}
 diff --git a/crates/rune/src/text/underline.rs b/crates/rune/src/text/underline.rs
-index d1a222ef..393cc42a 100644
+index d1a222efd0d3c3a64f6317dc501782aeab9e889d..393cc42a0d1ab0056a44c837b7626c597adb4e36 100644
 --- a/crates/rune/src/text/underline.rs
 +++ b/crates/rune/src/text/underline.rs
 @@ -16,3 +16,16 @@ pub(crate) fn underline_edges(line: &parley::Line<'_, Ink>, origin_x: f32, a: f3

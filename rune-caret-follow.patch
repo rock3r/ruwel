@@ -1,34 +1,8 @@
---- a/crates/rune/src/runtime/input/focus.rs
-+++ b/crates/rune/src/runtime/input/focus.rs
-@@ -237,6 +237,12 @@
-         }
-         self.input_click.on_focus_change(path.as_deref());
-         let moved = self.focus.path() != path.as_deref();
-+        // A field that gains the focus keeps its caret in its scroll viewport, as Compose's text
-+        // field brings its cursor into view when it is focused: Tab into a scrolled field shows
-+        // where the caret is.
-+        if moved && path.as_deref().is_some_and(|p| self.node(p).is_some_and(|n| n.input.is_some())) {
-+            self.caret_follow = true;
-+        }
-         // Tabbing away or into a field takes the selection's keyboard; a hovered row doesn't.
-         if moved
-             && let Some(p) = path.as_deref()
---- a/crates/rune/src/runtime/input/keys.rs
-+++ b/crates/rune/src/runtime/input/keys.rs
-@@ -32,6 +32,10 @@
-         if let Some(f) = self.focused_input().and_then(|input| input.key.clone())
-             && Tx::took(f(states!(self), ev, one), one)
-         {
-+            // The handler may have edited the field's model itself, as an app that types a line
-+            // break or a tab of its own does: keep the caret in its scroll viewport after the
-+            // commit, as an edit Rune runs does (`with_focused_state`).
-+            self.caret_follow = true;
-             return true;
-         }
-         one.physical_key = None;
+diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
+index 562b021f8f47b0996feb578def9bd6646ca78988..6424485f4df9ccc06c44d8515659cc101533a3f9 100644
 --- a/crates/rune/src/runtime.rs
 +++ b/crates/rune/src/runtime.rs
-@@ -269,6 +269,9 @@
+@@ -272,6 +272,9 @@ mod line_trim_tests;
  #[path = "runtime/read_only_input_tests.rs"]
  mod read_only_input_tests;
  #[cfg(test)]
@@ -40,7 +14,7 @@
  #[cfg(test)]
 diff --git a/crates/rune/src/runtime/caret_follow_tests.rs b/crates/rune/src/runtime/caret_follow_tests.rs
 new file mode 100644
-index 00000000..02a14815
+index 0000000000000000000000000000000000000000..02a14815103b612bcecdaade3f4caaed50ad4eb6
 --- /dev/null
 +++ b/crates/rune/src/runtime/caret_follow_tests.rs
 @@ -0,0 +1,93 @@
@@ -137,3 +111,35 @@ index 00000000..02a14815
 +    let (bottom, caret) = bottoms(&rt);
 +    assert!(caret <= bottom + 0.5, "the focused field shows its caret: {caret} vs {bottom}");
 +}
+diff --git a/crates/rune/src/runtime/input/focus.rs b/crates/rune/src/runtime/input/focus.rs
+index fb74c850844cbfe60aad0ad504b55cbb7e4a4c79..e2ef9492091a092a7bc905a8a2dce01ccd258fa8 100644
+--- a/crates/rune/src/runtime/input/focus.rs
++++ b/crates/rune/src/runtime/input/focus.rs
+@@ -237,6 +237,12 @@ impl<S: 'static> Runtime<S> {
+         }
+         self.input_click.on_focus_change(path.as_deref());
+         let moved = self.focus.path() != path.as_deref();
++        // A field that gains the focus keeps its caret in its scroll viewport, as Compose's text
++        // field brings its cursor into view when it is focused: Tab into a scrolled field shows
++        // where the caret is.
++        if moved && path.as_deref().is_some_and(|p| self.node(p).is_some_and(|n| n.input.is_some())) {
++            self.caret_follow = true;
++        }
+         // Tabbing away or into a field takes the selection's keyboard; a hovered row doesn't.
+         if moved
+             && let Some(p) = path.as_deref()
+diff --git a/crates/rune/src/runtime/input/keys.rs b/crates/rune/src/runtime/input/keys.rs
+index 8fc382421e5fd189e17d0fdc9421b3edd9ba7624..0233e9d846373d8dce94b0aef5ad9d70f1cac230 100644
+--- a/crates/rune/src/runtime/input/keys.rs
++++ b/crates/rune/src/runtime/input/keys.rs
+@@ -32,6 +32,10 @@ impl<S: 'static> Runtime<S> {
+         if let Some(f) = self.focused_input().and_then(|input| input.key.clone())
+             && Tx::took(f(states!(self), ev, one), one)
+         {
++            // The handler may have edited the field's model itself, as an app that types a line
++            // break or a tab of its own does: keep the caret in its scroll viewport after the
++            // commit, as an edit Rune runs does (`with_focused_state`).
++            self.caret_follow = true;
+             return true;
+         }
+         one.physical_key = None;

@@ -1,75 +1,76 @@
 diff --git a/crates/rune/src/el.rs b/crates/rune/src/el.rs
-index ecd8bcaa524ba15139821527ded3ba6f16f6676a..72485b1ffe23c3c82fff22a51e9a046da837b6b1 100644
+index 0ba0465025f0eca4fe68a4bddc1cf4d595b7add1..6c85c9e2718c44863158fdec402d5f8653946010 100644
 --- a/crates/rune/src/el.rs
 +++ b/crates/rune/src/el.rs
-@@ -117,6 +117,22 @@ pub enum Phase {
- }
+@@ -59,8 +59,8 @@ pub(crate) use drop::{DropHoverFn, DropSpec};
+ pub(crate) use focus::FocusSpec;
+ pub(crate) use focus::ModalSpec;
+ pub(crate) use handler_set::Handlers;
+-pub use handlers::{Drag, Phase, PointerEvent, PointerPress};
+-pub(crate) use handlers::{DragEndFn, DragFn, DragOutFn, InputKeyFn, PointerFn, PressFn, StepFn, StepLimitFn, WindowDrag};
++pub use handlers::{Drag, Phase, PointerEvent, PointerPress, PressSeen};
++pub(crate) use handlers::{DragEndFn, DragFn, DragOutFn, InputKeyFn, MountFn, PointerFn, PressFn, StepFn, StepLimitFn, WindowDrag};
+ pub(crate) use help::{HELP_KEY, HELP_ROW, help_words};
+ pub use input::{InputSpec, auto_grow, edit_access, text_input};
+ pub use pills::InlineIcon;
+diff --git a/crates/rune/src/el/focus.rs b/crates/rune/src/el/focus.rs
+index 71eb56975768c021d9d60a9e6ad79a7184a687a7..191a1a1c77a2364a3c91acd32f51e6bd4dc0da8a 100644
+--- a/crates/rune/src/el/focus.rs
++++ b/crates/rune/src/el/focus.rs
+@@ -3,12 +3,17 @@
+ use std::rc::Rc;
  
- /// A pointer gesture on an element. `x`, `y`, `start_x`, `start_y`, `w` and `h` are in the
-+/// A press an [`El::on_any_press`] observer is told of: its button, its window point, and
-+/// whether it lands on the observing element, as Rune's hit test finds it: inside the part of the
-+/// element its ancestors' clips leave visible, and not on something drawn over it that isn't one
-+/// of its descendants. When it lands on a text input that edits text, `text_offset` is the byte of
-+/// that input's text where a click there puts the caret.
-+#[derive(Clone, Copy, Debug, PartialEq)]
-+pub struct PressSeen {
-+    pub button: crate::PointerButton,
-+    pub at: [f32; 2],
-+    pub on_self: bool,
-+    /// The byte of the text where a click at `at` would put the caret, by the click's own hit
-+    /// rule, when the topmost element under the press is, or is inside, a text input that edits
-+    /// text (`text_input(...).on_edit`); `None` elsewhere.
-+    pub text_offset: Option<usize>,
-+}
+ use crate::color::Color;
+-use crate::el::{El, InputKeyFn, Outline, PressFn, RoleTag, StepFn, StepLimitFn, Tx};
++use crate::el::{El, InputKeyFn, MountFn, Outline, PressFn, RoleTag, StepFn, StepLimitFn, Tx};
+ use crate::states::downcast;
+ 
++/// An [`crate::El::on_any_press`] handler: the button and the press's window point.
++pub(crate) type PressObserver = std::rc::Rc<dyn Fn(crate::states::States<'_>, crate::el::PressSeen, &mut crate::Tx)>;
 +
- /// element's own layout points: from its top-left as drawn (after scrolling and live
- /// offsets), divided by any scale it draws at, so they hold on a zoomed canvas.
- #[derive(Clone, Copy, Debug)]
-@@ -181,6 +197,8 @@ pub(crate) enum WindowDrag {
- 
- pub(crate) type PressFn = Rc<dyn Fn(crate::states::States<'_>, &mut Tx)>;
- pub(crate) type InputKeyFn = Rc<dyn Fn(crate::states::States<'_>, &crate::KeyEvent, &mut Tx) -> bool>;
-+/// `El::on_mount`.
-+pub(crate) type MountFn = Rc<dyn Fn(crate::states::States<'_>, &mut Tx)>;
- pub(crate) type StepFn = Rc<dyn Fn(crate::states::States<'_>, i32, &mut Tx)>;
- pub(crate) type StepLimitFn = Rc<dyn Fn(crate::states::States<'_>, bool, &mut Tx)>;
- 
-@@ -203,6 +221,10 @@ pub struct PointerEvent {
-     pub y: f32,
-     pub window_x: f32,
-     pub window_y: f32,
-+    /// A press of a pointer button is held, wherever it began ([`Runtime::pressing`](crate::Runtime::pressing)).
-+    /// A component that waits for the pointer to rest, as a tooltip does, starts no wait while it is:
-+    /// the press's own handlers may never hear it end, when what it began on goes away.
-+    pub pressing: bool,
+ #[derive(Clone)]
+ pub(crate) struct FocusSpec {
+     pub physical: Option<crate::input::physical_input::Handler>,
++    /// [`crate::El::on_any_press`].
++    pub press_observer: Option<PressObserver>,
+     pub enabled: bool,
+     /// `focusable(false)`: not a Tab stop even where [`crate::Cx::web_focus`] would make it one.
+     pub opt_out: bool,
+@@ -45,11 +50,22 @@ pub(crate) struct FocusSpec {
+     pub key_up: Option<InputKeyFn>,
+     /// `El::on_key`: keys while this element or one inside it has focus.
+     pub key: Option<InputKeyFn>,
++    /// `El::on_key_preview`: keys while this element or one inside it has focus, before the
++    /// focused element's own handlers.
++    pub preview: Option<InputKeyFn>,
++    /// `El::on_mount`, which isn't about focus: this spec is where an element's rarely set
++    /// handlers that reach its node live.
++    pub mount: Option<MountFn>,
++    /// `El::key_layer`: keys before the focused element while this is the active key layer.
++    pub layer: Option<InputKeyFn>,
++    /// `El::key_layer_up`: the releases of the keys the layer took.
++    pub layer_up: Option<InputKeyFn>,
  }
  
- impl PointerEvent {
-@@ -286,6 +308,13 @@ pub struct InputSpec {
-     pub(crate) pill_style: Option<PillStyleFn>,
-     pub(crate) access: Option<EditFn>,
-     pub(crate) submit: Option<PressFn>,
-+    /// `El::input_press_drags`: a press on the field goes to its `on_drag` too, down and up.
-+    pub(crate) press_drags: bool,
-+    /// `El::input_focus_empty_on_release`: a press on the field while it is empty and unfocused
-+    /// focuses it when the press comes up inside it, not when it goes down.
-+    pub(crate) empty_focus_on_release: bool,
-+    /// `El::input_selection_unfocused`: the field draws its selection while it is unfocused too.
-+    pub(crate) selection_unfocused: bool,
-     pub(crate) key: Option<InputKeyFn>,
-     pub(crate) change: Option<PressFn>,
-     pub(crate) paste: Option<InputPasteFn>,
-@@ -701,6 +730,9 @@ pub fn text_input(edit: &TextEdit, style: TextStyle) -> El {
-         pill_style: None,
-         access: None,
-         submit: None,
-+        press_drags: false,
-+        empty_focus_on_release: false,
-+        selection_unfocused: false,
+ impl crate::cold::Empty for FocusSpec {
+     const EMPTY: &'static Self = &FocusSpec {
+         physical: None,
++        press_observer: None,
+         enabled: false,
+         opt_out: false,
+         autofocus: false,
+@@ -72,6 +88,10 @@ impl crate::cold::Empty for FocusSpec {
+         step_limit: None,
+         key_up: None,
          key: None,
-         change: None,
-         paste: None,
-@@ -929,6 +961,39 @@ impl El {
++        preview: None,
++        mount: None,
++        layer: None,
++        layer_up: None,
+     };
+ }
+ 
+@@ -94,6 +114,39 @@ impl El {
          self.cold_mut().focus.key = Some(Rc::new(move |s, key, tx| f(downcast::<S>(s), key, tx)));
          self
      }
@@ -106,69 +107,89 @@ index ecd8bcaa524ba15139821527ded3ba6f16f6676a..72485b1ffe23c3c82fff22a51e9a046d
 +        self.cold_mut().focus.layer_up = Some(Rc::new(move |s, key, tx| f(downcast::<S>(s), key, tx)));
 +        self
 +    }
-     /// Secondary release inside the captured element (right-click or macOS control-click), at a
-     /// point in window points: a context menu's anchor. [`El::on_secondary_press_local`] gives
-     /// the element's own points as well. The Menu key and Shift+F10 call it too, while this
-diff --git a/crates/rune/src/el/focus.rs b/crates/rune/src/el/focus.rs
-index d658e7ae880a516893eeab9ca46d4d29e6f2216a..3744a360864909fbd03a3badd53b1727d3996a0f 100644
---- a/crates/rune/src/el/focus.rs
-+++ b/crates/rune/src/el/focus.rs
-@@ -1,11 +1,16 @@
- //! What `El` holds for focus and keys: `FocusSpec`, kept behind `Cold` because most elements set none of it.
--use crate::el::{InputKeyFn, StepFn, StepLimitFn};
-+use crate::el::{InputKeyFn, MountFn, StepFn, StepLimitFn};
- use crate::color::Color;
- use crate::el::Outline;
+     /// Opt into keyboard and pointer focus. Disabled controls must set this false, which also
+     /// keeps a pressable control out of the Tab order under [`Cx::web_focus`](crate::Cx::web_focus).
+     pub fn focusable(mut self, enabled: bool) -> Self {
+diff --git a/crates/rune/src/el/handlers.rs b/crates/rune/src/el/handlers.rs
+index 48f5ec4dc6b7afa79c2f08fdec72c1d4741e9aed..4b93500e24a66aece063341e5fc765657cb65cde 100644
+--- a/crates/rune/src/el/handlers.rs
++++ b/crates/rune/src/el/handlers.rs
+@@ -110,6 +110,22 @@ pub enum Phase {
+     Up,
+ }
  
-+/// An [`crate::El::on_any_press`] handler: the button and the press's window point.
-+pub(crate) type PressObserver = std::rc::Rc<dyn Fn(crate::states::States<'_>, crate::el::PressSeen, &mut crate::Tx)>;
++/// A press an [`El::on_any_press`] observer is told of: its button, its window point, and
++/// whether it lands on the observing element, as Rune's hit test finds it: inside the part of the
++/// element its ancestors' clips leave visible, and not on something drawn over it that isn't one
++/// of its descendants. When it lands on a text input that edits text, `text_offset` is the byte of
++/// that input's text where a click there puts the caret.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct PressSeen {
++    pub button: crate::PointerButton,
++    pub at: [f32; 2],
++    pub on_self: bool,
++    /// The byte of the text where a click at `at` would put the caret, by the click's own hit
++    /// rule, when the topmost element under the press is, or is inside, a text input that edits
++    /// text (`text_input(...).on_edit`); `None` elsewhere.
++    pub text_offset: Option<usize>,
++}
 +
- #[derive(Clone)]
- pub(crate) struct FocusSpec {
-     pub physical: Option<crate::input::physical_input::Handler>,
-+    /// [`crate::El::on_any_press`].
-+    pub press_observer: Option<PressObserver>,
-     pub enabled: bool,
-     /// `focusable(false)`: not a Tab stop even where [`crate::Cx::web_focus`] would make it one.
-     pub opt_out: bool,
-@@ -42,11 +47,22 @@ pub(crate) struct FocusSpec {
-     pub key_up: Option<InputKeyFn>,
-     /// `El::on_key`: keys while this element or one inside it has focus.
-     pub key: Option<InputKeyFn>,
-+    /// `El::on_key_preview`: keys while this element or one inside it has focus, before the
-+    /// focused element's own handlers.
-+    pub preview: Option<InputKeyFn>,
-+    /// `El::on_mount`, which isn't about focus: this spec is where an element's rarely set
-+    /// handlers that reach its node live.
-+    pub mount: Option<MountFn>,
-+    /// `El::key_layer`: keys before the focused element while this is the active key layer.
-+    pub layer: Option<InputKeyFn>,
-+    /// `El::key_layer_up`: the releases of the keys the layer took.
-+    pub layer_up: Option<InputKeyFn>,
+ /// A pointer gesture on an element. `x`, `y`, `start_x`, `start_y`, `w` and `h` are in the
+ /// element's own layout points: from its top-left as drawn (after scrolling and live
+ /// offsets), divided by any scale it draws at, so they hold on a zoomed canvas.
+@@ -175,6 +191,8 @@ pub(crate) enum WindowDrag {
+ 
+ pub(crate) type PressFn = Rc<dyn Fn(crate::states::States<'_>, &mut Tx)>;
+ pub(crate) type InputKeyFn = Rc<dyn Fn(crate::states::States<'_>, &crate::KeyEvent, &mut Tx) -> bool>;
++/// `El::on_mount`.
++pub(crate) type MountFn = Rc<dyn Fn(crate::states::States<'_>, &mut Tx)>;
+ pub(crate) type StepFn = Rc<dyn Fn(crate::states::States<'_>, i32, &mut Tx)>;
+ pub(crate) type StepLimitFn = Rc<dyn Fn(crate::states::States<'_>, bool, &mut Tx)>;
+ 
+@@ -197,6 +215,10 @@ pub struct PointerEvent {
+     pub y: f32,
+     pub window_x: f32,
+     pub window_y: f32,
++    /// A press of a pointer button is held, wherever it began ([`Runtime::pressing`](crate::Runtime::pressing)).
++    /// A component that waits for the pointer to rest, as a tooltip does, starts no wait while it is:
++    /// the press's own handlers may never hear it end, when what it began on goes away.
++    pub pressing: bool,
  }
  
- impl crate::cold::Empty for FocusSpec {
-     const EMPTY: &'static Self = &FocusSpec {
-         physical: None,
-+        press_observer: None,
-         enabled: false,
-         opt_out: false,
-         autofocus: false,
-@@ -69,5 +85,9 @@ impl crate::cold::Empty for FocusSpec {
-         step_limit: None,
-         key_up: None,
+ impl PointerEvent {
+diff --git a/crates/rune/src/el/input.rs b/crates/rune/src/el/input.rs
+index 1d79a55fbf8941a76c30d4038a5223ee3c3b1e60..b4671415a2cd20958e2c1d113b8362ef850cc5df 100644
+--- a/crates/rune/src/el/input.rs
++++ b/crates/rune/src/el/input.rs
+@@ -25,6 +25,13 @@ pub struct InputSpec {
+     pub(crate) pill_style: Option<PillStyleFn>,
+     pub(crate) access: Option<EditFn>,
+     pub(crate) submit: Option<PressFn>,
++    /// `El::input_press_drags`: a press on the field goes to its `on_drag` too, down and up.
++    pub(crate) press_drags: bool,
++    /// `El::input_focus_empty_on_release`: a press on the field while it is empty and unfocused
++    /// focuses it when the press comes up inside it, not when it goes down.
++    pub(crate) empty_focus_on_release: bool,
++    /// `El::input_selection_unfocused`: the field draws its selection while it is unfocused too.
++    pub(crate) selection_unfocused: bool,
+     pub(crate) key: Option<InputKeyFn>,
+     pub(crate) change: Option<PressFn>,
+     pub(crate) paste: Option<InputPasteFn>,
+@@ -85,6 +92,9 @@ pub fn text_input(edit: &TextEdit, style: TextStyle) -> El {
+         pill_style: None,
+         access: None,
+         submit: None,
++        press_drags: false,
++        empty_focus_on_release: false,
++        selection_unfocused: false,
          key: None,
-+        preview: None,
-+        mount: None,
-+        layer: None,
-+        layer_up: None,
-     };
- }
+         change: None,
+         paste: None,
 diff --git a/crates/rune/src/el/text.rs b/crates/rune/src/el/text.rs
-index 4bd04970d7db72e1839922f725487402c0cd52d5..2def4c18b0505b9bd78d1eedf7c4964ffaaf82a8 100644
+index 6744666a395034f6c8797a96f7091b1cbc831578..92db69b74701a1284b233970d0693056de3c2f84 100644
 --- a/crates/rune/src/el/text.rs
 +++ b/crates/rune/src/el/text.rs
-@@ -596,9 +596,67 @@ impl El {
+@@ -596,6 +596,32 @@ impl El {
          }
          self
      }
@@ -201,6 +222,7 @@ index 4bd04970d7db72e1839922f725487402c0cd52d5..2def4c18b0505b9bd78d1eedf7c4964f
      /// Let dependent layout reflow when this input changes; the typed text remains immediate.
      pub fn animate_edit_layout(mut self) -> Self {
          if let Some(i) = self.cold.get_mut_if_some().and_then(|c| c.input.as_deref_mut()) { i.animate_layout = true; }
+@@ -677,3 +703,35 @@ impl El {
          self
      }
  }
@@ -237,10 +259,10 @@ index 4bd04970d7db72e1839922f725487402c0cd52d5..2def4c18b0505b9bd78d1eedf7c4964f
 +    }
 +}
 diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
-index 5995c36dccf8339e3c7d2b383f9d7c5f8b575729..cf9d735e21659112b63599507fd5ae563dd20e35 100644
+index 483da50e0af27c1ea0cfb1034cd40f9d5b339039..cf209645b467bf2b38101cb97ec17bb82e5f4d3d 100644
 --- a/crates/rune/src/runtime.rs
 +++ b/crates/rune/src/runtime.rs
-@@ -179,6 +179,8 @@ pub use scroll_watch::scroll_watch_state;
+@@ -182,6 +182,8 @@ pub use scroll_watch::scroll_watch_state;
  mod gesture_dispatch;
  #[path = "runtime/input/key_releases.rs"]
  mod key_releases;
@@ -249,7 +271,7 @@ index 5995c36dccf8339e3c7d2b383f9d7c5f8b575729..cf9d735e21659112b63599507fd5ae56
  #[path = "runtime/input/touch.rs"]
  mod touch_input;
  pub use touch_input::TouchPhase;
-@@ -362,6 +364,8 @@ mod build;
+@@ -365,6 +367,8 @@ mod build;
  mod keys;
  #[path = "runtime/input/pointer.rs"]
  mod pointer;
@@ -258,7 +280,7 @@ index 5995c36dccf8339e3c7d2b383f9d7c5f8b575729..cf9d735e21659112b63599507fd5ae56
  use pointer::CLICK_SLOP;
  #[path = "runtime/motion/live_check.rs"]
  mod live_check;
-@@ -452,6 +456,10 @@ pub struct Runtime<S: 'static> {
+@@ -455,6 +459,10 @@ pub struct Runtime<S: 'static> {
      pub(crate) memo: crate::memo::MemoCache,
      next_id: u64,
      commits: u64,
@@ -269,7 +291,7 @@ index 5995c36dccf8339e3c7d2b383f9d7c5f8b575729..cf9d735e21659112b63599507fd5ae56
      dirty: bool,
      relayout: bool,
      /// Every viewport change since the last commit came from the window's own resize
-@@ -623,6 +631,8 @@ pub struct Runtime<S: 'static> {
+@@ -626,6 +634,8 @@ pub struct Runtime<S: 'static> {
      /// The innermost open modal this commit shows and what input may reach inside it, worked
      /// out from the nodes at each commit; none while no modal shows.
      modal_scope: Option<focus::ModalScope>,
@@ -278,7 +300,7 @@ index 5995c36dccf8339e3c7d2b383f9d7c5f8b575729..cf9d735e21659112b63599507fd5ae56
      loops: HashMap<NodeId, rune_motion::LoopTrack>,
      loop_clock: loop_clock::LoopClock,
      loops_active: bool,
-@@ -809,6 +819,17 @@ pub struct Runtime<S: 'static> {
+@@ -812,6 +822,17 @@ pub struct Runtime<S: 'static> {
      drag_ends: crate::drag_out::DragEnds,
      /// Drag-outs whose `on_drag_start` ran and whose `on_drag_end` hasn't yet.
      drags_open: usize,
@@ -296,7 +318,7 @@ index 5995c36dccf8339e3c7d2b383f9d7c5f8b575729..cf9d735e21659112b63599507fd5ae56
      /// The accessibility tree, while an assistive client listens (`a11y/tree.rs`).
      a11y: Option<Box<a11y_tree::A11yTree>>,
  }
-@@ -864,6 +885,8 @@ impl<S: 'static> Runtime<S> {
+@@ -867,6 +888,8 @@ impl<S: 'static> Runtime<S> {
              memo: Default::default(),
              next_id: 1,
              commits: 0,
@@ -305,7 +327,7 @@ index 5995c36dccf8339e3c7d2b383f9d7c5f8b575729..cf9d735e21659112b63599507fd5ae56
              dirty: true,
              relayout: false,
              viewport_stepped: false,
-@@ -963,6 +986,7 @@ impl<S: 'static> Runtime<S> {
+@@ -966,6 +989,7 @@ impl<S: 'static> Runtime<S> {
              focus_returned: false,
              unmounted_focused: Vec::new(),
              modal_scope: None,
@@ -313,7 +335,7 @@ index 5995c36dccf8339e3c7d2b383f9d7c5f8b575729..cf9d735e21659112b63599507fd5ae56
              loops: HashMap::default(),
              loop_clock: Default::default(),
              loops_active: false,
-@@ -1067,6 +1091,10 @@ impl<S: 'static> Runtime<S> {
+@@ -1070,6 +1094,10 @@ impl<S: 'static> Runtime<S> {
              drag_out_request: None,
              drag_ends: Default::default(),
              drags_open: 0,
@@ -325,7 +347,7 @@ index 5995c36dccf8339e3c7d2b383f9d7c5f8b575729..cf9d735e21659112b63599507fd5ae56
          }
      }
 diff --git a/crates/rune/src/runtime/commit/apply.rs b/crates/rune/src/runtime/commit/apply.rs
-index f7ef629cd6c671ec2e3e52925e0fb31796c4f1c0..a609f089c4c835824f5ad7a24369f3ef164c5bdb 100644
+index 6966e2d79af2d5f4bde0cd4cc1beb744411d7b33..37d873098b8e1e1545c386bd7b5d8f5a2918bcfc 100644
 --- a/crates/rune/src/runtime/commit/apply.rs
 +++ b/crates/rune/src/runtime/commit/apply.rs
 @@ -840,7 +840,7 @@ impl<S: 'static> Runtime<S> {
@@ -1227,10 +1249,10 @@ index 84197ff886ad0d6c3f6a16d033f870be87b57dc2..1498a0917cf0202b3df3102e2e41dfa0
              .and_then(|n| n.focus.physical.clone()) else { return false };
          let mut one = Tx { key_repeat: matches!(event, PhysicalInput::Key { repeat: true, .. }), ..self.transaction() };
 diff --git a/crates/rune/src/runtime/input/pointer.rs b/crates/rune/src/runtime/input/pointer.rs
-index 8f057f13d93b27b1373437a6c0906eb909a496ba..4653c8cd54d007074d37e97f582371c7a7e7e538 100644
+index 41cd2e51d399aa2bc0ec3cd5bdc46fad88f85fc9..769209b941e9380ad15b970441fd351180f3d6cc 100644
 --- a/crates/rune/src/runtime/input/pointer.rs
 +++ b/crates/rune/src/runtime/input/pointer.rs
-@@ -175,6 +175,9 @@ impl<S: 'static> Runtime<S> {
+@@ -178,6 +178,9 @@ impl<S: 'static> Runtime<S> {
      }
  
      pub fn pointer_down(&mut self, x: f32, y: f32) {
@@ -1240,7 +1262,7 @@ index 8f057f13d93b27b1373437a6c0906eb909a496ba..4653c8cd54d007074d37e97f582371c7
          if self.press.held().is_some_and(|h| h.button != crate::PointerButton::Primary) {
              self.pointer = Some((x, y));
              return;
-@@ -297,6 +300,7 @@ impl<S: 'static> Runtime<S> {
+@@ -300,6 +303,7 @@ impl<S: 'static> Runtime<S> {
      }
  
      pub fn pointer_up(&mut self, x: f32, y: f32) {
@@ -1248,7 +1270,7 @@ index 8f057f13d93b27b1373437a6c0906eb909a496ba..4653c8cd54d007074d37e97f582371c7
          if self.press.held().is_some_and(|h| h.button != crate::PointerButton::Primary) {
              self.pointer = Some((x, y));
              return;
-@@ -334,7 +338,18 @@ impl<S: 'static> Runtime<S> {
+@@ -371,7 +375,18 @@ impl<S: 'static> Runtime<S> {
          let capture::Held { path, drag: d, button, at, down_at, moved, second: double, link, .. } = *held;
          self.refresh_hover_within();
          if moved { self.press_clicks.clear(); }

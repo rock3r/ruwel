@@ -1,5 +1,5 @@
 diff --git a/crates/rune/src/el/element_info.rs b/crates/rune/src/el/element_info.rs
-index cff76645..96e81da7 100644
+index cff766452f54b0cfec70ba63b3d20ff7bcf3c27d..96e81da76ae7507e25e7c0ed6866a432ab44d3c1 100644
 --- a/crates/rune/src/el/element_info.rs
 +++ b/crates/rune/src/el/element_info.rs
 @@ -46,6 +46,15 @@ impl Default for ElementInfo {
@@ -80,7 +80,7 @@ index cff76645..96e81da7 100644
 +    }
  }
 diff --git a/crates/rune/src/runtime/elements.rs b/crates/rune/src/runtime/elements.rs
-index 4c5d201a..7df67ab9 100644
+index acac75c3ef43d3e6c5e1c71cd105d6297d0788fe..0a4dfc07a875095f659870886b27cf03dba204d4 100644
 --- a/crates/rune/src/runtime/elements.rs
 +++ b/crates/rune/src/runtime/elements.rs
 @@ -73,6 +73,28 @@ pub struct ElementInfo {
@@ -172,7 +172,7 @@ index 4c5d201a..7df67ab9 100644
          }
          self.link_elements(&mut elements);
 diff --git a/crates/rune/src/runtime/selection/links.rs b/crates/rune/src/runtime/selection/links.rs
-index 2ccb2733..3876796c 100644
+index 2ccb2733c1adb79e76d14b2f18618213df81a68f..3876796c0e33e9a8a84c23999767ef09f27f688f 100644
 --- a/crates/rune/src/runtime/selection/links.rs
 +++ b/crates/rune/src/runtime/selection/links.rs
 @@ -333,6 +333,7 @@ impl<S: 'static> Runtime<S> {

@@ -1,6 +1,8 @@
+diff --git a/crates/rune/src/el.rs b/crates/rune/src/el.rs
+index 195d5259941da177a557236d238a0ccd0109b68c..5f45e97b121a8530b60ca133643ac7b1e4c37a81 100644
 --- a/crates/rune/src/el.rs
 +++ b/crates/rune/src/el.rs
-@@ -99,6 +99,7 @@
+@@ -134,6 +134,7 @@ pub fn text(content: impl Into<String>) -> El {
          wrap_anywhere: false,
          exact_lines: true,
          trim_lines: false,
@@ -8,9 +10,11 @@
          flow: None,
          plaintext: false,
          shape: None,
+diff --git a/crates/rune/src/el/text.rs b/crates/rune/src/el/text.rs
+index 4e94963b88bc9413da5916c6a5b9c285ce567bd9..c50add4ae0f76fb8c1212e4ca0427661de0963cb 100644
 --- a/crates/rune/src/el/text.rs
 +++ b/crates/rune/src/el/text.rs
-@@ -36,6 +36,19 @@
+@@ -36,6 +36,19 @@ impl El {
          }
          self
      }
@@ -30,9 +34,11 @@
      #[inline]
      pub fn font(mut self, s: TextStyle) -> Self {
          self.set_font(s);
+diff --git a/crates/rune/src/el/text_spec.rs b/crates/rune/src/el/text_spec.rs
+index f2f2fa6eba1aaf79022e20e113df5ded7c0c19ed..3298c04d733e35eaa46278505e36b5298bd3fc8d 100644
 --- a/crates/rune/src/el/text_spec.rs
 +++ b/crates/rune/src/el/text_spec.rs
-@@ -84,6 +84,9 @@
+@@ -84,6 +84,9 @@ pub struct TextSpec {
      /// See [`El::trim_lines`](crate::El::trim_lines): the leading above the first line and below
      /// the last one is taken off.
      pub(crate) trim_lines: bool,
@@ -42,14 +48,14 @@
      /// Lays out with a right-to-left paragraph direction: the element's resolved `El::dir`,
      /// set when it's flattened.
      pub(crate) flow: Option<crate::el::Flow>,
+diff --git a/crates/rune/src/runtime/line_trim_tests.rs b/crates/rune/src/runtime/line_trim_tests.rs
+index 5215b16eb2d7c8c22ff5d5a59e0619692ac4aa8b..12aa52d844e4840bc6a27e4839ae701df5fbeee7 100644
 --- a/crates/rune/src/runtime/line_trim_tests.rs
 +++ b/crates/rune/src/runtime/line_trim_tests.rs
-@@ -229,5 +229,67 @@
-                 assert!((clamped - uncut).abs() < 1e-3, "{scale}x, exact {exact}, {lines} lines: clamped {clamped} px, uncut {uncut} px");
-             }
+@@ -231,3 +231,65 @@ fn a_clamped_text_is_as_tall_as_the_same_lines_uncut() {
          }
-+    }
-+}
+     }
+ }
 +
 +/// A wrapping field with `El::line_boxes` or without.
 +struct Boxed {
@@ -100,7 +106,7 @@
 +    struct Min { edit: TextEdit }
 +    fn v(s: &Min, _: &mut Cx<Min>) -> El {
 +        col().padding(10.0).child(text_input(&s.edit, STYLE).key("f").w(300.0).min_h(30.0).line_boxes(0.0, 1.0, 2.0, 30.0).on_edit(|s: &mut Min| &mut s.edit))
-     }
++    }
 +    let mut edit = TextEdit::new(ONE);
 +    edit.focused = true;
 +    let mut rt = Runtime::new(Min { edit }, v, (400.0, 400.0), Env::new(true, SCALE));
@@ -111,10 +117,12 @@
 +    assert_eq!(r[3], 30.0, "the field takes its minimum height");
 +    let caret = rt.caret_rect(&rt.nodes, i).expect("a caret");
 +    assert_eq!((caret[1], caret[1] + caret[3]), (r[1] + 1.0, r[1] + 24.0), "{caret:?} in {r:?}");
- }
++}
+diff --git a/crates/rune/src/runtime/paint/helpers.rs b/crates/rune/src/runtime/paint/helpers.rs
+index 7f9e4502dce083b2d2b9b223f6fde313a98896e0..d04ff861c071280a8ec9d019c8e494c88ea4b3db 100644
 --- a/crates/rune/src/runtime/paint/helpers.rs
 +++ b/crates/rune/src/runtime/paint/helpers.rs
-@@ -206,7 +206,7 @@
+@@ -206,7 +206,7 @@ pub(super) fn input_caret(n: &Node, r: [f32; 4], scale: f32, s: f32, gliding: bo
      if input.single_line { x -= single_line_scroll(scrolls, &n.path, input, &spec.content, layout, s, (x1 - x0) / scale.max(1e-4)) * scale; }
      let ci = caret_index(e, &spec.content);
      let cur = Cursor::from_byte_index(layout, ci, Affinity::Downstream);
@@ -123,9 +131,11 @@
      let (cx, cy) = (x + bb.x0 as f32 * scale, r[1] + ins[1] + (bb.y0 as f32 - crate::text::top_trim(layout, spec)) * scale);
      let h = (if bb.y1 > bb.y0 { (bb.y1 - bb.y0) as f32 } else { spec.style.line_px() * s }) * scale;
      let (caret_x, caret_w) = if (scale - 1.0).abs() <= 1e-5 {
+diff --git a/crates/rune/src/runtime/selection/caret.rs b/crates/rune/src/runtime/selection/caret.rs
+index e63ce594c81e03d52e1849f72f8a919a245ce4c1..ff34f74fae1b3d7f6f89cba2d45c6873e52e0713 100644
 --- a/crates/rune/src/runtime/selection/caret.rs
 +++ b/crates/rune/src/runtime/selection/caret.rs
-@@ -47,7 +47,7 @@
+@@ -47,7 +47,7 @@ impl<S: 'static> Runtime<S> {
              x -= single_line_offset(prev, inp, &spec.content, layout, s, (x1 - x0) * s) / s;
          }
          let cur = Cursor::from_byte_index(layout, caret_index(&inp.edit, &spec.content), Affinity::Downstream);
@@ -134,9 +144,11 @@
          let h = if bb.y1 > bb.y0 { (bb.y1 - bb.y0) as f32 / s } else { spec.style.line_px() };
          Some([x + bb.x0 as f32 / s, y + n.text_top(s) + bb.y0 as f32 / s, 1.5, h])
      }
+diff --git a/crates/rune/src/runtime/selection/links.rs b/crates/rune/src/runtime/selection/links.rs
+index 13aea1b94d9b8fb5df1f467a7c6ebb83749add79..55853182310735511d6cdbf6843848f65f875a8e 100644
 --- a/crates/rune/src/runtime/selection/links.rs
 +++ b/crates/rune/src/runtime/selection/links.rs
-@@ -149,7 +149,7 @@
+@@ -149,7 +149,7 @@ impl<S: 'static> Runtime<S> {
              let (a, b) = drawn(n, l.start, l.end);
              for (bb, _) in boxes(layout, layout_len(n, spec), a, b) {
                  // A trimmed text's links stay inside its trimmed lines (`El::trim_lines`).
@@ -145,9 +157,11 @@
                  out.push((k, [ox + bb.x0 as f32 / px, oy + bb.y0 as f32 / px, ox + bb.x1 as f32 / px, oy + bb.y1 as f32 / px]));
              }
          }
+diff --git a/crates/rune/src/runtime/selection/selectable.rs b/crates/rune/src/runtime/selection/selectable.rs
+index 7419b7e4b2e0a5d540500343f86ca881eb526462..6400bf952755cc0db08d2d8686eb275ec5afbafb 100644
 --- a/crates/rune/src/runtime/selection/selectable.rs
 +++ b/crates/rune/src/runtime/selection/selectable.rs
-@@ -143,7 +143,7 @@
+@@ -143,7 +143,7 @@ pub(crate) fn extend(origin: (usize, usize), at: (usize, usize)) -> (usize, usiz
  pub(super) fn push_selection(out: &mut Vec<Instance>, layout: &Layout<Ink>, spec: &TextSpec, a: usize, b: usize, origin: [f32; 2], k: f32,
      fill: [f32; 4], s: f32, clip: [f32; 4], fade: [f32; 4]) {
      for (bb, _) in crate::text::range_boxes(layout, a, b, true) {
@@ -156,7 +170,7 @@
          let rect = [origin[0] + bb.x0 as f32 * k, origin[1] + bb.y0 as f32 * k, (bb.x1 - bb.x0) as f32 * k, (bb.y1 - bb.y0) as f32 * k];
          let radius = 2.0 * s * k;
          extend_run(out, rect, fill, radius, clip, fade, 40.0 * s * k);
-@@ -155,7 +155,7 @@
+@@ -155,7 +155,7 @@ pub(super) fn push_selection(out: &mut Vec<Instance>, layout: &Layout<Ink>, spec
  pub(super) fn push_field_selection(out: &mut Vec<Instance>, layout: &Layout<Ink>, spec: &TextSpec, a: usize, b: usize, origin: [f32; 2], k: f32,
      fill: [f32; 4], s: f32, clip: [f32; 4], fade: [f32; 4]) {
      for (bb, _) in crate::text::range_boxes(layout, a, b, true) {
@@ -165,9 +179,11 @@
          let rect = [origin[0] + bb.x0 as f32 * k, origin[1] + bb.y0 as f32 * k, (bb.x1 - bb.x0) as f32 * k, (bb.y1 - bb.y0) as f32 * k];
          out.push(rect_inst(rect, fill, 2.0 * s * k, clip, fade));
      }
+diff --git a/crates/rune/src/text/line_metrics.rs b/crates/rune/src/text/line_metrics.rs
+index 3c513bb6c8cf1a8a9fcd809fd8c1cba7ecd595e9..e455059edef0e6b382a6c515060020d57bb43e88 100644
 --- a/crates/rune/src/text/line_metrics.rs
 +++ b/crates/rune/src/text/line_metrics.rs
-@@ -59,13 +59,19 @@
+@@ -59,13 +59,19 @@ fn content_bottom(line: &parley::Line<'_, Ink>) -> f32 {
  /// `bb`, a caret, selection or link box in `l`'s device px, kept inside the lines `spec` shows:
  /// with [`El::trim_lines`](crate::El::trim_lines) its top is no higher than the first line's
  /// content and its bottom no lower than the last line's, as Compose's trimmed lines bound a caret

@@ -1,9 +1,9 @@
 diff --git a/crates/rune/src/lib.rs b/crates/rune/src/lib.rs
-index d4e7da4b5adc689177601bf4c22e5af451411616..dd57c0733eaf71136710c6354328b850df9c2ee4 100644
+index a2109a76db3aad13fc09a3710d415c818a0cbdda..a51b2d5c2204bfb0b3513c21c2a62f32d683b89a 100644
 --- a/crates/rune/src/lib.rs
 +++ b/crates/rune/src/lib.rs
-@@ -49,6 +49,9 @@ pub mod live;
- pub mod machine;
+@@ -45,6 +45,9 @@ pub mod machine;
+ pub mod marks;
  pub mod memo;
  pub mod motion_gate;
 +/// The native popup probe: what `popup_host_probe` measures of the native popup host.

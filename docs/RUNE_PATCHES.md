@@ -132,12 +132,12 @@ patch:
 
 | Request | Files under `crates/rune/src/` |
 | --- | --- |
-| `El::input_press_drags`, `PointerEvent::pressing` (#285) | `el.rs`, `el/text.rs`, `runtime/input/pointer.rs`, `runtime/input/hit.rs`, `runtime/input/secondary.rs`, `runtime/input/drop.rs`, `runtime/selection/click.rs`, `runtime/input_click_tests.rs` |
-| `El::input_focus_empty_on_release` (#292) | `el.rs`, `el/text.rs`, `runtime/selection/click.rs`, `runtime/input/pointer.rs`, `runtime/input_click_tests.rs` |
+| `El::input_press_drags`, `PointerEvent::pressing` (#285) | `el/handlers.rs`, `el/input.rs`, `el/text.rs`, `runtime/input/pointer.rs`, `runtime/input/hit.rs`, `runtime/input/secondary.rs`, `runtime/input/drop.rs`, `runtime/selection/click.rs`, `runtime/input_click_tests.rs` |
+| `El::input_focus_empty_on_release` (#292) | `el/input.rs`, `el/text.rs`, `runtime/selection/click.rs`, `runtime/input/pointer.rs`, `runtime/input_click_tests.rs` |
 | `El::on_any_press` (#234) | `el/focus.rs`, `runtime.rs`, `runtime/frame.rs`, `runtime/input/gesture.rs`, `runtime/input/pointer.rs`, `runtime/input/secondary.rs`, `runtime/input/press_observer.rs` (new) |
-| `El::key_layer`, `El::key_layer_up` (#225) | `el.rs`, `el/focus.rs`, `runtime.rs`, `runtime/commit/apply.rs`, `runtime/input/app_ime.rs`, `runtime/input/gesture.rs`, `runtime/input/keys.rs`, `runtime/input/key_releases.rs`, `runtime/input/modifier_keys.rs`, `runtime/input/physical.rs`, `runtime/input/key_layer.rs` (new), `runtime/input/key_layer_tests.rs` (new) |
-| `PressSeen::text_offset`, `rune::text::word_at` (TextContextMenu) | `el.rs`, `runtime/input/press_observer.rs`, `text.rs` |
-| `El::input_selection_unfocused` (TextContextMenu) | `el.rs`, `el/text.rs`, `runtime/paint/content.rs` |
+| `El::key_layer`, `El::key_layer_up` (#225) | `el/focus.rs`, `runtime.rs`, `runtime/commit/apply.rs`, `runtime/input/app_ime.rs`, `runtime/input/gesture.rs`, `runtime/input/keys.rs`, `runtime/input/key_releases.rs`, `runtime/input/modifier_keys.rs`, `runtime/input/physical.rs`, `runtime/input/key_layer.rs` (new), `runtime/input/key_layer_tests.rs` (new) |
+| `PressSeen::text_offset`, `rune::text::word_at` (TextContextMenu) | `el.rs`, `el/handlers.rs`, `runtime/input/press_observer.rs`, `text.rs` |
+| `El::input_selection_unfocused` (TextContextMenu) | `el/input.rs`, `el/text.rs`, `runtime/paint/content.rs` |
 
 ### El::input_press_drags (#285)
 
@@ -160,7 +160,7 @@ The patch leaves that as it is for every field that does not ask for it. A field
 (`input_down` in `crates/rune/src/runtime/selection/click.rs`) and a `Phase::Up` when it comes up
 (`release` in `crates/rune/src/runtime/input/pointer.rs`). Placing the caret and selecting go on as
 before. The drag hears no moves, which select text, and `on_press` still never fires. The flag is
-stored in `InputSpec` (`crates/rune/src/el.rs`), and the method is in `crates/rune/src/el/text.rs`.
+stored in `InputSpec` (`crates/rune/src/el/input.rs`), and the method is in `crates/rune/src/el/text.rs`.
 
 A field that goes away while the button is down never hears the press come up, because its handlers
 go with it. So the patch also adds `PointerEvent::pressing`, which says whether a press of any
@@ -201,7 +201,7 @@ A press on an empty, unfocused field built with the flag holds the pointer witho
 `input_up` in `click.rs`, called from `release` in `crates/rune/src/runtime/input/pointer.rs`,
 focuses the field and places the caret when the press comes up inside the field's box. A press that
 leaves the field before it comes up does not focus it. A field with text focuses on the press as
-before, so a drag still selects. The flag is stored in `InputSpec` (`crates/rune/src/el.rs`), and
+before, so a drag still selects. The flag is stored in `InputSpec` (`crates/rune/src/el/input.rs`), and
 the method is in `crates/rune/src/el/text.rs`.
 
 Four scenarios of the `tooltip_text_field` fixture, whose field is empty, measure when it takes the
@@ -622,7 +622,7 @@ its text does nothing:
 | `runtime/input/field_menu.rs` | Cut and Paste in Rune's own field menu, which are greyed out. |
 | `a11y/node.rs`, `a11y/actions.rs`, `a11y/text.rs` | The `set-value` and `replace-selected-text` actions. The node is marked read-only and keeps `set-text-selection`. |
 
-`el.rs` adds the flag to `InputSpec` and `el/text.rs` the builder. Several of these files are changed
+`el/input.rs` adds the flag to `InputSpec` and `el/text.rs` the builder. Several of these files are changed
 by earlier patches too, so this patch goes on last.
 
 `crates/rune/src/runtime/read_only_input_tests.rs` checks the gap (Tab skips an unbound field), that

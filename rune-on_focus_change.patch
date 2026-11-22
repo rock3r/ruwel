@@ -38,7 +38,7 @@ index f05763a2674f38ceb1ca548bb486b498bf989bec..cc93494cdca8d781e19edc67724bbe6c
      #[track_caller]
      pub fn on_hover_change_any(mut self, f: impl Fn(bool, &mut Tx) + 'static) -> Self {
 diff --git a/crates/rune/src/runtime/commit/memo_reuse.rs b/crates/rune/src/runtime/commit/memo_reuse.rs
-index b230faef8c8a9bfc0ac3fdb7f41b04242bfb5125..97a6e1c63caaf148ef95a47e3fcd115917773456 100644
+index f74203d37b77e939a26059ee7ed6c699f3a50c16..6a40e64a796aad4a03e3202bb3044b6fc65a061b 100644
 --- a/crates/rune/src/runtime/commit/memo_reuse.rs
 +++ b/crates/rune/src/runtime/commit/memo_reuse.rs
 @@ -335,6 +335,7 @@ fn same_handlers(

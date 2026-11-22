@@ -63,10 +63,10 @@ index ef02a6a7b1f543933aede13d48d9b398780c62e5..7b1f46357dfc4baaa347c872a46e6de8
                  (Display::FlowRoot, true) => compute_block_layout(view, node_id, inputs, None),
                  (Display::Flex, true) => compute_flexbox_layout(view, node_id, inputs),
 diff --git a/crates/rune/src/el.rs b/crates/rune/src/el.rs
-index 72485b1ffe23c3c82fff22a51e9a046da837b6b1..c7053fc5ee75d078fa773497ae1e5a8daf96d969 100644
+index 6c85c9e2718c44863158fdec402d5f8653946010..65efdeb9ab5b0688fbf2c6fa3df76180fc83ea19 100644
 --- a/crates/rune/src/el.rs
 +++ b/crates/rune/src/el.rs
-@@ -43,6 +43,7 @@ pub(crate) mod layout_watch;
+@@ -33,6 +33,7 @@ pub(crate) mod layout_watch;
  mod live_colors;
  pub mod motion;
  mod paragraphs;
@@ -74,7 +74,15 @@ index 72485b1ffe23c3c82fff22a51e9a046da837b6b1..c7053fc5ee75d078fa773497ae1e5a8d
  mod pills;
  mod pixel_snap;
  mod rare;
-@@ -90,6 +91,7 @@ pub fn text(content: impl Into<String>) -> El {
+@@ -63,6 +64,7 @@ pub use handlers::{Drag, Phase, PointerEvent, PointerPress, PressSeen};
+ pub(crate) use handlers::{DragEndFn, DragFn, DragOutFn, InputKeyFn, MountFn, PointerFn, PressFn, StepFn, StepLimitFn, WindowDrag};
+ pub(crate) use help::{HELP_KEY, HELP_ROW, help_words};
+ pub use input::{InputSpec, auto_grow, edit_access, text_input};
++pub use inline_slot::InlineAlign;
+ pub use pills::InlineIcon;
+ pub(crate) use rare::{ElCold, ElFlags, RoleTag};
+ pub use rune_motion::Cycle;
+@@ -124,6 +126,7 @@ pub fn text(content: impl Into<String>) -> El {
          blocks: Vec::new(),
          soft_breaks: Vec::new(),
          pills: Vec::new(),
@@ -82,14 +90,6 @@ index 72485b1ffe23c3c82fff22a51e9a046da837b6b1..c7053fc5ee75d078fa773497ae1e5a8d
          pill_colors: None,
          rich_style: crate::edit::RichStyle::default(),
          redacted: false,
-@@ -483,6 +485,7 @@ pub(crate) struct PasteFn {
- pub(crate) type PillIconFn = Rc<dyn Fn(&str) -> Option<&'static crate::Icon>>;
- /// A pill's look by its id; see [`El::pill_style`].
- pub(crate) type PillStyleFn = Rc<dyn Fn(&str) -> PillStyle>;
-+pub use inline_slot::InlineAlign;
- pub use pills::InlineIcon;
- 
- /// How one [`Mark::Pill`](crate::Mark::Pill) chip looks: any part left unset falls back to
 diff --git a/crates/rune/src/el/inline_slot.rs b/crates/rune/src/el/inline_slot.rs
 new file mode 100644
 index 0000000000000000000000000000000000000000..c66e5f7ae826889962b0ec041163af854d94a1f5
@@ -160,10 +160,10 @@ index 7b3d9f92e31727fc79e4ef31064497d74629536a..16d0c110c67be997df4004202c5b4fbe
      }
  
 diff --git a/crates/rune/src/lib.rs b/crates/rune/src/lib.rs
-index 3e02d2483d952eb8c5f91222a57bc56f8c712e2c..d4e7da4b5adc689177601bf4c22e5af451411616 100644
+index b2ec8f2d5214f06caba62c43cb73a6aa060ce526..a2109a76db3aad13fc09a3710d415c818a0cbdda 100644
 --- a/crates/rune/src/lib.rs
 +++ b/crates/rune/src/lib.rs
-@@ -106,7 +106,7 @@ pub use el::Direction;
+@@ -107,7 +107,7 @@ pub use el::Direction;
  pub use el::Drag;
  pub use el::El;
  pub use el::GrowthSpec;
@@ -211,7 +211,7 @@ index de8dba2e8ac5b24f692c6bfac39922bd9e70efa9..28df84813868b86a103244b42d91b7a9
  #[path = "anchor_zoom_tests.rs"]
  mod zoom_tests;
 diff --git a/crates/rune/src/runtime/commit/text_layout.rs b/crates/rune/src/runtime/commit/text_layout.rs
-index a574594cd792fe77bb83d138b96b9b4e900fa314..52b9c09f2868400562503b309b7df37e0be1005a 100644
+index 2c3c764484d017772d9a988f2a1dc1d5151d03eb..cc130d8dd85da3f6024d0219c32c49aa7a1698e0 100644
 --- a/crates/rune/src/runtime/commit/text_layout.rs
 +++ b/crates/rune/src/runtime/commit/text_layout.rs
 @@ -73,6 +73,24 @@ pub(super) fn text_extent(n: &Node, spec: &TextSpec, layout: &Layout<Ink>, r: [f

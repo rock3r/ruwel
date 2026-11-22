@@ -1008,7 +1008,7 @@ index 0000000000000000000000000000000000000000..5422f3466bc221cf58182abea73b3baa
 +    assert_eq!(differ, 0, "where the window does: {differ} pixels differ");
 +}
 diff --git a/crates/rune/src/runtime/paint/build.rs b/crates/rune/src/runtime/paint/build.rs
-index 79119144bf90d05296199454e819b2907051766d..ada8e1d6e7cf06b3aeff8d178b9dee58cad12fe5 100644
+index 8afe79ecbec0ab4a3133560b27caea5a69708188..82707994608aaf66b70dfc83f71790051a1cba91 100644
 --- a/crates/rune/src/runtime/paint/build.rs
 +++ b/crates/rune/src/runtime/paint/build.rs
 @@ -7,6 +7,7 @@ impl<S: 'static> Runtime<S> {
@@ -1042,7 +1042,7 @@ index 79119144bf90d05296199454e819b2907051766d..ada8e1d6e7cf06b3aeff8d178b9dee58
              // A stuck header's title (its first child) fades as the next header comes up.
              if pinh.first_fade < 1.0 && n.parent.is_some_and(|pr| pr + 1 == i) {
                  pinh.opacity *= pinh.first_fade;
-@@ -1259,6 +1273,7 @@ impl<S: 'static> Runtime<S> {
+@@ -1253,6 +1267,7 @@ impl<S: 'static> Runtime<S> {
                  crate::render::end_layer(&mut self.instances, &mut self.surfaces, &mut self.marks, start, surface_start);
              }
          }
@@ -1051,10 +1051,10 @@ index 79119144bf90d05296199454e819b2907051766d..ada8e1d6e7cf06b3aeff8d178b9dee58
          // geometry without inventing pointer-move or drag events on animation frames. Tooltips
          // follow the hold this decides.
 diff --git a/crates/rune/src/text/atlas.rs b/crates/rune/src/text/atlas.rs
-index c9806a68ad000db21f3ec83069cc5b7b651810d7..05a041c3d56673f73ec561a18b72fde316e93c2c 100644
+index 251a96b5494fddd59d15b68c50394005f23c6858..5a6398a6efaa3fb033c63fcda6d0de6bae4c1048 100644
 --- a/crates/rune/src/text/atlas.rs
 +++ b/crates/rune/src/text/atlas.rs
-@@ -236,7 +236,7 @@ impl Atlas {
+@@ -251,7 +251,7 @@ impl Atlas {
      #[cfg(test)]
      pub(crate) fn glyph_entries(&self) -> usize { self.map.len() }
  
@@ -1064,10 +1064,10 @@ index c9806a68ad000db21f3ec83069cc5b7b651810d7..05a041c3d56673f73ec561a18b72fde3
              data: vec![0; (ATLAS_SIZE * ATLAS_SIZE) as usize],
              dirty: None,
 diff --git a/crates/rune/src/text/atlas_fill.rs b/crates/rune/src/text/atlas_fill.rs
-index be7a7da9a585314a508c8fe747cdd128a698107e..26d2c9b0a642c8d88d8598130ec26e754bf6a381 100644
+index 42e3679a41b5c043308240872a4cda1b3a30a09f..cbd8338b77a336218c9c3e6e43f0bf014cd62047 100644
 --- a/crates/rune/src/text/atlas_fill.rs
 +++ b/crates/rune/src/text/atlas_fill.rs
-@@ -141,9 +141,33 @@ impl Atlas {
+@@ -142,9 +142,33 @@ impl Atlas {
          out
      }
  

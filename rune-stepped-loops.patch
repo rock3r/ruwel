@@ -1,8 +1,23 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index b3272f8c3b9e452f5214f7a9823462d032316894..b3549b43a9d7ff002eed90284b3494d481c35d1b 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -5688,8 +5688,6 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
+ [[package]]
+ name = "winit"
+ version = "0.30.13"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "a6755fa58a9f8350bd1e472d4c3fcc25f824ec358933bba33306d0b63df5978d"
+ dependencies = [
+  "ahash",
+  "android-activity",
+diff --git a/crates/rune-motion/src/looping.rs b/crates/rune-motion/src/looping.rs
+index 4a96eea53237d4248c7d8af4a949b48810b057c1..d073cf4a29ce18798d6675eb4b0c6057dd5b5305 100644
 --- a/crates/rune-motion/src/looping.rs
 +++ b/crates/rune-motion/src/looping.rs
-@@ -118,6 +118,19 @@
-     pub fn pending_start(&self, now: f64) -> Option<f64> {
-         (!self.finished && self.amplitude.target() > 0.0 && now < self.epoch).then_some(self.epoch)
+@@ -146,6 +146,19 @@ impl LoopTrack {
+             _ => None,
+         }
      }
 +    /// For a running slide swept on `Easing::Steps(n, _)` at full amplitude, the time (on
 +    /// `now`'s clock) of its next step: the pose holds until then, so no frame is needed before
@@ -10,7 +25,7 @@
 +    /// stay continuous.
 +    pub fn next_change(&self, now: f64) -> Option<f64> {
 +        let LoopKind::SlideEased { easing: Easing::Steps(n, _), .. } = self.spec.kind else { return None };
-+        if n == 0 || now < self.epoch || self.amplitude.target() != 1.0 || !self.amplitude.is_settled(now) { return None }
++        if n == 0 || !matches!(self.phase, Phase::Playing { since } if now >= since) || self.amplitude.target() != 1.0 || !self.amplitude.is_settled(now) { return None }
 +        let (n, phase) = (f64::from(n), self.phase(now));
 +        let step = (phase * n).floor() + 1.0;
 +        // A frame at the boundary samples what a frame drawn every refresh would: a boundary
@@ -20,9 +35,11 @@
      /// Wall-clock cycles retain their cadence even when animation time is paused.
      pub fn frame_interval(&self) -> Option<f64> {
          match self.spec.kind {
+diff --git a/crates/rune/src/runtime/paint/build.rs b/crates/rune/src/runtime/paint/build.rs
+index 82707994608aaf66b70dfc83f71790051a1cba91..d35ccf4a48123d9c5d0c2da2d916e570797fbb3d 100644
 --- a/crates/rune/src/runtime/paint/build.rs
 +++ b/crates/rune/src/runtime/paint/build.rs
-@@ -558,6 +558,11 @@
+@@ -558,6 +558,11 @@ impl<S: 'static> Runtime<S> {
                      if self.loop_wake.is_none_or(|w| wake < w.0) {
                          self.loop_wake = Some((wake, now + dt * self.time_scale as f64));
                      }
@@ -34,9 +51,11 @@
                  } else if self.time_scale > 0.0 && node_k > 0.0 {
                      self.loops_active |= track.active(lnow);
                  }
+diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
+index 6588150a9a64d480181557a8a3ac31628e0bde68..f099996b0fa2ca4d8720e751fad4d4d2b168369d 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
-@@ -35,6 +35,7 @@
+@@ -35,6 +35,7 @@ mod scroll_spring;
  mod secure_text;
  mod shimmer;
  mod springs;
@@ -46,7 +65,7 @@
  mod text_glide;
 diff --git a/crates/rune/src/runtime/tests/stepped_loops.rs b/crates/rune/src/runtime/tests/stepped_loops.rs
 new file mode 100644
-index 00000000..6671ebd1
+index 0000000000000000000000000000000000000000..6671ebd1e87c73b1838190a1487b1c07ba238d95
 --- /dev/null
 +++ b/crates/rune/src/runtime/tests/stepped_loops.rs
 @@ -0,0 +1,64 @@

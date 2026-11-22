@@ -1,6 +1,8 @@
+diff --git a/crates/rune/src/a11y/actions.rs b/crates/rune/src/a11y/actions.rs
+index 4068521e74db2593b62f88c8b9d4abe8f9efd9f9..139521f57128b2b95d578d839420c64fbae1e94b 100644
 --- a/crates/rune/src/a11y/actions.rs
 +++ b/crates/rune/src/a11y/actions.rs
-@@ -42,7 +42,8 @@
+@@ -42,7 +42,8 @@ impl<S: 'static> Runtime<S> {
          let handlers = n.handlers.get();
          let pressable = handlers.is_some_and(|h| h.on_press.is_some());
          let secondary = handlers.is_some_and(|h| h.on_secondary_press.is_some());
@@ -10,7 +12,7 @@
          let (expanded, steps, scrolls) = (n.a11y.expanded, n.focus.step.is_some(), n.scroll.is_some());
          let focusable = self.can_focus(i);
          let action = match (request.action, link) {
-@@ -83,7 +84,7 @@
+@@ -83,7 +84,7 @@ impl<S: 'static> Runtime<S> {
                  Some(ActionData::Value(v)) => Action::A11y(path, A11yAct::Replace(v.to_string())),
                  _ => return false,
              },
@@ -19,9 +21,11 @@
                  let Some(ActionData::SetTextSelection(sel)) = &request.data else { return false };
                  let lines = self.a11y_lines(i).unwrap_or_default();
                  let byte = |p: accesskit::TextPosition| {
+diff --git a/crates/rune/src/a11y/node.rs b/crates/rune/src/a11y/node.rs
+index 10a031c1c5c4675bf13d68a744f85392d89c7a01..45f43fd74ada80e06dde20d1a6e37fcfd455d859 100644
 --- a/crates/rune/src/a11y/node.rs
 +++ b/crates/rune/src/a11y/node.rs
-@@ -218,8 +218,11 @@
+@@ -218,8 +218,11 @@ impl<S: 'static> Runtime<S> {
                  if more.and_then(|m| m.range).is_some_and(|r| r.step.is_some_and(|s| s > 0.0)) { node.add_action(Ak::SetValue); }
              }
              if input.is_some_and(|i| i.access.is_some()) {
@@ -35,9 +39,11 @@
                  node.add_action(Ak::SetTextSelection);
              }
              if scroll.is_some() {
+diff --git a/crates/rune/src/a11y/text.rs b/crates/rune/src/a11y/text.rs
+index c56dba2dedd99619b12c38f1ae862f4e9c0c9de0..d2039ce78feaecf0664b9c9a0a48e856f526bd08 100644
 --- a/crates/rune/src/a11y/text.rs
 +++ b/crates/rune/src/a11y/text.rs
-@@ -184,6 +184,6 @@
+@@ -184,6 +184,6 @@ impl<S: 'static> Runtime<S> {
      pub(super) fn a11y_input(&self, _i: usize, input: &crate::el::InputSpec, node: &mut AkNode) {
          if !input.placeholder.is_empty() { node.set_placeholder(input.placeholder.as_str()); }
          if !input.edit.is_secure() { node.set_value(input.edit.text.as_str()); }
@@ -45,9 +51,11 @@
 +        if input.access.is_none() || input.read_only { node.set_read_only(); }
      }
  }
---- a/crates/rune/src/el.rs
-+++ b/crates/rune/src/el.rs
-@@ -325,6 +325,9 @@
+diff --git a/crates/rune/src/el/input.rs b/crates/rune/src/el/input.rs
+index b4671415a2cd20958e2c1d113b8362ef850cc5df..a38a84c8089fce74c0b1bf65fdb7d6d72fc2f6fd 100644
+--- a/crates/rune/src/el/input.rs
++++ b/crates/rune/src/el/input.rs
+@@ -39,6 +39,9 @@ pub struct InputSpec {
      pub(crate) spellcheck: bool,
      /// [`El::selection_style`]: the selection's highlight and ink, by window focus, over `selection`.
      pub(crate) selection_style: Option<SelectionStyle>,
@@ -57,7 +65,7 @@
  }
  
  impl std::fmt::Debug for InputSpec {
-@@ -337,6 +340,7 @@
+@@ -51,6 +54,7 @@ impl std::fmt::Debug for InputSpec {
              .field("caret", &self.caret)
              .field("selection", &self.selection)
              .field("single_line", &self.single_line)
@@ -65,7 +73,7 @@
              .finish_non_exhaustive()
      }
  }
-@@ -742,6 +746,7 @@
+@@ -100,6 +104,7 @@ pub fn text_input(edit: &TextEdit, style: TextStyle) -> El {
          paste: None,
          spellcheck: false,
          selection_style: None,
@@ -73,14 +81,14 @@
      }));
      e.sync_input_pills();
      e.sync_input_rich();
+diff --git a/crates/rune/src/el/text.rs b/crates/rune/src/el/text.rs
+index 3e8927f357d2447765c0acfca57c94cd0fa81c2c..4e94963b88bc9413da5916c6a5b9c285ce567bd9 100644
 --- a/crates/rune/src/el/text.rs
 +++ b/crates/rune/src/el/text.rs
-@@ -633,6 +633,16 @@
-     /// browser's does. The caret still shows only with the focus.
-     pub fn input_selection_unfocused(mut self) -> Self {
+@@ -635,6 +635,16 @@ impl El {
          if let Some(i) = self.cold.get_mut_if_some().and_then(|c| c.input.as_deref_mut()) { i.selection_unfocused = true; }
-+        self
-+    }
+         self
+     }
 +    /// A read-only field, as HTML's `readonly` and Compose's `readOnly`: it keeps its
 +    /// [`El::on_edit`] binding, so it takes the focus and its caret and selection move as in any
 +    /// field, and Copy and Select All work, but no key, paste, cut, undo, input method or
@@ -89,12 +97,16 @@
 +    /// takes no focus.
 +    pub fn input_read_only(mut self, read_only: bool) -> Self {
 +        if let Some(i) = self.cold.get_mut_if_some().and_then(|c| c.input.as_deref_mut()) { i.read_only = read_only; }
-         self
-     }
++        self
++    }
      /// Let dependent layout reflow when this input changes; the typed text remains immediate.
+     pub fn animate_edit_layout(mut self) -> Self {
+         if let Some(i) = self.cold.get_mut_if_some().and_then(|c| c.input.as_deref_mut()) { i.animate_layout = true; }
+diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
+index d0601be937d7039c68196babc2e49e5d270dedd9..562b021f8f47b0996feb578def9bd6646ca78988 100644
 --- a/crates/rune/src/runtime.rs
 +++ b/crates/rune/src/runtime.rs
-@@ -266,6 +266,9 @@
+@@ -269,6 +269,9 @@ mod line_clamp_tests;
  #[path = "runtime/line_trim_tests.rs"]
  mod line_trim_tests;
  #[cfg(test)]
@@ -104,9 +116,11 @@
  #[path = "runtime/aspect_fit_tests.rs"]
  mod aspect_fit_tests;
  #[cfg(test)]
+diff --git a/crates/rune/src/runtime/input/app_ime.rs b/crates/rune/src/runtime/input/app_ime.rs
+index ac0ef671b62056c52c2d8d3fde08504b01d64831..e9529203a7c3c545372b32c069b42bd077b82079 100644
 --- a/crates/rune/src/runtime/input/app_ime.rs
 +++ b/crates/rune/src/runtime/input/app_ime.rs
-@@ -29,6 +29,8 @@
+@@ -29,6 +29,8 @@ impl<S: 'static> Runtime<S> {
      pub(super) fn run_ime(&mut self, ev: Ime, one: &mut Tx) -> bool {
          if self.layer_outside().is_some() && self.focused_input().is_some() && !self.app_ime.composing() { return false; }
          let app = self.app_ime.composing() || matches!(ev, Ime::Enabled | Ime::Disabled) || self.focused_input().is_none();
@@ -115,9 +129,11 @@
          let active = self.composing() || matches!(&ev, Ime::Preedit(s, _) | Ime::Commit(s) if !s.is_empty());
          let ran = if app { self.app_ime_event(&ev, one) } else { self.with_focused(|e| e.ime(&ev), one) };
          // The key that confirmed or cancelled a composition comes back up unheard.
+diff --git a/crates/rune/src/runtime/input/field_menu.rs b/crates/rune/src/runtime/input/field_menu.rs
+index 088abd824fab9c2800f2380691ee0fa2244d1da0..d53019b4b97b4108cc4de750705b1822bcf5ccac 100644
 --- a/crates/rune/src/runtime/input/field_menu.rs
 +++ b/crates/rune/src/runtime/input/field_menu.rs
-@@ -28,7 +28,7 @@
+@@ -28,7 +28,7 @@ impl<S: 'static> Runtime<S> {
          let Some(i) = self.live(&path) else { return false };
          let Some(input) = self.nodes[i].input.as_deref() else { return false };
          let Some(access) = input.access.clone() else { return false };
@@ -126,7 +142,7 @@
          let spell = input.spellcheck && !secure;
          let layout = self.nodes[i].text_layout.clone();
          let scroll = self.input_scroll.get(&path).copied().unwrap_or(0.0);
-@@ -70,9 +70,9 @@
+@@ -70,9 +70,9 @@ impl<S: 'static> Runtime<S> {
          }
          let selected = a != b && !secure;
          menu = menu
@@ -138,9 +154,11 @@
          if !cfg!(target_os = "macos") {
              menu = menu.item(PopupItem::new("select-all", label(Label::SelectAll)));
          }
+diff --git a/crates/rune/src/runtime/input/keys.rs b/crates/rune/src/runtime/input/keys.rs
+index dc7360f7fbf20def61c2cc93c8af68a4e80add36..8fc382421e5fd189e17d0fdc9421b3edd9ba7624 100644
 --- a/crates/rune/src/runtime/input/keys.rs
 +++ b/crates/rune/src/runtime/input/keys.rs
-@@ -172,8 +172,8 @@
+@@ -172,8 +172,8 @@ impl<S: 'static> Runtime<S> {
      /// [`Self::with_focused`] for an edit that needs the app state (an app's paste hook).
      pub(super) fn with_focused_state(&mut self, f: impl FnOnce(crate::states::States<'_>, &crate::el::EditFn, &mut Tx) -> EditOutcome, tx: &mut Tx) -> bool {
          let Some(path) = self.focus.owned() else { return false };
@@ -151,7 +169,7 @@
          else {
              return false;
          };
-@@ -186,7 +186,24 @@
+@@ -186,7 +186,24 @@ impl<S: 'static> Runtime<S> {
              if let Some(rev) = revealed_override { edit.set_revealed(rev); }
          }
          let before = change.as_ref().map(|_| zeroize::Zeroizing::new(access(states!(self)).text.clone()));
@@ -176,7 +194,7 @@
          // Submit and Escape's blur act once per press; held keys still type, move and delete.
          if tx.key_repeat { out.submit = false; out.blur = false; }
          // Typing is the user's own hand: no animation.
-@@ -322,7 +339,7 @@
+@@ -322,7 +339,7 @@ impl<S: 'static> Runtime<S> {
      }
      pub(crate) fn paste_target(&self) -> Option<String> {
          if self.layer_outside().is_some() { return None; }
@@ -185,6 +203,9 @@
      }
      /// What the paste target hears: every form, images too, for a field with
      /// `on_input_paste` or a root `on_paste_content` handler; text, HTML and RTF for a rich
+diff --git a/crates/rune/src/runtime/read_only_input_tests.rs b/crates/rune/src/runtime/read_only_input_tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..038361323eb82449311ae3de46c1918a06f55c65
 --- /dev/null
 +++ b/crates/rune/src/runtime/read_only_input_tests.rs
 @@ -0,0 +1,137 @@

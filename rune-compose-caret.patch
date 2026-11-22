@@ -1,6 +1,8 @@
+diff --git a/crates/rune/src/el.rs b/crates/rune/src/el.rs
+index 5f45e97b121a8530b60ca133643ac7b1e4c37a81..ed1d75fb1cc3cb8b9de2ffad1666911e1d0e2540 100644
 --- a/crates/rune/src/el.rs
 +++ b/crates/rune/src/el.rs
-@@ -100,6 +100,7 @@
+@@ -135,6 +135,7 @@ pub fn text(content: impl Into<String>) -> El {
          exact_lines: true,
          trim_lines: false,
          line_boxes: None,
@@ -8,15 +10,14 @@
          flow: None,
          plaintext: false,
          shape: None,
+diff --git a/crates/rune/src/el/text.rs b/crates/rune/src/el/text.rs
+index c50add4ae0f76fb8c1212e4ca0427661de0963cb..6b7aecfcfa213312acda76a6e9192f436fd30ee8 100644
 --- a/crates/rune/src/el/text.rs
 +++ b/crates/rune/src/el/text.rs
-@@ -46,6 +46,20 @@
-     pub fn line_boxes(mut self, lift: f32, top: f32, bottom: f32, min_height: f32) -> Self {
-         if let Some(t) = &mut self.text {
-             t.line_boxes = Some([lift, top, bottom, min_height]);
-+        }
-+        self
-+    }
+@@ -49,6 +49,20 @@ impl El {
+         }
+         self
+     }
 +    /// Draws this field's caret as Compose draws a text field's cursor (`SkiaParagraph
 +    /// .getCursorRect`): from its line's baseline up by the font's ascent and down by its descent,
 +    /// each scaled by `line_height` over the font's height as Skia scales a line, except the
@@ -28,12 +29,17 @@
 +    pub fn compose_caret(mut self, line_height: f32) -> Self {
 +        if let Some(t) = &mut self.text {
 +            t.compose_caret = Some(line_height);
-         }
-         self
-     }
++        }
++        self
++    }
+     #[inline]
+     pub fn font(mut self, s: TextStyle) -> Self {
+         self.set_font(s);
+diff --git a/crates/rune/src/el/text_spec.rs b/crates/rune/src/el/text_spec.rs
+index 3298c04d733e35eaa46278505e36b5298bd3fc8d..1fa895cfd476928dbe5236976d6458ca33e724f4 100644
 --- a/crates/rune/src/el/text_spec.rs
 +++ b/crates/rune/src/el/text_spec.rs
-@@ -87,6 +87,9 @@
+@@ -87,6 +87,9 @@ pub struct TextSpec {
      /// See [`El::line_boxes`](crate::El::line_boxes): how far the line boxes lift, in points,
      /// how far inside the text's top and bottom they stay, and the least height the text takes.
      pub(crate) line_boxes: Option<[f32; 4]>,
@@ -43,9 +49,11 @@
      /// Lays out with a right-to-left paragraph direction: the element's resolved `El::dir`,
      /// set when it's flattened.
      pub(crate) flow: Option<crate::el::Flow>,
+diff --git a/crates/rune/src/runtime/line_trim_tests.rs b/crates/rune/src/runtime/line_trim_tests.rs
+index 12aa52d844e4840bc6a27e4839ae701df5fbeee7..ca09b0d4f4b7f21566949f2052565b0d8ad9defd 100644
 --- a/crates/rune/src/runtime/line_trim_tests.rs
 +++ b/crates/rune/src/runtime/line_trim_tests.rs
-@@ -293,3 +293,40 @@
+@@ -293,3 +293,40 @@ fn line_boxes_keep_to_a_minimum_height() {
      let caret = rt.caret_rect(&rt.nodes, i).expect("a caret");
      assert_eq!((caret[1], caret[1] + caret[3]), (r[1] + 1.0, r[1] + 24.0), "{caret:?} in {r:?}");
  }
@@ -86,9 +94,11 @@
 +fn node_boxed(rt: &Runtime<Boxed>) -> &Node {
 +    rt.nodes.iter().find(|n| n.key.as_deref() == Some("f")).unwrap()
 +}
+diff --git a/crates/rune/src/runtime/paint/helpers.rs b/crates/rune/src/runtime/paint/helpers.rs
+index d04ff861c071280a8ec9d019c8e494c88ea4b3db..e997187d5a19e4be113cc77196564a3dcffe512a 100644
 --- a/crates/rune/src/runtime/paint/helpers.rs
 +++ b/crates/rune/src/runtime/paint/helpers.rs
-@@ -209,6 +209,16 @@
+@@ -209,6 +209,16 @@ pub(super) fn input_caret(n: &Node, r: [f32; 4], scale: f32, s: f32, gliding: bo
      let bb = crate::text::trim_box(layout, spec, crate::text::cursor_geometry(&cur, layout, 1.5 * s), s);
      let (cx, cy) = (x + bb.x0 as f32 * scale, r[1] + ins[1] + (bb.y0 as f32 - crate::text::top_trim(layout, spec)) * scale);
      let h = (if bb.y1 > bb.y0 { (bb.y1 - bb.y0) as f32 } else { spec.style.line_px() * s }) * scale;
@@ -105,7 +115,7 @@
      let (caret_x, caret_w) = if (scale - 1.0).abs() <= 1e-5 {
          let gx = if gliding { pixel_snap::text_glide(r[0]) } else { 0.0 };
          ((cx - gx).round() + gx, (1.5 * s).round().max(1.0))
-@@ -218,6 +228,27 @@
+@@ -218,6 +228,27 @@ pub(super) fn input_caret(n: &Node, r: [f32; 4], scale: f32, s: f32, gliding: bo
      Some(([caret_x, cy + h * 0.1, caret_w, h * 0.8], [cx / s, cy / s, 2.0 * scale, h / s]))
  }
  
