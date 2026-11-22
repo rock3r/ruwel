@@ -1101,19 +1101,31 @@ fn child_drawn_bounds(inst: &Instance, layer_op: f32, b_rect: [f32; 4]) -> Optio
     }
 }
 
-fn unpremul_linear(pm: [f32; 4], layer_op: f32, srgb: bool) -> ([f32; 3], f32) {
+/// A premultiplied instance colour unpremultiplied, in the space the pipeline blends in: sRGB-encoded
+/// under sRGB blending, linear light otherwise. Its alpha takes the layer's opacity.
+fn unpremul(pm: [f32; 4], layer_op: f32) -> ([f32; 3], f32) {
     let raw_a = pm[3].clamp(0.0, 1.0);
     if raw_a <= 1e-4 {
         return ([0.0; 3], 0.0);
     }
     let inv = 1.0 / raw_a;
-    let (r, g, b) = ((pm[0] * inv).clamp(0.0, 1.0), (pm[1] * inv).clamp(0.0, 1.0), (pm[2] * inv).clamp(0.0, 1.0));
-    let lin = if srgb {
-        [rune::color::srgb_decode(r), rune::color::srgb_decode(g), rune::color::srgb_decode(b)]
-    } else {
-        [r, g, b]
-    };
-    (lin, (raw_a * layer_op).clamp(0.0, 1.0))
+    ([(pm[0] * inv).clamp(0.0, 1.0), (pm[1] * inv).clamp(0.0, 1.0), (pm[2] * inv).clamp(0.0, 1.0)], (raw_a * layer_op).clamp(0.0, 1.0))
+}
+
+/// A colour in the pipeline's blending space (see [`unpremul`]) in linear light.
+fn to_linear(c: [f32; 3], srgb: bool) -> [f32; 3] {
+    if srgb { c.map(rune::color::srgb_decode) } else { c }
+}
+
+/// A linear colour in the pipeline's blending space.
+fn to_blend_space(c: [f32; 3], srgb: bool) -> [f32; 3] {
+    if srgb { c.map(rune::color::srgb_encode) } else { c }
+}
+
+/// [`unpremul`] in linear light, as an element's colour is.
+fn unpremul_linear(pm: [f32; 4], layer_op: f32, srgb: bool) -> ([f32; 3], f32) {
+    let (c, a) = unpremul(pm, layer_op);
+    (to_linear(c, srgb), a)
 }
 
 fn inside_rounded_px(px: f32, py: f32, rect: [f32; 4], radii: [f32; 4]) -> bool {
@@ -1414,15 +1426,12 @@ fn lint_instances(ctx: &PaintCtx<'_>, out: &mut Vec<Violation>) {
         }
     }
 
-    // 18. Invisible text contrast: composited linear-light luminance contrast behind enabled text.
+    // 18. Invisible text contrast behind enabled text: the layers are composited as the pipeline
+    // blends them, in sRGB under sRGB blending and in linear light otherwise (#489), and the
+    // luminance is taken in linear light. The clear colour is in the blending space already.
     let clear_base = if ctx.clear[3] >= 0.95 {
         let [r, g, b, _] = ctx.clear;
-        let lin = if ctx.srgb {
-            [rune::color::srgb_decode(r), rune::color::srgb_decode(g), rune::color::srgb_decode(b)]
-        } else {
-            [r, g, b]
-        };
-        Some(lin)
+        Some([r, g, b])
     } else {
         None
     };
@@ -1479,7 +1488,7 @@ fn lint_instances(ctx: &PaintCtx<'_>, out: &mut Vec<Violation>) {
                 if inst.uv[2] < 0.0 {
                     continue;
                 }
-                let (src, a) = unpremul_linear(inst.fill, layer_op, ctx.srgb);
+                let (src, a) = unpremul(inst.fill, layer_op);
                 if a >= 0.995 {
                     bg = src;
                     bg_known = true;
@@ -1502,7 +1511,7 @@ fn lint_instances(ctx: &PaintCtx<'_>, out: &mut Vec<Violation>) {
                         inst.fill[3] + (inst.uv[3] - inst.fill[3]) * t,
                     ]
                 };
-                let (src, a) = unpremul_linear(pm, layer_op, ctx.srgb);
+                let (src, a) = unpremul(pm, layer_op);
                 if a >= 0.995 {
                     bg = src;
                     bg_known = true;
@@ -1524,11 +1533,13 @@ fn lint_instances(ctx: &PaintCtx<'_>, out: &mut Vec<Violation>) {
         if !bg_known {
             continue;
         }
+        let text = to_blend_space([tc.r, tc.g, tc.b], ctx.srgb);
         let fg = [
-            tc.r * tc.a + bg[0] * (1.0 - tc.a),
-            tc.g * tc.a + bg[1] * (1.0 - tc.a),
-            tc.b * tc.a + bg[2] * (1.0 - tc.a),
+            text[0] * tc.a + bg[0] * (1.0 - tc.a),
+            text[1] * tc.a + bg[1] * (1.0 - tc.a),
+            text[2] * tc.a + bg[2] * (1.0 - tc.a),
         ];
+        let (fg, bg) = (to_linear(fg, ctx.srgb), to_linear(bg, ctx.srgb));
         let lum = |c: [f32; 3]| (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]).clamp(0.0, 1.0);
         let (l_fg, l_bg) = (lum(fg), lum(bg));
         let contrast = (l_fg.max(l_bg) + 0.05) / (l_fg.min(l_bg) + 0.05);
@@ -3248,6 +3259,26 @@ mod tests {
             rt_ok.set_srgb_blend(srgb);
             rt_ok.frame(0.0);
             assert_eq!(lint_runtime(&rt_ok, VIEW), Vec::new(), "srgb={srgb}: Int UI info token and disabled controls must pass");
+        }
+    }
+
+    /// A translucent layer is composited as the pipeline blends it (#489): #747474 text on a 6% white
+    /// layer over #2B2D30 is 2.46:1 blended in sRGB, as the screen draws it, and 1.67:1 blended in
+    /// linear light, as a linear runtime draws it. Only the linear runtime flags it.
+    #[test]
+    fn invisible_text_contrast_blends_translucent_layers_as_the_pipeline_does() {
+        fn view(_: &(), _: &mut Cx<()>) -> El {
+            col().w_full().h_full().fill(c("#2B2D30")).padding(12.0)
+                .child(row().w(160.0).h(28.0).px(8.0).center_y().fill(Color { a: 0.06, ..Color::WHITE })
+                    .child(text("On a tint").key("tint").color(c("#747474"))))
+        }
+        for (srgb, flagged) in [(true, false), (false, true)] {
+            let mut rt = crate::ruwel::fonts::runtime((), view, VIEW, Env::new(true, 2.0));
+            rt.set_srgb_blend(srgb);
+            rt.frame(0.0);
+            let vs = lint_runtime(&rt, VIEW);
+            let hit = vs.iter().any(|v| v.rule == "invisible-text-contrast" && v.element_key.as_deref() == Some("tint"));
+            assert_eq!(hit, flagged, "srgb={srgb}: {vs:?}");
         }
     }
 
