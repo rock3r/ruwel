@@ -131,9 +131,9 @@ impl<S> PopupHandlers<S> {
 /// control keeps its focus look while the popup is open.
 pub fn opened<S: HasIx>(s: &mut S, key: &'static str) {
     let ix = s.ix_mut();
-    ix.popup = Some(key);
+    ix.popup = Some(key.into());
     ix.hover_behind = ix.hovered.take();
-    ix.focused_behind = ix.focused;
+    ix.focused_behind = ix.focused.clone();
 }
 
 /// Records that the open popup closed: the content behind takes the hover back, as Compose sends it
@@ -145,7 +145,7 @@ pub fn closed<S: HasIx>(s: &mut S, tx: &mut Tx) {
     if ix.popup.is_some() { ix.hovered = ix.hover_behind.take(); }
     ix.popup = None;
     let requested = ix.focus_requested.take();
-    if let Some(k) = ix.focused_behind.take() && (ix.focused != Some(k) || requested.is_some_and(|r| r != k)) { tx.focus(k, false) }
+    if let Some(k) = ix.focused_behind.take() && (ix.focused.as_ref() != Some(&k) || requested.is_some_and(|r| r != k)) { tx.focus(k, false) }
 }
 
 thread_local! {
@@ -159,7 +159,7 @@ thread_local! {
 /// Compose calls a popup's `onPreviewKeyEvent` before its content (L:652-656), while Rune calls the
 /// focused control's handler before its ancestors'. So a control built inside the popup calls this
 /// first: the popup keyed `popup`'s preview handler, if it has one. True when it took the key.
-pub(crate) fn preview_in_popup<S: 'static>(popup: &'static str, s: &mut S, k: &KeyEvent, tx: &mut Tx) -> bool {
+pub(crate) fn preview_in_popup<S: 'static>(popup: &str, s: &mut S, k: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(f) = PREVIEWS.with(|m| m.borrow().get(popup).cloned()) else { return false };
     let Some(f) = f.downcast_ref::<KeyHandler<S>>() else { return false };
     if f(s, k, tx) { return true }
@@ -408,9 +408,9 @@ mod tests {
         click(&mut rt, "open");
         let (x, y) = centre(&rt, "row");
         rt.pointer_move(x, y); settle(&mut rt);
-        assert_eq!((rt.state.ix.hovered, rt.state.ix.hover_behind), (None, Some("row")));
+        assert_eq!((rt.state.ix.hovered.as_deref(), rt.state.ix.hover_behind.as_deref()), (None, Some("row")));
         key(&mut rt, Key::Escape);
-        assert_eq!(rt.state.ix.hovered, Some("row"));
+        assert_eq!(rt.state.ix.hovered.as_deref(), Some("row"));
     }
 
     /// A popup that isn't focusable takes nothing outside itself: the button behind it keeps its
@@ -435,7 +435,7 @@ mod tests {
         assert!(rt.state.open);
         let (x, y) = centre(&rt, "behind");
         rt.pointer_move(x, y); settle(&mut rt);
-        assert_eq!(rt.state.ix.hovered, Some("behind"));
+        assert_eq!(rt.state.ix.hovered.as_deref(), Some("behind"));
         rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
         assert_eq!((rt.state.behind, rt.state.dismissed), (1, 0), "the press reaches the button; nothing here dismisses");
     }
@@ -507,9 +507,9 @@ mod tests {
         click(&mut rt, "item");
         let (x, y) = centre(&rt, "behind");
         rt.pointer_move(x, y); settle(&mut rt);
-        assert_eq!((rt.state.ix.hover_behind, rt.state.ix.focused_behind), (Some("behind"), Some("open")));
+        assert_eq!((rt.state.ix.hover_behind.as_deref(), rt.state.ix.focused_behind.as_deref()), (Some("behind"), Some("open")));
         key(&mut rt, Key::Escape);
-        assert_eq!((rt.state.ix.popup, rt.state.ix.hover_behind, rt.state.ix.focused_behind), (None, None, None));
+        assert_eq!((rt.state.ix.popup.as_deref(), rt.state.ix.hover_behind.as_deref(), rt.state.ix.focused_behind.as_deref()), (None, None, None));
     }
 
     /// A control behind the popup that loses its focus to another control behind it, not to the
@@ -523,7 +523,7 @@ mod tests {
         assert_eq!(focused(&rt).as_deref(), Some("behind"));
         assert!(!rt.state.ix.state("open", true).focused, "the Open button lost its focus to Behind");
         assert!(rt.state.ix.state("behind", true).focused);
-        assert_eq!(rt.state.ix.focused_behind, None);
+        assert_eq!(rt.state.ix.focused_behind.as_deref(), None);
     }
 
     /// With focus on a control inside the popup, the popup's preview handler sees each key before
@@ -600,17 +600,17 @@ mod tests {
     fn the_content_behind_loses_its_hover_and_gets_it_back() {
         let mut rt = runtime();
         click(&mut rt, "open");
-        assert_eq!(rt.state.ix.hovered, None, "the Open button under the pointer");
+        assert_eq!(rt.state.ix.hovered.as_deref(), None, "the Open button under the pointer");
         let (x, y) = centre(&rt, "behind");
         rt.pointer_move(x, y); settle(&mut rt);
-        assert_eq!(rt.state.ix.hovered, None, "Behind");
+        assert_eq!(rt.state.ix.hovered.as_deref(), None, "Behind");
         let (ix, iy) = centre(&rt, "item");
         rt.pointer_move(ix, iy); settle(&mut rt);
-        assert_eq!(rt.state.ix.hovered, Some("item"), "the popup's own control");
+        assert_eq!(rt.state.ix.hovered.as_deref(), Some("item"), "the popup's own control");
         rt.pointer_move(x, y); settle(&mut rt);
-        assert_eq!(rt.state.ix.hovered, None);
+        assert_eq!(rt.state.ix.hovered.as_deref(), None);
         key(&mut rt, Key::Escape);
-        assert_eq!((rt.state.open, rt.state.ix.hovered), (false, Some("behind")), "closed: Behind is hovered again");
+        assert_eq!((rt.state.open, rt.state.ix.hovered.as_deref()), (false, Some("behind")), "closed: Behind is hovered again");
     }
 
     /// The wheel outside the popup scrolls nothing behind it.
@@ -637,7 +637,7 @@ mod tests {
         key(&mut rt, Key::Tab);
         assert_eq!((focused(&rt).as_deref(), rt.state.open), (Some("open"), true));
         key(&mut rt, Key::Text(" ".into()));
-        assert_eq!((rt.state.ix.pressed, rt.state.open), (None, true), "Space doesn't press the opener");
+        assert_eq!((rt.state.ix.pressed.as_deref(), rt.state.open), (None, true), "Space doesn't press the opener");
         key(&mut rt, Key::Down);
         assert_eq!(rt.state.keys.len(), 3);
         key(&mut rt, Key::Escape);

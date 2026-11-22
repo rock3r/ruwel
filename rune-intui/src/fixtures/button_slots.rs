@@ -49,7 +49,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     track_window_activation::<State>(root)
 }
 
-fn force(s: &mut State, key: &'static str, f: ComponentState) { s.ix.forced = Some((key, f)); }
+fn force(s: &mut State, key: &'static str, f: ComponentState) { s.ix.forced = Some((key.into(), f)); }
 
 impl Spec for State {
     const NAME: &'static str = "button_slots";

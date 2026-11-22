@@ -51,9 +51,9 @@ fn observe<S: Spec>(rt: &Runtime<S>) -> Value {
     rt.state.observe(&mut o);
     let ix = rt.state.ix();
     o.insert("focused".into(), json!(focused_key(&rt.elements())));
-    o.insert("pressed".into(), json!(ix.pressed));
+    o.insert("pressed".into(), json!(ix.pressed.as_deref()));
     // Hover as the component draws it: a press that has left its element does not hover it.
-    o.insert("hovered".into(), json!(ix.hovered.filter(|k| ix.press_left != Some(*k))));
+    o.insert("hovered".into(), json!(ix.hovered.as_deref().filter(|k| ix.press_left.as_deref() != Some(*k))));
     o.insert("window_active".into(), json!(ix.window_active));
     Value::Object(o)
 }

@@ -448,20 +448,20 @@ mod tests {
         for name in ["Space", "Enter"] {
             let before = rt.state.a;
             step(&mut rt, &|rt| rt.key(key(name)));
-            assert_eq!((rt.state.a, rt.state.ix.pressed), (before, Some("a")), "{name} down presses and does not activate");
+            assert_eq!((rt.state.a, rt.state.ix.pressed.as_deref()), (before, Some("a")), "{name} down presses and does not activate");
             for _ in 0..3 { step(&mut rt, &|rt| rt.repeat_key(key(name))); }
             assert_eq!(rt.state.a, before, "{name} repeats do nothing");
             step(&mut rt, &|rt| { rt.key_up(key(name)); });
-            assert_eq!((rt.state.a, rt.state.ix.pressed), (before + 1, None), "{name} release activates once");
+            assert_eq!((rt.state.a, rt.state.ix.pressed.as_deref()), (before + 1, None), "{name} release activates once");
         }
         // Focus moves on while Space is down: neither checkbox activates.
         let (a, b) = (rt.state.a, rt.state.b);
         step(&mut rt, &|rt| rt.key(key("Space")));
         step(&mut rt, &|rt| rt.key(key("Tab")));
         rt.frame(1.0 / 60.0);
-        assert_eq!(rt.state.ix.pressed, None, "moving focus on ends the press: nothing shows pressed");
+        assert_eq!(rt.state.ix.pressed.as_deref(), None, "moving focus on ends the press: nothing shows pressed");
         step(&mut rt, &|rt| { rt.key_up(key("Space")); });
-        assert_eq!((rt.state.a, rt.state.b, rt.state.ix.pressed), (a, b, None), "the release ends the press without activating");
+        assert_eq!((rt.state.a, rt.state.b, rt.state.ix.pressed.as_deref()), (a, b, None), "the release ends the press without activating");
     }
 
     /// A group of two radio buttons without a label that count their activations.
@@ -490,18 +490,18 @@ mod tests {
         for name in ["Space", "Enter"] {
             let before = rt.state.a;
             step(&mut rt, &|rt| rt.key(key(name)));
-            assert_eq!((rt.state.a, rt.state.ix.pressed), (before, Some("a")), "{name} down presses and does not select");
+            assert_eq!((rt.state.a, rt.state.ix.pressed.as_deref()), (before, Some("a")), "{name} down presses and does not select");
             for _ in 0..3 { step(&mut rt, &|rt| rt.repeat_key(key(name))); }
             assert_eq!(rt.state.a, before, "{name} repeats do nothing");
             step(&mut rt, &|rt| { rt.key_up(key(name)); });
-            assert_eq!((rt.state.a, rt.state.ix.pressed), (before + 1, None), "{name} release selects once");
+            assert_eq!((rt.state.a, rt.state.ix.pressed.as_deref()), (before + 1, None), "{name} release selects once");
         }
         let (a, b) = (rt.state.a, rt.state.b);
         step(&mut rt, &|rt| rt.key(key("Space")));
         step(&mut rt, &|rt| rt.key(key("Tab")));
         rt.frame(1.0 / 60.0);
-        assert_eq!(rt.state.ix.pressed, None, "moving focus on ends the press");
+        assert_eq!(rt.state.ix.pressed.as_deref(), None, "moving focus on ends the press");
         step(&mut rt, &|rt| { rt.key_up(key("Space")); });
-        assert_eq!((rt.state.a, rt.state.b, rt.state.ix.pressed), (a, b, None), "the release ends the press without selecting");
+        assert_eq!((rt.state.a, rt.state.b, rt.state.ix.pressed.as_deref()), (a, b, None), "the release ends the press without selecting");
     }
 }

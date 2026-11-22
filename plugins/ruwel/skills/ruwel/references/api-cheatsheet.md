@@ -11,7 +11,7 @@
 
 ## Module Imports and Exports
 
-- **Top-level `ruwel::*`**: `Theme`, `ComponentState`, `HasIx`, `Ix`, `interactive`, `track_window_activation`, `Label`, `button`, `button_with`, `Content`, `ButtonKind`, `segmented_control`, `segmented_control_with`, `chip_with`, `toggleable_chip_with`, `radio_button_chip_with`, `TextField`, `Outline`, `text_field`, `text_field_with_menu`, `circular_progress_indicator`, `indeterminate_horizontal_progress_bar`, `vertically_scrollable_container`, `horizontally_scrollable_container`, `HasScrolls`, `ScrollKeys`, `Scrolls`, `TooltipState`, `tooltip_area`, `tooltip_popup`, `ListComboBoxProps`, `ListComboState`, `list_combo_box`, `list_combo_box_popup`, `IconButton`, `IconButtonKind`, `badge`, `clickable_badge`, `default_banner`, `inline_banner`, `BannerLink`, `BannerIcon`, `BannerMore`, `divider`, `on_off_button`.
+- **Top-level `ruwel::*`**: `Theme`, `ComponentState`, `HasIx`, `Ix`, `UiKey`, `interactive`, `track_window_activation`, `Label`, `button`, `button_with`, `Content`, `ButtonKind`, `segmented_control`, `segmented_control_with`, `chip_with`, `toggleable_chip_with`, `radio_button_chip_with`, `TextField`, `Outline`, `text_field`, `text_field_with_menu`, `circular_progress_indicator`, `indeterminate_horizontal_progress_bar`, `vertically_scrollable_container`, `horizontally_scrollable_container`, `HasScrolls`, `ScrollKeys`, `Scrolls`, `TooltipState`, `tooltip_area`, `tooltip_popup`, `ListComboBoxProps`, `ListComboState`, `list_combo_box`, `list_combo_box_popup`, `IconButton`, `IconButtonKind`, `badge`, `clickable_badge`, `default_banner`, `inline_banner`, `BannerLink`, `BannerIcon`, `BannerMore`, `divider`, `on_off_button`.
 - **Submodules**:
   - `ruwel::button::{button_tx, styled_button, button_tx_with, styled_button_with}`
   - `ruwel::banner::{more_entries, MAX_LINK_ACTIONS}`: a banner with more than three link actions takes `Some(&BannerMore::new(key, open, on_open, menu_props))`, and the app shows `menu::popup_menu(cx, s, t, icons, menu_props, more_entries(&links))` at the window root while it is open
@@ -25,7 +25,7 @@
 
 ## Interaction, State, and Buttons
 
-- **Labels (#523):** a component's label, title or message is `impl Into<Label>` (`Cow<'static, str>`): a literal or a `String` built at run time (`format!("Open {name}")`). Struct fields such as `BannerLink::label`, `MenuItem::text` and `GotItButton::label` are `Label`; write `"x".into()` in a struct literal. Chips, checkboxes, radio buttons and icon buttons (and `IconButton::new`, `BannerIcon::new`) take `impl Into<Label>` too; a segmented control's buttons are `&[(&'static str, impl AsRef<str>)]`, so `&[("k", "A")]` and a `Vec<(&'static str, String)>` both work. Keys are still `&'static str` until #524.
+- **Labels (#523):** a component's label, title or message is `impl Into<Label>` (`Cow<'static, str>`): a literal or a `String` built at run time (`format!("Open {name}")`). Struct fields such as `BannerLink::label`, `MenuItem::text` and `GotItButton::label` are `Label`; write `"x".into()` in a struct literal. Chips, checkboxes, radio buttons and icon buttons (and `IconButton::new`, `BannerIcon::new`) take `impl Into<Label>` too; a segmented control's buttons are `&[(&'static str, impl AsRef<str>)]`, so `&[("k", "A")]` and a `Vec<(&'static str, String)>` both work. `Ix` and `interactive` take run-time keys (`UiKey`, #524); most components' keys are still `&'static str` until #525 and #526.
 
 ```rust
 // ComponentState token selection (precedence: disabled -> focused/pressed/hovered/active -> normal)
@@ -34,7 +34,8 @@ st.choose(normal, disabled, focused, pressed, hovered, active) -> T // 6 args
 st.choose_border(normal, disabled, focused, pressed, hovered) -> T  // 5 args
 
 Ix::tracking_activation() -> Ix // use in app/test state init instead of Ix::default()
-interactive::<S>(el, key: &'static str, enabled: bool) -> El
+interactive::<S>(el, key: impl Into<UiKey>, enabled: bool) -> El // UiKey: literal, String or ("row", i)
+ix.state(key: &str, enabled) -> ComponentState; ix.focused.as_deref() -> Option<&str>; Ix::active() -> bool
 track_window_activation::<S>(root: El) -> El
 
 // Closure-capable buttons (note module: ruwel::button::*)

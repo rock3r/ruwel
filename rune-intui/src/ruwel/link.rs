@@ -64,7 +64,7 @@ pub fn dropdown_link<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t:
     // keeps the link focused behind its popup, with the focus look it got. Rune draws the ring only for the element it
     // focuses, so the link draws it here.
     let ix = s.ix();
-    if open(s) && ix.focused != Some(key) && ix.state(key, true).focused && (menu.state)(s).opener_ring() {
+    if open(s) && ix.focused.as_deref() != Some(key) && ix.state(key, true).focused && (menu.state)(s).opener_ring() {
         r = r.outline(t.global_metrics.outline_width, 0.0, t.global_colors.outlines.focused);
     }
     menu_opener(r, key, open, menu, entries)
@@ -193,17 +193,17 @@ mod tests {
         for name in ["Space", "Enter"] {
             let before = rt.state.opened;
             step(&mut rt, |rt| rt.key(key(name)));
-            assert_eq!((rt.state.opened, rt.state.ix.pressed), (before, Some("xl")), "{name} down presses and does not activate");
+            assert_eq!((rt.state.opened, rt.state.ix.pressed.as_deref()), (before, Some("xl")), "{name} down presses and does not activate");
             for _ in 0..3 { step(&mut rt, |rt| rt.repeat_key(key(name))); }
             assert_eq!(rt.state.opened, before, "{name} repeats do nothing");
             step(&mut rt, |rt| { rt.key_up(key(name)); });
-            assert_eq!((rt.state.opened, rt.state.ix.pressed), (before + 1, None), "{name} release activates once");
+            assert_eq!((rt.state.opened, rt.state.ix.pressed.as_deref()), (before + 1, None), "{name} release activates once");
         }
         let (opened, clicked) = (rt.state.opened, rt.state.clicked);
         step(&mut rt, |rt| rt.key(key("Space")));
         step(&mut rt, |rt| rt.key(key("Tab")));
         rt.frame(1.0 / 60.0);
-        assert_eq!((rt.state.ix.focused, rt.state.ix.pressed), (Some("lnk"), None), "moving focus on ends the press");
+        assert_eq!((rt.state.ix.focused.as_deref(), rt.state.ix.pressed.as_deref()), (Some("lnk"), None), "moving focus on ends the press");
         step(&mut rt, |rt| { rt.key_up(key("Space")); });
         assert_eq!((rt.state.opened, rt.state.clicked), (opened, clicked), "the release activates neither link");
     }
@@ -215,7 +215,7 @@ mod tests {
         let mut rt = runtime();
         step(&mut rt, |rt| rt.key(key("Tab")));
         step(&mut rt, |rt| rt.key(key("Space")));
-        assert_eq!(rt.state.ix.pressed, Some("xl"));
+        assert_eq!(rt.state.ix.pressed.as_deref(), Some("xl"));
         step(&mut rt, |rt| rt.update(|s, _| s.enabled = false));
         step(&mut rt, |rt| { rt.key_up(key("Space")); });
         step(&mut rt, |rt| rt.update(|s, _| s.enabled = true));

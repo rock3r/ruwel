@@ -61,7 +61,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(block(s, false, scale)).child(block(s, true, scale))
 }
 
-fn force(s: &mut State, key: &'static str, f: ComponentState) { s.ix.forced = Some((key, f)); }
+fn force(s: &mut State, key: &'static str, f: ComponentState) { s.ix.forced = Some((key.into(), f)); }
 /// Forced states keep the window active, as the fixture's window is.
 fn hovered() -> ComponentState { ComponentState { hovered: true, ..Default::default() } }
 /// A Jewel press also focuses the icon action button.

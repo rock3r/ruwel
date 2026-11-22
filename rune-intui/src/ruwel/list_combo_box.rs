@@ -333,7 +333,7 @@ mod tests {
         click(&mut rt, "days");
         click(&mut rt, "days_popup_2");
         assert_eq!((rt.state.days.open, rt.state.days.selected), (false, 2));
-        assert_eq!(rt.state.ix.focused, Some("days"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("days"));
     }
 
     /// With the list scrolling, a key scrolls the selected row into view as Jewel does: End puts the

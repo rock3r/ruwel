@@ -237,19 +237,19 @@ mod tests {
         for name in ["Space", "Enter"] {
             let before = rt.state.a;
             step(&mut rt, &|rt| rt.key(key(name)));
-            assert_eq!((rt.state.a, rt.state.ix.pressed), (before, Some("a")), "{name} down presses and does not click");
+            assert_eq!((rt.state.a, rt.state.ix.pressed.as_deref()), (before, Some("a")), "{name} down presses and does not click");
             for _ in 0..3 { step(&mut rt, &|rt| rt.repeat_key(key(name))); }
             assert_eq!(rt.state.a, before, "{name} repeats do nothing");
             step(&mut rt, &|rt| { rt.key_up(key(name)); });
-            assert_eq!((rt.state.a, rt.state.ix.pressed), (before + 1, None), "{name} release clicks once");
+            assert_eq!((rt.state.a, rt.state.ix.pressed.as_deref()), (before + 1, None), "{name} release clicks once");
         }
         let (a, b) = (rt.state.a, rt.state.b);
         step(&mut rt, &|rt| rt.key(key("Space")));
         step(&mut rt, &|rt| rt.key(key("Tab")));
         rt.frame(1.0 / 60.0);
-        assert_eq!(rt.state.ix.pressed, None, "moving focus on ends the press");
+        assert_eq!(rt.state.ix.pressed.as_deref(), None, "moving focus on ends the press");
         step(&mut rt, &|rt| { rt.key_up(key("Space")); });
-        assert_eq!((rt.state.a, rt.state.b, rt.state.ix.pressed), (a, b, None), "the release ends the press without a click");
+        assert_eq!((rt.state.a, rt.state.b, rt.state.ix.pressed.as_deref()), (a, b, None), "the release ends the press without a click");
     }
 
     /// A button given a style of its own is drawn with it, not with the theme's button styles: here

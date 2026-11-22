@@ -156,11 +156,11 @@ mod tests {
         let mut seen = vec![];
         for k in [Key::Down, Key::Down, Key::Down, Key::Down, Key::Up, Key::Up, Key::Home, Key::End] {
             press(&mut rt, k);
-            seen.push(rt.state.ix.focused.unwrap_or("-"));
+            seen.push(rt.state.ix.focused.clone().map_or("-".to_string(), String::from));
         }
         assert_eq!(seen, ["cut", "copy", "select_all", "cut", "select_all", "copy", "copy", "copy"]);
         press(&mut rt, Key::Enter);
-        assert_eq!((rt.state.open[0], rt.state.clicked.as_slice(), rt.state.ix.focused), (false, &["copy"][..], Some("menu_open")));
+        assert_eq!((rt.state.open[0], rt.state.clicked.as_slice(), rt.state.ix.focused.as_deref()), (false, &["copy"][..], Some("menu_open")));
     }
 
     /// Hovering an item focuses it, a disabled one doesn't take the focus, and the pointer leaving
@@ -171,14 +171,14 @@ mod tests {
         click(&mut rt, "menu_open");
         let (x, y) = rt.find("copy").unwrap();
         rt.pointer_move(x, y); settle(&mut rt);
-        assert_eq!(rt.state.ix.focused, Some("copy"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("copy"));
         let (x, y) = rt.find("paste").unwrap();
         rt.pointer_move(x, y); settle(&mut rt);
-        assert_eq!(rt.state.ix.focused, Some("copy"), "the disabled item takes no focus");
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("copy"), "the disabled item takes no focus");
         rt.pointer_move(100.0, 49.0); settle(&mut rt);
-        assert_eq!(rt.state.ix.focused, Some("menu_open"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("menu_open"));
         press(&mut rt, Key::Up);
-        assert_eq!(rt.state.ix.focused, Some("select_all"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("select_all"));
     }
 
     /// A press on an item shows it pressed; dragged onto another item it clicks nothing, and the
@@ -195,15 +195,15 @@ mod tests {
         assert_eq!(role_of(&rt.accessibility_json(), "cut").as_deref(), Some("group"));
         let (x, y) = rt.find("cut").unwrap();
         rt.pointer_move(x, y); rt.pointer_down(x, y); settle(&mut rt);
-        assert_eq!((rt.state.ix.pressed, rt.state.ix.focused), (Some("cut"), Some("cut")));
+        assert_eq!((rt.state.ix.pressed.as_deref(), rt.state.ix.focused.as_deref()), (Some("cut"), Some("cut")));
         let (x2, y2) = rt.find("copy").unwrap();
         rt.pointer_move(x2, y2); settle(&mut rt);
         rt.pointer_up(x2, y2); settle(&mut rt);
-        assert_eq!((rt.state.clicked.len(), rt.state.open[0], rt.state.ix.focused), (0, true, Some("cut")));
+        assert_eq!((rt.state.clicked.len(), rt.state.open[0], rt.state.ix.focused.as_deref()), (0, true, Some("cut")));
         click(&mut rt, "paste");
         assert_eq!((rt.state.clicked.len(), rt.state.open[0]), (0, true));
         click(&mut rt, "copy");
-        assert_eq!((rt.state.clicked.as_slice(), rt.state.open[0], rt.state.ix.focused), (&["copy"][..], false, Some("menu_open")));
+        assert_eq!((rt.state.clicked.as_slice(), rt.state.open[0], rt.state.ix.focused.as_deref()), (&["copy"][..], false, Some("menu_open")));
     }
 
     /// The dark menu's Copy is selected, so it has the focus as that menu opens, as in Jewel, and
@@ -213,14 +213,14 @@ mod tests {
     fn a_selected_item_takes_the_focus_as_the_menu_opens() {
         let mut rt = runtime::<State>();
         click(&mut rt, "dark_menu_open");
-        assert_eq!(rt.state.ix.focused, Some("dark_copy"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("dark_copy"));
         press(&mut rt, Key::Down);
-        assert_eq!(rt.state.ix.focused, Some("dark_select_all"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("dark_select_all"));
         press(&mut rt, Key::Text(" ".into()));
         assert!(!rt.state.open[1]);
         for _ in 0..2 {
             click(&mut rt, "dark_menu_open");
-            assert_eq!(rt.state.ix.focused, Some("dark_copy"), "Copy has the focus again as the menu opens again");
+            assert_eq!(rt.state.ix.focused.as_deref(), Some("dark_copy"), "Copy has the focus again as the menu opens again");
             press(&mut rt, Key::Escape);
             assert!(!rt.state.open[1]);
         }

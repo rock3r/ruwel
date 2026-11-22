@@ -108,7 +108,7 @@ pub fn text_menu_area<S: HasTextMenu>(_cx: &Cx<S>, s: &S, field: El, keys: TextM
         popup::opened(s, keys.menu);
         // Ruwel tracks the focus of its controls, and Rune that of a text input: a focused field
         // takes the focus back when the menu closes, as Compose's never lost it.
-        if field_focused { s.ix_mut().focused_behind = Some(keys.field) }
+        if field_focused { s.ix_mut().focused_behind = Some(keys.field.into()) }
     })
 }
 

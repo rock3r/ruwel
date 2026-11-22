@@ -55,7 +55,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(block(s, false, scale)).child(block(s, true, scale))
 }
 
-fn force(s: &mut State, key: &'static str, f: ComponentState) { s.ix.forced = Some((key, f)); }
+fn force(s: &mut State, key: &'static str, f: ComponentState) { s.ix.forced = Some((key.into(), f)); }
 fn hovered() -> ComponentState { ComponentState { hovered: true, ..Default::default() } }
 /// A Jewel press also focuses the icon button.
 fn pressed() -> ComponentState { ComponentState { hovered: true, pressed: true, focused: true, ..Default::default() } }
@@ -106,16 +106,16 @@ mod tests {
         let mut rt = runtime::<State>();
         rt.key(key("Tab")); settle(&mut rt);
         rt.key(key("Space")); settle(&mut rt);
-        assert_eq!((rt.state.clicks[0], rt.state.ix.pressed), (0, Some("ib_settings")), "Space down presses and does not click");
+        assert_eq!((rt.state.clicks[0], rt.state.ix.pressed.as_deref()), (0, Some("ib_settings")), "Space down presses and does not click");
         for _ in 0..3 { rt.repeat_key(key("Space")); settle(&mut rt); }
         rt.key_up(key("Space")); settle(&mut rt);
-        assert_eq!((rt.state.clicks[0], rt.state.ix.pressed), (1, None), "the release clicks once");
+        assert_eq!((rt.state.clicks[0], rt.state.ix.pressed.as_deref()), (1, None), "the release clicks once");
         rt.key(key("Space")); settle(&mut rt);
         rt.key(key("Tab")); settle(&mut rt);
-        assert_eq!((rt.state.ix.focused, rt.state.ix.pressed), (Some("ib_refresh"), None), "Tab ends the press");
+        assert_eq!((rt.state.ix.focused.as_deref(), rt.state.ix.pressed.as_deref()), (Some("ib_refresh"), None), "Tab ends the press");
         rt.key_up(key("Space")); settle(&mut rt);
         assert_eq!(rt.state.clicks[..2], [1, 0], "the release clicks nothing");
         rt.key(key("Tab")); settle(&mut rt);
-        assert_eq!(rt.state.ix.focused, Some("dark_ib_settings"), "Tab skips the disabled icon button");
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("dark_ib_settings"), "Tab skips the disabled icon button");
     }
 }

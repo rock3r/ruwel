@@ -213,7 +213,7 @@ pub struct InspectMeta {
     pub component: &'static str,
     pub caller: Option<&'static Location<'static>>,
     pub state: Option<ComponentState>,
-    pub popup_scope: Option<&'static str>,
+    pub popup_scope: Option<super::UiKey>,
     pub props: Vec<(&'static str, String)>,
 }
 
@@ -871,10 +871,10 @@ fn build_snapshot<S: HasIx>(rt: &Runtime<S>, bridge: &mut BridgeInner) -> Inspec
     stage_viewport.0.to_bits().hash(&mut hasher);
     stage_viewport.1.to_bits().hash(&mut hasher);
     rt.env.scale.to_bits().hash(&mut hasher);
-    app_ix_key(ix.hovered).hash(&mut hasher);
-    app_ix_key(ix.pressed).hash(&mut hasher);
-    app_ix_key(ix.focused).hash(&mut hasher);
-    app_ix_key(ix.popup).hash(&mut hasher);
+    app_ix_key(ix.hovered.as_deref()).hash(&mut hasher);
+    app_ix_key(ix.pressed.as_deref()).hash(&mut hasher);
+    app_ix_key(ix.focused.as_deref()).hash(&mut hasher);
+    app_ix_key(ix.popup.as_deref()).hash(&mut hasher);
     ix.window_active.hash(&mut hasher);
     violations.len().hash(&mut hasher);
     for v in &violations {
@@ -1014,10 +1014,10 @@ fn build_snapshot<S: HasIx>(rt: &Runtime<S>, bridge: &mut BridgeInner) -> Inspec
         lint_count: violations.len(),
         lint_error_count,
         lint_warning_count,
-        focused_key: app_ix_key(ix.focused).map(str::to_owned),
-        hovered_key: app_ix_key(ix.hovered).map(str::to_owned),
-        pressed_key: app_ix_key(ix.pressed).map(str::to_owned),
-        active_popup: app_ix_key(ix.popup).map(str::to_owned),
+        focused_key: app_ix_key(ix.focused.as_deref()).map(str::to_owned),
+        hovered_key: app_ix_key(ix.hovered.as_deref()).map(str::to_owned),
+        pressed_key: app_ix_key(ix.pressed.as_deref()).map(str::to_owned),
+        active_popup: app_ix_key(ix.popup.as_deref()).map(str::to_owned),
         window_active: ix.window_active,
     };
 
@@ -1026,11 +1026,11 @@ fn build_snapshot<S: HasIx>(rt: &Runtime<S>, bridge: &mut BridgeInner) -> Inspec
 
 fn synthesize_ix_state(ix: &Ix, key: &str, info: &ElementInfo) -> ComponentState {
     let enabled = !info.inert;
-    let hovered = ix.hovered == Some(key) && ix.press_left != Some(key);
-    let pressed = ix.pressed == Some(key);
+    let hovered = ix.hovered.as_deref() == Some(key) && ix.press_left.as_deref() != Some(key);
+    let pressed = ix.pressed.as_deref() == Some(key);
     let focused = info.focused
-        || ix.focused == Some(key)
-        || ((ix.popup.is_some() || ix.focused_in.is_some()) && ix.focused_behind == Some(key));
+        || ix.focused.as_deref() == Some(key)
+        || ((ix.popup.is_some() || ix.focused_in.is_some()) && ix.focused_behind.as_deref() == Some(key));
     let active = ix.tracks_activation && ix.window_active;
     ComponentState {
         enabled,
@@ -3964,7 +3964,7 @@ fn build_state_rows<S: HasInspector>(
             let short = short_location(loc);
             rows.push(copyable_custom_prop::<S>(insp, t, "Source", &short, &full, "__insp_copy_src"));
         }
-        if let Some(pop) = meta.popup_scope {
+        if let Some(pop) = &meta.popup_scope {
             rows.push(code_prop(t, "Popup scope", pop));
         }
     } else if let Some(m) = node.memo

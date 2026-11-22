@@ -87,7 +87,7 @@ mod tests {
         rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); rt.frame(0.0);
         rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() }); rt.frame(0.0);
         assert!(rt.state.changes.is_empty());
-        assert_eq!(rt.state.ix.focused, None);
+        assert_eq!(rt.state.ix.focused.as_deref(), None);
     }
 
     /// Its image is Jewel's for each state: on or off, then disabled or focused.

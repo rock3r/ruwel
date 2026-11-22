@@ -110,12 +110,12 @@ mod tests {
         click(&mut rt, "popup_open");
         click(&mut rt, "popup_item");
         assert_eq!((rt.state.item_clicks, rt.state.open), (1, true));
-        assert_eq!(rt.state.ix.focused, Some("popup_item"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("popup_item"));
         assert!(rt.state.ix.state("popup_open", true).focused, "the Open button keeps its focus look");
         click(&mut rt, "popup_open");
         assert!(!rt.state.open);
         assert!(rt.find("popup_item").is_none());
-        assert_eq!(rt.state.ix.focused, Some("popup_open"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("popup_open"));
     }
 
     /// Compose blurs Jewel's 12 dp shadow with a sigma of 0.57735 × 24 + 0.5 px at 2x; Rune's blur

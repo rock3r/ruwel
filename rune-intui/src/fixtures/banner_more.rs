@@ -150,12 +150,12 @@ mod tests {
     fn the_keyboard_reaches_more_and_its_items() {
         let mut rt = runtime::<State>();
         for _ in 0..3 { press(&mut rt, Key::Tab) }
-        assert_eq!(rt.state.ix.focused, Some("bm_info_more"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("bm_info_more"));
         press(&mut rt, Key::Enter);
         assert!(rt.state.open[0]);
         press(&mut rt, Key::Down);
-        assert_eq!(rt.state.ix.focused, Some("bm_info_logs"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("bm_info_logs"));
         press(&mut rt, Key::Enter);
-        assert_eq!((rt.state.clicked.as_slice(), rt.state.open[0], rt.state.ix.focused), (&["bm_info_logs"][..], false, Some("bm_info_more")));
+        assert_eq!((rt.state.clicked.as_slice(), rt.state.open[0], rt.state.ix.focused.as_deref()), (&["bm_info_logs"][..], false, Some("bm_info_more")));
     }
 }

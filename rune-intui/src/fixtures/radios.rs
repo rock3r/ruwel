@@ -54,7 +54,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(block(s, false, scale)).child(block(s, true, scale))
 }
 
-fn force(s: &mut State, key: &'static str, f: ComponentState) { s.ix.forced = Some((key, f)); }
+fn force(s: &mut State, key: &'static str, f: ComponentState) { s.ix.forced = Some((key.into(), f)); }
 fn hovered() -> ComponentState { ComponentState { hovered: true, ..Default::default() } }
 /// A Jewel press also focuses the control.
 fn pressed() -> ComponentState { ComponentState { hovered: true, pressed: true, focused: true, ..Default::default() } }
@@ -100,18 +100,18 @@ mod tests {
         let mut rt = runtime::<State>();
         let (x, y) = rt.find("r_bare_a").unwrap();
         rt.pointer_move(x, y); rt.pointer_down(x, y); settle(&mut rt);
-        assert_eq!((rt.state.bare, rt.state.ix.pressed), ("b", Some("r_bare_a")), "the press shows and does not select yet");
+        assert_eq!((rt.state.bare, rt.state.ix.pressed.as_deref()), ("b", Some("r_bare_a")), "the press shows and does not select yet");
         rt.pointer_up(x, y); settle(&mut rt);
         assert_eq!(rt.state.bare, "a", "the release inside selects it");
 
         let (x, y) = rt.find("r_b").unwrap();
         rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
         rt.key(key("Tab")); settle(&mut rt);
-        assert_eq!(rt.state.ix.focused, Some("r_bare_a"), "Tab from Option B skips the disabled radios and reaches it");
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("r_bare_a"), "Tab from Option B skips the disabled radios and reaches it");
         rt.key(key("Tab")); settle(&mut rt);
-        assert_eq!(rt.state.ix.focused, Some("r_bare_b"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("r_bare_b"));
         rt.key(key("Space")); settle(&mut rt);
-        assert_eq!((rt.state.bare, rt.state.ix.pressed), ("a", Some("r_bare_b")), "Space down shows the press and does not select");
+        assert_eq!((rt.state.bare, rt.state.ix.pressed.as_deref()), ("a", Some("r_bare_b")), "Space down shows the press and does not select");
         rt.key_up(key("Space")); settle(&mut rt);
         assert_eq!((rt.state.bare, rt.state.dark_selected), ("b", "b"), "Space up selects it, and nothing else");
     }

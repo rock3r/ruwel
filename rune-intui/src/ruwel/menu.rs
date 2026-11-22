@@ -327,7 +327,7 @@ fn focusable_keys<S>(entries: &[MenuEntry<S>]) -> Vec<&'static str> {
 }
 
 /// The depth of the open level whose items hold `key`, if any.
-fn depth_of<S>(tree: &[MenuEntry<S>], path: &[&'static str], key: &'static str) -> Option<usize> {
+fn depth_of<S>(tree: &[MenuEntry<S>], path: &[&'static str], key: &str) -> Option<usize> {
     (0..=path.len()).find(|&d| level(tree, &path[..d]).is_some_and(|l| focusable_keys(l).contains(&key)))
 }
 
@@ -336,7 +336,9 @@ fn depth_of<S>(tree: &[MenuEntry<S>], path: &[&'static str], key: &'static str) 
 /// earlier in this frame moved it.
 fn move_focus<S: HasIx>(s: &mut S, state_mut: impl MenuStateMut<S>, keys: &[&'static str], forward: bool, tx: &mut Tx) {
     if keys.is_empty() { return }
-    let focused = state_mut(s).moving.or(s.ix().focused);
+    let moving = state_mut(s).moving;
+    let behind = s.ix().focused.clone();
+    let focused = moving.or(behind.as_deref());
     let at = focused.and_then(|f| keys.iter().position(|k| *k == f));
     let n = keys.len();
     let next = match (at, forward) {
@@ -366,7 +368,7 @@ fn on_key<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(tree: Rc<Vec<MenuEnt
             Key::Up => { move_focus(s, state_mut, &keys, false, tx); true }
             Key::Tab => { move_focus(s, state_mut, &keys, !k.mods.shift, tx); true }
             Key::Escape => { tx.instant(); close_all(s, InputMode::Keyboard, tx); true }
-            Key::Right => match s.ix().focused.and_then(|f| submenu_in(entries, f)) {
+            Key::Right => match s.ix().focused.as_deref().and_then(|f| submenu_in(entries, f)) {
                 Some(m) if m.enabled => { tx.instant(); state_mut(s).path.push(m.key); true }
                 _ => false,
             },
@@ -407,7 +409,7 @@ pub fn menu_opener_with<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(el: El
             st.input_mode = InputMode::Touch;
             st.opener_ring = false;
         }
-        track_press(s, key, d, tx)
+        track_press(s, &key.into(), d, tx)
     })
     .on_key(move |s: &mut S, k, tx| {
         if open(s) { return popup::forward_keys(s, k, tx, PopupProperties::FOCUSABLE, &handlers) }
@@ -499,7 +501,7 @@ fn menu_level<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &
         if st.path.len() <= depth { return }
         let item = st.path[depth];
         st.path.truncate(depth);
-        if !s.ix().focused.is_some_and(|f| level_keys.contains(&f)) { tx.focus(item, false) }
+        if !s.ix().focused.as_deref().is_some_and(|f| level_keys.contains(&f)) { tx.focus(item, false) }
     });
     // Each submenu over this level is a popup that takes the pointer in its bounds, so the items
     // it covers aren't hovered there (Compose gives the pointer to the topmost layer).
@@ -575,8 +577,8 @@ fn clear_focus_on_leave<S: HasIx>(keys: Rc<Vec<&'static str>>, depth: usize, sta
         let path = &state(s).path;
         if path.len() > depth { return }
         let ix = s.ix();
-        let back = if depth == 0 { ix.focused_behind } else { path.get(depth - 1).copied() };
-        if !ix.focused.is_some_and(|f| keys.contains(&f)) { return }
+        let back: Option<super::UiKey> = if depth == 0 { ix.focused_behind.clone() } else { path.get(depth - 1).map(|k| (*k).into()) };
+        if !ix.focused.as_deref().is_some_and(|f| keys.contains(&f)) { return }
         tx.instant();
         match back {
             // The opener has it back with the ring it had when the menu opened, as Compose never
@@ -605,7 +607,7 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
     // is open keeps its focus look: its menu's layer keeps the focus on it.
     let ix = s.ix();
     let st: ComponentState = ix.state(key, enabled);
-    let held = ix.pressed.or(ix.press_left);
+    let held = ix.pressed.as_deref().or(ix.press_left.as_deref());
     let open = (lv.state)(s).path.get(depth) == Some(&key);
     let st = ComponentState { hovered: st.hovered && held.is_none_or(|k| k == key), focused: st.focused || open, ..st };
     let (c, im) = (&ms.colors.item_colors, &ms.metrics.item_metrics);
@@ -670,10 +672,11 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
     let r = r.key(key).role("group").label(format!("{label}{hint}")).focusable(enabled).disabled(!enabled).no_focus_ring();
     let popup = super::interaction::current_popup_scope();
     let moved = lv.state_mut;
+    let focus_popup = popup.clone();
     let r = r.on_focus_change(move |s: &mut S, focused, tx| {
         // Any focus change of an item means the focus has landed where it was moving, or elsewhere.
         moved(s).moving = None;
-        focus_change(s, key, popup, focused, tx)
+        focus_change(s, &key.into(), focus_popup.as_ref(), focused, tx)
     });
     // A selected item takes the focus as the menu opens, when Rune first shows it.
     let r = if selected && enabled {
@@ -724,20 +727,20 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
             // Each level is a popup with a focus of its own, and the keys go to the topmost. The
             // item takes its level's focus; when its own submenu stays open, that submenu keeps
             // its focus, or, if the focus was in a level this hover closes, its item has it again.
-            let focused = s.ix().focused.and_then(|f| depth_of(&tree, &old, f).map(|d| (f, d)));
+            let focused = s.ix().focused.as_deref().and_then(|f| depth_of(&tree, &old, f));
             let target = match focused {
-                Some((_, d)) if wanted.len() > depth && old.get(depth) == Some(&key) && d > depth =>
+                Some(d) if wanted.len() > depth && old.get(depth) == Some(&key) && d > depth =>
                     if d <= wanted.len() { None } else { Some(old[wanted.len()]) },
                 _ => Some(key),
             };
-            if let Some(f) = target && s.ix().focused != Some(f) { tx.instant(); tx.focus(f, false); s.ix_mut().focus_requested = Some(f) }
+            if let Some(f) = target && s.ix().focused.as_deref() != Some(f) { tx.instant(); tx.focus(f, false); s.ix_mut().focus_requested = Some(f.into()) }
         });
     let click = activate.clone();
     // `interactive` for the item's key, with the press putting the input mode to `Touch`.
     let press = track_hover::<S>(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden(), key)
         .on_drag(move |s: &mut S, d, tx| {
             if d.phase == rune::Phase::Down { state_mut(s).input_mode = InputMode::Touch }
-            track_press(s, key, d, tx)
+            track_press(s, &key.into(), d, tx)
         })
         .on_press_tx(move |s: &mut S, tx| { tx.instant(); click(s, tx) });
     let r = r.child(hover_focus).child(press);
@@ -745,7 +748,7 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
     // click on release while the item still has the focus. Under an open submenu they go to the
     // submenu, which Compose gives the keys to, so the item leaves them.
     r.on_key(move |s: &mut S, k, tx| {
-            if let Some(p) = popup && popup::preview_in_popup(p, s, k, tx) { return true }
+            if let Some(p) = &popup && popup::preview_in_popup(p, s, k, tx) { return true }
             if state(s).path.len() > depth { return false }
             let took = activation_key_down(s, key, k, tx);
             if took { popup::clear_previewed() }
@@ -753,7 +756,7 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
         })
         .on_key_up(move |s: &mut S, k, tx| {
             let activates = matches!(&k.key, Key::Enter) || matches!(&k.key, Key::Text(t) if t == " ");
-            if !activates || s.ix().pressed != Some(key) { return false }
+            if !activates || s.ix().pressed.as_deref() != Some(key) { return false }
             tx.instant();
             s.ix_mut().pressed = None;
             if tx.focused() == Some(key) { activate(s, tx) }
@@ -876,7 +879,7 @@ mod tests {
         let rect = |rt: &Runtime<St>, k: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).unwrap_or_else(|| panic!("no {k}")).rect;
         assert!(rect(&rt, "header")[1] < rect(&rt, "one")[1], "the header is above the items");
         let mut seen = vec![];
-        for k in [Key::Down, Key::Down, Key::Down, Key::Up] { key(&mut rt, k); seen.push(rt.state.ix.focused.unwrap_or("-")); }
+        for k in [Key::Down, Key::Down, Key::Down, Key::Up] { key(&mut rt, k); seen.push(rt.state.ix.focused.clone().map_or("-".to_string(), String::from)); }
         assert_eq!(seen, ["one", "two", "one", "two"]);
     }
 

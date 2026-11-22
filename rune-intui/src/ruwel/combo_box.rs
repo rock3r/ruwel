@@ -152,15 +152,15 @@ pub(crate) fn field<S: HasIx + 'static>(s: &S, t: &Theme, icons: Option<&Icons>,
     // Jewel's field takes no hover state: it tracks the pointer with its own `onHover` (405), not
     // through the interaction source its colours read, and its hovered colours are its normal ones.
     // So the field records its press and its focus, as `interactive` does, but not its hover.
-    if !enabled { return field.on_focus_change(move |s: &mut S, focused, tx| super::interaction::focus_change(s, key, None, focused, tx)) }
+    if !enabled { return field.on_focus_change(move |s: &mut S, focused, tx| super::interaction::focus_change(s, &key.into(), None, focused, tx)) }
     let (on_focus, on_drag, on_key) = (ops.clone(), ops.clone(), ops);
     field
         .on_focus_change(move |s: &mut S, focused, tx| {
-            super::interaction::focus_change(s, key, None, focused, tx);
+            super::interaction::focus_change(s, &key.into(), None, focused, tx);
             if !focused { set_open(s, &on_focus, false, tx) }
         })
         .on_drag(move |s: &mut S, d, tx| {
-            track_press(s, key, d, tx);
+            track_press(s, &key.into(), d, tx);
             match d.phase {
                 rune::Phase::Down => {
                     let open = (on_drag.open)(s);
@@ -343,7 +343,7 @@ mod tests {
         let mut rt = runtime();
         click(&mut rt, "top");
         assert!(rt.state.open[0]);
-        assert_eq!((focused(&rt).as_deref(), rt.state.ix.hovered), (Some("top"), None), "Jewel's field takes no hover state");
+        assert_eq!((focused(&rt).as_deref(), rt.state.ix.hovered.as_deref()), (Some("top"), None), "Jewel's field takes no hover state");
         click(&mut rt, "top");
         assert!(!rt.state.open[0]);
     }

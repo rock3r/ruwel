@@ -23,13 +23,13 @@ pub(crate) fn on_activation_keys_tx<S: HasIx>(el: El, key: &'static str, on_clic
     // calls its `onPreviewKeyEvent` before its content (`ruwel::popup`).
     let popup = super::interaction::current_popup_scope();
     el.on_key(move |s: &mut S, k, tx| {
-            if let Some(p) = popup && super::popup::preview_in_popup(p, s, k, tx) { return true }
+            if let Some(p) = &popup && super::popup::preview_in_popup(p, s, k, tx) { return true }
             let took = activation_key_down(s, key, k, tx);
             if took { super::popup::clear_previewed() }
             took
         })
         .on_key_up(move |s: &mut S, k, tx| {
-            if !activates(k) || s.ix().pressed != Some(key) { return false }
+            if !activates(k) || s.ix().pressed.as_deref() != Some(key) { return false }
             tx.instant();
             s.ix_mut().pressed = None;
             if tx.focused() == Some(key) { on_click(s, tx) }
@@ -41,7 +41,7 @@ pub(crate) fn on_activation_keys_tx<S: HasIx>(el: El, key: &'static str, on_clic
 /// opener, which hands the keys to its popup while it is open): Space or Enter presses the control.
 pub(crate) fn activation_key_down<S: HasIx>(s: &mut S, key: &'static str, k: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
     if !activates(k) { return false }
-    if !tx.key_repeat() { tx.instant(); s.ix_mut().pressed = Some(key) }
+    if !tx.key_repeat() { tx.instant(); s.ix_mut().pressed = Some(key.into()) }
     true
 }
 

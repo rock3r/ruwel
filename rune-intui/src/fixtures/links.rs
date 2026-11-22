@@ -40,7 +40,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(block(s, false, scale)).child(block(s, true, scale))
 }
 
-fn force(s: &mut State, key: &'static str, f: ComponentState) { s.ix.forced = Some((key, f)); }
+fn force(s: &mut State, key: &'static str, f: ComponentState) { s.ix.forced = Some((key.into(), f)); }
 fn hovered() -> ComponentState { ComponentState { hovered: true, ..Default::default() } }
 /// A Jewel press also focuses the link.
 fn pressed() -> ComponentState { ComponentState { hovered: true, pressed: true, focused: true, ..Default::default() } }

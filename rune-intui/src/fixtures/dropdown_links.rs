@@ -132,9 +132,9 @@ mod tests {
         press(&mut rt, Key::Enter);
         assert!(rt.state.open[0]);
         press(&mut rt, Key::Down);
-        assert_eq!(rt.state.ix.focused, Some("dl_sort_name"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("dl_sort_name"));
         press(&mut rt, Key::Enter);
-        assert_eq!((rt.state.clicked.as_slice(), rt.state.open[0], rt.state.ix.focused), (&["dl_sort_name"][..], false, Some("dl_sort")));
+        assert_eq!((rt.state.clicked.as_slice(), rt.state.open[0], rt.state.ix.focused.as_deref()), (&["dl_sort_name"][..], false, Some("dl_sort")));
         click(&mut rt, "dl_group");
         assert!(!rt.state.open.iter().any(|o| *o));
     }
@@ -151,7 +151,7 @@ mod tests {
         let (x, y) = rt.find("dl_sort_date").unwrap();
         rt.pointer_move(x, y); settle(&mut rt);
         rt.pointer_move(300.0, 150.0); settle(&mut rt);
-        assert_eq!((rt.state.open[0], rt.state.ix.focused), (true, Some("dl_sort")));
+        assert_eq!((rt.state.open[0], rt.state.ix.focused.as_deref()), (true, Some("dl_sort")));
         let ring = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("dl_sort")).unwrap().focus_visible;
         assert!(ring, "the link shows its focus ring again");
     }

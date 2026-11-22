@@ -270,7 +270,7 @@ impl HasIx for S {
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
     let t = if s.dark { Theme::dark() } else { Theme::light() };
-    let enabled = s.ix.forced.is_none_or(|(_, f)| f.enabled);
+    let enabled = s.ix.forced.as_ref().is_none_or(|(_, f)| f.enabled);
     let icons = crate::ruwel::Icons::new(std::sync::Arc::new(|| {})).blocking();
     let root = col()
         .child(button(s, &t, "ok", "OK", ButtonKind::Default, enabled, |_| {}))
@@ -295,7 +295,7 @@ fn drawn_components_follow_the_table_in_every_state() {
         for (flags, fill, _) in FOCUSABLE {
             for (key, prefix) in [("ok", "button.default"), ("cancel", "button.outlined")] {
                 let mut rt = crate::ruwel::fonts::runtime(S { dark, ..S::default() }, view, (240.0, 200.0), Env::new(false, 2.0));
-                rt.state.ix.forced = Some((key, state(flags)));
+                rt.state.ix.forced = Some((key.into(), state(flags)));
                 rt.frame(0.0);
                 let (bg, text) = drawn(&rt, key);
                 let want_bg = d.values[&format!("{prefix}.colors.background{fill}")].clone();
@@ -305,7 +305,7 @@ fn drawn_components_follow_the_table_in_every_state() {
                 check(&d, format!("{prefix}.colors.content{fill}"), text, flags);
             }
             let mut rt = crate::ruwel::fonts::runtime(S { dark, ..S::default() }, view, (240.0, 200.0), Env::new(false, 2.0));
-            rt.state.ix.forced = Some(("lnk", state(flags)));
+            rt.state.ix.forced = Some(("lnk".into(), state(flags)));
             rt.frame(0.0);
             check(&d, format!("link.colors.content{fill}"), drawn(&rt, "lnk").1, flags);
         }
@@ -314,7 +314,7 @@ fn drawn_components_follow_the_table_in_every_state() {
             for (key, prefix, suffix) in [("cb", "checkbox", checkbox), ("rb", "radioButton", radio)] {
                 let mut rt = crate::ruwel::fonts::runtime(S { dark, checked: flags.contains('S'), ..S::default() }, view, (240.0, 200.0),
                     Env::new(false, 2.0));
-                rt.state.ix.forced = Some((key, state(flags)));
+                rt.state.ix.forced = Some((key.into(), state(flags)));
                 rt.frame(0.0);
                 let t = if dark { Theme::dark() } else { Theme::light() };
                 // An unspecified label colour is the theme's content colour.

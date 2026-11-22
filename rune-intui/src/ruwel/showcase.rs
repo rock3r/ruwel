@@ -456,7 +456,7 @@ struct NavRow<'a> { t: &'a Theme, i: usize, selected: bool, hovered: bool }
 /// view, and the other rows are reused.
 fn nav_item(s: &App, t: &Theme, i: usize) -> El {
     let key = NAV_KEYS[i];
-    memo_pure(key, NavRow { t, i, selected: s.section == i, hovered: s.ix.hovered == Some(key) }, nav_row)
+    memo_pure(key, NavRow { t, i, selected: s.section == i, hovered: s.ix.hovered.as_deref() == Some(key) }, nav_row)
 }
 
 /// Its handlers capture only the row's index and key, as handlers in a memoized subtree must.
@@ -1232,9 +1232,9 @@ const SCENES: &[Scene] = &[
     ("buttons", |s| s.section = 0),
     // A headless run never reports window focus, so these scenes set the inactive state
     // themselves. The title bar takes its inactive background in every theme.
-    ("buttons-inactive", |s| { s.section = 0; s.ix.window_active = false; s.ix.focused = Some("ok") }),
-    ("buttons-inactive-lightheader", |s| { s.section = 0; s.mode = Mode::LightHeader; s.ix.window_active = false; s.ix.focused = Some("ok") }),
-    ("buttons-inactive-dark", |s| { s.section = 0; s.mode = Mode::Dark; s.ix.window_active = false; s.ix.focused = Some("ok") }),
+    ("buttons-inactive", |s| { s.section = 0; s.ix.window_active = false; s.ix.focused = Some("ok".into()) }),
+    ("buttons-inactive-lightheader", |s| { s.section = 0; s.mode = Mode::LightHeader; s.ix.window_active = false; s.ix.focused = Some("ok".into()) }),
+    ("buttons-inactive-dark", |s| { s.section = 0; s.mode = Mode::Dark; s.ix.window_active = false; s.ix.focused = Some("ok".into()) }),
     ("checkboxes", |s| s.section = 1), ("radios", |s| s.section = 2),
     ("links", |s| s.section = 3), ("links-dropdown", |s| { s.section = 3; s.sort_open = true; popup::opened(s, "lnk_sort_menu") }),
     ("links-dropdown-dark", |s| { s.section = 3; s.mode = Mode::Dark; s.sort_open = true; popup::opened(s, "lnk_sort_menu") }),
@@ -1461,7 +1461,7 @@ mod tests {
         rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() }); settle(&mut rt);
         assert!(!rt.state.menu_open);
         assert!(rt.find("sc_popup_copy").is_none());
-        assert_eq!(rt.state.ix.focused, Some("sc_popup_open"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("sc_popup_open"));
     }
 
     /// The Tooltips page, with the showcase's poll: resting on an icon action button shows its
@@ -1568,13 +1568,13 @@ mod tests {
         rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
         assert!(rt.state.edit_open);
         for _ in 0..4 { key(&mut rt, Key::Down) }
-        assert_eq!(rt.state.ix.focused, Some("sc_edit_find"), "Cut, Copy, Paste, then Find: the separator is skipped");
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("sc_edit_find"), "Cut, Copy, Paste, then Find: the separator is skipped");
         key(&mut rt, Key::Right);
         key(&mut rt, Key::Down);
-        assert_eq!(rt.state.ix.focused, Some("sc_edit_find_text"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("sc_edit_find_text"));
         key(&mut rt, Key::Enter);
         assert_eq!((rt.state.edit_picked, rt.state.edit_open, rt.state.edit_menu.path.len()), (Some("Find"), false, 0));
-        assert_eq!(rt.state.ix.focused, Some("sc_edit_open"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("sc_edit_open"));
     }
 
     /// The Context menus page: a right-click in the box opens the menu at the pointer, with nothing
@@ -1610,9 +1610,9 @@ mod tests {
         assert_eq!(rt.state.ctx_at, Some((x, y)), "the press point, in window points");
         let menu = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("sc_ctx_menu")).unwrap().rect;
         assert_eq!((menu[0], menu[1]), (x, y + 2.0), "at the pointer, 2 pt down");
-        assert_eq!(rt.state.ix.focused, None);
+        assert_eq!(rt.state.ix.focused.as_deref(), None);
         for _ in 0..2 { rt.key(KeyEvent { key: Key::Down, mods: Mods::default() }); rt.key_up(KeyEvent { key: Key::Down, mods: Mods::default() }); settle(&mut rt); }
-        assert_eq!(rt.state.ix.focused, Some("sc_ctx_copy"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("sc_ctx_copy"));
         let (ax, ay) = rt.find("sc_ctx_all").unwrap();
         rt.pointer_move(ax, ay); rt.pointer_down(ax, ay); rt.pointer_up(ax, ay); settle(&mut rt);
         assert_eq!((rt.state.ctx_picked, rt.state.ctx_at), (Some("Select All"), None));
@@ -1636,7 +1636,7 @@ mod tests {
         click(&mut rt, "lnk_sort");
         assert!(rt.state.sort_open);
         click(&mut rt, "lnk_sort_date");
-        assert_eq!((rt.state.sort_by, rt.state.sort_open, rt.state.ix.focused), ("date", false, Some("lnk_sort")));
+        assert_eq!((rt.state.sort_by, rt.state.sort_open, rt.state.ix.focused.as_deref()), ("date", false, Some("lnk_sort")));
     }
 
     /// The Split buttons page: a click on Run runs it; its chevron opens the menu, which is at
@@ -1657,7 +1657,7 @@ mod tests {
         assert!(width(&rt, super::super::split_button::POPUP_KEY) >= width(&rt, "sc_run"));
         key(&mut rt, Key::Down);
         key(&mut rt, Key::Enter);
-        assert_eq!((rt.state.ran, rt.state.run_open, rt.state.ix.focused), (Some("Run with Coverage"), false, Some("sc_run")));
+        assert_eq!((rt.state.ran, rt.state.run_open, rt.state.ix.focused.as_deref()), (Some("Run with Coverage"), false, Some("sc_run")));
     }
 
     /// The sidebar's rows, whose hover handlers are written by hand, take no hover while the
@@ -1674,9 +1674,9 @@ mod tests {
         assert!(rt.state.menu_open);
         let (x, y) = rt.find("nav3").unwrap();
         rt.pointer_move(x, y); settle(&mut rt);
-        assert_eq!(rt.state.ix.hovered, None, "the sidebar row behind the popup is not hovered");
+        assert_eq!(rt.state.ix.hovered.as_deref(), None, "the sidebar row behind the popup is not hovered");
         rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() }); settle(&mut rt);
-        assert_eq!(rt.state.ix.hovered, Some("nav3"), "the row under the pointer is hovered once the popup closes");
+        assert_eq!(rt.state.ix.hovered.as_deref(), Some("nav3"), "the row under the pointer is hovered once the popup closes");
     }
 
     /// The Combo boxes page: a click opens the list, Down moves the choice while it is open, and a
@@ -1697,7 +1697,7 @@ mod tests {
         assert_eq!((rt.state.combo_choice, rt.state.combo_open), (1, true));
         click(&mut rt, "sc_day_4");
         assert_eq!((rt.state.combo_choice, rt.state.combo_open), (4, false));
-        assert_eq!(rt.state.ix.focused, Some("sc_combo"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("sc_combo"));
     }
 
     /// The Combo boxes page's list combo box: a click opens its list, End chooses the last fruit,
@@ -1835,11 +1835,11 @@ mod tests {
         rt.pointer_move(2.0, 200.0);
         for i in 1..10 { rt.frame(i as f64 / 60.0); }
         let active = fills(&rt);
-        assert_eq!(rt.state.ix.focused, Some("ok"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("ok"));
         rt.window_focus(false);
         for i in 10..20 { rt.frame(i as f64 / 60.0); }
         assert_eq!(fills(&rt), active, "the same button fills in an inactive window");
-        assert_eq!(rt.state.ix.focused, Some("ok"), "OK keeps focus");
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("ok"), "OK keeps focus");
         assert!(rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|t| t.starts_with("Window inactive"))));
     }
 
@@ -1853,28 +1853,28 @@ mod tests {
         let (x, y) = rt.find("ok").unwrap();
         rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
         for i in 1..10 { rt.frame(i as f64 / 60.0); }
-        assert_eq!(rt.state.ix.hovered, Some("ok"));
+        assert_eq!(rt.state.ix.hovered.as_deref(), Some("ok"));
         rt.window_focus(false);
         for i in 10..20 { rt.frame(i as f64 / 60.0); }
-        assert_eq!(rt.state.ix.hovered, Some("ok"), "OK stays hovered in the inactive window");
+        assert_eq!(rt.state.ix.hovered.as_deref(), Some("ok"), "OK stays hovered in the inactive window");
         assert!(rt.state.ix.state("ok", true).hovered);
         let (cx, cy) = rt.find("cancel").unwrap();
         rt.pointer_move(cx, cy);
         for i in 20..30 { rt.frame(i as f64 / 60.0); }
-        assert_eq!(rt.state.ix.hovered, Some("cancel"), "a move hovers Cancel, still inactive");
+        assert_eq!(rt.state.ix.hovered.as_deref(), Some("cancel"), "a move hovers Cancel, still inactive");
         rt.window_focus(true);
         for i in 30..40 { rt.frame(i as f64 / 60.0); }
-        assert_eq!(rt.state.ix.hovered, Some("cancel"), "active again, Cancel stays hovered");
+        assert_eq!(rt.state.ix.hovered.as_deref(), Some("cancel"), "active again, Cancel stays hovered");
 
         // A move to no control ends the kept hover.
         rt.pointer_move(x, y);
         for i in 40..50 { rt.frame(i as f64 / 60.0); }
         rt.window_focus(false);
         for i in 50..60 { rt.frame(i as f64 / 60.0); }
-        assert_eq!(rt.state.ix.hovered, Some("ok"));
+        assert_eq!(rt.state.ix.hovered.as_deref(), Some("ok"));
         rt.pointer_move(2.0, 200.0);
         for i in 60..70 { rt.frame(i as f64 / 60.0); }
-        assert_eq!(rt.state.ix.hovered, None, "the move away ends OK's hover");
+        assert_eq!(rt.state.ix.hovered.as_deref(), None, "the move away ends OK's hover");
         assert!(!rt.state.ix.hover_kept);
     }
 
@@ -1887,12 +1887,12 @@ mod tests {
         let (x, y) = rt.find("ok").unwrap();
         rt.pointer_move(x, y);
         for i in 1..10 { rt.frame(i as f64 / 60.0); }
-        assert_eq!(rt.state.ix.hovered, Some("ok"));
+        assert_eq!(rt.state.ix.hovered.as_deref(), Some("ok"));
         rt.pointer_leave();
         for i in 10..20 { rt.frame(i as f64 / 60.0); }
         rt.window_focus(false);
         for i in 20..30 { rt.frame(i as f64 / 60.0); }
-        assert_eq!(rt.state.ix.hovered, None, "the leave came commits before the blur");
+        assert_eq!(rt.state.ix.hovered.as_deref(), None, "the leave came commits before the blur");
     }
 
     #[test]

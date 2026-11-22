@@ -11,6 +11,7 @@
 //! Rune would otherwise move layout on springs and cross-fade content that mounts or unmounts.
 //!
 //! See `docs/STATE.md` for the state model and how it maps to Jewel's.
+use super::ui_key::UiKey;
 use rune::El;
 
 /// The state of one component: Jewel's `CommonStateBitMask` (`foundation/.../state/`) as a struct.
@@ -71,23 +72,25 @@ impl ComponentState {
 }
 
 /// A control that lost the focus ([`Ix::focus_left`]).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct FocusLeft {
-    pub key: &'static str,
+    pub key: UiKey,
     /// The popup it was built in, or none for a control behind every popup.
-    pub popup: Option<&'static str>,
+    pub popup: Option<UiKey>,
     /// The commit it lost the focus in (`rune::commit_generation`).
     pub at: u64,
 }
 
-#[derive(Debug)]
+/// What the controls' interaction is now: which control is hovered, pressed and focused, by its
+/// key (a [`UiKey`], a literal or a key built at run time, #524), and the window's activation.
+#[derive(Debug, Clone)]
 pub struct Ix {
-    pub hovered: Option<&'static str>,
-    pub pressed: Option<&'static str>,
-    pub focused: Option<&'static str>,
+    pub hovered: Option<UiKey>,
+    pub pressed: Option<UiKey>,
+    pub focused: Option<UiKey>,
     /// A held press whose pointer has left the element. Rune keeps hover until release;
     /// Compose drops it when the pointer leaves, so hover is masked while this is set.
-    pub press_left: Option<&'static str>,
+    pub press_left: Option<UiKey>,
     /// Whether the window is the active (key) window. True until the platform says otherwise, so
     /// headless runs, which never report window focus, draw an active window.
     pub window_active: bool,
@@ -97,22 +100,22 @@ pub struct Ix {
     /// selected icon button then draws its selected colours, not its selected-and-activated ones.
     pub tracks_activation: bool,
     /// Forces one element's state, for fixtures that check colour resolution alone.
-    pub forced: Option<(&'static str, ComponentState)>,
+    pub forced: Option<(UiKey, ComponentState)>,
     /// The focusable in-window popup that is open (`ruwel::popup`), by its key. While one is, the
     /// content behind it isn't interactive, as under Compose's focusable popup layer: only the
     /// controls built inside the popup take hover.
-    pub popup: Option<&'static str>,
+    pub popup: Option<UiKey>,
     /// The control the pointer is over behind the open popup: Rune's hover, which Ruwel doesn't
     /// show while the popup is open, and gives back when it closes.
-    pub hover_behind: Option<&'static str>,
+    pub hover_behind: Option<UiKey>,
     /// The control that had focus when the popup opened. Compose's popup has a focus of its own,
     /// so the window's focused control keeps its focus look while a control in the popup takes
     /// Rune's focus; `ruwel::popup` gives Rune's focus back to it when the popup closes.
-    pub focused_behind: Option<&'static str>,
+    pub focused_behind: Option<UiKey>,
     /// The popup that isn't focusable whose control has the focus, if one has: a press on a Got It
     /// tooltip's button focuses it, as in Jewel. Compose's popup has a focus of its own, so the
     /// control that had the focus before, in `focused_behind`, keeps its focus look meanwhile.
-    pub focused_in: Option<&'static str>,
+    pub focused_in: Option<UiKey>,
     /// The control that lost the focus last: Rune reports the loss before the gain, so the gain
     /// reads where the focus came from. It counts only for a gain before the next commit, as Rune
     /// reports both of one move together; a loss to nothing is over once the view runs again. A
@@ -123,7 +126,7 @@ pub struct Ix {
     /// menu before Rune moves the focus there. `ix.focused` mirrors only what Rune reports, so
     /// `popup::closed` reads this too, to give the focus back to the control behind the popup.
     /// [`focus_change`] clears it as the focus arrives anywhere, and `popup::closed` as it closes.
-    pub focus_requested: Option<&'static str>,
+    pub focus_requested: Option<UiKey>,
     /// How many presses began on a Ruwel control so far ([`note_press`]). Compose lets an
     /// ancestor see a press before the control under it takes it (`PointerEventPass.Initial`), and
     /// Rune doesn't: a component that reacts to any press inside it, as a tooltip hides on one,
@@ -133,7 +136,7 @@ pub struct Ix {
     /// Rune ends hover when the window loses its focus, and reports that leave before the focus
     /// change; Compose keeps hover in an inactive window. [`track_window_activation`] reads this to
     /// give the hover back when both come in one commit.
-    pub hover_left: Option<(&'static str, u64)>,
+    pub hover_left: Option<(UiKey, u64)>,
     /// Whether `hovered` is a hover kept through the window's loss of focus. Rune hears no more of
     /// it, so the next hover, pointer move or window activation ends it.
     pub hover_kept: bool,
@@ -153,19 +156,22 @@ impl Ix {
     /// tracks activation starts here rather than waiting for the first report.
     pub fn tracking_activation() -> Ix { Ix { tracks_activation: true, ..Ix::default() } }
 
-    /// Whether components are active: the app tracks activation and its window is active.
-    fn active(&self) -> bool { self.tracks_activation && self.window_active }
+    /// Whether components are active: the app tracks activation and its window is active, as
+    /// Jewel's `onActivated` reports it. A control that draws an active look of its own reads it.
+    pub fn active(&self) -> bool { self.tracks_activation && self.window_active }
 
     /// The state of the element `key`. `selected` and `indeterminate` are left false: the component sets them.
-    pub fn state(&self, key: &'static str, enabled: bool) -> ComponentState {
-        match self.forced {
-            Some((k, f)) if k == key => ComponentState { enabled, active: f.active && self.active(), ..f },
+    /// `key` may be a literal or a key built at run time, as the control's key is.
+    pub fn state(&self, key: &str, enabled: bool) -> ComponentState {
+        let is = |k: &Option<UiKey>| k.as_deref() == Some(key);
+        match &self.forced {
+            Some((k, f)) if k == key => ComponentState { enabled, active: f.active && self.active(), ..*f },
             _ => ComponentState {
                 enabled,
-                hovered: self.hovered == Some(key) && self.press_left != Some(key),
-                pressed: self.pressed == Some(key),
-                focused: self.focused == Some(key)
-                    || ((self.popup.is_some() || self.focused_in.is_some()) && self.focused_behind == Some(key)),
+                hovered: is(&self.hovered) && !is(&self.press_left),
+                pressed: is(&self.pressed),
+                focused: is(&self.focused)
+                    || ((self.popup.is_some() || self.focused_in.is_some()) && is(&self.focused_behind)),
                 active: self.active(),
                 selected: false,
                 indeterminate: false,
@@ -178,18 +184,18 @@ pub trait HasIx: 'static { fn ix(&self) -> &Ix; fn ix_mut(&mut self) -> &mut Ix;
 
 thread_local! {
     /// The popup whose content is being built, if any ([`in_popup_scope`]).
-    static POPUP_SCOPE: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+    static POPUP_SCOPE: std::cell::RefCell<Option<UiKey>> = const { std::cell::RefCell::new(None) };
 }
 
 /// The popup whose content is being built: [`in_popup_scope`]'s `popup`, or none.
-pub(crate) fn current_popup_scope() -> Option<&'static str> { POPUP_SCOPE.with(|c| c.get()) }
+pub(crate) fn current_popup_scope() -> Option<UiKey> { POPUP_SCOPE.with(|c| c.borrow().clone()) }
 
 /// Builds `f` as the content of the popup keyed `popup`: the controls it makes take hover while
 /// that popup is open. Content built later, such as virtual rows, must be built inside it too.
-pub fn in_popup_scope<R>(popup: &'static str, f: impl FnOnce() -> R) -> R {
-    let before = POPUP_SCOPE.with(|c| c.replace(Some(popup)));
+pub fn in_popup_scope<R>(popup: impl Into<UiKey>, f: impl FnOnce() -> R) -> R {
+    let before = POPUP_SCOPE.with(|c| c.replace(Some(popup.into())));
     let r = f();
-    POPUP_SCOPE.with(|c| c.set(before));
+    POPUP_SCOPE.with(|c| *c.borrow_mut() = before);
     r
 }
 
@@ -218,7 +224,7 @@ pub fn track_window_activation<S: HasIx>(root: El) -> El {
 fn keep_hover_on_blur(ix: &mut Ix, active: bool, now: u64) {
     if active {
         if ix.hover_kept { ix.hover_kept = false; ix.hovered = None }
-    } else if let Some((key, _)) = ix.hover_left.filter(|&(_, at)| at == now && ix.hovered.is_none() && ix.popup.is_none()) {
+    } else if let Some((key, _)) = ix.hover_left.clone().filter(|(_, at)| *at == now && ix.hovered.is_none() && ix.popup.is_none()) {
         ix.hovered = Some(key);
         ix.hover_kept = true;
     }
@@ -236,12 +242,16 @@ fn keep_hover_on_blur(ix: &mut Ix, active: bool, now: u64) {
 /// `#[track_caller]`, so Rune's debug warnings about these handlers name the code that built the
 /// control, not this file. Every public control that calls it carries `#[track_caller]` too.
 #[track_caller]
-pub fn interactive<S: HasIx>(el: El, key: &'static str, enabled: bool) -> El {
-    let popup = POPUP_SCOPE.with(|c| c.get());
-    if !enabled { return el.on_focus_change(move |s: &mut S, focused, tx| focus_change(s, key, popup, focused, tx)); }
+pub fn interactive<S: HasIx>(el: El, key: impl Into<UiKey>, enabled: bool) -> El {
+    let key = key.into();
+    let popup = current_popup_scope();
+    let focus_key = key.clone();
+    let focus = move |s: &mut S, focused, tx: &mut rune::Tx| focus_change(s, &focus_key, popup.as_ref(), focused, tx);
+    if !enabled { return el.on_focus_change(focus); }
+    let press_key = key.clone();
     track_hover::<S>(el, key)
-        .on_drag(move |s: &mut S, d, tx| track_press(s, key, d, tx))
-        .on_focus_change(move |s: &mut S, focused, tx| focus_change(s, key, popup, focused, tx))
+        .on_drag(move |s: &mut S, d, tx| track_press(s, &press_key, d, tx))
+        .on_focus_change(focus)
 }
 
 /// Notes a press of any button that begins (`Down`) on a Ruwel control, in [`Ix::presses`]. Every
@@ -259,13 +269,13 @@ pub fn note_press<S: HasIx>(s: &mut S, phase: rune::Phase) {
 /// The press part of [`interactive`]: the element keyed `key` is pressed while a press that began on
 /// it stays inside it. A control that needs its own drag handler, such as a combo box's field, which
 /// opens its list on the press, calls this from it.
-pub(crate) fn track_press<S: HasIx>(s: &mut S, key: &'static str, d: &rune::Drag, tx: &mut rune::Tx) {
+pub(crate) fn track_press<S: HasIx>(s: &mut S, key: &UiKey, d: &rune::Drag, tx: &mut rune::Tx) {
     tx.instant();
     let inside = d.x >= 0.0 && d.y >= 0.0 && d.x <= d.w && d.y <= d.h;
     note_press(s, d.phase);
     let ix = s.ix_mut();
-    ix.pressed = match d.phase { rune::Phase::Up => None, _ if inside => Some(key), _ => None };
-    ix.press_left = (d.phase != rune::Phase::Up && !inside).then_some(key);
+    ix.pressed = match d.phase { rune::Phase::Up => None, _ if inside => Some(key.clone()), _ => None };
+    ix.press_left = (d.phase != rune::Phase::Up && !inside).then(|| key.clone());
 }
 
 /// Records the hover of the element keyed `key` in `Ix::hovered`, for a control or row that styles
@@ -278,17 +288,18 @@ pub(crate) fn track_press<S: HasIx>(s: &mut S, key: &'static str, d: &rune::Drag
 /// when the popup closes. An element built inside the popup's content (`in_popup_scope`) is hovered
 /// as usual.
 #[track_caller]
-pub fn track_hover<S: HasIx>(el: El, key: &'static str) -> El {
-    let popup = POPUP_SCOPE.with(|c| c.get());
+pub fn track_hover<S: HasIx>(el: El, key: impl Into<UiKey>) -> El {
+    let key = key.into();
+    let popup = current_popup_scope();
     el.on_hover_change(move |s: &mut S, inside, tx| {
         tx.instant();
         let ix = s.ix_mut();
         let behind = ix.popup.is_some() && ix.popup != popup;
         if inside { ix.hover_kept = false }
         let slot = if behind { &mut ix.hover_behind } else { &mut ix.hovered };
-        if inside { *slot = Some(key) } else if *slot == Some(key) {
+        if inside { *slot = Some(key.clone()) } else if slot.as_ref() == Some(&key) {
             *slot = None;
-            if !behind { ix.hover_left = Some((key, rune::commit_generation())) }
+            if !behind { ix.hover_left = Some((key.clone(), rune::commit_generation())) }
         }
     })
 }
@@ -297,18 +308,20 @@ pub fn track_hover<S: HasIx>(el: El, key: &'static str) -> El {
 /// focus. A control behind an open popup that loses its focus to it keeps its focus look. A control
 /// that needs its own focus handler, such as a combo box's field, which closes its list when it
 /// loses the focus, calls this from it.
-pub(crate) fn focus_change<S: HasIx>(s: &mut S, key: &'static str, popup: Option<&'static str>, focused: bool, tx: &mut rune::Tx) {
+pub(crate) fn focus_change<S: HasIx>(s: &mut S, key: &UiKey, popup: Option<&UiKey>, focused: bool, tx: &mut rune::Tx) {
     tx.instant();
     let ix = s.ix_mut();
     // It may be losing it to the popup: it keeps its focus look until a control behind the popup
     // takes the focus, which means the focus moved elsewhere behind it.
-    if !focused && ix.popup.is_some() && ix.popup != popup && ix.focused == Some(key) { ix.focused_behind = Some(key) }
-    if focused && ix.popup.is_some() && ix.popup != popup { ix.focused_behind = None }
+    let is = |k: &Option<UiKey>| k.as_ref() == Some(key);
+    let other_popup = ix.popup.is_some() && ix.popup.as_ref() != popup;
+    if !focused && other_popup && is(&ix.focused) { ix.focused_behind = Some(key.clone()) }
+    if focused && other_popup { ix.focused_behind = None }
     // With no focusable popup open, a control built in a popup takes the focus in one that isn't
     // focusable. The control it came from behind keeps its focus look, and keeps it while the focus
     // moves between popups' controls; a control behind that takes the focus ends it.
     let now = rune::commit_generation();
-    let left = ix.focus_left.filter(|l| l.at == now).map(|l| (l.key, l.popup));
+    let left = ix.focus_left.clone().filter(|l| l.at == now).map(|l| (l.key, l.popup));
     if focused && ix.popup.is_none() {
         match popup {
             Some(_) => {
@@ -317,22 +330,23 @@ pub(crate) fn focus_change<S: HasIx>(s: &mut S, key: &'static str, popup: Option
                     Some((_, Some(_))) => {}
                     None => ix.focused_behind = None,
                 }
-                ix.focused_in = popup;
+                ix.focused_in = popup.cloned();
             }
             None if matches!(left, Some((_, Some(_)))) => { ix.focused_in = None; ix.focused_behind = None }
             None => {}
         }
     }
-    ix.focus_left = (!focused).then_some(FocusLeft { key, popup, at: now });
-    if focused { ix.focused = Some(key); ix.focus_requested = None } else if ix.focused == Some(key) {
+    ix.focus_left = (!focused).then(|| FocusLeft { key: key.clone(), popup: popup.cloned(), at: now });
+    let is = |k: &Option<UiKey>| k.as_ref() == Some(key);
+    if focused { ix.focused = Some(key.clone()); ix.focus_requested = None } else if is(&ix.focused) {
         ix.focused = None;
         ix.focused_in = None;
     }
     // Losing focus ends a press this element holds, as Compose cancels a key press when
     // focus moves on: a control does not stay pressed after Tab while Space is down.
     if !focused {
-        if ix.pressed == Some(key) { ix.pressed = None }
-        if ix.press_left == Some(key) { ix.press_left = None }
+        if is(&ix.pressed) { ix.pressed = None }
+        if is(&ix.press_left) { ix.press_left = None }
     }
 }
 
@@ -372,11 +386,11 @@ mod tests {
     fn components_are_active_only_when_the_app_tracks_activation() {
         let mut ix = Ix::default();
         assert!(ix.window_active && !ix.state("a", true).active, "no tracking: inactive, though the window is active");
-        ix.forced = Some(("a", ComponentState { active: true, ..Default::default() }));
+        ix.forced = Some(("a".into(), ComponentState { active: true, ..Default::default() }));
         assert!(!ix.state("a", true).active, "a forced state is inactive without tracking too");
         let mut ix = Ix::tracking_activation();
         assert!(ix.state("a", true).active, "tracking, in an active window");
-        ix.forced = Some(("a", ComponentState { active: true, ..Default::default() }));
+        ix.forced = Some(("a".into(), ComponentState { active: true, ..Default::default() }));
         assert!(ix.state("a", true).active);
         ix.window_active = false;
         assert!(!ix.state("a", true).active, "tracking, in an inactive window");
@@ -387,10 +401,10 @@ mod tests {
         let mut ix = Ix::tracking_activation();
         assert!(ix.state("a", true).active, "a new tracking Ix is an active window");
         ix.window_active = false;
-        ix.hovered = Some("a");
+        ix.hovered = Some("a".into());
         let s = ix.state("a", true);
         assert!(!s.active && s.hovered && s.enabled);
-        ix.forced = Some(("a", ComponentState { pressed: true, ..Default::default() }));
+        ix.forced = Some(("a".into(), ComponentState { pressed: true, ..Default::default() }));
         let s = ix.state("a", false);
         assert!(!s.active && s.pressed && !s.enabled && !s.hovered);
     }
@@ -408,7 +422,7 @@ mod tests {
         let app = |e: El| e
             .on_hover_change(|s: &mut Both, inside, _| {
                 s.hovers.push(inside);
-                let seen = s.ix.hovered == Some("b");
+                let seen = s.ix.hovered.as_deref() == Some("b");
                 s.seen_hovered.push(seen);
             })
             .on_focus_change(|s: &mut Both, focused, _| s.focuses.push(focused));
@@ -429,17 +443,17 @@ mod tests {
         let (bx, by) = at(&rt, "b");
         rt.pointer_move(bx, by);
         for _ in 0..3 { rt.frame(1.0 / 60.0); }
-        assert_eq!(rt.state.ix.hovered, Some("b"), "app_first {app_first}: Ix tracks the hover");
+        assert_eq!(rt.state.ix.hovered.as_deref(), Some("b"), "app_first {app_first}: Ix tracks the hover");
         rt.key(tab());
         rt.key_up(tab());
         for _ in 0..3 { rt.frame(1.0 / 60.0); }
-        assert_eq!(rt.state.ix.focused, Some("b"), "app_first {app_first}: Ix tracks the focus");
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("b"), "app_first {app_first}: Ix tracks the focus");
         let (cx, cy) = at(&rt, "c");
         rt.pointer_move(cx, cy);
         rt.key(tab());
         rt.key_up(tab());
         for _ in 0..3 { rt.frame(1.0 / 60.0); }
-        assert_eq!((rt.state.ix.hovered, rt.state.ix.focused), (None, None), "app_first {app_first}: Ix sees both end");
+        assert_eq!((rt.state.ix.hovered.clone(), rt.state.ix.focused.clone()), (None, None), "app_first {app_first}: Ix sees both end");
         assert_eq!(rt.state.hovers, [true, false], "app_first {app_first}: the app's hover handler runs");
         assert_eq!(rt.state.focuses, [true, false], "app_first {app_first}: the app's focus handler runs");
         // The handlers run in the order they were set: an app handler set after `interactive`
@@ -452,4 +466,48 @@ mod tests {
 
     #[test]
     fn an_app_hover_and_focus_handler_set_after_interactive_runs_with_it() { hover_and_focus_both_ways(false) }
+    /// Rows keyed at run time, from the app's data (#524): `Ix` tracks the hover, the press and the
+    /// focus of each by its own key, and `Ix::state` reads them with a borrowed key.
+    #[derive(Default)]
+    struct Rows { ix: Ix, count: usize }
+    impl HasIx for Rows {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+    fn rows_view(s: &Rows, _: &mut rune::Cx<Rows>) -> El {
+        let mut c = rune::col().w_full().h_full().items_start();
+        for i in 0..s.count {
+            let key = UiKey::from(("row", i));
+            c = c.child(interactive::<Rows>(rune::el().key(key.as_str()).size(100.0, 24.0).focusable(true), key, true));
+        }
+        c
+    }
+
+    #[test]
+    fn ix_tracks_hover_press_and_focus_of_keys_built_at_run_time() {
+        let mut rt = rune::Runtime::new(Rows { count: 3, ..Default::default() }, rows_view, (200.0, 120.0), rune::Env::new(false, 2.0));
+        rt.frame(0.0);
+        let (x, y) = rt.find("row_1").expect("row_1");
+        rt.pointer_move(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.ix.hovered.as_deref(), Some("row_1"));
+        rt.pointer_down(x, y);
+        rt.frame(2.0 / 60.0);
+        assert_eq!(rt.state.ix.pressed.as_deref(), Some("row_1"));
+        let row = format!("row_{}", 1);
+        let st = rt.state.ix.state(&row, true);
+        assert!(st.hovered && st.pressed, "a borrowed key built at run time reads the state: {st:?}");
+        assert!(!rt.state.ix.state("row_0", true).hovered);
+        rt.pointer_up(x, y);
+        for i in 0..3 { rt.frame(f64::from(3 + i) / 60.0); }
+        assert_eq!(rt.state.ix.pressed, None);
+        let tab = rune::KeyEvent { key: rune::Key::Tab, mods: rune::Mods::default() };
+        rt.key(tab.clone());
+        rt.key_up(tab);
+        for i in 0..3 { rt.frame(f64::from(6 + i) / 60.0); }
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("row_2"), "Tab moves on from the pressed row");
+        assert!(rt.state.ix.state("row_2", true).focused);
+        let copy = rt.state.ix.clone();
+        assert_eq!((copy.hovered, copy.focused), (rt.state.ix.hovered.clone(), rt.state.ix.focused.clone()), "Ix clones");
+    }
 }

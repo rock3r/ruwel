@@ -439,9 +439,9 @@ impl GotItImage {
 fn give_focus_back<S: HasIx>(s: &mut S, tx: &mut rune::Tx) {
     let ix = s.ix_mut();
     if ix.popup.is_some() { return }
-    let left_tooltip = ix.focus_left.is_some_and(|l| l.popup.is_some() && l.at == rune::commit_generation());
+    let left_tooltip = ix.focus_left.as_ref().is_some_and(|l| l.popup.is_some() && l.at == rune::commit_generation());
     let in_tooltip = ix.focused_in.take().is_some() || left_tooltip;
-    let back = if in_tooltip { ix.focused_behind.take() } else { ix.focused };
+    let back = if in_tooltip { ix.focused_behind.take() } else { ix.focused.clone() };
     if let Some(k) = back { tx.focus(k, false) }
 }
 

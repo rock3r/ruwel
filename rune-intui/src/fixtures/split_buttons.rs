@@ -174,7 +174,7 @@ mod tests {
         for _ in 0..2 { rt.repeat_key(ev(Key::Down)); }
         settle(&mut rt);
         rt.key_up(ev(Key::Down)); settle(&mut rt);
-        assert_eq!(rt.state.ix.focused, Some("sb_run_two"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("sb_run_two"));
     }
 
     /// A click on the chevron runs its action, opens the menu and focuses the button; a second click
@@ -184,7 +184,7 @@ mod tests {
     fn the_chevron_opens_the_menu_and_a_second_click_only_closes_it() {
         let mut rt = runtime::<State>();
         click(&mut rt, "sb_run_chevron");
-        assert_eq!((rt.state.open[0], rt.state.ix.focused, rt.state.clicked.as_slice()), (true, Some("sb_run"), &["sb_run_chevron"][..]));
+        assert_eq!((rt.state.open[0], rt.state.ix.focused.as_deref(), rt.state.clicked.as_slice()), (true, Some("sb_run"), &["sb_run_chevron"][..]));
         click(&mut rt, "sb_run_chevron");
         assert_eq!((rt.state.open[0], rt.state.clicked.as_slice()), (false, &["sb_run_chevron"][..]));
         click(&mut rt, "sb_run_off_chevron");

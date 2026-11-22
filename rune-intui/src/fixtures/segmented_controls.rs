@@ -81,7 +81,7 @@ mod tests {
     fn the_arrows_select_on_release_and_stop_at_the_ends() {
         let mut rt = runtime::<State>();
         tap(&mut rt, Key::Tab);
-        assert_eq!(rt.state.ix.focused, Some("seg"), "Tab reaches the light block's control first");
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("seg"), "Tab reaches the light block's control first");
         rt.key(key(Key::Right)); settle(&mut rt);
         for _ in 0..3 { rt.repeat_key(key(Key::Right)) }
         settle(&mut rt);
@@ -92,7 +92,7 @@ mod tests {
         tap(&mut rt, Key::Left);
         assert_eq!(rt.state.selected, 0, "Left stops at the first button");
         for _ in 0..3 { tap(&mut rt, Key::Right) }
-        assert_eq!((rt.state.selected, rt.state.dark_selected, rt.state.ix.focused), (2, 0, Some("seg")),
+        assert_eq!((rt.state.selected, rt.state.dark_selected, rt.state.ix.focused.as_deref()), (2, 0, Some("seg")),
                    "Right stops at the last button, and the arrows keep focus on the control");
     }
 
@@ -103,7 +103,7 @@ mod tests {
         tap(&mut rt, Key::Tab);
         tap(&mut rt, Key::Text(" ".into()));
         tap(&mut rt, Key::Enter);
-        assert_eq!((rt.state.selected, rt.state.ix.focused), (0, Some("seg")));
+        assert_eq!((rt.state.selected, rt.state.ix.focused.as_deref()), (0, Some("seg")));
     }
 
     /// A disabled control takes neither clicks nor focus: Tab goes from the light control to the
@@ -116,6 +116,6 @@ mod tests {
         assert_eq!((rt.state.selected, rt.state.dark_selected), (0, 0));
         tap(&mut rt, Key::Tab);
         tap(&mut rt, Key::Tab);
-        assert_eq!(rt.state.ix.focused, Some("dark_seg"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("dark_seg"));
     }
 }

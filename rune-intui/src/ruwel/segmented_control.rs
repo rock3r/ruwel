@@ -73,11 +73,11 @@ pub fn segmented_control_with<S: HasIx>(s: &S, t: &Theme, key: &'static str, but
             .on_focus_change(move |s: &mut S, focused, tx| {
                 tx.instant();
                 let ix = s.ix_mut();
-                if focused { ix.focused = Some(key) } else if ix.focused == Some(key) { ix.focused = None }
+                if focused { ix.focused = Some(key.into()) } else if ix.focused.as_deref() == Some(key) { ix.focused = None }
                 // As `interactive` does: losing focus ends a press the control holds.
                 if !focused {
-                    if ix.pressed == Some(key) { ix.pressed = None }
-                    if ix.press_left == Some(key) { ix.press_left = None }
+                    if ix.pressed.as_deref() == Some(key) { ix.pressed = None }
+                    if ix.press_left.as_deref() == Some(key) { ix.press_left = None }
                 }
             })
             // Arrow presses and their repeats are taken, so Rune does not move focus with them.

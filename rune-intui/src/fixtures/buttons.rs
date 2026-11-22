@@ -37,7 +37,7 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
             .child(button(s, t, "cancel_disabled", "Cancel", ButtonKind::Outlined, false, |_| {})))
 }
 
-fn force(s: &mut State, key: &'static str, f: ComponentState) { s.ix.forced = Some((key, f)); }
+fn force(s: &mut State, key: &'static str, f: ComponentState) { s.ix.forced = Some((key.into(), f)); }
 
 impl Spec for State {
     const NAME: &'static str = "buttons";
@@ -127,10 +127,10 @@ mod tests {
         let mut rt = runtime::<State>();
         let (x, y) = rt.find("ok").unwrap();
         rt.pointer_move(x, y); rt.pointer_down(x, y); settle(&mut rt);
-        assert_eq!(rt.state.ix.pressed, Some("ok"), "pointer held inside: pressed");
-        assert_eq!(rt.state.ix.focused, Some("ok"), "a press focuses the button, as in Jewel");
+        assert_eq!(rt.state.ix.pressed.as_deref(), Some("ok"), "pointer held inside: pressed");
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("ok"), "a press focuses the button, as in Jewel");
         rt.pointer_move(2.0, 2.0); settle(&mut rt);
-        assert_eq!(rt.state.ix.pressed, None, "dragging out cancels the press");
+        assert_eq!(rt.state.ix.pressed.as_deref(), None, "dragging out cancels the press");
         rt.pointer_up(2.0, 2.0); settle(&mut rt);
         assert_eq!(rt.state.clicks_ok, 0, "release outside does not click");
     }

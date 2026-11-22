@@ -188,12 +188,12 @@ mod tests {
         let mut rt = runtime::<State>();
         click(&mut rt, "file_button");
         hover(&mut rt, "new");
-        assert_eq!((rt.state.menus[0].path.as_slice(), rt.state.ix.focused), (&["new"][..], Some("new")));
+        assert_eq!((rt.state.menus[0].path.as_slice(), rt.state.ix.focused.as_deref()), (&["new"][..], Some("new")));
         press(&mut rt, Key::Down);
-        assert_eq!(rt.state.ix.focused, Some("file"), "Down goes to the submenu's first item");
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("file"), "Down goes to the submenu's first item");
         assert!(rt.state.ix.state("new", true).focused || rt.state.menus[0].path == ["new"], "New keeps its focus look");
         press(&mut rt, Key::Left);
-        assert_eq!((rt.state.menus[0].path.len(), rt.state.ix.focused), (0, Some("new")));
+        assert_eq!((rt.state.menus[0].path.len(), rt.state.ix.focused.as_deref()), (0, Some("new")));
         press(&mut rt, Key::Right);
         press(&mut rt, Key::Down);
         press(&mut rt, Key::Down);
@@ -201,7 +201,7 @@ mod tests {
         press(&mut rt, Key::Right);
         assert_eq!(rt.state.menus[0].path, ["new", "template"]);
         press(&mut rt, Key::Escape);
-        assert_eq!((rt.state.open[0], rt.state.menus[0].path.len(), rt.state.ix.focused), (false, 0, Some("file_button")));
+        assert_eq!((rt.state.open[0], rt.state.menus[0].path.len(), rt.state.ix.focused.as_deref()), (false, 0, Some("file_button")));
     }
 
     /// Under an open submenu, Enter and Space on its item do nothing: the keys go to the submenu,
@@ -236,7 +236,7 @@ mod tests {
             outside(&mut rt);
             assert_eq!((rt.state.open[0], rt.state.modes.len()), (false, calls), "{opened:?}");
             assert!(rt.state.modes.iter().all(|m| m == "Touch"));
-            assert_eq!(rt.state.ix.focused, Some("file_button"));
+            assert_eq!(rt.state.ix.focused.as_deref(), Some("file_button"));
         }
         rt.state.modes.clear();
         click(&mut rt, "file_button");
@@ -274,7 +274,7 @@ mod tests {
         hover(&mut rt, "template");
         rt.pointer_move(60.0, 112.0); rt.pointer_down(60.0, 112.0); rt.pointer_up(60.0, 112.0); settle(&mut rt);
         assert_eq!((rt.state.open[0], rt.state.menus[0].path.len(), rt.state.modes.len()), (true, 0, 0));
-        assert_eq!(rt.state.ix.focused, Some("new"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("new"));
     }
 
     /// An item activated reports the mode of the last input: `Touch` after a press, even with Enter,
@@ -300,7 +300,7 @@ mod tests {
         let space = || rune::KeyEvent { key: Key::Text(" ".into()), mods: rune::Mods::default() };
         let mut rt = runtime::<State>();
         press(&mut rt, Key::Tab);
-        assert_eq!(rt.state.ix.focused, Some("file_button"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("file_button"));
         rt.key(space()); settle(&mut rt);
         press(&mut rt, Key::Tab);
         rt.key_up(space()); settle(&mut rt);
@@ -320,9 +320,9 @@ mod tests {
         let mut rt = runtime::<State>();
         click(&mut rt, "file_button");
         for k in [Key::Down, Key::Right, Key::Down, Key::Down] { press(&mut rt, k) }
-        assert_eq!(rt.state.ix.focused, Some("folder"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("folder"));
         hover(&mut rt, "new");
-        assert_eq!((rt.state.menus[0].path.as_slice(), rt.state.ix.focused), (&["new"][..], Some("folder")));
+        assert_eq!((rt.state.menus[0].path.as_slice(), rt.state.ix.focused.as_deref()), (&["new"][..], Some("folder")));
         press(&mut rt, Key::Enter);
         assert_eq!((rt.state.clicked.as_slice(), rt.state.open[0]), (&["folder"][..], false));
 
@@ -330,11 +330,11 @@ mod tests {
         hover(&mut rt, "new");
         hover(&mut rt, "template");
         hover(&mut rt, "kotlin");
-        assert_eq!(rt.state.ix.focused, Some("kotlin"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("kotlin"));
         hover(&mut rt, "new");
-        assert_eq!((rt.state.menus[0].path.as_slice(), rt.state.ix.focused), (&["new"][..], Some("template")));
+        assert_eq!((rt.state.menus[0].path.as_slice(), rt.state.ix.focused.as_deref()), (&["new"][..], Some("template")));
         hover(&mut rt, "open");
-        assert_eq!((rt.state.menus[0].path.len(), rt.state.ix.focused), (0, Some("open")));
+        assert_eq!((rt.state.menus[0].path.len(), rt.state.ix.focused.as_deref()), (0, Some("open")));
     }
 
     /// A press on the menu's separator, with the keys in its submenu, closes the submenu and gives
@@ -345,8 +345,8 @@ mod tests {
         click(&mut rt, "file_button");
         for k in [Key::Down, Key::Right, Key::Down, Key::Down] { press(&mut rt, k) }
         rt.pointer_move(80.0, 112.0); rt.pointer_down(80.0, 112.0); rt.pointer_up(80.0, 112.0); settle(&mut rt);
-        assert_eq!((rt.state.menus[0].path.len(), rt.state.ix.focused), (0, Some("new")));
+        assert_eq!((rt.state.menus[0].path.len(), rt.state.ix.focused.as_deref()), (0, Some("new")));
         press(&mut rt, Key::Down);
-        assert_eq!(rt.state.ix.focused, Some("open"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("open"));
     }
 }

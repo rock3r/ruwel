@@ -109,9 +109,9 @@ mod tests {
         assert_eq!(rect(&rt, "n_new_menu"), [40.5, 45.0, 139.5, 61.0], "moved inside the window, over the menu, as the oracle measures");
         let hover_at = |rt: &mut rune::Runtime<State>, x, y| { rt.pointer_move(x, y); settle(rt); };
         hover_at(&mut rt, 70.0, 64.0);
-        assert_eq!((rt.state.menu.path.as_slice(), rt.state.ix.focused), (&["n_new"][..], Some("n_long1")));
+        assert_eq!((rt.state.menu.path.as_slice(), rt.state.ix.focused.as_deref()), (&["n_new"][..], Some("n_long1")));
         hover_at(&mut rt, 70.0, 87.0);
-        assert_eq!((rt.state.menu.path.as_slice(), rt.state.ix.focused), (&["n_new"][..], Some("n_long2")), "Open, under it, isn't hovered");
+        assert_eq!((rt.state.menu.path.as_slice(), rt.state.ix.focused.as_deref()), (&["n_new"][..], Some("n_long2")), "Open, under it, isn't hovered");
         press(&mut rt, Key::Enter);
         assert_eq!((rt.state.clicked.as_slice(), rt.state.open), (&["n_long2"][..], false));
         let _ = hover;

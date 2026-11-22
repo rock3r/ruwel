@@ -51,7 +51,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(block(s, cx, false)).child(block(s, cx, true))
 }
 
-fn force(s: &mut State, key: &'static str, f: ComponentState) { s.ix.forced = Some((key, f)); }
+fn force(s: &mut State, key: &'static str, f: ComponentState) { s.ix.forced = Some((key.into(), f)); }
 fn hovered() -> ComponentState { ComponentState { hovered: true, ..Default::default() } }
 /// A Jewel press also focuses the chip.
 fn pressed() -> ComponentState { ComponentState { hovered: true, pressed: true, focused: true, ..Default::default() } }
@@ -106,9 +106,9 @@ mod tests {
     fn space_and_enter_activate_a_chip_once_on_release() {
         let mut rt = runtime::<State>();
         for _ in 0..3 { rt.key(key("Tab")); settle(&mut rt); }
-        assert_eq!(rt.state.ix.focused, Some("tchip"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("tchip"));
         rt.key(key("Space")); settle(&mut rt);
-        assert_eq!((rt.state.bold, rt.state.ix.pressed), (false, Some("tchip")), "Space down presses and does not toggle");
+        assert_eq!((rt.state.bold, rt.state.ix.pressed.as_deref()), (false, Some("tchip")), "Space down presses and does not toggle");
         for _ in 0..3 { rt.repeat_key(key("Space")); settle(&mut rt); }
         rt.key_up(key("Space")); settle(&mut rt);
         assert!(rt.state.bold, "the release toggles once");
@@ -121,6 +121,6 @@ mod tests {
         rt.key(key("Tab")); settle(&mut rt);
         rt.key_up(key("Space")); settle(&mut rt);
         assert_eq!((rt.state.selected, rt.state.clicks), ("b", 0), "Tab ends the press: nothing happens");
-        assert_eq!(rt.state.ix.focused, Some("dark_chip_a"), "and Tab skips the disabled chip");
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("dark_chip_a"), "and Tab skips the disabled chip");
     }
 }

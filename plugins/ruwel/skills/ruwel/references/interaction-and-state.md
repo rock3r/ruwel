@@ -22,7 +22,7 @@ Ruwel separates UI interaction state (`Ix`, reached through `HasIx`) from applic
 
 - **Check widget callback bounds:** Most Ruwel widget callbacks accept `impl Fn(...) + Clone + 'static` (or `Rc<dyn Fn(...)>` via constructors such as `BannerLink::new` and `BannerIcon::new`), so a callback can capture a row index or item identifier directly. Always check the signature. Since `#442`, component callbacks take closures, but a few APIs still take `fn` pointers: the `view` of `ruwel::fonts::runtime`, the `render` of `ruwel::memo_pure`, and the `is_dark` of `ruwel::inspector::attach`.
 - **Building custom inline controls:** When a widget's signature does not accept your inline content or callback shape (`#440`, `#442`), keep your custom control small. Derive every color, radius, border, and padding value from `&Theme`, and attach `ruwel::interactive::<S>(el, key, enabled)` rather than rewriting hover and press tracking.
-- **Dynamic `&'static str` keys:** Until `#441` replaces `&'static str` keys with owned keys, use fixed indexed key tables or a small bounded key cache for dynamic rows. Do not call `Box::leak` on strings that change on every keystroke or render pass.
+- **Keys built at run time (`#524`):** `Ix` holds `ruwel::UiKey`s (a literal, a `String`, or `("row", i)` for `"row_i"`), so `interactive::<S>(el, UiKey::from(("row", i)), enabled)` tracks hover, press and focus for each row, and `ix.state(&key, enabled)` reads it with a borrowed key. Read `Ix`'s keys with `.as_deref()` (`ix.focused.as_deref() == Some("row_2")`). Most components still take `&'static str` keys until `#525` and `#526`; until then, use fixed indexed key tables there. Never `Box::leak` a key.
 
 ## Preventing Local Wrapper Drift
 

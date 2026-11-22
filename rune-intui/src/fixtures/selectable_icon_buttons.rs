@@ -55,7 +55,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(block(s, false, scale)).child(block(s, true, scale))
 }
 
-fn force(s: &mut State, key: &'static str, f: ComponentState) { s.ix.forced = Some((key, f)); }
+fn force(s: &mut State, key: &'static str, f: ComponentState) { s.ix.forced = Some((key.into(), f)); }
 fn hovered() -> ComponentState { ComponentState { hovered: true, ..Default::default() } }
 /// A Jewel press also focuses the icon button.
 fn pressed() -> ComponentState { ComponentState { hovered: true, pressed: true, focused: true, ..Default::default() } }
@@ -114,7 +114,7 @@ mod tests {
         rt.key(key("Tab")); settle(&mut rt);
         rt.key(key("Tab")); settle(&mut rt);
         rt.key(key("Space")); settle(&mut rt);
-        assert_eq!((rt.state.selected, rt.state.ix.pressed), ("a", Some("sib_b")), "Space down presses and does not select");
+        assert_eq!((rt.state.selected, rt.state.ix.pressed.as_deref()), ("a", Some("sib_b")), "Space down presses and does not select");
         for _ in 0..3 { rt.repeat_key(key("Space")); settle(&mut rt); }
         rt.key_up(key("Space")); settle(&mut rt);
         assert_eq!(rt.state.selected, "b", "the release selects");
@@ -128,6 +128,6 @@ mod tests {
         rt.key(key("Space")); settle(&mut rt);
         rt.key(key("Tab")); settle(&mut rt);
         rt.key_up(key("Space")); settle(&mut rt);
-        assert!(!rt.state.on && rt.state.ix.focused == Some("dark_sib_a"), "Tab ends the press, and skips the disabled one");
+        assert!(!rt.state.on && rt.state.ix.focused.as_deref() == Some("dark_sib_a"), "Tab ends the press, and skips the disabled one");
     }
 }

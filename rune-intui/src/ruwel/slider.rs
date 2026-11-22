@@ -90,8 +90,8 @@ pub fn slider<S: HasIx>(s: &S, t: &Theme, key: &'static str, value: f32, range: 
         .on_focus_change(move |s: &mut S, focused, tx| {
             tx.instant();
             let ix = s.ix_mut();
-            if focused { ix.focused = Some(key) } else if ix.focused == Some(key) { ix.focused = None }
-            if !focused && ix.pressed == Some(key) { ix.pressed = None }
+            if focused { ix.focused = Some(key.into()) } else if ix.focused.as_deref() == Some(key) { ix.focused = None }
+            if !focused && ix.pressed.as_deref() == Some(key) { ix.pressed = None }
         });
     if !enabled { return el().min_w(MIN_WIDTH).child(focus).child(root.child(thumb)); }
 
@@ -128,11 +128,11 @@ pub fn slider<S: HasIx>(s: &S, t: &Theme, key: &'static str, value: f32, range: 
                         if moved == 0.0 || moved.abs() < MOUSE_SLOP { return }
                         d.data = moved.signum();
                     }
-                    s.ix_mut().pressed = Some(key);
+                    s.ix_mut().pressed = Some(key.into());
                     on_change(s, value_at(d.x - MOUSE_SLOP * d.data, width, thumb_w, range));
                 }
                 rune::Phase::Up => {
-                    if s.ix().pressed == Some(key) { s.ix_mut().pressed = None }
+                    if s.ix().pressed.as_deref() == Some(key) { s.ix_mut().pressed = None }
                     // Jewel's `gestureEndAction` focuses the slider after a tap and when a drag
                     // stops, a cancelled drag too, but not after a cancelled tap.
                     if !d.cancelled() || d.data != 0.0 { tx.focus(key, false) }
@@ -296,22 +296,22 @@ mod tests {
         // The second slider has focus; the drag is on the first, 24 points tall at y 12.
         tap(&mut rt, Key::Tab);
         tap(&mut rt, Key::Tab);
-        assert_eq!(rt.state.ix.focused, Some("steps"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("steps"));
         let y = 12.0 + 8.0;
         step(&mut rt, |rt| { rt.pointer_move(x_of(0.5), y); rt.pointer_down(x_of(0.5), y); });
-        assert_eq!(rt.state.ix.focused, Some("steps"), "the press leaves focus where it was");
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("steps"), "the press leaves focus where it was");
         step(&mut rt, |rt| rt.pointer_move(x_of(0.7), y));
-        assert_eq!((rt.state.ix.focused, rt.state.ix.pressed), (Some("steps"), Some("sl")), "nor does the drag move it");
+        assert_eq!((rt.state.ix.focused.as_deref(), rt.state.ix.pressed.as_deref()), (Some("steps"), Some("sl")), "nor does the drag move it");
         step(&mut rt, |rt| rt.pointer_up(x_of(0.7), y));
         for _ in 0..5 { rt.frame(1.0 / 60.0); }
-        assert_eq!(rt.state.ix.focused, Some("sl"), "the end of the drag focuses the slider");
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("sl"), "the end of the drag focuses the slider");
         // A click on the other slider focuses it when the pointer comes up.
         let y2 = y + rt.elements().into_iter().find(|e| e.key.as_deref() == Some("steps")).expect("steps").rect[1] - 12.0;
         step(&mut rt, |rt| { rt.pointer_move(x_of(0.25), y2); rt.pointer_down(x_of(0.25), y2); });
-        assert_eq!(rt.state.ix.focused, Some("sl"));
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("sl"));
         step(&mut rt, |rt| rt.pointer_up(x_of(0.25), y2));
         for _ in 0..5 { rt.frame(1.0 / 60.0); }
-        assert_eq!((rt.state.ix.focused, rt.state.steps), (Some("steps"), 0.25));
+        assert_eq!((rt.state.ix.focused.as_deref(), rt.state.steps), (Some("steps"), 0.25));
     }
 
     /// The keys act on the way down, and so does each repeat; the change finishes once, when the
@@ -366,10 +366,10 @@ mod tests {
         step(&mut rt, |rt| rt.pointer_move(x_of(0.2) + 0.1, y));
         assert!((rt.state.value - 0.2).abs() < 1e-5, "inside the slop nothing moves");
         step(&mut rt, |rt| rt.pointer_move(x_of(0.7), y));
-        assert!((rt.state.value - (0.7 - MOUSE_SLOP / 172.0)).abs() < 1e-4 && rt.state.ix.pressed == Some("sl"), "{}", rt.state.value);
+        assert!((rt.state.value - (0.7 - MOUSE_SLOP / 172.0)).abs() < 1e-4 && rt.state.ix.pressed.as_deref() == Some("sl"), "{}", rt.state.value);
         step(&mut rt, |rt| rt.pointer_move(400.0, y));
         step(&mut rt, |rt| rt.pointer_up(400.0, y));
-        assert_eq!((rt.state.value, rt.state.finished, rt.state.ix.pressed), (1.0, 2, None));
+        assert_eq!((rt.state.value, rt.state.finished, rt.state.ix.pressed.as_deref()), (1.0, 2, None));
 
         let y = rt.find("steps").unwrap().1;
         step(&mut rt, |rt| rt.pointer_down(x_of(0.25), y));

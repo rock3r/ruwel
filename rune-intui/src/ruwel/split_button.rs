@@ -138,7 +138,7 @@ fn chevron<S: HasIx>(cx: &Cx<S>, t: &Theme, icons: &Icons, b: &SplitButton<S>, s
         state_mut(s).input_mode = InputMode::Touch;
         on_chevron(s);
         if !open(s) { on_open(s) }
-        if s.ix().focused != Some(key) { tx.focus(key, false) }
+        if s.ix().focused.as_deref() != Some(key) { tx.focus(key, false) }
     })
 }
 
