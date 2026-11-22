@@ -3,6 +3,7 @@ pub mod badge;
 pub mod banner;
 pub mod button;
 pub mod checkbox;
+pub mod content;
 pub mod on_off_button;
 pub mod divider;
 pub mod fonts;
@@ -55,7 +56,8 @@ pub mod tooltip;
 pub use tooltip::{TooltipState, tooltip_area, tooltip_popup, tooltip_text};
 pub mod tree;
 
-pub use button::{ButtonKind, button};
+pub use button::{ButtonKind, button, button_with};
+pub use content::Content;
 pub use chip::{chip, radio_button_chip, toggleable_chip};
 pub use on_off_button::on_off_button;
 pub use checkbox::{ToggleableState, bare_checkbox, bare_radio, bare_tri_state_checkbox, checkbox, radio, tri_state_checkbox};

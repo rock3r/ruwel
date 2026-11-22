@@ -1,0 +1,15 @@
+{
+  "name": "click_and_keyboard",
+  "doc": "Buttons with an icon and a label in their content slot (#512): a click on Run and on Settings runs each once, and focuses it; a click on a disabled one does nothing, and a click on empty space keeps the focus on Settings. Tab then moves to the dark block's Run, Space activates it, Tab moves to its Settings and Enter activates that. Each runner records the clicks and the focus after every step.",
+  "steps": [
+    {"op": "move", "key": "bs_run", "snap": "real_bs_run_hovered"},
+    {"op": "click", "key": "bs_run", "snap": "real_bs_run_clicked"},
+    {"op": "click", "key": "bs_settings"},
+    {"op": "click", "key": "bs_run_disabled"},
+    {"op": "click", "at": [340, 100]},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Space", "snap": "real_bs_space"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Enter", "snap": "real_bs_settings_entered"}
+  ]
+}

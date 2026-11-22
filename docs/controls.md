@@ -42,6 +42,28 @@ takes the transaction and may capture what it needs, as the Got It button runs i
 the tooltip and gives the focus back.
 `a_styled_button_takes_its_style` checks that the button is drawn with the style it is given.
 
+### Button slots
+
+`button_with`, `button_tx_with` and `styled_button_with` take their content as a slot, as Jewel's
+`DefaultButton(onClick) { content }` does: a function that gets the button's `Content` and returns
+the content, such as a spinner beside a label. `Content` holds the content colour and the text
+style for the button's state, as Jewel's `LocalContentColor` and `LocalTextStyle` give them, the
+state itself and the theme; `Content::text` draws a label as the text functions do. The `label`
+argument then names the button for accessibility only, since the slot may hold no text:
+
+```rust
+button_with(s, t, "install", "Installing", ButtonKind::Outlined, false, |_| {},
+    |c| row().gap(6.0).center_y().child(circular_progress_indicator(t)).child(c.text("Installing…")))
+```
+
+`button`, `button_tx` and `styled_button` are this slot with their label in it (#440). The
+`button_slots` parity fixture puts an icon beside a label in a default and an outlined button,
+enabled and disabled, light and dark, and compares the slot's size, alignment and content colour
+with Jewel's, at rest, hovered and pressed; its scenario, `click_and_keyboard`, clicks the buttons
+and runs them from the keyboard. `a_slot_takes_the_content_colour_of_each_state` checks the slot's
+colour at rest, hovered, pressed, focused and disabled. The showcase's Buttons page has a disabled
+button with a spinner in its slot.
+
 The showcase's Buttons page shows the regular buttons, their disabled state, and the slim buttons
 below them, so the difference in size is easy to see:
 

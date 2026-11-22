@@ -11,9 +11,9 @@
 
 ## Module Imports and Exports
 
-- **Top-level `ruwel::*`**: `Theme`, `ComponentState`, `HasIx`, `Ix`, `interactive`, `track_window_activation`, `button`, `ButtonKind`, `segmented_control`, `TextField`, `Outline`, `text_field`, `text_field_with_menu`, `circular_progress_indicator`, `indeterminate_horizontal_progress_bar`, `vertically_scrollable_container`, `horizontally_scrollable_container`, `HasScrolls`, `ScrollKeys`, `Scrolls`, `TooltipState`, `tooltip_area`, `tooltip_popup`, `ListComboBoxProps`, `ListComboState`, `list_combo_box`, `list_combo_box_popup`, `badge`, `clickable_badge`, `default_banner`, `inline_banner`, `BannerLink`, `BannerIcon`, `BannerMore`, `divider`, `on_off_button`.
+- **Top-level `ruwel::*`**: `Theme`, `ComponentState`, `HasIx`, `Ix`, `interactive`, `track_window_activation`, `button`, `button_with`, `Content`, `ButtonKind`, `segmented_control`, `TextField`, `Outline`, `text_field`, `text_field_with_menu`, `circular_progress_indicator`, `indeterminate_horizontal_progress_bar`, `vertically_scrollable_container`, `horizontally_scrollable_container`, `HasScrolls`, `ScrollKeys`, `Scrolls`, `TooltipState`, `tooltip_area`, `tooltip_popup`, `ListComboBoxProps`, `ListComboState`, `list_combo_box`, `list_combo_box_popup`, `badge`, `clickable_badge`, `default_banner`, `inline_banner`, `BannerLink`, `BannerIcon`, `BannerMore`, `divider`, `on_off_button`.
 - **Submodules**:
-  - `ruwel::button::{button_tx, styled_button}`
+  - `ruwel::button::{button_tx, styled_button, button_tx_with, styled_button_with}`
   - `ruwel::banner::{more_entries, MAX_LINK_ACTIONS}`: a banner with more than three link actions takes `Some(&BannerMore::new(key, open, on_open, menu_props))`, and the app shows `menu::popup_menu(cx, s, t, icons, menu_props, more_entries(&links))` at the window root while it is open
   - `ruwel::link::dropdown_link` (a link that opens a menu)
   - `ruwel::menu::{popup_menu, MenuEntry, MenuProps}`
@@ -40,6 +40,10 @@ button_tx<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str,
     kind: ButtonKind, enabled: bool, on_click: impl Fn(&mut S, &mut Tx) + Clone + 'static) -> El
 styled_button<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str,
     style: &ButtonStyle, enabled: bool, on_click: impl Fn(&mut S, &mut Tx) + Clone + 'static) -> El
+// Content slots (#440): the slot gets the button's Content (color, font, state, theme) for its state;
+// `label` names the button for accessibility. c.text(s) draws a label as `button` does.
+button_with<S: HasIx>(s, t, key, label, kind, enabled, on_click: impl Fn(&mut S) + Clone + 'static,
+    content: impl FnOnce(&Content) -> El) -> El
 tooltip_area<S: HasIx>(style: &TooltipStyle,
     state_mut: impl Fn(&mut S) -> &mut TooltipState + Copy + 'static, content: El) -> El
 ```

@@ -236,6 +236,11 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
                 .child(button(s, t, "slim_ok", "OK", ButtonKind::SlimDefault, true, |s| s.clicks += 1))
                 .child(button(s, t, "slim_cancel", "Cancel", ButtonKind::SlimOutlined, true, |s| s.clicks += 1))
                 .child(caption(t, "Slim buttons (DefaultSlimButton, OutlinedSlimButton)".into())))
+            // A button whose content is a slot (#440): a spinner beside its label, in its content colour.
+            .child(row().gap(8.0).center_y()
+                .child(super::button::button_with(s, t, "installing", "Installing", ButtonKind::Outlined, false, |_| {},
+                    |c| row().gap(6.0).center_y().child(circular_progress_indicator(t)).child(c.text("Installing…"))))
+                .child(caption(t, "A spinner in a button slot".into())))
             .child(row().gap(8.0).center_y()
                 .child(icon_button(s, t, icons, scale, "ib_settings", "Settings", AllIconsKeys::General::Settings, true, |s| s.clicks += 1))
                 .child(icon_button(s, t, icons, scale, "ib_refresh", "Refresh", AllIconsKeys::Actions::Refresh, true, |s| s.clicks += 1))

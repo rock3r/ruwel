@@ -1,9 +1,16 @@
 //! DefaultButton, OutlinedButton, DefaultSlimButton and OutlinedSlimButton (Jewel's `Button.kt`,
 //! styled by `theme.button`). The slim buttons are the same button with smaller metrics.
+//!
+//! Each function has a `_with` variant whose content is a slot (#440), as Jewel's
+//! `DefaultButton(onClick) { content }`: a function of the button's [`Content`], its content colour
+//! and text style for its state, that returns the content, such as a spinner beside a label. The
+//! `label` then names the button for accessibility only. The text functions show the label in a
+//! slot, so there is one implementation.
+use super::content::Content;
 use super::{HasIx, Theme, interactive};
 use super::activation::on_activation_keys_tx;
 use super::theme::{ButtonStyle, StrokeAlignment};
-use rune::{El, row, text};
+use rune::{El, row};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ButtonKind {
@@ -33,7 +40,16 @@ impl ButtonKind {
 #[track_caller]
 pub fn button<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, kind: ButtonKind,
                         enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static) -> El {
-    button_tx(s, t, key, label, kind, enabled, move |s: &mut S, _: &mut rune::Tx| on_click(s))
+    button_with(s, t, key, label, kind, enabled, on_click, |c| c.text(label))
+}
+
+/// [`button`] with `content` in a slot: a function of the button's [`Content`] for its state.
+/// `label` names the button for accessibility.
+#[allow(clippy::too_many_arguments)]
+#[track_caller]
+pub fn button_with<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, kind: ButtonKind,
+                             enabled: bool, on_click: impl Fn(&mut S) + Clone + 'static, content: impl FnOnce(&Content) -> El) -> El {
+    button_tx_with(s, t, key, label, kind, enabled, move |s: &mut S, _: &mut rune::Tx| on_click(s), content)
 }
 
 /// [`button`], whose `on_click` also gets the transaction: for a click that must ask for more,
@@ -41,13 +57,22 @@ pub fn button<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str
 #[track_caller]
 pub fn button_tx<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, kind: ButtonKind,
                            enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static) -> El {
+    button_tx_with(s, t, key, label, kind, enabled, on_click, |c| c.text(label))
+}
+
+/// [`button_tx`] with `content` in a slot, as [`button_with`].
+#[allow(clippy::too_many_arguments)]
+#[track_caller]
+pub fn button_tx_with<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, kind: ButtonKind,
+                                enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static,
+                                content: impl FnOnce(&Content) -> El) -> El {
     let comp = match kind {
         ButtonKind::Default => "DefaultButton",
         ButtonKind::Outlined => "OutlinedButton",
         ButtonKind::SlimDefault => "DefaultSlimButton",
         ButtonKind::SlimOutlined => "OutlinedSlimButton",
     };
-    styled_button_named(comp, s, t, key, label, kind.style(t), enabled, on_click)
+    styled_button_named(comp, s, t, key, label, kind.style(t), enabled, on_click, content)
 }
 
 /// A Jewel button with a style of its own, as a `DefaultButton` given `style`: the Got It tooltip's
@@ -56,13 +81,23 @@ pub fn button_tx<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static 
 #[track_caller]
 pub fn styled_button<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, style: &ButtonStyle,
                                enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static) -> El {
-    styled_button_named("StyledButton", s, t, key, label, style, enabled, on_click)
+    styled_button_named("StyledButton", s, t, key, label, style, enabled, on_click, |c| c.text(label))
+}
+
+/// [`styled_button`] with `content` in a slot, as [`button_with`].
+#[allow(clippy::too_many_arguments)]
+#[track_caller]
+pub fn styled_button_with<S: HasIx>(s: &S, t: &Theme, key: &'static str, label: &'static str, style: &ButtonStyle,
+                                    enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static,
+                                    content: impl FnOnce(&Content) -> El) -> El {
+    styled_button_named("StyledButton", s, t, key, label, style, enabled, on_click, content)
 }
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 fn styled_button_named<S: HasIx>(comp: &'static str, s: &S, t: &Theme, key: &'static str, label: &'static str, style: &ButtonStyle,
-                                 enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static) -> El {
+                                 enabled: bool, on_click: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static,
+                                 content_slot: impl FnOnce(&Content) -> El) -> El {
     let caller = std::panic::Location::caller();
     let st = s.ix().state(key, enabled);
     let (m, c) = (&style.metrics, &style.colors);
@@ -79,7 +114,7 @@ fn styled_button_named<S: HasIx>(comp: &'static str, s: &S, t: &Theme, key: &'st
         .pl(m.padding.start).pr(m.padding.end).pt(m.padding.top).pb(m.padding.bottom)
         .radius(m.corner_size).border(m.border_width, border_col)
         .center().no_focus_ring()
-        .child(text(label).font(t.body()).rounded_lines().trim_lines().color(content));
+        .child(content_slot(&Content { color: content, font: t.body(), state: st, theme: t }));
     if st.focused && enabled {
         // Jewel: an outline of globalMetrics.outlineWidth on the shape grown by focusOutlineExpand,
         // aligned on that shape's edge by focusOutlineAlignment. Rune's offset is where the
@@ -101,6 +136,46 @@ fn styled_button_named<S: HasIx>(comp: &'static str, s: &S, t: &Theme, key: &'st
 
 #[cfg(test)]
 mod tests {
+
+    /// A slot's content takes the button's content colour for each state, as Jewel's
+    /// `LocalContentColor` gives it (#440): at rest, hovered, pressed, focused and disabled, for a
+    /// default and an outlined button. Its label names the button.
+    #[test]
+    fn a_slot_takes_the_content_colour_of_each_state() {
+        #[derive(Default)]
+        struct St { ix: crate::ruwel::Ix }
+        impl HasIx for St {
+            fn ix(&self) -> &crate::ruwel::Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut crate::ruwel::Ix { &mut self.ix }
+        }
+        fn view(s: &St, _: &mut rune::Cx<St>) -> El {
+            let t = Theme::light();
+            let slot = |key: &'static str| move |c: &Content| row().gap(4.0).child(c.text("Go").key(key));
+            rune::col().padding(8.0).gap(8.0)
+                .child(button_with(s, &t, "def", "Install", ButtonKind::Default, true, |_: &mut St| {}, slot("def_text")))
+                .child(button_with(s, &t, "out", "Install", ButtonKind::Outlined, true, |_: &mut St| {}, slot("out_text")))
+                .child(button_with(s, &t, "off", "Install", ButtonKind::Outlined, false, |_: &mut St| {}, slot("off_text")))
+        }
+        let t = Theme::light();
+        let color = |rt: &rune::Runtime<St>, k: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).and_then(|e| e.text_color).expect(k);
+        let mut rt = crate::ruwel::fonts::runtime(St { ix: crate::ruwel::Ix::tracking_activation() }, view, (200.0, 160.0), rune::Env::new(false, 2.0));
+        for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        let name = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("def")).and_then(|e| e.label.clone());
+        assert_eq!(name.as_deref(), Some("Install"));
+        for (key, kind) in [("def", ButtonKind::Default), ("out", ButtonKind::Outlined)] {
+            let c = &kind.style(&t).colors;
+            let text_key = format!("{key}_text");
+            assert_eq!(color(&rt, &text_key), c.content, "{key} at rest");
+            let (x, y) = rt.find(key).unwrap();
+            rt.pointer_move(x, y); for _ in 0..3 { rt.frame(1.0 / 60.0); }
+            assert_eq!(color(&rt, &text_key), c.content_hovered, "{key} hovered");
+            rt.pointer_down(x, y); for _ in 0..3 { rt.frame(1.0 / 60.0); }
+            assert_eq!(color(&rt, &text_key), c.content_pressed, "{key} pressed");
+            rt.pointer_up(x, y); rt.pointer_move(190.0, 150.0); for _ in 0..3 { rt.frame(1.0 / 60.0); }
+            assert_eq!(color(&rt, &text_key), c.content_focused, "{key} focused after its click");
+        }
+        assert_eq!(color(&rt, "off_text"), t.button.outlined.colors.content_disabled, "disabled");
+    }
 
     /// Buttons built from rows, each clicking through a closure that captures the row's index
     /// (#442): a click runs its own row's action only.
