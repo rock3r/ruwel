@@ -532,7 +532,7 @@ fn title_bar(s: &App, t: &Theme, scale: f32) -> El {
     if let Some(bg) = theme_bg { theme = theme.fill(bg) }
     let theme = interactive::<App>(theme, "tb_theme", true);
     let h = m.height;
-    ruwel_title_bar(t, s.ix.window_active, Some(project_color(s.mode)), |_| row().w_full().h_full().center_y().pl(LEFT_INSET).pr(5.0)
+    ruwel_title_bar(t, "title_bar", s.ix.window_active, Some(project_color(s.mode)), |_| row().w_full().h_full().center_y().pl(LEFT_INSET).pr(5.0)
         // The centred title sits behind the controls and takes no input.
         .child(row().absolute(0.0, 0.0).w_full().h(h).center().inert()
             .child(text("Ruwel showcase").font(t.body()).rounded_lines().trim_lines().color(scope.content)))

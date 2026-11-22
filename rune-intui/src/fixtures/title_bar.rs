@@ -21,7 +21,7 @@ impl HasIx for State {
 
 pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
     let t = &Theme::light();
-    let bar = title_bar(t, s.ix.window_active, Some(project_color()), |tb| {
+    let bar = title_bar(t, "title_bar", s.ix.window_active, Some(project_color()), |tb| {
         row().w_full().h_full().center()
             .child(row().key("tb_title").label("Ruwel")
                 .child(text("Ruwel").font(t.body()).rounded_lines().trim_lines().color(tb.content)))

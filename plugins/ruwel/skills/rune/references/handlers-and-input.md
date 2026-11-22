@@ -117,6 +117,10 @@ let trigger = rune::row()
 // - yields automatically if that menu item also opens a modal with `.autofocus()`.
 ```
 
+Key names: `rune::Key::{Left, Right, Up, Down}` for the arrows, `Key::Enter`, `Key::Escape`, `Key::Tab`,
+`Key::Backspace`, `Key::Home`, `Key::End`, and `Key::Text(" ")` for Space or any typed text. Modifiers are
+`rune::Mods { shift, alt, ctrl, cmd }`.
+
 ## Key Routing Order: `key_layer`, `on_key_preview`, and `on_key`
 
 On each key-down, patched `rune` routes keys in this exact order:

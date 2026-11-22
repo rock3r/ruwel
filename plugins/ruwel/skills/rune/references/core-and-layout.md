@@ -50,6 +50,9 @@ Top-level constructors re-exported at `rune::*`:
 - Editable text: `text_input(&s.edit, style)` is **multi-line by default**. Add `.single_line()` for a single-line
   field, and bind edits with `.on_edit(|s: &mut S| &mut s.edit)` (or `rune::edit_access`).
 - Subtree caching: `rune::memo(key, version, state, build)` skips rebuilding when `version` matches.
+- Text style: `El::size(w, h)` is the box size, not the font size, and `El` has no `.weight()`. Style text with
+  `text(s).font(rune::TextStyle::new(size, weight))`, for example `TextStyle::new(13.0, 600.0)`; `.mono()` or
+  `.family(rune::Family::Mono)` picks the monospaced family, and `.lh(height)` the line height.
 
 Patched text/element builders (**Ruwel patch**, see [ruwel-patches.md](ruwel-patches.md)):
 
@@ -140,6 +143,11 @@ Three classic layout bugs:
 - **Scrollable list inside flex columns:** Every intermediate `col().grow(1.0)` above `.scroll(ScrollSpec { .. })` must
   set `.min_h(0.0)` (and `.w_full()` when stretching rows), otherwise Taffy's `min-height: auto` expands the column to
   the full list height and disables scrolling.
+- **`el()` lays out like `row()`:** `el()` is a row (`FlexDirection::Row`), so wrapping text inside it overflows unless
+  the text has `.w_full().min_w(0.0)`; `.wrap()` alone does not wrap there, because the row gives the text no width.
+  Use `col()` for a block of wrapped text, or give the text that width.
+- **A box with a fixed ratio:** `El::aspect_ratio(w / h)` sizes the other side when one side is set (a video, a
+  preview); a picture that sets one side already takes its image's ratio.
 - **Truncated text in a row & non-overlapping borders:** Give flexible row labels `.grow(1.0).min_w(0.0).truncate()`
   inside width-constrained ancestors (`.w_full()`). Because `.border(1.0, c)` takes `0 pt` in layout, add
   `.padding(1.0)` or `.border_layout()` on bordered cards so children do not sit under the border stroke.

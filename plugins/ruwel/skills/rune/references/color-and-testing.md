@@ -70,6 +70,10 @@ rt.set_srgb_blend(true); // match on-screen `App` blending (#446)
 rt.poll = Some(poll_fn); // optional logical-clock poll callback
 ```
 
+A headless `Runtime` doesn't call `AppSpec::setup`, so a test builds what `setup` would: give the state its `Icons`
+with `ruwel::Icons::new(std::sync::Arc::new(|| {})).blocking()` (decoded before the frame, so pixels and sizes are
+ready), and set `rt.poll` to the app's `AppSpec::poll` when the view depends on it.
+
 *(In `ruwel` projects, prefer `ruwel::fonts::runtime(state, view_fn, (w, h), env)` so Inter, JetBrains Mono, and
 `skia_pens` **(Ruwel patch)** are configured; still call `rt.set_srgb_blend(true)` when matching window blending.)*
 

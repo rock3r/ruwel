@@ -38,15 +38,17 @@ impl TitleBarScope {
     }
 }
 
-/// The title bar and its border, for a window that is `active` or not. `gradient_start_color` is
+/// The title bar keyed `key` and its border, for a window that is `active` or not
+/// (`Ix::window_active`, which `track_window_activation` keeps up to date). `gradient_start_color` is
 /// Jewel's `gradientStartColor`: the app's own project colour in the middle of a horizontal gradient
 /// from `metrics.gradient_start_x` to `metrics.gradient_end_x`, or `None` for a solid bar.
 /// `content` builds the bar's content; it is placed over the background and should fill the bar.
-pub fn title_bar(t: &Theme, active: bool, gradient_start_color: Option<Color>, content: impl FnOnce(&TitleBarScope) -> El) -> El {
+pub fn title_bar(t: &Theme, key: impl Into<super::UiKey>, active: bool, gradient_start_color: Option<Color>, content: impl FnOnce(&TitleBarScope) -> El) -> El {
+    let key: super::UiKey = key.into();
     let scope = TitleBarScope::new(t, active);
     let m = &t.title_bar.metrics;
     let bg = scope.background;
-    let mut bar = row().key("title_bar").h(m.height).w_full().fill(bg).window_drag();
+    let mut bar = row().key(key.as_str()).h(m.height).w_full().fill(bg).window_drag();
     if let Some(g) = gradient_start_color {
         // The gradient sits behind the content and takes no input. Outside it the bar's fill shows,
         // which is the colour Compose's clamped gradient ends in.
@@ -87,5 +89,22 @@ mod tests {
             assert_eq!(a.content, i.content);
             assert_eq!(i.dark, is_dark(t.title_bar.colors.inactive_background));
         }
+    }
+
+    /// The title bar takes its key from the caller (#541): two bars keyed apart are each found by
+    /// their own key, and share no key.
+    #[test]
+    fn two_title_bars_take_their_own_keys() {
+        fn view(_: &(), _: &mut rune::Cx<()>) -> El {
+            let t = Theme::light();
+            let bar = |key: &'static str| title_bar(&t, key, true, None, |_| rune::row().w_full().h_full());
+            rune::col().w_full().child(bar("main_bar")).child(bar("tool_bar"))
+        }
+        let mut rt = crate::ruwel::fonts::runtime((), view, (400.0, 120.0), rune::Env::new(false, 2.0));
+        rt.frame(0.0);
+        let els = rt.elements();
+        let dups: Vec<_> = crate::ruwel::layout_lint::lint(&els, (400.0, 120.0)).into_iter().filter(|v| v.rule == "duplicate-key").collect();
+        assert!(dups.is_empty(), "{dups:?}");
+        for k in ["main_bar", "tool_bar"] { assert!(els.iter().any(|e| e.key.as_deref() == Some(k)), "{k} is found by its key") }
     }
 }

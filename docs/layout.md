@@ -739,10 +739,13 @@ A title bar is the bar at the top of a window. Ruwel's `title_bar` is Jewel's `T
 bar 40 points high with a 1 point border under it, and it puts the content you give it on top.
 
 ```rust
-title_bar(t, s.ix.window_active, Some(project_color), |tb| {
+title_bar(t, "title_bar", s.ix.window_active, Some(project_color), |tb| {
     row().w_full().h_full().center().child(text("Ruwel").font(t.body()).color(tb.content))
 })
 ```
+
+The key is the caller's, as every control's is (`"title_bar"` here). `active` is whether the window
+is active: `Ix::window_active`, which `track_window_activation` keeps up to date.
 
 The second argument says whether the window is active. The third is an optional project colour. When
 you pass one, the bar draws a horizontal gradient that is the project colour in the middle and the
