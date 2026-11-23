@@ -18,7 +18,7 @@ use rune::{Align, Side, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextSt
 
 pub mod icons;
 
-const SECTIONS: [&str; 27] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It"];
+const SECTIONS: [&str; 28] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -143,9 +143,16 @@ struct App {
     tree_search: super::speed_search::SpeedSearch,
     /// The Tooltips page: one tooltip area's state per control, in the order of `TIPS`.
     tips: [TooltipState; TIPS.len()],
+    /// The Runtime list page's tasks, built at run time (#527), and the id the next one takes.
+    tasks: Vec<Task>,
+    next_task: u32,
     /// The Layout Inspector (`Ctrl+Alt+Click`, `F12`, or `--inspector`).
     inspector: super::inspector::Inspector,
 }
+
+/// A task on the Runtime list page: its id, which keys its row's controls, its name and whether it
+/// is done.
+struct Task { id: u32, name: String, done: bool }
 
 impl Default for App {
     fn default() -> Self {
@@ -159,6 +166,9 @@ impl Default for App {
               sort_open: false, sort_menu: Default::default(), sort_by: "name", bn_more_open: false, bn_more_menu: Default::default(), combo_open: false, combo_choice: 0, fruit: ListComboState::default(),
               search_files: showcase_search_files(), file_search: Default::default(),
               search_tree: showcase_search_tree(), tree_search: Default::default(), tips: Default::default(),
+              tasks: ["Write the spec", "Review the patch", "Run the gate"].iter().enumerate()
+                  .map(|(i, n)| Task { id: i as u32 + 1, name: n.to_string(), done: i == 0 }).collect(),
+              next_task: 4,
               inspector: super::inspector::Inspector::default() }
     }
 }
@@ -406,6 +416,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
         TOOLTIPS => tooltips_page(s, t, icons, scale, body),
         CONTEXT_MENUS => context_menus_page(s, cx, t, body),
         GOT_IT => got_it_page(s, cx, t, icons, scale, body),
+        RUNTIME_LIST => runtime_list_page(s, t, icons, scale, body),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
             .child(group_header(t, "Disabled group header", false, None, None).w(320.0))
@@ -459,7 +470,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -912,6 +923,37 @@ fn menus_page(s: &App, t: &Theme, body: El) -> El {
 /// The Context menus page's section.
 const CONTEXT_MENUS: usize = 25;
 const GOT_IT: usize = 26;
+const RUNTIME_LIST: usize = 27;
+
+/// A list built at run time from the app's `Vec<Task>` with the standard components and no
+/// `Box::leak` (#527, the "done when" of #441): each row's checkbox, rename link and remove button
+/// take keys built from the task's id, not its place, so hover, press and focus stay with their
+/// task as rows are added above them or removed.
+fn runtime_list_page(s: &App, t: &Theme, icons: &Icons, scale: f32, body: El) -> El {
+    let rows = s.tasks.iter().map(|task| {
+        let id = task.id;
+        let at = move |s: &App| s.tasks.iter().position(|t| t.id == id);
+        // The row takes the task's key too: Rune names an unkeyed element by its place among its
+        // siblings in the focus path, so an unkeyed row would hand its focus to a new path, and
+        // drop it, as soon as a row goes in or out above it.
+        row().key(format!("task{id}")).gap(8.0).center_y()
+            .child(checkbox(s, t, icons, scale, format!("task{id}_done"), task.name.clone(), task.done, true,
+                move |s: &mut App| if let Some(i) = at(s) { s.tasks[i].done = !s.tasks[i].done }).w(200.0))
+            .child(link(s, t, scale, format!("task{id}_rename"), "Rename", true,
+                move |s: &mut App| if let Some(i) = at(s) { s.tasks[i].name = format!("{} (renamed)", s.tasks[i].name) }))
+            .child(icon_button(s, t, icons, scale, format!("task{id}_remove"), format!("Remove {}", task.name), AllIconsKeys::General::Close, true,
+                move |s: &mut App| s.tasks.retain(|t| t.id != id)))
+    });
+    body
+        .child(row().gap(8.0).center_y()
+            .child(button(s, t, "task_add", "Add task", ButtonKind::Outlined, true, |s: &mut App| {
+                let id = s.next_task;
+                s.next_task += 1;
+                s.tasks.insert(0, Task { id, name: format!("Task {id}"), done: false });
+            }))
+            .child(caption(t, format!("{} tasks, keyed by id", s.tasks.len()))))
+        .child(col().gap(4.0).children(rows))
+}
 const TEXT_FIELDS: usize = 5;
 
 /// The Context menus page's menu: in its area; a dismissal closes it.
@@ -1290,6 +1332,7 @@ const SCENES: &[Scene] = &[
     ("got-it-dark", |s| { s.section = GOT_IT; s.mode = Mode::Dark; s.got_it_open = true }),
     ("got-it-rich", |s| { s.section = GOT_IT; s.got_it_rich_open = true }),
     ("got-it-rich-dark", |s| { s.section = GOT_IT; s.mode = Mode::Dark; s.got_it_rich_open = true }),
+    ("runtime-list", |s| s.section = RUNTIME_LIST), ("runtime-list-dark", |s| { s.section = RUNTIME_LIST; s.mode = Mode::Dark }),
     ("text-fields-menu", |s| text_menu_scene(s, Mode::Light)),
     ("text-fields-menu-dark", |s| text_menu_scene(s, Mode::Dark)),
     ("split-buttons", |s| { s.section = SPLIT_BUTTONS; s.run_open = true; popup::opened(s, "sc_run_menu") }),
@@ -1498,6 +1541,47 @@ mod tests {
             rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
             assert!(!open(&rt.state), "{opener}: closed, not closed and opened again");
         }
+    }
+
+    /// The Runtime list page (#527): its rows come from a `Vec<Task>` keyed by task id, so a row
+    /// added above or removed above a hovered or focused control leaves the hover with what is now
+    /// under the pointer and the focus with the same task, and the keyboard still acts on that task.
+    #[test]
+    fn runtime_list_hover_and_focus_follow_their_rows() {
+        use rune::{Key, KeyEvent, Mods};
+        let mut rt = crate::ruwel::fonts::runtime(App { section: RUNTIME_LIST, ..App::default() }, view, (720.0, 420.0), Env::new(false, 2.0));
+        let settle = |rt: &mut Runtime<App>| for _ in 0..5 { rt.frame(1.0 / 60.0); };
+        settle(&mut rt);
+        let hovered = |rt: &Runtime<App>| rt.state.ix.hovered.as_ref().map(|k| k.to_string());
+        // Rune's own focus, not `Ix::focused`, which only hears of a lost focus at the next event.
+        let focused = |rt: &Runtime<App>| rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key);
+        // Rest the pointer on the second row's remove button.
+        let (x, y) = rt.find("task2_remove").unwrap();
+        rt.pointer_move(x, y); settle(&mut rt);
+        assert_eq!(hovered(&rt).as_deref(), Some("task2_remove"));
+        // Add a task at the top: the rows move down a row under the still pointer.
+        let (ax, ay) = rt.find("task_add").unwrap();
+        rt.pointer_move(ax, ay); rt.pointer_down(ax, ay); rt.pointer_up(ax, ay); settle(&mut rt);
+        assert_eq!(rt.state.tasks.iter().map(|t| t.id).collect::<Vec<_>>(), [4, 1, 2, 3]);
+        rt.pointer_move(x, y); settle(&mut rt);
+        assert_eq!(hovered(&rt).as_deref(), Some("task1_remove"), "the hover is on the row now under the pointer");
+        let (_, y2) = rt.find("task2_remove").unwrap();
+        assert!(y2 > y, "task 2's row moved down");
+        // Focus task 3's checkbox with a press, then add and remove rows above it.
+        let (cx, cy) = rt.find("task3_done").unwrap();
+        rt.pointer_move(cx, cy); rt.pointer_down(cx, cy); rt.pointer_up(cx, cy); settle(&mut rt);
+        assert_eq!((focused(&rt).as_deref(), rt.state.tasks[3].done), (Some("task3_done"), true));
+        rt.state.tasks.insert(0, Task { id: 9, name: "Inserted".into(), done: false });
+        settle(&mut rt);
+        assert_eq!(focused(&rt).as_deref(), Some("task3_done"), "insert above keeps the focus on task 3");
+        rt.state.tasks.retain(|t| t.id != 9 && t.id != 4);
+        settle(&mut rt);
+        assert_eq!(focused(&rt).as_deref(), Some("task3_done"), "removing rows above keeps the focus on task 3");
+        // Space acts on the focused task, not on whichever task took its old place.
+        let space = || KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() };
+        rt.key(space()); rt.frame(1.0 / 60.0); rt.key_up(space()); settle(&mut rt);
+        let done = |rt: &Runtime<App>, id| rt.state.tasks.iter().find(|t| t.id == id).unwrap().done;
+        assert_eq!((done(&rt, 1), done(&rt, 2), done(&rt, 3)), (true, false, false));
     }
 
     /// The Tooltips page, with the showcase's poll: resting on an icon action button shows its
