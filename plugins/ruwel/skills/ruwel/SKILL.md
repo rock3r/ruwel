@@ -29,14 +29,14 @@ Build Jewel-parity Rust desktop UIs on `rune` by using Ruwel's shared contracts 
 - **Keep `Tx::instant()` intentional:** `interactive()` and `button_tx` call `tx.instant()` on press and focus events so button state changes appear in one frame without animating neighboring layout. As a temporary workaround until `#443` scopes `tx.instant()` to the state being changed, omit `tx.instant()` and `interactive()` only on an animated expand or reveal toggle, while keeping `tx.instant()` on sibling buttons. Since `#451`, `TextField` sets `.motion(rune::Spring::NONE)`, so focus changes on text fields never animate.
 - **Account for screen vs. headless color blending:** On-screen `rune::App` windows default to sRGB blending (`srgb_blend: true`), whereas headless `Runtime`, `Renderer`, and `SurfaceRenderer` default to linear-light blending (`#446` tracks making sRGB default everywhere). Low-alpha colors can look different in headless images than on screen. Use opaque `&Theme` tokens (`Theme::light()`, `Theme::dark()`) first, or apply `rune::theme::for_blend(color, background)` for translucent colors in linear-light runs.
 - **Avoid stacked borders and clipped boxes:** Do not wrap a bordered Ruwel widget (`TextField`, `segmented_control`, outlined buttons) in another `.border(...)` or background container. Reserve space for border strokes and `.pin(...)` overlays so text and carets never paint over borders or clip.
-- **Use Ruwel scrollbars and popup controls:** Use `vertically_scrollable_container` instead of manual `"N more"` or `"Scroll to top"` list bands. For overlays, prefer high-level controls (`popup_menu`, `list_combo_box`, `tooltip_area`); in-window `popup_layer` + `Cx::window_layout` anchoring is transitional while native OS popup windows roll out (`#389`, `#435`, `#438`).
+- **Use Ruwel scrollbars and popup controls:** Use `vertically_scrollable_container` instead of manual `"N more"` or `"Scroll to top"` list bands. For overlays, use high-level controls (`popup_menu`, `list_combo_box`, `tooltip_area`) or `ruwel::popup::popup_layer`. Every Ruwel popup opens as a native OS popup window (`#389`, `#435`, `#438`); `ruwel::in_window_popup` is only for an app's own special case that must stay inside its window.
 
 ## Reference Guides
 
 - **Exact `ruwel` and `rune` signatures, `Theme` tokens, and test helpers:** [references/api-cheatsheet.md](references/api-cheatsheet.md).
 - **Custom controls, `Ix`/`HasIx`, callback signatures, and focus rules:** [references/interaction-and-state.md](references/interaction-and-state.md).
 - **`Theme` tokens, sRGB vs. linear-light blending, borders, fonts, and DPI icons:** [references/theme-contrast-and-layout.md](references/theme-contrast-and-layout.md).
-- **Popups, modal scrims, `Escape` ordering, scrollbars, animations, and timers:** [references/overlays-and-motion.md](references/overlays-and-motion.md).
+- **Popups, modal dialogs, `Escape` ordering, scrollbars, animations, and timers:** [references/overlays-and-motion.md](references/overlays-and-motion.md).
 - **Headless multi-frame `Runtime` tests and fixing `ruwel::layout_lint` findings:** [references/testing-and-linting.md](references/testing-and-linting.md).
 
 ## Verification Gate

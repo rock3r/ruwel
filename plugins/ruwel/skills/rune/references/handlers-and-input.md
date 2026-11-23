@@ -136,7 +136,7 @@ when those were held too; `KeyEvent::is_command` also matches Cmd-Space, which a
 On each key-down, patched `rune` routes keys in this exact order:
 
 1. **Active `El::key_layer` (Ruwel patch):** The last mounted, non-exiting, reachable `key_layer` in tree order
-   intercepts keys while focus stays behind a focusable in-window popup.
+   intercepts keys while focus stays behind a focusable popup.
 2. **Preview pass — `El::on_key_preview` (Ruwel patch):** Runs from the **outermost ancestor down to the focused
    element** (even when focus is inside a `text_input`). Returning `true` consumes the key before descendants see it.
    Note: the method is `.on_key_preview(...)` **(Ruwel patch)**, not `.on_key_capture(...)`.

@@ -21,7 +21,7 @@ in an unpatched upstream `rune` checkout. Always note when code relies on a patc
 |---|---|---|
 | `El::on_focus_change(f)` | `rune-on_focus_change.patch` | Calls `f(&mut S, focused: bool, &mut Tx)` when the focused node itself gains or loses focus; a second handler, and a second `on_hover_change`, runs after the first (#488) |
 | `El::on_key_preview(f)` | `rune-ruwel-input.patch` | Outer-to-inner key-down preview before the focused descendant (including `text_input`) or bubble `on_key` |
-| `El::key_layer(f)`, `El::key_layer_up(f)` | `rune-ruwel-input.patch` | Routes window keys to an open focusable in-window popup while focus stays on a control behind it |
+| `El::key_layer(f)`, `El::key_layer_up(f)` | `rune-ruwel-input.patch` | Routes window keys to an open focusable popup while focus stays on a control behind it |
 | `El::on_any_press(f)`, `rune::el::PressSeen` | `rune-ruwel-input.patch` | Observes every pointer button press (`on_self`, `text_offset`) before target routing without consuming it |
 | `El::on_mount(f)` | `rune-ruwel-input.patch` | Runs `f(&mut S, &mut Tx)` once in the same frame the element mounts (like Compose `LaunchedEffect(Unit)`) |
 | `El::input_press_drags()`, `PointerEvent::pressing` | `rune-ruwel-input.patch` | Lets `text_input` also report primary `Down`/`Up` to `on_drag` and exposes held-button state on pointer events |
@@ -46,7 +46,7 @@ in an unpatched upstream `rune` checkout. Always note when code relies on a patc
 | `rune::text::set_whole_pixel_widths` | `rune-whole-pixel-widths.patch` | Rounds text widths up to whole device pixels, as Compose does, instead of a 64th of one (process-wide) |
 | `App::focus_fallback`, `WindowSpec::focus_fallback`, `Runtime::set_focus_fallback` | `rune-focus-fallback.patch` | With `false`, focus whose element leaves the tree goes nowhere, as in Compose, instead of to a neighbour |
 | `ElementInfo::{inset, text_style, text_size, wrap, truncate, text_cut, clips, scroll_axes, raised}` | `rune-element-info.patch` | Exposes laid-out glyph bounds and clip metadata read by `ruwel::layout_lint` |
-| `El::native_popup`, `rune::runtime::{popup_surface, popup_api}`, `rune::native_popup_probe` | `rune-popup-*.patch` | Multi-surface native OS popup host prototype and probe |
+| `El::native_popup`, `rune::runtime::{popup_surface, popup_api}`, `rune::native_popup_probe` | `rune-popup-*.patch` | Multi-surface native OS popup host and probe |
 
 ## Behaviour-Only Patches
 

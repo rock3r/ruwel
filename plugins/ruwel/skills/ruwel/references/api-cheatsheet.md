@@ -77,7 +77,7 @@ SearchTextField::new(SearchKeys { field, clear, history }).placeholder(p).enable
     .decorated(b).allow_clear(b).history(b).on_edit(|s| &mut s.query)
     .on_show_history(|s, tx| ...).view(s, t, icons: &Icons, scale, &s.query) -> El
 
-cx.window_layout(anchor_key) -> Option<[f32; 4]> // [x, y, w, h] in window coordinates (for in-window popups)
+cx.window_layout(anchor_key) -> Option<[f32; 4]> // [x, y, w, h] in window coordinates (post-scroll, for popup anchoring)
 ruwel::inspector::enable_in_release() // 0-arg startup opt-in before window launch
 ```
 

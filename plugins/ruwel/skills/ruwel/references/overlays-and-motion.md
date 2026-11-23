@@ -2,7 +2,7 @@
 
 ## Contents
 - [Popups and Anchor Positioning](#popups-and-anchor-positioning)
-- [Modal Focus Scrims and Preview Key Ordering](#modal-focus-scrims-and-preview-key-ordering)
+- [Modal Dialogs and Preview Key Ordering](#modal-dialogs-and-preview-key-ordering)
 - [Scrollable Lists and Standard Scrollbars](#scrollable-lists-and-standard-scrollbars)
 - [Transaction Timing, Spinners, and Scheduled Wakes](#transaction-timing-spinners-and-scheduled-wakes)
 
