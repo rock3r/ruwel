@@ -20,15 +20,15 @@ const SIZE: (f32, f32) = (104.0, 64.0);
 /// Each area's keys, as [`AREAS`] names them: the light block's, then the dark block's. An area's
 /// scrollable content and scrollbar are keyed after it.
 const KEYS: [ScrollKeys; 6] = [
-    ScrollKeys { container: "area_text", content: "area_text_content", scrollbar: "area_text_scrollbar" },
-    ScrollKeys { container: "area_empty", content: "area_empty_content", scrollbar: "area_empty_scrollbar" },
-    ScrollKeys { container: "area_error", content: "area_error_content", scrollbar: "area_error_scrollbar" },
-    ScrollKeys { container: "dark_area_text", content: "dark_area_text_content", scrollbar: "dark_area_text_scrollbar" },
-    ScrollKeys { container: "dark_area_empty", content: "dark_area_empty_content", scrollbar: "dark_area_empty_scrollbar" },
-    ScrollKeys { container: "dark_area_error", content: "dark_area_error_content", scrollbar: "dark_area_error_scrollbar" },
+    ScrollKeys { container: ruwel::UiKey::lit("area_text"), content: ruwel::UiKey::lit("area_text_content"), scrollbar: ruwel::UiKey::lit("area_text_scrollbar") },
+    ScrollKeys { container: ruwel::UiKey::lit("area_empty"), content: ruwel::UiKey::lit("area_empty_content"), scrollbar: ruwel::UiKey::lit("area_empty_scrollbar") },
+    ScrollKeys { container: ruwel::UiKey::lit("area_error"), content: ruwel::UiKey::lit("area_error_content"), scrollbar: ruwel::UiKey::lit("area_error_scrollbar") },
+    ScrollKeys { container: ruwel::UiKey::lit("dark_area_text"), content: ruwel::UiKey::lit("dark_area_text_content"), scrollbar: ruwel::UiKey::lit("dark_area_text_scrollbar") },
+    ScrollKeys { container: ruwel::UiKey::lit("dark_area_empty"), content: ruwel::UiKey::lit("dark_area_empty_content"), scrollbar: ruwel::UiKey::lit("dark_area_empty_scrollbar") },
+    ScrollKeys { container: ruwel::UiKey::lit("dark_area_error"), content: ruwel::UiKey::lit("dark_area_error_content"), scrollbar: ruwel::UiKey::lit("dark_area_error_scrollbar") },
 ];
 /// The area with more lines than fit, and its text.
-const LONG: ScrollKeys = ScrollKeys { container: "area_long", content: "area_long_content", scrollbar: "area_long_scrollbar" };
+const LONG: ScrollKeys = ScrollKeys { container: ruwel::UiKey::lit("area_long"), content: ruwel::UiKey::lit("area_long_content"), scrollbar: ruwel::UiKey::lit("area_long_scrollbar") };
 const LONG_TEXT: &str = "Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6\nLine 7\nLine 8";
 
 pub struct State {
@@ -58,7 +58,7 @@ fn block(s: &State, cx: &Cx<State>, dark: bool) -> El {
     let mut r = row().w_full().h(88.0).fill(t.global_colors.panel_background).padding(12.0).gap(8.0).items_start();
     for (i, (_, _, placeholder, outline)) in AREAS.iter().enumerate() {
         let n = base + i;
-        let area = TextArea::new(KEYS[n]).placeholder(*placeholder).outline(*outline)
+        let area = TextArea::new(KEYS[n].clone()).placeholder(*placeholder).outline(*outline)
             .on_edit(move |s: &mut State| &mut s.edits[n]).view(s, cx, t, &s.edits[n]);
         r = r.child(area.w(SIZE.0).min_w(SIZE.0).h(SIZE.1));
     }

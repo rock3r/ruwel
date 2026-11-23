@@ -16,6 +16,9 @@ use std::ops::Deref;
 pub struct UiKey(Cow<'static, str>);
 
 impl UiKey {
+    /// A literal key, in a `const` too, where `From` can't run: a component's props built in a
+    /// `const` take their keys this way (#584).
+    pub const fn lit(key: &'static str) -> UiKey { UiKey(Cow::Borrowed(key)) }
     /// The key as a `str`.
     pub fn as_str(&self) -> &str { &self.0 }
 }

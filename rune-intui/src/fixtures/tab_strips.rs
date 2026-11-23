@@ -37,14 +37,14 @@ impl HasScrolls for State {
 const NAMES: [&str; 4] = ["default", "editor", "dark_default", "dark_editor"];
 
 macro_rules! strip_keys {
-    ($p:literal) => { TabStripKeys { strip: concat!($p, "_strip"), area: concat!($p, "_strip_area"), content: concat!($p, "_strip_content"), scrollbar: concat!($p, "_strip_scrollbar") } };
+    ($p:literal) => { TabStripKeys { strip: ruwel::UiKey::lit(concat!($p, "_strip")), area: ruwel::UiKey::lit(concat!($p, "_strip_area")), content: ruwel::UiKey::lit(concat!($p, "_strip_content")), scrollbar: ruwel::UiKey::lit(concat!($p, "_strip_scrollbar")) } };
 }
 const KEYS: [TabStripKeys; 4] = [strip_keys!("default"), strip_keys!("editor"), strip_keys!("dark_default"), strip_keys!("dark_editor")];
 
 macro_rules! tab {
     ($key:literal, $label:literal, $closable:expr) => { tab!($key, $label, $closable, None) };
     ($key:literal, $label:literal, $closable:expr, $icon:expr) => {
-        TabItem { key: $key, close_key: concat!($key, "_close"), label: $label, icon: $icon, closable: $closable }
+        TabItem { key: ruwel::UiKey::lit($key), close_key: ruwel::UiKey::lit(concat!($key, "_close")), label: std::borrow::Cow::Borrowed($label), icon: $icon, closable: $closable }
     };
 }
 const SETTINGS: Option<ruwel::icons::IconKey> = Some(AllIconsKeys::General::Settings);
@@ -73,7 +73,7 @@ fn block(s: &State, cx: &Cx<State>, dark: bool, scale: f32) -> El {
     let first = if dark { 2 } else { 0 };
     let strip = |j: usize, kind: TabKind| {
         let style = if kind == TabKind::Editor { &t.tab.editor } else { &t.tab.default };
-        tab_strip(s, cx, t, &s.icons, scale, KEYS[j], kind, style, &scrollbar, TABS[j], s.selected[j], ACTIONS[j]).w(300.0)
+        tab_strip(s, cx, t, &s.icons, scale, KEYS[j].clone(), kind, style, &scrollbar, TABS[j], s.selected[j], ACTIONS[j]).w(300.0)
     };
     col().w_full().h(120.0).fill(t.global_colors.panel_background).padding(12.0).gap(12.0).items_start()
         .child(strip(first, TabKind::Default))

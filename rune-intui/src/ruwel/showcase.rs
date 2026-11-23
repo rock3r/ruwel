@@ -230,7 +230,7 @@ fn times(what: &str, n: u32) -> String { format!("{what} {n} {}", if n == 1 { "t
 fn caption(t: &Theme, s: String) -> El { text(s).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info) }
 
 /// The notes text area's keys: the area, its scrollable content and its scrollbar.
-const NOTES_KEYS: ScrollKeys = ScrollKeys { container: "tf_notes", content: "tf_notes_content", scrollbar: "tf_notes_scrollbar" };
+const NOTES_KEYS: ScrollKeys = ScrollKeys { container: crate::ruwel::UiKey::lit("tf_notes"), content: crate::ruwel::UiKey::lit("tf_notes_content"), scrollbar: crate::ruwel::UiKey::lit("tf_notes_scrollbar") };
 
 fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
     let body = col().gap(12.0);
@@ -648,14 +648,14 @@ fn scrolling_page(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, body: El) -> El 
         .child(caption(t, label.into()));
     body.items_start()
         .child(row().gap(24.0)
-            .child(column(ScrollKeys { container: "sc_always", content: "sc_always_content", scrollbar: "sc_always_bar" },
+            .child(column(ScrollKeys { container: crate::ruwel::UiKey::lit("sc_always"), content: crate::ruwel::UiKey::lit("sc_always_content"), scrollbar: crate::ruwel::UiKey::lit("sc_always_bar") },
                 &style(VisibilityKind::AlwaysVisible), "Always visible"))
-            .child(column(ScrollKeys { container: "sc_when", content: "sc_when_content", scrollbar: "sc_when_bar" },
+            .child(column(ScrollKeys { container: crate::ruwel::UiKey::lit("sc_when"), content: crate::ruwel::UiKey::lit("sc_when_content"), scrollbar: crate::ruwel::UiKey::lit("sc_when_bar") },
                 &style(VisibilityKind::WhenScrolling), "When scrolling"))
-            .child(column(ScrollKeys { container: "sc_system", content: "sc_system_content", scrollbar: "sc_system_bar" },
+            .child(column(ScrollKeys { container: crate::ruwel::UiKey::lit("sc_system"), content: crate::ruwel::UiKey::lit("sc_system_content"), scrollbar: crate::ruwel::UiKey::lit("sc_system_bar") },
                 &t.scrollbar.system_style(cx), "System setting")))
         .child(caption(t, "Hover the right edge to show a scrollbar that hides at rest. The third follows your system's scroll bar settings.".into()).wrap().w(468.0))
-        .child(framed(horizontally_scrollable_container(s, cx, t, scale, ScrollKeys { container: "sc_across", content: "sc_across_content", scrollbar: "sc_across_bar" },
+        .child(framed(horizontally_scrollable_container(s, cx, t, scale, ScrollKeys { container: crate::ruwel::UiKey::lit("sc_across"), content: crate::ruwel::UiKey::lit("sc_across_content"), scrollbar: crate::ruwel::UiKey::lit("sc_across_bar") },
             &style(VisibilityKind::AlwaysVisible), columns).w(344.0).h(64.0)))
         .child(caption(t, "A container that scrolls sideways".into()))
         .child(tab_strips(s, cx, t, scale))
@@ -1212,22 +1212,22 @@ fn tab_strips(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
     let bar = t.scrollbar.system_tab_strip_style(cx);
     let tabs: Vec<TabItem> = s.open_tabs.iter().map(|&i| {
         let (key, close_key, label) = SHOWCASE_TABS[i];
-        TabItem { key, close_key, label, icon: None, closable: true }
+        TabItem { key: key.into(), close_key: close_key.into(), label: label.into(), icon: None, closable: true }
     }).collect();
     use super::icons::AllIconsKeys::FileTypes;
-    let files = [TabItem { key: "sc_file_1", close_key: "sc_file_1_x", label: "main.rs", icon: Some(FileTypes::Any_type), closable: true },
-                 TabItem { key: "sc_file_2", close_key: "sc_file_2_x", label: "theme.json", icon: Some(FileTypes::Json), closable: true },
-                 TabItem { key: "sc_file_3", close_key: "sc_file_3_x", label: "README.txt", icon: Some(FileTypes::Text), closable: false }];
+    let files = [TabItem { key: crate::ruwel::UiKey::lit("sc_file_1"), close_key: crate::ruwel::UiKey::lit("sc_file_1_x"), label: std::borrow::Cow::Borrowed("main.rs"), icon: Some(FileTypes::Any_type), closable: true },
+                 TabItem { key: crate::ruwel::UiKey::lit("sc_file_2"), close_key: crate::ruwel::UiKey::lit("sc_file_2_x"), label: std::borrow::Cow::Borrowed("theme.json"), icon: Some(FileTypes::Json), closable: true },
+                 TabItem { key: crate::ruwel::UiKey::lit("sc_file_3"), close_key: crate::ruwel::UiKey::lit("sc_file_3_x"), label: std::borrow::Cow::Borrowed("README.txt"), icon: Some(FileTypes::Text), closable: false }];
     let close = |s: &mut App, i: usize| {
         if i >= s.open_tabs.len() { return }
         s.open_tabs.remove(i);
         s.tab[0] = selected_after_close(s.tab[0], i, s.open_tabs.len());
     };
     col().gap(8.0)
-        .child(tab_strip(s, cx, t, icons, scale, TabStripKeys { strip: "sc_tabs", area: "sc_tabs_area", content: "sc_tabs_row", scrollbar: "sc_tabs_bar" },
+        .child(tab_strip(s, cx, t, icons, scale, TabStripKeys { strip: crate::ruwel::UiKey::lit("sc_tabs"), area: crate::ruwel::UiKey::lit("sc_tabs_area"), content: crate::ruwel::UiKey::lit("sc_tabs_row"), scrollbar: crate::ruwel::UiKey::lit("sc_tabs_bar") },
             TabKind::Default, &t.tab.default, &bar, &tabs, s.tab[0], TabActions::new(|s: &mut App, i| s.tab[0] = i, close)).w(344.0))
         .child(caption(t, "A tab strip (TabStrip): click a tab, or Tab to it and use the arrows; × closes".into()))
-        .child(tab_strip(s, cx, t, icons, scale, TabStripKeys { strip: "sc_files", area: "sc_files_area", content: "sc_files_row", scrollbar: "sc_files_bar" },
+        .child(tab_strip(s, cx, t, icons, scale, TabStripKeys { strip: crate::ruwel::UiKey::lit("sc_files"), area: crate::ruwel::UiKey::lit("sc_files_area"), content: crate::ruwel::UiKey::lit("sc_files_row"), scrollbar: crate::ruwel::UiKey::lit("sc_files_bar") },
             TabKind::Editor, &t.tab.editor, &bar, &files, s.tab[1], TabActions::new(|s: &mut App, i| s.tab[1] = i, |_: &mut App, _| {})).w(344.0))
         .child(caption(t, "Editor tabs show × when hovered or selected".into()))
 }

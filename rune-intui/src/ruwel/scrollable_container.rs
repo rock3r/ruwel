@@ -24,7 +24,7 @@
 //! is hidden from accessibility, as in Jewel: the viewport already scrolls for assistive
 //! technology.
 use super::theme::{ScrollbarStyle, TrackClickBehavior, Visibility};
-use super::{HasIx, Theme};
+use super::{HasIx, Theme, UiKey};
 use rune::{Color, Cx, El, Live, ScrollPos, ScrollSpec, col, el, row};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -33,12 +33,13 @@ use std::collections::HashMap;
 /// The keys of a scrollable container's parts: `container` is the whole, `content` the column or
 /// row that holds the content, and `scrollbar` the padded track, which tracks hover. Only
 /// `container` shows in the accessibility tree, as the tagged container does in Jewel's: the
-/// content's element is presentational, and the track is hidden.
-#[derive(Clone, Copy, Debug)]
+/// content's element is presentational, and the track is hidden. The keys may be built at run
+/// time (#585); a `const` writes them with [`UiKey::lit`].
+#[derive(Clone, Debug)]
 pub struct ScrollKeys {
-    pub container: &'static str,
-    pub content: &'static str,
-    pub scrollbar: &'static str,
+    pub container: UiKey,
+    pub content: UiKey,
+    pub scrollbar: UiKey,
 }
 
 /// Which way a container scrolls.
@@ -107,15 +108,15 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
     // takes room across, and runs the container's length less `inset` at each end.
     let along = match axis { Axis::Vertical => edges[1] + edges[3], Axis::Horizontal => edges[0] + edges[2] };
     let track_extra = along - 2.0 * inset;
-    let viewport_size = cx.layout_size(keys.container);
-    let content_size = cx.layout_size(keys.content);
-    let kept = s.scrolls().kept(keys.container);
+    let viewport_size = cx.layout_size(&keys.container);
+    let content_size = cx.layout_size(&keys.content);
+    let kept = s.scrolls().kept(&keys.container);
     // Jewel's `ScrollState.canScroll`: the content is longer than the viewport.
     let can_scroll = match (viewport_size, content_size) {
         (Some(v), Some(c)) => c[i] - (v[i] - along) > 0.25,
         _ => false,
     };
-    let hovered = s.ix().state(keys.scrollbar, true).hovered;
+    let hovered = s.ix().state(&keys.scrollbar, true).hovered;
     let bar = Bar::new(style, hovered);
     let reserves = !bar_at_start && can_scroll && style.platform == super::theme::ScrollbarPlatform::MacOs && style.visibility.is_always_visible();
 
@@ -128,12 +129,12 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
 
     let viewport = match axis {
         Axis::Vertical => col().h_full().grow(1.0).min_w(0.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false })
-            .child(col().key(keys.content).role("presentation").w_full().child(content)),
+            .child(col().key(keys.content.as_str()).role("presentation").w_full().child(content)),
         Axis::Horizontal => row().w_full().grow(1.0).min_w(0.0).min_h(0.0).scroll_x()
-            .child(row().key(keys.content).role("presentation").h_full().child(content)),
+            .child(row().key(keys.content.as_str()).role("presentation").h_full().child(content)),
     };
 
-    let outer = match axis { Axis::Vertical => row(), Axis::Horizontal => col() }.key(keys.container).min_w(0.0).min_h(0.0);
+    let outer = match axis { Axis::Vertical => row(), Axis::Horizontal => col() }.key(keys.container.as_str()).min_w(0.0).min_h(0.0);
     // The thumb's length, from the last offset Rune reported or the start. Its length does not
     // change as the content scrolls, so the view lays it out at the start of the track, and only
     // a live offset, which the scroll callback sets, moves it: a view built again (or a fresh
@@ -153,7 +154,7 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
         live.set(match axis { Axis::Vertical => [0.0, start], Axis::Horizontal => [start, 0.0] });
     });
 
-    let mut inner = el().key(keys.scrollbar).grow(1.0);
+    let mut inner = el().key(keys.scrollbar.as_str()).grow(1.0);
     inner = match axis { Axis::Vertical => inner.w(bar.thumb_thickness).h_full(), Axis::Horizontal => inner.h(bar.thumb_thickness).w_full() };
     // Where the pointer is along the axis, in an element's own points.
     let along = move |d: &rune::Drag| match axis { Axis::Vertical => (d.y, d.dy), Axis::Horizontal => (d.x, d.dx) };
@@ -162,11 +163,11 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
         // Jewel's `ScrollbarDragNode` and `SliderAdapter.onDragDelta`: the thumb follows the
         // pointer from the press, without slop, and the travel past either end waits until the
         // pointer comes back. `data` holds the travel already applied.
-        let (container_key, content_key) = (keys.container, keys.content);
+        let (container_key, content_key) = (keys.container.clone(), keys.content.clone());
         let drag = move |st: &mut S, d: &mut rune::Drag, tx: &mut rune::Tx| {
             super::interaction::note_press(st, d.phase);
             tx.instant();
-            let kept = st.scrolls().kept(container_key);
+            let kept = st.scrolls().kept(&container_key);
             if d.phase == rune::Phase::Down { d.data = 0.0; kept.unscrolled.set(0.0); return; }
             let travel = along(d).1;
             let delta = (travel - d.data) * scale;
@@ -174,16 +175,16 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
             let Some(pos) = kept.pos.get() else { return };
             let (offset, unscrolled) = geometry.drag(geometry.at(pos), delta as f64, kept.unscrolled.get());
             kept.unscrolled.set(unscrolled);
-            geometry.scroll_to(tx, content_key, offset);
+            geometry.scroll_to(tx, &content_key, offset);
         };
         inner = inner.child(thumb(&bar, first, axis).live_offset(&kept.offset).on_drag(drag));
     }
     // Jewel's `TrackPressScroller`: a press on the track before or after the thumb jumps there, or
     // pages toward it, again after 300 ms and then every 100 ms while it is held.
-    let (container_key, content_key, behavior) = (keys.container, keys.content, style.track_click_behavior);
+    let (container_key, content_key, behavior) = (keys.container.clone(), keys.content.clone(), style.track_click_behavior);
     let press = move |st: &mut S, d: &mut rune::Drag, tx: &mut rune::Tx| {
         super::interaction::note_press(st, d.phase);
-        let Some(pos) = st.scrolls().kept(container_key).pos.get() else { return };
+        let Some(pos) = st.scrolls().kept(&container_key).pos.get() else { return };
         let at = geometry.at(pos);
         let (pointer, _) = along(d);
         let toward = geometry.direction(at, pointer);
@@ -192,7 +193,7 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
                 if d.phase == rune::Phase::Down { d.data = toward as f32; }
                 if d.phase == rune::Phase::Up || d.data == 0.0 { return; }
                 tx.instant();
-                geometry.scroll_to(tx, content_key, geometry.jump(at, pointer));
+                geometry.scroll_to(tx, &content_key, geometry.jump(at, pointer));
             }
             TrackClickBehavior::NextPage => {
                 let repeat = tx.drag_repeat();
@@ -201,12 +202,12 @@ fn container<S: HasIx + HasScrolls>(s: &S, cx: &Cx<S>, _t: &Theme, scale: f32, k
                 // A page only while the pointer is still on the side the press started on.
                 if toward == 0 || toward as f32 != d.data { return; }
                 tx.instant();
-                geometry.scroll_to(tx, content_key, geometry.page(at, toward));
+                geometry.scroll_to(tx, &content_key, geometry.page(at, toward));
                 tx.drag_repeat_after(std::time::Duration::from_millis(if repeat { 100 } else { 300 }));
             }
         }
     };
-    let scrollbar = keys.scrollbar;
+    let scrollbar = keys.scrollbar.clone();
     let inner = super::track_hover::<S>(inner.no_focus_ring(), scrollbar).on_drag(press);
     let mut track = match axis { Axis::Vertical => col(), Axis::Horizontal => row() }
         .pl(bar.padding[0]).pt(bar.padding[1]).pr(bar.padding[2]).pb(bar.padding[3])
@@ -296,7 +297,7 @@ impl Geometry {
         offset + toward as f64 * viewport
     }
     /// Scrolls the viewport around `content` to `offset` pixels, clamped to its ends by Rune.
-    fn scroll_to(&self, tx: &mut rune::Tx, content: &'static str, offset: f64) {
+    fn scroll_to(&self, tx: &mut rune::Tx, content: &str, offset: f64) {
         let pt = (offset.max(0.0) / self.scale as f64) as f32;
         match self.axis { Axis::Vertical => tx.scroll_to_y(content, pt), Axis::Horizontal => tx.scroll_to_x(content, pt) }
     }
@@ -396,29 +397,30 @@ impl Bar {
 /// the start of the track, a thumb drag's travel past either end (Jewel's
 /// `unscrolledDragDistance`), in pixels, and for a tab strip the tab it last scrolled into view, with where that tab was in its row.
 #[derive(Clone)]
-struct Kept { pos: Rc<Cell<Option<ScrollPos>>>, offset: Live<[f32; 2]>, unscrolled: Rc<Cell<f64>>, revealed: Rc<Cell<Option<Revealed>>> }
+struct Kept { pos: Rc<Cell<Option<ScrollPos>>>, offset: Live<[f32; 2]>, unscrolled: Rc<Cell<f64>>, revealed: Rc<RefCell<Option<Revealed>>> }
 /// A tab strip's last revealed tab: its key, and its start and width in the strip's row then.
-type Revealed = (&'static str, (f32, f32));
+type Revealed = (UiKey, (f32, f32));
 
 /// What an app's scrollable containers keep between views, by container key. Rune reports scroll
 /// offsets to a callback that may not change the app's state, so this holds them on the side; put
 /// one in the app's state and return it from [`HasScrolls::scrolls`].
 #[derive(Default)]
-pub struct Scrolls(RefCell<HashMap<&'static str, Kept>>);
+pub struct Scrolls(RefCell<HashMap<UiKey, Kept>>);
 impl Scrolls {
-    fn kept(&self, key: &'static str) -> Kept {
-        self.0.borrow_mut().entry(key).or_insert_with(|| Kept { pos: Default::default(), offset: Live::new([0.0; 2]), unscrolled: Default::default(), revealed: Default::default() }).clone()
+    fn kept(&self, key: &UiKey) -> Kept {
+        if let Some(k) = self.0.borrow().get(key) { return k.clone() }
+        self.0.borrow_mut().entry(key.clone()).or_insert_with(|| Kept { pos: Default::default(), offset: Live::new([0.0; 2]), unscrolled: Default::default(), revealed: Default::default() }).clone()
     }
     /// The scroll offset in points of the container keyed `container`, along its axis, as Rune
     /// last reported it: 0 before it scrolls.
-    pub fn offset(&self, container: &'static str) -> f32 {
-        self.kept(container).pos.get().map(|at| at.offset[0].max(at.offset[1])).unwrap_or(0.0)
+    pub fn offset(&self, container: impl Into<UiKey>) -> f32 {
+        self.kept(&container.into()).pos.get().map(|at| at.offset[0].max(at.offset[1])).unwrap_or(0.0)
     }
     /// The tab the tab strip scrolling in `container` last scrolled into view, by key, with its
     /// start and width in the strip's row then.
-    pub(crate) fn revealed(&self, container: &'static str) -> Option<Revealed> { self.kept(container).revealed.get() }
-    pub(crate) fn set_revealed(&self, container: &'static str, tab: &'static str, span: (f32, f32)) {
-        self.kept(container).revealed.set(Some((tab, span)))
+    pub(crate) fn revealed(&self, container: &UiKey) -> Option<Revealed> { self.kept(container).revealed.borrow().clone() }
+    pub(crate) fn set_revealed(&self, container: &UiKey, tab: UiKey, span: (f32, f32)) {
+        *self.kept(container).revealed.borrow_mut() = Some((tab, span))
     }
 }
 

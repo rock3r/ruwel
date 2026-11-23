@@ -411,7 +411,7 @@ impl<S: HasIx + 'static> TextArea<S> {
     /// An area keyed `keys.container`, enabled, editable once it has [`TextArea::on_edit`]. Its
     /// scrollable content is keyed `keys.content` and its scrollbar `keys.scrollbar`. The keys are
     /// `&'static str`, as every scrollable container's are, until [`ScrollKeys`] owns them (#441).
-    pub fn new(keys: ScrollKeys) -> Self { let mut f = TextField::new(keys.container); f.area = true; TextArea(f, keys, None) }
+    pub fn new(keys: ScrollKeys) -> Self { let mut f = TextField::new(keys.container.clone()); f.area = true; TextArea(f, keys, None) }
     /// The scrollbar's style, as Jewel's `scrollbarStyle`: the system's, as `JewelTheme.scrollbarStyle`
     /// is, unless one is given.
     pub fn scrollbar(mut self, style: ScrollbarStyle) -> Self { self.2 = Some(style); self }
@@ -442,7 +442,7 @@ impl<S: HasIx + 'static> TextArea<S> {
         // Jewel scrolls the text field inside the border and the content padding, which stay
         // still: the viewport is that far in from the area's edges.
         let along = 2.0 * b + p.top + p.bottom;
-        let (viewport, content) = (cx.layout_size(keys.container), cx.layout_size(keys.content));
+        let (viewport, content) = (cx.layout_size(&keys.container), cx.layout_size(&keys.content));
         let can_scroll = matches!((viewport, content), (Some(v), Some(c)) if c[1] - (v[1] - along) > 0.25);
         let end = p.end + if can_scroll { scrollbar_content_safe_padding(&style) } else { 0.0 };
         let edges = [b + p.start, b + p.top, b + end, b + p.bottom];
@@ -450,7 +450,7 @@ impl<S: HasIx + 'static> TextArea<S> {
         let min_h = viewport.map_or(0.0, |v| (v[1] - along).max(0.0));
         let wrap = |input: El| {
             let content = col().w_full().min_h(min_h).child(input);
-            text_area_scrollable_container(s, cx, t, scale, keys, &style, edges, content)
+            text_area_scrollable_container(s, cx, t, scale, keys.clone(), &style, edges, content)
         };
         field(t, f, edit, None, Some(&wrap))
     }
@@ -825,7 +825,7 @@ mod tests {
         fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
     }
     impl HasScrolls for Area { fn scrolls(&self) -> &crate::ruwel::Scrolls { &self.scrolls } }
-    const NOTES: ScrollKeys = ScrollKeys { container: "notes", content: "notes_content", scrollbar: "notes_scrollbar" };
+    const NOTES: ScrollKeys = ScrollKeys { container: crate::ruwel::UiKey::lit("notes"), content: crate::ruwel::UiKey::lit("notes_content"), scrollbar: crate::ruwel::UiKey::lit("notes_scrollbar") };
     /// A 160 by 64 point area keyed `notes`, with macOS's always visible scrollbar.
     fn area_view(s: &Area, cx: &mut Cx<Area>) -> El {
         let t = Theme::light();

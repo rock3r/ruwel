@@ -37,7 +37,7 @@ impl HasScrolls for State {
 
 /// A container's keys: the container, its content and its scrollbar.
 macro_rules! keys {
-    ($k:literal) => { ScrollKeys { container: $k, content: concat!($k, "_content"), scrollbar: concat!($k, "_scrollbar") } };
+    ($k:literal) => { ScrollKeys { container: ruwel::UiKey::lit($k), content: ruwel::UiKey::lit(concat!($k, "_content")), scrollbar: ruwel::UiKey::lit(concat!($k, "_scrollbar")) } };
 }
 /// Each block's containers, light then dark: always visible, when scrolling, short, horizontal,
 /// and the system's.
@@ -60,11 +60,11 @@ fn rows(t: &Theme, key: &str, count: usize) -> El {
 
 fn block(s: &State, cx: &Cx<State>, dark: bool, scale: f32) -> El {
     let t = &if dark { Theme::dark() } else { Theme::light() };
-    let [always, when, short, horizontal, _] = KEYS[dark as usize];
+    let [always, when, short, horizontal, _] = KEYS[dark as usize].clone();
     // A press on the track jumps there in the light block, and pages in the dark one.
     let click = if dark { TrackClickBehavior::NextPage } else { TrackClickBehavior::JumpToSpot };
     let style = |v| t.scrollbar.style(ScrollbarPlatform::MacOs, v, click);
-    let vertical = |keys: ScrollKeys, v, n| vertically_scrollable_container(s, cx, t, scale, keys, &style(v), rows(t, keys.container, n)).w(120.0).h(120.0);
+    let vertical = |keys: ScrollKeys, v, n| { let content = rows(t, &keys.container, n); vertically_scrollable_container(s, cx, t, scale, keys, &style(v), content).w(120.0).h(120.0) };
     let mut columns = row().h_full();
     for n in 1..=8 {
         let label = format!("Column {n}");
@@ -82,9 +82,9 @@ fn block(s: &State, cx: &Cx<State>, dark: bool, scale: f32) -> El {
 /// A band with a vertical container over ten rows in the style the host's preferences ask for.
 fn system_band(s: &State, cx: &Cx<State>, dark: bool, scale: f32) -> El {
     let t = &if dark { Theme::dark() } else { Theme::light() };
-    let keys = KEYS[dark as usize][4];
+    let keys = KEYS[dark as usize][4].clone();
     col().w_full().h(144.0).fill(t.global_colors.panel_background).padding(12.0)
-        .child(vertically_scrollable_container(s, cx, t, scale, keys, &t.scrollbar.style_for(s.system), rows(t, keys.container, 10)).w(120.0).h(120.0))
+        .child({ let content = rows(t, &keys.container, 10); vertically_scrollable_container(s, cx, t, scale, keys, &t.scrollbar.style_for(s.system), content).w(120.0).h(120.0) })
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -100,7 +100,7 @@ impl Spec for State {
     fn view(s: &Self, cx: &mut Cx<Self>) -> El { view(s, cx) }
     fn observe(&self, into: &mut Map<String, Value>) {
         for keys in KEYS.iter().flatten() {
-            let offset = self.scrolls.offset(keys.container);
+            let offset = self.scrolls.offset(keys.container.clone());
             into.insert(format!("{}_offset", keys.container), offset.into());
         }
     }

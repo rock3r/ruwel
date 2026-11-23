@@ -28,7 +28,7 @@ use super::checkbox::{pick, stateful_suffix};
 use super::icons::{IconHints, IconKey};
 use super::scrollable_container::{HasScrolls, ScrollKeys, horizontal_scroll_with_top_bar};
 use super::theme::{ScrollbarStyle, TabStyle};
-use super::{HasIx, Icons, Theme};
+use super::{HasIx, Icons, Label, Theme, UiKey};
 use rune::{Cx, El, Key, col, el, row, text};
 use std::marker::PhantomData;
 
@@ -37,17 +37,18 @@ use std::marker::PhantomData;
 pub enum TabKind { Default, Editor }
 
 /// One tab: its key, the key of its close icon, its label, its icon if it has one, and whether it
-/// can be closed.
-#[derive(Clone, Copy, Debug)]
+/// can be closed. Its keys and label may be built at run time, such as an open document's (#585);
+/// a `const` writes the keys with [`UiKey::lit`] and the label with [`Label::Borrowed`].
+#[derive(Clone, Debug)]
 pub struct TabItem {
-    pub key: &'static str, pub close_key: &'static str, pub label: &'static str, pub icon: Option<IconKey>, pub closable: bool,
+    pub key: UiKey, pub close_key: UiKey, pub label: Label, pub icon: Option<IconKey>, pub closable: bool,
 }
 
 /// The keys of a tab strip's parts: the strip (which takes focus), the area that scrolls, its
 /// content row, and its scrollbar's track. Only `strip` shows in the accessibility tree, besides the
 /// tabs.
-#[derive(Clone, Copy, Debug)]
-pub struct TabStripKeys { pub strip: &'static str, pub area: &'static str, pub content: &'static str, pub scrollbar: &'static str }
+#[derive(Clone, Debug)]
+pub struct TabStripKeys { pub strip: UiKey, pub area: UiKey, pub content: UiKey, pub scrollbar: UiKey }
 
 /// What a tab strip calls with a tab's index: a `fn`, or a closure that captures what it needs, such
 /// as the row of a table the strip is in (#442). It is `Copy`, as a `fn` is.
@@ -80,24 +81,27 @@ pub fn tab_strip<S: HasIx + HasScrolls, F: TabAction<S>, C: TabAction<S>>(s: &S,
     // Where each tab sits in the strip's row, measured from the row's start, and how wide the
     // strip is, from the last layout. The row scrolls with its tabs, so a scroll moves neither, and
     // how far to scroll to show a tab is worked out from the offset when it is needed.
-    let strip = cx.layout(keys.area);
-    let row_at = cx.layout(keys.content);
+    let strip = cx.layout(&keys.area);
+    let row_at = cx.layout(&keys.content);
     let spans: Vec<Option<(f32, f32)>> = tabs.iter().map(|tab| {
-        let (row_at, r) = (row_at?, cx.layout(tab.key)?);
+        let (row_at, r) = (row_at?, cx.layout(&tab.key)?);
         Some((r[0] - row_at[0], r[2]))
     }).collect();
     let width = strip.map_or(0.0, |st| st[2]);
-    let area_key = keys.area;
+    let area_key = keys.area.clone();
+    let reveal_area = area_key.clone();
     let reveal = move |st: &S, span: Option<(f32, f32)>| -> Option<f32> {
         let (start, w) = span?;
-        let offset = st.scrolls().offset(area_key);
+        let offset = st.scrolls().offset(&reveal_area);
         if start < offset { Some(start) } else if start + w > offset + width { Some(start + w - width) } else { None }
     };
-    let content_key = keys.content;
+    let content_key = keys.content.clone();
+    let reveal = std::rc::Rc::new(reveal);
     let mut content = row().h(style.metrics.tab_height);
     for (i, tab) in tabs.iter().enumerate() {
         let span = spans[i];
-        let shows = move |st: &S| reveal(st, span);
+        let shows_reveal = reveal.clone();
+        let shows = move |st: &S| shows_reveal(st, span);
         // Jewel's `LaunchedEffect` on the selected tab's coordinates: the selected tab is scrolled
         // into view once it is laid out, however it came to be selected, the app's own state
         // included, and again when it moves in its row (a tab before it closes). A marker keyed by
@@ -107,8 +111,9 @@ pub fn tab_strip<S: HasIx + HasScrolls, F: TabAction<S>, C: TabAction<S>>(s: &S,
         // shown from where it really is. A scroll moves the marker but not the tab's place in its
         // row, so the strip stays where the user scrolls it.
         let marker = (i == selected).then(|| {
-            let tab_key = tab.key;
+            let tab_key = tab.key.clone();
             let place = span.map_or("?".into(), |(x, w)| format!("{}+{}", x.round(), w.round()));
+            let (area_key, content_key, reveal) = (area_key.clone(), content_key.clone(), reveal.clone());
             el().key(format!("{tab_key}#shown@{place}")).a11y_hidden()
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .on_layout_tx(move |st: &mut S, _, tx| {
@@ -116,26 +121,28 @@ pub fn tab_strip<S: HasIx + HasScrolls, F: TabAction<S>, C: TabAction<S>>(s: &S,
                     // Within half a point, as Rune reports layout: a scroll can shift the span's
                     // arithmetic by a rounding error, and that is not the tab moving.
                     let near = |a: f32, b: f32| (a - b).abs() < 0.5;
-                    if st.scrolls().revealed(area_key).is_some_and(|(k, (x, w))| k == tab_key && near(x, at.0) && near(w, at.1)) { return }
-                    st.scrolls().set_revealed(area_key, tab_key, at);
-                    if let Some(x) = reveal(st, span) { tx.instant(); tx.scroll_to_x(content_key, x) }
+                    if st.scrolls().revealed(&area_key).is_some_and(|(k, (x, w))| k == tab_key && near(x, at.0) && near(w, at.1)) { return }
+                    st.scrolls().set_revealed(&area_key, tab_key.clone(), at);
+                    if let Some(x) = reveal(st, span) { tx.instant(); tx.scroll_to_x(content_key.as_str(), x) }
                 })
         });
-        content = content.child(tab_el(s, t, icons, scale, kind, style, tab, i == selected, i, shows, content_key, actions, marker));
+        content = content.child(tab_el(s, t, icons, scale, kind, style, tab, i == selected, i, shows, content_key.clone(), actions, marker));
     }
-    let scroll_keys = ScrollKeys { container: keys.area, content: keys.content, scrollbar: keys.scrollbar };
+    let scroll_keys = ScrollKeys { container: keys.area.clone(), content: keys.content.clone(), scrollbar: keys.scrollbar.clone() };
     let n = tabs.len();
     // Selects tab `i` and shows it.
-    let select = move |st: &mut S, i: usize, tx: &mut rune::Tx, spans: &[Option<(f32, f32)>]| {
+    let select_content = content_key.clone();
+    let select = std::rc::Rc::new(move |st: &mut S, i: usize, tx: &mut rune::Tx, spans: &[Option<(f32, f32)>]| {
         tx.instant();
         let to = reveal(st, spans.get(i).copied().flatten());
         (actions.on_select)(st, i);
-        if let Some(x) = to { tx.scroll_to_x(content_key, x) }
-    };
+        if let Some(x) = to { tx.scroll_to_x(select_content.as_str(), x) }
+    });
+    let select_up = select.clone();
     let (down_spans, up_spans) = (spans.clone(), spans);
     // The strip that takes focus lies behind the tabs, not around them: Rune focuses the focusable
     // element around a pressed one, and a press on a Jewel tab leaves focus where it was.
-    let focus = el().key(keys.strip).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+    let focus = el().key(keys.strip.as_str()).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .focusable(n > 0).no_focus_ring()
         .on_key(move |st: &mut S, k, tx| {
             let i = match k.key { Key::Left => (selected + n - 1) % n, Key::Right => (selected + 1) % n, _ => return false };
@@ -144,7 +151,7 @@ pub fn tab_strip<S: HasIx + HasScrolls, F: TabAction<S>, C: TabAction<S>>(s: &S,
         })
         .on_key_up(move |st: &mut S, k, tx| {
             let i = match k.key { Key::Home => 0, Key::End => n - 1, _ => return false };
-            select(st, i, tx, &up_spans);
+            select_up(st, i, tx, &up_spans);
             true
         });
     let area = horizontal_scroll_with_top_bar(s, cx, t, scale, scroll_keys, scrollbar, content).role("presentation").w_full().h_full();
@@ -155,19 +162,19 @@ pub fn tab_strip<S: HasIx + HasScrolls, F: TabAction<S>, C: TabAction<S>>(s: &S,
 /// Jewel's `TabImpl`.
 #[allow(clippy::too_many_arguments)]
 fn tab_el<S: HasIx + HasScrolls, F: TabAction<S>, C: TabAction<S>>(s: &S, t: &Theme, icons: &Icons, scale: f32, kind: TabKind, style: &TabStyle, tab: &TabItem,
-                                 selected: bool, index: usize, reveal: impl Fn(&S) -> Option<f32> + 'static, content_key: &'static str,
+                                 selected: bool, index: usize, reveal: impl Fn(&S) -> Option<f32> + 'static, content_key: UiKey,
                                  actions: TabActions<S, F, C>, marker: Option<El>) -> El {
     // A tab is always enabled, and never active: Jewel's `TabStripState` never turns active. The
     // pointer over the close icon is over the tab too, as Compose's nested hover is.
-    let st = s.ix().state(tab.key, true).with_selected(selected);
-    let over_close = s.ix().state(tab.close_key, true).hovered;
+    let st = s.ix().state(&tab.key, true).with_selected(selected);
+    let over_close = s.ix().state(&tab.close_key, true).hovered;
     let st = super::ComponentState { active: false, hovered: st.hovered || over_close, ..st };
     let (c, m) = (&style.colors, &style.metrics);
     let content_color = c.content_for(st).unwrap_or(t.content_color);
     let alpha = t.tab.editor.content_alpha.content_for(st);
     // The tab carries the label as its name, as Jewel merges a tab's text into the tab, so the text
     // isn't a node of its own in the accessibility tree (#255).
-    let label = text(tab.label).font(t.body()).rounded_lines().trim_lines().color(content_color.alpha(content_color.a * alpha)).a11y_hidden();
+    let label = text(tab.label.clone()).font(t.body()).rounded_lines().trim_lines().color(content_color.alpha(content_color.a * alpha)).a11y_hidden();
     // Jewel's `SimpleTabContent`: the icon, then the label, in a row that takes the content alpha.
     // The two don't overlap, so the icon's own opacity draws what the row's would.
     let content = match tab.icon {
@@ -175,7 +182,7 @@ fn tab_el<S: HasIx + HasScrolls, F: TabAction<S>, C: TabAction<S>>(s: &S, t: &Th
             .child(icons.icon_key(key, t.is_dark, 16.0, scale).opacity(alpha)).child(label),
         None => label,
     };
-    let mut r = row().key(tab.key).role("tab").label(tab.label).h(m.tab_height)
+    let mut r = row().key(tab.key.as_str()).role("tab").label(tab.label.clone()).h(m.tab_height)
         .pl(m.tab_padding.start).pr(m.tab_padding.end).gap(m.close_content_gap).center_y()
         .child(content);
     if let Some(bg) = c.background_for(st) { r = r.fill(bg); }
@@ -185,20 +192,20 @@ fn tab_el<S: HasIx + HasScrolls, F: TabAction<S>, C: TabAction<S>>(s: &S, t: &Th
     }
     let shows_close = match kind { TabKind::Default => tab.closable, TabKind::Editor => tab.closable && (st.hovered || selected) };
     if shows_close {
-        let close_state = s.ix().state(tab.close_key, true);
+        let close_state = s.ix().state(&tab.close_key, true);
         let hints = IconHints::int_ui(t.is_dark);
         let path = pick(icons, &hints, style.icons.close.new_ui_path, &[stateful_suffix(close_state)], 16.0, scale);
         // A button named "Close tab" in the accessibility tree, as Jewel's (TabImpl), which Tab
         // doesn't stop at: it isn't focusable (#253).
-        let close = super::interactive::<S>(el().key(tab.close_key).role("button").label("Close tab").size(16.0, 16.0)
-            .child(icons.icon(&path, t.is_dark, 16.0, scale)), tab.close_key, true)
+        let close = super::interactive::<S>(el().key(tab.close_key.as_str()).role("button").label("Close tab").size(16.0, 16.0)
+            .child(icons.icon(&path, t.is_dark, 16.0, scale)), tab.close_key.clone(), true)
             .on_press_tx(move |st: &mut S, tx| { tx.instant(); (actions.on_close)(st, index) });
         r = r.child(close);
     } else if tab.closable {
         r = r.child(el().size(16.0, 16.0));
     }
     if let Some(m) = marker { r = r.child(m); }
-    let r = super::interactive::<S>(r.no_focus_ring(), tab.key, true);
+    let r = super::interactive::<S>(r.no_focus_ring(), tab.key.clone(), true);
     r.pointer_buttons([rune::PointerButton::Middle]).on_press_tx(move |st: &mut S, tx| {
         tx.instant();
         // Jewel's `onPointerEvent(Release)`: the middle button closes the tab, closable or not,
@@ -209,7 +216,7 @@ fn tab_el<S: HasIx + HasScrolls, F: TabAction<S>, C: TabAction<S>>(s: &S, t: &Th
         }
         let to = reveal(st);
         (actions.on_select)(st, index);
-        if let Some(x) = to { tx.scroll_to_x(content_key, x) }
+        if let Some(x) = to { tx.scroll_to_x(content_key.as_str(), x) }
     })
 }
 
@@ -227,8 +234,8 @@ mod tests {
     }
     impl HasScrolls for St { fn scrolls(&self) -> &Scrolls { &self.scrolls } }
 
-    const KEYS: TabStripKeys = TabStripKeys { strip: "t", area: "t_area", content: "t_row", scrollbar: "t_bar" };
-    macro_rules! tab { ($k:literal) => { TabItem { key: $k, close_key: concat!($k, "_close"), label: $k, icon: None, closable: true } }; }
+    const KEYS: TabStripKeys = TabStripKeys { strip: crate::ruwel::UiKey::lit("t"), area: crate::ruwel::UiKey::lit("t_area"), content: crate::ruwel::UiKey::lit("t_row"), scrollbar: crate::ruwel::UiKey::lit("t_bar") };
+    macro_rules! tab { ($k:literal) => { TabItem { key: UiKey::lit($k), close_key: UiKey::lit(concat!($k, "_close")), label: Label::Borrowed($k), icon: None, closable: true } }; }
     const TABS: [TabItem; 6] = [tab!("Tab 1"), tab!("Tab 2"), tab!("Tab 3"), tab!("Tab 4"), tab!("Tab 5"), tab!("Tab 6")];
 
     fn view(s: &St, cx: &mut Cx<St>) -> El {
@@ -259,8 +266,8 @@ mod tests {
         }
         impl HasScrolls for Rows { fn scrolls(&self) -> &Scrolls { &self.scrolls } }
         const ROW_KEYS: [TabStripKeys; 2] = [
-            TabStripKeys { strip: "t0", area: "t0_area", content: "t0_row", scrollbar: "t0_bar" },
-            TabStripKeys { strip: "t1", area: "t1_area", content: "t1_row", scrollbar: "t1_bar" },
+            TabStripKeys { strip: crate::ruwel::UiKey::lit("t0"), area: crate::ruwel::UiKey::lit("t0_area"), content: crate::ruwel::UiKey::lit("t0_row"), scrollbar: crate::ruwel::UiKey::lit("t0_bar") },
+            TabStripKeys { strip: crate::ruwel::UiKey::lit("t1"), area: crate::ruwel::UiKey::lit("t1_area"), content: crate::ruwel::UiKey::lit("t1_row"), scrollbar: crate::ruwel::UiKey::lit("t1_bar") },
         ];
         const ROW_TABS: [[TabItem; 2]; 2] = [[tab!("A 1"), tab!("A 2")], [tab!("B 1"), tab!("B 2")]];
         fn rows_view(s: &Rows, cx: &mut Cx<Rows>) -> El {
@@ -287,7 +294,7 @@ mod tests {
     /// The selected tab's span in the strip's viewport, as `[start, end]`.
     fn shown(rt: &Runtime<St>) -> [f32; 2] {
         let rect = |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect).expect(key);
-        let (area, tab) = (rect(KEYS.area), rect(rt.state.tabs[rt.state.selected].key));
+        let (area, tab) = (rect(&KEYS.area), rect(&rt.state.tabs[rt.state.selected].key));
         [tab[0] - area[0], tab[0] + tab[2] - area[0] - area[2]]
     }
 
@@ -348,8 +355,8 @@ mod tests {
     #[test]
     fn an_icon_comes_before_the_label_with_the_content_spacing() {
         use crate::ruwel::icons::AllIconsKeys;
-        let plain = TabItem { key: "plain", close_key: "plain_close", label: "Same", icon: None, closable: false };
-        let iconed = TabItem { key: "iconed", icon: Some(AllIconsKeys::General::Settings), close_key: "iconed_close", ..plain };
+        let plain = TabItem { key: crate::ruwel::UiKey::lit("plain"), close_key: crate::ruwel::UiKey::lit("plain_close"), label: std::borrow::Cow::Borrowed("Same"), icon: None, closable: false };
+        let iconed = TabItem { key: crate::ruwel::UiKey::lit("iconed"), icon: Some(AllIconsKeys::General::Settings), close_key: crate::ruwel::UiKey::lit("iconed_close"), ..plain.clone() };
         let rt = strip_of(vec![plain, iconed], 0);
         let rect = |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect).expect(key);
         let m = &Theme::light().tab.default.metrics;
@@ -396,5 +403,51 @@ mod tests {
         for _ in 0..60 { rt.frame(1.0 / 60.0); }
         assert!(offset(&rt) > 0.0, "the strip scrolls to the moved tab");
         assert!(shown(&rt)[1] <= 0.5, "the moved tab shows whole: {:?}", shown(&rt));
+    }
+
+    /// A tab strip built from the app's open documents (#585): the strip's keys come from a window
+    /// id, and each tab's key, close key and label from a document, all at run time. End selects the
+    /// last document's tab and scrolls it into view, and its close icon closes it.
+    #[test]
+    fn a_strip_of_open_documents() {
+        struct Doc { id: u32, name: String }
+        struct Win { ix: Ix, icons: Icons, scrolls: Scrolls, window: u32, docs: Vec<Doc>, selected: usize }
+        impl HasIx for Win {
+            fn ix(&self) -> &Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+        }
+        impl HasScrolls for Win { fn scrolls(&self) -> &Scrolls { &self.scrolls } }
+        fn keys(w: u32) -> TabStripKeys {
+            let k = |p: &str| UiKey::from(format!("win{w}_{p}"));
+            TabStripKeys { strip: k("strip"), area: k("area"), content: k("row"), scrollbar: k("bar") }
+        }
+        fn win_view(s: &Win, cx: &mut Cx<Win>) -> El {
+            let scale = cx.env().scale;
+            let t = Theme::light();
+            let bar = t.scrollbar.tab_strip_style(ScrollbarPlatform::MacOs, VisibilityKind::AlwaysVisible, TrackClickBehavior::JumpToSpot);
+            let tabs: Vec<TabItem> = s.docs.iter().map(|d| TabItem { key: format!("doc{}", d.id).into(), close_key: format!("doc{}_close", d.id).into(),
+                label: d.name.clone().into(), icon: None, closable: true }).collect();
+            let actions = TabActions::new(|s: &mut Win, i| s.selected = i, |s: &mut Win, i| { s.docs.remove(i); s.selected = s.selected.min(s.docs.len().saturating_sub(1)) });
+            col().child(tab_strip(s, cx, &t, &s.icons, scale, keys(s.window), TabKind::Default, &t.tab.default, &bar, &tabs, s.selected, actions).w(200.0))
+        }
+        let docs = (1..=8).map(|id| Doc { id, name: format!("Document {id}.md") }).collect();
+        let st = Win { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), scrolls: Scrolls::default(), window: 3, docs, selected: 0 };
+        let mut rt = crate::ruwel::fonts::runtime(st, win_view, (400.0, 100.0), Env::new(false, 2.0));
+        for _ in 0..10 { rt.frame(1.0 / 60.0); }
+        // The last tab is past the strip's end: End selects it, and the strip scrolls it into view.
+        let (x, y) = rt.find("doc1").unwrap();
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.frame(0.3); rt.pointer_up(x, y);
+        for i in 0..6 { rt.frame(0.4 + f64::from(i) / 60.0); }
+        let end = rune::KeyEvent { key: Key::End, mods: rune::Mods::default() };
+        rt.key(end.clone()); rt.key_up(end);
+        for i in 0..20 { rt.frame(0.6 + f64::from(i) / 60.0); }
+        assert_eq!(rt.state.selected, 7);
+        assert!(rt.state.scrolls.offset("win3_area") > 0.0, "the strip scrolled to the last document");
+        // Its close icon closes it.
+        let (x, y) = rt.find("doc8_close").expect("the selected tab shows its close icon");
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.frame(1.2); rt.pointer_up(x, y);
+        for i in 0..6 { rt.frame(1.3 + f64::from(i) / 60.0); }
+        assert_eq!(rt.state.docs.len(), 7);
+        assert!(rt.state.docs.iter().all(|d| d.id != 8));
     }
 }
