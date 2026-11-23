@@ -1,0 +1,8 @@
+{
+  "name": "hover",
+  "doc": "The rows hold their places as the pointer moves over a text and a control: hover changes colours, not where a baseline puts anything. Steps with `snap` are captured as images on both sides and compared.",
+  "steps": [
+    {"op": "move", "key": "bl_h0", "snap": "real_title_hover"},
+    {"op": "move", "key": "blc_button", "snap": "real_button_hover"}
+  ]
+}

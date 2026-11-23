@@ -183,6 +183,7 @@ registry! {
     text_field_slots,
     text_areas,
     glyph_offsets,
+    baseline_row,
     on_off_buttons,
 }
 

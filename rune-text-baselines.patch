@@ -1,0 +1,192 @@
+diff --git a/crates/rune/src/el/layout.rs b/crates/rune/src/el/layout.rs
+index 7f8855b..c2f2db4 100644
+--- a/crates/rune/src/el/layout.rs
++++ b/crates/rune/src/el/layout.rs
+@@ -315,6 +315,21 @@ impl El {
+         self.style.set_align_items(AlignItems::CENTER);
+         self
+     }
++    /// Align children by their first baseline on the cross axis (CSS `align-items: baseline`,
++    /// Compose's `Modifier.alignByBaseline()` on each child of a `Row`). A text child's baseline is
++    /// its first line's, where it paints it; a box's is its first child's; a child with none aligns
++    /// its bottom edge.
++    #[inline]
++    pub fn items_baseline(mut self) -> Self {
++        self.set_items_baseline();
++        self
++    }
++    /// [`El::items_baseline`] in place.
++    #[inline]
++    pub fn set_items_baseline(&mut self) -> &mut Self {
++        self.style.set_align_items(AlignItems::BASELINE);
++        self
++    }
+     /// Stretch children across the cross axis (CSS `align-items: stretch`).
+     #[inline]
+     pub fn items_stretch(mut self) -> Self {
+@@ -327,6 +342,19 @@ impl El {
+         self.style.set_align_items(AlignItems::STRETCH);
+         self
+     }
++    /// This element aligns by its first baseline with the other baseline-aligned children of its
++    /// row (CSS `align-self: baseline`), whatever the row's [`El::items_baseline`].
++    #[inline]
++    pub fn self_baseline(mut self) -> Self {
++        self.set_self_baseline();
++        self
++    }
++    /// [`El::self_baseline`] in place.
++    #[inline]
++    pub fn set_self_baseline(&mut self) -> &mut Self {
++        self.style.set_align_self(Some(AlignSelf::BASELINE));
++        self
++    }
+     /// This element's own cross-axis alignment (CSS `align-self`).
+     #[inline]
+     pub fn self_start(mut self) -> Self {
+diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
+index aefa908..a90cce8 100644
+--- a/crates/rune/src/runtime.rs
++++ b/crates/rune/src/runtime.rs
+@@ -295,6 +295,9 @@ mod line_clamp_tests;
+ #[path = "runtime/line_trim_tests.rs"]
+ mod line_trim_tests;
+ #[cfg(test)]
++#[path = "runtime/baseline_tests.rs"]
++mod baseline_tests;
++#[cfg(test)]
+ #[path = "runtime/read_only_input_tests.rs"]
+ mod read_only_input_tests;
+ #[cfg(test)]
+diff --git a/crates/rune/src/runtime/baseline_tests.rs b/crates/rune/src/runtime/baseline_tests.rs
+new file mode 100644
+index 0000000..6cc252d
+--- /dev/null
++++ b/crates/rune/src/runtime/baseline_tests.rs
+@@ -0,0 +1,43 @@
++//! `El::items_baseline`: a row puts its children's first baselines on one line, as Compose's
++//! `Modifier.alignByBaseline()` does in a `Row`, with each text's baseline where Compose reports
++//! it: on a whole device pixel, below a line height rounded the way Skia rounds it.
++use super::*;
++use crate::{Cx, El, Env, TextStyle, el, row, text};
++
++const SCALE: f32 = 2.0;
++
++#[derive(Default)]
++struct S { baseline: bool }
++
++/// One trimmed line on whole pixels, as Jewel's `Text` lays it out.
++fn line(key: &'static str, s: &'static str, style: TextStyle) -> El {
++    text(s).key(key).font(style).rounded_lines().trim_lines()
++}
++
++fn view(s: &S, _: &mut Cx<S>) -> El {
++    // Jewel's small, h0, default and h2 text styles: Inter at 11, 25, 13 and 18 on 14, 31, 17 and
++    // 23 point lines. The last sits in a box with padding above it, which takes its baseline.
++    let r = row().key("row").padding(12.0).gap(8.0)
++        .child(line("a", "Small", TextStyle::new(11.0, 400.0).lh(14.0)))
++        .child(line("b", "Title", TextStyle::new(25.0, 700.0).lh(31.0)))
++        .child(line("c", "Body", TextStyle::new(13.0, 400.0).lh(17.0)))
++        .child(el().key("d").pt(6.0).child(line("d_text", "Boxed", TextStyle::new(18.0, 400.0).lh(23.0))));
++    if s.baseline { r.items_baseline() } else { r.items_start() }
++}
++
++fn tops(baseline: bool) -> [f32; 4] {
++    let mut rt = Runtime::new(S { baseline }, view, (400.0, 200.0), Env::new(true, SCALE));
++    rt.frame(0.0);
++    rt.frame(0.0);
++    let top = |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap().rect[1];
++    [top("a"), top("b"), top("c"), top("d")]
++}
++
++#[test]
++fn a_baseline_row_places_its_texts_where_compose_does() {
++    // Where Jewel's `Row` with `Modifier.alignByBaseline()` puts the same four, measured from the
++    // oracle's baseline_row fixture: Compose reports first baselines of 22, 48, 25 and 35 px at 2x.
++    assert_eq!(tops(true), [25.0, 12.0, 23.5, 12.5]);
++    // At the start, every child's top is the row's.
++    assert_eq!(tops(false), [12.0; 4]);
++}
+diff --git a/crates/rune/src/runtime/commit/text_layout.rs b/crates/rune/src/runtime/commit/text_layout.rs
+index 3b856f2..3a3b339 100644
+--- a/crates/rune/src/runtime/commit/text_layout.rs
++++ b/crates/rune/src/runtime/commit/text_layout.rs
+@@ -372,7 +372,10 @@ pub(super) fn edited(was: &str, now: &str) -> bool {
+ pub(super) fn compute_layout(taffy: &mut LayoutEngine, root: SlotId, room: Size<AvailableSpace>, nodes: &[Node], text: &mut TextSystem, scale: f32) {
+     text.forget_diff();
+     taffy.compute_layout(root, room, |inputs, ctx, style| {
+-        taffy::compute_leaf_layout(inputs, style, |_, _| 0.0, |known, avail| {
++        // The first line's baseline below the content box's top, in points, for a row that aligns
++        // its children by baseline (`El::items_baseline`): where paint puts it (`Node::text_top`).
++        let mut baseline = None;
++        let mut out = taffy::compute_leaf_layout(inputs, style, |_, _| 0.0, |known, avail| {
+             let Some(i) = ctx else { return Size::ZERO };
+             let Some(spec) = nodes[i].text.as_ref() else {
+                 return picture_size(known, avail, nodes[i].cold.get().and_then(|c| c.pixel_aspect).unwrap_or(0.0));
+@@ -391,6 +394,7 @@ pub(super) fn compute_layout(taffy: &mut LayoutEngine, root: SlotId, room: Size<
+             if let Some((run, at)) = &spec.cold.advance_in {
+                 let r = text.run_layout(run, spec.style, scale);
+                 if let Some(w) = r.advance(*at, scale) {
++                    baseline = first_baseline(TextFlow::Single(&r.layout), spec, scale);
+                     return Size {
+                         width: known.width.unwrap_or(w),
+                         height: known.height.unwrap_or(crate::text::text_height(TextFlow::Single(&r.layout), spec, scale) / scale),
+@@ -399,6 +403,7 @@ pub(super) fn compute_layout(taffy: &mut LayoutEngine, root: SlotId, room: Size<
+             }
+             let laid = text.layout_text(spec, nodes[i].input.is_some(), scale, w.map(|w| w * scale + FIT_SLACK), parley::Alignment::Start, nodes[i].text_layout.as_ref());
+             let l = laid.view();
++            baseline = first_baseline(l, spec, scale);
+             // Spaces hanging past a wrapped line's end take no room, as in CSS.
+             let mut lw = text_width(if w.is_some() { l.width() } else { l.full_width() }) / scale;
+             if (spec.truncate || spec.truncate_fade || spec.max_lines > 0)
+@@ -413,10 +418,36 @@ pub(super) fn compute_layout(taffy: &mut LayoutEngine, root: SlotId, room: Size<
+                     None => crate::text::text_height(l, spec, scale),
+                 } / scale),
+             }
+-        })
++        });
++        if let Some(b) = baseline {
++            use taffy::{CoreStyle, ResolveOrZero};
++            let top = style.padding().resolve_or_zero(inputs.parent_size.width, &|_, _| 0.0).top
++                + style.border().resolve_or_zero(inputs.parent_size.width, &|_, _| 0.0).top;
++            out.baselines.first = Some(top + b);
++        }
++        out
+     });
+ }
+ 
++/// The first line's baseline of `l` below the top of its text, in points, as Compose reports a
++/// text's `FirstBaseline`: where paint places it, less the leading the line loses to
++/// [`El::trim_lines`](crate::El::trim_lines), on the nearest whole device pixel. Skia rounds a line's
++/// height to whole pixels and puts what the rounding adds or takes above the baseline, so one
++/// trimmed line on whole pixels ([`El::rounded_lines`](crate::El::rounded_lines)) has its baseline at
++/// its height less its descent: Inter 11 at 2x is 26.62 px tall, laid out 27, and its baseline is
++/// 21.69 px down, not the 21.31 of its ascent. None for a stack of paragraphs, or no line.
++fn first_baseline(l: TextFlow<'_>, spec: &TextSpec, scale: f32) -> Option<f32> {
++    let TextFlow::Single(single) = l else { return None };
++    let line = single.lines().next()?;
++    let mut b = line.metrics().baseline - crate::text::top_trim(l, spec);
++    if spec.cold.trim_lines && !spec.exact_lines && single.len() == 1 {
++        let (top, bottom) = crate::text::line_trim(single);
++        let exact = single.height().max(spec.style.line_px() * scale) - top - bottom;
++        b += crate::text::text_height(l, spec, scale) - exact;
++    }
++    Some(b.round() / scale)
++}
++
+ /// A measured picture's size (`flatten::Picture::Measured`): the side it's given, and the other
+ /// from its image's `ratio`; with neither given, as wide as its room.
+ fn picture_size(known: Size<Option<f32>>, avail: Size<AvailableSpace>, ratio: f32) -> Size<f32> {
+diff --git a/crates/rune/src/text.rs b/crates/rune/src/text.rs
+index aca1434..f346318 100644
+--- a/crates/rune/src/text.rs
++++ b/crates/rune/src/text.rs
+@@ -100,7 +100,7 @@ mod underline;
+ mod line_metrics;
+ mod windfoil;
+ pub use line_metrics::{last_line_fill, layout_height, stream_height_lag};
+-pub(crate) use line_metrics::{caret_line, height_to_line, spec_height, text_height, top_trim, trim_box};
++pub(crate) use line_metrics::{caret_line, height_to_line, line_trim, spec_height, text_height, top_trim, trim_box};
+ pub(crate) use underline::{underline_band, underline_edges};
+ pub use case::TextCase;
+ pub use hash::text_hash;

@@ -1,5 +1,6 @@
 {
   "harness_only": {
+    "baseline_row": "a layout fixture for rows aligned by baseline (#556), not a component",
     "glyph_offsets": "a measuring fixture for where glyphs land at fractional pens (#449), not a component",
     "remount": "a behaviour fixture for a control that unmounts and mounts again (#555), not a component"
   },

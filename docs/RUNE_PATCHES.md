@@ -22,6 +22,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-popup-macos.patch`, `rune-popup-windows.patch`, `rune-popup-x11.patch`, `rune-popup-wayland.patch` | One native popup host per platform, prototypes; X11 and Wayland need `winit-popup.patch` (#387). The Wayland host reads touches on its popups' surfaces (#436) |
 | `rune-popup-probe.patch` | What `popup_host_probe` measures of the macOS popup host (#387) |
 | `rune-focus-fallback.patch` | `Runtime::set_focus_fallback` and `App::focus_fallback`: focus whose element leaves the tree can go nowhere, as in Compose (#532) |
+| `rune-text-baselines.patch` | `El::items_baseline` and `El::self_baseline`: a row aligns its children by their first baselines, as Compose's `Modifier.alignByBaseline()` (#556) |
 | `rune-whole-pixel-widths.patch` | `rune::text::set_whole_pixel_widths`: text widths rounded up to whole device pixels, as Compose sizes a paragraph (#532) |
 | `rune-popup-headless.patch` | A headless run that stands in for a native popup host (`--popup-screen MARGIN`): popups placed on a virtual screen, not drawn by the window, and written by `--snap` as frames of their own with `<snap>.popups.json` (#389) |
 | `rune-popup-outside-click.patch` | `El::on_any_release`, and `PopupInput::AfterClick`: a popup the app dismisses itself after a click outside it, as Jewel's native popups are (#389) |
@@ -882,6 +883,50 @@ Rune's `focus_falls_back_to_a_neighbour_by_default` and
 `the_context_menu_takes_the_steps_jewels_does` fail with the fallback on. The patch changes
 `app.rs`, `app/config.rs` and `window/spec.rs`, which `rune-skia-pens.patch` changes too, and
 `runtime/input/focus.rs`, which `rune-caret-follow.patch` changes; it goes on last.
+
+## rune-text-baselines.patch
+
+This patch lets a row align its children by their first baselines, as Compose's
+`Modifier.alignByBaseline()` does in a `Row` (#556). Jewel aligns a label beside a field this way,
+and a row of texts in several sizes needs it: aligned at the top, a small text sits high beside a
+big one, and aligned at the bottom it is still off by the difference of their descents. Rune lays
+out with Taffy, which already aligns flex items by baseline (`AlignItems::BASELINE`), and takes a
+box's baseline from its first child, but Rune's text leaves reported none, so Taffy aligned their
+bottom edges.
+
+`El::items_baseline` and `El::self_baseline` set `align-items` and `align-self` to `baseline`.
+`compute_layout` in `runtime/commit/text_layout.rs` gives a text leaf its first baseline: its top
+padding and border, then its first line's baseline less the leading `El::trim_lines` takes off.
+Compose reports a text's `FirstBaseline` in whole pixels, and from Skia's line, whose height Skia
+rounds to whole pixels with what the rounding adds or takes above the baseline. So for one trimmed
+line on whole pixels (`El::rounded_lines`), the baseline is the line's rounded height less its
+descent, not the font's ascent where Rune paints it, and it goes to the nearest whole device pixel.
+The patch also makes `text::line_trim` visible in the crate, in `text.rs`, for that height.
+
+The baseline_row fixture measures it, at 2x: Jewel's small, h0 and default texts and an h2 text in a
+box with 6 points of padding above it, in a row with `alignByBaseline()` on each. Jewel puts their
+tops at 25, 12, 23.5 and 12.5 points; Compose reports first baselines of 21.69, 47.94, 24.73 and
+35.32 px, which it rounds to 22, 48, 25 and 35. Without the patch Ruwel could only align them at
+the top, all at 12, up to 13 points off; asking Taffy for baseline alignment without the baselines
+aligns their bottoms instead, at 28.5, 12, 26.5 and 14. With the font's ascent as the baseline (21.31, 48.44,
+25.19 and 34.88 px), the small text came out half a point below Jewel's. With the patch all four
+match Jewel's tops.
+
+The fixture's second row puts a text beside a default button, a text field and a link, each with
+`alignByBaseline()`: each gives its text's baseline and lands where Jewel puts it, the button and
+the field within a quarter of a point (Compose centres their text on a whole pixel before it reads
+the baseline, and Rune moves it there only as it places it). The third row puts a text beside a
+checkbox, which gives no baseline: Taffy takes a row's baseline from its first child, the
+checkbox's icon, and counts a child with none as its bottom edge, where Compose takes the
+baseline from the children that have one. The text there sits 7 points below Jewel's.
+
+Rune's `a_baseline_row_places_its_texts_where_compose_does` checks the four tops against Jewel's
+and fails without the patch. A stack of paragraphs (a by-paragraph text field) reports no baseline,
+and a text of more than one line takes its first line's baseline without Skia's rounding. The patch
+changes `runtime/commit/text_layout.rs` (also changed by `rune-line-trim.patch`,
+`rune-inline-box.patch` and `rune-whole-pixel-widths.patch`), `el/layout.rs` (also changed by
+`rune-on_focus_change.patch`), `runtime.rs`, to declare its test (also changed by the popup patches, `rune-popup-headless.patch` and
+`rune-popup-outside-click.patch` among them), and `text.rs`; it goes on last, after those.
 
 ## rune-windows-sys-061.patch
 

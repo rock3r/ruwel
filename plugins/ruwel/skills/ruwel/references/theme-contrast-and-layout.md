@@ -33,4 +33,6 @@
 ## Fonts, Line Trim, and DPI-Safe Icons
 
 - **Fonts:** Initialize windows with `ruwel::fonts::text_system()` and headless tests with `ruwel::fonts::runtime(...)` (`FAMILIES = ("Inter", "JetBrains Mono")`). Use `.font(t.body()).rounded_lines().trim_lines()` (`.trim_lines()` is a **Ruwel patch**) on UI labels so vertical alignment matches Jewel rows.
+- **Align mixed text sizes by baseline:** Where Compose has a `Row` with `Modifier.alignByBaseline()` on its children, such as a label column beside samples in other text styles (Jewel's Typography showcase), use `row().items_baseline()` (a **Ruwel patch**, `#556`). Top or bottom alignment leaves the smaller text off by the difference of the ascents or descents.
+- **One child by baseline:** In a row that centres or tops its children, put `.self_baseline()` on each child that Compose aligns by baseline; the others keep the row's alignment. Each text needs `.rounded_lines().trim_lines()` for its baseline to land where Compose puts it, and a box takes its first child's baseline.
 - **Icons and DPI scale:** Pass the active window `scale` to `Icons` helpers and size icons to integer pixel multiples that pass `ruwel::layout_lint` (`icon-pixel-grid`, `icon-raster-mismatch`). Do not stretch small bitmap icons across mismatched DPI scales.
