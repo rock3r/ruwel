@@ -7,15 +7,16 @@
 //! and at either end nothing changes. A held arrow's repeats are key presses, which the control
 //! ignores, so a held arrow selects once, on release. Space and Enter do nothing.
 use super::content::Content;
-use super::{HasIx, Theme, interactive};
+use super::{HasIx, Theme, UiKey, interactive};
 use rune::{El, row};
 
 /// A Jewel segmented control keyed `key`, with one button per `(key, label)` in `buttons` and the
-/// button at `selected` selected. `on_select` runs with a button's index when the pointer selects it
+/// button at `selected` selected. The keys may be built at run time (`impl Into<UiKey>`), and
+/// `buttons` may be a slice the app builds, such as a `Vec` from its data (#526). `on_select` runs with a button's index when the pointer selects it
 /// or an arrow key moves the selection to it; the app then selects it, as Jewel's `onSelect` asks.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn segmented_control<S: HasIx>(s: &S, t: &Theme, key: &'static str, buttons: &[(&'static str, impl AsRef<str>)],
+pub fn segmented_control<S: HasIx>(s: &S, t: &Theme, key: impl Into<UiKey>, buttons: &[(impl Into<UiKey> + Clone, impl AsRef<str>)],
                                    selected: usize, enabled: bool, on_select: impl Fn(&mut S, usize) + Clone + 'static) -> El {
     segmented_control_with(s, t, key, buttons, selected, enabled, on_select, |i, c| c.text(buttons[i].1.as_ref()))
 }
@@ -26,19 +27,20 @@ pub fn segmented_control<S: HasIx>(s: &S, t: &Theme, key: &'static str, buttons:
 /// label in `buttons` names it for accessibility.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn segmented_control_with<S: HasIx>(s: &S, t: &Theme, key: &'static str, buttons: &[(&'static str, impl AsRef<str>)],
+pub fn segmented_control_with<S: HasIx>(s: &S, t: &Theme, key: impl Into<UiKey>, buttons: &[(impl Into<UiKey> + Clone, impl AsRef<str>)],
                                         selected: usize, enabled: bool, on_select: impl Fn(&mut S, usize) + Clone + 'static,
                                         content: impl Fn(usize, &Content) -> El) -> El {
+    let key: UiKey = key.into();
     let ix = s.ix();
-    let st = ix.state(key, enabled);
+    let st = ix.state(&key, enabled);
     let (cm, cc) = (&t.segmented_control.metrics, &t.segmented_control.colors);
     let (bm, bc) = (&t.segmented_control_button.metrics, &t.segmented_control_button.colors);
     let control_focused = st.focused && enabled;
 
     let mut items = row().center_y();
     for (i, (button_key, label)) in buttons.iter().enumerate() {
-        let (button_key, label) = (*button_key, label.as_ref());
-        let bs = ix.state(button_key, enabled).with_selected(i == selected);
+        let (button_key, label): (UiKey, &str) = (button_key.clone().into(), label.as_ref());
+        let bs = ix.state(&button_key, enabled).with_selected(i == selected);
         let content = row().min_h(bm.min_size.height.unwrap_or(0.0))
             .pl(bm.segmented_button_padding.start).pr(bm.segmented_button_padding.end)
             .pt(bm.segmented_button_padding.top).pb(bm.segmented_button_padding.bottom).center()
@@ -49,13 +51,13 @@ pub fn segmented_control_with<S: HasIx>(s: &S, t: &Theme, key: &'static str, but
         // press, and keys a box around it that accessibility tools do not see, for its laid-out
         // size. The border is centred on the button's edge (`Stroke.Alignment.Center`).
         let b = row().role("radio").label(label).checked(i == selected).disabled(!enabled)
-            .radius(radius(bm.corner_size, button_key, bm.min_size.height.unwrap_or(0.0))).fill(bc.background_for(bs, control_focused))
+            .radius(radius(bm.corner_size, &button_key, bm.min_size.height.unwrap_or(0.0))).fill(bc.background_for(bs, control_focused))
             .outline(bm.border_width, -bm.border_width / 2.0, bc.border_for(bs, control_focused))
             .child(content);
-        let b = interactive::<S>(b, button_key, enabled);
+        let b = interactive::<S>(b, button_key.clone(), enabled);
         let pick = on_select.clone();
         let b = if enabled { b.on_press_tx(move |s: &mut S, tx| { tx.instant(); pick(s, i) }) } else { b };
-        items = items.child(row().key(button_key).role("none").child(b));
+        items = items.child(row().key(button_key.as_str()).role("none").child(b));
     }
 
     // The row takes focus and the arrows, as Jewel's `focusable` and `onKeyEvent` row does, and
@@ -66,18 +68,20 @@ pub fn segmented_control_with<S: HasIx>(s: &S, t: &Theme, key: &'static str, but
     let control_min_h = bm.min_size.height.unwrap_or(0.0) + 2.0 * cm.border_width;
     // Rune makes a node with pointer handlers a button, and Jewel's row is no button, so the row
     // only follows focus here; the box around it takes hover and press for the control's state.
-    let focus_row = row().key(key).focusable(enabled).no_focus_ring().padding(cm.border_width).center()
-        .radius(radius(cm.corner_size, key, control_min_h)).child(items);
+    let focus_row = row().key(key.as_str()).focusable(enabled).no_focus_ring().padding(cm.border_width).center()
+        .radius(radius(cm.corner_size, &key, control_min_h)).child(items);
     let focus_row = if !enabled { focus_row } else {
+        let focus_key = key.clone();
         focus_row
             .on_focus_change(move |s: &mut S, focused, tx| {
                 tx.instant();
                 let ix = s.ix_mut();
-                if focused { ix.focused = Some(key.into()) } else if ix.focused.as_deref() == Some(key) { ix.focused = None }
+                let is = |k: &Option<UiKey>| k.as_ref() == Some(&focus_key);
+                if focused { ix.focused = Some(focus_key.clone()) } else if is(&ix.focused) { ix.focused = None }
                 // As `interactive` does: losing focus ends a press the control holds.
                 if !focused {
-                    if ix.pressed.as_deref() == Some(key) { ix.pressed = None }
-                    if ix.press_left.as_deref() == Some(key) { ix.press_left = None }
+                    if is(&ix.pressed) { ix.pressed = None }
+                    if is(&ix.press_left) { ix.press_left = None }
                 }
             })
             // Arrow presses and their repeats are taken, so Rune does not move focus with them.
@@ -94,14 +98,14 @@ pub fn segmented_control_with<S: HasIx>(s: &S, t: &Theme, key: &'static str, but
     // goes around the box.
     // Jewel marks the buttons of a disabled control disabled, not the control itself. `role("none")`
     // keeps this pointer-tracking box from becoming an unnamed button around the radio buttons.
-    let b = row().role("none").radius(radius(cm.corner_size, key, control_min_h))
+    let b = row().role("none").radius(radius(cm.corner_size, &key, control_min_h))
         .outline(cm.border_width, -(cm.border_width + cm.border_width / 2.0), cc.border_for(st)).child(focus_row);
-    let b = interactive::<S>(b, key, enabled);
+    let b = interactive::<S>(b, key.clone(), enabled);
     // Jewel's focus outline (`Stroke.Alignment.Outside`) also goes around the box's shape shrunk by
     // the border width, so it starts one border width inside the box. Its box is always there, so
     // gaining focus does not move the focused row in the tree; without focus it draws nothing.
     let outline = if control_focused { t.global_metrics.outline_width } else { 0.0 };
-    row().radius(radius(cm.corner_size, key, control_min_h)).outline(outline, -cm.border_width, t.global_colors.outlines.focused).child(b)
+    row().radius(radius(cm.corner_size, &key, control_min_h)).outline(outline, -cm.border_width, t.global_colors.outlines.focused).child(b)
 }
 
 /// The radius of a corner on the element keyed `key`. Compose takes a percentage corner of the
@@ -199,5 +203,48 @@ mod tests {
         assert!(roles.iter().any(|(r, k, _)| r == "group" && k.as_deref() == Some("seg")), "{roles:?}");
         let radios: Vec<&str> = roles.iter().filter(|(r, _, _)| r == "radio-button").filter_map(|(_, _, l)| l.as_deref()).collect();
         assert_eq!(radios, vec!["Alpha", "Beta"]);
+    }
+
+    /// A segmented control built from the app's data (#526): its key and each button's key are
+    /// made at run time, and its buttons are a `Vec`. A press picks a button, the arrows move the
+    /// selection, and each control keeps its own focus and hover.
+    #[test]
+    fn keys_and_buttons_built_at_run_time() {
+        struct Doc { id: u32, views: Vec<String> }
+        struct Docs { ix: Ix, docs: Vec<Doc>, picked: Vec<usize> }
+        impl HasIx for Docs {
+            fn ix(&self) -> &Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+        }
+        fn docs_view(s: &Docs, _: &mut Cx<Docs>) -> El {
+            let t = Theme::light();
+            let mut c = col().padding(8.0).gap(8.0);
+            for (row, d) in s.docs.iter().enumerate() {
+                let buttons: Vec<(String, &str)> = d.views.iter().enumerate().map(|(i, v)| (format!("doc{}_view{i}", d.id), v.as_str())).collect();
+                c = c.child(segmented_control(s, &t, format!("doc{}", d.id), &buttons, s.picked[row], true,
+                    move |s: &mut Docs, i| s.picked[row] = i));
+            }
+            c
+        }
+        let views = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        let docs = vec![Doc { id: 7, views: views(&["Text", "Split", "Preview"]) }, Doc { id: 9, views: views(&["Text", "Preview"]) }];
+        let mut rt = crate::ruwel::fonts::runtime(Docs { ix: Ix::default(), docs, picked: vec![0, 0] }, docs_view, (320.0, 120.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        let (x, y) = rt.find("doc9_view1").unwrap();
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.frame(0.1);
+        rt.pointer_up(x, y);
+        rt.frame(0.2);
+        assert_eq!(rt.state.picked, [0, 1]);
+        // The press focused doc9 only; Left comes up and selects the button before.
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("doc9"));
+        let left = rune::KeyEvent { key: rune::Key::Left, mods: rune::Mods::default() };
+        rt.key(left.clone());
+        rt.frame(0.3);
+        rt.key_up(left);
+        rt.frame(0.4);
+        assert_eq!(rt.state.picked, [0, 0]);
+        assert_eq!(rt.state.ix.hovered.as_deref(), Some("doc9_view1"));
     }
 }
