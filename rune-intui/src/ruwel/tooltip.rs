@@ -173,7 +173,7 @@ impl PopupPositionProvider for AtCursor {
 /// `Tooltip`), drawn with `style`, around what `content` builds. Attach it at the window root, after
 /// everything it covers; it is `None` while the tooltip is closed.
 #[allow(clippy::too_many_arguments)]
-pub fn tooltip_popup<S: HasIx>(s: &S, cx: &Cx<S>, style: &TooltipStyle, placement: &FixedCursorPoint, area: &'static str, key: &'static str,
+pub fn tooltip_popup<S: HasIx>(s: &S, cx: &Cx<S>, style: &TooltipStyle, placement: &FixedCursorPoint, area: impl Into<super::UiKey>, key: impl Into<super::UiKey>,
                                state: &TooltipState, content: impl FnOnce() -> El) -> Option<El> {
     if !state.visible(s.ix().presses) { return None }
     let (_, cursor) = state.shown?;

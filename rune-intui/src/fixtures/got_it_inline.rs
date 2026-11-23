@@ -38,8 +38,8 @@ fn tip(name: &'static str, body: GotItBody<State>, max_width: Option<f32>) -> Go
         _ => ("gii_plain", "gii_plain_open", "gii_plain_body", "gii_plain_box"),
     };
     GotItTooltip {
-        key, anchor_key: anchor, container_key: Some(container),
-        content: GotItContent { body_key, body, header: None, icon_or_step: None, link: None, primary: None, secondary: None, max_width, timeout: None, image: None },
+        key: key.into(), anchor_key: anchor.into(), container_key: Some(container.into()),
+        content: GotItContent { body_key: body_key.into(), body, header: None, icon_or_step: None, link: None, primary: None, secondary: None, max_width, timeout: None, image: None },
         position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0, on_escape: None, on_show: None,
     }
 }

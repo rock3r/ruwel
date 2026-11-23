@@ -64,15 +64,15 @@ const PRIMARY: [fn(&mut State); 6] = [|s| s.log.push("gic_plain_primary"), |s| s
 /// What tooltip `i` holds.
 fn content(i: usize) -> GotItContent<State> {
     let n = TIPS[i].name;
-    let primary = Some(GotItButton { key: k(n, "primary"), label: "Got It".into(), action: Rc::new(PRIMARY[i]) });
+    let primary = Some(GotItButton { key: k(n, "primary").into(), label: "Got It".into(), action: Rc::new(PRIMARY[i]) });
     let body = match n { "long" => LONG, "narrow" => NARROW, _ => BODY };
     GotItContent {
-        body_key: k(n, "body"), body: body.into(),
-        header: (n == "header").then(|| (k(n, "header"), "Keyboard navigation")),
-        icon_or_step: (n == "header").then(|| (k(n, "step"), GotItIconOrStep::Step(1))),
-        link: (n == "link").then(|| GotItLink::Regular { key: k(n, "link"), label: "Learn more".into(), action: Rc::new(|s: &mut State| s.log.push("gic_link_link")) }),
+        body_key: k(n, "body").into(), body: body.into(),
+        header: (n == "header").then(|| (k(n, "header").into(), "Keyboard navigation".into())),
+        icon_or_step: (n == "header").then(|| (k(n, "step").into(), GotItIconOrStep::Step(1))),
+        link: (n == "link").then(|| GotItLink::Regular { key: k(n, "link").into(), label: "Learn more".into(), action: Rc::new(|s: &mut State| s.log.push("gic_link_link")) }),
         primary,
-        secondary: (n == "secondary").then(|| GotItButton { key: k(n, "secondary"), label: "Skip".into(), action: Rc::new(|s: &mut State| s.log.push("gic_secondary_secondary")) }),
+        secondary: (n == "secondary").then(|| GotItButton { key: k(n, "secondary").into(), label: "Skip".into(), action: Rc::new(|s: &mut State| s.log.push("gic_secondary_secondary")) }),
         max_width: (n == "narrow").then_some(200.0),
         timeout: None,
         image: None,
@@ -92,7 +92,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         if !s.shown[i] { continue }
         let c = content(i);
         let inner = || got_it_content(s, cx, &t, &s.icons, scale, &c, DISMISS[i]);
-        root = root.child(got_it_balloon(cx, &t.got_it_tooltip, k(tip.name, ""), k(tip.name, "open"), Some(k(tip.name, "box")),
+        root = root.child(got_it_balloon(cx, &t.got_it_tooltip, k(tip.name, ""), k(tip.name, "open"), Some(k(tip.name, "box").into()),
             GotItBalloonPosition::Below, (0.0, 1.0), 0.0, inner));
     }
     root

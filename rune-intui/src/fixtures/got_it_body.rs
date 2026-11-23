@@ -33,8 +33,8 @@ fn tip(name: &str, body: GotItBody<State>) -> GotItTooltip<State> {
         _ => ("gib2_long", "gib2_long_open", "gib2_long_body", "gib2_long_box"),
     };
     GotItTooltip {
-        key, anchor_key: anchor, container_key: Some(container),
-        content: GotItContent { body_key, body, header: None, icon_or_step: None, link: None, primary: None, secondary: None, max_width: None, timeout: None, image: None },
+        key: key.into(), anchor_key: anchor.into(), container_key: Some(container.into()),
+        content: GotItContent { body_key: body_key.into(), body, header: None, icon_or_step: None, link: None, primary: None, secondary: None, max_width: None, timeout: None, image: None },
         position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0, on_escape: None, on_show: None,
     }
 }

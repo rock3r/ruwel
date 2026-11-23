@@ -42,8 +42,8 @@ fn tip(name: &'static str, anchor_key: &'static str, primary: Option<GotItButton
         _ => ("gib_combo", "gib_combo_body", "gib_combo_box"),
     };
     GotItTooltip {
-        key, anchor_key, container_key: Some(container),
-        content: GotItContent { body_key, body: BODY.into(), header: None, icon_or_step: None, link: None, primary, secondary: None, max_width: None, timeout: None, image: None },
+        key: key.into(), anchor_key: anchor_key.into(), container_key: Some(container.into()),
+        content: GotItContent { body_key: body_key.into(), body: BODY.into(), header: None, icon_or_step: None, link: None, primary, secondary: None, max_width: None, timeout: None, image: None },
         position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0,
         on_escape: Some(Rc::new(on_escape)), on_show: Some(Rc::new(on_show)),
     }
@@ -52,7 +52,7 @@ fn tip(name: &'static str, anchor_key: &'static str, primary: Option<GotItButton
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = Theme::light();
     let scale = cx.env().scale;
-    let escape_tip = tip("escape", "gib_escape_open", Some(GotItButton { key: "gib_escape_primary", label: "Got It".into(), action: Rc::new(|s: &mut State| s.log.push("gib_escape_primary")) }),
+    let escape_tip = tip("escape", "gib_escape_open", Some(GotItButton { key: "gib_escape_primary".into(), label: "Got It".into(), action: Rc::new(|s: &mut State| s.log.push("gib_escape_primary")) }),
         |s| s.log.push("escape_shown"), |s| s.log.push("escape_escape"));
     let combo_tip = tip("combo", "gib_combo_field", None, |s| s.log.push("combo_shown"), |s| s.log.push("combo_escape"));
     let escape_button = button(s, &t, "gib_escape_open", "Escape", ButtonKind::Outlined, true, |s: &mut State| s.escape = !s.escape);

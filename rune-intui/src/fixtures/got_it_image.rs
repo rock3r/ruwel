@@ -42,8 +42,8 @@ fn tip(name: &str, text: &'static str, image: GotItImage, max_width: Option<f32>
         _ => ("gim_plain", "gim_plain_open", "gim_plain_body", "gim_plain_box"),
     };
     GotItTooltip {
-        key, anchor_key: anchor, container_key: Some(container),
-        content: GotItContent { body_key, body: text.into(), header: None, icon_or_step: None, link: None, primary: None, secondary: None,
+        key: key.into(), anchor_key: anchor.into(), container_key: Some(container.into()),
+        content: GotItContent { body_key: body_key.into(), body: text.into(), header: None, icon_or_step: None, link: None, primary: None, secondary: None,
             max_width, timeout: None, image: Some(image) },
         position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0, on_escape: None, on_show: None,
     }
@@ -52,8 +52,8 @@ fn tip(name: &str, text: &'static str, image: GotItImage, max_width: Option<f32>
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = Theme::light();
     let scale = cx.env().scale;
-    let border = tip("border", BORDER_TEXT, GotItImage { key: "gim_border_image", ..s.image.clone() }, Some(200.0));
-    let plain = tip("plain", PLAIN_TEXT, GotItImage { key: "gim_plain_image", show_border: false, ..s.image.clone() }, None);
+    let border = tip("border", BORDER_TEXT, GotItImage { key: "gim_border_image".into(), ..s.image.clone() }, Some(200.0));
+    let plain = tip("plain", PLAIN_TEXT, GotItImage { key: "gim_plain_image".into(), show_border: false, ..s.image.clone() }, None);
     let (border_anchor, border_balloon) = got_it_tooltip(s, cx, &t, &s.icons, scale, s.border, &border, |s| s.border = false,
         button(s, &t, "gim_border_open", "Border", ButtonKind::Outlined, true, |s: &mut State| s.border = !s.border));
     let (plain_anchor, plain_balloon) = got_it_tooltip(s, cx, &t, &s.icons, scale, s.plain, &plain, |s| s.plain = false,

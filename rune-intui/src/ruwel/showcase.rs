@@ -1010,8 +1010,8 @@ fn got_it_rich_tooltip(s: &App, cx: &Cx<App>, t: &Theme, icons: &Icons, scale: f
             .browser_link("sc_got_it_rich_browser", "This opens an external link", |s| s.got_it_picked = Some("Browser link")).append(".");
     }
     let tip = GotItTooltip {
-        key: "sc_got_it_rich", anchor_key: "sc_got_it_rich_open", container_key: None,
-        content: GotItContent { body_key: "sc_got_it_rich_body", body: b, header: None, icon_or_step: None, link: None,
+        key: "sc_got_it_rich".into(), anchor_key: "sc_got_it_rich_open".into(), container_key: None,
+        content: GotItContent { body_key: "sc_got_it_rich_body".into(), body: b, header: None, icon_or_step: None, link: None,
             primary: None, secondary: None, max_width: None, timeout: None,
             image: s.got_it_image.clone().filter(|_| show_image).map(|i| super::got_it::GotItImage { show_border: image_border, ..i }) },
         position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0, on_escape: None, on_show: None,
@@ -1026,7 +1026,7 @@ fn got_it_rich_tooltip(s: &App, cx: &Cx<App>, t: &Theme, icons: &Icons, scale: f
 fn got_it_tooltip(s: &App, cx: &Cx<App>, t: &Theme, icons: &Icons, scale: f32) -> (El, Option<El>) {
     use super::got_it::{GotItBalloonPosition, GotItTooltip};
     let tip = GotItTooltip {
-        key: "sc_got_it", anchor_key: "sc_got_it_open", container_key: None, content: got_it_tip(),
+        key: "sc_got_it".into(), anchor_key: "sc_got_it_open".into(), container_key: None, content: got_it_tip(),
         position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0,
         on_escape: Some(std::rc::Rc::new(|s: &mut App| s.got_it_picked = Some("Escape"))), on_show: None,
     };
@@ -1039,8 +1039,8 @@ fn got_it_tooltip(s: &App, cx: &Cx<App>, t: &Theme, icons: &Icons, scale: f32) -
 fn got_it_timed_tooltip(s: &App, cx: &Cx<App>, t: &Theme, icons: &Icons, scale: f32) -> (El, Option<El>) {
     use super::got_it::{GotItBalloonPosition, GotItContent, GotItTooltip};
     let tip = GotItTooltip {
-        key: "sc_got_it_timed", anchor_key: "sc_got_it_timed_open", container_key: None,
-        content: GotItContent { body_key: "sc_got_it_timed_body", body: "This tip closes by itself after 3 seconds.".into(), header: None,
+        key: "sc_got_it_timed".into(), anchor_key: "sc_got_it_timed_open".into(), container_key: None,
+        content: GotItContent { body_key: "sc_got_it_timed_body".into(), body: "This tip closes by itself after 3 seconds.".into(), header: None,
             icon_or_step: None, link: None, primary: None, secondary: None, max_width: None, timeout: Some(GOT_IT_TIMEOUT), image: None },
         position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0, on_escape: None, on_show: None,
     };
@@ -1058,14 +1058,14 @@ const GOT_IT_TIMEOUT: f64 = 3.0;
 fn got_it_tip() -> super::got_it::GotItContent<App> {
     use super::got_it::{GotItButton, GotItContent, GotItIconOrStep, GotItLink};
     GotItContent {
-        body_key: "sc_got_it_body",
+        body_key: "sc_got_it_body".into(),
         body: super::got_it::GotItBody::default().append("Press ").bold("Tab").append(" to move to the next field, and ").bold("Shift+Tab")
             .append(" to go back."),
-        header: Some(("sc_got_it_header", "Keyboard navigation")),
-        icon_or_step: Some(("sc_got_it_step", GotItIconOrStep::Step(1))),
-        link: Some(GotItLink::Regular { key: "sc_got_it_link", label: "Learn more".into(), action: std::rc::Rc::new(|s: &mut App| s.got_it_picked = Some("Learn more")) }),
-        primary: Some(GotItButton { key: "sc_got_it_primary", label: "Got It".into(), action: std::rc::Rc::new(|s: &mut App| s.got_it_picked = Some("Got It")) }),
-        secondary: Some(GotItButton { key: "sc_got_it_skip", label: "Skip".into(), action: std::rc::Rc::new(|s: &mut App| s.got_it_picked = Some("Skip")) }),
+        header: Some(("sc_got_it_header".into(), "Keyboard navigation".into())),
+        icon_or_step: Some(("sc_got_it_step".into(), GotItIconOrStep::Step(1))),
+        link: Some(GotItLink::Regular { key: "sc_got_it_link".into(), label: "Learn more".into(), action: std::rc::Rc::new(|s: &mut App| s.got_it_picked = Some("Learn more")) }),
+        primary: Some(GotItButton { key: "sc_got_it_primary".into(), label: "Got It".into(), action: std::rc::Rc::new(|s: &mut App| s.got_it_picked = Some("Got It")) }),
+        secondary: Some(GotItButton { key: "sc_got_it_skip".into(), label: "Skip".into(), action: std::rc::Rc::new(|s: &mut App| s.got_it_picked = Some("Skip")) }),
         max_width: None,
         timeout: None,
         image: None,

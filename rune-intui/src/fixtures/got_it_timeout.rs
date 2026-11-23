@@ -42,11 +42,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = Theme::light();
     let scale = cx.env().scale;
     let tip = GotItTooltip {
-        key: "git_tip", anchor_key: "git_open", container_key: Some("git_box"),
+        key: "git_tip".into(), anchor_key: "git_open".into(), container_key: Some("git_box".into()),
         content: GotItContent {
-            body_key: "git_body", body: "Press Tab to move to the next field.".into(), header: None, icon_or_step: None, link: None,
+            body_key: "git_body".into(), body: "Press Tab to move to the next field.".into(), header: None, icon_or_step: None, link: None,
             // Jewel hides the buttons when a timeout is set: this one never shows.
-            primary: Some(GotItButton { key: "git_primary", label: "Got It".into(), action: Rc::new(|s: &mut State| s.log.push("primary")) }),
+            primary: Some(GotItButton { key: "git_primary".into(), label: "Got It".into(), action: Rc::new(|s: &mut State| s.log.push("primary")) }),
             secondary: None, max_width: None, timeout: Some(TIMEOUT), image: None,
         },
         position: GotItBalloonPosition::Below, alignment: (0.0, 1.0), offset: 0.0,
