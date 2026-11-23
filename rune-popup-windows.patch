@@ -1,9 +1,9 @@
 diff --git a/crates/rune/src/native_popup/windows.rs b/crates/rune/src/native_popup/windows.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..5de261849cf8a64f7e0b45c3fd830ec40c7d5f9f
+index 0000000000000000000000000000000000000000..cd34c536bf3cca7d8bb1f1ba460ec483d4a48c6b
 --- /dev/null
 +++ b/crates/rune/src/native_popup/windows.rs
-@@ -0,0 +1,622 @@
+@@ -0,0 +1,623 @@
 +//! The Windows popup host: one Win32 window per popup, owned by the popup's parent window, with
 +//! its own wgpu surface (DX12 through DirectComposition, as every Rune surface on Windows) and
 +//! `PopupRenderer` on the parent's GPU device.
@@ -47,13 +47,14 @@ index 0000000000000000000000000000000000000000..5de261849cf8a64f7e0b45c3fd830ec4
 +use std::collections::HashMap;
 +use std::rc::Rc;
 +use std::sync::{Arc, Weak};
-+use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
++use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 +use windows_sys::Win32::Graphics::Gdi::{ClientToScreen, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, ScreenToClient, ValidateRect};
 +use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 +use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 +use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetCapture, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
 +use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 +use windows_sys::Win32::UI::WindowsAndMessaging::*;
++use windows_sys::core::BOOL;
 +use winit::window::Window;
 +
 +/// Something the host just did, for a watcher that set `WATCH` (the native popup probe): the

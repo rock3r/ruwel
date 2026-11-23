@@ -1,0 +1,52 @@
+diff --git a/crates/rune/src/platform/win32.rs b/crates/rune/src/platform/win32.rs
+index 53b320d1..7c1338db 100644
+--- a/crates/rune/src/platform/win32.rs
++++ b/crates/rune/src/platform/win32.rs
+@@ -426,9 +426,10 @@ pub(crate) fn work_area(monitor: &winit::monitor::MonitorHandle) -> Option<(i32,
+ /// Destroys this thread's windows at once, for a fast exit: each gets the default window procedure
+ /// first, so neither winit's nor a subclass runs while the process is ending.
+ pub(crate) fn destroy_own_windows() {
+-    use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, TRUE};
++    use windows_sys::Win32::Foundation::{HWND, LPARAM, TRUE};
+     use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+     use windows_sys::Win32::UI::WindowsAndMessaging::EnumThreadWindows;
++    use windows_sys::core::BOOL;
+     unsafe extern "system" fn add(hwnd: HWND, list: LPARAM) -> BOOL {
+         // SAFETY: `list` is the Vec `destroy_own_windows` passes, alive for the enumeration.
+         unsafe { (*(list as *mut Vec<HWND>)).push(hwnd) };
+diff --git a/crates/rune/src/platform/win32/occlusion.rs b/crates/rune/src/platform/win32/occlusion.rs
+index b9485824..41d0d13f 100644
+--- a/crates/rune/src/platform/win32/occlusion.rs
++++ b/crates/rune/src/platform/win32/occlusion.rs
+@@ -12,7 +12,8 @@
+ //! desktop, which several apps share) is never covered, so it keeps drawing for whoever reads
+ //! its pixels.
+ 
+-use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, RECT, TRUE};
++use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT, TRUE};
++use windows_sys::core::BOOL;
+ use windows_sys::Win32::Graphics::Dwm::{DWM_CLOAKED_SHELL, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+ use windows_sys::Win32::Graphics::Gdi::{
+     COMPLEXREGION, CombineRgn, CreateRectRgn, DeleteObject, EnumDisplayMonitors, GetMonitorInfoW, GetWindowRgn, HDC, HMONITOR, HRGN,
+diff --git a/crates/rune/src/window/slot.rs b/crates/rune/src/window/slot.rs
+index 87b07803..67657082 100644
+--- a/crates/rune/src/window/slot.rs
++++ b/crates/rune/src/window/slot.rs
+@@ -10,7 +10,7 @@
+ 
+ use std::ffi::c_void;
+ 
+-use windows_sys::Win32::Foundation::{BOOLEAN, CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
++use windows_sys::Win32::Foundation::{CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
+ use windows_sys::Win32::System::Threading::{
+     GetCurrentProcess, RegisterWaitForSingleObject, UnregisterWaitEx, WT_EXECUTEINWAITTHREAD, WT_EXECUTEONLYONCE, WaitForSingleObject,
+ };
+@@ -115,7 +115,7 @@ impl Drop for Wait {
+     }
+ }
+ 
+-unsafe extern "system" fn came(context: *mut c_void, _timed_out: BOOLEAN) {
++unsafe extern "system" fn came(context: *mut c_void, _timed_out: bool) {
+     // SAFETY: the `Box` `register` made, alive until the wait is unregistered.
+     let wake = unsafe { &*(context as *const Box<dyn Fn() + Send>) };
+     wake();

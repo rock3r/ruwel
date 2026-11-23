@@ -714,7 +714,7 @@ fn input(h: &AppHandle<State>, o: HWND, real: bool) {
                 let w0 = on_main(h, |s| s.wheel).unwrap_or(0.0);
                 if !safe_at(o, pt, p) { break; }
                 if real_one { send(&[mouse_input(pt, MOUSEEVENTF_MOVE, 0)]); sleep_ms(50); send(&[mouse_input(pt, MOUSEEVENTF_WHEEL, data as u32)]); }
-                else { post(p, WM_MOUSEWHEEL, ((data as i16 as u16 as usize) << 16), lparam(pt.x, pt.y)); }
+                else { post(p, WM_MOUSEWHEEL, (data as i16 as u16 as usize) << 16, lparam(pt.x, pt.y)); }
                 sleep_ms(250);
                 println!("real input: wheel {what} on the popup: {} pt (Rune: positive moves content down)", on_main(h, |s| s.wheel).unwrap_or(0.0) - w0);
             }
@@ -951,7 +951,7 @@ fn report_popup(h: &AppHandle<State>, o: HWND, name: &str, anchor: [f32; 4]) -> 
     let disp = disps().into_iter().find(|d| (d.scale - want_scale).abs() < 0.01).map(|d| d.work).unwrap_or_default();
     let within = at[0] >= disp[0] && at[1] >= disp[1] && at[0] + at[2] <= disp[0] + disp[2] && at[1] + at[3] <= disp[1] + disp[3];
     let ok = at == want && p.is_some_and(|p| (p.scale - want_scale).abs() < 0.01) && (pdpi - want_scale).abs() < 0.01 && within;
-    let cap = if shown.is_some() { layout_check(&format!("{}", name.replace(' ', "-")), at) } else { "no popup window".into() };
+    let cap = if shown.is_some() { layout_check(&name.replace(' ', "-"), at) } else { "no popup window".into() };
     println!("{name} | owner scale {:.2}, client {:?} | {want:?} | {rule} | {at:?} | {} | {} | {pdpi} | {within} | {} | {cap}", scale_of(o), client_origin(o),
         p.map_or("none".into(), |p| format!("{:?} flipped_y {}", p.rect, p.flipped_y)), p.map_or(0.0, |p| p.scale), if ok { "yes" } else { "NO" });
     ok

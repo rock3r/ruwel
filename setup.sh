@@ -1,6 +1,7 @@
 #!/bin/sh
 # Fetches Rune at the revision this harness was built against into vendor/rune and applies the
-# patches the Rune port needs: the on_focus_change prototype, with hover and focus handlers that
+# patches the Rune port needs: first Rune's own windows-sys 0.61 fix from upstream commit f0c37a20
+# (rune-windows-sys-061.patch, #579), then the on_focus_change prototype, with hover and focus handlers that
 # add up (rune-on_focus_change.patch, #488),
 # centring rounded to device pixels as in Compose (rune-pixel-centring.patch, #139), scrolled-out
 # children kept in the accessibility tree (rune-scroll-a11y.patch, #255), Ruwel's input requests
@@ -24,7 +25,7 @@ set -eu
 H=$(cd "$(dirname "$0")" && pwd)
 REV=745f98ec
 # The patches applied on top of REV, in order: each is <name>.patch in the repository root.
-PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-ruwel-input rune-element-info rune-inline-box rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-read-only-input rune-caret-follow rune-skia-pens rune-line-boxes rune-compose-caret rune-stepped-loops rune-whole-pixel-widths rune-focus-fallback rune-popup-headless rune-popup-outside-click"
+PATCHES="rune-windows-sys-061 rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-ruwel-input rune-element-info rune-inline-box rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-read-only-input rune-caret-follow rune-skia-pens rune-line-boxes rune-compose-caret rune-stepped-loops rune-whole-pixel-widths rune-focus-fallback rune-popup-headless rune-popup-outside-click"
 if [ ! -e "$H/vendor/rune/.git" ]; then
   git clone https://github.com/anomalyco/rune.git "$H/vendor/rune"
 fi

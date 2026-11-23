@@ -8,6 +8,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 
 | Patch | What it adds |
 | --- | --- |
+| `rune-windows-sys-061.patch` | Rune's own fix for building on Windows with windows-sys 0.61, from upstream commit f0c37a20 (#579) |
 | `rune-on_focus_change.patch` | `El::on_focus_change`, and hover and focus handlers that add up instead of replacing each other (#488) |
 | `rune-pixel-centring.patch` | Centring rounded to device pixels (#139) |
 | `rune-scroll-a11y.patch` | Children scrolled out of view stay in the accessibility tree (#255) |
@@ -881,6 +882,18 @@ Rune's `focus_falls_back_to_a_neighbour_by_default` and
 `the_context_menu_takes_the_steps_jewels_does` fail with the fallback on. The patch changes
 `app.rs`, `app/config.rs` and `window/spec.rs`, which `rune-skia-pens.patch` changes too, and
 `runtime/input/focus.rs`, which `rune-caret-follow.patch` changes; it goes on last.
+
+## rune-windows-sys-061.patch
+
+This patch lets Rune build on Windows at `REV` (#579). Rune at 745f98ec depends on windows-sys
+0.61. That version no longer has `BOOL` and `BOOLEAN` in `Win32::Foundation`: `BOOL` moved to
+`windows_sys::core`, and the callback of `RegisterWaitForSingleObject` now takes a `bool`. Rune
+fixed its three files upstream in commit f0c37a20 (anomalyco/rune#1187). The patch is that commit
+as it is, so Ruwel keeps `REV` and gets the fix. It changes `platform/win32.rs`,
+`platform/win32/occlusion.rs` and `window/slot.rs`, which no other patch changes. It goes on first,
+so that the later patches apply on top of it. `rune-popup-windows.patch` imports `BOOL` from
+`windows_sys::core` for the same reason. When `REV` moves past f0c37a20, `tools/bump_rune.py`
+finds that upstream has the change and removes the patch.
 
 ## Updating Rune
 
