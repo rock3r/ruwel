@@ -92,7 +92,7 @@ fn props(h: usize) -> MenuProps<State> {
     };
     let state: fn(&State) -> &MenuState = if h == 0 { |s| &s.menus[0] } else { |s| &s.menus[1] };
     let state_mut: fn(&mut State) -> &mut MenuState = if h == 0 { |s| &mut s.menus[0] } else { |s| &mut s.menus[1] };
-    MenuProps { key: SIDES[h].menu, anchor: SIDES[h].open, alignment: HorizontalAlignment::START, focus_anchor_on_close: true, container_key: Some(SIDES[h].menu_box),
+    MenuProps { key: SIDES[h].menu.into(), anchor: SIDES[h].open.into(), alignment: HorizontalAlignment::START, focus_anchor_on_close: true, container_key: Some(SIDES[h].menu_box.into()),
                 state, state_mut, on_dismiss }
 }
 
@@ -187,7 +187,7 @@ mod tests {
         let mut rt = runtime::<State>();
         click(&mut rt, "file_button");
         hover(&mut rt, "new");
-        assert_eq!((rt.state.menus[0].path.as_slice(), rt.state.ix.focused.as_deref()), (&["new"][..], Some("new")));
+        assert_eq!((rt.state.menus[0].path.iter().map(|k| k.as_str()).collect::<Vec<_>>().as_slice(), rt.state.ix.focused.as_deref()), (&["new"][..], Some("new")));
         press(&mut rt, Key::Down);
         assert_eq!(rt.state.ix.focused.as_deref(), Some("file"), "Down goes to the submenu's first item");
         assert!(rt.state.ix.state("new", true).focused || rt.state.menus[0].path == ["new"], "New keeps its focus look");
@@ -340,7 +340,7 @@ mod tests {
         for k in [Key::Down, Key::Right, Key::Down, Key::Down] { press(&mut rt, k) }
         assert_eq!(rt.state.ix.focused.as_deref(), Some("folder"));
         hover(&mut rt, "new");
-        assert_eq!((rt.state.menus[0].path.as_slice(), rt.state.ix.focused.as_deref()), (&["new"][..], Some("folder")));
+        assert_eq!((rt.state.menus[0].path.iter().map(|k| k.as_str()).collect::<Vec<_>>().as_slice(), rt.state.ix.focused.as_deref()), (&["new"][..], Some("folder")));
         press(&mut rt, Key::Enter);
         assert_eq!((rt.state.clicked.as_slice(), rt.state.open[0]), (&["folder"][..], false));
 
@@ -350,7 +350,7 @@ mod tests {
         hover(&mut rt, "kotlin");
         assert_eq!(rt.state.ix.focused.as_deref(), Some("kotlin"));
         hover(&mut rt, "new");
-        assert_eq!((rt.state.menus[0].path.as_slice(), rt.state.ix.focused.as_deref()), (&["new"][..], Some("template")));
+        assert_eq!((rt.state.menus[0].path.iter().map(|k| k.as_str()).collect::<Vec<_>>().as_slice(), rt.state.ix.focused.as_deref()), (&["new"][..], Some("template")));
         hover(&mut rt, "open");
         assert_eq!((rt.state.menus[0].path.len(), rt.state.ix.focused.as_deref()), (0, Some("open")));
     }

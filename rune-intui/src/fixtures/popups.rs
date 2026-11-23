@@ -49,7 +49,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         let panel = || col().padding(8.0).fill(t.palette.gray(14)).border(ruwel::popup::native_border(t).0, ruwel::popup::native_border(t).1).radius(CORNER)
             .child(button(s, t, "popup_item", "Item", ButtonKind::Outlined, true, |s| s.item_clicks += 1));
         root = root.child(popup_layer(cx, "popup", PopupProperties::FOCUSABLE, handlers(),
-            PopupPlacement::Anchored { anchor: "popup_open", side: Side::Bottom, align: Align::Start, gap: OFFSET_Y }, panel));
+            PopupPlacement::Anchored { anchor: "popup_open".into(), side: Side::Bottom, align: Align::Start, gap: OFFSET_Y }, panel));
     }
     root
 }

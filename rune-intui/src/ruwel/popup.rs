@@ -64,7 +64,7 @@
 //! Jewel draws no border in a native popup (JEWEL-1481); Ruwel draws the IntelliJ Platform's
 //! ([`native_border`]): none on light macOS, 1 pt elsewhere. Jewel's dropdown link skips the click
 //! after one that closed its menu (JEWEL-1482, still in 0.43); Ruwel's does not.
-use super::HasIx;
+use super::{HasIx, UiKey};
 use rune::runtime::popup_api::{self, Adjust, Anchor, DismissReason, Edge, PopupEvent, PopupInput, PopupPosition, PopupRequest, ScreenGeometry};
 use rune::{Cx, El, KeyEvent, Key, PointerButton, Tx, el};
 use std::rc::Rc;
@@ -146,8 +146,8 @@ pub enum PopupPlacement {
     /// On `side` of the anchor, aligned to its `align` edge, `gap` points away. A native popup flips
     /// to the other side at the screen's edge and slides along it (Rune's `PopupPosition`); the
     /// in-window primitive places it with Rune's `El::anchored`.
-    Anchored { anchor: &'static str, side: rune::Side, align: rune::Align, gap: f32 },
-    Provider { anchor: &'static str, provider: Rc<dyn PopupPositionProvider> },
+    Anchored { anchor: UiKey, side: rune::Side, align: rune::Align, gap: f32 },
+    Provider { anchor: UiKey, provider: Rc<dyn PopupPositionProvider> },
 }
 
 pub(crate) type Dismiss<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
@@ -189,15 +189,16 @@ impl<S> PopupHandlers<S> {
 /// the popup is open, and what was hovered stays hovered, as Jewel's main window keeps the pointer
 /// while it is outside the popup's window. Call it from the handler of the press or key that opens
 /// the popup.
-pub fn opened<S: HasIx>(s: &mut S, key: &'static str) {
+pub fn opened<S: HasIx>(s: &mut S, key: impl Into<UiKey>) {
+    let key: UiKey = key.into();
     let ix = s.ix_mut();
-    ix.popup = Some(key.into());
+    ix.popup = Some(key.clone());
     ix.popup_in_window = false;
     ix.hover_behind = ix.hovered.clone();
     ix.hover_in_popup = None;
     ix.on_popup = 0;
     ix.focused_behind = ix.focused.clone();
-    PENDING.with(|p| p.borrow_mut().remove(key));
+    PENDING.with(|p| p.borrow_mut().remove(&key));
 }
 
 /// Records that the open popup closed: the content behind takes the hover back, as Compose sends it
@@ -223,13 +224,13 @@ type Dismissal = (Rc<dyn std::any::Any>, PopupProperties);
 
 thread_local! {
     /// Each popup's preview key handler, by the popup's key, for the controls built inside it.
-    static PREVIEWS: std::cell::RefCell<std::collections::HashMap<&'static str, Rc<dyn std::any::Any>>> = Default::default();
+    static PREVIEWS: std::cell::RefCell<std::collections::HashMap<UiKey, Rc<dyn std::any::Any>>> = Default::default();
     /// Whether the key now being routed has been through its popup's preview handler, which a
     /// control inside the popup runs first: the popup's own `on_key` then doesn't run it again.
     static PREVIEWED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The buttons whose press each open focusable native popup saw outside it, by the popup's key,
     /// one bit each ([`button_bit`]): their release dismisses it ([`outside_clicks`]).
-    static PENDING: std::cell::RefCell<std::collections::HashMap<&'static str, u8>> = Default::default();
+    static PENDING: std::cell::RefCell<std::collections::HashMap<UiKey, u8>> = Default::default();
     /// What a native popup does with the dismissals Rune reports ([`on_popup`]), by the popup's
     /// key, while the view builds it: its `on_dismiss` and whether a press outside and Escape
     /// dismiss it.
@@ -253,9 +254,9 @@ pub(crate) fn preview_in_popup<S: 'static>(popup: &str, s: &mut S, k: &KeyEvent,
 pub(crate) fn clear_previewed() { PREVIEWED.with(|c| c.set(false)) }
 
 /// Records the popup keyed `key`'s preview handler, for [`preview_in_popup`].
-pub(crate) fn register_preview<S: 'static>(key: &'static str, handlers: &PopupHandlers<S>) {
+pub(crate) fn register_preview<S: 'static>(key: &UiKey, handlers: &PopupHandlers<S>) {
     PREVIEWS.with(|m| match &handlers.on_preview_key {
-        Some(f) => { m.borrow_mut().insert(key, Rc::new(f.clone()) as Rc<dyn std::any::Any>); }
+        Some(f) => { m.borrow_mut().insert(key.clone(), Rc::new(f.clone()) as Rc<dyn std::any::Any>); }
         None => { m.borrow_mut().remove(key); }
     });
 }
@@ -266,7 +267,7 @@ pub(crate) fn layer_key(key: &str) -> String { format!("{key}__layer") }
 /// The popup's panel, keyed `key`, around `content`: a press inside its bounds stays in it, of any
 /// button, as Compose's layer calls its outside listener only for a press outside the popup, and
 /// its keys go to the popup's handlers. Shared by the native popup and the in-window primitive.
-pub(crate) fn panel<S: HasIx>(key: &'static str, props: PopupProperties, handlers: &PopupHandlers<S>, content: El) -> El {
+pub(crate) fn panel<S: HasIx>(key: &UiKey, props: PopupProperties, handlers: &PopupHandlers<S>, content: El) -> El {
     // A press on what takes none, such as the padding, stops at an element under the content that
     // fills the panel: it moves no focus. It is a child of its own, hidden from accessibility, so
     // the panel takes no role, as Jewel's popup has none. Rune's drag doesn't say which button is
@@ -286,7 +287,7 @@ pub(crate) fn panel<S: HasIx>(key: &'static str, props: PopupProperties, handler
         if d.phase == rune::Phase::Up && inside && let Some(f) = &click { f(s, tx) }
     });
     let (keys, layer_keys) = (handlers.clone(), handlers.clone());
-    let panel = el().key(key).child(others).child(primary).child(content)
+    let panel = el().key(key.as_str()).child(others).child(primary).child(content)
         .on_key(move |s: &mut S, k, tx| forward_keys(s, k, tx, props, &keys));
     // A focusable popup takes the keys while it is open, wherever the focus is (#225); one that
     // isn't leaves them where they go.
@@ -299,7 +300,7 @@ pub(crate) fn panel<S: HasIx>(key: &'static str, props: PopupProperties, handler
 /// hover and the wheel there, and keeps the focus where it is. Accessibility doesn't see it. A
 /// press outside dismisses the popup (when `dismiss_on_click_outside`) and goes no further. `None`
 /// for any other popup, which takes nothing outside itself.
-pub(crate) fn shield<S: HasIx>(cx: &Cx<S>, key: &'static str, props: PopupProperties, handlers: &PopupHandlers<S>) -> Option<El> {
+pub(crate) fn shield<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, handlers: &PopupHandlers<S>) -> Option<El> {
     if !(props.focusable && props.consume_pointer_input_outside) { return None }
     let dismiss = handlers.on_dismiss.clone();
     let outside = props.dismiss_on_click_outside;
@@ -332,12 +333,13 @@ pub(crate) fn shield<S: HasIx>(cx: &Cx<S>, key: &'static str, props: PopupProper
 /// native root (`El::native_popup(key)`), which
 /// holds the panel keyed `key`. The panel is at most as large as the screen, as Jewel's native popup
 /// is, and is placed on the screen by `placement` ([`place`]).
-pub fn popup_layer<S: HasIx>(cx: &Cx<S>, key: &'static str, props: PopupProperties, handlers: PopupHandlers<S>,
+pub fn popup_layer<S: HasIx>(cx: &Cx<S>, key: impl Into<UiKey>, props: PopupProperties, handlers: PopupHandlers<S>,
                                placement: PopupPlacement, content: impl FnOnce() -> El) -> El {
-    register_preview(key, &handlers);
+    let key: UiKey = key.into();
+    register_preview(&key, &handlers);
     let screen = screen(cx);
-    let size = cx.layout(key).map_or([0.0, 0.0], |r| [r[2], r[3]]);
-    let anchor = match &placement { PopupPlacement::Anchored { anchor, .. } | PopupPlacement::Provider { anchor, .. } => *anchor };
+    let size = cx.layout(&key).map_or([0.0, 0.0], |r| [r[2], r[3]]);
+    let anchor = match &placement { PopupPlacement::Anchored { anchor, .. } | PopupPlacement::Provider { anchor, .. } => anchor };
     let anchor_rect = cx.window_layout(anchor);
     // Until the anchor is laid out, the popup waits at the window's origin, unmeasured; the view runs
     // again in the same commit once it is.
@@ -353,17 +355,17 @@ pub fn popup_layer<S: HasIx>(cx: &Cx<S>, key: &'static str, props: PopupProperti
         (_, None) => (PopupRequest::new(Anchor::Rect([0.0; 4]), exactly(), size), work_area(&screen, [0.0; 4])),
     };
     let request = request.input(input(props));
-    native_root(cx, key, props, handlers, &request, (work[2], work[3]), content)
+    native_root(cx, &key, props, handlers, &request, (work[2], work[3]), content)
 }
 
 /// The native popup keyed `key` at the place `request` asks for, with the content `content` builds
 /// in the popup's scope, its panel at most `max` points large: the layer [`popup_layer`] builds,
 /// for a popup that computes its own request, as the speed search's input does.
-pub(crate) fn native_root<S: HasIx>(cx: &Cx<S>, key: &'static str, props: PopupProperties, handlers: PopupHandlers<S>,
+pub(crate) fn native_root<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, handlers: PopupHandlers<S>,
                                     request: &PopupRequest, max: (f32, f32), content: impl FnOnce() -> El) -> El {
     register_preview(key, &handlers);
-    DISMISSALS.with(|d| d.borrow_mut().insert(key.to_owned(), (Rc::new(handlers.on_dismiss.clone()) as Rc<dyn std::any::Any>, props)));
-    let content = super::interaction::in_popup_scope(key, content).max_w(max.0).max_h(max.1);
+    DISMISSALS.with(|d| d.borrow_mut().insert(key.to_string(), (Rc::new(handlers.on_dismiss.clone()) as Rc<dyn std::any::Any>, props)));
+    let content = super::interaction::in_popup_scope(key.clone(), content).max_w(max.0).max_h(max.1);
     // The pointer on the panel takes the hover from the content behind (`Ix::on_popup`).
     let panel = panel(key, props, &handlers, content).max_w(max.0).max_h(max.1)
         .on_hover_change(|s: &mut S, inside, tx| {
@@ -376,7 +378,7 @@ pub(crate) fn native_root<S: HasIx>(cx: &Cx<S>, key: &'static str, props: PopupP
     // Jewel's `JDialogRenderer` rounds the popup window's position down to whole points
     // (docs/NATIVE_POPUPS.md, "Placement"), so the popup does too.
     let at = popup_api::place(cx, key, request, Some(on_popup::<S>)).map_or([0.0, 0.0], |p| [p.rect[0].floor(), p.rect[1].floor()]);
-    let root = el().native_popup(key).absolute(at[0], at[1]).child(panel);
+    let root = el().native_popup(key.as_str()).absolute(at[0], at[1]).child(panel);
     // The layer goes the frame the popup closes, with no exit fade: Rune marks a popup as leaving
     // only by its own root, so a layer that faded out would keep the popup's surface on screen.
     let layer = el().key(layer_key(key)).role("presentation").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -409,25 +411,26 @@ fn button_bit(button: PointerButton) -> u8 {
 /// finds it again if the click opened another popup before it. So the release that opened a context
 /// menu, whose press the menu never saw, leaves it open. `None` for a popup that a click outside
 /// does not dismiss, or that leaves that to the popup under it (a submenu, which its menu closes).
-fn outside_clicks<S: HasIx>(cx: &Cx<S>, key: &'static str, props: PopupProperties, handlers: &PopupHandlers<S>) -> Option<El> {
+fn outside_clicks<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, handlers: &PopupHandlers<S>) -> Option<El> {
     if !(props.focusable && props.consume_pointer_input_outside && props.dismiss_on_click_outside) { return None }
     let (dismiss, panel_rect, covered_by) = (handlers.on_dismiss.clone(), cx.layout(key), handlers.covered_by.clone());
     let within = |r: &[f32; 4], [x, y]: [f32; 2]| x >= r[0] && y >= r[1] && x <= r[0] + r[2] && y <= r[1] + r[3];
+    let (press_key, key) = (key.clone(), key.clone());
     Some(el().key(format!("{key}__outside")).a11y_hidden()
         .on_any_press(move |_: &mut S, seen: rune::el::PressSeen, _| {
             if super::inspector::is_picking_active() { return }
             if panel_rect.is_some_and(|r| within(&r, seen.at)) || covered_by.iter().any(|r| within(r, seen.at)) { return }
-            PENDING.with(|p| *p.borrow_mut().entry(key).or_default() |= button_bit(seen.button));
+            PENDING.with(|p| *p.borrow_mut().entry(press_key.clone()).or_default() |= button_bit(seen.button));
         })
         .on_any_release(move |s: &mut S, seen: rune::el::PressSeen, tx| {
             let bit = button_bit(seen.button);
-            let pending = PENDING.with(|p| p.borrow_mut().get_mut(key).is_some_and(|b| { let had = *b & bit != 0; *b &= !bit; had }));
+            let pending = PENDING.with(|p| p.borrow_mut().get_mut(&key).is_some_and(|b| { let had = *b & bit != 0; *b &= !bit; had }));
             if !pending { return }
-            PENDING.with(|p| p.borrow_mut().remove(key));
+            PENDING.with(|p| p.borrow_mut().remove(&key));
             tx.instant();
             // The click may have opened another popup, which `Ix` now holds as the open one: this
             // popup's dismissal must not close that one's record (`closed` reads `Ix::popup`).
-            let other = s.ix().popup.as_deref().is_some_and(|p| p != key);
+            let other = s.ix().popup.as_ref().is_some_and(|p| *p != key);
             let kept = other.then(|| { let ix = s.ix(); (ix.popup.clone(), ix.popup_in_window, ix.hover_behind.clone(), ix.hover_in_popup.clone(), ix.on_popup, ix.focused_behind.clone()) });
             dismiss(s, tx);
             if let Some((popup, in_window, behind, in_popup, on, focused_behind)) = kept {
@@ -572,9 +575,10 @@ pub fn forward_keys<S>(s: &mut S, ev: &KeyEvent, tx: &mut Tx, props: PopupProper
 /// one key handler, so this replaces the button's own, and the button's key release still
 /// activates it only after a press it took. `open` may be a closure that captures what it needs,
 /// such as the row the button is in.
-pub fn button_opener<S: HasIx>(el: El, key: &'static str, open: impl Fn(&S) -> bool + 'static, props: PopupProperties, handlers: PopupHandlers<S>) -> El {
+pub fn button_opener<S: HasIx>(el: El, key: impl Into<UiKey>, open: impl Fn(&S) -> bool + 'static, props: PopupProperties, handlers: PopupHandlers<S>) -> El {
+    let key: UiKey = key.into();
     el.on_key(move |s: &mut S, k, tx| {
-        if open(s) { forward_keys(s, k, tx, props, &handlers) } else { super::activation::activation_key_down(s, &key.into(), k, tx) }
+        if open(s) { forward_keys(s, k, tx, props, &handlers) } else { super::activation::activation_key_down(s, &key, k, tx) }
     })
 }
 

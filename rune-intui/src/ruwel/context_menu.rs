@@ -39,11 +39,11 @@ const WINDOW_MARGIN: f32 = 4.0;
 /// The press observer hears every press in the window, so the area counts only the presses that
 /// land on it by Rune's hit test (`PressSeen::on_self`): on its part a scrolling viewport's clip
 /// leaves visible, and not on something drawn over it.
-pub fn context_menu_area<S: HasIx>(_cx: &Cx<S>, s: &S, el: El, key: &'static str, open: impl Fn(&mut S, (f32, f32)) + 'static) -> El {
+pub fn context_menu_area<S: HasIx>(_cx: &Cx<S>, s: &S, el: El, key: impl Into<super::UiKey>, open: impl Fn(&mut S, (f32, f32)) + 'static) -> El {
     let popup_open = s.ix().popup.is_some();
     // The window point, not one in the area: the area's rect as the view was built can be stale by
     // the press, as a viewport that scrolled without the view running again leaves it.
-    el.key(key).on_any_press(move |s: &mut S, seen: rune::el::PressSeen, tx| {
+    el.key(key.into().as_str()).on_any_press(move |s: &mut S, seen: rune::el::PressSeen, tx| {
         if seen.button != PointerButton::Secondary || !seen.on_self || popup_open { return }
         tx.instant();
         open(s, (seen.at[0], seen.at[1]));
@@ -57,7 +57,7 @@ pub fn context_menu<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>
     // Compose's position is in the area's points, and the placement adds the area's window origin
     // back: the area as drawn (`cx.window_layout`), as the popup layer reads its anchor (#306). The
     // view that builds the open menu runs after the press, so the rect is the one on screen.
-    let origin = cx.window_layout(p.anchor).map_or((0.0, 0.0), |r| (r[0], r[1]));
+    let origin = cx.window_layout(&p.anchor).map_or((0.0, 0.0), |r| (r[0], r[1]));
     let position = (at.0 - origin.0, at.1 - origin.1);
     let provider = PopupPositionProviderAtPosition { position, offset: (offset.x, offset.y), window_margin: WINDOW_MARGIN, scale: cx.env().scale };
     popup_menu_placed(cx, s, t, icons, p, entries, 0.0, Rc::new(provider))
@@ -80,7 +80,7 @@ mod tests {
 
     fn props() -> MenuProps<St> {
         let on_dismiss: Dismiss<St> = Rc::new(|s: &mut St, _, tx| { s.at = None; popup::closed(s, tx) });
-        MenuProps { key: "m", anchor: "area", alignment: HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
+        MenuProps { key: "m".into(), anchor: "area".into(), alignment: HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
                     state: |s| &s.menu, state_mut: |s| &mut s.menu, on_dismiss }
     }
 

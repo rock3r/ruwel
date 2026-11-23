@@ -132,7 +132,7 @@ pub fn text_context_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, icons: &I
         }
         popup::closed(s, tx)
     });
-    let props: MenuProps<S> = MenuProps { key: open.keys.menu, anchor: open.keys.field, alignment: HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
+    let props: MenuProps<S> = MenuProps { key: open.keys.menu.into(), anchor: open.keys.field.into(), alignment: HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
                             state: |s: &S| &s.text_menu().menu, state_mut: |s: &mut S| &mut s.text_menu_mut().menu, on_dismiss };
     let (selected, k) = (open.selected, open.keys);
     let entries = vec![

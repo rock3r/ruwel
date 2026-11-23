@@ -34,7 +34,7 @@ const COMBOS: [(ComboBoxProps<State>, &str, bool, f32); 4] =
     [(TOP, "Monday", false, 120.0), (OFF, "Off", false, 80.0), (DARK_TOP, "Tuesday", true, 120.0), (DARK_LOW, "Friday", true, 120.0)];
 
 /// A list of three rows of text, keyed `<key>_one`, `<key>_two` and `<key>_three`.
-fn rows(t: &Theme, key: &'static str) -> El {
+fn rows(t: &Theme, key: &str) -> El {
     let keyed: [(&'static str, &str); 3] = match key {
         "combo_top" => [("combo_top_one", "One"), ("combo_top_two", "Two"), ("combo_top_three", "Three")],
         "dark_combo_top" => [("dark_combo_top_one", "One"), ("dark_combo_top_two", "Two"), ("dark_combo_top_three", "Three")],
@@ -49,7 +49,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let scale = cx.env().scale;
     let (light, dark) = (Theme::light(), Theme::dark());
     let field = |i: usize| {
-        let (p, label, is_dark, w) = COMBOS[i];
+        let (p, label, is_dark, w) = COMBOS[i].clone();
         combo_box(s, if is_dark { &dark } else { &light }, Some(&s.icons), scale, p, label).w(w)
     };
     let root = col().w_full().h_full().role("none").on_press(|_: &mut State| {}).preserve_focus_on_press(true);
@@ -60,7 +60,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     for (i, (p, _, is_dark, _)) in COMBOS.into_iter().enumerate() {
         if !s.open[i] || !p.enabled { continue }
         let t = if is_dark { &dark } else { &light };
-        root = root.child(combo_box_popup(cx, t, p, || rows(t, p.key)));
+        let key = p.key.clone();
+        root = root.child(combo_box_popup(cx, t, p, || rows(t, &key)));
     }
     root
 }

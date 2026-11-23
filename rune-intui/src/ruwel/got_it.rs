@@ -175,7 +175,7 @@ pub fn got_it_balloon<S: HasIx>(cx: &Cx<S>, style: &GotItTooltipStyle, key: &'st
     }
     if let Some(k) = container_key { panel = panel.key(k) }
     let handlers = PopupHandlers::dismiss(|_: &mut S, _| {});
-    popup_layer(cx, key, GOT_IT_POPUP, handlers, PopupPlacement::Provider { anchor, provider: Rc::new(provider) }, move || panel)
+    popup_layer(cx, key, GOT_IT_POPUP, handlers, PopupPlacement::Provider { anchor: anchor.into(), provider: Rc::new(provider) }, move || panel)
 }
 
 /// Jewel's `GotItIconOrStep`: what goes before the header and the body.

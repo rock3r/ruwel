@@ -53,7 +53,7 @@ fn entries() -> Vec<MenuEntry<State>> {
 /// The menu's props: anchored to the area; a dismissal closes it.
 fn props() -> MenuProps<State> {
     let on_dismiss: Dismiss<State> = Rc::new(|s: &mut State, _, tx| { s.at = None; s.dismissed += 1; closed(s, tx) });
-    MenuProps { key: "ctx_menu", anchor: "ctx_area", alignment: HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
+    MenuProps { key: "ctx_menu".into(), anchor: "ctx_area".into(), alignment: HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
                 state: |s| &s.menu, state_mut: |s| &mut s.menu, on_dismiss }
 }
 

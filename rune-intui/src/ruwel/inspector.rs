@@ -4809,7 +4809,7 @@ mod tests {
                         popup::closed(s, tx);
                     }),
                     PopupPlacement::Anchored {
-                        anchor: "btn_open_pop",
+                        anchor: "btn_open_pop".into(),
                         side: Side::Bottom,
                         align: Align::Start,
                         gap: 2.0,

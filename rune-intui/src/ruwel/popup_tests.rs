@@ -29,7 +29,7 @@ fn view(s: &St, cx: &mut rune::Cx<St>) -> El {
         let panel = || col().padding(8.0).fill(t.palette.gray(14))
             .child(button(s, t, "item", "Item", ButtonKind::Outlined, true, |s: &mut St| s.item += 1));
         root = root.child(popup_layer(cx, "popup", PopupProperties::FOCUSABLE, handlers(),
-            PopupPlacement::Anchored { anchor: "open", side: Side::Bottom, align: Align::Start, gap: 2.0 }, panel));
+            PopupPlacement::Anchored { anchor: "open".into(), side: Side::Bottom, align: Align::Start, gap: 2.0 }, panel));
     }
     root
 }
@@ -106,7 +106,7 @@ fn at_the_screens_edge_an_anchored_popup_flips() {
             .child(row().child(button(s, t, "open", "Open", ButtonKind::Outlined, true, |s: &mut St| { s.open = true; opened(s, "popup") })));
         if s.open {
             root = root.child(popup_layer(cx, "popup", PopupProperties::FOCUSABLE, handlers(),
-                PopupPlacement::Anchored { anchor: "open", side: Side::Bottom, align: Align::Start, gap: 2.0 },
+                PopupPlacement::Anchored { anchor: "open".into(), side: Side::Bottom, align: Align::Start, gap: 2.0 },
                 || col().padding(8.0).child(text("Item").h(20.0))));
         }
         root
@@ -136,7 +136,7 @@ fn a_position_provider_works_on_the_screen() {
     fn v(_: &St, cx: &mut rune::Cx<St>) -> El {
         col().w_full().h_full().child(el().key("anchor").size(40.0, 20.0))
             .child(popup_layer(cx, "p", PopupProperties::FOCUSABLE, PopupHandlers::dismiss(|_: &mut St, _| {}),
-                PopupPlacement::Provider { anchor: "anchor", provider: Rc::new(FarRight) }, || el().size(50.0, 30.0)))
+                PopupPlacement::Provider { anchor: "anchor".into(), provider: Rc::new(FarRight) }, || el().size(50.0, 30.0)))
     }
     let rt = runtime_with(v, (320.0, 240.0));
     let m = HEADLESS_SCREEN_MARGIN;
@@ -153,7 +153,7 @@ fn a_popup_wider_than_the_window_keeps_its_width() {
     fn v(_: &St, cx: &mut rune::Cx<St>) -> El {
         col().w_full().h_full().child(el().key("anchor").size(40.0, 20.0))
             .child(popup_layer(cx, "p", PopupProperties::NOT_FOCUSABLE, PopupHandlers::dismiss(|_: &mut St, _| {}),
-                PopupPlacement::Anchored { anchor: "anchor", side: Side::Bottom, align: Align::Start, gap: 0.0 }, || el().size(500.0, 30.0)))
+                PopupPlacement::Anchored { anchor: "anchor".into(), side: Side::Bottom, align: Align::Start, gap: 0.0 }, || el().size(500.0, 30.0)))
     }
     let rt = runtime_with(v, (200.0, 100.0));
     assert_eq!(rect(&rt, "p")[2], 500.0);
@@ -232,7 +232,7 @@ fn two(s: &Two, cx: &mut rune::Cx<Two>) -> El {
         if !s.open[i] { continue }
         let handlers = PopupHandlers::dismiss(move |s: &mut Two, tx| { s.open[i] = false; s.dismissed[i] += 1; closed(s, tx) });
         root = root.child(popup_layer(cx, TWO_POPUPS[i], PopupProperties::FOCUSABLE, handlers,
-            PopupPlacement::Anchored { anchor: TWO[i], side: Side::Bottom, align: Align::Start, gap: 2.0 }, || el().size(60.0, 40.0)));
+            PopupPlacement::Anchored { anchor: TWO[i].into(), side: Side::Bottom, align: Align::Start, gap: 2.0 }, || el().size(60.0, 40.0)));
     }
     root
 }
@@ -296,7 +296,7 @@ fn a_popup_that_a_press_outside_does_not_dismiss_ignores_the_hosts_report() {
         let root = col().w_full().h_full().child(el().key("anchor").size(40.0, 20.0));
         if !s.open { return root }
         root.child(popup_layer(cx, "p", KEEP, PopupHandlers::dismiss(|s: &mut Q, _| { s.open = false; s.dismissed += 1 }),
-            PopupPlacement::Anchored { anchor: "anchor", side: Side::Bottom, align: Align::Start, gap: 0.0 }, || el().size(50.0, 30.0)))
+            PopupPlacement::Anchored { anchor: "anchor".into(), side: Side::Bottom, align: Align::Start, gap: 0.0 }, || el().size(50.0, 30.0)))
     }
     let mut rt = crate::ruwel::fonts::runtime(Q { open: true, ..Q::default() }, v, (200.0, 100.0), Env::new(false, 2.0));
     for _ in 0..10 { rt.frame(1.0 / 60.0); }
@@ -417,7 +417,7 @@ fn escape_on_a_native_host_reaches_the_handlers_first() {
         col().w_full().h_full()
             .child(el().key("field").size(80.0, 20.0).focusable(true).on_key(|s: &mut T, k: &KeyEvent, _| { if k.key == Key::Escape { s.keys += 1 } true }))
             .child(popup_layer(cx, "tip", PopupProperties::NOT_FOCUSABLE, PopupHandlers::dismiss(|s: &mut T, _| s.dismissed += 1),
-                PopupPlacement::Anchored { anchor: "field", side: Side::Bottom, align: Align::Start, gap: 0.0 }, || el().size(50.0, 20.0)))
+                PopupPlacement::Anchored { anchor: "field".into(), side: Side::Bottom, align: Align::Start, gap: 0.0 }, || el().size(50.0, 20.0)))
     }
     let mut rt = crate::ruwel::fonts::runtime(T::default(), v, (200.0, 120.0), Env::new(false, 2.0));
     for _ in 0..10 { rt.frame(1.0 / 60.0); }

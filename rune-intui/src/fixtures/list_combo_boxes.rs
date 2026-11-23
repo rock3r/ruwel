@@ -39,7 +39,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let scale = cx.env().scale;
     let (light, dark) = (Theme::light(), Theme::dark());
     let field = |i: usize| {
-        let (p, is_dark, w) = LISTS[i];
+        let (p, is_dark, w) = LISTS[i].clone();
         list_combo_box(s, if is_dark { &dark } else { &light }, Some(&s.icons), scale, p).w(w)
     };
     let root = col().w_full().h_full().role("none").on_press(|_: &mut State| {}).preserve_focus_on_press(true);

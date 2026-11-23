@@ -62,7 +62,7 @@ fn props(i: usize) -> MenuProps<State> {
     const STATE: [fn(&State) -> &MenuState; BANNERS] = [|s| &s.menus[0], |s| &s.menus[1], |s| &s.menus[2], |s| &s.menus[3]];
     const STATE_MUT: [fn(&mut State) -> &mut MenuState; BANNERS] = [|s| &mut s.menus[0], |s| &mut s.menus[1], |s| &mut s.menus[2], |s| &mut s.menus[3]];
     let on_dismiss: Dismiss<State> = Rc::new(move |s: &mut State, _mode, tx| { s.open[i] = false; closed(s, tx) });
-    MenuProps { key: ALL[i].menu, anchor: ALL[i].more, alignment: HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
+    MenuProps { key: ALL[i].menu.into(), anchor: ALL[i].more.into(), alignment: HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
                 state: STATE[i], state_mut: STATE_MUT[i], on_dismiss }
 }
 

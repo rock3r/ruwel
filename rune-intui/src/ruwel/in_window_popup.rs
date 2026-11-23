@@ -39,7 +39,7 @@ use rune::{Cx, El, el};
 /// one, with Compose's rule for the hover: what was hovered goes behind the popup, as Compose's layer
 /// takes the pointer from the window's content as soon as it opens (L:510-518), and the content
 /// behind takes no hover while the popup is open. [`super::popup::closed`] records that it closed.
-pub fn opened<S: HasIx>(s: &mut S, key: &'static str) {
+pub fn opened<S: HasIx>(s: &mut S, key: impl Into<super::UiKey>) {
     super::popup::opened(s, key);
     let ix = s.ix_mut();
     ix.popup_in_window = true;
@@ -50,10 +50,12 @@ pub fn opened<S: HasIx>(s: &mut S, key: &'static str) {
 /// attach at the window root after everything it covers. Keep it mounted only while the popup is
 /// open, between [`opened`] and [`super::popup::closed`]. Not recommended: see the
 /// module's documentation, and use [`super::popup::popup_layer`], a native popup, instead.
-pub fn in_window_popup_layer<S: HasIx>(cx: &Cx<S>, key: &'static str, props: PopupProperties, handlers: PopupHandlers<S>,
+pub fn in_window_popup_layer<S: HasIx>(cx: &Cx<S>, key: impl Into<super::UiKey>, props: PopupProperties, handlers: PopupHandlers<S>,
                                        placement: PopupPlacement, content: impl FnOnce() -> El) -> El {
+    let key: super::UiKey = key.into();
+    let key = &key;
     super::popup::register_preview(key, &handlers);
-    let mut content = super::interaction::in_popup_scope(key, content);
+    let mut content = super::interaction::in_popup_scope(key.clone(), content);
     // The window's size, from the layer that fills it, is the popup's maximum. Until the layer is
     // laid out, there is no maximum.
     let window = cx.layout(&layer_key(key)).map(|r| (r[2], r[3]));
@@ -63,7 +65,7 @@ pub fn in_window_popup_layer<S: HasIx>(cx: &Cx<S>, key: &'static str, props: Pop
     let mut panel = panel(key, props, &handlers, content);
     if let Some((w, h)) = max { panel = panel.max_w(w).max_h(h) }
     panel = match placement {
-        PopupPlacement::Anchored { anchor, side, align, gap } => panel.anchored(anchor, side, align, gap),
+        PopupPlacement::Anchored { anchor, side, align, gap } => panel.anchored(anchor.as_str(), side, align, gap),
         PopupPlacement::Provider { anchor, provider } => {
             // The anchor's, the window's and the popup's rectangles from layout; until the popup is
             // measured it stays at the origin, and the view runs again in the same commit. The
@@ -71,7 +73,7 @@ pub fn in_window_popup_layer<S: HasIx>(cx: &Cx<S>, key: &'static str, props: Pop
             // (`Cx::window_layout`), as Compose places a popup from its anchor's window position
             // (#306); `Cx::layout` leaves the scrolling out.
             let size = cx.layout(key).map_or((0.0, 0.0), |r| (r[2], r[3]));
-            let at = cx.window_layout(anchor).map_or((0.0, 0.0), |a| {
+            let at = cx.window_layout(&anchor).map_or((0.0, 0.0), |a| {
                 let p = provider.calculate_position(a, window, false, size);
                 if props.clipping_enabled { clip_position(p, size, window) } else { p }
             });
@@ -127,7 +129,7 @@ mod tests {
             let panel = || col().padding(8.0).fill(t.palette.gray(14))
                 .child(button(s, t, "item", "Item", ButtonKind::Outlined, true, |s: &mut St| s.item += 1));
             root = root.child(in_window_popup_layer(cx, "popup", PopupProperties::FOCUSABLE, handlers(),
-                PopupPlacement::Anchored { anchor: "open", side: Side::Right, align: Align::Start, gap: 2.0 }, panel));
+                PopupPlacement::Anchored { anchor: "open".into(), side: Side::Right, align: Align::Start, gap: 2.0 }, panel));
         }
         root
     }
@@ -225,7 +227,7 @@ mod tests {
                 .child(row().child(button(s, t, "behind", "Behind", ButtonKind::Outlined, true, |s: &mut St| s.behind += 1)));
             if s.open {
                 root = root.child(in_window_popup_layer(cx, "popup", PopupProperties::NOT_FOCUSABLE, handlers(),
-                    PopupPlacement::Anchored { anchor: "open", side: Side::Right, align: Align::Start, gap: 2.0 },
+                    PopupPlacement::Anchored { anchor: "open".into(), side: Side::Right, align: Align::Start, gap: 2.0 },
                     || col().padding(8.0).child(text("Not focusable"))));
             }
             root
@@ -254,7 +256,7 @@ mod tests {
                 .child(row().child(button(s, t, "behind", "Behind", ButtonKind::Outlined, true, |s: &mut St| s.behind += 1)));
             if s.open {
                 root = root.child(in_window_popup_layer(cx, "popup", PopupProperties::NOT_FOCUSABLE, handlers(),
-                    PopupPlacement::Anchored { anchor: "open", side: Side::Right, align: Align::Start, gap: 2.0 },
+                    PopupPlacement::Anchored { anchor: "open".into(), side: Side::Right, align: Align::Start, gap: 2.0 },
                     || col().padding(8.0)
                         .child(button(s, t, "item", "Item", ButtonKind::Outlined, true, |s: &mut St| s.item += 1))
                         .child(button(s, t, "item2", "Item 2", ButtonKind::Outlined, true, |s: &mut St| s.item += 1))));
@@ -350,7 +352,7 @@ mod tests {
             let mut root = col().w_full().h_full().padding(16.0).child(row().child(open));
             if s.open {
                 root = root.child(in_window_popup_layer(cx, "popup", PopupProperties::FOCUSABLE, h(),
-                    PopupPlacement::Anchored { anchor: "open", side: Side::Right, align: Align::Start, gap: 2.0 },
+                    PopupPlacement::Anchored { anchor: "open".into(), side: Side::Right, align: Align::Start, gap: 2.0 },
                     || col().padding(8.0).child(button(s, t, "item", "Item", ButtonKind::Outlined, true, |s: &mut P| s.item += 1))));
             }
             root
@@ -490,7 +492,7 @@ mod tests {
                 .child(field(t, "field", &s.field, |s: &mut K| &mut s.field));
             if s.open {
                 root = root.child(in_window_popup_layer(cx, "popup", PopupProperties::FOCUSABLE, h(),
-                    PopupPlacement::Anchored { anchor: "open", side: Side::Right, align: Align::Start, gap: 2.0 },
+                    PopupPlacement::Anchored { anchor: "open".into(), side: Side::Right, align: Align::Start, gap: 2.0 },
                     || col().padding(8.0).child(text("Item"))
                         .child(field(t, "pop_field", &s.pop_field, |s: &mut K| &mut s.pop_field))));
             }
@@ -568,7 +570,7 @@ mod tests {
         fn v(_: &St, cx: &mut rune::Cx<St>) -> El {
             col().w_full().h_full().child(el().key("anchor").size(40.0, 20.0))
                 .child(in_window_popup_layer(cx, "p", PopupProperties::FOCUSABLE, PopupHandlers::dismiss(|_: &mut St, _| {}),
-                    PopupPlacement::Provider { anchor: "anchor", provider: Rc::new(RightOf) }, || el().size(50.0, 30.0)))
+                    PopupPlacement::Provider { anchor: "anchor".into(), provider: Rc::new(RightOf) }, || el().size(50.0, 30.0)))
         }
         let mut rt = crate::ruwel::fonts::runtime(St::default(), v, (320.0, 240.0), Env::new(false, 2.0));
         settle(&mut rt);

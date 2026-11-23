@@ -56,14 +56,14 @@ fn ctx_entries() -> Vec<MenuEntry<State>> {
 /// The Edit button's menu: at the start of the button; a dismissal closes it.
 fn props() -> MenuProps<State> {
     let on_dismiss: Dismiss<State> = Rc::new(|s: &mut State, _, tx| { s.menu_open = false; closed(s, tx) });
-    MenuProps { key: "sp_menu", anchor: "sp_open", alignment: HorizontalAlignment::START, focus_anchor_on_close: true, container_key: Some("sp_menu_box"),
+    MenuProps { key: "sp_menu".into(), anchor: "sp_open".into(), alignment: HorizontalAlignment::START, focus_anchor_on_close: true, container_key: Some("sp_menu_box".into()),
                 state: |s| &s.menu, state_mut: |s| &mut s.menu, on_dismiss }
 }
 
 /// The context menu: anchored to the area; a dismissal closes it.
 fn ctx_props() -> MenuProps<State> {
     let on_dismiss: Dismiss<State> = Rc::new(|s: &mut State, _, tx| { s.ctx_at = None; closed(s, tx) });
-    MenuProps { key: "sp_ctx_menu", anchor: "sp_area", alignment: HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
+    MenuProps { key: "sp_ctx_menu".into(), anchor: "sp_area".into(), alignment: HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
                 state: |s| &s.ctx_menu, state_mut: |s| &mut s.ctx_menu, on_dismiss }
 }
 

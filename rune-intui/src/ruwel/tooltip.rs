@@ -190,7 +190,7 @@ pub fn tooltip_popup<S: HasIx>(s: &S, cx: &Cx<S>, style: &TooltipStyle, placemen
         .pl(pad.start).pt(pad.top).pr(pad.end).pb(pad.bottom).child(content());
     // Nothing dismisses it from inside the popup: the area hides it.
     let handlers = PopupHandlers::dismiss(|_: &mut S, _| {});
-    Some(popup_layer(cx, key, PopupProperties::NOT_FOCUSABLE, handlers, PopupPlacement::Provider { anchor: area, provider: Rc::new(provider) }, panel))
+    Some(popup_layer(cx, key, PopupProperties::NOT_FOCUSABLE, handlers, PopupPlacement::Provider { anchor: area.into(), provider: Rc::new(provider) }, panel))
 }
 
 /// A tooltip's text: the theme's default text style in the tooltip's content colour, wrapping at

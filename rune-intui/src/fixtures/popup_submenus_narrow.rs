@@ -46,7 +46,7 @@ fn entries() -> Vec<MenuEntry<State>> {
 
 fn props() -> MenuProps<State> {
     let on_dismiss: Dismiss<State> = Rc::new(|s: &mut State, _mode, tx| { s.open = false; s.dismissed += 1; closed(s, tx) });
-    MenuProps { key: "n_menu", anchor: "n_button", alignment: HorizontalAlignment::START, focus_anchor_on_close: true, container_key: Some("n_menu_box"),
+    MenuProps { key: "n_menu".into(), anchor: "n_button".into(), alignment: HorizontalAlignment::START, focus_anchor_on_close: true, container_key: Some("n_menu_box".into()),
                 state: |s| &s.menu, state_mut: |s| &mut s.menu, on_dismiss }
 }
 
@@ -109,9 +109,9 @@ mod tests {
         assert_eq!(rect(&rt, "n_new_menu"), [90.0, 45.0, 139.5, 61.0], "at New's end, past the window, as the oracle measures");
         let hover_at = |rt: &mut rune::Runtime<State>, x, y| { rt.pointer_move(x, y); settle(rt); };
         hover_at(&mut rt, 120.0, 64.0);
-        assert_eq!((rt.state.menu.path.as_slice(), rt.state.ix.focused.as_deref()), (&["n_new"][..], Some("n_long1")));
+        assert_eq!((rt.state.menu.path.iter().map(|k| k.as_str()).collect::<Vec<_>>().as_slice(), rt.state.ix.focused.as_deref()), (&["n_new"][..], Some("n_long1")));
         hover_at(&mut rt, 120.0, 87.0);
-        assert_eq!((rt.state.menu.path.as_slice(), rt.state.ix.focused.as_deref()), (&["n_new"][..], Some("n_long2")), "past the window, its items take the pointer");
+        assert_eq!((rt.state.menu.path.iter().map(|k| k.as_str()).collect::<Vec<_>>().as_slice(), rt.state.ix.focused.as_deref()), (&["n_new"][..], Some("n_long2")), "past the window, its items take the pointer");
         press(&mut rt, Key::Enter);
         assert_eq!((rt.state.clicked.as_slice(), rt.state.open), (&["n_long2"][..], false));
         let _ = hover;

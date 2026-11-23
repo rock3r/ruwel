@@ -849,7 +849,7 @@ fn popup_menu(s: &App, cx: &Cx<App>, t: &Theme) -> El {
     let bg = if t.is_dark { t.palette.gray(2) } else { t.palette.gray(14) };
     let item = |key: &'static str, label: &'static str, pick: fn(&mut App)| button(s, t, key, label, ButtonKind::Outlined, true, pick).w_full();
     popup::popup_layer(cx, "sc_popup", PopupProperties::FOCUSABLE, popup_handlers(),
-        PopupPlacement::Anchored { anchor: "sc_popup_open", side: Side::Bottom, align: Align::Start, gap: 2.0 },
+        PopupPlacement::Anchored { anchor: "sc_popup_open".into(), side: Side::Bottom, align: Align::Start, gap: 2.0 },
         || col().w(140.0).padding(8.0).gap(6.0).fill(bg).border(popup::native_border(t).0, popup::native_border(t).1).radius(8.0)
             .child(item("sc_popup_cut", "Cut", |s| s.picked = Some("Cut")))
             .child(item("sc_popup_copy", "Copy", |s| s.picked = Some("Copy")))
@@ -865,7 +865,7 @@ const MENUS: usize = 22;
 /// The Menus page's menu: anchored at the start of its Edit button; a dismissal closes it.
 fn edit_props() -> super::menu::MenuProps<App> {
     super::menu::MenuProps {
-        key: "sc_edit_menu", anchor: "sc_edit_open", alignment: super::menu_position::HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
+        key: "sc_edit_menu".into(), anchor: "sc_edit_open".into(), alignment: super::menu_position::HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
         state: |s| &s.edit_menu, state_mut: |s| &mut s.edit_menu,
         on_dismiss: std::rc::Rc::new(|s: &mut App, _, tx| { s.edit_open = false; popup::closed(s, tx) }),
     }
@@ -917,7 +917,7 @@ const TEXT_FIELDS: usize = 5;
 /// The Context menus page's menu: in its area; a dismissal closes it.
 fn ctx_props() -> super::menu::MenuProps<App> {
     super::menu::MenuProps {
-        key: "sc_ctx_menu", anchor: "sc_ctx_area", alignment: super::menu_position::HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
+        key: "sc_ctx_menu".into(), anchor: "sc_ctx_area".into(), alignment: super::menu_position::HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
         state: |s| &s.ctx_menu, state_mut: |s| &mut s.ctx_menu,
         on_dismiss: std::rc::Rc::new(|s: &mut App, _, tx| { s.ctx_at = None; popup::closed(s, tx) }),
     }
@@ -1075,7 +1075,7 @@ fn got_it_tip() -> super::got_it::GotItContent<App> {
 /// The Links page's dropdown link's menu: below the link; a dismissal closes it.
 fn sort_props() -> super::menu::MenuProps<App> {
     super::menu::MenuProps {
-        key: "lnk_sort_menu", anchor: "lnk_sort", alignment: super::menu_position::HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
+        key: "lnk_sort_menu".into(), anchor: "lnk_sort".into(), alignment: super::menu_position::HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
         state: |s| &s.sort_menu, state_mut: |s| &mut s.sort_menu,
         on_dismiss: std::rc::Rc::new(|s: &mut App, _, tx| { s.sort_open = false; popup::closed(s, tx) }),
     }
@@ -1089,7 +1089,7 @@ fn bn_more_links() -> [BannerLink<App>; 4] {
 
 fn bn_more_props() -> super::menu::MenuProps<App> {
     super::menu::MenuProps {
-        key: "bn_more_menu", anchor: "bn_more", alignment: super::menu_position::HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
+        key: "bn_more_menu".into(), anchor: "bn_more".into(), alignment: super::menu_position::HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
         state: |s| &s.bn_more_menu, state_mut: |s| &mut s.bn_more_menu,
         on_dismiss: std::rc::Rc::new(|s: &mut App, _, tx| { s.bn_more_open = false; popup::closed(s, tx) }),
     }
@@ -1116,7 +1116,7 @@ const SPLIT_BUTTONS: usize = 23;
 fn run_button() -> super::split_button::SplitButton<App> {
     use std::rc::Rc;
     super::split_button::SplitButton {
-        key: "sc_run", chevron_key: "sc_run_chevron", label: "Run".into(), kind: super::split_button::SplitButtonKind::Default, enabled: true,
+        key: "sc_run".into(), chevron_key: "sc_run_chevron".into(), label: "Run".into(), kind: super::split_button::SplitButtonKind::Default, enabled: true,
         on_click: Rc::new(|s: &mut App| s.ran = Some("Run")), on_chevron: Rc::new(|_: &mut App| {}), open: Rc::new(|s: &App| s.run_open),
         on_open: Rc::new(|s: &mut App| { s.run_open = true; popup::opened(s, "sc_run_menu") }),
     }
@@ -1126,7 +1126,7 @@ fn save_button() -> super::split_button::SplitButton<App> {
     use std::rc::Rc;
     let none: super::split_button::SplitAction<App> = Rc::new(|_: &mut App| {});
     super::split_button::SplitButton {
-        key: "sc_save", chevron_key: "sc_save_chevron", label: "Save".into(), kind: super::split_button::SplitButtonKind::Outlined, enabled: false,
+        key: "sc_save".into(), chevron_key: "sc_save_chevron".into(), label: "Save".into(), kind: super::split_button::SplitButtonKind::Outlined, enabled: false,
         on_click: none.clone(), on_chevron: none.clone(), open: Rc::new(|_: &App| false), on_open: none,
     }
 }
@@ -1134,7 +1134,7 @@ fn save_button() -> super::split_button::SplitButton<App> {
 /// Run's menu: below the button, at least as wide as it; a dismissal closes it.
 fn run_props() -> super::menu::MenuProps<App> {
     super::menu::MenuProps {
-        key: "sc_run_menu", anchor: "sc_run", alignment: super::menu_position::HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
+        key: "sc_run_menu".into(), anchor: "sc_run".into(), alignment: super::menu_position::HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
         state: |s| &s.run_menu, state_mut: |s| &mut s.run_menu,
         on_dismiss: std::rc::Rc::new(|s: &mut App, _, tx| { s.run_open = false; popup::closed(s, tx) }),
     }
@@ -1282,10 +1282,10 @@ const SCENES: &[Scene] = &[
     ("combo-boxes-dark", |s| { s.section = COMBO_BOXES; s.mode = Mode::Dark; s.combo_choice = 2; s.combo_open = true }),
     ("list-combo-boxes", |s| { s.section = COMBO_BOXES; s.fruit = ListComboState { open: true, selected: 3, ..ListComboState::default() } }),
     ("list-combo-boxes-dark", |s| { s.section = COMBO_BOXES; s.mode = Mode::Dark; s.fruit = ListComboState { open: true, selected: 3, ..ListComboState::default() } }),
-    ("menus", |s| { s.section = MENUS; s.edit_open = true; s.edit_menu.path = vec!["sc_edit_find"]; popup::opened(s, "sc_edit_menu") }),
-    ("menus-dark", |s| { s.section = MENUS; s.mode = Mode::Dark; s.edit_open = true; s.edit_menu.path = vec!["sc_edit_find"]; popup::opened(s, "sc_edit_menu") }),
-    ("context-menus", |s| { s.section = CONTEXT_MENUS; s.ctx_at = Some((301.0, 208.0)); s.ctx_menu.path = vec!["sc_ctx_share"]; popup::opened(s, "sc_ctx_menu") }),
-    ("context-menus-dark", |s| { s.section = CONTEXT_MENUS; s.mode = Mode::Dark; s.ctx_at = Some((301.0, 208.0)); s.ctx_menu.path = vec!["sc_ctx_share"]; popup::opened(s, "sc_ctx_menu") }),
+    ("menus", |s| { s.section = MENUS; s.edit_open = true; s.edit_menu.path = vec!["sc_edit_find".into()]; popup::opened(s, "sc_edit_menu") }),
+    ("menus-dark", |s| { s.section = MENUS; s.mode = Mode::Dark; s.edit_open = true; s.edit_menu.path = vec!["sc_edit_find".into()]; popup::opened(s, "sc_edit_menu") }),
+    ("context-menus", |s| { s.section = CONTEXT_MENUS; s.ctx_at = Some((301.0, 208.0)); s.ctx_menu.path = vec!["sc_ctx_share".into()]; popup::opened(s, "sc_ctx_menu") }),
+    ("context-menus-dark", |s| { s.section = CONTEXT_MENUS; s.mode = Mode::Dark; s.ctx_at = Some((301.0, 208.0)); s.ctx_menu.path = vec!["sc_ctx_share".into()]; popup::opened(s, "sc_ctx_menu") }),
     ("got-it", |s| { s.section = GOT_IT; s.got_it_open = true }),
     ("got-it-dark", |s| { s.section = GOT_IT; s.mode = Mode::Dark; s.got_it_open = true }),
     ("got-it-rich", |s| { s.section = GOT_IT; s.got_it_rich_open = true }),
@@ -2167,14 +2167,14 @@ mod tests {
                     s.section = MENUS;
                     s.mode = mode;
                     s.edit_open = true;
-                    s.edit_menu.path = vec!["sc_edit_find", "sc_edit_find_in"];
+                    s.edit_menu.path = vec!["sc_edit_find".into(), "sc_edit_find_in".into()];
                     popup::opened(s, "sc_edit_menu");
                 });
                 check_case(&format!("popup:context-menus-edge/{mode:?}/720x420{suffix}"), (720.0, 420.0), scale, &|s| {
                     s.section = CONTEXT_MENUS;
                     s.mode = mode;
                     s.ctx_at = Some((500.0, 270.0));
-                    s.ctx_menu.path = vec!["sc_ctx_share"];
+                    s.ctx_menu.path = vec!["sc_ctx_share".into()];
                     popup::opened(s, "sc_ctx_menu");
                 });
                 for (i, tip) in TIPS.iter().enumerate() {

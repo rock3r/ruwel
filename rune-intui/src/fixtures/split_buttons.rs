@@ -97,14 +97,14 @@ fn entries(sp: &Split, h: &Handlers) -> Vec<MenuEntry<State>> {
 fn props(sp: &Split, h: &Handlers) -> MenuProps<State> {
     let close = h.close;
     let on_dismiss: Dismiss<State> = Rc::new(move |s: &mut State, _mode, tx| { close(s); closed(s, tx) });
-    MenuProps { key: sp.menu, anchor: sp.key, alignment: HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
+    MenuProps { key: sp.menu.into(), anchor: sp.key.into(), alignment: HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
                 state: h.state, state_mut: h.state_mut, on_dismiss }
 }
 
 fn button_of(sp: &Split, h: Option<&Handlers>) -> SplitButton<State> {
     let none: fn(&mut State) = |_| {};
     let closed: fn(&State) -> bool = |_| false;
-    SplitButton { key: sp.key, chevron_key: sp.chevron, label: sp.label.into(), kind: sp.kind, enabled: h.is_some(),
+    SplitButton { key: sp.key.into(), chevron_key: sp.chevron.into(), label: sp.label.into(), kind: sp.kind, enabled: h.is_some(),
                   on_click: Rc::new(h.map_or(none, |h| h.click)), on_chevron: Rc::new(h.map_or(none, |h| h.chevron)),
                   open: Rc::new(h.map_or(closed, |h| h.is_open)), on_open: Rc::new(h.map_or(none, |h| h.open)) }
 }

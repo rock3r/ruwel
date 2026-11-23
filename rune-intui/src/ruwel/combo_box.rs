@@ -26,20 +26,20 @@
 use super::interaction::track_press;
 use super::menu_position::{AnchorVerticalMenuPositionProvider, HorizontalAlignment, Margin};
 use super::popup::{self, PopupHandlers, PopupPlacement, PopupProperties};
-use super::{HasIx, Icons, Theme};
+use super::{HasIx, Icons, Theme, UiKey};
 use rune::{Cx, El, Key, KeyEvent, Tx, col, el, row, text};
 use std::marker::PhantomData;
 use std::rc::Rc;
 
 /// What a combo box needs from the app: its keys, and its open state, which the app keeps. Build it
 /// with [`ComboBoxProps::new`], in a `const` with `fn`s, or in the view with closures that capture
-/// what they need, such as the row of a table the combo box is in (#442); closures that capture only
-/// `Copy` values keep it `Copy`.
+/// what they need, such as the row of a table the combo box is in (#442). Its keys may be built at
+/// run time ([`ComboBoxProps::keyed`], #584).
 pub struct ComboBoxProps<S, O = fn(&S) -> bool, W = fn(&mut S, bool), D = fn(&mut S), U = fn(&mut S)> {
     /// The field's key.
-    pub key: &'static str,
+    pub key: UiKey,
     /// The popup's key.
-    pub popup_key: &'static str,
+    pub popup_key: UiKey,
     pub enabled: bool,
     /// Whether the list is open.
     pub open: O,
@@ -53,16 +53,23 @@ pub struct ComboBoxProps<S, O = fn(&S) -> bool, W = fn(&mut S, bool), D = fn(&mu
     _s: PhantomData<fn(&S)>,
 }
 impl<S, O: Copy, W: Copy, D: Copy, U: Copy> Clone for ComboBoxProps<S, O, W, D, U> {
-    fn clone(&self) -> Self { *self }
+    fn clone(&self) -> Self {
+        ComboBoxProps { key: self.key.clone(), popup_key: self.popup_key.clone(), enabled: self.enabled, open: self.open, set_open: self.set_open,
+                        on_arrow_down: self.on_arrow_down, on_arrow_up: self.on_arrow_up, _s: PhantomData }
+    }
 }
-impl<S, O: Copy, W: Copy, D: Copy, U: Copy> Copy for ComboBoxProps<S, O, W, D, U> {}
 impl<S, O, W, D, U> ComboBoxProps<S, O, W, D, U>
 where O: Fn(&S) -> bool + Copy + 'static, W: Fn(&mut S, bool) + Copy + 'static, D: Fn(&mut S) + Copy + 'static, U: Fn(&mut S) + Copy + 'static {
     /// The combo box keyed `key`, with its popup keyed `popup_key`, its open state read by `open`
     /// and set by `set_open`, and Down and Up while the list is open.
     #[allow(clippy::too_many_arguments)]
     pub const fn new(key: &'static str, popup_key: &'static str, enabled: bool, open: O, set_open: W, on_arrow_down: D, on_arrow_up: U) -> Self {
-        ComboBoxProps { key, popup_key, enabled, open, set_open, on_arrow_down, on_arrow_up, _s: PhantomData }
+        ComboBoxProps { key: UiKey::lit(key), popup_key: UiKey::lit(popup_key), enabled, open, set_open, on_arrow_down, on_arrow_up, _s: PhantomData }
+    }
+    /// [`ComboBoxProps::new`] with keys built at run time, such as a table row's (#584).
+    #[allow(clippy::too_many_arguments)]
+    pub fn keyed(key: impl Into<UiKey>, popup_key: impl Into<UiKey>, enabled: bool, open: O, set_open: W, on_arrow_down: D, on_arrow_up: U) -> Self {
+        ComboBoxProps { key: key.into(), popup_key: popup_key.into(), enabled, open, set_open, on_arrow_down, on_arrow_up, _s: PhantomData }
     }
 }
 
@@ -119,12 +126,13 @@ fn properties() -> PopupProperties { PopupProperties { dismissed_by_content: tru
 /// width, as Jewel advises; without one it is as wide as its label, and at least `min_size` wide.
 pub fn combo_box<S: HasIx + 'static, O, W, D, U>(s: &S, t: &Theme, icons: Option<&Icons>, scale: f32, p: ComboBoxProps<S, O, W, D, U>, label: &str) -> El
 where O: Fn(&S) -> bool + Copy + 'static, W: Fn(&mut S, bool) + Copy + 'static, D: Fn(&mut S) + Copy + 'static, U: Fn(&mut S) + Copy + 'static {
-    field(s, t, icons, scale, p.key, p.enabled, label, Ops::of(p))
+    let (key, enabled) = (p.key.clone(), p.enabled);
+    field(s, t, icons, scale, &key, enabled, label, Ops::of(p))
 }
 
 /// [`combo_box`] with its behaviour as [`Ops`].
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn field<S: HasIx + 'static>(s: &S, t: &Theme, icons: Option<&Icons>, scale: f32, key: &'static str, enabled: bool, label: &str, ops: Ops<S>) -> El {
+pub(crate) fn field<S: HasIx + 'static>(s: &S, t: &Theme, icons: Option<&Icons>, scale: f32, key: &UiKey, enabled: bool, label: &str, ops: Ops<S>) -> El {
     let st = s.ix().state(key, enabled);
     let style = &t.combo_box;
     let (m, c) = (&style.metrics, &style.colors);
@@ -139,7 +147,7 @@ pub(crate) fn field<S: HasIx + 'static>(s: &S, t: &Theme, icons: Option<&Icons>,
         Some(i) => i.icon(style.icons.chevron_down.new_ui_path, t.is_dark, 16.0, scale),
         None => el().size(16.0, 16.0),
     };
-    let mut field = row().key(key).role("combobox").label(label).focusable(enabled).disabled(!enabled).no_focus_ring()
+    let mut field = row().key(key.as_str()).role("combobox").label(label).focusable(enabled).disabled(!enabled).no_focus_ring()
         .min_w(m.min_size.width).h(m.min_size.height).radius(corner)
         .fill(c.background_for(st, false)).border(m.border_width, c.border_for(st)).center_y()
         .child(label_box)
@@ -154,20 +162,22 @@ pub(crate) fn field<S: HasIx + 'static>(s: &S, t: &Theme, icons: Option<&Icons>,
     // Jewel's field takes no hover state: it tracks the pointer with its own `onHover` (405), not
     // through the interaction source its colours read, and its hovered colours are its normal ones.
     // So the field records its press and its focus, as `interactive` does, but not its hover.
-    if !enabled { return field.on_focus_change(move |s: &mut S, focused, tx| super::interaction::focus_change(s, &key.into(), None, focused, tx)) }
+    let focus_key = key.clone();
+    if !enabled { return field.on_focus_change(move |s: &mut S, focused, tx| super::interaction::focus_change(s, &focus_key, None, focused, tx)) }
     let (on_focus, on_drag, on_key) = (ops.clone(), ops.clone(), ops);
+    let drag_key = key.clone();
     field
         .on_focus_change(move |s: &mut S, focused, tx| {
-            super::interaction::focus_change(s, &key.into(), None, focused, tx);
+            super::interaction::focus_change(s, &focus_key, None, focused, tx);
             if !focused { set_open(s, &on_focus, false, tx) }
         })
         .on_drag(move |s: &mut S, d, tx| {
-            track_press(s, &key.into(), d, tx);
+            track_press(s, &drag_key, d, tx);
             match d.phase {
                 rune::Phase::Down => {
                     let open = (on_drag.open)(s);
                     set_open(s, &on_drag, !open, tx);
-                    tx.focus(key, false);
+                    tx.focus(drag_key.as_str(), false);
                 }
                 rune::Phase::Up if !(d.x >= 0.0 && d.y >= 0.0 && d.x <= d.w && d.y <= d.h) => set_open(s, &on_drag, false, tx),
                 _ => {}
@@ -194,12 +204,13 @@ pub(crate) fn field<S: HasIx + 'static>(s: &S, t: &Theme, icons: Option<&Icons>,
 /// popup's scope.
 pub fn combo_box_popup<S: HasIx + 'static, O, W, D, U>(cx: &Cx<S>, t: &Theme, p: ComboBoxProps<S, O, W, D, U>, content: impl FnOnce() -> El) -> El
 where O: Fn(&S) -> bool + Copy + 'static, W: Fn(&mut S, bool) + Copy + 'static, D: Fn(&mut S) + Copy + 'static, U: Fn(&mut S) + Copy + 'static {
-    popup(cx, t, p.key, p.popup_key, &Ops::of(p), None, content)
+    let (key, popup_key) = (p.key.clone(), p.popup_key.clone());
+    popup(cx, t, &key, &popup_key, &Ops::of(p), None, content)
 }
 
 /// [`combo_box_popup`] with its behaviour as [`Ops`], and a fixed width for the popup when
 /// `width` is set (a list combo box keeps the width the field had when the list opened).
-pub(crate) fn popup<S: HasIx>(cx: &Cx<S>, t: &Theme, key: &'static str, popup_key: &'static str, ops: &Ops<S>, width: Option<f32>,
+pub(crate) fn popup<S: HasIx>(cx: &Cx<S>, t: &Theme, key: &UiKey, popup_key: &UiKey, ops: &Ops<S>, width: Option<f32>,
                                  content: impl FnOnce() -> El) -> El {
     let style = &t.popup_container;
     let (m, c) = (&style.metrics, &style.colors);
@@ -243,8 +254,8 @@ pub(crate) fn popup<S: HasIx>(cx: &Cx<S>, t: &Theme, key: &'static str, popup_ke
                 .child(content()))
             .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(corner).border(border.0, border.1).inert().a11y_hidden())
     };
-    popup::popup_layer(cx, popup_key, properties(), handlers(ops),
-        PopupPlacement::Provider { anchor: key, provider: Rc::new(provider) }, container)
+    popup::popup_layer(cx, popup_key.clone(), properties(), handlers(ops),
+        PopupPlacement::Provider { anchor: key.clone(), provider: Rc::new(provider) }, container)
 }
 
 #[cfg(test)]
@@ -261,8 +272,8 @@ mod tests {
     }
 
     const TOP: ComboBoxProps<St> = ComboBoxProps::new("top", "top_popup", true, |s| s.open[0], |s, o| s.open[0] = o, |s| s.arrows.push("down"), |s| s.arrows.push("up"));
-    const OFF: ComboBoxProps<St> = ComboBoxProps { key: "off", popup_key: "off_popup", enabled: false, open: |s| s.open[2], set_open: |s, o| s.open[2] = o, ..TOP };
-    const LOW: ComboBoxProps<St> = ComboBoxProps { key: "low", popup_key: "low_popup", enabled: true, open: |s| s.open[1], set_open: |s, o| s.open[1] = o, ..TOP };
+    const OFF: ComboBoxProps<St> = ComboBoxProps::new("off", "off_popup", false, |s| s.open[2], |s, o| s.open[2] = o, |s| s.arrows.push("down"), |s| s.arrows.push("up"));
+    const LOW: ComboBoxProps<St> = ComboBoxProps::new("low", "low_popup", true, |s| s.open[1], |s, o| s.open[1] = o, |s| s.arrows.push("down"), |s| s.arrows.push("up"));
 
     /// Combo boxes built from rows, each reading and setting its open state through closures that
     /// capture the row's index (#442): a click opens its own row's list only.
@@ -279,7 +290,7 @@ mod tests {
             let mut root = col().padding(16.0).gap(16.0);
             for (r, (key, popup)) in [("c_0", "c_0_popup"), ("c_1", "c_1_popup")].into_iter().enumerate() {
                 let p = ComboBoxProps::new(key, popup, true, move |s: &Rows| s.open[r], move |s: &mut Rows, o| s.open[r] = o, |_: &mut Rows| {}, |_: &mut Rows| {});
-                root = root.child(combo_box(s, t, None, 2.0, p, "Pick").w(160.0));
+                root = root.child(combo_box(s, t, None, 2.0, p.clone(), "Pick").w(160.0));
                 if s.open[r] { root = root.child(combo_box_popup(cx, t, p, || col().h(24.0))) }
             }
             root

@@ -57,19 +57,20 @@ pub fn external_link_with_style<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, i
 /// docs/JEWEL_FINDINGS.md); Ruwel's link opens the menu on it.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn dropdown_link<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: impl Into<Label>,
+pub fn dropdown_link<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: impl Into<UiKey>, label: impl Into<Label>,
                                enabled: bool, open: impl Fn(&S) -> bool + 'static, on_open: impl Fn(&mut S) + Clone + 'static, menu: &MenuProps<S, A, M>,
                                entries: Vec<MenuEntry<S>>) -> El {
+    let key: UiKey = key.into();
     let icon = link_icon(t, &t.link, icons, scale, t.link.icons.dropdown_chevron.new_ui_path, enabled);
     let open = std::rc::Rc::new(open);
     let is_open = open.clone();
-    let mut r = link_impl(s, t, &t.link, scale, key, label.into(), Some(icon), enabled, move |s: &mut S, _: &mut rune::Tx| if !is_open(s) { on_open(s) });
+    let mut r = link_impl(s, t, &t.link, scale, key.clone(), label.into(), Some(icon), enabled, move |s: &mut S, _: &mut rune::Tx| if !is_open(s) { on_open(s) });
     if !enabled { return r }
     // While the menu has the focus, the link keeps the halo it had when the menu opened, as Compose
     // keeps the link focused behind its popup, with the focus look it got. Rune draws the ring only for the element it
     // focuses, so the link draws it here.
     let ix = s.ix();
-    if open(s) && ix.focused.as_deref() != Some(key) && ix.state(key, true).focused && (menu.state)(s).opener_ring() {
+    if open(s) && ix.focused.as_ref() != Some(&key) && ix.state(&key, true).focused && (menu.state)(s).opener_ring() {
         r = r.outline(t.global_metrics.outline_width, 0.0, t.global_colors.outlines.focused);
     }
     menu_opener(r, key, move |s: &S| open(s), menu, entries)
