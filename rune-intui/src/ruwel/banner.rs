@@ -21,7 +21,7 @@ use super::icons::{AllIconsKeys, IconHints, IconKey};
 use super::theme::BannerStyle;
 use super::menu::{MenuEntry, MenuItem, MenuProps};
 use super::link::link_with_style;
-use super::{HasIx, Icons, Theme};
+use super::{HasIx, Icons, Theme, UiKey};
 use rune::{El, Tx, row, col};
 
 /// The kind of message a banner shows, which picks its style and its icon.
@@ -54,29 +54,29 @@ pub type BannerAction<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 
 /// A link action: a link keyed `key` with the text `label`. Its callback may capture what it
 /// needs, such as the row the banner is in (#442).
-pub struct BannerLink<S> { pub key: &'static str, pub label: super::Label, pub on_click: BannerAction<S> }
+pub struct BannerLink<S> { pub key: UiKey, pub label: super::Label, pub on_click: BannerAction<S> }
 
 impl<S: 'static> BannerLink<S> {
-    pub fn new(key: &'static str, label: impl Into<super::Label>, on_click: impl Fn(&mut S) + 'static) -> Self {
+    pub fn new(key: impl Into<UiKey>, label: impl Into<super::Label>, on_click: impl Fn(&mut S) + 'static) -> Self {
         Self::new_tx(key, label, move |s: &mut S, _: &mut Tx| on_click(s))
     }
     /// [`BannerLink::new`] with a callback that also takes the transaction (#565).
-    pub fn new_tx(key: &'static str, label: impl Into<super::Label>, on_click: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        BannerLink { key, label: label.into(), on_click: Rc::new(on_click) }
+    pub fn new_tx(key: impl Into<UiKey>, label: impl Into<super::Label>, on_click: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
+        BannerLink { key: key.into(), label: label.into(), on_click: Rc::new(on_click) }
     }
 }
 
 /// An icon action: an icon action button keyed `key`, named `label` for accessibility tools. Its
 /// callback may capture what it needs, as a [`BannerLink`]'s does.
-pub struct BannerIcon<S> { pub key: &'static str, pub label: super::Label, pub icon: IconKey, pub on_click: BannerAction<S> }
+pub struct BannerIcon<S> { pub key: UiKey, pub label: super::Label, pub icon: IconKey, pub on_click: BannerAction<S> }
 
 impl<S: 'static> BannerIcon<S> {
-    pub fn new(key: &'static str, label: impl Into<super::Label>, icon: IconKey, on_click: impl Fn(&mut S) + 'static) -> Self {
+    pub fn new(key: impl Into<UiKey>, label: impl Into<super::Label>, icon: IconKey, on_click: impl Fn(&mut S) + 'static) -> Self {
         Self::new_tx(key, label, icon, move |s: &mut S, _: &mut Tx| on_click(s))
     }
     /// [`BannerIcon::new`] with a callback that also takes the transaction (#565).
-    pub fn new_tx(key: &'static str, label: impl Into<super::Label>, icon: IconKey, on_click: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        BannerIcon { key, label: label.into(), icon, on_click: Rc::new(on_click) }
+    pub fn new_tx(key: impl Into<UiKey>, label: impl Into<super::Label>, icon: IconKey, on_click: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
+        BannerIcon { key: key.into(), label: label.into(), icon, on_click: Rc::new(on_click) }
     }
 }
 
@@ -85,15 +85,15 @@ impl<S: 'static> BannerIcon<S> {
 /// call `popup::opened` with the menu's key), and the menu's props, anchored to `key`. Jewel labels
 /// the link "More" (`action.text.more`).
 pub struct BannerMore<S> {
-    pub key: &'static str,
+    pub key: UiKey,
     pub open: Rc<dyn Fn(&S) -> bool>,
     pub on_open: Rc<dyn Fn(&mut S)>,
     pub menu: MenuProps<S>,
 }
 
 impl<S> BannerMore<S> {
-    pub fn new(key: &'static str, open: impl Fn(&S) -> bool + 'static, on_open: impl Fn(&mut S) + 'static, menu: MenuProps<S>) -> Self {
-        BannerMore { key, open: Rc::new(open), on_open: Rc::new(on_open), menu }
+    pub fn new(key: impl Into<UiKey>, open: impl Fn(&S) -> bool + 'static, on_open: impl Fn(&mut S) + 'static, menu: MenuProps<S>) -> Self {
+        BannerMore { key: key.into(), open: Rc::new(open), on_open: Rc::new(on_open), menu }
     }
 }
 
@@ -104,7 +104,7 @@ pub const MORE_LABEL: &str = "More";
 /// its link and running its action, as Jewel's `items(allActions.drop(visibleItems))`. Give them to
 /// `menu::popup_menu` with the [`BannerMore`]'s props while its menu is open.
 pub fn more_entries<S: 'static>(links: &[BannerLink<S>]) -> Vec<MenuEntry<S>> {
-    links.iter().skip(visible_links(links.len())).map(|l| MenuEntry::Item(MenuItem::with_tx(l.key, l.label.clone(), action(&l.on_click)))).collect()
+    links.iter().skip(visible_links(links.len())).map(|l| MenuEntry::Item(MenuItem::with_tx(l.key.clone(), l.label.clone(), action(&l.on_click)))).collect()
 }
 
 /// The banner's link actions: the ones it shows as links, then its "More" dropdown link when it has
@@ -112,11 +112,11 @@ pub fn more_entries<S: 'static>(links: &[BannerLink<S>]) -> Vec<MenuEntry<S>> {
 /// panics.
 #[track_caller]
 fn link_actions<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, links: &[BannerLink<S>], more: Option<&BannerMore<S>>) -> Vec<El> {
-    let mut out: Vec<El> = links.iter().take(visible_links(links.len())).map(|l| link_with_style(s, t, &t.link, scale, l.key, l.label.clone(), true, action(&l.on_click))).collect();
+    let mut out: Vec<El> = links.iter().take(visible_links(links.len())).map(|l| link_with_style(s, t, &t.link, scale, l.key.clone(), l.label.clone(), true, action(&l.on_click))).collect();
     if links.len() > MAX_LINK_ACTIONS {
         let more = more.unwrap_or_else(|| panic!("a banner with {} link actions needs a BannerMore for the ones after the second", links.len()));
         let (open, on_open) = (more.open.clone(), more.on_open.clone());
-        out.push(super::link::dropdown_link(s, t, icons, scale, more.key, MORE_LABEL, true, move |s: &S| open(s),
+        out.push(super::link::dropdown_link(s, t, icons, scale, more.key.clone(), MORE_LABEL, true, move |s: &S| open(s),
             move |s: &mut S| on_open(s), &more.menu, more_entries(links)));
     }
     out
@@ -132,7 +132,7 @@ fn action<S: 'static>(f: &BannerAction<S>) -> impl Fn(&mut S, &mut Tx) + Clone +
 /// transaction.
 #[track_caller]
 fn icon_action<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, i: &BannerIcon<S>) -> El {
-    super::IconButton::new(i.key, i.label.clone()).icon(i.icon).enabled(true).on_click_tx(action(&i.on_click)).view(s, t, icons, scale)
+    super::IconButton::new(i.key.clone(), i.label.clone()).icon(i.icon).enabled(true).on_click_tx(action(&i.on_click)).view(s, t, icons, scale)
 }
 
 /// The most link actions a banner shows, as Jewel's `BANNER_MAX_LINK_ACTIONS`.
@@ -338,5 +338,55 @@ mod tests {
             assert_eq!(rt.state.ix.focused.as_deref(), Some("target"), "after {k}");
             assert_eq!(rt.state.resumed[0] + rt.state.closed[0], n as u32 + 1, "after {k}");
         }
+    }
+
+    /// A banner built from the app's data (#587): its links, its icon action and its More link and
+    /// menu keyed from a document's id at run time, with more links than the banner shows. The More
+    /// menu opens, and its item for a hidden link runs that link's action.
+    #[test]
+    fn a_banner_keyed_at_run_time() {
+        use crate::ruwel::menu::{MenuProps, MenuState, popup_menu};
+        use crate::ruwel::menu_position::HorizontalAlignment;
+        struct Doc { ix: crate::ruwel::Ix, icons: Icons, id: u32, actions: Vec<String>, open: bool, menu: MenuState, ran: Vec<String> }
+        impl HasIx for Doc {
+            fn ix(&self) -> &crate::ruwel::Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut crate::ruwel::Ix { &mut self.ix }
+        }
+        fn links(s: &Doc) -> Vec<BannerLink<Doc>> {
+            s.actions.iter().map(|a| { let a2 = a.clone(); BannerLink::new(format!("doc{}_{a}", s.id), a.clone(), move |s: &mut Doc| s.ran.push(a2.clone())) }).collect()
+        }
+        fn props(s: &Doc) -> MenuProps<Doc> {
+            MenuProps { key: format!("doc{}_more_menu", s.id).into(), anchor: format!("doc{}_more", s.id).into(), alignment: HorizontalAlignment::START,
+                        focus_anchor_on_close: true, container_key: None, state: |s| &s.menu, state_mut: |s| &mut s.menu,
+                        on_dismiss: Rc::new(|s: &mut Doc, _, tx| { s.open = false; crate::ruwel::popup::closed(s, tx) }) }
+        }
+        fn view(s: &Doc, cx: &mut rune::Cx<Doc>) -> El {
+            let t = Theme::light();
+            let menu_key = format!("doc{}_more_menu", s.id);
+            let more = BannerMore::new(format!("doc{}_more", s.id), |s: &Doc| s.open,
+                move |s: &mut Doc| { s.open = true; crate::ruwel::popup::opened(s, menu_key.clone()) }, props(s));
+            let close = [BannerIcon::new(format!("doc{}_close", s.id), "Close", AllIconsKeys::General::Close, |s: &mut Doc| s.ran.push("close".into()))];
+            let mut root = rune::col().padding(8.0).child(default_banner(s, &t, &s.icons, 2.0, BannerKind::Information, "Paused.", &links(s), Some(&more), &close).w(400.0));
+            if s.open { root = root.child(popup_menu(cx, s, &t, &s.icons, props(s), more_entries(&links(s)))) }
+            root
+        }
+        let s = Doc { ix: crate::ruwel::Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), id: 5,
+                      actions: ["retry", "logs", "report", "settings"].map(String::from).to_vec(), open: false, menu: MenuState::default(), ran: vec![] };
+        let mut rt = crate::ruwel::fonts::runtime(s, view, (480.0, 300.0), rune::Env::new(false, 2.0));
+        for _ in 0..10 { rt.frame(1.0 / 60.0); }
+        assert!(rt.find("doc5_retry").is_some() && rt.find("doc5_logs").is_some(), "the first two links show");
+        assert!(rt.find("doc5_report").is_none(), "the third goes in the More menu");
+        let mut at = 0.2;
+        for k in ["doc5_more", "doc5_settings"] {
+            let (x, y) = rt.find(k).unwrap_or_else(|| panic!("no {k}"));
+            rt.pointer_move(x, y); rt.pointer_down(x, y); rt.frame(at); rt.pointer_up(x, y);
+            for i in 0..10 { rt.frame(at + 0.05 + f64::from(i) / 60.0); }
+            at += 0.4;
+        }
+        assert_eq!(rt.state.ran, vec!["settings".to_string()]);
+        let (x, y) = rt.find("doc5_close").unwrap();
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.frame(at); rt.pointer_up(x, y);
+        for i in 0..6 { rt.frame(at + 0.05 + f64::from(i) / 60.0); }
+        assert_eq!(rt.state.ran, vec!["settings".to_string(), "close".to_string()]);
     }
 }
