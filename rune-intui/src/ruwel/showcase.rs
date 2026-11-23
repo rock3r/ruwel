@@ -193,7 +193,7 @@ const TEXT_MENU_AT: (f32, f32) = (222.0, 127.0);
 
 /// The Text fields page's name field, with Jewel's text menu.
 const NAME_KEYS: super::text_context_menu::TextMenuKeys = super::text_context_menu::TextMenuKeys {
-    field: "tf_name", menu: "tf_name_menu", cut: "tf_name_cut", copy: "tf_name_copy", paste: "tf_name_paste", select_all: "tf_name_select_all",
+    field: super::UiKey::lit("tf_name"), menu: super::UiKey::lit("tf_name_menu"), cut: super::UiKey::lit("tf_name_cut"), copy: super::UiKey::lit("tf_name_copy"), paste: super::UiKey::lit("tf_name_paste"), select_all: super::UiKey::lit("tf_name_select_all"),
 };
 impl HasScrolls for App {
     fn scrolls(&self) -> &Scrolls { &self.scrolls }

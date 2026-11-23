@@ -144,7 +144,7 @@ impl<S: HasIx + 'static> TextField<S> {
 }
 
 #[track_caller]
-pub fn text_field<S: HasIx>(t: &Theme, key: &'static str, edit: &TextEdit, placeholder: impl Into<super::Label>,
+pub fn text_field<S: HasIx>(t: &Theme, key: impl Into<super::UiKey>, edit: &TextEdit, placeholder: impl Into<super::Label>,
                               enabled: bool, access: impl for<'a> Fn(&'a mut S) -> &'a mut TextEdit + 'static) -> El {
     field(t, legacy(key, placeholder.into(), enabled, Rc::new(access)), edit, None, None)
 }
@@ -159,13 +159,14 @@ pub fn text_field_with_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, keys: 
     let access: super::text_context_menu::EditAccess<S> = Rc::new(access);
     // While the field's own menu is open, the menu has the focus (hover and the arrows focus its
     // items), but the field keeps its selection for Cut and Copy, as Compose's does.
-    let field_key = keys.field;
+    let field_key = keys.field.clone();
     let menu_open: KeepSelection<S> = Rc::new(move |s: &S| s.text_menu().open.as_ref().is_some_and(|o| o.keys.field == field_key));
-    text_menu_area(cx, s, field(t, legacy(keys.field, placeholder.into(), enabled, access.clone()), edit, Some(menu_open), None), keys, enabled, access)
+    let box_ = field(t, legacy(keys.field.clone(), placeholder.into(), enabled, access.clone()), edit, Some(menu_open), None);
+    text_menu_area(cx, s, box_, keys, enabled, access)
 }
 
-fn legacy<S: HasIx>(key: &'static str, placeholder: super::Label, enabled: bool, access: Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut TextEdit>) -> TextField<S> {
-    TextField { key: key.to_owned(), placeholder: placeholder.into_owned(), enabled, read_only: false, outline: Outline::None,
+fn legacy<S: HasIx>(key: impl Into<super::UiKey>, placeholder: super::Label, enabled: bool, access: Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut TextEdit>) -> TextField<S> {
+    TextField { key: key.into().into(), placeholder: placeholder.into_owned(), enabled, read_only: false, outline: Outline::None,
                 access: Some(access), submit: None, key_preview: None,
                 leading: None, trailing: None, area: false, scale: 1.0, undecorated: false, foreground: None, content_padding: None,
                 leading_width: None }

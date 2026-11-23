@@ -28,20 +28,32 @@ use super::context_menu::context_menu;
 use super::icons::AllIconsKeys;
 use super::menu::{Dismiss, MenuEntry, MenuItem, MenuProps, MenuState};
 use super::menu_position::HorizontalAlignment;
-use super::{HasIx, Icons, Theme, popup};
+use super::{HasIx, Icons, Theme, UiKey, popup};
 use rune::{Cx, El, PointerButton, TextEdit, Tx};
 use std::rc::Rc;
 
 /// A field's keys: the field box's, its menu's, and its four items', as Jewel's test tags and derived
-/// keys name them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// keys name them. A `const` writes them with [`UiKey::lit`]; a field built at run time, such as a
+/// row's, takes [`TextMenuKeys::derived`] (#583).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextMenuKeys {
-    pub field: &'static str,
-    pub menu: &'static str,
-    pub cut: &'static str,
-    pub copy: &'static str,
-    pub paste: &'static str,
-    pub select_all: &'static str,
+    pub field: UiKey,
+    pub menu: UiKey,
+    pub cut: UiKey,
+    pub copy: UiKey,
+    pub paste: UiKey,
+    pub select_all: UiKey,
+}
+
+impl TextMenuKeys {
+    /// The keys of the field keyed `field`, the others derived from it as Ruwel derives a
+    /// component's parts (`<field>.menu`, `<field>.cut`, `<field>.copy`, `<field>.paste` and
+    /// `<field>.select_all`, `ruwel::derived_keys`).
+    pub fn derived(field: impl Into<UiKey>) -> TextMenuKeys {
+        let field: UiKey = field.into();
+        let part = |p: &str| UiKey::from(format!("{field}.{p}"));
+        TextMenuKeys { menu: part("menu"), cut: part("cut"), copy: part("copy"), paste: part("paste"), select_all: part("select_all"), field }
+    }
 }
 
 /// How a text menu reaches its field's text: a closure, which may capture what it needs, such as
@@ -59,7 +71,7 @@ pub struct OpenTextMenu<S> {
     pub field_focused: bool,
 }
 impl<S> Clone for OpenTextMenu<S> {
-    fn clone(&self) -> Self { OpenTextMenu { keys: self.keys, at: self.at, edit: self.edit.clone(), selected: self.selected, field_focused: self.field_focused } }
+    fn clone(&self) -> Self { OpenTextMenu { keys: self.keys.clone(), at: self.at, edit: self.edit.clone(), selected: self.selected, field_focused: self.field_focused } }
 }
 
 /// The app's text menu: the field it is open on, if any, its `MenuState`, and whether the clipboard
@@ -104,13 +116,13 @@ pub fn text_menu_area<S: HasTextMenu>(_cx: &Cx<S>, s: &S, field: El, keys: TextM
         let (a, b) = edit(s).range();
         // The window point: `context_menu` turns it into the field's points with the field as drawn.
         let field_focused = edit(s).focused;
-        let open = OpenTextMenu { keys, at: (seen.at[0], seen.at[1]), edit: edit.clone(), selected: a != b, field_focused };
+        let open = OpenTextMenu { keys: keys.clone(), at: (seen.at[0], seen.at[1]), edit: edit.clone(), selected: a != b, field_focused };
         *s.text_menu_mut() = TextMenuState { open: Some(open), menu: MenuState::default(), can_paste: false };
         tx.read_clipboard(|s: &mut S, content: &rune::ClipboardContent, _| s.text_menu_mut().can_paste = !content.text().is_empty());
-        popup::opened(s, keys.menu);
+        popup::opened(s, keys.menu.clone());
         // Ruwel tracks the focus of its controls, and Rune that of a text input: a focused field
         // takes the focus back when the menu closes, as Compose's never lost it.
-        if field_focused { s.ix_mut().focused_behind = Some(keys.field.into()) }
+        if field_focused { s.ix_mut().focused_behind = Some(keys.field.clone()) }
     })
 }
 
@@ -125,25 +137,25 @@ pub fn text_context_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, icons: &I
         // cleared) took the focus from the field, which kept it in Jewel's main window while the
         // menu was open: Compose collapses the field's selection to its end as it loses the focus.
         let open = s.text_menu_mut().open.take();
-        if let Some(o) = open && o.field_focused && s.ix().focused_behind.is_none() && s.ix().focused.as_deref().is_some_and(|f| f != o.keys.field) {
+        if let Some(o) = open && o.field_focused && s.ix().focused_behind.is_none() && s.ix().focused.as_ref().is_some_and(|f| *f != o.keys.field) {
             let e = (o.edit)(s);
             let (_, b) = e.range();
             e.set_selection(b, b);
         }
         popup::closed(s, tx)
     });
-    let props: MenuProps<S> = MenuProps { key: open.keys.menu.into(), anchor: open.keys.field.into(), alignment: HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
+    let props: MenuProps<S> = MenuProps { key: open.keys.menu.clone(), anchor: open.keys.field.clone(), alignment: HorizontalAlignment::START, focus_anchor_on_close: false, container_key: None,
                             state: |s: &S| &s.text_menu().menu, state_mut: |s: &mut S| &mut s.text_menu_mut().menu, on_dismiss };
-    let (selected, k) = (open.selected, open.keys);
+    let (selected, k) = (open.selected, open.keys.clone());
     let entries = vec![
-        MenuEntry::Item(MenuItem::with_tx(k.cut, "Cut", move |s: &mut S, tx: &mut Tx| {
+        MenuEntry::Item(MenuItem::with_tx(k.cut.clone(), "Cut", move |s: &mut S, tx: &mut Tx| {
             let e = cut(s);
             let text = e.selected().to_owned();
             if text.is_empty() { return }
             tx.copy(text);
             e.insert("");
         }).icon(AllIconsKeys::Actions::MenuCut).keybinding(KEYS[0]).enabled(selected)),
-        MenuEntry::Item(MenuItem::with_tx(k.copy, "Copy", move |s: &mut S, tx: &mut Tx| {
+        MenuEntry::Item(MenuItem::with_tx(k.copy.clone(), "Copy", move |s: &mut S, tx: &mut Tx| {
             let e = copy(s);
             let text = e.selected().to_owned();
             if text.is_empty() { return }
@@ -151,7 +163,7 @@ pub fn text_context_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, icons: &I
             let (_, b) = e.range();
             e.set_caret(b);
         }).icon(AllIconsKeys::Actions::Copy).keybinding(KEYS[1]).enabled(selected)),
-        MenuEntry::Item(MenuItem::with_tx(k.paste, "Paste", move |_: &mut S, tx: &mut Tx| {
+        MenuEntry::Item(MenuItem::with_tx(k.paste.clone(), "Paste", move |_: &mut S, tx: &mut Tx| {
             let paste = paste.clone();
             tx.read_clipboard(move |s: &mut S, content: &rune::ClipboardContent, _| {
                 // `TextEdit::paste`, as a paste from the keyboard: it sanitises the text, so a
@@ -161,7 +173,7 @@ pub fn text_context_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, icons: &I
             });
         }).icon(AllIconsKeys::Actions::MenuPaste).keybinding(KEYS[2]).enabled(m.can_paste)),
         MenuEntry::Separator,
-        MenuEntry::Item(MenuItem::with_tx(k.select_all, "Select all", move |s: &mut S, _: &mut Tx| {
+        MenuEntry::Item(MenuItem::with_tx(k.select_all.clone(), "Select all", move |s: &mut S, _: &mut Tx| {
             let e = all(s);
             let n = e.text.len();
             e.set_selection(0, n);
@@ -186,8 +198,8 @@ mod tests {
         fn text_menu_mut(&mut self) -> &mut TextMenuState<Rows> { &mut self.text_menu }
     }
     const KEYS: [TextMenuKeys; 2] = [
-        TextMenuKeys { field: "f0", menu: "m0", cut: "c0", copy: "y0", paste: "p0", select_all: "a0" },
-        TextMenuKeys { field: "f1", menu: "m1", cut: "c1", copy: "y1", paste: "p1", select_all: "a1" },
+        TextMenuKeys { field: UiKey::lit("f0"), menu: UiKey::lit("m0"), cut: UiKey::lit("c0"), copy: UiKey::lit("y0"), paste: UiKey::lit("p0"), select_all: UiKey::lit("a0") },
+        TextMenuKeys { field: UiKey::lit("f1"), menu: UiKey::lit("m1"), cut: UiKey::lit("c1"), copy: UiKey::lit("y1"), paste: UiKey::lit("p1"), select_all: UiKey::lit("a1") },
     ];
 
     /// Fields with a text menu built from rows, each reaching its text through an accessor that
@@ -231,6 +243,53 @@ mod tests {
         assert_eq!(rt.state.edits[0].text, "row zero", "row zero keeps its text");
         assert_ne!(rt.state.edits[1].text, "row one", "Cut changed row one");
         assert_eq!(rt.state.edits[1].text, "row one".replacen(&selected, "", 1), "Cut took {selected:?} from row one");
+        assert!(rt.state.text_menu.open.is_none(), "the menu closed");
+    }
+
+    /// Fields built from the app's data (#583): a `Vec` of notes, each field keyed from its note's
+    /// id at run time and its menu's keys derived from that key. A right press on the second note's
+    /// field opens its own menu, whose Select all selects that note's text only.
+    #[test]
+    fn keys_derived_from_a_key_built_at_run_time() {
+        struct Notes { ix: Ix, icons: Icons, ids: Vec<u32>, edits: Vec<TextEdit>, text_menu: TextMenuState<Notes> }
+        impl HasIx for Notes {
+            fn ix(&self) -> &Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+        }
+        impl HasTextMenu for Notes {
+            fn text_menu(&self) -> &TextMenuState<Notes> { &self.text_menu }
+            fn text_menu_mut(&mut self) -> &mut TextMenuState<Notes> { &mut self.text_menu }
+        }
+        fn notes_view(s: &Notes, cx: &mut Cx<Notes>) -> El {
+            let t = Theme::light();
+            let mut c = col().padding(8.0).gap(8.0).items_start();
+            for (row, id) in s.ids.iter().enumerate() {
+                let keys = TextMenuKeys::derived(format!("note{id}"));
+                c = c.child(text_field_with_menu(cx, s, &t, keys, &s.edits[row], "", true, move |s: &mut Notes| &mut s.edits[row]).w(200.0));
+            }
+            if let Some(menu) = text_context_menu(cx, s, &t, &s.icons) { c = c.child(menu) }
+            c
+        }
+        let s = Notes { ix: Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), ids: vec![3, 11],
+                        edits: vec![TextEdit::new("first note"), TextEdit::new("second note")], text_menu: TextMenuState::default() };
+        let mut rt = crate::ruwel::fonts::runtime(s, notes_view, (320.0, 240.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        let (x, y) = rt.find("note11").unwrap();
+        rt.button_down(x, y, PointerButton::Secondary);
+        rt.button_up(x, y, PointerButton::Secondary);
+        rt.frame(0.1);
+        rt.frame(0.2);
+        let open = rt.state.text_menu.open.clone().expect("the menu opened");
+        assert_eq!((open.keys.field.as_str(), open.keys.menu.as_str()), ("note11", "note11.menu"));
+        let (x, y) = rt.find("note11.select_all").expect("the menu shows Select all");
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.frame(0.3);
+        rt.pointer_up(x, y);
+        for i in 0..6 { rt.frame(0.4 + f64::from(i) / 60.0); }
+        let (a0, b0) = rt.state.edits[0].range();
+        assert_eq!(a0, b0, "the first note keeps no selection");
+        assert_eq!(rt.state.edits[1].range(), (0, "second note".len()), "Select all selected the second note");
         assert!(rt.state.text_menu.open.is_none(), "the menu closed");
     }
 }

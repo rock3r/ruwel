@@ -30,7 +30,7 @@ impl HasTextMenu for State {
 }
 
 /// The field's keys, as the oracle's test tag and derived keys name them.
-const KEYS: TextMenuKeys = TextMenuKeys { field: "tcm_field", menu: "tcm_menu", cut: "tcm_cut", copy: "tcm_copy", paste: "tcm_paste", select_all: "tcm_select_all" };
+const KEYS: TextMenuKeys = TextMenuKeys { field: ruwel::UiKey::lit("tcm_field"), menu: ruwel::UiKey::lit("tcm_menu"), cut: ruwel::UiKey::lit("tcm_cut"), copy: ruwel::UiKey::lit("tcm_copy"), paste: ruwel::UiKey::lit("tcm_paste"), select_all: ruwel::UiKey::lit("tcm_select_all") };
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = Theme::light();
