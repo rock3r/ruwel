@@ -184,6 +184,7 @@ registry! {
     text_areas,
     glyph_offsets,
     baseline_row,
+    typography,
     on_off_buttons,
 }
 

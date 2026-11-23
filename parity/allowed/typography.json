@@ -1,0 +1,188 @@
+{
+  "$comment": "Known differences from Jewel in the typography fixture. Every entry must apply in every run, or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.",
+  "version": 1,
+  "entries": [
+    {
+      "id": "ty-console-real-long-text-mean-delta",
+      "check": "pixels",
+      "target": {
+        "component": "ty_console",
+        "scene": "real_long",
+        "field": "text_mean_delta"
+      },
+      "allow": {
+        "max": 29.2
+      },
+      "reason": "typography (#595): wrapped text in some styles is half a point off Compose's (H0 and H1 first baseline, several lines of H1 and Small, JetBrains Mono without a Compose line rule), so Small's glyphs and, in the long text, the rows below H1 sit up to 2 px from Jewel's. Measured on screen at 2x in gate run 45158234049: text_mean_delta 26.49.",
+      "owner": "#595"
+    },
+    {
+      "id": "ty-console-name-real-long-text-mean-delta",
+      "check": "pixels",
+      "target": {
+        "component": "ty_console_name",
+        "scene": "real_long",
+        "field": "text_mean_delta"
+      },
+      "allow": {
+        "max": 24.8
+      },
+      "reason": "typography (#595): wrapped text in some styles is half a point off Compose's (H0 and H1 first baseline, several lines of H1 and Small, JetBrains Mono without a Compose line rule), so Small's glyphs and, in the long text, the rows below H1 sit up to 2 px from Jewel's. Measured on screen at 2x in gate run 45158234049: text_mean_delta 22.48.",
+      "owner": "#595"
+    },
+    {
+      "id": "ty-editor-real-long-text-mean-delta",
+      "check": "pixels",
+      "target": {
+        "component": "ty_editor",
+        "scene": "real_long",
+        "field": "text_mean_delta"
+      },
+      "allow": {
+        "max": 22.2
+      },
+      "reason": "typography (#595): wrapped text in some styles is half a point off Compose's (H0 and H1 first baseline, several lines of H1 and Small, JetBrains Mono without a Compose line rule), so Small's glyphs and, in the long text, the rows below H1 sit up to 2 px from Jewel's. Measured on screen at 2x in gate run 45158234049: text_mean_delta 20.18.",
+      "owner": "#595"
+    },
+    {
+      "id": "ty-editor-name-real-long-text-mean-delta",
+      "check": "pixels",
+      "target": {
+        "component": "ty_editor_name",
+        "scene": "real_long",
+        "field": "text_mean_delta"
+      },
+      "allow": {
+        "max": 14.2
+      },
+      "reason": "typography (#595): wrapped text in some styles is half a point off Compose's (H0 and H1 first baseline, several lines of H1 and Small, JetBrains Mono without a Compose line rule), so Small's glyphs and, in the long text, the rows below H1 sit up to 2 px from Jewel's. Measured on screen at 2x in gate run 45158234049: text_mean_delta 12.9.",
+      "owner": "#595"
+    },
+    {
+      "id": "ty-h4-real-long-text-mean-delta",
+      "check": "pixels",
+      "target": {
+        "component": "ty_h4",
+        "scene": "real_long",
+        "field": "text_mean_delta"
+      },
+      "allow": {
+        "max": 17.6
+      },
+      "reason": "typography (#595): wrapped text in some styles is half a point off Compose's (H0 and H1 first baseline, several lines of H1 and Small, JetBrains Mono without a Compose line rule), so Small's glyphs and, in the long text, the rows below H1 sit up to 2 px from Jewel's. Measured on screen at 2x in gate run 45158234049: text_mean_delta 15.93.",
+      "owner": "#595"
+    },
+    {
+      "id": "ty-info-real-long-text-mean-delta",
+      "check": "pixels",
+      "target": {
+        "component": "ty_info",
+        "scene": "real_long",
+        "field": "text_mean_delta"
+      },
+      "allow": {
+        "max": 22.3
+      },
+      "reason": "typography (#595): wrapped text in some styles is half a point off Compose's (H0 and H1 first baseline, several lines of H1 and Small, JetBrains Mono without a Compose line rule), so Small's glyphs and, in the long text, the rows below H1 sit up to 2 px from Jewel's. Measured on screen at 2x in gate run 45158234049: text_mean_delta 20.22.",
+      "owner": "#595"
+    },
+    {
+      "id": "ty-label-real-long-text-mean-delta",
+      "check": "pixels",
+      "target": {
+        "component": "ty_label",
+        "scene": "real_long",
+        "field": "text_mean_delta"
+      },
+      "allow": {
+        "max": 16.3
+      },
+      "reason": "typography (#595): wrapped text in some styles is half a point off Compose's (H0 and H1 first baseline, several lines of H1 and Small, JetBrains Mono without a Compose line rule), so Small's glyphs and, in the long text, the rows below H1 sit up to 2 px from Jewel's. Measured on screen at 2x in gate run 45158234049: text_mean_delta 14.8.",
+      "owner": "#595"
+    },
+    {
+      "id": "ty-medium-real-long-text-mean-delta",
+      "check": "pixels",
+      "target": {
+        "component": "ty_medium",
+        "scene": "real_long",
+        "field": "text_mean_delta"
+      },
+      "allow": {
+        "max": 17.5
+      },
+      "reason": "typography (#595): wrapped text in some styles is half a point off Compose's (H0 and H1 first baseline, several lines of H1 and Small, JetBrains Mono without a Compose line rule), so Small's glyphs and, in the long text, the rows below H1 sit up to 2 px from Jewel's. Measured on screen at 2x in gate run 45158234049: text_mean_delta 15.82.",
+      "owner": "#595"
+    },
+    {
+      "id": "ty-medium-name-real-long-text-mean-delta",
+      "check": "pixels",
+      "target": {
+        "component": "ty_medium_name",
+        "scene": "real_long",
+        "field": "text_mean_delta"
+      },
+      "allow": {
+        "max": 16.0
+      },
+      "reason": "typography (#595): wrapped text in some styles is half a point off Compose's (H0 and H1 first baseline, several lines of H1 and Small, JetBrains Mono without a Compose line rule), so Small's glyphs and, in the long text, the rows below H1 sit up to 2 px from Jewel's. Measured on screen at 2x in gate run 45158234049: text_mean_delta 14.5.",
+      "owner": "#595"
+    },
+    {
+      "id": "ty-regular-real-long-text-mean-delta",
+      "check": "pixels",
+      "target": {
+        "component": "ty_regular",
+        "scene": "real_long",
+        "field": "text_mean_delta"
+      },
+      "allow": {
+        "max": 16.3
+      },
+      "reason": "typography (#595): wrapped text in some styles is half a point off Compose's (H0 and H1 first baseline, several lines of H1 and Small, JetBrains Mono without a Compose line rule), so Small's glyphs and, in the long text, the rows below H1 sit up to 2 px from Jewel's. Measured on screen at 2x in gate run 45158234049: text_mean_delta 14.8.",
+      "owner": "#595"
+    },
+    {
+      "id": "ty-small-normal-text-mean-delta",
+      "check": "pixels",
+      "target": {
+        "component": "ty_small",
+        "scene": "normal",
+        "field": "text_mean_delta"
+      },
+      "allow": {
+        "max": 22.0
+      },
+      "reason": "typography (#595): wrapped text in some styles is half a point off Compose's (H0 and H1 first baseline, several lines of H1 and Small, JetBrains Mono without a Compose line rule), so Small's glyphs and, in the long text, the rows below H1 sit up to 2 px from Jewel's. Measured on screen at 2x in gate run 45158234049: text_mean_delta 19.91.",
+      "owner": "#595"
+    },
+    {
+      "id": "ty-small-real-long-text-mean-delta",
+      "check": "pixels",
+      "target": {
+        "component": "ty_small",
+        "scene": "real_long",
+        "field": "text_mean_delta"
+      },
+      "allow": {
+        "max": 17.1
+      },
+      "reason": "typography (#595): wrapped text in some styles is half a point off Compose's (H0 and H1 first baseline, several lines of H1 and Small, JetBrains Mono without a Compose line rule), so Small's glyphs and, in the long text, the rows below H1 sit up to 2 px from Jewel's. Measured on screen at 2x in gate run 45158234049: text_mean_delta 15.48.",
+      "owner": "#595"
+    },
+    {
+      "id": "ty-small-real-short-text-mean-delta",
+      "check": "pixels",
+      "target": {
+        "component": "ty_small",
+        "scene": "real_short",
+        "field": "text_mean_delta"
+      },
+      "allow": {
+        "max": 22.0
+      },
+      "reason": "typography (#595): wrapped text in some styles is half a point off Compose's (H0 and H1 first baseline, several lines of H1 and Small, JetBrains Mono without a Compose line rule), so Small's glyphs and, in the long text, the rows below H1 sit up to 2 px from Jewel's. Measured on screen at 2x in gate run 45158234049: text_mean_delta 19.91.",
+      "owner": "#595"
+    }
+  ]
+}

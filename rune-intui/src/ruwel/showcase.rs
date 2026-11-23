@@ -17,8 +17,9 @@ use super::popup::{self, PopupHandlers, PopupPlacement, PopupProperties};
 use rune::{Align, Side, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
 pub mod icons;
+pub mod typography;
 
-const SECTIONS: [&str; 28] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list"];
+const SECTIONS: [&str; 29] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -145,6 +146,8 @@ struct App {
     tips: [TooltipState; TIPS.len()],
     /// The Runtime list page's tasks, built at run time (#527), and the id the next one takes.
     tasks: Vec<Task>,
+    /// Whether the Typography page shows its long text.
+    typography_long: bool,
     next_task: u32,
     /// The Layout Inspector (`Ctrl+Alt+Click`, `F12`, or `--inspector`).
     inspector: super::inspector::Inspector,
@@ -169,6 +172,7 @@ impl Default for App {
               tasks: ["Write the spec", "Review the patch", "Run the gate"].iter().enumerate()
                   .map(|(i, n)| Task { id: i as u32 + 1, name: n.to_string(), done: i == 0 }).collect(),
               next_task: 4,
+              typography_long: false,
               inspector: super::inspector::Inspector::default() }
     }
 }
@@ -417,6 +421,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
         CONTEXT_MENUS => context_menus_page(s, cx, t, body),
         GOT_IT => got_it_page(s, cx, t, icons, scale, body),
         RUNTIME_LIST => runtime_list_page(s, t, icons, scale, body),
+        TYPOGRAPHY => body.child(typography::page(s, t, icons, scale, s.typography_long, |s: &mut App| s.typography_long = !s.typography_long)),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
             .child(group_header(t, "Disabled group header", false, None, None).w(320.0))
@@ -470,7 +475,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -924,6 +929,7 @@ fn menus_page(s: &App, t: &Theme, body: El) -> El {
 const CONTEXT_MENUS: usize = 25;
 const GOT_IT: usize = 26;
 const RUNTIME_LIST: usize = 27;
+const TYPOGRAPHY: usize = 28;
 
 /// A list built at run time from the app's `Vec<Task>` with the standard components and no
 /// `Box::leak` (#527, the "done when" of #441): each row's checkbox, rename link and remove button
@@ -1332,6 +1338,8 @@ const SCENES: &[Scene] = &[
     ("got-it-dark", |s| { s.section = GOT_IT; s.mode = Mode::Dark; s.got_it_open = true }),
     ("got-it-rich", |s| { s.section = GOT_IT; s.got_it_rich_open = true }),
     ("got-it-rich-dark", |s| { s.section = GOT_IT; s.mode = Mode::Dark; s.got_it_rich_open = true }),
+    ("typography", |s| s.section = TYPOGRAPHY), ("typography-dark", |s| { s.section = TYPOGRAPHY; s.mode = Mode::Dark }),
+    ("typography-long", |s| { s.section = TYPOGRAPHY; s.typography_long = true }),
     ("runtime-list", |s| s.section = RUNTIME_LIST), ("runtime-list-dark", |s| { s.section = RUNTIME_LIST; s.mode = Mode::Dark }),
     ("text-fields-menu", |s| text_menu_scene(s, Mode::Light)),
     ("text-fields-menu-dark", |s| text_menu_scene(s, Mode::Dark)),

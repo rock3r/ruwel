@@ -149,6 +149,41 @@ a runtime with Rune's built-in fonts would change the others' measurements. A te
 `rune-intui/src/ruwel/fonts.rs` checks that "Settings" is 100 device pixels at Inter 13 and 2x, as
 Compose draws it.
 
+## Typography
+
+`theme.typography` holds Jewel's `JewelTheme.typography`: the H0 to H4 headings, the label,
+regular, medium and small styles, and the editor and console styles. Each is a Ruwel `TextStyle`;
+`to_rune()` gives the style for a Rune text, and `ruwel::wrapping::wrapping_text(style, scale, ..)`
+a text that wraps with Compose's line spacing:
+
+```rust
+text("Settings").font(t.typography.h1_text_style.to_rune()).rounded_lines().trim_lines()
+wrapping_text(&t.typography.small, scale, description)
+```
+
+### What the typography page shows
+
+The showcase's Typography page is Jewel's: a row per style, with the style's name in a 64-point
+column in the info colour, aligned to its end, beside a sample in that style. The name and the
+sample sit on the same first baseline (`row().items_baseline()`, #556). A divider follows, then an
+info text. The Long text checkbox swaps the samples for a paragraph that wraps.
+
+![The typography page: the H0 to H4, Label, Regular, Medium, Small, Editor and Console styles, and Info, each with its name on the left](img/typography.png)
+
+### Where Ruwel differs from Jewel
+
+Each sample is as wide as Jewel's: as wide as its text, or as wide as the row when it wraps. A few
+wrapped texts are half a point off at 2x: the first baseline of H0 and H1, five lines of H1, Small's
+glyph rows, and the JetBrains Mono styles, which have no Compose line rule in Ruwel yet. In the long
+text the rows below H1 move up by as much. #595 tracks these.
+
+### How typography is tested
+
+The `typography` parity fixture is the page, without its scrolling container, in a window tall
+enough for the long text. The parity run compares its tree and pixels with Jewel's. Its scenario,
+`long_text`, clicks the Long text checkbox, captures the wrapped page on both sides, then clicks it
+again and captures the short page.
+
 ## Rune adjustments
 
 Compose trims the leading above a text's first line and below its last line (its default

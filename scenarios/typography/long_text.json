@@ -1,0 +1,8 @@
+{
+  "name": "long_text",
+  "doc": "The Long text checkbox swaps every sample for a paragraph that wraps: the labels stay on their samples' first baselines and the rows grow with their lines. Steps with `snap` are captured as images on both sides and compared.",
+  "steps": [
+    {"op": "click", "key": "ty_long", "snap": "real_long"},
+    {"op": "click", "key": "ty_long", "snap": "real_short"}
+  ]
+}
