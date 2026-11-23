@@ -20,8 +20,9 @@ use super::divider::{DividerLook, Orientation, divider_with};
 use super::icons::{AllIconsKeys, IconHints, IconKey};
 use super::theme::BannerStyle;
 use super::menu::{MenuEntry, MenuItem, MenuProps};
-use super::{HasIx, Icons, Theme, icon_action_button, link};
-use rune::{El, row, col};
+use super::link::link_with_style;
+use super::{HasIx, Icons, Theme};
+use rune::{El, Tx, row, col};
 
 /// The kind of message a banner shows, which picks its style and its icon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,22 +48,34 @@ impl BannerKind {
     }
 }
 
+/// A banner action's callback: the app's state and the transaction, for the clipboard, focus,
+/// scrolling or the window.
+pub type BannerAction<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
+
 /// A link action: a link keyed `key` with the text `label`. Its callback may capture what it
 /// needs, such as the row the banner is in (#442).
-pub struct BannerLink<S> { pub key: &'static str, pub label: super::Label, pub on_click: Rc<dyn Fn(&mut S)> }
+pub struct BannerLink<S> { pub key: &'static str, pub label: super::Label, pub on_click: BannerAction<S> }
 
-impl<S> BannerLink<S> {
+impl<S: 'static> BannerLink<S> {
     pub fn new(key: &'static str, label: impl Into<super::Label>, on_click: impl Fn(&mut S) + 'static) -> Self {
+        Self::new_tx(key, label, move |s: &mut S, _: &mut Tx| on_click(s))
+    }
+    /// [`BannerLink::new`] with a callback that also takes the transaction (#565).
+    pub fn new_tx(key: &'static str, label: impl Into<super::Label>, on_click: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         BannerLink { key, label: label.into(), on_click: Rc::new(on_click) }
     }
 }
 
 /// An icon action: an icon action button keyed `key`, named `label` for accessibility tools. Its
 /// callback may capture what it needs, as a [`BannerLink`]'s does.
-pub struct BannerIcon<S> { pub key: &'static str, pub label: super::Label, pub icon: IconKey, pub on_click: Rc<dyn Fn(&mut S)> }
+pub struct BannerIcon<S> { pub key: &'static str, pub label: super::Label, pub icon: IconKey, pub on_click: BannerAction<S> }
 
-impl<S> BannerIcon<S> {
+impl<S: 'static> BannerIcon<S> {
     pub fn new(key: &'static str, label: impl Into<super::Label>, icon: IconKey, on_click: impl Fn(&mut S) + 'static) -> Self {
+        Self::new_tx(key, label, icon, move |s: &mut S, _: &mut Tx| on_click(s))
+    }
+    /// [`BannerIcon::new`] with a callback that also takes the transaction (#565).
+    pub fn new_tx(key: &'static str, label: impl Into<super::Label>, icon: IconKey, on_click: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         BannerIcon { key, label: label.into(), icon, on_click: Rc::new(on_click) }
     }
 }
@@ -91,7 +104,7 @@ pub const MORE_LABEL: &str = "More";
 /// its link and running its action, as Jewel's `items(allActions.drop(visibleItems))`. Give them to
 /// `menu::popup_menu` with the [`BannerMore`]'s props while its menu is open.
 pub fn more_entries<S: 'static>(links: &[BannerLink<S>]) -> Vec<MenuEntry<S>> {
-    links.iter().skip(visible_links(links.len())).map(|l| MenuEntry::Item(MenuItem::new(l.key, l.label.clone(), action(&l.on_click)))).collect()
+    links.iter().skip(visible_links(links.len())).map(|l| MenuEntry::Item(MenuItem::with_tx(l.key, l.label.clone(), action(&l.on_click)))).collect()
 }
 
 /// The banner's link actions: the ones it shows as links, then its "More" dropdown link when it has
@@ -99,7 +112,7 @@ pub fn more_entries<S: 'static>(links: &[BannerLink<S>]) -> Vec<MenuEntry<S>> {
 /// panics.
 #[track_caller]
 fn link_actions<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, links: &[BannerLink<S>], more: Option<&BannerMore<S>>) -> Vec<El> {
-    let mut out: Vec<El> = links.iter().take(visible_links(links.len())).map(|l| link(s, t, scale, l.key, l.label.clone(), true, action(&l.on_click))).collect();
+    let mut out: Vec<El> = links.iter().take(visible_links(links.len())).map(|l| link_with_style(s, t, &t.link, scale, l.key, l.label.clone(), true, action(&l.on_click))).collect();
     if links.len() > MAX_LINK_ACTIONS {
         let more = more.unwrap_or_else(|| panic!("a banner with {} link actions needs a BannerMore for the ones after the second", links.len()));
         let (open, on_open) = (more.open.clone(), more.on_open.clone());
@@ -109,10 +122,17 @@ fn link_actions<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, links: &[
     out
 }
 
-/// The callback of an action, as the closure a link or an icon action button takes.
-fn action<S: 'static>(f: &Rc<dyn Fn(&mut S)>) -> impl Fn(&mut S) + Clone + 'static {
+/// The callback of an action, as the closure a link, a menu item or an icon action button takes.
+fn action<S: 'static>(f: &BannerAction<S>) -> impl Fn(&mut S, &mut Tx) + Clone + 'static {
     let f = f.clone();
-    move |s: &mut S| f(s)
+    move |s: &mut S, tx: &mut Tx| f(s, tx)
+}
+
+/// An icon action: Jewel's `IconActionButton`, as [`super::icon_action_button`], with the
+/// transaction.
+#[track_caller]
+fn icon_action<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, i: &BannerIcon<S>) -> El {
+    super::IconButton::new(i.key, i.label.clone()).icon(i.icon).enabled(true).on_click_tx(action(&i.on_click)).view(s, t, icons, scale)
 }
 
 /// The most link actions a banner shows, as Jewel's `BANNER_MAX_LINK_ACTIONS`.
@@ -125,6 +145,10 @@ pub fn visible_links(count: usize) -> usize { if count > MAX_LINK_ACTIONS { MAX_
 
 /// A Jewel default banner of `kind` showing `message`, with its link and icon actions. Give it a
 /// width, as Jewel's caller does; the text takes what the icon and the actions leave.
+///
+/// It shows at most [`MAX_LINK_ACTIONS`] links. With more, it shows the first two and a "More"
+/// dropdown link that lists the rest, which needs `more` (a [`BannerMore`]): a banner with more
+/// than three links and no `more` panics (#565).
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn default_banner<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, kind: BannerKind, message: impl Into<super::Label>,
@@ -141,7 +165,7 @@ pub fn default_banner<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, kin
     if !links.is_empty() || !icon_actions.is_empty() {
         let mut actions = row().gap(8.0).center_y();
         actions = actions.children(link_actions(s, t, icons, scale, links, more));
-        for i in icon_actions { actions = actions.child(icon_action_button(s, t, icons, scale, i.key, i.label.clone(), i.icon, true, action(&i.on_click))); }
+        for i in icon_actions { actions = actions.child(icon_action(s, t, icons, scale, i)); }
         body = body.child(row().w(8.0)).child(actions);
     }
     col().child(line()).child(body).child(line())
@@ -164,6 +188,9 @@ const SPACING: f32 = 8.0;
 /// The text keeps clear of the icon actions, the width of the icons plus 6 and 8 points, but the
 /// link actions may run under them. The icon actions, 2 points apart, sit 6 points from the
 /// banner's top and end edges.
+///
+/// As [`default_banner`], it shows at most [`MAX_LINK_ACTIONS`] links, and a banner with more needs
+/// `more` for the "More" dropdown link, or it panics (#565).
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn inline_banner<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, kind: BannerKind, title: Option<&str>,
@@ -200,7 +227,7 @@ pub fn inline_banner<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, kind
         .pl(m.padding.start).pr(end).pt(m.padding.top).pb(m.padding.bottom).child(body);
     if !icon_actions.is_empty() {
         let mut icon_row = row().gap(2.0);
-        for i in icon_actions { icon_row = icon_row.child(icon_action_button(s, t, icons, scale, i.key, i.label.clone(), i.icon, true, action(&i.on_click))); }
+        for i in icon_actions { icon_row = icon_row.child(icon_action(s, t, icons, scale, i)); }
         // Jewel places them half the top padding from the top and half the end padding from the end
         // of the banner; Rune pins inside the padding box, which starts at the banner's edge.
         b = b.child(icon_row.pin(None, Some(m.padding.top / 2.0), Some(half_end), None));
@@ -280,5 +307,36 @@ mod tests {
         let els = rt.elements();
         let name = |k: &str| els.iter().find(|e| e.key.as_deref() == Some(k)).and_then(|e| e.label.clone()).expect(k);
         assert_eq!((name("close_default"), name("close_inline")), ("Close notes.md".to_string(), "Close notes.md".to_string()));
+    }
+
+    /// A link and an icon action built with `new_tx` get the transaction (#565): each moves the
+    /// focus to a button, which Ruwel records in `Ix`, in a default banner and in an inline one.
+    #[test]
+    fn tx_actions_get_the_transaction() {
+        fn view(s: &Rows, _: &mut rune::Cx<Rows>) -> El {
+            let t = Theme::light();
+            let links = |key| [BannerLink::new_tx(key, "Next", |s: &mut Rows, tx: &mut Tx| { s.resumed[0] += 1; tx.focus("target", true) })];
+            let icons = |key| [BannerIcon::new_tx(key, "Close", AllIconsKeys::General::Close, |s: &mut Rows, tx: &mut Tx| { s.closed[0] += 1; tx.focus("target", true) })];
+            rune::col().padding(8.0).gap(8.0)
+                .child(default_banner(s, &t, &s.icons, 2.0, BannerKind::Information, "Paused.", &links("next_default"), None, &icons("close_default")).w(360.0))
+                .child(inline_banner(s, &t, &s.icons, 2.0, BannerKind::Information, None, "Paused.", &links("next_inline"), None, &icons("close_inline")).w(360.0))
+                .child(crate::ruwel::button(s, &t, "target", "Target", crate::ruwel::ButtonKind::Outlined, true, |_: &mut Rows| {}))
+        }
+        let s = Rows { ix: crate::ruwel::Ix::default(), icons: Icons::new(std::sync::Arc::new(|| {})).blocking(), resumed: [0; 2], closed: [0; 2] };
+        let mut rt = crate::ruwel::fonts::runtime(s, view, (400.0, 260.0), rune::Env::new(false, 2.0));
+        rt.frame(0.0);
+        let mut at = 0.1;
+        for (n, k) in ["next_default", "close_default", "next_inline", "close_inline"].into_iter().enumerate() {
+            let (x, y) = rt.find(k).expect(k);
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.frame(at);
+            rt.pointer_up(x, y);
+            rt.frame(at + 0.1);
+            rt.frame(at + 0.2);
+            at += 0.3;
+            assert_eq!(rt.state.ix.focused.as_deref(), Some("target"), "after {k}");
+            assert_eq!(rt.state.resumed[0] + rt.state.closed[0], n as u32 + 1, "after {k}");
+        }
     }
 }
