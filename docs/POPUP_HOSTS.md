@@ -314,9 +314,8 @@ paths are under `crates/rune/src/` in `vendor/rune`. No two popup patches change
 file. Three files are shared with earlier patches, in lines of their own: `runtime.rs` (also
 changed by `rune-ruwel-input.patch` and `rune-line-trim.patch`), `runtime/frame.rs` (also changed
 by `rune-ruwel-input.patch`) and `lib.rs` (also changed by `rune-inline-box.patch`).
-[RUNE_PATCHES.md](RUNE_PATCHES.md) records these overlaps. `tools/bump_rune.py`'s
-`check_disjoint` already fails on `main` without the popup patches, because of the overlaps
-between earlier patches that RUNE_PATCHES.md records.
+[RUNE_PATCHES.md](RUNE_PATCHES.md) records these overlaps. `tools/bump_rune.py` moves the
+patches to a new Rune as one stack of commits, so patches that share a file move together.
 
 | Patch | Owns | What it does |
 | --- | --- | --- |

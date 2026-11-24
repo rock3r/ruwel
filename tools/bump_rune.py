@@ -1,30 +1,36 @@
 #!/usr/bin/env python3
-"""Moves the vendored Rune to a newer commit and re-applies Ruwel's patches (#145).
+"""Moves the vendored Rune to a newer commit and re-applies Ruwel's patches (#145, #533).
 
-Usage: tools/bump_rune.py [--rev REV] [--no-gate] [--no-pr]
+Usage: tools/bump_rune.py [--rev REV] [--port] [--no-gate] [--no-pr]
        tools/bump_rune.py --continue [--no-gate] [--no-pr]
 
 Run it from the repository, on a clean main, after ./setup.sh. It:
 
-1. records which checks the headless parity run fails at the current pin (the baseline);
-2. takes the applied patches off vendor/rune and checks out REV (Rune's latest commit by default);
-3. applies each patch in setup.sh's PATCHES with a three-way merge and writes it back, so its blob
-   hashes match the new commit. A patch that upstream already contains is removed, with a note in
-   docs/RUNE_PATCHES.md. A patch that does not apply stops the run: port it in vendor/rune, where
-   the patches before it are applied, then run with --continue;
-4. moves REV in setup.sh, then runs clippy, cargo test and the headless parity run, and reports
-   the checks that fail now but did not before;
+1. makes a git worktree of vendor/rune at the current pin, out/rune-stack, with each patch in
+   setup.sh's PATCHES applied as one commit, named after the patch;
+2. rebases that stack of commits onto REV (Rune's latest commit by default) with three-way merges.
+   Patches may change the same files: each commit merges on top of the ones before it, as when the
+   patches were made. A commit that becomes empty is a patch that upstream already has: it is
+   removed, with a note in docs/RUNE_PATCHES.md. If any commit conflicts, the run lists every
+   patch that needs a hand fix, with its conflicting files, and changes nothing. With --port it
+   stops at the first conflict in out/rune-stack instead; finish the rebase there by hand, then
+   run with --continue;
+3. writes each commit back as its patch, so its blob hashes match the new commit, moves REV in
+   setup.sh and applies the patches to vendor/rune as setup.sh does;
+4. runs clippy, cargo test and the headless parity run, and reports the checks that fail now but
+   did not at the old pin (the baseline, run before vendor/rune moves);
 5. commits on a branch rune/<commit>, pushes it and opens a PR "Update Rune to <commit>" that lists
    the upstream commits. The on-screen gate is run on that PR, as on any other.
 
-Each patch must own its files: no two patches change the same file, so a ported patch is the
-working tree's diff of its own files. See docs/RUNE_PATCHES.md for the daily routine.
+See docs/RUNE_PATCHES.md for the daily routine.
 """
 import argparse
 import datetime
 import json
+import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 
@@ -36,8 +42,8 @@ class Stop(Exception):
     """Ends the run with a message for the person running it."""
 
 
-def run(args, cwd, check=True, capture=True):
-    r = subprocess.run(args, cwd=cwd, text=True, capture_output=capture)
+def run(args, cwd, check=True, capture=True, env=None):
+    r = subprocess.run(args, cwd=cwd, text=True, capture_output=capture, env=env)
     if check and r.returncode != 0:
         raise Stop(f"`{' '.join(map(str, args))}` failed in {cwd}:\n{(r.stderr or '') + (r.stdout or '')}".rstrip())
     return r
@@ -61,21 +67,6 @@ def read_setup(text):
 def write_setup(text, rev, patches):
     text = re.sub(r'^REV=\S+$', f"REV={rev}", text, count=1, flags=re.M)
     return re.sub(r'^PATCHES="[^"]*"$', f'PATCHES="{" ".join(patches)}"', text, count=1, flags=re.M)
-
-
-def patch_files(patch_text):
-    """The files a patch changes, from its headers."""
-    return sorted(set(re.findall(r'^\+\+\+ b/(\S+)$', patch_text, re.M)) | set(re.findall(r'^--- a/(\S+)$', patch_text, re.M)))
-
-
-def check_disjoint(named_texts):
-    """Raises if two patches change the same file."""
-    owner = {}
-    for name, text in named_texts:
-        for f in patch_files(text):
-            if f in owner:
-                raise Stop(f"{name}.patch and {owner[f]}.patch both change {f}; each patch must own its files")
-            owner[f] = name
 
 
 # The parity report ----------------------------------------------------------------------------------
@@ -132,68 +123,161 @@ def after_report_failures(root):
     return out
 
 
-# Patches ----------------------------------------------------------------------------------------------
+# The stack of patches -------------------------------------------------------------------------------
 
-def take_off(vendor):
-    """Reverses the patches setup.sh recorded as applied, newest first, so the tree is clean."""
-    applied = vendor / ".git/ruwel-patches"
-    if applied.is_dir():
-        for p in sorted(applied.iterdir(), reverse=True):
-            git(vendor, "apply", "-R", str(p))
-            p.unlink()
-    # With the patches off, a change left in Cargo.lock is Cargo's, for the winit that
-    # .cargo/config.toml replaces (setup.sh); the next build makes it again.
-    git(vendor, "checkout", "-q", "--", "Cargo.lock", check=False)
-    if git(vendor, "status", "--porcelain", "--untracked-files=no"):
-        raise Stop("vendor/rune has changes that are not recorded patches; delete vendor/rune and run ./setup.sh")
+# The stack's commits are the tool's own: a fixed identity, no signing and no hooks, so a person's
+# git settings can neither stop them nor change them.
+STACK_ENV = {"GIT_AUTHOR_NAME": "bump_rune", "GIT_AUTHOR_EMAIL": "bump_rune@localhost",
+             "GIT_COMMITTER_NAME": "bump_rune", "GIT_COMMITTER_EMAIL": "bump_rune@localhost"}
+STACK_CONFIG = ["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "-c", "rebase.autoSquash=false",
+                "-c", "rebase.updateRefs=false", "-c", "rebase.autoStash=false"]
 
 
-def record_applied(root, vendor, patches):
-    """Records the applied patches as setup.sh does, so its next run can take them off."""
-    applied = vendor / ".git/ruwel-patches"
-    applied.mkdir(exist_ok=True)
-    for p in applied.iterdir():
-        p.unlink()
-    for i, name in enumerate(patches, 1):
-        (applied / f"{i}-{name}.patch").write_text((root / f"{name}.patch").read_text())
+def stack_git(stack, *args, check=True):
+    return run(["git", *STACK_CONFIG, *args], stack, check=check, env={**os.environ, **STACK_ENV})
 
 
-def diff_of(vendor, files):
-    """The working tree's diff of `files` against HEAD, with full blob hashes."""
-    git(vendor, "add", "-N", "--", *files)
-    return run(["git", "diff", "--full-index", "HEAD", "--", *files], vendor).stdout
+def remove_stack(vendor, stack):
+    """Deletes the stack's worktree and its record in vendor/rune's git directory."""
+    shutil.rmtree(stack, ignore_errors=True)
+    git(vendor, "worktree", "prune", check=False)
 
 
-def apply_patches(root, vendor, patches, done, redundant):
-    """Applies each patch not in `done`, adding it to `done`, and to `redundant` when upstream
-    already has it. Stops on one that does not apply; both lists then hold the run so far."""
+def build_stack(root, vendor, stack, old, patches):
+    """A worktree of vendor/rune at `old` with each patch applied as one commit, named after it. The
+    patches go on as setup.sh applies them, so a later patch's lines sit on the earlier ones."""
+    remove_stack(vendor, stack)
+    stack.parent.mkdir(parents=True, exist_ok=True)
+    git(vendor, "worktree", "add", "-q", "--detach", str(stack), old)
     for name in patches:
-        if name in done:
-            continue
+        r = run(["git", "apply", "--index", str(root / f"{name}.patch")], stack, check=False)
+        if r.returncode != 0:
+            remove_stack(vendor, stack)
+            raise Stop(f"{name}.patch does not apply at {old}, where setup.sh applies it:\n{r.stderr.rstrip()}")
+        stack_git(stack, "commit", "-q", "--allow-empty", "-m", name)
+
+
+def rebasing(stack):
+    return (stack / git(stack, "rev-parse", "--git-path", "rebase-merge")).exists()
+
+
+def changed_files(stack, commit):
+    return git(stack, "diff-tree", "--no-commit-id", "--name-only", "-r", commit).splitlines()
+
+
+def rebase(stack, old, new, stop_at_first=False):
+    """Rebases the stack from `old` onto `new` with three-way merges. Returns, for each commit that
+    conflicts, (patch name, conflicting files, earlier left-out patches that changed those files).
+    Each conflicting commit is left out and the rebase goes on, so every patch is tried; a patch
+    that comes after a left-out one is tried without it. With `stop_at_first` the rebase stops at
+    the first conflict, for a person to resolve."""
+    conflicts, left_out = [], {}
+    r = stack_git(stack, "rebase", "-q", "--merge", "--empty=drop", "--onto", new, old, check=False)
+    while rebasing(stack):
+        name = git(stack, "log", "-1", "--format=%s", "REBASE_HEAD")
+        files = git(stack, "diff", "--name-only", "--diff-filter=U").splitlines()
+        if not files:
+            raise Stop(f"the rebase stopped at {name}.patch without a conflict:\n{(r.stderr or r.stdout).rstrip()}")
+        own = changed_files(stack, "REBASE_HEAD")
+        after = sorted(n for n, fs in left_out.items() if fs & (set(files) | set(own)))
+        conflicts.append((name, files, after))
+        if stop_at_first:
+            return conflicts
+        left_out[name] = set(own)
+        r = stack_git(stack, "rebase", "--skip", check=False)
+    if r.returncode != 0:
+        raise Stop(f"the rebase onto {new} failed:\n{(r.stderr or r.stdout).rstrip()}")
+    return conflicts
+
+
+def stack_names(stack, new):
+    return git(stack, "log", "--reverse", "--format=%s", f"{new}..HEAD").splitlines()
+
+
+def conflict_report(conflicts, patches, rebased, new):
+    """What a rebase that left out conflicting patches found, patch by patch."""
+    out = []
+    clean = [n for n in patches if n in rebased]
+    if clean:
+        out.append(f"Rebased cleanly: {', '.join(f'{n}.patch' for n in clean)}.")
+    taken = [n for n in patches if n not in rebased and n not in {c[0] for c in conflicts}]
+    if taken:
+        out.append(f"Upstream already has: {', '.join(f'{n}.patch' for n in taken)}.")
+    out.append(f"{len(conflicts)} patch{'es' if len(conflicts) > 1 else ''} need a hand fix to go on Rune {new}:")
+    for name, files, after in conflicts:
+        note = f" (tried without {', '.join(f'{n}.patch' for n in after)}, which it may need)" if after else ""
+        out.append(f"- {name}.patch: {', '.join(files)}{note}")
+    return "\n".join(out)
+
+
+def diff_commit(stack, commit):
+    """A commit's change as a patch, in the form the patches have always had: `git diff
+    --full-index` against the commit before it, with a/ and b/ prefixes whatever the person's git
+    settings, and a moved file as a deletion and a new file, which `git apply --summary` reports as
+    created (tools/apply_rune_patches.sh)."""
+    return run(["git", "diff", "--full-index", "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/",
+                "--dst-prefix=b/", f"{commit}^", commit], stack).stdout
+
+
+def read_stack(stack, new, patches):
+    """The stack's commits after `new` as [(patch name, patch text)], in order. Stops when the stack
+    is not a finished rebase of the patches onto `new`."""
+    if rebasing(stack):
+        raise Stop(f"the rebase in {stack} is not finished: resolve it (git rebase --continue), then run --continue again")
+    if run(["git", "merge-base", "--is-ancestor", new, "HEAD"], stack, check=False).returncode != 0:
+        raise Stop(f"{stack} is not on Rune {new}")
+    dirty = git(stack, "status", "--porcelain", "--untracked-files=all", "--", ".", ":(exclude)Cargo.lock")
+    if dirty:
+        # A change left in Cargo.lock is a build's (tools/apply_rune_patches.sh); anything else,
+        # a new file too, is a fix that is not in a commit yet, and would be lost with the stack.
+        raise Stop(f"{stack} has changes that are not committed; commit each into its patch's commit:\n{dirty}")
+    out = []
+    for c in git(stack, "rev-list", "--reverse", f"{new}..HEAD").splitlines():
+        name = git(stack, "log", "-1", "--format=%s", c)
+        if name not in patches or name in [n for n, _ in out] or \
+                (out and patches.index(name) < patches.index(out[-1][0])):
+            raise Stop(f"commit {c[:8]} in {stack} is named {name!r}, which is not the next patch in setup.sh's PATCHES; "
+                       "each commit must be one patch, named after it, in that order")
+        out.append((name, diff_commit(stack, c)))
+    return out
+
+
+def write_patches(root, stacked, patches):
+    """Writes each stacked commit back as its patch. Returns the patches that upstream already has:
+    those whose commit the rebase dropped as empty."""
+    texts = dict(stacked)
+    for name in patches:
         path = root / f"{name}.patch"
-        if run(["git", "apply", "-R", "--check", str(path)], vendor, check=False).returncode == 0:
+        if name not in texts:
             print(f"{name}.patch: upstream already has it; removing it")
-            redundant.append(name)
-            done.append(name)
-            continue
-        if run(["git", "apply", "--3way", str(path)], vendor, check=False).returncode != 0 \
-                or git(vendor, "diff", "--name-only", "--diff-filter=U"):
-            # Leave the tree as it was before this patch, for the person porting it.
-            files = patch_files(path.read_text())
-            git(vendor, "checkout", "HEAD", "--", *[f for f in files if git(vendor, "ls-files", "--", f)], check=False)
-            raise Stop(f"{name}.patch does not apply. The patches before it are applied in vendor/rune. Port it there by "
-                       f"hand (its files: {', '.join(files)}), build, then run tools/bump_rune.py --continue.")
-        git(vendor, "reset", "-q")
-        merged = diff_of(vendor, patch_files(path.read_text()))
-        if not merged:
-            # The merge changed nothing: upstream has the change, with other edits around it that
-            # kept the patch from reversing cleanly.
-            print(f"{name}.patch: upstream already has it; removing it")
-            redundant.append(name)
+        elif path.read_text() != texts[name]:
+            path.write_text(texts[name])
+            print(f"{name}.patch: rebased")
         else:
-            path.write_text(merged)
-            print(f"{name}.patch: applied")
-        done.append(name)
+            print(f"{name}.patch: unchanged")
+    return [n for n in patches if n not in texts]
+
+
+def vendor_differences(vendor, stack):
+    """The files where vendor/rune's working tree, untracked files included, differs from the
+    stack's last commit. A change to Cargo.lock is a build's, as in tools/apply_rune_patches.sh."""
+    index = pathlib.Path(git(vendor, "rev-parse", "--absolute-git-dir")) / "bump_rune.index"
+    env = {**os.environ, "GIT_INDEX_FILE": str(index)}
+    try:
+        run(["git", "read-tree", "HEAD"], vendor, env=env)
+        run(["git", "add", "-A", "--", ".", ":(exclude)Cargo.lock"], vendor, env=env)
+        tree = run(["git", "write-tree"], vendor, env=env).stdout.strip()
+    finally:
+        index.unlink(missing_ok=True)
+    head = git(stack, "rev-parse", "HEAD")
+    return git(vendor, "diff", "--name-only", tree, head, "--", ".", ":(exclude)Cargo.lock").splitlines()
+
+
+def apply_to_vendor(root, rev, patches):
+    """Puts vendor/rune at `rev` with the patches applied, as setup.sh does: it takes the old ones
+    off, resets a build's change to Cargo.lock and records what it applied."""
+    run(["sh", str(root / "tools/apply_rune_patches.sh"), str(root)], root,
+        env={**os.environ, "REV": rev, "PATCHES": " ".join(patches)})
 
 
 def note_removed(root, names, new):
@@ -249,53 +333,72 @@ def pr_body(old, new, commits, removed, new_failures, fixed):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--rev", help="the Rune commit to move to (default: origin/HEAD)")
-    ap.add_argument("--continue", dest="cont", action="store_true", help="resume after porting a patch by hand")
+    ap.add_argument("--port", action="store_true",
+                    help="on a conflict, leave the rebase stopped in out/rune-stack for a hand fix")
+    ap.add_argument("--continue", dest="cont", action="store_true",
+                    help="take the patches from out/rune-stack after a hand fix, and go on")
     ap.add_argument("--no-gate", action="store_true", help="skip clippy, tests and the headless parity runs")
     ap.add_argument("--no-pr", action="store_true", help="stop before committing and opening the PR")
     a = ap.parse_args(argv)
-    vendor, state_file = ROOT / "vendor/rune", ROOT / "out/bump_rune.json"
+    vendor, stack, state_file = ROOT / "vendor/rune", ROOT / "out/rune-stack", ROOT / "out/bump_rune.json"
     setup = (ROOT / "setup.sh").read_text()
-    old, patches = read_setup(setup)
-    check_disjoint([(n, (ROOT / f"{n}.patch").read_text()) for n in patches])
+    pinned, listed = read_setup(setup)
     if a.cont:
         if not state_file.exists():
             raise Stop("nothing to continue: out/bump_rune.json is missing")
         state = json.loads(state_file.read_text())
-        new, done = state["new"], state["done"]
-        # Every applied patch, and the one that stopped the run, is now what vendor/rune holds in its
-        # files: that takes in a port by hand and a fix to a patch that applied but did not build.
-        failed = next((n for n in patches if n not in done), None)
-        for name in [n for n in done if n not in state["redundant"]] + ([failed] if failed else []):
-            path = ROOT / f"{name}.patch"
-            ported = diff_of(vendor, patch_files(path.read_text()))
-            if not ported:
-                raise Stop(f"vendor/rune has no changes in {name}.patch's files; port it first")
-            if ported != path.read_text():
-                path.write_text(ported)
-                print(f"{name}.patch: taken from vendor/rune")
-        if failed:
-            done.append(failed)
+        new = state["new"]
+        if state.get("baseline", "missing") == "missing":
+            state["baseline"] = None if a.no_gate else sorted(headless_failures(ROOT))
     else:
+        if stack.exists():
+            raise Stop(f"{stack} holds the stack of an earlier run. Finish it with --continue, or delete it "
+                       "(rm -rf out/rune-stack out/bump_rune.json; git -C vendor/rune worktree prune) to start again.")
         git(vendor, "fetch", "-q", "origin")
         new = git(vendor, "rev-parse", "--short=8", f"{a.rev or 'origin/HEAD'}^{{commit}}")
-        if git(vendor, "rev-parse", f"{new}^{{commit}}") == git(vendor, "rev-parse", f"{old}^{{commit}}"):
+        if git(vendor, "rev-parse", f"{new}^{{commit}}") == git(vendor, "rev-parse", f"{pinned}^{{commit}}"):
             print(f"Rune is already at {new}")
             return 0
-        baseline = None if a.no_gate else sorted(headless_failures(ROOT))
-        state = {"old": old, "new": new, "done": [], "redundant": [], "baseline": baseline}
-        take_off(vendor)
-        git(vendor, "checkout", "-q", new)
-        done = state["done"]
-    state_file.parent.mkdir(exist_ok=True)
-    try:
-        apply_patches(ROOT, vendor, patches, done, state["redundant"])
-    finally:
-        state_file.write_text(json.dumps(state, indent=2))
-    kept = [n for n in patches if n not in state["redundant"]]
+        # Until the state is written, a stack left behind could only stop the next run.
+        try:
+            build_stack(ROOT, vendor, stack, pinned, listed)
+            conflicts = rebase(stack, pinned, new, stop_at_first=a.port)
+            if conflicts and not a.port:
+                raise Stop(conflict_report(conflicts, listed, stack_names(stack, new), new) + "\nNothing was changed. To port them, run tools/bump_rune.py "
+                           f"--rev {new} --port: it stops the rebase in out/rune-stack at the first conflict. Resolve "
+                           "each conflict there as in any git rebase, then run tools/bump_rune.py --continue.")
+            state = {"old": pinned, "new": new, "patches": listed, "redundant": []}
+            state_file.parent.mkdir(exist_ok=True)
+            if conflicts:
+                # vendor/rune is still at the old pin, so the baseline is taken when --continue starts.
+                state["baseline"] = "missing"
+                state_file.write_text(json.dumps(state, indent=2))
+                name, files, _ = conflicts[0]
+                print(f"{name}.patch conflicts with Rune {new} in {', '.join(files)}. The rebase is stopped in {stack}: "
+                      "resolve the conflicts there, `git add` the files and run `git rebase --continue`, as often as it "
+                      "stops. For a patch that upstream already has, run `git rebase --skip` instead: the patch is then "
+                      "removed. Then run tools/bump_rune.py --continue.")
+                return 1
+            state["baseline"] = None if a.no_gate else sorted(headless_failures(ROOT))
+            state_file.write_text(json.dumps(state, indent=2))
+        except BaseException:
+            remove_stack(vendor, stack)
+            raise
+
+    patches = state["patches"]
+    stacked = read_stack(stack, new, patches)
+    state["redundant"] = write_patches(ROOT, stacked, patches)
+    kept = [n for n, _ in stacked]
     finish_removal(ROOT, state, new)
     state_file.write_text(json.dumps(state, indent=2))
     (ROOT / "setup.sh").write_text(write_setup(setup, new, kept))
-    record_applied(ROOT, vendor, kept)
+    apply_to_vendor(ROOT, new, kept)
+    # The gate must test what the patches hold: a change made in vendor/rune by hand would survive
+    # the patches going off and on again, and be in no patch.
+    differ = vendor_differences(vendor, stack)
+    if differ:
+        raise Stop(f"vendor/rune has changes that are in no patch: {', '.join(differ)}. Move each into its patch's "
+                   f"commit in {stack}, or undo it in vendor/rune, then run tools/bump_rune.py --continue.")
     print(f"Rune {new}: {len(kept)} patches applied; setup.sh moved from {state['old']}")
 
     new_failures = fixed = None
@@ -306,8 +409,10 @@ def main(argv=None):
             run(["cargo", "clippy", "-q", "--all-targets", "--", "-D", "warnings"], intui)
             run(["cargo", "test", "-q"], intui)
         except Stop as e:
-            raise Stop(f"{e}\nRune {new} with the patches does not build or pass. Fix the patches in vendor/rune, then run "
-                       "tools/bump_rune.py --continue, which takes them from there.") from None
+            raise Stop(f"{e}\nRune {new} with the patches does not build or pass. Fix each patch in its commit in "
+                       f"{stack} (for example `git commit --fixup=<commit>`, then `git -c sequence.editor=: rebase -i "
+                       f"--autosquash {new}`), then run tools/bump_rune.py --continue, which takes the patches from "
+                       "there. A fix to Ruwel itself goes under rune-intui.") from None
         after = headless_failures(ROOT)
         before = set(state["baseline"] or [])
         new_failures, fixed = after - before, before - after
@@ -317,7 +422,9 @@ def main(argv=None):
     commits = git(vendor, "log", "--format=%h %s", f"{state['old']}..{new}").splitlines()
     body = pr_body(state["old"], new, commits, state["redundant"], new_failures, fixed or set())
     (ROOT / "out/bump_rune_pr.md").write_text(body)
+    remove_stack(vendor, stack)
     if a.no_pr:
+        state_file.unlink()
         print("--no-pr: the PR description is in out/bump_rune_pr.md")
         return 0
     branch = f"rune/{new}"

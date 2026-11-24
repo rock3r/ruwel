@@ -27,9 +27,12 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-popup-headless.patch` | A headless run that stands in for a native popup host (`--popup-screen MARGIN`): popups placed on a virtual screen, not drawn by the window, and written by `--snap` as frames of their own with `<snap>.popups.json` (#389) |
 | `rune-popup-outside-click.patch` | `El::on_any_release`, and `PopupInput::AfterClick`: a popup the app dismisses itself after a click outside it, as Jewel's native popups are (#389) |
 
-Each patch owns its files: no two patches change the same file. That keeps each patch separable
-from the others when Rune moves on. `rune-underline.patch` and `rune-line-trim.patch` are
-exceptions, described in their sections. There is one more: `rune-pixel-centring.patch` and
+A patch keeps to files of its own where it can, because that keeps it separable from the others
+when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
+made where the patches before it in `setup.sh` are applied, so it goes on only after them, and
+`tools/bump_rune.py` moves the patches to a new Rune as one stack (see "Updating Rune").
+`rune-underline.patch` and `rune-line-trim.patch` share files, as their sections describe.
+`rune-pixel-centring.patch` and
 `rune-inline-box.patch` both change `crates/rune/src/runtime/anchor.rs`, where Rune places
 elements, and the inline-box patch must go on after the pixel-centring one. `rune-line-trim.patch`
 goes on after the patches above it and changes files that earlier patches change too, because
@@ -985,22 +988,32 @@ request it opens, and merges it like any other once the gate passes.
 
 `tools/bump_rune.py` does the update in this order:
 
-1. It runs `./run_parity.sh --headless` at the current `REV` and keeps the list of failed checks.
+1. It makes a git worktree of `vendor/rune` at the current `REV`, `out/rune-stack`, and applies each
+   patch there as one commit, named after the patch, in the order of `setup.sh`.
+2. It rebases that stack of commits onto Rune's latest commit. Each commit goes on with a three-way
+   merge, on top of the commits before it, so patches that change the same file move together, as
+   they would in a rebase by hand. A commit that becomes empty is a patch that Rune already
+   contains: it is deleted, and a line under "Removed patches" below records it.
+3. If any patch conflicts, the script reports each patch that needs a fix by hand, with its
+   conflicting files, and stops. It leaves out each conflicting patch and tries the ones after it,
+   so the report lists all of them. A later patch that conflicts in files of a left-out patch is
+   marked "tried without" that patch: it may only need the earlier fix. The script deletes the
+   worktree and changes nothing else. See "When a patch no longer applies".
+4. It runs `./run_parity.sh --headless` at the current `REV` and keeps the list of failed checks.
    The headless run is not the gate: it only gives a list to compare against.
-2. It takes the patches that `setup.sh` applied off `vendor/rune`, so the checkout is clean, and
-   then checks out Rune's latest commit there.
-3. It applies each patch with a three-way merge and writes it back, so the patch matches the new
-   commit. A patch that Rune already contains is deleted, and a line under "Removed patches" below
-   records it.
-4. It moves `REV` in `setup.sh`, then runs `cargo clippy --all-targets -- -D warnings`,
-   `cargo test` and the headless parity run again. It reports the checks that fail now and did not
-   before.
-5. It commits on a branch `rune/<commit>`, pushes it and opens a pull request "Update Rune to
+5. It writes each commit back as its patch, with `git diff --full-index` against the commit before
+   it, so the patch matches the new commit. It moves `REV` and `PATCHES` in `setup.sh` and applies
+   the patches to `vendor/rune` as `setup.sh` does (`tools/apply_rune_patches.sh`).
+6. It runs `cargo clippy --all-targets -- -D warnings`, `cargo test` and the headless parity run
+   again. It reports the checks that fail now and did not before.
+7. It commits on a branch `rune/<commit>`, pushes it and opens a pull request "Update Rune to
    <commit>". The description lists the upstream commits, any removed patch and any new failure.
 
 With `--rev <commit>`, the script moves to that commit instead of the latest one. With `--no-pr`,
-it stops before step 5 and leaves the pull request description in `out/bump_rune_pr.md`. With
-`--no-gate`, it skips the builds and both parity runs.
+it stops before step 7 and leaves the pull request description in `out/bump_rune_pr.md`. With
+`--no-gate`, it skips the builds and both parity runs. To see which patches move cleanly to a
+commit without changing anything, run `tools/bump_rune.py --rev <commit> --no-gate --no-pr`: when a
+patch conflicts, the run stops at step 3.
 
 ### Rune's vendored crates
 
@@ -1014,17 +1027,25 @@ does not build against Rune 745f98ec.
 
 ### When a patch no longer applies
 
-The script stops and names the patch. The patches before it are applied in `vendor/rune`, and the
-files of the stopped patch are as Rune has them. Make the change by hand in those files, build, and
-run `tools/bump_rune.py --continue`. The script takes every patch from what `vendor/rune` now holds
-in its files, then carries on from step 3.
+Run `tools/bump_rune.py --rev <commit> --port`. It makes the stack as above, but the rebase stops
+at the first conflict and stays in `out/rune-stack`. Fix it there as in any git rebase: edit the
+conflicting files, `git add` them and run `git rebase --continue`. Repeat at each stop. For a patch
+that Rune now contains, run `git rebase --skip`: the script then deletes the patch. Do not commit a
+change that a build made to `Cargo.lock`: the script ignores one that is not committed, as
+`setup.sh` does. When the rebase is done, run `tools/bump_rune.py --continue`. It takes each patch
+from its commit in `out/rune-stack` and carries on from step 4.
 
 A patch can also apply and then not build, or fail a test, when Rune changed code around it. The
-script stops after step 4 with the error. Fix the patch in `vendor/rune` and run `--continue` the
-same way. When the new Rune needs a change in Ruwel itself, make it under `rune-intui` before
-`--continue`: the update commits `rune-intui` with the patches. For example, Rune 415b03be stopped
-rounding a text's height to device pixels unless the text asks for `El::rounded_lines`, so every
-Ruwel text now asks for it.
+script stops after step 6 with the error, and keeps `out/rune-stack`. Fix the patch in its commit
+there, for example with `git commit --fixup=<commit>` and then
+`git -c sequence.editor=: rebase -i --autosquash <new commit>`, and run `--continue` the same way.
+When the new Rune needs a change in Ruwel itself, make it under `rune-intui` before `--continue`:
+the update commits `rune-intui` with the patches. For example, Rune 415b03be stopped rounding a
+text's height to device pixels unless the text asks for `El::rounded_lines`, so every Ruwel text
+now asks for it.
+
+To start again instead, delete the stack: `rm -rf out/rune-stack out/bump_rune.json`, then
+`git -C vendor/rune worktree prune`.
 
 ### Existing checkouts
 
