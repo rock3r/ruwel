@@ -12,7 +12,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-on_focus_change.patch` | `El::on_focus_change`, and hover and focus handlers that add up instead of replacing each other (#488) |
 | `rune-pixel-centring.patch` | Centring rounded to device pixels (#139) |
 | `rune-scroll-a11y.patch` | Children scrolled out of view stay in the accessibility tree (#255) |
-| `rune-ruwel-input.patch` | Ruwel's input requests, one patch for the file rule: `El::input_press_drags` and `PointerEvent::pressing` (#285); `El::input_focus_empty_on_release` (#292); `El::on_any_press` (#234); `El::key_layer` (#225); `El::on_key_preview` (#336); `El::on_mount` (#337) |
+| `rune-ruwel-input.patch` | Ruwel's input requests, one patch for the file rule: `El::input_press_drags` and `PointerEvent::pressing` (#285); `El::input_focus_empty_on_release` (#292); `El::on_any_press` (#234); `El::key_layer` (#225); `El::on_key_preview` (#336); `El::on_mount` (#337); `El::on_window_key` (#560) |
 | `rune-element-info.patch` | Laid-out text size, truncation and clip axes on `ElementInfo` (#289) |
 | `rune-inline-box.patch` | Elements set in a text's lines: `El::inline` and `rune::text::measure_inline` (#349) |
 | `rune-underline.patch` | Underlines placed and sized from the font's `post` table, as Skia's (#342) |
@@ -441,6 +441,32 @@ The patch's four tests are in `runtime/input/key_preview_tests.rs`, with the Got
 pass. In Ruwel, `got_it_anchor` takes Escape with it, and `escape_reaches_the_anchor_before_its_combo_box`
 in `rune-intui/src/fixtures/got_it_behaviour.rs` plays the `got_it_behaviour` fixture's `combo`
 scenario as the headless oracle measures Jewel's.
+
+### El::on_window_key (#560)
+
+`El::on_window_key(f)` lets an element hear every key-down of the window, wherever the focus is,
+before anything else, as AWT's `KeyEventDispatcher` sees a window's keys before its focus owner.
+The inspector takes Escape with it to cancel pick mode or close its More menu. Without it, with a
+control inside a modal of the inspected app focused, Rune dismissed the modal on Escape
+(`focus_key`) before the window's `on_key` ran, and `El::on_key_preview` on the inspector's wrapper
+did not help: the previews of a control inside a modal stop at the modal, because the elements
+around it are outside the modal's scope.
+
+The contract:
+
+- **Order.** On a key-down, the window key handlers run first, in tree order, before an active key
+  layer, the previews, the focused element and a modal's Escape. A handler that returns true
+  consumes the key, and no other handler sees it.
+- **Scope.** Every element that is mounted, not exiting and outside an `El::inert` subtree, behind
+  a modal or not. Ignoring the modal's scope is the point of the hook.
+- **Input methods.** Return and Escape during a composition stay the input method's.
+- **Releases.** Key-downs only, as `El::on_key_preview`.
+
+Its two tests are in `runtime/input/key_preview_tests.rs`:
+`a_window_key_handler_takes_escape_before_a_modal` and
+`a_window_key_handler_comes_before_a_key_layer`. In Ruwel,
+`escape_cancels_pick_mode_and_the_more_menu_before_a_modal` in `rune-intui/src/ruwel/inspector.rs`
+fails without the hook.
 
 ### El::on_mount (#337)
 

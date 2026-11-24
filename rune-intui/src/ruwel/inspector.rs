@@ -1980,18 +1980,27 @@ pub fn handle_window_key<S: HasInspector>(s: &mut S, ev: &KeyEvent, tx: &mut Tx)
         insp.emit_remote(RemoteCmd::SetPick(next));
         return true;
     }
-    if ev.key == Key::Escape && (s.inspector().pick_mode || s.inspector().more_open) {
-        tx.instant();
-        let insp = s.inspector_mut();
-        insp.more_open = false;
-        if insp.pick_mode {
-            insp.pick_mode = false;
-            insp.hovered_path = None;
-            insp.emit_remote(RemoteCmd::SetPick(false));
-        }
-        return true;
+    take_escape(s, ev, tx)
+}
+
+/// Escape cancels pick mode and closes the More menu, and is taken only while one of them is on.
+/// `wrap` runs it as a window key handler (`El::on_window_key`, rune-ruwel-input.patch), before a
+/// key layer, a modal's Escape and the focused control, so a modal of the inspected app stays open
+/// while Escape cancels the inspector's own mode first (#560), as an outside click does (#506).
+fn take_escape<S: HasInspector>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let insp = s.inspector();
+    if ev.key != Key::Escape || !insp.enabled || !(insp.pick_mode || insp.more_open) {
+        return false;
     }
-    false
+    tx.instant();
+    let insp = s.inspector_mut();
+    insp.more_open = false;
+    if insp.pick_mode {
+        insp.pick_mode = false;
+        insp.hovered_path = None;
+        insp.emit_remote(RemoteCmd::SetPick(false));
+    }
+    true
 }
 
 /// Synchronizes `rt`'s [`InspectorBridge`] snapshot and settles split-layout / tree auto-scroll in
@@ -2110,7 +2119,7 @@ pub fn wrap<S: HasInspector>(
         if picking {
             stage = stage.child(render_pick_veil::<S>());
         }
-        return stage;
+        return stage.on_window_key(take_escape::<S>);
     }
 
     let mut stage = col()
@@ -2138,7 +2147,7 @@ pub fn wrap<S: HasInspector>(
     let panel_size = insp.dock_size.clamp(300.0, 680.0);
     let panel = render_panel(s, cx, t, false);
 
-    match insp.dock {
+    let workspace = match insp.dock {
         DockMode::Right => row()
             .key(WORKSPACE_KEY)
             .w_full()
@@ -2156,7 +2165,8 @@ pub fn wrap<S: HasInspector>(
             .child(render_dock_divider::<S>(t, false))
             .child(col().w_full().h(panel_size.clamp(220.0, 480.0)).min_w(0.0).child(panel)),
         DockMode::Window => unreachable!(),
-    }
+    };
+    workspace.on_window_key(take_escape::<S>)
 }
 
 /// Strictly 1-pt separator line in `t.divider.color` with an 8-pt invisible drag hit area pinned
@@ -5271,6 +5281,93 @@ mod tests {
         rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.app_escapes, 1, "Escape forwarded when inspector is not picking");
+    }
+
+    /// With a modal of the inspected app open and a control inside it focused, Rune dismisses the
+    /// modal on Escape before the window's `on_key`. The inspector's window key handler takes
+    /// Escape first: it cancels pick mode, then closes the More menu, and the modal stays open until
+    /// an Escape the inspector leaves (#560).
+    #[test]
+    fn escape_cancels_pick_mode_and_the_more_menu_before_a_modal() {
+        #[derive(Default)]
+        struct ModalApp {
+            ix: Ix,
+            insp: Inspector,
+            modal: bool,
+        }
+        impl HasIx for ModalApp {
+            fn ix(&self) -> &Ix {
+                &self.ix
+            }
+            fn ix_mut(&mut self) -> &mut Ix {
+                &mut self.ix
+            }
+        }
+        impl HasInspector for ModalApp {
+            fn inspector(&self) -> &Inspector {
+                &self.insp
+            }
+            fn inspector_mut(&mut self) -> &mut Inspector {
+                &mut self.insp
+            }
+        }
+        fn modal_view(s: &ModalApp, cx: &mut Cx<ModalApp>) -> El {
+            let t = Theme::light();
+            wrap(s, cx, &t, |s, _| {
+                let mut root = col().w_full().h_full();
+                if s.modal {
+                    root = root.child(
+                        col()
+                            .key("modal_dialog")
+                            .size(200.0, 120.0)
+                            .modal(false, |s: &mut ModalApp| s.modal = false)
+                            .child(el().key("modal_ok").size(60.0, 24.0).focusable(true)),
+                    );
+                }
+                root
+            })
+        }
+        fn escape(rt: &mut Runtime<ModalApp>) {
+            rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+            rt.frame(1.0 / 60.0);
+        }
+
+        let state = ModalApp {
+            insp: Inspector { open: true, ..Inspector::enabled() },
+            modal: true,
+            ..ModalApp::default()
+        };
+        let mut rt = crate::ruwel::fonts::runtime(state, modal_view, (900.0, 500.0), Env::new(false, 1.0));
+        rt.on_key = Some(dispatch_window_key::<ModalApp>);
+        rt.frame(0.0);
+        rt.update(|_, tx| tx.focus("modal_ok", false));
+        rt.frame(1.0 / 60.0);
+        rt.update(|s, tx| {
+            tx.instant();
+            s.insp.pick_mode = true;
+            s.insp.more_open = true;
+        });
+        rt.frame(1.0 / 60.0);
+
+        escape(&mut rt);
+        assert!(!rt.state.insp.pick_mode, "Escape cancels pick mode");
+        assert!(!rt.state.insp.more_open, "the same Escape closes the More menu");
+        assert!(rt.state.modal, "the modal stays open while Escape was the inspector's");
+
+        rt.update(|s, tx| {
+            tx.instant();
+            s.insp.more_open = true;
+        });
+        rt.frame(1.0 / 60.0);
+        rt.update(|_, tx| tx.focus("modal_ok", false));
+        rt.frame(1.0 / 60.0);
+        escape(&mut rt);
+        assert!(!rt.state.insp.more_open, "Escape closes the More menu");
+        assert!(rt.state.modal, "the modal stays open while the More menu took Escape");
+
+        escape(&mut rt);
+        assert!(!rt.state.modal, "an Escape the inspector leaves dismisses the modal");
+        assert!(rt.state.insp.open, "the inspector stays open");
     }
 
     #[test]

@@ -35,7 +35,7 @@ When the inspector is available, the flag and the variable below change how it s
 | --- | --- |
 | `Ctrl+Alt+Click` (`Control+Option+Click`) | Picks the control under the pointer without activating it or closing open popups, opens the tool window, and scrolls the tree to the picked row. |
 | `F12` or `Ctrl+Shift+I` (`Cmd+Option+I`) | Opens or hides the inspector. |
-| `Ctrl+Shift+C` (`Cmd+Shift+C`) | While the inspector is open, toggles persistent pick mode (same as the header Locate button). `Escape` cancels it. While it is closed, the key goes to the app. |
+| `Ctrl+Shift+C` (`Cmd+Shift+C`) | While the inspector is open, toggles persistent pick mode (same as the header Locate button). `Escape` cancels it, and closes the More menu, before the app sees the key: with a modal of the app open, the first `Escape` cancels pick mode and the modal stays open. While it is closed, the key goes to the app. |
 | `--inspector` | Starts the app with the inspector open. |
 | `--inspect <key-or-path>` | Starts the app with `<key-or-path>` selected and revealed. |
 | `RUWEL_INSPECTOR=1` / `RUWEL_INSPECTOR=0` | `0` turns the inspector off. `1` keeps it on. It works only when the inspector is available, so it cannot turn the inspector on in a release build that has not opted in. |
@@ -87,7 +87,12 @@ flowchart LR
    stage prefix (`__insp_workspace/__insp_stage/`) so paths match the app's canonical paths, runs
    [layout_lint](LAYOUT_LINT.md) against the stage viewport, and hashes geometry, state, and
    `InspectMeta` (`props` included) so live frames redraw only when the inspected app changes.
-5. **Detached window sync.** `DockMode::Window` opens a secondary Rune window sharing the same
+5. **Escape before the app.** `wrap` gives its outermost element a window key handler
+   (`El::on_window_key`, from `rune-ruwel-input.patch`). It hears every key-down before an open
+   popup's key layer, a modal's `Escape` and the focused control, and it takes `Escape` only while
+   pick mode or the More menu is on (#560). `AppSpec::on_key` alone is not enough: with a control
+   inside a modal focused, Rune dismisses the modal on `Escape` before the window's `on_key` runs.
+6. **Detached window sync.** `DockMode::Window` opens a secondary Rune window sharing the same
    `InspectorBridge`, syncing selection and hover independently of the tree digest and forwarding
    toolbar, tree selection, hover, and dock actions back to the inspected `AppHandle` via
    `RemoteCmd`.

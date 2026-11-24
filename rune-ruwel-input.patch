@@ -14,7 +14,7 @@ index e7c50803fb8973ff6f1aaccddcf79d1d951bcabc..3933a08eaa3fa615c336e20192dbf01a
  pub use input::{InputSpec, auto_grow, edit_access, text_input};
  pub use pills::InlineIcon;
 diff --git a/crates/rune/src/el/focus.rs b/crates/rune/src/el/focus.rs
-index 71eb56975768c021d9d60a9e6ad79a7184a687a7..191a1a1c77a2364a3c91acd32f51e6bd4dc0da8a 100644
+index 71eb56975768c021d9d60a9e6ad79a7184a687a7..90919712c8fa07882673f890d4fc0db81b13feb0 100644
 --- a/crates/rune/src/el/focus.rs
 +++ b/crates/rune/src/el/focus.rs
 @@ -3,12 +3,17 @@
@@ -36,13 +36,15 @@ index 71eb56975768c021d9d60a9e6ad79a7184a687a7..191a1a1c77a2364a3c91acd32f51e6bd
      pub enabled: bool,
      /// `focusable(false)`: not a Tab stop even where [`crate::Cx::web_focus`] would make it one.
      pub opt_out: bool,
-@@ -45,11 +50,22 @@ pub(crate) struct FocusSpec {
+@@ -45,11 +50,24 @@ pub(crate) struct FocusSpec {
      pub key_up: Option<InputKeyFn>,
      /// `El::on_key`: keys while this element or one inside it has focus.
      pub key: Option<InputKeyFn>,
 +    /// `El::on_key_preview`: keys while this element or one inside it has focus, before the
 +    /// focused element's own handlers.
 +    pub preview: Option<InputKeyFn>,
++    /// `El::on_window_key`: every key-down of the window, before key layers, modals and focus.
++    pub window: Option<InputKeyFn>,
 +    /// `El::on_mount`, which isn't about focus: this spec is where an element's rarely set
 +    /// handlers that reach its node live.
 +    pub mount: Option<MountFn>,
@@ -59,18 +61,19 @@ index 71eb56975768c021d9d60a9e6ad79a7184a687a7..191a1a1c77a2364a3c91acd32f51e6bd
          enabled: false,
          opt_out: false,
          autofocus: false,
-@@ -72,6 +88,10 @@ impl crate::cold::Empty for FocusSpec {
+@@ -72,6 +90,11 @@ impl crate::cold::Empty for FocusSpec {
          step_limit: None,
          key_up: None,
          key: None,
 +        preview: None,
++        window: None,
 +        mount: None,
 +        layer: None,
 +        layer_up: None,
      };
  }
  
-@@ -94,6 +114,39 @@ impl El {
+@@ -94,6 +117,50 @@ impl El {
          self.cold_mut().focus.key = Some(Rc::new(move |s, key, tx| f(downcast::<S>(s), key, tx)));
          self
      }
@@ -91,6 +94,17 @@ index 71eb56975768c021d9d60a9e6ad79a7184a687a7..191a1a1c77a2364a3c91acd32f51e6bd
 +    /// Key-downs only: a release goes where it went before.
 +    pub fn on_key_preview<S: 'static>(mut self, f: impl Fn(&mut S, &crate::KeyEvent, &mut Tx) -> bool + 'static) -> Self {
 +        self.cold_mut().focus.preview = Some(Rc::new(move |s, key, tx| f(downcast::<S>(s), key, tx)));
++        self
++    }
++    /// Every key-down of the window, wherever the focus is, before an active key layer, a modal's
++    /// Escape and the focused element's handlers, as AWT's `KeyEventDispatcher` sees a window's
++    /// keys before its focus owner. A tool around the whole view, such as an inspector in pick mode,
++    /// takes Escape with it while a modal of the view is open. Handlers run in tree order while
++    /// their element is mounted and outside an `El::inert` subtree, behind a modal or not. `f`
++    /// returns true to consume the key, and then nothing else sees it. Return and Escape during an
++    /// input method's composition stay the input method's. Key-downs only.
++    pub fn on_window_key<S: 'static>(mut self, f: impl Fn(&mut S, &crate::KeyEvent, &mut Tx) -> bool + 'static) -> Self {
++        self.cold_mut().focus.window = Some(Rc::new(move |s, key, tx| f(downcast::<S>(s), key, tx)));
 +        self
 +    }
 +    /// Makes this element a key layer, such as an open popup: while it is the active one (the last
@@ -950,10 +964,10 @@ index 0000000000000000000000000000000000000000..2bf21daae1c398f948c3a0b682d25d5a
 +}
 diff --git a/crates/rune/src/runtime/input/key_preview_tests.rs b/crates/rune/src/runtime/input/key_preview_tests.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..fc0330b9ab5f3e54dd3ab2c0d2afc22ade6948e8
+index 0000000000000000000000000000000000000000..a2cb16fc6bf440341063950251dddef7be5d67e3
 --- /dev/null
 +++ b/crates/rune/src/runtime/input/key_preview_tests.rs
-@@ -0,0 +1,88 @@
+@@ -0,0 +1,148 @@
 +use super::*;
 +use crate::{Cx, El, Env, Key, Mods, TextEdit, TextStyle, col, el, text_input};
 +
@@ -1042,6 +1056,66 @@ index 0000000000000000000000000000000000000000..fc0330b9ab5f3e54dd3ab2c0d2afc22a
 +    assert!(rt.state.tip, "the layer took Escape");
 +    assert_eq!(take_log(&mut rt), ["layer Escape"]);
 +}
++
++/// A tool around the whole view (ruwel#560: an inspector in pick mode) whose `on_window_key` takes
++/// Escape while `picking`, around a modal with a focusable button and, when `layer`, a key layer
++/// outside the modal.
++#[derive(Default)]
++struct W { picking: bool, modal: bool, layer: bool, log: Vec<String> }
++fn window_view(s: &W, _: &mut Cx<W>) -> El {
++    let mut root = col().key("tool").size(300.0, 300.0)
++        .on_window_key(|s: &mut W, ev, _| {
++            s.log.push(format!("window {:?}", ev.key));
++            if ev.key == Key::Escape && s.picking { s.picking = false; return true }
++            false
++        });
++    if s.layer {
++        root = root.child(el().key("popup").size(50.0, 50.0).key_layer(|s: &mut W, ev, _| { s.log.push(format!("layer {:?}", ev.key)); true }));
++    }
++    if s.modal {
++        root = root.child(col().key("dialog").size(200.0, 200.0)
++            .modal(false, |s: &mut W| { s.log.push("dismiss".into()); s.modal = false })
++            .child(el().key("ok").size(60.0, 30.0).focusable(true)));
++    }
++    root
++}
++fn window_rt(f: impl FnOnce(&mut W)) -> Runtime<W> {
++    let mut s = W::default();
++    f(&mut s);
++    let mut rt = Runtime::new(s, window_view, (300.0, 300.0), Env::new(true, 1.0));
++    rt.frame(0.0);
++    rt
++}
++fn window_down(rt: &mut Runtime<W>, k: Key) { rt.key(KeyEvent { key: k, mods: Mods::default() }); rt.frame(0.0); }
++
++/// With a modal open and a control inside it focused, Rune dismisses the modal on Escape before the
++/// window's `on_key`, and the previews of the focused control stop at the modal. The window key
++/// handler of an element around the modal hears Escape first.
++#[test]
++fn a_window_key_handler_takes_escape_before_a_modal() {
++    let mut rt = window_rt(|s| { s.picking = true; s.modal = true });
++    rt.update(|_, tx| tx.focus("ok", false));
++    rt.frame(0.0);
++    window_down(&mut rt, Key::Escape);
++    assert!(!rt.state.picking, "the window key handler took Escape");
++    assert!(rt.state.modal, "the modal stays open");
++    assert_eq!(std::mem::take(&mut rt.state.log), ["window Escape"]);
++    // Left by the handler, the next Escape dismisses the modal as before.
++    window_down(&mut rt, Key::Escape);
++    assert!(!rt.state.modal, "the second Escape dismisses the modal");
++    assert_eq!(std::mem::take(&mut rt.state.log), ["window Escape", "dismiss"]);
++}
++
++/// The window key handler comes before an active key layer that the focus is outside of.
++#[test]
++fn a_window_key_handler_comes_before_a_key_layer() {
++    let mut rt = window_rt(|s| { s.picking = true; s.layer = true });
++    window_down(&mut rt, Key::Escape);
++    assert!(!rt.state.picking);
++    assert_eq!(std::mem::take(&mut rt.state.log), ["window Escape"]);
++    window_down(&mut rt, Key::Escape);
++    assert_eq!(std::mem::take(&mut rt.state.log), ["window Escape", "layer Escape"]);
++}
 diff --git a/crates/rune/src/runtime/input/key_releases.rs b/crates/rune/src/runtime/input/key_releases.rs
 index c7f80d4de208d836ee72d87f058fb811fa758628..f89c73bd7944e2d516e12beeb0d0833636643bfc 100644
 --- a/crates/rune/src/runtime/input/key_releases.rs
@@ -1115,18 +1189,20 @@ index c7f80d4de208d836ee72d87f058fb811fa758628..f89c73bd7944e2d516e12beeb0d08336
      pub(super) fn lost(&mut self) { *self = Self::default(); }
  }
 diff --git a/crates/rune/src/runtime/input/keys.rs b/crates/rune/src/runtime/input/keys.rs
-index cc6c6089218d75e200f74e1574d5244a17223597..a6a4214d324b4976c85a136d416874e199799d05 100644
+index cc6c6089218d75e200f74e1574d5244a17223597..bb28ca840763dc4343dfd9721b15ea945e660cd6 100644
 --- a/crates/rune/src/runtime/input/keys.rs
 +++ b/crates/rune/src/runtime/input/keys.rs
-@@ -12,6 +12,7 @@ impl<S: 'static> Runtime<S> {
+@@ -12,6 +12,9 @@ impl<S: 'static> Runtime<S> {
          // Any other key while Ctrl and Shift are down makes them a shortcut, not a direction.
          self.disarm_direction_chord();
          one.key_repeat = repeat;
++        let composing = matches!(ev.key, crate::Key::Enter | crate::Key::Escape) && self.composing();
++        if !composing && self.window_key(ev, one) { return true; }
 +        if let Some(took) = self.layer_key(ev, repeat, one) { return took; }
          let shown = self.focus.keyboard() || self.focus.hovered();
          if focus::navigates(ev) { self.focus.step(focus_machine::FocusEvent::Navigated); }
          // With no focused element, app-owned navigation (e.g. a toolbar)
-@@ -20,9 +21,10 @@ impl<S: 'static> Runtime<S> {
+@@ -20,9 +23,10 @@ impl<S: 'static> Runtime<S> {
          // Return and Escape that reach a field mid-composition belong to the input method: they
          // confirm or cancel it, and submit, blur and press nothing.
          if matches!(ev.key, crate::Key::Enter | crate::Key::Escape) && self.composing() { return true; }
@@ -1138,7 +1214,7 @@ index cc6c6089218d75e200f74e1574d5244a17223597..a6a4214d324b4976c85a136d416874e1
          one.physical_key = physical_key;
          if self.playground_nav(ev, one) { return true; }
          if app_first && !self.playground_typing() && let Some(f) = self.on_key && Tx::took(self.app_key(f, ev, one), one) { return true; }
-@@ -35,6 +37,7 @@ impl<S: 'static> Runtime<S> {
+@@ -35,6 +39,7 @@ impl<S: 'static> Runtime<S> {
              return true;
          }
          one.physical_key = None;
@@ -1146,7 +1222,7 @@ index cc6c6089218d75e200f74e1574d5244a17223597..a6a4214d324b4976c85a136d416874e1
          // Inside a list item or code block, Tab (and Shift+Tab in lists) edits the document by default.
          if ev.key == crate::edit::Key::Tab
              && !ev.mods.cmd
-@@ -84,6 +87,7 @@ impl<S: 'static> Runtime<S> {
+@@ -84,6 +89,7 @@ impl<S: 'static> Runtime<S> {
              if handled { return true; }
          }
          one.physical_key = physical_key;
@@ -1154,7 +1230,7 @@ index cc6c6089218d75e200f74e1574d5244a17223597..a6a4214d324b4976c85a136d416874e1
          if !app_first && !self.playground_typing() && let Some(f) = self.on_key && Tx::took(self.app_key(f, ev, one), one) {
              log_event!(self, "key {:?}", ev.key);
              return true;
-@@ -241,7 +245,7 @@ impl<S: 'static> Runtime<S> {
+@@ -241,7 +247,7 @@ impl<S: 'static> Runtime<S> {
              sub(states!(self), tx);
          } else if out.submit {
              // A field with nothing to submit passes Return to the default button, as in a sheet.
@@ -1163,7 +1239,7 @@ index cc6c6089218d75e200f74e1574d5244a17223597..a6a4214d324b4976c85a136d416874e1
          }
          true
      }
-@@ -259,6 +263,18 @@ impl<S: 'static> Runtime<S> {
+@@ -259,6 +265,29 @@ impl<S: 'static> Runtime<S> {
          self.nodes.iter().enumerate().find(|(i, n)| n.path == path && !self.subtree_exiting(*i) && !self.subtree_unmounted(*i)).map(|(_, n)| n)
      }
  
@@ -1179,10 +1255,21 @@ index cc6c6089218d75e200f74e1574d5244a17223597..a6a4214d324b4976c85a136d416874e1
 +        handlers.into_iter().any(|f| Tx::took(f(states!(self), ev, tx), tx))
 +    }
 +
++    /// `El::on_window_key` handlers, in tree order: every element mounted and outside an inert
++    /// subtree, behind a modal or not.
++    pub(super) fn window_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
++        let handlers: Vec<_> = (0..self.nodes.len())
++            .filter_map(|i| Some((i, self.nodes[i].focus.window.clone()?)))
++            .filter(|&(i, _)| !self.nodes[i].inert && !self.subtree_exiting(i) && !self.subtree_unmounted(i))
++            .map(|(_, f)| f)
++            .collect();
++        handlers.into_iter().any(|f| Tx::took(f(states!(self), ev, tx), tx))
++    }
++
      /// `El::on_key` handlers on the focused element and its ancestors, innermost first. A
      /// focused text field's keys stay its own.
      pub(super) fn element_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
-@@ -325,21 +341,25 @@ impl<S: 'static> Runtime<S> {
+@@ -325,21 +354,25 @@ impl<S: 'static> Runtime<S> {
      }
  
      pub fn paste(&mut self, text: impl Into<String>) {
@@ -1208,7 +1295,7 @@ index cc6c6089218d75e200f74e1574d5244a17223597..a6a4214d324b4976c85a136d416874e1
          self.focused_input().filter(|i| i.access.is_some()).and(self.focus.owned())
      }
      /// What the paste target hears: every form, images too, for a field with
-@@ -359,6 +379,7 @@ impl<S: 'static> Runtime<S> {
+@@ -359,6 +392,7 @@ impl<S: 'static> Runtime<S> {
          }
      }
      pub(crate) fn paste_result(&mut self, target: Option<String>, content: crate::ClipboardContent) {
@@ -1216,7 +1303,7 @@ index cc6c6089218d75e200f74e1574d5244a17223597..a6a4214d324b4976c85a136d416874e1
          self.queue.push(Action::Paste(content, Some(target)));
      }
      pub(crate) fn read_result(&mut self, id: u64, content: crate::ClipboardContent) {
-@@ -384,3 +405,7 @@ impl<S: 'static> Runtime<S> {
+@@ -384,3 +418,7 @@ impl<S: 'static> Runtime<S> {
          self.focus.path().is_some()
      }
  }
