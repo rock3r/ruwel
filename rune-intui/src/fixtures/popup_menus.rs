@@ -132,18 +132,39 @@ mod tests {
         rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).unwrap_or_else(|| panic!("no {k}")).rect
     }
 
+    /// The widest of the menu's keybinding hints with their parts joined by `join`, measured as
+    /// the menu draws a hint: in the body font, on whole lines, at the fixture's 2x.
+    fn widest_hint(join: &str) -> f32 {
+        struct Hint(String);
+        fn view(s: &Hint, _: &mut Cx<Hint>) -> El {
+            row().child(rune::text(s.0.clone()).font(Theme::light().body()).rounded_lines().trim_lines().key("hint"))
+        }
+        ["X", "C", "V", "A"].iter().map(|k| {
+            let mut rt = ruwel::fonts::runtime(Hint(format!("⌘{join}{k}")), view, (200.0, 40.0), rune::Env::new(false, 2.0));
+            rt.frame(0.0);
+            rt.elements().into_iter().find(|e| e.key.as_deref() == Some("hint")).expect("the hint").rect[2]
+        }).fold(0.0, f32::max)
+    }
+
     /// The menu and its items sit where the oracle dumps Jewel's: the popup 2 pt below the Edit
     /// button, 167.5 pt wide, its items 24 pt tall inside its 2 and 7 pt content padding, and the
     /// separator's 9 pt box between Copy and Paste.
+    ///
+    /// The oracle runs on macOS, where Jewel joins a keybinding's parts with nothing ("⌘C").
+    /// Elsewhere Jewel joins them with `+` ("⌘+C", `Menu.kt` 951-956), and Ruwel does the same
+    /// (`menu::keybinding_hint`), so there the menu is wider by what `+` adds to the widest hint,
+    /// and nothing else changes (#577).
     #[test]
     fn the_menu_and_its_items_sit_where_jewels_do() {
         let mut rt = runtime::<State>();
         click(&mut rt, "menu_open");
-        assert_eq!(rect(&rt, "menu"), [16.0, 46.0, 167.5, 119.0]);
-        assert_eq!(rect(&rt, "cut"), [18.0, 53.0, 163.5, 24.0]);
-        assert_eq!(rect(&rt, "copy"), [18.0, 77.0, 163.5, 24.0]);
-        assert_eq!(rect(&rt, "paste"), [18.0, 110.0, 163.5, 24.0]);
-        assert_eq!(rect(&rt, "select_all"), [18.0, 134.0, 163.5, 24.0]);
+        let wider = widest_hint(if cfg!(target_os = "macos") { "" } else { "+" }) - widest_hint("");
+        if cfg!(target_os = "macos") { assert_eq!(wider, 0.0); } else { assert!(wider > 0.0, "{wider}"); }
+        assert_eq!(rect(&rt, "menu"), [16.0, 46.0, 167.5 + wider, 119.0], "wider by {wider}");
+        assert_eq!(rect(&rt, "cut"), [18.0, 53.0, 163.5 + wider, 24.0]);
+        assert_eq!(rect(&rt, "copy"), [18.0, 77.0, 163.5 + wider, 24.0]);
+        assert_eq!(rect(&rt, "paste"), [18.0, 110.0, 163.5 + wider, 24.0]);
+        assert_eq!(rect(&rt, "select_all"), [18.0, 134.0, 163.5 + wider, 24.0]);
     }
 
     /// Down and Up go past the separator and the disabled Paste, round both ends; Home and End do
@@ -241,3 +262,4 @@ mod tests {
         assert_eq!(dismissals, vec![0, 0, 1, 1]);
     }
 }
+
