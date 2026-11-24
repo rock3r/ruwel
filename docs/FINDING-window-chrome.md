@@ -1239,7 +1239,7 @@ They show the layout only: the headless renderer draws no OS window.
 
 ## Proposed Rune issues
 
-Proposals 1 to 6 were filed on anomalyco/rune on 2026-11-08 as anomalyco/rune#309 to #314, in the order Ruwel needs them. Proposal 7 is not filed yet. Proposal 8 is for review and not filed. Each one says what we are trying to do, what is missing, an API sketch and the measured facts behind it. The full measurements are in the platform sections above.
+Proposals 1 to 6 were filed on anomalyco/rune on 2026-11-08 as anomalyco/rune#309 to #314, in the order Ruwel needs them. Proposal 7 was filed on 2026-11-22 as [anomalyco/rune#1368](https://github.com/anomalyco/rune/issues/1368). Proposal 8 was not filed as written here. Its need was filed on 2026-11-22, in a later form, as [anomalyco/rune#1369](https://github.com/anomalyco/rune/issues/1369) (a popup of the window's tree, shown in a native window of its own). Its keyboard part is [anomalyco/rune#1365](https://github.com/anomalyco/rune/issues/1365) (key layers). The same day, [anomalyco/rune#1366](https://github.com/anomalyco/rune/issues/1366) (elements that block the hover of what is under them) and [anomalyco/rune#1367](https://github.com/anomalyco/rune/issues/1367) (observe a press without taking it) were filed. Each one says what we are trying to do, what is missing, an API sketch and the measured facts behind it. The full measurements are in the platform sections above.
 
 ### 1. Resize a borderless window from edges the app draws ([anomalyco/rune#309](https://github.com/anomalyco/rune/issues/309))
 
@@ -1403,7 +1403,7 @@ edited dot still shows. A drag of the proxy icon by hand worked in the Rune wind
 This result was added to anomalyco/rune#314 as a comment
 ([issuecomment-6724577112](https://github.com/anomalyco/rune/issues/314#issuecomment-6724577112)).
 
-### 7. Full-screen title bar on macOS: native and IntelliJ-like
+### 7. Full-screen title bar on macOS: native and IntelliJ-like ([anomalyco/rune#1368](https://github.com/anomalyco/rune/issues/1368))
 
 **What we're trying to do.** Our app supports two full-screen styles on macOS. It chooses one per
 window and can switch at runtime.
@@ -1460,7 +1460,9 @@ x 6–80 pt. Its invisible 44 pt AppKit bar window took a click in 1 of 2 runs.
 
 ### 8. Popups anchored to an element (dropdowns, rich tooltips, menus)
 
-**Status:** for review, not filed.
+**Status:** not filed as written here. The need was filed on 2026-11-22, in a later form, as
+[anomalyco/rune#1369](https://github.com/anomalyco/rune/issues/1369). The keys for an open popup
+are [anomalyco/rune#1365](https://github.com/anomalyco/rune/issues/1365).
 
 **What we're trying to do.** Our app draws Int UI dropdown lists, combo boxes, menus and submenus,
 context menus, and plain and rich tooltips. Each one opens next to an element and can extend past

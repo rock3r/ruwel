@@ -593,7 +593,7 @@ stream without the runs. A `PopupRenderer` draws a run on another surface: shift
 surface's origin, with a renderer and a glyph atlas of its own. `render_offscreen` does that
 headless, so the drawing is tested without AppKit.
 
-The request this patch prototypes is [rune-requests/POPUP_SURFACE.md](rune-requests/POPUP_SURFACE.md), a draft that is not filed.
+The request this patch prototypes is [rune-requests/POPUP_SURFACE.md](rune-requests/POPUP_SURFACE.md). That draft was not filed as written; its need was filed as [anomalyco/rune#1369](https://github.com/anomalyco/rune/issues/1369).
 
 - The code is `crates/rune/src/popup_surface.rs`, declared in `runtime.rs` as
   `runtime::popup_surface`. The hooks are in `runtime/paint/build.rs` and `runtime.rs`, and
@@ -649,7 +649,7 @@ measure.
   while it is visible (`ComboBox.kt:473`). It wasn't measured against Jewel. The panel takes the
   mouse and a local event monitor routes it to the popup. A global event monitor dismisses the
   popups on a press in another app. Each panel draws at its display's scale. The request it prototypes is
-  [rune-requests/NATIVE_POPUP.md](rune-requests/NATIVE_POPUP.md), a draft that is not filed.
+  [rune-requests/NATIVE_POPUP.md](rune-requests/NATIVE_POPUP.md). That draft was not filed as written; its need was filed as [anomalyco/rune#1369](https://github.com/anomalyco/rune/issues/1369).
   `cargo test -p rune --lib native_popup` runs its test.
 - `rune-popup-windows.patch`: the Windows host. Each popup is a window of its own that never
   takes the keyboard (`WS_EX_NOACTIVATE`), owned by the window, and drawn at its display's scale.

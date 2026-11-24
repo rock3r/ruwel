@@ -1,7 +1,8 @@
 # Request: the native popup host
 
-Draft of a request to Rune, written for the native popups prototype (#387). It is not filed. It
-is kept here as a record of the evidence, and the patch files and `docs/POPUP_HOSTS.md` are the
+Draft of a request to Rune, written for the native popups prototype (#387). It was not filed as written. Its need
+was filed on 2026-11-22, with the other popup draft, as
+[anomalyco/rune#1369](https://github.com/anomalyco/rune/issues/1369). This draft is kept here as a record of the evidence, and the patch files and `docs/POPUP_HOSTS.md` are the
 current state.
 
 Note: this text describes the first macOS prototype. Since then its patch is split into
