@@ -28,11 +28,11 @@ use rune::{App as RuneApp, AppHandle, AppSpec, Color, Cx, El, Tx, el, text};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant};
-use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, POINT, RECT};
+use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, ClientToScreen, CreateCompatibleBitmap, CreateCompatibleDC,
     DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, GetPixel, ReleaseDC, SRCCOPY, SelectObject};
 use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
-use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId};
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId, GetCurrentThreadId};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP, MOUSEEVENTF_ABSOLUTE,
     MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput, VK_DOWN, VK_ESCAPE};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -696,7 +696,11 @@ fn input(h: &AppHandle<State>, o: HWND, real: bool) {
     sleep_ms(200);
     let (pressed, hovered, wheel, wp, dis) = on_main(h, |s| (s.pressed.clone(), s.hovered.clone(), s.wheel, s.window_presses, s.dismissed.clone())).unwrap_or_default();
     println!("hover: items entered {hovered:?} (want item 902 first); press+release on item 2: pressed {pressed:?} (want [902]: a press released outside its item does not count);");
-    println!("wheel one notch down: {wheel} pt (want -40); window presses {wp} (want 0); dismissed {dis:?} (want none)");
+    // As far as the window scrolls for a notch: the system's lines a notch times 100/3 points.
+    let mut lines = 3u32;
+    // SAFETY: writes one UINT.
+    unsafe { SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, (&raw mut lines).cast(), 0) };
+    println!("wheel one notch down: {wheel} pt (want {}, {lines} lines); window presses {wp} (want 0); dismissed {dis:?} (want none)", -(lines as f32 * (100.0 / 3.0)));
     if real {
         let fg = unsafe { GetForegroundWindow() };
         let pt = POINT { x: r[0] + item(1)[0], y: r[1] + item(1)[1] };
@@ -709,14 +713,19 @@ fn input(h: &AppHandle<State>, o: HWND, real: bool) {
             println!("real input: SendInput click on item 1 sent {n}; pressed now {:?}; foreground still the owner: {}; dismissed {:?}",
                 on_main(h, |s| s.pressed.clone()), unsafe { GetForegroundWindow() } == o, on_main(h, |s| s.dismissed.clone()));
             // The wheel: one notch towards the user (down, mouseData -120), then one away, then a
-            // posted WM_MOUSEWHEEL of -120 again; each delta on its own.
+            // posted WM_MOUSEWHEEL of -120 again; each delta on its own. A message hook on the UI
+            // thread says which window took each WM_MOUSEWHEEL, and with what delta.
+            // SAFETY: a hook on the UI thread, which on_main runs on; it lives as long as the probe.
+            let hooked = on_main(h, |_| unsafe { !SetWindowsHookExW(WH_GETMESSAGE, Some(wheel_hook), std::ptr::null_mut(), GetCurrentThreadId()).is_null() });
+            println!("real input: wheel message hook installed: {hooked:?}; ReverseMouseWheelDirection: {}", reverse_wheel_setting());
+            WHEELS.lock().unwrap().clear();
             for (what, data, real_one) in [("SendInput, notch down (-120)", -120i32, true), ("SendInput, notch up (+120)", 120, true), ("posted WM_MOUSEWHEEL, -120", -120, false)] {
                 let w0 = on_main(h, |s| s.wheel).unwrap_or(0.0);
                 if !safe_at(o, pt, p) { break; }
                 if real_one { send(&[mouse_input(pt, MOUSEEVENTF_MOVE, 0)]); sleep_ms(50); send(&[mouse_input(pt, MOUSEEVENTF_WHEEL, data as u32)]); }
                 else { post(p, WM_MOUSEWHEEL, (data as i16 as u16 as usize) << 16, lparam(pt.x, pt.y)); }
                 sleep_ms(250);
-                println!("real input: wheel {what} on the popup: {} pt (Rune: positive moves content down)", on_main(h, |s| s.wheel).unwrap_or(0.0) - w0);
+                println!("real input: wheel {what} on the popup: {} pt (Rune: positive moves content down); {}", on_main(h, |s| s.wheel).unwrap_or(0.0) - w0, take_wheels(o, p));
             }
             // The same notch down over the owner, outside the popup: the window's own path.
             let c = client_origin(o);
@@ -728,7 +737,7 @@ fn input(h: &AppHandle<State>, o: HWND, real: bool) {
                 sleep_ms(50);
                 send(&[mouse_input(wpt, MOUSEEVENTF_WHEEL, (-120i32) as u32)]);
                 sleep_ms(250);
-                println!("real input: wheel SendInput, notch down (-120) on the owner outside the popup: window root got {} pt", on_main(h, |s| s.window_wheel).unwrap_or(0.0) - w0);
+                println!("real input: wheel SendInput, notch down (-120) on the owner outside the popup: window root got {} pt; {}", on_main(h, |s| s.window_wheel).unwrap_or(0.0) - w0, take_wheels(o, p));
             }
         }
         real_keys(h, o, p);
@@ -746,6 +755,39 @@ fn mouse_input(pt: POINT, flags: u32, data: u32) -> INPUT {
 
 fn key_input(vk: u16, up: bool) -> INPUT {
     INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { 0 }, time: 0, dwExtraInfo: 0 } } }
+}
+
+/// Every `WM_MOUSEWHEEL` the probe's UI thread takes from its queue: the window and the delta.
+static WHEELS: Mutex<Vec<(usize, i16)>> = Mutex::new(Vec::new());
+
+/// A `WH_GETMESSAGE` hook on the UI thread that records its wheel messages in `WHEELS`.
+unsafe extern "system" fn wheel_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code >= 0 && wparam == PM_REMOVE as WPARAM {
+        // SAFETY: for WH_GETMESSAGE, lparam points to the message being taken.
+        let m = unsafe { &*(lparam as *const MSG) };
+        if m.message == WM_MOUSEWHEEL { WHEELS.lock().unwrap().push((m.hwnd as usize, (m.wParam >> 16) as u16 as i16)); }
+    }
+    // SAFETY: passes the message on to the next hook.
+    unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
+}
+
+/// The wheel messages since the last call, as `window delta`, the window named `popup`,
+/// `owner` or by its handle.
+fn take_wheels(o: HWND, p: HWND) -> String {
+    let all: Vec<_> = WHEELS.lock().unwrap().drain(..).collect();
+    if all.is_empty() { return "no WM_MOUSEWHEEL".into(); }
+    all.iter().map(|&(w, d)| {
+        let name = if w == p as usize { "popup".to_string() } else if w == o as usize { "owner".to_string() } else { format!("window {w:#x}") };
+        format!("WM_MOUSEWHEEL to the {name}, delta {d}")
+    }).collect::<Vec<_>>().join("; ")
+}
+
+/// Windows 11's "Reverse scrolling direction" mouse setting: it turns real wheel input round
+/// before any window sees it, and leaves posted messages alone.
+fn reverse_wheel_setting() -> String {
+    std::process::Command::new("reg").args(["query", r"HKCU\Control Panel\Mouse", "/v", "ReverseMouseWheelDirection"]).output().ok()
+        .and_then(|o| String::from_utf8_lossy(&o.stdout).split_whitespace().last().map(str::to_owned))
+        .unwrap_or_else(|| "not set".into())
 }
 
 fn send(inputs: &[INPUT]) -> u32 { unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), std::mem::size_of::<INPUT>() as i32) } }

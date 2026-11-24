@@ -30,6 +30,7 @@ import argparse
 import json
 import os
 import pathlib
+import posixpath
 import re
 import sys
 
@@ -120,7 +121,7 @@ def exact_file(path):
 
 def module_file(parent, name, source=None):
     """The file of module `name` declared in the file `parent`, or None."""
-    text = strip_comments(parent.read_text()) if source is None else source
+    text = strip_comments(parent.read_text(encoding="utf-8")) if source is None else source
     m = re.search(rf'#\[path\s*=\s*"([^"]+)"\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?mod\s+{name}\s*;', text)
     if m:
         custom = parent.parent / m.group(1)
@@ -134,7 +135,7 @@ def module_file(parent, name, source=None):
 
 def public_module_file(parent, name):
     """The file of `pub mod name` declared in `parent`, or None when `name` is not a public file module."""
-    source = strip_comments(parent.read_text())
+    source = strip_comments(parent.read_text(encoding="utf-8"))
     if not re.search(rf"\bpub\s+mod\s+{name}\b", source):
         return None
     return module_file(parent, name, source)
@@ -144,7 +145,7 @@ def declares(root, file, name):
     """Whether a Rust file declares `name` with `pub`, or re-exports it with `pub use`, also through
     `pub use child::*`. A file that includes build.rs output also declares each name that build.rs
     writes as a string."""
-    source = strip_comments(file.read_text())
+    source = strip_comments(file.read_text(encoding="utf-8"))
     item = rf"\bpub\s+(?:unsafe\s+|async\s+|const\s+)*(?:fn|struct|enum|trait|const|static|type|mod)\s+{name}\b"
     if re.search(item, source) or name in pub_use_names(source):
         return True
@@ -153,7 +154,7 @@ def declares(root, file, name):
         if child_file is not None and declares(root, child_file, name):
             return True
     build = root / BUILD_SCRIPT
-    return 'env!("OUT_DIR")' in source and build.is_file() and f'"{name}"' in build.read_text()
+    return 'env!("OUT_DIR")' in source and build.is_file() and f'"{name}"' in build.read_text(encoding="utf-8")
 
 
 def missing_rust_item(root, path, entry=f"{SOURCES}/mod.rs"):
@@ -179,7 +180,7 @@ def load(root, rel, problems):
         problems.append(f"{rel}: missing")
         return None
     try:
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as e:
         problems.append(f"{rel}: invalid JSON ({e})")
         return None
@@ -190,8 +191,10 @@ def check_link(root, rel, target, problems):
     if not path.is_symlink():
         problems.append(f"{rel}: must be a relative symbolic link to {target}")
         return
-    if os.readlink(path) != target:
-        problems.append(f"{rel}: links to {os.readlink(path)}, expected {target}")
+    # Windows reads a link back with its own separator, as `..\.agents\skills`.
+    link = os.readlink(path).replace("\\", "/")
+    if link != target:
+        problems.append(f"{rel}: links to {link}, expected {target}")
     elif not path.resolve().is_dir():
         problems.append(f"{rel}: link target {target} does not exist")
 
@@ -217,7 +220,7 @@ def check_skill(root, skills_dir, skill_name, problems):
         problems.append(f"{skill_rel}/SKILL.md: missing")
         return
 
-    meta = front_matter(skill_md.read_text())
+    meta = front_matter(skill_md.read_text(encoding="utf-8"))
     if meta is None:
         problems.append(f"{skill_rel}/SKILL.md: no front matter")
     else:
@@ -232,7 +235,7 @@ def check_skill(root, skills_dir, skill_name, problems):
     has_rune = (root / rune_entry).is_file()
 
     for md in sorted(skill.rglob("*.md")):
-        text = md.read_text()
+        text = md.read_text(encoding="utf-8")
         for target in LINK.findall(text):
             if re.match(r"[a-z]+:", target) or target.startswith("#"):
                 continue
@@ -271,7 +274,7 @@ def check(root):
     for skill_name in SKILLS:
         agents_link = f".agents/skills/{skill_name}"
         skill_rel = f"{PLUGIN}/skills/{skill_name}"
-        check_link(root, agents_link, os.path.relpath(skill_rel, os.path.dirname(agents_link)), problems)
+        check_link(root, agents_link, posixpath.relpath(skill_rel, posixpath.dirname(agents_link)), problems)
     check_link(root, CLAUDE_LINK, "../.agents/skills", problems)
 
     plugin = root / PLUGIN

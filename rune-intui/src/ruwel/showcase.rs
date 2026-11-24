@@ -2100,7 +2100,8 @@ mod tests {
         let report = crate::ruwel::perf_warn::check_in_child(
             "ruwel::showcase::tests::the_showcase_prints_no_unexpected_rune_warnings", walk_with_shadow_checks);
         if let Some(r) = report {
-            assert!(r.known.iter().any(|l| l.contains("src/ruwel/showcase.rs")), "{:?}", r.known);
+            // `file!()` names this file with the platform's separator, as the warning does.
+            assert!(r.known.iter().any(|l| l.contains(file!())), "{:?}", r.known);
         }
     }
 

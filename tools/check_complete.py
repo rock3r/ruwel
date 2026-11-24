@@ -78,12 +78,12 @@ def names(text, name_forms):
 
 def oracle_fixtures(root):
     """({fixture name: Kotlin file}, {registry entries with no fixture name found})."""
-    registry = (root / ORACLE_REGISTRY).read_text()
+    registry = (root / ORACLE_REGISTRY).read_text(encoding="utf-8")
     listed = set(re.findall(r"^\s*(\w+Fixture)\s*,", registry, re.M))
     found = {}
     seen = set()
     for path in sorted((root / ORACLE_FIXTURES).glob("*.kt")):
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         for obj in re.findall(r"^object\s+(\w+)\s*:\s*Fixture", text, re.M):
             if obj in listed:
                 m = re.search(r'override\s+val\s+name\s*=\s*"([^"]+)"', text)
@@ -95,12 +95,12 @@ def oracle_fixtures(root):
 
 def rune_fixtures(root):
     """{fixture name: Rust file} for each module in Rune's registry!."""
-    text = (root / RUNE_REGISTRY).read_text()
+    text = (root / RUNE_REGISTRY).read_text(encoding="utf-8")
     m = re.search(r"registry!\s*\{(.*?)\n\}", text, re.S)
     found = {}
     for mod in re.findall(r"^\s*(\w+)\s*,", m.group(1) if m else "", re.M):
         path = root / RUNE_FIXTURES / f"{mod}.rs"
-        n = re.search(r'const\s+NAME\s*:[^=]*=\s*"([^"]+)"', path.read_text()) if path.exists() else None
+        n = re.search(r'const\s+NAME\s*:[^=]*=\s*"([^"]+)"', path.read_text(encoding="utf-8")) if path.exists() else None
         found[n.group(1) if n else mod] = path
     return found
 
@@ -110,7 +110,7 @@ def showcase_text(root):
     for entry in SHOWCASE:
         p = root / entry
         files = [p] if p.is_file() else sorted(p.rglob("*.rs")) if p.is_dir() else []
-        out += [f.read_text() for f in files]
+        out += [f.read_text(encoding="utf-8") for f in files]
     return "\n".join(out)
 
 
@@ -121,7 +121,7 @@ def doc_sections(root):
     out = []
     skipped = {p for pattern in NOT_COMPONENT_DOCS for p in (root / "docs").glob(pattern)}
     for path in sorted(set((root / "docs").glob("*.md")) - skipped):
-        lines = path.read_text().splitlines()
+        lines = path.read_text(encoding="utf-8").splitlines()
         heads = []
         fence = False
         for i, line in enumerate(lines):
@@ -225,7 +225,7 @@ def main(argv=None):
     ap.add_argument("--check-open", action="store_true", help="ask GitHub whether each gap's issue is open")
     args = ap.parse_args(argv)
     allowed_file = args.root / ALLOWED
-    allowed = json.loads(allowed_file.read_text()) if allowed_file.exists() else {}
+    allowed = json.loads(allowed_file.read_text(encoding="utf-8")) if allowed_file.exists() else {}
     problems = check(args.root, allowed, github_is_open if args.check_open else None)
     for p in problems:
         print(p)

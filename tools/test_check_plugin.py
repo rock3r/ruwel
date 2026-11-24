@@ -2,8 +2,11 @@ import json
 import os
 import pathlib
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import check_plugin as cp
 
@@ -63,6 +66,29 @@ class CheckPluginTest(unittest.TestCase):
     def test_claude_skills_must_be_a_link(self):
         os.remove(self.root / cp.CLAUDE_LINK)
         self.assertProblem(".claude/skills: must be a relative symbolic link")
+
+    def test_a_link_read_back_with_windows_separators_passes(self):
+        # Windows gives `..\.agents\skills` for the link that git checks out as `../.agents/skills`.
+        class WindowsOs:
+            def __getattr__(self, name):
+                return getattr(os, name)
+
+            def readlink(self, path):
+                return os.readlink(path).replace("/", "\\")
+
+        with mock.patch.object(cp, "os", WindowsOs()):
+            self.assertEqual(cp.check(self.root), [])
+
+    def test_the_checks_read_files_as_utf8(self):
+        # Windows opens text files in the locale's code page unless told otherwise. With
+        # warn_default_encoding, every open without an encoding is an EncodingWarning, here an error.
+        tools = pathlib.Path(__file__).resolve().parent
+        for script in ("check_plugin.py", "check_complete.py"):
+            run = subprocess.run(
+                [sys.executable, "-X", "warn_default_encoding", "-W", "error::EncodingWarning",
+                 str(tools / script), "--root", str(REPO)],
+                capture_output=True, text=True, encoding="utf-8")
+            self.assertNotIn("EncodingWarning", run.stderr, script)
 
     def test_evals_must_not_ship(self):
         (self.root / cp.SKILL / "evals").mkdir()

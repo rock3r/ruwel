@@ -993,5 +993,18 @@ windows, `--directwrite` uses DirectWrite text, and `--touch` runs the touch sec
 | Popups drew no text with the default font smoothing | Section 4 | Section 4 |
 
 **Withdrawn: a reversed wheel.** An earlier run saw the wheel scroll the wrong way on one machine.
-That machine has the Windows setting `ReverseMouseWheelDirection=1`. The host and winit use the
-same formula, so this is not a bug.
+That machine has the Windows setting `ReverseMouseWheelDirection=1` (Settings, "Reverse scrolling
+direction"). Windows applies it to real wheel input before any window sees it, and not to a posted
+`WM_MOUSEWHEEL`. `popup_host_probe --real-input` hooks the messages of its UI thread
+(`WH_GETMESSAGE`) and measured this on that machine (#580): one real notch down (`SendInput`, -120)
+over the popup reached the popup window as `WM_MOUSEWHEEL` with delta +120, and over the owner it
+reached the owner with +120. The popup and the window both follow the setting, so this is not a bug.
+
+**Fixed: the wheel's size (#580).** Rune's window turns a Windows notch into the system's lines
+a notch (3 by default) times 100/3 points, as Chromium does (`Runtime::windows_wheel_points`).
+The host still used 40 points a notch, so a popup scrolled 40 points where the window scrolled 100.
+The host now uses the same formula (`wheel_points`, `rune-popup-windows.patch`), including the
+horizontal wheel's characters a notch and "one screen at a time". For a page, the host uses the
+popup's own size, because it does not know the scroller under the pointer. Test:
+`a_wheel_notch_scrolls_as_far_as_in_the_window`. Measured on the Windows test computer with the probe: the popup's
+`on_wheel` now gets 100 points for a notch, as the window's root does.

@@ -1,9 +1,9 @@
 diff --git a/crates/rune/src/native_popup/windows.rs b/crates/rune/src/native_popup/windows.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..cd34c536bf3cca7d8bb1f1ba460ec483d4a48c6b
+index 0000000000000000000000000000000000000000..016f51d0f0ba5b638b5b077e33474fdc1ca201a1
 --- /dev/null
 +++ b/crates/rune/src/native_popup/windows.rs
-@@ -0,0 +1,623 @@
+@@ -0,0 +1,653 @@
 +//! The Windows popup host: one Win32 window per popup, owned by the popup's parent window, with
 +//! its own wgpu surface (DX12 through DirectComposition, as every Rune surface on Windows) and
 +//! `PopupRenderer` on the parent's GPU device.
@@ -183,13 +183,37 @@ index 0000000000000000000000000000000000000000..cd34c536bf3cca7d8bb1f1ba460ec483
 +    })
 +}
 +
-+/// A wheel message's scroll in points: a notch is 120, and a line is 40 points, as
-+/// `runtime::wheel_delta` counts winit's lines (which turns the horizontal wheel round, as winit
-+/// does). Shift turns a vertical wheel horizontal, as for the window.
-+fn wheel_points(message: u32, wparam: WPARAM) -> (f32, f32) {
++/// Windows' wheel setting for a wheel message: lines a notch for the vertical wheel
++/// (`SPI_GETWHEELSCROLLLINES`, 3 by default, `u32::MAX` for "one screen at a time"), characters
++/// a notch for the horizontal one (`SPI_GETWHEELSCROLLCHARS`, 1 by default). Read for each
++/// message, as `Runtime::windows_wheel_points` does, so a change in Settings applies at once.
++fn wheel_setting(message: u32) -> u32 {
++    let (setting, default) = if message == WM_MOUSEHWHEEL { (SPI_GETWHEELSCROLLCHARS, 1u32) } else { (SPI_GETWHEELSCROLLLINES, 3u32) };
++    let mut count = default;
++    // SAFETY: both queries write one UINT.
++    if unsafe { SystemParametersInfoW(setting, 0, (&raw mut count).cast(), 0) } == 0 { count = default; }
++    count
++}
++
++/// A wheel message's scroll in points, the same as the window's (`Runtime::windows_wheel_points`
++/// and `runtime::wheel_delta` on winit's lines): a notch (120) scrolls `count` (from
++/// [`wheel_setting`]) times 100/3 points, as Chromium does. "One screen at a time" scrolls 0.875 of
++/// `page`, the popup's size in points: the window takes the smaller of the scroller and the
++/// window, and the host knows only the window. Positive moves content right and down; winit turns
++/// the horizontal wheel round. Shift turns a vertical wheel horizontal, as for the window. The
++/// message already carries the system's "Reverse scrolling direction" setting, for the window too.
++fn wheel_points(message: u32, wparam: WPARAM, count: u32, page: [f32; 2]) -> (f32, f32) {
++    // Chromium 152: ui/events/blink/web_input_event_builders_win.cc, as Rune's window.
++    const POINTS_PER_SCROLL_LINE: f32 = 100.0 / 3.0;
 +    let notches = ((wparam >> 16) as u16 as i16) as f32 / WHEEL_DELTA as f32;
-+    let (dx, dy) = if message == WM_MOUSEWHEEL { (0.0, notches * 40.0) } else { (-notches * 40.0, 0.0) };
-+    if wparam & MK_SHIFT != 0 && dx == 0.0 { (dy, 0.0) } else { (dx, dy) }
++    let horizontal = message == WM_MOUSEHWHEEL;
++    let shift = wparam & MK_SHIFT != 0;
++    let line = if !horizontal && count == u32::MAX {
++        let page = (if shift { page[0] } else { page[1] }) * 0.875;
++        if notches == 0.0 { 0.0 } else { page.max(1.0 / notches.abs()) }
++    } else { count as f32 * POINTS_PER_SCROLL_LINE };
++    let (dx, dy) = if horizontal { (-notches * line, 0.0) } else { (0.0, notches * line) };
++    if shift && dx == 0.0 { (dy, 0.0) } else { (dx, dy) }
 +}
 +
 +/// A hidden popup window owned by `owner`, at `at` (physical desktop pixels).
@@ -258,7 +282,13 @@ index 0000000000000000000000000000000000000000..cd34c536bf3cca7d8bb1f1ba460ec483
 +                let mut p = client_point(lparam);
 +                // SAFETY: wheel messages carry screen coordinates.
 +                unsafe { ScreenToClient(hwnd, &mut p) };
-+                let (dx, dy) = wheel_points(message, wparam);
++                let s = r.popups.iter().find(|p| p.0 == hwnd as usize).map_or(1.0, |p| p.2);
++                let s = if s > 0.0 { s } else { 1.0 };
++                let mut c = RECT { left: 0, top: 0, right: 0, bottom: 0 };
++                // SAFETY: reads this live window's client size.
++                unsafe { GetClientRect(hwnd, &mut c) };
++                let page = [(c.right - c.left) as f32 / s, (c.bottom - c.top) as f32 / s];
++                let (dx, dy) = wheel_points(message, wparam, wheel_setting(message), page);
 +                r.push(name, p, HostPointer::Wheel { dx, dy });
 +                true
 +            }
@@ -629,10 +659,10 @@ index 0000000000000000000000000000000000000000..cd34c536bf3cca7d8bb1f1ba460ec483
 +mod tests;
 diff --git a/crates/rune/src/native_popup/windows_tests.rs b/crates/rune/src/native_popup/windows_tests.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..b5c851f69726f316e448176ece56849bdcd86189
+index 0000000000000000000000000000000000000000..7f53a83c407990e9b3f6634b258d928a8f2ca572
 --- /dev/null
 +++ b/crates/rune/src/native_popup/windows_tests.rs
-@@ -0,0 +1,176 @@
+@@ -0,0 +1,184 @@
 +//! The Windows host's windows and message routing, without a GPU: real Win32 windows made on the
 +//! test's thread, with messages sent straight to them.
 +
@@ -731,18 +761,26 @@ index 0000000000000000000000000000000000000000..b5c851f69726f316e448176ece56849b
 +}
 +
 +#[test]
-+fn a_wheel_notch_is_forty_points_as_for_the_window() {
++fn a_wheel_notch_scrolls_as_far_as_in_the_window() {
 +    let down = (-120i16 as u16 as usize) << 16;
-+    assert_eq!(wheel_points(WM_MOUSEWHEEL, down), (0.0, -40.0));
-+    assert_eq!(wheel_points(WM_MOUSEWHEEL, 120 << 16), (0.0, 40.0));
-+    assert_eq!(wheel_points(WM_MOUSEWHEEL, down | MK_SHIFT), (-40.0, 0.0), "Shift + wheel scrolls sideways");
-+    assert_eq!(wheel_points(WM_MOUSEHWHEEL, 120 << 16), (-40.0, 0.0), "a horizontal wheel, turned round as winit does");
++    let page = [200.0, 100.0];
++    // As `Runtime::windows_wheel_points` with `wheel_delta`: the default 3 lines a notch, 100 points.
++    let notch = 3.0 * (100.0f32 / 3.0);
++    assert_eq!(wheel_points(WM_MOUSEWHEEL, down, 3, page), (0.0, -notch));
++    assert_eq!(wheel_points(WM_MOUSEWHEEL, 120 << 16, 3, page), (0.0, notch));
++    assert_eq!(wheel_points(WM_MOUSEWHEEL, down, 1, page), (0.0, -100.0 / 3.0), "one line a notch");
++    assert_eq!(wheel_points(WM_MOUSEWHEEL, down | MK_SHIFT, 3, page), (-notch, 0.0), "Shift + wheel scrolls sideways");
++    assert_eq!(wheel_points(WM_MOUSEHWHEEL, 120 << 16, 1, page), (-100.0 / 3.0, 0.0), "a horizontal wheel, turned round as winit does");
++    // "One screen at a time": 0.875 of the popup's height, or of its width with Shift.
++    assert_eq!(wheel_points(WM_MOUSEWHEEL, down, u32::MAX, page), (0.0, -87.5));
++    assert_eq!(wheel_points(WM_MOUSEWHEEL, down | MK_SHIFT, u32::MAX, page), (-175.0, 0.0));
 +    let owner = owner_window();
 +    let (popup, routes) = routed(owner, 1.0);
 +    let r = window_rect(popup);
-+    // Wheel messages carry screen coordinates.
++    // Wheel messages carry screen coordinates. The notch scrolls as this machine's setting says.
 +    send(popup, WM_MOUSEWHEEL, down, at(r[0] + 30, r[1] + 7));
-+    assert_eq!(pointers(&routes), vec![([30.0, 7.0], HostPointer::Wheel { dx: 0.0, dy: -40.0 })]);
++    let (dx, dy) = wheel_points(WM_MOUSEWHEEL, down, wheel_setting(WM_MOUSEWHEEL), [200.0, 100.0]);
++    assert_eq!(pointers(&routes), vec![([30.0, 7.0], HostPointer::Wheel { dx, dy })]);
 +    destroy(popup);
 +    // SAFETY: the owner this test made.
 +    unsafe { DestroyWindow(owner) };

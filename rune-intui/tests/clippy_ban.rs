@@ -46,10 +46,7 @@ fn clippy_rejects_direct_calls_to_runes_memo() {
         .expect("run cargo clippy");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "Clippy accepted the fixture:\n{stderr}");
-    let flagged: Vec<usize> = stderr.lines()
-        .filter(|l| l.contains("disallowed"))
-        .filter_map(|l| l.strip_prefix("src/lib.rs:")?.split(':').next()?.parse().ok())
-        .collect();
+    let flagged: Vec<usize> = stderr.lines().filter_map(flagged_line).collect();
     for (n, line) in fixture.lines().enumerate() {
         let n = n + 1;
         if let Some(what) = line.split("// REJECT ").nth(1) {
@@ -59,4 +56,19 @@ fn clippy_rejects_direct_calls_to_runes_memo() {
             assert!(!flagged.contains(&n), "Clippy rejected the {what} call on line {n}:\n{stderr}");
         }
     }
+}
+
+/// The line of `src/lib.rs` that a short Clippy message flags as disallowed. Windows writes the
+/// path with `\`.
+fn flagged_line(message: &str) -> Option<usize> {
+    if !message.contains("disallowed") { return None; }
+    message.replace('\\', "/").strip_prefix("src/lib.rs:")?.split(':').next()?.parse().ok()
+}
+
+#[test]
+fn a_flagged_line_reads_with_either_path_separator() {
+    let message = "lib.rs:7:5: error: use of a disallowed method `rune::memo::memo`";
+    assert_eq!(flagged_line(&format!("src/{message}")), Some(7));
+    assert_eq!(flagged_line(&format!("src\\{message}")), Some(7));
+    assert_eq!(flagged_line("src/lib.rs:7:5: warning: unused variable"), None);
 }
