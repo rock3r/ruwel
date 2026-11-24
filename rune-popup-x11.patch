@@ -1,9 +1,9 @@
 diff --git a/crates/rune/src/native_popup/x11.rs b/crates/rune/src/native_popup/x11.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..c0638cfb77b3ccbe92713ed3c44491dc4b40617d
+index 00000000..564e8509
 --- /dev/null
 +++ b/crates/rune/src/native_popup/x11.rs
-@@ -0,0 +1,765 @@
+@@ -0,0 +1,792 @@
 +//! The X11 popup host: one override-redirect window per popup, on a libxcb connection of the
 +//! host's own, with its own wgpu surface and `PopupRenderer` on the owner's GPU device.
 +//!
@@ -378,8 +378,7 @@ index 0000000000000000000000000000000000000000..c0638cfb77b3ccbe92713ed3c44491dc
 +                let at = (i32::from(e.root_x), i32::from(e.root_y));
 +                let hit = self.hit(at);
 +                trace!("press button={} root={},{} popup={hit:?} time={}", e.detail, at.0, at.1, e.time);
-+                // The wheel: buttons 4 to 7, one line (40 points) a click, as winit's X11 backend.
-+                let wheel = match e.detail { 4 => Some((0.0, 40.0)), 5 => Some((0.0, -40.0)), 6 => Some((40.0, 0.0)), 7 => Some((-40.0, 0.0)), _ => None };
++                let wheel = wheel_points(e.detail);
 +                match (hit, wheel) {
 +                    (Some(p), Some((dx, dy))) => self.push(&p, at, HostPointer::Wheel { dx, dy }),
 +                    (Some(p), None) => if let Some(b) = button(e.detail) {
@@ -767,5 +766,33 @@ index 0000000000000000000000000000000000000000..c0638cfb77b3ccbe92713ed3c44491dc
 +        let renderer = PopupRenderer::new(&gpu.device, target, srgb_blend);
 +        trace!("surface name={name} format={:?} alpha={:?} present={:?} depth={depth}", config.format, config.alpha_mode, config.present_mode);
 +        Ok(Popup { name: name.to_owned(), surface: std::mem::ManuallyDrop::new(surface), config, renderer, window, rect: [0.0; 4], root, scale: 1.0, mapped: false, grabs, presents: 0, first: None, conn: conn.clone() })
++    }
++}
++
++/// A wheel button's scroll in points: buttons 4 to 7, one line a click, the line as long as the
++/// window's (`runtime::LINE_POINTS`, 120 points on Linux, as Chromium), so a popup scrolls as far
++/// a click as its window. The signs are winit's for the same buttons.
++fn wheel_points(button: u8) -> Option<(f32, f32)> {
++    let line = crate::runtime::LINE_POINTS;
++    match button { 4 => Some((0.0, line)), 5 => Some((0.0, -line)), 6 => Some((line, 0.0)), 7 => Some((-line, 0.0)), _ => None }
++}
++
++#[cfg(test)]
++mod wheel_tests {
++    use super::wheel_points;
++    use crate::runtime::{LINE_POINTS, wheel_delta};
++    use winit::event::MouseScrollDelta::LineDelta;
++
++    /// One click scrolls the popup as far as `runtime::wheel_delta` scrolls the window for
++    /// winit's one line from the same button.
++    #[test]
++    fn a_click_scrolls_as_far_as_in_the_window() {
++        let window = |x, y| wheel_delta(LineDelta(x, y), 2.0, false, LINE_POINTS);
++        assert_eq!(wheel_points(4), Some(window(0.0, 1.0)), "wheel up");
++        assert_eq!(wheel_points(5), Some(window(0.0, -1.0)), "wheel down");
++        assert_eq!(wheel_points(6), Some(window(1.0, 0.0)), "wheel left");
++        assert_eq!(wheel_points(7), Some(window(-1.0, 0.0)), "wheel right");
++        assert_eq!(wheel_points(5), Some((0.0, -120.0)), "120 points a click on Linux");
++        assert_eq!(wheel_points(1), None, "not a wheel button");
 +    }
 +}

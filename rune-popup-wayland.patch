@@ -1,9 +1,9 @@
 diff --git a/crates/rune/src/native_popup/wayland.rs b/crates/rune/src/native_popup/wayland.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..8fab3ef3c40763fa2081949b9353ec1a524655a5
+index 00000000..5d39ced9
 --- /dev/null
 +++ b/crates/rune/src/native_popup/wayland.rs
-@@ -0,0 +1,960 @@
+@@ -0,0 +1,984 @@
 +//! The Wayland popup host: one `xdg_popup` per popup, on the parent window's `xdg_surface`
 +//! (from winit, with `winit-popup.patch`), in a private event queue on winit's own display
 +//! connection, as `platform/layer_shell.rs` does for overlays. Each popup has its own
@@ -332,10 +332,7 @@ index 0000000000000000000000000000000000000000..8fab3ef3c40763fa2081949b9353ec1a
 +                state.clicks[usize::from(a == wl_pointer::Axis::VerticalScroll)] += discrete * 120;
 +            }
 +            wl_pointer::Event::Frame => {
-+                // A line is 40 points, as `runtime::wheel_delta` counts winit's lines; Wayland's
-+                // axis is positive down and right, Rune's wheel positive up and left.
-+                let line = |clicks: i32, px: f64| if clicks != 0 { -(clicks as f32) / 120.0 * 40.0 } else { -(px as f32) };
-+                let (dx, dy) = (line(state.clicks[0], state.axis[0]), line(state.clicks[1], state.axis[1]));
++                let (dx, dy) = (axis_points(state.clicks[0], state.axis[0]), axis_points(state.clicks[1], state.axis[1]));
 +                if dx != 0.0 || dy != 0.0 { state.seen.push(Seen::Axis(dx, dy)); }
 +                state.axis = [0.0; 2];
 +                state.clicks = [0; 2];
@@ -447,6 +444,33 @@ index 0000000000000000000000000000000000000000..8fab3ef3c40763fa2081949b9353ec1a
 +    /// the touches on the popups' surfaces, as the surfaces are the host's.
 +    fn take_touches(&mut self, fingers: &mut BatchTouch, queue: &mut Vec<HostEvent>) {
 +        fingers.take(std::mem::take(&mut self.touches), queue);
++    }
++}
++
++/// One axis's scroll since the last frame in points. Wheel clicks (`value120`, 120 a click) count
++/// a line each, as long as the window's (`runtime::LINE_POINTS`, 120 points on Linux, as
++/// Chromium), so a popup scrolls as far a click as its window; without clicks the axis value is
++/// already in logical pixels. Wayland's axis is positive down and right, Rune's wheel positive up
++/// and left.
++fn axis_points(clicks: i32, px: f64) -> f32 {
++    if clicks != 0 { -(clicks as f32) / 120.0 * crate::runtime::LINE_POINTS } else { -(px as f32) }
++}
++
++#[cfg(test)]
++mod wheel_tests {
++    use super::axis_points;
++    use crate::runtime::{LINE_POINTS, wheel_delta};
++    use winit::event::MouseScrollDelta::LineDelta;
++
++    /// One click scrolls the popup as far as `runtime::wheel_delta` scrolls the window for
++    /// winit's one line; a trackpad's pixels pass through.
++    #[test]
++    fn a_click_scrolls_as_far_as_in_the_window() {
++        let window = wheel_delta(LineDelta(0.0, -1.0), 2.0, false, LINE_POINTS).1;
++        assert_eq!(axis_points(120, 10.0), window, "one click down");
++        assert_eq!(axis_points(120, 10.0), -120.0, "120 points a click on Linux");
++        assert_eq!(axis_points(-60, 0.0), 60.0, "half a click up (a high-resolution wheel)");
++        assert_eq!(axis_points(0, 7.5), -7.5, "a trackpad's pixels");
 +    }
 +}
 +

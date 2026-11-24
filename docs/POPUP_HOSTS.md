@@ -1008,3 +1008,11 @@ horizontal wheel's characters a notch and "one screen at a time". For a page, th
 popup's own size, because it does not know the scroller under the pointer. Test:
 `a_wheel_notch_scrolls_as_far_as_in_the_window`. Measured on the Windows test computer with the probe: the popup's
 `on_wheel` now gets 100 points for a notch, as the window's root does.
+
+**Fixed: the wheel's size on X11 and Wayland (#602).** On Linux, Rune's window turns one wheel
+click into a line of 120 points (`runtime::LINE_POINTS`, as Chromium). The X11 and Wayland hosts
+used 40 points a click, so a popup scrolled a third as far as its window. Both hosts now use
+`LINE_POINTS`: X11's `wheel_points` for buttons 4 to 7, and Wayland's `axis_points` for
+`value120` clicks. A trackpad's pixels on Wayland pass through unchanged. Tests: `wheel_tests` in
+`x11.rs` and `wayland.rs`, which compare a click with `runtime::wheel_delta` for the window. The
+tables above were measured before this fix: "2 wheel clicks scroll 80 pt" is now 240 pt.
