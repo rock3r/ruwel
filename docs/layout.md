@@ -769,6 +769,25 @@ title_bar_with_style(&style, "title_bar", s.ix.window_active, None, |tb| {
 The fill, the inactive fill, the border, the content colour, the height and the gradient positions
 all come from that style. `TitleBarScope::with_style` gives the scope for a style outside the bar.
 
+The scope also carries the style's icon button and dropdown styles: `tb.icon_button_style` and
+`tb.dropdown_style`. In Jewel, the title bar gives these to its content as `LocalIconButtonStyle` and
+`LocalDefaultDropdownStyle`. Ruwel has no composition locals, so pass them on yourself:
+
+```rust
+title_bar_with_style(&style, "title_bar", s.ix.window_active, None, |tb| {
+    row().w_full().h_full().center_y()
+        .child(text("Project").font(t.body()).color(tb.dropdown_style.colors.content))
+        .child(el().grow(1.0))
+        .child(IconButton::<App>::new("settings", "Settings").style(tb.icon_button_style)
+            .icon(AllIconsKeys::General::Settings).view(s, t, icons, scale))
+})
+```
+
+An icon button without `.style(...)` uses the theme's `icon_button` style, not the title bar's. The
+Layout page of the showcase has a title bar with a custom style that does this:
+
+![A blue title bar with a custom style: the text Project in the style's dropdown content colour, a chevron, and a settings icon button with the style's own blue background](img/title-bar-custom-style.png)
+
 The bar also starts a window drag, so a person can move the window by it.
 
 When the window is not active, the bar fill changes to `inactiveBackground`. The title text and the

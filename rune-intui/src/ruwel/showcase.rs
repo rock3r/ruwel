@@ -474,8 +474,48 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
                         second: col().w_full().h_full().padding(8.0).child(caption(t, "At least 80 points".into())),
                         first_min: Some(80.0), second_min: Some(80.0) })
                 .w(400.0).h(72.0).border(1.0, t.global_colors.borders.normal))
-            .child(caption(t, "A horizontal split layout (HorizontalSplitLayout)".into())),
+            .child(caption(t, "A horizontal split layout (HorizontalSplitLayout)".into()))
+            .child(custom_title_bar(s, t, icons, scale))
+            .child(caption(t, "A title bar with a custom style (TitleBar(style = ...)): its content takes the style's dropdown and icon button styles".into())),
     }
+}
+
+/// The Layout page's title bar style: the theme's, with a blue bar, its own dropdown text colour
+/// and its own icon button colours. The app chooses these values, as Jewel's `TitleBar(style = ...)`
+/// takes any `TitleBarStyle`.
+fn custom_title_bar_style(t: &Theme) -> super::theme::TitleBarStyle {
+    let hex = |c: &str| rune::color::hex(c).expect("hex");
+    let mut st = t.title_bar.clone();
+    st.colors.background = hex("#1F3A68");
+    st.colors.inactive_background = hex("#3A4250");
+    st.colors.border = hex("#16294A");
+    st.colors.content = hex("#E6ECF5");
+    st.dropdown_style.colors.content = hex("#FFFFFF");
+    let ib = &mut st.icon_button_style.colors;
+    ib.background = Some(hex("#2C4C82"));
+    ib.background_hovered = Some(hex("#3A5E9C"));
+    ib.background_pressed = Some(hex("#4870B4"));
+    st
+}
+
+/// A title bar drawn with `custom_title_bar_style`. Its content takes the dropdown and icon button
+/// styles from the `TitleBarScope`, as Jewel's title bar content takes them from
+/// `LocalDefaultDropdownStyle` and `LocalIconButtonStyle`.
+fn custom_title_bar(s: &App, t: &Theme, icons: &Icons, scale: f32) -> El {
+    let st = custom_title_bar_style(t);
+    let bar = super::title_bar_with_style(&st, "ctb_bar", s.ix.window_active, None, |tb| {
+        let dark = tb.dark;
+        let d = tb.dropdown_style;
+        row().w_full().h_full().center_y().px(8.0).gap(4.0)
+            .child(text("Project").font(t.body()).rounded_lines().trim_lines().color(d.colors.content))
+            .child(row().size(d.metrics.arrow_min_size.width, d.metrics.arrow_min_size.height).center()
+                .child(icons.icon(d.icons.chevron_down.new_ui_path, dark, 16.0, scale)))
+            .child(el().grow(1.0))
+            .child(super::IconButton::<App>::new("ctb_settings", "Settings").style(tb.icon_button_style)
+                .content(move |_| icons.icon("expui/general/settings.svg", dark, 16.0, scale))
+                .on_click(|s: &mut App| s.clicks += 1).view(s, t, icons, scale))
+    });
+    col().w(400.0).child(bar)
 }
 
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
@@ -1672,6 +1712,23 @@ mod tests {
         assert!(rt.clock - clock >= 0.29, "the window keeps drawing: {clock} s, then {} s", rt.clock);
         assert_ne!(drawn_turns(&rt), turns, "the spinners turn");
         assert_ne!(bar(&rt), strip, "the bar moves");
+    }
+
+    /// The Layout page's custom title bar (#607): its bar takes the custom style's fill, and its
+    /// icon button the custom style's icon button colours, which the content gets from the
+    /// `TitleBarScope`, not the theme's title bar icon button style.
+    #[test]
+    fn the_custom_title_bar_takes_its_styles_from_the_scope() {
+        for mode in [Mode::Light, Mode::LightHeader, Mode::Dark] {
+            let mut rt = crate::ruwel::fonts::runtime(App { section: LAYOUT, mode, ..App::default() }, view, (720.0, 1600.0), Env::new(false, 2.0));
+            rt.frame(1.0 / 60.0);
+            let st = custom_title_bar_style(&theme(mode));
+            let els = rt.elements();
+            let fill = |k: &str| els.iter().find(|e| e.key.as_deref() == Some(k)).unwrap_or_else(|| panic!("{k}")).fill;
+            assert_eq!(fill("ctb_bar"), st.colors.background, "{mode:?}");
+            assert_eq!(Some(fill("ctb_settings")), st.icon_button_style.colors.background, "{mode:?}");
+            assert_ne!(st.icon_button_style, theme(mode).title_bar.icon_button_style, "{mode:?}");
+        }
     }
 
     /// The Got It page's timed tip closes after its timeout with no other input. Its button runs
