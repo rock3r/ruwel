@@ -222,6 +222,31 @@ mod tests {
         assert_eq!(rt.state.menus[0].path, ["new"]);
     }
 
+    /// Scenario `toggle`, step by step, as the headless oracle on Jewel 0.43 records it (#480,
+    /// JEWEL-1462): a click on New while it is hovered and its submenu is open leaves the submenu
+    /// open at Jewel's bounds, and the menu open, and calls nothing; so does a second click, and a
+    /// move on New after it. Only a click on an item that is not a submenu item, File in New's
+    /// submenu, runs that item and closes every level.
+    #[test]
+    fn a_click_on_a_hovered_submenu_item_keeps_its_submenu_open() {
+        let mut rt = runtime::<State>();
+        click(&mut rt, "file_button");
+        hover(&mut rt, "new");
+        assert_eq!(rt.state.menus[0].path, ["new"], "hovering New opens its submenu");
+        let (x, y) = rt.find("new").unwrap();
+        for n in 1..=2 {
+            rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
+            assert_eq!(rt.state.menus[0].path, ["new"], "click {n} on New leaves its submenu open");
+            assert_eq!((rt.state.open[0], rt.state.dismissed[0]), (true, 0), "click {n} leaves the menu open");
+            assert!(rt.state.clicked.is_empty(), "a submenu item has no action of its own");
+            assert_eq!(rect(&rt, "new_menu"), [105.0, 45.0, 104.5, 85.0], "the oracle's real_submenus_new_clicked_stays_open");
+        }
+        rt.pointer_move(x + 20.0, y); settle(&mut rt);
+        assert_eq!(rt.state.menus[0].path, ["new"], "a move on New keeps its submenu open");
+        click(&mut rt, "file");
+        assert_eq!((rt.state.open[0], rt.state.menus[0].path.len(), rt.state.clicked.as_slice()), (false, 0, &["file"][..]));
+    }
+
     /// A press outside every level closes the menu and calls `on_dismiss` once per level open, in
     /// `Touch`, as Jewel does: once, twice, three times. Escape calls it once, in `Keyboard`.
     #[test]

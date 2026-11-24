@@ -1,11 +1,11 @@
 {
   "name": "toggle",
-  "doc": "Clicks on a submenu item in Jewel (#256). Hovering New opens its submenu; a click on New, with the pointer already on it, closes it, and another opens it again. Hovering File and clicking it clicks File and closes every level.",
+  "doc": "Clicks on a submenu item in Jewel (#256, #480). Hovering New opens its submenu; a click on New, with the pointer already on it, leaves the submenu and the menu open, as Jewel 0.43's MenuSubmenuItem only opens its submenu on a click (JEWEL-1462), and so does a second click. Hovering File and clicking it clicks File and closes every level.",
   "steps": [
     {"op": "click", "key": "file_button"},
     {"op": "move", "key": "new"},
-    {"op": "click", "key": "new", "snap": "real_submenus_new_clicked_closed"},
-    {"op": "click", "key": "new", "snap": "real_submenus_new_clicked_open"},
+    {"op": "click", "key": "new", "snap": "real_submenus_new_clicked_stays_open"},
+    {"op": "click", "key": "new", "snap": "real_submenus_new_clicked_again_open"},
     {"op": "move", "key": "file"},
     {"op": "click", "key": "file"}
   ]

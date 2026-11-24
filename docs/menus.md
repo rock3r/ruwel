@@ -105,7 +105,7 @@ The keyboard:
   skips separators and disabled items, and goes round from the last item to the first. With no item
   focused, Down goes to the first item and Up to the last. Home and End do nothing.
 - Enter or Space runs the focused item and closes the menu. When the focused item is a submenu
-  item, Enter and Space open or close its submenu instead, as a click on it does.
+  item, Enter and Space open its submenu instead, as a click on it does. They never close it.
 - When the focused item is a submenu item, Right opens its submenu. From then on the keys go to
   that submenu, because Compose gives the keys to the topmost popup, so Down focuses the submenu's
   first item. Left closes the submenu and gives the focus back to the item that opened it.
@@ -116,7 +116,9 @@ The pointer:
 - Hovering an item focuses it, unless a mouse button is held. Hovering a disabled item does
   nothing.
 - Hovering a submenu item opens its submenu. Hovering another item of the same menu closes it. A
-  click on a submenu item opens its submenu and never closes it, as Jewel 0.43's does.
+  click on a submenu item opens its submenu and never closes it, as Jewel 0.43's does (JEWEL-1462;
+  Jewel 0.42 closed it). The menu stays open, and the item runs no action of its own: only a click
+  on an item that is not a submenu item runs that item and closes every level.
 - Each menu and submenu keeps a focus of its own, as each popup does in Compose. With the keys in a
   submenu, moving the pointer onto the item that opened it leaves the submenu's item focused, so
   Enter clicks that item.

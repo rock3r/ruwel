@@ -921,7 +921,8 @@ fn edit_entries() -> Vec<super::menu::MenuEntry<App>> {
 }
 
 /// Jewel's popup menu (`ruwel::menu`): the Edit button opens it, the arrows, Tab, hover and Right
-/// and Left move through it and its submenus, and a click, Enter or Space picks an item.
+/// and Left move through it and its submenus, and a click, Enter or Space picks an item. A click on a
+/// submenu item opens its submenu and leaves it open, as Jewel 0.43's (#480).
 fn menus_page(s: &App, t: &Theme, body: El) -> El {
     let open = button(s, t, "sc_edit_open", "Edit", ButtonKind::Outlined, true, |s: &mut App| if !s.edit_open { s.edit_open = true; popup::opened(s, "sc_edit_menu") });
     let picked = s.edit_picked.unwrap_or("nothing yet");
@@ -929,6 +930,7 @@ fn menus_page(s: &App, t: &Theme, body: El) -> El {
     body
         .child(caption(t, "The arrows, Tab and the pointer move through it".into()))
         .child(caption(t, "Right opens a submenu and Left closes it".into()))
+        .child(caption(t, "A click on a submenu item opens it and never closes it".into()))
         .child(caption(t, format!("Picked: {picked}")))
         .child(row().child(super::menu::menu_opener(open, "sc_edit_open", |s: &App| s.edit_open, &edit_props(), edit_entries())))
 }
@@ -1711,6 +1713,26 @@ mod tests {
         key(&mut rt, Key::Enter);
         assert_eq!((rt.state.edit_picked, rt.state.edit_open, rt.state.edit_menu.path.len()), (Some("Find"), false, 0));
         assert_eq!(rt.state.ix.focused.as_deref(), Some("sc_edit_open"));
+    }
+
+    /// The Menus page: hovering Find opens its submenu, and clicks on Find, with the pointer on it,
+    /// leave the submenu and the menu open and pick nothing, as Jewel 0.43's (#480).
+    #[test]
+    fn the_menus_page_keeps_a_submenu_open_after_a_click_on_its_item() {
+        let mut rt = crate::ruwel::fonts::runtime(App { section: MENUS, ..App::default() }, view, (720.0, 420.0), Env::new(false, 2.0));
+        let settle = |rt: &mut Runtime<App>| for _ in 0..5 { rt.frame(1.0 / 60.0); };
+        settle(&mut rt);
+        let (x, y) = rt.find("sc_edit_open").unwrap();
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
+        let (x, y) = rt.find("sc_edit_find").unwrap();
+        rt.pointer_move(x, y); settle(&mut rt);
+        assert_eq!(rt.state.edit_menu.path, ["sc_edit_find"], "hovering Find opens its submenu");
+        for n in 1..=2 {
+            rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
+            assert_eq!(rt.state.edit_menu.path, ["sc_edit_find"], "click {n} on Find leaves its submenu open");
+            assert_eq!((rt.state.edit_open, rt.state.edit_picked), (true, None), "click {n} leaves the menu open and picks nothing");
+            assert!(rt.find("sc_edit_find_text").is_some(), "the submenu's items are still shown");
+        }
     }
 
     /// The Context menus page: a right-click in the box opens the menu at the pointer, with nothing
