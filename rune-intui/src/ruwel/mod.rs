@@ -84,6 +84,7 @@ pub use slider::slider;
 pub use split_layout::{Panes, SplitKeys, horizontal_split_layout, vertical_split_layout};
 pub use tab_strip::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip};
 pub use memo::{memo_pure, view_pass};
+pub use search_text_field::{SearchKeys, SearchTextField};
 pub use text_field::{Outline, TextField, text_field, text_field_with_menu};
 pub use title_bar::{TitleBarScope, title_bar};
 pub use theme::Theme;

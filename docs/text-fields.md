@@ -86,18 +86,34 @@ const SEARCH: SearchKeys = SearchKeys { field: "search", clear: "search.clear", 
 
 SearchTextField::new(SEARCH)
     .history(!s.recent.is_empty())
+    .history_open(s.show_recent)
     .on_edit(|s: &mut App| &mut s.query)
     .on_show_history(|s: &mut App, _| s.show_recent = true)
+    .on_hide_history(|s: &mut App, _| s.show_recent = false)
     .view(s, t, icons, scale, &s.query)
 ```
+
+`SearchTextField` and `SearchKeys` are also at the crate root, as `TextField` is.
 
 It works as Jewel 0.43's does:
 
 - It is undecorated by default, as Jewel's is: no background, border or focus outline, and the
   icons sit at its edges. `decorated(true)` draws the text field's box around it.
-- The clear button empties the field, and hides with the text. Escape keeps the text and the focus:
-  in Jewel it only closes the history popup. The clear button of a disabled field stays enabled, as
-  Jewel's does.
+- The clear button empties the field, and hides with the text. `on_clear` is called after it
+  empties the field. The clear button of a disabled field stays enabled, as Jewel's does.
+- Escape never clears the field. The field takes Escape only while the app's history popup is open
+  (`history_open(true)`): it calls `on_hide_history`, as Escape closes Jewel's popup. Otherwise
+  Escape goes on:
+  - inside a Ruwel popup, such as a command palette, the popup gets it and closes;
+  - outside a popup, the field keeps it, with its text and its focus, as Compose's text field does.
+    Rune's input would give up the focus on Escape, and nothing in Ruwel takes the key after the
+    field. To act on this Escape, use `on_fallback_key`.
+
+  Build the field inside the popup's content closure, so that Ruwel knows it is in the popup.
+- `on_fallback_key` is Jewel's `fallbackKeyEventHandler`. It sees each key after the field's own
+  search keys (Alt+Down, and Escape while the history is open) and before the field edits the
+  text. It returns true to take the key. Use it to move through a list of results with Up, Down
+  and Enter while the field keeps the focus.
 - `error(true)` draws the text and the caret in the search style's error colour, as when nothing
   matches.
 - With `history(true)`, the search icon is the history button. A click on it, or Alt+Down in the

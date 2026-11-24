@@ -71,11 +71,15 @@ text_field_with_menu(cx: &Cx<S>, s, t, keys, edit, placeholder, enabled,
 text_context_menu(cx: &Cx<S>, s, t, icons: &Icons) -> Option<El> // attach at root when Some
 TextField::new(key).placeholder(p).enabled(b).read_only(b).outline(Outline::of(w, e))
     .on_edit(|s| &mut s.edit).on_submit(|s, tx| ...).leading(el).trailing(el).view(t, &s.edit) -> El // .undecorated(b): no box, as Jewel's undecorated
-// Search field (module ruwel::search_text_field, #537): undecorated by default, clear button while it
-// holds text, Escape keeps the text; keys derive from the field's ("<field>.clear", "<field>.search_history")
+// Search field (ruwel::SearchTextField, #537): undecorated by default, clear button while it holds
+// text; keys derive from the field's ("<field>.clear", "<field>.search_history").
+// Escape never clears it. With history_open(true), Escape calls on_hide_history. Otherwise, inside a
+// Ruwel popup Escape goes on to the popup (it closes); outside a popup the field keeps Escape and the
+// focus (#559). on_fallback_key sees keys before the editor: steer a result list with Up/Down/Enter.
 SearchTextField::new(SearchKeys { field, clear, history }).placeholder(p).enabled(b).error(b)
-    .decorated(b).allow_clear(b).history(b).on_edit(|s| &mut s.query)
-    .on_show_history(|s, tx| ...).view(s, t, icons: &Icons, scale, &s.query) -> El
+    .decorated(b).allow_clear(b).history(b).history_open(b).on_edit(|s| &mut s.query)
+    .on_show_history(|s, tx| ...).on_hide_history(|s, tx| ...).on_clear(|s, tx| ...)
+    .on_fallback_key(|s, k: &KeyEvent, tx| -> bool { ... }).view(s, t, icons: &Icons, scale, &s.query) -> El
 
 cx.window_layout(anchor_key) -> Option<[f32; 4]> // [x, y, w, h] in window coordinates (post-scroll, for popup anchoring)
 ruwel::inspector::enable_in_release() // 0-arg startup opt-in before window launch
