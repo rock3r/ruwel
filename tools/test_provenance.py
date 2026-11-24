@@ -347,20 +347,35 @@ class HashTest(unittest.TestCase):
         self.assertIn("assets/got_it_image.png", inputs)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class PatchTest(unittest.TestCase):
     """The Rune record names each patch setup.sh applies and whether it is applied."""
 
-    ROOT = pathlib.Path(__file__).resolve().parent.parent
+    ROOT = REPO
 
     def test_the_patches_are_setup_shs_in_order(self):
         names = provenance.patches(self.ROOT)
-        self.assertEqual(names[0], provenance.PATCH)
+        self.assertTrue(names)
         for name in names:
             self.assertTrue((self.ROOT / name).is_file(), name)
+
+    def test_the_reported_patch_is_one_setup_sh_applies(self):
+        # PATCH is the patch whose state `rune.patch_applied` reports. It is not the first patch:
+        # setup.sh may apply others before it (#581 put rune-windows-sys-061 first, #610).
+        self.assertIn(provenance.PATCH, provenance.patches(self.ROOT))
+
+    def test_the_reported_patch_does_not_depend_on_the_order(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            other = "rune-something-else"
+            (root / "setup.sh").write_text(f'PATCHES="{other} {provenance.PATCH[:-len(".patch")]}"\n')
+            self.assertEqual(provenance.patches(root), [f"{other}.patch", provenance.PATCH])
+            record = provenance.rune_record(root)["rune"]
+            self.assertEqual(record["patch"], provenance.PATCH)
+            self.assertEqual(record["patch_applied"], record["patches"][provenance.PATCH])
+
+    def test_the_provenance_guide_names_the_reported_patch(self):
+        text = (self.ROOT / "docs/PROVENANCE.md").read_text()
+        self.assertIn(f"`rune.patch_applied` (whether `{provenance.PATCH}` is applied", text)
 
     def test_a_patch_is_unknown_without_a_rune_checkout(self):
         with tempfile.TemporaryDirectory() as d:
@@ -370,3 +385,7 @@ class PatchTest(unittest.TestCase):
             for name in provenance.patches(root):
                 (root / name).write_text("")
                 self.assertIsNone(provenance.patch_applied(root, name))
+
+
+if __name__ == "__main__":
+    unittest.main()
