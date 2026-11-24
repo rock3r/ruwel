@@ -14,9 +14,11 @@
 
 ## Handlers That Add Up and Handlers That Replace (`#488`)
 
-Hover and focus handlers add up. With Ruwel's Rune patches, `on_hover_change`, `on_hover_change_any` and
-`on_focus_change` **(Ruwel patch)** run a second handler on the same element after the first one, which keeps running.
-They run in the order they were set (`#488`).
+Hover, focus, window focus and pointer move handlers add up. With Ruwel's Rune patches, `on_hover_change`,
+`on_hover_change_any`, `on_focus_change` **(Ruwel patch)**, `on_window_focus`, `on_pointer_move`, `on_pointer_move_local`
+and `on_pointer_move_any` run a second handler on the same element after the first one, which keeps running. They run in
+the order they were set (`#488`, `#561`). So an app may set its own `on_window_focus` or `on_pointer_move_local` on the
+root that `ruwel::track_window_activation` wires, and `Ix::window_active` keeps following the window.
 
 Every other `El` event builder stores a single `Option<Rc<...>>` callback on the element, and a second call replaces
 the first with no compiler warning:

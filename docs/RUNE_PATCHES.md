@@ -9,7 +9,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | Patch | What it adds |
 | --- | --- |
 | `rune-windows-sys-061.patch` | Rune's own fix for building on Windows with windows-sys 0.61, from upstream commit f0c37a20 (#579) |
-| `rune-on_focus_change.patch` | `El::on_focus_change`, and hover and focus handlers that add up instead of replacing each other (#488) |
+| `rune-on_focus_change.patch` | `El::on_focus_change`, and hover, focus, window focus and pointer move handlers that add up instead of replacing each other (#488, #561) |
 | `rune-pixel-centring.patch` | Centring rounded to device pixels (#139) |
 | `rune-scroll-a11y.patch` | Children scrolled out of view stay in the accessibility tree (#255) |
 | `rune-ruwel-input.patch` | Ruwel's input requests, one patch for the file rule: `El::input_press_drags` and `PointerEvent::pressing` (#285); `El::input_focus_empty_on_release` (#292); `El::on_any_press` (#234); `El::key_layer` (#225); `El::on_key_preview` (#336); `El::on_mount` (#337); `El::on_window_key` (#560) |
@@ -105,11 +105,21 @@ already has. `interactive` sets a hover handler and a focus handler, so an app t
 the same element lost one of them with no warning. With the patch, `on_hover_change`,
 `on_hover_change_any` and `on_focus_change` run the new handler after the one the element already
 has, in the order they were set. The change is live-only when both handlers say so, as Rune's
-`chain_hover_change_any` does it. Other handlers, such as `on_drag`, still replace.
+`chain_hover_change_any` does it.
+
+The patch does the same for `El::on_window_focus` and the pointer move handlers, `on_pointer_move`,
+`on_pointer_move_local` and `on_pointer_move_any` (#561). Rune replaces those too.
+`track_window_activation` in `interaction.rs` sets `on_window_focus` and `on_pointer_move_local` on
+the app's root, so an app that set either one on the root as well lost its own handler, or broke
+`Ix::window_active` and the hover kept on a blur. With the patch, both run, in the order they were
+set. Other handlers, such as `on_drag`, still replace.
 
 Measured before the change, with the tests in `rune-intui/src/ruwel/interaction.rs`: an app handler
 set before `interactive` never ran, and with one set after `interactive`, `Ix` didn't track the
-hover. Both tests pass with the patch. `crates/rune/src/el/observer_chain_tests.rs`, which the
+hover. Both tests pass with the patch. For #561, `rune-intui/src/ruwel/window_activation_tests.rs`
+sets the app's window focus and pointer move handlers before and after `track_window_activation`.
+Without the chaining, the app's handlers set before it never ran, and with them set after it, `Ix`
+didn't follow the window's activation. `crates/rune/src/el/observer_chain_tests.rs`, which the
 patch adds, checks the order in Rune alone. The request for the hover part is
 [rune-requests/CHAINED_HOVER.md](rune-requests/CHAINED_HOVER.md), a draft that is not filed.
 

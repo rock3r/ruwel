@@ -19,11 +19,72 @@ index a36b64aa10eaa947ec81a9309910dac3c7a2b4a1..ed903ead80db484a9788f26fe427c978
          hover_delay: [0.0; 2],
          on_pointer_move: None,
          gestures: None,
+diff --git a/crates/rune/src/el/handlers.rs b/crates/rune/src/el/handlers.rs
+index 8df5d8f5e7b804b0f81b053acbc854675f4d00be..c926d5d1240e8e3e46fc1551daf31222e3c50360 100644
+--- a/crates/rune/src/el/handlers.rs
++++ b/crates/rune/src/el/handlers.rs
+@@ -253,8 +253,13 @@ pub(crate) type DragEndFn = Rc<dyn Fn(crate::states::States<'_>, crate::DragOutc
+ impl El {
+     /// On the root, receive native window activation/deactivation (not text-field focus).
+     /// Also works on interactive overlays. Headless hosts may call Runtime::window_focus.
++    ///
++    /// A second window focus handler on the same element runs after the first one, which keeps
++    /// running: a component that tracks the window's activation and an app that adds its own both
++    /// hear it.
+     pub fn on_window_focus<S: 'static>(mut self, f: impl Fn(&mut S, bool, &mut Tx) + 'static) -> Self {
+-        self.handlers.on_window_focus = Some(Rc::new(move |s, focused, tx| f(downcast::<S>(s), focused, tx)));
++        let prev = self.handlers.get_mut_if_some().and_then(|h| h.on_window_focus.take());
++        self.handlers.on_window_focus = Some(super::layout::chain_observer(prev, Rc::new(move |s, focused, tx| f(downcast::<S>(s), focused, tx))));
+         self
+     }
+     /// On the root (or modal root), handle paste when no text field is focused.
 diff --git a/crates/rune/src/el/layout.rs b/crates/rune/src/el/layout.rs
-index 9427df2058f1c681457b4b2aeb76f9c65421274a..7f8855b90c73677e93380bf737f9cc23a10fb77b 100644
+index 9427df2058f1c681457b4b2aeb76f9c65421274a..75ee1cb8be06a9c33823d95b56690bf1319adf5b 100644
 --- a/crates/rune/src/el/layout.rs
 +++ b/crates/rune/src/el/layout.rs
-@@ -683,17 +683,33 @@ impl El {
+@@ -635,9 +635,13 @@ impl El {
+ 
+     /// Observe the pointer moving over this element, in window points, without making a native
+     /// overlay input region. [`El::on_pointer_move_local`] gives the element's own points.
++    ///
++    /// A second pointer move handler on the same element (this one, `on_pointer_move_local` or
++    /// `on_pointer_move_any`) runs after the first one, which keeps running.
+     #[track_caller]
+     pub fn on_pointer_move<S: 'static>(mut self, f: impl Fn(&mut S, PointerPress) + 'static) -> Self {
+-        self.handlers.on_pointer_move = Some(Rc::new(move |s, p, _| f(downcast::<S>(s), p.window())));
++        let prev = self.handlers.get_mut_if_some().and_then(|h| h.on_pointer_move.take());
++        self.handlers.on_pointer_move = Some(chain_pointer(prev, Rc::new(move |s, p, _| f(downcast::<S>(s), p.window()))));
+         #[cfg(debug_assertions)]
+         { self.handlers.sites.pointer_move = Some(std::panic::Location::caller()); }
+         self
+@@ -653,18 +657,23 @@ impl El {
+     ///     tx.live_only();
+     /// })
+     /// ```
++    ///
++    /// It runs after any pointer move handler the element already has, as `on_pointer_move` does.
+     #[track_caller]
+     pub fn on_pointer_move_local<S: 'static>(mut self, f: impl Fn(&mut S, PointerEvent, &mut Tx) + 'static) -> Self {
+-        self.handlers.on_pointer_move = Some(Rc::new(move |s, p, tx| f(downcast::<S>(s), p, tx)));
++        let prev = self.handlers.get_mut_if_some().and_then(|h| h.on_pointer_move.take());
++        self.handlers.on_pointer_move = Some(chain_pointer(prev, Rc::new(move |s, p, tx| f(downcast::<S>(s), p, tx))));
+         #[cfg(debug_assertions)]
+         { self.handlers.sites.pointer_move = Some(std::panic::Location::caller()); }
+         self
+     }
+     /// [`El::on_pointer_move_local`] for a component that doesn't read the app's state (a scroll
+-    /// bar that widens under the pointer), so it works in any app.
++    /// bar that widens under the pointer), so it works in any app. It runs after any pointer move
++    /// handler the element already has, as `on_pointer_move` does.
+     #[track_caller]
+     pub fn on_pointer_move_any(mut self, f: impl Fn(PointerEvent, &mut Tx) + 'static) -> Self {
+-        self.handlers.on_pointer_move = Some(Rc::new(move |_, p, tx| f(p, tx)));
++        let prev = self.handlers.get_mut_if_some().and_then(|h| h.on_pointer_move.take());
++        self.handlers.on_pointer_move = Some(chain_pointer(prev, Rc::new(move |_, p, tx| f(p, tx))));
+         #[cfg(debug_assertions)]
+         { self.handlers.sites.pointer_move = Some(std::panic::Location::caller()); }
+         self
+@@ -683,17 +692,33 @@ impl El {
      /// it leaves, descendants included (moving onto a child button is not a leave). It is not a
      /// hit target, so it never takes presses or hover from its children. A held press keeps the
      /// pointer inside until it releases.
@@ -60,14 +121,15 @@ index 9427df2058f1c681457b4b2aeb76f9c65421274a..7f8855b90c73677e93380bf737f9cc23
          #[cfg(debug_assertions)]
          { self.handlers.sites.hover_change = Some(std::panic::Location::caller()); }
          self
-@@ -755,3 +771,19 @@ impl El {
+@@ -755,3 +780,31 @@ impl El {
          (area, key, outer, self)
      }
  }
 +
-+/// `next` after `prev`, an observer handler (hover or focus) that the element already has: both
-+/// run, in the order they were set. The change is live-only when both handlers say so.
-+fn chain_observer(prev: Option<WindowFocusFn>, next: WindowFocusFn) -> WindowFocusFn {
++/// `next` after `prev`, an observer handler (hover, focus or window focus) that the element
++/// already has: both run, in the order they were set. The change is live-only when both handlers
++/// say so.
++pub(super) fn chain_observer(prev: Option<WindowFocusFn>, next: WindowFocusFn) -> WindowFocusFn {
 +    let Some(prev) = prev else { return next };
 +    Rc::new(move |mut s, on, tx| {
 +        prev(s.reborrow(), on, tx);
@@ -77,18 +139,30 @@ index 9427df2058f1c681457b4b2aeb76f9c65421274a..7f8855b90c73677e93380bf737f9cc23
 +    })
 +}
 +
++/// [`chain_observer`] for a pointer move handler.
++fn chain_pointer(prev: Option<PointerFn>, next: PointerFn) -> PointerFn {
++    let Some(prev) = prev else { return next };
++    Rc::new(move |mut s, p, tx| {
++        prev(s.reborrow(), p, tx);
++        let prev_live = std::mem::take(&mut tx.live_only);
++        next(s, p, tx);
++        tx.live_only &= prev_live;
++    })
++}
++
 +#[cfg(test)]
 +#[path = "observer_chain_tests.rs"]
 +mod observer_chain_tests;
 diff --git a/crates/rune/src/el/observer_chain_tests.rs b/crates/rune/src/el/observer_chain_tests.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..f39c46e16edf99831e86efa5a268423547620fcc
+index 0000000000000000000000000000000000000000..b85790ba8a89d17de890d90e7d110a906213bddd
 --- /dev/null
 +++ b/crates/rune/src/el/observer_chain_tests.rs
-@@ -0,0 +1,65 @@
-+//! `El::on_hover_change`, `on_hover_change_any` and `on_focus_change` add to the handler an element
-+//! already has: a component that tracks an element's hover or focus, and an app that sets its own
-+//! handler on the same element, both hear the change, in the order they were set.
+@@ -0,0 +1,107 @@
++//! `El::on_hover_change`, `on_hover_change_any`, `on_focus_change`, `on_window_focus` and the
++//! pointer move handlers add to the handler an element already has: a component that tracks an
++//! element's hover, focus, window activation or pointer, and an app that sets its own handler on the
++//! same element, both hear the change, in the order they were set.
 +use crate::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col, el};
 +
 +#[derive(Default)]
@@ -150,6 +224,47 @@ index 0000000000000000000000000000000000000000..f39c46e16edf99831e86efa5a2684235
 +    rt.pointer_move(ax, ay);
 +    for _ in 0..3 { rt.frame(1.0 / 60.0); }
 +    assert_eq!(*rt.state.log.borrow(), ["app true", "any true"]);
++}
++
++fn window_view(_: &S, _: &mut Cx<S>) -> El {
++    el().key("root").size(200.0, 100.0)
++        .on_window_focus(|s: &mut S, on, _| s.log.push(format!("first window {on}")))
++        .on_window_focus(|s: &mut S, on, _| s.log.push(format!("second window {on}")))
++}
++
++#[test]
++fn both_window_focus_handlers_run_in_order() {
++    let mut rt = Runtime::new(S::default(), window_view, (200.0, 100.0), Env::new(false, 2.0));
++    rt.frame(0.0);
++    rt.window_focus(false);
++    frames(&mut rt);
++    rt.window_focus(true);
++    frames(&mut rt);
++    assert_eq!(rt.state.log, [
++        "first window false", "second window false",
++        "first window true", "second window true",
++    ]);
++}
++
++#[derive(Default)]
++struct Moves { log: std::rc::Rc<std::cell::RefCell<Vec<String>>> }
++
++fn move_view(s: &Moves, _: &mut Cx<Moves>) -> El {
++    let log = s.log.clone();
++    el().key("a").size(100.0, 24.0)
++        .on_pointer_move(|s: &mut Moves, _| s.log.borrow_mut().push("window".into()))
++        .on_pointer_move_local(|s: &mut Moves, _, _| s.log.borrow_mut().push("local".into()))
++        .on_pointer_move_any(move |_, _| log.borrow_mut().push("any".into()))
++}
++
++#[test]
++fn every_pointer_move_handler_runs_in_order() {
++    let mut rt = Runtime::new(Moves::default(), move_view, (200.0, 100.0), Env::new(false, 2.0));
++    rt.frame(0.0);
++    let (ax, ay) = rt.find("a").unwrap();
++    rt.pointer_move(ax, ay);
++    for _ in 0..3 { rt.frame(1.0 / 60.0); }
++    assert_eq!(*rt.state.log.borrow(), ["window", "local", "any"]);
 +}
 diff --git a/crates/rune/src/runtime/commit/memo_reuse.rs b/crates/rune/src/runtime/commit/memo_reuse.rs
 index 0bcd7cbda0e58d6ea1d78e175eba8d3ece26f15f..c45fe670ac27907eb0fb4d953b4172288d83d41b 100644

@@ -70,10 +70,12 @@ full list.
 
 ## Which Handlers Replace Earlier Ones (`#488`)
 
-- **Hover and focus handlers add up:** With Ruwel's Rune patches, `on_hover_change`, `on_hover_change_any` and
-  `on_focus_change` **(Ruwel patch)** run a second handler on the same `El` after the first one, in the order they were
-  set. So an app handler on an element that `ruwel::interactive::<S>(el, key, enabled)` wires runs together with
-  `interactive`'s, set before or after it, and `Ix` keeps tracking hover and focus.
+- **Hover, focus, window focus and pointer move handlers add up:** With Ruwel's Rune patches, `on_hover_change`,
+  `on_hover_change_any`, `on_focus_change` **(Ruwel patch)**, `on_window_focus` and `on_pointer_move` /
+  `on_pointer_move_local` / `on_pointer_move_any` run a second handler on the same `El` after the first one, in the
+  order they were set (`#488`, `#561`). So an app handler on an element that `ruwel::interactive::<S>(el, key, enabled)`
+  or `ruwel::track_window_activation` wires runs together with Ruwel's, set before or after it, and `Ix` keeps tracking
+  hover, focus and window activation.
 - **Other handlers replace:** Calling `on_press` / `on_press_tx`, `on_drag`, `on_key`, `on_key_preview` **(Ruwel
   patch)**, `on_window_key` **(Ruwel patch)**, `key_layer` **(Ruwel patch)**, `on_mount` **(Ruwel patch)**, or `on_any_press` **(Ruwel patch)** a second
   time on the same `El` silently replaces the earlier closure. Run both effects inside one closure, and don't add your

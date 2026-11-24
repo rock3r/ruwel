@@ -1,8 +1,8 @@
 #!/bin/sh
 # Fetches Rune at the revision this harness was built against into vendor/rune and applies the
 # patches the Rune port needs: first Rune's own windows-sys 0.61 fix from upstream commit f0c37a20
-# (rune-windows-sys-061.patch, #579), then the on_focus_change prototype, with hover and focus handlers that
-# add up (rune-on_focus_change.patch, #488),
+# (rune-windows-sys-061.patch, #579), then the on_focus_change prototype, with hover, focus, window focus and
+# pointer move handlers that add up (rune-on_focus_change.patch, #488, #561),
 # centring rounded to device pixels as in Compose (rune-pixel-centring.patch, #139), scrolled-out
 # children kept in the accessibility tree (rune-scroll-a11y.patch, #255), Ruwel's input requests
 # (rune-ruwel-input.patch: a text field's press sent to its drag handler as well, #285; an empty
