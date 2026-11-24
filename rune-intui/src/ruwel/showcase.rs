@@ -8,7 +8,7 @@
 
 use super::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip, HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container, Panes, SplitKeys, horizontal_split_layout, ButtonKind, BannerIcon, BannerKind, BannerLink, badge, clickable_badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, circular_progress_indicator, circular_progress_indicator_big, default_banner, inline_banner, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
             toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, toggleable_icon_button, checkbox, external_link, interactive, link,
-            memo_pure, radio, text_field, track_hover, ComboBoxProps, combo_box, combo_box_popup, ListComboBoxProps, ListComboState, list_combo_box, list_combo_box_popup, title_bar as ruwel_title_bar, track_window_activation, tri_state_checkbox, view_pass,
+            memo_pure, radio, text_field, track_hover, ComboBoxProps, combo_box, combo_box_popup, ListComboBoxProps, ListComboState, list_combo_box, list_combo_box_popup, title_bar_with_style, track_window_activation, tri_state_checkbox, view_pass,
             TooltipState, icon_action_tooltip_placement, tooltip_area, tooltip_popup, tooltip_text};
 use super::icons::AllIconsKeys;
 use super::text_field::{Outline, TextArea, TextField};
@@ -536,7 +536,7 @@ fn title_bar(s: &App, t: &Theme, scale: f32) -> El {
     let (m, d) = (&tb.metrics, &tb.dropdown_style);
     // What Jewel's title bar provides to its content in this window state: the content colour and
     // OverrideDarkMode(background.isDark()), so icons on a dark bar use their dark variants.
-    let scope = TitleBarScope::new(t, s.ix.window_active);
+    let scope = TitleBarScope::with_style(tb, s.ix.window_active);
     let dark_icons = scope.dark;
     let drop_f = s.ix.state("tb_view", true);
     let dropdown = interactive::<App>(row().key("tb_view").role("button").label("Components").focusable(true).no_focus_ring()
@@ -560,7 +560,9 @@ fn title_bar(s: &App, t: &Theme, scale: f32) -> El {
     if let Some(bg) = theme_bg { theme = theme.fill(bg) }
     let theme = interactive::<App>(theme, "tb_theme", true);
     let h = m.height;
-    ruwel_title_bar(t, "title_bar", s.ix.window_active, Some(project_color(s.mode)), |_| row().w_full().h_full().center_y().pl(LEFT_INSET).pr(5.0)
+    // Jewel's `TitleBar(style = ...)`: the showcase passes the theme's title bar style, which is
+    // what `title_bar` uses when no style is given.
+    title_bar_with_style(tb, "title_bar", s.ix.window_active, Some(project_color(s.mode)), |_| row().w_full().h_full().center_y().pl(LEFT_INSET).pr(5.0)
         // The centred title sits behind the controls and takes no input.
         .child(row().absolute(0.0, 0.0).w_full().h(h).center().inert()
             .child(text("Ruwel showcase").font(t.body()).rounded_lines().trim_lines().color(scope.content)))

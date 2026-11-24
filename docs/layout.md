@@ -754,6 +754,21 @@ fill, the content colour and whether the content should use its dark variant.
 
 ![A title bar in the light theme with a project colour gradient and a centred title, Ruwel, above the window panel](img/title-bar.png)
 
+The bar uses the theme's title bar style, `t.title_bar`. To use another style, call
+`title_bar_with_style`. It is Jewel's `style:` parameter of `TitleBar`, and it takes a
+`TitleBarStyle` in place of the theme:
+
+```rust
+let mut style = t.title_bar.clone();
+style.colors.background = project_header;
+title_bar_with_style(&style, "title_bar", s.ix.window_active, None, |tb| {
+    row().w_full().h_full().center().child(text("Ruwel").font(t.body()).color(tb.content))
+})
+```
+
+The fill, the inactive fill, the border, the content colour, the height and the gradient positions
+all come from that style. `TitleBarScope::with_style` gives the scope for a style outside the bar.
+
 The bar also starts a window drag, so a person can move the window by it.
 
 When the window is not active, the bar fill changes to `inactiveBackground`. The title text and the
