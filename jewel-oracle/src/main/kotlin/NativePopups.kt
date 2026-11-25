@@ -24,6 +24,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -249,7 +251,73 @@ private fun Modifier.pressSetsTouch(mode: PopupInputMode): Modifier = pointerInp
  * parameter the Compose compiler of this build lowers differently from Jewel's (an override of it is
  * never called). That overload's own body passes the call on to this one, reporting the pointer mode.
  */
+/**
+ * What Jewel's JDialogRenderer does when another application takes the focus (#623): every open popup
+ * that a press outside would close gets `onDismissRequest(InputMode.Keyboard)`
+ * (`shouldDismissOnApplicationSwitch`: `WINDOW_LOST_FOCUS` with no opposite window, for the popup's
+ * window or a window that owns it). A real app switch sends that AWT event. The headless oracle and
+ * the on-screen capture without OS focus only simulate the switch: they make [LocalWindowInfo]
+ * report the window unfocused ([WindowFocus]). So a popup that sees the window lose its focus that
+ * way dismisses itself here, as JDialogRenderer would. A popup that opens while the window is
+ * unfocused stays, as JDialogRenderer's listener sees no focus loss for it.
+ */
+@Composable
+fun DismissOnSimulatedAppSwitch(properties: PopupProperties, onDismissRequest: ((InputMode) -> Unit)?) {
+    val focused = LocalWindowInfo.current.isWindowFocused
+    val dismiss by rememberUpdatedState(onDismissRequest)
+    val was = remember { booleanArrayOf(focused) }
+    LaunchedEffect(focused) {
+        if (was[0] && !focused && properties.dismissOnClickOutside) dismiss?.invoke(InputMode.Keyboard)
+        was[0] = focused
+    }
+}
+
+/**
+ * Jewel's JDialogRenderer, for the on-screen capture without OS focus: the window's focus is
+ * simulated there, so [DismissOnSimulatedAppSwitch] stands in for the app switch that
+ * JDialogRenderer would see (#623). With real focus changes, JDialogRenderer sees the real switch
+ * and this wrapper is not used.
+ */
+class SimulatedAppSwitchRenderer(private val inner: PopupRenderer) : PopupRenderer {
+    @Composable
+    override fun Popup(
+        popupPositionProvider: PopupPositionProvider,
+        properties: PopupProperties,
+        onDismissRequest: ((inputMode: InputMode) -> Unit)?,
+        onPreviewKeyEvent: ((KeyEvent) -> Boolean)?,
+        onKeyEvent: ((KeyEvent) -> Boolean)?,
+        cornerSize: CornerSize,
+        windowShape: ((IntSize) -> java.awt.Shape)?,
+        content: @Composable () -> Unit,
+    ) {
+        DismissOnSimulatedAppSwitch(properties, onDismissRequest)
+        inner.Popup(popupPositionProvider, properties, onDismissRequest, onPreviewKeyEvent, onKeyEvent, cornerSize, windowShape, content)
+    }
+}
+
 class VirtualScreenPopupRenderer(private val margin: Int, private val window: IntSize) : PopupRenderer {
+    /**
+     * The overload that Jewel calls, with the dismissal's input mode: the window's simulated loss of
+     * focus dismisses the popup in Keyboard ([DismissOnSimulatedAppSwitch], #623). Every other
+     * dismissal goes through the overload below, in Touch.
+     */
+    @Composable
+    override fun Popup(
+        popupPositionProvider: PopupPositionProvider,
+        properties: PopupProperties,
+        onDismissRequest: ((inputMode: InputMode) -> Unit)?,
+        onPreviewKeyEvent: ((KeyEvent) -> Boolean)?,
+        onKeyEvent: ((KeyEvent) -> Boolean)?,
+        cornerSize: CornerSize,
+        windowShape: ((IntSize) -> java.awt.Shape)?,
+        content: @Composable () -> Unit,
+    ) {
+        DismissOnSimulatedAppSwitch(properties, onDismissRequest)
+        val touch: (() -> Unit)? = onDismissRequest?.let { d -> { d(InputMode.Touch) } }
+        @Suppress("DEPRECATION")
+        Popup(popupPositionProvider, properties, touch, onPreviewKeyEvent, onKeyEvent, cornerSize, windowShape, content)
+    }
+
     @Suppress("OVERRIDE_DEPRECATION")
     @Composable
     override fun Popup(

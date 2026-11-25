@@ -52,12 +52,16 @@ fun requireNativePopupWindows() {
 /**
  * [content] with Jewel's native popups in [window]: [LocalComponent] is the window's Compose
  * component, and [LocalPopupRenderer] is JDialogRenderer, as Jewel's standalone `Window` provides
- * them.
+ * them. With [simulatedFocus] (the capture without OS focus), JDialogRenderer goes inside
+ * [oracle.SimulatedAppSwitchRenderer], which closes the popups on the simulated app switch as
+ * JDialogRenderer closes them on a real one (#623).
  */
 @Composable
-fun NativePopupHost(window: ComposeWindow, content: @Composable () -> Unit) {
+fun NativePopupHost(window: ComposeWindow, simulatedFocus: Boolean = false, content: @Composable () -> Unit) {
     val component = androidx.compose.runtime.remember(window) { window.contentPane.components.filterIsInstance<JComponent>().first() }
-    val renderer = androidx.compose.runtime.remember { jDialogRenderer() }
+    val renderer = androidx.compose.runtime.remember(simulatedFocus) {
+        jDialogRenderer().let { if (simulatedFocus) oracle.SimulatedAppSwitchRenderer(it) else it }
+    }
     CompositionLocalProvider(LocalComponent provides component, LocalPopupRenderer provides renderer, content = content)
 }
 

@@ -321,8 +321,18 @@ fn play_with<S: Spec>(sc: &Value, mut on_step: impl FnMut(&Value, usize, &mut Ru
             "key_down" => rt.key(scenario_key(step)),
             "key_repeat" => for _ in 0..step["count"].as_u64().unwrap() { rt.repeat_key(scenario_key(step)) },
             "key_up" => { rt.key_up(scenario_key(step)); }
-            // Another window takes focus ("inactive") or gives it back ("active").
-            "window" => rt.window_focus(window_active(step)),
+            // Another app takes focus ("inactive") or gives it back ("active"). Losing it does what
+            // Rune's window does on a real focus loss (window/events.rs): the runtime loses focus,
+            // then every open popup is dismissed as `ParentDeactivated`. Jewel closes its popups on
+            // an app switch too (#623), and the oracle models that in its simulated window step.
+            // `popup_turn` first notes the popups the last frame painted, as the window does after
+            // each frame: a headless run never calls it, and Rune dismisses only popups it noted.
+            "window" => {
+                let active = window_active(step);
+                if !active { rt.popup_turn(); }
+                rt.window_focus(active);
+                if !active && rt.popup_dismissed(None, rune::runtime::popup_api::DismissReason::ParentDeactivated) { rt.deliver_popup_events(); }
+            }
             // Rune's positive delta moves the content down and right: toward the start.
             "wheel" => {
                 let (x, y) = point(&rt, step);

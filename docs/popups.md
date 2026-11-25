@@ -44,6 +44,13 @@ Jewel's sources and measures them on screen, and Ruwel copies each of them:
   submenus.
 - **A popup that is not focusable closes when a mouse button goes down outside it.** The press
   still reaches what it lands on.
+- **A popup closes when another app takes the focus,** if a click outside would close it. Jewel's
+  `JDialogRenderer` calls `onDismissRequest` in the `Keyboard` mode then
+  (`shouldDismissOnApplicationSwitch`), so a menu reports `Keyboard`, once for each level open
+  (#623). Rune reports the switch as `DismissReason::ParentDeactivated`, and `popup.rs` tells the
+  menu with `dismissing_for_app_switch`. Measured with real focus changes: Jewel calls it once for
+  a menu with no submenu open. Once per level with submenus open is read from the menu's code, not
+  measured.
 - **The content behind keeps its hover** while the pointer is outside the popup, and has none while
   the pointer is on the popup, as the main window and the popup window each track the pointer.
 - **Each popup has its own input mode.** A menu starts in the `Keyboard` mode however it opens, and
@@ -171,6 +178,10 @@ it, as Rune reports nothing about it. Its own unit tests in `in_window_popup.rs`
   cuts the content; Ruwel rounds only the position, as a popup root smaller than its panel would
   make the panel's text wrap (#550).
 
+- **Focus moving to another window of the same app.** Jewel keeps its popups open then
+  (`oppositeWindow` is not null). Rune reports any focus loss of the parent window as
+  `ParentDeactivated`, so a Ruwel popup closes too. Ruwel opens no second window that takes the
+  focus, so this shows only in an app that opens one (#623, epic #8).
 - **A popup that opens while another element has focus, or none has.** Its keys need a way to
   reach it without the opener's handler. That needs Rune: the request is our issue #225.
 - **Tab inside the popup.** In Compose, Tab moves the popup's focus from one of its controls to the

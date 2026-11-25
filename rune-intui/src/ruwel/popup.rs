@@ -235,6 +235,9 @@ thread_local! {
     /// key, while the view builds it: its `on_dismiss` and whether a press outside and Escape
     /// dismiss it.
     static DISMISSALS: std::cell::RefCell<std::collections::HashMap<String, Dismissal>> = Default::default();
+    /// Why Rune dismissed the native popup whose `on_dismiss` is running now ([`on_popup`]), or
+    /// `None` outside such a call: a menu reports an app switch in the `Keyboard` mode (#623).
+    static DISMISSING: std::cell::Cell<Option<DismissReason>> = const { std::cell::Cell::new(None) };
     /// The popups that Rune drew inside their window, each warned about once.
     static IN_WINDOW_WARNED: std::cell::RefCell<std::collections::HashSet<String>> = Default::default();
 }
@@ -517,16 +520,31 @@ fn on_popup<S: 'static>(s: &mut S, name: &str, event: PopupEvent, tx: &mut Tx) {
             let keep = match reason {
                 DismissReason::OutsideClick => !props.dismiss_on_click_outside,
                 DismissReason::Escape => !props.dismiss_on_back_press,
+                // Jewel closes a popup on an app switch only when a press outside would close it
+                // (JDialogRenderer's `shouldDismissOnApplicationSwitch`, #623).
+                DismissReason::ParentDeactivated => !props.dismiss_on_click_outside,
                 _ => false,
             };
             if keep { return }
-            if let Some(f) = f.downcast_ref::<Dismiss<S>>() { f(s, tx) }
+            if let Some(f) = f.downcast_ref::<Dismiss<S>>() {
+                DISMISSING.with(|d| d.set(Some(reason)));
+                f(s, tx);
+                DISMISSING.with(|d| d.set(None));
+            }
         }
         PopupEvent::InWindow => {
             if IN_WINDOW_WARNED.with(|w| w.borrow_mut().insert(name.to_owned())) { warn(&in_window_warning(name)) }
         }
         PopupEvent::Placed(_) => {}
     }
+}
+
+/// Whether the `on_dismiss` running now closes its popup because the app lost the focus: Rune
+/// reports `DismissReason::ParentDeactivated` when the window loses focus. Jewel's
+/// `JDialogRenderer` closes a popup on an application switch with `onDismissRequest(Keyboard)`
+/// (`shouldDismissOnApplicationSwitch`, #623), so a menu reports that dismissal in `Keyboard`.
+pub(crate) fn dismissing_for_app_switch() -> bool {
+    DISMISSING.with(|d| d.get()) == Some(DismissReason::ParentDeactivated)
 }
 
 /// The warning line for a popup that Rune draws inside its window.

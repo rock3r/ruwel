@@ -68,7 +68,7 @@ index 7335cb7..e4c39ca 100644
    --playground [NAME]   open App::playground at launch, at a story; headless too
    --variant N|NAME      open --playground's story on a variant (1 is the first)
 diff --git a/crates/rune/src/tooling/headless.rs b/crates/rune/src/tooling/headless.rs
-index 30a98e2..ccf8081 100644
+index 30a98e2fd..ee05a2ac0 100644
 --- a/crates/rune/src/tooling/headless.rs
 +++ b/crates/rune/src/tooling/headless.rs
 @@ -10,7 +10,6 @@ use super::*;
@@ -89,7 +89,26 @@ index 30a98e2..ccf8081 100644
      // Only limits the app set: the canvas opens at any size, below the default minimum too.
      let limits = (app_options.min_size.or(spec.min_size).unwrap_or((0.0, 0.0)), app_options.max_size);
      if fit_height {
-@@ -369,7 +371,10 @@ pub(crate) fn headless_configured<S: 'static>(mut app: crate::app::App<S>, args:
+@@ -262,7 +264,17 @@ pub(crate) fn headless_configured<S: 'static>(mut app: crate::app::App<S>, args:
+                     let _ = std::io::stdout().flush();
+                 }
+                 Kind::Mark(_) => {}
+-                Kind::Focus(focused) => rt.window_focus(*focused),
++                Kind::Focus(focused) => {
++                    rt.window_focus(*focused);
++                    // A run that stands in for a native popup host (`--popup-screen`) loses its
++                    // popups with the focus, as the window does (window/events.rs): it notes the
++                    // popups the last frame painted, as the window does after each frame, and
++                    // dismisses them as `ParentDeactivated`.
++                    if !*focused && rt.popups_hosted() {
++                        rt.popup_turn();
++                        if rt.popup_dismissed(None, crate::runtime::popup_api::DismissReason::ParentDeactivated) { rt.deliver_popup_events(); }
++                    }
++                }
+                 // The one window always shows here.
+                 Kind::Reopen => if let Some(f) = on_reopen { rt.update(|s, tx| { f(s, true, tx); }); },
+                 Kind::OpenUrl(url) => if let Some(f) = on_open_url { rt.update(|s, tx| f(s, url, tx)); },
+@@ -369,7 +381,10 @@ pub(crate) fn headless_configured<S: 'static>(mut app: crate::app::App<S>, args:
              c.render(&mut f);
              animating |= c.animating();
          } else {
@@ -101,7 +120,7 @@ index 30a98e2..ccf8081 100644
              renderer.draw(&mut enc, view, rt.clear_color());
          }
          if let Some((ov, ui)) = overlay.as_mut() {
-@@ -395,6 +400,9 @@ pub(crate) fn headless_configured<S: 'static>(mut app: crate::app::App<S>, args:
+@@ -395,6 +410,9 @@ pub(crate) fn headless_configured<S: 'static>(mut app: crate::app::App<S>, args:
              readback.copy(&mut enc, &target, shot);
          }
          renderer.submit(&gpu.queue, enc);
@@ -111,7 +130,7 @@ index 30a98e2..ccf8081 100644
          reports.drawn(reports.stamp(), None, frame_start, update_ms);
          rt.interaction_presented(Instant::now(), None);
          if want_pixels { readback.submitted(); }
-@@ -650,3 +659,32 @@ fn report_traffic_light_overlaps<S>(rt: &Runtime<S>, lights: &[[f32; 4]; 3]) {
+@@ -650,3 +668,32 @@ fn report_traffic_light_overlaps<S>(rt: &Runtime<S>, lights: &[[f32; 4]; 3]) {
      }
      eprintln!("rune: chrome: traffic lights at {:?}, {n} overlapping elements", lights[0].map(r2));
  }
@@ -145,10 +164,10 @@ index 30a98e2..ccf8081 100644
 +        .unwrap_or_else(|e| die(&format!("{}: {e}", path.display())));
 +}
 diff --git a/crates/rune/src/tooling/tests.rs b/crates/rune/src/tooling/tests.rs
-index ada4ff4..6f822e1 100644
+index ada4ff498..164d92d44 100644
 --- a/crates/rune/src/tooling/tests.rs
 +++ b/crates/rune/src/tooling/tests.rs
-@@ -976,3 +976,33 @@ fn a_trace_says_how_far_scrolling_carries_an_element_when_that_changes() {
+@@ -976,3 +976,61 @@ fn a_trace_says_how_far_scrolling_carries_an_element_when_that_changes() {
      assert_eq!(lines[2]["sc"], json!([[row, 0.0, 30.0]]));
      assert!(lines[3].get("sc").is_none(), "only when it changes");
  }
@@ -180,5 +199,33 @@ index ada4ff4..6f822e1 100644
 +    assert_eq!(popup.get_pixel(10, 8).0, [0, 0, 0, 255], "the popup's frame holds the popup");
 +    let window = read(snap);
 +    assert_eq!(window.get_pixel(35, 15).0, [255, 255, 255, 255], "the window does not draw the popup");
++    std::fs::remove_dir_all(dir).unwrap();
++}
++
++/// `--popup-screen`: losing the focus dismisses the open popups as `ParentDeactivated`, as a
++/// window does when another app takes the focus. The view closes the popup on that event, so the
++/// snap after the focus loss lists no popup.
++#[test]
++fn a_popup_screen_run_dismisses_the_popups_when_the_focus_goes() {
++    let _turn = HEADLESS.lock().unwrap_or_else(|e| e.into_inner());
++    let dir = std::env::temp_dir().join(format!("rune-popup-focus-{}", std::process::id()));
++    std::fs::create_dir_all(&dir).unwrap();
++    let (snap, script) = (dir.join("s.png"), dir.join("script.json"));
++    std::fs::write(&script, json!([{"t": 0.05, "focus": false}]).to_string()).unwrap();
++    fn on_event(s: &mut Option<crate::runtime::popup_api::DismissReason>, _: &str, e: crate::runtime::popup_api::PopupEvent, _: &mut crate::Tx) {
++        if let crate::runtime::popup_api::PopupEvent::Dismissed(r) = e { *s = Some(r) }
++    }
++    let view = |s: &Option<crate::runtime::popup_api::DismissReason>, cx: &mut Cx<Option<crate::runtime::popup_api::DismissReason>>| {
++        let root = crate::el().w_full().h_full().fill(crate::Color::WHITE);
++        if s.is_some() { return root }
++        let at = crate::runtime::popup_api::place(cx, "tip", &crate::runtime::popup_api::PopupRequest::new(
++            crate::runtime::popup_api::Anchor::Rect([10.0, 10.0, 0.0, 0.0]), crate::runtime::popup_api::PopupPosition::below(0.0), [20.0, 16.0]), Some(on_event))
++            .map_or([0.0, 0.0], |p| [p.rect[0], p.rect[1]]);
++        root.child(crate::el().native_popup("tip").absolute(at[0], at[1]).size(20.0, 16.0).fill(crate::Color::BLACK))
++    };
++    let app = crate::App::new(AppSpec::new("popups", (40.0, 40.0), || None, view));
++    headless(app, Args::parse_from(["--script", script.to_str().unwrap(), "--snap", snap.to_str().unwrap(), "--popup-screen", "1000", "--scale", "1", "--at", "0.1"].map(String::from).into()));
++    let listed: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("s.popups.json")).unwrap()).unwrap();
++    assert_eq!(listed, json!({"window": "native", "popups": []}), "the focus loss closed the popup");
 +    std::fs::remove_dir_all(dir).unwrap();
 +}

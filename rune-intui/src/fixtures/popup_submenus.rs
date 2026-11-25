@@ -269,6 +269,18 @@ mod tests {
         assert_eq!(rt.state.modes, ["Keyboard"]);
     }
 
+    /// Another app taking the focus closes the menu with one `on_dismiss` in `Keyboard`, as Jewel's
+    /// JDialogRenderer does on an application switch (#623; measured with real focus changes on
+    /// 2026-11-25). The scenario harness's `window` step does what Rune's window does then.
+    #[test]
+    fn an_app_switch_closes_the_menu_in_keyboard() {
+        let sc = serde_json::json!({"name": "app_switch", "steps": [
+            {"op": "click", "key": "file_button"}, {"op": "window", "state": "inactive"}]});
+        let (_, rt) = crate::tests::play::<State>(&sc);
+        assert_eq!((rt.state.open[0], rt.state.dismissed[0]), (false, 1));
+        assert_eq!(rt.state.modes, ["Keyboard"]);
+    }
+
     /// A secondary press in a submenu that sticks out of the menu is the submenu's, not a press
     /// outside the menu (#299): the menu stays open. Outside every level the click dismisses the
     /// menu once per level open, as a primary click does, as its button comes up.

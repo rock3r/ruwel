@@ -333,8 +333,11 @@ fn close_on_press_outside<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(p: &
         let levels = state(s).path.len() + 1;
         let ring = state(s).opener_ring;
         let focus_in_menu = s.ix().focused.as_ref().is_none_or(|f| *f == anchor || items.contains(f));
+        // An app switch closes every level in `Keyboard`, as Jewel's JDialogRenderer calls each
+        // popup's `onDismissRequest(Keyboard)` then (#623); a press outside does it in `Touch`.
+        let mode = if super::popup::dismissing_for_app_switch() { InputMode::Keyboard } else { InputMode::Touch };
         *state_mut(s) = MenuState::default();
-        for _ in 0..levels { dismiss(s, InputMode::Touch, tx) }
+        for _ in 0..levels { dismiss(s, mode, tx) }
         if focus_anchor && focus_in_menu { give_focus_back(&anchor, ring, tx) }
     })
 }

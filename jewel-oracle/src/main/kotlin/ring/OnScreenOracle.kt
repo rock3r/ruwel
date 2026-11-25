@@ -798,7 +798,7 @@ fun main(args: Array<String>) {
                 if (mode == FocusMode.NONE) SideEffect { setComposeWindowFocused(window, simulatedActive) }
                 Box(Modifier.fillMaxSize().background(Color.White)) {
                     if (clocked != null) ClockedCanvas(clocked, shown)
-                    else NativePopupHost(window) {
+                    else NativePopupHost(window, simulatedFocus = mode == FocusMode.NONE) {
                         if (mode == FocusMode.REAL) oracle.NoCaretBlink { run.fixture.Content() }
                         else oracle.WindowFocus(simulatedActive) { oracle.NoCaretBlink { run.fixture.Content() } }
                     }

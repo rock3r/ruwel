@@ -90,6 +90,16 @@ Each provenance record has a `popups` field that says which mode made the output
   and the windows that those own in turn (a submenu), `JDialog` and `JWindow` alike. Before this, the
   Got It balloons and the combo box lists, which are not focusable and so are `JWindow`s in 0.43,
   were not found.
+- Another app taking the focus closes every popup that a click outside would close: Jewel's
+  `JDialogRenderer` calls its `onDismissRequest(Keyboard)` on `WINDOW_LOST_FOCUS` with no opposite
+  window (`shouldDismissOnApplicationSwitch`, #623). The capture with real focus changes sees the
+  real switch. The headless oracle and the capture without OS focus only simulate the window's
+  focus (`LocalWindowInfo`), with no AWT window event, so `DismissOnSimulatedAppSwitch`
+  (`NativePopups.kt`) closes the popups there in the same way: the headless renderer calls it, and
+  the capture without OS focus wraps `JDialogRenderer` in `SimulatedAppSwitchRenderer`. Measured on
+  2026-11-25, before this change: 5 captures of `popup_submenus` with real focus changes all
+  failed. Four failed at `real_submenus_inactive_window`, with one more dismissal in `Keyboard` than
+  the headless run. The fifth failed earlier, at a press outside that did not close the menu (#624).
 - The window opens where the screen also holds every popup of the run, from the headless run's
   popup boxes, so no popup moves because of the screen's edge.
 - Each popup window is captured as a frame of its own, with its rectangle relative to the main

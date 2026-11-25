@@ -24,7 +24,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-focus-fallback.patch` | `Runtime::set_focus_fallback` and `App::focus_fallback`: focus whose element leaves the tree can go nowhere, as in Compose (#532) |
 | `rune-text-baselines.patch` | `El::items_baseline` and `El::self_baseline`: a row aligns its children by their first baselines, as Compose's `Modifier.alignByBaseline()` (#556); `El::first_baselines` gives a text Compose's first baseline for one line and for several (#595) |
 | `rune-whole-pixel-widths.patch` | `rune::text::set_whole_pixel_widths`: text widths rounded up to whole device pixels, as Compose sizes a paragraph (#532) |
-| `rune-popup-headless.patch` | A headless run that stands in for a native popup host (`--popup-screen MARGIN`): popups placed on a virtual screen, not drawn by the window, and written by `--snap` as frames of their own with `<snap>.popups.json` (#389) |
+| `rune-popup-headless.patch` | A headless run that stands in for a native popup host (`--popup-screen MARGIN`): popups placed on a virtual screen, not drawn by the window, and written by `--snap` as frames of their own with `<snap>.popups.json` (#389), and dismissed as `ParentDeactivated` when the script takes the focus away (#623) |
 | `rune-popup-outside-click.patch` | `El::on_any_release`, and `PopupInput::AfterClick`: a popup the app dismisses itself after a click outside it, as Jewel's native popups are (#389) |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
@@ -1107,6 +1107,12 @@ the headless oracle does (#388). This patch adds `--popup-screen MARGIN` to Rune
 - At `--snap`, each popup is drawn on a surface of its own (`popup_surface::render_offscreen`) and
   written as `<snap>.popup.<name>.png`, with straight alpha, and listed in `<snap>.popups.json`
   with its rectangle in window points: the same files the on-screen oracle writes.
+- A script's focus loss (`{"focus": false}`, a scenario's `window: inactive` step) dismisses the
+  open popups as `DismissReason::ParentDeactivated`, as the window does when another app takes the
+  focus (`window/events.rs`). The run first calls `Runtime::popup_turn`, which notes the popups the
+  last frame painted, as the window does after each frame: without it Rune knows no popup as open.
+  Jewel closes its menus on an app switch too (#623). The test
+  `a_popup_screen_run_dismisses_the_popups_when_the_focus_goes` fails without this change.
 
 Ruwel passes `--popup-screen 1000` to every fixture run (`fixtures::run_args`).
 The patch also adds three calls to `popup_api.rs`: `popup_api::screen()`, the screen `place` uses
