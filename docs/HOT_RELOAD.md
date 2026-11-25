@@ -133,5 +133,18 @@ both the library and the binary.
 An empty variable counts as not set. Other builds do not set them and use the paths relative to the
 crate.
 
+The copy is outside this repository, so Cargo does not read the repository's `.cargo/config.toml`
+there. That file patches in the winit that `setup.sh` makes and the crates Rune vendors, and Rune
+does not build without them. `tools/hot_reload.py` therefore puts a `cargo` first on `PATH` that
+runs the real one with `--config <repository>/.cargo/config.toml`. Every Cargo command that
+`rune-dev` and `dx` run then uses the same patches as a build in the repository.
+
+The wrapper puts the flag right after the subcommand (`cargo rustc --config <file> …`). Cargo
+keeps only the `--config` flags of one position: when a flag follows the subcommand, the flags
+before the subcommand are lost. `dx` passes its build profile after the subcommand, so a flag
+before it would be dropped. Checked with Cargo 1.96: `cargo --config <file> tree --config
+profile.dev.debug=0` does not resolve in the copy, and `cargo tree --config <file> --config
+profile.dev.debug=0` does.
+
 The nightly CI run checks that `cargo check --bin showcase --features hot` still builds (see
 [CI.md](CI.md)).

@@ -3,7 +3,10 @@
 Run: python3 -m unittest discover -s tools
 """
 import io
+import os
 import pathlib
+import shutil
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -54,6 +57,65 @@ class Run(unittest.TestCase):
             self.assertIn("run 1", text)
             self.assertIn("hot.sh: that edit cannot patch in place; restarting the showcase", text)
             self.assertIn("run 2", text)
+
+
+class CargoConfig(unittest.TestCase):
+    """rune-dev builds a copy of rune-intui outside the repository, where Cargo does not read the
+    repository's .cargo/config.toml. Since Rune 745f98ec that copy did not resolve, and the
+    nightly hot-reload smoke test failed before the first frame."""
+
+    def test_the_wrapper_passes_the_config_after_the_subcommand(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = pathlib.Path(tmp, "real cargo")
+            fake.write_text('#!/bin/sh\nfor a in "$@"; do echo "$a"; done\n')
+            fake.chmod(0o755)
+            wrapper = hot_reload.cargo_with_config(tmp, "/repo dir/.cargo/config.toml", fake)
+            run = lambda *a: subprocess.run([wrapper, *a], capture_output=True, text=True, check=True).stdout.split("\n")[:-1]
+            cfg = ["--config", "/repo dir/.cargo/config.toml"]
+            self.assertEqual(run("metadata", "--offline"), ["metadata", *cfg, "--offline"])
+            # As dx calls it: a --config after the subcommand would replace one before it.
+            self.assertEqual(run("+nightly", "rustc", "--config", "profile.x.debug=0"),
+                             ["+nightly", "rustc", *cfg, "--config", "profile.x.debug=0"])
+            self.assertEqual(run("--version"), [*cfg, "--version"])
+            self.assertEqual(run(), cfg)
+
+    def test_main_puts_the_wrapper_first_on_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = pathlib.Path(tmp, "out")
+            code = hot_reload.main(["/bin/sh", "-c", f'command -v cargo > "{out}"; cat "$(command -v cargo)" >> "{out}"'])
+            self.assertEqual(code, 0)
+            self.assertIn("--config " + str(hot_reload.CARGO_CONFIG), out.read_text())
+
+    def test_a_copy_outside_the_repository_resolves_with_the_wrapper(self):
+        repo = hot_reload.REPO
+        if not (repo / "vendor/rune/vendor").is_dir() or not shutil.which("cargo"):
+            self.skipTest("run ./setup.sh first")
+        # Resolves the dependency graph from the local index, without downloads or a build. Without
+        # the patches it fails: "package `rune` depends on `parley_engine` with feature
+        # `line-dictionaries` but `parley_engine` does not have that feature". The --config after
+        # the subcommand is how dx passes its profile; it replaces a --config before the subcommand.
+        check = ["update", "--offline", "--workspace", "--config", 'profile.rune-hot.inherits="dev"']
+        with tempfile.TemporaryDirectory() as tmp:
+            # Laid out as rune-dev lays out its copy: external/rune-intui beside external/vendor.
+            external = pathlib.Path(tmp, "external")
+            crate = external / "rune-intui"
+            crate.mkdir(parents=True)
+            for name in ("Cargo.toml", "Cargo.lock"):
+                shutil.copy(repo / "rune-intui" / name, crate)
+            for name in ("src", "build.rs", "examples", "tests", "benches"):
+                if (repo / "rune-intui" / name).exists():
+                    (crate / name).symlink_to(repo / "rune-intui" / name)
+            (external / "vendor").symlink_to(repo / "vendor")
+            shutil.copy(repo / "rust-toolchain.toml", tmp)
+            bin_dir = pathlib.Path(tmp, "bin")
+            bin_dir.mkdir()
+            hot_reload.cargo_with_config(bin_dir)
+            env = dict(os.environ, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+            env.pop("CARGO", None)
+            out = subprocess.run(["cargo", *check], cwd=crate, env=env, capture_output=True, text=True)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertEqual((crate / "Cargo.lock").read_text(), (repo / "rune-intui/Cargo.lock").read_text(),
+                             "the copy resolved to other crates than a build in the repository")
 
 
 if __name__ == "__main__":
