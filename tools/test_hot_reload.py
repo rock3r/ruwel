@@ -59,6 +59,18 @@ class Run(unittest.TestCase):
             self.assertIn("run 2", text)
 
 
+def cold_registry(stderr):
+    """Whether an offline resolve failed only because the local registry cache lacks a crate.
+    The parley_engine error of a copy without the patches does not mention --offline."""
+    return "--offline" in stderr
+
+
+def no_network(stderr):
+    """Whether an online resolve failed because crates.io's index could not be reached."""
+    return any(s in stderr for s in ("unable to update registry", "failed to query replaced source registry", "spurious network error",
+                                     "Could not resolve host", "failed to download", "network failure"))
+
+
 class CargoConfig(unittest.TestCase):
     """rune-dev builds a copy of rune-intui outside the repository, where Cargo does not read the
     repository's .cargo/config.toml. Since Rune 745f98ec that copy did not resolve, and the
@@ -113,6 +125,20 @@ class CargoConfig(unittest.TestCase):
             env = dict(os.environ, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
             env.pop("CARGO", None)
             out = subprocess.run(["cargo", *check], cwd=crate, env=env, capture_output=True, text=True)
+            if out.returncode != 0 and cold_registry(out.stderr):
+                # The local registry cache lacks a crate that the lockfile names, as on a fresh CI
+                # runner ("no matching package named `png` found ... (via `--offline`)"). The same
+                # resolve online fetches the index entries it needs.
+                online = [a for a in check if a != "--offline"]
+                # No retries and a short HTTP timeout, so a machine with no network skips quickly.
+                quick = dict(env, CARGO_NET_RETRY="0", CARGO_HTTP_TIMEOUT="20")
+                try:
+                    out = subprocess.run(["cargo", *online], cwd=crate, env=quick, capture_output=True, text=True, timeout=300)
+                except subprocess.TimeoutExpired:
+                    self.skipTest("the local registry cache lacks crates of Cargo.lock and the online resolve took over 5 minutes")
+                if out.returncode != 0 and no_network(out.stderr):
+                    self.skipTest("the local registry cache lacks crates of Cargo.lock and the crates.io index "
+                                  "cannot be reached: build rune-intui once, or run with network access")
             self.assertEqual(out.returncode, 0, out.stderr)
             self.assertEqual((crate / "Cargo.lock").read_text(), (repo / "rune-intui/Cargo.lock").read_text(),
                              "the copy resolved to other crates than a build in the repository")
