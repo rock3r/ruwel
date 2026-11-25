@@ -506,6 +506,35 @@ both themes. The showcase's Checkboxes page has a checkbox with matched text in 
 
 ![A checkbox labelled Show line numbers with line highlighted, and the label Editor font size with Ed and font highlighted, in a light and a dark block](img/matched-text.png)
 
+### A checkbox that opens an animated section
+
+Every Ruwel control commits its state changes with `tx.instant()`, so it draws its new state in
+one frame, as Jewel's does. That commit holds everything its handler changed, the app's changes
+too, and Rune lands them all at once. To animate a section that the checkbox opens, as Compose's
+`AnimatedVisibility` would, mark the column that holds the section, and what the section pushes
+down, with `El::keeps_motion()` (#443):
+
+```rust
+.child(checkbox(s, t, icons, scale, "advanced", "Show advanced settings", s.advanced, true,
+    |s: &mut App| s.advanced ^= true))
+.child(col().gap(8.0).keeps_motion()
+    .children(s.advanced.then(|| advanced_settings(s, t)))
+    .child(footer(t)))
+```
+
+In that commit, the column's layout moves on its springs, and the section fades in as it mounts
+and out as it unmounts. The checkbox, and everything outside the column, land at once. Colours
+land at once inside the column too, so a control in the section still draws its hover and press
+in one frame. Anything below the column that the section pushes jumps, so put it in the column.
+Without `keeps_motion`, the section and the footer land in the first frame, as an Int UI window
+that animates nothing wants.
+
+`El::keeps_motion` comes from `rune-keeps-motion.patch` (see
+[RUNE_PATCHES.md](RUNE_PATCHES.md#rune-keeps-motionpatch)). The showcase's Checkboxes page has
+"Show advanced settings", whose section grows in. `scoped_motion_tests.rs` checks a checkbox and a
+button that open a section: the control draws its end state in the first frame, and the section's
+footer moves over many frames.
+
 ### How checkboxes are tested
 
 The `checkboxes` parity fixture shows every kind of checkbox twice, once in a light block and once

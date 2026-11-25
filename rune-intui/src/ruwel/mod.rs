@@ -92,4 +92,6 @@ pub use theme::Theme;
 #[cfg(test)]
 mod pixel_centring_tests;
 #[cfg(test)]
+mod scoped_motion_tests;
+#[cfg(test)]
 mod window_activation_tests;

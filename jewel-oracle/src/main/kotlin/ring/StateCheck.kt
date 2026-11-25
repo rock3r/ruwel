@@ -58,10 +58,11 @@ fun expectedState(
     covers: List<Control> = emptyList(),
     windowFocus: String? = null,
     button: oracle.ClickButton = oracle.ClickButton.Primary,
+    disabledNow: Set<String> = emptySet(),
 ): Expected {
     val onPopup = pointer != null && covers.any { it.takesPointer || it.contains(pointer) }
     val under = if (pointer == null) emptySet() else
-        tracked.filter { k -> controls[k]?.let { !it.disabled && it.contains(pointer) && (it.popup || !onPopup) } == true }.toSet()
+        tracked.filter { k -> k !in disabledNow && controls[k]?.let { !it.disabled && it.contains(pointer) && (it.popup || !onPopup) } == true }.toSet()
     val pressed = when (op) {
         "down" -> if (button == oracle.ClickButton.Primary) under else emptySet()
         "up", "click", "double_click" -> emptySet()

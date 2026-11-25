@@ -160,6 +160,7 @@ registry! {
     checkbox_slots,
     search_text_fields,
     remount,
+    disable,
     tinted_icons,
     matched_text,
     banner_more,

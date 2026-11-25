@@ -203,8 +203,10 @@ impl Ix {
             Some((k, f)) if k == key => ComponentState { enabled, active: f.active && self.active(), ..*f },
             _ => ComponentState {
                 enabled,
-                hovered: is(&self.hovered) && !is(&self.press_left),
-                pressed: is(&self.pressed),
+                // A disabled control is neither hovered nor pressed, as Jewel's `hoverable` and
+                // `clickable` end both when `enabled` turns false (#443).
+                hovered: enabled && is(&self.hovered) && !is(&self.press_left),
+                pressed: enabled && is(&self.pressed),
                 focused: is(&self.focused)
                     || ((self.popup.is_some() || self.focused_in.is_some()) && is(&self.focused_behind)),
                 active: self.active(),
@@ -279,7 +281,9 @@ fn keep_hover_on_blur(ix: &mut Ix, active: bool, now: u64) {
 /// Wires hover, press (pointer down inside; leaving cancels) and focus into `Ix` for `key`.
 ///
 /// A disabled element gets none of them. In Jewel a disabled control's `hoverable` is off, so it
-/// is never hovered (the scenarios observe `hovered` on both sides).
+/// is never hovered (the scenarios observe `hovered` on both sides). A control disabled while `Ix`
+/// still holds its hover or press (#443) drops both in the commit that disables it, through a child
+/// with a mount handler, and Rune takes the focus away, which `focus_change` hears.
 ///
 /// An app may set its own `on_hover_change` or `on_focus_change` on the same element, before or
 /// after this: with Ruwel's Rune patches the hover and focus handlers add up, in the order they
@@ -310,11 +314,31 @@ pub fn interactive<S: HasIx>(el: El, key: impl Into<UiKey>, enabled: bool) -> El
             forget_unmounted(s.ix_mut(), &mount_key, tx.focused())
         })
     } else { el };
-    if !enabled { return el.on_focus_change(focus); }
+    if !enabled {
+        let el = el.on_focus_change(focus);
+        if !held { return el }
+        // Disabled while `Ix` holds its hover or press (#443): Jewel's `hoverable` and `clickable`
+        // end both as `enabled` turns false. Rune tells the element nothing, so a child that exists
+        // only while that lasts mounts in the commit that disables the control, and its mount
+        // handler drops them in that commit's frame. The focus goes through `focus_change`.
+        let drop_key = key;
+        return el.child(rune::el().absolute(0.0, 0.0).size(0.0, 0.0).role("none")
+            .on_mount(move |s: &mut S, tx| { tx.instant(); drop_disabled(s.ix_mut(), &drop_key) }));
+    }
     let press_key = key.clone();
     track_hover::<S>(el, key)
         .on_drag(move |s: &mut S, d, tx| track_press(s, &press_key, d, tx))
         .on_focus_change(focus)
+}
+
+/// The control keyed `key` was disabled while `Ix` held its hover or press (#443): both end, as
+/// Jewel's `hoverable` and `clickable` end them when `enabled` turns false. The pointer may still be
+/// on it: a hover kept through the window's loss of focus ends too.
+fn drop_disabled(ix: &mut Ix, key: &UiKey) {
+    let is = |k: &Option<UiKey>| k.as_ref() == Some(key);
+    if is(&ix.hovered) { ix.hovered = None; ix.hover_kept = false }
+    if is(&ix.pressed) { ix.pressed = None }
+    if is(&ix.press_left) { ix.press_left = None }
 }
 
 /// A control keyed `key` mounts (#555): what `Ix` still holds for it is from before it unmounted, as

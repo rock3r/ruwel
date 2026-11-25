@@ -948,7 +948,7 @@ fun main(args: Array<String>) {
                                     val (focusKnown, focus) = run.focus.getOrElse(i) { false to null }
                                     val expected = expectedState(step["op"]!!.jsonPrimitive.content, input.pointer, input.held || input.keyHeld,
                                         run.controlsAfter(i), actual.keys, focusKnown, focus, run.coversAfter(i), run.windowFocusAfter(i),
-                                        oracle.clickButton(step))
+                                        oracle.clickButton(step), actual.filterValues { it.disabled }.keys)
                                     val wrong = stateMismatches(expected, actual)
                                     if (wrong.isNotEmpty()) {
                                         System.err.println("bad golden $snap: Jewel is not in the state the step intends: ${wrong.joinToString("; ")}")

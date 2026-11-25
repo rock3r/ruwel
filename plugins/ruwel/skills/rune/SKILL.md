@@ -54,7 +54,8 @@ full list.
     that commit, while leaving earlier tracks toward unchanged targets running. Call `tx.settle()` to also land all
     in-flight springs and scroll glides immediately (for example, when switching sessions). To keep one subtree snappy
     inside an animated commit, set `El::instant_changes()` on that subtree (or `.motion(rune::Spring::NONE)` /
-    `.transition(rune::Transition::none())` on one element).
+    `.transition(rune::Transition::none())` on one element). To keep one subtree animating inside an instant commit
+    (a section a Ruwel checkbox opens), set `El::keeps_motion()` on it (Ruwel's `rune-keeps-motion.patch`).
 
 ## Layout Shapes Easy to Get Wrong
 

@@ -23,6 +23,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-popup-probe.patch` | What `popup_host_probe` measures of the macOS popup host (#387) |
 | `rune-focus-fallback.patch` | `Runtime::set_focus_fallback` and `App::focus_fallback`: focus whose element leaves the tree can go nowhere, as in Compose (#532) |
 | `rune-text-baselines.patch` | `El::items_baseline` and `El::self_baseline`: a row aligns its children by their first baselines, as Compose's `Modifier.alignByBaseline()` (#556); `El::first_baselines` gives a text Compose's first baseline for one line and for several (#595) |
+| `rune-keeps-motion.patch` | `El::keeps_motion`: a subtree whose layout and entrances keep their motion in a commit a handler made instant with `Tx::instant()` (#443) |
 | `rune-whole-pixel-widths.patch` | `rune::text::set_whole_pixel_widths`: text widths rounded up to whole device pixels, as Compose sizes a paragraph (#532) |
 | `rune-popup-headless.patch` | A headless run that stands in for a native popup host (`--popup-screen MARGIN`): popups placed on a virtual screen, not drawn by the window, and written by `--snap` as frames of their own with `<snap>.popups.json` (#389), and dismissed as `ParentDeactivated` when the script takes the focus away (#623) |
 | `rune-popup-outside-click.patch` | `El::on_any_release`, and `PopupInput::AfterClick`: a popup the app dismisses itself after a click outside it, as Jewel's native popups are (#389) |
@@ -989,6 +990,48 @@ The patch changes `runtime/commit/text_layout.rs` (also changed by `rune-line-tr
 `rune-line-boxes.patch`, beside whose `line_boxes` the field sits), `runtime.rs`, to declare its
 test (also changed by the popup patches, `rune-popup-headless.patch` and
 `rune-popup-outside-click.patch` among them), and `text.rs`; it goes on last, after those.
+
+## rune-keeps-motion.patch
+
+Every Ruwel handler that changes a control's state calls `tx.instant()`, so the control draws its
+new state in one frame, as Jewel's does. Rune applies `instant` to the whole commit: every layout
+change, every element that mounts or unmounts, and every colour lands at once. A press that toggles
+a checkbox and also opens a section of the app's own lands the section too, so an app could not
+animate it (#443). Rune's `Tx` has no way to snap only some keys, and `El::animated_changes` only
+stops an ancestor's `El::instant_changes`, not a commit's `instant`.
+
+The patch adds `El::keeps_motion()`. In a commit whose handlers asked for `instant`, and in no
+other, the elements in a `keeps_motion` subtree keep their motion:
+
+- their layout, opacity and offset move on their springs (`lands` in `runtime/commit/apply.rs`);
+- the elements they gain enter with their transition, and the ones they lose exit with it (the
+  `enters_at_once` flag, and the unmount of old nodes in the same file).
+
+What stays as before:
+
+- Colours land with the commit, inside the subtree too. A Ruwel control inside it still draws its
+  hover and press in one frame.
+- `Tx::settle`, a commit that no input caused (`Commit::Unprompted`), the first frame, a commit
+  that hides a secure field's text, and growth stacks still land everything.
+- An `El::instant_changes` element inside the subtree still lands its own changes.
+- Outside the subtree, the commit is instant. Mark an element that holds both the section and what
+  the section pushes, or the elements below it jump while the section grows.
+
+The flag is inherited like `instant_changes`: `Node::keeps_motion` in `runtime/types.rs`, set in
+both flatten paths of `runtime/commit/flatten.rs`, and carried by `InheritedFlatten` in
+`runtime/commit/memo_reuse.rs`, so a memoised subtree is rebuilt when its parent gains or loses it.
+
+Ruwel's tests are in `rune-intui/src/ruwel/scoped_motion_tests.rs`. Its `keeps_motion` module
+drives Rune alone: a section and a footer in a `keeps_motion` column animate in an `instant`
+commit while a control outside lands, colours land inside, a removed section plays its exit, and
+`settle` still lands everything. `a_press_snaps_the_control_and_the_section_it_opens_animates`
+does the same through Ruwel's checkbox and button. Both fail without the patch: `keeps_motion`
+does not exist. Rune's own test binary needs more memory than the cloud containers have, so the
+tests live in Ruwel.
+
+The patch changes `runtime/commit/apply.rs` (also changed by `rune-ruwel-input.patch`),
+`runtime/types.rs` (also changed by `rune-line-trim.patch`) and `runtime/commit/memo_reuse.rs`
+(also changed by `rune-on_focus_change.patch`), each in lines of its own. It goes on last.
 
 ## rune-windows-sys-061.patch
 

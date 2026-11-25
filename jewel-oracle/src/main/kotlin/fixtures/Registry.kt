@@ -58,6 +58,7 @@ val FIXTURES: List<Fixture> = listOf(
     CheckboxSlotsFixture,
     SearchTextFieldsFixture,
     RemountFixture,
+    DisableFixture,
     TintedIconsFixture,
     MatchedTextFixture,
     BannerMoreFixture,

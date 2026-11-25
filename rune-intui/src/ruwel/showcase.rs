@@ -40,6 +40,9 @@ struct App {
     styled_check: bool,
     /// The Checkboxes page's checkbox with matched text in its label (#552).
     matched_check: bool,
+    /// Whether the Checkboxes page's animated section is open (#443).
+    reveal_open: bool,
+    reveal_logs: bool,
     /// The Checkboxes page's on/off button.
     switched: bool,
     choice: usize,
@@ -160,7 +163,7 @@ struct Task { id: u32, name: String, done: bool }
 
 impl Default for App {
     fn default() -> Self {
-        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], styled_check: false, matched_check: true, switched: true, choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, opened_file: None,
+        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], styled_check: false, matched_check: true, reveal_open: false, reveal_logs: false, switched: true, choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, opened_file: None,
               name: TextEdit::new(""), text_menu: Default::default(), locked: TextEdit::new("Disabled value"), read_only: TextEdit::new("Selectable text"), email: TextEdit::new("name.example.com"), email_sent: None, filter: TextEdit::new("menu"), search: TextEdit::new(""), history_asks: 0, history_open: false, search_clears: 0, notes: TextEdit::new("Return breaks the line.\nTab types a tab."), warned: TextEdit::new("Unusual value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
               files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit: Default::default(), edit_picked: None,
               ctx_at: None, ctx_menu: Default::default(), ctx_picked: None, got_it_open: false, got_it_picked: None, got_it_timed_open: false, got_it_timed: Default::default(), got_it_rich_open: false, got_it_rich: [true, true, false, false, true, false, true],
@@ -349,7 +352,16 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>) -
             .child(row().gap(8.0).center_y()
                 .child(super::on_off_button(s, t, icons, scale, "sw_wifi", s.switched, true, |s: &mut App, v| s.switched = v).label("Wi-Fi"))
                 .child(super::on_off_button(s, t, icons, scale, "sw_locked", true, false, |_: &mut App, _| {}).label("Locked"))
-                .child(caption(t, format!("On/off buttons (OnOffButton): Wi-Fi is {}, the second is disabled", if s.switched { "on" } else { "off" })))),
+                .child(caption(t, format!("On/off buttons (OnOffButton): Wi-Fi is {}, the second is disabled", if s.switched { "on" } else { "off" }))))
+            // A checkbox that opens a section of the app's own (#443). The checkbox draws its new
+            // state in one frame, as every Ruwel control does; the column marked `keeps_motion`
+            // grows the section in and fades it, as Compose's `AnimatedVisibility` would.
+            .child(checkbox(s, t, icons, scale, "cb_reveal", "Show advanced settings", s.reveal_open, true, |s| s.reveal_open = !s.reveal_open))
+            .child(col().key("cb_reveal_area").gap(8.0).keeps_motion()
+                .children(s.reveal_open.then(|| col().key("cb_reveal_section").pl(24.0).gap(8.0)
+                    .child(checkbox(s, t, icons, scale, "cb_reveal_logs", "Write verbose logs", s.reveal_logs, true, |s| s.reveal_logs = !s.reveal_logs))
+                    .child(caption(t, "These settings slide in: the checkbox snaps, the section animates".into()))))
+                .child(caption(t, "An animated section under a checkbox (El::keeps_motion)".into()))),
         2 => body
             .child(radio(s, t, icons, scale, "r_small", "Small", s.choice == 0, true, |s| s.choice = 0))
             .child(radio(s, t, icons, scale, "r_medium", "Medium", s.choice == 1, true, |s| s.choice = 1))
@@ -1600,6 +1612,26 @@ mod tests {
             rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
             assert!(!open(&rt.state), "{opener}: closed, not closed and opened again");
         }
+    }
+
+    /// The Checkboxes page's animated section (#443): the checkbox that opens it draws its
+    /// checked look in the first frame, and the section grows in and fades over the frames after.
+    #[test]
+    fn the_checkbox_page_animates_the_section_its_checkbox_opens() {
+        let mut rt = crate::ruwel::fonts::runtime(App { section: 1, ..App::default() }, view, (720.0, 900.0), Env::new(false, 2.0));
+        for _ in 0..60 { rt.frame(1.0 / 60.0); }
+        let find = |rt: &Runtime<App>, k: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k));
+        let (x, y) = rt.find("cb_reveal").unwrap();
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.reveal_open);
+        let checked_now: Vec<_> = rt.elements().into_iter().filter(|e| { let root = find(&rt, "cb_reveal").unwrap().path; e.path.strip_prefix(&root).is_some_and(|r| r.is_empty() || r.starts_with('/')) }).map(|e| (e.fill, e.rect, e.opacity)).collect();
+        let section = find(&rt, "cb_reveal_section").unwrap();
+        assert!(section.opacity < 1.0, "the section fades in: {section:?}");
+        for _ in 0..60 { rt.frame(1.0 / 60.0); }
+        let checked_later: Vec<_> = rt.elements().into_iter().filter(|e| { let root = find(&rt, "cb_reveal").unwrap().path; e.path.strip_prefix(&root).is_some_and(|r| r.is_empty() || r.starts_with('/')) }).map(|e| (e.fill, e.rect, e.opacity)).collect();
+        assert_eq!(checked_now, checked_later, "the checkbox drew its end state in the first frame");
+        assert_eq!(find(&rt, "cb_reveal_section").unwrap().opacity, 1.0);
     }
 
     /// The Runtime list page (#527): its rows come from a `Vec<Task>` keyed by task id, so a row

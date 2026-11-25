@@ -1,0 +1,15 @@
+{
+  "name": "under_the_pointer",
+  "doc": "A click focuses the button, and D disables it while the pointer is on it: it draws disabled at rest, loses its hover and its focus. A tap on Enable, which takes no focus, enables it with the pointer away. Then a press on the button, D while it is held, and the release: the release clicks nothing, and Enable brings it back unpressed.",
+  "steps": [
+    {"op": "click", "key": "dis_target"},
+    {"op": "key", "name": "D", "snap": "disabled_hovered"},
+    {"op": "move", "at": [2, 2]},
+    {"op": "click", "key": "dis_enable", "snap": "enabled_again"},
+    {"op": "down", "key": "dis_target"},
+    {"op": "key", "name": "D", "snap": "disabled_pressed"},
+    {"op": "up", "key": "dis_target"},
+    {"op": "move", "at": [2, 2]},
+    {"op": "click", "key": "dis_enable", "snap": "enabled_unpressed"}
+  ]
+}

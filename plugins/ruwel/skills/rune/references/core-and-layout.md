@@ -116,6 +116,9 @@ Key rules:
      subtree with `.instant_changes()` (not a nonexistent `.geometry_group()`).
    - `tx.instant()` leaves already-running animations toward unchanged targets moving. When switching sessions,
      documents, or tabs, call `tx.settle()` so in-flight scroll glides and springs land immediately.
+   - With Ruwel's `rune-keeps-motion.patch`, `El::keeps_motion()` is the opposite of `instant_changes()`: in a commit
+     that a handler made instant, the subtree's layout, opacity and entrances keep their motion while its colours and
+     everything outside it land. `tx.settle()` still lands it.
    - To disable motion on one element permanently, use `.motion(rune::Spring::NONE)` (`Spring::NONE` is a `const`) and
      `.transition(rune::Transition::none())` (`Transition::none()` is a `fn`).
 

@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.flow.Flow
 
@@ -19,6 +20,8 @@ class ControlState {
     @Volatile var hovered = false; private set
     @Volatile var pressed = false; private set
     @Volatile var focused = false; private set
+    /** Whether the control is disabled now. Jewel ends the hover and press of a disabled control. */
+    @Volatile var disabled = false; internal set
 
     fun record(interaction: Interaction) {
         when (interaction) {
@@ -31,7 +34,7 @@ class ControlState {
         }
     }
 
-    override fun toString() = "hovered=$hovered pressed=$pressed focused=$focused"
+    override fun toString() = "hovered=$hovered pressed=$pressed focused=$focused" + if (disabled) " disabled" else ""
 }
 
 /** The tracked controls of one fixture, by key. */
@@ -46,8 +49,10 @@ class ControlStates {
      * composition (each oracle window) gets a fresh source, which replaces the record of the last one.
      */
     @Composable
-    fun source(key: String): MutableInteractionSource {
+    fun source(key: String, enabled: Boolean = true): MutableInteractionSource {
         val source = remember { track(key) }
+        // A control a step disables loses its hover, so the state check must know it (#443).
+        SideEffect { source.state.disabled = !enabled }
         // A control can leave the window while the window stays, such as an item of a popup that
         // closed (#206): its last state no longer counts.
         DisposableEffect(source) { onDispose { states.remove(key, source.state) } }

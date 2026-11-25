@@ -1,0 +1,184 @@
+diff --git a/crates/rune/src/el/motion.rs b/crates/rune/src/el/motion.rs
+index 8d6a1f3cf46776f369c721025ae68c2343216492..ff74b0ba4a944fb388b71eea2e48d23e21424437 100644
+--- a/crates/rune/src/el/motion.rs
++++ b/crates/rune/src/el/motion.rs
+@@ -189,6 +189,20 @@ impl El {
+         self.cold_mut().animated_changes = true;
+         self
+     }
++    /// Keep this subtree's motion in a commit a handler made instant with [`Tx::instant`]: its
++    /// layout, opacity and offsets move on their springs, and the elements it gains or loses
++    /// enter and exit with their transitions, while the rest of the window lands at once. Its
++    /// colours still land at once, as the rest of the commit's do. An `El::instant_changes`
++    /// element inside it still lands its own changes. A [`Tx::settle`] commit, a commit no input
++    /// caused, the first frame and growth rows still land.
++    ///
++    /// A control whose handler calls `tx.instant()` so its own state changes draw in one frame,
++    /// and an app's section that the same press opens: mark the column that holds the section
++    /// and what moves with it, and the section grows in while the control snaps.
++    pub fn keeps_motion(mut self) -> Self {
++        self.cold_mut().keeps_motion = true;
++        self
++    }
+     /// How this element enters and exits when mounted or removed after the first frame
+     /// (default: [`Transition::opacity()`] — a 0.2 s enter and 0.15 s exit fade). Because
+     /// every element has this default fade, removing an element in an animated commit
+diff --git a/crates/rune/src/el/rare.rs b/crates/rune/src/el/rare.rs
+index aca7d5548e6f8a417b119e26d00f01721b1dfaa5..1aee52a9f595726658f4819f6fe8ada1ae2c2406 100644
+--- a/crates/rune/src/el/rare.rs
++++ b/crates/rune/src/el/rare.rs
+@@ -26,6 +26,8 @@ pub(crate) struct ElCold {
+     pub(crate) lead: Option<(Spring, Spring)>,
+     /// `El::animated_changes`: an ancestor's `El::instant_changes` stops here.
+     pub(crate) animated_changes: bool,
++    /// `El::keeps_motion`: this subtree keeps its motion in a `Tx::instant` commit.
++    pub(crate) keeps_motion: bool,
+     /// `El::ime_option_as_alt`.
+     pub(crate) option_as_alt: bool,
+     pub(crate) transition: Option<Box<Transition>>,
+@@ -77,6 +79,7 @@ impl Empty for ElCold {
+         opacity_motion: None,
+         lead: None,
+         animated_changes: false,
++        keeps_motion: false,
+         option_as_alt: false,
+         transition: None,
+         matched: None,
+diff --git a/crates/rune/src/runtime/commit/apply.rs b/crates/rune/src/runtime/commit/apply.rs
+index 490f420812cc1e3e3ff8948435a1e2945f501ed4..d6408e02f6a891f3909258a7840662dbb6f36bae 100644
+--- a/crates/rune/src/runtime/commit/apply.rs
++++ b/crates/rune/src/runtime/commit/apply.rs
+@@ -83,6 +83,9 @@ impl<S: 'static> Runtime<S> {
+         // What this commit mounts or unmounts, and rows new to a growth stack, appear and go at
+         // once when no input caused it (`Tx::unprompted`); what stays keeps its motion.
+         let cut = instant || tx.unprompted;
++        // `El::keeps_motion`: in a commit a handler made instant, and in no other, that subtree's
++        // layout and presence keep their motion. Its colours land with the commit.
++        let keeps_motion = tx.commit == Commit::Instant && !first && !concealing;
+         if tx.commit.snaps() && !first { self.commit_why |= crate::runtime::CommitWhy::INSTANT; }
+         // An instant change lands what it changes; motion an earlier change set going keeps on.
+         let keeps_flights = tx.commit.snaps() && !tx.commit.lands() && !first && !concealing;
+@@ -393,8 +396,9 @@ impl<S: 'static> Runtime<S> {
+             // An `El::instant_changes` element lands its changes, and those of what it holds;
+             // its own entrance and exit, and colours, stay with the commit, as do the entrances of
+             // an `El::animated_changes` subtree inside it.
+-            let enters_at_once = cut || (nodes[i].parent.is_some_and(|p| nodes[p].instant_changes) && nodes[i].instant_changes);
+-            let lands = instant || nodes[i].instant_changes;
++            let keeps = keeps_motion && nodes[i].keeps_motion;
++            let enters_at_once = (cut && !keeps) || tx.unprompted || (nodes[i].parent.is_some_and(|p| nodes[p].instant_changes) && nodes[i].instant_changes);
++            let lands = (instant && !keeps) || nodes[i].instant_changes;
+             let layout_instant = lands || row_like || tx.relayout || is_virtual
+                 || (!self.aspect_snap.is_empty() && self.aspect_snap.contains(&id));
+ 
+@@ -787,7 +791,7 @@ impl<S: 'static> Runtime<S> {
+                 let parent_remained_present =
+                     old_parent_id.is_none_or(|pid| self.node_index.get(&pid).is_some_and(|&i| i < present_len));
+                 if parent_remained_present {
+-                    let instant = instant || (old.instant_changes && old_parent_id.and_then(|pid| self.node_index.get(&pid)).is_some_and(|&p| nodes[p].instant_changes));
++                    let instant = (instant && !(keeps_motion && old.keeps_motion)) || (old.instant_changes && old_parent_id.and_then(|pid| self.node_index.get(&pid)).is_some_and(|&p| nodes[p].instant_changes));
+                     let rides_parent = old_parent_id.is_some_and(|p| exit_parents.contains(&p));
+                     if tx.commit.lands() || ((instant || tx.unprompted) && !rides_parent && !self.is_exiting(old.id)) || drew_nothing.get(oi).copied().unwrap_or(false) {
+                         self.scene.unmount(old.id);
+diff --git a/crates/rune/src/runtime/commit/flatten.rs b/crates/rune/src/runtime/commit/flatten.rs
+index 7b5add71be4ea52bc78e6d3248708eb131d864f9..c8fd949176c5e5d1f0f4e3f3aac2e15a58c6b280 100644
+--- a/crates/rune/src/runtime/commit/flatten.rs
++++ b/crates/rune/src/runtime/commit/flatten.rs
+@@ -436,6 +436,7 @@ fn flatten_owned(
+         in_row
+     };
+     let instant_changes = flags.has(ElFlags::INSTANT_CHANGES) || (parent.is_some_and(|p| nodes[p].instant_changes) && !el.cold.animated_changes);
++    let keeps_motion = el.cold.keeps_motion || parent.is_some_and(|p| nodes[p].keeps_motion);
+     let trace_namespace = el.cold.trace_namespace.or_else(|| parent.and_then(|p| nodes[p].trace_namespace));
+     let role = el.role_name();
+     let parent_flow = parent.map_or(crate::el::Flow::Ltr, |p| nodes[p].flow);
+@@ -550,6 +551,7 @@ fn flatten_owned(
+         in_row,
+         width_leads: flags.has(ElFlags::WIDTH_LEADS),
+         instant_changes,
++        keeps_motion,
+         streaming: flags.has(ElFlags::STREAMING),
+         whole: flags.has(ElFlags::WHOLE),
+         inert,
+@@ -644,6 +646,7 @@ fn flatten_ref(
+         in_row
+     };
+     let instant_changes = flags.has(ElFlags::INSTANT_CHANGES) || (parent.is_some_and(|p| nodes[p].instant_changes) && !el.cold.animated_changes);
++    let keeps_motion = el.cold.keeps_motion || parent.is_some_and(|p| nodes[p].keeps_motion);
+     let trace_namespace = el.cold.trace_namespace.or_else(|| parent.and_then(|p| nodes[p].trace_namespace));
+     let mut style: Cow<'_, CompactStyle> = Cow::Borrowed(&el.style);
+     if let Some(sx) = parent_sx {
+@@ -755,6 +758,7 @@ fn flatten_ref(
+         in_row,
+         width_leads: flags.has(ElFlags::WIDTH_LEADS),
+         instant_changes,
++        keeps_motion,
+         streaming: flags.has(ElFlags::STREAMING),
+         whole: flags.has(ElFlags::WHOLE),
+         inert,
+diff --git a/crates/rune/src/runtime/commit/memo_reuse.rs b/crates/rune/src/runtime/commit/memo_reuse.rs
+index c45fe670ac27907eb0fb4d953b4172288d83d41b..74cf2a3039abcb074700eca1a2762e6b9b157025 100644
+--- a/crates/rune/src/runtime/commit/memo_reuse.rs
++++ b/crates/rune/src/runtime/commit/memo_reuse.rs
+@@ -9,6 +9,7 @@ pub(crate) struct InheritedFlatten {
+     pub(super) in_row: RowLayout,
+     pub(super) parent_is_stack: bool,
+     pub(super) instant_changes: bool,
++    pub(super) keeps_motion: bool,
+     pub(super) inert: bool,
+     /// The parent's flow (`El::dir`).
+     pub(super) flow: crate::el::Flow,
+@@ -247,7 +248,7 @@ pub(super) fn same_visual(a: &Visual, b: &Visual) -> bool {
+ fn same_el_cold(a: &crate::el::ElCold, b: &crate::el::ElCold) -> bool {
+     let crate::el::ElCold {
+         focus, looping, trace_name, trace_namespace, role, label, live, above, motion, opacity_motion, lead,
+-        animated_changes, option_as_alt, transition, matched, scroll, scroll_axes, sticky, scroll_edges, growth, virtual_estimate, virtual_rows,
++        animated_changes, keeps_motion, option_as_alt, transition, matched, scroll, scroll_axes, sticky, scroll_edges, growth, virtual_estimate, virtual_rows,
+         virtual_rows_version, glide, input, time_scale, help, help_cut, help_side, material, aspect_fit, list_disc, a11y,
+         expanded_memo: _,
+         #[cfg(debug_assertions)]
+@@ -267,7 +268,7 @@ fn same_el_cold(a: &crate::el::ElCold, b: &crate::el::ElCold) -> bool {
+         && a.motion == *motion
+         && opt_box_eq(&a.opacity_motion, opacity_motion)
+         && a.lead == *lead
+-        && a.animated_changes == *animated_changes
++        && a.animated_changes == *animated_changes && a.keeps_motion == *keeps_motion
+         && a.option_as_alt == *option_as_alt
+         && opt_box_eq(&a.transition, transition)
+         && a.matched == *matched
+@@ -485,6 +486,7 @@ pub(super) fn inherited_for(
+ ) -> (InheritedFlatten, Option<Rc<(Anim, Anim)>>) {
+     let parent_is_stack = parent.is_some_and(|p| nodes[p].growth.is_some());
+     let instant_changes = parent.is_some_and(|p| nodes[p].instant_changes);
++    let keeps_motion = parent.is_some_and(|p| nodes[p].keeps_motion);
+     let inert = parent.is_some_and(|p| nodes[p].inert);
+     let trace_namespace = parent.and_then(|p| nodes[p].trace_namespace);
+     let hover_within = parent.and_then(|p| nodes[p].hover_within.clone());
+@@ -494,6 +496,7 @@ pub(super) fn inherited_for(
+             in_row,
+             parent_is_stack,
+             instant_changes,
++            keeps_motion,
+             inert,
+             flow: parent.map_or(crate::el::Flow::Ltr, |p| nodes[p].flow),
+             directed: parent.is_some_and(|p| nodes[p].directed),
+diff --git a/crates/rune/src/runtime/types.rs b/crates/rune/src/runtime/types.rs
+index 2381f0f8fd74d62d3fef97ed9ad4f1b8261c9c50..81ca48f3df64454a43f7e33c47e41440003d6408 100644
+--- a/crates/rune/src/runtime/types.rs
++++ b/crates/rune/src/runtime/types.rs
+@@ -122,6 +122,8 @@ pub(crate) struct Node {
+     pub(super) width_leads: bool,
+     /// Inside an `El::instant_changes` element, or one itself.
+     pub(super) instant_changes: bool,
++    /// Inside an `El::keeps_motion` element, or one itself.
++    pub(super) keeps_motion: bool,
+     pub(super) streaming: bool,
+     pub(super) whole: bool,
+     /// Inside an `El::inert` subtree (this element or an ancestor).
+@@ -208,6 +210,7 @@ impl Node {
+             in_row: RowLayout::Free,
+             width_leads: false,
+             instant_changes: false,
++            keeps_motion: false,
+             streaming: false,
+             whole: false,
+             inert: false,

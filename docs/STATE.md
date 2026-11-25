@@ -93,6 +93,62 @@ The `remount` behaviour fixture (`rune-intui/src/fixtures/remount.rs`, and
 `jewel-oracle/src/main/kotlin/fixtures/RemountFixture.kt`) removes a focused button and adds it back,
 and compares the focus, the clicks and the image with Jewel's at each step.
 
+## A control removed or disabled during a gesture
+
+What `Ix` holds for a control that goes, or is disabled, while the pointer is on it, it is pressed
+or it has the focus (#443). Each line is checked frame by frame in
+`rune-intui/src/ruwel/scoped_motion_tests.rs`.
+
+**Removed while pressed** (`a_control_removed_while_pressed_comes_back_unpressed`):
+
+- Rune draws nothing of it from the frame of the commit that removes it: an instant commit plays no
+  exit.
+- Rune ends its hover, and its focus goes nowhere (`rune-focus-fallback.patch`).
+- The release that follows clicks nothing, as in Compose, where a node that left the composition
+  gets no more input.
+- `Ix` keeps the press and the focus of the removed key, as Rune tells no handler of the element
+  that goes. Nothing draws them. Code that reads `Ix::pressed` or `Ix::focused` directly sees the
+  removed key until the control mounts again or another control takes the press or the focus.
+- As it mounts again, `Ix` drops both in that commit (see [A control that unmounts](#a-control-that-unmounts)):
+  it draws unpressed and unfocused in its first frame back, and hovered in the next if the pointer
+  is on it.
+
+**Disabled while hovered, focused or pressed**
+(`a_control_disabled_while_hovered_and_focused_draws_disabled_at_once`,
+`a_control_disabled_while_pressed_drops_the_press_on_release`). Jewel's `hoverable`, `clickable` and
+`focusable` end their hover, press and focus when `enabled` turns false, and so does Ruwel:
+
+- `Ix` drops the hover and the press in the commit that disables the control, so it draws as a
+  disabled control at rest from the first frame. Rune tells the element nothing, so `interactive`
+  gives a disabled control that `Ix` still holds a child of no size, with a mount handler that drops
+  them: the child mounts in that commit, and goes once `Ix` no longer holds the control.
+- Rune takes the focus from the disabled element in the next frame, and `Ix` hears it through
+  `on_focus_change`, which a disabled control keeps.
+- The release of a press that began on it clicks nothing.
+- `Ix::state` also reports a disabled control as neither hovered nor pressed.
+- Enabled again with the pointer still on it, it is hovered after the pointer next moves. The
+  `disable` fixture enables it with the pointer away, so this case is not compared with Jewel.
+
+The `disable` behaviour fixture (`rune-intui/src/fixtures/disable.rs`, and
+`jewel-oracle/src/main/kotlin/fixtures/DisableFixture.kt`) disables a focused button under the
+pointer, and a pressed one, and compares the focus, the hover, the clicks and the image with Jewel's
+at each step (`scenarios/disable/under_the_pointer.json`).
+
+## What a press snaps
+
+Every Ruwel handler that changes `Ix` or a control's value calls `tx.instant()`. Rune applies it to
+the whole commit, the app's own changes in the same handler too. An app that wants a section the
+press opens to animate marks it with `El::keeps_motion` (see
+[A checkbox that opens an animated section](controls.md#a-checkbox-that-opens-an-animated-section)):
+
+```mermaid
+flowchart LR
+    press["press on a checkbox"] --> h["Ruwel's handler:<br/>tx.instant(), Ix, on_toggle"]
+    h --> c["one commit"]
+    c --> out["outside keeps_motion:<br/>layout, entrances and colours land"]
+    c --> keep["inside keeps_motion:<br/>layout and entrances move on springs,<br/>colours land"]
+```
+
 ## The two priority rules
 
 Jewel has two orders in which state flags win. Ruwel has both on `ComponentState`, and nowhere else:
@@ -237,6 +293,7 @@ This is not covered yet:
 | `TitleBarFixtureTest` (oracle) | The Jewel fixture draws `background` in a focused window and `inactiveBackground` otherwise; the border stays. |
 | Parity scenario `title_bar/inactive_window` | Tree, behaviour and pixels against Jewel: an active, an inactive and an active again frame. |
 | Parity scenario `buttons/inactive_window` | Tree, behaviour and pixels against Jewel, headless and on screen: focus OK with a click, deactivate, capture, move to Cancel, capture, reactivate, capture. |
+| `scoped_motion_tests` | A press on a checkbox or button that opens a `keeps_motion` section: the control draws its end state in the first frame while the section animates. A control removed while pressed, disabled while hovered and focused, and disabled while pressed, frame by frame. |
 | `interaction::tests` | The two rules over all 32 combinations of enabled, focused, hovered, pressed and active, and how `Ix` reports window activation. |
 
 The table rows are Jewel's `when` blocks written out, not generated from Ruwel's code. A change to
