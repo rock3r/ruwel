@@ -60,6 +60,12 @@ desktop someone uses, ask the owner and wait for their OK before you run it.
 
 ## Pull requests
 
+- Every PR carries its own proof that the change works: tests that fail without it, and
+  screenshots, a short recording, logs or measured numbers in the description (use the
+  pr-asset-upload skill for images). The reviewing agent and Codex check that proof, not only the
+  diff. A PR without proof goes back to its author.
+- The gate workflow is a quick sanity check (under 10 minutes). The nightly run on `main` does the
+  heavy on-screen checks; fix what it finds on `main`. See `docs/CI.md`.
 - Use the babysit-pr skill (`.agents/skills/babysit-pr/`) on every PR you open. Its Ruwel addendum
   is in `references/addendum.md`.
 - Codex reviews every PR. If the review does not start, comment `@codex review`.

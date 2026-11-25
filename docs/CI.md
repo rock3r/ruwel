@@ -44,25 +44,42 @@ artefact. The last step of each job fails the job if any step failed.
 
 ## The gate workflow
 
-The on-screen gate for a PR can also run on the test Mac, so the Jewel windows open there and not on
-someone's working Mac. The workflow is `.github/workflows/gate.yml`. Start it with:
+The gate is a quick sanity check for a PR, not its proof. Each PR carries its own proof that the
+change works: tests that fail without it, and screenshots, recordings, logs or measurements in the
+description. The reviewing agent and Codex check that proof. The nightly run on `main` does the
+heavy on-screen checks, and what it finds is fixed on `main`.
+
+The workflow is `.github/workflows/gate.yml`, on the test Mac's `ruwel-gui` runner. Start it with:
 
 ```sh
-gh workflow run gate.yml -R rock3r/ruwel -f sha=<full commit SHA> [-f merge_main=true]
+gh workflow run gate.yml -R rock3r/ruwel -f sha=<full commit SHA> [-f merge_main=true] [-f full=true]
 ```
 
-It runs the local gate from `AGENTS.md` on the `ruwel-gui` runner: `cargo test`, Clippy, the
-oracle's tests, the tests in `tools/` and `scenarios/`, `tools/check_complete.py`, and
-`./run_parity.sh` with no OS focus. The
-golden cache on the test Mac is the same one the nightly run refreshes. With `merge_main`, the commit
-is merged with the current `main` first, on the runner only.
+By default it runs the quick check, which should take under 10 minutes:
+
+- `cargo test` and Clippy;
+- the oracle's tests, which Gradle skips when nothing they read changed;
+- the tests in `tools/` and `scenarios/`, without the web build (the nightly's `linux-and-web` job
+  builds it);
+- `tools/check_complete.py`.
+
+It runs no parity: the parity allowances are written for the on-screen goldens, so a headless-only
+run reports hundreds of expected differences and takes about 16 minutes. The quick check keeps its
+cargo build in `~/.cache/ruwel-gate-target` on the runner, because restoring the actions cache took
+about 10 minutes.
+
+With `full=true` it runs the whole local gate from `AGENTS.md` instead, with the on-screen goldens
+and no OS focus. That takes an hour or more when the oracle changes, because every fixture is
+captured again. Use it only for a risky change that needs an on-screen answer before it merges.
+The golden cache on the test Mac is the same one the nightly run refreshes. With `merge_main`, the
+commit is merged with the current `main` first, on the runner only.
 
 The runner is a persistent desktop session, and the nightly run never runs branch code on it. The
 gate workflow is the one exception, with two limits: only people with write access to
 `rock3r/ruwel` can start it, and it refuses a commit that is on no branch of `rock3r/ruwel` (for
 example a commit from a fork).
 
-The gate run also appends its unstable goldens to the instability log, which it shares with the
+A full gate run also appends its unstable goldens to the instability log, which it shares with the
 nightly run, and shows the same instability part in its summary.
 
 The run summary shows each step's exit code, the parity result and the golden instability. The

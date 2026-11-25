@@ -1,6 +1,10 @@
-# The on-screen quality gate for one commit, run on the test Mac's desktop runner on request. It runs
-# the same ./run_parity.sh as the local gate in AGENTS.md (no OS focus, golden cache on), so the
-# Jewel windows open on the test Mac instead of on someone's working Mac. See docs/CI.md.
+# The quality gate for one commit, run on the test Mac's desktop runner on request. By default it is a
+# quick sanity check (target: under 10 minutes): Rust tests, Clippy, the oracle's tests, the tool
+# tests and the completeness check, with no parity run. The author's proof in the PR and the
+# reviewers are the real check, and the nightly run does the heavy on-screen work. With
+# `full: true` it runs the whole local gate from AGENTS.md instead, with the on-screen goldens (no
+# OS focus, golden cache on): use that for a risky change that needs an on-screen answer before it
+# merges. See docs/CI.md.
 #
 # Only people with write access to rock3r/ruwel can start it (workflow_dispatch), and it checks out
 # only commits that are on a branch of rock3r/ruwel itself, never a fork. The runner is a persistent
@@ -16,6 +20,10 @@ on:
         type: string
       merge_main:
         description: "Merge the current main into the commit first (local only, never pushed)"
+        type: boolean
+        default: false
+      full:
+        description: "Run the full gate with the on-screen goldens (slow: an hour or more) instead of the quick sanity check"
         type: boolean
         default: false
 
@@ -87,11 +95,8 @@ jobs:
           path: vendor
           key: vendor-${{ runner.os }}-${{ hashFiles('setup.sh', '*.patch', 'jewel-oracle/jewel.properties') }}
 
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rune-intui
-          shared-key: gate-macos
+      # No actions cache for cargo: restoring it took about 10 minutes. The quick check keeps its
+      # build in ~/.cache/ruwel-gate-target on this persistent runner (see the quality gate step).
 
       - uses: actions/setup-java@v4
         with:
@@ -109,15 +114,24 @@ jobs:
       # The local gate from AGENTS.md. The golden cache lives in ~/Library/Caches/ruwel/goldens on
       # this machine and is shared with the nightly run, which refreshes it with --fresh.
       - name: Quality gate
+        env:
+          FULL: ${{ inputs.full }}
+          # The quick check leaves the web build to the nightly's linux-and-web job.
+          RUWEL_SKIP_WEB_CHECK: ${{ inputs.full && '0' || '1' }}
         run: |
           set +e
           s=0
+          echo "mode=$([ "$FULL" = true ] && echo full || echo quick)" >> gate-status.txt
+          # The quick check keeps its cargo build in a folder of its own on this persistent runner.
+          # The full gate builds in rune-intui/target, where tools/front_app.py expects Ruwel's binaries.
+          [ "$FULL" = true ] || export CARGO_TARGET_DIR="$HOME/.cache/ruwel-gate-target"
           (cd rune-intui && cargo test) 2>&1 | tee out-cargo-test.log; t=${PIPESTATUS[0]}; [ $t -eq 0 ] || s=$t
           echo "step=cargo-test status=$t" >> gate-status.txt
           (cd rune-intui && cargo clippy --all-targets -- -D warnings) 2>&1 | tee out-clippy.log; t=${PIPESTATUS[0]}; [ $t -eq 0 ] || s=$t
           echo "step=clippy status=$t" >> gate-status.txt
           if [ -z "${JAVA_HOME:-}" ]; then JAVA_HOME=$(ls -d "$HOME"/.gradle/jdks/*/jdk-*/Contents/Home 2>/dev/null | head -1); export JAVA_HOME; fi
-          (cd jewel-oracle && ./gradlew --no-daemon test --rerun-tasks) 2>&1 | tee out-oracle-tests.log; t=${PIPESTATUS[0]}; [ $t -eq 0 ] || s=$t
+          # The full gate reruns the oracle's tests; the quick one lets Gradle skip what has not changed.
+          (cd jewel-oracle && ./gradlew --no-daemon test $([ "$FULL" = true ] && echo --rerun-tasks)) 2>&1 | tee out-oracle-tests.log; t=${PIPESTATUS[0]}; [ $t -eq 0 ] || s=$t
           echo "step=oracle-tests status=$t" >> gate-status.txt
           for f in tools/test_*.py scenarios/test_*.py; do
             python3 "$f" > "out-$(basename "$f" .py).log" 2>&1; t=$?; [ $t -eq 0 ] || s=$t
@@ -125,15 +139,17 @@ jobs:
           done
           python3 tools/check_complete.py > out-check-complete.log 2>&1; t=$?; [ $t -eq 0 ] || s=$t
           echo "step=check-complete status=$t" >> gate-status.txt
-          ./run_parity.sh 2>&1 | tee out-parity.log; t=${PIPESTATUS[0]}; [ $t -eq 0 ] || s=$t
-          echo "step=parity status=$t" >> gate-status.txt
+          if [ "$FULL" = true ]; then
+            ./run_parity.sh 2>&1 | tee out-parity.log; t=${PIPESTATUS[0]}; [ $t -eq 0 ] || s=$t
+            echo "step=parity status=$t" >> gate-status.txt
+          fi
           exit $s
 
       # One line per unstable golden of this run, appended to the log in the golden cache, which the
       # nightly run also writes (issue #369, docs/GOLDEN_CACHE.md). The artefacts keep a copy.
       # Bookkeeping only: a failure here must not fail the gate.
       - name: Record golden instability
-        if: always()
+        if: always() && inputs.full
         continue-on-error: true
         run: |
           python3 tools/golden_instability.py record --parity-log out-parity.log --workflow gate \
