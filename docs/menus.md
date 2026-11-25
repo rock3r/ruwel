@@ -14,17 +14,11 @@ menu ([context-menus.md](context-menus.md)).
 
 ## Using it
 
-The menu and its opener are two elements, because the menu has to sit at the window root, after
-everything it covers. The opener hands its keys to the menu while the menu is open:
+A button that opens a menu is one call, `MenuButton`. The app keeps one `MenuButtonState` for it,
+with whether the menu is open and which submenus are open:
 
 ```rust
-fn props() -> MenuProps<App> {
-    MenuProps {
-        key: "edit_menu", anchor: "edit", alignment: HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
-        state: |s| &s.edit_menu, state_mut: |s| &mut s.edit_menu,
-        on_dismiss: Rc::new(|s: &mut App, _mode, tx| { s.edit_open = false; popup::closed(s, tx) }),
-    }
-}
+struct App { ix: Ix, edit: MenuButtonState, /* ... */ }
 
 fn entries() -> Vec<MenuEntry<App>> {
     let find = Submenu::new("find", "find_menu", "Find", vec![
@@ -36,6 +30,44 @@ fn entries() -> Vec<MenuEntry<App>> {
         MenuEntry::Submenu(find),
         MenuEntry::Item(MenuItem::new("line", "Go to Line…", |s| s.go_to_line()).enabled(false)),
     ]
+}
+
+let edit = MenuButton::new("edit", "Edit", |s: &App| &s.edit, |s: &mut App| &mut s.edit)
+    .entries(entries())
+    .view(s, cx, t);
+toolbar = toolbar.child(edit.button);
+// ... later, at the window root, after everything the menu covers:
+root = root.children(edit.menu);
+```
+
+`view` returns the button and, while the menu is open, the menu. The menu is a native popup, and
+Rune places a native popup in window points, so the menu has to hang from the window root: put
+`edit.menu` there. It is `None` while the menu is closed.
+
+The button is an outlined button, and the menu opens below it, at its start. `kind`, `enabled`,
+`alignment`, `menu_key` (the popup's key, `<key>.menu` by default) and `container_key` change that.
+The menu needs no `Icons` from the app: without them, it draws the items' icons and the submenus'
+chevrons with Ruwel's own embedded icons. An app that has its own `Icons` passes them with
+`.icons(&icons)`.
+
+`MenuButton` only puts Jewel's button and Jewel's `PopupMenu` together, as Jewel's samples do; Jewel
+has no component of this name. It keeps everything the pieces below do: the keys go to the menu
+while it is open, a dismissal closes the menu and resets its state, and the button has the focus
+again after.
+
+### The pieces
+
+For a menu that a button can't open with `MenuButton`, such as a menu anchored somewhere else, use
+the pieces `MenuButton` is made of. The menu and its opener are two elements. The opener hands its
+keys to the menu while the menu is open:
+
+```rust
+fn props() -> MenuProps<App> {
+    MenuProps {
+        key: "edit_menu", anchor: "edit", alignment: HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
+        state: |s| &s.edit_menu, state_mut: |s| &mut s.edit_menu,
+        on_dismiss: Rc::new(|s: &mut App, _mode, tx| { s.edit_open = false; popup::closed(s, tx) }),
+    }
 }
 
 let edit = button(s, t, "edit", "Edit", ButtonKind::Outlined, true, |s| { s.edit_open = true; popup::opened(s, "edit_menu") });
@@ -183,6 +215,10 @@ None known.
   `PopupSubmenusNarrowFixture.kt`): a window too narrow for the submenu, which covers its menu. Its
   scenario takes snapshots with the submenu over the menu. The pixel check leaves out the parts of
   a control that a popup over it covers (#263), and judges that popup's own pixels instead.
+- Unit tests in `menu.rs` check `MenuButton` headless: a click opens its menu below it with its
+  entries, an item picked runs and closes it, the keys go to the menu, Escape and a click outside
+  close it and reset its state, a disabled button opens nothing, and the menu draws its icons
+  without the app's `Icons`.
 - Unit tests in `menu_position.rs` check both position providers in device pixels, and unit tests
   in `menu.rs` check that a passive item takes no focus and that the menu's 1 pt border draws over
   its clipped content without shifting item bounds.

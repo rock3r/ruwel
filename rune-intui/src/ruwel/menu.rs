@@ -513,6 +513,165 @@ pub fn popup_menu_placed<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &
     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).children(layers)
 }
 
+thread_local! {
+    /// The icons of a [`MenuButton`] that was given none: the embedded icons (and natively the JAR).
+    /// Natively they are decoded as they are drawn ([`Icons::blocking`]), so a submenu's chevron and
+    /// the items' icons show in the first frame. Nothing wakes the window for them or advances their
+    /// clock: an animated icon stays on its first frame, and on the web, where a draw cannot wait
+    /// for its icon (`Image::wait`), an icon shows only in a frame drawn after it was decoded. An app
+    /// with animated icons, or on the web, passes its own [`Icons`] with [`MenuButton::icons`].
+    static DEFAULT_ICONS: Icons = default_icons();
+}
+
+/// [`DEFAULT_ICONS`]: blocking natively only, as [`Icons::blocking`] is.
+fn default_icons() -> Icons {
+    let icons = Icons::new(std::sync::Arc::new(|| {}));
+    #[cfg(not(target_arch = "wasm32"))]
+    let icons = icons.blocking();
+    icons
+}
+
+/// What a [`MenuButton`] keeps in the app's state: whether its menu is open, and the menu's
+/// [`MenuState`] (its open submenus and input mode). One field of this type is all the state a menu
+/// button needs.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MenuButtonState {
+    pub open: bool,
+    pub menu: MenuState,
+}
+
+/// A button that opens a popup menu below it, in one call: the button, its click that opens the
+/// menu (`popup::opened`), the opener that hands the keys to the menu ([`menu_opener`]), the menu's
+/// [`MenuProps`] with an `on_dismiss` that closes it (`popup::closed`), and the menu itself
+/// ([`popup_menu`]), all from one description and one [`MenuButtonState`] in the app.
+///
+/// ```ignore
+/// let easel = MenuButton::new("menubar.easel", "Easel", |s: &App| &s.easel_menu, |s: &mut App| &mut s.easel_menu)
+///     .entries(easel_entries(s))
+///     .view(s, cx, t);
+/// bar = bar.child(easel.button);
+/// // ...
+/// root = root.children(easel.menu);
+/// ```
+///
+/// The menu is a native popup (#389), which Rune places in window points, so it must hang from the
+/// window root, after everything it covers: [`MenuButtonView::menu`] is the element to attach there
+/// while the menu is open, and `None` while it is closed. Jewel has no component of this name: its
+/// samples open a `PopupMenu` from an `OutlinedButton` the same way, and this helper only puts the
+/// two together. The button is Jewel's button and the menu is Jewel's `PopupMenu`, unchanged.
+///
+/// For more control (a menu anchored somewhere else, a split button, a context menu), use the pieces
+/// themselves: [`MenuProps`], [`menu_opener`] and [`popup_menu`].
+pub struct MenuButton<'a, S, A, M> {
+    key: UiKey,
+    menu_key: UiKey,
+    label: super::Label,
+    kind: super::ButtonKind,
+    enabled: bool,
+    alignment: HorizontalAlignment,
+    container_key: Option<UiKey>,
+    state: A,
+    state_mut: M,
+    entries: Vec<MenuEntry<S>>,
+    icons: Option<&'a Icons>,
+}
+
+/// What [`MenuButton::view`] builds: the button, to put where it sits, and the menu while it is
+/// open, to attach at the window root after everything it covers.
+pub struct MenuButtonView {
+    pub button: El,
+    pub menu: Option<El>,
+}
+
+impl<'a, S, A, M> MenuButton<'a, S, A, M>
+where S: HasIx, A: Fn(&S) -> &MenuButtonState + Copy + 'static, M: Fn(&mut S) -> &mut MenuButtonState + Copy + 'static {
+    /// The menu button keyed `key`, showing `label`, whose [`MenuButtonState`] `state` and
+    /// `state_mut` reach in the app. It is an outlined button, enabled, with an empty menu keyed
+    /// `<key>.menu`, at the start of the button.
+    pub fn new(key: impl Into<UiKey>, label: impl Into<super::Label>, state: A, state_mut: M) -> Self {
+        let key: UiKey = key.into();
+        let menu_key = UiKey::from(format!("{key}.menu"));
+        MenuButton { key, menu_key, label: label.into(), kind: super::ButtonKind::Outlined, enabled: true, alignment: HorizontalAlignment::START,
+                     container_key: None, state, state_mut, entries: Vec::new(), icons: None }
+    }
+
+    /// The menu's entries.
+    pub fn entries(self, entries: Vec<MenuEntry<S>>) -> Self { MenuButton { entries, ..self } }
+    /// The button's kind: outlined by default.
+    pub fn kind(self, kind: super::ButtonKind) -> Self { MenuButton { kind, ..self } }
+    /// Whether the button is enabled. A disabled button opens no menu. A menu that is open as its
+    /// button is disabled stays open, with its keys, until it is dismissed.
+    pub fn enabled(self, enabled: bool) -> Self { MenuButton { enabled, ..self } }
+    /// The menu's key, the popup's: `<key>.menu` by default.
+    pub fn menu_key(self, key: impl Into<UiKey>) -> Self { MenuButton { menu_key: key.into(), ..self } }
+    /// Where the menu sits along the button: at its start by default.
+    pub fn alignment(self, alignment: HorizontalAlignment) -> Self { MenuButton { alignment, ..self } }
+    /// The key of the menu's container, as [`MenuProps::container_key`].
+    pub fn container_key(self, key: impl Into<UiKey>) -> Self { MenuButton { container_key: Some(key.into()), ..self } }
+    /// The app's icons, to draw the items' icons and the submenus' chevrons with. Without them, the
+    /// menu draws them with Ruwel's own embedded icons, which nothing wakes the window for: pass the
+    /// app's own for animated icons, and on the web.
+    pub fn icons(self, icons: &'a Icons) -> Self { MenuButton { icons: Some(icons), ..self } }
+
+    /// The [`MenuProps`] of the menu: anchored to the button, which has the focus again as it closes,
+    /// and closed by a dismissal, which calls `popup::closed`.
+    pub fn props(&self) -> MenuProps<S, impl MenuStateRef<S> + use<'a, S, A, M>, impl MenuStateMut<S> + use<'a, S, A, M>> {
+        let (state, state_mut) = (self.state, self.state_mut);
+        MenuProps {
+            key: self.menu_key.clone(), anchor: self.key.clone(), alignment: self.alignment, focus_anchor_on_close: true,
+            container_key: self.container_key.clone(),
+            state: menu_state(move |s: &S| &state(s).menu), state_mut: menu_state_mut(move |s: &mut S| &mut state_mut(s).menu),
+            on_dismiss: Rc::new(move |s: &mut S, _, tx: &mut Tx| { state_mut(s).open = false; popup::closed(s, tx) }),
+        }
+    }
+
+    /// The button, and the menu while it is open.
+    #[track_caller]
+    pub fn view(self, s: &S, cx: &Cx<S>, t: &Theme) -> MenuButtonView {
+        let props = self.props();
+        let (state, state_mut, menu_key) = (self.state, self.state_mut, self.menu_key.clone());
+        let button = super::button::button(s, t, self.key.clone(), self.label.clone(), self.kind, self.enabled, move |s: &mut S| {
+            if state_mut(s).open { return }
+            state_mut(s).open = true;
+            popup::opened(s, menu_key.clone());
+        });
+        let open = state(s).open;
+        let menu = open.then(|| match self.icons {
+            Some(icons) => popup_menu(cx, s, t, icons, props.clone(), self.entries.clone()),
+            None => DEFAULT_ICONS.with(|icons| popup_menu(cx, s, t, icons, props.clone(), self.entries.clone())),
+        });
+        // A menu whose button is disabled under it needs no opener: as a focusable popup it is a key
+        // layer, which takes the keys while it is open (`popup` module docs).
+        let button = if self.enabled { menu_opener(button, self.key, move |s: &S| state(s).open, &props, self.entries) } else { button };
+        MenuButtonView { button, menu }
+    }
+}
+
+impl<S> Clone for MenuItem<S> {
+    fn clone(&self) -> Self {
+        MenuItem { key: self.key.clone(), text: self.text.clone(), icon: self.icon, keybinding: self.keybinding, enabled: self.enabled,
+                   selected: self.selected, on_click: self.on_click.clone(), caller: self.caller }
+    }
+}
+
+impl<S> Clone for Submenu<S> {
+    fn clone(&self) -> Self {
+        Submenu { key: self.key.clone(), popup_key: self.popup_key.clone(), text: self.text.clone(), icon: self.icon, enabled: self.enabled,
+                  entries: self.entries.clone(), caller: self.caller }
+    }
+}
+
+impl<S> Clone for MenuEntry<S> {
+    fn clone(&self) -> Self {
+        match self {
+            MenuEntry::Item(i) => MenuEntry::Item(i.clone()),
+            MenuEntry::Submenu(m) => MenuEntry::Submenu(m.clone()),
+            MenuEntry::Passive(f) => MenuEntry::Passive(f.clone()),
+            MenuEntry::Separator => MenuEntry::Separator,
+        }
+    }
+}
+
 /// One level of the menu: the menu itself (`depth` 0) or a submenu, as a popup keyed `key`.
 #[allow(clippy::too_many_arguments)]
 fn menu_level<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>, s: &S, t: &Theme, icons: &Icons, p: &MenuProps<S, A, M>, tree: &Rc<Vec<MenuEntry<S>>>, depth: usize,
@@ -1052,5 +1211,166 @@ mod tests {
             let _ = separator(ms);
             assert_eq!(ms, &t.menu);
         }
+    }
+
+    /// An app with one menu button and nothing else: one `MenuButtonState` and one call (#538).
+    #[derive(Default)]
+    struct Mb { ix: Ix, file: MenuButtonState, picked: Vec<&'static str>, enabled: bool, disable_when_open: bool }
+    impl HasIx for Mb {
+        fn ix(&self) -> &Ix { &self.ix }
+        fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+    }
+
+    /// New and Open with icons, a separator, and a Recent submenu.
+    fn file_entries() -> Vec<MenuEntry<Mb>> {
+        use crate::ruwel::icons::AllIconsKeys::Actions;
+        vec![
+            MenuEntry::Item(MenuItem::new("file_new", "New", |s: &mut Mb| s.picked.push("New")).icon(Actions::Copy)),
+            MenuEntry::Item(MenuItem::new("file_open", "Open", |s: &mut Mb| s.picked.push("Open")).icon(Actions::MenuPaste)),
+            MenuEntry::Separator,
+            MenuEntry::Submenu(Submenu::new("file_recent", "file_recent_menu", "Recent", vec![
+                MenuEntry::Item(MenuItem::new("file_recent_a", "a.txt", |s: &mut Mb| s.picked.push("a.txt"))),
+            ])),
+        ]
+    }
+
+    /// The app's whole view: the button in a row, and its menu at the root while it is open. No
+    /// `Icons` anywhere.
+    fn mb_view(s: &Mb, cx: &mut Cx<Mb>) -> El {
+        let t = &Theme::light();
+        let file = MenuButton::new("file", "File", |s: &Mb| &s.file, |s: &mut Mb| &mut s.file)
+            .entries(file_entries()).enabled(s.enabled && !(s.disable_when_open && s.file.open)).view(s, cx, t);
+        col().w_full().h_full().padding(16.0).child(row().child(file.button)).children(file.menu)
+    }
+
+    /// The app with its button enabled.
+    fn mb_runtime() -> Runtime<Mb> {
+        let mut rt = crate::ruwel::fonts::runtime(Mb { enabled: true, ..Mb::default() }, mb_view, (320.0, 240.0), Env::new(false, 2.0));
+        settle_mb(&mut rt);
+        rt
+    }
+    fn settle_mb(rt: &mut Runtime<Mb>) { for _ in 0..10 { rt.frame(1.0 / 60.0); } }
+    fn click_mb(rt: &mut Runtime<Mb>, key: &str) {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is not on screen"));
+        rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
+        settle_mb(rt);
+    }
+    fn press_mb(rt: &mut Runtime<Mb>, k: Key) {
+        rt.key(KeyEvent { key: k.clone(), mods: Mods::default() }); rt.key_up(KeyEvent { key: k, mods: Mods::default() });
+        settle_mb(rt);
+    }
+
+    /// A click on a menu button opens its menu below it, as a native popup keyed `<key>.menu`,
+    /// with its entries, and the popup layer knows it is open.
+    #[test]
+    fn a_menu_button_opens_its_menu_on_click() {
+        let mut rt = mb_runtime();
+        assert!(rt.find("file.menu").is_none(), "the menu is closed at first");
+        click_mb(&mut rt, "file");
+        assert!(rt.state.file.open, "the click opened the menu");
+        assert_eq!(rt.state.ix.popup.as_deref(), Some("file.menu"), "the popup layer knows the menu is open");
+        for k in ["file.menu", "file_new", "file_open", "file_recent"] { assert!(rt.find(k).is_some(), "{k} is shown") }
+        let els = rt.elements();
+        let rect = |k: &str| els.iter().find(|e| e.key.as_deref() == Some(k)).unwrap().rect;
+        let (button, menu) = (rect("file"), rect("file.menu"));
+        assert!(menu[1] >= button[1] + button[3], "the menu is below the button: {menu:?} vs {button:?}");
+        assert!((menu[0] - button[0]).abs() < 1.0, "the menu starts at the button's start: {menu:?} vs {button:?}");
+        // A second click while it is open is a click outside the menu, which closes it.
+        click_mb(&mut rt, "file");
+        assert!(!rt.state.file.open, "a click on the button closes its open menu");
+    }
+
+    /// A click on an item runs it and closes the menu, and the button has the focus again.
+    #[test]
+    fn a_menu_button_runs_the_picked_item_and_closes() {
+        let mut rt = mb_runtime();
+        click_mb(&mut rt, "file");
+        click_mb(&mut rt, "file_open");
+        assert_eq!(rt.state.picked, ["Open"]);
+        assert_eq!(rt.state.file, MenuButtonState::default(), "the menu closed and its state was reset");
+        assert!(rt.find("file.menu").is_none(), "the menu is gone");
+        assert_eq!(rt.state.ix.popup, None);
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("file"), "the button has the focus again");
+    }
+
+    /// The keys go to the open menu: Down moves through the items, Right opens the submenu, and
+    /// Enter runs the submenu's item.
+    #[test]
+    fn a_menu_button_hands_its_keys_to_the_menu() {
+        let mut rt = mb_runtime();
+        click_mb(&mut rt, "file");
+        for k in [Key::Down, Key::Down, Key::Down, Key::Right] { press_mb(&mut rt, k) }
+        assert_eq!(rt.state.file.menu.path, vec![UiKey::from("file_recent")], "Right opened Recent");
+        press_mb(&mut rt, Key::Down);
+        press_mb(&mut rt, Key::Enter);
+        assert_eq!(rt.state.picked, ["a.txt"]);
+        assert_eq!(rt.state.file, MenuButtonState::default());
+    }
+
+    /// Escape, and a click outside, dismiss the menu: it closes, its `MenuState` is reset with its
+    /// open submenus, and the popup layer forgets it.
+    #[test]
+    fn a_menu_button_resets_its_state_on_dismiss() {
+        let mut rt = mb_runtime();
+        click_mb(&mut rt, "file");
+        let (x, y) = rt.find("file_recent").unwrap();
+        rt.pointer_move(x, y); settle_mb(&mut rt);
+        assert_eq!(rt.state.file.menu.path, vec![UiKey::from("file_recent")], "hover opened Recent");
+        press_mb(&mut rt, Key::Escape);
+        assert_eq!(rt.state.file, MenuButtonState::default(), "Escape closed the menu and reset its state");
+        assert_eq!(rt.state.ix.popup, None);
+        assert!(rt.find("file.menu").is_none() && rt.find("file_recent_menu").is_none());
+
+        click_mb(&mut rt, "file");
+        assert!(rt.state.file.open);
+        rt.pointer_move(300.0, 220.0); rt.pointer_down(300.0, 220.0); rt.pointer_up(300.0, 220.0);
+        settle_mb(&mut rt);
+        assert_eq!(rt.state.file, MenuButtonState::default(), "a click outside closed the menu");
+        assert_eq!(rt.state.ix.popup, None);
+        assert!(rt.state.picked.is_empty(), "no item ran");
+    }
+
+    /// A menu button needs no `Icons` from the app: its menu draws the items' icons and the
+    /// submenu's chevron with Ruwel's own.
+    #[test]
+    fn a_menu_button_draws_its_icons_without_the_apps() {
+        let mut rt = mb_runtime();
+        click_mb(&mut rt, "file");
+        let scale = 2.0;
+        let images_in = |rt: &Runtime<Mb>, key: &str| {
+            let r = rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).unwrap().rect.map(|v| v * scale);
+            rt.instances.iter().filter(|i| i.params[1] == rune::render::KIND_IMAGE
+                && i.rect[0] >= r[0] && i.rect[0] < r[0] + r[2] && i.rect[1] >= r[1] && i.rect[1] < r[1] + r[3]).count()
+        };
+        assert_eq!(images_in(&rt, "file_new"), 1, "New's icon is drawn");
+        assert_eq!(images_in(&rt, "file_recent"), 1, "Recent's chevron is drawn");
+    }
+
+    /// A disabled menu button opens nothing.
+    #[test]
+    fn a_disabled_menu_button_opens_nothing() {
+        let mut rt = crate::ruwel::fonts::runtime(Mb::default(), mb_view, (320.0, 240.0), Env::new(false, 2.0));
+        settle_mb(&mut rt);
+        click_mb(&mut rt, "file");
+        press_mb(&mut rt, Key::Enter);
+        assert!(!rt.state.file.open);
+        assert!(rt.find("file.menu").is_none());
+    }
+
+    /// A button disabled while its menu is open leaves the menu working: the menu's key layer takes
+    /// its keys, and Escape closes it and resets its state, as `MenuButton::enabled` says.
+    #[test]
+    fn a_menu_button_disabled_under_its_open_menu_still_closes_it() {
+        let app = Mb { enabled: true, disable_when_open: true, ..Mb::default() };
+        let mut rt = crate::ruwel::fonts::runtime(app, mb_view, (320.0, 240.0), Env::new(false, 2.0));
+        settle_mb(&mut rt);
+        click_mb(&mut rt, "file");
+        assert!(rt.state.file.open && rt.find("file.menu").is_some(), "the menu opened, and its button is now disabled");
+        press_mb(&mut rt, Key::Down);
+        assert_eq!(rt.state.ix.focused.as_deref(), Some("file_new"), "Down still reaches the menu");
+        press_mb(&mut rt, Key::Escape);
+        assert_eq!(rt.state.file, MenuButtonState::default(), "Escape closed the menu");
+        assert_eq!(rt.state.ix.popup, None);
+        assert!(rt.find("file.menu").is_none());
     }
 }

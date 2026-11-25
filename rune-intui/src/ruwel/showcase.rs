@@ -102,8 +102,7 @@ struct App {
     menu_open: bool,
     picked: Option<&'static str>,
     /// The Menus page: whether its menu is open, its open submenus, and the item last picked in it.
-    edit_open: bool,
-    edit_menu: super::menu::MenuState,
+    edit: super::menu::MenuButtonState,
     edit_picked: Option<&'static str>,
     /// The Context menus page: where its menu was opened in the area, if it is open, its state,
     /// and the item last picked in it.
@@ -163,7 +162,7 @@ impl Default for App {
     fn default() -> Self {
         App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], styled_check: false, matched_check: true, switched: true, choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, opened_file: None,
               name: TextEdit::new(""), text_menu: Default::default(), locked: TextEdit::new("Disabled value"), read_only: TextEdit::new("Selectable text"), email: TextEdit::new("name.example.com"), email_sent: None, filter: TextEdit::new("menu"), search: TextEdit::new(""), history_asks: 0, history_open: false, search_clears: 0, notes: TextEdit::new("Return breaks the line.\nTab types a tab."), warned: TextEdit::new("Unusual value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
-              files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit_open: false, edit_menu: Default::default(), edit_picked: None,
+              files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit: Default::default(), edit_picked: None,
               ctx_at: None, ctx_menu: Default::default(), ctx_picked: None, got_it_open: false, got_it_picked: None, got_it_timed_open: false, got_it_timed: Default::default(), got_it_rich_open: false, got_it_rich: [true, true, false, false, true, false, true],
               got_it_image: super::got_it::GotItImage::png("sc_got_it_rich_image", include_bytes!(concat!(env!("OUT_DIR"), "/got_it_image.png")),
                   Some("A sample image"), true),
@@ -248,7 +247,9 @@ fn caption(t: &Theme, s: String) -> El { text(s).font(t.body()).rounded_lines().
 /// The notes text area's keys: the area, its scrollable content and its scrollbar.
 const NOTES_KEYS: ScrollKeys = ScrollKeys { container: crate::ruwel::UiKey::lit("tf_notes"), content: crate::ruwel::UiKey::lit("tf_notes_content"), scrollbar: crate::ruwel::UiKey::lit("tf_notes_scrollbar") };
 
-fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
+/// The page of the section shown. `edit_button` is the Menus page's Edit button, which `page`
+/// builds with its menu (`edit_menu_button`).
+fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>) -> El {
     let body = col().gap(12.0);
     // The window's icons exist from setup on; before it, the checkboxes and radios draw empty cells.
     let none;
@@ -421,7 +422,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32) -> El {
         19 => speed_search_page(s, cx, t, scale, body),
         POPUPS => popups_page(s, t, body),
         COMBO_BOXES => combo_boxes_page(s, t, scale, body),
-        MENUS => menus_page(s, t, body),
+        MENUS => menus_page(s, t, body, edit_button),
         SPLIT_BUTTONS => split_buttons_page(s, cx, t, body),
         TOOLTIPS => tooltips_page(s, t, icons, scale, body),
         CONTEXT_MENUS => context_menus_page(s, cx, t, body),
@@ -620,6 +621,9 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     let panel = t.global_colors.panel_background;
     let scale = cx.env().scale;
     let title_bar = title_bar(s, t, scale);
+    // The Menus page's Edit button and its menu, built once: the page shows the button, and the
+    // window root the menu.
+    let (edit_button, edit_menu) = if s.section == MENUS { let v = edit_menu_button(s, cx, t); (Some(v.button), v.menu) } else { (None, None) };
     // The sections outgrow a short window, so the list scrolls.
     let nav = col().key("nav").w(180.0).h_full().fill(panel).scroll(rune::ScrollSpec { stick_bottom: false })
         .child(col().w_full().padding(8.0).gap(2.0).children((0..SECTIONS.len()).map(|i| nav_item(s, t, i))));
@@ -627,7 +631,7 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     let content = col().key("content").grow(1.0).min_w(0.0).h_full().fill(panel).scroll(rune::ScrollSpec { stick_bottom: false })
         .child(col().w_full().padding(24.0).gap(24.0)
             .child(text(SECTIONS[s.section]).font(H1).rounded_lines().trim_lines().color(t.content_color))
-            .child(demo(s, cx, t, cx.env().scale)));
+            .child(demo(s, cx, t, cx.env().scale, edit_button)));
     // Compose keeps focus when a press lands on nothing focusable; the root opts in (see the fixture).
     let root = col().w_full().h_full().fill(panel).role("none").on_press(|_: &mut App| {}).preserve_focus_on_press(true);
     let root = track_window_activation::<App>(root)
@@ -642,11 +646,7 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     if s.section == COMBO_BOXES && s.combo_open { return root.child(combo_box_popup(cx, t, COMBO, || weekday_rows(s, t))) }
     if s.section == COMBO_BOXES && s.fruit.open { return root.child(list_combo_box_popup(s, cx, t, FRUIT)) }
     // And the Menus page's menu, with its open submenus.
-    if s.section == MENUS && s.edit_open {
-        let none;
-        let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
-        return root.child(super::menu::popup_menu(cx, s, t, icons, edit_props(), edit_entries()));
-    }
+    if let Some(menu) = edit_menu { return root.child(menu) }
     // And the Layout page's banner More menu.
     if s.section == LAYOUT && s.bn_more_open {
         let none;
@@ -926,13 +926,14 @@ const COMBO_BOXES: usize = 21;
 /// The Menus page's section.
 const MENUS: usize = 22;
 
-/// The Menus page's menu: anchored at the start of its Edit button; a dismissal closes it.
-fn edit_props() -> super::menu::MenuProps<App> {
-    super::menu::MenuProps {
-        key: "sc_edit_menu".into(), anchor: "sc_edit_open".into(), alignment: super::menu_position::HorizontalAlignment::START, focus_anchor_on_close: true, container_key: None,
-        state: |s| &s.edit_menu, state_mut: |s| &mut s.edit_menu,
-        on_dismiss: std::rc::Rc::new(|s: &mut App, _, tx| { s.edit_open = false; popup::closed(s, tx) }),
-    }
+/// The Menus page's Edit button and its menu, in one call (`menu::MenuButton`, #538): the menu
+/// opens below the button, at its start. The page shows the button, and the window root the menu,
+/// which as a native popup hangs from the root (`page`).
+fn edit_menu_button(s: &App, cx: &Cx<App>, t: &Theme) -> super::menu::MenuButtonView {
+    let button = super::menu::MenuButton::new("sc_edit_open", "Edit", |s: &App| &s.edit, |s: &mut App| &mut s.edit)
+        .menu_key("sc_edit_menu")
+        .entries(edit_entries());
+    match &s.icons { Some(icons) => button.icons(icons).view(s, cx, t), None => button.view(s, cx, t) }
 }
 
 /// The Menus page's entries: Cut, Copy and Paste with icons and keybindings, a separator, a Find
@@ -963,16 +964,16 @@ fn edit_entries() -> Vec<super::menu::MenuEntry<App>> {
 /// Jewel's popup menu (`ruwel::menu`): the Edit button opens it, the arrows, Tab, hover and Right
 /// and Left move through it and its submenus, and a click, Enter or Space picks an item. A click on a
 /// submenu item opens its submenu and leaves it open, as Jewel 0.43's (#480).
-fn menus_page(s: &App, t: &Theme, body: El) -> El {
-    let open = button(s, t, "sc_edit_open", "Edit", ButtonKind::Outlined, true, |s: &mut App| if !s.edit_open { s.edit_open = true; popup::opened(s, "sc_edit_menu") });
+fn menus_page(s: &App, t: &Theme, body: El, edit_button: Option<El>) -> El {
     let picked = s.edit_picked.unwrap_or("nothing yet");
     // The captions sit above the button, so the menu opens over empty space.
     body
         .child(caption(t, "The arrows, Tab and the pointer move through it".into()))
         .child(caption(t, "Right opens a submenu and Left closes it".into()))
         .child(caption(t, "A click on a submenu item opens it and never closes it".into()))
+        .child(caption(t, "One MenuButton call builds the button and its menu".into()))
         .child(caption(t, format!("Picked: {picked}")))
-        .child(row().child(super::menu::menu_opener(open, "sc_edit_open", |s: &App| s.edit_open, &edit_props(), edit_entries())))
+        .child(row().children(edit_button))
 }
 
 /// The Context menus page's section.
@@ -1380,8 +1381,8 @@ const SCENES: &[Scene] = &[
     ("combo-boxes-dark", |s| { s.section = COMBO_BOXES; s.mode = Mode::Dark; s.combo_choice = 2; s.combo_open = true }),
     ("list-combo-boxes", |s| { s.section = COMBO_BOXES; s.fruit = ListComboState { open: true, selected: 3, ..ListComboState::default() } }),
     ("list-combo-boxes-dark", |s| { s.section = COMBO_BOXES; s.mode = Mode::Dark; s.fruit = ListComboState { open: true, selected: 3, ..ListComboState::default() } }),
-    ("menus", |s| { s.section = MENUS; s.edit_open = true; s.edit_menu.path = vec!["sc_edit_find".into()]; popup::opened(s, "sc_edit_menu") }),
-    ("menus-dark", |s| { s.section = MENUS; s.mode = Mode::Dark; s.edit_open = true; s.edit_menu.path = vec!["sc_edit_find".into()]; popup::opened(s, "sc_edit_menu") }),
+    ("menus", |s| { s.section = MENUS; s.edit.open = true; s.edit.menu.path = vec!["sc_edit_find".into()]; popup::opened(s, "sc_edit_menu") }),
+    ("menus-dark", |s| { s.section = MENUS; s.mode = Mode::Dark; s.edit.open = true; s.edit.menu.path = vec!["sc_edit_find".into()]; popup::opened(s, "sc_edit_menu") }),
     ("context-menus", |s| { s.section = CONTEXT_MENUS; s.ctx_at = Some((301.0, 208.0)); s.ctx_menu.path = vec!["sc_ctx_share".into()]; popup::opened(s, "sc_ctx_menu") }),
     ("context-menus-dark", |s| { s.section = CONTEXT_MENUS; s.mode = Mode::Dark; s.ctx_at = Some((301.0, 208.0)); s.ctx_menu.path = vec!["sc_ctx_share".into()]; popup::opened(s, "sc_ctx_menu") }),
     ("got-it", |s| { s.section = GOT_IT; s.got_it_open = true }),
@@ -1585,7 +1586,7 @@ mod tests {
     #[test]
     fn a_click_on_the_opener_of_an_open_popup_closes_it() {
         for (section, opener, open) in [(POPUPS, "sc_popup_open", (|s: &App| s.menu_open) as fn(&App) -> bool),
-                                        (MENUS, "sc_edit_open", |s: &App| s.edit_open)] {
+                                        (MENUS, "sc_edit_open", |s: &App| s.edit.open)] {
             let mut rt = crate::ruwel::fonts::runtime(App { section, ..App::default() }, view, (720.0, 420.0), Env::new(false, 2.0));
             let settle = |rt: &mut Runtime<App>| for _ in 0..5 { rt.frame(1.0 / 60.0); };
             settle(&mut rt);
@@ -1761,14 +1762,14 @@ mod tests {
         settle(&mut rt);
         let (x, y) = rt.find("sc_edit_open").unwrap();
         rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
-        assert!(rt.state.edit_open);
+        assert!(rt.state.edit.open);
         for _ in 0..4 { key(&mut rt, Key::Down) }
         assert_eq!(rt.state.ix.focused.as_deref(), Some("sc_edit_find"), "Cut, Copy, Paste, then Find: the separator is skipped");
         key(&mut rt, Key::Right);
         key(&mut rt, Key::Down);
         assert_eq!(rt.state.ix.focused.as_deref(), Some("sc_edit_find_text"));
         key(&mut rt, Key::Enter);
-        assert_eq!((rt.state.edit_picked, rt.state.edit_open, rt.state.edit_menu.path.len()), (Some("Find"), false, 0));
+        assert_eq!((rt.state.edit_picked, rt.state.edit.open, rt.state.edit.menu.path.len()), (Some("Find"), false, 0));
         assert_eq!(rt.state.ix.focused.as_deref(), Some("sc_edit_open"));
     }
 
@@ -1783,11 +1784,11 @@ mod tests {
         rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
         let (x, y) = rt.find("sc_edit_find").unwrap();
         rt.pointer_move(x, y); settle(&mut rt);
-        assert_eq!(rt.state.edit_menu.path, ["sc_edit_find"], "hovering Find opens its submenu");
+        assert_eq!(rt.state.edit.menu.path, ["sc_edit_find"], "hovering Find opens its submenu");
         for n in 1..=2 {
             rt.pointer_down(x, y); rt.pointer_up(x, y); settle(&mut rt);
-            assert_eq!(rt.state.edit_menu.path, ["sc_edit_find"], "click {n} on Find leaves its submenu open");
-            assert_eq!((rt.state.edit_open, rt.state.edit_picked), (true, None), "click {n} leaves the menu open and picks nothing");
+            assert_eq!(rt.state.edit.menu.path, ["sc_edit_find"], "click {n} on Find leaves its submenu open");
+            assert_eq!((rt.state.edit.open, rt.state.edit_picked), (true, None), "click {n} leaves the menu open and picks nothing");
             assert!(rt.find("sc_edit_find_text").is_some(), "the submenu's items are still shown");
         }
     }
@@ -2346,8 +2347,8 @@ mod tests {
                 check_case(&format!("popup:menus-find-in/{mode:?}/720x420{suffix}"), (720.0, 420.0), scale, &|s| {
                     s.section = MENUS;
                     s.mode = mode;
-                    s.edit_open = true;
-                    s.edit_menu.path = vec!["sc_edit_find".into(), "sc_edit_find_in".into()];
+                    s.edit.open = true;
+                    s.edit.menu.path = vec!["sc_edit_find".into(), "sc_edit_find_in".into()];
                     popup::opened(s, "sc_edit_menu");
                 });
                 check_case(&format!("popup:context-menus-edge/{mode:?}/720x420{suffix}"), (720.0, 420.0), scale, &|s| {

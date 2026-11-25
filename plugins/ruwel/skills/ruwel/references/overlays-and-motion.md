@@ -10,7 +10,7 @@
 
 ## Popups and Anchor Positioning
 
-- **Prefer high-level Ruwel popup controls:** Start with `ruwel::menu::popup_menu`, `ruwel::list_combo_box`, `ruwel::link::dropdown_link`, and `ruwel::tooltip_area` + `tooltip_popup` rather than writing custom overlay trees.
+- **Prefer high-level Ruwel popup controls:** Start with `ruwel::menu::MenuButton` for a button that opens a menu (one call; attach its `menu` at the window root), `ruwel::menu::popup_menu`, `ruwel::list_combo_box`, `ruwel::link::dropdown_link`, and `ruwel::tooltip_area` + `tooltip_popup` rather than writing custom overlay trees.
 - **Every Ruwel popup is a native window (`#389`, `#435`, `#438`):** menus and submenus, context menus, combo box lists, tooltips, Got It balloons and the speed search open through `ruwel::popup::popup_layer`, each on a native popup surface, as Jewel 0.43's native popups do. Their content stays in the window's element tree, keys and focus stay in the window, and a click outside reaches what it lands on and then closes the popup. Don't draw a component's popup inside the window. `ruwel::in_window_popup` remains only for an app's own special case that must stay clipped to its window; it is not recommended and no Ruwel component uses it.
 - **Clean up state on dismiss:** Always wire `on_dismiss` to close popup state and clear `Ix::popup` so controls underneath receive hover and pointer events again.
 
