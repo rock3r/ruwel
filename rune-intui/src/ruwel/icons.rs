@@ -208,6 +208,8 @@ pub struct Icons {
     /// Icons with shape layers, painted whole on the CPU: the laid-out icon (as text), theme and
     /// display scale bits.
     composited: RefCell<HashMap<(String, bool, u32), Option<Image>>>,
+    /// The file each path reads with Jewel's `Selected` hint (`Icons::selected_path`).
+    selected: RefCell<HashMap<String, String>>,
     blocking: bool,
     /// The icons' clock, in ms: the frame clock `Icons::advance` was last given.
     clock: std::cell::Cell<f64>,
@@ -269,7 +271,7 @@ impl Icons {
         Icons {
             cache: ImageCache::new(waker.clone()), sources, loaders: Vec::new(), loaded: RefCell::new(HashMap::new()),
             sizes: RefCell::new(HashMap::new()), painted: RefCell::new(HashMap::new()), disabled: RefCell::new(HashMap::new()),
-            composited: RefCell::new(HashMap::new()),
+            composited: RefCell::new(HashMap::new()), selected: RefCell::new(HashMap::new()),
             blocking: false, clock: std::cell::Cell::new(0.0), due: std::cell::Cell::new(None),
             animations: RefCell::new(HashMap::new()), resolver, pending: RefCell::new(Vec::new()), waker,
         }
@@ -514,6 +516,18 @@ impl Icons {
         #[cfg(not(target_arch = "wasm32"))]
         if let (true, Some(i)) = (self.blocking, &image) { let _ = i.wait(); }
         match image { Some(i) => el().size(size, size).role("icon").pixels(i.pixels()), None => el().size(size, size) }
+    }
+
+    /// The path to draw for `path` with Jewel's `Selected(true)` hint: its `Selected` variant
+    /// (`general/pin.svg` reads `general/pinSelected.svg`) when a source has one, else `path`, as
+    /// the platform tries the variant first and falls back to the plain file. The answer is cached.
+    pub fn selected_path(&self, path: &str) -> String {
+        if let Some(p) = self.selected.borrow().get(path) { return p.clone() }
+        let p = path.rsplit_once('.').map(|(stem, ext)| format!("{stem}Selected.{ext}"))
+            .filter(|p| self.resolve(p, false, 16.0, 1.0, false).is_some())
+            .unwrap_or_else(|| path.to_string());
+        self.selected.borrow_mut().insert(path.to_string(), p.clone());
+        p
     }
 
     /// [`Icons::icon_themed`] with Jewel's `Stroke(color)` hint: the icon's `_stroke` variant, or

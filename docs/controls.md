@@ -217,6 +217,23 @@ selectable_icon_button(s, t, icons, scale, "list", "Show as list", AllIconsKeys:
 toggleable_icon_button(s, t, icons, scale, "pin", "Pin", AllIconsKeys::General::Pin, s.pinned, true, |s| s.pinned = !s.pinned)
 ```
 
+These functions draw the icon as Jewel's icon buttons do: plain, without a stroke. Jewel's sample
+does more. It puts the icon in the button's content and gives it two hints: `Selected`, which reads
+the icon's selected variant if it has one (`pinSelected.svg` for the pin), and a stroke in the
+button's selectable foreground. That foreground is white while the button is selected and its window
+is active, so the icon stays readable on the blue fill. To draw the icon the same way, use the
+content slot with `IconButton::slot_icon_selectable`:
+
+```rust
+IconButton::new("pin", "Pin").kind(IconButtonKind::Toggleable(s.pinned))
+    .content(|c| IconButton::<App>::slot_icon_selectable(c, icons, AllIconsKeys::General::Pin, 16.0, scale))
+    .on_click(|s: &mut App| s.pinned = !s.pinned)
+    .view(s, t, icons, scale)
+```
+
+The showcase and the parity fixture build their buttons this way. A disabled button draws the icon
+grayed and without a stroke.
+
 Neither one changes its own state. A selectable icon button calls your function when it is
 activated, and your app selects it. A toggleable icon button calls your function too, and your app
 flips its value. Accessibility tools see a selectable icon button as a radio button and a toggleable
@@ -235,10 +252,11 @@ with, so there the selected icon buttons are gray:
 
 | At rest | After Space and Enter |
 | --- | --- |
-| ![Selectable and toggleable icon buttons in a light and a dark block, with Settings selected in both](img/selectable-icon-buttons.png) | ![The same buttons after the keyboard selected Refresh and turned Run on in the light block](img/selectable-icon-buttons-toggled.png) |
+| ![Selectable and toggleable icon buttons in a light and a dark block, with Settings selected in both](img/selectable-icon-buttons.png) | ![The same buttons after the keyboard selected Refresh and turned Pin on in the light block](img/selectable-icon-buttons-toggled.png) |
 
 Each block holds four icon buttons. The first two, Settings and Refresh, are selectable and form a
-group, so selecting one clears the other. The third, Run, is the toggleable one. The fourth is a
+group, so selecting one clears the other. The third, Pin, is the toggleable one. When it is on, it
+draws the pin's selected variant, a blue pin. The fourth is a
 Settings button that is disabled and stays selected.
 
 ### How a selectable or toggleable icon button is activated
@@ -253,10 +271,13 @@ A disabled one takes no input, and Tab skips it.
 The `selectable_icon_buttons` parity fixture shows the buttons in the images above. The parity run
 compares their trees, their pixels and their behaviour with Jewel's, at rest and in their hovered
 and pressed states. Three scenarios drive them: `click_and_keyboard`, `press_and_hover` and
-`held_keys`. After every step, the run compares which option is selected and whether Run is on.
+`held_keys`. After every step, the run compares which option is selected and whether Pin is on.
 
 The tests in `rune-intui/src/fixtures/selectable_icon_buttons.rs` check the keyboard rules. They also
-check that a selected icon button is gray without activation tracking and blue with it. A test in
+check that a selected icon button is gray without activation tracking and blue with it. Tests in
+`rune-intui/src/ruwel/icon_button.rs` and `rune-intui/src/ruwel/showcase.rs` check that a selected
+slot icon is stroked in white while activation is tracked, and that the pin reads `pinSelected.svg`. The parity run
+cannot see the white stroke, because neither window tracks activation, so these tests cover it. A test in
 `rune-intui/src/ruwel/interaction.rs` checks that components are active only in an app that tracks
 activation.
 

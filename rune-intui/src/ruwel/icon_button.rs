@@ -189,6 +189,31 @@ impl<'a, S: HasIx> IconButton<'a, S> {
         if c.state.enabled { icons.icon_themed(icon.new_ui_path(), &hints, size, scale) }
         else { icons.icon_disabled(icon.new_ui_path(), &hints, size, scale, [d.brightness, d.contrast, d.alpha]) }
     }
+    /// An icon for the slot of a selectable or toggleable icon button, as Jewel's sample draws one
+    /// (`Icon(key, hints = arrayOf(Selected(selected), Stroke(selectableForegroundFor(state))))`):
+    /// the icon's `Selected` variant while the button is selected or on, if it has one
+    /// ([`Icons::selected_path`]), stroked in the theme's icon button foreground for the state. That
+    /// foreground is white when the button is selected and its window active in an app that tracks
+    /// activation, and unspecified otherwise, so the icon is not stroked. Jewel's
+    /// `toggleableForegroundFor` gives the same colours as `selectableForegroundFor` for an on
+    /// button, so this serves both kinds. A disabled button draws the icon (or its variant) with
+    /// Jewel's disabled appearance and without a stroke; Jewel would also stroke a disabled selected
+    /// button in an active window, which no Ruwel or Jewel sample draws.
+    pub fn slot_icon_selectable(c: &Content, icons: &Icons, icon: IconKey, size: f32, scale: f32) -> El {
+        let hints = IconHints::int_ui(c.theme.is_dark);
+        let path = if c.state.selected { icons.selected_path(icon.new_ui_path()) } else { icon.new_ui_path().to_string() };
+        let glyph = if !c.state.enabled {
+            let d = &c.theme.disabled_appearance_values;
+            icons.icon_disabled(&path, &hints, size, scale, [d.brightness, d.contrast, d.alpha])
+        } else {
+            match c.theme.icon_button.colors.selectable_foreground_for(c.state) {
+                Some(color) => icons.icon_themed_stroked(&path, &hints, size, scale, rgba(color)),
+                None => icons.icon_themed(&path, &hints, size, scale),
+            }
+        };
+        // An image, as Jewel's `Icon` is, and as [`IconButton::icon`] draws one.
+        glyph.role("image")
+    }
     /// The size `icon` draws at, 16 points by default, as Jewel's `Icon` without a size.
     pub fn icon_size(mut self, size: f32) -> Self { self.icon_size = size; self }
     /// The style instead of the theme's `icon_button`: the title bar's, a text field's, or the app's.
@@ -411,6 +436,45 @@ mod tests {
     #[test]
     fn without_activation_tracking_nothing_is_stroked() {
         assert_eq!(stroked(Ix::default()), vec![]);
+    }
+
+    /// The slot icon of Jewel's sample (`Selected(selected)`, `Stroke(selectableForegroundFor(state))`):
+    /// a selected selectable icon button and a toggleable one that is on, in an active app that
+    /// tracks activation, stroke their icon in white, and the pin draws its `pinSelected` variant.
+    /// An unselected one is not stroked and keeps the plain file.
+    #[test]
+    fn a_selected_slot_icon_is_stroked_in_white_and_reads_its_selected_variant() {
+        fn slot_view(s: &S, _: &mut Cx<S>) -> El {
+            let t = Theme::light();
+            let i = &s.icons;
+            let b = |key: &'static str, icon: IconKey, kind: Kind| IconButton::new(key, key).kind(kind)
+                .content(move |c| IconButton::<S>::slot_icon_selectable(c, i, icon, 16.0, 2.0)).view(s, &t, i, 2.0);
+            row().child(b("sel", AllIconsKeys::Actions::ListFiles, Kind::Selectable(true)))
+                .child(b("unsel", AllIconsKeys::Actions::ShowAsTree, Kind::Selectable(false)))
+                .child(b("on", AllIconsKeys::General::Pin, Kind::Toggleable(true)))
+        }
+        let run = |ix: Ix| {
+            let mut rt = crate::ruwel::fonts::runtime(S { ix, icons: Icons::new(Arc::new(|| {})).blocking() }, slot_view, (240.0, 48.0),
+                Env::new(false, 2.0));
+            rt.frame(0.0);
+            let mut stroked = rt.state.icons.stroked();
+            stroked.sort();
+            let mut drawn: Vec<String> = rt.state.icons.rasters().into_iter().map(|r| r.0).collect();
+            drawn.sort();
+            drawn.dedup();
+            (stroked, drawn)
+        };
+        let white = [0xFF, 0xFF, 0xFF, 0xFF];
+        let (stroked, drawn) = run(Ix::tracking_activation());
+        let mut want = vec![("expui/general/pinSelected.svg".to_string(), white),
+                            (AllIconsKeys::Actions::ListFiles.new_ui_path().to_string(), white)];
+        want.sort();
+        assert_eq!(stroked, want);
+        assert!(drawn.contains(&AllIconsKeys::Actions::ShowAsTree.new_ui_path().to_string()), "{drawn:?}");
+        // Without activation tracking nothing is stroked, and the pin still reads its selected variant.
+        let (stroked, drawn) = run(Ix::default());
+        assert_eq!(stroked, vec![]);
+        assert!(drawn.contains(&"expui/general/pinSelected.svg".to_string()), "{drawn:?}");
     }
 
     struct Rows { ix: Ix, icons: Icons, clicks: [u32; 2], on: [bool; 2] }

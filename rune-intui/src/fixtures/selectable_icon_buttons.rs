@@ -1,12 +1,14 @@
 //! Selectable and toggleable icon buttons: Ruwel's in a light block and a dark block, the same layout
 //! and keys as the Jewel oracle's `SelectableIconButtonsFixture.kt`. Like the oracle's window, the
 //! fixture does not track window activation, so a selected icon button draws its selected colours,
-//! not its selected-and-activated ones. Scenarios: `scenarios/selectable_icon_buttons/`.
+//! not its selected-and-activated ones. Each icon is the button's content, drawn as Jewel's sample
+//! draws it, with the `Selected` hint and the selectable (or toggleable) foreground's stroke
+//! (`IconButton::slot_icon_selectable`). Scenarios: `scenarios/selectable_icon_buttons/`.
 
 use super::Spec;
 use rune::{Cx, El, col, row};
-use ruwel::icons::AllIconsKeys;
-use ruwel::{ComponentState, HasIx, Icons, Ix, Theme, selectable_icon_button, toggleable_icon_button};
+use ruwel::icons::{AllIconsKeys, IconKey};
+use ruwel::{ComponentState, HasIx, IconButton, IconButtonKind as Kind, Icons, Ix, Theme};
 use serde_json::{Map, Value};
 use std::sync::Arc;
 
@@ -37,15 +39,18 @@ fn block(s: &State, dark: bool, scale: f32) -> El {
     let i = &s.icons;
     let (sel, on) = if dark { (s.dark_selected, s.dark_on) } else { (s.selected, s.on) };
     let k = |key: &'static str, dark_key: &'static str| if dark { dark_key } else { key };
+    // As Jewel's sample: the icon in the slot, with `Selected(selected)` and `Stroke(tint)`.
+    let b = |key: &'static str, dark_key: &'static str, label: &'static str, icon: IconKey, kind: Kind, enabled: bool,
+             on_click: fn(&mut State)| IconButton::new(k(key, dark_key), label).kind(kind).enabled(enabled)
+        .content(move |c| IconButton::<State>::slot_icon_selectable(c, i, icon, 16.0, scale)).on_click(on_click).view(s, t, i, scale);
     row().w_full().h(48.0).fill(t.global_colors.panel_background).padding(12.0).gap(8.0)
-        .child(selectable_icon_button(s, t, i, scale, k("sib_a", "dark_sib_a"), "Settings", AllIconsKeys::General::Settings, sel == "a", true,
+        .child(b("sib_a", "dark_sib_a", "Settings", AllIconsKeys::General::Settings, Kind::Selectable(sel == "a"), true,
             if dark { |s: &mut State| s.dark_selected = "a" } else { |s: &mut State| s.selected = "a" }))
-        .child(selectable_icon_button(s, t, i, scale, k("sib_b", "dark_sib_b"), "Refresh", AllIconsKeys::Actions::Refresh, sel == "b", true,
+        .child(b("sib_b", "dark_sib_b", "Refresh", AllIconsKeys::Actions::Refresh, Kind::Selectable(sel == "b"), true,
             if dark { |s: &mut State| s.dark_selected = "b" } else { |s: &mut State| s.selected = "b" }))
-        .child(toggleable_icon_button(s, t, i, scale, k("tib", "dark_tib"), "Run", AllIconsKeys::Actions::Execute, on, true,
+        .child(b("tib", "dark_tib", "Pin", AllIconsKeys::General::Pin, Kind::Toggleable(on), true,
             if dark { |s: &mut State| s.dark_on = !s.dark_on } else { |s: &mut State| s.on = !s.on }))
-        .child(selectable_icon_button(s, t, i, scale, k("sib_disabled", "dark_sib_disabled"), "Settings", AllIconsKeys::General::Settings,
-            true, false, |_| {}))
+        .child(b("sib_disabled", "dark_sib_disabled", "Settings", AllIconsKeys::General::Settings, Kind::Selectable(true), false, |_| {}))
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {

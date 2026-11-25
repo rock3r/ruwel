@@ -6,11 +6,12 @@
 //! as `demo` or `view`, patches the open window and keeps `App`. An edit to `App`, its `impl`
 //! blocks or a signature cannot patch, so hot.sh restarts the showcase. See docs/HOT_RELOAD.md.
 
-use super::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip, HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container, Panes, SplitKeys, horizontal_split_layout, ButtonKind, BannerIcon, BannerKind, BannerLink, badge, clickable_badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, circular_progress_indicator, circular_progress_indicator_big, default_banner, inline_banner, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button, selectable_icon_button,
-            toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, toggleable_icon_button, checkbox, external_link, interactive, link,
+use super::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip, HasScrolls, ScrollKeys, Scrolls, horizontally_scrollable_container, vertically_scrollable_container, Panes, SplitKeys, horizontal_split_layout, ButtonKind, BannerIcon, BannerKind, BannerLink, badge, clickable_badge, horizontal_progress_bar, indeterminate_horizontal_progress_bar, circular_progress_indicator, circular_progress_indicator_big, default_banner, inline_banner, DividerLook, info_text, group_header, Orientation, divider, divider_with, HasIx, Icons, Ix, Theme, TitleBarScope, ToggleableState, bare_checkbox, bare_radio, button, chip, icon_action_button, icon_button, selectable_icon_action_button,
+            toggleable_chip, radio_button_chip, segmented_control, slider, toggleable_icon_action_button, checkbox, external_link, interactive, link,
             memo_pure, radio, text_field, track_hover, ComboBoxProps, combo_box, combo_box_popup, ListComboBoxProps, ListComboState, list_combo_box, list_combo_box_popup, title_bar_with_style, track_window_activation, tri_state_checkbox, view_pass,
             TooltipState, icon_action_tooltip_placement, tooltip_area, tooltip_popup, tooltip_text};
-use super::icons::AllIconsKeys;
+use super::icons::{AllIconsKeys, IconKey};
+use super::IconButtonKind;
 use super::text_field::{Outline, TextArea, TextField};
 use super::search_text_field::{SearchKeys, SearchTextField};
 use super::popup::{self, PopupHandlers, PopupPlacement, PopupProperties};
@@ -243,6 +244,16 @@ fn all_state(checks: &[bool; 3]) -> ToggleableState {
     match (checks[0], checks[1]) { (true, true) => ToggleableState::On, (false, false) => ToggleableState::Off, _ => ToggleableState::Indeterminate }
 }
 
+/// A selectable or toggleable icon button as Jewel's sample builds one: its icon in the content
+/// slot, with the `Selected` hint and the selectable foreground's stroke.
+#[allow(clippy::too_many_arguments)]
+fn selectable_slot_button(s: &App, t: &Theme, icons: &Icons, scale: f32, key: &'static str, label: &'static str, icon: IconKey,
+                          kind: IconButtonKind, on_click: impl Fn(&mut App) + 'static) -> El {
+    super::IconButton::new(key, label).kind(kind)
+        .content(|c| super::IconButton::<App>::slot_icon_selectable(c, icons, icon, 16.0, scale))
+        .on_click(on_click).view(s, t, icons, scale)
+}
+
 fn times(what: &str, n: u32) -> String { format!("{what} {n} {}", if n == 1 { "time" } else { "times" }) }
 
 fn caption(t: &Theme, s: String) -> El { text(s).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info) }
@@ -290,10 +301,15 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>) -
                     .child(super::IconButton::<App>::slot_icon(c, icons, AllIconsKeys::General::Add, 16.0, scale)).child(c.text("New file")))
                     .on_click(|s: &mut App| s.clicks += 1).view(s, t, icons, scale))
                 .child(caption(t, "An icon button slot with a label".into())))
+            // As Jewel's sample, the icon is the content of the slot, drawn with the `Selected` hint and
+            // stroked in the selectable (or toggleable) foreground: white on the selected blue.
             .child(row().gap(8.0).center_y()
-                .child(selectable_icon_button(s, t, icons, scale, "sib_list", "Show as list", AllIconsKeys::Actions::ListFiles, s.view == 0, true, |s| s.view = 0))
-                .child(selectable_icon_button(s, t, icons, scale, "sib_tree", "Show as tree", AllIconsKeys::Actions::ShowAsTree, s.view == 1, true, |s| s.view = 1))
-                .child(toggleable_icon_button(s, t, icons, scale, "tib_pin", "Pin", AllIconsKeys::General::Pin, s.pinned, true, |s| s.pinned = !s.pinned))
+                .child(selectable_slot_button(s, t, icons, scale, "sib_list", "Show as list", AllIconsKeys::Actions::ListFiles,
+                    IconButtonKind::Selectable(s.view == 0), |s| s.view = 0))
+                .child(selectable_slot_button(s, t, icons, scale, "sib_tree", "Show as tree", AllIconsKeys::Actions::ShowAsTree,
+                    IconButtonKind::Selectable(s.view == 1), |s| s.view = 1))
+                .child(selectable_slot_button(s, t, icons, scale, "tib_pin", "Pin", AllIconsKeys::General::Pin,
+                    IconButtonKind::Toggleable(s.pinned), |s| s.pinned = !s.pinned))
                 .child(caption(t, "Selectable and toggleable icon buttons".into())))
             .child(row().gap(8.0).center_y()
                 .child(icon_action_button(s, t, icons, scale, "iab_settings", "Settings", AllIconsKeys::General::Settings, true, |s| s.clicks += 1))
@@ -1567,6 +1583,26 @@ pub fn run() {
 mod tests {
     use super::*;
     use rune::{Env, Runtime};
+
+    /// The Buttons page's selectable and toggleable icon buttons draw their icons as Jewel's sample
+    /// does: a selected one, and a toggleable one that is on, stroke the icon in the selected
+    /// foreground (white) on the selected blue, and the pin reads its `pinSelected` variant.
+    #[test]
+    fn selected_icon_buttons_stroke_their_icon_in_white() {
+        let icons = Icons::new(std::sync::Arc::new(|| {})).blocking();
+        let app = App { section: 0, view: 0, pinned: true, action_view: 1, action_pinned: false, icons: Some(icons), ..App::default() };
+        let mut rt = crate::ruwel::fonts::runtime(app, view, (720.0, 900.0), Env::new(false, 2.0));
+        rt.frame(0.0);
+        let mut stroked = rt.state.icons.as_ref().unwrap().stroked();
+        stroked.sort();
+        let white = [0xFF, 0xFF, 0xFF, 0xFF];
+        let mut want = vec![(AllIconsKeys::Actions::ListFiles.new_ui_path().to_string(), white),
+                            ("expui/general/pinSelected.svg".to_string(), white),
+                            // The selected icon action button, which strokes its own icon.
+                            (AllIconsKeys::Actions::ShowAsTree.new_ui_path().to_string(), white)];
+        want.sort();
+        assert_eq!(stroked, want);
+    }
 
     /// The Popups page: the button opens the popup, a press on an item picks it and leaves the
     /// popup open, as Jewel's `PopupContainer` does, and Escape closes it and gives the focus back
