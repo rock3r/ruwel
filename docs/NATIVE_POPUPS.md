@@ -74,6 +74,18 @@ Each provenance record has a `popups` field that says which mode made the output
   the window it leaves gets `MOUSE_EXITED` and the window it enters `MOUSE_ENTERED`, as AWT sends
   them for a real pointer. Without them, the Open button in `popups/open_and_pick` stayed hovered
   while the pointer was over the popup (measured).
+- The real pointer does not reach the oracle's windows (#619). AWT delivers every real pointer
+  event through its event queue, and `ring/RealPointerFilter.kt` drops each one there. The oracle's
+  synthetic events go straight to a component, so they never pass the queue. Before the filter, a
+  person who moved the mouse across the oracle window sent real enter, move and exit events to
+  Compose (seen on a desktop with the popup menu fixture). The oracle prints how many real events it
+  dropped, and each dropped press, release, enter or exit.
+- Before each snap, the oracle checks the filter: it posts, through AWT's queue, the exit a real
+  pointer sends when it leaves the control under the synthetic pointer, and the filter must drop
+  it. The state check and the capture that follow then show the hover and the open popups as the
+  synthetic pointer left them. With a filter that let this exit through, the capture of
+  `popups/open_and_pick` failed with the nightly's message: `popup_open should be hovered, Jewel
+  has hovered=false` (measured).
 - The oracle finds the popup windows through the owner chain: the windows that the main window owns,
   and the windows that those own in turn (a submenu), `JDialog` and `JWindow` alike. Before this, the
   Got It balloons and the combo box lists, which are not focusable and so are `JWindow`s in 0.43,

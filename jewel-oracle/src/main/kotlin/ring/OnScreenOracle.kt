@@ -144,6 +144,18 @@ internal class Synthetic(private val root: java.awt.Container, private val popup
     /** The window content that the last pointer event without a held button went to, and its component. */
     private var lastHover: Hit? = null
     /**
+     * Posts, through AWT's event queue, the MOUSE_EXITED a real pointer sends when it leaves the
+     * component under the synthetic pointer, and returns once AWT has handled it. [RealPointerFilter]
+     * must drop it (#619): the oracle checks that, and its state check and capture then show that the
+     * control keeps its hover and an open popup stays open. Returns whether there was a component.
+     */
+    suspend fun postRealExit(post: (MouseEvent) -> Unit): Boolean {
+        val h = onOwnEdtEvent { lastHover } ?: return false
+        post(MouseEvent(h.c, MouseEvent.MOUSE_EXITED, System.currentTimeMillis(), 0, -1, -1, 0, false, MouseEvent.NOBUTTON))
+        onOwnEdtEvent { }
+        return true
+    }
+    /**
      * When the pointer moves from one window to another, such as from the main window into a native
      * popup (#388), the window it leaves gets MOUSE_EXITED and the window it enters MOUSE_ENTERED, as
      * AWT sends them for a real pointer. Without them the control under the pointer in the main window
@@ -667,6 +679,8 @@ fun main(args: Array<String>) {
     // instead of leaving the oracle and its window on screen.
     FailFast.install()
     FailFast.watchdog()
+    // The oracle's input is synthetic; the real pointer must not reach its windows (RealPointerFilter.kt).
+    val realPointer = RealPointerFilter.install()
     // Jewel draws its popups in windows of their own (#388); fail before any window opens if it would not.
     requireNativePopupWindows()
     val mode = FocusMode.fromSystemProperties()
@@ -740,6 +754,7 @@ fun main(args: Array<String>) {
                 }
                 println("no-focus check: the oracle took no OS focus (${guard.checks} checks)")
             }
+            println("real pointer events dropped: ${realPointer.dropped}, the oracle's own probes included")
             writeProvenance(outRoot, scenarioRoot, "on_screen", scale, "screen transform of the oracle window",
                 fixtures.map { it.name }, renderer ?: buildJsonObject { put("api", "none: no frame was captured") }, consumed,
                 iccSha256 = iccSha256, scrollbars = oracle.scrollbarsRecord(), observationEntries = entriesByFixture,
@@ -918,6 +933,14 @@ fun main(args: Array<String>) {
                                 if (focusDriver != null && window.isFocused != wantActive) {
                                     System.err.println("bad golden $snap: the oracle window should ${if (wantActive) "" else "not "}be active")
                                     kotlin.system.exitProcess(2)
+                                }
+                                // A real pointer that leaves the window must change nothing (#619).
+                                if (clocked == null) {
+                                    val before = realPointer.dropped
+                                    if (input.postRealExit(realPointer::probe) && realPointer.dropped == before) {
+                                        System.err.println("bad golden $snap: a real pointer event reached the oracle window")
+                                        kotlin.system.exitProcess(2)
+                                    }
                                 }
                                 // The golden must show the state the step intends, as Jewel really holds it.
                                 // A paused scene gets no window input, so the expected state can't come from it.
