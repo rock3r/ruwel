@@ -76,7 +76,11 @@ jobs:
     # someone picks another branch for a manual run.
     if: needs.gate.outputs.run == 'true' && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, macOS, ARM64, ruwel-gui]
-    timeout-minutes: 90
+    # A night that recaptures every golden needs about 105 minutes, measured in run 45660414002
+    # (2026-11-25): 10 for setup and Clippy, 77 for the parity harness (two captures of 69 fixtures,
+    # 26 and 28 minutes), then the patched icons, and the hot reload check and smoke test, which
+    # build the showcase from cold. 90 minutes cancelled that run in the hot reload steps.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
 
@@ -320,7 +324,9 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # The native build and tests ran 49 minutes and were not done when 60 minutes cancelled run
+    # 45660414002 (2026-11-25, cold cargo cache, 11 minutes of setup before them).
+    timeout-minutes: 90
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
