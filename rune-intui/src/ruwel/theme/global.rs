@@ -149,6 +149,17 @@ impl TextStyle {
         Some((line_height(asc, desc), -asc))
     }
 
+    /// Where Compose reports the first baseline (`FirstBaseline`) of a paragraph of this style at
+    /// `scale`, in device pixels below its top: for one line, trimmed at both ends, and for the first
+    /// of several, trimmed above only. Skia rounds a line's height to whole pixels and puts what
+    /// the rounding adds above the baseline, so the baseline is the line's height less its descent,
+    /// which Compose rounds to a whole pixel: H1 (Inter 22 on 28) at 2x is 42 px down alone and
+    /// 43 px down as the first of several.
+    pub fn compose_first_baselines(&self, scale: f32) -> Option<(f32, f32)> {
+        let m = self.compose_metrics(scale)?;
+        Some(((line_height(m.ascent, m.descent) - m.descent).round(), (line_height(m.ascent, m.desc) - m.desc).round()))
+    }
+
     /// The font's ascent and descent at `scale`, in device pixels and both positive, for a family
     /// whose metrics Ruwel knows.
     pub fn font_extents(&self, scale: f32) -> Option<(f32, f32)> {

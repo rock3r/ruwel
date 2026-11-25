@@ -22,7 +22,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-popup-macos.patch`, `rune-popup-windows.patch`, `rune-popup-x11.patch`, `rune-popup-wayland.patch` | One native popup host per platform, prototypes; X11 and Wayland need `winit-popup.patch` (#387). The Wayland host reads touches on its popups' surfaces (#436) |
 | `rune-popup-probe.patch` | What `popup_host_probe` measures of the macOS popup host (#387) |
 | `rune-focus-fallback.patch` | `Runtime::set_focus_fallback` and `App::focus_fallback`: focus whose element leaves the tree can go nowhere, as in Compose (#532) |
-| `rune-text-baselines.patch` | `El::items_baseline` and `El::self_baseline`: a row aligns its children by their first baselines, as Compose's `Modifier.alignByBaseline()` (#556) |
+| `rune-text-baselines.patch` | `El::items_baseline` and `El::self_baseline`: a row aligns its children by their first baselines, as Compose's `Modifier.alignByBaseline()` (#556); `El::first_baselines` gives a text Compose's first baseline for one line and for several (#595) |
 | `rune-whole-pixel-widths.patch` | `rune::text::set_whole_pixel_widths`: text widths rounded up to whole device pixels, as Compose sizes a paragraph (#532) |
 | `rune-popup-headless.patch` | A headless run that stands in for a native popup host (`--popup-screen MARGIN`): popups placed on a virtual screen, not drawn by the window, and written by `--snap` as frames of their own with `<snap>.popups.json` (#389) |
 | `rune-popup-outside-click.patch` | `El::on_any_release`, and `PopupInput::AfterClick`: a popup the app dismisses itself after a click outside it, as Jewel's native popups are (#389) |
@@ -961,10 +961,33 @@ baseline from the children that have one. The text there sits 7 points below Jew
 
 Rune's `a_baseline_row_places_its_texts_where_compose_does` checks the four tops against Jewel's
 and fails without the patch. A stack of paragraphs (a by-paragraph text field) reports no baseline,
-and a text of more than one line takes its first line's baseline without Skia's rounding. The patch
-changes `runtime/commit/text_layout.rs` (also changed by `rune-line-trim.patch`,
+and a text of more than one line takes its first line's baseline without Skia's rounding.
+
+### Given first baselines (#595)
+
+Ruwel's `wrapping_text` lays a paragraph out at Compose's middle line pitch and pulls it into place
+with margins, so its first line's baseline is where a middle line puts it, the same for one line and
+for several. Compose's isn't: it trims one line at both ends, so its baseline is the trimmed line's
+height less the font's descent, and the first of several lines only above, so its baseline is that
+line's height less the untrimmed line's descent, each rounded to a whole pixel. `El::first_baselines(one,
+many)` sets the first baseline a text reports, in points below its top, for one line and for
+several; `first_baseline` returns it in place of the line's, by the number of lines laid out. The
+glyphs stay where they are. `wrapping_text` sets it from `TextStyle::compose_first_baselines`, plus
+the margin it takes off above.
+
+The typography fixture (#569) measures it, at 2x: each style of Jewel's typography in a wrapping text
+beside an Inter 13 label, aligned by baseline. Without it, three of the sixteen cases were a pixel
+off Jewel's: H1 on one line (Inter 22 on 28, Compose's baseline 42 px down, Rune's line 43), H0 on
+several lines (Inter 25 on 31, 49 against 48) and Small on several lines (Inter 11 on 14, 21
+against 22). With it all sixteen match. Rune's `a_text_reports_the_first_baselines_it_is_given` checks
+that a text reports the first baseline it is given for one line and for several, and fails without
+the patch; Ruwel's `wrapping_texts_report_compose_s_first_baselines` checks the sixteen cases.
+
+The patch changes `runtime/commit/text_layout.rs` (also changed by `rune-line-trim.patch`,
 `rune-inline-box.patch` and `rune-whole-pixel-widths.patch`), `el/layout.rs` (also changed by
-`rune-on_focus_change.patch`), `runtime.rs`, to declare its test (also changed by the popup patches, `rune-popup-headless.patch` and
+`rune-on_focus_change.patch`), `el/text.rs` and `el/text_spec.rs` (also changed by
+`rune-line-boxes.patch`, beside whose `line_boxes` the field sits), `runtime.rs`, to declare its
+test (also changed by the popup patches, `rune-popup-headless.patch` and
 `rune-popup-outside-click.patch` among them), and `text.rs`; it goes on last, after those.
 
 ## rune-windows-sys-061.patch

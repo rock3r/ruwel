@@ -172,10 +172,11 @@ info text. The Long text checkbox swaps the samples for a paragraph that wraps.
 
 ### Where Ruwel differs from Jewel
 
-Each sample is as wide as Jewel's: as wide as its text, or as wide as the row when it wraps. A few
-wrapped texts are half a point off at 2x: the first baseline of H0 and H1, five lines of H1, Small's
-glyph rows, and the JetBrains Mono styles, which have no Compose line rule in Ruwel yet. In the long
-text the rows below H1 move up by as much. #595 tracks these.
+Each sample is as wide as Jewel's: as wide as its text, or as wide as the row when it wraps, and
+each style's first baseline is Compose's, for one line and for several (`El::first_baselines`,
+#595). A few wrapped texts are still half a point off at 2x: five lines of H1 are a pixel shorter,
+Small's glyph rows sit a fraction of a pixel lower, and the JetBrains Mono styles have no Compose
+line rule in Ruwel yet. In the long text the rows below H1 move up by as much. #595 tracks these.
 
 ### How typography is tested
 

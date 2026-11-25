@@ -44,8 +44,52 @@ index 7f8855b..c2f2db4 100644
      /// This element's own cross-axis alignment (CSS `align-self`).
      #[inline]
      pub fn self_start(mut self) -> Self {
+diff --git a/crates/rune/src/el/text.rs b/crates/rune/src/el/text.rs
+index e852524..7ea6400 100644
+--- a/crates/rune/src/el/text.rs
++++ b/crates/rune/src/el/text.rs
+@@ -49,6 +49,17 @@ impl El {
+         }
+         self
+     }
++    /// Reports this text's first baseline (`FirstBaseline`, what [`El::items_baseline`] aligns)
++    /// `one` points below its top when it lays out one line, and `many` when it lays out several,
++    /// in place of where its first line puts it. The glyphs stay where they are. For a text laid
++    /// out at another toolkit's line pitch whose first baseline that toolkit rounds otherwise:
++    /// Compose trims one line at both ends and the first of several only above.
++    pub fn first_baselines(mut self, one: f32, many: f32) -> Self {
++        if let Some(t) = &mut self.text {
++            t.cold.first_baselines = Some([one, many]);
++        }
++        self
++    }
+     /// Draws this field's caret as Compose draws a text field's cursor (`SkiaParagraph
+     /// .getCursorRect`): from its line's baseline up by the font's ascent and down by its descent,
+     /// each scaled by `line_height` over the font's height as Skia scales a line, except the
+diff --git a/crates/rune/src/el/text_spec.rs b/crates/rune/src/el/text_spec.rs
+index f1cd6a8..23a958a 100644
+--- a/crates/rune/src/el/text_spec.rs
++++ b/crates/rune/src/el/text_spec.rs
+@@ -148,6 +148,9 @@ pub(crate) struct TextCold {
+     /// See [`El::compose_caret`](crate::El::compose_caret): the line height, in points, that
+     /// scales the caret's ascent and descent.
+     pub(crate) compose_caret: Option<f32>,
++    /// See [`El::first_baselines`](crate::El::first_baselines): the first baseline, in points
++    /// below the text's top, for one line and for several.
++    pub(crate) first_baselines: Option<[f32; 2]>,
+ }
+ 
+ impl Empty for TextCold {
+@@ -176,6 +179,7 @@ impl Empty for TextCold {
+         secure_revealed: false,
+         trim_lines: false,
+         line_boxes: None,
++        first_baselines: None,
+         compose_caret: None,
+     };
+ }
 diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
-index aefa908..a90cce8 100644
+index da60483..101f750 100644
 --- a/crates/rune/src/runtime.rs
 +++ b/crates/rune/src/runtime.rs
 @@ -295,6 +295,9 @@ mod line_clamp_tests;
@@ -60,10 +104,10 @@ index aefa908..a90cce8 100644
  #[cfg(test)]
 diff --git a/crates/rune/src/runtime/baseline_tests.rs b/crates/rune/src/runtime/baseline_tests.rs
 new file mode 100644
-index 0000000..6cc252d
+index 0000000..b1d65fb
 --- /dev/null
 +++ b/crates/rune/src/runtime/baseline_tests.rs
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,68 @@
 +//! `El::items_baseline`: a row puts its children's first baselines on one line, as Compose's
 +//! `Modifier.alignByBaseline()` does in a `Row`, with each text's baseline where Compose reports
 +//! it: on a whole device pixel, below a line height rounded the way Skia rounds it.
@@ -107,8 +151,33 @@ index 0000000..6cc252d
 +    // At the start, every child's top is the row's.
 +    assert_eq!(tops(false), [12.0; 4]);
 +}
++
++#[derive(Default)]
++struct Given { long: bool }
++
++/// A label beside a wrapping text that reports its first baseline 10 points down for one line and
++/// 12 for several, in a 60-point column.
++fn given(s: &Given, _: &mut Cx<Given>) -> El {
++    let words = if s.long { "Wrap these words over lines" } else { "Wrap" };
++    row().items_baseline()
++        .child(line("label", "Label", TextStyle::new(13.0, 400.0).lh(17.0)))
++        .child(crate::col().key("text").w(60.0).child(text(words).font(TextStyle::new(13.0, 400.0).lh(17.0)).wrap().first_baselines(10.0, 12.0)))
++}
++
++#[test]
++fn a_text_reports_the_first_baselines_it_is_given() {
++    // The label's own baseline is 12.5 points down (25 px at 2x): it sits 2.5 points above the text
++    // for one line, and half a point above it for several.
++    for (long, label) in [(false, -2.5), (true, -0.5)] {
++        let mut rt = Runtime::new(Given { long }, given, (400.0, 200.0), Env::new(true, SCALE));
++        rt.frame(0.0);
++        rt.frame(0.0);
++        let top = |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap().rect[1];
++        assert_eq!(top("label") - top("text"), label, "long: {long}");
++    }
++}
 diff --git a/crates/rune/src/runtime/commit/text_layout.rs b/crates/rune/src/runtime/commit/text_layout.rs
-index 3b856f2..3a3b339 100644
+index 3b856f2..6354f67 100644
 --- a/crates/rune/src/runtime/commit/text_layout.rs
 +++ b/crates/rune/src/runtime/commit/text_layout.rs
 @@ -372,7 +372,10 @@ pub(super) fn edited(was: &str, now: &str) -> bool {
@@ -139,7 +208,7 @@ index 3b856f2..3a3b339 100644
              // Spaces hanging past a wrapped line's end take no room, as in CSS.
              let mut lw = text_width(if w.is_some() { l.width() } else { l.full_width() }) / scale;
              if (spec.truncate || spec.truncate_fade || spec.max_lines > 0)
-@@ -413,10 +418,36 @@ pub(super) fn compute_layout(taffy: &mut LayoutEngine, root: SlotId, room: Size<
+@@ -413,10 +418,39 @@ pub(super) fn compute_layout(taffy: &mut LayoutEngine, root: SlotId, room: Size<
                      None => crate::text::text_height(l, spec, scale),
                  } / scale),
              }
@@ -165,6 +234,9 @@ index 3b856f2..3a3b339 100644
 +fn first_baseline(l: TextFlow<'_>, spec: &TextSpec, scale: f32) -> Option<f32> {
 +    let TextFlow::Single(single) = l else { return None };
 +    let line = single.lines().next()?;
++    if let Some([one, many]) = spec.cold.first_baselines {
++        return Some(if single.len() == 1 { one } else { many });
++    }
 +    let mut b = line.metrics().baseline - crate::text::top_trim(l, spec);
 +    if spec.cold.trim_lines && !spec.exact_lines && single.len() == 1 {
 +        let (top, bottom) = crate::text::line_trim(single);

@@ -44,6 +44,12 @@ pub fn wrapping(style: &TextStyle, scale: f32, el: El) -> El {
     let font = rune::TextStyle { line_height: c.middle / scale, ..style.to_rune() };
     let el = el.font(font).rounded_lines().wrap().mt(-top / scale).mb(-bottom / scale)
         .line_boxes(lift(&c, top) / scale, top / scale, bottom / scale, min.unwrap_or(0.0) / scale);
+    // Compose's first baseline, which differs for one line and several: the margin above pulls
+    // the text's top up by `top`, so it sits that much further below Rune's top.
+    let el = match style.compose_first_baselines(scale) {
+        Some((one, many)) => el.first_baselines((one + top) / scale, (many + top) / scale),
+        None => el,
+    };
     match min { Some(h) => el.min_h(h / scale), None => el }
 }
 
@@ -200,7 +206,7 @@ mod tests {
     #[test]
     fn one_line_and_several_are_compose_s_at_every_scale() {
         let t = Theme::light();
-        for (name, style) in [("default", &t.default_text_style), ("medium", &t.typography.medium)] {
+        for (name, style) in [("default", &t.default_text_style), ("medium", &t.typography.medium.clone())] {
             for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0] {
                 let c = style.compose_lines(scale).unwrap();
                 assert_eq!(rune_height(&c, 1.0), c.single, "{name} at {scale}x, one line");
@@ -208,6 +214,43 @@ mod tests {
                 for n in [2.0, 5.0] {
                     assert_eq!(rune_height(&c, n), compose_height(&c, n) - short, "{name} at {scale}x, {n} lines");
                 }
+            }
+        }
+    }
+
+    /// Each typography style in a wrapping text beside an Inter 13 label, aligned by first
+    /// baseline, at 2x (#595): the label's top less the text's, in device pixels, for one line and
+    /// for several, is where Compose's `FirstBaseline` puts it. Compose trims one line at both ends
+    /// and the first of several only above, so H1 alone, H0 on several lines and Small on several
+    /// lines sit a pixel from where Rune's line alone would put them.
+    #[test]
+    fn wrapping_texts_report_compose_s_first_baselines() {
+        struct St { style: usize, long: bool }
+        fn styles(t: &Theme) -> [super::super::theme::TextStyle; 8] {
+            let y = &t.typography;
+            [y.h0_text_style.clone(), y.h1_text_style.clone(), y.h2_text_style.clone(), y.h3_text_style.clone(),
+             y.h4_text_style.clone(), y.label_text_style.clone(), y.medium.clone(), y.small.clone()]
+        }
+        fn v(s: &St, cx: &mut rune::Cx<St>) -> rune::El {
+            let t = Theme::light();
+            let style = styles(&t)[s.style].clone();
+            let words = if s.long { "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do" } else { "Lorem" };
+            rune::row().items_baseline().gap(8.0)
+                .child(rune::row().key("label").child(rune::text("H").font(t.body()).rounded_lines().trim_lines()))
+                .child(rune::col().key("sample").w(160.0).child(wrapping_text(&style, cx.env().scale, words)))
+        }
+        // From the oracle's typography fixture: H0, H1, H2, H3, H4, Label, Medium and Small, one
+        // line and several.
+        let compose: [(f32, f32); 8] = [(23.0, 24.0), (17.0, 18.0), (10.0, 10.0), (6.0, 6.0), (2.0, 2.0), (0.0, 0.0), (-2.0, -2.0), (-3.0, -4.0)];
+        for (style, (one, many)) in compose.into_iter().enumerate() {
+            for (long, want) in [(false, one), (true, many)] {
+                let mut rt = crate::ruwel::fonts::runtime(St { style, long }, v, (400.0, 400.0), rune::Env::new(false, 2.0));
+                rt.frame(0.0);
+                let r = |k: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).unwrap().rect;
+                let (label, sample) = (r("label"), r("sample"));
+                let middle = styles(&Theme::light())[style].compose_lines(2.0).unwrap().middle;
+                assert_eq!(sample[3] * 2.0 > 1.5 * middle, long, "style {style}: one line or several, as meant");
+                assert_eq!((label[1] - sample[1]) * 2.0, want, "style {style}, several lines: {long}");
             }
         }
     }
