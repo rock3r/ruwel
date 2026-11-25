@@ -21,16 +21,30 @@ REPO = pathlib.Path(__file__).resolve().parent.parent
 TARGET = "wasm32-unknown-unknown"
 
 
+def wasm_std_installed():
+    """Whether the rustc that `cargo` runs in rune-intui has the wasm32 standard library.
+    `rustup target list --installed` is not enough: on a host whose `cargo` comes from another
+    install (Homebrew's, for example) it lists the target while the build fails with
+    "can't find crate for `core`" (the gate on 2026-11-25, run 45631733276)."""
+    rustc = subprocess.run(["cargo", "--version"], cwd=REPO / "rune-intui", capture_output=True, text=True)
+    if rustc.returncode != 0:
+        return False
+    libdir = subprocess.run(["rustc", "--print", "target-libdir", "--target", TARGET], cwd=REPO / "rune-intui",
+                            capture_output=True, text=True)
+    if libdir.returncode != 0:
+        return False
+    d = pathlib.Path(libdir.stdout.strip())
+    return d.is_dir() and any(d.glob("libcore-*.rlib"))
+
+
 class WebCheck(unittest.TestCase):
     def test_the_showcase_compiles_for_the_web(self):
         if os.environ.get("RUWEL_SKIP_WEB_CHECK") == "1":
             self.skipTest("RUWEL_SKIP_WEB_CHECK=1")
         if not (REPO / "vendor/rune/crates/rune").is_dir() or not shutil.which("cargo"):
             self.skipTest("run ./setup.sh first")
-        installed = subprocess.run(["rustup", "target", "list", "--installed"], cwd=REPO / "rune-intui",
-                                   capture_output=True, text=True) if shutil.which("rustup") else None
-        if installed is None or TARGET not in installed.stdout.split():
-            self.skipTest(f"the {TARGET} target is not installed")
+        if not wasm_std_installed():
+            self.skipTest(f"the {TARGET} standard library is not installed for the cargo on PATH")
         out = subprocess.run(["cargo", "check", "--quiet", "--target", TARGET, "--bin", "showcase"],
                              cwd=REPO / "rune-intui", capture_output=True, text=True)
         errors = [line for line in out.stderr.splitlines() if line.startswith("error")]
