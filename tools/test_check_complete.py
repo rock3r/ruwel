@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import pathlib
 import tempfile
@@ -166,14 +168,29 @@ class CheckCompleteTest(unittest.TestCase):
         self.assertEqual(cc.check(self.root, gap, lambda issue: True), [])
         self.assertIn("is closed", cc.check(self.root, gap, lambda issue: False)[0])
 
+    def main(self, argv):
+        """`cc.main(argv)` and what it printed. The output stays out of the test log: a nightly log
+        that showed this test's made-up gap ("fixture 'chips': scenarios: no scenarios/chips/*.json")
+        read as a real one (#619)."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = cc.main(argv)
+        return code, out.getvalue()
+
     def test_main_exit_codes(self):
         layout(self.root)
-        self.assertEqual(cc.main(["--root", str(self.root)]), 0)
+        code, out = self.main(["--root", str(self.root)])
+        self.assertEqual(code, 0)
+        self.assertIn("complete: every fixture ships all its parts", out)
         (self.root / "scenarios/chips/a.json").unlink()
-        self.assertEqual(cc.main(["--root", str(self.root)]), 1)
+        code, out = self.main(["--root", str(self.root)])
+        self.assertEqual(code, 1)
+        self.assertIn("scenarios: no scenarios/chips/*.json", out)
+        self.assertIn("1 problem(s).", out)
 
     def test_the_repository_itself_is_complete(self):
-        self.assertEqual(cc.main([]), 0)
+        code, out = self.main([])
+        self.assertEqual(code, 0, out)
 
     def test_the_allow_list_is_valid_json(self):
         data = json.loads((cc.ROOT / cc.ALLOWED).read_text())
