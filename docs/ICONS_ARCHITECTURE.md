@@ -55,7 +55,7 @@ flowchart LR
 
 | Source | What it holds | Targets |
 | --- | --- | --- |
-| `Embedded` | The icons listed in `rune-intui/icons.txt`, each with its variant files, and the Jewel icons in `jewel-icons.txt`. `build.rs` copies them from the JARs that `setup.sh` fetches. | All, the web included |
+| `Embedded` | The icons listed in `rune-intui/icons.txt`, each with its variant files (`_dark`, `@2x`, size variants, `_stroke` and `Selected`), and the Jewel icons in `jewel-icons.txt`. `build.rs` copies them from the JARs that `setup.sh` fetches. | All, the web included |
 | `Jar` | Any icon, read on demand from `vendor/icons/icons-263.7307.200.jar`. | Native only |
 
 An app adds its own sources in front of these with `Icons::with_app_sources`:

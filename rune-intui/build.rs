@@ -2,7 +2,8 @@
 //! listed in jewel-icons.txt from Jewel's Int UI standalone JAR (both fetched by setup.sh), so
 //! Ruwel has them on every target, the web included. Each icon from icons.txt brings its variant
 //! files with it: `_dark`, `@2x` (with its dark spellings), size variants such as `@20x20` and the
-//! hand-drawn stroke variant `_stroke`. Jewel's checkbox and radio
+//! hand-drawn stroke variant `_stroke`, and the `Selected` variant that Jewel's `Selected` hint reads
+//! (with its dark and `@2x` spellings). Jewel's checkbox and radio
 //! icons have no variant files; each listed path is embedded as it is. It also generates the
 //! `AllIconsKeys` module from the `AllIconsKeys.java` in Jewel's jewel-ui sources JAR.
 use std::{env, fs, io::Read, path::{Path, PathBuf}};
@@ -26,7 +27,8 @@ fn is_variant(name: &str, stem: &str, ext: &str) -> bool {
     let Some(rest) = name.strip_prefix(stem).and_then(|r| r.strip_suffix(ext)).and_then(|r| r.strip_suffix('.')) else {
         return false;
     };
-    matches!(without_size(rest), "" | "_dark" | "@2x" | "@2x_dark" | "_dark@2x" | "_stroke")
+    matches!(without_size(rest), "" | "_dark" | "@2x" | "@2x_dark" | "_dark@2x" | "_stroke"
+        | "Selected" | "Selected_dark" | "Selected@2x" | "Selected@2x_dark" | "Selected_dark@2x")
 }
 
 /// Tells Cargo to run this script again when `path` changes, named by its absolute path. Cargo keeps

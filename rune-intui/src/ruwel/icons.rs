@@ -1199,6 +1199,16 @@ mod tests {
     }
 
     #[test]
+    fn embedded_icons_alone_resolve_the_selected_pin_in_both_themes() {
+        // The web and a native build without the icons JAR have only the embedded icons (#654).
+        let i = Icons::with_sources(waker(), vec![Box::new(Embedded)]);
+        let selected = i.selected_path("expui/general/pin.svg");
+        assert_eq!(selected, "expui/general/pinSelected.svg");
+        assert_eq!(resolved(&i, &selected, false, 16.0, 1.0, false), "expui/general/pinSelected.svg");
+        assert_eq!(resolved(&i, &selected, true, 16.0, 1.0, false), "expui/general/pinSelected_dark.svg");
+    }
+
+    #[test]
     fn theme_hints_then_the_patcher_then_the_stroke_patch_an_icon_in_that_order() {
         // Only this order ends blue: the hints turn Actions.Red (#DB5860) red, the patcher turns that
         // red into the palette grey, and the stroke turns the grey into the stroke colour.
