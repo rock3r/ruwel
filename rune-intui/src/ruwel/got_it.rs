@@ -457,16 +457,16 @@ fn body_lines<S>(t: &Theme, body: &GotItBody<S>, width: f32) -> usize {
 }
 
 /// The boxes `body` sets in its lines: each one's byte, width and height in points, centred.
-fn inline_boxes<S>(t: &Theme, body: &GotItBody<S>) -> Vec<(usize, f32, f32, rune::InlineAlign)> {
+fn inline_boxes<S>(t: &Theme, body: &GotItBody<S>) -> Vec<(usize, rune::InlineBox)> {
     body.inline().iter().map(|(at, item)| {
         let (w, h) = inline_size(item, t.default_text_style.font_size, &t.editor_text_style);
-        (*at, w, h, rune::InlineAlign::TextCenter)
+        (*at, rune::InlineBox::new(w, h).align(rune::InlineAlign::TextCenter))
     }).collect()
 }
 
 /// How many lines `text` with `spans` and `boxes` takes at `width` pt, measured with a line of
 /// 100 pt, which no box is taller than.
-fn lines_of(t: &Theme, text: &str, spans: &[rune::text::Span], boxes: &[(usize, f32, f32, rune::InlineAlign)], width: f32) -> usize {
+fn lines_of(t: &Theme, text: &str, spans: &[rune::text::Span], boxes: &[(usize, rune::InlineBox)], width: f32) -> usize {
     let style = rune::TextStyle { line_height: 100.0, ..t.default_text_style.to_rune() };
     let (_, h) = rune::text::measure_inline(text, spans, boxes, style, Some(width.max(1.0)));
     ((h / 100.0).round() as usize).max(1)
@@ -481,7 +481,7 @@ fn box_lines<S>(t: &Theme, body: &GotItBody<S>, width: f32) -> Vec<(usize, f32)>
     boxes.iter().enumerate().map(|(k, b)| {
         let cut: Vec<rune::text::Span> = spans.iter().filter(|s| (s.start as usize) < b.0)
             .map(|s| { let mut s = s.clone(); s.end = s.end.min(b.0 as u32); s }).collect();
-        (lines_of(t, &text[..b.0], &cut, &boxes[..=k], width) - 1, b.2)
+        (lines_of(t, &text[..b.0], &cut, &boxes[..=k], width) - 1, b.1.height())
     }).collect()
 }
 
@@ -553,7 +553,7 @@ fn body_text<S: HasIx>(t: &Theme, icons: &Icons, body: &GotItBody<S>, scale: f32
         // 1.3 em at 2x, as the oracle measures Jewel's code box).
         let drawn = inline_el(t, icons, scale, &item).size((w * scale).floor() / scale, (h * scale).floor() / scale);
         let drawn = if dy == 0.0 { drawn } else { rune::el().child(drawn.mt(dy)) };
-        el = el.inline(at, w, h, rune::InlineAlign::TextCenter, drawn);
+        el = el.inline(at, rune::InlineBox::new(w, h).align(rune::InlineAlign::TextCenter), drawn);
     }
     let wrap = |el: El| if boxes.is_empty() { wrapping(style, scale, el) } else { wrapping_boxed(style, scale, el, lines, &boxes) };
     let links = body.links();

@@ -1,8 +1,8 @@
 diff --git a/crates/rune-motion/src/looping.rs b/crates/rune-motion/src/looping.rs
-index 7be238f6acd628eb62fed74b1a3b1343390398a7..ee4ae56ca1a20d11354d8abc69e31c1bf6bb119a 100644
+index 22716d89a6507899cd6af0ec9f36a99ae4e7fc14..0a7a068792118aae90328e5ed464ec30c2665d40 100644
 --- a/crates/rune-motion/src/looping.rs
 +++ b/crates/rune-motion/src/looping.rs
-@@ -147,6 +147,19 @@ impl LoopTrack {
+@@ -230,6 +230,19 @@ impl LoopTrack {
              _ => None,
          }
      }
@@ -22,36 +22,36 @@ index 7be238f6acd628eb62fed74b1a3b1343390398a7..ee4ae56ca1a20d11354d8abc69e31c1b
      /// A stepped cycle's timer interval. Continuous tracks use the host's frame request.
      pub fn frame_interval(&self) -> Option<f64> {
          match self.spec.kind {
-diff --git a/crates/rune/src/runtime/paint/build.rs b/crates/rune/src/runtime/paint/build.rs
-index 1aa9be7ad19d461e06e5e13eede64798bd96faa3..ada45a12f92887541725869681c0b40bec519782 100644
---- a/crates/rune/src/runtime/paint/build.rs
-+++ b/crates/rune/src/runtime/paint/build.rs
-@@ -582,6 +582,13 @@ impl<S: 'static> Runtime<S> {
-                     if self.loop_wake.is_none_or(|w| wake < w.0) {
-                         self.loop_wake = Some((wake, now + dt * self.time_scale as f64));
-                     }
-+                } else if self.time_scale > 0.0 && node_k > 0.0 && let Some(next) = track.next_change(lnow) {
-+                    // A stepped slide holds its pose between steps: wake at the next one, a
-+                    // deadline as a pending start's is.
-+                    let window_next = now + (next - lnow) / node_k;
-+                    self.paint_keep.cycles.other_deadline();
-+                    let wake = self.clock + (window_next - now) / self.time_scale as f64;
-+                    if self.loop_wake.is_none_or(|w| wake < w.0) { self.loop_wake = Some((wake, window_next)); }
-                 } else if self.time_scale > 0.0 && node_k > 0.0 {
-                     self.loops_active |= track.active(lnow);
-                 }
+diff --git a/crates/rune/src/runtime/paint/build/pose.rs b/crates/rune/src/runtime/paint/build/pose.rs
+index 790aba6e2bf787f6ea46e4736836be81eb39df86..debfeb58b4ccddb4d43125edcdeb0b1a66d68aa4 100644
+--- a/crates/rune/src/runtime/paint/build/pose.rs
++++ b/crates/rune/src/runtime/paint/build/pose.rs
+@@ -370,6 +370,13 @@ impl crate::runtime::tracks::MotionState {
+                 *ambient = Some(ambient.map_or(dt as f32, |a| a.min(dt as f32)));
+                 let wake = clock + dt;
+                 self.arm_loop_wake(wake, now + dt * time_scale as f64);
++            } else if time_scale > 0.0 && node_k > 0.0 && let Some(next) = track.next_change(lnow) {
++                // A stepped slide holds its pose between steps: wake at the next one, a
++                // deadline as a pending start's is.
++                let window_next = now + (next - lnow) / node_k;
++                paint.note_cycle_other_deadline();
++                let wake = clock + (window_next - now) / time_scale as f64;
++                self.arm_loop_wake(wake, window_next);
+             } else if time_scale > 0.0 && node_k > 0.0 {
+                 self.mark_loops_active(track.active(lnow));
+             }
 diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
-index e02037e9652a17b35f9e8454e4a080ba704d82eb..fed9577106d3fc6096a08623e8e32b30a7590c1b 100644
+index 9a6c13fa06ddf4200933babba30c783ed6ef7f82..5c0d030a65190e06b397cd6e75a53f1ed0f4ad30 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
-@@ -39,6 +39,7 @@ mod selection_phase;
- mod selection_phase_virtual;
+@@ -57,6 +57,7 @@ mod settle_input;
  mod shimmer;
+ mod span_box_overline;
  mod springs;
 +mod stepped_loops;
  mod stream_overflow;
  mod stream_pace;
- mod text_glide;
+ mod text_align_y;
 diff --git a/crates/rune/src/runtime/tests/stepped_loops.rs b/crates/rune/src/runtime/tests/stepped_loops.rs
 new file mode 100644
 index 0000000000000000000000000000000000000000..6671ebd1e87c73b1838190a1487b1c07ba238d95

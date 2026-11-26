@@ -150,6 +150,10 @@ impl Violation {
 
 /// Lints one settled frame. `viewport` is the window size in points.
 pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
+    // Rune reports `inset` and `text_size` in the element's own layout points; the rules compare
+    // them with drawn rectangles, so they are scaled as the element draws.
+    let drawn: Vec<ElementInfo> = els.iter().cloned().map(drawn_metrics).collect();
+    let els = &drawn[..];
     let mut out = Vec::new();
     let by_path: HashMap<&str, usize> = els.iter().enumerate().map(|(i, e)| (e.path.as_str(), i)).collect();
     let parent_of = |e: &ElementInfo| -> Option<&ElementInfo> {
@@ -488,7 +492,9 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
         // 4. Offscreen: check bounds on axes not clipped by a scroll viewport or an interior clip.
         // A native popup is a window of its own, placed on the screen: it may lie past the
         // window's edge (`ruwel::popup`), so nothing inside one is offscreen.
-        let in_native_popup = e.path.contains(rune::runtime::popup_surface::KEY_PREFIX);
+        // Rune escapes the `/` of a key in a path (`%2F`), so the popup's root reads either way.
+        let prefix = rune::runtime::popup_surface::KEY_PREFIX;
+        let in_native_popup = e.path.contains(prefix) || e.path.contains(&prefix.replace('/', "%2F"));
         let off = if in_native_popup { 0.0 } else { unmasked_axis_excess(e, 0, viewport.0).max(unmasked_axis_excess(e, 1, viewport.1)) };
         if off > TOL && (is_text || check_control) {
             push("offscreen", e, off, format!("{off:.1}pt outside the {}x{} window", viewport.0, viewport.1));
@@ -1677,13 +1683,24 @@ fn has_visible_area(e: &ElementInfo) -> bool {
 ///
 /// Uses [`ElementInfo::text_size`] from `Runtime::elements()`, falling back to
 /// [`rune::text::measure`] with [`ElementInfo::text_style`] when a test builds a synthetic stub.
+/// `e` with its `inset` and `text_size` at the scale it draws at.
+fn drawn_metrics(mut e: ElementInfo) -> ElementInfo {
+    let k = e.scale;
+    e.inset = e.inset.map(|v| v * k);
+    e.text_size = e.text_size.map(|[w, h]| [w * k, h * k]);
+    e
+}
+
 pub fn laid_out_text_size(e: &ElementInfo) -> [f32; 2] {
     if let Some(sz) = e.text_size {
         return sz;
     }
     let Some(t) = e.text.as_deref() else { return [0.0, 0.0] };
     let inner_w = (e.rect[2] - e.inset[0] - e.inset[2]).max(0.0);
-    let style = e.text_style.unwrap_or(TextStyle::new(13.0, 400.0));
+    let style = e.text_style.as_ref().map_or(TextStyle::new(13.0, 400.0), |s| {
+        let family = if s.family.as_deref().is_some_and(|f| f.contains("Mono")) { rune::Family::Mono } else { rune::Family::Sans };
+        TextStyle { family, line_height: s.line_height, tracking: s.tracking, ..TextStyle::new(s.size, s.weight) }
+    });
     let (tw, th) = rune::text::measure(t, &[], style, e.wrap.then_some(inner_w));
     [tw * e.scale, th * e.scale]
 }
@@ -2427,8 +2444,8 @@ mod tests {
     fn texts_set_in_a_texts_lines_neither_overlap_it_nor_make_its_space_trailing() {
         fn inline(_: &(), _: &mut Cx<()>) -> El {
             col().child(rune::rich("Run or read the guide ", vec![]).key("para").w(300.0)
-                .inline(4, 60.0, 16.0, rune::InlineAlign::TextCenter, el().child(text("code").key("code")))
-                .inline(22, 13.0, 13.0, rune::InlineAlign::TextCenter, el().key("arrow")))
+                .inline(4, rune::InlineBox::new(60.0, 16.0).align(rune::InlineAlign::TextCenter), el().child(text("code").key("code")))
+                .inline(22, rune::InlineBox::new(13.0, 13.0).align(rune::InlineAlign::TextCenter), el().key("arrow")))
         }
         fn trailing(_: &(), _: &mut Cx<()>) -> El { col().child(text("Run ").key("para")) }
         let v = run_view(inline, VIEW);

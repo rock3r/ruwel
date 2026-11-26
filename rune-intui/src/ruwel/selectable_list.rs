@@ -352,7 +352,7 @@ fn list_row<S: super::HasIx, L: ListAccessor<S>, Q: SearchAccessor<S>>(s: &S, t:
     // row handles the press (0.43, `list_selection::secondary_press`), and focuses the list too.
     let secondary_key = row_key.clone();
     let press = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden()
-        .on_any_press(move |s: &mut S, seen: rune::el::PressSeen, tx| {
+        .on_any_press_seen(move |s: &mut S, seen: rune::el::PressSeen, tx| {
             if !seen.on_self || seen.button != rune::PointerButton::Secondary || super::inspector::is_picking_active() { return }
             tx.instant();
             if let Some(a) = search { super::speed_search::hide_on_focus_loss(s, Searched::<_, super::lazy_tree::TreeAccess<S>>::List(access), a) }

@@ -1,0 +1,32 @@
+{
+  "$comment": "Known differences from Jewel in the search_text_fields fixture. Every entry must apply in every run, or the comparator fails. See docs/PARITY_HARNESS.md, 'Allowed differences'.",
+  "version": 1,
+  "entries": [
+    {
+      "id": "search-text-fields-search-disabled-clear-disabled",
+      "check": "tree",
+      "target": {
+        "component": "search_disabled.clear",
+        "field": "disabled"
+      },
+      "allow": {
+        "rune": true
+      },
+      "reason": "The clear button of a disabled search field stays enabled and takes the focus in Jewel, and in Ruwel. Since Rune 4918969f, the accessibility tree passes a container's disabled state to everything in it, as WAI-ARIA's aria-disabled does, so Rune's tree reads the button in the disabled field as disabled too. Jewel's semantics mark only the field.",
+      "owner": "#542"
+    },
+    {
+      "id": "search-text-fields-dark-search-disabled-clear-disabled",
+      "check": "tree",
+      "target": {
+        "component": "dark_search_disabled.clear",
+        "field": "disabled"
+      },
+      "allow": {
+        "rune": true
+      },
+      "reason": "The clear button of a disabled search field stays enabled and takes the focus in Jewel, and in Ruwel. Since Rune 4918969f, the accessibility tree passes a container's disabled state to everything in it, as WAI-ARIA's aria-disabled does, so Rune's tree reads the button in the disabled field as disabled too. Jewel's semantics mark only the field.",
+      "owner": "#542"
+    }
+  ]
+}

@@ -1,8 +1,72 @@
+diff --git a/crates/rune-text/src/atlas/glyph_emit.rs b/crates/rune-text/src/atlas/glyph_emit.rs
+index 789092239884632ec76afc7e12f8315e0a328a79..340e487544907df1237d9c52bdcf81876ccdb1e0 100644
+--- a/crates/rune-text/src/atlas/glyph_emit.rs
++++ b/crates/rune-text/src/atlas/glyph_emit.rs
+@@ -221,7 +221,7 @@ impl TextSystem {
+         let windfoil = self.smoothing.look().is_some();
+         let radius = if direct_write { 0.0 } else { self.apple.radius(ink, font_size) * if windfoil { outline::TEXT_WEIGHT } else { 1.0 } };
+         let gamma = self.windows.bucket(ink);
+-        let ([fx, fy], [subpx, subpy]) = place(at, font_size, self.glide, direct_write || windfoil);
++        let ([fx, fy], [subpx, subpy]) = place(at, font_size, self.glide, direct_write || windfoil || self.skia_pens);
+         let key = GlyphKey {
+             font: font.data.id(),
+             index: font.index,
+diff --git a/crates/rune-text/src/lib.rs b/crates/rune-text/src/lib.rs
+index 6b6578289b43bfdccb68b6d13e8cb0e823c3ae85..1da2897c63081661a3fd41cabe7889e3b206ca05 100644
+--- a/crates/rune-text/src/lib.rs
++++ b/crates/rune-text/src/lib.rs
+@@ -334,6 +334,8 @@ pub struct TextSystem {
+     shaped_epoch: u64,
+     /// The id of the layout at each address one was built or re-broken at (`layout::id`).
+     layout_ids: LayoutIds,
++    /// Whether pens sit on Skia's quarter pixels in every mode ([`Self::set_skia_pens`]).
++    skia_pens: bool,
+     /// The slots' families as named; `sans` and `mono` are the lists text asks for.
+     families: (String, String),
+     /// The `choose_families` change these slots follow.
+@@ -505,6 +507,7 @@ impl TextSystem {
+             generation: 0,
+             shaped_epoch: 0,
+             layout_ids: LayoutIds::default(),
++            skia_pens: false,
+             families: (String::new(), String::new()),
+             chosen: 0,
+             language: None,
+@@ -698,6 +701,16 @@ impl TextSystem {
+         coretext_match::coverage_exponent(self.smoothing, fill, apple, coretext_match::windows_gamma())
+     }
+ 
++    /// Places every glyph's pen on Skia's quarter pixels, as Skia draws text on every platform,
++    /// whatever `mode` rasterises the glyphs. Off by default: CoreText's modes floor pens to the
++    /// steps CoreGraphics quantises to at each size (halves from 16.7 to 33.3 ppem), so a glyph
++    /// after the first can land up to half a pixel left of where Skia puts it. Masks stay the
++    /// mode's own, keyed by their phase.
++    pub fn set_skia_pens(&mut self, on: bool) { self.skia_pens = on; }
++
++    /// Whether pens sit on Skia's quarter pixels in every mode ([`Self::set_skia_pens`]).
++    pub fn skia_pens(&self) -> bool { self.skia_pens }
++
+     /// Rasterise and place glyphs in `mode` from the next placement on, with its CoreGraphics
+     /// stages ([`FontSmoothing::pipeline`]). Glyphs already rasterised in another mode stay
+     /// cached under their own keys.
+diff --git a/crates/rune-text/src/raster/windfoil.rs b/crates/rune-text/src/raster/windfoil.rs
+index b51cfc5e84b1e0cb95a02cadc4795eb657547a5d..0baf59ccb000ff4841917f2fe2a804f45e9a9cec 100644
+--- a/crates/rune-text/src/raster/windfoil.rs
++++ b/crates/rune-text/src/raster/windfoil.rs
+@@ -46,7 +46,7 @@ impl TextSystem {
+ 
+     /// Whether pens sit on quarter pixels (Skia's) rather than CoreGraphics' steps.
+     pub(crate) fn quarter_pens(&mut self) -> bool {
+-        self.direct_write() || self.smoothing.look().is_some()
++        self.direct_write() || self.smoothing.look().is_some() || self.skia_pens
+     }
+ 
+     /// Whether glyphs in this mode sit on whole-pixel pens: a TrueType-hinted outline's
 diff --git a/crates/rune/src/app.rs b/crates/rune/src/app.rs
-index 4b1a0ef1a7219346575377adbbfab49460c4b5bb..64339073f95e3c372dab42e5f576a575996266ab 100644
+index 74a5e877fe69d2a2ed3625be370f913749fb97f8..7ac78baa23cc61b5c9738327cc06610e29902e50 100644
 --- a/crates/rune/src/app.rs
 +++ b/crates/rune/src/app.rs
-@@ -171,6 +171,14 @@ impl<S: 'static> App<S> {
+@@ -361,6 +361,14 @@ impl<S: 'static> App<S> {
          self
      }
  
@@ -18,63 +82,47 @@ index 4b1a0ef1a7219346575377adbbfab49460c4b5bb..64339073f95e3c372dab42e5f576a575
      pub fn chrome(mut self, chrome: crate::Chrome) -> Self {
          self.chrome = chrome;
 diff --git a/crates/rune/src/app/config.rs b/crates/rune/src/app/config.rs
-index 4db1ccbc7127e43963294b8b7b6f5293d94dd1d1..cf9f8d752a3b5a2e3be0bf2c8a8c55375a266bab 100644
+index 60717ee54e0e8eee2e78f535a2845858871f22ac..cc6180c83e4833d8132265d7c1588e58a58b9e62 100644
 --- a/crates/rune/src/app/config.rs
 +++ b/crates/rune/src/app/config.rs
-@@ -18,6 +18,8 @@ pub(crate) struct RuntimeConfig<S: 'static> {
-     pub(crate) tab_visits_controls: bool,
-     pub(crate) srgb_blend: bool,
-     pub(crate) font_smoothing: crate::FontSmoothing,
+@@ -24,6 +24,8 @@ pub(crate) struct RuntimeConfig<S: 'static> {
+     pub(crate) emoji_family: Option<String>,
+     pub(crate) max_native_materials: usize,
+     pub(crate) reveal_fps: f32,
 +    /// See `App::skia_pens`.
 +    pub(crate) skia_pens: bool,
      pub(crate) dev_stats: Option<fn() -> String>,
  }
  
-@@ -38,6 +40,7 @@ impl<S: 'static> Default for RuntimeConfig<S> {
-             tab_visits_controls: false,
-             srgb_blend: true,
-             font_smoothing: crate::FontSmoothing::default(),
+@@ -80,6 +82,7 @@ impl<S: 'static> Default for RuntimeConfig<S> {
+             emoji_family: None,
+             max_native_materials: crate::MAX_NATIVE_MATERIALS,
+             reveal_fps: 0.0,
 +            skia_pens: false,
              dev_stats: None,
          }
      }
-@@ -57,6 +60,7 @@ impl<S: 'static> RuntimeConfig<S> {
-             tab_visits_controls,
-             srgb_blend,
-             font_smoothing,
-+            skia_pens,
-             dev_stats,
-         } = self;
-         RuntimeConfig {
-@@ -68,6 +72,7 @@ impl<S: 'static> RuntimeConfig<S> {
-             tab_visits_controls,
-             srgb_blend,
-             font_smoothing,
-+            skia_pens,
-             dev_stats,
-         }
-     }
-@@ -85,6 +90,7 @@ impl<S: 'static> Runtime<S> {
-             tab_visits_controls,
-             srgb_blend,
-             font_smoothing,
+@@ -139,6 +142,7 @@ impl<S: 'static> Runtime<S> {
+             emoji_family,
+             max_native_materials,
+             reveal_fps,
 +            skia_pens,
              dev_stats,
          } = config;
-         self.on_focus = on_focus;
-@@ -95,6 +101,7 @@ impl<S: 'static> Runtime<S> {
-         self.set_tab_visits_controls(tab_visits_controls);
-         self.set_srgb_blend(srgb_blend);
-         self.set_font_smoothing(font_smoothing);
-+        self.set_skia_pens(skia_pens);
-         self.app_stats = dev_stats;
+         self.core_mut().set_reveal_fps(reveal_fps);
+@@ -218,6 +222,7 @@ impl<S: 'static> crate::App<S> {
+         #[cfg(target_arch = "wasm32")]
+         let _ = enabled;
+         self
++        self.core_mut().set_skia_pens(skia_pens);
      }
  }
+ 
 diff --git a/crates/rune/src/runtime/paint/blend.rs b/crates/rune/src/runtime/paint/blend.rs
-index 4ef5dafce2cc3ef40efaf2cc91ff1f65c30dd9d9..ed40981a30635be710e2857059b303688039fb1e 100644
+index fa13def2677b7b319ae78781167f6ea2df6ab85c..38c5d2288c8992c2c6e120f29e83347e4a831536 100644
 --- a/crates/rune/src/runtime/paint/blend.rs
 +++ b/crates/rune/src/runtime/paint/blend.rs
-@@ -32,6 +32,19 @@ impl<S: 'static> Runtime<S> {
+@@ -64,6 +64,19 @@ impl RuntimeCore {
          }
      }
  
@@ -83,7 +131,7 @@ index 4ef5dafce2cc3ef40efaf2cc91ff1f65c30dd9d9..ed40981a30635be710e2857059b30368
 +    pub fn set_skia_pens(&mut self, on: bool) {
 +        if self.text.skia_pens() != on {
 +            self.text.set_skia_pens(on);
-+            self.dirty = true;
++            self.commit.dirty = true;
 +        }
 +    }
 +
@@ -94,78 +142,14 @@ index 4ef5dafce2cc3ef40efaf2cc91ff1f65c30dd9d9..ed40981a30635be710e2857059b30368
      pub fn font_smoothing(&self) -> FontSmoothing {
          self.text.font_smoothing()
      }
-diff --git a/crates/rune/src/text.rs b/crates/rune/src/text.rs
-index d8c57c8398bcfb467bef6a0c3973ba7c1e43104e..c85e7c1e3ca156debcded37c17e18ac9baf42583 100644
---- a/crates/rune/src/text.rs
-+++ b/crates/rune/src/text.rs
-@@ -262,6 +262,8 @@ pub struct TextSystem {
-     pub(crate) smoothing: FontSmoothing,
-     /// The mode the app asked for ([`Self::set_font_smoothing`]).
-     requested: FontSmoothing,
-+    /// Whether pens sit on Skia's quarter pixels in every mode ([`Self::set_skia_pens`]).
-+    skia_pens: bool,
-     /// The `trak` table of the first font of a family slot at a weight, upright or italic.
-     primary_traks: FxHashMap<(Family, u32, bool), Option<Rc<Trak>>>,
-     /// The hidden-axis coordinates (`hidden_axes`) of the same first font.
-@@ -388,6 +390,7 @@ impl TextSystem {
-             traks: Traks::new(),
-             smoothing: FontSmoothing::default(),
-             requested: FontSmoothing::default(),
-+            skia_pens: false,
-             primary_traks: Default::default(),
-             primary_axes: Default::default(),
-             apple: Default::default(),
-@@ -552,6 +555,16 @@ impl TextSystem {
-         self.atlas.lcd_wanted = mode.lcd();
-     }
- 
-+    /// Places every glyph's pen on Skia's quarter pixels, as Skia draws text on every platform,
-+    /// whatever `mode` rasterises the glyphs. Off by default: CoreText's modes floor pens to the
-+    /// steps CoreGraphics quantises to at each size (halves from 16.7 to 33.3 ppem), so a glyph
-+    /// after the first can land up to half a pixel left of where Skia puts it. Masks stay the
-+    /// mode's own, keyed by their phase.
-+    pub fn set_skia_pens(&mut self, on: bool) { self.skia_pens = on; }
-+
-+    /// Whether pens sit on Skia's quarter pixels in every mode ([`Self::set_skia_pens`]).
-+    pub fn skia_pens(&self) -> bool { self.skia_pens }
-+
-     /// Whether subpixel text draws here now: the renderer draws outlines and blends by channel,
-     /// and for ClearType, DirectWrite is there.
-     fn lcd_ok(&mut self) -> bool {
-diff --git a/crates/rune/src/text/glyph_emit.rs b/crates/rune/src/text/glyph_emit.rs
-index bf6aa08e788604d1670e396ee4abe3bf5d2de911..27d651f1096806a0ef6b91525b88cfda1df2fccb 100644
---- a/crates/rune/src/text/glyph_emit.rs
-+++ b/crates/rune/src/text/glyph_emit.rs
-@@ -175,7 +175,7 @@ impl TextSystem {
-         let windfoil = self.smoothing.look().is_some();
-         let radius = if direct_write { 0.0 } else { self.apple.radius(ink, font_size) * if windfoil { outline::TEXT_WEIGHT } else { 1.0 } };
-         let gamma = self.windows.bucket(ink);
--        let ([fx, fy], [subpx, subpy]) = place(at, font_size, self.glide, direct_write || windfoil);
-+        let ([fx, fy], [subpx, subpy]) = place(at, font_size, self.glide, direct_write || windfoil || self.skia_pens);
-         let key = GlyphKey {
-             font: font.data.id(),
-             index: font.index,
-diff --git a/crates/rune/src/text/windfoil.rs b/crates/rune/src/text/windfoil.rs
-index 942b64a754f4e8863bc7f874af9be56db4b735f3..8f3006c9638f227093b7c14666ea125f3a92964a 100644
---- a/crates/rune/src/text/windfoil.rs
-+++ b/crates/rune/src/text/windfoil.rs
-@@ -45,7 +45,7 @@ impl TextSystem {
- 
-     /// Whether pens sit on quarter pixels (Skia's) rather than CoreGraphics' steps.
-     pub(super) fn quarter_pens(&mut self) -> bool {
--        self.direct_write() || self.smoothing.look().is_some()
-+        self.direct_write() || self.smoothing.look().is_some() || self.skia_pens
-     }
- 
-     /// Whether glyphs in this mode sit on whole-pixel pens: a TrueType-hinted outline's
 diff --git a/crates/rune/src/window/spec.rs b/crates/rune/src/window/spec.rs
-index 3ff382a8da3666f3e9c2f60ad51d9cde0bf06c50..196a56f2a26fddbed9bdf9139860463189912505 100644
+index 5e127f94c8b1e1f139c065fbddd4029fbee6f38d..7dfc2bdf063b3a51535198195d99942c9cee3f5c 100644
 --- a/crates/rune/src/window/spec.rs
 +++ b/crates/rune/src/window/spec.rs
-@@ -275,6 +275,8 @@ impl<S: 'static> WindowSpec<S> {
-         srgb_blend(enabled: bool);
-         /// This window's font smoothing (`App::font_smoothing`).
-         font_smoothing(mode: crate::FontSmoothing);
+@@ -800,6 +800,8 @@ impl<S: 'static> WindowSpec<S> {
+         /// let _ = spec;
+         /// ```
+         reveal_fps(fps: f32);
 +        /// This window's glyph pens on Skia's quarter pixels (`App::skia_pens`).
 +        skia_pens(on: bool);
          /// Size this window's height to its content, like `App::fit_content_height`.

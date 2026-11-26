@@ -1,5 +1,97 @@
+diff --git a/crates/rune-text/src/layout/line_metrics.rs b/crates/rune-text/src/layout/line_metrics.rs
+index 177755456f8b374fa2a9e94d4d28e2c1648634fe..c92b5710fb6f6ffab53fab4b98e35036cba2ea7e 100644
+--- a/crates/rune-text/src/layout/line_metrics.rs
++++ b/crates/rune-text/src/layout/line_metrics.rs
+@@ -61,6 +61,74 @@ pub fn flow_trim(flow: TextFlow<'_>) -> (f32, f32) {
+     (top, bottom)
+ }
+ 
++/// A caret's line in a text's lines: whether it is the text's first and its last line, its
++/// baseline in device px of the text, and its font's unrounded ascent and descent.
++#[doc(hidden)]
++pub struct CaretLine {
++    pub first: bool,
++    pub last: bool,
++    pub baseline: f32,
++    pub ascent: f32,
++    pub descent: f32,
++}
++
++/// The line of `flow` that caret box `bb` (device px of the text) stands on. Its font is the
++/// line's first run's, or another line's when it has none (an empty last line); an empty
++/// paragraph of a by-paragraph field takes the field's base font. None with no font to take.
++#[doc(hidden)]
++pub fn caret_line(flow: TextFlow<'_>, bb: parley::BoundingBox) -> Option<CaretLine> {
++    let mid = ((bb.y0 + bb.y1) / 2.0) as f32;
++    let (layout, y, first_piece, last_piece) = match flow {
++        TextFlow::Single(l) => (l, 0.0, true, true),
++        TextFlow::Paragraphs(pl) => {
++            let n = pl.paragraphs.len();
++            let k = pl.paragraphs.partition_point(|q| q.y + q.height <= mid).min(n.checked_sub(1)?);
++            let q = &pl.paragraphs[k];
++            if q.start == q.end {
++                let [baseline, ascent, descent] = pl.blank_box;
++                return Some(CaretLine { first: k == 0, last: k + 1 == n, baseline: q.y + baseline, ascent, descent });
++            }
++            (&*q.layout, q.y, k == 0, k + 1 == n)
++        }
++    };
++    let count = layout.len();
++    let (index, line) = layout.lines().enumerate()
++        .find(|(_, l)| mid - y < l.metrics().block_max_coord)
++        .or_else(|| layout.lines().enumerate().last())?;
++    let font = line.runs().next().or_else(|| layout.lines().find_map(|l| l.runs().next()))?;
++    let m = font.font_metrics();
++    Some(CaretLine {
++        first: first_piece && index == 0,
++        last: last_piece && index + 1 == count,
++        baseline: y + line.metrics().baseline,
++        ascent: m.ascent,
++        descent: m.descent,
++    })
++}
++
++/// The top of `line`'s content in device px: its fonts' largest ascent above the baseline,
++/// unrounded, or an inline box that reaches higher. Parley's content box is the rounded font box
++/// unless an inline box reaches past it.
++#[doc(hidden)]
++pub fn content_top(line: &parley::Line<'_, Ink>) -> f32 {
++    let m = line.metrics();
++    match content_edge(line, true) {
++        Some(a) if m.content_block_min_coord >= m.baseline - a.round() => m.baseline - a,
++        _ => m.content_block_min_coord,
++    }
++}
++
++/// The bottom of `line`'s content in device px: its fonts' largest descent below the baseline,
++/// unrounded, or an inline box that reaches lower.
++#[doc(hidden)]
++pub fn content_bottom(line: &parley::Line<'_, Ink>) -> f32 {
++    let m = line.metrics();
++    match content_edge(line, false) {
++        Some(d) if m.content_block_max_coord <= m.baseline + d.round() => m.baseline + d,
++        _ => m.content_block_max_coord,
++    }
++}
++
+ /// The largest unrounded ascent (`over`) or descent of the runs in `line`, or None when it has no
+ /// runs.
+ fn content_edge(line: &parley::Line<'_, Ink>, over: bool) -> Option<f32> {
+diff --git a/crates/rune-text/src/lib.rs b/crates/rune-text/src/lib.rs
+index 1da2897c63081661a3fd41cabe7889e3b206ca05..63336b48ebc5949af50c51502fc772990c04b041 100644
+--- a/crates/rune-text/src/lib.rs
++++ b/crates/rune-text/src/lib.rs
+@@ -142,7 +142,7 @@ pub use layout::line_metrics::layout_height;
+ #[doc(hidden)]
+ pub use layout::line_metrics::spec_height;
+ #[doc(hidden)]
+-pub use layout::line_metrics::{flow_trim, line_trim};
++pub use layout::line_metrics::{CaretLine, caret_line, content_bottom, content_top, flow_trim, line_trim};
+ pub use layout::line_metrics::stream_height_lag;
+ #[doc(hidden)]
+ pub use layout::line_metrics::text_width;
 diff --git a/crates/rune/src/el/text.rs b/crates/rune/src/el/text.rs
-index 04aa824d1212a9018d429a117ebed7687fc4a268..e8525247552b314a674f97bbdae25cae7c7d9109 100644
+index 70251d390b93fc47f85f238247db6b5b8b05ec05..500c1ca850cb6ee24656d065d4168a47eea77eff 100644
 --- a/crates/rune/src/el/text.rs
 +++ b/crates/rune/src/el/text.rs
 @@ -49,6 +49,20 @@ impl El {
@@ -24,10 +116,10 @@ index 04aa824d1212a9018d429a117ebed7687fc4a268..e8525247552b314a674f97bbdae25cae
      pub fn font(mut self, s: TextStyle) -> Self {
          self.set_font(s);
 diff --git a/crates/rune/src/el/text_spec.rs b/crates/rune/src/el/text_spec.rs
-index 59e93fcf448c65f25779fbded8bed44465a1f599..f1cd6a8ad201eb1798c0ae1a8b57ceb378218487 100644
+index 776f7dd4adba78b841a22fef200449c4676d1927..66bb510063cf46aa793c262962a8e837c0e198a9 100644
 --- a/crates/rune/src/el/text_spec.rs
 +++ b/crates/rune/src/el/text_spec.rs
-@@ -145,6 +145,9 @@ pub(crate) struct TextCold {
+@@ -183,6 +183,9 @@ pub(crate) struct TextCold {
      /// See [`El::line_boxes`](crate::El::line_boxes): how far the line boxes lift, in points,
      /// how far inside the text's top and bottom they stay, and the least height the text takes.
      pub(crate) line_boxes: Option<[f32; 4]>,
@@ -37,7 +129,7 @@ index 59e93fcf448c65f25779fbded8bed44465a1f599..f1cd6a8ad201eb1798c0ae1a8b57ceb3
  }
  
  impl Empty for TextCold {
-@@ -173,6 +176,7 @@ impl Empty for TextCold {
+@@ -222,6 +225,7 @@ impl Empty for TextCold {
          secure_revealed: false,
          trim_lines: false,
          line_boxes: None,
@@ -46,7 +138,7 @@ index 59e93fcf448c65f25779fbded8bed44465a1f599..f1cd6a8ad201eb1798c0ae1a8b57ceb3
  }
  
 diff --git a/crates/rune/src/runtime/line_trim_tests.rs b/crates/rune/src/runtime/line_trim_tests.rs
-index eae1a7fef21aa0e3f0057457ae151f48be6d9260..b4cbe4c268ba9cefd11b0ce5d10742f8d0faf2a6 100644
+index eae1a7fef21aa0e3f0057457ae151f48be6d9260..e842038beae3be81668d491bb27d42b8ee426510 100644
 --- a/crates/rune/src/runtime/line_trim_tests.rs
 +++ b/crates/rune/src/runtime/line_trim_tests.rs
 @@ -3,6 +3,7 @@
@@ -57,8 +149,57 @@ index eae1a7fef21aa0e3f0057457ae151f48be6d9260..b4cbe4c268ba9cefd11b0ce5d10742f8
  use accesskit::Role;
  
  /// A line height well above the font's ascent and descent, so the trim is several points.
-@@ -317,3 +318,49 @@ fn line_boxes_keep_to_a_minimum_height() {
-     let caret = rt.caret_rect(&rt.nodes, i).expect("a caret");
+@@ -42,7 +43,7 @@ fn run(words: &'static str, trim: bool, rounded: bool) -> Runtime<S> {
+ }
+ 
+ fn node<'a>(rt: &'a Runtime<S>, key: &str) -> &'a Node {
+-    rt.nodes.iter().find(|n| n.key.as_deref() == Some(key)).unwrap()
++    rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some(key)).unwrap()
+ }
+ 
+ fn rect(rt: &Runtime<S>, key: &str) -> [f32; 4] {
+@@ -167,8 +168,8 @@ fn the_caret_stays_inside_the_trimmed_lines() {
+         rt.pointer_down(x, y);
+         rt.pointer_up(x, y);
+         rt.frame(1.0 / 60.0);
+-        let i = rt.nodes.iter().position(|n| n.key.as_deref() == Some("f")).unwrap();
+-        let caret = rt.caret_rect(&rt.nodes, i).expect("a caret");
++        let i = rt.tree.nodes.iter().position(|n| n.key.as_deref() == Some("f")).unwrap();
++        let caret = rt.core().caret_rect(&rt.tree.nodes, i).expect("a caret");
+         let top = rect(&rt, "f")[1];
+         if trim {
+             // On the first line: from the field's top, as tall as the font's ascent and the line's
+@@ -209,7 +210,7 @@ fn clamp_height(words: &str, lines: usize, exact: bool, scale: f32) -> (f32, Vec
+     rt.frame(0.0);
+     rt.frame(0.0);
+     let h = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("t")).unwrap().rect[3];
+-    let l = rt.nodes.iter().find(|n| n.key.as_deref() == Some("t")).unwrap().text_layout.as_ref().and_then(|l| l.single()).cloned().unwrap();
++    let l = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("t")).unwrap().text_layout.as_ref().and_then(|l| l.single()).cloned().unwrap();
+     (h * scale, l.lines().map(|line| line.text_range().end).collect())
+ }
+ 
+@@ -275,9 +276,9 @@ fn boxed_caret(boxes: bool, at: usize) -> ([f32; 4], [f32; 4]) {
+     let mut rt = Runtime::new(Boxed { edit, boxes }, boxed_view, (400.0, 400.0), Env::new(true, SCALE));
+     rt.frame(0.0);
+     rt.frame(0.0);
+-    let i = rt.nodes.iter().position(|n| n.key.as_deref() == Some("f")).unwrap();
++    let i = rt.tree.nodes.iter().position(|n| n.key.as_deref() == Some("f")).unwrap();
+     let r = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("f")).unwrap().rect;
+-    (rt.caret_rect(&rt.nodes, i).expect("a caret"), r)
++    (rt.core().caret_rect(&rt.tree.nodes, i).expect("a caret"), r)
+ }
+ 
+ #[test]
+@@ -311,9 +312,55 @@ fn line_boxes_keep_to_a_minimum_height() {
+     let mut rt = Runtime::new(Min { edit }, v, (400.0, 400.0), Env::new(true, SCALE));
+     rt.frame(0.0);
+     rt.frame(0.0);
+-    let i = rt.nodes.iter().position(|n| n.key.as_deref() == Some("f")).unwrap();
++    let i = rt.tree.nodes.iter().position(|n| n.key.as_deref() == Some("f")).unwrap();
+     let r = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("f")).unwrap().rect;
+     assert_eq!(r[3], 30.0, "the field takes its minimum height");
+-    let caret = rt.caret_rect(&rt.nodes, i).expect("a caret");
++    let caret = rt.core().caret_rect(&rt.tree.nodes, i).expect("a caret");
      assert_eq!((caret[1], caret[1] + caret[3]), (r[1] + 1.0, r[1] + 24.0), "{caret:?} in {r:?}");
  }
 +
@@ -105,25 +246,25 @@ index eae1a7fef21aa0e3f0057457ae151f48be6d9260..b4cbe4c268ba9cefd11b0ce5d10742f8
 +}
 +
 +fn node_boxed(rt: &Runtime<Boxed>) -> &Node {
-+    rt.nodes.iter().find(|n| n.key.as_deref() == Some("f")).unwrap()
++    rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("f")).unwrap()
 +}
 diff --git a/crates/rune/src/runtime/paint/helpers.rs b/crates/rune/src/runtime/paint/helpers.rs
-index b3823db503a4ccda68739b0e17a573a163fff827..6b648f956a231dc40d9eb9c445dbef3fb5dc2839 100644
+index 5b90ed2ae1d3e9b686080ce289fb4dc4b401fe21..631c798d652c5ddc2efc8e241cecdb6a43929c50 100644
 --- a/crates/rune/src/runtime/paint/helpers.rs
 +++ b/crates/rune/src/runtime/paint/helpers.rs
-@@ -202,9 +202,20 @@ pub(super) fn input_caret(n: &Node, r: [f32; 4], scale: f32, s: f32, gliding: bo
+@@ -264,9 +264,20 @@ pub(in crate::runtime) fn input_caret(n: &Node, r: [f32; 4], scale: f32, s: f32,
      if input.single_line && let Some(l) = laid.single() {
          x -= single_line_scroll(scrolls, &n.path, input, &spec.content, l, s, (x1 - x0) / scale.max(1e-4)) * scale;
      }
 -    let bb = crate::text::trim_box(layout, spec, layout.caret(caret_index(e, &spec.content), e.affinity, 1.5 * s), s);
 +    let ci = caret_index(e, &spec.content);
 +    let bb = crate::text::trim_box(layout, spec, layout.caret(ci, e.affinity, 1.5 * s), s);
-     let (cx, cy) = (x + bb.x0 as f32 * scale, r[1] + ins[1] + (bb.y0 as f32 - crate::text::top_trim(layout, spec)) * scale);
+     let (cx, cy) = (x + bb.x0 as f32 * scale, y + (bb.y0 as f32 - crate::text::top_trim(layout, spec)) * scale);
      let h = (if bb.y1 > bb.y0 { (bb.y1 - bb.y0) as f32 } else { spec.style.line_px() * s }) * scale;
 +    if let Some(line_height) = spec.cold.compose_caret
 +        && let Some((top, bottom)) = compose_caret_span(layout, bb, ci == spec.content.len() && spec.content.ends_with('\n'), line_height * s)
 +    {
-+        let y = r[1] + ins[1] - crate::text::top_trim(layout, spec) * scale;
++        let y = y - crate::text::top_trim(layout, spec) * scale;
 +        let w = s.floor().max(1.0) * scale;
 +        let mid = cx + w / 2.0;
 +        let mid = if (scale - 1.0).abs() > 1e-5 { mid } else if (w as i32) % 2 == 1 { mid.floor() + 0.5 } else { mid.round() };
@@ -133,7 +274,7 @@ index b3823db503a4ccda68739b0e17a573a163fff827..6b648f956a231dc40d9eb9c445dbef3f
      let (caret_x, caret_w) = if (scale - 1.0).abs() <= 1e-5 {
          let gx = if gliding { pixel_snap::text_glide(r[0]) } else { 0.0 };
          ((cx - gx).round() + gx, (1.5 * s).round().max(1.0))
-@@ -226,6 +237,20 @@ pub(super) fn input_caret(n: &Node, r: [f32; 4], scale: f32, s: f32, gliding: bo
+@@ -288,6 +299,20 @@ pub(in crate::runtime) fn input_caret(n: &Node, r: [f32; 4], scale: f32, s: f32,
      Some(([caret_x, cy + h * 0.1, caret_w, h * 0.8], area))
  }
  
@@ -141,7 +282,7 @@ index b3823db503a4ccda68739b0e17a573a163fff827..6b648f956a231dc40d9eb9c445dbef3f
 +/// the line's baseline less the font's ascent and plus its descent, scaled to `line_px` but on
 +/// the text's first line's ascent and its last line's descent, and no more than the font's own on
 +/// a new empty last line (`empty_end`). None when the text has no font to take.
-+pub(super) fn compose_caret_span(layout: crate::text::TextFlow<'_>, bb: parley::BoundingBox, empty_end: bool, line_px: f32) -> Option<(f32, f32)> {
++pub(in crate::runtime) fn compose_caret_span(layout: crate::text::TextFlow<'_>, bb: parley::BoundingBox, empty_end: bool, line_px: f32) -> Option<(f32, f32)> {
 +    let line = crate::text::caret_line(layout, bb)?;
 +    let (ascent, descent) = (line.ascent, line.descent);
 +    let k = line_px / (ascent + descent);
@@ -152,93 +293,5 @@ index b3823db503a4ccda68739b0e17a573a163fff827..6b648f956a231dc40d9eb9c445dbef3f
 +}
 +
  /// Whether `looping`'s sampled value multiplies the element's opacity.
- pub(super) fn fades(looping: Option<rune_motion::LoopSpec>) -> bool {
+ pub(in crate::runtime) fn fades(looping: Option<rune_motion::LoopSpec>) -> bool {
      matches!(looping.map(|l| l.kind), Some(rune_motion::LoopKind::Opacity { .. } | rune_motion::LoopKind::OpacityCycle(_) | rune_motion::LoopKind::Sequence(_)))
-diff --git a/crates/rune/src/text.rs b/crates/rune/src/text.rs
-index c85e7c1e3ca156debcded37c17e18ac9baf42583..6ec8b47803426cf8b5833db6dd10c879584486f5 100644
---- a/crates/rune/src/text.rs
-+++ b/crates/rune/src/text.rs
-@@ -97,7 +97,7 @@ mod underline;
- mod line_metrics;
- mod windfoil;
- pub use line_metrics::{last_line_fill, layout_height, stream_height_lag};
--pub(crate) use line_metrics::{height_to_line, spec_height, text_height, top_trim, trim_box};
-+pub(crate) use line_metrics::{caret_line, height_to_line, spec_height, text_height, top_trim, trim_box};
- pub(crate) use underline::{underline_band, underline_edges};
- pub use case::TextCase;
- pub use hash::text_hash;
-diff --git a/crates/rune/src/text/line_metrics.rs b/crates/rune/src/text/line_metrics.rs
-index 63d8b314efcdc3dd1920f40609470209069304af..f1af0c80facef3a3151778bc6823e2c646d2e409 100644
---- a/crates/rune/src/text/line_metrics.rs
-+++ b/crates/rune/src/text/line_metrics.rs
-@@ -51,6 +51,70 @@ fn flow_trim(flow: TextFlow<'_>) -> (f32, f32) {
-     (top, bottom)
- }
- 
-+/// A caret's line in a text's lines: whether it is the text's first and its last line, its
-+/// baseline in device px of the text, and its font's unrounded ascent and descent.
-+pub(crate) struct CaretLine {
-+    pub(crate) first: bool,
-+    pub(crate) last: bool,
-+    pub(crate) baseline: f32,
-+    pub(crate) ascent: f32,
-+    pub(crate) descent: f32,
-+}
-+
-+/// The line of `flow` that caret box `bb` (device px of the text) stands on. Its font is the
-+/// line's first run's, or another line's when it has none (an empty last line); an empty
-+/// paragraph of a by-paragraph field takes the field's base font. None with no font to take.
-+pub(crate) fn caret_line(flow: TextFlow<'_>, bb: parley::BoundingBox) -> Option<CaretLine> {
-+    let mid = ((bb.y0 + bb.y1) / 2.0) as f32;
-+    let (layout, y, first_piece, last_piece) = match flow {
-+        TextFlow::Single(l) => (l, 0.0, true, true),
-+        TextFlow::Paragraphs(pl) => {
-+            let n = pl.paragraphs.len();
-+            let k = pl.paragraphs.partition_point(|q| q.y + q.height <= mid).min(n.checked_sub(1)?);
-+            let q = &pl.paragraphs[k];
-+            if q.start == q.end {
-+                let [baseline, ascent, descent] = pl.blank_box;
-+                return Some(CaretLine { first: k == 0, last: k + 1 == n, baseline: q.y + baseline, ascent, descent });
-+            }
-+            (&*q.layout, q.y, k == 0, k + 1 == n)
-+        }
-+    };
-+    let count = layout.len();
-+    let (index, line) = layout.lines().enumerate()
-+        .find(|(_, l)| mid - y < l.metrics().block_max_coord)
-+        .or_else(|| layout.lines().enumerate().last())?;
-+    let font = line.runs().next().or_else(|| layout.lines().find_map(|l| l.runs().next()))?;
-+    let m = font.font_metrics();
-+    Some(CaretLine {
-+        first: first_piece && index == 0,
-+        last: last_piece && index + 1 == count,
-+        baseline: y + line.metrics().baseline,
-+        ascent: m.ascent,
-+        descent: m.descent,
-+    })
-+}
-+
-+/// The top of `line`'s content in device px: its fonts' largest ascent above the baseline,
-+/// unrounded, or an inline box that reaches higher. Parley's content box is the rounded font box
-+/// unless an inline box reaches past it.
-+fn content_top(line: &parley::Line<'_, Ink>) -> f32 {
-+    let m = line.metrics();
-+    match content_edge(line, true) {
-+        Some(a) if m.content_block_min_coord >= m.baseline - a.round() => m.baseline - a,
-+        _ => m.content_block_min_coord,
-+    }
-+}
-+
-+/// The bottom of `line`'s content in device px: its fonts' largest descent below the baseline,
-+/// unrounded, or an inline box that reaches lower.
-+fn content_bottom(line: &parley::Line<'_, Ink>) -> f32 {
-+    let m = line.metrics();
-+    match content_edge(line, false) {
-+        Some(d) if m.content_block_max_coord <= m.baseline + d.round() => m.baseline + d,
-+        _ => m.content_block_max_coord,
-+    }
-+}
-+
- /// `bb`, a caret, selection or link box in `l`'s device px, kept inside the lines `spec` shows:
- /// with [`El::trim_lines`](crate::El::trim_lines) its top is no higher than the first line's
- /// content and its bottom no lower than the last line's, as Compose's trimmed lines bound a caret

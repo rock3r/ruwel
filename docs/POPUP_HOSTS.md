@@ -313,7 +313,7 @@ tests fail. The first six rows are from step 4:
 paths are under `crates/rune/src/` in `vendor/rune`. No two popup patches change the same Rune
 file. Three files are shared with earlier patches, in lines of their own: `runtime.rs` (also
 changed by `rune-ruwel-input.patch` and `rune-line-trim.patch`), `runtime/frame.rs` (also changed
-by `rune-ruwel-input.patch`) and `lib.rs` (also changed by `rune-inline-box.patch`).
+by `rune-ruwel-input.patch`) and `lib.rs`.
 [RUNE_PATCHES.md](RUNE_PATCHES.md) records these overlaps. `tools/bump_rune.py` moves the
 patches to a new Rune as one stack of commits, so patches that share a file move together.
 

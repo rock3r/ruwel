@@ -102,5 +102,5 @@ ruwel::inspector::enable_in_release() // 0-arg startup opt-in before window laun
 See [../../rune/SKILL.md](../../rune/SKILL.md) and [../../rune/references/core-and-layout.md](../../rune/references/core-and-layout.md) for `El` builders, key derivation, `Cx` layout reads, `Tx` actions, and `Runtime` loops. Ruwel-specific glue on `rune`:
 
 - **Jewel text metrics:** `text(s).font(t.body()).rounded_lines().trim_lines()` (`.trim_lines()` is a **Ruwel patch**).
-- **Overlay key preview:** `.on_key_preview(...)` **(Ruwel patch)** intercepts `Key::Escape` outer-to-inner before focused descendants.
+- **Overlay key preview:** `.on_key_preview(...)` intercepts `Key::Escape` outer-to-inner before focused descendants.
 - **Headless runtime with Jewel fonts:** `let mut rt = ruwel::fonts::runtime(state, view, (w, h), Env::new(dark, scale));` (configures `JEWEL_FONTS`, `FAMILIES`, `skia_pens`, whole-pixel text widths and no focus fallback **(Ruwel patches)**; call `rt.set_srgb_blend(true)` to match `App` blending).

@@ -17,7 +17,7 @@
 //! - Losing the focus closes the list (389-396): Tab, or a press on another focusable control.
 //! - A click inside the popup that no control in it takes closes it (`onClick`, 482).
 //! - A press outside closes it, of any button, unless the field is hovered (488-497), and still
-//!   reaches what it lands on. The popup sees each press without taking it (`El::on_any_press`),
+//!   reaches what it lands on. The popup sees each press without taking it (`El::on_any_press_seen`),
 //!   and a press on the field is the field's, which toggles the list (#490). Jewel reads the hover
 //!   from the last frame, so a press in the same frame as a move off the field leaves its list
 //!   open; Ruwel decides by where the press lands, as a person's press after a move does.
@@ -117,7 +117,7 @@ fn handlers<S: HasIx>(ops: &Ops<S>) -> PopupHandlers<S> {
 
 /// The popup's properties: not focusable, as Jewel's combo box asks. Its dismissal on a press
 /// outside, which the popup layer leaves to a popup that isn't focusable, is the popup's own
-/// `on_any_press` in [`popup`].
+/// `on_any_press_seen` in [`popup`].
 /// Its content closes the list on a press outside it, but not on the field, whose own press
 /// toggles the list (`dismissed_by_content`): on a native host Rune must not dismiss it first.
 fn properties() -> PopupProperties { PopupProperties { dismissed_by_content: true, ..PopupProperties::NOT_FOCUSABLE } }
@@ -224,10 +224,10 @@ pub(crate) fn popup<S: HasIx>(cx: &Cx<S>, t: &Theme, key: &UiKey, popup_key: &Ui
     // A press outside the popup closes it, of any button, and still reaches what it lands on, unless
     // it lands on the field (Jewel's `dismissOnClickOutside && !chevronHovered`, 493): the field's
     // own press toggles the list. Rune tells the popup of each press without taking it
-    // (`El::on_any_press`), before the press's own actions.
+    // (`El::on_any_press_seen`), before the press's own actions.
     let field = cx.window_layout(key);
     let outside = ops.clone();
-    let on_any_press = move |s: &mut S, seen: rune::el::PressSeen, tx: &mut Tx| {
+    let on_any_press_seen = move |s: &mut S, seen: rune::el::PressSeen, tx: &mut Tx| {
         // The inspector's pick veil takes every press while it picks, so a press on the list lands
         // outside it then; the pick must find the list open, as the popup layer's observer leaves it.
         if super::inspector::is_picking_active() { return }
@@ -246,7 +246,7 @@ pub(crate) fn popup<S: HasIx>(cx: &Cx<S>, t: &Theme, key: &UiKey, popup_key: &Ui
     // The border is the platform's, not Jewel's (`popup::native_border`).
     let border = popup::native_border(t);
     let container = move || {
-        let base = col().key(container_key).min_w(field_width).on_any_press(on_any_press);
+        let base = col().key(container_key).min_w(field_width).on_any_press_seen(on_any_press_seen);
         let base = match width { Some(w) => base.w(w), None => base };
         base.fill(c.background).radius(corner)
             .child(col().w_full().clip_rounded(corner)

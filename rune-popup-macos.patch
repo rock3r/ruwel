@@ -1,9 +1,9 @@
 diff --git a/crates/rune/src/native_popup/macos.rs b/crates/rune/src/native_popup/macos.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..cf2d1ec9ccf99ebf36f19d45ff3d48a8379ff04f
+index 0000000000000000000000000000000000000000..ba7186c66b28720dc84c2123106e8b5630c7c438
 --- /dev/null
 +++ b/crates/rune/src/native_popup/macos.rs
-@@ -0,0 +1,645 @@
+@@ -0,0 +1,647 @@
 +//! The macOS popup host: one borderless, non-activating `NSPanel` per popup, a child window of
 +//! the popup's owner, with its own wgpu surface and `PopupRenderer` on the owner's GPU device.
 +//!
@@ -24,6 +24,8 @@ index 0000000000000000000000000000000000000000..cf2d1ec9ccf99ebf36f19d45ff3d48a8
 +//! Scale: each panel draws at the scale of the display it is on (`Runtime::popup_display_scale`).
 +//! A popup on a display whose scale is not its owner's is painted again at that scale
 +//! (`Runtime::paint_popups_at`), and its layer's `contentsScale` is set to match.
++
++#![allow(unsafe_code)]
 +
 +use super::HostEvent;
 +use crate::input::canvas_input::PointerButton;
@@ -369,7 +371,7 @@ index 0000000000000000000000000000000000000000..cf2d1ec9ccf99ebf36f19d45ff3d48a8
 +        let panel: Retained<NSPanel> = unsafe {
 +            msg_send_id![mtm.alloc::<NSPanel>(), initWithContentRect: frame,
 +                styleMask: NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel,
-+                backing: NSBackingStoreType::NSBackingStoreBuffered,
++                backing: NSBackingStoreType::Buffered,
 +                defer: false]
 +        };
 +        // SAFETY: as above.
@@ -407,7 +409,7 @@ index 0000000000000000000000000000000000000000..cf2d1ec9ccf99ebf36f19d45ff3d48a8
 +            .ok_or("the GPU adapter can't present to the panel")?;
 +        config.alpha_mode = translucent.unwrap_or(wgpu::CompositeAlphaMode::Opaque);
 +        crate::window::configure(&surface, gpu, &config)?;
-+        crate::platform::macos::pin_contents_top_left(&surface);
++        crate::platform::macos::pin_contents_top_left(&surface, crate::MacColorSpace::default());
 +        let target = if srgb_blend { config.format.remove_srgb_suffix() } else { config.format };
 +        let popup = PopupRenderer::new(&gpu.device, target, srgb_blend);
 +        Ok(Panel { name: name.to_owned(), surface, config, popup, rect: [0.0; 4], scale: 0.0, shown: false, presents: 0, owner: (0, 0), panel, _view: view })
@@ -418,7 +420,7 @@ index 0000000000000000000000000000000000000000..cf2d1ec9ccf99ebf36f19d45ff3d48a8
 +        // SAFETY: AppKit calls on the main thread; both windows are alive.
 +        unsafe {
 +            if let Some(parent) = self.panel.parentWindow() { parent.removeChildWindow(&self.panel); }
-+            owner.addChildWindow_ordered(&self.panel, NSWindowOrderingMode::NSWindowAbove);
++            owner.addChildWindow_ordered(&self.panel, NSWindowOrderingMode::Above);
 +        }
 +        self.owner = (owner as *const NSWindow as usize, number(owner));
 +    }
@@ -460,7 +462,7 @@ index 0000000000000000000000000000000000000000..cf2d1ec9ccf99ebf36f19d45ff3d48a8
 +        self.router.as_ref().map(|r| std::mem::take(&mut r.routes.borrow_mut().queue)).unwrap_or_default()
 +    }
 +
-+    pub(crate) fn frame<S: 'static>(&mut self, owner: &Arc<Window>, gpu: &Gpu, rt: &mut crate::Runtime<S>) {
++    pub(crate) fn frame(&mut self, owner: &Arc<Window>, gpu: &Gpu, rt: &mut crate::runtime::RuntimeCore) {
 +        if rt.popup_runs.popups().is_empty() && self.panels.is_empty() { return; }
 +        let Some(mtm) = MainThreadMarker::new() else { return };
 +        let Some(owner_ns) = crate::platform::macos::ns_window(owner) else { return };

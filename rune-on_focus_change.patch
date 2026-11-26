@@ -1,29 +1,36 @@
-diff --git a/crates/rune/src/el/handler_set.rs b/crates/rune/src/el/handler_set.rs
-index a36b64aa10eaa947ec81a9309910dac3c7a2b4a1..ed903ead80db484a9788f26fe427c97870425b35 100644
---- a/crates/rune/src/el/handler_set.rs
-+++ b/crates/rune/src/el/handler_set.rs
-@@ -23,6 +23,8 @@ pub(crate) struct Handlers {
-     pub on_middle_press: Option<PressFn>,
-     pub on_hover: Option<PressFn>,
-     pub on_hover_change: Option<WindowFocusFn>,
-+    /// `El::on_focus_change`: this element gained (`true`) or lost (`false`) focus.
-+    pub on_focus_change: Option<WindowFocusFn>,
-     /// Seconds the pointer must stay inside, then outside, before `on_hover_change` hears it.
-     pub hover_delay: [f32; 2],
-     pub on_pointer_move: Option<PointerFn>,
-@@ -115,6 +117,7 @@ impl Empty for Handlers {
-         on_middle_press: None,
-         on_hover: None,
-         on_hover_change: None,
-+        on_focus_change: None,
-         hover_delay: [0.0; 2],
-         on_pointer_move: None,
-         gestures: None,
+diff --git a/crates/rune/src/el/focus.rs b/crates/rune/src/el/focus.rs
+index c15b75cb081583d085d596d48bbdb8ab44cb9bb4..f89dfa398ab6cec74459ce94f78e315b4dc1a1b8 100644
+--- a/crates/rune/src/el/focus.rs
++++ b/crates/rune/src/el/focus.rs
+@@ -333,8 +333,12 @@ impl El {
+     ///         s.keyboard = focused && tx.focus_visible();
+     ///     });
+     /// ```
++    ///
++    /// A second focus handler on the same element runs after the first one, which keeps running:
++    /// a component that styles itself from its focus and an app that adds its own both hear it.
+     pub fn on_focus_change<S: 'static>(mut self, f: impl Fn(&mut S, bool, &mut Tx) + 'static) -> Self {
+-        self.handlers.on_focus_change = Some(Rc::new(move |s, focused, tx| f(downcast::<S>(s), focused, tx)));
++        let prev = self.handlers.get_mut_if_some().and_then(|h| h.on_focus_change.take());
++        self.handlers.on_focus_change = Some(super::layout::chain_observer(prev, Rc::new(move |s, focused, tx| f(downcast::<S>(s), focused, tx))));
+         self
+     }
+     /// [`El::on_focus_change`] for a component that doesn't read the app's state.
+@@ -349,7 +353,8 @@ impl El {
+     ///     });
+     /// ```
+     pub fn on_focus_change_any(mut self, f: impl Fn(bool, &mut Tx) + 'static) -> Self {
+-        self.handlers.on_focus_change = Some(Rc::new(move |_, focused, tx| f(focused, tx)));
++        let prev = self.handlers.get_mut_if_some().and_then(|h| h.on_focus_change.take());
++        self.handlers.on_focus_change = Some(super::layout::chain_observer(prev, Rc::new(move |_, focused, tx| f(focused, tx))));
+         self
+     }
+     /// Called with `true` when focus enters this element or any descendant and `false` when focus
 diff --git a/crates/rune/src/el/handlers.rs b/crates/rune/src/el/handlers.rs
-index 8df5d8f5e7b804b0f81b053acbc854675f4d00be..c926d5d1240e8e3e46fc1551daf31222e3c50360 100644
+index 47d19c55f081d1ba95de9fe11b8b9edfaf065249..8838a405e2197ae6bde551e956d4e4e00a416570 100644
 --- a/crates/rune/src/el/handlers.rs
 +++ b/crates/rune/src/el/handlers.rs
-@@ -253,8 +253,13 @@ pub(crate) type DragEndFn = Rc<dyn Fn(crate::states::States<'_>, crate::DragOutc
+@@ -373,8 +373,13 @@ pub(crate) type DragEndFn = Rc<dyn Fn(crate::states::States<'_>, crate::DragOutc
  impl El {
      /// On the root, receive native window activation/deactivation (not text-field focus).
      /// Also works on interactive overlays. Headless hosts may call Runtime::window_focus.
@@ -39,10 +46,10 @@ index 8df5d8f5e7b804b0f81b053acbc854675f4d00be..c926d5d1240e8e3e46fc1551daf31222
      }
      /// On the root (or modal root), handle paste when no text field is focused.
 diff --git a/crates/rune/src/el/layout.rs b/crates/rune/src/el/layout.rs
-index 9427df2058f1c681457b4b2aeb76f9c65421274a..75ee1cb8be06a9c33823d95b56690bf1319adf5b 100644
+index 8aa97605a543d7e75bdf51c6cda758b217189b5e..415383cc34e96eee877b02b3e098fb52d458b031 100644
 --- a/crates/rune/src/el/layout.rs
 +++ b/crates/rune/src/el/layout.rs
-@@ -635,9 +635,13 @@ impl El {
+@@ -824,9 +824,13 @@ impl El {
  
      /// Observe the pointer moving over this element, in window points, without making a native
      /// overlay input region. [`El::on_pointer_move_local`] gives the element's own points.
@@ -57,9 +64,9 @@ index 9427df2058f1c681457b4b2aeb76f9c65421274a..75ee1cb8be06a9c33823d95b56690bf1
          #[cfg(debug_assertions)]
          { self.handlers.sites.pointer_move = Some(std::panic::Location::caller()); }
          self
-@@ -653,18 +657,23 @@ impl El {
-     ///     tx.live_only();
+@@ -846,18 +850,23 @@ impl El {
      /// })
+     /// # ;
      /// ```
 +    ///
 +    /// It runs after any pointer move handler the element already has, as `on_pointer_move` does.
@@ -84,7 +91,7 @@ index 9427df2058f1c681457b4b2aeb76f9c65421274a..75ee1cb8be06a9c33823d95b56690bf1
          #[cfg(debug_assertions)]
          { self.handlers.sites.pointer_move = Some(std::panic::Location::caller()); }
          self
-@@ -683,17 +692,33 @@ impl El {
+@@ -876,17 +885,23 @@ impl El {
      /// it leaves, descendants included (moving onto a child button is not a leave). It is not a
      /// hit target, so it never takes presses or hover from its children. A held press keeps the
      /// pointer inside until it releases.
@@ -101,16 +108,6 @@ index 9427df2058f1c681457b4b2aeb76f9c65421274a..75ee1cb8be06a9c33823d95b56690bf1
          self
      }
 -    /// [`El::on_hover_change`] for a component that doesn't read the app's state.
-+    /// Called with `true` when this element gains focus (from the keyboard, a pointer press or
-+    /// a request) and `false` when it loses it. Lets a control style itself from its focus,
-+    /// as a state-driven design system (Jewel's Int UI) does. Not a hit target.
-+    ///
-+    /// A second focus handler on the same element runs after the first one, which keeps running.
-+    pub fn on_focus_change<S: 'static>(mut self, f: impl Fn(&mut S, bool, &mut Tx) + 'static) -> Self {
-+        let prev = self.handlers.get_mut_if_some().and_then(|h| h.on_focus_change.take());
-+        self.handlers.on_focus_change = Some(chain_observer(prev, Rc::new(move |s, focused, tx| f(downcast::<S>(s), focused, tx))));
-+        self
-+    }
 +    /// [`El::on_hover_change`] for a component that doesn't read the app's state. It runs after
 +    /// any hover handler the element already has, as `on_hover_change` does.
      #[track_caller]
@@ -121,8 +118,8 @@ index 9427df2058f1c681457b4b2aeb76f9c65421274a..75ee1cb8be06a9c33823d95b56690bf1
          #[cfg(debug_assertions)]
          { self.handlers.sites.hover_change = Some(std::panic::Location::caller()); }
          self
-@@ -755,3 +780,31 @@ impl El {
-         (area, key, outer, self)
+@@ -1067,3 +1082,31 @@ impl PathBind {
+         self
      }
  }
 +
@@ -266,72 +263,3 @@ index 0000000000000000000000000000000000000000..b85790ba8a89d17de890d90e7d110a90
 +    for _ in 0..3 { rt.frame(1.0 / 60.0); }
 +    assert_eq!(*rt.state.log.borrow(), ["window", "local", "any"]);
 +}
-diff --git a/crates/rune/src/runtime/commit/memo_reuse.rs b/crates/rune/src/runtime/commit/memo_reuse.rs
-index 0bcd7cbda0e58d6ea1d78e175eba8d3ece26f15f..c45fe670ac27907eb0fb4d953b4172288d83d41b 100644
---- a/crates/rune/src/runtime/commit/memo_reuse.rs
-+++ b/crates/rune/src/runtime/commit/memo_reuse.rs
-@@ -346,6 +346,7 @@ fn same_handlers(
-         on_middle_press,
-         on_hover,
-         on_hover_change,
-+        on_focus_change,
-         hover_delay,
-         on_pointer_move,
-         gestures,
-@@ -393,6 +394,7 @@ fn same_handlers(
-         && opt_rc_eq(&a.on_middle_press, on_middle_press)
-         && opt_rc_eq(&a.on_hover, on_hover)
-         && opt_rc_eq(&a.on_hover_change, on_hover_change)
-+        && opt_rc_eq(&a.on_focus_change, on_focus_change)
-         && a.hover_delay == *hover_delay
-         && opt_rc_eq(&a.on_pointer_move, on_pointer_move)
-         && same_gestures(&a.gestures, gestures)
-diff --git a/crates/rune/src/runtime/input/action.rs b/crates/rune/src/runtime/input/action.rs
-index 93293feff312be9a4679d2beeae326a394ea3029..7b26350036059173f556b5f0543daaa7e07796f7 100644
---- a/crates/rune/src/runtime/input/action.rs
-+++ b/crates/rune/src/runtime/input/action.rs
-@@ -13,6 +13,8 @@ pub(super) enum Action {
-     PointerMove(String, PointerEvent),
-     Hover(String),
-     HoverChange(String, bool),
-+    /// `El::on_focus_change`.
-+    FocusChange(String, bool),
-     /// `El::on_selection_change`.
-     SelectionChange(String, crate::SelectionChange),
-     AtBottom(String, bool),
-@@ -138,6 +140,7 @@ pub(super) fn live_only_handler(action: &Action) -> Option<&'static str> {
-         Action::PointerMove(..) => "on_pointer_move_local",
-         Action::Hover(_) => "on_hover",
-         Action::HoverChange(..) => "on_hover_change",
-+        Action::FocusChange(..) => "on_focus_change",
-         Action::SelectionChange(..) => "on_selection_change",
-         Action::Press(..) => "on_press",
-         Action::DoublePress(_) => "on_double_press",
-@@ -415,6 +418,11 @@ impl<S: 'static> Runtime<S> {
-                 f(states!(self), inside, &mut one);
-                 true
-             }
-+            Action::FocusChange(path, focused) => {
-+                let Some(f) = self.node(&path).and_then(|n| n.handlers.on_focus_change.clone()) else { return false };
-+                f(states!(self), focused, &mut one);
-+                true
-+            }
-             Action::SelectionChange(path, change) => {
-                 let Some(f) = self.node(&path).and_then(|n| n.handlers.on_selection_change.clone()) else { return false };
-                 f(states!(self), &change, &mut one);
-diff --git a/crates/rune/src/runtime/input/focus.rs b/crates/rune/src/runtime/input/focus.rs
-index cc3a7497334c11c83b09d9b558f49595cc4a2757..2e229d24bc6e31a7564ca134208b5063d754384e 100644
---- a/crates/rune/src/runtime/input/focus.rs
-+++ b/crates/rune/src/runtime/input/focus.rs
-@@ -244,6 +244,11 @@ impl<S: 'static> Runtime<S> {
-             .unwrap_or(crate::el::Outline { width: 3.0, offset: 0.0, color: self.system_accent.focus(self.env.system_dark) })
-     }
-     pub(super) fn set_focus(&mut self, path: Option<String>, keyboard: bool) -> bool {
-+        if self.focus.path() != path.as_deref() {
-+            let wants = |s: &Self, p: &str| s.node(p).is_some_and(|n| n.handlers.on_focus_change.is_some());
-+            if let Some(old) = self.focus.path().map(str::to_owned).filter(|p| wants(self, p)) { self.queue.push(Action::FocusChange(old, false)); }
-+            if let Some(new) = path.clone().filter(|p| wants(self, p)) { self.queue.push(Action::FocusChange(new, true)); }
-+        }
-         self.input_click.on_focus_change(path.as_deref());
-         let moved = self.focus.path() != path.as_deref();
-         // A field left mid-composition keeps what it showed, as a browser's does (Tab the input

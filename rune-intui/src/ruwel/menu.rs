@@ -918,16 +918,17 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
         }
     };
     // Rune makes an element with a pointer handler a button, so the item has none, and keeps no
-    // role of its own, as a list's row: two children that fill it take the pointer. The first
+    // role of its own, as a list's row: a child that fills it takes the pointer. It
     // focuses the item when it is hovered (`LaunchedEffect(isHovered) { requestFocus() }`), unless
     // a press is held, as Compose hovers nothing else then; hovering also closes the submenus over
-    // this level, and opens the item's own. The second, over it, is `interactive` for the item's
-    // key, so the item shows its hover and press, and takes its click.
+    // this level, and opens the item's own. The same child is `interactive` for the item's key, so
+    // the item shows its hover and press, and takes its click.
     let (tree, covers) = (lv.tree.clone(), lv.covers.clone());
-    // Rune gives the pointer to every element under it, so the item takes it only where no open
-    // submenu over its level covers it: entering that part is the item's hover, as Compose's.
+    // The item takes the pointer only where no open submenu over its level covers it: entering
+    // that part is the item's hover, as Compose's. Rune gives pointer moves to the topmost element
+    // hit only, so these handlers are on the same element as the press, after its own.
     let (leave_key, move_key) = (key.clone(), key.clone());
-    let hover_focus = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden()
+    let hover_focus = |el: El| el
         .on_hover_change(move |s: &mut S, inside, tx| {
             if !inside && state(s).hover.as_ref() == Some(&leave_key) { tx.instant(); state_mut(s).hover = None }
         })
@@ -965,7 +966,7 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
             track_press(s, &press_key, d, tx)
         })
         .on_press_tx(move |s: &mut S, tx| { tx.instant(); click(s, tx) });
-    let r = r.child(hover_focus).child(press);
+    let r = r.child(hover_focus(press));
     // Space and Enter, as `selectable` and `clickable` take them: the press on the way down, the
     // click on release while the item still has the focus. Under an open submenu they go to the
     // submenu, which Compose gives the keys to, so the item leaves them.

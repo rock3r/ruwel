@@ -17,7 +17,7 @@
 //!
 //! The field keeps Rune's own field menu away with an `on_secondary_press` of its own, so Rune
 //! moves neither the focus nor the caret on the press. The area observes the press as it goes down
-//! (`El::on_any_press`), as `context_menu_area` does, and reads the byte under it from
+//! (`El::on_any_press_seen`), as `context_menu_area` does, and reads the byte under it from
 //! `PressSeen::text_offset` (rune-ruwel-input.patch).
 //!
 //! The app keeps one [`TextMenuState`] for all its fields, as only one menu is open at a time, and
@@ -102,7 +102,7 @@ const KEYS: [&[&str]; 4] = [&["Ctrl", "X"], &["Ctrl", "C"], &["Ctrl", "V"], &["C
 /// press point. `field` must keep Rune's field menu away, as `text_field_with_menu`'s does.
 pub fn text_menu_area<S: HasTextMenu>(_cx: &Cx<S>, s: &S, field: El, keys: TextMenuKeys, enabled: bool, edit: EditAccess<S>) -> El {
     let popup_open = s.ix().popup.is_some();
-    field.on_any_press(move |s: &mut S, seen: rune::el::PressSeen, tx: &mut Tx| {
+    field.on_any_press_seen(move |s: &mut S, seen: rune::el::PressSeen, tx: &mut Tx| {
         if seen.button != PointerButton::Secondary || !seen.on_self || popup_open || !enabled { return }
         tx.instant();
         if let Some(at) = seen.text_offset {
@@ -167,9 +167,12 @@ pub fn text_context_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, icons: &I
             let paste = paste.clone();
             tx.read_clipboard(move |s: &mut S, content: &rune::ClipboardContent, _| {
                 // `TextEdit::paste`, as a paste from the keyboard: it sanitises the text, so a
-                // single-line field drops its line breaks.
+                // single-line field drops its line breaks. Rune 4918969f marks the editor
+                // single-line only when its field takes the focus, and the secondary press that
+                // opens this menu doesn't focus the field. The menu is only a text field's, which
+                // is single-line, so the paste marks the editor itself.
                 let text = content.text().to_owned();
-                if !text.is_empty() { paste(s).paste(&text); }
+                if !text.is_empty() { let e = paste(s); e.set_single_line(true); e.paste(&text); }
             });
         }).icon(AllIconsKeys::Actions::MenuPaste).keybinding(KEYS[2]).enabled(m.can_paste)),
         MenuEntry::Separator,

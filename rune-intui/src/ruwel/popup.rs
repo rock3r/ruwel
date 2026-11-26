@@ -39,7 +39,7 @@
 //!   (Jewel's `PopupOutsidePressTracker`). So the release of the right button that opened a context
 //!   menu leaves it open. A click in a menu outside its submenus closes them. The popup asks Rune to
 //!   leave such a press to the window (`PopupInput::AfterClick`), and an observer in its layer
-//!   dismisses it ([`outside_clicks`], with `El::on_any_press` and `El::on_any_release`,
+//!   dismisses it ([`outside_clicks`], with `El::on_any_press_seen` and `El::on_any_release`,
 //!   rune-popup-outside-click.patch).
 //! - **The content behind keeps its hover** while the pointer is outside the popup, and has none
 //!   while the pointer is on it, as Jewel's main window and popup windows each track the pointer
@@ -323,15 +323,21 @@ pub(crate) fn shield<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, 
     let dismiss = handlers.on_dismiss.clone();
     let outside = props.dismiss_on_click_outside;
     // Rune sends a secondary press to the element that opens a menu for it (`on_secondary_press`, on
-    // the release), never to a drag. So the shield observes it as it goes down instead
-    // (`El::on_any_press`, rune-ruwel-input.patch), and a secondary press outside the popup and
+    // the release), and to a drag only where `pointer_buttons` asks for it. So the shield observes it
+    // as it goes down instead
+    // (`El::on_any_press_seen`, rune-ruwel-input.patch), and a secondary press outside the popup and
     // outside every popup over it dismisses it, as Compose's outside listener does (P:440-452).
     let (secondary_dismiss, panel_rect, covered_by) = (handlers.on_dismiss.clone(), cx.layout(key), handlers.covered_by.clone());
     let within = |r: &[f32; 4], [x, y]: [f32; 2]| x >= r[0] && y >= r[1] && x <= r[0] + r[2] && y <= r[1] + r[3];
     Some(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().keeps_text_selection()
         .pointer_buttons([PointerButton::Primary, PointerButton::Secondary, PointerButton::Middle])
-        .on_drag(move |s: &mut S, d, tx| { super::interaction::note_press(s, d.phase); if d.phase == rune::Phase::Down && outside { dismiss(s, tx) } })
-        .on_any_press(move |s: &mut S, seen: rune::el::PressSeen, tx| {
+        .on_drag(move |s: &mut S, d, tx| {
+            super::interaction::note_press(s, d.phase);
+            // Since Rune 4918969f a secondary press reaches the drag too; the observer below
+            // dismisses for it, once.
+            if d.phase == rune::Phase::Down && outside && tx.button() != PointerButton::Secondary { dismiss(s, tx) }
+        })
+        .on_any_press_seen(move |s: &mut S, seen: rune::el::PressSeen, tx| {
             if super::inspector::is_picking_active() { return }
             let (button, at) = (seen.button, seen.at);
             if button != PointerButton::Secondary || !outside { return }
@@ -383,6 +389,9 @@ pub(crate) fn native_root<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupPropert
                                     request: &PopupRequest, max: (f32, f32), content: impl FnOnce() -> El) -> El {
     register_preview(key, &handlers);
     DISMISSALS.with(|d| d.borrow_mut().insert(key.to_string(), (Rc::new(handlers.on_dismiss.clone()) as Rc<dyn std::any::Any>, props)));
+    // Jewel's `JDialogRenderer` rounds the popup window's position down to whole points
+    // (docs/NATIVE_POPUPS.md, "Placement"), so the popup does too.
+    let at = popup_api::place(cx, key, request, Some(on_popup::<S>)).map_or([0.0, 0.0], |p| [p.rect[0].floor(), p.rect[1].floor()]);
     let content = super::interaction::in_popup_scope(key.clone(), content).max_w(max.0).max_h(max.1);
     // The pointer on the panel takes the hover from the content behind (`Ix::on_popup`).
     let panel = panel(key, props, &handlers, content).max_w(max.0).max_h(max.1)
@@ -393,10 +402,16 @@ pub(crate) fn native_root<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupPropert
             ix.on_popup = if inside { ix.on_popup.saturating_add(1) } else { ix.on_popup.saturating_sub(1) };
             super::interaction::settle_native_hover(ix);
         });
-    // Jewel's `JDialogRenderer` rounds the popup window's position down to whole points
-    // (docs/NATIVE_POPUPS.md, "Placement"), so the popup does too.
-    let at = popup_api::place(cx, key, request, Some(on_popup::<S>)).map_or([0.0, 0.0], |p| [p.rect[0].floor(), p.rect[1].floor()]);
     let root = el().native_popup(key.as_str()).absolute(at[0], at[1]).child(panel);
+    // Rune 4918969f sizes an absolutely placed element with no width of its own to fit the room
+    // from its place to its parent's right edge, so a popup near the window's edge squeezed its
+    // content. A native popup isn't clipped to the window: the root's parent is a box that draws
+    // nothing and reaches a screen's width past the window's right edge, so the root takes its
+    // content's width.
+    let root = match cx.window_layout(&layer_key(key)) {
+        Some(w) => el().absolute(0.0, 0.0).size(w[2] + max.0, w[3]).child(root),
+        None => root,
+    };
     // The layer goes the frame the popup closes, with no exit fade: Rune marks a popup as leaving
     // only by its own root, so a layer that faded out would keep the popup's surface on screen.
     let layer = el().key(layer_key(key)).role("presentation").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -421,7 +436,7 @@ fn button_bit(button: PointerButton) -> u8 {
 
 /// What dismisses the focusable native popup keyed `key` on a click outside it, as Jewel's
 /// `JDialogRenderer` does (docs/NATIVE_POPUPS.md): an element that observes each press and release
-/// in the window without taking them (`El::on_any_press`, `El::on_any_release`). A press outside the
+/// in the window without taking them (`El::on_any_press_seen`, `El::on_any_release`). A press outside the
 /// popup and outside the popups over it (`PopupHandlers::covered_by`, such as a menu's submenus)
 /// reaches what it lands on, and the popup notes its button. The release of that button dismisses
 /// the popup in the frame after it (Rune tells the observer then), once the click has reached what
@@ -435,7 +450,7 @@ fn outside_clicks<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupProperties, han
     let within = |r: &[f32; 4], [x, y]: [f32; 2]| x >= r[0] && y >= r[1] && x <= r[0] + r[2] && y <= r[1] + r[3];
     let (press_key, key) = (key.clone(), key.clone());
     Some(el().key(format!("{key}__outside")).a11y_hidden()
-        .on_any_press(move |_: &mut S, seen: rune::el::PressSeen, _| {
+        .on_any_press_seen(move |_: &mut S, seen: rune::el::PressSeen, _| {
             if super::inspector::is_picking_active() { return }
             if panel_rect.is_some_and(|r| within(&r, seen.at)) || covered_by.iter().any(|r| within(r, seen.at)) { return }
             PENDING.with(|p| *p.borrow_mut().entry(press_key.clone()).or_default() |= button_bit(seen.button));

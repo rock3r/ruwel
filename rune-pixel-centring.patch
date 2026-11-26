@@ -1,17 +1,17 @@
 diff --git a/crates/rune/src/runtime/anchor.rs b/crates/rune/src/runtime/anchor.rs
-index 6daa993879672bcf849348161f85d238d936420b..6ec7fe00ce234015917b6ef9685527bf1a6b2e9e 100644
+index 7f18f2f1acfee52307518135f723bab0ad5a6e8e..3695f38af9daebdd6647962e369dc5e6b25f9339 100644
 --- a/crates/rune/src/runtime/anchor.rs
 +++ b/crates/rune/src/runtime/anchor.rs
-@@ -74,6 +74,27 @@ fn fit_bound(a: &Anchor, t: [f32; 4], len: f32, vp: (f32, f32)) -> Option<f32> {
-     Some((own.max(other) - 0.5).floor().max(0.0))
+@@ -300,6 +300,30 @@ pub(super) fn resolved_placement(
+     (side, align)
  }
  
-+/// `(x, y)`, node `i`'s offset in its parent, with each axis its parent centres it on rounded to
-+/// whole device pixels at `scale`, half up, as Compose's `Alignment.Center` and
++/// `(x, y)`, node `i`'s offset in its parent at `(px, py)`, with each axis its parent centres it on
++/// moved so the node's window position is on whole device pixels at `scale`, half up, as Compose's `Alignment.Center` and
 +/// `Arrangement.Center` round a centring offset. A flex row or column centres a child across
 +/// with `align_items` (or the child's `align_self`) and along with `justify_content`; an
 +/// absolutely placed child keeps its offset.
-+fn centred_on_pixels(taffy: &LayoutEngine, nodes: &[Node], i: usize, (x, y): (f32, f32), scale: f32) -> (f32, f32) {
++fn centred_on_pixels(taffy: &LayoutEngine, nodes: &[Node], i: usize, (x, y): (f32, f32), (px, py): (f32, f32), scale: f32) -> (f32, f32) {
 +    use taffy::style::{AlignContentKeyword, AlignItemsKeyword};
 +    use taffy::{FlexboxContainerStyle, FlexboxItemStyle};
 +    let Some(p) = nodes[i].parent else { return (x, y) };
@@ -21,20 +21,26 @@ index 6daa993879672bcf849348161f85d238d936420b..6ec7fe00ce234015917b6ef9685527bf
 +    }
 +    let across = FlexboxItemStyle::align_self(child).unwrap_or(FlexboxContainerStyle::align_items(parent)).keyword == AlignItemsKeyword::Center;
 +    let along = FlexboxContainerStyle::justify_content(parent).keyword == AlignContentKeyword::Center;
-+    let round = |v: f32| (v * scale + 0.5).floor() / scale;
++    // The window position is what goes on whole pixels, as Compose places every node: a parent on
++    // a fractional pixel moves its centred child's offset with it, and Rune's at-rest pixel snap
++    // then finds the child already whole, in motion and at rest alike.
++    let round = |v: f32, o: f32| ((v + o) * scale + 0.5).floor() / scale - o;
 +    let row = matches!(parent.flex_direction(), taffy::FlexDirection::Row | taffy::FlexDirection::RowReverse);
 +    let (centre_x, centre_y) = if row { (along, across) } else { (across, along) };
-+    (if centre_x { round(x) } else { x }, if centre_y { round(y) } else { y })
++    (if centre_x { round(x, px) } else { x }, if centre_y { round(y, py) } else { y })
 +}
 +
- impl<S: 'static> Measurement<'_, S> {
+ impl Measurement<'_> {
      /// Places every node from `taffy`'s layout: ids, local and window rects, insets, and
      /// anchored overlays beside their anchors.
-@@ -97,6 +118,7 @@ impl<S: 'static> Measurement<'_, S> {
+@@ -323,8 +347,9 @@ impl Measurement<'_> {
              if nodes[i].flow == Flow::Rtl {
                  l.inset.swap(0, 2);
              }
-+            (l.x, l.y) = centred_on_pixels(taffy, nodes, i, (l.x, l.y), self.env.scale);
-             nodes[i].local = MRect::new(l.x, l.y, l.w, l.h);
+-            nodes[i].local = MRect::new(l.x, l.y, l.w, l.h);
              let (px, py) = nodes[i].parent.map_or((0.0, 0.0), |p| (nodes[p].target[0], nodes[p].target[1]));
++            (l.x, l.y) = centred_on_pixels(taffy, nodes, i, (l.x, l.y), (px, py), self.env.scale);
++            nodes[i].local = MRect::new(l.x, l.y, l.w, l.h);
              let mut x = px + l.x;
+             let mut y = py + l.y;
+             let mut resolved = true;

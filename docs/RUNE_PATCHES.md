@@ -8,13 +8,10 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 
 | Patch | What it adds |
 | --- | --- |
-| `rune-windows-sys-061.patch` | Rune's own fix for building on Windows with windows-sys 0.61, from upstream commit f0c37a20 (#579) |
-| `rune-on_focus_change.patch` | `El::on_focus_change`, and hover, focus, window focus and pointer move handlers that add up instead of replacing each other (#488, #561) |
+| `rune-on_focus_change.patch` | Hover, focus, window focus and pointer move handlers that add up instead of replacing each other (#488, #561) |
 | `rune-pixel-centring.patch` | Centring rounded to device pixels (#139) |
 | `rune-scroll-a11y.patch` | Children scrolled out of view stay in the accessibility tree (#255) |
-| `rune-ruwel-input.patch` | Ruwel's input requests, one patch for the file rule: `El::input_press_drags` and `PointerEvent::pressing` (#285); `El::input_focus_empty_on_release` (#292); `El::on_any_press` (#234); `El::key_layer` (#225); `El::on_key_preview` (#336); `El::on_mount` (#337); `El::on_window_key` (#560) |
-| `rune-element-info.patch` | Laid-out text size, truncation and clip axes on `ElementInfo` (#289) |
-| `rune-inline-box.patch` | Elements set in a text's lines: `El::inline` and `rune::text::measure_inline` (#349) |
+| `rune-ruwel-input.patch` | Ruwel's input requests, one patch for the file rule: `El::input_press_drags` (#285); `El::input_focus_empty_on_release` (#292); `El::on_any_press_seen` (#234); `El::key_layer` (#225); `El::on_window_key` (#560); `PressSeen::text_offset` and `rune::text::word_at`; `El::input_selection_unfocused`; `rune::window_blur_generation` |
 | `rune-underline.patch` | Underlines placed and sized from the font's `post` table, as Skia's (#342) |
 | `rune-line-trim.patch` | `El::trim_lines`: the leading above a text's first line and below its last line taken off, as Compose does (anomalyco/rune#107) |
 | `rune-popup-surface.patch` | Drawing a subtree on a second surface (`El::native_popup`, #387) |
@@ -54,7 +51,7 @@ change too, in lines of their own; their sections say which.
 Since Rune fd85a132, a text's record, `TextSpec`, keeps only the fields most texts set. The rest
 wait behind `TextSpec::cold`, a `TextCold` that is made on the first write, and Rune asserts that
 `TextSpec` is 224 bytes on 64-bit targets. The patches keep to that: every field they add to a text
-is in `TextCold` (`slots` from `rune-inline-box.patch`, `trim_lines` from `rune-line-trim.patch`,
+is in `TextCold` (`trim_lines` from `rune-line-trim.patch`,
 `line_boxes` from `rune-line-boxes.patch`, `compose_caret` from `rune-compose-caret.patch`). A
 setter writes `t.cold.<field>`, and a reader reads it through the same path; an unset `TextCold`
 reads as its empty value, so a text that sets none of them allocates nothing more. The size
@@ -97,11 +94,17 @@ This patch changes `runtime/selection/links.rs`, which `rune-element-info.patch`
 `text.rs`, which `rune-inline-box.patch` and `rune-ruwel-input.patch` also change (one line, to
 export `underline_band`). It goes on after them.
 
+Since Rune moved its text code into `rune-text`, `underline_band` is in
+`crates/rune-text/src/layout/underline.rs`, and the link underline is in
+`crates/rune/src/runtime/selection/link_decos.rs`. Two of Rune's link tests in
+`runtime/selection/links_tests.rs` compare with the underline's place, and the patch updates them.
+
 ## rune-on_focus_change.patch
 
-This patch adds `El::on_focus_change`, which calls a handler when an element gains or loses focus.
-Ruwel's controls style themselves from their focus, as Jewel's Int UI does, so they need to know
-when focus moves. `interactive` in `rune-intui/src/ruwel/interaction.rs` records it in `Ix`.
+Since Rune 4918969f, Rune has `El::on_focus_change` itself (its #1985), which calls a handler when
+an element gains or loses focus. Ruwel's controls style themselves from their focus, as Jewel's
+Int UI does: `interactive` in `rune-intui/src/ruwel/interaction.rs` records it in `Ix`. This patch
+no longer adds the handler; it keeps the chaining below.
 
 The patch also makes the hover and focus handlers add up instead of replacing each other (#488).
 In Rune, `El::on_hover_change` and `on_hover_change_any` replace the hover handler an element
@@ -140,7 +143,12 @@ it at 9, and unpatched Rune at 8.5, which pixel snapping then draws a pixel shor
 The patch changes `place` in `crates/rune/src/runtime/anchor.rs`, where Rune turns the layout into
 element rectangles. For a child of a flex row or column, it rounds each axis the parent centres
 the child on: across, through `align_items` or the child's `align_self`, and along, through
-`justify_content`. It rounds half up at the display scale, after Rune mirrors a right-to-left row.
+`justify_content`. It rounds half up at the display scale, after Rune mirrors a right-to-left row. What it rounds is
+the child's window position, not its offset: under a parent on a fractional pixel, the offset
+moves with it. Rune's at-rest pixel snap then finds the child already on whole pixels, so its text
+draws at the same place during a press scale's last frames and at rest (Rune's
+`motion_gate::paint_tests::a_press_scale_release_does_not_flash_text_on_the_settle_frame`, which
+failed when the patch rounded the offset).
 A child placed with `absolute`, and any axis that is not centred, keeps its exact position.
 
 `rune-intui/src/ruwel/pixel_centring_tests.rs` checks the rounding at 1x, 1.5x, 2x and 3x, and
@@ -183,12 +191,13 @@ patch:
 
 | Request | Files under `crates/rune/src/` |
 | --- | --- |
-| `El::input_press_drags`, `PointerEvent::pressing` (#285) | `el/handlers.rs`, `el/input.rs`, `el/text.rs`, `runtime/input/pointer.rs`, `runtime/input/hit.rs`, `runtime/input/secondary.rs`, `runtime/input/drop.rs`, `runtime/selection/click.rs`, `runtime/input_click_tests.rs` |
+| `El::input_press_drags` (#285) | `el/handlers.rs`, `el/input.rs`, `el/text.rs`, `runtime/input/pointer.rs`, `runtime/input/hit.rs`, `runtime/input/secondary.rs`, `runtime/input/drop.rs`, `runtime/selection/click.rs`, `runtime/input_click_tests.rs` |
 | `El::input_focus_empty_on_release` (#292) | `el/input.rs`, `el/text.rs`, `runtime/selection/click.rs`, `runtime/input/pointer.rs`, `runtime/input_click_tests.rs` |
-| `El::on_any_press` (#234) | `el/focus.rs`, `runtime.rs`, `runtime/frame.rs`, `runtime/input/gesture.rs`, `runtime/input/pointer.rs`, `runtime/input/secondary.rs`, `runtime/input/press_observer.rs` (new) |
+| `El::on_any_press_seen` (#234) | `el/focus.rs`, `runtime.rs`, `runtime/frame.rs`, `runtime/input/gesture.rs`, `runtime/input/pointer.rs`, `runtime/input/secondary.rs`, `runtime/input/press_observer.rs` (new) |
 | `El::key_layer`, `El::key_layer_up` (#225) | `el/focus.rs`, `runtime.rs`, `runtime/commit/apply.rs`, `runtime/input/app_ime.rs`, `runtime/input/gesture.rs`, `runtime/input/keys.rs`, `runtime/input/key_releases.rs`, `runtime/input/modifier_keys.rs`, `runtime/input/physical.rs`, `runtime/input/key_layer.rs` (new), `runtime/input/key_layer_tests.rs` (new) |
 | `PressSeen::text_offset`, `rune::text::word_at` (TextContextMenu) | `el.rs`, `el/handlers.rs`, `runtime/input/press_observer.rs`, `text.rs` |
 | `El::input_selection_unfocused` (TextContextMenu) | `el/input.rs`, `el/text.rs`, `runtime/paint/content.rs` |
+| `rune::window_blur_generation` (inactive-window hover) | `lib.rs`, `runtime.rs`, `runtime/cx.rs`, `runtime/frame/wakes.rs` |
 
 ### El::input_press_drags (#285)
 
@@ -214,9 +223,8 @@ before. The drag hears no moves, which select text, and `on_press` still never f
 stored in `InputSpec` (`crates/rune/src/el/input.rs`), and the method is in `crates/rune/src/el/text.rs`.
 
 A field that goes away while the button is down never hears the press come up, because its handlers
-go with it. So the patch also adds `PointerEvent::pressing`, which says whether a press of any
-button is held, from Rune's own press state. `hit.rs`, `secondary.rs` and `drop.rs` in
-`crates/rune/src/runtime/input/` set it where they build a `PointerEvent`. Ruwel's tooltip area
+go with it. Rune's `PointerEvent::pressing` (Rune's own since 4918969f, its #2090; this patch
+added it before) says whether a press of any button is held. Ruwel's tooltip area
 starts no wait while it is true, so the next tooltip shows after the release even when the field is
 gone.
 
@@ -280,9 +288,13 @@ and the press holds no capture any more for a move to extend. All 76 input tests
 `the_empty_field_takes_the_focus_when_the_press_comes_up_inside_it_as_jewels_does` in
 `rune-intui/src/fixtures/tooltip_text_field.rs` plays the four scenarios and fails without the flag.
 
-### El::on_any_press (#234)
+### El::on_any_press_seen (#234)
 
-`El::on_any_press(f)` tells an element of each press in the window, of any button, without taking
+Since Rune 4918969f, Rune has an `El::on_any_press` of its own, which gives the press's
+`PointerEvent` but neither `on_self` nor `text_offset`. The patch's observer is named
+`on_any_press_seen`, so both exist; Ruwel uses this one.
+
+`El::on_any_press_seen(f)` tells an element of each press in the window, of any button, without taking
 it: `f` gets a `PressSeen` with the button, the press's window point and `on_self`, and the press
 still goes where Rune routes it. Rune has no other way to see a press an element isn't the target of. A primary press goes to
 one target, and a secondary press goes to the element that opens a menu for it
@@ -343,6 +355,21 @@ nothing. `a_secondary_press_in_a_submenu_is_not_outside_the_menu` in
 `rune-intui/src/fixtures/popup_submenus.rs` checks a secondary press in a submenu that sticks out of
 the menu. Both fail without the observer. `a_press_outside_dismisses_and_goes_no_further` in
 `rune-intui/src/ruwel/popup.rs` checks the secondary button with the others.
+
+### rune::window_blur_generation (inactive-window hover)
+
+Compose keeps the hover of a window that loses its focus, and Ruwel gives that hover back
+(`keep_hover_on_blur` in `rune-intui/src/ruwel/interaction.rs`). For that, Ruwel must tell a hover
+that the blur ended from a hover that ended because the pointer left. Since Rune 4918969f, the blur
+ends the hover in its own commit, one commit before the focus change reaches the view. A pointer
+that leaves the window, with the blur in the next commit, looks the same by commit count alone.
+
+`rune::window_blur_generation()` counts how many times a window on the thread has lost its focus,
+as `rune::commit_generation()` counts commits. Rune counts the loss before it ends the hover for
+it. Ruwel records the count with the leave: a leave with the same count as the blur is the blur's
+own. `an_inactive_window_keeps_the_hover_until_the_pointer_moves` and
+`a_pointer_that_leaves_the_window_ends_the_hover` in `rune-intui/src/ruwel/showcase.rs` check both
+cases.
 
 ### PressSeen::text_offset and rune::text::word_at (TextContextMenu)
 
@@ -427,35 +454,6 @@ library pass. In Ruwel, `keys_go_to_the_popup_while_a_control_behind_it_has_focu
 `escape_in_a_text_field_inside_the_popup_closes_it` in `rune-intui/src/ruwel/popup.rs` fail
 without the layer.
 
-### El::on_key_preview (#336)
-
-`El::on_key_preview(f)` lets an element see the keys of the control focused inside it before that
-control does, as Compose's `Modifier.onPreviewKeyEvent`. Rune ran an element's `on_key` handlers
-from the focused element out only, so an ancestor heard a key only when every control below it had
-left it. Jewel's `GotItTooltip` takes Escape on its anchor with a preview (`GotItTooltip.kt:261-271`,
-jewel-ui 0.43.0): with a list combo box in the anchor and its list open, the first Escape dismisses
-the tooltip and leaves the list open, and the second closes the list. Without a preview, Ruwel's
-anchor heard Escape only after the combo box had closed its list with it.
-
-The contract:
-
-- **Order.** On a key-down, the preview handlers of the focused element and its ancestors run from
-  the outermost down to the focused element, then the `on_key` handlers from the focused element
-  out, as before. A handler that returns true consumes the key, and no other handler sees it.
-- **Key layers first.** An active key layer (`El::key_layer`) takes a key before the previews of a
-  focused element outside it, as a Compose popup's keys never reach the window behind it.
-- **Text fields.** A focused text field's keys come to the previews before the field, which types
-  what they leave, as Compose's `BasicTextField` gets a key after its ancestors' previews. `on_key`
-  still never sees them.
-- **Releases.** Key-downs only. Jewel's anchor previews key-downs only, and Compose's
-  `onPreviewKeyEvent` sees releases too, but no Ruwel control needs them yet.
-
-The patch's four tests are in `runtime/input/key_preview_tests.rs`, with the Got It repro in
-`an_ancestors_preview_takes_a_key_before_the_focused_control`. All 1829 tests of Rune's library
-pass. In Ruwel, `got_it_anchor` takes Escape with it, and `escape_reaches_the_anchor_before_its_combo_box`
-in `rune-intui/src/fixtures/got_it_behaviour.rs` plays the `got_it_behaviour` fixture's `combo`
-scenario as the headless oracle measures Jewel's.
-
 ### El::on_window_key (#560)
 
 `El::on_window_key(f)` lets an element hear every key-down of the window, wherever the focus is,
@@ -481,92 +479,6 @@ Its two tests are in `runtime/input/key_preview_tests.rs`:
 `a_window_key_handler_comes_before_a_key_layer`. In Ruwel,
 `escape_cancels_pick_mode_and_the_more_menu_before_a_modal` in `rune-intui/src/ruwel/inspector.rs`
 fails without the hook.
-
-### El::on_mount (#337)
-
-`El::on_mount(f)` calls `f` once when the element mounts, in the frame of the commit that mounts
-it, as Compose's `LaunchedEffect(Unit)` runs in the frame that first composes its caller. Rune
-reported an element only after a frame drew it (`El::on_visible`, `El::on_layout`), and ran the
-handler a frame later. Jewel's `GotItTooltip` runs `onShow` in a `LaunchedEffect` inside its popup
-(`GotItTooltip.kt:308`, jewel-ui 0.43.0): in a timed fixture, where a step is two 16 ms frames with
-its input in the first, Jewel's `onShow` came in the click's step and Ruwel's a step later.
-
-The contract:
-
-- **When.** After the frame's commit, and after a commit made outside a frame (`Runtime::update`),
-  at the latest in the next frame's: each element with a handler that wasn't mounted at the last
-  check runs it. A state change it makes commits in the same frame, before anything draws.
-- **Chains.** An element that commit mounts in turn is heard in the same frame too, for up to four
-  rounds.
-- **Once.** An element that stays mounted isn't told again when it moves, resizes or its view runs
-  again. One that unmounts, instantly or through an exit transition, and mounts again is.
-- **Where it lives.** In the element's `FocusSpec`, which this patch owns and which reaches its node:
-  the handler has nothing to do with focus.
-
-The patch's three tests are in `runtime/mount_tests.rs`. All 1832 tests of Rune's library pass. In
-Ruwel, `got_it_tooltip` runs `on_show` from it, and `the_timeout_dismisses_as_jewels_does` in
-`rune-intui/src/fixtures/got_it_timeout.rs` plays the `got_it_timeout` fixture's `timeout`
-scenario as the headless oracle measures Jewel's.
-
-## rune-element-info.patch
-
-This patch exposes the text layout and clip fields that Ruwel's layout linter (#278, #289) reads
-from `Runtime::elements()`.
-
-Unpatched `ElementInfo` reports an element's `text`, `rect`, `visible` and scroll offsets, without
-saying how wide or tall its laid-out glyphs are, whether overflow is truncated on purpose, or
-whether a cut in `visible` comes from a scroll viewport or a fixed clip. Inferring font size from
-`rect[3]` cannot tell a 13-point body label stretched to a 24-point row from a 20-point heading,
-and misses vertical glyph spill when a text has a short fixed height such as `h(6.0)`. A scroll
-viewport's peek also shrinks `visible` in the same way as a fixed `clip_rounded` container that cuts
-a label in half.
-
-The patch changes `crates/rune/src/runtime/elements.rs`, `crates/rune/src/el/element_info.rs` and
-`crates/rune/src/runtime/selection/links.rs`. It adds `inset`, `text_style`, `text_size`, `wrap`,
-`truncate`, `text_cut`, `clips`, `scroll_axes` and `raised` to `ElementInfo`, with matching
-defaults in `ElementInfo::default` and `ElementInfo::stub` and a unit test in `el/element_info.rs`.
-`text_overflow_catches_222pt_body_label_across_narrow_boxes_rows_and_short_heights` and
-`clip_exempts_scroll_axes_at_rest_and_catches_perpendicular_or_nested_clips` in
-`rune-intui/src/ruwel/layout_lint.rs` fail without the patch.
-
-## rune-inline-box.patch
-
-This patch lets an element sit in a text's lines, as Compose's `InlineTextContent` does (#349).
-Jewel's Got It body draws its inline code, icons and browser link arrow that way
-(`GotItTooltipBody.kt` `buildInlineContent`): each is a placeholder of a fixed size in em, centred
-on the text with `PlaceholderVerticalAlign.TextCenter`, that never splits across lines.
-
-Unpatched Rune has pills (`El::pill`), whose label is text that can break across lines and whose
-chip widens with it, and inline icons (`El::inline_icon`), which draw an icon and nothing else.
-Neither is a box of a given size holding any element.
-
-`El::inline(at, w, h, align, child)` on a text or rich element keeps `w` by `h` points before byte
-`at`. The patch changes these files:
-
-- `crates/rune/src/el/inline_slot.rs` and `crates/rune/src/el/text_spec.rs`: the API and the
-  slots in `TextCold`.
-- `crates/rune/src/text.rs`: Parley gets an `InlineBox` for each slot. `InlineAlign::TextCenter`
-  sets the box's baseline so that its middle sits midway between the primary font's ascent and
-  descent.
-- `crates/rune/src/text/hash.rs`: the slots are in the shape key.
-- `crates/rune-taffy/src/view.rs`: a measured text with children still measures as a leaf, and
-  lays its children out at their own sizes.
-- `crates/rune/src/runtime/anchor.rs` and `crates/rune/src/runtime/commit/text_layout.rs`: each
-  child is placed where the text's layout set its box.
-- `crates/rune/src/text/paragraphs.rs` and `text/paragraphs/lazy.rs`: Rune's paragraph layouts
-  pass the slots on when a field takes one layout, and pass none for a field laid out by
-  paragraph. Ruwel sets inline boxes only on texts, never on such a field.
-
-The child is an ordinary node, so it gets its own hit testing and its own accessibility node, and
-scrolls with its text. `rune::text::measure_inline` measures such a text from a view, as Ruwel
-counts a Got It body's lines for its widening. Its width rounds as Rune's `measure` rounds: up
-to a whole point in Ruwel, which turns on `rune-whole-pixel-widths.patch`, and up to a 64th of a
-point in Rune without it (since a change between Rune a987187b and 745f98ec).
-
-`crates/rune/src/runtime/inline_slot_tests.rs` checks the box's place and centring, wrapping it
-whole, a taller box making its line taller, presses on the child (also after a scroll), its
-accessibility bounds, and `measure_inline`. `inline_content_draws_in_boxes_and_names_the_body_with_its_text`
-in `rune-intui/src/ruwel/got_it.rs` and the `got_it_inline` fixture need the patch to build.
 
 ## rune-line-trim.patch
 
@@ -621,6 +533,13 @@ paragraph (`TextLayout::Paragraphs`). The trim then takes the leading above the 
 first line and below the last paragraph's last line (`flow_trim`), and the field's measured height
 is trimmed too. `a_field_laid_out_by_paragraph_is_trimmed_too` checks the first baseline and the
 height of such a field; without that support the field kept its leading.
+
+Since Rune moved its text code into the `rune-text` crate, the parts of this patch that read a
+layout alone (`line_trim`, `flow_trim`, and from `rune-compose-caret.patch` `caret_line`,
+`content_top` and `content_bottom`) are in `crates/rune-text/src/layout/line_metrics.rs`, exported
+hidden from docs. The parts that read a text's `TextSpec` (`trim_box`, `top_trim`, `text_height`,
+`height_to_line`) are in `crates/rune/src/text/line_trim.rs`. Rune 4918969f places a text in its
+box with `text_y` (vertical alignment); the patch takes the trimmed leading off that place.
 
 ## rune-popup-surface.patch
 
@@ -709,52 +628,6 @@ measure.
   event queue (`native_popup_probe::post`); it never moves the cursor or sends input to another
   app.
 
-## rune-read-only-input.patch
-
-This patch adds `El::input_read_only`, a read-only text field as HTML's `readonly` and Compose's
-`readOnly` are (#444). Before it, the only read-only field Rune had was one without an `on_edit`
-binding, and Rune gives such a field no focus, no caret and no selection: Tab skips it, and its text
-can't be selected or copied from the keyboard. A read-only field keeps its binding instead, so it
-behaves as any field for the focus, the caret, the selection, Copy and Select All. What would change
-its text does nothing:
-
-| File | What it stops |
-| --- | --- |
-| `runtime/input/keys.rs` | Keys, cut, undo, redo and a rich field's format commands: `with_focused_state` runs the edit and puts the model back when anything but the caret and the selection changed. A paste finds no target (`paste_target`). |
-| `runtime/input/app_ime.rs` | An input method composition: `run_ime` sends the field nothing. |
-| `runtime/input/field_menu.rs` | Cut and Paste in Rune's own field menu, which are greyed out. |
-| `a11y/node.rs`, `a11y/actions.rs`, `a11y/text.rs` | The `set-value` and `replace-selected-text` actions. The node is marked read-only and keeps `set-text-selection`. |
-
-`el/input.rs` adds the flag to `InputSpec` and `el/text.rs` the builder. Several of these files are changed
-by earlier patches too, so this patch goes on last.
-
-`crates/rune/src/runtime/read_only_input_tests.rs` checks the gap (Tab skips an unbound field), that
-a read-only field takes the focus and moves its selection, that typing, Backspace, cut, undo, redo,
-a paste and an input method composition leave its text and `on_input_change` alone, that ⌘B leaves a
-read-only rich field's formatting alone and keeps its selection, that the same keys change an
-editable field, and the accessibility node. The request this patch prototypes is
-[rune-requests/READ_ONLY_INPUT.md](rune-requests/READ_ONLY_INPUT.md), a draft that is not filed.
-
-## rune-caret-follow.patch
-
-This patch keeps the caret in its scroll viewport in two cases where Rune didn't follow it (#452).
-Rune follows the caret after every edit it runs itself (`with_focused_state` sets `caret_follow`):
-
-| File | Case it adds |
-| --- | --- |
-| `runtime/input/keys.rs` | A key that the input's own key handler (`El::on_input_key`) takes: Rune returned before following. Ruwel's `TextArea` types Return and Tab itself, as Jewel's area breaks the line where Rune's multi-line field would submit, so a line break at the bottom of a scrolled area left the new line below the view. |
-| `runtime/input/focus.rs` | A field that gains the focus (`set_focus`), as Compose's text field brings its cursor into view when it is focused. Tab into a scrolled area left its viewport where it was, the caret out of view. |
-
-Following a caret that is already in view scrolls nothing.
-
-`crates/rune/src/runtime/caret_follow_tests.rs` has a field of forty lines in a 160 point viewport.
-A line break its key handler types leaves the caret 20 points below the viewport without the patch
-(180 against 160), and in view with it; the same break pasted, which Rune runs itself, was in view
-before. Tab into the field, unfocused with its caret at the end and its viewport at the top, leaves
-the caret at 800 against 160 without the patch, and in view with it. The patch goes on after
-`rune-read-only-input`, whose lines in `runtime.rs` it follows. The request this patch prototypes
-is [rune-requests/CARET_FOLLOW.md](rune-requests/CARET_FOLLOW.md), a draft that is not filed.
-
 ## rune-skia-pens.patch
 
 This patch places glyph pens on Skia's quarter pixels when an app asks for it (#449). Rune's
@@ -783,6 +656,9 @@ with another mask.
 
 The patch changes `text.rs` (the field, its setter and getter), which earlier patches change too,
 in lines of its own; it goes on after them.
+
+Since Rune moved its text code into `rune-text`, the switch is a field of `rune-text`'s
+`TextSystem` (`crates/rune-text/src/lib.rs`).
 
 ## rune-line-boxes.patch
 
@@ -897,6 +773,9 @@ an `App` option, because `text_width` has no runtime to ask. Ruwel calls it in
 `runtime/commit/text_layout.rs`, which earlier patches change too; it goes on last. Rune's
 `a_width_rounds_up_to_a_64th_or_to_a_whole_pixel` checks the rounding; Ruwel's
 `settings_is_as_wide_as_in_compose` and the menu fixtures' tests fail without it.
+
+Since Rune moved its text code into `rune-text`, the setting is in
+`crates/rune-text/src/whole_pixel_widths.rs`, and `rune::text::set_whole_pixel_widths` re-exports it.
 
 ## rune-focus-fallback.patch
 
@@ -1033,18 +912,6 @@ The patch changes `runtime/commit/apply.rs` (also changed by `rune-ruwel-input.p
 `runtime/types.rs` (also changed by `rune-line-trim.patch`) and `runtime/commit/memo_reuse.rs`
 (also changed by `rune-on_focus_change.patch`), each in lines of its own. It goes on last.
 
-## rune-windows-sys-061.patch
-
-This patch lets Rune build on Windows at `REV` (#579). Rune at 745f98ec depends on windows-sys
-0.61. That version no longer has `BOOL` and `BOOLEAN` in `Win32::Foundation`: `BOOL` moved to
-`windows_sys::core`, and the callback of `RegisterWaitForSingleObject` now takes a `bool`. Rune
-fixed its three files upstream in commit f0c37a20 (anomalyco/rune#1187). The patch is that commit
-as it is, so Ruwel keeps `REV` and gets the fix. It changes `platform/win32.rs`,
-`platform/win32/occlusion.rs` and `window/slot.rs`, which no other patch changes. It goes on first,
-so that the later patches apply on top of it. `rune-popup-windows.patch` imports `BOOL` from
-`windows_sys::core` for the same reason. When `REV` moves past f0c37a20, `tools/bump_rune.py`
-finds that upstream has the change and removes the patch.
-
 ## Updating Rune
 
 Rune merges between 10 and 250 commits a day (counted from its history, 22 October to 18 November
@@ -1084,12 +951,12 @@ patch conflicts, the run stops at step 3.
 ### Rune's vendored crates
 
 Rune vendors some crates with patches of its own (`vendor/rune/vendor`: winit, parley_engine,
-accesskit_macos, accesskit_windows, wgpu-hal) and asks an app that builds it to patch them too.
+accesskit_macos, accesskit_windows, accesskit_atspi_common, wgpu-hal, naga, sctk-adwaita) and asks an app that builds it to patch them too.
 Ruwel's `.cargo/config.toml` patches all of them to the copies in `vendor/rune/vendor`, except
 winit: `setup.sh` copies Rune's winit at `REV` into `vendor/winit` and applies `winit-popup.patch`
 to it ([POPUP_HOSTS.md](POPUP_HOSTS.md), section 5). When Rune vendors another crate, add it to
 `.cargo/config.toml`: `rune-intui/tests/clippy_ban.rs` reads that file. Without them `rune-intui`
-does not build against Rune 745f98ec.
+does not build against Rune 4918969f.
 
 ### When a patch no longer applies
 
@@ -1133,7 +1000,21 @@ found as applied, or as not applied, by itself.
 
 ## Removed patches
 
-None yet.
+- `rune-windows-sys-061.patch`: removed on 2026-11-26. Rune has the fix itself since f0c37a20 (its #1187).
+- `rune-element-info.patch`: removed on 2026-11-26. Rune 4918969f reports the same `ElementInfo` fields itself
+  (its #1976), but `inset` and `text_size` in the element's layout points and `text_style` as a
+  `ResolvedTextStyle`. `ruwel::layout_lint` scales them as the element draws.
+- `rune-inline-box.patch`: removed on 2026-11-26. Rune 4918969f has `El::inline(at, InlineBox, child)` and
+  `text::measure_inline` itself (its #2131). Ruwel's Got It body uses them.
+- `rune-read-only-input.patch`: removed on 2026-11-26. Rune 4918969f has `El::read_only(true)` for a text
+  input, with the same behaviour (its #2056).
+- `rune-caret-follow.patch`: removed on 2026-11-26. Rune 4918969f follows the caret after an
+  `on_input_key` edit itself, and has `El::reveal_caret_on_focus`, which Ruwel's text fields set.
+- From `rune-ruwel-input.patch`, on 2026-11-26: `El::on_key_preview`, `El::on_mount` and
+  `PointerEvent::pressing`, which Rune 4918969f has itself (its #2010, #2003 and #2090). The
+  patch's `El::on_any_press` is now `El::on_any_press_seen`, beside Rune's own `on_any_press`.
+- From `rune-on_focus_change.patch`, on 2026-11-26: `El::on_focus_change` itself, which Rune 4918969f
+  has (its #1985). The patch keeps the handlers adding up.
 
 ## rune-popup-headless.patch
 
@@ -1156,6 +1037,12 @@ the headless oracle does (#388). This patch adds `--popup-screen MARGIN` to Rune
   last frame painted, as the window does after each frame: without it Rune knows no popup as open.
   Jewel closes its menus on an app switch too (#623). The test
   `a_popup_screen_run_dismisses_the_popups_when_the_focus_goes` fails without this change.
+- A script step aimed at a key (`{"key": ...}`) reaches an element in a hosted popup also where the
+  element lies past the window's edge. Since Rune 4918969f, `script_point` aims only at the part of
+  an element inside the window, and refuses the step when none is. An element of a popup that
+  `--popup-screen` hosts is drawn on the popup's surface, so `script_point` then aims at the
+  element's centre when that centre is inside a popup the last frame painted (`tooling.rs`). The
+  `popup_submenus` scenario `end_side` aims at a submenu item past the window's right edge.
 
 Ruwel passes `--popup-screen 1000` to every fixture run (`fixtures::run_args`).
 The patch also adds three calls to `popup_api.rs`: `popup_api::screen()`, the screen `place` uses

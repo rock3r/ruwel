@@ -1,9 +1,9 @@
 diff --git a/crates/rune/src/native_popup/x11.rs b/crates/rune/src/native_popup/x11.rs
 new file mode 100644
-index 00000000..564e8509
+index 0000000000000000000000000000000000000000..f265da266950a1bea813382eba85db9a537c9e23
 --- /dev/null
 +++ b/crates/rune/src/native_popup/x11.rs
-@@ -0,0 +1,792 @@
+@@ -0,0 +1,794 @@
 +//! The X11 popup host: one override-redirect window per popup, on a libxcb connection of the
 +//! host's own, with its own wgpu surface and `PopupRenderer` on the owner's GPU device.
 +//!
@@ -49,6 +49,8 @@ index 00000000..564e8509
 +//! `RUNE_POPUP_TRACE=2` it also reads the screen under each new popup just before and after its
 +//! map, and again 30 presents later, and says how many pixels changed. The lines go to the file
 +//! that `RUNE_POPUP_TRACE_FILE` names, or to stderr. Ruwel's `popup_host_probe` reads them.
++
++#![allow(unsafe_code)]
 +
 +use super::{GrabAfterClose, HostEvent};
 +use crate::input::canvas_input::PointerButton;
@@ -470,7 +472,7 @@ index 00000000..564e8509
 +        }
 +    }
 +
-+    pub(crate) fn frame<S: 'static>(&mut self, owner: &Arc<Window>, gpu: &Gpu, rt: &mut crate::Runtime<S>) {
++    pub(crate) fn frame(&mut self, owner: &Arc<Window>, gpu: &Gpu, rt: &mut crate::runtime::RuntimeCore) {
 +        if rt.popup_runs.popups().is_empty() && self.popups.is_empty() { return; }
 +        let Some(conn) = self.conn.clone() else { return };
 +        self.attach(&conn, owner);
@@ -640,7 +642,7 @@ index 00000000..564e8509
 +impl Popup {
 +    /// Draws `popup` off screen with the popup's own renderer (no second pipeline to compile)
 +    /// and reads it back: the window's pixels as X11 wants them, 32 bits each, B, G, R, A.
-+    fn offscreen<S: 'static>(&mut self, gpu: &Gpu, rt: &crate::Runtime<S>, popup: &PopupPaint, scale: f32, srgb: bool,
++    fn offscreen(&mut self, gpu: &Gpu, rt: &crate::runtime::RuntimeCore, popup: &PopupPaint, scale: f32, srgb: bool,
 +        scaled: Option<(&crate::runtime::popup_surface::ScaledRun, &crate::text::Atlas)>) -> Option<Vec<u8>> {
 +        let (w, h) = (self.config.width, self.config.height);
 +        let format = if srgb { self.config.format.remove_srgb_suffix() } else { self.config.format };

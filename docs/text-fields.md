@@ -165,8 +165,8 @@ Jewel's text field scrolls inside its decoration: the caret is kept in view of t
 Jewel's `scrollbarContentSafePadding`: none for macOS's always visible scrollbar, which takes room
 of its own, and the expanded track for one that shows while scrolling. The wheel scrolls the area,
 and the caret stays in view as it moves, as the text changes and when the area takes the focus.
-Return and Tab, which the area types itself, and the focus keep it in view through
-`rune-caret-follow.patch`.
+Rune keeps it in view after Return and Tab, which the area types itself, and the area asks Rune to
+bring it into view when it takes the focus (`El::reveal_caret_on_focus`).
 
 The `text_areas` fixture (`rune-intui/src/fixtures/text_areas.rs`, and
 `jewel-oracle/src/main/kotlin/fixtures/TextAreasFixture.kt`) has an area with two lines, an empty
@@ -192,8 +192,7 @@ The colours come from Jewel's `GlobalColors.outlines`, in `theme/global.rs`.
 
 ### How a read-only field works
 
-A read-only field is Rune's read-only input, `El::input_read_only`, from
-`rune-read-only-input.patch` ([RUNE_PATCHES.md](RUNE_PATCHES.md#rune-read-only-input-patch)). The
+A read-only field is Rune's read-only input, `El::read_only(true)`. The
 input keeps its edit binding, so it takes the focus and its caret and selection move, while no key,
 paste, cut, undo, input method or assistive technology changes its text. Rune's own field menu greys
 Cut and Paste out, and the accessibility tree reports the field read-only. An input with no binding

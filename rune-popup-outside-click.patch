@@ -1,218 +1,39 @@
 diff --git a/crates/rune/src/el/focus.rs b/crates/rune/src/el/focus.rs
-index 191a1a1..6cfb152 100644
+index a02542acd4362263dd4577f84c7ba62feb51491b..6660f196dd82270db68c94aa9dc4b35f0754d556 100644
 --- a/crates/rune/src/el/focus.rs
 +++ b/crates/rune/src/el/focus.rs
-@@ -14,6 +14,8 @@ pub(crate) struct FocusSpec {
-     pub physical: Option<crate::input::physical_input::Handler>,
-     /// [`crate::El::on_any_press`].
+@@ -16,6 +16,8 @@ pub(crate) struct FocusSpec {
+     pub focus_lost: Option<crate::input::physical_input::FocusLostFn>,
+     /// [`crate::El::on_any_press_seen`].
      pub press_observer: Option<PressObserver>,
 +    /// [`crate::El::on_any_release`].
 +    pub release_observer: Option<PressObserver>,
      pub enabled: bool,
      /// `focusable(false)`: not a Tab stop even where [`crate::Cx::web_focus`] would make it one.
      pub opt_out: bool,
-@@ -66,6 +68,7 @@ impl crate::cold::Empty for FocusSpec {
-     const EMPTY: &'static Self = &FocusSpec {
+@@ -89,6 +91,7 @@ impl crate::cold::Empty for FocusSpec {
          physical: None,
+         focus_lost: None,
          press_observer: None,
 +        release_observer: None,
          enabled: false,
          opt_out: false,
-         autofocus: false,
-diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
-index aefa908..da60483 100644
---- a/crates/rune/src/runtime.rs
-+++ b/crates/rune/src/runtime.rs
-@@ -924,6 +924,10 @@ pub struct Runtime<S: 'static> {
-     drags_open: usize,
-     /// Presses `El::on_any_press` observers are told of, before this frame's other input.
-     pub(crate) observed_presses: Vec<(String, crate::el::PressSeen)>,
-+    /// Releases `El::on_any_release` observers are told of, noted since the last frame.
-+    pub(crate) observed_releases: Vec<(String, Option<String>, crate::el::PressSeen)>,
-+    /// The releases of the frame before, which observers are told of after this frame's input.
-+    pub(crate) due_releases: Vec<(String, Option<String>, crate::el::PressSeen)>,
-     /// Each `El::on_any_press` observer's rect, clipped by its ancestors as a hit target's is, and
-     /// the number of hit targets registered before it, drawn under it: whether a press lands on it.
-     pub(crate) press_observer_hits: Vec<(NodeId, [f32; 4], usize)>,
-@@ -1215,6 +1219,8 @@ impl<S: 'static> Runtime<S> {
-             drag_ends: Default::default(),
-             drags_open: 0,
-             observed_presses: Vec::new(),
-+            observed_releases: Vec::new(),
-+            due_releases: Vec::new(),
-             press_observer_hits: Vec::new(),
-             press_observers_in: None,
-             buttons_down: 0,
-diff --git a/crates/rune/src/runtime/frame.rs b/crates/rune/src/runtime/frame.rs
-index 5a44362..1f29f3e 100644
---- a/crates/rune/src/runtime/frame.rs
-+++ b/crates/rune/src/runtime/frame.rs
-@@ -655,6 +655,8 @@ impl<S: 'static> Runtime<S> {
-         }
-         #[cfg(target_os = "linux")]
-         self.note_primary_selection();
-+        // `El::on_any_release` observers, after the actions this frame's releases queued.
-+        if self.run_release_observers(&mut tx) { ran = true; why |= CommitWhy::INPUT; }
-         let mut open_urls = std::mem::take(&mut tx.open_urls);
-         self.latch_requests(&mut tx);
-         // A handler asked for a menu: the hover it takes ends in this commit, not a frame later.
-diff --git a/crates/rune/src/runtime/input/press_observer.rs b/crates/rune/src/runtime/input/press_observer.rs
-index 9f6e473..d63cf45 100644
---- a/crates/rune/src/runtime/input/press_observer.rs
-+++ b/crates/rune/src/runtime/input/press_observer.rs
-@@ -21,6 +21,21 @@ impl El {
-         }));
-         self
-     }
-+
-+    /// Observes each release of a button that went down in the window, of any button, without
-+    /// taking it: `f` gets a [`PressSeen`](crate::el::PressSeen) for the release, with its button
-+    /// and window point. `on_self` and `text_offset` are not computed for a release: they are
-+    /// `false` and `None`. The calls run in the frame after the release, after that frame's input,
-+    /// the topmost observer first: after the click and the focus change it made, as Jewel's native
-+    /// popups close in an `invokeLater` once a click outside them has reached what it landed on.
-+    /// An observer in an inert subtree, behind an open modal, on its way out, or gone by then isn't
-+    /// told. One whose unkeyed ancestors moved by then is found by its own key: key it.
-+    pub fn on_any_release<S: 'static>(mut self, f: impl Fn(&mut S, crate::el::PressSeen, &mut crate::Tx) + 'static) -> Self {
-+        self.cold_mut().focus.release_observer = Some(std::rc::Rc::new(move |state, seen, tx| {
-+            if let Some(s) = state.cast::<S>() { f(s, seen, tx) }
-+        }));
-+        self
-+    }
- }
- 
- /// `button`'s bit among the buttons down. (`PointerButton::bit` has none for the primary and the
-@@ -96,8 +111,44 @@ impl<S: 'static> Runtime<S> {
-         }
-     }
- 
--    /// `button` came up.
--    pub(super) fn released_press(&mut self, button: crate::PointerButton) { self.buttons_down &= !down_bit(button); }
-+    /// `button` came up. The observers of releases hear of it once, when it was down.
-+    pub(super) fn released_press(&mut self, button: crate::PointerButton, x: f32, y: f32) {
-+        let was_down = self.buttons_down & down_bit(button) != 0;
-+        self.buttons_down &= !down_bit(button);
-+        if !was_down { return }
-+        let seen = crate::el::PressSeen { button, at: [x, y], on_self: false, text_offset: None };
-+        let observers: Vec<(String, Option<String>)> = (0..self.nodes.len()).rev()
-+            .filter(|&i| self.nodes[i].focus.release_observer.is_some() && self.allowed(i) && !self.is_exiting(self.nodes[i].id))
-+            .map(|i| (self.nodes[i].path.clone(), self.nodes[i].key.clone()))
-+            .collect();
-+        self.observed_releases.extend(observers.into_iter().map(|(path, key)| (path, key, seen)));
-+    }
-+
-+    /// The release observer noted with `key`, found by its key, as the place of an unkeyed
-+    /// ancestor may have changed since; an unkeyed one at its `path`.
-+    fn release_observer_at(&self, path: &str, key: Option<&str>) -> Option<std::rc::Rc<dyn Fn(crate::states::States<'_>, crate::el::PressSeen, &mut crate::Tx)>> {
-+        let node = match key {
-+            Some(key) => self.nodes.iter().find(|n| n.key.as_deref() == Some(key)),
-+            None => self.node(path),
-+        };
-+        node.and_then(|n| n.focus.release_observer.clone())
-+    }
-+
-+    /// Calls the observers of the releases noted before the last frame, after this frame's input,
-+    /// and keeps those noted since for the next frame, which it asks for. True when one ran.
-+    pub(super) fn run_release_observers(&mut self, tx: &mut Tx) -> bool {
-+        let due = std::mem::replace(&mut self.due_releases, std::mem::take(&mut self.observed_releases));
-+        if !self.due_releases.is_empty() { tx.wake_after(std::time::Duration::ZERO) }
-+        let mut ran = false;
-+        for (path, key, seen) in due {
-+            let Some(f) = self.release_observer_at(&path, key.as_deref()) else { continue };
-+            let mut one = self.transaction();
-+            f(states!(self), seen, &mut one);
-+            merge(tx, one);
-+            ran = true;
-+        }
-+        ran
-+    }
- 
-     /// Calls the observers of the presses noted since the last frame. True when one ran.
-     pub(super) fn run_press_observers(&mut self, tx: &mut Tx) -> bool {
-@@ -336,3 +387,42 @@ mod text_offset_tests {
-         assert_eq!(rt.state.field.range(), (17, 17), "a secondary press moves no caret by itself");
-     }
- }
-+
-+#[cfg(test)]
-+mod release_tests {
-+    use super::*;
-+    use crate::{col, el};
-+
-+    #[derive(Default)]
-+    struct St { log: Vec<String> }
-+
-+    /// A button that logs its click, and an observer of presses and releases over it.
-+    fn view(_: &St, _: &mut Cx<St>) -> El {
-+        col().w_full().h_full()
-+            .child(el().key("button").size(40.0, 40.0).on_press(|s: &mut St| s.log.push("button click".into())))
-+            .child(el().key("observer").size(10.0, 10.0)
-+                .on_any_press(|s: &mut St, p: crate::el::PressSeen, _| s.log.push(format!("press {:?}", p.button)))
-+                .on_any_release(|s: &mut St, p: crate::el::PressSeen, _| s.log.push(format!("release {:?} {:.0},{:.0}", p.button, p.at[0], p.at[1]))))
-+    }
-+
-+    /// An observer hears each release once, in the frame after it, so after the click it ends has
-+    /// run, for every button, and the click still reaches the button it lands on.
-+    #[test]
-+    fn an_observer_hears_a_release_after_its_click() {
-+        let mut rt = Runtime::new(St::default(), view, (200.0, 200.0), Env::new(true, 2.0));
-+        rt.frame(0.0);
-+        rt.pointer_move(20.0, 20.0);
-+        rt.pointer_down(20.0, 20.0);
-+        rt.frame(0.016);
-+        rt.pointer_up(22.0, 20.0);
-+        rt.frame(0.032);
-+        assert_eq!(rt.state.log, ["press Primary", "button click"], "the release is told of in the next frame");
-+        rt.frame(0.048);
-+        rt.secondary_down(100.0, 100.0);
-+        rt.frame(0.064);
-+        rt.secondary_up(100.0, 100.0);
-+        rt.frame(0.080);
-+        rt.frame(0.096);
-+        assert_eq!(rt.state.log, ["press Primary", "button click", "release Primary 22,20", "press Secondary", "release Secondary 100,100"]);
-+    }
-+}
-diff --git a/crates/rune/src/runtime/input/secondary.rs b/crates/rune/src/runtime/input/secondary.rs
-index 91dd544..1bb68dc 100644
---- a/crates/rune/src/runtime/input/secondary.rs
-+++ b/crates/rune/src/runtime/input/secondary.rs
-@@ -91,7 +91,7 @@ impl<S: 'static> Runtime<S> {
-     }
- 
-     pub fn secondary_up(&mut self, x: f32, y: f32) {
--        self.released_press(crate::PointerButton::Secondary);
-+        self.released_press(crate::PointerButton::Secondary, x, y);
-         self.pointer = Some((x, y));
-         self.tint.release(crate::PointerButton::Secondary);
-         if self.autoscroll_release(crate::PointerButton::Secondary) { return; }
-diff --git a/crates/rune/src/runtime/input/gesture.rs b/crates/rune/src/runtime/input/gesture.rs
-index 9312e9c..e08715d 100644
---- a/crates/rune/src/runtime/input/gesture.rs
-+++ b/crates/rune/src/runtime/input/gesture.rs
-@@ -266,7 +266,7 @@ impl<S: 'static> Runtime<S> {
- 
-     /// A mouse button came up at (x, y): the release of [`Self::button_down`].
-     pub fn button_up(&mut self, x: f32, y: f32, button: PointerButton) {
--        self.released_press(button);
-+        self.released_press(button, x, y);
-         self.tint.release(button);
-         if !matches!(button, PointerButton::Primary | PointerButton::Secondary) && self.autoscroll_release(button) { self.pointer = Some((x, y)); return; }
-         match button {
-diff --git a/crates/rune/src/runtime/input/pointer.rs b/crates/rune/src/runtime/input/pointer.rs
-index f5c4dae..1e06d7b 100644
---- a/crates/rune/src/runtime/input/pointer.rs
-+++ b/crates/rune/src/runtime/input/pointer.rs
-@@ -343,7 +343,7 @@ impl<S: 'static> Runtime<S> {
-     }
- 
-     pub fn pointer_up(&mut self, x: f32, y: f32) {
--        self.released_press(crate::PointerButton::Primary);
-+        self.released_press(crate::PointerButton::Primary, x, y);
-         if self.autoscroll_release(crate::PointerButton::Primary) { self.pointer = Some((x, y)); return; }
-         #[cfg(target_os = "linux")]
-         self.primary_released();
+         disabled: false,
+diff --git a/crates/rune/src/native_popup.rs b/crates/rune/src/native_popup.rs
+index 012c8fb376dcad42e40e8622e7adb9be9e8758b0..1e76bbc6097d437a54a61001b8648fd8d90334fd 100644
+--- a/crates/rune/src/native_popup.rs
++++ b/crates/rune/src/native_popup.rs
+@@ -60,7 +60,7 @@ pub(crate) fn apply<S: 'static>(events: Vec<HostEvent>, rt: &mut Runtime<S>) ->
+             HostEvent::Placed { popup, placement } => rt.popup_placed(&popup, placement),
+             HostEvent::Key { event, fallback, native } => {
+                 // As the window handles a key (`window/events.rs`): a press makes a token, and
+-                // Escape closes the topmost popup without reaching the app.
++                // Escape closes the topmost grabbing popup without reaching the app (`popup_escape`).
+                 let pressed = matches!(event, crate::PhysicalInput::Key { pressed: true, .. });
+                 let source = match event {
+                     crate::PhysicalInput::Key { key, .. } => Some(InputSource::Key(winit::keyboard::PhysicalKey::Code(key))),
 diff --git a/crates/rune/src/popup_api.rs b/crates/rune/src/popup_api.rs
-index f68cfbf..af01e68 100644
+index f68cfbf8911f9e712c4e1877eedac00688ad57d4..6981d30b6d2c6d1976c394d9af64a898a4e193ac 100644
 --- a/crates/rune/src/popup_api.rs
 +++ b/crates/rune/src/popup_api.rs
 @@ -71,6 +71,11 @@ pub enum PopupInput {
@@ -227,7 +48,72 @@ index f68cfbf..af01e68 100644
  }
  
  /// Why a popup was closed by the system or the user.
-@@ -528,23 +533,31 @@ impl<S: 'static> Runtime<S> {
+@@ -170,9 +175,12 @@ impl AskedPopup {
+ struct Requested {
+     placement: Placement,
+     asked: AskedPopup,
+-    on_event: Option<Rc<dyn Any>>,
++    on_event: Option<PopupHandler>,
+ }
+ 
++/// A popup's `on_event`, its app state type erased.
++type PopupHandler = Rc<dyn Fn(crate::states::States<'_>, &str, PopupEvent, &mut Tx)>;
++
+ /// One opening of a popup: from the first `place` of a name with no live request until the
+ /// popup leaves a painted frame (`Runtime::popups_painted`).
+ #[derive(Default)]
+@@ -392,7 +400,9 @@ pub fn place<S: 'static>(cx: &Cx<S>, name: &str, request: &PopupRequest, on_even
+         inner.shown.entry(name.to_owned()).or_default();
+         inner.dismiss_for(name, DismissReason::GrabFailed, GrabFailure::NoFreshInput);
+     }
+-    let on_event = on_event.map(|f| Rc::new(f) as Rc<dyn Any>);
++    let on_event = on_event.map(|f| Rc::new(move |s: crate::states::States<'_>, name: &str, e: PopupEvent, tx: &mut Tx| {
++        if let Some(s) = s.cast::<S>() { f(s, name, e, tx) }
++    }) as PopupHandler);
+     inner.requests.insert(name.to_owned(), Requested { placement, asked, on_event });
+     Some(placement)
+ }
+@@ -406,7 +416,7 @@ pub fn screen() -> Option<ScreenGeometry> {
+     CURRENT.with_borrow(|c| c.as_ref().map(|state| state.borrow().geometry()))
+ }
+ 
+-impl<S: 'static> Runtime<S> {
++impl RuntimeCore {
+     /// For a native popup host, before each frame: the screen around the window (`None`: not
+     /// known), and whether the host shows popups itself (`hosted`) and reports their
+     /// placement itself (`host_places`, Wayland).
+@@ -421,7 +431,7 @@ impl<S: 'static> Runtime<S> {
+         inner.hosted = hosted;
+         inner.host_places = host_places;
+         if moved && inner.requests.iter().any(|(n, r)| r.asked.position.reactive && inner.shown.get(n).is_none_or(|s| !s.dismissed)) {
+-            self.dirty = true;
++            self.commit.dirty = true;
+         }
+     }
+ 
+@@ -489,7 +499,7 @@ impl<S: 'static> Runtime<S> {
+     /// that placement, so the popup is laid out where the system put it. `Placed` is reported
+     /// once for each new rect in each opening. A name without a live request (a popup already
+     /// gone) is ignored.
+-    pub fn popup_placed(&mut self, name: &str, placement: Placement) {
++    pub(crate) fn popup_placed(&mut self, app: &mut dyn AppDriver, name: &str, placement: Placement) {
+         let mut inner = self.native_popups.0.borrow_mut();
+         let Some(asked) = inner.requests.get(name).map(|r| r.asked) else { return };
+         let s = inner.shown.entry(name.to_owned()).or_default();
+@@ -504,7 +514,11 @@ impl<S: 'static> Runtime<S> {
+         drop(inner);
+         // The popup's root lands at the system's rect in the next commit, without the move or
+         // resize that a layout change animates: its surface is already there.
+-        if moved { self.update_if(|_, tx| { tx.instant(); true }); }
++        if moved {
++            let (mut one, stall) = self.begin_update(app);
++            one.instant();
++            self.finish_update(app, stall, one, true, false);
++        }
+     }
+ 
+     /// After each paint pass: an opening ends when its popup is not in the painted frame. Runs
+@@ -528,35 +542,43 @@ impl<S: 'static> Runtime<S> {
          names.iter().fold(false, |any, n| inner.dismiss(n, reason) | any)
      }
  
@@ -267,8 +153,149 @@ index f68cfbf..af01e68 100644
      }
  
      /// A native pointer event on popup `name`'s surface, at `at` in the popup's own points
+     /// (from the surface's top-left). The window's element tree handles it at the same place
+     /// in window points, so the popup's handlers (press, release, hover, wheel) run. True when
+     /// the popup was found.
+-    pub fn popup_input(&mut self, name: &str, at: [f32; 2], event: HostPointer) -> bool {
++    pub(crate) fn popup_input(&mut self, app: &mut dyn AppDriver, name: &str, at: [f32; 2], event: HostPointer) -> bool {
+         let Some(rect) = self.popup_runs.popups().iter().find(|p| p.name == name).map(|p| p.rect) else {
+             // The popup closed under a finger: its touch ends without a click, so the runtime
+             // does not keep a finger down (`touching`) that no event would lift.
+             if let HostPointer::Touch { id, phase: crate::TouchPhase::Ended | crate::TouchPhase::Cancelled, time } = event {
+-                self.touch(id, crate::TouchPhase::Cancelled, 0.0, 0.0, time);
++                self.touch(app, id, crate::TouchPhase::Cancelled, 0.0, 0.0, time);
+             }
+             return false;
+         };
+@@ -565,26 +587,26 @@ impl<S: 'static> Runtime<S> {
+         let (origin, _) = crate::runtime::popup_surface::surface_pixels(rect, scale);
+         let (x, y) = (origin[0] / scale + at[0], origin[1] / scale + at[1]);
+         match event {
+-            HostPointer::Move => self.pointer_move(x, y),
++            HostPointer::Move => self.pointer_move(app, x, y),
+             HostPointer::Press(button) => {
+                 input_event(InputSource::Button(button));
+-                self.pointer_move(x, y);
++                self.pointer_move(app, x, y);
+                 match button {
+-                    PointerButton::Primary => self.pointer_down(x, y),
++                    PointerButton::Primary => self.pointer_down(app, x, y),
+                     PointerButton::Secondary => self.secondary_down(x, y),
+-                    other => self.button_down(x, y, other),
++                    other => self.button_down(app, x, y, other),
+                 }
+             }
+             HostPointer::Release(button) => {
+                 input_release(InputSource::Button(button));
+                 match button {
+-                    PointerButton::Primary => self.pointer_up(x, y),
+-                    PointerButton::Secondary => self.secondary_up(x, y),
+-                    other => self.button_up(x, y, other),
++                    PointerButton::Primary => self.pointer_up(app, x, y),
++                    PointerButton::Secondary => self.secondary_up(app, x, y),
++                    other => self.button_up(app, x, y, other),
+                 }
+             }
+             HostPointer::Wheel { dx, dy } => {
+-                self.pointer_move(x, y);
++                self.pointer_move(app, x, y);
+                 self.wheel_event(crate::WheelEvent::new(dx, dy).at(x, y));
+             }
+             HostPointer::Leave => self.pointer_leave(),
+@@ -596,7 +618,7 @@ impl<S: 'static> Runtime<S> {
+                     crate::TouchPhase::Ended => input_release(InputSource::Touch(id)),
+                     _ => {}
+                 }
+-                self.touch(id, phase, x, y, time);
++                self.touch(app, id, phase, x, y, time);
+             }
+         }
+         true
+@@ -617,7 +639,7 @@ impl<S: 'static> Runtime<S> {
+     /// After a frame (and the host's frame): starts and ends what `shown` tracks from the
+     /// popups this frame painted, reports `InWindow` and `Placed`, then runs the app's
+     /// `on_event` for every queued event. True when one ran (the view must run again).
+-    pub fn popup_turn(&mut self) -> bool {
++    pub(crate) fn popup_turn(&mut self, app: &mut dyn AppDriver) -> bool {
+         {
+             let mut inner = self.native_popups.0.borrow_mut();
+             let painted: Vec<(String, [f32; 4])> = self.popup_runs.popups().iter().filter(|p| !p.exiting)
+@@ -638,19 +660,69 @@ impl<S: 'static> Runtime<S> {
+                 inner.queue.extend(events.into_iter().map(|e| (name.clone(), e)));
+             }
+         }
+-        self.deliver_popup_events()
++        self.deliver_popup_events(app)
+     }
+ 
+     /// Runs the app's `on_event` for each queued event, in order. True when one ran.
+-    pub fn deliver_popup_events(&mut self) -> bool {
++    pub(crate) fn deliver_popup_events(&mut self, app: &mut dyn AppDriver) -> bool {
+         let queue = std::mem::take(&mut self.native_popups.0.borrow_mut().queue);
+         let mut ran = false;
+         for (name, event) in queue {
+             let f = self.native_popups.0.borrow().requests.get(&name).and_then(|r| r.on_event.clone());
+-            let Some(f) = f.as_ref().and_then(|f| f.downcast_ref::<OnPopup<S>>()).copied() else { continue };
+-            self.update(|s, tx| f(s, &name, event, tx));
++            let Some(f) = f else { continue };
++            let (mut one, stall) = self.begin_update(app);
++            f(app.states(), &name, event, &mut one);
++            self.finish_update(app, stall, one, true, false);
+             ran = true;
+         }
+         ran
+     }
+ }
++
++/// The popup calls for a runtime with its app ([`RuntimeCore`]'s, which need the app's state).
++impl<S: 'static> Runtime<S> {
++    /// See [`RuntimeCore::popup_placed`].
++    pub fn popup_placed(&mut self, name: &str, placement: Placement) {
++        let (core, mut app) = self.split_mut();
++        core.popup_placed(&mut app, name, placement);
++    }
++    /// See [`RuntimeCore::popup_input`].
++    pub fn popup_input(&mut self, name: &str, at: [f32; 2], event: HostPointer) -> bool {
++        let (core, mut app) = self.split_mut();
++        core.popup_input(&mut app, name, at, event)
++    }
++    /// See [`RuntimeCore::popup_turn`].
++    pub fn popup_turn(&mut self) -> bool {
++        let (core, mut app) = self.split_mut();
++        core.popup_turn(&mut app)
++    }
++    /// See [`RuntimeCore::deliver_popup_events`].
++    pub fn deliver_popup_events(&mut self) -> bool {
++        let (core, mut app) = self.split_mut();
++        core.deliver_popup_events(&mut app)
++    }
++    /// See [`RuntimeCore::set_popup_screen`].
++    pub fn set_popup_screen(&mut self, screen: Option<ScreenGeometry>, hosted: bool, host_places: bool) { self.core_mut().set_popup_screen(screen, hosted, host_places) }
++    /// See [`RuntimeCore::popup_parent_moved`].
++    pub fn popup_parent_moved(&mut self, reason: DismissReason) -> bool { self.core_mut().popup_parent_moved(reason) }
++    /// See [`RuntimeCore::popup_display_scale`].
++    pub fn popup_display_scale(&self, name: &str) -> Option<f32> { self.core().popup_display_scale(name) }
++    /// See [`RuntimeCore::popup_paints`].
++    pub fn popup_paints(&self) -> &[crate::runtime::popup_surface::PopupPaint] { self.core().popup_paints() }
++    /// See [`RuntimeCore::popups_hosted`].
++    pub fn popups_hosted(&self) -> bool { self.core().popups_hosted() }
++    /// See [`RuntimeCore::popups_open`].
++    pub fn popups_open(&self) -> Vec<String> { self.core().popups_open() }
++    /// See [`RuntimeCore::popup_request`].
++    pub fn popup_request(&self, name: &str) -> Option<(Placement, PopupInput)> { self.core().popup_request(name) }
++    /// See [`RuntimeCore::popup_asked`].
++    pub fn popup_asked(&self, name: &str) -> Option<AskedPopup> { self.core().popup_asked(name) }
++    /// See [`RuntimeCore::popup_dismissed`].
++    pub fn popup_dismissed(&mut self, name: Option<&str>, reason: DismissReason) -> bool { self.core_mut().popup_dismissed(name, reason) }
++    /// See [`RuntimeCore::popup_outside_press`].
++    pub fn popup_outside_press(&mut self) -> bool { self.core_mut().popup_outside_press() }
++    /// See [`RuntimeCore::popup_escape`].
++    pub fn popup_escape(&mut self) -> bool { self.core_mut().popup_escape() }
++    /// See [`RuntimeCore::parent_pointer_left`].
++    pub fn parent_pointer_left(&mut self) { self.core_mut().parent_pointer_left() }
++}
 diff --git a/crates/rune/src/popup_api/tests.rs b/crates/rune/src/popup_api/tests.rs
-index 7c34032..eb80a52 100644
+index 7c340321f691635d6d3c048e16a7c73d4e58c7b6..8e806e85ca0dfbe02c5fcdea32aac828019932b8 100644
 --- a/crates/rune/src/popup_api/tests.rs
 +++ b/crates/rune/src/popup_api/tests.rs
 @@ -232,7 +232,15 @@ fn a_press_outside_dismisses_once_and_a_grab_keeps_the_press_from_the_window() {
@@ -288,7 +315,16 @@ index 7c34032..eb80a52 100644
      assert!(rt.popup_escape());
      assert!(!rt.popup_escape(), "nothing left open");
      rt.deliver_popup_events();
-@@ -548,7 +556,7 @@ fn keys_view(s: &Keys, cx: &mut Cx<Keys>) -> El {
+@@ -404,7 +412,7 @@ fn a_key_handler_gets_the_key_token_after_a_routing_commit_in_the_same_frame() {
+     rt.update(|s, _| s.changes += 1);
+     note_native_input(91);
+     input_event(LEFT);
+-    let down = crate::PhysicalInput::Key { key: crate::PhysicalKeyCode::ArrowDown, mods: crate::Mods::default(), pressed: true, repeat: false };
++    let down = crate::PhysicalInput::Key { key: crate::PhysicalKeyCode::ArrowDown, mods: crate::Mods::default(), pressed: true, repeat: false, text: None, consumed_mods: Default::default() };
+     rt.physical_with_fallback(down, Some(crate::KeyEvent { key: crate::Key::Down, mods: crate::Mods::default() }));
+     rt.frame(1.0 / 60.0);
+     assert_eq!(rt.state.keys, 1, "the focused element got the key");
+@@ -548,10 +556,10 @@ fn keys_view(s: &Keys, cx: &mut Cx<Keys>) -> El {
  }
  
  #[test]
@@ -296,7 +332,11 @@ index 7c34032..eb80a52 100644
 +fn keys_on_a_popups_surface_reach_the_focused_element_also_escape_when_it_does_not_grab() {
      use crate::window::native_popup::{HostEvent, apply};
      let key = |code, pressed, key: crate::Key| HostEvent::Key {
-         event: crate::PhysicalInput::Key { key: code, mods: crate::Mods::default(), pressed, repeat: false },
+-        event: crate::PhysicalInput::Key { key: code, mods: crate::Mods::default(), pressed, repeat: false },
++        event: crate::PhysicalInput::Key { key: code, mods: crate::Mods::default(), pressed, repeat: false, text: None, consumed_mods: Default::default() },
+         fallback: Some(crate::KeyEvent { key, mods: crate::Mods::default() }), native: 0,
+     };
+     let mut rt = Runtime::new(Keys { open: true, ..Keys::default() }, keys_view, (400.0, 300.0), Env::new(true, 2.0));
 @@ -567,8 +575,10 @@ fn keys_on_a_popups_surface_reach_the_focused_element_and_escape_closes_the_popu
      apply(vec![key(crate::PhysicalKeyCode::Escape, true, crate::Key::Escape)], &mut rt);
      rt.frame(1.0 / 60.0);
@@ -326,16 +366,324 @@ index 7c34032..eb80a52 100644
 +    assert_eq!(rt.popups_open(), ["menu"]);
 +    assert!(rt.popup_dismissed(None, DismissReason::OutsideClick), "a press in another app");
 +}
-diff --git a/crates/rune/src/native_popup.rs b/crates/rune/src/native_popup.rs
-index 7628779..ab74322 100644
---- a/crates/rune/src/native_popup.rs
-+++ b/crates/rune/src/native_popup.rs
-@@ -60,7 +60,7 @@ pub(crate) fn apply<S: 'static>(events: Vec<HostEvent>, rt: &mut Runtime<S>) ->
-             HostEvent::Placed { popup, placement } => rt.popup_placed(&popup, placement),
-             HostEvent::Key { event, fallback, native } => {
-                 // As the window handles a key (`window/events.rs`): a press makes a token, and
--                // Escape closes the topmost popup without reaching the app.
-+                // Escape closes the topmost grabbing popup without reaching the app (`popup_escape`).
-                 let pressed = matches!(event, crate::PhysicalInput::Key { pressed: true, .. });
-                 let source = match event {
-                     crate::PhysicalInput::Key { key, .. } => Some(InputSource::Key(winit::keyboard::PhysicalKey::Code(key))),
+diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
+index 72c2588fd2510bc19bfc9d1e3c3dfcc4180c665b..5ac80e95d394f51980b04a2c649b4399ec46605a 100644
+--- a/crates/rune/src/runtime.rs
++++ b/crates/rune/src/runtime.rs
+@@ -463,6 +463,10 @@ runtime_core_fields! {
+     pub(crate) popup_runs: popup_surface::Split,
+     /// What the view asked of its popups and what is still to report (`popup_api`).
+     pub(crate) native_popups: popup_api::PopupState,
++    /// Releases `El::on_any_release` observers are told of, noted since the last frame.
++    pub(crate) observed_releases: Vec<(String, Option<String>, crate::el::PressSeen)>,
++    /// The releases of the frame before, which observers are told of after this frame's input.
++    pub(crate) due_releases: Vec<(String, Option<String>, crate::el::PressSeen)>,
+ }
+ 
+ // Moving a non-Copy field out fails with E0509 if `RuntimeCore` or `Runtime<S>` ever implements `Drop`.
+diff --git a/crates/rune/src/runtime/frame.rs b/crates/rune/src/runtime/frame.rs
+index 936a7f65319e565521a08d7ace22ba2389da10c0..cabf1826c1d18796b75718fb8299471da3810c4d 100644
+--- a/crates/rune/src/runtime/frame.rs
++++ b/crates/rune/src/runtime/frame.rs
+@@ -389,7 +389,7 @@ impl RuntimeCore {
+             self.commit(app, &Tx::default());
+         }
+         // `El::on_any_press_seen` observers, before the actions this frame's presses queued.
+-        if self.run_press_observers(&mut tx) { ran = true; why |= CommitWhy::INPUT; }
++        if self.run_press_observers(app, &mut tx) { ran = true; why |= CommitWhy::INPUT; }
+         let mut ran_layout = false;
+         self.report_visible_rows();
+         // Hosts take a drag-out inside the move that asked for it; by now nothing will.
+@@ -457,6 +457,8 @@ impl RuntimeCore {
+         }
+         #[cfg(target_os = "linux")]
+         self.note_primary_selection(app);
++        // `El::on_any_release` observers, after the actions this frame's releases queued.
++        if self.run_release_observers(app, &mut tx) { ran = true; why |= CommitWhy::INPUT; }
+         let mut end_of_frame = EndOfFrameRequests::take_from(&mut tx);
+         self.latch_requests(app, &mut tx);
+         // A handler asked for a menu: the hover it takes ends in this commit, not a frame later.
+diff --git a/crates/rune/src/runtime/init.rs b/crates/rune/src/runtime/init.rs
+index ecc135fda9519578153643aa944caf5ebf9f2301..f08c1a177b993552c7843b4948cbbafe89b76728 100644
+--- a/crates/rune/src/runtime/init.rs
++++ b/crates/rune/src/runtime/init.rs
+@@ -50,6 +50,8 @@ impl RuntimeCore {
+             key_layer_outside: None,
+             popup_runs: Default::default(),
+             native_popups: Default::default(),
++            observed_releases: Vec::new(),
++            due_releases: Vec::new(),
+             observed_presses: Vec::new(),
+             press_observer_hits: Vec::new(),
+             press_observers_in: None,
+diff --git a/crates/rune/src/runtime/input/gesture.rs b/crates/rune/src/runtime/input/gesture.rs
+index a12c22e4361c3e16cb0e071d61b1b41b8aae45d9..77cb7f151a887d740f4f17b0dc1766665982229e 100644
+--- a/crates/rune/src/runtime/input/gesture.rs
++++ b/crates/rune/src/runtime/input/gesture.rs
+@@ -643,7 +643,7 @@ impl RuntimeCore {
+     pub(crate) fn button_up(&mut self, app: &dyn ViewDriver, x: f32, y: f32, button: PointerButton) {
+         let (x, y) = self.locked_point(x, y);
+         self.pointer.note_button_up(button);
+-        self.released_press(button);
++        self.released_press(button, x, y);
+         self.pointer.release_tint(button);
+         if button == PointerButton::Middle { self.frame.queue.note_middle_button_up(x, y); }
+         if !matches!(button, PointerButton::Primary | PointerButton::Secondary) && self.pointer.autoscroll_release(button) { self.pointer.pos = Some((x, y)); return; }
+@@ -699,7 +699,7 @@ impl RuntimeCore {
+         if matches!(ev.key, crate::Key::Media(_)) && !self.kbd.media_keys { return false; }
+         if self.eat_ime_key_up(app) { return false; }
+         tx.focused = self.focused_key();
+-        if let Some(took) = self.layer_key_up(ev, tx) { return took; }
++        if let Some(took) = self.layer_key_up(app, ev, tx) { return took; }
+         let pressed = self.kbd.route_key_release().and_then(|p| self.live_index(&p));
+         let focused = self.kbd.focus.path().and_then(|p| self.live_index(p));
+         let secure = [pressed, focused].into_iter().flatten()
+diff --git a/crates/rune/src/runtime/input/pointer.rs b/crates/rune/src/runtime/input/pointer.rs
+index 5742a355fdf96c8d7af4ec9797ebf9fa6802c18b..2596d6233116cfe14964f06c881fd5ce54b3be6c 100644
+--- a/crates/rune/src/runtime/input/pointer.rs
++++ b/crates/rune/src/runtime/input/pointer.rs
+@@ -474,7 +474,7 @@ impl RuntimeCore {
+     pub(crate) fn pointer_up(&mut self, app: &dyn ViewDriver, x: f32, y: f32) {
+         let (x, y) = self.locked_point(x, y);
+         self.pointer.note_button_up(crate::PointerButton::Primary);
+-        self.released_press(crate::PointerButton::Primary);
++        self.released_press(crate::PointerButton::Primary, x, y);
+         if self.pointer.autoscroll_release(crate::PointerButton::Primary) { self.pointer.pos = Some((x, y)); return; }
+         #[cfg(target_os = "linux")]
+         self.primary_released();
+diff --git a/crates/rune/src/runtime/input/press_observer.rs b/crates/rune/src/runtime/input/press_observer.rs
+index b935f61caa974629371b24777339b4b24d78835d..8a994214f0a43ff3029fa7c49015d3204d73860d 100644
+--- a/crates/rune/src/runtime/input/press_observer.rs
++++ b/crates/rune/src/runtime/input/press_observer.rs
+@@ -21,6 +21,21 @@ impl El {
+         }));
+         self
+     }
++
++    /// Observes each release of a button that went down in the window, of any button, without
++    /// taking it: `f` gets a [`PressSeen`](crate::el::PressSeen) for the release, with its button
++    /// and window point. `on_self` and `text_offset` are not computed for a release: they are
++    /// `false` and `None`. The calls run in the frame after the release, after that frame's input,
++    /// the topmost observer first: after the click and the focus change it made, as Jewel's native
++    /// popups close in an `invokeLater` once a click outside them has reached what it landed on.
++    /// An observer in an inert subtree, behind an open modal, on its way out, or gone by then isn't
++    /// told. One whose unkeyed ancestors moved by then is found by its own key: key it.
++    pub fn on_any_release<S: 'static>(mut self, f: impl Fn(&mut S, crate::el::PressSeen, &mut crate::Tx) + 'static) -> Self {
++        self.cold_mut().focus.release_observer = Some(std::rc::Rc::new(move |state, seen, tx| {
++            if let Some(s) = state.cast::<S>() { f(s, seen, tx) }
++        }));
++        self
++    }
+ }
+ 
+ /// `button`'s bit among the buttons down. (`PointerButton::bit` has none for the primary and the
+@@ -36,50 +51,52 @@ fn down_bit(button: crate::PointerButton) -> u8 {
+     }
+ }
+ 
+-impl<S: 'static> Runtime<S> {
++impl RuntimeCore {
+     /// Notes a press at (x, y) for each observer that may hear it, topmost first.
+-    pub(super) fn observe_press(&mut self, x: f32, y: f32, button: crate::PointerButton) {
++    pub(in crate::runtime) fn observe_press(&mut self, x: f32, y: f32, button: crate::PointerButton) {
+         // A press while another button is down, or a held press or capture, starts no new gesture.
+         let others = self.buttons_down & !down_bit(button);
+         self.buttons_down |= down_bit(button);
+-        if others != 0 || self.press.is_held() || self.secondary.is_held() { return }
++        if others != 0 || self.pointer.press.is_held() || self.pointer.secondary_held() { return }
+         // The nodes change only with a commit: whether any has an observer is known once per commit.
+         let any = match self.press_observers_in {
+-            Some((commit, any)) if commit == self.commits => any,
++            Some((commit, any)) if commit == self.commit.commits => any,
+             _ => {
+-                let any = self.nodes.iter().any(|n| n.focus.press_observer.is_some());
+-                self.press_observers_in = Some((self.commits, any));
++                let any = self.tree.nodes.iter().any(|n| n.focus.press_observer.is_some());
++                self.press_observers_in = Some((self.commit.commits, any));
+                 any
+             }
+         };
+         if !any { return }
+         // The topmost hit target under the press, and where it is in the draw order.
+-        let top = self.hits.iter().enumerate().rev().find(|&(_, &(id, r))| self.hit_contains(id, r, x, y))
+-            .and_then(|(k, &(id, _))| Some((k, *self.node_index.get(&id)?)));
++        let top = self.hit.hits.iter().enumerate().rev().find(|&(_, &(id, r))| self.hit_contains(id, r, x, y))
++            .and_then(|(k, &(id, _))| Some((k, *self.tree.node_index.get(&id)?)));
+         // Later nodes draw over earlier ones: the topmost observer first.
+-        let observers: Vec<(String, bool)> = (0..self.nodes.len()).rev()
+-            .filter(|&i| self.nodes[i].focus.press_observer.is_some() && self.allowed(i) && !self.is_exiting(self.nodes[i].id))
+-            .map(|i| (self.nodes[i].path.clone(), self.press_lands_on(i, top, x, y)))
++        let observers: Vec<(String, bool)> = (0..self.tree.nodes.len()).rev()
++            .filter(|&i| self.tree.nodes[i].focus.press_observer.is_some() && self.allowed(i) && !self.is_exiting(self.tree.nodes[i].id))
++            .map(|i| (self.tree.nodes[i].path.clone(), self.press_lands_on(i, top, x, y)))
+             .collect();
+-        let text_offset = top.and_then(|(_, t)| self.text_offset_at(t, x, y));
+-        let seen = |on_self| crate::el::PressSeen { button, at: [x, y], on_self, text_offset };
+-        self.observed_presses.extend(observers.into_iter().map(|(path, on)| (path, seen(on))));
++        // The byte under the press is read when the observers run, with the app's state
++        // (`run_press_observers`): the nodes stay as they are until then.
++        let top_path = top.map(|(_, t)| self.tree.nodes[t].path.clone());
++        let seen = |on_self| crate::el::PressSeen { button, at: [x, y], on_self, text_offset: None };
++        self.observed_presses.extend(observers.into_iter().map(|(path, on)| (path, seen(on), top_path.clone())));
+     }
+ 
+     /// The byte of the text a click at window point (x, y) puts the caret at, in the text input
+     /// that edits text nearest to node `t` (it or an ancestor), as `field_menu` places a caret.
+-    fn text_offset_at(&mut self, t: usize, x: f32, y: f32) -> Option<usize> {
+-        let i = std::iter::successors(Some(t), |&j| self.nodes[j].parent)
+-            .find(|&j| self.nodes[j].input.as_ref().is_some_and(|input| input.access.is_some()))?;
+-        let n = &self.nodes[i];
++    fn press_text_offset(&mut self, app: &mut dyn AppDriver, t: usize, x: f32, y: f32) -> Option<usize> {
++        let i = std::iter::successors(Some(t), |&j| self.tree.nodes[j].parent)
++            .find(|&j| self.tree.nodes[j].input.as_ref().is_some_and(|input| input.access.is_some()))?;
++        let n = &self.tree.nodes[i];
+         let input = n.input.as_deref()?;
+         let (access, single) = (input.access.clone()?, input.single_line);
+         let layout = n.text_layout.clone()?;
+-        let scroll = self.input_scroll.get(&n.path).copied().unwrap_or(0.0);
++        let scroll = self.edit.input_scroll.get(&n.path).copied().unwrap_or(0.0);
+         let s = self.env.scale;
+         let (inset, top) = (n.inset, n.text_top(s));
+         let [lx, ly] = self.to_local(i, x, y);
+-        let e = access(states!(self));
++        let e = access(app.states());
+         Some(super::input_click::hit(e, layout.view(), lx - inset[0] + scroll, ly - top, s, single).caret)
+     }
+ 
+@@ -87,25 +104,72 @@ impl<S: 'static> Runtime<S> {
+     /// target drawn over it (`top`, the topmost one there, with its place in the hits) that isn't
+     /// inside it.
+     fn press_lands_on(&self, i: usize, top: Option<(usize, usize)>, x: f32, y: f32) -> bool {
+-        let id = self.nodes[i].id;
++        let id = self.tree.nodes[i].id;
+         let Some(&(_, r, before)) = self.press_observer_hits.iter().find(|h| h.0 == id) else { return false };
+         if !(x >= r[0] && y >= r[1] && x < r[2] && y < r[3]) { return false }
+         match top {
+-            Some((k, t)) if k >= before => std::iter::successors(Some(t), |&j| self.nodes[j].parent).any(|j| j == i),
++            Some((k, t)) if k >= before => std::iter::successors(Some(t), |&j| self.tree.nodes[j].parent).any(|j| j == i),
+             _ => true,
+         }
+     }
+ 
+-    /// `button` came up.
+-    pub(super) fn released_press(&mut self, button: crate::PointerButton) { self.buttons_down &= !down_bit(button); }
++    /// `button` came up. The observers of releases hear of it once, when it was down.
++    pub(in crate::runtime) fn released_press(&mut self, button: crate::PointerButton, x: f32, y: f32) {
++        let was_down = self.buttons_down & down_bit(button) != 0;
++        self.buttons_down &= !down_bit(button);
++        if !was_down { return }
++        let seen = crate::el::PressSeen { button, at: [x, y], on_self: false, text_offset: None };
++        let observers: Vec<(String, Option<String>)> = (0..self.tree.nodes.len()).rev()
++            .filter(|&i| self.tree.nodes[i].focus.release_observer.is_some() && self.allowed(i) && !self.is_exiting(self.tree.nodes[i].id))
++            .map(|i| (self.tree.nodes[i].path.clone(), self.tree.nodes[i].key.clone()))
++            .collect();
++        self.observed_releases.extend(observers.into_iter().map(|(path, key)| (path, key, seen)));
++    }
++
++    /// The release observer noted with `key`, found by its key, as the place of an unkeyed
++    /// ancestor may have changed since; an unkeyed one at its `path`.
++    fn release_observer_at(&self, path: &str, key: Option<&str>) -> Option<std::rc::Rc<dyn Fn(crate::states::States<'_>, crate::el::PressSeen, &mut crate::Tx)>> {
++        let node = match key {
++            Some(key) => self.tree.nodes.iter().find(|n| n.key.as_deref() == Some(key)),
++            None => self.node(path),
++        };
++        node.and_then(|n| n.focus.release_observer.clone())
++    }
++
++    /// Calls the observers of the releases noted before the last frame, after this frame's input,
++    /// and keeps those noted since for the next frame, which it asks for. True when one ran.
++    pub(in crate::runtime) fn run_release_observers(&mut self, app: &mut dyn AppDriver, tx: &mut Tx) -> bool {
++        let due = std::mem::replace(&mut self.due_releases, std::mem::take(&mut self.observed_releases));
++        if !self.due_releases.is_empty() { tx.wake_after(std::time::Duration::ZERO) }
++        let mut ran = false;
++        for (path, key, seen) in due {
++            let Some(f) = self.release_observer_at(&path, key.as_deref()) else { continue };
++            let mut one = self.transaction(app);
++            f(app.states(), seen, &mut one);
++            merge(tx, one);
++            ran = true;
++        }
++        ran
++    }
+ 
+     /// Calls the observers of the presses noted since the last frame. True when one ran.
+-    pub(super) fn run_press_observers(&mut self, tx: &mut Tx) -> bool {
++    pub(in crate::runtime) fn run_press_observers(&mut self, app: &mut dyn AppDriver, tx: &mut Tx) -> bool {
+         let mut ran = false;
+-        for (path, seen) in std::mem::take(&mut self.observed_presses) {
++        let mut offsets: Vec<((u32, u32, Option<String>), Option<usize>)> = Vec::new();
++        for (path, mut seen, top) in std::mem::take(&mut self.observed_presses) {
+             let Some(f) = self.node(&path).and_then(|n| n.focus.press_observer.clone()) else { continue };
+-            let mut one = self.transaction();
+-            f(states!(self), seen, &mut one);
++            let at = (seen.at[0].to_bits(), seen.at[1].to_bits(), top);
++            seen.text_offset = match offsets.iter().find(|(k, _)| *k == at) {
++                Some(&(_, offset)) => offset,
++                None => {
++                    let t = at.2.as_deref().and_then(|p| self.live_index(p));
++                    let offset = t.and_then(|t| self.press_text_offset(app, t, seen.at[0], seen.at[1]));
++                    offsets.push((at, offset));
++                    offset
++                }
++            };
++            let mut one = self.transaction(app);
++            f(app.states(), seen, &mut one);
+             merge(tx, one);
+             ran = true;
+         }
+@@ -336,3 +400,42 @@ mod text_offset_tests {
+         assert_eq!(rt.state.field.range(), (17, 17), "a secondary press moves no caret by itself");
+     }
+ }
++
++#[cfg(test)]
++mod release_tests {
++    use super::*;
++    use crate::{col, el};
++
++    #[derive(Default)]
++    struct St { log: Vec<String> }
++
++    /// A button that logs its click, and an observer of presses and releases over it.
++    fn view(_: &St, _: &mut Cx<St>) -> El {
++        col().w_full().h_full()
++            .child(el().key("button").size(40.0, 40.0).on_press(|s: &mut St| s.log.push("button click".into())))
++            .child(el().key("observer").size(10.0, 10.0)
++                .on_any_press_seen(|s: &mut St, p: crate::el::PressSeen, _| s.log.push(format!("press {:?}", p.button)))
++                .on_any_release(|s: &mut St, p: crate::el::PressSeen, _| s.log.push(format!("release {:?} {:.0},{:.0}", p.button, p.at[0], p.at[1]))))
++    }
++
++    /// An observer hears each release once, in the frame after it, so after the click it ends has
++    /// run, for every button, and the click still reaches the button it lands on.
++    #[test]
++    fn an_observer_hears_a_release_after_its_click() {
++        let mut rt = Runtime::new(St::default(), view, (200.0, 200.0), Env::new(true, 2.0));
++        rt.frame(0.0);
++        rt.pointer_move(20.0, 20.0);
++        rt.pointer_down(20.0, 20.0);
++        rt.frame(0.016);
++        rt.pointer_up(22.0, 20.0);
++        rt.frame(0.032);
++        assert_eq!(rt.state.log, ["press Primary", "button click"], "the release is told of in the next frame");
++        rt.frame(0.048);
++        rt.secondary_down(100.0, 100.0);
++        rt.frame(0.064);
++        rt.secondary_up(100.0, 100.0);
++        rt.frame(0.080);
++        rt.frame(0.096);
++        assert_eq!(rt.state.log, ["press Primary", "button click", "release Primary 22,20", "press Secondary", "release Secondary 100,100"]);
++    }
++}
+diff --git a/crates/rune/src/runtime/input/secondary.rs b/crates/rune/src/runtime/input/secondary.rs
+index e80d8296a0cd770960eb287aea4b318f3c1261a6..d3fc8a47a0fbbee6bb692817474b4caeb372116f 100644
+--- a/crates/rune/src/runtime/input/secondary.rs
++++ b/crates/rune/src/runtime/input/secondary.rs
+@@ -336,7 +336,7 @@ impl RuntimeCore {
+         } else {
+             false
+         };
+-        self.released_press(crate::PointerButton::Secondary);
++        self.released_press(crate::PointerButton::Secondary, x, y);
+         self.pointer.pos = Some((x, y));
+         self.pointer.release_tint(crate::PointerButton::Secondary);
+         if self.pointer.autoscroll_release(crate::PointerButton::Secondary) { return; }

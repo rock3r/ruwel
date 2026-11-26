@@ -1,9 +1,9 @@
 diff --git a/crates/rune/src/native_popup/wayland.rs b/crates/rune/src/native_popup/wayland.rs
 new file mode 100644
-index 00000000..5d39ced9
+index 0000000000000000000000000000000000000000..8ca96080fc66122defe637fb2cccf1036b65e7ff
 --- /dev/null
 +++ b/crates/rune/src/native_popup/wayland.rs
-@@ -0,0 +1,984 @@
+@@ -0,0 +1,986 @@
 +//! The Wayland popup host: one `xdg_popup` per popup, on the parent window's `xdg_surface`
 +//! (from winit, with `winit-popup.patch`), in a private event queue on winit's own display
 +//! connection, as `platform/layer_shell.rs` does for overlays. Each popup has its own
@@ -66,6 +66,8 @@ index 00000000..5d39ced9
 +//!
 +//! With `RUNE_POPUP_TRACE=1` the host writes `popup-trace` lines, as the X11 host does, to the
 +//! file that `RUNE_POPUP_TRACE_FILE` names, or to stderr.
++
++#![allow(unsafe_code)]
 +
 +use super::{BatchPointer, BatchTouch, Batched, BatchedTouch, HostEvent};
 +use crate::input::canvas_input::PointerButton;
@@ -377,7 +379,7 @@ index 00000000..5d39ced9
 +                    use winit::platform::scancode::PhysicalKeyExtScancode;
 +                    let fallback = key_event(xkb, key);
 +                    if let winit::keyboard::PhysicalKey::Code(code) = crate::PhysicalKeyCode::from_scancode(key) {
-+                        let event = crate::PhysicalInput::Key { key: code, mods: key_mods(xkb), pressed, repeat: false };
++                        let event = crate::PhysicalInput::Key { key: code, mods: key_mods(xkb), pressed, repeat: false, text: None, consumed_mods: Default::default() };
 +                        state.keys.push((event, fallback, native_of(serial)));
 +                    }
 +                }
@@ -714,7 +716,7 @@ index 00000000..5d39ced9
 +        std::mem::take(&mut self.queue)
 +    }
 +
-+    pub(crate) fn frame<S: 'static>(&mut self, owner: &Arc<Window>, gpu: &Gpu, rt: &mut crate::Runtime<S>) {
++    pub(crate) fn frame(&mut self, owner: &Arc<Window>, gpu: &Gpu, rt: &mut crate::runtime::RuntimeCore) {
 +        if rt.popup_runs.popups().is_empty() && self.popups.is_empty() { return; }
 +        let Some(wl) = self.wl.as_mut() else { return };
 +        self.owner = Arc::downgrade(owner);

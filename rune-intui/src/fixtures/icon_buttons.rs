@@ -101,6 +101,20 @@ mod tests {
     /// As every Ruwel button: Space goes down and shows the press, repeats do nothing, the release
     /// clicks once, Tab while the key is down ends the press without a click, and Tab skips the
     /// disabled icon button.
+    /// Tab while Space holds the press ends the press at once, in the first frame after it, as
+    /// Jewel shows it (`held_keys`, `real_ib_tab_while_held`): the pressed background doesn't fade.
+    #[test]
+    fn tab_while_space_is_down_ends_the_press_without_a_fade() {
+        let mut rt = runtime::<State>();
+        rt.key(key("Tab")); settle(&mut rt);
+        rt.key(key("Space")); settle(&mut rt);
+        rt.key(key("Tab"));
+        // The clock where `settle` left it: a fade would not have moved yet.
+        rt.frame(1.0 / 60.0);
+        let e = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("ib_settings")).unwrap();
+        assert_eq!(e.fill.a, 0.0, "the pressed background is gone in the first frame");
+    }
+
     #[test]
     fn space_and_enter_click_an_icon_button_once_on_release() {
         let mut rt = runtime::<State>();

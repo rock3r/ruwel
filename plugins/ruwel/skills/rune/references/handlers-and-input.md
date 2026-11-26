@@ -25,8 +25,8 @@ the first with no compiler warning:
 
 - Upstream `rune`: `on_press` / `on_press_tx` (same press slot), `on_secondary_press`, `on_click`, `on_drag`, `on_key`,
   `on_key_up`, `on_layout`, `on_visible`, `on_scroll`
-- **Ruwel patches** ([ruwel-patches.md](ruwel-patches.md)): `on_window_key` **(Ruwel patch)**, `on_key_preview` **(Ruwel patch)**, `key_layer` /
-  `key_layer_up` **(Ruwel patch)**, `on_mount` **(Ruwel patch)**, `on_any_press` **(Ruwel patch)**
+- **Ruwel patches** ([ruwel-patches.md](ruwel-patches.md)): `on_window_key` **(Ruwel patch)**, `on_key_preview`, `key_layer` /
+  `key_layer_up` **(Ruwel patch)**, `on_mount`, `on_any_press_seen` **(Ruwel patch)**
 
 For these, combine both actions inside one closure:
 
@@ -143,14 +143,14 @@ On each key-down, patched `rune` routes keys in this exact order:
 
 1. **Active `El::key_layer` (Ruwel patch):** The last mounted, non-exiting, reachable `key_layer` in tree order
    intercepts keys while focus stays behind a focusable popup.
-2. **Preview pass — `El::on_key_preview` (Ruwel patch):** Runs from the **outermost ancestor down to the focused
+2. **Preview pass — `El::on_key_preview`:** Runs from the **outermost ancestor down to the focused
    element** (even when focus is inside a `text_input`). Returning `true` consumes the key before descendants see it.
-   Note: the method is `.on_key_preview(...)` **(Ruwel patch)**, not `.on_key_capture(...)`.
+   Note: the method is `.on_key_preview(...)`, not `.on_key_capture(...)`.
 3. **Focused `text_input` editing:** Handles typing and navigation keys left unconsumed by previews (except `Escape`,
    which bubbles).
 4. **Bubble pass — `El::on_key`:** Runs from the **focused element outward** to the root.
 
-Use `.on_key_preview` **(Ruwel patch)** whenever an outer banner, tooltip anchor, or container must intercept
+Use `.on_key_preview` whenever an outer banner, tooltip anchor, or container must intercept
 `Key::Escape` before a focused child control's `.on_key` handler consumes it.
 
 ## Pointer Drags and Cancellation (`Drag::cancelled`)

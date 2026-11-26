@@ -3,7 +3,7 @@
 //!
 //! - **Opening.** A secondary press in the area opens the menu at the press point, which the app
 //!   keeps in window points ([`context_menu_area`]), as the button goes down, as Compose's `contextMenuOpenDetector`
-//!   does (foundation-desktop 1.12.1): the area observes the press (`El::on_any_press`,
+//!   does (foundation-desktop 1.12.1): the area observes the press (`El::on_any_press_seen`,
 //!   rune-ruwel-input.patch), because Rune's `on_secondary_press` runs only as the button comes up.
 //!   So no key opens it either, as in Compose, where Rune's would with the Menu key and Shift+F10.
 //!   While a popup is open the press is the popup's, so it only closes it (`popup::popup_layer`).
@@ -43,7 +43,7 @@ pub fn context_menu_area<S: HasIx>(_cx: &Cx<S>, s: &S, el: El, key: impl Into<su
     let popup_open = s.ix().popup.is_some();
     // The window point, not one in the area: the area's rect as the view was built can be stale by
     // the press, as a viewport that scrolled without the view running again leaves it.
-    el.key(key.into().as_str()).on_any_press(move |s: &mut S, seen: rune::el::PressSeen, tx| {
+    el.key(key.into().as_str()).on_any_press_seen(move |s: &mut S, seen: rune::el::PressSeen, tx| {
         if seen.button != PointerButton::Secondary || !seen.on_self || popup_open { return }
         tx.instant();
         open(s, (seen.at[0], seen.at[1]));

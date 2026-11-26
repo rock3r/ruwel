@@ -12,7 +12,7 @@ to introduce a feature, and stays until the app hides it. Ruwel is porting it in
 5. The behaviour: Escape on the anchor, the timeout and `on_show`, and `got_it_tooltip`, which puts
    the pieces together as Jewel's `GotItTooltip` does.
 6. Rich text in the body: plain, bold and links first, then code, icons and browser links set in
-   the body's lines (`rune-inline-box.patch`, #349).
+   the body's lines (Rune's `El::inline`, #349).
 7. An image above the content: `GotItImage`.
 
 ![The showcase's Got It page in the light theme: below an outlined button, beside a Show timed tip button, a dark balloon holding the step 01, the bold header Keyboard navigation, two lines of body text, a blue Learn more link, a gray Got It button and a Skip action](img/got-it.png)

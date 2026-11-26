@@ -19,7 +19,7 @@
 - **No dialog shell yet (`#492`):** Jewel's dialogs are native windows, and Ruwel's dialog shell, which will be one too, is tracked in `#492`. Don't add a dimmed in-window scrim for a modal: no Ruwel component draws one. Until `#492` lands, an app that must show a modal inside its window builds it with `ruwel::in_window_popup` as its own special case, and then follows the rules below.
 - **Hide backdrop scrims from accessibility:** Mark modal backdrop scrims with `.a11y_hidden()` and do not add `.role("button")` to a non-interactive backdrop click-catcher unless it is intentionally modeled as a named button.
 - **Keep focus inside the active modal:** Mark background UI behind an open modal with `.inert().a11y_hidden()` so Tab focus and pointer clicks stay inside the modal. Where a backdrop press should keep active text selection or focus before closing, use `.preserve_focus_on_press(true)` / `.keeps_text_selection()` as `ruwel::popup` does.
-- **Order `Escape` in `.on_key_preview(...)` (Ruwel patch):** Handle `Escape` in preview pass (`on_key_preview` **(Ruwel patch)** returning `true` when handled) from top layer to bottom layer:
+- **Order `Escape` in `.on_key_preview(...)`:** Handle `Escape` in preview pass (`on_key_preview` returning `true` when handled) from top layer to bottom layer:
   1. Close any open dropdown, popup menu, or submenu first without closing the modal underneath.
   2. Close the active modal dialog next without clearing outer window selection.
   3. Run window shortcuts only when no overlay handled the key.

@@ -377,4 +377,21 @@ mod tests {
         for _ in 0..2 { press(&mut rt, Key::Tab, Mods::default()); seen.push(focused(&rt)); }
         assert_eq!(seen, [Some("q".into()), Some("q.search_history".into()), Some("q.clear".into())]);
     }
+
+    /// A disabled field takes no focus, but its clear button does, as in Jewel (the oracle's
+    /// `search_text_fields` fixture, scenario `focus`): Tab skips the text and reaches the button.
+    #[test]
+    fn a_disabled_fields_clear_button_takes_the_focus() {
+        fn disabled(s: &St, _: &mut Cx<St>) -> El {
+            let t = Theme::light();
+            col().padding(8.0).child(SearchTextField::new(KEYS).enabled(false).on_edit(|s: &mut St| &mut s.edit)
+                .view(s, &t, &s.icons, 2.0, &s.edit).w(200.0))
+        }
+        let st = St { ix: Ix::default(), icons: Icons::new(Arc::new(|| {})).blocking(), edit: TextEdit::new("Query"), history_asks: 0,
+                      history_open: false, in_popup: false, log: Log::default() };
+        let mut rt = crate::ruwel::fonts::runtime(st, disabled, (240.0, 120.0), Env::new(false, 2.0));
+        settle(&mut rt);
+        press(&mut rt, Key::Tab, Mods::default());
+        assert_eq!(focused(&rt).as_deref(), Some("q.clear"));
+    }
 }

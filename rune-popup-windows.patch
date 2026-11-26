@@ -1,9 +1,9 @@
 diff --git a/crates/rune/src/native_popup/windows.rs b/crates/rune/src/native_popup/windows.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..016f51d0f0ba5b638b5b077e33474fdc1ca201a1
+index 0000000000000000000000000000000000000000..d298b9c64422e89179691b4eee23f021da7a3bca
 --- /dev/null
 +++ b/crates/rune/src/native_popup/windows.rs
-@@ -0,0 +1,653 @@
+@@ -0,0 +1,655 @@
 +//! The Windows popup host: one Win32 window per popup, owned by the popup's parent window, with
 +//! its own wgpu surface (DX12 through DirectComposition, as every Rune surface on Windows) and
 +//! `PopupRenderer` on the parent's GPU device.
@@ -37,6 +37,8 @@ index 0000000000000000000000000000000000000000..016f51d0f0ba5b638b5b077e33474fdc
 +//! (`Runtime::paint_popups_at`), and its window gets that many device pixels per point. Windows has
 +//! no global space in points, so the host places the window's top-left from the owner's client
 +//! origin at the owner's scale, and sizes it at the popup's scale.
++
++#![allow(unsafe_code)]
 +
 +use super::HostEvent;
 +use crate::input::canvas_input::PointerButton;
@@ -517,7 +519,7 @@ index 0000000000000000000000000000000000000000..016f51d0f0ba5b638b5b077e33474fdc
 +
 +    /// After the window presented its frame: makes, places, draws, shows and closes the popup
 +    /// windows for the popups this frame painted. A popup that started leaving closes at once.
-+    pub(crate) fn frame<S: 'static>(&mut self, owner: &Arc<Window>, gpu: &Gpu, rt: &mut crate::Runtime<S>) {
++    pub(crate) fn frame(&mut self, owner: &Arc<Window>, gpu: &Gpu, rt: &mut crate::runtime::RuntimeCore) {
 +        if rt.popup_runs.popups().is_empty() && self.popups.is_empty() { return; }
 +        let Some(owner_hwnd) = crate::platform::win32::hwnd(owner) else { return };
 +        let scale = owner.scale_factor() as f32;

@@ -201,9 +201,9 @@ fn go_at_rest(enabled: bool) -> Vec<String> {
     go_drawn(&rt)
 }
 
-/// (2) A control removed while pressed: Rune ends its hover and its focus, and the release that
-/// follows clicks nothing. `Ix` keeps the press and the focus of the removed key until the control
-/// mounts again, and drops both in the commit that mounts it (#555): it comes back unpressed and
+/// (2) A control removed while pressed: Rune ends its hover, its focus and its press (cancelled),
+/// and the release that follows clicks nothing. `Ix` keeps the focus of the removed key until the
+/// control mounts again, and drops it in the commit that mounts it (#555): it comes back unpressed and
 /// unfocused, and hovered again a frame later if the pointer is on it.
 #[test]
 fn a_control_removed_while_pressed_comes_back_unpressed() {
@@ -216,7 +216,9 @@ fn a_control_removed_while_pressed_comes_back_unpressed() {
         rt.frame(1.0 / 60.0);
         assert!(find(&rt, "go").is_none(), "frame {frame}: gone at once");
         assert!(rt.elements().iter().all(|e| !e.focused), "frame {frame}: nothing has Rune's focus");
-        assert_eq!(rt.state.ix.pressed.as_deref(), Some("go"), "frame {frame}: Ix keeps the press of the removed key");
+        // Since Rune 4918969f, the drag handler of a control removed while pressed hears its press
+        // end, cancelled (`drag_gone`), so `Ix` ends the press at once.
+        assert_eq!(rt.state.ix.pressed.as_deref(), None, "frame {frame}: Ix ends the press of the removed key");
     }
     assert_eq!(rt.state.ix.hovered, None, "Rune ended its hover");
     rt.pointer_up(x, y);

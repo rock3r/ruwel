@@ -26,6 +26,10 @@ pub(crate) fn on_activation_keys_tx<S: HasIx>(el: El, key: impl Into<UiKey>, on_
     let popup = super::interaction::current_popup_scope();
     el.on_key(move |s: &mut S, k, tx| {
             if let Some(p) = &popup && super::popup::preview_in_popup(p, s, k, tx) { return true }
+            // A key this control doesn't take, as Tab, may move the focus on while the control
+            // holds a key press. Rune 4918969f commits the press's end, which `focus_change`
+            // makes, with this key's change, so the change snaps as `focus_change` asks.
+            if s.ix().pressed.as_ref() == Some(&key) { tx.instant() }
             let took = activation_key_down(s, &key, k, tx);
             if took { super::popup::clear_previewed() }
             took

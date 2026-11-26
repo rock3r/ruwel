@@ -927,15 +927,7 @@ fn build_snapshot<S: HasIx>(rt: &Runtime<S>, bridge: &mut BridgeInner) -> Inspec
                 ts.weight.round() as u16,
             )
                 .hash(&mut hasher);
-            match ts.family {
-                rune::Family::Sans => 0u8.hash(&mut hasher),
-                rune::Family::Mono => 1u8.hash(&mut hasher),
-                rune::Family::SystemMono => 2u8.hash(&mut hasher),
-                rune::Family::Named(f) => {
-                    3u8.hash(&mut hasher);
-                    f.hash(&mut hasher);
-                }
-            }
+            ts.family.hash(&mut hasher);
         } else {
             None::<u8>.hash(&mut hasher);
         }
@@ -4143,11 +4135,8 @@ fn build_text_rows(t: &Theme, snap: &InspectorSnapshot, node: &NodeRecord) -> Ve
         rows.push(color_prop(t, "Color", tc));
     }
     if let Some(ts) = &e.text_style {
-        let fam = match ts.family {
-            rune::Family::Sans => "Inter",
-            rune::Family::Mono | rune::Family::SystemMono => "JetBrains Mono",
-            rune::Family::Named(n) => n,
-        };
+        // The family Rune shaped the text in, after the family list's fallbacks.
+        let fam = ts.family.as_deref().unwrap_or("Inter");
         let weight = match ts.weight.round() as u16 {
             400 => "Regular".to_owned(),
             500 => "Medium".to_owned(),

@@ -1,8 +1,8 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index b6e83bb2ea8fde56d0ce79aa46176e16021cc9af..a74237fd2053bb0e8860e6b1816331dcec572a29 100644
+index 6a0c03116da505ba38fc140800cb12c674ad7bc9..6530bf4df793f7360837b249b2505bad0062adcb 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -3800,6 +3800,7 @@ name = "rune"
+@@ -3821,6 +3821,7 @@ name = "rune"
  version = "0.0.1"
  dependencies = [
   "accesskit",
@@ -11,23 +11,23 @@ index b6e83bb2ea8fde56d0ce79aa46176e16021cc9af..a74237fd2053bb0e8860e6b1816331dc
   "accesskit_unix",
   "accesskit_windows",
 diff --git a/crates/rune/Cargo.toml b/crates/rune/Cargo.toml
-index f36c0619a27721ea363b7ee0a6bbed14f233960e..8769759b1f316f8502739510f3f1434e9582eb4e 100644
+index bee378e02899fa2b8c3e7c50a41c99d58773f663..ebda27c00180a8de14b7fac6215d5221f5c13f66 100644
 --- a/crates/rune/Cargo.toml
 +++ b/crates/rune/Cargo.toml
-@@ -248,6 +248,8 @@ wgpu = { workspace = true, features = ["vulkan"] }
- blake3 = { workspace = true, features = ["pure"] }
+@@ -235,6 +235,8 @@ wgpu = { workspace = true, features = ["vulkan"] }
+ blake3 = { workspace = true }
  
  [dev-dependencies]
 +# The filter that platform adapters apply, for the accessibility tree tests (#255).
 +accesskit_consumer = "0.39.2"
  # The HLSL wgpu generates, for the precompiled uber shader (`render/dxbc_tests.rs`).
  log = "0.4"
- # Live buffer counts (`Device::get_internal_counters`) for the upload tests.
+ # WebGL2 GLSL ES 3.00 shader translation check (`render/webgl_shader_tests.rs`).
 diff --git a/crates/rune/src/a11y/dump.rs b/crates/rune/src/a11y/dump.rs
-index 2f04678337235b6148889c77e13d9d41eb9f8d2b..d31c215b7ede2dfba9707dfc260b230ef389dd7a 100644
+index 94775e634a04c2fb8171aa4acd976f721b60df36..bb6e440e3348442d2577b82237a6add60ffa7e9e 100644
 --- a/crates/rune/src/a11y/dump.rs
 +++ b/crates/rune/src/a11y/dump.rs
-@@ -86,7 +86,10 @@ impl Tree<'_> {
+@@ -139,7 +139,10 @@ impl Tree<'_> {
              Some(accesskit::Live::Assertive) => states.push("live-assertive"),
              _ => {}
          }
@@ -40,10 +40,10 @@ index 2f04678337235b6148889c77e13d9d41eb9f8d2b..d31c215b7ede2dfba9707dfc260b230e
          let actions: Vec<&str> = ACTIONS.iter().filter(|(a, _)| n.supports_action(*a)).map(|(_, s)| *s).collect();
          if !actions.is_empty() { v["actions"] = json!(actions); }
 diff --git a/crates/rune/src/a11y/node.rs b/crates/rune/src/a11y/node.rs
-index 0ca1eabc1d0731f367f169dca8ba2f2bd870b87a..a1434d4395d3158a0dab322dfb04c474da6fd1bf 100644
+index 023a7f56c45b41e3aa1d187fc03244c08e734a95..f0d9aa9270a7d933c0373430e93723cb5ab4d38c 100644
 --- a/crates/rune/src/a11y/node.rs
 +++ b/crates/rune/src/a11y/node.rs
-@@ -232,7 +232,8 @@ impl<S: 'static> Runtime<S> {
+@@ -347,7 +347,8 @@ impl RuntimeCore {
              let [x, y] = self.content_to_window(i, [st.drawn_x, st.drawn.y()]);
              shift = [shift[0] + x, shift[1] + y];
              node.set_transform(Affine::translate((-f64::from(x), -f64::from(y))));
@@ -54,14 +54,13 @@ index 0ca1eabc1d0731f367f169dca8ba2f2bd870b87a..a1434d4395d3158a0dab322dfb04c474
              node.set_scroll_y_min(0.0);
              node.set_scroll_y_max(st.max.max(0.0));
 diff --git a/crates/rune/src/a11y/tests.rs b/crates/rune/src/a11y/tests.rs
-index bb4eb041ff94f15f0a1d72e038713b70ae67338e..e4545c1c264a9f868dfebe095c19e5fb870751fa 100644
+index 11ac205f64763ed5919ed802f25980e408727a5a..9578b65ea8914a89567f5632edc83d92814bcbd7 100644
 --- a/crates/rune/src/a11y/tests.rs
 +++ b/crates/rune/src/a11y/tests.rs
-@@ -487,3 +487,34 @@ fn updates_report_structure_and_motion_beyond_accesskit_events() {
-     assert!(rt.a11y_update().is_some(), "a scroll sends its viewport");
-     assert!(rt.a11y_changes().moved, "a scroll moves boxes");
+@@ -964,3 +964,33 @@ fn a11y_show_context_menu_on_link_lays_out_only_that_link() {
+     assert!(!queued, "out-of-range link should not queue");
+     assert_eq!(queries, 0, "out-of-range link should query 0 spans");
  }
-+
 +
 +#[derive(Default)]
 +struct Wide;

@@ -204,14 +204,16 @@ mod tests {
 
     /// An element behind the popup whose hover handler is written by hand, with
     /// `interaction::track_hover`, takes no hover while the popup is open, and takes it back when it
-    /// closes.
+    /// closes. Since Rune 4918969f, Rune gives the hover only to the topmost element under the
+    /// pointer, here the popup's shield, so the element behind hears nothing while the popup is open,
+    /// as Compose's content behind a popup layer does; Rune hovers it again when the popup closes.
     #[test]
     fn a_hand_written_hover_handler_behind_the_popup_takes_no_hover() {
         let mut rt = runtime();
         click(&mut rt, "open");
         let (x, y) = centre(&rt, "row");
         rt.pointer_move(x, y); settle(&mut rt);
-        assert_eq!((rt.state.ix.hovered.as_deref(), rt.state.ix.hover_behind.as_deref()), (None, Some("row")));
+        assert_eq!((rt.state.ix.hovered.as_deref(), rt.state.ix.hover_behind.as_deref()), (None, None));
         key(&mut rt, Key::Escape);
         assert_eq!(rt.state.ix.hovered.as_deref(), Some("row"));
     }
@@ -294,6 +296,10 @@ mod tests {
             step(&mut rt);
             rt.update(|_, tx| tx.blur());
             step(&mut rt);
+            // Since Rune 4918969f, `Tx::blur` takes effect with the view it rebuilds, and the
+            // blurred control hears it at the next commit: an app's own change makes one, as here.
+            rt.update(|_, _| {});
+            step(&mut rt);
             let (x, y) = centre(&rt, "item");
             rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y); step(&mut rt);
             assert_eq!(focused(&rt).as_deref(), Some("item"), "dt {dt}");
@@ -310,7 +316,9 @@ mod tests {
         click(&mut rt, "item");
         let (x, y) = centre(&rt, "behind");
         rt.pointer_move(x, y); settle(&mut rt);
-        assert_eq!((rt.state.ix.hover_behind.as_deref(), rt.state.ix.focused_behind.as_deref()), (Some("behind"), Some("open")));
+        // The control behind takes no hover under the popup's shield (Rune 4918969f hovers only the
+        // topmost element), so only the hover it had when the popup opened would be kept.
+        assert_eq!((rt.state.ix.hover_behind.as_deref(), rt.state.ix.focused_behind.as_deref()), (None, Some("open")));
         key(&mut rt, Key::Escape);
         assert_eq!((rt.state.ix.popup.as_deref(), rt.state.ix.hover_behind.as_deref(), rt.state.ix.focused_behind.as_deref()), (None, None, None));
     }

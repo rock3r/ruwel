@@ -328,7 +328,7 @@ fn list_key(k: &Key) -> Option<ListKey> {
 fn press_layer<S: super::HasIx, Q: SearchAccessor<S>, T: TreeAccessor<S>>(tree: &'static str, hide: Option<(T, Q)>, down: impl Fn(&mut S, &mut rune::Tx) + 'static,
                            up: impl Fn(&mut S, &mut rune::Tx) + 'static, secondary: impl Fn(&mut S) + 'static) -> El {
     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden()
-        .on_any_press(move |s: &mut S, seen: rune::el::PressSeen, tx| {
+        .on_any_press_seen(move |s: &mut S, seen: rune::el::PressSeen, tx| {
             if !seen.on_self || seen.button != rune::PointerButton::Secondary || super::inspector::is_picking_active() { return }
             tx.instant();
             if let Some((t, a)) = hide { speed_search::hide_on_focus_loss(s, Searched::<super::selectable_list::ListAccess<S>, _>::Tree(t), a) }

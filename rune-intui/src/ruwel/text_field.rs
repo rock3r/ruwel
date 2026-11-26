@@ -234,6 +234,10 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
     } else {
         text_input(edit, t.body()).rounded_lines().trim_lines().single_line()
     };
+    // A field that gains the focus brings its caret into view, as Compose's text field does: Tab
+    // into a scrolled area shows where the caret is (`El::reveal_caret_on_focus`, Rune's own since
+    // 4918969f, which removed rune-caret-follow.patch; #452).
+    let input = input.reveal_caret_on_focus(true);
     // The caret is Compose's cursor (`El::compose_caret`, rune-compose-caret.patch): the font's
     // ascent and descent around the baseline, scaled to the style's line height but where Compose
     // trims, and 2 px wide at 2x, centred on a pixel (#479).
@@ -270,10 +274,10 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
     }
     match (read_only, access) {
         (false, Some(access)) => input = input.on_edit(move |s: &mut S| access(s)),
-        // Rune's read-only input (`El::input_read_only`, rune-read-only-input.patch, #448) keeps
-        // its binding, so the field takes the focus and its caret and selection move, while no
-        // key, paste, cut, undo or input method changes its text.
-        (true, Some(access)) => input = input.on_edit(move |s: &mut S| access(s)).input_read_only(true),
+        // Rune's read-only input (`El::read_only`, Rune's own since 4918969f; #448) keeps its
+        // binding, so the field takes the focus and its caret and selection move, while no key,
+        // paste, cut, undo or input method changes its text.
+        (true, Some(access)) => input = input.on_edit(move |s: &mut S| access(s)).read_only(true),
         // With no binding at all, Rune shows the text and reports the field read-only itself.
         (_, None) => {}
     }
@@ -357,7 +361,11 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
         Some(scroll) => (scroll(input), None),
         None => (row().key(key), Some(input)),
     };
-    f = f.disabled(!enabled);
+    // The box says the field is disabled, and the input in it takes no focus. Rune 4918969f takes
+    // an `El::disabled` container's whole subtree out of the focus order, so the box is only
+    // `aria_disabled`: a control in a slot, as a search field's clear button, keeps its focus, as in
+    // Jewel.
+    f = f.aria_disabled(!enabled);
     if !names.is_empty() { f = f.label(names.join(" ")) }
     f = f.radius(m.corner_size);
     if !undecorated { f = f.min_w(m.min_size.width).min_h(m.min_size.height) }
@@ -855,8 +863,7 @@ mod tests {
         rt2.frame(5.0 / 60.0);
         let end = rt2.state.edit.text.len();
         rt2.state.edit.set_caret(end);
-        // Return goes through the area's own key handler, which Rune follows the caret after too
-        // (rune-caret-follow.patch).
+        // Return goes through the area's own key handler, which Rune follows the caret after too.
         rt2.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
         for i in 6..12 { rt2.frame(f64::from(i) / 60.0); }
         assert!(rt2.state.edit.text.ends_with("line 8\n"), "{:?}", rt2.state.edit.text);

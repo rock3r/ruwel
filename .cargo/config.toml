@@ -13,3 +13,6 @@ parley_engine = { path = "vendor/rune/vendor/parley_engine" }
 accesskit_macos = { path = "vendor/rune/vendor/accesskit_macos" }
 accesskit_windows = { path = "vendor/rune/vendor/accesskit_windows" }
 wgpu-hal = { path = "vendor/rune/vendor/wgpu-hal" }
+naga = { path = "vendor/rune/vendor/naga" }
+sctk-adwaita = { path = "vendor/rune/vendor/sctk-adwaita" }
+accesskit_atspi_common = { path = "vendor/rune/vendor/accesskit_atspi_common" }

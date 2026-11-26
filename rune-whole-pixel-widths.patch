@@ -1,40 +1,40 @@
-diff --git a/crates/rune/src/runtime/commit/text_layout.rs b/crates/rune/src/runtime/commit/text_layout.rs
-index 2930d2808112b0feabbb8767e4136f6d171c251a..3b856f241494974dc0cbccd719413e9200634949 100644
---- a/crates/rune/src/runtime/commit/text_layout.rs
-+++ b/crates/rune/src/runtime/commit/text_layout.rs
-@@ -13,9 +13,11 @@ impl CeilTo for f32 {
+diff --git a/crates/rune-text/src/layout/line_metrics.rs b/crates/rune-text/src/layout/line_metrics.rs
+index c92b5710fb6f6ffab53fab4b98e35036cba2ea7e..2333e6f93c70d5a35e1e8531754b54cb215633e2 100644
+--- a/crates/rune-text/src/layout/line_metrics.rs
++++ b/crates/rune-text/src/layout/line_metrics.rs
+@@ -7,10 +7,12 @@ use rune_core::tok::TextStyle;
  
  /// `px` device pixels rounded up to a 64th of one, the unit Chromium's layout keeps a text
  /// run's width in (`LayoutUnit`): a label is as wide as its glyphs, so what follows it sits
 -/// where Chromium puts it, never up to a pixel further on.
 +/// where Chromium puts it, never up to a pixel further on. With
-+/// [`set_whole_pixel_widths`](crate::text::set_whole_pixel_widths), up to a whole pixel, as
++/// [`set_whole_pixel_widths`](crate::set_whole_pixel_widths), up to a whole pixel, as
 +/// Compose sizes a paragraph.
- pub(crate) fn text_width(px: f32) -> f32 {
+ #[doc(hidden)]
+ pub fn text_width(px: f32) -> f32 {
 -    ((px - 1e-3) * 64.0).ceil().max(0.0) / 64.0
-+    crate::text::round_width(px, crate::text::whole_pixel_widths())
++    crate::whole_pixel_widths::round_width(px, crate::whole_pixel_widths::whole_pixel_widths())
  }
  
- /// Device px a text may run past the width it wraps at and still fit: [`text_width`] can round
-diff --git a/crates/rune/src/text.rs b/crates/rune/src/text.rs
-index 6ec8b47803426cf8b5833db6dd10c879584486f5..aca14341487e33fcce34a219a1d27cc76b05c7b1 100644
---- a/crates/rune/src/text.rs
-+++ b/crates/rune/src/text.rs
-@@ -83,6 +83,9 @@ pub use outline::Outline;
- mod pill_chips;
- mod pretty;
- pub use pretty::set_pretty_wrap;
+ /// Layout height in device px: whole lines at the style's line height (an empty text still
+diff --git a/crates/rune-text/src/lib.rs b/crates/rune-text/src/lib.rs
+index 63336b48ebc5949af50c51502fc772990c04b041..768dd5aeebe0d593e6f742f1794f65f5893b8980 100644
+--- a/crates/rune-text/src/lib.rs
++++ b/crates/rune-text/src/lib.rs
+@@ -27,6 +27,8 @@ mod atlas;
+ mod block;
+ mod direction;
+ #[doc(hidden)]
 +mod whole_pixel_widths;
 +pub use whole_pixel_widths::set_whole_pixel_widths;
-+pub(crate) use whole_pixel_widths::{round_width, whole_pixel_widths};
- pub(crate) use pretty::pretty_wrap;
- mod rich_layout;
- mod run;
-diff --git a/crates/rune/src/text/whole_pixel_widths.rs b/crates/rune/src/text/whole_pixel_widths.rs
+ pub mod fonts;
+ #[doc(hidden)]
+ pub mod icon;
+diff --git a/crates/rune-text/src/whole_pixel_widths.rs b/crates/rune-text/src/whole_pixel_widths.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..a509ec5b700fbc7f0ac3160ce5ce7c62eb9a565b
+index 0000000000000000000000000000000000000000..3aeabc8da1c812f1e3fd07661d07bf7557b794e8
 --- /dev/null
-+++ b/crates/rune/src/text/whole_pixel_widths.rs
++++ b/crates/rune-text/src/whole_pixel_widths.rs
 @@ -0,0 +1,38 @@
 +//! Text widths in whole device pixels, as Compose sizes a paragraph (`ceil(width)`), for an app
 +//! that matches Compose's layout. Rune rounds a text's width up to a 64th of a device pixel, as
@@ -45,7 +45,7 @@ index 0000000000000000000000000000000000000000..a509ec5b700fbc7f0ac3160ce5ce7c62
 +static WHOLE: AtomicBool = AtomicBool::new(false);
 +
 +/// Rounds every text's width up to a whole device pixel, as Compose does, instead of a 64th of
-+/// one: a text node's measured width, and [`measure`](crate::text::measure)'s, which then rounds
++/// one: a text node's measured width, and [`measure`](crate::measure)'s, which then rounds
 +/// up to a whole point. It holds for the whole process. Call it before any text is laid out:
 +/// layouts and measures are cached.
 +pub fn set_whole_pixel_widths(on: bool) {
@@ -74,3 +74,16 @@ index 0000000000000000000000000000000000000000..a509ec5b700fbc7f0ac3160ce5ce7c62
 +        assert_eq!(super::round_width(100.0005, true), 100.0);
 +    }
 +}
+diff --git a/crates/rune/src/text.rs b/crates/rune/src/text.rs
+index 022414e20a86493a739960e497974d85336ccc37..87d6416f9fa5a4349955c2a1fd9db097de2c84a4 100644
+--- a/crates/rune/src/text.rs
++++ b/crates/rune/src/text.rs
+@@ -2,6 +2,8 @@
+ //! plus the GPU-backed CoreText pixel comparison harness (`pixel_compare`).
+ 
+ pub use rune_text::*;
++/// Named, not only through the glob above, so the tools that read Rune's sources find it.
++pub use rune_text::set_whole_pixel_widths;
+ 
+ #[cfg(not(target_arch = "wasm32"))]
+ #[doc(hidden)]

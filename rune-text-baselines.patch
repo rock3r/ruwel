@@ -1,8 +1,8 @@
 diff --git a/crates/rune/src/el/layout.rs b/crates/rune/src/el/layout.rs
-index 7f8855b..c2f2db4 100644
+index 415383cc34e96eee877b02b3e098fb52d458b031..276b19117ab8ed91526e94b85cb7a8d51dccf84e 100644
 --- a/crates/rune/src/el/layout.rs
 +++ b/crates/rune/src/el/layout.rs
-@@ -315,6 +315,21 @@ impl El {
+@@ -397,6 +397,21 @@ impl El {
          self.style.set_align_items(AlignItems::CENTER);
          self
      }
@@ -24,7 +24,7 @@ index 7f8855b..c2f2db4 100644
      /// Stretch children across the cross axis (CSS `align-items: stretch`).
      #[inline]
      pub fn items_stretch(mut self) -> Self {
-@@ -327,6 +342,19 @@ impl El {
+@@ -409,6 +424,19 @@ impl El {
          self.style.set_align_items(AlignItems::STRETCH);
          self
      }
@@ -45,7 +45,7 @@ index 7f8855b..c2f2db4 100644
      #[inline]
      pub fn self_start(mut self) -> Self {
 diff --git a/crates/rune/src/el/text.rs b/crates/rune/src/el/text.rs
-index e852524..7ea6400 100644
+index 500c1ca850cb6ee24656d065d4168a47eea77eff..202f611f6df26efbebc867a12552d601a094d4db 100644
 --- a/crates/rune/src/el/text.rs
 +++ b/crates/rune/src/el/text.rs
 @@ -49,6 +49,17 @@ impl El {
@@ -66,11 +66,20 @@ index e852524..7ea6400 100644
      /// Draws this field's caret as Compose draws a text field's cursor (`SkiaParagraph
      /// .getCursorRect`): from its line's baseline up by the font's ascent and down by its descent,
      /// each scaled by `line_height` over the font's height as Skia scales a line, except the
+@@ -1351,7 +1362,7 @@ mod selection_unfocused_tests {
+         let mut rt = Runtime::new(St { field, unfocused }, view, (300.0, 100.0), Env::new(true, 2.0));
+         rt.frame(0.0);
+         assert!(!rt.state.field.focused);
+-        rt.instances.iter().filter(|q| q.fill == [0.0, 1.0, 0.0, 1.0]).count()
++        rt.instances.iter().filter(|q| q.fill[0] < 0.01 && q.fill[1] > 0.99 && q.fill[2] < 0.01 && q.fill[3] > 0.99).count()
+     }
+ 
+     /// An unfocused field draws its selection with the option, and not without it.
 diff --git a/crates/rune/src/el/text_spec.rs b/crates/rune/src/el/text_spec.rs
-index f1cd6a8..23a958a 100644
+index 66bb510063cf46aa793c262962a8e837c0e198a9..dca524898ad8dbdff85f5f33fcd9984b3133add6 100644
 --- a/crates/rune/src/el/text_spec.rs
 +++ b/crates/rune/src/el/text_spec.rs
-@@ -148,6 +148,9 @@ pub(crate) struct TextCold {
+@@ -186,6 +186,9 @@ pub(crate) struct TextCold {
      /// See [`El::compose_caret`](crate::El::compose_caret): the line height, in points, that
      /// scales the caret's ascent and descent.
      pub(crate) compose_caret: Option<f32>,
@@ -80,7 +89,7 @@ index f1cd6a8..23a958a 100644
  }
  
  impl Empty for TextCold {
-@@ -176,6 +179,7 @@ impl Empty for TextCold {
+@@ -225,6 +228,7 @@ impl Empty for TextCold {
          secure_revealed: false,
          trim_lines: false,
          line_boxes: None,
@@ -89,22 +98,34 @@ index f1cd6a8..23a958a 100644
      };
  }
 diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
-index da60483..101f750 100644
+index 5ac80e95d394f51980b04a2c649b4399ec46605a..eea877d721d1ea26b348639b4cf72e34f946ac79 100644
 --- a/crates/rune/src/runtime.rs
 +++ b/crates/rune/src/runtime.rs
-@@ -295,6 +295,9 @@ mod line_clamp_tests;
- #[path = "runtime/line_trim_tests.rs"]
+@@ -70,6 +70,12 @@ mod elements;
+ pub(crate) mod event_log;
+ mod font_families;
+ mod frame;
++/// Drawing a subtree on a second surface (`El::native_popup`).
++#[path = "popup_surface.rs"]
++pub mod popup_surface;
++/// Real popups: placement, input and reports (`popup_api.rs`).
++#[path = "popup_api.rs"]
++pub mod popup_api;
+ #[cfg(feature = "hot")]
+ mod hot_state;
+ mod init;
+@@ -229,6 +235,8 @@ mod line_clamp_tests;
+ #[cfg(test)]
  mod line_trim_tests;
  #[cfg(test)]
-+#[path = "runtime/baseline_tests.rs"]
 +mod baseline_tests;
 +#[cfg(test)]
- #[path = "runtime/read_only_input_tests.rs"]
- mod read_only_input_tests;
+ mod aspect_fit_tests;
  #[cfg(test)]
+ mod aspect_ratio_tests;
 diff --git a/crates/rune/src/runtime/baseline_tests.rs b/crates/rune/src/runtime/baseline_tests.rs
 new file mode 100644
-index 0000000..b1d65fb
+index 0000000000000000000000000000000000000000..b1d65fb12bdb6bf58d75a5699e347a7fd98dfd23
 --- /dev/null
 +++ b/crates/rune/src/runtime/baseline_tests.rs
 @@ -0,0 +1,68 @@
@@ -177,22 +198,22 @@ index 0000000..b1d65fb
 +    }
 +}
 diff --git a/crates/rune/src/runtime/commit/text_layout.rs b/crates/rune/src/runtime/commit/text_layout.rs
-index 3b856f2..6354f67 100644
+index 780b7f9b6da3ea71fd4b0b460040d121825ed3b2..e44dd2debb8a1d0eeb0871ecb7ff86f952a30f78 100644
 --- a/crates/rune/src/runtime/commit/text_layout.rs
 +++ b/crates/rune/src/runtime/commit/text_layout.rs
-@@ -372,7 +372,10 @@ pub(super) fn edited(was: &str, now: &str) -> bool {
- pub(super) fn compute_layout(taffy: &mut LayoutEngine, root: SlotId, room: Size<AvailableSpace>, nodes: &[Node], text: &mut TextSystem, scale: f32) {
+@@ -445,7 +445,10 @@ pub(in crate::runtime) fn edited(was: &str, now: &str) -> bool {
+ pub(in crate::runtime) fn compute_layout(taffy: &mut LayoutEngine, root: SlotId, room: Size<AvailableSpace>, nodes: &[Node], text: &mut TextSystem, scale: f32) {
      text.forget_diff();
      taffy.compute_layout(root, room, |inputs, ctx, style| {
--        taffy::compute_leaf_layout(inputs, style, |_, _| 0.0, |known, avail| {
+-        rune_taffy::compute_leaf_layout(inputs, style, |known, avail| {
 +        // The first line's baseline below the content box's top, in points, for a row that aligns
 +        // its children by baseline (`El::items_baseline`): where paint puts it (`Node::text_top`).
 +        let mut baseline = None;
-+        let mut out = taffy::compute_leaf_layout(inputs, style, |_, _| 0.0, |known, avail| {
++        let mut out = rune_taffy::compute_leaf_layout(inputs, style, |known, avail| {
              let Some(i) = ctx else { return Size::ZERO };
              let Some(spec) = nodes[i].text.as_ref() else {
                  return picture_size(known, avail, nodes[i].cold.get().and_then(|c| c.pixel_aspect).unwrap_or(0.0));
-@@ -391,6 +394,7 @@ pub(super) fn compute_layout(taffy: &mut LayoutEngine, root: SlotId, room: Size<
+@@ -471,6 +474,7 @@ pub(in crate::runtime) fn compute_layout(taffy: &mut LayoutEngine, root: SlotId,
              if let Some((run, at)) = &spec.cold.advance_in {
                  let r = text.run_layout(run, spec.style, scale);
                  if let Some(w) = r.advance(*at, scale) {
@@ -200,15 +221,15 @@ index 3b856f2..6354f67 100644
                      return Size {
                          width: known.width.unwrap_or(w),
                          height: known.height.unwrap_or(crate::text::text_height(TextFlow::Single(&r.layout), spec, scale) / scale),
-@@ -399,6 +403,7 @@ pub(super) fn compute_layout(taffy: &mut LayoutEngine, root: SlotId, room: Size<
-             }
-             let laid = text.layout_text(spec, nodes[i].input.is_some(), scale, w.map(|w| w * scale + FIT_SLACK), parley::Alignment::Start, nodes[i].text_layout.as_ref());
+@@ -492,6 +496,7 @@ pub(in crate::runtime) fn compute_layout(taffy: &mut LayoutEngine, root: SlotId,
+                 text.layout_text(&spec.as_text_input(scale, is_input), is_input, scale, w.map(|w| w * scale + FIT_SLACK), parley::Alignment::Start, nodes[i].text_layout.as_ref())
+             };
              let l = laid.view();
 +            baseline = first_baseline(l, spec, scale);
              // Spaces hanging past a wrapped line's end take no room, as in CSS.
              let mut lw = text_width(if w.is_some() { l.width() } else { l.full_width() }) / scale;
              if (spec.truncate || spec.truncate_fade || spec.max_lines > 0)
-@@ -413,10 +418,39 @@ pub(super) fn compute_layout(taffy: &mut LayoutEngine, root: SlotId, room: Size<
+@@ -506,10 +511,39 @@ pub(in crate::runtime) fn compute_layout(taffy: &mut LayoutEngine, root: SlotId,
                      None => crate::text::text_height(l, spec, scale),
                  } / scale),
              }
@@ -249,16 +270,3 @@ index 3b856f2..6354f67 100644
  /// A measured picture's size (`flatten::Picture::Measured`): the side it's given, and the other
  /// from its image's `ratio`; with neither given, as wide as its room.
  fn picture_size(known: Size<Option<f32>>, avail: Size<AvailableSpace>, ratio: f32) -> Size<f32> {
-diff --git a/crates/rune/src/text.rs b/crates/rune/src/text.rs
-index aca1434..f346318 100644
---- a/crates/rune/src/text.rs
-+++ b/crates/rune/src/text.rs
-@@ -100,7 +100,7 @@ mod underline;
- mod line_metrics;
- mod windfoil;
- pub use line_metrics::{last_line_fill, layout_height, stream_height_lag};
--pub(crate) use line_metrics::{caret_line, height_to_line, spec_height, text_height, top_trim, trim_box};
-+pub(crate) use line_metrics::{caret_line, height_to_line, line_trim, spec_height, text_height, top_trim, trim_box};
- pub(crate) use underline::{underline_band, underline_edges};
- pub use case::TextCase;
- pub use hash::text_hash;

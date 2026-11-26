@@ -122,11 +122,14 @@ pub fn tooltip_area<S: HasIx>(style: &TooltipStyle, state_mut: impl Fn(&mut S) -
             let presses = s.ix().presses;
             let st = state_mut(s);
             st.see_presses(presses);
+            // Since Rune 4918969f, a release also reports the pointer where it already was, with
+            // no button held any more. Compose sends no Move for a release, so a report that
+            // doesn't move the pointer starts no wait.
+            let moved = st.cursor != (p.x, p.y);
             st.cursor = (p.x, p.y);
-            // Rune says whether a press is held (`PointerEvent::pressing`, from
-            // rune-ruwel-input.patch): what a press began on may go away before it ends, and
-            // never hear it end.
-            if st.shown.is_none() && st.due.is_none() && !p.pressing {
+            // Rune says whether a press is held (`PointerEvent::pressing`): what a press began on
+            // may go away before it ends, and never hear it end.
+            if st.shown.is_none() && st.due.is_none() && !p.pressing && moved {
                 let due = tx.clock() + delay;
                 st.due = Some(due);
                 tx.wake_at(due);

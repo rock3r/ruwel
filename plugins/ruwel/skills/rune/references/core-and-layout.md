@@ -58,7 +58,7 @@ Patched text/element builders (**Ruwel patch**, see [ruwel-patches.md](ruwel-pat
 
 - `El::trim_lines()` **(Ruwel patch)**: trims leading above the first line and below the last line to match Compose
   `LineHeightStyle.Trim.Both` (pair with upstream `El::rounded_lines()`).
-- `El::input_read_only(bool)` **(Ruwel patch)**: keeps focus, caret, selection, and Copy while blocking edits.
+- `El::read_only(bool)`: on a `text_input`, keeps focus, caret, selection, and Copy while blocking edits.
 - `El::inline(at, w, h, align, child)` **(Ruwel patch)**: embeds a child `El` inline before byte `at`
   (`rune::InlineAlign` **(Ruwel patch)**).
 
