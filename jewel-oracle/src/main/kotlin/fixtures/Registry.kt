@@ -60,6 +60,7 @@ val FIXTURES: List<Fixture> = listOf(
     SearchTextFieldsFixture,
     RemountFixture,
     DisableFixture,
+    AnimatedSectionFixture,
     TintedIconsFixture,
     MatchedTextFixture,
     BannerMoreFixture,

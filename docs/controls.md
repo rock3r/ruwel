@@ -556,6 +556,24 @@ that animates nothing wants.
 button that open a section: the control draws its end state in the first frame, and the section's
 footer moves over many frames.
 
+The `animated_section` parity fixture compares this with Jewel, in pixels (#617). Jewel's side is a
+`CheckboxRow` over Compose's `AnimatedVisibility`, which expands and fades the section on a 300 ms
+tween. The fixture is timed, so both sides draw each snap at the same time. Its scenario,
+`open_and_close`, opens the section and closes it again. For each click it snaps three frames:
+
+| Snap | Time after the press | What must match Jewel |
+| --- | --- | --- |
+| `opening_first_frame`, `closing_first_frame` | 16 ms | The checkbox. The section and the Apply button are in between. |
+| `opening`, `closing` | 112 ms | The checkbox. The section and the Apply button are in between. |
+| `opened`, `closed` | 992 ms | Everything: both sides have settled. |
+
+Rune moves the section on springs, and Compose moves it on a tween with a different curve. Rune also
+gives the section its full height at once and fades it, while Compose clips it as it grows. So the
+section and the Apply button differ from Jewel in the frames in between. Those differences are
+recorded in `parity/allowed/animated_section.json`, each with its measured value. The checkbox has no
+entry: it draws its new state in the first frame on both sides. The fixture's unit test fails if the
+column loses `keeps_motion`, because the Apply button then lands in the first frame.
+
 ### How checkboxes are tested
 
 The `checkboxes` parity fixture shows every kind of checkbox twice, once in a light block and once

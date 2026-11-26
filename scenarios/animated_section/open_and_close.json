@@ -1,0 +1,12 @@
+{
+  "name": "open_and_close",
+  "doc": "A click on Show advanced settings opens the section, and a second click closes it. Each click is snapped in the first frame after it, 16 ms after the press: the checkbox already draws its new state, and the section has only started to move. Then 96 ms later, while the section moves, and 880 ms later again, when it has settled on both sides. Jewel's section moves on a 300 ms tween and Ruwel's on Rune's springs, so only the frames in between differ (parity/allowed/animated_section.json).",
+  "steps": [
+    {"op": "click", "key": "as_toggle", "snap": "opening_first_frame"},
+    {"op": "clock", "ms": 96, "snap": "opening"},
+    {"op": "clock", "ms": 880, "snap": "opened"},
+    {"op": "click", "key": "as_toggle", "snap": "closing_first_frame"},
+    {"op": "clock", "ms": 96, "snap": "closing"},
+    {"op": "clock", "ms": 880, "snap": "closed"}
+  ]
+}

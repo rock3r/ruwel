@@ -162,6 +162,7 @@ registry! {
     search_text_fields,
     remount,
     disable,
+    animated_section,
     tinted_icons,
     matched_text,
     banner_more,
