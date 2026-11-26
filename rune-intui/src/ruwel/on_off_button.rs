@@ -1,7 +1,8 @@
 //! OnOffButton (Jewel 0.43's `OnOffButton.kt`, styled by `OnOffButtonStyle`): the IntelliJ Platform
 //! toggle switch. It draws the platform's `toggle*.svg` images, recoloured by the theme's `toggle-*`
 //! colours (`icons::theme_data`), in the 32 by 22 point box of `theme.on_off_button`: `toggleOn` or `toggleOff`, then
-//! `Disabled` or `Focused` as Jewel's `Stateful` hint adds them. The images leave room for the
+//! `Disabled` or `Focused` as Jewel's `Stateful` hint adds them. The images are rasterized as
+//! Skia rasterizes them for Jewel, with analytic anti-aliasing (`icons::analytic`). The images leave room for the
 //! focus ring, so the button keeps its size when it gains the focus; Jewel has no hovered or pressed
 //! images, so those states draw the image at rest.
 //!
@@ -35,8 +36,9 @@ pub fn on_off_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key:
     let r = row().key(key.as_str()).role("switch").checked(checked).focusable(enabled).disabled(!enabled).no_focus_ring()
         .size(w, h)
         // Icons rasterize an SVG at its longer side in a square; the image is 32 by 22, so it is
-        // drawn at 32 points into a box of its own shape, a texel to a device pixel.
-        .child(icons.icon_themed(&path, &hints, w.max(h), scale).size(w, h));
+        // drawn at 32 points into a box of its own shape, a texel to a device pixel. Rasterized
+        // with Skia's analytic anti-aliasing, as Jewel's are, so the curved edges match (#505).
+        .child(icons.icon_themed_analytic(&path, &hints, w.max(h), scale).size(w, h));
     let r = interactive::<S>(r, key.clone(), enabled);
     if !enabled { return r }
     let (press, keys) = (on_checked_change.clone(), on_checked_change);
@@ -103,6 +105,15 @@ mod tests {
         assert_eq!(path(false, "Focused"), "com/intellij/ide/ui/laf/icons/toggleOffFocused.svg");
         assert_eq!(path(true, "Disabled"), "com/intellij/ide/ui/laf/icons/toggleOnDisabled.svg");
         assert_eq!(path(false, "Hovered"), "com/intellij/ide/ui/laf/icons/toggleOff.svg", "no hovered image: the one at rest");
+    }
+
+    /// Its image is rasterized with Skia's analytic anti-aliasing, as Jewel's is (#505), not by
+    /// resvg through Rune's image cache: 64 by 44 device pixels at 2x.
+    #[test]
+    fn it_draws_its_image_as_skia_does() {
+        let rt = runtime(false, true);
+        assert_eq!(rt.state.icons.analytic_rasters(), [("com/intellij/ide/ui/laf/icons/toggleOff.svg".to_string(), [64, 44])]);
+        assert!(rt.state.icons.rasters().iter().all(|r| !r.0.contains("toggle")), "{:?}", rt.state.icons.rasters());
     }
 
     /// The light theme's `toggle-off-bg`, 19% black, replaces the white fill of `toggleOff.svg`'s

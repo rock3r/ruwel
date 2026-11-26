@@ -15,6 +15,7 @@ use rune::{El, Image, ImageCache, Waker, el};
 use std::{cell::RefCell, collections::HashMap, sync::Arc};
 
 mod embedded { include!(concat!(env!("OUT_DIR"), "/icons_gen.rs")); }
+pub mod analytic;
 pub mod animation;
 pub mod deferred;
 pub mod extend;
@@ -188,6 +189,9 @@ type PaintKey = (String, bool, u32, u32, Option<Tint>, u32, Option<[u8; 4]>);
 /// and recolour it), size in device pixels, display scale bits and the theme's
 /// `DisabledAppearanceValues` (brightness, contrast, alpha).
 type DisabledKey = (String, IconHints, u32, u32, [i32; 3]);
+/// A raster made with Skia's analytic anti-aliasing: path, the theme's icon hints, size in device
+/// pixels and display scale bits.
+type AnalyticKey = (String, IconHints, u32, u32);
 
 /// Rasterizes icons through Rune's image cache. Each request (path, theme, size, scale, whether a
 /// size variant was asked for, and the patcher) is resolved and rasterized once, then reused; a
@@ -205,6 +209,8 @@ pub struct Icons {
     painted: RefCell<HashMap<PaintKey, Option<Image>>>,
     /// Icons drawn with Jewel's disabled appearance.
     disabled: RefCell<HashMap<DisabledKey, Option<Image>>>,
+    /// Icons rasterized with Skia's analytic anti-aliasing (`icons::analytic`).
+    analytic: RefCell<HashMap<AnalyticKey, Option<Image>>>,
     /// Icons with shape layers, painted whole on the CPU: the laid-out icon (as text), theme and
     /// display scale bits.
     composited: RefCell<HashMap<(String, bool, u32), Option<Image>>>,
@@ -271,6 +277,7 @@ impl Icons {
         Icons {
             cache: ImageCache::new(waker.clone()), sources, loaders: Vec::new(), loaded: RefCell::new(HashMap::new()),
             sizes: RefCell::new(HashMap::new()), painted: RefCell::new(HashMap::new()), disabled: RefCell::new(HashMap::new()),
+            analytic: RefCell::new(HashMap::new()),
             composited: RefCell::new(HashMap::new()), selected: RefCell::new(HashMap::new()),
             blocking: false, clock: std::cell::Cell::new(0.0), due: std::cell::Cell::new(None),
             animations: RefCell::new(HashMap::new()), resolver, pending: RefCell::new(Vec::new()), waker,
@@ -544,6 +551,24 @@ impl Icons {
         self.draw_with(path, hints.is_dark(), size, scale, false, None, Some(hints), None)
     }
 
+    /// [`Icons::icon_themed`] rasterized as Jewel rasterizes it: on the CPU, with Skia's analytic
+    /// anti-aliasing (`icons::analytic`), so that curved edges get Jewel's coverage. An SVG the
+    /// port cannot draw, and any other format, is rasterized as `icon_themed` rasterizes it. The
+    /// on/off button draws its images this way (#505).
+    pub fn icon_themed_analytic(&self, path: &str, hints: &IconHints, size: f32, scale: f32) -> El {
+        let px = (size * scale).ceil().clamp(1.0, 1024.0) as u32;
+        let key = (path.to_string(), hints.clone(), px, scale.to_bits());
+        let image = self.analytic.borrow_mut().entry(key).or_insert_with(|| {
+            let r = self.source(path, hints.is_dark(), size, scale, false, None, Some(hints), None)?;
+            let analytic = (r.path.ends_with(".svg") && self.loader(&r.path).is_none()).then(|| analytic::svg_rgba(&r.bytes, px)).flatten();
+            let (w, h, rgba) = match analytic { Some(raster) => raster, None => self.decode(&r, px)? };
+            Some(self.cache.rgba(w, h, rgba))
+        }).clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let (true, Some(i)) = (self.blocking, &image) { let _ = i.wait(); }
+        match image { Some(i) => el().size(size, size).role("icon").pixels(i.pixels()), None => el().size(size, size) }
+    }
+
     /// The paths asked for that no source had, plain or disabled, sorted and without repeats.
     #[cfg(test)]
     pub(crate) fn missing(&self) -> Vec<String> {
@@ -568,6 +593,12 @@ impl Icons {
     #[cfg(test)]
     pub(crate) fn rasters(&self) -> Vec<(String, f32, [u32; 2])> {
         self.loaded.borrow().iter().filter_map(|(k, i)| Some((k.0.clone(), f32::from_bits(k.4), i.as_ref()?.size()?))).collect()
+    }
+
+    /// The rasters made with Skia's analytic anti-aliasing: each request's path and pixel size.
+    #[cfg(test)]
+    pub(crate) fn analytic_rasters(&self) -> Vec<(String, [u32; 2])> {
+        self.analytic.borrow().iter().filter_map(|(k, i)| Some((k.0.clone(), i.as_ref()?.size()?))).collect()
     }
 
     fn draw(&self, path: &str, dark: bool, size: f32, scale: f32, sized: bool, patcher: Option<&SvgPatcher>) -> El {

@@ -625,6 +625,13 @@ The images name the theme's colours in `color-fill-key` and `color-stroke-key` a
 colours are IntelliJ's for the light theme and Int UI dark's for the dark one: the off track is 19%
 black in light and 23% white in dark, and the on track is blue `#3871E1` in both.
 
+Ruwel rasterizes the images as Jewel does: on the CPU, with Skia's analytic anti-aliasing
+(`Icons::icon_themed_analytic`). So the curved edges of the track, the knob and the focus ring
+have Jewel's pixels too. Other icons still go through resvg; see
+[ICONS_ARCHITECTURE.md](ICONS_ARCHITECTURE.md#skias-edges).
+
+![A focused off button at 2x, 6 times enlarged: Jewel, Ruwel with resvg and Ruwel now; below, in red, the pixels more than 3 levels from Jewel's: 216 with resvg and 1 now](img/on-off-focused-edges.png)
+
 ![On/off buttons in a light and a dark block: on, off, disabled on and disabled off](img/on-off-buttons.png)
 
 ### How an on/off button is activated
@@ -640,8 +647,10 @@ Jewel's. Its scenario, `click_and_keyboard`, clicks them, focuses them with Tab 
 with Space and Enter, and compares their states and the focus after every step.
 
 The unit tests in `rune-intui/src/ruwel/on_off_button.rs` check that a click or Space flips the
-button, that a disabled one does nothing, that each state reads Jewel's file, and that the theme
-recolours the track. The showcase's Checkboxes page has an on/off button and a disabled one.
+button, that a disabled one does nothing, that each state reads Jewel's file, that the theme
+recolours the track, and that the image is rasterized with Skia's anti-aliasing. The tests in
+`rune-intui/src/ruwel/icons/analytic.rs` compare the six images, at 1x and 2x, with Skia's own
+rasters of them. The showcase's Checkboxes page has an on/off button and a disabled one.
 
 ## Radio buttons
 

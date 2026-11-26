@@ -171,6 +171,62 @@ paths.
 An icon without tint, alpha or shapes stays on the GPU path. Each of its images is its own `El`,
 placed at its box, and the icon clips them only when one reaches past its edge.
 
+### Skia's edges
+
+resvg and Skia cover a curved edge differently. resvg (through tiny-skia) samples each pixel 4 by
+4 times. Skia, which rasterizes Jewel's SVGs on the CPU, uses analytic anti-aliasing: it turns
+each curve into a few line segments, snaps their ends to quarter pixels in y, and computes the area
+of each pixel that the path covers. On the on/off button at 2x, the two differ by up to 24 levels
+on about 120 edge pixels of each image (#505).
+
+![The on button's knob at 2x, 12 times enlarged: Jewel, Ruwel with resvg and Ruwel with the port; below, in red, the pixels more than 3 levels from Jewel's, 61 with resvg and none with the port](img/on-off-knob-edges.png)
+
+`icons/analytic.rs` is a port of Skia's rasterizer, and `Icons::icon_themed_analytic` draws an SVG
+with it. The on/off button uses it. Other icons still use resvg, because a change there changes
+the pixels of every fixture with an icon.
+
+```mermaid
+flowchart LR
+    svg["SVG bytes,<br/>patched by the theme"] --> usvg["usvg tree"]
+    usvg --> fill["each fill:<br/>the path"]
+    usvg --> stroke["each stroke:<br/>tiny-skia's stroker"]
+    stroke -- "no wider than<br/>a device pixel" --> hair["tiny-skia's hairline<br/>(a port of Skia's)"]
+    fill --> edges["analytic edges<br/>SkAnalyticEdge"]
+    stroke --> edges
+    edges --> walk["edge walk<br/>convex or general"]
+    walk --> add["additive blitter<br/>mask or row runs"]
+    add --> blend["ARGB32 blend<br/>of a solid colour"]
+    hair --> px["premultiplied<br/>RGBA raster"]
+    blend --> px
+    px --> rune["Rune image"]
+```
+
+The port follows Skia's code step by step and keeps its names, so the two can be read side by side:
+
+| Ruwel (`analytic.rs`) | Skia |
+| --- | --- |
+| `Edge::set_line`, `set_quadratic`, `set_cubic` and their `update_*` | `SkAnalyticEdge.cpp`: fixed-point line segments, ends snapped to 1/4 pixel in y |
+| `build_edges`, `combine_vertical` | `SkEdgeBuilder.cpp`: one edge per segment, curves cut where y turns |
+| `walk_convex_edges`, `walk_edges` | `aaa_walk_convex_edges`, `aaa_walk_edges` in `SkScan_AAAPath.cpp` |
+| `Blit::trapezoid_row` and its helpers | `blit_trapezoid_row`: the covered area of each pixel in one row |
+| `Additive::Mask`, `Additive::Rle` | `MaskAdditiveBlitter` (paths up to 32 pixels wide), `RunBasedAdditiveBlitter` and `SafeRLEAdditiveBlitter` |
+| `Dst` | `SkARGB32_Blitter` and `SkARGB32_Opaque_Blitter`: a solid colour blended into the bitmap |
+
+The port draws what an icon of solid fills and strokes needs. For anything else, such as a
+gradient, a group with opacity, a clip, a mask, a filter, an image, text, a dashed stroke, a path
+that leaves the image or a plain rectangle (Skia fills those in another way), `svg_rgba` returns
+`None`, and the icon is rasterized by resvg instead.
+
+Two small differences remain. Skia's SIMD blends round a little differently on each CPU; the port
+uses the portable formulas, within one level of them. And the outline of a stroke comes from
+tiny-skia's stroker, a port of an older Skia, which places a few points of a stroked circle
+differently: up to 2 pixels of a toggle image differ from Skia's by more than 3 levels.
+
+The tests in `analytic.rs` compare the port with Skia: straight edges against coverage values that
+Skia gives, and the six toggle images at 1x and 2x against Skia's rasters in
+`icons/skia_reference/`. `tools/skia_reference.py` makes those rasters with skia-python, which
+renders an SVG as Compose's SVG painter does.
+
 ## Time: animations and deferred icons
 
 Rune has no clock that views can read. Its poll hook gets the frame clock instead, which is
@@ -210,13 +266,14 @@ draws its result.
 
 ## Caching
 
-`Icons` keeps five caches, each keyed by everything that changes what it holds:
+`Icons` keeps six caches, each keyed by everything that changes what it holds:
 
 | Cache | Key | Holds |
 | --- | --- | --- |
 | `loaded` | path, theme, whether a size variant was asked for, size, scale, patcher, theme hints, stroke | Rune `Image`s from the image cache |
 | `sizes` | path, theme, scale | an image's own size in points, for layout |
 | `painted` | path, theme, size in device pixels, scale, tint, alpha, stroke | tinted or faded rasters |
+| `analytic` | path, theme hints, size in device pixels, scale | rasters made with Skia's analytic anti-aliasing |
 | `composited` | the laid-out icon (with each custom layer's `id`), theme, scale | whole icons with shape or custom layers, but not those that are fading |
 | `animations` | the animation's frames | which step each animation is on, and when that step started |
 
