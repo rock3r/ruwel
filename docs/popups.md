@@ -186,7 +186,8 @@ it, as Rune reports nothing about it. Its own unit tests in `in_window_popup.rs`
   reach it without the opener's handler. That needs Rune: the request is our issue #225.
 - **Tab inside the popup.** In Compose, Tab moves the popup's focus from one of its controls to the
   next. Ruwel's popup takes the Tab key and moves the focus nowhere, unless the popup's own key
-  handler moves it, as the menu's does.
+  handler moves it, as the menu's does. A modal popup (`PopupProperties::modal`, which a dialog
+  sets) does move the focus with Tab ([dialogs.md](dialogs.md)).
 - **The window's shadow.** Rune's macOS host opens its panels without a shadow (`setHasShadow(false)`
   in rune-popup-macos.patch), where macOS draws one around Jewel's popup window. No frame of either
   side holds the shadow, so the parity run does not see it.

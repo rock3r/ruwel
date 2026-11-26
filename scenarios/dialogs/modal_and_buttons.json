@@ -1,0 +1,15 @@
+{
+  "name": "modal_and_buttons",
+  "doc": "The content behind the dialog is inert (#492). Tab and Space open the dialog. The pointer then moves onto the Other button behind it, which shows no hover, and clicks it: the click reaches nothing and the dialog stays open (both checked in the observations; these steps take no snap, because the on-screen state check expects the control under the pointer to be hovered). Space presses the focused Save button, which closes the dialog, and the Other button under the pointer is hovered again. Space on the Open button, which has the focus back, opens the dialog again; a click on its Cancel button closes it, and the Other button then takes its click.",
+  "steps": [
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Space"},
+    {"op": "move", "key": "dlg_other"},
+    {"op": "click", "key": "dlg_other"},
+    {"op": "key", "name": "Space", "snap": "real_dialog_saved"},
+    {"op": "key", "name": "Space"},
+    {"op": "move", "key": "dlg_cancel", "snap": "real_dialog_cancel_hover"},
+    {"op": "click", "key": "dlg_cancel", "snap": "real_dialog_cancelled"},
+    {"op": "click", "key": "dlg_other", "snap": "real_dialog_other_after"}
+  ]
+}

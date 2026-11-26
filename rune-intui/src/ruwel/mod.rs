@@ -23,6 +23,7 @@ pub mod layout_lint;
 mod layout_lint_review;
 pub mod link;
 pub mod popup;
+pub mod dialog;
 pub mod in_window_popup;
 pub mod menu;
 pub mod context_menu;

@@ -16,7 +16,7 @@ issue.
 
 Ruwel has buttons, selection controls, links, sliders, text fields, icons, layout containers,
 scrolling, lists and trees, speed search, popups, combo boxes, menus, split buttons, tooltips,
-context menus and the Got It tooltip. The showcase has a page for each.
+context menus, dialogs and the Got It tooltip. The showcase has a page for each.
 
 The roadmap is [issue #1](https://github.com/rock3r/ruwel/issues/1). Each epic is a sub-issue.
 
@@ -61,6 +61,7 @@ Using the components:
 | [layout.md](docs/layout.md) | Layout containers, tabs and status components |
 | [lists.md](docs/lists.md) | Lists, trees and tables |
 | [popups.md](docs/popups.md) | Popups |
+| [dialogs.md](docs/dialogs.md) | Dialogs |
 | [menus.md](docs/menus.md), [context-menus.md](docs/context-menus.md) | Menus and context menus |
 | [combo_boxes.md](docs/combo_boxes.md) | Combo boxes |
 | [dropdown-links.md](docs/dropdown-links.md) | Dropdown links |

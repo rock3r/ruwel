@@ -146,6 +146,7 @@ registry! {
     split_layouts,
     title_bar,
     popups,
+    dialogs,
     combo_boxes,
     list_combo_boxes,
     popup_menus,

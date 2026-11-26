@@ -101,7 +101,7 @@ impl PopupPositionProvider for GotItBalloonProvider {
 /// outside dismisses it (J GT:279-281). Compose keeps it inside the window.
 pub const GOT_IT_POPUP: PopupProperties = PopupProperties {
     focusable: false, dismiss_on_back_press: false, dismiss_on_click_outside: false, clipping_enabled: true,
-    consume_pointer_input_outside: false, dismissed_by_content: false,
+    consume_pointer_input_outside: false, dismissed_by_content: false, modal: false,
 };
 
 /// The arrow's centre along its side of a balloon `len` long: 24 pt in, kept clear of the corners

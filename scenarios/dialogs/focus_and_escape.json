@@ -1,0 +1,14 @@
+{
+  "name": "focus_and_escape",
+  "doc": "The dialog shell's focus (#492). Tab focuses the Open button and Space opens the dialog in the middle of the window, so the pointer stays outside every control. The dialog's Save button takes the focus, while the Open button keeps its focus look. Tab moves the focus to Don't Save, then Cancel, then Save, and wraps back to Don't Save: no key reaches the content behind. Shift+Tab wraps back to Save. Escape closes the dialog, and the Open button keeps the focus.",
+  "steps": [
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Space", "snap": "real_dialog_open"},
+    {"op": "key", "name": "Tab", "snap": "real_dialog_tab"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Tab", "snap": "real_dialog_wrapped"},
+    {"op": "key", "name": "Tab", "mods": ["shift"], "snap": "real_dialog_back"},
+    {"op": "key", "name": "Escape", "snap": "real_dialog_escaped"}
+  ]
+}

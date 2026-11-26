@@ -116,11 +116,17 @@ pub struct PopupProperties {
     /// does, which keeps a press on its field for the field (`ruwel::combo_box`). Rune then leaves
     /// a press in the window to the window (`PopupInput::AfterClick`) and dismisses nothing.
     pub dismissed_by_content: bool,
+    /// A modal popup, as a dialog is (`ruwel::dialog`): the content behind is inert while it is open
+    /// (no hover, no press, no wheel, no focus), the focus stays inside it, and Tab and Shift+Tab move
+    /// the focus among its controls and wrap at the ends, as Compose moves the focus inside a popup's
+    /// own focus owner. Rune's `El::modal` makes the content behind inert and traps the focus; it
+    /// also focuses the popup's `El::autofocus` control, or its first control, when it opens.
+    pub modal: bool,
 }
 impl PopupProperties {
     /// What Jewel's `PopupContainer` passes: focusable, with Compose's other defaults.
     pub const FOCUSABLE: PopupProperties = PopupProperties { focusable: true, dismiss_on_back_press: true, dismiss_on_click_outside: true, clipping_enabled: true,
-        consume_pointer_input_outside: true, dismissed_by_content: false };
+        consume_pointer_input_outside: true, dismissed_by_content: false, modal: false };
     /// What Jewel's combo boxes pass: `PopupProperties(focusable = false)`, Compose's default.
     pub const NOT_FOCUSABLE: PopupProperties = PopupProperties { focusable: false, ..PopupProperties::FOCUSABLE };
 }
@@ -291,7 +297,16 @@ pub(crate) fn panel<S: HasIx>(key: &UiKey, props: PopupProperties, handlers: &Po
     });
     let (keys, layer_keys) = (handlers.clone(), handlers.clone());
     let panel = el().key(key.as_str()).child(others).child(primary).child(content)
-        .on_key(move |s: &mut S, k, tx| forward_keys(s, k, tx, props, &keys));
+        .on_key(move |s: &mut S, k, tx| if props.modal { modal_keys(s, k, tx, props, &keys) } else { forward_keys(s, k, tx, props, &keys) });
+    // A modal popup makes the content behind inert and keeps the focus inside it (Rune's `El::modal`,
+    // on an element around the panel). Its panel's own key handler takes Escape, so Rune's dismissal
+    // of the modal runs only for an Escape that nothing in the popup handled: it closes the popup the
+    // same way. Rune names the modal element a `dialog` for accessibility; the keyed panel keeps the
+    // plain role of every popup's panel, as Jewel's popup has no role.
+    let panel = if props.modal {
+        let dismiss = handlers.on_dismiss.clone();
+        el().modal_tx(props.dismiss_on_click_outside, move |s: &mut S, tx| dismiss(s, tx)).child(panel)
+    } else { panel };
     // A focusable popup takes the keys while it is open, wherever the focus is (#225); one that
     // isn't leaves them where they go.
     if props.focusable { panel.key_layer(move |s: &mut S, k, tx| forward_keys(s, k, tx, props, &layer_keys)) } else { panel }
@@ -506,7 +521,8 @@ fn beside(side: rune::Side, align: rune::Align, gap: f32) -> PopupPosition {
 /// press outside it, which still reaches the window, as Jewel's non-focusable popups
 /// (`PopupInput::None`).
 fn input(props: PopupProperties) -> PopupInput {
-    if (props.focusable && props.dismiss_on_click_outside) || props.dismissed_by_content { PopupInput::AfterClick } else { PopupInput::None }
+    // A modal popup is not dismissed by a press outside, and the press lands on the inert content.
+    if (props.focusable && (props.dismiss_on_click_outside || props.modal)) || props.dismissed_by_content { PopupInput::AfterClick } else { PopupInput::None }
 }
 
 /// What Rune reports about a native popup (`popup_api::place`'s `on_event`). A dismissal goes to the
@@ -585,6 +601,21 @@ pub fn forward_keys<S>(s: &mut S, ev: &KeyEvent, tx: &mut Tx, props: PopupProper
     let took = (!previewed && handlers.on_preview_key.as_ref().is_some_and(|f| f(s, ev, tx)))
         || handlers.on_key.as_ref().is_some_and(|f| f(s, ev, tx));
     if !took && ev.key == Key::Escape && props.dismiss_on_back_press { (handlers.on_dismiss)(s, tx) }
+    true
+}
+
+/// [`forward_keys`] for a modal popup's panel, with the focus inside the popup: a plain Tab or
+/// Shift+Tab that the popup's handlers leave goes on to Rune, which moves the focus to the popup's
+/// next or previous control and wraps at the ends (`El::key_layer`, rune-ruwel-input.patch). Every
+/// other key stays in the popup, as with [`forward_keys`].
+fn modal_keys<S>(s: &mut S, ev: &KeyEvent, tx: &mut Tx, props: PopupProperties, handlers: &PopupHandlers<S>) -> bool {
+    let previewed = PREVIEWED.with(|c| c.replace(false));
+    let took = (!previewed && handlers.on_preview_key.as_ref().is_some_and(|f| f(s, ev, tx)))
+        || handlers.on_key.as_ref().is_some_and(|f| f(s, ev, tx));
+    if took { return true }
+    let m = ev.mods;
+    if ev.key == Key::Tab && !(m.cmd || m.ctrl || m.alt || m.logo) { return false }
+    if ev.key == Key::Escape && props.dismiss_on_back_press { (handlers.on_dismiss)(s, tx) }
     true
 }
 

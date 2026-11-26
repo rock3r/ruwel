@@ -20,7 +20,7 @@ use rune::{Align, Side, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextSt
 pub mod icons;
 pub mod typography;
 
-const SECTIONS: [&str; 29] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography"];
+const SECTIONS: [&str; 30] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -153,6 +153,9 @@ struct App {
     tasks: Vec<Task>,
     /// Whether the Typography page shows its long text.
     typography_long: bool,
+    /// The Dialogs page: whether its dialog is open, and how it closed last.
+    dialog_open: bool,
+    dialog_result: Option<&'static str>,
     next_task: u32,
     /// The Layout Inspector (`Ctrl+Alt+Click`, `F12`, or `--inspector`).
     inspector: super::inspector::Inspector,
@@ -178,6 +181,7 @@ impl Default for App {
                   .map(|(i, n)| Task { id: i as u32 + 1, name: n.to_string(), done: i == 0 }).collect(),
               next_task: 4,
               typography_long: false,
+              dialog_open: false, dialog_result: None,
               inspector: super::inspector::Inspector::default() }
     }
 }
@@ -456,6 +460,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>) -
         CONTEXT_MENUS => context_menus_page(s, cx, t, body),
         GOT_IT => got_it_page(s, cx, t, icons, scale, body),
         RUNTIME_LIST => runtime_list_page(s, t, icons, scale, body),
+        DIALOGS => dialogs_page(s, t, body),
         TYPOGRAPHY => body.child(typography::page(s, t, icons, scale, s.typography_long, |s: &mut App| s.typography_long = !s.typography_long)),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
@@ -550,7 +555,7 @@ fn custom_title_bar(s: &App, t: &Theme, icons: &Icons, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -711,6 +716,8 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
         let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
         return root.child(super::context_menu::context_menu(cx, s, t, icons, ctx_props(), at, ctx_entries()));
     }
+    // And the Dialogs page's dialog.
+    if s.section == DIALOGS && s.dialog_open { return root.child(showcase_dialog(s, cx, t)) }
     // And the Tooltips page's open tooltip.
     if s.section == TOOLTIPS { return tooltip_popups(s, cx, t, root) }
     // And the Split buttons page's menu.
@@ -946,6 +953,40 @@ fn popup_menu(s: &App, cx: &Cx<App>, t: &Theme) -> El {
             .child(item("sc_popup_cut", "Cut", |s| s.picked = Some("Cut")))
             .child(item("sc_popup_copy", "Copy", |s| s.picked = Some("Copy")))
             .child(item("sc_popup_paste", "Paste", |s| s.picked = Some("Paste"))))
+}
+
+/// The Dialogs page's section.
+const DIALOGS: usize = 29;
+
+/// The Dialogs page: a button opens the dialog (`ruwel::dialog`, #492), and a caption says how it
+/// closed last. Jewel's standalone sample has no dialog page, as Jewel has no dialog component; the
+/// `dialogs` parity fixture builds the same dialog in Jewel by hand.
+fn dialogs_page(s: &App, t: &Theme, body: El) -> El {
+    let open = button(s, t, "sc_dialog_open", "Open dialog", ButtonKind::Outlined, true,
+        |s: &mut App| { s.dialog_open = true; super::dialog::opened(s, "sc_dialog") });
+    let result = s.dialog_result.unwrap_or("not closed yet");
+    body
+        .child(caption(t, "A modal dialog in a native popup window, centred in the window. Tab moves the focus inside it, and Escape closes it.".into()).wrap().w(468.0))
+        .child(caption(t, format!("Closed with: {result}")))
+        .child(row().child(open))
+}
+
+/// The Dialogs page's dialog: the title, a body text, and Don't Save, Cancel and Save, which
+/// focuses itself when the dialog opens. Each button closes it.
+fn showcase_dialog(s: &App, cx: &Cx<App>, t: &Theme) -> El {
+    fn close(s: &mut App, how: &'static str, tx: &mut rune::Tx) { s.dialog_result = Some(how); s.dialog_open = false; super::dialog::closed(s, tx) }
+    let scale = cx.env().scale;
+    let action = |key: &'static str, label: &'static str, kind: ButtonKind, how: &'static str| {
+        super::button::button_tx(s, t, key, label, kind, true, move |s: &mut App, tx: &mut rune::Tx| close(s, how, tx))
+    };
+    let body = "Your changes will be lost if you close the file without saving.";
+    super::dialog::dialog(cx, t, super::dialog::DialogSpec::new("sc_dialog", "Save changes?", 300.0), |s: &mut App, tx| close(s, "Escape", tx),
+        || col().key("sc_dialog_body").label(body).w_full().child(super::wrapping::wrapping_text(&t.default_text_style, scale, body).color(t.content_color)),
+        || vec![
+            action("sc_dialog_discard", "Don't Save", ButtonKind::Outlined, "Don't Save"),
+            action("sc_dialog_cancel", "Cancel", ButtonKind::Outlined, "Cancel"),
+            action("sc_dialog_save", "Save", ButtonKind::Default, "Save").autofocus(),
+        ])
 }
 
 /// The Combo boxes page's section.
@@ -1419,6 +1460,8 @@ const SCENES: &[Scene] = &[
     ("got-it-rich-dark", |s| { s.section = GOT_IT; s.mode = Mode::Dark; s.got_it_rich_open = true }),
     ("typography", |s| s.section = TYPOGRAPHY), ("typography-dark", |s| { s.section = TYPOGRAPHY; s.mode = Mode::Dark }),
     ("typography-long", |s| { s.section = TYPOGRAPHY; s.typography_long = true }),
+    ("dialogs", |s| { s.section = DIALOGS; s.dialog_open = true; super::dialog::opened(s, "sc_dialog") }),
+    ("dialogs-dark", |s| { s.section = DIALOGS; s.mode = Mode::Dark; s.dialog_open = true; super::dialog::opened(s, "sc_dialog") }),
     ("runtime-list", |s| s.section = RUNTIME_LIST), ("runtime-list-dark", |s| { s.section = RUNTIME_LIST; s.mode = Mode::Dark }),
     ("text-fields-menu", |s| text_menu_scene(s, Mode::Light)),
     ("text-fields-menu-dark", |s| text_menu_scene(s, Mode::Dark)),
