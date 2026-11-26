@@ -55,6 +55,9 @@ pub struct TooltipState {
     expired: bool,
     /// `Ix::presses` when the state last looked: a press since then hides the tooltip.
     presses: u32,
+    /// The pointer left the area since its last report: the next report starts a wait even where
+    /// it doesn't move the pointer, as Jewel's Enter does.
+    left: bool,
 }
 
 impl TooltipState {
@@ -124,8 +127,9 @@ pub fn tooltip_area<S: HasIx>(style: &TooltipStyle, state_mut: impl Fn(&mut S) -
             st.see_presses(presses);
             // Since Rune 4918969f, a release also reports the pointer where it already was, with
             // no button held any more. Compose sends no Move for a release, so a report that
-            // doesn't move the pointer starts no wait.
-            let moved = st.cursor != (p.x, p.y);
+            // doesn't move the pointer starts no wait, unless the pointer has just come back into
+            // the area: Jewel's Enter starts one wherever it comes in.
+            let moved = std::mem::take(&mut st.left) || st.cursor != (p.x, p.y);
             st.cursor = (p.x, p.y);
             // Rune says whether a press is held (`PointerEvent::pressing`): what a press began on
             // may go away before it ends, and never hear it end.
@@ -136,7 +140,7 @@ pub fn tooltip_area<S: HasIx>(style: &TooltipStyle, state_mut: impl Fn(&mut S) -
             }
         })
         // Jewel's Exit: the pointer is outside the area's bounds.
-        .on_hover_change(move |s: &mut S, inside, _| if !inside { state_mut(s).hide() })
+        .on_hover_change(move |s: &mut S, inside, _| if !inside { let st = state_mut(s); st.hide(); st.left = true })
         // A press of any button on the content that no control takes, as on a label, is noted as
         // a control's press is (`note_press`), so it hides the tooltip too, and its hold starts no
         // wait. The press keeps the focus where it is, as a press on content that takes none does

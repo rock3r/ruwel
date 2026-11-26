@@ -139,7 +139,7 @@ mod tests {
     #[test]
     fn the_tooltip_shows_and_hides_as_jewels_does() {
         assert_eq!(shown("show"), vec![false, false, true, true, false, true]);
-        assert_eq!(shown("press_and_leave"), vec![false, true, false, false, true, false, false, false]);
+        assert_eq!(shown("press_and_leave"), vec![false, true, false, false, true, false, false, false, true]);
         assert_eq!(shown("auto_hide"), vec![false, true, true, false, false, false]);
         assert_eq!(shown("label_press"), vec![false, true, false, false, false, false, false, true]);
         assert_eq!(shown("slider_press"), vec![false, true, false, false, false, false]);

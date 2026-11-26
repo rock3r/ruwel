@@ -1,6 +1,6 @@
 {
   "name": "press_and_leave",
-  "doc": "What hides Jewel's tooltip (#280). A click on the button hides it at once and clicks the button; the pointer's next move starts the wait again, and 500 ms later the tooltip shows at the new point. The pointer leaving the area hides it, and a move back starts a new wait.",
+  "doc": "What hides Jewel's tooltip (#280). A click on the button hides it at once and clicks the button; the pointer's next move starts the wait again, and 500 ms later the tooltip shows at the new point. The pointer leaving the area hides it, and coming back, at the same point as before, starts a new wait: 256 ms later it still waits, and 512 ms later it shows.",
   "steps": [
     {"op": "move", "key": "tt_button"},
     {"op": "clock", "ms": 512, "snap": "shown"},
@@ -9,6 +9,7 @@
     {"op": "clock", "ms": 512, "snap": "shown_again"},
     {"op": "move", "at": [200, 60], "snap": "left"},
     {"op": "move", "at": [30, 25]},
-    {"op": "clock", "ms": 256, "snap": "waiting"}
+    {"op": "clock", "ms": 256, "snap": "waiting"},
+    {"op": "clock", "ms": 256, "snap": "shown_after_reentry"}
   ]
 }
