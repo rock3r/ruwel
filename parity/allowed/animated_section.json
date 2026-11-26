@@ -14,7 +14,7 @@
         "max": 0.35
       },
       "reason": "A frame in the middle of the motion, 16 ms after the press that opens the section: the Apply button, which the section pushes down and lets back up is in a different place, or at a different opacity, on each side. Jewel's section is Compose's AnimatedVisibility, which expands it with a clip and fades it on a 300 ms tween. Ruwel's section is in a column marked El::keeps_motion (#443): Rune gives the section its full height at once, fades it, and moves the button on its springs, which settle in about 700 ms. The checkbox that opens the section has no entry: it draws its new state in this frame on both sides. The settled frames opened and closed have no entry either. Measured on screen at 2x in a report made 2026-11-26T14:17:41Z: chrome_ratio 0.3178.",
-      "owner": "#617"
+      "owner": "#667"
     },
     {
       "id": "as-apply-opening-first-frame-text-mean-delta",
@@ -28,7 +28,7 @@
         "max": 75.2
       },
       "reason": "A frame in the middle of the motion, 16 ms after the press that opens the section: the Apply button, which the section pushes down and lets back up is in a different place, or at a different opacity, on each side. Jewel's section is Compose's AnimatedVisibility, which expands it with a clip and fades it on a 300 ms tween. Ruwel's section is in a column marked El::keeps_motion (#443): Rune gives the section its full height at once, fades it, and moves the button on its springs, which settle in about 700 ms. The checkbox that opens the section has no entry: it draws its new state in this frame on both sides. The settled frames opened and closed have no entry either. Measured on screen at 2x in a report made 2026-11-26T14:17:41Z: text_mean_delta 68.3.",
-      "owner": "#617"
+      "owner": "#667"
     },
     {
       "id": "as-logs-opening-glyph-mean-delta",
@@ -42,7 +42,7 @@
         "max": 7.35
       },
       "reason": "A frame in the middle of the motion, 112 ms after the press that opens the section: the section's own checkbox, Write verbose logs is in a different place, or at a different opacity, on each side. Jewel's section is Compose's AnimatedVisibility, which expands it with a clip and fades it on a 300 ms tween. Ruwel's section is in a column marked El::keeps_motion (#443): Rune gives the section its full height at once, fades it, and moves the button on its springs, which settle in about 700 ms. The checkbox that opens the section has no entry: it draws its new state in this frame on both sides. The settled frames opened and closed have no entry either. Measured on screen at 2x in a report made 2026-11-26T14:17:41Z: glyph_mean_delta 6.674.",
-      "owner": "#617"
+      "owner": "#667"
     },
     {
       "id": "as-logs-opening-text-ink-delta",
@@ -56,7 +56,7 @@
         "max": 281.0
       },
       "reason": "A frame in the middle of the motion, 112 ms after the press that opens the section: the section's own checkbox, Write verbose logs is in a different place, or at a different opacity, on each side. Jewel's section is Compose's AnimatedVisibility, which expands it with a clip and fades it on a 300 ms tween. Ruwel's section is in a column marked El::keeps_motion (#443): Rune gives the section its full height at once, fades it, and moves the button on its springs, which settle in about 700 ms. The checkbox that opens the section has no entry: it draws its new state in this frame on both sides. The settled frames opened and closed have no entry either. Measured on screen at 2x in a report made 2026-11-26T14:17:41Z: text_ink_delta 255.",
-      "owner": "#617"
+      "owner": "#667"
     },
     {
       "id": "as-apply-opening-chrome-ratio",
@@ -70,7 +70,7 @@
         "max": 0.546
       },
       "reason": "A frame in the middle of the motion, 112 ms after the press that opens the section: the Apply button, which the section pushes down and lets back up is in a different place, or at a different opacity, on each side. Jewel's section is Compose's AnimatedVisibility, which expands it with a clip and fades it on a 300 ms tween. Ruwel's section is in a column marked El::keeps_motion (#443): Rune gives the section its full height at once, fades it, and moves the button on its springs, which settle in about 700 ms. The checkbox that opens the section has no entry: it draws its new state in this frame on both sides. The settled frames opened and closed have no entry either. Measured on screen at 2x in a report made 2026-11-26T14:17:41Z: chrome_ratio 0.4955.",
-      "owner": "#617"
+      "owner": "#667"
     },
     {
       "id": "as-apply-opening-text-mean-delta",
@@ -84,7 +84,7 @@
         "max": 87.1
       },
       "reason": "A frame in the middle of the motion, 112 ms after the press that opens the section: the Apply button, which the section pushes down and lets back up is in a different place, or at a different opacity, on each side. Jewel's section is Compose's AnimatedVisibility, which expands it with a clip and fades it on a 300 ms tween. Ruwel's section is in a column marked El::keeps_motion (#443): Rune gives the section its full height at once, fades it, and moves the button on its springs, which settle in about 700 ms. The checkbox that opens the section has no entry: it draws its new state in this frame on both sides. The settled frames opened and closed have no entry either. Measured on screen at 2x in a report made 2026-11-26T14:17:41Z: text_mean_delta 79.14.",
-      "owner": "#617"
+      "owner": "#667"
     },
     {
       "id": "as-apply-opening-text-ink-delta",
@@ -98,7 +98,7 @@
         "max": 281.0
       },
       "reason": "A frame in the middle of the motion, 112 ms after the press that opens the section: the Apply button, which the section pushes down and lets back up is in a different place, or at a different opacity, on each side. Jewel's section is Compose's AnimatedVisibility, which expands it with a clip and fades it on a 300 ms tween. Ruwel's section is in a column marked El::keeps_motion (#443): Rune gives the section its full height at once, fades it, and moves the button on its springs, which settle in about 700 ms. The checkbox that opens the section has no entry: it draws its new state in this frame on both sides. The settled frames opened and closed have no entry either. Measured on screen at 2x in a report made 2026-11-26T14:17:41Z: text_ink_delta 255.",
-      "owner": "#617"
+      "owner": "#667"
     },
     {
       "id": "as-logs-closing-first-frame-chrome-ratio",
@@ -112,7 +112,7 @@
         "max": 0.152
       },
       "reason": "A frame in the middle of the motion, 16 ms after the press that closes the section: the section's own checkbox, Write verbose logs is in a different place, or at a different opacity, on each side. Jewel's section is Compose's AnimatedVisibility, which expands it with a clip and fades it on a 300 ms tween. Ruwel's section is in a column marked El::keeps_motion (#443): Rune gives the section its full height at once, fades it, and moves the button on its springs, which settle in about 700 ms. The checkbox that opens the section has no entry: it draws its new state in this frame on both sides. The settled frames opened and closed have no entry either. Measured on screen at 2x in a report made 2026-11-26T14:17:41Z: chrome_ratio 0.138.",
-      "owner": "#617"
+      "owner": "#667"
     },
     {
       "id": "as-logs-closing-first-frame-glyph-mean-delta",
@@ -126,7 +126,7 @@
         "max": 2.35
       },
       "reason": "A frame in the middle of the motion, 16 ms after the press that closes the section: the section's own checkbox, Write verbose logs is in a different place, or at a different opacity, on each side. Jewel's section is Compose's AnimatedVisibility, which expands it with a clip and fades it on a 300 ms tween. Ruwel's section is in a column marked El::keeps_motion (#443): Rune gives the section its full height at once, fades it, and moves the button on its springs, which settle in about 700 ms. The checkbox that opens the section has no entry: it draws its new state in this frame on both sides. The settled frames opened and closed have no entry either. Measured on screen at 2x in a report made 2026-11-26T14:17:41Z: glyph_mean_delta 2.131.",
-      "owner": "#617"
+      "owner": "#667"
     },
     {
       "id": "as-apply-closing-first-frame-chrome-ratio",
@@ -140,7 +140,7 @@
         "max": 0.412
       },
       "reason": "A frame in the middle of the motion, 16 ms after the press that closes the section: the Apply button, which the section pushes down and lets back up is in a different place, or at a different opacity, on each side. Jewel's section is Compose's AnimatedVisibility, which expands it with a clip and fades it on a 300 ms tween. Ruwel's section is in a column marked El::keeps_motion (#443): Rune gives the section its full height at once, fades it, and moves the button on its springs, which settle in about 700 ms. The checkbox that opens the section has no entry: it draws its new state in this frame on both sides. The settled frames opened and closed have no entry either. Measured on screen at 2x in a report made 2026-11-26T14:17:41Z: chrome_ratio 0.3738.",
-      "owner": "#617"
+      "owner": "#667"
     },
     {
       "id": "as-apply-closing-first-frame-text-mean-delta",
@@ -154,7 +154,7 @@
         "max": 75.1
       },
       "reason": "A frame in the middle of the motion, 16 ms after the press that closes the section: the Apply button, which the section pushes down and lets back up is in a different place, or at a different opacity, on each side. Jewel's section is Compose's AnimatedVisibility, which expands it with a clip and fades it on a 300 ms tween. Ruwel's section is in a column marked El::keeps_motion (#443): Rune gives the section its full height at once, fades it, and moves the button on its springs, which settle in about 700 ms. The checkbox that opens the section has no entry: it draws its new state in this frame on both sides. The settled frames opened and closed have no entry either. Measured on screen at 2x in a report made 2026-11-26T14:17:41Z: text_mean_delta 68.22.",
-      "owner": "#617"
+      "owner": "#667"
     },
     {
       "id": "as-apply-closing-first-frame-text-ink-delta",
@@ -168,7 +168,7 @@
         "max": 281.0
       },
       "reason": "A frame in the middle of the motion, 16 ms after the press that closes the section: the Apply button, which the section pushes down and lets back up is in a different place, or at a different opacity, on each side. Jewel's section is Compose's AnimatedVisibility, which expands it with a clip and fades it on a 300 ms tween. Ruwel's section is in a column marked El::keeps_motion (#443): Rune gives the section its full height at once, fades it, and moves the button on its springs, which settle in about 700 ms. The checkbox that opens the section has no entry: it draws its new state in this frame on both sides. The settled frames opened and closed have no entry either. Measured on screen at 2x in a report made 2026-11-26T14:17:41Z: text_ink_delta 255.",
-      "owner": "#617"
+      "owner": "#667"
     },
     {
       "id": "as-logs-closing-chrome-ratio",
@@ -182,7 +182,7 @@
         "max": 0.423
       },
       "reason": "A frame in the middle of the motion, 112 ms after the press that closes the section: the section's own checkbox, Write verbose logs is in a different place, or at a different opacity, on each side. Jewel's section is Compose's AnimatedVisibility, which expands it with a clip and fades it on a 300 ms tween. Ruwel's section is in a column marked El::keeps_motion (#443): Rune gives the section its full height at once, fades it, and moves the button on its springs, which settle in about 700 ms. The checkbox that opens the section has no entry: it draws its new state in this frame on both sides. The settled frames opened and closed have no entry either. Measured on screen at 2x in a report made 2026-11-26T14:17:41Z: chrome_ratio 0.3845.",
-      "owner": "#617"
+      "owner": "#667"
     },
     {
       "id": "as-logs-closing-glyph-mean-delta",
@@ -196,7 +196,7 @@
         "max": 19.2
       },
       "reason": "A frame in the middle of the motion, 112 ms after the press that closes the section: the section's own checkbox, Write verbose logs is in a different place, or at a different opacity, on each side. Jewel's section is Compose's AnimatedVisibility, which expands it with a clip and fades it on a 300 ms tween. Ruwel's section is in a column marked El::keeps_motion (#443): Rune gives the section its full height at once, fades it, and moves the button on its springs, which settle in about 700 ms. The checkbox that opens the section has no entry: it draws its new state in this frame on both sides. The settled frames opened and closed have no entry either. Measured on screen at 2x in a report made 2026-11-26T14:17:41Z: glyph_mean_delta 17.43.",
-      "owner": "#617"
+      "owner": "#667"
     },
     {
       "id": "as-apply-closing-chrome-ratio",
@@ -210,7 +210,7 @@
         "max": 0.674
       },
       "reason": "A frame in the middle of the motion, 112 ms after the press that closes the section: the Apply button, which the section pushes down and lets back up is in a different place, or at a different opacity, on each side. Jewel's section is Compose's AnimatedVisibility, which expands it with a clip and fades it on a 300 ms tween. Ruwel's section is in a column marked El::keeps_motion (#443): Rune gives the section its full height at once, fades it, and moves the button on its springs, which settle in about 700 ms. The checkbox that opens the section has no entry: it draws its new state in this frame on both sides. The settled frames opened and closed have no entry either. Measured on screen at 2x in a report made 2026-11-26T14:17:41Z: chrome_ratio 0.6125.",
-      "owner": "#617"
+      "owner": "#667"
     },
     {
       "id": "as-apply-closing-text-mean-delta",
@@ -224,7 +224,7 @@
         "max": 73.9
       },
       "reason": "A frame in the middle of the motion, 112 ms after the press that closes the section: the Apply button, which the section pushes down and lets back up is in a different place, or at a different opacity, on each side. Jewel's section is Compose's AnimatedVisibility, which expands it with a clip and fades it on a 300 ms tween. Ruwel's section is in a column marked El::keeps_motion (#443): Rune gives the section its full height at once, fades it, and moves the button on its springs, which settle in about 700 ms. The checkbox that opens the section has no entry: it draws its new state in this frame on both sides. The settled frames opened and closed have no entry either. Measured on screen at 2x in a report made 2026-11-26T14:17:41Z: text_mean_delta 67.15.",
-      "owner": "#617"
+      "owner": "#667"
     },
     {
       "id": "as-apply-closing-text-ink-delta",
@@ -238,7 +238,7 @@
         "max": 236.0
       },
       "reason": "A frame in the middle of the motion, 112 ms after the press that closes the section: the Apply button, which the section pushes down and lets back up is in a different place, or at a different opacity, on each side. Jewel's section is Compose's AnimatedVisibility, which expands it with a clip and fades it on a 300 ms tween. Ruwel's section is in a column marked El::keeps_motion (#443): Rune gives the section its full height at once, fades it, and moves the button on its springs, which settle in about 700 ms. The checkbox that opens the section has no entry: it draws its new state in this frame on both sides. The settled frames opened and closed have no entry either. Measured on screen at 2x in a report made 2026-11-26T14:17:41Z: text_ink_delta 214.",
-      "owner": "#617"
+      "owner": "#667"
     }
   ]
 }

@@ -14,7 +14,7 @@
         "rune": "hidden"
       },
       "reason": "While the dialog is open, the content behind it is inert. Since Rune 4918969f (anomalyco/rune#1550 and #2076), an open modal leaves only its own subtree in the accessibility tree, so Rune's tree of this frame has no node for the control behind the dialog. Jewel's tree keeps the window's content behind the dialog's popup window. The control is still drawn the same on both sides.",
-      "owner": "#492"
+      "owner": "#668"
     },
     {
       "id": "dialogs-dlg-other-real-dialog-open-presence",
@@ -28,7 +28,7 @@
         "rune": "hidden"
       },
       "reason": "While the dialog is open, the content behind it is inert. Since Rune 4918969f (anomalyco/rune#1550 and #2076), an open modal leaves only its own subtree in the accessibility tree, so Rune's tree of this frame has no node for the control behind the dialog. Jewel's tree keeps the window's content behind the dialog's popup window. The control is still drawn the same on both sides.",
-      "owner": "#492"
+      "owner": "#668"
     },
     {
       "id": "dialogs-dlg-open-real-dialog-tab-presence",
@@ -42,7 +42,7 @@
         "rune": "hidden"
       },
       "reason": "While the dialog is open, the content behind it is inert. Since Rune 4918969f (anomalyco/rune#1550 and #2076), an open modal leaves only its own subtree in the accessibility tree, so Rune's tree of this frame has no node for the control behind the dialog. Jewel's tree keeps the window's content behind the dialog's popup window. The control is still drawn the same on both sides.",
-      "owner": "#492"
+      "owner": "#668"
     },
     {
       "id": "dialogs-dlg-other-real-dialog-tab-presence",
@@ -56,7 +56,7 @@
         "rune": "hidden"
       },
       "reason": "While the dialog is open, the content behind it is inert. Since Rune 4918969f (anomalyco/rune#1550 and #2076), an open modal leaves only its own subtree in the accessibility tree, so Rune's tree of this frame has no node for the control behind the dialog. Jewel's tree keeps the window's content behind the dialog's popup window. The control is still drawn the same on both sides.",
-      "owner": "#492"
+      "owner": "#668"
     },
     {
       "id": "dialogs-dlg-open-real-dialog-wrapped-presence",
@@ -70,7 +70,7 @@
         "rune": "hidden"
       },
       "reason": "While the dialog is open, the content behind it is inert. Since Rune 4918969f (anomalyco/rune#1550 and #2076), an open modal leaves only its own subtree in the accessibility tree, so Rune's tree of this frame has no node for the control behind the dialog. Jewel's tree keeps the window's content behind the dialog's popup window. The control is still drawn the same on both sides.",
-      "owner": "#492"
+      "owner": "#668"
     },
     {
       "id": "dialogs-dlg-other-real-dialog-wrapped-presence",
@@ -84,7 +84,7 @@
         "rune": "hidden"
       },
       "reason": "While the dialog is open, the content behind it is inert. Since Rune 4918969f (anomalyco/rune#1550 and #2076), an open modal leaves only its own subtree in the accessibility tree, so Rune's tree of this frame has no node for the control behind the dialog. Jewel's tree keeps the window's content behind the dialog's popup window. The control is still drawn the same on both sides.",
-      "owner": "#492"
+      "owner": "#668"
     },
     {
       "id": "dialogs-dlg-open-real-dialog-cancel-hover-presence",
@@ -98,7 +98,7 @@
         "rune": "hidden"
       },
       "reason": "While the dialog is open, the content behind it is inert. Since Rune 4918969f (anomalyco/rune#1550 and #2076), an open modal leaves only its own subtree in the accessibility tree, so Rune's tree of this frame has no node for the control behind the dialog. Jewel's tree keeps the window's content behind the dialog's popup window. The control is still drawn the same on both sides.",
-      "owner": "#492"
+      "owner": "#668"
     },
     {
       "id": "dialogs-dlg-other-real-dialog-cancel-hover-presence",
@@ -112,7 +112,7 @@
         "rune": "hidden"
       },
       "reason": "While the dialog is open, the content behind it is inert. Since Rune 4918969f (anomalyco/rune#1550 and #2076), an open modal leaves only its own subtree in the accessibility tree, so Rune's tree of this frame has no node for the control behind the dialog. Jewel's tree keeps the window's content behind the dialog's popup window. The control is still drawn the same on both sides.",
-      "owner": "#492"
+      "owner": "#668"
     },
     {
       "id": "dialogs-dlg-open-real-dialog-back-presence",
@@ -126,7 +126,7 @@
         "rune": "hidden"
       },
       "reason": "While the dialog is open, the content behind it is inert. Since Rune 4918969f (anomalyco/rune#1550 and #2076), an open modal leaves only its own subtree in the accessibility tree, so Rune's tree of this frame has no node for the control behind the dialog. Jewel's tree keeps the window's content behind the dialog's popup window. The control is still drawn the same on both sides.",
-      "owner": "#492"
+      "owner": "#668"
     },
     {
       "id": "dialogs-dlg-other-real-dialog-back-presence",
@@ -140,7 +140,7 @@
         "rune": "hidden"
       },
       "reason": "While the dialog is open, the content behind it is inert. Since Rune 4918969f (anomalyco/rune#1550 and #2076), an open modal leaves only its own subtree in the accessibility tree, so Rune's tree of this frame has no node for the control behind the dialog. Jewel's tree keeps the window's content behind the dialog's popup window. The control is still drawn the same on both sides.",
-      "owner": "#492"
+      "owner": "#668"
     }
   ]
 }

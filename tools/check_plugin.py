@@ -157,6 +157,23 @@ def declares(root, file, name):
     return 'env!("OUT_DIR")' in source and build.is_file() and f'"{name}"' in build.read_text(encoding="utf-8")
 
 
+def reexported_module_file(root, file, name):
+    """The file of module `name` when `file` re-exports it from a sibling workspace crate, as
+    `pub use rune_core::color;` in Rune's lib.rs, or None."""
+    source = strip_comments(file.read_text(encoding="utf-8"))
+    m = re.search(rf"\bpub\s+use\s+(\w+)((?:::\w+)*)::{name}\s*;", source)
+    if not m:
+        return None
+    module = root / RUNE_SOURCES / ".." / ".." / m.group(1).replace("_", "-") / "src" / "lib.rs"
+    if not exact_file(module):
+        return None
+    for seg in [s for s in m.group(2).split("::") if s] + [name]:
+        module = public_module_file(module, seg)
+        if module is None:
+            return None
+    return module
+
+
 def missing_rust_item(root, path, entry=f"{SOURCES}/mod.rs"):
     """The first name in `path` that the crate at `entry` does not declare with `pub`, or None."""
     *modules, last = path.split("::")
@@ -165,7 +182,7 @@ def missing_rust_item(root, path, entry=f"{SOURCES}/mod.rs"):
     for seg in modules:
         if not declares(root, module, seg):
             return seg
-        module = public_module_file(module, seg)
+        module = public_module_file(module, seg) or reexported_module_file(root, module, seg)
         if module is None:
             return None
     for name in names:
