@@ -36,6 +36,11 @@ pub enum LoadError {
     Decode(String),
     /// An interceptor broke a rule of the chain, such as setting the data to null.
     Interceptor(String),
+    /// The request was cancelled, or the loader shut down. Only `execute` returns it; Coil throws a
+    /// `CancellationException` there instead. A slot reports `ImageState::Cancelled`.
+    Cancelled,
+    /// The dispatcher had no task thread to run the request on.
+    Dispatch(String),
 }
 
 impl fmt::Display for LoadError {
@@ -47,6 +52,8 @@ impl fmt::Display for LoadError {
             LoadError::Fetch(m) => write!(f, "fetch failed: {m}"),
             LoadError::Decode(m) => write!(f, "decode failed: {m}"),
             LoadError::Interceptor(m) => write!(f, "interceptor error: {m}"),
+            LoadError::Cancelled => write!(f, "the request was cancelled"),
+            LoadError::Dispatch(m) => write!(f, "dispatch failed: {m}"),
         }
     }
 }

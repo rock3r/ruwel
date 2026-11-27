@@ -18,10 +18,11 @@ use super::popup::{self, PopupHandlers, PopupPlacement, PopupProperties};
 use rune::{Align, Side, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
 pub mod icons;
+pub mod image_loading;
 pub mod media;
 pub mod typography;
 
-const SECTIONS: [&str; 31] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media"];
+const SECTIONS: [&str; 32] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -168,6 +169,8 @@ struct App {
     waker: Option<rune::Waker>,
     /// The Media page: animated images, video player, and thumbnail filmstrip.
     media: Option<media::MediaState>,
+    /// The Image loading page: its loader, three slots and event log.
+    image_loading: image_loading::ImageLoadingState,
     /// The Layout Inspector (`Ctrl+Alt+Click`, `F12`, or `--inspector`).
     inspector: super::inspector::Inspector,
 }
@@ -196,6 +199,7 @@ impl Default for App {
               waker: None,
               media: None,
               options_open: false, options_list: ListComboState::default(), options_menu: Default::default(), options_picked: None,
+              image_loading: Default::default(),
               inspector: super::inspector::Inspector::default() }
     }
 }
@@ -477,6 +481,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>) -
         DIALOGS => dialogs_page(s, t, body),
         TYPOGRAPHY => body.child(typography::page(s, t, icons, scale, s.typography_long, |s: &mut App| s.typography_long = !s.typography_long)),
         MEDIA => body.child(media::page(s, s.media.as_ref(), t, icons, scale, |s: &mut App| s.media.as_mut())),
+        IMAGE_LOADING => body.child(image_loading::page(s, &s.image_loading, t, |s: &mut App| &mut s.image_loading)),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
             .child(group_header(t, "Disabled group header", false, None, None).w(320.0))
@@ -570,7 +575,7 @@ fn custom_title_bar(s: &App, t: &Theme, icons: &Icons, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30", "nav31"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -1535,6 +1540,11 @@ const SCENES: &[Scene] = &[
     ("tooltips-label-dark", |s| { s.section = TOOLTIPS; s.mode = Mode::Dark; s.tips[5] = TooltipState::showing((40.0, 8.0)) }),
     ("media", |s| s.section = MEDIA),
     ("media-dark", |s| { s.section = MEDIA; s.mode = Mode::Dark }),
+    ("image-loading", |s| s.section = IMAGE_LOADING),
+    ("image-loading-loading", |s| { s.section = IMAGE_LOADING; s.image_loading.stage(image_loading::Stage::Loading) }),
+    ("image-loading-done", |s| { s.section = IMAGE_LOADING; s.image_loading.stage(image_loading::Stage::Done) }),
+    ("image-loading-cancelled", |s| { s.section = IMAGE_LOADING; s.image_loading.stage(image_loading::Stage::Cancelled) }),
+    ("image-loading-done-dark", |s| { s.section = IMAGE_LOADING; s.mode = Mode::Dark; s.image_loading.stage(image_loading::Stage::Done) }),
 ];
 
 /// The Tooltips page's section.
@@ -1664,6 +1674,10 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
         if p.timed_out { s.got_it_timed_open = false }
         return icons || p.timed_out;
     }
+    // The Image loading page: a worker woke the window after it wrote a slot or the log.
+    if s.section == IMAGE_LOADING {
+        return s.image_loading.poll() || icons;
+    }
     if s.section == MEDIA {
         let created = if s.media.is_none() {
             if let Some(waker) = s.waker.clone() {
@@ -1685,6 +1699,8 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
 const LAYOUT: usize = 16;
 /// The Media page's section.
 const MEDIA: usize = 30;
+/// The Image loading page's section.
+const IMAGE_LOADING: usize = 31;
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen(
@@ -1710,6 +1726,8 @@ fn showcase_spec() -> AppSpec<App> {
         setup: Some(|s, waker| {
             s.icons = Some(app_icons(waker.clone()));
             s.waker = Some(waker.clone());
+            // Each window registers its own waker with the image loader (#645).
+            s.image_loading.register(waker.clone());
             #[cfg(target_arch = "wasm32")]
             apply_url_scene(s);
             if s.section == MEDIA {

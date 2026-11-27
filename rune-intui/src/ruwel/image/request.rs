@@ -414,6 +414,9 @@ pub struct Options {
     pub network_cache_policy: CachePolicy,
     pub partition: Option<String>,
     pub extras: Extras,
+    /// Set when the request is cancelled. A fetcher or decoder that runs for a long time reads it
+    /// and stops early (#645). Coil cancels the coroutine instead.
+    pub cancel: super::CancelToken,
 }
 
 impl Options {
@@ -428,6 +431,7 @@ impl Options {
             network_cache_policy: request.network_cache_policy,
             partition: request.partition.clone(),
             extras: request.extras.clone(),
+            cancel: super::CancelToken::new(),
         }
     }
 }

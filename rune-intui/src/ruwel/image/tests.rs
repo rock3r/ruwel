@@ -1,4 +1,5 @@
-//! Behaviour tests for the image pipeline (#626).
+//! Behaviour tests for the image pipeline (#626). The dispatcher's tests (#645) are in
+//! `dispatch_tests.rs`.
 //!
 //! Each test records the events a request fires and compares them with the order Coil 3.2.0 gives.
 //! Coil's sources are cited at tag 3.2.0 (commit ddc32e4f), under
@@ -22,9 +23,21 @@
 //! - `ComponentRegistry.kt:86-92`: a factory that declines (`create` returns null) fires nothing.
 use super::*;
 use rune::{Image, ImageCache};
+
+#[path = "dispatch_tests.rs"]
+mod dispatch;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+
+/// `load_into`, then waits until the request ended, so that a test reads the slot after it.
+fn load(loader: &ImageLoader, slot: &ImageSlot, request: ImageRequest) -> LoadStart {
+    let start = loader.load_into(slot, request);
+    if let Some(handle) = start.handle() {
+        handle.wait();
+    }
+    start
+}
 
 /// A tiny image. Each colour is a different image.
 fn image(colour: u8) -> Image {
@@ -550,7 +563,7 @@ fn a_cached_placeholder_shows_while_loading() {
     let slot = ImageSlot::new();
     let seen = Arc::new(Mutex::new(None));
     let loader = bench.builder(bench.components(false)).event_listener(Arc::new(WatchSlot(slot.clone(), seen.clone()))).build();
-    loader.load_into(&slot, ImageRequest::new("https://example.com/a.png").placeholder_memory_cache_key(MemoryCacheKey::new("thumb")));
+    load(&loader, &slot, ImageRequest::new("https://example.com/a.png").placeholder_memory_cache_key(MemoryCacheKey::new("thumb")));
     let Some(ImageState::Loading { placeholder: Some(p) }) = seen.lock().unwrap().clone() else { panic!("expected a loading state with the placeholder") };
     assert_eq!(p.id(), thumb.id());
     let ImageState::Success { image, .. } = slot.state() else { panic!("expected success") };
@@ -564,13 +577,13 @@ fn an_equal_request_starts_nothing() {
     let loader = bench.loader();
     let slot = ImageSlot::new();
     let request = ImageRequest::new("https://example.com/a.png").size(SizeSpec::Fixed(Size::new(64, 64)));
-    assert_eq!(loader.load_into(&slot, request.clone()), LoadStart::Started { generation: 1 });
+    assert_eq!(load(&loader, &slot, request.clone()).generation(), Some(1));
     bench.events.take();
     let revision = slot.revision();
 
     // An equal request built again, with a new listener, which is not part of equality.
     let again = ImageRequest::new("https://example.com/a.png").size(SizeSpec::Fixed(Size::new(64, 64))).listener(Arc::new(RequestEvents(bench.events.clone())));
-    assert_eq!(loader.load_into(&slot, again), LoadStart::Unchanged);
+    assert_eq!(load(&loader, &slot, again), LoadStart::Unchanged);
     assert!(bench.events.take().is_empty());
     assert_eq!(bench.fetches.load(Ordering::SeqCst), 1);
     assert_eq!((slot.generation(), slot.revision()), (1, revision));
@@ -582,7 +595,7 @@ fn a_different_request_gets_a_new_generation() {
     let bench = Bench::new();
     let loader = bench.loader();
     let slot = ImageSlot::new();
-    loader.load_into(&slot, ImageRequest::new("https://example.com/a.png"));
+    load(&loader, &slot, ImageRequest::new("https://example.com/a.png"));
     for (n, request) in [
         ImageRequest::new("https://example.com/b.png"),
         ImageRequest::new("https://example.com/b.png").size(SizeSpec::Fixed(Size::new(32, 32))),
@@ -592,7 +605,7 @@ fn a_different_request_gets_a_new_generation() {
     .into_iter()
     .enumerate()
     {
-        assert_eq!(loader.load_into(&slot, request), LoadStart::Started { generation: n as u64 + 2 });
+        assert_eq!(load(&loader, &slot, request).generation(), Some(n as u64 + 2));
     }
     assert!(matches!(slot.state(), ImageState::Success { .. }));
 }
@@ -655,11 +668,11 @@ fn a_partition_change_clears_the_last_good_image() {
     let bench = Bench::new();
     let loader = bench.loader();
     let slot = ImageSlot::new();
-    loader.load_into(&slot, ImageRequest::new("https://example.com/a.png").partition("alice"));
+    load(&loader, &slot, ImageRequest::new("https://example.com/a.png").partition("alice"));
     assert!(slot.snapshot().last_good.is_some());
 
     let failing = bench.builder(bench.components(true)).build();
-    failing.load_into(&slot, ImageRequest::new("https://example.com/b.png").partition("alice"));
+    load(&failing, &slot, ImageRequest::new("https://example.com/b.png").partition("alice"));
     let snapshot = slot.snapshot();
     assert!(matches!(snapshot.state, ImageState::Error { .. }));
     assert!(snapshot.last_good.is_some(), "same partition: the last good image stays");
@@ -700,7 +713,7 @@ fn the_memory_cache_never_answers_across_partitions() {
 fn a_null_request_skips_the_loading_state() {
     let bench = Bench::new();
     let slot = ImageSlot::new();
-    bench.loader().load_into(&slot, ImageRequest::null());
+    load(&bench.loader(), &slot, ImageRequest::null());
     assert!(matches!(slot.state(), ImageState::Error { error: LoadError::NullData }));
     assert_eq!(slot.revision(), 2, "begin, then the error; no loading state");
 }
@@ -709,7 +722,7 @@ fn a_null_request_skips_the_loading_state() {
 #[test]
 fn try_snapshot_does_not_wait() {
     let slot = ImageSlot::new();
-    let guard = slot.0.lock().unwrap();
+    let guard = slot.0.record.lock().unwrap();
     assert!(slot.try_snapshot().is_none());
     drop(guard);
     assert!(slot.try_snapshot().is_some());

@@ -39,8 +39,7 @@ pub struct MemoryCacheValue {
 /// A memory cache of decoded images. The loader reads it inside the engine, after mapping and
 /// keying, so interceptors see its hits. Coil's `MemoryCache`.
 ///
-/// Methods take `&self`: a cache locks inside, and must never wait long, because #645 reads it from
-/// views.
+/// Methods take `&self`: a cache locks inside, and must never wait long, because a view can read it.
 pub trait MemoryCache: Send + Sync {
     fn get(&self, key: &MemoryCacheKey) -> Option<MemoryCacheValue>;
     fn set(&self, key: MemoryCacheKey, value: MemoryCacheValue);

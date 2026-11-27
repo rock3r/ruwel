@@ -33,9 +33,10 @@ pub trait RequestListener: Send + Sync {
 /// - A step that fails fires no end event for that step; `on_error` follows.
 /// - A request with no data fires only `on_error`.
 /// - `transform_start` and `transform_end` fire once requests have transformations (#642).
-/// - `on_cancel` fires once requests can be cancelled (#645).
+/// - A cancelled request fires `on_cancel` in place of `on_success` or `on_error`. A request
+///   cancelled while queued fires only `on_cancel`.
 ///
-/// Listeners must be `Send + Sync`: #645 runs them on the loader's workers.
+/// Listeners must be `Send + Sync`: they run on the loader's workers.
 pub trait EventListener: Send + Sync {
     fn on_start(&self, _request: &ImageRequest) {}
     fn resolve_size_start(&self, _request: &ImageRequest, _size: &SizeSpec) {}

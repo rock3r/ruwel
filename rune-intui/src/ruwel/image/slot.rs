@@ -3,11 +3,18 @@
 //! A slot is a shared handle to a small locked record: the current request, its partition, its
 //! generation, its state, a revision number and the last good image. An equal request starts
 //! nothing. A different request gets a new generation, and a result for an older generation is
-//! dropped. #645 delivers results from workers and wakes windows; #634 adds presentations.
+//! dropped. The loader's workers write the record and wake every window (#645). #634 adds
+//! presentations.
+//!
+//! The slot keeps the handle of its current request. A new request for another generation cancels
+//! the old one, as Coil cancels a target's old request. Dropping the last clone of a slot cancels
+//! its request too: Rune has no event when an element leaves the tree, so the app's state, which
+//! owns the slot, is where a request's life ends.
+use super::dispatch::RequestHandle;
 use super::request::ImageRequest;
 use super::result::{DataSource, ImageResult, LoadError};
 use rune::Image;
-use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError, Weak};
 
 /// What a slot shows. Coil's `AsyncImagePainter.State`.
 #[derive(Clone, Debug, Default)]
@@ -22,6 +29,9 @@ pub enum ImageState {
     Success { image: Image, data_source: DataSource },
     /// The request failed.
     Error { error: LoadError },
+    /// The request was cancelled. Coil leaves its target as it was; Ruwel reports the cancel, so a
+    /// view stops its loading indicator (#645).
+    Cancelled,
 }
 
 /// A copy of a slot's record.
@@ -41,14 +51,72 @@ pub struct SlotSnapshot {
     pub last_good: Option<Image>,
 }
 
+#[derive(Default)]
+pub(super) struct SlotInner {
+    pub(super) record: Mutex<SlotSnapshot>,
+    /// The current request's handle.
+    active: Mutex<Option<RequestHandle>>,
+}
+
+impl Drop for SlotInner {
+    fn drop(&mut self) {
+        if let Some(handle) = self.active.get_mut().unwrap_or_else(|e| e.into_inner()).take() {
+            handle.cancel();
+        }
+    }
+}
+
 /// Where a request's result lands. Clones share the record. See the module docs.
 #[derive(Clone, Default)]
-pub struct ImageSlot(pub(super) Arc<Mutex<SlotSnapshot>>);
+pub struct ImageSlot(pub(super) Arc<SlotInner>);
+
+/// A slot that a queued job holds without keeping it alive.
+#[derive(Clone)]
+pub(super) struct WeakSlot(Weak<SlotInner>);
+
+impl WeakSlot {
+    pub(super) fn upgrade(&self) -> Option<ImageSlot> { self.0.upgrade().map(ImageSlot) }
+}
 
 impl ImageSlot {
     pub fn new() -> Self { Self::default() }
 
-    fn lock(&self) -> MutexGuard<'_, SlotSnapshot> { self.0.lock().unwrap_or_else(|e| e.into_inner()) }
+    fn lock(&self) -> MutexGuard<'_, SlotSnapshot> { self.0.record.lock().unwrap_or_else(|e| e.into_inner()) }
+
+    pub(super) fn downgrade(&self) -> WeakSlot { WeakSlot(Arc::downgrade(&self.0)) }
+
+    /// [`begin`](Self::begin), then `start` the request for the new generation and keep its
+    /// handle, all under the slot's handle lock. So two threads that load into one slot at once
+    /// cannot install their handles in the other order: the newest generation's handle always
+    /// wins. The old handle is cancelled after the lock is released.
+    ///
+    /// An equal request starts again only when the slot's current request was cancelled and
+    /// `retry` is true (the loader has not shut down). The handle says whether the current
+    /// generation was cancelled; the state cannot, because it stays `Cancelled` while a retry
+    /// waits in the queue.
+    pub(super) fn begin_with(&self, request: &ImageRequest, retry: bool, start: impl FnOnce(u64) -> RequestHandle) -> Option<(u64, RequestHandle)> {
+        let mut active = self.0.active.lock().unwrap_or_else(|e| e.into_inner());
+        let again = retry && active.as_ref().is_some_and(RequestHandle::is_cancelled);
+        let generation = self.begin_inner(request, again)?;
+        let handle = start(generation);
+        let old = active.replace(handle.clone());
+        drop(active);
+        if let Some(old) = old {
+            old.cancel();
+        }
+        Some((generation, handle))
+    }
+
+    /// The current request's handle, if a loader runs one for this slot.
+    pub fn request_handle(&self) -> Option<RequestHandle> { self.0.active.lock().unwrap_or_else(|e| e.into_inner()).clone() }
+
+    /// Cancels the current request. The state becomes `Cancelled` at once, unless the request
+    /// already ended.
+    pub fn cancel(&self) {
+        if let Some(handle) = self.request_handle() {
+            handle.cancel();
+        }
+    }
 
     /// A copy of the record.
     pub fn snapshot(&self) -> SlotSnapshot { self.lock().clone() }
@@ -56,7 +124,7 @@ impl ImageSlot {
     /// A copy of the record, or `None` if another thread holds the lock. A view uses it, so that it
     /// never waits.
     pub fn try_snapshot(&self) -> Option<SlotSnapshot> {
-        match self.0.try_lock() {
+        match self.0.record.try_lock() {
             Ok(record) => Some(record.clone()),
             Err(TryLockError::Poisoned(e)) => Some(e.into_inner().clone()),
             Err(TryLockError::WouldBlock) => None,
@@ -69,10 +137,14 @@ impl ImageSlot {
 
     /// Records `request` as the slot's request. Returns `None` when the slot already has an equal
     /// request: nothing starts. Otherwise returns the new generation. A request in another
-    /// partition clears the last good image at once.
-    pub fn begin(&self, request: &ImageRequest) -> Option<u64> {
+    /// partition clears the last good image at once. `load_into` also starts an equal request
+    /// again after a cancel (see `begin_with`).
+    pub fn begin(&self, request: &ImageRequest) -> Option<u64> { self.begin_inner(request, false) }
+
+    /// [`begin`](Self::begin); with `again`, an equal request also gets a new generation.
+    fn begin_inner(&self, request: &ImageRequest, again: bool) -> Option<u64> {
         let mut record = self.lock();
-        if record.request.as_ref() == Some(request) {
+        if !again && record.request.as_ref() == Some(request) {
             return None;
         }
         if record.partition != request.partition {
@@ -112,6 +184,18 @@ impl ImageSlot {
             }
             ImageResult::Error(e) => ImageState::Error { error: e.error.clone() },
         };
+        record.revision += 1;
+        true
+    }
+
+    /// The request of `generation` was cancelled. Returns false, and changes nothing, for an older
+    /// generation.
+    pub(super) fn cancelled(&self, generation: u64) -> bool {
+        let mut record = self.lock();
+        if record.generation != generation {
+            return false;
+        }
+        record.state = ImageState::Cancelled;
         record.revision += 1;
         true
     }

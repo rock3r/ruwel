@@ -1,0 +1,527 @@
+//! The dispatcher: runs requests off the UI thread, cancels them, and wakes every window when a
+//! result lands (#645).
+//!
+//! - A queue of jobs, and at most `max_workers` worker tasks on `rune::task::spawn`. A worker takes
+//!   jobs until the queue is empty, then ends. A new worker starts only while fewer than
+//!   `max_workers` run, so a burst of requests never takes more of Rune's task threads than that.
+//!   Rune's pool starts a new thread whenever every thread is busy (`rune-core/src/task/pool.rs`),
+//!   so the limit is the dispatcher's job.
+//! - A job is only work that can run now. A worker never waits for another job.
+//! - A cancelled job that is still queued becomes a cancel notice at the front of the queue. A
+//!   worker fires its cancel events and moves on; the pipeline never runs.
+//! - Each window registers its waker. A worker calls every registered waker after it writes a
+//!   slot.
+//!
+//! Coil 3.2.0 runs a request in a coroutine (`RealImageLoader.kt:64-72`). Its `Disposable`
+//! (`request/Disposable.kt`) cancels the job, and a cancel fires `onCancel` on the event listener
+//! and then on the request's listener (`RealImageLoader.kt:151-154`, `208-217`).
+use super::listener::EventListenerFactory;
+use super::request::ImageRequest;
+use super::result::{ErrorResult, ImageResult, LoadError};
+use super::slot::{ImageSlot, WeakSlot};
+use super::ImageLoader;
+use rune::Waker;
+use std::collections::VecDeque;
+use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
+
+/// The default number of workers: Coil's limit on parallel decodes on the JVM
+/// (`ImageLoader.Builder.bitmapFactoryMaxParallelism`, 4), which is also Rune's decoder count on a
+/// machine with 4 or more cores (`DECODERS`).
+pub const DEFAULT_MAX_WORKERS: usize = 4;
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
+
+/// A flag that says a request was cancelled. Fetchers and decoders that run for a long time read
+/// it from [`Options::cancel`](super::Options::cancel) and stop early. Clones share the flag.
+#[derive(Clone, Default)]
+pub struct CancelToken(Arc<AtomicBool>);
+
+impl CancelToken {
+    pub fn new() -> Self { Self::default() }
+    pub fn is_cancelled(&self) -> bool { self.0.load(Ordering::Acquire) }
+    pub(super) fn cancel(&self) { self.0.store(true, Ordering::Release) }
+}
+
+impl fmt::Debug for CancelToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "CancelToken({})", self.is_cancelled()) }
+}
+
+/// Where a request is. One state machine for each request; every change goes through
+/// [`Ticket::phase`]'s lock, in the order phase, then slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    Queued,
+    Running,
+    /// The slot has the result; the success or error events still run. A cancel changes nothing
+    /// now, but the request has not ended yet: Coil's job ends after its listeners.
+    Delivering,
+    Done,
+    Cancelled,
+}
+
+/// What a handle and its job share.
+pub(super) struct Ticket {
+    phase: Mutex<Phase>,
+    ended: Condvar,
+    pub(super) token: CancelToken,
+    /// The slot and generation the result goes to, if any.
+    target: Option<(WeakSlot, u64)>,
+    dispatcher: Weak<Dispatcher>,
+    id: u64,
+}
+
+impl Ticket {
+    /// The target slot and generation, while the app still holds the slot.
+    ///
+    /// Take it before the phase lock, and drop it only after the lock is released. While it is
+    /// held, it can be the slot's last strong reference: dropping it then runs `SlotInner::drop`,
+    /// which cancels the slot's request and takes a phase lock, perhaps this one.
+    fn slot(&self) -> Option<(ImageSlot, u64)> { self.target.as_ref().and_then(|(s, g)| s.upgrade().map(|s| (s, *g))) }
+    fn end(&self, phase: &mut MutexGuard<'_, Phase>, to: Phase) {
+        **phase = to;
+        self.ended.notify_all();
+    }
+}
+
+/// Cancels a request, and tells whether it ended. Coil's `Disposable`. Clones share the request.
+/// Dropping a handle does not cancel the request.
+#[derive(Clone)]
+pub struct RequestHandle(pub(super) Arc<Ticket>);
+
+impl RequestHandle {
+    /// Cancels the request. Coil's `Disposable.dispose`.
+    ///
+    /// - Queued: the request never runs. Its slot reports `Cancelled` at once, and a worker fires
+    ///   the cancel events.
+    /// - Running: its slot reports `Cancelled` at once. The worker sees the cancel at the next step,
+    ///   drops the result and fires the cancel events.
+    /// - Ended: nothing changes.
+    pub fn cancel(&self) { cancel(&self.0) }
+
+    /// True once the request was cancelled.
+    pub fn is_cancelled(&self) -> bool { *lock(&self.0.phase) == Phase::Cancelled }
+
+    /// True once the request ended or was cancelled. Coil's `Disposable.isDisposed`.
+    pub fn is_disposed(&self) -> bool { matches!(*lock(&self.0.phase), Phase::Done | Phase::Cancelled) }
+
+    /// The slot generation the request runs for, if it runs for a slot.
+    pub fn generation(&self) -> Option<u64> { self.0.target.as_ref().map(|(_, g)| *g) }
+
+    /// Blocks until the request ended or was cancelled. Not on the web, where the browser's thread
+    /// must never wait, and not on the UI thread.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn wait(&self) {
+        let mut phase = lock(&self.0.phase);
+        while matches!(*phase, Phase::Queued | Phase::Running | Phase::Delivering) {
+            phase = self.0.ended.wait(phase).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+}
+
+impl fmt::Debug for RequestHandle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RequestHandle").field("id", &self.0.id).field("phase", &*lock(&self.0.phase)).finish()
+    }
+}
+
+impl PartialEq for RequestHandle {
+    fn eq(&self, other: &Self) -> bool { Arc::ptr_eq(&self.0, &other.0) }
+}
+
+/// What a job does.
+enum Work {
+    /// Run the pipeline.
+    Run(ImageRequest),
+    /// The request was cancelled while queued: fire its cancel events only.
+    Notice(ImageRequest),
+}
+
+struct Job {
+    ticket: Arc<Ticket>,
+    work: Work,
+    /// `execute`'s caller waits here for the result.
+    reply: Option<Sender<ImageResult>>,
+}
+
+#[derive(Default)]
+struct Queue {
+    jobs: VecDeque<Job>,
+    /// Workers that run now.
+    workers: usize,
+    /// The most workers that ever ran at once.
+    peak_workers: usize,
+    /// The requests that run now, so that `shutdown` can cancel them.
+    running: Vec<Arc<Ticket>>,
+    shut_down: bool,
+    next_id: u64,
+}
+
+/// The queue, the worker count and the registered wakers of one loader.
+pub(super) struct Dispatcher {
+    queue: Mutex<Queue>,
+    max_workers: usize,
+    wakers: Mutex<Vec<(u64, Waker)>>,
+    next_waker: Mutex<u64>,
+    /// The loader's listener factory, for cancel notices.
+    listeners: Arc<dyn EventListenerFactory>,
+    /// Tests set it to act as if Rune had no task thread to give.
+    #[cfg(test)]
+    pub(super) fail_spawn: std::sync::atomic::AtomicBool,
+}
+
+thread_local! {
+    /// True on a dispatcher worker. `execute` from a worker (an interceptor, a fetcher) runs in
+    /// place, so that it never waits for a worker that it holds itself.
+    static ON_WORKER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+impl Dispatcher {
+    pub(super) fn new(max_workers: usize, listeners: Arc<dyn EventListenerFactory>) -> Arc<Self> {
+        Arc::new(Dispatcher {
+            queue: Mutex::default(),
+            max_workers: max_workers.max(1),
+            wakers: Mutex::default(),
+            next_waker: Mutex::new(0),
+            listeners,
+            #[cfg(test)]
+            fail_spawn: Default::default(),
+        })
+    }
+
+    pub(super) fn max_workers(&self) -> usize { self.max_workers }
+    pub(super) fn peak_workers(&self) -> usize { lock(&self.queue).peak_workers }
+    pub(super) fn is_shut_down(&self) -> bool { lock(&self.queue).shut_down }
+
+    /// Queues `request`, and starts a worker if fewer than the limit run.
+    pub(super) fn enqueue(
+        self: &Arc<Self>,
+        loader: &ImageLoader,
+        request: ImageRequest,
+        target: Option<(&ImageSlot, u64)>,
+        reply: Option<Sender<ImageResult>>,
+    ) -> RequestHandle {
+        let mut q = lock(&self.queue);
+        q.next_id += 1;
+        // After `shutdown`, a request is cancelled at once, as in a cancelled Coil scope: it is
+        // queued as a notice, so a worker fires its cancel events.
+        let shut_down = q.shut_down;
+        let ticket = Arc::new(Ticket {
+            phase: Mutex::new(if shut_down { Phase::Cancelled } else { Phase::Queued }),
+            ended: Condvar::new(),
+            token: CancelToken::new(),
+            target: target.map(|(slot, g)| (slot.downgrade(), g)),
+            dispatcher: Arc::downgrade(self),
+            id: q.next_id,
+        });
+        let mut wrote = false;
+        let work = if shut_down {
+            ticket.token.cancel();
+            if let Some((slot, g)) = target {
+                wrote = slot.cancelled(g);
+            }
+            Work::Notice(request)
+        } else {
+            Work::Run(request)
+        };
+        q.jobs.push_back(Job { ticket: ticket.clone(), work, reply });
+        // `start_worker` releases the queue lock, so the wake runs outside it.
+        self.start_worker(q, loader);
+        if wrote {
+            self.wake_all();
+        }
+        RequestHandle(ticket)
+    }
+
+    /// Starts one more worker, if fewer than the limit run and a job waits.
+    fn start_worker(self: &Arc<Self>, mut q: MutexGuard<'_, Queue>, loader: &ImageLoader) {
+        // Every running worker is busy: a worker ends as soon as it finds the queue empty.
+        if q.workers >= self.max_workers {
+            return;
+        }
+        q.workers += 1;
+        q.peak_workers = q.peak_workers.max(q.workers);
+        drop(q);
+        let (me, loader) = (self.clone(), loader.clone());
+        #[cfg(test)]
+        let spawned = if self.fail_spawn.load(Ordering::SeqCst) {
+            Err(std::io::Error::other("test: no task thread"))
+        } else {
+            rune::task::spawn("ruwel image loader", move || me.work(&loader))
+        };
+        #[cfg(not(test))]
+        let spawned = rune::task::spawn("ruwel image loader", move || me.work(&loader));
+        if spawned.is_err() {
+            // No thread to give. Another worker takes the job if one runs; otherwise the job ends
+            // with an error, so that nobody waits for it for ever, and the windows show it.
+            let mut q = lock(&self.queue);
+            q.workers -= 1;
+            if q.workers == 0 {
+                let jobs: Vec<Job> = q.jobs.drain(..).collect();
+                drop(q);
+                let mut wrote = false;
+                for job in jobs {
+                    wrote |= fail_unstarted(job);
+                }
+                if wrote {
+                    self.wake_all();
+                }
+            }
+        }
+    }
+
+    /// A worker: takes jobs until the queue is empty.
+    fn work(self: &Arc<Self>, loader: &ImageLoader) {
+        ON_WORKER.with(|w| w.set(true));
+        loop {
+            let job = {
+                let mut q = lock(&self.queue);
+                match q.jobs.pop_front() {
+                    Some(job) => {
+                        if matches!(job.work, Work::Run(_)) {
+                            q.running.push(job.ticket.clone());
+                        }
+                        job
+                    }
+                    None => {
+                        q.workers -= 1;
+                        break;
+                    }
+                }
+            };
+            let ticket = job.ticket.clone();
+            run_job(self, loader, job);
+            lock(&self.queue).running.retain(|t| !Arc::ptr_eq(t, &ticket));
+        }
+        ON_WORKER.with(|w| w.set(false));
+    }
+
+    /// Runs `request` in place, on the calling thread, for `execute` on a worker. It still counts
+    /// as a running request: `shutdown` cancels it, and after `shutdown` it does not start.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn run_in_place(self: &Arc<Self>, loader: &ImageLoader, request: ImageRequest) -> ImageResult {
+        let ticket = {
+            let mut q = lock(&self.queue);
+            if q.shut_down {
+                drop(q);
+                fire_cancel(&*self.listeners, &request);
+                return cancelled(request);
+            }
+            q.next_id += 1;
+            let ticket = Arc::new(Ticket {
+                phase: Mutex::new(Phase::Running),
+                ended: Condvar::new(),
+                token: CancelToken::new(),
+                target: None,
+                dispatcher: Arc::downgrade(self),
+                id: q.next_id,
+            });
+            q.running.push(ticket.clone());
+            ticket
+        };
+        let result = loader.run(request, &ticket);
+        lock(&self.queue).running.retain(|t| !Arc::ptr_eq(t, &ticket));
+        result
+    }
+
+    /// Cancels every queued and running request. Later requests are cancelled at once.
+    pub(super) fn shutdown(&self) {
+        let tickets: Vec<Arc<Ticket>> = {
+            let mut q = lock(&self.queue);
+            q.shut_down = true;
+            q.jobs.iter().filter(|j| matches!(j.work, Work::Run(_))).map(|j| j.ticket.clone()).chain(q.running.iter().cloned()).collect()
+        };
+        for ticket in tickets {
+            cancel(&ticket);
+        }
+    }
+
+    pub(super) fn register_waker(self: &Arc<Self>, waker: Waker) -> WakerRegistration {
+        let id = {
+            let mut next = lock(&self.next_waker);
+            *next += 1;
+            *next
+        };
+        lock(&self.wakers).push((id, waker));
+        WakerRegistration { dispatcher: Arc::downgrade(self), id }
+    }
+
+    pub(super) fn waker_count(&self) -> usize { lock(&self.wakers).len() }
+
+    /// Calls every registered waker, outside the lock.
+    pub(super) fn wake_all(&self) {
+        let wakers: Vec<Waker> = lock(&self.wakers).iter().map(|(_, w)| w.clone()).collect();
+        for wake in wakers {
+            wake();
+        }
+    }
+}
+
+/// True on a dispatcher worker.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn on_worker() -> bool { ON_WORKER.with(|w| w.get()) }
+
+/// A window's registration with the loader. Each window registers its own waker, because a Rune
+/// waker wakes one window only. Dropping the registration removes the waker.
+#[must_use = "dropping the registration removes the waker"]
+pub struct WakerRegistration {
+    dispatcher: Weak<Dispatcher>,
+    id: u64,
+}
+
+impl Drop for WakerRegistration {
+    fn drop(&mut self) {
+        if let Some(d) = self.dispatcher.upgrade() {
+            lock(&d.wakers).retain(|(id, _)| *id != self.id);
+        }
+    }
+}
+
+impl fmt::Debug for WakerRegistration {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "WakerRegistration({})", self.id) }
+}
+
+/// Runs one job on a worker.
+fn run_job(dispatcher: &Arc<Dispatcher>, loader: &ImageLoader, job: Job) {
+    let Job { ticket, work, reply } = job;
+    match work {
+        Work::Notice(request) => {
+            fire_cancel(&*dispatcher.listeners, &request);
+            if let Some(reply) = reply {
+                let _ = reply.send(cancelled(request));
+            }
+        }
+        Work::Run(request) => {
+            {
+                let mut phase = lock(&ticket.phase);
+                if *phase != Phase::Queued {
+                    // Cancelled after the pop: `cancel` found no queued job to turn into a notice,
+                    // so this worker fires the cancel events.
+                    drop(phase);
+                    fire_cancel(&*dispatcher.listeners, &request);
+                    if let Some(reply) = reply {
+                        let _ = reply.send(cancelled(request));
+                    }
+                    return;
+                }
+                *phase = Phase::Running;
+            }
+            // The worker keeps the slot weakly while it runs, so that the app can drop it.
+            let result = loader.run(request, &ticket);
+            if let Some(reply) = reply {
+                let _ = reply.send(result);
+            }
+        }
+    }
+}
+
+/// Ends a running request: writes the slot and wakes the windows, unless the request was
+/// cancelled. Returns false for a cancelled request; the caller then fires the cancel events in
+/// place of the result's.
+pub(super) fn complete(loader: &ImageLoader, ticket: &Ticket, result: &ImageResult) -> bool {
+    let slot = ticket.slot();
+    let wrote = {
+        let mut phase = lock(&ticket.phase);
+        if *phase == Phase::Cancelled {
+            return false;
+        }
+        let wrote = slot.as_ref().is_some_and(|(slot, g)| slot.finish(*g, result));
+        *phase = Phase::Delivering;
+        wrote
+    };
+    drop(slot);
+    if wrote {
+        loader.wake_windows();
+    }
+    true
+}
+
+/// The success or error events ran: the request ended.
+pub(super) fn delivered(ticket: &Ticket) {
+    let mut phase = lock(&ticket.phase);
+    ticket.end(&mut phase, Phase::Done);
+}
+
+/// The worker saw the cancel; it reports it the way every cancel ends.
+pub(super) fn cancelled(request: ImageRequest) -> ImageResult { ImageResult::Error(ErrorResult { request, error: LoadError::Cancelled }) }
+
+/// Fires the cancel events: the event listener first, then the request's listener
+/// (`RealImageLoader.kt:208-217`).
+pub(super) fn fire_cancel(listeners: &dyn EventListenerFactory, request: &ImageRequest) {
+    listeners.create(request).on_cancel(request);
+    if let Some(l) = &request.listener {
+        l.on_cancel(request);
+    }
+}
+
+fn cancel(ticket: &Arc<Ticket>) {
+    let slot = ticket.slot();
+    let mut phase = lock(&ticket.phase);
+    let was = *phase;
+    if !matches!(was, Phase::Queued | Phase::Running) {
+        drop(phase);
+        return;
+    }
+    ticket.token.cancel();
+    ticket.end(&mut phase, Phase::Cancelled);
+    let wrote = slot.as_ref().is_some_and(|(s, g)| s.cancelled(*g));
+    drop(phase);
+    // Before the queue lock: dropping the slot can cancel another request, which takes it.
+    drop(slot);
+    let Some(dispatcher) = ticket.dispatcher.upgrade() else { return };
+    if was == Phase::Queued {
+        // The job becomes a notice at the front of the queue: a worker fires the cancel events
+        // next, and the pipeline never runs.
+        let mut q = lock(&dispatcher.queue);
+        if let Some(i) = q.jobs.iter().position(|j| Arc::ptr_eq(&j.ticket, ticket)) {
+            let mut job = q.jobs.remove(i).expect("found");
+            job.work = match job.work {
+                Work::Run(r) | Work::Notice(r) => Work::Notice(r),
+            };
+            q.jobs.push_front(job);
+        }
+        // No worker to start: a queued job always has one, since a worker ends only when it
+        // finds the queue empty.
+        drop(q);
+    }
+    if wrote {
+        dispatcher.wake_all();
+    }
+}
+
+/// A job that no worker can run: it ends with an error. Returns whether it changed its slot.
+fn fail_unstarted(job: Job) -> bool {
+    let Job { ticket, work, reply } = job;
+    let request = match work {
+        Work::Run(r) | Work::Notice(r) => r,
+    };
+    let error = LoadError::Dispatch("no task thread to run the request".into());
+    let result = ImageResult::Error(ErrorResult { request, error });
+    let slot = ticket.slot();
+    let mut phase = lock(&ticket.phase);
+    let mut wrote = false;
+    if matches!(*phase, Phase::Queued | Phase::Running) {
+        if let Some((slot, g)) = &slot {
+            wrote = slot.finish(*g, &result);
+        }
+        ticket.end(&mut phase, Phase::Done);
+    }
+    drop(phase);
+    drop(slot);
+    if let Some(reply) = reply {
+        let _ = reply.send(result);
+    }
+    wrote
+}
+
+/// Shows the loading state, unless the request was cancelled. Returns whether the slot changed.
+pub(super) fn start(ticket: &Ticket, placeholder: Option<rune::Image>) -> bool {
+    let slot = ticket.slot();
+    let phase = lock(&ticket.phase);
+    let wrote = *phase != Phase::Cancelled && slot.as_ref().is_some_and(|(slot, g)| slot.start(*g, placeholder));
+    drop(phase);
+    drop(slot);
+    wrote
+}

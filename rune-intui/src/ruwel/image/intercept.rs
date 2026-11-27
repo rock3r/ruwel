@@ -30,6 +30,7 @@ pub struct Chain<'a> {
     pub(crate) size: Size,
     pub(crate) listener: &'a dyn EventListener,
     pub(crate) is_placeholder_cached: bool,
+    pub(crate) cancel: &'a super::CancelToken,
 }
 
 impl<'a> Chain<'a> {
@@ -41,6 +42,8 @@ impl<'a> Chain<'a> {
     pub fn loader(&self) -> &ImageLoader { self.loader }
     /// The request's event listener.
     pub fn event_listener(&self) -> &dyn EventListener { self.listener }
+    /// True once the request was cancelled. An interceptor that waits or loops checks it.
+    pub fn is_cancelled(&self) -> bool { self.cancel.is_cancelled() }
 
     /// The chain with `request` in place of the current request.
     pub fn with_request(mut self, request: ImageRequest) -> Self {
@@ -73,8 +76,15 @@ impl<'a> Chain<'a> {
 /// Map, key, read the memory cache, and on a miss fetch, decode and write the memory cache
 /// (`EngineInterceptor.kt:51-103`).
 fn engine(chain: Chain<'_>) -> ImageResult {
-    let Chain { loader, request, size, listener, is_placeholder_cached, .. } = chain;
-    let options = Options::new(&request, size);
+    let Chain { loader, request, size, listener, is_placeholder_cached, cancel, .. } = chain;
+    let mut options = Options::new(&request, size);
+    options.cancel = cancel.clone();
+    // Each step starts only if the request was not cancelled (#645). Coil's coroutine stops at its
+    // next suspension point.
+    let cancelled = |request: ImageRequest| ImageResult::Error(ErrorResult { request, error: LoadError::Cancelled });
+    if cancel.is_cancelled() {
+        return cancelled(request);
+    }
 
     // Map (`EngineInterceptor.kt:60-63`).
     listener.map_start(&request, &request.data);
@@ -104,6 +114,10 @@ fn engine(chain: Chain<'_>) -> ImageResult {
         Ok(e) => e,
         Err(error) => return ImageResult::Error(ErrorResult { request, error }),
     };
+    // A cancelled request writes nothing to the memory cache.
+    if cancel.is_cancelled() {
+        return cancelled(request);
+    }
 
     // Write the memory cache (`MemoryCacheService.kt:198-218`).
     let stored = match (&cache_key, loader.memory_cache()) {
@@ -167,6 +181,9 @@ fn execute(loader: &ImageLoader, request: &ImageRequest, mapped: &ImageData, opt
             return Err(LoadError::NoFetcher(format!("{mapped:?}")));
         };
         start = index + 1;
+        if options.cancel.is_cancelled() {
+            return Err(LoadError::Cancelled);
+        }
         listener.fetch_start(request, &*fetcher, options);
         let result = fetcher.fetch()?;
         listener.fetch_end(request, &*fetcher, options, result.as_ref());
@@ -198,6 +215,9 @@ fn decode(
             return Err(LoadError::NoDecoder(format!("{mapped:?}")));
         };
         start = index + 1;
+        if options.cancel.is_cancelled() {
+            return Err(LoadError::Cancelled);
+        }
         listener.decode_start(request, &*decoder, options);
         let result = decoder.decode()?;
         listener.decode_end(request, &*decoder, options, result.as_ref());

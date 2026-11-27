@@ -7,9 +7,11 @@
 //! - [`EventListener`]: hears every step of every request.
 //! - [`ImageSlot`]: where a result lands, in place of Coil's `Target`.
 //!
-//! The pipeline runs on the calling thread. #645 adds the dispatcher and cancellation, #627 the
-//! memory cache, #628 size resolution and #630 the fetchers. See `docs/image-loading.md`.
+//! Requests run on the loader's workers, off the UI thread (#645). A worker writes each result into
+//! its slot and wakes every registered window. #627 adds the memory cache, #628 size resolution and
+//! #630 the fetchers. See `docs/image-loading.md`.
 mod components;
+mod dispatch;
 mod intercept;
 mod listener;
 mod loader;
@@ -21,6 +23,7 @@ mod slot;
 mod tests;
 
 pub use components::{ComponentRegistry, DecodeResult, Decoder, DecoderFactory, FetchResult, Fetcher, FetcherFactory, ImageSource, Keyer, Mapper, SourceFetchResult};
+pub use dispatch::{CancelToken, DEFAULT_MAX_WORKERS, RequestHandle, WakerRegistration};
 pub use intercept::{Chain, Interceptor};
 pub use listener::{EventListener, EventListenerFactory, NoEvents, RequestListener};
 pub use loader::{ImageLoader, ImageLoaderBuilder, LoadStart};
