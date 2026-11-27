@@ -74,6 +74,79 @@ The tolerance of 4 was calibrated on this Mac (Apple M1 Max, 2x on-screen golden
 renders, every text control of every current fixture measures 0: 264 controls in 40 scenes. With
 the dark disabled radio label drawn in gray 7 instead of gray 8, the label measures 23.
 
+### Anti-aliasing on edges
+
+Ruwel draws through Rune, so its anti-aliasing is never exactly Skia's: the same edge spreads its
+coverage over its pixels a little differently (#671). So the chrome, the glyph and the image of a
+control are each lenient on their edges, when the comparator can show that the edges are in the
+same place as Jewel's:
+
+1. An **edge pixel** lies within a pixel of a change of colour in Jewel's frame: more than 24
+   levels across its 3 by 3 neighbourhood. Other pixels are judged as before.
+2. The comparator measures how far the edges moved. Each edge pixel's coverage is its place between
+   the two colours its edge lies between in Jewel's frame: across the edge, along the brightness
+   gradient, the darkest pixel one or two steps to the darker side and the brightest one or two
+   steps to the brighter side. So a stroke nearby, of another colour, does not set the scale.
+   Where an edge moves by `d` towards its brighter side, the coverage summed across the edge drops
+   by `d` per pixel of edge length. So at each edge point the move is the coverage lost, divided
+   by the coverage gradient summed, over the edge pixels within 3.5 px on the same edge: edge
+   points that touch and face the same way. The two sides of a ring face opposite ways, so a ring
+   that grows does not cancel out, and two parallel strokes are two edges, however near.
+3. It also measures how each stroke or shape changed width: each edge point is paired with the
+   nearest edge point that faces it on each side, across the shape or the stroke and across the
+   gap, at any distance along its normal, and the two moves of each pair are added. A shift moves
+   them by opposite amounts; a wider stroke moves them the same way. A centred stroke a quarter pixel
+   wider moves each side by only an eighth, so the move check alone does not see it. Two
+   rasterizers of the same stroke disagree by turns along it, so the width change is averaged over
+   10 px along the contour, for each side on its own: walking from edge point to touching edge point that faces the same way. Two bars joined by a crossbar far away are one edge, but their widths are not averaged together, so one bar wider and the other narrower still fails. That is the check's resolution: a stroke a quarter pixel wider over 14 px
+   of its length or more fails; over 12 px or less, the change is averaged away. Over shorter
+   stretches, real rasterizer differences (up to 0.25 px) and a local quarter pixel (0.27 px) read
+   alike.
+4. The edges are in the same place when no local move and no width change is more than **0.175
+   device pixels**, no pixel is solid on one side and less than half covered on the other, and no
+   edge pixel without a coverage gradient changes its coverage by more than 0.1. Such a pixel is
+   the middle of a line one pixel wide: its coverage is the line's width, but it has no edge
+   position for the move and width checks. Its coverage is also taken between the colours of its
+   own 3 by 3 neighbourhood, the line's and its background's, so that a darker shape nearby does
+   not shrink the scale. A gray line that touches a black one is the one case the frame cannot
+   tell from anti-aliasing between black and white.
+
+   No edge pixel may lie beyond the two colours of its edge, in either frame, by more than 2/255
+   of the coverage between them. That hides at most 0.02 px of width at any contrast. The limit is
+   in coverage, not in colour levels: between white and gray 207, two levels are 0.04 of coverage.
+   A stroke too thin to have a solid pixel, such as a bar 1.5 px wide, has only partly covered
+   pixels beside its edge pixels. Then an edge pixel can be darker than the "dark" colour that
+   step 2 found, its coverage clamps, and a change of width hides. A bar 1.5 px wide made a
+   quarter pixel wider read 0.17 px of width before this check, and a bar 1.875 px wide, whose
+   darkest pixels are gray 16, read 0.13 px with a tolerance of 16 levels. Now the rule does not
+   apply to either.
+5. Then each edge pixel that the comparator measured (not one on the frame's border) and that
+   differs by at most **48 levels** is let through, if Jewel's and Ruwel's pixels both lie within
+   16 levels of the blend of the two colours whose coverage step 2 measured there. Then every
+   change let through is a change of that coverage, which steps 2 to 4 judged. A pixel of another
+   colour, or where three colours meet, keeps the strict comparison. A pixel let through counts as
+   matching in `chrome_ratio`, and as 0 in `glyph_mean_delta` and `image_mean_delta`. Every other pixel still
+   counts, and so does every pixel when the edges moved.
+
+The limits come from the tests in `rune-intui/src/bin/parity/edges.rs`, which draw shapes at 2x
+with resvg and with Ruwel's port of Skia's rasterizer (`icons::analytic`), and exact bars. The same
+shapes from the two rasterizers move by at most 0.10 locally and change width by at most 0.10. A bar
+a quarter pixel wider changes width by 0.27, shapes moved by a quarter pixel move by 0.28 and a
+radius half a pixel larger by 0.68; all fail. So does a line one pixel wide narrowed by a quarter
+pixel, a shape 19 px wide a quarter pixel wider, a bar between two narrower gaps a quarter
+pixel wider, and two parallel bars, one wider and one narrower, 6 px or 1 px apart. A gray bar drawn purple, and a stripe
+recoloured next to stripes of other colours (to a third colour, to its neighbour's colour or halfway
+to it), are never let through.
+
+Some rasterizer differences are real width differences, consistent all along the stroke: in a
+headless run, the radio buttons' rings and some of the spinner's segments differ in width by about 0.22 px
+from Jewel's. The rule cannot tell those from a stroke drawn too wide, so they keep their allowances.
+
+The report gives each part that has a difference an `edges` entry: `edge_px`, `mean_move_px`,
+`max_move_px`, `max_width_px`, `flips`, `ridge_changes`, `clipped`, `same_geometry`, `why` when the edges moved, and
+`let_through_px`. The log prints the number of pixels let through in the run (`EDGES (#671): ...`,
+before `FAILED CHECKS`), so the rule cannot grow unseen.
+
 ### Text in more than one colour
 
 A label box can hold text in more than one colour, such as a Got It body with a link (#352). The

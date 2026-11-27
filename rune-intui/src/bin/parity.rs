@@ -30,6 +30,8 @@ use std::{fs::File, path::{Path, PathBuf}};
 
 #[path = "parity/allowed.rs"]
 mod allowed;
+#[path = "parity/edges.rs"]
+mod edges;
 #[path = "parity/jewel_tags.rs"]
 mod jewel_tags;
 #[path = "parity/popup_frames.rs"]
@@ -867,9 +869,9 @@ fn judge_control(n: &Node, rune: RuneFacts, labels: &[(String, [f64; 4])], glyph
         let icon = rune.image.filter(|r| plausible_image(*r, n.b)).map(|r| grown_within(r, MARGIN_PT, n.b));
         icon.or_else(|| glyphs.rect(glyph_role(&n.role, rune.role), n.b)).map(|g| outside_labels(g, &labs))
     };
-    let (mut cn, mut cbad, mut tn, mut tsum, mut tmax) = (0usize, 0usize, 0usize, 0f64, 0u8);
-    let (mut im_n, mut im_sum, mut im_max) = (0usize, 0f64, 0u8);
-    let (mut gn, mut gsum, mut gmax) = (0usize, 0f64, 0u8);
+    let (mut tn, mut tsum, mut tmax) = (0usize, 0f64, 0u8);
+    // Each pixel of the chrome, the glyph and the image, with its difference.
+    let (mut chrome_px, mut glyph_px, mut im_px) = (Vec::<(usize, u8)>::new(), Vec::<(usize, u8)>::new(), Vec::<(usize, u8)>::new());
     let mut text_px = vec![];
     let px = |v: f64| (v * scale).round() as usize;
     let area = shadow_reach(n.b, n.shadow);
@@ -889,12 +891,41 @@ fn judge_control(n: &Node, rune: RuneFacts, labels: &[(String, [f64; 4])], glyph
             // A keyed node inside this one is judged by its own check, not as this one's chrome.
             let in_keyed = n.keyed_inside.iter().any(|k| fx >= k[0] && fx < k[0] + k[2] && fy >= k[1] && fy < k[1] + k[3]);
             if in_keyed && !image && !in_glyph && !in_text { continue; }
-            if image { im_n += 1; im_sum += d as f64; im_max = im_max.max(d); }
-            else if in_glyph { gn += 1; gsum += d as f64; gmax = gmax.max(d); }
-            else if in_text { tn += 1; tsum += d as f64; tmax = tmax.max(d); text_px.push(i); } else { cn += 1; if d > CHROME_TOL { cbad += 1; } }
+            if image { im_px.push((i, d)); }
+            else if in_glyph { glyph_px.push((i, d)); }
+            else if in_text { tn += 1; tsum += d as f64; tmax = tmax.max(d); text_px.push(i); } else { chrome_px.push((i, d)); }
             heat[i * 3] = d.saturating_mul(4); heat[i * 3 + 1] = if in_text { 60 } else { 0 };
         }
     }
+    // Anti-aliasing on edges whose geometry matches Jewel's is let through, up to a cap (#671):
+    // each part (chrome, glyph, image) is judged as a whole, and its let-through pixels count as 0.
+    let (fa, fb) = (edges::Frame { w: a.w, h: a.h, px: &a.px }, edges::Frame { w: b.w, h: b.h, px: &b.px });
+    let mut edge_reports = serde_json::Map::new();
+    let mut lenient = |part: &str, px: &[(usize, u8)], tol: u8| -> Vec<u8> {
+        let mut ds: Vec<u8> = px.iter().map(|p| p.1).collect();
+        if !px.iter().any(|&(_, d)| d > tol) { return ds }
+        let on_edge: Vec<usize> = px.iter().map(|p| p.0).filter(|&i| fa.is_edge(i)).collect();
+        if on_edge.is_empty() { return ds }
+        let fit = edges::fit(fa, fb, &on_edge);
+        let mut let_through = 0;
+        if fit.same {
+            for (k, &(i, d)) in px.iter().enumerate() {
+                if d > tol && d <= edges::EDGE_CAP && fit.measured.contains(&i) && edges::same_colours(fa, fb, i) { ds[k] = 0; let_through += 1; }
+            }
+        }
+        let mut r = fit.json();
+        r["let_through_px"] = json!(let_through);
+        edge_reports.insert(part.to_string(), r);
+        ds
+    };
+    let chrome_d = lenient("chrome", &chrome_px, CHROME_TOL);
+    let glyph_d = lenient("glyph", &glyph_px, CHROME_TOL);
+    let image_d = lenient("image", &im_px, CHROME_TOL);
+    let cn = chrome_d.len();
+    let cbad = chrome_d.iter().filter(|&&d| d > CHROME_TOL).count();
+    let (gn, gsum, gmax) = (glyph_d.len(), glyph_d.iter().map(|&d| d as f64).sum::<f64>(), glyph_px.iter().map(|p| p.1).max().unwrap_or(0));
+    let (im_n, im_sum, im_max) = (image_d.len(), image_d.iter().map(|&d| d as f64).sum::<f64>(), im_px.iter().map(|p| p.1).max().unwrap_or(0));
+    let edge_reports = (!edge_reports.is_empty()).then_some(Value::Object(edge_reports));
     // Text diagnostics: ink centroid (weighted by distance from the fill colour) and ink mass,
     // so "glyphs sit in a different place" separates from "glyphs rasterize differently".
     // A node of a native popup can lie past the frame's edge (#389): no diagnostics where its fill
@@ -926,8 +957,10 @@ fn judge_control(n: &Node, rune: RuneFacts, labels: &[(String, [f64; 4])], glyph
     if image {
         let mean = im_sum / im_n.max(1) as f64;
         let v = ledger.judge(&Target::pixels(&n.key, s, "image_mean_delta"), &Measure::Metric { value: mean, budget: IMAGE_MEAN_BUDGET });
-        return json!({"key": n.key, "rule": "image", "image_px": im_n, "image_mean_delta": allowed::metric_json(mean),
+        let mut out = json!({"key": n.key, "rule": "image", "image_px": im_n, "image_mean_delta": allowed::metric_json(mean),
             "image_max_delta": im_max, "allowed": v.allowed_by.into_iter().collect::<Vec<_>>(), "ok": v.ok});
+        if let Some(e) = edge_reports { out["edges"] = e }
+        return out;
     }
     let chrome_ratio = cbad as f64 / cn.max(1) as f64;
     let text_mean = tsum / tn.max(1) as f64;
@@ -969,6 +1002,7 @@ fn judge_control(n: &Node, rune: RuneFacts, labels: &[(String, [f64; 4])], glyph
         allowed_by.extend(g.allowed_by);
         ok = ok && g.ok;
     }
+    if let Some(e) = edge_reports { out["edges"] = e }
     out["allowed"] = json!(allowed_by);
     out["ok"] = json!(ok);
     out
@@ -1143,6 +1177,7 @@ fn main() {
     }
     for line in golden_lines(&report["goldens"]) { println!("{line}"); }
     for line in geometry_lines(report["visual"].as_array().unwrap()) { println!("{line}"); }
+    println!("{}", edges::summary(report["visual"].as_array().unwrap()));
     println!("FAILED CHECKS: {fails}");
     if fails > 0 { std::process::exit(1); }
 }
