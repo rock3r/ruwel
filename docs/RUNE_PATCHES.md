@@ -1178,3 +1178,27 @@ the browser's WebCodecs `ImageDecoder` API (`crates/rune-image/src/from_url.js`,
   `rune-intui/tests/animated_images.rs` and Google Chrome 158 WebGPU verification check live
   animated GIF and WebP frame transitions and reduced-motion freezing.
 
+## rune-linux-video.patch
+
+Rune 4918969f implements `Player` and `Thumbnails` on macOS (AVFoundation), Windows (Media
+Foundation) and web (`rune-web-video.patch`), leaving Linux on the `unsupported` stub. This patch
+adds Linux video playback, audio playback and still-frame thumbnail extraction via runtime-loaded
+(`dlopen`) system GStreamer 1.x (`crates/rune-media/src/video/linux/{gst.rs, still.rs, decoder.rs,
+mod.rs}`) and layers cleanly on top of `rune-web-video.patch` in `video/{mod.rs, thumbnails.rs,
+tests.rs, thumbnails_tests.rs}`.
+
+- `linux/gst.rs` loads `libgstreamer-1.0.so.0`, `libgstapp-1.0.so.0`, `libgstvideo-1.0.so.0`,
+  `libgobject-2.0.so.0` and `libglib-2.0.so.0` at run time via `libc::dlopen` (zero build-time C
+  headers, zero `pkg-config` calls, zero extra crates), with compile-time layout assertions for
+  `GstMapInfo` and `GstVideoInfo`. If GStreamer or a codec plugin is absent at run time, opening a
+  clip returns a clear `PlayerState::Failed` error.
+- `linux/decoder.rs` drives live `playbin` + `appsink` (`sync=true`) playback with `videoflip`
+  auto-rotation (`video-direction = 8`), `scaletempo` pitch-preserved playback rate, `autoaudiosink`
+  with headless `fakesink` fallback, exact/keyframe seeks, single-frame stepping and looping.
+  After a clip that does not loop ends, the worker keeps the pipeline paused until a new play
+  command (the UI's `playing` going from false to true) or a seek. Set back to PLAYING, an
+  exhausted pipeline posts EOS again, so without this the worker restarts in a busy loop.
+- `linux/still.rs` decodes headless virtual-clock frames and `Thumbnails` batches via `playbin` +
+  `appsink` (`sync=false`) with `videoflip` auto-rotation, outputting NV12 `ByteFrame` for even
+  dimensions (BGRA fallback for odd dimensions).
+

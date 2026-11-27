@@ -106,10 +106,15 @@ fn state_tag(state: &PlayerState) -> u8 {
 
 impl MediaState {
     pub fn new(waker: Waker) -> Self {
+        Self::with_source(waker, video_source())
+    }
+
+    /// Creates a `MediaState` for a specific video `source` (used by tests to exercise error
+    /// states deterministically across platforms).
+    pub fn with_source(waker: Waker, source: MediaSource) -> Self {
         let images = ImageCache::new(waker.clone());
         let gif = images.load(ANIM_GIF);
         let webp = images.load(ANIM_WEBP);
-        let source = video_source();
         let player = Player::new(source.clone());
         player.set_looping(true);
         player.set_waker(waker.clone());
@@ -173,6 +178,21 @@ impl MediaState {
     }
 }
 
+/// Returns an actionable package hint when `err` indicates a missing Linux GStreamer runtime or
+/// codec plugin.
+pub fn missing_codec_hint(err: &str) -> Option<&'static str> {
+    let lower = err.to_ascii_lowercase();
+    if lower.contains("missing a plug-in")
+        || lower.contains("missing a plugin")
+        || lower.contains("no decoder available")
+        || (lower.contains("gstreamer") && lower.contains("not installed"))
+    {
+        Some("Install gstreamer1.0-libav or a working VA-API decoder for H.264 playback.")
+    } else {
+        None
+    }
+}
+
 fn caption(t: &Theme, text_str: String) -> El {
     text(text_str).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info)
 }
@@ -220,12 +240,13 @@ fn status_line(media: Option<&MediaState>) -> String {
     let Some(m) = media else {
         return "Paused · 0.00 / 2.00 s · 320×240 · 0/4 thumbs".into();
     };
+    let thumbs = m.thumbs.frames().iter().filter(|f| f.is_ready()).count();
     let state = match m.player.state() {
         PlayerState::Loading => "Loading".into(),
         PlayerState::Ready => "Paused".into(),
         PlayerState::Playing => "Playing".into(),
         PlayerState::Ended => "Ended".into(),
-        PlayerState::Failed(err) => format!("Failed ({err})"),
+        PlayerState::Failed(_) => return format!("Video unavailable · {thumbs}/4 thumbs"),
         _ => "Idle".into(),
     };
     let time = m.player.time();
@@ -234,7 +255,6 @@ fn status_line(media: Option<&MediaState>) -> String {
         Some((w, h)) => format!("{w}×{h}"),
         None => "320×240".into(),
     };
-    let thumbs = m.thumbs.completed();
     let mut parts = vec![state, format!("{time:.2} / {dur:.2} s"), size];
     if let Some(pts) = m.player.presented_time() {
         parts.push(format!("pts {pts:.3}s"));
@@ -260,24 +280,76 @@ pub fn page<S: HasIx>(
     let muted = media.is_none_or(|m| m.player.muted());
     let looping = media.is_none_or(|m| m.player.looping());
     let rate_idx = media.map_or(1, |m| m.rate_idx);
+    let player_error = media.and_then(|m| match m.player.state() {
+        PlayerState::Failed(err) => Some(err),
+        _ => None,
+    });
 
     let anim_row = row()
         .gap(16.0)
         .child(animated_card(t, "sc_media_gif", "Animated GIF", "Animated GIF", media.map(|m| &m.gif)))
         .child(animated_card(t, "sc_media_webp", "Animated WebP", "Animated WebP", media.map(|m| &m.webp)));
 
-    let mut video_box = el()
-        .key("sc_media_video")
-        .role("img")
-        .label("Video player")
-        .size(280.0, 210.0)
-        .radius(4.0)
-        .border(1.0, t.global_colors.borders.normal);
-    if let Some(m) = media {
-        video_box = video_box.video(&m.player, SurfaceFit::Fit);
+    let video_box = if let Some(err) = player_error {
+        let mut msg_col = col()
+            .key("sc_media_video_error")
+            .w(250.0)
+            .gap(6.0)
+            .child(
+                text("Video unavailable")
+                    .font(rune::TextStyle { weight: 600.0, ..t.body() })
+                    .rounded_lines()
+                    .trim_lines()
+                    .color(t.global_colors.text.error),
+            )
+            .child(
+                text(err.clone())
+                    .font(t.body())
+                    .rounded_lines()
+                    .trim_lines()
+                    .color(t.content_color)
+                    .wrap()
+                    .w(250.0),
+            );
+        if let Some(hint) = missing_codec_hint(&err) {
+            msg_col = msg_col.child(
+                text(hint)
+                    .key("sc_media_video_hint")
+                    .font(t.body())
+                    .rounded_lines()
+                    .trim_lines()
+                    .color(t.global_colors.text.info)
+                    .wrap()
+                    .w(250.0),
+            );
+        }
+        el()
+            .key("sc_media_video")
+            .role("status")
+            .label(format!("Video unavailable: {err}"))
+            .size(280.0, 210.0)
+            .radius(4.0)
+            .fill(placeholder)
+            .border(1.0, t.global_colors.outlines.error)
+            .padding(14.0)
+            .clip_rounded(4.0)
+            .center_y()
+            .child(msg_col)
     } else {
-        video_box = video_box.fill(placeholder);
-    }
+        let mut b = el()
+            .key("sc_media_video")
+            .role("img")
+            .label("Video player")
+            .size(280.0, 210.0)
+            .radius(4.0)
+            .border(1.0, t.global_colors.borders.normal);
+        if let Some(m) = media {
+            b = b.video(&m.player, SurfaceFit::Fit);
+        } else {
+            b = b.fill(placeholder);
+        }
+        b
+    };
 
     let strip = row()
         .key("sc_media_strip")
@@ -287,17 +359,25 @@ pub fn page<S: HasIx>(
         .children(THUMB_TIMES.iter().enumerate().map(|(i, &seek_t)| {
             let key = THUMB_KEYS[i];
             let st = s.ix().state(key, true);
+            let thumb_frame = media.and_then(|m| m.thumbs.frame(i));
+            let thumb_err = thumb_frame.and_then(|f| f.error());
             let border_color = if st.focused {
                 t.global_colors.outlines.focused
+            } else if thumb_err.is_some() {
+                t.global_colors.outlines.error
             } else if st.hovered {
                 t.global_colors.borders.normal
             } else {
                 t.global_colors.borders.disabled
             };
+            let label = match thumb_err {
+                Some(err) => format!("Thumbnail {seek_t:.2} s unavailable: {err}"),
+                None => format!("Seek to {seek_t:.2} s"),
+            };
             let mut tile = el()
                 .key(key)
                 .role("button")
-                .label(format!("Seek to {seek_t:.2} s"))
+                .label(label)
                 .focusable(true)
                 .no_focus_ring()
                 .size(67.0, 50.0)
@@ -322,7 +402,7 @@ pub fn page<S: HasIx>(
                         false
                     }
                 });
-            if let Some(thumb) = media.and_then(|m| m.thumbs.frame(i)).filter(|f| f.is_ready()) {
+            if let Some(thumb) = thumb_frame.filter(|f| f.is_ready()) {
                 tile = tile.pixels_fit(thumb.pixels(), SurfaceFit::Fill);
             } else {
                 tile = tile.fill(placeholder);
@@ -449,4 +529,78 @@ pub fn page<S: HasIx>(
         .child(seeks)
         .child(rate_row)
         .child(caption(t, status_line(media)).key("sc_media_status").wrap().w(460.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ruwel::{Ix, layout_lint};
+    use rune::{Cx, Env};
+    use std::sync::Arc;
+
+    #[test]
+    fn missing_codec_hint_matches_missing_gstreamer_plugins() {
+        assert!(missing_codec_hint("Your GStreamer installation is missing a plug-in.").is_some());
+        assert!(missing_codec_hint("libgstreamer-1.0.so.0 is not installed").is_some());
+        assert!(missing_codec_hint("No decoder available for type 'video/x-h264'").is_some());
+        assert!(missing_codec_hint("No such file or directory").is_none());
+    }
+
+    #[test]
+    fn failed_player_renders_clear_error_panel_and_passes_layout_lint() {
+        struct Host {
+            ix: Ix,
+            icons: Icons,
+            media: Option<MediaState>,
+            dark: bool,
+        }
+        impl HasIx for Host {
+            fn ix(&self) -> &Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+        }
+        fn view(s: &Host, cx: &mut Cx<Host>) -> El {
+            let t = if s.dark { Theme::dark() } else { Theme::light() };
+            col()
+                .w_full()
+                .h_full()
+                .padding(16.0)
+                .fill(t.global_colors.panel_background)
+                .child(page(s, s.media.as_ref(), &t, &s.icons, cx.env().scale, |s| s.media.as_mut()))
+        }
+
+        let missing = std::env::temp_dir().join("ruwel-media-does-not-exist-test.mp4");
+        let _ = std::fs::remove_file(&missing);
+        for dark in [false, true] {
+            let state = MediaState::with_source(Arc::new(|| {}), MediaSource::from(missing.as_path()));
+            let _ = state.gif.wait();
+            let _ = state.webp.wait();
+            state.thumbs.wait();
+            let host = Host {
+                ix: Ix::default(),
+                icons: Icons::new(Arc::new(|| {})).blocking(),
+                media: Some(state),
+                dark,
+            };
+            let mut rt = crate::ruwel::fonts::runtime(host, view, (540.0, 680.0), Env::new(false, 1.0));
+            // Frame 0 triggers headless player open -> PlayerState::Failed; frame 1 renders the error panel.
+            rt.frame(0.0);
+            rt.frame(1.0 / 60.0);
+            assert!(
+                matches!(rt.state.media.as_ref().unwrap().player.state(), PlayerState::Failed(_)),
+                "missing file should enter Failed state"
+            );
+            assert!(
+                rt.find("sc_media_video_error").is_some(),
+                "Media page must display sc_media_video_error when playback fails (dark={dark})"
+            );
+            let status_el = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some("sc_media_status"))
+                .expect("sc_media_status");
+            assert_eq!(status_el.text.as_deref(), Some("Video unavailable · 0/4 thumbs"));
+            let issues = layout_lint::lint_runtime(&rt, (540.0, 680.0));
+            assert!(issues.is_empty(), "layout lint issues on failed Media page (dark={dark}): {issues:?}");
+        }
+    }
 }

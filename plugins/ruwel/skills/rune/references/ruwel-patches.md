@@ -59,3 +59,5 @@ in an unpatched upstream `rune` checkout. Always note when code relies on a patc
   (`copyExternalImageToTexture`) on `wasm32`, including first-frame CPU-to-WebGPU handover.
 - **`rune-web-animated-images.patch`:** Decodes animated GIF, WebP, APNG, and AVIF on `wasm32` via WebCodecs
   `ImageDecoder` (with 256 MiB mip-chain budget degradation, `createImageBitmap` fallback, and reduced-motion freeze).
+- **`rune-linux-video.patch`:** Adds Linux `rune::Player` (video/audio) and `rune::Thumbnails` via runtime `dlopen`
+  of system GStreamer 1.x with zero build-time C dependencies.
