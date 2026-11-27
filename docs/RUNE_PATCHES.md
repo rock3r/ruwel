@@ -1119,3 +1119,31 @@ changes files that earlier patches change too, in lines of its own:
 
 Ruwel's focusable popups ask for `AfterClick` and dismiss themselves with the release observer
 (`popup::outside_clicks`).
+
+## rune-web-video.patch
+
+Rune 4918969f gated `SurfaceRenderer` out on `wasm32`, returned a fatal error when a web frame
+contained `rt.surfaces`, and left web `Player` and `Thumbnails` as stubs. This patch enables browser
+video/audio playback, GPU video surfaces and thumbnails (`crates/rune-media/src/video/{web.js, web.rs}`,
+`native_surface/{mod.rs, pipeline.rs, pipeline/frame.rs, macos.rs, tests.rs}`, `video/{mod.rs, nv12.rs, thumbnails.rs}`,
+and `crates/rune/src/platform/web{.rs, /frame.rs, /gpu.rs, /handover.rs}`). It changes no files that
+earlier patches touch.
+
+- `video/web.js` and `video/web.rs` drive hidden `<video>` and `<audio>` elements from a
+  thread-local registry (keeping `Native` `Send + Sync` with no `unsafe`). Frames arrive through
+  `requestVideoFrameCallback` (with a `requestAnimationFrame` fallback); requests with custom HTTP
+  headers fetch into a `Blob` URL (aborted on destroy via `AbortController`); `fastSeek` handles
+  keyframe scrubbing; and `Thumbnails` decodes frames progressively on a detached `<video>` +
+  `OffscreenCanvas` (revoking any temporary `Blob` URL on error or close).
+- `native_surface` adds `Format::Rgba` (with GPU pixel verification in `native_surface/tests.rs` and
+  macOS `PixelBuffer::from_bytes` support) and `Source::WebVideo`, enables `SurfaceRenderer` on
+  `wasm32`, and uploads frames through `wgpu::Queue::copy_external_image_to_texture` into a cached
+  `Rgba8Unorm` texture using a reusable detached `<canvas>` (`snapshotPlayerCanvas`). Staging via a
+  detached `<canvas>` avoids Dawn `OperationError` exceptions on software/non-VA-API decoders,
+  needs no WebGL2 `UNRESTRICTED_EXTERNAL_TEXTURE_COPIES` downlevel flag, stays GPU-backed on
+  hardware GPUs with zero CPU pixel readback, and requires no changes to `video.wgsl`.
+- `platform/web/{mod.rs, frame.rs, gpu.rs, handover.rs}` remove the fatal surface error, call
+  `prepare_surfaces` before drawing, skip cycle-paint caching when surfaces are present, and record
+  `Running::needs_gpu` so `CpuFirst` pages hand over to WebGPU/WebGL2 even when frame 0 cannot paint
+  on the CPU canvas.
+

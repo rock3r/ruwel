@@ -1,0 +1,2265 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 6530bf4df..68d3138ba 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -4085,6 +4085,7 @@ dependencies = [
+  "blake3",
+  "block2 0.6.2",
+  "bytemuck",
++ "js-sys",
+  "libc",
+  "objc2 0.6.5",
+  "objc2-av-foundation",
+@@ -4102,6 +4103,9 @@ dependencies = [
+  "rune-image",
+  "rune-staging",
+  "symphonia",
++ "wasm-bindgen",
++ "wasm-bindgen-futures",
++ "web-sys",
+  "wgpu",
+  "windows",
+  "windows-sys 0.61.2",
+diff --git a/crates/rune-media/Cargo.toml b/crates/rune-media/Cargo.toml
+index 569be9cc8..263913295 100644
+--- a/crates/rune-media/Cargo.toml
++++ b/crates/rune-media/Cargo.toml
+@@ -26,6 +26,12 @@ wgpu = { workspace = true, features = ["std", "parking_lot", "wgsl"] }
+ pollster = { workspace = true }
+ 
+ [target.'cfg(target_arch = "wasm32")'.dependencies]
++js-sys = { workspace = true }
++wasm-bindgen = { workspace = true }
++wasm-bindgen-futures = { workspace = true }
++web-sys = { workspace = true, features = [
++    "HtmlCanvasElement",
++] }
+ wgpu = { workspace = true, features = ["webgpu"] }
+ 
+ [target.'cfg(target_vendor = "apple")'.dependencies]
+diff --git a/crates/rune-media/src/native_surface/macos.rs b/crates/rune-media/src/native_surface/macos.rs
+index 2063af460..0b8c74123 100644
+--- a/crates/rune-media/src/native_surface/macos.rs
++++ b/crates/rune-media/src/native_surface/macos.rs
+@@ -145,7 +145,7 @@ impl PixelBuffer {
+         if w == 0 || h == 0 || w > 16384 || h > 16384 {
+             return Err("invalid dimensions".into());
+         }
+-        let nv12 = frame.format != Format::Bgra;
++        let nv12 = matches!(frame.format, Format::Nv12Video | Format::Nv12Full);
+         if nv12 && (!w.is_multiple_of(2) || !h.is_multiple_of(2)) {
+             return Err("odd NV12 dimensions".into());
+         }
+@@ -163,7 +163,7 @@ impl PixelBuffer {
+             )
+         };
+         let format = match frame.format {
+-            Format::Bgra => kCVPixelFormatType_32BGRA,
++            Format::Bgra | Format::Rgba => kCVPixelFormatType_32BGRA,
+             Format::Nv12Video => kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+             Format::Nv12Full => kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+         };
+@@ -189,11 +189,22 @@ impl PixelBuffer {
+                 let row_bytes = w * if nv12 { 1 } else { 4 };
+                 let rows = if plane == 1 { h / 2 } else { h };
+                 for row in 0..rows {
+-                    std::ptr::copy_nonoverlapping(
+-                        frame.planes[plane].as_ptr().add(row * row_bytes),
+-                        ptr.cast::<u8>().add(row * stride),
+-                        row_bytes,
+-                    );
++                    if frame.format == Format::Rgba {
++                        let src_row = &frame.planes[0][row * row_bytes..(row + 1) * row_bytes];
++                        let dst_row = std::slice::from_raw_parts_mut(ptr.cast::<u8>().add(row * stride), row_bytes);
++                        for (s, d) in src_row.chunks_exact(4).zip(dst_row.chunks_exact_mut(4)) {
++                            d[0] = s[2];
++                            d[1] = s[1];
++                            d[2] = s[0];
++                            d[3] = s[3];
++                        }
++                    } else {
++                        std::ptr::copy_nonoverlapping(
++                            frame.planes[plane].as_ptr().add(row * row_bytes),
++                            ptr.cast::<u8>().add(row * stride),
++                            row_bytes,
++                        );
++                    }
+                 }
+             }
+             CVPixelBufferUnlockBaseAddress(&buffer.0, CVPixelBufferLockFlags(0));
+diff --git a/crates/rune-media/src/native_surface/mod.rs b/crates/rune-media/src/native_surface/mod.rs
+index 81332e417..296406110 100644
+--- a/crates/rune-media/src/native_surface/mod.rs
++++ b/crates/rune-media/src/native_surface/mod.rs
+@@ -52,6 +52,7 @@ pub enum Transfer {
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub enum Format {
+     Bgra,
++    Rgba,
+     Nv12Video,
+     Nv12Full,
+ }
+@@ -75,6 +76,17 @@ pub struct ByteFrame {
+     pub planes: [Vec<u8>; 2],
+ }
+ 
++/// Handle to a browser `HTMLVideoElement` registered on the page's UI thread (`video::web`),
++/// keeping `Frame` `Send + Sync` without `unsafe` while `SurfaceRenderer` copies frames directly
++/// GPU-to-GPU via `Queue::copy_external_image_to_texture`.
++#[cfg(target_arch = "wasm32")]
++#[derive(Clone, Copy, Debug)]
++pub(crate) struct WebVideoFrame {
++    pub(crate) video_id: u64,
++    pub(crate) width: u32,
++    pub(crate) height: u32,
++}
++
+ pub(crate) enum Source {
+     Bytes(ByteFrame),
+     #[cfg(target_os = "macos")]
+@@ -86,6 +98,8 @@ pub(crate) enum Source {
+     Decoded(Arc<windows::DecodedPlanes>, u64),
+     #[cfg(target_os = "linux")]
+     Dmabuf(linux::Dmabuf),
++    #[cfg(target_arch = "wasm32")]
++    WebVideo(WebVideoFrame),
+ }
+ #[doc(hidden)]
+ pub struct Frame {
+@@ -294,7 +308,7 @@ impl NativeSurface {
+         }
+         let n = w as usize * h as usize;
+         let sizes = match frame.format {
+-            Format::Bgra => [n * 4, 0],
++            Format::Bgra | Format::Rgba => [n * 4, 0],
+             _ => {
+                 if !w.is_multiple_of(2) || !h.is_multiple_of(2) {
+                     return Err("NV12 requires even dimensions".into());
+@@ -315,6 +329,21 @@ impl NativeSurface {
+         });
+         Ok(())
+     }
++    #[cfg(target_arch = "wasm32")]
++    pub(crate) fn push_web_video(&self, video_id: u64, width: u32, height: u32, frame_id: u64) -> Result<(), String> {
++        if width == 0 || height == 0 || width > 16384 || height > 16384 {
++            return Err("video size must be 1..16384".into());
++        }
++        self.replace(Frame {
++            id: frame_id,
++            size: [width, height],
++            format: Format::Rgba,
++            color: ColorInfo { matrix: Matrix::Bt709, transfer: Transfer::Srgb },
++            orient: Orient::UP,
++            source: Source::WebVideo(WebVideoFrame { video_id, width, height }),
++        });
++        Ok(())
++    }
+     #[cfg(target_os = "macos")]
+     pub fn push(&self, buffer: macos::PixelBuffer, frame_id: u64) -> Result<(), String> {
+         self.push_oriented(buffer, frame_id, Orient::UP)
+@@ -397,7 +426,6 @@ impl NativeSurface {
+     pub fn revision(&self) -> u64 {
+         self.0.lock().unwrap().revision
+     }
+-    #[cfg(not(target_arch = "wasm32"))]
+     fn report(&self, timing: FrameTiming) {
+         let observer = {
+             // Called from wgpu's work-done callbacks, where a panic could abort the process.
+diff --git a/crates/rune-media/src/native_surface/pipeline.rs b/crates/rune-media/src/native_surface/pipeline.rs
+index 1e7feb57f..93c846eaf 100644
+--- a/crates/rune-media/src/native_surface/pipeline.rs
++++ b/crates/rune-media/src/native_surface/pipeline.rs
+@@ -144,21 +144,6 @@ impl Drop for SurfaceRenderer {
+ }
+ 
+ impl SurfaceRenderer {
+-    #[cfg(target_arch = "wasm32")]
+-    pub fn new(_: &wgpu::Device, _: wgpu::TextureFormat) -> Self {
+-        panic!("native surfaces are unsupported on web")
+-    }
+-    #[cfg(target_arch = "wasm32")]
+-    #[doc(hidden)]
+-    pub fn build(_: &wgpu::Device, _: wgpu::TextureFormat, _: Box<dyn FnOnce() + Send>) -> Building {
+-        panic!("native surfaces are unsupported on web")
+-    }
+-    #[cfg(target_arch = "wasm32")]
+-    #[doc(hidden)]
+-    pub fn finish(_: &wgpu::Device, _: &Building) -> Option<Self> {
+-        None
+-    }
+-
+     /// Creates a native surface renderer targeting `format`.
+     ///
+     /// Blending defaults to sRGB-encoded (`srgb_blend() == true`) for 8-bit non-sRGB targets
+@@ -176,13 +161,32 @@ impl SurfaceRenderer {
+     /// assert!(!linear.srgb_blend());
+     /// # }
+     /// ```
+-    #[cfg(not(target_arch = "wasm32"))]
+     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+         let layout = Self::bind_layout(device);
+         let pipeline = Self::pipeline(device, &layout, format, Blend::SourceOver);
+         Self::with_pipeline(device, format, layout, pipeline)
+     }
+ 
++    #[cfg(target_arch = "wasm32")]
++    #[doc(hidden)]
++    pub fn build(device: &wgpu::Device, format: wgpu::TextureFormat, done: Box<dyn FnOnce() + Send>) -> Building {
++        let layout = Self::bind_layout(device);
++        let (sender, built) = std::sync::mpsc::sync_channel(1);
++        sender.send(Self::pipeline(device, &layout, format, Blend::SourceOver)).ok();
++        done();
++        Building { format, layout, built: Some(built), punch: std::sync::Mutex::new(None) }
++    }
++
++    #[cfg(target_arch = "wasm32")]
++    #[doc(hidden)]
++    pub fn finish(device: &wgpu::Device, building: &Building) -> Option<Self> {
++        let pipeline = match &building.built {
++            Some(built) => built.try_recv().ok()?,
++            None => Self::pipeline(device, &building.layout, building.format, Blend::SourceOver),
++        };
++        Some(Self::with_pipeline(device, building.format, building.layout.clone(), pipeline))
++    }
++
+     /// Starts compiling the renderer's pipeline on a thread of its own, and runs `done` once
+     /// it's ready. The shader compiler takes hundreds of milliseconds (FXC on Windows), which
+     /// on the UI thread froze a window's input and held the first picture back.
+@@ -221,8 +225,8 @@ impl SurfaceRenderer {
+         Some(renderer)
+     }
+ 
+-    #[cfg(not(target_arch = "wasm32"))]
+     fn with_pipeline(device: &wgpu::Device, format: wgpu::TextureFormat, layout: wgpu::BindGroupLayout, pipeline: wgpu::RenderPipeline) -> Self {
++        #[cfg(not(target_arch = "wasm32"))]
+         let timing_pool = device.features().contains(wgpu::Features::TIMESTAMP_QUERY).then(|| {
+             Arc::new(TimingPool {
+                 queries: device.create_query_set(&wgpu::QuerySetDescriptor {
+@@ -233,7 +237,11 @@ impl SurfaceRenderer {
+                 free: std::sync::Mutex::new((0..TIMING_SLOTS).map(|i| i * 2).collect()),
+             })
+         });
++        #[cfg(target_arch = "wasm32")]
++        let timing_pool = None;
++        #[cfg(not(target_arch = "wasm32"))]
+         let resolves = Arc::new(completion::Parked::default());
++        #[cfg(not(target_arch = "wasm32"))]
+         let completion = completion::CompletionWorker::spawn(device.clone(), resolves.clone());
+         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+             label: Some("video linear"),
+@@ -243,7 +251,9 @@ impl SurfaceRenderer {
+         });
+         Self {
+             timing_queue: std::sync::OnceLock::new(),
++            #[cfg(not(target_arch = "wasm32"))]
+             completion,
++            #[cfg(not(target_arch = "wasm32"))]
+             resolves,
+             #[cfg(target_os = "linux")]
+             dmabuf: None,
+@@ -271,7 +281,6 @@ impl SurfaceRenderer {
+         }
+     }
+ 
+-    #[cfg(not(target_arch = "wasm32"))]
+     fn bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+         device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+             label: Some("video"),
+@@ -462,7 +471,6 @@ pub(super) fn descriptor(width: u32, height: u32, format: wgpu::TextureFormat) -
+     }
+ }
+ 
+-#[cfg(not(target_arch = "wasm32"))]
+ fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+     wgpu::BindGroupLayoutEntry {
+         binding,
+diff --git a/crates/rune-media/src/native_surface/pipeline/frame.rs b/crates/rune-media/src/native_surface/pipeline/frame.rs
+index 1877afcfb..b7a6768c0 100644
+--- a/crates/rune-media/src/native_surface/pipeline/frame.rs
++++ b/crates/rune-media/src/native_surface/pipeline/frame.rs
+@@ -68,7 +68,8 @@ impl SurfaceRenderer {
+             let key = d.surface.key();
+             let changed = self.cache.get(&key).is_none_or(|v| !Arc::ptr_eq(&v.frame, &frame));
+             if changed {
+-                match self.import(device, queue, frame) {
++                let prev = self.cache.get(&key).map(|v| v.textures.clone());
++                match self.import(device, queue, frame, prev.as_ref()) {
+                     Ok(imported) => {
+                         self.cache.insert(key, Arc::new(imported));
+                         d.surface.0.lock().unwrap().error = None;
+@@ -97,7 +98,7 @@ impl SurfaceRenderer {
+                 fade: d.fade,
+                 color: [
+                     match f.format {
+-                        Format::Bgra => 0.0,
++                        Format::Bgra | Format::Rgba => 0.0,
+                         Format::Nv12Video => 1.0,
+                         Format::Nv12Full => 2.0,
+                     },
+@@ -178,7 +179,15 @@ impl SurfaceRenderer {
+         }
+     }
+ 
+-    fn import(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frame: Arc<Frame>) -> Result<Imported, String> {
++    fn import(
++        &mut self,
++        device: &wgpu::Device,
++        queue: &wgpu::Queue,
++        frame: Arc<Frame>,
++        prev: Option<&[wgpu::Texture; 2]>,
++    ) -> Result<Imported, String> {
++        #[cfg(not(target_arch = "wasm32"))]
++        let _ = prev;
+         let textures = match &frame.source {
+             // Checks the size itself, so every failure reaches the producer.
+             #[cfg(target_os = "linux")]
+@@ -187,25 +196,70 @@ impl SurfaceRenderer {
+                 return Err("video dimensions exceed this GPU device's texture limit".into());
+             }
+             Source::Bytes(b) => {
+-                let a = upload(
+-                    device,
+-                    queue,
+-                    b.width,
+-                    b.height,
+-                    if b.format == Format::Bgra {
+-                        wgpu::TextureFormat::Bgra8Unorm
+-                    } else {
+-                        wgpu::TextureFormat::R8Unorm
+-                    },
+-                    &b.planes[0],
+-                );
+-                let b = if b.format == Format::Bgra {
++                let (tex_fmt, plane0): (wgpu::TextureFormat, std::borrow::Cow<'_, [u8]>) = match b.format {
++                    #[cfg(target_arch = "wasm32")]
++                    Format::Bgra => {
++                        // WebGL2 does not universally accept Bgra8Unorm texture uploads; swizzle to Rgba8Unorm.
++                        let mut converted = b.planes[0].clone();
++                        for px in converted.as_chunks_mut::<4>().0 {
++                            px.swap(0, 2);
++                        }
++                        (wgpu::TextureFormat::Rgba8Unorm, std::borrow::Cow::Owned(converted))
++                    }
++                    #[cfg(not(target_arch = "wasm32"))]
++                    Format::Bgra => (wgpu::TextureFormat::Bgra8Unorm, std::borrow::Cow::Borrowed(&b.planes[0])),
++                    Format::Rgba => (wgpu::TextureFormat::Rgba8Unorm, std::borrow::Cow::Borrowed(&b.planes[0])),
++                    Format::Nv12Video | Format::Nv12Full => {
++                        (wgpu::TextureFormat::R8Unorm, std::borrow::Cow::Borrowed(&b.planes[0]))
++                    }
++                };
++                let a = upload(device, queue, b.width, b.height, tex_fmt, &plane0);
++                let b = if matches!(b.format, Format::Bgra | Format::Rgba) {
+                     a.clone()
+                 } else {
+                     upload(device, queue, b.width / 2, b.height / 2, wgpu::TextureFormat::Rg8Unorm, &b.planes[1])
+                 };
+                 [a, b]
+             }
++            #[cfg(target_arch = "wasm32")]
++            Source::WebVideo(wv) => {
++                let Some(canvas) = crate::video::web_video_canvas(wv.video_id, wv.width, wv.height) else {
++                    if let Some(prev) = prev {
++                        return Ok(Imported { frame, textures: prev.clone() });
++                    }
++                    return Err("web video frame is not ready yet".into());
++                };
++                let reuse = prev.filter(|pair| {
++                    pair[0].width() == wv.width
++                        && pair[0].height() == wv.height
++                        && pair[0].format() == wgpu::TextureFormat::Rgba8Unorm
++                });
++                let tex = match reuse {
++                    Some(pair) => pair[0].clone(),
++                    None => {
++                        let mut desc = super::descriptor(wv.width, wv.height, wgpu::TextureFormat::Rgba8Unorm);
++                        desc.usage |= wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::RENDER_ATTACHMENT;
++                        device.create_texture(&desc)
++                    }
++                };
++                queue.copy_external_image_to_texture(
++                    &wgpu::CopyExternalImageSourceInfo {
++                        source: wgpu::ExternalImageSource::HTMLCanvasElement(canvas),
++                        origin: wgpu::Origin2d::ZERO,
++                        flip_y: false,
++                    },
++                    wgpu::CopyExternalImageDestInfo {
++                        texture: &tex,
++                        mip_level: 0,
++                        origin: wgpu::Origin3d::ZERO,
++                        aspect: wgpu::TextureAspect::All,
++                        color_space: wgpu::PredefinedColorSpace::Srgb,
++                        premultiplied_alpha: false,
++                    },
++                    wgpu::Extent3d { width: wv.width, height: wv.height, depth_or_array_layers: 1 },
++                );
++                [tex.clone(), tex]
++            }
+             #[cfg(target_os = "macos")]
+             Source::PixelBuffer(b) => {
+                 if self.importer.is_none() {
+@@ -321,7 +375,37 @@ impl SurfaceRenderer {
+     }
+     #[cfg(target_arch = "wasm32")]
+     pub fn submit(&self, queue: &wgpu::Queue, encoder: wgpu::CommandEncoder) -> wgpu::SubmissionIndex {
+-        assert!(self.draws.is_empty(), "native video surfaces are unsupported on web");
++        let submitted_at = rune_core::time::now();
++        let frames: Vec<_> = self
++            .draws
++            .iter()
++            .filter(|p| p.drawn.load(std::sync::atomic::Ordering::Relaxed))
++            .map(|p| {
++                (
++                    p.surface.clone(),
++                    FrameTiming {
++                        frame_id: p.imported.frame.id,
++                        submitted_at,
++                        completed_at: None,
++                        gpu_start_seconds: None,
++                        gpu_end_seconds: None,
++                    },
++                )
++            })
++            .collect();
++        if frames.is_empty() {
++            return queue.submit([encoder.finish()]);
++        }
++        for (surface, t) in &frames {
++            surface.report(t.clone());
++        }
++        encoder.on_submitted_work_done(move || {
++            let completed_at = rune_core::time::now();
++            for (s, mut t) in frames {
++                t.completed_at = Some(completed_at);
++                s.report(t);
++            }
++        });
+         queue.submit([encoder.finish()])
+     }
+ 
+diff --git a/crates/rune-media/src/native_surface/tests.rs b/crates/rune-media/src/native_surface/tests.rs
+index c44135db1..1cd5a7356 100644
+--- a/crates/rune-media/src/native_surface/tests.rs
++++ b/crates/rune-media/src/native_surface/tests.rs
+@@ -625,8 +625,8 @@ fn video_gpu_colour_sharpness_geometry_and_lifetime_on(gpu: Gpu) {
+             }
+         }
+         // At matching device size every one-pixel stroke survives exactly. sRGB NV12 full
+-        // neutral chroma is an identity; BGRA checks all 256 code values in all channels.
+-        for format in [Format::Nv12Full, Format::Bgra] {
++        // neutral chroma is an identity; BGRA and RGBA check all 256 code values in all channels.
++        for format in [Format::Nv12Full, Format::Bgra, Format::Rgba] {
+             let mut b = ByteFrame {
+                 width: 256,
+                 height: 16,
+@@ -641,13 +641,16 @@ fn video_gpu_colour_sharpness_geometry_and_lifetime_on(gpu: Gpu) {
+                     if format == Format::Bgra {
+                         b.planes[0].extend_from_slice(&[v, 255 - v, v / 2, 255]);
+                         expected.extend_from_slice(&[v / 2, 255 - v, v, 255]);
++                    } else if format == Format::Rgba {
++                        b.planes[0].extend_from_slice(&[v / 2, 255 - v, v, 255]);
++                        expected.extend_from_slice(&[v / 2, 255 - v, v, 255]);
+                     } else {
+                         b.planes[0].push(v);
+                         expected.extend_from_slice(&[v, v, v, 255]);
+                     }
+                 }
+             }
+-            if format != Format::Bgra {
++            if !matches!(format, Format::Bgra | Format::Rgba) {
+                 b.planes[1] = vec![128; 256 * 16 / 2];
+             }
+             id += 1;
+@@ -904,7 +907,7 @@ fn turned(b: &ByteFrame, o: Orient) -> ByteFrame {
+     };
+     let [w, h] = [b.width, b.height];
+     let planes = match b.format {
+-        Format::Bgra => [plane(&b.planes[0], w, h, 4), vec![]],
++        Format::Bgra | Format::Rgba => [plane(&b.planes[0], w, h, 4), vec![]],
+         _ => [plane(&b.planes[0], w, h, 1), plane(&b.planes[1], w / 2, h / 2, 2)],
+     };
+     let [width, height] = o.upright([w, h]);
+diff --git a/crates/rune-media/src/video/mod.rs b/crates/rune-media/src/video/mod.rs
+index 461843aaf..3f258464d 100644
+--- a/crates/rune-media/src/video/mod.rs
++++ b/crates/rune-media/src/video/mod.rs
+@@ -51,9 +51,15 @@ pub use thumbnails::Thumbnail;
+ pub use thumbnails::ThumbnailPrecision;
+ pub use thumbnails::ThumbnailRequest;
+ pub use thumbnails::Thumbnails;
+-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
++#[cfg(target_arch = "wasm32")]
++mod web;
++#[cfg(target_arch = "wasm32")]
++use self::web as backend;
++#[cfg(target_arch = "wasm32")]
++pub(crate) use self::web::video_canvas as web_video_canvas;
++#[cfg(not(any(target_os = "macos", target_os = "windows", target_arch = "wasm32")))]
+ mod unsupported;
+-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
++#[cfg(not(any(target_os = "macos", target_os = "windows", target_arch = "wasm32")))]
+ use unsupported as backend;
+ #[cfg(target_os = "windows")]
+ mod windows;
+diff --git a/crates/rune-media/src/video/nv12.rs b/crates/rune-media/src/video/nv12.rs
+index 12bb99921..f32698fa5 100644
+--- a/crates/rune-media/src/video/nv12.rs
++++ b/crates/rune-media/src/video/nv12.rs
+@@ -106,11 +106,12 @@ pub(crate) fn byte_frame_to_rgba(frame: &ByteFrame, orient: Orient) -> Result<(u
+             }
+             Ok((uw_u32, uh_u32, out))
+         }
+-        Format::Bgra => {
++        Format::Bgra | Format::Rgba => {
+             let src = &frame.planes[0];
+             if src.len() < bw.saturating_mul(bh).saturating_mul(4) {
+-                return Err("decoded BGRA buffer is truncated".into());
++                return Err("decoded RGB buffer is truncated".into());
+             }
++            let bgra = frame.format == Format::Bgra;
+             let mut out = vec![0u8; uw * uh * 4];
+             for y in 0..uh {
+                 let row_off = y * uw * 4;
+@@ -118,17 +119,18 @@ pub(crate) fn byte_frame_to_rgba(frame: &ByteFrame, orient: Orient) -> Result<(u
+                     let (sx, sy) = source_coord(orient, bw, bh, x, y);
+                     let si = (sy * bw + sx) * 4;
+                     let dst = row_off + x * 4;
++                    let (r, g, b) = if bgra { (src[si + 2], src[si + 1], src[si]) } else { (src[si], src[si + 1], src[si + 2]) };
+                     match transfer {
+                         Transfer::Srgb => {
+-                            out[dst] = src[si + 2];
+-                            out[dst + 1] = src[si + 1];
+-                            out[dst + 2] = src[si];
++                            out[dst] = r;
++                            out[dst + 1] = g;
++                            out[dst + 2] = b;
+                             out[dst + 3] = 255;
+                         }
+                         Transfer::Bt709 => {
+-                            out[dst] = encode_channel(src[si + 2] as f32 / 255.0, transfer, lut);
+-                            out[dst + 1] = encode_channel(src[si + 1] as f32 / 255.0, transfer, lut);
+-                            out[dst + 2] = encode_channel(src[si] as f32 / 255.0, transfer, lut);
++                            out[dst] = encode_channel(r as f32 / 255.0, transfer, lut);
++                            out[dst + 1] = encode_channel(g as f32 / 255.0, transfer, lut);
++                            out[dst + 2] = encode_channel(b as f32 / 255.0, transfer, lut);
+                             out[dst + 3] = 255;
+                         }
+                     }
+diff --git a/crates/rune-media/src/video/tests.rs b/crates/rune-media/src/video/tests.rs
+index 06c549f65..5f1838cd1 100644
+--- a/crates/rune-media/src/video/tests.rs
++++ b/crates/rune-media/src/video/tests.rs
+@@ -245,7 +245,7 @@ fn seek_fast_records_keyframe_seek_clamps_inputs_and_preserves_state() {
+ 
+ /// On platforms without a video backend, `seek_fast`, `seek`, and `step` do not panic, keep
+ /// the clip in `PlayerState::Failed`, and never report a pending seek or presented frame.
+-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
++#[cfg(not(any(target_os = "macos", target_os = "windows", target_arch = "wasm32")))]
+ #[test]
+ fn unsupported_backend_handles_seek_fast_and_step_without_panicking() {
+     let v = Video::file("missing.mp4");
+diff --git a/crates/rune-media/src/video/thumbnails.rs b/crates/rune-media/src/video/thumbnails.rs
+index 16ac10cd2..cec778592 100644
+--- a/crates/rune-media/src/video/thumbnails.rs
++++ b/crates/rune-media/src/video/thumbnails.rs
+@@ -8,8 +8,10 @@
+ 
+ use super::{MediaSource, WakerSlot};
+ use rune_image::Pixels;
++#[cfg(any(target_os = "macos", target_os = "windows", target_arch = "wasm32", test))]
++use std::collections::BTreeMap;
+ #[cfg(any(target_os = "macos", target_os = "windows", all(test, not(target_arch = "wasm32"))))]
+-use std::collections::{BTreeMap, VecDeque};
++use std::collections::VecDeque;
+ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
+ #[cfg(not(target_arch = "wasm32"))]
+ use std::sync::{Condvar, Mutex};
+@@ -24,14 +26,14 @@ const MAX_THUMBNAIL_SIDE: u32 = 8192;
+ const MAX_WORKERS: usize = 4;
+ 
+ const PHASE_QUEUED: u8 = 0;
+-#[cfg(any(target_os = "macos", target_os = "windows", all(test, not(target_arch = "wasm32"))))]
++#[cfg(any(target_os = "macos", target_os = "windows", target_arch = "wasm32", test))]
+ const PHASE_RUNNING: u8 = 1;
+ const PHASE_DONE: u8 = 2;
+ 
+-#[cfg(any(target_os = "macos", target_os = "windows", all(test, not(target_arch = "wasm32"))))]
++#[cfg(any(target_os = "macos", target_os = "windows", target_arch = "wasm32", test))]
+ const INVALID_TIMESTAMP: &str = "invalid timestamp";
+ const CANCELLED: &str = "cancelled";
+-#[cfg(any(not(any(target_os = "macos", target_os = "windows")), test))]
++#[cfg(any(not(any(target_os = "macos", target_os = "windows", target_arch = "wasm32")), test))]
+ const UNSUPPORTED: &str = "video thumbnails aren't supported on this platform yet";
+ 
+ /// How accurately a thumbnail timestamp is decoded.
+@@ -170,13 +172,97 @@ impl ThumbnailRequest {
+         {
+             self.start_inner(None)
+         }
+-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
++        #[cfg(target_arch = "wasm32")]
++        {
++            self.start_web()
++        }
++        #[cfg(not(any(target_os = "macos", target_os = "windows", target_arch = "wasm32")))]
+         {
+             self.start_unsupported()
+         }
+     }
+ 
+-    #[cfg(any(not(any(target_os = "macos", target_os = "windows")), test))]
++    #[cfg(target_arch = "wasm32")]
++    fn start_web(self) -> Thumbnails {
++        let frames = make_frames(&self.times);
++        let (plan, invalid) = build_plan(&self.times);
++        let steps: Vec<(f64, Vec<usize>)> = plan.iter().map(|s| (s.at, s.slots.clone())).collect();
++        #[cfg(target_arch = "wasm32")]
++        let web_batch_id = if steps.is_empty() { 0 } else { super::web::register_thumbnail_batch() };
++        let state = Arc::new(BatchState {
++            source: self.source.clone(),
++            headers: self.headers.clone(),
++            max_size: self.max_size,
++            precision: self.precision,
++            frames: frames.clone(),
++            plan,
++            cancelled: AtomicBool::new(false),
++            phase: AtomicU8::new(PHASE_QUEUED),
++            completed: AtomicUsize::new(0),
++            generation: AtomicU64::new(0),
++            waker: WakerSlot::default(),
++            #[cfg(target_arch = "wasm32")]
++            web_batch_id,
++        });
++        if let Some(waker) = self.waker {
++            state.waker.set(waker);
++        }
++        for idx in invalid {
++            let _ = state.settle_error(idx, INVALID_TIMESTAMP.to_string());
++        }
++        if steps.is_empty() {
++            state.finish_done();
++        } else {
++            let generation = state.generation.load(Ordering::Acquire);
++            state.waker.tell(generation);
++            let run_state = state.clone();
++            let source = self.source;
++            let headers = self.headers;
++            let max_size = self.max_size;
++            let precision = self.precision;
++            wasm_bindgen_futures::spawn_local(async move {
++                if run_state
++                    .phase
++                    .compare_exchange(PHASE_QUEUED, PHASE_RUNNING, Ordering::AcqRel, Ordering::Acquire)
++                    .is_err()
++                {
++                    super::web::finish_thumbnail_batch(web_batch_id);
++                    return;
++                }
++                let s_cancel = run_state.clone();
++                let s_ok = run_state.clone();
++                let s_step_err = run_state.clone();
++                let s_fail_all = run_state.clone();
++                let s_done = run_state.clone();
++                super::web::run_thumbnails(
++                    web_batch_id,
++                    source,
++                    headers,
++                    max_size,
++                    precision,
++                    steps,
++                    move || s_cancel.is_cancelled(),
++                    move |slots, frame| s_ok.settle_ok(slots, frame),
++                    move |slots, err| {
++                        let mut any = false;
++                        for &idx in slots {
++                            any |= s_step_err.settle_error(idx, err.clone());
++                        }
++                        if any {
++                            let generation = s_step_err.generation.load(Ordering::Acquire);
++                            s_step_err.waker.tell(generation);
++                        }
++                    },
++                    move |msg| s_fail_all.fail_remaining(msg),
++                    move || s_done.finish_done(),
++                )
++                .await;
++            });
++        }
++        Thumbnails(Arc::new(Handle { frames, state }))
++    }
++
++    #[cfg(any(not(any(target_os = "macos", target_os = "windows", target_arch = "wasm32")), test))]
+     fn start_unsupported(self) -> Thumbnails {
+         let frames = make_frames(&self.times);
+         let state = BatchState::new_settled(
+@@ -424,7 +510,7 @@ impl Drop for Handle {
+ }
+ 
+ /// Decoded RGBA8 still frame returned by a platform backend or test decoder.
+-#[cfg_attr(not(any(target_os = "macos", target_os = "windows", test)), allow(dead_code))]
++#[cfg_attr(not(any(target_os = "macos", target_os = "windows", target_arch = "wasm32", test)), allow(dead_code))]
+ pub(crate) struct DecodedFrame {
+     pub(crate) width: u32,
+     pub(crate) height: u32,
+@@ -444,7 +530,7 @@ pub(super) type TestOpener = Arc<
+         + Sync,
+ >;
+ 
+-#[cfg_attr(not(any(target_os = "macos", target_os = "windows", test)), allow(dead_code))]
++#[cfg_attr(not(any(target_os = "macos", target_os = "windows", target_arch = "wasm32", test)), allow(dead_code))]
+ struct DecodeStep {
+     at: f64,
+     slots: Vec<usize>,
+@@ -463,6 +549,8 @@ struct BatchState {
+     completed: AtomicUsize,
+     generation: AtomicU64,
+     waker: WakerSlot,
++    #[cfg(target_arch = "wasm32")]
++    web_batch_id: u64,
+     #[cfg(not(target_arch = "wasm32"))]
+     done_lock: Mutex<bool>,
+     #[cfg(not(target_arch = "wasm32"))]
+@@ -472,7 +560,7 @@ struct BatchState {
+ }
+ 
+ impl BatchState {
+-    #[cfg(any(not(any(target_os = "macos", target_os = "windows")), test))]
++    #[cfg(any(not(any(target_os = "macos", target_os = "windows", target_arch = "wasm32")), test))]
+     fn new_settled(
+         source: MediaSource,
+         headers: Vec<(String, String)>,
+@@ -493,6 +581,8 @@ impl BatchState {
+             completed: AtomicUsize::new(0),
+             generation: AtomicU64::new(0),
+             waker: WakerSlot::default(),
++            #[cfg(target_arch = "wasm32")]
++            web_batch_id: 0,
+             #[cfg(not(target_arch = "wasm32"))]
+             done_lock: Mutex::new(false),
+             #[cfg(not(target_arch = "wasm32"))]
+@@ -506,19 +596,23 @@ impl BatchState {
+         state
+     }
+ 
+-    #[cfg(any(target_os = "macos", target_os = "windows", all(test, not(target_arch = "wasm32"))))]
++    #[cfg(any(target_os = "macos", target_os = "windows", target_arch = "wasm32", test))]
+     fn is_cancelled(&self) -> bool {
+         self.cancelled.load(Ordering::Acquire)
+     }
+ 
+     fn cancel(&self) {
+         self.cancelled.store(true, Ordering::Release);
++        #[cfg(target_arch = "wasm32")]
++        if self.web_batch_id != 0 {
++            super::web::cancel_thumbnail_batch(self.web_batch_id);
++        }
+         if self.phase.compare_exchange(PHASE_QUEUED, PHASE_DONE, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+             self.fail_remaining(CANCELLED);
+         }
+     }
+ 
+-    #[cfg(any(target_os = "macos", target_os = "windows", all(test, not(target_arch = "wasm32"))))]
++    #[cfg(any(target_os = "macos", target_os = "windows", target_arch = "wasm32", test))]
+     fn settle_ok(&self, slots: &[usize], frame: DecodedFrame) {
+         let DecodedFrame { width, height, rgba, actual_time } = frame;
+         let last = slots.len().saturating_sub(1);
+@@ -662,7 +756,7 @@ fn make_frames(times: &[f64]) -> Vec<Thumbnail> {
+ 
+ /// Groups finite timestamps (negative clamped to `0.0`) in ascending order, deduplicating equal
+ /// clamped timestamps while recording every original slot index, and collects non-finite indices.
+-#[cfg(any(target_os = "macos", target_os = "windows", all(test, not(target_arch = "wasm32"))))]
++#[cfg(any(target_os = "macos", target_os = "windows", target_arch = "wasm32", test))]
+ fn build_plan(times: &[f64]) -> (Vec<DecodeStep>, Vec<usize>) {
+     let mut invalid = Vec::new();
+     // All finite values >= 0.0 share the same total order under `to_bits()` once `-0.0` is
+diff --git a/crates/rune-media/src/video/thumbnails_tests.rs b/crates/rune-media/src/video/thumbnails_tests.rs
+index c6d28a67b..1099d4169 100644
+--- a/crates/rune-media/src/video/thumbnails_tests.rs
++++ b/crates/rune-media/src/video/thumbnails_tests.rs
+@@ -539,7 +539,7 @@ fn nv12_applies_all_eight_orient_transforms() {
+     }
+ }
+ 
+-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
++#[cfg(not(any(target_os = "macos", target_os = "windows", target_arch = "wasm32")))]
+ #[test]
+ fn unsupported_platform_settles_immediately_with_error_and_no_blank_image() {
+     let wakes = Arc::new(AtomicUsize::new(0));
+diff --git a/crates/rune-media/src/video/web.js b/crates/rune-media/src/video/web.js
+new file mode 100644
+index 000000000..f74571ae7
+--- /dev/null
++++ b/crates/rune-media/src/video/web.js
+@@ -0,0 +1,657 @@
++// Browser `<video>` / `<audio>` playback and detached-video thumbnail extraction for `rune-media`.
++// Keeps all DOM event listeners, `requestVideoFrameCallback`, and Blob URLs clean and leak-free.
++
++export function isCrossOriginHttp(url, baseUri = document.baseURI, pageOrigin = location.origin) {
++    try {
++        const resolved = new URL(url, baseUri);
++        return (resolved.protocol === 'http:' || resolved.protocol === 'https:') && resolved.origin !== pageOrigin;
++    } catch (_) {
++        return false;
++    }
++}
++
++function mediaErrorMessage(el) {
++    const err = el.error;
++    if (!err) return 'media playback error';
++    const codes = {
++        1: 'media loading aborted',
++        2: 'network error while loading media',
++        3: 'media decode error',
++        4: 'media source or codec is not supported by this browser',
++    };
++    const base = codes[err.code] || `media error (${err.code})`;
++    return err.message ? `${base}: ${err.message}` : base;
++}
++
++function detectHasSound(el, isVideo) {
++    if (!isVideo) return true;
++    if (typeof el.mozHasAudio === 'boolean') return el.mozHasAudio;
++    if (el.audioTracks && typeof el.audioTracks.length === 'number') {
++        return el.audioTracks.length > 0;
++    }
++    return true;
++}
++
++export function createPlayer(
++    url,
++    headersJson,
++    isVideo,
++    muted,
++    volume,
++    rate,
++    onLoaded,
++    onFrame,
++    onSeeked,
++    onEnded,
++    onPlayBlocked,
++    onError,
++) {
++    const el = document.createElement(isVideo ? 'video' : 'audio');
++    if (isVideo) {
++        el.playsInline = true;
++        el.setAttribute('playsinline', '');
++    }
++    el.preload = 'auto';
++    el.muted = !!muted;
++    el.volume = Math.max(0, Math.min(1, volume));
++    el.playbackRate = rate > 0 ? rate : 1.0;
++    el.loop = false;
++
++    const handle = {
++        el,
++        isVideo: !!isVideo,
++        dead: false,
++        blobUrl: null,
++        fetchAbort: null,
++        sourceAssigned: false,
++        wantPlaying: false,
++        rvfcId: null,
++        rafId: null,
++        lastRafTime: -1,
++        lastRvfcTime: null,
++        lastRvfcFrames: null,
++        minFrameDuration: 0,
++        playGen: 0,
++        loaded: false,
++        frameCanvas: null,
++        frameCtx: null,
++        onLoaded,
++        onFrame,
++        onSeeked,
++        onEnded,
++        onPlayBlocked,
++        onError,
++        listeners: [],
++    };
++
++    const listen = (type, fn) => {
++        el.addEventListener(type, fn);
++        handle.listeners.push([type, fn]);
++    };
++
++    const emitFrame = (mediaTime, w, h, frameDuration = 0) => {
++        if (handle.dead || !handle.isVideo) return;
++        const width = w || el.videoWidth || 0;
++        const height = h || el.videoHeight || 0;
++        if (width > 0 && height > 0 && el.readyState >= 2) {
++            const t = Number.isFinite(mediaTime) ? mediaTime : (el.currentTime || 0);
++            handle.onFrame(t, width, height, frameDuration > 0 ? frameDuration : 0);
++        }
++    };
++
++    const scheduleVideoPump = () => {
++        if (handle.dead || !handle.isVideo) return;
++        if (typeof el.requestVideoFrameCallback === 'function') {
++            if (handle.rvfcId !== null) return;
++            handle.rvfcId = el.requestVideoFrameCallback((_now, meta) => {
++                handle.rvfcId = null;
++                if (handle.dead) return;
++                let frameDuration = 0;
++                if (
++                    meta &&
++                    Number.isFinite(meta.mediaTime) &&
++                    Number.isFinite(meta.presentedFrames) &&
++                    !el.paused &&
++                    el.playbackRate > 0 &&
++                    el.playbackRate <= 1.001
++                ) {
++                    if (handle.lastRvfcTime !== null && handle.lastRvfcFrames !== null) {
++                        const dt = meta.mediaTime - handle.lastRvfcTime;
++                        const df = meta.presentedFrames - handle.lastRvfcFrames;
++                        if (df === 1 && dt >= 1 / 240 && dt <= 1.0) {
++                            if (handle.minFrameDuration === 0 || dt < handle.minFrameDuration) {
++                                handle.minFrameDuration = dt;
++                            }
++                            frameDuration = handle.minFrameDuration;
++                        }
++                    }
++                    handle.lastRvfcTime = meta.mediaTime;
++                    handle.lastRvfcFrames = meta.presentedFrames;
++                } else {
++                    handle.lastRvfcTime = null;
++                    handle.lastRvfcFrames = null;
++                }
++                emitFrame(
++                    meta ? meta.mediaTime : el.currentTime,
++                    meta ? meta.width : 0,
++                    meta ? meta.height : 0,
++                    frameDuration,
++                );
++                scheduleVideoPump();
++            });
++        } else {
++            if (handle.rafId !== null) return;
++            const tick = () => {
++                handle.rafId = null;
++                if (handle.dead) return;
++                if (!el.paused && !el.ended) {
++                    const t = el.currentTime || 0;
++                    if (t !== handle.lastRafTime) {
++                        handle.lastRafTime = t;
++                        emitFrame(t, el.videoWidth, el.videoHeight, 0);
++                    }
++                    handle.rafId = requestAnimationFrame(tick);
++                }
++            };
++            handle.rafId = requestAnimationFrame(tick);
++        }
++    };
++    handle.scheduleVideoPump = scheduleVideoPump;
++
++    listen('loadedmetadata', () => {
++        if (handle.dead) return;
++        const duration = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0;
++        const w = handle.isVideo ? (el.videoWidth || 0) : 0;
++        const h = handle.isVideo ? (el.videoHeight || 0) : 0;
++        if (handle.isVideo && (w === 0 || h === 0)) {
++            handle.onError('no playable video track');
++            return;
++        }
++        handle.loaded = true;
++        handle.onLoaded(duration, w, h, detectHasSound(el, handle.isVideo));
++        if (handle.isVideo) {
++            scheduleVideoPump();
++            if (el.readyState >= 2) {
++                emitFrame(el.currentTime, w, h, 0);
++            }
++        }
++    });
++
++    listen('loadeddata', () => {
++        if (handle.dead) return;
++        if (handle.isVideo) {
++            emitFrame(el.currentTime, el.videoWidth, el.videoHeight, 0);
++            scheduleVideoPump();
++        }
++    });
++
++    listen('seeked', () => {
++        if (handle.dead) return;
++        handle.lastRvfcTime = null;
++        handle.lastRvfcFrames = null;
++        const t = Number.isFinite(el.currentTime) ? el.currentTime : 0;
++        handle.onSeeked(t);
++        if (handle.isVideo) {
++            emitFrame(t, el.videoWidth, el.videoHeight, 0);
++            scheduleVideoPump();
++        }
++    });
++
++    listen('ended', () => {
++        if (handle.dead) return;
++        handle.wantPlaying = false;
++        handle.lastRvfcTime = null;
++        handle.lastRvfcFrames = null;
++        handle.onEnded();
++    });
++
++    listen('error', () => {
++        if (handle.dead) return;
++        handle.onError(mediaErrorMessage(el));
++    });
++
++    let headers = null;
++    if (headersJson) {
++        try {
++            const parsed = JSON.parse(headersJson);
++            if (Array.isArray(parsed) && parsed.length > 0) {
++                headers = parsed;
++            }
++        } catch (_) {
++            headers = null;
++        }
++    }
++
++    if (headers) {
++        const hdrs = new Headers();
++        for (const [k, v] of headers) {
++            hdrs.append(k, v);
++        }
++        const ac = typeof AbortController === 'function' ? new AbortController() : null;
++        handle.fetchAbort = ac;
++        fetch(url, ac ? { headers: hdrs, signal: ac.signal } : { headers: hdrs })
++            .then((resp) => {
++                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
++                return resp.blob();
++            })
++            .then((blob) => {
++                handle.fetchAbort = null;
++                if (handle.dead) return;
++                handle.blobUrl = URL.createObjectURL(blob);
++                el.src = handle.blobUrl;
++                handle.sourceAssigned = true;
++                el.load();
++                if (handle.wantPlaying) {
++                    playerSetPlaying(handle, true);
++                }
++            })
++            .catch((err) => {
++                handle.fetchAbort = null;
++                if (handle.dead) return;
++                handle.onError(err && err.message ? String(err.message) : String(err));
++            });
++    } else {
++        if (handle.isVideo && isCrossOriginHttp(url)) {
++            el.crossOrigin = 'anonymous';
++        }
++        el.src = url;
++        handle.sourceAssigned = true;
++        el.load();
++    }
++
++    return handle;
++}
++
++export function snapshotPlayerCanvas(handle, width, height) {
++    if (!handle || handle.dead || !handle.isVideo) return null;
++    const el = handle.el;
++    const w = width || el.videoWidth || 0;
++    const h = height || el.videoHeight || 0;
++    if (w <= 0 || h <= 0 || el.readyState < 2) return null;
++    if (!handle.frameCanvas || handle.frameCanvas.width !== w || handle.frameCanvas.height !== h) {
++        const c = document.createElement('canvas');
++        c.width = w;
++        c.height = h;
++        handle.frameCanvas = c;
++        handle.frameCtx = c.getContext('2d');
++    }
++    if (!handle.frameCtx) return null;
++    try {
++        handle.frameCtx.clearRect(0, 0, w, h);
++        handle.frameCtx.drawImage(el, 0, 0, w, h);
++        return handle.frameCanvas;
++    } catch (_) {
++        return null;
++    }
++}
++
++export function playerSetPlaying(handle, playing) {
++    if (!handle || handle.dead) return;
++    handle.wantPlaying = !!playing;
++    const gen = ++handle.playGen;
++    if (!handle.sourceAssigned) {
++        return;
++    }
++    const el = handle.el;
++    if (playing) {
++        if (handle.isVideo) {
++            handle.scheduleVideoPump();
++        }
++        const p = el.play();
++        if (p && typeof p.catch === 'function') {
++            p.catch((err) => {
++                // Autoplay policy can reject unmuted play outside a user gesture; flip Rust back
++                // to paused so controls and the wake timer stay in sync.
++                if (
++                    !handle.dead &&
++                    handle.playGen === gen &&
++                    el.paused &&
++                    (!err || err.name !== 'AbortError')
++                ) {
++                    handle.wantPlaying = false;
++                    handle.onPlayBlocked();
++                }
++            });
++        }
++    } else if (!el.paused) {
++        handle.lastRvfcTime = null;
++        handle.lastRvfcFrames = null;
++        el.pause();
++    }
++}
++
++export function playerSeek(handle, to, exact) {
++    if (!handle || handle.dead) return false;
++    handle.lastRvfcTime = null;
++    handle.lastRvfcFrames = null;
++    const el = handle.el;
++    const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : null;
++    let target = Number.isFinite(to) ? Math.max(0, to) : 0;
++    if (dur !== null) {
++        target = Math.min(target, dur);
++    }
++    try {
++        if (!exact && typeof el.fastSeek === 'function') {
++            el.fastSeek(target);
++        } else {
++            el.currentTime = target;
++        }
++        return !!el.seeking;
++    } catch (_) {
++        // Ignore seek before metadata; Rust re-applies once loadedmetadata fires.
++        return false;
++    }
++}
++
++export function playerSetMuted(handle, muted) {
++    if (!handle || handle.dead) return;
++    handle.el.muted = !!muted;
++}
++
++export function playerSetVolume(handle, volume) {
++    if (!handle || handle.dead) return;
++    handle.el.volume = Math.max(0, Math.min(1, volume));
++}
++
++export function playerSetRate(handle, rate) {
++    if (!handle || handle.dead) return;
++    if (Number.isFinite(rate) && rate > 0) {
++        handle.el.playbackRate = rate;
++    }
++}
++
++export function playerCurrentTime(handle) {
++    if (!handle || handle.dead) return -1;
++    const t = handle.el.currentTime;
++    return Number.isFinite(t) ? t : -1;
++}
++
++export function destroyPlayer(handle) {
++    if (!handle || handle.dead) return;
++    handle.dead = true;
++    const el = handle.el;
++    if (handle.rvfcId !== null && typeof el.cancelVideoFrameCallback === 'function') {
++        try {
++            el.cancelVideoFrameCallback(handle.rvfcId);
++        } catch (_) {
++            // ignore
++        }
++        handle.rvfcId = null;
++    }
++    if (handle.rafId !== null) {
++        cancelAnimationFrame(handle.rafId);
++        handle.rafId = null;
++    }
++    for (const [type, fn] of handle.listeners) {
++        el.removeEventListener(type, fn);
++    }
++    handle.listeners.length = 0;
++    try {
++        el.pause();
++        el.removeAttribute('src');
++        el.load();
++    } catch (_) {
++        // ignore
++    }
++    handle.frameCanvas = null;
++    handle.frameCtx = null;
++    if (handle.fetchAbort) {
++        try {
++            handle.fetchAbort.abort();
++        } catch (_) {
++            // ignore
++        }
++        handle.fetchAbort = null;
++    }
++    if (handle.blobUrl) {
++        URL.revokeObjectURL(handle.blobUrl);
++        handle.blobUrl = null;
++    }
++}
++
++// Detached `<video>` thumbnail batch helper: opens once, seeks sequentially in ascending order,
++// draws onto an `OffscreenCanvas` (or `<canvas>`), and returns scaled RGBA8 pixels.
++export function createThumbnailController() {
++    return {
++        aborted: false,
++        ac: typeof AbortController === 'function' ? new AbortController() : null,
++        listeners: [],
++    };
++}
++
++export function abortThumbnailController(ctrl) {
++    if (!ctrl || ctrl.aborted) return;
++    ctrl.aborted = true;
++    if (ctrl.ac) {
++        try {
++            ctrl.ac.abort();
++        } catch (_) {
++            // ignore
++        }
++    }
++    const fns = ctrl.listeners.splice(0, ctrl.listeners.length);
++    for (const fn of fns) {
++        try {
++            fn();
++        } catch (_) {
++            // ignore
++        }
++    }
++}
++
++function addCancelListener(ctrl, fn) {
++    if (!ctrl) return () => {};
++    if (ctrl.aborted) {
++        fn();
++        return () => {};
++    }
++    ctrl.listeners.push(fn);
++    return () => {
++        const idx = ctrl.listeners.indexOf(fn);
++        if (idx >= 0) {
++            ctrl.listeners.splice(idx, 1);
++        }
++    };
++}
++
++export async function openThumbnailVideo(url, headersJson, ctrl = null) {
++    if (ctrl && ctrl.aborted) {
++        throw new Error('cancelled');
++    }
++    const el = document.createElement('video');
++    el.muted = true;
++    el.playsInline = true;
++    el.setAttribute('playsinline', '');
++    el.preload = 'auto';
++
++    let blobUrl = null;
++    let srcUrl = url;
++    try {
++        let headers = null;
++        if (headersJson) {
++            const parsed = JSON.parse(headersJson);
++            if (Array.isArray(parsed) && parsed.length > 0) {
++                headers = parsed;
++            }
++        }
++        if (headers) {
++            const hdrs = new Headers();
++            for (const [k, v] of headers) {
++                hdrs.append(k, v);
++            }
++            const opts = ctrl && ctrl.ac ? { headers: hdrs, signal: ctrl.ac.signal } : { headers: hdrs };
++            const resp = await fetch(url, opts);
++            if (ctrl && ctrl.aborted) throw new Error('cancelled');
++            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
++            const blob = await resp.blob();
++            if (ctrl && ctrl.aborted) throw new Error('cancelled');
++            blobUrl = URL.createObjectURL(blob);
++            srcUrl = blobUrl;
++        } else if (isCrossOriginHttp(url)) {
++            el.crossOrigin = 'anonymous';
++        }
++
++        if (ctrl && ctrl.aborted) {
++            throw new Error('cancelled');
++        }
++
++        await new Promise((resolve, reject) => {
++            let done = false;
++            let unsubAbort = () => {};
++            const cleanup = () => {
++                el.removeEventListener('loadeddata', onReady);
++                el.removeEventListener('loadedmetadata', onMeta);
++                el.removeEventListener('error', onErr);
++                unsubAbort();
++            };
++            const finishReject = (err) => {
++                if (done) return;
++                done = true;
++                cleanup();
++                reject(err);
++            };
++            const onMeta = () => {
++                if (el.videoWidth === 0 || el.videoHeight === 0) {
++                    finishReject(new Error('no playable video track'));
++                }
++            };
++            const onReady = () => {
++                if (done) return;
++                done = true;
++                cleanup();
++                if (el.videoWidth === 0 || el.videoHeight === 0) {
++                    reject(new Error('no playable video track'));
++                } else {
++                    resolve();
++                }
++            };
++            const onErr = () => {
++                finishReject(new Error(mediaErrorMessage(el)));
++            };
++            el.addEventListener('loadedmetadata', onMeta);
++            el.addEventListener('loadeddata', onReady);
++            el.addEventListener('error', onErr);
++            unsubAbort = addCancelListener(ctrl, () => finishReject(new Error('cancelled')));
++            if (!done) {
++                el.src = srcUrl;
++                el.load();
++            }
++        });
++    } catch (err) {
++        try {
++            el.pause();
++            el.removeAttribute('src');
++            el.load();
++        } catch (_) {
++            // ignore
++        }
++        if (blobUrl) {
++            URL.revokeObjectURL(blobUrl);
++        }
++        throw err;
++    }
++
++    return {
++        el,
++        blobUrl,
++        duration: Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0,
++        width: el.videoWidth,
++        height: el.videoHeight,
++        canvas: null,
++        ctx: null,
++        cw: 0,
++        ch: 0,
++    };
++}
++
++export async function decodeThumbnailAt(handle, at, targetW, targetH, exact, ctrl = null) {
++    if (ctrl && ctrl.aborted) {
++        throw new Error('cancelled');
++    }
++    const el = handle.el;
++    const dur = handle.duration;
++    let target = Number.isFinite(at) ? Math.max(0, at) : 0;
++    if (dur > 0) {
++        // Stay slightly inside the last frame so browsers paint a valid picture rather than blank EOS.
++        target = Math.min(target, Math.max(0, dur - 0.005));
++    }
++    const delta = Math.abs((el.currentTime || 0) - target);
++    if (delta > 1e-4 || el.readyState < 2) {
++        await new Promise((resolve, reject) => {
++            let done = false;
++            let unsubAbort = () => {};
++            const cleanup = () => {
++                el.removeEventListener('seeked', onSeeked);
++                el.removeEventListener('error', onErr);
++                unsubAbort();
++            };
++            const onSeeked = () => {
++                if (done) return;
++                done = true;
++                cleanup();
++                resolve();
++            };
++            const onErr = () => {
++                if (done) return;
++                done = true;
++                cleanup();
++                reject(new Error(mediaErrorMessage(el)));
++            };
++            const onAbort = () => {
++                if (done) return;
++                done = true;
++                cleanup();
++                reject(new Error('cancelled'));
++            };
++            el.addEventListener('seeked', onSeeked);
++            el.addEventListener('error', onErr);
++            unsubAbort = addCancelListener(ctrl, onAbort);
++            if (!done) {
++                if (!exact && typeof el.fastSeek === 'function') {
++                    el.fastSeek(target);
++                } else {
++                    el.currentTime = target;
++                }
++            }
++        });
++    }
++    if (ctrl && ctrl.aborted) {
++        throw new Error('cancelled');
++    }
++
++    const w = Math.max(1, targetW | 0);
++    const h = Math.max(1, targetH | 0);
++    if (!handle.canvas || handle.cw !== w || handle.ch !== h) {
++        handle.canvas = typeof OffscreenCanvas === 'function'
++            ? new OffscreenCanvas(w, h)
++            : Object.assign(document.createElement('canvas'), { width: w, height: h });
++        handle.ctx = handle.canvas.getContext('2d', { willReadFrequently: true });
++        handle.cw = w;
++        handle.ch = h;
++    }
++    if (!handle.ctx) {
++        throw new Error('2d canvas context unavailable');
++    }
++    handle.ctx.clearRect(0, 0, w, h);
++    handle.ctx.drawImage(el, 0, 0, w, h);
++    const rgba = new Uint8Array(handle.ctx.getImageData(0, 0, w, h).data.buffer);
++    const actual = Number.isFinite(el.currentTime) ? el.currentTime : target;
++    return [w, h, rgba, actual];
++}
++
++export function closeThumbnailVideo(handle) {
++    if (!handle) return;
++    try {
++        handle.el.pause();
++        handle.el.removeAttribute('src');
++        handle.el.load();
++    } catch (_) {
++        // ignore
++    }
++    if (handle.blobUrl) {
++        URL.revokeObjectURL(handle.blobUrl);
++        handle.blobUrl = null;
++    }
++    handle.canvas = null;
++    handle.ctx = null;
++}
+diff --git a/crates/rune-media/src/video/web.rs b/crates/rune-media/src/video/web.rs
+new file mode 100644
+index 000000000..3fea053f3
+--- /dev/null
++++ b/crates/rune-media/src/video/web.rs
+@@ -0,0 +1,676 @@
++//! Web (`wasm32`) video, audio, and thumbnail playback via browser `<video>` / `<audio>` elements
++//! and WebGPU/WebGL2 `Queue::copy_external_image_to_texture`.
++//!
++//! No codecs are bundled in the WASM module: the browser handles container demuxing, hardware
++//! video decoding, audio output, and A/V clock synchronization. DOM elements live in a
++//! `thread_local!` registry keyed by `video_id` so [`Native`] and [`NativeSurface`] stay
++//! `Send + Sync` with zero `unsafe`.
++
++use super::*;
++use super::thumbnails::{DecodedFrame, ThumbnailPrecision};
++use std::cell::RefCell;
++use std::collections::HashMap;
++use std::time::Duration;
++use wasm_bindgen::closure::Closure;
++use wasm_bindgen::prelude::*;
++use wasm_bindgen::JsCast;
++
++#[wasm_bindgen(module = "/src/video/web.js")]
++extern "C" {
++    #[wasm_bindgen(js_name = "createPlayer")]
++    #[allow(clippy::too_many_arguments)]
++    fn create_player(
++        url: &str,
++        headers_json: &str,
++        is_video: bool,
++        muted: bool,
++        volume: f32,
++        rate: f32,
++        on_loaded: &Closure<dyn FnMut(f64, u32, u32, bool)>,
++        on_frame: &Closure<dyn FnMut(f64, u32, u32, f64)>,
++        on_seeked: &Closure<dyn FnMut(f64)>,
++        on_ended: &Closure<dyn FnMut()>,
++        on_play_blocked: &Closure<dyn FnMut()>,
++        on_error: &Closure<dyn FnMut(String)>,
++    ) -> JsValue;
++
++    #[wasm_bindgen(js_name = "snapshotPlayerCanvas")]
++    fn snapshot_player_canvas(handle: &JsValue, width: u32, height: u32) -> JsValue;
++
++    #[wasm_bindgen(js_name = "playerSetPlaying")]
++    fn player_set_playing(handle: &JsValue, playing: bool);
++
++    #[wasm_bindgen(js_name = "playerSeek")]
++    fn player_seek(handle: &JsValue, to: f64, exact: bool) -> bool;
++
++    #[wasm_bindgen(js_name = "playerSetMuted")]
++    fn player_set_muted(handle: &JsValue, muted: bool);
++
++    #[wasm_bindgen(js_name = "playerSetVolume")]
++    fn player_set_volume(handle: &JsValue, volume: f32);
++
++    #[wasm_bindgen(js_name = "playerSetRate")]
++    fn player_set_rate(handle: &JsValue, rate: f32);
++
++    #[wasm_bindgen(js_name = "playerCurrentTime")]
++    fn player_current_time(handle: &JsValue) -> f64;
++
++    #[wasm_bindgen(js_name = "destroyPlayer")]
++    fn destroy_player(handle: &JsValue);
++
++    #[wasm_bindgen(js_name = "createThumbnailController")]
++    fn create_thumbnail_controller() -> JsValue;
++
++    #[wasm_bindgen(js_name = "abortThumbnailController")]
++    fn abort_thumbnail_controller(ctrl: &JsValue);
++
++    #[wasm_bindgen(js_name = "openThumbnailVideo")]
++    fn open_thumbnail_video(url: &str, headers_json: &str, ctrl: &JsValue) -> js_sys::Promise;
++
++    #[wasm_bindgen(js_name = "decodeThumbnailAt")]
++    fn decode_thumbnail_at(
++        handle: &JsValue,
++        at: f64,
++        target_w: u32,
++        target_h: u32,
++        exact: bool,
++        ctrl: &JsValue,
++    ) -> js_sys::Promise;
++
++    #[wasm_bindgen(js_name = "closeThumbnailVideo")]
++    fn close_thumbnail_video(handle: &JsValue);
++}
++
++static NEXT_VIDEO_ID: AtomicU64 = AtomicU64::new(1);
++static NEXT_THUMB_BATCH_ID: AtomicU64 = AtomicU64::new(1);
++
++struct Entry {
++    handle: JsValue,
++    _on_loaded: Closure<dyn FnMut(f64, u32, u32, bool)>,
++    _on_frame: Closure<dyn FnMut(f64, u32, u32, f64)>,
++    _on_seeked: Closure<dyn FnMut(f64)>,
++    _on_ended: Closure<dyn FnMut()>,
++    _on_play_blocked: Closure<dyn FnMut()>,
++    _on_error: Closure<dyn FnMut(String)>,
++}
++
++thread_local! {
++    static ELEMENTS: RefCell<HashMap<u64, Entry>> = RefCell::new(HashMap::new());
++    static THUMB_CONTROLLERS: RefCell<HashMap<u64, JsValue>> = RefCell::new(HashMap::new());
++}
++
++pub(super) fn register_thumbnail_batch() -> u64 {
++    let id = NEXT_THUMB_BATCH_ID.fetch_add(1, Ordering::Relaxed);
++    let ctrl = create_thumbnail_controller();
++    THUMB_CONTROLLERS.with(|map| {
++        map.borrow_mut().insert(id, ctrl);
++    });
++    id
++}
++
++pub(super) fn cancel_thumbnail_batch(id: u64) {
++    THUMB_CONTROLLERS.with(|map| {
++        if let Some(ctrl) = map.borrow().get(&id) {
++            abort_thumbnail_controller(ctrl);
++        }
++    });
++}
++
++pub(super) fn finish_thumbnail_batch(id: u64) {
++    THUMB_CONTROLLERS.with(|map| {
++        map.borrow_mut().remove(&id);
++    });
++}
++
++/// Draws the latest frame of `video_id` into its reusable detached `<canvas>` for safe
++/// `Queue::copy_external_image_to_texture` uploads across WebGPU and WebGL2.
++pub(crate) fn video_canvas(video_id: u64, width: u32, height: u32) -> Option<web_sys::HtmlCanvasElement> {
++    ELEMENTS.with(|map| {
++        let map = map.borrow();
++        let entry = map.get(&video_id)?;
++        snapshot_player_canvas(&entry.handle, width, height)
++            .dyn_into::<web_sys::HtmlCanvasElement>()
++            .ok()
++    })
++}
++
++#[derive(Default)]
++pub(crate) struct Native {
++    video_id: Option<u64>,
++    loaded: bool,
++    applied_playing: bool,
++    applied_muted: bool,
++    applied_volume: f32,
++    applied_rate: f32,
++    seeking: bool,
++    /// Pending seek waiting for `loadedmetadata` before it can be applied to the `<video>` element.
++    deferred_seek: Option<(f64, bool)>,
++    /// Incremented by JS `on_frame` whenever a new video frame lands.
++    frame_seq: u64,
++    /// Last `frame_seq` pushed to `NativeSurface`.
++    pushed_seq: u64,
++    latest_frame: Option<(f64, u32, u32)>,
++    due: Option<Instant>,
++}
++
++impl Drop for Native {
++    fn drop(&mut self) {
++        if let Some(id) = self.video_id.take() {
++            let entry = ELEMENTS.with(|map| map.borrow_mut().remove(&id));
++            if let Some(entry) = entry {
++                destroy_player(&entry.handle);
++            }
++        }
++    }
++}
++
++fn source_to_url(source: &MediaSource) -> String {
++    match source {
++        MediaSource::Url(u) => u.clone(),
++        MediaSource::File(p) => p.to_string_lossy().into_owned(),
++    }
++}
++
++fn encode_headers_json(headers: &[(String, String)]) -> String {
++    if headers.is_empty() {
++        return String::new();
++    }
++    let arr = js_sys::Array::new();
++    for (k, v) in headers {
++        let pair = js_sys::Array::of2(&JsValue::from_str(k), &JsValue::from_str(v));
++        arr.push(&pair);
++    }
++    js_sys::JSON::stringify(&arr).ok().and_then(|s| s.as_string()).unwrap_or_default()
++}
++
++pub(super) fn created(_shared: &Arc<Shared>) {}
++
++pub(super) fn enable() {}
++
++pub(super) fn probe(
++    _: &mut Native,
++    _: &MediaSource,
++    _: &[(String, String)],
++    _: Kind,
++) -> Result<Meta, String> {
++    Err("synchronous headless media probing isn't available on web".into())
++}
++
++pub(super) fn decode(
++    _: &mut Native,
++    _: &MediaSource,
++    _: &[(String, String)],
++    _: f64,
++) -> Result<(ByteFrame, f64), String> {
++    Err("synchronous headless video decode isn't available on web".into())
++}
++
++pub(super) fn apply(shared: &Arc<Shared>) {
++    if !playback_enabled() {
++        return;
++    }
++    if shared.kind == Kind::Audio {
++        drive(shared);
++        return;
++    }
++    let Ok(mut native) = shared.native.try_lock() else { return };
++    let mut c = shared.ctl.lock().unwrap_or_else(|e| e.into_inner());
++    native.reconcile(shared, &mut c, false);
++    drop(c);
++    drop(native);
++    shared.settle(false);
++}
++
++pub(super) fn drive(shared: &Arc<Shared>) {
++    let Ok(mut native) = shared.native.try_lock() else { return };
++    let mut c = shared.ctl.lock().unwrap_or_else(|e| e.into_inner());
++    native.reconcile(shared, &mut c, true);
++    if !native.seeking
++        && let Some(t) = native.current_time()
++    {
++        c.time = c.clamp_time(t);
++    }
++    drop(c);
++    drop(native);
++    shared.settle(false);
++}
++
++pub(super) fn preload(shared: &Arc<Shared>) {
++    let mut native = shared.native.lock().unwrap_or_else(|e| e.into_inner());
++    let mut c = shared.ctl.lock().unwrap_or_else(|e| e.into_inner());
++    if !c.failed() && native.video_id.is_none() {
++        native.ensure_element(shared, &mut c);
++    }
++}
++
++pub(super) fn is_seeking(shared: &Shared) -> bool {
++    let native = shared.native.lock().unwrap_or_else(|e| e.into_inner());
++    let c = shared.ctl.lock().unwrap_or_else(|e| e.into_inner());
++    if c.failed() {
++        return false;
++    }
++    if !playback_enabled() && native.video_id.is_none() {
++        return false;
++    }
++    c.pending.is_some() || native.seeking || native.deferred_seek.is_some()
++}
++
++pub(super) fn presented_time(shared: &Shared) -> Option<f64> {
++    if shared.kind == Kind::Audio {
++        return None;
++    }
++    let c = shared.ctl.lock().unwrap_or_else(|e| e.into_inner());
++    if c.failed() {
++        return None;
++    }
++    c.presented
++}
++
++pub(super) fn live_time(shared: &Shared, _live: bool) -> Option<f64> {
++    let native = shared.native.try_lock().ok()?;
++    if native.seeking || native.deferred_seek.is_some() {
++        return None;
++    }
++    native.current_time()
++}
++
++pub(super) fn due(shared: &Shared) -> Option<Instant> {
++    shared.native.try_lock().ok()?.due
++}
++
++pub(super) fn pull(shared: &Arc<Shared>, surface: &NativeSurface, _target: Instant) -> bool {
++    let mut native = shared.native.lock().unwrap_or_else(|e| e.into_inner());
++    let mut c = shared.ctl.lock().unwrap_or_else(|e| e.into_inner());
++    native.reconcile(shared, &mut c, true);
++    if c.failed() {
++        native.due = None;
++        return false;
++    }
++
++    if let Some(id) = native.video_id
++        && native.frame_seq != native.pushed_seq
++        && let Some((pts, w, h)) = native.latest_frame
++    {
++        native.pushed_seq = native.frame_seq;
++        let frame_id = c.next_frame_id();
++        if let Err(err) = surface.push_web_video(id, w, h, frame_id) {
++            c.fail(err);
++            native.due = None;
++            return false;
++        }
++        let clamped = c.clamp_time(pts);
++        c.presented = Some(clamped);
++        if !native.seeking {
++            c.time = clamped;
++        }
++    } else if !native.seeking
++        && c.playing()
++        && let Some(t) = native.current_time()
++    {
++        c.time = c.clamp_time(t);
++    }
++
++    let active = c.playing() || native.seeking || native.deferred_seek.is_some();
++    native.due = if active {
++        let base = c.meta.map_or(DEFAULT_FRAME, |m| m.frame_step());
++        let rate = f64::from(c.rate).max(0.05);
++        let wait = (base / rate).clamp(0.008, 0.1);
++        Some(rune_core::time::now() + Duration::from_secs_f64(wait))
++    } else {
++        None
++    };
++    active
++}
++
++impl Native {
++    fn with_handle<R>(&self, f: impl FnOnce(&JsValue) -> R) -> Option<R> {
++        let id = self.video_id?;
++        ELEMENTS.with(|map| map.borrow().get(&id).map(|e| f(&e.handle)))
++    }
++
++    fn current_time(&self) -> Option<f64> {
++        self.with_handle(player_current_time).filter(|t| t.is_finite() && *t >= 0.0)
++    }
++
++    fn ensure_element(&mut self, shared: &Arc<Shared>, c: &mut Control) {
++        if self.video_id.is_some() || c.failed() {
++            return;
++        }
++        let id = NEXT_VIDEO_ID.fetch_add(1, Ordering::Relaxed);
++        let url = source_to_url(&shared.source);
++        let headers_json = encode_headers_json(&shared.headers);
++        let is_video = shared.kind == Kind::Video;
++
++        let weak_loaded = Arc::downgrade(shared);
++        let on_loaded = Closure::wrap(Box::new(move |duration: f64, w: u32, h: u32, sound: bool| {
++            let Some(shared) = weak_loaded.upgrade() else { return };
++            let meta = Meta {
++                duration,
++                size: (shared.kind == Kind::Video && w > 0 && h > 0).then_some((w, h)),
++                // Browser `<video>` metadata does not expose a container frame rate; keep `None`
++                // until consecutive decoded frames report an observed frame duration.
++                frame: None,
++                sound,
++            };
++            {
++                let mut native = shared.native.lock().unwrap_or_else(|e| e.into_inner());
++                let mut c = shared.ctl.lock().unwrap_or_else(|e| e.into_inner());
++                native.loaded = true;
++                c.open(Ok(meta));
++                if let Some((to, exact)) = native.deferred_seek.take() {
++                    let clamped = c.clamp_time(to);
++                    c.time = clamped;
++                    native.seeking = native.with_handle(|h| player_seek(h, clamped, exact)).unwrap_or(false);
++                }
++                native.reconcile(&shared, &mut c, false);
++            }
++            shared.settle(true);
++            shared.wake_windows();
++        }) as Box<dyn FnMut(f64, u32, u32, bool)>);
++
++        let weak_frame = Arc::downgrade(shared);
++        let on_frame = Closure::wrap(Box::new(move |media_time: f64, w: u32, h: u32, frame_duration: f64| {
++            let Some(shared) = weak_frame.upgrade() else { return };
++            let mut meta_changed = false;
++            {
++                let mut native = shared.native.lock().unwrap_or_else(|e| e.into_inner());
++                native.latest_frame = Some((media_time, w, h));
++                native.frame_seq = native.frame_seq.wrapping_add(1);
++                if frame_duration.is_finite() && (1.0 / 240.0..=1.0).contains(&frame_duration) {
++                    let mut c = shared.ctl.lock().unwrap_or_else(|e| e.into_inner());
++                    if let Some(meta) = c.meta.as_mut() {
++                        let update = match meta.frame {
++                            None => true,
++                            Some(prev) => (prev - frame_duration).abs() > prev * 0.02,
++                        };
++                        if update {
++                            meta.frame = Some(frame_duration);
++                            c.generation = c.generation.wrapping_add(1);
++                            meta_changed = true;
++                        }
++                    }
++                }
++            }
++            if meta_changed {
++                shared.settle(true);
++            }
++            shared.wake_windows();
++        }) as Box<dyn FnMut(f64, u32, u32, f64)>);
++
++        let weak_seeked = Arc::downgrade(shared);
++        let on_seeked = Closure::wrap(Box::new(move |current_time: f64| {
++            let Some(shared) = weak_seeked.upgrade() else { return };
++            {
++                let mut native = shared.native.lock().unwrap_or_else(|e| e.into_inner());
++                let mut c = shared.ctl.lock().unwrap_or_else(|e| e.into_inner());
++                native.seeking = false;
++                c.time = c.clamp_time(current_time);
++            }
++            shared.wake_windows();
++        }) as Box<dyn FnMut(f64)>);
++
++        let weak_ended = Arc::downgrade(shared);
++        let on_ended = Closure::wrap(Box::new(move || {
++            let Some(shared) = weak_ended.upgrade() else { return };
++            {
++                let mut native = shared.native.lock().unwrap_or_else(|e| e.into_inner());
++                let mut c = shared.ctl.lock().unwrap_or_else(|e| e.into_inner());
++                let end_time = c.duration.unwrap_or(c.time);
++                let restart = c.observe(end_time, true);
++                if restart {
++                    c.generation = c.generation.wrapping_add(1);
++                    native.seeking = native
++                        .with_handle(|h| {
++                            let seeking = player_seek(h, 0.0, true);
++                            player_set_playing(h, true);
++                            seeking
++                        })
++                        .unwrap_or(false);
++                    native.applied_playing = true;
++                } else {
++                    native.applied_playing = false;
++                }
++            }
++            shared.settle(true);
++            shared.wake_windows();
++        }) as Box<dyn FnMut()>);
++
++        let weak_play_blocked = Arc::downgrade(shared);
++        let on_play_blocked = Closure::wrap(Box::new(move || {
++            let Some(shared) = weak_play_blocked.upgrade() else { return };
++            {
++                let mut native = shared.native.lock().unwrap_or_else(|e| e.into_inner());
++                let mut c = shared.ctl.lock().unwrap_or_else(|e| e.into_inner());
++                if c.playing() {
++                    step(&mut c, Event::Pause);
++                }
++                native.applied_playing = false;
++                native.due = None;
++            }
++            shared.settle(true);
++            shared.wake_windows();
++        }) as Box<dyn FnMut()>);
++
++        let weak_error = Arc::downgrade(shared);
++        let on_error = Closure::wrap(Box::new(move |msg: String| {
++            let Some(shared) = weak_error.upgrade() else { return };
++            {
++                let mut native = shared.native.lock().unwrap_or_else(|e| e.into_inner());
++                let mut c = shared.ctl.lock().unwrap_or_else(|e| e.into_inner());
++                native.seeking = false;
++                native.deferred_seek = None;
++                c.fail(msg);
++            }
++            shared.settle(true);
++            shared.wake_windows();
++        }) as Box<dyn FnMut(String)>);
++
++        let handle = create_player(
++            &url,
++            &headers_json,
++            is_video,
++            c.muted,
++            c.volume,
++            c.rate,
++            &on_loaded,
++            &on_frame,
++            &on_seeked,
++            &on_ended,
++            &on_play_blocked,
++            &on_error,
++        );
++        ELEMENTS.with(|map| {
++            map.borrow_mut().insert(
++                id,
++                Entry {
++                    handle,
++                    _on_loaded: on_loaded,
++                    _on_frame: on_frame,
++                    _on_seeked: on_seeked,
++                    _on_ended: on_ended,
++                    _on_play_blocked: on_play_blocked,
++                    _on_error: on_error,
++                },
++            );
++        });
++        self.video_id = Some(id);
++        self.applied_muted = c.muted;
++        self.applied_volume = c.volume;
++        self.applied_rate = c.rate;
++        self.applied_playing = false;
++    }
++
++    fn reconcile(&mut self, shared: &Arc<Shared>, c: &mut Control, open_if_needed: bool) {
++        if c.failed() {
++            if let Some(id) = self.video_id.take()
++                && let Some(entry) = ELEMENTS.with(|map| map.borrow_mut().remove(&id))
++            {
++                destroy_player(&entry.handle);
++            }
++            self.seeking = false;
++            self.deferred_seek = None;
++            return;
++        }
++        if open_if_needed && self.video_id.is_none() {
++            self.ensure_element(shared, c);
++        }
++        if self.video_id.is_none() {
++            return;
++        }
++
++        if c.muted != self.applied_muted {
++            self.with_handle(|h| player_set_muted(h, c.muted));
++            self.applied_muted = c.muted;
++        }
++        if (c.volume - self.applied_volume).abs() > 1e-4 {
++            self.with_handle(|h| player_set_volume(h, c.volume));
++            self.applied_volume = c.volume;
++        }
++        if (c.rate - self.applied_rate).abs() > 1e-4 && c.rate.is_finite() && c.rate > 0.0 {
++            self.with_handle(|h| player_set_rate(h, c.rate));
++            self.applied_rate = c.rate;
++        }
++
++        if let Some(pending) = c.pending.take() {
++            let seek_req = match pending {
++                Pending::Seek(seek) => Some((c.clamp_time(seek.at), seek.exact)),
++                Pending::Step(frames) => {
++                    let base = if self.seeking {
++                        c.time
++                    } else {
++                        c.presented.unwrap_or(c.time)
++                    };
++                    if let Some(meta) = c.meta {
++                        meta.step_from(base, frames).map(|(next, _)| (meta.frame_time(next), true))
++                    } else {
++                        Some(((base + f64::from(frames) * DEFAULT_FRAME).max(0.0), true))
++                    }
++                }
++            };
++            if let Some((to, exact)) = seek_req {
++                c.time = to;
++                if self.loaded {
++                    self.seeking = self.with_handle(|h| player_seek(h, to, exact)).unwrap_or(false);
++                } else {
++                    self.deferred_seek = Some((to, exact));
++                }
++            }
++        }
++
++        let want_playing = c.playing();
++        if want_playing != self.applied_playing {
++            self.with_handle(|h| player_set_playing(h, want_playing));
++            self.applied_playing = want_playing;
++        }
++    }
++}
++
++struct ThumbnailBatchGuard(u64);
++
++impl Drop for ThumbnailBatchGuard {
++    fn drop(&mut self) {
++        finish_thumbnail_batch(self.0);
++    }
++}
++
++/// Runs a [`Thumbnails`] batch asynchronously on `wasm32` using a detached `<video>` element and
++/// `OffscreenCanvas` / `<canvas>`, settling frames progressively and honoring cancellation.
++#[allow(clippy::too_many_arguments)]
++pub(super) async fn run_thumbnails(
++    batch_id: u64,
++    source: MediaSource,
++    headers: Vec<(String, String)>,
++    max_size: u32,
++    precision: ThumbnailPrecision,
++    steps: Vec<(f64, Vec<usize>)>,
++    is_cancelled: impl Fn() -> bool,
++    on_frame: impl Fn(&[usize], DecodedFrame),
++    on_step_err: impl Fn(&[usize], String),
++    on_fail_all: impl Fn(&str),
++    on_done: impl Fn(),
++) {
++    let _guard = ThumbnailBatchGuard(batch_id);
++    if is_cancelled() {
++        on_fail_all("cancelled");
++        return;
++    }
++    let ctrl = THUMB_CONTROLLERS
++        .with(|map| map.borrow().get(&batch_id).cloned())
++        .unwrap_or(JsValue::UNDEFINED);
++    let url = source_to_url(&source);
++    let headers_json = encode_headers_json(&headers);
++    let handle = match wasm_bindgen_futures::JsFuture::from(open_thumbnail_video(&url, &headers_json, &ctrl)).await {
++        Ok(h) => h,
++        Err(e) => {
++            if is_cancelled() {
++                on_fail_all("cancelled");
++            } else {
++                on_fail_all(&js_err_string(e));
++            }
++            return;
++        }
++    };
++    if is_cancelled() {
++        close_thumbnail_video(&handle);
++        on_fail_all("cancelled");
++        return;
++    }
++    let vw = js_sys::Reflect::get(&handle, &JsValue::from_str("width"))
++        .ok()
++        .and_then(|v| v.as_f64())
++        .unwrap_or(0.0) as u32;
++    let vh = js_sys::Reflect::get(&handle, &JsValue::from_str("height"))
++        .ok()
++        .and_then(|v| v.as_f64())
++        .unwrap_or(0.0) as u32;
++    if vw == 0 || vh == 0 {
++        close_thumbnail_video(&handle);
++        on_fail_all("no playable video track");
++        return;
++    }
++    let (tw, th) = rune_image::scaled_dimensions(vw, vh, max_size);
++    let exact = precision == ThumbnailPrecision::Exact;
++
++    for (at, slots) in &steps {
++        if is_cancelled() {
++            close_thumbnail_video(&handle);
++            on_fail_all("cancelled");
++            return;
++        }
++        match wasm_bindgen_futures::JsFuture::from(decode_thumbnail_at(&handle, *at, tw, th, exact, &ctrl)).await {
++            Ok(val) => {
++                if is_cancelled() {
++                    close_thumbnail_video(&handle);
++                    on_fail_all("cancelled");
++                    return;
++                }
++                let arr: js_sys::Array = val.unchecked_into();
++                let width = arr.get(0).as_f64().unwrap_or(0.0) as u32;
++                let height = arr.get(1).as_f64().unwrap_or(0.0) as u32;
++                let rgba = arr.get(2).unchecked_into::<js_sys::Uint8Array>().to_vec();
++                let actual_time = arr.get(3).as_f64().unwrap_or(*at).max(0.0);
++                on_frame(slots, DecodedFrame { width, height, rgba, actual_time });
++            }
++            Err(e) => {
++                if is_cancelled() {
++                    close_thumbnail_video(&handle);
++                    on_fail_all("cancelled");
++                    return;
++                }
++                on_step_err(slots, js_err_string(e));
++            }
++        }
++    }
++    close_thumbnail_video(&handle);
++    on_done();
++}
++
++fn js_err_string(val: JsValue) -> String {
++    if let Some(s) = val.as_string() {
++        return s;
++    }
++    if let Some(err) = val.dyn_ref::<js_sys::Error>() {
++        return err.message().into();
++    }
++    format!("{val:?}")
++}
+diff --git a/crates/rune/src/platform/web.rs b/crates/rune/src/platform/web.rs
+index 50f487c30..6af0d483d 100644
+--- a/crates/rune/src/platform/web.rs
++++ b/crates/rune/src/platform/web.rs
+@@ -118,6 +118,7 @@ pub(crate) fn run<S: 'static>(app: App<S>) -> Result<(), String> {
+ fn run_pending(app: PendingApp) -> Result<(), String> {
+     console_error_panic_hook::set_once();
+     segmenter::install();
++    crate::video::enable_playback();
+     text_probe();
+     page::start(quitting(&app.shared), Box::new(move || spawn(app)))
+ }
+@@ -224,6 +225,9 @@ struct Running {
+     document: bool,
+     /// The first frame is on screen.
+     presented: bool,
++    /// A CPU-first frame hit `NeedsGpu` (e.g. `El::video` or a GPU-only feature) and is waiting
++    /// for GPU hand-over even before a CPU frame has presented.
++    needs_gpu: bool,
+     /// What the GPU canvas currently shows, while nothing has invalidated it. A requested frame
+     /// that would draw these same pixels skips acquiring a canvas texture and presenting.
+     last_presented: Option<crate::window::Presented>,
+@@ -438,7 +442,7 @@ impl Browser {
+             input::Mode { embedded: self.embedded, fit_height, document });
+         *self.running.borrow_mut() = Some(Running { draw, app, shared: self.shared.clone(), input, clipboard,
+             clock: crate::frame::clock::FrameClock::new(now), suspended: false, full_redraw: true, embedded: self.embedded,
+-            document, presented: false, last_presented: None, band: None, size: physical, on_ready, late_fonts, fonts: page_fonts,
++            document, presented: false, needs_gpu: false, last_presented: None, band: None, size: physical, on_ready, late_fonts, fonts: page_fonts,
+             cursor, _menus: menus, shortcuts });
+         crate::marks::mark("web.started");
+         if let Some(reason) = terminal_init_error {
+diff --git a/crates/rune/src/platform/web/frame.rs b/crates/rune/src/platform/web/frame.rs
+index aff71836c..38fb3e38b 100644
+--- a/crates/rune/src/platform/web/frame.rs
++++ b/crates/rune/src/platform/web/frame.rs
+@@ -181,6 +181,7 @@ struct WebFrameHost<'a> {
+     tick: bool,
+     reblend_tried: Option<bool>,
+     drawn: bool,
++    needs_gpu: bool,
+     fatal_error: Option<String>,
+     should_end: bool,
+     try_gpu_came: bool,
+@@ -346,9 +347,6 @@ impl FrameHost for WebFrameHost<'_> {
+         if !self.tick { self.r.sync_input(false); }
+         let rt = self.r.app.rt();
+         self.r.cursor.apply(self.window, rt.cursor(), rt.pointer().is_some());
+-        if !rt.surfaces.is_empty() {
+-            self.fatal_error = Some("native video surfaces are unsupported on web".into());
+-        }
+     }
+ 
+     fn prepare_render(&mut self, drawable: WebDrawable, _info: &mut StepInfo) -> RenderPrep<PreparedWeb> {
+@@ -403,9 +401,19 @@ impl FrameHost for WebFrameHost<'_> {
+     fn render(&mut self, prepared: &mut PreparedWeb, info: &StepInfo) -> bool {
+         let size = self.r.size;
+         match (&mut self.r.draw, prepared) {
+-            // A frame only the GPU draws (`Scene::needs_gpu`) leaves the last one up.
++            // A frame only the GPU draws (`Scene::needs_gpu`, including video surfaces) leaves
++            // the last CPU frame up and wakes GPU hand-over right away.
+             (Draw::Cpu { cpu, .. }, PreparedWeb::Cpu) => {
+-                self.drawn = cpu.paint(self.r.app.rt_mut(), size).is_ok();
++                match cpu.paint(self.r.app.rt_mut(), size) {
++                    Ok(_) => self.drawn = true,
++                    Err(_) => {
++                        self.drawn = false;
++                        if !self.r.needs_gpu {
++                            self.r.needs_gpu = true;
++                            self.needs_gpu = true;
++                        }
++                    }
++                }
+                 false
+             }
+             (Draw::HandingOver { cpu, side, .. }, PreparedWeb::HandingOver { gpu }) => {
+@@ -487,6 +495,10 @@ impl FrameHost for WebFrameHost<'_> {
+             page_fonts::share_later(self.r.fonts);
+             let proxy = self.proxy.clone();
+             full_faces::fetch(std::mem::take(&mut self.r.late_fonts), !self.r.document, move || { proxy.send_event(Wake::App).ok(); });
++        } else if self.needs_gpu && !self.r.presented {
++            // A page whose very first frame needs the GPU (e.g. contains `El::video` or a GPU-only
++            // effect) must still arm WebGPU/WebGL2 startup instead of waiting for a CPU frame.
++            self.first_presented_at = Some(now);
+         }
+         if self.drawn {
+             self.r.app.inspect_frame();
+@@ -528,7 +540,7 @@ impl FrameHost for WebFrameHost<'_> {
+         if wants_frame {
+             self.window.request_redraw();
+         }
+-        self.try_gpu_came = self.r.presented && !handing;
++        self.try_gpu_came = (self.r.presented || self.r.needs_gpu) && !handing;
+     }
+ }
+ 
+@@ -559,6 +571,7 @@ impl Browser {
+                 tick: false,
+                 reblend_tried: None,
+                 drawn: false,
++                needs_gpu: false,
+                 fatal_error: None,
+                 should_end: false,
+                 try_gpu_came: false,
+diff --git a/crates/rune/src/platform/web/gpu.rs b/crates/rune/src/platform/web/gpu.rs
+index 63cc98c34..df3412bbd 100644
+--- a/crates/rune/src/platform/web/gpu.rs
++++ b/crates/rune/src/platform/web/gpu.rs
+@@ -447,11 +447,12 @@ pub(super) fn prepare_gpu_frame(
+ ) -> PreparedGpu {
+     let size = (side.config.width, side.config.height);
+     side.renderer.upload_images(&side.gpu.device, &side.gpu.queue, &mut rt.images);
++    side.renderer.prepare_surfaces(&side.gpu.device, &side.gpu.queue, &rt.surfaces, size);
+     side.renderer.set_frame_wake(rt.live_wake());
+     // A loop-only step (`runtime/paint/cycle.rs`) writes only the dots it changed, and redraws
+     // only where they are, into the last frame the renderer keeps, which is copied to the canvas.
+     let (paint, slots) = rt.cycle_paint();
+-    let armed = tick && side.config.usage.contains(wgpu::TextureUsages::COPY_DST)
++    let armed = tick && rt.surfaces.is_empty() && side.config.usage.contains(wgpu::TextureUsages::COPY_DST)
+         && side.renderer.arm_cycle(&side.gpu.device, &side.gpu.queue, paint, &rt.instances, &slots, rt.clear_color(), size, side.config.format).is_ok();
+     side.renderer.next_instances(paint, tick.then_some(slots));
+     let encoder = side.gpu.device.create_command_encoder(&Default::default());
+diff --git a/crates/rune/src/platform/web/handover.rs b/crates/rune/src/platform/web/handover.rs
+index d997d18e7..d09227278 100644
+--- a/crates/rune/src/platform/web/handover.rs
++++ b/crates/rune/src/platform/web/handover.rs
+@@ -273,7 +273,7 @@ impl Browser {
+         let watch_webgl = {
+             let mut running = self.running.borrow_mut();
+             let Some(r) = &mut *running else { return };
+-            let can_take = r.presented && (
++            let can_take = (r.presented || r.needs_gpu || !r.app.rt().surfaces.is_empty()) && (
+                 (self.start == Start::CpuFirst && matches!(r.draw, Draw::Cpu { failed: false, .. }))
+                 || (self.webgl_restoring && matches!(r.draw, Draw::Cpu { .. } | Draw::ContextLost))
+             );

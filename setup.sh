@@ -24,12 +24,13 @@
 # After them, El::keeps_motion: a subtree whose layout keeps its motion in a commit that a Ruwel
 # handler made instant, so an app's reveal animates (rune-keeps-motion.patch, #443). Last,
 # El::keeps_enabled: a subtree that an ancestor's aria_disabled doesn't disable, as a disabled
-# search field's clear button (rune-keeps-enabled.patch, #669).
+# search field's clear button (rune-keeps-enabled.patch, #669). After that, wasm32 video/audio
+# playback, SurfaceRenderer GPU uploads and thumbnails via HTMLVideoElement (rune-web-video.patch).
 set -eu
 H=$(cd "$(dirname "$0")" && pwd)
 REV=4918969f
 # The patches applied on top of REV, in order: each is <name>.patch in the repository root.
-PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-ruwel-input rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-stepped-loops rune-whole-pixel-widths rune-focus-fallback rune-popup-headless rune-popup-outside-click rune-text-baselines rune-keeps-motion rune-keeps-enabled"
+PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-ruwel-input rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-stepped-loops rune-whole-pixel-widths rune-focus-fallback rune-popup-headless rune-popup-outside-click rune-text-baselines rune-keeps-motion rune-keeps-enabled rune-web-video"
 if [ ! -e "$H/vendor/rune/.git" ]; then
   git clone https://github.com/anomalyco/rune.git "$H/vendor/rune"
 fi

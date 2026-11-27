@@ -18,9 +18,10 @@ use super::popup::{self, PopupHandlers, PopupPlacement, PopupProperties};
 use rune::{Align, Side, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
 pub mod icons;
+pub mod media;
 pub mod typography;
 
-const SECTIONS: [&str; 30] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs"];
+const SECTIONS: [&str; 31] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -157,6 +158,10 @@ struct App {
     dialog_open: bool,
     dialog_result: Option<&'static str>,
     next_task: u32,
+    /// Shared window waker from setup, used to initialize the Media page lazily.
+    waker: Option<rune::Waker>,
+    /// The Media page: animated images, video player, and thumbnail filmstrip.
+    media: Option<media::MediaState>,
     /// The Layout Inspector (`Ctrl+Alt+Click`, `F12`, or `--inspector`).
     inspector: super::inspector::Inspector,
 }
@@ -182,6 +187,8 @@ impl Default for App {
               next_task: 4,
               typography_long: false,
               dialog_open: false, dialog_result: None,
+              waker: None,
+              media: None,
               inspector: super::inspector::Inspector::default() }
     }
 }
@@ -462,6 +469,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>) -
         RUNTIME_LIST => runtime_list_page(s, t, icons, scale, body),
         DIALOGS => dialogs_page(s, t, body),
         TYPOGRAPHY => body.child(typography::page(s, t, icons, scale, s.typography_long, |s: &mut App| s.typography_long = !s.typography_long)),
+        MEDIA => body.child(media::page(s, s.media.as_ref(), t, icons, scale, |s: &mut App| s.media.as_mut())),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
             .child(group_header(t, "Disabled group header", false, None, None).w(320.0))
@@ -555,7 +563,7 @@ fn custom_title_bar(s: &App, t: &Theme, icons: &Icons, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -577,7 +585,12 @@ fn nav_row(&NavRow { t, i, selected, hovered }: &NavRow) -> El {
         else if hovered { Some(if t.is_dark { p.gray(3) } else { p.gray(12) }) } else { None };
     let mut r = row().key(key).role("tab").label(SECTIONS[i]).checked(selected).h(28.0).px(10.0).radius(4.0).center_y()
         .child(text(SECTIONS[i]).font(t.body()).rounded_lines().trim_lines().color(t.content_color))
-        .on_press_tx(move |s: &mut App, tx| { tx.instant(); s.section = i });
+        .on_press_tx(move |s: &mut App, tx| {
+            tx.instant();
+            let was_media = s.section == MEDIA;
+            s.section = i;
+            if i == MEDIA || was_media { wake_poll(tx); }
+        });
     if let Some(bg) = bg { r = r.fill(bg); }
     // The row's hover goes into Ix through `track_hover`, so an open popup takes it.
     track_hover::<App>(r, key)
@@ -1472,6 +1485,8 @@ const SCENES: &[Scene] = &[
     ("tooltips-dark", |s| { s.section = TOOLTIPS; s.mode = Mode::Dark; s.tips[1] = TooltipState::showing((12.0, 12.0)) }),
     ("tooltips-label", |s| { s.section = TOOLTIPS; s.tips[5] = TooltipState::showing((40.0, 8.0)) }),
     ("tooltips-label-dark", |s| { s.section = TOOLTIPS; s.mode = Mode::Dark; s.tips[5] = TooltipState::showing((40.0, 8.0)) }),
+    ("media", |s| s.section = MEDIA),
+    ("media-dark", |s| { s.section = MEDIA; s.mode = Mode::Dark }),
 ];
 
 /// The Tooltips page's section.
@@ -1577,6 +1592,11 @@ fn wake_poll(tx: &mut rune::Tx) { tx.wake_after(std::time::Duration::ZERO) }
 /// hot reload can patch it in place.
 fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
     let icons = s.icons.as_ref().is_some_and(|i| i.poll(clock, tx));
+    // Pause any active Media playback before section-specific early returns so navigating directly
+    // from Media to Tooltips or Got It never leaves the player decoding in the background.
+    if s.section != MEDIA && let Some(m) = &s.media && m.player.is_playing() {
+        m.player.pause();
+    }
     // The Tooltips page's tooltips wait and auto-hide on the clock: each poll steps them, and the
     // loop wakes at the next deadline only.
     if s.section == TOOLTIPS {
@@ -1596,17 +1616,58 @@ fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
         if p.timed_out { s.got_it_timed_open = false }
         return icons || p.timed_out;
     }
+    if s.section == MEDIA {
+        let created = if s.media.is_none() {
+            if let Some(waker) = s.waker.clone() {
+                s.media = Some(media::MediaState::new(waker));
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        let polled = s.media.as_mut().is_some_and(|m| m.poll(tx));
+        return icons || created || polled;
+    }
     icons
 }
 
 /// The Layout page's section.
 const LAYOUT: usize = 16;
+/// The Media page's section.
+const MEDIA: usize = 30;
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen(
+    inline_js = "export function ruwelLocationHash() { return (typeof location !== 'undefined' && location.hash) ? location.hash.slice(1) : ''; }"
+)]
+extern "C" {
+    #[wasm_bindgen(js_name = ruwelLocationHash)]
+    fn location_hash() -> String;
+}
+
+#[cfg(target_arch = "wasm32")]
+fn apply_url_scene(s: &mut App) {
+    let hash = location_hash();
+    if let Some((_, set)) = SCENES.iter().find(|(name, _)| *name == hash) {
+        set(s);
+    }
+}
 
 fn showcase_spec() -> AppSpec<App> {
     AppSpec::<App> {
         min_size: Some((720.0, 420.0)),
         scenes: SCENES,
-        setup: Some(|s, waker| s.icons = Some(app_icons(waker))),
+        setup: Some(|s, waker| {
+            s.icons = Some(app_icons(waker.clone()));
+            s.waker = Some(waker.clone());
+            #[cfg(target_arch = "wasm32")]
+            apply_url_scene(s);
+            if s.section == MEDIA {
+                s.media = Some(media::MediaState::new(waker));
+            }
+        }),
         poll: Some(poll),
         fonts: super::fonts::JEWEL_FONTS,
         families: super::fonts::FAMILIES,
@@ -2977,6 +3038,37 @@ mod tests {
                 rt.frame(1.0 / 60.0);
             }
             save_rt_png(&gpu, &mut rt, "docs/img/inspector-spike-lint-dark.png");
+        }
+    }
+
+    #[test]
+    fn leaving_media_for_tooltips_or_got_it_pauses_playback() {
+        let waker: rune::Waker = std::sync::Arc::new(|| {});
+        let mut app = App {
+            section: MEDIA,
+            waker: Some(waker.clone()),
+            media: Some(media::MediaState::new(waker)),
+            ..App::default()
+        };
+        let mut tx = rune::Tx::default();
+        // On platforms without a native desktop Player backend (Linux before #676 merges),
+        // `video::unsupported::created` marks the player Failed immediately so `play()` is a no-op.
+        if matches!(app.media.as_ref().unwrap().player.state(), rune::PlayerState::Failed(_)) {
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            panic!("expected native desktop video playback to open cleanly");
+            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+            return;
+        }
+        for target in [TOOLTIPS, GOT_IT] {
+            app.section = MEDIA;
+            app.media.as_ref().unwrap().player.play();
+            assert!(app.media.as_ref().unwrap().player.is_playing());
+            app.section = target;
+            let _ = poll(&mut app, 0.0, &mut tx);
+            assert!(
+                !app.media.as_ref().unwrap().player.is_playing(),
+                "leaving Media for section {target} must pause playback"
+            );
         }
     }
 }
