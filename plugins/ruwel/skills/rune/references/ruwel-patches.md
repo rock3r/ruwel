@@ -57,3 +57,5 @@ in an unpatched upstream `rune` checkout. Always note when code relies on a patc
 - **`rune-underline.patch`:** Sizes and positions text and link underlines from the font's `post` table like Skia.
 - **`rune-web-video.patch`:** Enables `rune::Player`, `rune::Thumbnails`, and `El::video` GPU uploads
   (`copyExternalImageToTexture`) on `wasm32`, including first-frame CPU-to-WebGPU handover.
+- **`rune-web-animated-images.patch`:** Decodes animated GIF, WebP, APNG, and AVIF on `wasm32` via WebCodecs
+  `ImageDecoder` (with 256 MiB mip-chain budget degradation, `createImageBitmap` fallback, and reduced-motion freeze).

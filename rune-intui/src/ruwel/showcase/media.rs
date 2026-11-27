@@ -13,8 +13,8 @@ use rune::{
 use std::sync::OnceLock;
 use std::time::Duration;
 
-const ANIM_GIF: &[u8] = include_bytes!("media/anim_colors.gif");
-const ANIM_WEBP: &[u8] = include_bytes!("media/anim_colors.webp");
+pub const ANIM_GIF: &[u8] = include_bytes!("media/anim_colors.gif");
+pub const ANIM_WEBP: &[u8] = include_bytes!("media/anim_colors.webp");
 const SAMPLE_MP4: &[u8] = include_bytes!("media/colors_30fps_h264.mp4");
 
 const THUMB_TIMES: [f64; 4] = [0.15, 0.65, 1.15, 1.65];

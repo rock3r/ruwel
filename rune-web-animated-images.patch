@@ -1,0 +1,677 @@
+diff --git a/crates/rune-image/src/animated.rs b/crates/rune-image/src/animated.rs
+index 9479cb8ac..6103bdaac 100644
+--- a/crates/rune-image/src/animated.rs
++++ b/crates/rune-image/src/animated.rs
+@@ -10,7 +10,7 @@ use super::{Decoded, ImageError, Mip, icc, mip_chain};
+ 
+ /// Decoded pixels the frames of one animation may take, mips included; a larger one shows its
+ /// first frame still.
+-const BUDGET: usize = 256 << 20;
++pub(crate) const BUDGET: usize = 256 << 20;
+ 
+ /// The frames after the first (which is [`Decoded::mips`]) and when each frame ends.
+ pub(crate) struct Motion {
+diff --git a/crates/rune-image/src/from_url.js b/crates/rune-image/src/from_url.js
+index 3a89a51fa..63342ca77 100644
+--- a/crates/rune-image/src/from_url.js
++++ b/crates/rune-image/src/from_url.js
+@@ -21,6 +21,185 @@ export async function decodeImage(bytes, mime, maxSide) {
+     return reply;
+ }
+ 
++// Sniffs an image format that can carry animation frames under WebCodecs `ImageDecoder`.
++// Still-only formats (JPEG, BMP, ICO, etc.) return null so they go straight to `createImageBitmap`.
++function sniffAnimatedMime(bytes, mime) {
++    if (bytes.length >= 6 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) {
++        return 'image/gif';
++    }
++    if (bytes.length >= 12
++        && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
++        && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) {
++        return 'image/webp';
++    }
++    if (bytes.length >= 8
++        && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
++        && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) {
++        return 'image/png';
++    }
++    if (bytes.length >= 12 && bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) {
++        // Check `avis` major brand or compatible brands inside the `ftyp` box.
++        const boxSize = Math.min(bytes.length, ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0);
++        if (bytes[8] === 0x61 && bytes[9] === 0x76 && bytes[10] === 0x69 && bytes[11] === 0x73) {
++            return 'image/avif';
++        }
++        for (let off = 16; off + 4 <= boxSize; off += 4) {
++            if (bytes[off] === 0x61 && bytes[off + 1] === 0x76 && bytes[off + 2] === 0x69 && bytes[off + 3] === 0x73) {
++                return 'image/avif';
++            }
++        }
++    }
++    if (mime === 'image/gif' || mime === 'image/webp' || mime === 'image/png' || mime === 'image/avif') {
++        return mime;
++    }
++    return null;
++}
++
++// Encoded image bytes decoded via WebCodecs `ImageDecoder` when animated (GIF, WebP, APNG, AVIS),
++// falling back to `createImageBitmap` for still images or browsers without `ImageDecoder`.
++// Returns either:
++//   - still:    `[width, height, rgbaUint8Array]`
++//   - animated: `[width, height, framesArrayOfUint8Array, endsFloat64Array, playsU32]`
++//     where `playsU32 === 0` means infinite looping and `playsU32 > 0` is total play count.
++export async function decodeImageAnimated(bytes, mime, maxSide, budgetBytes) {
++    // Copy immediately before the first `await`: wasm-bindgen `&[u8]` views directly into
++    // linear memory, which detaches if WASM grows while an async call is pending.
++    const owned = bytes.slice();
++    const animMime = sniffAnimatedMime(owned, mime);
++    if (animMime && typeof globalThis.ImageDecoder === 'function') {
++        let supported = false;
++        try {
++            supported = await globalThis.ImageDecoder.isTypeSupported(animMime);
++        } catch (_) {
++            supported = false;
++        }
++        if (supported) {
++            const animated = await decodeWithImageDecoder(owned, animMime, maxSide, budgetBytes);
++            if (animated) {
++                await nextTask();
++                return animated;
++            }
++        }
++    }
++    return decodeImage(owned, mime, maxSide);
++}
++
++// Exact RGBA8 mip-chain footprint matching `rune-image`'s `(w / 2).max(1)` halving at each level.
++// Handles narrow or tall frames (e.g. 8192×1) where the 4/3 approximation undercounts by ~1.5x.
++function mipChainBytes(w, h) {
++    let mw = w;
++    let mh = h;
++    let total = 0;
++    for (;;) {
++        total += mw * mh * 4;
++        if (mw <= 1 && mh <= 1) break;
++        mw = Math.max(1, mw >> 1);
++        mh = Math.max(1, mh >> 1);
++    }
++    return total;
++}
++
++async function decodeWithImageDecoder(owned, mime, maxSide, budgetBytes) {
++    const decoder = new globalThis.ImageDecoder({
++        data: owned.slice(),
++        type: mime,
++        colorSpaceConversion: 'default',
++        preferAnimation: true,
++    });
++    try {
++        await decoder.tracks.ready;
++        await decoder.completed;
++        const track = decoder.tracks.selectedTrack;
++        if (!track || !track.animated || track.frameCount < 2) {
++            return null;
++        }
++        const frameCount = track.frameCount;
++        // Decode frame 0 first to validate dimensions and keep a still fallback ready.
++        const firstRes = await decoder.decode({ frameIndex: 0 });
++        const firstVf = firstRes.image;
++        let w = 0;
++        let h = 0;
++        let canvas = null;
++        let ctx = null;
++        let firstRgba = null;
++        let elapsed = 0.0;
++        try {
++            w = firstVf.displayWidth || firstVf.codedWidth;
++            h = firstVf.displayHeight || firstVf.codedHeight;
++            if (w <= 0 || h <= 0 || w > maxSide || h > maxSide) {
++                throw new Error(`${w}×${h} is over ${maxSide} pixels a side`);
++            }
++            canvas = typeof OffscreenCanvas === 'function'
++                ? new OffscreenCanvas(w, h)
++                : Object.assign(document.createElement('canvas'), { width: w, height: h });
++            ctx = canvas.getContext('2d', { willReadFrequently: true });
++            ctx.clearRect(0, 0, w, h);
++            ctx.drawImage(firstVf, 0, 0, w, h);
++            firstRgba = new Uint8Array(ctx.getImageData(0, 0, w, h).data.buffer);
++            const durUs = firstVf.duration || 0;
++            const ms = durUs / 1000.0;
++            elapsed += ms <= 10.0 ? 0.1 : ms / 1000.0;
++        } finally {
++            firstVf.close();
++        }
++        const perFrame = mipChainBytes(w, h);
++        if (perFrame <= 0 || 2 * perFrame > budgetBytes) {
++            return [w, h, firstRgba];
++        }
++        const frames = [firstRgba];
++        const ends = [elapsed];
++        let sliceStart = performance.now();
++        for (let i = 1; i < frameCount; i++) {
++            if ((frames.length + 1) * perFrame > budgetBytes) {
++                // Over Rune's 256 MiB animation budget: degrade cleanly to frame 0 as a still.
++                return [w, h, firstRgba];
++            }
++            let res;
++            try {
++                res = await decoder.decode({ frameIndex: i });
++            } catch (_) {
++                // A truncated animation plays the frames it decoded, as browsers and native Rune do.
++                break;
++            }
++            const vf = res.image;
++            try {
++                const durUs = vf.duration || 0;
++                const ms = durUs / 1000.0;
++                elapsed += ms <= 10.0 ? 0.1 : ms / 1000.0;
++                ctx.clearRect(0, 0, w, h);
++                ctx.drawImage(vf, 0, 0, w, h);
++                frames.push(new Uint8Array(ctx.getImageData(0, 0, w, h).data.buffer));
++                ends.push(elapsed);
++            } finally {
++                vf.close();
++            }
++            if (performance.now() - sliceStart >= 4.0) {
++                await nextTask();
++                sliceStart = performance.now();
++            }
++        }
++        if (frames.length < 2) {
++            return [w, h, firstRgba];
++        }
++        // WebCodecs `repetitionCount` is the number of repetitions after the initial play
++        // (0 => play once, 1 => play twice, Infinity => loop forever).
++        const rep = track.repetitionCount;
++        const plays = Number.isFinite(rep) ? Math.min(Math.max(0, Math.floor(rep)) + 1, 0xffffffff) : 0;
++        return [w, h, frames, new Float64Array(ends), plays];
++    } catch (err) {
++        if (err && typeof err.message === 'string' && err.message.includes('pixels a side')) {
++            throw err;
++        }
++        return null;
++    } finally {
++        try {
++            decoder.close();
++        } catch (_) {
++            // ignore
++        }
++    }
++}
++
+ async function blobRgba(blob, maxSide) {
+     const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image', colorSpaceConversion: 'default' });
+     try {
+diff --git a/crates/rune-image/src/from_url.rs b/crates/rune-image/src/from_url.rs
+index b4ab43e0c..274df2d1a 100644
+--- a/crates/rune-image/src/from_url.rs
++++ b/crates/rune-image/src/from_url.rs
+@@ -2,7 +2,7 @@
+ //! own codecs (`createImageBitmap`, so WebP and AVIF too) off the main thread, and the straight
+ //! RGBA lands through the same mip path as `ImageCache::rgba`. On native a URL without a scheme
+ //! is a path and a `file:` URL names one; both load like `ImageCache::file`.
+-use super::{Decoded, Image, ImageCache, ImageError, Input, icon_pixels, maybe_downsample_rgba, mip_chain};
++use super::{Decoded, Image, ImageCache, ImageError, Input, animated, icon_pixels, maybe_downsample_rgba, mip_chain};
+ #[cfg(any(feature = "svg", target_arch = "wasm32"))]
+ use super::{mip_chain_with_intrinsic, svg_rgba_with_size};
+ #[cfg(any(test, target_arch = "wasm32"))]
+@@ -20,6 +20,11 @@ extern "C" {
+     /// encoded image bytes (PNG, JPEG, GIF's first frame, WebP, BMP, ICO, AVIF, JPEG XL).
+     #[wasm_bindgen(js_name = decodeImage)]
+     fn decode_image(bytes: &[u8], mime: &str, max_side: u32) -> js_sys::Promise;
++    /// Resolves to either `[width, height, Uint8Array]` for a still image, or
++    /// `[width, height, Array<Uint8Array>, Float64Array, playsU32]` for an animation decoded via
++    /// WebCodecs `ImageDecoder` (GIF, WebP, APNG, animated AVIF), respecting `budget_bytes`.
++    #[wasm_bindgen(js_name = decodeImageAnimated)]
++    fn decode_image_animated(bytes: &[u8], mime: &str, max_side: u32, budget_bytes: f64) -> js_sys::Promise;
+     /// Resolves in a later task, letting the browser draw and handle input in between.
+     #[wasm_bindgen(js_name = nextTask)]
+     fn next_task() -> js_sys::Promise;
+@@ -31,13 +36,14 @@ impl ImageCache {
+     /// arrives, then the cache's waker redraws.
+     ///
+     /// On web the browser fetches `url`, relative to the page, and decodes it off the main
+-    /// thread, following the raster formats Chrome decodes in every browser: PNG, JPEG, GIF's
+-    /// first frame, WebP, BMP, ICO, AVIF (stills and sequence first frame) and JPEG XL, turned
+-    /// upright by EXIF orientation. `image/svg+xml` and `.svg`/`.svgz` URLs rasterize with
+-    /// Rune's SVG renderer. Images over 8192 pixels a side, failed requests and cross-origin
+-    /// images without CORS resolve to [`Image::error`]. On native, where Rune has no HTTP
+-    /// client, a path or `file:` URL loads like [`ImageCache::file`] and other URLs fail; fetch
+-    /// those bytes yourself and call [`ImageCache::load`].
++    /// thread, following the raster formats Chrome decodes in every browser: PNG (including APNG),
++    /// JPEG, GIF, WebP, BMP, ICO, AVIF and JPEG XL, turned upright by EXIF orientation. Animated
++    /// GIF, WebP, APNG and AVIF sequences decode all frames through WebCodecs `ImageDecoder`
++    /// where available (falling back to frame 0 otherwise). `image/svg+xml` and `.svg`/`.svgz`
++    /// URLs rasterize with Rune's SVG renderer. Images over 8192 pixels a side, failed requests
++    /// and cross-origin images without CORS resolve to [`Image::error`]. On native, where Rune
++    /// has no HTTP client, a path or `file:` URL loads like [`ImageCache::file`] and other URLs
++    /// fail; fetch those bytes yourself and call [`ImageCache::load`].
+     pub fn url(&self, url: &str, size_pt: f32, scale: f32) -> Image {
+         let px = icon_pixels(size_pt, scale);
+         let mut hash = blake3::Hasher::new();
+@@ -71,11 +77,20 @@ impl ImageCache {
+     }
+ }
+ 
+-/// What the browser handed back for a URL.
++/// What the browser handed back for a URL or encoded bytes.
+ #[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
+ pub(super) enum Fetched {
+     /// Straight-alpha sRGB RGBA8 the browser decoded.
+     Rgba(u32, u32, Vec<u8>),
++    /// An animated raster decoded frame-by-frame by WebCodecs `ImageDecoder`: straight-alpha sRGB
++    /// RGBA8 frames, cumulative frame-end timestamps in seconds, and optional finite play count.
++    Animated {
++        width: u32,
++        height: u32,
++        frames: Vec<Vec<u8>>,
++        ends: Vec<f64>,
++        plays: Option<u32>,
++    },
+     /// SVG or SVGZ bytes, which Rune rasterizes at `px`.
+     #[cfg(any(feature = "svg", target_arch = "wasm32"))]
+     Svg(Vec<u8>),
+@@ -87,6 +102,39 @@ pub(super) fn land(url: &str, fetched: Fetched, px: u32) -> Result<Decoded, Imag
+     land_scaled(url, fetched, px, None)
+ }
+ 
++/// Exact RGBA8 mip-chain footprint for one `width`×`height` frame, matching `MipSteps`'s
++/// `(side / 2).max(1)` halving at every level (including narrow/tall non-square frames).
++#[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
++pub(super) fn mip_chain_bytes(width: u32, height: u32) -> usize {
++    if width == 0 || height == 0 {
++        return 0;
++    }
++    let (mut w, mut h) = (width as usize, height as usize);
++    let mut total: usize = 0;
++    loop {
++        total = total.saturating_add(w.saturating_mul(h).saturating_mul(4));
++        if w <= 1 && h <= 1 {
++            break;
++        }
++        w = (w / 2).max(1);
++        h = (h / 2).max(1);
++    }
++    total
++}
++
++#[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
++fn within_animation_budget(width: u32, height: u32, frame_count: usize) -> bool {
++    let per_frame = mip_chain_bytes(width, height);
++    per_frame > 0 && frame_count.saturating_mul(per_frame) <= animated::BUDGET
++}
++
++#[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
++fn valid_animation_ends(ends: &[f64], frame_count: usize) -> bool {
++    ends.len() == frame_count
++        && ends.first().is_some_and(|e| e.is_finite() && *e > 0.0)
++        && ends.windows(2).all(|w| w[1].is_finite() && w[1] > w[0])
++}
++
+ /// Like [`land`], optionally downsampling raster pixels to fit `max_raster_px` before building
+ /// mips (used by [`ImageCache::load_scaled`] on web).
+ #[cfg_attr(not(test), allow(dead_code))]
+@@ -96,6 +144,32 @@ pub(super) fn land_scaled(url: &str, fetched: Fetched, px: u32, max_raster_px: O
+     match fetched {
+         Fetched::Rgba(w, h, bytes) => maybe_downsample_rgba(w, h, bytes, max_raster_px)
+             .and_then(|(w, h, bytes)| mip_chain(w, h, &bytes)),
++        Fetched::Animated { width, height, mut frames, ends, plays } => {
++            if frames.is_empty() {
++                return Err(ImageError(format!("{url}: animation has no frames")));
++            }
++            if max_raster_px.is_some()
++                || frames.len() < 2
++                || !valid_animation_ends(&ends, frames.len())
++                || !within_animation_budget(width, height, frames.len())
++            {
++                let first = frames.swap_remove(0);
++                maybe_downsample_rgba(width, height, first, max_raster_px)
++                    .and_then(|(w, h, bytes)| mip_chain(w, h, &bytes))
++            } else {
++                let mut chains = Vec::with_capacity(frames.len());
++                for frame in frames {
++                    chains.push(mip_chain(width, height, &frame)?.mips);
++                }
++                let mut iter = chains.into_iter();
++                let first = iter.next().ok_or_else(|| ImageError("animation has no frames".into()))?;
++                Ok(Decoded {
++                    mips: first,
++                    motion: Some(Box::new(animated::Motion { frames: iter.collect(), ends, plays })),
++                    intrinsic: None,
++                })
++            }
++        }
+         #[cfg(any(feature = "svg", target_arch = "wasm32"))]
+         Fetched::Svg(bytes) => svg_rgba_with_size(&bytes, px)
+             .and_then(|(w, h, intrinsic, bytes)| mip_chain_with_intrinsic(w, h, &bytes, Some(intrinsic))),
+@@ -105,33 +179,92 @@ pub(super) fn land_scaled(url: &str, fetched: Fetched, px: u32, max_raster_px: O
+ 
+ /// [`land_scaled`] on the browser's main thread, where frames draw too: the mips are built a
+ /// slice at a time with a task between slices, so no slice holds a frame or input up for long.
++/// Returns `None` if `keep_going` turns false mid-build (the requesting handle was dropped).
+ #[cfg(target_arch = "wasm32")]
+ pub(super) async fn land_in_slices(
+     url: &str,
+     fetched: Fetched,
+     px: u32,
+     max_raster_px: Option<u32>,
+-) -> Result<Decoded, ImageError> {
++    keep_going: impl Fn() -> bool,
++) -> Option<Result<Decoded, ImageError>> {
+     /// About a few milliseconds of mip work on a phone.
+     const SLICE: usize = 1 << 15;
+     let named = |e: ImageError| ImageError(format!("{url}: {e}"));
++    if !keep_going() {
++        return None;
++    }
++    if let Fetched::Animated { width, height, mut frames, ends, plays } = fetched {
++        if frames.is_empty() {
++            return Some(Err(named(ImageError("animation has no frames".into()))));
++        }
++        if max_raster_px.is_some()
++            || frames.len() < 2
++            || !valid_animation_ends(&ends, frames.len())
++            || !within_animation_budget(width, height, frames.len())
++        {
++            let first = frames.swap_remove(0);
++            let (w, h, bytes) = match maybe_downsample_rgba(width, height, first, max_raster_px) {
++                Ok(v) => v,
++                Err(e) => return Some(Err(named(e))),
++            };
++            let decoded = mip_chain_in_slices(w, h, &bytes, keep_going).await?;
++            return Some(decoded.map_err(named));
++        }
++        let mut chains = Vec::with_capacity(frames.len());
++        for frame in frames {
++            let decoded = mip_chain_in_slices(width, height, &frame, &keep_going).await?;
++            drop(frame);
++            match decoded {
++                Ok(d) => chains.push(d.mips),
++                Err(e) => return Some(Err(named(e))),
++            }
++            wasm_bindgen_futures::JsFuture::from(next_task()).await.ok();
++            if !keep_going() {
++                return None;
++            }
++        }
++        let mut iter = chains.into_iter();
++        let first = match iter.next() {
++            Some(first) => first,
++            None => return Some(Err(named(ImageError("animation has no frames".into())))),
++        };
++        return Some(Ok(Decoded {
++            mips: first,
++            motion: Some(Box::new(animated::Motion { frames: iter.collect(), ends, plays })),
++            intrinsic: None,
++        }));
++    }
+     let (w, h, intrinsic, bytes) = match fetched {
+         Fetched::Rgba(w, h, bytes) => {
+-            let (w, h, bytes) = maybe_downsample_rgba(w, h, bytes, max_raster_px).map_err(named)?;
++            let (w, h, bytes) = match maybe_downsample_rgba(w, h, bytes, max_raster_px) {
++                Ok(v) => v,
++                Err(e) => return Some(Err(named(e))),
++            };
+             (w, h, None, bytes)
+         }
+         Fetched::Svg(bytes) => {
+-            let (w, h, intrinsic, bytes) = svg_rgba_with_size(&bytes, px).map_err(named)?;
++            let (w, h, intrinsic, bytes) = match svg_rgba_with_size(&bytes, px) {
++                Ok(v) => v,
++                Err(e) => return Some(Err(named(e))),
++            };
+             (w, h, Some(intrinsic), bytes)
+         }
++        Fetched::Animated { .. } => unreachable!(),
++    };
++    let mut steps = match super::mips::MipSteps::new(w, h, &bytes) {
++        Ok(steps) => steps,
++        Err(e) => return Some(Err(named(e))),
+     };
+-    let mut steps = super::mips::MipSteps::new(w, h, &bytes).map_err(named)?;
+     while !steps.step(SLICE) {
+         wasm_bindgen_futures::JsFuture::from(next_task()).await.ok();
++        if !keep_going() {
++            return None;
++        }
+     }
+     let mut decoded = steps.finish();
+     decoded.intrinsic = intrinsic;
+-    Ok(decoded)
++    Some(Ok(decoded))
+ }
+ 
+ /// Builds linear-light mips for straight-alpha `bytes` in main-thread slices, stopping early and
+@@ -162,7 +295,8 @@ pub(super) async fn mip_chain_in_slices(
+ 
+ /// Fetch and decode `url` in the browser, checking declared dimensions before the browser
+ /// allocates a raster and resolving in a task of its own so each image's mips are a separate
+-/// piece of main-thread work.
++/// piece of main-thread work. Animated GIF, WebP, APNG and AVIF decode all frames via WebCodecs
++/// `ImageDecoder` where available.
+ #[cfg(target_arch = "wasm32")]
+ pub(super) async fn fetch(url: &str) -> Result<Fetched, ImageError> {
+     use wasm_bindgen::JsCast;
+@@ -175,17 +309,26 @@ pub(super) async fn fetch(url: &str) -> Result<Fetched, ImageError> {
+         return Ok(Fetched::Svg(bytes));
+     }
+     header::check(&bytes).map_err(|e| ImageError(format!("{url}: {e}")))?;
+-    browser_reply(url, decode_image(&bytes, &mime, MAX_SIDE)).await
++    browser_reply_animated(url, decode_image_animated(&bytes, &mime, MAX_SIDE, animated::BUDGET as f64)).await
+ }
+ 
+ /// Encoded image bytes decoded by the browser's own codecs, off the main thread, so a web build
+ /// carries no JPEG decoder of its own. Declared dimensions are checked before `createImageBitmap`.
++/// Always returns the first frame only (used by [`ImageCache::load_scaled`]).
+ #[cfg(target_arch = "wasm32")]
+ pub(super) async fn decode_in_browser(bytes: &[u8]) -> Result<Fetched, ImageError> {
+     header::check(bytes).map_err(|e| ImageError(format!("image: {e}")))?;
+     browser_reply("image", decode_image(bytes, "", MAX_SIDE)).await
+ }
+ 
++/// Like [`decode_in_browser`], decoding all frames of animated GIF, WebP and AVIF sequences via
++/// WebCodecs `ImageDecoder` when supported (used by [`ImageCache::load`]).
++#[cfg(target_arch = "wasm32")]
++pub(super) async fn decode_in_browser_animated(bytes: &[u8]) -> Result<Fetched, ImageError> {
++    header::check(bytes).map_err(|e| ImageError(format!("image: {e}")))?;
++    browser_reply_animated("image", decode_image_animated(bytes, "", MAX_SIDE, animated::BUDGET as f64)).await
++}
++
+ #[cfg(target_arch = "wasm32")]
+ async fn js_await(url: &str, promise: js_sys::Promise) -> Result<wasm_bindgen::JsValue, ImageError> {
+     use wasm_bindgen::JsCast;
+@@ -204,6 +347,29 @@ async fn browser_reply(url: &str, promise: js_sys::Promise) -> Result<Fetched, I
+     Ok(Fetched::Rgba(side(0), side(1), bytes))
+ }
+ 
++#[cfg(target_arch = "wasm32")]
++async fn browser_reply_animated(url: &str, promise: js_sys::Promise) -> Result<Fetched, ImageError> {
++    use wasm_bindgen::JsCast;
++    let reply: js_sys::Array = js_await(url, promise).await?.unchecked_into();
++    let width = reply.get(0).as_f64().unwrap_or(0.0) as u32;
++    let height = reply.get(1).as_f64().unwrap_or(0.0) as u32;
++    if reply.length() >= 5 {
++        let js_frames: js_sys::Array = reply.get(2).unchecked_into();
++        let js_ends: js_sys::Float64Array = reply.get(3).unchecked_into();
++        let plays_raw = reply.get(4).as_f64().unwrap_or(0.0) as u32;
++        let count = js_frames.length() as usize;
++        let mut frames = Vec::with_capacity(count);
++        for i in 0..js_frames.length() {
++            frames.push(js_frames.get(i).unchecked_into::<js_sys::Uint8Array>().to_vec());
++        }
++        let ends = js_ends.to_vec();
++        let plays = (plays_raw > 0).then_some(plays_raw);
++        return Ok(Fetched::Animated { width, height, frames, ends, plays });
++    }
++    let bytes = reply.get(2).unchecked_into::<js_sys::Uint8Array>().to_vec();
++    Ok(Fetched::Rgba(width, height, bytes))
++}
++
+ /// The file a native `url` names: a path with no scheme, or a `file:` URL.
+ #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+ pub(super) fn file_path(url: &str) -> Result<std::path::PathBuf, ImageError> {
+diff --git a/crates/rune-image/src/from_url_tests.rs b/crates/rune-image/src/from_url_tests.rs
+index 220223792..d6d56428c 100644
+--- a/crates/rune-image/src/from_url_tests.rs
++++ b/crates/rune-image/src/from_url_tests.rs
+@@ -86,3 +86,86 @@ fn a_source_set_loads_the_narrowest_wide_enough_and_keeps_every_size() {
+     assert_eq!(cache.url_set(&sources, 900.0, 2.0).pixels().source_url(), Some("https://example.com/a-1280.avif"), "the widest when none is wide enough");
+     assert_eq!(cache.url("https://example.com/a-640.avif", 300.0, 2.0).pixels().source_set(), None);
+ }
++
++#[test]
++fn fetched_animated_builds_motion_with_timing_and_drops_extra_frames_when_scaled() {
++    let f0 = vec![255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255];
++    let f1 = vec![0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255];
++    let f2 = vec![0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255];
++    let decoded = land(
++        "anim.webp",
++        Fetched::Animated {
++            width: 2,
++            height: 2,
++            frames: vec![f0.clone(), f1.clone(), f2.clone()],
++            ends: vec![0.15, 0.30, 0.45],
++            plays: Some(2),
++        },
++        1,
++    )
++    .unwrap();
++    let motion = decoded.motion.as_ref().expect("animated frames populate Motion");
++    assert_eq!(motion.frames.len(), 2);
++    assert_eq!(motion.ends, vec![0.15, 0.30, 0.45]);
++    assert_eq!(motion.plays, Some(2));
++    assert_eq!(motion.at(0.05).0, 0);
++    assert_eq!(motion.at(0.20).0, 1);
++    assert_eq!(motion.at(0.40).0, 2);
++    assert_eq!(motion.at(0.50).0, 0);
++    assert_eq!(motion.at(1.00), (2, None));
++
++    // Scaled loads keep only frame 0 as a still, matching native `ImageCache::load_scaled`.
++    let scaled = land_scaled(
++        "anim.gif",
++        Fetched::Animated {
++            width: 2,
++            height: 2,
++            frames: vec![f0.clone(), f1.clone(), f2.clone()],
++            ends: vec![0.15, 0.30, 0.45],
++            plays: None,
++        },
++        1,
++        Some(1),
++    )
++    .unwrap();
++    assert!(scaled.motion.is_none());
++    assert_eq!((scaled.mips[0].width, scaled.mips[0].height), (1, 1));
++
++    // Non-monotonic or zero frame timestamps degrade cleanly to frame 0 instead of dividing by 0.
++    let bad_ends = land(
++        "bad-ends.webp",
++        Fetched::Animated {
++            width: 2,
++            height: 2,
++            frames: vec![f0, f1, f2],
++            ends: vec![0.15, 0.15, 0.30],
++            plays: None,
++        },
++        1,
++    )
++    .unwrap();
++    assert!(bad_ends.motion.is_none());
++
++    // Empty frames fail cleanly naming the URL.
++    let err = land(
++        "empty.webp",
++        Fetched::Animated { width: 2, height: 2, frames: vec![], ends: vec![], plays: None },
++        1,
++    )
++    .err()
++    .unwrap();
++    assert!(err.0.starts_with("empty.webp: "), "{err}");
++}
++
++#[test]
++fn mip_chain_bytes_counts_non_square_strips_exact_and_bounds_budget() {
++    // 8192×1 has 14 mip levels (8192, 4096, ..., 1) totaling (16383 * 4) = 65,532 bytes,
++    // nearly 2x the base raster (32,768 bytes) rather than 4/3 (43,690 bytes).
++    assert_eq!(mip_chain_bytes(8192, 1), 65_532);
++    assert_eq!(mip_chain_bytes(1, 8192), 65_532);
++    assert_eq!(mip_chain_bytes(8192, 1), mip_chain(8192, 1, &vec![0u8; 8192 * 4]).unwrap().mips.iter().map(|m| m.pixels.len()).sum::<usize>());
++    assert_eq!(mip_chain_bytes(128, 128), mip_chain(128, 128, &vec![0u8; 128 * 128 * 4]).unwrap().mips.iter().map(|m| m.pixels.len()).sum::<usize>());
++    // 6,000 frames of 8192×1 need ~393 MB (> 256 MiB) and must not pass the budget check.
++    assert!(!within_animation_budget(8192, 1, 6_000));
++    assert!(within_animation_budget(8192, 1, 4_000));
++}
+diff --git a/crates/rune-image/src/lib.rs b/crates/rune-image/src/lib.rs
+index ffe3fe331..a5a737c27 100644
+--- a/crates/rune-image/src/lib.rs
++++ b/crates/rune-image/src/lib.rs
+@@ -636,17 +636,35 @@ impl ImageCache {
+                         if !wanted(&weak) { return; }
+                         let fetched = from_url::fetch(&url).await;
+                         if !wanted(&weak) { return; }
+-                        match fetched { Ok(fetched) => from_url::land_in_slices(&url, fetched, px, None).await, Err(e) => Err(e) }.map_err(DecodeFailure::from)
++                        match fetched {
++                            Ok(fetched) => match from_url::land_in_slices(&url, fetched, px, None, || wanted(&weak)).await {
++                                Some(res) => res,
++                                None => return,
++                            },
++                            Err(e) => Err(e),
++                        }.map_err(DecodeFailure::from)
+                     }
+                     Input::Encoded(bytes) if browser_decodes(&bytes) => {
+-                        let decoded = from_url::decode_in_browser(&bytes).await;
++                        let decoded = from_url::decode_in_browser_animated(&bytes).await;
+                         if !wanted(&weak) { return; }
+-                        match decoded { Ok(fetched) => from_url::land_in_slices("image", fetched, 0, None).await, Err(e) => Err(e) }.map_err(DecodeFailure::from)
++                        match decoded {
++                            Ok(fetched) => match from_url::land_in_slices("image", fetched, 0, None, || wanted(&weak)).await {
++                                Some(res) => res,
++                                None => return,
++                            },
++                            Err(e) => Err(e),
++                        }.map_err(DecodeFailure::from)
+                     }
+                     Input::EncodedScaled(bytes, max_px) if browser_decodes(&bytes) => {
+                         let decoded = from_url::decode_in_browser(&bytes).await;
+                         if !wanted(&weak) { return; }
+-                        match decoded { Ok(fetched) => from_url::land_in_slices("image", fetched, max_px, Some(max_px)).await, Err(e) => Err(e) }.map_err(DecodeFailure::from)
++                        match decoded {
++                            Ok(fetched) => match from_url::land_in_slices("image", fetched, max_px, Some(max_px), || wanted(&weak)).await {
++                                Some(res) => res,
++                                None => return,
++                            },
++                            Err(e) => Err(e),
++                        }.map_err(DecodeFailure::from)
+                     }
+                     input => input.decode(),
+                 };
+diff --git a/crates/rune/src/runtime/paint/content.rs b/crates/rune/src/runtime/paint/content.rs
+index ec70ff6ce..62a396651 100644
+--- a/crates/rune/src/runtime/paint/content.rs
++++ b/crates/rune/src/runtime/paint/content.rs
+@@ -147,7 +147,7 @@ impl RuntimeCore {
+                 && let Some((image, next)) = self.images.place_at_filtered(
+                     pixels,
+                     mip_size,
+-                    Some(now),
++                    (!self.reduced_motion).then_some(now),
+                     n.vis.image_filter,
+                 )
+             {
+@@ -677,7 +677,7 @@ impl RuntimeCore {
+                     && rect[2] > 0.0 && rect[3] > 0.0
+                     && rect[0] + rect[2] > shown_x[0] && rect[0] < shown_x[1]
+                     && rect[1] + rect[3] > shown[0] && rect[1] < shown[1];
+-                if visible && let Some((image, next)) = self.images.place_at(&pixels, [rect[2], rect[3]], Some(now)) {
++                if visible && let Some((image, next)) = self.images.place_at(&pixels, [rect[2], rect[3]], (!self.reduced_motion).then_some(now)) {
+                     if let Some(at) = next {
+                         inline_image_wake = Some(inline_image_wake.map_or(at, |prev| prev.min(at)));
+                     }
+@@ -719,7 +719,7 @@ impl RuntimeCore {
+                         && rect[2] > 0.0 && rect[3] > 0.0
+                         && rect[0] + rect[2] > shown_x[0] && rect[0] < shown_x[1]
+                         && rect[1] + rect[3] > shown[0] && rect[1] < shown[1];
+-                    if visible && let Some((image, next)) = self.images.place_at(pixels, [rect[2], rect[3]], Some(now)) {
++                    if visible && let Some((image, next)) = self.images.place_at(pixels, [rect[2], rect[3]], (!self.reduced_motion).then_some(now)) {
+                         if let Some(at) = next {
+                             inline_image_wake = Some(inline_image_wake.map_or(at, |prev| prev.min(at)));
+                         }

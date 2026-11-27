@@ -1147,3 +1147,34 @@ earlier patches touch.
   `Running::needs_gpu` so `CpuFirst` pages hand over to WebGPU/WebGL2 even when frame 0 cannot paint
   on the CPU canvas.
 
+## rune-web-animated-images.patch
+
+On the web (`wasm32`), Rune decoded raster images through `createImageBitmap`, which reads only
+frame 0 of animated GIF, WebP, APNG and AVIF files. This patch adds multi-frame decoding through
+the browser's WebCodecs `ImageDecoder` API (`crates/rune-image/src/from_url.js`, `from_url.rs`,
+`animated.rs`, `lib.rs` and tests in `from_url_tests.rs`), and updates
+`crates/rune/src/runtime/paint/content.rs` (in lines of its own, after `rune-ruwel-input.patch` and
+`rune-line-trim.patch`) to freeze animated images on frame 0 under reduced motion.
+
+- `decodeImageAnimated` in `from_url.js` copies the `wasm-bindgen` byte slice (`bytes.slice()`)
+  synchronously before the first `await` so WebAssembly linear memory growth cannot detach the
+  buffer view, then checks `ImageDecoder.isTypeSupported(mime)` for GIF, WebP, PNG and AVIF.
+  Single-frame images and unsupported browsers fall back to `createImageBitmap` unchanged.
+- Multi-frame images sum the exact per-level RGBA8 mip-chain footprint (`mipChainBytes` in JS and
+  `mip_chain_bytes` in Rust) against Rune's 256 MiB budget (`MAX_ALLOC`); animations that exceed
+  the budget degrade cleanly to frame 0 instead of running out of memory. Frame durations follow
+  GIF/WebP/APNG minimum-delay rules, and WebCodecs `repetitionCount` (`0` = 1 play, `Infinity` =
+  loop forever) maps to Rune's `Motion::plays`.
+- Decoding yields to the browser task queue every 4 ms (`nextTask()`), and `land_in_slices` builds
+  per-frame linear-premultiplied mip chains in slices while freeing each raw RGBA frame buffer as
+  its mip chain completes and checking handle liveness so dropped requests stop early.
+  `ImageCache::load_scaled` keeps frame-0-only behaviour.
+- `crates/rune/src/runtime/paint/content.rs` passes `(!self.reduced_motion).then_some(now)` to
+  `place_at_filtered` and `place_at` so animated images freeze on frame 0 (and schedule no wakes)
+  under `prefers-reduced-motion: reduce` on the web or `Runtime::set_system_reduced_motion(true)` on
+  desktop.
+- Native unit tests in `from_url_tests.rs` cover `Fetched::Animated` timing, loop counts, invalid
+  monotonicity guards, non-square mip-chain budgeting, and `load_scaled` degradation;
+  `rune-intui/tests/animated_images.rs` and Google Chrome 158 WebGPU verification check live
+  animated GIF and WebP frame transitions and reduced-motion freezing.
+

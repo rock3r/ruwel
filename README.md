@@ -69,6 +69,7 @@ Using the components:
 | [got-it-tooltip.md](docs/got-it-tooltip.md) | The Got It tooltip |
 | [icons.md](docs/icons.md) | Icons |
 | [image-loading.md](docs/image-loading.md) | The image loader: requests, components, interceptors, event listeners and slots, and how its pipeline follows Coil |
+| [animated-images.md](docs/animated-images.md) | Animated GIF, WebP, APNG and AVIF on desktop and web (`wasm32`) |
 | [media.md](docs/media.md) | Video and audio playback, GPU video surfaces and thumbnails on desktop and web (`wasm32`) |
 | [memo.md](docs/memo.md) | Memoized subtrees and Rune's performance warnings |
 | [LAYOUT_INSPECTOR.md](docs/LAYOUT_INSPECTOR.md) | The live layout inspector: shortcuts, panels and the detached window |
