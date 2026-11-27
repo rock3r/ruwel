@@ -68,6 +68,7 @@ Using the components:
 | [split-buttons.md](docs/split-buttons.md) | Split buttons |
 | [got-it-tooltip.md](docs/got-it-tooltip.md) | The Got It tooltip |
 | [icons.md](docs/icons.md) | Icons |
+| [image-loading.md](docs/image-loading.md) | The image loader: requests, components, interceptors, event listeners and slots, and how its pipeline follows Coil |
 | [memo.md](docs/memo.md) | Memoized subtrees and Rune's performance warnings |
 | [LAYOUT_INSPECTOR.md](docs/LAYOUT_INSPECTOR.md) | The live layout inspector: shortcuts, panels and the detached window |
 | [AGENT_PLUGIN.md](docs/AGENT_PLUGIN.md) | The Ruwel skill for coding agents: install and update it in Claude Code, Codex, Antigravity and other agents |

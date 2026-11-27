@@ -1,0 +1,108 @@
+//! What a request ends with: [`ImageResult`], [`DataSource`] and [`LoadError`]. Mirrors Coil
+//! 3.2.0's `SuccessResult`, `ErrorResult` and `DataSource`.
+use super::memory::MemoryCacheKey;
+use super::request::ImageRequest;
+use rune::Image;
+use std::fmt;
+
+/// Where an image came from. Coil's `DataSource`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DataSource {
+    /// The loader's memory cache.
+    MemoryCache,
+    /// Data that was already in memory, such as bytes.
+    Memory,
+    /// The disk, or a disk cache.
+    Disk,
+    /// The network.
+    Network,
+}
+
+/// Why a request failed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum LoadError {
+    /// The request had no data (Coil's `NullRequestDataException`).
+    NullData,
+    /// No fetcher factory made a fetcher that returned a result for this data. Coil's "Unable to
+    /// create a fetcher that supports" (`EngineInterceptor.kt:164`).
+    NoFetcher(String),
+    /// No decoder factory made a decoder that returned a result. Coil's "Unable to create a decoder
+    /// that supports" (`EngineInterceptor.kt:198`).
+    NoDecoder(String),
+    /// A fetcher failed.
+    Fetch(String),
+    /// A decoder failed.
+    Decode(String),
+    /// An interceptor broke a rule of the chain, such as setting the data to null.
+    Interceptor(String),
+}
+
+impl fmt::Display for LoadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            LoadError::NullData => write!(f, "the request has no data"),
+            LoadError::NoFetcher(data) => write!(f, "unable to create a fetcher that supports {data}"),
+            LoadError::NoDecoder(data) => write!(f, "unable to create a decoder that supports {data}"),
+            LoadError::Fetch(m) => write!(f, "fetch failed: {m}"),
+            LoadError::Decode(m) => write!(f, "decode failed: {m}"),
+            LoadError::Interceptor(m) => write!(f, "interceptor error: {m}"),
+        }
+    }
+}
+
+impl std::error::Error for LoadError {}
+
+/// A request that loaded. Coil's `SuccessResult`.
+#[derive(Clone, Debug)]
+pub struct SuccessResult {
+    pub image: Image,
+    /// The request as the last interceptor saw it.
+    pub request: ImageRequest,
+    pub data_source: DataSource,
+    /// The key the image is stored under in the memory cache, if it is stored.
+    pub memory_cache_key: Option<MemoryCacheKey>,
+    pub disk_cache_key: Option<String>,
+    /// True when the image is smaller than the source.
+    pub is_sampled: bool,
+    /// True when the placeholder came from the memory cache.
+    pub is_placeholder_cached: bool,
+}
+
+/// A request that failed. Coil's `ErrorResult`. The error image is the view's choice (#634).
+#[derive(Clone, Debug)]
+pub struct ErrorResult {
+    pub request: ImageRequest,
+    pub error: LoadError,
+}
+
+/// The end of a request. Coil's `ImageResult`.
+#[derive(Clone, Debug)]
+pub enum ImageResult {
+    Success(SuccessResult),
+    Error(ErrorResult),
+}
+
+impl ImageResult {
+    /// The request as the last interceptor saw it.
+    pub fn request(&self) -> &ImageRequest {
+        match self {
+            ImageResult::Success(s) => &s.request,
+            ImageResult::Error(e) => &e.request,
+        }
+    }
+    /// The image, on success.
+    pub fn image(&self) -> Option<&Image> {
+        match self {
+            ImageResult::Success(s) => Some(&s.image),
+            ImageResult::Error(_) => None,
+        }
+    }
+    /// The error, on failure.
+    pub fn error(&self) -> Option<&LoadError> {
+        match self {
+            ImageResult::Success(_) => None,
+            ImageResult::Error(e) => Some(&e.error),
+        }
+    }
+}

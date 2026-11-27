@@ -12,6 +12,7 @@ pub mod group_header;
 pub mod chip;
 pub mod icon_button;
 pub mod icons;
+pub mod image;
 pub mod interaction;
 pub mod derived_keys;
 pub mod info_text;
