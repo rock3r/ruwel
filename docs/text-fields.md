@@ -74,6 +74,10 @@ Jewel adds no space between the content and the text, so content given to `leadi
 A press on a slot focuses the field, as in Jewel, where the slots are inside the text field. A slot
 whose content takes the press itself, such as a clear button, keeps it.
 
+A disabled field doesn't disable its slots' content. Only the field reads as disabled in the
+accessibility tree, as Compose's semantics mark only the field, so a button in a slot stays enabled
+and usable. Give the button `enabled(false)` yourself when it should follow the field.
+
 ### Search text fields
 
 `SearchTextField` (`ruwel::search_text_field`) is Jewel's `SearchTextField`: a text field for a
@@ -100,7 +104,9 @@ It works as Jewel 0.43's does:
 - It is undecorated by default, as Jewel's is: no background, border or focus outline, and the
   icons sit at its edges. `decorated(true)` draws the text field's box around it.
 - The clear button empties the field, and hides with the text. `on_clear` is called after it
-  empties the field. The clear button of a disabled field stays enabled, as Jewel's does.
+  empties the field. The clear button of a disabled field stays enabled, as Jewel's does: it takes
+  the focus, the pointer and assistive technology's press, and the accessibility tree reads it as
+  enabled while the field reads as disabled (#669).
 - Escape never clears the field. The field takes Escape only while the app's history popup is open
   (`history_open(true)`): it calls `on_hide_history`, as Escape closes Jewel's popup. Otherwise
   Escape goes on:

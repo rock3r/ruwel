@@ -394,4 +394,35 @@ mod tests {
         press(&mut rt, Key::Tab, Mods::default());
         assert_eq!(focused(&rt).as_deref(), Some("q.clear"));
     }
+
+    /// A disabled field's clear button reads as enabled in the accessibility tree and takes the
+    /// accessibility press, as in Jewel, where only the field's own semantics are disabled (the
+    /// `search_text_fields` fixture's `search_disabled` scene, #669).
+    #[test]
+    fn a_disabled_fields_clear_button_is_enabled_in_the_accessibility_tree() {
+        fn disabled(s: &St, _: &mut Cx<St>) -> El {
+            let t = Theme::light();
+            col().padding(8.0).child(SearchTextField::new(KEYS).enabled(false).on_edit(|s: &mut St| &mut s.edit)
+                .on_clear(|s: &mut St, _| s.log.clears += 1).view(s, &t, &s.icons, 2.0, &s.edit).w(200.0))
+        }
+        fn states(node: &serde_json::Value, key: &str) -> Option<Vec<String>> {
+            if node["key"] == key {
+                return Some(node["states"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)).collect());
+            }
+            node["children"].as_array().into_iter().flatten().find_map(|c| states(c, key))
+        }
+        let st = St { ix: Ix::default(), icons: Icons::new(Arc::new(|| {})).blocking(), edit: TextEdit::new("Query"), history_asks: 0,
+                      history_open: false, in_popup: false, log: Log::default() };
+        let mut rt = crate::ruwel::fonts::runtime(st, disabled, (240.0, 120.0), Env::new(false, 2.0));
+        settle(&mut rt);
+        let tree = rt.accessibility_json();
+        let field = states(&tree, "q").expect("the field is in the tree");
+        assert!(field.iter().any(|s| s == "disabled"), "the field reads as disabled: {field:?}");
+        let clear = states(&tree, "q.clear").expect("the clear button is in the tree");
+        assert!(!clear.iter().any(|s| s == "disabled"), "the clear button reads as enabled: {clear:?}");
+        // Assistive technology's press reaches the button and empties the field.
+        assert!(rt.accessibility_action("q.clear", rune::accesskit::Action::Click, None), "the clear button takes the accessibility press");
+        settle(&mut rt);
+        assert_eq!((rt.state.edit.text.as_str(), rt.state.log.clears), ("", 1));
+    }
 }

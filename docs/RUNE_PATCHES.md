@@ -21,6 +21,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-focus-fallback.patch` | `Runtime::set_focus_fallback` and `App::focus_fallback`: focus whose element leaves the tree can go nowhere, as in Compose (#532) |
 | `rune-text-baselines.patch` | `El::items_baseline` and `El::self_baseline`: a row aligns its children by their first baselines, as Compose's `Modifier.alignByBaseline()` (#556); `El::first_baselines` gives a text Compose's first baseline for one line and for several (#595) |
 | `rune-keeps-motion.patch` | `El::keeps_motion`: a subtree whose layout and entrances keep their motion in a commit a handler made instant with `Tx::instant()` (#443) |
+| `rune-keeps-enabled.patch` | `El::keeps_enabled`: a subtree that an ancestor's `El::aria_disabled` does not disable, as a disabled search field's clear button (#669) |
 | `rune-whole-pixel-widths.patch` | `rune::text::set_whole_pixel_widths`: text widths rounded up to whole device pixels, as Compose sizes a paragraph (#532) |
 | `rune-popup-headless.patch` | A headless run that stands in for a native popup host (`--popup-screen MARGIN`): popups placed on a virtual screen, not drawn by the window, and written by `--snap` as frames of their own with `<snap>.popups.json` (#389), and dismissed as `ParentDeactivated` when the script takes the focus away (#623) |
 | `rune-popup-outside-click.patch` | `El::on_any_release`, and `PopupInput::AfterClick`: a popup the app dismisses itself after a click outside it, as Jewel's native popups are (#389) |
@@ -911,6 +912,44 @@ tests live in Ruwel.
 The patch changes `runtime/commit/apply.rs` (also changed by `rune-ruwel-input.patch`),
 `runtime/types.rs` (also changed by `rune-line-trim.patch`) and `runtime/commit/memo_reuse.rs`
 (also changed by `rune-on_focus_change.patch`), each in lines of its own. It goes on last.
+
+## rune-keeps-enabled.patch
+
+Since Rune 4918969f, an element is disabled when it or any ancestor is `disabled` or
+`aria_disabled`, as WAI-ARIA's `aria-disabled` reaches everything inside an element
+(`node_disabled` in `runtime/input/secondary.rs`). The accessibility tree, assistive technology's
+actions, hover and the pointer all ask that function. A disabled search field marks its box
+`aria_disabled`, so the clear button in the box's trailing slot read as disabled and took no
+accessibility press. In Jewel the clear button of a disabled field stays enabled, focusable and
+usable: only the field's own semantics are disabled (#669, and the finding "A disabled search
+field's clear button stays enabled" in [JEWEL_FINDINGS.md](JEWEL_FINDINGS.md)).
+
+The clear button has to stay inside the box: the box is the field's keyed node, with the field's
+bounds, and a press on a slot belongs to the field. So Ruwel cannot fix this by moving the button.
+
+The patch adds `El::keeps_enabled()`. `node_disabled` walks up from an element as before, but
+above a `keeps_enabled` element only a hard `El::disabled` ancestor counts, not an
+`aria_disabled` one. The element itself, and what is between it and the node asked about, still
+count with both. A hard `El::disabled` ancestor still disables everything inside it, as it also
+takes the subtree out of the focus order.
+
+```mermaid
+flowchart TB
+    box["field box: aria_disabled"] --> input["text input: disabled"]
+    box --> slot["trailing slot: keeps_enabled"]
+    slot --> clear["clear button: enabled"]
+```
+
+The flag is a field of `A11y` in `el/a11y.rs`, next to `disabled`, so it reaches `Node::a11y` and
+the memo comparison with no other change. Ruwel's text field marks its trailing slot with it.
+
+Ruwel's test is `a_disabled_fields_clear_button_is_enabled_in_the_accessibility_tree` in
+`rune-intui/src/ruwel/search_text_field.rs`: in a disabled field the field reads as disabled, the
+clear button does not, and an accessibility press on the button empties the field. It fails without
+the patch. The parity tree check of the `search_text_fields` fixture no longer needs its two
+allowances for `search_disabled.clear`.
+
+The patch changes `el/a11y.rs` and `runtime/input/secondary.rs`. It goes on last.
 
 ## Updating Rune
 

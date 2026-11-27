@@ -337,8 +337,11 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
     // the field that had the focus would draw it for one more frame.
     let slot = |content: El| {
         // No role of its own: a row with a press handler would be a button to assistive
-        // technology, and the slot is the field's, not a control.
-        let s = row().role("none").center_y().child(content);
+        // technology, and the slot is the field's, not a control. A disabled field's box is
+        // `aria_disabled`, which Rune passes on to everything in it; Compose's semantics mark only
+        // the field, so a control in a slot, as a search field's clear button, stays enabled
+        // (`keeps_enabled`, rune-keeps-enabled.patch, #669).
+        let s = row().role("none").keeps_enabled().center_y().child(content);
         match slot_access.clone() {
             // The press is noted as a press on the input is (`note_press`, through its drag): a
             // press in the field hides a tooltip around it (#285), on a slot too.
@@ -364,7 +367,7 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
     // The box says the field is disabled, and the input in it takes no focus. Rune 4918969f takes
     // an `El::disabled` container's whole subtree out of the focus order, so the box is only
     // `aria_disabled`: a control in a slot, as a search field's clear button, keeps its focus, as in
-    // Jewel.
+    // Jewel. The slots are `keeps_enabled`, so the box's state doesn't reach that control either.
     f = f.aria_disabled(!enabled);
     if !names.is_empty() { f = f.label(names.join(" ")) }
     f = f.radius(m.corner_size);
