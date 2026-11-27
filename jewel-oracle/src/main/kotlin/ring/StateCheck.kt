@@ -11,7 +11,9 @@ import fixtures.ControlState
  * for the box of an open focusable popup, which takes the pointer from the whole window.
  */
 class Control(val x: Float, val y: Float, val w: Float, val h: Float, val disabled: Boolean, val popup: Boolean = false,
-    val takesPointer: Boolean = false) {
+    val takesPointer: Boolean = false,
+    /** For a popup's box and the controls in it: the popup's place among the open popups, in the order they opened. */
+    val layer: Int = -1) {
     val centre get() = (x + w / 2).toInt() to (y + h / 2).toInt()
     fun contains(p: Pair<Int, Int>) = p.first >= x && p.first < x + w && p.second >= y && p.second < y + h
 }
@@ -61,8 +63,12 @@ fun expectedState(
     disabledNow: Set<String> = emptySet(),
 ): Expected {
     val onPopup = pointer != null && covers.any { it.takesPointer || it.contains(pointer) }
+    // A popup over another popup, such as a dialog's menu, hides the controls of the one under it:
+    // only the topmost popup under the pointer takes the hover.
+    val top = if (pointer == null) null else covers.filter { it.contains(pointer) }.maxOfOrNull { it.layer }
     val under = if (pointer == null) emptySet() else
-        tracked.filter { k -> k !in disabledNow && controls[k]?.let { !it.disabled && it.contains(pointer) && (it.popup || !onPopup) } == true }.toSet()
+        tracked.filter { k -> k !in disabledNow && controls[k]?.let { !it.disabled && it.contains(pointer) && (it.popup || !onPopup) &&
+            (!it.popup || top == null || it.layer == top) } == true }.toSet()
     val pressed = when (op) {
         "down" -> if (button == oracle.ClickButton.Primary) under else emptySet()
         "up", "click", "double_click" -> emptySet()

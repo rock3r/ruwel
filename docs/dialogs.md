@@ -78,6 +78,53 @@ if s.dialog_open {
 - Build the body and the buttons inside the closures, so that their controls belong to the dialog's
   popup and take hover there.
 
+### Popups inside a dialog
+
+A control in a dialog can open a popup, such as a combo box's list or a menu. Attach these popups
+with `dialog::dialog_popups`, at the window root right after the dialog, while it is open:
+
+```rust
+use ruwel::dialog::dialog_popups;
+use ruwel::interaction::in_popup_scope;
+
+// The menu's button and the field go in the dialog: build them in its popup scope, as the body is.
+let menu = in_popup_scope("options", || MenuButton::new("more", "More", |s: &App| &s.more, |s: &mut App| &mut s.more)
+    .entries(entries())
+    .view(s, cx, t));
+let field = in_popup_scope("options", || list_combo_box(s, t, None, scale, COLOURS).w(120.0));
+// Build the popups in the closure that `dialog_popups` calls.
+let popups = || [s.colours.open.then(|| list_combo_box_popup(s, cx, t, COLOURS)), menu.menu]
+    .into_iter().flatten().collect::<Vec<_>>();
+root = root
+    .child(dialog(cx, t, DialogSpec::new("options", "Options", 260.0), close,
+        || row().gap(8.0).child(field).child(menu.button),
+        || vec![button_tx(s, t, "close", "Close", ButtonKind::Default, true, close).autofocus()]))
+    .child(dialog_popups(cx, "options", popups));
+```
+
+Build the popups inside the closure that `dialog_popups` calls. A popup that isn't focusable, such
+as a combo box's list, then belongs to the dialog: the controls in it take the hover as the dialog's
+own do.
+
+| The combo box's list over the dialog | The menu over the dialog |
+| --- | --- |
+| ![The showcase's Options dialog with its colour list open below the combo box, Blue selected](img/dialogs-options-list.png) | ![The same dialog with the More button's menu open below the button, with Reset and Copy settings](img/dialogs-options-menu.png) |
+
+Each popup then works as it does outside a dialog: it is a native popup window over the dialog, it
+takes the pointer and the keys, and it closes in the same way. Escape closes the popup, and a second
+Escape closes the dialog. When a menu closes, its button in the dialog takes the focus back, and the
+dialog is the open popup again. When the dialog closes while its menu is open, for example by a click
+on a button in the dialog, `dialog::closed` closes the menu first, through the menu's own
+`on_dismiss`, as the click outside the menu closes it in Jewel.
+
+A control of the dialog that is built before `dialog` runs its closures, such as a `MenuButton`'s
+button or a combo box's field, must be built in the dialog's popup scope
+(`interaction::in_popup_scope`). Otherwise it takes no hover in the dialog, and a combo box's field
+that takes the focus makes the dialog forget the control to give the focus back to.
+
+A popup attached anywhere else, for example at the window root as outside a dialog, shows but takes
+no input: the dialog is modal.
+
 `dialog::DIALOG` holds the popup properties. `PopupProperties::modal` is the new property that
 makes a popup modal; a dialog is the only Ruwel component that sets it.
 
@@ -98,6 +145,37 @@ makes a popup modal; a dialog is the only Ruwel component that sets it.
   Tab or Shift+Tab that the popup's handlers leave goes on to Rune, which moves the focus to the next
   or previous control inside the popup's key layer and wraps at the ends. Escape closes the dialog.
 - **Hover:** `dialog::opened` clears the hover behind the dialog, because the content behind is inert.
+- **Child popups** (`popup::child_popups`, which `dialog_popups` calls): Rune gives input only to
+  the modal's subtree, and only a key layer inside it is active. A native popup root must be a
+  trailing child of the window root, not a child of another popup's root, so the child popups cannot
+  go inside the dialog's subtree. Rune also counts as part of a modal an overlay anchored to an
+  element inside it (`El::anchored`, as a portal in a modal), with everything in that overlay. So
+  `child_popups` puts the popups in an overlay of no size, anchored to the dialog's panel, and a box
+  inside it moves them back to the window's origin. The overlay is laid out exactly where Rune
+  places it (`rune::anchor_rect`), so it moves nothing on screen. It also keeps the focus where it
+  is on a press on what takes no focus, such as a list item: outside a modal the app's root does
+  that (`El::preserve_focus_on_press`), but Rune looks for it only inside the modal.
+- **Child popup state:** a popup that isn't focusable, such as a combo box's list, is part of the
+  dialog: its items take the hover as the dialog's controls do. A focusable popup, such as a menu,
+  is the open popup while it is open (`popup::opened`), and the dialog's controls are the content
+  behind it. `popup::opened` keeps the dialog's record aside, and `popup::closed` gives it back when
+  the menu closes. A menu reports its close once per open level; the calls after the first, in the
+  same commit, leave the dialog's record alone, and `dialog::closed` closes the dialog through
+  `popup::closed_modal`, which always closes it.
+
+```mermaid
+flowchart TD
+    root[Window root] --> content[Content: inert while the dialog is open]
+    root --> layer["dlg__layer"]
+    layer --> droot["Native popup root: dlg"]
+    droot --> modal["El::modal"]
+    modal --> panel["Panel dlg: title, body, buttons"]
+    root --> overlay["dlg__popups: overlay of no size, anchored to dlg"]
+    overlay --> box[Box at the window's origin]
+    box --> list["Native popup root: the combo box's list"]
+    box --> menu["Native popup root: the menu"]
+    overlay -. "anchored inside the modal, so Rune counts it as part of the modal" .-> panel
+```
 
 ## What it doesn't do yet
 
@@ -105,11 +183,6 @@ makes a popup modal; a dialog is the only Ruwel component that sets it.
 - **A top-level window.** The dialog is a popup of its window, not a window of its own with a
   title bar. It stays open when another app takes the focus, as a Jewel popup that a click outside
   does not close.
-- **Popups opened from inside a dialog.** A combo box list, a menu or a tooltip that a control in
-  the dialog opens is attached at the window root, outside the dialog's modal subtree. Rune keeps
-  input inside the modal, so such a popup shows but takes no pointer input, and its key layer is
-  not active. Until the dialog can hold child popups in its modal scope, do not put a control that
-  opens a popup in a dialog.
 - **Images in the dialog.** Rune's popup surface draws no images, so an icon in a dialog is missing
   (#548). The `dialogs` fixture has no image.
 
@@ -119,11 +192,20 @@ makes a popup modal; a dialog is the only Ruwel component that sets it.
   window, its layout, the first focus, the focus trap with Tab and Shift+Tab, Escape, the focus
   going back, and that the content behind takes no press, hover or wheel.
 - The `dialogs` parity fixture (`jewel-oracle/.../DialogsFixture.kt` and
-  `rune-intui/src/fixtures/dialogs.rs`) has two scenarios. `focus_and_escape` opens the dialog
+  `rune-intui/src/fixtures/dialogs.rs`) has three scenarios. `focus_and_escape` opens the dialog
   with Tab and Space, moves the focus with Tab and Shift+Tab, and closes it with Escape.
   `modal_and_buttons` hovers and clicks the Other button behind the dialog, presses Save with
-  Space, and closes the dialog with Cancel. Each step compares the behaviour with Jewel's, and each
-  snap the tree and the pixels.
+  Space, and closes the dialog with Cancel. `popups_in_dialog` opens the Options dialog, picks a
+  colour in its list combo box with the pointer and with the keys, runs the items of its menu with
+  the pointer and with the keys, and closes the list, the menu and the dialog with Escape (#662).
+  Jewel's menu items take no interaction source, so the oracle cannot see their hover: the one step
+  that ends with the pointer on a menu item has an allowed difference for `hovered`.
+  Each step compares the behaviour with Jewel's, and each snap the tree and the pixels.
+- `rune-intui/src/ruwel/dialog_popups_tests.rs` checks a list combo box and a menu in a dialog: they
+  open as native popups over it, take the pointer and the keys, and close; the focus and the
+  dialog's record come back. Closing the dialog closes its open menu. Closing a menu with an open
+  submenu, or using the combo box, leaves the dialog able to give the focus back to its opener. It also checks that the same
+  popups attached at the window root take no input.
 - The steps on the content behind the open dialog take no snap. The on-screen oracle's state check
   expects the control under the pointer to be hovered before a capture, and behind a modal layer
   nothing is. The observations still check those steps: no hover, and no click.

@@ -39,6 +39,27 @@ class StateCheckTest {
 
     private fun idle() = tracked.associateWith { state() }
 
+    /**
+     * A popup over another popup, such as a dialog's menu over the dialog, hides the dialog's controls
+     * under it: with the pointer on the menu, over the dialog's Close button, Close is not hovered.
+     * Away from the menu, Close takes the hover again.
+     */
+    @Test
+    fun onlyTheTopmostPopupUnderThePointerTakesTheHover() {
+        val dialog = Control(0f, 0f, 200f, 100f, false, popup = true, layer = 0)
+        val menu = Control(100f, 40f, 80f, 60f, false, popup = true, layer = 1)
+        val inPopups = mapOf(
+            "close" to Control(110f, 70f, 60f, 24f, false, popup = true, layer = 0),
+            "title" to Control(10f, 10f, 60f, 24f, false, popup = true, layer = 0),
+            "item" to Control(104f, 44f, 72f, 20f, false, popup = true, layer = 1),
+        )
+        val keys = inPopups.keys
+        val onClose = inPopups.getValue("close").centre
+        assertEquals(emptySet(), expectedState("move", onClose, false, inPopups, keys - "item", false, null, listOf(dialog, menu)).hovered)
+        assertEquals(setOf("item"), expectedState("move", inPopups.getValue("item").centre, false, inPopups, keys, false, null, listOf(dialog, menu)).hovered)
+        assertEquals(setOf("close"), expectedState("move", onClose, false, inPopups, keys, false, null, listOf(dialog)).hovered)
+    }
+
     @Test
     fun aHoverStepFailsWhenJewelDoesNotShowTheControlHovered() {
         // The step moves to ok's centre, but the pointer really stayed outside: nothing is hovered.

@@ -157,6 +157,12 @@ struct App {
     /// The Dialogs page: whether its dialog is open, and how it closed last.
     dialog_open: bool,
     dialog_result: Option<&'static str>,
+    /// The Dialogs page's Options dialog (#662): whether it is open, its list combo box, its menu
+    /// button, and the menu item picked last.
+    options_open: bool,
+    options_list: ListComboState,
+    options_menu: super::menu::MenuButtonState,
+    options_picked: Option<&'static str>,
     next_task: u32,
     /// Shared window waker from setup, used to initialize the Media page lazily.
     waker: Option<rune::Waker>,
@@ -189,6 +195,7 @@ impl Default for App {
               dialog_open: false, dialog_result: None,
               waker: None,
               media: None,
+              options_open: false, options_list: ListComboState::default(), options_menu: Default::default(), options_picked: None,
               inspector: super::inspector::Inspector::default() }
     }
 }
@@ -731,6 +738,7 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     }
     // And the Dialogs page's dialog.
     if s.section == DIALOGS && s.dialog_open { return root.child(showcase_dialog(s, cx, t)) }
+    if s.section == DIALOGS && s.options_open { return options_dialog(s, cx, t, root) }
     // And the Tooltips page's open tooltip.
     if s.section == TOOLTIPS { return tooltip_popups(s, cx, t, root) }
     // And the Split buttons page's menu.
@@ -977,11 +985,46 @@ const DIALOGS: usize = 29;
 fn dialogs_page(s: &App, t: &Theme, body: El) -> El {
     let open = button(s, t, "sc_dialog_open", "Open dialog", ButtonKind::Outlined, true,
         |s: &mut App| { s.dialog_open = true; super::dialog::opened(s, "sc_dialog") });
+    let options = button(s, t, "sc_options_open", "Open options", ButtonKind::Outlined, true,
+        |s: &mut App| { s.options_open = true; super::dialog::opened(s, "sc_options") });
     let result = s.dialog_result.unwrap_or("not closed yet");
+    let colour = OPTION_COLOURS[s.options_list.selected];
+    let picked = s.options_picked.unwrap_or("nothing yet");
     body
         .child(caption(t, "A modal dialog in a native popup window, centred in the window. Tab moves the focus inside it, and Escape closes it.".into()).wrap().w(468.0))
         .child(caption(t, format!("Closed with: {result}")))
         .child(row().child(open))
+        .child(caption(t, "A dialog with a combo box and a menu button. Their popups open over the dialog and take the pointer and the keys (dialog::dialog_popups).".into()).wrap().w(468.0))
+        .child(caption(t, format!("Colour: {colour}. Menu: {picked}.")))
+        .child(row().child(options))
+}
+
+/// The Options dialog's colours.
+const OPTION_COLOURS: &[&str] = &["Red", "Green", "Blue"];
+/// The Options dialog's list combo box.
+const OPTIONS_LIST: super::ListComboBoxProps<App> = super::ListComboBoxProps::new("sc_options_list", "sc_options_list_popup", true, OPTION_COLOURS,
+    |s| &s.options_list, |s| &mut s.options_list);
+
+/// The Dialogs page's Options dialog (#662): a list combo box and a More button with a menu, whose
+/// popups are attached with `dialog::dialog_popups`, and a Close button.
+fn options_dialog(s: &App, cx: &Cx<App>, t: &Theme, root: El) -> El {
+    fn close(s: &mut App, tx: &mut rune::Tx) { s.options_open = false; super::dialog::closed(s, tx) }
+    use super::menu::{MenuButton, MenuEntry, MenuItem};
+    let menu = MenuButton::new("sc_options_more", "More", |s: &App| &s.options_menu, |s: &mut App| &mut s.options_menu)
+        .menu_key("sc_options_menu")
+        .entries(vec![
+            MenuEntry::Item(MenuItem::new("sc_options_reset", "Reset", |s: &mut App| { s.options_picked = Some("Reset"); s.options_list.selected = 0 })),
+            MenuEntry::Item(MenuItem::new("sc_options_copy", "Copy settings", |s: &mut App| s.options_picked = Some("Copy settings"))),
+        ]);
+    // The button and the field go in the dialog, so they are built in the dialog's popup scope, as
+    // the body is.
+    let menu = super::interaction::in_popup_scope("sc_options", || match &s.icons { Some(icons) => menu.icons(icons).view(s, cx, t), None => menu.view(s, cx, t) });
+    let field = super::interaction::in_popup_scope("sc_options", || super::list_combo_box(s, t, s.icons.as_ref(), cx.env().scale, OPTIONS_LIST).w(120.0));
+    let popups = || [s.options_list.open.then(|| super::list_combo_box_popup(s, cx, t, OPTIONS_LIST)), menu.menu].into_iter().flatten().collect::<Vec<_>>();
+    root.child(super::dialog::dialog(cx, t, super::dialog::DialogSpec::new("sc_options", "Options", 260.0), close,
+            || row().gap(8.0).center_y().child(field).child(menu.button),
+            || vec![super::button::button_tx(s, t, "sc_options_close", "Close", ButtonKind::Default, true, close).autofocus()]))
+        .child(super::dialog::dialog_popups(cx, "sc_options", popups))
 }
 
 /// The Dialogs page's dialog: the title, a body text, and Don't Save, Cancel and Save, which
@@ -1475,6 +1518,11 @@ const SCENES: &[Scene] = &[
     ("typography-long", |s| { s.section = TYPOGRAPHY; s.typography_long = true }),
     ("dialogs", |s| { s.section = DIALOGS; s.dialog_open = true; super::dialog::opened(s, "sc_dialog") }),
     ("dialogs-dark", |s| { s.section = DIALOGS; s.mode = Mode::Dark; s.dialog_open = true; super::dialog::opened(s, "sc_dialog") }),
+    ("dialogs-options-list", |s| { s.section = DIALOGS; s.options_open = true; super::dialog::opened(s, "sc_options"); s.options_list.open = true; s.options_list.selected = 2 }),
+    ("dialogs-options-menu", |s| {
+        s.section = DIALOGS; s.options_open = true; super::dialog::opened(s, "sc_options");
+        s.options_menu.open = true; super::popup::opened(s, "sc_options_menu");
+    }),
     ("runtime-list", |s| s.section = RUNTIME_LIST), ("runtime-list-dark", |s| { s.section = RUNTIME_LIST; s.mode = Mode::Dark }),
     ("text-fields-menu", |s| text_menu_scene(s, Mode::Light)),
     ("text-fields-menu-dark", |s| text_menu_scene(s, Mode::Dark)),

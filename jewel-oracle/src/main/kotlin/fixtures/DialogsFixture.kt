@@ -4,7 +4,9 @@
 // pointer event so the content behind is inert. The dialog focuses its Save button when it opens.
 // Inside the container: a title in the h4 text style, a body text and a row of three buttons at the
 // end, with the metrics of Ruwel's shell (ruwel::dialog). Behind it: an Open button and an Other
-// button. Rune side: rune-intui/src/fixtures/dialogs.rs. Scenarios: scenarios/dialogs/.
+// button. An Options button opens a second dialog, built the same way, with a ListComboBox and a
+// button that opens a PopupMenu: Compose opens their popups over the dialog's, and they take the
+// pointer and the keys (#662). Rune side: rune-intui/src/fixtures/dialogs.rs. Scenarios: scenarios/dialogs/.
 package fixtures
 
 import androidx.compose.foundation.background
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,12 +43,16 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.putJsonArray
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.intui.standalone.styling.defaults
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
 import org.jetbrains.jewel.ui.component.DefaultButton
+import org.jetbrains.jewel.ui.component.ListComboBox
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.PopupContainer
+import org.jetbrains.jewel.ui.component.PopupMenu
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.styling.PopupContainerMetrics
 import org.jetbrains.jewel.ui.typography
@@ -71,11 +78,33 @@ object DialogsFixture : Fixture {
 
     override val states = ControlStates()
 
-    override val popups = listOf(oracle.PopupSpec("dlg", anchor = "dlg_open", shadow = PopupContainerMetrics.defaults().shadowSize.value))
+    private val shadow = PopupContainerMetrics.defaults().shadowSize.value
+
+    private val colours = listOf("Red", "Green", "Blue")
+
+    override val popups = listOf(
+        oracle.PopupSpec("dlg", anchor = "dlg_open", shadow = shadow, marker = "dlg_title"),
+        oracle.PopupSpec("opt", anchor = "opt_open", shadow = shadow, marker = "opt_title"),
+        oracle.PopupSpec("opt_list_popup", anchor = "opt_list", shadow = shadow, marker = "opt_list_popup_0", focusable = false),
+        oracle.PopupSpec("opt_menu", anchor = "opt_more", shadow = shadow, marker = "opt_menu_box"),
+    )
+
+    /**
+     * The list's items and the menu's items, which Jewel's ListComboBox and the MenuScope DSL don't
+     * let the fixture tag: each is the node under its popup with that text, keyed as Ruwel keys it.
+     * They exist only while their popup is open.
+     */
+    override val derivedKeys = colours.mapIndexed { i, c -> oracle.DerivedKey("opt_list_popup_$i", "opt_list_popup", "", c, lazy = true) } +
+        listOf(oracle.DerivedKey("opt_first", "opt_menu", "", "First", lazy = true), oracle.DerivedKey("opt_second", "opt_menu", "", "Second", lazy = true))
 
     var open by mutableStateOf(false)
     var result = ""
     var otherClicks = 0
+    var options by mutableStateOf(false)
+    var listSelected by mutableIntStateOf(0)
+    var listOpen by mutableStateOf(false)
+    var menuShown by mutableStateOf(false)
+    val clicked = mutableListOf<String>()
 
     private fun close(how: String) { result = how; open = false }
 
@@ -83,10 +112,13 @@ object DialogsFixture : Fixture {
     override fun Content() {
         IntUiTheme(isDark = false) {
             Box(Modifier.fillMaxSize().background(Color.White)) {
-                Row(Modifier.padding(16.dp)) {
-                    OutlinedButton({ open = true }, Modifier.testTag("dlg_open"), interactionSource = states.source("dlg_open")) { Text("Open") }
-                    Spacer(Modifier.width(100.dp))
-                    OutlinedButton({ otherClicks++ }, Modifier.testTag("dlg_other"), interactionSource = states.source("dlg_other")) { Text("Other") }
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row {
+                        OutlinedButton({ open = true }, Modifier.testTag("dlg_open"), interactionSource = states.source("dlg_open")) { Text("Open") }
+                        Spacer(Modifier.width(100.dp))
+                        OutlinedButton({ otherClicks++ }, Modifier.testTag("dlg_other"), interactionSource = states.source("dlg_other")) { Text("Other") }
+                    }
+                    OutlinedButton({ options = true }, Modifier.testTag("opt_open"), interactionSource = states.source("opt_open")) { Text("Options") }
                 }
                 if (open) {
                     // The inert layer: it takes every pointer event over the window's content, so nothing
@@ -115,15 +147,72 @@ object DialogsFixture : Fixture {
                         LaunchedEffect(Unit) { save.requestFocus() }
                     }
                 }
+                if (options) OptionsDialog()
             }
         }
     }
 
-    override fun reset() { open = false; result = ""; otherClicks = 0 }
+    /** The Options dialog: a list combo box and a button that opens a menu, and a Close button. */
+    @Composable
+    private fun OptionsDialog() {
+        Box(Modifier.fillMaxSize().pointerInput(Unit) {
+            awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+        })
+        PopupContainer(
+            onDismissRequest = { options = false },
+            horizontalAlignment = Alignment.Start,
+            popupProperties = PopupProperties(focusable = true, dismissOnClickOutside = false),
+            popupPositionProvider = CentredInAnchor,
+        ) {
+            val close = remember { FocusRequester() }
+            Column(Modifier.width(260.dp).padding(16.dp)) {
+                Text("Options", Modifier.testTag("opt_title"), style = JewelTheme.typography.h4TextStyle)
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ListComboBox(colours, listSelected, { listSelected = it }, Modifier.testTag("opt_list").width(120.dp),
+                        onPopupVisibleChange = { listOpen = it })
+                    // The menu's anchor is the box around the button: the button's bounds.
+                    Box {
+                        // No tracked interaction source: while an item of its menu has the focus,
+                        // Compose keeps this button's focus in the dialog's popup, a focus the
+                        // on-screen state check does not expect in a popup under the focused one.
+                        // The scenario never leaves the pointer on the button, and `focused` comes
+                        // from the semantics tree, so nothing is lost.
+                        OutlinedButton({ menuShown = !menuShown }, Modifier.testTag("opt_more")) { Text("More") }
+                        if (menuShown) {
+                            PopupMenu(
+                                onDismissRequest = { menuShown = false; true },
+                                horizontalAlignment = Alignment.Start,
+                                modifier = Modifier.testTag("opt_menu_box"),
+                            ) {
+                                selectableItem(selected = false, onClick = { clicked += "opt_first" }) { Text("First") }
+                                selectableItem(selected = false, onClick = { clicked += "opt_second" }) { Text("Second") }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    DefaultButton({ options = false }, Modifier.testTag("opt_close").focusRequester(close), interactionSource = states.source("opt_close")) { Text("Close") }
+                }
+            }
+            LaunchedEffect(Unit) { close.requestFocus() }
+        }
+    }
+
+    override fun reset() {
+        open = false; result = ""; otherClicks = 0
+        options = false; listSelected = 0; listOpen = false; menuShown = false; clicked.clear()
+    }
 
     override fun observe(into: JsonObjectBuilder) {
         into.put("dialog_shown", open)
         into.put("result", result)
         into.put("other_clicks", otherClicks)
+        into.put("options_shown", options)
+        into.put("list_selected", listSelected)
+        into.put("list_open", listOpen)
+        into.put("menu_shown", menuShown)
+        into.putJsonArray("clicked") { clicked.forEach { add(it) } }
     }
 }

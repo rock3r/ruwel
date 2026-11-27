@@ -351,12 +351,12 @@ internal class WindowFocusDriver(
     }
 }
 
-internal fun controls(tree: JsonObject, into: MutableMap<String, Control> = mutableMapOf(), popup: Boolean = false): Map<String, Control> {
+internal fun controls(tree: JsonObject, into: MutableMap<String, Control> = mutableMapOf(), popup: Boolean = false, layer: Int = -1): Map<String, Control> {
     tree["key"]?.jsonPrimitive?.contentOrNull?.let { k ->
         val b = tree["bounds"]!!.jsonArray.map { it.jsonPrimitive.float }
-        into[k] = Control(b[0], b[1], b[2], b[3], tree["disabled"]?.jsonPrimitive?.boolean == true, popup)
+        into[k] = Control(b[0], b[1], b[2], b[3], tree["disabled"]?.jsonPrimitive?.boolean == true, popup, layer = layer)
     }
-    tree["children"]?.jsonArray?.forEach { controls(it.jsonObject, into, popup) }
+    tree["children"]?.jsonArray?.forEach { controls(it.jsonObject, into, popup, layer) }
     return into
 }
 
@@ -387,14 +387,15 @@ internal fun popupWindowBounds(node: JsonObject): List<Float> {
 internal fun openPopups(step: JsonObject, specs: List<oracle.PopupSpec>): OpenPopups {
     val nodes = step["open"]!!.jsonArray.map { it.jsonObject }
     val into = mutableMapOf<String, Control>()
-    nodes.forEach { controls(it, into, popup = true) }
-    return OpenPopups(into, nodes.map { n ->
+    // The headless run lists the open popups in the order they opened, so a later one is on top.
+    nodes.forEachIndexed { i, n -> controls(n, into, popup = true, layer = i) }
+    return OpenPopups(into, nodes.mapIndexed { i, n ->
         val key = n["key"]!!.jsonPrimitive.content
         val spec = specs.firstOrNull { it.key == key } ?: error("popup $key is open, but the fixture does not declare it")
         // A native popup (#388) is a window of its own, which grabs no pointer: the main window's
         // controls take the pointer outside it, also while a focusable popup is open.
         popupWindowBounds(n).let { b ->
-            Control(b[0], b[1], b[2], b[3], false, popup = true, takesPointer = spec.focusable && !oracle.nativePopupsOn())
+            Control(b[0], b[1], b[2], b[3], false, popup = true, takesPointer = spec.focusable && !oracle.nativePopupsOn(), layer = i)
         }
     }, step["window_focused"]?.jsonPrimitive?.contentOrNull, nodes.map { it["key"]!!.jsonPrimitive.content })
 }

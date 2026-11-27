@@ -1,0 +1,27 @@
+{
+  "name": "popups_in_dialog",
+  "doc": "Popups opened from inside a dialog (#662). A click on the Options button opens the Options dialog, whose Close button takes the focus. That step takes no snap: the step's intended state has the pointer's control hovered, but nothing behind a modal dialog takes the hover, and the other dialog scenarios already snap an open dialog. A click on its list combo box opens the list over the dialog; the pointer over Blue previews it (it moves twice over Blue, as Jewel previews on a move over an item, not on its entry), and a click on Blue selects it and closes the list. Space on the focused field opens the list again, Up and Enter pick Green, and Space then Escape open the list and close it again, with the dialog still open. Tab moves the focus to the More button, and Space opens its menu over the dialog. The pointer over Second focuses it, and a click on it runs it and closes the menu. The pointer then moves onto the dialog's title, away from where the menu opens; the snap of the closed menu is taken there, since in Jewel the control under the pointer when a native popup window closes takes no hover until the pointer moves. Space on the More button, which has the focus again, opens the menu, Down focuses First and Enter runs it. Space opens the menu once more and Escape closes it; a second Escape closes the dialog. Jewel's menu items take no interaction source, so the oracle cannot see their hover: the one step that ends with the pointer on an item has an allowed difference for its hover.",
+  "steps": [
+    {"op": "click", "key": "opt_open"},
+    {"op": "click", "key": "opt_list", "snap": "real_options_list_open"},
+    {"op": "move", "key": "opt_list_popup_2"},
+    {"op": "move", "at": [126, 206], "snap": "real_options_list_blue"},
+    {"op": "click", "key": "opt_list_popup_2", "snap": "real_options_list_picked"},
+    {"op": "key", "name": "Space"},
+    {"op": "key", "name": "Up"},
+    {"op": "key", "name": "Enter", "snap": "real_options_list_keys"},
+    {"op": "key", "name": "Space"},
+    {"op": "key", "name": "Escape", "snap": "real_options_list_escaped"},
+    {"op": "key", "name": "Tab"},
+    {"op": "key", "name": "Space", "snap": "real_options_menu_open"},
+    {"op": "move", "key": "opt_second", "snap": "real_options_menu_second"},
+    {"op": "click", "key": "opt_second"},
+    {"op": "move", "key": "opt_title", "snap": "real_options_menu_clicked"},
+    {"op": "key", "name": "Space"},
+    {"op": "key", "name": "Down", "snap": "real_options_menu_down"},
+    {"op": "key", "name": "Enter"},
+    {"op": "key", "name": "Space"},
+    {"op": "key", "name": "Escape", "snap": "real_options_menu_escaped"},
+    {"op": "key", "name": "Escape", "snap": "real_options_closed"}
+  ]
+}

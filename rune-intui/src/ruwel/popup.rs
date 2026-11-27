@@ -198,6 +198,11 @@ impl<S> PopupHandlers<S> {
 pub fn opened<S: HasIx>(s: &mut S, key: impl Into<UiKey>) {
     let key: UiKey = key.into();
     let ix = s.ix_mut();
+    // A popup that a control in an open modal popup opens (a dialog's menu) goes over it: the modal's
+    // record waits until this one closes ([`closed`]).
+    if let Some(outer) = ix.popup.clone() && outer != key && MODALS.with(|m| m.borrow().contains(&outer)) {
+        OUTER.with(|o| o.borrow_mut().push(Outer { key: outer, hover_behind: ix.hover_behind.clone(), focused_behind: ix.focused_behind.clone() }));
+    }
     ix.popup = Some(key.clone());
     ix.popup_in_window = false;
     ix.hover_behind = ix.hovered.clone();
@@ -215,6 +220,13 @@ pub fn opened<S: HasIx>(s: &mut S, key: impl Into<UiKey>) {
 /// (`Runtime::set_focus_fallback`).
 pub fn closed<S: HasIx>(s: &mut S, tx: &mut Tx) {
     let ix = s.ix_mut();
+    let closing = ix.popup.clone();
+    // A menu reports its close once per open level (`ruwel::menu`). The first call gave a modal
+    // popup under the menu its record back in this commit: the others are the menu's, not the
+    // modal's, and leave it open ([`closed_modal`] closes it).
+    if closing.is_some() && RESTORED.with(|r| r.borrow().as_ref().is_some_and(|(k, at)| Some(k) == closing.as_ref() && *at == rune::commit_generation())) {
+        return;
+    }
     if let Some(key) = &ix.popup { PENDING.with(|p| p.borrow_mut().remove(key.as_str())); }
     if ix.popup.is_some() { ix.hovered = ix.hover_behind.take(); }
     ix.popup = None;
@@ -222,7 +234,71 @@ pub fn closed<S: HasIx>(s: &mut S, tx: &mut Tx) {
     ix.hover_in_popup = None;
     ix.on_popup = 0;
     let requested = ix.focus_requested.take();
-    if let Some(k) = ix.focused_behind.take() && (ix.focused.as_ref() != Some(&k) || requested.is_some_and(|r| r != k)) { tx.focus(k, false) }
+    let back = ix.focused_behind.take();
+    if let Some(k) = back.clone() && (ix.focused.as_ref() != Some(&k) || requested.is_some_and(|r| r != k)) { tx.focus(k, false) }
+    let Some(closing) = closing else { return };
+    if MODALS.with(|m| m.borrow_mut().remove(&closing)) {
+        OUTER.with(|o| o.borrow_mut().retain(|r| r.key != closing));
+        return;
+    }
+    // A popup over a modal popup closed: the modal is the open popup again. The pointer can only be
+    // on the modal's controls, since nothing behind a modal takes the hover, so the control hovered
+    // now is the modal's own.
+    let Some(outer) = OUTER.with(|o| o.borrow_mut().pop()) else { return };
+    RESTORED.with(|r| *r.borrow_mut() = Some((outer.key.clone(), rune::commit_generation())));
+    ix.popup = Some(outer.key);
+    // The focus goes back to the control in the modal that opened the popup. Rune reports it later,
+    // after the focused control of the closed popup, such as a submenu's item, reports its loss:
+    // that control must not read as a control of the modal that lost the focus to a popup
+    // (`interaction::focus_change`), so `Ix` holds the new focus already.
+    if back.is_some() { ix.focused = back }
+    ix.hover_in_popup = ix.hovered.clone();
+    ix.hover_behind = outer.hover_behind;
+    // Nothing behind a modal takes the hover, so the hover is the modal's own wherever the pointer
+    // is: the count of panels under the pointer is at least one. Rune reports no new entry into the
+    // modal's panel when the pointer is already on it, such as on its title, which takes no hover.
+    ix.on_popup = 1;
+    ix.focused_behind = outer.focused_behind;
+    super::interaction::settle_native_hover(ix);
+}
+
+/// Whether `key` is the control that had the focus when a modal popup under the open popup opened,
+/// such as the button that opened a dialog while the dialog's menu is open: it keeps its focus look,
+/// as Jewel's main window keeps its focused control under every popup over it.
+pub(crate) fn retained_focus(key: &str) -> bool {
+    OUTER.with(|o| o.borrow().iter().any(|r| r.focused_behind.as_deref() == Some(key)))
+}
+
+/// Closes the popups open over the open modal popup, such as a dialog's menu, through their own
+/// `on_dismiss`, so that the modal can close next: each gives its record back ([`closed`]). Jewel's
+/// popup over a dialog closes on the click outside it that closes the dialog. Call it before
+/// [`closed`] for a modal popup (`ruwel::dialog::closed` does).
+pub fn close_popups_over_modal<S: HasIx>(s: &mut S, tx: &mut Tx) {
+    while let Some(open) = s.ix().popup.clone() {
+        if MODALS.with(|m| m.borrow().contains(&open)) || OUTER.with(|o| o.borrow().is_empty()) { return }
+        let dismiss = DISMISSALS.with(|d| d.borrow().get(open.as_str()).map(|(f, _)| f.clone()));
+        match dismiss.as_ref().and_then(|f| f.downcast_ref::<Dismiss<S>>()) {
+            Some(f) => f(s, tx),
+            None => closed(s, tx),
+        }
+        // An `on_dismiss` that did not record the close still ends the popup's record here.
+        if s.ix().popup.as_ref() == Some(&open) { closed(s, tx) }
+        PENDING.with(|p| p.borrow_mut().remove(&open));
+    }
+}
+
+/// Records that the open modal popup closed, as [`closed`] does, even in the commit in which a popup
+/// over it closed and gave it its record back. A dialog closes through it (`ruwel::dialog::closed`).
+pub fn closed_modal<S: HasIx>(s: &mut S, tx: &mut Tx) {
+    RESTORED.with(|r| *r.borrow_mut() = None);
+    closed(s, tx)
+}
+
+/// What a modal popup's record in `Ix` was when a popup opened over it ([`opened`]).
+struct Outer {
+    key: UiKey,
+    hover_behind: Option<UiKey>,
+    focused_behind: Option<UiKey>,
 }
 
 /// A native popup's `on_dismiss` (a [`Dismiss`] of the app's state), and its properties.
@@ -244,6 +320,15 @@ thread_local! {
     /// Why Rune dismissed the native popup whose `on_dismiss` is running now ([`on_popup`]), or
     /// `None` outside such a call: a menu reports an app switch in the `Keyboard` mode (#623).
     static DISMISSING: std::cell::Cell<Option<DismissReason>> = const { std::cell::Cell::new(None) };
+    /// The modal popups that are open (`PopupProperties::modal`), by key.
+    static MODALS: std::cell::RefCell<std::collections::HashSet<UiKey>> = Default::default();
+    /// The records of the modal popups under the open popup, innermost last ([`opened`], [`closed`]).
+    static OUTER: std::cell::RefCell<Vec<Outer>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The modal popup that a popup over it gave its record back to, and the commit in which it did
+    /// ([`closed`]).
+    static RESTORED: std::cell::RefCell<Option<(UiKey, u64)>> = const { std::cell::RefCell::new(None) };
+    /// The modal popup whose child popups are being built ([`child_popups`]), if any.
+    static MODAL_PARENT: std::cell::RefCell<Option<UiKey>> = const { std::cell::RefCell::new(None) };
     /// The popups that Rune drew inside their window, each warned about once.
     static IN_WINDOW_WARNED: std::cell::RefCell<std::collections::HashSet<String>> = Default::default();
 }
@@ -392,12 +477,23 @@ pub(crate) fn native_root<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupPropert
     // Jewel's `JDialogRenderer` rounds the popup window's position down to whole points
     // (docs/NATIVE_POPUPS.md, "Placement"), so the popup does too.
     let at = popup_api::place(cx, key, request, Some(on_popup::<S>)).map_or([0.0, 0.0], |p| [p.rect[0].floor(), p.rect[1].floor()]);
-    let content = super::interaction::in_popup_scope(key.clone(), content).max_w(max.0).max_h(max.1);
-    // The pointer on the panel takes the hover from the content behind (`Ix::on_popup`).
+    if props.modal { MODALS.with(|m| m.borrow_mut().insert(key.clone())); }
+    // A popup that isn't focusable, opened by a control in a modal popup (a dialog's combo box list),
+    // is part of the modal: its controls take the hover as the modal's own do. A focusable one (a
+    // menu) is the open popup itself while it is open ([`opened`]).
+    let scope = match MODAL_PARENT.with(|m| m.borrow().clone()) {
+        Some(modal) if !props.focusable => modal,
+        _ => key.clone(),
+    };
+    let content = super::interaction::in_popup_scope(scope, content).max_w(max.0).max_h(max.1);
+    // The pointer on the panel takes the hover from the content behind (`Ix::on_popup`). A modal
+    // popup under another popup is content behind that one, and its panel counts for nothing then.
+    let me = key.clone();
     let panel = panel(key, props, &handlers, content).max_w(max.0).max_h(max.1)
-        .on_hover_change(|s: &mut S, inside, tx| {
+        .on_hover_change(move |s: &mut S, inside, tx| {
             let ix = s.ix_mut();
             if ix.popup.is_none() || ix.popup_in_window { return }
+            if props.modal && ix.popup.as_ref() != Some(&me) { return }
             tx.instant();
             ix.on_popup = if inside { ix.on_popup.saturating_add(1) } else { ix.on_popup.saturating_sub(1) };
             super::interaction::settle_native_hover(ix);
@@ -420,6 +516,37 @@ pub(crate) fn native_root<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupPropert
         Some(observer) => layer.child(observer).child(root),
         None => layer.child(root),
     }
+}
+
+/// The popups that controls inside the open modal popup keyed `modal` open, such as a dialog's
+/// combo box list or menu, built by `popups`: attach the element this returns at the window root,
+/// right after the modal popup. Each popup is a native popup window, as everywhere. Build the popups
+/// inside `popups`: one that isn't focusable then belongs to the modal (see [`native_root`]).
+///
+/// Rune keeps the input inside the modal (`El::modal`): it hit-tests nothing outside the modal's
+/// subtree, and a key layer outside it is not active. A native popup root has to be a trailing
+/// child of the window root, not a child of another popup's root, so the popups cannot go inside the
+/// modal's subtree. Rune also counts as part of the modal an overlay anchored to an element inside
+/// it (`El::anchored`, the way a portal inside a modal works), and so does everything in that overlay.
+/// So the popups go in an overlay of no size, anchored to the modal's panel, with a box that puts
+/// them back on the window's origin. The overlay sits in layout exactly where Rune places it, so it
+/// moves nothing on screen.
+pub fn child_popups<S: HasIx>(cx: &Cx<S>, modal: impl Into<UiKey>, popups: impl FnOnce() -> Vec<El>) -> El {
+    let modal: UiKey = modal.into();
+    let before = MODAL_PARENT.with(|m| m.replace(Some(modal.clone())));
+    let children = popups();
+    MODAL_PARENT.with(|m| *m.borrow_mut() = before);
+    let window = cx.window_layout(&layer_key(&modal)).map_or((0.0, 0.0), |w| (w[2], w[3]));
+    // Where Rune places an overlay of no size on the panel's top-left corner: on it, unless that is
+    // less than 8 points from the window's edge.
+    let (side, align) = (rune::Side::Top, rune::Align::Start);
+    let at = cx.window_layout(&modal).map_or([0.0; 4], |p| rune::anchor_rect([p[0], p[1], p[0] + p[2], p[1] + p[3]], (0.0, 0.0), side, align, 0.0, window));
+    // A press on what takes no focus in these popups (a combo box list's item) leaves the focus where
+    // it is, as a press in a popup that isn't focusable does in Compose. Outside a modal, the app's
+    // root does that (`El::preserve_focus_on_press`), but Rune looks for it only inside the modal.
+    el().key(format!("{modal}__popups")).role("presentation").preserve_focus_on_press(true)
+        .anchored(modal.as_str(), side, align, 0.0).absolute(at[0], at[1]).size(0.0, 0.0)
+        .child(el().absolute(-at[0], -at[1]).size(window.0, window.1).children(children))
 }
 
 /// `button`'s bit in [`PENDING`].

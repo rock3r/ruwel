@@ -67,9 +67,13 @@ pub fn opened<S: HasIx>(s: &mut S, key: impl Into<UiKey>) {
     ix.hovered = None;
 }
 
-/// Records that the open dialog closed: the focus goes back to the control that had it before
-/// ([`popup::closed`]).
-pub fn closed<S: HasIx>(s: &mut S, tx: &mut Tx) { popup::closed(s, tx) }
+/// Records that the open dialog closed: a popup open over it, such as its menu, closes first
+/// ([`popup::close_popups_over_modal`]), and the focus goes back to the control that had it before
+/// ([`popup::closed_modal`]).
+pub fn closed<S: HasIx>(s: &mut S, tx: &mut Tx) {
+    popup::close_popups_over_modal(s, tx);
+    popup::closed_modal(s, tx)
+}
 
 /// What a dialog is: its key, its title and its width in points, with its padding.
 pub struct DialogSpec {
@@ -113,6 +117,26 @@ pub fn dialog<S: HasIx>(cx: &Cx<S>, t: &Theme, spec: DialogSpec, on_dismiss: imp
         PopupPlacement::Provider { anchor: popup::layer_key(&key).into(), provider: Rc::new(CentredInAnchor) }, content)
 }
 
+/// The popups that controls inside the dialog keyed `dialog` open, such as a combo box's list or a
+/// menu, built by `popups`. Attach the element this returns at the window root, right after the
+/// dialog, while the dialog is open. Build the popups inside `popups`: a popup that isn't focusable,
+/// such as a combo box's list, then belongs to the dialog, and its controls take the hover. Each popup
+/// takes the pointer and the keys as it does outside a dialog, and is a native popup window as always
+/// ([`popup::child_popups`]). A popup that a control in the dialog opens and that is attached anywhere
+/// else takes no input, because the dialog is modal.
+///
+/// ```ignore
+/// root = root.child(dialog(cx, t, DialogSpec::new("dlg", "Options", 300.0), close, body, buttons))
+///     .child(dialog_popups(cx, "dlg", || [s.list.open.then(|| list_combo_box_popup(s, cx, t, LIST)), menu.menu].into_iter().flatten().collect()));
+/// ```
+pub fn dialog_popups<S: HasIx>(cx: &Cx<S>, dialog: impl Into<UiKey>, popups: impl FnOnce() -> Vec<El>) -> El {
+    popup::child_popups(cx, dialog, popups)
+}
+
 #[cfg(test)]
 #[path = "dialog_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "dialog_popups_tests.rs"]
+mod popups_tests;

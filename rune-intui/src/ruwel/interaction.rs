@@ -209,7 +209,9 @@ impl Ix {
                 hovered: enabled && is(&self.hovered) && !is(&self.press_left),
                 pressed: enabled && is(&self.pressed),
                 focused: is(&self.focused)
-                    || ((self.popup.is_some() || self.focused_in.is_some()) && is(&self.focused_behind)),
+                    || ((self.popup.is_some() || self.focused_in.is_some()) && is(&self.focused_behind))
+                    // A modal popup's opener while a popup over the modal is open (`popup::OUTER`).
+                    || (self.popup.is_some() && super::popup::retained_focus(key)),
                 active: self.active(),
                 selected: false,
                 indeterminate: false,

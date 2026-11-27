@@ -162,13 +162,15 @@ pub(crate) fn field<S: HasIx + 'static>(s: &S, t: &Theme, icons: Option<&Icons>,
     // Jewel's field takes no hover state: it tracks the pointer with its own `onHover` (405), not
     // through the interaction source its colours read, and its hovered colours are its normal ones.
     // So the field records its press and its focus, as `interactive` does, but not its hover.
-    let focus_key = key.clone();
-    if !enabled { return field.on_focus_change(move |s: &mut S, focused, tx| super::interaction::focus_change(s, &focus_key, None, focused, tx)) }
+    // The popup the field is built in, if any, such as a dialog's: its focus is that popup's, as the
+    // focus of every control built in a popup is (`interaction::focus_change`).
+    let (focus_key, scope) = (key.clone(), super::interaction::current_popup_scope());
+    if !enabled { return field.on_focus_change(move |s: &mut S, focused, tx| super::interaction::focus_change(s, &focus_key, scope.as_ref(), focused, tx)) }
     let (on_focus, on_drag, on_key) = (ops.clone(), ops.clone(), ops);
     let drag_key = key.clone();
     field
         .on_focus_change(move |s: &mut S, focused, tx| {
-            super::interaction::focus_change(s, &focus_key, None, focused, tx);
+            super::interaction::focus_change(s, &focus_key, scope.as_ref(), focused, tx);
             if !focused { set_open(s, &on_focus, false, tx) }
         })
         .on_drag(move |s: &mut S, d, tx| {
