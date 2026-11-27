@@ -46,6 +46,40 @@ Copy this template under "Findings", newest first.
 
 ## Findings
 
+### A submenu closes when the pointer crosses another item on the way to it
+
+- **Status:** open, not reported upstream yet
+- **Found:** 2026-11-28, while filing #683 (keep a submenu open while the pointer moves toward it)
+- **Jewel version:** 0.43.0, built from source
+- **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/Menu.kt`: every plain item deselects the open submenu as soon as it is hovered, `LaunchedEffect(it.isHovered) { if (it.isHovered) deselectSubmenu() }` (lines 567 and 582), and a submenu item selects its own submenu the same way (line 598). Nothing checks where the pointer is going.
+- **Certainty:** read in source. Not measured on screen.
+
+**What happens.** When a submenu is open and the pointer moves diagonally toward an item lower down in
+it, the pointer crosses other items of the parent menu. The first of those items that the pointer
+hovers closes the submenu. If that item has a submenu of its own, that submenu opens instead.
+
+**What should happen.** While the pointer moves toward the open submenu, the items it crosses should not
+take the hover, and the submenu should stay open. This is the "safe triangle" rule of macOS menus and
+most web menu libraries. The IntelliJ Platform's own Swing popups follow it: in `ListPopupImpl`
+(`platform/platform-impl/src/com/intellij/ui/popup/list/ListPopupImpl.java`), `mouseMoved` changes the
+selection only when `!isMovingToSubmenu(e)`. `isMovingToSubmenu` asks `MouseMovementTracker`
+(`platform/util/ui/src/com/intellij/ui/MouseMovementTracker.java`), which keeps the last 4 pointer
+positions and ignores moves under 2 px, and `ScreenUtil.isMovementTowards` then checks whether the
+line from the previous position through the current one hits the child popup's bounds. So Jewel menus
+behave differently from the IDE's own popup menus.
+
+**How we found it.** A review of menu behaviour against the safe triangle rule, then a reading of
+`Menu.kt` and of the IntelliJ Platform's `ListPopupImpl`.
+
+**Minimal repro.** Inside `IntUiTheme`, open a `PopupMenu` with a submenu item near the top and plain
+items below it. Hover the submenu item, then move the pointer diagonally down toward the lower items of
+the submenu, over the parent menu's items. The submenu closes as soon as the pointer is over the next
+item.
+
+**Effect on Ruwel.** Ruwel matches Jewel today (`rune-intui/src/ruwel/menu.rs`). #683 adds the IntelliJ
+Platform's direction check to Ruwel before Jewel has it, and records that as an allowed difference until
+Jewel fixes this.
+
 ### The slider uses the thumb's width for a height, and its height for a width
 
 - **Status:** filed upstream as [JEWEL-1483](https://youtrack.jetbrains.com/issue/JEWEL-1483)
