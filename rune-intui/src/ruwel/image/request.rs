@@ -447,6 +447,10 @@ impl ImageRequest {
     ///
     /// [`SuccessResult::is_still_frame`]: super::SuccessResult::is_still_frame
     pub fn animate(self, animate: bool) -> Self { self.extra(&super::ANIMATE, animate) }
+    /// Adds a file's modification time and length to its memory cache key, so that an edited
+    /// file loads again. Off by default, as Coil's `addLastModifiedToFileCacheKey`. Stored as the
+    /// [`ADD_LAST_MODIFIED_TO_FILE_CACHE_KEY`](super::ADD_LAST_MODIFIED_TO_FILE_CACHE_KEY) extra.
+    pub fn add_last_modified_to_file_cache_key(self, enable: bool) -> Self { self.extra(&super::ADD_LAST_MODIFIED_TO_FILE_CACHE_KEY, enable) }
     /// Sets an extra value that components can read.
     pub fn extra<T: DynValue>(mut self, key: &ExtraKey<T>, value: T) -> Self {
         self.extras.set(key, value);

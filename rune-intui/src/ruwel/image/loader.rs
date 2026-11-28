@@ -4,7 +4,7 @@
 //! Requests run on the loader's workers (`dispatch.rs`, #645): `enqueue` and `load_into` return at
 //! once, and `execute` waits for its result on a native task thread. `load_into` shows a memory
 //! cache hit at once on a narrow fast path (#627, `fast_hit`).
-use super::components::{ComponentRegistry, default_key};
+use super::components::ComponentRegistry;
 use super::dispatch::{self, DEFAULT_MAX_WORKERS, Dispatcher, RequestHandle, Ticket, WakerRegistration};
 use super::intercept::{self, Chain, Interceptor};
 use super::listener::{EventListener, EventListenerFactory, NoEvents, SharedListener};
@@ -194,8 +194,9 @@ impl ImageLoader {
     ///   down;
     /// - the size is fixed or original, and the memory cache policy allows reads;
     /// - the request has no private headers, no placeholder key, and may use the memory cache;
-    /// - the key needs no keyer of the app's: the request gives its own memory cache key, or it is
-    ///   a URL or a resource and the app added no keyer;
+    /// - the key needs no keyer of the app's, no file system call and no hash: the request gives
+    ///   its own memory cache key, or the app added no keyer and the data is a URL, a resource or
+    ///   an absolute file path without its modification time (not bytes or a `data:` URL);
     /// - the cache's lock is free: the view only tries it;
     /// - the value has no varied headers, and is valid for the request's size and partition.
     ///
@@ -217,7 +218,7 @@ impl ImageLoader {
         }
         let base = match &request.memory_cache_key {
             Some(key) => key.clone(),
-            None if !self.0.components.has_keyers() => default_key(&request.data)?,
+            None if !self.0.components.has_keyers() => super::fetch::local_key(&request.data, &request.extras, false)?,
             None => return None,
         };
         let key = intercept::full_key(request, base);

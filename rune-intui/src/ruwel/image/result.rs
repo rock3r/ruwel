@@ -33,6 +33,8 @@ pub enum LoadError {
     NoDecoder(String),
     /// A fetcher failed.
     Fetch(String),
+    /// The file or resource does not exist (#630). [`LoadError::is_not_found`] is true for it.
+    NotFound(String),
     /// A decoder failed.
     Decode(String),
     /// An interceptor broke a rule of the chain, such as setting the data to null.
@@ -51,6 +53,7 @@ impl fmt::Display for LoadError {
             LoadError::NoFetcher(data) => write!(f, "unable to create a fetcher that supports {data}"),
             LoadError::NoDecoder(data) => write!(f, "unable to create a decoder that supports {data}"),
             LoadError::Fetch(m) => write!(f, "fetch failed: {m}"),
+            LoadError::NotFound(what) => write!(f, "not found: {what}"),
             LoadError::Decode(m) => write!(f, "decode failed: {m}"),
             LoadError::Interceptor(m) => write!(f, "interceptor error: {m}"),
             LoadError::Cancelled => write!(f, "the request was cancelled"),
@@ -60,6 +63,12 @@ impl fmt::Display for LoadError {
 }
 
 impl std::error::Error for LoadError {}
+
+impl LoadError {
+    /// True when the data does not exist: a missing file or resource. Coil throws a
+    /// `FileNotFoundException` there.
+    pub fn is_not_found(&self) -> bool { matches!(self, LoadError::NotFound(_)) }
+}
 
 /// A request that loaded. Coil's `SuccessResult`.
 #[derive(Clone, Debug)]

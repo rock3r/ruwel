@@ -4,7 +4,7 @@ Ruwel's image loader follows Coil 3, the loader that Jewel's Markdown images use
 uses Coil 3.2.0, so Ruwel matches Coil 3.2.0's steps and events. The epic is
 [#625](https://github.com/rock3r/ruwel/issues/625).
 
-This guide covers the first four parts:
+This guide covers the first five parts:
 
 - [#626](https://github.com/rock3r/ruwel/issues/626): requests, the loader and its components,
   interceptors, event listeners, slots, and how the pipeline follows Coil;
@@ -13,19 +13,22 @@ This guide covers the first four parts:
 - [#628](https://github.com/rock3r/ruwel/issues/628): size resolution. The `RuneDecoder` reads each
   source's size from its header and decodes it at the size the request needs;
 - [#627](https://github.com/rock3r/ruwel/issues/627): the memory cache, its keys, and the
-  partitions that keep users apart.
+  partitions that keep users apart;
+- [#630](https://github.com/rock3r/ruwel/issues/630): the fetchers for local data: files, bytes,
+  `data:` URLs and the app's embedded resources, with their keys and MIME types.
 
 The code is in `rune-intui/src/ruwel/image/`. Later issues add the rest:
 
 | Issue | Adds |
 | --- | --- |
-| [#630](https://github.com/rock3r/ruwel/issues/630) | Fetchers for files, bytes, `data:` URLs and resources |
+| [#631](https://github.com/rock3r/ruwel/issues/631) | The network fetcher on native |
 | [#634](https://github.com/rock3r/ruwel/issues/634) | `async_image`, presentations, and its own showcase sections |
 | [#647](https://github.com/rock3r/ruwel/issues/647) | The view that fills in `SizeSpec::FromLayout` from the element's layout |
 
-Until then the loader has no built-in fetchers. An app or a test adds its own. The one built-in
-decoder is the `RuneDecoderFactory`, which an app adds to its components. The loader has a memory
-cache of 64 MiB by default, and default keyers for URLs and resources.
+The loader has built-in fetchers for files, bytes and `data:` URLs (see [Local data](#local-data)).
+Until #631, it has no network fetcher. The one built-in decoder is the `RuneDecoderFactory`, which
+an app adds to its components. The loader has a memory cache of 64 MiB by default, and default
+keyers for URLs, files, bytes and resources.
 
 ## Use the loader
 
@@ -40,6 +43,7 @@ let loader = ImageLoader::builder()
             .add_mapper(ResourceMapper)
             .add_keyer(UrlKeyer)
             .add_fetcher_factory(MyFetcherFactory)
+            .add_fetcher_factory(ResourceFetcherFactory::new().add("logo.svg", &include_bytes!("logo.svg")[..]))
             .add_decoder_factory(MyDecoderFactory),
     )
     .memory_cache_bytes(32 << 20) // the default is 64 MiB; `no_memory_cache()` turns it off
@@ -93,10 +97,10 @@ Each component checks the data itself, and returns `None` when it does not apply
 - A `Mapper` turns data into other data, such as a resource name into a URL. Every mapper runs, in
   order, on the data that the one before returned.
 - A `Keyer` makes the memory cache key. The first key wins. After the app's keyers come the
-  default ones: a URL's key is the URL, and a resource's key is `resource:<name>`. Data with no key
-  is not cached.
+  default ones (see [Cache keys](#cache-keys)). Data with no key is not cached.
 - A `FetcherFactory` makes a `Fetcher` for data it supports. The fetcher returns encoded bytes
-  (`FetchResult::Source`) or an image that is already decoded (`FetchResult::Image`).
+  (`FetchResult::Source`) or an image that is already decoded (`FetchResult::Image`). After the
+  app's factories come the built-in ones for files, bytes and `data:` URLs.
 - A `DecoderFactory` makes a `Decoder` for bytes it supports. The decoder returns an image.
 
 A factory can decline by returning `None` from `create`. A fetcher or decoder can also decline when
@@ -110,6 +114,74 @@ impl DecoderFactory for WebpOnly {
     }
 }
 ```
+
+### Local data
+
+The loader loads these kinds of data without the network. So they load when the request's
+network policy forbids the network, for example `network_cache_policy(CachePolicy::Disabled)`.
+
+| Data | Example | Fetcher | MIME type | Data source |
+| --- | --- | --- | --- | --- |
+| A file path | `ImageData::Path("/img/a.png".into())` | `FileFetcher` | From the extension | `Disk` |
+| A `file:` URL | `"file:///img/a%20b.png"` | `FileFetcher` | From the extension | `Disk` |
+| A URL with no scheme | `"/img/a.png"` | `FileFetcher` | From the extension | `Disk` |
+| Bytes | `ImageData::Bytes(bytes)`, or a `Vec<u8>` | `BytesFetcher` | None. The decoder reads the content | `Memory` |
+| A `data:` URL | `"data:image/png;base64,iVBO…"` | `DataUrlFetcher` | The URL's media type | `Memory` |
+| An embedded resource | `ImageData::Resource("logo.svg".into())` | `ResourceFetcher` | From the name's extension | `Memory` |
+
+The loader adds the first three fetchers itself, after the app's own fetcher factories. So an app
+can still handle these kinds first. Resources need the app's table, so the app adds it:
+
+```rust
+use ruwel::image::{ComponentRegistry, ImageData, ImageRequest, ResourceFetcherFactory};
+
+let resources = ResourceFetcherFactory::new()
+    .add("logo.svg", &include_bytes!("../assets/logo.svg")[..])
+    .add("avatar.png", &include_bytes!("../assets/avatar.png")[..]);
+let components = ComponentRegistry::new().add_fetcher_factory(resources);
+
+let request = ImageRequest::new(ImageData::Resource("logo.svg".into()));
+```
+
+Some details:
+
+- A `file:` URL can have a host (`file://localhost/a.png`), a query and a fragment. The fetcher
+  drops them, and decodes `%XX` escapes in the path. A URL with no scheme is a file path too, as in
+  Coil.
+- A `data:` URL can be base64 (`;base64,`) or percent-encoded text, such as an SVG. Base64 can
+  leave out its padding and hold line breaks. The MIME type is the media type without its
+  parameters, so `image/svg+xml;charset=utf-8` reports `image/svg+xml`.
+- `mime_type_from_extension` and `mime_type_from_url` give Coil's MIME type for an extension or a
+  URL. The decoder uses the MIME type to tell an SVG from a raster. Without one, it reads the
+  content.
+- On the web, a file path is a URL that the browser fetches (#637). The file fetcher declines
+  there.
+
+A missing file or resource fails with `LoadError::NotFound`. Check it with `is_not_found`:
+
+```rust
+if let Some(error) = loader.execute(request).error() {
+    if error.is_not_found() {
+        // Show a "missing image" state.
+    }
+}
+```
+
+A folder, a file that cannot be read, and a bad `data:` URL fail with `LoadError::Fetch`. Bytes
+that are not an image fail in the decoder, with `LoadError::Decode`.
+
+#### An edited file
+
+A file's key does not change when the file changes, so the memory cache keeps showing the old
+image. To load an edited file again, add its modification time to the key:
+
+```rust
+let request = ImageRequest::new(path).add_last_modified_to_file_cache_key(true);
+```
+
+The loader then reads the file's modification time and length when it makes the key. It is off by
+default, as Coil's `addLastModifiedToFileCacheKey`, because it reads the file system for each
+request. A request with it does not take the [fast path](#the-fast-path).
 
 ### Size, scale and precision
 
@@ -250,6 +322,21 @@ gives.
 
 ### Cache keys
 
+The default keyers come after the app's keyers. They give:
+
+| Data | Key |
+| --- | --- |
+| A URL | The URL |
+| A file path | `file:` and the absolute path, with `%`, `?` and `#` escaped, so the key is a URL for the same file |
+| A file, with `add_last_modified_to_file_cache_key(true)` | The key above, a NUL character, then `modified=<nanoseconds>,length=<bytes>` |
+| Bytes | `bytes:sha256:` and a SHA-256 hash of the bytes |
+| A `data:` URL | `data:sha256:` and a SHA-256 hash of the URL |
+| A resource | `resource:` and its name |
+| Custom data | None. An app keyer gives one |
+
+A file with the modification time option gets no key when the loader cannot read its time, for
+example when it does not exist. A path that is not UTF-8 gets no key either. Neither is cached.
+
 A memory cache key holds:
 
 - the request's own `memory_cache_key`, or else the keyers' key;
@@ -265,7 +352,7 @@ Some requests do not use the memory cache. They get no key and fire no key event
   `memory_cache_key`;
 - a request with its own fetcher or decoder factory that declares no identity, unless it gives its
   own `memory_cache_key`;
-- data that no keyer keys, such as files, bytes and custom data until #630.
+- data that no keyer keys, such as custom data.
 
 ### Partitions
 
@@ -307,8 +394,9 @@ when all of these hold:
 - the loader has no interceptors and no mappers, and has not shut down;
 - the size is fixed or original, and the memory cache policy allows reads;
 - the request has no private headers and no placeholder key, and may use the memory cache;
-- the key needs no keyer of the app's: the request gives its own key, or it is a URL or a
-  resource and the app added no keyer;
+- the key needs no keyer of the app's, no file system call and no hash: the request gives its own
+  key, or the app added no keyer and the data is a URL, a resource, or an absolute file path without
+  the modification time option. Bytes, `data:` URLs and relative paths go to the queue;
 - the cache's lock is free. The view only tries the lock, and never waits;
 - the cached value has no varied headers, and its size fits.
 
@@ -453,21 +541,27 @@ second GIF has a maximum size of 64 px, so it loads as a still first frame.
 
 ![The sizing row: five sources with their source and loaded sizes](img/image-loading-sizes.png)
 
+The last row loads one image of each local kind through the built-in fetchers: a JPEG file from the
+temporary folder, PNG bytes, an SVG in a percent-encoded `data:` URL, and the showcase's own icon
+as an embedded resource. Each tile says where its image came from.
+
+![The local data row: a file from disk, and bytes, a data: URL and a resource from memory](img/image-loading-local.png)
+
 | Loading | Done | Cancelled | From the cache |
 | --- | --- | --- | --- |
-| ![Red and Green load with spinners; Blue waits in the queue](img/image-loading-loading.png) | ![All three images loaded, with their events in the log](img/image-loading-done.png) | ![All three requests cancelled; the log shows onCancel for each](img/image-loading-cancelled.png) | ![The second Load: all three images from the memory cache, 3 entries and 3 hits](img/image-loading-cached.png) |
+| ![Red and Green load with spinners; Blue waits in the queue](img/image-loading-loading.png) | ![All three images loaded, with their events in the log](img/image-loading-done.png) | ![All three requests cancelled; the log shows onCancel for each](img/image-loading-cancelled.png) | ![The second Load: all three images from the memory cache, with 3 hits](img/image-loading-cached.png) |
 
 The scenes are `image-loading` (the sizing row), `image-loading-loading`, `image-loading-done`,
 `image-loading-cancelled`, `image-loading-cached` and `image-loading-done-dark`:
 
 ```sh
-cargo run --bin showcase -- --snap out.png --scene image-loading-cached --scale 2 --size 720x700
-cargo run --bin showcase -- --snap sizes.png --scene image-loading --scale 2 --size 720x1100
+cargo run --bin showcase -- --snap out.png --scene image-loading-cached --scale 2 --size 720x740
+cargo run --bin showcase -- --snap sizes.png --scene image-loading --scale 2 --size 720x1500
 ```
 
 In the dark theme, the log shows the queue at work: Blue starts only when Red's worker is free.
 
-![The done scene in the dark theme: Blue's onStart comes at 617 ms, when Red ends](img/image-loading-done-dark.png)
+![The done scene in the dark theme: Blue's onStart comes when Red ends](img/image-loading-done-dark.png)
 
 ## How it works
 
@@ -513,6 +607,10 @@ Each step is one function:
 | Fetch loop | `intercept.rs`, `execute` | `intercept/EngineInterceptor.kt:153-184` |
 | Decoded fetch result skips decoders | `intercept.rs`, `execute` | `intercept/EngineInterceptor.kt:133-140` |
 | Decode loop | `intercept.rs`, `decode` | `intercept/EngineInterceptor.kt:186-219` |
+| Built-in fetchers after the app's | `components.rs`, `new_fetcher` | `RealImageLoader.kt:293-302` |
+| Files, bytes, `data:` URLs | `fetch.rs`, `FileFetcher`, `BytesFetcher`, `DataUrlFetcher` | `fetch/FileUriFetcher.kt`, `fetch/ByteArrayFetcher.kt`, `fetch/DataUriFetcher.kt` |
+| Default keys | `fetch.rs`, `local_key` | `key/FileUriKeyer.kt`, `key/UriKeyer.kt`, `map/PathMapper.kt` |
+| MIME types | `fetch.rs`, `mime_type_from_extension` | `util/mimeTypes.kt` |
 | Memory cache write | `intercept.rs`, `engine` | `memory/MemoryCacheService.kt:198-218` |
 | Slot, then success or error events | `loader.rs`, `finish` | `RealImageLoader.kt:145-149`, `175-206` |
 
@@ -648,13 +746,21 @@ Coil's. Each test names the Coil lines it follows.
 | An SVG whose view box has another aspect ratio than its width and height draws with the width and height's ratio. Coil uses the view box's | Rune rasterizes the document at its own size | #628 |
 | An SVG with no size of its own and a target that is not square loads as a square. Coil stretches it to the target | Rune keeps the document's aspect ratio, which usvg sets to 1 | #628 |
 | A maximum size over 4096 px still gives an SVG of at most 4096 px | Rune's SVG rasterizer caps each side at 4096 px | #628 |
-| A source whose header the `image` crate cannot read, such as AVIF or ICNS, decodes at the maximum size, with no source size | Ruwel needs the header to plan; Rune can still decode these formats | #628 |
+| A source whose header the `image` crate cannot read, such as AVIF or ICNS, decodes at the maximum size, with no source size. Since #630, files and bytes reach this case too, when the app turns on a Rune decoder for such a format | Ruwel needs the header to plan; Rune can still decode these formats | #688 |
 | On the web, a decoded image can still be pending when the result arrives | Nothing may wait on the web. Rune wakes the cache's waker when it is ready | #628 |
 | Animation is off by default, and `animate(true)` plays an animation that fits. Coil on desktop shows only the first frame | Rune can play GIF, WebP and APNG | #628 |
 | The memory cache's default limit is a fixed 64 MiB. Coil 3.2.0 takes a share of the memory it assumes on the JVM | Rust has no heap limit to take a share of | #627 |
 | A full-size raster in the cache is valid for a larger exact request. Coil decodes again, larger | Rune never decodes more pixels than the source has, so a new decode gives the same pixels | #627 |
 | Images that play an animation are kept only in the weak level | Ruwel cannot count an animation's bytes until #641 | #641 |
-| URLs and resources have default keyers. Files, bytes and custom data have none yet | Their keys come with their fetchers | #630 |
+| Bytes have a key, a SHA-256 hash of the bytes. Coil has no keyer for a `ByteArray`, so it never caches bytes | Every local kind should be cached, and a hash keys bytes without holding them | #630 |
+| A `data:` URL's key is a SHA-256 hash of the URL. Coil keys it by its whole text | A large URL would sit in the cache's keys, which the cache does not count | #630 |
+| A path's key is `file:` and the absolute path, with `%`, `?` and `#` escaped. Coil writes the path as given, so in Coil the path `/a%20b` and the URL `file:/a%20b`, which names `/a b`, share a key | A key must name one file. A relative path depends on the working directory | #630 |
+| With the modification time option, the key adds the time in nanoseconds and the length, after a NUL character. Coil adds `-<milliseconds>`, so in Coil `a.png` with the option can share the key of a file called `a.png-<milliseconds>`. A file whose time cannot be read gets no key; Coil fails the request | A key must name one version of one file. An edit within one millisecond must still change the key | #630 |
+| A `data:` URL can be percent-encoded, base64 can leave out its padding and hold whitespace or `%XX` escapes, and the scheme is not case-sensitive. Coil reads strict base64 only | RFC 2397 allows both encodings, and #625 asks for both | #630 |
+| A `data:` URL's MIME type leaves out the media type's parameters. Coil reports the whole text between `data:` and `;base64,` | The decoder compares the type only | #630 |
+| The file fetcher reads the whole file in the fetch step, so a missing file fails there, after `fetchStart`. Coil opens the file in the decoder, so its error comes after `decodeStart` | Ruwel's decoders take bytes; a missing file is the fetcher's error, with `is_not_found` | #630 |
+| Embedded resources come from a table the app gives, with the `Memory` data source. Coil on the JVM reads Compose resources from the app's jar (`JarFileFetcher`), with `DISK` | A Rust app embeds its images in its binary | #630 |
+| On the web, the file fetcher declines. Coil reads files on every platform | A path on the web is a URL that the browser fetches | #637 |
 | Requests with private headers, or with a partition, never share a memory cache entry with other requests. A non-`GET` request, or one with a body, is not cached unless it gives its own key. A response with `Vary` is reused only for equal header hashes. Coil keys only by URL | Two users' requests for the same URL must not share a cached image (#625, "Request identity and isolation") | #627 |
 | A memory cache hit shows in the first frame only on the fast path. Otherwise it shows after a worker runs | A view must not wait for the queue, and must not run user code | #627 |
 | The weak level keeps one value for each key, and drops dead entries every 10 writes. Coil's weak cache can keep several images for one key | One value is enough without hardware bitmaps or several sizes in flight | #627 |

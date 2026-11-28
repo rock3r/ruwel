@@ -39,6 +39,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 # private and varied header values.
 lru = { version = "=0.19.2", default-features = false }
 sha2 = "0.10"
+# `data:` URLs in base64 (#630). Already in the lock file through other crates.
+base64 = "0.22"
 
 [dev-dependencies]
 serde_json = "1"

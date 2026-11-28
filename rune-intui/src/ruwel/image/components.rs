@@ -22,7 +22,8 @@ pub trait Keyer: Send + Sync {
     fn key(&self, data: &ImageData, options: &Options) -> Option<String>;
 }
 
-/// Where the encoded bytes of a fetch result are. Coil's `ImageSource`. #630 adds files.
+/// Where the encoded bytes of a fetch result are. Coil's `ImageSource`. The file fetcher reads
+/// the file into memory on the worker, so a file source is bytes too (#630).
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum ImageSource {
@@ -147,15 +148,9 @@ pub trait DecoderFactory: Send + Sync {
     fn identity(&self) -> Option<String> { None }
 }
 
-/// The default keyers' key: the URL for a URL, `resource:<name>` for a resource. Files, bytes and
-/// custom data have no default key yet; #630 adds the file and byte keys.
-pub(crate) fn default_key(data: &ImageData) -> Option<String> {
-    match data {
-        ImageData::Url(url) => Some(url.clone()),
-        ImageData::Resource(name) => Some(format!("resource:{name}")),
-        _ => None,
-    }
-}
+/// The default keyers' key, after the app's keyers: see [`super::fetch::local_key`]. Custom data
+/// has no default key.
+pub(crate) fn default_key(data: &ImageData, options: &Options) -> Option<String> { super::fetch::local_key(data, &options.extras, true) }
 
 /// The loader's components, in the order they were added. Coil's `ComponentRegistry`.
 ///
@@ -214,10 +209,10 @@ impl ComponentRegistry {
     }
 
     /// The first key a keyer gives, or `None` (`ComponentRegistry.kt:62-69`). After the app's
-    /// keyers come the default ones: a URL's key is the URL, and a resource's key is
-    /// `resource:<name>`, as Coil's default `UriKeyer` keys a URI by its text.
+    /// keyers come the default ones, as Coil's `FileUriKeyer` and `UriKeyer` come after the user's
+    /// (`RealImageLoader.kt:297-298`): see [`super::fetch::local_key`].
     pub fn key(&self, data: &ImageData, options: &Options) -> Option<String> {
-        self.keyers.iter().find_map(|k| k.key(data, options)).or_else(|| default_key(data))
+        self.keyers.iter().find_map(|k| k.key(data, options)).or_else(|| default_key(data, options))
     }
 
     /// True when the app added a mapper. The fast path does not run user code in a view.
@@ -226,9 +221,12 @@ impl ComponentRegistry {
     pub(crate) fn has_keyers(&self) -> bool { !self.keyers.is_empty() }
 
     /// The first fetcher a factory from `start` on makes, with that factory's index
-    /// (`ComponentRegistry.kt:80-94`).
+    /// (`ComponentRegistry.kt:80-94`). After the app's factories come the built-in ones for
+    /// files, bytes and `data:` URLs, as Coil adds its common fetchers after the user's
+    /// (`RealImageLoader.kt:300-302`).
     pub fn new_fetcher(&self, data: &ImageData, options: &Options, loader: &ImageLoader, start: usize) -> Option<(Box<dyn Fetcher>, usize)> {
-        (start..self.fetcher_factories.len()).find_map(|i| self.fetcher_factories[i].create(data, options, loader).map(|f| (f, i)))
+        let factories = self.fetcher_factories.iter().map(|f| &**f).chain(super::fetch::BUILT_IN_FETCHERS.iter().copied());
+        factories.enumerate().skip(start).find_map(|(i, f)| f.create(data, options, loader).map(|f| (f, i)))
     }
 
     /// The first decoder a factory from `start` on makes, with that factory's index

@@ -10,10 +10,12 @@
 //! Requests run on the loader's workers, off the UI thread (#645). A worker writes each result into
 //! its slot and wakes every registered window. The [`RuneDecoder`] decodes each image at the size
 //! its request needs ([`sizing`], #628). The memory cache (#627) keeps decoded images by key and
-//! partition. #630 adds the fetchers. See `docs/image-loading.md`.
+//! partition. The fetchers for files, bytes, `data:` URLs and resources (#630) need no network.
+//! See `docs/image-loading.md`.
 mod components;
 mod decoder;
 mod dispatch;
+mod fetch;
 mod intercept;
 mod listener;
 mod loader;
@@ -27,6 +29,10 @@ mod tests;
 
 pub use components::{ComponentRegistry, DecodeResult, Decoder, DecoderFactory, FetchResult, Fetcher, FetcherFactory, ImageSource, Keyer, Mapper, SourceFetchResult, UNSEEN_HEADERS, Vary};
 pub use decoder::{RuneDecoder, RuneDecoderFactory};
+pub use fetch::{
+    ADD_LAST_MODIFIED_TO_FILE_CACHE_KEY, BytesFetcher, BytesFetcherFactory, DataUrlFetcher, DataUrlFetcherFactory, FileFetcher, FileFetcherFactory, ResourceFetcher, ResourceFetcherFactory,
+    decode_data_url, mime_type_from_extension, mime_type_from_url,
+};
 pub use dispatch::{CancelToken, DEFAULT_MAX_WORKERS, RequestHandle, WakerRegistration};
 pub use intercept::{Chain, Interceptor};
 pub use listener::{EventListener, EventListenerFactory, NoEvents, RequestListener};

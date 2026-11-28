@@ -30,6 +30,8 @@ mod dispatch;
 mod sizing_tests;
 #[path = "memory_tests.rs"]
 mod memory;
+#[path = "fetch_tests.rs"]
+mod fetch;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 

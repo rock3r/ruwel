@@ -646,9 +646,10 @@ impl Mapper for NoMap {
     fn map(&self, _: &ImageData, _: &Options) -> Option<ImageData> { None }
 }
 
-/// The fast path is not taken for a file, for bytes, with private headers, with an interceptor,
-/// with a mapper, or while the cache's lock is held. Each request still hits the warm cache on
-/// the queue, where it can.
+/// The fast path is not taken for a file with its modification time in the key, for bytes, with
+/// private headers, with an interceptor, with a mapper, or while the cache's lock is held. Each
+/// request still hits the warm cache on the queue, where it can. A missing file's time cannot be
+/// read, so it has no key and is never cached (#630).
 #[test]
 fn the_fast_path_is_not_taken_where_it_would_run_user_code_or_wait() {
     let rig = Rig::new();
@@ -663,8 +664,8 @@ fn the_fast_path_is_not_taken_where_it_would_run_user_code_or_wait() {
         assert_eq!(data_source == DataSource::MemoryCache, cached, "{why}");
     };
     let plain = rig.loader(ImageLoader::builder());
-    not_fast(&plain, fixed(ImageRequest::new(PathBuf::from("/tmp/a.png"))), false, "a file");
-    not_fast(&plain, fixed(ImageRequest::new(vec![1u8, 2, 3])), false, "bytes");
+    not_fast(&plain, fixed(ImageRequest::new(PathBuf::from("/no/such/a.png")).add_last_modified_to_file_cache_key(true)), false, "a file with its time");
+    not_fast(&plain, fixed(ImageRequest::new(vec![1u8, 2, 3])), true, "bytes");
     not_fast(&plain, fixed(ImageRequest::new(url).header("Authorization", "t")), true, "private headers");
     not_fast(&rig.loader(ImageLoader::builder().interceptor(PassThrough)), fixed(ImageRequest::new(url)), true, "an interceptor");
     let mapped = rig.loader_with(ImageLoader::builder(), ComponentRegistry::new().add_mapper(NoMap));

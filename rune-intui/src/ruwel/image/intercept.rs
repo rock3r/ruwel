@@ -300,7 +300,8 @@ fn decode(
             break result;
         }
     };
-    // Coil takes the disk cache key from a file source (`EngineInterceptor.kt:217`). #630 adds files.
+    // Coil takes the disk cache key from a file source (`EngineInterceptor.kt:217`). Its file
+    // fetchers give none, and Ruwel's reads a file into bytes (#630). The disk cache (#632) adds it.
     let disk_cache_key = match &source.source {
         ImageSource::Bytes(_) => None,
     };

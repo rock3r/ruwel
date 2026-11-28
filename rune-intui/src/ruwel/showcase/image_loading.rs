@@ -2,9 +2,11 @@
 //! Load and a Cancel button, and an event log. A cache panel (#627) shows the memory cache's
 //! entries, bytes, hits and misses, with a Clear button: a second Load hits the cache, and shows
 //! the images in the same frame, through the fast path. Below them, five sources decoded at the
-//! size of their tile, with each one's source size and loaded size (#628). The loader runs the requests on its workers,
-//! writes each result into its slot and wakes the window; the page's `poll` sees the slots'
-//! revisions move and runs the view again.
+//! size of their tile, with each one's source size and loaded size (#628). A last row loads one
+//! image of each local kind through the built-in fetchers (#630): a file, bytes, a `data:` URL and
+//! an embedded resource. The loader runs the requests on its workers, writes each result into its
+//! slot and wakes the window; the page's `poll` sees the slots' revisions move and runs the view
+//! again.
 //!
 //! Jewel's standalone sample has no image loading page: Jewel's only Coil user is the Markdown
 //! preview (`samples/standalone/.../markdown/MarkdownPreview.kt`). The page shows the loader's own
@@ -13,7 +15,7 @@ use crate::ruwel::button::button_tx;
 use crate::ruwel::circular_progress::circular_progress_indicator;
 use crate::ruwel::image::{
     ComponentRegistry, DataSource, EventListener, ExtraKey, FetchResult, Fetcher, FetcherFactory, ImageData, ImageLoader, ImageRequest, ImageSlot,
-    ImageSource, ImageState, LoadError, MemoryCache, MemoryCacheStats, Options, RealMemoryCache, RuneDecoderFactory, Size, SizeSpec, SourceFetchResult,
+    ImageSource, ImageState, LoadError, MemoryCache, MemoryCacheStats, Options, RealMemoryCache, ResourceFetcherFactory, RuneDecoderFactory, Size, SizeSpec, SourceFetchResult,
     SuccessResult, ErrorResult, Vary, WakerRegistration,
 };
 use crate::ruwel::{ButtonKind, HasIx, Theme};
@@ -93,6 +95,34 @@ fn size_source(index: usize) -> Vec<u8> {
     }
 }
 
+/// The local data row: a key, a name and a caption for each kind (#630).
+pub const LOCAL: [(&str, &str); 4] = [
+    ("sc_img_local_file", "File (JPEG)"),
+    ("sc_img_local_bytes", "Bytes (PNG)"),
+    ("sc_img_local_data", "data: URL (SVG)"),
+    ("sc_img_local_resource", "Resource (SVG)"),
+];
+/// The resource the row loads: the showcase's own app icon, embedded in the binary.
+const RESOURCE: &str = "ruwel.svg";
+
+/// The local data row's requests, in [`LOCAL`]'s order. The file is the rotated JPEG of the sizing
+/// row, written to the temporary folder. On the web there are no files: a path is a URL there (#637).
+fn local_requests() -> [ImageData; 4] {
+    // `std::env::temp_dir` panics on the web, so the web request names a plain path that the file
+    // fetcher declines there.
+    #[cfg(target_arch = "wasm32")]
+    let file = std::path::PathBuf::from("ruwel-showcase-local-data.jpg");
+    #[cfg(not(target_arch = "wasm32"))]
+    let file = {
+        let file = std::env::temp_dir().join("ruwel-showcase-local-data.jpg");
+        let _ = std::fs::write(&file, size_source(1));
+        file
+    };
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="#4CAF50"/><path d="M20 33l8 8 16-18" stroke="#fff" stroke-width="6" fill="none"/></svg>"##;
+    let data_url = format!("data:image/svg+xml,{}", svg.replace('%', "%25").replace('#', "%23").replace('<', "%3C").replace('>', "%3E").replace('"', "%22"));
+    [ImageData::Path(file), size_source(0).into(), data_url.into(), ImageData::Resource(RESOURCE.into())]
+}
+
 /// Fetches `size://<index>` as the encoded bytes of that sizing source.
 struct SizeFetchers;
 struct SizeFetcher(usize);
@@ -129,8 +159,8 @@ struct SharedLog(Arc<Mutex<Log>>);
 
 impl SharedLog {
     fn push(&self, request: &ImageRequest, event: &str) {
-        // The log shows the three delayed images only, not the sizing row.
-        if matches!(&request.data, ImageData::Url(url) if url.starts_with("size://")) {
+        // The log shows the three delayed images only, not the sizing and local data rows.
+        if !matches!(&request.data, ImageData::Url(url) if url.starts_with("demo://")) {
             return;
         }
         let waker = {
@@ -245,12 +275,14 @@ pub struct ImageLoadingState {
     pub slots: [ImageSlot; 3],
     /// The sizing row's slots.
     pub size_slots: [ImageSlot; 5],
+    /// The local data row's slots, in [`LOCAL`]'s order.
+    pub local_slots: [ImageSlot; 4],
     /// The window's waker, for Rune's image cache: on the web a decode ends after the worker.
     cache_waker: Arc<Mutex<Option<Waker>>>,
     log: SharedLog,
     round: u32,
     /// What the view last showed: the log's total, each slot's revision and the cache's stats.
-    seen: (u64, [u64; 8], MemoryCacheStats),
+    seen: (u64, [u64; 12], MemoryCacheStats),
     registration: Option<WakerRegistration>,
     hold: Arc<AtomicBool>,
 }
@@ -269,6 +301,7 @@ impl Default for ImageLoadingState {
         let components = ComponentRegistry::new()
             .add_fetcher_factory(DelayFetchers { images: images.clone(), hold: hold.clone() })
             .add_fetcher_factory(SizeFetchers)
+            .add_fetcher_factory(ResourceFetcherFactory::new().add(RESOURCE, &include_bytes!("app-icons/ruwel.svg")[..]))
             .add_decoder_factory(RuneDecoderFactory::new(images));
         let cache = Arc::new(RealMemoryCache::default());
         let loader = ImageLoader::builder()
@@ -277,7 +310,7 @@ impl Default for ImageLoadingState {
             .event_listener(Arc::new(LogListener(log.clone())))
             .max_workers(WORKERS)
             .build();
-        ImageLoadingState { loader, cache, slots: Default::default(), size_slots: Default::default(), cache_waker, log, round: 0, seen: Default::default(), registration: None, hold }
+        ImageLoadingState { loader, cache, slots: Default::default(), size_slots: Default::default(), local_slots: Default::default(), cache_waker, log, round: 0, seen: Default::default(), registration: None, hold }
     }
 }
 
@@ -300,12 +333,15 @@ impl ImageLoadingState {
             }
             self.loader.load_into(slot, request);
         }
+        for (slot, data) in self.local_slots.iter().zip(local_requests()) {
+            self.loader.load_into(slot, ImageRequest::new(data).size(SizeSpec::Fixed(Size::new(SIDE, SIDE))));
+        }
     }
 
     /// The bare page's scene: waits until the sizing row loaded.
     pub fn show_sizes(&mut self) {
         self.load_sizes();
-        self.settle(|s| s.size_slots.iter().all(|slot| matches!(slot.state(), ImageState::Success { .. } | ImageState::Error { .. })));
+        self.settle(|s| s.size_slots.iter().chain(&s.local_slots).all(|slot| matches!(slot.state(), ImageState::Success { .. } | ImageState::Error { .. })));
         self.poll();
     }
 
@@ -343,7 +379,9 @@ impl ImageLoadingState {
             Stage::Loading => self.settle(|s| s.slots[..2].iter().all(|slot| matches!(slot.state(), ImageState::Loading { .. }))),
             Stage::Done => self.settle(|s| s.slots.iter().all(|slot| matches!(slot.state(), ImageState::Success { .. }))),
             Stage::Cached => {
-                self.settle(|s| s.slots.iter().all(|slot| matches!(slot.state(), ImageState::Success { .. })));
+                // Wait until Rune has the pixels too: the memory cache does not reuse an image
+                // whose size it cannot read yet.
+                self.settle(|s| s.slots.iter().all(|slot| matches!(slot.state(), ImageState::Success { image, .. } if image.size().is_some())));
                 self.load();
                 self.settle(|s| s.log_lines().iter().filter(|l| l.ends_with("(memory cache)")).count() == 3);
             }
@@ -371,7 +409,8 @@ impl ImageLoadingState {
     /// The poll hook: true when a slot or the log moved since the last poll.
     pub fn poll(&mut self) -> bool {
         let total = self.log.0.lock().unwrap_or_else(|e| e.into_inner()).total;
-        let seen = (total, std::array::from_fn(|i| self.slots.get(i).unwrap_or_else(|| &self.size_slots[i - 3]).revision()), self.cache.stats());
+        let slots: Vec<&ImageSlot> = self.slots.iter().chain(&self.size_slots).chain(&self.local_slots).collect();
+        let seen = (total, std::array::from_fn(|i| slots[i].revision()), self.cache.stats());
         std::mem::replace(&mut self.seen, seen) != seen
     }
 }
@@ -437,6 +476,31 @@ fn size_tile(t: &Theme, key: &'static str, name: &'static str, snapshot: Option<
     tile
 }
 
+/// One local data tile: the image, where it came from and its loaded size.
+fn local_tile(t: &Theme, key: &'static str, name: &'static str, snapshot: Option<&crate::ruwel::image::SlotSnapshot>) -> El {
+    let back = if t.is_dark { t.palette.gray(3) } else { t.palette.gray(12) };
+    let mut preview = el().key(key).role("img").size(64.0, 64.0).radius(4.0).center().border(1.0, t.global_colors.borders.normal).fill(back);
+    let mut lines = Vec::new();
+    match snapshot.map(|s| &s.state) {
+        Some(ImageState::Success { image, data_source, .. }) => {
+            preview = preview.pixels_fit(image.pixels(), SurfaceFit::Fit);
+            lines.push(format!("From {}", source_name(*data_source)));
+            if let Some([w, h]) = image.size() {
+                lines.push(format!("Loaded {w} × {h}"));
+            }
+        }
+        Some(ImageState::Error { .. }) if cfg!(target_arch = "wasm32") && key == LOCAL[0].0 => lines.push("No files on the web".into()),
+        Some(ImageState::Error { error, .. }) => lines.push(format!("Failed: {error}")),
+        _ => lines.push("Loading".into()),
+    }
+    let preview = preview.label(format!("{name}: {}", lines.join(", ")));
+    let mut tile = col().w(128.0).gap(4.0).child(preview).child(text(name).font(t.body()).rounded_lines().trim_lines().color(t.content_color));
+    for line in lines {
+        tile = tile.child(caption(t, line));
+    }
+    tile
+}
+
 /// The Image loading page.
 pub fn page<S: HasIx>(s: &S, state: &ImageLoadingState, t: &Theme, get: fn(&mut S) -> &mut ImageLoadingState) -> El {
     let snapshots: Vec<_> = state.slots.iter().map(ImageSlot::try_snapshot).collect();
@@ -452,6 +516,14 @@ pub fn page<S: HasIx>(s: &S, state: &ImageLoadingState, t: &Theme, get: fn(&mut 
             line = line.child(size_tile(t, key, name, slot.try_snapshot().as_ref()));
         }
         sizes = sizes.child(line);
+    }
+    let mut local = col().gap(16.0);
+    for chunk in state.local_slots.iter().zip(LOCAL).collect::<Vec<_>>().chunks(3) {
+        let mut line = row().gap(16.0).items_start();
+        for (slot, (key, name)) in chunk {
+            line = line.child(local_tile(t, key, name, slot.try_snapshot().as_ref()));
+        }
+        local = local.child(line);
     }
     let loading = state.is_loading();
     let buttons = row().gap(8.0)
@@ -473,7 +545,7 @@ pub fn page<S: HasIx>(s: &S, state: &ImageLoadingState, t: &Theme, get: fn(&mut 
         log = log.child(text(line).font(t.body()).rounded_lines().trim_lines().color(t.content_color));
     }
     let stats = state.cache.stats();
-    let cache = row().gap(16.0).items_center()
+    let cache = col().gap(8.0).items_start()
         .child(text(format!(
             "Memory cache: {} entries, {} KiB of {} MiB, {} hits, {} misses",
             stats.strong_entries + stats.weak_entries, stats.bytes / 1024, stats.max_bytes >> 20, stats.hits, stats.misses
@@ -493,4 +565,6 @@ pub fn page<S: HasIx>(s: &S, state: &ImageLoadingState, t: &Theme, get: fn(&mut 
         .child(log)
         .child(caption(t, "Size resolution: each source loads at its tile's size, 128 px at 2x, with Fit and Exact precision. The GIF over max has a maximum size of 64 px.").wrap().w(420.0))
         .child(sizes)
+        .child(caption(t, "Local data: a file, bytes, a data: URL and an embedded resource, through the loader's built-in fetchers. None of them uses the network.").wrap().w(420.0))
+        .child(local)
 }
