@@ -11,6 +11,7 @@
 //! its request too: Rune has no event when an element leaves the tree, so the app's state, which
 //! owns the slot, is where a request's life ends.
 use super::dispatch::RequestHandle;
+use super::memory::MemoryCacheValue;
 use super::request::ImageRequest;
 use super::result::{DataSource, ImageResult, LoadError};
 use rune::Image;
@@ -49,6 +50,9 @@ pub struct SlotSnapshot {
     /// The newest image that loaded in the current partition. A request in another partition
     /// clears it at once.
     pub last_good: Option<Image>,
+    /// The memory cache's value for the last good image. While the slot holds it, the cache's weak
+    /// level still finds the image after the strong level evicts it (#627).
+    pub(super) cache_hold: Option<Arc<MemoryCacheValue>>,
 }
 
 #[derive(Default)]
@@ -149,6 +153,7 @@ impl ImageSlot {
         }
         if record.partition != request.partition {
             record.last_good = None;
+            record.cache_hold = None;
             record.state = ImageState::Empty;
         }
         record.generation += 1;
@@ -180,6 +185,7 @@ impl ImageSlot {
         record.state = match result {
             ImageResult::Success(s) => {
                 record.last_good = Some(s.image.clone());
+                record.cache_hold = s.cache_hold.clone();
                 ImageState::Success { image: s.image.clone(), data_source: s.data_source, source_size: s.source_size, is_still_frame: s.is_still_frame }
             }
             ImageResult::Error(e) => ImageState::Error { error: e.error.clone() },

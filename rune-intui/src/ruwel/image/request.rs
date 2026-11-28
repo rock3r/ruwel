@@ -208,6 +208,9 @@ impl PartialEq for Extras {
     }
 }
 
+/// The headers whose values are private by default: they put a request in a partition of its own.
+pub const DEFAULT_PRIVATE_HEADERS: [&str; 3] = ["authorization", "cookie", "proxy-authorization"];
+
 /// A request to load one image. Build it with [`ImageRequest::new`] and the builder methods; read
 /// it through its fields. Each builder method has the name of the field it sets.
 ///
@@ -241,8 +244,21 @@ pub struct ImageRequest {
     pub disk_cache_policy: CachePolicy,
     /// Whether the network is read, and whether its responses are stored.
     pub network_cache_policy: CachePolicy,
-    /// The partition that separates users' results.
+    /// The partition that separates users' results. The loader keys every cache by it. It comes
+    /// from [`partition`](Self::partition) and from a hash of the private headers' values; the
+    /// builder methods keep it up to date (#627).
     pub partition: Option<String>,
+    /// The partition the app gave, before the private headers' hash.
+    app_partition: Option<String>,
+    /// The HTTP method, in upper case. `GET` by default.
+    pub method: String,
+    /// The request headers, with lower-case names, in the order they were added.
+    headers: Vec<(String, String)>,
+    /// Header names, in lower case, whose values the app marks as private, on top of
+    /// [`DEFAULT_PRIVATE_HEADERS`].
+    private_headers: Vec<String>,
+    /// The HTTP request body, if any.
+    pub body: Option<Arc<[u8]>>,
     /// A fetcher factory that goes first, for this request only.
     pub fetcher_factory: Option<Arc<dyn FetcherFactory>>,
     /// A decoder factory that goes first, for this request only.
@@ -270,6 +286,11 @@ impl ImageRequest {
             disk_cache_policy: CachePolicy::Enabled,
             network_cache_policy: CachePolicy::Enabled,
             partition: None,
+            app_partition: None,
+            method: "GET".into(),
+            headers: Vec::new(),
+            private_headers: Vec::new(),
+            body: None,
             fetcher_factory: None,
             decoder_factory: None,
             extras: Extras::default(),
@@ -326,10 +347,83 @@ impl ImageRequest {
         self
     }
     /// The partition that keeps this request's results away from other users' results, such as
-    /// a session identity. #627 also derives one from private headers.
+    /// a session identity. A request with private headers also gets a partition from a hash of
+    /// their values (see [`header`](Self::header)).
     pub fn partition(mut self, partition: impl Into<String>) -> Self {
-        self.partition = Some(partition.into());
+        self.app_partition = Some(partition.into());
+        self.refresh_partition();
         self
+    }
+    /// The HTTP method, such as `POST`. Only `GET` requests with no body use the caches, unless the
+    /// request gives its own cache keys.
+    pub fn method(mut self, method: impl Into<String>) -> Self {
+        self.method = method.into().to_ascii_uppercase();
+        self
+    }
+    /// Adds a request header. A header whose name is in [`DEFAULT_PRIVATE_HEADERS`], or that
+    /// [`private_header`](Self::private_header) marks, puts the request in a partition of its own:
+    /// one from a SHA-256 hash of the private values. The request keeps the value; the partition
+    /// and the caches keep only the hash.
+    pub fn header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.headers.push((name.into().to_ascii_lowercase(), value.into()));
+        self.refresh_partition();
+        self
+    }
+    /// Marks the header `name` as private, so its value takes part in the partition.
+    pub fn private_header(mut self, name: impl Into<String>) -> Self {
+        let name = name.into().to_ascii_lowercase();
+        if !self.private_headers.contains(&name) {
+            self.private_headers.push(name);
+        }
+        self.refresh_partition();
+        self
+    }
+    /// The HTTP request body.
+    pub fn body(mut self, body: impl Into<Arc<[u8]>>) -> Self {
+        self.body = Some(body.into());
+        self
+    }
+    /// The request headers, with lower-case names.
+    pub fn headers(&self) -> &[(String, String)] { &self.headers }
+    /// The value of the header `name`, if the request has it. The last one wins.
+    pub fn header_value(&self, name: &str) -> Option<&str> {
+        self.headers.iter().rev().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+    }
+    /// True when `name` is a private header for this request.
+    pub fn is_private_header(&self, name: &str) -> bool {
+        let name = name.to_ascii_lowercase();
+        DEFAULT_PRIVATE_HEADERS.contains(&name.as_str()) || self.private_headers.contains(&name)
+    }
+    /// True when the request has a private header.
+    pub fn has_private_headers(&self) -> bool { self.headers.iter().any(|(n, _)| self.is_private_header(n)) }
+    /// True for a `GET` with no body. Only such a request uses the caches by default (#625,
+    /// "Request identity and isolation").
+    pub fn is_safe(&self) -> bool { self.method == "GET" && self.body.is_none() }
+
+    /// The partition from the app's partition and the private headers' hash.
+    ///
+    /// The hash covers each private header's name, and all its values in the order they were added.
+    /// Names are sorted, so the order of different headers does not matter; the order of one
+    /// header's values does, because it decides which value is effective.
+    fn refresh_partition(&mut self) {
+        let private: Vec<String> = {
+            let mut names: Vec<&str> = self.headers.iter().map(|(n, _)| n.as_str()).filter(|n| self.is_private_header(n)).collect();
+            names.sort_unstable();
+            names.dedup();
+            names
+                .into_iter()
+                .map(|name| {
+                    let values: Vec<&str> = self.headers.iter().filter(|(n, _)| n == name).map(|(_, v)| v.as_str()).collect();
+                    format!("{name}\n{}", values.join("\n"))
+                })
+                .collect()
+        };
+        let hash = (!private.is_empty()).then(|| super::memory::sha256_hex(private.join("\n\n").as_bytes()));
+        self.partition = match (&self.app_partition, hash) {
+            (app, None) => app.clone(),
+            (None, Some(h)) => Some(format!("private-headers:sha256:{h}")),
+            (Some(app), Some(h)) => Some(format!("{app}+private-headers:sha256:{h}")),
+        };
     }
     /// A fetcher factory that goes before the loader's own, for this request only. Coil's
     /// `ImageRequest.Builder.fetcherFactory` (`EngineInterceptor.kt:118-123`).
@@ -395,6 +489,11 @@ impl PartialEq for ImageRequest {
             && self.disk_cache_policy == other.disk_cache_policy
             && self.network_cache_policy == other.network_cache_policy
             && self.partition == other.partition
+            && self.app_partition == other.app_partition
+            && self.method == other.method
+            && self.headers == other.headers
+            && self.private_headers == other.private_headers
+            && self.body == other.body
             && same_factory(&self.fetcher_factory, &other.fetcher_factory, |f| f.identity())
             && same_factory(&self.decoder_factory, &other.decoder_factory, |f| f.identity())
             && self.extras == other.extras
@@ -410,6 +509,8 @@ impl fmt::Debug for ImageRequest {
             .field("precision", &self.precision)
             .field("memory_cache_key", &self.memory_cache_key)
             .field("partition", &self.partition)
+            .field("method", &self.method)
+            .field("header_names", &self.headers.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>())
             .field("has_fetcher_factory", &self.fetcher_factory.is_some())
             .field("has_decoder_factory", &self.decoder_factory.is_some())
             .finish_non_exhaustive()
@@ -428,6 +529,10 @@ pub struct Options {
     pub disk_cache_policy: CachePolicy,
     pub network_cache_policy: CachePolicy,
     pub partition: Option<String>,
+    /// The HTTP method, headers and body, for a fetcher that sends them.
+    pub method: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Option<Arc<[u8]>>,
     pub extras: Extras,
     /// Set when the request is cancelled. A fetcher or decoder that runs for a long time reads it
     /// and stops early (#645). Coil cancels the coroutine instead.
@@ -445,6 +550,9 @@ impl Options {
             disk_cache_policy: request.disk_cache_policy,
             network_cache_policy: request.network_cache_policy,
             partition: request.partition.clone(),
+            method: request.method.clone(),
+            headers: request.headers.clone(),
+            body: request.body.clone(),
             extras: request.extras.clone(),
             cancel: super::CancelToken::new(),
         }

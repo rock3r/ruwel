@@ -4,9 +4,9 @@
 //! The chain runs the loader's interceptors in the order they were added. The engine runs after
 //! the last one, so an interceptor wraps everything the engine does, memory cache hits included.
 use super::ImageLoader;
-use super::components::{DecodeResult, FetchResult, ImageSource, SourceFetchResult};
+use super::components::{DecodeResult, FetchResult, ImageSource, SourceFetchResult, UNSEEN_HEADERS, Vary};
 use super::listener::EventListener;
-use super::memory::{MemoryCacheKey, MemoryCacheValue};
+use super::memory::{self, EXTRA_ANIMATED, EXTRA_DECODER, EXTRA_FETCHER, MemoryCacheKey, MemoryCacheValue, VaryHashes};
 use super::request::{ImageData, ImageRequest, Options, Size};
 use super::result::{DataSource, ErrorResult, ImageResult, LoadError, SuccessResult};
 use rune::Image;
@@ -91,24 +91,16 @@ fn engine(chain: Chain<'_>) -> ImageResult {
     let mapped = loader.components().map(&request.data, &options);
     listener.map_end(&request, &mapped);
 
-    // Key and read the memory cache (`EngineInterceptor.kt:65-72`).
+    // Key and read the memory cache (`EngineInterceptor.kt:65-72`, `MemoryCacheService.kt:64-72`).
     let cache_key = memory_cache_key(loader, &request, &mapped, &options, listener);
     let cached = match (&cache_key, loader.memory_cache()) {
-        (Some(key), Some(cache)) if request.memory_cache_policy.read_enabled() => cache.get(key),
+        (Some(key), Some(cache)) if request.memory_cache_policy.read_enabled() => {
+            cache.get(key).filter(|value| memory::is_valid(&request, key, value, size, request.scale))
+        }
         _ => None,
     };
     if let Some(value) = cached {
-        return ImageResult::Success(SuccessResult {
-            image: value.image,
-            request,
-            data_source: DataSource::MemoryCache,
-            memory_cache_key: cache_key,
-            disk_cache_key: value.disk_cache_key,
-            is_sampled: value.is_sampled,
-            is_placeholder_cached,
-            source_size: None,
-            is_still_frame: false,
-        });
+        return ImageResult::Success(hit(request, cache_key, value, is_placeholder_cached));
     }
 
     // Fetch and decode (`EngineInterceptor.kt:74-77`).
@@ -121,42 +113,108 @@ fn engine(chain: Chain<'_>) -> ImageResult {
         return cancelled(request);
     }
 
-    // Write the memory cache (`MemoryCacheService.kt:198-218`).
-    let stored = match (&cache_key, loader.memory_cache()) {
-        (Some(key), Some(cache)) if request.memory_cache_policy.write_enabled() => {
-            let value = MemoryCacheValue { image: executed.image.clone(), is_sampled: executed.is_sampled, disk_cache_key: executed.disk_cache_key.clone() };
-            cache.set(key.clone(), value);
-            true
+    // Write the memory cache (`MemoryCacheService.kt:198-218`). A response that varies on every
+    // header, or on one that Ruwel cannot see, is never reused, so it is not written (#625).
+    let reusable = match &executed.vary {
+        Vary::None => Some(VaryHashes::default()),
+        Vary::Any => None,
+        Vary::Headers(names) if names.iter().any(|n| UNSEEN_HEADERS.iter().any(|u| n.trim().eq_ignore_ascii_case(u))) => None,
+        Vary::Headers(names) => Some(VaryHashes::of(&request, names)),
+    };
+    let stored = match (&cache_key, loader.memory_cache(), reusable) {
+        (Some(key), Some(cache), Some(vary)) if request.memory_cache_policy.write_enabled() => {
+            let value = Arc::new(MemoryCacheValue {
+                image: executed.image.clone(),
+                is_sampled: executed.is_sampled,
+                disk_cache_key: executed.disk_cache_key.clone(),
+                is_vector: executed.is_vector,
+                is_animated: executed.is_animated,
+                vary,
+                source_size: executed.source_size,
+                is_still_frame: executed.is_still_frame,
+                source: executed.source,
+            });
+            cache.set(key.clone(), value.clone());
+            Some(value)
         }
-        _ => false,
+        _ => None,
     };
     ImageResult::Success(SuccessResult {
         image: executed.image,
         request,
         data_source: executed.data_source,
-        memory_cache_key: cache_key.filter(|_| stored),
+        memory_cache_key: cache_key.filter(|_| stored.is_some()),
         disk_cache_key: executed.disk_cache_key,
         is_sampled: executed.is_sampled,
         is_placeholder_cached,
         source_size: executed.source_size,
         is_still_frame: executed.is_still_frame,
+        cache_hold: stored,
     })
+}
+
+/// A memory cache hit's result. Coil's `MemoryCacheService.newResult`.
+pub(super) fn hit(request: ImageRequest, key: Option<MemoryCacheKey>, value: Arc<MemoryCacheValue>, is_placeholder_cached: bool) -> SuccessResult {
+    SuccessResult {
+        image: value.image.clone(),
+        request,
+        data_source: DataSource::MemoryCache,
+        memory_cache_key: key,
+        disk_cache_key: value.disk_cache_key.clone(),
+        is_sampled: value.is_sampled,
+        is_placeholder_cached,
+        source_size: value.source_size,
+        is_still_frame: value.is_still_frame,
+        cache_hold: Some(value),
+    }
+}
+
+/// True when `request` may read and write the memory cache. A request that gives its own memory
+/// cache key always may. Otherwise it must be a `GET` with no body, and each of its own factories
+/// must declare an identity (#625, "Request identity and isolation").
+pub(super) fn may_use_memory_cache(request: &ImageRequest) -> bool {
+    if request.memory_cache_key.is_some() {
+        return true;
+    }
+    let declared_fetcher = request.fetcher_factory.as_ref().is_none_or(|f| f.identity().is_some());
+    let declared_decoder = request.decoder_factory.as_ref().is_none_or(|f| f.identity().is_some());
+    request.is_safe() && declared_fetcher && declared_decoder
+}
+
+/// The full key for `base`: the request's key extras, its own factories' declared identities, its
+/// animation setting and its partition. The engine and the fast path both build keys here.
+pub(super) fn full_key(request: &ImageRequest, base: String) -> MemoryCacheKey {
+    let mut extras = request.memory_cache_key_extras.clone();
+    if let Some(id) = request.fetcher_factory.as_ref().and_then(|f| f.identity()) {
+        extras.insert(EXTRA_FETCHER.into(), id);
+    }
+    if let Some(id) = request.decoder_factory.as_ref().and_then(|f| f.identity()) {
+        extras.insert(EXTRA_DECODER.into(), id);
+    }
+    if request.extras.get(&super::sizing::ANIMATE) {
+        extras.insert(EXTRA_ANIMATED.into(), "true".into());
+    }
+    MemoryCacheKey { key: base, extras, partition: request.partition.clone() }
 }
 
 /// The request's own key, or the keyers' key, with the key extras and the request's partition. A
 /// request's own key skips the keyers and their events (`MemoryCacheService.kt:34-61`). Coil has
 /// no partition; Ruwel adds it to every key, so requests in different partitions never share an
 /// entry (#625, "Request identity and isolation").
+///
+/// A request that may not use the memory cache (see [`may_use_memory_cache`]) gets no key and
+/// fires no key events.
 fn memory_cache_key(loader: &ImageLoader, request: &ImageRequest, mapped: &ImageData, options: &Options, listener: &dyn EventListener) -> Option<MemoryCacheKey> {
-    let extras = request.memory_cache_key_extras.clone();
-    let partition = request.partition.clone();
+    if !may_use_memory_cache(request) {
+        return None;
+    }
     if let Some(key) = &request.memory_cache_key {
-        return Some(MemoryCacheKey { key: key.clone(), extras, partition });
+        return Some(full_key(request, key.clone()));
     }
     listener.key_start(request, mapped);
     let key = loader.components().key(mapped, options);
     listener.key_end(request, key.as_deref());
-    key.map(|key| MemoryCacheKey { key, extras, partition })
+    key.map(|key| full_key(request, key))
 }
 
 /// The fetched and decoded image. Coil's `ExecuteResult`.
@@ -166,7 +224,13 @@ struct Executed {
     data_source: DataSource,
     disk_cache_key: Option<String>,
     source_size: Option<[u32; 2]>,
+    source: Option<super::sizing::SourceInfo>,
     is_still_frame: bool,
+    /// True when the image plays an animation.
+    is_animated: bool,
+    /// True for a vector source.
+    is_vector: bool,
+    vary: Vary,
 }
 
 /// Fetch, then decode unless the fetcher returned an image (`EngineInterceptor.kt:105-151`).
@@ -199,7 +263,12 @@ fn execute(loader: &ImageLoader, request: &ImageRequest, mapped: &ImageData, opt
     };
 
     match fetched {
-        FetchResult::Image { image, is_sampled, data_source } => Ok(Executed { image, is_sampled, data_source, disk_cache_key: None, source_size: None, is_still_frame: false }),
+        // A fetcher's own image does not say whether it plays. With animation on, the cache treats
+        // it as animated, so it never counts bytes it cannot see (#627).
+        FetchResult::Image { image, is_sampled, data_source } => {
+            let is_animated = request.extras.get(&super::sizing::ANIMATE);
+            Ok(Executed { image, is_sampled, data_source, disk_cache_key: None, source_size: None, is_still_frame: false, is_animated, is_vector: false, vary: Vary::None, source: None })
+        }
         FetchResult::Source(source) => decode(loader, components, request, mapped, &source, options, listener),
     }
     // #642 adds transformations here (`EngineInterceptor.kt:147-149`).
@@ -235,6 +304,8 @@ fn decode(
     let disk_cache_key = match &source.source {
         ImageSource::Bytes(_) => None,
     };
-    let DecodeResult { image, is_sampled, source_size, is_still_frame } = decoded;
-    Ok(Executed { image, is_sampled, data_source: source.data_source, disk_cache_key, source_size, is_still_frame })
+    let ImageSource::Bytes(bytes) = &source.source;
+    let is_vector = super::sizing::is_svg_mime(source.mime_type.as_deref()) || super::sizing::sniff_svg(bytes);
+    let DecodeResult { image, is_sampled, source_size, is_still_frame, is_animated, source: planned } = decoded;
+    Ok(Executed { image, is_sampled, data_source: source.data_source, disk_cache_key, source_size, is_still_frame, is_animated, is_vector, vary: source.vary.clone(), source: planned })
 }

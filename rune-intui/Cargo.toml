@@ -35,6 +35,10 @@ resvg = { version = "0.45", default-features = false }
 # The image loader reads each source's size and EXIF orientation from its header, on the fetch
 # thread (#628). The same crate and version as Rune's own decoder, so it adds no new code.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
+# The image loader's memory cache (#627): a strong LRU limited by bytes, and the SHA-256 hashes of
+# private and varied header values.
+lru = { version = "=0.19.2", default-features = false }
+sha2 = "0.10"
 
 [dev-dependencies]
 serde_json = "1"

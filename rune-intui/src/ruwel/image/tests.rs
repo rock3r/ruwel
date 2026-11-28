@@ -28,7 +28,8 @@ use rune::{Image, ImageCache};
 mod dispatch;
 #[path = "sizing_tests.rs"]
 mod sizing_tests;
-use std::collections::HashMap;
+#[path = "memory_tests.rs"]
+mod memory;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -89,13 +90,8 @@ impl RequestListener for RequestEvents {
 /// The last part of a type name: `a::b::BytesFetcher` is `BytesFetcher`.
 fn short(name: &str) -> &str { name.rsplit("::").next().unwrap_or(name) }
 
-/// A memory cache over a map.
-#[derive(Default)]
-struct MapCache(Mutex<HashMap<MemoryCacheKey, MemoryCacheValue>>);
-impl MemoryCache for MapCache {
-    fn get(&self, key: &MemoryCacheKey) -> Option<MemoryCacheValue> { self.0.lock().unwrap().get(key).cloned() }
-    fn set(&self, key: MemoryCacheKey, value: MemoryCacheValue) { self.0.lock().unwrap().insert(key, value); }
-}
+/// The bench's memory cache: Ruwel's own, with the default limit.
+type MapCache = RealMemoryCache;
 
 /// Keys URLs by the URL.
 struct UrlKeyer;
@@ -129,7 +125,7 @@ impl Fetcher for BytesFetcher {
         if self.fail {
             return Err(LoadError::Fetch("404".into()));
         }
-        Ok(Some(FetchResult::Source(SourceFetchResult { source: ImageSource::Bytes(vec![1, 2, 3].into()), mime_type: None, data_source: DataSource::Network })))
+        Ok(Some(FetchResult::Source(SourceFetchResult { source: ImageSource::Bytes(vec![1, 2, 3].into()), mime_type: None, data_source: DataSource::Network, vary: Vary::None })))
     }
 }
 
@@ -246,7 +242,7 @@ fn an_error_fires_coils_events_in_order() {
         ]
     );
     assert_eq!(result.error(), Some(&LoadError::Fetch("404".into())));
-    assert!(bench.cache.0.lock().unwrap().is_empty(), "an error writes nothing to the memory cache");
+    assert!(bench.cache.keys().is_empty(), "an error writes nothing to the memory cache");
 }
 
 /// Null data fails before the start events (`RealImageLoader.kt:107-110`).
@@ -430,6 +426,7 @@ impl Interceptor for Answering {
             is_placeholder_cached: false,
             source_size: None,
             is_still_frame: false,
+            cache_hold: None,
         })
     }
 }
@@ -526,7 +523,7 @@ fn the_memory_cache_policy_turns_reads_and_writes_off() {
     let bench = Bench::new();
     let loader = bench.loader();
     loader.execute(ImageRequest::new("https://example.com/a.png").memory_cache_policy(CachePolicy::ReadOnly));
-    assert!(bench.cache.0.lock().unwrap().is_empty(), "a read-only policy writes nothing");
+    assert!(bench.cache.keys().is_empty(), "a read-only policy writes nothing");
     loader.execute(ImageRequest::new("https://example.com/a.png"));
     let again = loader.execute(ImageRequest::new("https://example.com/a.png").memory_cache_policy(CachePolicy::WriteOnly));
     let ImageResult::Success(success) = again else { panic!("expected success") };
@@ -563,7 +560,7 @@ fn a_cached_placeholder_shows_while_loading() {
     }
     let bench = Bench::new();
     let thumb = image(60);
-    bench.cache.set(MemoryCacheKey::new("thumb"), MemoryCacheValue { image: thumb.clone(), is_sampled: true, disk_cache_key: None });
+    bench.cache.set(MemoryCacheKey::new("thumb"), Arc::new(MemoryCacheValue::new(thumb.clone()).sampled(true)));
     let slot = ImageSlot::new();
     let seen = Arc::new(Mutex::new(None));
     let loader = bench.builder(bench.components(false)).event_listener(Arc::new(WatchSlot(slot.clone(), seen.clone()))).build();
@@ -657,6 +654,7 @@ fn a_result_for_an_older_generation_is_dropped() {
         is_placeholder_cached: false,
         source_size: None,
         is_still_frame: false,
+        cache_hold: None,
     });
     let revision = slot.revision();
     assert!(!slot.start(old, None));

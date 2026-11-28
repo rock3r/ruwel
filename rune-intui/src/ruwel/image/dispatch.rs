@@ -9,6 +9,8 @@
 //! - A job is only work that can run now. A worker never waits for another job.
 //! - A cancelled job that is still queued becomes a cancel notice at the front of the queue. A
 //!   worker fires its cancel events and moves on; the pipeline never runs.
+//! - A memory cache hit on the fast path (#627) is in its slot before the job starts. Its job only
+//!   fires the hit's events, so no user code runs in the view.
 //! - Each window registers its waker. A worker calls every registered waker after it writes a
 //!   slot.
 //!
@@ -17,7 +19,7 @@
 //! and then on the request's listener (`RealImageLoader.kt:151-154`, `208-217`).
 use super::listener::EventListenerFactory;
 use super::request::ImageRequest;
-use super::result::{ErrorResult, ImageResult, LoadError};
+use super::result::{ErrorResult, ImageResult, LoadError, SuccessResult};
 use super::slot::{ImageSlot, WeakSlot};
 use super::ImageLoader;
 use rune::Waker;
@@ -137,6 +139,8 @@ enum Work {
     Run(ImageRequest),
     /// The request was cancelled while queued: fire its cancel events only.
     Notice(ImageRequest),
+    /// A fast-path memory cache hit, already in its slot: fire its events only.
+    Events(Box<SuccessResult>),
 }
 
 struct Job {
@@ -232,6 +236,24 @@ impl Dispatcher {
         if wrote {
             self.wake_all();
         }
+        RequestHandle(ticket)
+    }
+
+    /// Queues the events of a fast-path hit that `slot` already shows under `generation`. The
+    /// request is delivering: a cancel changes nothing now.
+    pub(super) fn enqueue_events(self: &Arc<Self>, loader: &ImageLoader, hit: SuccessResult, slot: &ImageSlot, generation: u64) -> RequestHandle {
+        let mut q = lock(&self.queue);
+        q.next_id += 1;
+        let ticket = Arc::new(Ticket {
+            phase: Mutex::new(Phase::Delivering),
+            ended: Condvar::new(),
+            token: CancelToken::new(),
+            target: Some((slot.downgrade(), generation)),
+            dispatcher: Arc::downgrade(self),
+            id: q.next_id,
+        });
+        q.jobs.push_back(Job { ticket: ticket.clone(), work: Work::Events(Box::new(hit)), reply: None });
+        self.start_worker(q, loader);
         RequestHandle(ticket)
     }
 
@@ -393,6 +415,10 @@ fn run_job(dispatcher: &Arc<Dispatcher>, loader: &ImageLoader, job: Job) {
                 let _ = reply.send(cancelled(request));
             }
         }
+        Work::Events(hit) => {
+            loader.replay_fast_hit(*hit);
+            delivered(&ticket);
+        }
         Work::Run(request) => {
             {
                 let mut phase = lock(&ticket.phase);
@@ -479,6 +505,7 @@ fn cancel(ticket: &Arc<Ticket>) {
             let mut job = q.jobs.remove(i).expect("found");
             job.work = match job.work {
                 Work::Run(r) | Work::Notice(r) => Work::Notice(r),
+                events @ Work::Events(_) => events,
             };
             q.jobs.push_front(job);
         }
@@ -496,6 +523,11 @@ fn fail_unstarted(job: Job) -> bool {
     let Job { ticket, work, reply } = job;
     let request = match work {
         Work::Run(r) | Work::Notice(r) => r,
+        // The slot already shows the hit; only its events are lost.
+        Work::Events(_) => {
+            delivered(&ticket);
+            return false;
+        }
     };
     let error = LoadError::Dispatch("no task thread to run the request".into());
     let result = ImageResult::Error(ErrorResult { request, error });

@@ -82,7 +82,7 @@ fn options(size: Size, scale: Scale, precision: Precision) -> Options {
 
 /// Decodes `bytes` through [`RuneDecoder`] with these options.
 fn decode(bytes: &[u8], mime: Option<&str>, options: Options) -> DecodeResult {
-    let source = SourceFetchResult { source: ImageSource::Bytes(bytes.into()), mime_type: mime.map(str::to_owned), data_source: DataSource::Memory };
+    let source = SourceFetchResult { source: ImageSource::Bytes(bytes.into()), mime_type: mime.map(str::to_owned), data_source: DataSource::Memory, vary: Vary::None };
     let loader = ImageLoader::builder().build();
     let mut decoder = RuneDecoderFactory::new(cache()).create(&source, &options, &loader).unwrap();
     decoder.decode().unwrap().unwrap()
@@ -218,7 +218,7 @@ fn a_2048_px_svg_loads_in_full_with_and_without_its_mime_type() {
     let cache = cache();
     let loader = ImageLoader::builder().build();
     let run = |mime: Option<&str>| {
-        let source = SourceFetchResult { source: ImageSource::Bytes(bytes.clone().into()), mime_type: mime.map(str::to_owned), data_source: DataSource::Memory };
+        let source = SourceFetchResult { source: ImageSource::Bytes(bytes.clone().into()), mime_type: mime.map(str::to_owned), data_source: DataSource::Memory, vary: Vary::None };
         let options = options(Size::ORIGINAL, FIT, EXACT);
         RuneDecoderFactory::new(cache.clone()).create(&source, &options, &loader).unwrap().decode().unwrap().unwrap().image
     };
@@ -280,7 +280,7 @@ fn a_size_from_layout_resolves_to_the_layout_size() {
 
 #[test]
 fn bad_bytes_fail_with_a_decode_error() {
-    let source = SourceFetchResult { source: ImageSource::Bytes(b"not an image".to_vec().into()), mime_type: None, data_source: DataSource::Memory };
+    let source = SourceFetchResult { source: ImageSource::Bytes(b"not an image".to_vec().into()), mime_type: None, data_source: DataSource::Memory, vary: Vary::None };
     let loader = ImageLoader::builder().build();
     let mut decoder = RuneDecoderFactory::new(cache()).create(&source, &options(Size::ORIGINAL, FIT, EXACT), &loader).unwrap();
     assert!(matches!(decoder.decode(), Err(LoadError::Decode(_))));
@@ -294,7 +294,7 @@ impl FetcherFactory for BytesFetchers {
 }
 impl Fetcher for BytesFetcher {
     fn fetch(&mut self) -> Result<Option<FetchResult>, LoadError> {
-        Ok(Some(FetchResult::Source(SourceFetchResult { source: ImageSource::Bytes(self.0.clone()), mime_type: None, data_source: DataSource::Memory })))
+        Ok(Some(FetchResult::Source(SourceFetchResult { source: ImageSource::Bytes(self.0.clone()), mime_type: None, data_source: DataSource::Memory, vary: Vary::None })))
     }
 }
 

@@ -34,10 +34,44 @@ pub enum ImageSource {
 #[derive(Clone, Debug)]
 pub struct SourceFetchResult {
     pub source: ImageSource,
-    /// The MIME type, if the fetcher knows it.
+    /// The MIME type, if the fetcher knows it. `image/svg+xml` marks a vector source, which the
+    /// memory cache does not reuse for a larger exact request.
     pub mime_type: Option<String>,
     pub data_source: DataSource,
+    /// The response's `Vary` header. The memory cache keeps hashes of the varied request headers'
+    /// values, never the values (#627).
+    pub vary: Vary,
 }
+
+/// A response's `Vary` header.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Vary {
+    /// No `Vary` header.
+    #[default]
+    None,
+    /// `Vary` with these header names.
+    Headers(Vec<String>),
+    /// `Vary: *`. The response is never reused.
+    Any,
+}
+
+impl Vary {
+    /// Parses a `Vary` header's value.
+    pub fn parse(value: &str) -> Vary {
+        let names: Vec<String> = value.split(',').map(|n| n.trim().to_ascii_lowercase()).filter(|n| !n.is_empty()).collect();
+        if names.iter().any(|n| n == "*") {
+            Vary::Any
+        } else if names.is_empty() {
+            Vary::None
+        } else {
+            Vary::Headers(names)
+        }
+    }
+}
+
+/// Request headers that the browser can set without Ruwel seeing their values. A response that
+/// varies on one of them is never reused (#625, "Request identity and isolation").
+pub const UNSEEN_HEADERS: [&str; 1] = ["cookie"];
 
 /// What a fetcher returns. Coil's `FetchResult`.
 #[derive(Clone, Debug)]
@@ -82,11 +116,18 @@ pub struct DecodeResult {
     pub source_size: Option<[u32; 2]>,
     /// True when the source is animated and the image is its first frame only (#628).
     pub is_still_frame: bool,
+    /// True when the image plays an animation. The memory cache keeps such an image in its weak
+    /// level only, until #641 can count an animation's bytes (#627).
+    pub is_animated: bool,
+    /// The source the decoder planned from, when it read one. The memory cache plans a fresh
+    /// decode from it, to check that a cached value answers a later request as a fresh decode would
+    /// (#627).
+    pub source: Option<super::sizing::SourceInfo>,
 }
 
 impl DecodeResult {
     /// A result with no source size, that is not a still frame of an animation.
-    pub fn new(image: Image, is_sampled: bool) -> Self { DecodeResult { image, is_sampled, source_size: None, is_still_frame: false } }
+    pub fn new(image: Image, is_sampled: bool) -> Self { DecodeResult { image, is_sampled, source_size: None, is_still_frame: false, is_animated: false, source: None } }
 }
 
 /// Turns encoded bytes into an image. Coil's `Decoder`.
@@ -104,6 +145,16 @@ pub trait DecoderFactory: Send + Sync {
     fn create(&self, result: &SourceFetchResult, options: &Options, loader: &ImageLoader) -> Option<Box<dyn Decoder>>;
     /// A stable identity for a request's own factory. See [`FetcherFactory::identity`].
     fn identity(&self) -> Option<String> { None }
+}
+
+/// The default keyers' key: the URL for a URL, `resource:<name>` for a resource. Files, bytes and
+/// custom data have no default key yet; #630 adds the file and byte keys.
+pub(crate) fn default_key(data: &ImageData) -> Option<String> {
+    match data {
+        ImageData::Url(url) => Some(url.clone()),
+        ImageData::Resource(name) => Some(format!("resource:{name}")),
+        _ => None,
+    }
 }
 
 /// The loader's components, in the order they were added. Coil's `ComponentRegistry`.
@@ -162,10 +213,17 @@ impl ComponentRegistry {
         mapped
     }
 
-    /// The first key a keyer gives, or `None` (`ComponentRegistry.kt:62-69`).
+    /// The first key a keyer gives, or `None` (`ComponentRegistry.kt:62-69`). After the app's
+    /// keyers come the default ones: a URL's key is the URL, and a resource's key is
+    /// `resource:<name>`, as Coil's default `UriKeyer` keys a URI by its text.
     pub fn key(&self, data: &ImageData, options: &Options) -> Option<String> {
-        self.keyers.iter().find_map(|k| k.key(data, options))
+        self.keyers.iter().find_map(|k| k.key(data, options)).or_else(|| default_key(data))
     }
+
+    /// True when the app added a mapper. The fast path does not run user code in a view.
+    pub(crate) fn has_mappers(&self) -> bool { !self.mappers.is_empty() }
+    /// True when the app added a keyer.
+    pub(crate) fn has_keyers(&self) -> bool { !self.keyers.is_empty() }
 
     /// The first fetcher a factory from `start` on makes, with that factory's index
     /// (`ComponentRegistry.kt:80-94`).

@@ -2,14 +2,15 @@
 //! 3.2.0's `RealImageLoader.execute`.
 //!
 //! Requests run on the loader's workers (`dispatch.rs`, #645): `enqueue` and `load_into` return at
-//! once, and `execute` waits for its result on a native task thread.
-use super::components::ComponentRegistry;
+//! once, and `execute` waits for its result on a native task thread. `load_into` shows a memory
+//! cache hit at once on a narrow fast path (#627, `fast_hit`).
+use super::components::{ComponentRegistry, default_key};
 use super::dispatch::{self, DEFAULT_MAX_WORKERS, Dispatcher, RequestHandle, Ticket, WakerRegistration};
-use super::intercept::{Chain, Interceptor};
+use super::intercept::{self, Chain, Interceptor};
 use super::listener::{EventListener, EventListenerFactory, NoEvents, SharedListener};
-use super::memory::MemoryCache;
-use super::request::{ImageData, ImageRequest};
-use super::result::{ErrorResult, ImageResult, LoadError};
+use super::memory::{self, MemoryCache, RealMemoryCache, TryGet};
+use super::request::{ImageData, ImageRequest, Options, SizeSpec};
+use super::result::{ErrorResult, ImageResult, LoadError, SuccessResult};
 use super::slot::ImageSlot;
 use std::sync::Arc;
 
@@ -51,9 +52,17 @@ impl ImageLoaderBuilder {
         self.interceptors.push(Arc::new(interceptor));
         self
     }
-    /// The memory cache. #627 adds Ruwel's own cache and makes it the default.
+    /// The memory cache. The default is a [`RealMemoryCache`] of
+    /// [`DEFAULT_MEMORY_CACHE_BYTES`](super::DEFAULT_MEMORY_CACHE_BYTES).
     pub fn memory_cache(mut self, cache: Arc<dyn MemoryCache>) -> Self {
         self.memory_cache = Some(cache);
+        self
+    }
+    /// A [`RealMemoryCache`] whose strong level holds at most `bytes`.
+    pub fn memory_cache_bytes(self, bytes: u64) -> Self { self.memory_cache(Arc::new(RealMemoryCache::new(bytes))) }
+    /// No memory cache. Coil's `memoryCache(null)`.
+    pub fn no_memory_cache(mut self) -> Self {
+        self.memory_cache = None;
         self
     }
     /// One listener for every request.
@@ -77,8 +86,9 @@ impl ImageLoaderBuilder {
 pub enum LoadStart {
     /// The slot already had an equal request. Nothing started.
     Unchanged,
-    /// The request was queued under this generation of the slot.
-    Started { generation: u64, handle: RequestHandle },
+    /// The request started under this generation of the slot. With `memory_cache_hit`, the slot
+    /// already shows the image from the memory cache, and the handle only fires its events.
+    Started { generation: u64, handle: RequestHandle, memory_cache_hit: bool },
 }
 
 impl LoadStart {
@@ -99,12 +109,13 @@ impl LoadStart {
 }
 
 impl ImageLoader {
-    /// A loader with no components, no interceptors, no memory cache and no listener.
+    /// A loader with no components, no interceptors and no listener, and a memory cache of
+    /// [`DEFAULT_MEMORY_CACHE_BYTES`](super::DEFAULT_MEMORY_CACHE_BYTES).
     pub fn builder() -> ImageLoaderBuilder {
         ImageLoaderBuilder {
             components: ComponentRegistry::new(),
             interceptors: Vec::new(),
-            memory_cache: None,
+            memory_cache: Some(Arc::new(RealMemoryCache::default())),
             listeners: Arc::new(SharedListener(Arc::new(NoEvents))),
             max_workers: DEFAULT_MAX_WORKERS,
         }
@@ -152,13 +163,91 @@ impl ImageLoader {
     /// Queues `request` for `slot`, unless the slot already has an equal request, and returns at
     /// once. A new request cancels the slot's old one. A worker writes the loading state and then
     /// the result into the slot, as a Coil `Target` gets them, and wakes every registered window.
+    ///
+    /// A memory cache hit on the fast path is in the slot when this returns: see
+    /// [`fast_hit`](Self::fast_hit).
     pub fn load_into(&self, slot: &ImageSlot, request: ImageRequest) -> LoadStart {
         let retry = !self.is_shut_down();
-        let started = slot.begin_with(&request, retry, |generation| self.0.dispatcher.enqueue(self, request.clone(), Some((slot, generation)), None));
+        let mut memory_cache_hit = false;
+        let started = slot.begin_with(&request, retry, |generation| match self.fast_hit(&request) {
+            Some(hit) => {
+                memory_cache_hit = slot.finish(generation, &ImageResult::Success(hit.clone()));
+                self.0.dispatcher.enqueue_events(self, hit, slot, generation)
+            }
+            None => self.0.dispatcher.enqueue(self, request.clone(), Some((slot, generation)), None),
+        });
         match started {
             None => LoadStart::Unchanged,
-            Some((generation, handle)) => LoadStart::Started { generation, handle },
+            Some((generation, handle)) => {
+                if memory_cache_hit {
+                    self.wake_windows();
+                }
+                LoadStart::Started { generation, handle, memory_cache_hit }
+            }
         }
+    }
+
+    /// The fast path (#625, "Memory cache hits in the first frame"): a memory cache hit that a view
+    /// can show at once, because finding it runs no user code, does no I/O and never waits. It
+    /// applies only when all of these hold:
+    /// - the data is not null, and the loader has no interceptors and no mappers, and has not shut
+    ///   down;
+    /// - the size is fixed or original, and the memory cache policy allows reads;
+    /// - the request has no private headers, no placeholder key, and may use the memory cache;
+    /// - the key needs no keyer of the app's: the request gives its own memory cache key, or it is
+    ///   a URL or a resource and the app added no keyer;
+    /// - the cache's lock is free: the view only tries it;
+    /// - the value has no varied headers, and is valid for the request's size and partition.
+    ///
+    /// Every other request goes to the queue.
+    pub fn fast_hit(&self, request: &ImageRequest) -> Option<SuccessResult> {
+        // Only a fixed or original size takes the fast path, as #625 asks.
+        let (SizeSpec::Original | SizeSpec::Fixed(_)) = request.size else { return None };
+        let size = request.size.resolve();
+        let ready = !matches!(request.data, ImageData::Null)
+            && self.0.interceptors.is_empty()
+            && !self.0.components.has_mappers()
+            && !self.is_shut_down()
+            && request.memory_cache_policy.read_enabled()
+            && !request.has_private_headers()
+            && request.placeholder_memory_cache_key.is_none()
+            && intercept::may_use_memory_cache(request);
+        if !ready {
+            return None;
+        }
+        let base = match &request.memory_cache_key {
+            Some(key) => key.clone(),
+            None if !self.0.components.has_keyers() => default_key(&request.data)?,
+            None => return None,
+        };
+        let key = intercept::full_key(request, base);
+        let TryGet::Hit(value) = self.memory_cache()?.try_get(&key) else { return None };
+        if !value.vary.is_empty() || !memory::is_valid(request, &key, &value, size, request.scale) {
+            return None;
+        }
+        Some(intercept::hit(request.clone(), Some(key), value, false))
+    }
+
+    /// Fires a fast-path hit's events on a worker: the events a queued memory cache hit fires,
+    /// in Coil's order, so a listener cannot tell the two apart.
+    pub(super) fn replay_fast_hit(&self, hit: SuccessResult) {
+        let request = hit.request.clone();
+        let listener = self.0.listeners.create(&request);
+        listener.on_start(&request);
+        if let Some(l) = &request.listener {
+            l.on_start(&request);
+        }
+        listener.resolve_size_start(&request, &request.size);
+        listener.resolve_size_end(&request, request.size.resolve());
+        listener.map_start(&request, &request.data);
+        listener.map_end(&request, &request.data);
+        if request.memory_cache_key.is_none() {
+            let options = Options::new(&request, request.size.resolve());
+            listener.key_start(&request, &request.data);
+            let key = self.0.components.key(&request.data, &options);
+            listener.key_end(&request, key.as_deref());
+        }
+        fire_result(&ImageResult::Success(hit), &*listener);
     }
 
     /// Registers a window's waker. A worker calls every registered waker after it changes a slot,
@@ -194,8 +283,13 @@ impl ImageLoader {
         }
 
         // The placeholder, then the start events (`RealImageLoader.kt:120-124`).
+        // The placeholder key is read in the request's own partition, so another user's image never
+        // shows while this request loads (#627).
         let placeholder = match (&request.placeholder_memory_cache_key, self.memory_cache()) {
-            (Some(key), Some(cache)) => cache.get(key).map(|v| v.image),
+            (Some(key), Some(cache)) => {
+                let key = super::MemoryCacheKey { partition: request.partition.clone(), ..key.clone() };
+                cache.get(&key).map(|v| v.image.clone())
+            }
             _ => None,
         };
         let is_placeholder_cached = placeholder.is_some();

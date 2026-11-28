@@ -1,6 +1,7 @@
 //! What a request ends with: [`ImageResult`], [`DataSource`] and [`LoadError`]. Mirrors Coil
 //! 3.2.0's `SuccessResult`, `ErrorResult` and `DataSource`.
-use super::memory::MemoryCacheKey;
+use super::memory::{MemoryCacheKey, MemoryCacheValue};
+use std::sync::Arc;
 use super::request::ImageRequest;
 use rune::Image;
 use std::fmt;
@@ -80,6 +81,10 @@ pub struct SuccessResult {
     /// True when the source is animated and the image is its first frame only: animation was off,
     /// or the source did not fit the target and the maximum size (#628).
     pub is_still_frame: bool,
+    /// The memory cache's value for this image, when the cache has it. While the result, or a
+    /// slot that shows it, holds this, the cache's weak level still finds the image after the
+    /// strong level evicts it (#627).
+    pub cache_hold: Option<Arc<MemoryCacheValue>>,
 }
 
 /// A request that failed. Coil's `ErrorResult`. The error image is the view's choice (#634).

@@ -187,7 +187,7 @@ fn a_cancel_while_running_drops_the_result() {
     assert!(!events.iter().any(|e| e.starts_with("onSuccess") || e.starts_with("onError") || e.starts_with("request.onSuccess")), "{events:?}");
     assert_eq!(events[events.len() - 2..], ["onCancel", "request.onCancel"]);
     assert!(matches!(slot.state(), ImageState::Cancelled));
-    assert!(rig.cache.0.lock().unwrap().is_empty(), "a cancelled request writes no cache");
+    assert!(rig.cache.keys().is_empty(), "a cancelled request writes no cache");
 }
 
 /// Cancelled after its result: nothing changes and no event fires (`OneShotDisposable.dispose`).

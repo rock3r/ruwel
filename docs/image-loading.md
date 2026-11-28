@@ -4,26 +4,28 @@ Ruwel's image loader follows Coil 3, the loader that Jewel's Markdown images use
 uses Coil 3.2.0, so Ruwel matches Coil 3.2.0's steps and events. The epic is
 [#625](https://github.com/rock3r/ruwel/issues/625).
 
-This guide covers the first three parts:
+This guide covers the first four parts:
 
 - [#626](https://github.com/rock3r/ruwel/issues/626): requests, the loader and its components,
   interceptors, event listeners, slots, and how the pipeline follows Coil;
 - [#645](https://github.com/rock3r/ruwel/issues/645): the dispatcher, which runs requests off the UI
   thread, cancellation, delivery to every window, and the showcase's Image loading page;
 - [#628](https://github.com/rock3r/ruwel/issues/628): size resolution. The `RuneDecoder` reads each
-  source's size from its header and decodes it at the size the request needs.
+  source's size from its header and decodes it at the size the request needs;
+- [#627](https://github.com/rock3r/ruwel/issues/627): the memory cache, its keys, and the
+  partitions that keep users apart.
 
 The code is in `rune-intui/src/ruwel/image/`. Later issues add the rest:
 
 | Issue | Adds |
 | --- | --- |
-| [#627](https://github.com/rock3r/ruwel/issues/627) | The memory cache, and partitions from private headers |
 | [#630](https://github.com/rock3r/ruwel/issues/630) | Fetchers for files, bytes, `data:` URLs and resources |
 | [#634](https://github.com/rock3r/ruwel/issues/634) | `async_image`, presentations, and its own showcase sections |
 | [#647](https://github.com/rock3r/ruwel/issues/647) | The view that fills in `SizeSpec::FromLayout` from the element's layout |
 
-Until then the loader has no built-in fetchers or memory cache. An app or a test adds its own.
-The one built-in component is the `RuneDecoderFactory`, which an app adds to its components.
+Until then the loader has no built-in fetchers. An app or a test adds its own. The one built-in
+decoder is the `RuneDecoderFactory`, which an app adds to its components. The loader has a memory
+cache of 64 MiB by default, and default keyers for URLs and resources.
 
 ## Use the loader
 
@@ -40,7 +42,7 @@ let loader = ImageLoader::builder()
             .add_fetcher_factory(MyFetcherFactory)
             .add_decoder_factory(MyDecoderFactory),
     )
-    .memory_cache(cache)          // any `Arc<dyn MemoryCache>`
+    .memory_cache_bytes(32 << 20) // the default is 64 MiB; `no_memory_cache()` turns it off
     .interceptor(Logging)
     .event_listener(Arc::new(Timings::default()))
     .build();
@@ -75,7 +77,9 @@ A request carries:
 | `disk_cache_key` | none | Used by the disk cache (#632) |
 | `placeholder_memory_cache_key` | none | An image from the memory cache to show while the request loads |
 | `memory_cache_policy`, `disk_cache_policy`, `network_cache_policy` | `Enabled` | Turn reads and writes on or off |
-| `partition` | none | Keeps one user's results away from another's. It is part of every memory cache key, so a request never gets an image that another partition cached |
+| `partition` | none | Keeps one user's results away from another's. It is part of every memory cache key, so a request never gets an image that another partition cached. Private headers add to it (see [Partitions](#partitions)) |
+| `method`, `body`, headers | `GET`, none, none | The HTTP request. A fetcher reads them from its `Options`. Only a `GET` with no body uses the caches by default |
+| `animate` | `false` | Plays an animated image. The memory cache keeps a still result apart from an animated one |
 | `fetcher_factory`, `decoder_factory` | none | A factory that goes before the loader's own, for this request only |
 | `extras` | empty | Values that components read, by `ExtraKey`. `max_size` and `animate` are extras |
 | `listener` | none | Hears this request's start, success and error |
@@ -88,7 +92,9 @@ Each component checks the data itself, and returns `None` when it does not apply
 
 - A `Mapper` turns data into other data, such as a resource name into a URL. Every mapper runs, in
   order, on the data that the one before returned.
-- A `Keyer` makes the memory cache key. The first key wins. Data with no key is not cached.
+- A `Keyer` makes the memory cache key. The first key wins. After the app's keyers come the
+  default ones: a URL's key is the URL, and a resource's key is `resource:<name>`. Data with no key
+  is not cached.
 - A `FetcherFactory` makes a `Fetcher` for data it supports. The fetcher returns encoded bytes
   (`FetchResult::Source`) or an image that is already decoded (`FetchResult::Image`).
 - A `DecoderFactory` makes a `Decoder` for bytes it supports. The decoder returns an image.
@@ -174,6 +180,143 @@ The request's factory goes before the loader's. Two requests with their own fact
 only when both use the same `Arc`, or when both factories return the same `identity()`. Declare an
 identity if you build the factory again in each view run; otherwise every run is a new request.
 
+### The memory cache
+
+The loader keeps decoded images in a `RealMemoryCache`, as Coil's `RealMemoryCache` does. It has two
+levels:
+
+- **A strong LRU, limited by bytes.** The default limit is 64 MiB. A still image counts as
+  width × height × 4 × 2 bytes, from its decoded size. That bounds the pixel bytes of its mips,
+  which are at most twice the image. It does not count other memory, such as GPU textures. An image
+  that still decodes counts as 0 bytes until its size is known.
+- **A weak level.** When the LRU evicts a value, the value stays reachable while a Ruwel result or
+  a slot still holds it. A Rune element that only draws the image does not keep it reachable,
+  because the element holds Rune's pixels and not the cache's value.
+
+```rust
+let cache = Arc::new(RealMemoryCache::new(32 << 20));
+let loader = ImageLoader::builder().memory_cache(cache.clone()).build();
+
+cache.remove(&key);         // from both levels
+cache.trim_to_size(8 << 20); // evict from the LRU; evicted values move to the weak level
+cache.clear();              // empty both levels
+let stats = cache.stats();  // entries, bytes, hits and misses
+```
+
+These values are not kept in the strong level, only in the weak one:
+
+- a value larger than the whole limit, as in Coil;
+- an image that plays an animation, until #641 can count an animation's bytes. The decoder says
+  whether it plays (`DecodeResult::is_animated`). A still image, or an animation decoded as its first
+  frame, is kept strongly even with `animate(true)`. A fetcher's own image cannot say, so with
+  `animate(true)` it counts as playing.
+
+A cached value answers a request only when it gives what a fresh load of that request would give.
+Ruwel checks this in two ways, depending on what the decoder reported.
+
+**The decoder reported its source.** Ruwel's own decoder reports the source it planned from
+(`DecodeResult::source`). The cache then plans a fresh decode with the decoder's own rule
+(`sizing::plan`), from every request field the decoder reads: size, `Scale`, precision, `max_size`
+and `animate`. The cached value answers only when both of these hold:
+
+- the fresh decode would play it the same way: a playing animation, a still first frame, or a
+  still image;
+- the fresh decode would give the same size, within one pixel. For an inexact request, the value
+  may also be larger, as Coil's `Precision.INEXACT` allows.
+
+**The decoder did not report a source.** This happens for a fetcher's own image, a custom
+decoder, and a format whose header Ruwel cannot read. The cache then uses Coil's rules
+(`MemoryCacheService.isCacheValueValidForSize`):
+
+| Cached value | Request | Valid when |
+| --- | --- | --- |
+| Not sampled | Original size, or inexact precision | Always, if the value fits `max_size` |
+| Sampled | Original size | Never |
+| Any | Exact precision | The size matches, with one pixel of tolerance |
+| Any | Inexact precision | The value is the target size or larger, with one pixel of tolerance |
+| A raster that was not sampled | A larger exact size | Always. Rune never decodes more pixels than the source has |
+| An SVG | A larger exact size | Never. An SVG rasterizes again at the larger size |
+
+`Scale` decides which side these rules compare, as in Coil. `max_size` limits only a defined side,
+as the decoder does.
+
+In both cases, a key with a size (for transformations, #642) answers only that exact size, and a
+value with `Vary` hashes answers only a request with equal hashes.
+
+The test `cache_warmth_never_changes_what_a_request_gives` checks the first case end to end. It
+loads every ordered pair of 15 request rows, with animation off and on, for a still PNG, an
+animated GIF and an SVG: 1,350 pairs. In each pair, the second request must give what a fresh load
+gives.
+
+### Cache keys
+
+A memory cache key holds:
+
+- the request's own `memory_cache_key`, or else the keyers' key;
+- the request's `memory_cache_key_extras`;
+- the declared `identity()` of a request's own fetcher and decoder factories, as the extras
+  `ruwel#fetcher` and `ruwel#decoder`;
+- `ruwel#animated` for a request with animation on;
+- the request's partition.
+
+Some requests do not use the memory cache. They get no key and fire no key events:
+
+- a request with another method than `GET`, or with a body, unless it gives its own
+  `memory_cache_key`;
+- a request with its own fetcher or decoder factory that declares no identity, unless it gives its
+  own `memory_cache_key`;
+- data that no keyer keys, such as files, bytes and custom data until #630.
+
+### Partitions
+
+The partition keeps users apart in every cache. A request gets one in two ways:
+
+- The app gives one with `partition("session-42")`, such as a session identity. When the user
+  changes, the app changes the partition.
+- A request with a private header gets one from a SHA-256 hash of the private headers' names and
+  values. The private headers are `Authorization`, `Cookie` and `Proxy-Authorization`, and any
+  header that the app marks with `private_header(name)`.
+
+When both apply, the partition holds both: `session-42+private-headers:sha256:<hash>`. Header names
+are not case-sensitive. The partition and the caches keep only the hash, never a header's value.
+
+```rust
+let alice = ImageRequest::new(url.clone()).header("Authorization", alice_token);
+let bob = ImageRequest::new(url).header("Authorization", bob_token);
+// Different partitions: Bob never gets Alice's cached image.
+```
+
+A request's placeholder key is read in the request's own partition, so another user's image never
+shows while a request loads.
+
+### `Vary`
+
+A fetcher reports a response's `Vary` header in `SourceFetchResult::vary`, for example
+`Vary::parse("Accept-Language")`. The memory cache then keeps a SHA-256 hash of each varied request
+header's value, never the value. The cached value answers only a request with equal hashes.
+
+A response is not cached when it varies on `*`, or on a header that Ruwel cannot always see. That is
+`Cookie`, which the browser can set on the web.
+
+### The fast path
+
+`load_into` can show a memory cache hit before it returns, so the image is in the same frame as the
+request. This is Coil's immediate dispatch of a cache hit, on a narrow path. The view takes it only
+when all of these hold:
+
+- the loader has no interceptors and no mappers, and has not shut down;
+- the size is fixed or original, and the memory cache policy allows reads;
+- the request has no private headers and no placeholder key, and may use the memory cache;
+- the key needs no keyer of the app's: the request gives its own key, or it is a URL or a
+  resource and the app added no keyer;
+- the cache's lock is free. The view only tries the lock, and never waits;
+- the cached value has no varied headers, and its size fits.
+
+On the fast path, `load_into` returns `Started { memory_cache_hit: true, .. }`, and the slot
+already shows the image. A worker fires the hit's events later, the same events as a queued hit.
+So no user code runs in the view. Every other request goes to the queue, where interceptors and
+listeners see it as before.
+
 ### Interceptors
 
 An interceptor wraps everything after it, the memory cache included. It can:
@@ -238,7 +381,7 @@ let snapshot = slot.snapshot();   // request, partition, generation, revision, s
   slot keeps the newest generation's request. Dropping the last clone of the slot cancels its
   request too.
 - `last_good` is the newest image that loaded. A request in another partition clears it, and the
-  state, at once.
+  state, at once. While the slot holds it, the memory cache's weak level still finds it.
 - `try_snapshot` never waits for the lock, so a view can use it.
 
 ### Run requests off the UI thread
@@ -297,11 +440,11 @@ the waker.
 
 The showcase's Image loading page loads three images from a fetcher that waits 0.6, 1.2 and 1.8 s.
 Its loader runs two requests at once, so the third waits in the queue. The page has Load and Cancel
-buttons and the loader's event log.
+buttons, a memory cache panel and the loader's event log.
 
-| Loading | Done | Cancelled |
-| --- | --- | --- |
-| ![Red and Green load with spinners; Blue waits in the queue](img/image-loading-loading.png) | ![All three images loaded, with their events in the log](img/image-loading-done.png) | ![All three requests cancelled; the log shows onCancel for each](img/image-loading-cancelled.png) |
+The cache panel shows the cache's entries, bytes, hits and misses, and has a Clear cache button.
+Each Load is a new request for the same URLs, so a second Load hits the cache. The images then show
+in the same frame, through the fast path, and their tiles say "From cache".
 
 Below the log, the page loads five sources at the size of their 64-point tiles, 128 px at 2x.
 Each tile shows the source size and the loaded size. The JPEG has an EXIF orientation, and loads
@@ -310,11 +453,15 @@ second GIF has a maximum size of 64 px, so it loads as a still first frame.
 
 ![The sizing row: five sources with their source and loaded sizes](img/image-loading-sizes.png)
 
-The scenes are `image-loading` (the sizing row), `image-loading-done`, `image-loading-cancelled` and
-`image-loading-done-dark`:
+| Loading | Done | Cancelled | From the cache |
+| --- | --- | --- | --- |
+| ![Red and Green load with spinners; Blue waits in the queue](img/image-loading-loading.png) | ![All three images loaded, with their events in the log](img/image-loading-done.png) | ![All three requests cancelled; the log shows onCancel for each](img/image-loading-cancelled.png) | ![The second Load: all three images from the memory cache, 3 entries and 3 hits](img/image-loading-cached.png) |
+
+The scenes are `image-loading` (the sizing row), `image-loading-loading`, `image-loading-done`,
+`image-loading-cancelled`, `image-loading-cached` and `image-loading-done-dark`:
 
 ```sh
-cargo run --bin showcase -- --snap out.png --scene image-loading-done --scale 2 --size 720x660
+cargo run --bin showcase -- --snap out.png --scene image-loading-cached --scale 2 --size 720x700
 cargo run --bin showcase -- --snap sizes.png --scene image-loading --scale 2 --size 720x1100
 ```
 
@@ -360,6 +507,8 @@ Each step is one function:
 | Map | `intercept.rs`, `engine` | `intercept/EngineInterceptor.kt:60-63` |
 | Key | `intercept.rs`, `memory_cache_key` | `memory/MemoryCacheService.kt:34-61` |
 | Memory cache read | `intercept.rs`, `engine` | `intercept/EngineInterceptor.kt:65-72` |
+| Size check of a cached value | `memory.rs`, `is_valid` | `memory/MemoryCacheService.kt:78-165` |
+| Strong and weak levels | `memory.rs`, `RealMemoryCache` | `memory/RealMemoryCache.kt`, `memory/StrongMemoryCache.kt`, `memory/WeakMemoryCache.kt` |
 | A request's own factories first | `components.rs`, `with_first` | `intercept/EngineInterceptor.kt:118-123` |
 | Fetch loop | `intercept.rs`, `execute` | `intercept/EngineInterceptor.kt:153-184` |
 | Decoded fetch result skips decoders | `intercept.rs`, `execute` | `intercept/EngineInterceptor.kt:133-140` |
@@ -480,6 +629,9 @@ Other rules, all as in Coil 3.2.0:
 - A step that fails fires no end event for that step.
 - A request with its own memory cache key fires no key events.
 
+A fast-path hit fires the same events as a queued memory cache hit, on a worker, after the slot
+shows the image.
+
 The tests in `rune-intui/src/ruwel/image/tests.rs` record these orders and compare them with
 Coil's. Each test names the Coil lines it follows.
 
@@ -490,7 +642,6 @@ Coil's. Each test names the Coil lines it follows.
 | Every memory cache key holds the request's partition, also a request's own key. Coil's keys have no partition | Two users' requests for the same URL must not share a cached image (#625, "Request identity and isolation") | #626 |
 | Data is an `ImageData` enum. Components check the data themselves, where Coil filters by class first | Rust has no runtime class. `ImageData::Custom` holds any other type | #626 |
 | A request's equality leaves out its listener, and compares its own factories by `Arc` or by a declared identity | A view builds the request again on each run. A new closure must not start a new load | #626 |
-| No memory cache size check yet. Any value under the key is a hit | The size rules come with the memory cache | #627 |
 | The size resolves at once. `SizeSpec::FromLayout` carries the size the view measured; Coil's `ConstraintsSizeResolver` suspends until layout | The view measures before it makes the request | #647 |
 | Exact precision never decodes more pixels than a raster source has. Coil scales up. The image scales up when it draws | Rune's `load_scaled` never scales a raster up | #628 |
 | The shorter side is rounded. Coil truncates it, so it can be 1 px smaller | Rune's `scaled_dimensions` and SVG rasterizer round | #628 |
@@ -500,6 +651,15 @@ Coil's. Each test names the Coil lines it follows.
 | A source whose header the `image` crate cannot read, such as AVIF or ICNS, decodes at the maximum size, with no source size | Ruwel needs the header to plan; Rune can still decode these formats | #628 |
 | On the web, a decoded image can still be pending when the result arrives | Nothing may wait on the web. Rune wakes the cache's waker when it is ready | #628 |
 | Animation is off by default, and `animate(true)` plays an animation that fits. Coil on desktop shows only the first frame | Rune can play GIF, WebP and APNG | #628 |
+| The memory cache's default limit is a fixed 64 MiB. Coil 3.2.0 takes a share of the memory it assumes on the JVM | Rust has no heap limit to take a share of | #627 |
+| A full-size raster in the cache is valid for a larger exact request. Coil decodes again, larger | Rune never decodes more pixels than the source has, so a new decode gives the same pixels | #627 |
+| Images that play an animation are kept only in the weak level | Ruwel cannot count an animation's bytes until #641 | #641 |
+| URLs and resources have default keyers. Files, bytes and custom data have none yet | Their keys come with their fetchers | #630 |
+| Requests with private headers, or with a partition, never share a memory cache entry with other requests. A non-`GET` request, or one with a body, is not cached unless it gives its own key. A response with `Vary` is reused only for equal header hashes. Coil keys only by URL | Two users' requests for the same URL must not share a cached image (#625, "Request identity and isolation") | #627 |
+| A memory cache hit shows in the first frame only on the fast path. Otherwise it shows after a worker runs | A view must not wait for the queue, and must not run user code | #627 |
+| The weak level keeps one value for each key, and drops dead entries every 10 writes. Coil's weak cache can keep several images for one key | One value is enough without hardware bitmaps or several sizes in flight | #627 |
+| No `allowHardware` check in the size rules | Ruwel has no hardware bitmaps | #627 |
+| When the decoder reports its source, the cache plans a fresh decode and reuses a value only if the fresh decode would give the same playback and size. Coil 3.2.0 compares sizes only, with `maxBitmapSize` applied to bitmaps and after the full-size shortcut | A hit must give what a fresh load gives. Coil's size rules let a cached value ignore `max_size`, an SVG's limit or the playback rule | #627 |
 | No transformations, so `transformStart` and `transformEnd` never fire | Pixel transformations are deferred | #642 |
 | A cancel reports `Cancelled` to the slot. Coil does not tell the target | A view must stop its loading indicator | #645 |
 | A request cancelled while queued fires `onCancel` with no `onStart`. In Coil, an enqueued request starts on the main thread at once, so its `onStart` fires first | Listeners run on the workers, never on the UI thread; a queued request has not started | #645 |

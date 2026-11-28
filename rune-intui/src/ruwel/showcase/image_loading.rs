@@ -1,6 +1,8 @@
 //! The showcase's Image loading page (#645): three images from a fetcher with a set delay, a
-//! Load and a Cancel button, and an event log. Below them, five sources decoded at the size of
-//! their tile, with each one's source size and loaded size (#628). The loader runs the requests on its workers,
+//! Load and a Cancel button, and an event log. A cache panel (#627) shows the memory cache's
+//! entries, bytes, hits and misses, with a Clear button: a second Load hits the cache, and shows
+//! the images in the same frame, through the fast path. Below them, five sources decoded at the
+//! size of their tile, with each one's source size and loaded size (#628). The loader runs the requests on its workers,
 //! writes each result into its slot and wakes the window; the page's `poll` sees the slots'
 //! revisions move and runs the view again.
 //!
@@ -10,9 +12,9 @@
 use crate::ruwel::button::button_tx;
 use crate::ruwel::circular_progress::circular_progress_indicator;
 use crate::ruwel::image::{
-    ComponentRegistry, DataSource, EventListener, FetchResult, Fetcher, FetcherFactory, ImageData, ImageLoader, ImageRequest, ImageSlot,
-    ImageSource, ImageState, LoadError, Options, RuneDecoderFactory, Size, SizeSpec, SourceFetchResult, SuccessResult, ErrorResult,
-    WakerRegistration,
+    ComponentRegistry, DataSource, EventListener, ExtraKey, FetchResult, Fetcher, FetcherFactory, ImageData, ImageLoader, ImageRequest, ImageSlot,
+    ImageSource, ImageState, LoadError, MemoryCache, MemoryCacheStats, Options, RealMemoryCache, RuneDecoderFactory, Size, SizeSpec, SourceFetchResult,
+    SuccessResult, ErrorResult, Vary, WakerRegistration,
 };
 use crate::ruwel::{ButtonKind, HasIx, Theme};
 use rune::{El, Image, ImageCache, SurfaceFit, Waker, col, el, row, text};
@@ -105,7 +107,7 @@ impl FetcherFactory for SizeFetchers {
 impl Fetcher for SizeFetcher {
     fn fetch(&mut self) -> Result<Option<FetchResult>, LoadError> {
         let mime = (self.0 == 2).then(|| "image/svg+xml".to_string());
-        Ok(Some(FetchResult::Source(SourceFetchResult { source: ImageSource::Bytes(size_source(self.0).into()), mime_type: mime, data_source: DataSource::Memory })))
+        Ok(Some(FetchResult::Source(SourceFetchResult { source: ImageSource::Bytes(size_source(self.0).into()), mime_type: mime, data_source: DataSource::Memory, vary: Vary::None })))
     }
 }
 
@@ -148,7 +150,7 @@ impl SharedLog {
     }
 }
 
-/// The image's name, from its URL `demo://<name>/<round>`.
+/// The image's name, from its URL `demo://<name>`.
 fn name(request: &ImageRequest) -> String {
     match &request.data {
         ImageData::Url(url) => url.trim_start_matches("demo://").split('/').next().unwrap_or("").to_string(),
@@ -156,18 +158,32 @@ fn name(request: &ImageRequest) -> String {
     }
 }
 
+/// A data source as the page writes it.
+fn source_name(source: DataSource) -> &'static str {
+    match source {
+        DataSource::MemoryCache => "memory cache",
+        DataSource::Memory => "memory",
+        DataSource::Disk => "disk",
+        DataSource::Network => "network",
+    }
+}
+
+/// Each Load is a new request for the same URL: the round is an extra, which is part of the
+/// request's equality but not of its memory cache key. So a second Load hits the cache.
+const ROUND: ExtraKey<u32> = ExtraKey::new("showcase.round", || 0);
+
 /// Writes the events the page shows. It runs on the loader's workers.
 struct LogListener(SharedLog);
 impl EventListener for LogListener {
     fn on_start(&self, r: &ImageRequest) { self.0.push(r, "onStart") }
     fn fetch_start(&self, r: &ImageRequest, _: &dyn Fetcher, _: &Options) { self.0.push(r, "fetchStart") }
     fn fetch_end(&self, r: &ImageRequest, _: &dyn Fetcher, _: &Options, _: Option<&FetchResult>) { self.0.push(r, "fetchEnd") }
-    fn on_success(&self, r: &ImageRequest, _: &SuccessResult) { self.0.push(r, "onSuccess") }
+    fn on_success(&self, r: &ImageRequest, s: &SuccessResult) { self.0.push(r, &format!("onSuccess ({})", source_name(s.data_source))) }
     fn on_error(&self, r: &ImageRequest, e: &ErrorResult) { self.0.push(r, &format!("onError: {}", e.error)) }
     fn on_cancel(&self, r: &ImageRequest) { self.0.push(r, "onCancel") }
 }
 
-/// Fetches `demo://<name>/<round>` after the image's delay, as a solid image of its colour. It
+/// Fetches `demo://<name>` after the image's delay, as a solid image of its colour. It
 /// sleeps in short steps and stops early when the request is cancelled.
 struct DelayFetchers {
     images: Arc<ImageCache>,
@@ -215,6 +231,8 @@ impl Fetcher for DelayFetcher {
 pub enum Stage {
     Loading,
     Done,
+    /// Loaded twice: the second Load hits the memory cache.
+    Cached,
     Cancelled,
 }
 
@@ -222,6 +240,8 @@ pub enum Stage {
 /// with the first request.
 pub struct ImageLoadingState {
     pub loader: ImageLoader,
+    /// The loader's memory cache, for the cache panel.
+    pub cache: Arc<RealMemoryCache>,
     pub slots: [ImageSlot; 3],
     /// The sizing row's slots.
     pub size_slots: [ImageSlot; 5],
@@ -229,8 +249,8 @@ pub struct ImageLoadingState {
     cache_waker: Arc<Mutex<Option<Waker>>>,
     log: SharedLog,
     round: u32,
-    /// What the view last showed: the log's total and each slot's revision.
-    seen: (u64, [u64; 8]),
+    /// What the view last showed: the log's total, each slot's revision and the cache's stats.
+    seen: (u64, [u64; 8], MemoryCacheStats),
     registration: Option<WakerRegistration>,
     hold: Arc<AtomicBool>,
 }
@@ -250,12 +270,14 @@ impl Default for ImageLoadingState {
             .add_fetcher_factory(DelayFetchers { images: images.clone(), hold: hold.clone() })
             .add_fetcher_factory(SizeFetchers)
             .add_decoder_factory(RuneDecoderFactory::new(images));
+        let cache = Arc::new(RealMemoryCache::default());
         let loader = ImageLoader::builder()
+            .memory_cache(cache.clone())
             .components(components)
             .event_listener(Arc::new(LogListener(log.clone())))
             .max_workers(WORKERS)
             .build();
-        ImageLoadingState { loader, slots: Default::default(), size_slots: Default::default(), cache_waker, log, round: 0, seen: (0, [0; 8]), registration: None, hold }
+        ImageLoadingState { loader, cache, slots: Default::default(), size_slots: Default::default(), cache_waker, log, round: 0, seen: Default::default(), registration: None, hold }
     }
 }
 
@@ -287,13 +309,17 @@ impl ImageLoadingState {
         self.poll();
     }
 
-    /// Loads the three images again, each under a new generation of its slot.
+    /// Loads the three images again, each under a new generation of its slot. Images that the
+    /// memory cache has show at once.
     pub fn load(&mut self) {
         self.round += 1;
         for (slot, (_, name, _, _)) in self.slots.iter().zip(IMAGES) {
-            self.loader.load_into(slot, ImageRequest::new(format!("demo://{}/{}", name.to_lowercase(), self.round)));
+            self.loader.load_into(slot, ImageRequest::new(format!("demo://{}", name.to_lowercase())).extra(&ROUND, self.round));
         }
     }
+
+    /// Empties the memory cache, so the next Load fetches again.
+    pub fn clear_cache(&self) { self.cache.clear() }
 
     /// Cancels the requests that have not ended.
     pub fn cancel(&self) {
@@ -316,6 +342,11 @@ impl ImageLoadingState {
         match stage {
             Stage::Loading => self.settle(|s| s.slots[..2].iter().all(|slot| matches!(slot.state(), ImageState::Loading { .. }))),
             Stage::Done => self.settle(|s| s.slots.iter().all(|slot| matches!(slot.state(), ImageState::Success { .. }))),
+            Stage::Cached => {
+                self.settle(|s| s.slots.iter().all(|slot| matches!(slot.state(), ImageState::Success { .. })));
+                self.load();
+                self.settle(|s| s.log_lines().iter().filter(|l| l.ends_with("(memory cache)")).count() == 3);
+            }
             Stage::Cancelled => {
                 self.cancel();
                 self.settle(|s| s.log_lines().iter().filter(|l| l.ends_with("onCancel")).count() == 3);
@@ -340,7 +371,7 @@ impl ImageLoadingState {
     /// The poll hook: true when a slot or the log moved since the last poll.
     pub fn poll(&mut self) -> bool {
         let total = self.log.0.lock().unwrap_or_else(|e| e.into_inner()).total;
-        let seen = (total, std::array::from_fn(|i| self.slots.get(i).unwrap_or_else(|| &self.size_slots[i - 3]).revision()));
+        let seen = (total, std::array::from_fn(|i| self.slots.get(i).unwrap_or_else(|| &self.size_slots[i - 3]).revision()), self.cache.stats());
         std::mem::replace(&mut self.seen, seen) != seen
     }
 }
@@ -355,6 +386,7 @@ fn tile(t: &Theme, key: &'static str, name: &'static str, snapshot: Option<&crat
         None | Some(ImageState::Empty) if queued => ("Queued", None),
         None | Some(ImageState::Empty) => ("Not loaded", None),
         Some(ImageState::Loading { .. }) => ("Loading", None),
+        Some(ImageState::Success { image, data_source: DataSource::MemoryCache, .. }) => ("From cache", Some(image)),
         Some(ImageState::Success { image, .. }) => ("Done", Some(image)),
         Some(ImageState::Error { .. }) => ("Failed", None),
         Some(ImageState::Cancelled) => ("Cancelled", None),
@@ -440,12 +472,23 @@ pub fn page<S: HasIx>(s: &S, state: &ImageLoadingState, t: &Theme, get: fn(&mut 
     for line in lines {
         log = log.child(text(line).font(t.body()).rounded_lines().trim_lines().color(t.content_color));
     }
+    let stats = state.cache.stats();
+    let cache = row().gap(16.0).items_center()
+        .child(text(format!(
+            "Memory cache: {} entries, {} KiB of {} MiB, {} hits, {} misses",
+            stats.strong_entries + stats.weak_entries, stats.bytes / 1024, stats.max_bytes >> 20, stats.hits, stats.misses
+        )).key("sc_img_cache").font(t.body()).rounded_lines().trim_lines().color(t.content_color))
+        .child(button_tx(s, t, "sc_img_clear", "Clear cache", ButtonKind::Outlined, stats.strong_entries + stats.weak_entries > 0, move |s: &mut S, tx| {
+            tx.instant();
+            get(s).clear_cache();
+        }));
     col().gap(16.0).items_start()
         .child(caption(t, format!(
             "The fetcher waits 0.6, 1.2 and 1.8 s. The loader runs {} requests at once, so Blue waits in the queue. Cancel stops what has not ended.",
             state.loader.max_workers())).wrap().w(420.0))
         .child(tiles)
         .child(buttons)
+        .child(cache)
         .child(caption(t, "Event log"))
         .child(log)
         .child(caption(t, "Size resolution: each source loads at its tile's size, 128 px at 2x, with Fit and Exact precision. The GIF over max has a maximum size of 64 px.").wrap().w(420.0))

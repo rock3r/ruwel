@@ -71,14 +71,14 @@ impl Decoder for RuneDecoder {
                 let side = side.min().unwrap_or(sizing::RUNE_MAX_SIDE);
                 let image = self.cache.load_scaled(self.bytes.clone(), side as f32, 1.0);
                 wait(&image).map_err(|_| error)?;
-                return Ok(Some(DecodeResult { image, is_sampled: false, source_size: None, is_still_frame: false }));
+                return Ok(Some(DecodeResult { image, is_sampled: false, source_size: None, is_still_frame: false, is_animated: false, source: None }));
             }
             Err(error) => return Err(error),
         };
         let plan = sizing::plan(&info, o.size, o.scale, o.precision, max, o.extras.get(&ANIMATE));
         let image = if plan.full_load { self.cache.load(self.bytes.clone()) } else { self.cache.load_scaled(self.bytes.clone(), plan.square as f32, 1.0) };
         wait(&image)?;
-        Ok(Some(DecodeResult { image, is_sampled: plan.is_sampled, source_size: Some([info.width, info.height]), is_still_frame: plan.still_frame }))
+        Ok(Some(DecodeResult { image, is_sampled: plan.is_sampled, source_size: Some([info.width, info.height]), is_still_frame: plan.still_frame, is_animated: plan.full_load, source: Some(info) }))
     }
     fn name(&self) -> &'static str { "RuneDecoder" }
 }

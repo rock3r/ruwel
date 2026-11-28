@@ -9,8 +9,8 @@
 //!
 //! Requests run on the loader's workers, off the UI thread (#645). A worker writes each result into
 //! its slot and wakes every registered window. The [`RuneDecoder`] decodes each image at the size
-//! its request needs ([`sizing`], #628). #627 adds the memory cache and #630 the fetchers.
-//! See `docs/image-loading.md`.
+//! its request needs ([`sizing`], #628). The memory cache (#627) keeps decoded images by key and
+//! partition. #630 adds the fetchers. See `docs/image-loading.md`.
 mod components;
 mod decoder;
 mod dispatch;
@@ -25,14 +25,17 @@ mod slot;
 #[cfg(test)]
 mod tests;
 
-pub use components::{ComponentRegistry, DecodeResult, Decoder, DecoderFactory, FetchResult, Fetcher, FetcherFactory, ImageSource, Keyer, Mapper, SourceFetchResult};
+pub use components::{ComponentRegistry, DecodeResult, Decoder, DecoderFactory, FetchResult, Fetcher, FetcherFactory, ImageSource, Keyer, Mapper, SourceFetchResult, UNSEEN_HEADERS, Vary};
 pub use decoder::{RuneDecoder, RuneDecoderFactory};
 pub use dispatch::{CancelToken, DEFAULT_MAX_WORKERS, RequestHandle, WakerRegistration};
 pub use intercept::{Chain, Interceptor};
 pub use listener::{EventListener, EventListenerFactory, NoEvents, RequestListener};
 pub use loader::{ImageLoader, ImageLoaderBuilder, LoadStart};
-pub use memory::{MemoryCache, MemoryCacheKey, MemoryCacheValue};
-pub use request::{CachePolicy, Dimension, DynValue, ExtraKey, Extras, ImageData, ImageRequest, Options, Precision, Scale, Size, SizeSpec};
+pub use memory::{
+    DEFAULT_MEMORY_CACHE_BYTES, EXTRA_ANIMATED, EXTRA_DECODER, EXTRA_FETCHER, EXTRA_SIZE, MemoryCache, MemoryCacheKey, MemoryCacheStats, MemoryCacheValue, RealMemoryCache, TryGet,
+    VaryHashes, is_valid, size_text, value_bytes,
+};
+pub use request::{DEFAULT_PRIVATE_HEADERS, CachePolicy, Dimension, DynValue, ExtraKey, Extras, ImageData, ImageRequest, Options, Precision, Scale, Size, SizeSpec};
 pub use result::{DataSource, ErrorResult, ImageResult, LoadError, SuccessResult};
 pub use sizing::{ANIMATE, DEFAULT_MAX_SIZE, MAX_SIZE};
 pub use slot::{ImageSlot, ImageState, SlotSnapshot};
