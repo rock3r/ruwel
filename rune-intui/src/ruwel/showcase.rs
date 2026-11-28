@@ -1540,7 +1540,7 @@ const SCENES: &[Scene] = &[
     ("tooltips-label-dark", |s| { s.section = TOOLTIPS; s.mode = Mode::Dark; s.tips[5] = TooltipState::showing((40.0, 8.0)) }),
     ("media", |s| s.section = MEDIA),
     ("media-dark", |s| { s.section = MEDIA; s.mode = Mode::Dark }),
-    ("image-loading", |s| s.section = IMAGE_LOADING),
+    ("image-loading", |s| { s.section = IMAGE_LOADING; s.image_loading.show_sizes() }),
     ("image-loading-loading", |s| { s.section = IMAGE_LOADING; s.image_loading.stage(image_loading::Stage::Loading) }),
     ("image-loading-done", |s| { s.section = IMAGE_LOADING; s.image_loading.stage(image_loading::Stage::Done) }),
     ("image-loading-cancelled", |s| { s.section = IMAGE_LOADING; s.image_loading.stage(image_loading::Stage::Cancelled) }),

@@ -4,7 +4,7 @@
 //! The chain runs the loader's interceptors in the order they were added. The engine runs after
 //! the last one, so an interceptor wraps everything the engine does, memory cache hits included.
 use super::ImageLoader;
-use super::components::{FetchResult, ImageSource, SourceFetchResult};
+use super::components::{DecodeResult, FetchResult, ImageSource, SourceFetchResult};
 use super::listener::EventListener;
 use super::memory::{MemoryCacheKey, MemoryCacheValue};
 use super::request::{ImageData, ImageRequest, Options, Size};
@@ -106,6 +106,8 @@ fn engine(chain: Chain<'_>) -> ImageResult {
             disk_cache_key: value.disk_cache_key,
             is_sampled: value.is_sampled,
             is_placeholder_cached,
+            source_size: None,
+            is_still_frame: false,
         });
     }
 
@@ -136,6 +138,8 @@ fn engine(chain: Chain<'_>) -> ImageResult {
         disk_cache_key: executed.disk_cache_key,
         is_sampled: executed.is_sampled,
         is_placeholder_cached,
+        source_size: executed.source_size,
+        is_still_frame: executed.is_still_frame,
     })
 }
 
@@ -161,6 +165,8 @@ struct Executed {
     is_sampled: bool,
     data_source: DataSource,
     disk_cache_key: Option<String>,
+    source_size: Option<[u32; 2]>,
+    is_still_frame: bool,
 }
 
 /// Fetch, then decode unless the fetcher returned an image (`EngineInterceptor.kt:105-151`).
@@ -193,7 +199,7 @@ fn execute(loader: &ImageLoader, request: &ImageRequest, mapped: &ImageData, opt
     };
 
     match fetched {
-        FetchResult::Image { image, is_sampled, data_source } => Ok(Executed { image, is_sampled, data_source, disk_cache_key: None }),
+        FetchResult::Image { image, is_sampled, data_source } => Ok(Executed { image, is_sampled, data_source, disk_cache_key: None, source_size: None, is_still_frame: false }),
         FetchResult::Source(source) => decode(loader, components, request, mapped, &source, options, listener),
     }
     // #642 adds transformations here (`EngineInterceptor.kt:147-149`).
@@ -229,5 +235,6 @@ fn decode(
     let disk_cache_key = match &source.source {
         ImageSource::Bytes(_) => None,
     };
-    Ok(Executed { image: decoded.image, is_sampled: decoded.is_sampled, data_source: source.data_source, disk_cache_key })
+    let DecodeResult { image, is_sampled, source_size, is_still_frame } = decoded;
+    Ok(Executed { image, is_sampled, data_source: source.data_source, disk_cache_key, source_size, is_still_frame })
 }

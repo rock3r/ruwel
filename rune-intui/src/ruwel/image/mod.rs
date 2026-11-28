@@ -8,9 +8,11 @@
 //! - [`ImageSlot`]: where a result lands, in place of Coil's `Target`.
 //!
 //! Requests run on the loader's workers, off the UI thread (#645). A worker writes each result into
-//! its slot and wakes every registered window. #627 adds the memory cache, #628 size resolution and
-//! #630 the fetchers. See `docs/image-loading.md`.
+//! its slot and wakes every registered window. The [`RuneDecoder`] decodes each image at the size
+//! its request needs ([`sizing`], #628). #627 adds the memory cache and #630 the fetchers.
+//! See `docs/image-loading.md`.
 mod components;
+mod decoder;
 mod dispatch;
 mod intercept;
 mod listener;
@@ -18,11 +20,13 @@ mod loader;
 mod memory;
 mod request;
 mod result;
+pub mod sizing;
 mod slot;
 #[cfg(test)]
 mod tests;
 
 pub use components::{ComponentRegistry, DecodeResult, Decoder, DecoderFactory, FetchResult, Fetcher, FetcherFactory, ImageSource, Keyer, Mapper, SourceFetchResult};
+pub use decoder::{RuneDecoder, RuneDecoderFactory};
 pub use dispatch::{CancelToken, DEFAULT_MAX_WORKERS, RequestHandle, WakerRegistration};
 pub use intercept::{Chain, Interceptor};
 pub use listener::{EventListener, EventListenerFactory, NoEvents, RequestListener};
@@ -30,4 +34,5 @@ pub use loader::{ImageLoader, ImageLoaderBuilder, LoadStart};
 pub use memory::{MemoryCache, MemoryCacheKey, MemoryCacheValue};
 pub use request::{CachePolicy, Dimension, DynValue, ExtraKey, Extras, ImageData, ImageRequest, Options, Precision, Scale, Size, SizeSpec};
 pub use result::{DataSource, ErrorResult, ImageResult, LoadError, SuccessResult};
+pub use sizing::{ANIMATE, DEFAULT_MAX_SIZE, MAX_SIZE};
 pub use slot::{ImageSlot, ImageState, SlotSnapshot};

@@ -25,8 +25,8 @@ pub enum ImageState {
     /// The request runs. `placeholder` is the image from the request's placeholder memory cache
     /// key, if the cache had it.
     Loading { placeholder: Option<Image> },
-    /// The request loaded.
-    Success { image: Image, data_source: DataSource },
+    /// The request loaded. `source_size` and `is_still_frame` are the result's (#628).
+    Success { image: Image, data_source: DataSource, source_size: Option<[u32; 2]>, is_still_frame: bool },
     /// The request failed.
     Error { error: LoadError },
     /// The request was cancelled. Coil leaves its target as it was; Ruwel reports the cancel, so a
@@ -180,7 +180,7 @@ impl ImageSlot {
         record.state = match result {
             ImageResult::Success(s) => {
                 record.last_good = Some(s.image.clone());
-                ImageState::Success { image: s.image.clone(), data_source: s.data_source }
+                ImageState::Success { image: s.image.clone(), data_source: s.data_source, source_size: s.source_size, is_still_frame: s.is_still_frame }
             }
             ImageResult::Error(e) => ImageState::Error { error: e.error.clone() },
         };

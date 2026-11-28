@@ -74,6 +74,12 @@ pub struct SuccessResult {
     pub is_sampled: bool,
     /// True when the placeholder came from the memory cache.
     pub is_placeholder_cached: bool,
+    /// The source's size in pixels, upright, when the decoder read it (#628). `None` for a memory
+    /// cache hit and for a fetcher's own image.
+    pub source_size: Option<[u32; 2]>,
+    /// True when the source is animated and the image is its first frame only: animation was off,
+    /// or the source did not fit the target and the maximum size (#628).
+    pub is_still_frame: bool,
 }
 
 /// A request that failed. Coil's `ErrorResult`. The error image is the view's choice (#634).

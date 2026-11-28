@@ -78,6 +78,15 @@ pub struct DecodeResult {
     pub image: Image,
     /// True when the image is smaller than the source.
     pub is_sampled: bool,
+    /// The source's size in pixels, upright, when the decoder read it (#628).
+    pub source_size: Option<[u32; 2]>,
+    /// True when the source is animated and the image is its first frame only (#628).
+    pub is_still_frame: bool,
+}
+
+impl DecodeResult {
+    /// A result with no source size, that is not a still frame of an animation.
+    pub fn new(image: Image, is_sampled: bool) -> Self { DecodeResult { image, is_sampled, source_size: None, is_still_frame: false } }
 }
 
 /// Turns encoded bytes into an image. Coil's `Decoder`.

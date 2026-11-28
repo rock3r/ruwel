@@ -4,24 +4,26 @@ Ruwel's image loader follows Coil 3, the loader that Jewel's Markdown images use
 uses Coil 3.2.0, so Ruwel matches Coil 3.2.0's steps and events. The epic is
 [#625](https://github.com/rock3r/ruwel/issues/625).
 
-This guide covers the first two parts:
+This guide covers the first three parts:
 
 - [#626](https://github.com/rock3r/ruwel/issues/626): requests, the loader and its components,
   interceptors, event listeners, slots, and how the pipeline follows Coil;
 - [#645](https://github.com/rock3r/ruwel/issues/645): the dispatcher, which runs requests off the UI
-  thread, cancellation, delivery to every window, and the showcase's Image loading page.
+  thread, cancellation, delivery to every window, and the showcase's Image loading page;
+- [#628](https://github.com/rock3r/ruwel/issues/628): size resolution. The `RuneDecoder` reads each
+  source's size from its header and decodes it at the size the request needs.
 
 The code is in `rune-intui/src/ruwel/image/`. Later issues add the rest:
 
 | Issue | Adds |
 | --- | --- |
 | [#627](https://github.com/rock3r/ruwel/issues/627) | The memory cache, and partitions from private headers |
-| [#628](https://github.com/rock3r/ruwel/issues/628) | A size from layout |
 | [#630](https://github.com/rock3r/ruwel/issues/630) | Fetchers for files, bytes, `data:` URLs and resources |
 | [#634](https://github.com/rock3r/ruwel/issues/634) | `async_image`, presentations, and its own showcase sections |
+| [#647](https://github.com/rock3r/ruwel/issues/647) | The view that fills in `SizeSpec::FromLayout` from the element's layout |
 
-Until then the loader has no built-in fetchers, decoders or memory cache. An app or a test adds
-its own.
+Until then the loader has no built-in fetchers or memory cache. An app or a test adds its own.
+The one built-in component is the `RuneDecoderFactory`, which an app adds to its components.
 
 ## Use the loader
 
@@ -66,7 +68,7 @@ A request carries:
 | Field | Default | What it does |
 | --- | --- | --- |
 | `data` | — | A URL, a path, bytes, a resource name or the app's own type (`ImageData::Custom`) |
-| `size` | `SizeSpec::Original` | The target size in pixels |
+| `size` | `SizeSpec::Original` | The target size in pixels: `Original`, `Fixed(size)` or `FromLayout(size)` |
 | `scale`, `precision` | `Fit`, `Exact` | How the image fits the size, and whether the size must match |
 | `memory_cache_key` | none | A key of its own. The keyers do not run |
 | `memory_cache_key_extras` | empty | Extra parts of the memory cache key |
@@ -75,7 +77,7 @@ A request carries:
 | `memory_cache_policy`, `disk_cache_policy`, `network_cache_policy` | `Enabled` | Turn reads and writes on or off |
 | `partition` | none | Keeps one user's results away from another's. It is part of every memory cache key, so a request never gets an image that another partition cached |
 | `fetcher_factory`, `decoder_factory` | none | A factory that goes before the loader's own, for this request only |
-| `extras` | empty | Values that components read, by `ExtraKey` |
+| `extras` | empty | Values that components read, by `ExtraKey`. `max_size` and `animate` are extras |
 | `listener` | none | Hears this request's start, success and error |
 
 `ImageRequest::null()` makes a request with no data. It fails at once with `LoadError::NullData`.
@@ -102,6 +104,65 @@ impl DecoderFactory for WebpOnly {
     }
 }
 ```
+
+### Size, scale and precision
+
+Add the `RuneDecoderFactory` to decode images with Rune at the size each request needs:
+
+```rust
+use ruwel::image::{ComponentRegistry, ImageRequest, Precision, RuneDecoderFactory, Scale, Size, SizeSpec};
+
+let cache = Arc::new(rune::ImageCache::new(waker));   // the window's waker
+let components = ComponentRegistry::new()
+    .add_fetcher_factory(MyFetchers)
+    .add_decoder_factory(RuneDecoderFactory::new(cache));
+
+let request = ImageRequest::new(url)
+    .size(SizeSpec::Fixed(Size::new(128, 128)))   // pixels, not points
+    .scale(Scale::Fit)
+    .precision(Precision::Inexact);
+```
+
+The size says how large the image draws, in physical pixels:
+
+| `SizeSpec` | Target |
+| --- | --- |
+| `Original` (the default) | The source's own size. Jewel's Markdown images use it |
+| `Fixed(size)` | A size you choose. One side can be `Dimension::Undefined`, which never limits |
+| `FromLayout(size)` | The size of the element that draws the image. The view fills it in (#647). A new layout size is a new request |
+
+`Scale` says how the source fits the target when their aspect ratios differ. `Fit` (the default)
+keeps the whole image inside the target. `Fill` covers the target, so one side can be larger.
+
+`Precision` says whether the size must match. With `Exact` (the default), Coil scales the image up
+to the target. Rune never scales a raster up, so Ruwel loads the full source, and the image scales
+up when it draws. With `Inexact`, a smaller image is good enough. An SVG always rasterizes at the
+target size, up to 4096 px, whatever the precision.
+
+Two more settings are request extras:
+
+- `max_size(size)` limits the decoded size. The default is 4096 × 4096, as Coil's `maxBitmapSize`.
+  It limits the result, not the memory that a decode uses on its way.
+- `animate(true)` plays an animated GIF, WebP or APNG. It is off by default, because Coil on
+  desktop shows only the first frame. An animation plays only when the source fits the target
+  and the maximum size. Otherwise the result is the first frame.
+
+The result says what happened. `SuccessResult::source_size` is the source's size, upright.
+`is_sampled` is true when the image is smaller than the source; it is always true for an SVG, as
+in Coil, because a larger request can rasterize it again. `is_still_frame` is true when the source
+is animated and the image shows only its first frame. A slot's `ImageState::Success` carries
+`source_size` and `is_still_frame` too.
+
+Some examples, for a target of 100 × 100 px:
+
+| Source | Scale, precision | Loaded |
+| --- | --- | --- |
+| 400 × 200 | `Fit`, either | 100 × 50 |
+| 400 × 200 | `Fill`, either | 200 × 100 |
+| 50 × 25 | `Fit`, `Exact` | 50 × 25 (Coil: 100 × 50) |
+| 300 × 200 | `Fit`, either | 100 × 67 (Coil: 100 × 66) |
+| JPEG stored 400 × 200, EXIF "turn 90°" | `Fit`, either | 50 × 100, upright |
+| SVG with `viewBox="0 0 16 8"` | `Fit`, either | 100 × 50 |
 
 ### A request's own factory
 
@@ -242,11 +303,19 @@ buttons and the loader's event log.
 | --- | --- | --- |
 | ![Red and Green load with spinners; Blue waits in the queue](img/image-loading-loading.png) | ![All three images loaded, with their events in the log](img/image-loading-done.png) | ![All three requests cancelled; the log shows onCancel for each](img/image-loading-cancelled.png) |
 
-The scenes are `image-loading-loading`, `image-loading-done`, `image-loading-cancelled` and
+Below the log, the page loads five sources at the size of their 64-point tiles, 128 px at 2x.
+Each tile shows the source size and the loaded size. The JPEG has an EXIF orientation, and loads
+upright. The 2048 px SVG rasterizes at the tile's size. The first GIF plays, because it fits. The
+second GIF has a maximum size of 64 px, so it loads as a still first frame.
+
+![The sizing row: five sources with their source and loaded sizes](img/image-loading-sizes.png)
+
+The scenes are `image-loading` (the sizing row), `image-loading-done`, `image-loading-cancelled` and
 `image-loading-done-dark`:
 
 ```sh
 cargo run --bin showcase -- --snap out.png --scene image-loading-done --scale 2 --size 720x660
+cargo run --bin showcase -- --snap sizes.png --scene image-loading --scale 2 --size 720x1100
 ```
 
 In the dark theme, the log shows the queue at work: Blue starts only when Red's worker is free.
@@ -297,6 +366,49 @@ Each step is one function:
 | Decode loop | `intercept.rs`, `decode` | `intercept/EngineInterceptor.kt:186-219` |
 | Memory cache write | `intercept.rs`, `engine` | `memory/MemoryCacheService.kt:198-218` |
 | Slot, then success or error events | `loader.rs`, `finish` | `RealImageLoader.kt:145-149`, `175-206` |
+
+### Size resolution
+
+The size resolves on the worker, before the interceptors (`loader.rs`, `run`). Every `SizeSpec`
+resolves at once: `FromLayout` carries the size that the view measured. The decoder does the rest
+on the worker, in `decoder.rs` and `sizing.rs`:
+
+```mermaid
+flowchart TD
+    B[fetched bytes] --> H{"header<br/>(sizing.rs, read_header)"}
+    H -- "SVG (MIME type or content)" --> S["view box, or width and height,<br/>or 512 × 512"]
+    H -- raster --> R["image crate: size, EXIF orientation,<br/>animated or not"]
+    H -- "unknown format" --> U["load_scaled at the maximum size<br/>no source size"]
+    S --> P["plan: Coil's output size<br/>→ the square's side"]
+    R --> P
+    P --> A{"animate, animated,<br/>fits target and maximum?"}
+    A -- yes --> L["ImageCache::load<br/>(every frame)"]
+    A -- no --> Q["ImageCache::load_scaled(bytes, side, 1.0)<br/>(first frame only)"]
+    L --> W["wait on the worker (native)"]
+    Q --> W
+```
+
+Rune's `load_scaled` fits the source into a square and keeps its aspect ratio. So `plan` first
+computes the size that Coil's desktop decoder would give, then asks Rune for a square whose side
+is the longer side of that size:
+
+1. Coil's `DecodeUtils.computeDstSize` gives the destination size. The original size is the source
+   size. An undefined side is unbounded. The maximum size clamps each side.
+2. Coil's `computeSizeMultiplier` is the smaller (fit) or the larger (fill) of the two ratios. For
+   a raster with `Inexact` precision, Coil clamps it to 1 (`utils.nonAndroid.kt`). Its SVG
+   decoder does not (`SvgDecoder.kt`).
+3. Each side is the multiplier times the source side, truncated.
+4. The square's side is the longer of those two sides.
+
+Every SVG goes through `load_scaled`, which rasterizes up to 4096 px. `ImageCache::svg` and
+`load_mime` clamp at 1024 px, so the decoder does not use them. The MIME type does not change the
+pixels: with or without `image/svg+xml`, the same bytes and square give the same Rune image.
+
+The tests in `rune-intui/src/ruwel/image/sizing_tests.rs` check Coil's arithmetic for fit and fill,
+exact and inexact precision, landscape and portrait sources, EXIF-rotated JPEGs and SVGs. They also
+check a 2048 px SVG with and without its MIME type, the maximum size, and an animated GIF over the
+maximum. Where Rune's result differs from Coil's, the test checks the difference in the table at
+the end of this guide.
 
 ### The dispatcher
 
@@ -379,7 +491,15 @@ Coil's. Each test names the Coil lines it follows.
 | Data is an `ImageData` enum. Components check the data themselves, where Coil filters by class first | Rust has no runtime class. `ImageData::Custom` holds any other type | #626 |
 | A request's equality leaves out its listener, and compares its own factories by `Arc` or by a declared identity | A view builds the request again on each run. A new closure must not start a new load | #626 |
 | No memory cache size check yet. Any value under the key is a hit | The size rules come with the memory cache | #627 |
-| The size resolves at once. There is no size from layout yet | Size from layout needs the views | #628 |
+| The size resolves at once. `SizeSpec::FromLayout` carries the size the view measured; Coil's `ConstraintsSizeResolver` suspends until layout | The view measures before it makes the request | #647 |
+| Exact precision never decodes more pixels than a raster source has. Coil scales up. The image scales up when it draws | Rune's `load_scaled` never scales a raster up | #628 |
+| The shorter side is rounded. Coil truncates it, so it can be 1 px smaller | Rune's `scaled_dimensions` and SVG rasterizer round | #628 |
+| An SVG whose view box has another aspect ratio than its width and height draws with the width and height's ratio. Coil uses the view box's | Rune rasterizes the document at its own size | #628 |
+| An SVG with no size of its own and a target that is not square loads as a square. Coil stretches it to the target | Rune keeps the document's aspect ratio, which usvg sets to 1 | #628 |
+| A maximum size over 4096 px still gives an SVG of at most 4096 px | Rune's SVG rasterizer caps each side at 4096 px | #628 |
+| A source whose header the `image` crate cannot read, such as AVIF or ICNS, decodes at the maximum size, with no source size | Ruwel needs the header to plan; Rune can still decode these formats | #628 |
+| On the web, a decoded image can still be pending when the result arrives | Nothing may wait on the web. Rune wakes the cache's waker when it is ready | #628 |
+| Animation is off by default, and `animate(true)` plays an animation that fits. Coil on desktop shows only the first frame | Rune can play GIF, WebP and APNG | #628 |
 | No transformations, so `transformStart` and `transformEnd` never fire | Pixel transformations are deferred | #642 |
 | A cancel reports `Cancelled` to the slot. Coil does not tell the target | A view must stop its loading indicator | #645 |
 | A request cancelled while queued fires `onCancel` with no `onStart`. In Coil, an enqueued request starts on the main thread at once, so its `onStart` fires first | Listeners run on the workers, never on the UI thread; a queued request has not started | #645 |

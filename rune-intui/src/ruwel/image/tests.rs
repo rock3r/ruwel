@@ -26,6 +26,8 @@ use rune::{Image, ImageCache};
 
 #[path = "dispatch_tests.rs"]
 mod dispatch;
+#[path = "sizing_tests.rs"]
+mod sizing_tests;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -138,7 +140,7 @@ impl DecoderFactory for PixelDecoderFactory {
     fn create(&self, _: &SourceFetchResult, _: &Options, _: &ImageLoader) -> Option<Box<dyn Decoder>> { Some(Box::new(PixelDecoder(self.0.clone()))) }
 }
 impl Decoder for PixelDecoder {
-    fn decode(&mut self) -> Result<Option<DecodeResult>, LoadError> { Ok(Some(DecodeResult { image: self.0.clone(), is_sampled: false })) }
+    fn decode(&mut self) -> Result<Option<DecodeResult>, LoadError> { Ok(Some(DecodeResult::new(self.0.clone(), false))) }
 }
 
 /// A test bench: a loader with a URL keyer, a counting fetcher, a decoder, a memory cache and a
@@ -426,6 +428,8 @@ impl Interceptor for Answering {
             disk_cache_key: None,
             is_sampled: false,
             is_placeholder_cached: false,
+            source_size: None,
+            is_still_frame: false,
         })
     }
 }
@@ -651,6 +655,8 @@ fn a_result_for_an_older_generation_is_dropped() {
         disk_cache_key: None,
         is_sampled: false,
         is_placeholder_cached: false,
+        source_size: None,
+        is_still_frame: false,
     });
     let revision = slot.revision();
     assert!(!slot.start(old, None));

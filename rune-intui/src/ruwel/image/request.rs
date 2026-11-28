@@ -110,7 +110,7 @@ impl Size {
     pub fn is_original(&self) -> bool { *self == Size::ORIGINAL }
 }
 
-/// How a request gets its target size. Coil's `SizeResolver`. #628 adds a size from layout.
+/// How a request gets its target size. Coil's `SizeResolver`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 #[non_exhaustive]
 pub enum SizeSpec {
@@ -119,6 +119,10 @@ pub enum SizeSpec {
     Original,
     /// A fixed size.
     Fixed(Size),
+    /// The size of the element that draws the image, in physical pixels, as layout gave it. Coil's
+    /// `ConstraintsSizeResolver`. A side with no limit is [`Dimension::Undefined`], as Coil maps an
+    /// unbounded constraint. The view fills it in (#647): a new layout size is a new request.
+    FromLayout(Size),
 }
 
 impl SizeSpec {
@@ -126,7 +130,7 @@ impl SizeSpec {
     pub fn resolve(&self) -> Size {
         match self {
             SizeSpec::Original => Size::ORIGINAL,
-            SizeSpec::Fixed(size) => *size,
+            SizeSpec::Fixed(size) | SizeSpec::FromLayout(size) => *size,
         }
     }
 }
@@ -338,6 +342,17 @@ impl ImageRequest {
         self.decoder_factory = Some(factory);
         self
     }
+    /// The largest size the image decodes to. Coil's `maxBitmapSize`, 4096 × 4096 by default
+    /// ([`DEFAULT_MAX_SIZE`](super::DEFAULT_MAX_SIZE)). It limits the result, not the memory that
+    /// a decode uses on its way. Stored as the [`MAX_SIZE`](super::MAX_SIZE) extra.
+    pub fn max_size(self, size: Size) -> Self { self.extra(&super::MAX_SIZE, size) }
+    /// Plays an animated GIF, WebP or APNG. Off by default, as Coil on desktop shows the first
+    /// frame. The animation plays only when the source fits the target and the maximum size;
+    /// otherwise the result is its first frame, and [`SuccessResult::is_still_frame`] says so.
+    /// Stored as the [`ANIMATE`](super::ANIMATE) extra.
+    ///
+    /// [`SuccessResult::is_still_frame`]: super::SuccessResult::is_still_frame
+    pub fn animate(self, animate: bool) -> Self { self.extra(&super::ANIMATE, animate) }
     /// Sets an extra value that components can read.
     pub fn extra<T: DynValue>(mut self, key: &ExtraKey<T>, value: T) -> Self {
         self.extras.set(key, value);
