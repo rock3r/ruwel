@@ -1,0 +1,11 @@
+# Cost, generic outline
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+
+no border (baseline), repaint: median 106.2 us per render (1200 renders; 120 x 120 dp page at density 2, captureToImage included)
+Jewel, repaint only: median 221.4 us per render (1200 renders; 120 x 120 dp page at density 2, captureToImage included)
+prototype, repaint only: median 188.5 us per render (1200 renders; 120 x 120 dp page at density 2, captureToImage included)
+no border (baseline), width changes: median 129.6 us per render (1200 renders; 120 x 120 dp page at density 2, captureToImage included)
+Jewel, width changes every render: median 252.5 us per render (1200 renders; 120 x 120 dp page at density 2, captureToImage included)
+prototype, width changes every render: median 203.1 us per render (1200 renders; 120 x 120 dp page at density 2, captureToImage included)
+border cost without the baseline: Jewel repaint 115.2 us, prototype repaint 82.3 us; Jewel width change 122.9 us, prototype width change 73.5 us

@@ -1,0 +1,27 @@
+# Jewel's BorderBreak cases, against the prototype
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+
+1 expand Center 1.0.dp: prototype draws; vs Jewel's rounded rectangle differing px/max = (0, 0)
+1 expand Inside 1.0.dp: prototype draws; vs Jewel's rounded rectangle differing px/max = (0, 0)
+1 expand Outside -1.0.dp: prototype draws; vs Jewel's rounded rectangle differing px/max = (0, 0)
+2 alpha 0.5 Outside generic: prototype #FFFF7F7F (Jewel #FFFFBFBF, exact #FFFF7F7F)
+3 width 2 dp -> 20 dp: prototype ink x 10..90, y 10..90 (80 x 80 px) (Jewel 44 x 44 px, a fresh border 80 x 80)
+4 clamp: Outside 20 dp on 20 dp ink x 20..80, y 20..80 (60 x 60 px) (expected 60 x 60; Jewel 40 x 40); Center x 30..70, y 30..70 (40 x 40 px) (expected 40 x 40; Jewel 30 x 30)
+5 RoundedCornerShape(0) Outside 8 dp: pixel (13,13) #FFFF0000; vs RectangleShape (0, 0); 0 among 12 dp radii (13,13) #FFFF0000
+6 Inside + expand 2 dp, RoundedCornerShape(0) vs RectangleShape: (0, 0)
+6 Center + expand 2 dp, RoundedCornerShape(0) vs RectangleShape: (0, 0)
+7 1 dp at density 1.5, row cover left edge: Inside 2.00, Center 2.00, Outside 2.00 px (Jewel 2.00 / 1.51 / 1.50)
+8 gradient: prototype generic vs prototype rectangle (0, 0); prototype generic vs Jewel's rectangle (28, 255); pixel (81,81) #FF0000FF
+9 density 1.0, rect path: prototype vs exact (width rounded up, as the prototype does) 0 px differ, max channel diff 0 (Jewel: 0 / 0 for the rect path at 1, 2, 3; up to 111 at 1.25 to 1.75)
+9 density 1.0, rounded path: prototype vs exact (width rounded up, as the prototype does) 88 px differ, max channel diff 47 (Jewel: 0 / 0 for the rect path at 1, 2, 3; up to 111 at 1.25 to 1.75)
+9 density 1.25, rect path: prototype vs exact (width rounded up, as the prototype does) 0 px differ, max channel diff 0 (Jewel: 0 / 0 for the rect path at 1, 2, 3; up to 111 at 1.25 to 1.75)
+9 density 1.25, rounded path: prototype vs exact (width rounded up, as the prototype does) 106 px differ, max channel diff 11 (Jewel: 0 / 0 for the rect path at 1, 2, 3; up to 111 at 1.25 to 1.75)
+9 density 1.5, rect path: prototype vs exact (width rounded up, as the prototype does) 0 px differ, max channel diff 0 (Jewel: 0 / 0 for the rect path at 1, 2, 3; up to 111 at 1.25 to 1.75)
+9 density 1.5, rounded path: prototype vs exact (width rounded up, as the prototype does) 127 px differ, max channel diff 29 (Jewel: 0 / 0 for the rect path at 1, 2, 3; up to 111 at 1.25 to 1.75)
+9 density 1.75, rect path: prototype vs exact (width rounded up, as the prototype does) 0 px differ, max channel diff 0 (Jewel: 0 / 0 for the rect path at 1, 2, 3; up to 111 at 1.25 to 1.75)
+9 density 1.75, rounded path: prototype vs exact (width rounded up, as the prototype does) 149 px differ, max channel diff 42 (Jewel: 0 / 0 for the rect path at 1, 2, 3; up to 111 at 1.25 to 1.75)
+9 density 2.0, rect path: prototype vs exact (width rounded up, as the prototype does) 0 px differ, max channel diff 0 (Jewel: 0 / 0 for the rect path at 1, 2, 3; up to 111 at 1.25 to 1.75)
+9 density 2.0, rounded path: prototype vs exact (width rounded up, as the prototype does) 169 px differ, max channel diff 18 (Jewel: 0 / 0 for the rect path at 1, 2, 3; up to 111 at 1.25 to 1.75)
+9 density 3.0, rect path: prototype vs exact (width rounded up, as the prototype does) 0 px differ, max channel diff 0 (Jewel: 0 / 0 for the rect path at 1, 2, 3; up to 111 at 1.25 to 1.75)
+9 density 3.0, rounded path: prototype vs exact (width rounded up, as the prototype does) 279 px differ, max channel diff 29 (Jewel: 0 / 0 for the rect path at 1, 2, 3; up to 111 at 1.25 to 1.75)

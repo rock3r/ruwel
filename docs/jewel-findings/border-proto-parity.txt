@@ -1,0 +1,38 @@
+# Prototype vs Jewel where Jewel is right
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+
+density 1.0 rectangle Inside: 0 px differ by more than 2, max channel diff 0, worst none
+density 1.0 rectangle Center: 0 px differ by more than 2, max channel diff 0, worst none
+density 1.0 rectangle Outside: 0 px differ by more than 2, max channel diff 0, worst none
+density 1.0 rounded 6 dp Inside: 0 px differ by more than 2, max channel diff 0, worst none
+density 1.0 rounded 6 dp Center: 0 px differ by more than 2, max channel diff 0, worst none
+density 1.0 rounded 6 dp Outside: 0 px differ by more than 2, max channel diff 0, worst none
+density 1.0 circle Inside: 4 px differ by more than 2, max channel diff 13, worst (27,24) #FFC7255C vs #FFC02A69
+density 1.0 circle Center: 0 px differ by more than 2, max channel diff 0, worst none
+density 1.0 circle Outside: 11 px differ by more than 2, max channel diff 7, worst (24,27) #FFA03F9E vs #FF9C42A5
+density 1.0 radii 0/12/4/8 Inside: 1 px differ by more than 2, max channel diff 3, worst (22,53) #FF4600B9 vs #FF4900B6
+density 1.0 radii 0/12/4/8 Center: 1 px differ by more than 2, max channel diff 62, worst (19,19) #FFFF3E3E vs #FFFF0000
+density 1.0 radii 0/12/4/8 Outside: 3 px differ by more than 2, max channel diff 171, worst (18,18) #FFFFABAB vs #FFFF0000
+density 2.0 rectangle Inside: 0 px differ by more than 2, max channel diff 0, worst none
+density 2.0 rectangle Center: 0 px differ by more than 2, max channel diff 0, worst none
+density 2.0 rectangle Outside: 0 px differ by more than 2, max channel diff 0, worst none
+density 2.0 rounded 6 dp Inside: 0 px differ by more than 2, max channel diff 0, worst none
+density 2.0 rounded 6 dp Center: 0 px differ by more than 2, max channel diff 0, worst none
+density 2.0 rounded 6 dp Outside: 0 px differ by more than 2, max channel diff 0, worst none
+density 2.0 circle Inside: 2 px differ by more than 2, max channel diff 7, worst (55,48) #FFC93268 vs #FFCC2F61
+density 2.0 circle Center: 0 px differ by more than 2, max channel diff 0, worst none
+density 2.0 circle Outside: 7 px differ by more than 2, max channel diff 7, worst (40,88) #FFFB1D20 vs #FFFC1719
+density 2.0 radii 0/12/4/8 Inside: 55 px differ by more than 2, max channel diff 60, worst (100,44) #FFAA0055 vs #FF6E0091
+density 2.0 radii 0/12/4/8 Center: 71 px differ by more than 2, max channel diff 171, worst (38,38) #FFFFABAB vs #FFFF0000
+density 2.0 radii 0/12/4/8 Outside: 9 px differ by more than 2, max channel diff 255, worst (36,36) #FFFFFFFF vs #FFFF0000
+density 1.0 circle Inside vs exact stroked circle: Jewel (0, 0) worst none; prototype (4, 13) worst (27,24) #FFFF6969 vs #FFFF5C5C
+density 1.0 circle Center vs exact stroked circle: Jewel (0, 0) worst none; prototype (0, 0) worst none
+density 1.0 circle Outside vs exact stroked circle: Jewel (0, 0) worst none; prototype (11, 7) worst (24,27) #FFFFA5A5 vs #FFFF9E9E
+density 2.0 circle Inside vs exact stroked circle: Jewel (0, 0) worst none; prototype (2, 7) worst (55,48) #FFFF6161 vs #FFFF6868
+density 2.0 circle Center vs exact stroked circle: Jewel (0, 0) worst none; prototype (0, 0) worst none
+density 2.0 circle Outside vs exact stroked circle: Jewel (0, 0) worst none; prototype (7, 7) worst (40,88) #FFFF1919 vs #FFFF2020
+density 1.0 balloon Center 1 dp: 0 px differ by more than 2, max channel diff 0, worst none
+density 1.0 balloon Outside 1 dp: 33 px differ by more than 2, max channel diff 31, worst (52,24) #FFFFFFFF vs #FFFFE0E0
+density 2.0 balloon Center 1 dp: 0 px differ by more than 2, max channel diff 0, worst none
+density 2.0 balloon Outside 1 dp: 32 px differ by more than 2, max channel diff 81, worst (102,49) #FFFFFFFF vs #FFFFAEAE
