@@ -1,0 +1,18 @@
+# Outside on a path, by density
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+
+density 1.0: reference vs RectangleShape (0, 0), vs RoundedCornerShape (0, 0) (differing px, max channel diff)
+density 2.0: reference vs RectangleShape (0, 0), vs RoundedCornerShape (0, 0) (differing px, max channel diff)
+density 1.0, rect path: 0 px differ, max channel diff 0, worst at none; bitmap origin x = 17.000 px (fraction 0.000)
+density 1.0, rounded path: 76 px differ, max channel diff 47, worst at (21,22) got #FFFF2F2F exact #FFFF0000; bitmap origin x = 17.000 px (fraction 0.000)
+density 1.25, rect path: 632 px differ, max channel diff 87, worst at (25,25) got #FFFFA8A8 exact #FFFFFFFF; bitmap origin x = 21.250 px (fraction 0.250)
+density 1.25, rounded path: 700 px differ, max channel diff 64, worst at (75,73) got #FFFF7070 exact #FFFF3030; bitmap origin x = 21.250 px (fraction 0.250)
+density 1.5, rect path: 480 px differ, max channel diff 111, worst at (30,30) got #FFFF9090 exact #FFFFFFFF; bitmap origin x = 25.500 px (fraction 0.500)
+density 1.5, rounded path: 701 px differ, max channel diff 70, worst at (30,40) got #FFFFAEAE exact #FFFFF4F4; bitmap origin x = 25.500 px (fraction 0.500)
+density 1.75, rect path: 884 px differ, max channel diff 87, worst at (35,35) got #FFFFA8A8 exact #FFFFFFFF; bitmap origin x = 29.750 px (fraction 0.750)
+density 1.75, rounded path: 988 px differ, max channel diff 64, worst at (108,99) got #FFFF9797 exact #FFFFD7D7; bitmap origin x = 29.750 px (fraction 0.750)
+density 2.0, rect path: 0 px differ, max channel diff 0, worst at none; bitmap origin x = 34.000 px (fraction 0.000)
+density 2.0, rounded path: 134 px differ, max channel diff 18, worst at (45,115) got #FFFFF1F1 exact #FFFFDFDF; bitmap origin x = 34.000 px (fraction 0.000)
+density 3.0, rect path: 0 px differ, max channel diff 0, worst at none; bitmap origin x = 51.000 px (fraction 0.000)
+density 3.0, rounded path: 220 px differ, max channel diff 29, worst at (61,75) got #FFFF6868 exact #FFFF8585; bitmap origin x = 51.000 px (fraction 0.000)
