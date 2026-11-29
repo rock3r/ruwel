@@ -25,11 +25,11 @@ status records what happens to it next:
 
 | Decision | Entries | Status |
 | --- | --- | --- |
-| File on YouTrack | 22 | "open, to be filed on YouTrack" |
-| File in one IntelliJ Platform (IJPL) issue on the new icon pipeline | 8 | "open, to be filed in one IJPL issue on the new icon pipeline" |
-| File against IJPL's SVG loading | 1 | "IJPL bug, to be filed against IJPL's SVG loading" |
-| Report to Compose Multiplatform | 2 | "CMP bug, to be reported to Compose Multiplatform" |
-| Hold, to file with other bugs in the same code | 11 | "open, held: …" |
+| File on YouTrack | 22 | Filed upstream, one JEWEL issue per entry |
+| File in one IntelliJ Platform (IJPL) issue on the new icon pipeline | 8 | Filed upstream as IJPL-263404 (combined issue) |
+| File against IJPL's SVG loading | 1 | Filed upstream as IJPL-263403 |
+| Report to Compose Multiplatform | 2 | Filed upstream as CMP-11199 and CMP-11200 |
+| Hold, to file with other bugs in the same code | 11 | Filed upstream as JEWEL-1516, one combined issue |
 | Do not file | 1 | "won't file: …" |
 | Not a Jewel bug | 2 | "not a Jewel bug" |
 | Already upstream, no change | 4 | "filed upstream as …" or "tracked upstream as …" |
@@ -64,7 +64,7 @@ Copy this template under "Findings", newest first.
 
 ### A submenu closes when the pointer crosses another item on the way to it
 
-- **Status:** open, to be filed on YouTrack
+- **Status:** filed upstream as [JEWEL-1507](https://youtrack.jetbrains.com/issue/JEWEL-1507)
 - **Decision (2026-11-29):** File on YouTrack.
 - **Found:** 2026-11-28, while filing #683 (keep a submenu open while the pointer moves toward it)
 - **Jewel version:** 0.43.0, built from source
@@ -118,7 +118,7 @@ Jewel fixes this.
 
 ### The light slider's thumb border gets fainter on hover
 
-- **Status:** open, to be filed on YouTrack
+- **Status:** filed upstream as [JEWEL-1494](https://youtrack.jetbrains.com/issue/JEWEL-1494)
 - **Decision (2026-11-29):** File on YouTrack. The fix should make the hover border one step darker than the rest border, and still different from the pressed border (`#818594`).
 - **Found:** 2026-11-21, by an external audit of Ruwel (#491)
 - **Jewel version:** 0.42.0-263.7307.200
@@ -137,7 +137,7 @@ Jewel fixes this.
 
 ### A split layout never gets idle while its divider is held at a pane minimum
 
-- **Status:** open, to be filed on YouTrack
+- **Status:** filed upstream as [JEWEL-1495](https://youtrack.jetbrains.com/issue/JEWEL-1495)
 - **Decision (2026-11-29):** File on YouTrack.
 - **Found:** 2026-11-21, while working on #472
 - **Jewel version:** 0.43.0 (intellij-community `38b420a718f5`) with Compose 1.13.0-beta01; also
@@ -226,7 +226,7 @@ divider held at the first minimum. The step it replaced observed the same pane s
 
 ### A link in a text has no role or name in the semantics tree
 
-- **Status:** CMP bug, to be reported to Compose Multiplatform
+- **Status:** filed upstream as [CMP-11199](https://youtrack.jetbrains.com/issue/CMP-11199)
 - **Decision (2026-11-29):** Report to Compose Multiplatform (CMP), not to Jewel. Read in source: the androidx common link node (`TextLinkScope.kt:219-245`) has no role, by design. Android, iOS and web add one in their accessibility layers. CMP desktop's `ComposeAccessible.kt:450-473` has no case for a link.
 - **Found:** 2026-11-17, while working on the Got It tooltip's rich body (#343)
 - **Jewel version:** 0.42.0-263.7307.200, with Compose 1.12.1
@@ -245,7 +245,7 @@ divider held at the first minimum. The step it replaced observed the same pane s
 
 ### A link after inline content has its node away from its text
 
-- **Status:** CMP bug, to be reported to Compose Multiplatform
+- **Status:** filed upstream as [CMP-11200](https://youtrack.jetbrains.com/issue/CMP-11200)
 - **Decision (2026-11-29):** Report to Compose Multiplatform (CMP), not to Jewel. Read in source: CMP's Skiko `SkikoParagraphBuilder.nonAndroid.kt:466-482` adds placeholders without their alternate text, and `SkikoParagraph.nonAndroid.kt:165-182` passes `AnnotatedString` offsets on unchanged. That gives the measured shift of 13 characters: (12 − 1) + (3 − 1).
 - **Found:** 2026-11-17, while working on the Got It tooltip's inline content (#349, #350)
 - **Jewel version:** 0.42.0-263.7307.200, with Compose 1.12.1
@@ -272,9 +272,9 @@ link's bounds in `got_it_inline` names #350.
 
 ### An `Inside` border bleeds above the top edge of the Got It balloon's outline
 
-- **Status:** open, held: to be filed together with other bugs in `BorderWithAlignmentNode`
+- **Status:** filed upstream as [JEWEL-1516](https://youtrack.jetbrains.com/issue/JEWEL-1516) (combined issue)
 - **Decision (2026-11-29):** Hold. File it together with the other bugs in `BorderWithAlignmentNode`.
-- **Held with:** the nine border bugs measured on 2026-11-29, in the entries below. File all border bugs in one issue.
+- **Filed with:** the ten border bugs in the entries below, in one combined issue, [JEWEL-1516](https://youtrack.jetbrains.com/issue/JEWEL-1516).
 - **Found:** 2026-11-17, while working on the Got It tooltip's balloon (#330, #329)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `jewel-foundation`, `org.jetbrains.jewel.foundation.modifier.BorderWithAlignmentNode.drawGenericBorder` (read in the 0.42.0 bytecode: for an `Outline.Generic` it strokes the path at twice the border's width into an offscreen bitmap and keeps the part inside the path); the outline is `createBalloonOutline` in `ui/component/gotit/GotItTooltipBalloonInternals.kt`
@@ -306,7 +306,7 @@ Jewel's there. The difference is recorded as allowed differences in `got_it_ball
 
 ### A generic outline with `expand` throws `NotImplementedError`
 
-- **Status:** open, held: to be filed together with the other bugs in `BorderWithAlignmentNode`
+- **Status:** filed upstream as [JEWEL-1516](https://youtrack.jetbrains.com/issue/JEWEL-1516) (combined issue)
 - **Decision (2026-11-29):** Hold. File all border bugs in one issue.
 - **Found:** 2026-11-29, while measuring the border modifier after the Got It balloon entry above (#330)
 - **Jewel version:** 0.43.0, built from source (intellij-community `38b420a718f5`), with Compose 1.13.0-beta01
@@ -331,7 +331,7 @@ Jewel's there. The difference is recorded as allowed differences in `got_it_ball
 
 ### A semi-transparent colour on an `Outside` border of a generic outline is drawn at alpha squared
 
-- **Status:** open, held: to be filed together with the other bugs in `BorderWithAlignmentNode`
+- **Status:** filed upstream as [JEWEL-1516](https://youtrack.jetbrains.com/issue/JEWEL-1516) (combined issue)
 - **Decision (2026-11-29):** Hold. File all border bugs in one issue.
 - **Found:** 2026-11-29, while measuring the border modifier after the Got It balloon entry above (#330)
 - **Jewel version:** 0.43.0, built from source (intellij-community `38b420a718f5`), with Compose 1.13.0-beta01
@@ -356,7 +356,7 @@ Jewel's there. The difference is recorded as allowed differences in `got_it_ball
 
 ### A wider `Outside` border on a generic outline is cut off by a stale bitmap cache
 
-- **Status:** open, held: to be filed together with the other bugs in `BorderWithAlignmentNode`
+- **Status:** filed upstream as [JEWEL-1516](https://youtrack.jetbrains.com/issue/JEWEL-1516) (combined issue)
 - **Decision (2026-11-29):** Hold. File all border bugs in one issue.
 - **Found:** 2026-11-29, while measuring the border modifier after the Got It balloon entry above (#330)
 - **Jewel version:** 0.43.0, built from source (intellij-community `38b420a718f5`), with Compose 1.13.0-beta01
@@ -381,7 +381,7 @@ Jewel's there. The difference is recorded as allowed differences in `got_it_ball
 
 ### `Center` and `Outside` widths are clamped to half the element's smaller side
 
-- **Status:** open, held: to be filed together with the other bugs in `BorderWithAlignmentNode`
+- **Status:** filed upstream as [JEWEL-1516](https://youtrack.jetbrains.com/issue/JEWEL-1516) (combined issue)
 - **Decision (2026-11-29):** Hold. File all border bugs in one issue.
 - **Found:** 2026-11-29, while measuring the border modifier after the Got It balloon entry above (#330)
 - **Jewel version:** 0.43.0, built from source (intellij-community `38b420a718f5`), with Compose 1.13.0-beta01
@@ -406,7 +406,7 @@ Jewel's there. The difference is recorded as allowed differences in `got_it_ball
 
 ### `Outside` rounds a corner that has a zero radius
 
-- **Status:** open, held: to be filed together with the other bugs in `BorderWithAlignmentNode`
+- **Status:** filed upstream as [JEWEL-1516](https://youtrack.jetbrains.com/issue/JEWEL-1516) (combined issue)
 - **Decision (2026-11-29):** Hold. File all border bugs in one issue.
 - **Found:** 2026-11-29, while measuring the border modifier after the Got It balloon entry above (#330)
 - **Jewel version:** 0.43.0, built from source (intellij-community `38b420a718f5`), with Compose 1.13.0-beta01
@@ -431,7 +431,7 @@ Jewel's there. The difference is recorded as allowed differences in `got_it_ball
 
 ### `Inside` and `Center` with `expand` differ between `RoundedCornerShape(0.dp)` and `RectangleShape`
 
-- **Status:** open, held: to be filed together with the other bugs in `BorderWithAlignmentNode`
+- **Status:** filed upstream as [JEWEL-1516](https://youtrack.jetbrains.com/issue/JEWEL-1516) (combined issue)
 - **Decision (2026-11-29):** Hold. File all border bugs in one issue.
 - **Found:** 2026-11-29, while measuring the border modifier after the Got It balloon entry above (#330)
 - **Jewel version:** 0.43.0, built from source (intellij-community `38b420a718f5`), with Compose 1.13.0-beta01
@@ -452,7 +452,7 @@ Jewel's there. The difference is recorded as allowed differences in `got_it_ball
 
 ### The same `width` gives a different border thickness for each alignment
 
-- **Status:** open, held: to be filed together with the other bugs in `BorderWithAlignmentNode`
+- **Status:** filed upstream as [JEWEL-1516](https://youtrack.jetbrains.com/issue/JEWEL-1516) (combined issue)
 - **Decision (2026-11-29):** Hold. File all border bugs in one issue.
 - **Found:** 2026-11-29, while measuring the border modifier after the Got It balloon entry above (#330)
 - **Jewel version:** 0.43.0, built from source (intellij-community `38b420a718f5`), with Compose 1.13.0-beta01
@@ -477,7 +477,7 @@ Jewel's there. The difference is recorded as allowed differences in `got_it_ball
 
 ### A gradient on a generic outline is sized to the offscreen bitmap, not to the element
 
-- **Status:** open, held: to be filed together with the other bugs in `BorderWithAlignmentNode`
+- **Status:** filed upstream as [JEWEL-1516](https://youtrack.jetbrains.com/issue/JEWEL-1516) (combined issue)
 - **Decision (2026-11-29):** Hold. File all border bugs in one issue.
 - **Found:** 2026-11-29, while measuring the border modifier after the Got It balloon entry above (#330)
 - **Jewel version:** 0.43.0, built from source (intellij-community `38b420a718f5`), with Compose 1.13.0-beta01
@@ -502,7 +502,7 @@ Jewel's there. The difference is recorded as allowed differences in `got_it_ball
 
 ### `Outside` on a generic path is smeared at fractional densities
 
-- **Status:** open, held: to be filed together with the other bugs in `BorderWithAlignmentNode`
+- **Status:** filed upstream as [JEWEL-1516](https://youtrack.jetbrains.com/issue/JEWEL-1516) (combined issue)
 - **Decision (2026-11-29):** Hold. File all border bugs in one issue.
 - **Found:** 2026-11-29, while measuring the border modifier after the Got It balloon entry above (#330)
 - **Jewel version:** 0.43.0, built from source (intellij-community `38b420a718f5`), with Compose 1.13.0-beta01
@@ -527,7 +527,7 @@ Jewel's there. The difference is recorded as allowed differences in `got_it_ball
 
 ### `Outside` cuts a spike's miter tip, because the bitmap is sized to the path bounds plus the border
 
-- **Status:** open, held: to be filed together with the other bugs in `BorderWithAlignmentNode`
+- **Status:** filed upstream as [JEWEL-1516](https://youtrack.jetbrains.com/issue/JEWEL-1516) (combined issue)
 - **Decision (2026-11-29):** Hold. File all border bugs in one issue.
 - **Found:** 2026-11-29, while measuring the border modifier after the Got It balloon entry above (#330)
 - **Jewel version:** 0.43.0, built from source (intellij-community `38b420a718f5`), with Compose 1.13.0-beta01
@@ -574,7 +574,7 @@ The numbers come from `docs/jewel-findings/border-proto-bugs.txt` and `border-br
 | 10. Spike tip, density 1, 2, 3 | Tip row 22, 44, 66 (exact 21, 41, 62) | Tip row 21, 41, 62, 0 px differ |
 | Got It bleed, density 1 and 2 | Pixel above the top edge is `#FFCACACB` | `#FFFFFFFF`, as with no border |
 
-On bug 7 the prototype rounds the width up to whole pixels for every alignment. It follows Compose's own border, which `Inside` already uses.
+On bug 7 the prototype uses Compose's width rounding for every alignment: `Dp.Hairline` gives 1 px, and any other width gives `ceil(width.toPx())`. `Inside` in Jewel already does this.
 
 ### How it works
 
@@ -590,7 +590,7 @@ On bug 7 the prototype rounds the width up to whole pixels for every alignment. 
 
 ### Where it is worse
 
-The prototype has more antialiasing error on generic curves than a path drawn exactly. Measured in `border-proto-bugs.txt` (bug 9): on a rounded path the difference from an exact border is 88 pixels and up to 47 of 255 at density 1. Jewel's own rounded path has about the same error at those densities (up to 47, bug 9 above), so this is not a regression. Circles stay within 13 of 255 (`border-proto-parity.txt`, density 1 `Inside`), where Jewel is exact.
+The prototype has more antialiasing error on generic curves than a path drawn exactly. Measured in `border-proto-bugs.txt` (bug 9): on a rounded path the difference from an exact border is 88 pixels and up to 47 of 255 at density 1. Jewel's own rounded path has about the same error at those densities (up to 47, bug 9 above), so this is not a regression. On a headless Metal surface, the prototype is within 13/255 of an exact circle (`border-proto-parity.txt`, density 1 `Inside`), where Jewel is exact.
 
 ### Mixed radii: Jewel was right, and the prototype was fixed
 
@@ -628,7 +628,7 @@ On repaint, Jewel needs about 105 to 210 us and the prototype about 75 to 110 us
 
 ### A slider at its minimum draws its filled track 2 dp past the left edge
 
-- **Status:** open, to be filed on YouTrack
+- **Status:** filed upstream as [JEWEL-1508](https://youtrack.jetbrains.com/issue/JEWEL-1508)
 - **Decision (2026-11-29):** File on YouTrack, narrowed to the filled track's round cap at the minimum. Measured headless at density 2 on a 200 dp slider.
 - **Found:** 2026-11-15, while working on #278 (layout linter, PR #288)
 - **Jewel version:** 0.42.0-263.7307.200
@@ -649,7 +649,7 @@ Two other overhangs are not part of this finding. At the maximum, the filled tra
 
 ### The indeterminate progress bar's highlight is 140 pixels wide on every display
 
-- **Status:** open, to be filed on YouTrack
+- **Status:** filed upstream as [JEWEL-1496](https://youtrack.jetbrains.com/issue/JEWEL-1496)
 - **Decision (2026-11-29):** File on YouTrack.
 - **Found:** 2026-11-14, while working on #168 (animations at fixed times)
 - **Jewel version:** 0.42.0-263.7307.200
@@ -678,7 +678,7 @@ at both densities: 140 dp at 1x and 70 dp at 2x.
 
 ### Speed search: an off-screen match stops the headless test when matching runs on `Dispatchers.Default`
 
-- **Status:** open, to be filed on YouTrack
+- **Status:** filed upstream as [JEWEL-1509](https://youtrack.jetbrains.com/issue/JEWEL-1509)
 - **Decision (2026-11-29):** File on YouTrack.
 - **Found:** 2026-11-12, while working on #239 (speed search on a list)
 - **Jewel version:** 0.42.0-263.7307.200
@@ -709,7 +709,7 @@ scenario has to run in a real window with the default dispatcher.
 
 ### The speed-search matcher's documentation gives inclusive ranges, but it returns half-open ones
 
-- **Status:** open, to be filed on YouTrack
+- **Status:** filed upstream as [JEWEL-1497](https://youtrack.jetbrains.com/issue/JEWEL-1497)
 - **Decision (2026-11-29):** File on YouTrack.
 - **Found:** 2026-11-12, while working on #221 (the speed-search matcher)
 - **Jewel version:** 0.42.0-263.7307.200
@@ -728,7 +728,7 @@ scenario has to run in a real window with the default dispatcher.
 
 ### Tab cannot leave a lazy tree without visiting every node's chevron
 
-- **Status:** open, to be filed on YouTrack
+- **Status:** filed upstream as [JEWEL-1510](https://youtrack.jetbrains.com/issue/JEWEL-1510)
 - **Decision (2026-11-29):** File on YouTrack.
 - **Found:** 2026-11-12, while working on #212 (lazy trees)
 - **Jewel version:** 0.42.0-263.7307.200
@@ -747,7 +747,7 @@ scenario has to run in a real window with the default dispatcher.
 
 ### A selectable list's key actions can index past the end after its rows change
 
-- **Status:** open, to be filed on YouTrack
+- **Status:** filed upstream as [JEWEL-1498](https://youtrack.jetbrains.com/issue/JEWEL-1498)
 - **Decision (2026-11-29):** File on YouTrack.
 - **Found:** 2026-11-12, while working on #207 (selectable lists, PR #209)
 - **Jewel version:** 0.42.0-263.7307.200
@@ -766,7 +766,7 @@ scenario has to run in a real window with the default dispatcher.
 
 ### Focusing a selectable list with Tab sets its anchor but selects nothing
 
-- **Status:** open, to be filed on YouTrack
+- **Status:** filed upstream as [JEWEL-1499](https://youtrack.jetbrains.com/issue/JEWEL-1499)
 - **Decision (2026-11-29):** File on YouTrack, with what was measured against a Swing `JList` (below).
 - **Found:** 2026-11-12, while working on #207 (selectable lists, PR #209)
 - **Jewel version:** 0.42.0-263.7307.200
@@ -801,7 +801,7 @@ On screen: a `SelectableLazyColumn` with a few rows and a focusable element befo
 
 ### A split layout without pane minimums cannot be dragged
 
-- **Status:** open, to be filed on YouTrack
+- **Status:** filed upstream as [JEWEL-1500](https://youtrack.jetbrains.com/issue/JEWEL-1500)
 - **Decision (2026-11-29):** File on YouTrack.
 - **Found:** 2026-11-11, while working on #160
 - **Jewel version:** 0.42.0-263.7307.200
@@ -829,7 +829,7 @@ so that Jewel's dividers move too and the two can be compared.
 
 ### A radio button without a label takes no input and drops its modifier
 
-- **Status:** open, to be filed on YouTrack
+- **Status:** filed upstream as [JEWEL-1501](https://youtrack.jetbrains.com/issue/JEWEL-1501)
 - **Decision (2026-11-29):** File on YouTrack. The fix should make a radio button without a label behave like a checkbox without a label.
 - **Found:** 2026-11-09, while working on #105
 - **Jewel version:** 0.42.0-263.7307.200
@@ -862,7 +862,7 @@ owned by #105.
 
 ### macOS full screen: the in-bar window buttons keep the old colour after a theme switch
 
-- **Status:** open, to be filed on YouTrack
+- **Status:** filed upstream as [JEWEL-1502](https://youtrack.jetbrains.com/issue/JEWEL-1502)
 - **Decision (2026-11-29):** File on YouTrack. The cause is now measured: Jewel makes the native call on the wrong thread (below).
 - **Found:** 2026-11-08, while working on #71
 - **Jewel version:** 0.42.0-263.7307.200, on JetBrains Runtime 25 (`jbrsdk_jcef-25.0.3-b329.124`)
@@ -951,7 +951,7 @@ like the platform (`docs/icons.md`).
 
 ### SVG patcher: `set` never overwrites, because the designer records it as `add`
 
-- **Status:** open, to be filed in one IJPL issue on the new icon pipeline
+- **Status:** filed upstream as [IJPL-263404](https://youtrack.jetbrains.com/issue/IJPL-263404) (combined issue)
 - **Decision (2026-11-29):** Keep for one combined IntelliJ Platform (IJPL) issue on the new icon pipeline. A check of IJPL master `f300060e1e81` and of the open icon pull requests (read in source) found it still on master.
 - **Found:** 2026-11-07, while working on #30
 - **Jewel version:** 0.42.0-263.7307.200
@@ -979,7 +979,7 @@ documented in `docs/icons.md`. If the platform fixes it, Ruwel follows.
 
 ### Icon palette by colour: short hex colours read each digit as a whole channel
 
-- **Status:** open, to be filed on YouTrack
+- **Status:** filed upstream as [JEWEL-1511](https://youtrack.jetbrains.com/issue/JEWEL-1511). It is assigned to Nebojsa Vuksic and linked to [IJPL-250996](https://youtrack.jetbrains.com/issue/IJPL-250996).
 - **Decision (2026-11-29):** File on YouTrack.
 - **Found:** 2026-11-07, while working on #28
 - **Jewel version:** 0.42.0-263.7307.200
@@ -1006,7 +1006,7 @@ it; which shipped icons do that has not been checked. If Jewel fixes it, Ruwel f
 
 ### Icon palette: the `Tree.iconColor` key itself is never applied
 
-- **Status:** open, to be filed on YouTrack
+- **Status:** filed upstream as [JEWEL-1503](https://youtrack.jetbrains.com/issue/JEWEL-1503)
 - **Decision (2026-11-29):** File on YouTrack.
 - **Found:** 2026-11-07, while working on #28
 - **Jewel version:** 0.42.0-263.7307.200
@@ -1037,7 +1037,7 @@ so Int UI is not affected. If Jewel fixes it, Ruwel follows.
 
 ### Icon palette: keys written as colours are accepted but never applied
 
-- **Status:** open, to be filed on YouTrack
+- **Status:** filed upstream as [JEWEL-1504](https://youtrack.jetbrains.com/issue/JEWEL-1504)
 - **Decision (2026-11-29):** File on YouTrack.
 - **Found:** 2026-11-07, while working on #28 (raised in the review of PR #61)
 - **Jewel version:** 0.42.0-263.7307.200
@@ -1122,7 +1122,7 @@ uses a published Jewel.
 
 ### New-API icons: no @2x or size variants, and a missing dark file fails
 
-- **Status:** open, to be filed in one IJPL issue on the new icon pipeline
+- **Status:** filed upstream as [IJPL-263404](https://youtrack.jetbrains.com/issue/IJPL-263404) (combined issue)
 - **Decision (2026-11-29):** Keep for one combined IntelliJ Platform (IJPL) issue on the new icon pipeline. A check of IJPL master `f300060e1e81` and of the open icon pull requests (read in source) found it still on master.
 - **Found:** 2026-11-06, while working on #27
 - **Jewel version:** 0.42.0-263.7307.200
@@ -1157,7 +1157,7 @@ Jewel is not the oracle for file selection.
 
 ### Title bar icon buttons swap the hovered and pressed backgrounds
 
-- **Status:** open, to be filed on YouTrack
+- **Status:** filed upstream as [JEWEL-1505](https://youtrack.jetbrains.com/issue/JEWEL-1505)
 - **Decision (2026-11-29):** File on YouTrack.
 - **Found by:** the cloud session for #19 (theme tokens), 2026-11-06
 - **Jewel version:** 0.42.0-263.7307.200
@@ -1186,7 +1186,7 @@ showcase's theme button follows it.
 
 ### Dark title bar icon buttons use the light palette
 
-- **Status:** open, to be filed on YouTrack
+- **Status:** filed upstream as [JEWEL-1512](https://youtrack.jetbrains.com/issue/JEWEL-1512)
 - **Decision (2026-11-29):** File on YouTrack.
 - **Found by:** the cloud session for #19 (theme tokens), 2026-11-06
 - **Jewel version:** 0.42.0-263.7307.200
@@ -1196,7 +1196,7 @@ showcase's theme button follows it.
 **What happens.** `iconButtonHoveredBackground` and `iconButtonPressedBackground` default to
 `IntUiLightTheme.colors.gray(3)` (`#383A42`) in the dark title bar colours.
 
-**What should happen.** Most likely `IntUiDarkTheme.colors.gray(3)` (`#393B40`), as every other
+**What should happen.** The value should be `IntUiDarkTheme.colors.gray(3)` (`#393B40`), as every other
 dark default uses the dark palette.
 
 **How we found it.** We wrote Ruwel's dark title bar from the Kotlin source and saw that `#383A42`
@@ -1210,7 +1210,7 @@ is not in the dark palette.
 
 ### The editor line height is computed from Inter, not JetBrains Mono
 
-- **Status:** open, to be filed on YouTrack
+- **Status:** filed upstream as [JEWEL-1513](https://youtrack.jetbrains.com/issue/JEWEL-1513)
 - **Decision (2026-11-29):** File on YouTrack.
 - **Found by:** the cloud session for #19 (theme tokens), 2026-11-06
 - **Jewel version:** 0.42.0-263.7307.200
@@ -1233,14 +1233,16 @@ current calibration nor any replacement height has been verified.
 **Minimal repro.** `Finding37EditorLineHeightTest` (`./gradlew findingsTest` in `jewel-oracle/`), output
 `docs/jewel-findings/37-editor-line-height.txt`. At every size from 10 to 20 sp, the style's line
 height equals `round(Font.computeLineHeightPx() * 0.87) * 1.2` on Inter, and differs from the same
-formula on JetBrains Mono. At 13 sp it is 18 sp, where JetBrains Mono gives 19.2. Drawn text follows
-it: a fourth line adds 18 px at density 1.
+formula on JetBrains Mono. At 13 sp it is 18 sp, where JetBrains Mono gives 19.2. The Swing editor's
+line height at 13 is 22 px. We did not measure this in a running editor. We ran `EditorView`'s own
+arithmetic, `ceil(fm.getHeight() * 1.2)`, headless on JBR 25.0.4.1 with JetBrains Mono. Drawn text
+follows Jewel's value: a fourth line adds 18 px at density 1.
 
 **Effect on Ruwel.** None yet. Ruwel's editor text style has Jewel's value (18 sp).
 
 ### Int UI standalone defaults that differ from the IDE theme
 
-- **Status:** open, to be filed on YouTrack
+- **Status:** filed upstream as [JEWEL-1506](https://youtrack.jetbrains.com/issue/JEWEL-1506)
 - **Decision (2026-11-29):** File on YouTrack. Ask JetBrains to update the standalone Int UI values to the IDE's current values.
 - **Found by:** the cloud session for #19 (theme tokens), 2026-11-06
 - **Jewel version:** 0.42.0-263.7307.200
@@ -1378,7 +1380,7 @@ radio cells in the parity run are recorded in `parity/allowed/radios.json`, owne
 
 ### Icon layout: fill area shrinks the icon instead of filling the area
 
-- **Status:** open, to be filed in one IJPL issue on the new icon pipeline
+- **Status:** filed upstream as [IJPL-263404](https://youtrack.jetbrains.com/issue/IJPL-263404) (combined issue)
 - **Decision (2026-11-29):** Keep for one combined IntelliJ Platform (IJPL) issue on the new icon pipeline. A check of IJPL master `f300060e1e81` and of the open icon pull requests (read in source) found it still on master.
 - **Found:** 2026-11-07, while working on #67 (part of #31)
 - **Jewel version:** 0.42.0-263.7307.200
@@ -1410,7 +1412,7 @@ JetBrains fixes the platform, Ruwel follows.
 
 ### Icon tint: Jewel and the IntelliJ Platform's Swing renderer paint different colours
 
-- **Status:** open, to be filed in one IJPL issue on the new icon pipeline
+- **Status:** filed upstream as [IJPL-263404](https://youtrack.jetbrains.com/issue/IJPL-263404) (combined issue)
 - **Decision (2026-11-29):** Keep for one combined IntelliJ Platform (IJPL) issue on the new icon pipeline. A check of IJPL master `f300060e1e81` and of the open icon pull requests (read in source) found it still on master.
 - **Found:** 2026-11-07, while working on #68 (part of #31)
 - **Jewel version:** 0.42.0-263.7307.200
@@ -1445,7 +1447,7 @@ JetBrains changes either renderer so that both paint the same colours, Ruwel fol
 
 ### Icon layers: a scaled row or column moves its children by their unscaled size
 
-- **Status:** open, to be filed in one IJPL issue on the new icon pipeline
+- **Status:** filed upstream as [IJPL-263404](https://youtrack.jetbrains.com/issue/IJPL-263404) (combined issue)
 - **Decision (2026-11-29):** Keep for one combined IntelliJ Platform (IJPL) issue on the new icon pipeline. A check of IJPL master `f300060e1e81` and of the open icon pull requests (read in source) found it still on master. JetBrains/intellij-community#3783 and #3720 (commit `91cb85c`) fix it, but they are not merged yet. Their test scales by 2 and not by 0.5, and the combined issue records that gap.
 - **Found:** 2026-11-07, while working on #73 (part of #32)
 - **Jewel version:** 0.42.0-263.7307.200
@@ -1476,7 +1478,7 @@ fixes the platform, Ruwel follows.
 
 ### Icon shapes: a shape's scale modifier changes its space but not its size
 
-- **Status:** open, to be filed in one IJPL issue on the new icon pipeline
+- **Status:** filed upstream as [IJPL-263404](https://youtrack.jetbrains.com/issue/IJPL-263404) (combined issue)
 - **Decision (2026-11-29):** Keep for one combined IntelliJ Platform (IJPL) issue on the new icon pipeline. A check of IJPL master `f300060e1e81` and of the open icon pull requests (read in source) found it still on master.
 - **Found:** 2026-11-07, while working on #74 (part of #32)
 - **Jewel version:** 0.42.0-263.7307.200
@@ -1507,7 +1509,7 @@ platform, Ruwel follows.
 
 ### Icon shapes: an image ignores its cutout margin
 
-- **Status:** open, to be filed in one IJPL issue on the new icon pipeline
+- **Status:** filed upstream as [IJPL-263404](https://youtrack.jetbrains.com/issue/IJPL-263404) (combined issue)
 - **Decision (2026-11-29):** Keep for one combined IntelliJ Platform (IJPL) issue on the new icon pipeline. A check of IJPL master `f300060e1e81` and of the open icon pull requests (read in source) found it still on master.
 - **Found:** 2026-11-07, while working on #74 (part of #32)
 - **Jewel version:** 0.42.0-263.7307.200
@@ -1536,7 +1538,7 @@ Jewel draw.
 
 ### Icon animation: a fading frame loses its slot, and its nested layers lose the fade
 
-- **Status:** open, to be filed in one IJPL issue on the new icon pipeline
+- **Status:** filed upstream as [IJPL-263404](https://youtrack.jetbrains.com/issue/IJPL-263404) (combined issue)
 - **Decision (2026-11-29):** Keep for one combined IntelliJ Platform (IJPL) issue on the new icon pipeline, for the lost slot only. A check of IJPL master `f300060e1e81` (read in source) found that master fixes the lost nested fade in `95e4b6e372e0` (JEWEL-1449). That fix is not in 263.7307.200 yet. The lost slot (`AnimatedIconLayerRenderer.kt:113`) is not fixed.
 - **Found:** 2026-11-08, while working on #33 (part of #11)
 - **Jewel version:** 0.42.0-263.7307.200
@@ -1571,7 +1573,7 @@ both effects.
 
 ### SVG patcher: the IDE's Swing side does not patch the root `<svg>` element, and Jewel does
 
-- **Status:** IJPL bug, to be filed against IJPL's SVG loading
+- **Status:** filed upstream as [IJPL-263403](https://youtrack.jetbrains.com/issue/IJPL-263403)
 - **Decision (2026-11-29):** Reclassified as an IntelliJ Platform (IJPL) bug. Read in source: on IJPL master the IDE's Swing side still passes `attributeMutator = null` for the root (`JSvgDocumentFactory.kt:82`), and Jewel patches `documentElement`. Jewel keeps its behaviour, and Ruwel follows Jewel.
 - **Found:** 2026-11-08, while working on #56 (part of #11)
 - **Jewel version:** 0.42.0-263.7307.200
@@ -1609,7 +1611,7 @@ its behaviour, so Ruwel keeps patching the root.
 
 ### A checkbox's content slot is top-aligned, and a radio button's is spread out and centred
 
-- **Status:** open, to be filed on YouTrack
+- **Status:** filed upstream as [JEWEL-1514](https://youtrack.jetbrains.com/issue/JEWEL-1514)
 - **Decision (2026-11-29):** File on YouTrack. Ask for one rule for both controls: the first line of the content is vertically centred on the checkbox or radio button icon.
 - **Found:** 2026-11-22, while working on #513 (content slots for checkboxes and radio buttons)
 - **Jewel version:** 0.43.0, built from source at `38b420a7`
@@ -1635,6 +1637,9 @@ lower, until the fixture copied each of Jewel's layouts.
 and the same content in `RadioButtonRow(true, {})`. The radio button is 4 dp wider, and its icon is
 centred on the text where the checkbox's is aligned to the top.
 
+**Sizes in Int UI.** The Int UI theme sets an icon size of 24 and a gap of 4 for both controls. In
+Swing, the text starts at x 28 in both. Jewel standalone's checkbox gap is 5 dp, not 4 dp.
+
 **Effect on Ruwel.** `checkbox_with` and `radio_with` place the slot's one element after the box or the
 circle, `icon_content_gap` away, centred in the row. An app that needs Jewel's exact layout writes it in
 the slot: `rune-intui/src/fixtures/checkbox_slots.rs` aligns a checkbox's slot row to the top and adds
@@ -1642,7 +1647,7 @@ the slot: `rune-intui/src/fixtures/checkbox_slots.rs` aligns a checkbox's slot r
 
 ### A disabled search field's clear button stays enabled and empties the field
 
-- **Status:** open, to be filed on YouTrack
+- **Status:** filed upstream as [JEWEL-1515](https://youtrack.jetbrains.com/issue/JEWEL-1515)
 - **Decision (2026-11-29):** File on YouTrack.
 - **Found:** 2026-11-22, while working on #537 (a public search text field)
 - **Jewel version:** 0.43.0, built from source at `38b420a7`
@@ -1653,8 +1658,10 @@ the slot: `rune-intui/src/fixtures/checkbox_slots.rs` aligns a checkbox's slot r
 isn't greyed, it is in the accessibility tree without the disabled state, Tab reaches it, and a click on
 it empties the field. The field itself takes no focus and no input.
 
-**What should happen.** The clear button should follow the field's `enabled`: disabled, greyed, out of
-the Tab order, and leaving the text as it is. The history button has the same gap (line 319).
+**What should happen.** The clear button should follow the field's `enabled`: it ignores clicks, takes
+no focus, and leaves the text as it is. In the Swing source, the clear button stays visible on a
+disabled field, but it ignores clicks and takes no focus. We read this in source and did not run it.
+The history button has the same gap (line 319).
 
 **How we found it.** The `search_text_fields` fixture has a disabled field holding "Disabled". In the
 oracle's tree its clear button (derived key `search_disabled.clear`) has no disabled state, the `focus`
