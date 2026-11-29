@@ -76,19 +76,27 @@ fun Modifier.borderNoBitmap(
     // Rectangles and rounded rectangles: the border is the outer rounded rectangle (offset a) minus the inner
     // one (offset b), one even-odd fill. Zero radii stay zero, no radius goes below zero, so a square corner
     // stays square and a radius smaller than the width gives a sharp inner corner and a round outer one.
-    // (A stroke of the centre line was tried first; for a shape with different radii it was off by up to 70/255
-    // at the large corner at density 2, BorderBreakPrototypeTest.mixedRadiiAgainstExactRing.)
+    // When all four corners are round (a circle, a pill) and Inside's radii are larger than w/2, one stroke of
+    // the centre line is used instead, as Jewel does: a fill of two circles was off by up to 113/255 on edge
+    // pixels, a stroke of the centre line was off by up to 70/255 with a zero-radius corner at density 2
+    // (BorderBreakPrototypeTest.parityWithJewel, mixedRadiiAgainstExactRing).
     val centre: RoundRect? = when (outline) {
         is Outline.Rounded -> outline.roundRect
         is Outline.Rectangle -> RoundRect(outline.rect)
         is Outline.Generic -> null
     }
+    var centreLine = false
     val centreStroke: Path? = centre?.let { rr ->
         fun grow(dl: Float): RoundRect {
             fun c(r: CornerRadius) = if (r.x == 0f || r.y == 0f) CornerRadius.Zero else CornerRadius(maxOf(0f, r.x + dl), maxOf(0f, r.y + dl))
             return RoundRect(rr.left - dl, rr.top - dl, rr.right + dl, rr.bottom + dl, c(rr.topLeftCornerRadius), c(rr.topRightCornerRadius), c(rr.bottomRightCornerRadius), c(rr.bottomLeftCornerRadius))
         }
         val outer = grow(a); val inner = grow(b)
+        val radii = listOf(rr.topLeftCornerRadius, rr.topRightCornerRadius, rr.bottomRightCornerRadius, rr.bottomLeftCornerRadius)
+        val allRound = radii.all { it.x > 0f && it.y > 0f }
+        val small = alignment == Stroke.Alignment.Inside && radii.any { it.x <= w / 2 || it.y <= w / 2 }
+        val c = grow(a + (b - a) / 2)
+        if (allRound && !small && c.width > 0f && c.height > 0f) { centreLine = true; return@let Path().apply { addRoundRect(c) } }
         Path().apply {
             fillType = PathFillType.EvenOdd
             addRoundRect(outer)
@@ -99,6 +107,7 @@ fun Modifier.borderNoBitmap(
     onDrawWithContent {
         drawContent()
         when {
+            centreStroke != null && centreLine -> drawPath(centreStroke, brush, style = DrawStroke(w, miter = 4f))
             centreStroke != null -> drawPath(centreStroke, brush)
             border != null -> drawPath(border, brush)
             alignment == Stroke.Alignment.Center -> drawPath(base, brush, style = DrawStroke(w, miter = 4f))

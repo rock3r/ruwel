@@ -2,10 +2,10 @@
 # Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
 # Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
 
-no border (baseline), repaint: median 107.1 us per render (1200 renders; 120 x 120 dp page at density 2, captureToImage included)
-Jewel, repaint only: median 234.4 us per render (1200 renders; 120 x 120 dp page at density 2, captureToImage included)
-prototype, repaint only: median 192.1 us per render (1200 renders; 120 x 120 dp page at density 2, captureToImage included)
-no border (baseline), width changes: median 130.0 us per render (1200 renders; 120 x 120 dp page at density 2, captureToImage included)
-Jewel, width changes every render: median 265.8 us per render (1200 renders; 120 x 120 dp page at density 2, captureToImage included)
-prototype, width changes every render: median 238.0 us per render (1200 renders; 120 x 120 dp page at density 2, captureToImage included)
-border cost without the baseline: Jewel repaint 127.3 us, prototype repaint 85.0 us; Jewel width change 135.7 us, prototype width change 108.0 us
+no border (baseline), repaint: median 100.6 us per render (1200 renders; 120 x 120 dp page at density 2, captureToImage included)
+Jewel, repaint only: median 204.8 us per render (1200 renders; 120 x 120 dp page at density 2, captureToImage included)
+prototype, repaint only: median 176.5 us per render (1200 renders; 120 x 120 dp page at density 2, captureToImage included)
+no border (baseline), width changes: median 115.8 us per render (1200 renders; 120 x 120 dp page at density 2, captureToImage included)
+Jewel, width changes every render: median 248.2 us per render (1200 renders; 120 x 120 dp page at density 2, captureToImage included)
+prototype, width changes every render: median 195.5 us per render (1200 renders; 120 x 120 dp page at density 2, captureToImage included)
+border cost without the baseline: Jewel repaint 104.2 us, prototype repaint 75.8 us; Jewel width change 132.4 us, prototype width change 79.7 us

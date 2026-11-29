@@ -8,9 +8,9 @@ density 1.0 rectangle Outside: 0 px differ by more than 2, max channel diff 0, w
 density 1.0 rounded 6 dp Inside: 0 px differ by more than 2, max channel diff 0, worst none
 density 1.0 rounded 6 dp Center: 0 px differ by more than 2, max channel diff 0, worst none
 density 1.0 rounded 6 dp Outside: 0 px differ by more than 2, max channel diff 0, worst none
-density 1.0 circle Inside: 144 px differ by more than 2, max channel diff 63, worst (47,58) #FFE01938 vs #FFBC3477
-density 1.0 circle Center: 196 px differ by more than 2, max channel diff 69, worst (35,58) #FF74008B vs #FFB90046
-density 1.0 circle Outside: 179 px differ by more than 2, max channel diff 66, worst (31,19) #FFFF8E8E vs #FFFFD0D0
+density 1.0 circle Inside: 4 px differ by more than 2, max channel diff 13, worst (27,24) #FFC7255C vs #FFC02A69
+density 1.0 circle Center: 0 px differ by more than 2, max channel diff 0, worst none
+density 1.0 circle Outside: 11 px differ by more than 2, max channel diff 7, worst (24,27) #FFA03F9E vs #FF9C42A5
 density 1.0 radii 0/12/4/8 Inside: 0 px differ by more than 2, max channel diff 0, worst none
 density 1.0 radii 0/12/4/8 Center: 1 px differ by more than 2, max channel diff 62, worst (19,19) #FFFF3E3E vs #FFFF0000
 density 1.0 radii 0/12/4/8 Outside: 3 px differ by more than 2, max channel diff 171, worst (18,18) #FFFFABAB vs #FFFF0000
@@ -20,18 +20,18 @@ density 2.0 rectangle Outside: 0 px differ by more than 2, max channel diff 0, w
 density 2.0 rounded 6 dp Inside: 0 px differ by more than 2, max channel diff 0, worst none
 density 2.0 rounded 6 dp Center: 0 px differ by more than 2, max channel diff 0, worst none
 density 2.0 rounded 6 dp Outside: 0 px differ by more than 2, max channel diff 0, worst none
-density 2.0 circle Inside: 444 px differ by more than 2, max channel diff 92, worst (86,115) #FF75008A vs #FFD1002E
-density 2.0 circle Center: 525 px differ by more than 2, max channel diff 103, worst (64,45) #FF1C00E3 vs #FF83007C
-density 2.0 circle Outside: 485 px differ by more than 2, max channel diff 113, worst (51,46) #FFFFCECE vs #FFFF5D5D
+density 2.0 circle Inside: 2 px differ by more than 2, max channel diff 7, worst (55,48) #FFC93268 vs #FFCC2F61
+density 2.0 circle Center: 0 px differ by more than 2, max channel diff 0, worst none
+density 2.0 circle Outside: 7 px differ by more than 2, max channel diff 7, worst (40,88) #FFFB1D20 vs #FFFC1719
 density 2.0 radii 0/12/4/8 Inside: 0 px differ by more than 2, max channel diff 0, worst none
 density 2.0 radii 0/12/4/8 Center: 3 px differ by more than 2, max channel diff 171, worst (38,38) #FFFFABAB vs #FFFF0000
 density 2.0 radii 0/12/4/8 Outside: 97 px differ by more than 2, max channel diff 255, worst (36,36) #FFFFFFFF vs #FFFF0000
-density 1.0 circle Inside vs exact stroked circle: Jewel (0, 0) worst none; prototype (144, 63) worst (47,58) #FFFF7777 vs #FFFF3838
-density 1.0 circle Center vs exact stroked circle: Jewel (0, 0) worst none; prototype (195, 69) worst (35,58) #FFFF4646 vs #FFFF8B8B
-density 1.0 circle Outside vs exact stroked circle: Jewel (0, 0) worst none; prototype (179, 66) worst (31,19) #FFFFD0D0 vs #FFFF8E8E
-density 2.0 circle Inside vs exact stroked circle: Jewel (0, 0) worst none; prototype (439, 92) worst (86,115) #FFFF2E2E vs #FFFF8A8A
-density 2.0 circle Center vs exact stroked circle: Jewel (0, 0) worst none; prototype (524, 103) worst (64,45) #FFFF7C7C vs #FFFFE3E3
-density 2.0 circle Outside vs exact stroked circle: Jewel (0, 0) worst none; prototype (485, 113) worst (51,46) #FFFF5D5D vs #FFFFCECE
+density 1.0 circle Inside vs exact stroked circle: Jewel (0, 0) worst none; prototype (4, 13) worst (27,24) #FFFF6969 vs #FFFF5C5C
+density 1.0 circle Center vs exact stroked circle: Jewel (0, 0) worst none; prototype (0, 0) worst none
+density 1.0 circle Outside vs exact stroked circle: Jewel (0, 0) worst none; prototype (11, 7) worst (24,27) #FFFFA5A5 vs #FFFF9E9E
+density 2.0 circle Inside vs exact stroked circle: Jewel (0, 0) worst none; prototype (2, 7) worst (55,48) #FFFF6161 vs #FFFF6868
+density 2.0 circle Center vs exact stroked circle: Jewel (0, 0) worst none; prototype (0, 0) worst none
+density 2.0 circle Outside vs exact stroked circle: Jewel (0, 0) worst none; prototype (7, 7) worst (40,88) #FFFF1919 vs #FFFF2020
 density 1.0 balloon Center 1 dp: 0 px differ by more than 2, max channel diff 0, worst none
 density 1.0 balloon Outside 1 dp: 33 px differ by more than 2, max channel diff 31, worst (52,24) #FFFFFFFF vs #FFFFE0E0
 density 2.0 balloon Center 1 dp: 0 px differ by more than 2, max channel diff 0, worst none
