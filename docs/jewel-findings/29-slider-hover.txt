@@ -1,0 +1,11 @@
+# Finding: the light slider's thumb border gets fainter on hover
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+
+Slider (value 0.5, 200 dp) in IntUiTheme at density 4. The border is read 2 px outside the thumb fill, on all four sides.
+Steps: at rest, pointer moved over the thumb (hover), mouse button pressed and dragged 4 dp away and back (pressed).
+Light: rest #FFA8ADBD, hovered #FFC9CCD6, pressed #FF818594
+Dark:  rest #FF6F737A, hovered #FF9DA0A8, pressed #FF868A91
+
+Result: in light, hover makes the border lighter (#FFA8ADBD to #FFC9CCD6), so it fades into the white thumb,
+while pressing makes it darker (#FF818594). In dark, hover makes the border lighter too, which there makes it stronger.

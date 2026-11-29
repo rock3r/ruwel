@@ -1,0 +1,12 @@
+# Finding: icon palette: the Tree.iconColor key itself is never applied
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+
+Icon(key = PathIconKey(...)), 16 dp, light theme. Two tree arrows under a com/intellij/ide/ui/laf/icons/ path,
+so Jewel gives them the tree palette: treeCollapsed.svg filled with #808080 (Tree.iconColor in the IntelliJ palette)
+and treeExpanded.svg filled with #AFB1B3 (Tree.iconColor.Dark).
+Palette {Tree.iconColor: #FF0000}:      treeCollapsed (#808080) draws #FF808080
+Palette {Tree.iconColor.Dark: #FF0000}: treeCollapsed (#808080) draws #FF808080, treeExpanded (#AFB1B3) draws #FFFF0000
+
+Result: the tree palette takes only keys that start with "Tree.iconColor." (with the dot). Tree.iconColor
+itself is dropped, so no theme key recolours a light arrow's #808080.

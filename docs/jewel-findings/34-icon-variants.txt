@@ -1,0 +1,13 @@
+# Finding: new-API icons: no @2x or size variants, and a missing dark file fails
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+
+Jewel's new-API Icon { image(path, classLoader) } in a 16 dp box. The PNGs are solid colours:
+All under icons/: icon.png 16 px red, icon@2x.png 32 px blue, icon@20x20.png 20 px green, only.png 16 px red, with_dark.png red and with_dark_dark.png blue.
+icon.png at density 2: the middle pixel is #FFFF0000 (red = icon.png, blue = icon@2x.png)
+icon@2x.png named explicitly at density 2: #FF0000FF
+with_dark.png in the dark theme: #FF0000FF (blue = with_dark_dark.png)
+only.png in the dark theme, with no only_dark.png: threw java.lang.IllegalStateException: Resource not found: icons/only_dark.png
+
+Result: Jewel's new-API resolver never picks icon@2x.png at density 2 (nor icon@20x20.png, which nothing asks for),
+and in a dark theme it fails with "Resource not found" instead of falling back to the base file.

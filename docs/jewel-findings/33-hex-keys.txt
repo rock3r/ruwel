@@ -1,0 +1,12 @@
+# Finding: icon palette: keys written as colours are accepted but never applied
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+
+Icon(key = PathIconKey(...)), 16 dp, light theme, with the icon palette of the theme definition.
+Palette {"#6C707E": "#3574F0"}: a rect filled with #6C707E draws #FF6C707E
+expui/general/settings.svg with the palette: opaque colours [#FF6C707E]
+expui/general/settings.svg without it:       opaque colours [#FF6C707E]
+Control, palette {"Actions.Red": "#3574F0"}: a rect filled with #DB5860 (Actions.Red) draws #FF3574F0
+
+Result: a key written as a colour reaches the ui palette, but its lookup in the IntelliJ palette fails and the entry
+is dropped. A named key such as Actions.Red works on the same path.

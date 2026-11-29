@@ -1,0 +1,9 @@
+# Finding: dark title bar icon buttons use the light palette
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+
+Jewel's IconButton, 24 dp, with TitleBarStyle.dark().iconButtonStyle, in the dark IntUiTheme. Magenta behind it.
+iconButtonStyle: rest #FFFF00FF, hovered #FF383A42, pressed #FF383A42
+IntUiLightTheme.colors.gray(3) is #383A42; IntUiDarkTheme.colors.gray(3) is #393B40.
+
+Result: a dark title bar's icon button draws #383A42, the light palette's gray 3, not the dark palette's #393B40.

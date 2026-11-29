@@ -1,0 +1,10 @@
+# Finding: a selectable list's key actions can index past the end after its rows change
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+
+SelectableLazyColumn of 20 rows in IntUiTheme. Click Row 19, then set the rows to 5 and clear state.selectedKeys.
+Control, Up: anchor before the key = 19, thrown = nothing
+Shift+Up:    anchor before the key = 19, thrown = java.lang.IndexOutOfBoundsException: Index 18 out of bounds for length 5
+  thrown at org.jetbrains.jewel.foundation.lazy.SelectableColumnOnKeyEvent.onExtendSelectionWithPreviousItem(SelectableColumnOnKeyEvent.kt:106)
+
+Result: the anchor outlives the shorter list, and Shift+Up reads keys[18] in a list of 5 keys and throws.

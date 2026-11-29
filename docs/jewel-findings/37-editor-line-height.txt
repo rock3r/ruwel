@@ -1,0 +1,24 @@
+# Finding: the editor line height is computed from Inter, not JetBrains Mono
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+
+JewelTheme.createEditorTextStyle(fontSize = N.sp).lineHeight, against round(Font.computeLineHeightPx() * 0.87) * 1.2
+computed on Inter-Regular.ttf and on JetBrainsMono-Regular.ttf, the two files Jewel bundles.
+size | style lineHeight | Inter formula | JetBrains Mono formula
+  10 |             13.2 |          13.2 |                   14.4
+  11 |             14.4 |          14.4 |                   16.8
+  12 |             15.6 |          15.6 |                   18.0
+  13 |             18.0 |          18.0 |                   19.2
+  14 |             19.2 |          19.2 |                   20.4
+  15 |             20.4 |          20.4 |                   21.6
+  16 |             20.4 |          20.4 |                   22.8
+  17 |             22.8 |          22.8 |                   25.2
+  18 |             24.0 |          24.0 |                   26.4
+  19 |             25.2 |          25.2 |                   27.6
+  20 |             26.4 |          26.4 |                   27.6
+Sizes where Inter and JetBrains Mono give different heights: [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+Default editor style (13 sp): lineHeight 18.0 sp. Drawn at 13 sp, density 1: 3 lines 53.0 px, 4 lines 71.0 px,
+so one more line adds 18.0 px.
+
+Result: at every size from 10 to 20 sp the editor line height equals the formula on Inter. It differs from the
+formula on JetBrains Mono at 11 of these 11 sizes.

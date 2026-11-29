@@ -1,0 +1,10 @@
+# Finding: icon palette by colour reads short hex colours digit by digit
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+
+Icon(key = PathIconKey(...), hint = ColorBasedPaletteReplacement(map)), 16 dp, light theme.
+Two icons: a 16 x 16 rect with fill="#ffffff" and the same rect with fill="#fff".
+Map white (#FFFFFF) to red: #ffffff draws #FFFF0000, #fff draws #FFFFFFFF
+Map rgb(15, 15, 15) (#0F0F0F) to red: #fff draws #FFFF0000
+
+Result: Jewel reads #fff as rgb(15, 15, 15), not rgb(255, 255, 255), so a palette entry for white misses it.

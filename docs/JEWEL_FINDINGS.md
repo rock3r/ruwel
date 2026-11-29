@@ -52,7 +52,7 @@ Copy this template under "Findings", newest first.
 - **Found:** 2026-11-28, while filing #683 (keep a submenu open while the pointer moves toward it)
 - **Jewel version:** 0.43.0, built from source
 - **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/Menu.kt`: every plain item deselects the open submenu as soon as it is hovered, `LaunchedEffect(it.isHovered) { if (it.isHovered) deselectSubmenu() }` (lines 567 and 582), and a submenu item selects its own submenu the same way (line 598). Nothing checks where the pointer is going.
-- **Certainty:** read in source. Not measured on screen.
+- **Certainty:** measured headless on Jewel 0.43.0 (2026-11-29). `Finding28SubmenuPathTest` opens a `PopupMenu` in-window, hovers its submenu item and moves the pointer in 1 px steps toward the submenu's last item. The submenu closes as soon as the pointer is over the next parent item (`docs/jewel-findings/28-submenu-path.txt`). Not measured with native popups or on screen.
 
 **What happens.** When a submenu is open and the pointer moves diagonally toward an item lower down in
 it, the pointer crosses other items of the parent menu. The first of those items that the pointer
@@ -71,10 +71,11 @@ behave differently from the IDE's own popup menus.
 **How we found it.** A review of menu behaviour against the safe triangle rule, then a reading of
 `Menu.kt` and of the IntelliJ Platform's `ListPopupImpl`.
 
-**Minimal repro.** Inside `IntUiTheme`, open a `PopupMenu` with a submenu item near the top and plain
-items below it. Hover the submenu item, then move the pointer diagonally down toward the lower items of
-the submenu, over the parent menu's items. The submenu closes as soon as the pointer is over the next
-item.
+**Minimal repro.** `Finding28SubmenuPathTest` (`./gradlew findingsTest` in `jewel-oracle/`), output
+`docs/jewel-findings/28-submenu-path.txt`. A `PopupMenu` has New (a submenu of File, Folder and
+Template), Open and Close. The test hovers New, then moves the pointer in a straight line toward the
+middle of Template. The submenu closes with the pointer at (49, 49), over Open, 43 px before the
+submenu's left edge.
 
 **Effect on Ruwel.** Ruwel matches Jewel today (`rune-intui/src/ruwel/menu.rs`). #683 adds the IntelliJ
 Platform's direction check to Ruwel before Jewel has it, and records that as an allowed difference until
@@ -104,7 +105,7 @@ Jewel fixes this.
 - **Found:** 2026-11-21, by an external audit of Ruwel (#491)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `int-ui/int-ui-standalone/src/main/kotlin/org/jetbrains/jewel/intui/standalone/styling/IntUiSliderStyling.kt`, lines 41 and 45 (`SliderColors.light`), and lines 77 and 81 (`SliderColors.dark`)
-- **Certainty:** read in source. The colours are measured in Jewel's styling dump (`parity/jewel_styling/styling_light.json` and `styling_dark.json`).
+- **Certainty:** measured headless on Jewel 0.43.0 (2026-11-29). `Finding29SliderHoverTest` draws a `Slider`, hovers its thumb and drags it, and reads the border's pixels (`docs/jewel-findings/29-slider-hover.txt`). Whether the light value is the dark index copied by mistake is believed, not checked.
 
 **What happens.** The light theme's thumb border is `gray(8)`, `#A8ADBD`, at rest and `gray(9)`, `#C9CCD6`, on hover. In the light ramp a higher index is lighter, so on the white thumb the border gets fainter when the pointer moves over it. The pressed border, `gray(7)`, `#818594`, is darker than both. In the dark theme the border is `gray(7)`, `#6F737A`, at rest and `gray(9)`, `#9DA0A8`, on hover, so it gets stronger on hover.
 
@@ -112,7 +113,7 @@ Jewel fixes this.
 
 **How we found it.** An external audit of Ruwel compared the light and dark slider colours. The values were then read in the Jewel sources and in the styling dump.
 
-**Minimal repro.** Hover a `Slider` in `IntUiTheme` with the light theme. The thumb's border changes from `#A8ADBD` to `#C9CCD6`. `slider.colors.thumbBorder` and `slider.colors.thumbBorderHovered` in `parity/jewel_styling/styling_light.json` show the same values.
+**Minimal repro.** `Finding29SliderHoverTest` (`./gradlew findingsTest` in `jewel-oracle/`), output `docs/jewel-findings/29-slider-hover.txt`. It draws a `Slider` at density 4 and reads the border 2 px outside the thumb's fill on all four sides. In light, the border is `#A8ADBD` at rest, `#C9CCD6` with the pointer over the thumb, and `#818594` while the thumb is dragged. In dark, it is `#6F737A`, `#9DA0A8` and `#868A91`.
 
 **Effect on Ruwel.** Ruwel keeps Jewel's values: `theme/components.rs` sets `thumb_border_hovered` to `gray(9)` in both themes, and `cargo test` compares it with the dump. Nothing changes in Ruwel unless Jewel changes.
 
@@ -416,7 +417,7 @@ scenario has to run in a real window with the default dispatcher.
 - **Found:** 2026-11-12, while working on #207 (selectable lists, PR #209)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `foundation/src/main/kotlin/org/jetbrains/jewel/foundation/lazy/SelectableLazyColumn.kt`, the `LaunchedEffect(container, state.selectedKeys)` (lines 288-311), and `SelectableColumnOnKeyEvent.kt` (lines 32, 106, 163, 173 and 194)
-- **Certainty:** read in source; not reproduced
+- **Certainty:** measured headless on Jewel 0.43.0 (2026-11-29) for Shift+Up in a `SelectableLazyColumn`: `Finding30ListAnchorTest` throws `IndexOutOfBoundsException` (`docs/jewel-findings/30-list-anchor.txt`). The other key actions and the lazy tree are read in source only.
 
 **What happens.** When the app removes rows from a `SelectableLazyColumn` and none of the selected rows is left, the list keeps its keyboard anchor (`lastActiveItemIndex`) where it was, which can be past the end of the shorter list. The next Shift+Up or Shift+Home reads `keys[index]` at that index (lines 106 and 32), and Page Up reads `keys[targetIndex]` (line 163), which throw `IndexOutOfBoundsException`. Shift+Page Up and Shift+Page Down call `keys.subList` with that index (lines 173 and 194), which throws too. A lazy tree inherits this: Left and Right read `keys[state.lastActiveItemIndex ?: 0]` (`foundation/.../lazy/tree/DefaultTreeViewOnKeyEvent.kt`, lines 12 and 26), so after its visible rows shrink, for example when the app gives it a smaller tree, they throw the same way. This was found while porting the tree (#212) and is read in source only.
 
@@ -424,7 +425,7 @@ scenario has to run in a real window with the default dispatcher.
 
 **How we found it.** A review of Ruwel's port (PR #209) noted that its anchor could outlive a shorter list. Jewel's effect on the key-to-index map moves an anchor that isn't selected to the first selected row, but it does nothing when no selected row is left. The actions above then index with the old anchor; plain Up and Down use `getOrNull` and are safe.
 
-**Minimal repro.** Not run. A `SelectableLazyColumn` of 20 rows: select the last row (End), then remove every row after the fifth from the list's content and clear `state.selectedKeys`, so that `lastActiveItemIndex` stays 19. Press Shift+Up: `onExtendSelectionWithPreviousItem` reads `keys[18]` in a list of 5 keys.
+**Minimal repro.** `Finding30ListAnchorTest` (`./gradlew findingsTest` in `jewel-oracle/`), output `docs/jewel-findings/30-list-anchor.txt`. A `SelectableLazyColumn` of 20 rows: click the last row, then reduce the rows to 5 and clear `state.selectedKeys`. `lastActiveItemIndex` stays 19. Plain Up does nothing wrong. Shift+Up throws `IndexOutOfBoundsException: Index 18 out of bounds for length 5` in `onExtendSelectionWithPreviousItem` (`SelectableColumnOnKeyEvent.kt:106`).
 
 **Effect on Ruwel.** Ruwel applies Jewel's effect when the rows or the selection change, and also drops an anchor past the end of the list, so the next key starts from the first row (`reconcile_anchor` in `rune-intui/src/ruwel/list_selection.rs`; docs/lists.md). Ruwel's tree reconciles its anchor the same way before Left and Right (`rune-intui/src/ruwel/lazy_tree.rs`).
 
@@ -608,7 +609,7 @@ documented in `docs/icons.md`. If the platform fixes it, Ruwel follows.
 - **Found:** 2026-11-07, while working on #28
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `platform/jewel/ui/src/main/kotlin/org/jetbrains/jewel/ui/painter/hints/ColorBasedPaletteReplacement.kt`, `fromHexOrNull`
-- **Certainty:** read in source (confirmed by an independent review, #147); not reproduced against the 0.42 binaries
+- **Certainty:** measured headless on Jewel 0.43.0 (2026-11-29). `IconPaletteFindingsTest.shortHexColoursReadEachDigitAsAChannel` draws an `Icon` with `ColorBasedPaletteReplacement` and reads its pixels (`docs/jewel-findings/31-short-hex.txt`). The short alpha digit is read in source only.
 
 **What happens.** Jewel's colour-based palette parser does not expand short hex digits: `#fff`
 becomes red, green and blue 15 rather than 255, and a short alpha digit is not expanded either
@@ -621,7 +622,7 @@ parser is private, so a reproduction has to go through the public palette hint o
 
 **How we found it.** While we wrote the palette patching for #28, we read how `ColorBasedPaletteReplacement` parses an SVG colour.
 
-**Minimal repro.** `fromHexOrNull("#fff", 1f)` returns a colour with red, green and blue 15.
+**Minimal repro.** `IconPaletteFindingsTest.shortHexColoursReadEachDigitAsAChannel` (`./gradlew findingsTest` in `jewel-oracle/`), output `docs/jewel-findings/31-short-hex.txt`. With the hint `ColorBasedPaletteReplacement(mapOf(Color.White to Color.Red))`, a rect with `fill="#ffffff"` turns red and a rect with `fill="#fff"` stays white. With a map from `rgb(15, 15, 15)` to red, the `#fff` rect turns red.
 
 **Effect on Ruwel.** Ruwel reads short colours the same way when it patches by colour. The default
 palette does have a colour that can be written short, `Checkbox.Background.Default` `#FFFFFF`
@@ -634,7 +635,7 @@ it; which shipped icons do that has not been checked. If Jewel fixes it, Ruwel f
 - **Found:** 2026-11-07, while working on #28
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `platform/jewel/ui/src/main/kotlin/org/jetbrains/jewel/ui/painter/PalettePainterHintsProvider.kt`, `selectMap`
-- **Certainty:** read in source (confirmed by an independent review, #147); not reproduced against the 0.42 binaries
+- **Certainty:** measured headless on Jewel 0.43.0 (2026-11-29). `IconPaletteFindingsTest.theTreeIconColorKeyIsNeverApplied` draws tree arrows through `Icon(key = ...)` with a theme icon palette and reads their pixels (`docs/jewel-findings/32-tree-icon-color.txt`). The arrows are test SVGs filled with one colour, at a path that Jewel sends to the tree palette, not the shipped arrows.
 
 **What happens.** `selectMap` sends a palette key to the tree arrows' palette only when it starts
 with `Tree.iconColor.` (with the dot), so the exact key `Tree.iconColor`, which the IntelliJ default
@@ -649,9 +650,11 @@ be tested separately on light and on dark artwork.
 
 **How we found it.** While we wrote the palette patching for #28, we read how `PalettePainterHintsProvider` sorts palette keys.
 
-**Minimal repro.** Give a theme the icon palette `"Tree.iconColor": "#FF0000"`, and a light
-`treeCollapsed.svg` keeps its colour. Give it `"Tree.iconColor.Dark": "#FF0000"` instead, and the
-dark arrow (`#AFB1B3`) turns red.
+**Minimal repro.** `IconPaletteFindingsTest.theTreeIconColorKeyIsNeverApplied` (`./gradlew findingsTest` in `jewel-oracle/`),
+output `docs/jewel-findings/32-tree-icon-color.txt`. With the icon palette
+`"Tree.iconColor": "#FF0000"`, a `treeCollapsed.svg` filled with `#808080` keeps its colour. With
+`"Tree.iconColor.Dark": "#FF0000"`, it still keeps its colour, and a `treeExpanded.svg` filled with
+`#AFB1B3` turns red, also in the light theme.
 
 **Effect on Ruwel.** Ruwel selects palettes the same way. Int UI's own palette has no tree keys,
 so Int UI is not affected. If Jewel fixes it, Ruwel follows.
@@ -662,7 +665,7 @@ so Int UI is not affected. If Jewel fixes it, Ruwel follows.
 - **Found:** 2026-11-07, while working on #28 (raised in the review of PR #61)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `platform/jewel/ui/src/main/kotlin/org/jetbrains/jewel/ui/painter/PalettePainterHintsProvider.kt`, `selectMap` and `resolveKeyColor`
-- **Certainty:** read in source (confirmed by an independent review, #147); not reproduced against the 0.42 binaries
+- **Certainty:** measured headless on Jewel 0.43.0 (2026-11-29). `IconPaletteFindingsTest.keysWrittenAsColoursAreNeverApplied` draws icons through `Icon(key = ...)` with a theme icon palette and reads their pixels (`docs/jewel-findings/33-hex-keys.txt`). The Swing side's behaviour is read in source only.
 
 **What happens.** In Jewel's painter-hints pipeline, the one `Icon(key = ...)` uses, `selectMap`
 sends a palette key that starts with `#` to the palette for ordinary icons. `resolveKeyColor` then
@@ -681,8 +684,11 @@ has not been checked independently.
 **How we found it.** Codex's review of PR #61 asked why Ruwel drops these keys, and we traced the
 drop to Jewel's `resolveKeyColor`.
 
-**Minimal repro.** Give a theme the icon palette `"#6C707E": "#3574F0"` and draw
-`expui/general/settings.svg` with the painter-hints API, `Icon(key = ...)`: the icon keeps its grey.
+**Minimal repro.** `IconPaletteFindingsTest.keysWrittenAsColoursAreNeverApplied` (`./gradlew findingsTest` in `jewel-oracle/`),
+output `docs/jewel-findings/33-hex-keys.txt`. With the icon palette `"#6C707E": "#3574F0"`,
+`expui/general/settings.svg` drawn by `Icon(key = ...)` keeps its only opaque colour, `#6C707E`, and a
+rect filled with `#6C707E` stays grey. As a control, `"Actions.Red": "#3574F0"` turns a rect filled
+with `#DB5860` blue.
 
 **Effect on Ruwel.** Ruwel drops these keys in the same way, and a unit test in
 `rune-intui/src/ruwel/icons/theme_data.rs` pins the behaviour. Int UI's palette has no such keys,
@@ -742,7 +748,7 @@ uses a published Jewel.
 - **Found:** 2026-11-06, while working on #27
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/icon/PathImageResourceLocation.kt`, `resolve`
-- **Certainty:** read in source (confirmed by an independent review, #147); not reproduced against the 0.42 binaries
+- **Certainty:** measured headless on Jewel 0.43.0 (2026-11-29) for `@2x` files and the dark fallback: `Finding34IconVariantsTest` draws PNGs through the new-API `Icon` (`docs/jewel-findings/34-icon-variants.txt`). Size variants are read in source only, because nothing in Jewel's new API asks for a size, and so is the `_stroke` fallback. The IntelliJ Platform's resolver was not run.
 
 **What happens.** Jewel's new-API path resolver never selects a HiDPI (`@2x`) or size variant (such
 as `@20x20`) by itself, because it is not given a density or a requested size to choose with. An explicit path to
@@ -758,8 +764,11 @@ independently.
 
 **How we found it.** We read both resolvers while writing #27's reference list of candidate files.
 
-**Minimal repro.** Show `expui/remoteServers/resumeScaled.png` with Jewel's new-API `Icon` on a 2x
-display: it draws the 1x bitmap, not `resumeScaled@2x.png`.
+**Minimal repro.** `Finding34IconVariantsTest` (`./gradlew findingsTest` in `jewel-oracle/`), output
+`docs/jewel-findings/34-icon-variants.txt`. Next to a red `icons/icon.png`, a blue `icons/icon@2x.png`
+is never drawn at density 2: Jewel draws the red 1x file. An explicit path to `icon@2x.png` loads it.
+In the dark theme, `icons/with_dark.png` draws its `_dark` file, and `icons/only.png`, which has no
+`_dark` file, throws `IllegalStateException: Resource not found: icons/only_dark.png`.
 
 **Effect on Ruwel.** Ruwel follows the IntelliJ Platform, not Jewel, for which file to read (see
 `docs/icons.md`). `Icons::icon` never uses size variants, and `Icons::icon_sized` is opt-in. Ruwel
@@ -773,7 +782,7 @@ Jewel is not the oracle for file selection.
 - **Found by:** the cloud session for #19 (theme tokens), 2026-11-06
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `decorated-window/src/main/kotlin/org/jetbrains/jewel/intui/window/styling/IntUiTitleBarStyling.kt`, `titleBarIconButtonStyle`, lines 211 and 212
-- **Certainty:** read in source; the styling dump shows the same values
+- **Certainty:** measured headless on Jewel 0.43.0 (2026-11-29). `TitleBarFindingsTest.hoveredAndPressedBackgroundsAreSwapped` draws Jewel's `IconButton` with the title bar's styles, hovers and presses it, and reads its pixels (`docs/jewel-findings/35-title-bar-swap.txt`). A real `TitleBar` needs a window, so the test uses the styles that `TitleBar` passes to its buttons.
 
 **What happens.** `titleBarIconButtonStyle(hoveredBackground, pressedBackground, …)` sets
 `backgroundPressed = hoveredBackground` and `backgroundHovered = pressedBackground`. With the light
@@ -787,8 +796,10 @@ The pane buttons (minimize, maximize, close) have the same swap: a hovered close
 **How we found it.** The token comparison (#19): `titleBar.iconButtonStyle.colors.backgroundHovered`
 differs from `titleBar.colors.iconButtonHoveredBackground` in `styling_light_header.json`.
 
-**Minimal repro.** Print `TitleBarStyle.lightWithLightHeader().iconButtonStyle.colors.backgroundHovered`
-inside an `IntUiTheme`.
+**Minimal repro.** `TitleBarFindingsTest.hoveredAndPressedBackgroundsAreSwapped` (`./gradlew findingsTest` in `jewel-oracle/`),
+output `docs/jewel-findings/35-title-bar-swap.txt`. An `IconButton` with
+`TitleBarStyle.lightWithLightHeader().iconButtonStyle` draws `#DFE1E5` when hovered and `#EBECF0` when
+pressed. With `paneCloseButtonStyle`, it draws `#F1707A` when hovered and `#E81123` when pressed.
 
 **Effect on Ruwel.** Ruwel keeps the swap (`theme/window.rs`), because Jewel is the oracle. The
 showcase's theme button follows it.
@@ -799,7 +810,7 @@ showcase's theme button follows it.
 - **Found by:** the cloud session for #19 (theme tokens), 2026-11-06
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `IntUiTitleBarStyling.kt`, `TitleBarColors.dark()`, lines 317 and 318
-- **Certainty:** read in source; the styling dump shows the same value
+- **Certainty:** measured headless on Jewel 0.43.0 (2026-11-29). `TitleBarFindingsTest.darkIconButtonsUseTheLightPalette` draws Jewel's `IconButton` with `TitleBarStyle.dark().iconButtonStyle`, hovers and presses it, and reads its pixels (`docs/jewel-findings/36-dark-title-bar.txt`). That the dark palette was meant is believed, not checked.
 
 **What happens.** `iconButtonHoveredBackground` and `iconButtonPressedBackground` default to
 `IntUiLightTheme.colors.gray(3)` (`#383A42`) in the dark title bar colours.
@@ -810,7 +821,9 @@ dark default uses the dark palette.
 **How we found it.** We wrote Ruwel's dark title bar from the Kotlin source and saw that `#383A42`
 is not in the dark palette.
 
-**Minimal repro.** Print `TitleBarColors.dark().iconButtonHoveredBackground`.
+**Minimal repro.** `TitleBarFindingsTest.darkIconButtonsUseTheLightPalette` (`./gradlew findingsTest` in `jewel-oracle/`), output
+`docs/jewel-findings/36-dark-title-bar.txt`. In the dark `IntUiTheme`, an `IconButton` with
+`TitleBarStyle.dark().iconButtonStyle` draws `#383A42` when hovered and when pressed.
 
 **Effect on Ruwel.** Ruwel uses the light palette's gray 3 here too.
 
@@ -820,7 +833,7 @@ is not in the dark palette.
 - **Found by:** the cloud session for #19 (theme tokens), 2026-11-06
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `int-ui/int-ui-standalone/src/main/kotlin/org/jetbrains/jewel/intui/standalone/theme/TextStyles.kt`, `computeJetBrainsMonoLineHeightPx`, line 427
-- **Certainty:** read in source (confirmed by an independent review, #147); not reproduced against the 0.42 binaries
+- **Certainty:** measured headless on Jewel 0.43.0 (2026-11-29). `Finding37EditorLineHeightTest` calls `JewelTheme.createEditorTextStyle` from 10 to 20 sp and draws editor text (`docs/jewel-findings/37-editor-line-height.txt`). Which height the Swing editor has was not measured.
 
 **What happens.** `computeJetBrainsMonoLineHeightPx`, which the editor line height comes from,
 loads `fonts/inter/Inter-Regular.ttf`, the same file as the Inter function, so the editor and the
@@ -835,7 +848,11 @@ current calibration nor any replacement height has been verified.
 
 **How we found it.** We checked where the dump's `editorTextStyle.lineHeight` (18) comes from.
 
-**Minimal repro.** Read `computeJetBrainsMonoLineHeightPx`, and you will see that it loads `fonts/inter/Inter-Regular.ttf`.
+**Minimal repro.** `Finding37EditorLineHeightTest` (`./gradlew findingsTest` in `jewel-oracle/`), output
+`docs/jewel-findings/37-editor-line-height.txt`. At every size from 10 to 20 sp, the style's line
+height equals `round(Font.computeLineHeightPx() * 0.87) * 1.2` on Inter, and differs from the same
+formula on JetBrains Mono. At 13 sp it is 18 sp, where JetBrains Mono gives 19.2. Drawn text follows
+it: a fourth line adds 18 px at density 1.
 
 **Effect on Ruwel.** None yet. Ruwel's editor text style has Jewel's value (18 sp).
 

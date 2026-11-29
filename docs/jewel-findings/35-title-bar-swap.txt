@@ -1,0 +1,12 @@
+# Finding: title bar icon buttons swap the hovered and pressed backgrounds
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+
+Jewel's IconButton, 24 dp, with the styles TitleBarStyle.lightWithLightHeader() gives a title bar. Magenta behind it.
+The middle pixel at rest, with the pointer over it, and with the mouse button pressed:
+iconButtonStyle:       rest #FFFF00FF, hovered #FFDFE1E5, pressed #FFEBECF0
+  TitleBarColors: iconButtonHoveredBackground #EBECF0, iconButtonPressedBackground #DFE1E5
+paneCloseButtonStyle:  rest #FFFF00FF, hovered #FFF1707A, pressed #FFE81123
+  TitleBarColors: titlePaneCloseButtonHoveredBackground #E81123, titlePaneCloseButtonPressedBackground #F1707A
+
+Result: hovered draws the pressed colour and pressed draws the hovered colour, for the icon buttons and the close button.

@@ -26,6 +26,18 @@ windows; their crops are in `img/`. Run the task again to refresh them, and comm
 | `24-root-patching.txt` | SVG patcher: the Swing side does not patch the root `<svg>`, and Jewel does |
 | `26-highlight-pixels.txt` | The indeterminate progress bar's highlight is 140 pixels wide on every display |
 | `27-split-hold-loop.txt` | A split layout never gets idle while its divider is held at a pane minimum (Jewel 0.43 on Compose 1.13) |
+| `28-submenu-path.txt` | A submenu closes when the pointer crosses another item on the way to it |
+| `29-slider-hover.txt` | The light slider's thumb border gets fainter on hover |
+| `30-list-anchor.txt` | A selectable list's key actions can index past the end after its rows change |
+| `31-short-hex.txt` | Icon palette by colour: short hex colours read each digit as a whole channel |
+| `32-tree-icon-color.txt` | Icon palette: the `Tree.iconColor` key itself is never applied |
+| `33-hex-keys.txt` | Icon palette: keys written as colours are accepted but never applied |
+| `34-icon-variants.txt` | New-API icons: no @2x or size variants, and a missing dark file fails |
+| `35-title-bar-swap.txt` | Title bar icon buttons swap the hovered and pressed backgrounds |
+| `36-dark-title-bar.txt` | Dark title bar icon buttons use the light palette |
+| `37-editor-line-height.txt` | The editor line height is computed from Inter, not JetBrains Mono |
 
 The numbers are the finding numbers in #147's reviews, counted from the top of
 `docs/JEWEL_FINDINGS.md` as it was before the review (the old finding 14 has since been removed).
+Files 28 to 37 came later (2026-11-29): they number the findings that were only read in source until then, in the order
+of `docs/JEWEL_FINDINGS.md`.
