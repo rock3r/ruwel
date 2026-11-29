@@ -29,7 +29,7 @@ status records what happens to it next:
 | File in one IntelliJ Platform (IJPL) issue on the new icon pipeline | 8 | "open, to be filed in one IJPL issue on the new icon pipeline" |
 | File against IJPL's SVG loading | 1 | "IJPL bug, to be filed against IJPL's SVG loading" |
 | Report to Compose Multiplatform | 2 | "CMP bug, to be reported to Compose Multiplatform" |
-| Hold, to file with other bugs in the same code | 10 | "open, held: …" |
+| Hold, to file with other bugs in the same code | 11 | "open, held: …" |
 | Do not file | 1 | "won't file: …" |
 | Not a Jewel bug | 2 | "not a Jewel bug" |
 | Already upstream, no change | 4 | "filed upstream as …" or "tracked upstream as …" |
@@ -524,6 +524,88 @@ Jewel's there. The difference is recorded as allowed differences in `got_it_ball
 | ![Resampling](jewel-findings/img/border_resample.png) |
 
 **Effect on Ruwel.** Ruwel draws at the pixel grid. A fixture with a generic `Outside` border at a fractional density would need an allowed difference.
+
+### `Outside` cuts a spike's miter tip, because the bitmap is sized to the path bounds plus the border
+
+- **Status:** open, held: to be filed together with the other bugs in `BorderWithAlignmentNode`
+- **Decision (2026-11-29):** Hold. File all border bugs in one issue.
+- **Found:** 2026-11-29, while measuring the border modifier after the Got It balloon entry above (#330)
+- **Jewel version:** 0.43.0, built from source (intellij-community `38b420a718f5`), with Compose 1.13.0-beta01
+- **Source:** `Border.kt` in `jewel-foundation`, `drawGenericBorder`: the offscreen bitmap has the size of the path bounds plus the border width. A miter join at a sharp corner reaches further than the border width, so the tip leaves the bitmap. Read in source; the measured rows below agree.
+- **Certainty:** measured headless on Jewel 0.43.0 (`docs/jewel-findings/border-break-spike.txt`); the cause is read in source and not separately tested
+
+`Inside` without `expand` delegates to Compose's own border. So the border bugs sit in `Center`, `Outside`, and `Inside` with `expand`.
+
+**What happens.** On the Got It balloon's arrow tip, with `Outside` at 4 dp, the topmost ink row of the tip is 22, 44 and 66 at densities 1, 2 and 3. The exact rows are 21, 41 and 62. The tip is cut. 29, 65 and 90 pixels differ from the exact border, with a channel difference of up to 247, 255 and 255.
+
+**What should happen.** The tip should reach its full miter length, as it does when the border is drawn without a bitmap.
+
+**How we found it.** We compared Jewel's border on the arrow with an exact reference, after a prototype without the bitmap drew the tip further out than Jewel did.
+
+**Minimal repro.** `spikeTipIsCutByTheBitmap` in `jewel-oracle/src/findings/kotlin/findings/BorderBreakPrototypeTest.kt` (same command as above). Output: `docs/jewel-findings/border-break-spike.txt`.
+
+| Jewel (left) cuts the tip; the exact border (right) does not |
+| --- |
+| ![Spike tip](jewel-findings/img/border_spike-tip.png) |
+
+**Effect on Ruwel.** Ruwel draws the balloon's arrow as its own triangle, so the tip is not cut. A fixture that draws a sharp generic outline with `Outside` would need an allowed difference.
+
+## A border without the offscreen bitmap (prototype)
+
+**Result.** The prototype `BorderNoBitmapPrototype.kt` fixes all ten border bugs above, and the Got It bleed. It is evidence for the upstream issue. It is not Ruwel code, and Ruwel does not use it.
+
+**Where it is.** `jewel-oracle/src/findings/kotlin/findings/BorderNoBitmapPrototype.kt`. The test `BorderBreakPrototypeTest.kt` runs each bug case against it. Run it with `./gradlew findingsTest -x findingsCoroutines --tests 'findings.BorderBreak*'` in `jewel-oracle/`. All 15 tests pass.
+
+### What the prototype changes
+
+The numbers come from `docs/jewel-findings/border-proto-bugs.txt` and `border-break-spike.txt`.
+
+| Bug | Jewel | Prototype |
+| --- | --- | --- |
+| 1. A generic outline with `expand` | Throws in three of four cases | Draws, and equals Jewel's rounded rectangle (0 px differ) |
+| 2. Alpha 0.5 on `Outside` | `#FFFFBFBF` | `#FFFF7F7F`, the exact colour |
+| 3. Width from 2 dp to 20 dp | Ink 44 x 44 px | Ink 80 x 80 px, as a fresh border |
+| 4. Width clamp, 20 dp border on 20 dp | `Outside` 40 px, `Center` 30 px | `Outside` 60 px, `Center` 40 px, as expected |
+| 5. Zero radius with `Outside` | Rounded: pixel (13, 13) is white | Square: pixel (13, 13) is red, 0 px differ from `RectangleShape` |
+| 6. Zero radius with `expand` | `Inside` 12 px differ, `Center` 28 px | 0 px differ for both |
+| 7. 1 dp at density 1.5 | `Inside` 2.00, `Center` 1.51, `Outside` 1.50 px | 2.00 px for all three |
+| 8. Gradient on a generic outline | 907 px differ from a rectangle | 0 px differ from the prototype's own rectangle |
+| 9. `Outside` at fractional densities | Up to 111 per channel | Rectangular path exact (0 px differ); rounded path up to 47 (see below) |
+| 10. Spike tip, density 1, 2, 3 | Tip row 22, 44, 66 (exact 21, 41, 62) | Tip row 21, 41, 62, 0 px differ |
+| Got It bleed, density 1 and 2 | Pixel above the top edge is `#FFCACACB` | `#FFFFFFFF`, as with no border |
+
+On bug 7 the prototype rounds the width up to whole pixels for every alignment. It follows Compose's own border, which `Inside` already uses.
+
+### How it works
+
+- **Rectangles and rounded rectangles:** one exact stroke, drawn straight on the canvas.
+- **Generic outlines:** a clip, plus a stroke of twice the width. The clip keeps the half that belongs to the chosen alignment.
+- **`expand`:** a `Path.op` difference, so a generic outline works with `expand`.
+- **Width:** one rule for all alignments. There is no clamp for `Center` and `Outside`.
+- **No bitmap:** nothing is cached at a size, so bugs 3, 8, 9 and 10 cannot happen.
+
+![The prototype with expand](jewel-findings/img/border_proto-expand.png)
+
+![The Got It balloon with the prototype](jewel-findings/img/border_proto-gotit.png)
+
+### Where it is worse
+
+The prototype has more antialiasing error on generic curves than a path drawn exactly. Measured in `border-proto-bugs.txt` (bug 9): on a rounded path the difference from an exact border is 88 pixels and up to 47 of 255 at density 1. Jewel's own rounded path has about the same error at those densities (up to 47, bug 9 above), so this is not a regression. Circles stay within 13 of 255 (`border-proto-parity.txt`, density 1 `Inside`), where Jewel is exact.
+
+### Mixed radii: Jewel was right, and the prototype was fixed
+
+For radii of 0, 12, 4 and 8 dp, Jewel's `Inside` is exact. Its `Center` and `Outside` are not: at density 2, `Outside` differs from an exact ring by 97 px, up to 255. The prototype first did not match the exact ring here. We fixed it with a centre-line stroke when all corners have the same radius and a fill (outer minus inner) otherwise. The test `mixedRadiiAgainstExactRing` now shows 0 px differ from the exact ring for all three alignments at density 1 and 2 (`docs/jewel-findings/border-break-mixed-radii.txt`).
+
+### Rough cost
+
+The prototype was cheaper to repaint in both runs. We measured headless, with `captureToImage` in each render (1200 renders, a 120 x 120 dp page at density 2). The border cost is the median minus a baseline with no border. The numbers move from run to run, so treat them as an order of magnitude.
+
+| Run | Jewel repaint | Prototype repaint | Jewel width change | Prototype width change |
+| --- | --- | --- | --- | --- |
+| Committed (`border-proto-cost.txt`) | 104 us | 76 us | 132 us | 80 us |
+| A second run on the same machine | 208 us | 112 us | 147 us | 163 us |
+
+On repaint, Jewel needs about 105 to 210 us and the prototype about 75 to 110 us. When the width changes at every render, the prototype was faster in one run and slower in the other, so we do not claim a difference there. This is a headless test and not a profile of a real window.
 
 ### Bare `Checkbox` and `TriStateCheckbox` expose no accessible name
 

@@ -47,6 +47,12 @@ windows; their crops are in `img/`. Run the task again to refresh them, and comm
 | `border-break-gradient.txt` | `BorderWithAlignmentNode`: a gradient on a generic outline is sized to the offscreen bitmap |
 | `border-break-resample.txt` | `BorderWithAlignmentNode`: `Outside` on a generic path is smeared at fractional densities |
 | `border-break-open-path.txt` | `BorderWithAlignmentNode`: how each alignment draws an open path (a measurement, not a bug) |
+| `border-break-spike.txt` | `BorderWithAlignmentNode`: `Outside` cuts a spike's miter tip, because the bitmap is sized to the path bounds plus the border |
+| `border-break-mixed-radii.txt` | Prototype: mixed radii against an exact ring (Jewel's `Inside` is exact; the prototype matches the ring) |
+| `border-proto-bugs.txt` | Prototype without the offscreen bitmap: Jewel's border cases, one line per bug |
+| `border-proto-parity.txt` | Prototype against Jewel where Jewel is right (rectangles, rounded rectangles, circles, mixed radii, balloon) |
+| `border-proto-gotit.txt` | Prototype: the Got It balloon's `Inside` border does not bleed |
+| `border-proto-cost.txt` | Prototype: rough repaint and width-change cost, against Jewel and a baseline with no border |
 
 The numbers are the finding numbers in #147's reviews, counted from the top of
 `docs/JEWEL_FINDINGS.md` as it was before the review (the old finding 14 has since been removed).
