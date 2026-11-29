@@ -1,0 +1,6 @@
+# Width clamp
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+
+Outside 20 dp on 20 dp: ink x 30..70, y 30..70 (40 x 40 px); expected x 20..80, y 20..80 (60 x 60 px)
+Center 20 dp on 20 dp: ink x 35..65, y 35..65 (30 x 30 px); expected x 30..70, y 30..70 (40 x 40 px)

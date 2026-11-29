@@ -1,0 +1,11 @@
+# Generic border with expand
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+
+generic Center expand=1.0.dp: NotImplementedError: An operation is not implemented: Not implemented for generic border
+rounded Center expand=1.0.dp: drew
+generic Inside expand=1.0.dp: NotImplementedError: An operation is not implemented: Not implemented for generic border
+rounded Inside expand=1.0.dp: drew
+generic Outside expand=-1.0.dp: NotImplementedError: An operation is not implemented: Not implemented for generic border
+rounded Outside expand=-1.0.dp: drew
+generic Outside expand=+1dp: drew

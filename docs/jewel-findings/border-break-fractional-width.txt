@@ -1,0 +1,6 @@
+# Fractional width
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+
+1 dp at density 1.5, rectangle: Inside=2.00 px, Center=1.51 px, Outside=1.50 px
+1 dp at density 1.5, rounded 6 dp: Inside=2.00 px, Center=1.51 px, Outside=1.50 px

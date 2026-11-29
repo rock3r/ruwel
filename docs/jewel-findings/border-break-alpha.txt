@@ -1,0 +1,7 @@
+# Alpha squared
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+
+Outside 4 dp, red at alpha 0.5, left of the element: generic=#FFFFBFBF rectangle=#FFFF7F7F
+alpha 0.2: generic cover=0.039 (expected 0.2, a squared 0.040000003)
+alpha 0.8: generic cover=0.639 (expected 0.8, a squared 0.64000005)
