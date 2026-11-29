@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
@@ -72,28 +73,33 @@ fun Modifier.borderNoBitmap(
     // the shape, Outside at 2w outside it, Center at w. The clip does not antialias twice: the stroke covers
     // the clip's edge pixels completely, so only the clip's coverage shows. With `expand` the border is a
     // band between two offset outlines, which a stroke and a clip cannot make, so it is one Path.op result.
-    // Rectangles and rounded rectangles: one stroke of the centre line, grown with zero radii kept at zero
-    // and no radius below zero. That is as exact as Jewel's own rounded-rectangle path. Inside needs the
-    // clip when a corner radius is between 0 and w/2 (the centre line would have a sharp corner, and its
-    // outer corner would be square) or when the border fills the shape.
+    // Rectangles and rounded rectangles: the border is the outer rounded rectangle (offset a) minus the inner
+    // one (offset b), one even-odd fill. Zero radii stay zero, no radius goes below zero, so a square corner
+    // stays square and a radius smaller than the width gives a sharp inner corner and a round outer one.
+    // (A stroke of the centre line was tried first; for a shape with different radii it was off by up to 70/255
+    // at the large corner at density 2, BorderBreakPrototypeTest.mixedRadiiAgainstExactRing.)
     val centre: RoundRect? = when (outline) {
         is Outline.Rounded -> outline.roundRect
         is Outline.Rectangle -> RoundRect(outline.rect)
         is Outline.Generic -> null
     }
     val centreStroke: Path? = centre?.let { rr ->
-        val delta = e + when (alignment) { Stroke.Alignment.Inside -> -w / 2; Stroke.Alignment.Center -> 0f; else -> w / 2 }
-        fun r(c: CornerRadius) = CornerRadius(if (c.x == 0f || c.y == 0f) 0f else maxOf(0f, c.x + delta), if (c.x == 0f || c.y == 0f) 0f else maxOf(0f, c.y + delta))
-        val g = RoundRect(rr.left - delta, rr.top - delta, rr.right + delta, rr.bottom + delta, r(rr.topLeftCornerRadius), r(rr.topRightCornerRadius), r(rr.bottomRightCornerRadius), r(rr.bottomLeftCornerRadius))
-        val small = alignment == Stroke.Alignment.Inside && listOf(rr.topLeftCornerRadius, rr.topRightCornerRadius, rr.bottomRightCornerRadius, rr.bottomLeftCornerRadius)
-            .any { it.x > 0f && it.y > 0f && (it.x <= w / 2 || it.y <= w / 2) }
-        if (small || g.width <= 0f || g.height <= 0f) null else Path().apply { addRoundRect(g) }
+        fun grow(dl: Float): RoundRect {
+            fun c(r: CornerRadius) = if (r.x == 0f || r.y == 0f) CornerRadius.Zero else CornerRadius(maxOf(0f, r.x + dl), maxOf(0f, r.y + dl))
+            return RoundRect(rr.left - dl, rr.top - dl, rr.right + dl, rr.bottom + dl, c(rr.topLeftCornerRadius), c(rr.topRightCornerRadius), c(rr.bottomRightCornerRadius), c(rr.bottomLeftCornerRadius))
+        }
+        val outer = grow(a); val inner = grow(b)
+        Path().apply {
+            fillType = PathFillType.EvenOdd
+            addRoundRect(outer)
+            if (inner.width > 0f && inner.height > 0f) addRoundRect(inner)
+        }
     }
     val border = if (centreStroke != null || e == 0f || a == b) null else Path().apply { op(offsetRegion(base, a), offsetRegion(base, b), PathOperation.Difference) }
     onDrawWithContent {
         drawContent()
         when {
-            centreStroke != null -> drawPath(centreStroke, brush, style = DrawStroke(w, miter = 4f))
+            centreStroke != null -> drawPath(centreStroke, brush)
             border != null -> drawPath(border, brush)
             alignment == Stroke.Alignment.Center -> drawPath(base, brush, style = DrawStroke(w, miter = 4f))
             alignment == Stroke.Alignment.Inside -> clipPath(base, ClipOp.Intersect) { drawPath(base, brush, style = DrawStroke(2 * w, miter = 4f)) }

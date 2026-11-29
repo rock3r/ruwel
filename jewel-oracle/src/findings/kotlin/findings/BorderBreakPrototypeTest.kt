@@ -211,6 +211,27 @@ class BorderBreakPrototypeTest {
         }
     }
 
+    /** Mixed radii (0, 12, 4, 8 dp), 2 dp border, no background, against the exact ring: outer rounded rectangle minus the inner one. */
+    @Test
+    fun mixedRadiiAgainstExactRing() = evidence("border-break-mixed-radii.txt", "Mixed radii vs exact ring") {
+        val sh = RoundedCornerShape(0.dp, 12.dp, 4.dp, 8.dp)
+        for (d in listOf(1f, 2f)) for ((an, al) in Alignments) {
+            val exact = centred(80, 40.dp, 40.dp, d, Modifier.drawBehind {
+                val w = 2.dp.toPx(); val rr = (sh.createOutline(size, LayoutDirection.Ltr, this) as Outline.Rounded).roundRect
+                fun grow(dl: Float): RoundRect {
+                    fun c(r: androidx.compose.ui.geometry.CornerRadius) = if (r.x == 0f) androidx.compose.ui.geometry.CornerRadius.Zero else androidx.compose.ui.geometry.CornerRadius(maxOf(0f, r.x + dl))
+                    return RoundRect(rr.left - dl, rr.top - dl, rr.right + dl, rr.bottom + dl, c(rr.topLeftCornerRadius), c(rr.topRightCornerRadius), c(rr.bottomRightCornerRadius), c(rr.bottomLeftCornerRadius))
+                }
+                val (outer, inner) = when (al) { Inside -> 0f to -w; Center -> w / 2 to -w / 2; else -> w to 0f }
+                drawPath(androidx.compose.ui.graphics.Path().apply { fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd; addRoundRect(grow(outer)); addRoundRect(grow(inner)) }, Red)
+            })
+            val jewel = centred(80, 40.dp, 40.dp, d, Modifier.jb(al, 2.dp, Red, sh))
+            val proto = centred(80, 40.dp, 40.dp, d, Modifier.borderNoBitmap(al, 2.dp, Red, sh))
+            line("density $d $an: Jewel vs exact ${diff(jewel, exact, 2)} worst ${worstAt(jewel, exact)}; prototype vs exact ${diff(proto, exact, 2)} worst ${worstAt(proto, exact)}")
+            if (d == 2f && an == "Inside") saveSideBySide("mixed-radii-inside", jewel, exact, 3)
+        }
+    }
+
     /** Rough cost: renders of a generic-outline border, headless; variants interleaved in rounds so drift hits them equally. */
     @Test
     fun cost() = evidence("border-proto-cost.txt", "Cost, generic outline") {
