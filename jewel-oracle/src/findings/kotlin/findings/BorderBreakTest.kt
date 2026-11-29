@@ -215,7 +215,7 @@ class BorderBreakTest {
         val g = Brush.linearGradient(listOf(Red, Blue))
         val gen = centred(100, 60.dp, 60.dp, 1f, Modifier.jb(Outside, 4.dp, g, rectPath()))
         val rect = centred(100, 60.dp, 60.dp, 1f, Modifier.jb(Outside, 4.dp, g, RoundedCornerShape(0.dp)))
-        line("bottom-right corner pixel (76+... ) generic=${gen.hexAt(81, 81)} rectangle=${rect.hexAt(81, 81)}; differing ${diff(gen, rect)}")
+        line("bottom-right border pixel (81, 81) generic=${gen.hexAt(81, 81)} rectangle=${rect.hexAt(81, 81)}; differing ${diff(gen, rect)}")
         val (n, m) = diff(gen, rect, 8)
         assertTrue(n > 100 && m > 20, "gradient differs in $n px, up to $m")
         saveSideBySide("gradient-bitmap-size", gen, rect)

@@ -38,11 +38,20 @@ windows; their crops are in `img/`. Run the task again to refresh them, and comm
 | `36-dark-title-bar.txt` | Dark title bar icon buttons use the light palette |
 | `37-editor-line-height.txt` | The editor line height is computed from Inter, not JetBrains Mono |
 | `38-first-key.txt`, `38-first-key-swing.txt` | Focusing a selectable list with Tab: the first key differs from a Swing `JList` |
+| `border-break-expand-crash.txt` | `BorderWithAlignmentNode`: a generic outline with `expand` throws `NotImplementedError` |
+| `border-break-alpha.txt` | `BorderWithAlignmentNode`: a semi-transparent `Outside` border on a generic outline is drawn at alpha squared |
+| `border-break-stale-cache.txt` | `BorderWithAlignmentNode`: a wider `Outside` border on a generic outline is cut off by a stale bitmap cache |
+| `border-break-width-clamp.txt` | `BorderWithAlignmentNode`: `Center` and `Outside` widths are clamped to half the element |
+| `border-break-zero-radius.txt` | `BorderWithAlignmentNode`: `Outside` rounds a zero-radius corner, and `Inside` and `Center` with `expand` differ from `RectangleShape` |
+| `border-break-fractional-width.txt` | `BorderWithAlignmentNode`: the same `width` gives a different thickness for each alignment |
+| `border-break-gradient.txt` | `BorderWithAlignmentNode`: a gradient on a generic outline is sized to the offscreen bitmap |
+| `border-break-resample.txt` | `BorderWithAlignmentNode`: `Outside` on a generic path is smeared at fractional densities |
+| `border-break-open-path.txt` | `BorderWithAlignmentNode`: how each alignment draws an open path (a measurement, not a bug) |
 
 The numbers are the finding numbers in #147's reviews, counted from the top of
 `docs/JEWEL_FINDINGS.md` as it was before the review (the old finding 14 has since been removed).
 Files 28 to 37 came later (2026-11-29): they number the findings that were only read in source until then, in the order
-of `docs/JEWEL_FINDINGS.md`. File 38 came with the review decisions of the same day.
+of `docs/JEWEL_FINDINGS.md`. File 38 came with the review decisions of the same day. The `border-break-*` files (also 2026-11-29) measure the border modifier; their images are `img/border_*.png`.
 
 `38-first-key-swing.java` is a plain Java program, not part of the Gradle build. Run it from the
 repository root with any JDK 11 or newer:

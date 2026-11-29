@@ -29,7 +29,7 @@ status records what happens to it next:
 | File in one IntelliJ Platform (IJPL) issue on the new icon pipeline | 8 | "open, to be filed in one IJPL issue on the new icon pipeline" |
 | File against IJPL's SVG loading | 1 | "IJPL bug, to be filed against IJPL's SVG loading" |
 | Report to Compose Multiplatform | 2 | "CMP bug, to be reported to Compose Multiplatform" |
-| Hold, to file with other bugs in the same code | 1 | "open, held: …" |
+| Hold, to file with other bugs in the same code | 10 | "open, held: …" |
 | Do not file | 1 | "won't file: …" |
 | Not a Jewel bug | 2 | "not a Jewel bug" |
 | Already upstream, no change | 4 | "filed upstream as …" or "tracked upstream as …" |
@@ -274,6 +274,7 @@ link's bounds in `got_it_inline` names #350.
 
 - **Status:** open, held: to be filed together with other bugs in `BorderWithAlignmentNode`
 - **Decision (2026-11-29):** Hold. File it together with the other bugs in `BorderWithAlignmentNode`.
+- **Held with:** the nine border bugs measured on 2026-11-29, in the entries below. File all border bugs in one issue.
 - **Found:** 2026-11-17, while working on the Got It tooltip's balloon (#330, #329)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `jewel-foundation`, `org.jetbrains.jewel.foundation.modifier.BorderWithAlignmentNode.drawGenericBorder` (read in the 0.42.0 bytecode: for an `Outline.Generic` it strokes the path at twice the border's width into an offscreen bitmap and keeps the part inside the path); the outline is `createBalloonOutline` in `ui/component/gotit/GotItTooltipBalloonInternals.kt`
@@ -302,6 +303,227 @@ as it is with the border and an arrow height of 0.
 **Effect on Ruwel.** Ruwel draws the balloon's body as an element with Rune's rounded rectangle,
 shadow and border, and its arrow as a triangle over it, so it has no bleed; its shadow matches
 Jewel's there. The difference is recorded as allowed differences in `got_it_balloon`, owned by #329.
+
+### A generic outline with `expand` throws `NotImplementedError`
+
+- **Status:** open, held: to be filed together with the other bugs in `BorderWithAlignmentNode`
+- **Decision (2026-11-29):** Hold. File all border bugs in one issue.
+- **Found:** 2026-11-29, while measuring the border modifier after the Got It balloon entry above (#330)
+- **Jewel version:** 0.43.0, built from source (intellij-community `38b420a718f5`), with Compose 1.13.0-beta01
+- **Source:** `foundation/src/main/kotlin/org/jetbrains/jewel/foundation/modifier/Border.kt`, `drawGenericBorder`: `TODO("Not implemented for generic border")` (line 362 in the checkout we read).
+- **Certainty:** measured headless on Jewel 0.43.0 (`docs/jewel-findings/border-break-expand-crash.txt`), and read in source
+
+`Inside` without `expand` delegates to Compose's own border. So the border bugs below sit in `Center`, `Outside`, and `Inside` with `expand`.
+
+**What happens.** `Modifier.border(alignment, width, color, shape, expand)` with a generic outline (a `GenericShape`, a cut corner, the Got It balloon) and a non-zero `expand` throws `NotImplementedError` ("Not implemented for generic border") in some cases, and the composition fails. We measured three cases on a 40 dp element with a 4 dp border: `Center` with `expand` +1 dp, `Inside` with +1 dp, and `Outside` with -1 dp. The same three calls with a `RoundedCornerShape` draw. `Outside` with `expand` +1 dp on a generic outline draws.
+
+**What should happen.** A generic outline should draw with any `expand`, as a rounded rectangle does. If it cannot, Jewel should say so in its documentation and not fail at draw time.
+
+**How we found it.** We measured every alignment and `expand` on a path outline, after the Got It balloon showed that the generic path has its own code.
+
+**Minimal repro.** `genericBorderWithExpandThrowsNotImplemented` in `jewel-oracle/src/findings/kotlin/findings/BorderBreakTest.kt`. Run it with `./gradlew findingsTest -x findingsCoroutines --tests 'findings.BorderBreak*'` in `jewel-oracle/`. Output: `docs/jewel-findings/border-break-expand-crash.txt`.
+
+| Left: a generic outline throws (blank); right: the rounded rectangle, which draws |
+| --- |
+| ![Generic outline throws](jewel-findings/img/border_expand-crash.png) |
+
+**Effect on Ruwel.** Ruwel does not use `expand` on a generic outline. No allowed difference is needed.
+
+### A semi-transparent colour on an `Outside` border of a generic outline is drawn at alpha squared
+
+- **Status:** open, held: to be filed together with the other bugs in `BorderWithAlignmentNode`
+- **Decision (2026-11-29):** Hold. File all border bugs in one issue.
+- **Found:** 2026-11-29, while measuring the border modifier after the Got It balloon entry above (#330)
+- **Jewel version:** 0.43.0, built from source (intellij-community `38b420a718f5`), with Compose 1.13.0-beta01
+- **Source:** `Border.kt` in `jewel-foundation`, `drawGenericBorder`: the offscreen bitmap is `Alpha8` for a solid colour, and the colour's alpha is applied twice (once into the mask, once by the tint). Read in source (lines 338 to 399).
+- **Certainty:** measured headless on Jewel 0.43.0 (`docs/jewel-findings/border-break-alpha.txt`); the cause is read in source and not separately tested
+
+`Inside` without `expand` delegates to Compose's own border. So the border bugs sit in `Center`, `Outside`, and `Inside` with `expand`.
+
+**What happens.** An `Outside` border of 4 dp in red with alpha 0.5, on a generic outline, draws `#FFFFBFBF` on a white page. The same border on `RectangleShape` draws `#FFFF7F7F`. Red at alpha 0.5 on white is `#FF7F7F`, so the generic path is wrong. The cover is alpha squared: at alpha 0.2 it is 0.039 and at alpha 0.8 it is 0.639.
+
+**What should happen.** The border should have the alpha of its colour, as it has on a rectangle.
+
+**How we found it.** We drew the same border on a rectangle and on a path with the same outline, and compared pixels.
+
+**Minimal repro.** `semiTransparentGenericOutsideBorderIsAlphaSquared` in `BorderBreakTest.kt` (same command as above). Output: `docs/jewel-findings/border-break-alpha.txt`.
+
+| Left: generic outline; right: rectangle |
+| --- |
+| ![Alpha squared](jewel-findings/img/border_alpha-squared.png) |
+
+**Effect on Ruwel.** Ruwel matches the rectangle's colour. A fixture on a generic outline with a semi-transparent border would need an allowed difference.
+
+### A wider `Outside` border on a generic outline is cut off by a stale bitmap cache
+
+- **Status:** open, held: to be filed together with the other bugs in `BorderWithAlignmentNode`
+- **Decision (2026-11-29):** Hold. File all border bugs in one issue.
+- **Found:** 2026-11-29, while measuring the border modifier after the Got It balloon entry above (#330)
+- **Jewel version:** 0.43.0, built from source (intellij-community `38b420a718f5`), with Compose 1.13.0-beta01
+- **Source:** `Border.kt` in `jewel-foundation`, `BorderCache.drawBorderCache`: the offscreen bitmap is reused when the element's `size` fits it (lines 419 to 437), but its size comes from the path bounds plus the border. Read in source.
+- **Certainty:** measured headless on Jewel 0.43.0 (`docs/jewel-findings/border-break-stale-cache.txt`)
+
+`Inside` without `expand` delegates to Compose's own border. So the border bugs sit in `Center`, `Outside`, and `Inside` with `expand`.
+
+**What happens.** On a 40 dp element with an `Outside` border on a generic outline, we change the width from 2 dp to 20 dp. The new border draws into the old, smaller bitmap. The ink is 44 by 44 px. A fresh 20 dp border on the same element has 80 by 80 px of ink (40 dp plus 20 dp on each side).
+
+**What should happen.** The bitmap should be made again when the border needs more room. The border should look the same as one drawn fresh.
+
+**How we found it.** A scratch test changed the width of a live border and compared it with a new one.
+
+**Minimal repro.** `widerOutsideBorderOnGenericIsCutByStaleBitmap` in `BorderBreakTest.kt` (same command as above). Output: `docs/jewel-findings/border-break-stale-cache.txt`.
+
+| Left: after the change from 2 dp to 20 dp; right: a fresh 20 dp border |
+| --- |
+| ![Stale cache](jewel-findings/img/border_stale-cache.png) |
+
+**Effect on Ruwel.** Ruwel draws the full width. A fixture that changes a generic border's width at run time would need an allowed difference.
+
+### `Center` and `Outside` widths are clamped to half the element's smaller side
+
+- **Status:** open, held: to be filed together with the other bugs in `BorderWithAlignmentNode`
+- **Decision (2026-11-29):** Hold. File all border bugs in one issue.
+- **Found:** 2026-11-29, while measuring the border modifier after the Got It balloon entry above (#330)
+- **Jewel version:** 0.43.0, built from source (intellij-community `38b420a718f5`), with Compose 1.13.0-beta01
+- **Source:** `Border.kt` in `jewel-foundation`, the draw cache (line 223): `min(width.toPx(), size.minDimension / 2).coerceAtLeast(1f)`, for every alignment. Read in source.
+- **Certainty:** measured headless on Jewel 0.43.0 (`docs/jewel-findings/border-break-width-clamp.txt`)
+
+`Inside` without `expand` delegates to Compose's own border. So the border bugs sit in `Center`, `Outside`, and `Inside` with `expand`.
+
+**What happens.** The clamp is right for `Inside`, where the border cannot be wider than half the element. `Center` and `Outside` do not need that room, but they are cut as well. On a 20 dp element with a 20 dp border at density 1, `Outside` draws 40 px of ink where 60 px is expected (20 px of element plus 20 px on each side). `Center` draws 30 px where 40 px is expected.
+
+**What should happen.** Only `Inside` should clamp the width.
+
+**How we found it.** We compared the border with `Modifier.border` of Compose on a bigger rectangle that has the expected ink.
+
+**Minimal repro.** `outsideAndCenterWidthIsClampedToHalfTheElement` in `BorderBreakTest.kt` (same command as above). Output: `docs/jewel-findings/border-break-width-clamp.txt`.
+
+| Left: Jewel's `Outside` border; right: the expected one |
+| --- |
+| ![Width clamp](jewel-findings/img/border_width-clamp.png) |
+
+**Effect on Ruwel.** Ruwel does not clamp `Center` or `Outside`. A fixture with a border wider than half the element would need an allowed difference.
+
+### `Outside` rounds a corner that has a zero radius
+
+- **Status:** open, held: to be filed together with the other bugs in `BorderWithAlignmentNode`
+- **Decision (2026-11-29):** Hold. File all border bugs in one issue.
+- **Found:** 2026-11-29, while measuring the border modifier after the Got It balloon entry above (#330)
+- **Jewel version:** 0.43.0, built from source (intellij-community `38b420a718f5`), with Compose 1.13.0-beta01
+- **Source:** `Border.kt` in `jewel-foundation`, `drawRoundedBorder`: `grow(expandWidthPx + halfStroke)` adds half the width to every radius, including a radius of 0 (lines 293 to 297). Read in source.
+- **Certainty:** measured headless on Jewel 0.43.0 (`docs/jewel-findings/border-break-zero-radius.txt`)
+
+`Inside` without `expand` delegates to Compose's own border. So the border bugs sit in `Center`, `Outside`, and `Inside` with `expand`.
+
+**What happens.** `Outside` with 8 dp on `RoundedCornerShape(0.dp)` draws a rounded outer corner. At the pixel 1 px inside the square corner, (13, 13) on an 80 dp page, the rectangle gives red and `RoundedCornerShape(0.dp)` gives white. 88 pixels differ, up to 255 per channel. A single zero among other radii, `RoundedCornerShape(0.dp, 12.dp, 12.dp, 12.dp)`, also gets a rounded top-left corner.
+
+**What should happen.** A square corner should stay square, as it does for `RectangleShape`.
+
+**How we found it.** We compared `RoundedCornerShape(0.dp)` with `RectangleShape` in all alignments.
+
+**Minimal repro.** `zeroRadiusCornerIsRoundedOnOutside` in `BorderBreakTest.kt` (same command as above). Output: `docs/jewel-findings/border-break-zero-radius.txt`.
+
+| Left: `RoundedCornerShape(0.dp)`; right: `RectangleShape` |
+| --- |
+| ![Zero radius](jewel-findings/img/border_zero-radius-outside.png) |
+
+**Effect on Ruwel.** Ruwel keeps square corners. Showcase and fixtures use `RectangleShape` for square corners.
+
+### `Inside` and `Center` with `expand` differ between `RoundedCornerShape(0.dp)` and `RectangleShape`
+
+- **Status:** open, held: to be filed together with the other bugs in `BorderWithAlignmentNode`
+- **Decision (2026-11-29):** Hold. File all border bugs in one issue.
+- **Found:** 2026-11-29, while measuring the border modifier after the Got It balloon entry above (#330)
+- **Jewel version:** 0.43.0, built from source (intellij-community `38b420a718f5`), with Compose 1.13.0-beta01
+- **Source:** `Border.kt` in `jewel-foundation`, `drawRoundedBorder`: `grow` with a negative amount makes a zero radius negative (lines 293 to 297). Read in source.
+- **Certainty:** measured headless on Jewel 0.43.0 (`docs/jewel-findings/border-break-zero-radius.txt`, the same file as the entry above)
+
+`Inside` without `expand` delegates to Compose's own border. So the border bugs sit in `Center`, `Outside`, and `Inside` with `expand`.
+
+**What happens.** With `expand` 2 dp and a 4 dp border on a 40 dp element, `RoundedCornerShape(0.dp)` and `RectangleShape` should look the same. They do not. For `Inside`, 12 pixels differ, up to 171 per channel. For `Center`, 28 pixels differ, up to 255. The radius becomes negative when the rectangle shrinks.
+
+**What should happen.** A negative radius should be clamped to 0. Both shapes should draw the same.
+
+**How we found it.** Same comparison as in the entry above, with `expand` set.
+
+**Minimal repro.** The `Inside` and `Center` loop in `zeroRadiusCornerIsRoundedOnOutside` in `BorderBreakTest.kt` (same command as above). Output: `docs/jewel-findings/border-break-zero-radius.txt`.
+
+**Effect on Ruwel.** Ruwel clamps the radius at 0. A fixture with `expand` and a zero radius would need an allowed difference.
+
+### The same `width` gives a different border thickness for each alignment
+
+- **Status:** open, held: to be filed together with the other bugs in `BorderWithAlignmentNode`
+- **Decision (2026-11-29):** Hold. File all border bugs in one issue.
+- **Found:** 2026-11-29, while measuring the border modifier after the Got It balloon entry above (#330)
+- **Jewel version:** 0.43.0, built from source (intellij-community `38b420a718f5`), with Compose 1.13.0-beta01
+- **Source:** `Inside` without `expand` delegates to Compose's `Modifier.border`, which rounds the width up to whole pixels. `Center` and `Outside` use the width as it is (`Border.kt` in `jewel-foundation`). Read in source.
+- **Certainty:** measured headless on Jewel 0.43.0 (`docs/jewel-findings/border-break-fractional-width.txt`)
+
+`Inside` without `expand` delegates to Compose's own border. So the border bugs sit in `Center`, `Outside`, and `Inside` with `expand`.
+
+**What happens.** At density 1.5, a 1 dp border is 1.5 px wide. `Inside` draws 2.00 px, `Center` 1.51 px and `Outside` 1.50 px. The numbers are the same on a rectangle and on a 6 dp rounded rectangle.
+
+**What should happen.** The same `width` should draw the same thickness for every alignment.
+
+**How we found it.** We measured the coverage of a row across the border for each alignment.
+
+**Minimal repro.** `fractionalWidthDiffersBetweenInsideAndOtherAlignments` in `BorderBreakTest.kt` (same command as above). Output: `docs/jewel-findings/border-break-fractional-width.txt`.
+
+| Left: `Inside`; right: `Outside` |
+| --- |
+| ![Fractional width](jewel-findings/img/border_fractional-width.png) |
+
+**Effect on Ruwel.** Ruwel follows each alignment as Jewel draws it. The difference only shows at fractional densities.
+
+### A gradient on a generic outline is sized to the offscreen bitmap, not to the element
+
+- **Status:** open, held: to be filed together with the other bugs in `BorderWithAlignmentNode`
+- **Decision (2026-11-29):** Hold. File all border bugs in one issue.
+- **Found:** 2026-11-29, while measuring the border modifier after the Got It balloon entry above (#330)
+- **Jewel version:** 0.43.0, built from source (intellij-community `38b420a718f5`), with Compose 1.13.0-beta01
+- **Source:** `Border.kt` in `jewel-foundation`, `drawGenericBorder`: the brush is drawn into an offscreen bitmap that has the size of the path bounds plus the border. Read in source.
+- **Certainty:** measured headless on Jewel 0.43.0 (`docs/jewel-findings/border-break-gradient.txt`)
+
+`Inside` without `expand` delegates to Compose's own border. So the border bugs sit in `Center`, `Outside`, and `Inside` with `expand`.
+
+**What happens.** A red-to-blue linear gradient on an `Outside` 4 dp border of a 60 dp element gives different pixels for a path and for a rectangle. 907 pixels differ, up to 255 per channel. At the bottom-right border pixel (81, 81), the path gives `#FF1800E7` and the rectangle gives `#FF0000FF`.
+
+**What should happen.** The gradient should be sized to the element, as on a rectangle.
+
+**How we found it.** We drew the same gradient on a path and on `RoundedCornerShape(0.dp)` and compared pixels.
+
+**Minimal repro.** `gradientOnGenericOutlineIsSizedToTheBitmap` in `BorderBreakTest.kt` (same command as above). Output: `docs/jewel-findings/border-break-gradient.txt`.
+
+| Left: generic outline; right: rectangle |
+| --- |
+| ![Gradient size](jewel-findings/img/border_gradient-bitmap-size.png) |
+
+**Effect on Ruwel.** Ruwel sizes the gradient to the element. A fixture with a gradient border on a path would need an allowed difference.
+
+### `Outside` on a generic path is smeared at fractional densities
+
+- **Status:** open, held: to be filed together with the other bugs in `BorderWithAlignmentNode`
+- **Decision (2026-11-29):** Hold. File all border bugs in one issue.
+- **Found:** 2026-11-29, while measuring the border modifier after the Got It balloon entry above (#330)
+- **Jewel version:** 0.43.0, built from source (intellij-community `38b420a718f5`), with Compose 1.13.0-beta01
+- **Source:** `Border.kt` in `jewel-foundation`, `drawGenericBorder`: `translate(pathBounds.left, pathBounds.top) { drawImage(...) }` (line 399). For `Outside`, `pathBounds.left` is the element's edge minus the border width, which is a fractional pixel offset at a fractional density. Read in source; the measured fractions below agree.
+- **Certainty:** measured headless on Jewel 0.43.0 (`docs/jewel-findings/border-break-resample.txt`)
+
+`Inside` without `expand` delegates to Compose's own border. So the border bugs sit in `Center`, `Outside`, and `Inside` with `expand`.
+
+**What happens.** We compared an `Outside` 3 dp border on a path with an exact reference drawn without a bitmap. The reference first matches Jewel's rectangle and rounded rectangle at densities 1 and 2. At densities 1.25, 1.5 and 1.75 the path differs by up to 111 per channel (at density 1.5, 480 pixels differ on a rectangular path). The bitmap origin has a fraction of 0.25, 0.5 and 0.75 pixels there. At densities 1, 2 and 3 the rectangular path is exact. The rounded path also differs a little at those densities (up to 47), which the offset does not explain.
+
+**What should happen.** The bitmap should be drawn at a whole pixel, or the border should be drawn without a bitmap, so the result does not depend on the density.
+
+**How we found it.** We ran the same border at six densities against an exact reference.
+
+**Minimal repro.** `genericOutsideBorderIsSmearedAtFractionalDensity` in `jewel-oracle/src/findings/kotlin/findings/BorderBreakResampleTest.kt` (same command as above). Output: `docs/jewel-findings/border-break-resample.txt`.
+
+| Left: Jewel at density 1.5; right: the exact border |
+| --- |
+| ![Resampling](jewel-findings/img/border_resample.png) |
+
+**Effect on Ruwel.** Ruwel draws at the pixel grid. A fixture with a generic `Outside` border at a fractional density would need an allowed difference.
 
 ### Bare `Checkbox` and `TriStateCheckbox` expose no accessible name
 
