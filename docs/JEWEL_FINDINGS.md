@@ -20,6 +20,21 @@ built from source (see its entry). A finding's "Minimal repro" names its test an
 on-screen findings (macOS full screen, the software ring, the radio glyphs) need captures on a 2x
 display instead.
 
+On 2026-11-29 the owner reviewed every entry. The "Decision (2026-11-29)" line under an entry's
+status records what happens to it next:
+
+| Decision | Entries | Status |
+| --- | --- | --- |
+| File on YouTrack | 22 | "open, to be filed on YouTrack" |
+| File in one IntelliJ Platform (IJPL) issue on the new icon pipeline | 8 | "open, to be filed in one IJPL issue on the new icon pipeline" |
+| File against IJPL's SVG loading | 1 | "IJPL bug, to be filed against IJPL's SVG loading" |
+| Report to Compose Multiplatform | 2 | "CMP bug, to be reported to Compose Multiplatform" |
+| Hold, to file with other bugs in the same code | 1 | "open, held: …" |
+| Do not file | 1 | "won't file: …" |
+| Not a Jewel bug | 2 | "not a Jewel bug" |
+| Already upstream, no change | 4 | "filed upstream as …" or "tracked upstream as …" |
+| No change (not a Jewel bug, found before) | 2 | "not a Jewel bug (kept here …)" |
+
 ## How to write an entry
 
 Copy this template under "Findings", newest first.
@@ -28,6 +43,7 @@ Copy this template under "Findings", newest first.
 ### <short title>
 
 - **Status:** open | reported upstream (link) | fixed in Jewel <version> (link) | not a Jewel bug
+- **Decision (<date>):** <optional: what the owner decided in a review, and why>
 - **Found:** <date>, while working on <issue or PR link>
 - **Jewel version:** <for example 0.42.0-263.7307.200>
 - **Source:** <path under platform/jewel/ in JetBrains/intellij-community, with line, if known>
@@ -48,7 +64,8 @@ Copy this template under "Findings", newest first.
 
 ### A submenu closes when the pointer crosses another item on the way to it
 
-- **Status:** open, not reported upstream yet
+- **Status:** open, to be filed on YouTrack
+- **Decision (2026-11-29):** File on YouTrack.
 - **Found:** 2026-11-28, while filing #683 (keep a submenu open while the pointer moves toward it)
 - **Jewel version:** 0.43.0, built from source
 - **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/Menu.kt`: every plain item deselects the open submenu as soon as it is hovered, `LaunchedEffect(it.isHovered) { if (it.isHovered) deselectSubmenu() }` (lines 567 and 582), and a submenu item selects its own submenu the same way (line 598). Nothing checks where the pointer is going.
@@ -101,7 +118,8 @@ Jewel fixes this.
 
 ### The light slider's thumb border gets fainter on hover
 
-- **Status:** open, not reported upstream yet
+- **Status:** open, to be filed on YouTrack
+- **Decision (2026-11-29):** File on YouTrack. The fix should make the hover border one step darker than the rest border, and still different from the pressed border (`#818594`).
 - **Found:** 2026-11-21, by an external audit of Ruwel (#491)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `int-ui/int-ui-standalone/src/main/kotlin/org/jetbrains/jewel/intui/standalone/styling/IntUiSliderStyling.kt`, lines 41 and 45 (`SliderColors.light`), and lines 77 and 81 (`SliderColors.dark`)
@@ -119,7 +137,8 @@ Jewel fixes this.
 
 ### A split layout never gets idle while its divider is held at a pane minimum
 
-- **Status:** open, not reported upstream yet
+- **Status:** open, to be filed on YouTrack
+- **Decision (2026-11-29):** File on YouTrack.
 - **Found:** 2026-11-21, while working on #472
 - **Jewel version:** 0.43.0 (intellij-community `38b420a718f5`) with Compose 1.13.0-beta01; also
   0.42.0-263.7307.200 with Compose 1.13.0-beta01
@@ -207,7 +226,8 @@ divider held at the first minimum. The step it replaced observed the same pane s
 
 ### A link in a text has no role or name in the semantics tree
 
-- **Status:** open, not reported upstream yet
+- **Status:** CMP bug, to be reported to Compose Multiplatform
+- **Decision (2026-11-29):** Report to Compose Multiplatform (CMP), not to Jewel. Read in source: the androidx common link node (`TextLinkScope.kt:219-245`) has no role, by design. Android, iOS and web add one in their accessibility layers. CMP desktop's `ComposeAccessible.kt:450-473` has no case for a link.
 - **Found:** 2026-11-17, while working on the Got It tooltip's rich body (#343)
 - **Jewel version:** 0.42.0-263.7307.200, with Compose 1.12.1
 - **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/gotit/GotItTooltipBody.kt`, `buildBodyAnnotatedString`, which wraps a link in `withLink(LinkAnnotation.Clickable(...))`
@@ -215,7 +235,7 @@ divider held at the first minimum. The step it replaced observed the same pane s
 
 **What happens.** Compose gives each `LinkAnnotation` in a `Text` a semantics node of its own under the text's node. In the tree the oracle reads, that node has no role and no text: only its bounds, over the link's glyphs. The link's text is part of the parent text's.
 
-**What should happen.** A link's node should say it is a link and carry its text as its name, as a `Link` composable's node does, so an accessibility tool can list the links in a text and say what each one is.
+**What should happen.** A link's node should say it is a link and carry its text as its name, so an accessibility tool can list the links in a text and say what each one is. Compose has no `Role.Link`. Jewel's `Link` composable uses `Role.Button`, so it does not show a link role either. On Android, iOS and the web, Compose's accessibility layers give a text link a link role. Compose Multiplatform desktop does not (read in source, see the decision above), so the fix belongs there and not in Jewel.
 
 **How we found it.** The `got_it_body` fixture keys each body's link by its place (`DerivedKey(..., unnamed = 0)`, #341), and the tree check compares it with Ruwel's link, which has the role "link" and its text.
 
@@ -225,7 +245,8 @@ divider held at the first minimum. The step it replaced observed the same pane s
 
 ### A link after inline content has its node away from its text
 
-- **Status:** open, not reported upstream yet
+- **Status:** CMP bug, to be reported to Compose Multiplatform
+- **Decision (2026-11-29):** Report to Compose Multiplatform (CMP), not to Jewel. Read in source: CMP's Skiko `SkikoParagraphBuilder.nonAndroid.kt:466-482` adds placeholders without their alternate text, and `SkikoParagraph.nonAndroid.kt:165-182` passes `AnnotatedString` offsets on unchanged. That gives the measured shift of 13 characters: (12 − 1) + (3 − 1).
 - **Found:** 2026-11-17, while working on the Got It tooltip's inline content (#349, #350)
 - **Jewel version:** 0.42.0-263.7307.200, with Compose 1.12.1
 - **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/gotit/GotItTooltipBody.kt`, `buildBodyAnnotatedString`, which adds code and icons with `appendInlineContent(id, alternateText)` and a browser link with `withLink(LinkAnnotation.Url(...))`
@@ -251,7 +272,8 @@ link's bounds in `got_it_inline` names #350.
 
 ### An `Inside` border bleeds above the top edge of the Got It balloon's outline
 
-- **Status:** open, not reported upstream yet
+- **Status:** open, held: to be filed together with other bugs in `BorderWithAlignmentNode`
+- **Decision (2026-11-29):** Hold. File it together with the other bugs in `BorderWithAlignmentNode`.
 - **Found:** 2026-11-17, while working on the Got It tooltip's balloon (#330, #329)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `jewel-foundation`, `org.jetbrains.jewel.foundation.modifier.BorderWithAlignmentNode.drawGenericBorder` (read in the 0.42.0 bytecode: for an `Outline.Generic` it strokes the path at twice the border's width into an offscreen bitmap and keeps the part inside the path); the outline is `createBalloonOutline` in `ui/component/gotit/GotItTooltipBalloonInternals.kt`
@@ -283,7 +305,8 @@ Jewel's there. The difference is recorded as allowed differences in `got_it_ball
 
 ### Bare `Checkbox` and `TriStateCheckbox` expose no accessible name
 
-- **Status:** open, not reported upstream yet
+- **Status:** not a Jewel bug
+- **Decision (2026-11-29):** Not a Jewel bug. This entry is now a usage note.
 - **Found:** 2026-11-16, while working on #314 (runtime accessibility and painter lint checks)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/Checkbox.kt`, `Checkbox` (lines 86 to 115), `TriStateCheckbox` (lines 146 to 175), and `CheckboxImpl`'s `content == null` branch (lines 487 to 501)
@@ -291,7 +314,7 @@ Jewel's there. The difference is recorded as allowed differences in `got_it_ball
 
 **What happens.** `Checkbox` and `TriStateCheckbox`, the checkbox overloads without a row label, take no `contentDescription` parameter. In `CheckboxImpl`, the `content == null` branch wraps `CheckBoxImage` and the focus outline in `Box(modifier = toggleableModifier.then(checkboxBoxModifier))`, where `toggleableModifier` attaches `triStateToggleable(..., role = Role.Checkbox)` with no `contentDescription` and no text child. Unless the caller manually chains `Modifier.semantics { contentDescription = ... }`, accessibility tools see a focusable checkbox with no name.
 
-**What should happen.** `Checkbox` and `TriStateCheckbox` should take an explicit `contentDescription: String?` parameter (or document and wire it onto `toggleableModifier`), as `Icon` and `IconButton` do when a control has no visible text label.
+**Usage note.** This is how Jewel is meant to work. A bare checkbox is a building block, not a full control. The control that puts it in a row with its content must give that row its accessible name, for example with `Modifier.semantics { contentDescription = ... }` or with a text child. `CheckboxRow` does this with its label.
 
 **How we found it.** Ruwel's layout linter (`a11y-unnamed-control` rule, #314) flagged `cb_bare`, `cb_bare_tri`, `dark_cb_bare`, and `dark_cb_bare_tri` in the `checkboxes` parity fixture as enabled checkboxes with empty accessible names.
 
@@ -301,15 +324,18 @@ Jewel's there. The difference is recorded as allowed differences in `got_it_ball
 
 ### A slider at its minimum draws its filled track 2 dp past the left edge
 
-- **Status:** open, not reported upstream yet
+- **Status:** open, to be filed on YouTrack
+- **Decision (2026-11-29):** File on YouTrack, narrowed to the filled track's round cap at the minimum. Measured headless at density 2 on a 200 dp slider.
 - **Found:** 2026-11-15, while working on #278 (layout linter, PR #288)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/Slider.kt`, the `Canvas` block in `SliderImpl`: `activeTrackStart` and `activeTrackEnd` (lines 317 to 330)
-- **Certainty:** read in source and measured in the `sliders` parity fixture
+- **Certainty:** read in source, measured in the `sliders` parity fixture, and measured headless at density 2 on a 200 dp slider (2026-11-29)
 
-**What happens.** `SliderImpl` starts its filled track at `trackStart.x` (`thumbWidthPx / 2`, 7 dp in Int UI) and ends it at `trackStart.x + (trackEnd.x - trackStart.x) * positionFractionEnd - thumbWidthPx / 2`. At `positionFractionEnd = 0`, `activeTrackEnd.x` is 0 dp, so `drawLine` runs backwards from 7 dp to 0 dp with `StrokeCap.Round` and a 4 dp stroke. Because `Canvas(modifier)` does not clip to its bounds, the round cap at 0 dp extends 2 dp past the slider's left edge, to `x = -2 dp` (1 dp past the thumb's 1 dp outer border). In right-to-left layout, line 320 still subtracts `thumbWidthPx / 2` instead of adding it.
+**What happens.** `SliderImpl` starts its filled track at `trackStart.x` (`thumbWidthPx / 2`, 7 dp in Int UI) and ends it at `trackStart.x + (trackEnd.x - trackStart.x) * positionFractionEnd - thumbWidthPx / 2`. At `positionFractionEnd = 0`, `activeTrackEnd.x` is 0 dp, so `drawLine` runs backwards from 7 dp to 0 dp with `StrokeCap.Round` and a 4 dp stroke. Because `Canvas(modifier)` does not clip to its bounds, the round cap at 0 dp extends 2 dp past the slider's left edge, to `x = -2 dp`. This happens at the minimum only.
 
-**What should happen.** When the thumb's inner edge has not passed `trackStart.x`, the filled segment has zero length and should not draw backwards past the start of the track. In right-to-left layout, the half-thumb offset should move toward `trackStart.x`, not away from it.
+Two other overhangs are not part of this finding. At the maximum, the filled track ends 14 dp before the right edge, so it stays inside. The thumb's 1 dp border overhangs the slider at both ends. That is intended: Jewel draws some things outside a component's bounds for visual alignment, as it does for focus rings.
+
+**What should happen.** When the thumb's inner edge has not passed `trackStart.x`, the filled segment has zero length and should not draw backwards past the start of the track.
 
 **How we found it.** Ruwel's layout linter (`escape` rule, #278) flagged the filled track of `sl` at value 0 in the `sliders` fixture (`real_sl_*` scenes) as extending 2 pt past the left edge of its slider box.
 
@@ -319,7 +345,8 @@ Jewel's there. The difference is recorded as allowed differences in `got_it_ball
 
 ### The indeterminate progress bar's highlight is 140 pixels wide on every display
 
-- **Status:** open, not reported upstream yet
+- **Status:** open, to be filed on YouTrack
+- **Decision (2026-11-29):** File on YouTrack.
 - **Found:** 2026-11-14, while working on #168 (animations at fixed times)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/LinearProgressBar.kt`, `IndeterminateHorizontalProgressBar`: the draw scope computes `x = highlightWidth.value * animatedProgress` and draws the gradient from `x` to `x + highlightWidth.value` (lines 119 to 128)
@@ -347,7 +374,8 @@ at both densities: 140 dp at 1x and 70 dp at 2x.
 
 ### Speed search: an off-screen match stops the headless test when matching runs on `Dispatchers.Default`
 
-- **Status:** open. As far as we know it is a limit of our headless oracle, not a Jewel bug; it has not been checked in a real window yet.
+- **Status:** open, to be filed on YouTrack
+- **Decision (2026-11-29):** File on YouTrack.
 - **Found:** 2026-11-12, while working on #239 (speed search on a list)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/search/SpeedSearchableLazyColumn.kt`: the `dispatcher` parameter (default `Dispatchers.Default`, line 133), and the scroll effect, whose upstream flows run with `flowOn(dispatcher)` and which calls `scrollToItem` (lines 353-446)
@@ -377,7 +405,8 @@ scenario has to run in a real window with the default dispatcher.
 
 ### The speed-search matcher's documentation gives inclusive ranges, but it returns half-open ones
 
-- **Status:** open
+- **Status:** open, to be filed on YouTrack
+- **Decision (2026-11-29):** File on YouTrack.
 - **Found:** 2026-11-12, while working on #221 (the speed-search matcher)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `foundation/src/main/kotlin/org/jetbrains/jewel/foundation/search/SpeedSearchMatcher.kt`, the KDoc of `exactSubstringMatcher` and `patternMatcher`
@@ -395,7 +424,8 @@ scenario has to run in a real window with the default dispatcher.
 
 ### Tab cannot leave a lazy tree without visiting every node's chevron
 
-- **Status:** open
+- **Status:** open, to be filed on YouTrack
+- **Decision (2026-11-29):** File on YouTrack.
 - **Found:** 2026-11-12, while working on #212 (lazy trees)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `foundation/src/main/kotlin/org/jetbrains/jewel/foundation/lazy/tree/BasicLazyTree.kt`, the chevron's `Modifier.clickable` (lines 218-227)
@@ -413,7 +443,8 @@ scenario has to run in a real window with the default dispatcher.
 
 ### A selectable list's key actions can index past the end after its rows change
 
-- **Status:** open
+- **Status:** open, to be filed on YouTrack
+- **Decision (2026-11-29):** File on YouTrack.
 - **Found:** 2026-11-12, while working on #207 (selectable lists, PR #209)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `foundation/src/main/kotlin/org/jetbrains/jewel/foundation/lazy/SelectableLazyColumn.kt`, the `LaunchedEffect(container, state.selectedKeys)` (lines 288-311), and `SelectableColumnOnKeyEvent.kt` (lines 32, 106, 163, 173 and 194)
@@ -431,25 +462,43 @@ scenario has to run in a real window with the default dispatcher.
 
 ### Focusing a selectable list with Tab sets its anchor but selects nothing
 
-- **Status:** open
+- **Status:** open, to be filed on YouTrack
+- **Decision (2026-11-29):** File on YouTrack, with what was measured against a Swing `JList` (below).
 - **Found:** 2026-11-12, while working on #207 (selectable lists, PR #209)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `foundation/src/main/kotlin/org/jetbrains/jewel/foundation/lazy/SelectableLazyColumn.kt`: the `onPreviewKeyEvent` handler (around line 437 in 0.42.0, line 434 in the current tree) and `LaunchedEffect(isFocused)` (lines 314-321)
-- **Certainty:** measured on screen with synthetic AWT key events; believed, not checked, for a real keyboard
+- **Certainty:** measured headless on Jewel 0.43.0 (2026-11-29): `Finding17FirstKeyTest` for Jewel and a small Swing program for `JList`. Also measured on screen with synthetic AWT key events. Believed, not checked, for a real keyboard. That focus without Tab behaves the same is read in source only.
 
-**What happens.** When Tab moves focus into a `SelectableLazyColumn` that has nothing selected, the list sets its keyboard anchor to the first selectable row but selects no row. The first row has no selection background.
+**What happens.** When Tab moves focus into a `SelectableLazyColumn` that has nothing selected, the list sets its keyboard anchor (lead) to row 0 but selects no row. So the first key after the Tab does not behave as in a Swing `JList`. In a list of 10 rows with nothing selected, focused by Tab:
 
-**What should happen.** The list should select its first row, as `LaunchedEffect(isFocused)` intends when focus arrives and nothing is selected. That is also what the headless Compose test shows.
+| First key | Jewel selects | Swing `JList` selects |
+| --- | --- | --- |
+| Down | row 1 | row 0 |
+| Up | nothing | row 9 |
+| Shift+Down | row 1 (multiple selection), nothing (single selection) | row 0 |
+| Shift+Up | nothing | rows 0 to 9 (multiple selection), row 9 (single selection) |
+| Home | row 0 | row 0 |
+| End | row 9 | row 9 |
+| Space | nothing | nothing |
+
+Swing sets no anchor on focus: its lead and anchor stay at −1 until the first key. Jewel's lead is 0 after the Tab, so Down moves past row 0, and Up has nowhere to go.
+
+Read in source only: Jewel's key handler also sets the anchor on the first key press when no anchor is set. So a list that gets focus without Tab, and then gets a key, likely behaves the same.
+
+**What should happen.** The first key after focus should behave as in a Swing `JList`: Down selects row 0 and Up selects the last row. Focus alone should not set an anchor.
 
 **How we found it.** The on-screen parity golden `selectable_lists/multi_focused` showed no selection after a Tab, while the headless oracle and Ruwel showed Row 0 selected. A diagnostic run logged the order of events. An AWT Tab is three events: KEY_PRESSED, KEY_TYPED `'\t'` and KEY_RELEASED. The KEY_PRESSED moves focus to the list. The KEY_TYPED then reaches the focused list, and Compose reports it with key `Unknown`. The handler returns early only for `event.key == Key.Tab`, so this event passes. It runs `if (state.lastActiveItemIndex == null) state.lastActiveItemIndex = firstSelectable`. When `LaunchedEffect(isFocused)` runs, `lastActiveItemIndex` is no longer null, so it skips `onSelectFirstItem`. Compose's test input (`performKeyInput`) sends no KEY_TYPED event, so the headless test selects the row.
 
-**Minimal repro.** A `SelectableLazyColumn` with a few rows and a focusable element before it, in a real window. Send the AWT events of a Tab (KEY_PRESSED, KEY_TYPED `'\t'`, KEY_RELEASED) to move focus into the list, then read `state.selectedKeys` (empty) and `state.lastActiveItemIndex` (0). The on-screen run is `ORACLE_ONLY=selectable_lists ./capture_goldens.sh` on PR #209. A real keyboard on macOS also produces the KEY_TYPED event through the same path, so we believe users see the same result, but we did not test it with real key presses.
+**Minimal repro.** `Finding17FirstKeyTest` (`./gradlew findingsTest` in `jewel-oracle/`), output `docs/jewel-findings/38-first-key.txt`. It focuses a list of 10 rows as a Tab does (a focus move, then the KEY_TYPED `'\t'` event), presses one key from a fresh start, and prints the selection and the lead. It also runs without the KEY_TYPED event as a control: then focus selects row 0. The Swing side is `docs/jewel-findings/38-first-key-swing.java`, output `38-first-key-swing.txt`. Run it from the repository root with `java -Djava.awt.headless=true docs/jewel-findings/38-first-key-swing.java`. It gives a `JList` (Metal look and feel) a focus-gained event, then runs one `BasicListUI` key action.
+
+On screen: a `SelectableLazyColumn` with a few rows and a focusable element before it, in a real window. Send the AWT events of a Tab (KEY_PRESSED, KEY_TYPED `'\t'`, KEY_RELEASED) to move focus into the list, then read `state.selectedKeys` (empty) and `state.lastActiveItemIndex` (0). The on-screen run is `ORACLE_ONLY=selectable_lists ./capture_goldens.sh` on PR #209. A real keyboard on macOS also produces the KEY_TYPED event through the same path, so we believe users see the same result, but we did not test it with real key presses.
 
 **Effect on Ruwel.** Ruwel follows Jewel as users see it: when Tab brings focus to a list, Ruwel sets the anchor to the first selectable row and selects nothing; when focus arrives another way, Ruwel selects the first row. The headless oracle sends no KEY_TYPED event, so the first step of the `keyboard` scenario is a recorded behaviour difference against it (owner #9).
 
 ### A split layout without pane minimums cannot be dragged
 
-- **Status:** open
+- **Status:** open, to be filed on YouTrack
+- **Decision (2026-11-29):** File on YouTrack.
 - **Found:** 2026-11-11, while working on #160
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/SplitLayout.kt`, `SplitLayoutImpl`'s `draggableState`
@@ -476,7 +525,8 @@ so that Jewel's dividers move too and the two can be compared.
 
 ### A radio button without a label takes no input and drops its modifier
 
-- **Status:** open. The current source still has it, at commit 0e0fac0.
+- **Status:** open, to be filed on YouTrack
+- **Decision (2026-11-29):** File on YouTrack. The fix should make a radio button without a label behave like a checkbox without a label.
 - **Found:** 2026-11-09, while working on #105
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `platform/jewel/ui/src/main/kotlin/org/jetbrains/jewel/ui/component/RadioButton.kt`, `RadioButtonImpl`, the branch where `content` is null
@@ -508,7 +558,8 @@ owned by #105.
 
 ### macOS full screen: the in-bar window buttons keep the old colour after a theme switch
 
-- **Status:** open, not reported upstream yet
+- **Status:** open, to be filed on YouTrack
+- **Decision (2026-11-29):** File on YouTrack. The cause is now measured: Jewel makes the native call on the wrong thread (below).
 - **Found:** 2026-11-08, while working on #71
 - **Jewel version:** 0.42.0-263.7307.200, on JetBrains Runtime 25 (`jbrsdk_jcef-25.0.3-b329.124`)
 - **Source:** `decorated-window/src/main/kotlin/org/jetbrains/jewel/window/TitleBar.MacOS.kt:76-86` (`newFullscreenControls`)
@@ -520,12 +571,25 @@ theme, the bar shows the new colour in the first capture (0.36 s after the switc
 keep the old colour (`#7A7B80` or `#575A5C`). They still have it about 3 s later. They take the new
 colour only after the pointer passes over them. Within 12 ms of the switch, Jewel sets the JetBrains
 Runtime property `apple.awt.newFullScreenControls.background` and calls its platform service's
-`updateColors`. So the dots stay stale although Jewel asks for the update at once. Jewel's
-`updateColors` queues the native call, and the probe does not show when, or whether, the native side
-uses the new colour: that is the next thing to check before reporting it to the JetBrains Runtime.
+`updateColors`. So the dots stay stale although Jewel asks for the update at once.
+
+**Cause.** Measured on screen on JetBrains Runtime 25, two runs in each mode (2026-11-29). Jewel's
+`MacPlatformServices.updateColors` (`MacPlatformServices.kt:76-87`) calls the JetBrains Runtime's
+native selector from `SwingUtilities.invokeLater`, so the call runs on the AWT event dispatch thread
+(EDT). On that thread, `[NSThread isMainThread]` is false. The dots then keep `#7A7B80` until at least
+6 s after the switch to dark. The IntelliJ Platform's `MacFullScreenControlsManager.updateColors`
+makes the same call on the AppKit main thread instead. When the probe does that, the dots turn dark
+(`#585A5C`, or `#565A5C` in some captures) by the first capture, 0.3 s after the switch. The run
+logs are not committed; `02-fullscreen-controls.txt` is still the log of the first probe.
+
+| Crop 3 s after the switch to dark | |
+| --- | --- |
+| Native call on the EDT, as Jewel does it | ![Dots stay light](jewel-findings/img/fullscreen_dark_3s_edt.png) |
+| Native call on the AppKit main thread | ![Dots turn dark](jewel-findings/img/fullscreen_dark_3s_main.png) |
 
 **What should happen.** The dots repaint with the new `fullscreenControlButtonsBackground` at the
-same time as the bar, because they are part of the bar.
+same time as the bar, because they are part of the bar. The fix is in Jewel: make the native call
+on the AppKit main thread, as `MacFullScreenControlsManager` does, not on the EDT.
 
 **How we found it.** A minimal `DecoratedWindow` app switched theme from a control file while in
 full screen. Crops of the top of the screen were taken at 0.3 s and 1 s after the switch, with the
@@ -537,7 +601,11 @@ title bar.
 Runtime; it takes focus and a full-screen Space). Output and crops: `docs/jewel-findings/02-fullscreen-controls.txt`
 and `docs/jewel-findings/img/fullscreen_*.png`. The probe is a `DecoratedWindow` whose `TitleBar`
 has `Modifier.newFullscreenControls()`; it enters full screen, switches from the light to the dark
-Int UI theme and keeps the pointer away from the dots.
+Int UI theme, and does not move the pointer. `-Pmode=edt` (the default) uses Jewel's
+`updateColors`. `-Pmode=main` makes the same native call, `-[delegate updateColors]`, on the AppKit
+main thread with `performSelectorOnMainThread:withObject:waitUntilDone:`. The probe logs the most
+common colours of the left 160 × 80 px of the bar at 0.3 s, 1 s, 3 s and 6 s after the switch. The
+crops above are `img/fullscreen_dark_3s_edt.png` and `img/fullscreen_dark_3s_main.png`.
 
 **Effect on Ruwel.** None yet: Ruwel cannot draw this style until Rune supports it (proposal 7 in
 `docs/FINDING-window-chrome.md`). When it does, Ruwel repaints the dots with the bar, and records
@@ -545,7 +613,8 @@ that as an allowed difference from Jewel.
 
 ### SVG patcher: path filters are never applied, by Jewel or by the platform
 
-- **Status:** open, not reported upstream yet
+- **Status:** won't file: the new icon pipeline replaces this code
+- **Decision (2026-11-29):** Do not file: the new icon pipeline replaces this code. Read in source: on IJPL master, path filters are still ignored in both frontends (`SvgPatcherDesigner.kt:50`, `ComposeImageResourceProvider.kt:79`, `Convertors.kt:80-84`).
 - **Found:** 2026-11-07, while working on #30
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/icon/ComposeImageResourceProvider.kt` (`DefaultSvgPatcher.patch`); in the platform, `platform/icons-impl/intellij/src/com/intellij/platform/icons/impl/intellij/rendering/Convertors.kt` (`ProxySvgAttributePatcher`)
@@ -578,7 +647,8 @@ like the platform (`docs/icons.md`).
 
 ### SVG patcher: `set` never overwrites, because the designer records it as `add`
 
-- **Status:** open, not reported upstream yet
+- **Status:** open, to be filed in one IJPL issue on the new icon pipeline
+- **Decision (2026-11-29):** Keep for one combined IntelliJ Platform (IJPL) issue on the new icon pipeline. A check of IJPL master `f300060e1e81` and of the open icon pull requests (read in source) found it still on master.
 - **Found:** 2026-11-07, while working on #30
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `platform/icons-impl/src/com/intellij/platform/icons/impl/patchers/SvgPatcherDesigner.kt`, `DefaultSvgPatcherDesigner.set`
@@ -605,7 +675,8 @@ documented in `docs/icons.md`. If the platform fixes it, Ruwel follows.
 
 ### Icon palette by colour: short hex colours read each digit as a whole channel
 
-- **Status:** open, not reported upstream yet
+- **Status:** open, to be filed on YouTrack
+- **Decision (2026-11-29):** File on YouTrack.
 - **Found:** 2026-11-07, while working on #28
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `platform/jewel/ui/src/main/kotlin/org/jetbrains/jewel/ui/painter/hints/ColorBasedPaletteReplacement.kt`, `fromHexOrNull`
@@ -631,7 +702,8 @@ it; which shipped icons do that has not been checked. If Jewel fixes it, Ruwel f
 
 ### Icon palette: the `Tree.iconColor` key itself is never applied
 
-- **Status:** open, not reported upstream yet
+- **Status:** open, to be filed on YouTrack
+- **Decision (2026-11-29):** File on YouTrack.
 - **Found:** 2026-11-07, while working on #28
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `platform/jewel/ui/src/main/kotlin/org/jetbrains/jewel/ui/painter/PalettePainterHintsProvider.kt`, `selectMap`
@@ -661,7 +733,8 @@ so Int UI is not affected. If Jewel fixes it, Ruwel follows.
 
 ### Icon palette: keys written as colours are accepted but never applied
 
-- **Status:** open, not reported upstream yet
+- **Status:** open, to be filed on YouTrack
+- **Decision (2026-11-29):** File on YouTrack.
 - **Found:** 2026-11-07, while working on #28 (raised in the review of PR #61)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `platform/jewel/ui/src/main/kotlin/org/jetbrains/jewel/ui/painter/PalettePainterHintsProvider.kt`, `selectMap` and `resolveKeyColor`
@@ -696,7 +769,8 @@ so Int UI is not affected. If Jewel fixes it, Ruwel follows.
 
 ### New-API icons crash on dispose in a standalone app: two coroutines libraries on the classpath
 
-- **Status:** open, not reported upstream yet
+- **Status:** tracked upstream as [JEWEL-1384](https://youtrack.jetbrains.com/issue/JEWEL-1384) (fix in JetBrains/intellij-community#3595, blocked until the icon modules build against stock coroutines)
+- **Decision (2026-11-29):** Nothing to file: JEWEL-1384 tracks it.
 - **Found:** 2026-11-06, while working on #27
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** the published POM of `com.jetbrains.intellij.platform:icons-api:263.7307.200`, which
@@ -744,7 +818,8 @@ uses a published Jewel.
 
 ### New-API icons: no @2x or size variants, and a missing dark file fails
 
-- **Status:** open, not reported upstream yet
+- **Status:** open, to be filed in one IJPL issue on the new icon pipeline
+- **Decision (2026-11-29):** Keep for one combined IntelliJ Platform (IJPL) issue on the new icon pipeline. A check of IJPL master `f300060e1e81` and of the open icon pull requests (read in source) found it still on master.
 - **Found:** 2026-11-06, while working on #27
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/icon/PathImageResourceLocation.kt`, `resolve`
@@ -778,7 +853,8 @@ Jewel is not the oracle for file selection.
 
 ### Title bar icon buttons swap the hovered and pressed backgrounds
 
-- **Status:** open, not reported upstream yet
+- **Status:** open, to be filed on YouTrack
+- **Decision (2026-11-29):** File on YouTrack.
 - **Found by:** the cloud session for #19 (theme tokens), 2026-11-06
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `decorated-window/src/main/kotlin/org/jetbrains/jewel/intui/window/styling/IntUiTitleBarStyling.kt`, `titleBarIconButtonStyle`, lines 211 and 212
@@ -806,7 +882,8 @@ showcase's theme button follows it.
 
 ### Dark title bar icon buttons use the light palette
 
-- **Status:** open, not reported upstream yet
+- **Status:** open, to be filed on YouTrack
+- **Decision (2026-11-29):** File on YouTrack.
 - **Found by:** the cloud session for #19 (theme tokens), 2026-11-06
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `IntUiTitleBarStyling.kt`, `TitleBarColors.dark()`, lines 317 and 318
@@ -829,7 +906,8 @@ is not in the dark palette.
 
 ### The editor line height is computed from Inter, not JetBrains Mono
 
-- **Status:** open, not reported upstream yet
+- **Status:** open, to be filed on YouTrack
+- **Decision (2026-11-29):** File on YouTrack.
 - **Found by:** the cloud session for #19 (theme tokens), 2026-11-06
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `int-ui/int-ui-standalone/src/main/kotlin/org/jetbrains/jewel/intui/standalone/theme/TextStyles.kt`, `computeJetBrainsMonoLineHeightPx`, line 427
@@ -858,7 +936,8 @@ it: a fourth line adds 18 px at density 1.
 
 ### Int UI standalone defaults that differ from the IDE theme
 
-- **Status:** open, not reported upstream yet
+- **Status:** open, to be filed on YouTrack
+- **Decision (2026-11-29):** File on YouTrack. Ask JetBrains to update the standalone Int UI values to the IDE's current values.
 - **Found by:** the cloud session for #19 (theme tokens), 2026-11-06
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `IntUiGlobalColors.kt`, `IntUiButtonStyling.kt` and `IntUiCheckboxStyling.kt` in
@@ -899,7 +978,8 @@ each IDE component draws it was not checked.
 
 ### Dark outlined button background differs from the IDE theme
 
-- **Status:** open, not reported upstream yet
+- **Status:** not a Jewel bug: intended, matches the Figma specs
+- **Decision (2026-11-29):** Not a Jewel bug. The transparent background is intended and matches the Figma specs.
 - **Found by:** the cloud session for #18 (styling dump), 2026-11-06, in rock3r/ruwel#36
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** `IntUiButtonStyling.kt`, outlined `dark()` at line 183. The IDE value is in
@@ -994,7 +1074,8 @@ radio cells in the parity run are recorded in `parity/allowed/radios.json`, owne
 
 ### Icon layout: fill area shrinks the icon instead of filling the area
 
-- **Status:** open, not reported upstream yet. This is a bug in the IntelliJ Platform's icon pipeline, not in Jewel: Jewel shows it because it uses the platform's code.
+- **Status:** open, to be filed in one IJPL issue on the new icon pipeline
+- **Decision (2026-11-29):** Keep for one combined IntelliJ Platform (IJPL) issue on the new icon pipeline. A check of IJPL master `f300060e1e81` and of the open icon pull requests (read in source) found it still on master.
 - **Found:** 2026-11-07, while working on #67 (part of #31)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** IntelliJ Platform, `platform/icons-impl/src/com/intellij/platform/icons/impl/design/DefaultScale.kt` at `idea/263.7307.200`, `DefaultFillAreaScale.toFactor`, line 76 (`val widthFactor = originalWidth / realWidth`) and the height factor below it
@@ -1025,7 +1106,8 @@ JetBrains fixes the platform, Ruwel follows.
 
 ### Icon tint: Jewel and the IntelliJ Platform's Swing renderer paint different colours
 
-- **Status:** open, not reported upstream yet. Ruwel follows Jewel.
+- **Status:** open, to be filed in one IJPL issue on the new icon pipeline
+- **Decision (2026-11-29):** Keep for one combined IntelliJ Platform (IJPL) issue on the new icon pipeline. A check of IJPL master `f300060e1e81` and of the open icon pull requests (read in source) found it still on master.
 - **Found:** 2026-11-07, while working on #68 (part of #31)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** Jewel's `ComposeLayerPaintingContext` and `IconUtils.toCompose()`; the IntelliJ Platform's `AwtColorFilter` in `platform/icons-impl/intellij/.../rendering/Convertors.kt` at `idea/263.7307.200`
@@ -1059,7 +1141,8 @@ JetBrains changes either renderer so that both paint the same colours, Ruwel fol
 
 ### Icon layers: a scaled row or column moves its children by their unscaled size
 
-- **Status:** open, not reported upstream yet. This is a bug in the IntelliJ Platform's icon pipeline, not in Jewel: Jewel shows it because it uses the platform's code.
+- **Status:** open, to be filed in one IJPL issue on the new icon pipeline
+- **Decision (2026-11-29):** Keep for one combined IntelliJ Platform (IJPL) issue on the new icon pipeline. A check of IJPL master `f300060e1e81` and of the open icon pull requests (read in source) found it still on master. JetBrains/intellij-community#3783 and #3720 (commit `91cb85c`) fix it, but they are not merged yet. Their test scales by 2 and not by 0.5, and the combined issue records that gap.
 - **Found:** 2026-11-07, while working on #73 (part of #32)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** IntelliJ Platform, `platform/icons-impl/src/com/intellij/platform/icons/impl/rendering/layers/LayoutIconLayerRenderer.kt` at `idea/263.7307.200`, `render`, lines 49 (row) and 63 (column): each child is drawn in a context scaled by the layout's factor (`scale = base.scale`, lines 46 and 60), but the offset grows by `nestedRenderer.layout.consumedSpace(paintingContext.scaling)`, which is measured in the parent's context
@@ -1089,7 +1172,8 @@ fixes the platform, Ruwel follows.
 
 ### Icon shapes: a shape's scale modifier changes its space but not its size
 
-- **Status:** open, not reported upstream yet. This is in the IntelliJ Platform's icon pipeline, not in Jewel: Jewel shows it because it uses the platform's code.
+- **Status:** open, to be filed in one IJPL issue on the new icon pipeline
+- **Decision (2026-11-29):** Keep for one combined IntelliJ Platform (IJPL) issue on the new icon pipeline. A check of IJPL master `f300060e1e81` and of the open icon pull requests (read in source) found it still on master.
 - **Found:** 2026-11-07, while working on #74 (part of #32)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** IntelliJ Platform, `platform/icons-impl/src/com/intellij/platform/icons/impl/rendering/layers/ShapeIconLayerRenderer.kt` at `idea/263.7307.200`, `render`: the shape is placed with `layout.placement(paintingContext)` (line 31), which applies the scale modifier, but the circle's radius (line 35) and the rectangle's sides (lines 56 and 57) are measured from the shape itself at the context's scaling, and `placement.scale` is never used
@@ -1119,7 +1203,8 @@ platform, Ruwel follows.
 
 ### Icon shapes: an image ignores its cutout margin
 
-- **Status:** open, not reported upstream yet. This is in the IntelliJ Platform's icon pipeline, not in Jewel.
+- **Status:** open, to be filed in one IJPL issue on the new icon pipeline
+- **Decision (2026-11-29):** Keep for one combined IntelliJ Platform (IJPL) issue on the new icon pipeline. A check of IJPL master `f300060e1e81` and of the open icon pull requests (read in source) found it still on master.
 - **Found:** 2026-11-07, while working on #74 (part of #32)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** IntelliJ Platform at `idea/263.7307.200`. `platform/icons-impl/src/com/intellij/platform/icons/impl/modifiers/CutoutMarginModifier.kt`, lines 9 and 10, says that image layers support a cutout margin and clear a rectangle around the image. But `BaseImageIconLayerRenderer.render` in `platform/icons-impl/src/com/intellij/platform/icons/impl/rendering/layers/ImageIconLayerRenderer.kt` (lines 31 to 42) only draws the image and never reads `layout.cutoutMargin`. Only `ShapeIconLayerRenderer` clears anything.
@@ -1147,7 +1232,8 @@ Jewel draw.
 
 ### Icon animation: a fading frame loses its slot, and its nested layers lose the fade
 
-- **Status:** open, not reported upstream yet. This is in the IntelliJ Platform's icon pipeline and in Jewel's painting context.
+- **Status:** open, to be filed in one IJPL issue on the new icon pipeline
+- **Decision (2026-11-29):** Keep for one combined IntelliJ Platform (IJPL) issue on the new icon pipeline, for the lost slot only. A check of IJPL master `f300060e1e81` (read in source) found that master fixes the lost nested fade in `95e4b6e372e0` (JEWEL-1449). That fix is not in 263.7307.200 yet. The lost slot (`AnimatedIconLayerRenderer.kt:113`) is not fixed.
 - **Found:** 2026-11-08, while working on #33 (part of #11)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** IntelliJ Platform at `idea/263.7307.200`. `FadingAnimatedIconFrameRenderer.render` in `platform/icons-impl/src/com/intellij/platform/icons/impl/rendering/layers/AnimatedIconLayerRenderer.kt` (line 113) calls `createNestedLayer(alpha = alpha)`. `ComposeLayerPaintingContext.createNestedLayer` in `platform/jewel/ui/src/main/kotlin/org/jetbrains/jewel/ui/icon/ComposeLayerPaintingContext.kt` (lines 53 to 71) passes the slot width, slot height and alpha it is given, which default to null, null and 1. `LayoutIconLayerRenderer` and `NestedIconLayerRenderer` create their nested layers without an alpha.
@@ -1181,7 +1267,8 @@ both effects.
 
 ### SVG patcher: the IDE's Swing side does not patch the root `<svg>` element, and Jewel does
 
-- **Status:** open, not reported upstream yet. Jewel and the IntelliJ Platform's Swing frontend disagree; which one is right is not documented.
+- **Status:** IJPL bug, to be filed against IJPL's SVG loading
+- **Decision (2026-11-29):** Reclassified as an IntelliJ Platform (IJPL) bug. Read in source: on IJPL master the IDE's Swing side still passes `attributeMutator = null` for the root (`JSvgDocumentFactory.kt:82`), and Jewel patches `documentElement`. Jewel keeps its behaviour, and Ruwel follows Jewel.
 - **Found:** 2026-11-08, while working on #56 (part of #11)
 - **Jewel version:** 0.42.0-263.7307.200
 - **Source:** IntelliJ Platform at `idea/263.7307.200`. `pushRootElement` in `platform/util/ui/src/com/intellij/ui/svg/JSvgDocumentFactory.kt` reads the root's attributes with `attributeMutator = null`, so the colour patcher sees only the root's descendants. Jewel's `DefaultSvgPatcher.patch` in `platform/jewel/ui/src/main/kotlin/org/jetbrains/jewel/ui/icon/ComposeImageResourceProvider.kt` starts at `document.documentElement`, the root.
@@ -1194,8 +1281,10 @@ the path is drawn in SVG's default black. The IDE removes it from the path only,
 the root's `none`, and nothing is drawn.
 
 **What should happen.** Both frontends should patch the same elements, so that an icon patched for
-a plugin looks the same in Swing and in Compose. The Swing loader's comment says it skips the root
-to keep an older contract, so it may be Jewel that should change.
+a plugin looks the same in Swing and in Compose. The owner's decision (2026-11-29) is that Jewel's
+behaviour is the right one: the IDE's Swing side should patch the root too. The Swing loader's
+comment says it skips the root to keep an older contract, so the IJPL issue has to address that
+contract.
 
 **How we found it.** We read the Swing loader to learn how it hands attributes to a patcher, and
 saw that it skips the root. To confirm it, we drew `settings.svg` with a plain `remove("fill")`
@@ -1211,13 +1300,13 @@ is the platform's `ProxySvgPatcher` and `loadSvg`, not a copy.
 cells of the icons fixture do not depend on the root, so Ruwel matches the Swing side on all of
 them. `rune-intui/tests/jsvg_patched.rs` compares Ruwel with saved output of the oracle's
 `renderJsvg` task, which uses the platform's loader with a local copy of the patcher, so it shows a
-change in Ruwel but not one in Jewel or in the platform; the reproduction above does. Before either
-renderer changes, the root's place in the contract has to be decided: keeping the older Swing
-contract would mean changing Jewel.
+change in Ruwel but not one in Jewel or in the platform; the reproduction above does. Jewel keeps
+its behaviour, so Ruwel keeps patching the root.
 
 ### A checkbox's content slot is top-aligned, and a radio button's is spread out and centred
 
-- **Status:** open, not reported upstream yet
+- **Status:** open, to be filed on YouTrack
+- **Decision (2026-11-29):** File on YouTrack. Ask for one rule for both controls: the first line of the content is vertically centred on the checkbox or radio button icon.
 - **Found:** 2026-11-22, while working on #513 (content slots for checkboxes and radio buttons)
 - **Jewel version:** 0.43.0, built from source at `38b420a7`
 - **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/Checkbox.kt`, `CheckboxImpl` (from line 581): the slot goes in `Row(contentModifier) { content() }` (line 670). `RadioButton.kt`, `RadioButtonImpl` (from line 286): `content()` is called straight in the row that holds the circle (lines 358 to 377).
@@ -1249,7 +1338,8 @@ the slot: `rune-intui/src/fixtures/checkbox_slots.rs` aligns a checkbox's slot r
 
 ### A disabled search field's clear button stays enabled and empties the field
 
-- **Status:** open, not reported upstream yet
+- **Status:** open, to be filed on YouTrack
+- **Decision (2026-11-29):** File on YouTrack.
 - **Found:** 2026-11-22, while working on #537 (a public search text field)
 - **Jewel version:** 0.43.0, built from source at `38b420a7`
 - **Source:** `ui/src/main/kotlin/org/jetbrains/jewel/ui/component/SearchTextField.kt`: `SearchTextField` passes its `enabled` to the `TextField` (line 149) but not to the trailing icon, `ClearIconButton(state, style, textFieldStyle.iconButtonStyle, allowClear)` (line 162). `ClearIconButton` (from line 341) draws an `IconButton` with no `enabled`, so the button is enabled whatever the field is, and its `onClick` empties the field's state (line 349).

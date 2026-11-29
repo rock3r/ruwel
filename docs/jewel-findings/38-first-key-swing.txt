@@ -1,0 +1,17 @@
+headless=true ui=javax.swing.plaf.basic.BasicListUI BasicListUI=true
+-- Multiple: after focus = [] lead=-1 anchor=-1
+Multiple | Down | [0] lead=0 anchor=0
+Multiple | Up | [9] lead=9 anchor=9
+Multiple | Shift+Down | [0] lead=0 anchor=0
+Multiple | Shift+Up | [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] lead=9 anchor=0
+Multiple | Home | [0] lead=0 anchor=0
+Multiple | End | [9] lead=9 anchor=9
+Multiple | Space | [] lead=-1 anchor=-1
+-- Single: after focus = [] lead=-1 anchor=-1
+Single | Down | [0] lead=0 anchor=0
+Single | Up | [9] lead=9 anchor=9
+Single | Shift+Down | [0] lead=0 anchor=0
+Single | Shift+Up | [9] lead=9 anchor=9
+Single | Home | [0] lead=0 anchor=0
+Single | End | [9] lead=9 anchor=9
+Single | Space | [] lead=-1 anchor=-1

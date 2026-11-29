@@ -3,7 +3,8 @@
 Each file here is what one reproduction of an entry in `docs/JEWEL_FINDINGS.md` measured. They are
 written by `./gradlew findingsTest` in `jewel-oracle/` (the tests are in `jewel-oracle/src/findings/`
 and `jewel-oracle/src/unaligned/`), except `03-path-filters-callers.txt`, a one-off scan of the IDE
-distribution, and the three on-screen files (02, 16 and 17). Those come from the on-screen probes
+distribution, the Swing side of 38 (`38-first-key-swing.txt`, written by `38-first-key-swing.java`),
+and the three on-screen files (02, 16 and 17). Those come from the on-screen probes
 `./gradlew fullscreenEvidence` and `./gradlew rasterEvidence` in `jewel-oracle/`, which open real
 windows; their crops are in `img/`. Run the task again to refresh them, and commit them with the change that moved them.
 
@@ -36,8 +37,13 @@ windows; their crops are in `img/`. Run the task again to refresh them, and comm
 | `35-title-bar-swap.txt` | Title bar icon buttons swap the hovered and pressed backgrounds |
 | `36-dark-title-bar.txt` | Dark title bar icon buttons use the light palette |
 | `37-editor-line-height.txt` | The editor line height is computed from Inter, not JetBrains Mono |
+| `38-first-key.txt`, `38-first-key-swing.txt` | Focusing a selectable list with Tab: the first key differs from a Swing `JList` |
 
 The numbers are the finding numbers in #147's reviews, counted from the top of
 `docs/JEWEL_FINDINGS.md` as it was before the review (the old finding 14 has since been removed).
 Files 28 to 37 came later (2026-11-29): they number the findings that were only read in source until then, in the order
-of `docs/JEWEL_FINDINGS.md`.
+of `docs/JEWEL_FINDINGS.md`. File 38 came with the review decisions of the same day.
+
+`38-first-key-swing.java` is a plain Java program, not part of the Gradle build. Run it from the
+repository root with any JDK 11 or newer:
+`java -Djava.awt.headless=true docs/jewel-findings/38-first-key-swing.java > docs/jewel-findings/38-first-key-swing.txt`.

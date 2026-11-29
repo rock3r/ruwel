@@ -169,7 +169,7 @@ tasks.register<JavaExec>("fullscreenEvidence") {
         languageVersion.set(JavaLanguageVersion.of(25))
         vendor.set(JvmVendorSpec.JETBRAINS)
     })
-    args(project.findProperty("out") ?: "out")
+    args(project.findProperty("out") ?: "out", project.findProperty("mode") ?: "edt")
     requireFocusConsent("fullscreenEvidence")
 }
 

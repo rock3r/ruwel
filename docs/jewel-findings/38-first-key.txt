@@ -1,0 +1,38 @@
+# Finding: the first key after Tab focus in a SelectableLazyColumn
+# Written by jewel-oracle/src/findings/kotlin/findings/ (./gradlew findingsTest in jewel-oracle/).
+# Jewel 0.43.0 built from intellij-community 38b420a718f5, Compose 1.13.0-beta01, IntelliJ Platform 263.7307.200.
+
+== focus via focus move + KEY_TYPED Tab (real Tab) ==
+-- Multiple: after focus = [] lead=0
+Multiple | Down | [1] lead=1
+Multiple | Up | [] lead=0
+Multiple | Shift+Down | [1] lead=1
+Multiple | Shift+Up | [] lead=0
+Multiple | Home | [0] lead=0
+Multiple | End | [9] lead=9
+Multiple | Space | [] lead=0
+-- Single: after focus = [] lead=0
+Single | Down | [1] lead=1
+Single | Up | [] lead=0
+Single | Shift+Down | [] lead=0
+Single | Shift+Up | [] lead=0
+Single | Home | [0] lead=0
+Single | End | [9] lead=9
+Single | Space | [] lead=0
+== focus via focus move only ==
+-- Multiple: after focus = [0] lead=0
+Multiple | Down | [1] lead=1
+Multiple | Up | [0] lead=0
+Multiple | Shift+Down | [0, 1] lead=1
+Multiple | Shift+Up | [0] lead=0
+Multiple | Home | [0] lead=0
+Multiple | End | [9] lead=9
+Multiple | Space | [0] lead=0
+-- Single: after focus = [0] lead=0
+Single | Down | [1] lead=1
+Single | Up | [0] lead=0
+Single | Shift+Down | [0] lead=0
+Single | Shift+Up | [0] lead=0
+Single | Home | [0] lead=0
+Single | End | [9] lead=9
+Single | Space | [0] lead=0
