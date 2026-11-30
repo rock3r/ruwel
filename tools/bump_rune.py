@@ -231,6 +231,12 @@ def read_stack(stack, new, patches):
         # A change left in Cargo.lock is a build's (tools/apply_rune_patches.sh); anything else,
         # a new file too, is a fix that is not in a commit yet, and would be lost with the stack.
         raise Stop(f"{stack} has changes that are not committed; commit each into its patch's commit:\n{dirty}")
+    # A build only takes lines out of Cargo.lock; a line it gains is a resolved conflict (#616).
+    added = [l for l in git(stack, "diff", "HEAD", "-U0", "--", "Cargo.lock", check=False).splitlines()
+             if l.startswith("+") and not l.startswith("+++")]
+    if added:
+        raise Stop(f"{stack}'s Cargo.lock has lines that are not committed, more than a build's change; commit "
+                   "them into the commit of the patch whose conflict they resolve:\n" + "\n".join(added))
     out = []
     for c in git(stack, "rev-list", "--reverse", f"{new}..HEAD").splitlines():
         name = git(stack, "log", "-1", "--format=%s", c)

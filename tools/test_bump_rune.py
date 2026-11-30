@@ -258,6 +258,43 @@ class BumpTest(unittest.TestCase):
         self.assertEqual(len(bump_rune.read_stack(stack, new, self.PATCHES)), 4)
         bump_rune.remove_stack(self.vendor, stack)
 
+    def test_a_resolved_cargo_lock_left_out_of_the_commits_is_refused(self):
+        # A patch that changes Cargo.lock can conflict there during --port. A build only takes
+        # lines out of Cargo.lock (tools/apply_rune_patches.sh); a resolution that adds one and is
+        # not committed would be lost with the stack (#616).
+        new = self.upstream_moves()
+        stack = self.root / "out/rune-stack"
+        bump_rune.build_stack(self.root, self.vendor, stack, self.old, self.PATCHES)
+        bump_rune.rebase(stack, self.old, new)
+        (stack / "Cargo.lock").write_text('[[package]]\nname = "winit"\nsource = "registry"\n')
+        git(stack, "add", "Cargo.lock")
+        git(stack, "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false",
+            "commit", "-q", "--amend", "--no-edit")
+        # What a build leaves: the source line of a crate that .cargo/config.toml replaces, gone.
+        (stack / "Cargo.lock").write_text('[[package]]\nname = "winit"\n')
+        self.assertEqual(len(bump_rune.read_stack(stack, new, self.PATCHES)), 4)
+        # A resolved conflict adds a line.
+        (stack / "Cargo.lock").write_text('[[package]]\nname = "winit"\nversion = "0.30.9"\n')
+        with self.assertRaises(bump_rune.Stop) as stop:
+            bump_rune.read_stack(stack, new, self.PATCHES)
+        self.assertIn("Cargo.lock", str(stop.exception))
+        self.assertIn('+version = "0.30.9"', str(stop.exception))
+        bump_rune.remove_stack(self.vendor, stack)
+
+    def test_a_patch_after_a_left_out_one_is_tried_without_it_across_a_rename(self):
+        # Upstream renames a.rs to a2.rs and changes rune-second's line there: rune-third, next to
+        # it, conflicts at the new path, and was tried without rune-second (#616).
+        (self.upstream / "a.rs").write_text(lines(l0="line 0 upstream", l8="line 8 upstream"))
+        git(self.upstream, "mv", "a.rs", "a2.rs")
+        git(self.upstream, "commit", "-qam", "rename")
+        git(self.vendor, "fetch", "-q", "origin")
+        new = git(self.upstream, "rev-parse", "--short=8", "HEAD").strip()
+        with self.assertRaises(bump_rune.Stop) as stop:
+            bump_rune.main(["--rev", new, "--no-gate", "--no-pr"])
+        message = str(stop.exception)
+        self.assertIn("rune-second.patch: a2.rs", message)
+        self.assertIn("rune-third.patch: a2.rs (tried without rune-second.patch, which it may need)", message)
+
     def test_a_stack_out_of_order_is_refused(self):
         new = self.upstream_moves()
         stack = self.root / "out/rune-stack"

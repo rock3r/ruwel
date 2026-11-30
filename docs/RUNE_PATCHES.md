@@ -1004,8 +1004,16 @@ at the first conflict and stays in `out/rune-stack`. Fix it there as in any git 
 conflicting files, `git add` them and run `git rebase --continue`. Repeat at each stop. For a patch
 that Rune now contains, run `git rebase --skip`: the script then deletes the patch. Do not commit a
 change that a build made to `Cargo.lock`: the script ignores one that is not committed, as
-`setup.sh` does. When the rebase is done, run `tools/bump_rune.py --continue`. It takes each patch
-from its commit in `out/rune-stack` and carries on from step 4.
+`setup.sh` does. A build only takes lines out of `Cargo.lock`, so when a patch that changes it
+(`rune-scroll-a11y.patch`) conflicts there, commit the resolution into that patch's commit: a
+`Cargo.lock` with a line that is not committed stops `--continue` and lists the line, since the
+stack would lose it. When the rebase is done, run `tools/bump_rune.py --continue`. It takes each
+patch from its commit in `out/rune-stack` and carries on from step 4.
+
+The script also stops before the gate when `vendor/rune` holds a change that is in no patch, such
+as a hand edit or a new file left there while trying a fix: the gate would test it, but the update
+would not contain it. The message lists the files. Put each change into its patch's commit in
+`out/rune-stack`, or undo it in `vendor/rune`, and run `--continue` again.
 
 A patch can also apply and then not build, or fail a test, when Rune changed code around it. The
 script stops after step 6 with the error, and keeps `out/rune-stack`. Fix the patch in its commit
