@@ -212,8 +212,9 @@ class Clock(unittest.TestCase):
 
 class Timed(unittest.TestCase):
     """Timed fixtures (#282): clock steps mixed with other steps. Each step starts at the sum of the
-    steps before it, a clock step's ms or two 16 ms frames; a non-clock step's input goes in one
-    frame after its start, and a snap's mark sits at the step's end."""
+    steps before it, a clock step's ms or two 16 ms frames; a non-clock step's input goes on the
+    frame that handles it in Compose, the step's end, one frame after Compose receives it, and a
+    snap's mark sits there too, after it (#667)."""
 
     def test_steps_and_snaps_sit_at_the_cumulative_times(self):
         sc = {"steps": [{"op": "move", "key": "b", "snap": "rest"}, {"op": "clock", "ms": 400, "snap": "early"},
@@ -221,20 +222,29 @@ class Timed(unittest.TestCase):
                         {"op": "down", "key": "b"}, {"op": "up", "key": "b", "snap": "up"}, {"op": "clock", "ms": 16},
                         {"op": "window", "state": "inactive", "snap": "away"}]}
         self.assertEqual(convert(sc)["events"], [
-            {"t": 0.016, "type": "move", "key": "b"}, {"t": 0.032, "type": "mark", "name": "rest"},
+            {"t": 0.032, "type": "move", "key": "b"}, {"t": 0.032, "type": "mark", "name": "rest"},
             {"t": 0.432, "type": "mark", "name": "early"}, {"t": 0.544, "type": "mark", "name": "shown"},
-            {"t": 0.56, "type": "move", "x": 2, "y": 2},
-            {"t": 0.592, "type": "move", "key": "b"}, {"t": 0.592, "type": "down", "key": "b"},
-            {"t": 0.624, "type": "move", "key": "b"}, {"t": 0.624, "type": "up", "key": "b"}, {"t": 0.64, "type": "mark", "name": "up"},
-            {"t": 0.672, "focus": False}, {"t": 0.688, "type": "mark", "name": "away"}])
+            {"t": 0.576, "type": "move", "x": 2, "y": 2},
+            {"t": 0.608, "type": "move", "key": "b"}, {"t": 0.608, "type": "down", "key": "b"},
+            {"t": 0.64, "type": "move", "key": "b"}, {"t": 0.64, "type": "up", "key": "b"}, {"t": 0.64, "type": "mark", "name": "up"},
+            {"t": 0.688, "focus": False}, {"t": 0.688, "type": "mark", "name": "away"}])
+
+    def test_a_timed_input_goes_on_the_frame_that_handles_it(self):
+        # Compose's test input arrives 16 ms into the step and the frame at 32 ms handles it; Rune's
+        # script handles an event in the frame at its time, so the tap is at 32 ms, not at 16 ms,
+        # where Rune would handle it a frame before Compose does (#667).
+        sc = {"steps": [{"op": "click", "key": "b", "snap": "first"}, {"op": "clock", "ms": 96, "snap": "later"}]}
+        self.assertEqual(convert(sc)["events"], [
+            {"t": 0.032, "type": "tap", "key": "b", "hold": 0}, {"t": 0.032, "type": "mark", "name": "first"},
+            {"t": 0.128, "type": "mark", "name": "later"}])
 
     def test_a_clock_step_first_and_last_moves_only_the_clock(self):
         sc = {"steps": [{"op": "clock", "ms": 32}, {"op": "click", "key": "b"}, {"op": "clock", "ms": 0, "snap": "a"}]}
-        self.assertEqual(convert(sc)["events"], [{"t": 0.048, "type": "tap", "key": "b", "hold": 0}, {"t": 0.064, "type": "mark", "name": "a"}])
+        self.assertEqual(convert(sc)["events"], [{"t": 0.064, "type": "tap", "key": "b", "hold": 0}, {"t": 0.064, "type": "mark", "name": "a"}])
 
     def test_clicks_are_600_ms_apart_on_the_timed_clock(self):
         ok = [{"op": "click", "key": "b"}, {"op": "clock", "ms": 592}, {"op": "click", "key": "b"}]
-        self.assertEqual([e["t"] for e in convert({"steps": ok})["events"]], [0.016, 0.64])
+        self.assertEqual([e["t"] for e in convert({"steps": ok})["events"]], [0.032, 0.656])
         with self.assertRaises(ValueError):
             convert({"steps": [{"op": "click", "key": "b"}, {"op": "clock", "ms": 560}, {"op": "click", "key": "b"}]})
 

@@ -28,6 +28,11 @@ TIMED_OPS = ("move", "down", "up", "click", "window")
 FRAME_MS = 16
 TIMED_INPUT_MS = FRAME_MS
 TIMED_STEP_MS = 2 * FRAME_MS
+# Where a timed step's input goes in Rune's script: Compose's test input arrives TIMED_INPUT_MS into
+# the step and the next frame handles and draws it, while Rune's script applies an event in the frame
+# at its own time, before drawing it. So the event goes on that next frame, the step's end: both
+# sides handle the input in the same frame and first draw it there (#667).
+RUNE_INPUT_MS = TIMED_INPUT_MS + FRAME_MS
 
 def wheel_deltas(st):
     """The Rune deltas (dx, dy) of a wheel step, with the oracle's rules: one axis, not zero."""
@@ -126,8 +131,10 @@ def timed_events(steps):
     """The script of a clocked or timed fixture's scenario (#168, #282, jewel-oracle Clock.kt), on
     the clock the oracle keeps paused. Each step starts at the sum of the steps before it: a clock
     step's own ms, which must be whole 16 ms frames, 0 or more, and two frames for any other step,
-    whose input goes in one frame after its start, where Compose's mouse input delivers it; the
-    second frame shows it. A snap's mark sits at the step's end. Rune runs such a fixture
+    whose input Compose's mouse input delivers one frame after its start, and the second frame
+    handles and shows it. Rune's script applies an event in the frame at its time, so the event
+    goes on that second frame (RUNE_INPUT_MS), and a snap's mark sits there too, after it, at the
+    step's end. Rune runs such a fixture
     at 62.5 frames a second, one frame every 16 ms as Compose's test clock, so each time lands on a
     frame. A clocked fixture's scenario has only clock steps (the oracle and rune-intui check
     that). The other steps are those in TIMED_OPS, whose input takes no time of its own: a click is
@@ -136,7 +143,7 @@ def timed_events(steps):
     for i, st in enumerate(steps):
         op = st.get("op")
         at = f"step {i + 1} ({op})"
-        t = round((ms + TIMED_INPUT_MS) / 1000, 3)
+        t = round((ms + RUNE_INPUT_MS) / 1000, 3)
         where = {"key": st["key"]} if "key" in st else ({"x": st["at"][0], "y": st["at"][1]} if "at" in st else {})
         if op == "clock":
             n = st.get("ms")
