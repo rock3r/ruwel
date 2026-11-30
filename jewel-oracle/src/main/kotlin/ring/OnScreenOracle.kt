@@ -566,7 +566,7 @@ private suspend fun capturePopups(window: androidx.compose.ui.awt.ComposeWindow,
     return dialogs.indices.map { k ->
         val (d, r, key) = Triple(dialogs[k], rects[k], names[k])
         val what = "bad golden $snap, popup $key"
-        val (img, settled) = settle({
+        val grab: suspend () -> java.awt.image.BufferedImage = {
             withContext(Dispatchers.IO) {
                 val c = ScreenCapture.retryTransparent(
                     capture = { val p = d.popupContent.locationOnScreen; ScreenCapture.capture(ScreenCapture.windowNumber(nsWindowOf(d)), p.x, p.y, r.w, r.h, translucent = true) },
@@ -577,7 +577,16 @@ private suspend fun capturePopups(window: androidx.compose.ui.awt.ComposeWindow,
                 }
                 c.image
             }
-        })
+        }
+        // A native popup's window can keep showing an older frame after the step changed what the
+        // popup draws, for example the focus after Tab (#703). That frame does not change, so the
+        // settle check alone accepts it, and the two golden captures differ. Skia draws the popup
+        // again before the capture, and the log says when the frame on screen was an older one.
+        val before = grab()
+        redraw(d)
+        delay(300)
+        val (img, settled) = settle(grab)
+        if (!samePixels(before, img)) println("snap $snap popup $key: the popup showed an older frame until it was drawn again")
         if (!settled) println("$what: the popup was still changing after $SETTLE_TIMEOUT_MS ms")
         if (img.width != r.w * 2 || img.height != r.h * 2) {
             System.err.println("$what: ${img.width}x${img.height}, want ${r.w * 2}x${r.h * 2}")
