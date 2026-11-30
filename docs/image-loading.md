@@ -478,10 +478,13 @@ let snapshot = slot.snapshot();   // request, partition, generation, revision, s
 one of Rune's task threads, runs the pipeline. Listeners, interceptors, fetchers and decoders all
 run on the workers, never on the UI thread.
 
-`execute` waits for the result. Call it from a task thread, never from the UI thread. Called from a
-worker, for example in an interceptor, it runs the request in place. `shutdown` still cancels
-it, and after `shutdown` it does not start. It is not on the web, where
-nothing may block.
+`execute` waits for the result. Call it from a task thread, never from the UI thread. Called from
+one of the same loader's workers, for example in an interceptor, it runs the request in place, so
+that it never waits for a worker it holds itself. `shutdown` still cancels it, and after
+`shutdown` it does not start. Called from another loader's worker, it queues as any request does,
+so it keeps that loader's `max_workers`; when that loader's worker in turn waits for a request on
+the first loader, the request runs in place there too, so two loaders that load through each other
+never deadlock. It is not on the web, where nothing may block.
 
 ### Cancel a request
 

@@ -146,12 +146,14 @@ impl ImageLoader {
     pub fn enqueue(&self, request: ImageRequest) -> RequestHandle { self.0.dispatcher.enqueue(self, request, None, None) }
 
     /// Runs `request` on a worker and waits for its result. Coil's `execute`. Call it from a task
-    /// thread, never from the UI thread. Called from a worker (an interceptor or a fetcher), it
-    /// runs in place, so that it never waits for a worker that it holds itself. A cancelled request
-    /// ends with [`LoadError::Cancelled`]. Not on the web, where nothing may block.
+    /// thread, never from the UI thread. Called from one of this loader's workers (an interceptor
+    /// or a fetcher), or from a worker that one of them waits for, it runs in place, so that it
+    /// never waits for a worker that waits for it; from another loader's worker, it queues as any
+    /// request does. A cancelled request ends with [`LoadError::Cancelled`]. Not on the web, where
+    /// nothing may block.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn execute(&self, request: ImageRequest) -> ImageResult {
-        if dispatch::on_worker() {
+        if self.0.dispatcher.in_chain() {
             return self.0.dispatcher.run_in_place(self, request);
         }
         let (tx, rx) = std::sync::mpsc::channel();

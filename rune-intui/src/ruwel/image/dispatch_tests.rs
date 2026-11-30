@@ -583,3 +583,89 @@ fn a_request_with_no_task_thread_fails_and_wakes_the_windows() {
     assert!(matches!(slot.state(), ImageState::Error { error: LoadError::Dispatch(_) }), "{:?}", slot.state());
     assert!(wakes.load(Ordering::SeqCst) >= 1, "the windows were not woken");
 }
+
+/// With no task thread to give, a request cancelled before it runs (here, after `shutdown`) still
+/// ends as a cancel: its listeners get `onCancel`, and `execute` returns `Cancelled` (#682).
+#[test]
+fn a_cancel_with_no_task_thread_fires_its_cancel_events() {
+    let rig = Rig::new(1);
+    rig.loader.shutdown();
+    rig.loader.fail_spawns_for_test();
+    let result = rig.loader.execute(Rig::request("https://example.com/late.png", &rig.events));
+    assert_eq!(result.error(), Some(&LoadError::Cancelled));
+    assert_eq!(rig.events.take(), ["onCancel", "request.onCancel"]);
+}
+
+/// `execute` from a worker of another loader (an interceptor of B that loads through A) queues on
+/// A and keeps to A's worker limit, where only a worker of A itself runs it in place (#682).
+#[test]
+fn execute_from_another_loader_s_worker_keeps_to_its_limit() {
+    struct Through(ImageLoader);
+    impl Interceptor for Through {
+        fn intercept(&self, chain: Chain<'_>) -> ImageResult {
+            if let ImageData::Url(url) = &chain.request().data {
+                let _ = self.0.execute(ImageRequest::new(url.replace("b.example", "a.example")));
+            }
+            chain.proceed()
+        }
+    }
+    let a = Rig::new(1);
+    let b = ImageLoader::builder()
+        .components(ComponentRegistry::new().add_fetcher_factory(GateFactory(Gate::open())))
+        .interceptor(Through(a.loader.clone()))
+        .max_workers(4)
+        .build();
+    let handles: Vec<RequestHandle> = (0..4).map(|i| b.enqueue(ImageRequest::new(format!("https://b.example/{i}.png")))).collect();
+    // A's one worker holds the first of B's loads; the others wait in A's queue.
+    a.gate.wait_started(1);
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(a.gate.active.load(Ordering::SeqCst), 1, "A runs one fetch at once, as its limit says");
+    a.gate.release();
+    for h in &handles {
+        h.wait();
+    }
+    assert_eq!(a.loader.peak_workers(), 1);
+    assert_eq!(a.gate.fetches.load(Ordering::SeqCst), 4);
+}
+
+/// Two loaders that load through each other never deadlock: a request that A's worker waits for on
+/// B runs in place when it comes back to A, since A's worker is already waiting in its chain (#682).
+#[test]
+fn loaders_that_load_through_each_other_never_deadlock() {
+    struct Back(Arc<Mutex<Option<ImageLoader>>>);
+    impl Interceptor for Back {
+        fn intercept(&self, chain: Chain<'_>) -> ImageResult {
+            // hop on A loads back on B, and back on B loads end on A. The lock is let go before
+            // the load, which comes back to this interceptor.
+            let other = self.0.lock().unwrap().clone();
+            if let ImageData::Url(url) = &chain.request().data
+                && let Some(other) = other
+            {
+                let next = if url.ends_with("/hop.png") { Some(url.replace("/hop.png", "/back.png")) }
+                    else if url.ends_with("/back.png") { Some(url.replace("/back.png", "/end.png")) } else { None };
+                if let Some(next) = next {
+                    assert!(other.execute(ImageRequest::new(next)).image().is_some());
+                }
+            }
+            chain.proceed()
+        }
+    }
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (to_b, to_a) = (Arc::new(Mutex::new(None)), Arc::new(Mutex::new(None)));
+        let build = |other: &Arc<Mutex<Option<ImageLoader>>>| ImageLoader::builder()
+            .components(ComponentRegistry::new().add_fetcher_factory(GateFactory(Gate::open())))
+            .interceptor(Back(other.clone()))
+            .max_workers(1)
+            .build();
+        let (a, b) = (build(&to_b), build(&to_a));
+        *to_b.lock().unwrap() = Some(b.clone());
+        *to_a.lock().unwrap() = Some(a.clone());
+        // A's worker waits for back on B, whose worker waits for end on A.
+        let result = a.execute(ImageRequest::new("https://example.com/x/hop.png"));
+        let _ = done.send(result.image().is_some());
+        *to_b.lock().unwrap() = None;
+        *to_a.lock().unwrap() = None;
+    });
+    assert_eq!(finished.recv_timeout(Duration::from_secs(10)), Ok(true), "the loaders deadlocked");
+}

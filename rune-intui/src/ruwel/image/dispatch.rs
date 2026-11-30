@@ -148,6 +148,9 @@ struct Job {
     work: Work,
     /// `execute`'s caller waits here for the result.
     reply: Option<Sender<ImageResult>>,
+    /// The dispatchers whose workers wait for this job, through `execute`s from one worker to the
+    /// next: the chain of the thread that queued it.
+    chain: Vec<usize>,
 }
 
 #[derive(Default)]
@@ -177,10 +180,15 @@ pub(super) struct Dispatcher {
 }
 
 thread_local! {
-    /// True on a dispatcher worker. `execute` from a worker (an interceptor, a fetcher) runs in
-    /// place, so that it never waits for a worker that it holds itself.
-    static ON_WORKER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// On a dispatcher worker, the dispatchers whose workers wait for the job it runs, through
+    /// `execute`s from one worker to the next, and its own last; empty elsewhere. `execute` runs
+    /// in place on a dispatcher in the chain, so that it never waits for a worker that waits for
+    /// it, and queues on any other, which keeps that dispatcher's worker limit (#682).
+    static CHAIN: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
 }
+
+/// The calling thread's [`CHAIN`].
+fn chain() -> Vec<usize> { CHAIN.with(|c| c.borrow().clone()) }
 
 impl Dispatcher {
     pub(super) fn new(max_workers: usize, listeners: Arc<dyn EventListenerFactory>) -> Arc<Self> {
@@ -230,7 +238,7 @@ impl Dispatcher {
         } else {
             Work::Run(request)
         };
-        q.jobs.push_back(Job { ticket: ticket.clone(), work, reply });
+        q.jobs.push_back(Job { ticket: ticket.clone(), work, reply, chain: chain() });
         // `start_worker` releases the queue lock, so the wake runs outside it.
         self.start_worker(q, loader);
         if wrote {
@@ -252,7 +260,7 @@ impl Dispatcher {
             dispatcher: Arc::downgrade(self),
             id: q.next_id,
         });
-        q.jobs.push_back(Job { ticket: ticket.clone(), work: Work::Events(Box::new(hit)), reply: None });
+        q.jobs.push_back(Job { ticket: ticket.clone(), work: Work::Events(Box::new(hit)), reply: None, chain: chain() });
         self.start_worker(q, loader);
         RequestHandle(ticket)
     }
@@ -285,7 +293,7 @@ impl Dispatcher {
                 drop(q);
                 let mut wrote = false;
                 for job in jobs {
-                    wrote |= fail_unstarted(job);
+                    wrote |= fail_unstarted(&*self.listeners, job);
                 }
                 if wrote {
                     self.wake_all();
@@ -296,9 +304,8 @@ impl Dispatcher {
 
     /// A worker: takes jobs until the queue is empty.
     fn work(self: &Arc<Self>, loader: &ImageLoader) {
-        ON_WORKER.with(|w| w.set(true));
         loop {
-            let job = {
+            let mut job = {
                 let mut q = lock(&self.queue);
                 match q.jobs.pop_front() {
                     Some(job) => {
@@ -314,11 +321,22 @@ impl Dispatcher {
                 }
             };
             let ticket = job.ticket.clone();
+            let mut chain = std::mem::take(&mut job.chain);
+            chain.push(self.id());
+            CHAIN.with(|c| *c.borrow_mut() = chain);
             run_job(self, loader, job);
+            CHAIN.with(|c| c.borrow_mut().clear());
             lock(&self.queue).running.retain(|t| !Arc::ptr_eq(t, &ticket));
         }
-        ON_WORKER.with(|w| w.set(false));
     }
+
+    /// This dispatcher's place in a [`CHAIN`].
+    fn id(&self) -> usize { std::ptr::from_ref(self) as usize }
+
+    /// True on a worker in whose chain this dispatcher is: on its own worker, or on one that its
+    /// worker waits for.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn in_chain(&self) -> bool { CHAIN.with(|c| c.borrow().contains(&self.id())) }
 
     /// Runs `request` in place, on the calling thread, for `execute` on a worker. It still counts
     /// as a running request: `shutdown` cancels it, and after `shutdown` it does not start.
@@ -381,10 +399,6 @@ impl Dispatcher {
     }
 }
 
-/// True on a dispatcher worker.
-#[cfg(not(target_arch = "wasm32"))]
-pub(super) fn on_worker() -> bool { ON_WORKER.with(|w| w.get()) }
-
 /// A window's registration with the loader. Each window registers its own waker, because a Rune
 /// waker wakes one window only. Dropping the registration removes the waker.
 #[must_use = "dropping the registration removes the waker"]
@@ -407,7 +421,7 @@ impl fmt::Debug for WakerRegistration {
 
 /// Runs one job on a worker.
 fn run_job(dispatcher: &Arc<Dispatcher>, loader: &ImageLoader, job: Job) {
-    let Job { ticket, work, reply } = job;
+    let Job { ticket, work, reply, .. } = job;
     match work {
         Work::Notice(request) => {
             fire_cancel(&*dispatcher.listeners, &request);
@@ -518,11 +532,20 @@ fn cancel(ticket: &Arc<Ticket>) {
     }
 }
 
-/// A job that no worker can run: it ends with an error. Returns whether it changed its slot.
-fn fail_unstarted(job: Job) -> bool {
-    let Job { ticket, work, reply } = job;
+/// A job that no worker can run: it ends with an error, or a cancel notice with its cancel events
+/// (#682). Returns whether it changed its slot.
+fn fail_unstarted(listeners: &dyn EventListenerFactory, job: Job) -> bool {
+    let Job { ticket, work, reply, .. } = job;
     let request = match work {
-        Work::Run(r) | Work::Notice(r) => r,
+        Work::Run(r) => r,
+        // Cancelled already, its slot too: it ends as every cancel does.
+        Work::Notice(request) => {
+            fire_cancel(listeners, &request);
+            if let Some(reply) = reply {
+                let _ = reply.send(cancelled(request));
+            }
+            return false;
+        }
         // The slot already shows the hit; only its events are lost.
         Work::Events(_) => {
             delivered(&ticket);
