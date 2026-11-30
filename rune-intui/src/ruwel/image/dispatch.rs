@@ -149,7 +149,7 @@ struct Job {
     /// `execute`'s caller waits here for the result.
     reply: Option<Sender<ImageResult>>,
     /// The dispatchers whose workers wait for this job, through `execute`s from one worker to the
-    /// next: the chain of the thread that queued it.
+    /// next: the chain of the thread that queued it, for a job `execute` waits for; else none.
     chain: Vec<usize>,
 }
 
@@ -238,7 +238,10 @@ impl Dispatcher {
         } else {
             Work::Run(request)
         };
-        q.jobs.push_back(Job { ticket: ticket.clone(), work, reply, chain: chain() });
+        // Only a job someone waits for (`execute`) carries the caller's chain: a job a worker only
+        // queues makes no worker wait, so it must keep every dispatcher's limit (#700 review).
+        let chain = if reply.is_some() { chain() } else { Vec::new() };
+        q.jobs.push_back(Job { ticket: ticket.clone(), work, reply, chain });
         // `start_worker` releases the queue lock, so the wake runs outside it.
         self.start_worker(q, loader);
         if wrote {
@@ -260,7 +263,7 @@ impl Dispatcher {
             dispatcher: Arc::downgrade(self),
             id: q.next_id,
         });
-        q.jobs.push_back(Job { ticket: ticket.clone(), work: Work::Events(Box::new(hit)), reply: None, chain: chain() });
+        q.jobs.push_back(Job { ticket: ticket.clone(), work: Work::Events(Box::new(hit)), reply: None, chain: Vec::new() });
         self.start_worker(q, loader);
         RequestHandle(ticket)
     }

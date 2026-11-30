@@ -669,3 +669,40 @@ fn loaders_that_load_through_each_other_never_deadlock() {
     });
     assert_eq!(finished.recv_timeout(Duration::from_secs(10)), Ok(true), "the loaders deadlocked");
 }
+
+/// A request that a worker of A only queues on B, waiting for nothing, carries no chain: when B's
+/// worker then calls `A.execute`, it queues on A and keeps to A's limit, while A's worker is still
+/// busy (the review of #700).
+#[test]
+fn a_request_queued_without_waiting_keeps_the_other_loader_s_limit() {
+    struct Hand(Arc<Mutex<Option<ImageLoader>>>);
+    impl Interceptor for Hand {
+        fn intercept(&self, chain: Chain<'_>) -> ImageResult {
+            let other = self.0.lock().unwrap().clone();
+            if let (ImageData::Url(url), Some(other)) = (&chain.request().data, other) {
+                // A's start queues hop on B and goes on; B's hop loads inner through A and waits.
+                if url.ends_with("/start.png") { other.enqueue(ImageRequest::new("https://example.com/hop.png")); }
+                if url.ends_with("/hop.png") { let _ = other.execute(ImageRequest::new("https://example.com/inner.png")); }
+            }
+            chain.proceed()
+        }
+    }
+    let gate = Arc::new(Gate::default());
+    let (to_b, to_a) = (Arc::new(Mutex::new(None)), Arc::new(Mutex::new(None)));
+    let a = ImageLoader::builder().components(ComponentRegistry::new().add_fetcher_factory(GateFactory(gate.clone())))
+        .interceptor(Hand(to_b.clone())).max_workers(1).build();
+    let b = ImageLoader::builder().components(ComponentRegistry::new().add_fetcher_factory(GateFactory(Gate::open())))
+        .interceptor(Hand(to_a.clone())).max_workers(1).build();
+    *to_b.lock().unwrap() = Some(b.clone());
+    *to_a.lock().unwrap() = Some(a.clone());
+    let start = a.enqueue(ImageRequest::new("https://example.com/start.png"));
+    gate.wait_started(1);
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(gate.active.load(Ordering::SeqCst), 1, "A runs one fetch at once, as its limit says");
+    gate.release();
+    start.wait();
+    eventually("inner to load on A", || gate.fetches.load(Ordering::SeqCst) == 2);
+    assert_eq!(a.peak_workers(), 1);
+    *to_b.lock().unwrap() = None;
+    *to_a.lock().unwrap() = None;
+}
