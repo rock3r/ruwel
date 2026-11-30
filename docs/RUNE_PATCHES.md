@@ -19,7 +19,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-popup-macos.patch`, `rune-popup-windows.patch`, `rune-popup-x11.patch`, `rune-popup-wayland.patch` | One native popup host per platform, prototypes; X11 and Wayland need `winit-popup.patch` (#387). The Wayland host reads touches on its popups' surfaces (#436) |
 | `rune-popup-probe.patch` | What `popup_host_probe` measures of the macOS popup host (#387) |
 | `rune-focus-fallback.patch` | `Runtime::set_focus_fallback` and `App::focus_fallback`: focus whose element leaves the tree can go nowhere, as in Compose (#532) |
-| `rune-text-baselines.patch` | `El::items_baseline` and `El::self_baseline`: a row aligns its children by their first baselines, as Compose's `Modifier.alignByBaseline()` (#556); `El::first_baselines` gives a text Compose's first baseline for one line and for several (#595) |
+| `rune-text-baselines.patch` | `El::items_baseline` and `El::self_baseline`: a row aligns its children by their first baselines, as Compose's `Modifier.alignByBaseline()` (#556); `El::first_baselines` gives a text Compose's first baseline for one line and for several, and `El::one_line_height` its height on one line (#595) |
 | `rune-keeps-motion.patch` | `El::keeps_motion`: a subtree whose layout and entrances keep their motion in a commit a handler made instant with `Tx::instant()` (#443) |
 | `rune-keeps-enabled.patch` | `El::keeps_enabled`: a subtree that an ancestor's `El::aria_disabled` does not disable, as a disabled search field's clear button (#669) |
 | `rune-whole-pixel-widths.patch` | `rune::text::set_whole_pixel_widths`: text widths rounded up to whole device pixels, as Compose sizes a paragraph (#532) |
@@ -863,6 +863,22 @@ several lines (Inter 25 on 31, 49 against 48) and Small on several lines (Inter 
 against 22). With it all sixteen match. Rune's `a_text_reports_the_first_baselines_it_is_given` checks
 that a text reports the first baseline it is given for one line and for several, and fails without
 the patch; Ruwel's `wrapping_texts_report_compose_s_first_baselines` checks the sixteen cases.
+
+### Given height of one line (#595)
+
+`wrapping_text`'s margins take a fixed height off a paragraph, but Skia rounds one line on its own,
+from the font's ascent and descent, so one line can be a device pixel from the first and the last
+less a middle one, either way: H1 (Inter 22 on 28) at 2x is a first line of 54 px, middle ones of
+56 and a last of 56, so 54 against Skia's 53 for one line; Inter 13 on 17 at 1.75x is 27 against
+28. Margins that made one line right made five lines of H1 277 px against Compose's 278, and a
+minimum or maximum height can't tell one line from several. `El::one_line_height(h)` makes a text
+`h` points tall in layout when it lays out one line, in place of what its line measures, by the
+number of lines laid out as `first_baselines` chooses; the glyphs stay where they are. `wrapping`
+sets the margins for several lines and one line's height from Skia's single line, so both are
+Compose's at every scale for every typography style. Rune's `a_text_on_one_line_takes_the_height_it_is_given`
+checks that one line takes the height given and several keep their lines, and fails without the
+patch; Ruwel's `one_line_and_several_are_compose_s_at_every_scale` and
+`rune_lays_one_line_and_several_out_at_compose_s_height` check the heights.
 
 The patch changes `runtime/commit/text_layout.rs` (also changed by `rune-line-trim.patch`,
 `rune-inline-box.patch` and `rune-whole-pixel-widths.patch`), `el/layout.rs` (also changed by

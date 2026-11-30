@@ -1,5 +1,5 @@
 diff --git a/crates/rune/src/el/layout.rs b/crates/rune/src/el/layout.rs
-index 415383cc34e96eee877b02b3e098fb52d458b031..276b19117ab8ed91526e94b85cb7a8d51dccf84e 100644
+index 415383c..276b191 100644
 --- a/crates/rune/src/el/layout.rs
 +++ b/crates/rune/src/el/layout.rs
 @@ -397,6 +397,21 @@ impl El {
@@ -45,10 +45,10 @@ index 415383cc34e96eee877b02b3e098fb52d458b031..276b19117ab8ed91526e94b85cb7a8d5
      #[inline]
      pub fn self_start(mut self) -> Self {
 diff --git a/crates/rune/src/el/text.rs b/crates/rune/src/el/text.rs
-index 500c1ca850cb6ee24656d065d4168a47eea77eff..202f611f6df26efbebc867a12552d601a094d4db 100644
+index 500c1ca..4301576 100644
 --- a/crates/rune/src/el/text.rs
 +++ b/crates/rune/src/el/text.rs
-@@ -49,6 +49,17 @@ impl El {
+@@ -49,6 +49,28 @@ impl El {
          }
          self
      }
@@ -63,10 +63,21 @@ index 500c1ca850cb6ee24656d065d4168a47eea77eff..202f611f6df26efbebc867a12552d601
 +        }
 +        self
 +    }
++    /// Makes this text `height` points tall in layout when it lays out one line, in place of what
++    /// its line measures; several lines measure as before. The glyphs stay where they are. For a
++    /// text laid out at another toolkit's line pitch that rounds one line on its own: Skia rounds
++    /// a paragraph's single line from the font's ascent and descent, which can be a device pixel
++    /// from its first and last lines less a middle one, either way.
++    pub fn one_line_height(mut self, height: f32) -> Self {
++        if let Some(t) = &mut self.text {
++            t.cold.one_line_height = Some(height);
++        }
++        self
++    }
      /// Draws this field's caret as Compose draws a text field's cursor (`SkiaParagraph
      /// .getCursorRect`): from its line's baseline up by the font's ascent and down by its descent,
      /// each scaled by `line_height` over the font's height as Skia scales a line, except the
-@@ -1351,7 +1362,7 @@ mod selection_unfocused_tests {
+@@ -1351,7 +1373,7 @@ mod selection_unfocused_tests {
          let mut rt = Runtime::new(St { field, unfocused }, view, (300.0, 100.0), Env::new(true, 2.0));
          rt.frame(0.0);
          assert!(!rt.state.field.focused);
@@ -76,29 +87,33 @@ index 500c1ca850cb6ee24656d065d4168a47eea77eff..202f611f6df26efbebc867a12552d601
  
      /// An unfocused field draws its selection with the option, and not without it.
 diff --git a/crates/rune/src/el/text_spec.rs b/crates/rune/src/el/text_spec.rs
-index 66bb510063cf46aa793c262962a8e837c0e198a9..dca524898ad8dbdff85f5f33fcd9984b3133add6 100644
+index 66bb510..ce8a111 100644
 --- a/crates/rune/src/el/text_spec.rs
 +++ b/crates/rune/src/el/text_spec.rs
-@@ -186,6 +186,9 @@ pub(crate) struct TextCold {
+@@ -186,6 +186,12 @@ pub(crate) struct TextCold {
      /// See [`El::compose_caret`](crate::El::compose_caret): the line height, in points, that
      /// scales the caret's ascent and descent.
      pub(crate) compose_caret: Option<f32>,
 +    /// See [`El::first_baselines`](crate::El::first_baselines): the first baseline, in points
 +    /// below the text's top, for one line and for several.
 +    pub(crate) first_baselines: Option<[f32; 2]>,
++    /// See [`El::one_line_height`](crate::El::one_line_height): the height, in points, of the
++    /// text laid out as one line.
++    pub(crate) one_line_height: Option<f32>,
  }
  
  impl Empty for TextCold {
-@@ -225,6 +228,7 @@ impl Empty for TextCold {
+@@ -225,6 +231,8 @@ impl Empty for TextCold {
          secure_revealed: false,
          trim_lines: false,
          line_boxes: None,
 +        first_baselines: None,
++        one_line_height: None,
          compose_caret: None,
      };
  }
 diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
-index 5ac80e95d394f51980b04a2c649b4399ec46605a..eea877d721d1ea26b348639b4cf72e34f946ac79 100644
+index 5ac80e9..eea877d 100644
 --- a/crates/rune/src/runtime.rs
 +++ b/crates/rune/src/runtime.rs
 @@ -70,6 +70,12 @@ mod elements;
@@ -125,10 +140,10 @@ index 5ac80e95d394f51980b04a2c649b4399ec46605a..eea877d721d1ea26b348639b4cf72e34
  mod aspect_ratio_tests;
 diff --git a/crates/rune/src/runtime/baseline_tests.rs b/crates/rune/src/runtime/baseline_tests.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..b1d65fb12bdb6bf58d75a5699e347a7fd98dfd23
+index 0000000..3d4ee16
 --- /dev/null
 +++ b/crates/rune/src/runtime/baseline_tests.rs
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,87 @@
 +//! `El::items_baseline`: a row puts its children's first baselines on one line, as Compose's
 +//! `Modifier.alignByBaseline()` does in a `Row`, with each text's baseline where Compose reports
 +//! it: on a whole device pixel, below a line height rounded the way Skia rounds it.
@@ -197,8 +212,27 @@ index 0000000000000000000000000000000000000000..b1d65fb12bdb6bf58d75a5699e347a7f
 +        assert_eq!(top("label") - top("text"), label, "long: {long}");
 +    }
 +}
++
++/// A wrapping text of 17-point lines that is 10 points tall when it lays out one line, in a
++/// 60-point column.
++fn one_line(s: &Given, _: &mut Cx<Given>) -> El {
++    let words = if s.long { "Wrap these words over lines" } else { "Wrap" };
++    crate::col().child(crate::col().key("text").w(60.0).child(text(words).font(TextStyle::new(13.0, 400.0).lh(17.0)).wrap().one_line_height(10.0)))
++}
++
++#[test]
++fn a_text_on_one_line_takes_the_height_it_is_given() {
++    // One line takes the 10 points given; several keep their 17-point lines.
++    for long in [false, true] {
++        let mut rt = Runtime::new(Given { long }, one_line, (400.0, 200.0), Env::new(true, SCALE));
++        rt.frame(0.0);
++        rt.frame(0.0);
++        let h = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("text")).unwrap().rect[3];
++        if long { assert!(h >= 34.0 && h % 17.0 == 0.0, "several lines: {h}") } else { assert_eq!(h, 10.0) }
++    }
++}
 diff --git a/crates/rune/src/runtime/commit/text_layout.rs b/crates/rune/src/runtime/commit/text_layout.rs
-index 780b7f9b6da3ea71fd4b0b460040d121825ed3b2..e44dd2debb8a1d0eeb0871ecb7ff86f952a30f78 100644
+index 780b7f9..617b692 100644
 --- a/crates/rune/src/runtime/commit/text_layout.rs
 +++ b/crates/rune/src/runtime/commit/text_layout.rs
 @@ -445,7 +445,10 @@ pub(in crate::runtime) fn edited(was: &str, now: &str) -> bool {
@@ -229,11 +263,24 @@ index 780b7f9b6da3ea71fd4b0b460040d121825ed3b2..e44dd2debb8a1d0eeb0871ecb7ff86f9
              // Spaces hanging past a wrapped line's end take no room, as in CSS.
              let mut lw = text_width(if w.is_some() { l.width() } else { l.full_width() }) / scale;
              if (spec.truncate || spec.truncate_fade || spec.max_lines > 0)
-@@ -506,10 +511,39 @@ pub(in crate::runtime) fn compute_layout(taffy: &mut LayoutEngine, root: SlotId,
-                     None => crate::text::text_height(l, spec, scale),
-                 } / scale),
+@@ -499,17 +504,45 @@ pub(in crate::runtime) fn compute_layout(taffy: &mut LayoutEngine, root: SlotId,
+             {
+                 lw = lw.min(a);
              }
+-            Size {
+-                width: known.width.unwrap_or(lw),
+-                height: known.height.unwrap_or(match laid.single() {
+-                    Some(l) => clamped_height(l, spec, scale),
+-                    None => crate::text::text_height(l, spec, scale),
+-                } / scale),
+-            }
 -        })
++            let height = match (laid.single(), spec.cold.one_line_height) {
++                (Some(l), Some(h)) if l.len() == 1 => h,
++                (Some(l), _) => clamped_height(l, spec, scale) / scale,
++                (None, _) => crate::text::text_height(l, spec, scale) / scale,
++            };
++            Size { width: known.width.unwrap_or(lw), height: known.height.unwrap_or(height) }
 +        });
 +        if let Some(b) = baseline {
 +            use taffy::{CoreStyle, ResolveOrZero};

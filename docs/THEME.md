@@ -174,9 +174,10 @@ info text. The Long text checkbox swaps the samples for a paragraph that wraps.
 
 Each sample is as wide as Jewel's: as wide as its text, or as wide as the row when it wraps, and
 each style's first baseline is Compose's, for one line and for several (`El::first_baselines`,
-#595). A few wrapped texts are still half a point off at 2x: five lines of H1 are a pixel shorter,
-Small's glyph rows sit a fraction of a pixel lower, and the JetBrains Mono styles have no Compose
-line rule in Ruwel yet. In the long text the rows below H1 move up by as much. #595 tracks these.
+#595), and so is its height: one line takes Skia's single line in layout (`El::one_line_height`),
+and the margins make several lines Compose's, so five lines of H1 are 278 px at 2x, as in Jewel.
+Small's glyph rows still sit a fraction of a pixel lower, and the JetBrains Mono styles have no
+Compose line rule in Ruwel yet. #595 tracks these.
 
 ### How typography is tested
 
