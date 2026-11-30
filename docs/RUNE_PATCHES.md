@@ -19,7 +19,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-popup-macos.patch`, `rune-popup-windows.patch`, `rune-popup-x11.patch`, `rune-popup-wayland.patch` | One native popup host per platform, prototypes; X11 and Wayland need `winit-popup.patch` (#387). The Wayland host reads touches on its popups' surfaces (#436) |
 | `rune-popup-probe.patch` | What `popup_host_probe` measures of the macOS popup host (#387) |
 | `rune-focus-fallback.patch` | `Runtime::set_focus_fallback` and `App::focus_fallback`: focus whose element leaves the tree can go nowhere, as in Compose (#532) |
-| `rune-text-baselines.patch` | `El::items_baseline` and `El::self_baseline`: a row aligns its children by their first baselines, as Compose's `Modifier.alignByBaseline()` (#556); `El::first_baselines` gives a text Compose's first baseline for one line and for several, and `El::one_line_height` its height on one line (#595) |
+| `rune-text-baselines.patch` | `El::items_baseline` and `El::self_baseline`: a row aligns its children by their first baselines, as Compose's `Modifier.alignByBaseline()` (#556); `El::first_baselines` gives a text Compose's first baseline for one line and for several, and `El::one_line_height` its height on one line (#595); a flex row takes its baseline from the children that have one (#570) |
 | `rune-keeps-motion.patch` | `El::keeps_motion`: a subtree whose layout and entrances keep their motion in a commit a handler made instant with `Tx::instant()` (#443) |
 | `rune-keeps-enabled.patch` | `El::keeps_enabled`: a subtree that an ancestor's `El::aria_disabled` does not disable, as a disabled search field's clear button (#669) |
 | `rune-whole-pixel-widths.patch` | `rune::text::set_whole_pixel_widths`: text widths rounded up to whole device pixels, as Compose sizes a paragraph (#532) |
@@ -836,12 +836,20 @@ The fixture's second row puts a text beside a default button, a text field and a
 `alignByBaseline()`: each gives its text's baseline and lands where Jewel puts it, the button and
 the field within a quarter of a point (Compose centres their text on a whole pixel before it reads
 the baseline, and Rune moves it there only as it places it). The third row puts a text beside a
-checkbox, which gives no baseline: Taffy takes a row's baseline from its first child, the
-checkbox's icon, and counts a child with none as its bottom edge, where Compose takes the
-baseline from the children that have one. The text there sits 7 points below Jewel's.
+checkbox. Taffy takes a flex row's baseline from its first item, the checkbox's icon, and counts
+an item with none as its bottom edge, so the text there sat 7 points below Jewel's (top 105.5
+against 98.5). Compose's `Row` takes the highest `FirstBaseline` of the children that have one,
+or none. The patch does the same in `rune-taffy`'s view (#570): after a flex row's full layout it
+reports the highest baseline of its in-flow children that have one, from where each child was
+placed, and none when no child has one; each node's baseline from its full layout is kept for the
+layout pass in `LayoutStore::pass_baselines`, since Taffy's own output loses which items had one.
+The text beside the checkbox then sits at 98.25, a quarter of a point from Jewel's, as beside the
+button and the field.
 
 Rune's `a_baseline_row_places_its_texts_where_compose_does` checks the four tops against Jewel's
-and fails without the patch. A stack of paragraphs (a by-paragraph text field) reports no baseline,
+and fails without the patch; `a_row_takes_its_baseline_from_the_children_that_have_one` checks a
+label beside a row that starts with boxes without text, and fails without the `rune-taffy` change
+(the label 2.25 points off). A stack of paragraphs (a by-paragraph text field) reports no baseline,
 and a text of more than one line takes its first line's baseline without Skia's rounding.
 
 ### Given first baselines (#595)
@@ -885,7 +893,8 @@ The patch changes `runtime/commit/text_layout.rs` (also changed by `rune-line-tr
 `rune-on_focus_change.patch`), `el/text.rs` and `el/text_spec.rs` (also changed by
 `rune-line-boxes.patch`, beside whose `line_boxes` the field sits), `runtime.rs`, to declare its
 test (also changed by the popup patches, `rune-popup-headless.patch` and
-`rune-popup-outside-click.patch` among them), and `text.rs`; it goes on last, after those.
+`rune-popup-outside-click.patch` among them), `text.rs`, and `rune-taffy`'s `view.rs` and
+`store.rs`, which no other patch changes; it goes on after those.
 
 ## rune-keeps-motion.patch
 

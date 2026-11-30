@@ -1,3 +1,79 @@
+diff --git a/crates/rune-taffy/src/store.rs b/crates/rune-taffy/src/store.rs
+index 4f0e659..0d36a97 100644
+--- a/crates/rune-taffy/src/store.rs
++++ b/crates/rune-taffy/src/store.rs
+@@ -216,6 +216,9 @@ pub struct LayoutStore {
+     mutated_slots: Vec<u32>,
+     prev_live: usize,
+     visited_existing: usize,
++    /// Each slot's first baseline from its last full layout in the current pass, NaN for none:
++    /// what a flex row takes its own from (`row_first_baseline`).
++    pub(crate) pass_baselines: Vec<f32>,
+ }
+ 
+ impl LayoutStore {
+@@ -237,6 +240,7 @@ impl LayoutStore {
+             mutated_slots: Vec::new(),
+             prev_live: 0,
+             visited_existing: 0,
++            pass_baselines: Vec::new(),
+         }
+     }
+ 
+@@ -582,6 +586,8 @@ impl LayoutStore {
+     where
+         F: FnMut(LayoutInput, Option<usize>, &CompactStyle) -> LayoutOutput,
+     {
++        self.pass_baselines.clear();
++        self.pass_baselines.resize(self.slots.len(), f32::NAN);
+         let mut view = LayoutStoreView {
+             store: self,
+             measure_leaf,
+diff --git a/crates/rune-taffy/src/view.rs b/crates/rune-taffy/src/view.rs
+index 8d68186..3066048 100644
+--- a/crates/rune-taffy/src/view.rs
++++ b/crates/rune-taffy/src/view.rs
+@@ -280,6 +280,11 @@ where
+                                     }
+                                 }
+                                 view.in_whole_rows_col = false;
++                                if inputs.run_mode == RunMode::PerformLayout
++                                    && matches!(view.slot(node_id).style.flex_direction(), FlexDirection::Row | FlexDirection::RowReverse)
++                                {
++                                    r.baselines.first = view.row_first_baseline(node_id);
++                                }
+                                 r
+                             }
+                             Display::Grid => compute_grid_layout(view, node_id, inputs),
+@@ -304,8 +309,28 @@ where
+         if round_for_parent && (inputs.run_mode == RunMode::ComputeSize || inputs.known_dimensions.height.is_none_or(|h| h == h.floor())) {
+             out.size.height = (out.size.height + 0.5).floor();
+         }
++        if inputs.run_mode == RunMode::PerformLayout
++            && let Some(b) = self.store.pass_baselines.get_mut(u64::from(node_id) as usize)
++        {
++            *b = out.baselines.first.unwrap_or(f32::NAN);
++        }
+         out
+     }
++
++    /// A flex row's first baseline as Compose's `Row` reports `FirstBaseline`: the highest of its
++    /// in-flow children's that have one, from the row's top; none when no child has one. Taffy
++    /// takes the first item's, and counts an item without one as its bottom edge, so a row that
++    /// starts with an icon reports the icon's bottom. Read after the row's full layout, which
++    /// placed its children and recorded their baselines in `pass_baselines`.
++    fn row_first_baseline(&self, node_id: NodeId) -> Option<f32> {
++        self.child_ids(node_id)
++            .filter(|&c| self.slot(c).style.position() != Position::Absolute && self.slot(c).style.display() != Display::None)
++            .filter_map(|c| {
++                let b = *self.store.pass_baselines.get(u64::from(c) as usize)?;
++                (!b.is_nan()).then(|| self.slot(c).box_layout.y + b)
++            })
++            .reduce(f32::min)
++    }
+ }
+ 
+ impl<F> TraversePartialTree for LayoutStoreView<'_, F>
 diff --git a/crates/rune/src/el/layout.rs b/crates/rune/src/el/layout.rs
 index 415383c..276b191 100644
 --- a/crates/rune/src/el/layout.rs
@@ -140,10 +216,10 @@ index 5ac80e9..eea877d 100644
  mod aspect_ratio_tests;
 diff --git a/crates/rune/src/runtime/baseline_tests.rs b/crates/rune/src/runtime/baseline_tests.rs
 new file mode 100644
-index 0000000..3d4ee16
+index 0000000..2918dbc
 --- /dev/null
 +++ b/crates/rune/src/runtime/baseline_tests.rs
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,115 @@
 +//! `El::items_baseline`: a row puts its children's first baselines on one line, as Compose's
 +//! `Modifier.alignByBaseline()` does in a `Row`, with each text's baseline where Compose reports
 +//! it: on a whole device pixel, below a line height rounded the way Skia rounds it.
@@ -229,6 +305,34 @@ index 0000000..3d4ee16
 +        rt.frame(0.0);
 +        let h = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("text")).unwrap().rect[3];
 +        if long { assert!(h >= 34.0 && h % 17.0 == 0.0, "several lines: {h}") } else { assert_eq!(h, 10.0) }
++    }
++}
++
++#[derive(Default)]
++struct Icon { gap: bool }
++
++/// A label beside a row that starts with a 14-point box with no text, as a checkbox's icon, and
++/// then a text in the same style, centred on the box; with `gap`, a 6-point empty box first.
++fn icon_row(s: &Icon, _: &mut Cx<Icon>) -> El {
++    let style = TextStyle::new(13.0, 400.0).lh(17.0);
++    let inner = row().key("check").items_center().gap(4.0)
++        .children(s.gap.then(|| el().w(6.0).h(6.0)))
++        .child(el().w(14.0).h(14.0))
++        .child(line("check_label", "Check", style));
++    row().items_baseline().padding(10.0).child(line("label", "Label", style)).child(inner)
++}
++
++#[test]
++fn a_row_takes_its_baseline_from_the_children_that_have_one() {
++    // Compose's `Row` reports the highest `FirstBaseline` of its children that have one: the
++    // label's text and the row's text share a baseline, so their tops match, whatever boxes
++    // without text come first.
++    for gap in [false, true] {
++        let mut rt = Runtime::new(Icon { gap }, icon_row, (400.0, 200.0), Env::new(true, SCALE));
++        rt.frame(0.0);
++        rt.frame(0.0);
++        let top = |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap().rect[1];
++        assert_eq!(top("label"), top("check_label"), "gap: {gap}");
 +    }
 +}
 diff --git a/crates/rune/src/runtime/commit/text_layout.rs b/crates/rune/src/runtime/commit/text_layout.rs

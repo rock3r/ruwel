@@ -41,8 +41,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(button(s, t, "blc_button", "Save", ButtonKind::Default, true, |_: &mut State| {}))
         .child(text_field(t, "blc_field", &s.field, "", true, |s: &mut State| &mut s.field).w(80.0).min_w(80.0))
         .child(link(s, t, scale, "blc_link", "Help", true, |_: &mut State| {}));
-    // A checkbox beside a text, apart: Ruwel's checkbox gives no baseline yet, and in the row above
-    // it would move every control there.
+    // A checkbox beside a text: a row takes its baseline from the children that have one, as
+    // Compose's does (#570), so the checkbox gives its label's, not its icon's bottom edge.
     let check = row().gap(8.0).items_baseline()
         .child(label("blk_label", "Options", t.body()))
         .child(checkbox(s, t, &s.icons, scale, "blk_check", "Keep", s.checked, true, |s: &mut State| s.checked = !s.checked));
@@ -56,4 +56,23 @@ impl Spec for State {
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[("normal", |_| {})];
     fn view(s: &Self, cx: &mut Cx<Self>) -> El { view(s, cx) }
     fn observe(&self, _into: &mut Map<String, Value>) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The text beside the checkbox sits on the checkbox label's baseline, where Jewel puts it, 98.5
+    /// points down at 2x; it was 105.5 while the row took the icon's bottom edge (#570). Within a
+    /// quarter of a point, as beside the button and the field: Compose centres the label on a whole
+    /// pixel before it reads the baseline, and Rune moves it there only as it places it.
+    #[test]
+    fn the_text_beside_a_checkbox_takes_its_label_s_baseline() {
+        let mut rt = ruwel::fonts::runtime(State::default(), view, <State as Spec>::SIZE, rune::Env::new(false, 2.0));
+        rt.frame(0.0);
+        rt.frame(0.0);
+        let top = |k: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).unwrap_or_else(|| panic!("no {k}")).rect[1];
+        let label = top("blk_label");
+        assert!((label - 98.5).abs() <= 0.25, "blk_label's top: {label}");
+    }
 }
