@@ -72,4 +72,37 @@ class SettleTest {
         assertEquals(11, taken)
         assertSame(frames[10], img)
     }
+
+    /**
+     * A window whose last change waits for the next frame: the screen shows the stale frame until
+     * Skia draws again. Speed search's match highlight did this, one letter behind.
+     */
+    private class LazyWindow(val stale: BufferedImage, val fresh: BufferedImage) {
+        var drawn = false
+        fun capture() = if (drawn) fresh else stale
+    }
+
+    @Test
+    fun drawsANewFrameBeforeTheCaptureThatSettles() {
+        val window = LazyWindow(fade(0xC2)[0], fade(0xFF)[0])
+        val clock = Clock()
+        val (img, settled) = runBlocking {
+            settle({ window.capture() }, kick = { window.drawn = true }, interval = 100, timeout = 3000,
+                wait = { clock.ms += it }, now = { clock.ms })
+        }
+        assertTrue(settled)
+        assertSame(window.fresh, img)
+    }
+
+    @Test
+    fun withoutANewFrameTheStaleFrameSettles() {
+        // What happened before settle drew frames: the stale frame matched itself.
+        val window = LazyWindow(fade(0xC2)[0], fade(0xFF)[0])
+        val clock = Clock()
+        val (img, settled) = runBlocking {
+            settle({ window.capture() }, interval = 100, timeout = 3000, wait = { clock.ms += it }, now = { clock.ms })
+        }
+        assertTrue(settled)
+        assertSame(window.stale, img)
+    }
 }

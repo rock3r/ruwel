@@ -518,17 +518,19 @@ private const val SETTLE_TIMEOUT_MS = 3000L
  * tab strip's scrollbar, which fades out 700 ms after a scroll. A golden taken during such an
  * animation differs from run to run. If the window keeps changing for [SETTLE_TIMEOUT_MS], this
  * returns the last capture, and the golden stability check in capture_goldens.sh reports it.
+ *
+ * Before each wait, Skia must draw a new frame of the window ([redraw]). A screen capture does not
+ * draw one, and some changes wait for the next frame: speed search writes its matches from the
+ * window's frame dispatcher, so the highlight of the last typed letter could stay off screen while
+ * nothing else in the window changed. Two captures of that stale frame matched, and the golden
+ * showed the highlight one letter behind in one run but not in the other.
  */
 private suspend fun captureSettled(window: androidx.compose.ui.awt.ComposeWindow, w: Int, h: Int, icc: ByteArray, what: String): java.awt.image.BufferedImage {
-    val (img, settled) = settle({ captureExact(window, w, h, icc, what) })
+    val (img, settled) = settle({ captureExact(window, w, h, icc, what) }, kick = { redraw(window) })
     if (!settled) println("$what: the window was still changing after $SETTLE_TIMEOUT_MS ms")
     return img
 }
 
-/**
- * The wait of [captureSettled], without the screen: calls [capture] every [interval] ms until two
- * captures in a row match, for at most [timeout] ms. Returns the last capture and whether it settled.
- */
 /**
  * Tags the Metal layer of the native popup [dialog] with its screen's colour space (#388), as
  * [useScreenColourSpace] does for the window, and has Skia draw a new frame. The popup must be on
@@ -599,8 +601,14 @@ private suspend fun capturePopups(window: androidx.compose.ui.awt.ComposeWindow,
     }
 }
 
+/**
+ * The wait of [captureSettled], without the screen: calls [capture] every [interval] ms until two
+ * captures in a row match, for at most [timeout] ms. Calls [kick] before each wait, so that the
+ * next capture shows a newly drawn frame. Returns the last capture and whether it settled.
+ */
 internal suspend fun settle(
     capture: suspend () -> java.awt.image.BufferedImage,
+    kick: suspend () -> Unit = {},
     interval: Long = SETTLE_INTERVAL_MS,
     timeout: Long = SETTLE_TIMEOUT_MS,
     wait: suspend (Long) -> Unit = { delay(it) },
@@ -609,6 +617,7 @@ internal suspend fun settle(
     var last = capture()
     val start = now()
     while (now() - start < timeout) {
+        kick()
         wait(interval)
         val next = capture()
         if (samePixels(last, next)) return next to true
