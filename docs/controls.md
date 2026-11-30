@@ -530,49 +530,60 @@ both themes. The showcase's Checkboxes page has a checkbox with matched text in 
 ### A checkbox that opens an animated section
 
 Every Ruwel control commits its state changes with `tx.instant()`, so it draws its new state in
-one frame, as Jewel's does. That commit holds everything its handler changed, the app's changes
-too, and Rune lands them all at once. To animate a section that the checkbox opens, as Compose's
-`AnimatedVisibility` would, mark the column that holds the section, and what the section pushes
-down, with `El::keeps_motion()` (#443):
+one frame, as Jewel's does. A section that the checkbox opens animates on its own, as Compose's
+`AnimatedVisibility` with `expandVertically(tween()) + fadeIn(tween())` does: `animated_section`
+grows the section from nothing to its content's height, and back, on Compose's 300 ms tween with
+`FastOutSlowIn`, clips the content to it with the content's bottom showing first, and fades it on
+the same tween (#667). What follows the section moves with its height, frame by frame.
+
+The motion is state of the app's, `AnimatedSectionState`: the handler opens or closes it, and the
+app's poll hook steps it on the frame clock, as a tooltip's timer is stepped:
 
 ```rust
-.child(checkbox(s, t, icons, scale, "advanced", "Show advanced settings", s.advanced, true,
-    |s: &mut App| s.advanced ^= true))
-.child(col().gap(8.0).keeps_motion()
-    .children(s.advanced.then(|| advanced_settings(s, t)))
-    .child(footer(t)))
+struct App { advanced: AnimatedSectionState, /* ... */ }
+
+// The view: the content's own height, as the last layout measured it.
+let height = cx.layout_size("advanced_content").map_or(0.0, |[_, h]| h);
+col().gap(8.0)
+    .child(checkbox(s, t, icons, scale, "advanced_toggle", "Show advanced settings", s.advanced.is_open(), true,
+        |s: &mut App| { let open = !s.advanced.is_open(); s.advanced.set(open) }))
+    .children(animated_section(&s.advanced, "advanced", scale, height,
+        col().key("advanced_content").pl(24.0).child(advanced_settings(s, t))))
+    .child(footer(t))
+
+// The poll hook (`AppSpec::poll`): step the section, and wake for its next frame.
+fn poll(s: &mut App, clock: f64, tx: &mut Tx) -> bool {
+    let (changed, next) = s.advanced.poll(clock);
+    if let Some(at) = next { tx.wake_at(at) }
+    changed
+}
 ```
 
-In that commit, the column's layout moves on its springs, and the section fades in as it mounts
-and out as it unmounts. The checkbox, and everything outside the column, land at once. Colours
-land at once inside the column too, so a control in the section still draws its hover and press
-in one frame. Anything below the column that the section pushes jumps, so put it in the column.
-Without `keeps_motion`, the section and the footer land in the first frame, as an Int UI window
-that animates nothing wants.
+As in Compose, the tween starts on the frame after the first frame that shows the change: in that
+first frame only the gap before the section moves what follows. A section that closes while it
+opens turns back from where it is, on a whole tween. The content stays in the tree, and in the
+accessibility tree, until the section has closed, as `AnimatedVisibility` keeps its content
+composed while it exits; `animated_section` then returns `None`. The section's height is on whole
+device pixels, as Compose animates an `IntSize`.
 
-`El::keeps_motion` comes from `rune-keeps-motion.patch` (see
-[RUNE_PATCHES.md](RUNE_PATCHES.md#rune-keeps-motionpatch)). The showcase's Checkboxes page has
-"Show advanced settings", whose section grows in. `scoped_motion_tests.rs` checks a checkbox and a
-button that open a section: the control draws its end state in the first frame, and the section's
-footer moves over many frames.
+The showcase's Animated section page has two such sections, one over a button that it pushes down,
+and the Checkboxes page has "Show advanced settings". `animated_section.rs` checks the tween's start,
+its curve and a section that turns back.
 
-The `animated_section` parity fixture compares this with Jewel, in pixels (#617). Jewel's side is a
-`CheckboxRow` over Compose's `AnimatedVisibility`, which expands and fades the section on a 300 ms
-tween. The fixture is timed, so both sides draw each snap at the same time. Its scenario,
-`open_and_close`, opens the section and closes it again. For each click it snaps three frames:
+The `animated_section` parity fixture compares this with Jewel, in pixels (#617, #667). Jewel's side
+is a `CheckboxRow` over `AnimatedVisibility`, which expands and fades the section on a 300 ms tween.
+The fixture is timed, so both sides draw each snap at the same time, and its poll steps the section.
+Its scenario, `open_and_close`, opens the section and closes it again. For each click it snaps
+three frames, where both sides put the Apply button below the section and the section's height:
 
-| Snap | Time after the press | What must match Jewel |
-| --- | --- | --- |
-| `opening_first_frame`, `closing_first_frame` | 16 ms | The checkbox. The section and the Apply button are in between. |
-| `opening`, `closing` | 112 ms | The checkbox. The section and the Apply button are in between. |
-| `opened`, `closed` | 992 ms | Everything: both sides have settled. |
+| Snap | Time after the press | Apply's top, opening / closing | The section's height |
+| --- | --- | --- | --- |
+| `opening_first_frame`, `closing_first_frame` | 16 ms | 52, 76 points | 0, 24 |
+| `opening`, `closing` | 112 ms | 58.5, 69.5 | 6.5, 17.5 |
+| `opened`, `closed` | 992 ms | 76, 44 | 24, none |
 
-Rune moves the section on springs, and Compose moves it on a tween with a different curve. Rune also
-gives the section its full height at once and fades it, while Compose clips it as it grows. So the
-section and the Apply button differ from Jewel in the frames in between. Those differences are
-recorded in `parity/allowed/animated_section.json`, each with its measured value. The checkbox has no
-entry: it draws its new state in the first frame on both sides. The fixture's unit test fails if the
-column loses `keeps_motion`, because the Apply button then lands in the first frame.
+Rune's springs, before #667, put the button at 48.66 and 67.93 opening, and 71.34 and 52.07
+closing. The fixture's unit test checks every frame of the table.
 
 ### How checkboxes are tested
 

@@ -101,6 +101,36 @@
       },
       "reason": "The Icon keys page demonstrates a custom IconLoader with a single-resolution 16x16 PPM asset that has no @2x variant.",
       "owner": "#259"
+    },
+    {
+      "id": "animated-section-opening-clip",
+      "scope": "fixture",
+      "rule": "clip",
+      "target": {
+        "fixture": "animated_section",
+        "scene": "opening",
+        "path": "*/as_section/*"
+      },
+      "allow": {
+        "max_overflow_pt": 17.5
+      },
+      "reason": "animated_section (#667) grows its section on Compose's 300 ms tween, clipped, with the content drawn against its bottom edge, as AnimatedVisibility does; in the frames in between the clip cuts the content on purpose. The lint can't tell a section on its way from one at rest (#694). Measured in the fixture at 2x: 17.5 points of as_logs cut at opening, as much as Jewel's section hides there.",
+      "owner": "#694"
+    },
+    {
+      "id": "animated-section-closing-clip",
+      "scope": "fixture",
+      "rule": "clip",
+      "target": {
+        "fixture": "animated_section",
+        "scene": "closing",
+        "path": "*/as_section/*"
+      },
+      "allow": {
+        "max_overflow_pt": 6.5
+      },
+      "reason": "animated_section (#667) grows its section on Compose's 300 ms tween, clipped, with the content drawn against its bottom edge, as AnimatedVisibility does; in the frames in between the clip cuts the content on purpose. The lint can't tell a section on its way from one at rest (#694). Measured in the fixture at 2x: 6.5 points of as_logs cut at closing, as much as Jewel's section hides there.",
+      "owner": "#694"
     }
   ]
 }

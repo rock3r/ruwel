@@ -137,9 +137,10 @@ at each step (`scenarios/disable/under_the_pointer.json`).
 ## What a press snaps
 
 Every Ruwel handler that changes `Ix` or a control's value calls `tx.instant()`. Rune applies it to
-the whole commit, the app's own changes in the same handler too. An app that wants a section the
-press opens to animate marks it with `El::keeps_motion` (see
-[A checkbox that opens an animated section](controls.md#a-checkbox-that-opens-an-animated-section)):
+the whole commit, the app's own changes in the same handler too. A section the press opens
+animates on its own with `animated_section`, which the app's poll steps on Compose's tween (see
+[A checkbox that opens an animated section](controls.md#a-checkbox-that-opens-an-animated-section)).
+An app that wants Rune's springs for the layout the press changes marks it with `El::keeps_motion`:
 
 ```mermaid
 flowchart LR

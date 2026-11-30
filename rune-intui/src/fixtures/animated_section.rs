@@ -1,21 +1,30 @@
 //! Animated section: a checkbox that opens a section of the app's own (#617), the same layout and
 //! keys as the Jewel oracle's `AnimatedSectionFixture.kt`. "Show advanced settings" opens a section
 //! with one checkbox, over an "Apply" button that the section pushes down. The checkbox draws its new
-//! state in the first frame after the press, as every Ruwel control does, while the column marked
-//! `El::keeps_motion` (#443) moves the section and the button on Rune's springs. Jewel's section is
-//! Compose's `AnimatedVisibility` on a tween, so the frames in between differ and are recorded in
-//! `parity/allowed/animated_section.json`; the settled frames and the checkbox's own match.
-//! The fixture is timed, so a snap shows the motion at a fixed time on both sides.
+//! state in the first frame after the press, as every Ruwel control does, while Ruwel's
+//! `animated_section` grows and fades the section on Compose's 300 ms tween, as Jewel's
+//! `AnimatedVisibility` does, and the button moves with its height (#667). The fixture is timed,
+//! so a snap shows the motion at a fixed time on both sides, and its poll steps the section.
 //! Scenarios: `scenarios/animated_section/`.
 use super::Spec;
 use rune::{Cx, El, col, row};
-use ruwel::{ButtonKind, HasIx, Icons, Ix, Theme, button, checkbox};
+use ruwel::{AnimatedSectionState, ButtonKind, HasIx, Icons, Ix, Theme, animated_section, button, checkbox};
 use serde_json::{Map, Value};
 use std::sync::Arc;
 
-pub struct State { pub ix: Ix, pub icons: Icons, pub open: bool, pub logs: bool, pub applies: u32 }
+pub struct State {
+    pub ix: Ix,
+    pub icons: Icons,
+    pub section: AnimatedSectionState,
+    /// When the section's poll wants to run next, in ms on the frame clock.
+    pub next_ms: Option<f64>,
+    pub logs: bool,
+    pub applies: u32,
+}
 impl Default for State {
-    fn default() -> Self { State { ix: Ix::default(), icons: Icons::new(Arc::new(|| {})).blocking(), open: false, logs: false, applies: 0 } }
+    fn default() -> Self {
+        State { ix: Ix::default(), icons: Icons::new(Arc::new(|| {})).blocking(), section: AnimatedSectionState::new(false), next_ms: None, logs: false, applies: 0 }
+    }
 }
 impl HasIx for State {
     fn ix(&self) -> &Ix { &self.ix }
@@ -25,16 +34,21 @@ impl HasIx for State {
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = &Theme::light();
     let scale = cx.env().scale;
-    // The section and the button it pushes are in the `keeps_motion` column; the checkbox that
-    // opens it is outside, so it lands at once.
-    let area = col().gap(8.0).items_start().keeps_motion()
-        .children(s.open.then(|| col().key("as_section").pl(24.0)
-            .child(row().child(checkbox(s, t, &s.icons, scale, "as_logs", "Write verbose logs", s.logs, true, |s: &mut State| s.logs = !s.logs)))))
+    // The section's height changes every frame, so the button below it moves with it.
+    let content = col().key("as_section_content").pl(24.0)
+        .child(row().child(checkbox(s, t, &s.icons, scale, "as_logs", "Write verbose logs", s.logs, true, |s: &mut State| s.logs = !s.logs)));
+    let height = cx.layout_size("as_section_content").map_or(0.0, |[_, h]| h);
+    let area = col().gap(8.0).items_start()
+        .children(animated_section(&s.section, "as_section", scale, height, content))
         .child(button(s, t, "as_apply", "Apply", ButtonKind::Outlined, true, |s: &mut State| s.applies += 1));
     // As in the checkboxes fixture: a press on empty space keeps the focus, as in Compose.
     col().w_full().h_full().fill(t.global_colors.panel_background).padding(12.0).gap(8.0).items_start()
         .role("none").on_press(|_: &mut State| {}).preserve_focus_on_press(true)
-        .child(row().child(checkbox(s, t, &s.icons, scale, "as_toggle", "Show advanced settings", s.open, true, |s: &mut State| s.open = !s.open)))
+        .child(row().child(checkbox(s, t, &s.icons, scale, "as_toggle", "Show advanced settings", s.section.is_open(), true, |s: &mut State| {
+            let open = !s.section.is_open();
+            s.section.set(open);
+            s.next_ms = Some(0.0);
+        })))
         .child(area)
 }
 
@@ -44,8 +58,14 @@ impl Spec for State {
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[("normal", |_| {})];
     const TIMED: bool = true;
     fn view(s: &Self, cx: &mut Cx<Self>) -> El { view(s, cx) }
+    fn tick(&mut self, clock_ms: f64) -> bool {
+        let (changed, next) = self.section.poll(clock_ms / 1000.0);
+        self.next_ms = next.map(|s| s * 1000.0 + 16.0);
+        changed
+    }
+    fn next_tick_ms(&self) -> Option<f64> { self.next_ms }
     fn observe(&self, into: &mut Map<String, Value>) {
-        into.insert("open".into(), self.open.into());
+        into.insert("open".into(), self.section.is_open().into());
         into.insert("logs".into(), self.logs.into());
         into.insert("applies".into(), self.applies.into());
     }
@@ -77,35 +97,39 @@ mod tests {
     }
     fn clock(rt: &mut Runtime<State>, ms: u32) { for _ in 0..ms / 16 { rt.frame(0.016); } }
 
-    /// The frames of `scenarios/animated_section/open_and_close.json`: in the first frame after
-    /// each press the checkbox already draws what it draws once the motion has settled, while the
-    /// Apply button the section pushes is still on its way and the section fades. Without
-    /// `keeps_motion` on the column, the button lands in the first frame and this fails.
+    /// The frames of `scenarios/animated_section/open_and_close.json`, where Jewel's oracle puts
+    /// them (#667): in the first frame after each press the checkbox already draws its new state
+    /// and only the gap before the section moves the Apply button; 96 ms later the section shows
+    /// 6.5 of its 24 points opening and has lost 6.5 closing, as Compose's 300 ms tween with
+    /// `FastOutSlowIn` puts it, on whole device pixels, with the button below it; then both settle,
+    /// and the section is gone once it has closed. Rune's springs put the button at 48.66 and 67.93
+    /// opening, and 71.34 and 52.07 closing.
     #[test]
-    fn the_checkbox_snaps_while_the_section_it_opens_moves() {
+    fn the_section_opens_and_closes_on_compose_s_tween() {
         let mut rt = crate::tests::runtime::<State>();
-        let closed_y = apply_y(&rt);
+        let section = |rt: &Runtime<State>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("as_section")).map(|e| e.rect[3]);
+        let frame = |rt: &Runtime<State>| (apply_y(rt), section(rt));
+        assert_eq!(frame(&rt), (44.0, None));
         click(&mut rt);
-        assert!(rt.state.open);
-        let (first, first_y, first_opacity) = (toggle(&rt), apply_y(&rt), find(&rt, "as_section").opacity);
+        assert!(rt.state.section.is_open());
+        let first = toggle(&rt);
+        assert_eq!(frame(&rt), (52.0, Some(0.0)), "opening, first frame");
         clock(&mut rt, 96);
-        let opening_y = apply_y(&rt);
+        assert_eq!(frame(&rt), (58.5, Some(6.5)), "opening");
         clock(&mut rt, 880);
-        let open_y = apply_y(&rt);
+        assert_eq!(frame(&rt), (76.0, Some(24.0)), "opened");
         assert_eq!(first, toggle(&rt), "the checkbox draws its checked state in the first frame");
-        assert!(closed_y < first_y && first_y < opening_y && opening_y < open_y, "the button moves down over the frames: {closed_y} {first_y} {opening_y} {open_y}");
-        assert!(first_opacity < 1.0 && find(&rt, "as_section").opacity == 1.0, "the section fades in: {first_opacity}");
-        assert_eq!(open_y - closed_y, 32.0, "the section's row and its gap");
+        assert_eq!(find(&rt, "as_logs").opacity, 1.0);
 
         click(&mut rt);
-        assert!(!rt.state.open);
-        let (first, first_y) = (toggle(&rt), apply_y(&rt));
+        assert!(!rt.state.section.is_open());
+        let first = toggle(&rt);
+        assert_eq!(frame(&rt), (76.0, Some(24.0)), "closing, first frame");
         clock(&mut rt, 96);
-        let closing_y = apply_y(&rt);
+        assert_eq!(frame(&rt), (69.5, Some(17.5)), "closing");
+        assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("as_logs")), "the content stays in the tree while it closes");
         clock(&mut rt, 880);
+        assert_eq!(frame(&rt), (44.0, None), "closed");
         assert_eq!(first, toggle(&rt), "the checkbox draws its unchecked state in the first frame");
-        assert!(open_y > first_y && first_y > closing_y && closing_y > apply_y(&rt), "the button moves back up: {first_y} {closing_y}");
-        assert_eq!(apply_y(&rt), closed_y);
-        assert!(rt.elements().iter().all(|e| e.key.as_deref() != Some("as_section")), "the section is gone once it has faded out");
     }
 }

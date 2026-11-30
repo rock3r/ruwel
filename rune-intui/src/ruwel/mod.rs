@@ -58,6 +58,8 @@ pub mod text_context_menu;
 pub mod text_field;
 pub mod title_bar;
 pub mod theme;
+pub mod animated_section;
+pub use animated_section::{ANIMATED_SECTION_MS, AnimatedSectionState, animated_section};
 pub mod tooltip;
 pub use tooltip::{TooltipState, tooltip_area, tooltip_popup, tooltip_text};
 pub mod tree;

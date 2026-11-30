@@ -17,12 +17,13 @@ use super::search_text_field::{SearchKeys, SearchTextField};
 use super::popup::{self, PopupHandlers, PopupPlacement, PopupProperties};
 use rune::{Align, Side, AppSpec, Chrome, Color, Cx, El, Family, TextEdit, TextStyle, col, el, row, text};
 
+pub mod animated_section;
 pub mod icons;
 pub mod image_loading;
 pub mod media;
 pub mod typography;
 
-const SECTIONS: [&str; 32] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading"];
+const SECTIONS: [&str; 33] = ["Buttons", "Checkboxes", "Radio buttons", "Links", "Sliders", "Text fields", "Icons", "Icon patching", "Theme icons", "Icon layout", "Icon paint", "Icon layers", "Icon shapes", "Icon stroke", "Icon keys", "Icon animation", "Layout", "Scrolling", "Lists", "Speed search", "Popups", "Combo boxes", "Menus", "Split buttons", "Tooltips", "Context menus", "Got It", "Runtime list", "Typography", "Dialogs", "Media", "Image loading", "Animated section"];
 const H1: TextStyle = TextStyle { size: 20.0, weight: 600.0, family: Family::Sans, line_height: 24.0, ..TextStyle::new(20.0, 600.0) };
 
 /// Jewel standalone's theme cycle: Light (dark header) -> Light with light header -> Dark.
@@ -43,8 +44,10 @@ struct App {
     styled_check: bool,
     /// The Checkboxes page's checkbox with matched text in its label (#552).
     matched_check: bool,
-    /// Whether the Checkboxes page's animated section is open (#443).
-    reveal_open: bool,
+    /// The Checkboxes page's animated section (#443, #667).
+    reveal: super::AnimatedSectionState,
+    /// The Animated section page's sections (#667).
+    animated: animated_section::AnimatedSections,
     reveal_logs: bool,
     /// The Checkboxes page's on/off button.
     switched: bool,
@@ -181,7 +184,7 @@ struct Task { id: u32, name: String, done: bool }
 
 impl Default for App {
     fn default() -> Self {
-        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], styled_check: false, matched_check: true, reveal_open: false, reveal_logs: false, switched: true, choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, opened_file: None,
+        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], styled_check: false, matched_check: true, reveal: Default::default(), animated: Default::default(), reveal_logs: false, switched: true, choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, opened_file: None,
               name: TextEdit::new(""), text_menu: Default::default(), locked: TextEdit::new("Disabled value"), read_only: TextEdit::new("Selectable text"), email: TextEdit::new("name.example.com"), email_sent: None, filter: TextEdit::new("menu"), search: TextEdit::new(""), history_asks: 0, history_open: false, search_clears: 0, notes: TextEdit::new("Return breaks the line.\nTab types a tab."), warned: TextEdit::new("Unusual value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
               files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit: Default::default(), edit_picked: None,
               ctx_at: None, ctx_menu: Default::default(), ctx_picked: None, got_it_open: false, got_it_picked: None, got_it_timed_open: false, got_it_timed: Default::default(), got_it_rich_open: false, got_it_rich: [true, true, false, false, true, false, true],
@@ -392,14 +395,15 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>) -
                 .child(super::on_off_button(s, t, icons, scale, "sw_locked", true, false, |_: &mut App, _| {}).label("Locked"))
                 .child(caption(t, format!("On/off buttons (OnOffButton): Wi-Fi is {}, the second is disabled", if s.switched { "on" } else { "off" }))))
             // A checkbox that opens a section of the app's own (#443). The checkbox draws its new
-            // state in one frame, as every Ruwel control does; the column marked `keeps_motion`
-            // grows the section in and fades it, as Compose's `AnimatedVisibility` would.
-            .child(checkbox(s, t, icons, scale, "cb_reveal", "Show advanced settings", s.reveal_open, true, |s| s.reveal_open = !s.reveal_open))
-            .child(col().key("cb_reveal_area").gap(8.0).keeps_motion()
-                .children(s.reveal_open.then(|| col().key("cb_reveal_section").pl(24.0).gap(8.0)
-                    .child(checkbox(s, t, icons, scale, "cb_reveal_logs", "Write verbose logs", s.reveal_logs, true, |s| s.reveal_logs = !s.reveal_logs))
-                    .child(caption(t, "These settings slide in: the checkbox snaps, the section animates".into()))))
-                .child(caption(t, "An animated section under a checkbox (El::keeps_motion)".into()))),
+            // state in one frame, as every Ruwel control does; the animated section grows in and
+            // fades on Compose's tween, as `AnimatedVisibility` does (#667).
+            .child(checkbox(s, t, icons, scale, "cb_reveal", "Show advanced settings", s.reveal.is_open(), true, |s| { let open = !s.reveal.is_open(); s.reveal.set(open) }))
+            .child(col().key("cb_reveal_area").gap(8.0)
+                .children(super::animated_section(&s.reveal, "cb_reveal_section", scale, cx.layout_size("cb_reveal_content").map_or(0.0, |[_, h]| h),
+                    col().key("cb_reveal_content").pl(24.0).gap(8.0)
+                        .child(checkbox(s, t, icons, scale, "cb_reveal_logs", "Write verbose logs", s.reveal_logs, true, |s| s.reveal_logs = !s.reveal_logs))
+                        .child(caption(t, "These settings open: the checkbox snaps, the section animates".into()))))
+                .child(caption(t, "An animated section under a checkbox (animated_section)".into()))),
         2 => body
             .child(radio(s, t, icons, scale, "r_small", "Small", s.choice == 0, true, |s| s.choice = 0))
             .child(radio(s, t, icons, scale, "r_medium", "Medium", s.choice == 1, true, |s| s.choice = 1))
@@ -482,6 +486,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>) -
         TYPOGRAPHY => body.child(typography::page(s, t, icons, scale, s.typography_long, |s: &mut App| s.typography_long = !s.typography_long)),
         MEDIA => body.child(media::page(s, s.media.as_ref(), t, icons, scale, |s: &mut App| s.media.as_mut())),
         IMAGE_LOADING => body.child(image_loading::page(s, &s.image_loading, t, |s: &mut App| &mut s.image_loading)),
+        ANIMATED_SECTION => body.child(animated_section::page(s, cx, t, icons, scale, |s: &mut App| &mut s.animated, &s.animated)),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))
             .child(group_header(t, "Disabled group header", false, None, None).w(320.0))
@@ -575,7 +580,7 @@ fn custom_title_bar(s: &App, t: &Theme, icons: &Icons, scale: f32) -> El {
 const SEGMENTS: [(&str, &str); 3] = [("seg_code", "Code"), ("seg_split", "Split"), ("seg_preview", "Preview")];
 const SEGMENTS_OFF: [(&str, &str); 2] = [("seg_on", "On"), ("seg_off", "Off")];
 
-const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30", "nav31"];
+const NAV_KEYS: [&str; SECTIONS.len()] = ["nav0", "nav1", "nav2", "nav3", "nav4", "nav5", "nav6", "nav7", "nav8", "nav9", "nav10", "nav11", "nav12", "nav13", "nav14", "nav15", "nav16", "nav17", "nav18", "nav19", "nav20", "nav21", "nav22", "nav23", "nav24", "nav25", "nav26", "nav27", "nav28", "nav29", "nav30", "nav31", "nav32"];
 
 /// Everything one navigation row shows: the props of its `memo_pure`.
 #[derive(Hash)]
@@ -1528,7 +1533,7 @@ const SCENES: &[Scene] = &[
         s.section = DIALOGS; s.options_open = true; super::dialog::opened(s, "sc_options");
         s.options_menu.open = true; super::popup::opened(s, "sc_options_menu");
     }),
-    ("runtime-list", |s| s.section = RUNTIME_LIST), ("runtime-list-dark", |s| { s.section = RUNTIME_LIST; s.mode = Mode::Dark }),
+    ("runtime-list", |s| s.section = RUNTIME_LIST), ("runtime-list-dark", |s| { s.section = RUNTIME_LIST; s.mode = Mode::Dark }), ("animated-section", |s| s.section = ANIMATED_SECTION), ("animated-section-dark", |s| { s.section = ANIMATED_SECTION; s.mode = Mode::Dark }),
     ("text-fields-menu", |s| text_menu_scene(s, Mode::Light)),
     ("text-fields-menu-dark", |s| text_menu_scene(s, Mode::Dark)),
     ("split-buttons", |s| { s.section = SPLIT_BUTTONS; s.run_open = true; popup::opened(s, "sc_run_menu") }),
@@ -1651,6 +1656,11 @@ fn wake_poll(tx: &mut rune::Tx) { tx.wake_after(std::time::Duration::ZERO) }
 /// hot reload can patch it in place.
 fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool {
     let icons = s.icons.as_ref().is_some_and(|i| i.poll(clock, tx));
+    // The animated sections step on the frame clock on whichever page they are (#667).
+    let (reveal, reveal_next) = s.reveal.poll(clock);
+    let (animated, animated_next) = s.animated.poll(clock);
+    for at in reveal_next.into_iter().chain(animated_next) { tx.wake_at(at) }
+    let icons = icons || reveal || animated;
     // Pause any active Media playback before section-specific early returns so navigating directly
     // from Media to Tooltips or Got It never leaves the player decoding in the background.
     if s.section != MEDIA && let Some(m) = &s.media && m.player.is_playing() {
@@ -1702,6 +1712,8 @@ const LAYOUT: usize = 16;
 const MEDIA: usize = 30;
 /// The Image loading page's section.
 const IMAGE_LOADING: usize = 31;
+/// The Animated section page's section.
+const ANIMATED_SECTION: usize = 32;
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen(
@@ -1821,24 +1833,27 @@ mod tests {
         }
     }
 
-    /// The Checkboxes page's animated section (#443): the checkbox that opens it draws its
-    /// checked look in the first frame, and the section grows in and fades over the frames after.
+    /// The Checkboxes page's animated section (#443, #667): the checkbox that opens it draws its
+    /// checked look in the first frame, and the section grows in and fades over the frames after,
+    /// stepped by the window's poll.
     #[test]
     fn the_checkbox_page_animates_the_section_its_checkbox_opens() {
         let mut rt = crate::ruwel::fonts::runtime(App { section: 1, ..App::default() }, view, (720.0, 900.0), Env::new(false, 2.0));
+        rt.poll = Some(poll);
         for _ in 0..60 { rt.frame(1.0 / 60.0); }
         let find = |rt: &Runtime<App>, k: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k));
         let (x, y) = rt.find("cb_reveal").unwrap();
         rt.pointer_move(x, y); rt.pointer_down(x, y); rt.pointer_up(x, y);
         rt.frame(1.0 / 60.0);
-        assert!(rt.state.reveal_open);
+        assert!(rt.state.reveal.is_open());
         let checked_now: Vec<_> = rt.elements().into_iter().filter(|e| { let root = find(&rt, "cb_reveal").unwrap().path; e.path.strip_prefix(&root).is_some_and(|r| r.is_empty() || r.starts_with('/')) }).map(|e| (e.fill, e.rect, e.opacity)).collect();
-        let section = find(&rt, "cb_reveal_section").unwrap();
-        assert!(section.opacity < 1.0, "the section fades in: {section:?}");
+        let (section, content) = (find(&rt, "cb_reveal_section").unwrap(), find(&rt, "cb_reveal_content").unwrap());
+        assert!(section.rect[3] < content.rect[3] && content.opacity < 1.0, "the section grows in and fades: {section:?} {content:?}");
         for _ in 0..60 { rt.frame(1.0 / 60.0); }
         let checked_later: Vec<_> = rt.elements().into_iter().filter(|e| { let root = find(&rt, "cb_reveal").unwrap().path; e.path.strip_prefix(&root).is_some_and(|r| r.is_empty() || r.starts_with('/')) }).map(|e| (e.fill, e.rect, e.opacity)).collect();
         assert_eq!(checked_now, checked_later, "the checkbox drew its end state in the first frame");
-        assert_eq!(find(&rt, "cb_reveal_section").unwrap().opacity, 1.0);
+        let (section, content) = (find(&rt, "cb_reveal_section").unwrap(), find(&rt, "cb_reveal_content").unwrap());
+        assert_eq!((section.rect[3], content.opacity), (content.rect[3], 1.0), "open: as tall as its content, and opaque");
     }
 
     /// The Runtime list page (#527): its rows come from a `Vec<Task>` keyed by task id, so a row
@@ -1969,6 +1984,33 @@ mod tests {
             assert_eq!(Some(fill("ctb_settings")), st.icon_button_style.colors.background, "{mode:?}");
             assert_ne!(st.icon_button_style, theme(mode).title_bar.icon_button_style, "{mode:?}");
         }
+    }
+
+    /// The Checkboxes page's animated section opens and closes with no input after the click: the
+    /// window wakes for each frame of the tween, so a section closed from fully open does not stay
+    /// on screen until something else wakes the window (the review of #697): Rune runs the poll again after the frame's handlers (`run_poll_follow_ups` in `runtime/frame.rs`).
+    #[test]
+    fn the_animated_section_opens_and_closes_on_its_own_frames() {
+        let mut rt = crate::ruwel::fonts::runtime(App { section: 1, ..App::default() }, view, (720.0, 900.0), Env::new(false, 2.0));
+        rt.poll = Some(poll);
+        for _ in 0..5 { rt.frame(1.0 / 60.0); }
+        let click = |rt: &mut Runtime<App>| {
+            let (x, y) = rt.find("cb_reveal").unwrap();
+            rt.pointer_move(x, y);
+            rt.frame(1.0 / 60.0);
+            rt.pointer_down(x, y);
+            rt.frame(1.0 / 60.0);
+            rt.pointer_up(x, y);
+            rt.frame(1.0 / 60.0)
+        };
+        let section = |rt: &Runtime<App>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("cb_reveal_section")).map(|e| e.rect[3]);
+        let moving = click(&mut rt);
+        run_as_window(&mut rt, 1.0, moving);
+        let open = section(&rt).expect("open");
+        assert!(open > 20.0, "the section opened fully by itself: {open}");
+        let moving = click(&mut rt);
+        run_as_window(&mut rt, 1.0, moving);
+        assert_eq!(section(&rt), None, "the section closed by itself");
     }
 
     /// The Got It page's timed tip closes after its timeout with no other input. Its button runs
