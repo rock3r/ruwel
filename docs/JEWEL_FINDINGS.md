@@ -173,7 +173,7 @@ values, and the release stops them.
 now drags far left and releases in one `up` step, so the oracle never waits for idle with the
 divider held at the first minimum. The step it replaced observed the same pane size as the release
 (160 px). The oracle also stops any scenario that runs longer than `oracle.scenarioTimeout` seconds
-(300 by default), naming the fixture, scenario and step, instead of running for hours.
+(900 by default), naming the fixture, scenario and step, instead of running for hours.
 
 ### Native popups have no border, where the IntelliJ Platform draws one
 

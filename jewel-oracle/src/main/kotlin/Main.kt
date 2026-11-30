@@ -294,10 +294,18 @@ fun windowActive(step: JsonObject): Boolean = when (val s = step["state"]?.jsonP
  * also adds the open popups after each step to [popups] ([popupsJson]).
  */
 /**
- * How long one scenario may run, in seconds: `oracle.scenarioTimeout` (default 300). A scenario
- * that Compose never lets get idle would otherwise block the run for hours (#472).
+ * The default for [SCENARIO_TIMEOUT_S]. On the test Mac, in the owner's desktop session, the
+ * `held_keys` scenario of `split_buttons` takes longer than 300 s, the old default, and finishes
+ * within 900 s.
  */
-val SCENARIO_TIMEOUT_S: Long = System.getProperty("oracle.scenarioTimeout")?.toLongOrNull() ?: 300
+const val DEFAULT_SCENARIO_TIMEOUT_S: Long = 900
+
+/**
+ * How long one scenario may run, in seconds: `oracle.scenarioTimeout` (default
+ * [DEFAULT_SCENARIO_TIMEOUT_S]). A scenario that Compose never lets get idle would otherwise block
+ * the run for hours (#472).
+ */
+val SCENARIO_TIMEOUT_S: Long = System.getProperty("oracle.scenarioTimeout")?.toLongOrNull() ?: DEFAULT_SCENARIO_TIMEOUT_S
 
 /**
  * Runs [block] and stops the process with exit code 3 when it takes longer than [seconds], naming

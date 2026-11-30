@@ -26,4 +26,10 @@ class ScenarioTimeoutTest {
         Thread.sleep(100)
         assertEquals(emptyList(), messages)
     }
+
+    @Test
+    fun `the default timeout leaves room for a slow scenario`() {
+        // split_buttons' held_keys takes longer than 300 s on the test Mac in a desktop session.
+        assertEquals(900L, DEFAULT_SCENARIO_TIMEOUT_S)
+    }
 }
