@@ -456,18 +456,19 @@ let snapshot = slot.snapshot();   // request, partition, generation, revision, s
 
 `load_into` returns at once. A worker writes the loading state and then the result into the slot.
 
-- An equal request starts nothing, unless the slot's request was cancelled: then it starts again, so a
-  view that asks for the same image on every run loads it again after a cancel. While that retry
-  waits in the queue, an equal request starts nothing. After `shutdown`, an equal request starts
-  nothing, so a view does not cancel and load again for ever. The request's `listener` is not
-  part of equality.
+- An equal request starts nothing. The request's `listener` is not part of equality.
+- If the slot's request was cancelled, an equal request starts it again. So a view that asks for
+  the same image on every run loads it again after a cancel.
+- While that retry waits in the queue, an equal request starts nothing.
+- After `shutdown`, an equal request starts nothing. Otherwise each view run would load the image,
+  `shutdown` would cancel it and wake the window, and the view would load it again.
 - A different request gets a new generation. A result for an older generation is dropped.
 - The revision goes up by 1 with each change. A memoized view takes it as an input.
 - `state` is `Empty`, `Loading` (with a cached placeholder, if any), `Success`, `Error` or
   `Cancelled`.
-- A new request for the slot cancels its old one. Two threads may load into one slot at once: the
-  slot keeps the newest generation's request. Dropping the last clone of the slot cancels its
-  request too.
+- A new request for the slot cancels its old one. If two threads load into one slot at once, the
+  slot keeps the newest generation's request. Dropping the last clone of the slot also cancels its
+  request.
 - `last_good` is the newest image that loaded. A request in another partition clears it, and the
   state, at once. While the slot holds it, the memory cache's weak level still finds it.
 - `try_snapshot` never waits for the lock, so a view can use it.
@@ -677,8 +678,8 @@ flowchart LR
 
 - A worker is a task on `rune::task::spawn`. It takes jobs until the queue is empty, then ends.
 - A new worker starts only while fewer than `max_workers` run. Rune's task pool starts a new thread
-  whenever every thread is busy, so the limit is the dispatcher's job.
-- A job is only work that can run now. A worker never waits for another job.
+  whenever every thread is busy, so the dispatcher must set the limit itself.
+- The queue holds only jobs that can run now, so a worker never waits for another job.
 - On the web, Rune's tasks run on the browser's thread after the current event. Nothing in the
   dispatcher blocks there, and it never calls `Image::wait`.
 
@@ -689,24 +690,27 @@ stateDiagram-v2
     [*] --> Queued: enqueue
     Queued --> Running: a worker takes it
     Queued --> Cancelled: cancel (becomes a notice<br/>at the front of the queue)
-    Running --> Done: result written to the slot
+    Running --> Delivering: result written to the slot
     Running --> Cancelled: cancel (the pipeline stops<br/>at its next step)
+    Delivering --> Done: success or error<br/>listeners ran
     Done --> [*]
     Cancelled --> [*]
 ```
 
-The lock order is always the request's state, then the slot. So a cancel and a result never both
-reach the slot: whichever takes the request's lock first wins.
+A cancel in `Delivering` changes nothing, and `wait` returns only after the listeners ran, as a
+Coil job ends after its listeners. The lock order is always the request's state, then the slot. So
+a cancel and a result never both reach the slot: whichever takes the request's lock first wins.
 
 ### The slot
 
-The slot holds its current request's handle. `load_into` gives the slot a new generation and a new
-handle, and cancels the old handle. A result or a cancel for an older generation does not change the
-record. The slot's record is behind its own lock; a view reads it with `try_snapshot`, which never
-waits.
+The slot holds its current request's handle. Under that handle's lock, `load_into` gives the slot
+a new generation, queues the request and keeps its handle. Then it cancels the old handle. A result
+or a cancel for an older generation does not change the record. A view reads the record with
+`try_snapshot`, which never waits for the record's lock.
 
-A queued job holds the slot weakly. When the app drops the last clone of a slot, the slot cancels
-its request.
+A queued or running job holds the slot weakly. When the app drops the last clone of a slot, the
+slot cancels its request. A worker takes a strong reference to the slot only while it writes the
+slot, and drops it after it releases the request's lock.
 
 ### Event order
 
