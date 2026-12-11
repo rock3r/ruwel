@@ -701,6 +701,68 @@ A cancel in `Delivering` changes nothing, and `wait` returns only after the list
 Coil job ends after its listeners. The lock order is always the request's state, then the slot. So
 a cancel and a result never both reach the slot: whichever takes the request's lock first wins.
 
+### The HTTP client
+
+**The choice: `reqwest` 0.13.5, through its async API on one shared runtime thread, with the
+`hickory-resolver` DNS resolver.** A worker hands the request to the runtime and waits. A cancel
+drops the request, which closes its socket and frees the worker. #631 builds it.
+
+The worst results of each prototype on an M1 Max. The worker limit is 1,100 ms, and a normal
+request to the other host takes 53 to 61 ms at worst:
+
+| Prototype | `Cancelled` | Worker free | Cleanup: threads left | Other host | Passes |
+| --- | --- | --- | --- | --- | --- |
+| `ureq` 3.5.2 | 0.1 ms | 961 ms | 32 after DNS stalls | 61 ms | No |
+| `reqwest` blocking | 0.3 ms | 958 ms | 40 after DNS stalls | 59 ms | No |
+| `reqwest` blocking, hickory DNS | Not run | 959 ms | None | 57 ms | Yes |
+| `reqwest` async, system DNS | 0.2 ms | 10 ms | 92 after DNS stalls | 57 ms | No |
+| `reqwest` async, hickory DNS | 0.1 ms | 9 ms | None | 73 ms | Yes |
+
+No prototype left a socket open. `Cancelled` does not depend on the client, because the slot
+reports it before the worker stops.
+
+- **DNS decides it.** The system's lookup blocks a thread, and nothing can stop it. The thread
+  stays until the system gives up: 12 s in the test. The stall for the system's lookup was a
+  replaced `getaddrinfo`, and for hickory a name server that never answers.
+- **Two prototypes pass.** The async API is the choice because it frees a worker about 100 times
+  sooner, and because it has separate limits for a read and for the whole request. The blocking API
+  has one limit for both.
+- **`ureq` also fails two behaviour tests.** It keeps `Authorization` when a redirect changes the
+  port, or goes from HTTP to HTTPS on the same port. It uses one proxy for both schemes, so
+  `HTTPS_PROXY` also takes HTTP requests. `reqwest` passes every behaviour test.
+
+What #631 must handle:
+
+- **Local names.** Hickory asks only the main name servers. A `.local` name that the system finds
+  failed in the test, and names that only a VPN's server knows are likely to fail too. #631 must
+  decide whether such names use the system's lookup.
+- **Private headers.** `reqwest` drops `Authorization` and `Cookie` on a redirect, but not a header
+  that the app marks as private, such as `X-Api-Key`.
+- **Size.** On macOS it adds 73 crates that Ruwel does not have yet, against 16 for `ureq`.
+
+The tests ran on macOS only. The prototypes and the results are on the unmerged branch
+`agent/646-prototype`.
+
+These pass criteria were set before any measurement:
+
+| Criterion | Passes when |
+| --- | --- |
+| Cancel | `Cancelled` reaches the slot within one frame, 16 ms |
+| Worker | The worker and its host permit are free within the read time limit plus 100 ms |
+| Cleanup | After 100 cancelled stalls, no transport thread or socket is left once the limits run out |
+| Other hosts | While one host stalls, requests to another host finish within twice their normal time |
+
+The tests use a 1 s limit on DNS, connect and each read, and a 3 s limit on the whole request. A
+stall is in DNS, in the TLS handshake or in the body. It lasts longer than every limit, and each
+timing is repeated 20 times. The worst of the 20 counts. The worker's time starts at the cancel.
+
+The client must also pass these behaviour tests:
+
+- TLS with the platform's roots, with an app's certificate authority, and with both at once;
+- a proxy from the environment, `NO_PROXY`, and a proxy that needs a password;
+- redirects that change the host, the port or the scheme drop credentials;
+- 50 requests to one host keep the limit for each host.
+
 ### The slot
 
 The slot holds its current request's handle. Under that handle's lock, `load_into` gives the slot
