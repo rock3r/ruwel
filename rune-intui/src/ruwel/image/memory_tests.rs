@@ -833,6 +833,19 @@ fn encoded_png(w: u32, h: u32) -> Arc<[u8]> {
     out.into()
 }
 
+/// An ICNS container with one PNG representation: a format the loader's header reader does not
+/// know, which Rune decodes (#688).
+fn encoded_icns(w: u32, h: u32) -> Arc<[u8]> {
+    let png = encoded_png(w, h);
+    let entry_len = 8 + png.len() as u32;
+    let mut out = b"icns".to_vec();
+    out.extend_from_slice(&(8 + entry_len).to_be_bytes());
+    out.extend_from_slice(b"ic10");
+    out.extend_from_slice(&entry_len.to_be_bytes());
+    out.extend_from_slice(&png);
+    out.into()
+}
+
 fn encoded_gif(w: u32, h: u32) -> Arc<[u8]> {
     let mut out = Vec::new();
     {
@@ -870,7 +883,7 @@ fn cache_warmth_never_changes_what_a_request_gives() {
         let decoder = RuneDecoderFactory::new(images.clone());
         ImageLoader::builder().components(ComponentRegistry::new().add_decoder_factory(decoder)).memory_cache(cache).build()
     };
-    let sources: [(&str, Arc<[u8]>); 3] = [("png 40x20", encoded_png(40, 20)), ("gif 40x20", encoded_gif(40, 20)), ("svg 40x20", encoded_svg(40, 20))];
+    let sources: [(&str, Arc<[u8]>); 4] = [("png 40x20", encoded_png(40, 20)), ("gif 40x20", encoded_gif(40, 20)), ("svg 40x20", encoded_svg(40, 20)), ("icns 40x20", encoded_icns(40, 20))];
     let rows = rows();
     let mut failures = Vec::new();
     let mut hits = 0;

@@ -179,6 +179,39 @@ fn an_exif_rotated_jpeg_reads_and_loads_upright() {
     assert_eq!(size_of(&result.image), (10, 20));
 }
 
+/// An ICNS container holding these PNG representations, smallest first.
+fn icns(sides: &[(u32, u32)]) -> Vec<u8> {
+    let mut body = Vec::new();
+    for (i, &(w, h)) in sides.iter().enumerate() {
+        let png = png(w, h);
+        body.extend_from_slice(if i == 0 { b"ic07" } else { b"ic10" });
+        body.extend_from_slice(&(8 + png.len() as u32).to_be_bytes());
+        body.extend_from_slice(&png);
+    }
+    let mut out = b"icns".to_vec();
+    out.extend_from_slice(&(8 + body.len() as u32).to_be_bytes());
+    out.extend_from_slice(&body);
+    out
+}
+
+/// The header reader reads an ICNS as the largest PNG in it, the one Rune decodes, so an ICNS is
+/// planned like any raster: a decode under the maximum is sampled, an original-size decode is not
+/// (#688).
+#[test]
+fn an_icns_is_planned_from_its_largest_png() {
+    let bytes = icns(&[(16, 8), (40, 20)]);
+    assert_eq!(read_header(&bytes, None).unwrap(), SourceInfo::raster(40, 20));
+    let original = decode(&bytes, None, options(Size::ORIGINAL, FIT, EXACT));
+    assert_eq!((size_of(&original.image), original.is_sampled, original.source_size), ((40, 20), false, Some([40, 20])));
+    let small = decode(&bytes, None, options(Size::new(10, 10), FIT, EXACT));
+    assert_eq!((size_of(&small.image), small.is_sampled), ((10, 5), true));
+    // Not an ICNS: a wrong length, or no PNG in it.
+    let mut short = bytes.clone();
+    short.pop();
+    assert!(read_header(&short, None).is_err());
+    assert!(read_header(&icns(&[]), None).is_err());
+}
+
 #[test]
 fn an_svg_uses_its_view_box_as_its_size_as_coil_does() {
     // Width 32, view box 16: Coil's size is 16 × 16, and so is the original-size raster.

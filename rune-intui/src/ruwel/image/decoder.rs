@@ -62,7 +62,7 @@ impl Decoder for RuneDecoder {
         let info = match sizing::read_header(&self.bytes, self.mime.as_deref()) {
             Ok(info) => info,
             // A format the header reader does not know, such as AVIF or ICNS: Rune may still
-            // decode it. Fit it into the maximum size, with no source size to report.
+            // decode it. Fit it into the maximum size.
             Err(error) if !sizing::sniff_svg(&self.bytes) => {
                 let side = [max.width, max.height].into_iter().filter_map(|d| match d {
                     super::Dimension::Pixels(px) => Some(px),
@@ -71,7 +71,8 @@ impl Decoder for RuneDecoder {
                 let side = side.min().unwrap_or(sizing::RUNE_MAX_SIDE);
                 let image = self.cache.load_scaled(self.bytes.clone(), side as f32, 1.0);
                 wait(&image).map_err(|_| error)?;
-                return Ok(Some(DecodeResult { image, is_sampled: false, source_size: None, is_still_frame: false, is_animated: false, source: None }));
+                let is_sampled = may_be_sampled(image.size(), side);
+                return Ok(Some(DecodeResult { image, is_sampled, source_size: None, is_still_frame: false, is_animated: false, source: None }));
             }
             Err(error) => return Err(error),
         };
@@ -83,6 +84,15 @@ impl Decoder for RuneDecoder {
     fn name(&self) -> &'static str { "RuneDecoder" }
 }
 
+/// Whether a decode, fitted into a `side` square, of a source the header reader does not know
+/// may have come out smaller than the source (#688). The source's size is unknown, so a decode
+/// whose longest side reached `side` counts as sampled, and so does one whose size is not known
+/// yet (a pending image on the web). A sampled value never answers a later request that a fresh
+/// decode answers with more pixels: a wrong guess costs a decode, never a smaller image.
+fn may_be_sampled(decoded: Option<[u32; 2]>, side: u32) -> bool {
+    decoded.is_none_or(|[w, h]| w.max(h) >= side)
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn wait(image: &Image) -> Result<(), LoadError> { image.wait().map(|_| ()).map_err(|e| LoadError::Decode(e.to_string())) }
 
@@ -91,5 +101,20 @@ fn wait(image: &Image) -> Result<(), LoadError> {
     match image.error() {
         Some(e) => Err(LoadError::Decode(e.to_string())),
         None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::may_be_sampled;
+
+    /// A decode of a source with an unknown size counts as sampled once it reaches the side it was
+    /// fitted into, or while its size is unknown (#688).
+    #[test]
+    fn an_unknown_source_is_sampled_once_its_decode_reaches_the_side() {
+        assert!(!may_be_sampled(Some([40, 20]), 64));
+        assert!(may_be_sampled(Some([64, 32]), 64));
+        assert!(may_be_sampled(Some([20, 64]), 64));
+        assert!(may_be_sampled(None, 64));
     }
 }

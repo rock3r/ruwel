@@ -204,7 +204,36 @@ pub fn read_header(bytes: &[u8], mime: Option<&str>) -> Result<SourceInfo, LoadE
         let (w, h) = size.map_or((SVG_DEFAULT_SIZE, SVG_DEFAULT_SIZE), |[w, h]| (side(w), side(h)));
         return Ok(SourceInfo { width: w, height: h, kind: SourceKind::Svg { size }, animated: false });
     }
+    if let Some(png) = icns_png(bytes) {
+        // Rune decodes an ICNS as its largest PNG representation, a still image (#688).
+        return raster_header(png).map(|info| SourceInfo { animated: false, ..info });
+    }
     raster_header(bytes)
+}
+
+/// The largest PNG representation in an ICNS container, the one Rune decodes
+/// (`icns_png_with_limits` in rune-image's `decode.rs`), or `None` when `bytes` is not an ICNS
+/// container or holds no PNG. Rune also skips a representation over its size limits; the decode
+/// then fails either way.
+fn icns_png(bytes: &[u8]) -> Option<&[u8]> {
+    let be = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_be_bytes(b.try_into().unwrap()) as usize);
+    if !bytes.starts_with(b"icns") || be(4)? != bytes.len() {
+        return None;
+    }
+    let (mut pos, mut best, mut area) = (8, None, 0u64);
+    while pos < bytes.len() {
+        let size = be(pos + 4)?;
+        let end = pos.checked_add(size).filter(|end| size >= 8 && *end <= bytes.len())?;
+        let chunk = &bytes[pos + 8..end];
+        if chunk.starts_with(b"\x89PNG\r\n\x1a\n") && chunk.len() >= 24 {
+            let side = |at: usize| u64::from(u32::from_be_bytes(chunk[at..at + 4].try_into().unwrap()));
+            if side(16) * side(20) > area {
+                (best, area) = (Some(chunk), side(16) * side(20));
+            }
+        }
+        pos = end;
+    }
+    best
 }
 
 fn raster_header(bytes: &[u8]) -> Result<SourceInfo, LoadError> {
