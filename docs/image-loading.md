@@ -312,7 +312,7 @@ decoder, and a format whose header Ruwel cannot read. The cache then uses Coil's
 `Scale` decides which side these rules compare, as in Coil. `max_size` limits only a defined side,
 as the decoder does.
 
-In both cases, a key with a size (for transformations, #642) answers only that exact size, and a
+In both cases, a key with a size (for transformations, #709) answers only that exact size, and a
 value with `Vary` hashes answers only a request with equal hashes.
 
 The test `cache_warmth_never_changes_what_a_request_gives` checks the first case end to end. It
@@ -740,6 +740,56 @@ shows the image.
 The tests in `rune-intui/src/ruwel/image/tests.rs` record these orders and compare them with
 Coil's. Each test names the Coil lines it follows.
 
+### Pixel transformations
+
+Ruwel has no pixel transformations yet. #642 measured how to build Coil's `Transformation`, and #709
+builds the chosen design: **a Rune hook that runs on the decoded sRGB pixels, before the mips**.
+
+The two designs, and a third that the measurement added:
+
+- **Own decode.** Ruwel decodes, transforms the pixels and hands them to `ImageCache::rgba`.
+- **Hook.** Rune decodes, calls the transformation, and builds the mips.
+- **Readback.** Rune decodes, Ruwel reads the pixels back with `Image::to_rgba`, transforms them
+  and hands them to `ImageCache::rgba`. It needs no patch and no codecs.
+
+Own decode was measured at its best: the prototype let it call Rune's own decode functions.
+These are median times on an M1 Max, in a release build, with a grayscale transformation:
+
+| Source | Decoded size | Own decode | Hook | Readback |
+| --- | --- | --- | --- | --- |
+| PNG | 2048 × 1536 | 51 ms | 47 ms | 74 ms |
+| JPEG | 2048 × 1536 | 45 ms | 38 ms | 65 ms |
+| SVG | 2048 × 1536 | 60 ms | 53 ms | Wrong size |
+| AVIF | 2048 × 1312 | 117 ms | 110 ms | 133 ms |
+| PNG | 512 × 384 | 39 ms | 42 ms | 44 ms |
+| JPEG | 512 × 384 | 33 ms | 33 ms | 35 ms |
+
+The other results:
+
+- **Time.** A blur adds about the same time to own decode and the hook. With an identity
+  transformation, the hook takes as long as a plain load.
+- **Memory.** The peak and the kept bytes on the Rust heap are the same in every design where the
+  size is right, because the mips set the peak.
+- **Colours.** Own decode and the hook give identical pixels for every source: PNG, JPEG and SVG,
+  with and without alpha, a Display P3 profile and EXIF orientation. Own decode gets this only
+  because it calls Rune's functions. Readback loses colour on translucent images, up to 96 levels
+  after a grayscale, because it reads premultiplied 8-bit pixels.
+- **SVG size.** The hook keeps the SVG's document size as the intrinsic size. `ImageCache::rgba`
+  cannot take one, so own decode reports the raster's size. Readback shrinks the raster to the
+  document size.
+- **Against Coil 3.2.0.** With the same transformations, opaque PNG and JPEG images without a
+  profile differ by at most 2 levels, with EXIF orientation too. Other differences are there
+  before any transformation: SVG edges, translucent pixels, and Display P3 images, where Coil gives
+  the transformation pixels with no conversion and no colour space. This was a one-off comparison,
+  because the oracle does not have Coil yet.
+
+The hook wins because it is as fast or faster at full size, keeps an SVG's size, and needs no second
+set of codecs. Own decode would need its own AVIF and ICC crates and Rune's decode limits.
+
+The hook was measured on native only. On the web the browser decodes most formats and Rune builds
+the mips in slices, so #709 must add the hook there too. The prototype and the benchmark are on the
+unmerged branch `agent/642-prototype`.
+
 ### Differences from Coil 3.2.0
 
 | Difference | Reason | Owner |
@@ -773,7 +823,7 @@ Coil's. Each test names the Coil lines it follows.
 | The weak level keeps one value for each key, and drops dead entries every 10 writes. Coil's weak cache can keep several images for one key | One value is enough without hardware bitmaps or several sizes in flight | #627 |
 | No `allowHardware` check in the size rules | Ruwel has no hardware bitmaps | #627 |
 | When the decoder reports its source, the cache plans a fresh decode and reuses a value only if the fresh decode would give the same playback and size. Coil 3.2.0 compares sizes only, with `maxBitmapSize` applied to bitmaps and after the full-size shortcut | A hit must give what a fresh load gives. Coil's size rules let a cached value ignore `max_size`, an SVG's limit or the playback rule | #627 |
-| No transformations, so `transformStart` and `transformEnd` never fire | Pixel transformations are deferred | #642 |
+| No transformations, so `transformStart` and `transformEnd` never fire | Pixel transformations are deferred | #709 |
 | A cancel reports `Cancelled` to the slot. Coil does not tell the target | A view must stop its loading indicator | #645 |
 | A request cancelled while queued fires `onCancel` with no `onStart`. In Coil, an enqueued request starts on the main thread at once, so its `onStart` fires first | Listeners run on the workers, never on the UI thread; a queued request has not started | #645 |
 | `execute` returns `LoadError::Cancelled`. Coil throws a `CancellationException` | Rust has no exceptions | #645 |
