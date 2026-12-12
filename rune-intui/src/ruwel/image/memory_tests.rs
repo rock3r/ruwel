@@ -605,6 +605,26 @@ fn the_fast_path_shows_a_hit_at_once_with_the_queued_hits_events() {
     assert_eq!(rig.red.fetches(), 1);
 }
 
+/// A view after a preload of the same request is a memory cache hit, on the fast path, and the
+/// image is fetched once (#636).
+#[test]
+fn a_view_after_a_preload_is_a_memory_cache_hit() {
+    let rig = Rig::new();
+    let loader = rig.loader(ImageLoader::builder());
+    let request = || ImageRequest::new("https://example.com/a.png").size(SizeSpec::Fixed(Size::new(64, 64))).fetcher_factory(Arc::new(rig.red.clone()));
+    let preload = loader.preload(request());
+    preload.wait();
+    let slot = ImageSlot::new();
+    let start = loader.load_into(&slot, request());
+    assert!(matches!(start, LoadStart::Started { memory_cache_hit: true, .. }), "{start:?}");
+    let ImageState::Success { image, data_source, .. } = slot.state() else { panic!("expected the hit in the slot at once") };
+    assert_eq!((image.id(), data_source), (rig.red.image.id(), DataSource::MemoryCache));
+    // A queued request hits too.
+    let result = loader.execute(request()).into_success();
+    assert_eq!(result.data_source, DataSource::MemoryCache);
+    assert_eq!(rig.red.fetches(), 1);
+}
+
 /// The HTTP method, headers and body reach the fetcher through its options.
 #[test]
 fn http_settings_reach_the_fetcher() {

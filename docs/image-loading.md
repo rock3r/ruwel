@@ -26,6 +26,7 @@ The code is in `rune-intui/src/ruwel/image/`. Later issues add the rest:
 | [#633](https://github.com/rock3r/ruwel/issues/633) | The disk cache and its HTTP policies |
 | [#634](https://github.com/rock3r/ruwel/issues/634) | `async_image`, presentations, and its own showcase sections |
 | [#647](https://github.com/rock3r/ruwel/issues/647) | The view that fills in `SizeSpec::FromLayout` from the element's layout |
+| [#636](https://github.com/rock3r/ruwel/issues/636) | `preload_to_disk`, which fills the disk cache; [`preload`](#preload-an-image) into memory is here |
 
 The loader has built-in fetchers for files, bytes and `data:` URLs (see [Local data](#local-data)).
 Until #631, it has no network fetcher. The one built-in decoder is the `RuneDecoderFactory`, which
@@ -533,6 +534,22 @@ that it never waits for a worker it holds itself. `shutdown` still cancels it, a
 so it keeps that loader's `max_workers`; when that loader's worker in turn waits for a request on
 the first loader, the request runs in place there too, so two loaders that load through each other
 never deadlock. It is not on the web, where nothing may block.
+
+### Preload an image
+
+`preload` fills the memory cache before a view needs the image. It runs the request without a
+slot, as Coil's preloading recipe enqueues a request without a target, and returns at once:
+
+```rust
+for url in next_page {
+    loader.preload(ImageRequest::new(url.clone()).size(SizeSpec::Fixed(Size::new(256, 256))));
+}
+```
+
+A view that later makes an equal request finds the image in the memory cache, on the fast path
+when it can take it. Equal means the same data, partition and memory cache key, and a size and
+scale that the cached image is valid for: preload at the size the view will ask for. The handle
+cancels it, as any request's does.
 
 ### Cancel a request
 

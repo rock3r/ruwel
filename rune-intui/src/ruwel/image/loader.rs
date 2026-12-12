@@ -145,6 +145,12 @@ impl ImageLoader {
     /// Queues `request` and returns at once. Coil's `enqueue`. The handle cancels it.
     pub fn enqueue(&self, request: ImageRequest) -> RequestHandle { self.0.dispatcher.enqueue(self, request, None, None) }
 
+    /// Fills the memory cache before a view needs the image: runs `request` without a slot, as
+    /// Coil's preloading recipe enqueues a request without a target. A view that later makes an
+    /// equal request (data, size, scale and partition) finds the image in the memory cache, on the
+    /// fast path when it can take it. The handle cancels it.
+    pub fn preload(&self, request: ImageRequest) -> RequestHandle { self.enqueue(request) }
+
     /// Runs `request` on a worker and waits for its result. Coil's `execute`. Call it from a task
     /// thread, never from the UI thread. Called from one of this loader's workers (an interceptor
     /// or a fetcher), or from a worker that one of them waits for, it runs in place, so that it
