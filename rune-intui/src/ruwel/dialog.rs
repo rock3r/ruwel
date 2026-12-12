@@ -140,3 +140,7 @@ mod tests;
 #[cfg(test)]
 #[path = "dialog_popups_tests.rs"]
 mod popups_tests;
+
+#[cfg(test)]
+#[path = "menu_dialog_focus_tests.rs"]
+mod menu_focus_tests;
