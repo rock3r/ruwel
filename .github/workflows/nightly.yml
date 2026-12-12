@@ -82,6 +82,12 @@ jobs:
     # build the showcase from cold. 90 minutes cancelled that run in the hot reload steps.
     timeout-minutes: 150
     steps:
+      # Homebrew's own Rust on this runner can break when Homebrew updates a library it links
+      # (cargo aborted on a missing libllhttp in December 2026). Use rustup, which also follows
+      # rust-toolchain.toml.
+      - name: Use the rustup toolchain
+        run: echo /opt/homebrew/opt/rustup/bin >> "$GITHUB_PATH"
+
       - uses: actions/checkout@v4
 
       - name: Cache Rune checkout and icons JAR
