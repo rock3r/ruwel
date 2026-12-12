@@ -26,6 +26,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-popup-headless.patch` | A headless run that stands in for a native popup host (`--popup-screen MARGIN`): popups placed on a virtual screen, not drawn by the window, and written by `--snap` as frames of their own with `<snap>.popups.json` (#389), and dismissed as `ParentDeactivated` when the script takes the focus away (#623) |
 | `rune-popup-outside-click.patch` | `El::on_any_release`, and `PopupInput::AfterClick`: a popup the app dismisses itself after a click outside it, as Jewel's native popups are (#389) |
 | `rune-image-loader.patch` | `ImageCache::load_transformed`: an app's function changes a decoded image's pixels before the mips, for Coil's `Transformation` (#709) |
+| `rune-sequence-first-draw.patch` | `Sequence::from_first_draw`: a one-shot sequence that starts in the first frame that draws its element, as Coil's crossfade does (#727) |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -1257,3 +1258,42 @@ frame.
 - `transform_tests.rs` is the patch's own file. `lib.rs`, `from_url.rs` and `icc_tests.rs` change in
   lines that `rune-web-animated-images.patch` also touches or sits next to, so the patch goes on
   after it.
+
+## rune-sequence-first-draw.patch
+
+A one-shot `El::sequence` starts its clock in the commit that adds the element: `sync_loops` in
+`runtime/motion/tracks.rs` starts a new track at the commit's node time (`loop_start` in
+`runtime/motion/loop_clock.rs`), whether or not anything draws the element. Coil's
+`CrossfadePainter` starts its fade in its first `onDraw` instead, so an image that loads outside
+the window, or in a part of a scroll viewport that doesn't show, fades in when it comes into view.
+On Rune it would play out unseen and first draw at full opacity (#727, for the crossfade of #635).
+
+The patch adds `Sequence::from_first_draw()`. A one-shot sequence with it starts its track in a
+new phase, `Waiting`, in `rune-motion/src/looping.rs`: the track samples its first beat, is not
+active, asks for no wake, and a catch-up or a shift leaves it where it is. `LoopTrack::drawn(now)`
+moves it to `Playing` from `now` plus the sequence's delay. `runtime/paint/build.rs` calls it,
+through `Motion::loop_drawn`, where it already marks a loop that shows active: the window shows,
+the element's opacity without the loop is at least one 8-bit step, Reduce Motion is off, and the
+element's box meets the window and every clip above it. That frame has drawn the first beat, so
+the fade takes its whole duration from there. Reduce Motion and an explicit settle still land the
+sequence at its last beat (`LoopTrack::finish`). A repeating sequence ignores the flag.
+
+Measured with a 20 point square in a 100 point window, a linear fade from 0 to 1 in 200 ms, added
+in an instant commit with the square at y 500, moved into the window 300 ms later, frames every
+1/60 s:
+
+| The square's opacity | In the frame that moves it in | 50 ms later | 100 ms later | 200 ms later |
+| --- | --- | --- | --- | --- |
+| Without the opt-in | 1 | 1 | 1 | 1 |
+| With `from_first_draw` | 0 | 0.25 | 0.5 | 1 |
+
+Rune's tests are in `runtime/tests/first_draw_sequence.rs`: `a_sequence_starts_in_its_commit`
+measures the first row; `a_first_draw_sequence_starts_when_it_is_drawn` the second, and that the
+waiting square asks for no frames; a square partly in the window starts at once; one in a scroll
+viewport starts in the frame that scrolls it in; Reduce Motion lands it at 1. The request this
+patch prototypes is [rune-requests/SEQUENCE_FIRST_DRAW.md](rune-requests/SEQUENCE_FIRST_DRAW.md),
+a draft that is not filed.
+
+The patch changes `rune-motion/src/looping.rs` and `runtime/paint/build.rs`, which
+`rune-stepped-loops.patch` and `rune-popup-surface.patch` change too, in other lines, and adds
+`runtime/tests/first_draw_sequence.rs` to `runtime/tests/mod.rs`. It goes on last.
