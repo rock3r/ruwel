@@ -2,9 +2,10 @@
 //! Load and a Cancel button, and an event log. A cache panel (#627) shows the memory cache's
 //! entries, bytes, hits and misses, with a Clear button: a second Load hits the cache, and shows
 //! the images in the same frame, through the fast path. Below them, five sources decoded at the
-//! size of their tile, with each one's source size and loaded size (#628). A last row loads one
+//! size of their tile, with each one's source size and loaded size (#628). The next row loads one
 //! image of each local kind through the built-in fetchers (#630): a file, bytes, a `data:` URL and
-//! an embedded resource. The loader runs the requests on its workers, writes each result into its
+//! an embedded resource. The last row loads three images with the pixel transformations that a
+//! picker selects (#709). The loader runs the requests on its workers, writes each result into its
 //! slot and wakes the window; the page's `poll` sees the slots' revisions move and runs the view
 //! again.
 //!
@@ -14,11 +15,11 @@
 use crate::ruwel::button::button_tx;
 use crate::ruwel::circular_progress::circular_progress_indicator;
 use crate::ruwel::image::{
-    ComponentRegistry, DataSource, EventListener, ExtraKey, FetchResult, Fetcher, FetcherFactory, ImageData, ImageLoader, ImageRequest, ImageSlot,
+    Bitmap, ComponentRegistry, DataSource, EventListener, ExtraKey, FetchResult, Fetcher, FetcherFactory, ImageData, ImageLoader, ImageRequest, ImageSlot,
     ImageSource, ImageState, LoadError, MemoryCache, MemoryCacheStats, Options, RealMemoryCache, ResourceFetcherFactory, RuneDecoderFactory, Size, SizeSpec, SourceFetchResult,
-    SuccessResult, ErrorResult, Vary, WakerRegistration,
+    SuccessResult, ErrorResult, Transformation, Vary, WakerRegistration,
 };
-use crate::ruwel::{ButtonKind, HasIx, Theme};
+use crate::ruwel::{ButtonKind, HasIx, Theme, segmented_control};
 use rune::{El, Image, ImageCache, SurfaceFit, Waker, col, el, row, text};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -121,6 +122,54 @@ fn local_requests() -> [ImageData; 4] {
     let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="#4CAF50"/><path d="M20 33l8 8 16-18" stroke="#fff" stroke-width="6" fill="none"/></svg>"##;
     let data_url = format!("data:image/svg+xml,{}", svg.replace('%', "%25").replace('#', "%23").replace('<', "%3C").replace('>', "%3E").replace('"', "%22"));
     [ImageData::Path(file), size_source(0).into(), data_url.into(), ImageData::Resource(RESOURCE.into())]
+}
+
+/// The transformation picker's choices: a key and a name.
+pub const TRANSFORMS: [(&str, &str); 4] = [("sc_img_tf_none", "None"), ("sc_img_tf_gray", "Grayscale"), ("sc_img_tf_blur", "Blur"), ("sc_img_tf_both", "Both")];
+/// The transformed row's tile keys, for the first three sources of the sizing row.
+const TRANSFORMED: [&str; 3] = ["sc_img_tf_png", "sc_img_tf_jpeg", "sc_img_tf_svg"];
+
+/// The transformations of the picker's choice `index`.
+fn transformations(index: usize) -> Vec<Arc<dyn Transformation>> {
+    match index {
+        1 => vec![Arc::new(Grayscale)],
+        2 => vec![Arc::new(Blur)],
+        3 => vec![Arc::new(Grayscale), Arc::new(Blur)],
+        _ => Vec::new(),
+    }
+}
+
+struct Grayscale;
+impl Transformation for Grayscale {
+    fn cache_key(&self) -> String { "showcase.grayscale".into() }
+    fn transform(&self, mut input: Bitmap, _: Size) -> Bitmap {
+        for p in input.rgba.as_chunks_mut::<4>().0 {
+            let luma = (p[0] as f32 * 0.2126 + p[1] as f32 * 0.7152 + p[2] as f32 * 0.0722).round() as u8;
+            p[..3].fill(luma);
+        }
+        input
+    }
+}
+
+/// A box blur, across and then down, for the page's opaque images.
+struct Blur;
+impl Blur {
+    const RADIUS: i32 = 6;
+}
+impl Transformation for Blur {
+    fn cache_key(&self) -> String { format!("showcase.blur:{}", Self::RADIUS) }
+    fn transform(&self, mut input: Bitmap, _: Size) -> Bitmap {
+        let (w, h, r) = (input.width as i32, input.height as i32, Self::RADIUS);
+        for (dx, dy) in [(1, 0), (0, 1)] {
+            let from = input.rgba.clone();
+            for (i, out) in input.rgba.iter_mut().enumerate() {
+                let (x, y, c) = (i as i32 / 4 % w, i as i32 / 4 / w, i % 4);
+                let at = |k: i32| ((y + k * dy).clamp(0, h - 1) * w + (x + k * dx).clamp(0, w - 1)) as usize * 4 + c;
+                *out = ((-r..=r).map(|k| from[at(k)] as i32).sum::<i32>() / (2 * r + 1)) as u8;
+            }
+        }
+        input
+    }
 }
 
 /// Fetches `size://<index>` as the encoded bytes of that sizing source.
@@ -277,12 +326,16 @@ pub struct ImageLoadingState {
     pub size_slots: [ImageSlot; 5],
     /// The local data row's slots, in [`LOCAL`]'s order.
     pub local_slots: [ImageSlot; 4],
+    /// The transformed row's slots.
+    pub transform_slots: [ImageSlot; 3],
+    /// The picker's choice, an index into [`TRANSFORMS`].
+    pub transform: usize,
     /// The window's waker, for Rune's image cache: on the web a decode ends after the worker.
     cache_waker: Arc<Mutex<Option<Waker>>>,
     log: SharedLog,
     round: u32,
     /// What the view last showed: the log's total, each slot's revision and the cache's stats.
-    seen: (u64, [u64; 12], MemoryCacheStats),
+    seen: (u64, [u64; 15], MemoryCacheStats),
     registration: Option<WakerRegistration>,
     hold: Arc<AtomicBool>,
 }
@@ -310,7 +363,7 @@ impl Default for ImageLoadingState {
             .event_listener(Arc::new(LogListener(log.clone())))
             .max_workers(WORKERS)
             .build();
-        ImageLoadingState { loader, cache, slots: Default::default(), size_slots: Default::default(), local_slots: Default::default(), cache_waker, log, round: 0, seen: Default::default(), registration: None, hold }
+        ImageLoadingState { loader, cache, slots: Default::default(), size_slots: Default::default(), local_slots: Default::default(), transform_slots: Default::default(), transform: 0, cache_waker, log, round: 0, seen: Default::default(), registration: None, hold }
     }
 }
 
@@ -336,12 +389,27 @@ impl ImageLoadingState {
         for (slot, data) in self.local_slots.iter().zip(local_requests()) {
             self.loader.load_into(slot, ImageRequest::new(data).size(SizeSpec::Fixed(Size::new(SIDE, SIDE))));
         }
+        self.load_transformed();
+    }
+
+    /// Loads the transformed row with the picker's transformations.
+    fn load_transformed(&self) {
+        for (i, slot) in self.transform_slots.iter().enumerate() {
+            let request = ImageRequest::new(format!("size://{i}")).size(SizeSpec::Fixed(Size::new(SIDE, SIDE)));
+            self.loader.load_into(slot, request.transformations(transformations(self.transform)));
+        }
+    }
+
+    /// Picks the transformations at `index` of [`TRANSFORMS`].
+    pub fn pick_transform(&mut self, index: usize) {
+        self.transform = index;
+        self.load_transformed();
     }
 
     /// The bare page's scene: waits until the sizing row loaded.
     pub fn show_sizes(&mut self) {
         self.load_sizes();
-        self.settle(|s| s.size_slots.iter().chain(&s.local_slots).all(|slot| matches!(slot.state(), ImageState::Success { .. } | ImageState::Error { .. })));
+        self.settle(|s| s.size_slots.iter().chain(&s.local_slots).chain(&s.transform_slots).all(|slot| matches!(slot.state(), ImageState::Success { .. } | ImageState::Error { .. })));
         self.poll();
     }
 
@@ -409,7 +477,7 @@ impl ImageLoadingState {
     /// The poll hook: true when a slot or the log moved since the last poll.
     pub fn poll(&mut self) -> bool {
         let total = self.log.0.lock().unwrap_or_else(|e| e.into_inner()).total;
-        let slots: Vec<&ImageSlot> = self.slots.iter().chain(&self.size_slots).chain(&self.local_slots).collect();
+        let slots: Vec<&ImageSlot> = self.slots.iter().chain(&self.size_slots).chain(&self.local_slots).chain(&self.transform_slots).collect();
         let seen = (total, std::array::from_fn(|i| slots[i].revision()), self.cache.stats());
         std::mem::replace(&mut self.seen, seen) != seen
     }
@@ -525,6 +593,11 @@ pub fn page<S: HasIx>(s: &S, state: &ImageLoadingState, t: &Theme, get: fn(&mut 
         }
         local = local.child(line);
     }
+    let mut transformed = row().gap(16.0).items_start();
+    for (i, slot) in state.transform_slots.iter().enumerate() {
+        transformed = transformed.child(size_tile(t, TRANSFORMED[i], SIZES[i].1, slot.try_snapshot().as_ref()));
+    }
+    let picker = segmented_control(s, t, "sc_img_tf", &TRANSFORMS, state.transform, true, move |s: &mut S, i| get(s).pick_transform(i));
     let loading = state.is_loading();
     let buttons = row().gap(8.0)
         .child(button_tx(s, t, "sc_img_load", "Load", ButtonKind::Default, true, move |s: &mut S, tx| {
@@ -567,4 +640,7 @@ pub fn page<S: HasIx>(s: &S, state: &ImageLoadingState, t: &Theme, get: fn(&mut 
         .child(sizes)
         .child(caption(t, "Local data: a file, bytes, a data: URL and an embedded resource, through the loader's built-in fetchers. None of them uses the network.").wrap().w(420.0))
         .child(local)
+        .child(caption(t, "Transformations: the request changes the decoded pixels. Each choice has its own entry in the memory cache.").wrap().w(420.0))
+        .child(picker)
+        .child(transformed)
 }

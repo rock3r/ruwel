@@ -29,12 +29,14 @@
 # and multi-frame animated GIF/WebP/APNG/AVIF decoding on wasm32 via WebCodecs ImageDecoder with
 # reduced-motion frame-0 freezing (rune-web-animated-images.patch),
 # and Linux runtime-dlopen GStreamer 1.x video/audio playback and thumbnails
-# (rune-linux-video.patch).
+# (rune-linux-video.patch). Last, ImageCache::load_transformed: an app's function changes a decoded
+# image's pixels before Rune builds the mips, for Coil's Transformation (rune-image-loader.patch,
+# #709).
 set -eu
 H=$(cd "$(dirname "$0")" && pwd)
 REV=4918969f
 # The patches applied on top of REV, in order: each is <name>.patch in the repository root.
-PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-ruwel-input rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-stepped-loops rune-whole-pixel-widths rune-focus-fallback rune-popup-headless rune-popup-outside-click rune-text-baselines rune-keeps-motion rune-keeps-enabled rune-web-video rune-web-animated-images rune-linux-video"
+PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-ruwel-input rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-stepped-loops rune-whole-pixel-widths rune-focus-fallback rune-popup-headless rune-popup-outside-click rune-text-baselines rune-keeps-motion rune-keeps-enabled rune-web-video rune-web-animated-images rune-linux-video rune-image-loader"
 if [ ! -e "$H/vendor/rune/.git" ]; then
   git clone https://github.com/anomalyco/rune.git "$H/vendor/rune"
 fi

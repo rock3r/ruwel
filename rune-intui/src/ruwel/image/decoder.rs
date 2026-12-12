@@ -10,6 +10,9 @@
 //! - a request with animation on whose animated source fits the target and the maximum size
 //!   goes through `ImageCache::load`, which keeps every frame.
 //!
+//! A request with transformations (#709) goes through `ImageCache::load_transformed` instead of
+//! `load_scaled`, and never through `load`: an animated source gives its first frame.
+//!
 //! On native, the decoder then waits on the worker until Rune has decoded the image, so a result
 //! is ready to draw. On the web nothing may wait, so the result's image can still be pending; Rune
 //! wakes the cache's waker when it is ready.
@@ -18,6 +21,7 @@ use super::components::{DecodeResult, Decoder, DecoderFactory, ImageSource, Sour
 use super::request::Options;
 use super::result::LoadError;
 use super::sizing::{self, ANIMATE, MAX_SIZE};
+use super::transform::{self, Bitmap};
 use rune::{Image, ImageCache};
 use std::sync::Arc;
 
@@ -55,10 +59,28 @@ pub struct RuneDecoder {
     options: Options,
 }
 
+impl RuneDecoder {
+    /// Loads the source to fit a `side` square, with the request's transformations.
+    fn load_scaled(&self, side: u32) -> Image {
+        let Options { transformations, size, .. } = &self.options;
+        if transformations.is_empty() {
+            return self.cache.load_scaled(self.bytes.clone(), side as f32, 1.0);
+        }
+        let key = transform::rune_key(transformations, *size);
+        let (transformations, size) = (transformations.clone(), *size);
+        let run = move |width, height, rgba| {
+            let Bitmap { width, height, rgba } = transform::run(&transformations, Bitmap { width, height, rgba }, size);
+            (width, height, rgba)
+        };
+        self.cache.load_transformed(self.bytes.clone(), side as f32, 1.0, &key, Arc::new(run))
+    }
+}
+
 impl Decoder for RuneDecoder {
     fn decode(&mut self) -> Result<Option<DecodeResult>, LoadError> {
         let o = &self.options;
         let max = o.extras.get(&MAX_SIZE);
+        let is_transformed = !o.transformations.is_empty();
         let info = match sizing::read_header(&self.bytes, self.mime.as_deref()) {
             Ok(info) => info,
             // A format the header reader does not know, such as AVIF or ICNS: Rune may still
@@ -69,17 +91,17 @@ impl Decoder for RuneDecoder {
                     super::Dimension::Undefined => None,
                 });
                 let side = side.min().unwrap_or(sizing::RUNE_MAX_SIDE);
-                let image = self.cache.load_scaled(self.bytes.clone(), side as f32, 1.0);
+                let image = self.load_scaled(side);
                 wait(&image).map_err(|_| error)?;
                 let is_sampled = may_be_sampled(image.size(), side);
-                return Ok(Some(DecodeResult { image, is_sampled, source_size: None, is_still_frame: false, is_animated: false, source: None }));
+                return Ok(Some(DecodeResult { image, is_sampled, source_size: None, is_still_frame: false, is_animated: false, source: None, is_transformed }));
             }
             Err(error) => return Err(error),
         };
-        let plan = sizing::plan(&info, o.size, o.scale, o.precision, max, o.extras.get(&ANIMATE));
-        let image = if plan.full_load { self.cache.load(self.bytes.clone()) } else { self.cache.load_scaled(self.bytes.clone(), plan.square as f32, 1.0) };
+        let plan = sizing::plan(&info, o.size, o.scale, o.precision, max, o.extras.get(&ANIMATE) && !is_transformed);
+        let image = if plan.full_load { self.cache.load(self.bytes.clone()) } else { self.load_scaled(plan.square) };
         wait(&image)?;
-        Ok(Some(DecodeResult { image, is_sampled: plan.is_sampled, source_size: Some([info.width, info.height]), is_still_frame: plan.still_frame, is_animated: plan.full_load, source: Some(info) }))
+        Ok(Some(DecodeResult { image, is_sampled: plan.is_sampled, source_size: Some([info.width, info.height]), is_still_frame: plan.still_frame, is_animated: plan.full_load, source: Some(info), is_transformed }))
     }
     fn name(&self) -> &'static str { "RuneDecoder" }
 }

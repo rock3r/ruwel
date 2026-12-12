@@ -124,11 +124,14 @@ pub struct DecodeResult {
     /// decode from it, to check that a cached value answers a later request as a fresh decode would
     /// (#627).
     pub source: Option<super::sizing::SourceInfo>,
+    /// True when the decoder ran the request's transformations ([`Options::transformations`]). A
+    /// request with transformations fails when they did not run (#709).
+    pub is_transformed: bool,
 }
 
 impl DecodeResult {
     /// A result with no source size, that is not a still frame of an animation.
-    pub fn new(image: Image, is_sampled: bool) -> Self { DecodeResult { image, is_sampled, source_size: None, is_still_frame: false, is_animated: false, source: None } }
+    pub fn new(image: Image, is_sampled: bool) -> Self { DecodeResult { image, is_sampled, source_size: None, is_still_frame: false, is_animated: false, source: None, is_transformed: false } }
 }
 
 /// Turns encoded bytes into an image. Coil's `Decoder`.

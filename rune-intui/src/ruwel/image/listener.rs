@@ -32,7 +32,9 @@ pub trait RequestListener: Send + Sync {
 /// - A fetcher that returns a decoded image fires no decode events.
 /// - A step that fails fires no end event for that step; `on_error` follows.
 /// - A request with no data fires only `on_error`.
-/// - `transform_start` and `transform_end` fire once requests have transformations (#642).
+/// - A request with transformations fires `transform_start` and `transform_end` after
+///   `decode_end`, as Coil does. Rune transforms the pixels while it decodes them (#709), so the
+///   time between the two means nothing. On the web the image can still be pending.
 /// - A cancelled request fires `on_cancel` in place of `on_success` or `on_error`. A request
 ///   cancelled while queued fires only `on_cancel`.
 ///
@@ -49,7 +51,7 @@ pub trait EventListener: Send + Sync {
     fn fetch_end(&self, _request: &ImageRequest, _fetcher: &dyn Fetcher, _options: &Options, _result: Option<&FetchResult>) {}
     fn decode_start(&self, _request: &ImageRequest, _decoder: &dyn Decoder, _options: &Options) {}
     fn decode_end(&self, _request: &ImageRequest, _decoder: &dyn Decoder, _options: &Options, _result: Option<&DecodeResult>) {}
-    fn transform_start(&self, _request: &ImageRequest, _input: &Image) {}
+    fn transform_start(&self, _request: &ImageRequest) {}
     fn transform_end(&self, _request: &ImageRequest, _output: &Image) {}
     fn on_success(&self, _request: &ImageRequest, _result: &SuccessResult) {}
     fn on_error(&self, _request: &ImageRequest, _result: &ErrorResult) {}

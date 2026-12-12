@@ -5,6 +5,7 @@
 //! - [`ImageLoader`]: runs a request through the [`Interceptor`] chain and the engine.
 //! - [`ComponentRegistry`]: mappers, keyers, fetcher factories and decoder factories.
 //! - [`EventListener`]: hears every step of every request.
+//! - [`Transformation`]: changes a decoded image's pixels.
 //! - [`ImageSlot`]: where a result lands, in place of Coil's `Target`.
 //!
 //! Requests run on the loader's workers, off the UI thread (#645). A worker writes each result into
@@ -24,6 +25,7 @@ mod request;
 mod result;
 pub mod sizing;
 mod slot;
+mod transform;
 #[cfg(test)]
 mod tests;
 
@@ -45,3 +47,4 @@ pub use request::{DEFAULT_PRIVATE_HEADERS, CachePolicy, Dimension, DynValue, Ext
 pub use result::{DataSource, ErrorResult, ImageResult, LoadError, SuccessResult};
 pub use sizing::{ANIMATE, DEFAULT_MAX_SIZE, MAX_SIZE};
 pub use slot::{ImageSlot, ImageState, SlotSnapshot};
+pub use transform::{Bitmap, Transformation};

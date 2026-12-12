@@ -85,7 +85,7 @@ fn coil_is_cache_value_valid_one_pixel_off() {
 }
 
 /// `isCacheValueValid - transformation that reduces size of output bitmap`. A key with a size,
-/// which #642 adds for transformations, is valid only for exactly that size.
+/// which a request with transformations has, is valid only for exactly that size.
 #[test]
 fn coil_a_key_with_a_size_matches_only_that_size() {
     let key = MemoryCacheKey::new("key").with_extra(EXTRA_SIZE, size_text(Size::new(1000, 500)));
@@ -759,7 +759,7 @@ impl DecoderFactory for TableDecoders {
 impl Decoder for TableDecoder {
     fn decode(&mut self) -> Result<Option<DecodeResult>, LoadError> {
         let image = IMAGES.lock().unwrap()[self.0].clone();
-        Ok(Some(DecodeResult { image, is_sampled: false, source_size: None, is_still_frame: false, is_animated: false, source: None }))
+        Ok(Some(DecodeResult { image, is_sampled: false, source_size: None, is_still_frame: false, is_animated: false, source: None, is_transformed: false }))
     }
 }
 

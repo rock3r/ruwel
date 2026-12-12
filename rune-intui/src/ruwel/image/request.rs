@@ -3,6 +3,7 @@
 use super::components::{DecoderFactory, FetcherFactory};
 use super::listener::RequestListener;
 use super::memory::MemoryCacheKey;
+use super::transform::Transformation;
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -263,6 +264,9 @@ pub struct ImageRequest {
     pub fetcher_factory: Option<Arc<dyn FetcherFactory>>,
     /// A decoder factory that goes first, for this request only.
     pub decoder_factory: Option<Arc<dyn DecoderFactory>>,
+    /// Changes to the decoded pixels, in the order they run. Two lists are equal when their cache
+    /// keys are.
+    pub transformations: Vec<Arc<dyn Transformation>>,
     /// Values that components read.
     pub extras: Extras,
     /// A listener for this request only. Not part of equality.
@@ -293,6 +297,7 @@ impl ImageRequest {
             body: None,
             fetcher_factory: None,
             decoder_factory: None,
+            transformations: Vec::new(),
             extras: Extras::default(),
             listener: None,
         }
@@ -436,6 +441,12 @@ impl ImageRequest {
         self.decoder_factory = Some(factory);
         self
     }
+    /// Changes the decoded pixels, in order. Coil's `ImageRequest.Builder.transformations`. An
+    /// animated source gives its first frame, whatever [`animate`](Self::animate) says.
+    pub fn transformations(mut self, transformations: impl IntoIterator<Item = Arc<dyn Transformation>>) -> Self {
+        self.transformations = transformations.into_iter().collect();
+        self
+    }
     /// The largest size the image decodes to. Coil's `maxBitmapSize`, 4096 × 4096 by default
     /// ([`DEFAULT_MAX_SIZE`](super::DEFAULT_MAX_SIZE)). It limits the result, not the memory that
     /// a decode uses on its way. Stored as the [`MAX_SIZE`](super::MAX_SIZE) extra.
@@ -500,6 +511,7 @@ impl PartialEq for ImageRequest {
             && self.body == other.body
             && same_factory(&self.fetcher_factory, &other.fetcher_factory, |f| f.identity())
             && same_factory(&self.decoder_factory, &other.decoder_factory, |f| f.identity())
+            && self.transformations == other.transformations
             && self.extras == other.extras
     }
 }
@@ -517,6 +529,7 @@ impl fmt::Debug for ImageRequest {
             .field("header_names", &self.headers.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>())
             .field("has_fetcher_factory", &self.fetcher_factory.is_some())
             .field("has_decoder_factory", &self.decoder_factory.is_some())
+            .field("transformations", &self.transformations)
             .finish_non_exhaustive()
     }
 }
@@ -537,6 +550,9 @@ pub struct Options {
     pub method: String,
     pub headers: Vec<(String, String)>,
     pub body: Option<Arc<[u8]>>,
+    /// The request's transformations. A decoder runs them and sets
+    /// [`DecodeResult::is_transformed`](super::DecodeResult::is_transformed).
+    pub transformations: Vec<Arc<dyn Transformation>>,
     pub extras: Extras,
     /// Set when the request is cancelled. A fetcher or decoder that runs for a long time reads it
     /// and stops early (#645). Coil cancels the coroutine instead.
@@ -557,6 +573,7 @@ impl Options {
             method: request.method.clone(),
             headers: request.headers.clone(),
             body: request.body.clone(),
+            transformations: request.transformations.clone(),
             extras: request.extras.clone(),
             cancel: super::CancelToken::new(),
         }

@@ -25,6 +25,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-whole-pixel-widths.patch` | `rune::text::set_whole_pixel_widths`: text widths rounded up to whole device pixels, as Compose sizes a paragraph (#532) |
 | `rune-popup-headless.patch` | A headless run that stands in for a native popup host (`--popup-screen MARGIN`): popups placed on a virtual screen, not drawn by the window, and written by `--snap` as frames of their own with `<snap>.popups.json` (#389), and dismissed as `ParentDeactivated` when the script takes the focus away (#623) |
 | `rune-popup-outside-click.patch` | `El::on_any_release`, and `PopupInput::AfterClick`: a popup the app dismisses itself after a click outside it, as Jewel's native popups are (#389) |
+| `rune-image-loader.patch` | `ImageCache::load_transformed`: an app's function changes a decoded image's pixels before the mips, for Coil's `Transformation` (#709) |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -1235,3 +1236,24 @@ tests.rs, thumbnails_tests.rs}`.
   `appsink` (`sync=false`) with `videoflip` auto-rotation, outputting NV12 `ByteFrame` for even
   dimensions (BGRA fallback for odd dimensions).
 
+## rune-image-loader.patch
+
+Ruwel's image loader needs Coil's `Transformation`: a step that changes the decoded pixels (#709).
+Rune decodes, scales and builds the mips in one step, and gives no pixels in between.
+
+The patch adds `ImageCache::load_transformed` and the type `PixelTransform`. It loads like
+`ImageCache::load_scaled`, and also takes a key and a function. The function gets the width, the
+height and the straight-alpha sRGB RGBA8 pixels, and returns new ones. It runs after EXIF
+orientation, ICC conversion and scaling, and before the mips. An animated source gives its first
+frame.
+
+- `lib.rs`: `Input::EncodedScaled` carries the function, and `decode_scaled` calls it. The key and
+  its length are part of the image's identity.
+- An SVG keeps its document size as the intrinsic size while the function keeps the pixel size.
+- A panic in the function fails that image on native, like a panic in a codec.
+- `from_url.rs`: on the web, `land_in_slices` calls the function on the pixels that the browser
+  decoded. It runs on the main thread.
+- `load_scaled` passes no function, so it does what it did.
+- `transform_tests.rs` is the patch's own file. `lib.rs`, `from_url.rs` and `icc_tests.rs` change in
+  lines that `rune-web-animated-images.patch` also touches or sits next to, so the patch goes on
+  after it.

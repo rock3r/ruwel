@@ -84,6 +84,7 @@ A request carries:
 | `partition` | none | Keeps one user's results away from another's. It is part of every memory cache key, so a request never gets an image that another partition cached. Private headers add to it (see [Partitions](#partitions)) |
 | `method`, `body`, headers | `GET`, none, none | The HTTP request. A fetcher reads them from its `Options`. Only a `GET` with no body uses the caches by default |
 | `animate` | `false` | Plays an animated image. The memory cache keeps a still result apart from an animated one |
+| `transformations` | empty | Changes to the decoded pixels, in order (see [Transform the pixels](#transform-the-pixels)) |
 | `fetcher_factory`, `decoder_factory` | none | A factory that goes before the loader's own, for this request only |
 | `extras` | empty | Values that components read, by `ExtraKey`. `max_size` and `animate` are extras |
 | `listener` | none | Hears this request's start, success and error |
@@ -242,6 +243,46 @@ Some examples, for a target of 100 × 100 px:
 | JPEG stored 400 × 200, EXIF "turn 90°" | `Fit`, either | 50 × 100, upright |
 | SVG with `viewBox="0 0 16 8"` | `Fit`, either | 100 × 50 |
 
+### Transform the pixels
+
+A `Transformation` changes a decoded image's pixels, as Coil's does. A request runs its
+transformations in order:
+
+```rust
+use ruwel::image::{Bitmap, Transformation};
+
+struct Grayscale;
+impl Transformation for Grayscale {
+    fn cache_key(&self) -> String { "grayscale".into() }
+    fn transform(&self, mut input: Bitmap, _size: Size) -> Bitmap {
+        for p in input.rgba.as_chunks_mut::<4>().0 {
+            let luma = (p[0] as f32 * 0.2126 + p[1] as f32 * 0.7152 + p[2] as f32 * 0.0722).round() as u8;
+            p[..3].fill(luma);
+        }
+        input
+    }
+}
+
+let request = ImageRequest::new(url).transformations([Arc::new(Grayscale) as Arc<dyn Transformation>]);
+```
+
+`transform` gets the image after scaling, upright, as straight-alpha sRGB. It also gets the
+request's target size. It can return an image of another size.
+
+The rules:
+
+- **The cache key** must name the transformation and all its parameters, such as `blur:8`. Two
+  transformations with the same key share cached images.
+- **Animations.** An animated source gives its first frame, also with `animate(true)`.
+- **Threads.** On native, `transform` runs on one of Rune's decoder threads. On the web it runs on
+  the main thread, so a slow one stops the page.
+- **Decoders.** The `RuneDecoder` runs transformations. A request fails with
+  `LoadError::Transform` when a custom decoder does not run them, or when a fetcher returns an
+  image that is already decoded. A custom decoder reads `options.transformations` and sets
+  `DecodeResult::is_transformed`.
+- **Errors.** A result fails the request when a side is 0 or over 8192 pixels, or when the number
+  of bytes does not match the size. So does a panic, on native.
+
 ### A request's own factory
 
 ```rust
@@ -284,7 +325,7 @@ These values are not kept in the strong level, only in the weak one:
   `animate(true)` it counts as playing.
 
 A cached value answers a request only when it gives what a fresh load of that request would give.
-Ruwel checks this in two ways, depending on what the decoder reported.
+Ruwel checks this in three ways, depending on the request and on what the decoder reported.
 
 **The decoder reported its source.** Ruwel's own decoder reports the source it planned from
 (`DecodeResult::source`). The cache then plans a fresh decode with the decoder's own rule
@@ -295,6 +336,9 @@ and `animate`. The cached value answers only when both of these hold:
   still image;
 - the fresh decode would give the same size, within one pixel. For an inexact request, the value
   may also be larger, as Coil's `Precision.INEXACT` allows.
+
+**The request has transformations.** The key holds everything that decides the decode (see
+[Pixel transformations](#pixel-transformations)), so the value answers when the keys are equal.
 
 **The decoder did not report a source.** This happens for a fetcher's own image, a custom
 decoder, and a format whose header Ruwel cannot read. The cache then uses Coil's rules
@@ -312,8 +356,7 @@ decoder, and a format whose header Ruwel cannot read. The cache then uses Coil's
 `Scale` decides which side these rules compare, as in Coil. `max_size` limits only a defined side,
 as the decoder does.
 
-In both cases, a key with a size (for transformations, #709) answers only that exact size, and a
-value with `Vary` hashes answers only a request with equal hashes.
+In every case, a value with `Vary` hashes answers only a request with equal hashes.
 
 The test `cache_warmth_never_changes_what_a_request_gives` checks the first case end to end. It
 loads every ordered pair of 15 request rows, with animation off and on, for a still PNG, an
@@ -344,6 +387,8 @@ A memory cache key holds:
 - the declared `identity()` of a request's own fetcher and decoder factories, as the extras
   `ruwel#fetcher` and `ruwel#decoder`;
 - `ruwel#animated` for a request with animation on;
+- the transformations, the target size and the decode settings of a request with transformations
+  (see [Pixel transformations](#pixel-transformations));
 - the request's partition.
 
 Some requests do not use the memory cache. They get no key and fire no key events:
@@ -545,17 +590,21 @@ second GIF has a maximum size of 64 px, so it loads as a still first frame.
 
 ![The sizing row: five sources with their source and loaded sizes](img/image-loading-sizes.png)
 
-The last row loads one image of each local kind through the built-in fetchers: a JPEG file from the
+The next row loads one image of each local kind through the built-in fetchers: a JPEG file from the
 temporary folder, PNG bytes, an SVG in a percent-encoded `data:` URL, and the showcase's own icon
 as an embedded resource. Each tile says where its image came from.
 
 ![The local data row: a file from disk, and bytes, a data: URL and a resource from memory](img/image-loading-local.png)
 
+The last row has a transformation picker: none, grayscale, blur, or both in that order.
+
+![The transformed row, with the grayscale and the blur](img/image-loading-transformed.png)
+
 | Loading | Done | Cancelled | From the cache |
 | --- | --- | --- | --- |
 | ![Red and Green load with spinners; Blue waits in the queue](img/image-loading-loading.png) | ![All three images loaded, with their events in the log](img/image-loading-done.png) | ![All three requests cancelled; the log shows onCancel for each](img/image-loading-cancelled.png) | ![The second Load: all three images from the memory cache, with 3 hits](img/image-loading-cached.png) |
 
-The scenes are `image-loading` (the sizing row), `image-loading-loading`, `image-loading-done`,
+The scenes are `image-loading` (the sizing row), `image-loading-transformed`, `image-loading-loading`, `image-loading-done`,
 `image-loading-cancelled`, `image-loading-cached` and `image-loading-done-dark`:
 
 ```sh
@@ -611,6 +660,7 @@ Each step is one function:
 | Fetch loop | `intercept.rs`, `execute` | `intercept/EngineInterceptor.kt:153-184` |
 | Decoded fetch result skips decoders | `intercept.rs`, `execute` | `intercept/EngineInterceptor.kt:133-140` |
 | Decode loop | `intercept.rs`, `decode` | `intercept/EngineInterceptor.kt:186-219` |
+| Transformations | `decoder.rs`, `RuneDecoder::load_scaled`; `transform.rs` | `intercept/EngineInterceptor.kt:147-149` |
 | Built-in fetchers after the app's | `components.rs`, `new_fetcher` | `RealImageLoader.kt:293-302` |
 | Files, bytes, `data:` URLs | `fetch.rs`, `FileFetcher`, `BytesFetcher`, `DataUrlFetcher` | `fetch/FileUriFetcher.kt`, `fetch/ByteArrayFetcher.kt`, `fetch/DataUriFetcher.kt` |
 | Default keys | `fetch.rs`, `local_key` | `key/FileUriKeyer.kt`, `key/UriKeyer.kt`, `map/PathMapper.kt` |
@@ -783,6 +833,7 @@ For a request with a keyer, a fetcher and a decoder:
 | Memory cache miss | `onStart`, `resolveSizeStart`, `resolveSizeEnd`, `mapStart`, `mapEnd`, `keyStart`, `keyEnd`, `fetchStart`, `fetchEnd`, `decodeStart`, `decodeEnd`, `onSuccess` |
 | Memory cache hit | `onStart`, `resolveSizeStart`, `resolveSizeEnd`, `mapStart`, `mapEnd`, `keyStart`, `keyEnd`, `onSuccess` |
 | The fetcher fails | `onStart`, `resolveSizeStart`, `resolveSizeEnd`, `mapStart`, `mapEnd`, `keyStart`, `keyEnd`, `fetchStart`, `onError` |
+| Miss, with transformations | as a miss, with `transformStart`, `transformEnd` after `decodeEnd` |
 | Null data | `onError` |
 | Cancelled while queued | `onCancel` |
 | Cancelled while running | the events up to the step that was running, then `onCancel` |
@@ -804,8 +855,26 @@ Coil's. Each test names the Coil lines it follows.
 
 ### Pixel transformations
 
-Ruwel has no pixel transformations yet. #642 measured how to build Coil's `Transformation`, and #709
-builds the chosen design: **a Rune hook that runs on the decoded sRGB pixels, before the mips**.
+A request's transformations run inside Rune's decode: **a Rune hook runs them on the decoded sRGB
+pixels, before the mips**. The hook is `ImageCache::load_transformed`, from
+`rune-image-loader.patch` (see [RUNE_PATCHES.md](RUNE_PATCHES.md)). On the web the browser decodes
+most formats; Rune calls the hook when those pixels arrive, so they transform too.
+
+The memory cache key of a request with transformations holds everything that decides its pixels:
+
+- each transformation's cache key, in order, as `ruwel#transformation_0`, `ruwel#transformation_1`
+  and so on;
+- the target size, as `ruwel#size`;
+- the scale, the precision and the maximum size, as `ruwel#decode`. Coil's key does not have
+  these. A transformation can change the image's size, so Ruwel cannot check a cached image by it.
+
+Rune's own image cache also gets the target size and the keys, so two requests share pixels only
+when both match.
+
+The tests compare a grayscale and a blur with what Coil 3.2.0 gives. The Gradle project
+`coil-oracle` makes those images, in `rune-intui/tests/data/coil-transformations`.
+
+#642 measured the designs before #709 built this one.
 
 The two designs, and a third that the measurement added:
 
@@ -842,15 +911,13 @@ The other results:
 - **Against Coil 3.2.0.** With the same transformations, opaque PNG and JPEG images without a
   profile differ by at most 2 levels, with EXIF orientation too. Other differences are there
   before any transformation: SVG edges, translucent pixels, and Display P3 images, where Coil gives
-  the transformation pixels with no conversion and no colour space. This was a one-off comparison,
-  because the oracle does not have Coil yet.
+  the transformation pixels with no conversion and no colour space.
 
 The hook wins because it is as fast or faster at full size, keeps an SVG's size, and needs no second
 set of codecs. Own decode would need its own AVIF and ICC crates and Rune's decode limits.
 
-The hook was measured on native only. On the web the browser decodes most formats and Rune builds
-the mips in slices, so #709 must add the hook there too. The prototype and the benchmark are on the
-unmerged branch `agent/642-prototype`.
+The measurement was on native only. The prototype and the benchmark are on the unmerged branch
+`agent/642-prototype`.
 
 ### Differences from Coil 3.2.0
 
@@ -885,7 +952,9 @@ unmerged branch `agent/642-prototype`.
 | The weak level keeps one value for each key, and drops dead entries every 10 writes. Coil's weak cache can keep several images for one key | One value is enough without hardware bitmaps or several sizes in flight | #627 |
 | No `allowHardware` check in the size rules | Ruwel has no hardware bitmaps | #627 |
 | When the decoder reports its source, the cache plans a fresh decode and reuses a value only if the fresh decode would give the same playback and size. Coil 3.2.0 compares sizes only, with `maxBitmapSize` applied to bitmaps and after the full-size shortcut | A hit must give what a fresh load gives. Coil's size rules let a cached value ignore `max_size`, an SVG's limit or the playback rule | #627 |
-| No transformations, so `transformStart` and `transformEnd` never fire | Pixel transformations are deferred | #709 |
+| `transformStart` has no input image, and fires only once the transformed image is there. So the time to `transformEnd` means nothing, and a transformation that fails fires neither | Rune transforms the pixels while it decodes them | #709 |
+| A transformation of a source with an ICC profile gets sRGB pixels. Coil gives it unconverted pixels, with no colour space | Rune converts every source to sRGB | #709 |
+| A request with transformations fails when its image comes decoded from a fetcher, or from a decoder that does not run them. Coil transforms any bitmap | Reading Rune's pixels back loses colour on translucent images | #709 |
 | A cancel reports `Cancelled` to the slot. Coil does not tell the target | A view must stop its loading indicator | #645 |
 | A request cancelled while queued fires `onCancel` with no `onStart`. In Coil, an enqueued request starts on the main thread at once, so its `onStart` fires first | Listeners run on the workers, never on the UI thread; a queued request has not started | #645 |
 | `execute` returns `LoadError::Cancelled`. Coil throws a `CancellationException` | Rust has no exceptions | #645 |

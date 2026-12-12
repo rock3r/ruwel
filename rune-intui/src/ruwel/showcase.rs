@@ -1546,6 +1546,7 @@ const SCENES: &[Scene] = &[
     ("media", |s| s.section = MEDIA),
     ("media-dark", |s| { s.section = MEDIA; s.mode = Mode::Dark }),
     ("image-loading", |s| { s.section = IMAGE_LOADING; s.image_loading.show_sizes() }),
+    ("image-loading-transformed", |s| { s.section = IMAGE_LOADING; s.image_loading.pick_transform(3); s.image_loading.show_sizes() }),
     ("image-loading-loading", |s| { s.section = IMAGE_LOADING; s.image_loading.stage(image_loading::Stage::Loading) }),
     ("image-loading-done", |s| { s.section = IMAGE_LOADING; s.image_loading.stage(image_loading::Stage::Done) }),
     ("image-loading-cancelled", |s| { s.section = IMAGE_LOADING; s.image_loading.stage(image_loading::Stage::Cancelled) }),

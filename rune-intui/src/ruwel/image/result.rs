@@ -37,6 +37,9 @@ pub enum LoadError {
     NotFound(String),
     /// A decoder failed.
     Decode(String),
+    /// The request has transformations, but the fetcher or the decoder that made the image did not
+    /// run them (#709).
+    Transform(String),
     /// An interceptor broke a rule of the chain, such as setting the data to null.
     Interceptor(String),
     /// The request was cancelled, or the loader shut down. Only `execute` returns it; Coil throws a
@@ -55,6 +58,7 @@ impl fmt::Display for LoadError {
             LoadError::Fetch(m) => write!(f, "fetch failed: {m}"),
             LoadError::NotFound(what) => write!(f, "not found: {what}"),
             LoadError::Decode(m) => write!(f, "decode failed: {m}"),
+            LoadError::Transform(m) => write!(f, "transform failed: {m}"),
             LoadError::Interceptor(m) => write!(f, "interceptor error: {m}"),
             LoadError::Cancelled => write!(f, "the request was cancelled"),
             LoadError::Dispatch(m) => write!(f, "dispatch failed: {m}"),
@@ -88,7 +92,8 @@ pub struct SuccessResult {
     /// cache hit and for a fetcher's own image.
     pub source_size: Option<[u32; 2]>,
     /// True when the source is animated and the image is its first frame only: animation was off,
-    /// or the source did not fit the target and the maximum size (#628).
+    /// the source did not fit the target and the maximum size (#628), or the request has
+    /// transformations (#709).
     pub is_still_frame: bool,
     /// The memory cache's value for this image, when the cache has it. While the result, or a
     /// slot that shows it, holds this, the cache's weak level still finds the image after the

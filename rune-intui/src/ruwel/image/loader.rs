@@ -223,7 +223,7 @@ impl ImageLoader {
             None if !self.0.components.has_keyers() => super::fetch::local_key(&request.data, &request.extras, false)?,
             None => return None,
         };
-        let key = intercept::full_key(request, base);
+        let key = intercept::full_key(request, base, size);
         let TryGet::Hit(value) = self.memory_cache()?.try_get(&key) else { return None };
         if !value.vary.is_empty() || !memory::is_valid(request, &key, &value, size, request.scale) {
             return None;

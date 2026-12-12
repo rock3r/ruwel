@@ -32,6 +32,8 @@ mod sizing_tests;
 mod memory;
 #[path = "fetch_tests.rs"]
 mod fetch;
+#[path = "transform_tests.rs"]
+mod transform;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -75,6 +77,8 @@ impl EventListener for Recorder {
     fn decode_end(&self, _: &ImageRequest, d: &dyn Decoder, _: &Options, r: Option<&DecodeResult>) {
         self.push(format!("decodeEnd({}, {})", short(d.name()), if r.is_some() { "result" } else { "null" }));
     }
+    fn transform_start(&self, _: &ImageRequest) { self.push("transformStart"); }
+    fn transform_end(&self, _: &ImageRequest, _: &Image) { self.push("transformEnd"); }
     fn on_success(&self, _: &ImageRequest, r: &SuccessResult) { self.push(format!("onSuccess({:?})", r.data_source)); }
     fn on_error(&self, _: &ImageRequest, r: &ErrorResult) { self.push(format!("onError({:?})", r.error)); }
     fn on_cancel(&self, _: &ImageRequest) { self.push("onCancel"); }

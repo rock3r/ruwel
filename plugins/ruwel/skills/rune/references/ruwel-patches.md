@@ -61,3 +61,5 @@ in an unpatched upstream `rune` checkout. Always note when code relies on a patc
   `ImageDecoder` (with 256 MiB mip-chain budget degradation, `createImageBitmap` fallback, and reduced-motion freeze).
 - **`rune-linux-video.patch`:** Adds Linux `rune::Player` (video/audio) and `rune::Thumbnails` via runtime `dlopen`
   of system GStreamer 1.x with zero build-time C dependencies.
+- **`rune-image-loader.patch`:** `ImageCache::load_transformed` runs an app's function on a decoded image's
+  sRGB pixels before the mips, for Ruwel's `image::Transformation`.

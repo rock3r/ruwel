@@ -9,6 +9,7 @@ use super::listener::EventListener;
 use super::memory::{self, EXTRA_ANIMATED, EXTRA_DECODER, EXTRA_FETCHER, MemoryCacheKey, MemoryCacheValue, VaryHashes};
 use super::request::{ImageData, ImageRequest, Options, Size};
 use super::result::{DataSource, ErrorResult, ImageResult, LoadError, SuccessResult};
+use super::transform;
 use rune::Image;
 use std::sync::Arc;
 
@@ -182,8 +183,8 @@ pub(super) fn may_use_memory_cache(request: &ImageRequest) -> bool {
 }
 
 /// The full key for `base`: the request's key extras, its own factories' declared identities, its
-/// animation setting and its partition. The engine and the fast path both build keys here.
-pub(super) fn full_key(request: &ImageRequest, base: String) -> MemoryCacheKey {
+/// animation setting, its transformations and its partition. `size` is the resolved size. The engine and the fast path both build keys here.
+pub(super) fn full_key(request: &ImageRequest, base: String, size: Size) -> MemoryCacheKey {
     let mut extras = request.memory_cache_key_extras.clone();
     if let Some(id) = request.fetcher_factory.as_ref().and_then(|f| f.identity()) {
         extras.insert(EXTRA_FETCHER.into(), id);
@@ -194,6 +195,7 @@ pub(super) fn full_key(request: &ImageRequest, base: String) -> MemoryCacheKey {
     if request.extras.get(&super::sizing::ANIMATE) {
         extras.insert(EXTRA_ANIMATED.into(), "true".into());
     }
+    transform::add_key_extras(&mut extras, request, size);
     MemoryCacheKey { key: base, extras, partition: request.partition.clone() }
 }
 
@@ -209,12 +211,12 @@ fn memory_cache_key(loader: &ImageLoader, request: &ImageRequest, mapped: &Image
         return None;
     }
     if let Some(key) = &request.memory_cache_key {
-        return Some(full_key(request, key.clone()));
+        return Some(full_key(request, key.clone(), options.size));
     }
     listener.key_start(request, mapped);
     let key = loader.components().key(mapped, options);
     listener.key_end(request, key.as_deref());
-    key.map(|key| full_key(request, key))
+    key.map(|key| full_key(request, key, options.size))
 }
 
 /// The fetched and decoded image. Coil's `ExecuteResult`.
@@ -266,12 +268,14 @@ fn execute(loader: &ImageLoader, request: &ImageRequest, mapped: &ImageData, opt
         // A fetcher's own image does not say whether it plays. With animation on, the cache treats
         // it as animated, so it never counts bytes it cannot see (#627).
         FetchResult::Image { image, is_sampled, data_source } => {
+            if !request.transformations.is_empty() {
+                return Err(LoadError::Transform("the fetcher returned a decoded image, and transformations run while one decodes".into()));
+            }
             let is_animated = request.extras.get(&super::sizing::ANIMATE);
             Ok(Executed { image, is_sampled, data_source, disk_cache_key: None, source_size: None, is_still_frame: false, is_animated, is_vector: false, vary: Vary::None, source: None })
         }
         FetchResult::Source(source) => decode(loader, components, request, mapped, &source, options, listener),
     }
-    // #642 adds transformations here (`EngineInterceptor.kt:147-149`).
 }
 
 /// Try each factory's decoder until one returns an image (`EngineInterceptor.kt:186-219`).
@@ -296,9 +300,17 @@ fn decode(
         listener.decode_start(request, &*decoder, options);
         let result = decoder.decode()?;
         listener.decode_end(request, &*decoder, options, result.as_ref());
-        if let Some(result) = result {
-            break result;
+        let Some(result) = result else { continue };
+        // Coil transforms the image here (`EngineInterceptor.kt:147-149`). The decoder already has
+        // (#709), so both events fire now, once, whatever decoders declined before.
+        if !request.transformations.is_empty() {
+            if !result.is_transformed {
+                return Err(LoadError::Transform(format!("{} does not run transformations", decoder.name())));
+            }
+            listener.transform_start(request);
+            listener.transform_end(request, &result.image);
         }
+        break result;
     };
     // Coil takes the disk cache key from a file source (`EngineInterceptor.kt:217`). Its file
     // fetchers give none, and Ruwel's reads a file into bytes (#630). The disk cache (#632) adds it.
@@ -307,6 +319,6 @@ fn decode(
     };
     let ImageSource::Bytes(bytes) = &source.source;
     let is_vector = super::sizing::is_svg_mime(source.mime_type.as_deref()) || super::sizing::sniff_svg(bytes);
-    let DecodeResult { image, is_sampled, source_size, is_still_frame, is_animated, source: planned } = decoded;
+    let DecodeResult { image, is_sampled, source_size, is_still_frame, is_animated, source: planned, .. } = decoded;
     Ok(Executed { image, is_sampled, data_source: source.data_source, disk_cache_key, source_size, is_still_frame, is_animated, is_vector, vary: source.vary.clone(), source: planned })
 }

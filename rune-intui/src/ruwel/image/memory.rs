@@ -28,7 +28,7 @@ pub const EXTRA_FETCHER: &str = "ruwel#fetcher";
 /// A key extra with the declared identity of a request's own decoder factory.
 pub const EXTRA_DECODER: &str = "ruwel#decoder";
 /// A key extra with the target size. Coil's `coil#size`: a key that has it is valid only for that
-/// exact size. Coil adds it for a request with transformations; #642 adds transformations.
+/// exact size. The loader adds it for a request with transformations, as Coil does.
 pub const EXTRA_SIZE: &str = "ruwel#size";
 
 /// A memory cache key: the base key, its extras and the request's partition. Coil's
@@ -451,7 +451,9 @@ pub fn is_valid(request: &ImageRequest, key: &MemoryCacheKey, value: &MemoryCach
     if key_size.is_some_and(|k| *k != size_text(size)) {
         return false;
     }
-    if let Some(source) = &value.source {
+    // A transformed image's key holds everything that decides a fresh decode (`transform.rs`), and
+    // its size can differ from the decode's.
+    if let Some(source) = value.source.as_ref().filter(|_| request.transformations.is_empty()) {
         return answers_as_a_fresh_decode(request, value, source, size, scale);
     }
     if key_size.is_some() {
