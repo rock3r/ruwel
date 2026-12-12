@@ -23,6 +23,7 @@ The showcase's Dialogs page opens one from a button:
 | A window of its own | The dialog is a native popup window, as every Ruwel popup is ([popups.md](popups.md)). The system draws its shadow. | Jewel's `JDialogRenderer` |
 | Centred | The dialog sits in the middle of the window. Its position is rounded down to whole points. | Compose's `Popup(alignment = Alignment.Center)`, and `JDialogRenderer`'s rounding |
 | Modal | The content behind takes no hover, no press, no wheel and no focus. A click outside the dialog does not close it. | `PopupProperties(dismissOnClickOutside = false)` and the fixture's pointer layer |
+| Out of the accessibility tree | A screen reader reads only the dialog: what is behind it leaves the tree until it closes (anomalyco/rune#1550, #668). | Rune's modal. Jewel has no dialog, so the fixture clears the semantics behind its own |
 | First focus | The dialog focuses the control marked with `El::autofocus`, or else its first control. | The fixture's `FocusRequester` on Save |
 | Focus trap | Tab and Shift+Tab move the focus among the dialog's controls, and wrap at the ends. No key reaches the content behind. | Compose moves the focus inside the popup's own focus owner |
 | Escape | Escape closes the dialog, unless a control in it takes Escape. | `dismissOnBackPress` |
