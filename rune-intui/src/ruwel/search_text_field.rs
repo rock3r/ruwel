@@ -26,7 +26,7 @@
 use super::content::Label;
 use super::icon_button::IconButton;
 use super::icons::{IconHints, Icons};
-use super::text_field::TextField;
+use super::text_field::{Change, TextField};
 use super::{HasIx, Theme};
 use rune::{El, Key, KeyEvent, TextEdit, Tx, row};
 use std::rc::Rc;
@@ -75,6 +75,7 @@ pub struct SearchTextField<S> {
     has_history: bool,
     history_open: bool,
     access: Option<Access<S>>,
+    change: Option<Change<S>>,
     show_history: Option<Hook<S>>,
     hide_history: Option<Hook<S>>,
     fallback_key: Option<KeyHook<S>>,
@@ -86,7 +87,7 @@ impl<S: HasIx + 'static> SearchTextField<S> {
     /// clear button and no history.
     pub fn new(keys: SearchKeys) -> Self {
         SearchTextField { keys, placeholder: "Search".into(), enabled: true, error: false, decorated: false, allow_clear: true,
-                          has_history: false, history_open: false, access: None, show_history: None, hide_history: None,
+                          has_history: false, history_open: false, access: None, change: None, show_history: None, hide_history: None,
                           fallback_key: None, clear: None }
     }
     /// The text shown while the field is empty, "Search" by default.
@@ -124,6 +125,9 @@ impl<S: HasIx + 'static> SearchTextField<S> {
         self.fallback_key = Some(Rc::new(f));
         self
     }
+    /// Called after each edit that changes the text, as [`TextField::on_change`], and also when the
+    /// clear button empties the field, before [`Self::on_clear`].
+    pub fn on_change(mut self, f: impl Fn(&mut S, &str, &mut Tx) + 'static) -> Self { self.change = Some(Rc::new(f)); self }
     /// Called after the clear button empties the field, for example to show every result again.
     /// Jewel has no such parameter: a Compose app observes the field's state instead.
     pub fn on_clear(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self { self.clear = Some(Rc::new(f)); self }
@@ -131,7 +135,7 @@ impl<S: HasIx + 'static> SearchTextField<S> {
     /// The field, drawn from `edit`, the `TextEdit` that [`Self::on_edit`] returns.
     #[track_caller]
     pub fn view(self, s: &S, t: &Theme, icons: &Icons, scale: f32, edit: &TextEdit) -> El {
-        let SearchTextField { keys, placeholder, enabled, error, decorated, allow_clear, has_history, history_open, access, show_history,
+        let SearchTextField { keys, placeholder, enabled, error, decorated, allow_clear, has_history, history_open, access, change, show_history,
                               hide_history, fallback_key, clear } = self;
         let (st, tf) = (&t.search_text_field, &t.text_field);
         let (sm, gap) = (&st.metrics, st.metrics.space_between_icons);
@@ -149,15 +153,21 @@ impl<S: HasIx + 'static> SearchTextField<S> {
         let mut f = TextField::new(keys.field).placeholder(placeholder.into_owned()).enabled(enabled)
             .undecorated(!decorated).foreground(foreground).content_padding(sm.content_padding.clone()).leading(leading);
         if allow_clear && !edit.text.is_empty() {
-            let (edit_access, on_clear) = (access.clone(), clear);
+            let (edit_access, on_change, on_clear) = (access.clone(), change.clone(), clear);
             let button = IconButton::new(keys.clear, "Clear").icon(icon_key(&st.icons.clear_icon)).style(&tf.icon_button_style)
                 .on_click_tx(move |s: &mut S, tx| {
-                    if let Some(a) = &edit_access { let e = a(s); e.replace_text(""); e.set_caret(0) }
+                    if let Some(a) = &edit_access {
+                        let e = a(s);
+                        e.replace_text("");
+                        e.set_caret(0);
+                        if let Some(f) = &on_change { f(s, "", tx) }
+                    }
                     if let Some(f) = &on_clear { f(s, tx) }
                 }).view(s, t, icons, scale);
             f = f.trailing(row().pl(gap).center_y().child(button));
         }
         if let Some(a) = access { f = f.on_edit(move |s: &mut S| a(s)) }
+        if let Some(c) = change { f = f.on_change(move |s: &mut S, text, tx| c(s, text, tx)) }
         // The history button takes the focus after the text, as in Jewel: the leading slot is its
         // padding, the button and the gap.
         if has_history {
@@ -201,7 +211,7 @@ mod tests {
     use std::sync::Arc;
 
     #[derive(Default)]
-    struct Log { hides: u32, clears: u32, fallback: Vec<String>, popup_open: bool, dismissed: u32 }
+    struct Log { hides: u32, clears: u32, changes: Vec<String>, fallback: Vec<String>, popup_open: bool, dismissed: u32 }
     struct St { ix: Ix, icons: Icons, edit: TextEdit, history_asks: u32, history_open: bool, in_popup: bool, log: Log }
     impl HasIx for St {
         fn ix(&self) -> &Ix { &self.ix }
@@ -217,6 +227,7 @@ mod tests {
             .on_show_history(|s: &mut St, _| { s.history_asks += 1; s.history_open = true })
             .on_hide_history(|s: &mut St, _| { s.log.hides += 1; s.history_open = false })
             .on_clear(|s: &mut St, _| s.log.clears += 1)
+            .on_change(|s: &mut St, text, _| s.log.changes.push(text.into()))
             .on_fallback_key(|s: &mut St, k, _| {
                 s.log.fallback.push(format!("{:?}", k.key));
                 k.mods == Mods::default() && matches!(k.key, Key::Up | Key::Down | Key::Enter)
@@ -282,6 +293,33 @@ mod tests {
         let mut rt = runtime("Query");
         click(&mut rt, "q.clear");
         assert_eq!((rt.state.edit.text.as_str(), rt.state.log.clears), ("", 1));
+    }
+
+    /// `on_change` sees the user's edits and the clear button (#444).
+    #[test]
+    fn on_change_sees_edits_and_the_clear_button() {
+        let mut rt = runtime("Query");
+        click(&mut rt, "q");
+        press(&mut rt, Key::End, Mods::default());
+        press(&mut rt, Key::Backspace, Mods::default());
+        click(&mut rt, "q.clear");
+        assert_eq!(rt.state.log.changes, ["Quer", ""]);
+    }
+
+    /// Without `on_edit` the clear button empties nothing, so `on_change` hears nothing (#444).
+    #[test]
+    fn on_change_stays_quiet_when_the_field_cannot_be_edited() {
+        fn fixed(s: &St, _: &mut Cx<St>) -> El {
+            let t = Theme::light();
+            col().padding(8.0).child(SearchTextField::new(KEYS).on_change(|s: &mut St, text, _| s.log.changes.push(text.into()))
+                .view(s, &t, &s.icons, 2.0, &s.edit).w(200.0))
+        }
+        let st = St { ix: Ix::default(), icons: Icons::new(Arc::new(|| {})).blocking(), edit: TextEdit::new("Query"), history_asks: 0,
+                      history_open: false, in_popup: false, log: Log::default() };
+        let mut rt = crate::ruwel::fonts::runtime(st, fixed, (240.0, 120.0), Env::new(false, 2.0));
+        settle(&mut rt);
+        click(&mut rt, "q.clear");
+        assert_eq!((rt.state.edit.text.as_str(), rt.state.log.changes.len()), ("Query", 0));
     }
 
     /// While the history popup is open, Escape is the field's: it calls `on_hide_history` and keeps

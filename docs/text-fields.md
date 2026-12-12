@@ -32,6 +32,10 @@ TextField::new(format!("email_{row}"))
   no background of its own: the panel shows through.
 - `read_only(true)` is Jewel's `readOnly`. The field takes the focus, and its text can be
   selected and copied, but not changed. It keeps the normal colours and shows no caret.
+- `on_change(|s, text, tx| …)` is called once after each edit by the user that changes the text,
+  with the new text. The app's own changes to the `TextEdit` don't call it. A Compose app observes
+  `state.text` instead. To run a search when the typing pauses, give the text to a `rune::Latest`
+  with a `debounce`.
 - `outline` is Jewel's `Outline`: `None`, `Warning` or `Error`.
 - `on_submit` is Jewel's `onKeyboardAction`: it is called when Return is pressed in the focused
   field. Without it, Return presses the window's default button, as in every Rune field. In Jewel,
@@ -39,9 +43,10 @@ TextField::new(format!("email_{row}"))
   action other than `Default`, such as `ImeAction.Done`; Ruwel needs no such option.
 - `on_key_preview` sees each key of the focused field before the field's editor does, and before
   the window's `on_key` and a modal dialog's key handler. It returns true to take the key. Use it
-  for keys a form needs inside a dialog, such as Escape to clear the field.
+  for keys a form needs inside a dialog, such as Escape to clear the field. Clear it with
+  `TextEdit::clear`: a new `TextEdit` in its place loses the focus.
 
-A disabled field calls neither hook.
+A disabled field calls none of these hooks.
 
 `text_field` and `text_field_with_menu` are the older forms. Their keys and placeholders are
 `&'static str`. Their binding may be a closure that captures what it needs, such as the row the
@@ -103,8 +108,8 @@ It works as Jewel 0.43's does:
 
 - It is undecorated by default, as Jewel's is: no background, border or focus outline, and the
   icons sit at its edges. `decorated(true)` draws the text field's box around it.
-- The clear button empties the field, and hides with the text. `on_clear` is called after it
-  empties the field. The clear button of a disabled field stays enabled, as Jewel's does: it takes
+- The clear button empties the field, and hides with the text. `on_change` is called then too, as
+  for an edit, and after it `on_clear`. The clear button of a disabled field stays enabled, as Jewel's does: it takes
   the focus, the pointer and assistive technology's press, and the accessibility tree reads it as
   enabled while the field reads as disabled (#669).
 - Escape never clears the field. The field takes Escape only while the app's history popup is open

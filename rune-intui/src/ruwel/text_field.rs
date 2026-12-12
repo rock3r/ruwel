@@ -35,6 +35,8 @@ impl Outline {
 type Access<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut TextEdit>;
 /// A submit hook: Return in the field.
 type Submit<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
+/// A change hook: the state and the field's new text.
+pub(crate) type Change<S> = Rc<dyn Fn(&mut S, &str, &mut Tx)>;
 /// A key preview hook: sees each key of the focused field before the editor, and takes it by
 /// returning true.
 type KeyPreview<S> = Rc<dyn Fn(&mut S, &KeyEvent, &mut Tx) -> bool>;
@@ -58,6 +60,7 @@ pub struct TextField<S> {
     read_only: bool,
     outline: Outline,
     access: Option<Access<S>>,
+    change: Option<Change<S>>,
     submit: Option<Submit<S>>,
     key_preview: Option<KeyPreview<S>>,
     leading: Option<Slot>,
@@ -82,7 +85,7 @@ impl<S: HasIx + 'static> TextField<S> {
     /// A field with the key `key`, enabled, editable once it has [`TextField::on_edit`], with no
     /// placeholder and no outline.
     pub fn new(key: impl Into<String>) -> Self {
-        TextField { key: key.into(), placeholder: String::new(), enabled: true, read_only: false, outline: Outline::None, access: None, submit: None, key_preview: None,
+        TextField { key: key.into(), placeholder: String::new(), enabled: true, read_only: false, outline: Outline::None, access: None, change: None, submit: None, key_preview: None,
                     leading: None, trailing: None, area: false, scale: 1.0, undecorated: false, foreground: None, content_padding: None,
                     leading_width: None }
     }
@@ -114,6 +117,11 @@ impl<S: HasIx + 'static> TextField<S> {
         self.access = Some(Rc::new(f));
         self
     }
+    /// Called once after each edit by the user that changes the text, with the new text: typing,
+    /// deleting, a paste, a cut, undo. The app's own changes to the `TextEdit` don't call it. Jewel
+    /// has no such parameter: a Compose app observes the field's state instead
+    /// (`snapshotFlow { state.text }`).
+    pub fn on_change(mut self, f: impl Fn(&mut S, &str, &mut Tx) + 'static) -> Self { self.change = Some(Rc::new(f)); self }
     /// Jewel's `onKeyboardAction`: called when Return is pressed in the focused field. Without it,
     /// Return presses the window's default button, as Rune's fields do.
     pub fn on_submit(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self { self.submit = Some(Rc::new(f)); self }
@@ -167,7 +175,7 @@ pub fn text_field_with_menu<S: HasTextMenu>(cx: &Cx<S>, s: &S, t: &Theme, keys: 
 
 fn legacy<S: HasIx>(key: impl Into<super::UiKey>, placeholder: super::Label, enabled: bool, access: Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut TextEdit>) -> TextField<S> {
     TextField { key: key.into().into(), placeholder: placeholder.into_owned(), enabled, read_only: false, outline: Outline::None,
-                access: Some(access), submit: None, key_preview: None,
+                access: Some(access), change: None, submit: None, key_preview: None,
                 leading: None, trailing: None, area: false, scale: 1.0, undecorated: false, foreground: None, content_padding: None,
                 leading_width: None }
 }
@@ -189,7 +197,7 @@ type KeepSelection<S> = Rc<dyn Fn(&S) -> bool>;
 fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<KeepSelection<S>>, scroll: Option<&dyn Fn(El) -> El>) -> El {
     let own_menu = menu.is_some();
     let caller = std::panic::Location::caller();
-    let TextField { key, placeholder, enabled, read_only, outline, access, submit, key_preview, leading, trailing, area, scale,
+    let TextField { key, placeholder, enabled, read_only, outline, access, change, submit, key_preview, leading, trailing, area, scale,
                     undecorated, foreground, content_padding, leading_width } = f;
     // A field with no binding can't change its text: it is read-only.
     let read_only = read_only || access.is_none();
@@ -288,7 +296,11 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
         // Jewel's text area breaks the line on Return, and types a tab on Tab. So an editable area
         // takes a plain Return or Tab and inserts it, after the app's key preview, which sees
         // every key first.
-        let area_return = if area && !read_only { edit_access } else { None };
+        let area_return = if area && !read_only { edit_access.clone() } else { None };
+        // Rune tells of the edits it makes itself.
+        if let (Some(change), Some(access)) = (change.clone(), edit_access) {
+            input = input.on_input_change(move |s: &mut S, tx| changed(s, &access, &change, tx));
+        }
         if key_preview.is_some() || area_return.is_some() {
             input = input.on_input_key(move |s: &mut S, k: &KeyEvent, tx| {
                 if key_preview.as_ref().is_some_and(|f| f(s, k, tx)) { return true }
@@ -297,7 +309,10 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
                 // As Compose's multi-line field, Tab types a tab; Shift+Tab still moves the focus.
                 let typed = match k.key { rune::Key::Enter => "\n", rune::Key::Tab => "\t", _ => return false };
                 if !plain || access(s).preedit().is_some() { return false }
+                let before = access(s).text.clone();
                 access(s).insert(typed);
+                // This edit is Ruwel's, so Rune doesn't tell of it.
+                if let Some(change) = change.as_ref().filter(|_| access(s).text != before) { changed(s, access, change, tx) }
                 true
             });
         }
@@ -437,6 +452,8 @@ impl<S: HasIx + 'static> TextArea<S> {
     pub fn outline(self, outline: Outline) -> Self { TextArea(self.0.outline(outline), self.1, self.2) }
     /// As [`TextField::on_edit`].
     pub fn on_edit(self, f: impl for<'a> Fn(&'a mut S) -> &'a mut TextEdit + 'static) -> Self { TextArea(self.0.on_edit(f), self.1, self.2) }
+    /// As [`TextField::on_change`].
+    pub fn on_change(self, f: impl Fn(&mut S, &str, &mut Tx) + 'static) -> Self { TextArea(self.0.on_change(f), self.1, self.2) }
     /// As [`TextField::on_key_preview`]; it sees Return before the area breaks the line.
     pub fn on_key_preview(self, f: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static) -> Self { TextArea(self.0.on_key_preview(f), self.1, self.2) }
     /// The area, drawn from `edit`. `s` keeps the scroll offset (`HasScrolls`), and `cx` gives the
@@ -466,6 +483,12 @@ impl<S: HasIx + 'static> TextArea<S> {
         };
         field(t, f, edit, None, Some(&wrap))
     }
+}
+
+/// Calls a field's change hook with its text.
+fn changed<S>(s: &mut S, access: &Access<S>, change: &Change<S>, tx: &mut Tx) {
+    let text = access(s).text.clone();
+    change(s, &text, tx);
 }
 
 /// Collapses the selection to its end, as Compose's `collapseSelectionToMax`.
@@ -673,6 +696,65 @@ mod tests {
         rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
         rt.frame(4.0 / 60.0);
         assert_eq!((rt.state.escapes, rt.state.edit.text.as_str()), (1, ""));
+    }
+
+    /// `on_change` runs once for each edit that changes the text, and for no other key (#444). The
+    /// text area's own Return and Tab count too, and the app's changes don't.
+    #[test]
+    fn on_change_runs_once_for_each_edit() {
+        #[derive(Default)]
+        struct Changes { ix: Ix, scrolls: crate::ruwel::scrollable_container::Scrolls, edit: TextEdit, area: bool, read_only: bool, seen: Vec<String> }
+        impl HasIx for Changes {
+            fn ix(&self) -> &Ix { &self.ix }
+            fn ix_mut(&mut self) -> &mut Ix { &mut self.ix }
+        }
+        impl HasScrolls for Changes {
+            fn scrolls(&self) -> &crate::ruwel::scrollable_container::Scrolls { &self.scrolls }
+        }
+        fn changes_view(s: &Changes, cx: &mut Cx<Changes>) -> El {
+            let t = Theme::light();
+            let seen = |s: &mut Changes, text: &str, _: &mut Tx| {
+                assert_eq!(s.edit.text, text);
+                s.seen.push(text.into());
+            };
+            let field = if s.area {
+                TextArea::new(NOTES).read_only(s.read_only).on_edit(|s: &mut Changes| &mut s.edit).on_change(seen).view(s, cx, &t, &s.edit).h(64.0)
+            } else {
+                TextField::new("f").read_only(s.read_only).on_edit(|s: &mut Changes| &mut s.edit).on_change(seen).view(&t, &s.edit)
+            };
+            col().padding(8.0).child(field.w(160.0))
+        }
+        for (area, read_only) in [(false, false), (true, false), (false, true), (true, true)] {
+            let s = Changes { edit: TextEdit::new("ab"), area, read_only, ..Changes::default() };
+            let mut rt = crate::ruwel::fonts::runtime(s, changes_view, (200.0, 100.0), Env::new(false, 2.0));
+            rt.frame(0.0);
+            let key = |rt: &mut rune::Runtime<Changes>, key, cmd| {
+                rt.key(KeyEvent { key, mods: Mods { cmd, ctrl: cmd && !cfg!(target_os = "macos"), ..Mods::default() } });
+                rt.frame(1.0 / 60.0);
+                std::mem::take(&mut rt.state.seen)
+            };
+            let (none, edits): (Vec<String>, _) = (Vec::new(), !read_only);
+            let when = |yes: bool, text: &str| if yes { vec![text.to_string()] } else { Vec::new() };
+            assert_eq!(key(&mut rt, Key::Tab, false), none, "the focus");
+            assert_eq!(key(&mut rt, Key::Text("c".into()), false), when(edits, "abc"), "typing");
+            assert_eq!(key(&mut rt, Key::Left, false), none, "the caret");
+            assert_eq!(key(&mut rt, Key::Right, false), none, "the caret");
+            assert_eq!(key(&mut rt, Key::Delete, false), none, "nothing to delete");
+            assert_eq!(key(&mut rt, Key::Backspace, false), when(edits, "ab"), "deleting");
+            rt.paste("de");
+            rt.frame(1.0 / 60.0);
+            assert_eq!(std::mem::take(&mut rt.state.seen), when(edits, "abde"), "a paste");
+            assert_eq!(key(&mut rt, Key::Command('z'), true), when(edits, "ab"), "undo");
+            assert_eq!(key(&mut rt, Key::Command('a'), true), none, "select all");
+            assert_eq!(key(&mut rt, Key::Command('x'), true), when(edits, ""), "a cut");
+            assert_eq!(key(&mut rt, Key::Enter, false), when(edits && area, "\n"), "Return");
+            if area && edits {
+                assert_eq!(key(&mut rt, Key::Tab, false), when(true, "\n\t"), "Tab");
+            }
+            rt.update(|s, _| s.edit.replace_text("the app's"));
+            rt.frame(1.0 / 60.0);
+            assert_eq!(rt.state.seen, none, "the app's change");
+        }
     }
 
     #[derive(Default)]
