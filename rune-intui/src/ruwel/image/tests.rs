@@ -30,6 +30,8 @@ mod dispatch;
 mod sizing_tests;
 #[path = "memory_tests.rs"]
 mod memory;
+#[path = "disk_tests.rs"]
+mod disk;
 #[path = "fetch_tests.rs"]
 mod fetch;
 #[path = "transform_tests.rs"]

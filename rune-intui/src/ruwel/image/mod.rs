@@ -15,6 +15,8 @@
 //! See `docs/image-loading.md`.
 mod components;
 mod decoder;
+#[cfg(not(target_arch = "wasm32"))]
+mod disk;
 mod dispatch;
 mod fetch;
 mod intercept;
@@ -31,6 +33,8 @@ mod tests;
 
 pub use components::{ComponentRegistry, DecodeResult, Decoder, DecoderFactory, FetchResult, Fetcher, FetcherFactory, ImageSource, Keyer, Mapper, SourceFetchResult, UNSEEN_HEADERS, Vary};
 pub use decoder::{RuneDecoder, RuneDecoderFactory};
+#[cfg(not(target_arch = "wasm32"))]
+pub use disk::{DiskEditor, DiskSnapshot, DiskStore};
 pub use fetch::{
     ADD_LAST_MODIFIED_TO_FILE_CACHE_KEY, BytesFetcher, BytesFetcherFactory, DataUrlFetcher, DataUrlFetcherFactory, FileFetcher, FileFetcherFactory, ResourceFetcher, ResourceFetcherFactory,
     decode_data_url, mime_type_from_extension, mime_type_from_url,

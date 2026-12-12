@@ -15,13 +15,15 @@ This guide covers the first five parts:
 - [#627](https://github.com/rock3r/ruwel/issues/627): the memory cache, its keys, and the
   partitions that keep users apart;
 - [#630](https://github.com/rock3r/ruwel/issues/630): the fetchers for local data: files, bytes,
-  `data:` URLs and the app's embedded resources, with their keys and MIME types.
+  `data:` URLs and the app's embedded resources, with their keys and MIME types;
+- [#632](https://github.com/rock3r/ruwel/issues/632): the disk store. The loader does not use it yet.
 
 The code is in `rune-intui/src/ruwel/image/`. Later issues add the rest:
 
 | Issue | Adds |
 | --- | --- |
 | [#631](https://github.com/rock3r/ruwel/issues/631) | The network fetcher on native |
+| [#633](https://github.com/rock3r/ruwel/issues/633) | The disk cache and its HTTP policies |
 | [#634](https://github.com/rock3r/ruwel/issues/634) | `async_image`, presentations, and its own showcase sections |
 | [#647](https://github.com/rock3r/ruwel/issues/647) | The view that fills in `SizeSpec::FromLayout` from the element's layout |
 
@@ -812,6 +814,84 @@ The client must also pass these behaviour tests:
 - a proxy from the environment, `NO_PROXY`, and a proxy that needs a password;
 - redirects that change the host, the port or the scheme drop credentials;
 - 50 requests to one host keep the limit for each host.
+
+### The disk store
+
+`DiskStore` keeps bytes and metadata by key, in a directory (`disk.rs`). The loader does not use it
+yet: #633 puts Coil's HTTP cache policies on top of it. It is not on the web.
+
+```rust
+use ruwel::image::DiskStore;
+
+let store = DiskStore::open("/path/of/its/own")?;
+let mut editor = store.edit("https://example.com/cat.webp")?;
+editor.write_all(&body)?;
+editor.commit(&metadata)?;                  // dropping the editor instead discards it
+
+if let Some(mut snapshot) = store.get("https://example.com/cat.webp")? {
+    let (metadata, body) = (snapshot.metadata().to_vec(), snapshot.body()?);
+}
+```
+
+Each commit of a key is a new generation, in a file of its own. The directory holds:
+
+| File | What it holds |
+| --- | --- |
+| `0000000000000000`, and so on | One generation: the body, then the metadata. It never changes once it is published |
+| `journal` | A line for each generation that was published, with the lengths and checksums of its body and metadata, and a line for each key that was removed. Each line has a checksum |
+| `lock` | Locked from the first time a process opens the store until that process exits. In the process, the store opens again only when the last store, snapshot and editor are gone. Another process can open the directory only once this one exits: a child process that any thread starts holds a copy of the lock's descriptor until it runs its program, so a lock that closed with the store could stay held for a moment and fail the next open (#716) |
+
+The journal names each key by its SHA-256 hash, because a URL can hold a password.
+
+```mermaid
+flowchart TD
+    E["edit: make a new file"] --> B["write the body"]
+    B --> C{"commit?"}
+    C -- "no: the editor drops" --> X["delete the new file"]
+    C -- yes --> M["add the metadata to the file"]
+    M --> J["add a line to the journal"]
+    J --> I["the key's entry is the new file"]
+    I --> O{"does a snapshot hold<br/>the old file?"}
+    O -- no --> D["delete the old file"]
+    O -- "yes: when the last one closes" --> D
+```
+
+The journal's line is the commit. A crash before the line is whole leaves the old generation, and
+after it the new one. `open` recovers the store:
+
+```mermaid
+flowchart TD
+    L["lock the directory"] --> R["read the journal:<br/>skip a line whose checksum is wrong"]
+    R --> F["drop each entry whose file is missing<br/>or has the wrong length"]
+    F --> D["delete each generation's file<br/>that has no entry"]
+    D --> W["write a new journal<br/>and rename it into place"]
+```
+
+- The store does not flush its files to the hardware. A power cut can lose the newest entries, as
+  a cache can. A read checks the checksums, and removes a damaged entry.
+- The journal is written again when 2,000 of its lines are out of date, as in Coil's
+  `DiskLruCache`.
+- The store deletes only files with the names that it gives.
+- It has no size limit and no default directory yet. [#715](https://github.com/rock3r/ruwel/issues/715) adds them.
+
+**Why a store of Ruwel's own.** The comparison wrote 600 entries of 300 KB, 180 MB in all, then
+wrote each one again, on an M1 Max in a release build:
+
+| | Ruwel's own | `redb` 5.0.1 | `cacache` 13.1.0 |
+| --- | --- | --- | --- |
+| Publishes in one step | Yes | Yes | Yes |
+| A snapshot keeps its generation | Yes | Yes | Yes |
+| Recovers after a crash | Yes | Yes | Yes |
+| Keeps a second process out | Yes | Yes | No |
+| Mean write | 0.5 ms | 8.3 ms | 1.4 ms |
+| Mean read | 0.06 ms | 0.003 ms, from its own memory | 0.9 ms |
+| On disk after 600 entries | 180 MB | 572 MB | 180 MB |
+| On disk after each was written again | 180 MB | 572 MB | 360 MB |
+| Crates it needs | `crc32fast`, which Ruwel already builds | 1 | 72 |
+
+`redb` gives every guarantee, but its file takes three times the images' size, so a limit in bytes
+would not mean much. It also flushes each commit, which a cache does not need. `cacache` keeps the
+old copies, and lets two processes in.
 
 ### The slot
 

@@ -2987,6 +2987,7 @@ version = "0.0.1"
 dependencies = [
  "accesskit_consumer",
  "base64",
+ "crc32fast",
  "image",
  "lru",
  "moxcms",
