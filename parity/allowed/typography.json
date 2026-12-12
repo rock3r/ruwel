@@ -15,48 +15,6 @@
       },
       "reason": "typography (#595): wrapped text in some styles is half a point off Compose's (H0 and H1 first baseline, several lines of H1 and Small, JetBrains Mono without a Compose line rule), so Small's glyphs and, in the long text, the rows below H1 sit up to 2 px from Jewel's. Measured on screen at 2x in gate run 45158234049: text_mean_delta 20.22.",
       "owner": "#595"
-    },
-    {
-      "id": "ty-small-normal-text-mean-delta",
-      "check": "pixels",
-      "target": {
-        "component": "ty_small",
-        "scene": "normal",
-        "field": "text_mean_delta"
-      },
-      "allow": {
-        "max": 22.0
-      },
-      "reason": "typography (#595): wrapped text in some styles is half a point off Compose's (H0 and H1 first baseline, several lines of H1 and Small, JetBrains Mono without a Compose line rule), so Small's glyphs and, in the long text, the rows below H1 sit up to 2 px from Jewel's. Measured on screen at 2x in gate run 45158234049: text_mean_delta 19.91.",
-      "owner": "#595"
-    },
-    {
-      "id": "ty-small-real-short-text-mean-delta",
-      "check": "pixels",
-      "target": {
-        "component": "ty_small",
-        "scene": "real_short",
-        "field": "text_mean_delta"
-      },
-      "allow": {
-        "max": 22.0
-      },
-      "reason": "typography (#595): wrapped text in some styles is half a point off Compose's (H0 and H1 first baseline, several lines of H1 and Small, JetBrains Mono without a Compose line rule), so Small's glyphs and, in the long text, the rows below H1 sit up to 2 px from Jewel's. Measured on screen at 2x in gate run 45158234049: text_mean_delta 19.91.",
-      "owner": "#595"
-    },
-    {
-      "id": "ty-small-real-long-text-mean-delta",
-      "check": "pixels",
-      "target": {
-        "component": "ty_small",
-        "scene": "real_long",
-        "field": "text_mean_delta"
-      },
-      "allow": {
-        "max": 17.1
-      },
-      "reason": "typography (#595): Small (Inter 11 on 14) draws its glyph rows at 22.0 px where Skia puts them at 21.69, a fraction of a pixel lower than Jewel's. In the long text, the pixel the rows above it had too many, before several lines took Compose's height, made up for it; now that they are Compose's, Small's own offset shows. #595 tracks Small's glyph rows. Measured on screen at 2x in gate run 46476130419: text_mean_delta 15.52.",
-      "owner": "#595"
     }
   ]
 }

@@ -10,12 +10,14 @@
 //! neighbours in, while the glyphs draw where they are, unclipped. One line then takes Compose's
 //! trimmed line, 15.5 pt for Inter 13, and five lines 85.5 pt, as Jewel measures them.
 //!
-//! The top margin is half of what comes off, rounded down to whole device pixels: with it, the
-//! glyphs' rows are Jewel's, measured in the headless oracle's pixels at 2x (#331). Inter 13 on 17
-//! takes 4 px off, 2 above, and the ink of a tooltip's two lines and of a menu item's wrapped text
-//! starts and ends on Jewel's rows; Inter 12 on 15 (InfoText) takes 1 px off, 0 above, and its one
-//! and three lines do too. A top margin a pixel larger or smaller moves every glyph by that pixel.
-//! Rune draws text at whole device pixels, so the margin is rounded here rather than left to Rune.
+//! The top margin is what Rune's line puts over the font's ascent, so that the glyphs' rows are
+//! Jewel's, measured in the headless oracle's pixels at 2x (#331, #595). Rune's line layout
+//! (Parley) rounds the font's ascent and descent to whole pixels and floors the half of the
+//! leading that goes above, and Skia draws a first line's glyphs the rounded ascent below its top.
+//! Inter 13 on 17 takes 4 px off, 2 above; Inter 12 on 15 (InfoText) takes 1 px off, 0 above; and
+//! Inter 11 on 14 (Small) takes 1 px off, all of it above: 28 px hold 21 and 5 px of glyphs, and
+//! 1 px of leading goes on top. A top margin a pixel larger or smaller moves every glyph by that
+//! pixel.
 //!
 //! One line is the first and the last line at once, and Skia rounds it once, from the font's own
 //! ascent and descent, so it isn't always the first and the last less a middle one: a pixel short
@@ -35,11 +37,11 @@ pub fn wrapping_text(style: &TextStyle, scale: f32, label: impl Into<String>) ->
 /// [`wrapping_text`] for a text element built already, such as `rune::rich` with its spans and
 /// links: `style`'s font, wrapping, and Compose's line spacing at `scale`.
 pub fn wrapping(style: &TextStyle, scale: f32, el: El) -> El {
-    let Some(c) = style.compose_lines(scale) else {
+    let (Some(c), Some(extents)) = (style.compose_lines(scale), style.font_extents(scale)) else {
         // A family whose metrics Ruwel does not know: the style's line height, trimmed by Rune.
         return el.font(style.to_rune()).rounded_lines().trim_lines().wrap();
     };
-    let (top, bottom, single) = margins(&c);
+    let (top, bottom, single) = margins(&c, extents);
     // The caret and the selection keep to a single line raised above a middle one.
     let min = single.filter(|&h| h > c.middle).unwrap_or(0.0);
     let font = rune::TextStyle { line_height: c.middle / scale, ..style.to_rune() };
@@ -90,7 +92,7 @@ struct BoxedLines { middle: f32, top: f32, bottom: f32, baselines: Vec<f32> }
 
 fn boxed_lines(style: &TextStyle, scale: f32, lines: usize, boxes: &[(usize, f32)]) -> Option<BoxedLines> {
     let c = style.compose_lines(scale).filter(|_| lines > 0 && !boxes.is_empty())?;
-    let (top, _, _) = margins(&c);
+    let (top, _, _) = margins(&c, style.font_extents(scale)?);
     let last = lines - 1;
     let plain = |i: usize| if lines == 1 { c.single } else if i == 0 { c.first } else if i == last { c.last } else { c.middle };
     let (mut height, mut above, mut baselines) = (0.0, 0.0, Vec::with_capacity(lines));
@@ -109,16 +111,14 @@ fn boxed_lines(style: &TextStyle, scale: f32, lines: usize, boxes: &[(usize, f32
 /// What [`wrapping_text`] takes off above and below a paragraph laid out with Compose's middle
 /// line, in device pixels, and the height one line takes before them, where a middle line isn't
 /// it: together, the margins make the paragraph the first and the last line with middle ones
-/// between; above, half of them, rounded down, or half of one line's own where that is more. One
-/// line is a middle line before the margins, which Skia's single line can be a pixel from either
+/// between. Above, they take what Rune puts over the font's ascent (`ascent` and `descent`, from
+/// [`TextStyle::font_extents`]): Parley rounds both to whole pixels and floors the half-leading
+/// above, and Skia draws a first line's glyphs the font's ascent below its top, rounded. One line is a middle line before the margins, which Skia's single line can be a pixel from either
 /// way (`El::one_line_height`, #595).
-fn margins(c: &ComposeLines) -> (f32, f32, Option<f32>) {
+fn margins(c: &ComposeLines, (ascent, descent): (f32, f32)) -> (f32, f32, Option<f32>) {
     let one = c.first + c.last - c.middle;
     let trim = 2.0 * c.middle - c.first - c.last;
-    // Where one line is a pixel taller than the first and the last less a middle one, its glyphs
-    // sit on Jewel's rows with half of its own trim above.
-    let above = if one > c.single { c.middle - c.single } else { trim };
-    let top = (above / 2.0).floor();
+    let top = ((c.middle - ascent.round() - descent.round()) / 2.0).floor();
     let single = (one != c.single).then_some(c.middle + c.single - one);
     (top, trim - top, single)
 }
@@ -141,8 +141,9 @@ mod tests {
 
     /// The height of `n` lines in Rune, in device pixels: `n` middle lines, or the minimum height,
     /// less the margins.
-    fn rune_height(c: &ComposeLines, n: f32) -> f32 {
-        let (top, bottom, single) = margins(c);
+    fn rune_height(style: &TextStyle, scale: f32, n: f32) -> f32 {
+        let c = style.compose_lines(scale).unwrap();
+        let (top, bottom, single) = margins(&c, style.font_extents(scale).unwrap());
         (if n == 1.0 { single.unwrap_or(c.middle) } else { n * c.middle }) - top - bottom
     }
 
@@ -171,11 +172,13 @@ mod tests {
     #[test]
     fn the_margins_put_compose_s_lines_in_rune_s() {
         let t = Theme::light();
-        let c = t.default_text_style.compose_lines(2.0).unwrap();
-        assert_eq!([1.0, 2.0, 5.0].map(|n| rune_height(&c, n)), [31.0, 66.0, 171.0]);
-        assert_eq!(margins(&c), (2.0, 2.0, None));
-        let m = t.typography.medium.compose_lines(2.0).unwrap();
-        assert_eq!((rune_height(&m, 3.0), margins(&m)), (89.0, (0.0, 1.0, None)));
+        let at_2x = |s: &TextStyle| margins(&s.compose_lines(2.0).unwrap(), s.font_extents(2.0).unwrap());
+        let d = &t.default_text_style;
+        assert_eq!([1.0, 2.0, 5.0].map(|n| rune_height(d, 2.0, n)), [31.0, 66.0, 171.0]);
+        assert_eq!(at_2x(d), (2.0, 2.0, None));
+        let m = &t.typography.medium;
+        assert_eq!((rune_height(m, 2.0, 3.0), at_2x(m)), (89.0, (0.0, 1.0, None)));
+        assert_eq!(at_2x(&t.typography.small), (1.0, 0.0, None));
     }
 
     /// Rune lays a wrapping text out at the heights the margins promise: one line and several of
@@ -209,6 +212,26 @@ mod tests {
         }
     }
 
+    /// Each wrapping text draws its first line's glyphs where Skia does, the font's ascent below the
+    /// text's top, rounded to a whole device pixel (#595): an H, which stands on the baseline.
+    #[test]
+    fn a_wrapping_text_draws_its_glyphs_on_skia_s_rows() {
+        fn v(s: &TextStyle, cx: &mut rune::Cx<TextStyle>) -> El {
+            rune::col().padding(20.0).items_start().child(rune::col().key("text").child(wrapping_text(s, cx.env().scale, "H")))
+        }
+        let y = Theme::light().typography;
+        for (n, style) in [y.h0_text_style, y.h1_text_style, y.h2_text_style, y.h3_text_style, y.h4_text_style, y.label_text_style, y.medium, y.small].into_iter().enumerate() {
+            for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0] {
+                let mut rt = crate::ruwel::fonts::runtime(style.clone(), v, (200.0, 200.0), rune::Env::new(false, scale));
+                rt.frame(0.0);
+                let top = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("text")).unwrap().rect[1] * scale;
+                let g = rt.instances.iter().find(|i| i.params[1] == rune::render::KIND_GLYPH).expect("the H");
+                let baseline = g.rect[1] + g.rect[3] - top;
+                assert_eq!(baseline, style.font_extents(scale).unwrap().0.round(), "style {n} at {scale}x");
+            }
+        }
+    }
+
     /// At every common scale, one line of each of the theme's wrapping styles is as tall as
     /// Compose's, and so are two and five lines: H1 on five lines at 2x is 278 px, not 277, and
     /// Inter 12 on 15 at 2.5x no longer a pixel short (#595).
@@ -222,13 +245,13 @@ mod tests {
         for (name, style) in styles {
             for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0] {
                 let c = style.compose_lines(scale).unwrap();
-                assert_eq!(rune_height(&c, 1.0), c.single, "{name} at {scale}x, one line");
+                assert_eq!(rune_height(style, scale, 1.0), c.single, "{name} at {scale}x, one line");
                 for n in [2.0, 5.0] {
-                    assert_eq!(rune_height(&c, n), compose_height(&c, n), "{name} at {scale}x, {n} lines");
+                    assert_eq!(rune_height(style, scale, n), compose_height(&c, n), "{name} at {scale}x, {n} lines");
                 }
             }
         }
-        assert_eq!(rune_height(&y.h1_text_style.compose_lines(2.0).unwrap(), 5.0), 278.0);
+        assert_eq!(rune_height(&y.h1_text_style, 2.0, 5.0), 278.0);
     }
 
     /// Each typography style in a wrapping text beside an Inter 13 label, aligned by first
