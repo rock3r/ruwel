@@ -166,8 +166,13 @@ pub fn lint(els: &[ElementInfo], viewport: (f32, f32)) -> Vec<Violation> {
         }
         None
     };
+    // An animated section on its way cuts its content on purpose (#694): Rune's own transitions set
+    // `moving` or `revealing`, but this one is a layout that changes every frame.
+    let in_moving_section = |e: &ElementInfo| -> bool {
+        std::iter::successors(parent_of(e), |a| parent_of(a)).any(|a| a.trace_name == Some(super::animated_section::MOVING))
+    };
     let present = |e: &ElementInfo| -> bool {
-        if !candidate(e) {
+        if !candidate(e) || in_moving_section(e) {
             return false;
         }
         if has_visible_area(e) {
@@ -2291,6 +2296,31 @@ mod tests {
         let bad = run_view(broken, VIEW);
         assert!(count_rule(&bad, "clip") > 0, "expected clip when 20pt text sits in a 10pt non-scrolling clipped box, got {bad:?}");
         assert_eq!(count_rule(&run_view(fixed, VIEW), "clip"), 0);
+    }
+
+    /// An animated section cuts its content on purpose while it moves (#694), and is reported like
+    /// any other clip when it cuts it at rest, as one given less than its content's height does.
+    #[test]
+    fn clip_skips_an_animated_section_only_while_it_moves() {
+        use crate::ruwel::{AnimatedSectionState, animated_section};
+        fn section(state: &AnimatedSectionState, height: f32) -> El {
+            col().children(animated_section(state, "section", 2.0, height, col().key("content").child(text("Write verbose logs").key("label").h(24.0))))
+        }
+        fn part_way(open: bool) -> AnimatedSectionState {
+            let mut st = AnimatedSectionState::new(!open);
+            st.set(open);
+            for i in 0..8 { st.poll(f64::from(i) * 0.016); }
+            assert!(st.shown() > 0.1 && st.shown() < 0.9, "part way: {}", st.shown());
+            st
+        }
+        fn opening(_: &(), _: &mut Cx<()>) -> El { section(&part_way(true), 24.0) }
+        fn closing(_: &(), _: &mut Cx<()>) -> El { section(&part_way(false), 24.0) }
+        fn open(_: &(), _: &mut Cx<()>) -> El { section(&AnimatedSectionState::new(true), 24.0) }
+        fn cut_at_rest(_: &(), _: &mut Cx<()>) -> El { section(&AnimatedSectionState::new(true), 10.0) }
+        for (tag, view) in [("opening", opening as fn(&(), &mut Cx<()>) -> El), ("closing", closing), ("open", open)] {
+            assert_eq!(run_view(view, VIEW), Vec::new(), "{tag}");
+        }
+        assert!(count_rule(&run_view(cut_at_rest, VIEW), "clip") > 0, "a section at rest shorter than its content must trigger clip");
     }
 
     #[test]

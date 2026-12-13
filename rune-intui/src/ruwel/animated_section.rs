@@ -23,6 +23,10 @@ pub const ANIMATED_SECTION_MS: f64 = 300.0;
 /// Compose's `FastOutSlowInEasing`, the default easing of `tween()`.
 const FAST_OUT_SLOW_IN: Easing = Easing::cubic(0.4, 0.0, 0.2, 1.0);
 
+/// The trace name (`El::trace_name`) of a section on its way, which tells the layout lint that the
+/// section cuts its content on purpose (#694).
+pub(super) const MOVING: &str = "ruwel-animated-section-moving";
+
 /// Where an [`AnimatedSectionState`] is in its motion.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Phase {
@@ -116,7 +120,8 @@ pub fn animated_section(state: &AnimatedSectionState, key: &str, scale: f32, con
     // The content keeps its own height and sits against the section's bottom edge, so its top is
     // above the section's while it opens: the clip shows its bottom part.
     // A flex item keeps at least its content's height, so the content overflows the section.
-    Some(col().key(key).clip_rounded(0.0).h(height).justify_end().child(content.opacity(p)))
+    let section = col().key(key).clip_rounded(0.0).h(height).justify_end().child(content.opacity(p));
+    Some(if state.phase == Phase::Still { section } else { section.trace_name(MOVING) })
 }
 
 #[cfg(test)]
