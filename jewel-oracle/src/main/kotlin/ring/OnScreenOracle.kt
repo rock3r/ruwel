@@ -670,6 +670,33 @@ private fun CaptureCheck(mode: FocusMode, guard: NoFocusGuard, done: () -> Unit)
  */
 internal fun startRun(fixture: Fixture) = fixture.reset()
 
+/**
+ * Logs when each fixture's capture starts and how long it took, with its number of snaps (#690), so
+ * out/capture_a.log shows which fixtures are slow. A fixture's runs come one after another.
+ */
+internal object FixtureClock {
+    private var name: String? = null
+    private var start = 0L
+    private var snaps = 0
+
+    fun start(fixture: String) {
+        if (fixture == name) return
+        finish()
+        name = fixture
+        start = System.nanoTime()
+        snaps = 0
+        println("fixture $fixture: start ${java.time.Instant.now()}")
+    }
+
+    fun snap() { snaps++ }
+
+    fun finish() {
+        val n = name ?: return
+        println("fixture $n: $snaps snaps in ${"%.1f".format(java.util.Locale.ROOT, (System.nanoTime() - start) / 1e9)} s")
+        name = null
+    }
+}
+
 internal fun selectFixtures(only: String?, all: List<Fixture> = FIXTURES): List<Fixture> {
     val names = only.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
     if (names.isEmpty()) return all
@@ -773,6 +800,7 @@ fun main(args: Array<String>) {
                 }
                 println("no-focus check: the oracle took no OS focus (${guard.checks} checks)")
             }
+            FixtureClock.finish()
             println("real pointer events dropped: ${realPointer.dropped}, the oracle's own probes included")
             writeProvenance(outRoot, scenarioRoot, "on_screen", scale, "screen transform of the oracle window",
                 fixtures.map { it.name }, renderer ?: buildJsonObject { put("api", "none: no frame was captured") }, consumed,
@@ -795,7 +823,7 @@ fun main(args: Array<String>) {
                 WindowPosition(x.dp, y.dp)
             }
             val run = scenarios[index]
-            remember { startRun(run.fixture) }
+            remember { FixtureClock.start(run.fixture.name); startRun(run.fixture) }
             val (w, h) = run.fixture.width to run.fixture.height
             val out = File(outRoot, run.fixture.name)
             val state = rememberWindowState(position = pos, size = DpSize(w.dp, h.dp))
@@ -1020,6 +1048,7 @@ fun main(args: Array<String>) {
                                     "\"os\":\"${System.getProperty("os.name")} ${System.getProperty("os.version")}\"," +
                                     "\"jvm\":\"${System.getProperty("java.version")}\"}")
                             println("snap $snap ${img.width}x${img.height} renderApi=$api")
+                            FixtureClock.snap()
                             FailFast.progress()
                             // Interference mode: another app takes the front before the next step.
                             if (windowScenario) Interference.intrude("after snap $snap")

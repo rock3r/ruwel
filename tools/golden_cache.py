@@ -5,7 +5,9 @@ Usage:
   golden_cache.py run --out OUT --machine MACHINE_JSON --capture CMD [--fresh] [--cache DIR]
       Fill OUT/jewel_screen with the goldens of every fixture. A fixture whose key is in the cache
       takes its goldens from there. The other fixtures go through CMD (capture_goldens.sh), with
-      ORACLE_ONLY set to them, and are stored. With --fresh every fixture is captured, and a
+      ORACLE_ONLY set to them, and are stored. A fixture that CMD reports as unstable (exit 4 and
+      jewel_screen/unstable.json) is not stored and fails the run; the stable ones are still stored
+      (issue #690). With --fresh every fixture is captured, and a
       capture that differs from the cache entry with the same key fails the run.
   golden_cache.py keys --out OUT --machine MACHINE_JSON
       Print each fixture's cache key, and what it holds, as JSON.
@@ -65,6 +67,8 @@ FORMAT = 2
 # The exit status of `run` when a fresh capture differs from the cache. The goldens are complete,
 # so run_parity.sh still compares, and fails at the end.
 DRIFT = 3
+# capture_goldens.sh: both runs finished, but some fixtures differ between them (unstable.json).
+UNSTABLE = 4
 
 
 def default_cache():
@@ -357,6 +361,16 @@ class Cache:
             return None
         return e
 
+    def drop(self, fx, key):
+        """Removes the entry of `fx` at `key`. True if there was one."""
+        e = self.entry(fx, key)
+        if not e.exists():
+            return False
+        gone = e.with_name(f".{key}.drop{os.getpid()}")
+        e.rename(gone)
+        shutil.rmtree(gone, ignore_errors=True)
+        return True
+
     def store(self, fx, key, material, frames_dir, record):
         """Stores the goldens in `frames_dir` as the entry of `fx` at `key`, replacing an old one."""
         e = self.entry(fx, key)
@@ -404,17 +418,27 @@ def run(root, out, machine, capture, cache, fresh=False, log=print):
     misses = [fx for fx in fixtures if fx not in hits]
     screen = out / "jewel_screen"
     record = None
+    unstable = set()
     if misses:
         env = dict(os.environ)
         env.pop("ORACLE_ONLY", None)
         if len(misses) < len(fixtures):
             env["ORACLE_ONLY"] = ",".join(misses)
         log(f"goldens: {len(hits)} of {len(fixtures)} fixtures from the cache; capturing on screen: {', '.join(misses)}")
-        if subprocess.run([str(capture)], env=env).returncode != 0:
+        code = subprocess.run([str(capture)], env=env).returncode
+        if code == UNSTABLE:
+            try:
+                unstable = set(json.loads((screen / "unstable.json").read_text()))
+            except (OSError, ValueError):
+                unstable = set()
+            if not unstable or not unstable <= set(misses):
+                log("goldens: the on-screen capture reported unstable fixtures, but not which ones it captured")
+                return 1
+        elif code != 0:
             log("goldens: the on-screen capture failed")
             return 1
         record = json.loads((screen / "provenance.json").read_text())
-        missing = [fx for fx in misses if fx not in (record.get("fixtures") or []) or not (screen / fx).is_dir()]
+        missing = [fx for fx in misses if fx not in unstable and (fx not in (record.get("fixtures") or []) or not (screen / fx).is_dir())]
         if missing:
             log(f"goldens: the capture did not write {', '.join(missing)}")
             return 1
@@ -428,7 +452,18 @@ def run(root, out, machine, capture, cache, fresh=False, log=print):
         if not same_machine:
             log("goldens: NOT STORED. The capture's record shows other machine facts than the probe:"
                 f" capture {json.dumps(machine_facts(record), sort_keys=True)}, probe {json.dumps(machine_facts(machine), sort_keys=True)}")
+        for fx in sorted(unstable):
+            # Never stored: the next run captures it again.
+            shutil.rmtree(screen / fx, ignore_errors=True)
+            sources[fx] = {"source": "capture", "key": keys[fx], "stored": False, "unstable": True}
+            log(f"goldens {fx}: UNSTABLE, not stored, key {keys[fx][:16]}")
+            # A fresh run captures fixtures the cache has. An entry it finds unstable must go, or the
+            # next ordinary run restores it and passes without capturing the fixture again.
+            if cache.drop(fx, keys[fx]):
+                log(f"goldens {fx}: UNSTABLE, dropped the cached entry at key {keys[fx][:16]}")
         for fx in misses:
+            if fx in unstable:
+                continue
             entry = cache.lookup(fx, keys[fx], machine)
             src = {"source": "capture", "key": keys[fx], "stored": False}
             if fresh and entry:
@@ -453,7 +488,14 @@ def run(root, out, machine, capture, cache, fresh=False, log=print):
         log(f"goldens {fx}: from the cache, key {keys[fx][:16]}")
     for fx in scene & set(sources):
         sources[fx]["method"] = "on_screen_scene"
-    write_record(root, out, record or json.loads((hits[min(hits)] / "record.json").read_text()), fixtures, sources)
+    # An unstable fixture has no goldens, so the record does not list it: a later --skip-jewel run
+    # then reports it as missing instead of reading frames that are not there.
+    write_record(root, out, record or json.loads((hits[min(hits)] / "record.json").read_text()),
+                 [fx for fx in fixtures if fx not in unstable], sources)
+    if unstable:
+        log(f"goldens: {len(unstable)} unstable, not stored: {', '.join(sorted(unstable))};"
+            f" {len(misses) - len(unstable)} stable captures stored")
+        return 1
     return status
 
 

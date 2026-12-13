@@ -59,6 +59,18 @@ For each fixture, the run looks up the key:
 - **Miss:** the fixture goes through the on-screen capture, twice as before, with the check that
   both captures agree. Then the run stores its goldens under the key.
 
+The check is per fixture (issue #690). A fixture with a frame that differs between the two
+captures is unstable: the run never stores it, leaves it out of `out/jewel_screen`, and fails. The
+other fixtures of the same capture are stable, so the run still stores them. The next run then
+captures only the unstable fixture again, instead of every fixture. If the cache already had an
+entry for an unstable fixture under the same key (a `--fresh` run), the run removes it, so that the
+next run captures the fixture again instead of restoring it. `capture_goldens.sh` names the
+unstable fixtures in `out/jewel_screen/unstable.json` and exits with status 4.
+
+The capture logs each fixture's start time, number of snaps and duration, as
+`fixture <name>: start <time>` and `fixture <name>: <N> snaps in <S> s` in `out/capture_a.log`
+and `out/capture_b.log`, so a slow fixture shows there.
+
 If every fixture is a hit, no window opens. The cache never serves goldens made on another machine
 setup: the machine facts are part of the key, and the run also compares them with the record that
 is stored with each entry. If the record of a new capture shows other machine facts than the probe

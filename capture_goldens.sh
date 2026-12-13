@@ -8,6 +8,9 @@
 # come to the front during run b (OnScreenOracle.kt, Interference).
 # With ORACLE_ONLY=<fixture,...> (./run_parity.sh --only), both runs capture only those fixtures, and
 # out/jewel_screen then holds only them. Its provenance.json lists them.
+# Stability is checked fixture by fixture (issue #690). A fixture with a frame that differs between
+# the runs is left out of out/jewel_screen and named in out/jewel_screen/unstable.json; the others
+# stay, and the script exits 4, so tools/golden_cache.py can keep the stable fixtures.
 set -eu
 H=$(cd "$(dirname "$0")" && pwd)
 [ -n "${JAVA_HOME:-}" ] || { JAVA_HOME=$(ls -d "$HOME"/.gradle/jdks/*/jdk-*/Contents/Home | head -1); export JAVA_HOME; }
@@ -30,18 +33,27 @@ for run in a b; do
     ${ORACLE_ONLY:+"-PoracleOnly=$ORACLE_ONLY"} > "$H/out/capture_$run.log" 2>&1) || {
     echo "golden capture failed (run $run); see out/capture_$run.log"; grep -h "bad golden" "$H/out/capture_$run.log" || true; exit 1; }
 done
-unstable=0
+unstable=
+mark() { case " $unstable " in *" $1 "*) ;; *) unstable="${unstable:+$unstable }$1" ;; esac; }
 for f in "$H"/out/jewel_screen_a/*/*.png; do
   n=${f#"$H/out/jewel_screen_a/"}
   d=$(magick compare -metric AE "$f" "$H/out/jewel_screen_b/$n" null: 2>&1 | cut -d' ' -f1)
-  if [ "$d" != "0" ]; then echo "UNSTABLE $n ($d px differ)"; unstable=1; fi
+  if [ "$d" != "0" ]; then echo "UNSTABLE $n ($d px differ)"; mark "${n%%/*}"; fi
 done
-if [ $unstable -ne 0 ]; then
+# A frame that only run b wrote has nothing to compare with, so its fixture is unstable too.
+for f in "$H"/out/jewel_screen_b/*/*.png; do
+  n=${f#"$H/out/jewel_screen_b/"}
+  if [ -e "$f" ] && [ ! -e "$H/out/jewel_screen_a/$n" ]; then echo "UNSTABLE $n (only in run b px differ)"; mark "${n%%/*}"; fi
+done
+for fx in $unstable; do rm -rf "$H/out/jewel_screen_a/$fx"; done
+rm -rf "$H/out/jewel_screen"; mv "$H/out/jewel_screen_a" "$H/out/jewel_screen"; rm -rf "$H/out/jewel_screen_b"
+if [ -n "$unstable" ]; then
+  printf '[%s]\n' "$(printf '"%s",' $unstable | sed 's/,$//')" > "$H/out/jewel_screen/unstable.json"
+  echo "goldens unstable: $unstable; the other fixtures are stable"
   if [ "${ORACLE_FOCUS_TESTS:-}" = 1 ]; then
     echo "Run a took no OS focus and run b changed the real focus. A frame that differs is either unstable, or it" \
       "depends on the real window activation, which the run without focus does not reproduce (issue #97)."
   fi
-  exit 1
+  exit 4
 fi
-rm -rf "$H/out/jewel_screen"; mv "$H/out/jewel_screen_a" "$H/out/jewel_screen"; rm -rf "$H/out/jewel_screen_b"
 echo "goldens stable: $(ls "$H"/out/jewel_screen/*/*.png | wc -l | tr -d ' ') frames identical across two runs${ORACLE_ONLY:+ (partial capture: $ORACLE_ONLY)}"

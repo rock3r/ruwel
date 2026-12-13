@@ -1008,9 +1008,26 @@ fn judge_control(n: &Node, rune: RuneFacts, labels: &[(String, [f64; 4])], glyph
     out
 }
 
+/// The fixtures whose on-screen capture was unstable (#690): tools/golden_cache.py marks them in
+/// the on-screen record and keeps no goldens for them.
+fn unstable_goldens(record: &Value) -> Vec<String> {
+    record["goldens"].as_object().map_or_else(Vec::new, |g| {
+        g.iter().filter(|(_, v)| v["unstable"] == true).map(|(fx, _)| fx.clone()).collect()
+    })
+}
+
 fn main() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let root = repo.join("out");
+    // A --skip-jewel run after an unstable capture would find no goldens for those fixtures.
+    let screen_record = std::fs::read_to_string(root.join("jewel_screen/provenance.json")).ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok()).unwrap_or(Value::Null);
+    let unstable = unstable_goldens(&screen_record);
+    if !unstable.is_empty() {
+        eprintln!("The on-screen goldens of {} were unstable in their capture, so out/jewel_screen has none for them. \
+                   Run ./run_parity.sh without --skip-jewel to capture them again.", unstable.join(", "));
+        std::process::exit(1);
+    }
     let allowances = allowed::load_dir(&repo.join(allowed::DIR)).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) });
     // The pixel limits were measured against on-screen goldens. A --headless run's goldens are the
     // headless oracle's frames, which measure differently, so it does not judge them as loose.
@@ -1281,6 +1298,19 @@ fn token_checks(out: &Path, repo: &Path, themes: &[(&str, Theme)], ledger: &mut 
             "issues": issues, "allowed": allowed_by}));
     }
     checks
+}
+
+#[cfg(test)]
+mod unstable_tests {
+    use super::*;
+
+    #[test]
+    fn a_record_names_the_fixtures_whose_capture_was_unstable() {
+        let record = json!({"goldens": {"buttons": {"source": "cache"}, "icons": {"source": "capture", "unstable": true}}});
+        assert_eq!(vec!["icons".to_string()], unstable_goldens(&record));
+        assert!(unstable_goldens(&json!({"goldens": {"buttons": {"source": "capture"}}})).is_empty());
+        assert!(unstable_goldens(&Value::Null).is_empty());
+    }
 }
 
 #[cfg(test)]

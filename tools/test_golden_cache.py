@@ -40,6 +40,9 @@ def png(path, w, h, rgba):
 # A fake capture_goldens.sh: like the real one, it replaces out/jewel_screen with the fixtures in
 # ORACLE_ONLY (or every fixture), two frames each with JSON sidecars, and an on-screen record. The
 # record's machine facts come from FAKE_MACHINE; FAKE_COLOUR sets the colour of the frames.
+# FAKE_UNSTABLE lists fixtures that differ between the two runs: the fake names them in
+# unstable.json and exits 4, as the real one does, but leaves their frames in place, so the cache
+# must not rely on their absence. FAKE_UNSTABLE=- exits 4 with no list.
 FAKE_CAPTURE = r'''#!/usr/bin/env python3
 import json, os, pathlib, shutil, sys
 sys.path.insert(0, os.environ["FAKE_TESTS"])
@@ -66,6 +69,11 @@ rec = {"side": "jewel", "kind": "on_screen", "time": "2026-11-11T01:00:00Z", "fi
        "scrollbars": machine["scrollbars"],
        "inputs_sha256": "old", "inputs": {}, "consumed": {}}
 (screen / "provenance.json").write_text(json.dumps(rec))
+unstable = os.environ.get("FAKE_UNSTABLE")
+if unstable:
+    if unstable != "-":
+        (screen / "unstable.json").write_text(json.dumps(unstable.split(",")))
+    sys.exit(4)
 '''
 
 
@@ -154,7 +162,7 @@ class Repo:
         ci.update(changes)
         self.write("out/capture_inputs.json", json.dumps(ci))
 
-    def run(self, fresh=False, machine=MACHINE, captured_machine=None, colour=None, fail=False):
+    def run(self, fresh=False, machine=MACHINE, captured_machine=None, colour=None, fail=False, unstable=None):
         """Runs the cache with the fake capture. Returns (status, captures made, log lines)."""
         if self.log.exists():
             self.log.unlink()
@@ -164,7 +172,9 @@ class Repo:
             env["FAKE_COLOUR"] = colour
         if fail:
             env["FAKE_FAIL"] = "1"
-        old = {k: os.environ.get(k) for k in [*env, "FAKE_COLOUR", "FAKE_FAIL"]}
+        if unstable:
+            env["FAKE_UNSTABLE"] = unstable
+        old = {k: os.environ.get(k) for k in [*env, "FAKE_COLOUR", "FAKE_FAIL", "FAKE_UNSTABLE"]}
         os.environ.update(env)
         lines = []
         try:
@@ -655,6 +665,54 @@ class RunTest(unittest.TestCase):
         self.assertEqual(1, status)
         self.assertFalse((self.repo.root / "cache").exists())
 
+    def test_an_unstable_fixture_fails_the_run_and_is_never_stored(self):
+        # #690: the stable fixtures of the same capture are stored, so the next run captures only
+        # the unstable one. Its frames are still on disk, and must not reach the cache.
+        status, captures, lines = self.repo.run(unstable="icons")
+        self.assertEqual(1, status)
+        self.assertEqual(["buttons,icons,links"], captures)
+        keys = self.repo.keys()
+        self.assertFalse(self.repo.cache.entry("icons", keys["icons"]).exists())
+        self.assertFalse((self.repo.root / "out/jewel_screen/icons").exists())
+        for fx in ("buttons", "links"):
+            self.assertTrue((self.repo.cache.entry(fx, keys[fx]) / "files/normal.png").is_file())
+        self.assertTrue(self.repo.record()["goldens"]["icons"]["unstable"])
+        self.assertFalse(self.repo.record()["goldens"]["icons"]["stored"])
+        self.assertIn("goldens icons: UNSTABLE, not stored, key " + keys["icons"][:16], lines)
+        # The record lists only the fixtures that have goldens.
+        self.assertEqual(["buttons", "links"], self.repo.record()["fixtures"])
+        status, captures, _ = self.repo.run()
+        self.assertEqual(0, status)
+        self.assertEqual(["icons"], captures)
+
+    def test_an_unstable_fixture_is_not_stored_by_a_fresh_run_either(self):
+        status, _, _ = self.repo.run(fresh=True, unstable="buttons,links")
+        self.assertEqual(1, status)
+        keys = self.repo.keys()
+        self.assertFalse(self.repo.cache.entry("buttons", keys["buttons"]).exists())
+        self.assertFalse(self.repo.cache.entry("links", keys["links"]).exists())
+        self.assertTrue(self.repo.cache.entry("icons", keys["icons"]).exists())
+
+    def test_an_unstable_fresh_capture_drops_the_cached_entry_so_the_next_run_captures_it(self):
+        # A fresh run that finds a cached fixture unstable must not leave the old entry usable:
+        # the next ordinary run would restore it and pass without capturing it again.
+        self.repo.run()
+        keys = self.repo.keys()
+        self.assertTrue(self.repo.cache.entry("icons", keys["icons"]).exists())
+        status, _, lines = self.repo.run(fresh=True, unstable="icons")
+        self.assertEqual(1, status)
+        self.assertFalse(self.repo.cache.entry("icons", keys["icons"]).exists())
+        self.assertIn("goldens icons: UNSTABLE, dropped the cached entry at key " + keys["icons"][:16], lines)
+        status, captures, _ = self.repo.run()
+        self.assertEqual(0, status)
+        self.assertEqual(["icons"], captures)
+
+    def test_an_unstable_capture_that_names_no_fixture_stores_nothing(self):
+        status, _, lines = self.repo.run(unstable="-")
+        self.assertEqual(1, status)
+        self.assertFalse((self.repo.root / "cache").exists())
+        self.assertIn("goldens: the on-screen capture reported unstable fixtures, but not which ones it captured", lines)
+
 
 class PixelTest(unittest.TestCase):
     def test_counts_differing_pixels(self):
@@ -706,6 +764,57 @@ class ShellTest(unittest.TestCase):
             self.assertIn("same as the cache", out)
         finally:
             repo.close()
+
+    def test_capture_goldens_keeps_the_stable_fixtures_and_names_the_unstable_ones(self):
+        # #690: capture_goldens.sh itself, with a Gradle stand-in that captures two fixtures and an
+        # ImageMagick stand-in that finds a difference in one frame of `icons`.
+        import test_focus_modes
+        root = pathlib.Path(tempfile.mkdtemp())
+        try:
+            shutil.copy(REPO / "capture_goldens.sh", root)
+            test_focus_modes.executable(root / "jewel-oracle/gradlew", """#!/bin/sh
+for a in "$@"; do case "$a" in -PoracleArgs=*) o=${a#-PoracleArgs=}; o=${o%% *}
+  for fx in buttons icons; do mkdir -p "$o/$fx"; echo png > "$o/$fx/ok.png"; echo png > "$o/$fx/hover.png"; done
+  echo '{"fixtures": ["buttons", "icons"]}' > "$o/provenance.json" ;; esac; done
+""")
+            test_focus_modes.executable(root / "bin/magick", """#!/bin/sh
+case "$4" in */icons/hover.png) echo 7 >&2 ;; *) echo 0 >&2 ;; esac
+""")
+            env = {"PATH": f"{root / 'bin'}:/usr/bin:/bin", "HOME": str(root), "JAVA_HOME": "/nonexistent"}
+            r = subprocess.run(["sh", str(root / "capture_goldens.sh")], capture_output=True, text=True, env=env, timeout=60)
+            self.assertEqual(4, r.returncode, r.stdout + r.stderr)
+            self.assertIn("UNSTABLE icons/hover.png (7 px differ)", r.stdout)
+            screen = root / "out/jewel_screen"
+            self.assertEqual(["icons"], json.loads((screen / "unstable.json").read_text()))
+            self.assertTrue((screen / "buttons/ok.png").is_file())
+            self.assertFalse((screen / "icons").exists())
+            self.assertTrue((screen / "provenance.json").is_file())
+            self.assertFalse((root / "out/jewel_screen_a").exists() or (root / "out/jewel_screen_b").exists())
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+    def test_capture_goldens_flags_a_frame_that_only_run_b_wrote(self):
+        # Review of #738: run b wrote a frame that run a did not, so there is nothing to compare it
+        # with, and its fixture must not count as stable.
+        import test_focus_modes
+        root = pathlib.Path(tempfile.mkdtemp())
+        try:
+            shutil.copy(REPO / "capture_goldens.sh", root)
+            test_focus_modes.executable(root / "jewel-oracle/gradlew", """#!/bin/sh
+for a in "$@"; do case "$a" in -PoracleArgs=*) o=${a#-PoracleArgs=}; o=${o%% *}
+  for fx in buttons icons; do mkdir -p "$o/$fx"; echo png > "$o/$fx/ok.png"; done
+  case "$o" in *_b) echo png > "$o/icons/extra.png" ;; esac
+  echo '{"fixtures": ["buttons", "icons"]}' > "$o/provenance.json" ;; esac; done
+""")
+            test_focus_modes.executable(root / "bin/magick", "#!/bin/sh\necho 0 >&2\n")
+            env = {"PATH": f"{root / 'bin'}:/usr/bin:/bin", "HOME": str(root), "JAVA_HOME": "/nonexistent"}
+            r = subprocess.run(["sh", str(root / "capture_goldens.sh")], capture_output=True, text=True, env=env, timeout=60)
+            self.assertEqual(4, r.returncode, r.stdout + r.stderr)
+            self.assertIn("UNSTABLE icons/extra.png (only in run b px differ)", r.stdout)
+            self.assertEqual(["icons"], json.loads((root / "out/jewel_screen/unstable.json").read_text()))
+            self.assertTrue((root / "out/jewel_screen/buttons/ok.png").is_file())
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
 
     def test_run_parity_refuses_fresh_with_headless_or_skip_jewel(self):
         for args in (["--headless", "--fresh"], ["--skip-jewel", "--fresh"]):
