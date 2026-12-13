@@ -1,8 +1,8 @@
-# Request: a one-shot sequence that starts at its first draw
+# Request: a one-shot sequence that starts at its first draw, and says when it ends
 
 Draft of a request to Rune, from #635 (an image's crossfade, as Coil's `CrossfadePainter`). It is not
-filed. `rune-sequence-first-draw.patch` prototypes it (#727, see
-[RUNE_PATCHES.md](../RUNE_PATCHES.md)). The sections below are the text for Rune.
+filed. `rune-sequence-first-draw.patch` prototypes its first part (#727) and
+`rune-sequence-end.patch` its second (#729), see [RUNE_PATCHES.md](../RUNE_PATCHES.md). The sections below are the text for Rune.
 
 ## Goal
 
@@ -53,3 +53,15 @@ The prototype's tests are in `crates/rune/src/runtime/tests/first_draw_sequence.
 `a_first_draw_sequence_starts_when_it_is_drawn` the request (0, then 0.25, 0.5 and 1 at 50, 100 and
 200 ms). With the request, the square also starts at once when it is partly in the window, starts
 when a scroll viewport scrolls it into view, and lands at 1 under Reduce Motion.
+
+## Second part: the end of a one-shot sequence
+
+A crossfade holds the image it fades from until the fade ends, and then lets it go. Nothing in
+Rune says when a one-shot sequence has played out, and a window that is idle after the fade runs
+no view, so the image stays held. `El::on_visible` is not a stand-in: it reports half of an
+element on screen. With the square above at y 95, a quarter of it in the window, the fade plays
+from 0 to 1 in 200 ms and `on_visible` never fires.
+
+Request: `El::on_sequence_end(f)`, called once when the element's one-shot sequence has played
+out, or when Reduce Motion or a settle lands it, queued after paint as `on_visible` is. The
+prototype runs it at 233 ms for the square, whether all of it or a quarter of it shows.

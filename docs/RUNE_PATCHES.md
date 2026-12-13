@@ -27,6 +27,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-popup-outside-click.patch` | `El::on_any_release`, and `PopupInput::AfterClick`: a popup the app dismisses itself after a click outside it, as Jewel's native popups are (#389) |
 | `rune-image-loader.patch` | `ImageCache::load_transformed`: an app's function changes a decoded image's pixels before the mips, for Coil's `Transformation` (#709) |
 | `rune-sequence-first-draw.patch` | `Sequence::from_first_draw`: a one-shot sequence that starts in the first frame that draws its element, as Coil's crossfade does (#727) |
+| `rune-sequence-end.patch` | `El::on_sequence_end`: a call when an element's one-shot sequence has played out, so a crossfade lets its placeholder go (#729) |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -1297,3 +1298,40 @@ a draft that is not filed.
 The patch changes `rune-motion/src/looping.rs` and `runtime/paint/build.rs`, which
 `rune-stepped-loops.patch` and `rune-popup-surface.patch` change too, in other lines, and adds
 `runtime/tests/first_draw_sequence.rs` to `runtime/tests/mod.rs`. It goes on last.
+
+## rune-sequence-end.patch
+
+Rune tells no one when a one-shot `El::sequence` has played out. Ruwel's crossfade (#635) holds
+the image it fades from until its fade ends, and must then let it go, also in a window that draws
+nothing more and so runs no view. `El::on_visible` with a `Tx::wake_after` does not do it: it
+reports half of an element on screen, not its first draw. Measured with a 20 point square in a 100
+point window and a linear 200 ms `Sequence::from_first_draw` fade, frames every 1/60 s:
+
+| The square's top | Its fade | `on_visible` | `on_sequence_end` (this patch) |
+| --- | --- | --- | --- |
+| 0, all of it in the window | 0 to 1 by 200 ms | at 16.7 ms | at 233 ms |
+| 95, a quarter of it | 0 to 1 by 200 ms | never | at 233 ms |
+
+The patch adds `El::on_sequence_end` and `El::on_sequence_end_any`, with a handler field and an
+action, `Action::SequenceEnd`, as `on_visible` has. `LoopTrack::take_end(now)` in
+`rune-motion/src/looping.rs` is true once, when a one-shot sequence has reached the time of its
+last beat or was landed (`Done`); a track that waits for its first draw has no end yet, and a
+periodic loop or slide has none. `report_sequence_ends` in `runtime/sequence_end.rs` runs after
+paint, next to `report_visible`, and queues the action for each element with the handler whose
+track has ended. Like `on_visible`, a queued call asks for one more frame, which runs it. The
+square above reaches 1 in the frame at 200 ms; float sums put that frame's clock a hair under
+200 ms, so the next frame queues the call and the one after runs it, at 233 ms. A sequence that
+plays while nothing draws, off screen or in a hidden window, is reported in the next frame the
+window draws.
+
+Rune's tests are in `runtime/tests/sequence_end.rs`: the call runs once, within two frames of the
+end, in a window stepped as an idle one is; a square a quarter in the window is reported; one
+that waits off screen only after its first draw and its 200 ms; Reduce Motion reports the frame
+that lands it; a repeating sequence never. The request is the second part of
+[rune-requests/SEQUENCE_FIRST_DRAW.md](rune-requests/SEQUENCE_FIRST_DRAW.md).
+
+The patch changes `rune-motion/src/looping.rs` and `runtime/motion/tracks.rs`, which
+`rune-sequence-first-draw.patch` changes too, and the handler and action files that every
+handler touches (`el/handler_set.rs`, `el/layout_watch.rs`, `runtime/input/action.rs`,
+`runtime/commit/memo_reuse.rs`, `runtime/frame/motion.rs`). It goes on after
+`rune-sequence-first-draw.patch`, last.
