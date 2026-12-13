@@ -34,6 +34,8 @@ mod memory;
 mod disk;
 #[path = "fetch_tests.rs"]
 mod fetch;
+#[path = "source_tests.rs"]
+mod source;
 #[path = "transform_tests.rs"]
 mod transform;
 use std::sync::atomic::{AtomicUsize, Ordering};

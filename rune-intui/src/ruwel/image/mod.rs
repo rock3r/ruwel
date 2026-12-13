@@ -29,6 +29,7 @@ mod result;
 pub mod web_check;
 pub mod sizing;
 mod slot;
+mod source;
 mod transform;
 #[cfg(test)]
 mod tests;
@@ -49,6 +50,7 @@ pub use memory::{
     DEFAULT_MEMORY_CACHE_BYTES, EXTRA_ANIMATED, EXTRA_DECODER, EXTRA_FETCHER, EXTRA_SIZE, MemoryCache, MemoryCacheKey, MemoryCacheStats, MemoryCacheValue, RealMemoryCache, TryGet,
     VaryHashes, is_valid, size_text, value_bytes,
 };
+pub use source::{DefaultImageSourceResolver, ImageSourceResolver, ResolveCapability};
 pub use request::{DEFAULT_PRIVATE_HEADERS, CachePolicy, Dimension, DynValue, ExtraKey, Extras, ImageData, ImageRequest, Options, Precision, Scale, Size, SizeSpec};
 pub use result::{DataSource, ErrorResult, ImageResult, LoadError, SuccessResult};
 pub use sizing::{ANIMATE, DEFAULT_MAX_SIZE, MAX_SIZE};

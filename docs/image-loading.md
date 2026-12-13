@@ -4,7 +4,7 @@ Ruwel's image loader follows Coil 3, the loader that Jewel's Markdown images use
 uses Coil 3.2.0, so Ruwel matches Coil 3.2.0's steps and events. The epic is
 [#625](https://github.com/rock3r/ruwel/issues/625).
 
-This guide covers the first five parts:
+This guide covers the first six parts:
 
 - [#626](https://github.com/rock3r/ruwel/issues/626): requests, the loader and its components,
   interceptors, event listeners, slots, and how the pipeline follows Coil;
@@ -16,7 +16,9 @@ This guide covers the first five parts:
   partitions that keep users apart;
 - [#630](https://github.com/rock3r/ruwel/issues/630): the fetchers for local data: files, bytes,
   `data:` URLs and the app's embedded resources, with their keys and MIME types;
-- [#632](https://github.com/rock3r/ruwel/issues/632): the disk store. The loader does not use it yet.
+- [#632](https://github.com/rock3r/ruwel/issues/632): the disk store, which the loader does not use yet;
+- [#643](https://github.com/rock3r/ruwel/issues/643): the resolver that turns a Markdown image's
+  source into data for the loader.
 
 The code is in `rune-intui/src/ruwel/image/`. Later issues add the rest:
 
@@ -187,6 +189,49 @@ let request = ImageRequest::new(path).add_last_modified_to_file_cache_key(true);
 The loader then reads the file's modification time and length when it makes the key. It is off by
 default, as Coil's `addLastModifiedToFileCacheKey`, because it reads the file system for each
 request. A request with it does not take the [fast path](#the-fast-path).
+
+### Markdown image sources
+
+A Markdown image names its source as text: `![A cat](images/cat.png)`. An `ImageSourceResolver`
+turns that text into `ImageData` for the loader, or `None`, as Jewel's `ImageSourceResolver` does.
+Ruwel has no Markdown renderer yet (#422); it will take a resolver.
+
+```rust
+let resources = ResourceFetcherFactory::new().add("logo.svg", &include_bytes!("../assets/logo.svg")[..]);
+let resolver = DefaultImageSourceResolver::with_root("/docs/guide", true).with_resources(&resources);
+let data = resolver.resolve("images/cat.png"); // Some(ImageData::Path("/docs/guide/images/cat.png"))
+```
+
+`DefaultImageSourceResolver` tries its capabilities in order and takes the first result:
+
+| Capability | Takes | Gives |
+| --- | --- | --- |
+| `PlainUri` | an absolute URI, such as `https://example.com/a.png` or `file:///a.png` | `ImageData::Url`, as it is |
+| `Resources` | the name of a resource in the resolver's table, with or without a leading `/` | `ImageData::Resource`, without the `/` |
+| `AbsolutePath` | an absolute path | `ImageData::Path`, as it is |
+| `RelativePath(root)` | a relative path | `ImageData::Path`: the root and the path, with `.` and `..` resolved |
+
+- **The default** has `PlainUri`, `Resources` and `AbsolutePath`, as Jewel's. Its resource table is
+  empty until `with_resources`, which takes the table the loader fetches resources from.
+  `with_root` adds `RelativePath`. `new` takes any capabilities in any order.
+- **Failures.** With `log_failures`, a source that no capability resolves is written to the
+  standard error, with the capabilities.
+- **URIs** follow Java's `URI.create`: a URI has a scheme, the characters a URI may hold, and
+  escapes of two hex digits. So `a b.png` is no URI, and `C:/a.png` is a URI with the scheme `c`:
+  on Windows it resolves as a URL, not a path, as in Jewel, because `PlainUri` comes first.
+  `[` and `]` go only in the query, the fragment or around an IPv6 host, so `https://x/a[1].png`
+  is no URI, and `http://` with nothing after it is none either. Java also checks an IPv6
+  address's grammar; Ruwel checks only that it holds hex digits, `:` and `.`.
+- **Resources.** Jewel gives a resource as the URL of its file in the app's jar. A Rust app embeds
+  its resources, so a resource stays `ImageData::Resource`, which a `ResourceFetcherFactory` loads.
+- **Paths** are not read: a path that does not exist still resolves, as in Jewel. A path is one
+  that Java's `Path.of` takes: on Windows, none of `<>"|?*`, no control character, no `:` but a
+  drive's, and no name that ends in a space; elsewhere, no NUL.
+
+The tests are Jewel's `DefaultImageSourceResolverTest` as a table, with the same inputs (`source_tests.rs`).
+The showcase's Image loading page lists sources and what each resolver makes of them.
+
+![The Markdown image sources on the Image loading page: each source, and what the default resolver and one with a root folder make of it](img/image-loading-sources.png)
 
 ### Size, scale and precision
 
@@ -654,9 +699,12 @@ as an embedded resource. Each tile says where its image came from.
 
 ![The local data row: a file from disk, and bytes, a data: URL and a resource from memory](img/image-loading-local.png)
 
-The last row has a transformation picker: none, grayscale, blur, or both in that order.
+The next row has a transformation picker: none, grayscale, blur, or both in that order.
 
 ![The transformed row, with the grayscale and the blur](img/image-loading-transformed.png)
+
+Last, the page lists Markdown image sources and what the default resolver and one with a root
+folder make of each (see [Markdown image sources](#markdown-image-sources)).
 
 | Loading | Done | Cancelled | From the cache |
 | --- | --- | --- | --- |

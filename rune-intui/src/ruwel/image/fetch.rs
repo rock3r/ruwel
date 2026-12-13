@@ -505,6 +505,8 @@ impl ResourceFetcherFactory {
         self.resources.insert(name.into(), bytes.into());
         self
     }
+    /// Whether the table holds the resource `name`.
+    pub fn contains(&self, name: &str) -> bool { self.resources.contains_key(name) }
 }
 
 impl FetcherFactory for ResourceFetcherFactory {

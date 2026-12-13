@@ -4,8 +4,9 @@
 //! the images in the same frame, through the fast path. Below them, five sources decoded at the
 //! size of their tile, with each one's source size and loaded size (#628). The next row loads one
 //! image of each local kind through the built-in fetchers (#630): a file, bytes, a `data:` URL and
-//! an embedded resource. The last row loads three images with the pixel transformations that a
-//! picker selects (#709). The loader runs the requests on its workers, writes each result into its
+//! an embedded resource. Another row loads three images with the pixel transformations that a
+//! picker selects (#709). Last, a list of Markdown image sources and what the source resolver
+//! makes of each (#643). The loader runs the requests on its workers, writes each result into its
 //! slot and wakes the window; the page's `poll` sees the slots' revisions move and runs the view
 //! again.
 //!
@@ -15,7 +16,8 @@
 use crate::ruwel::button::button_tx;
 use crate::ruwel::circular_progress::circular_progress_indicator;
 use crate::ruwel::image::{
-    Bitmap, ComponentRegistry, DataSource, EventListener, ExtraKey, FetchResult, Fetcher, FetcherFactory, ImageData, ImageLoader, ImageRequest, ImageSlot,
+    ImageSourceResolver,
+    Bitmap, ComponentRegistry, DataSource, DefaultImageSourceResolver, EventListener, ExtraKey, FetchResult, Fetcher, FetcherFactory, ImageData, ImageLoader, ImageRequest, ImageSlot,
     ImageSource, ImageState, LoadError, MemoryCache, MemoryCacheStats, Options, RealMemoryCache, ResourceFetcherFactory, RuneDecoderFactory, Size, SizeSpec, SourceFetchResult,
     SuccessResult, ErrorResult, Transformation, Vary, WakerRegistration,
 };
@@ -483,6 +485,37 @@ impl ImageLoadingState {
     }
 }
 
+/// The Markdown image sources the page resolves (#643): one of each capability.
+const SOURCES: [&str; 6] = ["https://example.com/cat.png", "file:///tmp/cat.png", RESOURCE, "/Users/me/cat.png", "images/cat.png", "../cat.png"];
+
+/// What a source resolves to, as the table shows it.
+fn resolved(data: Option<ImageData>) -> String {
+    match data {
+        Some(ImageData::Url(url)) => format!("URL {url}"),
+        Some(ImageData::Path(path)) => format!("path {}", path.display()),
+        Some(ImageData::Resource(name)) => format!("resource {name}"),
+        Some(_) => "other".into(),
+        None => "not resolved".into(),
+    }
+}
+
+/// The Markdown image sources: each source, and what the default resolver and one with a root of
+/// `/docs/guide` make of it, both with the page's resources.
+fn sources_table(t: &Theme) -> El {
+    let resources = ResourceFetcherFactory::new().add(RESOURCE, &b""[..]);
+    let default = DefaultImageSourceResolver::new(DefaultImageSourceResolver::default_capabilities(), false).with_resources(&resources);
+    let rooted = DefaultImageSourceResolver::with_root("/docs/guide", false).with_resources(&resources);
+    let line = |s: String, colour| text(s).font(t.body()).rounded_lines().trim_lines().color(colour);
+    let mut table = col().key("sc_img_sources").gap(12.0).items_start();
+    for source in SOURCES {
+        table = table.child(col().gap(2.0).items_start()
+            .child(line(source.into(), t.content_color))
+            .child(line(format!("Default: {}", resolved(default.resolve(source))), t.global_colors.text.info))
+            .child(line(format!("With a root folder: {}", resolved(rooted.resolve(source))), t.global_colors.text.info)));
+    }
+    table
+}
+
 fn caption(t: &Theme, s: impl Into<String>) -> El { text(s.into()).font(t.body()).rounded_lines().trim_lines().color(t.global_colors.text.info) }
 
 /// One image's tile: the image, a spinner while it loads, or the word for its state.
@@ -643,4 +676,6 @@ pub fn page<S: HasIx>(s: &S, state: &ImageLoadingState, t: &Theme, get: fn(&mut 
         .child(caption(t, "Transformations: the request changes the decoded pixels. Each choice has its own entry in the memory cache.").wrap().w(420.0))
         .child(picker)
         .child(transformed)
+        .child(caption(t, "Markdown image sources: what a source in ![alt](source) resolves to. The default resolver takes URIs, the app's resources and absolute paths; one with a root folder, here /docs/guide, also takes relative paths.").wrap().w(420.0))
+        .child(sources_table(t))
 }
