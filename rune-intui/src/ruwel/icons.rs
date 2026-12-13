@@ -258,10 +258,11 @@ impl Icons {
     /// The sources [`Icons::new`] reads: the embedded icons, then (natively) the JAR that setup.sh
     /// fetched, if it is there.
     pub fn platform_sources() -> Vec<Box<dyn IconSource>> {
-        let mut sources: Vec<Box<dyn IconSource>> = vec![Box::new(Embedded)];
         #[cfg(not(target_arch = "wasm32"))]
-        if let Ok(jar) = Jar::open(jar_path()) { sources.push(Box::new(jar)); }
-        sources
+        if let Ok(jar) = Jar::open(jar_path()) {
+            return vec![Box::new(Embedded), Box::new(jar)];
+        }
+        vec![Box::new(Embedded)]
     }
 
     /// The app's own sources (a [`Folder`], a [`Bundle`] or any [`IconSource`]), then the
