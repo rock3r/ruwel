@@ -1,9 +1,7 @@
 // Dialogs: the dialog shell (#492). Jewel has no dialog component, so this fixture builds one by
 // hand, as a Jewel app would today: a PopupContainer that is focusable and that a click outside does
 // not close, centred in the window by a position provider of its own, over a layer that takes every
-// pointer event so the content behind is inert. The content behind also leaves the semantics tree, as
-// behind any modal dialog: a screen reader must not reach what the pointer and the keys can't (#668).
-// The dialog focuses its Save button when it opens.
+// pointer event so the content behind is inert. The dialog focuses its Save button when it opens.
 // Inside the container: a title in the h4 text style, a body text and a row of three buttons at the
 // end, with the metrics of Ruwel's shell (ruwel::dialog). Behind it: an Open button and an Other
 // button. An Options button opens a second dialog, built the same way, with a ListComboBox and a
@@ -36,7 +34,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -115,8 +112,7 @@ object DialogsFixture : Fixture {
     override fun Content() {
         IntUiTheme(isDark = false) {
             Box(Modifier.fillMaxSize().background(Color.White)) {
-                val behind = if (open || options) Modifier.clearAndSetSemantics {} else Modifier
-                Column(behind.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row {
                         OutlinedButton({ open = true }, Modifier.testTag("dlg_open"), interactionSource = states.source("dlg_open")) { Text("Open") }
                         Spacer(Modifier.width(100.dp))
