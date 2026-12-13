@@ -214,6 +214,11 @@ mod tests {
 
     /// Each wrapping text draws its first line's glyphs where Skia does, the font's ascent below the
     /// text's top, rounded to a whole device pixel (#595): an H, which stands on the baseline.
+    ///
+    /// The test draws with `FontSmoothing::On`, macOS's default, whose glyph masks end on the
+    /// baseline, so the quad's bottom is the baseline. The default elsewhere, `WindfoilChromium`,
+    /// adds rows below each mask (`mask_box` in Rune's `windfoil.rs`): on Linux every quad ends
+    /// 2 px lower, at every style and scale, with the baseline in the same place.
     #[test]
     fn a_wrapping_text_draws_its_glyphs_on_skia_s_rows() {
         fn v(s: &TextStyle, cx: &mut rune::Cx<TextStyle>) -> El {
@@ -223,6 +228,7 @@ mod tests {
         for (n, style) in [y.h0_text_style, y.h1_text_style, y.h2_text_style, y.h3_text_style, y.h4_text_style, y.label_text_style, y.medium, y.small].into_iter().enumerate() {
             for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0] {
                 let mut rt = crate::ruwel::fonts::runtime(style.clone(), v, (200.0, 200.0), rune::Env::new(false, scale));
+                rt.text.set_font_smoothing(rune::FontSmoothing::On);
                 rt.frame(0.0);
                 let top = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("text")).unwrap().rect[1] * scale;
                 let g = rt.instances.iter().find(|i| i.params[1] == rune::render::KIND_GLYPH).expect("the H");
