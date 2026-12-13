@@ -27,6 +27,7 @@ The code is in `rune-intui/src/ruwel/image/`. Later issues add the rest:
 | [#634](https://github.com/rock3r/ruwel/issues/634) | `async_image`, presentations, and its own showcase sections |
 | [#647](https://github.com/rock3r/ruwel/issues/647) | The view that fills in `SizeSpec::FromLayout` from the element's layout |
 | [#636](https://github.com/rock3r/ruwel/issues/636) | `preload_to_disk`, which fills the disk cache; [`preload`](#preload-an-image) into memory is here |
+| [#637](https://github.com/rock3r/ruwel/issues/637) | The browser's `fetch` for network data on the web, and `async_image` there; [the web build](#on-the-web) with local data is here |
 
 The loader has built-in fetchers for files, bytes and `data:` URLs (see [Local data](#local-data)).
 Until #631, it has no network fetcher. The one built-in decoder is the `RuneDecoderFactory`, which
@@ -591,6 +592,44 @@ poll: Some(|s, _clock, _tx| {
 After a worker writes a slot, it calls every registered waker. Each shown window then polls and runs
 its views again. A hidden window runs its views when it is shown. Dropping the registration removes
 the waker.
+
+### On the web
+
+The loader runs in the web build. A browser page has one thread, so there is no worker thread: a
+worker is a task that runs on the browser's thread after the current event. `execute` and
+`RequestHandle::wait` are not there, because nothing may block that thread.
+
+- Bytes, `data:` URLs and the app's resources load as on native, at the same sizes (#628).
+- A file path is not a file in a browser. The file fetcher declines it, and the request fails.
+- There is no network fetcher on the web yet, so a URL fails.
+- A slot can report `Success` while Rune still decodes the image: its size is `None` until then.
+  Rune wakes the cache's waker when the image is ready.
+- A cancel stops a request that has not run. Once Rune decodes, the decode cannot stop; a newer
+  request for the slot drops the older one's result.
+
+Rune decodes a PNG, an APNG and an SVG on the browser's thread, in one piece, so no frame draws
+while it runs. Measured in headless Chrome 158 on an Apple M1 Max, a frame every 16.7 ms
+before the decode:
+
+| 4096 × 4096 source | Longest frame, through the loader | Straight through Rune's `ImageCache` |
+| --- | --- | --- |
+| PNG | 550 ms | 517 ms |
+| APNG, 2 frames, animation on | 1117 ms | 1067 ms |
+| SVG, rasterized at 4096 px | 1817 ms | 1817 ms |
+
+The loader's own steps add at most about 60 ms; the rest is Rune's decode. Until Rune decodes off
+the browser's thread ([WEB_DECODE_OFF_THREAD.md](rune-requests/WEB_DECODE_OFF_THREAD.md)), an app
+on the web should ask for images at the size it draws them, not at the 4096 px maximum.
+
+The web build runs the loader's browser checks instead of the showcase when the URL ends in
+`#image-loader-check` or `#image-loader-frames`. `rune-intui/tests/web/image_loader.mjs` serves
+`out/web`, opens both in headless Chromium through Playwright, fails if a check fails, and prints the
+frame times above:
+
+```sh
+./web.sh
+node rune-intui/tests/web/image_loader.mjs
+```
 
 ### The showcase page
 

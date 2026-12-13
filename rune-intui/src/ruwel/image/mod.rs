@@ -25,6 +25,8 @@ mod loader;
 mod memory;
 mod request;
 mod result;
+#[cfg(target_arch = "wasm32")]
+pub mod web_check;
 pub mod sizing;
 mod slot;
 mod transform;
