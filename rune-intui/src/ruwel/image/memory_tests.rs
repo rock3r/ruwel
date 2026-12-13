@@ -325,8 +325,23 @@ fn the_weak_level_finds_a_value_while_a_slot_holds_it() {
     let drawn = image.pixels().clone();
     drop(image);
     drop(slot);
-    assert!(rig.cache.get(&key).is_none(), "only a drawing element holds it");
+    assert!(released(&rig.cache, &key), "only a drawing element holds it");
     drop(drawn);
+}
+
+/// True once `cache` no longer finds `key`, within five seconds. The handle reports a request
+/// ended when its events ran (`dispatch::delivered`), and its worker drops its own copy of the
+/// result only after that: a test that drops every other holder can still see that copy for a
+/// moment. Nightly run 48911388050 on Linux did; this Mac, 1 run in 400 under load.
+fn released(cache: &RealMemoryCache, key: &MemoryCacheKey) -> bool {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while cache.get(key).is_some() {
+        if std::time::Instant::now() > deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    true
 }
 
 /// Two requests for one URL with different fetcher factories, red and blue, one after the other
