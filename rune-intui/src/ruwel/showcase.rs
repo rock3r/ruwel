@@ -1588,6 +1588,8 @@ const SCENES: &[Scene] = &[
     ("images", |s| { s.section = IMAGES; s.images.stage(false) }),
     ("images-loading", |s| { s.section = IMAGES; s.images.stage(true) }),
     ("images-dark", |s| { s.section = IMAGES; s.mode = Mode::Dark; s.images.stage(false) }),
+    #[cfg(not(target_arch = "wasm32"))]
+    ("images-next-page", |s| { s.section = IMAGES; s.images.show_next_page() }),
     ("image-loading", |s| { s.section = IMAGE_LOADING; s.image_loading.show_sizes() }),
     ("image-loading-transformed", |s| { s.section = IMAGE_LOADING; s.image_loading.pick_transform(3); s.image_loading.show_sizes() }),
     ("image-loading-loading", |s| { s.section = IMAGE_LOADING; s.image_loading.stage(image_loading::Stage::Loading) }),

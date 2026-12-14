@@ -14,19 +14,25 @@ const BLUE: [u8; 3] = [0, 0, 255];
 type Script = Arc<Mutex<VecDeque<(&'static str, String, Vec<u8>)>>>;
 
 /// A server that answers each request with the next reply of its script, a loader with a disk
-/// cache and no memory cache, and a clock.
+/// cache and no memory cache, unless the test asks for one, and a clock.
 struct Rig {
     server: Server,
     script: Script,
     now: Arc<AtomicI64>,
     disk: DiskStore,
     loader: ImageLoader,
+    events: Arc<Recorder>,
 }
 
 impl Rig {
     fn new(policy: HttpCachePolicy) -> Rig { Rig::with(policy, |c| c) }
 
-    fn with(policy: HttpCachePolicy, components: impl FnOnce(ComponentRegistry) -> ComponentRegistry) -> Rig {
+    fn with(policy: HttpCachePolicy, components: impl FnOnce(ComponentRegistry) -> ComponentRegistry) -> Rig { Rig::build(policy, components, false) }
+
+    /// A rig whose loader has a memory cache too.
+    fn with_memory_cache() -> Rig { Rig::build(HttpCachePolicy::Default, |c| c, true) }
+
+    fn build(policy: HttpCachePolicy, components: impl FnOnce(ComponentRegistry) -> ComponentRegistry, memory_cache: bool) -> Rig {
         let script: Script = Arc::default();
         let next = script.clone();
         let server = Server::new(move |_, io| {
@@ -42,13 +48,11 @@ impl Rig {
         let _ = std::fs::remove_dir_all(&dir);
         let disk = DiskStore::open(dir, 1 << 30).unwrap();
         let decoder = RuneDecoderFactory::new(Arc::new(ImageCache::new(Arc::new(|| {}))));
-        let loader = ImageLoader::builder()
-            .components(components(ComponentRegistry::new().add_decoder_factory(decoder)))
-            .no_memory_cache()
-            .http(settings)
-            .disk_cache(disk.clone())
-            .build();
-        Rig { server, script, now, disk, loader }
+        let events = Arc::new(Recorder::default());
+        let builder = ImageLoader::builder().components(components(ComponentRegistry::new().add_decoder_factory(decoder)));
+        let builder = if memory_cache { builder } else { builder.no_memory_cache() };
+        let loader = builder.http(settings).disk_cache(disk.clone()).event_listener(events.clone()).build();
+        Rig { server, script, now, disk, loader, events }
     }
 
     /// Adds a reply: a status, header lines such as `("ETag", "x")`, and a PNG of `colour`.
@@ -399,4 +403,75 @@ fn fetchers_that_select_different_bytes_keep_their_own_entries() {
     assert_eq!(rig.load(request("small")), disk(RED));
     assert_eq!(rig.load(request("large")), disk(BLUE));
     assert_eq!(rig.requests().iter().map(|r| r.header("x-variant").unwrap().to_owned()).collect::<Vec<_>>(), ["small", "large"]);
+}
+
+// --- Preloading to the disk (#636) -------------------------------------------------------------
+
+/// A view after a disk preload loads from the disk. The preload leaves the memory cache empty.
+#[test]
+fn a_view_after_a_disk_preload_is_a_disk_result() {
+    let rig = Rig::with_memory_cache();
+    rig.reply("200 OK", &[], Some(RED));
+    rig.loader.preload_to_disk(ImageRequest::new(rig.url())).wait();
+    assert_eq!(rig.disk.len(), 1);
+    assert_eq!(rig.loader.memory_cache().unwrap().size(), 0, "the preload fills no memory");
+    assert_eq!(rig.get(), disk(RED));
+    assert_eq!(rig.get(), (DataSource::MemoryCache, RED));
+    assert_eq!(rig.requests().len(), 1);
+}
+
+/// A disk preload does not read the memory cache: with the image in memory and the disk empty, it
+/// still fetches into the disk.
+#[test]
+fn a_disk_preload_fetches_into_the_disk_with_the_image_in_memory() {
+    let rig = Rig::with_memory_cache();
+    rig.reply("200 OK", &[], Some(RED));
+    assert_eq!(rig.load(ImageRequest::new(rig.url()).disk_cache_policy(CachePolicy::Disabled)), network(RED));
+    assert!(rig.disk.is_empty());
+    rig.reply("200 OK", &[], Some(RED));
+    rig.loader.preload_to_disk(ImageRequest::new(rig.url())).wait();
+    assert_eq!(rig.requests().len(), 2);
+    assert_eq!(rig.disk.len(), 1);
+}
+
+/// A disk preload fetches, then skips the decode: its only decoder is the blackhole one, which
+/// reads nothing, as with Coil's recipe, whose listener sees `decodeStart(BlackholeDecoder)` too.
+#[test]
+fn a_disk_preload_starts_no_decode_of_the_image() {
+    let rig = Rig::with_memory_cache();
+    rig.reply("200 OK", &[], Some(RED));
+    rig.loader.preload_to_disk(ImageRequest::new(rig.url())).wait();
+    let events = rig.events.take();
+    let decodes: Vec<&String> = events.iter().filter(|e| e.starts_with("decode")).collect();
+    assert_eq!(decodes, ["decodeStart(BlackholeDecoder)", "decodeEnd(BlackholeDecoder, result)"], "{events:?}");
+    assert!(events.contains(&"fetchEnd(HttpFetcher, result)".to_string()), "{events:?}");
+    assert!(events.contains(&"onSuccess(Network)".to_string()), "{events:?}");
+}
+
+/// Swaps red and blue.
+struct SwapRedBlue;
+impl Transformation for SwapRedBlue {
+    fn cache_key(&self) -> String { "swap-red-blue".into() }
+    fn transform(&self, mut input: Bitmap, _: Size) -> Bitmap {
+        for p in input.rgba.as_chunks_mut::<4>().0 {
+            p.swap(0, 2);
+        }
+        input
+    }
+}
+
+/// A disk preload of a request with transformations succeeds: it drops them, since it decodes
+/// nothing to transform, and the disk key does not depend on them. The view that makes the
+/// request then transforms the image it loads from the disk.
+#[test]
+fn a_disk_preload_with_transformations_succeeds() {
+    let rig = Rig::with_memory_cache();
+    let request = || ImageRequest::new(rig.url()).transformations([Arc::new(SwapRedBlue) as Arc<dyn Transformation>]);
+    rig.reply("200 OK", &[], Some(RED));
+    rig.loader.preload_to_disk(request()).wait();
+    let events = rig.events.take();
+    assert!(events.contains(&"onSuccess(Network)".to_string()), "{events:?}");
+    assert!(!events.iter().any(|e| e.starts_with("onError") || e.starts_with("transform")), "{events:?}");
+    assert_eq!(rig.load(request()), disk(BLUE));
+    assert_eq!(rig.requests().len(), 1);
 }

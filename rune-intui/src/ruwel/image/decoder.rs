@@ -23,7 +23,7 @@ use super::result::LoadError;
 use super::sizing::{self, ANIMATE, MAX_SIZE};
 use super::transform::{self, Bitmap};
 use rune::{Image, ImageCache};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// Makes a [`RuneDecoder`] for any bytes. Add it to the loader's components, after any decoder
 /// that should go first:
@@ -132,6 +132,27 @@ fn wait(image: &Image, _: &super::CancelToken) -> Result<(), LoadError> {
         Some(e) => Err(LoadError::Decode(e.to_string())),
         None => Ok(()),
     }
+}
+
+/// Skips the decode: every source becomes one shared empty image, a transparent pixel. Coil's
+/// `BlackholeDecoder.Factory`, whose default image is a transparent `ColorImage`.
+/// [`ImageLoader::preload_to_disk`] uses it, as Coil's recipe for a preload to the disk cache does.
+pub struct BlackholeDecoderFactory;
+
+impl DecoderFactory for BlackholeDecoderFactory {
+    fn create(&self, _: &SourceFetchResult, _: &Options, _: &ImageLoader) -> Option<Box<dyn Decoder>> { Some(Box::new(BlackholeDecoder)) }
+}
+
+/// The decoder of [`BlackholeDecoderFactory`]. Coil's `BlackholeDecoder`.
+pub struct BlackholeDecoder;
+
+impl Decoder for BlackholeDecoder {
+    fn decode(&mut self) -> Result<Option<DecodeResult>, LoadError> {
+        static EMPTY: OnceLock<Image> = OnceLock::new();
+        let image = EMPTY.get_or_init(|| ImageCache::new(Arc::new(|| {})).rgba(1, 1, vec![0; 4]));
+        Ok(Some(DecodeResult::new(image.clone(), false)))
+    }
+    fn name(&self) -> &'static str { "BlackholeDecoder" }
 }
 
 #[cfg(test)]

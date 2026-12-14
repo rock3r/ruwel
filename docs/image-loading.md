@@ -25,13 +25,14 @@ This guide covers these parts:
 - [#643](https://github.com/rock3r/ruwel/issues/643): the resolver that turns a Markdown image's
   source into data for the loader.
 - [#629](https://github.com/rock3r/ruwel/issues/629): merging equal requests, and account switches.
+- [#636](https://github.com/rock3r/ruwel/issues/636): preloading into the memory cache and to the
+  disk.
 
 The code is in `rune-intui/src/ruwel/image/`. Later issues add the rest:
 
 | Issue | Adds |
 | --- | --- |
 | [#647](https://github.com/rock3r/ruwel/issues/647) | `async_image`'s content scales, alignment and tint, and what an element with no size of its own loads |
-| [#636](https://github.com/rock3r/ruwel/issues/636) | `preload_to_disk`, which fills the disk cache; [`preload`](#preload-an-image) into memory is here |
 | [#637](https://github.com/rock3r/ruwel/issues/637) | The browser's `fetch` for network data on the web, and `async_image` there; [the web build](#on-the-web) with local data is here |
 
 The loader has built-in fetchers for files, bytes and `data:` URLs (see [Local data](#local-data)),
@@ -794,6 +795,11 @@ another length (#635). The fade follows Coil 3.2.0's `CrossfadePainter`, linear,
 Neither setting is part of the request's equality: switching the crossfade does not load the image
 again. The Images page of the showcase has a switch for it and a **Load again** button.
 
+The Images page's grid has a second page. **Next page** turns to it, and its images load as the
+first page's did. **Preload next page** runs [`preload`](#preload-an-image) for the other page's
+images, at the tiles' size in pixels at 2x, so that Next page then shows them at once from the
+memory cache. The `images-next-page` scene preloads the second page and turns to it.
+
 ![The tile at nine frames from the click on Load again: the loaded image, the placeholder, then the image fading in over 200 ms](img/async-image-crossfade.png)
 
 #### Sizes and lifetimes
@@ -860,6 +866,21 @@ A view that later makes an equal request finds the image in the memory cache, on
 when it can take it. Equal means the same data, partition and memory cache key, and a size and
 scale that the cached image is valid for: preload at the size the view will ask for. The handle
 cancels it, as any request's does.
+
+`preload_to_disk` fills the disk cache instead, as Coil's recipe for it does. It runs the request
+with the memory cache off, so it neither reads nor fills it, and with a `BlackholeDecoderFactory`,
+so it fetches the bytes and skips the decode:
+
+```rust
+loader.preload_to_disk(ImageRequest::new(url));
+```
+
+It drops the request's transformations: there is nothing to transform, and the disk key does not
+depend on them. With the image in memory and the disk empty, it still fetches into the disk. A view that later
+makes the request loads it from the disk, as `Disk`. The fetch writes to the disk only through a
+loader with a [disk cache](#the-disk-cache) and a request that may be stored there. The event
+listener sees `decodeStart` and `decodeEnd` for `BlackholeDecoder`, as Coil's does, and no other
+decoder. The request's result is one shared empty image: a transparent pixel.
 
 ### Cancel a request
 
@@ -977,8 +998,9 @@ The last row loads from the network when you press its button: a WebP, an SVG be
 and an image that is missing. The first press opens the showcase's disk cache, in its cache folder.
 Under the row are the HTTP cache policy, the disk cache's entries and bytes, and a Clear disk cache
 button. Each press is a new request. After Clear cache, the next press loads the two images from
-the disk, and their tiles say "From disk". The 404 is not stored. The policy switch builds the
-loader again with the other policy.
+the disk, and their tiles say "From disk". The 404 is not stored. Preload to disk fetches the row
+into the disk cache with `preload_to_disk`, without loading it into the tiles. The policy switch
+builds the loader again with the other policy.
 
 ![The network row loaded a second time: two images from the disk, one that failed with status 404, and the disk cache with their two entries](img/image-loading-network.png)
 
@@ -1556,5 +1578,8 @@ The measurement was on native only. The prototype and the benchmark are on the u
 | A request that the disk answers still takes a place among its host's `max_per_host` while it runs. Coil limits only the requests that reach the network | The dispatcher counts a request against its host before it runs, so before the disk answers | #633 |
 | No error, fallback or placeholder images on the result. They are elements of `async_image` | Ruwel's views draw these | #634 |
 | An image that leaves the tree goes on loading until the app drops its presentation. Coil cancels it | Rune has no event when an element leaves the tree | #634 |
+| `preload_to_disk` is a method of the loader. Coil has a recipe in its FAQ: a request with the memory cache off and a `BlackholeDecoder.Factory` | The recipe is the same request; the method names it | #636 |
+| `preload_to_disk` drops the request's transformations. Coil's recipe keeps them, and Coil runs them on the blackhole's empty image, made a bitmap | Ruwel's decoder runs the transformations (#709), and the blackhole decoder runs none. The work would be wasted | #636 |
+| `BlackholeDecoderFactory`'s image is a transparent pixel, and an app cannot give its own. Coil's is a transparent `ColorImage` with no size, and its factory takes a function that makes the image | A Rune `Image` has a size. No caller needs another image | #636 |
 | The disk store does not keep an entry larger than its limit, and keeps the others. Coil removes every other entry, and then that one | One large image must not empty the cache | #715 |
 | Two editors can write one key at once, and the last commit wins. Coil refuses the second editor | The second request would not be cached | #632 |

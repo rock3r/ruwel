@@ -46,7 +46,7 @@ pub use async_image::{AsyncImage, ContentScale, ImagePresentation, ImageSlots, a
 #[cfg(debug_assertions)]
 pub(crate) use async_image::lint as async_image_lint;
 pub use components::{ComponentRegistry, DecodeResult, Decoder, DecoderFactory, FetchResult, Fetcher, FetcherFactory, ImageSource, Keyer, Mapper, SourceFetchResult, UNSEEN_HEADERS, Vary};
-pub use decoder::{RuneDecoder, RuneDecoderFactory};
+pub use decoder::{BlackholeDecoder, BlackholeDecoderFactory, RuneDecoder, RuneDecoderFactory};
 #[cfg(not(target_arch = "wasm32"))]
 pub use disk::{DiskEditor, DiskSnapshot, DiskStore};
 pub use fetch::{

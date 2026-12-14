@@ -10,7 +10,7 @@ use super::flight::{Flights, InFlight};
 use super::intercept::{self, Chain, Interceptor};
 use super::listener::{EventListener, EventListenerFactory, NoEvents, SharedListener};
 use super::memory::{self, MemoryCache, RealMemoryCache, TryGet};
-use super::request::{ImageData, ImageRequest, Options, SizeSpec};
+use super::request::{CachePolicy, ImageData, ImageRequest, Options, SizeSpec};
 use super::result::{ErrorResult, ImageResult, LoadError, SuccessResult};
 use super::slot::ImageSlot;
 use std::sync::Arc;
@@ -192,6 +192,17 @@ impl ImageLoader {
     /// equal request (data, size, scale and partition) finds the image in the memory cache, on the
     /// fast path when it can take it. The handle cancels it.
     pub fn preload(&self, request: ImageRequest) -> RequestHandle { self.enqueue(request) }
+
+    /// Fills the disk cache before a view needs the image, as Coil's recipe does: runs `request`
+    /// without a slot, with the memory cache off, so that it neither reads nor fills it, and with a
+    /// [`BlackholeDecoderFactory`](super::BlackholeDecoderFactory), so that it fetches but skips the
+    /// decode. It drops the request's transformations, which would have nothing to transform; the
+    /// disk key does not depend on them. A view that later makes the request loads it from the
+    /// disk. The handle cancels it.
+    pub fn preload_to_disk(&self, request: ImageRequest) -> RequestHandle {
+        let request = request.memory_cache_policy(CachePolicy::Disabled).decoder_factory(Arc::new(super::BlackholeDecoderFactory));
+        self.enqueue(request.transformations([]))
+    }
 
     /// Runs `request` on a worker and waits for its result. Coil's `execute`. Call it from a task
     /// thread, never from the UI thread. Called from one of this loader's workers (an interceptor

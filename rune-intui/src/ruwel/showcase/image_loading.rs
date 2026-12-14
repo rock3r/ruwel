@@ -552,6 +552,16 @@ impl ImageLoadingState {
         }
     }
 
+    /// Fetches the network row into the disk cache, without decoding it or filling the memory
+    /// cache (#636). The next load of the row then comes from the disk.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn preload_to_disk(&mut self) {
+        self.open_disk();
+        for (_, _, url) in REMOTE {
+            self.loader.preload_to_disk(ImageRequest::new(url).size(SizeSpec::Fixed(Size::new(SIDE, SIDE))));
+        }
+    }
+
     /// Empties the disk cache, so the next network load fetches again once the memory cache is
     /// empty too.
     #[cfg(not(target_arch = "wasm32"))]
@@ -759,10 +769,15 @@ fn disk_panel<S: HasIx>(s: &S, state: &ImageLoadingState, t: &Theme, get: fn(&mu
         .child(caption(t, "HTTP cache policy: Default always uses a stored response, Cache-Control follows the server's headers.").wrap().w(420.0))
         .child(picker)
         .child(text(line).key("sc_img_disk").font(t.body()).rounded_lines().trim_lines().color(t.content_color))
-        .child(button_tx(s, t, "sc_img_clear_disk", "Clear disk cache", ButtonKind::Outlined, any, move |s: &mut S, tx| {
-            tx.instant();
-            get(s).clear_disk();
-        }))
+        .child(row().gap(8.0)
+            .child(button_tx(s, t, "sc_img_preload_disk", "Preload to disk", ButtonKind::Outlined, true, move |s: &mut S, tx| {
+                tx.instant();
+                get(s).preload_to_disk();
+            }))
+            .child(button_tx(s, t, "sc_img_clear_disk", "Clear disk cache", ButtonKind::Outlined, any, move |s: &mut S, tx| {
+                tx.instant();
+                get(s).clear_disk();
+            })))
 }
 
 #[cfg(target_arch = "wasm32")]

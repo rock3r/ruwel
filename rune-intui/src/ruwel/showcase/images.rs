@@ -1,5 +1,6 @@
 //! The showcase's Images page (#634): what `async_image` does, after Coil's own samples
-//! (`samples/shared/.../MainScreen.kt` is a grid too). A grid that loads at its tiles' size, then
+//! (`samples/shared/.../MainScreen.kt` is a grid too). A grid that loads at its tiles' size, in two
+//! pages, with a button that preloads the next one into the memory cache (#636), then
 //! a slow image, one that fails until Retry, and one with no data. Last, an image that fades in
 //! (#635), with a switch for the crossfade and a button that loads it again.
 //!
@@ -20,6 +21,9 @@ use std::time::Duration;
 
 /// The grid's images, as the keys of their tiles.
 const GRID: [&str; 8] = ["sc_images_0", "sc_images_1", "sc_images_2", "sc_images_3", "sc_images_4", "sc_images_5", "sc_images_6", "sc_images_7"];
+/// The grid's second page.
+const NEXT: [&str; 8] = ["sc_images_8", "sc_images_9", "sc_images_10", "sc_images_11", "sc_images_12", "sc_images_13", "sc_images_14", "sc_images_15"];
+const PAGES: [[&str; 8]; 2] = [GRID, NEXT];
 const COLOURS: [[u8; 3]; 8] =
     [[0xE5, 0x53, 0x53], [0xE0, 0x8A, 0x3C], [0xC9, 0xA6, 0x2B], [0x4C, 0xAF, 0x50], [0x2A, 0x9D, 0x8F], [0x35, 0x74, 0xF0], [0x7A, 0x5C, 0xD6], [0xC2, 0x55, 0x9D]];
 const SLOW: &str = "sc_images_slow";
@@ -63,7 +67,8 @@ impl FetcherFactory for Fetchers {
 
 impl Fetcher for DemoFetcher {
     fn fetch(&mut self) -> Result<Option<FetchResult>, LoadError> {
-        let index = GRID.iter().position(|k| *k == self.key);
+        // A tile's place in its page: the second page runs its colours backwards.
+        let index = GRID.iter().position(|k| *k == self.key).or_else(|| NEXT.iter().position(|k| *k == self.key).map(|i| 7 - i));
         let delay = match index {
             _ if self.switches.quick.load(Ordering::Relaxed) => 0,
             Some(i) => 300 + 150 * i as u64,
@@ -107,6 +112,8 @@ pub struct ImagesState {
     registration: WakerRegistration,
     /// Whether the last image fades in.
     crossfade: bool,
+    /// The grid's page: 0 or 1.
+    page: usize,
 }
 
 impl Default for ImagesState {
@@ -115,7 +122,7 @@ impl Default for ImagesState {
         let fetchers = Fetchers { images: Arc::new(ImageCache::new(Arc::new(|| {}))), switches: switches.clone() };
         let loader = ImageLoader::builder().components(ComponentRegistry::new().add_fetcher_factory(fetchers)).build();
         let registration = loader.register_waker(Arc::new(|| {}));
-        let mut state = ImagesState { loader, slots: ImageSlots::new(), switches, seen: 0, registration, crossfade: true };
+        let mut state = ImagesState { loader, slots: ImageSlots::new(), switches, seen: 0, registration, crossfade: true, page: 0 };
         state.make_slots();
         state
     }
@@ -133,7 +140,27 @@ impl ImagesState {
         }
     }
 
-    fn make_slots(&mut self) { self.slots.set(GRID.into_iter().chain([SLOW, FAILING, EMPTY, FADE]), &self.registration) }
+    fn make_slots(&mut self) { self.slots.set(GRID.into_iter().chain(NEXT).chain([SLOW, FAILING, EMPTY, FADE]), &self.registration) }
+
+    /// Shows the grid's other page.
+    fn turn_page(&mut self) { self.page = 1 - self.page; }
+
+    /// Loads the other page's images into the memory cache, at the size of the tiles in pixels at
+    /// 2x, so that it shows at once. A tile at 1x takes the larger image: its precision is inexact.
+    fn preload_next_page(&self) -> Vec<crate::ruwel::image::RequestHandle> {
+        PAGES[1 - self.page].into_iter().map(|key| self.loader.preload(request(key).size(fixed()))).collect()
+    }
+
+    /// The next-page scene: preloads the second page, waits for it, then turns to it. Its tiles
+    /// then come from the memory cache in the first frame.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn show_next_page(&mut self) {
+        self.stage(false);
+        for handle in self.preload_next_page() {
+            handle.wait();
+        }
+        self.turn_page();
+    }
 
     /// The poll hook: true when a slot moved since the last poll.
     pub fn poll(&mut self) -> bool {
@@ -203,7 +230,7 @@ fn tile(t: &Theme, state: &ImagesState, key: &'static str, name: &str) -> El {
 /// The Images page.
 pub fn page<S: HasIx>(s: &S, state: &ImagesState, t: &Theme, icons: &Icons, scale: f32, get: fn(&mut S) -> &mut ImagesState) -> El {
     let mut grid = col().gap(8.0);
-    for keys in GRID.chunks(4) {
+    for keys in PAGES[state.page].chunks(4) {
         grid = grid.child(row().gap(8.0).children(keys.iter().map(|key| tile(t, state, key, "A gradient"))));
     }
     let labelled = |key, name: &'static str| col().w(TILE + 32.0).gap(8.0).items_start().child(tile(t, state, key, name)).child(text(name).font(t.body()).rounded_lines().trim_lines().color(t.content_color));
@@ -214,6 +241,15 @@ pub fn page<S: HasIx>(s: &S, state: &ImagesState, t: &Theme, icons: &Icons, scal
             get(s).restart(image);
         })
     };
+    let pages = row().gap(8.0)
+        .child(button_tx(s, t, "sc_images_next_page", "Next page", ButtonKind::Outlined, true, move |s: &mut S, tx| {
+            tx.instant();
+            get(s).turn_page();
+        }))
+        .child(button_tx(s, t, "sc_images_preload", "Preload next page", ButtonKind::Outlined, true, move |s: &mut S, tx| {
+            tx.instant();
+            get(s).preload_next_page();
+        }));
     let others = row().gap(8.0).items_start()
         .child(labelled(SLOW, "Slow").child(button("sc_images_again", "Load again", SLOW)))
         .child(labelled(FAILING, "Fails once").child(button("sc_images_retry", "Retry", FAILING)))
@@ -228,6 +264,8 @@ pub fn page<S: HasIx>(s: &S, state: &ImagesState, t: &Theme, icons: &Icons, scal
     col().gap(16.0).items_start()
         .child(caption(t, "Each image loads at the size of its tile, in the window's own pixels.").wrap().w(420.0))
         .child(grid)
+        .child(caption(t, "Next page shows the other eight images, which load as the first ones did. Preload next page loads them into the memory cache first, so that Next page shows them at once.").wrap().w(420.0))
+        .child(pages)
         .child(caption(t, "The slow image takes 3 s. The next one fails the first time, and its Retry button restarts its slot. The last one has no data, so it shows its fallback.").wrap().w(420.0))
         .child(others)
         .child(caption(t, "This image fades in over its placeholder in 200 ms, from the frame that first draws it, as Coil's crossfade. Load it again to see the fade; without the crossfade it shows at once.").wrap().w(420.0))
