@@ -63,3 +63,5 @@ in an unpatched upstream `rune` checkout. Always note when code relies on a patc
   of system GStreamer 1.x with zero build-time C dependencies.
 - **`rune-image-loader.patch`:** `ImageCache::load_transformed` runs an app's function on a decoded image's
   sRGB pixels before the mips, for Ruwel's `image::Transformation`.
+- **`rune-popup-images.patch`:** Draws images (icons, check marks, pictures) on native popup surfaces, from the
+  window's own textures.

@@ -184,8 +184,6 @@ flowchart TD
 - **A top-level window.** The dialog is a popup of its window, not a window of its own with a
   title bar. It stays open when another app takes the focus, as a Jewel popup that a click outside
   does not close.
-- **Images in the dialog.** Rune's popup surface draws no images, so an icon in a dialog is missing
-  (#548). The `dialogs` fixture has no image.
 
 ## How dialogs are tested
 

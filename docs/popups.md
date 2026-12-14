@@ -171,9 +171,6 @@ it, as Rune reports nothing about it. Its own unit tests in `in_window_popup.rs`
 
 ## What it doesn't do yet
 
-- **Images in a popup.** Rune's popup surface draws no images, so a menu item's icon, a submenu
-  item's chevron and a Got It balloon's image are missing (#548). The parity run records each
-  such control as an allowed difference.
 - **The edges of the popup window.** Jewel rounds its popup window's size down to whole points and
   cuts the content; Ruwel rounds only the position, as a popup root smaller than its panel would
   make the panel's text wrap (#550).

@@ -34,6 +34,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-image-byte-size.patch` | `Image::byte_size()`: the decoded pixel bytes of an image, every mip of every frame, so Ruwel's memory cache counts animations (#641) |
 | `rune-large-png-rows.patch` | A PNG over 8192 px a side loads with `load_scaled`: decoded a row at a time and scaled as the rows arrive (#640) |
 | `rune-large-jpeg-scaled.patch` | A JPEG over 8192 px a side loads with `load_scaled`: decoded at 1/8, 1/4 or 1/2 of its size with `jpeg-decoder`, then scaled (#639) |
+| `rune-popup-images.patch` | Images on a native popup's surface, drawn from the window's own textures (#548) |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -56,7 +57,8 @@ modules and to hook its input routing into the frame. `rune-popup-probe.patch` c
 `rune-compose-caret.patch` and `rune-stepped-loops.patch` change files that earlier patches change
 too and go on after them, in that order; their sections say which. `rune-popup-headless.patch` and
 `rune-popup-outside-click.patch` go on last, in that order, and change files that earlier patches
-change too, in lines of their own; their sections say which.
+change too, in lines of their own; their sections say which. `rune-popup-images.patch` goes on
+after every other popup patch, as it changes lines of most of them.
 
 Since Rune fd85a132, a text's record, `TextSpec`, keeps only the fields most texts set. The rest
 wait behind `TextSpec::cold`, a `TextCold` that is made on the first write, and Rune asserts that
@@ -589,8 +591,9 @@ The request this patch prototypes is [rune-requests/POPUP_SURFACE.md](rune-reque
 - The popup root must be a trailing child of the window root, as Ruwel attaches popups. It takes
   part in the window's hit test like any element (`rune-popup-api.patch` routes a native
   surface's input to it).
-- Not drawn on a popup's surface: a matched flight or `El::raise` inside the popup, images, native
-  surfaces and videos, `El::cache` layers and text drawn from outlines.
+- Not drawn on a popup's surface: a matched flight or `El::raise` inside the popup, native surfaces
+  and videos, `El::cache` layers and text drawn from outlines. Images are drawn with
+  `rune-popup-images.patch`.
 - `Runtime::paint_popups_at` paints popups again at the scale of the display each is on: it
   shapes their text at that scale, runs a paint pass that draws only the popups, and then runs
   the window's own paint again. `PopupRenderer::draw_scaled` draws the result
@@ -1607,3 +1610,32 @@ The upstream request is [LARGE_JPEG_SCALED.md](rune-requests/LARGE_JPEG_SCALED.m
 `src/lib.rs` is changed by `rune-web-animated-images.patch`, `rune-image-loader.patch`,
 `rune-skip-dropped-decodes.patch`, `rune-image-byte-size.patch` and `rune-large-png-rows.patch`
 too, in other lines. It goes on after `rune-large-png-rows.patch`.
+
+## rune-popup-images.patch
+
+`rune-popup-surface.patch` draws a popup's run of instances with a renderer of its own, and that
+renderer had no image pages: an image in a popup, so a menu item's icon or check mark, a submenu
+item's chevron or a Got It balloon's picture, drew nothing (#548). With this patch the popup's
+renderer draws them from the window's own textures. The draft of the request is
+[rune-requests/POPUP_IMAGES.md](rune-requests/POPUP_IMAGES.md), not filed.
+
+- Every popup host draws on its window's GPU device: the window passes the host its own `Gpu`,
+  and `rune-popup-api.patch` closes every popup before the window drops a lost device. So the
+  popup binds the window's textures, and an image is neither copied nor uploaded twice. On the web
+  Rune has no popup host, so the window draws the popups itself.
+- `Renderer::popup_images` uploads what changed in the image atlas and returns the pages'
+  textures. A host calls it after `Runtime::paint_popups_at`, since a popup painted at another
+  display's scale can place images the window's draw didn't upload. `Renderer::share_images` binds
+  them, and makes bind groups again only when a texture changed.
+- A closed popup's renderer, kept for the next popup, lets go of the textures.
+- `popup_surface::shifted` also moves the rect of a placed or tiled image (`El::pixels_wrap`),
+  which is in window pixels.
+
+It changes lines of `rune-popup-surface.patch`, `rune-popup-api.patch`, the four hosts' patches and
+`rune-popup-headless.patch`, so it goes on after all of them.
+
+`cargo test -p rune --lib popup_surface` in `vendor/rune` runs its three tests:
+`a_popup_draws_its_images_as_the_window_would` (pixel for pixel),
+`a_popup_on_another_display_draws_its_images_at_that_scale` and
+`a_popup_shows_an_image_that_changes_and_lets_go_of_it_when_it_closes`. Each fails without the
+part of the patch it checks.
