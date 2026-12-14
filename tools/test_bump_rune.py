@@ -208,6 +208,28 @@ class BumpTest(unittest.TestCase):
         self.assertEqual(bump_rune.read_setup((self.root / "setup.sh").read_text())[0], new)
         self.assertFalse(stack.exists())
 
+    def test_a_port_takes_the_baseline_at_the_old_pin(self):
+        # At --continue, Ruwel may hold fixes that build only against the new Rune, so the baseline
+        # cannot wait for it.
+        seen = []
+        self.addCleanup(setattr, bump_rune, "headless_failures", bump_rune.headless_failures)
+        bump_rune.headless_failures = lambda root: seen.append(git(self.vendor, "rev-parse", "--short=8", "HEAD").strip()) or {"x"}
+        new = self.upstream_moves(l8="line 8 upstream")
+        self.assertEqual(bump_rune.main(["--rev", new, "--port", "--no-pr"]), 1)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(git(self.vendor, "rev-parse", seen[0] + "^{commit}"), git(self.vendor, "rev-parse", "HEAD"))
+        self.assertNotEqual(git(self.vendor, "rev-parse", "HEAD").strip(), git(self.vendor, "rev-parse", new).strip())
+        import json
+        self.assertEqual(json.loads((self.root / "out/bump_rune.json").read_text())["baseline"], ["x"])
+
+    def test_a_gated_continue_after_an_ungated_port_is_refused(self):
+        # Its baseline would be empty, and every failure of the old pin would count as new.
+        new = self.upstream_moves(l8="line 8 upstream")
+        self.assertEqual(bump_rune.main(["--rev", new, "--port", "--no-gate", "--no-pr"]), 1)
+        with self.assertRaises(bump_rune.Stop) as stop:
+            bump_rune.main(["--continue", "--no-pr"])
+        self.assertIn("no headless baseline", str(stop.exception))
+
     def test_a_patch_is_written_as_the_working_trees_diff_was(self):
         # The patches keep the form the tool wrote before #533 (git add -N; git diff --full-index
         # HEAD), byte for byte, with a changed and a new file, whatever the person's diff settings.
@@ -331,6 +353,10 @@ class HeadlessTest(unittest.TestCase):
             self.assertIn("stopped before the comparison (exit 3)", str(stop.exception))
 
     def test_the_checks_after_the_comparison_count_as_failures(self):
+        # The fake binary is under the checkout's own target directory, not a shared one.
+        old = os.environ.pop("CARGO_TARGET_DIR", None)
+        if old is not None:
+            self.addCleanup(os.environ.__setitem__, "CARGO_TARGET_DIR", old)
         with tempfile.TemporaryDirectory() as d:
             root = pathlib.Path(d)
             (root / "tools").mkdir()
@@ -373,7 +399,55 @@ class CommitFilesTest(unittest.TestCase):
     def test_a_continued_update_commits_the_patch_it_removed(self):
         # On --continue, setup.sh already lists only the kept patches.
         self.assertEqual(bump_rune.commit_files(["rune-b"], ["rune-a"]),
-                         ["setup.sh", "docs/RUNE_PATCHES.md", "rune-intui", "rune-a.patch", "rune-b.patch"])
+                         ["setup.sh", "docs", "parity", "plugins", "winit-popup.patch", "rune-intui", "rune-a.patch",
+                          "rune-b.patch"])
+
+    def test_the_fixes_for_the_new_rune_are_committed(self):
+        # A port changes the documents, the allowed differences, the plugin's skills and the winit
+        # patch, besides rune-intui.
+        files = bump_rune.commit_files([], [])
+        for f in ("docs", "parity", "plugins", "winit-popup.patch"):
+            self.assertIn(f, files)
+
+
+class TargetDirTest(unittest.TestCase):
+    def test_the_binary_is_where_cargo_target_dir_says(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            old = os.environ.pop("CARGO_TARGET_DIR", None)
+            try:
+                self.assertEqual(bump_rune.target_dir(root), root / "rune-intui/target")
+                os.environ["CARGO_TARGET_DIR"] = "/shared/target"
+                self.assertEqual(bump_rune.target_dir(root), pathlib.Path("/shared/target"))
+                os.environ["CARGO_TARGET_DIR"] = "../t"
+                self.assertEqual(bump_rune.target_dir(root), root / "rune-intui/../t")
+            finally:
+                os.environ.pop("CARGO_TARGET_DIR", None)
+                if old is not None:
+                    os.environ["CARGO_TARGET_DIR"] = old
+
+
+class VendorWinitTest(unittest.TestCase):
+    def test_vendor_winit_is_made_for_the_new_rev(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            rune = root / "vendor/rune"
+            (rune / "vendor/winit").mkdir(parents=True)
+            git(rune, "init", "-q")
+            (rune / "vendor/winit/w.rs").write_text("old\n")
+            git(rune, "add", ".")
+            git(rune, "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "a")
+            first = git(rune, "rev-parse", "HEAD").strip()
+            (rune / "vendor/winit/w.rs").write_text("new\n")
+            git(rune, "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-qam", "b")
+            second = git(rune, "rev-parse", "HEAD").strip()
+            (root / "tools").mkdir()
+            shutil.copy(TOOLS / "make_vendor_winit.sh", root / "tools")
+            (root / "winit-popup.patch").write_text("--- a/w.rs\n+++ b/w.rs\n@@ -1 +1,2 @@\n {}\n+popup\n")
+            for rev, line in ((first, "old"), (second, "new")):
+                (root / "winit-popup.patch").write_text(f"--- a/w.rs\n+++ b/w.rs\n@@ -1 +1,2 @@\n {line}\n+popup\n")
+                bump_rune.make_vendor_winit(root, rev)
+                self.assertEqual((root / "vendor/winit/w.rs").read_text(), f"{line}\npopup\n")
 
 
 class PrBodyTest(unittest.TestCase):

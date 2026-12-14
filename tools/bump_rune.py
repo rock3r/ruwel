@@ -109,6 +109,13 @@ def headless_failures(root):
     return failures(json.loads(report.read_text())) | after_report_failures(root)
 
 
+def target_dir(root):
+    """Where cargo builds rune-intui: CARGO_TARGET_DIR when it is set (a relative one is taken from
+    rune-intui, where cargo runs), else rune-intui/target. run_parity.sh looks in the same place."""
+    target = os.environ.get("CARGO_TARGET_DIR")
+    return (root / "rune-intui" / target) if target else root / "rune-intui/target"
+
+
 def after_report_failures(root):
     """The checks run_parity.sh runs after the comparator, which report.json does not hold: the
     focus ring's geometry and Rune's debug warnings. Each failing one is one name."""
@@ -117,7 +124,7 @@ def after_report_failures(root):
             "out/jewel_screen/buttons/ok_pressed.png", "out/rune/buttons/ok_pressed.png"]
     if run(["python3", "tools/ring_ideal.py", "--gate", *ring], root, check=False).returncode != 0:
         out.add("ring_ideal --gate (out/jewel_screen/buttons, out/rune/buttons)")
-    binary = root / "rune-intui/target/debug/rune-intui"
+    binary = target_dir(root) / "debug/rune-intui"
     if run([str(binary), "--check-perf-warnings", "out/rune/perf_warn.log"], root, check=False).returncode != 0:
         out.add("rune-intui --check-perf-warnings (out/rune/perf_warn.log)")
     return out
@@ -286,6 +293,13 @@ def apply_to_vendor(root, rev, patches):
         env={**os.environ, "REV": rev, "PATCHES": " ".join(patches)})
 
 
+def make_vendor_winit(root, rev):
+    """Makes vendor/winit for `rev` again, as setup.sh does: Rune's vendor/winit at `rev` with
+    winit-popup.patch on top. A checkout without winit-popup.patch has no vendor/winit to make."""
+    if (root / "winit-popup.patch").exists():
+        run(["sh", str(root / "tools/make_vendor_winit.sh"), str(root)], root / "vendor/rune", env={**os.environ, "REV": rev})
+
+
 def note_removed(root, names, new):
     doc = root / "docs/RUNE_PATCHES.md"
     text = doc.read_text()
@@ -299,9 +313,12 @@ def note_removed(root, names, new):
 
 def commit_files(patches, redundant):
     """What the update commits. rune-intui comes too: its Cargo.lock follows Rune, and a fix to
-    Ruwel for the new Rune (made before --continue) goes in the same update. The removed patches
+    Ruwel for the new Rune (made before --continue) goes in the same update, with the documents,
+    the allowed differences and the plugin's skills that such a fix changes, and winit-popup.patch
+    when Rune's winit moved under it. The removed patches
     come as well, also on a --continue, whose setup.sh no longer lists them."""
-    return ["setup.sh", "docs/RUNE_PATCHES.md", "rune-intui", *sorted({f"{n}.patch" for n in [*patches, *redundant]})]
+    return ["setup.sh", "docs", "parity", "plugins", "winit-popup.patch", "rune-intui",
+            *sorted({f"{n}.patch" for n in [*patches, *redundant]})]
 
 
 def finish_removal(root, state, new):
@@ -356,6 +373,10 @@ def main(argv=None):
         new = state["new"]
         if state.get("baseline", "missing") == "missing":
             state["baseline"] = None if a.no_gate else sorted(headless_failures(ROOT))
+        elif state["baseline"] is None and not a.no_gate:
+            # Without the old pin's failures, every one of them would count as new.
+            raise Stop("the port ran with --no-gate, so it has no headless baseline from the old pin. Run "
+                       "--continue with --no-gate too, or start the update again without --no-gate.")
     else:
         if stack.exists():
             raise Stop(f"{stack} holds the stack of an earlier run. Finish it with --continue, or delete it "
@@ -376,8 +397,9 @@ def main(argv=None):
             state = {"old": pinned, "new": new, "patches": listed, "redundant": []}
             state_file.parent.mkdir(exist_ok=True)
             if conflicts:
-                # vendor/rune is still at the old pin, so the baseline is taken when --continue starts.
-                state["baseline"] = "missing"
+                # vendor/rune is still at the old pin and Ruwel has no fix for the new Rune yet, so the
+                # baseline is taken now. At --continue, Ruwel may hold fixes that need the new Rune.
+                state["baseline"] = None if a.no_gate else sorted(headless_failures(ROOT))
                 state_file.write_text(json.dumps(state, indent=2))
                 name, files, _ = conflicts[0]
                 print(f"{name}.patch conflicts with Rune {new} in {', '.join(files)}. The rebase is stopped in {stack}: "
@@ -399,6 +421,7 @@ def main(argv=None):
     state_file.write_text(json.dumps(state, indent=2))
     (ROOT / "setup.sh").write_text(write_setup(setup, new, kept))
     apply_to_vendor(ROOT, new, kept)
+    make_vendor_winit(ROOT, new)
     # The gate must test what the patches hold: a change made in vendor/rune by hand would survive
     # the patches going off and on again, and be in no patch.
     differ = vendor_differences(vendor, stack)
@@ -436,6 +459,8 @@ def main(argv=None):
     branch = f"rune/{new}"
     git(ROOT, "switch", "-c", branch)
     files = commit_files(patches, state["redundant"])
+    # A path that the checkout does not have and git does not track would stop `git add`.
+    files = [f for f in files if (ROOT / f).exists() or git(ROOT, "ls-files", "--", f)]
     git(ROOT, "add", "-A", "--", *files)
     git(ROOT, "commit", "-q", "-m", f"Update Rune to {new}\n\nMoves the vendored Rune from {state['old']} to {new} "
                                      f"({len(commits)} upstream commits) and re-applies Ruwel's patches.")
