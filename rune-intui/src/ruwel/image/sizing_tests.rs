@@ -352,3 +352,15 @@ fn the_svg_sniff_matches_runes_rule() {
     assert!(!sizing::sniff_svg(&png(1, 1)));
     assert!(sizing::is_svg_mime(Some("IMAGE/SVG+XML ; charset=utf-8")));
 }
+
+/// A PNG wider than Rune decodes whole (8192 px) loads at the requested size: Rune streams its
+/// rows and scales them as they arrive (#640). Before, it failed with "Image size exceeds limit".
+#[test]
+fn a_png_wider_than_8192_px_loads_scaled() {
+    let panorama = png(12_000, 64);
+    let image = decode(&panorama, None, options(Size::new(1024, 1024), FIT, EXACT)).image;
+    assert_eq!(size_of(&image), (1024, 5));
+    // The original size is limited by the maximum, 4096 px, as Coil's is.
+    let image = decode(&panorama, None, Options::new(&ImageRequest::new("t"), Size::ORIGINAL)).image;
+    assert_eq!(size_of(&image), (4096, 22));
+}

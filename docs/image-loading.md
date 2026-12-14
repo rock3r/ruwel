@@ -278,6 +278,12 @@ Two more settings are request extras:
   desktop shows only the first frame. An animation plays only when the source fits the target
   and the maximum size. Otherwise the result is the first frame.
 
+Rune decodes a source of up to 8192 px a side whole. A PNG over that, up to 32768 px a side and
+16384 × 16384 pixels in all, loads at any size smaller than 8192 px: Rune decodes it a row at a
+time and scales the rows as they arrive, so it never holds the whole image (#640). A 12000 × 12000
+PNG scaled to 1024 px takes 0.8 s and about 21 MB. An interlaced PNG over 8192 px, and any other
+format over it, fails to load.
+
 The result says what happened. `SuccessResult::source_size` is the source's size, upright.
 `is_sampled` is true when the image is smaller than the source; it is always true for an SVG, as
 in Coil, because a larger request can rasterize it again. `is_still_frame` is true when the source

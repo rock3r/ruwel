@@ -2974,6 +2974,7 @@ dependencies = [
  "moxcms",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
+ "png 0.18.1",
  "resvg",
  "rune-core",
  "wasm-bindgen",

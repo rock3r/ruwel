@@ -32,6 +32,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-skip-dropped-decodes.patch` | A native decode job holds its image weakly, and a decoder skips a job whose image nobody holds any more; `Image::wait_unless`, a wait a cancel can end (#638) |
 | `rune-content-scales.patch` | `SurfaceFit::FillWidth`, `FillHeight` and `Inside`, Compose's content scales, and a scaled image's size and offset on whole device pixels for every fit, as Compose draws a bitmap (#647) |
 | `rune-image-byte-size.patch` | `Image::byte_size()`: the decoded pixel bytes of an image, every mip of every frame, so Ruwel's memory cache counts animations (#641) |
+| `rune-large-png-rows.patch` | A PNG over 8192 px a side loads with `load_scaled`: decoded a row at a time and scaled as the rows arrive (#640) |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -1483,3 +1484,53 @@ weak level only: Rune keeps an animation's start in each window while anything h
 so a hit from the strong level resumed a GIF mid-play (its first frame lasted 33 ms instead of
 100 ms, in `an_animation_loaded_again_plays_from_its_first_frame`).
 The upstream request is [IMAGE_BYTE_SIZE.md](rune-requests/IMAGE_BYTE_SIZE.md).
+
+## rune-large-png-rows.patch
+
+Rune 4918969f decodes every raster whole, and refuses one over 8192 px a side (`MAX_SIDE`) before it
+decodes, also for `load_scaled`, which keeps only a smaller copy. A panorama of 12000 × 1000 px
+failed with "Image size exceeds limit", whatever size the app asked for.
+
+The patch changes `crates/rune-image`:
+
+- `src/rows.rs` (new): `decode_scaled` hands a PNG over `MAX_SIDE` to it. It reads the PNG with
+  the `png` crate (the version `image` uses; a new direct dependency in `Cargo.toml`) one row at a
+  time, as 8-bit RGBA, converts each row's ICC colours to sRGB, and feeds the rows to a row
+  resampler. It applies the PNG's EXIF orientation to the scaled result. Limits: 32768 px a side
+  and 16384 × 16384 pixels in all (a PNG of one colour compresses about a thousand times, so a
+  small file can ask for a long decode), and a scaled size within `MAX_SIDE`. An interlaced PNG
+  keeps the old limit: its first pass spreads over the whole image.
+- `src/mips.rs`: `RowResampler`, the area resampler of `downsample_rgba` taking one row at a
+  time. `downsample_rgba` now runs on it, so both paths give the same bytes.
+- `src/lib.rs`: the hook in `decode_scaled`, which runs `load_transformed`'s transform on the
+  scaled rows as the whole decode does, and the test module.
+
+`load` keeps the limit: it keeps the full size. Other formats keep it too.
+
+Its tests are in `src/rows_tests.rs` (native only): the row resampler gives the bytes of Rune
+4918969f's `downsample_rgba`, kept in the test, for seven shapes; PNGs of 8193, 12000 and
+16384 px a side load scaled; an 8192 px PNG decoded a row at a time gives the same pixels as
+decoded whole, for RGB, RGBA, grey and grey with alpha (a 16-bit PNG can differ by 1, because the
+row path truncates to 8 bits where the whole decode rounds); a header cut off before its size
+returns no stream and no panic; a PNG decoded a row at a time runs `load_transformed`'s transform;
+and an interlaced PNG, a PNG over either limit, and `load` fail. The Ruwel test `a_png_wider_than_8192_px_loads_scaled` failed before the patch.
+
+Measured on macOS, release (`rows_tests::measure`, each size in its own process under
+`/usr/bin/time -l`), an RGBA PNG loaded with `load_scaled` at 1024 px:
+
+| PNG | Before | After |
+| --- | --- | --- |
+| 8192 × 8192 (decoded whole) | 370 ms, 290 MB peak | 365 ms, 290 MB peak |
+| 8193 × 8193 | fails | 400 ms, 21 MB peak |
+| 12000 × 12000 | fails | 845 ms, 21 MB peak |
+| 16384 × 16384 | fails | 1380 ms, 29 MB peak |
+| 12000 × 64 | fails | 5 ms, 9 MB peak |
+| 8193 × 8193, interlaced | fails | fails |
+
+A PNG under the limit could stream too, and save most of its memory: an 8192 × 8192 one peaks at
+290 MB whole. The patch leaves that path as it was.
+The upstream request is [LARGE_PNG_ROWS.md](rune-requests/LARGE_PNG_ROWS.md).
+
+`src/lib.rs` is changed by `rune-web-animated-images.patch`, `rune-image-loader.patch`,
+`rune-skip-dropped-decodes.patch` and `rune-image-byte-size.patch` too, in other lines. It goes on
+after `rune-image-byte-size.patch`.
