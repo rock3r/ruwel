@@ -1,0 +1,173 @@
+diff --git a/crates/rune/Cargo.toml b/crates/rune/Cargo.toml
+index ebda27c00180a8de14b7fac6215d5221f5c13f66..82600f6d2bbc79d48a1365dd4871b90c01fcdc6d 100644
+--- a/crates/rune/Cargo.toml
++++ b/crates/rune/Cargo.toml
+@@ -362,6 +362,10 @@ harness = false
+ name = "menu_key_equivalent_macos"
+ harness = false
+ 
++[[test]]
++name = "menu_tail_macos"
++harness = false
++
+ [[test]]
+ name = "macos_drag_out"
+ harness = false
+diff --git a/crates/rune/src/native_menu/macos.rs b/crates/rune/src/native_menu/macos.rs
+index 02738ce1aeaaa152edf1826c726b52abe4820f43..24a9d9effd035189f9ae6cad87d919a654ef1194 100644
+--- a/crates/rune/src/native_menu/macos.rs
++++ b/crates/rune/src/native_menu/macos.rs
+@@ -116,7 +116,15 @@ impl Native {
+         if OWNED.with(|owned| owned.replace(true)) { return Err(MenuError::InUse); }
+         Ok(Self { mtm, entries: Vec::new(), tops: Vec::new(), targets: Vec::new() })
+     }
+-    fn clear(&mut self) {
++    /// Takes out this snapshot's items. Returns, for each menu that keeps items after them, the
++    /// first of those: AppKit adds some by itself, such as the View menu's Enter Full Screen.
++    fn clear(&mut self) -> Vec<(Retained<NSMenu>, Retained<NSMenuItem>)> {
++        let mut tails: Vec<(Retained<NSMenu>, Retained<NSMenuItem>)> = Vec::new();
++        for (menu, _) in &self.entries {
++            if tails.iter().any(|(m, _)| std::ptr::eq(&**m, &**menu)) { continue; }
++            let ours: Vec<&NSMenuItem> = self.entries.iter().filter(|(m, _)| std::ptr::eq(&**m, &**menu)).map(|(_, i)| &**i).collect();
++            if let Some(tail) = super::tail::tail(menu, &ours) { tails.push((menu.clone(), tail)); }
++        }
+         for (menu, item) in self.entries.drain(..) {
+             // SAFETY: AppKit's target is non-retaining. Clear targets recursively through any
+             // nested submenus before releasing our targets, even if a currently tracking menu
+@@ -128,6 +136,7 @@ impl Native {
+         self.targets.clear();
+         DOCK.with(|slot| *slot.borrow_mut() = None);
+         super::default_macos::sync_standard(&NSApplication::sharedApplication(self.mtm));
++        tails
+     }
+     pub(super) fn set(&mut self, descriptions: &[Description], sink: Sink) -> Result<(), MenuError> {
+         // SAFETY: self carries a main-thread marker. All menus/items are owned here or
+@@ -141,7 +150,7 @@ impl Native {
+             let item = build_item(self.mtm, d, true, &sink, &mut new_targets);
+             (d, item)
+         }).collect();
+-        self.clear();
++        let tails = self.clear();
+         // Ensure the default menu bar exists before `adding` releases yieldable keys (including
+         // built-in Quit's ⌘Q), so a custom item claiming ⌘Q never collides with `terminate:`.
+         if descriptions.iter().any(|d| d.meta.location != Location::Dock) {
+@@ -200,7 +209,8 @@ impl Native {
+                     menu.insertItem_atIndex(&item, index);
+                     last_app_item = Some(item.clone());
+                 } else {
+-                    menu.addItem(&item);
++                    let tail = tails.iter().find(|(m, _)| std::ptr::eq(&**m, &*menu)).map(|(_, t)| &**t);
++                    super::tail::append(&menu, &item, tail);
+                 }
+                 if !matches!(d.kind, EntryKind::Separator) { placed.push((&d.meta.id, item.clone())); }
+                 self.entries.push((menu, item));
+diff --git a/crates/rune/src/native_menu/mod.rs b/crates/rune/src/native_menu/mod.rs
+index e839fbe529e85c523f835d900f6fe107e3488cea..d95c38239c86847218e33996800052617083bc0b 100644
+--- a/crates/rune/src/native_menu/mod.rs
++++ b/crates/rune/src/native_menu/mod.rs
+@@ -13,6 +13,8 @@ mod bar_wait;
+ mod macos;
+ #[cfg(target_os = "macos")]
+ mod default_macos;
++#[cfg(target_os = "macos")]
++mod tail;
+ #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+ mod key_equivalent;
+ #[cfg(test)]
+diff --git a/crates/rune/src/native_menu/tail.rs b/crates/rune/src/native_menu/tail.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..591703d1dd1f25ef9cfab84a24129ae66d0d3072
+--- /dev/null
++++ b/crates/rune/src/native_menu/tail.rs
+@@ -0,0 +1,22 @@
++//! Items that AppKit adds to a menu after the app's own, such as the View menu's Enter Full
++//! Screen, stay after them when the app replaces its items.
++use objc2::rc::Retained;
++use objc2_app_kit::{NSMenu, NSMenuItem};
++
++/// The first item of `menu` after the last of `ours` that is not one of `ours`, if any: the next
++/// items of the app go before it, so that what the system added after them stays last.
++pub(crate) fn tail(menu: &NSMenu, ours: &[&NSMenuItem]) -> Option<Retained<NSMenuItem>> {
++    let mine = |item: &NSMenuItem| ours.iter().any(|o| std::ptr::eq(*o, item));
++    let count = menu.numberOfItems();
++    let last = (0..count).rev().find(|&i| menu.itemAtIndex(i).is_some_and(|item| mine(&item)))?;
++    (last + 1..count).filter_map(|i| menu.itemAtIndex(i)).find(|item| !mine(item))
++}
++
++/// Adds `item` after the app's items of `menu`: before `tail` while it is still in the menu, at
++/// the end otherwise.
++pub(crate) fn append(menu: &NSMenu, item: &NSMenuItem, tail: Option<&NSMenuItem>) {
++    match tail.map(|t| menu.indexOfItem(t)).filter(|&i| i >= 0) {
++        Some(index) => menu.insertItem_atIndex(item, index),
++        None => menu.addItem(item),
++    }
++}
+diff --git a/crates/rune/tests/menu_tail_macos.rs b/crates/rune/tests/menu_tail_macos.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..5cc85f833285baaedc0b622398881b35d4d7e8b2
+--- /dev/null
++++ b/crates/rune/tests/menu_tail_macos.rs
+@@ -0,0 +1,63 @@
++//! Main-thread AppKit menu assertions: an item that the system added after the app's items, as
++//! AppKit adds Enter Full Screen to a View menu, stays after them when the app's items are
++//! replaced, without opening a window or running an event loop.
++#[cfg(target_os = "macos")]
++#[allow(dead_code)]
++#[path = "../src/native_menu/tail.rs"]
++mod tail;
++
++#[cfg(not(target_os = "macos"))]
++fn main() {}
++
++#[cfg(target_os = "macos")]
++#[allow(unsafe_code)]
++fn main() {
++    use objc2::{MainThreadMarker, rc::Retained, sel};
++    use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSMenu, NSMenuItem};
++    use objc2_foundation::NSString;
++    let mtm = MainThreadMarker::new().unwrap();
++    NSApplication::sharedApplication(mtm).setActivationPolicy(NSApplicationActivationPolicy::Accessory);
++    let item = |title: &str| -> Retained<NSMenuItem> {
++        let item = NSMenuItem::new(mtm);
++        item.setTitle(&NSString::from_str(title));
++        item
++    };
++    let titles = |menu: &NSMenu| (0..menu.numberOfItems()).map(|i| menu.itemAtIndex(i).unwrap().title().to_string()).collect::<Vec<_>>();
++    // Replaces `old` with `new` the way the menu bar does: remember the tail, remove, append.
++    let replace = |menu: &NSMenu, old: &[Retained<NSMenuItem>], new: &[Retained<NSMenuItem>]| {
++        let ours: Vec<&NSMenuItem> = old.iter().map(|i| &**i).collect();
++        let tail = tail::tail(menu, &ours);
++        for i in old { menu.removeItem(i); }
++        for i in new { tail::append(menu, i, tail.as_deref()); }
++    };
++
++    // The first time, the app's items are all there is; the system then adds its own after them.
++    let menu = NSMenu::new(mtm);
++    let first = [item("a"), item("b")];
++    replace(&menu, &[], &first);
++    let full_screen = item("Enter Full Screen");
++    // SAFETY: a selector name only; the item is never performed.
++    unsafe { full_screen.setAction(Some(sel!(toggleFullScreen:))) };
++    menu.addItem(&full_screen);
++    assert_eq!(titles(&menu), ["a", "b", "Enter Full Screen"]);
++
++    // Set again, and again with fewer items: the system's item stays last.
++    let second = [item("x"), item("y"), item("z")];
++    replace(&menu, &first, &second);
++    assert_eq!(titles(&menu), ["x", "y", "z", "Enter Full Screen"]);
++    let third = [item("w")];
++    replace(&menu, &second, &third);
++    assert_eq!(titles(&menu), ["w", "Enter Full Screen"]);
++
++    // An item the app put before its own stays first, and an app with no items left appends.
++    let before = item("before");
++    menu.insertItem_atIndex(&before, 0);
++    replace(&menu, &third, &[item("v")]);
++    assert_eq!(titles(&menu), ["before", "v", "Enter Full Screen"]);
++    let empty = NSMenu::new(mtm);
++    let gone = item("gone");
++    empty.addItem(&gone);
++    menu.removeItem(&full_screen);
++    replace(&empty, &[gone], &[item("new")]);
++    assert_eq!(titles(&empty), ["new"]);
++}

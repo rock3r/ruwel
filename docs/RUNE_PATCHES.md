@@ -28,6 +28,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-image-loader.patch` | `ImageCache::load_transformed`: an app's function changes a decoded image's pixels before the mips, for Coil's `Transformation` (#709) |
 | `rune-sequence-first-draw.patch` | `Sequence::from_first_draw`: a one-shot sequence that starts in the first frame that draws its element, as Coil's crossfade does (#727) |
 | `rune-sequence-end.patch` | `El::on_sequence_end`: a call when an element's one-shot sequence has played out, so a crossfade lets its placeholder go (#729) |
+| `rune-menu-foreign-tail.patch` | A macOS menu that the app sets again keeps the items AppKit added by itself, such as the View menu's Enter Full Screen, after the app's items (#749) |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -1297,7 +1298,8 @@ a draft that is not filed.
 
 The patch changes `rune-motion/src/looping.rs` and `runtime/paint/build.rs`, which
 `rune-stepped-loops.patch` and `rune-popup-surface.patch` change too, in other lines, and adds
-`runtime/tests/first_draw_sequence.rs` to `runtime/tests/mod.rs`. It goes on last.
+`runtime/tests/first_draw_sequence.rs` to `runtime/tests/mod.rs`. It goes on after
+`rune-image-loader.patch`.
 
 ## rune-sequence-end.patch
 
@@ -1334,4 +1336,35 @@ The patch changes `rune-motion/src/looping.rs` and `runtime/motion/tracks.rs`, w
 `rune-sequence-first-draw.patch` changes too, and the handler and action files that every
 handler touches (`el/handler_set.rs`, `el/layout_watch.rs`, `runtime/input/action.rs`,
 `runtime/commit/memo_reuse.rs`, `runtime/frame/motion.rs`). It goes on after
-`rune-sequence-first-draw.patch`, last.
+`rune-sequence-first-draw.patch`.
+
+## rune-menu-foreign-tail.patch
+
+AppKit adds items to an app's menus by itself: a menu titled View gets **Enter Full Screen**
+(`toggleFullScreen:`) after the app's items. `Native::clear` in `native_menu/macos.rs` takes out only
+Rune's items, and `Native::set` appends the next ones with `addItem`, so the next `set_menu` puts
+AppKit's item first (#749). An app that sets its menus again to move a check mark, as the macOS menu
+bar of #540 does on every change, meets it at once.
+
+Measured in the showcase with #540's View menu, read through accessibility after a click on the theme
+button, which sets the menus again:
+
+| Build | View menu after the click |
+| --- | --- |
+| Without the patch | Enter Full Screen, Light, Light with Light Header, Dark, Go to Page, Next Page |
+| With the patch | Light, Light with Light Header, Dark, Go to Page, Next Page, Enter Full Screen |
+
+The patch adds `native_menu/tail.rs`: `tail` finds, in a menu, the first item after the app's last
+one that is not the app's, and `append` inserts an item before it while it is still in the menu, or
+at the end. `Native::clear` returns the tail of each menu before it takes the items out, and
+`Native::set` appends the items of a named menu with `append`. Items placed with `after`, in the app
+menu or as About keep their own rules.
+
+Rune's test is `tests/menu_tail_macos.rs`, a main-thread test with real `NSMenu`s and no window, as
+`default_menu_macos.rs` is: a menu set with `[a, b]`, then given Enter Full Screen, keeps it last when
+it is set again with `[x, y, z]` and with `[w]`. With `tail` returning nothing, as `addItem` does, it
+fails with Enter Full Screen first. The request is
+[rune-requests/MENU_FOREIGN_TAIL.md](rune-requests/MENU_FOREIGN_TAIL.md), a draft that is not filed.
+
+The patch changes `native_menu/macos.rs` and `native_menu/mod.rs`, which no other patch changes, and
+adds a test to `crates/rune/Cargo.toml`. It goes on last.
