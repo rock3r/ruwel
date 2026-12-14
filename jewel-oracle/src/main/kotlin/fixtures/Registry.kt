@@ -45,6 +45,7 @@ val FIXTURES: List<Fixture> = listOf(
     GotItInlineFixture,
     GotItImageFixture,
     AsyncImageFixture,
+    AsyncImageScaleFixture,
     TextContextMenuFixture,
     TextFieldsFixture,
     TextFieldSlotsFixture,

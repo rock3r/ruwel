@@ -36,7 +36,7 @@ mod transform;
 #[cfg(test)]
 mod tests;
 
-pub use async_image::{AsyncImage, ImagePresentation, ImageSlots, async_image};
+pub use async_image::{AsyncImage, ContentScale, ImagePresentation, ImageSlots, async_image};
 #[cfg(debug_assertions)]
 pub(crate) use async_image::lint as async_image_lint;
 pub use components::{ComponentRegistry, DecodeResult, Decoder, DecoderFactory, FetchResult, Fetcher, FetcherFactory, ImageSource, Keyer, Mapper, SourceFetchResult, UNSEEN_HEADERS, Vary};

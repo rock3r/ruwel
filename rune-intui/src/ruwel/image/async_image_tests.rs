@@ -525,3 +525,98 @@ fn restart_loads_again_and_an_old_result_goes_nowhere() {
     let ImageState::Success { image: shown, .. } = slot.state() else { panic!("no image") };
     assert_eq!(shown.id(), image("https://example.com/another.png".len() as u8).id());
 }
+
+/// Fetches an image 80 by 40 pixels, with no decode.
+struct WideFactory;
+struct WideFetcher;
+impl FetcherFactory for WideFactory {
+    fn create(&self, data: &ImageData, _: &Options, _: &ImageLoader) -> Option<Box<dyn Fetcher>> {
+        matches!(data, ImageData::Url(url) if url == "wide://").then(|| Box::new(WideFetcher) as Box<dyn Fetcher>)
+    }
+}
+impl Fetcher for WideFetcher {
+    fn fetch(&mut self) -> Result<Option<FetchResult>, LoadError> {
+        let image = ImageCache::new(Arc::new(|| {})).rgba(80, 40, vec![90; 80 * 40 * 4]);
+        Ok(Some(FetchResult::Image { image, is_sampled: false, data_source: DataSource::Memory }))
+    }
+}
+
+struct Scaled {
+    loader: ImageLoader,
+    image: ImagePresentation,
+    scale: ContentScale,
+    align: (rune::Align, rune::Align),
+    size: (f32, f32),
+}
+
+/// The image's rectangle as Rune draws it, cut to its clip, in points, and the part of the image
+/// it shows, in image pixels.
+fn scaled(scale: ContentScale, align: (rune::Align, rune::Align), size: (f32, f32)) -> ([f32; 4], [f32; 4]) {
+    let loader = ImageLoader::builder().components(ComponentRegistry::new().add_fetcher_factory(WideFactory)).build();
+    let window = waker(&loader);
+    let image = ImageSlot::new().presentation(&window);
+    let view = |s: &Scaled, _: &mut Cx<Scaled>| {
+        let request = ImageRequest::new("wide://").size(SizeSpec::Original);
+        col().child(async_image(&s.loader, &s.image, &request).content_scale(s.scale).alignment(s.align.0, s.align.1).build().size(s.size.0, s.size.1))
+    };
+    let mut rt = crate::ruwel::fonts::runtime(Scaled { loader, image, scale, align, size }, view, (200.0, 200.0), Env::new(false, 1.0));
+    // The image loads on a worker; the window runs until it draws it, and then lays it out again.
+    let image = |rt: &Runtime<Scaled>| rt.instances.iter().any(|i| i.kind() == Some(rune::render::Kind::Image));
+    for _ in 0..400 {
+        rt.update(|_, _| {});
+        rt.frame(1.0 / 60.0);
+        if image(&rt) { break }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    for _ in 0..4 {
+        rt.update(|_, _| {});
+        rt.frame(1.0 / 60.0);
+    }
+    let i = rt.instances.iter().find(|i| i.kind() == Some(rune::render::Kind::Image)).expect("an image");
+    let (r, c) = (i.rect, i.clip);
+    let (x0, y0) = (r[0].max(c[0]), r[1].max(c[1]));
+    let (x1, y1) = ((r[0] + r[2]).min(c[2]), (r[1] + r[3]).min(c[3]));
+    ([x0, y0, x1 - x0, y1 - y0], i.uv)
+}
+
+fn scaled_rect(scale: ContentScale, align: (rune::Align, rune::Align), size: (f32, f32)) -> [f32; 4] { scaled(scale, align, size).0 }
+
+/// #647: each content scale puts the 80 × 40 image where Compose's does, in an element of 40 × 40
+/// and one of 100 × 60, centred.
+#[test]
+fn each_content_scale_places_the_image_as_compose_does() {
+    use rune::Align::Center;
+    let c = (Center, Center);
+    let cases = [
+        (ContentScale::Fit, (40.0, 40.0), [0.0, 10.0, 40.0, 20.0]),
+        (ContentScale::Crop, (40.0, 40.0), [0.0, 0.0, 40.0, 40.0]),
+        (ContentScale::FillBounds, (40.0, 40.0), [0.0, 0.0, 40.0, 40.0]),
+        (ContentScale::FillWidth, (40.0, 40.0), [0.0, 10.0, 40.0, 20.0]),
+        (ContentScale::FillHeight, (40.0, 40.0), [0.0, 0.0, 40.0, 40.0]),
+        (ContentScale::Inside, (40.0, 40.0), [0.0, 10.0, 40.0, 20.0]),
+        (ContentScale::None, (40.0, 40.0), [0.0, 0.0, 40.0, 40.0]),
+        (ContentScale::Fit, (100.0, 60.0), [0.0, 5.0, 100.0, 50.0]),
+        (ContentScale::Inside, (100.0, 60.0), [10.0, 10.0, 80.0, 40.0]),
+        (ContentScale::None, (100.0, 60.0), [10.0, 10.0, 80.0, 40.0]),
+        (ContentScale::FillWidth, (100.0, 60.0), [0.0, 5.0, 100.0, 50.0]),
+        (ContentScale::FillHeight, (100.0, 60.0), [0.0, 0.0, 100.0, 60.0]),
+    ];
+    let got: Vec<_> = cases.iter().map(|&(scale, size, _)| (scale, size, scaled_rect(scale, c, size))).collect();
+    let want: Vec<_> = cases.iter().map(|&(scale, size, rect)| (scale, size, rect)).collect();
+    assert_eq!(want, got);
+}
+
+/// #647: the alignment picks the part of a cropped image that shows, and where an image smaller than
+/// the element sits, as Compose's `Alignment` does.
+#[test]
+fn the_alignment_places_a_cropped_or_a_small_image() {
+    use rune::Align::{Center, End, Start};
+    // Crop in 40 × 40: the image is 80 × 40 at its scale; its first or last half shows.
+    assert_eq!([0.0, 0.0, 40.0, 40.0], scaled(ContentScale::Crop, (Start, Start), (40.0, 40.0)).1);
+    assert_eq!([40.0, 0.0, 40.0, 40.0], scaled(ContentScale::Crop, (End, Center), (40.0, 40.0)).1);
+    // None in 100 × 60: the image sits in a corner.
+    assert_eq!([0.0, 0.0, 80.0, 40.0], scaled_rect(ContentScale::None, (Start, Start), (100.0, 60.0)));
+    assert_eq!([20.0, 20.0, 80.0, 40.0], scaled_rect(ContentScale::None, (End, End), (100.0, 60.0)));
+    // Fit in 40 × 40 leaves room above and below, which the vertical alignment shares.
+    assert_eq!([0.0, 20.0, 40.0, 20.0], scaled_rect(ContentScale::Fit, (Center, End), (40.0, 40.0)));
+}

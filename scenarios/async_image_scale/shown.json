@@ -1,0 +1,7 @@
+{
+  "name": "shown",
+  "doc": "Each content scale draws the asymmetric image in a wide, a tall and a large box, centred, and Crop and None draw it aligned at the corners.",
+  "steps": [
+    {"op": "move", "at": [750, 320], "snap": "as_shown"}
+  ]
+}

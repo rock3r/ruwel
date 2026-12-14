@@ -182,6 +182,7 @@ registry! {
     got_it_inline,
     got_it_image,
     async_image,
+    async_image_scale,
     text_context_menu,
     text_fields,
     text_field_slots,

@@ -602,6 +602,13 @@ async_image(&s.loader, &s.presentation, &request)
 - **Size.** With `SizeSpec::FromLayout`, the image loads at the element's size times the window's
   scale, so give the element a size. The size inside the spec counts for nothing. `Scale::Fill`
   crops the image to the element, and `Scale::Fit` shows all of it.
+- **Content scale.** `.content_scale(ContentScale::…)` takes Compose's seven content scales: `Fit`
+  (the default, or `Crop` for a request with `Scale::Fill`), `Crop`, `FillBounds`, `FillWidth`,
+  `FillHeight`, `Inside` and `None`. `.alignment(horizontal, vertical)` places an image smaller than
+  the element, or picks the part of a larger one that shows; the default is the centre. Rune's
+  layout picks the scale (`rune-content-scales.patch`), so the first frame is right. The
+  `async_image_scale` parity fixture compares each content scale and four alignments with Coil's
+  (`rune-intui/src/fixtures/async_image_scale.rs`).
 - **Retry.** `slot.restart()` loads the image again, for example from a button. Drawing an image that
   failed or was cancelled does not load it again.
 - **State.** `slot.state()` is the state at the size that was asked for last, and

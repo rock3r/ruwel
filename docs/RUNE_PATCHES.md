@@ -30,6 +30,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-sequence-end.patch` | `El::on_sequence_end`: a call when an element's one-shot sequence has played out, so a crossfade lets its placeholder go (#729) |
 | `rune-menu-foreign-tail.patch` | A macOS menu that the app sets again keeps the items AppKit added by itself, such as the View menu's Enter Full Screen, after the app's items (#749) |
 | `rune-skip-dropped-decodes.patch` | A native decode job holds its image weakly, and a decoder skips a job whose image nobody holds any more; `Image::wait_unless`, a wait a cancel can end (#638) |
+| `rune-content-scales.patch` | `SurfaceFit::FillWidth`, `FillHeight` and `Inside`, Compose's content scales, and a scaled image's size and offset on whole device pixels for every fit, as Compose draws a bitmap (#647) |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -1417,3 +1418,36 @@ decodes reached Rune. Scrolling a list of 500 rows (`skip_dropped_decodes_measur
 rows took 125 ms before and 113 ms after with 2048 × 2048 images, and the same, within noise, with
 1024 × 1024 ones.
 The upstream request is [SKIP_DROPPED_DECODES.md](rune-requests/SKIP_DROPPED_DECODES.md).
+
+## rune-content-scales.patch
+
+Rune 4918969f fits an image to its element in two ways, `SurfaceFit::Fit` and `SurfaceFit::Fill`,
+and rounds the image's size and offset to whole device pixels only for `Fit`. Compose has seven
+content scales, and three of them depend on the element's size: `FillWidth`, `FillHeight` and
+`Inside`. Ruwel could only pick between `Fit` and `Fill` after `on_layout` reported the size, so
+the first frame drew them as `Fit`. This patch is the prototype of
+[rune-requests/CONTENT_SCALES.md](rune-requests/CONTENT_SCALES.md).
+
+- `crates/rune-image/src/place.rs`: `SurfaceFit` gains `FillWidth`, `FillHeight` and `Inside`, and
+  `SurfaceFit::scale` gives the scale of each from the node's size and the image's.
+  `image_rect` (native surfaces) uses it.
+- `crates/rune-image/src/pixels.rs`: `fit_in` takes the scale from `SurfaceFit::scale`, then places
+  each axis on its own. An image shorter than the node draws smaller, placed by the anchor; a
+  longer one covers the node and shows the window the anchor picks. An unscaled place is the same
+  at a scale of 1, as Compose's `ContentScale.None`. At unscaled rest, the size and offset are
+  whole device pixels for every fit, and a half pixel rounds up as Kotlin's `roundToInt` does, so
+  an odd overflow of an unscaled image hides 59 texels and not 59.5. An image keeps at least a
+  pixel, as Rune's own sub-pixel test asks, where Compose draws nothing below half a pixel. `Fit`
+  draws as before: the old and the new code give the same rect and crop for 5,940 boxes, image
+  sizes, anchors and snap weights.
+- `crates/rune/src/runtime/web/export.rs`: the DOM export writes `object-fit: scale-down` for
+  `Inside`. CSS has no fit to one axis, so for `FillWidth` and `FillHeight` it writes `contain`
+  when the image shows whole at the element's size and `cover` when it is cropped.
+- `fit_in_places_compose_content_scales_on_whole_pixels` in `pixels_tests.rs` fails without the
+  patch.
+
+Rune's image shader samples from a whole-texel origin (`runtime/paint/content.rs`), so a crop that
+starts between texels still starts on a whole one. For an image scaled up 4/3 and cropped, as the
+`async_image_scale` fixture's `large_crop` cell, this moves the image by up to half a pixel from
+where Compose draws it, inside the image budget (`IMAGE_MEAN_BUDGET`, mean 0.93 of 1.0).
+

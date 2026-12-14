@@ -13,7 +13,7 @@ use super::loader::ImageLoader;
 use super::request::{Dimension, ImageRequest, Scale, Size, SizeSpec};
 use super::result::{DataSource, LoadError};
 use super::slot::{ImageSlot, ImageState, SlotInner, SlotSnapshot};
-use rune::{Beat, El, Easing, Image, ImageId, Sequence, StepPosition, SurfaceFit, Tx, el};
+use rune::{Align, Beat, El, Easing, Image, ImageId, Sequence, StepPosition, SurfaceFit, Tx, el};
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -185,6 +185,41 @@ impl Drop for Window {
         for slot in slots.iter().filter_map(Weak::upgrade) {
             let mut gone = Vec::new();
             lock(&slot.shown).remove(|t| t.spare.is_some_and(|(w, _)| w == self.id), &mut gone);
+        }
+    }
+}
+
+/// How the image fills the element when their shapes differ: Compose's `ContentScale`, which
+/// Coil's `AsyncImage` takes (#647). The image keeps its aspect ratio, except with `FillBounds`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ContentScale {
+    /// The whole image, as large as fits. Coil's default.
+    #[default]
+    Fit,
+    /// The image covers the element, and what overflows is cut off.
+    Crop,
+    /// The image is stretched to the element's shape.
+    FillBounds,
+    /// The image is as wide as the element; it may overflow or leave room above and below.
+    FillWidth,
+    /// The image is as tall as the element; it may overflow or leave room at the sides.
+    FillHeight,
+    /// As `Fit` when the image is larger than the element, else at its own size.
+    Inside,
+    /// The image at its own size, one image pixel to one screen pixel.
+    None,
+}
+
+impl ContentScale {
+    /// The Rune fit that draws it; `None` is unscaled, which ignores the fit.
+    fn fit(self) -> Option<SurfaceFit> {
+        match self {
+            ContentScale::Fit | ContentScale::None => Some(SurfaceFit::Fit),
+            ContentScale::Crop => Some(SurfaceFit::Fill),
+            ContentScale::FillBounds => Option::None,
+            ContentScale::FillWidth => Some(SurfaceFit::FillWidth),
+            ContentScale::FillHeight => Some(SurfaceFit::FillHeight),
+            ContentScale::Inside => Some(SurfaceFit::Inside),
         }
     }
 }
@@ -477,7 +512,8 @@ pub fn async_image(loader: &ImageLoader, presentation: &ImagePresentation, reque
     #[cfg(debug_assertions)]
     lint::image(&presentation.0.slot);
     AsyncImage {
-        fit: if request.scale == Scale::Fill { SurfaceFit::Fill } else { SurfaceFit::Fit },
+        content_scale: if request.scale == Scale::Fill { ContentScale::Crop } else { ContentScale::Fit },
+        alignment: (Align::Center, Align::Center),
         measures: matches!(request.size, SizeSpec::FromLayout(_)),
         presentation: Arc::downgrade(&presentation.0),
         fade: presentation.0.fade(),
@@ -498,7 +534,8 @@ pub struct AsyncImage {
     presentation: Weak<Presentation>,
     fade: Option<Fade>,
     state: ImageState,
-    fit: SurfaceFit,
+    content_scale: ContentScale,
+    alignment: (Align, Align),
     measures: bool,
     description: Option<String>,
     placeholder: Option<El>,
@@ -508,6 +545,18 @@ pub struct AsyncImage {
 }
 
 impl AsyncImage {
+    /// How the image fills the element. The default is [`ContentScale::Fit`], or
+    /// [`ContentScale::Crop`] for a request with [`Scale::Fill`].
+    pub fn content_scale(mut self, scale: ContentScale) -> Self {
+        self.content_scale = scale;
+        self
+    }
+    /// Where the image sits in the element when it is smaller or larger than the element:
+    /// horizontally and vertically. Compose's `Alignment`; the default is the centre.
+    pub fn alignment(mut self, horizontal: Align, vertical: Align) -> Self {
+        self.alignment = (horizontal, vertical);
+        self
+    }
     /// What a screen reader says. Without it, the image is decoration.
     pub fn content_description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
@@ -560,13 +609,17 @@ impl AsyncImage {
             }
             return e.child(draw(&self.state));
         }
-        let fit = self.fit;
+        let (scale, (h, v)) = (self.content_scale, self.alignment);
+        // The layout's size picks the scale (Rune's `fit_in`), so the first frame is right.
+        let draw = move |e: El, image: &Image| match scale.fit() {
+            Some(fit) => e.pixels_fit(image.pixels(), fit).surface_anchor(h, v).surface_unscaled(scale == ContentScale::None),
+            Option::None => e.pixels(image.pixels()),
+        };
         if let (Some(fade), ImageState::Success { image, .. }) = (&self.fade, &self.state)
             && fade.to.1 == image.id()
         {
-            return crossfade(e.instant_changes(), fade, image, fit, self.placeholder, self.presentation);
+            return crossfade(e.instant_changes(), fade, image, &draw, self.placeholder, self.presentation);
         }
-        let draw = |e: El, image: &Image| e.pixels_fit(image.pixels(), fit);
         let (image, child) = match &self.state {
             ImageState::Success { image, .. } => (Some(image), None),
             ImageState::Loading { placeholder } => (placeholder.as_ref(), self.placeholder.filter(|_| placeholder.is_none())),
@@ -583,18 +636,18 @@ impl AsyncImage {
 /// The image over what it fades from, each in a layer that fills the element. Both start in the
 /// frame that first draws them (`Sequence::from_first_draw`), as Coil's `CrossfadePainter` starts
 /// in its first `onDraw`, and the image's layer tells the presentation when the fade ends.
-fn crossfade(e: El, fade: &Fade, image: &Image, fit: SurfaceFit, placeholder: Option<El>, presentation: Weak<Presentation>) -> El {
+fn crossfade(e: El, fade: &Fade, image: &Image, draw: &dyn Fn(El, &Image) -> El, placeholder: Option<El>, presentation: Weak<Presentation>) -> El {
     let layer = |name: &str, ramp: Ramp| {
         let beats = Sequence::new(beats(fade.millis, ramp)).from_first_draw();
         el().key(format!("crossfade{}.{name}", fade.id)).absolute(0.0, 0.0).w_full().h_full().sequence(beats)
     };
     let from = match &fade.from {
         FadeFrom::Placeholder => placeholder.map(|p| layer("from", Ramp::Out).center().child(p)),
-        FadeFrom::Cached(p) => Some(layer("from", Ramp::Hold).pixels_fit(p.pixels(), fit)),
-        FadeFrom::Shown(p) => Some(layer("from", Ramp::Out).pixels_fit(p.pixels(), fit)),
+        FadeFrom::Cached(p) => Some(draw(layer("from", Ramp::Hold), p)),
+        FadeFrom::Shown(p) => Some(draw(layer("from", Ramp::Out), p)),
     };
     let id = fade.id;
-    let to = layer("to", Ramp::In).pixels_fit(image.pixels(), fit).on_sequence_end_any(move |_| {
+    let to = draw(layer("to", Ramp::In), image).on_sequence_end_any(move |_| {
         if let Some(p) = presentation.upgrade() {
             p.end_fade(id);
         }

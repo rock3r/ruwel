@@ -7,6 +7,7 @@
     "animated_section": "a behaviour fixture for a section that a press on a control opens with an animation (#617), not a component"
   },
   "aliases": {
+    "async_image_scale": ["async image"],
     "context_submenus": ["context menu"],
     "got_it_balloon": ["got it"],
     "got_it_behaviour": ["got it"],
