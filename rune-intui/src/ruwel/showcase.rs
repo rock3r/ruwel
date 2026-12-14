@@ -499,7 +499,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>) -
         TYPOGRAPHY => body.child(typography::page(s, t, icons, scale, s.typography_long, |s: &mut App| s.typography_long = !s.typography_long)),
         MEDIA => body.child(media::page(s, s.media.as_ref(), t, icons, scale, |s: &mut App| s.media.as_mut())),
         IMAGE_LOADING => body.child(image_loading::page(s, &s.image_loading, t, |s: &mut App| &mut s.image_loading)),
-        IMAGES => body.child(images::page(s, &s.images, t, |s: &mut App| &mut s.images)),
+        IMAGES => body.child(images::page(s, &s.images, t, icons, scale, |s: &mut App| &mut s.images)),
         ANIMATED_SECTION => body.child(animated_section::page(s, cx, t, icons, scale, |s: &mut App| &mut s.animated, &s.animated)),
         _ => body
             .child(group_header(t, "Group header", true, None, None).w(320.0))

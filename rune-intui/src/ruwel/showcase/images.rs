@@ -1,16 +1,18 @@
 //! The showcase's Images page (#634): what `async_image` does, after Coil's own samples
 //! (`samples/shared/.../MainScreen.kt` is a grid too). A grid that loads at its tiles' size, then
-//! a slow image, one that fails until Retry, and one with no data.
+//! a slow image, one that fails until Retry, and one with no data. Last, an image that fades in
+//! (#635), with a switch for the crossfade and a button that loads it again.
 //!
 //! The page's fetcher draws its images, after a delay, so it needs no network.
 use super::image_loading::gradient;
 use crate::ruwel::button::button_tx;
+use crate::ruwel::checkbox::checkbox;
 use crate::ruwel::circular_progress::circular_progress_indicator;
 use crate::ruwel::image::{
     AsyncImage, CachePolicy, ComponentRegistry, DataSource, FetchResult, Fetcher, FetcherFactory, ImageData, ImageLoader, ImageRequest, ImageSlots, ImageState, LoadError, Options,
     Precision, Scale, Size, SizeSpec, WakerRegistration, async_image,
 };
-use crate::ruwel::{ButtonKind, HasIx, Theme};
+use crate::ruwel::{ButtonKind, HasIx, Icons, Theme};
 use rune::{El, ImageCache, Waker, col, el, row, text};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -23,6 +25,7 @@ const COLOURS: [[u8; 3]; 8] =
 const SLOW: &str = "sc_images_slow";
 const FAILING: &str = "sc_images_failing";
 const EMPTY: &str = "sc_images_empty";
+const FADE: &str = "sc_images_fade";
 /// The side of a tile's image, in points.
 const TILE: f32 = 96.0;
 /// The side of an image in pixels: the tile's at 2x, so it never stretches.
@@ -65,6 +68,7 @@ impl Fetcher for DemoFetcher {
             _ if self.switches.quick.load(Ordering::Relaxed) => 0,
             Some(i) => 300 + 150 * i as u64,
             None if self.key == SLOW => 3000,
+            None if self.key == FADE => 800,
             None => 500,
         };
         // Rune runs tasks on the browser's own thread on the web: a fetch must not wait for long.
@@ -90,7 +94,7 @@ fn request(key: &str) -> ImageRequest {
     let data = if key == EMPTY { ImageData::Null } else { format!("images://{key}").into() };
     let request = ImageRequest::new(data).scale(Scale::Fill).precision(Precision::Inexact);
     // The buttons load their image again: from the fetcher, so that the page shows the load.
-    if key == SLOW || key == FAILING { request.memory_cache_policy(CachePolicy::Disabled).size(fixed()) } else { request.size(SizeSpec::FromLayout(Size::ORIGINAL)) }
+    if key == SLOW || key == FAILING || key == FADE { request.memory_cache_policy(CachePolicy::Disabled).size(fixed()) } else { request.size(SizeSpec::FromLayout(Size::ORIGINAL)) }
 }
 
 fn fixed() -> SizeSpec { SizeSpec::Fixed(Size::new(SIDE, SIDE)) }
@@ -101,6 +105,8 @@ pub struct ImagesState {
     switches: Arc<Switches>,
     seen: u64,
     registration: WakerRegistration,
+    /// Whether the last image fades in.
+    crossfade: bool,
 }
 
 impl Default for ImagesState {
@@ -109,7 +115,7 @@ impl Default for ImagesState {
         let fetchers = Fetchers { images: Arc::new(ImageCache::new(Arc::new(|| {}))), switches: switches.clone() };
         let loader = ImageLoader::builder().components(ComponentRegistry::new().add_fetcher_factory(fetchers)).build();
         let registration = loader.register_waker(Arc::new(|| {}));
-        let mut state = ImagesState { loader, slots: ImageSlots::new(), switches, seen: 0, registration };
+        let mut state = ImagesState { loader, slots: ImageSlots::new(), switches, seen: 0, registration, crossfade: true };
         state.make_slots();
         state
     }
@@ -127,7 +133,7 @@ impl ImagesState {
         }
     }
 
-    fn make_slots(&mut self) { self.slots.set(GRID.into_iter().chain([SLOW, FAILING, EMPTY]), &self.registration) }
+    fn make_slots(&mut self) { self.slots.set(GRID.into_iter().chain([SLOW, FAILING, EMPTY, FADE]), &self.registration) }
 
     /// The poll hook: true when a slot moved since the last poll.
     pub fn poll(&mut self) -> bool {
@@ -135,7 +141,10 @@ impl ImagesState {
         std::mem::replace(&mut self.seen, revision) != revision
     }
 
-    fn image(&self, key: &'static str) -> AsyncImage { async_image(&self.loader, self.slots.get(&key).expect("a slot"), &request(key)) }
+    fn image(&self, key: &'static str) -> AsyncImage {
+        let request = if key == FADE { request(key).crossfade(self.crossfade) } else { request(key) };
+        async_image(&self.loader, self.slots.get(&key).expect("a slot"), &request)
+    }
 
     fn state(&self, key: &'static str) -> ImageState { self.slots.get(&key).expect("a slot").slot().state() }
 
@@ -160,7 +169,7 @@ impl ImagesState {
         for key in GRID {
             self.loader.execute(request(key).size(fixed()));
         }
-        let others = [SLOW, FAILING, EMPTY];
+        let others = [SLOW, FAILING, EMPTY, FADE];
         for key in others {
             drop(self.image(key));
         }
@@ -192,7 +201,7 @@ fn tile(t: &Theme, state: &ImagesState, key: &'static str, name: &str) -> El {
 }
 
 /// The Images page.
-pub fn page<S: HasIx>(s: &S, state: &ImagesState, t: &Theme, get: fn(&mut S) -> &mut ImagesState) -> El {
+pub fn page<S: HasIx>(s: &S, state: &ImagesState, t: &Theme, icons: &Icons, scale: f32, get: fn(&mut S) -> &mut ImagesState) -> El {
     let mut grid = col().gap(8.0);
     for keys in GRID.chunks(4) {
         grid = grid.child(row().gap(8.0).children(keys.iter().map(|key| tile(t, state, key, "A gradient"))));
@@ -209,9 +218,18 @@ pub fn page<S: HasIx>(s: &S, state: &ImagesState, t: &Theme, get: fn(&mut S) -> 
         .child(labelled(SLOW, "Slow").child(button("sc_images_again", "Load again", SLOW)))
         .child(labelled(FAILING, "Fails once").child(button("sc_images_retry", "Retry", FAILING)))
         .child(labelled(EMPTY, "No data"));
+    let switch = checkbox(s, t, icons, scale, "sc_images_crossfade", "Crossfade", state.crossfade, true, move |s: &mut S| {
+        let state = get(s);
+        state.crossfade = !state.crossfade;
+    });
+    let fade = row().gap(8.0).items_start()
+        .child(labelled(FADE, "Fades in"))
+        .child(col().gap(8.0).items_start().child(switch).child(button("sc_images_fade_again", "Load again", FADE)));
     col().gap(16.0).items_start()
         .child(caption(t, "Each image loads at the size of its tile, in the window's own pixels.").wrap().w(420.0))
         .child(grid)
         .child(caption(t, "The slow image takes 3 s. The next one fails the first time, and its Retry button restarts its slot. The last one has no data, so it shows its fallback.").wrap().w(420.0))
         .child(others)
+        .child(caption(t, "This image fades in over its placeholder in 200 ms, from the frame that first draws it, as Coil's crossfade. Load it again to see the fade; without the crossfade it shows at once.").wrap().w(420.0))
+        .child(fade)
 }

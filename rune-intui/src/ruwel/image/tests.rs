@@ -40,6 +40,8 @@ mod fetch;
 mod source;
 #[path = "transform_tests.rs"]
 mod transform;
+#[path = "crossfade_tests.rs"]
+mod crossfade_tests;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 

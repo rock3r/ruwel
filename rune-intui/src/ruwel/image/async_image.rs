@@ -11,9 +11,9 @@
 use super::dispatch::WakerRegistration;
 use super::loader::ImageLoader;
 use super::request::{Dimension, ImageRequest, Scale, Size, SizeSpec};
-use super::result::LoadError;
+use super::result::{DataSource, LoadError};
 use super::slot::{ImageSlot, ImageState, SlotInner, SlotSnapshot};
-use rune::{El, Image, SurfaceFit, Tx, el};
+use rune::{Beat, El, Easing, Image, ImageId, Sequence, StepPosition, SurfaceFit, Tx, el};
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -208,6 +208,39 @@ struct View {
     /// What it showed last, and for which generation of the slot.
     last: Option<(u64, SlotSnapshot)>,
     released: bool,
+    /// The partition of what it shows. Nothing of another one's stays.
+    partition: Option<String>,
+    /// The last image that it showed, which a new request with
+    /// `use_existing_image_as_placeholder` shows while it loads.
+    last_image: Option<Image>,
+    /// The success it saw last, by the slot's generation and the image: a new one may fade.
+    seen: Option<(u64, ImageId)>,
+    /// Its crossfade, until the fade ends (#635).
+    fade: Option<Fade>,
+}
+
+/// One presentation's crossfade to an image, as Coil's `CrossfadePainter`. It starts in the frame
+/// that first draws the presentation, and ends when its layer reports its end.
+#[derive(Clone)]
+pub(super) struct Fade {
+    /// Names the fade's layers, so that each fade plays from its start.
+    id: u64,
+    /// The success it fades to, by the slot's generation and the image.
+    to: (u64, ImageId),
+    from: FadeFrom,
+    millis: u32,
+}
+
+/// What a fade starts from: what the presentation showed while the image loaded.
+#[derive(Clone)]
+enum FadeFrom {
+    /// The builder's placeholder. It fades out.
+    Placeholder,
+    /// The placeholder from the memory cache. It stays until the fade's last frame, as Coil's
+    /// `fadeStart = !isPlaceholderCached`.
+    Cached(Image),
+    /// The image shown before (`use_existing_image_as_placeholder`). It fades out.
+    Shown(Image),
 }
 
 impl Presentation {
@@ -229,6 +262,14 @@ impl Presentation {
         }
         // Nothing of another user's, not even while the slot is locked.
         view.last.take_if(|(_, s)| s.partition != request.partition);
+        if view.partition != request.partition {
+            view.partition.clone_from(&request.partition);
+            view.last_image = None;
+            view.seen = None;
+            view.fade = None;
+        }
+        // What it showed before, if it showed anything yet.
+        let before = view.last.as_ref().map(|_| view.state());
         view.from_layout = matches!(request.size, SizeSpec::FromLayout(_));
         let size = if view.from_layout { view.measured } else { Some(request.size.resolve()) };
 
@@ -236,7 +277,7 @@ impl Presentation {
         let Some(mut shown) = try_lock(&self.slot.0.shown) else {
             self.slot.0.changes.fetch_add(1, Ordering::Relaxed);
             loader.wake_windows();
-            return if view.last.is_none() { ImageState::Empty } else { view.state() };
+            return if view.last.is_none() { ImageState::Empty } else { view.shown(request) };
         };
         shown.begin(loader, request, &mut gone);
         shown.hold(self.id, self.window, view.target, size, &mut gone);
@@ -252,7 +293,30 @@ impl Presentation {
             },
         }
         drop(shown);
-        view.state()
+        let state = view.state();
+        view.crossfade(before, &state, request);
+        view.shown(request)
+    }
+
+    /// The presentation's fade, while it plays.
+    fn fade(&self) -> Option<Fade> { lock(&self.view).fade.clone() }
+
+    /// The fade `id` has ended: the presentation lets go of what it faded from, and the views
+    /// that show the slot run again, memoized ones too.
+    fn end_fade(&self, id: u64) {
+        if self.drop_fade(id) {
+            self.slot.0.changes.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Lets go of the fade `id` and what it faded from, if it still plays. True when it did.
+    fn drop_fade(&self, id: u64) -> bool {
+        let mut view = lock(&self.view);
+        let plays = view.fade.as_ref().is_some_and(|f| f.id == id);
+        if plays {
+            view.fade = None;
+        }
+        plays
     }
 
     /// Layout gave the element `size`.
@@ -277,6 +341,55 @@ impl Presentation {
 }
 
 impl View {
+    /// What it draws: its state, with the image shown before in place of the placeholder for
+    /// `use_existing_image_as_placeholder`.
+    fn shown(&self, request: &ImageRequest) -> ImageState {
+        match (self.state(), &self.last_image) {
+            (ImageState::Loading { placeholder: None }, Some(image)) if request.use_existing_image_as_placeholder => {
+                ImageState::Loading { placeholder: Some(image.clone()) }
+            }
+            (state, _) => state,
+        }
+    }
+
+    /// Starts a fade when the state turns to a new image, as Coil's `maybeNewCrossfadePainter`:
+    /// a success that is not from the memory cache, of a request with a crossfade, fades from what
+    /// the presentation showed while it loaded. A presentation that showed nothing before does
+    /// not fade, as a new `AsyncImage` reads the memory cache. A state that is not a success ends
+    /// the fade.
+    fn crossfade(&mut self, before: Option<ImageState>, now: &ImageState, request: &ImageRequest) {
+        if request.crossfade_millis == 0 {
+            // Turned off: a fade that plays ends too.
+            self.fade = None;
+        }
+        let (Some((generation, _)), ImageState::Success { image, data_source, .. }) = (&self.last, now) else {
+            self.fade = None;
+            return;
+        };
+        let to = (*generation, image.id());
+        if self.seen == Some(to) {
+            return;
+        }
+        self.seen = Some(to);
+        let shown_before = self.last_image.replace(image.clone());
+        self.fade = None;
+        if request.crossfade_millis == 0 || *data_source == DataSource::MemoryCache {
+            return;
+        }
+        let from = match before {
+            None => return,
+            Some(ImageState::Loading { placeholder: Some(p) }) => FadeFrom::Cached(p),
+            Some(ImageState::Loading { placeholder: None }) => match shown_before {
+                Some(shown) if request.use_existing_image_as_placeholder => FadeFrom::Shown(shown),
+                _ => FadeFrom::Placeholder,
+            },
+            // Coil fades only from a load. A view that goes from one success to another, such as
+            // to a size that has loaded already, shows the image at once.
+            Some(_) => return,
+        };
+        self.fade = Some(Fade { id: next_id(), to, from, millis: request.crossfade_millis });
+    }
+
     fn state(&self) -> ImageState {
         match &self.last {
             Some((_, snapshot)) if !matches!(snapshot.state, ImageState::Empty) => snapshot.state.clone(),
@@ -307,6 +420,12 @@ impl ImagePresentation {
 
     /// The slot it shows.
     pub fn slot(&self) -> &ImageSlot { &self.0.slot }
+
+    /// Whether its fade still holds the image `id` to fade from.
+    #[cfg(test)]
+    pub(super) fn fading_from(&self, id: ImageId) -> bool {
+        lock(&self.0.view).fade.as_ref().is_some_and(|f| matches!(&f.from, FadeFrom::Cached(p) | FadeFrom::Shown(p) if p.id() == id))
+    }
 }
 
 impl Drop for ImagePresentation {
@@ -361,6 +480,7 @@ pub fn async_image(loader: &ImageLoader, presentation: &ImagePresentation, reque
         fit: if request.scale == Scale::Fill { SurfaceFit::Fill } else { SurfaceFit::Fit },
         measures: matches!(request.size, SizeSpec::FromLayout(_)),
         presentation: Arc::downgrade(&presentation.0),
+        fade: presentation.0.fade(),
         state,
         description: None,
         placeholder: None,
@@ -376,6 +496,7 @@ type Content = Box<dyn FnOnce(&ImageState) -> El>;
 #[must_use]
 pub struct AsyncImage {
     presentation: Weak<Presentation>,
+    fade: Option<Fade>,
     state: ImageState,
     fit: SurfaceFit,
     measures: bool,
@@ -422,7 +543,7 @@ impl AsyncImage {
             e = e.role("img").label(text);
         }
         if self.measures {
-            let presentation = self.presentation;
+            let presentation = self.presentation.clone();
             e = e.on_layout_any(move |[_, _, w, h], tx| {
                 let px = |points: f32| (points * tx.scale()).round() as u32;
                 let (w, h) = (px(w), px(h));
@@ -433,9 +554,18 @@ impl AsyncImage {
             });
         }
         if let Some(draw) = self.content {
+            // The app draws every state itself: nothing draws the fade, so it ends now.
+            if let (Some(fade), Some(p)) = (&self.fade, self.presentation.upgrade()) {
+                p.drop_fade(fade.id);
+            }
             return e.child(draw(&self.state));
         }
         let fit = self.fit;
+        if let (Some(fade), ImageState::Success { image, .. }) = (&self.fade, &self.state)
+            && fade.to.1 == image.id()
+        {
+            return crossfade(e.instant_changes(), fade, image, fit, self.placeholder, self.presentation);
+        }
         let draw = |e: El, image: &Image| e.pixels_fit(image.pixels(), fit);
         let (image, child) = match &self.state {
             ImageState::Success { image, .. } => (Some(image), None),
@@ -448,6 +578,59 @@ impl AsyncImage {
         let e = image.into_iter().fold(e.instant_changes(), draw);
         child.into_iter().fold(e, El::child)
     }
+}
+
+/// The image over what it fades from, each in a layer that fills the element. Both start in the
+/// frame that first draws them (`Sequence::from_first_draw`), as Coil's `CrossfadePainter` starts
+/// in its first `onDraw`, and the image's layer tells the presentation when the fade ends.
+fn crossfade(e: El, fade: &Fade, image: &Image, fit: SurfaceFit, placeholder: Option<El>, presentation: Weak<Presentation>) -> El {
+    let layer = |name: &str, ramp: Ramp| {
+        let beats = Sequence::new(beats(fade.millis, ramp)).from_first_draw();
+        el().key(format!("crossfade{}.{name}", fade.id)).absolute(0.0, 0.0).w_full().h_full().sequence(beats)
+    };
+    let from = match &fade.from {
+        FadeFrom::Placeholder => placeholder.map(|p| layer("from", Ramp::Out).center().child(p)),
+        FadeFrom::Cached(p) => Some(layer("from", Ramp::Hold).pixels_fit(p.pixels(), fit)),
+        FadeFrom::Shown(p) => Some(layer("from", Ramp::Out).pixels_fit(p.pixels(), fit)),
+    };
+    let id = fade.id;
+    let to = layer("to", Ramp::In).pixels_fit(image.pixels(), fit).on_sequence_end_any(move |_| {
+        if let Some(p) = presentation.upgrade() {
+            p.end_fade(id);
+        }
+    });
+    e.children(from.into_iter().chain([to]))
+}
+
+/// How a layer's opacity goes over a fade.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ramp {
+    /// From 0 to 1.
+    In,
+    /// From 1 to 0.
+    Out,
+    /// 1 until the end, then 0.
+    Hold,
+}
+
+/// A fade's beats, linear as Coil's, kept once for each length and ramp: a `Sequence` borrows its
+/// beats for good.
+fn beats(millis: u32, ramp: Ramp) -> &'static [Beat] {
+    /// A fade's length and ramp, and its beats.
+    type Kept = ((u32, Ramp), &'static [Beat]);
+    static KEPT: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
+    let mut kept = lock(&KEPT);
+    if let Some((_, beats)) = kept.iter().find(|(key, _)| *key == (millis, ramp)) {
+        return beats;
+    }
+    let (start, end, easing) = match ramp {
+        Ramp::In => (0.0, 1.0, Easing::LINEAR),
+        Ramp::Out => (1.0, 0.0, Easing::LINEAR),
+        Ramp::Hold => (1.0, 0.0, Easing::Steps(1, StepPosition::End)),
+    };
+    let beats: &'static [Beat] = Box::leak(Box::new([Beat::new(0.0).opacity(start), Beat::new(f64::from(millis) / 1000.0).opacity(end).easing(easing)]));
+    kept.push(((millis, ramp), beats));
+    beats
 }
 
 /// The layout lint's `stale-image` rule: an [`async_image`] inside `memo_pure` must take its slot's

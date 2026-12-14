@@ -271,7 +271,18 @@ pub struct ImageRequest {
     pub extras: Extras,
     /// A listener for this request only. Not part of equality.
     pub listener: Option<Arc<dyn RequestListener>>,
+    /// How long `async_image` fades a loaded image in, in milliseconds, as Coil's `crossfade`;
+    /// 0, the default, shows it at once. Not part of equality: it changes how the image shows,
+    /// not what loads.
+    pub crossfade_millis: u32,
+    /// Whether `async_image` shows the image it showed before while a new request loads, and
+    /// fades from it, as Coil's `useExistingImageAsPlaceholder`. Off by default. Not part of
+    /// equality.
+    pub use_existing_image_as_placeholder: bool,
 }
+
+/// Coil's crossfade length, which [`ImageRequest::crossfade`] turns on.
+pub const DEFAULT_CROSSFADE_MILLIS: u32 = 200;
 
 impl ImageRequest {
     /// A request for `data`, with Coil's defaults: the original size, [`Scale::Fit`],
@@ -300,6 +311,8 @@ impl ImageRequest {
             transformations: Vec::new(),
             extras: Extras::default(),
             listener: None,
+            crossfade_millis: 0,
+            use_existing_image_as_placeholder: false,
         }
     }
 
@@ -332,6 +345,18 @@ impl ImageRequest {
     /// The disk cache key. #632 and #633 use it.
     pub fn disk_cache_key(mut self, key: impl Into<String>) -> Self {
         self.disk_cache_key = Some(key.into());
+        self
+    }
+    /// Fades the loaded image in over [`DEFAULT_CROSSFADE_MILLIS`], or shows it at once.
+    pub fn crossfade(self, on: bool) -> Self { self.crossfade_millis(if on { DEFAULT_CROSSFADE_MILLIS } else { 0 }) }
+    /// Fades the loaded image in over `millis`; 0 shows it at once.
+    pub fn crossfade_millis(mut self, millis: u32) -> Self {
+        self.crossfade_millis = millis;
+        self
+    }
+    /// Shows the image shown before while this request loads, and fades from it.
+    pub fn use_existing_image_as_placeholder(mut self, on: bool) -> Self {
+        self.use_existing_image_as_placeholder = on;
         self
     }
     /// The memory cache key of an image to show while this request loads.

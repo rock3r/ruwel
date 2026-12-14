@@ -56,7 +56,7 @@ pub use memory::{
     VaryHashes, is_valid, size_text, value_bytes,
 };
 pub use source::{DefaultImageSourceResolver, ImageSourceResolver, ResolveCapability};
-pub use request::{DEFAULT_PRIVATE_HEADERS, CachePolicy, Dimension, DynValue, ExtraKey, Extras, ImageData, ImageRequest, Options, Precision, Scale, Size, SizeSpec};
+pub use request::{DEFAULT_CROSSFADE_MILLIS, DEFAULT_PRIVATE_HEADERS, CachePolicy, Dimension, DynValue, ExtraKey, Extras, ImageData, ImageRequest, Options, Precision, Scale, Size, SizeSpec};
 pub use result::{DataSource, ErrorResult, ImageResult, LoadError, SuccessResult};
 pub use sizing::{ANIMATE, DEFAULT_MAX_SIZE, MAX_SIZE};
 pub use slot::{ImageSlot, ImageState, SlotSnapshot};

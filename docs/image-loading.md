@@ -613,6 +613,29 @@ The `async_image` parity fixture compares four images with Coil 3.2.0's `AsyncIm
 oracle: a loaded image, the placeholder of a load that never ends, the error of a failed load and
 the fallback for no data (`rune-intui/src/fixtures/async_image.rs`).
 
+#### Crossfade
+
+`ImageRequest::crossfade(true)` fades a loaded image in over 200 ms, and `crossfade_millis(ms)` sets
+another length (#635). The fade follows Coil 3.2.0's `CrossfadePainter`, linear, under its rules:
+
+- Only a success that is not from the memory cache, and that follows a load, fades. An image that
+  is already loaded shows at once, as does a size that has loaded before, when the presentation
+  goes back to it, and an image in a presentation that showed nothing before.
+- With `content`, the app draws every state itself, so nothing fades.
+- The image fades in over what the presentation showed while it loaded: the builder's placeholder
+  fades out at the same time. A placeholder from the memory cache stays whole until the fade ends.
+- With `use_existing_image_as_placeholder(true)`, a new request shows the image that the
+  presentation showed before while it loads, and the new image fades in over it.
+- The fade starts at the frame that first draws the image (`Sequence::from_first_draw`), so an image
+  that loads off screen fades when it is scrolled in. It ends through `on_sequence_end`, which lets
+  the placeholder go, also in a window that draws nothing more.
+- Under Reduce Motion the image shows at once. A switch to another partition drops the fade.
+
+Neither setting is part of the request's equality: switching the crossfade does not load the image
+again. The Images page of the showcase has a switch for it and a **Load again** button.
+
+![The tile at nine frames from the click on Load again: the loaded image, the placeholder, then the image fading in over 200 ms](img/async-image-crossfade.png)
+
 #### Sizes and lifetimes
 
 Each size that a slot shows at is a *target* with its own request and result. Two places with one
