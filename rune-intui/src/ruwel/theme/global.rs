@@ -64,6 +64,8 @@ pub const INTER_ASCENT_EM: f32 = 1984.0 / 2048.0;
 pub const INTER_DESCENT_EM: f32 = 494.0 / 2048.0;
 /// Inter's ascent and descent per em, from its `hhea` table: (1984 + 494) / 2048.
 pub const INTER_LINE_EM: f32 = INTER_ASCENT_EM + INTER_DESCENT_EM;
+/// JetBrains Mono's ascent and descent per em, from its `hhea` table.
+const MONO_EM: (f32, f32) = (1020.0 / 1000.0, 300.0 / 1000.0);
 
 /// A line's height from its ascent and descent, as Skia rounds the `f64` difference of the `f32`s
 /// (`InternalLineMetrics::height`).
@@ -169,10 +171,14 @@ impl TextStyle {
     /// Skia's metrics for this style's lines at `scale`, or none for a family whose metrics Ruwel
     /// does not know.
     fn compose_metrics(&self, scale: f32) -> Option<ComposeMetrics> {
-        if self.font_family != "Inter" { return None }
+        let (ascent_em, descent_em) = match self.font_family {
+            "Inter" => (INTER_ASCENT_EM, INTER_DESCENT_EM),
+            "JetBrains Mono" => MONO_EM,
+            _ => return None,
+        };
         let (size, line) = (self.font_size * scale, self.line_height * scale);
         // The font's metrics, with Skia's sign: the ascent is negative.
-        let (ascent, descent) = (-(1984.0f32 / 2048.0) * size, (494.0f32 / 2048.0) * size);
+        let (ascent, descent) = (-ascent_em * size, descent_em * size);
         // `Run::calculateMetrics`: the height multiplier Compose gives, times the font size.
         let run_height = (line / size) * size;
         let run = run_height / (descent - ascent);
@@ -289,19 +295,21 @@ mod tests {
         assert_eq!(DEFAULT_TEXT_STYLE.compose_lines(2.0).unwrap().single, 31.0);
     }
 
-    /// Inter's ascent and descent are those of the Inter that Ruwel bundles, read from its `hhea`
-    /// table, so a change of font doesn't leave them wrong.
+    /// Inter's and JetBrains Mono's ascent and descent are those of the fonts that Ruwel bundles,
+    /// read from their `hhea` tables, so a change of font doesn't leave them wrong.
     #[test]
-    fn inters_metrics_are_the_bundled_fonts() {
-        let face = crate::ruwel::fonts::JEWEL_INTER[0];
-        let be16 = |at: usize| u16::from_be_bytes([face[at], face[at + 1]]);
-        let be32 = |at: usize| u32::from_be_bytes([face[at], face[at + 1], face[at + 2], face[at + 3]]);
-        let table = |tag: &[u8; 4]| (0..be16(4) as usize).map(|i| 12 + 16 * i)
-            .find(|&r| &face[r..r + 4] == tag).map(|r| be32(r + 8) as usize).expect("the table");
-        let (head, hhea) = (table(b"head"), table(b"hhea"));
-        let em = f32::from(be16(head + 18));
-        let (ascent, descent) = (f32::from(be16(hhea + 4) as i16), -f32::from(be16(hhea + 6) as i16));
-        assert_eq!((ascent / em, descent / em), (INTER_ASCENT_EM, INTER_DESCENT_EM));
+    fn the_metrics_are_the_bundled_fonts() {
+        use crate::ruwel::fonts::{JEWEL_INTER, JEWEL_MONO};
+        for (face, want) in [(JEWEL_INTER[0], (INTER_ASCENT_EM, INTER_DESCENT_EM)), (JEWEL_MONO[0], MONO_EM)] {
+            let be16 = |at: usize| u16::from_be_bytes([face[at], face[at + 1]]);
+            let be32 = |at: usize| u32::from_be_bytes([face[at], face[at + 1], face[at + 2], face[at + 3]]);
+            let table = |tag: &[u8; 4]| (0..be16(4) as usize).map(|i| 12 + 16 * i)
+                .find(|&r| &face[r..r + 4] == tag).map(|r| be32(r + 8) as usize).expect("the table");
+            let (head, hhea) = (table(b"head"), table(b"hhea"));
+            let em = f32::from(be16(head + 18));
+            let (ascent, descent) = (f32::from(be16(hhea + 4) as i16), -f32::from(be16(hhea + 6) as i16));
+            assert_eq!((ascent / em, descent / em), want);
+        }
     }
 
     /// Compose's lines for Inter, as a skiko probe of Jewel's Inter measures them with Compose's
@@ -344,7 +352,11 @@ mod tests {
         for ((size, line), scales) in skia {
             for (scale, want) in scales { assert_eq!(lines(size, line, scale), want, "{size}/{line} at {scale}x") }
         }
-        assert_eq!(EDITOR_TEXT_STYLE.compose_lines(2.0), None);
+        // JetBrains Mono 13 on 18 at 2x, as Jewel's typography fixture measures it (#595): one line
+        // 17 pt tall and three 53.5.
+        let mono = EDITOR_TEXT_STYLE.compose_lines(2.0).unwrap();
+        assert_eq!((mono.single, mono.first + mono.middle + mono.last), (34.0, 107.0));
+        assert_eq!(TextStyle { font_family: "Another", ..DEFAULT_TEXT_STYLE }.compose_lines(2.0), None);
     }
 
     /// Rune gives Ruwel's text styles the theme's line height, and trims it.

@@ -177,8 +177,8 @@ each style's first baseline is Compose's, for one line and for several (`El::fir
 #595), and so is its height: one line takes Skia's single line in layout (`El::one_line_height`),
 and the margins make several lines Compose's, so five lines of H1 are 278 px at 2x, as in Jewel.
 The glyphs are on Jewel's rows in every style: the margin above a wrapping text takes off what
-Rune's line puts over the font's ascent. The JetBrains Mono styles have no Compose line rule in
-Ruwel yet, which #595 tracks.
+Rune's line puts over the font's ascent. Ruwel knows the metrics of Inter and JetBrains Mono, so
+all of this holds for both: three lines of Editor are 53.5 points, as in Jewel.
 
 ### How typography is tested
 

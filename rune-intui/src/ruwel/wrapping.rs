@@ -163,7 +163,7 @@ mod tests {
         let two = boxed_shifts(s, 2.0, 2, &[(1, 16.9)]);
         assert!((one[0] * 2.0 - 0.4).abs() < 0.01, "{one:?}");
         assert!((two[0] * 2.0 + 0.33).abs() < 0.01, "{two:?}");
-        assert_eq!(boxed_shifts(&t.editor_text_style, 2.0, 1, &[(0, 16.9)]), [0.0]);
+        assert_eq!(boxed_shifts(&TextStyle { font_family: "Another", ..s.clone() }, 2.0, 1, &[(0, 16.9)]), [0.0]);
     }
 
     /// Inter 13 on a 17 pt line at 2x: lines 35 px apart, a single line 31 px tall and five lines
@@ -225,7 +225,7 @@ mod tests {
             rune::col().padding(20.0).items_start().child(rune::col().key("text").child(wrapping_text(s, cx.env().scale, "H")))
         }
         let y = Theme::light().typography;
-        for (n, style) in [y.h0_text_style, y.h1_text_style, y.h2_text_style, y.h3_text_style, y.h4_text_style, y.label_text_style, y.medium, y.small].into_iter().enumerate() {
+        for (n, style) in [y.h0_text_style, y.h1_text_style, y.h2_text_style, y.h3_text_style, y.h4_text_style, y.label_text_style, y.medium, y.small, y.editor_text_style].into_iter().enumerate() {
             for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0] {
                 let mut rt = crate::ruwel::fonts::runtime(style.clone(), v, (200.0, 200.0), rune::Env::new(false, scale));
                 rt.text.set_font_smoothing(rune::FontSmoothing::On);
@@ -247,7 +247,7 @@ mod tests {
         let y = &t.typography;
         let styles = [("default", &t.default_text_style), ("h0", &y.h0_text_style), ("h1", &y.h1_text_style),
             ("h2", &y.h2_text_style), ("h3", &y.h3_text_style), ("h4", &y.h4_text_style), ("label", &y.label_text_style),
-            ("medium", &y.medium), ("small", &y.small)];
+            ("medium", &y.medium), ("small", &y.small), ("editor", &y.editor_text_style)];
         for (name, style) in styles {
             for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0] {
                 let c = style.compose_lines(scale).unwrap();
