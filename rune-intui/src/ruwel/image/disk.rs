@@ -15,9 +15,12 @@
 //! Nothing is flushed to the hardware, because a cache can lose its newest entries in a power cut.
 //! Checksums find what a power cut left half-written.
 //!
-//! The store has no size limit yet. See "The disk store" in `docs/image-loading.md`.
+//! The store has a limit in bytes, and the least recently used entries go first (#715). The journal
+//! has a line for each read too, so the order survives a restart. See "The disk store" in
+//! `docs/image-loading.md`.
 use super::memory::sha256_hex;
 use crc32fast::Hasher;
+use lru::LruCache;
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -28,6 +31,13 @@ use std::sync::{Arc, Mutex, MutexGuard};
 /// How many lines of the journal can be out of date before it is written again. Coil's
 /// `DiskLruCache` allows as many.
 pub(super) const MAX_OLD_LINES: usize = 2000;
+
+/// The default limit: 2% of the disk's free space, within these bounds (Coil 3.2.0's
+/// `DiskCache.Builder`).
+pub(super) fn default_max_bytes(free: u64) -> u64 { (free / 50).clamp(10 << 20, 250 << 20) }
+
+/// The store's default directory, in the app's folder in the OS's cache directory.
+pub(super) fn app_dir(app_id: &str) -> Option<PathBuf> { Some(rune::dirs::AppDirs::new(app_id)?.cache().join("images")) }
 
 /// A directory of entries. Clones share it.
 #[derive(Clone, Debug)]
@@ -75,10 +85,13 @@ impl Dir {
     fn file(&self, number: u64) -> PathBuf { self.path.join(format!("{number:016x}")) }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Index {
     /// The current generation of each key, by the key's hash.
-    entries: HashMap<String, Arc<Generation>>,
+    entries: LruCache<String, Arc<Generation>>,
+    /// The bytes of `entries`, and their limit.
+    bytes: u64,
+    max_bytes: u64,
     /// The end of the journal. `None` after a write to it failed: the next change writes a new
     /// journal.
     journal: Option<File>,
@@ -94,6 +107,10 @@ struct Generation {
     metadata: Part,
     /// Whether the last handle deletes the file: it is not published yet, or not any more.
     delete: AtomicBool,
+}
+
+impl Generation {
+    fn bytes(&self) -> u64 { self.body.len + self.metadata.len }
 }
 
 impl Drop for Generation {
@@ -130,11 +147,22 @@ impl Part {
 }
 
 impl DiskStore {
-    /// Opens the store in the directory `path`, and makes the directory if there is none.
+    /// Opens the store in the app's folder in the OS's cache directory, such as
+    /// `~/Library/Caches/com.example.notes/images` on macOS. The limit is 2% of the disk's free
+    /// space, but at least 10 MiB and at most 250 MiB.
+    pub fn in_app_cache_dir(app_id: &str) -> io::Result<DiskStore> {
+        let dir = app_dir(app_id).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home folder"))?;
+        fs::create_dir_all(&dir)?;
+        let free = fs4::available_space(&dir).unwrap_or(0);
+        DiskStore::open(dir, default_max_bytes(free))
+    }
+
+    /// Opens the store in the directory `path`, and makes the directory if there is none. Its
+    /// entries take up to `max_bytes`.
     ///
     /// Fails with [`io::ErrorKind::WouldBlock`] while the store is open in this process, or while
     /// another process that opened it runs: a process keeps the directory's lock until it exits.
-    pub fn open(path: impl Into<PathBuf>) -> io::Result<DiskStore> {
+    pub fn open(path: impl Into<PathBuf>, max_bytes: u64) -> io::Result<DiskStore> {
         let path = path.into();
         fs::create_dir_all(&path)?;
         let path = fs::canonicalize(path)?;
@@ -152,15 +180,16 @@ impl DiskStore {
             }
         };
         let dir = Arc::new(Dir { path, lock: Some(lock) });
-        let (mut index, next_number) = recover(&dir)?;
+        let (mut index, next_number) = recover(&dir, max_bytes)?;
         index.rewrite(&dir.path)?;
+        index.trim(&dir.path);
         Ok(DiskStore(Arc::new(Shared { dir, index: Mutex::new(index), next_number: next_number.into() })))
     }
 
     /// The current generation of `key`. It stays readable when a newer one is published.
     pub fn get(&self, key: &str) -> io::Result<Option<DiskSnapshot>> {
         let key = sha256_hex(key.as_bytes());
-        let Some(generation) = self.index().entries.get(&key).cloned() else { return Ok(None) };
+        let Some(generation) = self.index().read(&self.0.dir.path, &key) else { return Ok(None) };
         let path = generation.dir.file(generation.number);
         let read = File::open(path).and_then(|mut file| Ok((generation.metadata.read(&mut file, generation.body.len)?, file)));
         match read {
@@ -189,7 +218,7 @@ impl DiskStore {
     /// Removes `generation`, whose file is damaged or gone, if it is still the current one.
     fn discard(&self, key: &str, generation: &Arc<Generation>) {
         let mut index = self.index();
-        if index.entries.get(key).is_some_and(|g| Arc::ptr_eq(g, generation)) {
+        if index.entries.peek(key).is_some_and(|g| Arc::ptr_eq(g, generation)) {
             // If this fails, the next read finds the damage again.
             let _ = index.remove(&self.0.dir.path, key);
         }
@@ -244,7 +273,8 @@ impl Write for DiskEditor {
 }
 
 impl DiskEditor {
-    /// Publishes the body and `metadata` in one step.
+    /// Publishes the body and `metadata` in one step. An entry larger than the store's limit is
+    /// not kept, and neither is the key's old one.
     pub fn commit(self, metadata: &[u8]) -> io::Result<()> {
         let DiskEditor { mut file, mut generation, key, store } = self;
         file.write_all(metadata)?;
@@ -253,11 +283,12 @@ impl DiskEditor {
         let generation = Arc::new(generation);
         let path = &store.0.dir.path;
         let mut index = store.index();
+        if generation.bytes() > index.max_bytes {
+            return index.remove(path, &key);
+        }
         index.append(path, put(&key, &generation))?;
         generation.delete.store(false, Ordering::Relaxed);
-        if let Some(old) = index.entries.insert(key, generation) {
-            old.delete.store(true, Ordering::Relaxed);
-        }
+        index.insert(key, generation);
         index.trim(path);
         Ok(())
     }
@@ -270,13 +301,36 @@ fn put(key: &str, g: &Generation) -> String { format!("put {key} {:x} {:x} {:x} 
 fn journal_line(line: &str) -> String { format!("{:08x} {line}\n", crc32fast::hash(line.as_bytes())) }
 
 impl Index {
+    /// The entry of `key`, which becomes the most recently used.
+    fn read(&mut self, dir: &Path, key: &str) -> Option<Arc<Generation>> {
+        let generation = self.entries.get(key)?.clone();
+        // If this fails, a restart forgets this use.
+        let _ = self.append(dir, format!("read {key}"));
+        self.trim(dir);
+        Some(generation)
+    }
+
+    fn insert(&mut self, key: String, generation: Arc<Generation>) {
+        self.bytes += generation.bytes();
+        if let Some(old) = self.entries.put(key, generation) {
+            self.drop_file(&old);
+        }
+    }
+
     fn remove(&mut self, dir: &Path, key: &str) -> io::Result<()> {
-        if self.entries.contains_key(key) {
+        if self.entries.contains(key) {
             self.append(dir, format!("remove {key}"))?;
-            self.entries.remove(key).unwrap().delete.store(true, Ordering::Relaxed);
+            let old = self.entries.pop(key).unwrap();
+            self.drop_file(&old);
             self.trim(dir);
         }
         Ok(())
+    }
+
+    /// Deletes the file of a generation that left `entries`, once nothing reads it.
+    fn drop_file(&mut self, old: &Generation) {
+        self.bytes -= old.bytes();
+        old.delete.store(true, Ordering::Relaxed);
     }
 
     /// Adds `line` to the journal.
@@ -293,8 +347,16 @@ impl Index {
         written
     }
 
-    /// Writes the journal again when too much of it is out of date.
+    /// Removes the least recently used entries over the limit, and writes the journal again when
+    /// too much of it is out of date.
     fn trim(&mut self, dir: &Path) {
+        while self.bytes > self.max_bytes
+            && let Some((key, old)) = self.entries.pop_lru()
+        {
+            // If this fails, the next `open` finds no file for the entry.
+            let _ = self.append(dir, format!("remove {key}"));
+            self.drop_file(&old);
+        }
         if self.lines > self.entries.len() + MAX_OLD_LINES {
             // If this fails, the next change tries again.
             let _ = self.rewrite(dir);
@@ -306,7 +368,7 @@ impl Index {
         // Windows does not replace an open file.
         self.journal = None;
         let (new, journal) = (dir.join("journal.new"), dir.join("journal"));
-        fs::write(&new, self.entries.iter().map(|(key, g)| journal_line(&put(key, g))).collect::<String>())?;
+        fs::write(&new, self.entries.iter().rev().map(|(key, g)| journal_line(&put(key, g))).collect::<String>())?;
         fs::rename(new, &journal)?;
         self.journal = Some(OpenOptions::new().append(true).open(journal)?);
         self.lines = self.entries.len();
@@ -314,15 +376,15 @@ impl Index {
     }
 }
 
-/// Reads the journal, and deletes the files of generations that were not published. Returns the
+/// Reads the journal from the least recently used entry to the most, and deletes the files of generations that were not published. Returns the
 /// entries, and the number of the next file.
-fn recover(dir: &Arc<Dir>) -> io::Result<(Index, u64)> {
+fn recover(dir: &Arc<Dir>, max_bytes: u64) -> io::Result<(Index, u64)> {
     let journal = match fs::read(dir.path.join("journal")) {
         Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
         Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(e),
     };
-    let (mut index, mut next) = (Index::default(), 0);
+    let (mut index, mut next) = (Index { entries: LruCache::unbounded(), bytes: 0, max_bytes, journal: None, lines: 0 }, 0);
     for line in journal.split_inclusive('\n') {
         // A crash can leave half a line at the end.
         let Some(line) = line.get(9..).map(|l| l.trim_end_matches('\n')).filter(|l| journal_line(l) == line) else { continue };
@@ -333,9 +395,12 @@ fn recover(dir: &Arc<Dir>) -> io::Result<(Index, u64)> {
                 let part = |i| Part { len: hex(i), crc: hex(i + 1) as u32 };
                 let generation = Generation { dir: dir.clone(), number: hex(2), body: part(3), metadata: part(5), delete: false.into() };
                 next = next.max(generation.number + 1);
-                index.entries.insert(key.to_owned(), Arc::new(generation));
+                index.entries.put(key.to_owned(), Arc::new(generation));
             }
-            ["remove", key] => drop(index.entries.remove(key)),
+            ["read", key] => {
+                index.entries.promote(key);
+            }
+            ["remove", key] => drop(index.entries.pop(key)),
             _ => {}
         }
     }
@@ -348,8 +413,12 @@ fn recover(dir: &Arc<Dir>) -> io::Result<(Index, u64)> {
         next = next.max(number + 1);
         lens.insert(number, file.metadata()?.len());
     }
-    index.entries.retain(|_, g| lens.get(&g.number) == Some(&(g.body.len + g.metadata.len)));
-    for g in index.entries.values() {
+    let lost: Vec<String> = index.entries.iter().filter(|(_, g)| lens.get(&g.number) != Some(&g.bytes())).map(|(key, _)| key.clone()).collect();
+    for key in lost {
+        index.entries.pop(&key);
+    }
+    for (_, g) in &index.entries {
+        index.bytes += g.bytes();
         lens.remove(&g.number);
     }
     for number in lens.into_keys() {

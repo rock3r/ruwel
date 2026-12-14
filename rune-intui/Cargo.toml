@@ -86,6 +86,8 @@ wasm-bindgen = "0.2"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # The disk store's checksums (#632). Already in the lock file through other crates.
 crc32fast = "1"
+# The free space on the disk, for the store's default limit (#715).
+fs4 = "0.13"
 zip = { version = "=9.3.0", default-features = false, features = ["deflate"] }
 # The image loader's network (#631), which #646 chose: an async HTTP client on one thread of its
 # own, and DNS lookups that a cancel stops.

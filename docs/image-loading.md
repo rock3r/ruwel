@@ -1215,7 +1215,7 @@ yet: #633 puts Coil's HTTP cache policies on top of it. It is not on the web.
 ```rust
 use ruwel::image::DiskStore;
 
-let store = DiskStore::open("/path/of/its/own")?;
+let store = DiskStore::in_app_cache_dir("com.example.notes")?;
 let mut editor = store.edit("https://example.com/cat.webp")?;
 editor.write_all(&body)?;
 editor.commit(&metadata)?;                  // dropping the editor instead discards it
@@ -1225,12 +1225,22 @@ if let Some(mut snapshot) = store.get("https://example.com/cat.webp")? {
 }
 ```
 
+`in_app_cache_dir` gives the default directory and limit. `DiskStore::open(directory, max_bytes)`
+sets both.
+
+- The directory is `images` in the app's cache folder: `~/Library/Caches/<app>` on macOS,
+  `%LOCALAPPDATA%\<app>\Cache` on Windows and `$XDG_CACHE_HOME/<app>` (`~/.cache/<app>`) on Linux.
+- The limit is 2% of the disk's free space, but at least 10 MiB and at most 250 MiB, as in Coil.
+  The bodies and the metadata count, and the journal does not.
+- Over the limit, the least recently used entries go first. A read is a use.
+- An entry that is larger than the limit is not kept.
+
 Each commit of a key is a new generation, in a file of its own. The directory holds:
 
 | File | What it holds |
 | --- | --- |
 | `0000000000000000`, and so on | One generation: the body, then the metadata. It never changes once it is published |
-| `journal` | A line for each generation that was published, with the lengths and checksums of its body and metadata, and a line for each key that was removed. Each line has a checksum |
+| `journal` | A line for each generation that was published, with the lengths and checksums of its body and metadata, a line for each key that was removed, and a line for each read, which keeps the order of use. Each line has a checksum |
 | `lock` | Locked from the first time a process opens the store until that process exits. In the process, the store opens again only when the last store, snapshot and editor are gone. Another process can open the directory only once this one exits: a child process that any thread starts holds a copy of the lock's descriptor until it runs its program, so a lock that closed with the store could stay held for a moment and fail the next open (#716) |
 
 The journal names each key by its SHA-256 hash, because a URL can hold a password.
@@ -1243,8 +1253,9 @@ flowchart TD
     C -- yes --> M["add the metadata to the file"]
     M --> J["add a line to the journal"]
     J --> I["the key's entry is the new file"]
-    I --> O{"does a snapshot hold<br/>the old file?"}
-    O -- no --> D["delete the old file"]
+    I --> T["over the limit: add a remove line for the<br/>least recently used entries, and drop them"]
+    T --> O{"does a snapshot hold<br/>the old or dropped file?"}
+    O -- no --> D["delete that file"]
     O -- "yes: when the last one closes" --> D
 ```
 
@@ -1264,7 +1275,6 @@ flowchart TD
 - The journal is written again when 2,000 of its lines are out of date, as in Coil's
   `DiskLruCache`.
 - The store deletes only files with the names that it gives.
-- It has no size limit and no default directory yet. [#715](https://github.com/rock3r/ruwel/issues/715) adds them.
 
 **Why a store of Ruwel's own.** The comparison wrote 600 entries of 300 KB, 180 MB in all, then
 wrote each one again, on an M1 Max in a release build:
@@ -1469,3 +1479,5 @@ The measurement was on native only. The prototype and the benchmark are on the u
 | No error, fallback or placeholder images on the result. They are elements of `async_image` | Ruwel's views draw these | #634 |
 | A new layout size is a new request. Coil's `AsyncImage` loads once, at its first size | The image stays sharp when the window's scale or the element's size changes | #634 |
 | An image that leaves the tree goes on loading until the app drops its presentation. Coil cancels it | Rune has no event when an element leaves the tree | #634 |
+| The disk store does not keep an entry larger than its limit, and keeps the others. Coil removes every other entry, and then that one | One large image must not empty the cache | #715 |
+| Two editors can write one key at once, and the last commit wins. Coil refuses the second editor | The second request would not be cached | #632 |

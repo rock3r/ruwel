@@ -1,5 +1,5 @@
 //! Behaviour tests for the disk store (#632). A crash is a child process that the test kills.
-use super::super::disk::MAX_OLD_LINES;
+use super::super::disk::{MAX_OLD_LINES, app_dir, default_max_bytes};
 use super::super::{DiskSnapshot, DiskStore};
 use std::fs;
 use std::io::{BufRead, BufReader, ErrorKind, Write};
@@ -26,6 +26,9 @@ fn contents(mut snapshot: DiskSnapshot) -> (Vec<u8>, String) { (snapshot.body().
 fn read(store: &DiskStore, key: &str) -> Option<(Vec<u8>, String)> { store.get(key).unwrap().map(contents) }
 fn entry(body: &[u8], metadata: &str) -> Option<(Vec<u8>, String)> { Some((body.to_vec(), metadata.to_owned())) }
 
+/// A store that no test here fills.
+fn open(dir: impl Into<PathBuf>) -> std::io::Result<DiskStore> { DiskStore::open(dir, 1 << 30) }
+
 /// The files of the generations in `dir`.
 fn generations(dir: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = fs::read_dir(dir).unwrap().map(|f| f.unwrap().path()).filter(|p| p.file_name().unwrap().len() == 16).collect();
@@ -36,7 +39,7 @@ fn generations(dir: &Path) -> Vec<PathBuf> {
 #[test]
 fn an_entry_survives_a_restart() {
     let dir = folder("restart");
-    let store = DiskStore::open(dir.join("cache")).unwrap();
+    let store = open(dir.join("cache")).unwrap();
     assert_eq!(read(&store, "a"), None);
     write(&store, "a", b"old", "1");
     write(&store, "a", b"new", "2");
@@ -50,14 +53,14 @@ fn an_entry_survives_a_restart() {
         assert_eq!(read(&store, "c"), None);
     };
     check(store);
-    check(DiskStore::open(dir.join("cache")).unwrap());
+    check(open(dir.join("cache")).unwrap());
     assert_eq!(generations(&dir.join("cache")).len(), 2);
 }
 
 #[test]
 fn an_editor_changes_nothing_until_it_commits() {
     let dir = folder("editor");
-    let store = DiskStore::open(&dir).unwrap();
+    let store = open(&dir).unwrap();
     write(&store, "a", b"old", "1");
     let mut editor = store.edit("a").unwrap();
     editor.write_all(b"new").unwrap();
@@ -78,7 +81,7 @@ fn an_editor_changes_nothing_until_it_commits() {
 #[test]
 fn a_snapshot_keeps_its_generation_after_a_newer_one_and_after_a_remove() {
     let dir = folder("snapshot");
-    let store = DiskStore::open(&dir).unwrap();
+    let store = open(&dir).unwrap();
     write(&store, "a", b"one", "1");
     let (one, again) = (store.get("a").unwrap().unwrap(), store.get("a").unwrap().unwrap());
     write(&store, "a", b"two", "2");
@@ -92,16 +95,16 @@ fn a_snapshot_keeps_its_generation_after_a_newer_one_and_after_a_remove() {
     assert_eq!(generations(&dir).len(), 1);
     // A snapshot keeps the directory locked.
     drop(store);
-    assert_eq!(DiskStore::open(&dir).unwrap_err().kind(), ErrorKind::WouldBlock);
+    assert_eq!(open(&dir).unwrap_err().kind(), ErrorKind::WouldBlock);
     assert_eq!(contents(two), (b"two".to_vec(), "2".into()));
     assert_eq!(generations(&dir).len(), 0);
-    DiskStore::open(&dir).unwrap();
+    open(&dir).unwrap();
 }
 
 #[test]
 fn readers_never_see_a_mix_of_two_generations() {
     let dir = folder("readers");
-    let store = DiskStore::open(&dir).unwrap();
+    let store = open(&dir).unwrap();
     let generation = |n: u8| (vec![n; 1000 + n as usize * 100], n.to_string());
     let done = AtomicBool::new(false);
     write(&store, "a", &generation(0).0, "0");
@@ -150,7 +153,7 @@ fn child(what: &str, dir: &Path) -> Child {
 #[ignore]
 fn changes_a_store_and_waits() {
     let (Ok(dir), Ok(what)) = (std::env::var("RUWEL_TEST_DISK"), std::env::var("RUWEL_TEST_DO")) else { return };
-    let store = DiskStore::open(dir).unwrap();
+    let store = open(dir).unwrap();
     if what == "seed" {
         write(&store, "a", b"old", "1");
         println!("the store is ready");
@@ -175,12 +178,12 @@ fn a_crash_loses_only_what_was_not_committed() {
         let dir = folder(what);
         child("seed", &dir).wait().unwrap();
         let mut child = child(what, &dir);
-        let opened = DiskStore::open(&dir).map(drop).map_err(|e| e.kind());
+        let opened = open(&dir).map(drop).map_err(|e| e.kind());
         child.kill().unwrap();
         child.wait().unwrap();
         assert_eq!(opened, Err(ErrorKind::WouldBlock));
         assert_eq!(generations(&dir).len(), 2);
-        let store = DiskStore::open(&dir).unwrap();
+        let store = open(&dir).unwrap();
         assert_eq!(read(&store, "a"), want, "{what}");
         assert_eq!(generations(&dir).len(), 1);
         // A new generation never gets the file of the lost one.
@@ -193,25 +196,26 @@ fn a_crash_loses_only_what_was_not_committed() {
 #[test]
 fn a_journal_cut_at_any_byte_gives_whole_generations() {
     let from = folder("whole");
-    let store = DiskStore::open(&from).unwrap();
+    let store = open(&from).unwrap();
     write(&store, "a", b"one", "1");
     let _snapshot = store.get("a").unwrap();
     write(&store, "a", b"two", "2");
     write(&store, "b", b"bee", "b");
     let journal = fs::read_to_string(from.join("journal")).unwrap();
     let lines: Vec<usize> = journal.match_indices('\n').map(|(i, _)| i + 1).collect();
-    assert_eq!(lines.len(), 3);
+    // The second line is the read.
+    assert_eq!(lines.len(), 4);
     for cut in 0..=journal.len() {
         let dir = folder("cut");
         for file in generations(&from) {
             fs::copy(&file, dir.join(file.file_name().unwrap())).unwrap();
         }
         fs::write(dir.join("journal"), &journal[..cut]).unwrap();
-        let store = DiskStore::open(&dir).unwrap();
+        let store = open(&dir).unwrap();
         let whole = lines.iter().filter(|end| **end <= cut).count();
-        assert_eq!(read(&store, "a"), [None, entry(b"one", "1"), entry(b"two", "2"), entry(b"two", "2")][whole], "{cut}");
-        assert_eq!(read(&store, "b"), if whole == 3 { entry(b"bee", "b") } else { None }, "{cut}");
-        assert_eq!(generations(&dir).len(), [0, 1, 1, 2][whole], "{cut}");
+        assert_eq!(read(&store, "a"), [None, entry(b"one", "1"), entry(b"one", "1"), entry(b"two", "2"), entry(b"two", "2")][whole], "{cut}");
+        assert_eq!(read(&store, "b"), if whole == 4 { entry(b"bee", "b") } else { None }, "{cut}");
+        assert_eq!(generations(&dir).len(), [0, 1, 1, 1, 2][whole], "{cut}");
         drop(store);
         fs::remove_dir_all(dir).unwrap();
     }
@@ -223,12 +227,12 @@ fn a_journal_cut_at_any_byte_gives_whole_generations() {
 fn a_damaged_file_is_not_an_entry() {
     let damaged = |damage: &dyn Fn(&mut Vec<u8>)| {
         let dir = folder("damaged");
-        write(&DiskStore::open(&dir).unwrap(), "a", b"body", "metadata");
+        write(&open(&dir).unwrap(), "a", b"body", "metadata");
         let file = &generations(&dir)[0];
         let mut bytes = fs::read(file).unwrap();
         damage(&mut bytes);
         fs::write(file, bytes).unwrap();
-        (DiskStore::open(&dir).unwrap(), dir)
+        (open(&dir).unwrap(), dir)
     };
     let (store, dir) = damaged(&|bytes| bytes.truncate(8));
     assert!(generations(&dir).is_empty());
@@ -252,7 +256,7 @@ fn a_damaged_file_is_not_an_entry() {
     write(&store, "a", b"again", "");
     drop(store);
     fs::write(dir.join("journal"), [b"\xff\n0000\n12345678 \xc3\xa9".as_slice(), &fs::read(dir.join("journal")).unwrap()].concat()).unwrap();
-    let store = DiskStore::open(&dir).unwrap();
+    let store = open(&dir).unwrap();
     write(&store, "b", b"new", "");
     assert_eq!(read(&store, "b"), entry(b"new", ""));
 }
@@ -260,7 +264,7 @@ fn a_damaged_file_is_not_an_entry() {
 #[test]
 fn the_journal_stays_short() {
     let dir = folder("journal");
-    let store = DiskStore::open(&dir).unwrap();
+    let store = open(&dir).unwrap();
     write(&store, "kept", b"kept", "");
     let lines = || fs::read_to_string(dir.join("journal")).unwrap().lines().count();
     for i in 0..MAX_OLD_LINES + 10 {
@@ -269,7 +273,7 @@ fn the_journal_stays_short() {
     }
     assert!(lines() < 20);
     drop(store);
-    let store = DiskStore::open(&dir).unwrap();
+    let store = open(&dir).unwrap();
     assert_eq!(read(&store, "a"), entry(&(MAX_OLD_LINES + 9).to_le_bytes(), ""));
     assert_eq!(read(&store, "kept"), entry(b"kept", ""));
 }
@@ -281,8 +285,8 @@ fn the_directory_keeps_other_files_and_no_keys() {
     for name in ["notes.txt", "0123456789abcdeg", "0123456789"] {
         fs::write(dir.join(name), "mine").unwrap();
     }
-    write(&DiskStore::open(&dir).unwrap(), "https://example.com/?token=secret", b"body", "");
-    DiskStore::open(&dir).unwrap();
+    write(&open(&dir).unwrap(), "https://example.com/?token=secret", b"body", "");
+    open(&dir).unwrap();
     for name in ["notes.txt", "0123456789abcdeg", "0123456789"] {
         assert_eq!(fs::read_to_string(dir.join(name)).unwrap(), "mine");
     }
@@ -307,13 +311,13 @@ fn a_closed_store_opens_again_at_once_while_the_app_starts_processes() {
         })
     };
     let dir = folder("reopen");
-    let blocked = (0..2000).filter(|_| DiskStore::open(&dir).map(drop).is_err()).count();
+    let blocked = (0..2000).filter(|_| open(&dir).map(drop).is_err()).count();
     stop.store(true, Ordering::SeqCst);
     spawner.join().unwrap();
     assert_eq!(blocked, 0);
     // While it is open, it stays locked in this process too.
-    let store = DiskStore::open(&dir).unwrap();
-    assert_eq!(DiskStore::open(&dir).unwrap_err().kind(), ErrorKind::WouldBlock);
+    let store = open(&dir).unwrap();
+    assert_eq!(open(&dir).unwrap_err().kind(), ErrorKind::WouldBlock);
     drop(store);
 }
 
@@ -322,9 +326,95 @@ fn a_closed_store_opens_again_at_once_while_the_app_starts_processes() {
 #[test]
 fn a_directory_made_again_gets_a_new_lock() {
     let dir = folder("again");
-    drop(DiskStore::open(&dir).unwrap());
+    drop(open(&dir).unwrap());
     fs::remove_dir_all(&dir).unwrap();
-    let _store = DiskStore::open(&dir).unwrap();
+    let _store = open(&dir).unwrap();
     let lock = fs::OpenOptions::new().write(true).open(dir.join("lock")).unwrap();
     assert!(matches!(lock.try_lock(), Err(fs::TryLockError::WouldBlock)), "the new lock file is locked");
+}
+
+/// The entries over the limit go, the least recently used first, also after a restart and when
+/// the limit is smaller than before.
+#[test]
+fn the_least_recently_used_entries_go_first() {
+    let dir = folder("limit");
+    let body = |i: usize| vec![i as u8; 90];
+    let kept = |store: &DiskStore| -> String { ["a", "b", "c", "d", "e"].into_iter().filter(|key| store.get(key).unwrap().is_some()).collect() };
+    let store = DiskStore::open(&dir, 300).unwrap();
+    for (i, key) in ["a", "b", "c"].into_iter().enumerate() {
+        write(&store, key, &body(i), "0123456789");
+    }
+    assert_eq!(generations(&dir).len(), 3, "the metadata counts, and the limit itself fits");
+    read(&store, "a").unwrap();
+    drop(store);
+    let store = DiskStore::open(&dir, 300).unwrap();
+    write(&store, "d", &body(3), "0123456789");
+    assert_eq!(kept(&store), "acd");
+    // That read a, then c, then d.
+    write(&store, "a", &body(0), "0123456789");
+    write(&store, "e", &body(4), "0123456789");
+    assert_eq!(kept(&store), "ade");
+    drop(store);
+    let store = DiskStore::open(&dir, 299).unwrap();
+    assert_eq!(generations(&dir).len(), 2);
+    assert_eq!(kept(&store), "de");
+    // Many reads, and then a new journal, keep the order.
+    for _ in 0..MAX_OLD_LINES + 10 {
+        store.get("d").unwrap();
+    }
+    drop(store);
+    let store = DiskStore::open(&dir, 100).unwrap();
+    assert_eq!(kept(&store), "d");
+    assert_eq!(generations(&dir).len(), 1);
+}
+
+/// Coil would remove every other entry, and then the large one too.
+#[test]
+fn an_entry_over_the_limit_is_not_kept_and_costs_no_other() {
+    let dir = folder("large");
+    let store = DiskStore::open(&dir, 100).unwrap();
+    write(&store, "a", &[1; 40], "");
+    write(&store, "b", &[2; 40], "");
+    write(&store, "b", &[3; 101], "");
+    assert_eq!(read(&store, "a"), entry(&[1; 40], ""));
+    assert_eq!(read(&store, "b"), None);
+    assert_eq!(generations(&dir).len(), 1);
+    write(&store, "b", &[4; 60], "");
+    assert_eq!(generations(&dir).len(), 2);
+}
+
+#[test]
+fn a_snapshot_keeps_an_entry_that_the_limit_removed() {
+    let dir = folder("evicted");
+    let store = DiskStore::open(&dir, 100).unwrap();
+    write(&store, "a", &[1; 60], "");
+    let snapshot = store.get("a").unwrap().unwrap();
+    write(&store, "b", &[2; 60], "");
+    assert!(store.get("a").unwrap().is_none());
+    assert_eq!(contents(snapshot).0, [1; 60]);
+    assert_eq!(generations(&dir).len(), 1);
+}
+
+/// The bounds and the share in Coil 3.2.0's `DiskCache.Builder`.
+#[test]
+fn the_default_limit_is_a_share_of_the_free_space() {
+    const MIB: u64 = 1 << 20;
+    for (free, want) in [(0, 10), (499, 10), (500, 10), (5_000, 100), (12_500, 250), (1_000_000, 250)] {
+        assert_eq!(default_max_bytes(free * MIB), want * MIB, "{free}");
+    }
+}
+
+#[test]
+fn the_default_directory_is_the_apps_own_in_the_cache_directory() {
+    let dir = app_dir("com.example.notes").unwrap();
+    let end = if std::env::var_os("RUNE_DIRS_ROOT").is_some() {
+        "cache/com.example.notes/images"
+    } else if cfg!(target_os = "macos") {
+        "Library/Caches/com.example.notes/images"
+    } else if cfg!(windows) {
+        "com.example.notes/Cache/images"
+    } else {
+        "com.example.notes/images"
+    };
+    assert!(dir.is_absolute() && dir.ends_with(end), "{}", dir.display());
 }
