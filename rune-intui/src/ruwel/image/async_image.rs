@@ -638,8 +638,12 @@ impl AsyncImage {
             e = e.on_layout_any(move |[_, _, w, h], tx| {
                 let px = |points: f32| (points * tx.scale()).round() as u32;
                 let (w, h) = (px(w), px(h));
+                // Coil loads an axis with no bound at the source's size. Rune gives `on_layout` no
+                // constraints and lays such an axis out 0 wide, so a zero axis next to a sized one
+                // is undefined; with both 0, the element waits for a size, as in Coil.
+                let side = |v: u32, other: u32| if v == 0 && other > 0 { Dimension::Undefined } else { Dimension::Pixels(v) };
                 match presentation.upgrade() {
-                    Some(p) if w > 0 && h > 0 => p.measure(Size { width: Dimension::Pixels(w), height: Dimension::Pixels(h) }, tx),
+                    Some(p) if w > 0 || h > 0 => p.measure(Size { width: side(w, h), height: side(h, w) }, tx),
                     Some(p) => p.unmeasure(tx),
                     None => tx.live_only(),
                 }

@@ -793,3 +793,35 @@ fn a_new_window_scale_loads_nothing() {
     assert_eq!((fetches(&rig), shows(&slot)), (1, 1));
     assert!(matches!(slot.state_for(Size::new(20, 20)), Some(ImageState::Success { .. })));
 }
+
+/// #647: an element with a height and no width of its own, in a row that scrolls, loads at the
+/// source's own width (oracle `CoilResizeTest.anUnboundedAxisIsUndefined`). Inside a row of its
+/// own, Rune lays it out 0 wide and gives `on_layout` no constraints, so a zero axis next to a
+/// sized one is undefined. Before, it waited for a size forever.
+#[test]
+fn an_element_laid_out_with_no_width_loads_at_the_source_width() {
+    let rig = Rig::new(4);
+    rig.gate.release();
+    let slot = ImageSlot::new();
+    let reg = waker(&rig.loader);
+    struct Row {
+        loader: ImageLoader,
+        presentation: ImagePresentation,
+    }
+    let state = Row { loader: rig.loader.clone(), presentation: slot.presentation(&reg) };
+    let mut rt = crate::ruwel::fonts::runtime(
+        state,
+        |s: &Row, _: &mut Cx<Row>| {
+            let image = async_image(&s.loader, &s.presentation, &from_layout()).build().h(40.0);
+            view_pass(|| rune::row().w(200.0).scroll_x().child(rune::row().child(image)))
+        },
+        (400.0, 400.0),
+        Env::new(false, 2.0),
+    );
+    let undefined_by_80 = Size { width: Dimension::Undefined, height: Dimension::Pixels(80) };
+    eventually("the load", || {
+        rt.frame(1.0 / 60.0);
+        matches!(slot.state_for(undefined_by_80), Some(ImageState::Success { .. }))
+    });
+    assert_eq!((fetches(&rig), shows(&slot)), (1, 1));
+}
