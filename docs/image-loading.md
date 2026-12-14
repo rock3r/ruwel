@@ -17,7 +17,9 @@ This guide covers these parts:
 - [#630](https://github.com/rock3r/ruwel/issues/630): the fetchers for local data: files, bytes,
   `data:` URLs and the app's embedded resources, with their keys and MIME types;
 - [#631](https://github.com/rock3r/ruwel/issues/631): the network fetcher on native;
-- [#632](https://github.com/rock3r/ruwel/issues/632): the disk store, which the loader does not use yet;
+- [#632](https://github.com/rock3r/ruwel/issues/632): the disk store;
+- [#633](https://github.com/rock3r/ruwel/issues/633): the disk cache under the network fetcher, and
+  its HTTP cache policies;
 - [#634](https://github.com/rock3r/ruwel/issues/634): `async_image`, presentations, and the
   showcase's Images page;
 - [#643](https://github.com/rock3r/ruwel/issues/643): the resolver that turns a Markdown image's
@@ -28,7 +30,6 @@ The code is in `rune-intui/src/ruwel/image/`. Later issues add the rest:
 
 | Issue | Adds |
 | --- | --- |
-| [#633](https://github.com/rock3r/ruwel/issues/633) | The disk cache and its HTTP policies |
 | [#647](https://github.com/rock3r/ruwel/issues/647) | `async_image`'s content scales, alignment and tint, and what an element with no size of its own loads |
 | [#636](https://github.com/rock3r/ruwel/issues/636) | `preload_to_disk`, which fills the disk cache; [`preload`](#preload-an-image) into memory is here |
 | [#637](https://github.com/rock3r/ruwel/issues/637) | The browser's `fetch` for network data on the web, and `async_image` there; [the web build](#on-the-web) with local data is here |
@@ -86,7 +87,7 @@ A request carries:
 | `scale`, `precision` | `Fit`, `Exact` | How the image fits the size, and whether the size must match |
 | `memory_cache_key` | none | A key of its own. The keyers do not run |
 | `memory_cache_key_extras` | empty | Extra parts of the memory cache key |
-| `disk_cache_key` | none | Used by the disk cache (#632) |
+| `disk_cache_key` | none | The disk cache's key in place of the URL (see [The disk cache](#the-disk-cache)) |
 | `placeholder_memory_cache_key` | none | An image from the memory cache to show while the request loads |
 | `memory_cache_policy`, `disk_cache_policy`, `network_cache_policy` | `Enabled` | Turn reads and writes on or off |
 | `partition` | none | Keeps one user's results away from another's. It is part of every memory cache key, so a request never gets an image that another partition cached. Private headers add to it (see [Partitions](#partitions)) |
@@ -237,8 +238,8 @@ A redirect's `Vary` counts as the image's own, so the memory cache keeps its res
 
 | Case | Error |
 | --- | --- |
-| A status that is not 2xx | `LoadError::HttpStatus(status)` |
-| The request's network policy does not allow reads | `LoadError::NetworkDisabled`. An image in the memory cache still loads |
+| A status that is not 2xx, or a 304 with nothing stored | `LoadError::HttpStatus(status)` |
+| The request's network policy does not allow reads | `LoadError::NetworkDisabled`. An image in the memory cache or the disk cache still loads |
 | Anything else: DNS, TLS, a time limit, a response that is too large | `LoadError::Fetch(message)` |
 
 ### Markdown image sources
@@ -575,6 +576,47 @@ request that fetched it. The others then fetch on their own.
 
 Cancelling one request leaves the others. When all are cancelled, the fetch stops.
 `loader.in_flight()` lists the work that runs now, with the number of requests each is for.
+
+### The disk cache
+
+A loader with a disk cache keeps `http(s)` responses on disk, so they survive a restart. A loader
+has none by default. The policy decides when a stored response answers a request:
+
+```rust
+use ruwel::image::{DiskStore, HttpCachePolicy, HttpSettings};
+
+let loader = ImageLoader::builder()
+    .disk_cache(DiskStore::in_app_cache_dir("com.example.notes")?)
+    .http(HttpSettings::new().cache_policy(HttpCachePolicy::CacheControl))
+    .build();
+```
+
+| Policy | A stored response | A new response |
+| --- | --- | --- |
+| `Default` | is always used | is stored |
+| `CacheControl` | is used while it is fresh, and validated with the server after that | is stored, unless it or the request says `no-store` |
+
+See [The HTTP cache policies](#the-http-cache-policies) for how `CacheControl` decides.
+
+- **Data source.** A response from the disk reports `Disk`. A response that the server validated
+  with a 304 reports `Network`, as in Coil, though its body comes from the disk.
+- **What is stored.** A response with a 2xx status. A 304 updates the stored headers and keeps the
+  body. Another status fails and changes nothing.
+- **The key.** The request's `disk_cache_key`, or else the URL. The partition is part of it, so two
+  users of one URL get an entry each (see [Partitions](#partitions)). So is the identity of a
+  request's own fetcher factory. A request with another method than `GET` or with a body has no
+  entry unless it gives its own `disk_cache_key`, and neither has one whose own fetcher factory
+  declares no identity.
+- **`Vary`.** A stored response answers only a request with the same values of the headers that it
+  varies on. The entry keeps their SHA-256 hashes, never the values. A response that varies on `*`
+  is not stored.
+- **The request's policies.** `disk_cache_policy` turns reading and writing the disk on or off. A
+  request with `network_cache_policy(CachePolicy::Disabled)` loads a stored response, also a stale
+  one, and fails with `NetworkDisabled` when there is none.
+- **An entry with no metadata** is always used. An app can fill the cache by hand that way, as in
+  Coil.
+
+`loader.disk_cache()` gives the store, with `len`, `size` and `clear`.
 
 ### `Vary`
 
@@ -932,9 +974,13 @@ Then the page lists Markdown image sources and what the default resolver and one
 folder make of each (see [Markdown image sources](#markdown-image-sources)).
 
 The last row loads from the network when you press its button: a WebP, an SVG behind a redirect,
-and an image that is missing.
+and an image that is missing. The first press opens the showcase's disk cache, in its cache folder.
+Under the row are the HTTP cache policy, the disk cache's entries and bytes, and a Clear disk cache
+button. Each press is a new request. After Clear cache, the next press loads the two images from
+the disk, and their tiles say "From disk". The 404 is not stored. The policy switch builds the
+loader again with the other policy.
 
-![The network row: two loaded images, and one that failed with status 404](img/image-loading-network.png)
+![The network row loaded a second time: two images from the disk, one that failed with status 404, and the disk cache with their two entries](img/image-loading-network.png)
 
 The last row loads an account's image into two views at once. The two requests share one fetch, so
 the list under the buttons shows one line for both. Switch account loads the other account's image:
@@ -947,8 +993,9 @@ the views clear at once. Each account's image then comes from the cache for that
 | ![Red and Green load with spinners; Blue waits in the queue](img/image-loading-loading.png) | ![All three images loaded, with their events in the log](img/image-loading-done.png) | ![All three requests cancelled; the log shows onCancel for each](img/image-loading-cancelled.png) | ![The second Load: all three images from the memory cache, with 3 hits](img/image-loading-cached.png) |
 
 The scenes are `image-loading` (the sizing row), `image-loading-transformed`, `image-loading-loading`,
-`image-loading-done`, `image-loading-cancelled`, `image-loading-cached`, `image-loading-merged` and
-`image-loading-done-dark`:
+`image-loading-done`, `image-loading-cancelled`, `image-loading-cached`, `image-loading-merged`,
+`image-loading-done-dark` and, on native, `image-loading-network`. That one empties the disk cache,
+loads the network row from the internet, empties the memory cache and loads the row again:
 
 ```sh
 cargo run --bin showcase -- --snap out.png --scene image-loading-cached --scale 2 --size 720x740
@@ -1114,7 +1161,7 @@ Three keys say when two requests may share something:
 | --- | --- | --- | --- |
 | Memory cache key | which cached image may answer a request | the data's key, its extras, the request's own factories and the partition. A size check decides whether the cached pixels fit | `memory.rs`, `MemoryCacheKey` |
 | Execution key | which running fetch and decode may answer a request | every input that can change the result, also the exact size, headers, policies and resolved memory cache key | `flight.rs`, `execution_key` |
-| Disk cache key | which stored response may answer a request | the URL or the request's `disk_cache_key`, with the partition. #632 and #633 use it | `request.rs`, `disk_cache_key` |
+| Disk cache key | which stored response may answer a request | the URL or the request's `disk_cache_key`, the partition, and the identity of a request's own fetcher factory | `http.rs`, `disk_key` |
 
 The execution key is the strictest, because a running request has no result yet to check. A wrong
 mismatch costs one fetch; a wrong match would show the wrong image. It is an `ImageRequest` with the
@@ -1215,8 +1262,8 @@ The client must also pass these behaviour tests:
 
 ### The disk store
 
-`DiskStore` keeps bytes and metadata by key, in a directory (`disk.rs`). The loader does not use it
-yet: #633 puts Coil's HTTP cache policies on top of it. It is not on the web.
+`DiskStore` keeps bytes and metadata by key, in a directory (`disk.rs`). The network fetcher keeps
+its responses there (see [The disk cache](#the-disk-cache)). It is not on the web.
 
 ```rust
 use ruwel::image::DiskStore;
@@ -1304,8 +1351,26 @@ old copies, and lets two processes in.
 ### The HTTP cache policies
 
 `HttpCachePolicy` decides when a stored HTTP response answers a request. It does no work of its own:
-it gets the stored metadata, the request's headers and the time, and says what to do. The loader
-does not use it yet. The second part of #633 connects it to the disk store.
+it gets the stored metadata, the request's headers and the time, and says what to do. The network
+fetcher asks it, as Coil's `NetworkFetcher` asks its `CacheStrategy` (`http.rs`):
+
+```mermaid
+flowchart TD
+    G{"a stored response for the key,<br/>with the request's Vary hashes?"} -- no --> N["send the request"]
+    G -- "yes, no metadata" --> D["load it: Disk"]
+    G -- yes --> R{"policy.read"}
+    R -- Stored --> D
+    R -- "Fetch: validating headers" --> N
+    N --> S{"status"}
+    S -- 2xx --> W{"policy.write"}
+    S -- "304, with a stored response" --> W
+    S -- other --> E["fail: HttpStatus"]
+    W -- Response --> B["store the body and metadata"]
+    W -- Metadata --> M["store the merged headers<br/>with the stored body"]
+    W -- Nothing --> L["load the response: Network"]
+    B --> L
+    M --> L
+```
 
 | Policy | A stored response | A new response |
 | --- | --- | --- |
@@ -1321,7 +1386,8 @@ Under `CacheControl`:
   it goes with `If-Modified-Since` and its `Last-Modified`, or else its `Date`.
 
 When the server answers 304, both policies keep the stored body. The 304's headers replace the
-stored ones of the same name.
+stored ones of the same name. The entry then varies on the headers in both `Vary` headers, with the
+hashes of this request's values, and a 304 with `Vary: *` is not stored. Coil reads no `Vary`.
 
 `HttpMetadata` is what the store keeps next to a body: the status, the times, the response's headers
 and the hashes of the request headers that the response varies on. It is text, in the format of
@@ -1482,7 +1548,12 @@ The measurement was on native only. The prototype and the benchmark are on the u
 | Equal requests that run at once share one fetch and one decode. Coil runs each | The same image in several views should load once | #629 |
 | A stored response's date that cannot be read counts as missing. Coil throws, so the load fails | A server's bad date must not break an image that the server can send again | #633 |
 | A stale response that is used gets no `Warning` header | Nothing reads it, in Coil either | #633 |
-| A status of 304 is an error. Coil accepts it for its disk cache | There is no disk cache yet | #632 |
+| A 304 with no stored response fails with `HttpStatus(304)`. Coil stores its empty body, and the decode fails | The load fails either way. The error names the cause | #633 |
+| A loader has no disk cache by default. Coil's default loader has one in the app's cache folder | Ruwel does not know the app's name for the folder, and a test or a tool must not write to the user's cache | #633 |
+| The HTTP cache policy is a setting of `HttpSettings`. Coil gives its `CacheStrategy` to `NetworkFetcher.Factory` | The loader includes the network fetcher (#631) | #633 |
+| A stored response answers only a request with the same hashes of the headers it varies on, and the disk cache key holds the partition and the identity of a request's own fetcher factory. Coil's disk cache reads neither `Vary` nor a partition | Two users, or two variants of one URL, must not share a stored response (#625, "Request identity and isolation") | #633 |
+| Only a 2xx response is stored, and a 304 updates one, as in Coil 3.2.0. Coil 3.4 also stores a non-2xx response that may be cached, such as a 404, and stops storing one that may not, such as a 500 | The oracle runs Coil 3.2.0 | #633 |
+| A request that the disk answers still takes a place among its host's `max_per_host` while it runs. Coil limits only the requests that reach the network | The dispatcher counts a request against its host before it runs, so before the disk answers | #633 |
 | No error, fallback or placeholder images on the result. They are elements of `async_image` | Ruwel's views draw these | #634 |
 | An image that leaves the tree goes on loading until the app drops its presentation. Coil cancels it | Rune has no event when an element leaves the tree | #634 |
 | The disk store does not keep an entry larger than its limit, and keeps the others. Coil removes every other entry, and then that one | One large image must not empty the cache | #715 |

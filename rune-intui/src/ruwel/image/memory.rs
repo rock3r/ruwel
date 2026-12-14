@@ -72,16 +72,23 @@ pub(super) fn sha256_hex(value: &[u8]) -> String {
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct VaryHashes(pub BTreeMap<String, Option<String>>);
 
+/// The hash of the last value of `name` in `headers`, as [`ImageRequest::header_value`] reads it.
+fn header_hash(headers: &[(String, String)], name: &str) -> Option<String> {
+    headers.iter().rev().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| sha256_hex(v.as_bytes()))
+}
+
 impl VaryHashes {
     /// The hashes of `request`'s values for `names`. A header that the request does not have hashes
     /// to `None`.
-    pub fn of(request: &ImageRequest, names: &[String]) -> VaryHashes {
-        VaryHashes(names.iter().map(|n| (n.to_ascii_lowercase(), request.header_value(n).map(|v| sha256_hex(v.as_bytes())))).collect())
+    pub fn of(request: &ImageRequest, names: &[String]) -> VaryHashes { VaryHashes::of_headers(request.headers(), names) }
+    /// The hashes of the values in `headers` for `names`.
+    pub fn of_headers(headers: &[(String, String)], names: &[String]) -> VaryHashes {
+        VaryHashes(names.iter().map(|n| (n.to_ascii_lowercase(), header_hash(headers, n))).collect())
     }
     /// True when `request` has equal hashes for every varied header.
-    pub fn matches(&self, request: &ImageRequest) -> bool {
-        self.0.iter().all(|(name, hash)| request.header_value(name).map(|v| sha256_hex(v.as_bytes())).as_ref() == hash.as_ref())
-    }
+    pub fn matches(&self, request: &ImageRequest) -> bool { self.matches_headers(request.headers()) }
+    /// True when `headers` have equal hashes for every varied header.
+    pub fn matches_headers(&self, headers: &[(String, String)]) -> bool { self.0.iter().all(|(name, hash)| header_hash(headers, name) == *hash) }
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
 }
 

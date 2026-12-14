@@ -24,6 +24,8 @@ struct Inner {
     flights: Arc<Flights>,
     #[cfg(not(target_arch = "wasm32"))]
     http: Arc<super::http::HttpClient>,
+    #[cfg(not(target_arch = "wasm32"))]
+    disk_cache: Option<super::DiskStore>,
 }
 
 /// Loads images. One loader serves the whole app; clones share it. Coil's `ImageLoader`.
@@ -39,6 +41,8 @@ pub struct ImageLoaderBuilder {
     max_workers: usize,
     #[cfg(not(target_arch = "wasm32"))]
     http: super::HttpSettings,
+    #[cfg(not(target_arch = "wasm32"))]
+    disk_cache: Option<super::DiskStore>,
 }
 
 impl ImageLoaderBuilder {
@@ -52,6 +56,13 @@ impl ImageLoaderBuilder {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn http(mut self, settings: super::HttpSettings) -> Self {
         self.http = settings;
+        self
+    }
+    /// The disk cache for `http(s)` responses. A loader has none by default. Coil's
+    /// `ImageLoader.Builder.diskCache`.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn disk_cache(mut self, store: super::DiskStore) -> Self {
+        self.disk_cache = Some(store);
         self
     }
     /// The mappers, keyers, fetcher factories and decoder factories.
@@ -93,7 +104,7 @@ impl ImageLoaderBuilder {
         #[cfg(target_arch = "wasm32")]
         let limits = NetworkLimits { in_flight: usize::MAX, per_host: usize::MAX };
         let dispatcher = Dispatcher::new(self.max_workers, limits, self.listeners.clone());
-        ImageLoader(Arc::new(Inner { components: self.components, interceptors: self.interceptors, memory_cache: self.memory_cache, listeners: self.listeners, dispatcher, flights: Arc::default(), #[cfg(not(target_arch = "wasm32"))] http: Arc::new(super::http::HttpClient::new(self.http)) }))
+        ImageLoader(Arc::new(Inner { components: self.components, interceptors: self.interceptors, memory_cache: self.memory_cache, listeners: self.listeners, dispatcher, flights: Arc::default(), #[cfg(not(target_arch = "wasm32"))] http: Arc::new(super::http::HttpClient::new(self.http)), #[cfg(not(target_arch = "wasm32"))] disk_cache: self.disk_cache }))
     }
 }
 
@@ -136,6 +147,8 @@ impl ImageLoader {
             max_workers: DEFAULT_MAX_WORKERS,
             #[cfg(not(target_arch = "wasm32"))]
             http: super::HttpSettings::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            disk_cache: None,
         }
     }
 
@@ -150,11 +163,15 @@ impl ImageLoader {
             max_workers: self.0.dispatcher.max_workers(),
             #[cfg(not(target_arch = "wasm32"))]
             http: self.0.http.settings.clone(),
+            #[cfg(not(target_arch = "wasm32"))]
+            disk_cache: self.0.disk_cache.clone(),
         }
     }
 
     pub fn components(&self) -> &ComponentRegistry { &self.0.components }
     pub fn memory_cache(&self) -> Option<&Arc<dyn MemoryCache>> { self.0.memory_cache.as_ref() }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn disk_cache(&self) -> Option<&super::DiskStore> { self.0.disk_cache.as_ref() }
 
     /// The fetches and decodes that run now, with how many equal requests each one is for.
     pub fn in_flight(&self) -> Vec<InFlight> { self.0.flights.list() }

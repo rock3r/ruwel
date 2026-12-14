@@ -215,6 +215,20 @@ impl DiskStore {
     /// Removes `key`. Its open snapshots stay readable.
     pub fn remove(&self, key: &str) -> io::Result<()> { self.index().remove(&self.0.dir.path, &sha256_hex(key.as_bytes())) }
 
+    /// How many entries it holds.
+    pub fn len(&self) -> usize { self.index().entries.len() }
+    pub fn is_empty(&self) -> bool { self.len() == 0 }
+
+    /// The bytes of its entries: bodies and metadata.
+    pub fn size(&self) -> u64 { self.index().bytes }
+
+    /// Removes every entry. Open snapshots stay readable. Coil's `DiskCache.clear`.
+    pub fn clear(&self) -> io::Result<()> {
+        let mut index = self.index();
+        let keys: Vec<String> = index.entries.iter().map(|(k, _)| k.clone()).collect();
+        keys.iter().try_for_each(|key| index.remove(&self.0.dir.path, key))
+    }
+
     /// Removes `generation`, whose file is damaged or gone, if it is still the current one.
     fn discard(&self, key: &str, generation: &Arc<Generation>) {
         let mut index = self.index();

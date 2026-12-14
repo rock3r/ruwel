@@ -579,6 +579,10 @@ pub struct Options {
     /// [`ImageRequest::private_header`]). A fetcher must not send them to another origin.
     pub private_headers: Vec<String>,
     pub body: Option<Arc<[u8]>>,
+    /// The request's own fetcher factory, with the identity it declares, if it has one. The disk
+    /// cache keeps a response apart for each identity, and keeps none for a factory with no
+    /// identity.
+    pub own_fetcher: Option<Option<String>>,
     /// The request's transformations. A decoder runs them and sets
     /// [`DecodeResult::is_transformed`](super::DecodeResult::is_transformed).
     pub transformations: Vec<Arc<dyn Transformation>>,
@@ -603,6 +607,7 @@ impl Options {
             headers: request.headers.clone(),
             private_headers: request.headers.iter().map(|(n, _)| n).filter(|n| request.is_private_header(n)).cloned().collect(),
             body: request.body.clone(),
+            own_fetcher: request.fetcher_factory.as_ref().map(|f| f.identity()),
             transformations: request.transformations.clone(),
             extras: request.extras.clone(),
             cancel: super::CancelToken::new(),

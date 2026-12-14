@@ -13,6 +13,9 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
+#[path = "http_disk_tests.rs"]
+mod disk_cache;
+
 const SECOND: Duration = Duration::from_secs(1);
 /// #646's limit on how long a cancelled request keeps its worker.
 const WORKER_FREE: Duration = Duration::from_millis(1100);

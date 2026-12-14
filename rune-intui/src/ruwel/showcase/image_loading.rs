@@ -113,6 +113,20 @@ pub const REMOTE: [(&str, &str, &str); 3] = [
     ("sc_img_remote_svg", "SVG, redirected", "https://www.rust-lang.org/static/images/rust-logo-blk.svg"),
     ("sc_img_remote_missing", "Missing", "https://www.gstatic.com/webp/gallery/none.webp"),
 ];
+/// The HTTP cache policies that the network row's switch picks.
+#[cfg(not(target_arch = "wasm32"))]
+pub const POLICIES: [(&str, &str, crate::ruwel::image::HttpCachePolicy); 2] = [
+    ("sc_img_policy_default", "Default", crate::ruwel::image::HttpCachePolicy::Default),
+    ("sc_img_policy_cache_control", "Cache-Control", crate::ruwel::image::HttpCachePolicy::CacheControl),
+];
+
+/// The showcase's disk cache, in its cache folder. One per process: the store keeps others out.
+#[cfg(not(target_arch = "wasm32"))]
+fn disk_cache() -> Option<crate::ruwel::image::DiskStore> {
+    static STORE: std::sync::OnceLock<Option<crate::ruwel::image::DiskStore>> = std::sync::OnceLock::new();
+    STORE.get_or_init(|| crate::ruwel::image::DiskStore::in_app_cache_dir("ruwel-showcase").ok()).clone()
+}
+
 /// The accounts: a name, the colour of its image and the key of each of its two views.
 pub const ACCOUNTS: [(&str, [u8; 3], [&str; 2]); 2] = [
     ("Ann", [0x95, 0x5A, 0xE0], ["sc_img_ann_1", "sc_img_ann_2"]),
@@ -364,6 +378,11 @@ pub struct ImageLoadingState {
     pub account_slots: [ImageSlot; 2],
     /// The index in [`ACCOUNTS`].
     pub account: usize,
+    /// The index in [`POLICIES`].
+    pub policy: usize,
+    /// True once the network row opened the disk cache: the page opens it at its first network
+    /// load, not when it is built.
+    pub disk: bool,
     /// The window's waker, for Rune's image cache: on the web a decode ends after the worker.
     cache_waker: Arc<Mutex<Option<Waker>>>,
     log: SharedLog,
@@ -398,7 +417,7 @@ impl Default for ImageLoadingState {
             .event_listener(Arc::new(LogListener(log.clone())))
             .max_workers(WORKERS)
             .build();
-        ImageLoadingState { loader, cache, slots: Default::default(), size_slots: Default::default(), local_slots: Default::default(), transform_slots: Default::default(), transform: 0, remote_slots: Default::default(), account_slots: Default::default(), account: 0, cache_waker, log, round: 0, seen: Default::default(), registration: None, hold }
+        ImageLoadingState { loader, cache, slots: Default::default(), size_slots: Default::default(), local_slots: Default::default(), transform_slots: Default::default(), transform: 0, remote_slots: Default::default(), account_slots: Default::default(), account: 0, policy: 0, disk: false, cache_waker, log, round: 0, seen: Default::default(), registration: None, hold }
     }
 }
 
@@ -457,10 +476,15 @@ impl ImageLoadingState {
         }
     }
 
-    /// Loads the network row. An image that loaded stays; one that failed loads again.
-    pub fn load_remote(&self) {
+    /// Loads the network row, each time as a new request, so a loaded image comes from the memory
+    /// cache, or from the disk cache once the memory cache is empty. The first load opens the disk
+    /// cache.
+    pub fn load_remote(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.open_disk();
+        self.round += 1;
         for (slot, (_, _, url)) in self.remote_slots.iter().zip(REMOTE) {
-            self.loader.load_into(slot, ImageRequest::new(url).size(SizeSpec::Fixed(Size::new(SIDE, SIDE))));
+            self.loader.load_into(slot, ImageRequest::new(url).size(SizeSpec::Fixed(Size::new(SIDE, SIDE))).extra(&ROUND, self.round));
         }
     }
 
@@ -482,6 +506,60 @@ impl ImageLoadingState {
 
     /// Empties the memory cache, so the next Load fetches again.
     pub fn clear_cache(&self) { self.cache.clear() }
+
+    /// Picks the HTTP cache policy at `index` of [`POLICIES`]. It is a setting of the loader, so the
+    /// page builds a new one, with the same memory and disk caches.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn pick_policy(&mut self, index: usize) {
+        self.policy = index;
+        self.rebuild_loader();
+    }
+
+    /// Opens the disk cache, once.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn open_disk(&mut self) {
+        if !self.disk {
+            self.disk = true;
+            self.rebuild_loader();
+        }
+    }
+
+    /// The network scene: empties the disk cache, loads the network row, empties the memory cache
+    /// and loads the row again, from the disk.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn show_network(&mut self) {
+        self.open_disk();
+        self.clear_disk();
+        for _ in 0..2 {
+            self.clear_cache();
+            self.load_remote();
+            self.settle(|s| s.remote_slots.iter().all(|slot| slot.try_snapshot().is_some_and(|snap| matches!(snap.state, ImageState::Success { .. } | ImageState::Error { .. }))));
+        }
+        self.poll();
+    }
+
+    /// Builds the loader again with the policy and, once the network row opened it, the disk cache.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn rebuild_loader(&mut self) {
+        let mut builder = self.loader.new_builder().http(crate::ruwel::image::HttpSettings::new().cache_policy(POLICIES[self.policy].2));
+        if let Some(store) = disk_cache().filter(|_| self.disk) {
+            builder = builder.disk_cache(store);
+        }
+        self.loader = builder.build();
+        let waker = self.log.0.lock().unwrap_or_else(|e| e.into_inner()).waker.clone();
+        if let Some(waker) = waker {
+            self.registration = Some(self.loader.register_waker(waker));
+        }
+    }
+
+    /// Empties the disk cache, so the next network load fetches again once the memory cache is
+    /// empty too.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn clear_disk(&self) {
+        if let Some(store) = self.loader.disk_cache() {
+            let _ = store.clear();
+        }
+    }
 
     /// Cancels the requests that have not ended.
     pub fn cancel(&self) {
@@ -667,6 +745,29 @@ fn local_tile(t: &Theme, key: &'static str, name: &'static str, snapshot: Option
     tile
 }
 
+/// The disk cache's entries and bytes, the policy switch and the clear button. Not on the web, which
+/// has no disk cache.
+#[cfg(not(target_arch = "wasm32"))]
+fn disk_panel<S: HasIx>(s: &S, state: &ImageLoadingState, t: &Theme, get: fn(&mut S) -> &mut ImageLoadingState) -> El {
+    let buttons = POLICIES.map(|(key, name, _)| (key, name));
+    let picker = segmented_control(s, t, "sc_img_policy", &buttons, state.policy, true, move |s: &mut S, i| get(s).pick_policy(i));
+    let (line, any) = match state.loader.disk_cache() {
+        Some(store) => (format!("Disk cache: {} entries, {} bytes", store.len(), store.size()), !store.is_empty()),
+        None => ("Disk cache: opens at the first load from the network".to_owned(), false),
+    };
+    col().gap(8.0).items_start()
+        .child(caption(t, "HTTP cache policy: Default always uses a stored response, Cache-Control follows the server's headers.").wrap().w(420.0))
+        .child(picker)
+        .child(text(line).key("sc_img_disk").font(t.body()).rounded_lines().trim_lines().color(t.content_color))
+        .child(button_tx(s, t, "sc_img_clear_disk", "Clear disk cache", ButtonKind::Outlined, any, move |s: &mut S, tx| {
+            tx.instant();
+            get(s).clear_disk();
+        }))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn disk_panel<S: HasIx>(_: &S, _: &ImageLoadingState, _: &Theme, _: fn(&mut S) -> &mut ImageLoadingState) -> El { el() }
+
 /// The Image loading page.
 pub fn page<S: HasIx>(s: &S, state: &ImageLoadingState, t: &Theme, get: fn(&mut S) -> &mut ImageLoadingState) -> El {
     let snapshots: Vec<_> = state.slots.iter().map(ImageSlot::try_snapshot).collect();
@@ -778,6 +879,7 @@ pub fn page<S: HasIx>(s: &S, state: &ImageLoadingState, t: &Theme, get: fn(&mut 
             tx.instant();
             get(s).load_remote();
         }))
+        .child(disk_panel(s, state, t, get))
         .child(caption(t, if web { "Accounts: both views make the same request. Switch account clears them at once, and no account gets another's image." } else { "Accounts: both views make the same request at once, so they share one fetch. Switch account clears them at once, and no account gets another's image." }).wrap().w(420.0))
         .child(views)
         .child(row().gap(8.0)
