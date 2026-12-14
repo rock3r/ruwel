@@ -122,7 +122,8 @@ pub enum SizeSpec {
     Fixed(Size),
     /// The size of the element that draws the image, in physical pixels, as layout gave it. Coil's
     /// `ConstraintsSizeResolver`. A side with no limit is [`Dimension::Undefined`], as Coil maps an
-    /// unbounded constraint. The view fills it in (#647): a new layout size is a new request.
+    /// unbounded constraint. The view fills it in (#647) at the request's first layout, and keeps
+    /// it when the element's size or the window's scale changes, as Coil's `AsyncImage` does.
     FromLayout(Size),
 }
 

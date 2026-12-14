@@ -308,7 +308,7 @@ The size says how large the image draws, in physical pixels:
 | --- | --- |
 | `Original` (the default) | The source's own size. Jewel's Markdown images use it |
 | `Fixed(size)` | A size you choose. One side can be `Dimension::Undefined`, which never limits |
-| `FromLayout(size)` | The size of the element that draws the image. The view fills it in (#647). A new layout size is a new request |
+| `FromLayout(size)` | The size of the element that draws the image, at its first layout. The view fills it in (#647) |
 
 `Scale` says how the source fits the target when their aspect ratios differ. `Fit` (the default)
 keeps the whole image inside the target. `Fill` covers the target, so one side can be larger.
@@ -704,7 +704,12 @@ async_image(&s.loader, &s.presentation, &request)
 - **`content`** draws every state itself, from the `ImageState`. It is Coil's `SubcomposeAsyncImage`.
 - **Size.** With `SizeSpec::FromLayout`, the image loads at the element's size times the window's
   scale, so give the element a size. The size inside the spec counts for nothing. `Scale::Fill`
-  crops the image to the element, and `Scale::Fit` shows all of it.
+  crops the image to the element, and `Scale::Fit` shows all of it. As in Coil, the first layout of
+  a request fixes the size: an element of no size waits for one, also for a new request after it
+  shrank to nothing, and later sizes or window scales load nothing. A new request in the same update
+  as a resize loads at the size of before, since the view runs before layout. So an element that grows after its image loads shows that image scaled up and
+  softer. To load it at the new size, call `slot.restart()` or make another request. The oracle's
+  `CoilResizeTest` checks the behaviour that Ruwel copies.
 - **Content scale.** `.content_scale(ContentScale::…)` takes Compose's seven content scales: `Fit`
   (the default, or `Crop` for a request with `Scale::Fill`), `Crop`, `FillBounds`, `FillWidth`,
   `FillHeight`, `Inside` and `None`. `.alignment(horizontal, vertical)` places an image smaller than
@@ -712,8 +717,8 @@ async_image(&s.loader, &s.presentation, &request)
   layout picks the scale (`rune-content-scales.patch`), so the first frame is right. The
   `async_image_scale` parity fixture compares each content scale and four alignments with Coil's
   (`rune-intui/src/fixtures/async_image_scale.rs`).
-- **Retry.** `slot.restart()` loads the image again, for example from a button. Drawing an image that
-  failed or was cancelled does not load it again.
+- **Retry.** `slot.restart()` loads the image again, for example from a button, at the element's
+  size of now. Drawing an image that failed or was cancelled does not load it again.
 - **State.** `slot.state()` is the state at the size that was asked for last, and
   `slot.state_for(size)` at one size.
 - **Layout.** The element uses `on_layout`. Put your own on an element around it.
@@ -1477,7 +1482,6 @@ The measurement was on native only. The prototype and the benchmark are on the u
 | A stale response that is used gets no `Warning` header | Nothing reads it, in Coil either | #633 |
 | A status of 304 is an error. Coil accepts it for its disk cache | There is no disk cache yet | #632 |
 | No error, fallback or placeholder images on the result. They are elements of `async_image` | Ruwel's views draw these | #634 |
-| A new layout size is a new request. Coil's `AsyncImage` loads once, at its first size | The image stays sharp when the window's scale or the element's size changes | #634 |
 | An image that leaves the tree goes on loading until the app drops its presentation. Coil cancels it | Rune has no event when an element leaves the tree | #634 |
 | The disk store does not keep an entry larger than its limit, and keeps the others. Coil removes every other entry, and then that one | One large image must not empty the cache | #715 |
 | Two editors can write one key at once, and the last commit wins. Coil refuses the second editor | The second request would not be cached | #632 |

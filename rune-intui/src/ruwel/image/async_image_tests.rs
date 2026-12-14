@@ -620,3 +620,176 @@ fn the_alignment_places_a_cropped_or_a_small_image() {
     // Fit in 40 × 40 leaves room above and below, which the vertical alignment shares.
     assert_eq!([0.0, 20.0, 40.0, 20.0], scaled_rect(ContentScale::Fit, (Center, End), (40.0, 40.0)));
 }
+
+fn resize(rt: &mut Runtime<St>, side: f32) {
+    rt.update(|s, _| s.items[0].side = side);
+    run(rt);
+}
+
+/// #647: Coil's `AsyncImage` resolves its size at the first layout of a request and keeps it, also
+/// when the element grows or shrinks, while the load waits or after it (oracle
+/// `CoilResizeTest.measureResizes`). The window's scale reaches the element as its size in pixels.
+#[test]
+fn a_layout_size_is_kept_for_the_request_through_twenty_resizes() {
+    let rig = Rig::new(4);
+    let slot = ImageSlot::new();
+    let reg = waker(&rig.loader);
+    let mut rt = window(&rig, 1.0, vec![Item { presentation: slot.presentation(&reg), request: from_layout(), side: 20.0 }]);
+    rig.gate.wait_started(1);
+    for side in 21..=30 {
+        resize(&mut rt, side as f32);
+    }
+    rig.gate.release();
+    loaded(&slot);
+    for side in 31..=40 {
+        resize(&mut rt, side as f32);
+    }
+    assert_eq!(drawn(&rt), ["image"]);
+    assert_eq!(fetches(&rig), 1);
+    assert_eq!(shows(&slot), 1, "one size, no spares");
+    assert!(matches!(slot.state_for(Size::new(20, 20)), Some(ImageState::Success { .. })));
+}
+
+/// #647: an element of no size waits for one, without a request (oracle `measureZero`).
+#[test]
+fn an_element_of_no_size_waits_without_a_request() {
+    let rig = Rig::new(4);
+    let slot = ImageSlot::new();
+    let reg = waker(&rig.loader);
+    let mut rt = window(&rig, 1.0, vec![Item { presentation: slot.presentation(&reg), request: from_layout(), side: 0.0 }]);
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    assert_eq!((fetches(&rig), shows(&slot)), (0, 0));
+    resize(&mut rt, 30.0);
+    rig.gate.wait_started(1);
+    assert!(slot.state_for(Size::new(30, 30)).is_some());
+    rig.gate.release();
+}
+
+/// #647: another request loads at the element's size now; an equal one loads nothing (oracle
+/// `measureRequestChanges`). `restart` loads again at the size now, too.
+#[test]
+fn a_new_request_or_a_restart_loads_at_the_size_of_now() {
+    let rig = Rig::new(4);
+    rig.gate.release();
+    let slot = ImageSlot::new();
+    let reg = waker(&rig.loader);
+    let mut rt = window(&rig, 1.0, vec![Item { presentation: slot.presentation(&reg), request: from_layout(), side: 20.0 }]);
+    loaded(&slot);
+    resize(&mut rt, 40.0);
+    rt.update(|s, _| s.items[0].request = from_layout());
+    run(&mut rt);
+    assert_eq!(fetches(&rig), 1, "an equal request");
+
+    rt.update(|s, _| s.items[0].request = ImageRequest::new("https://example.com/b.png").size(SizeSpec::FromLayout(Size::ORIGINAL)));
+    run(&mut rt);
+    eventually("the new request", || matches!(slot.state_for(Size::new(40, 40)), Some(ImageState::Success { .. })));
+    assert_eq!((fetches(&rig), shows(&slot)), (2, 1));
+
+    // The memory cache holds the whole image, which serves any size, as in Coil: a restart fetches
+    // nothing, but it loads at the size of now.
+    resize(&mut rt, 50.0);
+    assert_eq!(shows(&slot), 1, "a resize loads nothing");
+    assert!(slot.restart());
+    run(&mut rt);
+    eventually("the restart", || matches!(slot.state_for(Size::new(50, 50)), Some(ImageState::Success { .. })));
+    assert_eq!(shows(&slot), 1);
+    assert!(slot.state_for(Size::new(40, 40)).is_none(), "the old size went");
+}
+
+/// #742 review: a request of a fixed size between two sized by layout, with a resize in between:
+/// the second loads at the size of now, as in Coil (oracle `aLayoutSizeAfterAFixedOneIsTheSizeOfNow`).
+#[test]
+fn a_layout_size_after_a_fixed_one_is_the_size_of_now() {
+    let rig = Rig::new(4);
+    rig.gate.release();
+    let slot = ImageSlot::new();
+    let reg = waker(&rig.loader);
+    let mut rt = window(&rig, 1.0, vec![Item { presentation: slot.presentation(&reg), request: from_layout(), side: 20.0 }]);
+    loaded(&slot);
+    rt.update(|s, _| s.items[0].request = ImageRequest::new("https://example.com/b.png").size(SizeSpec::Fixed(Size::new(7, 7))));
+    run(&mut rt);
+    eventually("the fixed size", || matches!(slot.state_for(Size::new(7, 7)), Some(ImageState::Success { .. })));
+    resize(&mut rt, 40.0);
+    rt.update(|s, _| s.items[0].request = from_layout());
+    run(&mut rt);
+    eventually("the size of now", || matches!(slot.state_for(Size::new(40, 40)), Some(ImageState::Success { .. })));
+    assert!(slot.state_for(Size::new(20, 20)).is_none(), "not the size before the fixed one");
+}
+
+/// #742 review: a restart that only layout-sized presentations show reports Loading at once and
+/// wakes the window, whose next frame loads at the size of now. Coil's restart reports Loading at
+/// once too (oracle `aRestartLoadsAtTheSizeOfNow`).
+#[test]
+fn a_restart_of_layout_sizes_reports_loading_and_wakes_the_window() {
+    let rig = Rig::new(4);
+    rig.gate.release();
+    let slot = ImageSlot::new();
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let counted = wakes.clone();
+    let reg = rig.loader.register_waker(Arc::new(move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+    }));
+    let mut rt = window(&rig, 1.0, vec![Item { presentation: slot.presentation(&reg), request: from_layout(), side: 20.0 }]);
+    loaded(&slot);
+    wakes.store(0, Ordering::SeqCst);
+    assert!(slot.restart());
+    assert!(matches!(slot.state(), ImageState::Loading { .. }), "{:?}", slot.state());
+    assert!(wakes.load(Ordering::SeqCst) > 0, "a frame comes");
+    run(&mut rt);
+    eventually("the restart", || matches!(slot.state(), ImageState::Success { .. }));
+}
+
+/// #742 review: a new request while the element has no size waits for one, as Coil does (oracle
+/// `aNewRequestWaitsWhileTheElementHasNoSize`), and does not load at the size it had before.
+#[test]
+fn a_new_request_while_the_element_has_no_size_waits_for_one() {
+    let rig = Rig::new(4);
+    rig.gate.release();
+    let slot = ImageSlot::new();
+    let reg = waker(&rig.loader);
+    let mut rt = window(&rig, 1.0, vec![Item { presentation: slot.presentation(&reg), request: from_layout(), side: 20.0 }]);
+    loaded(&slot);
+    resize(&mut rt, 0.0);
+    rt.update(|s, _| s.items[0].request = ImageRequest::new("https://example.com/b.png").size(SizeSpec::FromLayout(Size::ORIGINAL)));
+    run(&mut rt);
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    assert_eq!((fetches(&rig), shows(&slot)), (1, 0), "no load at the old 20 by 20");
+    resize(&mut rt, 30.0);
+    eventually("the new size", || matches!(slot.state_for(Size::new(30, 30)), Some(ImageState::Success { .. })));
+    assert_eq!((fetches(&rig), shows(&slot)), (2, 1));
+}
+
+/// #742 review: a new request and a resize in the same update keep the size of before, as Coil
+/// does (oracle `aRequestAndAResizeTogetherKeepTheOldSize`): the view runs before layout.
+#[test]
+fn a_new_request_and_a_resize_together_keep_the_old_size() {
+    let rig = Rig::new(4);
+    rig.gate.release();
+    let slot = ImageSlot::new();
+    let reg = waker(&rig.loader);
+    let mut rt = window(&rig, 1.0, vec![Item { presentation: slot.presentation(&reg), request: from_layout(), side: 20.0 }]);
+    loaded(&slot);
+    rt.update(|s, _| {
+        s.items[0].request = ImageRequest::new("https://example.com/b.png").size(SizeSpec::FromLayout(Size::ORIGINAL));
+        s.items[0].side = 40.0;
+    });
+    run(&mut rt);
+    eventually("the new request", || matches!(slot.state_for(Size::new(20, 20)), Some(ImageState::Success { .. })));
+    assert!(slot.state_for(Size::new(40, 40)).is_none());
+}
+
+/// #647: a new window scale is a new size in pixels, which loads nothing (oracle
+/// `aDensityChangeLoadsNothing`).
+#[test]
+fn a_new_window_scale_loads_nothing() {
+    let rig = Rig::new(4);
+    rig.gate.release();
+    let slot = ImageSlot::new();
+    let reg = waker(&rig.loader);
+    let mut rt = window(&rig, 1.0, vec![Item { presentation: slot.presentation(&reg), request: from_layout(), side: 20.0 }]);
+    loaded(&slot);
+    rt.set_viewport((400.0, 400.0), 2.0);
+    run(&mut rt);
+    assert_eq!((fetches(&rig), shows(&slot)), (1, 1));
+    assert!(matches!(slot.state_for(Size::new(20, 20)), Some(ImageState::Success { .. })));
+}

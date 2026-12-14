@@ -8,6 +8,8 @@
 //!   presentation is what lets the target go.
 //! - A target that no presentation holds is a *spare*. Each window keeps its two newest, so a size
 //!   that comes back shows at once. Dropping a target cancels its request.
+//! - A presentation sized by layout fixes its size at the first layout of each generation of the
+//!   slot, as Coil does: a resize loads nothing; a new request or a restart takes the size of now.
 use super::dispatch::WakerRegistration;
 use super::loader::ImageLoader;
 use super::request::{Dimension, ImageRequest, Scale, Size, SizeSpec};
@@ -59,8 +61,8 @@ pub(super) struct Shown {
 struct Target {
     size: Size,
     slot: ImageSlot,
-    /// The presentations that hold it.
-    users: Vec<u64>,
+    /// The presentations that hold it, and whether each took its size from layout.
+    users: Vec<(u64, bool)>,
     /// For a spare, the window that held it last, and its place among the spares.
     spare: Option<(u64, u64)>,
 }
@@ -93,10 +95,18 @@ impl Shown {
 
     /// Loads every target again, in a new slot: a late result of the old one goes nowhere. The old
     /// slots go into `gone`, for the caller to drop after it releases the lock: a drop cancels.
+    /// A target that only presentations sized by layout hold goes instead: as Coil does, each
+    /// takes the size its element has now, at its next show.
     pub(super) fn reload(&mut self, gone: &mut Vec<ImageSlot>) {
         self.generation += 1;
         self.revision += 1;
-        self.remove(|t| t.users.is_empty(), gone);
+        let waits = self.targets.iter().any(|t| !t.users.is_empty() && t.users.iter().all(|(_, layout)| *layout));
+        self.remove(|t| t.users.iter().all(|(_, layout)| *layout), gone);
+        if waits && let Some((loader, _)) = &self.request {
+            // Loading until those presentations show again, which the window's next frame does.
+            self.emptied = false;
+            loader.wake_windows();
+        }
         for i in 0..self.targets.len() {
             let slot = self.load(self.targets[i].size);
             let old = std::mem::replace(&mut self.targets[i].slot, slot);
@@ -127,14 +137,17 @@ impl Shown {
         }
     }
 
-    /// Moves a presentation from the target `old` to `new`.
-    fn hold(&mut self, presentation: u64, window: u64, old: Option<Size>, new: Option<Size>, gone: &mut Vec<ImageSlot>) {
-        if old == new && new.is_none_or(|size| self.target(size).is_some_and(|t| t.users.contains(&presentation))) {
+    /// Moves a presentation from the target `old` to `new`. `layout` is true if layout gave it the
+    /// size.
+    #[allow(clippy::too_many_arguments)]
+    fn hold(&mut self, presentation: u64, window: u64, layout: bool, old: Option<Size>, new: Option<Size>, gone: &mut Vec<ImageSlot>) {
+        let user = (presentation, layout);
+        if old == new && new.is_none_or(|size| self.target(size).is_some_and(|t| t.users.contains(&user))) {
             return;
         }
         self.revision += 1;
         if let Some(target) = old.and_then(|size| self.targets.iter_mut().find(|t| t.size == size)) {
-            target.users.retain(|u| *u != presentation);
+            target.users.retain(|u| u.0 != presentation);
             if target.users.is_empty() {
                 self.next_spare += 1;
                 target.spare = Some((window, self.next_spare));
@@ -145,12 +158,13 @@ impl Shown {
             self.emptied = false;
             match self.targets.iter_mut().find(|t| t.size == size) {
                 Some(target) => {
-                    target.users.push(presentation);
+                    target.users.retain(|u| u.0 != presentation);
+                    target.users.push(user);
                     target.spare = None;
                 }
                 None => {
                     let slot = self.load(size);
-                    self.targets.push(Target { size, slot, users: vec![presentation], spare: None });
+                    self.targets.push(Target { size, slot, users: vec![user], spare: None });
                 }
             }
         }
@@ -238,6 +252,9 @@ struct View {
     measured: Option<Size>,
     /// True if the element's size is the request's size.
     from_layout: bool,
+    /// The slot's generation that the size from layout was fixed for. As in Coil, the first
+    /// layout of a request fixes it: later sizes and scales of the element load nothing.
+    fixed: Option<u64>,
     /// The target that the presentation holds.
     target: Option<Size>,
     /// What it showed last, and for which generation of the slot.
@@ -286,7 +303,8 @@ impl Presentation {
         view.last = None;
         let mut gone = Vec::new();
         let target = view.target.take();
-        lock(&self.slot.0.shown).hold(self.id, self.window, target, None, &mut gone);
+        let layout = view.from_layout;
+        lock(&self.slot.0.shown).hold(self.id, self.window, layout, target, None, &mut gone);
     }
 
     /// Loads `request`, unless the slot has it already, and returns the state to draw.
@@ -306,7 +324,12 @@ impl Presentation {
         // What it showed before, if it showed anything yet.
         let before = view.last.as_ref().map(|_| view.state());
         view.from_layout = matches!(request.size, SizeSpec::FromLayout(_));
-        let size = if view.from_layout { view.measured } else { Some(request.size.resolve()) };
+        if !view.from_layout {
+            // The element measures nothing while its size is not the request's: the next request
+            // sized by layout waits for a size of now, not the one from before.
+            view.fixed = None;
+            view.measured = None;
+        }
 
         let mut gone = Vec::new();
         let Some(mut shown) = try_lock(&self.slot.0.shown) else {
@@ -315,7 +338,15 @@ impl Presentation {
             return if view.last.is_none() { ImageState::Empty } else { view.shown(request) };
         };
         shown.begin(loader, request, &mut gone);
-        shown.hold(self.id, self.window, view.target, size, &mut gone);
+        let size = match view.from_layout {
+            false => Some(request.size.resolve()),
+            true if view.fixed == Some(shown.generation) => view.target,
+            true => {
+                view.fixed = view.measured.map(|_| shown.generation);
+                view.measured
+            }
+        };
+        shown.hold(self.id, self.window, view.from_layout, view.target, size, &mut gone);
         view.target = size;
         match size.and_then(|size| shown.target(size)) {
             None => view.last = None,
@@ -354,6 +385,13 @@ impl Presentation {
         plays
     }
 
+    /// Layout gave the element no size. A loaded image stays, but a new request waits for a size,
+    /// as in Coil.
+    fn unmeasure(&self, tx: &mut Tx) {
+        lock(&self.view).measured = None;
+        tx.live_only();
+    }
+
     /// Layout gave the element `size`.
     fn measure(&self, size: Size, tx: &mut Tx) {
         let mut view = lock(&self.view);
@@ -367,8 +405,12 @@ impl Presentation {
         // Here, and not in the view: the view of a memoized element does not run.
         let mut gone = Vec::new();
         if let Some(mut shown) = try_lock(&self.slot.0.shown) {
-            shown.hold(self.id, self.window, view.target, Some(size), &mut gone);
+            if view.fixed == Some(shown.generation) {
+                return tx.live_only();
+            }
+            shown.hold(self.id, self.window, true, view.target, Some(size), &mut gone);
             view.target = Some(size);
+            view.fixed = Some(shown.generation);
         } else {
             self.slot.0.changes.fetch_add(1, Ordering::Relaxed);
         }
@@ -598,7 +640,8 @@ impl AsyncImage {
                 let (w, h) = (px(w), px(h));
                 match presentation.upgrade() {
                     Some(p) if w > 0 && h > 0 => p.measure(Size { width: Dimension::Pixels(w), height: Dimension::Pixels(h) }, tx),
-                    _ => tx.live_only(),
+                    Some(p) => p.unmeasure(tx),
+                    None => tx.live_only(),
                 }
             });
         }
