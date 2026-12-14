@@ -27,6 +27,7 @@ pub mod popup;
 pub mod dialog;
 pub mod in_window_popup;
 pub mod menu;
+pub mod menu_bar;
 pub mod context_menu;
 pub mod got_it;
 pub mod menu_position;

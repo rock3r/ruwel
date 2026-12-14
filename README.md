@@ -65,6 +65,7 @@ Using the components:
 | [menus.md](docs/menus.md), [context-menus.md](docs/context-menus.md) | Menus and context menus |
 | [combo_boxes.md](docs/combo_boxes.md) | Combo boxes |
 | [dropdown-links.md](docs/dropdown-links.md) | Dropdown links |
+| [menu-bar.md](docs/menu-bar.md) | The app's menu bar |
 | [split-buttons.md](docs/split-buttons.md) | Split buttons |
 | [got-it-tooltip.md](docs/got-it-tooltip.md) | The Got It tooltip |
 | [icons.md](docs/icons.md) | Icons |

@@ -12,6 +12,7 @@ use super::{TabActions, TabItem, TabKind, TabStripKeys, tab_strip, HasScrolls, S
             TooltipState, icon_action_tooltip_placement, tooltip_area, tooltip_popup, tooltip_text};
 use super::icons::{AllIconsKeys, IconKey};
 use super::IconButtonKind;
+use super::menu_bar::{BarEntry, BarItem, BarMenu, MenuBarState};
 use super::text_field::{Outline, TextArea, TextField};
 use super::search_text_field::{SearchKeys, SearchTextField};
 use super::popup::{self, PopupHandlers, PopupPlacement, PopupProperties};
@@ -33,6 +34,8 @@ enum Mode { #[default] Light, LightHeader, Dark }
 
 struct App {
     ix: Ix,
+    /// The menu bar, the system's on macOS (#540).
+    menu_bar: MenuBarState<App>,
     icons: Option<Icons>,
     mode: Mode,
     section: usize,
@@ -188,7 +191,7 @@ struct Task { id: u32, name: String, done: bool }
 
 impl Default for App {
     fn default() -> Self {
-        App { ix: Ix::tracking_activation(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], styled_check: false, matched_check: true, reveal: Default::default(), animated: Default::default(), reveal_logs: false, switched: true, choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, opened_file: None,
+        App { ix: Ix::tracking_activation(), menu_bar: MenuBarState::default(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], styled_check: false, matched_check: true, reveal: Default::default(), animated: Default::default(), reveal_logs: false, switched: true, choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, opened_file: None,
               name: TextEdit::new(""), text_menu: Default::default(), locked: TextEdit::new("Disabled value"), read_only: TextEdit::new("Selectable text"), email: TextEdit::new("name.example.com"), email_sent: None, filter: TextEdit::new("menu"), search: TextEdit::new(""), history_asks: 0, history_open: false, search_clears: 0, notes: TextEdit::new("Return breaks the line.\nTab types a tab."), notes_changes: 0, warned: TextEdit::new("Unusual value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
               files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit: Default::default(), edit_picked: None,
               ctx_at: None, ctx_menu: Default::default(), ctx_picked: None, got_it_open: false, got_it_picked: None, got_it_timed_open: false, got_it_timed: Default::default(), got_it_rich_open: false, got_it_rich: [true, true, false, false, true, false, true],
@@ -618,9 +621,7 @@ fn nav_row(&NavRow { t, i, selected, hovered }: &NavRow) -> El {
         .child(text(SECTIONS[i]).font(t.body()).rounded_lines().trim_lines().color(t.content_color))
         .on_press_tx(move |s: &mut App, tx| {
             tx.instant();
-            let was_media = s.section == MEDIA;
-            s.section = i;
-            if i == MEDIA || was_media { wake_poll(tx); }
+            go_to(s, i, tx);
         });
     if let Some(bg) = bg { r = r.fill(bg); }
     // The row's hover goes into Ix through `track_hover`, so an open popup takes it.
@@ -693,7 +694,32 @@ fn view(s: &App, cx: &mut Cx<App>) -> El {
     super::inspector::wrap(s, cx, &theme(s.mode), |s, cx| view_pass(|| page(s, cx)))
 }
 
+/// Shows page `i`.
+fn go_to(s: &mut App, i: usize, tx: &mut rune::Tx) {
+    let was_media = s.section == MEDIA;
+    s.section = i;
+    if i == MEDIA || was_media { wake_poll(tx); }
+}
+
+/// The menu bar (#540): the theme, and the pages in a submenu, each with a check mark on what shows.
+fn menu_bar(s: &App) -> Vec<BarMenu<App>> {
+    let mode = |key, title, mode: Mode| BarEntry::Item(BarItem::new(key, title, move |s: &mut App| s.mode = mode).checked(s.mode == mode));
+    let pages = SECTIONS.iter().enumerate().map(|(i, title)| BarEntry::Item(
+        BarItem::with_tx(format!("menu_bar_page_{i}"), *title, move |s: &mut App, tx| go_to(s, i, tx)).checked(s.section == i))).collect();
+    let next = BarItem::with_tx("menu_bar_next", "Next Page", |s: &mut App, tx| go_to(s, s.section + 1, tx))
+        .shortcut("mod+shift+n".parse().expect("a shortcut")).enabled(s.section + 1 < SECTIONS.len());
+    vec![BarMenu::new("View", vec![
+        mode("menu_bar_light", "Light", Mode::Light),
+        mode("menu_bar_light_header", "Light with Light Header", Mode::LightHeader),
+        mode("menu_bar_dark", "Dark", Mode::Dark),
+        BarEntry::Separator,
+        BarEntry::Submenu(BarMenu::new("Go to Page", pages)),
+        BarEntry::Item(next),
+    ])]
+}
+
 fn page(s: &App, cx: &mut Cx<App>) -> El {
+    s.menu_bar.show(menu_bar(s));
     let t = &theme(s.mode);
     let panel = t.global_colors.panel_background;
     let scale = cx.env().scale;
@@ -1781,8 +1807,9 @@ fn showcase_spec() -> AppSpec<App> {
 pub fn run() {
     // macOS: Jewel's DecoratedWindow look. A transparent title bar with the content under it, the
     // traffic lights inside our 40 dp bar, and only `.window_drag()` regions moving the window.
-    super::inspector::attach(showcase_spec(), |s| s.mode == Mode::Dark)
-        .chrome(Chrome { full_size_content: true, traffic_lights: Some((14.0, 13.0)), drag_regions: true })
+    let app = super::inspector::attach(showcase_spec(), |s| s.mode == Mode::Dark);
+    super::menu_bar::connect(&app, |s| &s.menu_bar, |s| &mut s.menu_bar);
+    app.chrome(Chrome { full_size_content: true, traffic_lights: Some((14.0, 13.0)), drag_regions: true })
         .run();
 }
 
