@@ -388,7 +388,7 @@ impl Dispatcher {
             *next
         };
         lock(&self.wakers).push((id, waker));
-        WakerRegistration { dispatcher: Arc::downgrade(self), id }
+        WakerRegistration { dispatcher: Arc::downgrade(self), id, window: super::async_image::Window::new() }
     }
 
     pub(super) fn waker_count(&self) -> usize { lock(&self.wakers).len() }
@@ -403,11 +403,17 @@ impl Dispatcher {
 }
 
 /// A window's registration with the loader. Each window registers its own waker, because a Rune
-/// waker wakes one window only. Dropping the registration removes the waker.
+/// waker wakes one window only. Dropping the registration removes the waker, and lets go of what the
+/// window's presentations show.
 #[must_use = "dropping the registration removes the waker"]
 pub struct WakerRegistration {
     dispatcher: Weak<Dispatcher>,
     id: u64,
+    window: super::async_image::Window,
+}
+
+impl WakerRegistration {
+    pub(super) fn window(&self) -> &super::async_image::Window { &self.window }
 }
 
 impl Drop for WakerRegistration {

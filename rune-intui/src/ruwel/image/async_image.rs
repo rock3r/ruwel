@@ -1,0 +1,537 @@
+//! [`async_image`] (#634): an element that loads an image and shows its state. Coil's
+//! `AsyncImage`.
+//!
+//! - An [`ImageSlot`] holds one request for the app, and a *target* for each size it shows at. Each
+//!   target loads into a small slot of its own, so two sizes never replace each other's results.
+//! - An [`ImagePresentation`] is one place that shows the slot. It holds the target it shows. The
+//!   app keeps it in its state: Rune has no event when an element leaves the tree, so dropping the
+//!   presentation is what lets the target go.
+//! - A target that no presentation holds is a *spare*. Each window keeps its two newest, so a size
+//!   that comes back shows at once. Dropping a target cancels its request.
+use super::dispatch::WakerRegistration;
+use super::loader::ImageLoader;
+use super::request::{Dimension, ImageRequest, Scale, Size, SizeSpec};
+use super::result::LoadError;
+use super::slot::{ImageSlot, ImageState, SlotInner, SlotSnapshot};
+use rune::{El, Image, SurfaceFit, Tx, el};
+use std::collections::HashMap;
+use std::hash::Hash;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError, Weak};
+
+/// How many spare targets a slot keeps for each window.
+const MAX_SPARES: usize = 2;
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
+
+fn try_lock<T>(m: &Mutex<T>) -> Option<MutexGuard<'_, T>> {
+    match m.try_lock() {
+        Ok(guard) => Some(guard),
+        Err(TryLockError::Poisoned(e)) => Some(e.into_inner()),
+        Err(TryLockError::WouldBlock) => None,
+    }
+}
+
+fn next_id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+/// What a slot's presentations show.
+#[derive(Default)]
+pub(super) struct Shown {
+    /// The loader and the request, whose own size counts for nothing.
+    request: Option<(ImageLoader, ImageRequest)>,
+    pub(super) generation: u64,
+    targets: Vec<Target>,
+    /// The size that a presentation asked for last, or once its target goes, the last size that
+    /// a presentation still holds.
+    newest: Option<Size>,
+    /// True once the last target went, until a presentation shows a size again: no window shows
+    /// the image and no request runs, so the slot reports its own state, `Empty`.
+    pub(super) emptied: bool,
+    next_spare: u64,
+    /// The changes to this record, and the revisions of the targets that are gone.
+    revision: u64,
+}
+
+/// One size that the slot's image loads at.
+struct Target {
+    size: Size,
+    slot: ImageSlot,
+    /// The presentations that hold it.
+    users: Vec<u64>,
+    /// For a spare, the window that held it last, and its place among the spares.
+    spare: Option<(u64, u64)>,
+}
+
+impl Shown {
+    pub(super) fn is_used(&self) -> bool { self.request.is_some() }
+
+    pub(super) fn revision(&self) -> u64 { self.revision + self.targets.iter().map(|t| t.slot.revision()).sum::<u64>() }
+
+    fn target(&self, size: Size) -> Option<&Target> { self.targets.iter().find(|t| t.size == size) }
+
+    pub(super) fn slot_for(&self, size: Size) -> Option<ImageSlot> { self.target(size).map(|t| t.slot.clone()) }
+
+    #[cfg(test)]
+    pub(super) fn users(&self, size: Size) -> Option<usize> { self.target(size).map(|t| t.users.len()) }
+
+    pub(super) fn newest(&self) -> Option<ImageSlot> { self.newest.and_then(|size| self.slot_for(size)) }
+
+    pub(super) fn slots(&self) -> Vec<ImageSlot> { self.targets.iter().map(|t| t.slot.clone()).collect() }
+
+    /// Makes `request` the slot's request, unless it already is.
+    fn begin(&mut self, loader: &ImageLoader, request: &ImageRequest, gone: &mut Vec<ImageSlot>) {
+        let request = request.clone().size(SizeSpec::Original);
+        if self.request.as_ref().is_some_and(|(_, r)| *r == request) {
+            return;
+        }
+        self.request = Some((loader.clone(), request));
+        self.reload(gone);
+    }
+
+    /// Loads every target again, in a new slot: a late result of the old one goes nowhere. The old
+    /// slots go into `gone`, for the caller to drop after it releases the lock: a drop cancels.
+    pub(super) fn reload(&mut self, gone: &mut Vec<ImageSlot>) {
+        self.generation += 1;
+        self.revision += 1;
+        self.remove(|t| t.users.is_empty(), gone);
+        for i in 0..self.targets.len() {
+            let slot = self.load(self.targets[i].size);
+            let old = std::mem::replace(&mut self.targets[i].slot, slot);
+            self.revision += old.revision();
+            gone.push(old);
+        }
+    }
+
+    /// A slot that loads the request at `size`.
+    fn load(&self, size: Size) -> ImageSlot {
+        let slot = ImageSlot::new();
+        if let Some((loader, request)) = &self.request {
+            let size = if size.is_original() { SizeSpec::Original } else { SizeSpec::Fixed(size) };
+            loader.load_into(&slot, request.clone().size(size));
+        }
+        slot
+    }
+
+    fn remove(&mut self, which: impl Fn(&Target) -> bool, gone: &mut Vec<ImageSlot>) {
+        for target in self.targets.extract_if(.., |t| which(t)) {
+            self.revision += 1 + target.slot.revision();
+            gone.push(target.slot);
+        }
+        if self.newest.is_some_and(|size| self.target(size).is_none()) {
+            let held = self.targets.iter().rev().find(|t| !t.users.is_empty());
+            self.newest = held.or(self.targets.last()).map(|t| t.size);
+            self.emptied = self.newest.is_none();
+        }
+    }
+
+    /// Moves a presentation from the target `old` to `new`.
+    fn hold(&mut self, presentation: u64, window: u64, old: Option<Size>, new: Option<Size>, gone: &mut Vec<ImageSlot>) {
+        if old == new && new.is_none_or(|size| self.target(size).is_some_and(|t| t.users.contains(&presentation))) {
+            return;
+        }
+        self.revision += 1;
+        if let Some(target) = old.and_then(|size| self.targets.iter_mut().find(|t| t.size == size)) {
+            target.users.retain(|u| *u != presentation);
+            if target.users.is_empty() {
+                self.next_spare += 1;
+                target.spare = Some((window, self.next_spare));
+            }
+        }
+        if let Some(size) = new {
+            self.newest = Some(size);
+            self.emptied = false;
+            match self.targets.iter_mut().find(|t| t.size == size) {
+                Some(target) => {
+                    target.users.push(presentation);
+                    target.spare = None;
+                }
+                None => {
+                    let slot = self.load(size);
+                    self.targets.push(Target { size, slot, users: vec![presentation], spare: None });
+                }
+            }
+        }
+        let mut spares: Vec<u64> = self.targets.iter().filter_map(|t| t.spare).filter(|s| s.0 == window).map(|s| s.1).collect();
+        spares.sort_unstable();
+        if let Some(oldest_kept) = spares.len().checked_sub(MAX_SPARES).map(|i| spares[i]) {
+            self.remove(|t| t.spare.is_some_and(|(w, order)| w == window && order < oldest_kept), gone);
+        }
+    }
+}
+
+/// A window's presentations, which its [`WakerRegistration`] lets go when the window closes, and
+/// the slots they show, whose spares of the window go then too, also those of the presentations
+/// dropped before.
+pub(super) struct Window {
+    id: u64,
+    presentations: Mutex<Vec<Weak<Presentation>>>,
+    slots: Mutex<Vec<Weak<SlotInner>>>,
+}
+
+impl Window {
+    pub(super) fn new() -> Window { Window { id: next_id(), presentations: Mutex::default(), slots: Mutex::default() } }
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        let presentations = std::mem::take(&mut *lock(&self.presentations));
+        for p in presentations.iter().filter_map(Weak::upgrade) {
+            p.release();
+        }
+        let slots = std::mem::take(&mut *lock(&self.slots));
+        for slot in slots.iter().filter_map(Weak::upgrade) {
+            let mut gone = Vec::new();
+            lock(&slot.shown).remove(|t| t.spare.is_some_and(|(w, _)| w == self.id), &mut gone);
+        }
+    }
+}
+
+pub(super) struct Presentation {
+    id: u64,
+    window: u64,
+    slot: ImageSlot,
+    view: Mutex<View>,
+}
+
+/// What a presentation knows without its slot's lock.
+#[derive(Default)]
+struct View {
+    /// The size that layout gave the element, in pixels.
+    measured: Option<Size>,
+    /// True if the element's size is the request's size.
+    from_layout: bool,
+    /// The target that the presentation holds.
+    target: Option<Size>,
+    /// What it showed last, and for which generation of the slot.
+    last: Option<(u64, SlotSnapshot)>,
+    released: bool,
+}
+
+impl Presentation {
+    /// Lets the target go. The presentation shows nothing from now on.
+    fn release(&self) {
+        let mut view = lock(&self.view);
+        view.released = true;
+        view.last = None;
+        let mut gone = Vec::new();
+        let target = view.target.take();
+        lock(&self.slot.0.shown).hold(self.id, self.window, target, None, &mut gone);
+    }
+
+    /// Loads `request`, unless the slot has it already, and returns the state to draw.
+    pub(super) fn show(&self, loader: &ImageLoader, request: &ImageRequest) -> ImageState {
+        let mut view = lock(&self.view);
+        if view.released {
+            return ImageState::Empty;
+        }
+        // Nothing of another user's, not even while the slot is locked.
+        view.last.take_if(|(_, s)| s.partition != request.partition);
+        view.from_layout = matches!(request.size, SizeSpec::FromLayout(_));
+        let size = if view.from_layout { view.measured } else { Some(request.size.resolve()) };
+
+        let mut gone = Vec::new();
+        let Some(mut shown) = try_lock(&self.slot.0.shown) else {
+            self.slot.0.changes.fetch_add(1, Ordering::Relaxed);
+            loader.wake_windows();
+            return if view.last.is_none() { ImageState::Empty } else { view.state() };
+        };
+        shown.begin(loader, request, &mut gone);
+        shown.hold(self.id, self.window, view.target, size, &mut gone);
+        view.target = size;
+        match size.and_then(|size| shown.target(size)) {
+            None => view.last = None,
+            Some(target) => match target.slot.try_snapshot() {
+                Some(snapshot) => view.last = Some((shown.generation, snapshot)),
+                None => {
+                    view.last.take_if(|(generation, _)| *generation != shown.generation);
+                    loader.wake_windows();
+                }
+            },
+        }
+        drop(shown);
+        view.state()
+    }
+
+    /// Layout gave the element `size`.
+    fn measure(&self, size: Size, tx: &mut Tx) {
+        let mut view = lock(&self.view);
+        if view.measured == Some(size) || view.released {
+            return tx.live_only();
+        }
+        view.measured = Some(size);
+        if !view.from_layout {
+            return tx.live_only();
+        }
+        // Here, and not in the view: the view of a memoized element does not run.
+        let mut gone = Vec::new();
+        if let Some(mut shown) = try_lock(&self.slot.0.shown) {
+            shown.hold(self.id, self.window, view.target, Some(size), &mut gone);
+            view.target = Some(size);
+        } else {
+            self.slot.0.changes.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+impl View {
+    fn state(&self) -> ImageState {
+        match &self.last {
+            Some((_, snapshot)) if !matches!(snapshot.state, ImageState::Empty) => snapshot.state.clone(),
+            // It waits in the queue, or for its size.
+            _ => ImageState::Loading { placeholder: None },
+        }
+    }
+}
+
+/// One place that shows an [`ImageSlot`]. Keep it in the app's state, next to the slot, for as long
+/// as the place exists: dropping it lets the image at its size go.
+pub struct ImagePresentation(pub(super) Arc<Presentation>);
+
+impl ImagePresentation {
+    pub(super) fn new(slot: &ImageSlot, window: &WakerRegistration) -> Self {
+        let window = window.window();
+        let presentation = Arc::new(Presentation { id: next_id(), window: window.id, slot: slot.clone(), view: Mutex::default() });
+        let mut presentations = lock(&window.presentations);
+        presentations.retain(|p| p.strong_count() > 0);
+        presentations.push(Arc::downgrade(&presentation));
+        let mut slots = lock(&window.slots);
+        slots.retain(|s| s.strong_count() > 0);
+        if !slots.iter().any(|s| std::ptr::eq(s.as_ptr(), Arc::as_ptr(&slot.0))) {
+            slots.push(Arc::downgrade(&slot.0));
+        }
+        ImagePresentation(presentation)
+    }
+
+    /// The slot it shows.
+    pub fn slot(&self) -> &ImageSlot { &self.0.slot }
+}
+
+impl Drop for ImagePresentation {
+    fn drop(&mut self) { self.0.release() }
+}
+
+/// The slots of a list, by each item's own identity. An item keeps its image when the list is
+/// sorted, which it would not by its row.
+pub struct ImageSlots<K> {
+    items: HashMap<K, ImagePresentation>,
+    /// The revisions of the slots that are gone.
+    gone: u64,
+}
+
+impl<K> Default for ImageSlots<K> {
+    fn default() -> Self { ImageSlots { items: HashMap::new(), gone: 0 } }
+}
+
+impl<K: Hash + Eq> ImageSlots<K> {
+    pub fn new() -> Self { Self::default() }
+
+    /// Makes a slot for each of `keys` that has none, to show in `window`, and drops the slots of
+    /// the items that are gone. A dropped slot cancels its request.
+    pub fn set(&mut self, keys: impl IntoIterator<Item = K>, window: &WakerRegistration) {
+        let mut old = std::mem::take(&mut self.items);
+        for key in keys {
+            let item = old.remove(&key);
+            self.items.entry(key).or_insert_with(|| item.unwrap_or_else(|| ImageSlot::new().presentation(window)));
+        }
+        self.gone += old.values().map(|p| 1 + p.slot().revision()).sum::<u64>();
+    }
+
+    /// The item's presentation, which also has its slot.
+    pub fn get(&self, key: &K) -> Option<&ImagePresentation> { self.items.get(key) }
+
+    /// Goes up with each change to any of the slots.
+    pub fn revision(&self) -> u64 { self.gone + self.items.values().map(|p| p.slot().revision()).sum::<u64>() }
+}
+
+/// An image that loads `request` and shows it, at a size that the app sets on the element. Coil's
+/// `AsyncImage`. [`build`](AsyncImage::build) gives the element.
+///
+/// With [`SizeSpec::FromLayout`], the image loads at the element's size in pixels; the size inside
+/// the spec counts for nothing. [`Scale::Fill`] crops the image to the element, and [`Scale::Fit`]
+/// shows all of it.
+#[track_caller]
+pub fn async_image(loader: &ImageLoader, presentation: &ImagePresentation, request: &ImageRequest) -> AsyncImage {
+    let state = presentation.0.show(loader, request);
+    #[cfg(debug_assertions)]
+    lint::image(&presentation.0.slot);
+    AsyncImage {
+        fit: if request.scale == Scale::Fill { SurfaceFit::Fill } else { SurfaceFit::Fit },
+        measures: matches!(request.size, SizeSpec::FromLayout(_)),
+        presentation: Arc::downgrade(&presentation.0),
+        state,
+        description: None,
+        placeholder: None,
+        error: None,
+        fallback: None,
+        content: None,
+    }
+}
+
+type Content = Box<dyn FnOnce(&ImageState) -> El>;
+
+/// Builds [`async_image`]'s element.
+#[must_use]
+pub struct AsyncImage {
+    presentation: Weak<Presentation>,
+    state: ImageState,
+    fit: SurfaceFit,
+    measures: bool,
+    description: Option<String>,
+    placeholder: Option<El>,
+    error: Option<El>,
+    fallback: Option<El>,
+    content: Option<Content>,
+}
+
+impl AsyncImage {
+    /// What a screen reader says. Without it, the image is decoration.
+    pub fn content_description(mut self, text: impl Into<String>) -> Self {
+        self.description = Some(text.into());
+        self
+    }
+    /// Shows while the image loads, unless the request's placeholder key is in the memory cache.
+    pub fn placeholder(mut self, e: El) -> Self {
+        self.placeholder = Some(e);
+        self
+    }
+    /// Shows when the request fails.
+    pub fn error(mut self, e: El) -> Self {
+        self.error = Some(e);
+        self
+    }
+    /// Shows when the request has no data. The default is [`error`](Self::error).
+    pub fn fallback(mut self, e: El) -> Self {
+        self.fallback = Some(e);
+        self
+    }
+    /// Draws every state, in place of the image and of the other builders. Coil's
+    /// `SubcomposeAsyncImage`.
+    pub fn content(mut self, draw: impl FnOnce(&ImageState) -> El + 'static) -> Self {
+        self.content = Some(Box::new(draw));
+        self
+    }
+
+    /// The element. It uses `on_layout`, so an app that needs its own puts it on an element around
+    /// this one.
+    pub fn build(self) -> El {
+        let mut e = el().center();
+        if let Some(text) = self.description {
+            e = e.role("img").label(text);
+        }
+        if self.measures {
+            let presentation = self.presentation;
+            e = e.on_layout_any(move |[_, _, w, h], tx| {
+                let px = |points: f32| (points * tx.scale()).round() as u32;
+                let (w, h) = (px(w), px(h));
+                match presentation.upgrade() {
+                    Some(p) if w > 0 && h > 0 => p.measure(Size { width: Dimension::Pixels(w), height: Dimension::Pixels(h) }, tx),
+                    _ => tx.live_only(),
+                }
+            });
+        }
+        if let Some(draw) = self.content {
+            return e.child(draw(&self.state));
+        }
+        let fit = self.fit;
+        let draw = |e: El, image: &Image| e.pixels_fit(image.pixels(), fit);
+        let (image, child) = match &self.state {
+            ImageState::Success { image, .. } => (Some(image), None),
+            ImageState::Loading { placeholder } => (placeholder.as_ref(), self.placeholder.filter(|_| placeholder.is_none())),
+            ImageState::Error { error: LoadError::NullData } => (None, self.fallback.or(self.error)),
+            ImageState::Error { .. } => (None, self.error),
+            ImageState::Empty | ImageState::Cancelled => (None, None),
+        };
+        // Coil swaps the placeholder for the image at once.
+        let e = image.into_iter().fold(e.instant_changes(), draw);
+        child.into_iter().fold(e, El::child)
+    }
+}
+
+/// The layout lint's `stale-image` rule: an [`async_image`] inside `memo_pure` must take its slot's
+/// revision as an input. Debug builds only.
+#[cfg(debug_assertions)]
+pub(crate) mod lint {
+    use super::super::slot::WeakSlot;
+    use super::*;
+    use std::cell::RefCell;
+    use std::panic::Location;
+
+    type At = &'static Location<'static>;
+    /// A `memo_pure`'s id and its call site.
+    pub(crate) type MemoId = (String, At);
+
+    /// An image in a memoized subtree, at the revision that its slot had when the subtree was built.
+    #[derive(Clone)]
+    struct Built {
+        slot: WeakSlot,
+        revision: u64,
+        at: At,
+    }
+
+    #[derive(Default)]
+    struct State {
+        /// The images of each `memo_pure` that is building, innermost last.
+        building: Vec<Vec<Built>>,
+        built: HashMap<MemoId, Vec<Built>>,
+        /// The commit that reused old images, and where those images come from.
+        stale: (u64, Vec<At>),
+    }
+
+    thread_local! {
+        static STATE: RefCell<State> = RefCell::default();
+    }
+
+    /// An `async_image` starts.
+    #[track_caller]
+    pub(super) fn image(slot: &ImageSlot) {
+        let at = Location::caller();
+        STATE.with_borrow_mut(|s| {
+            if let Some(images) = s.building.last_mut() {
+                images.push(Built { slot: slot.downgrade(), revision: slot.revision(), at });
+            }
+        });
+    }
+
+    /// A `memo_pure` starts to build its subtree.
+    pub(crate) fn begin() { STATE.with_borrow_mut(|s| s.building.push(Vec::new())) }
+
+    /// The `memo_pure` `id` has built its subtree.
+    pub(crate) fn end(id: &MemoId) {
+        STATE.with_borrow_mut(|s| {
+            let images = s.building.pop().unwrap_or_default();
+            if images.is_empty() {
+                s.built.remove(id);
+                return;
+            }
+            // Reusing the outer subtree reuses this one too.
+            if let Some(outer) = s.building.last_mut() {
+                outer.extend(images.iter().cloned());
+            }
+            s.built.insert(id.clone(), images);
+        });
+    }
+
+    /// Rune reuses the subtree of the `memo_pure` `id`.
+    pub(crate) fn reuse(id: &MemoId) {
+        STATE.with_borrow_mut(|s| {
+            let Some(images) = s.built.get(id) else { return };
+            if let Some(outer) = s.building.last_mut() {
+                outer.extend(images.iter().cloned());
+            }
+            let old = images.iter().filter(|b| b.slot.upgrade().is_some_and(|slot| slot.revision() != b.revision)).map(|b| b.at);
+            let commit = rune::commit_generation();
+            if s.stale.0 != commit {
+                s.stale = (commit, Vec::new());
+            }
+            s.stale.1.extend(old);
+        });
+    }
+
+    /// Where the images come from that the last commit reused at an old revision.
+    pub(crate) fn stale() -> Vec<String> {
+        STATE.with_borrow(|s| if s.stale.0 == rune::commit_generation() { s.stale.1.iter().map(ToString::to_string).collect() } else { Vec::new() })
+    }
+}

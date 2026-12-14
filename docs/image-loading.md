@@ -4,7 +4,7 @@ Ruwel's image loader follows Coil 3, the loader that Jewel's Markdown images use
 uses Coil 3.2.0, so Ruwel matches Coil 3.2.0's steps and events. The epic is
 [#625](https://github.com/rock3r/ruwel/issues/625).
 
-This guide covers the first six parts:
+This guide covers these parts:
 
 - [#626](https://github.com/rock3r/ruwel/issues/626): requests, the loader and its components,
   interceptors, event listeners, slots, and how the pipeline follows Coil;
@@ -17,6 +17,8 @@ This guide covers the first six parts:
 - [#630](https://github.com/rock3r/ruwel/issues/630): the fetchers for local data: files, bytes,
   `data:` URLs and the app's embedded resources, with their keys and MIME types;
 - [#632](https://github.com/rock3r/ruwel/issues/632): the disk store, which the loader does not use yet;
+- [#634](https://github.com/rock3r/ruwel/issues/634): `async_image`, presentations, and the
+  showcase's Images page;
 - [#643](https://github.com/rock3r/ruwel/issues/643): the resolver that turns a Markdown image's
   source into data for the loader.
 
@@ -26,8 +28,7 @@ The code is in `rune-intui/src/ruwel/image/`. Later issues add the rest:
 | --- | --- |
 | [#631](https://github.com/rock3r/ruwel/issues/631) | The network fetcher on native |
 | [#633](https://github.com/rock3r/ruwel/issues/633) | The disk cache and its HTTP policies |
-| [#634](https://github.com/rock3r/ruwel/issues/634) | `async_image`, presentations, and its own showcase sections |
-| [#647](https://github.com/rock3r/ruwel/issues/647) | The view that fills in `SizeSpec::FromLayout` from the element's layout |
+| [#647](https://github.com/rock3r/ruwel/issues/647) | `async_image`'s content scales, alignment and tint, and what an element with no size of its own loads |
 | [#636](https://github.com/rock3r/ruwel/issues/636) | `preload_to_disk`, which fills the disk cache; [`preload`](#preload-an-image) into memory is here |
 | [#637](https://github.com/rock3r/ruwel/issues/637) | The browser's `fetch` for network data on the web, and `async_image` there; [the web build](#on-the-web) with local data is here |
 
@@ -566,6 +567,86 @@ let snapshot = slot.snapshot();   // request, partition, generation, revision, s
 - `last_good` is the newest image that loaded. A request in another partition clears it, and the
   state, at once. While the slot holds it, the memory cache's weak level still finds it.
 - `try_snapshot` never waits for the lock, so a view can use it.
+
+A view usually does not call `load_into`: see [Show an image with `async_image`](#show-an-image-with-async_image).
+
+### Show an image with `async_image`
+
+`async_image` (#634) loads an image and shows it, as Coil's `AsyncImage` does. The app's state owns
+two things for it: the slot, and an `ImagePresentation` for each place that shows the slot.
+
+```rust
+// Once, in `AppSpec::setup`, where the window registers its waker:
+let presentation = slot.presentation(&registration);
+
+// In the view:
+let request = ImageRequest::new(url).size(SizeSpec::FromLayout(Size::ORIGINAL)).scale(Scale::Fill);
+async_image(&s.loader, &s.presentation, &request)
+    .content_description("A cat")
+    .placeholder(spinner(t))
+    .error(failed(t))
+    .build()
+    .size(96.0, 96.0)
+```
+
+| Loading | Loaded, failed and no data | Dark |
+| --- | --- | --- |
+| ![A grid of spinners](img/async-images-loading.png) | ![A grid of images, with a failed one and one with no data](img/async-images.png) | ![The same page in the dark theme](img/async-images-dark.png) |
+
+- **`placeholder`, `error` and `fallback`** take any element. `fallback` shows when the request has
+  no data, and its default is `error`. If the request's placeholder key is in the memory cache, that
+  image shows instead of `placeholder`.
+- **`content`** draws every state itself, from the `ImageState`. It is Coil's `SubcomposeAsyncImage`.
+- **Size.** With `SizeSpec::FromLayout`, the image loads at the element's size times the window's
+  scale, so give the element a size. The size inside the spec counts for nothing. `Scale::Fill`
+  crops the image to the element, and `Scale::Fit` shows all of it.
+- **Retry.** `slot.restart()` loads the image again, for example from a button. Drawing an image that
+  failed or was cancelled does not load it again.
+- **State.** `slot.state()` is the state at the size that was asked for last, and
+  `slot.state_for(size)` at one size.
+- **Layout.** The element uses `on_layout`. Put your own on an element around it.
+
+Draw the image in every window that has a presentation of the slot, and let `poll` compare
+`slot.revision()`, as in [Register each window](#register-each-window).
+
+The `async_image` parity fixture compares four images with Coil 3.2.0's `AsyncImage` in the Jewel
+oracle: a loaded image, the placeholder of a load that never ends, the error of a failed load and
+the fallback for no data (`rune-intui/src/fixtures/async_image.rs`).
+
+#### Sizes and lifetimes
+
+Each size that a slot shows at is a *target* with its own request and result. Two places with one
+size share one request, also in two windows. A target stays while a presentation holds it:
+
+- A presentation lets its target go when it shows another size, when the app drops it, or when its
+  window drops its registration.
+- A target that no presentation holds is a *spare*. The slot keeps two of them for each window, so a
+  size that comes back shows at once. An older spare is cancelled, and its late result is dropped.
+  A window's spares go when the window drops its registration.
+- Dropping the slot and its presentations cancels everything. Rune has no event when an element
+  leaves the tree, so an app that stops showing an image must drop its presentation.
+
+A new size shows the placeholder until it has loaded.
+
+#### A list of images
+
+`ImageSlots` keeps a slot for each item, by the item's own identity. A row's number does not do:
+when the list is sorted, each item must keep its image.
+
+```rust
+s.images.set(s.items.iter().map(|item| item.id), &registration);   // when the list changes
+async_image(&s.loader, s.images.get(&item.id).expect("set"), &request)
+```
+
+#### Inside `memo_pure`
+
+A memoized view with an image takes `slot.revision()` in its props. Otherwise it keeps the old
+state on the screen. The layout lint's `stale-image` rule finds that mistake in debug builds.
+
+#### Accounts
+
+Give each user's requests a [partition](#partitions). A view checks it before it draws: after the
+user changes, it shows nothing of the last user's, not even for a frame while the slot is locked.
 
 ### Run requests off the UI thread
 
@@ -1144,4 +1225,6 @@ The measurement was on native only. The prototype and the benchmark are on the u
 | `execute` returns `LoadError::Cancelled`. Coil throws a `CancellationException` | Rust has no exceptions | #645 |
 | Requests run on at most `max_workers` workers, 4 by default. Coil runs the pipeline on the main thread and fetches and decodes on its own dispatchers | Rune's task pool starts a thread for every busy task, so Ruwel must limit them | #645 |
 | A fetcher or decoder stops early only if it reads `options.cancel`. Coil cancels the coroutine at its next suspension point | Rust threads cannot be interrupted | #645 |
-| No error, fallback or placeholder images on the result. The slot reports the state, and the view picks the image | Ruwel's views draw these | #634 |
+| No error, fallback or placeholder images on the result. They are elements of `async_image` | Ruwel's views draw these | #634 |
+| A new layout size is a new request. Coil's `AsyncImage` loads once, at its first size | The image stays sharp when the window's scale or the element's size changes | #634 |
+| An image that leaves the tree goes on loading until the app drops its presentation. Coil cancels it | Rune has no event when an element leaves the tree | #634 |

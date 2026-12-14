@@ -56,6 +56,7 @@ clean frames and frames built to break it.
 | `icon-pixel-grid` | Visible `1:1` icon (`KIND_IMAGE` with matching texel size, or unrotated `1:1` `KIND_GLYPH` icon) whose device-pixel origin sits more than `0.2 px` away from an integer pixel coordinate. | `rt.instances` (`KIND_IMAGE`, `KIND_GLYPH`, `rect`, `uv`, `params`), `rt.env.scale`, `elements()` |
 | `invisible-text-contrast` | Enabled, non-placeholder text whose WCAG relative-luminance contrast against the composited background at its glyph midpoint is below `1.9:1` (calibrated below Int UI's `2.09:1` dark dimmed-text token). | `rt.instances`, `rt.clear_color()`, `rt.srgb_blend()`, `rt.accessibility_json()`, `text_color`, `visible` |
 | `hover-shift` | Non-popup element whose settled `rect` shifts by more than `0.5 pt` on any `[x, y, w, h]` component between `rest` and `hovered` in `lint_hover_stability`. | `rect`, `key`, `path`, `role`, `text`, `raised`, `exiting`, `virtual_extent` |
+| `stale-image` | An `async_image` inside `memo_pure` that Rune reused although its slot had moved on, so the memo's props lack `slot.revision()` (#634). Debug builds only. | the last commit's `memo_pure` calls |
 
 ## Filtering normal UI patterns
 

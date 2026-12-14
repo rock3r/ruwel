@@ -15,7 +15,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 /// Waits up to 5 s for `done`.
-fn eventually(what: &str, mut done: impl FnMut() -> bool) {
+pub(super) fn eventually(what: &str, mut done: impl FnMut() -> bool) {
     let end = Instant::now() + Duration::from_secs(5);
     while !done() {
         assert!(Instant::now() < end, "timed out waiting for {what}");
@@ -26,33 +26,33 @@ fn eventually(what: &str, mut done: impl FnMut() -> bool) {
 /// Holds every fetch until the test opens it, or until the request is cancelled. Counts the
 /// fetches that run at once.
 #[derive(Default)]
-struct Gate {
-    state: Mutex<GateState>,
+pub(super) struct Gate {
+    pub(super) state: Mutex<GateState>,
     changed: Condvar,
-    active: AtomicUsize,
+    pub(super) active: AtomicUsize,
     peak: AtomicUsize,
-    fetches: AtomicUsize,
+    pub(super) fetches: AtomicUsize,
 }
 
 #[derive(Default)]
-struct GateState {
-    open: bool,
+pub(super) struct GateState {
+    pub(super) open: bool,
     started: usize,
     /// When true, a fetch ignores a cancel and keeps waiting for the gate.
-    ignore_cancel: bool,
+    pub(super) ignore_cancel: bool,
 }
 
 impl Gate {
-    fn open() -> Arc<Gate> {
+    pub(super) fn open() -> Arc<Gate> {
         let gate = Arc::new(Gate::default());
         gate.state.lock().unwrap().open = true;
         gate
     }
-    fn release(&self) {
+    pub(super) fn release(&self) {
         self.state.lock().unwrap().open = true;
         self.changed.notify_all();
     }
-    fn wait_started(&self, n: usize) {
+    pub(super) fn wait_started(&self, n: usize) {
         let end = Instant::now() + Duration::from_secs(5);
         let mut state = self.state.lock().unwrap();
         while state.started < n {
@@ -63,7 +63,7 @@ impl Gate {
 }
 
 /// Fetches a URL as an image whose colour is the URL's length, through the gate.
-struct GateFactory(Arc<Gate>);
+pub(super) struct GateFactory(pub(super) Arc<Gate>);
 struct GateFetcher {
     gate: Arc<Gate>,
     colour: u8,
@@ -95,16 +95,16 @@ impl Fetcher for GateFetcher {
 }
 
 /// A loader whose fetches pass through `gate`, with a recorder and a memory cache.
-struct Rig {
-    gate: Arc<Gate>,
+pub(super) struct Rig {
+    pub(super) gate: Arc<Gate>,
     events: Arc<Recorder>,
-    cache: Arc<MapCache>,
-    loader: ImageLoader,
+    pub(super) cache: Arc<MapCache>,
+    pub(super) loader: ImageLoader,
 }
 
 impl Rig {
-    fn new(max_workers: usize) -> Rig { Rig::with_gate(Arc::new(Gate::default()), max_workers) }
-    fn with_gate(gate: Arc<Gate>, max_workers: usize) -> Rig {
+    pub(super) fn new(max_workers: usize) -> Rig { Rig::with_gate(Arc::new(Gate::default()), max_workers) }
+    pub(super) fn with_gate(gate: Arc<Gate>, max_workers: usize) -> Rig {
         let events: Arc<Recorder> = Arc::default();
         let cache: Arc<MapCache> = Arc::default();
         let loader = ImageLoader::builder()

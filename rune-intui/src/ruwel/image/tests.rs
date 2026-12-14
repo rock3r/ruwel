@@ -24,6 +24,8 @@
 use super::*;
 use rune::{Image, ImageCache};
 
+#[path = "async_image_tests.rs"]
+mod async_image_tests;
 #[path = "dispatch_tests.rs"]
 mod dispatch;
 #[path = "sizing_tests.rs"]

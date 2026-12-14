@@ -76,6 +76,8 @@ dependencies {
     // it too, but since Jewel 0.43 only as an `implementation` dependency, so it is not on this
     // compile classpath through Jewel.
     implementation(compose.components.resources)
+    // Coil's AsyncImage, the oracle of Ruwel's async_image (#634, the async_image fixture).
+    implementation("io.coil-kt.coil3:coil-compose:3.2.0")
     testImplementation(kotlin("test"))
 }
 

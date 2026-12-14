@@ -20,7 +20,7 @@ window.
 The showcase has 32 pages: Buttons, Checkboxes, Radio buttons, Links, Sliders, Text fields, Icons,
 Icon patching, Theme icons, Icon layout, Icon paint, Icon layers, Icon shapes, Icon stroke, Icon
 keys, Icon animation, Layout, Scrolling, Lists, Speed search, Popups, Combo boxes, Menus, Split
-buttons, Tooltips, Context menus, Got It, Runtime list, Typography, Dialogs, Media and Image loading.
+buttons, Tooltips, Context menus, Got It, Runtime list, Typography, Dialogs, Media, Image loading, Animated section and Images.
 
 ## Desktop (macOS)
 

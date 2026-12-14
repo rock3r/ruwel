@@ -1,0 +1,7 @@
+{
+  "name": "shown",
+  "doc": "Each image shows its state of the load: the image decoded from bytes, the placeholder of a load that never ends, the error of a load that fails and the fallback for no data.",
+  "steps": [
+    {"op": "move", "at": [270, 80], "snap": "ai_shown"}
+  ]
+}

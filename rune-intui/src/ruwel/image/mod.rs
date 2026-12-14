@@ -7,12 +7,14 @@
 //! - [`EventListener`]: hears every step of every request.
 //! - [`Transformation`]: changes a decoded image's pixels.
 //! - [`ImageSlot`]: where a result lands, in place of Coil's `Target`.
+//! - [`async_image`](fn@async_image): the element that shows it (#634).
 //!
 //! Requests run on the loader's workers, off the UI thread (#645). A worker writes each result into
 //! its slot and wakes every registered window. The [`RuneDecoder`] decodes each image at the size
 //! its request needs ([`sizing`], #628). The memory cache (#627) keeps decoded images by key and
 //! partition. The fetchers for files, bytes, `data:` URLs and resources (#630) need no network.
 //! See `docs/image-loading.md`.
+mod async_image;
 mod components;
 mod decoder;
 #[cfg(not(target_arch = "wasm32"))]
@@ -34,6 +36,9 @@ mod transform;
 #[cfg(test)]
 mod tests;
 
+pub use async_image::{AsyncImage, ImagePresentation, ImageSlots, async_image};
+#[cfg(debug_assertions)]
+pub(crate) use async_image::lint as async_image_lint;
 pub use components::{ComponentRegistry, DecodeResult, Decoder, DecoderFactory, FetchResult, Fetcher, FetcherFactory, ImageSource, Keyer, Mapper, SourceFetchResult, UNSEEN_HEADERS, Vary};
 pub use decoder::{RuneDecoder, RuneDecoderFactory};
 #[cfg(not(target_arch = "wasm32"))]

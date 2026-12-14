@@ -39,12 +39,12 @@ const LOG_LINES: usize = 10;
 /// The side of each image in pixels: 64 points at 2x, so it never stretches.
 const SIDE: u32 = 128;
 
-/// An image of `colour` that fades to white towards its bottom right corner.
-fn gradient(colour: [u8; 3]) -> Vec<u8> {
-    let mut rgba = Vec::with_capacity((SIDE * SIDE * 4) as usize);
-    for y in 0..SIDE {
-        for x in 0..SIDE {
-            let t = (x + y) as f32 / (2 * SIDE) as f32 * 0.6;
+/// A square image of `colour`, `side` pixels wide, that fades to white towards its bottom right corner.
+pub(super) fn gradient(side: u32, colour: [u8; 3]) -> Vec<u8> {
+    let mut rgba = Vec::with_capacity((side * side * 4) as usize);
+    for y in 0..side {
+        for x in 0..side {
+            let t = (x + y) as f32 / (2 * side) as f32 * 0.6;
             rgba.extend(colour.map(|c| (c as f32 + (255.0 - c as f32) * t).round() as u8));
             rgba.push(255);
         }
@@ -302,7 +302,7 @@ impl Fetcher for DelayFetcher {
             rune::task::sleep(step);
             waited += step;
         }
-        let image = self.images.rgba(SIDE, SIDE, gradient(self.colour));
+        let image = self.images.rgba(SIDE, SIDE, gradient(SIDE, self.colour));
         Ok(Some(FetchResult::Image { image, is_sampled: false, data_source: DataSource::Network }))
     }
 }

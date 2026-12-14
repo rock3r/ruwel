@@ -181,6 +181,7 @@ registry! {
     got_it_body,
     got_it_inline,
     got_it_image,
+    async_image,
     text_context_menu,
     text_fields,
     text_field_slots,

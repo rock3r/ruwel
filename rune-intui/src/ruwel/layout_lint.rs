@@ -28,7 +28,7 @@
 //!     placeholders, control characters, or trailing whitespace. A text with elements set in its
 //!     lines (`El::inline`) may end in a space before its last one, as a link before its arrow.
 //!
-//! [`lint_runtime`] runs [`lint`] plus seven checks over `Runtime::instances` and
+//! [`lint_runtime`] runs [`lint`] plus eight checks over `Runtime::instances` and
 //! `Runtime::accessibility_json()`:
 //! 12. `border-overpaint`: a clipped child fill, glyph, or image in `rt.instances` intrudes into a
 //!     clipped ancestor's border strip while painted after that border (#243, #312).
@@ -44,6 +44,7 @@
 //!     origin.
 //! 18. `invisible-text-contrast`: enabled, non-placeholder text whose linear-light luminance
 //!     contrast against the composited fill behind it is below `1.9:1`.
+//! 19. `stale-image`: an `async_image` inside `memo_pure` shows an old revision of its slot (#634).
 //!
 //! Known cases where a fixture or showcase page trips a rule because of an upstream Jewel bug live
 //! in `parity/allowed_lint.json`, judged through [`LintLedger`] with the same rules as
@@ -82,6 +83,7 @@ pub const RULES: &[&str] = &[
     "icon-pixel-grid",
     "invisible-text-contrast",
     "hover-shift",
+    "stale-image",
 ];
 
 /// Categorical rules that report `overflow_pt == 0.0` and use `"allow": {}` in
@@ -93,6 +95,7 @@ pub const BOOLEAN_RULES: &[&str] = &[
     "a11y-unnamed-control",
     "a11y-input-role",
     "invisible-text-contrast",
+    "stale-image",
 ];
 
 /// One layout problem found in a settled frame.
@@ -753,6 +756,16 @@ pub fn lint_runtime<S: 'static>(rt: &Runtime<S>, viewport: (f32, f32)) -> Vec<Vi
         disabled_paths: &disabled_paths,
     };
     lint_instances(&ctx, &mut out);
+    #[cfg(debug_assertions)]
+    out.extend(super::image::async_image_lint::stale().into_iter().map(|at| Violation {
+        rule: "stale-image".into(),
+        element_key: None,
+        key: "async_image".into(),
+        path: String::new(),
+        text: None,
+        overflow_pt: 0.0,
+        detail: format!("the async_image at {at} shows an old state: its memo_pure must take the slot's revision as an input"),
+    }));
     out
 }
 

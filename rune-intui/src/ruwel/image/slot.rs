@@ -3,18 +3,23 @@
 //! A slot is a shared handle to a small locked record: the current request, its partition, its
 //! generation, its state, a revision number and the last good image. An equal request starts
 //! nothing. A different request gets a new generation, and a result for an older generation is
-//! dropped. The loader's workers write the record and wake every window (#645). #634 adds
-//! presentations.
+//! dropped. The loader's workers write the record and wake every window (#645).
+//!
+//! A slot loads its request in one of two ways: into this record, through
+//! [`ImageLoader::load_into`](super::ImageLoader::load_into), or at each size that its
+//! presentations show, through [`async_image`](fn@super::async_image).
 //!
 //! The slot keeps the handle of its current request. A new request for another generation cancels
 //! the old one, as Coil cancels a target's old request. Dropping the last clone of a slot cancels
 //! its request too: Rune has no event when an element leaves the tree, so the app's state, which
 //! owns the slot, is where a request's life ends.
-use super::dispatch::RequestHandle;
+use super::async_image::{ImagePresentation, Shown};
+use super::dispatch::{RequestHandle, WakerRegistration};
 use super::memory::MemoryCacheValue;
-use super::request::ImageRequest;
+use super::request::{ImageRequest, Size};
 use super::result::{DataSource, ImageResult, LoadError};
 use rune::Image;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError, Weak};
 
 /// What a slot shows. Coil's `AsyncImagePainter.State`.
@@ -60,6 +65,10 @@ pub(super) struct SlotInner {
     pub(super) record: Mutex<SlotSnapshot>,
     /// The current request's handle.
     active: Mutex<Option<RequestHandle>>,
+    /// What its presentations show.
+    pub(super) shown: Mutex<Shown>,
+    /// Changes that found `shown` locked.
+    pub(super) changes: AtomicU64,
 }
 
 impl Drop for SlotInner {
@@ -112,17 +121,47 @@ impl ImageSlot {
     }
 
     /// The current request's handle, if a loader runs one for this slot.
-    pub fn request_handle(&self) -> Option<RequestHandle> { self.0.active.lock().unwrap_or_else(|e| e.into_inner()).clone() }
+    pub fn request_handle(&self) -> Option<RequestHandle> {
+        let newest = self.shown().newest();
+        newest.as_ref().unwrap_or(self).0.active.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
 
     /// Cancels the current request. The state becomes `Cancelled` at once, unless the request
     /// already ended.
     pub fn cancel(&self) {
-        if let Some(handle) = self.request_handle() {
-            handle.cancel();
+        let slots = self.shown().slots();
+        for slot in std::iter::once(self).chain(&slots) {
+            let handle = slot.0.active.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if let Some(handle) = handle {
+                handle.cancel();
+            }
         }
     }
 
-    /// A copy of the record.
+    /// A place that shows the slot, in the window that `window` registers.
+    pub fn presentation(&self, window: &WakerRegistration) -> ImagePresentation { ImagePresentation::new(self, window) }
+
+    /// Loads the request that an [`async_image`](fn@super::async_image) shows again, such as for a
+    /// retry button. Returns false, and does nothing, if there is none.
+    pub fn restart(&self) -> bool {
+        let mut gone = Vec::new();
+        let mut shown = self.shown();
+        let used = shown.is_used();
+        if used {
+            shown.reload(&mut gone);
+        }
+        used
+    }
+
+    /// The state of the image at `size`, in pixels, if a presentation shows it or did lately.
+    pub fn state_for(&self, size: Size) -> Option<ImageState> {
+        let slot = self.shown().slot_for(size)?;
+        Some(slot.state())
+    }
+
+    fn shown(&self) -> MutexGuard<'_, Shown> { self.0.shown.lock().unwrap_or_else(|e| e.into_inner()) }
+
+    /// A copy of the record, which only `load_into` writes.
     pub fn snapshot(&self) -> SlotSnapshot { self.lock().clone() }
 
     /// A copy of the record, or `None` if another thread holds the lock. A view uses it, so that it
@@ -135,9 +174,26 @@ impl ImageSlot {
         }
     }
 
-    pub fn state(&self) -> ImageState { self.lock().state.clone() }
-    pub fn generation(&self) -> u64 { self.lock().generation }
-    pub fn revision(&self) -> u64 { self.lock().revision }
+    /// The state, at the size that a presentation asked for last.
+    pub fn state(&self) -> ImageState {
+        let shown = self.shown();
+        let slot = match shown.newest() {
+            Some(slot) => slot,
+            // Before a presentation asks for a size, the image is about to load.
+            None if shown.is_used() && !shown.emptied => return ImageState::Loading { placeholder: None },
+            None => self.clone(),
+        };
+        drop(shown);
+        let state = slot.lock().state.clone();
+        match state {
+            // It waits in the queue.
+            ImageState::Empty if !Arc::ptr_eq(&slot.0, &self.0) => ImageState::Loading { placeholder: None },
+            state => state,
+        }
+    }
+    pub fn generation(&self) -> u64 { self.lock().generation + self.shown().generation }
+    /// Goes up with each change to what the slot shows. A memoized view takes it as an input.
+    pub fn revision(&self) -> u64 { self.lock().revision + self.shown().revision() + self.0.changes.load(Ordering::Relaxed) }
 
     /// Records `request` as the slot's request. Returns `None` when the slot already has an equal
     /// request: nothing starts. Otherwise returns the new generation. A request in another

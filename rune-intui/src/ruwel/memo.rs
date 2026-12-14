@@ -14,6 +14,8 @@
 //! compares the elements and the pixels.
 //!
 //! See `docs/memo.md` for the guide.
+#[cfg(debug_assertions)]
+use super::image::async_image_lint as lint;
 use rune::El;
 use std::cell::Cell;
 use std::hash::Hash;
@@ -49,10 +51,25 @@ pub fn memo_pure<P: Hash>(id: impl Into<String>, props: P, render: fn(&P) -> El)
     }
     let tracking = super::inspector::is_tracking();
     let visit = super::inspector::note_memo_visit(&id, caller);
-    rune::memo::memo(id, (&props, tracking), || {
+    #[cfg(debug_assertions)]
+    let (memo, rendered) = ((id.clone(), caller), Cell::new(false));
+    let e = rune::memo::memo(id, (&props, tracking), || {
         let _scope = super::inspector::enter_memo_render(visit);
-        render(&props)
-    })
+        #[cfg(debug_assertions)]
+        {
+            rendered.set(true);
+            lint::begin();
+        }
+        let built = render(&props);
+        #[cfg(debug_assertions)]
+        lint::end(&memo);
+        built
+    });
+    #[cfg(debug_assertions)]
+    if !rendered.get() {
+        lint::reuse(&memo);
+    }
+    e
 }
 
 /// Runs `build`, the building of one view, as one pass of the duplicate-id check.
