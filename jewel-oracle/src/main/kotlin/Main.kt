@@ -148,15 +148,27 @@ fun SemanticsNodeInteractionsProvider.treeJson(fixture: Fixture): String {
  * nodes of [treeJson], and `window_focused` the focus that the window's own content keeps
  * ([windowFocusedKey]). The on-screen oracle aims at popup controls and checks their state from
  * these (#206), as the popups are closed in `normal.tree.json`.
+ *
+ * Content that leaves the semantics tree behind a modal popup, as the dialogs fixture's does
+ * (#668), keeps its focus: then the focus comes from the fixture's tracked controls, the one that
+ * is focused outside the open popups.
  */
 fun SemanticsNodeInteractionsProvider.popupsJson(fixture: Fixture): JsonObject {
     val r = roots(fixture.popups, fixture.derivedKeys)
     val derived = derivedKeyIds(fixture.derivedKeys, fixture.popups)
+    val open = r.popups.map { p -> Json.parseToJsonElement(StringBuilder().also { p.toJson(it, derived) }.toString()) }
+    val inPopups = open.flatMap { keysIn(it) }.toSet()
+    val tracked = if (open.isEmpty()) null else fixture.states?.snapshot()?.filter { (key, s) -> s.focused && key !in inPopups }?.keys?.singleOrNull()
     return buildJsonObject {
-        put("open", JsonArray(r.popups.map { p -> Json.parseToJsonElement(StringBuilder().also { p.toJson(it, derived) }.toString()) }))
-        put("window_focused", windowFocusedKey(fixture.derivedKeys, fixture::focusFlagOnly, fixture.popups))
+        put("open", JsonArray(open))
+        put("window_focused", windowFocusedKey(fixture.derivedKeys, fixture::focusFlagOnly, fixture.popups) ?: tracked)
     }
 }
+
+/** Every `key` in a tree's JSON. */
+private fun keysIn(node: JsonElement): List<String> = (node as? JsonObject)?.let { o ->
+    listOfNotNull(o["key"]?.jsonPrimitive?.contentOrNull) + o["children"]?.jsonArray.orEmpty().flatMap(::keysIn)
+}.orEmpty()
 
 /**
  * Draws one frame of a clocked fixture's paused clock (Clock.kt): its infinite transitions start on
