@@ -92,7 +92,7 @@ impl Decoder for RuneDecoder {
                 });
                 let side = side.min().unwrap_or(sizing::RUNE_MAX_SIDE);
                 let image = self.load_scaled(side);
-                wait(&image).map_err(|_| error)?;
+                wait(&image, &o.cancel).map_err(|e| if matches!(e, LoadError::Cancelled) { e } else { error })?;
                 let is_sampled = may_be_sampled(image.size(), side);
                 return Ok(Some(DecodeResult { image, is_sampled, source_size: None, is_still_frame: false, is_animated: false, source: None, is_transformed }));
             }
@@ -100,7 +100,7 @@ impl Decoder for RuneDecoder {
         };
         let plan = sizing::plan(&info, o.size, o.scale, o.precision, max, o.extras.get(&ANIMATE) && !is_transformed);
         let image = if plan.full_load { self.cache.load(self.bytes.clone()) } else { self.load_scaled(plan.square) };
-        wait(&image)?;
+        wait(&image, &o.cancel)?;
         Ok(Some(DecodeResult { image, is_sampled: plan.is_sampled, source_size: Some([info.width, info.height]), is_still_frame: plan.still_frame, is_animated: plan.full_load, source: Some(info), is_transformed }))
     }
     fn name(&self) -> &'static str { "RuneDecoder" }
@@ -115,11 +115,19 @@ fn may_be_sampled(decoded: Option<[u32; 2]>, side: u32) -> bool {
     decoded.is_none_or(|[w, h]| w.max(h) >= side)
 }
 
+/// Waits for Rune to decode `image`, unless the request is cancelled first: then it returns at
+/// once and lets the image go, so its worker takes the next request and Rune skips the decode if
+/// it has not started (#638). The thread parks until the decode ends or the cancel unparks it.
 #[cfg(not(target_arch = "wasm32"))]
-fn wait(image: &Image) -> Result<(), LoadError> { image.wait().map(|_| ()).map_err(|e| LoadError::Decode(e.to_string())) }
+fn wait(image: &Image, cancel: &super::CancelToken) -> Result<(), LoadError> {
+    match cancel.unparked_on_cancel(|| image.wait_unless(|| cancel.is_cancelled())) {
+        None => Err(LoadError::Cancelled),
+        Some(decoded) => decoded.map(|_| ()).map_err(|e| LoadError::Decode(e.to_string())),
+    }
+}
 
 #[cfg(target_arch = "wasm32")]
-fn wait(image: &Image) -> Result<(), LoadError> {
+fn wait(image: &Image, _: &super::CancelToken) -> Result<(), LoadError> {
     match image.error() {
         Some(e) => Err(LoadError::Decode(e.to_string())),
         None => Ok(()),

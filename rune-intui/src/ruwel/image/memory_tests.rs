@@ -971,3 +971,168 @@ fn cache_warmth_never_changes_what_a_request_gives() {
     assert!(failures.is_empty(), "{} of {pairs} pairs:\n  {}", failures.len(), failures.join("\n  "));
     assert!(hits > rows.len() * 6, "the cache still answers: {hits} hits in {pairs} pairs");
 }
+
+/// A `side` × `side` PNG of noise from `seed`, which compresses little and so decodes slowly.
+fn noise_png(side: u32, seed: u32) -> Arc<[u8]> {
+    let mut x = seed.wrapping_mul(2_654_435_761).max(1);
+    let image = image::RgbaImage::from_fn(side, side, |_, _| {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        image::Rgba([x as u8, (x >> 8) as u8, (x >> 16) as u8, 255])
+    });
+    let mut out = Vec::new();
+    image.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+    out.into()
+}
+
+/// A request cancelled while Rune decodes its image lets the image go at once, so its worker is
+/// free for the next request, and Rune skips the decode if it has not started (#638). Before, the
+/// worker waited for the decode, which queued behind every image Rune was decoding.
+#[test]
+fn a_request_cancelled_while_rune_decodes_frees_its_worker() {
+    // The bytes first: making them takes longer than decoding them.
+    // Solid colours: little to hash, many pixels to decode.
+    let large: Vec<Arc<[u8]>> = (0..4u8)
+        .map(|i| {
+            let mut out = Vec::new();
+            image::RgbaImage::from_pixel(3000, 3000, image::Rgba([i, 9, 9, 255])).write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+            out.into()
+        })
+        .collect();
+    let big = noise_png(800, 7);
+    // Large images keep Rune's decoders busy.
+    let busy_cache = ImageCache::new(Arc::new(|| {}));
+    let busy: Vec<Image> = large.into_iter().map(|bytes| busy_cache.load(bytes)).collect();
+    let events: Arc<Recorder> = Arc::default();
+    // The decoder's cache counts the decodes that end: Rune wakes it after each.
+    let decoded = Arc::new(AtomicUsize::new(0));
+    let cache = Arc::new(ImageCache::new(Arc::new({
+        let decoded = decoded.clone();
+        move || {
+            decoded.fetch_add(1, Ordering::SeqCst);
+        }
+    })));
+    let decoder = RuneDecoderFactory::new(cache.clone());
+    let loader = ImageLoader::builder().max_workers(1).components(ComponentRegistry::new().add_decoder_factory(decoder)).event_listener(events.clone()).build();
+    let slot = ImageSlot::new();
+    let start = loader.load_into(&slot, ImageRequest::new("https://example.com/big.png").fetcher_factory(Arc::new(Encoded(big, "big"))));
+    let handle = start.handle().expect("it runs");
+    super::dispatch::eventually("the decode starts", || events.take().iter().any(|e| e.starts_with("decodeStart")));
+    handle.cancel();
+    assert!(matches!(slot.state(), ImageState::Cancelled));
+    // The only worker takes the next request, whose fetcher gives its own image: no decode.
+    let next = loader.execute(ImageRequest::new("https://example.com/next").fetcher_factory(Arc::new(OwnImage(image(5)))));
+    assert!(matches!(next, ImageResult::Success(_)));
+    assert!(!busy.iter().any(Image::is_ready), "the worker was free before a decoder was free for the cancelled decode");
+    // Rune skipped `big`: once the decoders are free, a small image queued after it is the only
+    // decode that ends in its cache. The wait after it gives a decode of `big`, had it run, time
+    // to end too.
+    for image in &busy {
+        image.wait().unwrap();
+    }
+    let after = cache.load(noise_png(16, 8));
+    after.wait().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert_eq!(decoded.load(Ordering::SeqCst), 1, "Rune skipped the cancelled decode");
+}
+
+/// Gives its bytes after `delay`, as a slow disk or network would.
+struct Slow(Arc<[u8]>, std::time::Duration);
+impl FetcherFactory for Slow {
+    fn create(&self, _: &ImageData, _: &Options, _: &ImageLoader) -> Option<Box<dyn Fetcher>> { Some(Box::new(SlowFetcher(self.0.clone(), self.1))) }
+}
+struct SlowFetcher(Arc<[u8]>, std::time::Duration);
+impl Fetcher for SlowFetcher {
+    fn fetch(&mut self) -> Result<Option<FetchResult>, LoadError> {
+        std::thread::sleep(self.1);
+        Ok(Some(FetchResult::Source(SourceFetchResult { source: ImageSource::Bytes(self.0.clone()), mime_type: None, data_source: DataSource::Disk, vary: Vary::None })))
+    }
+}
+
+/// The measurement of #638 in Ruwel: a list of 500 thumbnails scrolled from top to bottom,
+/// 10 rows on screen, one row further each millisecond. Each row loads a 1024 × 1024 PNG from a
+/// fetcher that takes 5 ms; a row that scrolls off cancels its request. It prints the time from
+/// the end of the scroll to the last of the 10 rows left on screen, 20 times. Run it with
+/// `cargo test --release --lib skip_dropped -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement, run on demand"]
+fn skip_dropped_decodes_measure() {
+    use std::time::{Duration, Instant};
+    let png = noise_png(1024, 3);
+    let mut times = Vec::new();
+    for round in 0..20u32 {
+        let decoder = RuneDecoderFactory::new(Arc::new(ImageCache::new(Arc::new(|| {}))));
+        let loader = ImageLoader::builder().components(ComponentRegistry::new().add_decoder_factory(decoder)).build();
+        // Each row's bytes differ (after the PNG's end), so Rune decodes each.
+        let row = |i: u32| -> Arc<[u8]> { [&png[..], &round.to_le_bytes(), &i.to_le_bytes()].concat().into() };
+        let rows: Vec<Arc<[u8]>> = (0..500).map(row).collect();
+        let request = |i: usize| ImageRequest::new(format!("https://example.com/{round}/{i}.png")).fetcher_factory(Arc::new(Slow(rows[i].clone(), Duration::from_millis(5))));
+        let mut shown: std::collections::VecDeque<(ImageSlot, RequestHandle)> = std::collections::VecDeque::new();
+        for i in 0..500 {
+            let slot = ImageSlot::new();
+            let handle = loader.load_into(&slot, request(i)).handle().expect("it runs").clone();
+            shown.push_back((slot, handle));
+            if shown.len() > 10 {
+                shown.pop_front().unwrap().1.cancel();
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let t = Instant::now();
+        for (_, handle) in &shown {
+            handle.wait();
+        }
+        times.push(t.elapsed());
+        assert!(shown.iter().all(|(slot, _)| matches!(slot.state(), ImageState::Success { .. })));
+    }
+    times.sort();
+    let ms: Vec<f64> = times.iter().map(|d| d.as_secs_f64() * 1000.0).collect();
+    eprintln!("MEASURE last 10 rows: median {:.0} ms, min {:.0}, max {:.0}", ms[ms.len() / 2], ms[0], ms[ms.len() - 1]);
+}
+
+/// The CPU time a worker spends while it waits for a long decode, for #638's review: the process's
+/// CPU time over the wait, less that of Rune's decoder, which runs alone. Run it with
+/// `cargo test --release --lib wait_cpu -- --ignored --nocapture`.
+#[test]
+#[cfg(unix)]
+#[ignore = "a measurement, run on demand"]
+fn wait_cpu_measure() {
+    /// The process's user and system CPU time, from `getrusage`. Both platforms Ruwel measures on
+    /// (macOS and Linux, 64-bit) start `struct rusage` with two `timeval`s of a 64-bit second count
+    /// and a microsecond count in the low 32 bits of the next 8 bytes.
+    fn cpu() -> std::time::Duration {
+        unsafe extern "C" {
+            fn getrusage(who: i32, usage: *mut [u64; 18]) -> i32;
+        }
+        let mut usage = [0u64; 18];
+        // SAFETY: the buffer is larger than `struct rusage`; 0 is RUSAGE_SELF.
+        assert_eq!(unsafe { getrusage(0, &mut usage) }, 0);
+        let t = |sec: u64, usec: u64| std::time::Duration::new(sec, (usec as u32) * 1000);
+        t(usage[0], usage[1]) + t(usage[2], usage[3])
+    }
+    // Large images keep Rune's decoders busy for about a second; the measured image queues
+    // behind them. The CPU the decodes take is the same in both runs, so the difference between
+    // them is what the worker's wait costs.
+    let large = noise_png(4096, 11);
+    let small = noise_png(64, 12);
+    for (name, through_loader) in [("worker waiting", true), ("blocking wait", false), ("worker waiting", true), ("blocking wait", false)] {
+        let cache = Arc::new(ImageCache::new(Arc::new(|| {})));
+        let fresh = |tag: &str| -> Arc<[u8]> { [&large[..], tag.as_bytes(), &rand_tag().to_le_bytes()].concat().into() };
+        let (c, t) = (cpu(), std::time::Instant::now());
+        let busy: Vec<Image> = (0..28).map(|i| cache.load(fresh(&format!("busy{i}")))).collect();
+        let bytes: Arc<[u8]> = [&small[..], &rand_tag().to_le_bytes()].concat().into();
+        if through_loader {
+            let loader = ImageLoader::builder().components(ComponentRegistry::new().add_decoder_factory(RuneDecoderFactory::new(cache.clone()))).build();
+            let result = loader.execute(ImageRequest::new("https://example.com/small.png").fetcher_factory(Arc::new(Encoded(bytes, "small"))));
+            assert!(matches!(result, ImageResult::Success(_)));
+        } else {
+            cache.load(bytes).wait().unwrap();
+        }
+        let waited = t.elapsed();
+        for image in &busy {
+            image.wait().unwrap();
+        }
+        eprintln!("MEASURE {name}: waited {:.0} ms, CPU for all decodes {:.1} ms", waited.as_secs_f64() * 1000.0, (cpu() - c).as_secs_f64() * 1000.0);
+    }
+    fn rand_tag() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as u64 }
+}

@@ -39,12 +39,30 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.in
 /// A flag that says a request was cancelled. Fetchers and decoders that run for a long time read
 /// it from [`Options::cancel`](super::Options::cancel) and stop early. Clones share the flag.
 #[derive(Clone, Default)]
-pub struct CancelToken(Arc<AtomicBool>);
+pub struct CancelToken(Arc<(AtomicBool, Mutex<Vec<std::thread::Thread>>)>);
 
 impl CancelToken {
     pub fn new() -> Self { Self::default() }
-    pub fn is_cancelled(&self) -> bool { self.0.load(Ordering::Acquire) }
-    pub(super) fn cancel(&self) { self.0.store(true, Ordering::Release) }
+    pub fn is_cancelled(&self) -> bool { self.0.0.load(Ordering::Acquire) }
+    pub(super) fn cancel(&self) {
+        self.0.0.store(true, Ordering::Release);
+        for thread in lock(&self.0.1).iter() {
+            thread.unpark();
+        }
+    }
+    /// Runs `wait` with the calling thread unparked by a cancel, for a wait that parks it, such
+    /// as Rune's `Image::wait_unless`.
+    pub fn unparked_on_cancel<R>(&self, wait: impl FnOnce() -> R) -> R {
+        /// Takes the thread off the list however `wait` ends, a panic included.
+        struct Registered<'a>(&'a Mutex<Vec<std::thread::Thread>>, std::thread::ThreadId);
+        impl Drop for Registered<'_> {
+            fn drop(&mut self) { lock(self.0).retain(|t| t.id() != self.1); }
+        }
+        let me = std::thread::current();
+        lock(&self.0.1).push(me.clone());
+        let _registered = Registered(&self.0.1, me.id());
+        wait()
+    }
 }
 
 impl fmt::Debug for CancelToken {

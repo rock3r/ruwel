@@ -29,6 +29,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-sequence-first-draw.patch` | `Sequence::from_first_draw`: a one-shot sequence that starts in the first frame that draws its element, as Coil's crossfade does (#727) |
 | `rune-sequence-end.patch` | `El::on_sequence_end`: a call when an element's one-shot sequence has played out, so a crossfade lets its placeholder go (#729) |
 | `rune-menu-foreign-tail.patch` | A macOS menu that the app sets again keeps the items AppKit added by itself, such as the View menu's Enter Full Screen, after the app's items (#749) |
+| `rune-skip-dropped-decodes.patch` | A native decode job holds its image weakly, and a decoder skips a job whose image nobody holds any more; `Image::wait_unless`, a wait a cancel can end (#638) |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -1367,4 +1368,52 @@ fails with Enter Full Screen first. The request is
 [rune-requests/MENU_FOREIGN_TAIL.md](rune-requests/MENU_FOREIGN_TAIL.md), a draft that is not filed.
 
 The patch changes `native_menu/macos.rs` and `native_menu/mod.rs`, which no other patch changes, and
-adds a test to `crates/rune/Cargo.toml`. It goes on last.
+adds a test to `crates/rune/Cargo.toml`. It goes on after `rune-sequence-end.patch`.
+
+## rune-skip-dropped-decodes.patch
+
+On the web, Rune 4918969f skips the fetch and decode of an image nobody holds any more (`wanted`).
+A native decode job held a strong `Image`, so every request queued on the decoders was decoded,
+even one dropped at once, as when a list scrolls past its rows. A request made after them waited
+for all of them. And `Image::wait` blocks until the decode ends, so a thread that waits for an image
+cannot let it go when the request it waits for is cancelled.
+
+The patch changes `crates/rune-image/src/lib.rs`:
+
+- `JobTarget::Image` keeps a weak `State`. A decoder that takes a job whose image nobody holds
+  skips it. A decode that has started still finishes.
+- `Image::wait_unless(stop)` waits as `wait` does, unless `stop` turns true first: `None` then. The
+  thread parks; the end of the decode unparks it (a static list of waiting threads, by image id),
+  and whoever sets `stop` unparks it too.
+
+Its tests are in a new file, `crates/rune-image/src/skip_tests.rs` (native only):
+`queued_jobs_whose_image_is_dropped_are_skipped` keeps the decoders busy with large images, queues
+64 small ones and drops them, and checks that all 64 are skipped while a kept one decodes. It
+failed before the patch. `wait_unless_ends_on_the_decode_or_on_stop` checks both ends of the wait,
+`wait_unless_wakes_when_the_decode_ends` that the decode's end wakes a parked thread, and
+`a_panic_in_stop_leaves_no_waiter` that a drop guard takes the thread off the list.
+The patch changes `lib.rs`, so it applies after the other patches that change that file.
+
+Measured on macOS, release, 20 runs (`skip_tests::measure`): the time from a request for a
+2048 × 2048 PNG file (`ImageCache::file`) to its image.
+
+| | Before | After |
+| --- | --- | --- |
+| Alone | 28 ms | 28 ms |
+| After 64 such files requested and dropped | 516 ms | 33 ms |
+
+For bytes (`ImageCache::load`), the caller hashes each request's bytes before it queues, about
+10 ms for each of these files, and the patch does not change that.
+
+In Ruwel, the decoder waits with `wait_unless`, and the request's `CancelToken` unparks the threads
+that wait on it. A cancelled request frees its worker at once and lets its image go, and Rune skips
+the decode if it has not started (`a_request_cancelled_while_rune_decodes_frees_its_worker`). A
+parked worker costs no CPU: about 1.3 s of waiting behind 28 large decodes took the same CPU as a
+blocking `Image::wait` (`wait_cpu_measure`). A first version that checked the cancel every
+millisecond cost about 9 ms of CPU for each second a worker waited.
+
+Ruwel's dispatcher already ran at most 4 requests and never started a cancelled one, so few dropped
+decodes reached Rune. Scrolling a list of 500 rows (`skip_dropped_decodes_measure`), the last 10
+rows took 125 ms before and 113 ms after with 2048 × 2048 images, and the same, within noise, with
+1024 × 1024 ones.
+The upstream request is [SKIP_DROPPED_DECODES.md](rune-requests/SKIP_DROPPED_DECODES.md).

@@ -20,7 +20,9 @@ This guide covers these parts:
 - [#634](https://github.com/rock3r/ruwel/issues/634): `async_image`, presentations, and the
   showcase's Images page;
 - [#643](https://github.com/rock3r/ruwel/issues/643): the resolver that turns a Markdown image's
-  source into data for the loader.
+  source into data for the loader;
+- [#634](https://github.com/rock3r/ruwel/issues/634): `async_image`, presentations, and the
+  showcase's Images page.
 
 The code is in `rune-intui/src/ruwel/image/`. Later issues add the rest:
 
@@ -722,6 +724,9 @@ loader.shutdown();        // cancels everything, and every request after it
 A fetcher or decoder that runs for a long time reads `options.cancel` and stops early. An
 interceptor reads `chain.is_cancelled()`. `execute` returns `LoadError::Cancelled` for a cancelled
 request.
+
+A request cancelled while Rune decodes its image ends at once and frees its worker. Rune skips the
+decode if it was still queued, but finishes one that has started (#638).
 
 ### Register each window
 

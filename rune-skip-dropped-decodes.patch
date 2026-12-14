@@ -1,0 +1,261 @@
+diff --git a/crates/rune-image/src/lib.rs b/crates/rune-image/src/lib.rs
+index a5a737c277ca3ec21a86db37e954a6b40e629a9d..4a2d5626d830c1c36f1db72761c190f1282ee73a 100644
+--- a/crates/rune-image/src/lib.rs
++++ b/crates/rune-image/src/lib.rs
+@@ -15,6 +15,8 @@ mod avif;
+ mod freedesktop;
+ #[cfg(all(test, not(target_arch = "wasm32")))]
+ mod freedesktop_tests;
++#[cfg(all(test, not(target_arch = "wasm32")))]
++mod skip_tests;
+ mod from_url;
+ #[cfg(feature = "svg")]
+ mod gzip;
+@@ -196,6 +198,31 @@ impl Image {
+         let mip = &decoded.as_ref().map_err(|f| &f.error)?.mips[0];
+         Ok([mip.width, mip.height])
+     }
++    /// Waits for the decode, as [`Image::wait`] does, unless `stop` says to give up first: `None`
++    /// then. The thread parks between checks: the decode's end unparks it, and whoever makes
++    /// `stop` true unparks it too ([`std::thread::Thread::unpark`]), so a request cancelled while
++    /// its image queues lets the image go at once, and a decoder skips it.
++    #[cfg(not(target_arch = "wasm32"))]
++    pub fn wait_unless(&self, stop: impl Fn() -> bool) -> Option<Result<[u32; 2], &ImageError>> {
++        /// Takes the thread off [`WAITING`] however the wait ends, a panic in `stop` included.
++        struct Waiting(std::thread::ThreadId);
++        impl Drop for Waiting {
++            fn drop(&mut self) { WAITING.lock().unwrap_or_else(|e| e.into_inner()).retain(|(_, t)| t.id() != self.0); }
++        }
++        let me = std::thread::current();
++        WAITING.lock().unwrap_or_else(|e| e.into_inner()).push((self.0.id, me.clone()));
++        let _waiting = Waiting(me.id());
++        let ready = loop {
++            if self.is_ready() {
++                break true;
++            }
++            if stop() {
++                break false;
++            }
++            std::thread::park();
++        };
++        ready.then(|| self.wait())
++    }
+     pub(crate) fn decoded(&self) -> Option<Result<&Decoded, &ImageError>> {
+         self.0.decoded.get().map(|r| r.as_ref().map(Arc::as_ref).map_err(|f| &f.error))
+     }
+@@ -212,6 +239,12 @@ impl Image {
+         if self.0.decoded.set(decoded).is_ok() && has_mips {
+             self.0.pixels.source.notify();
+         }
++        #[cfg(not(target_arch = "wasm32"))]
++        for (id, thread) in WAITING.lock().unwrap_or_else(|e| e.into_inner()).iter() {
++            if *id == self.0.id {
++                thread.unpark();
++            }
++        }
+     }
+ }
+ 
+@@ -292,7 +325,9 @@ impl Input {
+ }
+ #[cfg(not(target_arch = "wasm32"))]
+ enum JobTarget {
+-    Image(Image),
++    /// Held weakly: a job whose image nobody holds any more is skipped, as the web build skips a
++    /// fetch (`wanted`). Its id names it in tests.
++    Image { state: Weak<State>, #[cfg_attr(not(test), allow(dead_code))] id: ImageId },
+     Pixels { target: pixels::WeakPixels, ticket: u64 },
+ }
+ #[cfg(not(target_arch = "wasm32"))]
+@@ -313,6 +348,11 @@ const INLINE_RGBA_PIXELS: u64 = 64 * 64;
+ #[cfg(not(target_arch = "wasm32"))]
+ static DECODING: Mutex<(std::collections::VecDeque<Job>, usize)> = Mutex::new((std::collections::VecDeque::new(), 0));
+ 
++/// The threads in [`Image::wait_unless`], with the image each waits for. An image with the same
++/// id unparks them too: they check again and park.
++#[cfg(not(target_arch = "wasm32"))]
++static WAITING: Mutex<Vec<(ImageId, std::thread::Thread)>> = Mutex::new(Vec::new());
++
+ /// Queues `job`, and starts a decoder for it while fewer than one per core (at most
+ /// [`DECODERS`]) run. False when no decoder runs and none could start.
+ #[cfg(not(target_arch = "wasm32"))]
+@@ -349,8 +389,15 @@ fn decode_jobs() {
+             job
+         };
+         match job.target {
+-            JobTarget::Image(image) => {
+-                image.finish(job.input.decode_caught());
++            JobTarget::Image { state, id } => {
++                // A request dropped while it queued (a list scrolled past) decodes nothing. A
++                // decode that has started still finishes.
++                let Some(state) = state.upgrade() else {
++                    #[cfg(test)]
++                    skip_tests::SKIPPED.lock().unwrap().push(id);
++                    continue;
++                };
++                Image::new(state).finish(job.input.decode_caught());
+                 (job.waker)();
+             }
+             JobTarget::Pixels { target, ticket } => {
+@@ -620,7 +667,7 @@ impl ImageCache {
+             return image;
+         }
+         #[cfg(not(target_arch = "wasm32"))]
+-        if !decode_later(Job { target: JobTarget::Image(image.clone()), input, waker: self.waker.clone() }) {
++        if !decode_later(Job { target: JobTarget::Image { state: Arc::downgrade(&image.0), id }, input, waker: self.waker.clone() }) {
+             image.0.decoded.set(Err(DecodeFailure::from(ImageError("image worker stopped".into())))).ok();
+         }
+         #[cfg(target_arch = "wasm32")]
+diff --git a/crates/rune-image/src/skip_tests.rs b/crates/rune-image/src/skip_tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..b2c3ff46afaa8de926c292135c4811a756472e7a
+--- /dev/null
++++ b/crates/rune-image/src/skip_tests.rs
+@@ -0,0 +1,147 @@
++//! Native decode jobs whose image nobody holds are skipped (#638).
++use super::*;
++use std::time::{Duration, Instant};
++
++/// The ids of the jobs the decoders skipped, in the order they did.
++pub(crate) static SKIPPED: Mutex<Vec<ImageId>> = Mutex::new(Vec::new());
++
++/// A `side` × `side` PNG of noise from `seed`, which compresses little and so decodes slowly.
++fn noise_png(side: u32, seed: u32) -> Vec<u8> {
++    let mut x = seed.wrapping_mul(2_654_435_761).max(1);
++    let image = image::RgbaImage::from_fn(side, side, |_, _| {
++        x ^= x << 13;
++        x ^= x >> 17;
++        x ^= x << 5;
++        image::Rgba([x as u8, (x >> 8) as u8, (x >> 16) as u8, 255])
++    });
++    let mut out = Vec::new();
++    image.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
++    out
++}
++
++/// A small PNG, different for each `seed`.
++fn small_png(seed: u32) -> Vec<u8> {
++    let mut out = Vec::new();
++    image::RgbaImage::from_pixel(16, 16, image::Rgba([seed as u8, (seed >> 8) as u8, 7, 255])).write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
++    out
++}
++
++fn skipped(ids: &[ImageId]) -> usize {
++    let skipped = SKIPPED.lock().unwrap();
++    ids.iter().filter(|id| skipped.contains(id)).count()
++}
++
++/// Large images keep the decoders busy. Requests made and dropped behind them are skipped when a
++/// decoder reaches them; one that is still held decodes. The large ones, which had started, finish.
++#[test]
++fn queued_jobs_whose_image_is_dropped_are_skipped() {
++    let cache = ImageCache::new(Arc::new(|| {}));
++    let large: Vec<Vec<u8>> = (0..DECODERS as u32).map(|i| noise_png(1500, 1000 + i)).collect();
++    let busy: Vec<Image> = large.into_iter().map(|bytes| cache.load(bytes)).collect();
++    let dropped: Vec<ImageId> = (0..64).map(|i| cache.load(small_png(i)).id()).collect();
++    let kept = cache.load(small_png(9999));
++    assert!(kept.wait().is_ok());
++    for image in &busy {
++        assert!(image.wait().is_ok(), "a decode that had started finishes");
++    }
++    assert_eq!(skipped(&dropped), dropped.len(), "every dropped job is skipped");
++    assert_eq!(skipped(&[kept.id()]), 0);
++    assert_eq!(skipped(&busy.iter().map(Image::id).collect::<Vec<_>>()), 0);
++}
++
++/// The measurement of #638: the time from a request for one 2048 × 2048 PNG file to its image,
++/// alone, and after 64 such files requested and dropped first, as when a list scrolls past. A file
++/// is read and decoded on a decoder, so a request costs its caller almost nothing. Run it with
++/// `cargo test --release -p rune-image --lib skip_tests::measure -- --ignored --nocapture`.
++#[test]
++#[ignore = "a measurement, run on demand"]
++fn measure() {
++    let dir = std::env::temp_dir().join(format!("rune-skip-measure-{}", std::process::id()));
++    std::fs::create_dir_all(&dir).unwrap();
++    let paths: Vec<std::path::PathBuf> = (0..65u32)
++        .map(|i| {
++            let path = dir.join(format!("{i}.png"));
++            std::fs::write(&path, noise_png(2048, i)).unwrap();
++            path
++        })
++        .collect();
++    let cache = ImageCache::new(Arc::new(|| {}));
++    let load = |path: &std::path::Path| cache.file(path, 2048.0, 1.0);
++    let (mut alone, mut behind) = (Vec::new(), Vec::new());
++    for _ in 0..20 {
++        let t = Instant::now();
++        load(&paths[64]).wait().unwrap();
++        alone.push(t.elapsed());
++        let t = Instant::now();
++        for path in &paths[..64] {
++            drop(load(path));
++        }
++        load(&paths[64]).wait().unwrap();
++        behind.push(t.elapsed());
++        // The queue drains before the next round.
++        while DECODING.lock().unwrap().1 > 0 {
++            std::thread::sleep(Duration::from_millis(10));
++        }
++    }
++    std::fs::remove_dir_all(&dir).unwrap();
++    let ms = |v: &mut Vec<Duration>| {
++        v.sort();
++        let m: Vec<f64> = v.iter().map(|d| d.as_secs_f64() * 1000.0).collect();
++        format!("median {:.0} ms, min {:.0}, max {:.0}", m[m.len() / 2], m[0], m[m.len() - 1])
++    };
++    eprintln!("MEASURE alone: {}", ms(&mut alone));
++    eprintln!("MEASURE behind 64 dropped: {}", ms(&mut behind));
++}
++
++/// `wait_unless` returns the size once the image decodes, and `None` at once when `stop` turns
++/// true and the thread that set it unparks the waiter, while the image still queues.
++#[test]
++fn wait_unless_ends_on_the_decode_or_on_stop() {
++    let cache = ImageCache::new(Arc::new(|| {}));
++    assert_eq!(cache.load(small_png(70_000)).wait_unless(|| false).map(|r| r.ok()), Some(Some([16, 16])));
++    // The bytes first: making them takes longer than decoding them.
++    let large: Vec<Vec<u8>> = (0..DECODERS as u32).map(|i| noise_png(1500, 2000 + i)).collect();
++    let busy: Vec<Image> = large.into_iter().map(|bytes| cache.load(bytes)).collect();
++    let queued = cache.load(small_png(70_001));
++    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
++    let waiter = std::thread::current();
++    let stopper = {
++        let stop = stop.clone();
++        std::thread::spawn(move || {
++            std::thread::sleep(Duration::from_millis(20));
++            stop.store(true, std::sync::atomic::Ordering::Release);
++            waiter.unpark();
++        })
++    };
++    let t = Instant::now();
++    assert!(queued.wait_unless(|| stop.load(std::sync::atomic::Ordering::Acquire)).is_none());
++    assert!(t.elapsed() < Duration::from_millis(500), "it ended when told, not when the image decoded");
++    assert!(!busy.iter().all(Image::is_ready));
++    stopper.join().unwrap();
++}
++
++/// A thread parked in `wait_unless` wakes when its image decodes: the image queues behind large
++/// ones, so it is not ready when the wait starts, and nothing else unparks the thread.
++#[test]
++fn wait_unless_wakes_when_the_decode_ends() {
++    let cache = ImageCache::new(Arc::new(|| {}));
++    let large: Vec<Vec<u8>> = (0..DECODERS as u32).map(|i| noise_png(1500, 3000 + i)).collect();
++    let busy: Vec<Image> = large.into_iter().map(|bytes| cache.load(bytes)).collect();
++    let queued = cache.load(small_png(70_002));
++    assert!(!queued.is_ready(), "it waits behind the large images");
++    assert_eq!(queued.wait_unless(|| false).map(|r| r.ok()), Some(Some([16, 16])));
++    let me = std::thread::current().id();
++    assert!(!WAITING.lock().unwrap().iter().any(|(_, t)| t.id() == me), "the waiter is off the list");
++    drop(busy);
++}
++
++/// A panic in `stop` takes the thread off the waiting list.
++#[test]
++fn a_panic_in_stop_leaves_no_waiter() {
++    let cache = ImageCache::new(Arc::new(|| {}));
++    let queued = cache.load(small_png(70_003));
++    let me = std::thread::current().id();
++    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| queued.wait_unless(|| panic!("stop"))));
++    assert!(panicked.is_err() || queued.is_ready());
++    assert!(!WAITING.lock().unwrap().iter().any(|(_, t)| t.id() == me));
++}
