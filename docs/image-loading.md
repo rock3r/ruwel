@@ -430,8 +430,8 @@ cache.clear();              // empty both levels
 let stats = cache.stats();  // entries, bytes, hits and misses
 ```
 
-A value counts for the decoded pixel bytes that Rune holds for its image, from
-`Image::byte_size` (#641): every mip level, and every frame of an animation. A 256 × 256 still
+A value counts for the decoded pixel bytes that Rune holds for its image, from Rune's
+`Image::decoded_bytes` (#641): every mip level, and every frame of an animation. A 256 × 256 still
 counts 349,524 bytes, and a 100-frame GIF of that size 34,952,400. Other memory, such as GPU
 textures, is not counted. An image that still decodes counts 0 bytes until it is ready.
 

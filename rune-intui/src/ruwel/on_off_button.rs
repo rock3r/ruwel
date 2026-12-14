@@ -42,7 +42,7 @@ pub fn on_off_button<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key:
     let r = interactive::<S>(r, key.clone(), enabled);
     if !enabled { return r }
     let (press, keys) = (on_checked_change.clone(), on_checked_change);
-    let r = r.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s, !checked) });
+    let r = r.on_press(move |s: &mut S, tx: &mut rune::Tx| { tx.instant(); press(s, !checked) });
     on_activation_keys::<S>(r, key, move |s: &mut S| keys(s, !checked))
 }
 

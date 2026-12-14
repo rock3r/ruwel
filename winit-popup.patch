@@ -1,43 +1,11 @@
-diff --git a/src/platform/wayland.rs b/src/platform/wayland.rs
---- a/src/platform/wayland.rs
-+++ b/src/platform/wayland.rs
-@@ -116,6 +116,11 @@ pub trait WindowExtWayland {
-     /// Returns `None` before the initial configure and on X11. `tiled_edges` is `None` below
-     /// `xdg_toplevel` v2 and `wm_capabilities` is `None` below v5.
-     fn wayland_wm_state(&self) -> Option<(bool, Option<[bool; 4]>, Option<u16>)>;
-+
-+    /// Returns `xdg_surface` of the window or [`None`] if the window is X11 window.
-+    ///
-+    /// A popup (`xdg_surface.get_popup`) needs its parent's `xdg_surface`.
-+    fn xdg_surface(&self) -> Option<NonNull<c_void>>;
- }
- 
- impl WindowExtWayland for Window {
-@@ -162,6 +167,17 @@ impl WindowExtWayland for Window {
-             crate::platform_impl::Window::Wayland(window) => window.wayland_wm_state(),
-         }
-     }
-+
-+    #[inline]
-+    fn xdg_surface(&self) -> Option<NonNull<c_void>> {
-+        #[allow(clippy::single_match)]
-+        match &self.window {
-+            #[cfg(x11_platform)]
-+            crate::platform_impl::Window::X(_) => None,
-+            #[cfg(wayland_platform)]
-+            crate::platform_impl::Window::Wayland(window) => window.xdg_surface(),
-+        }
-+    }
- }
- 
- /// Additional methods on [`WindowAttributes`] that are specific to Wayland.
 diff --git a/src/platform/x11.rs b/src/platform/x11.rs
+index 3e301d8..d29223a 100644
 --- a/src/platform/x11.rs
 +++ b/src/platform/x11.rs
-@@ -142,6 +142,12 @@ pub trait WindowExtX11 {
-     /// `_NET_WM_ALLOWED_ACTIONS`, `_GTK_EDGE_CONSTRAINTS`, or `_NET_FRAME_EXTENTS`) changed on
-     /// this window since the last call. Always `false` on Wayland.
-     fn take_wm_state_changed(&self) -> bool;
+@@ -148,6 +148,12 @@ pub trait WindowExtX11 {
+     /// presenting a resized frame. Returns `true` if a pending sync request was acknowledged.
+     /// Always `false` on Wayland or when XSync is unavailable.
+     fn ack_sync_request(&self) -> bool;
 +
 +    /// The latest X server timestamp of an event that this window's connection read, or
 +    /// [`None`] if the window is a Wayland window.
@@ -47,7 +15,7 @@ diff --git a/src/platform/x11.rs b/src/platform/x11.rs
  }
  
  impl WindowExtX11 for Window {
-@@ -155,6 +161,17 @@ impl WindowExtX11 for Window {
+@@ -172,6 +178,17 @@ impl WindowExtX11 for Window {
              crate::platform_impl::Window::Wayland(_) => false,
          }
      }
@@ -65,25 +33,11 @@ diff --git a/src/platform/x11.rs b/src/platform/x11.rs
  }
  
  /// Additional methods on [`WindowAttributes`] that are specific to X11.
-diff --git a/src/platform_impl/linux/wayland/window/mod.rs b/src/platform_impl/linux/wayland/window/mod.rs
---- a/src/platform_impl/linux/wayland/window/mod.rs
-+++ b/src/platform_impl/linux/wayland/window/mod.rs
-@@ -238,6 +238,11 @@ impl Window {
-     pub(crate) fn xdg_toplevel(&self) -> Option<NonNull<c_void>> {
-         NonNull::new(self.window.xdg_toplevel().id().as_ptr().cast())
-     }
-+
-+    pub(crate) fn xdg_surface(&self) -> Option<NonNull<c_void>> {
-+        use sctk::shell::xdg::XdgSurface;
-+        NonNull::new(self.window.xdg_surface().id().as_ptr().cast())
-+    }
- }
- 
- impl Window {
 diff --git a/src/platform_impl/linux/x11/event_processor.rs b/src/platform_impl/linux/x11/event_processor.rs
+index f060883..9449402 100644
 --- a/src/platform_impl/linux/x11/event_processor.rs
 +++ b/src/platform_impl/linux/x11/event_processor.rs
-@@ -1223,6 +1223,12 @@ impl EventProcessor {
+@@ -1284,6 +1284,12 @@ impl EventProcessor {
  
          if self.window_exists(window) {
              let position = PhysicalPosition::new(event.event_x, event.event_y);

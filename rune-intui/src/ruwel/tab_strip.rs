@@ -199,14 +199,14 @@ fn tab_el<S: HasIx + HasScrolls, F: TabAction<S>, C: TabAction<S>>(s: &S, t: &Th
         // doesn't stop at: it isn't focusable (#253).
         let close = super::interactive::<S>(el().key(tab.close_key.as_str()).role("button").label("Close tab").size(16.0, 16.0)
             .child(icons.icon(&path, t.is_dark, 16.0, scale)), tab.close_key.clone(), true)
-            .on_press_tx(move |st: &mut S, tx| { tx.instant(); (actions.on_close)(st, index) });
+            .on_press(move |st: &mut S, tx: &mut rune::Tx| { tx.instant(); (actions.on_close)(st, index) });
         r = r.child(close);
     } else if tab.closable {
         r = r.child(el().size(16.0, 16.0));
     }
     if let Some(m) = marker { r = r.child(m); }
     let r = super::interactive::<S>(r.no_focus_ring(), tab.key.clone(), true);
-    r.pointer_buttons([rune::PointerButton::Middle]).on_press_tx(move |st: &mut S, tx| {
+    r.pointer_buttons([rune::PointerButton::Middle]).on_press(move |st: &mut S, tx: &mut rune::Tx| {
         tx.instant();
         // Jewel's `onPointerEvent(Release)`: the middle button closes the tab, closable or not,
         // and doesn't select it, since `selectable` takes only the primary button.

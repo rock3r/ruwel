@@ -1,10 +1,10 @@
 diff --git a/crates/rune-motion/src/looping.rs b/crates/rune-motion/src/looping.rs
-index 22716d89a6507899cd6af0ec9f36a99ae4e7fc14..0a7a068792118aae90328e5ed464ec30c2665d40 100644
+index fda7a1e1d8d3f69605a52f26bf96df6470eaca25..90c0ae6aecd91a449a3092988a5ae1d9a9e8df7d 100644
 --- a/crates/rune-motion/src/looping.rs
 +++ b/crates/rune-motion/src/looping.rs
-@@ -230,6 +230,19 @@ impl LoopTrack {
-             _ => None,
-         }
+@@ -398,6 +398,19 @@ impl LoopTrack {
+         let eps = (self.spec.period * 1e-12).max(1e-9);
+         (rem.is_finite() && rem > eps).then_some(rem)
      }
 +    /// For a running slide swept on `Easing::Steps(n, _)` at full amplitude, the time (on
 +    /// `now`'s clock) of its next step: the pose holds until then, so no frame is needed before
@@ -19,34 +19,34 @@ index 22716d89a6507899cd6af0ec9f36a99ae4e7fc14..0a7a068792118aae90328e5ed464ec30
 +        // that rounds a hair early wakes again at once, and the next refresh draws the step.
 +        Some(now + (step / n - phase) * self.spec.period)
 +    }
-     /// A stepped cycle's timer interval. Continuous tracks use the host's frame request.
+     /// A paced loop's timer interval. Continuous tracks use the host's frame request.
      pub fn frame_interval(&self) -> Option<f64> {
          match self.spec.kind {
 diff --git a/crates/rune/src/runtime/paint/build/pose.rs b/crates/rune/src/runtime/paint/build/pose.rs
-index 790aba6e2bf787f6ea46e4736836be81eb39df86..debfeb58b4ccddb4d43125edcdeb0b1a66d68aa4 100644
+index dbbffb1158711f9a5388fe02b7338101290bd2c2..d0cee0355a46d514ad2ffe1a62502ddb2f921611 100644
 --- a/crates/rune/src/runtime/paint/build/pose.rs
 +++ b/crates/rune/src/runtime/paint/build/pose.rs
-@@ -370,6 +370,13 @@ impl crate::runtime::tracks::MotionState {
-                 *ambient = Some(ambient.map_or(dt as f32, |a| a.min(dt as f32)));
-                 let wake = clock + dt;
-                 self.arm_loop_wake(wake, now + dt * time_scale as f64);
-+            } else if time_scale > 0.0 && node_k > 0.0 && let Some(next) = track.next_change(lnow) {
+@@ -610,6 +610,13 @@ impl crate::runtime::tracks::MotionState {
+                     let wake = clock + dt;
+                     self.arm_loop_wake(wake, now + dt * time_scale as f64);
+                 }
++            } else if running && let Some(next) = track.next_change(lnow) {
 +                // A stepped slide holds its pose between steps: wake at the next one, a
 +                // deadline as a pending start's is.
 +                let window_next = now + (next - lnow) / node_k;
 +                paint.note_cycle_other_deadline();
 +                let wake = clock + (window_next - now) / time_scale as f64;
 +                self.arm_loop_wake(wake, window_next);
-             } else if time_scale > 0.0 && node_k > 0.0 {
-                 self.mark_loops_active(track.active(lnow));
+             } else if running {
+                 self.mark_loops_active(active);
              }
 diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
-index 9a6c13fa06ddf4200933babba30c783ed6ef7f82..5c0d030a65190e06b397cd6e75a53f1ed0f4ad30 100644
+index c8d0e26e6c3e7665fbb83b2c91afdb2b7b711e85..d62f32231cdd6723ed08da43bf4de371bc333fcd 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
-@@ -57,6 +57,7 @@ mod settle_input;
- mod shimmer;
+@@ -83,6 +83,7 @@ mod shimmer;
  mod span_box_overline;
+ mod span_styles;
  mod springs;
 +mod stepped_loops;
  mod stream_overflow;

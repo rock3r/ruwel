@@ -251,7 +251,11 @@ mod shadow {
     }
 
     /// Every element as text, in tree order.
-    fn elements<S: 'static>(rt: &Runtime<S>) -> Vec<String> { rt.elements().iter().map(|e| format!("{e:?}")).collect() }
+    /// The elements as text, without `memo`: Rune reports there the memo an element sits in, which
+    /// is `None` when every memo is bypassed, so it differs by design.
+    fn elements<S: 'static>(rt: &Runtime<S>) -> Vec<String> {
+        rt.elements().iter().map(|e| format!("{:?}", rune::ElementInfo { memo: None, ..e.clone() })).collect()
+    }
 }
 
 #[cfg(test)]

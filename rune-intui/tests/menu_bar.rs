@@ -30,7 +30,8 @@ fn pages(node: &serde_json::Value) -> usize {
 }
 
 fn selected_page(node: &serde_json::Value) -> Option<String> {
-    let checked = node["states"].as_array().is_some_and(|s| s.iter().any(|s| s == "checked"));
+    // A selected tab: Rune reports it as `selected` (and as `checked` before 3c430c61).
+    let checked = node["states"].as_array().is_some_and(|s| s.iter().any(|s| s == "selected" || s == "checked"));
     if checked && node["key"].as_str().is_some_and(|k| k.starts_with("nav")) { return node["name"].as_str().map(str::to_owned) }
     node["children"].as_array().into_iter().flatten().find_map(selected_page)
 }

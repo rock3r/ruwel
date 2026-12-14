@@ -18,7 +18,7 @@ pub fn collapsible_section(s: &SectionState, t: &Theme) -> El {
         .role("button")
         .label("Advanced options")
         .focusable(true)
-        .on_press_tx(|s: &mut SectionState, tx| {
+        .on_press(|s: &mut SectionState, tx: &mut Tx| {
             tx.instant();
             s.advanced_open = !s.advanced_open;
         })

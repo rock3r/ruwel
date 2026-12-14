@@ -1,33 +1,33 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index 6a0c03116da505ba38fc140800cb12c674ad7bc9..6530bf4df793f7360837b249b2505bad0062adcb 100644
+index c69a9b3dbc0c95450512a9f79e65c767bbe7a388..126966ba0da1b136616c0990f7cff5f185d80890 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -3821,6 +3821,7 @@ name = "rune"
- version = "0.0.1"
+@@ -4353,6 +4353,7 @@ version = "0.0.1"
  dependencies = [
   "accesskit",
+  "accesskit_android",
 + "accesskit_consumer",
   "accesskit_macos",
   "accesskit_unix",
   "accesskit_windows",
 diff --git a/crates/rune/Cargo.toml b/crates/rune/Cargo.toml
-index bee378e02899fa2b8c3e7c50a41c99d58773f663..ebda27c00180a8de14b7fac6215d5221f5c13f66 100644
+index 8efdbc16b49b500f2b1138c027e8001dada166e0..92ea99af6342150936491af714bf6ac577261ab8 100644
 --- a/crates/rune/Cargo.toml
 +++ b/crates/rune/Cargo.toml
-@@ -235,6 +235,8 @@ wgpu = { workspace = true, features = ["vulkan"] }
- blake3 = { workspace = true }
- 
+@@ -320,6 +320,8 @@ blake3 = { workspace = true }
  [dev-dependencies]
+ # Binary16 assertions in unit tests (production f16 helpers live in `rune-paint`).
+ half = { workspace = true }
 +# The filter that platform adapters apply, for the accessibility tree tests (#255).
 +accesskit_consumer = "0.39.2"
  # The HLSL wgpu generates, for the precompiled uber shader (`render/dxbc_tests.rs`).
  log = "0.4"
  # WebGL2 GLSL ES 3.00 shader translation check (`render/webgl_shader_tests.rs`).
 diff --git a/crates/rune/src/a11y/dump.rs b/crates/rune/src/a11y/dump.rs
-index 94775e634a04c2fb8171aa4acd976f721b60df36..bb6e440e3348442d2577b82237a6add60ffa7e9e 100644
+index 99219b8ac22859d78e0ac6c109a34448e94106b7..811fed308ee336127c61e328c1d3c90018b7cd32 100644
 --- a/crates/rune/src/a11y/dump.rs
 +++ b/crates/rune/src/a11y/dump.rs
-@@ -139,7 +139,10 @@ impl Tree<'_> {
+@@ -162,7 +162,10 @@ impl Tree<'_> {
              Some(accesskit::Live::Assertive) => states.push("live-assertive"),
              _ => {}
          }
@@ -40,26 +40,27 @@ index 94775e634a04c2fb8171aa4acd976f721b60df36..bb6e440e3348442d2577b82237a6add6
          let actions: Vec<&str> = ACTIONS.iter().filter(|(a, _)| n.supports_action(*a)).map(|(_, s)| *s).collect();
          if !actions.is_empty() { v["actions"] = json!(actions); }
 diff --git a/crates/rune/src/a11y/node.rs b/crates/rune/src/a11y/node.rs
-index 023a7f56c45b41e3aa1d187fc03244c08e734a95..f0d9aa9270a7d933c0373430e93723cb5ab4d38c 100644
+index b07307f6635034c511ffa3073061c95674101a08..5cd280ea308ec5cce5679b6b7863b2b61db31637 100644
 --- a/crates/rune/src/a11y/node.rs
 +++ b/crates/rune/src/a11y/node.rs
-@@ -347,7 +347,8 @@ impl RuntimeCore {
-             let [x, y] = self.content_to_window(i, [st.drawn_x, st.drawn.y()]);
-             shift = [shift[0] + x, shift[1] + y];
-             node.set_transform(Affine::translate((-f64::from(x), -f64::from(y))));
--            node.set_clips_children();
-+            // Not clips_children: AccessKit would drop every child scrolled out of the viewport but
-+            // the first, and Compose keeps them all, so a reader can reach them and scroll them in.
-             node.set_scroll_y(st.offset);
-             node.set_scroll_y_min(0.0);
-             node.set_scroll_y_max(st.max.max(0.0));
+@@ -483,7 +483,9 @@ pub(super) fn build_node(view: SemanticView<'_>, i: usize, resolved_role: Role,
+             node.set_scroll_x_max(st.x.max);
+         }
+     }
+-    if scroll.is_some() || more.is_some_and(|m| m.proxy.clip) { node.set_clips_children(); }
++    // Not for a scroll container: AccessKit would drop every child scrolled out of the viewport but
++    // the first, and Compose keeps them all, so a reader can reach them and scroll them in.
++    if more.is_some_and(|m| m.proxy.clip) { node.set_clips_children(); }
+     if let Some([offset, min, max]) = scroll.map(|st| [st.offset, 0.0, st.max.max(0.0)])
+         .or_else(|| more.and_then(|m| m.proxy.scroll_y))
+     {
 diff --git a/crates/rune/src/a11y/tests.rs b/crates/rune/src/a11y/tests.rs
-index 11ac205f64763ed5919ed802f25980e408727a5a..9578b65ea8914a89567f5632edc83d92814bcbd7 100644
+index 367bc642d941faf972408148692362fafd0f6bd7..c3505ec19bb2f36ff7e00371552af850af3bcf0f 100644
 --- a/crates/rune/src/a11y/tests.rs
 +++ b/crates/rune/src/a11y/tests.rs
-@@ -964,3 +964,33 @@ fn a11y_show_context_menu_on_link_lays_out_only_that_link() {
-     assert!(!queued, "out-of-range link should not queue");
-     assert_eq!(queries, 0, "out-of-range link should query 0 spans");
+@@ -998,3 +998,33 @@ fn settings_notification_updates_reduced_transparency_and_queues_rebuild() {
+     link.shared.push(|i| i.settings = true);
+     assert!(!link.receive_core(rt.core_mut(), "Test"), "unchanged preference must not queue rebuild");
  }
 +
 +#[derive(Default)]

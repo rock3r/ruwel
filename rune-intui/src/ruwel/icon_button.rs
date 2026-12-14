@@ -283,7 +283,7 @@ impl<'a, S: HasIx> IconButton<'a, S> {
         let b = interactive::<S>(b, key.clone(), enabled);
         let Some(on_click) = on_click.filter(|_| enabled) else { return b };
         let press = on_click.clone();
-        let b = b.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s, tx) });
+        let b = b.on_press(move |s: &mut S, tx: &mut rune::Tx| { tx.instant(); press(s, tx) });
         // The keyboard, as Compose's `clickable`, `selectable` and `toggleable`: Space and Enter activate
         // the icon button on release.
         on_activation_keys_tx::<S>(b, key, move |s: &mut S, tx: &mut rune::Tx| on_click(s, tx))

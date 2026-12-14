@@ -1,5 +1,47 @@
+diff --git a/crates/rune/src/native_popup.rs b/crates/rune/src/native_popup.rs
+index 1e76bbc6097d437a54a61001b8648fd8d90334fd..6de19ede28eeeeab6040400f3380b3a9d40b44b5 100644
+--- a/crates/rune/src/native_popup.rs
++++ b/crates/rune/src/native_popup.rs
+@@ -129,7 +129,7 @@ pub(crate) use fallback::PopupHost;
+ #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+ mod fallback {
+     use super::HostEvent;
+-    use crate::render::{Gpu, Instance};
++    use crate::render::{Gpu, Instance, Renderer};
+     use crate::runtime::popup_api::ScreenGeometry;
+     use crate::runtime::popup_surface::Split;
+     use std::sync::Arc;
+@@ -145,7 +145,7 @@ mod fallback {
+         pub(crate) fn places(&self) -> bool { false }
+         pub(crate) fn screen(&self, _: &Window) -> Option<ScreenGeometry> { None }
+         pub(crate) fn window_instances<'a>(&'a mut self, _: &Split, all: &'a [Instance]) -> &'a [Instance] { all }
+-        pub(crate) fn frame(&mut self, _: &Arc<Window>, _: &Gpu, _: &mut crate::runtime::RuntimeCore) {}
++        pub(crate) fn frame(&mut self, _: &Arc<Window>, _: &Gpu, _: &mut Renderer, _: &mut crate::runtime::RuntimeCore) {}
+         pub(crate) fn owner_moved(&self, _: &Arc<Window>) {}
+         pub(crate) fn take_input(&mut self) -> Vec<HostEvent> { Vec::new() }
+         pub(crate) fn close_all(&mut self) {}
+@@ -156,7 +156,7 @@ mod fallback {
+ #[cfg(target_os = "linux")]
+ mod linux {
+     use super::{HostEvent, wayland, x11};
+-    use crate::render::{Gpu, Instance};
++    use crate::render::{Gpu, Instance, Renderer};
+     use crate::runtime::popup_api::ScreenGeometry;
+     use crate::runtime::popup_surface::Split;
+     use std::sync::Arc;
+@@ -205,8 +205,8 @@ mod linux {
+                 PopupHost::Unknown => all,
+             }
+         }
+-        pub(crate) fn frame(&mut self, owner: &Arc<Window>, gpu: &Gpu, rt: &mut crate::runtime::RuntimeCore) {
+-            each!(self, h => h.frame(owner, gpu, rt), ())
++        pub(crate) fn frame(&mut self, owner: &Arc<Window>, gpu: &Gpu, window: &mut Renderer, rt: &mut crate::runtime::RuntimeCore) {
++            each!(self, h => h.frame(owner, gpu, window, rt), ())
+         }
+         pub(crate) fn owner_moved(&self, owner: &Arc<Window>) { each!(self, h => h.owner_moved(owner), ()) }
+         pub(crate) fn take_input(&mut self) -> Vec<HostEvent> { each!(self, h => h.take_input(), Vec::new()) }
 diff --git a/crates/rune/src/native_popup/macos.rs b/crates/rune/src/native_popup/macos.rs
-index ba7186c..317cf3b 100644
+index d1f1ee379071d4b86bd36f71f9dc5b49015fc3e4..08c5a7372bf501b9c7371185aba063434a398e16 100644
 --- a/crates/rune/src/native_popup/macos.rs
 +++ b/crates/rune/src/native_popup/macos.rs
 @@ -25,7 +25,7 @@ use super::HostEvent;
@@ -40,7 +82,7 @@ index ba7186c..317cf3b 100644
              panel.popup.submit(&gpu.queue, enc);
              gpu.queue.present(texture);
 diff --git a/crates/rune/src/native_popup/wayland.rs b/crates/rune/src/native_popup/wayland.rs
-index 8ca9608..e259f31 100644
+index 93274833b738b630a0089b329cbac7f77f68e794..3d556c58d40cf677f452d1652b3b739cb2030c14 100644
 --- a/crates/rune/src/native_popup/wayland.rs
 +++ b/crates/rune/src/native_popup/wayland.rs
 @@ -65,7 +65,7 @@
@@ -81,7 +123,7 @@ index 8ca9608..e259f31 100644
              p.renderer.submit(&gpu.queue, enc);
              gpu.queue.present(texture);
 diff --git a/crates/rune/src/native_popup/windows.rs b/crates/rune/src/native_popup/windows.rs
-index d298b9c..51639aa 100644
+index 93b1dd8a89bf26b0b202f3e087a6faabde7bd3e7..59cba65fcddf8aab4ffd53975b4d522e31a3df3f 100644
 --- a/crates/rune/src/native_popup/windows.rs
 +++ b/crates/rune/src/native_popup/windows.rs
 @@ -36,7 +36,7 @@
@@ -122,7 +164,7 @@ index d298b9c..51639aa 100644
              p.popup.submit(&gpu.queue, enc);
              gpu.queue.present(texture);
 diff --git a/crates/rune/src/native_popup/x11.rs b/crates/rune/src/native_popup/x11.rs
-index f265da2..0ed021a 100644
+index 4a5b7aa565106ac1374ddf85a5994d8091defa96..c351026a4cb100a60021c7786f259e766da3e843 100644
 --- a/crates/rune/src/native_popup/x11.rs
 +++ b/crates/rune/src/native_popup/x11.rs
 @@ -48,7 +48,7 @@
@@ -191,50 +233,132 @@ index f265da2..0ed021a 100644
          }
          enc.copy_texture_to_buffer(
              wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-diff --git a/crates/rune/src/native_popup.rs b/crates/rune/src/native_popup.rs
-index 1e76bbc..6de19ed 100644
---- a/crates/rune/src/native_popup.rs
-+++ b/crates/rune/src/native_popup.rs
-@@ -129,7 +129,7 @@ pub(crate) use fallback::PopupHost;
- #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
- mod fallback {
-     use super::HostEvent;
--    use crate::render::{Gpu, Instance};
-+    use crate::render::{Gpu, Instance, Renderer};
-     use crate::runtime::popup_api::ScreenGeometry;
-     use crate::runtime::popup_surface::Split;
-     use std::sync::Arc;
-@@ -145,7 +145,7 @@ mod fallback {
-         pub(crate) fn places(&self) -> bool { false }
-         pub(crate) fn screen(&self, _: &Window) -> Option<ScreenGeometry> { None }
-         pub(crate) fn window_instances<'a>(&'a mut self, _: &Split, all: &'a [Instance]) -> &'a [Instance] { all }
--        pub(crate) fn frame(&mut self, _: &Arc<Window>, _: &Gpu, _: &mut crate::runtime::RuntimeCore) {}
-+        pub(crate) fn frame(&mut self, _: &Arc<Window>, _: &Gpu, _: &mut Renderer, _: &mut crate::runtime::RuntimeCore) {}
-         pub(crate) fn owner_moved(&self, _: &Arc<Window>) {}
-         pub(crate) fn take_input(&mut self) -> Vec<HostEvent> { Vec::new() }
-         pub(crate) fn close_all(&mut self) {}
-@@ -156,7 +156,7 @@ mod fallback {
- #[cfg(target_os = "linux")]
- mod linux {
-     use super::{HostEvent, wayland, x11};
--    use crate::render::{Gpu, Instance};
-+    use crate::render::{Gpu, Instance, Renderer};
-     use crate::runtime::popup_api::ScreenGeometry;
-     use crate::runtime::popup_surface::Split;
-     use std::sync::Arc;
-@@ -205,8 +205,8 @@ mod linux {
-                 PopupHost::Unknown => all,
-             }
-         }
--        pub(crate) fn frame(&mut self, owner: &Arc<Window>, gpu: &Gpu, rt: &mut crate::runtime::RuntimeCore) {
--            each!(self, h => h.frame(owner, gpu, rt), ())
-+        pub(crate) fn frame(&mut self, owner: &Arc<Window>, gpu: &Gpu, window: &mut Renderer, rt: &mut crate::runtime::RuntimeCore) {
-+            each!(self, h => h.frame(owner, gpu, window, rt), ())
-         }
-         pub(crate) fn owner_moved(&self, owner: &Arc<Window>) { each!(self, h => h.owner_moved(owner), ()) }
-         pub(crate) fn take_input(&mut self) -> Vec<HostEvent> { each!(self, h => h.take_input(), Vec::new()) }
+diff --git a/crates/rune/src/popup_surface.rs b/crates/rune/src/popup_surface.rs
+index e887145c8344e92d41ddc2a2e358dca3a06b2aa7..51e14b72c08233a8ea1b03e44898fa3e9ed489b8 100644
+--- a/crates/rune/src/popup_surface.rs
++++ b/crates/rune/src/popup_surface.rs
+@@ -18,7 +18,7 @@
+ //!   (`runtime::popup_api`), which hit-tests them at the popup's place in window points.
+ //! - What paints out of tree order is drawn by the window, not the popup's surface: a matched
+ //!   flight or an `El::raise` inside the popup, and retained exits that paint after the popup.
+-//! - Images, native surfaces, videos, `El::cache` layers and text drawn from outlines
++//! - Native surfaces, videos, `El::cache` layers and text drawn from outlines
+ //!   (`FontSmoothing` modes Windfoil draws) are not drawn on a popup's surface.
+ //! - A popup whose root starts leaving is marked `exiting`, and `window_instances` leaves it out,
+ //!   so a host can close its surface at once and keep the window from drawing its exit.
+@@ -26,7 +26,7 @@
+ //!   once; a mask that still can't be copied isn't drawn. Nothing is evicted by age.
+ 
+ use crate::el::El;
+-use crate::render::{Gpu, Instance, KIND_GLYPH, KIND_LAYER, KIND_LAYER_END, KIND_SEGMENT, KIND_TRIANGLE, NO_CLIP, Offscreen, Renderer};
++use crate::render::{Gpu, Instance, KIND_GLYPH, KIND_IMAGE, KIND_LAYER, KIND_LAYER_END, KIND_SEGMENT, KIND_TRIANGLE, NO_CLIP, Offscreen, Renderer};
+ use crate::text::{ATLAS_SIZE, Atlas};
+ use std::ops::Range;
+ 
+@@ -247,6 +247,11 @@ pub(crate) fn shifted(mut i: Instance, dx: f32, dy: f32) -> Instance {
+         i.radii[0] += dx;
+         i.radii[1] += dy;
+     }
++    // A placed or tiled image (`El::pixels_wrap`) has its tile's rect in `border`.
++    if kind == KIND_IMAGE && i.border[2] > 0.0 {
++        i.border[0] += dx;
++        i.border[1] += dy;
++    }
+     if kind == KIND_LAYER && i.border[1] != 0.0 {
+         i.border[2] += dx;
+         i.border[3] += dy;
+@@ -388,6 +393,10 @@ pub struct PopupRenderer {
+     key: (wgpu::Device, wgpu::TextureFormat, bool),
+ }
+ 
++/// A window's image pages on the GPU ([`Renderer::popup_images`]). A popup's surface is on the
++/// window's GPU device and samples the same textures, so its images cost no copy.
++pub type ImageTextures = [Option<wgpu::Texture>];
++
+ /// How many closed popups' renderers wait for the next popup.
+ pub const SPARE_RENDERERS: usize = 2;
+ 
+@@ -417,25 +426,27 @@ impl PopupRenderer {
+     }
+ 
+     /// Uploads `popup`'s run of `instances`, moved to the surface's origin with its glyphs in
+-    /// this atlas, and encodes it into `view` (`surface_pixels(popup.rect, scale).1` pixels)
++    /// this atlas and its images in the window's textures (`images`,
++    /// [`Renderer::popup_images`]), and encodes it into `view` (`surface_pixels(popup.rect, scale).1` pixels)
+     /// over a transparent clear. Submit `encoder` with [`Self::submit`].
+-    pub fn draw(&mut self, gpu: &Gpu, window_atlas: &Atlas, instances: &[Instance], popup: &PopupPaint, scale: f32,
++    pub fn draw(&mut self, gpu: &Gpu, window_atlas: &Atlas, images: &ImageTextures, instances: &[Instance], popup: &PopupPaint, scale: f32,
+         view: &wgpu::TextureView, encoder: &mut wgpu::CommandEncoder) {
+-        self.draw_run(gpu, window_atlas, &instances[popup.range.clone()], popup.rect, scale, view, encoder);
++        self.draw_run(gpu, window_atlas, images, &instances[popup.range.clone()], popup.rect, scale, view, encoder);
+     }
+ 
+     /// [`Self::draw`] for a popup painted at its display's scale (`Split::scaled`): at
+     /// `run.scale`, from the atlas that came with it.
+-    pub fn draw_scaled(&mut self, gpu: &Gpu, (run, atlas): (&ScaledRun, &Atlas), view: &wgpu::TextureView, encoder: &mut wgpu::CommandEncoder) {
+-        self.draw_run(gpu, atlas, &run.instances, run.rect, run.scale, view, encoder);
++    pub fn draw_scaled(&mut self, gpu: &Gpu, (run, atlas): (&ScaledRun, &Atlas), images: &ImageTextures, view: &wgpu::TextureView, encoder: &mut wgpu::CommandEncoder) {
++        self.draw_run(gpu, atlas, images, &run.instances, run.rect, run.scale, view, encoder);
+     }
+ 
+     #[allow(clippy::too_many_arguments)]
+-    fn draw_run(&mut self, gpu: &Gpu, atlas: &Atlas, run: &[Instance], rect: [f32; 4], scale: f32,
++    fn draw_run(&mut self, gpu: &Gpu, atlas: &Atlas, images: &ImageTextures, run: &[Instance], rect: [f32; 4], scale: f32,
+         view: &wgpu::TextureView, encoder: &mut wgpu::CommandEncoder) {
+         let (origin, size) = surface_pixels(rect, scale);
+         shift_into(run, (-origin[0], -origin[1]), &mut self.shifted);
+         self.atlas.remap(atlas, &mut self.shifted);
++        self.renderer.share_images(&gpu.device, images);
+         self.renderer.prepare(&gpu.device, &gpu.queue, &mut self.atlas.atlas, &self.shifted, size);
+         self.renderer.draw(encoder, view, [0.0; 4]);
+     }
+@@ -447,7 +458,9 @@ impl Drop for PopupRenderer {
+     #[allow(unsafe_code)]
+     fn drop(&mut self) {
+         // SAFETY: taken once, here, and not used after.
+-        let renderer = unsafe { std::mem::ManuallyDrop::take(&mut self.renderer) };
++        let mut renderer = unsafe { std::mem::ManuallyDrop::take(&mut self.renderer) };
++        // A spare renderer keeps no texture of the window's.
++        renderer.share_images(&self.key.0, &[]);
+         let key = self.key.clone();
+         SPARE.with_borrow_mut(|s| if s.len() < SPARE_RENDERERS { s.push((key, renderer)); });
+     }
+@@ -522,26 +535,28 @@ impl crate::runtime::RuntimeCore {
+ /// Renders a popup painted at another scale (`Split::scaled`) headless, as
+ /// [`render_offscreen`] does for one at its window's scale.
+ #[cfg(not(target_arch = "wasm32"))]
+-pub fn render_scaled_offscreen(gpu: &Gpu, scaled: (&ScaledRun, &Atlas), srgb_blend: bool) -> (Vec<u8>, (u32, u32)) {
++pub fn render_scaled_offscreen(gpu: &Gpu, scaled: (&ScaledRun, &Atlas), images: &ImageTextures, srgb_blend: bool) -> (Vec<u8>, (u32, u32)) {
+     let size = surface_pixels(scaled.0.rect, scaled.0.scale).1;
+     let target = Offscreen::with_format(&gpu.device, size.0, size.1, wgpu::TextureFormat::Rgba8Unorm);
+     let mut popups = PopupRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, srgb_blend);
+     let mut encoder = gpu.device.create_command_encoder(&Default::default());
+-    popups.draw_scaled(gpu, scaled, &target.view, &mut encoder);
++    popups.draw_scaled(gpu, scaled, images, &target.view, &mut encoder);
+     target.copy(&mut encoder);
+     popups.submit(&gpu.queue, encoder);
+     (target.read(&gpu.device), size)
+ }
+ 
+-/// Renders `popup`, as `rt`'s last frame painted it, headless: RGBA8 rows of its surface and the
++/// Renders `popup`, as `rt`'s last frame painted it, headless, with the images that `window`, the
++/// renderer that draws `rt`'s window, uploads: RGBA8 rows of its surface and the
+ /// surface's size in pixels.
+ #[cfg(not(target_arch = "wasm32"))]
+-pub(crate) fn render_offscreen(gpu: &Gpu, rt: &crate::runtime::RuntimeCore, popup: &PopupPaint) -> (Vec<u8>, (u32, u32)) {
++pub(crate) fn render_offscreen(gpu: &Gpu, rt: &mut crate::runtime::RuntimeCore, window: &mut Renderer, popup: &PopupPaint) -> (Vec<u8>, (u32, u32)) {
+     let size = surface_pixels(popup.rect, rt.env.scale).1;
++    let images = window.popup_images(gpu, &mut rt.images);
+     let target = Offscreen::with_format(&gpu.device, size.0, size.1, wgpu::TextureFormat::Rgba8Unorm);
+     let mut popups = PopupRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, rt.srgb_blend());
+     let mut encoder = gpu.device.create_command_encoder(&Default::default());
+-    popups.draw(gpu, &rt.text.atlas, &rt.instances, popup, rt.env.scale, &target.view, &mut encoder);
++    popups.draw(gpu, &rt.text.atlas, &images, &rt.instances, popup, rt.env.scale, &target.view, &mut encoder);
+     target.copy(&mut encoder);
+     popups.submit(&gpu.queue, encoder);
+     (target.read(&gpu.device), size)
 diff --git a/crates/rune/src/popup_surface/tests.rs b/crates/rune/src/popup_surface/tests.rs
-index 8e07405..f95ec76 100644
+index 8e0740535d96e672d65048f157bc04bfd9956cd2..f95ec764da9c1685d8b199e6b7a0649657129990 100644
 --- a/crates/rune/src/popup_surface/tests.rs
 +++ b/crates/rune/src/popup_surface/tests.rs
 @@ -218,9 +218,9 @@ fn a_second_popup_takes_the_first_ones_renderer_and_draws_the_same() {
@@ -393,135 +517,11 @@ index 8e07405..f95ec76 100644
 +    let next = PopupRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, true);
 +    assert!(!next.renderer.has_images(), "a spare renderer keeps none of the window's textures");
 +}
-diff --git a/crates/rune/src/popup_surface.rs b/crates/rune/src/popup_surface.rs
-index b9109ff..a21e288 100644
---- a/crates/rune/src/popup_surface.rs
-+++ b/crates/rune/src/popup_surface.rs
-@@ -18,7 +18,7 @@
- //!   (`runtime::popup_api`), which hit-tests them at the popup's place in window points.
- //! - What paints out of tree order is drawn by the window, not the popup's surface: a matched
- //!   flight or an `El::raise` inside the popup, and retained exits that paint after the popup.
--//! - Images, native surfaces, videos, `El::cache` layers and text drawn from outlines
-+//! - Native surfaces, videos, `El::cache` layers and text drawn from outlines
- //!   (`FontSmoothing` modes Windfoil draws) are not drawn on a popup's surface.
- //! - A popup whose root starts leaving is marked `exiting`, and `window_instances` leaves it out,
- //!   so a host can close its surface at once and keep the window from drawing its exit.
-@@ -26,7 +26,7 @@
- //!   once; a mask that still can't be copied isn't drawn. Nothing is evicted by age.
- 
- use crate::el::El;
--use crate::render::{Gpu, Instance, KIND_GLYPH, KIND_LAYER, KIND_LAYER_END, KIND_SEGMENT, KIND_TRIANGLE, NO_CLIP, Offscreen, Renderer};
-+use crate::render::{Gpu, Instance, KIND_GLYPH, KIND_IMAGE, KIND_LAYER, KIND_LAYER_END, KIND_SEGMENT, KIND_TRIANGLE, NO_CLIP, Offscreen, Renderer};
- use crate::text::{ATLAS_SIZE, Atlas};
- use std::ops::Range;
- 
-@@ -247,6 +247,11 @@ pub(crate) fn shifted(mut i: Instance, dx: f32, dy: f32) -> Instance {
-         i.radii[0] += dx;
-         i.radii[1] += dy;
-     }
-+    // A placed or tiled image (`El::pixels_wrap`) has its tile's rect in `border`.
-+    if kind == KIND_IMAGE && i.border[2] > 0.0 {
-+        i.border[0] += dx;
-+        i.border[1] += dy;
-+    }
-     if kind == KIND_LAYER && i.border[1] != 0.0 {
-         i.border[2] += dx;
-         i.border[3] += dy;
-@@ -388,6 +393,10 @@ pub struct PopupRenderer {
-     key: (wgpu::Device, wgpu::TextureFormat, bool),
- }
- 
-+/// A window's image pages on the GPU ([`Renderer::popup_images`]). A popup's surface is on the
-+/// window's GPU device and samples the same textures, so its images cost no copy.
-+pub type ImageTextures = [Option<wgpu::Texture>];
-+
- /// How many closed popups' renderers wait for the next popup.
- pub const SPARE_RENDERERS: usize = 2;
- 
-@@ -417,25 +426,27 @@ impl PopupRenderer {
-     }
- 
-     /// Uploads `popup`'s run of `instances`, moved to the surface's origin with its glyphs in
--    /// this atlas, and encodes it into `view` (`surface_pixels(popup.rect, scale).1` pixels)
-+    /// this atlas and its images in the window's textures (`images`,
-+    /// [`Renderer::popup_images`]), and encodes it into `view` (`surface_pixels(popup.rect, scale).1` pixels)
-     /// over a transparent clear. Submit `encoder` with [`Self::submit`].
--    pub fn draw(&mut self, gpu: &Gpu, window_atlas: &Atlas, instances: &[Instance], popup: &PopupPaint, scale: f32,
-+    pub fn draw(&mut self, gpu: &Gpu, window_atlas: &Atlas, images: &ImageTextures, instances: &[Instance], popup: &PopupPaint, scale: f32,
-         view: &wgpu::TextureView, encoder: &mut wgpu::CommandEncoder) {
--        self.draw_run(gpu, window_atlas, &instances[popup.range.clone()], popup.rect, scale, view, encoder);
-+        self.draw_run(gpu, window_atlas, images, &instances[popup.range.clone()], popup.rect, scale, view, encoder);
-     }
- 
-     /// [`Self::draw`] for a popup painted at its display's scale (`Split::scaled`): at
-     /// `run.scale`, from the atlas that came with it.
--    pub fn draw_scaled(&mut self, gpu: &Gpu, (run, atlas): (&ScaledRun, &Atlas), view: &wgpu::TextureView, encoder: &mut wgpu::CommandEncoder) {
--        self.draw_run(gpu, atlas, &run.instances, run.rect, run.scale, view, encoder);
-+    pub fn draw_scaled(&mut self, gpu: &Gpu, (run, atlas): (&ScaledRun, &Atlas), images: &ImageTextures, view: &wgpu::TextureView, encoder: &mut wgpu::CommandEncoder) {
-+        self.draw_run(gpu, atlas, images, &run.instances, run.rect, run.scale, view, encoder);
-     }
- 
-     #[allow(clippy::too_many_arguments)]
--    fn draw_run(&mut self, gpu: &Gpu, atlas: &Atlas, run: &[Instance], rect: [f32; 4], scale: f32,
-+    fn draw_run(&mut self, gpu: &Gpu, atlas: &Atlas, images: &ImageTextures, run: &[Instance], rect: [f32; 4], scale: f32,
-         view: &wgpu::TextureView, encoder: &mut wgpu::CommandEncoder) {
-         let (origin, size) = surface_pixels(rect, scale);
-         shift_into(run, (-origin[0], -origin[1]), &mut self.shifted);
-         self.atlas.remap(atlas, &mut self.shifted);
-+        self.renderer.share_images(&gpu.device, images);
-         self.renderer.prepare(&gpu.device, &gpu.queue, &mut self.atlas.atlas, &self.shifted, size);
-         self.renderer.draw(encoder, view, [0.0; 4]);
-     }
-@@ -447,7 +458,9 @@ impl Drop for PopupRenderer {
-     #[allow(unsafe_code)]
-     fn drop(&mut self) {
-         // SAFETY: taken once, here, and not used after.
--        let renderer = unsafe { std::mem::ManuallyDrop::take(&mut self.renderer) };
-+        let mut renderer = unsafe { std::mem::ManuallyDrop::take(&mut self.renderer) };
-+        // A spare renderer keeps no texture of the window's.
-+        renderer.share_images(&self.key.0, &[]);
-         let key = self.key.clone();
-         SPARE.with_borrow_mut(|s| if s.len() < SPARE_RENDERERS { s.push((key, renderer)); });
-     }
-@@ -521,26 +534,28 @@ impl crate::runtime::RuntimeCore {
- /// Renders a popup painted at another scale (`Split::scaled`) headless, as
- /// [`render_offscreen`] does for one at its window's scale.
- #[cfg(not(target_arch = "wasm32"))]
--pub fn render_scaled_offscreen(gpu: &Gpu, scaled: (&ScaledRun, &Atlas), srgb_blend: bool) -> (Vec<u8>, (u32, u32)) {
-+pub fn render_scaled_offscreen(gpu: &Gpu, scaled: (&ScaledRun, &Atlas), images: &ImageTextures, srgb_blend: bool) -> (Vec<u8>, (u32, u32)) {
-     let size = surface_pixels(scaled.0.rect, scaled.0.scale).1;
-     let target = Offscreen::with_format(&gpu.device, size.0, size.1, wgpu::TextureFormat::Rgba8Unorm);
-     let mut popups = PopupRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, srgb_blend);
-     let mut encoder = gpu.device.create_command_encoder(&Default::default());
--    popups.draw_scaled(gpu, scaled, &target.view, &mut encoder);
-+    popups.draw_scaled(gpu, scaled, images, &target.view, &mut encoder);
-     target.copy(&mut encoder);
-     popups.submit(&gpu.queue, encoder);
-     (target.read(&gpu.device), size)
- }
- 
--/// Renders `popup`, as `rt`'s last frame painted it, headless: RGBA8 rows of its surface and the
-+/// Renders `popup`, as `rt`'s last frame painted it, headless, with the images that `window`, the
-+/// renderer that draws `rt`'s window, uploads: RGBA8 rows of its surface and the
- /// surface's size in pixels.
- #[cfg(not(target_arch = "wasm32"))]
--pub(crate) fn render_offscreen(gpu: &Gpu, rt: &crate::runtime::RuntimeCore, popup: &PopupPaint) -> (Vec<u8>, (u32, u32)) {
-+pub(crate) fn render_offscreen(gpu: &Gpu, rt: &mut crate::runtime::RuntimeCore, window: &mut Renderer, popup: &PopupPaint) -> (Vec<u8>, (u32, u32)) {
-     let size = surface_pixels(popup.rect, rt.env.scale).1;
-+    let images = window.popup_images(gpu, &mut rt.images);
-     let target = Offscreen::with_format(&gpu.device, size.0, size.1, wgpu::TextureFormat::Rgba8Unorm);
-     let mut popups = PopupRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm, rt.srgb_blend());
-     let mut encoder = gpu.device.create_command_encoder(&Default::default());
--    popups.draw(gpu, &rt.text.atlas, &rt.instances, popup, rt.env.scale, &target.view, &mut encoder);
-+    popups.draw(gpu, &rt.text.atlas, &images, &rt.instances, popup, rt.env.scale, &target.view, &mut encoder);
-     target.copy(&mut encoder);
-     popups.submit(&gpu.queue, encoder);
-     (target.read(&gpu.device), size)
 diff --git a/crates/rune/src/render/upload.rs b/crates/rune/src/render/upload.rs
-index 5bb3534..111f39f 100644
+index 9b1343660aada14ed90133a8a60e9676d03f270d..62c3a0f997080c70db2e17bb8ad015489364c4ce 100644
 --- a/crates/rune/src/render/upload.rs
 +++ b/crates/rune/src/render/upload.rs
-@@ -188,6 +188,29 @@ impl Renderer {
+@@ -299,6 +299,31 @@ impl Renderer {
          self.refresh_layer_bindings(device);
      }
  
@@ -544,31 +544,20 @@ index 5bb3534..111f39f 100644
 +            let bind = Self::bind_group(device, &self.bind_layout, &self.globals, self.uber.outlines(), &self.atlas, texture, None);
 +            (texture.clone(), bind)
 +        })).collect();
-+        self.images_changed();
++        self.layers.resize_image_versions(self.images.len());
++        for index in 0..self.images.len() { self.layers.bump_image_version(index); }
++        self.layers.prune_stale_image_bindings();
 +        self.refresh_layer_bindings(device);
 +    }
 +
      /// Drops every uploaded image page's GPU texture and any layer bind groups referencing them.
      /// Returns whether any texture was held. The next `upload_images` recreates textures for pages
      /// still present in `ImageAtlas`.
-diff --git a/crates/rune/src/tooling/headless/frame.rs b/crates/rune/src/tooling/headless/frame.rs
-index a7b0c85..2511383 100644
---- a/crates/rune/src/tooling/headless/frame.rs
-+++ b/crates/rune/src/tooling/headless/frame.rs
-@@ -388,7 +388,7 @@ impl<F: FnMut(FrameShot, Vec<u8>)> FrameHost for HeadlessFrame<'_, '_, F> {
-         // Native popup hosts and their offscreen surfaces exist only off the web.
-         #[cfg(not(target_arch = "wasm32"))]
-         if self.k == s.snap_frame && self.app.rt().popups_hosted() && let Some(path) = &s.args.snap {
--            super::write_popup_frames(s.gpu, self.app.rt(), path);
-+            super::write_popup_frames(s.gpu, &mut s.renderer, self.app.rt_mut(), path);
-         }
-         if self.k == s.snap_frame
-             && let Some(p) = &s.args.tree
 diff --git a/crates/rune/src/tooling/headless.rs b/crates/rune/src/tooling/headless.rs
-index 20e18ab..277186f 100644
+index a47d2d1ba04581d235e5a458bcd651516de0c283..5fa5c8cf0cba5f678de3eb68dfff997991d24f86 100644
 --- a/crates/rune/src/tooling/headless.rs
 +++ b/crates/rune/src/tooling/headless.rs
-@@ -667,12 +667,13 @@ pub(crate) fn virtual_popup_screen(size: (f32, f32), scale: f32, margin: f32) ->
+@@ -806,12 +806,13 @@ pub(crate) fn virtual_popup_screen(size: (f32, f32), scale: f32, margin: f32) ->
  /// transparent), next to the snap, and `<snap>.popups.json`, which lists each popup's name, its
  /// rect in window points (which may lie outside the window) and its frame's file name.
  #[cfg(not(target_arch = "wasm32"))]
@@ -585,11 +574,24 @@ index 20e18ab..277186f 100644
          crate::render::surface_alpha::straight_alpha(&mut px);
          let file = format!("{stem}.popup.{}.png", p.name);
          let path = dir.join(&file);
-diff --git a/crates/rune/src/window/host/draw.rs b/crates/rune/src/window/host/draw.rs
-index 8c22a2b..3e97ffb 100644
---- a/crates/rune/src/window/host/draw.rs
-+++ b/crates/rune/src/window/host/draw.rs
-@@ -736,8 +736,8 @@ impl FrameHost for WindowFrame<'_> {
+diff --git a/crates/rune/src/tooling/headless/frame.rs b/crates/rune/src/tooling/headless/frame.rs
+index 92bcebdbf72e9445e9fcd0d60fab142c718c5bd0..826a4efdffff502337062702d4a58eb6b2e65e5d 100644
+--- a/crates/rune/src/tooling/headless/frame.rs
++++ b/crates/rune/src/tooling/headless/frame.rs
+@@ -701,7 +701,7 @@ impl<F: FnMut(FrameShot, Vec<u8>) -> Result<(), String>> FrameHost for HeadlessF
+         // Native popup hosts and their offscreen surfaces exist only off the web.
+         #[cfg(not(target_arch = "wasm32"))]
+         if self.k == s.snap_frame && self.app.rt().popups_hosted() && let Some(path) = &s.args.snap {
+-            super::write_popup_frames(s.gpu, self.app.rt(), path);
++            super::write_popup_frames(s.gpu, &mut s.renderer, self.app.rt_mut(), path);
+         }
+         if let Some(base) = &s.args.tree {
+             let at_snap = self.k == s.snap_frame;
+diff --git a/crates/rune/src/window/host/draw/frame.rs b/crates/rune/src/window/host/draw/frame.rs
+index 0b1ffbf08ff52f0638eb802d668d7474876e0f9f..1aac5731fbe91bd0b64b1348719538ad92c17cb7 100644
+--- a/crates/rune/src/window/host/draw/frame.rs
++++ b/crates/rune/src/window/host/draw/frame.rs
+@@ -615,8 +615,8 @@ impl FrameHost for WindowFrame<'_> {
          // After the present: the host makes, places and draws the popups' own surfaces, then
          // `Placed`, `InWindow` and what the host saw go to the app's `on_event`.
          let host = &mut *self.host;

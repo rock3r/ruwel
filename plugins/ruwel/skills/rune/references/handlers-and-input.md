@@ -23,10 +23,10 @@ root that `ruwel::track_window_activation` wires, and `Ix::window_active` keeps 
 Every other `El` event builder stores a single `Option<Rc<...>>` callback on the element, and a second call replaces
 the first with no compiler warning:
 
-- Upstream `rune`: `on_press` / `on_press_tx` (same press slot), `on_secondary_press`, `on_click`, `on_drag`, `on_key`,
+- Upstream `rune`: `on_press` / `on_press` (same press slot), `on_secondary_press`, `on_click`, `on_drag`, `on_key`,
   `on_key_up`, `on_layout`, `on_visible`, `on_scroll`
 - **Ruwel patches** ([ruwel-patches.md](ruwel-patches.md)): `on_window_key` **(Ruwel patch)**, `on_key_preview`, `key_layer` /
-  `key_layer_up` **(Ruwel patch)**, `on_mount`, `on_any_press_seen` **(Ruwel patch)**
+  `key_layer_up`, `on_mount`, `on_any_press_seen` **(Ruwel patch)**
 
 For these, combine both actions inside one closure:
 
@@ -34,7 +34,7 @@ For these, combine both actions inside one closure:
 let item = rune::row()
     .key("item")
     .focusable(true)
-    .on_press_tx(|s: &mut AppState, tx| {
+    .on_press(|s: &mut AppState, tx: &mut Tx| {
         tx.instant();
         s.runs += 1;
         s.last_action = Some("item");
@@ -79,13 +79,13 @@ let btn = interactive::<FormState>(btn, "save_btn", true)
 
 ## Button Keyboard Activation (`Space` vs. `Enter`) and `tx.by_keys()`
 
-- **AppKit button rule in Rune:** Focusing an element with `.on_press` / `.on_press_tx` and pressing **Space**
-  (`Key::Text(" ")`) triggers `on_press_tx` with `tx.by_keys() == true`. Pressing **Return** (`Key::Enter`) triggers
-  `.default_button()` in the window, **not** the focused element's `on_press_tx`.
+- **AppKit button rule in Rune:** Focusing an element with `.on_press` / `.on_press` and pressing **Space**
+  (`Key::Text(" ")`) triggers `on_press` with `tx.by_keys() == true`. Pressing **Return** (`Key::Enter`) triggers
+  `.default_button()` in the window, **not** the focused element's `on_press`.
 - **`El` has `.on_key(...)` and `.on_key_up(...)` (there is no `.on_key_down_tx`):** To activate a menu trigger or
   custom button on `Key::Enter` as well, attach `.on_key(|s: &mut S, ev: &KeyEvent, tx| ...)`, ignore repeats with
   `!tx.key_repeat()`, and return `true` when handled.
-- **Distinguish keyboard vs. pointer opens with `tx.by_keys()`:** Inside `on_press_tx` (and `on_key`), `tx.by_keys()` is
+- **Distinguish keyboard vs. pointer opens with `tx.by_keys()`:** Inside `on_press` (and `on_key`), `tx.by_keys()` is
   `true` for keyboard activation and `false` for mouse/touch presses. Use it to highlight and focus the first menu item
   only on keyboard open, and pair menu item dismissal with `tx.return_focus(trigger_key, s.opened_by_keys)`:
 
@@ -105,7 +105,7 @@ let trigger = rune::row()
     .role("button")
     .label("File")
     .focusable(true)
-    .on_press_tx(open_menu)
+    .on_press(open_menu)
     .on_key(|s: &mut MenuState, ev, tx| {
         if matches!(ev.key, rune::Key::Enter) && !tx.key_repeat() {
             open_menu(s, tx);
@@ -141,7 +141,7 @@ On each key-down, patched `rune` routes keys in this exact order:
    tree order, wherever the focus is and even behind a modal. Returning `true` consumes the key. The Layout Inspector
    takes `Escape` with it to cancel pick mode before a modal of the app is dismissed (#560).
 
-1. **Active `El::key_layer` (Ruwel patch):** The last mounted, non-exiting, reachable `key_layer` in tree order
+1. **Active `El::key_layer`:** The last mounted, non-exiting, reachable `key_layer` in tree order
    intercepts keys while focus stays behind a focusable popup.
 2. **Preview pass — `El::on_key_preview`:** Runs from the **outermost ancestor down to the focused
    element** (even when focus is inside a `text_input`). Returning `true` consumes the key before descendants see it.

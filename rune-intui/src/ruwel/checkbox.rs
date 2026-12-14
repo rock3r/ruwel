@@ -104,7 +104,7 @@ fn checkbox_impl<S: HasIx>(comp: &'static str, s: &S, t: &Theme, icons: &Icons, 
     let r = interactive::<S>(r, key.clone(), enabled);
     if !enabled { return r }
     let press = on_click.clone();
-    let r = r.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s) });
+    let r = r.on_press(move |s: &mut S, tx: &mut rune::Tx| { tx.instant(); press(s) });
     // The keyboard, as Compose's `triStateToggleable`.
     on_activation_keys::<S>(r, key, on_click)
 }
@@ -222,7 +222,7 @@ fn radio_impl<S: HasIx>(s: &S, t: &Theme, icons: &Icons, scale: f32, key: impl I
     let r = interactive::<S>(r, key.clone(), enabled);
     if !enabled { return r }
     let press = on_select.clone();
-    let r = r.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s) });
+    let r = r.on_press(move |s: &mut S, tx: &mut rune::Tx| { tx.instant(); press(s) });
     // The keyboard, as Compose's `selectable`, which Jewel's radio buttons use.
     on_activation_keys::<S>(r, key, on_select)
 }

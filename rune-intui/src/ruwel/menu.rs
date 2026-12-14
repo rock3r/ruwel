@@ -246,6 +246,15 @@ impl MenuState {
     pub fn opener_ring(&self) -> bool { self.opener_ring }
 }
 
+/// A keybinding hint's text style: `style`, with Inter named rather than given as the sans family.
+/// Rune 3c430c61 draws keyboard symbols such as `⌘` in a sans text with the system's UI symbol
+/// face (its #4822), whose `⌘` is narrower than Inter's. Jewel draws Inter's own `⌘`, so "⌘C" at
+/// Inter 13 is 22.51 points in CoreText. Rune keeps a named family's own glyphs.
+fn hint_style(style: rune::TextStyle) -> rune::TextStyle {
+    let family = match style.family { rune::Family::Sans => rune::Family::Named(super::fonts::FAMILIES.0), other => other };
+    rune::TextStyle { family, ..style }
+}
+
 /// The keybinding as the item shows it: on macOS Jewel joins its parts with nothing, elsewhere
 /// with `+` (951-956). Ruwel follows the platform it runs on, as Jewel's `hostOs` does.
 fn keybinding_hint(parts: &[&str]) -> String { parts.join(if cfg!(target_os = "macos") { "" } else { "+" }) }
@@ -867,7 +876,7 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
         Entry::Item(_) if lv.any_keybinding => {
             let tint = st.choose(c.keybinding_tint, c.keybinding_tint_disabled, c.keybinding_tint_focused, c.keybinding_tint_pressed,
                 c.keybinding_tint_hovered, c.keybinding_tint);
-            r = r.child(row().pl(im.keybindings_padding.start).child(text(hint.clone()).font(t.body()).rounded_lines().trim_lines().color(tint)));
+            r = r.child(row().pl(im.keybindings_padding.start).child(text(hint.clone()).font(hint_style(t.body())).rounded_lines().trim_lines().color(tint)));
         }
         Entry::Submenu(_) => {
             // The submenu's chevron, tinted as the item's icons are.
@@ -965,7 +974,7 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
             if d.phase == rune::Phase::Down { state_mut(s).set_mode(depth, InputMode::Touch) }
             track_press(s, &press_key, d, tx)
         })
-        .on_press_tx(move |s: &mut S, tx| { tx.instant(); click(s, tx) });
+        .on_press(move |s: &mut S, tx: &mut rune::Tx| { tx.instant(); click(s, tx) });
     let r = r.child(hover_focus(press));
     // Space and Enter, as `selectable` and `clickable` take them: the press on the way down, the
     // click on release while the item still has the focus. Under an open submenu they go to the
@@ -1000,6 +1009,18 @@ fn separator(ms: &MenuStyle) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A keybinding hint keeps Inter's own `⌘`, as Jewel draws it: "⌘C" at Inter 13 is 22.51
+    /// points, 46 device pixels at 2x (Rune 3c430c61's UI symbol face gives 44). The named family
+    /// is still Jewel's Inter, which kerns "Settings" to 100 device pixels, not a system Inter.
+    #[test]
+    fn a_keybinding_hint_draws_jewels_inter() {
+        let _families = rune::text::with_families(crate::ruwel::fonts::FAMILIES.0, crate::ruwel::fonts::FAMILIES.1);
+        let _text = crate::ruwel::fonts::text_system();
+        let style = hint_style(rune::TextStyle::new(26.0, 400.0));
+        let width = |s: &str| rune::text::measure(s, &[], style, None).0;
+        assert_eq!((width("⌘C"), width("⌘X"), width("Settings")), (46.0, 44.0, 100.0), "Inter 13 at 2x");
+    }
     use crate::ruwel::{ButtonKind, Ix, button};
     use rune::{Env, KeyEvent, Mods, Runtime};
 

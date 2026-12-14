@@ -128,7 +128,7 @@ fn link_impl<S: HasIx>(s: &S, t: &Theme, style: &LinkStyle, scale: f32, key: imp
     let r = interactive::<S>(r, key.clone(), enabled);
     if !enabled { return r; }
     let press = on_click.clone();
-    let r = r.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s, tx) });
+    let r = r.on_press(move |s: &mut S, tx: &mut rune::Tx| { tx.instant(); press(s, tx) });
     on_activation_keys_tx::<S>(r, key, on_click)
 }
 

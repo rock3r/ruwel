@@ -1,6 +1,6 @@
 diff --git a/crates/rune/src/native_popup/windows.rs b/crates/rune/src/native_popup/windows.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..d298b9c64422e89179691b4eee23f021da7a3bca
+index 0000000000000000000000000000000000000000..93b1dd8a89bf26b0b202f3e087a6faabde7bd3e7
 --- /dev/null
 +++ b/crates/rune/src/native_popup/windows.rs
 @@ -0,0 +1,655 @@
@@ -393,7 +393,7 @@ index 0000000000000000000000000000000000000000..d298b9c64422e89179691b4eee23f021
 +            }.map_err(|e| destroy(format!("could not create its surface: {e}")))?
 +        };
 +        let size = (at[2].max(1) as u32, at[3].max(1) as u32);
-+        let Some((mut config, translucent)) = crate::window::surface_config(&surface, &gpu.adapter, size, srgb_blend) else {
++        let Some((mut config, translucent)) = crate::window::surface_config(&surface, &gpu.adapter, size, srgb_blend, false) else {
 +            drop(surface);
 +            return Err(destroy("the GPU adapter can't present to the popup window".into()));
 +        };

@@ -107,7 +107,7 @@ fn chip_impl<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, labe
     let b = interactive::<S>(b, key.clone(), enabled);
     if !enabled { return b; }
     let press = on_click.clone();
-    let b = b.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s) });
+    let b = b.on_press(move |s: &mut S, tx: &mut rune::Tx| { tx.instant(); press(s) });
     // The keyboard, as Compose's `clickable`, `toggleable` and `selectable`: Space and Enter activate
     // the chip on release.
     on_activation_keys::<S>(b, key, on_click)

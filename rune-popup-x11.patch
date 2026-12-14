@@ -1,6 +1,6 @@
 diff --git a/crates/rune/src/native_popup/x11.rs b/crates/rune/src/native_popup/x11.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..f265da266950a1bea813382eba85db9a537c9e23
+index 0000000000000000000000000000000000000000..4a5b7aa565106ac1374ddf85a5994d8091defa96
 --- /dev/null
 +++ b/crates/rune/src/native_popup/x11.rs
 @@ -0,0 +1,794 @@
@@ -750,7 +750,7 @@ index 0000000000000000000000000000000000000000..f265da266950a1bea813382eba85db9a
 +        };
 +        let size = (u32::from(w), u32::from(h));
 +        let made = (|| {
-+            let (mut config, translucent) = crate::window::surface_config(&surface, &gpu.adapter, size, srgb_blend)
++            let (mut config, translucent) = crate::window::surface_config(&surface, &gpu.adapter, size, srgb_blend, false)
 +                .ok_or("the GPU adapter can't present to the window")?;
 +            config.alpha_mode = translucent.unwrap_or(wgpu::CompositeAlphaMode::Opaque);
 +            crate::window::configure(&surface, gpu, &config)?;

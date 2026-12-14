@@ -360,7 +360,7 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
         match slot_access.clone() {
             // The press is noted as a press on the input is (`note_press`, through its drag): a
             // press in the field hides a tooltip around it (#285), on a slot too.
-            Some(access) => s.on_press_tx(move |s: &mut S, tx| { tx.instant(); access(s).focused = true })
+            Some(access) => s.on_press(move |s: &mut S, tx: &mut rune::Tx| { tx.instant(); access(s).focused = true })
                 .on_drag(|s: &mut S, d, tx| { tx.instant(); super::interaction::note_press(s, d.phase) }),
             None => s,
         }

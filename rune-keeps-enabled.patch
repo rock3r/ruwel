@@ -1,6 +1,8 @@
+diff --git a/crates/rune/src/el/a11y.rs b/crates/rune/src/el/a11y.rs
+index 51662b9917a3ec029c96c404a4ceadec61728d94..2d9d6f805ccbeae32bf060bda12faa99bfeb1688 100644
 --- a/crates/rune/src/el/a11y.rs
 +++ b/crates/rune/src/el/a11y.rs
-@@ -203,6 +203,8 @@
+@@ -262,6 +262,8 @@ pub(crate) struct A11y {
      pub secure: bool,
      pub checked: Option<Checked>,
      pub disabled: bool,
@@ -9,16 +11,16 @@
      pub hidden: bool,
      /// `El::unselectable`: a web page's mirror leaves this subtree's text out of the selection.
      pub unselectable: bool,
-@@ -212,7 +214,7 @@
+@@ -274,7 +276,7 @@ pub(crate) struct A11y {
  
  impl A11y {
      pub(crate) const EMPTY: A11y = A11y {
 -        level: None, expanded: None, secure: false, checked: None, disabled: false, hidden: false, unselectable: false,
 +        level: None, expanded: None, secure: false, checked: None, disabled: false, keeps_enabled: false, hidden: false, unselectable: false,
-         live: None, more: None,
+         live: None, explicit_group: false, more: None,
      };
  
-@@ -416,6 +418,19 @@
+@@ -531,6 +533,19 @@ impl El {
          }
          self
      }
@@ -38,9 +40,11 @@
      /// Whether users may select more than one item in a `listbox`, `tree`, `grid`, or
      /// `tablist` (ARIA `aria-multiselectable`).
      ///
+diff --git a/crates/rune/src/runtime/input/secondary.rs b/crates/rune/src/runtime/input/secondary.rs
+index a04bd5e7a24e00b977cb9ec87411f531617e85f0..096df5f0e1c26cc459302b473616b3af7efbed6d 100644
 --- a/crates/rune/src/runtime/input/secondary.rs
 +++ b/crates/rune/src/runtime/input/secondary.rs
-@@ -67,10 +67,16 @@
+@@ -73,10 +73,16 @@ impl capture::PointerState {
  
  impl RuntimeCore {
      /// Whether node `i` or any of its ancestors is marked disabled (`El::disabled` or
@@ -53,7 +57,7 @@
 +        let mut kept = false;
 +        for k in std::iter::successors(Some(i), |&p| self.tree.nodes[p].parent) {
 +            let n = &self.tree.nodes[k];
-+            if if kept { n.focus.disabled } else { n.a11y.disabled } { return true; }
++            if if kept { n.focus.get().is_some_and(|f| f.disabled) } else { n.a11y.disabled } { return true; }
 +            kept |= n.a11y.keeps_enabled;
 +        }
 +        false

@@ -1,189 +1,303 @@
-diff --git a/crates/rune-image/src/from_url.rs b/crates/rune-image/src/from_url.rs
-index 274df2d..bb59787 100644
---- a/crates/rune-image/src/from_url.rs
-+++ b/crates/rune-image/src/from_url.rs
-@@ -186,6 +186,7 @@ pub(super) async fn land_in_slices(
-     fetched: Fetched,
-     px: u32,
-     max_raster_px: Option<u32>,
-+    transform: Option<&super::PixelTransform>,
-     keep_going: impl Fn() -> bool,
- ) -> Option<Result<Decoded, ImageError>> {
-     /// About a few milliseconds of mip work on a phone.
-@@ -208,6 +209,7 @@ pub(super) async fn land_in_slices(
-                 Ok(v) => v,
-                 Err(e) => return Some(Err(named(e))),
-             };
-+            let (w, h, bytes, _) = super::transformed((w, h, bytes), None, transform);
-             let decoded = mip_chain_in_slices(w, h, &bytes, keep_going).await?;
-             return Some(decoded.map_err(named));
-         }
-@@ -252,6 +254,7 @@ pub(super) async fn land_in_slices(
-         }
-         Fetched::Animated { .. } => unreachable!(),
-     };
-+    let (w, h, bytes, intrinsic) = super::transformed((w, h, bytes), intrinsic, transform);
-     let mut steps = match super::mips::MipSteps::new(w, h, &bytes) {
-         Ok(steps) => steps,
-         Err(e) => return Some(Err(named(e))),
-diff --git a/crates/rune-image/src/icc_tests.rs b/crates/rune-image/src/icc_tests.rs
-index a5b81ee..7f74aa9 100644
---- a/crates/rune-image/src/icc_tests.rs
-+++ b/crates/rune-image/src/icc_tests.rs
-@@ -189,7 +189,7 @@ fn icc_conversion_preserves_alpha_and_runs_before_premultiplication_and_downsamp
-     // load_scaled() converts to sRGB BEFORE linear-light downsampling.
-     let solid_8x8 = [200u8, 120, 60, 255].repeat(8 * 8);
-     let big_p3_png = encode_png_rgba(8, 8, &solid_8x8, Some(display_p3_icc()));
--    let scaled = decode_scaled(&big_p3_png, 2).unwrap();
-+    let scaled = decode_scaled(&big_p3_png, 2, None).unwrap();
-     assert_eq!((scaled.mips[0].width, scaled.mips[0].height), (2, 2));
-     assert_eq!(scaled.mips[0].pixels, [213u8, 115, 43, 255].repeat(2 * 2));
- }
-diff --git a/crates/rune-image/src/lib.rs b/crates/rune-image/src/lib.rs
-index a5a737c..a27e49e 100644
---- a/crates/rune-image/src/lib.rs
-+++ b/crates/rune-image/src/lib.rs
-@@ -35,6 +35,8 @@ mod shelf;
- mod svg;
- #[cfg(test)]
- mod tests;
-+#[cfg(all(test, not(target_arch = "wasm32")))]
-+mod transform_tests;
- 
- pub use app_icon::app_icon_rgba;
- pub use freedesktop::themed_icon_rgba;
-@@ -215,9 +217,26 @@ impl Image {
+diff --git a/crates/rune-image/src/cache.rs b/crates/rune-image/src/cache.rs
+index 6895ea86a65674cd5a91b437fc8a1bbf435c6db8..8243d9b889593fe11ead4964e77022dbcc4b5714 100644
+--- a/crates/rune-image/src/cache.rs
++++ b/crates/rune-image/src/cache.rs
+@@ -274,6 +274,42 @@ impl ImageCache {
+         self.request(*hash.finalize().as_bytes(), Input::EncodedScaled(bytes, max_px))
      }
- }
  
-+/// Changes a decoded image's pixels, for [`ImageCache::load_transformed`]. It gets the width, the
-+/// height and the straight-alpha sRGB RGBA8 pixels, and returns new ones.
-+pub type PixelTransform = Arc<dyn Fn(u32, u32, Vec<u8>) -> (u32, u32, Vec<u8>) + Send + Sync>;
-+
-+/// `rgba` after `transform`, if there is one. An SVG keeps its document size (`intrinsic`) while
-+/// the transform keeps the pixel size.
-+#[allow(clippy::type_complexity)]
-+fn transformed(
-+    (w, h, rgba): (u32, u32, Vec<u8>),
-+    intrinsic: Option<[f32; 2]>,
-+    transform: Option<&PixelTransform>,
-+) -> (u32, u32, Vec<u8>, Option<[f32; 2]>) {
-+    let Some(transform) = transform else { return (w, h, rgba, intrinsic) };
-+    let (nw, nh, rgba) = transform(w, h, rgba);
-+    (nw, nh, rgba, intrinsic.filter(|_| (nw, nh) == (w, h)))
-+}
-+
- enum Input {
-     Encoded(Arc<[u8]>),
--    EncodedScaled(Arc<[u8]>, u32),
-+    EncodedScaled(Arc<[u8]>, u32, Option<PixelTransform>),
-     Rgba(u32, u32, Arc<[u8]>),
-     Icon(
-         #[cfg_attr(target_arch = "wasm32", allow(dead_code))] std::path::PathBuf,
-@@ -242,7 +261,7 @@ impl Input {
-     fn decode(self) -> Result<Decoded, DecodeFailure> {
-         match self {
-             Input::Encoded(bytes) => decode(&bytes).map_err(DecodeFailure::from),
--            Input::EncodedScaled(bytes, max_px) => decode_scaled(&bytes, max_px).map_err(DecodeFailure::from),
-+            Input::EncodedScaled(bytes, max_px, transform) => decode_scaled(&bytes, max_px, transform.as_ref()).map_err(DecodeFailure::from),
-             Input::Rgba(w, h, bytes) => mip_chain(w, h, &bytes).map_err(DecodeFailure::from),
-             Input::Svg(bytes, px) => svg_rgba_with_size(&bytes, px)
-                 .and_then(|(w, h, intrinsic, bytes)| mip_chain_with_intrinsic(w, h, &bytes, Some(intrinsic)))
-@@ -444,7 +463,26 @@ impl ImageCache {
-         hash.update(b"rune-encoded-scaled\0");
-         hash.update(&max_px.to_le_bytes());
-         hash.update(&bytes);
--        self.request(*hash.finalize().as_bytes(), Input::EncodedScaled(bytes, max_px))
-+        self.request(*hash.finalize().as_bytes(), Input::EncodedScaled(bytes, max_px, None))
-+    }
-+
 +    /// [`ImageCache::load_scaled`], with `transform` run on the decoded pixels: after EXIF
-+    /// orientation, ICC conversion and scaling, and before the mips. An animated source gives its
-+    /// first frame. `key` names the transform: the same bytes, size and key share one handle, so
-+    /// two transforms that give different pixels must have different keys.
++    /// orientation, ICC conversion and scaling, and before the mips. The transform gets sRGB
++    /// pixels: a Display P3 image is converted to sRGB first. An animated source gives its first
++    /// frame. `key` names the transform: the same bytes, size and key share one handle, so two
++    /// transforms that give different pixels must have different keys.
 +    ///
 +    /// The transform runs on a decoder thread; a panic in it fails the image. On web it runs on
 +    /// the main thread, so it must be short.
-+    pub fn load_transformed(&self, bytes: impl Into<Arc<[u8]>>, size_pt: f32, scale: f32, key: &str, transform: PixelTransform) -> Image {
++    pub fn load_transformed(&self, bytes: impl Into<Arc<[u8]>>, size_pt: f32, scale: f32, key: &str, transform: crate::PixelTransform) -> Image {
++        self.load_transformed_with_limits(bytes, size_pt, scale, key, transform, ImageLimits::new())
++    }
++
++    /// [`ImageCache::load_transformed`] under caller-supplied [`ImageLimits`], as
++    /// [`ImageCache::load_scaled_with_limits`] is: larger source limits let a source over the
++    /// default 8192 px decode scaled.
++    pub fn load_transformed_with_limits(
++        &self,
++        bytes: impl Into<Arc<[u8]>>,
++        size_pt: f32,
++        scale: f32,
++        key: &str,
++        transform: crate::PixelTransform,
++        limits: ImageLimits,
++    ) -> Image {
 +        let bytes = bytes.into();
 +        let max_px = scaled_pixels(size_pt, scale);
 +        let mut hash = blake3::Hasher::new();
 +        hash.update(b"rune-encoded-transformed\0");
 +        hash.update(&max_px.to_le_bytes());
++        if !limits.is_default() { hash_limits(&mut hash, limits); }
 +        hash.update(&(key.len() as u64).to_le_bytes());
 +        hash.update(key.as_bytes());
 +        hash.update(&bytes);
-+        self.request(*hash.finalize().as_bytes(), Input::EncodedScaled(bytes, max_px, Some(transform)))
-     }
- 
-     /// SVG or SVGZ bytes rasterized to fit `size_pt` points square at `scale` device pixels per
-@@ -637,7 +675,7 @@ impl ImageCache {
-                         let fetched = from_url::fetch(&url).await;
-                         if !wanted(&weak) { return; }
-                         match fetched {
--                            Ok(fetched) => match from_url::land_in_slices(&url, fetched, px, None, || wanted(&weak)).await {
-+                            Ok(fetched) => match from_url::land_in_slices(&url, fetched, px, None, None, || wanted(&weak)).await {
-                                 Some(res) => res,
-                                 None => return,
-                             },
-@@ -648,18 +686,18 @@ impl ImageCache {
-                         let decoded = from_url::decode_in_browser_animated(&bytes).await;
-                         if !wanted(&weak) { return; }
-                         match decoded {
--                            Ok(fetched) => match from_url::land_in_slices("image", fetched, 0, None, || wanted(&weak)).await {
-+                            Ok(fetched) => match from_url::land_in_slices("image", fetched, 0, None, None, || wanted(&weak)).await {
-                                 Some(res) => res,
-                                 None => return,
-                             },
-                             Err(e) => Err(e),
-                         }.map_err(DecodeFailure::from)
++        self.request(*hash.finalize().as_bytes(), Input::EncodedTransformed(bytes, max_px, transform, limits))
++    }
++
+     /// Like [`ImageCache::load_scaled`], but enforces caller-supplied per-load [`ImageLimits`]
+     /// before decoding the source image and downsampling to `size_pt` at `scale`.
+     pub fn load_scaled_with_limits(
+@@ -622,27 +658,33 @@ impl ImageCache {
+                         }
                      }
--                    Input::EncodedScaled(bytes, max_px) if browser_decodes(&bytes) => {
-+                    Input::EncodedScaled(bytes, max_px, transform) if browser_decodes(&bytes) => {
-                         let decoded = from_url::decode_in_browser(&bytes).await;
-                         if !wanted(&weak) { return; }
-                         match decoded {
--                            Ok(fetched) => match from_url::land_in_slices("image", fetched, max_px, Some(max_px), || wanted(&weak)).await {
-+                            Ok(fetched) => match from_url::land_in_slices("image", fetched, max_px, Some(max_px), transform.as_ref(), || wanted(&weak)).await {
-                                 Some(res) => res,
-                                 None => return,
-                             },
-@@ -752,10 +790,11 @@ fn decode(bytes: &[u8]) -> Result<Decoded, ImageError> {
-     mip_chain(w, h, &rgba)
- }
- 
--fn decode_scaled(bytes: &[u8], max_px: u32) -> Result<Decoded, ImageError> {
-+fn decode_scaled(bytes: &[u8], max_px: u32, transform: Option<&PixelTransform>) -> Result<Decoded, ImageError> {
-     if is_svg(bytes) {
-         let (w, h, intrinsic, rgba) = svg_rgba_with_size(bytes, max_px)?;
--        return mip_chain_with_intrinsic(w, h, &rgba, Some(intrinsic));
-+        let (w, h, rgba, intrinsic) = transformed((w, h, rgba), Some(intrinsic), transform);
-+        return mip_chain_with_intrinsic(w, h, &rgba, intrinsic);
-     }
-     let (w, h, rgba) = if avif::is_avif(bytes) {
-         avif::rgba(bytes)?
-@@ -763,7 +802,7 @@ fn decode_scaled(bytes: &[u8], max_px: u32) -> Result<Decoded, ImageError> {
-         let bytes = if bytes.starts_with(b"icns") { icns_png(bytes)? } else { bytes };
-         decode_still_raster(bytes)?
+                     Input::Encoded(bytes) if browser_decodes(&bytes) => {
+-                        match decode_encoded_in_browser(&bytes, ImageLimits::new(), None, true, &alive).await {
++                        match decode_encoded_in_browser(&bytes, ImageLimits::new(), None, true, None, &alive).await {
+                             Some(res) => res.map_err(DecodeFailure::from),
+                             None => return,
+                         }
+                     }
+                     Input::EncodedLimited(bytes, limits) if browser_decodes(&bytes) => {
+                         let allow_anim = crate::animated::web::allow_browser_animation(None, limits);
+-                        match decode_encoded_in_browser(&bytes, limits, None, allow_anim, &alive).await {
++                        match decode_encoded_in_browser(&bytes, limits, None, allow_anim, None, &alive).await {
+                             Some(res) => res.map_err(DecodeFailure::from),
+                             None => return,
+                         }
+                     }
+                     Input::EncodedScaled(bytes, max_px) if browser_decodes(&bytes) => {
+-                        match decode_encoded_in_browser(&bytes, ImageLimits::new(), Some(max_px), false, &alive).await {
++                        match decode_encoded_in_browser(&bytes, ImageLimits::new(), Some(max_px), false, None, &alive).await {
+                             Some(res) => res.map_err(DecodeFailure::from),
+                             None => return,
+                         }
+                     }
+                     Input::EncodedScaledLimited(bytes, max_px, limits) if browser_decodes(&bytes) => {
+                         let allow_anim = crate::animated::web::allow_browser_animation(Some(max_px), limits);
+-                        match decode_encoded_in_browser(&bytes, limits, Some(max_px), allow_anim, &alive).await {
++                        match decode_encoded_in_browser(&bytes, limits, Some(max_px), allow_anim, None, &alive).await {
++                            Some(res) => res.map_err(DecodeFailure::from),
++                            None => return,
++                        }
++                    }
++                    Input::EncodedTransformed(bytes, max_px, transform, limits) if browser_decodes(&bytes) => {
++                        match decode_encoded_in_browser(&bytes, limits, Some(max_px), false, Some(&transform), &alive).await {
+                             Some(res) => res.map_err(DecodeFailure::from),
+                             None => return,
+                         }
+diff --git a/crates/rune-image/src/decode.rs b/crates/rune-image/src/decode.rs
+index 8f7e9f7578089c9a7e4655c4554e30d2399fbb1a..0165d68e1e67ce599dd61fff3b3e48fba6a01742 100644
+--- a/crates/rune-image/src/decode.rs
++++ b/crates/rune-image/src/decode.rs
+@@ -160,6 +160,7 @@ pub(crate) async fn decode_encoded_in_browser(
+     limits: ImageLimits,
+     max_raster_px: Option<u32>,
+     allow_animation: bool,
++    transform: Option<&crate::PixelTransform>,
+     keep_going: &dyn Fn() -> bool,
+ ) -> Option<Result<Decoded, ImageError>> {
+     let bytes = if bytes.starts_with(b"icns") {
+@@ -170,7 +171,7 @@ pub(crate) async fn decode_encoded_in_browser(
+     } else {
+         bytes
      };
--    let (w, h, rgba) = maybe_downsample_rgba(w, h, rgba, Some(max_px))?;
-+    let (w, h, rgba, _) = transformed(maybe_downsample_rgba(w, h, rgba, Some(max_px))?, None, transform);
-     mip_chain(w, h, &rgba)
+-    from_url::decode_and_land_in_browser("image", bytes, "", limits, max_raster_px, allow_animation, keep_going).await
++    from_url::decode_and_land_in_browser("image", bytes, "", limits, max_raster_px, allow_animation, transform, keep_going).await
  }
  
+ /// Whether anything still holds the image (a handle or its drawn `Pixels`).
+@@ -265,7 +266,7 @@ pub(crate) fn decode_with_limits_alive(
+     limits: ImageLimits,
+     alive: &dyn Fn() -> bool,
+ ) -> Option<Result<Decoded, ImageError>> {
+-    decode_alive(bytes, None, limits, alive)
++    decode_alive(bytes, None, limits, None, alive)
+ }
+ 
+ pub(crate) fn decode_scaled_with_limits_alive(
+@@ -274,13 +275,39 @@ pub(crate) fn decode_scaled_with_limits_alive(
+     limits: ImageLimits,
+     alive: &dyn Fn() -> bool,
+ ) -> Option<Result<Decoded, ImageError>> {
+-    decode_alive(bytes, Some(max_px), limits, alive)
++    decode_alive(bytes, Some(max_px), limits, None, alive)
++}
++
++/// `ImageCache::load_transformed`: [`decode_scaled_with_limits_alive`] with `transform` run on
++/// the scaled straight-alpha sRGB pixels, before the mips.
++pub(crate) fn decode_transformed_alive(
++    bytes: Arc<[u8]>,
++    max_px: u32,
++    transform: &crate::PixelTransform,
++    limits: ImageLimits,
++    alive: &dyn Fn() -> bool,
++) -> Option<Result<Decoded, ImageError>> {
++    decode_alive(bytes, Some(max_px), limits, Some(transform), alive)
++}
++
++/// `rgba` after `transform`, if there is one. An SVG keeps its document size (`intrinsic`) while
++/// the transform keeps the pixel size.
++#[allow(clippy::type_complexity)]
++pub(crate) fn transformed(
++    (w, h, rgba): (u32, u32, Vec<u8>),
++    intrinsic: Option<[f32; 2]>,
++    transform: Option<&crate::PixelTransform>,
++) -> (u32, u32, Vec<u8>, Option<[f32; 2]>) {
++    let Some(transform) = transform else { return (w, h, rgba, intrinsic) };
++    let (nw, nh, rgba) = transform(w, h, rgba);
++    (nw, nh, rgba, intrinsic.filter(|_| (nw, nh) == (w, h)))
+ }
+ 
+ fn decode_alive(
+     bytes: Arc<[u8]>,
+     max_px: Option<u32>,
+     limits: ImageLimits,
++    transform: Option<&crate::PixelTransform>,
+     alive: &dyn Fn() -> bool,
+ ) -> Option<Result<Decoded, ImageError>> {
+     if !alive() { return None; }
+@@ -290,7 +317,8 @@ fn decode_alive(
+             Err(e) => return Some(Err(e)),
+         };
+         if !alive() { return None; }
+-        return Some(mip_chain_with_intrinsic(w, h, &rgba, Some(intrinsic)));
++        let (w, h, rgba, intrinsic) = transformed((w, h, rgba), Some(intrinsic), transform);
++        return Some(mip_chain_with_intrinsic(w, h, &rgba, intrinsic));
+     }
+     let (w, h, rgba, gamut) = if avif::is_avif(&bytes) {
+         let avif_limits = if max_px.is_some() { limits.for_source_decode() } else { limits };
+@@ -340,7 +368,7 @@ fn decode_alive(
+         } else {
+             bytes
+         };
+-        if limits.first_frame_only() || max_px.is_none() || limits.stream_animations_over().is_some() {
++        if transform.is_none() && (limits.first_frame_only() || max_px.is_none() || limits.stream_animations_over().is_some()) {
+             match animated::decode_with_limits(&bytes, max_px, limits, alive) {
+                 animated::AnimatedDecode::Done(res) => return Some(res),
+                 animated::AnimatedDecode::Cancelled => return None,
+@@ -355,6 +383,16 @@ fn decode_alive(
+         }
+     };
+     if !alive() { return None; }
++    // The transform gets sRGB pixels: a Display P3 image is converted first.
++    let (w, h, rgba, gamut) = match transform {
++        Some(_) if gamut == ColorGamut::DisplayP3 => {
++            let mut rgba = rgba;
++            mips::convert_straight_p3_to_srgb(&mut rgba);
++            (w, h, rgba, ColorGamut::Srgb)
++        }
++        _ => (w, h, rgba, gamut),
++    };
++    let (w, h, rgba, _) = transformed((w, h, rgba), None, transform);
+     Some(mip_chain_with_gamut(w, h, &rgba, gamut))
+ }
+ 
+diff --git a/crates/rune-image/src/from_url.rs b/crates/rune-image/src/from_url.rs
+index f826fe32977873545b67a7507b945dc40f5f463b..28acfe147d82373b7ad86ea7c3b34067a263f00c 100644
+--- a/crates/rune-image/src/from_url.rs
++++ b/crates/rune-image/src/from_url.rs
+@@ -144,6 +144,7 @@ pub(super) async fn land_in_slices(
+     px: u32,
+     max_raster_px: Option<u32>,
+     limits: ImageLimits,
++    transform: Option<&super::PixelTransform>,
+     keep_going: impl Fn() -> bool,
+ ) -> Option<Result<Decoded, ImageError>> {
+     /// About a few milliseconds of mip work on a phone.
+@@ -171,6 +172,7 @@ pub(super) async fn land_in_slices(
+     if !keep_going() {
+         return None;
+     }
++    let (w, h, bytes, intrinsic) = super::decode::transformed((w, h, bytes), intrinsic, transform);
+     let mut steps = match super::mips::MipSteps::new(w, h, &bytes) {
+         Ok(steps) => steps,
+         Err(e) => return Some(Err(named(e))),
+@@ -259,9 +261,9 @@ async fn fetch_and_land_in_slices_with_limits(
+     let bytes = reply.get(2).unchecked_into::<js_sys::Uint8Array>().to_vec();
+     if is_svg {
+         wasm_bindgen_futures::JsFuture::from(next_task()).await.ok();
+-        return land_in_slices(url, Fetched::Svg(bytes), svg_px, None, limits, keep_going).await;
++        return land_in_slices(url, Fetched::Svg(bytes), svg_px, None, limits, None, keep_going).await;
+     }
+-    decode_and_land_in_browser(url, &bytes, &mime, limits, max_raster_px, allow_animation, keep_going).await
++    decode_and_land_in_browser(url, &bytes, &mime, limits, max_raster_px, allow_animation, None, keep_going).await
+ }
+ 
+ /// Encoded image bytes decoded by the browser's own codecs, off the main thread, so a web build
+@@ -277,6 +279,7 @@ pub(super) async fn decode_and_land_in_browser(
+     limits: ImageLimits,
+     max_raster_px: Option<u32>,
+     allow_animation: bool,
++    transform: Option<&super::PixelTransform>,
+     keep_going: &dyn Fn() -> bool,
+ ) -> Option<Result<Decoded, ImageError>> {
+     if !keep_going() {
+@@ -325,7 +328,7 @@ pub(super) async fn decode_and_land_in_browser(
+     if let Fetched::Rgba(w, h, _) = &fetched && !limits.fits(*w, *h, 4) {
+         return Some(Err(ImageError(format!("{label}: exceeds pixel budget"))));
+     }
+-    land_in_slices(label, fetched, 0, max_raster_px, limits, keep_going).await
++    land_in_slices(label, fetched, 0, max_raster_px, limits, transform, keep_going).await
+ }
+ 
+ #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+diff --git a/crates/rune-image/src/image.rs b/crates/rune-image/src/image.rs
+index 4379847d99c3cf404c8d942feda804efd4af2368..3f3da94c461e01a2dc120656b2815c3ad43bb730 100644
+--- a/crates/rune-image/src/image.rs
++++ b/crates/rune-image/src/image.rs
+@@ -211,6 +211,8 @@ pub(crate) enum Input {
+     EncodedLimited(Arc<[u8]>, ImageLimits),
+     EncodedScaled(Arc<[u8]>, u32),
+     EncodedScaledLimited(Arc<[u8]>, u32, ImageLimits),
++    /// `ImageCache::load_transformed`.
++    EncodedTransformed(Arc<[u8]>, u32, crate::PixelTransform, ImageLimits),
+     Rgba(u32, u32, Arc<[u8]>),
+     Icon(
+         #[cfg_attr(all(target_arch = "wasm32", target_os = "unknown"), allow(dead_code))] std::path::PathBuf,
+@@ -249,6 +251,7 @@ impl Input {
+             Input::EncodedLimited(bytes, limits) => decode_with_limits_alive(bytes, limits, alive).map(|r| r.map_err(DecodeFailure::from)),
+             Input::EncodedScaled(bytes, max_px) => decode_scaled_with_limits_alive(bytes, max_px, ImageLimits::new(), alive).map(|r| r.map_err(DecodeFailure::from)),
+             Input::EncodedScaledLimited(bytes, max_px, limits) => decode_scaled_with_limits_alive(bytes, max_px, limits, alive).map(|r| r.map_err(DecodeFailure::from)),
++            Input::EncodedTransformed(bytes, max_px, transform, limits) => crate::decode::decode_transformed_alive(bytes, max_px, &transform, limits, alive).map(|r| r.map_err(DecodeFailure::from)),
+             Input::Rgba(w, h, bytes) => Some(mip_chain(w, h, &bytes).map_err(DecodeFailure::from)),
+             Input::Svg(bytes, px) => {
+                 let (w, h, intrinsic, rgba) = match svg_rgba_with_size(&bytes, px) {
+diff --git a/crates/rune-image/src/lib.rs b/crates/rune-image/src/lib.rs
+index f4c10a0a9efcff27ce938acafc73984be8687954..29d61456c28c2e2628d9687f62099bb0fadc1404 100644
+--- a/crates/rune-image/src/lib.rs
++++ b/crates/rune-image/src/lib.rs
+@@ -45,6 +45,8 @@ mod slots;
+ mod svg;
+ #[cfg(test)]
+ mod tests;
++#[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
++mod transform_tests;
+ 
+ pub use animated::AnimationControl;
+ pub use app_icon::app_icon_rgba;
+@@ -106,6 +108,10 @@ pub(crate) const MAX_ALLOC: u64 = 256 * 1024 * 1024;
+ 
+ pub type ImageId = [u8; 32];
+ 
++/// Changes a decoded image's pixels, for [`ImageCache::load_transformed`]. It gets the width, the
++/// height and the straight-alpha sRGB RGBA8 pixels, and returns new ones.
++pub type PixelTransform = Arc<dyn Fn(u32, u32, Vec<u8>) -> (u32, u32, Vec<u8>) + Send + Sync>;
++
+ /// Colour gamut of a decoded image's stored 8-bit pixels.
+ ///
+ /// All variants share the sRGB transfer curve so hardware `Rgba8UnormSrgb` sampling and
 diff --git a/crates/rune-image/src/transform_tests.rs b/crates/rune-image/src/transform_tests.rs
 new file mode 100644
-index 0000000..0d38206
+index 0000000000000000000000000000000000000000..53395bbc25cec8e0ecdfff11f9aee0ba6ddeb29b
 --- /dev/null
 +++ b/crates/rune-image/src/transform_tests.rs
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,105 @@
 +use super::*;
++use std::sync::Mutex;
 +
 +fn cache() -> ImageCache { ImageCache::new(Arc::new(|| {})) }
 +
 +fn png(w: u32, h: u32, rgba: [u8; 4]) -> Vec<u8> {
 +    let mut out = std::io::Cursor::new(Vec::new());
-+    image::RgbaImage::from_pixel(w, h, image::Rgba(rgba)).write_to(&mut out, image::ImageFormat::Png).unwrap();
++    ::image::RgbaImage::from_pixel(w, h, ::image::Rgba(rgba)).write_to(&mut out, ::image::ImageFormat::Png).unwrap();
 +    out.into_inner()
 +}
 +
@@ -226,9 +340,9 @@ index 0000000..0d38206
 +    let again = cache.load_transformed(bytes.clone(), 8.0, 1.0, "a", swap());
 +    let b = cache.load_transformed(bytes.clone(), 8.0, 1.0, "b", swap());
 +    let small = cache.load_transformed(bytes, 4.0, 1.0, "a", swap());
-+    assert!(Arc::ptr_eq(&a.0, &again.0), "same bytes, size and key share a handle");
++    assert!(Arc::ptr_eq(a.state(), again.state()), "same bytes, size and key share a handle");
 +    for other in [&plain, &b, &small] {
-+        assert!(!Arc::ptr_eq(&a.0, &other.0));
++        assert!(!Arc::ptr_eq(a.state(), other.state()));
 +    }
 +}
 +
@@ -236,9 +350,9 @@ index 0000000..0d38206
 +fn an_animation_gives_its_transformed_first_frame() {
 +    let mut gif = Vec::new();
 +    {
-+        let delay = image::Delay::from_numer_denom_ms(100, 1);
-+        let frame = |c| image::Frame::from_parts(image::RgbaImage::from_pixel(8, 4, image::Rgba(c)), 0, 0, delay);
-+        image::codecs::gif::GifEncoder::new(&mut gif).encode_frames([frame([255, 0, 0, 255]), frame([0, 255, 0, 255])]).unwrap();
++        let delay = ::image::Delay::from_numer_denom_ms(100, 1);
++        let frame = |c| ::image::Frame::from_parts(::image::RgbaImage::from_pixel(8, 4, ::image::Rgba(c)), 0, 0, delay);
++        ::image::codecs::gif::GifEncoder::new(&mut gif).encode_frames([frame([255, 0, 0, 255]), frame([0, 255, 0, 255])]).unwrap();
 +    }
 +    let image = cache().load_transformed(gif, 8.0, 1.0, "swap", swap());
 +    assert_eq!(image.wait(), Ok([8, 4]));
@@ -265,4 +379,19 @@ index 0000000..0d38206
 +    assert!(cache.load_transformed(bytes.clone(), 8.0, 1.0, "panic", Arc::new(|_, _, _| panic!("bug"))).wait().is_err());
 +    assert!(cache.load_transformed(bytes.clone(), 8.0, 1.0, "short", Arc::new(|w, h, _| (w, h, vec![0; 4]))).wait().is_err());
 +    assert!(cache.load_transformed(bytes, 8.0, 1.0, "ok", swap()).wait().is_ok(), "a later image still decodes");
++}
++
++/// A source over the default 8192 px a side decodes scaled under larger source limits, and runs
++/// the transform on the scaled pixels.
++#[test]
++fn a_large_source_runs_the_transform_under_larger_limits() {
++    let cache = cache();
++    let limits = ImageLimits::new().with_max_source_side(32_768).with_max_source_pixels(16_384 * 16_384);
++    let bytes = png(12_000, 64, [200, 100, 50, 255]);
++    assert!(cache.load_transformed(bytes.clone(), 1024.0, 1.0, "swap", swap()).wait().is_err(), "the default limit holds");
++    let image = cache.load_transformed_with_limits(bytes, 1024.0, 1.0, "swap", swap(), limits);
++    assert_eq!(image.wait(), Ok([1024, 5]));
++    let first = &image.decoded().unwrap().unwrap().mips[0].pixels[..4];
++    let want = mip_chain(1, 1, &[50, 100, 200, 255]).unwrap();
++    assert!(first.iter().zip(&want.mips[0].pixels[..4]).all(|(a, b)| a.abs_diff(*b) <= 2), "swapped: {first:?}");
 +}

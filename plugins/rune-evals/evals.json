@@ -74,7 +74,7 @@
       "files": ["files/menu_button.rs"],
       "expectations": [
         "Uses real `El::on_key` (guarding `!tx.key_repeat()`, not nonexistent `.on_key_down_tx`) so `Key::Enter` activates `menu_trigger` alongside `Space`",
-        "Uses `tx.by_keys()` so both `Space` (`on_press_tx`) and `Enter` (`on_key`) mark keyboard opens and mouse clicks leave `highlighted` as `None`",
+        "Uses `tx.by_keys()` so both `Space` (`on_press`) and `Enter` (`on_key`) mark keyboard opens and mouse clicks leave `highlighted` as `None`",
         "Uses `tx.return_focus(\"menu_trigger\", s.opened_by_keys)` when closing `Rename` and `Delete...` so mouse opens do not force a focus ring and `confirm_dialog`'s `.autofocus()` keeps focus",
         "Produces valid Rust code that compiles cleanly"
       ]
@@ -102,7 +102,7 @@
         "Replaces `on_key` on `search.container` with real `El::on_key_preview` (not nonexistent `.on_key_capture`) so the outer container consumes the first `Escape` before focused descendants",
         "Checks `d.cancelled()` on `Phase::Up` inside `on_drag` to restore `drag_start_w` instead of committing cancelled drags",
         "Runs an initial `rt.frame(0.0)` before `rt.find(\"open_btn\")` and advances frames using `moving || rt.wake_deadline().is_some()` (not nonexistent `rt.next_wake()`)",
-        "Accurately identifies `trim_lines`, `on_focus_change`, and `on_key_preview` as coming from Ruwel's Rune patches without misclassifying upstream methods (`on_press_tx`, `single_line`)"
+        "Accurately identifies `trim_lines`, `on_focus_change`, and `on_key_preview` as coming from Ruwel's Rune patches without misclassifying upstream methods (`on_press`, `single_line`)"
       ]
     }
   ]

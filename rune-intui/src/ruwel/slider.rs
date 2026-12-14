@@ -137,10 +137,20 @@ pub fn slider<S: HasIx>(s: &S, t: &Theme, key: impl Into<UiKey>, label: impl Int
                         d.data = moved.signum();
                     }
                     s.ix_mut().pressed = Some(key.clone());
-                    on_change(s, value_at(d.x - MOUSE_SLOP * d.data, width, thumb_w, range));
+                    let next = value_at(d.x - MOUSE_SLOP * d.data, width, thumb_w, range);
+                    // The thumb follows the pointer, so in Jewel it stays hovered while it is
+                    // dragged. Rune 3c430c61 lights no hover while the drag holds the pointer (its
+                    // #4150), and the drag is on the thumb's parent: the slider says it here, and
+                    // Rune's own hover takes over again when the pointer comes up.
+                    let x0 = (width - thumb_w) * fraction(next, range);
+                    let over = (x0..=x0 + thumb_w).contains(&d.x) && (bw..=bw + thumb_h).contains(&d.y);
+                    let ix = s.ix_mut();
+                    if over { ix.hovered = Some(key.clone()) } else if ix.hovered.as_deref() == Some(&key) { ix.hovered = None }
+                    on_change(s, next);
                 }
                 rune::Phase::Up => {
                     if s.ix().pressed.as_deref() == Some(&key) { s.ix_mut().pressed = None }
+                    if d.data != 0.0 && s.ix().hovered.as_deref() == Some(&key) { s.ix_mut().hovered = None }
                     // Jewel's `gestureEndAction` focuses the slider after a tap and when a drag
                     // stops, a cancelled drag too, but not after a cancelled tap.
                     if !d.cancelled() || d.data != 0.0 { tx.focus(key.as_str(), false) }
@@ -357,6 +367,24 @@ mod tests {
         step(&mut rt, |rt| rt.update(|s, _| s.enabled = true));
         let st = rt.state.ix.state("sl", true);
         assert_eq!((st.pressed, st.focused), (false, false));
+    }
+
+    /// The thumb stays hovered while it is dragged, as Jewel's does, though Rune lights no hover
+    /// while a drag holds the pointer; after the drag, Rune's hover says it again.
+    #[test]
+    fn a_dragged_thumb_stays_hovered() {
+        let mut rt = runtime();
+        let y = rt.find("sl").unwrap().1;
+        step(&mut rt, |rt| { rt.pointer_move(x_of(0.5), y); rt.pointer_down(x_of(0.5), y); });
+        assert_eq!(rt.state.ix.hovered.as_deref(), Some("sl"), "the pointer is on the thumb");
+        step(&mut rt, |rt| rt.pointer_move(x_of(0.7), y));
+        assert_eq!(rt.state.ix.hovered.as_deref(), Some("sl"), "the thumb follows the pointer");
+        step(&mut rt, |rt| rt.pointer_move(x_of(0.7), y + 60.0));
+        assert_eq!(rt.state.ix.hovered.as_deref(), None, "the pointer has left the thumb");
+        step(&mut rt, |rt| rt.pointer_move(x_of(0.8), y));
+        step(&mut rt, |rt| rt.pointer_up(x_of(0.8), y));
+        step(&mut rt, |rt| rt.pointer_move(x_of(0.8) - MOUSE_SLOP, y));
+        assert_eq!((rt.state.ix.pressed.as_deref(), rt.state.ix.hovered.as_deref()), (None, Some("sl")), "Rune's hover after the drag");
     }
 
     /// A click sets the value under the pointer when the pointer comes up, and finishes once. A

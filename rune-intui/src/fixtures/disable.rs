@@ -22,7 +22,7 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
     let t = &Theme::light();
     // The toggle takes no focus, as the oracle's tap-only text, and lands at once, as Compose does.
     let enable = el().key("dis_enable").child(text("Enable").font(t.body()).rounded_lines().trim_lines().color(t.content_color))
-        .on_press_tx(|s: &mut State, tx| { tx.instant(); s.enabled = true }).preserve_focus_on_press(true);
+        .on_press(|s: &mut State, tx: &mut rune::Tx| { tx.instant(); s.enabled = true }).preserve_focus_on_press(true);
     col().w_full().h_full().fill(t.global_colors.panel_background).padding(12.0).gap(8.0).items_start()
         .role("none").on_press(|_: &mut State| {}).preserve_focus_on_press(true)
         // Compose's `onPreviewKeyEvent` on the column: keys while a control inside has the focus.

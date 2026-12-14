@@ -619,7 +619,7 @@ fn nav_row(&NavRow { t, i, selected, hovered }: &NavRow) -> El {
         else if hovered { Some(if t.is_dark { p.gray(3) } else { p.gray(12) }) } else { None };
     let mut r = row().key(key).role("tab").label(SECTIONS[i]).checked(selected).h(28.0).px(10.0).radius(4.0).center_y()
         .child(text(SECTIONS[i]).font(t.body()).rounded_lines().trim_lines().color(t.content_color))
-        .on_press_tx(move |s: &mut App, tx| {
+        .on_press(move |s: &mut App, tx: &mut rune::Tx| {
             tx.instant();
             go_to(s, i, tx);
         });
@@ -671,7 +671,7 @@ fn title_bar(s: &App, t: &Theme, scale: f32) -> El {
     let mut theme = row().key("tb_theme").role("button").label(next).focusable(true).no_focus_ring()
         .size(30.0, 30.0).radius(4.0).center()
         .child(icon(s, if s.mode == Mode::Dark { "expui/meetNewUi/darkTheme.svg" } else { "expui/meetNewUi/lightTheme.svg" }, dark_icons, 20.0, scale))
-        .on_press_tx(|s: &mut App, tx| { tx.instant(); s.mode = match s.mode { Mode::Light => Mode::LightHeader, Mode::LightHeader => Mode::Dark, Mode::Dark => Mode::Light } });
+        .on_press(|s: &mut App, tx: &mut rune::Tx| { tx.instant(); s.mode = match s.mode { Mode::Light => Mode::LightHeader, Mode::LightHeader => Mode::Dark, Mode::Dark => Mode::Light } });
     // Jewel's title bar icon button style (its hovered and pressed colours are swapped; see
     // docs/JEWEL_FINDINGS.md). Ruwel follows Jewel.
     let ib = &tb.icon_button_style.colors;
@@ -1467,7 +1467,7 @@ fn weekday_rows(s: &App, t: &Theme) -> El {
     col().pt(8.0).pb(8.0).w_full().children(WEEKDAYS.iter().enumerate().map(|(i, &(key, label))| {
         let mut r = row().key(key).label(label).w_full().h(24.0).pl(8.0).pr(8.0).center_y()
             .child(text(label).font(t.body()).rounded_lines().trim_lines().color(t.content_color))
-            .on_press_tx(move |s: &mut App, tx| { tx.instant(); s.combo_choice = i; s.combo_open = false });
+            .on_press(move |s: &mut App, tx: &mut rune::Tx| { tx.instant(); s.combo_choice = i; s.combo_open = false });
         if let Some(bg) = t.simple_list_item.colors.background_for(i == s.combo_choice, true) { r = r.fill(bg) }
         r
     }))

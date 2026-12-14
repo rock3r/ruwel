@@ -1,5 +1,5 @@
 diff --git a/crates/rune-text/src/layout/line_metrics.rs b/crates/rune-text/src/layout/line_metrics.rs
-index c92b5710fb6f6ffab53fab4b98e35036cba2ea7e..2333e6f93c70d5a35e1e8531754b54cb215633e2 100644
+index aea7f5c4e0e431160c2744670b054e57fd61e616..a5e6be82827c481534823713aa4f96cc25ab012b 100644
 --- a/crates/rune-text/src/layout/line_metrics.rs
 +++ b/crates/rune-text/src/layout/line_metrics.rs
 @@ -7,10 +7,12 @@ use rune_core::tok::TextStyle;
@@ -16,12 +16,12 @@ index c92b5710fb6f6ffab53fab4b98e35036cba2ea7e..2333e6f93c70d5a35e1e8531754b54cb
 +    crate::whole_pixel_widths::round_width(px, crate::whole_pixel_widths::whole_pixel_widths())
  }
  
- /// Layout height in device px: whole lines at the style's line height (an empty text still
+ /// Whether `l` carries text bytes or inline boxes rather than Parley's synthetic empty-string
 diff --git a/crates/rune-text/src/lib.rs b/crates/rune-text/src/lib.rs
-index 63336b48ebc5949af50c51502fc772990c04b041..768dd5aeebe0d593e6f742f1794f65f5893b8980 100644
+index fe6cc376b74fc462a7c122d9829566d2206499e2..649927cc36a5faf7fd13dc93320d6584bf8676e5 100644
 --- a/crates/rune-text/src/lib.rs
 +++ b/crates/rune-text/src/lib.rs
-@@ -27,6 +27,8 @@ mod atlas;
+@@ -25,6 +25,8 @@ mod atlas;
  mod block;
  mod direction;
  #[doc(hidden)]
@@ -75,7 +75,7 @@ index 0000000000000000000000000000000000000000..3aeabc8da1c812f1e3fd07661d07bf75
 +    }
 +}
 diff --git a/crates/rune/src/text.rs b/crates/rune/src/text.rs
-index 022414e20a86493a739960e497974d85336ccc37..87d6416f9fa5a4349955c2a1fd9db097de2c84a4 100644
+index 08cc87ac0c0a96f51e4cf100069c3a12055690c0..73386dbde99d401df77edb3388295cb7bf5c676b 100644
 --- a/crates/rune/src/text.rs
 +++ b/crates/rune/src/text.rs
 @@ -2,6 +2,8 @@
@@ -85,5 +85,5 @@ index 022414e20a86493a739960e497974d85336ccc37..87d6416f9fa5a4349955c2a1fd9db097
 +/// Named, not only through the glob above, so the tools that read Rune's sources find it.
 +pub use rune_text::set_whole_pixel_widths;
  
- #[cfg(not(target_arch = "wasm32"))]
- #[doc(hidden)]
+ // The CoreText comparison harness (its test, and `--example coretext_compare`) is a development
+ // tool: `text-compare` builds it into an app on request, and tests always have it.

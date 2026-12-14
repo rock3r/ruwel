@@ -1,10 +1,10 @@
 diff --git a/crates/rune-image/src/place.rs b/crates/rune-image/src/place.rs
-index 477d35f62..a9a4e10f6 100644
+index ec58ac9f993a719206f8d6636d0c4d46e3a7c2e9..f3fab1e10d2344e0e4c39d07e541bbee7e29aca4 100644
 --- a/crates/rune-image/src/place.rs
 +++ b/crates/rune-image/src/place.rs
-@@ -14,6 +14,30 @@ pub enum SurfaceFit {
-     #[default]
-     Fit,
+@@ -20,6 +20,30 @@ pub enum SurfaceFit {
+     /// Scales uniformly so the entire element is covered, cropping any overflow
+     /// (`object-fit: cover`).
      Fill,
 +    /// As wide as the node: the image may overflow above and below, or leave room there.
 +    /// Compose's `ContentScale.FillWidth`.
@@ -32,25 +32,8 @@ index 477d35f62..a9a4e10f6 100644
 +    }
  }
  
- /// How an image scales when its drawn size differs from its source texels (`El::image_filter`).
-@@ -96,11 +120,7 @@ pub fn image_rect(node: [f32; 4], source: [u32; 2], fit: SurfaceFit, place: Surf
-     let scale = if place.unscaled {
-         1.0
-     } else {
--        let (a, b) = (node[2] / sw, node[3] / sh);
--        match fit {
--            SurfaceFit::Fit => a.min(b),
--            SurfaceFit::Fill => a.max(b),
--        }
-+        fit.scale([node[2], node[3]], [sw, sh])
-     };
-     let [kx, ky] = place.share();
-     let (w, h) = (sw * scale, sh * scale);
-diff --git a/crates/rune-image/src/pixels.rs b/crates/rune-image/src/pixels.rs
-index c2dfd94c0..739ee8800 100644
---- a/crates/rune-image/src/pixels.rs
-+++ b/crates/rune-image/src/pixels.rs
-@@ -425,10 +425,12 @@ impl Pixels {
+ impl SurfaceFit {
+@@ -293,10 +317,12 @@ impl SurfacePlace {
  }
  
  /// Where an image of `size` texels draws in `rect` ([x, y, w, h], device pixels) and which window
@@ -67,7 +50,7 @@ index c2dfd94c0..739ee8800 100644
  #[doc(hidden)]
  pub fn fit(
      fit: Option<SurfaceFit>,
-@@ -468,38 +470,33 @@ pub fn fit_in(
+@@ -352,15 +378,7 @@ pub fn fit_in_exact(
              std::array::from_fn(|i| exact[i] + (snapped[i] - exact[i]) * u)
          }
      };
@@ -80,17 +63,14 @@ index c2dfd94c0..739ee8800 100644
 -        return (blend(exact, snapped), [x0, y0, x1, y1]);
 -    }
 -    if fit == Some(SurfaceFit::Fit) {
--        let k = (w / iw).min(h / ih);
--        let (min_w, min_h) = (w.min(1.0), h.min(1.0));
--        let (dw, dh) = ((iw * k).clamp(min_w, w), (ih * k).clamp(min_h, h));
--        let exact = [x + (w - dw) * kx, y + (h - dh) * ky, dw, dh];
--        if u <= 0.0 {
--            return (exact, whole);
--        }
--        let (sw, sh) = ((iw * k).round().clamp(min_w, w), (ih * k).round().clamp(min_h, h));
--        let snapped = [x + ((w - sw) * kx).round(), y + ((h - sh) * ky).round(), sw, sh];
--        return (blend(exact, snapped), whole);
--    }
++    if fit == Some(SurfaceFit::Fit) && !place.unscaled {
+         let (we, he) = if exact_size[0].is_finite()
+             && exact_size[1].is_finite()
+             && exact_size[0] > 0.0
+@@ -389,18 +407,33 @@ pub fn fit_in_exact(
+         let snapped = [x + ((w - sw) * kx).round(), y + ((h - sh) * ky).round(), sw, sh];
+         return (blend(exact, snapped), whole);
+     }
 -    let k = (w / iw).max(h / ih);
 +    let Some(fit) = fit else { return (rect, whole) };
 +    // An unscaled place draws one texel per pixel, as Compose's `ContentScale.None`.
@@ -131,16 +111,31 @@ index c2dfd94c0..739ee8800 100644
 +    (blend(exact.0, snapped.0), crop)
  }
  
- struct Slot {
-diff --git a/crates/rune-image/src/pixels_tests.rs b/crates/rune-image/src/pixels_tests.rs
-index f3b08ceaf..5d2faf7a9 100644
---- a/crates/rune-image/src/pixels_tests.rs
-+++ b/crates/rune-image/src/pixels_tests.rs
-@@ -808,3 +808,35 @@ fn empty_middle_shelf_page_frees_buffer_and_reuses_cleanly() {
-     assert_eq!(atlas.place(&p2, [64.0; 2]), Some(p2_placed));
-     assert_eq!(&atlas.pages[2].data[..4], &[200, 100, 50, 255]);
- }
-+
+ /// Device-pixel placement `(rect, crop)` for `element_size` logical points at display scale
+@@ -492,11 +525,7 @@ pub fn image_rect(node: [f32; 4], source: [u32; 2], fit: SurfaceFit, place: Surf
+     let scale = if place.unscaled {
+         1.0
+     } else {
+-        let (a, b) = (node[2] / sw, node[3] / sh);
+-        match fit {
+-            SurfaceFit::Fit => a.min(b),
+-            SurfaceFit::Fill => a.max(b),
+-        }
++        fit.scale([node[2], node[3]], [sw, sh])
+     };
+     let [kx, ky] = place.share();
+     let (w, h) = (sw * scale, sh * scale);
+diff --git a/crates/rune-image/src/place_tests.rs b/crates/rune-image/src/place_tests.rs
+index bf67d39fccb1b3865b79b29936fbb22aee4d72e2..314be9fe3e1c01a29dc6fc8f27d5d2f0ee0ee23d 100644
+--- a/crates/rune-image/src/place_tests.rs
++++ b/crates/rune-image/src/place_tests.rs
+@@ -479,4 +479,35 @@ fn fit_in_exact_eliminates_snap_slivers_and_jitter() {
+             ([10.0, 35.0, 40.0, 10.0], whole),
+         );
+     }
+-}
+\ No newline at end of file
++}
 +/// Compose's content scales (`ContentScale.FillWidth`, `FillHeight` and `Inside`), and the whole
 +/// device pixels Compose rounds a scaled image's size and offset to, for `Fill` as for `Fit`. The
 +/// image is 160 by 96 texels.
@@ -173,32 +168,29 @@ index f3b08ceaf..5d2faf7a9 100644
 +    near(at(Inside, [0.0, 0.0, 144.0, 80.0]), at(Fit, [0.0, 0.0, 144.0, 80.0]), "inside, smaller box");
 +}
 diff --git a/crates/rune/src/runtime/web/export.rs b/crates/rune/src/runtime/web/export.rs
-index 10f0e4019..17629680f 100644
+index 4fb2d5af70593c86e2184366c7228612bdf6bf22..100c65eb7b01d8199214d4f0a9ee445847118e2a 100644
 --- a/crates/rune/src/runtime/web/export.rs
 +++ b/crates/rune/src/runtime/web/export.rs
-@@ -149,6 +149,15 @@ impl RuntimeCore {
-                 None => "fill",
-                 Some(crate::SurfaceFit::Fit) => "contain",
-                 Some(crate::SurfaceFit::Fill) => "cover",
-+                Some(crate::SurfaceFit::Inside) => "scale-down",
-+                // CSS has no fit to one axis. At this size the image either shows whole or covers
-+                // the element, which `contain` or `cover` say; `cover` while its size is unknown.
-+                Some(fit @ (crate::SurfaceFit::FillWidth | crate::SurfaceFit::FillHeight)) => {
-+                    let (iw, ih) = pixels.map_or((0, 0), |p| p.size());
-+                    let (node, image) = ([x1 - x0, y1 - y0], [iw as f32, ih as f32]);
-+                    let whole = iw > 0 && ih > 0 && fit.scale(node, image) <= crate::SurfaceFit::Fit.scale(node, image);
-+                    if whole { "contain" } else { "cover" }
-+                }
+@@ -301,9 +301,10 @@ impl RuntimeCore {
+         }
+         if tag == "img" {
+             let fit = if let Some(w) = web_img {
+-                crate::web_image::css_fit(w.fit, n.vis.cold.surface_place.unscaled)
++                crate::web_image::css_fit(w.fit, n.vis.cold.surface_place.unscaled, None)
+             } else {
+-                crate::web_image::css_fit(n.vis.cold.pixels_fit, n.vis.cold.surface_place.unscaled)
++                let sizes = pixels.map(|p| p.size()).map(|(iw, ih)| ([x1 - x0, y1 - y0], [iw as f32, ih as f32]));
++                crate::web_image::css_fit(n.vis.cold.pixels_fit, n.vis.cold.surface_place.unscaled, sizes)
              };
              decls.push(("object-fit", fit.into()));
-             if n.vis.cold.image_filter == crate::ImageFilter::Nearest {
+             let pos = crate::web_image::css_position(n.vis.cold.surface_place.anchor);
 diff --git a/crates/rune/src/runtime/web/export/tests.rs b/crates/rune/src/runtime/web/export/tests.rs
-index af7ba04a7..97e19531f 100644
+index 5f890299b4bc1b23d0cc27275a082f9fc7c39306..5a5184e97769210a4a3dac799257e23dfd1fb49c 100644
 --- a/crates/rune/src/runtime/web/export/tests.rs
 +++ b/crates/rune/src/runtime/web/export/tests.rs
-@@ -357,3 +357,35 @@ fn html_export_emits_background_for_pixels_tile_and_wrap() {
-     assert!(!mirrored.decls.iter().any(|d| d.0 == "image-rendering"), "{:?}", mirrored.decls);
-     assert_eq!(plain.tag, "img");
+@@ -820,3 +820,35 @@ fn html_export_preserves_inert_layout_box_for_non_secure_text_fields() {
+     let opened = base_body.matches('<').count() - base_body.matches("</").count();
+     assert_eq!(opened, base_body.matches("</").count(), "every element closes: {base_body}");
  }
 +
 +/// `FillWidth` and `FillHeight` have no `object-fit` of their own: at the element's size the image
@@ -232,3 +224,42 @@ index af7ba04a7..97e19531f 100644
 +    let fit = |key: &str| nodes.iter().find(|n| n.path.ends_with(key)).expect(key).decls.iter().find(|d| d.0 == "object-fit").map(|d| d.1.clone());
 +    assert_eq!([fit("wide"), fit("tall"), fit("high")], [Some("cover".into()), Some("contain".into()), Some("cover".into())]);
 +}
+diff --git a/crates/rune/src/web_image.rs b/crates/rune/src/web_image.rs
+index 9a7f70c79bf624d9ea75e59704fa5196410d42e0..b3c336b90ca45b5e439dcaf6c4d94fa218f40448 100644
+--- a/crates/rune/src/web_image.rs
++++ b/crates/rune/src/web_image.rs
+@@ -150,7 +150,8 @@ fn round4(v: f32) -> f64 {
+ }
+ 
+ #[inline]
+-pub(crate) fn css_fit(fit: Option<crate::SurfaceFit>, unscaled: bool) -> &'static str {
++/// `sizes` is the element's size and the image's (`[w, h]` each), when known.
++pub(crate) fn css_fit(fit: Option<crate::SurfaceFit>, unscaled: bool, sizes: Option<([f32; 2], [f32; 2])>) -> &'static str {
+     if unscaled {
+         "none"
+     } else {
+@@ -158,6 +159,15 @@ pub(crate) fn css_fit(fit: Option<crate::SurfaceFit>, unscaled: bool) -> &'stati
+             None => "fill",
+             Some(crate::SurfaceFit::Fit) => "contain",
+             Some(crate::SurfaceFit::Fill) => "cover",
++            Some(crate::SurfaceFit::Inside) => "scale-down",
++            // CSS has no fit to one axis. At this size the image either shows whole or covers
++            // the element, which `contain` or `cover` say; `cover` while its size is unknown.
++            Some(fit @ (crate::SurfaceFit::FillWidth | crate::SurfaceFit::FillHeight)) => {
++                let whole = sizes.is_some_and(|(node, image)| {
++                    image[0] > 0.0 && image[1] > 0.0 && fit.scale(node, image) <= crate::SurfaceFit::Fit.scale(node, image)
++                });
++                if whole { "contain" } else { "cover" }
++            }
+         }
+     }
+ }
+@@ -203,7 +213,7 @@ pub(crate) fn to_json(draws: &[WebImageDraw]) -> String {
+             }).collect();
+             obj.insert("rc".into(), Value::Array(clips));
+         }
+-        let fit = css_fit(d.fit, d.unscaled);
++        let fit = css_fit(d.fit, d.unscaled, None);
+         if fit != "fill" {
+             obj.insert("f".into(), Value::String(fit.into()));
+         }

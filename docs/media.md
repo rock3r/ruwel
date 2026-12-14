@@ -19,7 +19,7 @@ delegates decoding to the operating system or browser media engine.
 | --- | --- | --- | --- | --- |
 | Video and audio playback (`Player`) | AVFoundation | Media Foundation | Runtime-loaded GStreamer 1.x (`dlopen`) | Hidden `<video>` / `<audio>` + `requestVideoFrameCallback` |
 | GPU video rendering (`El::video`) | NV12 `IOSurface` | NV12 `ID3D11Texture2D` | NV12 `ByteFrame` (BGRA for odd sizes) | `copyExternalImageToTexture` into cached `Rgba8Unorm` |
-| Video thumbnails (`Thumbnails`) | AVFoundation | Media Foundation | GStreamer `playbin` + `appsink` (`sync=false`) | Detached `<video>` + `OffscreenCanvas` |
+| Video thumbnails (`Thumbnails`) | AVFoundation | Media Foundation | GStreamer `playbin` + `appsink` (`sync=false`) | None (Rune 3c430c61 has no web `Thumbnails`) |
 | Bundled video codecs / build-time C media deps | None | None | None | None |
 
 ## Play video or audio
@@ -130,8 +130,10 @@ installed:
 
 ## Web architecture
 
-`rune-web-video.patch` (see [RUNE_PATCHES.md](RUNE_PATCHES.md)) adds the browser backend and
-enables `SurfaceRenderer` on `wasm32`:
+Rune has a browser backend of its own since 3c430c61 (its #3197), and Ruwel no longer patches it.
+The diagram and the list below describe the removed `rune-web-video.patch`. Rune's own backend
+differs: it has no web `Thumbnails`, and it sends no custom HTTP headers. This section needs a
+rewrite for Rune's backend:
 
 ```mermaid
 flowchart LR

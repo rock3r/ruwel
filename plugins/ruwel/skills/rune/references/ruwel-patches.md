@@ -21,14 +21,13 @@ in an unpatched upstream `rune` checkout. Always note when code relies on a patc
 |---|---|---|
 | `El::on_focus_change(f)` | `rune-on_focus_change.patch` | Calls `f(&mut S, focused: bool, &mut Tx)` when the focused node itself gains or loses focus; a second handler, and a second `on_hover_change`, `on_window_focus` or pointer move handler, runs after the first (#488, #561) |
 | `El::on_window_key(f)` | `rune-ruwel-input.patch` | Every key-down of the window, in tree order, before a key layer, a modal's Escape, previews and the focused element; ignores modal scope but not `inert` (#560) |
-| `El::key_layer(f)`, `El::key_layer_up(f)` | `rune-ruwel-input.patch` | Routes window keys to an open focusable popup while focus stays on a control behind it |
 | `El::on_any_press_seen(f)`, `rune::el::PressSeen` | `rune-ruwel-input.patch` | Observes every pointer button press (`on_self`, `text_offset`) before target routing without consuming it (Rune's own `on_any_press` gives a `PointerEvent` only) |
 | `El::input_press_drags()` | `rune-ruwel-input.patch` | Lets `text_input` also report primary `Down`/`Up` to `on_drag` |
 | `El::input_focus_empty_on_release()` | `rune-ruwel-input.patch` | Focuses an empty `text_input` on release inside the box rather than pointer-down |
 | `El::input_selection_unfocused()` | `rune-ruwel-input.patch` | Keeps `text_input` selection highlights visible while unfocused |
 | `rune::text::word_at(text, offset)` | `rune-ruwel-input.patch` | Returns the word byte range that double-click selects at `offset` |
 
-*(Common upstream `El` methods that are **not** patches: `on_press`, `on_press_tx`, `on_hover_change`, `on_drag`,
+*(Common upstream `El` methods that are **not** patches: `on_press`, `on_press`, `on_hover_change`, `on_drag`,
 `on_key`, `on_key_up`, `on_edit`, `single_line`, `rounded_lines`, `focusable`, `autofocus`, `modal_tx`,
 `instant_changes`, `motion`, `transition`, `pin`, `border`, `border_layout`. Rune also has these on its own since
 4918969f, where Ruwel had patches before: `on_key_preview`, `on_mount`, `on_any_press`, `PointerEvent::pressing`,
@@ -55,10 +54,8 @@ in an unpatched upstream `rune` checkout. Always note when code relies on a patc
 - **`rune-scroll-a11y.patch`:** Keeps off-viewport children of scroll containers in the AccessKit tree for screen
   readers.
 - **`rune-underline.patch`:** Sizes and positions text and link underlines from the font's `post` table like Skia.
-- **`rune-web-video.patch`:** Enables `rune::Player`, `rune::Thumbnails`, and `El::video` GPU uploads
-  (`copyExternalImageToTexture`) on `wasm32`, including first-frame CPU-to-WebGPU handover.
-- **`rune-web-animated-images.patch`:** Decodes animated GIF, WebP, APNG, and AVIF on `wasm32` via WebCodecs
-  `ImageDecoder` (with 256 MiB mip-chain budget degradation, `createImageBitmap` fallback, and reduced-motion freeze).
+- **`rune-web-animated-images.patch`:** Freezes animated images on frame 0 under reduced motion. Rune decodes
+  animated images on `wasm32` itself.
 - **`rune-linux-video.patch`:** Adds Linux `rune::Player` (video/audio) and `rune::Thumbnails` via runtime `dlopen`
   of system GStreamer 1.x with zero build-time C dependencies.
 - **`rune-image-loader.patch`:** `ImageCache::load_transformed` runs an app's function on a decoded image's

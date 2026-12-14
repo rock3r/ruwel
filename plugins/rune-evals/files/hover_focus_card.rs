@@ -37,7 +37,7 @@ pub fn action_card(s: &CardState, t: &Theme) -> El {
         .on_hover_change(|s: &mut CardState, inside, _tx| {
             s.preview_shown = inside;
         })
-        .on_press_tx(|s: &mut CardState, tx| {
+        .on_press(|s: &mut CardState, tx: &mut Tx| {
             tx.instant();
             s.runs += 1;
         })

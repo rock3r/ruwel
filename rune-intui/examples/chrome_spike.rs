@@ -75,7 +75,7 @@ fn control(s: &App, c: Control) -> El {
     let ink = if !s.active { b.inactive } else if f.hovered && c == Control::Close { Color::WHITE } else { b.content };
     let mut button = row().key(key).role("button").label(label).focusable(false)
         .size(BUTTON, BAR_H).center().child(glyph(c, ink))
-        .on_press_tx(move |s: &mut App, tx| match c {
+        .on_press(move |s: &mut App, tx: &mut rune::Tx| match c {
             Control::Close => tx.close_window(),
             Control::Minimize => tx.minimize(),
             Control::Maximize | Control::Restore => toggle_maximize(s, tx),
@@ -173,7 +173,7 @@ fn main() {
     let app = if cfg!(target_os = "macos") {
         app.chrome(Chrome { full_size_content: true, traffic_lights: Some((14.0, 13.0)), drag_regions: true })
     } else {
-        app.window_options(WindowOptions { borderless: true, ..WindowOptions::default() })
+        app.window_options(WindowOptions::default().borderless(true))
             .chrome(Chrome { drag_regions: true, ..Chrome::DEFAULT })
     };
     app.run();

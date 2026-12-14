@@ -35,7 +35,7 @@ pub fn search_popup_view(s: &SearchPopupState, _cx: &mut Cx<SearchPopupState>) -
         .focusable(true)
         .px(8.0)
         .py(4.0)
-        .on_press_tx(|s: &mut SearchPopupState, tx| {
+        .on_press(|s: &mut SearchPopupState, tx: &mut Tx| {
             s.banner_open = true;
             s.hint_due = Some(tx.clock() + 0.25);
             tx.wake_after(Duration::from_millis(250));

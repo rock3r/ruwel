@@ -162,7 +162,7 @@ mod mac {
             .on_key(|s: &mut State, k: &rune::KeyEvent, _| { inp(s).window_keys.push(format!("{:?}", k.key)); false })
             .child(el().absolute(ANCHOR[0], ANCHOR[1]).size(ANCHOR[2], ANCHOR[3]).fill(grey(0.35)).radius(4.0).key("anchor")
                 .child(text("Anchor").color(grey(0.95)))
-                .on_press_tx(|s: &mut State, tx| {
+                .on_press(|s: &mut State, tx: &mut rune::Tx| {
                     let i = inp(s);
                     i.anchor_presses += 1;
                     i.token = popup_api::input_token();
@@ -939,7 +939,7 @@ mod linux {
                 .focusable(k == 0)
                 .on_focus_change({ let n5 = name.clone(); move |s: &mut State, on, _| note(s, format!("focus {n5} row {k} {on}")) })
                 .on_key(move |s: &mut State, e: &rune::KeyEvent, _| { note(s, format!("key {n4} row {k} {:?}", e.key)); true })
-                .on_press_tx(move |s: &mut State, _| note(s, format!("press {n1} row {k}")))
+                .on_press(move |s: &mut State, _: &mut rune::Tx| note(s, format!("press {n1} row {k}")))
                 .on_hover_change(move |s: &mut State, on, _| note(s, format!("hover {n2} row {k} {on}")))
                 .on_pointer_move_local(move |s: &mut State, e, _| note(s, format!("move {n3} row {k} local {:.1},{:.1}", e.x, e.y)))
                 .child(text(format!("Item {k}")).color(grey(0.9)).transition(fade()))
@@ -966,10 +966,10 @@ mod linux {
 
     fn view(s: &State, cx: &mut Cx<State>) -> El {
         let mut root = el().size(WINDOW.0, WINDOW.1).fill(grey(0.12))
-            .on_press_tx(|s: &mut State, _| note(s, "window-press".into()))
+            .on_press(|s: &mut State, _: &mut rune::Tx| note(s, "window-press".into()))
             .on_key(|s: &mut State, e: &rune::KeyEvent, _| { note(s, format!("window-key {:?}", e.key)); false })
             .child(el().key("anchor").absolute(ANCHOR[0], ANCHOR[1]).size(ANCHOR[2], ANCHOR[3]).fill(grey(0.35)).radius(4.0)
-                .on_press_tx(|s: &mut State, tx| {
+                .on_press(|s: &mut State, tx: &mut rune::Tx| {
                     // `on_press` runs at the release: the token is the press's (`input_release`).
                     let token = api::input_token();
                     note(s, format!("anchor-press token={token:?}"));

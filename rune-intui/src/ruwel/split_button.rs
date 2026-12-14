@@ -97,7 +97,7 @@ pub fn split_button<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(cx: &Cx<S>
     let r = interactive::<S>(r, b.key.clone(), b.enabled);
     if !b.enabled { return r }
     let (press, keys) = (b.on_click.clone(), b.on_click.clone());
-    let r = on_activation_keys::<S>(r.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s) }), b.key.clone(), move |s: &mut S| keys(s));
+    let r = on_activation_keys::<S>(r.on_press(move |s: &mut S, tx: &mut rune::Tx| { tx.instant(); press(s) }), b.key.clone(), move |s: &mut S| keys(s));
     let (key, on_open, open) = (b.key.clone(), b.on_open.clone(), b.open.clone());
     menu_opener_with(r, b.key.clone(), move |s: &S| open(s), menu, entries, move |s: &mut S, k, tx| {
         if k.key == Key::Down {
@@ -132,7 +132,7 @@ fn chevron<S: HasIx>(cx: &Cx<S>, t: &Theme, icons: &Icons, b: &SplitButton<S>, s
         .child(divider).child(icon.a11y_hidden());
     if !b.enabled { return r }
     let (on_chevron, open, on_open, key) = (b.on_chevron.clone(), b.open.clone(), b.on_open.clone(), b.key.clone());
-    r.on_press_tx(move |s: &mut S, tx| {
+    r.on_press(move |s: &mut S, tx: &mut rune::Tx| {
         tx.instant();
         // The menu is a native popup, whose input mode starts as `Keyboard` however it opens, as
         // from a press on a menu's opener (`menu::menu_opener_with`).

@@ -1,8 +1,8 @@
 diff --git a/crates/rune-text/src/atlas.rs b/crates/rune-text/src/atlas.rs
-index 10e7b95bd9b8aabad3c359808fb445556b794508..31cb81ab6fbfe12c5c7430e94b61037cb8fa5f22 100644
+index 81294b7d970438e7dac6a32162537ebbe789a5c3..303aa7efdbcdcae424dcd8414cde66e14b72b4e1 100644
 --- a/crates/rune-text/src/atlas.rs
 +++ b/crates/rune-text/src/atlas.rs
-@@ -234,7 +234,8 @@ pub struct Atlas {
+@@ -256,7 +256,8 @@ pub struct Atlas {
      /// Secondary and overflow shelf pages (`page >= 1` lives at `pages[page - 1]`).
      #[doc(hidden)]
      pub pages: Vec<AtlasPage>,
@@ -12,8 +12,8 @@ index 10e7b95bd9b8aabad3c359808fb445556b794508..31cb81ab6fbfe12c5c7430e94b61037c
      pub(crate) rasterized: u64,
      shelf: Shelf,
      page0_gen: u64,
-@@ -283,6 +284,20 @@ impl Atlas {
-         }
+@@ -383,6 +384,20 @@ impl Atlas {
+         })
      }
  
 +    /// Makes the first page's CPU copy, as its first mask does, and counts rows `[0, rows)` of it
@@ -30,14 +30,14 @@ index 10e7b95bd9b8aabad3c359808fb445556b794508..31cb81ab6fbfe12c5c7430e94b61037c
 +        }
 +    }
 +
-     /// Rows of `page` its shelves have placed masks in, with the gutter below: what a texture of
-     /// that page must hold.
+     /// Rows of `page` its shelves have placed masks in, with the gutter below, and its explicit
+     /// rows still pending (clamped to [`ATLAS_SIZE`]): what a texture of that page must hold.
      #[doc(hidden)]
 diff --git a/crates/rune-text/src/atlas/fill.rs b/crates/rune-text/src/atlas/fill.rs
-index f53dd53103c55b20ce2f8f86873569d689700602..de9e2010fcee99f98b4bf267ee83514e31e345b3 100644
+index b8f8530966731fb53e4e18e8fa2d2a3104625727..92a7383789f7e83b7e7f249e5ec2769884f99340 100644
 --- a/crates/rune-text/src/atlas/fill.rs
 +++ b/crates/rune-text/src/atlas/fill.rs
-@@ -187,9 +187,36 @@ impl Atlas {
+@@ -193,9 +193,36 @@ impl Atlas {
          for (page, key) in queued { self.queue(page, key); }
      }
  
@@ -73,23 +73,20 @@ index f53dd53103c55b20ce2f8f86873569d689700602..de9e2010fcee99f98b4bf267ee83514e
 +    #[doc(hidden)]
 +    pub fn forget_outline_masks(&mut self) {
          self.map.retain(|_, e| !e.outline_filled());
+         self.outline_fills = false;
          self.fills.clear();
-         self.clock += 1;
 diff --git a/crates/rune-text/src/outline/store.rs b/crates/rune-text/src/outline/store.rs
-index d3fffc41264919b96935f4e6e38a78b871f30a0c..51b4c20c4f7068651df083c665c57b1497e5dd19 100644
+index bb2c8edd1783e7c34fad7537c5280fa41a220ae5..1a27b525ac6aecaafdd459854a54b07908f76888 100644
 --- a/crates/rune-text/src/outline/store.rs
 +++ b/crates/rune-text/src/outline/store.rs
-@@ -71,18 +71,30 @@ pub struct OutlineStore {
-     support: Support,
-     /// Rows the device's texture can hold: `MAX_ROWS` or its largest texture side, if smaller.
-     max_rows: u32,
-+    /// Which store this is, and how often its records changed (`version`) and started again
-+    /// (`generation`), for a copy of it (`mirror`).
+@@ -99,8 +99,15 @@ pub struct OutlineStore {
+     /// Bounded LRU cache, current-generation residency table and negative rejection cache.
+     diagrams: DiagramPathCache,
+     gauge: procwatch::Lease,
++    /// Which store this is, for a copy of it (`mirror`).
 +    id: u64,
-+    version: u64,
-+    generation: u64,
-+    /// The store this one copies and the version and generation copied (`mirror`).
-+    mirrored: Option<(u64, u64, u64)>,
++    /// The store this one copies, and the records and `generation` it had then (`mirror`).
++    mirrored: Option<(u64, usize, u64)>,
  }
  
 +/// Each store's `id`.
@@ -97,39 +94,17 @@ index d3fffc41264919b96935f4e6e38a78b871f30a0c..51b4c20c4f7068651df083c665c57b14
 +
  impl Default for OutlineStore {
      fn default() -> Self {
--        OutlineStore { texels: vec![[0; 4]; WIDTH as usize], used: 1, glyphs: Default::default(), hints: Default::default(), dirty: None, full: false, support: Support::Untried, max_rows: MAX_ROWS }
-+        OutlineStore { texels: vec![[0; 4]; WIDTH as usize], used: 1, glyphs: Default::default(), hints: Default::default(), dirty: None, full: false, support: Support::Untried, max_rows: MAX_ROWS,
-+            id: NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed), version: 0, generation: 0, mirrored: None }
-     }
- }
- 
- impl OutlineStore {
-     /// An unallocated placeholder store, for [`crate::TextSystem::empty`].
-     pub(crate) fn empty() -> Self {
--        OutlineStore { texels: Vec::new(), used: 0, glyphs: Default::default(), hints: Default::default(), dirty: None, full: false, support: Support::Untried, max_rows: MAX_ROWS }
-+        OutlineStore { texels: Vec::new(), used: 0, glyphs: Default::default(), hints: Default::default(), dirty: None, full: false, support: Support::Untried, max_rows: MAX_ROWS,
-+            id: NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed), version: 0, generation: 0, mirrored: None }
-     }
- 
-     /// The record of `key`, built by `build` the first time it's asked for.
-@@ -131,6 +143,7 @@ impl OutlineStore {
-             }
+         // Grown lazily on first `push` so measure-only and non-outline text systems allocate 0 B.
+@@ -126,6 +133,8 @@ impl OutlineStore {
+             max_diagram_texels: DEFAULT_MAX_DIAGRAM_STORE_TEXELS,
+             diagrams: DiagramPathCache::default(),
+             gauge: procwatch::Lease::empty(&OUTLINE_GAUGE),
++            id: NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
++            mirrored: None,
          }
-         self.used = end;
-+        self.version += 1;
-         let rows = (at as u32 / WIDTH, (end as u32).div_ceil(WIDTH));
-         let d = self.dirty.get_or_insert(rows);
-         *d = (d.0.min(rows.0), d.1.max(rows.1));
-@@ -146,6 +159,8 @@ impl OutlineStore {
-         self.full = false;
-         self.used = 1;
-         self.texels.truncate((self.max_rows * WIDTH) as usize);
-+        self.version += 1;
-+        self.generation += 1;
-         self.glyphs.clear();
-         self.hints.clear();
-         true
-@@ -188,6 +203,26 @@ impl OutlineStore {
+     }
+ 
+@@ -489,6 +498,28 @@ impl OutlineStore {
          if self.used > (self.max_rows * WIDTH) as usize { self.full = true; }
      }
  
@@ -141,15 +116,17 @@ index d3fffc41264919b96935f4e6e38a78b871f30a0c..51b4c20c4f7068651df083c665c57b14
 +    /// before are gone.
 +    #[doc(hidden)]
 +    pub fn mirror(&mut self, from: &OutlineStore) -> bool {
-+        if self.mirrored == Some((from.id, from.version, from.generation)) { return false; }
++        // Records are only appended within a generation, so `used` stands for the records held.
++        let now = (from.id, from.used, from.generation);
++        if self.mirrored == Some(now) { return false; }
 +        let restarted = self.mirrored.is_none_or(|(id, _, generation)| id != from.id || generation != from.generation);
 +        let first = if restarted { 0 } else { self.used.min(from.used) as u32 / WIDTH };
 +        self.texels.clear();
 +        self.texels.extend_from_slice(&from.texels);
 +        self.used = from.used;
-+        self.version += 1;
++        self.sync_gauge();
 +        self.dirty = Some((first, self.rows()));
-+        self.mirrored = Some((from.id, from.version, from.generation));
++        self.mirrored = Some(now);
 +        restarted
 +    }
 +
@@ -158,10 +135,10 @@ index d3fffc41264919b96935f4e6e38a78b871f30a0c..51b4c20c4f7068651df083c665c57b14
      pub fn rows(&self) -> u32 { (self.texels.len() / WIDTH as usize) as u32 }
 diff --git a/crates/rune/src/popup_surface.rs b/crates/rune/src/popup_surface.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..34ccc21de1cd8532c42fe6096305a26f1a50411f
+index 0000000000000000000000000000000000000000..058a4f89133d01ae355c9952d3126a229436ff46
 --- /dev/null
 +++ b/crates/rune/src/popup_surface.rs
-@@ -0,0 +1,546 @@
+@@ -0,0 +1,547 @@
 +//! Drawing a subtree on a second surface.
 +//!
 +//! A popup is a subtree of a window's own element tree, marked with [`El::native_popup`]: it
@@ -665,7 +642,8 @@ index 0000000000000000000000000000000000000000..34ccc21de1cd8532c42fe6096305a26f
 +            self.popup_runs.glides.insert(k.to_bits(), glides);
 +            for (i, layout, elided, run) in saved {
 +                let n = &mut self.nodes[i];
-+                (n.text_layout, n.elided) = (layout, elided);
++                n.text_layout = layout;
++                n.set_elided(elided);
 +                if run.is_some() || n.run_layout.is_some() { n.cold_mut().run_layout = run; }
 +            }
 +            for (name, _) in wants.iter().filter(|(_, w)| *w == k) {
@@ -1192,30 +1170,22 @@ index 0000000000000000000000000000000000000000..8e0740535d96e672d65048f157bc04bf
 +    assert!(popup.atlas.page_rows(0) as f32 >= run[0].uv[1] + 3.0, "rows {} for a copy at {}", popup.atlas.page_rows(0), run[0].uv[1]);
 +}
 diff --git a/crates/rune/src/runtime/paint/build.rs b/crates/rune/src/runtime/paint/build.rs
-index ee2b32d7ef295c2a428c0aa85cb78f6e1066817a..27bf125ab793a6b5d763d05acbf7496f4f06e63d 100644
+index 4861cfecc2592d3f19372e1a8ee6c5f3125571d0..41ddb76033cc33d61017856e426cd1c857e238d5 100644
 --- a/crates/rune/src/runtime/paint/build.rs
 +++ b/crates/rune/src/runtime/paint/build.rs
-@@ -14,6 +14,7 @@ impl RuntimeCore {
-         self.instances.clear();
-         // Quads a text hasn't drawn with for a while go, with the layouts they hold.
-         self.paint.text_quads.begin_frame();
-+        self.popup_runs.begin();
-         let mut pinned_pages = 0u32;
-         for f in self.motion.flights() {
-             for q in &f.glyphs {
-@@ -115,6 +116,11 @@ impl RuntimeCore {
+@@ -56,6 +56,11 @@ impl RuntimeCore {
              self.keep_close(Some(node_parent), &mut layers, &mut active_cache, &mut glyph_count);
-             self.paint.close_layers_to_parent(&self.tree.nodes, &mut self.instances, &mut self.surfaces, &mut self.marks, self.track_marks, &mut self.text, self.commit.commit_gen(), node_parent, &mut layers, &mut active_cache, &mut glyph_count);
-             self.keep_open(i, glyph_count, &sel_ranges, &mark_ranges);
+             self.close_layers(Some(node_parent), &mut layers, &mut active_cache, &mut glyph_count);
+             self.keep_open(i, glyph_count);
 +            // A popup's run of the stream starts here (`runtime::popup_surface`). It paints
 +            // outside the window, so the viewport doesn't cull it, nor its ancestors' clips.
 +            let popup = self.popup_runs.visit(i, self.tree.nodes[i].key.as_deref(), |j| self.tree.nodes[j].parent,
 +                |j| matches!(self.scene.phase(self.tree.nodes[j].id), Some(PresencePhase::Exiting { .. })), &self.instances);
 +            let vp = if popup == popup_surface::Visit::Window { vp } else { NO_CLIP };
              let n = &self.tree.nodes[i];
-             let Some(p) = self.scene.presented(n.id) else { continue };
-             let mut pinh = n.parent.map_or_else(|| self.root_inh(), |pr| self.paint.inh_scratch[pr]);
-@@ -128,6 +134,16 @@ impl RuntimeCore {
+             if n.material.is_some() { self.paint.has_materials = true; }
+             if n.vis.surface.is_some() { self.paint.fast.had_any_surface = true; }
+@@ -76,6 +81,16 @@ impl RuntimeCore {
                  continue;
              }
              let mut pcold_buf: Option<InhCold> = None;
@@ -1232,33 +1202,45 @@ index ee2b32d7ef295c2a428c0aa85cb78f6e1066817a..27bf125ab793a6b5d763d05acbf7496f
              // A stuck header's title (its first child) fades as the next header comes up.
              if parent_cold != 0 {
                  let first_fade = self.paint.inh_cold_of(&pinh).first_fade;
-@@ -825,6 +841,7 @@ impl RuntimeCore {
+diff --git a/crates/rune/src/runtime/paint/build/finish.rs b/crates/rune/src/runtime/paint/build/finish.rs
+index 858424f068e91f37773ee7429d3836481bde236d..a77efb9f00f25a535259cc6dbc32dd43fdc23232 100644
+--- a/crates/rune/src/runtime/paint/build/finish.rs
++++ b/crates/rune/src/runtime/paint/build/finish.rs
+@@ -105,6 +105,7 @@ impl RuntimeCore {
+         // Quads a text hasn't drawn with for a while go, with the layouts they hold.
+         self.paint.text_quads.begin_frame();
+         self.paint.gradient_glyphs.begin_frame();
++        self.popup_runs.begin();
+         let mut pinned_pages = 0u32;
+         for f in self.motion.flights() {
+             for q in &f.glyphs {
+@@ -544,6 +545,7 @@ impl RuntimeCore {
              eprintln!("{}", crate::system_material::fallback_notice(fallen, total, self.paint.max_native_materials));
          }
-         self.paint.close_all_layers(&self.tree.nodes, &mut self.instances, &mut self.surfaces, &mut self.marks, self.track_marks, &mut self.text, self.commit.commit_gen(), &mut layers, &mut active_cache, &mut glyph_count);
+         self.close_layers(None, &mut layers, &mut active_cache, &mut glyph_count);
 +        self.popup_runs.finish(&self.instances, &self.paint.drawn);
          // A moving chip can enter a stationary pointer. Re-evaluate against this frame's
          // geometry without inventing pointer-move or drag events on animation frames. Tooltips
          // follow the hold this decides.
-diff --git a/crates/rune/src/runtime/paint/keep.rs b/crates/rune/src/runtime/paint/keep.rs
-index 8e9ee66ddd5e8daeddc89a97f8a924f50bb1de88..ad8c674e3387e3dc3a4e64e5c06aac8db7b45cd0 100644
---- a/crates/rune/src/runtime/paint/keep.rs
-+++ b/crates/rune/src/runtime/paint/keep.rs
-@@ -770,6 +770,9 @@ fn static_ok(n: &Node) -> bool {
-         && n.static_scale == 1.0 && !n.scale_track && n.vis.mark == 0
-         && n.text.as_ref().is_none_or(|t| t.cold.links.is_empty() && t.cold.advance_in.is_none()
-             && !t.cold.pills.iter().any(crate::text::PillChip::has_image))
+diff --git a/crates/rune/src/runtime/paint/keep_scan.rs b/crates/rune/src/runtime/paint/keep_scan.rs
+index 9668e39509bc7bca242040c7d1b80325c3210318..2a54c4d160c578f65d8c750a4a41919c346fe5f5 100644
+--- a/crates/rune/src/runtime/paint/keep_scan.rs
++++ b/crates/rune/src/runtime/paint/keep_scan.rs
+@@ -429,6 +429,9 @@ pub(super) fn static_ok(n: &Node) -> bool {
+         && node_cold_ok
+         && vis_cold_ok
+         && text_cold_ok
 +        // A native popup's root starts its run of the stream when it is painted (`popup_surface`), so
 +        // neither it nor a subtree that holds it is copied.
 +        && !n.key.as_deref().is_some_and(|k| k.starts_with(crate::runtime::popup_surface::KEY_PREFIX))
  }
  
- /// What the runtime holds for a node besides it: selection, marks, reveals, loops, scales
+ /// What the runtime holds for a node besides it: selection and marks (`ranged`, per node),
 diff --git a/crates/rune/src/runtime/paint/state.rs b/crates/rune/src/runtime/paint/state.rs
-index c1a960fc356b6f1f31a0f2c2ae89376a0361883e..44f6f864cc6626ba06a7227b9ead8bce2c068365 100644
+index 616623318008f199b42b4b61444322cfe682f013..e5ef4391edddcab200f009d522b25af99f9ccc3c 100644
 --- a/crates/rune/src/runtime/paint/state.rs
 +++ b/crates/rune/src/runtime/paint/state.rs
-@@ -56,7 +56,7 @@ pub(crate) struct PaintState {
+@@ -70,7 +70,7 @@ pub(crate) struct PaintState {
      pub(super) seen: Vec<bool>,
      /// Drawn videos' state generations; a change re-runs the view.
      pub(super) video_signature: u64,

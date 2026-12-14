@@ -22,8 +22,12 @@ use super::request::Options;
 use super::result::LoadError;
 use super::sizing::{self, ANIMATE, MAX_SIZE};
 use super::transform::{self, Bitmap};
-use rune::{Image, ImageCache};
+use rune::{Image, ImageCache, ImageLimits};
 use std::sync::{Arc, OnceLock};
+
+/// Rune's limits with a larger source: it decodes a PNG or JPEG over 8192 px a side scaled (a
+/// row at a time, or at a reduced DCT scale), up to 32768 px a side and 16384 × 16384 pixels.
+const LARGE_SOURCE: ImageLimits = ImageLimits::new().with_max_source_side(32_768).with_max_source_pixels(16_384 * 16_384);
 
 /// Makes a [`RuneDecoder`] for any bytes. Add it to the loader's components, after any decoder
 /// that should go first:
@@ -64,7 +68,7 @@ impl RuneDecoder {
     fn load_scaled(&self, side: u32) -> Image {
         let Options { transformations, size, .. } = &self.options;
         if transformations.is_empty() {
-            return self.cache.load_scaled(self.bytes.clone(), side as f32, 1.0);
+            return self.cache.load_scaled_with_limits(self.bytes.clone(), side as f32, 1.0, LARGE_SOURCE);
         }
         let key = transform::rune_key(transformations, *size);
         let (transformations, size) = (transformations.clone(), *size);
@@ -72,7 +76,7 @@ impl RuneDecoder {
             let Bitmap { width, height, rgba } = transform::run(&transformations, Bitmap { width, height, rgba }, size);
             (width, height, rgba)
         };
-        self.cache.load_transformed(self.bytes.clone(), side as f32, 1.0, &key, Arc::new(run))
+        self.cache.load_transformed_with_limits(self.bytes.clone(), side as f32, 1.0, &key, Arc::new(run), LARGE_SOURCE)
     }
 }
 

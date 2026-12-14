@@ -417,7 +417,7 @@ impl Spec for ClickProbe {
     const NAME: &'static str = "click_probe";
     const SCENES: &'static [(&'static str, fn(&mut Self))] = &[("normal", |_| {})];
     fn view(_s: &Self, _cx: &mut rune::Cx<Self>) -> rune::El {
-        rune::col().w_full().h_full().child(rune::row().w(100.0).h(24.0).key("a").on_press_tx(|s: &mut ClickProbe, tx| {
+        rune::col().w_full().h_full().child(rune::row().w(100.0).h(24.0).key("a").on_press(|s: &mut ClickProbe, tx: &mut rune::Tx| {
             match s.holder.click("a", tx.clock()) {
                 ruwel::tree::Click::Single => s.clicks += 1,
                 ruwel::tree::Click::Double => s.doubles += 1,

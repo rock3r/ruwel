@@ -77,7 +77,7 @@ full list.
   order they were set (`#488`, `#561`). So an app handler on an element that `ruwel::interactive::<S>(el, key, enabled)`
   or `ruwel::track_window_activation` wires runs together with Ruwel's, set before or after it, and `Ix` keeps tracking
   hover, focus and window activation.
-- **Other handlers replace:** Calling `on_press` / `on_press_tx`, `on_drag`, `on_key`, `on_key_preview`, `on_window_key` **(Ruwel patch)**, `key_layer` **(Ruwel patch)**, `on_mount`, or `on_any_press_seen` **(Ruwel patch)** a second
+- **Other handlers replace:** Calling `on_press`, `on_drag`, `on_key`, `on_key_preview`, `on_window_key` **(Ruwel patch)**, `key_layer`, `on_mount`, or `on_any_press_seen` **(Ruwel patch)** a second
   time on the same `El` silently replaces the earlier closure. Run both effects inside one closure, and don't add your
   own `on_drag` to an `interactive` control.
 - **Focus fires only on the focused node:** Never put `on_focus_change` **(Ruwel patch)** on an unfocusable wrapper; it

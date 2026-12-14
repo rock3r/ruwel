@@ -1,5 +1,8 @@
 # Request: report the bytes a decoded image holds
 
+Not needed any more: Rune 3c430c61 has this itself (`Image::decoded_bytes`, its 1a1a6ab76, #2779). `rune-image-byte-size.patch` was removed on
+2026-12-14.
+
 Draft of a request to Rune, written for Ruwel's image loader (#641). It is not filed. The patch
 `rune-image-byte-size.patch` prototypes it, and [RUNE_PATCHES.md](../RUNE_PATCHES.md) describes the
 patch.

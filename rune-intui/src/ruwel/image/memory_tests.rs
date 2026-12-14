@@ -993,7 +993,7 @@ fn an_animation_that_plays_counts_every_frame_but_stays_weak() {
     let plays = loader.execute(animated_request("a.gif", 3)).into_success();
     assert!(!plays.is_still_frame);
     // Three frames of 32 × 32, each with its mips down to 1 × 1.
-    assert_eq!(plays.image.byte_size(), Some(3 * (32 * 32 + 16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1) * 4));
+    assert_eq!(crate::ruwel::image::memory::image_bytes(&plays.image), Some(3 * (32 * 32 + 16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1) * 4));
     let key = plays.memory_cache_key.clone().unwrap();
     assert!(!cache.is_strong(&key) && cache.get(&key).is_some());
     assert_eq!(cache.size(), 0);
@@ -1030,8 +1030,8 @@ fn a_cached_animation_does_not_answer_a_thumbnail_that_loads_still() {
     assert_eq!(warm.data_source, DataSource::Network, "the cached animation does not answer it");
     assert_eq!((warm.is_still_frame, warm.image.size()), (cold.is_still_frame, cold.image.size()));
     // A still frame holds one mip chain: it has no second frame to show.
-    assert_eq!(warm.image.byte_size(), cold.image.byte_size());
-    assert_eq!(warm.image.byte_size(), Some((16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1) * 4));
+    assert_eq!(crate::ruwel::image::memory::image_bytes(&warm.image), crate::ruwel::image::memory::image_bytes(&cold.image));
+    assert_eq!(crate::ruwel::image::memory::image_bytes(&warm.image), Some((16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1) * 4));
 }
 
 /// A window that draws one image while it has one.

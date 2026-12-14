@@ -2571,13 +2571,26 @@ index 0000000000000000000000000000000000000000..7c340321f691635d6d3c048e16a7c73d
 +    assert!(!rt.state.hovered, "the popup is part of the window: leaving the window leaves it");
 +}
 diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
-index 7e17d0921810e5caf40a4459d6bcf3fc667d26d9..72c2588fd2510bc19bfc9d1e3c3dfcc4180c665b 100644
+index 4205348c2a0a78287e231821cbbe7024f7efc375..1cf56ff66a6a3854f401c03909c02264c9f51cc6 100644
 --- a/crates/rune/src/runtime.rs
 +++ b/crates/rune/src/runtime.rs
-@@ -459,6 +459,10 @@ runtime_core_fields! {
-     /// The buttons down now, one bit each (`press_observer::down_bit`): a press while another is down
-     /// starts no new gesture, so the observers aren't told.
-     pub(crate) buttons_down: u8,
+@@ -73,6 +73,12 @@ pub(crate) mod elements;
+ pub(crate) mod event_log;
+ mod font_families;
+ mod frame;
++/// Drawing a subtree on a second surface (`El::native_popup`).
++#[path = "popup_surface.rs"]
++pub mod popup_surface;
++/// Real popups: placement, input and reports (`popup_api.rs`).
++#[path = "popup_api.rs"]
++pub mod popup_api;
+ #[cfg(feature = "hot")]
+ mod hot_state;
+ mod init;
+@@ -629,6 +635,10 @@ runtime_core_fields! {
+     /// Each `El::on_any_press_seen` observer's rect, clipped by its ancestors as a hit target's is,
+     /// and the number of hit targets registered before it, drawn under it: whether a press lands on it.
+     pub(crate) press_observer_hits: Vec<(NodeId, [f32; 4], usize)>,
 +    /// Where this frame's popups (`El::native_popup`) are in `instances`.
 +    pub(crate) popup_runs: popup_surface::Split,
 +    /// What the view asked of its popups and what is still to report (`popup_api`).
@@ -2586,22 +2599,22 @@ index 7e17d0921810e5caf40a4459d6bcf3fc667d26d9..72c2588fd2510bc19bfc9d1e3c3dfcc4
  
  // Moving a non-Copy field out fails with E0509 if `RuntimeCore` or `Runtime<S>` ever implements `Drop`.
 diff --git a/crates/rune/src/runtime/commit.rs b/crates/rune/src/runtime/commit.rs
-index ee7de05fdb41afb0c01e1cc993b4a72d6c3c3d06..b194c136c8d143a8687a48ec03e1daa456539ae4 100644
+index 7103288419fc5569a6fad9a00e000fcc675fa99f..949f01386f970a1f86ff03504c6536e3e0879dbb 100644
 --- a/crates/rune/src/runtime/commit.rs
 +++ b/crates/rune/src/runtime/commit.rs
-@@ -525,6 +525,7 @@ impl RuntimeCore {
+@@ -751,6 +751,7 @@ impl RuntimeCore {
          let budget = crate::tooling::perf_warn::budget::Commit::start();
          self.apply_playground(app);
          let _history = crate::memo::snapshot::enter();
 +        let _popups = popup_api::enter(&self.native_popups, self.viewport, self.env.scale);
-         COMMITS.set(COMMITS.get() + 1);
-         #[cfg(debug_assertions)]
-         { self.commit.last_commit_clock = self.clock; }
+         let global_commit = COMMITS.get() + 1;
+         COMMITS.set(global_commit);
+         self.host.companion.note_commit(global_commit);
 diff --git a/crates/rune/src/runtime/frame/drain.rs b/crates/rune/src/runtime/frame/drain.rs
-index 0c637580d0d7885952358943d319c82ff05e4d85..bd2fe3a1c9ca35ed56104e73c8a98b738a271320 100644
+index 2bcb03e26fe1a67d684ead8f03ad1a5fdc330f2a..d7e929c1b666578c892811337ba13bcc0a054101 100644
 --- a/crates/rune/src/runtime/frame/drain.rs
 +++ b/crates/rune/src/runtime/frame/drain.rs
-@@ -172,6 +172,7 @@ impl RuntimeCore {
+@@ -196,6 +196,7 @@ impl RuntimeCore {
                      if split && tx.unprompted { tx.commit = tx.commit.without_input(); }
                      if routed { *why |= CommitWhy::ROUTE; }
                      if self.commit.dirty { *why |= CommitWhy::DIRTY; }
@@ -2609,94 +2622,71 @@ index 0c637580d0d7885952358943d319c82ff05e4d85..bd2fe3a1c9ca35ed56104e73c8a98b73
                      self.commit_for(app, tx, std::mem::take(why));
                      #[cfg(debug_assertions)]
                      { let check = self.frame.take_live_check(); self.compare_live_check(check); *ran_other = false; }
-@@ -207,6 +208,9 @@ impl RuntimeCore {
-                 let observer = matches!(action, Action::DrawnLayout(..) | Action::Visible(..) | Action::AtBottom(..) | Action::FarFromBottom(..));
+@@ -238,6 +239,9 @@ impl RuntimeCore {
+                 let observer = matches!(action, Action::DrawnLayout(..) | Action::Visible(..) | Action::Intersection(..) | Action::AtBottom(..) | Action::ScrollSnap(..) | Action::GrowthSettled(..) | Action::FarFromBottom(..));
                  #[cfg(debug_assertions)]
                  let checks = self.frame.live_checks();
 +                // A press's or key press's handlers may make a popup grab's token; nothing else.
 +                let _handling = popup_api::handling(matches!(action, Action::Press(..) | Action::DoublePress(..)
 +                    | Action::SecondaryPress(..) | Action::Link(..) | Action::LinkSecondary(..) | Action::Key { .. } | Action::Physical(..)));
-                 let r = self.run_action(app, action, tx);
-                 #[cfg(debug_assertions)]
-                 let non_live = r && checks == self.frame.live_checks();
+                 if matches!(action, Action::Physical(crate::PhysicalInput::Modifiers(_), _, _)) {
+                     self.kbd.set_defer_modifier_releases(input::modifier_keys::upcoming_physical_releases(iter.as_slice()));
+                 }
 diff --git a/crates/rune/src/runtime/frame/motion.rs b/crates/rune/src/runtime/frame/motion.rs
-index 8604af388383ce7ce862e701e4bac66c38a7582d..f5e7ad3ff2b62f452ab2b817a6adba75384ea52f 100644
+index 8dda1abc6d8bf5ee110ec85d29b928e6a897c056..45cb46549fcc925434e15b456f05ff892dc30bd3 100644
 --- a/crates/rune/src/runtime/frame/motion.rs
 +++ b/crates/rune/src/runtime/frame/motion.rs
-@@ -130,6 +130,8 @@ impl RuntimeCore {
-             animating |= self.build();
+@@ -223,6 +223,8 @@ impl RuntimeCore {
+             build_anim |= self.build();
          }
          self.finish_keeps();
 +        // A popup's opening ends with the first painted frame without it (`popup_api`).
 +        self.popups_painted();
          self.paint.drawn_rect_wrote = self.write_drawn_rects();
-         animating |= self.paint.drawn_rect_wrote;
-         // A selection's edge scroll stepped: it follows the pointer over this layout, and shows.
+         self.motion.launches_mut().update_placeholder_clearance(&self.tree.node_index, &self.paint.drawn, self.t);
+         animating |= build_anim | self.paint.drawn_rect_wrote;
 diff --git a/crates/rune/src/runtime/init.rs b/crates/rune/src/runtime/init.rs
-index 8c2e12d56e5ec5ea11f8aa90d21adfc36766d391..ecc135fda9519578153643aa944caf5ebf9f2301 100644
+index 1382e0a735cf98f6e59987bb761a857d6f214571..d09d698a600820028d3042fec41bdb5ceed45bb9 100644
 --- a/crates/rune/src/runtime/init.rs
 +++ b/crates/rune/src/runtime/init.rs
-@@ -48,6 +48,8 @@ impl RuntimeCore {
+@@ -47,6 +47,8 @@ impl RuntimeCore {
+             ambient: None,
              double_click_interval: 0.5,
              help_delay: 0.5,
-             key_layer_outside: None,
 +            popup_runs: Default::default(),
 +            native_popups: Default::default(),
              observed_presses: Vec::new(),
              press_observer_hits: Vec::new(),
-             press_observers_in: None,
-diff --git a/crates/rune/src/window.rs b/crates/rune/src/window.rs
-index 33c28b89f00ee6757e2acde6b3957066e2d95ea5..aba01dd89f770fdd3b66d172c98ca4154ab90c15 100644
---- a/crates/rune/src/window.rs
-+++ b/crates/rune/src/window.rs
-@@ -58,6 +58,9 @@ pub(crate) mod geometry;
- mod handle;
- #[cfg(not(target_arch = "wasm32"))]
- mod host;
-+/// The native popup host (`El::native_popup`).
-+#[path = "native_popup.rs"]
-+pub(crate) mod native_popup;
- mod keys;
- #[cfg(not(target_arch = "wasm32"))]
- mod panic_trap;
+             _core_end: CoreEnd,
 diff --git a/crates/rune/src/window/host.rs b/crates/rune/src/window/host.rs
-index d2f679077360fdac5d7d8a69293cc308a7079bd6..0276cea8c09c5bdc571e7f142ef06d620ded99cf 100644
+index 6bca97d2a1f6839ecf10f1551727392aaa291293..e4f5a2926b6ba26a3b12d5b283dfc136eed1f8c8 100644
 --- a/crates/rune/src/window/host.rs
 +++ b/crates/rune/src/window/host.rs
-@@ -131,6 +131,10 @@ pub(in crate::window) struct Host {
-     /// `--window-script`: the script this window replays (`window_script`).
-     pub(in crate::window) window_script: Option<window_script::WindowScript>,
+@@ -200,6 +200,10 @@ pub(in crate::window) struct Host {
      pub(in crate::window) meter: SurfaceMeter,
+     /// Before `win`: drops and releases the platform hold (including Wayland `zwp_idle_inhibitor_v1`) before `Win` drops.
+     pub(in crate::window) idle_inhibit: crate::platform::idle_inhibit::IdleInhibit,
 +    /// Its native popups' panels (`El::native_popup`). Before `win`: they are its child windows.
 +    pub(in crate::window) popups: super::native_popup::PopupHost,
 +    /// Where winit last put the cursor inside the window (window points), until it leaves.
 +    pub(in crate::window) cursor_in: Option<(f32, f32)>,
      pub(in crate::window) win: Option<Win>,
      pub(in crate::window) gpu: Option<(Arc<Gpu>, Renderer)>,
-     pub(in crate::window) gpu_pool: Rc<RefCell<Weak<Gpu>>>,
-@@ -553,6 +557,8 @@ impl Host {
-             popup,
-             file_dialog,
-             app,
-+            popups: Default::default(),
-+            cursor_in: None,
-             win: None,
-             gpu: None,
-             gpu_pool,
+     /// Parked `(Arc<Gpu>, Renderer)` kept across `release_gpu_when_closed` while a live sibling
 diff --git a/crates/rune/src/window/host/app.rs b/crates/rune/src/window/host/app.rs
-index f4ff23abcc44240fd7b088fd680259a024441f5a..d55f8749099ebd947e5bea8cff5738e1faae2bed 100644
+index b1e087b0ac184b540733348175a610b8b16f8bd0..f38f5a0f0233eb5476d1fd60863c95174b2c6bcd 100644
 --- a/crates/rune/src/window/host/app.rs
 +++ b/crates/rune/src/window/host/app.rs
-@@ -61,6 +61,8 @@ pub(crate) trait WindowApp {
-     fn inspect_frame(&mut self);
-     fn text_idle_owed(&self) -> bool;
-     fn text_idle_turn(&mut self) -> bool;
+@@ -110,6 +110,8 @@ pub(crate) trait WindowApp {
+     fn has_dev_state(&self) -> bool;
+     #[cfg(all(debug_assertions, not(target_os = "android")))]
+     fn save_dev_state(&self) -> Option<Vec<u8>>;
 +    /// Hands what the native popup hosts saw to the runtime (`native_popup::apply`).
 +    fn apply_popup_input(&mut self, events: Vec<crate::window::native_popup::HostEvent>) -> bool;
  }
  
- impl dyn WindowApp + '_ {
-@@ -129,6 +131,13 @@ impl dyn WindowApp + '_ {
+ impl DriverBridge for dyn WindowApp + '_ {
+@@ -153,6 +155,14 @@ impl dyn WindowApp + '_ {
          self.driver(|rt, app| file_dialog.cancel_core(rt, app));
      }
  
@@ -2707,46 +2697,38 @@ index f4ff23abcc44240fd7b088fd680259a024441f5a..d55f8749099ebd947e5bea8cff5738e1
 +    pub(in crate::window) fn deliver_popup_events(&mut self) -> bool {
 +        self.driver(|rt, app| rt.deliver_popup_events(app))
 +    }
-     pub(in crate::window) fn pointer_move(&mut self, x: f32, y: f32) {
-         self.driver(|rt, app| rt.pointer_move(app, x, y));
++
+     pub(in crate::window) fn share_cancel(&mut self) {
+         self.driver(|rt, app| rt.cancel_shares(app));
      }
-@@ -488,4 +497,5 @@ impl<S: 'static> WindowApp for TypedWindowApp<S> {
-     fn text_idle_owed(&self) -> bool { self.rt.text_idle_owed() }
- 
-     fn text_idle_turn(&mut self) -> bool { self.rt.text_idle_turn() }
-+    fn apply_popup_input(&mut self, events: Vec<crate::window::native_popup::HostEvent>) -> bool { crate::window::native_popup::apply(events, &mut self.rt) }
+@@ -817,4 +827,6 @@ impl<S: 'static> WindowApp for TypedWindowApp<S> {
+     fn save_dev_state(&self) -> Option<Vec<u8>> {
+         self.dev_state.as_ref().map(|ds| self.rt.with_state_ref(|s| ds.save(s)))
+     }
++
++    fn apply_popup_input(&mut self, events: Vec<crate::window::native_popup::HostEvent>) -> bool { self.rt.with_runtime_mut(|rt| crate::window::native_popup::apply(events, rt)) }
  }
-diff --git a/crates/rune/src/window/host/create.rs b/crates/rune/src/window/host/create.rs
-index 2e9312027606a8ddd1ead899079ef6ff244f86c2..e93cc5137a734273b609519c6dbef35133390664 100644
---- a/crates/rune/src/window/host/create.rs
-+++ b/crates/rune/src/window/host/create.rs
-@@ -694,6 +694,9 @@ impl Host {
-         drop(w.surface.take());
-         #[cfg(target_os = "macos")]
-         self.frame_presented.reset();
-+        // The native popups' surfaces and renderers belong to the old device too: they go with
-+        // it, and the next frame makes the popups the view still paints on the new one.
-+        self.popups.close_all();
-         self.gpu = None;
-         self.app.release_compositor_gpu();
-         {
 diff --git a/crates/rune/src/window/host/draw.rs b/crates/rune/src/window/host/draw.rs
-index 7ae3f3716b4fcf5799c04eb961e509e6b0ff94e7..8c22a2b6d3d3a4b03febf9304faa0bc2e9d910cf 100644
+index f50e14ac8ce73241c7f6ef705a9efd696d13033b..30ca520c5ab153c57d6a410c467634ae36f06c7f 100644
 --- a/crates/rune/src/window/host/draw.rs
 +++ b/crates/rune/src/window/host/draw.rs
-@@ -221,6 +221,9 @@ struct FrameState {
-     post_acquire_done: bool,
-     now: Option<Instant>,
-     encoded: Option<Instant>,
+@@ -258,6 +258,9 @@ struct FrameState {
+     frame_scope: FrameStageScope,
+     present_returned: Option<Instant>,
+     urgent_admitted: bool,
 +    /// A native host shows this frame's popups (`crate::window::native_popup`): the window
 +    /// draws without them, and the host draws them after the present.
 +    popups_hosted: bool,
  }
  
  struct WindowFrame<'a> {
-@@ -552,6 +555,15 @@ impl FrameHost for WindowFrame<'_> {
+diff --git a/crates/rune/src/window/host/draw/frame.rs b/crates/rune/src/window/host/draw/frame.rs
+index a8abc64b5fcd238911b80b94f88d8f74ec5c67d4..0b1ffbf08ff52f0638eb802d668d7474876e0f9f 100644
+--- a/crates/rune/src/window/host/draw/frame.rs
++++ b/crates/rune/src/window/host/draw/frame.rs
+@@ -392,6 +392,15 @@ impl FrameHost for WindowFrame<'_> {
          { self.state.frame_time = Some(frame_time); }
-         self.host.app.rt_mut().host.window_resting = !FrameMove::moving(&self.host.frame_move) && self.host.app.rt().host.window_frame.is_none();
+         let resting = !self.host.window_motion_moving() && !self.host.window_motion_pending(); self.host.app.rt_mut().host.window_resting = resting;
          crate::marks::mark_once(&FIRST_BUILD, "frame.first.build");
 +        // Native popups (`crate::window::native_popup`): the screen `popup_api::place` places
 +        // them on, and what the host saw on their surfaces since the last frame.
@@ -2758,9 +2740,9 @@ index 7ae3f3716b4fcf5799c04eb961e509e6b0ff94e7..8c22a2b6d3d3a4b03febf9304faa0bc2
 +        self.host.app.apply_popup_input(input);
 +        self.state.popups_hosted = hosted;
          if self.state.hidden && self.host.win.as_ref().is_some_and(|l| l.first_frame.settles()) {
-             self.host.app.rt_mut().settle_all();
+             self.host.app.rt_mut().settle_reveal();
          }
-@@ -716,11 +728,19 @@ impl FrameHost for WindowFrame<'_> {
+@@ -598,11 +607,19 @@ impl FrameHost for WindowFrame<'_> {
      }
  
      fn render(&mut self, prepared: &mut PreparedWindowFrame, info: &StepInfo) -> bool {
@@ -2769,8 +2751,8 @@ index 7ae3f3716b4fcf5799c04eb961e509e6b0ff94e7..8c22a2b6d3d3a4b03febf9304faa0bc2
      }
  
      fn submit_and_present(&mut self, prepared: PreparedWindowFrame, info: &StepInfo) -> Instant {
--        submit_and_present_window(self.host, prepared, self.state.looped.as_ref(), &mut self.state.profile, &mut self.state.encoded, info)
-+        let at = submit_and_present_window(self.host, prepared, self.state.looped.as_ref(), &mut self.state.profile, &mut self.state.encoded, info);
+-        submit_and_present_window(self.host, prepared, self.state.looped.as_ref(), &mut self.state.profile, &mut self.state.encoded, &mut self.state.drawable, &mut self.state.present_returned, info)
++        let at = submit_and_present_window(self.host, prepared, self.state.looped.as_ref(), &mut self.state.profile, &mut self.state.encoded, &mut self.state.drawable, &mut self.state.present_returned, info);
 +        // After the present: the host makes, places and draws the popups' own surfaces, then
 +        // `Placed`, `InWindow` and what the host saw go to the app's `on_event`.
 +        let host = &mut *self.host;
@@ -2782,19 +2764,37 @@ index 7ae3f3716b4fcf5799c04eb961e509e6b0ff94e7..8c22a2b6d3d3a4b03febf9304faa0bc2
      }
  
      fn present_targets(&mut self) -> (Option<&mut FrameClock>, &mut RuntimeCore) {
-diff --git a/crates/rune/src/window/host/events.rs b/crates/rune/src/window/host/events.rs
-index cb2b3487bf64f8e2778fd7e008fe315428a1fbce..0f1f5c0d389e078100e720bc10ce52249c0d8844 100644
---- a/crates/rune/src/window/host/events.rs
-+++ b/crates/rune/src/window/host/events.rs
-@@ -2,6 +2,7 @@
- //! window events.
+diff --git a/crates/rune/src/window/host/events/window/keys.rs b/crates/rune/src/window/host/events/window/keys.rs
+index 03e5e4deabaaad5e246c6bc971bf051d3153775f..d8004353a0b583a246433f8176d6aa1e7acca622 100644
+--- a/crates/rune/src/window/host/events/window/keys.rs
++++ b/crates/rune/src/window/host/events/window/keys.rs
+@@ -131,6 +131,13 @@ impl Host {
+         }
+         self.secure_input.set(focused && self.life.uncovered() && rt.has_secure_focus());
+         sync_chrome_core(rt, l, chrome, titlebar);
++        if !focused && rt.popup_dismissed(None, crate::runtime::popup_api::DismissReason::ParentDeactivated) { app.deliver_popup_events(); }
++        // Losing focus ends the pointer's hover (`Runtime::window_focus`). Focus that comes
++        // back while the cursor never left the window (sway sends a keyboard leave and
++        // enter on the click that follows a grabbing popup's dismissal) puts it back where
++        // winit last saw it: no motion may come before the next press.
++        if focused && app.rt().pointer().is_none() && let Some((x, y)) = self.cursor_in { app.pointer_move(x, y); }
++        let rt = app.rt_mut();
+         if !focused {
+             // `window_focus` wrote the composition into its field: the input method drops its copy.
+             crate::platform::ime::cancel(&l.window);
+diff --git a/crates/rune/src/window/host/events/window/mod.rs b/crates/rune/src/window/host/events/window/mod.rs
+index 63a8d39aa3bee324b599e1707b11abee48bc826c..fff92c8ccc903da4bc3506e1b4db8469f80ba3e6 100644
+--- a/crates/rune/src/window/host/events/window/mod.rs
++++ b/crates/rune/src/window/host/events/window/mod.rs
+@@ -3,6 +3,7 @@
  
- use std::sync::atomic::Ordering;
+ use super::*;
+ use super::super::*;
 +use crate::runtime::popup_api::DismissReason;
  
- use winit::event::{ElementState, MouseButton, WindowEvent};
- use winit::event_loop::ActiveEventLoop;
-@@ -336,6 +337,10 @@ impl Host {
+ mod geometry;
+ #[cfg(test)]
+@@ -89,11 +90,16 @@ impl Host {
          if matches!(&event, WindowEvent::ScaleFactorChanged { .. }) { self.apply_placement(event_loop); }
          match event {
              WindowEvent::Focused(focused) => {
@@ -2802,19 +2802,17 @@ index cb2b3487bf64f8e2778fd7e008fe315428a1fbce..0f1f5c0d389e078100e720bc10ce5224
 +                // wlroots takes it): the window keeps its focus, and the popup's keys come
 +                // through the host (`HostEvent::Key`).
 +                if !focused && crate::window::native_popup::holds_keyboard(&mut self.popups) { return; }
-                 // winit queues an initial false from its hidden source window before
-                 // adoption. It must not dismiss an already-key panel on first open.
-                 #[cfg(target_os = "macos")]
-@@ -357,6 +362,7 @@ impl Host {
+                 if !self.on_focus_prologue(event_loop, focused) { return; }
                  if self.life.finished() || self.win.is_none() { return; }
              }
              WindowEvent::CloseRequested => {
+                 if self.dispatch_window_event_hook(event_loop, &event) { return; }
 +                if self.app.rt_mut().popup_dismissed(None, DismissReason::ParentClosed) { self.app.deliver_popup_events(); }
                  self.close_requested(event_loop);
                  return;
              }
-@@ -386,6 +392,15 @@ impl Host {
-             return;
+@@ -157,6 +163,15 @@ impl Host {
+             self.placement_watch.mark_dirty();
          }
          if matches!(event, WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. }) { self.sync_origin(); }
 +        if matches!(event, WindowEvent::Moved(_)) && let Some(w) = &self.win { self.popups.owner_moved(&w.window); }
@@ -2826,89 +2824,63 @@ index cb2b3487bf64f8e2778fd7e008fe315428a1fbce..0f1f5c0d389e078100e720bc10ce5224
 +        };
 +        if let Some(reason) = left_behind.filter(|_| !self.popups.follows_parent())
 +            && self.app.rt_mut().popup_parent_moved(reason) { self.app.deliver_popup_events(); }
-         // A window the CPU renderer draws has no GPU yet; its input goes on all the same.
-         let Some(l) = self.win.as_mut() else { return };
-         let gpu = self.gpu.as_ref().map(|(gpu, _)| &**gpu);
-@@ -406,6 +421,33 @@ impl Host {
-                 );
+         if self.drops_promoted_touch(&event) { return; }
+         if self.dispatch_window_event_hook(event_loop, &event) { return; }
+         if matches!(event, WindowEvent::MouseInput { state: ElementState::Pressed, .. }) {
+@@ -173,6 +188,7 @@ impl Host {
+                 host_events::reset_dead_keys_on_pointer_press(&l.window, &mut self.ime, self.app.rt().has_focus());
              }
-         };
+         }
++        if self.win.is_some() && self.popup_input(&event) { return; }
+         match event {
+             WindowEvent::Moved(_) => self.on_moved(event_loop),
+             WindowEvent::Resized(size) => self.on_resized(event_loop, size),
+@@ -203,6 +219,40 @@ impl Host {
+         }
+     }
+ 
++    /// Native popups' part of a press, release or key press in the window (`popup_api`): the
++    /// tokens a grab uses, a press outside the popups, and Escape. Whether the window must not
++    /// handle the event itself.
++    fn popup_input(&mut self, event: &WindowEvent) -> bool {
 +        // A press, key press or touch: its handlers may make a `popup_api::InputToken`.
-+        let pressed = matches!(&event, WindowEvent::MouseInput { state: ElementState::Pressed, .. })
-+            || matches!(&event, WindowEvent::Touch(t) if t.phase == winit::event::TouchPhase::Started)
-+            || matches!(&event, WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed && !event.repeat);
-+        let source = input_source(&event);
++        let pressed = matches!(event, WindowEvent::MouseInput { state: ElementState::Pressed, .. })
++            || matches!(event, WindowEvent::Touch(t) if t.phase == winit::event::TouchPhase::Started)
++            || matches!(event, WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed && !event.repeat);
++        let source = input_source(event);
 +        if pressed && let Some(source) = source {
 +            // X11 and Wayland: the event's own server time or serial, which a grab uses.
-+            crate::window::native_popup::note_input(&mut self.popups, &l.window);
++            if let Some(l) = &self.win { crate::window::native_popup::note_input(&mut self.popups, &l.window); }
 +            crate::runtime::popup_api::input_event(source);
 +        }
 +        // Rune runs `on_press` at the release (and may act on a key at its release): the release
 +        // of the latest press or key gives that event's token back, and only to the release of
 +        // the same button, key or finger.
-+        if releases(&event) && let Some(source) = source {
++        if releases(event) && let Some(source) = source {
 +            crate::runtime::popup_api::input_release(source);
 +        }
-+        if presses_outside_popups(&event) {
-+            let grabs = app.rt_mut().popup_outside_press();
-+            if app.deliver_popup_events() { l.request_redraw(); }
-+            if grabs { return; }
++        if presses_outside_popups(event) {
++            let grabs = self.app.rt_mut().popup_outside_press();
++            if self.app.deliver_popup_events() && let Some(l) = &self.win { l.request_redraw(); }
++            if grabs { return true; }
 +        }
-+        if let WindowEvent::KeyboardInput { event: key, .. } = &event && key.state == ElementState::Pressed
-+            && key.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape) && app.rt_mut().popup_escape() {
-+            app.deliver_popup_events();
-+            l.request_redraw();
-+            return;
++        if let WindowEvent::KeyboardInput { event: key, .. } = event && key.state == ElementState::Pressed
++            && key.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape) && self.app.rt_mut().popup_escape() {
++            self.app.deliver_popup_events();
++            if let Some(l) = &self.win { l.request_redraw(); }
++            return true;
 +        }
-         match event {
-             WindowEvent::Moved(_) => {
-                 record_reopen(&mut self.reopen, l, app.rt().host.fit_height());
-@@ -597,6 +639,13 @@ impl Host {
-                 host_events::refresh_focus_preferences(rt, self.args.scroll_bars);
-                 self.secure_input.set(focused && self.life.uncovered() && rt.has_secure_focus());
-                 sync_chrome_core(rt, l, chrome, titlebar);
-+                if !focused && rt.popup_dismissed(None, DismissReason::ParentDeactivated) { app.deliver_popup_events(); }
-+                // Losing focus ends the pointer's hover (`Runtime::window_focus`). Focus that comes
-+                // back while the cursor never left the window (sway sends a keyboard leave and
-+                // enter on the click that follows a grabbing popup's dismissal) puts it back where
-+                // winit last saw it: no motion may come before the next press.
-+                if focused && app.rt().pointer().is_none() && let Some((x, y)) = self.cursor_in { app.pointer_move(x, y); }
-+                let rt = app.rt_mut();
-                 if !focused {
-                     // `window_focus` wrote the composition into its field: the input method drops its copy.
-                     crate::platform::ime::cancel(&l.window);
-@@ -661,12 +710,14 @@ impl Host {
-                     crate::platform::wayland::serial::wire::drain_window(&l.window);
-                 }
-                 let input_scale = app.rt().input_scale();
-+                let (x, y) = (position.x as f32 / input_scale, position.y as f32 / input_scale);
-+                self.cursor_in = Some((x, y));
-                 let (redraw, drag_out) = cursor_moved_core(
-                     app,
-                     &mut l.timer_frame,
-                     &mut l.loop_frame,
--                    position.x as f32 / input_scale,
--                    position.y as f32 / input_scale,
-+                    x,
-+                    y,
-                 );
-                 // Deferred mouse drags on Linux cross the drag threshold during motion while the
-                 // original press serial is still current on Wayland.
-@@ -684,7 +735,9 @@ impl Host {
-                 }
-             }
-             WindowEvent::CursorLeft { .. } => {
--                app.rt_mut().pointer_leave();
-+                self.cursor_in = None;
-+                // A late leave must not end the hover of a popup the pointer moved onto.
-+                app.rt_mut().parent_pointer_left();
-                 l.request_redraw();
-             }
-             WindowEvent::Touch(touch) => {
-@@ -816,6 +869,33 @@ pub(in crate::window) fn startup_updates<S: 'static>(shared: &Shared<S>, shortcu
-     shared.take_updates().into_iter().for_each(run);
++        false
++    }
++
+     /// Runs `App::on_window_event` before Rune's input pipeline. Returns `true` only when
+     /// default handling should be skipped (either a consumable input event returned `true` or
+     /// the hook closed/finished the window). Zero overhead when unregistered.
+@@ -320,3 +370,68 @@ impl Host {
+         }
+     }
  }
- 
++
 +/// Whether `event` presses in the window, so outside every hosted popup (their surfaces cover
 +/// them): a button press, or a finger's touch. Windows' mouse events made up from a touch return
 +/// before this is asked, so the touch itself must count.
@@ -2935,14 +2907,6 @@ index cb2b3487bf64f8e2778fd7e008fe315428a1fbce..0f1f5c0d389e078100e720bc10ce5224
 +        _ => None,
 +    }
 +}
-+
- /// Where a mouse button acts. On Windows, the point its message carries
- /// (`platform::win32::press_point`). Elsewhere, where the runtime last saw the pointer, else
- /// where the system says it is: a menu that took the mouse (`release_pointer_for_popup`) leaves
-@@ -902,3 +982,41 @@ impl Host {
-         if let Some(l) = &self.win { l.redraw_step(RedrawEvent::Painted); }
-     }
- }
 +
 +#[cfg(test)]
 +mod popup_press_tests {
@@ -2981,11 +2945,63 @@ index cb2b3487bf64f8e2778fd7e008fe315428a1fbce..0f1f5c0d389e078100e720bc10ce5224
 +        assert!(!releases(&touch(TouchPhase::Moved)) && !releases(&touch(TouchPhase::Cancelled)));
 +    }
 +}
-diff --git a/crates/rune/src/window/host/lifecycle.rs b/crates/rune/src/window/host/lifecycle.rs
-index bc319570243cd1e3efc1f2ec185075719e580457..bffb614c954b6c7d13a14cbc4a38b53a5fd5e2e1 100644
---- a/crates/rune/src/window/host/lifecycle.rs
-+++ b/crates/rune/src/window/host/lifecycle.rs
-@@ -939,10 +939,11 @@ impl Host {
+diff --git a/crates/rune/src/window/host/events/window/pointer.rs b/crates/rune/src/window/host/events/window/pointer.rs
+index e43f69c3462b4870bd7efd2d8c00a04d99c1cced..81af8b2bfcb9d43c3f6bcb6fee66d2625dbd3702 100644
+--- a/crates/rune/src/window/host/events/window/pointer.rs
++++ b/crates/rune/src/window/host/events/window/pointer.rs
+@@ -175,6 +175,8 @@ impl Host {
+         let prev_telemetry = app.rt_mut().replace_pointer_telemetry(
+             crate::platform::win32::touch_input::current_promoted_telemetry(),
+         );
++        let input_scale = app.rt().input_scale();
++        self.cursor_in = Some((position.x as f32 / input_scale, position.y as f32 / input_scale));
+         let (redraw, drag_out) = cursor_moved_physical_core(
+             app,
+             &mut l.timer_frame,
+@@ -210,8 +212,10 @@ impl Host {
+         if self.wayland && crate::platform::wayland::serial::wire::has_listeners() {
+             crate::platform::wayland::serial::wire::drain_window(&l.window);
+         }
++        self.cursor_in = None;
+         let app = &mut *self.app;
+-        app.rt_mut().pointer_leave();
++        // A late leave must not end the hover of a popup the pointer moved onto.
++        app.rt_mut().parent_pointer_left();
+         l.request_redraw();
+         let _ = crate::window::frame_hold::step(&mut self.frame_hold, crate::window::FrameHoldEvent::Reset);
+     }
+diff --git a/crates/rune/src/window/host/gpu_loss.rs b/crates/rune/src/window/host/gpu_loss.rs
+index 3b864dc2716aa32cf0a0bd4810763ab96530515a..be52e2c754a72da2d3ac2fea4b91da9ff97bac10 100644
+--- a/crates/rune/src/window/host/gpu_loss.rs
++++ b/crates/rune/src/window/host/gpu_loss.rs
+@@ -231,6 +231,9 @@ impl Host {
+         }
+         self.reset_frame_presented();
+         self.recover_wake.disconnect();
++        // The native popups' surfaces and renderers belong to the old device too: they go with
++        // it, and the next frame makes the popups the view still paints on the new one.
++        self.popups.close_all();
+         self.gpu = None;
+         #[cfg(not(any(target_os = "macos", target_arch = "wasm32")))]
+         {
+diff --git a/crates/rune/src/window/host/init.rs b/crates/rune/src/window/host/init.rs
+index c7c4c678159f2363833f3df1a993766b8479b421..acbe244a9dbb962ec59ce2ab2a7891620bdda6a1 100644
+--- a/crates/rune/src/window/host/init.rs
++++ b/crates/rune/src/window/host/init.rs
+@@ -608,6 +608,8 @@ impl Host {
+             popup,
+             file_dialog,
+             app,
++            popups: Default::default(),
++            cursor_in: None,
+             win: None,
+             gpu: None,
+             #[cfg(not(any(target_os = "macos", target_arch = "wasm32")))]
+diff --git a/crates/rune/src/window/host/lifecycle/close.rs b/crates/rune/src/window/host/lifecycle/close.rs
+index 35e7c24047689d2e9bbbd0a959c2ed45fb15f7d5..1740642a19fef71ec83cda875f1c85f69c9bf780 100644
+--- a/crates/rune/src/window/host/lifecycle/close.rs
++++ b/crates/rune/src/window/host/lifecycle/close.rs
+@@ -441,10 +441,11 @@ impl Host {
          }
      }
  
@@ -2999,9 +3015,9 @@ index bc319570243cd1e3efc1f2ec185075719e580457..bffb614c954b6c7d13a14cbc4a38b53a
 +    /// No event loop is needed, so a window that loses its surface does the same from `draw`
 +    /// (`Host::replace_lost_surface`).
      pub(in crate::window) fn wind_down(&mut self) {
-         #[cfg(target_os = "windows")]
-         self.on_resize_sync_event(crate::window::win32::resize_sync::Event::Hide);
-@@ -959,6 +960,11 @@ impl Host {
+         #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
+         {
+@@ -470,6 +471,11 @@ impl Host {
          if let Some(w) = &self.win { w.window.set_ime_allowed(false); }
          self.app.set_live_visible(false);
          self.app.rt_mut().cancel_timer_frame();
@@ -3012,20 +3028,20 @@ index bc319570243cd1e3efc1f2ec185075719e580457..bffb614c954b6c7d13a14cbc4a38b53a
 +        self.popups.close_all();
          self.app.popup_cancel(&mut self.popup);
          self.app.file_dialog_cancel(&mut self.file_dialog);
-         self.app.rt_mut().cancel_pointer();
+         self.app.share_cancel();
 diff --git a/crates/rune/src/window/host/render.rs b/crates/rune/src/window/host/render.rs
-index f91240b7968deac77ceec4b6412e6323e0d340bb..71bb07ac61711c38a32a9642067633f09f283e45 100644
+index 9a742f41aad1edaeaafe10715c2b397ebcb35aec..2cfc3f879a56ecf78e85c127354bafef343d4c53 100644
 --- a/crates/rune/src/window/host/render.rs
 +++ b/crates/rune/src/window/host/render.rs
-@@ -337,6 +337,7 @@ pub(super) fn render_window_frame(
+@@ -343,6 +343,7 @@ pub(super) fn render_window_frame(
      corners: f32,
      profile: &mut FrameProfile,
      info: &StepInfo,
 +    popups_hosted: bool,
  ) -> bool {
+     let _encode = StageGuard::enter(FrameStage::Encode);
      if host.poll_gpu_loss() { return false; }
-     let (Some(l), Some((gpu, renderer))) = (host.win.as_mut(), host.gpu.as_mut()) else { return false };
-@@ -356,7 +357,14 @@ pub(super) fn render_window_frame(
+@@ -363,7 +364,14 @@ pub(super) fn render_window_frame(
      } else {
          let rt = host.app.rt_mut();
          let clear = rt.clear_color();
@@ -3040,4 +3056,27 @@ index f91240b7968deac77ceec4b6412e6323e0d340bb..71bb07ac61711c38a32a9642067633f0
 +        }
          false
      };
-     // Every frame, so a frame drawn whole leaves the renderer's kept frame behind.
+     // Every frame, so a frame drawn whole leaves the kept frame behind; catch-up (`KeptDraw::Whole`)
+diff --git a/crates/rune/src/window/mod.rs b/crates/rune/src/window/mod.rs
+index 6351d516ba1a185cdd4dde35bfa66a8ec4a4591c..902e99cc9aa3f996bf34e9d821341c9b7b071e27 100644
+--- a/crates/rune/src/window/mod.rs
++++ b/crates/rune/src/window/mod.rs
+@@ -66,6 +66,9 @@ mod handler;
+ mod helpers;
+ #[cfg(not(target_arch = "wasm32"))]
+ mod host;
++/// The native popup host (`El::native_popup`).
++#[path = "../native_popup.rs"]
++pub(crate) mod native_popup;
+ mod keyboard_dispatch;
+ mod keys;
+ #[cfg(not(target_arch = "wasm32"))]
+@@ -168,7 +171,7 @@ pub(crate) use surface::{pacing_for_present_mode, poll_pace};
+ pub(crate) use surface::frame_cap;
+ #[cfg(all(test, not(target_arch = "wasm32")))]
+ pub(crate) use surface::present_mode;
+-#[cfg(target_os = "android")]
++#[cfg(any(target_os = "android", target_os = "macos", target_os = "windows", target_os = "linux"))]
+ pub(crate) use surface::surface_config;
+ #[cfg(all(test, target_os = "macos"))]
+ pub(crate) use surface::surface_config_with;

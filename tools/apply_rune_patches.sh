@@ -5,6 +5,10 @@ set -eu
 H=$1
 : "${REV:?}" "${PATCHES?}"
 cd "$H/vendor/rune"
+# Rune keeps some files with CRLF line endings. With core.autocrlf on, git would store such a file
+# with LF when a patch is made here or in tools/bump_rune.py's worktree of this checkout, and the
+# patch would rewrite the whole file and apply only to a checkout with LF in it.
+git config core.autocrlf false
 # Copies of the patches applied to this checkout, in order, so a later run can take them off before it
 # moves to another REV (tools/bump_rune.py moves REV; docs/RUNE_PATCHES.md).
 # In the git directory of the checkout: `vendor/rune/.git` is a file when the checkout is a git

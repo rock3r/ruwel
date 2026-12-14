@@ -94,6 +94,23 @@ class ApplyRunePatches(unittest.TestCase):
         self.assertIn("all patches are already applied", again.stdout)
         self.assertEqual((self.read("a.txt"), self.read("b.txt")), ("one, patched\n", "two, patched\n"))
 
+    def test_the_checkout_keeps_crlf_whatever_the_persons_autocrlf(self):
+        # A patch made under core.autocrlf=input would rewrite a CRLF file as LF, so the checkout
+        # turns it off for itself, and a patch to a CRLF file keeps its CRs.
+        glob = os.path.join(self.root, "gitconfig")
+        with open(glob, "w") as f:
+            f.write("[core]\n\tautocrlf = input\n")
+        os.environ["GIT_CONFIG_GLOBAL"] = glob
+        self.addCleanup(os.environ.pop, "GIT_CONFIG_GLOBAL", None)
+        with open(os.path.join(self.root, "rune-a.patch"), "wb") as f:
+            f.write(b"diff --git a/c.txt b/c.txt\nnew file mode 100644\n--- /dev/null\n+++ b/c.txt\n"
+                    b"@@ -0,0 +1,2 @@\n+one\r\n+two\r\n")
+        result = self.run_script(["rune-a"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(git(self.rune, "config", "core.autocrlf").strip(), "false")
+        with open(os.path.join(self.rune, "c.txt"), "rb") as f:
+            self.assertEqual(f.read(), b"one\r\ntwo\r\n")
+
     def test_patches_that_change_the_same_lines_apply_once(self):
         # rune-b changes the line rune-a changed, so rune-a can neither go on nor come off by itself
         # while rune-b is on: only the copies of the applied patches can tell it is on.

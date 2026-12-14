@@ -165,9 +165,15 @@ pub trait MemoryCache: Send + Sync {
 }
 
 /// The bytes a value counts for: the decoded pixels Rune holds for its image, every mip of every
-/// frame of an animation (`Image::byte_size`, #641). It does not count other memory, such as GPU
-/// textures. `None` while the image still decodes, or when it failed.
-pub fn value_bytes(value: &MemoryCacheValue) -> Option<u64> { value.image.byte_size() }
+/// frame of an animation (Rune's `Image::decoded_bytes`, #641). It does not count other memory,
+/// such as GPU textures. `None` while the image still decodes, or when it failed.
+pub fn value_bytes(value: &MemoryCacheValue) -> Option<u64> { image_bytes(&value.image) }
+
+/// [`value_bytes`] for an image: `Image::decoded_bytes`, or `None` while it decodes or after it
+/// failed.
+pub(crate) fn image_bytes(image: &rune::Image) -> Option<u64> {
+    (image.is_ready() && image.error().is_none()).then(|| image.decoded_bytes() as u64)
+}
 
 struct Strong {
     value: Arc<MemoryCacheValue>,

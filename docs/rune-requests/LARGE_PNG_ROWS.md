@@ -1,5 +1,8 @@
 # Request: load PNGs over 8192 px a side at a smaller size
 
+Not needed any more: Rune 3c430c61 has this itself (opt-in `ImageLimits`, its f43095acd, #3439). `rune-large-png-rows.patch` was removed on
+2026-12-14.
+
 Draft of a request to Rune, written for Ruwel's image loader (#640). It is not filed. The patch
 `rune-large-png-rows.patch` prototypes it, and [RUNE_PATCHES.md](../RUNE_PATCHES.md) describes the
 patch.

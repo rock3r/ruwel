@@ -50,7 +50,7 @@ fn badge_impl<S: HasIx>(s: &S, cx: &Cx<S>, t: &Theme, key: impl Into<UiKey>, lab
     let b = interactive::<S>(b, key.clone(), enabled);
     if !enabled { return b; }
     let press = on_click.clone();
-    let b = b.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s) });
+    let b = b.on_press(move |s: &mut S, tx: &mut rune::Tx| { tx.instant(); press(s) });
     on_activation_keys::<S>(b, key, on_click)
 }
 

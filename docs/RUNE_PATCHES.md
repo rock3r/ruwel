@@ -19,7 +19,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-popup-macos.patch`, `rune-popup-windows.patch`, `rune-popup-x11.patch`, `rune-popup-wayland.patch` | One native popup host per platform, prototypes; X11 and Wayland need `winit-popup.patch` (#387). The Wayland host reads touches on its popups' surfaces (#436) |
 | `rune-popup-probe.patch` | What `popup_host_probe` measures of the macOS popup host (#387) |
 | `rune-focus-fallback.patch` | `Runtime::set_focus_fallback` and `App::focus_fallback`: focus whose element leaves the tree can go nowhere, as in Compose (#532) |
-| `rune-text-baselines.patch` | `El::items_baseline` and `El::self_baseline`: a row aligns its children by their first baselines, as Compose's `Modifier.alignByBaseline()` (#556); `El::first_baselines` gives a text Compose's first baseline for one line and for several, and `El::one_line_height` its height on one line (#595); a flex row takes its baseline from the children that have one (#570) |
+| `rune-text-baselines.patch` | `El::first_baselines` gives a text Compose's first baseline for one line and for several, and `El::one_line_height` its height on one line (#595); a flex row takes its baseline from the children that have one (#570) |
 | `rune-keeps-motion.patch` | `El::keeps_motion`: a subtree whose layout and entrances keep their motion in a commit a handler made instant with `Tx::instant()` (#443) |
 | `rune-keeps-enabled.patch` | `El::keeps_enabled`: a subtree that an ancestor's `El::aria_disabled` does not disable, as a disabled search field's clear button (#669) |
 | `rune-whole-pixel-widths.patch` | `rune::text::set_whole_pixel_widths`: text widths rounded up to whole device pixels, as Compose sizes a paragraph (#532) |
@@ -31,9 +31,6 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-menu-foreign-tail.patch` | A macOS menu that the app sets again keeps the items AppKit added by itself, such as the View menu's Enter Full Screen, after the app's items (#749) |
 | `rune-skip-dropped-decodes.patch` | A native decode job holds its image weakly, and a decoder skips a job whose image nobody holds any more; `Image::wait_unless`, a wait a cancel can end (#638) |
 | `rune-content-scales.patch` | `SurfaceFit::FillWidth`, `FillHeight` and `Inside`, Compose's content scales, and a scaled image's size and offset on whole device pixels for every fit, as Compose draws a bitmap (#647) |
-| `rune-image-byte-size.patch` | `Image::byte_size()`: the decoded pixel bytes of an image, every mip of every frame, so Ruwel's memory cache counts animations (#641) |
-| `rune-large-png-rows.patch` | A PNG over 8192 px a side loads with `load_scaled`: decoded a row at a time and scaled as the rows arrive (#640) |
-| `rune-large-jpeg-scaled.patch` | A JPEG over 8192 px a side loads with `load_scaled`: decoded at 1/8, 1/4 or 1/2 of its size with `jpeg-decoder`, then scaled (#639) |
 | `rune-popup-images.patch` | Images on a native popup's surface, drawn from the window's own textures (#548) |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
@@ -196,6 +193,9 @@ common filter to that row; it needs `accesskit_consumer` as a dev-dependency.
 without the patch.
 
 ## rune-ruwel-input.patch
+
+Since Rune 3c430c61 (its #3147), `El::key_layer` and `El::key_layer_up` are Rune's own, and this
+patch no longer has them. The rest of this section is unchanged.
 
 This patch holds separate requests to Rune, put together only because they change the same files
 and no two patches may. When Rune takes one of them, its files below say what to take out of the
@@ -818,6 +818,10 @@ Rune's `focus_falls_back_to_a_neighbour_by_default` and
 
 ## rune-text-baselines.patch
 
+Since Rune 3c430c61 (its #4543), `El::items_baseline` and `El::self_baseline` are Rune's own. This
+patch keeps `El::first_baselines`, `El::one_line_height` and the row baseline from the children that
+have one (#570, in `crates/rune-taffy`), and raises the size assertion on `TextCold` to 144 bytes.
+
 This patch lets a row align its children by their first baselines, as Compose's
 `Modifier.alignByBaseline()` does in a `Row` (#556). Jewel aligns a label beside a field this way,
 and a row of texts in several sizes needs it: aligned at the top, a small text sits high beside a
@@ -1032,7 +1036,7 @@ Ruwel's `.cargo/config.toml` patches all of them to the copies in `vendor/rune/v
 winit: `setup.sh` copies Rune's winit at `REV` into `vendor/winit` and applies `winit-popup.patch`
 to it ([POPUP_HOSTS.md](POPUP_HOSTS.md), section 5). When Rune vendors another crate, add it to
 `.cargo/config.toml`: `rune-intui/tests/clippy_ban.rs` reads that file. Without them `rune-intui`
-does not build against Rune 4918969f.
+does not build against Rune 3c430c61.
 
 ### When a patch no longer applies
 
@@ -1084,6 +1088,28 @@ found as applied, or as not applied, by itself.
 
 ## Removed patches
 
+- `rune-web-video.patch`: removed on 2026-12-14. Rune 3c430c61 plays video and audio in the browser
+  itself (its dad596564, #3197). Rune's web player sends no custom request headers, and Rune has no
+  web `Thumbnails`; the patch had both.
+- `rune-image-byte-size.patch`: removed on 2026-12-14. Rune 3c430c61 has `Image::decoded_bytes`
+  (its 1a1a6ab76, #2779), which counts the same bytes. Ruwel's memory cache uses it; the patch's
+  tests pass against it.
+- `rune-large-png-rows.patch`: removed on 2026-12-14. Rune 3c430c61 has opt-in large-source limits
+  (`ImageLimits`, its f43095acd, #3439). Ruwel's decoder loads with
+  `load_scaled_with_limits`, and a PNG over 8192 px a side loads scaled.
+- `rune-large-jpeg-scaled.patch`: removed on 2026-12-14, for the same reason as
+  `rune-large-png-rows.patch` (Rune's f43095acd, #3439). A JPEG over 8192 px a side loads scaled.
+- From `rune-ruwel-input.patch`, on 2026-12-14: `El::key_layer`, `El::key_layer_up` and the patch's
+  key routing, which Rune 3c430c61 has itself (its 1e4bd1e79, #3147).
+- From `rune-text-baselines.patch`, on 2026-12-14: `El::items_baseline` and `El::self_baseline`,
+  which Rune 3c430c61 has itself (its 4c118ea1a, #4543). The patch keeps `El::first_baselines`,
+  `El::one_line_height`, and a flex row that takes its baseline from the children that have one
+  (#570): Rune's row takes its first child's, or that child's bottom edge.
+- From `rune-web-animated-images.patch`, on 2026-12-14: the WebCodecs decoding of animated images,
+  which Rune 3c430c61 has itself (its 25ba6d944, #3028). The patch keeps the freeze on frame 0
+  under reduced motion.
+- From `rune-skip-dropped-decodes.patch`, on 2026-12-14: the weak job and the skip, which Rune
+  3c430c61 has itself (its 1a1a6ab76, #2779). The patch keeps `Image::wait_unless`.
 - `rune-windows-sys-061.patch`: removed on 2026-11-26. Rune has the fix itself since f0c37a20 (its #1187).
 - `rune-element-info.patch`: removed on 2026-11-26. Rune 4918969f reports the same `ElementInfo` fields itself
   (its #1976), but `inset` and `text_size` in the element's layout points and `text_style` as a
@@ -1165,34 +1191,11 @@ changes files that earlier patches change too, in lines of its own:
 Ruwel's focusable popups ask for `AfterClick` and dismiss themselves with the release observer
 (`popup::outside_clicks`).
 
-## rune-web-video.patch
-
-Rune 4918969f gated `SurfaceRenderer` out on `wasm32`, returned a fatal error when a web frame
-contained `rt.surfaces`, and left web `Player` and `Thumbnails` as stubs. This patch enables browser
-video/audio playback, GPU video surfaces and thumbnails (`crates/rune-media/src/video/{web.js, web.rs}`,
-`native_surface/{mod.rs, pipeline.rs, pipeline/frame.rs, macos.rs, tests.rs}`, `video/{mod.rs, nv12.rs, thumbnails.rs}`,
-and `crates/rune/src/platform/web{.rs, /frame.rs, /gpu.rs, /handover.rs}`). It changes no files that
-earlier patches touch.
-
-- `video/web.js` and `video/web.rs` drive hidden `<video>` and `<audio>` elements from a
-  thread-local registry (keeping `Native` `Send + Sync` with no `unsafe`). Frames arrive through
-  `requestVideoFrameCallback` (with a `requestAnimationFrame` fallback); requests with custom HTTP
-  headers fetch into a `Blob` URL (aborted on destroy via `AbortController`); `fastSeek` handles
-  keyframe scrubbing; and `Thumbnails` decodes frames progressively on a detached `<video>` +
-  `OffscreenCanvas` (revoking any temporary `Blob` URL on error or close).
-- `native_surface` adds `Format::Rgba` (with GPU pixel verification in `native_surface/tests.rs` and
-  macOS `PixelBuffer::from_bytes` support) and `Source::WebVideo`, enables `SurfaceRenderer` on
-  `wasm32`, and uploads frames through `wgpu::Queue::copy_external_image_to_texture` into a cached
-  `Rgba8Unorm` texture using a reusable detached `<canvas>` (`snapshotPlayerCanvas`). Staging via a
-  detached `<canvas>` avoids Dawn `OperationError` exceptions on software/non-VA-API decoders,
-  needs no WebGL2 `UNRESTRICTED_EXTERNAL_TEXTURE_COPIES` downlevel flag, stays GPU-backed on
-  hardware GPUs with zero CPU pixel readback, and requires no changes to `video.wgsl`.
-- `platform/web/{mod.rs, frame.rs, gpu.rs, handover.rs}` remove the fatal surface error, call
-  `prepare_surfaces` before drawing, skip cycle-paint caching when surfaces are present, and record
-  `Running::needs_gpu` so `CpuFirst` pages hand over to WebGPU/WebGL2 even when frame 0 cannot paint
-  on the CPU canvas.
-
 ## rune-web-animated-images.patch
+
+Since Rune 3c430c61 (its #3028), Rune decodes animated images on the web itself. This patch keeps
+only the freeze on frame 0 under reduced motion, in `paint/content/shape.rs` and
+`paint/content/text/deco.rs`. The list below describes the patch before that.
 
 On the web (`wasm32`), Rune decoded raster images through `createImageBitmap`, which reads only
 frame 0 of animated GIF, WebP, APNG and AVIF files. This patch adds multi-frame decoding through
@@ -1226,10 +1229,10 @@ the browser's WebCodecs `ImageDecoder` API (`crates/rune-image/src/from_url.js`,
 ## rune-linux-video.patch
 
 Rune 4918969f implements `Player` and `Thumbnails` on macOS (AVFoundation), Windows (Media
-Foundation) and web (`rune-web-video.patch`), leaving Linux on the `unsupported` stub. This patch
+Foundation) and, since 3c430c61, the web, leaving Linux on the `unsupported` stub. This patch
 adds Linux video playback, audio playback and still-frame thumbnail extraction via runtime-loaded
 (`dlopen`) system GStreamer 1.x (`crates/rune-media/src/video/linux/{gst.rs, still.rs, decoder.rs,
-mod.rs}`) and layers cleanly on top of `rune-web-video.patch` in `video/{mod.rs, thumbnails.rs,
+mod.rs}`) and adds Linux to the platform lists in `video/{mod.rs, thumbnails.rs,
 tests.rs, thumbnails_tests.rs}`.
 
 - `linux/gst.rs` loads `libgstreamer-1.0.so.0`, `libgstapp-1.0.so.0`, `libgstvideo-1.0.so.0`,
@@ -1379,6 +1382,9 @@ adds a test to `crates/rune/Cargo.toml`. It goes on after `rune-sequence-end.pat
 
 ## rune-skip-dropped-decodes.patch
 
+Since Rune 3c430c61 (its #2779), Rune holds a job's image weakly and skips a dropped one itself.
+This patch keeps only `Image::wait_unless`, in `crates/rune-image/src/image.rs`.
+
 On the web, Rune 4918969f skips the fetch and decode of an image nobody holds any more (`wanted`).
 A native decode job held a strong `Image`, so every request queued on the decoders was decoded,
 even one dropped at once, as when a list scrolls past its rows. A request made after them waited
@@ -1458,158 +1464,6 @@ starts between texels still starts on a whole one. For an image scaled up 4/3 an
 where Compose draws it, inside the image budget (`IMAGE_MEAN_BUDGET`, mean 0.93 of 1.0).
 
 `rune-sequence-first-draw.patch`, last.
-
-## rune-image-byte-size.patch
-
-Rune 4918969f does not say how much memory a decoded `Image` holds. `Image::size()` gives the first
-mip's size, but not the other mips, and not the frames of an animation. Ruwel's memory cache, which
-is limited by bytes, counted a still image as width × height × 4 × 2, and kept an animation that
-plays out of its strong level, because it could not count it (#627, #641).
-
-The patch adds `Image::byte_size() -> Option<u64>` in `crates/rune-image/src/lib.rs`: the length of
-every mip level's pixels, for frame 0 and for each frame of the animation's `Motion`. It is `None`
-while the image decodes and after a decode failed. It counts no GPU texture or atlas page. Its
-tests are in a new file, `crates/rune-image/src/byte_size_tests.rs` (native only): a still image, a
-thin one, 10 and 100 frame GIFs, `load_scaled`'s first frame, and a pending and a failed image.
-`lib.rs` is changed by `rune-web-animated-images.patch`, `rune-image-loader.patch` and
-`rune-skip-dropped-decodes.patch` too, in other lines. It goes on after `rune-content-scales.patch`.
-
-Measured on macOS, release, with the decode time of each image:
-
-| Image | Ruwel's count before | `byte_size` | Decode |
-| --- | --- | --- | --- |
-| PNG, 256 × 256 | 524,288 | 349,524 | 1.2 ms |
-| PNG, 1000 × 8 | 64,000 | 42,976 | 0.1 ms |
-| GIF, 256 × 256, 10 frames | not counted (weak level only) | 3,495,240 | 8.0 ms |
-| GIF, 256 × 256, 100 frames | not counted (weak level only) | 34,952,400 | 81.1 ms |
-
-With the patch, the cache counts each value by `byte_size`. Animations that play still stay in its
-weak level only: Rune keeps an animation's start in each window while anything holds its pixels,
-so a hit from the strong level resumed a GIF mid-play (its first frame lasted 33 ms instead of
-100 ms, in `an_animation_loaded_again_plays_from_its_first_frame`).
-The upstream request is [IMAGE_BYTE_SIZE.md](rune-requests/IMAGE_BYTE_SIZE.md).
-
-## rune-large-png-rows.patch
-
-Rune 4918969f decodes every raster whole, and refuses one over 8192 px a side (`MAX_SIDE`) before it
-decodes, also for `load_scaled`, which keeps only a smaller copy. A panorama of 12000 × 1000 px
-failed with "Image size exceeds limit", whatever size the app asked for.
-
-The patch changes `crates/rune-image`:
-
-- `src/rows.rs` (new): `decode_scaled` hands a PNG over `MAX_SIDE` to it. It reads the PNG with
-  the `png` crate (the version `image` uses; a new direct dependency in `Cargo.toml`) one row at a
-  time, as 8-bit RGBA, converts each row's ICC colours to sRGB, and feeds the rows to a row
-  resampler. It applies the PNG's EXIF orientation to the scaled result. Limits: 32768 px a side
-  and 16384 × 16384 pixels in all (a PNG of one colour compresses about a thousand times, so a
-  small file can ask for a long decode), and a scaled size within `MAX_SIDE`. An interlaced PNG
-  keeps the old limit: its first pass spreads over the whole image.
-- `src/mips.rs`: `RowResampler`, the area resampler of `downsample_rgba` taking one row at a
-  time. `downsample_rgba` now runs on it, so both paths give the same bytes.
-- `src/lib.rs`: the hook in `decode_scaled`, which runs `load_transformed`'s transform on the
-  scaled rows as the whole decode does, and the test module.
-
-`load` keeps the limit: it keeps the full size. Other formats keep it too.
-
-Its tests are in `src/rows_tests.rs` (native only): the row resampler gives the bytes of Rune
-4918969f's `downsample_rgba`, kept in the test, for seven shapes; PNGs of 8193, 12000 and
-16384 px a side load scaled; an 8192 px PNG decoded a row at a time gives the same pixels as
-decoded whole, for RGB, RGBA, grey and grey with alpha (a 16-bit PNG can differ by 1, because the
-row path truncates to 8 bits where the whole decode rounds); a header cut off before its size
-returns no stream and no panic; a PNG decoded a row at a time runs `load_transformed`'s transform;
-and an interlaced PNG, a PNG over either limit, and `load` fail. The Ruwel test `a_png_wider_than_8192_px_loads_scaled` failed before the patch.
-
-Measured on macOS, release (`rows_tests::measure`, each size in its own process under
-`/usr/bin/time -l`), an RGBA PNG loaded with `load_scaled` at 1024 px:
-
-| PNG | Before | After |
-| --- | --- | --- |
-| 8192 × 8192 (decoded whole) | 370 ms, 290 MB peak | 365 ms, 290 MB peak |
-| 8193 × 8193 | fails | 400 ms, 21 MB peak |
-| 12000 × 12000 | fails | 845 ms, 21 MB peak |
-| 16384 × 16384 | fails | 1380 ms, 29 MB peak |
-| 12000 × 64 | fails | 5 ms, 9 MB peak |
-| 8193 × 8193, interlaced | fails | fails |
-
-A PNG under the limit could stream too, and save most of its memory: an 8192 × 8192 one peaks at
-290 MB whole. The patch leaves that path as it was.
-The upstream request is [LARGE_PNG_ROWS.md](rune-requests/LARGE_PNG_ROWS.md).
-
-`src/lib.rs` is changed by `rune-web-animated-images.patch`, `rune-image-loader.patch`,
-`rune-skip-dropped-decodes.patch` and `rune-image-byte-size.patch` too, in other lines. It goes on
-after `rune-image-byte-size.patch`.
-
-## rune-large-jpeg-scaled.patch
-
-Rune 4918969f decodes every raster whole, and refuses one over 8192 px a side (`MAX_SIDE`) before it
-decodes, also for `load_scaled`, which keeps only a smaller copy. A photo of 12000 × 9000 px failed
-with "Image size exceeds limit", whatever size the app asked for. The `image` crate's JPEG decoder,
-zune-jpeg 0.5, has no reduced-scale decode, so the patch adds `jpeg-decoder` 0.3.2 (without its
-`rayon` feature), whose inverse DCT can give 1/2, 1/4 or 1/8 of the size.
-
-The patch changes `crates/rune-image`:
-
-- `src/jpeg_scale.rs` (new): `decode_scaled` hands a JPEG over `MAX_SIDE` to it. It reads the
-  frame header with `jpeg-decoder`'s `read_info`, so its checks see the frame the decoder decodes,
-  fill bytes and all. It asks `jpeg-decoder` for the smallest of 1/8, 1/4, 1/2 and 1 that covers the
-  scaled size on the long side (`scale` takes a scale that covers either side, so a 9000 × 12 JPEG
-  would cover its 2 px short side at 1/8 and come out at half the width), converts the ICC colours
-  to sRGB, scales the rest of the way with `downsample_rgba_to` to the size the whole decode gives,
-  and applies the EXIF orientation. It refuses, before decoding: a JPEG that is not 8-bit grey or
-  colour (CMYK and 16 bits are rare at this size), a lossless one (it has no DCT to scale, so
-  `jpeg-decoder` decodes it at full size: a 59-byte 12000² file reached 2.6 GB), a progressive one
-  whose coefficients would take over 256 MiB (`jpeg-decoder` keeps them at full size, 2 bytes a
-  sample, whatever the scale), and a scaled size over `MAX_SIDE`. A header `jpeg-decoder` refuses
-  (12-bit DCT, 2 components, hierarchical or arithmetic coding) decodes whole and fails at the
-  limit. The decoded buffer is limited to 256 MiB.
-- `Cargo.toml`: the `jpeg-decoder` dependency; `Cargo.lock` gains it.
-- `src/lib.rs`: the hook in `decode_scaled`, which runs `load_transformed`'s transform on the
-  scaled pixels as the whole decode does, and the test module.
-
-`load` keeps the limit: it keeps the full size. Other formats keep it too.
-
-Its tests are in `src/jpeg_scale_tests.rs` (native only): JPEGs of 8193 × 64, 12000 × 64 and
-64 × 12000 px load scaled, `load` still fails, and an 8192 px JPEG still decodes whole; JPEGs of
-9000 × 12, 16384 × 9 and 12 × 9000 px load at the size asked for on both sides; a cut JPEG fails
-without a panic; CMYK, 16-bit and 8-bit lossless frames, and a progressive 12000 × 12000 frame, fail
-before decoding, and frames `jpeg-decoder` refuses fail without a panic; a fill byte before a
-progressive frame does not hide it behind a baseline frame after it; a Display P3 JPEG gives the same pixel at 8193 px (scaled path) as at
-8192 px (whole decode); an EXIF orientation of 6 turns the scaled result; and a scaled JPEG runs `load_transformed`'s
-transform. The Ruwel test
-`a_jpeg_wider_than_8192_px_loads_scaled` failed before the patch.
-
-Measured on macOS, release (`jpeg_scale_tests::measure`, each file in its own process under
-`/usr/bin/time -l`), a JPEG at quality 85 loaded with `load_scaled` at 1024 px. The prototype was
-also measured asking for twice and four times the size, which decodes at a larger scale:
-
-| JPEG | Before | 1/8 (the patch) | 1/4 | 1/2 |
-| --- | --- | --- | --- | --- |
-| 8192 × 8192 (decoded whole) | 372 ms, 491 MB peak | 364 ms, 491 MB | | |
-| 8193 × 8193 | fails | 85 ms, 28 MB | 110 ms, 57 MB | 211 ms, 197 MB |
-| 12000 × 12000 | fails | 155 ms, 40 MB | 195 ms, 116 MB | 383 ms, 399 MB |
-| 16384 × 16384 | fails | 233 ms, 64 MB | 240 ms, 66 MB | 310 ms, 205 MB |
-| 12000 × 64 | fails | 2 ms, 10 MB | | |
-
-Quality against the same 8192 × 8192 JPEG decoded whole and scaled to 1024 px
-(`jpeg_scale_tests::quality`), as PSNR and the largest difference in a channel:
-
-| Image | 1/8 | 1/4 | 1/2 |
-| --- | --- | --- | --- |
-| Smooth gradients | 46.9 dB, 3 | 62.9 dB, 2 | 66.4 dB, 1 |
-| Stripes and noise | 29.4 dB, 22 | 30.6 dB, 21 | 39.7 dB, 10 |
-
-1/4 costs twice the memory of 1/8 for 1.2 dB on a detailed image, so the patch decodes at the
-smallest scale that covers the size asked for. On a detailed image the difference comes from where
-the pixels are averaged: a 1/8 decode averages 8 × 8 blocks in gamma space, Rune's resampler in
-linear light.
-
-A JPEG under the limit could take the same path and save most of its memory: an 8192 × 8192 one
-peaks at 491 MB decoded whole. The patch leaves that path as it was.
-The upstream request is [LARGE_JPEG_SCALED.md](rune-requests/LARGE_JPEG_SCALED.md).
-
-`src/lib.rs` is changed by `rune-web-animated-images.patch`, `rune-image-loader.patch`,
-`rune-skip-dropped-decodes.patch`, `rune-image-byte-size.patch` and `rune-large-png-rows.patch`
-too, in other lines. It goes on after `rune-large-png-rows.patch`.
 
 ## rune-popup-images.patch
 

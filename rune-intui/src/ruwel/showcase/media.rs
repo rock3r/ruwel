@@ -383,7 +383,7 @@ pub fn page<S: HasIx>(
                 .size(67.0, 50.0)
                 .radius(3.0)
                 .border(1.0, border_color)
-                .on_press_tx(move |s: &mut S, tx| {
+                .on_press(move |s: &mut S, tx: &mut rune::Tx| {
                     tx.instant();
                     if let Some(m) = get(s) {
                         m.player.seek(seek_t);

@@ -24,7 +24,7 @@ pub fn action_pill(_s: &AppState, t: &Theme) -> El {
         .border(1.0, t.button.default.colors.border)
         .child(text("Refresh").font(t.body()).color(t.content_color));
 
-    b = b.on_press_tx(|s: &mut AppState, _tx| {
+    b = b.on_press(|s: &mut AppState, _tx: &mut Tx| {
         s.count += 1;
         s.ix.pressed = None;
     });

@@ -19,7 +19,7 @@ pub fn workspace_view(s: &WorkspaceState, _cx: &mut Cx<WorkspaceState>) -> El {
                 .focusable(true)
                 .px(8.0)
                 .py(4.0)
-                .on_press_tx(|s: &mut WorkspaceState, tx| {
+                .on_press(|s: &mut WorkspaceState, tx: &mut Tx| {
                     tx.instant();
                     s.drawer_open = !s.drawer_open;
                 })
@@ -33,7 +33,7 @@ pub fn workspace_view(s: &WorkspaceState, _cx: &mut Cx<WorkspaceState>) -> El {
                 .focusable(true)
                 .px(8.0)
                 .py(4.0)
-                .on_press_tx(|s: &mut WorkspaceState, tx| {
+                .on_press(|s: &mut WorkspaceState, tx: &mut Tx| {
                     tx.instant();
                     s.filter.clear();
                 })
@@ -47,7 +47,7 @@ pub fn workspace_view(s: &WorkspaceState, _cx: &mut Cx<WorkspaceState>) -> El {
                 .focusable(true)
                 .px(8.0)
                 .py(4.0)
-                .on_press_tx(|s: &mut WorkspaceState, tx| {
+                .on_press(|s: &mut WorkspaceState, tx: &mut Tx| {
                     tx.instant();
                     s.session_id += 1;
                 })

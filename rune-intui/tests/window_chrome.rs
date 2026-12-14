@@ -79,7 +79,7 @@ fn the_view_reads_the_maximized_state_and_reruns_when_it_changes() {
     fn view(_: &u32, cx: &mut Cx<u32>) -> El {
         let key = if cx.window_maximized() { "restore" } else { "maximize" };
         col().size(200.0, 200.0)
-            .child(el().key(key).size(40.0, 40.0).on_press_tx(|s: &mut u32, tx| { *s += 1; tx.toggle_maximize() }))
+            .child(el().key(key).size(40.0, 40.0).on_press(|s: &mut u32, tx| { *s += 1; tx.toggle_maximize() }))
     }
     let mut rt = Runtime::new(0u32, view, (200.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);

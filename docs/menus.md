@@ -120,7 +120,10 @@ The colours and sizes come from Jewel's `MenuStyle` and `PopupContainerStyle` fo
   and normal.
 - An item has an icon column when any item of its menu has an icon, and a keybinding column when
   any has a keybinding. On macOS the keybinding's parts are joined with nothing (`⌘X`), and on the
-  other platforms with `+`.
+  other platforms with `+`. The keybinding draws Inter's own `⌘`, as Jewel does. Ruwel names the
+  Inter family for it, because Rune draws keyboard symbols in a sans text with the system's UI
+  symbol face, whose `⌘` is narrower. "⌘C" is then 23 pt wide at Inter 13, and the menu is as
+  wide as Jewel's.
 - Every item of a menu is as wide as the widest one.
 - A submenu item shows a chevron at its end. While its submenu is open, it keeps its focused colour.
 - A separator is a 1 pt line in a 9 pt box.

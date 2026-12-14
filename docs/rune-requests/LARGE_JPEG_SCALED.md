@@ -1,5 +1,8 @@
 # Request: load JPEGs over 8192 px a side at a smaller size
 
+Not needed any more: Rune 3c430c61 has this itself (opt-in `ImageLimits`, its f43095acd, #3439). `rune-large-jpeg-scaled.patch` was removed on
+2026-12-14.
+
 Draft of a request to Rune (proposal 24 on the findings page), written for Ruwel's image loader
 (#639). It is not filed. The patch `rune-large-jpeg-scaled.patch` prototypes it, and
 [RUNE_PATCHES.md](../RUNE_PATCHES.md) describes the patch.

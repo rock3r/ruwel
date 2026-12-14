@@ -1,8 +1,8 @@
 diff --git a/crates/rune/src/runtime/anchor.rs b/crates/rune/src/runtime/anchor.rs
-index 7f18f2f1acfee52307518135f723bab0ad5a6e8e..3695f38af9daebdd6647962e369dc5e6b25f9339 100644
+index 6b8aa0257ccb44dac7b09d19b638b572dcb54769..4d320830233bfd2b551a0889955740d2fb0c789e 100644
 --- a/crates/rune/src/runtime/anchor.rs
 +++ b/crates/rune/src/runtime/anchor.rs
-@@ -300,6 +300,30 @@ pub(super) fn resolved_placement(
+@@ -325,6 +325,30 @@ pub(super) fn resolved_placement(
      (side, align)
  }
  
@@ -33,7 +33,7 @@ index 7f18f2f1acfee52307518135f723bab0ad5a6e8e..3695f38af9daebdd6647962e369dc5e6
  impl Measurement<'_> {
      /// Places every node from `taffy`'s layout: ids, local and window rects, insets, and
      /// anchored overlays beside their anchors.
-@@ -323,8 +347,9 @@ impl Measurement<'_> {
+@@ -349,8 +373,9 @@ impl Measurement<'_> {
              if nodes[i].flow == Flow::Rtl {
                  l.inset.swap(0, 2);
              }

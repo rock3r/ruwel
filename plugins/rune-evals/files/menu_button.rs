@@ -15,7 +15,7 @@ pub fn menu_demo_view(s: &MenuDemoState, _cx: &mut Cx<MenuDemoState>) -> El {
         .focusable(true)
         .px(10.0)
         .py(5.0)
-        .on_press_tx(|s: &mut MenuDemoState, _tx| {
+        .on_press(|s: &mut MenuDemoState, _tx: &mut Tx| {
             s.menu_open = true;
             s.highlighted = Some(0);
         })
@@ -38,7 +38,7 @@ pub fn menu_demo_view(s: &MenuDemoState, _cx: &mut Cx<MenuDemoState>) -> El {
                     .focusable(true)
                     .px(8.0)
                     .py(4.0)
-                    .on_press_tx(|s: &mut MenuDemoState, tx| {
+                    .on_press(|s: &mut MenuDemoState, tx: &mut Tx| {
                         s.menu_open = false;
                         tx.focus("menu_trigger", true);
                     })
@@ -52,7 +52,7 @@ pub fn menu_demo_view(s: &MenuDemoState, _cx: &mut Cx<MenuDemoState>) -> El {
                     .focusable(true)
                     .px(8.0)
                     .py(4.0)
-                    .on_press_tx(|s: &mut MenuDemoState, tx| {
+                    .on_press(|s: &mut MenuDemoState, tx: &mut Tx| {
                         s.menu_open = false;
                         s.confirm_delete_open = true;
                         tx.focus("menu_trigger", true);
@@ -80,7 +80,7 @@ pub fn menu_demo_view(s: &MenuDemoState, _cx: &mut Cx<MenuDemoState>) -> El {
                         .label("Cancel")
                         .focusable(true)
                         .autofocus()
-                        .on_press_tx(|s: &mut MenuDemoState, tx| {
+                        .on_press(|s: &mut MenuDemoState, tx: &mut Tx| {
                             tx.instant();
                             s.confirm_delete_open = false;
                         })

@@ -1,6 +1,6 @@
 diff --git a/crates/rune/src/native_popup/wayland.rs b/crates/rune/src/native_popup/wayland.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..8ca96080fc66122defe637fb2cccf1036b65e7ff
+index 0000000000000000000000000000000000000000..93274833b738b630a0089b329cbac7f77f68e794
 --- /dev/null
 +++ b/crates/rune/src/native_popup/wayland.rs
 @@ -0,0 +1,986 @@
@@ -207,7 +207,7 @@ index 0000000000000000000000000000000000000000..8ca96080fc66122defe637fb2cccf103
 +    /// A grabbing popup was committed and the keyboard has not come to it yet.
 +    grab_pending: bool,
 +    /// The compositor's keymap, and the keys on a popup's surface since the last frame.
-+    xkb: Option<xkbcommon::xkb::State>,
++    xkb: Option<crate::platform::layer_shell::xkb::State>,
 +    keys: Vec<(crate::PhysicalInput, Option<crate::KeyEvent>, u64)>,
 +    /// The touch events since the last frame. A down names the popup its surface shows (`None`
 +    /// for winit's surface, whose touches winit handles).
@@ -357,12 +357,12 @@ index 0000000000000000000000000000000000000000..8ca96080fc66122defe637fb2cccf103
 +            }
 +            wl_keyboard::Event::Keymap { format: WEnum::Value(wl_keyboard::KeymapFormat::XkbV1), fd, size } => {
 +                use std::io::Read;
-+                use xkbcommon::xkb;
++                use crate::platform::layer_shell::xkb;
 +                let mut map = String::new();
 +                if size <= 16 * 1024 * 1024 && std::fs::File::from(fd).take(u64::from(size)).read_to_string(&mut map).is_ok() {
-+                    let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-+                    state.xkb = xkb::Keymap::new_from_string(&context, map.trim_end_matches('\0').to_owned(), xkb::KEYMAP_FORMAT_TEXT_V1, xkb::COMPILE_NO_FLAGS)
-+                        .map(|map| xkb::State::new(&map));
++                    let context = xkb::Context::new();
++                    state.xkb = context.and_then(|context| xkb::Keymap::new_from_str(&context, map.trim_end_matches('\0')))
++                        .and_then(|map| xkb::State::new(&map));
 +                }
 +            }
 +            wl_keyboard::Event::Modifiers { mods_depressed, mods_latched, mods_locked, group, .. } => {
@@ -480,15 +480,15 @@ index 0000000000000000000000000000000000000000..8ca96080fc66122defe637fb2cccf103
 +#[path = "wayland_touch_tests.rs"]
 +mod wayland_touch_tests;
 +
-+fn key_mods(state: &xkbcommon::xkb::State) -> crate::Mods {
-+    use xkbcommon::xkb;
-+    let active = |name: &str| state.mod_name_is_active(name, xkb::STATE_MODS_EFFECTIVE);
-+    crate::Mods { shift: active(xkb::MOD_NAME_SHIFT), ctrl: active(xkb::MOD_NAME_CTRL), cmd: active(xkb::MOD_NAME_CTRL), alt: active(xkb::MOD_NAME_ALT), logo: active(xkb::MOD_NAME_LOGO) }
++fn key_mods(state: &crate::platform::layer_shell::xkb::State) -> crate::Mods {
++    use crate::platform::layer_shell::xkb;
++    let active = |name: &std::ffi::CStr| state.mod_name_is_active(name, xkb::STATE_MODS_EFFECTIVE);
++    crate::Mods { shift: active(xkb::MOD_NAME_SHIFT), ctrl: active(xkb::MOD_NAME_CTRL), cmd: active(xkb::MOD_NAME_CTRL), alt: active(c"Mod1"), logo: active(c"Mod4") }
 +}
 +
 +/// What a key types or names, as `platform/layer_shell.rs` maps an overlay's keys.
-+fn key_event(state: &xkbcommon::xkb::State, key: u32) -> Option<crate::KeyEvent> {
-+    use xkbcommon::xkb;
++fn key_event(state: &crate::platform::layer_shell::xkb::State, key: u32) -> Option<crate::KeyEvent> {
++    use crate::platform::layer_shell::xkb;
 +    let code = xkb::Keycode::new(key + 8);
 +    let symbol = state.key_get_one_sym(code).raw();
 +    let mods = key_mods(state);
@@ -885,7 +885,7 @@ index 0000000000000000000000000000000000000000..8ca96080fc66122defe637fb2cccf103
 +            })
 +        };
 +        let made = wgpu_surface.map_err(|e| format!("could not create its surface: {e}")).and_then(|wgpu_surface| {
-+            let (mut config, translucent) = crate::window::surface_config(&wgpu_surface, &gpu.adapter, size, srgb)
++            let (mut config, translucent) = crate::window::surface_config(&wgpu_surface, &gpu.adapter, size, srgb, false)
 +                .ok_or("the GPU adapter can't present to the popup's surface")?;
 +            config.alpha_mode = translucent.unwrap_or(wgpu::CompositeAlphaMode::Opaque);
 +            // A present must never wait for a frame callback the compositor may not send.

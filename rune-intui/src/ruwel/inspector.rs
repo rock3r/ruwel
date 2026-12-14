@@ -1521,11 +1521,7 @@ pub fn attach<S: HasInspector>(mut spec: AppSpec<S>, is_dark: fn(&S) -> bool) ->
                     });
                 }
             });
-        let win_spec = WindowSpec::from_app(WINDOW_KEY, win_app).options(WindowOptions {
-            visible: false,
-            min_size: Some((420.0, 360.0)),
-            ..WindowOptions::default()
-        });
+        let win_spec = WindowSpec::from_app(WINDOW_KEY, win_app).options(WindowOptions::default().visible(false).min_size((420.0, 360.0)));
         let (win_app_handle, win_handle): (AppHandle<InspectorWindowApp<S>>, WindowHandle) =
             app.window(win_spec.state({
                 let mut local = Inspector::enabled();
@@ -2598,7 +2594,7 @@ fn render_header<S: HasInspector>(s: &S, t: &Theme, snap: &InspectorSnapshot, sc
             status_btn = status_btn.fill(bg);
         }
         let status_btn = super::interactive::<S>(status_btn, "__insp_btn_lint_filter", true)
-            .on_press_tx(|s: &mut S, tx| {
+            .on_press(|s: &mut S, tx: &mut rune::Tx| {
                 tx.instant();
                 let i = s.inspector_mut();
                 i.filter = TextEdit::new(if i.filter.text.trim() == ":lint" { "" } else { ":lint" });
@@ -2809,7 +2805,7 @@ fn render_more_menu<S: HasInspector>(s: &S, t: &Theme, scale: f32, in_own_window
     el().key("__insp_more_scrim")
         .raise()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .on_press_tx(|s: &mut S, tx| {
+        .on_press(|s: &mut S, tx: &mut rune::Tx| {
             tx.instant();
             s.inspector_mut().more_open = false;
         })
@@ -2857,7 +2853,7 @@ fn more_menu_item<S: HasInspector>(
         .pl(im.outer_padding.start)
         .pr(im.outer_padding.end)
         .child(inner);
-    super::interactive::<S>(item, key, true).on_press_tx(move |s: &mut S, tx| {
+    super::interactive::<S>(item, key, true).on_press(move |s: &mut S, tx: &mut rune::Tx| {
         tx.instant();
         on_click(s);
     })
@@ -3078,7 +3074,7 @@ fn render_visible_branch<S: HasInspector>(
                 .center()
                 .cursor(Cursor::Pointer)
                 .child(chev)
-                .on_press_tx(move |s: &mut S, tx| {
+                .on_press(move |s: &mut S, tx: &mut rune::Tx| {
                     tx.instant();
                     tx.keep_on_screen(&keep_key);
                     let col_set = &mut s.inspector_mut().collapsed;
@@ -3155,7 +3151,7 @@ fn render_visible_branch<S: HasInspector>(
                 i.emit_remote(RemoteCmd::Hover(None));
             }
         })
-        .on_press_tx(move |s: &mut S, tx| {
+        .on_press(move |s: &mut S, tx: &mut rune::Tx| {
             tx.instant();
             let i = s.inspector_mut();
             i.selected_path = Some(sel_target.clone());
@@ -3530,7 +3526,7 @@ fn render_breadcrumbs<S: HasInspector>(
                         );
                     }
                 }
-                item = item.on_press_tx(move |s: &mut S, tx| {
+                item = item.on_press(move |s: &mut S, tx: &mut rune::Tx| {
                     tx.instant();
                     s.inspector_mut().select_and_reveal(&path_owned, tx);
                 });
@@ -3752,7 +3748,7 @@ fn render_collapsible_section<S: HasInspector>(
         .center_y()
         .cursor(Cursor::Pointer)
         .child(group_header(t, title, true, Some(chevron), end))
-        .on_press_tx(move |s: &mut S, tx| {
+        .on_press(move |s: &mut S, tx: &mut rune::Tx| {
             tx.instant();
             let set = &mut s.inspector_mut().collapsed_groups;
             if !set.remove(id) {
@@ -4421,7 +4417,7 @@ fn copyable_code_prop_dyn<S: HasInspector>(
                 .grow(1.0)
                 .min_w(0.0),
         )
-        .on_press_tx(move |s: &mut S, tx| {
+        .on_press(move |s: &mut S, tx: &mut rune::Tx| {
             tx.instant();
             tx.copy(full_for_copy.clone());
             s.inspector_mut().copied_value = Some(full_for_copy.clone());
@@ -4474,7 +4470,7 @@ impl PropSpec {
                     .grow(1.0)
                     .min_w(0.0),
             )
-            .on_press_tx(move |s: &mut S, tx| {
+            .on_press(move |s: &mut S, tx: &mut rune::Tx| {
                 tx.instant();
                 tx.copy(full_for_copy.clone());
                 s.inspector_mut().copied_value = Some(full_for_copy.clone());

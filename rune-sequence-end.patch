@@ -1,8 +1,8 @@
 diff --git a/crates/rune-motion/src/looping.rs b/crates/rune-motion/src/looping.rs
-index 41638cedbb83cb9bdc85f6413c8d0cb38e3f1880..ff4632cd881a162a1469c8806634aeac2b1c0079 100644
+index acce266a49221d013b62d9e19af11f97cb6c3798..7401018f2e853cc428a8ae903ae35244be11caa2 100644
 --- a/crates/rune-motion/src/looping.rs
 +++ b/crates/rune-motion/src/looping.rs
-@@ -67,6 +67,8 @@ pub struct LoopTrack {
+@@ -177,6 +177,8 @@ pub struct LoopTrack {
      phase: Phase,
      phase0: f64,
      amplitude: Animated<f32>,
@@ -11,25 +11,25 @@ index 41638cedbb83cb9bdc85f6413c8d0cb38e3f1880..ff4632cd881a162a1469c8806634aeac
  }
  
  /// Where a track is in its play. A periodic loop only ever plays (its cooling lives on
-@@ -89,7 +91,7 @@ impl LoopTrack {
+@@ -199,7 +201,7 @@ impl LoopTrack {
          assert!(spec.delay.is_finite() && spec.delay >= 0.0);
          let phase = if waits(spec) { Phase::Waiting } else { Phase::Playing { since: now + spec.delay } };
          Self { spec, times: None, phase, phase0: 0.0,
 -            amplitude: Animated::new(1.0).with_class(PropClass::Opacity) }
 +            amplitude: Animated::new(1.0).with_class(PropClass::Opacity), end_taken: false }
      }
-     /// Starts a track whose slide loop (`LoopKind::Slide` or `LoopKind::SlideEased`) plays
+     /// Starts a track whose slide loop (`LoopKind::Slide`, `LoopKind::SlideEased`, or `LoopKind::SlidePaced`) plays
      /// `times` periods and then rests at its end pose (`to`), matching CSS
-@@ -113,7 +115,7 @@ impl LoopTrack {
+@@ -223,7 +225,7 @@ impl LoopTrack {
          let times = is_slide(spec.kind).then_some(times);
          let phase = if times == Some(0) { Phase::Done } else { Phase::Playing { since: now + spec.delay } };
          Self { spec, times, phase, phase0: 0.0,
 -            amplitude: Animated::new(1.0).with_class(PropClass::Opacity) }
 +            amplitude: Animated::new(1.0).with_class(PropClass::Opacity), end_taken: false }
      }
-     /// The finite repetition count for a slide track, or `None` when the loop repeats forever.
-     ///
-@@ -225,6 +227,18 @@ impl LoopTrack {
+     /// The spec this track was created or last retimed with.
+     pub const fn spec(&self) -> LoopSpec {
+@@ -342,6 +344,18 @@ impl LoopTrack {
      pub fn drawn(&mut self, now: f64) {
          if self.phase == Phase::Waiting { self.phase = Phase::Playing { since: now + self.spec.delay }; }
      }
@@ -37,7 +37,7 @@ index 41638cedbb83cb9bdc85f6413c8d0cb38e3f1880..ff4632cd881a162a1469c8806634aeac
 +    /// and rests at its last beat (landed by [`Self::finish`] too). A track that waits for its
 +    /// first draw has no end yet; a periodic loop and a slide have none.
 +    pub fn take_end(&mut self, now: f64) -> bool {
-+        if self.end_taken || !matches!(self.spec.kind, LoopKind::Sequence(frames) if !frames.repeating) { return false; }
++        if self.end_taken || !matches!(self.spec.kind, LoopKind::Sequence(frames) if !frames.is_repeating()) { return false; }
 +        self.end_taken = match self.phase {
 +            Phase::Done => true,
 +            Phase::Waiting => false,
@@ -49,11 +49,11 @@ index 41638cedbb83cb9bdc85f6413c8d0cb38e3f1880..ff4632cd881a162a1469c8806634aeac
          match self.phase {
              Phase::Waiting | Phase::Done => false,
 diff --git a/crates/rune/src/el/handler_set.rs b/crates/rune/src/el/handler_set.rs
-index 22f67b2e03fdf24100d6eec86659f05bd72ffbe0..d5a27de8d10ecce1e5fda994515e83a9ea6940fe 100644
+index d86c2ba03a421f5a71e9b5034358ad6ac4a746a7..2668dd360aee6afeb8838cae83db13497e315e6b 100644
 --- a/crates/rune/src/el/handler_set.rs
 +++ b/crates/rune/src/el/handler_set.rs
-@@ -63,6 +63,8 @@ pub(crate) struct Handlers {
-     pub on_visible: Option<WindowFocusFn>,
+@@ -139,6 +139,8 @@ pub(crate) struct Handlers {
+     pub on_intersection: Option<Box<IntersectionObserver>>,
      /// `El::on_mount`: runs once when this element mounts, in the same frame before drawing.
      pub on_mount: Option<PressFn>,
 +    /// `El::on_sequence_end`: the element's one-shot sequence played out.
@@ -61,20 +61,20 @@ index 22f67b2e03fdf24100d6eec86659f05bd72ffbe0..d5a27de8d10ecce1e5fda994515e83a9
      /// `El::drawn_rect_into`: where each frame draws the element.
      pub drawn_rect: Option<crate::Live<[f32; 4]>>,
      pub on_scroll_offset: Option<ScrollOffsetFn>,
-@@ -182,6 +184,7 @@ impl Empty for Handlers {
-         on_drawn_layout: None,
+@@ -329,6 +331,7 @@ impl Empty for Handlers {
          on_visible: None,
+         on_intersection: None,
          on_mount: None,
 +        on_sequence_end: None,
          drawn_rect: None,
          on_scroll_offset: None,
          selection_copy: None,
 diff --git a/crates/rune/src/el/layout_watch.rs b/crates/rune/src/el/layout_watch.rs
-index 271f43fa5743b7ed29357596cc323c1ad8caa140..7e093979eee5bcb9a97a905ceb143afdfc8de372 100644
+index a2503f8413b82f76f489ce63258677c0e2d0394d..e80c2c44893517cf5a7e76d5f52bff2588084443 100644
 --- a/crates/rune/src/el/layout_watch.rs
 +++ b/crates/rune/src/el/layout_watch.rs
-@@ -219,6 +219,23 @@ impl El {
-         self.handlers.on_visible = Some(Rc::new(move |_, on, tx| f(on, tx)));
+@@ -473,6 +473,23 @@ impl El {
+         self.handlers.on_intersection = Some(Box::new(spec.into_observer(handler)));
          self
      }
 +    /// Called once when this element's one-shot [`El::sequence`] has played out, as
@@ -98,10 +98,10 @@ index 271f43fa5743b7ed29357596cc323c1ad8caa140..7e093979eee5bcb9a97a905ceb143afd
      /// state changes it makes commit and render without a one-frame lag (like SwiftUI's
      /// `.onAppear` or React's `useLayoutEffect(fn, [])`).
 diff --git a/crates/rune/src/runtime.rs b/crates/rune/src/runtime.rs
-index eea877d721d1ea26b348639b4cf72e34f946ac79..9222875e102c0825e34581a9b5284f7e23477141 100644
+index 650d4d59533a6243d439d2afdd56630cbed05b81..eaaf86136f08814c7ad858e9c314f3b8267abace 100644
 --- a/crates/rune/src/runtime.rs
 +++ b/crates/rune/src/runtime.rs
-@@ -103,6 +103,7 @@ mod types;
+@@ -121,6 +121,7 @@ mod types;
  mod virtual_items;
  mod virtual_list;
  mod visible;
@@ -109,95 +109,157 @@ index eea877d721d1ea26b348639b4cf72e34f946ac79..9222875e102c0825e34581a9b5284f7e
  mod web;
  mod window_requests;
  mod zoom;
-diff --git a/crates/rune/src/runtime/commit/memo_reuse.rs b/crates/rune/src/runtime/commit/memo_reuse.rs
-index f2b10c69ebd7da938a8ebbb50fadc151a1857cfb..385e9f2ec3ed28d90471eb037091236bd513e494 100644
---- a/crates/rune/src/runtime/commit/memo_reuse.rs
-+++ b/crates/rune/src/runtime/commit/memo_reuse.rs
-@@ -378,6 +378,7 @@ fn same_handlers(
+diff --git a/crates/rune/src/runtime/commit/apply/keep_epoch.rs b/crates/rune/src/runtime/commit/apply/keep_epoch.rs
+index e7fb4e3071b5b6f874a61655369f2564cd32a7b0..7bc3f8462567166320428be032c86bebe35270c9 100644
+--- a/crates/rune/src/runtime/commit/apply/keep_epoch.rs
++++ b/crates/rune/src/runtime/commit/apply/keep_epoch.rs
+@@ -391,7 +391,7 @@ fn same_handlers(a: &crate::cold::Cold<crate::el::Handlers>, b: &crate::cold::Co
+         gestures, on_drag, drag_out, drag_threshold, click_slop, touch_at_once, touch_drag_axis, claims_drag_axis,
+         edge_drags, long_press, keymap, press_on_down, control_click_presses, on_drag_start, on_drag_end, drop, app_drag, app_drop, on_at_bottom, on_scroll_snap,
+         on_growth_settled, on_far_from_bottom, on_visible_rows, on_layout, on_screen_layout,
+-        on_drawn_layout, on_visible, on_intersection, on_mount, drawn_rect, on_scroll_offset, selection_copy,
++        on_drawn_layout, on_visible, on_sequence_end, on_intersection, on_mount, drawn_rect, on_scroll_offset, selection_copy,
+         selection_copy_html, virtual_document_copy, on_selection_change, cursor, no_disabled_cursor, press_scale, press_offset, local_only,
+         #[cfg(debug_assertions)]
+         sites: _,
+@@ -473,6 +473,7 @@ fn same_handlers(a: &crate::cold::Cold<crate::el::Handlers>, b: &crate::cold::Co
+         && a.on_screen_layout.is_some() == on_screen_layout.is_some()
+         && a.on_drawn_layout.is_some() == on_drawn_layout.is_some()
+         && a.on_visible.is_some() == on_visible.is_some()
++        && a.on_sequence_end.is_some() == on_sequence_end.is_some()
+         && match (&a.on_intersection, on_intersection) {
+             (None, None) => true,
+             (Some(ia), Some(ib)) => ia.same_spec(ib),
+diff --git a/crates/rune/src/runtime/commit/memo_reuse/same.rs b/crates/rune/src/runtime/commit/memo_reuse/same.rs
+index 58b30b9d898f2477da78c870684bc9f69f6f8c6a..21a89871748730f710bf34f3d9f8c96f4e1eb81d 100644
+--- a/crates/rune/src/runtime/commit/memo_reuse/same.rs
++++ b/crates/rune/src/runtime/commit/memo_reuse/same.rs
+@@ -366,6 +366,7 @@ fn same_handlers(
+         on_screen_layout,
          on_drawn_layout,
          on_visible,
-         on_mount,
 +        on_sequence_end,
+         on_intersection,
+         on_mount,
          drawn_rect,
-         on_scroll_offset,
-         selection_copy,
-@@ -442,6 +443,7 @@ fn same_handlers(
+@@ -464,6 +465,7 @@ fn same_handlers(
+         && opt_rc_eq(&a.on_screen_layout, on_screen_layout)
          && opt_rc_eq(&a.on_drawn_layout, on_drawn_layout)
          && opt_rc_eq(&a.on_visible, on_visible)
-         && opt_rc_eq(&a.on_mount, on_mount)
 +        && opt_rc_eq(&a.on_sequence_end, on_sequence_end)
-         && match (&a.drawn_rect, drawn_rect) {
+         && match (&a.on_intersection, on_intersection) {
              (None, None) => true,
-             (Some(la), Some(lb)) => std::sync::Arc::ptr_eq(&la.source, &lb.source),
+             (Some(ia), Some(ib)) => ia.same(ib),
+diff --git a/crates/rune/src/runtime/frame.rs b/crates/rune/src/runtime/frame.rs
+index bb741392f0bc9283639b4f2db9b4d1f4adf61582..9e0555dd52cc6ce1dfd2feb51c2f19ae1971b703 100644
+--- a/crates/rune/src/runtime/frame.rs
++++ b/crates/rune/src/runtime/frame.rs
+@@ -78,6 +78,7 @@ impl RuntimeCore {
+                     | Action::ScreenLayout(..)
+                     | Action::DrawnLayout(..)
+                     | Action::Visible(..)
++                    | Action::SequenceEnd(..)
+                     | Action::Intersection(..)
+                     | Action::VisibleRows(..)
+                     | Action::AtBottom(..)
+@@ -172,7 +173,7 @@ impl RuntimeCore {
+                     q.action,
+                     Action::HoverChange(..) | Action::LinkHover(..) | Action::HoverFocus(..)
+                         | Action::Layout(..) | Action::ScreenLayout(..) | Action::DrawnLayout(..)
+-                        | Action::Visible(..) | Action::Intersection(..) | Action::VisibleRows(..)
++                        | Action::Visible(..) | Action::SequenceEnd(..) | Action::Intersection(..) | Action::VisibleRows(..)
+                         | Action::AtBottom(..) | Action::ScrollSnap(..) | Action::FarFromBottom(..)
+                         | Action::SelectionChange(..)
+                 ) || (!q.input && matches!(q.action, Action::Hover(..)))
 diff --git a/crates/rune/src/runtime/frame/motion.rs b/crates/rune/src/runtime/frame/motion.rs
-index f5e7ad3ff2b62f452ab2b817a6adba75384ea52f..e131cf9d06a60f6174e4f5168d2e89f790a8fdee 100644
+index 45cb46549fcc925434e15b456f05ff892dc30bd3..e84040f40fc728ecb570bee5229df2a3e1745454 100644
 --- a/crates/rune/src/runtime/frame/motion.rs
 +++ b/crates/rune/src/runtime/frame/motion.rs
-@@ -143,7 +143,7 @@ impl RuntimeCore {
+@@ -244,7 +244,7 @@ impl RuntimeCore {
          self.report_layout();
          let lock_changed = self.sync_pointer_lock();
          // A report waits for the next frame: draw one to deliver it.
 -        animating |= self.report_drawn() | self.report_visible() | lock_changed;
 +        animating |= self.report_drawn() | self.report_visible() | self.report_sequence_ends() | lock_changed;
          self.end_exit_mask();
-         self.motion.record_rewind(self.clock, self.viewport, &self.tree.nodes, &self.paint);
-         animating |= source(self.motion.loops_active(), AnimSource::LOOP);
+         // A track that `build` itself started (such as a hover let go by landing layout) is in the
+         // store now even though the tick ran before `build`: fold it into `sources` / `waits` so
 diff --git a/crates/rune/src/runtime/input/action.rs b/crates/rune/src/runtime/input/action.rs
-index b53289111798dd5757aab65b338372b8bcbb3c18..bccfd5ba5a05343ad3a8fb611fd1063324f0bb1d 100644
+index 0a485fe2b81740add7cdff3623f8a9965bfd0caf..5cc604fabd96c63654a7fbd9fe3eb3ac5be94cc5 100644
 --- a/crates/rune/src/runtime/input/action.rs
 +++ b/crates/rune/src/runtime/input/action.rs
-@@ -26,6 +26,8 @@ pub(in crate::runtime) enum Action {
-     DrawnLayout(String, [f32; 4], bool),
-     /// `El::on_visible`: the element came on screen or left it.
+@@ -36,6 +36,8 @@ pub(in crate::runtime) enum Action {
      Visible(String, bool),
+     /// `El::on_intersection`: the element crossed a configured ratio threshold.
+     Intersection(String, crate::IntersectionEntry),
 +    /// `El::on_sequence_end`: the element's one-shot sequence played out.
 +    SequenceEnd(String),
      Press(String, crate::PointerButton, bool, Option<PointerEvent>), // true for a touch tap
-     DoublePress(String, Option<PointerEvent>),
+     DoublePress(String, bool, Option<PointerEvent>), // true for a touch double tap
      /// `El::on_middle_press`.
-@@ -114,7 +116,7 @@ impl ActionQueue {
-         // other hand, don't become input just because they have a queued callback.
-         let at = crate::input::time::current();
-         let input = !matches!(action, Action::Layout(..) | Action::ScreenLayout(..) | Action::DrawnLayout(..)
--            | Action::Visible(..) | Action::VisibleRows(..) | Action::AtBottom(..) | Action::FarFromBottom(..)
-+            | Action::Visible(..) | Action::SequenceEnd(..) | Action::VisibleRows(..) | Action::AtBottom(..) | Action::FarFromBottom(..)
-             | Action::WindowFocus(_) | Action::Physical(crate::PhysicalInput::FocusLost, _) | Action::FinishIme
-             | Action::ClipboardRead(..) | Action::CopyImageDone(..) | Action::UrlOpened(..) | Action::SelectionChange(..)) || at.is_some();
-         self.0.push(Queued { action, at, input });
-@@ -179,6 +181,7 @@ pub(in crate::runtime) fn live_only_handler(action: &Action) -> Option<&'static
-         Action::WindowFocus(_) => "on_window_focus",
-         Action::DrawnLayout(..) => "on_drawn_layout_tx",
-         Action::Visible(..) => "on_visible",
-+        Action::SequenceEnd(..) => "on_sequence_end",
-         Action::Layout(..) => "on_layout_tx",
-         Action::PointerMove(..) => "on_pointer_move_local",
-         Action::PointerLockMotion(..) => "pointer_lock",
-@@ -215,7 +218,7 @@ pub(in crate::runtime) fn action_path(action: &Action) -> Option<&str> {
-     match action {
-         Action::PointerMove(path, _) | Action::PointerLockMotion(path, _) | Action::DrawnLayout(path, ..) | Action::Layout(path, _) | Action::Hover(path) | Action::HoverChange(path, _) | Action::SelectionChange(path, _) | Action::Press(path, ..) | Action::DoublePress(path, ..) | Action::MiddlePress(path, ..) | Action::AnyPress(path, ..)
-         | Action::Link(path, ..) | Action::LinkSecondary(path, ..) | Action::LinkHover(path, ..) | Action::SecondaryPress(path, _) | Action::Drag(path, ..) | Action::DragRepeat(path, ..) | Action::DragStart(path)
--        | Action::DragEnd(path, _) | Action::EdgeDrag(path, _) | Action::Visible(path, _) => Some(path),
-+        | Action::DragEnd(path, _) | Action::EdgeDrag(path, _) | Action::Visible(path, _) | Action::SequenceEnd(path) => Some(path),
-         Action::Wheel { chain, .. } => chain.as_deref().and_then(|c| c.first()).map(String::as_str),
-         Action::Gesture(chain, _) => chain.first().map(String::as_str),
-         _ => None,
-@@ -495,6 +498,11 @@ impl RuntimeCore {
-                 f(app.states(), on, &mut one);
+@@ -366,6 +368,11 @@ impl RuntimeCore {
+                 f(app.states(), entry, one);
                  true
              }
 +            Action::SequenceEnd(path) => {
 +                let Some(f) = self.node(&path).and_then(|n| n.handlers.on_sequence_end.clone()) else { return false };
-+                f(app.states(), &mut one);
++                f(app.states(), one);
 +                true
 +            }
              Action::Hover(path) => {
                  let Some(f) = self.node(&path).and_then(|n| n.handlers.on_hover.clone()) else { return false };
-                 f(app.states(), &mut one);
+                 f(app.states(), one);
+diff --git a/crates/rune/src/runtime/input/action/queue.rs b/crates/rune/src/runtime/input/action/queue.rs
+index b949cdfe3570d4db52d8b74625a5fca9a060f5ad..b1e4ff2a68a6617e6aad590b9d3b9b91283252a8 100644
+--- a/crates/rune/src/runtime/input/action/queue.rs
++++ b/crates/rune/src/runtime/input/action/queue.rs
+@@ -70,6 +70,7 @@ impl RuntimeCore {
+             | Action::ScreenLayout(p, _)
+             | Action::DrawnLayout(p, ..)
+             | Action::Visible(p, _)
++            | Action::SequenceEnd(p)
+             | Action::Intersection(p, _)
+             | Action::Hover(p)
+             | Action::HoverChange(p, _)
+@@ -123,6 +124,7 @@ impl Action {
+             | Action::ScreenLayout(..)
+             | Action::DrawnLayout(..)
+             | Action::Visible(..)
++            | Action::SequenceEnd(..)
+             | Action::Intersection(..)
+             | Action::VisibleRows(..)
+             | Action::AtBottom(..)
+@@ -273,6 +275,7 @@ pub(in crate::runtime) fn live_only_handler(action: &Action) -> Option<&'static
+         Action::WindowFocus(_) => "on_window_focus",
+         Action::DrawnLayout(..) => "on_drawn_layout_tx",
+         Action::Visible(..) => "on_visible",
++        Action::SequenceEnd(..) => "on_sequence_end",
+         Action::Intersection(..) => "on_intersection",
+         Action::Layout(..) => "on_layout_tx",
+         Action::ScreenLayout(..) => "on_screen_layout",
+@@ -317,7 +320,7 @@ pub(in crate::runtime) fn action_path(action: &Action) -> Option<&str> {
+     match action {
+         Action::PointerMove(path, _) | Action::PointerLockMotion(path, _) | Action::DrawnLayout(path, ..) | Action::Layout(path, _) | Action::ScreenLayout(path, _) | Action::Hover(path) | Action::HoverChange(path, _) | Action::SelectionChange(path, _) | Action::Press(path, ..) | Action::DoublePress(path, ..) | Action::MiddlePress(path, ..) | Action::AnyPress(path, ..)
+         | Action::Link(path, ..) | Action::LinkSecondary(path, ..) | Action::LinkHover(path, ..) | Action::SecondaryPress(path, _) | Action::Drag(path, ..) | Action::DragRepeat(path, ..) | Action::DragStart(path)
+-        | Action::DragEnd(path, _) | Action::LongPress(path, _) | Action::LongPressDrag(path, _) | Action::EdgeDrag(path, _) | Action::Visible(path, _) | Action::Intersection(path, _) => Some(path),
++        | Action::DragEnd(path, _) | Action::LongPress(path, _) | Action::LongPressDrag(path, _) | Action::EdgeDrag(path, _) | Action::Visible(path, _) | Action::SequenceEnd(path) | Action::Intersection(path, _) => Some(path),
+         Action::Wheel { chain, .. } => chain.as_deref().and_then(|c| c.first()).map(String::as_str),
+         Action::Gesture(chain, _) => chain.first().map(String::as_str),
+         Action::Touch(ev) => ev.path(),
+@@ -358,7 +361,7 @@ pub(super) fn handler_name(action: &Action) -> &'static str {
+         Action::FieldMenu(..) => "a field menu",
+         Action::HandleDrag(..) => "a selection handle drag",
+         Action::A11y(..) => "an accessibility action",
+-        Action::WindowFocus(_) | Action::DrawnLayout(..) | Action::Visible(..) | Action::Intersection(..) | Action::Layout(..) | Action::ScreenLayout(..)
++        Action::WindowFocus(_) | Action::DrawnLayout(..) | Action::Visible(..) | Action::SequenceEnd(..) | Action::Intersection(..) | Action::Layout(..) | Action::ScreenLayout(..)
+         | Action::PointerMove(..) | Action::PointerLockMotion(..) | Action::Hover(_) | Action::HoverChange(..)
+         | Action::SelectionChange(..) | Action::Press(..) | Action::DoublePress(..) | Action::MiddlePress(..)
+         | Action::AnyPress(..) | Action::Link(..) | Action::LinkSecondary(..) | Action::LinkHover(..)
 diff --git a/crates/rune/src/runtime/motion/tracks.rs b/crates/rune/src/runtime/motion/tracks.rs
-index c1a73ae53f4a078dd4f5aa687ef83d270456e7b9..a20af248674ce54320807167e09a039da0b415ee 100644
+index cf8afd214138988ed090429323b298d49179b05d..1924bc7a3ed4810b512254d4717d13cfa2ee54f2 100644
 --- a/crates/rune/src/runtime/motion/tracks.rs
 +++ b/crates/rune/src/runtime/motion/tracks.rs
-@@ -186,6 +186,11 @@ impl MotionState {
+@@ -252,6 +252,11 @@ impl MotionState {
          self.loops.get(&id)
      }
  
@@ -237,10 +299,10 @@ index 0000000000000000000000000000000000000000..be3475a9b27ddc6bfff4be1e23a5aa75
 +    }
 +}
 diff --git a/crates/rune/src/runtime/tests/mod.rs b/crates/rune/src/runtime/tests/mod.rs
-index f42ec197a3599f382a8264d4ac66a6573f2d22ad..81243b22c728bd1822e6b70cbf8575f626d76270 100644
+index 32b7177a34707e80c877719f3f8f559d2b031ce7..43ee4819755494c92d2cf9afb93c20bdb5692a7b 100644
 --- a/crates/rune/src/runtime/tests/mod.rs
 +++ b/crates/rune/src/runtime/tests/mod.rs
-@@ -59,6 +59,7 @@ mod span_box_overline;
+@@ -85,6 +85,7 @@ mod span_styles;
  mod springs;
  mod stepped_loops;
  mod first_draw_sequence;

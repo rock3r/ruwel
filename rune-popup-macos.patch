@@ -1,6 +1,6 @@
 diff --git a/crates/rune/src/native_popup/macos.rs b/crates/rune/src/native_popup/macos.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..ba7186c66b28720dc84c2123106e8b5630c7c438
+index 0000000000000000000000000000000000000000..d1f1ee379071d4b86bd36f71f9dc5b49015fc3e4
 --- /dev/null
 +++ b/crates/rune/src/native_popup/macos.rs
 @@ -0,0 +1,647 @@
@@ -405,11 +405,11 @@ index 0000000000000000000000000000000000000000..ba7186c66b28720dc84c2123106e8b56
 +                })
 +            }.map_err(|e| format!("could not create its surface: {e}"))?
 +        };
-+        let (mut config, translucent) = crate::window::surface_config(&surface, &gpu.adapter, size, srgb_blend)
++        let (mut config, translucent) = crate::window::surface_config(&surface, &gpu.adapter, size, srgb_blend, false)
 +            .ok_or("the GPU adapter can't present to the panel")?;
 +        config.alpha_mode = translucent.unwrap_or(wgpu::CompositeAlphaMode::Opaque);
 +        crate::window::configure(&surface, gpu, &config)?;
-+        crate::platform::macos::pin_contents_top_left(&surface, crate::MacColorSpace::default());
++        crate::platform::macos::pin_contents_top_left(&surface, crate::MacColorSpace::default(), None);
 +        let target = if srgb_blend { config.format.remove_srgb_suffix() } else { config.format };
 +        let popup = PopupRenderer::new(&gpu.device, target, srgb_blend);
 +        Ok(Panel { name: name.to_owned(), surface, config, popup, rect: [0.0; 4], scale: 0.0, shown: false, presents: 0, owner: (0, 0), panel, _view: view })

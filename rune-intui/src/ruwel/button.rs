@@ -133,7 +133,7 @@ fn styled_button_named<S: HasIx>(comp: &'static str, s: &S, t: &Theme, key: impl
     let b = interactive::<S>(b, key.clone(), enabled);
     if !enabled { return b; }
     let press = on_click.clone();
-    let b = b.on_press_tx(move |s: &mut S, tx| { tx.instant(); press(s, tx) });
+    let b = b.on_press(move |s: &mut S, tx: &mut rune::Tx| { tx.instant(); press(s, tx) });
     // The keyboard, as Compose's `clickable`: Space and Enter activate the button on release.
     on_activation_keys_tx::<S>(b, key, on_click)
 }

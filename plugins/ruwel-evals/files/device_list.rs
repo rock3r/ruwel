@@ -46,7 +46,7 @@ pub fn device_list_panel(s: &ListState, t: &Theme) -> El {
             "show_more",
             true,
         )
-        .on_press_tx(|s: &mut ListState, _tx| s.show_all = true);
+        .on_press(|s: &mut ListState, _tx: &mut Tx| s.show_all = true);
         list = list.child(band);
     }
     if s.loading {

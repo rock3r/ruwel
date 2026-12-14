@@ -1,8 +1,54 @@
-diff --git a/crates/rune/src/app.rs b/crates/rune/src/app.rs
-index 7ac78baa23cc61b5c9738327cc06610e29902e50..1b3b708e036192ccf2cb9de7df1fd0ec941dfd22 100644
---- a/crates/rune/src/app.rs
-+++ b/crates/rune/src/app.rs
-@@ -369,6 +369,13 @@ impl<S: 'static> App<S> {
+diff --git a/crates/rune/src/app/config.rs b/crates/rune/src/app/config.rs
+index 0da774d6add4ed49a59eedcd64a13d63b87d40c1..c90b5e6172f8dea4a9b8ded441b72cb5613e796a 100644
+--- a/crates/rune/src/app/config.rs
++++ b/crates/rune/src/app/config.rs
+@@ -73,6 +73,8 @@ pub(crate) struct RuntimeConfig<S: 'static> {
+     pub(crate) test_id_attribute: Option<String>,
+     /// See `App::skia_pens`.
+     pub(crate) skia_pens: bool,
++    /// See `App::focus_fallback`.
++    pub(crate) focus_fallback: bool,
+     pub(crate) dev_stats: Option<fn() -> String>,
+     pub(crate) scene_setup: Option<crate::SceneSetup>,
+     pub(crate) recover_panics: bool,
+@@ -128,6 +130,8 @@ impl<S: 'static> Clone for RuntimeConfig<S> {
+             wheel_line: self.wheel_line,
+             trackpad_momentum: self.trackpad_momentum,
+             test_id_attribute: self.test_id_attribute.clone(),
++            skia_pens: self.skia_pens,
++            focus_fallback: self.focus_fallback,
+             dev_stats: self.dev_stats,
+             scene_setup: self.scene_setup.clone(),
+             recover_panics: self.recover_panics,
+@@ -170,6 +174,7 @@ impl<S: 'static> Default for RuntimeConfig<S> {
+             trackpad_momentum: None,
+             test_id_attribute: None,
+             skia_pens: false,
++            focus_fallback: true,
+             dev_stats: None,
+             scene_setup: None,
+             recover_panics: false,
+@@ -236,6 +241,7 @@ impl<S: 'static> Runtime<S> {
+             trackpad_momentum,
+             test_id_attribute,
+             skia_pens,
++            focus_fallback,
+             dev_stats,
+             scene_setup,
+             recover_panics,
+@@ -245,6 +251,7 @@ impl<S: 'static> Runtime<S> {
+         self.core_mut().set_reveal_fps(reveal_fps);
+         self.core_mut().set_skia_pens(skia_pens);
+         self.hooks.map_pointer = map_pointer;
++        self.core_mut().set_focus_fallback(focus_fallback);
+         self.hooks.on_focus = on_focus;
+         self.hooks.on_key_capture = on_key_capture;
+         let has_on_key_up_capture = on_key_up_capture.is_some();
+diff --git a/crates/rune/src/app/options.rs b/crates/rune/src/app/options.rs
+index 1ca949be6b534cfba033ce3c5e4c41e340eacada..95935de93c7639cd881b15f4d55d7d5a1e54833f 100644
+--- a/crates/rune/src/app/options.rs
++++ b/crates/rune/src/app/options.rs
+@@ -63,6 +63,13 @@ impl<S: 'static> App<S> {
          self
      }
  
@@ -13,66 +59,15 @@ index 7ac78baa23cc61b5c9738327cc06610e29902e50..1b3b708e036192ccf2cb9de7df1fd0ec
 +        self
 +    }
 +
-     /// Configure this window's frame. Overlays retain their own native behaviour.
-     pub fn chrome(mut self, chrome: crate::Chrome) -> Self {
-         self.chrome = chrome;
-diff --git a/crates/rune/src/app/config.rs b/crates/rune/src/app/config.rs
-index cc6180c83e4833d8132265d7c1588e58a58b9e62..4382f1b1730ae2f103cd6848a0e3ae5ccf014c7f 100644
---- a/crates/rune/src/app/config.rs
-+++ b/crates/rune/src/app/config.rs
-@@ -26,6 +26,8 @@ pub(crate) struct RuntimeConfig<S: 'static> {
-     pub(crate) reveal_fps: f32,
-     /// See `App::skia_pens`.
-     pub(crate) skia_pens: bool,
-+    /// See `App::focus_fallback`.
-+    pub(crate) focus_fallback: bool,
-     pub(crate) dev_stats: Option<fn() -> String>,
- }
+     /// How this app's windows and overlays rasterise and place glyphs (see [`crate::FontSmoothing`]):
+     /// `On` by default on macOS and in a Mac's browser, `WindfoilChromium` elsewhere.
+     /// `OverlaySpec::font_smoothing` overrides it per overlay, and
+diff --git a/crates/rune/src/runtime/api/settings.rs b/crates/rune/src/runtime/api/settings.rs
+index 06803ab61f8f93a615681f7f26892a19f4405f12..dea058a1d8e3fc4d77057d0e86615b900b9632ad 100644
+--- a/crates/rune/src/runtime/api/settings.rs
++++ b/crates/rune/src/runtime/api/settings.rs
+@@ -563,6 +563,18 @@ impl<S: 'static> Runtime<S> {
  
-@@ -60,6 +62,8 @@ impl<S: 'static> Clone for RuntimeConfig<S> {
-             emoji_family: self.emoji_family.clone(),
-             max_native_materials: self.max_native_materials,
-             reveal_fps: self.reveal_fps,
-+            skia_pens: self.skia_pens,
-+            focus_fallback: self.focus_fallback,
-             dev_stats: self.dev_stats,
-         }
-     }
-@@ -83,6 +87,7 @@ impl<S: 'static> Default for RuntimeConfig<S> {
-             max_native_materials: crate::MAX_NATIVE_MATERIALS,
-             reveal_fps: 0.0,
-             skia_pens: false,
-+            focus_fallback: true,
-             dev_stats: None,
-         }
-     }
-@@ -143,9 +148,12 @@ impl<S: 'static> Runtime<S> {
-             max_native_materials,
-             reveal_fps,
-             skia_pens,
-+            focus_fallback,
-             dev_stats,
-         } = config;
-         self.core_mut().set_reveal_fps(reveal_fps);
-+        self.core_mut().set_skia_pens(skia_pens);
-+        self.core_mut().set_focus_fallback(focus_fallback);
-         self.hooks.on_focus = on_focus;
-         self.hooks.on_mods = on_mods;
-         self.hooks.on_visibility = on_visibility;
-@@ -222,7 +230,6 @@ impl<S: 'static> crate::App<S> {
-         #[cfg(target_arch = "wasm32")]
-         let _ = enabled;
-         self
--        self.core_mut().set_skia_pens(skia_pens);
-     }
- }
- 
-diff --git a/crates/rune/src/runtime/api.rs b/crates/rune/src/runtime/api.rs
-index d163a1631edc70ef99590db94a9d30e95fa8e214..fea3cef19e2ab4fb0d59bafc53cc59f1ec8d22d2 100644
---- a/crates/rune/src/runtime/api.rs
-+++ b/crates/rune/src/runtime/api.rs
-@@ -510,6 +510,18 @@ impl<S: 'static> Runtime<S> {
-     pub fn set_font_smoothing(&mut self, mode: crate::FontSmoothing) { self.core_mut().set_font_smoothing(mode); }
      #[inline(always)]
      pub fn font_smoothing(&self) -> crate::FontSmoothing { self.core().font_smoothing() }
 +    /// Places glyph pens on Skia's quarter pixels from the next frame, as `App::skia_pens` does
@@ -87,15 +82,30 @@ index d163a1631edc70ef99590db94a9d30e95fa8e214..fea3cef19e2ab4fb0d59bafc53cc59f1
 +    /// of a node that leaves its composition. An app that matches Compose turns it off.
 +    #[inline(always)]
 +    pub fn set_focus_fallback(&mut self, on: bool) { self.core_mut().set_focus_fallback(on); }
-     #[inline(always)]
-     pub fn clear_color(&self) -> [f32; 4] { self.core().clear_color() }
  
-diff --git a/crates/rune/src/runtime/input/focus.rs b/crates/rune/src/runtime/input/focus.rs
-index 196177567b9a9188d3f58773194a7d343d2346c4..d4034a802892180c2cc7267ef858bc2cb2a5e514 100644
---- a/crates/rune/src/runtime/input/focus.rs
-+++ b/crates/rune/src/runtime/input/focus.rs
-@@ -230,6 +230,13 @@ impl focus_machine::KeyboardState {
- }
+     #[inline(always)]
+     pub fn set_subpixel_order(&mut self, order: crate::SubpixelOrder) { self.core_mut().set_subpixel_order(order); }
+diff --git a/crates/rune/src/runtime/input/focus/mod.rs b/crates/rune/src/runtime/input/focus/mod.rs
+index 50afe8e90e99b067df1708df18f9e227df2dbd70..7925d86e26564e9900cd068a08d96724526139cb 100644
+--- a/crates/rune/src/runtime/input/focus/mod.rs
++++ b/crates/rune/src/runtime/input/focus/mod.rs
+@@ -670,6 +670,10 @@ mod tab_always_tests;
+ 
+ #[cfg(test)]
+ mod type_select_tests;
++#[cfg(test)]
++#[path = "../focus_fallback_tests.rs"]
++mod focus_fallback_tests;
++
+ #[cfg(test)]
+ #[path = "../focus_tests.rs"]
+ mod tests;
+diff --git a/crates/rune/src/runtime/input/focus/set.rs b/crates/rune/src/runtime/input/focus/set.rs
+index b9faa3438cf0f54d9a97172b4fb99b9f5e44d27e..4af9de7c9d13c81461f79d7664722a49a6ed5260 100644
+--- a/crates/rune/src/runtime/input/focus/set.rs
++++ b/crates/rune/src/runtime/input/focus/set.rs
+@@ -3,6 +3,13 @@
+ use super::*;
  
  impl RuntimeCore {
 +    /// Whether focus whose element leaves the tree, with nothing asking for it, goes to a
@@ -105,30 +115,19 @@ index 196177567b9a9188d3f58773194a7d343d2346c4..d4034a802892180c2cc7267ef858bc2c
 +        self.kbd.focus.no_fallback = !on;
 +    }
 +
-     #[inline]
-     pub(crate) fn active_modal(&self) -> Option<usize> {
-         self.kbd.active_modal()
-@@ -750,6 +757,9 @@ impl RuntimeCore {
-     /// started over at its top. A modal's own focus is left to the modal machine, which returns
-     /// it where it was.
-     fn focus_fallback(&self, nodes: &[Node]) -> Option<String> {
+     /// Whether `path` is inside an open menu (`role("menu")` on a modal or its child), and isn't
+     /// a text field there.
+     fn menu_item(&self, path: &str) -> bool {
+@@ -408,6 +415,9 @@ impl RuntimeCore {
+     /// opt out with [`Cx::no_focus_rescue`](crate::Cx::no_focus_rescue). A modal's own focus is
+     /// left to the modal machine, which returns it where it was.
+     pub(super) fn focus_fallback(&self, nodes: &[Node]) -> Option<String> {
 +        // `Runtime::set_focus_fallback(false)`: nothing takes it, as Compose clears the focus of a
 +        // node that leaves its tree.
 +        if self.kbd.focus.no_fallback { return None; }
          // A field that Escape blurred and that then closed (a comment box cancelled, gone once
          // its exit ends) counts as focused: the keyboard was on it, and nothing took focus since.
          let gone = self.kbd.focus.path().or_else(|| self.kbd.focus.now_or_blurred().or(self.kbd.focus.tab_start()).filter(|_| self.kbd.focus.keyboard()))?;
-@@ -1116,6 +1126,10 @@ fn rescue(lost_tab_stop: bool, at: usize, scopes: &[(usize, usize)], item: &dyn
-     pass(item).or_else(|| if lost_tab_stop { pass(tab).or_else(|| pass(any)) } else { pass(any) })
- }
- 
-+#[cfg(test)]
-+#[path = "focus_fallback_tests.rs"]
-+mod focus_fallback_tests;
-+
- #[cfg(test)]
- #[path = "focus_tests.rs"]
- mod tests;
 diff --git a/crates/rune/src/runtime/input/focus_fallback_tests.rs b/crates/rune/src/runtime/input/focus_fallback_tests.rs
 new file mode 100644
 index 0000000000000000000000000000000000000000..22a3b579a6c365eae0c7cae02e67dd4428ee236a
@@ -178,10 +177,10 @@ index 0000000000000000000000000000000000000000..22a3b579a6c365eae0c7cae02e67dd44
 +    assert_eq!(focus_after_clear(false), None);
 +}
 diff --git a/crates/rune/src/runtime/input/focus_machine.rs b/crates/rune/src/runtime/input/focus_machine.rs
-index 4c4cc36b43ba95d0d658cad592c967f0af85daf4..a78589ff9c2656bf9fb0d99026d59c32bb5fe548 100644
+index 88d2f69135c0aa96a1dd907c6901591ea3816e6b..609c8dca80401831be82f58a48896d3281bfc86b 100644
 --- a/crates/rune/src/runtime/input/focus_machine.rs
 +++ b/crates/rune/src/runtime/input/focus_machine.rs
-@@ -88,6 +88,9 @@ pub(crate) struct FocusState {
+@@ -90,6 +90,9 @@ pub(crate) struct FocusState {
      /// Per landmark (by path), the element focused last inside it, most recent first: where F6
      /// lands when it comes back to that pane.
      scopes: Vec<(String, String)>,
@@ -192,15 +191,15 @@ index 4c4cc36b43ba95d0d658cad592c967f0af85daf4..a78589ff9c2656bf9fb0d99026d59c32
  
  /// How many panes F6 remembers a focus for.
 diff --git a/crates/rune/src/window/spec.rs b/crates/rune/src/window/spec.rs
-index 7dfc2bdf063b3a51535198195d99942c9cee3f5c..2cf2b54c09ab55a6befa4921f50b7427c964dd7d 100644
+index 5be120349c5bc5a08e4eece0cf65892ea88f4483..0f54e116b4db5a8b6bb8ae596b882000faf2b331 100644
 --- a/crates/rune/src/window/spec.rs
 +++ b/crates/rune/src/window/spec.rs
-@@ -802,6 +802,8 @@ impl<S: 'static> WindowSpec<S> {
-         reveal_fps(fps: f32);
+@@ -132,6 +132,8 @@ impl<S: 'static> WindowSpec<S> {
+         canvas_id(id: impl Into<String>);
          /// This window's glyph pens on Skia's quarter pixels (`App::skia_pens`).
          skia_pens(on: bool);
 +        /// Where this window's focus goes when its element leaves (`App::focus_fallback`).
 +        focus_fallback(on: bool);
          /// Size this window's height to its content, like `App::fit_content_height`.
          fit_content_height();
-         /// Ask a tiling window manager to float this window when it opens, like `App::float_on_open`.
+         /// Which edge or corner stays fixed when Rune resizes this window, like [`App::resize_anchor`].

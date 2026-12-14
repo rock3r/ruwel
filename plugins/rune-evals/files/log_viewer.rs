@@ -28,7 +28,7 @@ pub fn log_view(s: &LogState, cx: &mut Cx<LogState>) -> El {
                 .focusable(true)
                 .px(8.0)
                 .py(4.0)
-                .on_press_tx(|s: &mut LogState, tx| {
+                .on_press(|s: &mut LogState, tx: &mut Tx| {
                     tx.scroll_into_view(format!("row-{}", s.active_match));
                 })
                 .child(text("Center active match")),
@@ -41,7 +41,7 @@ pub fn log_view(s: &LogState, cx: &mut Cx<LogState>) -> El {
                 .focusable(true)
                 .px(8.0)
                 .py(4.0)
-                .on_press_tx(|s: &mut LogState, _tx| {
+                .on_press(|s: &mut LogState, _tx: &mut Tx| {
                     s.copied_banner = true;
                     std::thread::spawn(|| {
                         std::thread::sleep(Duration::from_secs(2));

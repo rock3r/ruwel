@@ -34,7 +34,7 @@ pub fn modal_root(s: &ModalState, _cx: &mut Cx<ModalState>) -> El {
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(Color::BLACK.alpha(90.0 / 255.0))
         .role("button")
-        .on_press_tx(|s: &mut ModalState, _tx| s.modal_open = false);
+        .on_press(|s: &mut ModalState, _tx: &mut Tx| s.modal_open = false);
 
     let scroll_body = col()
         .h(140.0)

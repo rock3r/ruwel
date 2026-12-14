@@ -56,7 +56,7 @@ pub fn segmented_control_with<S: HasIx>(s: &S, t: &Theme, key: impl Into<UiKey>,
             .child(content);
         let b = interactive::<S>(b, button_key.clone(), enabled);
         let pick = on_select.clone();
-        let b = if enabled { b.on_press_tx(move |s: &mut S, tx| { tx.instant(); pick(s, i) }) } else { b };
+        let b = if enabled { b.on_press(move |s: &mut S, tx: &mut rune::Tx| { tx.instant(); pick(s, i) }) } else { b };
         items = items.child(row().key(button_key.as_str()).role("none").child(b));
     }
 

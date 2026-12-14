@@ -24,21 +24,21 @@
 # After them, El::keeps_motion: a subtree whose layout keeps its motion in a commit that a Ruwel
 # handler made instant, so an app's reveal animates (rune-keeps-motion.patch, #443). Last,
 # El::keeps_enabled: a subtree that an ancestor's aria_disabled doesn't disable, as a disabled
-# search field's clear button (rune-keeps-enabled.patch, #669). After that, wasm32 video/audio
-# playback, SurfaceRenderer GPU uploads and thumbnails via HTMLVideoElement (rune-web-video.patch),
-# and multi-frame animated GIF/WebP/APNG/AVIF decoding on wasm32 via WebCodecs ImageDecoder with
-# reduced-motion frame-0 freezing (rune-web-animated-images.patch),
+# search field's clear button (rune-keeps-enabled.patch, #669). After that, animated images frozen
+# on frame 0 under reduced motion (rune-web-animated-images.patch),
 # and Linux runtime-dlopen GStreamer 1.x video/audio playback and thumbnails
 # (rune-linux-video.patch). Then ImageCache::load_transformed: an app's function changes a decoded
 # image's pixels before Rune builds the mips, for Coil's Transformation (rune-image-loader.patch,
 # #709). Last, the images of a popup's surface (rune-popup-images.patch, #548).
 set -eu
 H=$(cd "$(dirname "$0")" && pwd)
-REV=4918969f
+REV=3c430c61
 # The patches applied on top of REV, in order: each is <name>.patch in the repository root.
-PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-ruwel-input rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-stepped-loops rune-whole-pixel-widths rune-focus-fallback rune-popup-headless rune-popup-outside-click rune-text-baselines rune-keeps-motion rune-keeps-enabled rune-web-video rune-web-animated-images rune-linux-video rune-image-loader rune-sequence-first-draw rune-sequence-end rune-menu-foreign-tail rune-skip-dropped-decodes rune-content-scales rune-image-byte-size rune-large-png-rows rune-large-jpeg-scaled rune-popup-images"
+PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-ruwel-input rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-stepped-loops rune-whole-pixel-widths rune-focus-fallback rune-popup-headless rune-popup-outside-click rune-text-baselines rune-keeps-motion rune-keeps-enabled rune-web-animated-images rune-linux-video rune-image-loader rune-sequence-first-draw rune-sequence-end rune-menu-foreign-tail rune-skip-dropped-decodes rune-content-scales rune-popup-images"
 if [ ! -e "$H/vendor/rune/.git" ]; then
-  git clone https://github.com/anomalyco/rune.git "$H/vendor/rune"
+  # With CRLF conversion (Git for Windows turns it on by default) the checkout would differ from
+  # Rune's own files, and tools/apply_rune_patches.sh would refuse it.
+  git clone -c core.autocrlf=false https://github.com/anomalyco/rune.git "$H/vendor/rune"
 fi
 # The IntelliJ Platform icons JAR that Jewel 0.42.0-263.7307.200 uses. Ruwel reads its SVGs.
 ICONS_V=263.7307.200

@@ -1,17 +1,17 @@
 diff --git a/crates/rune/src/lib.rs b/crates/rune/src/lib.rs
-index 5904660032bbb1bba7e0b42b589ca2cf6b53c93c..3a169da2e42b8319a83c0000ae28412a60d3d726 100644
+index 98df5174add07ef1eaafa69ffe3932caca0b9656..0fd002b33896bd5c5831610f92328404787b4d27 100644
 --- a/crates/rune/src/lib.rs
 +++ b/crates/rune/src/lib.rs
-@@ -35,6 +35,9 @@ pub mod jump_list;
- pub mod labels;
+@@ -45,6 +45,9 @@ pub mod login_item;
  pub mod memo;
+ pub mod message_dialog;
  pub mod motion_gate;
 +/// The native popup probe: what `popup_host_probe` measures of the native popup host.
 +#[path = "native_popup/probe.rs"]
 +pub mod native_popup_probe;
+ pub mod native_view;
  pub mod playground;
- pub mod render;
- pub mod rewind;
+ pub mod popup;
 diff --git a/crates/rune/src/native_popup/probe.rs b/crates/rune/src/native_popup/probe.rs
 new file mode 100644
 index 0000000000000000000000000000000000000000..2eabaf578e4a20263f2d2d6900ffa370605cd056

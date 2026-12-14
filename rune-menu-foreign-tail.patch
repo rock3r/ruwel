@@ -1,25 +1,10 @@
-diff --git a/crates/rune/Cargo.toml b/crates/rune/Cargo.toml
-index ebda27c00180a8de14b7fac6215d5221f5c13f66..82600f6d2bbc79d48a1365dd4871b90c01fcdc6d 100644
---- a/crates/rune/Cargo.toml
-+++ b/crates/rune/Cargo.toml
-@@ -362,6 +362,10 @@ harness = false
- name = "menu_key_equivalent_macos"
- harness = false
- 
-+[[test]]
-+name = "menu_tail_macos"
-+harness = false
-+
- [[test]]
- name = "macos_drag_out"
- harness = false
 diff --git a/crates/rune/src/native_menu/macos.rs b/crates/rune/src/native_menu/macos.rs
-index 02738ce1aeaaa152edf1826c726b52abe4820f43..24a9d9effd035189f9ae6cad87d919a654ef1194 100644
+index eb462e38c21151123020fa4313b6885679188f7b..5963b984a62b65322ae47fc565f22bd5d76299d8 100644
 --- a/crates/rune/src/native_menu/macos.rs
 +++ b/crates/rune/src/native_menu/macos.rs
-@@ -116,7 +116,15 @@ impl Native {
+@@ -149,7 +149,15 @@ impl Native {
          if OWNED.with(|owned| owned.replace(true)) { return Err(MenuError::InUse); }
-         Ok(Self { mtm, entries: Vec::new(), tops: Vec::new(), targets: Vec::new() })
+         Ok(Self { mtm, entries: Vec::new(), tops: Vec::new(), targets: Vec::new(), repeats: None })
      }
 -    fn clear(&mut self) {
 +    /// Takes out this snapshot's items. Returns, for each menu that keeps items after them, the
@@ -31,10 +16,10 @@ index 02738ce1aeaaa152edf1826c726b52abe4820f43..24a9d9effd035189f9ae6cad87d919a6
 +            let ours: Vec<&NSMenuItem> = self.entries.iter().filter(|(m, _)| std::ptr::eq(&**m, &**menu)).map(|(_, i)| &**i).collect();
 +            if let Some(tail) = super::tail::tail(menu, &ours) { tails.push((menu.clone(), tail)); }
 +        }
+         self.repeats = None;
          for (menu, item) in self.entries.drain(..) {
              // SAFETY: AppKit's target is non-retaining. Clear targets recursively through any
-             // nested submenus before releasing our targets, even if a currently tracking menu
-@@ -128,6 +136,7 @@ impl Native {
+@@ -162,6 +170,7 @@ impl Native {
          self.targets.clear();
          DOCK.with(|slot| *slot.borrow_mut() = None);
          super::default_macos::sync_standard(&NSApplication::sharedApplication(self.mtm));
@@ -42,7 +27,7 @@ index 02738ce1aeaaa152edf1826c726b52abe4820f43..24a9d9effd035189f9ae6cad87d919a6
      }
      pub(super) fn set(&mut self, descriptions: &[Description], sink: Sink) -> Result<(), MenuError> {
          // SAFETY: self carries a main-thread marker. All menus/items are owned here or
-@@ -141,7 +150,7 @@ impl Native {
+@@ -175,7 +184,7 @@ impl Native {
              let item = build_item(self.mtm, d, true, &sink, &mut new_targets);
              (d, item)
          }).collect();
@@ -51,7 +36,7 @@ index 02738ce1aeaaa152edf1826c726b52abe4820f43..24a9d9effd035189f9ae6cad87d919a6
          // Ensure the default menu bar exists before `adding` releases yieldable keys (including
          // built-in Quit's ⌘Q), so a custom item claiming ⌘Q never collides with `terminate:`.
          if descriptions.iter().any(|d| d.meta.location != Location::Dock) {
-@@ -200,7 +209,8 @@ impl Native {
+@@ -232,7 +241,8 @@ impl Native {
                      menu.insertItem_atIndex(&item, index);
                      last_app_item = Some(item.clone());
                  } else {
@@ -60,13 +45,13 @@ index 02738ce1aeaaa152edf1826c726b52abe4820f43..24a9d9effd035189f9ae6cad87d919a6
 +                    super::tail::append(&menu, &item, tail);
                  }
                  if !matches!(d.kind, EntryKind::Separator) { placed.push((&d.meta.id, item.clone())); }
-                 self.entries.push((menu, item));
+                 if *location != Location::Dock { collect_repeats(&item, &mut repeated); }
 diff --git a/crates/rune/src/native_menu/mod.rs b/crates/rune/src/native_menu/mod.rs
-index e839fbe529e85c523f835d900f6fe107e3488cea..d95c38239c86847218e33996800052617083bc0b 100644
+index cd9624f9b4d9614a9b8c66a2b4ad1f7e3efeade0..b7ebf4f64fe3609b35ccaa3df337e52a1865dc3d 100644
 --- a/crates/rune/src/native_menu/mod.rs
 +++ b/crates/rune/src/native_menu/mod.rs
-@@ -13,6 +13,8 @@ mod bar_wait;
- mod macos;
+@@ -21,6 +21,8 @@ mod guard;
+ pub(crate) mod macos;
  #[cfg(target_os = "macos")]
  mod default_macos;
 +#[cfg(target_os = "macos")]
@@ -102,26 +87,42 @@ index 0000000000000000000000000000000000000000..591703d1dd1f25ef9cfab84a24129ae6
 +        None => menu.addItem(item),
 +    }
 +}
-diff --git a/crates/rune/tests/menu_tail_macos.rs b/crates/rune/tests/menu_tail_macos.rs
+diff --git a/crates/rune/tests/macos_harness/main.rs b/crates/rune/tests/macos_harness/main.rs
+index e419fcf37b45b98e8890e5b815c04e2e1d724e04..efd36d9764adf0ae8207687e9188adf9acc29a38 100644
+--- a/crates/rune/tests/macos_harness/main.rs
++++ b/crates/rune/tests/macos_harness/main.rs
+@@ -55,6 +55,8 @@ mod macos_window_corners;
+ #[cfg(target_os = "macos")]
+ mod menu_key_equivalent_macos;
+ #[cfg(target_os = "macos")]
++mod menu_tail_macos;
++#[cfg(target_os = "macos")]
+ mod open_activates;
+ #[cfg(target_os = "macos")]
+ mod popup_menu_macos;
+@@ -100,6 +102,7 @@ fn main() {
+         Suite { name: "shortcut_layout_macos", gui_only: false, skip_message: "", run: shortcut_layout_macos::main },
+         Suite { name: "default_menu_macos", gui_only: false, skip_message: "", run: default_menu_macos::main },
+         Suite { name: "menu_key_equivalent_macos", gui_only: false, skip_message: "", run: menu_key_equivalent_macos::main },
++        Suite { name: "menu_tail_macos", gui_only: false, skip_message: "", run: menu_tail_macos::main },
+         Suite { name: "tray_macos", gui_only: false, skip_message: "", run: tray_macos::main },
+         Suite { name: "macos_callback_panic", gui_only: false, skip_message: "", run: macos_callback_panic::main },
+         Suite { name: "macos_quit_request", gui_only: false, skip_message: "", run: macos_quit_request::main },
+diff --git a/crates/rune/tests/macos_harness/menu_tail_macos.rs b/crates/rune/tests/macos_harness/menu_tail_macos.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..5cc85f833285baaedc0b622398881b35d4d7e8b2
+index 0000000000000000000000000000000000000000..9562aac77b08270ecc4b05ccc1276fba23476ee0
 --- /dev/null
-+++ b/crates/rune/tests/menu_tail_macos.rs
-@@ -0,0 +1,63 @@
++++ b/crates/rune/tests/macos_harness/menu_tail_macos.rs
+@@ -0,0 +1,58 @@
 +//! Main-thread AppKit menu assertions: an item that the system added after the app's items, as
 +//! AppKit adds Enter Full Screen to a View menu, stays after them when the app's items are
 +//! replaced, without opening a window or running an event loop.
-+#[cfg(target_os = "macos")]
 +#[allow(dead_code)]
-+#[path = "../src/native_menu/tail.rs"]
++#[path = "../../src/native_menu/tail.rs"]
 +mod tail;
 +
-+#[cfg(not(target_os = "macos"))]
-+fn main() {}
-+
-+#[cfg(target_os = "macos")]
 +#[allow(unsafe_code)]
-+fn main() {
++pub fn main() {
 +    use objc2::{MainThreadMarker, rc::Retained, sel};
 +    use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSMenu, NSMenuItem};
 +    use objc2_foundation::NSString;

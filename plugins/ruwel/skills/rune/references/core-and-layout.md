@@ -125,8 +125,8 @@ Key rules:
 ```rust
 // `expand_btn` animates its panel; `suggest_list` snaps its subtree; `close_tab` settles glides.
 let expand = rune::row().key("expand_btn").on_press(|s: &mut S| s.panel_open = !s.panel_open);
-let reset = rune::row().key("reset_btn").on_press_tx(|s: &mut S, tx| { tx.instant(); s.query.clear(); });
-let switch = rune::row().key("close_tab").on_press_tx(|s: &mut S, tx| { tx.settle(); s.tab_idx += 1; });
+let reset = rune::row().key("reset_btn").on_press(|s: &mut S, tx: &mut Tx| { tx.instant(); s.query.clear(); });
+let switch = rune::row().key("close_tab").on_press(|s: &mut S, tx: &mut Tx| { tx.settle(); s.tab_idx += 1; });
 let overlay = rune::col().key("suggest_list").instant_changes();
 ```
 
