@@ -25,6 +25,8 @@ mod fetch;
 mod flight;
 #[cfg(not(target_arch = "wasm32"))]
 mod http;
+#[cfg(not(target_arch = "wasm32"))]
+mod http_cache;
 mod intercept;
 mod listener;
 mod loader;
@@ -53,6 +55,8 @@ pub use fetch::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use http::{HttpFetcher, HttpFetcherFactory, HttpSettings};
+#[cfg(not(target_arch = "wasm32"))]
+pub use http_cache::{CacheRead, CacheWrite, HttpCachePolicy, HttpHeaders, HttpMetadata, request_headers};
 pub use flight::InFlight;
 pub use dispatch::{CancelToken, DEFAULT_MAX_WORKERS, RequestHandle, WakerRegistration};
 pub use intercept::{Chain, Interceptor};

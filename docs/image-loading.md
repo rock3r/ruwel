@@ -1285,6 +1285,33 @@ wrote each one again, on an M1 Max in a release build:
 would not mean much. It also flushes each commit, which a cache does not need. `cacache` keeps the
 old copies, and lets two processes in.
 
+### The HTTP cache policies
+
+`HttpCachePolicy` decides when a stored HTTP response answers a request. It does no work of its own:
+it gets the stored metadata, the request's headers and the time, and says what to do. The loader
+does not use it yet. The second part of #633 connects it to the disk store.
+
+| Policy | A stored response | A new response |
+| --- | --- | --- |
+| `Default`, Coil's `CacheStrategy.DEFAULT` | is always used | is always stored |
+| `CacheControl`, Coil's `CacheControlCacheStrategy` | is used while it is fresh, and validated after that | is stored, unless it or the request says `no-store` |
+
+Under `CacheControl`:
+
+- A response is fresh for its `max-age`, or else until its `Expires`. With neither, it is never
+  fresh. Its age counts from its `Date` and `Age` headers and the time it took to arrive.
+- The request's own `max-age`, `min-fresh`, `max-stale` and `no-cache` change that limit.
+- A response that is too old goes to the server with `If-None-Match` and its `ETag`. Without one,
+  it goes with `If-Modified-Since` and its `Last-Modified`, or else its `Date`.
+
+When the server answers 304, both policies keep the stored body. The 304's headers replace the
+stored ones of the same name.
+
+`HttpMetadata` is what the store keeps next to a body: the status, the times, the response's headers
+and the hashes of the request headers that the response varies on. It is text, in the format of
+Coil's `CacheNetworkResponse` with the hashes after it. Metadata that cannot be read counts as no
+stored response.
+
 ### The slot
 
 The slot holds its current request's handle. Under that handle's lock, `load_into` gives the slot
@@ -1436,6 +1463,8 @@ The measurement was on native only. The prototype and the benchmark are on the u
 | The loader includes the network fetcher, and runs at most 4 requests for each host and 6 in all. Coil adds a network client as a separate artifact, which sets its own limits | One slow host must not take every worker | #631 |
 | A redirect to another origin drops the headers that the app marks as private. Coil leaves redirects to its client | Private headers must not reach another server | #631 |
 | Equal requests that run at once share one fetch and one decode. Coil runs each | The same image in several views should load once | #629 |
+| A stored response's date that cannot be read counts as missing. Coil throws, so the load fails | A server's bad date must not break an image that the server can send again | #633 |
+| A stale response that is used gets no `Warning` header | Nothing reads it, in Coil either | #633 |
 | A status of 304 is an error. Coil accepts it for its disk cache | There is no disk cache yet | #632 |
 | No error, fallback or placeholder images on the result. They are elements of `async_image` | Ruwel's views draw these | #634 |
 | A new layout size is a new request. Coil's `AsyncImage` loads once, at its first size | The image stays sharp when the window's scale or the element's size changes | #634 |
