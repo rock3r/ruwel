@@ -964,6 +964,13 @@ frame times above:
 node rune-intui/tests/web/image_loader.mjs
 ```
 
+The script also starts `rune-intui/tests/web/image_server.mjs` on a second origin and gives it to
+the page as `?images=ORIGIN`, so the network checks fetch cross-origin, under CORS. The server
+answers with PNGs of a given size and colour, statuses, redirects and a login cookie. Each request
+can be delayed, and can carry or leave out CORS, `Vary` and `Cache-Control` headers. The server
+records every request it gets, with its headers, and marks a request the client aborted. Its own
+tests run with `node --test rune-intui/tests/web/`.
+
 ### The showcase page
 
 The showcase's Image loading page loads three images from a fetcher that waits 0.6, 1.2 and 1.8 s.

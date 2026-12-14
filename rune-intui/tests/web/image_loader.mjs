@@ -1,6 +1,7 @@
 // The image loader's browser checks (#637, part 1). Serves the web build in ../../out/web (make it
 // with ./web.sh), opens `#image-loader-check` and `#image-loader-frames` in headless Chromium, and
-// fails unless every check passes. It prints the longest frame while a 4096 px PNG, APNG and SVG
+// fails unless every check passes. It also starts the scripted image server of image_server.mjs on
+// a second origin, and gives the page that origin as `?images=ORIGIN`, for the network checks. It prints the longest frame while a 4096 px PNG, APNG and SVG
 // decode, measured with requestAnimationFrame.
 //
 // Needs Playwright and its Chromium, as Rune's scripts/web-smoke.mjs does. Point
@@ -11,6 +12,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { startImageServer } from './image_server.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../out/web');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.ttf': 'font/ttf' };
@@ -33,7 +35,7 @@ function serve() {
 }
 
 // Opens `hash` and resolves with the page's RUWEL lines once `last` arrives.
-async function run(browser, origin, hash, last, timeoutMs) {
+async function run(browser, origin, images, hash, last, timeoutMs) {
     const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
     // Every frame's start time, from the first script on.
     await page.addInitScript(() => {
@@ -56,7 +58,7 @@ async function run(browser, origin, hash, last, timeoutMs) {
             }
         });
     });
-    await page.goto(`${origin}/#${hash}`);
+    await page.goto(`${origin}/?images=${encodeURIComponent(images.origin)}#${hash}`);
     await done;
     const frames = await page.evaluate(() => window.__frames);
     await page.close();
@@ -76,15 +78,16 @@ function longestFrame(frames, start, end) {
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const server = await serve();
 const origin = `http://127.0.0.1:${server.address().port}`;
+const images = await startImageServer();
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH, args: ['--enable-unsafe-webgpu', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])] });
 let failed = false;
 try {
-    const checks = await run(browser, origin, 'image-loader-check', 'RUWEL-CHECK done', 60_000);
+    const checks = await run(browser, origin, images, 'image-loader-check', 'RUWEL-CHECK done', 60_000);
     for (const line of checks.lines) {
         console.log(line);
         if (line.startsWith('RUWEL-CHECK fail')) failed = true;
     }
-    const timed = await run(browser, origin, 'image-loader-frames', 'RUWEL-FRAMES done', 120_000);
+    const timed = await run(browser, origin, images, 'image-loader-frames', 'RUWEL-FRAMES done', 120_000);
     const starts = new Map();
     for (const line of timed.lines.filter((l) => l.startsWith('RUWEL-FRAMES '))) {
         if (line.startsWith('RUWEL-FRAMES fail')) {
@@ -104,5 +107,6 @@ try {
 } finally {
     await browser.close();
     server.close();
+    await images.close();
 }
 process.exit(failed ? 1 : 0);
