@@ -33,6 +33,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-content-scales.patch` | `SurfaceFit::FillWidth`, `FillHeight` and `Inside`, Compose's content scales, and a scaled image's size and offset on whole device pixels for every fit, as Compose draws a bitmap (#647) |
 | `rune-image-byte-size.patch` | `Image::byte_size()`: the decoded pixel bytes of an image, every mip of every frame, so Ruwel's memory cache counts animations (#641) |
 | `rune-large-png-rows.patch` | A PNG over 8192 px a side loads with `load_scaled`: decoded a row at a time and scaled as the rows arrive (#640) |
+| `rune-large-jpeg-scaled.patch` | A JPEG over 8192 px a side loads with `load_scaled`: decoded at 1/8, 1/4 or 1/2 of its size with `jpeg-decoder`, then scaled (#639) |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -1534,3 +1535,75 @@ The upstream request is [LARGE_PNG_ROWS.md](rune-requests/LARGE_PNG_ROWS.md).
 `src/lib.rs` is changed by `rune-web-animated-images.patch`, `rune-image-loader.patch`,
 `rune-skip-dropped-decodes.patch` and `rune-image-byte-size.patch` too, in other lines. It goes on
 after `rune-image-byte-size.patch`.
+
+## rune-large-jpeg-scaled.patch
+
+Rune 4918969f decodes every raster whole, and refuses one over 8192 px a side (`MAX_SIDE`) before it
+decodes, also for `load_scaled`, which keeps only a smaller copy. A photo of 12000 × 9000 px failed
+with "Image size exceeds limit", whatever size the app asked for. The `image` crate's JPEG decoder,
+zune-jpeg 0.5, has no reduced-scale decode, so the patch adds `jpeg-decoder` 0.3.2 (without its
+`rayon` feature), whose inverse DCT can give 1/2, 1/4 or 1/8 of the size.
+
+The patch changes `crates/rune-image`:
+
+- `src/jpeg_scale.rs` (new): `decode_scaled` hands a JPEG over `MAX_SIDE` to it. It reads the
+  frame header with `jpeg-decoder`'s `read_info`, so its checks see the frame the decoder decodes,
+  fill bytes and all. It asks `jpeg-decoder` for the smallest of 1/8, 1/4, 1/2 and 1 that covers the
+  scaled size on the long side (`scale` takes a scale that covers either side, so a 9000 × 12 JPEG
+  would cover its 2 px short side at 1/8 and come out at half the width), converts the ICC colours
+  to sRGB, scales the rest of the way with `downsample_rgba_to` to the size the whole decode gives,
+  and applies the EXIF orientation. It refuses, before decoding: a JPEG that is not 8-bit grey or
+  colour (CMYK and 16 bits are rare at this size), a lossless one (it has no DCT to scale, so
+  `jpeg-decoder` decodes it at full size: a 59-byte 12000² file reached 2.6 GB), a progressive one
+  whose coefficients would take over 256 MiB (`jpeg-decoder` keeps them at full size, 2 bytes a
+  sample, whatever the scale), and a scaled size over `MAX_SIDE`. A header `jpeg-decoder` refuses
+  (12-bit DCT, 2 components, hierarchical or arithmetic coding) decodes whole and fails at the
+  limit. The decoded buffer is limited to 256 MiB.
+- `Cargo.toml`: the `jpeg-decoder` dependency; `Cargo.lock` gains it.
+- `src/lib.rs`: the hook in `decode_scaled`, which runs `load_transformed`'s transform on the
+  scaled pixels as the whole decode does, and the test module.
+
+`load` keeps the limit: it keeps the full size. Other formats keep it too.
+
+Its tests are in `src/jpeg_scale_tests.rs` (native only): JPEGs of 8193 × 64, 12000 × 64 and
+64 × 12000 px load scaled, `load` still fails, and an 8192 px JPEG still decodes whole; JPEGs of
+9000 × 12, 16384 × 9 and 12 × 9000 px load at the size asked for on both sides; a cut JPEG fails
+without a panic; CMYK, 16-bit and 8-bit lossless frames, and a progressive 12000 × 12000 frame, fail
+before decoding, and frames `jpeg-decoder` refuses fail without a panic; a fill byte before a
+progressive frame does not hide it behind a baseline frame after it; a Display P3 JPEG gives the same pixel at 8193 px (scaled path) as at
+8192 px (whole decode); an EXIF orientation of 6 turns the scaled result; and a scaled JPEG runs `load_transformed`'s
+transform. The Ruwel test
+`a_jpeg_wider_than_8192_px_loads_scaled` failed before the patch.
+
+Measured on macOS, release (`jpeg_scale_tests::measure`, each file in its own process under
+`/usr/bin/time -l`), a JPEG at quality 85 loaded with `load_scaled` at 1024 px. The prototype was
+also measured asking for twice and four times the size, which decodes at a larger scale:
+
+| JPEG | Before | 1/8 (the patch) | 1/4 | 1/2 |
+| --- | --- | --- | --- | --- |
+| 8192 × 8192 (decoded whole) | 372 ms, 491 MB peak | 364 ms, 491 MB | | |
+| 8193 × 8193 | fails | 85 ms, 28 MB | 110 ms, 57 MB | 211 ms, 197 MB |
+| 12000 × 12000 | fails | 155 ms, 40 MB | 195 ms, 116 MB | 383 ms, 399 MB |
+| 16384 × 16384 | fails | 233 ms, 64 MB | 240 ms, 66 MB | 310 ms, 205 MB |
+| 12000 × 64 | fails | 2 ms, 10 MB | | |
+
+Quality against the same 8192 × 8192 JPEG decoded whole and scaled to 1024 px
+(`jpeg_scale_tests::quality`), as PSNR and the largest difference in a channel:
+
+| Image | 1/8 | 1/4 | 1/2 |
+| --- | --- | --- | --- |
+| Smooth gradients | 46.9 dB, 3 | 62.9 dB, 2 | 66.4 dB, 1 |
+| Stripes and noise | 29.4 dB, 22 | 30.6 dB, 21 | 39.7 dB, 10 |
+
+1/4 costs twice the memory of 1/8 for 1.2 dB on a detailed image, so the patch decodes at the
+smallest scale that covers the size asked for. On a detailed image the difference comes from where
+the pixels are averaged: a 1/8 decode averages 8 × 8 blocks in gamma space, Rune's resampler in
+linear light.
+
+A JPEG under the limit could take the same path and save most of its memory: an 8192 × 8192 one
+peaks at 491 MB decoded whole. The patch leaves that path as it was.
+The upstream request is [LARGE_JPEG_SCALED.md](rune-requests/LARGE_JPEG_SCALED.md).
+
+`src/lib.rs` is changed by `rune-web-animated-images.patch`, `rune-image-loader.patch`,
+`rune-skip-dropped-decodes.patch`, `rune-image-byte-size.patch` and `rune-large-png-rows.patch`
+too, in other lines. It goes on after `rune-large-png-rows.patch`.

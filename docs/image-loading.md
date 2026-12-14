@@ -325,11 +325,19 @@ Two more settings are request extras:
   desktop shows only the first frame. An animation plays only when the source fits the target
   and the maximum size. Otherwise the result is the first frame.
 
-Rune decodes a source of up to 8192 px a side whole. A PNG over that, up to 32768 px a side and
-16384 × 16384 pixels in all, loads at any size smaller than 8192 px: Rune decodes it a row at a
-time and scales the rows as they arrive, so it never holds the whole image (#640). A 12000 × 12000
-PNG scaled to 1024 px takes 0.8 s and about 21 MB. An interlaced PNG over 8192 px, and any other
-format over it, fails to load.
+Rune decodes a source of up to 8192 px a side whole. Two formats load over that, at any size
+smaller than 8192 px:
+
+- A PNG of up to 32768 px a side and 16384 × 16384 pixels in all: Rune decodes it a row at a time
+  and scales the rows as they arrive, so it never holds the whole image (#640). A 12000 × 12000 PNG
+  scaled to 1024 px takes 0.8 s and about 21 MB.
+- A JPEG: Rune decodes it at 1/8, 1/4 or 1/2 of its size, the smallest that covers the size asked
+  for, and scales the rest of the way (#639). A 12000 × 12000 JPEG scaled to 1024 px takes 0.15 s
+  and about 40 MB; an 8192 × 8192 one, decoded whole, takes 0.37 s and about 490 MB.
+
+An interlaced PNG over 8192 px fails to load, and so does a JPEG over it that is lossless, CMYK,
+deeper than 8 bits, or progressive and over 256 MiB of coefficients. Any other format over 8192 px
+fails too.
 
 The result says what happened. `SuccessResult::source_size` is the source's size, upright.
 `is_sampled` is true when the image is smaller than the source; it is always true for an SVG, as

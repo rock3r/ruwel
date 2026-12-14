@@ -364,3 +364,17 @@ fn a_png_wider_than_8192_px_loads_scaled() {
     let image = decode(&panorama, None, Options::new(&ImageRequest::new("t"), Size::ORIGINAL)).image;
     assert_eq!(size_of(&image), (4096, 22));
 }
+
+/// A JPEG over 8192 px a side loads at the size asked for: Rune decodes it at 1/8 of its size and
+/// scales the rest of the way (#639). Before, it failed with "Image size exceeds limit".
+#[test]
+fn a_jpeg_wider_than_8192_px_loads_scaled() {
+    let mut panorama = Vec::new();
+    let img = image::RgbImage::from_pixel(12_000, 64, image::Rgb([40, 160, 40]));
+    img.write_to(&mut std::io::Cursor::new(&mut panorama), image::ImageFormat::Jpeg).unwrap();
+    let image = decode(&panorama, None, options(Size::new(1024, 1024), FIT, EXACT)).image;
+    assert_eq!(size_of(&image), (1024, 5));
+    // The original size is limited by the maximum, 4096 px, as Coil's is.
+    let image = decode(&panorama, None, Options::new(&ImageRequest::new("t"), Size::ORIGINAL)).image;
+    assert_eq!(size_of(&image), (4096, 22));
+}

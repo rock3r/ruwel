@@ -1,0 +1,398 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 68d3138ba..d485ee364 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -2087,6 +2087,12 @@ dependencies = [
+  "libc",
+ ]
+ 
++[[package]]
++name = "jpeg-decoder"
++version = "0.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "00810f1d8b74be64b13dbf3db89ac67740615d6c891f0e7b6179326533011a07"
++
+ [[package]]
+ name = "js-sys"
+ version = "0.3.106"
+@@ -3996,6 +4002,7 @@ dependencies = [
+  "avif-decode",
+  "blake3",
+  "image",
++ "jpeg-decoder",
+  "js-sys",
+  "moxcms",
+  "objc2 0.6.5",
+diff --git a/crates/rune-image/Cargo.toml b/crates/rune-image/Cargo.toml
+index 3c91f9f94..bbeb10e5d 100644
+--- a/crates/rune-image/Cargo.toml
++++ b/crates/rune-image/Cargo.toml
+@@ -29,6 +29,9 @@ rune-core = { workspace = true }
+ avif-decode = { version = "3", optional = true }
+ # JPEG, GIF, WebP, BMP and ICO decoding; a web build hands them to the browser's codecs instead.
+ image = { workspace = true, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
++# A JPEG over `MAX_SIDE` a side decodes at 1/2, 1/4 or 1/8 of its size (`jpeg_scale.rs`): the
++# `image` crate's decoder, zune-jpeg, has no reduced-scale decode.
++jpeg-decoder = { version = "0.3.2", default-features = false }
+ 
+ [target.'cfg(target_os = "macos")'.dependencies]
+ objc2 = { workspace = true }
+diff --git a/crates/rune-image/src/jpeg_scale.rs b/crates/rune-image/src/jpeg_scale.rs
+new file mode 100644
+index 000000000..50937860f
+--- /dev/null
++++ b/crates/rune-image/src/jpeg_scale.rs
+@@ -0,0 +1,77 @@
++//! JPEGs over [`MAX_SIDE`] a side, decoded at 1/2, 1/4 or 1/8 of their size and then scaled down
++//! to the size asked for (#639). The `image` crate's JPEG decoder, zune-jpeg, cannot decode at a
++//! reduced scale, so this uses `jpeg-decoder`, whose inverse DCT can.
++use super::mips::{downsample_rgba_to, scaled_dimensions};
++use super::{ImageError, MAX_ALLOC, MAX_SIDE, icc};
++
++/// The JPEG in `bytes` fitted into `max_px`, when it is over [`MAX_SIDE`] a side: `None` for
++/// anything else, which decodes whole.
++pub(super) fn jpeg_scaled(bytes: &[u8], max_px: u32) -> Option<Result<(u32, u32, Vec<u8>), ImageError>> {
++    if !bytes.starts_with(&[0xff, 0xd8]) {
++        return None;
++    }
++    let mut decoder = jpeg_decoder::Decoder::new(std::io::Cursor::new(bytes));
++    // The frame header as the decoder reads it, fill bytes and all. A header it refuses (12-bit
++    // DCT, 2 components, arithmetic coding) decodes whole, and fails at the limit.
++    decoder.read_info().ok()?;
++    let info = decoder.info()?;
++    if u32::from(info.width) <= MAX_SIDE && u32::from(info.height) <= MAX_SIDE {
++        return None;
++    }
++    Some(decode(decoder, info, max_px))
++}
++
++/// The JPEG `decoder` has read the header of, fitted into `max_px` at the smallest of 1/8, 1/4,
++/// 1/2 and 1 that covers the size asked for on both sides, then scaled the rest of the way.
++pub(super) fn decode(mut decoder: jpeg_decoder::Decoder<std::io::Cursor<&[u8]>>, info: jpeg_decoder::ImageInfo, max_px: u32) -> Result<(u32, u32, Vec<u8>), ImageError> {
++    let (w, h) = (u32::from(info.width), u32::from(info.height));
++    let fail = |why: &str| Err(ImageError(format!("{w}×{h} JPEG {why}")));
++    // CMYK and samples over 8 bits are rare at this size; Rune's whole decode handles them up to
++    // MAX_SIDE.
++    let components: u64 = match info.pixel_format {
++        jpeg_decoder::PixelFormat::L8 => 1,
++        jpeg_decoder::PixelFormat::RGB24 => 3,
++        jpeg_decoder::PixelFormat::CMYK32 | jpeg_decoder::PixelFormat::L16 => return fail("over 8192 pixels a side is not 8-bit grey or colour"),
++    };
++    match info.coding_process {
++        // A lossless JPEG has no DCT to scale: `jpeg-decoder` decodes it at full size.
++        jpeg_decoder::CodingProcess::Lossless => return fail("over 8192 pixels a side is lossless, which decodes only at full size"),
++        // `jpeg-decoder` keeps a progressive JPEG's coefficients, 2 bytes a sample, at full size.
++        jpeg_decoder::CodingProcess::DctProgressive if u64::from(w) * u64::from(h) * components * 2 > MAX_ALLOC => {
++            return fail("is progressive, and its coefficients would take more than 256 MiB");
++        }
++        _ => {}
++    }
++    let (nw, nh) = scaled_dimensions(w, h, max_px);
++    if nw > MAX_SIDE || nh > MAX_SIDE {
++        return fail("is over 8192 pixels a side, and only a smaller size can decode");
++    }
++    let error = |e: jpeg_decoder::Error| ImageError(e.to_string());
++    // `scale` takes a scale that covers either side, so it is asked about the long side only: a
++    // 9000 × 12 JPEG asked for 1200 × 2 covers the 2 at 1/8, but the 1200 only at 1/4.
++    let (sw, sh) = if w >= h { decoder.scale(nw as u16, u16::MAX) } else { decoder.scale(u16::MAX, nh as u16) }.map_err(error)?;
++    let (sw, sh) = (u32::from(sw), u32::from(sh));
++    if sw > MAX_SIDE || sh > MAX_SIDE || u64::from(sw) * u64::from(sh) * 4 > MAX_ALLOC {
++        return fail("is over the limit at the scale it decodes at");
++    }
++    decoder.set_max_decoding_buffer_size(MAX_ALLOC as usize);
++    let decoded = decoder.decode().map_err(error)?;
++    if decoded.len() as u64 != u64::from(sw) * u64::from(sh) * components {
++        return fail("decoded to the wrong size");
++    }
++    let mut rgba = Vec::with_capacity(sw as usize * sh as usize * 4);
++    match components {
++        1 => rgba.extend(decoded.iter().flat_map(|&g| [g, g, g, 255])),
++        _ => rgba.extend(decoded.as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255])),
++    }
++    drop(decoded);
++    icc::convert_rgba_to_srgb(decoder.icc_profile().as_deref(), &mut rgba);
++    // The size the whole decode gives, unless rounding left the decoded image a pixel short.
++    let (out, orientation) = (downsample_rgba_to(sw, sh, rgba, nw.min(sw), nh.min(sh))?, decoder.exif_data().and_then(image::metadata::Orientation::from_exif_chunk));
++    let (nw, nh, out) = out;
++    let Some(orientation) = orientation else { return Ok((nw, nh, out)) };
++    let mut image = image::DynamicImage::ImageRgba8(image::RgbaImage::from_raw(nw, nh, out).ok_or_else(|| ImageError("scaled JPEG has the wrong size".into()))?);
++    image.apply_orientation(orientation);
++    let image = image.into_rgba8();
++    Ok((image.width(), image.height(), image.into_raw()))
++}
+diff --git a/crates/rune-image/src/jpeg_scale_tests.rs b/crates/rune-image/src/jpeg_scale_tests.rs
+new file mode 100644
+index 000000000..11a16b2ec
+--- /dev/null
++++ b/crates/rune-image/src/jpeg_scale_tests.rs
+@@ -0,0 +1,243 @@
++//! JPEGs over 8192 px a side loaded at a smaller size (#639).
++use super::*;
++use std::time::Instant;
++
++/// A `w` × `h` JPEG at quality 85: smooth gradients, or with `detail`, fine stripes and noise as
++/// in a photo of foliage, which is where a 1/8 decode and a whole decode differ most.
++fn jpeg(w: u32, h: u32, detail: bool) -> Vec<u8> {
++    let mut x = 0x9e37_79b9u32;
++    let image = image::RgbImage::from_fn(w, h, |px, py| {
++        let base = [(px * 255 / w) as u8, (py * 255 / h) as u8, 128];
++        if !detail {
++            return image::Rgb(base);
++        }
++        x ^= x << 13;
++        x ^= x >> 17;
++        x ^= x << 5;
++        let stripe = if (px / 3 + py / 5) % 2 == 0 { 40 } else { -40 };
++        let noise = (x % 48) as i32 - 24;
++        image::Rgb(base.map(|c| (i32::from(c) + stripe + noise).clamp(0, 255) as u8))
++    });
++    let mut out = Vec::new();
++    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85).encode_image(&image).unwrap();
++    out
++}
++
++/// `jpeg` with an APP1 EXIF segment that sets `orientation`, right after SOI.
++fn with_orientation(jpeg: &[u8], orientation: u16) -> Vec<u8> {
++    let mut tiff = b"II*\0".to_vec();
++    tiff.extend_from_slice(&8u32.to_le_bytes());
++    tiff.extend_from_slice(&1u16.to_le_bytes());
++    tiff.extend_from_slice(&[0x12, 0x01, 3, 0, 1, 0, 0, 0]);
++    tiff.extend_from_slice(&u32::from(orientation).to_le_bytes());
++    tiff.extend_from_slice(&0u32.to_le_bytes());
++    let mut app1 = b"Exif\0\0".to_vec();
++    app1.extend_from_slice(&tiff);
++    let mut out = jpeg[..2].to_vec();
++    out.extend_from_slice(&[0xff, 0xe1]);
++    out.extend_from_slice(&(app1.len() as u16 + 2).to_be_bytes());
++    out.extend_from_slice(&app1);
++    out.extend_from_slice(&jpeg[2..]);
++    out
++}
++
++/// A JPEG that is only SOI and a frame header: `marker`, `precision` bits, `w` × `h`,
++/// `components`. Enough for the checks made before any decode.
++fn header(marker: u8, precision: u8, w: u16, h: u16, components: u8) -> Vec<u8> {
++    let mut out = vec![0xff, 0xd8, 0xff, marker];
++    out.extend_from_slice(&(8 + 3 * u16::from(components)).to_be_bytes());
++    out.push(precision);
++    out.extend_from_slice(&h.to_be_bytes());
++    out.extend_from_slice(&w.to_be_bytes());
++    out.push(components);
++    for c in 0..components {
++        out.extend_from_slice(&[c + 1, 0x11, 0]);
++    }
++    out.extend_from_slice(&[0xff, 0xd9]);
++    out
++}
++
++fn error(bytes: Vec<u8>) -> String {
++    let cache = ImageCache::new(Arc::new(|| {}));
++    cache.load_scaled(bytes, 1024.0, 1.0).wait().map(|_| ()).unwrap_err().0.clone()
++}
++
++/// The first mip of an image as Rune stores it.
++fn stored(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> { mips::mip_chain(w, h, rgba).unwrap().mips[0].pixels.to_vec() }
++
++#[test]
++fn a_jpeg_over_the_limit_loads_at_a_smaller_size() {
++    let cache = ImageCache::new(Arc::new(|| {}));
++    for (w, h) in [(8193, 64), (12_000, 64), (64, 12_000)] {
++        let image = cache.load_scaled(jpeg(w, h, false), 1024.0, 1.0);
++        let size = image.wait().unwrap_or_else(|e| panic!("{w}×{h}: {e}"));
++        let (nw, nh) = mips::scaled_dimensions(w, h, 1024);
++        assert_eq!(size, [nw, nh], "{w}×{h}");
++    }
++    // `load` keeps the full size, so it keeps the limit.
++    assert!(cache.load(jpeg(8193, 8, false)).wait().is_err());
++    // Within the limit, the whole decode runs as before.
++    assert!(jpeg_scale::jpeg_scaled(&jpeg(8192, 8, false), 1024).is_none());
++}
++
++#[test]
++fn a_scaled_jpeg_runs_the_transform() {
++    // `load_transformed` runs its transform on a JPEG loaded at a smaller size too, before the mips.
++    let cache = ImageCache::new(Arc::new(|| {}));
++    let half: PixelTransform = Arc::new(|w, h, rgba: Vec<u8>| (w, h / 2, rgba[..rgba.len() / 2].to_vec()));
++    let image = cache.load_transformed(jpeg(8193, 64, false), 1024.0, 1.0, "half", half);
++    let (nw, nh) = mips::scaled_dimensions(8193, 64, 1024);
++    assert_eq!(image.wait(), Ok([nw, nh / 2]));
++}
++
++#[test]
++fn a_truncated_jpeg_fails_without_a_panic() {
++    let bytes = jpeg(8193, 8, false);
++    // Cut before its frame header, it is no JPEG to scale; cut after, the decode fails.
++    for len in [2, 10, 100, 1000, bytes.len() / 2] {
++        assert!(!matches!(jpeg_scale::jpeg_scaled(&bytes[..len], 512), Some(Ok(_))), "{len} bytes");
++    }
++    assert!(!error(bytes[..bytes.len() / 2].to_vec()).contains("panicked"));
++}
++
++#[test]
++fn jpegs_the_scaled_path_cannot_take_fail_before_decoding() {
++    // CMYK, 16-bit lossless, and an 8-bit lossless frame: lossless has no DCT to scale, so a
++    // 59-byte file would decode 12000² at full size.
++    for (bytes, why) in [
++        (header(0xc0, 8, 8193, 8, 4), "not 8-bit grey or colour"),
++        (header(0xc3, 16, 8193, 8, 1), "not 8-bit grey or colour"),
++        (header(0xc3, 8, 12_000, 12_000, 3), "lossless"),
++        (header(0xc3, 8, 12_000, 12_000, 1), "lossless"),
++    ] {
++        let error = error(bytes);
++        assert!(error.contains(why), "{why}: {error}");
++    }
++    // A progressive 12000² colour JPEG would keep 864 MB of coefficients.
++    let progressive = error(header(0xc2, 8, 12_000, 12_000, 3));
++    assert!(progressive.contains("progressive"), "{progressive}");
++    // Frames the decoder refuses fail at the limit, without a panic: 12-bit DCT, 2 components,
++    // and the other lossless markers, which are hierarchical (C7, CF) or arithmetic (CB).
++    let refused = [header(0xc1, 12, 8193, 8, 3), header(0xc0, 8, 8193, 8, 2), header(0xc7, 8, 12_000, 12_000, 3), header(0xcb, 8, 12_000, 12_000, 3), header(0xcf, 8, 12_000, 12_000, 3)];
++    for bytes in refused {
++        assert!(jpeg_scale::jpeg_scaled(&bytes, 1024).is_none());
++        assert!(!error(bytes).contains("panicked"));
++    }
++    // Within the limit, these are left to the whole decode.
++    assert!(jpeg_scale::jpeg_scaled(&header(0xc0, 8, 8192, 8, 4), 1024).is_none());
++}
++
++/// The guards read the frame the decoder reads: `FF` fill bytes before a marker do not hide a
++/// progressive frame behind a small baseline one.
++#[test]
++fn fill_bytes_do_not_hide_the_frame_the_decoder_reads() {
++    // SOI, a fill byte, the 60000² progressive frame, then a 9000 × 64 baseline frame that a
++    // reader taking `FF C2` as a segment would jump to.
++    let progressive = header(0xc2, 8, 60_000, 60_000, 3);
++    let mut bytes = vec![0xff, 0xd8, 0xff];
++    bytes.extend_from_slice(&progressive[2..progressive.len() - 2]);
++    bytes.extend_from_slice(&header(0xc0, 8, 9000, 64, 1)[2..]);
++    let error = error(bytes);
++    assert!(error.contains("60000×60000") && error.contains("progressive"), "{error}");
++}
++
++/// A very thin JPEG loads at the size asked for on both sides: decoded at the scale that covers
++/// its long side, not the scale that covers its 1-pixel short side.
++#[test]
++fn a_thin_jpeg_loads_at_the_size_asked_for() {
++    let cache = ImageCache::new(Arc::new(|| {}));
++    for (w, h, px) in [(9000, 12, 1200), (16_384, 9, 4096), (12, 9000, 1200)] {
++        let size = cache.load_scaled(jpeg(w, h, false), px as f32, 1.0).wait().unwrap_or_else(|e| panic!("{w}×{h}: {e}"));
++        let (nw, nh) = mips::scaled_dimensions(w, h, px);
++        assert_eq!(size, [nw, nh], "{w}×{h} at {px}");
++    }
++}
++
++#[test]
++fn a_scaled_jpeg_converts_its_icc_profile() {
++    use image::ImageEncoder;
++    let p3 = |w: u32| {
++        let mut out = Vec::new();
++        let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 100);
++        encoder.set_icc_profile(moxcms::ColorProfile::new_display_p3().encode().unwrap()).unwrap();
++        encoder.write_image(&[0u8, 200, 0].repeat(w as usize * 16), w, 16, image::ExtendedColorType::Rgb8).unwrap();
++        out
++    };
++    let cache = ImageCache::new(Arc::new(|| {}));
++    let pixel = |bytes| {
++        let image = cache.load_scaled(bytes, 1024.0, 1.0);
++        image.wait().unwrap();
++        image.decoded().unwrap().unwrap().mips[0].pixels[..4].to_vec()
++    };
++    // The same Display P3 green, decoded whole (8192 px) and at 1/8 (8193 px).
++    let (whole, scaled) = (pixel(p3(8192)), pixel(p3(8193)));
++    assert!(whole.iter().zip(&scaled).all(|(a, b)| a.abs_diff(*b) <= 2), "{whole:?} {scaled:?}");
++    assert!(scaled[1].abs_diff(204) <= 2, "{scaled:?}");
++}
++
++#[test]
++fn a_scaled_jpeg_follows_its_exif_orientation() {
++    let cache = ImageCache::new(Arc::new(|| {}));
++    let (nw, nh) = mips::scaled_dimensions(8193, 64, 1024);
++    let size = cache.load_scaled(with_orientation(&jpeg(8193, 64, false), 6), 1024.0, 1.0).wait().unwrap();
++    assert_eq!(size, [nh, nw]);
++}
++
++/// How a JPEG decoded at 1/8 and scaled compares with the same JPEG decoded whole and scaled, at
++/// 1024 px: PSNR, the largest difference in a channel and the time, printed. Run it with
++/// `cargo test --release -p rune-image --lib jpeg_scale_tests::quality -- --ignored --nocapture`.
++#[test]
++#[ignore = "a measurement, run on demand"]
++fn quality() {
++    let cache = ImageCache::new(Arc::new(|| {}));
++    for detail in [false, true] {
++        let bytes = jpeg(8192, 8192, detail);
++        let t = Instant::now();
++        let whole = cache.load_scaled(bytes.clone(), 1024.0, 1.0);
++        whole.wait().unwrap();
++        let whole_ms = t.elapsed().as_secs_f64() * 1000.0;
++        let whole = whole.decoded().unwrap().unwrap().mips[0].pixels.to_vec();
++        let mut decoder = jpeg_decoder::Decoder::new(std::io::Cursor::new(&bytes[..]));
++        decoder.read_info().unwrap();
++        let info = decoder.info().unwrap();
++        let t = Instant::now();
++        let (w, h, rgba) = jpeg_scale::decode(decoder, info, 1024).unwrap();
++        let ms = t.elapsed().as_secs_f64() * 1000.0;
++        let reduced = stored(w, h, &rgba);
++        assert_eq!(reduced.len(), whole.len());
++        let (mut sum, mut most) = (0f64, 0u8);
++        for (a, b) in reduced.iter().zip(&whole) {
++            let d = a.abs_diff(*b);
++            most = most.max(d);
++            sum += f64::from(d) * f64::from(d);
++        }
++        let mse = sum / reduced.len() as f64;
++        let psnr = if mse == 0.0 { f64::INFINITY } else { 10.0 * (255.0f64 * 255.0 / mse).log10() };
++        eprintln!("MEASURE quality {}: PSNR {psnr:.1} dB, largest difference {most}, {ms:.0} ms (whole: {whole_ms:.0} ms)", if detail { "detailed" } else { "smooth" });
++    }
++}
++
++/// Writes the JPEGs `measure` reads into `RUNE_JPEG_DIR`: each size, smooth.
++#[test]
++#[ignore = "writes test files, run on demand"]
++fn write_measure_files() {
++    let dir = std::path::PathBuf::from(std::env::var("RUNE_JPEG_DIR").expect("RUNE_JPEG_DIR"));
++    for (w, h) in [(8192, 8192), (8193, 8193), (12_000, 12_000), (16_384, 16_384), (12_000, 64)] {
++        std::fs::write(dir.join(format!("{w}x{h}.jpg")), jpeg(w, h, false)).unwrap();
++    }
++}
++
++/// The time to load `RUNE_MEASURE_JPEG`, a JPEG file, with `load_scaled` at 1024 px. Run each in its own
++/// process under `/usr/bin/time -l` for its peak memory.
++#[test]
++#[ignore = "a measurement, run on demand"]
++fn measure() {
++    let path = std::env::var("RUNE_MEASURE_JPEG").expect("RUNE_MEASURE_JPEG");
++    let cache = ImageCache::new(Arc::new(|| {}));
++    let t = Instant::now();
++    // `ImageCache::file` decodes a raster whole, so the bytes go to `load_scaled`.
++    let bytes = std::fs::read(&path).unwrap();
++    let result = cache.load_scaled(bytes, 1024.0, 1.0).wait().map(|s| format!("{}x{}", s[0], s[1])).map_err(|e| e.0.clone());
++    eprintln!("MEASURE {}: {result:?} in {:.0} ms", std::path::Path::new(&path).file_name().unwrap().to_string_lossy(), t.elapsed().as_secs_f64() * 1000.0);
++}
++
+diff --git a/crates/rune-image/src/lib.rs b/crates/rune-image/src/lib.rs
+index c02e9588f..7c1b91244 100644
+--- a/crates/rune-image/src/lib.rs
++++ b/crates/rune-image/src/lib.rs
+@@ -38,6 +38,10 @@ mod readback;
+ mod rows;
+ #[cfg(all(test, not(target_arch = "wasm32")))]
+ mod rows_tests;
++#[cfg(not(target_arch = "wasm32"))]
++mod jpeg_scale;
++#[cfg(all(test, not(target_arch = "wasm32")))]
++mod jpeg_scale_tests;
+ mod shelf;
+ mod svg;
+ #[cfg(test)]
+@@ -866,6 +870,11 @@ fn decode_scaled(bytes: &[u8], max_px: u32, transform: Option<&PixelTransform>)
+             let (w, h, rgba, _) = transformed(streamed?, None, transform);
+             return mip_chain(w, h, &rgba);
+         }
++        #[cfg(not(target_arch = "wasm32"))]
++        if let Some(scaled) = jpeg_scale::jpeg_scaled(bytes, max_px) {
++            let (w, h, rgba, _) = transformed(scaled?, None, transform);
++            return mip_chain(w, h, &rgba);
++        }
+         decode_still_raster(bytes)?
+     };
+     let (w, h, rgba, _) = transformed(maybe_downsample_rgba(w, h, rgba, Some(max_px))?, None, transform);
