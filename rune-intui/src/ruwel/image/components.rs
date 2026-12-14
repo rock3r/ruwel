@@ -118,7 +118,7 @@ pub struct DecodeResult {
     /// True when the source is animated and the image is its first frame only (#628).
     pub is_still_frame: bool,
     /// True when the image plays an animation. The memory cache keeps such an image in its weak
-    /// level only, until #641 can count an animation's bytes (#627).
+    /// level only, so that a hit never resumes it mid-play (#641).
     pub is_animated: bool,
     /// The source the decoder planned from, when it read one. The memory cache plans a fresh
     /// decode from it, to check that a cached value answers a later request as a fresh decode would

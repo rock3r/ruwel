@@ -185,14 +185,14 @@ fn keys_hold_extras_partition_animation_and_factory_identities() {
 /// Strong-level eviction by bytes, and Coil's `remove`, `clear` and `trimToSize`.
 #[test]
 fn the_strong_level_evicts_by_bytes_and_supports_remove_clear_and_trim() {
-    // 10 × 10 × 4 × 2 = 800 bytes each; the cache holds two.
-    let cache = RealMemoryCache::new(1600);
+    // A 10 × 10 image holds (100 + 25 + 4 + 1) × 4 = 520 bytes with its mips; the cache holds two.
+    let cache = RealMemoryCache::new(1040);
     let key = |n: &str| MemoryCacheKey::new(n);
     for n in ["a", "b", "c"] {
         cache.set(key(n), Arc::new(MemoryCacheValue::new(sized(10, 10))));
     }
-    assert_eq!(cache.size(), 1600);
-    assert_eq!(value_bytes(&MemoryCacheValue::new(sized(10, 10))), Some(800));
+    assert_eq!(cache.size(), 1040);
+    assert_eq!(value_bytes(&MemoryCacheValue::new(sized(10, 10))), Some(520));
     // `a` was least recently used. Nothing holds it, so the weak level lost it too.
     assert!(cache.get(&key("a")).is_none());
     assert!(cache.is_strong(&key("b")) && cache.is_strong(&key("c")));
@@ -247,7 +247,7 @@ fn decoding_images_count_once_decoded_and_failed_ones_leave() {
     cache.set(MemoryCacheKey::new("bad"), Arc::new(MemoryCacheValue::new(bad.clone())));
     good.wait().expect("decodes");
     assert!(bad.wait().is_err());
-    assert_eq!(cache.size(), 800);
+    assert_eq!(cache.size(), 520);
     assert!(cache.get(&MemoryCacheKey::new("bad")).is_none());
     assert!(cache.get(&MemoryCacheKey::new("good")).is_some());
     assert_eq!(cache.keys(), [MemoryCacheKey::new("good")]);
@@ -290,7 +290,7 @@ fn a_pending_image_that_decodes_too_large_goes_to_the_weak_level() {
     let images = ImageCache::new(Arc::new(|| {}));
     let mut png = Vec::new();
     image::RgbaImage::from_pixel(40, 40, image::Rgba([1, 2, 3, 255])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-    // 40 × 40 × 8 = 12800 bytes, over the 2000-byte limit; each 10 × 10 value is 800 bytes.
+    // 40 × 40 with its mips is 8520 bytes, over the 2000-byte limit; each 10 × 10 value is 520.
     let cache = RealMemoryCache::new(2000);
     for n in ["a", "b"] {
         cache.set(MemoryCacheKey::new(n), Arc::new(MemoryCacheValue::new(sized(10, 10))));
@@ -299,7 +299,7 @@ fn a_pending_image_that_decodes_too_large_goes_to_the_weak_level() {
     let big = Arc::new(MemoryCacheValue::new(big_image.clone()));
     cache.set(MemoryCacheKey::new("big"), big.clone());
     big_image.wait().expect("decodes");
-    assert_eq!(cache.size(), 1600, "the values that fit stay");
+    assert_eq!(cache.size(), 1040, "the values that fit stay");
     assert!(cache.is_strong(&MemoryCacheKey::new("a")) && cache.is_strong(&MemoryCacheKey::new("b")));
     assert!(!cache.is_strong(&MemoryCacheKey::new("big")) && cache.get(&MemoryCacheKey::new("big")).is_some());
     drop(big);
@@ -418,9 +418,10 @@ fn png() -> Arc<[u8]> {
     out.into()
 }
 
-/// Only an image that plays an animation stays out of the strong level, until #641 can count its
-/// bytes. A still image, or an animation decoded as its first frame, is kept strongly even with
-/// `animate(true)`. A still result never answers an animated request.
+/// Only an image that plays an animation stays out of the strong level, as Coil keeps no
+/// animation in memory: a hit would resume it where a window last drew it (#641). A still image,
+/// or an animation decoded as its first frame, is kept strongly even with `animate(true)`. A still
+/// result never answers an animated request.
 #[test]
 fn only_images_that_play_are_kept_out_of_the_strong_level() {
     let cache = Arc::new(RealMemoryCache::default());
@@ -970,6 +971,127 @@ fn cache_warmth_never_changes_what_a_request_gives() {
     }
     assert!(failures.is_empty(), "{} of {pairs} pairs:\n  {}", failures.len(), failures.join("\n  "));
     assert!(hits > rows.len() * 6, "the cache still answers: {hits} hits in {pairs} pairs");
+}
+
+/// A loader with Rune's decoder over `cache`.
+fn decoding_loader(cache: Arc<RealMemoryCache>) -> ImageLoader {
+    let decoder = RuneDecoderFactory::new(Arc::new(ImageCache::new(Arc::new(|| {}))));
+    ImageLoader::builder().components(ComponentRegistry::new().add_decoder_factory(decoder)).memory_cache(cache).build()
+}
+
+/// A request for the GIF `name` with `frames` frames, with animation on.
+fn animated_request(name: &str, frames: usize) -> ImageRequest {
+    ImageRequest::new(format!("https://example.com/{name}")).fetcher_factory(Arc::new(Encoded(gif(frames), "gif"))).animate(true)
+}
+
+/// The bytes of an animation that plays are known, every mip of every frame (#641), but it stays
+/// in the weak level, while a result holds it.
+#[test]
+fn an_animation_that_plays_counts_every_frame_but_stays_weak() {
+    let cache = Arc::new(RealMemoryCache::default());
+    let loader = decoding_loader(cache.clone());
+    let plays = loader.execute(animated_request("a.gif", 3)).into_success();
+    assert!(!plays.is_still_frame);
+    // Three frames of 32 × 32, each with its mips down to 1 × 1.
+    assert_eq!(plays.image.byte_size(), Some(3 * (32 * 32 + 16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1) * 4));
+    let key = plays.memory_cache_key.clone().unwrap();
+    assert!(!cache.is_strong(&key) && cache.get(&key).is_some());
+    assert_eq!(cache.size(), 0);
+    drop(plays);
+    assert!(cache.get(&key).is_none());
+}
+
+/// With animations loaded, the cache stays under its limit: they count nothing in it.
+#[test]
+fn the_cache_stays_under_its_limit_with_animations() {
+    let cache = Arc::new(RealMemoryCache::new(10_000));
+    let loader = decoding_loader(cache.clone());
+    let held: Vec<_> = (0..6).map(|i| loader.execute(animated_request(&format!("{i}.gif"), 5)).into_success()).collect();
+    assert!(cache.size() <= cache.max_size());
+    assert!(held.iter().all(|r| cache.get(r.memory_cache_key.as_ref().unwrap()).is_some()), "held, found in the weak level");
+}
+
+/// A warm cache with a full-size animation does not answer a smaller thumbnail of it that a cold
+/// load gives as a still first frame: the thumbnail stays still when the GIF's second frame is
+/// due, as a cold one does.
+#[test]
+fn a_cached_animation_does_not_answer_a_thumbnail_that_loads_still() {
+    let thumbnail = || animated_request("t.gif", 3).size(SizeSpec::Fixed(Size::new(16, 16)));
+    let cold = decoding_loader(Arc::new(RealMemoryCache::default())).execute(thumbnail()).into_success();
+    assert!(cold.is_still_frame);
+
+    let cache = Arc::new(RealMemoryCache::default());
+    let loader = decoding_loader(cache.clone());
+    let full = loader.execute(animated_request("t.gif", 3)).into_success();
+    assert!(!full.is_still_frame);
+    let full_key = full.memory_cache_key.clone().unwrap();
+    assert!(cache.get(&full_key).is_some(), "the full animation is cached while it is held");
+    let warm = loader.execute(thumbnail()).into_success();
+    assert_eq!(warm.data_source, DataSource::Network, "the cached animation does not answer it");
+    assert_eq!((warm.is_still_frame, warm.image.size()), (cold.is_still_frame, cold.image.size()));
+    // A still frame holds one mip chain: it has no second frame to show.
+    assert_eq!(warm.image.byte_size(), cold.image.byte_size());
+    assert_eq!(warm.image.byte_size(), Some((16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1) * 4));
+}
+
+/// A window that draws one image while it has one.
+struct Shows {
+    image: Option<Image>,
+}
+
+fn shows_view(s: &Shows, _: &mut rune::Cx<Shows>) -> rune::El {
+    let e = rune::el().size(32.0, 32.0);
+    match &s.image {
+        Some(image) => e.pixels_fit(image.pixels(), rune::SurfaceFit::Fill),
+        None => e,
+    }
+}
+
+/// Frames every 1/60 s for `secs`, from `clock`; returns the clock after them.
+fn frames(rt: &mut rune::Runtime<Shows>, clock: f64, secs: f64) -> f64 {
+    let n = (secs * 60.0).round() as usize;
+    for _ in 0..n {
+        rt.frame(1.0 / 60.0);
+    }
+    clock + n as f64 / 60.0
+}
+
+/// How long the first frame that a window draws of `image` stays: an animation that starts plays
+/// its frame 0, which ends 100 ms on.
+fn first_frame_lasts(rt: &mut rune::Runtime<Shows>, clock: f64, image: Image) -> Option<f64> {
+    rt.update(|s, tx| {
+        tx.instant();
+        s.image = Some(image);
+    });
+    rt.frame(1.0 / 60.0);
+    let shown = clock + 1.0 / 60.0;
+    rt.wake_deadline().map(|at| ((at - shown) * 1000.0).round())
+}
+
+/// An animation that a window drew, stopped drawing and loads again plays from its first frame, as
+/// a cold load does. Kept strongly, it came back from the cache and resumed where the window last
+/// drew it: its first frame lasted 33 ms, not 100. So it stays weak, and loads again (#641).
+#[test]
+fn an_animation_loaded_again_plays_from_its_first_frame() {
+    let cache = Arc::new(RealMemoryCache::default());
+    let loader = decoding_loader(cache.clone());
+    let cold = loader.execute(animated_request("w.gif", 3)).into_success();
+    assert!(!cold.is_still_frame);
+    let mut rt = crate::ruwel::fonts::runtime(Shows { image: None }, shows_view, (64.0, 64.0), rune::Env::new(false, 1.0));
+    rt.frame(0.0);
+    let lasts = first_frame_lasts(&mut rt, 0.0, cold.image.clone());
+    assert_eq!(lasts, Some(100.0), "a cold load plays from frame 0");
+    drop(cold);
+    let clock = frames(&mut rt, 1.0 / 60.0, 0.25);
+    rt.update(|s, tx| {
+        tx.instant();
+        s.image = None;
+    });
+    let clock = frames(&mut rt, clock, 0.2);
+
+    let again = loader.execute(animated_request("w.gif", 3)).into_success();
+    assert_eq!(again.data_source, DataSource::Network, "not kept");
+    assert_eq!(first_frame_lasts(&mut rt, clock, again.image.clone()), Some(100.0), "it plays from frame 0 again");
 }
 
 /// A `side` × `side` PNG of noise from `seed`, which compresses little and so decodes slowly.

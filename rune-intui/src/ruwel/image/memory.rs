@@ -97,8 +97,8 @@ pub struct MemoryCacheValue {
     /// full-size vector is not valid for a larger exact request, as a full-size raster is.
     pub is_vector: bool,
     /// True when the image plays an animation: the decoder says so, or a fetcher's own image came
-    /// for a request with [`ImageRequest::animate`] on. The strong level does
-    /// not keep it until #641 reports an animation's bytes.
+    /// for a request with [`ImageRequest::animate`] on. The strong level does not keep it: a hit
+    /// would resume the animation where a window last drew it (#641).
     pub is_animated: bool,
     /// The varied request headers' hashes, if the response had a `Vary` header.
     pub vary: VaryHashes,
@@ -157,12 +157,10 @@ pub trait MemoryCache: Send + Sync {
     fn try_get(&self, _key: &MemoryCacheKey) -> TryGet { TryGet::Busy }
 }
 
-/// The bytes a value counts for: width × height × 4 × 2, from its decoded size. That bounds the
-/// pixel bytes of its mips, which are at most twice the image. It does not count other memory,
-/// such as GPU textures. `None` while the image still decodes.
-pub fn value_bytes(value: &MemoryCacheValue) -> Option<u64> {
-    value.image.size().map(|[w, h]| w as u64 * h as u64 * 4 * 2)
-}
+/// The bytes a value counts for: the decoded pixels Rune holds for its image, every mip of every
+/// frame of an animation (`Image::byte_size`, #641). It does not count other memory, such as GPU
+/// textures. `None` while the image still decodes, or when it failed.
+pub fn value_bytes(value: &MemoryCacheValue) -> Option<u64> { value.image.byte_size() }
 
 struct Strong {
     value: Arc<MemoryCacheValue>,
@@ -269,8 +267,9 @@ impl Levels {
         self.weak.remove(&key);
         let bytes = value_bytes(&value);
         // Coil keeps a value that is larger than the whole cache in the weak level only
-        // (`RealStrongMemoryCache.set`). Ruwel does the same for an animation, whose bytes it
-        // cannot count until #641.
+        // (`RealStrongMemoryCache.set`). Ruwel does the same for an animation that plays, which
+        // Coil keeps nowhere: a hit would resume it where a window last drew it, as Rune keeps
+        // each animation's start while anything holds its pixels (#641).
         if value.is_animated || bytes.is_some_and(|b| b > self.max) {
             self.weak.insert(key, Arc::downgrade(&value));
         } else {

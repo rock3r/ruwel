@@ -350,10 +350,8 @@ identity if you build the factory again in each view run; otherwise every run is
 The loader keeps decoded images in a `RealMemoryCache`, as Coil's `RealMemoryCache` does. It has two
 levels:
 
-- **A strong LRU, limited by bytes.** The default limit is 64 MiB. A still image counts as
-  width × height × 4 × 2 bytes, from its decoded size. That bounds the pixel bytes of its mips,
-  which are at most twice the image. It does not count other memory, such as GPU textures. An image
-  that still decodes counts as 0 bytes until its size is known.
+- **A strong LRU, limited by bytes.** The default limit is 64 MiB. Each value counts its decoded
+  pixel bytes, as below.
 - **A weak level.** When the LRU evicts a value, the value stays reachable while a Ruwel result or
   a slot still holds it. A Rune element that only draws the image does not keep it reachable,
   because the element holds Rune's pixels and not the cache's value.
@@ -368,13 +366,20 @@ cache.clear();              // empty both levels
 let stats = cache.stats();  // entries, bytes, hits and misses
 ```
 
+A value counts for the decoded pixel bytes that Rune holds for its image, from
+`Image::byte_size` (#641): every mip level, and every frame of an animation. A 256 × 256 still
+counts 349,524 bytes, and a 100-frame GIF of that size 34,952,400. Other memory, such as GPU
+textures, is not counted. An image that still decodes counts 0 bytes until it is ready.
+
 These values are not kept in the strong level, only in the weak one:
 
 - a value larger than the whole limit, as in Coil;
-- an image that plays an animation, until #641 can count an animation's bytes. The decoder says
-  whether it plays (`DecodeResult::is_animated`). A still image, or an animation decoded as its first
-  frame, is kept strongly even with `animate(true)`. A fetcher's own image cannot say, so with
-  `animate(true)` it counts as playing.
+- an image that plays an animation, which Coil keeps nowhere in memory. Rune keeps each
+  animation's start in a window while anything holds its pixels, so a cache hit would resume it
+  where the window last drew it, not at its first frame. The decoder says whether it plays
+  (`DecodeResult::is_animated`). A still image, or an animation decoded as its first frame, is kept
+  strongly even with `animate(true)`. A fetcher's own image cannot say, so with `animate(true)` it
+  counts as playing.
 
 A cached value answers a request only when it gives what a fresh load of that request would give.
 Ruwel checks this in three ways, depending on the request and on what the decoder reported.
@@ -1237,7 +1242,7 @@ The measurement was on native only. The prototype and the benchmark are on the u
 | Animation is off by default, and `animate(true)` plays an animation that fits. Coil on desktop shows only the first frame | Rune can play GIF, WebP and APNG | #628 |
 | The memory cache's default limit is a fixed 64 MiB. Coil 3.2.0 takes a share of the memory it assumes on the JVM | Rust has no heap limit to take a share of | #627 |
 | A full-size raster in the cache is valid for a larger exact request. Coil decodes again, larger | Rune never decodes more pixels than the source has, so a new decode gives the same pixels | #627 |
-| Images that play an animation are kept only in the weak level | Ruwel cannot count an animation's bytes until #641 | #641 |
+| Images that play an animation are kept only in the weak level. Coil keeps none in memory | A hit from the strong level would resume the animation where a window last drew it | #641 |
 | Bytes have a key, a SHA-256 hash of the bytes. Coil has no keyer for a `ByteArray`, so it never caches bytes | Every local kind should be cached, and a hash keys bytes without holding them | #630 |
 | A `data:` URL's key is a SHA-256 hash of the URL. Coil keys it by its whole text | A large URL would sit in the cache's keys, which the cache does not count | #630 |
 | A path's key is `file:` and the absolute path, with `%`, `?` and `#` escaped. Coil writes the path as given, so in Coil the path `/a%20b` and the URL `file:/a%20b`, which names `/a b`, share a key | A key must name one file. A relative path depends on the working directory | #630 |

@@ -31,6 +31,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-menu-foreign-tail.patch` | A macOS menu that the app sets again keeps the items AppKit added by itself, such as the View menu's Enter Full Screen, after the app's items (#749) |
 | `rune-skip-dropped-decodes.patch` | A native decode job holds its image weakly, and a decoder skips a job whose image nobody holds any more; `Image::wait_unless`, a wait a cancel can end (#638) |
 | `rune-content-scales.patch` | `SurfaceFit::FillWidth`, `FillHeight` and `Inside`, Compose's content scales, and a scaled image's size and offset on whole device pixels for every fit, as Compose draws a bitmap (#647) |
+| `rune-image-byte-size.patch` | `Image::byte_size()`: the decoded pixel bytes of an image, every mip of every frame, so Ruwel's memory cache counts animations (#641) |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -1451,3 +1452,34 @@ starts between texels still starts on a whole one. For an image scaled up 4/3 an
 `async_image_scale` fixture's `large_crop` cell, this moves the image by up to half a pixel from
 where Compose draws it, inside the image budget (`IMAGE_MEAN_BUDGET`, mean 0.93 of 1.0).
 
+`rune-sequence-first-draw.patch`, last.
+
+## rune-image-byte-size.patch
+
+Rune 4918969f does not say how much memory a decoded `Image` holds. `Image::size()` gives the first
+mip's size, but not the other mips, and not the frames of an animation. Ruwel's memory cache, which
+is limited by bytes, counted a still image as width × height × 4 × 2, and kept an animation that
+plays out of its strong level, because it could not count it (#627, #641).
+
+The patch adds `Image::byte_size() -> Option<u64>` in `crates/rune-image/src/lib.rs`: the length of
+every mip level's pixels, for frame 0 and for each frame of the animation's `Motion`. It is `None`
+while the image decodes and after a decode failed. It counts no GPU texture or atlas page. Its
+tests are in a new file, `crates/rune-image/src/byte_size_tests.rs` (native only): a still image, a
+thin one, 10 and 100 frame GIFs, `load_scaled`'s first frame, and a pending and a failed image.
+`lib.rs` is changed by `rune-web-animated-images.patch`, `rune-image-loader.patch` and
+`rune-skip-dropped-decodes.patch` too, in other lines. It goes on after `rune-content-scales.patch`.
+
+Measured on macOS, release, with the decode time of each image:
+
+| Image | Ruwel's count before | `byte_size` | Decode |
+| --- | --- | --- | --- |
+| PNG, 256 × 256 | 524,288 | 349,524 | 1.2 ms |
+| PNG, 1000 × 8 | 64,000 | 42,976 | 0.1 ms |
+| GIF, 256 × 256, 10 frames | not counted (weak level only) | 3,495,240 | 8.0 ms |
+| GIF, 256 × 256, 100 frames | not counted (weak level only) | 34,952,400 | 81.1 ms |
+
+With the patch, the cache counts each value by `byte_size`. Animations that play still stay in its
+weak level only: Rune keeps an animation's start in each window while anything holds its pixels,
+so a hit from the strong level resumed a GIF mid-play (its first frame lasted 33 ms instead of
+100 ms, in `an_animation_loaded_again_plays_from_its_first_frame`).
+The upstream request is [IMAGE_BYTE_SIZE.md](rune-requests/IMAGE_BYTE_SIZE.md).

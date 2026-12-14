@@ -653,8 +653,8 @@ pub fn page<S: HasIx>(s: &S, state: &ImageLoadingState, t: &Theme, get: fn(&mut 
     let stats = state.cache.stats();
     let cache = col().gap(8.0).items_start()
         .child(text(format!(
-            "Memory cache: {} entries, {} KiB of {} MiB, {} hits, {} misses",
-            stats.strong_entries + stats.weak_entries, stats.bytes / 1024, stats.max_bytes >> 20, stats.hits, stats.misses
+            "Memory cache: {} entries, {} bytes of {} MiB, {} hits, {} misses",
+            stats.strong_entries + stats.weak_entries, stats.bytes, stats.max_bytes >> 20, stats.hits, stats.misses
         )).key("sc_img_cache").font(t.body()).rounded_lines().trim_lines().color(t.content_color))
         .child(button_tx(s, t, "sc_img_clear", "Clear cache", ButtonKind::Outlined, stats.strong_entries + stats.weak_entries > 0, move |s: &mut S, tx| {
             tx.instant();
