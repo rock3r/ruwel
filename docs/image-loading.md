@@ -16,27 +16,25 @@ This guide covers these parts:
   partitions that keep users apart;
 - [#630](https://github.com/rock3r/ruwel/issues/630): the fetchers for local data: files, bytes,
   `data:` URLs and the app's embedded resources, with their keys and MIME types;
+- [#631](https://github.com/rock3r/ruwel/issues/631): the network fetcher on native;
 - [#632](https://github.com/rock3r/ruwel/issues/632): the disk store, which the loader does not use yet;
 - [#634](https://github.com/rock3r/ruwel/issues/634): `async_image`, presentations, and the
   showcase's Images page;
 - [#643](https://github.com/rock3r/ruwel/issues/643): the resolver that turns a Markdown image's
-  source into data for the loader;
-- [#634](https://github.com/rock3r/ruwel/issues/634): `async_image`, presentations, and the
-  showcase's Images page.
+  source into data for the loader.
 
 The code is in `rune-intui/src/ruwel/image/`. Later issues add the rest:
 
 | Issue | Adds |
 | --- | --- |
-| [#631](https://github.com/rock3r/ruwel/issues/631) | The network fetcher on native |
 | [#633](https://github.com/rock3r/ruwel/issues/633) | The disk cache and its HTTP policies |
 | [#647](https://github.com/rock3r/ruwel/issues/647) | `async_image`'s content scales, alignment and tint, and what an element with no size of its own loads |
 | [#636](https://github.com/rock3r/ruwel/issues/636) | `preload_to_disk`, which fills the disk cache; [`preload`](#preload-an-image) into memory is here |
 | [#637](https://github.com/rock3r/ruwel/issues/637) | The browser's `fetch` for network data on the web, and `async_image` there; [the web build](#on-the-web) with local data is here |
 
-The loader has built-in fetchers for files, bytes and `data:` URLs (see [Local data](#local-data)).
-Until #631, it has no network fetcher. The one built-in decoder is the `RuneDecoderFactory`, which
-an app adds to its components. The loader has a memory cache of 64 MiB by default, and default
+The loader has built-in fetchers for files, bytes and `data:` URLs (see [Local data](#local-data)),
+and on native for `http(s)` URLs (see [Remote images](#remote-images)). The one built-in decoder
+is the `RuneDecoderFactory`, which an app adds to its components. The loader has a memory cache of 64 MiB by default, and default
 keyers for URLs, files, bytes and resources.
 
 ## Use the loader
@@ -62,7 +60,7 @@ let loader = ImageLoader::builder()
 ```
 
 One loader serves the whole app. Clones share it. `max_workers(n)` sets how many requests run at
-once; the default is 4.
+once; the default is 8.
 
 ### Make a request
 
@@ -110,7 +108,7 @@ Each component checks the data itself, and returns `None` when it does not apply
   default ones (see [Cache keys](#cache-keys)). Data with no key is not cached.
 - A `FetcherFactory` makes a `Fetcher` for data it supports. The fetcher returns encoded bytes
   (`FetchResult::Source`) or an image that is already decoded (`FetchResult::Image`). After the
-  app's factories come the built-in ones for files, bytes and `data:` URLs.
+  app's factories come the built-in ones for files, bytes, `data:` URLs and `http(s)` URLs.
 - A `DecoderFactory` makes a `Decoder` for bytes it supports. The decoder returns an image.
 
 A factory can decline by returning `None` from `create`. A fetcher or decoder can also decline when
@@ -192,6 +190,55 @@ let request = ImageRequest::new(path).add_last_modified_to_file_cache_key(true);
 The loader then reads the file's modification time and length when it makes the key. It is off by
 default, as Coil's `addLastModifiedToFileCacheKey`, because it reads the file system for each
 request. A request with it does not take the [fast path](#the-fast-path).
+
+### Remote images
+
+On native, the loader loads `http(s)` URLs. An image from the network has the data source
+`Network`. The request's method, headers and body go to the server. On the web, remote images
+come with #637.
+
+`HttpSettings` sets how a loader uses the network:
+
+```rust
+use ruwel::image::HttpSettings;
+
+let loader = ImageLoader::builder()
+    .http(
+        HttpSettings::new()
+            .read_timeout(Duration::from_secs(5))
+            .proxy("http://user:password@proxy.example.com:8080")
+            .proxy_bypass("localhost,.example.com")
+            .certificate_authority(include_bytes!("../assets/company-ca.pem")),
+    )
+    .build();
+```
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `connect_timeout` | 10 s | The limit on DNS, the connection and TLS together |
+| `read_timeout` | 10 s | The limit on each wait for data |
+| `total_timeout` | 60 s | The limit on the whole request, with its redirects |
+| `max_response_bytes` | 64 MiB | The largest response, after decompression |
+| `max_per_host` | 4 | How many requests to one host run at once |
+| `max_in_flight` | 6 | How many remote requests run at once. Keep it under `max_workers`, so that local images do not wait for the network |
+| `proxy`, `proxy_bypass`, `no_proxy` | The environment's | See below |
+| `certificate_authority` | None | A certificate authority to trust, in PEM. Call it again for more. The platform's stay trusted |
+
+**Proxies.** By default they come from `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`, or from the
+system's settings on macOS and Windows. `proxy` replaces them for both schemes, `proxy_bypass` lists
+the hosts that skip it, and `no_proxy` uses none.
+
+**Redirects.** The loader follows 10. One to another scheme, host or port drops `Authorization`,
+`Cookie`, `Proxy-Authorization` and the headers that `private_header` marks.
+A redirect's `Vary` counts as the image's own, so the memory cache keeps its results apart.
+
+**Errors:**
+
+| Case | Error |
+| --- | --- |
+| A status that is not 2xx | `LoadError::HttpStatus(status)` |
+| The request's network policy does not allow reads | `LoadError::NetworkDisabled`. An image in the memory cache still loads |
+| Anything else: DNS, TLS, a time limit, a response that is too large | `LoadError::Fetch(message)` |
 
 ### Markdown image sources
 
@@ -830,8 +877,13 @@ The next row has a transformation picker: none, grayscale, blur, or both in that
 
 ![The transformed row, with the grayscale and the blur](img/image-loading-transformed.png)
 
-Last, the page lists Markdown image sources and what the default resolver and one with a root
+Then the page lists Markdown image sources and what the default resolver and one with a root
 folder make of each (see [Markdown image sources](#markdown-image-sources)).
+
+The last row loads from the network when you press its button: a WebP, an SVG behind a redirect,
+and an image that is missing.
+
+![The network row: two loaded images, and one that failed with status 404](img/image-loading-network.png)
 
 | Loading | Done | Cancelled | From the cache |
 | --- | --- | --- | --- |
@@ -896,6 +948,7 @@ Each step is one function:
 | Transformations | `decoder.rs`, `RuneDecoder::load_scaled`; `transform.rs` | `intercept/EngineInterceptor.kt:147-149` |
 | Built-in fetchers after the app's | `components.rs`, `new_fetcher` | `RealImageLoader.kt:293-302` |
 | Files, bytes, `data:` URLs | `fetch.rs`, `FileFetcher`, `BytesFetcher`, `DataUrlFetcher` | `fetch/FileUriFetcher.kt`, `fetch/ByteArrayFetcher.kt`, `fetch/DataUriFetcher.kt` |
+| `http(s)` URLs | `http.rs`, `HttpFetcher` | `coil-network-core`, `NetworkFetcher.kt` |
 | Default keys | `fetch.rs`, `local_key` | `key/FileUriKeyer.kt`, `key/UriKeyer.kt`, `map/PathMapper.kt` |
 | MIME types | `fetch.rs`, `mime_type_from_extension` | `util/mimeTypes.kt` |
 | Memory cache write | `intercept.rs`, `engine` | `memory/MemoryCacheService.kt:198-218` |
@@ -959,10 +1012,18 @@ flowchart LR
     K --> WIN2["window 2 (hidden):<br/>runs when shown"]
 ```
 
-- A worker is a task on `rune::task::spawn`. It takes jobs until the queue is empty, then ends.
+- A worker is a task on `rune::task::spawn`. It takes jobs until none can run, then ends.
 - A new worker starts only while fewer than `max_workers` run. Rune's task pool starts a new thread
   whenever every thread is busy, so the dispatcher must set the limit itself.
-- The queue holds only jobs that can run now, so a worker never waits for another job.
+- A worker takes the first job that can run now, so it never waits. A job for an `http(s)` URL can
+  run when its host has fewer than `max_per_host` running, and the network fewer than
+  `max_in_flight`. So a host that stalls holds up only its own images.
+- The dispatcher reads the host from the request's URL before the request runs. A redirect still
+  counts for the first host, as in OkHttp.
+- Mappers and interceptors run on a worker, after the dispatcher chose the job. So the network
+  limits do not count a URL that they make. At most `max_workers` of those requests run at once.
+- A panic in a fetcher, a decoder, an interceptor or a listener ends its own request, with
+  `LoadError::Dispatch`. The worker goes on to the next job.
 - On the web, Rune's tasks run on the browser's thread after the current event. Nothing in the
   dispatcher blocks there, and it never calls `Image::wait`.
 
@@ -986,9 +1047,15 @@ a cancel and a result never both reach the slot: whichever takes the request's l
 
 ### The HTTP client
 
-**The choice: `reqwest` 0.13.5, through its async API on one shared runtime thread, with the
+**The choice: `reqwest` 0.13.5, through its async API on a shared runtime of two threads, with the
 `hickory-resolver` DNS resolver.** A worker hands the request to the runtime and waits. A cancel
-drops the request, which closes its socket and frees the worker. #631 builds it.
+drops the request, which closes its socket and frees the worker. `http.rs` has it.
+
+macOS checks a certificate synchronously during the handshake, and the check can ask the network, so
+it can block its runtime thread for seconds. In the tests on the CI machine, something blocked the
+runtime, then of one thread, for 5.9 s. The runtime
+has a second thread for the other requests, and the waiting worker keeps the total limit itself, so
+a request still ends at its limit while its runtime thread is blocked.
 
 The worst results of each prototype on an M1 Max. The worker limit is 1,100 ms, and a normal
 request to the other host takes 53 to 61 ms at worst:
@@ -1014,16 +1081,22 @@ reports it before the worker stops.
   port, or goes from HTTP to HTTPS on the same port. It uses one proxy for both schemes, so
   `HTTPS_PROXY` also takes HTTP requests. `reqwest` passes every behaviour test.
 
-What #631 must handle:
+How Ruwel handles what the prototypes left open:
 
-- **Local names.** Hickory asks only the main name servers. A `.local` name that the system finds
-  failed in the test, and names that only a VPN's server knows are likely to fail too. #631 must
-  decide whether such names use the system's lookup.
+- **Local names.** Hickory asks only the main name servers, so it does not find `.local` names or
+  names that only a VPN's server knows. When the name servers say that a name does not exist,
+  Ruwel asks the system. Nothing can stop that lookup, so at most 4 run at once. When a name
+  server does not answer, Ruwel does not ask the system, which would wait too. A name that public
+  DNS and a VPN both know gets the main name servers' answer.
+- **A change of network.** Ruwel reads the system's name servers again every 30 s.
 - **Private headers.** `reqwest` drops `Authorization` and `Cookie` on a redirect, but not a header
-  that the app marks as private, such as `X-Api-Key`.
-- **Size.** On macOS it adds 73 crates that Ruwel does not have yet, against 16 for `ureq`.
+  that the app marks as private, such as `X-Api-Key`. So Ruwel follows redirects itself.
+- **Size.** It adds 79 crates to the lock file, with the crates for Windows and Linux. The web
+  build has none of them.
 
-The tests ran on macOS only. The prototypes and the results are on the unmerged branch
+The tests in `http_tests.rs` run these criteria and the behaviour tests below through a loader.
+
+The prototypes ran on macOS only. They and their results are on the unmerged branch
 `agent/646-prototype`.
 
 These pass criteria were set before any measurement:
@@ -1269,8 +1342,11 @@ The measurement was on native only. The prototype and the benchmark are on the u
 | A cancel reports `Cancelled` to the slot. Coil does not tell the target | A view must stop its loading indicator | #645 |
 | A request cancelled while queued fires `onCancel` with no `onStart`. In Coil, an enqueued request starts on the main thread at once, so its `onStart` fires first | Listeners run on the workers, never on the UI thread; a queued request has not started | #645 |
 | `execute` returns `LoadError::Cancelled`. Coil throws a `CancellationException` | Rust has no exceptions | #645 |
-| Requests run on at most `max_workers` workers, 4 by default. Coil runs the pipeline on the main thread and fetches and decodes on its own dispatchers | Rune's task pool starts a thread for every busy task, so Ruwel must limit them | #645 |
+| Requests run on at most `max_workers` workers, 8 by default. Coil runs the pipeline on the main thread and fetches and decodes on its own dispatchers | Rune's task pool starts a thread for every busy task, so Ruwel must limit them | #645 |
 | A fetcher or decoder stops early only if it reads `options.cancel`. Coil cancels the coroutine at its next suspension point | Rust threads cannot be interrupted | #645 |
+| The loader includes the network fetcher, and runs at most 4 requests for each host and 6 in all. Coil adds a network client as a separate artifact, which sets its own limits | One slow host must not take every worker | #631 |
+| A redirect to another origin drops the headers that the app marks as private. Coil leaves redirects to its client | Private headers must not reach another server | #631 |
+| A status of 304 is an error. Coil accepts it for its disk cache | There is no disk cache yet | #632 |
 | No error, fallback or placeholder images on the result. They are elements of `async_image` | Ruwel's views draw these | #634 |
 | A new layout size is a new request. Coil's `AsyncImage` loads once, at its first size | The image stays sharp when the window's scale or the element's size changes | #634 |
 | An image that leaves the tree goes on loading until the app drops its presentation. Coil cancels it | Rune has no event when an element leaves the tree | #634 |

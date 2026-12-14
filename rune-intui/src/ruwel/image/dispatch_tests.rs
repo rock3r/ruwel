@@ -706,3 +706,36 @@ fn a_request_queued_without_waiting_keeps_the_other_loader_s_limit() {
     *to_b.lock().unwrap() = None;
     *to_a.lock().unwrap() = None;
 }
+
+/// A panic in user code ends its own request, with an error. The only worker takes the next one.
+#[test]
+fn a_panic_ends_its_request_and_not_the_worker() {
+    struct Panics;
+    impl Interceptor for Panics {
+        fn intercept(&self, chain: Chain<'_>) -> ImageResult {
+            assert_ne!(chain.request().data, ImageData::Url("panic".into()), "the test asked for a panic");
+            chain.proceed()
+        }
+    }
+    /// Panics in the success event of "listener", when its slot already has the image.
+    struct PanicsToo;
+    impl EventListener for PanicsToo {
+        fn on_success(&self, r: &ImageRequest, _: &SuccessResult) {
+            assert_ne!(r.data, ImageData::Url("listener".into()), "the test asked for a panic");
+        }
+    }
+    let components = ComponentRegistry::new().add_fetcher_factory(GateFactory(Gate::open()));
+    let loader = ImageLoader::builder().components(components).interceptor(Panics).event_listener(Arc::new(PanicsToo)).max_workers(1).build();
+    let slots = [ImageSlot::new(), ImageSlot::new(), ImageSlot::new()];
+    for (slot, url) in slots.iter().zip(["panic", "listener", "good"]) {
+        loader.load_into(slot, ImageRequest::new(url));
+    }
+    for slot in &slots {
+        eventually("every request to end", || slot.request_handle().unwrap().is_disposed());
+    }
+    assert!(matches!(slots[0].state(), ImageState::Error { error: LoadError::Dispatch(_), .. }));
+    assert!(slots[1..].iter().all(|slot| matches!(slot.state(), ImageState::Success { .. })));
+    let ImageResult::Error(error) = loader.execute(ImageRequest::new("panic")) else { panic!("expected an error") };
+    assert!(matches!(error.error, LoadError::Dispatch(_)));
+    assert_eq!(loader.peak_workers(), 1);
+}

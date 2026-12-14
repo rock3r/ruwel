@@ -201,7 +201,7 @@ const MIME_TYPES: &[(&str, &str)] = &[
 /// A URL's scheme, as Coil's `parseUri` reads it (`Uri.kt:144-264`): the text before the first
 /// `:`, when that text is a valid scheme. A string with no scheme is a file path. On Windows, one
 /// letter before `:` is a drive, not a scheme.
-fn scheme(url: &str) -> Option<&str> {
+pub(super) fn scheme(url: &str) -> Option<&str> {
     let (scheme, _) = url.split_once(':')?;
     let mut chars = scheme.chars();
     let valid = chars.next().is_some_and(|c| c.is_ascii_alphabetic()) && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
@@ -531,4 +531,11 @@ impl Fetcher for ResourceFetcher {
 }
 
 /// The fetchers the loader adds after the app's, in Coil's order (`RealImageLoader.kt:300-302`).
-pub(crate) static BUILT_IN_FETCHERS: [&dyn FetcherFactory; 3] = [&FileFetcherFactory, &BytesFetcherFactory, &DataUrlFetcherFactory];
+/// The network fetcher is last, and on native only: the web's is #637.
+pub(crate) static BUILT_IN_FETCHERS: &[&dyn FetcherFactory] = &[
+    &FileFetcherFactory,
+    &BytesFetcherFactory,
+    &DataUrlFetcherFactory,
+    #[cfg(not(target_arch = "wasm32"))]
+    &super::http::HttpFetcherFactory,
+];

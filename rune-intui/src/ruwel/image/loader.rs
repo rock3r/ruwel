@@ -5,7 +5,7 @@
 //! once, and `execute` waits for its result on a native task thread. `load_into` shows a memory
 //! cache hit at once on a narrow fast path (#627, `fast_hit`).
 use super::components::ComponentRegistry;
-use super::dispatch::{self, DEFAULT_MAX_WORKERS, Dispatcher, RequestHandle, Ticket, WakerRegistration};
+use super::dispatch::{self, DEFAULT_MAX_WORKERS, Dispatcher, NetworkLimits, RequestHandle, Ticket, WakerRegistration};
 use super::intercept::{self, Chain, Interceptor};
 use super::listener::{EventListener, EventListenerFactory, NoEvents, SharedListener};
 use super::memory::{self, MemoryCache, RealMemoryCache, TryGet};
@@ -20,6 +20,8 @@ struct Inner {
     memory_cache: Option<Arc<dyn MemoryCache>>,
     listeners: Arc<dyn EventListenerFactory>,
     dispatcher: Arc<Dispatcher>,
+    #[cfg(not(target_arch = "wasm32"))]
+    http: Arc<super::http::HttpClient>,
 }
 
 /// Loads images. One loader serves the whole app; clones share it. Coil's `ImageLoader`.
@@ -33,6 +35,8 @@ pub struct ImageLoaderBuilder {
     memory_cache: Option<Arc<dyn MemoryCache>>,
     listeners: Arc<dyn EventListenerFactory>,
     max_workers: usize,
+    #[cfg(not(target_arch = "wasm32"))]
+    http: super::HttpSettings,
 }
 
 impl ImageLoaderBuilder {
@@ -40,6 +44,12 @@ impl ImageLoaderBuilder {
     /// [`DEFAULT_MAX_WORKERS`].
     pub fn max_workers(mut self, n: usize) -> Self {
         self.max_workers = n.max(1);
+        self
+    }
+    /// How the loader uses the network: limits, proxy and certificates.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn http(mut self, settings: super::HttpSettings) -> Self {
+        self.http = settings;
         self
     }
     /// The mappers, keyers, fetcher factories and decoder factories.
@@ -76,8 +86,12 @@ impl ImageLoaderBuilder {
         self
     }
     pub fn build(self) -> ImageLoader {
-        let dispatcher = Dispatcher::new(self.max_workers, self.listeners.clone());
-        ImageLoader(Arc::new(Inner { components: self.components, interceptors: self.interceptors, memory_cache: self.memory_cache, listeners: self.listeners, dispatcher }))
+        #[cfg(not(target_arch = "wasm32"))]
+        let limits = NetworkLimits { in_flight: self.http.max_in_flight, per_host: self.http.max_per_host };
+        #[cfg(target_arch = "wasm32")]
+        let limits = NetworkLimits { in_flight: usize::MAX, per_host: usize::MAX };
+        let dispatcher = Dispatcher::new(self.max_workers, limits, self.listeners.clone());
+        ImageLoader(Arc::new(Inner { components: self.components, interceptors: self.interceptors, memory_cache: self.memory_cache, listeners: self.listeners, dispatcher, #[cfg(not(target_arch = "wasm32"))] http: Arc::new(super::http::HttpClient::new(self.http)) }))
     }
 }
 
@@ -118,6 +132,8 @@ impl ImageLoader {
             memory_cache: Some(Arc::new(RealMemoryCache::default())),
             listeners: Arc::new(SharedListener(Arc::new(NoEvents))),
             max_workers: DEFAULT_MAX_WORKERS,
+            #[cfg(not(target_arch = "wasm32"))]
+            http: super::HttpSettings::default(),
         }
     }
 
@@ -130,6 +146,8 @@ impl ImageLoader {
             memory_cache: self.0.memory_cache.clone(),
             listeners: self.0.listeners.clone(),
             max_workers: self.0.dispatcher.max_workers(),
+            #[cfg(not(target_arch = "wasm32"))]
+            http: self.0.http.settings.clone(),
         }
     }
 
@@ -274,6 +292,9 @@ impl ImageLoader {
     /// True after [`shutdown`](Self::shutdown).
     pub fn is_shut_down(&self) -> bool { self.0.dispatcher.is_shut_down() }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn http(&self) -> Arc<super::http::HttpClient> { self.0.http.clone() }
+
     pub(super) fn wake_windows(&self) { self.0.dispatcher.wake_all() }
 
     /// Acts from now on as if Rune had no task thread to give.
@@ -318,6 +339,12 @@ impl ImageLoader {
         // The interceptor chain, with the engine at its end (`RealImageLoader.kt:132-143`).
         let chain = Chain { loader: self, interceptors: &self.0.interceptors, index: 0, request, size, listener, is_placeholder_cached, cancel: &ticket.token };
         self.finish(chain.proceed(), ticket, listener)
+    }
+
+    /// Ends a request that panicked with `result`, and fires its error events.
+    pub(super) fn fail(&self, result: ImageResult, ticket: &Ticket) -> ImageResult {
+        let listener = self.0.listeners.create(result.request());
+        self.finish(result, ticket, &*listener)
     }
 
     /// Hands the result to the slot, then fires the success or error events

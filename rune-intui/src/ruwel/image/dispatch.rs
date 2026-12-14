@@ -6,7 +6,8 @@
 //!   `max_workers` run, so a burst of requests never takes more of Rune's task threads than that.
 //!   Rune's pool starts a new thread whenever every thread is busy (`rune-core/src/task/pool.rs`),
 //!   so the limit is the dispatcher's job.
-//! - A job is only work that can run now. A worker never waits for another job.
+//! - A worker takes only a job that can run now. A job whose host has no room (#631) stays in the
+//!   queue, and a worker never waits for another job.
 //! - A cancelled job that is still queued becomes a cancel notice at the front of the queue. A
 //!   worker fires its cancel events and moves on; the pipeline never runs.
 //! - A memory cache hit on the fast path (#627) is in its slot before the job starts. Its job only
@@ -23,31 +24,65 @@ use super::result::{ErrorResult, ImageResult, LoadError, SuccessResult};
 use super::slot::{ImageSlot, WeakSlot};
 use super::ImageLoader;
 use rune::Waker;
-use std::collections::VecDeque;
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+#[cfg(not(target_arch = "wasm32"))]
+use std::panic::resume_unwind;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 
-/// The default number of workers: Coil's limit on parallel decodes on the JVM
-/// (`ImageLoader.Builder.bitmapFactoryMaxParallelism`, 4), which is also Rune's decoder count on a
-/// machine with 4 or more cores (`DECODERS`).
-pub const DEFAULT_MAX_WORKERS: usize = 4;
+/// The default number of workers: 6 for the network, as [`HttpSettings`](super::HttpSettings)
+/// allows, and 2 that stay free for local images. Rune limits the decodes that run at once on its
+/// own (`DECODERS`, 4).
+pub const DEFAULT_MAX_WORKERS: usize = 8;
+
+/// How many requests for `http(s)` URLs run at once: in all, and for each host (#631).
+#[derive(Clone, Copy)]
+pub(super) struct NetworkLimits {
+    pub(super) in_flight: usize,
+    pub(super) per_host: usize,
+}
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 
 /// A flag that says a request was cancelled. Fetchers and decoders that run for a long time read
 /// it from [`Options::cancel`](super::Options::cancel) and stop early. Clones share the flag.
 #[derive(Clone, Default)]
-pub struct CancelToken(Arc<(AtomicBool, Mutex<Vec<std::thread::Thread>>)>);
+pub struct CancelToken(Arc<CancelState>);
+
+#[derive(Default)]
+struct CancelState {
+    cancelled: AtomicBool,
+    on_cancel: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+    /// The threads that wait in [`CancelToken::unparked_on_cancel`].
+    parked: Mutex<Vec<std::thread::Thread>>,
+}
 
 impl CancelToken {
     pub fn new() -> Self { Self::default() }
-    pub fn is_cancelled(&self) -> bool { self.0.0.load(Ordering::Acquire) }
+    pub fn is_cancelled(&self) -> bool { self.0.cancelled.load(Ordering::Acquire) }
     pub(super) fn cancel(&self) {
-        self.0.0.store(true, Ordering::Release);
-        for thread in lock(&self.0.1).iter() {
+        self.0.cancelled.store(true, Ordering::Release);
+        let calls = std::mem::take(&mut *lock(&self.0.on_cancel));
+        calls.into_iter().for_each(|call| call());
+        for thread in lock(&self.0.parked).iter() {
             thread.unpark();
+        }
+    }
+    /// Runs `call` when the request is cancelled, or at once if it was. It runs under the
+    /// request's lock, so it must be short.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn on_cancel(&self, call: impl FnOnce() + Send + 'static) {
+        let mut calls = lock(&self.0.on_cancel);
+        // `cancel` sets the flag before it takes the calls, so this call is not lost.
+        if self.is_cancelled() {
+            drop(calls);
+            call();
+        } else {
+            calls.push(Box::new(call));
         }
     }
     /// Runs `wait` with the calling thread unparked by a cancel, for a wait that parks it, such
@@ -59,8 +94,8 @@ impl CancelToken {
             fn drop(&mut self) { lock(self.0).retain(|t| t.id() != self.1); }
         }
         let me = std::thread::current();
-        lock(&self.0.1).push(me.clone());
-        let _registered = Registered(&self.0.1, me.id());
+        lock(&self.0.parked).push(me.clone());
+        let _registered = Registered(&self.0.parked, me.id());
         wait()
     }
 }
@@ -169,6 +204,21 @@ struct Job {
     /// The dispatchers whose workers wait for this job, through `execute`s from one worker to the
     /// next: the chain of the thread that queued it, for a job `execute` waits for; else none.
     chain: Vec<usize>,
+    /// The host that the job loads from, which limits when it runs. `None` for a job that uses no
+    /// network.
+    host: Option<String>,
+    loader: ImageLoader,
+}
+
+/// The host that `request` counts against. The web's network is #637.
+fn host(request: &ImageRequest) -> Option<String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return super::http::host(request);
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = request;
+        None
+    }
 }
 
 #[derive(Default)]
@@ -180,14 +230,40 @@ struct Queue {
     peak_workers: usize,
     /// The requests that run now, so that `shutdown` can cancel them.
     running: Vec<Arc<Ticket>>,
+    /// How many running jobs load from each host.
+    hosts: HashMap<String, usize>,
     shut_down: bool,
     next_id: u64,
+}
+
+impl Queue {
+    /// Takes the first job that can run now.
+    fn take(&mut self, limits: NetworkLimits) -> Option<Job> {
+        let room = self.hosts.values().sum::<usize>() < limits.in_flight;
+        let runs = |job: &Job| job.host.as_ref().is_none_or(|h| room && self.hosts.get(h).is_none_or(|n| *n < limits.per_host));
+        let index = self.jobs.iter().position(runs)?;
+        let job = self.jobs.remove(index)?;
+        if let Some(host) = &job.host {
+            *self.hosts.entry(host.clone()).or_default() += 1;
+        }
+        Some(job)
+    }
+    /// A job that loaded from `host` ended.
+    fn release(&mut self, host: Option<String>) {
+        if let Some(Entry::Occupied(mut entry)) = host.map(|h| self.hosts.entry(h)) {
+            *entry.get_mut() -= 1;
+            if *entry.get() == 0 {
+                entry.remove();
+            }
+        }
+    }
 }
 
 /// The queue, the worker count and the registered wakers of one loader.
 pub(super) struct Dispatcher {
     queue: Mutex<Queue>,
     max_workers: usize,
+    limits: NetworkLimits,
     wakers: Mutex<Vec<(u64, Waker)>>,
     next_waker: Mutex<u64>,
     /// The loader's listener factory, for cancel notices.
@@ -209,10 +285,11 @@ thread_local! {
 fn chain() -> Vec<usize> { CHAIN.with(|c| c.borrow().clone()) }
 
 impl Dispatcher {
-    pub(super) fn new(max_workers: usize, listeners: Arc<dyn EventListenerFactory>) -> Arc<Self> {
+    pub(super) fn new(max_workers: usize, limits: NetworkLimits, listeners: Arc<dyn EventListenerFactory>) -> Arc<Self> {
         Arc::new(Dispatcher {
             queue: Mutex::default(),
             max_workers: max_workers.max(1),
+            limits,
             wakers: Mutex::default(),
             next_waker: Mutex::new(0),
             listeners,
@@ -256,10 +333,14 @@ impl Dispatcher {
         } else {
             Work::Run(request)
         };
+        let host = match &work {
+            Work::Run(request) => host(request),
+            _ => None,
+        };
         // Only a job someone waits for (`execute`) carries the caller's chain: a job a worker only
         // queues makes no worker wait, so it must keep every dispatcher's limit (#700 review).
         let chain = if reply.is_some() { chain() } else { Vec::new() };
-        q.jobs.push_back(Job { ticket: ticket.clone(), work, reply, chain });
+        q.jobs.push_back(Job { ticket: ticket.clone(), work, reply, chain, host, loader: loader.clone() });
         // `start_worker` releases the queue lock, so the wake runs outside it.
         self.start_worker(q, loader);
         if wrote {
@@ -281,14 +362,14 @@ impl Dispatcher {
             dispatcher: Arc::downgrade(self),
             id: q.next_id,
         });
-        q.jobs.push_back(Job { ticket: ticket.clone(), work: Work::Events(Box::new(hit)), reply: None, chain: Vec::new() });
+        q.jobs.push_back(Job { ticket: ticket.clone(), work: Work::Events(Box::new(hit)), reply: None, chain: Vec::new(), host: None, loader: loader.clone() });
         self.start_worker(q, loader);
         RequestHandle(ticket)
     }
 
     /// Starts one more worker, if fewer than the limit run and a job waits.
     fn start_worker(self: &Arc<Self>, mut q: MutexGuard<'_, Queue>, loader: &ImageLoader) {
-        // Every running worker is busy: a worker ends as soon as it finds the queue empty.
+        // Every running worker is busy: a worker ends as soon as it finds no job that can run.
         if q.workers >= self.max_workers {
             return;
         }
@@ -323,12 +404,13 @@ impl Dispatcher {
         }
     }
 
-    /// A worker: takes jobs until the queue is empty.
+    /// A worker: takes jobs until none can run. The worker whose job gives a host room again
+    /// takes the next job for it.
     fn work(self: &Arc<Self>, loader: &ImageLoader) {
         loop {
             let mut job = {
                 let mut q = lock(&self.queue);
-                match q.jobs.pop_front() {
+                match q.take(self.limits) {
                     Some(job) => {
                         if matches!(job.work, Work::Run(_)) {
                             q.running.push(job.ticket.clone());
@@ -341,13 +423,15 @@ impl Dispatcher {
                     }
                 }
             };
-            let ticket = job.ticket.clone();
+            let (ticket, host) = (job.ticket.clone(), job.host.take());
             let mut chain = std::mem::take(&mut job.chain);
             chain.push(self.id());
             CHAIN.with(|c| *c.borrow_mut() = chain);
-            run_job(self, loader, job);
+            run_job_caught(self, loader, job);
             CHAIN.with(|c| c.borrow_mut().clear());
-            lock(&self.queue).running.retain(|t| !Arc::ptr_eq(t, &ticket));
+            let mut q = lock(&self.queue);
+            q.running.retain(|t| !Arc::ptr_eq(t, &ticket));
+            q.release(host);
         }
     }
 
@@ -382,9 +466,10 @@ impl Dispatcher {
             q.running.push(ticket.clone());
             ticket
         };
-        let result = loader.run(request, &ticket);
+        let result = catch_unwind(AssertUnwindSafe(|| loader.run(request, &ticket)));
         lock(&self.queue).running.retain(|t| !Arc::ptr_eq(t, &ticket));
-        result
+        // A panic goes on to the request that this one is inside.
+        result.unwrap_or_else(|panic| resume_unwind(panic))
     }
 
     /// Cancels every queued and running request. Later requests are cancelled at once.
@@ -444,6 +529,37 @@ impl Drop for WakerRegistration {
 
 impl fmt::Debug for WakerRegistration {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "WakerRegistration({})", self.id) }
+}
+
+/// Runs one job on a worker. A panic in the app's code, such as a decoder or a listener, ends that
+/// request only, with an error. The worker goes on, and gives the job's places back.
+fn run_job_caught(dispatcher: &Arc<Dispatcher>, loader: &ImageLoader, job: Job) {
+    let (ticket, reply) = (job.ticket.clone(), job.reply.clone());
+    let request = match &job.work {
+        Work::Run(request) => Some(request.clone()),
+        Work::Notice(_) | Work::Events(_) => None,
+    };
+    if catch_unwind(AssertUnwindSafe(|| run_job(dispatcher, loader, job))).is_ok() {
+        return;
+    }
+    // Its listeners can panic too.
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let running = matches!(*lock(&ticket.phase), Phase::Running | Phase::Cancelled);
+        if let Some(request) = request {
+            let error = LoadError::Dispatch("the request's code panicked".into());
+            let mut result = ImageResult::Error(ErrorResult { request, error });
+            if running {
+                result = loader.fail(result, &ticket);
+            }
+            if let Some(reply) = reply {
+                let _ = reply.send(result);
+            }
+        }
+    }));
+    let mut phase = lock(&ticket.phase);
+    if *phase != Phase::Cancelled {
+        ticket.end(&mut phase, Phase::Done);
+    }
 }
 
 /// Runs one job on a worker.
@@ -548,11 +664,14 @@ fn cancel(ticket: &Arc<Ticket>) {
                 Work::Run(r) | Work::Notice(r) => Work::Notice(r),
                 events @ Work::Events(_) => events,
             };
+            // A job that waited for its host can have no free worker. Any other queued job has one,
+            // since a worker ends only when no job can run.
+            let waited = job.host.take().map(|_| job.loader.clone());
             q.jobs.push_front(job);
+            if let Some(loader) = waited {
+                dispatcher.start_worker(q, &loader);
+            }
         }
-        // No worker to start: a queued job always has one, since a worker ends only when it
-        // finds the queue empty.
-        drop(q);
     }
     if wrote {
         dispatcher.wake_all();

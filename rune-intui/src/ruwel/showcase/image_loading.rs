@@ -5,10 +5,11 @@
 //! size of their tile, with each one's source size and loaded size (#628). The next row loads one
 //! image of each local kind through the built-in fetchers (#630): a file, bytes, a `data:` URL and
 //! an embedded resource. Another row loads three images with the pixel transformations that a
-//! picker selects (#709). Last, a list of Markdown image sources and what the source resolver
-//! makes of each (#643). The loader runs the requests on its workers, writes each result into its
-//! slot and wakes the window; the page's `poll` sees the slots' revisions move and runs the view
-//! again.
+//! picker selects (#709). Then a list of Markdown image sources and what the source resolver
+//! makes of each (#643). The last row loads images from the network (#631), only when its button
+//! is pressed, so the scenes and the tests stay off the network. The loader runs the requests on
+//! its workers, writes each result into its slot and wakes the window; the page's `poll` sees the
+//! slots' revisions move and runs the view again.
 //!
 //! Jewel's standalone sample has no image loading page: Jewel's only Coil user is the Markdown
 //! preview (`samples/standalone/.../markdown/MarkdownPreview.kt`). The page shows the loader's own
@@ -104,6 +105,12 @@ pub const LOCAL: [(&str, &str); 4] = [
     ("sc_img_local_bytes", "Bytes (PNG)"),
     ("sc_img_local_data", "data: URL (SVG)"),
     ("sc_img_local_resource", "Resource (SVG)"),
+];
+/// The network row: a key, a name and a URL. The second URL redirects, and the third is missing.
+pub const REMOTE: [(&str, &str, &str); 3] = [
+    ("sc_img_remote_webp", "WebP", "https://www.gstatic.com/webp/gallery/1.webp"),
+    ("sc_img_remote_svg", "SVG, redirected", "https://www.rust-lang.org/static/images/rust-logo-blk.svg"),
+    ("sc_img_remote_missing", "Missing", "https://www.gstatic.com/webp/gallery/none.webp"),
 ];
 /// The resource the row loads: the showcase's own app icon, embedded in the binary.
 const RESOURCE: &str = "ruwel.svg";
@@ -332,12 +339,14 @@ pub struct ImageLoadingState {
     pub transform_slots: [ImageSlot; 3],
     /// The picker's choice, an index into [`TRANSFORMS`].
     pub transform: usize,
+    /// The network row's slots, in [`REMOTE`]'s order.
+    pub remote_slots: [ImageSlot; 3],
     /// The window's waker, for Rune's image cache: on the web a decode ends after the worker.
     cache_waker: Arc<Mutex<Option<Waker>>>,
     log: SharedLog,
     round: u32,
     /// What the view last showed: the log's total, each slot's revision and the cache's stats.
-    seen: (u64, [u64; 15], MemoryCacheStats),
+    seen: (u64, [u64; 18], MemoryCacheStats),
     registration: Option<WakerRegistration>,
     hold: Arc<AtomicBool>,
 }
@@ -365,7 +374,7 @@ impl Default for ImageLoadingState {
             .event_listener(Arc::new(LogListener(log.clone())))
             .max_workers(WORKERS)
             .build();
-        ImageLoadingState { loader, cache, slots: Default::default(), size_slots: Default::default(), local_slots: Default::default(), transform_slots: Default::default(), transform: 0, cache_waker, log, round: 0, seen: Default::default(), registration: None, hold }
+        ImageLoadingState { loader, cache, slots: Default::default(), size_slots: Default::default(), local_slots: Default::default(), transform_slots: Default::default(), transform: 0, remote_slots: Default::default(), cache_waker, log, round: 0, seen: Default::default(), registration: None, hold }
     }
 }
 
@@ -424,6 +433,13 @@ impl ImageLoadingState {
         }
     }
 
+    /// Loads the network row. An image that loaded stays; one that failed loads again.
+    pub fn load_remote(&self) {
+        for (slot, (_, _, url)) in self.remote_slots.iter().zip(REMOTE) {
+            self.loader.load_into(slot, ImageRequest::new(url).size(SizeSpec::Fixed(Size::new(SIDE, SIDE))));
+        }
+    }
+
     /// Empties the memory cache, so the next Load fetches again.
     pub fn clear_cache(&self) { self.cache.clear() }
 
@@ -479,7 +495,7 @@ impl ImageLoadingState {
     /// The poll hook: true when a slot or the log moved since the last poll.
     pub fn poll(&mut self) -> bool {
         let total = self.log.0.lock().unwrap_or_else(|e| e.into_inner()).total;
-        let slots: Vec<&ImageSlot> = self.slots.iter().chain(&self.size_slots).chain(&self.local_slots).chain(&self.transform_slots).collect();
+        let slots: Vec<&ImageSlot> = self.slots.iter().chain(&self.size_slots).chain(&self.local_slots).chain(&self.transform_slots).chain(&self.remote_slots).collect();
         let seen = (total, std::array::from_fn(|i| slots[i].revision()), self.cache.stats());
         std::mem::replace(&mut self.seen, seen) != seen
     }
@@ -577,7 +593,7 @@ fn size_tile(t: &Theme, key: &'static str, name: &'static str, snapshot: Option<
     tile
 }
 
-/// One local data tile: the image, where it came from and its loaded size.
+/// One tile of the local data row or the network row: the image, where it came from and its loaded size.
 fn local_tile(t: &Theme, key: &'static str, name: &'static str, snapshot: Option<&crate::ruwel::image::SlotSnapshot>) -> El {
     let back = if t.is_dark { t.palette.gray(3) } else { t.palette.gray(12) };
     let mut preview = el().key(key).role("img").size(64.0, 64.0).radius(4.0).center().border(1.0, t.global_colors.borders.normal).fill(back);
@@ -592,12 +608,13 @@ fn local_tile(t: &Theme, key: &'static str, name: &'static str, snapshot: Option
         }
         Some(ImageState::Error { .. }) if cfg!(target_arch = "wasm32") && key == LOCAL[0].0 => lines.push("No files on the web".into()),
         Some(ImageState::Error { error, .. }) => lines.push(format!("Failed: {error}")),
+        Some(ImageState::Empty) => lines.push("Not loaded".into()),
         _ => lines.push("Loading".into()),
     }
     let preview = preview.label(format!("{name}: {}", lines.join(", ")));
     let mut tile = col().w(128.0).gap(4.0).child(preview).child(text(name).font(t.body()).rounded_lines().trim_lines().color(t.content_color));
     for line in lines {
-        tile = tile.child(caption(t, line));
+        tile = tile.child(caption(t, line).wrap());
     }
     tile
 }
@@ -631,6 +648,12 @@ pub fn page<S: HasIx>(s: &S, state: &ImageLoadingState, t: &Theme, get: fn(&mut 
         transformed = transformed.child(size_tile(t, TRANSFORMED[i], SIZES[i].1, slot.try_snapshot().as_ref()));
     }
     let picker = segmented_control(s, t, "sc_img_tf", &TRANSFORMS, state.transform, true, move |s: &mut S, i| get(s).pick_transform(i));
+    let mut remote = row().gap(16.0).items_start();
+    for (slot, (key, name, _)) in state.remote_slots.iter().zip(REMOTE) {
+        remote = remote.child(local_tile(t, key, name, slot.try_snapshot().as_ref()));
+    }
+    let web = cfg!(target_arch = "wasm32");
+    let network = if web { "Network: the loader does not load remote images on the web yet." } else { "Network: the button loads a WebP, an SVG behind a redirect, and an image that is missing, from gstatic.com and rust-lang.org." };
     let loading = state.is_loading();
     let buttons = row().gap(8.0)
         .child(button_tx(s, t, "sc_img_load", "Load", ButtonKind::Default, true, move |s: &mut S, tx| {
@@ -678,4 +701,10 @@ pub fn page<S: HasIx>(s: &S, state: &ImageLoadingState, t: &Theme, get: fn(&mut 
         .child(transformed)
         .child(caption(t, "Markdown image sources: what a source in ![alt](source) resolves to. The default resolver takes URIs, the app's resources and absolute paths; one with a root folder, here /docs/guide, also takes relative paths.").wrap().w(420.0))
         .child(sources_table(t))
+        .child(caption(t, network).wrap().w(420.0))
+        .child(remote)
+        .child(button_tx(s, t, "sc_img_remote", "Load from the network", ButtonKind::Outlined, !web, move |s: &mut S, tx| {
+            tx.instant();
+            get(s).load_remote();
+        }))
 }

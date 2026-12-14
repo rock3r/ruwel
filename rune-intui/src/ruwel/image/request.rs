@@ -574,6 +574,9 @@ pub struct Options {
     /// The HTTP method, headers and body, for a fetcher that sends them.
     pub method: String,
     pub headers: Vec<(String, String)>,
+    /// The names of the private headers among `headers` (see
+    /// [`ImageRequest::private_header`]). A fetcher must not send them to another origin.
+    pub private_headers: Vec<String>,
     pub body: Option<Arc<[u8]>>,
     /// The request's transformations. A decoder runs them and sets
     /// [`DecodeResult::is_transformed`](super::DecodeResult::is_transformed).
@@ -597,6 +600,7 @@ impl Options {
             partition: request.partition.clone(),
             method: request.method.clone(),
             headers: request.headers.clone(),
+            private_headers: request.headers.iter().map(|(n, _)| n).filter(|n| request.is_private_header(n)).cloned().collect(),
             body: request.body.clone(),
             transformations: request.transformations.clone(),
             extras: request.extras.clone(),

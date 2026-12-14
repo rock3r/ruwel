@@ -36,6 +36,8 @@ mod memory;
 mod disk;
 #[path = "fetch_tests.rs"]
 mod fetch;
+#[path = "http_tests.rs"]
+mod http;
 #[path = "source_tests.rs"]
 mod source;
 #[path = "transform_tests.rs"]
@@ -338,7 +340,7 @@ fn a_fetcher_that_declines_when_run_passes_to_the_next_factory() {
 fn no_fetcher_that_returns_a_result_is_an_error() {
     let bench = Bench::new();
     let components = ComponentRegistry::new().add_fetcher_factory(LateDecliningFactory);
-    let result = bench.builder(components).build().execute(ImageRequest::new("https://example.com/a.png"));
+    let result = bench.builder(components).build().execute(ImageRequest::new("app:a.png"));
     assert!(matches!(result.error(), Some(LoadError::NoFetcher(_))), "{result:?}");
 }
 

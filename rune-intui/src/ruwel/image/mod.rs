@@ -12,7 +12,8 @@
 //! Requests run on the loader's workers, off the UI thread (#645). A worker writes each result into
 //! its slot and wakes every registered window. The [`RuneDecoder`] decodes each image at the size
 //! its request needs ([`sizing`], #628). The memory cache (#627) keeps decoded images by key and
-//! partition. The fetchers for files, bytes, `data:` URLs and resources (#630) need no network.
+//! partition. The fetchers for files, bytes, `data:` URLs and resources (#630) need no network;
+//! [`HttpFetcher`] (#631) loads `http(s)` URLs on native.
 //! See `docs/image-loading.md`.
 mod async_image;
 mod components;
@@ -21,6 +22,8 @@ mod decoder;
 mod disk;
 mod dispatch;
 mod fetch;
+#[cfg(not(target_arch = "wasm32"))]
+mod http;
 mod intercept;
 mod listener;
 mod loader;
@@ -47,6 +50,8 @@ pub use fetch::{
     ADD_LAST_MODIFIED_TO_FILE_CACHE_KEY, BytesFetcher, BytesFetcherFactory, DataUrlFetcher, DataUrlFetcherFactory, FileFetcher, FileFetcherFactory, ResourceFetcher, ResourceFetcherFactory,
     decode_data_url, mime_type_from_extension, mime_type_from_url,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use http::{HttpFetcher, HttpFetcherFactory, HttpSettings};
 pub use dispatch::{CancelToken, DEFAULT_MAX_WORKERS, RequestHandle, WakerRegistration};
 pub use intercept::{Chain, Interceptor};
 pub use listener::{EventListener, EventListenerFactory, NoEvents, RequestListener};

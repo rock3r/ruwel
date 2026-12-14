@@ -287,7 +287,7 @@ fn the_apps_fetchers_go_first_and_other_schemes_are_not_files() {
     let (_, source, _) = fetch(PathBuf::from("/no/such/file.png"), ComponentRegistry::new().add_fetcher_factory(Mine)).unwrap();
     assert_eq!(source, DataSource::Network);
     let loader = ImageLoader::builder().build();
-    for url in ["https://example.com/a.png", "app:avatar", "res://cat.png"] {
+    for url in ["ftp://example.com/a.png", "app:avatar", "res://cat.png"] {
         let options = Options::new(&ImageRequest::new(url), Size::ORIGINAL);
         assert!(loader.components().new_fetcher(&url.into(), &options, &loader, 0).is_none(), "{url}");
     }

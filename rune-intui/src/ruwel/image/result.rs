@@ -33,6 +33,10 @@ pub enum LoadError {
     NoDecoder(String),
     /// A fetcher failed.
     Fetch(String),
+    /// The server answered with this status, which is not 2xx (#631). Coil's `HttpException`.
+    HttpStatus(u16),
+    /// The request's network policy forbids the network (#631).
+    NetworkDisabled,
     /// The file or resource does not exist (#630). [`LoadError::is_not_found`] is true for it.
     NotFound(String),
     /// A decoder failed.
@@ -45,7 +49,8 @@ pub enum LoadError {
     /// The request was cancelled, or the loader shut down. Only `execute` returns it; Coil throws a
     /// `CancellationException` there instead. A slot reports `ImageState::Cancelled`.
     Cancelled,
-    /// The dispatcher had no task thread to run the request on.
+    /// The dispatcher had no task thread to run the request on, or the app's code, such as a decoder,
+    /// panicked while the request ran.
     Dispatch(String),
 }
 
@@ -56,6 +61,8 @@ impl fmt::Display for LoadError {
             LoadError::NoFetcher(data) => write!(f, "unable to create a fetcher that supports {data}"),
             LoadError::NoDecoder(data) => write!(f, "unable to create a decoder that supports {data}"),
             LoadError::Fetch(m) => write!(f, "fetch failed: {m}"),
+            LoadError::HttpStatus(status) => write!(f, "the server answered with status {status}"),
+            LoadError::NetworkDisabled => write!(f, "the request does not allow the network"),
             LoadError::NotFound(what) => write!(f, "not found: {what}"),
             LoadError::Decode(m) => write!(f, "decode failed: {m}"),
             LoadError::Transform(m) => write!(f, "transform failed: {m}"),
