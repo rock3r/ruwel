@@ -6,6 +6,7 @@
 //! cache hit at once on a narrow fast path (#627, `fast_hit`).
 use super::components::ComponentRegistry;
 use super::dispatch::{self, DEFAULT_MAX_WORKERS, Dispatcher, NetworkLimits, RequestHandle, Ticket, WakerRegistration};
+use super::flight::{Flights, InFlight};
 use super::intercept::{self, Chain, Interceptor};
 use super::listener::{EventListener, EventListenerFactory, NoEvents, SharedListener};
 use super::memory::{self, MemoryCache, RealMemoryCache, TryGet};
@@ -20,6 +21,7 @@ struct Inner {
     memory_cache: Option<Arc<dyn MemoryCache>>,
     listeners: Arc<dyn EventListenerFactory>,
     dispatcher: Arc<Dispatcher>,
+    flights: Arc<Flights>,
     #[cfg(not(target_arch = "wasm32"))]
     http: Arc<super::http::HttpClient>,
 }
@@ -91,7 +93,7 @@ impl ImageLoaderBuilder {
         #[cfg(target_arch = "wasm32")]
         let limits = NetworkLimits { in_flight: usize::MAX, per_host: usize::MAX };
         let dispatcher = Dispatcher::new(self.max_workers, limits, self.listeners.clone());
-        ImageLoader(Arc::new(Inner { components: self.components, interceptors: self.interceptors, memory_cache: self.memory_cache, listeners: self.listeners, dispatcher, #[cfg(not(target_arch = "wasm32"))] http: Arc::new(super::http::HttpClient::new(self.http)) }))
+        ImageLoader(Arc::new(Inner { components: self.components, interceptors: self.interceptors, memory_cache: self.memory_cache, listeners: self.listeners, dispatcher, flights: Arc::default(), #[cfg(not(target_arch = "wasm32"))] http: Arc::new(super::http::HttpClient::new(self.http)) }))
     }
 }
 
@@ -153,6 +155,11 @@ impl ImageLoader {
 
     pub fn components(&self) -> &ComponentRegistry { &self.0.components }
     pub fn memory_cache(&self) -> Option<&Arc<dyn MemoryCache>> { self.0.memory_cache.as_ref() }
+
+    /// The fetches and decodes that run now, with how many equal requests each one is for.
+    pub fn in_flight(&self) -> Vec<InFlight> { self.0.flights.list() }
+    pub(super) fn dispatcher(&self) -> &Arc<Dispatcher> { &self.0.dispatcher }
+    pub(super) fn flights(&self) -> &Arc<Flights> { &self.0.flights }
 
     /// How many requests run at once.
     pub fn max_workers(&self) -> usize { self.0.dispatcher.max_workers() }

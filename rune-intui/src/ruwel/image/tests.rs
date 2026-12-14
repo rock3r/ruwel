@@ -36,6 +36,8 @@ mod memory;
 mod disk;
 #[path = "fetch_tests.rs"]
 mod fetch;
+#[path = "flight_tests.rs"]
+mod flight;
 #[path = "http_tests.rs"]
 mod http;
 #[path = "source_tests.rs"]

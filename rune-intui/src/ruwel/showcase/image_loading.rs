@@ -6,10 +6,11 @@
 //! image of each local kind through the built-in fetchers (#630): a file, bytes, a `data:` URL and
 //! an embedded resource. Another row loads three images with the pixel transformations that a
 //! picker selects (#709). Then a list of Markdown image sources and what the source resolver
-//! makes of each (#643). The last row loads images from the network (#631), only when its button
-//! is pressed, so the scenes and the tests stay off the network. The loader runs the requests on
-//! its workers, writes each result into its slot and wakes the window; the page's `poll` sees the
-//! slots' revisions move and runs the view again.
+//! makes of each (#643). The network row loads images from the network (#631), only when its
+//! button is pressed, so the scenes and the tests stay off the network. The last one (#629) loads
+//! an account's image into two slots with one fetch, lists the work in flight, and switches the
+//! account. The loader runs the requests on its workers, writes each result into its slot and
+//! wakes the window; the page's `poll` sees the slots' revisions move and runs the view again.
 //!
 //! Jewel's standalone sample has no image loading page: Jewel's only Coil user is the Markdown
 //! preview (`samples/standalone/.../markdown/MarkdownPreview.kt`). The page shows the loader's own
@@ -19,7 +20,7 @@ use crate::ruwel::circular_progress::circular_progress_indicator;
 use crate::ruwel::image::{
     ImageSourceResolver,
     Bitmap, ComponentRegistry, DataSource, DefaultImageSourceResolver, EventListener, ExtraKey, FetchResult, Fetcher, FetcherFactory, ImageData, ImageLoader, ImageRequest, ImageSlot,
-    ImageSource, ImageState, LoadError, MemoryCache, MemoryCacheStats, Options, RealMemoryCache, ResourceFetcherFactory, RuneDecoderFactory, Size, SizeSpec, SourceFetchResult,
+    ImageSource, ImageState, InFlight, LoadError, MemoryCache, MemoryCacheStats, Options, RealMemoryCache, ResourceFetcherFactory, RuneDecoderFactory, Size, SizeSpec, SourceFetchResult,
     SuccessResult, ErrorResult, Transformation, Vary, WakerRegistration,
 };
 use crate::ruwel::{ButtonKind, HasIx, Theme, segmented_control};
@@ -112,6 +113,16 @@ pub const REMOTE: [(&str, &str, &str); 3] = [
     ("sc_img_remote_svg", "SVG, redirected", "https://www.rust-lang.org/static/images/rust-logo-blk.svg"),
     ("sc_img_remote_missing", "Missing", "https://www.gstatic.com/webp/gallery/none.webp"),
 ];
+/// The accounts: a name, the colour of its image and the key of each of its two views.
+pub const ACCOUNTS: [(&str, [u8; 3], [&str; 2]); 2] = [
+    ("Ann", [0x95, 0x5A, 0xE0], ["sc_img_ann_1", "sc_img_ann_2"]),
+    ("Bob", [0xF2, 0x8C, 0x28], ["sc_img_bob_1", "sc_img_bob_2"]),
+];
+/// The account image's URL, the same for every account. The server tells them apart by the
+/// `Authorization` header.
+const ACCOUNT_URL: &str = "demo://account";
+/// The account image's delay, in milliseconds.
+const ACCOUNT_DELAY: u64 = 1200;
 /// The resource the row loads: the showcase's own app icon, embedded in the binary.
 const RESOURCE: &str = "ruwel.svg";
 
@@ -291,7 +302,13 @@ impl FetcherFactory for DelayFetchers {
     fn create(&self, data: &ImageData, options: &Options, _: &ImageLoader) -> Option<Box<dyn Fetcher>> {
         let ImageData::Url(url) = data else { return None };
         let wanted = url.strip_prefix("demo://")?.split('/').next()?;
-        let &(_, _, colour, delay) = IMAGES.iter().find(|(_, n, _, _)| n.eq_ignore_ascii_case(wanted))?;
+        let (colour, delay) = if data == &ImageData::Url(ACCOUNT_URL.into()) {
+            let (_, account) = options.headers.iter().find(|(name, _)| name.eq_ignore_ascii_case("authorization"))?;
+            (ACCOUNTS.iter().find(|(name, ..)| name == account)?.1, ACCOUNT_DELAY)
+        } else {
+            let &(_, _, colour, delay) = IMAGES.iter().find(|(_, n, _, _)| n.eq_ignore_ascii_case(wanted))?;
+            (colour, delay)
+        };
         Some(Box::new(DelayFetcher { images: self.images.clone(), hold: self.hold.clone(), colour, delay: Duration::from_millis(delay), options: options.clone() }))
     }
     fn identity(&self) -> Option<String> { Some("showcase.delay".into()) }
@@ -322,6 +339,8 @@ pub enum Stage {
     /// Loaded twice: the second Load hits the memory cache.
     Cached,
     Cancelled,
+    /// Two equal requests share one fetch.
+    Merged,
 }
 
 /// The page's loader, its three slots and its log. Building it starts no thread: the workers start
@@ -341,12 +360,17 @@ pub struct ImageLoadingState {
     pub transform: usize,
     /// The network row's slots, in [`REMOTE`]'s order.
     pub remote_slots: [ImageSlot; 3],
+    /// The slots of the account's two views.
+    pub account_slots: [ImageSlot; 2],
+    /// The index in [`ACCOUNTS`].
+    pub account: usize,
     /// The window's waker, for Rune's image cache: on the web a decode ends after the worker.
     cache_waker: Arc<Mutex<Option<Waker>>>,
     log: SharedLog,
     round: u32,
-    /// What the view last showed: the log's total, each slot's revision and the cache's stats.
-    seen: (u64, [u64; 18], MemoryCacheStats),
+    /// What the view last showed: the log's total, each slot's revision, the cache's stats and the
+    /// work in flight.
+    seen: (u64, [u64; 20], MemoryCacheStats, Vec<InFlight>),
     registration: Option<WakerRegistration>,
     hold: Arc<AtomicBool>,
 }
@@ -374,7 +398,7 @@ impl Default for ImageLoadingState {
             .event_listener(Arc::new(LogListener(log.clone())))
             .max_workers(WORKERS)
             .build();
-        ImageLoadingState { loader, cache, slots: Default::default(), size_slots: Default::default(), local_slots: Default::default(), transform_slots: Default::default(), transform: 0, remote_slots: Default::default(), cache_waker, log, round: 0, seen: Default::default(), registration: None, hold }
+        ImageLoadingState { loader, cache, slots: Default::default(), size_slots: Default::default(), local_slots: Default::default(), transform_slots: Default::default(), transform: 0, remote_slots: Default::default(), account_slots: Default::default(), account: 0, cache_waker, log, round: 0, seen: Default::default(), registration: None, hold }
     }
 }
 
@@ -440,6 +464,22 @@ impl ImageLoadingState {
         }
     }
 
+    /// Loads the account's image into its two views. The requests are equal, so they share a fetch.
+    pub fn load_account(&mut self) {
+        self.round += 1;
+        for slot in &self.account_slots {
+            let request = ImageRequest::new(ACCOUNT_URL).header("Authorization", ACCOUNTS[self.account].0).extra(&ROUND, self.round);
+            self.loader.load_into(slot, request);
+        }
+    }
+
+    /// Loads the other account's image into the same views. Its request is in another partition, so
+    /// the views clear at once.
+    pub fn switch_account(&mut self) {
+        self.account = (self.account + 1) % ACCOUNTS.len();
+        self.load_account();
+    }
+
     /// Empties the memory cache, so the next Load fetches again.
     pub fn clear_cache(&self) { self.cache.clear() }
 
@@ -458,10 +498,16 @@ impl ImageLoadingState {
     pub fn stage(&mut self, stage: Stage) {
         // Native only. On the web, Rune's tasks run on the browser's thread, so a held fetch would
         // never give it back: the web scene shows the real loading run instead.
-        self.hold.store(cfg!(not(target_arch = "wasm32")) && matches!(stage, Stage::Loading), Ordering::Relaxed);
+        self.hold.store(cfg!(not(target_arch = "wasm32")) && matches!(stage, Stage::Loading | Stage::Merged), Ordering::Relaxed);
         self.show_sizes();
-        self.load();
+        if !matches!(stage, Stage::Merged) {
+            self.load();
+        }
         match stage {
+            Stage::Merged => {
+                self.load_account();
+                self.settle(|s| s.loader.in_flight().iter().any(|f| f.requests == 2));
+            }
             Stage::Loading => self.settle(|s| s.slots[..2].iter().all(|slot| matches!(slot.state(), ImageState::Loading { .. }))),
             Stage::Done => self.settle(|s| s.slots.iter().all(|slot| matches!(slot.state(), ImageState::Success { .. }))),
             Stage::Cached => {
@@ -495,9 +541,11 @@ impl ImageLoadingState {
     /// The poll hook: true when a slot or the log moved since the last poll.
     pub fn poll(&mut self) -> bool {
         let total = self.log.0.lock().unwrap_or_else(|e| e.into_inner()).total;
-        let slots: Vec<&ImageSlot> = self.slots.iter().chain(&self.size_slots).chain(&self.local_slots).chain(&self.transform_slots).chain(&self.remote_slots).collect();
-        let seen = (total, std::array::from_fn(|i| slots[i].revision()), self.cache.stats());
-        std::mem::replace(&mut self.seen, seen) != seen
+        let slots: Vec<&ImageSlot> = self.slots.iter().chain(&self.size_slots).chain(&self.local_slots).chain(&self.transform_slots).chain(&self.remote_slots).chain(&self.account_slots).collect();
+        let seen = (total, std::array::from_fn(|i| slots[i].revision()), self.cache.stats(), self.loader.in_flight());
+        let moved = self.seen != seen;
+        self.seen = seen;
+        moved
     }
 }
 
@@ -652,6 +700,29 @@ pub fn page<S: HasIx>(s: &S, state: &ImageLoadingState, t: &Theme, get: fn(&mut 
     for (slot, (key, name, _)) in state.remote_slots.iter().zip(REMOTE) {
         remote = remote.child(local_tile(t, key, name, slot.try_snapshot().as_ref()));
     }
+    let (account, _, keys) = ACCOUNTS[state.account];
+    let mut views = row().gap(16.0);
+    for (slot, key) in state.account_slots.iter().zip(keys) {
+        let queued = slot.request_handle().is_some_and(|h| !h.is_disposed());
+        views = views.child(tile(t, key, account, slot.try_snapshot().as_ref(), queued));
+    }
+    // As many lines as the loader has workers, so the page keeps its height.
+    let mut flights = col().key("sc_img_flights").gap(2.0);
+    let in_flight = state.loader.in_flight();
+    for i in 0..state.loader.max_workers() {
+        let line = match in_flight.get(i) {
+            Some(flight) => {
+                let what = match &flight.data {
+                    ImageData::Url(url) if url.starts_with("demo://") => url.as_str(),
+                    _ => "other images",
+                };
+                format!("{what}: {} request{}", flight.requests, if flight.requests == 1 { "" } else { "s" })
+            }
+            None if i == 0 => "Nothing in flight".into(),
+            None => " ".into(),
+        };
+        flights = flights.child(text(line).font(t.body()).rounded_lines().trim_lines().color(t.content_color));
+    }
     let web = cfg!(target_arch = "wasm32");
     let network = if web { "Network: the loader does not load remote images on the web yet." } else { "Network: the button loads a WebP, an SVG behind a redirect, and an image that is missing, from gstatic.com and rust-lang.org." };
     let loading = state.is_loading();
@@ -707,4 +778,17 @@ pub fn page<S: HasIx>(s: &S, state: &ImageLoadingState, t: &Theme, get: fn(&mut 
             tx.instant();
             get(s).load_remote();
         }))
+        .child(caption(t, if web { "Accounts: both views make the same request. Switch account clears them at once, and no account gets another's image." } else { "Accounts: both views make the same request at once, so they share one fetch. Switch account clears them at once, and no account gets another's image." }).wrap().w(420.0))
+        .child(views)
+        .child(row().gap(8.0)
+            .child(button_tx(s, t, "sc_img_account_load", "Load both", ButtonKind::Outlined, true, move |s: &mut S, tx| {
+                tx.instant();
+                get(s).load_account();
+            }))
+            .child(button_tx(s, t, "sc_img_account_switch", "Switch account", ButtonKind::Outlined, true, move |s: &mut S, tx| {
+                tx.instant();
+                get(s).switch_account();
+            })))
+        .child(caption(t, "In flight"))
+        .child(flights)
 }

@@ -22,6 +22,7 @@ This guide covers these parts:
   showcase's Images page;
 - [#643](https://github.com/rock3r/ruwel/issues/643): the resolver that turns a Markdown image's
   source into data for the loader.
+- [#629](https://github.com/rock3r/ruwel/issues/629): merging equal requests, and account switches.
 
 The code is in `rune-intui/src/ruwel/image/`. Later issues add the rest:
 
@@ -539,6 +540,42 @@ let bob = ImageRequest::new(url).header("Authorization", bob_token);
 A request's placeholder key is read in the request's own partition, so another user's image never
 shows while a request loads.
 
+#### Account switches
+
+When the user signs out or changes account, load each slot again with the new account's headers, or
+with another `partition`. `load_into` then clears the slot's record before it returns: the state,
+`last_good` and the cached image it holds. So the next frame shows nothing of the old account's, also
+when the URL and the headers are the same. Nothing that the old account's request does later reaches
+the slot.
+
+A server that tells users apart by something that the request does not show, such as a client
+certificate, needs a `partition`. Ruwel cannot see the difference.
+
+### Merged requests
+
+When several requests for the same image run at once, they share one fetch and one decode. Each has
+its own size, keys, slot and events. Only the request that does the work fires the fetch and decode
+events.
+
+Requests merge only when every input that can change the result is equal: the data after the mappers,
+the resolved size, scale and precision, the animation setting and the other extras, the request's own
+fetcher and decoder factories, the headers, the keys, the resolved memory cache key (which changes
+with a file when its modification time is in the key), the cache policies and the partition. A
+request's listener and its placeholder key make no difference.
+
+Some requests never merge:
+
+- those that [do not use the memory cache](#cache-keys), such as a `POST`. A request with another
+  method than `GET`, or with a body, does not merge even with its own key;
+- one that a fetcher, a decoder or an interceptor runs with `execute`, inside another request;
+- any request on the web, where one ends before the next starts.
+
+A response that [varies on `*`](#vary), or on a header that Ruwel cannot see, goes only to the
+request that fetched it. The others then fetch on their own.
+
+Cancelling one request leaves the others. When all are cancelled, the fetch stops.
+`loader.in_flight()` lists the work that runs now, with the number of requests each is for.
+
 ### `Vary`
 
 A fetcher reports a response's `Vary` header in `SourceFetchResult::vary`, for example
@@ -791,7 +828,7 @@ loader.shutdown();        // cancels everything, and every request after it
 | When | What happens |
 | --- | --- |
 | Queued | The request never runs. The slot reports `Cancelled` at once. A worker fires `onCancel`, and no other event |
-| Running | The slot reports `Cancelled` at once. The pipeline stops before its next step and drops its result. A worker fires `onCancel` |
+| Running | The slot reports `Cancelled` at once. The pipeline stops before its next step and drops its result. A worker fires `onCancel`. If the request does the work for others too, that work goes on, and `onCancel` fires when it ends |
 | Ended | Nothing changes, and no event fires |
 
 A fetcher or decoder that runs for a long time reads `options.cancel` and stops early. An
@@ -893,16 +930,24 @@ and an image that is missing.
 
 ![The network row: two loaded images, and one that failed with status 404](img/image-loading-network.png)
 
+The last row loads an account's image into two views at once. The two requests share one fetch, so
+the list under the buttons shows one line for both. Switch account loads the other account's image:
+the views clear at once. Each account's image then comes from the cache for that account only.
+
+![Two views load Ann's image, with one line in flight for two requests](img/image-loading-merged.png)
+
 | Loading | Done | Cancelled | From the cache |
 | --- | --- | --- | --- |
 | ![Red and Green load with spinners; Blue waits in the queue](img/image-loading-loading.png) | ![All three images loaded, with their events in the log](img/image-loading-done.png) | ![All three requests cancelled; the log shows onCancel for each](img/image-loading-cancelled.png) | ![The second Load: all three images from the memory cache, with 3 hits](img/image-loading-cached.png) |
 
-The scenes are `image-loading` (the sizing row), `image-loading-transformed`, `image-loading-loading`, `image-loading-done`,
-`image-loading-cancelled`, `image-loading-cached` and `image-loading-done-dark`:
+The scenes are `image-loading` (the sizing row), `image-loading-transformed`, `image-loading-loading`,
+`image-loading-done`, `image-loading-cancelled`, `image-loading-cached`, `image-loading-merged` and
+`image-loading-done-dark`:
 
 ```sh
 cargo run --bin showcase -- --snap out.png --scene image-loading-cached --scale 2 --size 720x740
 cargo run --bin showcase -- --snap sizes.png --scene image-loading --scale 2 --size 720x1500
+cargo run --bin showcase -- --snap merged.png --scene image-loading-merged --scale 2 --size 720x1900
 ```
 
 In the dark theme, the log shows the queue at work: Blue starts only when Red's worker is free.
@@ -923,7 +968,9 @@ flowchart TD
     subgraph Engine["Engine (after the last interceptor)"]
         E1[mapStart / mapEnd] --> E2["keyStart / keyEnd<br/>(skipped for a request's own key)"]
         E2 --> E3{memory cache hit?}
-        E3 -- no --> F["fetch: try each factory<br/>(a request's own factory first)"]
+        E3 -- no --> M{"equal request in flight?<br/>(#629)"}
+        M -- yes --> MW[wait for its result] --> W
+        M -- no --> F["fetch: try each factory<br/>(a request's own factory first)"]
         F --> G{FetchResult}
         G -- Image --> W[write memory cache]
         G -- Source --> H["decode: try each factory<br/>(a request's own factory first)"]
@@ -1052,6 +1099,39 @@ stateDiagram-v2
 A cancel in `Delivering` changes nothing, and `wait` returns only after the listeners ran, as a
 Coil job ends after its listeners. The lock order is always the request's state, then the slot. So
 a cancel and a result never both reach the slot: whichever takes the request's lock first wins.
+
+### The three keys
+
+Three keys say when two requests may share something:
+
+| Key | Says | Holds | Code |
+| --- | --- | --- | --- |
+| Memory cache key | which cached image may answer a request | the data's key, its extras, the request's own factories and the partition. A size check decides whether the cached pixels fit | `memory.rs`, `MemoryCacheKey` |
+| Execution key | which running fetch and decode may answer a request | every input that can change the result, also the exact size, headers, policies and resolved memory cache key | `flight.rs`, `execution_key` |
+| Disk cache key | which stored response may answer a request | the URL or the request's `disk_cache_key`, with the partition. #632 and #633 use it | `request.rs`, `disk_cache_key` |
+
+The execution key is the strictest, because a running request has no result yet to check. A wrong
+mismatch costs one fetch; a wrong match would show the wrong image. It is an `ImageRequest` with the
+mapped data and the resolved size, and without the listener and the placeholder key. So a new field
+of `ImageRequest` joins the key through its `PartialEq`.
+
+### Merging equal requests
+
+`flight.rs` keeps a loader's work in flight in a table, by execution key. A request joins after it
+misses the memory cache:
+
+- The first request, the leader, fetches and decodes on its worker. The others wait, and do not
+  count for `max_workers` or the network limits while they do, so other images still load. Each
+  takes a worker's place again before it goes on, and its host's place if it has to fetch after all.
+  At most 64 requests wait this way, because each keeps a thread. More of them keep their places.
+- The work has its own cancel token. Each request leaves when it is cancelled, and the last one to
+  leave cancels the token. Joining and leaving take the table's lock, so no request joins work that
+  was cancelled.
+- Every request then writes the memory cache and finishes as usual. An error goes to all of them.
+- If the leader panics, each of the others does the work on its own.
+- A worker that leads, or whose job another worker waits for, never waits for work in flight. So no
+  worker waits, through others, for itself.
+- The table and the requests' handles hold no image: it goes with the last result.
 
 ### The HTTP client
 
@@ -1224,6 +1304,7 @@ For a request with a keyer, a fetcher and a decoder:
 | --- | --- |
 | Memory cache miss | `onStart`, `resolveSizeStart`, `resolveSizeEnd`, `mapStart`, `mapEnd`, `keyStart`, `keyEnd`, `fetchStart`, `fetchEnd`, `decodeStart`, `decodeEnd`, `onSuccess` |
 | Memory cache hit | `onStart`, `resolveSizeStart`, `resolveSizeEnd`, `mapStart`, `mapEnd`, `keyStart`, `keyEnd`, `onSuccess` |
+| Merged with a request in flight | the same as a hit |
 | The fetcher fails | `onStart`, `resolveSizeStart`, `resolveSizeEnd`, `mapStart`, `mapEnd`, `keyStart`, `keyEnd`, `fetchStart`, `onError` |
 | Miss, with transformations | as a miss, with `transformStart`, `transformEnd` after `decodeEnd` |
 | Null data | `onError` |
@@ -1354,6 +1435,7 @@ The measurement was on native only. The prototype and the benchmark are on the u
 | A fetcher or decoder stops early only if it reads `options.cancel`. Coil cancels the coroutine at its next suspension point | Rust threads cannot be interrupted | #645 |
 | The loader includes the network fetcher, and runs at most 4 requests for each host and 6 in all. Coil adds a network client as a separate artifact, which sets its own limits | One slow host must not take every worker | #631 |
 | A redirect to another origin drops the headers that the app marks as private. Coil leaves redirects to its client | Private headers must not reach another server | #631 |
+| Equal requests that run at once share one fetch and one decode. Coil runs each | The same image in several views should load once | #629 |
 | A status of 304 is an error. Coil accepts it for its disk cache | There is no disk cache yet | #632 |
 | No error, fallback or placeholder images on the result. They are elements of `async_image` | Ruwel's views draw these | #634 |
 | A new layout size is a new request. Coil's `AsyncImage` loads once, at its first size | The image stays sharp when the window's scale or the element's size changes | #634 |

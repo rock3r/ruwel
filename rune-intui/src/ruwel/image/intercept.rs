@@ -105,7 +105,13 @@ fn engine(chain: Chain<'_>) -> ImageResult {
     }
 
     // Fetch and decode (`EngineInterceptor.kt:74-77`).
-    let executed = match execute(loader, &request, &mapped, &options, listener) {
+    // Equal requests share this work (#629), if they may use the caches.
+    let work = |options: &Options| execute(loader, &request, &mapped, options, listener);
+    let executed = match &cache_key {
+        Some(key) if request.is_safe() => super::flight::run(loader, super::flight::execution_key(&request, &mapped, size, key), &options, work),
+        _ => work(&options),
+    };
+    let executed = match executed {
         Ok(e) => e,
         Err(error) => return ImageResult::Error(ErrorResult { request, error }),
     };
@@ -114,14 +120,11 @@ fn engine(chain: Chain<'_>) -> ImageResult {
         return cancelled(request);
     }
 
-    // Write the memory cache (`MemoryCacheService.kt:198-218`). A response that varies on every
-    // header, or on one that Ruwel cannot see, is never reused, so it is not written (#625).
-    let reusable = match &executed.vary {
-        Vary::None => Some(VaryHashes::default()),
-        Vary::Any => None,
-        Vary::Headers(names) if names.iter().any(|n| UNSEEN_HEADERS.iter().any(|u| n.trim().eq_ignore_ascii_case(u))) => None,
-        Vary::Headers(names) => Some(VaryHashes::of(&request, names)),
-    };
+    // Write the memory cache (`MemoryCacheService.kt:198-218`).
+    let reusable = executed.is_reusable().then(|| match &executed.vary {
+        Vary::Headers(names) => VaryHashes::of(&request, names),
+        _ => VaryHashes::default(),
+    });
     let stored = match (&cache_key, loader.memory_cache(), reusable) {
         (Some(key), Some(cache), Some(vary)) if request.memory_cache_policy.write_enabled() => {
             let value = Arc::new(MemoryCacheValue {
@@ -220,7 +223,8 @@ fn memory_cache_key(loader: &ImageLoader, request: &ImageRequest, mapped: &Image
 }
 
 /// The fetched and decoded image. Coil's `ExecuteResult`.
-struct Executed {
+#[derive(Clone)]
+pub(super) struct Executed {
     image: Image,
     is_sampled: bool,
     data_source: DataSource,
@@ -233,6 +237,18 @@ struct Executed {
     /// True for a vector source.
     is_vector: bool,
     vary: Vary,
+}
+
+impl Executed {
+    /// Whether an equal request may get this result. A response that varies on every header, or on
+    /// one that Ruwel cannot see, is never reused (#625).
+    pub(super) fn is_reusable(&self) -> bool {
+        match &self.vary {
+            Vary::None => true,
+            Vary::Any => false,
+            Vary::Headers(names) => !names.iter().any(|n| UNSEEN_HEADERS.iter().any(|u| n.trim().eq_ignore_ascii_case(u))),
+        }
+    }
 }
 
 /// Fetch, then decode unless the fetcher returned an image (`EngineInterceptor.kt:105-151`).

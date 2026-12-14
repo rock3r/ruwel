@@ -1594,6 +1594,7 @@ const SCENES: &[Scene] = &[
     ("image-loading-done", |s| { s.section = IMAGE_LOADING; s.image_loading.stage(image_loading::Stage::Done) }),
     ("image-loading-cancelled", |s| { s.section = IMAGE_LOADING; s.image_loading.stage(image_loading::Stage::Cancelled) }),
     ("image-loading-cached", |s| { s.section = IMAGE_LOADING; s.image_loading.stage(image_loading::Stage::Cached) }),
+    ("image-loading-merged", |s| { s.section = IMAGE_LOADING; s.image_loading.stage(image_loading::Stage::Merged) }),
     ("image-loading-done-dark", |s| { s.section = IMAGE_LOADING; s.mode = Mode::Dark; s.image_loading.stage(image_loading::Stage::Done) }),
 ];
 

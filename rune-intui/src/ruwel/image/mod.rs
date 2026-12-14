@@ -22,6 +22,7 @@ mod decoder;
 mod disk;
 mod dispatch;
 mod fetch;
+mod flight;
 #[cfg(not(target_arch = "wasm32"))]
 mod http;
 mod intercept;
@@ -52,6 +53,7 @@ pub use fetch::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use http::{HttpFetcher, HttpFetcherFactory, HttpSettings};
+pub use flight::InFlight;
 pub use dispatch::{CancelToken, DEFAULT_MAX_WORKERS, RequestHandle, WakerRegistration};
 pub use intercept::{Chain, Interceptor};
 pub use listener::{EventListener, EventListenerFactory, NoEvents, RequestListener};

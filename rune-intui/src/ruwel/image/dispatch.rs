@@ -8,6 +8,8 @@
 //!   so the limit is the dispatcher's job.
 //! - A worker takes only a job that can run now. A job whose host has no room (#631) stays in the
 //!   queue, and a worker never waits for another job.
+//! - A request that waits for an equal one (#629) gives its worker's place and its host's place to
+//!   other jobs, and takes them again before it goes on (`aside`).
 //! - A cancelled job that is still queued becomes a cancel notice at the front of the queue. A
 //!   worker fires its cancel events and moves on; the pipeline never runs.
 //! - A memory cache hit on the fast path (#627) is in its slot before the job starts. Its job only
@@ -74,7 +76,6 @@ impl CancelToken {
     }
     /// Runs `call` when the request is cancelled, or at once if it was. It runs under the
     /// request's lock, so it must be short.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn on_cancel(&self, call: impl FnOnce() + Send + 'static) {
         let mut calls = lock(&self.0.on_cancel);
         // `cancel` sets the flag before it takes the calls, so this call is not lost.
@@ -166,7 +167,8 @@ impl RequestHandle {
     pub fn generation(&self) -> Option<u64> { self.0.target.as_ref().map(|(_, g)| *g) }
 
     /// Blocks until the request ended or was cancelled. Not on the web, where the browser's thread
-    /// must never wait, and not on the UI thread.
+    /// must never wait, and not on the UI thread. Not on a worker either, for example in a fetcher:
+    /// the request may wait for that worker's own. Use [`ImageLoader::execute`] there.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn wait(&self) {
         let mut phase = lock(&self.0.phase);
@@ -232,6 +234,10 @@ struct Queue {
     running: Vec<Arc<Ticket>>,
     /// How many running jobs load from each host.
     hosts: HashMap<String, usize>,
+    /// The requests that wait aside.
+    aside: usize,
+    /// Those that want their place back, with the host they load from.
+    returning: VecDeque<(u64, Option<String>)>,
     shut_down: bool,
     next_id: u64,
 }
@@ -239,14 +245,25 @@ struct Queue {
 impl Queue {
     /// Takes the first job that can run now.
     fn take(&mut self, limits: NetworkLimits) -> Option<Job> {
-        let room = self.hosts.values().sum::<usize>() < limits.in_flight;
-        let runs = |job: &Job| job.host.as_ref().is_none_or(|h| room && self.hosts.get(h).is_none_or(|n| *n < limits.per_host));
-        let index = self.jobs.iter().position(runs)?;
+        let index = self.jobs.iter().position(|job| self.has_room(&job.host, limits))?;
         let job = self.jobs.remove(index)?;
-        if let Some(host) = &job.host {
+        self.occupy(&job.host);
+        Some(job)
+    }
+    fn has_room(&self, host: &Option<String>, limits: NetworkLimits) -> bool {
+        let room = || self.hosts.values().sum::<usize>() < limits.in_flight;
+        host.as_ref().is_none_or(|h| self.hosts.get(h).is_none_or(|n| *n < limits.per_host) && room())
+    }
+    /// A worker starts to run, or goes on.
+    fn start(&mut self) {
+        self.workers += 1;
+        self.peak_workers = self.peak_workers.max(self.workers);
+    }
+    /// A job that loads from `host` runs.
+    fn occupy(&mut self, host: &Option<String>) {
+        if let Some(host) = host {
             *self.hosts.entry(host.clone()).or_default() += 1;
         }
-        Some(job)
     }
     /// A job that loaded from `host` ended.
     fn release(&mut self, host: Option<String>) {
@@ -264,6 +281,8 @@ pub(super) struct Dispatcher {
     queue: Mutex<Queue>,
     max_workers: usize,
     limits: NetworkLimits,
+    /// A request aside got its place back.
+    returned: Condvar,
     wakers: Mutex<Vec<(u64, Waker)>>,
     next_waker: Mutex<u64>,
     /// The loader's listener factory, for cancel notices.
@@ -274,15 +293,27 @@ pub(super) struct Dispatcher {
 }
 
 thread_local! {
-    /// On a dispatcher worker, the dispatchers whose workers wait for the job it runs, through
-    /// `execute`s from one worker to the next, and its own last; empty elsewhere. `execute` runs
+    /// On a dispatcher worker, the dispatchers whose requests wait for the one it runs, through
+    /// `execute`s, and its own last; empty elsewhere. `execute` runs
     /// in place on a dispatcher in the chain, so that it never waits for a worker that waits for
     /// it, and queues on any other, which keeps that dispatcher's worker limit (#682).
     static CHAIN: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+thread_local! {
+    /// On a worker, the host whose place its job holds.
+    static HOST: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The most requests that wait aside: each keeps one of Rune's task threads. More of them wait in
+/// their place.
+const MAX_ASIDE: usize = 64;
+
 /// The calling thread's [`CHAIN`].
 fn chain() -> Vec<usize> { CHAIN.with(|c| c.borrow().clone()) }
+
+/// True on a worker that runs a request which another request waits for.
+pub(super) fn is_nested() -> bool { CHAIN.with(|c| c.borrow().len() > 1) }
 
 impl Dispatcher {
     pub(super) fn new(max_workers: usize, limits: NetworkLimits, listeners: Arc<dyn EventListenerFactory>) -> Arc<Self> {
@@ -290,6 +321,7 @@ impl Dispatcher {
             queue: Mutex::default(),
             max_workers: max_workers.max(1),
             limits,
+            returned: Condvar::new(),
             wakers: Mutex::default(),
             next_waker: Mutex::new(0),
             listeners,
@@ -373,8 +405,7 @@ impl Dispatcher {
         if q.workers >= self.max_workers {
             return;
         }
-        q.workers += 1;
-        q.peak_workers = q.peak_workers.max(q.workers);
+        q.start();
         drop(q);
         let (me, loader) = (self.clone(), loader.clone());
         #[cfg(test)]
@@ -410,20 +441,23 @@ impl Dispatcher {
         loop {
             let mut job = {
                 let mut q = lock(&self.queue);
-                match q.take(self.limits) {
+                // The worker gives its place back, to a request that returns if there is one.
+                q.workers -= 1;
+                self.admit(&mut q);
+                let free = q.workers < self.max_workers;
+                match free.then(|| q.take(self.limits)).flatten() {
                     Some(job) => {
+                        q.start();
                         if matches!(job.work, Work::Run(_)) {
                             q.running.push(job.ticket.clone());
                         }
                         job
                     }
-                    None => {
-                        q.workers -= 1;
-                        break;
-                    }
+                    None => break,
                 }
             };
-            let (ticket, host) = (job.ticket.clone(), job.host.take());
+            let ticket = job.ticket.clone();
+            HOST.set(job.host.take());
             let mut chain = std::mem::take(&mut job.chain);
             chain.push(self.id());
             CHAIN.with(|c| *c.borrow_mut() = chain);
@@ -431,8 +465,54 @@ impl Dispatcher {
             CHAIN.with(|c| c.borrow_mut().clear());
             let mut q = lock(&self.queue);
             q.running.retain(|t| !Arc::ptr_eq(t, &ticket));
-            q.release(host);
+            q.release(HOST.take());
         }
+    }
+
+    /// Gives free places to the requests that return from aside, in their order.
+    fn admit(&self, q: &mut Queue) {
+        while q.workers < self.max_workers
+            && let Some(i) = q.returning.iter().position(|(_, host)| q.has_room(host, self.limits))
+        {
+            let (_, host) = q.returning.remove(i).expect("found");
+            q.start();
+            q.occupy(&host);
+            self.returned.notify_all();
+        }
+    }
+
+    /// Runs `wait` on a worker, for a request that waits for another one. Until it returns, other
+    /// jobs get the worker's place and its host's place. Then the request takes a worker's place
+    /// again, and its host's only when `wait` gives `None`: it has to load the image itself.
+    pub(super) fn aside<T>(self: &Arc<Self>, loader: &ImageLoader, wait: impl FnOnce() -> Option<T>) -> Option<T> {
+        let mut q = lock(&self.queue);
+        if q.aside >= MAX_ASIDE {
+            drop(q);
+            return wait();
+        }
+        q.aside += 1;
+        q.workers -= 1;
+        let host = HOST.take();
+        q.release(host.clone());
+        self.admit(&mut q);
+        if !q.jobs.is_empty() {
+            self.start_worker(q, loader);
+        } else {
+            drop(q);
+        }
+        let result = wait();
+        let host = host.filter(|_| result.is_none());
+        HOST.set(host.clone());
+        let mut q = lock(&self.queue);
+        q.next_id += 1;
+        let id = q.next_id;
+        q.returning.push_back((id, host));
+        self.admit(&mut q);
+        while q.returning.iter().any(|(i, _)| *i == id) {
+            q = self.returned.wait(q).unwrap_or_else(|e| e.into_inner());
+        }
+        q.aside -= 1;
+        result
     }
 
     /// This dispatcher's place in a [`CHAIN`].
@@ -466,7 +546,9 @@ impl Dispatcher {
             q.running.push(ticket.clone());
             ticket
         };
+        CHAIN.with(|c| c.borrow_mut().push(self.id()));
         let result = catch_unwind(AssertUnwindSafe(|| loader.run(request, &ticket)));
+        CHAIN.with(|c| c.borrow_mut().pop());
         lock(&self.queue).running.retain(|t| !Arc::ptr_eq(t, &ticket));
         // A panic goes on to the request that this one is inside.
         result.unwrap_or_else(|panic| resume_unwind(panic))
