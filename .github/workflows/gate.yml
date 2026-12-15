@@ -128,9 +128,21 @@ jobs:
           set +e
           s=0
           echo "mode=$([ "$FULL" = true ] && echo full || echo quick)" >> gate-status.txt
-          # The quick check keeps its cargo build in a folder of its own on this persistent runner.
+          # The quick check keeps its cargo build in a folder of its own on this persistent runner, one
+          # folder for each Rune pin (the REV line of setup.sh). After the update to Rune 3c430c61 the
+          # one shared folder kept a rune-motion built from the old Rune, and cargo test and clippy
+          # failed inside Rune's own crates on two runs, while the full gate passed on the same
+          # sources. A patch change does not need a new folder: applying it gives the patched files a
+          # new modification time, so cargo rebuilds them. The folders of older pins are removed; this
+          # is safe because the runner takes one job at a time.
           # The full gate builds in rune-intui/target, where tools/front_app.py expects Ruwel's binaries.
-          [ "$FULL" = true ] || export CARGO_TARGET_DIR="$HOME/.cache/ruwel-gate-target"
+          if [ "$FULL" != true ]; then
+            rev=$(sed -n 's/^REV=\([0-9a-f]\{7,40\}\)$/\1/p' setup.sh)
+            export CARGO_TARGET_DIR="$HOME/.cache/ruwel-gate-target-rune-${rev:-unknown}"
+            for d in "$HOME"/.cache/ruwel-gate-target "$HOME"/.cache/ruwel-gate-target-*; do
+              [ -d "$d" ] && [ "$d" != "$CARGO_TARGET_DIR" ] && rm -rf "${d:?}"
+            done
+          fi
           (cd rune-intui && cargo test) 2>&1 | tee out-cargo-test.log; t=${PIPESTATUS[0]}; [ $t -eq 0 ] || s=$t
           echo "step=cargo-test status=$t" >> gate-status.txt
           (cd rune-intui && cargo clippy --all-targets -- -D warnings) 2>&1 | tee out-clippy.log; t=${PIPESTATUS[0]}; [ $t -eq 0 ] || s=$t
