@@ -2,8 +2,10 @@
 // with ./web.sh), opens `#image-loader-check` and `#image-loader-frames` in headless Chromium, and
 // fails unless every check passes. It also starts the scripted image server of image_server.mjs on
 // a second origin, and gives the page that origin as `?images=ORIGIN`, for the network checks.
-// Then it checks what reached that server for each check's tag (see web_check.rs). It prints the longest frame while a 4096 px PNG, APNG and SVG
-// decode, measured with requestAnimationFrame.
+// Then it checks what reached that server for each check's tag (see web_check.rs). It opens the
+// showcase's Images page and checks that each `async_image` shows its image or its stand-in. It
+// prints the longest frame while a 4096 px PNG, APNG and SVG decode, measured with
+// requestAnimationFrame.
 //
 // Needs Playwright and its Chromium, as Rune's scripts/web-smoke.mjs does. Point
 // PLAYWRIGHT_MODULE at a playwright package if it is not installed here, and CHROMIUM_PATH at a
@@ -108,6 +110,44 @@ function longestFrame(frames, start, end) {
     return longest;
 }
 
+// The showcase's Images page (`#images`), in a 900 × 1500 window: a point in each image, and whether
+// `async_image` must show an image there (a colour) or a grey stand-in (its error or fallback).
+const IMAGES_PAGE = [
+    ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({ name: `grid ${i}`, at: [253 + 104 * (i % 4), 192 + 104 * Math.floor(i / 4)], image: true })),
+    { name: 'slow', at: [253, 560], image: true },
+    { name: 'fails once', at: [389, 560], image: false },
+    { name: 'no data', at: [525, 560], image: false },
+    { name: 'fades in', at: [253, 820], image: true },
+    { name: 'panorama sky', at: [445, 994], image: true },
+    { name: 'panorama hills', at: [445, 1034], image: true },
+];
+
+// Opens the Images page and resolves with one line for each point, once all are right or after 20 s.
+async function imagesPage(browser, origin) {
+    const page = await browser.newPage({ viewport: { width: 900, height: 1500 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await page.goto(`${origin}/#images`);
+    const end = Date.now() + 20_000;
+    let lines;
+    do {
+        await page.waitForTimeout(250);
+        const shot = (await page.screenshot()).toString('base64');
+        const colours = await page.evaluate(async ([shot, points]) => {
+            const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
+            const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+            context.drawImage(bitmap, 0, 0);
+            return points.map(([x, y]) => [...context.getImageData(x, y, 1, 1).data].slice(0, 3));
+        }, [shot, IMAGES_PAGE.map((p) => p.at)]);
+        lines = IMAGES_PAGE.map(({ name, image }, i) => {
+            const coloured = Math.max(...colours[i]) - Math.min(...colours[i]) > 40;
+            return coloured === image ? `RUWEL-PAGE ok ${name}` : `RUWEL-PAGE fail ${name}: rgb(${colours[i]}), not ${image ? 'an image' : 'a stand-in'}`;
+        });
+    } while (lines.some((l) => l.includes(' fail ')) && Date.now() < end);
+    await page.close();
+    return [...lines, ...errors.map((e) => `RUWEL-PAGE fail page error: ${e}`)];
+}
+
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const server = await serve();
 const origin = `http://127.0.0.1:${server.address().port}`;
@@ -123,6 +163,10 @@ try {
     // The aborted request's server side ends when the browser closes the connection.
     await new Promise((ok) => setTimeout(ok, 200));
     for (const line of serverVerdicts(images.requests())) {
+        console.log(line);
+        if (line.includes(' fail ')) failed = true;
+    }
+    for (const line of await imagesPage(browser, origin)) {
         console.log(line);
         if (line.includes(' fail ')) failed = true;
     }

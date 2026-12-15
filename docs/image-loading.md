@@ -33,7 +33,7 @@ The code is in `rune-intui/src/ruwel/image/`. Later issues add the rest:
 | Issue | Adds |
 | --- | --- |
 | [#647](https://github.com/rock3r/ruwel/issues/647) | `async_image`'s content scales, alignment and tint, and what an element with no size of its own loads |
-| [#637](https://github.com/rock3r/ruwel/issues/637) | `async_image` and the showcase's Images page on the web, and the rendering checks; [lists of widths](#a-list-of-widths), [the web build](#on-the-web) and [its network fetcher](#the-network-on-the-web) are here |
+| [#637](https://github.com/rock3r/ruwel/issues/637) | The rendering checks on the web; `async_image` and the showcase's Images page there, [lists of widths](#a-list-of-widths), [the web build](#on-the-web) and [its network fetcher](#the-network-on-the-web) are here |
 
 The loader has built-in fetchers for files, bytes and `data:` URLs (see [Local data](#local-data)),
 and for `http(s)` URLs (see [Remote images](#remote-images)). The one built-in decoder
@@ -1024,14 +1024,18 @@ before the decode:
 | APNG, 2 frames, animation on | 1117 ms | 1067 ms |
 | SVG, rasterized at 4096 px | 1817 ms | 1817 ms |
 
-The loader's own steps add at most about 60 ms; the rest is Rune's decode. Until Rune decodes off
-the browser's thread ([WEB_DECODE_OFF_THREAD.md](rune-requests/WEB_DECODE_OFF_THREAD.md)), an app
+The loader's own steps add at most about 60 ms; the rest is Rune's decode. The 12000 × 1200 px PNG
+panorama of the showcase's Images page, loaded at 960 × 96 px, takes 83 to 86 ms from its bytes to
+the decoded image, the loader's steps included: six page loads of the release build in headless
+Chrome 159 on an Apple M1 Max, at a display scale of 2. Until Rune decodes off the browser's thread ([WEB_DECODE_OFF_THREAD.md](rune-requests/WEB_DECODE_OFF_THREAD.md)), an app
 on the web should ask for images at the size it draws them, not at the 4096 px maximum.
 
 The web build runs the loader's browser checks instead of the showcase when the URL ends in
 `#image-loader-check` or `#image-loader-frames`. `rune-intui/tests/web/image_loader.mjs` serves
 `out/web`, opens both in headless Chromium through Playwright, fails if a check fails, and prints the
-frame times above:
+frame times above. It also opens the showcase's Images page (`#images`) and fails unless each
+`async_image` there shows its image, or its stand-in for the image that fails and the one with no
+data:
 
 ```sh
 ./web.sh
