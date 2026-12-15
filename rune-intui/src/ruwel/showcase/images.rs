@@ -1,21 +1,23 @@
 //! The showcase's Images page (#634): what `async_image` does, after Coil's own samples
 //! (`samples/shared/.../MainScreen.kt` is a grid too). A grid that loads at its tiles' size, in two
 //! pages, with a button that preloads the next one into the memory cache (#636), then
-//! a slow image, one that fails until Retry, and one with no data. Last, an image that fades in
-//! (#635), with a switch for the crossfade and a button that loads it again.
+//! a slow image, one that fails until Retry, and one with no data. Then an image that fades in
+//! (#635), with a switch for the crossfade and a button that loads it again. Last, a PNG panorama
+//! wider than the 8192 px that Rune decodes whole (#640).
 //!
-//! The page's fetcher draws its images, after a delay, so it needs no network.
+//! The page's fetcher draws its images, after a delay, so it needs no network. It gives the
+//! panorama as PNG bytes, which Rune decodes; the others come decoded.
 use super::image_loading::gradient;
 use crate::ruwel::button::button_tx;
 use crate::ruwel::checkbox::checkbox;
 use crate::ruwel::circular_progress::circular_progress_indicator;
 use crate::ruwel::image::{
-    AsyncImage, CachePolicy, ComponentRegistry, DataSource, FetchResult, Fetcher, FetcherFactory, ImageData, ImageLoader, ImageRequest, ImageSlots, ImageState, LoadError, Options,
-    Precision, Scale, Size, SizeSpec, WakerRegistration, async_image,
+    AsyncImage, CachePolicy, ComponentRegistry, DataSource, FetchResult, Fetcher, FetcherFactory, ImageData, ImageLoader, ImageRequest, ImageSlots, ImageSource, ImageState, LoadError,
+    Options, Precision, RuneDecoderFactory, Scale, Size, SizeSpec, SourceFetchResult, Vary, WakerRegistration, async_image,
 };
 use crate::ruwel::{ButtonKind, HasIx, Icons, Theme};
 use rune::{El, ImageCache, Waker, col, el, row, text};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -30,6 +32,11 @@ const SLOW: &str = "sc_images_slow";
 const FAILING: &str = "sc_images_failing";
 const EMPTY: &str = "sc_images_empty";
 const FADE: &str = "sc_images_fade";
+const PANORAMA: &str = "sc_images_panorama";
+/// The panorama's size in pixels: wider than the 8192 px that Rune decodes whole.
+const PANORAMA_PX: (u32, u32) = (12_000, 1_200);
+/// The panorama's box, in points.
+const PANORAMA_BOX: (f32, f32) = (480.0, 48.0);
 /// The side of a tile's image, in points.
 const TILE: f32 = 96.0;
 /// The side of an image in pixels: the tile's at 2x, so it never stretches.
@@ -90,16 +97,54 @@ impl Fetcher for DemoFetcher {
         if self.key == FAILING && self.switches.tries.fetch_add(1, Ordering::Relaxed) == 0 {
             return Err(LoadError::Fetch("the first try fails".into()));
         }
+        if self.key == PANORAMA {
+            let source = ImageSource::Bytes(panorama().clone());
+            return Ok(Some(FetchResult::Source(SourceFetchResult { source, mime_type: Some("image/png".into()), data_source: DataSource::Network, vary: Vary::None })));
+        }
         let image = self.images.rgba(SIDE, SIDE, gradient(SIDE, COLOURS[index.unwrap_or(5)]));
         Ok(Some(FetchResult::Image { image, is_sampled: false, data_source: DataSource::Network }))
     }
+}
+
+/// The panorama's PNG: hills against a sky, made once.
+fn panorama() -> &'static Arc<[u8]> {
+    static PNG: OnceLock<Arc<[u8]>> = OnceLock::new();
+    PNG.get_or_init(|| {
+        let (w, h) = PANORAMA_PX;
+        // The ridge's height and the grass's colour depend only on the column.
+        let columns: Vec<(f32, [u8; 3])> = (0..w).map(|x| {
+            let fx = x as f32 / w as f32;
+            (0.55 + 0.12 * (fx * 37.0).sin() + 0.06 * (fx * 113.0).sin(), [40, (110.0 + 60.0 * fx) as u8, 70])
+        }).collect();
+        let mut pixels = Vec::with_capacity((w * h * 3) as usize);
+        for y in 0..h {
+            let fy = y as f32 / h as f32;
+            let sky = [(90.0 + 120.0 * fy) as u8, (150.0 + 70.0 * fy) as u8, 235];
+            for (ridge, grass) in &columns {
+                pixels.extend_from_slice(if fy > *ridge { grass } else { &sky });
+            }
+        }
+        let mut out = Vec::new();
+        let mut encoder = png::Encoder::new(&mut out, w, h);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_compression(png::Compression::Fast);
+        encoder.write_header().and_then(|mut writer| writer.write_image_data(&pixels)).expect("a PNG");
+        out.into()
+    })
 }
 
 fn request(key: &str) -> ImageRequest {
     let data = if key == EMPTY { ImageData::Null } else { format!("images://{key}").into() };
     let request = ImageRequest::new(data).scale(Scale::Fill).precision(Precision::Inexact);
     // The buttons load their image again: from the fetcher, so that the page shows the load.
-    if key == SLOW || key == FAILING || key == FADE { request.memory_cache_policy(CachePolicy::Disabled).size(fixed()) } else { request.size(SizeSpec::FromLayout(Size::ORIGINAL)) }
+    if key == SLOW || key == FAILING || key == FADE {
+        request.memory_cache_policy(CachePolicy::Disabled).size(fixed())
+    } else if key == PANORAMA {
+        // All of it shows, scaled to the box's width.
+        request.scale(Scale::Fit).size(SizeSpec::FromLayout(Size::ORIGINAL))
+    } else {
+        request.size(SizeSpec::FromLayout(Size::ORIGINAL))
+    }
 }
 
 fn fixed() -> SizeSpec { SizeSpec::Fixed(Size::new(SIDE, SIDE)) }
@@ -120,7 +165,9 @@ impl Default for ImagesState {
     fn default() -> Self {
         let switches: Arc<Switches> = Arc::default();
         let fetchers = Fetchers { images: Arc::new(ImageCache::new(Arc::new(|| {}))), switches: switches.clone() };
-        let loader = ImageLoader::builder().components(ComponentRegistry::new().add_fetcher_factory(fetchers)).build();
+        let images = fetchers.images.clone();
+        let components = ComponentRegistry::new().add_fetcher_factory(fetchers).add_decoder_factory(RuneDecoderFactory::new(images));
+        let loader = ImageLoader::builder().components(components).build();
         let registration = loader.register_waker(Arc::new(|| {}));
         let mut state = ImagesState { loader, slots: ImageSlots::new(), switches, seen: 0, registration, crossfade: true, page: 0 };
         state.make_slots();
@@ -140,7 +187,7 @@ impl ImagesState {
         }
     }
 
-    fn make_slots(&mut self) { self.slots.set(GRID.into_iter().chain(NEXT).chain([SLOW, FAILING, EMPTY, FADE]), &self.registration) }
+    fn make_slots(&mut self) { self.slots.set(GRID.into_iter().chain(NEXT).chain([SLOW, FAILING, EMPTY, FADE, PANORAMA]), &self.registration) }
 
     /// Shows the grid's other page.
     fn turn_page(&mut self) { self.page = 1 - self.page; }
@@ -196,6 +243,9 @@ impl ImagesState {
         for key in GRID {
             self.loader.execute(request(key).size(fixed()));
         }
+        // And the panorama's, at its box's size at 2x.
+        let panorama = Size::new((PANORAMA_BOX.0 * 2.0) as u32, (PANORAMA_BOX.1 * 2.0) as u32);
+        self.loader.execute(request(PANORAMA).size(SizeSpec::Fixed(panorama)));
         let others = [SLOW, FAILING, EMPTY, FADE];
         for key in others {
             drop(self.image(key));
@@ -224,6 +274,18 @@ fn tile(t: &Theme, state: &ImagesState, key: &'static str, name: &str) -> El {
         .build()
         .key(key)
         .size(TILE, TILE)
+        .radius(4.0)
+}
+
+fn panorama_tile(t: &Theme, state: &ImagesState) -> El {
+    state
+        .image(PANORAMA)
+        .content_description("A panorama of hills against a sky")
+        .placeholder(stand_in(t).child(circular_progress_indicator(t)))
+        .error(stand_in(t).child(caption(t, "Failed")))
+        .build()
+        .key(PANORAMA)
+        .size(PANORAMA_BOX.0, PANORAMA_BOX.1)
         .radius(4.0)
 }
 
@@ -270,4 +332,31 @@ pub fn page<S: HasIx>(s: &S, state: &ImagesState, t: &Theme, icons: &Icons, scal
         .child(others)
         .child(caption(t, "This image fades in over its placeholder in 200 ms, from the frame that first draws it, as Coil's crossfade. Load it again to see the fade; without the crossfade it shows at once.").wrap().w(420.0))
         .child(fade)
+        .child(caption(t, "A PNG panorama of 12000 × 1200 px, wider than the 8192 px that Rune decodes whole. Rune decodes it a row at a time and scales the rows as they arrive, so it loads at the size of its box without holding the whole image.").wrap().w(420.0))
+        .child(panorama_tile(t, state))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{App, IMAGES, view};
+    use super::*;
+    use rune::Env;
+
+    /// The Images page loads its panorama, a PNG wider than the 8192 px that Rune decodes whole,
+    /// through its fetcher and Rune's decoder, at its box's size: 480 × 48 pt at 2x.
+    #[test]
+    fn the_images_page_shows_its_panorama_at_its_box_size() {
+        let mut rt = crate::ruwel::fonts::runtime(App { section: IMAGES, ..App::default() }, view, (720.0, 1600.0), Env::new(false, 2.0));
+        let end = std::time::Instant::now() + Duration::from_secs(30);
+        let state = |rt: &rune::Runtime<App>| rt.state.images.slots.get(&PANORAMA).map(|s| s.slot().state());
+        while matches!(state(&rt), None | Some(ImageState::Empty | ImageState::Loading { .. })) && std::time::Instant::now() < end {
+            rt.frame(1.0 / 60.0);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let Some(ImageState::Success { image, data_source, source_size, .. }) = state(&rt) else { panic!("the panorama did not load: {:?}", state(&rt)) };
+        assert_eq!((image.wait().unwrap(), data_source, source_size), ([960, 96], DataSource::Network, Some([12_000, 1_200])));
+        let els = rt.elements();
+        let rect = els.iter().find(|e| e.key.as_deref() == Some(PANORAMA)).expect("the panorama's box").rect;
+        assert_eq!((rect[2], rect[3]), (480.0, 48.0));
+    }
 }

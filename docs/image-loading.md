@@ -334,7 +334,10 @@ smaller than 8192 px:
 
 - A PNG of up to 32768 px a side and 16384 × 16384 pixels in all: Rune decodes it a row at a time
   and scales the rows as they arrive, so it never holds the whole image (#640). A 12000 × 12000 PNG
-  scaled to 1024 px takes 0.8 s and about 21 MB.
+  scaled to 1024 px takes 0.8 s and about 21 MB. The showcase's Images page loads a 12000 × 1200
+  PNG panorama into a box 480 pt wide:
+
+  ![A panorama of green hills under a blue sky, in a wide, short box](img/async-images-panorama.png)
 - A JPEG: Rune decodes it at 1/8, 1/4 or 1/2 of its size, the smallest that covers the size asked
   for, and scales the rest of the way (#639). A 12000 × 12000 JPEG scaled to 1024 px takes 0.15 s
   and about 40 MB; an 8192 × 8192 one, decoded whole, takes 0.37 s and about 490 MB.
