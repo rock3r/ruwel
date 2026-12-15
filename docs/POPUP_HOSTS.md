@@ -328,6 +328,7 @@ patches to a new Rune as one stack of commits, so patches that share a file move
 | `rune-popup-probe.patch` | `lib.rs`, `native_popup/probe.rs` | What `popup_host_probe` measures of the macOS host, and the synthetic input it posts to itself; on Windows, the host's steps (`WinStep`, `take_win_steps`, `set_watch`) |
 | `rune-popup-outside-click.patch` | `popup_api.rs` and its tests (lines of its own), and the release observer in `runtime/input/` (docs/RUNE_PATCHES.md) | `PopupInput::AfterClick`: a popup the app dismisses itself after a click outside it (#389) |
 | `rune-popup-images.patch` | Lines of its own in `popup_surface.rs` and its tests, `render/upload.rs`, `native_popup.rs`, the four hosts, `window/host/draw.rs` and `tooling/headless.rs` (docs/RUNE_PATCHES.md) | Draws a popup's images from its window's textures, on the GPU device they share (#548) |
+| `rune-popup-corners.patch` | `render/surface_alpha.rs` and a line of `tooling/headless.rs` | The right colour on the corners of a popup's snap (#550) |
 | `rune-popup-headless.patch` | `tooling/args.rs`, `tooling/headless.rs`, `tooling/tests.rs`; three calls added to `popup_api.rs` | A headless run that stands in for a native host (`--popup-screen`, #389): popups placed on a virtual screen, not drawn by the window, and written by `--snap` as frames of their own (docs/RUNE_PATCHES.md) |
 
 `rune-popup-surface.patch` does not build alone. Apply it and `rune-popup-api.patch` together,

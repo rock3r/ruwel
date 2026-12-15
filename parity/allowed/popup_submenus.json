@@ -3,62 +3,6 @@
   "version": 1,
   "entries": [
     {
-      "id": "template-menu-real-submenus-java-focused-chrome-ratio",
-      "check": "pixels",
-      "target": {
-        "component": "template_menu",
-        "scene": "real_submenus_java_focused",
-        "field": "chrome_ratio"
-      },
-      "allow": {
-        "max": 0.0279
-      },
-      "reason": "The edge of a native popup window: Jewel's JDialogRenderer rounds the window's size down to whole points and cuts its content, and the oracle's capture of the anti-aliased rounded corners comes premultiplied from the window server and is divided by its alpha; Ruwel's popup keeps its half point and Rune writes straight alpha. In tooltips/label_shown, a clocked fixture whose oracle draws its tooltip in the scene frame, the oracle's tooltip is at y 54.5 and Ruwel's native one at the whole point 54. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.0253.",
-      "owner": "#550"
-    },
-    {
-      "id": "template-menu-real-submenus-kotlin-hovered-chrome-ratio",
-      "check": "pixels",
-      "target": {
-        "component": "template_menu",
-        "scene": "real_submenus_kotlin_hovered",
-        "field": "chrome_ratio"
-      },
-      "allow": {
-        "max": 0.0279
-      },
-      "reason": "The edge of a native popup window: Jewel's JDialogRenderer rounds the window's size down to whole points and cuts its content, and the oracle's capture of the anti-aliased rounded corners comes premultiplied from the window server and is divided by its alpha; Ruwel's popup keeps its half point and Rune writes straight alpha. In tooltips/label_shown, a clocked fixture whose oracle draws its tooltip in the scene frame, the oracle's tooltip is at y 54.5 and Ruwel's native one at the whole point 54. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.0253.",
-      "owner": "#550"
-    },
-    {
-      "id": "template-menu-real-submenus-nested-open-chrome-ratio",
-      "check": "pixels",
-      "target": {
-        "component": "template_menu",
-        "scene": "real_submenus_nested_open",
-        "field": "chrome_ratio"
-      },
-      "allow": {
-        "max": 0.0279
-      },
-      "reason": "The edge of a native popup window: Jewel's JDialogRenderer rounds the window's size down to whole points and cuts its content, and the oracle's capture of the anti-aliased rounded corners comes premultiplied from the window server and is divided by its alpha; Ruwel's popup keeps its half point and Rune writes straight alpha. In tooltips/label_shown, a clocked fixture whose oracle draws its tooltip in the scene frame, the oracle's tooltip is at y 54.5 and Ruwel's native one at the whole point 54. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.0253.",
-      "owner": "#550"
-    },
-    {
-      "id": "template-menu-real-submenus-template-hovered-chrome-ratio",
-      "check": "pixels",
-      "target": {
-        "component": "template_menu",
-        "scene": "real_submenus_template_hovered",
-        "field": "chrome_ratio"
-      },
-      "allow": {
-        "max": 0.0279
-      },
-      "reason": "The edge of a native popup window: Jewel's JDialogRenderer rounds the window's size down to whole points and cuts its content, and the oracle's capture of the anti-aliased rounded corners comes premultiplied from the window server and is divided by its alpha; Ruwel's popup keeps its half point and Rune writes straight alpha. In tooltips/label_shown, a clocked fixture whose oracle draws its tooltip in the scene frame, the oracle's tooltip is at y 54.5 and Ruwel's native one at the whole point 54. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.0253.",
-      "owner": "#550"
-    },
-    {
       "id": "end-dark-real-submenus-end-format-hovered-chrome-ratio",
       "check": "pixels",
       "target": {
@@ -67,9 +11,9 @@
         "field": "chrome_ratio"
       },
       "allow": {
-        "max": 0.0577
+        "max": 0.0467
       },
-      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.05239.",
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x on the test Mac in gate run 49433508543 (#550): chrome_ratio 0.0424.",
       "owner": "#388"
     },
     {
@@ -235,9 +179,9 @@
         "field": "chrome_ratio"
       },
       "allow": {
-        "max": 0.0558
+        "max": 0.0448
       },
-      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x in a report made 2026-11-22T10:59:35Z: chrome_ratio 0.05072.",
+      "reason": "Jewel draws no border in a native popup on dark macOS (JEWEL-1481, docs/JEWEL_FINDINGS.md); Ruwel draws the IntelliJ Platform's 1 pt Popup.borderColor border (popup::native_border), which falls in this control's pixels or its margin. Measured on screen at 2x on the test Mac in gate run 49433508543 (#550): chrome_ratio 0.0407.",
       "owner": "#388"
     },
     {

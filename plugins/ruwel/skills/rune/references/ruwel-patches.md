@@ -62,3 +62,4 @@ in an unpatched upstream `rune` checkout. Always note when code relies on a patc
   sRGB pixels before the mips, for Ruwel's `image::Transformation`.
 - **`rune-popup-images.patch`:** Draws images (icons, check marks, pictures) on native popup surfaces, from the
   window's own textures.
+- **`rune-popup-corners.patch`:** Writes the right colour on the anti-aliased corners of a popup's snap.

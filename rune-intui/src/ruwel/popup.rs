@@ -514,14 +514,15 @@ pub(crate) fn native_root<S: HasIx>(cx: &Cx<S>, key: &UiKey, props: PopupPropert
             ix.on_popup = if inside { ix.on_popup.saturating_add(1) } else { ix.on_popup.saturating_sub(1) };
             super::interaction::settle_native_hover(ix);
         });
-    let root = el().native_popup(key.as_str()).absolute(at[0], at[1]).child(panel);
-    // Rune 4918969f sizes an absolutely placed element with no width of its own to fit the room
-    // from its place to its parent's right edge, so a popup near the window's edge squeezed its
-    // content. A native popup isn't clipped to the window: the root's parent is a box that draws
-    // nothing and reaches a screen's width past the window's right edge, so the root takes its
-    // content's width.
-    let root = match cx.window_layout(&layer_key(key)) {
-        Some(w) => el().absolute(0.0, 0.0).size(w[2] + max.0, w[3]).child(root),
+    // Jewel rounds the window's size down too, and the window cuts the content (#550). So the root is
+    // cut to whole points, and the panel lies in a box that draws nothing and is as large as the
+    // popup may be: it keeps its content's size, where a root smaller than it would wrap its text.
+    let holder = el().absolute(0.0, 0.0).size(max.0, max.1).child(panel.absolute(0.0, 0.0));
+    let root = el().native_popup(key.as_str()).absolute(at[0], at[1]).child(holder);
+    // Until the panel is laid out, the root has no size; the view runs again in the same commit
+    // once it is.
+    let root = match cx.layout(key) {
+        Some(r) => root.size(r[2].floor().max(1.0), r[3].floor().max(1.0)),
         None => root,
     };
     // The layer goes the frame the popup closes, with no exit fade: Rune marks a popup as leaving

@@ -29,12 +29,13 @@
 # and Linux runtime-dlopen GStreamer 1.x video/audio playback and thumbnails
 # (rune-linux-video.patch). Then ImageCache::load_transformed: an app's function changes a decoded
 # image's pixels before Rune builds the mips, for Coil's Transformation (rune-image-loader.patch,
-# #709). Last, the images of a popup's surface (rune-popup-images.patch, #548).
+# #709). Then the images of a popup's surface (rune-popup-images.patch, #548). Last, the corners of
+# its snap (rune-popup-corners.patch, #550).
 set -eu
 H=$(cd "$(dirname "$0")" && pwd)
 REV=3c430c61
 # The patches applied on top of REV, in order: each is <name>.patch in the repository root.
-PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-ruwel-input rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-stepped-loops rune-whole-pixel-widths rune-focus-fallback rune-popup-headless rune-popup-outside-click rune-text-baselines rune-keeps-motion rune-keeps-enabled rune-web-animated-images rune-linux-video rune-image-loader rune-sequence-first-draw rune-sequence-end rune-menu-foreign-tail rune-skip-dropped-decodes rune-content-scales rune-popup-images"
+PATCHES="rune-on_focus_change rune-pixel-centring rune-scroll-a11y rune-ruwel-input rune-underline rune-line-trim rune-popup-surface rune-popup-api rune-popup-macos rune-popup-windows rune-popup-x11 rune-popup-wayland rune-popup-probe rune-skia-pens rune-line-boxes rune-compose-caret rune-stepped-loops rune-whole-pixel-widths rune-focus-fallback rune-popup-headless rune-popup-outside-click rune-text-baselines rune-keeps-motion rune-keeps-enabled rune-web-animated-images rune-linux-video rune-image-loader rune-sequence-first-draw rune-sequence-end rune-menu-foreign-tail rune-skip-dropped-decodes rune-content-scales rune-popup-images rune-popup-corners"
 if [ ! -e "$H/vendor/rune/.git" ]; then
   # With CRLF conversion (Git for Windows turns it on by default) the checkout would differ from
   # Rune's own files, and tools/apply_rune_patches.sh would refuse it.

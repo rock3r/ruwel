@@ -76,6 +76,34 @@ fn the_popup_is_a_native_popup_window() {
     assert!(painted(&rt).is_empty(), "closed: no native popup is left");
 }
 
+/// Jewel's `JDialogRenderer` rounds the popup window's size down to whole points and cuts its
+/// content (#550): so does the native root, around a panel that keeps its own size, with its text on
+/// one line.
+#[test]
+fn the_popup_window_is_cut_to_whole_points() {
+    fn with_padding<const QUARTERS: u32>(s: &St, cx: &mut rune::Cx<St>) -> El {
+        let t = &Theme::light();
+        let mut root = col().w_full().h_full()
+            .child(button(s, t, "open", "Open", ButtonKind::Outlined, true, |s: &mut St| { s.open = true; opened(s, "popup") }));
+        if s.open {
+            root = root.child(popup_layer(cx, "popup", PopupProperties::FOCUSABLE, handlers(),
+                PopupPlacement::Anchored { anchor: "open".into(), side: Side::Bottom, align: Align::Start, gap: 2.0 },
+                || col().padding(QUARTERS as f32 / 4.0).child(text("Another template, longer still"))));
+        }
+        root
+    }
+    // The two paddings make panels half a point apart in both directions.
+    let panels = [with_padding::<32>, with_padding::<33>].map(|view| {
+        let mut rt = runtime_with(view, (120.0, 60.0));
+        click(&mut rt, "open");
+        let (panel, window) = (rect(&rt, "popup"), painted(&rt)[0].1);
+        assert_eq!([window[0], window[1]], [panel[0], panel[1]], "the panel starts at the window's corner");
+        assert_eq!([window[2], window[3]], [panel[2].floor(), panel[3].floor()], "the window is cut to whole points: {panel:?}");
+        panel
+    });
+    assert_eq!([panels[1][2] - panels[0][2], panels[1][3] - panels[0][3]], [0.5, 0.5], "neither panel's text wraps: {panels:?}");
+}
+
 /// Below its anchor, 2 pt away, left edges aligned: `PopupPlacement::Anchored` as Rune's position.
 #[test]
 fn an_anchored_popup_goes_below_its_anchor() {

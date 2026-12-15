@@ -159,10 +159,10 @@
           88.0,
           54.0,
           103.0,
-          33.5
+          33.0
         ]
       },
-      "reason": "On Jewel 0.43 with Compose 1.13, the tooltip that showed again after the release stays at x 80 when the pointer moves (field_shown_again of field_press); Ruwel's opens at the moved pointer, x 88, as tooltip-text-field-0-43-tip-x records for the tree. The popup check compares the rectangles in field_shown_again.popups.json: Jewel [80, 54, 103, 33.5], Ruwel [88, 54, 103, 33.5], measured in the on-screen run of #435 with #438.",
+      "reason": "On Jewel 0.43 with Compose 1.13, the tooltip that showed again after the release stays at x 80 when the pointer moves (field_shown_again of field_press); Ruwel's opens at the moved pointer, x 88, as tooltip-text-field-0-43-tip-x records for the tree. The popup check compares the rectangles in field_shown_again.popups.json: Jewel [80, 54, 103, 33.5], Ruwel [88, 54, 103, 33.5], measured in the on-screen run of #435 with #438. Since #550 Ruwel cuts the native window to whole points, so its height is 33 where Jewel's tree gives 33.5: Rune [88, 54, 103, 33], Jewel [80, 54, 103, 33.5] in gate run 49433508543.",
       "owner": "#482"
     }
   ]

@@ -32,6 +32,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-skip-dropped-decodes.patch` | A native decode job holds its image weakly, and a decoder skips a job whose image nobody holds any more; `Image::wait_unless`, a wait a cancel can end (#638) |
 | `rune-content-scales.patch` | `SurfaceFit::FillWidth`, `FillHeight` and `Inside`, Compose's content scales, and a scaled image's size and offset on whole device pixels for every fit, as Compose draws a bitmap (#647) |
 | `rune-popup-images.patch` | Images on a native popup's surface, drawn from the window's own textures (#548) |
+| `rune-popup-corners.patch` | The right colour on the anti-aliased corners of a popup's snap (#550) |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -55,7 +56,8 @@ modules and to hook its input routing into the frame. `rune-popup-probe.patch` c
 too and go on after them, in that order; their sections say which. `rune-popup-headless.patch` and
 `rune-popup-outside-click.patch` go on last, in that order, and change files that earlier patches
 change too, in lines of their own; their sections say which. `rune-popup-images.patch` goes on
-after every other popup patch, as it changes lines of most of them.
+after every other popup patch, as it changes lines of most of them, and
+`rune-popup-corners.patch` after that.
 
 Since Rune fd85a132, a text's record, `TextSpec`, keeps only the fields most texts set. The rest
 wait behind `TextSpec::cold`, a `TextCold` that is made on the first write, and Rune asserts that
@@ -1493,3 +1495,18 @@ It changes lines of `rune-popup-surface.patch`, `rune-popup-api.patch`, the four
 `a_popup_on_another_display_draws_its_images_at_that_scale` and
 `a_popup_shows_an_image_that_changes_and_lets_go_of_it_when_it_closes`. Each fails without the
 part of the patch it checks.
+
+## rune-popup-corners.patch
+
+A `--popup-screen` run writes each popup's frame with straight alpha, so it divides the colours of
+the popup's anti-aliased corners by their alpha. It did so in linear light, as for a target that
+holds linear colours. By default Rune blends in sRGB (`App::srgb_blend`), and then the surface holds
+encoded colours times alpha: the corners came out too dark. A white menu's corner pixel of alpha 92
+read 148 and not 255 (#550). With this patch they are divided as they are. It changes only the
+frames of snaps, not what a window shows. The draft of the request is
+[rune-requests/POPUP_CORNERS.md](rune-requests/POPUP_CORNERS.md), not filed.
+
+It changes a line next to one of `rune-popup-images.patch`, so it goes on after it.
+
+`cargo test -p rune --lib a_popup_frames_corners_keep_the_popups_colour` in `vendor/rune` checks
+it, and fails without it.

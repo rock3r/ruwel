@@ -1,0 +1,68 @@
+diff --git a/crates/rune/src/render/surface_alpha.rs b/crates/rune/src/render/surface_alpha.rs
+index 63b01ae..9abbd57 100644
+--- a/crates/rune/src/render/surface_alpha.rs
++++ b/crates/rune/src/render/surface_alpha.rs
+@@ -19,6 +19,18 @@ pub(crate) fn straight_alpha(pixels: &mut [u8]) {
+     }
+ }
+ 
++/// [`straight_alpha`] for a target whose premultiplied colours are sRGB-encoded (`srgb_blend`): each
++/// channel was multiplied by the alpha encoded, so it is divided encoded.
++#[cfg(not(target_arch = "wasm32"))]
++pub(crate) fn straight_alpha_encoded(pixels: &mut [u8]) {
++    for pixel in pixels.chunks_exact_mut(4) {
++        let alpha = u32::from(pixel[3]);
++        for c in &mut pixel[..3] {
++            *c = (u32::from(*c) * 255 + alpha / 2).checked_div(alpha).map_or(0, |v| v.min(255) as u8);
++        }
++    }
++}
++
+ pub(crate) struct AlphaSurface {
+     pub view: wgpu::TextureView,
+     // Keeps the backing texture alive for view/bind; resize() reads its extent on non-wasm32.
+diff --git a/crates/rune/src/tooling/headless.rs b/crates/rune/src/tooling/headless.rs
+index 277186f..ff5d53a 100644
+--- a/crates/rune/src/tooling/headless.rs
++++ b/crates/rune/src/tooling/headless.rs
+@@ -674,7 +674,8 @@ fn write_popup_frames(gpu: &Gpu, window: &mut Renderer, rt: &mut crate::runtime:
+     let popups: Vec<_> = rt.popup_paints().iter().filter(|p| !p.exiting).cloned().collect();
+     for p in &popups {
+         let (mut px, (w, h)) = crate::runtime::popup_surface::render_offscreen(gpu, rt, window, p);
+-        crate::render::surface_alpha::straight_alpha(&mut px);
++        // Blended in sRGB, the surface holds encoded premultiplied colours, divided as they are.
++        if rt.srgb_blend() { crate::render::surface_alpha::straight_alpha_encoded(&mut px) } else { crate::render::surface_alpha::straight_alpha(&mut px) }
+         let file = format!("{stem}.popup.{}.png", p.name);
+         let path = dir.join(&file);
+         write_png(&path, w, h, &px).unwrap_or_else(|e| die(&format!("{}: {e}", path.display())));
+diff --git a/crates/rune/src/tooling/tests.rs b/crates/rune/src/tooling/tests.rs
+index 42f852c..4918940 100644
+--- a/crates/rune/src/tooling/tests.rs
++++ b/crates/rune/src/tooling/tests.rs
+@@ -1024,6 +1024,26 @@ fn a_popup_screen_run_writes_each_popup_as_a_frame_of_its_own() {
+     std::fs::remove_dir_all(dir).unwrap();
+ }
+ 
++/// `--popup-screen`: the anti-aliased corners of a popup keep the popup's colour in its frame, whose
++/// alpha is straight. Blended in sRGB (the default), the surface holds encoded premultiplied colours.
++#[test]
++fn a_popup_frames_corners_keep_the_popups_colour() {
++    if !crate::render::Gpu::test_adapter_available() { return; }
++    let _turn = headless_run::test_turn();
++    let dir = std::env::temp_dir().join(format!("rune-popup-corners-{}", std::process::id()));
++    std::fs::create_dir_all(&dir).unwrap();
++    let view = |_: &(), _: &mut Cx<()>| crate::el().w_full().h_full()
++        .child(crate::el().native_popup("menu").absolute(4.0, 4.0).size(30.0, 20.0).radius(8.0).fill(crate::Color::WHITE));
++    let app = crate::App::new(AppSpec::new("popups", (40.0, 30.0), || (), view));
++    let snap = dir.join("s.png");
++    headless(app, Args::parse_from(["--snap", snap.to_str().unwrap(), "--popup-screen", "1000", "--scale", "2", "--at", "0.1"].map(String::from).into()));
++    let popup = image::open(dir.join("s.popup.menu.png")).unwrap().to_rgba8();
++    let edge: Vec<_> = popup.pixels().filter(|p| p.0[3] > 0 && p.0[3] < 255).collect();
++    assert!(!edge.is_empty(), "the corners are anti-aliased");
++    assert!(edge.iter().all(|p| p.0[..3] == [255; 3]), "each is white: {edge:?}");
++    std::fs::remove_dir_all(dir).unwrap();
++}
++
+ /// `--popup-screen`: losing the focus dismisses the open popups as `ParentDeactivated`, as a
+ /// window does when another app takes the focus. The view closes the popup on that event, so the
+ /// snap after the focus loss lists no popup.

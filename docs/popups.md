@@ -114,8 +114,9 @@ the parent window:
 - **Placement:** a `PopupPositionProvider` gets the anchor's rectangle on the screen and the
   screen's size, as Jewel's native renderer gives them (`JDialogRenderer`), and its answer is not
   clipped to the window. `PopupPlacement::Anchored` becomes Rune's `PopupPosition`: below or beside
-  the anchor, flipped at the screen's edge. The popup's position is rounded down to whole points,
-  as `JDialogRenderer` rounds its window's.
+  the anchor, flipped at the screen's edge. The popup's position and size are rounded down to whole
+  points, as `JDialogRenderer` rounds its window's: the window cuts up to a point off the panel's
+  right and bottom edges, and the panel keeps its own size, so its text doesn't wrap.
 - **Border and shadow:** the popup draws no shadow in its content. The border follows the IntelliJ
   Platform's own popups (`popup::native_border`, `Theme::native_popup_border`): none on macOS in the
   light theme, 1 pt in `Popup.borderColor` on macOS in the dark theme and on Windows and Linux. Jewel
@@ -170,10 +171,6 @@ most as large as the window, so a wider popup's text wraps; and only its shield 
 it, as Rune reports nothing about it. Its own unit tests in `in_window_popup.rs` check each rule.
 
 ## What it doesn't do yet
-
-- **The edges of the popup window.** Jewel rounds its popup window's size down to whole points and
-  cuts the content; Ruwel rounds only the position, as a popup root smaller than its panel would
-  make the panel's text wrap (#550).
 
 - **Focus moving to another window of the same app.** Jewel keeps its popups open then
   (`oppositeWindow` is not null). Rune reports any focus loss of the parent window as
