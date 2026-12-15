@@ -212,7 +212,8 @@ struct Job {
     loader: ImageLoader,
 }
 
-/// The host that `request` counts against. The web's network is #637.
+/// The host that `request` counts against. None on the web, where the browser limits its own
+/// connections.
 fn host(request: &ImageRequest) -> Option<String> {
     #[cfg(not(target_arch = "wasm32"))]
     return super::http::host(request);

@@ -56,6 +56,17 @@ pub fn mime_type_from_url(url: &str) -> Option<&'static str> {
 }
 
 /// The MIME type for a file path, from its extension.
+/// Coil's `NetworkFetcher.getMimeType`: the URL's extension wins over a missing or `text/plain`
+/// content type.
+pub(super) fn mime_type(url: &str, content_type: Option<&str>) -> Option<String> {
+    let guess = match content_type {
+        None => mime_type_from_url(url),
+        Some(t) if t.starts_with("text/plain") => mime_type_from_url(url),
+        Some(_) => None,
+    };
+    guess.or_else(|| content_type.map(|t| t.split(';').next().unwrap_or(t).trim())).map(str::to_owned)
+}
+
 fn mime_type_from_path(path: &Path) -> Option<String> { path.extension().and_then(|e| e.to_str()).and_then(mime_type_from_extension).map(str::to_owned) }
 
 /// Coil 3.2.0's table, in its order (`util/mimeTypes.kt:35-173`).
@@ -531,11 +542,14 @@ impl Fetcher for ResourceFetcher {
 }
 
 /// The fetchers the loader adds after the app's, in Coil's order (`RealImageLoader.kt:300-302`).
-/// The network fetcher is last, and on native only: the web's is #637.
+/// The network fetcher is last: [`HttpFetcherFactory`](super::HttpFetcherFactory) on native, and
+/// [`WebFetcherFactory`](super::WebFetcherFactory) on the web.
 pub(crate) static BUILT_IN_FETCHERS: &[&dyn FetcherFactory] = &[
     &FileFetcherFactory,
     &BytesFetcherFactory,
     &DataUrlFetcherFactory,
     #[cfg(not(target_arch = "wasm32"))]
     &super::http::HttpFetcherFactory,
+    #[cfg(target_arch = "wasm32")]
+    &super::web_fetch::WebFetcherFactory,
 ];

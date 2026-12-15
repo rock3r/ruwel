@@ -6,12 +6,34 @@ pub use ruwel::*;
 
 /// Browser entry point: the showcase, mounted on a canvas Rune creates (WebGPU), or the image
 /// loader's browser checks when the URL asks for them (#637).
+///
+/// The app runs from a JSPI export, so that Rune's task runners can suspend a task on a promise:
+/// the image loader's network requests wait for their `fetch` so (`image::WebFetcher`). A `start`
+/// function cannot be one, since `init()` calls it without `WebAssembly.promising`; so `start`
+/// has the page call `ruwel_run` through it once `init()` is done, as the generated glue calls a
+/// JSPI export. wasm-bindgen marks JSPI experimental with a deprecation on an item of its own,
+/// which only a module-wide `allow` reaches.
 #[cfg(target_arch = "wasm32")]
-#[wasm_bindgen::prelude::wasm_bindgen(start)]
-pub fn start() {
-    if image::web_check::wanted() {
-        image::web_check::run();
-    } else {
-        showcase::run();
+mod web_entry {
+    #![allow(deprecated)]
+    use wasm_bindgen::prelude::wasm_bindgen;
+
+    #[wasm_bindgen(inline_js = "export function ruwelRunPromising(exports) { queueMicrotask(() => WebAssembly.promising(exports.ruwel_run)()); }")]
+    extern "C" {
+        #[wasm_bindgen(js_name = ruwelRunPromising)]
+        fn run_promising(exports: wasm_bindgen::JsValue);
+    }
+
+    #[wasm_bindgen(start)]
+    pub fn start() { run_promising(wasm_bindgen::exports()); }
+
+    #[wasm_bindgen(jspi)]
+    pub fn ruwel_run() {
+        rune::task::start_runners();
+        if crate::image::web_check::wanted() {
+            crate::image::web_check::run();
+        } else {
+            crate::showcase::run();
+        }
     }
 }

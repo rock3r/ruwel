@@ -1,15 +1,18 @@
-//! The image loader in a browser (#637, part 1), with local data only: the network fetcher is not
-//! on the web yet. The web build runs it instead of the showcase when the URL's hash is
-//! `#image-loader-check` or `#image-loader-frames`. `tests/web/image_loader.mjs` opens it in
-//! Chromium and reads what it writes to the console:
+//! The image loader in a browser (#637). The web build runs it instead of the showcase when the
+//! URL's hash is `#image-loader-check` or `#image-loader-frames`. `tests/web/image_loader.mjs` opens
+//! it in Chromium, with the origin of its image server (`image_server.mjs`) as `?images=ORIGIN`,
+//! and reads what it writes to the console:
 //!
 //! - `RUWEL-CHECK ok NAME` or `RUWEL-CHECK fail NAME: WHY` for each check, then `RUWEL-CHECK done`;
 //! - with `#image-loader-frames`, `RUWEL-FRAMES start KIND T` and `RUWEL-FRAMES end KIND T MS`
 //!   around the decode of a 4096 px PNG, APNG and SVG, `T` from `performance.now()`, then
 //!   `RUWEL-FRAMES done`. The script times the browser's frames between the two marks.
+//!
+//! Each network check puts a `tag` in its URL, so the script can then look at what reached the
+//! server for it: its headers, whether the browser aborted it, and how many requests there were.
 use rune::{App as RuneApp, AppSpec, Cx, El, Image, ImageCache, SurfaceFit, Waker, el};
 use super::{
-    ComponentRegistry, ImageData, ImageLoader, ImageRequest, ImageSlot, ImageState, LoadError, ResourceFetcherFactory, RuneDecoderFactory, Scale, Size,
+    CachePolicy, ComponentRegistry, ImageData, ImageLoader, ImageRequest, ImageSlot, ImageState, LoadError, ResourceFetcherFactory, RuneDecoderFactory, Scale, Size,
     SizeSpec, WakerRegistration,
 };
 use std::sync::Arc;
@@ -18,6 +21,7 @@ use std::sync::Arc;
 export function ruwelLog(line) { console.log(line); }
 export function ruwelNow() { return performance.now(); }
 export function ruwelHash() { return location.hash.slice(1); }
+export function ruwelImages() { return new URLSearchParams(location.search).get('images') ?? ''; }
 ")]
 extern "C" {
     #[wasm_bindgen(js_name = ruwelLog)]
@@ -26,6 +30,8 @@ extern "C" {
     fn now() -> f64;
     #[wasm_bindgen(js_name = ruwelHash)]
     fn hash() -> String;
+    #[wasm_bindgen(js_name = ruwelImages)]
+    fn images_origin() -> String;
 }
 
 /// The frame check's steps, in order: a 4096 px PNG, APNG and SVG through the loader, then the same
@@ -41,6 +47,15 @@ struct Check {
     slot: ImageSlot,
     expect: Expect,
     reported: bool,
+    /// Cancels the slot once this many milliseconds have passed since `started`.
+    cancel_after: Option<f64>,
+    started: f64,
+    /// A request to load in a new slot once this one succeeds, with the same expectation.
+    then: Option<ImageRequest>,
+}
+
+impl Check {
+    fn new(name: &'static str, slot: ImageSlot, expect: Expect) -> Self { Check { name, slot, expect, reported: false, cancel_after: None, started: now(), then: None } }
 }
 
 enum Expect {
@@ -48,6 +63,8 @@ enum Expect {
     Size([u32; 2]),
     /// An error.
     Error,
+    /// An error whose debug form starts with this, such as `HttpStatus(404)`.
+    ErrorLike(&'static str),
     /// A cancel.
     Cancelled,
 }
@@ -55,7 +72,9 @@ enum Expect {
 #[derive(Default)]
 struct St {
     loader: Option<ImageLoader>,
-    registration: Option<WakerRegistration>,
+    /// The loader of the network checks, with workers enough that a slow response holds up no other.
+    network: Option<ImageLoader>,
+    registrations: Vec<WakerRegistration>,
     checks: Vec<Check>,
     done: bool,
     /// The frame check: the next kind, its slot and start time, and frames left to wait.
@@ -113,9 +132,9 @@ impl St {
         let images = Arc::new(ImageCache::new(Arc::new(move || wake())));
         let components = ComponentRegistry::new()
             .add_fetcher_factory(ResourceFetcherFactory::new().add("icon", png(64, 32, [40, 160, 40])))
-            .add_decoder_factory(RuneDecoderFactory::new(images));
+            .add_decoder_factory(RuneDecoderFactory::new(images.clone()));
         let loader = ImageLoader::builder().components(components).max_workers(1).build();
-        self.registration = Some(loader.register_waker(waker.clone()));
+        self.registrations.push(loader.register_waker(waker.clone()));
         self.theme = Some(crate::ruwel::Theme::light());
         let fit = |w, h| SizeSpec::Fixed(Size::new(w, h));
         let svg_url = format!("data:image/svg+xml;utf8,{}", String::from_utf8(svg(2048)).unwrap().replace('#', "%23"));
@@ -127,26 +146,32 @@ impl St {
             ("resource_original", ImageRequest::new(ImageData::Resource("icon".into())), Expect::Size([64, 32])),
             // On the web a path is not a file: the file fetcher declines, and the request fails.
             ("path_fails_on_the_web", ImageRequest::new(std::path::PathBuf::from("/tmp/ruwel-none.png")), Expect::Error),
-            // No network fetcher yet: a URL fails, and does not hang.
-            ("url_without_network_fetcher_fails", ImageRequest::new("https://example.com/a.png"), Expect::Error),
         ]
         .into_iter()
         .map(|(name, request, expect)| {
             let slot = ImageSlot::new();
             loader.load_into(&slot, request);
-            Check { name, slot, expect, reported: false }
+            Check::new(name, slot, expect)
         })
         .collect::<Vec<_>>();
         // A request cancelled while queued (one worker, which the checks above hold).
         let slot = ImageSlot::new();
         loader.load_into(&slot, ImageRequest::new(png(10, 10, [1, 2, 3])));
         slot.cancel();
-        checks.push(Check { name: "cancel_while_queued", slot, expect: Expect::Cancelled, reported: false });
+        checks.push(Check::new("cancel_while_queued", slot, Expect::Cancelled));
         // A newer request for the slot: the older one's result is dropped, even if its decode ran.
         let slot = ImageSlot::new();
         loader.load_into(&slot, ImageRequest::new(png(30, 30, [9, 9, 9])));
         loader.load_into(&slot, ImageRequest::new(png(20, 10, [8, 8, 8])));
-        checks.push(Check { name: "newer_request_wins", slot, expect: Expect::Size([20, 10]), reported: false });
+        checks.push(Check::new("newer_request_wins", slot, Expect::Size([20, 10])));
+        let origin = images_origin();
+        if !origin.is_empty() {
+            let components = ComponentRegistry::new().add_decoder_factory(RuneDecoderFactory::new(images));
+            let network = ImageLoader::builder().components(components).max_workers(4).build();
+            self.registrations.push(network.register_waker(waker.clone()));
+            checks.extend(network_checks(&network, &origin));
+            self.network = Some(network);
+        }
         self.checks = checks;
         self.loader = Some(loader);
         if hash() == "image-loader-frames" {
@@ -161,7 +186,14 @@ impl St {
 
     /// Reports each check whose slot ended, and `done` once all have.
     fn report(&mut self) {
+        let network = self.network.as_ref();
         for check in self.checks.iter_mut().filter(|c| !c.reported) {
+            if let Some(after) = check.cancel_after
+                && now() - check.started >= after
+            {
+                check.cancel_after = None;
+                check.slot.cancel();
+            }
             let verdict = match (check.slot.state(), &check.expect) {
                 (ImageState::Success { image, .. }, Expect::Size(want)) => match (image.size(), image.error()) {
                     (_, Some(e)) => Some(Err(format!("decode failed: {e}"))),
@@ -170,10 +202,19 @@ impl St {
                     (Some(got), None) => Some(Err(format!("{got:?}, not {want:?}"))),
                 },
                 (ImageState::Error { .. }, Expect::Error) | (ImageState::Cancelled, Expect::Cancelled) => Some(Ok(())),
+                (ImageState::Error { error }, Expect::ErrorLike(want)) if describe(&error).starts_with(want) => Some(Ok(())),
                 (ImageState::Empty | ImageState::Loading { .. }, _) => None,
                 (ImageState::Error { error }, _) => Some(Err(format!("failed: {}", describe(&error)))),
                 (state, _) => Some(Err(format!("ended as {state:?}"))),
             };
+            // A check with a second request passes once that one does too, in a slot of its own.
+            if let (Some(Ok(())), Some(then), Some(network)) = (&verdict, &check.then, network) {
+                let slot = ImageSlot::new();
+                network.load_into(&slot, then.clone());
+                check.slot = slot;
+                check.then = None;
+                continue;
+            }
             if let Some(verdict) = verdict {
                 check.reported = true;
                 match verdict {
@@ -253,6 +294,70 @@ impl St {
 }
 
 fn describe(error: &LoadError) -> String { format!("{error:?}") }
+
+/// `value` for a URL's query.
+fn encode(value: &str) -> String { value.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect() }
+
+/// The checks against the image server at `origin`. `image_loader.mjs` checks what reached the
+/// server for each tag.
+fn network_checks(loader: &ImageLoader, origin: &str) -> Vec<Check> {
+    let url = |query: &str| format!("{origin}/png?{query}");
+    let start = |name, request: ImageRequest, expect| {
+        let slot = ImageSlot::new();
+        loader.load_into(&slot, request);
+        Check::new(name, slot, expect)
+    };
+    let no_memory = |request: ImageRequest| request.memory_cache_policy(CachePolicy::Disabled);
+    let mut checks = vec![
+        start("network_png", ImageRequest::new(url("c=00aa00&w=8&h=6&tag=png")), Expect::Size([8, 6])),
+        start("network_404", ImageRequest::new(format!("{origin}/status/404?tag=404")), Expect::ErrorLike("HttpStatus(404)")),
+        // The browser refuses a response without CORS headers: a fetch error, not a status.
+        start("network_cors_refused", ImageRequest::new(url("cors=0&tag=cors")), Expect::ErrorLike("Fetch(")),
+        // The request's headers reach the server, after the CORS preflight that they need.
+        start("network_headers", ImageRequest::new(url("tag=headers")).header("x-ruwel", "1"), Expect::Size([8, 8])),
+        // The page has a cookie for the server, which the fetch leaves out.
+        start("network_no_cookie", ImageRequest::new(url("cookie=1&cred=1&tag=cookie")), Expect::Size([8, 8])),
+        // A redirect to another origin (the same server as `localhost`): the browser follows it
+        // without the request's `Authorization`.
+        start(
+            "network_redirect_drops_authorization",
+            ImageRequest::new(format!("{origin}/redirect?tag=redirect&to={}", encode(&format!("{}/png?tag=redirected", origin.replace("127.0.0.1", "localhost")))))
+                .header("authorization", "Bearer secret"),
+            Expect::Size([8, 8]),
+        ),
+        // A request the policy keeps off the network fails, and sends nothing.
+        start("network_forbidden", ImageRequest::new(url("tag=forbidden")).network_cache_policy(CachePolicy::Disabled), Expect::ErrorLike("NetworkDisabled")),
+    ];
+    // Twice, one after the other, a response the browser may cache for 10 minutes. Without a
+    // partition the browser's cache answers the second (one request reaches the server); with
+    // one it may not (two requests).
+    for (name, tag, partition) in [("network_browser_cache", "shared", None), ("network_partition_no_store", "partitioned", Some("session-a"))] {
+        let mut request = no_memory(ImageRequest::new(url(&format!("serial=1&cache=max-age%3D600&tag={tag}"))));
+        if let Some(p) = partition {
+            request = request.partition(p);
+        }
+        let mut check = start(name, request.clone(), Expect::Size([8, 8]));
+        check.then = Some(request);
+        checks.push(check);
+    }
+    // Twice, with the memory cache, a redirect that varies on `Accept-Language` to a response that
+    // varies on another header and exposes it. The browser hides the redirect's `Vary`, so the
+    // second request must not reuse the first's image: two requests reach the image.
+    let to = encode("/png?tag=vary-target&serial=1&vary=x-other&expose=Vary");
+    let request = ImageRequest::new(format!("{origin}/redirect?tag=vary-redirect&vary=Accept-Language&to={to}"));
+    let mut check = start("network_redirect_vary_not_reused", request.clone(), Expect::Size([8, 8]));
+    check.then = Some(request);
+    checks.push(check);
+    // Cancelled before it starts: nothing reaches the server.
+    let early = start("network_cancel_before", ImageRequest::new(url("tag=early")), Expect::Cancelled);
+    early.slot.cancel();
+    checks.push(early);
+    // Cancelled while the server waits: the browser aborts the fetch.
+    let mut late = start("network_cancel_during", ImageRequest::new(url("delay=5000&tag=abort")), Expect::Cancelled);
+    late.cancel_after = Some(500.0);
+    checks.push(late);
+    checks
+}
 
 fn view(s: &St, _: &mut Cx<St>) -> El {
     // A spinner keeps the window drawing, so `poll` runs each frame and the frames can be timed.

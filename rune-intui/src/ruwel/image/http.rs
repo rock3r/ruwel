@@ -9,7 +9,7 @@
 //! status, the MIME type and the disk cache (#633): a stored response answers when the loader's
 //! [`HttpCachePolicy`] says so, and a new one is stored when it says so.
 use super::components::{FetchResult, Fetcher, FetcherFactory, ImageSource, SourceFetchResult, Vary};
-use super::fetch::{mime_type_from_url, scheme};
+use super::fetch::{mime_type, scheme};
 use super::http_cache::{CacheRead, CacheWrite, HttpCachePolicy, HttpHeaders, HttpMetadata, request_headers};
 use super::memory::VaryHashes;
 use super::{DiskStore, ImageLoader};
@@ -406,17 +406,6 @@ impl reqwest::dns::Resolve for SharedDns {
         let dns = self.0.clone();
         Box::pin(async move { Ok(Box::new(dns.lookup(name.as_str().to_owned()).await?.into_iter()) as reqwest::dns::Addrs) })
     }
-}
-
-/// Coil's `NetworkFetcher.getMimeType`: the URL's extension wins over a missing or `text/plain`
-/// content type.
-pub(super) fn mime_type(url: &str, content_type: Option<&str>) -> Option<String> {
-    let guess = match content_type {
-        None => mime_type_from_url(url),
-        Some(t) if t.starts_with("text/plain") => mime_type_from_url(url),
-        Some(_) => None,
-    };
-    guess.or_else(|| content_type.map(|t| t.split(';').next().unwrap_or(t).trim())).map(str::to_owned)
 }
 
 const NOT_MODIFIED: u16 = 304;

@@ -3874,6 +3874,7 @@ dependencies = [
  "fs4",
  "hickory-resolver",
  "image",
+ "js-sys",
  "lru",
  "moxcms",
  "png 0.17.16",

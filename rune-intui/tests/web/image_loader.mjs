@@ -1,7 +1,8 @@
 // The image loader's browser checks (#637, part 1). Serves the web build in ../../out/web (make it
 // with ./web.sh), opens `#image-loader-check` and `#image-loader-frames` in headless Chromium, and
 // fails unless every check passes. It also starts the scripted image server of image_server.mjs on
-// a second origin, and gives the page that origin as `?images=ORIGIN`, for the network checks. It prints the longest frame while a 4096 px PNG, APNG and SVG
+// a second origin, and gives the page that origin as `?images=ORIGIN`, for the network checks.
+// Then it checks what reached that server for each check's tag (see web_check.rs). It prints the longest frame while a 4096 px PNG, APNG and SVG
 // decode, measured with requestAnimationFrame.
 //
 // Needs Playwright and its Chromium, as Rune's scripts/web-smoke.mjs does. Point
@@ -37,6 +38,8 @@ function serve() {
 // Opens `hash` and resolves with the page's RUWEL lines once `last` arrives.
 async function run(browser, origin, images, hash, last, timeoutMs) {
     const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+    // A cookie for the image server, which a fetch with credentials would send.
+    await page.context().addCookies([{ name: 'colour', value: '00ff00', url: images.origin }]);
     // Every frame's start time, from the first script on.
     await page.addInitScript(() => {
         window.__frames = [];
@@ -66,6 +69,30 @@ async function run(browser, origin, images, hash, last, timeoutMs) {
     return { lines, frames };
 }
 
+// What must have reached the image server for each tag of the network checks.
+const SERVER_CHECKS = {
+    png: (r) => r.length === 1 || `${r.length} requests`,
+    headers: (r) => r[0]?.headers['x-ruwel'] === '1' || `x-ruwel: ${r[0]?.headers['x-ruwel']}`,
+    cookie: (r) => (r.length === 1 && r[0].headers.cookie === undefined) || `cookie: ${r[0]?.headers.cookie}`,
+    forbidden: (r) => r.length === 0 || `${r.length} requests`,
+    shared: (r) => r.length === 1 || `${r.length} requests, not 1: the browser's cache did not answer the second`,
+    partitioned: (r) => r.length === 2 || `${r.length} requests, not 2: the browser's cache answered a request with a partition`,
+    early: (r) => r.length === 0 || `${r.length} requests`,
+    'vary-target': (r) => r.length === 2 || `${r.length} requests, not 2: the memory cache reused a response behind a redirect that varies`,
+    redirect: (r) => r[0]?.headers.authorization === 'Bearer secret' || `authorization: ${r[0]?.headers.authorization}`,
+    redirected: (r) => (r.length === 1 && r[0].headers.authorization === undefined) || `${r.length} requests, authorization: ${r[0]?.headers.authorization}`,
+    abort: (r) => (r.length === 1 && r[0].aborted) || `${r.length} requests, aborted: ${r[0]?.aborted}`,
+};
+
+function serverVerdicts(requests) {
+    const lines = [];
+    for (const [tag, check] of Object.entries(SERVER_CHECKS)) {
+        const verdict = check(requests.filter((r) => r.query.tag === tag && r.method === 'GET'));
+        lines.push(verdict === true ? `RUWEL-SERVER ok ${tag}` : `RUWEL-SERVER fail ${tag}: ${verdict}`);
+    }
+    return lines;
+}
+
 // The longest gap between two frames that overlaps the decode from `start` to `end`.
 function longestFrame(frames, start, end) {
     let longest = 0;
@@ -86,6 +113,12 @@ try {
     for (const line of checks.lines) {
         console.log(line);
         if (line.startsWith('RUWEL-CHECK fail')) failed = true;
+    }
+    // The aborted request's server side ends when the browser closes the connection.
+    await new Promise((ok) => setTimeout(ok, 200));
+    for (const line of serverVerdicts(images.requests())) {
+        console.log(line);
+        if (line.includes(' fail ')) failed = true;
     }
     const timed = await run(browser, origin, images, 'image-loader-frames', 'RUWEL-FRAMES done', 120_000);
     const starts = new Map();

@@ -364,7 +364,7 @@ fn a_forbidden_network_sends_nothing() {
 /// content type.
 #[test]
 fn the_mime_type_comes_from_the_response_and_then_from_the_url() {
-    use super::super::http::mime_type;
+    use super::super::fetch::mime_type;
     for (url, content_type, want) in [
         ("http://a/b.png", Some("image/svg+xml; charset=utf-8"), Some("image/svg+xml")),
         ("http://a/b.svg?x", Some("text/plain; charset=utf-8"), Some("image/svg+xml")),

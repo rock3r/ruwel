@@ -33,10 +33,10 @@ The code is in `rune-intui/src/ruwel/image/`. Later issues add the rest:
 | Issue | Adds |
 | --- | --- |
 | [#647](https://github.com/rock3r/ruwel/issues/647) | `async_image`'s content scales, alignment and tint, and what an element with no size of its own loads |
-| [#637](https://github.com/rock3r/ruwel/issues/637) | The browser's `fetch` for network data on the web, and `async_image` there; [the web build](#on-the-web) with local data is here |
+| [#637](https://github.com/rock3r/ruwel/issues/637) | `async_image` and the showcase's Images page on the web, lists of widths, and the rendering checks; [the web build](#on-the-web) and [its network fetcher](#the-network-on-the-web) are here |
 
 The loader has built-in fetchers for files, bytes and `data:` URLs (see [Local data](#local-data)),
-and on native for `http(s)` URLs (see [Remote images](#remote-images)). The one built-in decoder
+and for `http(s)` URLs (see [Remote images](#remote-images)). The one built-in decoder
 is the `RuneDecoderFactory`, which an app adds to its components. The loader has a memory cache of 64 MiB by default, and default
 keyers for URLs, files, bytes and resources.
 
@@ -196,9 +196,10 @@ request. A request with it does not take the [fast path](#the-fast-path).
 
 ### Remote images
 
-On native, the loader loads `http(s)` URLs. An image from the network has the data source
-`Network`. The request's method, headers and body go to the server. On the web, remote images
-come with #637.
+The loader loads `http(s)` URLs. An image from the network has the data source `Network`. The
+request's method, headers and body go to the server. On the web the browser's `fetch` sends them,
+with the rules in [The network on the web](#the-network-on-the-web); `HttpSettings` and the disk
+cache below are native only.
 
 `HttpSettings` sets how a loader uses the network:
 
@@ -934,11 +935,54 @@ worker is a task that runs on the browser's thread after the current event. `exe
 
 - Bytes, `data:` URLs and the app's resources load as on native, at the same sizes (#628).
 - A file path is not a file in a browser. The file fetcher declines it, and the request fails.
-- There is no network fetcher on the web yet, so a URL fails.
+- `http(s)` URLs load with the browser's `fetch`, through `WebFetcherFactory` (below).
 - A slot can report `Success` while Rune still decodes the image: its size is `None` until then.
   Rune wakes the cache's waker when the image is ready.
 - A cancel stops a request that has not run. Once Rune decodes, the decode cannot stop; a newer
   request for the slot drops the older one's result.
+
+#### The network on the web
+
+`WebFetcherFactory` is the web's network fetcher, in place of `HttpFetcherFactory`. It runs in a
+loader task, starts a `fetch`, and waits for the response with `rune::task::wait`, which suspends
+the task's fiber while the page goes on. That needs WebAssembly JS Promise Integration (JSPI),
+which Chromium has from version 137, and Rune's task runners. Ruwel's web entry starts them
+(`rune-intui/src/lib.rs`). An app with its own entry calls `rune::task::start_runners()` from a
+`#[wasm_bindgen(jspi)]` export. Without JSPI or the runners, a network request fails at once with
+a `LoadError::Fetch` that says so.
+
+What the browser's `fetch` gets, and what differs from Coil's network fetcher on the web (Ktor
+3.1.0's JS engine, which leaves `credentials` and `cache` at the browser's defaults):
+
+- **Method, headers and body** are the request's. A header that needs it gets a CORS preflight.
+  A server that sends no CORS headers for the page's origin gets a refused response, which fails
+  with a `LoadError::Fetch`.
+- **No cookies.** Each `fetch` has `credentials: "omit"`. Coil sends the page's cookies to its own
+  origin (`same-origin`). Ruwel leaves them out, because its caches cannot see them and would
+  share one user's image with another.
+- **No browser cache for a partition.** A request with a partition, from the app or from a private
+  header, has `cache: "no-store"`, so the browser's HTTP cache cannot answer it with another
+  user's response. Other requests use the browser's cache as usual. Coil uses it for every
+  request.
+- **`Vary`.** The browser shows a cross-origin response's `Vary` only when the server lists it in
+  `Access-Control-Expose-Headers`, and never shows the `Vary` of a redirect it followed. A
+  response whose `Vary` the page cannot read, cross-origin or behind a redirect, might vary on
+  anything, so the memory cache does not reuse it: an equal request fetches and decodes
+  again. Without a partition the browser's HTTP cache usually serves the bytes, so the cost is
+  mostly the decode. A server you control can lift this with
+  `Access-Control-Expose-Headers: Vary`: the memory cache then reuses its images as on native,
+  unless they come through a redirect.
+- **Redirects.** The browser follows them, and drops `Authorization` on a redirect to another
+  origin. A request with another private header has `redirect: "error"`, so a redirect fails it,
+  since the browser would send that header on to the new origin.
+- **Cancel.** A cancel aborts the `fetch` through its `AbortController`, also while the response
+  arrives, and the slot reports `Cancelled`.
+- **Status.** A status other than 2xx fails with `LoadError::HttpStatus`. Every result reports
+  `DataSource::Network`: the web has no disk cache.
+- **Not on the web:** `HttpSettings` (timeouts, the response size limit, proxies, DNS and
+  certificates are the browser's), the disk cache and the per-host limits.
+
+#### Decoding on the web
 
 Rune decodes a PNG, an APNG and an SVG on the browser's thread, in one piece, so no frame draws
 while it runs. Measured in headless Chrome 158 on an Apple M1 Max, a frame every 16.7 ms
@@ -968,7 +1012,10 @@ The script also starts `rune-intui/tests/web/image_server.mjs` on a second origi
 the page as `?images=ORIGIN`, so the network checks fetch cross-origin, under CORS. The server
 answers with PNGs of a given size and colour, statuses, redirects and a login cookie. Each request
 can be delayed, and can carry or leave out CORS, `Vary` and `Cache-Control` headers. The server
-records every request it gets, with its headers, and marks a request the client aborted. Its own
+records every request it gets, with its headers, and marks a request the client aborted. After the
+checks, the script looks at what reached the server for each network check: the headers, no
+cookie, two requests for a partition, an abort on a cancel, and nothing for a request the policy
+forbids or that was cancelled before it ran. Its own
 tests run with `node --test rune-intui/tests/web/`.
 
 ### The showcase page
@@ -1559,6 +1606,10 @@ The measurement was on native only. The prototype and the benchmark are on the u
 | The file fetcher reads the whole file in the fetch step, so a missing file fails there, after `fetchStart`. Coil opens the file in the decoder, so its error comes after `decodeStart` | Ruwel's decoders take bytes; a missing file is the fetcher's error, with `is_not_found` | #630 |
 | Embedded resources come from a table the app gives, with the `Memory` data source. Coil on the JVM reads Compose resources from the app's jar (`JarFileFetcher`), with `DISK` | A Rust app embeds its images in its binary | #630 |
 | On the web, the file fetcher declines. Coil reads files on every platform | A path on the web is a URL that the browser fetches | #637 |
+| On the web, `fetch` sends no cookies (`credentials: "omit"`). Coil's Ktor engine leaves the browser's default, which sends them to the page's own origin | The caches cannot see cookies, so they would share one user's image with another | #637 |
+| On the web, a request with a partition skips the browser's HTTP cache (`cache: "no-store"`). Coil uses that cache for every request | The browser's cache does not know the partition, and could answer one user with another's response | #637 |
+| On the web, the memory cache does not reuse a cross-origin response whose `Vary` the browser hides. Coil keys only by URL | Such a response might vary on anything, as `Vary: *` does | #637 |
+| On the web, a request with a private header other than `Authorization`, `Cookie` or `Proxy-Authorization` fails on a redirect. Coil follows it | The browser would send that header on to another origin, which native Ruwel never does | #637 |
 | Requests with private headers, or with a partition, never share a memory cache entry with other requests. A non-`GET` request, or one with a body, is not cached unless it gives its own key. A response with `Vary` is reused only for equal header hashes. Coil keys only by URL | Two users' requests for the same URL must not share a cached image (#625, "Request identity and isolation") | #627 |
 | A memory cache hit shows in the first frame only on the fast path. Otherwise it shows after a worker runs | A view must not wait for the queue, and must not run user code | #627 |
 | The weak level keeps one value for each key, and drops dead entries every 10 writes. Coil's weak cache can keep several images for one key | One value is enough without hardware bitmaps or several sizes in flight | #627 |

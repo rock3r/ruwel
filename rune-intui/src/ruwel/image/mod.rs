@@ -13,7 +13,7 @@
 //! its slot and wakes every registered window. The [`RuneDecoder`] decodes each image at the size
 //! its request needs ([`sizing`], #628). The memory cache (#627) keeps decoded images by key and
 //! partition. The fetchers for files, bytes, `data:` URLs and resources (#630) need no network;
-//! [`HttpFetcher`] (#631) loads `http(s)` URLs on native.
+//! `HttpFetcher` (#631) loads `http(s)` URLs on native, and `WebFetcher` (#637) on the web.
 //! See `docs/image-loading.md`.
 mod async_image;
 mod components;
@@ -35,6 +35,8 @@ mod request;
 mod result;
 #[cfg(target_arch = "wasm32")]
 pub mod web_check;
+#[cfg(target_arch = "wasm32")]
+mod web_fetch;
 pub mod sizing;
 mod slot;
 mod source;
@@ -55,6 +57,8 @@ pub use fetch::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use http::{HttpFetcher, HttpFetcherFactory, HttpSettings};
+#[cfg(target_arch = "wasm32")]
+pub use web_fetch::{WebFetcher, WebFetcherFactory};
 #[cfg(not(target_arch = "wasm32"))]
 pub use http_cache::{CacheRead, CacheWrite, HttpCachePolicy, HttpHeaders, HttpMetadata, request_headers};
 pub use flight::InFlight;

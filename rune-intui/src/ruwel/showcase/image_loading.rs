@@ -840,7 +840,7 @@ pub fn page<S: HasIx>(s: &S, state: &ImageLoadingState, t: &Theme, get: fn(&mut 
         flights = flights.child(text(line).font(t.body()).rounded_lines().trim_lines().color(t.content_color));
     }
     let web = cfg!(target_arch = "wasm32");
-    let network = if web { "Network: the loader does not load remote images on the web yet." } else { "Network: the button loads a WebP, an SVG behind a redirect, and an image that is missing, from gstatic.com and rust-lang.org." };
+    let network = if web { "Network: off on the web. gstatic.com and rust-lang.org do not let other sites read their images (no CORS headers), so the browser would refuse them." } else { "Network: the button loads a WebP, an SVG behind a redirect, and an image that is missing, from gstatic.com and rust-lang.org." };
     let loading = state.is_loading();
     let buttons = row().gap(8.0)
         .child(button_tx(s, t, "sc_img_load", "Load", ButtonKind::Default, true, move |s: &mut S, tx| {
