@@ -795,9 +795,8 @@ fn a_new_window_scale_loads_nothing() {
 }
 
 /// #647: an element with a height and no width of its own, in a row that scrolls, loads at the
-/// source's own width (oracle `CoilResizeTest.anUnboundedAxisIsUndefined`). Inside a row of its
-/// own, Rune lays it out 0 wide and gives `on_layout` no constraints, so a zero axis next to a
-/// sized one is undefined. Before, it waited for a size forever.
+/// source's own width (oracle `CoilResizeTest.anUnboundedAxisIsUndefined`): the row that scrolls
+/// leaves its width unbounded (`Tx::layout_bounds`, #743). Before, it waited for a size forever.
 #[test]
 fn an_element_laid_out_with_no_width_loads_at_the_source_width() {
     let rig = Rig::new(4);
@@ -824,4 +823,57 @@ fn an_element_laid_out_with_no_width_loads_at_the_source_width() {
         matches!(slot.state_for(undefined_by_80), Some(ImageState::Success { .. }))
     });
     assert_eq!((fetches(&rig), shows(&slot)), (1, 1));
+}
+
+/// #743: an axis loads as Coil's `ConstraintsSizeResolver` loads it, from how Compose would bound
+/// it (Rune's `Tx::layout_bounds`), whatever width the layout gives it. Measured on Coil 3.3.0 in
+/// `CoilResizeTest.anUnboundedAxisIsUndefined`: an image straight inside a row that scrolls loads
+/// at the source's width, though Rune lays it out as wide as the row; a box fixed at 0 × 40 waits
+/// for a size. An image with no width of its own in a bounded row, which Rune lays out 0 wide,
+/// loads at the source's width too: Coil loads it at the width left in the row, which Rune's layout
+/// does not know (docs/image-loading.md).
+#[test]
+fn an_axis_loads_as_compose_bounds_it() {
+    struct Case {
+        loader: ImageLoader,
+        presentation: ImagePresentation,
+        case: usize,
+    }
+    let undefined_by_80 = Some(Size { width: Dimension::Undefined, height: Dimension::Pixels(80) });
+    for (case, want) in [(0, undefined_by_80), (1, None), (2, undefined_by_80)] {
+        let rig = Rig::new(4);
+        rig.gate.release();
+        let slot = ImageSlot::new();
+        let reg = waker(&rig.loader);
+        let state = Case { loader: rig.loader.clone(), presentation: slot.presentation(&reg), case };
+        let mut rt = crate::ruwel::fonts::runtime(
+            state,
+            |s: &Case, _: &mut Cx<Case>| {
+                let image = async_image(&s.loader, &s.presentation, &from_layout()).build().h(40.0);
+                view_pass(|| match s.case {
+                    0 => rune::row().w(200.0).scroll_x().child(image),
+                    1 => rune::el().child(image.w(0.0)),
+                    _ => rune::row().w(200.0).child(rune::el().w(50.0).h(40.0)).child(image),
+                })
+            },
+            (400.0, 400.0),
+            Env::new(false, 2.0),
+        );
+        match want {
+            Some(size) => {
+                eventually("the load", || {
+                    rt.frame(1.0 / 60.0);
+                    matches!(slot.state_for(size), Some(ImageState::Success { .. }))
+                });
+                assert_eq!((fetches(&rig), shows(&slot)), (1, 1), "case {case}");
+            }
+            None => {
+                for _ in 0..5 {
+                    rt.frame(1.0 / 60.0);
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                assert_eq!((fetches(&rig), shows(&slot)), (0, 0), "case {case} waits for a size");
+            }
+        }
+    }
 }

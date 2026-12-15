@@ -755,9 +755,12 @@ async_image(&s.loader, &s.presentation, &request)
   a request fixes the size: an element of no size waits for one, also for a new request after it
   shrank to nothing, and later sizes or window scales load nothing. A new request in the same update
   as a resize loads at the size of before, since the view runs before layout. So an element that grows after its image loads shows that image scaled up and
-  softer. To load it at the new size, call `slot.restart()` or make another request. An element laid out 0
-  on one axis and sized on the other loads at the source's own size on that axis, as Coil loads an
-  axis with no bound. The oracle's `CoilResizeTest` checks the behaviour that Ruwel copies.
+  softer. To load it at the new size, call `slot.restart()` or make another request. Each axis
+  loads as Compose's constraints would bound it, which Rune's `Tx::layout_bounds` gives (#743).
+  An axis that a scroll viewport leaves unbounded loads at the source's own size, as Coil loads an
+  axis with no bound, even when layout makes the element as wide as the row. A size fixed on the
+  element itself loads at that size, and at 0 the element waits, as in Coil. The oracle's
+  `CoilResizeTest` checks the behaviour that Ruwel copies.
 - **Content scale.** `.content_scale(ContentScale::…)` takes Compose's seven content scales: `Fit`
   (the default, or `Crop` for a request with `Scale::Fill`), `Crop`, `FillBounds`, `FillWidth`,
   `FillHeight`, `Inside` and `None`. `.alignment(horizontal, vertical)` places an image smaller than
@@ -1588,7 +1591,7 @@ The measurement was on native only. The prototype and the benchmark are on the u
 | Data is an `ImageData` enum. Components check the data themselves, where Coil filters by class first | Rust has no runtime class. `ImageData::Custom` holds any other type | #626 |
 | A request's equality leaves out its listener, and compares its own factories by `Arc` or by a declared identity | A view builds the request again on each run. A new closure must not start a new load | #626 |
 | The size resolves at once. `SizeSpec::FromLayout` carries the size the view measured; Coil's `ConstraintsSizeResolver` suspends until layout | The view measures before it makes the request | #647 |
-| An axis is undefined when layout makes it 0 and the other axis has a size. Coil makes an axis undefined when its constraint has no bound. So a box fixed at 0 by 40 loads, where Coil waits; an element with no width of its own in a bounded row, or straight inside a row that scrolls, loads at the width layout gives it, or at the source's width if that is 0, where Coil loads at the width left or undefined | Rune gives `on_layout` the element's rect, not its constraints. A Rune patch that shows them (#743) removes these differences, and the memory a large image decoded whole costs | #647 |
+| An element with no width of its own in a bounded row, which layout makes 0 wide, loads at the source's width. Coil loads it at the width left in the row. A wide image then decodes larger: a 12000 × 1200 PNG 80 px high decodes at 800 × 80 px (256 KB), where Coil's 150 px left in the row decode 150 × 15 px (9 KB) | Rune's layout has no width left in a row: taffy gives a row's child the row's whole width (#743) | #743 |
 | Exact precision never decodes more pixels than a raster source has. Coil scales up. The image scales up when it draws | Rune's `load_scaled` never scales a raster up | #628 |
 | The shorter side is rounded. Coil truncates it, so it can be 1 px smaller | Rune's `scaled_dimensions` and SVG rasterizer round | #628 |
 | An SVG whose view box has another aspect ratio than its width and height draws with the width and height's ratio. Coil uses the view box's | Rune rasterizes the document at its own size | #628 |

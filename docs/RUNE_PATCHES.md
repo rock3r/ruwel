@@ -33,6 +33,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-content-scales.patch` | `SurfaceFit::FillWidth`, `FillHeight` and `Inside`, Compose's content scales, and a scaled image's size and offset on whole device pixels for every fit, as Compose draws a bitmap (#647) |
 | `rune-popup-images.patch` | Images on a native popup's surface, drawn from the window's own textures (#548) |
 | `rune-popup-corners.patch` | The right colour on the anti-aliased corners of a popup's snap (#550) |
+| `rune-layout-bounds.patch` | `Tx::layout_bounds` in `El::on_layout`: whether each axis is fixed, bounded or left unbounded by a scroll viewport, as Compose's constraints would say (#743) |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -1510,3 +1511,37 @@ It changes a line next to one of `rune-popup-images.patch`, so it goes on after 
 
 `cargo test -p rune --lib a_popup_frames_corners_keep_the_popups_colour` in `vendor/rune` checks
 it, and fails without it.
+
+## rune-layout-bounds.patch
+
+Coil loads an image at the size Compose's constraints give it: an axis with no bound, such as the
+width of an image straight inside a `horizontalScroll` row, at the source's own size, and a fixed
+size of 0 not at all until it changes. Rune 3c430c61 gives an `El::on_layout` handler the laid-out
+rect only, and the rect can't tell those cases apart: an image straight inside a 200 pt `scroll_x`
+row and an image with `w_full` in a 200 pt row are both laid out 200 wide. Taffy's available space
+doesn't either: it gives a scroll container's children the container's own size, as a definite
+space. Ruwel can't see an element's ancestors or its scroll viewport from a view or a handler
+(#743). The draft of the request is [rune-requests/LAYOUT_BOUNDS.md](rune-requests/LAYOUT_BOUNDS.md),
+not filed.
+
+- `crates/rune/src/el/layout_watch.rs`: `LayoutBound`, `Fixed`, `Bounded` or `Unbounded`, exported
+  as `rune::LayoutBound`.
+- `crates/rune/src/el/tx.rs`: `Tx::layout_bounds`, the width's and the height's bound, set while an
+  `on_layout` handler runs and `Bounded` elsewhere.
+- `crates/rune/src/runtime/layout_read/reports.rs`: `layout_bounds` gives an axis `Fixed` when the
+  element's own size on it is a length, `Unbounded` when, walking up, a scroll viewport on the axis
+  comes before any length size or maximum (`El::max_w`, `El::max_h`) on the element or an
+  ancestor, and `Bounded` otherwise, as Compose's `widthIn(max)` gives a finite maximum. `on_layout` runs
+  again when the bounds change and the rect doesn't. The walk runs only for elements with an
+  `on_layout` handler, once per layout report.
+- `crates/rune/src/runtime/commit.rs` and `crates/rune/src/runtime/input/action.rs`: the bounds last
+  sent are kept next to the rect, and the `on_layout` dispatch sets them on the `Tx`.
+- `crates/rune/tests/integration/layout_bounds.rs`: `layout_bounds_follow_the_element_and_its_ancestors`
+  and `on_layout_runs_again_when_the_bounds_change` fail without the patch.
+
+An element with no width of its own in a bounded row gets `Bounded` and a laid-out width of 0, as
+taffy has no width left in a row to give it. Compose gives it the width left, so Coil loads it
+there; Ruwel loads it at the source's width (docs/image-loading.md, differences from Coil).
+
+It changes files that `rune-ruwel-input.patch`, `rune-popup-probe.patch`, `rune-popup-api.patch`
+and `rune-sequence-end.patch` change too, in lines of its own, and goes on last.

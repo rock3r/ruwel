@@ -15,7 +15,7 @@ use super::loader::ImageLoader;
 use super::request::{Dimension, ImageRequest, Scale, Size, SizeSpec};
 use super::result::{DataSource, LoadError};
 use super::slot::{ImageSlot, ImageState, SlotInner, SlotSnapshot};
-use rune::{Align, Beat, El, Easing, Image, ImageId, Sequence, StepPosition, SurfaceFit, Tx, el};
+use rune::{Align, Beat, El, Easing, Image, ImageId, LayoutBound, Sequence, StepPosition, SurfaceFit, Tx, el};
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -638,12 +638,22 @@ impl AsyncImage {
             e = e.on_layout_any(move |[_, _, w, h], tx| {
                 let px = |points: f32| (points * tx.scale()).round() as u32;
                 let (w, h) = (px(w), px(h));
-                // Coil loads an axis with no bound at the source's size. Rune gives `on_layout` no
-                // constraints and lays such an axis out 0 wide, so a zero axis next to a sized one
-                // is undefined; with both 0, the element waits for a size, as in Coil.
-                let side = |v: u32, other: u32| if v == 0 && other > 0 { Dimension::Undefined } else { Dimension::Pixels(v) };
+                // Coil loads an axis as Compose's constraints bound it (`ConstraintsSizeResolver`):
+                // an unbounded one at the source's size, a bounded one at its size, and with a
+                // size of 0 it waits. Rune's `layout_bounds` says how Compose would bound each
+                // axis. A bounded axis laid out 0 wide, with no size of its own in a row, loads at
+                // the source's size: Coil gives it the width left in the row, which Rune's layout
+                // doesn't know.
+                let [bw, bh] = tx.layout_bounds();
+                let side = |v: u32, other: u32, bound: LayoutBound| match bound {
+                    LayoutBound::Unbounded => Dimension::Undefined,
+                    LayoutBound::Bounded if v == 0 && other > 0 => Dimension::Undefined,
+                    _ => Dimension::Pixels(v),
+                };
+                let size = Size { width: side(w, h, bw), height: side(h, w, bh) };
+                let waits = size.width == Dimension::Pixels(0) || size.height == Dimension::Pixels(0);
                 match presentation.upgrade() {
-                    Some(p) if w > 0 || h > 0 => p.measure(Size { width: side(w, h), height: side(h, w) }, tx),
+                    Some(p) if !waits => p.measure(size, tx),
                     Some(p) => p.unmeasure(tx),
                     None => tx.live_only(),
                 }
