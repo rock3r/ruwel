@@ -36,6 +36,9 @@ struct App {
     ix: Ix,
     /// The menu bar, the system's on macOS (#540).
     menu_bar: MenuBarState<App>,
+    /// The Menus page's own bar, in the window on every platform.
+    sample_bar: MenuBarState<App>,
+    sample_toolbar: bool,
     icons: Option<Icons>,
     mode: Mode,
     section: usize,
@@ -191,7 +194,7 @@ struct Task { id: u32, name: String, done: bool }
 
 impl Default for App {
     fn default() -> Self {
-        App { ix: Ix::tracking_activation(), menu_bar: MenuBarState::default(), icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], styled_check: false, matched_check: true, reveal: Default::default(), animated: Default::default(), reveal_logs: false, switched: true, choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, opened_file: None,
+        App { ix: Ix::tracking_activation(), menu_bar: MenuBarState::default(), sample_bar: MenuBarState::default(), sample_toolbar: true, icons: None, mode: Mode::Light, section: 0, clicks: 0, checks: [true, false, false], styled_check: false, matched_check: true, reveal: Default::default(), animated: Default::default(), reveal_logs: false, switched: true, choice: 0, bare_choice: 0, view: 0, pinned: false, action_view: 0, action_pinned: true, period: 0, chip_bold: true, segment: 0, volume: 40.0, zoom: 0.5, link_clicks: 0, opened_file: None,
               name: TextEdit::new(""), text_menu: Default::default(), locked: TextEdit::new("Disabled value"), read_only: TextEdit::new("Selectable text"), email: TextEdit::new("name.example.com"), email_sent: None, filter: TextEdit::new("menu"), search: TextEdit::new(""), history_asks: 0, history_open: false, search_clears: 0, notes: TextEdit::new("Return breaks the line.\nTab types a tab."), notes_changes: 0, warned: TextEdit::new("Unusual value"), query: TextEdit::new("gcu"), deferred: icons::slow_icon(), split: 0.4, scrolls: Scrolls::default(), tab: [0, 0], open_tabs: (0..8).collect(),
               files: showcase_files(), branches: showcase_branches(), project: showcase_project(), opened: None, menu_open: false, picked: None, edit: Default::default(), edit_picked: None,
               ctx_at: None, ctx_menu: Default::default(), ctx_picked: None, got_it_open: false, got_it_picked: None, got_it_timed_open: false, got_it_timed: Default::default(), got_it_rich_open: false, got_it_rich: [true, true, false, false, true, false, true],
@@ -302,7 +305,7 @@ const NOTES_KEYS: ScrollKeys = ScrollKeys { container: crate::ruwel::UiKey::lit(
 
 /// The page of the section shown. `edit_button` is the Menus page's Edit button, which `page`
 /// builds with its menu (`edit_menu_button`).
-fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>) -> El {
+fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>, sample_bar: Option<El>) -> El {
     let body = col().gap(12.0);
     // The window's icons exist from setup on; before it, the checkboxes and radios draw empty cells.
     let none;
@@ -492,7 +495,7 @@ fn demo(s: &App, cx: &Cx<App>, t: &Theme, scale: f32, edit_button: Option<El>) -
         19 => speed_search_page(s, cx, t, scale, body),
         POPUPS => popups_page(s, t, body),
         COMBO_BOXES => combo_boxes_page(s, t, scale, body),
-        MENUS => menus_page(s, t, body, edit_button),
+        MENUS => menus_page(s, t, body, edit_button, sample_bar),
         SPLIT_BUTTONS => split_buttons_page(s, cx, t, body),
         TOOLTIPS => tooltips_page(s, t, icons, scale, body),
         CONTEXT_MENUS => context_menus_page(s, cx, t, body),
@@ -650,7 +653,7 @@ const LEFT_INSET: f32 = if cfg!(target_os = "macos") { 80.0 } else { 8.0 };
 /// Jewel's DecoratedWindow title bar: 40 dp, a project-colour gradient from x = -100 to 400 dp,
 /// a dropdown on the left, the title centred on the whole window, icon buttons on the right. The
 /// background follows window activation (see `ruwel::title_bar`).
-fn title_bar(s: &App, t: &Theme, scale: f32) -> El {
+fn title_bar(s: &App, t: &Theme, scale: f32, menu_bar: Option<El>) -> El {
     let tb = &t.title_bar;
     let (m, d) = (&tb.metrics, &tb.dropdown_style);
     // What Jewel's title bar provides to its content in this window state: the content colour and
@@ -686,6 +689,7 @@ fn title_bar(s: &App, t: &Theme, scale: f32) -> El {
         .child(row().absolute(0.0, 0.0).w_full().h(h).center().inert()
             .child(text("Ruwel showcase").font(t.body()).rounded_lines().trim_lines().color(scope.content)))
         .child(dropdown)
+        .children(menu_bar)
         .child(el().grow(1.0))
         .child(row().size(h, h).center().child(theme)))
 }
@@ -718,12 +722,40 @@ fn menu_bar(s: &App) -> Vec<BarMenu<App>> {
     ])]
 }
 
+/// The Menus page's menu bar: a disabled menu, a submenu, a check mark and a shortcut.
+fn sample_bar(s: &App) -> Vec<BarMenu<App>> {
+    let item = |key, title, pick: &'static str| BarItem::new(key, title, move |s: &mut App| s.edit_picked = Some(pick));
+    vec![
+        BarMenu::new("File", vec![
+            BarEntry::Item(item("sample_new", "New", "New").shortcut("mod+shift+k".parse().expect("a shortcut"))),
+            BarEntry::Submenu(BarMenu::new("Open Recent", vec![
+                BarEntry::Item(item("sample_recent", "ruwel", "Open Recent")),
+            ])),
+            BarEntry::Separator,
+            BarEntry::Item(item("sample_save", "Save", "Save").enabled(false)),
+        ]),
+        BarMenu::new("View", vec![
+            BarEntry::Item(BarItem::new("sample_toolbar", "Toolbar", |s: &mut App| s.sample_toolbar = !s.sample_toolbar).checked(s.sample_toolbar)),
+            BarEntry::Item(item("sample_zoom", "Zoom In", "Zoom In")),
+        ]),
+        BarMenu::new("Run", vec![BarEntry::Item(item("sample_run", "Run", "Run"))]).enabled(false),
+    ]
+}
+
+fn bar_parts(bar: Option<super::menu_bar::WindowBar>) -> (Option<El>, Option<El>) { bar.map_or((None, None), |b| (Some(b.bar), b.menu)) }
+
 fn page(s: &App, cx: &mut Cx<App>) -> El {
     s.menu_bar.show(menu_bar(s));
     let t = &theme(s.mode);
     let panel = t.global_colors.panel_background;
     let scale = cx.env().scale;
-    let title_bar = title_bar(s, t, scale);
+    let none;
+    let icons = match &s.icons { Some(i) => i, None => { none = Icons::with_sources(std::sync::Arc::new(|| {}), vec![]); &none } };
+    let (menu_bar, menu_bar_menu) = bar_parts(super::menu_bar::IN_WINDOW.then(||
+        super::menu_bar::window_bar(cx, s, t, icons, "menu_bar", |s| &s.menu_bar, |s| &mut s.menu_bar, menu_bar(s))));
+    let (sample_bar, sample_menu) = bar_parts((s.section == MENUS).then(||
+        super::menu_bar::window_bar(cx, s, t, icons, "sample_bar", |s| &s.sample_bar, |s| &mut s.sample_bar, sample_bar(s))));
+    let title_bar = title_bar(s, t, scale, menu_bar);
     // The Menus page's Edit button and its menu, built once: the page shows the button, and the
     // window root the menu.
     let (edit_button, edit_menu) = if s.section == MENUS { let v = edit_menu_button(s, cx, t); (Some(v.button), v.menu) } else { (None, None) };
@@ -734,7 +766,7 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
     let content = col().key("content").grow(1.0).min_w(0.0).h_full().fill(panel).scroll(rune::ScrollSpec { stick_bottom: false })
         .child(col().w_full().padding(24.0).gap(24.0)
             .child(text(SECTIONS[s.section]).font(H1).rounded_lines().trim_lines().color(t.content_color))
-            .child(demo(s, cx, t, cx.env().scale, edit_button)));
+            .child(demo(s, cx, t, cx.env().scale, edit_button, sample_bar)));
     // Compose keeps focus when a press lands on nothing focusable; the root opts in (see the fixture).
     let root = col().w_full().h_full().fill(panel).role("none").on_press(|_: &mut App| {}).preserve_focus_on_press(true);
     let root = track_window_activation::<App>(root)
@@ -742,7 +774,9 @@ fn page(s: &App, cx: &mut Cx<App>) -> El {
         .child(row().grow(1.0).w_full().min_h(0.0)
             .child(nav)
             .child(el().w(1.0).h_full().fill(t.global_colors.borders.normal))
-            .child(content));
+            .child(content))
+        .children(menu_bar_menu)
+        .children(sample_menu);
     // The Popups page's popup sits at the window root, after everything it covers.
     if s.section == POPUPS && s.menu_open { return root.child(popup_menu(s, cx, t)) }
     // So does the Combo boxes page's list.
@@ -1139,7 +1173,7 @@ fn edit_entries() -> Vec<super::menu::MenuEntry<App>> {
 /// Jewel's popup menu (`ruwel::menu`): the Edit button opens it, the arrows, Tab, hover and Right
 /// and Left move through it and its submenus, and a click, Enter or Space picks an item. A click on a
 /// submenu item opens its submenu and leaves it open, as Jewel 0.43's (#480).
-fn menus_page(s: &App, t: &Theme, body: El, edit_button: Option<El>) -> El {
+fn menus_page(s: &App, t: &Theme, body: El, edit_button: Option<El>, sample_bar: Option<El>) -> El {
     let picked = s.edit_picked.unwrap_or("nothing yet");
     // The captions sit above the button, so the menu opens over empty space.
     body
@@ -1148,6 +1182,8 @@ fn menus_page(s: &App, t: &Theme, body: El, edit_button: Option<El>) -> El {
         .child(caption(t, "A click on a submenu item opens it and never closes it".into()))
         .child(caption(t, "One MenuButton call builds the button and its menu".into()))
         .child(caption(t, format!("Picked: {picked}")))
+        .child(caption(t, "On Windows, Linux and the web, a menu bar sits in the window: F10 opens it".into()))
+        .child(row().fill(t.title_bar.colors.background).padding(5.0).radius(6.0).children(sample_bar))
         .child(row().children(edit_button))
 }
 
@@ -1558,6 +1594,8 @@ const SCENES: &[Scene] = &[
     ("list-combo-boxes-dark", |s| { s.section = COMBO_BOXES; s.mode = Mode::Dark; s.fruit = ListComboState { open: true, selected: 3, ..ListComboState::default() } }),
     ("menus", |s| { s.section = MENUS; s.edit.open = true; s.edit.menu.path = vec!["sc_edit_find".into()]; popup::opened(s, "sc_edit_menu") }),
     ("menus-dark", |s| { s.section = MENUS; s.mode = Mode::Dark; s.edit.open = true; s.edit.menu.path = vec!["sc_edit_find".into()]; popup::opened(s, "sc_edit_menu") }),
+    ("window-menu-bar", |s| { s.section = MENUS; s.sample_bar.open = Some(1); popup::opened(s, "sample_bar_1_menu") }),
+    ("window-menu-bar-dark", |s| { s.section = MENUS; s.mode = Mode::Dark; s.sample_bar.open = Some(0); s.sample_bar.menu.path = vec!["sample_bar_0_1".into()]; popup::opened(s, "sample_bar_0_menu") }),
     ("context-menus", |s| { s.section = CONTEXT_MENUS; s.ctx_at = Some((301.0, 208.0)); s.ctx_menu.path = vec!["sc_ctx_share".into()]; popup::opened(s, "sc_ctx_menu") }),
     ("context-menus-dark", |s| { s.section = CONTEXT_MENUS; s.mode = Mode::Dark; s.ctx_at = Some((301.0, 208.0)); s.ctx_menu.path = vec!["sc_ctx_share".into()]; popup::opened(s, "sc_ctx_menu") }),
     ("got-it", |s| { s.section = GOT_IT; s.got_it_open = true }),

@@ -190,6 +190,28 @@ enum Slot {
 /// Whether a field that lost the focus keeps its selection: true while its own menu has the focus.
 type KeepSelection<S> = Rc<dyn Fn(&S) -> bool>;
 
+thread_local! {
+    /// The key of the field that took the focus last.
+    static FOCUSED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    /// Collapses the selection of the field that kept it as it lost the focus while a menu bar's
+    /// menu was open: the field's key and a [`Collapse`] of the app's state.
+    static KEPT: std::cell::RefCell<Option<(String, Box<dyn std::any::Any>)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Collapses a field's selection to its end.
+type Collapse<S> = Rc<dyn Fn(&mut S)>;
+
+/// The focus a field lost while a menu was open went to something else for good, so the field loses
+/// the selection it kept too.
+pub(crate) fn collapse_kept<S: 'static>(s: &mut S) {
+    let kept = KEPT.with(|k| k.borrow_mut().take()).and_then(|(_, k)| k.downcast::<Collapse<S>>().ok());
+    if let Some(collapse) = kept { collapse(s) }
+}
+
+/// The key of the field that has the focus. `Ix` knows the focus of Ruwel's controls only, and
+/// `Tx::focused` gives a field's own input, which has no key.
+pub(crate) fn focused(tx: &Tx) -> Option<String> { FOCUSED.with(|f| f.borrow().clone()).filter(|k| tx.focus_within(k)) }
+
 /// The field. `menu` is set for a field with Jewel's text menu, which takes the secondary press:
 /// it says whether that menu is open. `scroll` is set for a text area: it puts the area's input, in
 /// a column, into the scrollable container that becomes the area's box.
@@ -274,10 +296,18 @@ fn field<S: HasIx>(t: &Theme, f: TextField<S>, edit: &TextEdit, menu: Option<Kee
     // or not (`collapseSelectionToMax` in its `TextFieldDecoratorModifier`). A window that goes
     // inactive keeps it.
     if let Some(access) = access.clone() {
+        let field_key = key.clone();
+        let collapse: Collapse<S> = Rc::new(move |s| collapse_to_end(access(s)));
         input = input.on_focus_change(move |s: &mut S, focused, tx| {
             tx.instant();
+            if focused {
+                FOCUSED.with(|f| f.replace(Some(field_key.clone())));
+                // The focus came back, so there is nothing left to collapse.
+                KEPT.with(|k| k.borrow_mut().take_if(|(key, _)| *key == field_key));
+            }
             if focused || menu.as_ref().is_some_and(|open| open(s)) { return }
-            collapse_to_end(access(s))
+            // An open menu bar takes the focus as a native popup of Jewel's doesn't (`menu_bar`).
+            if super::menu_bar::is_open() { KEPT.with(|k| k.replace(Some((field_key.clone(), Box::new(collapse.clone()))))); } else { collapse(s) }
         });
     }
     match (read_only, access) {

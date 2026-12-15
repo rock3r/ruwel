@@ -115,10 +115,13 @@ pub struct MenuItem<S> {
     pub text: super::Label,
     pub icon: Option<IconKey>,
     /// The keybinding's parts, such as `["⌘", "X"]`.
-    pub keybinding: &'static [&'static str],
+    pub keybinding: Vec<super::Label>,
     pub enabled: bool,
     /// Whether the item is selected: it takes the focus when the menu opens (1014-1016).
     pub selected: bool,
+    /// Whether the item has a check mark, in the place of its icon. Jewel's items have none: a
+    /// menu bar's do ([`super::menu_bar`]).
+    pub checked: bool,
     /// What a click, Enter or Space on the item does, before the menu closes.
     pub on_click: Action<S>,
     caller: &'static std::panic::Location<'static>,
@@ -133,7 +136,8 @@ impl<S: 'static> MenuItem<S> {
             key: key.into(),
             text: text.into(),
             icon: None,
-            keybinding: &[],
+            keybinding: Vec::new(),
+            checked: false,
             enabled: true,
             selected: false,
             on_click: Rc::new(move |s: &mut S, _: &mut Tx| on_click(s)),
@@ -148,7 +152,8 @@ impl<S: 'static> MenuItem<S> {
             key: key.into(),
             text: text.into(),
             icon: None,
-            keybinding: &[],
+            keybinding: Vec::new(),
+            checked: false,
             enabled: true,
             selected: false,
             on_click: Rc::new(on_click),
@@ -156,7 +161,10 @@ impl<S: 'static> MenuItem<S> {
         }
     }
     pub fn icon(self, icon: IconKey) -> Self { MenuItem { icon: Some(icon), ..self } }
-    pub fn keybinding(self, parts: &'static [&'static str]) -> Self { MenuItem { keybinding: parts, ..self } }
+    pub fn keybinding(self, parts: &'static [&'static str]) -> Self { MenuItem { keybinding: parts.iter().map(|p| (*p).into()).collect(), ..self } }
+    /// [`MenuItem::keybinding`] with parts known at run time, such as a shortcut's keycaps.
+    pub fn keycaps(self, parts: Vec<String>) -> Self { MenuItem { keybinding: parts.into_iter().map(Into::into).collect(), ..self } }
+    pub fn checked(self, checked: bool) -> Self { MenuItem { checked, icon: if checked { Some(super::icons::AllIconsKeys::Actions::Checked) } else { self.icon }, ..self } }
     pub fn enabled(self, enabled: bool) -> Self { MenuItem { enabled, ..self } }
     pub fn selected(self, selected: bool) -> Self { MenuItem { selected, ..self } }
 }
@@ -257,7 +265,7 @@ fn hint_style(style: rune::TextStyle) -> rune::TextStyle {
 
 /// The keybinding as the item shows it: on macOS Jewel joins its parts with nothing, elsewhere
 /// with `+` (951-956). Ruwel follows the platform it runs on, as Jewel's `hostOs` does.
-fn keybinding_hint(parts: &[&str]) -> String { parts.join(if cfg!(target_os = "macos") { "" } else { "+" }) }
+fn keybinding_hint<P: std::borrow::Borrow<str>>(parts: &[P]) -> String { parts.join(if cfg!(target_os = "macos") { "" } else { "+" }) }
 
 /// How a menu reads its state in the app: a `fn`, or a closure that captures what it needs, such as
 /// the row the menu's opener is in (#442). It is `Copy`, as a `fn` is.
@@ -661,7 +669,7 @@ where S: HasIx, A: Fn(&S) -> &MenuButtonState + Copy + 'static, M: Fn(&mut S) ->
 
 impl<S> Clone for MenuItem<S> {
     fn clone(&self) -> Self {
-        MenuItem { key: self.key.clone(), text: self.text.clone(), icon: self.icon, keybinding: self.keybinding, enabled: self.enabled,
+        MenuItem { key: self.key.clone(), text: self.text.clone(), icon: self.icon, keybinding: self.keybinding.clone(), checked: self.checked, enabled: self.enabled,
                    selected: self.selected, on_click: self.on_click.clone(), caller: self.caller }
     }
 }
@@ -852,7 +860,7 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
     // the parity run judges their pixels as text.
     // The label wraps, as Jewel's `Text` does (`softWrap`), when the window narrows the menu (#267).
     r = r.child(row().grow(1.0).shrink().child(super::wrapping::wrapping_text(&t.default_text_style, lv.scale, label.clone()).shrink().color(content)));
-    let hint = match e { Entry::Item(i) => keybinding_hint(i.keybinding), Entry::Submenu(_) => String::new() };
+    let hint = match e { Entry::Item(i) => keybinding_hint(&i.keybinding), Entry::Submenu(_) => String::new() };
     super::inspector::record_component(
         &key,
         if submenu { "MenuSubmenuItem" } else { "MenuItem" },
@@ -890,6 +898,7 @@ fn item<S: HasIx, A: MenuStateRef<S>, M: MenuStateMut<S>>(s: &S, t: &Theme, ms: 
     // One node, named by its text and keybinding, as Compose merges the item's descendants. No
     // role, as Jewel's `selectable` and `clickable` set none: Rune's "group", as a tree's row.
     let r = r.key(key.as_str()).role("group").label(format!("{label}{hint}")).focusable(enabled).disabled(!enabled).no_focus_ring();
+    let r = if matches!(e, Entry::Item(i) if i.checked) { r.checked(true) } else { r };
     let popup = super::interaction::current_popup_scope();
     let moved = lv.state_mut;
     let focus_popup = popup.clone();

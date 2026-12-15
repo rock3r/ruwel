@@ -262,6 +262,22 @@ pub fn closed<S: HasIx>(s: &mut S, tx: &mut Tx) {
     super::interaction::settle_native_hover(ix);
 }
 
+/// Records that the popup keyed `key` took the place of the open one, whose controls are keyed
+/// `controls`, as a menu bar's next menu does. What [`opened`] recorded of the content behind
+/// stays, and a control of the old popup gives the focus back to it: [`closed`] for the old popup
+/// and [`opened`] for the new one would record that control, which goes, as the one behind.
+pub(crate) fn switched<S: HasIx>(s: &mut S, key: impl Into<UiKey>, controls: &[UiKey], tx: &mut Tx) {
+    let key: UiKey = key.into();
+    let ix = s.ix_mut();
+    if let Some(old) = ix.popup.replace(key) { PENDING.with(|p| p.borrow_mut().remove(&old)); }
+    ix.hover_in_popup = None;
+    ix.on_popup = 0;
+    ix.focus_requested = None;
+    if !ix.focused.as_ref().is_some_and(|f| controls.contains(f)) { return }
+    ix.focused = ix.focused_behind.clone();
+    match ix.focused.clone() { Some(k) => tx.focus(k, false), None => tx.blur() }
+}
+
 /// Whether `key` is the control that had the focus when a modal popup under the open popup opened,
 /// such as the button that opened a dialog while the dialog's menu is open: it keeps its focus look,
 /// as Jewel's main window keeps its focused control under every popup over it.
