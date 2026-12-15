@@ -33,7 +33,7 @@ The code is in `rune-intui/src/ruwel/image/`. Later issues add the rest:
 | Issue | Adds |
 | --- | --- |
 | [#647](https://github.com/rock3r/ruwel/issues/647) | `async_image`'s content scales, alignment and tint, and what an element with no size of its own loads |
-| [#637](https://github.com/rock3r/ruwel/issues/637) | `async_image` and the showcase's Images page on the web, lists of widths, and the rendering checks; [the web build](#on-the-web) and [its network fetcher](#the-network-on-the-web) are here |
+| [#637](https://github.com/rock3r/ruwel/issues/637) | `async_image` and the showcase's Images page on the web, and the rendering checks; [lists of widths](#a-list-of-widths), [the web build](#on-the-web) and [its network fetcher](#the-network-on-the-web) are here |
 
 The loader has built-in fetchers for files, bytes and `data:` URLs (see [Local data](#local-data)),
 and for `http(s)` URLs (see [Remote images](#remote-images)). The one built-in decoder
@@ -83,7 +83,7 @@ A request carries:
 
 | Field | Default | What it does |
 | --- | --- | --- |
-| `data` | — | A URL, a path, bytes, a resource name or the app's own type (`ImageData::Custom`) |
+| `data` | — | A URL, a path, bytes, a resource name, [a list of widths](#a-list-of-widths) (`ImageData::Widths`) or the app's own type (`ImageData::Custom`) |
 | `size` | `SizeSpec::Original` | The target size in pixels: `Original`, `Fixed(size)` or `FromLayout(size)` |
 | `scale`, `precision` | `Fit`, `Exact` | How the image fits the size, and whether the size must match |
 | `memory_cache_key` | none | A key of its own. The keyers do not run |
@@ -243,6 +243,30 @@ A redirect's `Vary` counts as the image's own, so the memory cache keeps its res
 | A status that is not 2xx, or a 304 with nothing stored | `LoadError::HttpStatus(status)` |
 | The request's network policy does not allow reads | `LoadError::NetworkDisabled`. An image in the memory cache or the disk cache still loads |
 | Anything else: DNS, TLS, a time limit, a response that is too large | `LoadError::Fetch(message)` |
+
+### A list of widths
+
+`ImageData::Widths` holds the same image at several widths: each source's width in pixels and its
+URL. The loader loads the narrowest source at least as wide as the request's size, as Rune's
+`url_set` picks. When no source is wide enough, or the width is undefined, it loads the widest.
+
+```rust
+let widths: Arc<[(u32, String)]> = Arc::from([
+    (320, "https://example.com/cat-320.jpg".to_owned()),
+    (640, "https://example.com/cat-640.jpg".to_owned()),
+    (1280, "https://example.com/cat-1280.jpg".to_owned()),
+]);
+// At 2x, an element 200 pt wide is 400 px wide: it loads cat-640.jpg.
+let request = ImageRequest::new(ImageData::Widths(widths)).size(SizeSpec::FromLayout(Size::ORIGINAL));
+```
+
+- The list needs no order. Of two sources of the same width, the first in the list loads.
+- The source is picked before the keyers and the fetchers run, so the chosen URL is the data they
+  see. Headers, partitions, the caches and the web's network fetcher work as for that URL, and two
+  lists that pick the same source share it in the memory cache.
+- A request that is sized from layout waits for its size, as any request does. A larger size later,
+  from a restart or a new request, loads the wider source, not the narrow one in the memory cache.
+- An empty list fails with `LoadError::NoWidths`.
 
 ### Markdown image sources
 
@@ -1589,6 +1613,7 @@ The measurement was on native only. The prototype and the benchmark are on the u
 | --- | --- | --- |
 | Every memory cache key holds the request's partition, also a request's own key. Coil's keys have no partition | Two users' requests for the same URL must not share a cached image (#625, "Request identity and isolation") | #626 |
 | Data is an `ImageData` enum. Components check the data themselves, where Coil filters by class first | Rust has no runtime class. `ImageData::Custom` holds any other type | #626 |
+| `ImageData::Widths` loads one of several sources by the size. Coil has no list of widths: a Compose app picks the URL in its own `Mapper`, from `Options.size` | Rune's `url_set` takes a list of widths, and #637 asks the loader for one on native and on the web | #637 |
 | A request's equality leaves out its listener, and compares its own factories by `Arc` or by a declared identity | A view builds the request again on each run. A new closure must not start a new load | #626 |
 | The size resolves at once. `SizeSpec::FromLayout` carries the size the view measured; Coil's `ConstraintsSizeResolver` suspends until layout | The view measures before it makes the request | #647 |
 | An element with no width of its own in a bounded row, which layout makes 0 wide, loads at the source's width. Coil loads it at the width left in the row. A wide image then decodes larger: a 12000 × 1200 PNG 80 px high decodes at 800 × 80 px (256 KB), where Coil's 150 px left in the row decode 150 × 15 px (9 KB) | Rune's layout has no width left in a row: taffy gives a row's child the row's whole width (#743) | #743 |

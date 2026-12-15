@@ -87,6 +87,11 @@ fn engine(chain: Chain<'_>) -> ImageResult {
         return cancelled(request);
     }
 
+    // An empty list of widths has no source to pick (#637).
+    if matches!(&request.data, ImageData::Widths(widths) if widths.is_empty()) {
+        return ImageResult::Error(ErrorResult { request, error: LoadError::NoWidths });
+    }
+
     // Map (`EngineInterceptor.kt:60-63`).
     listener.map_start(&request, &request.data);
     let mapped = loader.components().map(&request.data, &options);

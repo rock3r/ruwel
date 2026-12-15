@@ -4,7 +4,7 @@
 //! Each component checks the data itself and returns `None` when it does not apply. Coil filters
 //! by the data's class first; Rust has no such class, so the check is the component's own.
 use super::ImageLoader;
-use super::request::{ImageData, Options};
+use super::request::{Dimension, ImageData, Options};
 use super::result::{DataSource, LoadError};
 use rune::Image;
 use std::any::type_name;
@@ -200,9 +200,10 @@ impl ComponentRegistry {
     }
 
     /// Runs every mapper in order, each on the data the one before returned
-    /// (`ComponentRegistry.kt:46-54`).
+    /// (`ComponentRegistry.kt:46-54`). A list of widths first becomes the URL of the source the
+    /// size picks ([`ImageData::Widths`]).
     pub fn map(&self, data: &ImageData, options: &Options) -> ImageData {
-        let mut mapped = data.clone();
+        let mut mapped = pick_width(data, options).unwrap_or_else(|| data.clone());
         for mapper in &self.mappers {
             if let Some(next) = mapper.map(&mapped, options) {
                 mapped = next;
@@ -237,4 +238,20 @@ impl ComponentRegistry {
     pub fn new_decoder(&self, result: &SourceFetchResult, options: &Options, loader: &ImageLoader, start: usize) -> Option<(Box<dyn Decoder>, usize)> {
         (start..self.decoder_factories.len()).find_map(|i| self.decoder_factories[i].create(result, options, loader).map(|d| (d, i)))
     }
+}
+
+/// The URL a list of widths loads at `options.size` (#637): the narrowest source at least as wide
+/// as the size, as Rune's `url_set` picks, or the widest when none is wide enough or the width is
+/// undefined. Of equal widths, the first in the list. `None` for other data and for an empty list.
+fn pick_width(data: &ImageData, options: &Options) -> Option<ImageData> {
+    let ImageData::Widths(widths) = data else { return None };
+    let mut sorted: Vec<&(u32, String)> = widths.iter().collect();
+    // A stable sort keeps the first of equal widths first.
+    sorted.sort_by_key(|(width, _)| *width);
+    let widest = sorted.last()?;
+    let (_, url) = match options.size.width {
+        Dimension::Pixels(target) => sorted.iter().find(|(width, _)| *width >= target).unwrap_or(widest),
+        Dimension::Undefined => widest,
+    };
+    Some(ImageData::Url(url.clone()))
 }

@@ -535,6 +535,34 @@ fn mappers_run_before_keyers() {
     assert_eq!(success.memory_cache_key, Some(MemoryCacheKey::new("res://cat")));
 }
 
+/// #637: a list of widths loads the narrowest source at least as wide as the size, as Rune's
+/// `url_set` picks, or the widest when none is wide enough or the width is undefined. The list is
+/// sorted by width, and of equal widths the first comes first. A wider size later loads the wider
+/// source, not the narrow one in the memory cache. An empty list fails with its own error.
+#[test]
+fn a_list_of_widths_loads_the_narrowest_source_wide_enough() {
+    let bench = Bench::new();
+    let loader = bench.loader();
+    let widths: Arc<[(u32, String)]> =
+        [(400, "w400"), (100, "w100-first"), (250, "w250"), (100, "w100-second")].map(|(w, u)| (w, format!("https://example.com/{u}.png"))).into();
+    let load = |width: Dimension| {
+        let size = SizeSpec::Fixed(Size { width, height: Dimension::Pixels(50) });
+        match loader.execute(ImageRequest::new(ImageData::Widths(widths.clone())).size(size)) {
+            ImageResult::Success(s) => s.memory_cache_key.map(|k| k.key.rsplit('/').next().unwrap_or_default().to_owned()),
+            ImageResult::Error(e) => panic!("{:?}", e.error),
+        }
+    };
+    assert_eq!(load(Dimension::Pixels(100)).as_deref(), Some("w100-first.png"));
+    assert_eq!(load(Dimension::Pixels(250)).as_deref(), Some("w250.png"), "a wider size loads the wider source");
+    assert_eq!(bench.fetches.load(Ordering::SeqCst), 2, "the memory cache does not serve the narrow source");
+    assert_eq!(load(Dimension::Pixels(101)).as_deref(), Some("w250.png"));
+    assert_eq!(load(Dimension::Pixels(900)).as_deref(), Some("w400.png"));
+    assert_eq!(load(Dimension::Undefined).as_deref(), Some("w400.png"));
+
+    let empty = loader.execute(ImageRequest::new(ImageData::Widths(Arc::from([]))));
+    assert_eq!(empty.error(), Some(&LoadError::NoWidths));
+}
+
 /// The memory cache policy decides reads and writes (`MemoryCacheService.kt:70`, `203-208`).
 #[test]
 fn the_memory_cache_policy_turns_reads_and_writes_off() {

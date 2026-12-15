@@ -82,6 +82,12 @@ const SERVER_CHECKS = {
     redirect: (r) => r[0]?.headers.authorization === 'Bearer secret' || `authorization: ${r[0]?.headers.authorization}`,
     redirected: (r) => (r.length === 1 && r[0].headers.authorization === undefined) || `${r.length} requests, authorization: ${r[0]?.headers.authorization}`,
     abort: (r) => (r.length === 1 && r[0].aborted) || `${r.length} requests, aborted: ${r[0]?.aborted}`,
+    'widths-16': (r) => (r.length === 1 && r[0].headers['x-ruwel'] === '1') || `${r.length} requests, x-ruwel: ${r[0]?.headers['x-ruwel']}`,
+    'widths-8': (r) => r.length === 0 || `${r.length} requests to a source too narrow`,
+    'widths-32': (r) => r.length === 0 || `${r.length} requests to a source wider than needed`,
+    'widths-big': (r) => r.length === 1 || `${r.length} requests`,
+    'widths-small': (r) => r.length === 0 || `${r.length} requests to a narrower source with no width`,
+    'widths-abort': (r) => (r.length === 1 && r[0].aborted) || `${r.length} requests, aborted: ${r[0]?.aborted}`,
 };
 
 function serverVerdicts(requests) {

@@ -49,6 +49,10 @@ pub enum LoadError {
     /// The request was cancelled, or the loader shut down. Only `execute` returns it; Coil throws a
     /// `CancellationException` there instead. A slot reports `ImageState::Cancelled`.
     Cancelled,
+    /// The request's list of widths ([`ImageData::Widths`]) is empty (#637).
+    ///
+    /// [`ImageData::Widths`]: super::ImageData::Widths
+    NoWidths,
     /// The dispatcher had no task thread to run the request on, or the app's code, such as a decoder,
     /// panicked while the request ran.
     Dispatch(String),
@@ -68,6 +72,7 @@ impl fmt::Display for LoadError {
             LoadError::Transform(m) => write!(f, "transform failed: {m}"),
             LoadError::Interceptor(m) => write!(f, "interceptor error: {m}"),
             LoadError::Cancelled => write!(f, "the request was cancelled"),
+            LoadError::NoWidths => write!(f, "the request's list of widths is empty"),
             LoadError::Dispatch(m) => write!(f, "dispatch failed: {m}"),
         }
     }

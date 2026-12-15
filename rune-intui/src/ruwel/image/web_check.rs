@@ -348,6 +348,21 @@ fn network_checks(loader: &ImageLoader, origin: &str) -> Vec<Check> {
     let mut check = start("network_redirect_vary_not_reused", request.clone(), Expect::Size([8, 8]));
     check.then = Some(request);
     checks.push(check);
+    // A list of widths (#637): at 16 px the 16 px source loads, with the request's headers, and the
+    // other two are never fetched.
+    let widths = |sources: &[(u32, &str)]| ImageData::Widths(sources.iter().map(|(w, query)| (*w, url(query))).collect());
+    let list = widths(&[(32, "w=32&h=32&tag=widths-32"), (8, "w=8&h=8&tag=widths-8"), (16, "w=16&h=16&tag=widths-16")]);
+    let size = SizeSpec::Fixed(Size::new(16, 16));
+    checks.push(start("network_widths", ImageRequest::new(list).size(size).header("x-ruwel", "1"), Expect::Size([16, 16])));
+    // With no width, the widest source loads, and an image wider than the maximum size is decoded at
+    // 4096 px.
+    let list = widths(&[(100, "w=100&h=1&tag=widths-small"), (6000, "w=6000&h=60&tag=widths-big")]);
+    checks.push(start("network_widths_oversized", ImageRequest::new(list), Expect::Size([4096, 41])));
+    // A list's request cancelled while the server waits: the browser aborts the chosen source's fetch.
+    let list = widths(&[(8, "delay=5000&tag=widths-abort")]);
+    let mut late = start("network_widths_cancel", ImageRequest::new(list), Expect::Cancelled);
+    late.cancel_after = Some(500.0);
+    checks.push(late);
     // Cancelled before it starts: nothing reaches the server.
     let early = start("network_cancel_before", ImageRequest::new(url("tag=early")), Expect::Cancelled);
     early.slot.cancel();

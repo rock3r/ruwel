@@ -49,6 +49,11 @@ pub enum ImageData {
     /// Data of the app's own type. A mapper, keyer or fetcher factory downcasts it with
     /// [`DynValue::as_any`].
     Custom(Arc<dyn DynValue>),
+    /// The same image at several widths: each source's width in pixels and its URL (#637). The
+    /// loader loads the narrowest source at least as wide as the request's size, as Rune's
+    /// `url_set` picks, or the widest when none is wide enough or the width is undefined. Of
+    /// equal widths, the first in the list. Coil has none: an app maps the data itself there.
+    Widths(Arc<[(u32, String)]>),
 }
 
 impl PartialEq for ImageData {
@@ -60,6 +65,7 @@ impl PartialEq for ImageData {
             (ImageData::Bytes(a), ImageData::Bytes(b)) => Arc::ptr_eq(a, b) || a == b,
             (ImageData::Resource(a), ImageData::Resource(b)) => a == b,
             (ImageData::Custom(a), ImageData::Custom(b)) => Arc::ptr_eq(a, b) || a.dyn_eq(&**b),
+            (ImageData::Widths(a), ImageData::Widths(b)) => a == b,
             _ => false,
         }
     }
