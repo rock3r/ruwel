@@ -364,9 +364,11 @@ impl Presentation {
         let state = view.state();
         // A new request starts loading, as Coil's `onStart` sets `Loading`, even when its result is
         // in the slot before a frame showed the loading state: a worker can finish it within one
-        // frame on a busy machine.
-        let before = match before_generation {
-            Some(old) if old != generation => Some(ImageState::Loading { placeholder: None }),
+        // frame on a busy machine. A view that showed a loading state keeps it, with its cached
+        // placeholder.
+        let before = match (before_generation, &before) {
+            (_, Some(ImageState::Loading { .. })) => before,
+            (Some(old), _) if old != generation => Some(ImageState::Loading { placeholder: None }),
             _ => before,
         };
         view.crossfade(before, &state, request);

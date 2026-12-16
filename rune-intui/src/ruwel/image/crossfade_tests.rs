@@ -238,6 +238,23 @@ fn a_cached_placeholder_holds_and_then_goes() {
     assert_eq!(drawn(&rt), ["image"]);
 }
 
+/// A restart that loads before a frame shows it loading still fades from the cached placeholder
+/// that the view showed. From a review of #771.
+#[test]
+fn a_restart_that_loads_before_a_frame_fades_from_the_cached_placeholder() {
+    let rig = Rig::new(2);
+    let slot = ImageSlot::new();
+    let reg = waker(&rig);
+    let (_, mut rt) = with_cached_placeholder(&rig, &slot, &reg);
+    assert!(slot.restart());
+    rig.gate.release();
+    eventually("the image", || matches!(slot.state(), ImageState::Success { .. }));
+    rt.update(|_, tx| tx.instant());
+    rt.frame(0.0);
+    run(&mut rt, 150);
+    assert_eq!((layer(&rt, 0, ".to"), layer(&rt, 0, ".from")), (Some(0.75), Some(1.0)), "the cached placeholder holds");
+}
+
 /// After the fade the presentation holds nothing of the placeholder.
 #[test]
 fn the_placeholder_is_let_go_after_the_fade() {
