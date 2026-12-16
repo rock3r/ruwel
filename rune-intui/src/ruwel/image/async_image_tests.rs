@@ -650,6 +650,28 @@ fn a_layout_size_is_kept_for_the_request_through_twenty_resizes() {
     assert!(matches!(slot.state_for(Size::new(20, 20)), Some(ImageState::Success { .. })));
 }
 
+/// A request with no data shows its fallback at once, also while every worker is busy, as in Coil
+/// (oracle `CoilNullDataTest`): it needs no worker (#770). Its one event is the error.
+#[test]
+fn no_data_fails_at_once_while_every_worker_is_busy() {
+    let rig = Rig::new(2);
+    let reg = waker(&rig.loader);
+    let item = |slot: &ImageSlot, request| Item { presentation: slot.presentation(&reg), request, side: 20.0 };
+    let (a, b, none) = (ImageSlot::new(), ImageSlot::new(), ImageSlot::new());
+    let mut rt = window(&rig, 1.0, vec![item(&a, from_layout()), item(&b, ImageRequest::new("https://example.com/other.png"))]);
+    rig.gate.wait_started(2);
+    // Every worker is busy before the request with no data arrives.
+    let events: Arc<Recorder> = Arc::default();
+    let late = item(&none, ImageRequest::null().listener(Arc::new(RequestEvents(events.clone()))));
+    rt.update(|s, _| s.items.push(late));
+    run(&mut rt);
+    let state = none.state();
+    rig.gate.release();
+    assert!(matches!(state, ImageState::Error { error: LoadError::NullData }), "{state:?}");
+    none.request_handle().unwrap().wait();
+    assert_eq!(events.take(), ["request.onError"]);
+}
+
 /// #647: an element of no size waits for one, without a request (oracle `measureZero`).
 #[test]
 fn an_element_of_no_size_waits_without_a_request() {

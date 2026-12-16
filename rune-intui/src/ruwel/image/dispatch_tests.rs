@@ -410,6 +410,60 @@ fn execute_from_a_worker_runs_in_place() {
     assert_eq!(gate.fetches.load(Ordering::SeqCst), 2);
 }
 
+/// `execute` of a request with no data needs no worker: it returns while every worker is busy, as
+/// in Coil (oracle `CoilNullDataTest`, #770).
+#[test]
+fn execute_with_no_data_returns_while_every_worker_is_busy() {
+    let rig = Rig::new(1);
+    let busy = rig.loader.enqueue(ImageRequest::new("https://example.com/a.png"));
+    rig.gate.wait_started(1);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let loader = rig.loader.clone();
+    let caller = std::thread::spawn(move || {
+        let _ = tx.send(loader.execute(ImageRequest::null()));
+    });
+    let result = rx.recv_timeout(Duration::from_secs(1));
+    rig.gate.release();
+    busy.wait();
+    let _ = caller.join();
+    assert_eq!(result.expect("a result while the worker is busy").error(), Some(&LoadError::NullData));
+}
+
+/// A panic in the listener of a request with no data ends that request only, with an error, as on a
+/// worker. The caller goes on: the app's own thread, or another loader's worker.
+#[test]
+fn a_panic_in_execute_with_no_data_does_not_reach_the_caller() {
+    struct Panics;
+    impl EventListener for Panics {
+        fn on_error(&self, _: &ImageRequest, _: &ErrorResult) { panic!("the test asked for a panic") }
+    }
+    /// Runs a request with no data on another loader, inside its own request.
+    struct Asks(ImageLoader, Arc<Mutex<Option<ImageResult>>>);
+    impl Interceptor for Asks {
+        fn intercept(&self, chain: Chain<'_>) -> ImageResult {
+            *self.1.lock().unwrap() = Some(self.0.execute(ImageRequest::null()));
+            chain.proceed()
+        }
+    }
+    let panicked = |result: Option<ImageResult>| matches!(result.as_ref().and_then(|r| r.error()), Some(LoadError::Dispatch(_)));
+    let listener = ImageLoader::builder().event_listener(Arc::new(Panics)).build();
+    let factory = ImageLoader::builder()
+        .event_listener_factory(|_: &ImageRequest| -> Arc<dyn EventListener> { panic!("the test asked for a panic") })
+        .build();
+    for (name, loader) in [("listener", listener), ("factory", factory)] {
+        let caller = loader.clone();
+        let result = std::thread::spawn(move || caller.execute(ImageRequest::null())).join();
+        assert!(panicked(result.ok()), "{name}, from a thread of the app");
+
+        let inner = Arc::new(Mutex::new(None));
+        let components = ComponentRegistry::new().add_fetcher_factory(GateFactory(Gate::open()));
+        let outer = ImageLoader::builder().components(components).interceptor(Asks(loader, inner.clone())).build();
+        let result = outer.execute(ImageRequest::new("https://example.com/a.png"));
+        assert!(matches!(result, ImageResult::Success(_)), "{name}: the request around it goes on");
+        assert!(panicked(inner.lock().unwrap().take()), "{name}, from another loader's worker");
+    }
+}
+
 /// Dropping the last clone of a slot cancels its request.
 #[test]
 fn dropping_a_slot_cancels_its_request() {

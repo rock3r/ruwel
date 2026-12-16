@@ -99,7 +99,8 @@ A request carries:
 | `extras` | empty | Values that components read, by `ExtraKey`. `max_size` and `animate` are extras |
 | `listener` | none | Hears this request's start, success and error |
 
-`ImageRequest::null()` makes a request with no data. It fails at once with `LoadError::NullData`.
+`ImageRequest::null()` makes a request with no data. It fails at once with `LoadError::NullData`: a
+slot has the error when `load_into` returns, and `execute` returns it, also while every worker is busy.
 
 ### Add components
 
@@ -874,7 +875,8 @@ user changes, it shows nothing of the last user's, not even for a frame while th
 one of Rune's task threads, runs the pipeline. Listeners, interceptors, fetchers and decoders all
 run on the workers, never on the UI thread.
 
-`execute` waits for the result. Call it from a task thread, never from the UI thread. Called from
+`execute` waits for the result. Call it from a task thread, never from the UI thread. With no data
+it needs no worker: it runs in place and returns the error at once. Called from
 one of the same loader's workers, for example in an interceptor, it runs the request in place, so
 that it never waits for a worker it holds itself. `shutdown` still cancels it, and after
 `shutdown` it does not start. Called from another loader's worker, it queues as any request does,
@@ -1150,7 +1152,7 @@ Each step is one function:
 
 | Step | Ruwel | Coil 3.2.0 (`coil-core/src/commonMain/kotlin/coil3/`) |
 | --- | --- | --- |
-| Null data fails before start | `loader.rs`, `run` | `RealImageLoader.kt:107-110` |
+| Null data fails before start | `loader.rs`, `load_into`, `execute` and `run` | `RealImageLoader.kt:107-110` |
 | Placeholder, `onStart`, request listener | `loader.rs`, `run` | `RealImageLoader.kt:120-124` |
 | Size | `loader.rs`, `run` | `RealImageLoader.kt:126-130` |
 | Interceptor chain, engine last | `intercept.rs`, `Chain::proceed` | `RealImageLoader.kt:54-60`, `132-143`; `intercept/RealInterceptorChain.kt:28-34` |
@@ -1241,7 +1243,8 @@ flowchart LR
 - Mappers and interceptors run on a worker, after the dispatcher chose the job. So the network
   limits do not count a URL that they make. At most `max_workers` of those requests run at once.
 - A panic in a fetcher, a decoder, an interceptor or a listener ends its own request, with
-  `LoadError::Dispatch`. The worker goes on to the next job.
+  `LoadError::Dispatch`. The worker goes on to the next job. So does the caller of `execute`, when
+  a request with no data runs on its thread.
 - On the web, Rune's tasks run on the browser's thread after the current event. Nothing in the
   dispatcher blocks there, and it never calls `Image::wait`.
 

@@ -208,11 +208,11 @@ impl ImageLoader {
     /// thread, never from the UI thread. Called from one of this loader's workers (an interceptor
     /// or a fetcher), or from a worker that one of them waits for, it runs in place, so that it
     /// never waits for a worker that waits for it; from another loader's worker, it queues as any
-    /// request does. A cancelled request ends with [`LoadError::Cancelled`]. Not on the web, where
-    /// nothing may block.
+    /// request does. A request with no data runs in place too, as it needs no worker (#770). A
+    /// cancelled request ends with [`LoadError::Cancelled`]. Not on the web, where nothing may block.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn execute(&self, request: ImageRequest) -> ImageResult {
-        if self.0.dispatcher.in_chain() {
+        if self.0.dispatcher.in_chain() || matches!(request.data, ImageData::Null) {
             return self.0.dispatcher.run_in_place(self, request);
         }
         let (tx, rx) = std::sync::mpsc::channel();
@@ -226,21 +226,28 @@ impl ImageLoader {
     /// the result into the slot, as a Coil `Target` gets them, and wakes every registered window.
     ///
     /// A memory cache hit on the fast path is in the slot when this returns: see
-    /// [`fast_hit`](Self::fast_hit).
+    /// [`fast_hit`](Self::fast_hit). So is the error of a request with no data, which needs no
+    /// worker in Coil either (#770).
     pub fn load_into(&self, slot: &ImageSlot, request: ImageRequest) -> LoadStart {
         let retry = !self.is_shut_down();
-        let mut memory_cache_hit = false;
-        let started = slot.begin_with(&request, retry, |generation| match self.fast_hit(&request) {
-            Some(hit) => {
-                memory_cache_hit = slot.finish(generation, &ImageResult::Success(hit.clone()));
-                self.0.dispatcher.enqueue_events(self, hit, slot, generation)
-            }
-            None => self.0.dispatcher.enqueue(self, request.clone(), Some((slot, generation)), None),
+        let (mut wrote, mut memory_cache_hit) = (false, false);
+        let started = slot.begin_with(&request, retry, |generation| {
+            let ready = if retry && matches!(request.data, ImageData::Null) {
+                Some(null_data(request.clone()))
+            } else {
+                self.fast_hit(&request).map(ImageResult::Success)
+            };
+            let Some(result) = ready else {
+                return self.0.dispatcher.enqueue(self, request.clone(), Some((slot, generation)), None);
+            };
+            wrote = slot.finish(generation, &result);
+            memory_cache_hit = wrote && matches!(result, ImageResult::Success(_));
+            self.0.dispatcher.enqueue_events(self, result, slot, generation)
         });
         match started {
             None => LoadStart::Unchanged,
             Some((generation, handle)) => {
-                if memory_cache_hit {
+                if wrote {
                     self.wake_windows();
                 }
                 LoadStart::Started { generation, handle, memory_cache_hit }
@@ -290,11 +297,15 @@ impl ImageLoader {
         Some(intercept::hit(request.clone(), Some(key), value, false))
     }
 
-    /// Fires a fast-path hit's events on a worker: the events a queued memory cache hit fires,
-    /// in Coil's order, so a listener cannot tell the two apart.
-    pub(super) fn replay_fast_hit(&self, hit: SuccessResult) {
-        let request = hit.request.clone();
+    /// Fires the events of a result that its slot already shows, on a worker: the events a queued
+    /// request fires, in Coil's order, so a listener cannot tell the two apart. The error of a
+    /// request with no data comes before every other event; a hit fires them all.
+    pub(super) fn replay(&self, result: ImageResult) {
+        let request = result.request().clone();
         let listener = self.0.listeners.create(&request);
+        if matches!(result, ImageResult::Error(_)) {
+            return fire_result(&result, &*listener);
+        }
         listener.on_start(&request);
         if let Some(l) = &request.listener {
             l.on_start(&request);
@@ -309,7 +320,7 @@ impl ImageLoader {
             let key = self.0.components.key(&request.data, &options);
             listener.key_end(&request, key.as_deref());
         }
-        fire_result(&ImageResult::Success(hit), &*listener);
+        fire_result(&result, &*listener);
     }
 
     /// Registers a window's waker. A worker calls every registered waker after it changes a slot,
@@ -343,8 +354,7 @@ impl ImageLoader {
 
         // Fail before starting if the data is null (`RealImageLoader.kt:107-110`).
         if matches!(request.data, ImageData::Null) {
-            let result = ErrorResult { request, error: LoadError::NullData };
-            return self.finish(ImageResult::Error(result), ticket, listener);
+            return self.finish(null_data(request), ticket, listener);
         }
 
         // The placeholder, then the start events (`RealImageLoader.kt:120-124`).
@@ -399,6 +409,9 @@ impl ImageLoader {
         result
     }
 }
+
+/// The result of a request with no data.
+fn null_data(request: ImageRequest) -> ImageResult { ImageResult::Error(ErrorResult { request, error: LoadError::NullData }) }
 
 /// Fires the success or error events (`RealImageLoader.kt:188-189`, `204-205`).
 fn fire_result(result: &ImageResult, listener: &dyn EventListener) {

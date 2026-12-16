@@ -22,7 +22,7 @@
 //! and then on the request's listener (`RealImageLoader.kt:151-154`, `208-217`).
 use super::listener::EventListenerFactory;
 use super::request::ImageRequest;
-use super::result::{ErrorResult, ImageResult, LoadError, SuccessResult};
+use super::result::{ErrorResult, ImageResult, LoadError};
 use super::slot::{ImageSlot, WeakSlot};
 use super::ImageLoader;
 use rune::Waker;
@@ -194,8 +194,9 @@ enum Work {
     Run(ImageRequest),
     /// The request was cancelled while queued: fire its cancel events only.
     Notice(ImageRequest),
-    /// A fast-path memory cache hit, already in its slot: fire its events only.
-    Events(Box<SuccessResult>),
+    /// A result already in its slot, a fast-path memory cache hit or the error of a request with
+    /// no data: fire its events only.
+    Events(Box<ImageResult>),
 }
 
 struct Job {
@@ -384,7 +385,7 @@ impl Dispatcher {
 
     /// Queues the events of a fast-path hit that `slot` already shows under `generation`. The
     /// request is delivering: a cancel changes nothing now.
-    pub(super) fn enqueue_events(self: &Arc<Self>, loader: &ImageLoader, hit: SuccessResult, slot: &ImageSlot, generation: u64) -> RequestHandle {
+    pub(super) fn enqueue_events(self: &Arc<Self>, loader: &ImageLoader, result: ImageResult, slot: &ImageSlot, generation: u64) -> RequestHandle {
         let mut q = lock(&self.queue);
         q.next_id += 1;
         let ticket = Arc::new(Ticket {
@@ -395,7 +396,7 @@ impl Dispatcher {
             dispatcher: Arc::downgrade(self),
             id: q.next_id,
         });
-        q.jobs.push_back(Job { ticket: ticket.clone(), work: Work::Events(Box::new(hit)), reply: None, chain: Vec::new(), host: None, loader: loader.clone() });
+        q.jobs.push_back(Job { ticket: ticket.clone(), work: Work::Events(Box::new(result)), reply: None, chain: Vec::new(), host: None, loader: loader.clone() });
         self.start_worker(q, loader);
         RequestHandle(ticket)
     }
@@ -524,8 +525,9 @@ impl Dispatcher {
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn in_chain(&self) -> bool { CHAIN.with(|c| c.borrow().contains(&self.id())) }
 
-    /// Runs `request` in place, on the calling thread, for `execute` on a worker. It still counts
-    /// as a running request: `shutdown` cancels it, and after `shutdown` it does not start.
+    /// Runs `request` in place, on the calling thread, for `execute` on a worker, and for a request
+    /// with no data on any thread. It still counts as a running request: `shutdown` cancels it, and
+    /// after `shutdown` it does not start.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn run_in_place(self: &Arc<Self>, loader: &ImageLoader, request: ImageRequest) -> ImageResult {
         let ticket = {
@@ -547,11 +549,13 @@ impl Dispatcher {
             q.running.push(ticket.clone());
             ticket
         };
+        let inside = self.in_chain();
         CHAIN.with(|c| c.borrow_mut().push(self.id()));
-        let result = catch_unwind(AssertUnwindSafe(|| loader.run(request, &ticket)));
+        let result = catch_unwind(AssertUnwindSafe(|| loader.run(request.clone(), &ticket)));
         CHAIN.with(|c| c.borrow_mut().pop());
+        // A panic goes on to this loader's request that this one is inside. With none, it ends here.
+        let result = result.or_else(|panic| if inside { Err(panic) } else { Ok(panicked(loader, request, &ticket)) });
         lock(&self.queue).running.retain(|t| !Arc::ptr_eq(t, &ticket));
-        // A panic goes on to the request that this one is inside.
         result.unwrap_or_else(|panic| resume_unwind(panic))
     }
 
@@ -625,20 +629,29 @@ fn run_job_caught(dispatcher: &Arc<Dispatcher>, loader: &ImageLoader, job: Job) 
     if catch_unwind(AssertUnwindSafe(|| run_job(dispatcher, loader, job))).is_ok() {
         return;
     }
-    // Its listeners can panic too.
-    let _ = catch_unwind(AssertUnwindSafe(|| {
-        let running = matches!(*lock(&ticket.phase), Phase::Running | Phase::Cancelled);
-        if let Some(request) = request {
-            let error = LoadError::Dispatch("the request's code panicked".into());
-            let mut result = ImageResult::Error(ErrorResult { request, error });
-            if running {
-                result = loader.fail(result, &ticket);
-            }
+    match request {
+        Some(request) => {
+            let result = panicked(loader, request, &ticket);
             if let Some(reply) = reply {
                 let _ = reply.send(result);
             }
         }
-    }));
+        None => end_panicked(&ticket),
+    }
+}
+
+/// Ends a request whose code panicked, and returns its error. It fires the error events, unless the
+/// request's result events had started.
+fn panicked(loader: &ImageLoader, request: ImageRequest, ticket: &Ticket) -> ImageResult {
+    let result = ImageResult::Error(ErrorResult { request, error: LoadError::Dispatch("the request's code panicked".into()) });
+    let running = matches!(*lock(&ticket.phase), Phase::Running | Phase::Cancelled);
+    // Its listeners can panic too.
+    let failed = running.then(|| catch_unwind(AssertUnwindSafe(|| loader.fail(result.clone(), ticket))));
+    end_panicked(ticket);
+    failed.and_then(Result::ok).unwrap_or(result)
+}
+
+fn end_panicked(ticket: &Ticket) {
     let mut phase = lock(&ticket.phase);
     if *phase != Phase::Cancelled {
         ticket.end(&mut phase, Phase::Done);
@@ -655,8 +668,8 @@ fn run_job(dispatcher: &Arc<Dispatcher>, loader: &ImageLoader, job: Job) {
                 let _ = reply.send(cancelled(request));
             }
         }
-        Work::Events(hit) => {
-            loader.replay_fast_hit(*hit);
+        Work::Events(result) => {
+            loader.replay(*result);
             delivered(&ticket);
         }
         Work::Run(request) => {
@@ -775,7 +788,7 @@ fn fail_unstarted(listeners: &dyn EventListenerFactory, job: Job) -> bool {
             }
             return false;
         }
-        // The slot already shows the hit; only its events are lost.
+        // The slot already shows the result; only its events are lost.
         Work::Events(_) => {
             delivered(&ticket);
             return false;
