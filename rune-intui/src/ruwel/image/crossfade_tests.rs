@@ -314,6 +314,32 @@ fn a_new_request_fades_from_the_image_shown_before() {
     assert_eq!((layer(&rt, 0, ".to"), layer(&rt, 0, ".from")), (Some(0.5), Some(0.5)));
 }
 
+/// A new request fades from the image shown before even when its result is in the slot before
+/// the view draws a frame of the loading state, as a worker can finish within one frame on a busy
+/// machine. Coil's `onStart` sets `Loading` for each request. Window `b` draws the new request only
+/// once window `a` has started it and it has loaded.
+#[test]
+fn a_new_request_that_loads_before_a_frame_still_fades() {
+    let rig = Rig::new(2);
+    let slot = ImageSlot::new();
+    let reg = [waker(&rig), waker(&rig)];
+    let first = || Item { request: request().use_existing_image_as_placeholder(true), ..item(&slot, &reg[0], 0.0) };
+    let mut a = window(&rig, vec![first()]);
+    let mut b = window(&rig, vec![Item { presentation: slot.presentation(&reg[1]), ..first() }]);
+    load(&rig, &slot, &mut [&mut a, &mut b]);
+    idle(&mut a, 0.5);
+    idle(&mut b, 0.5);
+    let second = || request().use_existing_image_as_placeholder(true).memory_cache_key("second");
+    for rt in [&mut a, &mut b] {
+        rt.update(|s, tx| { tx.instant(); s.items[0].request = second(); });
+    }
+    a.frame(0.0);
+    eventually("the second image", || matches!(slot.state(), ImageState::Success { .. }));
+    b.frame(0.0);
+    run(&mut b, 100);
+    assert_eq!((layer(&b, 0, ".to"), layer(&b, 0, ".from")), (Some(0.5), Some(0.5)));
+}
+
 /// The view runs again in an instant commit, as a wake does, and draws a frame.
 fn refresh(rt: &mut Runtime<St>) {
     rt.update(|_, tx| tx.instant());

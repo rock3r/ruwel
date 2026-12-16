@@ -321,8 +321,9 @@ impl Presentation {
             view.seen = None;
             view.fade = None;
         }
-        // What it showed before, if it showed anything yet.
+        // What it showed before, if it showed anything yet, and of which request.
         let before = view.last.as_ref().map(|_| view.state());
+        let before_generation = view.last.as_ref().map(|(generation, _)| *generation);
         view.from_layout = matches!(request.size, SizeSpec::FromLayout(_));
         if !view.from_layout {
             // The element measures nothing while its size is not the request's: the next request
@@ -358,8 +359,16 @@ impl Presentation {
                 }
             },
         }
+        let generation = shown.generation;
         drop(shown);
         let state = view.state();
+        // A new request starts loading, as Coil's `onStart` sets `Loading`, even when its result is
+        // in the slot before a frame showed the loading state: a worker can finish it within one
+        // frame on a busy machine.
+        let before = match before_generation {
+            Some(old) if old != generation => Some(ImageState::Loading { placeholder: None }),
+            _ => before,
+        };
         view.crossfade(before, &state, request);
         view.shown(request)
     }
