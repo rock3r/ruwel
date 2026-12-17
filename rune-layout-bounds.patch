@@ -66,7 +66,7 @@ index bcfabf7d90cc7104734a4a777a0f59dce8f0a0bf..41a9aca4261f0cdc25628f880203b1dd
      /// infinite or NaN (it never wakes), and a year for a finite deadline past `Duration`'s
      /// range, so a computed deadline can't panic in the app's handler.
 diff --git a/crates/rune/src/lib.rs b/crates/rune/src/lib.rs
-index 0fd002b33896bd5c5831610f92328404787b4d27..54203f8791cb7ede374d36959a3613a8b165b308 100644
+index 9046ecb9e7f2f87ea098af59b7bab0afc59ecf04..08b30ac54ae95a2a9a76f6730f0c7703d7a78842 100644
 --- a/crates/rune/src/lib.rs
 +++ b/crates/rune/src/lib.rs
 @@ -178,6 +178,7 @@ pub use el::{
@@ -78,7 +78,7 @@ index 0fd002b33896bd5c5831610f92328404787b4d27..54203f8791cb7ede374d36959a3613a8
  pub use el::AutoComplete;
  pub use el::Autofill;
 diff --git a/crates/rune/src/runtime/commit.rs b/crates/rune/src/runtime/commit.rs
-index 949f01386f970a1f86ff03504c6536e3e0879dbb..ed4200716a07437b4e0e5ff2273d055f59a33bde 100644
+index 4506d125de7217c4b9e35ba3b9b7c7c260e7ff0a..0e2f4aa70379678137dda24bac0cb06d92daa169 100644
 --- a/crates/rune/src/runtime/commit.rs
 +++ b/crates/rune/src/runtime/commit.rs
 @@ -106,6 +106,10 @@ pub(in crate::runtime) struct RingOwners {
@@ -107,7 +107,7 @@ index 949f01386f970a1f86ff03504c6536e3e0879dbb..ed4200716a07437b4e0e5ff2273d055f
      /// (Drawn rect, laid-out rect, display scale bits) last sent to each element's `El::on_drawn_layout`.
      drawn_fired: Fired<([f32; 4], [f32; 4], u32)>,
      /// Whether each element with `El::on_visible` was last on screen.
-@@ -485,13 +489,13 @@ impl CommitState {
+@@ -486,13 +490,13 @@ impl CommitState {
      /// What `on_layout` (or `on_screen_layout`) was last sent, and an empty map to fill with
      /// what it's sent now.
      #[inline]
@@ -141,10 +141,10 @@ index 5cc604fabd96c63654a7fbd9fe3eb3ac5be94cc5..1dc7d3dec2a704bfd519cc38d1541616
              }
              Action::ScreenLayout(path, rect) => {
 diff --git a/crates/rune/src/runtime/layout_read/reports.rs b/crates/rune/src/runtime/layout_read/reports.rs
-index f06222ba8776ac78ab30088ee2e6ce84ca4fb2f6..24c3c18b2c7180aee6f610d96af8a15b29b18646 100644
+index 3e6476362fc9a38d372ce1f8541102471b0c312b..0286ea964ca6160a29496640c28e8eeefb0f1eeb 100644
 --- a/crates/rune/src/runtime/layout_read/reports.rs
 +++ b/crates/rune/src/runtime/layout_read/reports.rs
-@@ -95,8 +95,43 @@ impl RuntimeCore {
+@@ -228,8 +228,43 @@ impl RuntimeCore {
              })
      }
  
@@ -170,13 +170,13 @@ index f06222ba8776ac78ab30088ee2e6ce84ca4fb2f6..24c3c18b2c7180aee6f610d96af8a15b
 +        let bound = |x: bool| {
 +            if length(style(i), x) { return LayoutBound::Fixed; }
 +            if max(style(i), x) { return LayoutBound::Bounded; }
-+            let mut at = nodes[i].parent;
++            let mut at = nodes[i].parent();
 +            while let Some(p) = at {
 +                let s = style(p);
 +                let overflow = s.overflow();
 +                if (if x { overflow.x } else { overflow.y }) == taffy::Overflow::Scroll { return LayoutBound::Unbounded; }
 +                if length(s, x) || max(s, x) { return LayoutBound::Bounded; }
-+                at = nodes[p].parent;
++                at = nodes[p].parent();
 +            }
 +            LayoutBound::Bounded
 +        };
@@ -186,10 +186,10 @@ index f06222ba8776ac78ab30088ee2e6ce84ca4fb2f6..24c3c18b2c7180aee6f610d96af8a15b
      /// Queues `on_layout`, or `on_screen_layout` when `screen`, for rects that moved (or, for
 -    /// `on_layout`, whose display scale changed); true when it queued any.
 +    /// `on_layout`, whose display scale or layout bounds changed); true when it queued any.
-     fn report_rects(&mut self, quiet: bool, screen: bool) -> bool {
+     fn report_rects(&mut self, quiet: bool, screen: bool, scroll_hash: &mut Option<u64>) -> bool {
          let observers = self.node_lists();
          let observers = if screen { &observers.on_screen_layout } else { &observers.on_layout };
-@@ -113,8 +148,10 @@ impl RuntimeCore {
+@@ -267,8 +302,10 @@ impl RuntimeCore {
              let [x, y, w, h] = self.laid_out(&self.tree.nodes, i);
              let r = [x * k + ox, y * k + oy, w * k, h * k];
              let old = last.get(&id).copied();
@@ -202,7 +202,7 @@ index f06222ba8776ac78ab30088ee2e6ce84ca4fb2f6..24c3c18b2c7180aee6f610d96af8a15b
                  let path = self.tree.nodes[i].path.clone();
                  queued = true;
                  if screen {
-@@ -130,7 +167,7 @@ impl RuntimeCore {
+@@ -284,7 +321,7 @@ impl RuntimeCore {
                  fired.insert(id, old);
                  continue;
              }
@@ -210,7 +210,7 @@ index f06222ba8776ac78ab30088ee2e6ce84ca4fb2f6..24c3c18b2c7180aee6f610d96af8a15b
 +            fired.insert(id, (r, scale, bounds));
          }
          self.commit.set_layout_fired(screen, fired, last);
-         queued
+         if screen {
 diff --git a/crates/rune/tests/integration/layout_bounds.rs b/crates/rune/tests/integration/layout_bounds.rs
 new file mode 100644
 index 0000000000000000000000000000000000000000..1086bc824510d3099cf98687ac6a97ad530baff1

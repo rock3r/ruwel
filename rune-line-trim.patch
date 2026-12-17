@@ -81,10 +81,10 @@ index 379bbebf13d9113671a6b187476479ff608d2b42..3e9c533147039f8aec120bd74f89365a
  /// Width and the layout use device pixels. No shaping or allocation occurs here.
  pub fn last_line_fill(l: &Layout<Ink>, width: f32) -> f32 {
 diff --git a/crates/rune-text/src/lib.rs b/crates/rune-text/src/lib.rs
-index 1ee8cd70a0442cbc5d5717631a5ef95316539959..1121270884561da9198b902d838b556fe3427c4b 100644
+index cadcc6aadb354bfa906cebb7922926d7e6a2d083..160ce3c1b6738c9462ed825722395f9ce45a0cd2 100644
 --- a/crates/rune-text/src/lib.rs
 +++ b/crates/rune-text/src/lib.rs
-@@ -221,6 +221,8 @@ pub use layout::line_metrics::layout_height_with_mode;
+@@ -224,6 +224,8 @@ pub use layout::line_metrics::layout_height_with_mode;
  pub use layout::line_metrics::spec_height;
  #[doc(hidden)]
  pub use layout::line_metrics::spec_height_with_mode;
@@ -153,7 +153,7 @@ index 491b5c483f2efac0e6c0dd7696db7f8227cc1c20..4205348c2a0a78287e231821cbbe7024
  #[cfg(test)]
  mod aspect_ratio_tests;
 diff --git a/crates/rune/src/runtime/commit/apply/keep_epoch.rs b/crates/rune/src/runtime/commit/apply/keep_epoch.rs
-index 731878b1b49fae1bcfe702efbec48e2314a113da..023af9ed102575deba8b8141331f80395fa9df8a 100644
+index 7e8ccbad1c2967fe993730759e14f0875fcbbc08..382518a48eecd50c5455b99ad01d33bed5e50625 100644
 --- a/crates/rune/src/runtime/commit/apply/keep_epoch.rs
 +++ b/crates/rune/src/runtime/commit/apply/keep_epoch.rs
 @@ -174,7 +174,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
@@ -174,10 +174,10 @@ index 731878b1b49fae1bcfe702efbec48e2314a113da..023af9ed102575deba8b8141331f8039
  }
  
 diff --git a/crates/rune/src/runtime/commit/inline.rs b/crates/rune/src/runtime/commit/inline.rs
-index 801f95a265079ff25c4ee1b886eeb9c4ca55b860..d0c6b511d6a9474510efb7f5e3a8eaf0505bdfd2 100644
+index c0c05771cd37262d9b7adbf34ced84dea11060e9..42e5df8d37220e4f9adecc08978ae6826dc1dbad 100644
 --- a/crates/rune/src/runtime/commit/inline.rs
 +++ b/crates/rune/src/runtime/commit/inline.rs
-@@ -263,7 +263,7 @@ pub(in crate::runtime) fn place_inline_children(
+@@ -297,7 +297,7 @@ pub(in crate::runtime) fn place_inline_children(
      let y0 = nodes[parent_idx].inset[1];
      let y1 = (nodes[parent_idx].local.h - nodes[parent_idx].inset[3]).max(y0);
      let ox = text_x(spec, x0, x1, text_width(flow.full_width()) / scale, flow.flow());
@@ -186,7 +186,7 @@ index 801f95a265079ff25c4ee1b886eeb9c4ca55b860..d0c6b511d6a9474510efb7f5e3a8eaf0
      let parent_target = [nodes[parent_idx].target[0], nodes[parent_idx].target[1]];
  
      let runs: Cow<'_, [InlineBoxRun]> = if has_inline {
-@@ -414,7 +414,7 @@ fn place_line_widgets(
+@@ -451,7 +451,7 @@ fn place_line_widgets(
      let y0 = nodes[parent_idx].inset[1];
      let y1 = (nodes[parent_idx].local.h - nodes[parent_idx].inset[3]).max(y0);
      let content_w = (x1 - x0).max(0.0);
@@ -196,7 +196,7 @@ index 801f95a265079ff25c4ee1b886eeb9c4ca55b860..d0c6b511d6a9474510efb7f5e3a8eaf0
  
      let mut direct: Vec<(usize, usize)> = Vec::new();
 diff --git a/crates/rune/src/runtime/commit/text_layout.rs b/crates/rune/src/runtime/commit/text_layout.rs
-index eda3efdaa7d49a2737effacce9c76e436bf2427d..c819753ca19888cc68f312e9c2354ab229ced561 100644
+index 7e6b3c4a094ea3d2bdc2934e8593b87e23c34d05..ae75987a79592e16c5fe4dc7ec8d333bfc08c773 100644
 --- a/crates/rune/src/runtime/commit/text_layout.rs
 +++ b/crates/rune/src/runtime/commit/text_layout.rs
 @@ -98,7 +98,7 @@ pub(in crate::runtime) fn text_extent(n: &Node, spec: &TextSpec, layout: TextFlo
@@ -217,7 +217,7 @@ index eda3efdaa7d49a2737effacce9c76e436bf2427d..c819753ca19888cc68f312e9c2354ab2
      }
  }
  
-@@ -312,9 +312,9 @@ fn compute_layout_inner(
+@@ -458,9 +458,9 @@ fn compute_layout_inner(
              if let Some((run, at)) = &spec.cold.advance_in {
                  let r = text.run_layout(run, spec.style, scale);
                  if let Some(w) = r.advance(*at, scale) {
@@ -229,7 +229,7 @@ index eda3efdaa7d49a2737effacce9c76e436bf2427d..c819753ca19888cc68f312e9c2354ab2
                      {
                          leaf_baseline = Some((b, th));
                      }
-@@ -413,7 +413,7 @@ fn compute_layout_inner(
+@@ -559,7 +559,7 @@ fn compute_layout_inner(
              let mut lw = text_width(if w.is_some() { l.width() } else { l.full_width() }) / scale;
              let text_h = text_height(spec, l, scale) / scale;
              if want_baseline && let Some(base_px) = l.first_baseline() {
@@ -238,7 +238,7 @@ index eda3efdaa7d49a2737effacce9c76e436bf2427d..c819753ca19888cc68f312e9c2354ab2
              }
              let mut lh = text_h;
              if let Some(trailing) = spec.cold.trailing_last_line
-@@ -632,9 +632,9 @@ fn placeholder_height(
+@@ -778,9 +778,9 @@ fn placeholder_height(
  }
  
  fn clamped_style_height(l: &Layout<Ink>, style: crate::TextStyle, spec: &TextSpec, scale: f32) -> f32 {
@@ -251,7 +251,7 @@ index eda3efdaa7d49a2737effacce9c76e436bf2427d..c819753ca19888cc68f312e9c2354ab2
      }
  }
 diff --git a/crates/rune/src/runtime/elements.rs b/crates/rune/src/runtime/elements.rs
-index 820dcbfdf3032ea6d81c1b3e1ce61542091e2698..40dc4607d4102e2bbe891248cad0501f3f3effc9 100644
+index 9c59309a28a72e4363008deb5e14a28f5fd3952a..1ef2d7a78283e86cdb480b9a5ae75a22eccc6cd2 100644
 --- a/crates/rune/src/runtime/elements.rs
 +++ b/crates/rune/src/runtime/elements.rs
 @@ -475,7 +475,7 @@ impl RuntimeCore {
@@ -261,7 +261,7 @@ index 820dcbfdf3032ea6d81c1b3e1ce61542091e2698..40dc4607d4102e2bbe891248cad0501f
 -                        return Some([w, crate::text::spec_height(&r.layout, spec.style, s, spec.exact_lines) / s]);
 +                        return Some([w, crate::text::text_height(crate::text::TextFlow::Single(&r.layout), spec, s) / s]);
                      }
-                     let laid = n.text_layout.as_ref()?;
+                     let laid = n.text_layout()?;
                      let l = laid.view();
 @@ -486,7 +486,7 @@ impl RuntimeCore {
                      } else {
@@ -272,8 +272,8 @@ index 820dcbfdf3032ea6d81c1b3e1ce61542091e2698..40dc4607d4102e2bbe891248cad0501f
                      Some([w, h])
                  }).flatten();
                  let layout_info = if !exiting
-@@ -744,7 +744,7 @@ impl RuntimeCore {
-                     let flow = n.text_layout.as_ref()?.view();
+@@ -743,7 +743,7 @@ impl RuntimeCore {
+                     let flow = n.text_layout()?.view();
                      let base_px = flow.first_baseline()?;
                      let th = commit::text_layout::text_height(spec, flow, s) / s;
 -                    let oy = commit::text_layout::text_y(spec, n.inset[1], n.local.h - n.inset[3], th);
@@ -283,7 +283,7 @@ index 820dcbfdf3032ea6d81c1b3e1ce61542091e2698..40dc4607d4102e2bbe891248cad0501f
                  })?;
 diff --git a/crates/rune/src/runtime/line_trim_tests.rs b/crates/rune/src/runtime/line_trim_tests.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..c7e1c3b621f3c57fff11d76d9d3bd232042aa0c8
+index 0000000000000000000000000000000000000000..4dc82c4b31d93394fa29d9286e2f328143cafa59
 --- /dev/null
 +++ b/crates/rune/src/runtime/line_trim_tests.rs
 @@ -0,0 +1,264 @@
@@ -337,7 +337,7 @@ index 0000000000000000000000000000000000000000..c7e1c3b621f3c57fff11d76d9d3bd232
 +/// Where `n`'s text's lines start below its border box's top, in points: its top inset, less
 +/// the leading its first line loses to `El::trim_lines`.
 +fn text_top(_rt: &Runtime<S>, n: &Node) -> f32 {
-+    let trim = n.text.as_deref().zip(n.text_layout.as_ref()).map_or(0.0, |(spec, l)| crate::text::top_trim(l.view(), spec));
++    let trim = n.text().map(|t| &**t).zip(n.text_layout()).map_or(0.0, |(spec, l)| crate::text::top_trim(l.view(), spec));
 +    n.inset[1] - trim / SCALE
 +}
 +
@@ -348,7 +348,7 @@ index 0000000000000000000000000000000000000000..c7e1c3b621f3c57fff11d76d9d3bd232
 +/// The font's ascent and descent in the first line of `key`'s layout, in points, read from the
 +/// shaped run (in device pixels), not from the line box, which rounds them.
 +fn ascent_descent(rt: &Runtime<S>, key: &str) -> (f32, f32) {
-+    let l = node(rt, key).text_layout.as_ref().and_then(|l| l.single()).cloned().unwrap();
++    let l = node(rt, key).text_layout().and_then(|l| l.single()).cloned().unwrap();
 +    let line = l.lines().next().unwrap();
 +    let run = line.runs().next().unwrap();
 +    let m = run.font_metrics();
@@ -359,7 +359,7 @@ index 0000000000000000000000000000000000000000..c7e1c3b621f3c57fff11d76d9d3bd232
 +/// points, where the runtime puts its text.
 +fn lines_and_baseline(rt: &Runtime<S>, key: &str) -> (usize, f32) {
 +    let n = node(rt, key);
-+    let l = n.text_layout.as_ref().and_then(|l| l.single()).cloned().unwrap();
++    let l = n.text_layout().and_then(|l| l.single()).cloned().unwrap();
 +    (l.len(), text_top(rt, n) + l.lines().next().unwrap().metrics().baseline / SCALE)
 +}
 +
@@ -401,7 +401,7 @@ index 0000000000000000000000000000000000000000..c7e1c3b621f3c57fff11d76d9d3bd232
 +        assert!((baseline - ascent).abs() < 1e-3, "{words}: baseline {baseline}, ascent {ascent}");
 +        // Paint, flights and inline boxes place the glyphs from `text_extent`'s origin.
 +        let n = node(&rt, "t");
-+        let (spec, l) = (n.text.as_deref().unwrap(), n.text_layout.as_ref().and_then(|l| l.single()).cloned().unwrap());
++        let (spec, l) = (&**n.text().unwrap(), n.text_layout().and_then(|l| l.single()).cloned().unwrap());
 +        let r = n.target;
 +        let (_, origin) = text_extent(n, spec, crate::text::TextFlow::Single(&l), [r[0], r[1], r[2] - r[0], r[3] - r[1]], SCALE);
 +        let painted = origin[1] + l.lines().next().unwrap().metrics().baseline / SCALE;
@@ -416,7 +416,7 @@ index 0000000000000000000000000000000000000000..c7e1c3b621f3c57fff11d76d9d3bd232
 +        // A field's first line, as accessibility reports it: from where its line box starts, above
 +        // the field's text by the trimmed leading.
 +        let n = node(&rt, "f");
-+        let l = n.text_layout.as_ref().and_then(|l| l.single()).cloned().unwrap();
++        let l = n.text_layout().and_then(|l| l.single()).cloned().unwrap();
 +        let min = l.lines().next().unwrap().metrics().block_min_coord;
 +        let line_top = rect(&rt, "f")[1] + text_top(&rt, n) + min / SCALE;
 +        let tree = rt.accessibility_tree();
@@ -439,7 +439,7 @@ index 0000000000000000000000000000000000000000..c7e1c3b621f3c57fff11d76d9d3bd232
 +    // which it would miss by the trim if the field were hit from its untrimmed top.
 +    let mut rt = run(ONE, true, false);
 +    let n = node(&rt, "f");
-+    let l = n.text_layout.as_ref().and_then(|l| l.single()).cloned().unwrap();
++    let l = n.text_layout().and_then(|l| l.single()).cloned().unwrap();
 +    assert!(l.len() >= 2, "the field wraps");
 +    let second = l.lines().nth(1).unwrap();
 +    let r = rect(&rt, "f");
@@ -470,7 +470,7 @@ index 0000000000000000000000000000000000000000..c7e1c3b621f3c57fff11d76d9d3bd232
 +            // On the first line: from the field's top, as tall as the font's ascent and the line's
 +            // descent below it, the line box less the leading above.
 +            let n = node(&rt, "f");
-+            let l = n.text_layout.as_ref().and_then(|l| l.single()).cloned().unwrap();
++            let l = n.text_layout().and_then(|l| l.single()).cloned().unwrap();
 +            let m = *l.lines().next().unwrap().metrics();
 +            let want = (m.block_max_coord - m.block_min_coord) / SCALE - (n.inset[1] - text_top(&rt, n));
 +            assert!((caret[1] - top).abs() < 1e-3 && (caret[3] - want).abs() < 1e-3, "caret {caret:?}, top {top}, want {want}");
@@ -505,7 +505,7 @@ index 0000000000000000000000000000000000000000..c7e1c3b621f3c57fff11d76d9d3bd232
 +    rt.frame(0.0);
 +    rt.frame(0.0);
 +    let h = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("t")).unwrap().rect[3];
-+    let l = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("t")).unwrap().text_layout.as_ref().and_then(|l| l.single()).cloned().unwrap();
++    let l = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("t")).unwrap().text_layout().and_then(|l| l.single()).cloned().unwrap();
 +    (h * scale, l.lines().map(|line| line.text_range().end).collect())
 +}
 +
@@ -542,7 +542,7 @@ index 0000000000000000000000000000000000000000..c7e1c3b621f3c57fff11d76d9d3bd232
 +    };
 +    let (plain, trimmed) = (laid(false), laid(true));
 +    let n = node(&trimmed, "f");
-+    let Some(crate::text::TextLayout::Paragraphs(p)) = &n.text_layout else { panic!("a field with a line break lays out by paragraph") };
++    let Some(crate::text::TextLayout::Paragraphs(p)) = n.text_layout() else { panic!("a field with a line break lays out by paragraph") };
 +    let first = p.paragraphs[0].layout.lines().next().unwrap();
 +    let ascent = first.runs().next().unwrap().font_metrics().ascent / SCALE;
 +    // Below the field's top, in points, as `text_top` gives it.
@@ -552,7 +552,7 @@ index 0000000000000000000000000000000000000000..c7e1c3b621f3c57fff11d76d9d3bd232
 +    assert!(full - h > 4.0, "the trim takes the leading off both ends: {h} against {full}");
 +}
 diff --git a/crates/rune/src/runtime/paint/build/snapshot/text.rs b/crates/rune/src/runtime/paint/build/snapshot/text.rs
-index 9f9f0974decbd858ee2c2358fcc3c899e5ffdec4..e586b2fb5e5a2fdb00c93f0d06ee14ca9092c554 100644
+index 42f67730127592de53525d0e5680ed2fa56ef4d0..23cadca1bd8726b9baadfd11a8712c8c7e5fab7b 100644
 --- a/crates/rune/src/runtime/paint/build/snapshot/text.rs
 +++ b/crates/rune/src/runtime/paint/build/snapshot/text.rs
 @@ -327,7 +327,7 @@ impl RuntimeCore {
@@ -565,7 +565,7 @@ index 9f9f0974decbd858ee2c2358fcc3c899e5ffdec4..e586b2fb5e5a2fdb00c93f0d06ee14ca
              let (glide, off) = if gliding && cover.is_none() && scale_motion == ScaleMotion::Still {
                  (
 diff --git a/crates/rune/src/runtime/paint/build/snapshot/text/field.rs b/crates/rune/src/runtime/paint/build/snapshot/text/field.rs
-index 7973c8d3d6a7fbb874396006d47368a5ac5f290f..66df1b453391983b4b41857877f35c68bc42575d 100644
+index 76c8379c810ef97e8c137967d3b6c5653345d3b0..f8217f07de646074c4a78a7fd21e5ec00246b025 100644
 --- a/crates/rune/src/runtime/paint/build/snapshot/text/field.rs
 +++ b/crates/rune/src/runtime/paint/build/snapshot/text/field.rs
 @@ -182,6 +182,7 @@ impl RuntimeCore {
@@ -593,7 +593,7 @@ index 7973c8d3d6a7fbb874396006d47368a5ac5f290f..66df1b453391983b4b41857877f35c68
                      if selection::visibility::rect_in_clip(rect, clip) {
                          rec.push(PaintCommand::Fill {
 diff --git a/crates/rune/src/runtime/paint/content/clip.rs b/crates/rune/src/runtime/paint/content/clip.rs
-index dbf73087b14e79936d5f500ab27eeaab56645be3..a95c9664b9c79e75706b642f175b623564961e25 100644
+index 90fadd5bd20d95a1ae90a97dbd47997ed255492c..a8cfd1a1aee8563b705c35e4895de7841cc9ef2a 100644
 --- a/crates/rune/src/runtime/paint/content/clip.rs
 +++ b/crates/rune/src/runtime/paint/content/clip.rs
 @@ -150,8 +150,9 @@ impl RuntimeCore {
@@ -609,7 +609,7 @@ index dbf73087b14e79936d5f500ab27eeaab56645be3..a95c9664b9c79e75706b642f175b6235
          let mut min_x = (r[0].min(r_exact[0]) + ins[0]).min(ox_lo);
          let mut max_x = (r[2].max(r_exact[2]) - ins[2]).max(ox_hi + w);
 diff --git a/crates/rune/src/runtime/paint/content/text/field.rs b/crates/rune/src/runtime/paint/content/text/field.rs
-index 1b253fa57857f12096861a35d28ba2289174d770..7df2368ba033426ab85a2b9ae02ac782014b78e6 100644
+index 109cd29ca27cd69c7e9f52186512f5c0aa7b90a0..2389c5efe6f1ac9e1efd4825d3da4dc67990e8af 100644
 --- a/crates/rune/src/runtime/paint/content/text/field.rs
 +++ b/crates/rune/src/runtime/paint/content/text/field.rs
 @@ -126,7 +126,7 @@ impl RuntimeCore {
@@ -639,7 +639,7 @@ index 1b253fa57857f12096861a35d28ba2289174d770..7df2368ba033426ab85a2b9ae02ac782
                  b,
                  base_origin,
 diff --git a/crates/rune/src/runtime/paint/content/text/mod.rs b/crates/rune/src/runtime/paint/content/text/mod.rs
-index d5b8d4d05bde9527730860ff1736a2646abd47e4..eb77e84e950c8f1640a33d6c66753040c00a945f 100644
+index 3a13e03c1bbece2bb6c0b08aa9ed82c41decac22..42605937d4e1f597626d804440e22be0976d224c 100644
 --- a/crates/rune/src/runtime/paint/content/text/mod.rs
 +++ b/crates/rune/src/runtime/paint/content/text/mod.rs
 @@ -112,7 +112,7 @@ impl RuntimeCore {
@@ -661,7 +661,7 @@ index d5b8d4d05bde9527730860ff1736a2646abd47e4..eb77e84e950c8f1640a33d6c66753040
              });
              let (glide, off) = if gliding && cover.is_none() && scale_motion == ScaleMotion::Still {
 diff --git a/crates/rune/src/runtime/paint/helpers.rs b/crates/rune/src/runtime/paint/helpers.rs
-index 7780af2a45b70ca04ebe541b1420b8044ebd3e5d..75f62d458f9897b2b7c10ef6b7284ac1bee0ba67 100644
+index cc7c81d589c784d1d86c6bd65382274fa378d2f4..cb95d9eb410a628611998ef949543294d79a2cd5 100644
 --- a/crates/rune/src/runtime/paint/helpers.rs
 +++ b/crates/rune/src/runtime/paint/helpers.rs
 @@ -464,12 +464,12 @@ pub(in crate::runtime) fn input_caret(n: &Node, r: [f32; 4], scale: f32, s: f32,
@@ -680,7 +680,7 @@ index 7780af2a45b70ca04ebe541b1420b8044ebd3e5d..75f62d458f9897b2b7c10ef6b7284ac1
      let line_h = if bb.y1 > bb.y0 { (bb.y1 - bb.y0) as f32 } else { spec.style.line_px() * s };
      let h = line_h * scale;
 diff --git a/crates/rune/src/runtime/selection/caret.rs b/crates/rune/src/runtime/selection/caret.rs
-index 260581a6ea09fc75b0dc05493193e71d3ffd10b4..bdc4122df7ad7d847d8aca358de2133b61fba0da 100644
+index a7f272655d814195db6be2e074cea9a3e060eb2f..3778be8783c0571ccb261ae4c120fbf18713408e 100644
 --- a/crates/rune/src/runtime/selection/caret.rs
 +++ b/crates/rune/src/runtime/selection/caret.rs
 @@ -331,7 +331,7 @@ impl RuntimeCore {
@@ -693,7 +693,7 @@ index 260581a6ea09fc75b0dc05493193e71d3ffd10b4..bdc4122df7ad7d847d8aca358de2133b
  
      /// Node `i`'s caret line `[x, y, w, h]` in window points at its laid-out place, after
 @@ -362,7 +362,7 @@ impl RuntimeCore {
-             let (spec, laid) = (n.text.as_ref()?, n.text_layout.as_ref()?);
+             let (spec, laid) = (n.text()?, n.text_layout()?);
              let [x, y] = self.field_text_origin(nodes, i, inp, spec, laid);
              let s = self.env.scale;
 -            let bb = laid.view().caret(caret_index(&inp.edit, spec.display_str(Some(inp))), inp.edit.affinity, width_pt * s);
@@ -702,7 +702,7 @@ index 260581a6ea09fc75b0dc05493193e71d3ffd10b4..bdc4122df7ad7d847d8aca358de2133b
              let lx = if half > 0.0 { (bb.x0 as f32 / s - half).max(0.0) } else { bb.x0 as f32 / s };
              return Some([x + lx, y + bb.y0 as f32 / s, width_pt, h]);
 diff --git a/crates/rune/src/runtime/selection/caret_browse/mod.rs b/crates/rune/src/runtime/selection/caret_browse/mod.rs
-index a0c3f95fa95992671cdc4c94ecf6dc3e9f0590f1..c71172204d1b99126824ea4cff3e03666382e1f6 100644
+index b69fa3815cbdb9acabdf01d59e0330d67ae7ee70..ea74bda1e337a69ba7723ad565ca21332d2696e1 100644
 --- a/crates/rune/src/runtime/selection/caret_browse/mod.rs
 +++ b/crates/rune/src/runtime/selection/caret_browse/mod.rs
 @@ -323,7 +323,7 @@ impl RuntimeCore {
@@ -724,7 +724,7 @@ index a0c3f95fa95992671cdc4c94ecf6dc3e9f0590f1..c71172204d1b99126824ea4cff3e0366
      }
  
 diff --git a/crates/rune/src/runtime/selection/links.rs b/crates/rune/src/runtime/selection/links.rs
-index 7a94c01c0dca784e1a8c7733c491475ed64a6531..6c250724a25ec738bcb7a603ff11e33c2967d192 100644
+index efc0749f6f3f19c0fc3a3a5193542ca961c1e169..6cc9c0b1bdd0305de1a740b01b4815f7c9ff30f7 100644
 --- a/crates/rune/src/runtime/selection/links.rs
 +++ b/crates/rune/src/runtime/selection/links.rs
 @@ -16,7 +16,7 @@ pub(in crate::runtime) struct LinkState {
@@ -746,7 +746,7 @@ index 7a94c01c0dca784e1a8c7733c491475ed64a6531..6c250724a25ec738bcb7a603ff11e33c
              }
              super::highlights::push_replaced_inline_boxes(n, spec, flow, (a as usize).min(len), (b as usize).min(len), ox, oy, px, k, &mut out);
 diff --git a/crates/rune/src/runtime/selection/rects.rs b/crates/rune/src/runtime/selection/rects.rs
-index 4c6c82199aeda0bcca271e84ec1508a3c802b75b..990b99f94f65669742976382fb0336f1e2f8846e 100644
+index a6a534863176e6af466cd7a8c696a13b22740e46..f51ffb1fb99ba51af6b640382cb5f80d45f94cfa 100644
 --- a/crates/rune/src/runtime/selection/rects.rs
 +++ b/crates/rune/src/runtime/selection/rects.rs
 @@ -178,6 +178,7 @@ impl RuntimeCore {
@@ -766,7 +766,7 @@ index 4c6c82199aeda0bcca271e84ec1508a3c802b75b..990b99f94f65669742976382fb0336f1
                      ox + bb.x0 as f32 / s,
                      oy + bb.y0 as f32 / s,
 diff --git a/crates/rune/src/runtime/selection/selectable.rs b/crates/rune/src/runtime/selection/selectable.rs
-index 6853fcf6fcdaee0fe281efd1edc06178c6ca0c33..7eb71c36930363daab30c6069c93b3f77889e26a 100644
+index 2b1925d29e4bf39d24fdfbca47d87a046234f570..e0b746639d5bd350e81d266bd1c66b455f240be8 100644
 --- a/crates/rune/src/runtime/selection/selectable.rs
 +++ b/crates/rune/src/runtime/selection/selectable.rs
 @@ -123,14 +123,15 @@ pub(crate) fn extend(origin: (usize, usize), at: (usize, usize)) -> (usize, usiz
@@ -800,7 +800,7 @@ index 6853fcf6fcdaee0fe281efd1edc06178c6ca0c33..7eb71c36930363daab30c6069c93b3f7
          if !super::visibility::rect_in_clip(rect, clip) { continue; }
          out.push(rect_inst(rect, fill, 2.0 * s * k, clip, fade));
 diff --git a/crates/rune/src/runtime/text_fill.rs b/crates/rune/src/runtime/text_fill.rs
-index 134c153606e7c637d36fa9094019e38fe9226af0..5551e05b3e3a20e0680618a62a10653d7ca8251d 100644
+index 3e178402ef8ace781c874116b25b93415bb07525..bac4be1acc26120ad5f7689c345af16cd531b491 100644
 --- a/crates/rune/src/runtime/text_fill.rs
 +++ b/crates/rune/src/runtime/text_fill.rs
 @@ -81,7 +81,7 @@ impl RuntimeCore {
@@ -808,7 +808,7 @@ index 134c153606e7c637d36fa9094019e38fe9226af0..5551e05b3e3a20e0680618a62a10653d
          };
          let (y0, y1) = (zr1 + self.tree.nodes[i].inset[1] * zk * s, zr3 - self.tree.nodes[i].inset[3] * zk * s);
 -        let y_top = text_y(spec, y0, y1, text_height(spec, TextFlow::Paragraphs(p), s) * tk);
-+        let y_top = text_y(spec, y0, y1, text_height(spec, TextFlow::Paragraphs(p), s) * tk) - crate::text::top_trim(TextFlow::Paragraphs(p), spec) * tk;
++        let y_top = text_y(spec, y0, y1, text_height(spec, TextFlow::Paragraphs(&**p), s) * tk) - crate::text::top_trim(TextFlow::Paragraphs(&**p), spec) * tk;
          let rest_y = y_top - if gliding && cover.is_none() && still { r[1] - r[1].round() } else { 0.0 };
          let rows = visible_text_rows(spec, rest_y, shown, tk, raster, s);
          let rows = (rows.start, rows.end);

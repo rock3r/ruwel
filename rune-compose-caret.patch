@@ -56,10 +56,10 @@ index 3e9c533147039f8aec120bd74f89365a4355c460..aea7f5c4e0e431160c2744670b054e57
  /// unrounded, or an inline box that reaches higher. Parley's content box is the rounded font box
  /// unless an inline box reaches past it.
 diff --git a/crates/rune-text/src/lib.rs b/crates/rune-text/src/lib.rs
-index acec808716994292bab43f97603927624b7884e9..fe6cc376b74fc462a7c122d9829566d2206499e2 100644
+index 97b387c43843b4d778c058d28d032c3d6d044795..eab0d746827779bce035360319ff81b468695f08 100644
 --- a/crates/rune-text/src/lib.rs
 +++ b/crates/rune-text/src/lib.rs
-@@ -222,7 +222,7 @@ pub use layout::line_metrics::spec_height;
+@@ -225,7 +225,7 @@ pub use layout::line_metrics::spec_height;
  #[doc(hidden)]
  pub use layout::line_metrics::spec_height_with_mode;
  #[doc(hidden)]
@@ -116,7 +116,7 @@ index 58cbaf68b09428b5b86fcba1dfd0293e225054e3..7a3f1f1b818978f615bf9c23d65b0708
  }
  
 diff --git a/crates/rune/src/runtime/commit/apply/keep_epoch.rs b/crates/rune/src/runtime/commit/apply/keep_epoch.rs
-index 540cceae46ba550514e6078f5935f5b75a041db3..addb007b57927770763dc36eb987a18a277e6221 100644
+index 7783d6450f5aab86496777b2d9c904a65b49846d..740f546a59c7a944e9d7db92e993030b439d627b 100644
 --- a/crates/rune/src/runtime/commit/apply/keep_epoch.rs
 +++ b/crates/rune/src/runtime/commit/apply/keep_epoch.rs
 @@ -175,7 +175,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
@@ -137,7 +137,7 @@ index 540cceae46ba550514e6078f5935f5b75a041db3..addb007b57927770763dc36eb987a18a
  }
  
 diff --git a/crates/rune/src/runtime/line_trim_tests.rs b/crates/rune/src/runtime/line_trim_tests.rs
-index 5c30c055fe6c0fc2dce202c70137fcbc15f7ba99..98268e931ad239a3b7a16e963186633a4bfd5319 100644
+index d061edab87fe7a571da5ffd6b963b9605a6f9015..94c548f008683b902b85a306d4b1ddcfa334fd24 100644
 --- a/crates/rune/src/runtime/line_trim_tests.rs
 +++ b/crates/rune/src/runtime/line_trim_tests.rs
 @@ -3,6 +3,7 @@
@@ -162,7 +162,7 @@ index 5c30c055fe6c0fc2dce202c70137fcbc15f7ba99..98268e931ad239a3b7a16e963186633a
 +    edit.focused = true;
 +    let mut rt = Runtime::new(Boxed { edit, boxes: false }, boxed_view, (400.0, 400.0), Env::new(true, SCALE));
 +    rt.frame(0.0);
-+    let l = node_boxed(&rt).text_layout.as_ref().and_then(|l| l.single()).cloned().unwrap();
++    let l = node_boxed(&rt).text_layout().and_then(|l| l.single()).cloned().unwrap();
 +    let count = l.len();
 +    assert!(count >= 3, "the field wraps to three lines or more");
 +    let m = *l.lines().next().unwrap().runs().next().unwrap().font_metrics();
@@ -181,7 +181,7 @@ index 5c30c055fe6c0fc2dce202c70137fcbc15f7ba99..98268e931ad239a3b7a16e963186633a
 +    edit.focused = true;
 +    let mut rt = Runtime::new(Boxed { edit, boxes: false }, boxed_view, (400.0, 400.0), Env::new(true, SCALE));
 +    rt.frame(0.0);
-+    let laid = node_boxed(&rt).text_layout.clone().unwrap();
++    let laid = node_boxed(&rt).text_layout().cloned().unwrap();
 +    let flow = laid.view();
 +    let TextFlow::Paragraphs(p) = flow else { panic!("a field with a line break lays out by paragraph") };
 +    let first = p.paragraphs[0].layout.lines().next().unwrap();
@@ -199,7 +199,7 @@ index 5c30c055fe6c0fc2dce202c70137fcbc15f7ba99..98268e931ad239a3b7a16e963186633a
 +    rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("f")).unwrap()
 +}
 diff --git a/crates/rune/src/runtime/paint/helpers.rs b/crates/rune/src/runtime/paint/helpers.rs
-index 0587ad12c5991ee134888fae50b096e82abc9f86..a99f35a2c787c552efeeaee48b8474db33a0807c 100644
+index 8da8d789dbaf5747defb98217ba0ffcc55640584..9b3f94e4a8c1bc334fc13621d708640cfcd04440 100644
 --- a/crates/rune/src/runtime/paint/helpers.rs
 +++ b/crates/rune/src/runtime/paint/helpers.rs
 @@ -469,10 +469,20 @@ pub(in crate::runtime) fn input_caret(n: &Node, r: [f32; 4], scale: f32, s: f32,

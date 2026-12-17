@@ -1,8 +1,8 @@
 diff --git a/crates/rune/src/render/surface_alpha.rs b/crates/rune/src/render/surface_alpha.rs
-index 63b01ae..9abbd57 100644
+index 3a743fd44aff070d5f72d24784f8958ff5f83ea6..95d00afcf7aa710d57311c6f1bf295db18214217 100644
 --- a/crates/rune/src/render/surface_alpha.rs
 +++ b/crates/rune/src/render/surface_alpha.rs
-@@ -19,6 +19,18 @@ pub(crate) fn straight_alpha(pixels: &mut [u8]) {
+@@ -47,6 +47,18 @@ pub(crate) fn premul_to_straight_rgba(pixels: &mut [u8], bgra: bool, srgb_target
      }
  }
  
@@ -22,10 +22,10 @@ index 63b01ae..9abbd57 100644
      pub view: wgpu::TextureView,
      // Keeps the backing texture alive for view/bind; resize() reads its extent on non-wasm32.
 diff --git a/crates/rune/src/tooling/headless.rs b/crates/rune/src/tooling/headless.rs
-index 277186f..ff5d53a 100644
+index 5fa5c8cf0cba5f678de3eb68dfff997991d24f86..3f97c2f27663083db48b7297ff8dfb3316be2034 100644
 --- a/crates/rune/src/tooling/headless.rs
 +++ b/crates/rune/src/tooling/headless.rs
-@@ -674,7 +674,8 @@ fn write_popup_frames(gpu: &Gpu, window: &mut Renderer, rt: &mut crate::runtime:
+@@ -813,7 +813,8 @@ fn write_popup_frames(gpu: &Gpu, window: &mut Renderer, rt: &mut crate::runtime:
      let popups: Vec<_> = rt.popup_paints().iter().filter(|p| !p.exiting).cloned().collect();
      for p in &popups {
          let (mut px, (w, h)) = crate::runtime::popup_surface::render_offscreen(gpu, rt, window, p);
@@ -36,10 +36,10 @@ index 277186f..ff5d53a 100644
          let path = dir.join(&file);
          write_png(&path, w, h, &px).unwrap_or_else(|e| die(&format!("{}: {e}", path.display())));
 diff --git a/crates/rune/src/tooling/tests.rs b/crates/rune/src/tooling/tests.rs
-index 42f852c..4918940 100644
+index fe75544ba52d4c981557e9c3f16edb9a85fd813d..e260a6d9ca6f2f9569d3d84b1330b8076b91ef37 100644
 --- a/crates/rune/src/tooling/tests.rs
 +++ b/crates/rune/src/tooling/tests.rs
-@@ -1024,6 +1024,26 @@ fn a_popup_screen_run_writes_each_popup_as_a_frame_of_its_own() {
+@@ -1025,6 +1025,26 @@ fn a_popup_screen_run_writes_each_popup_as_a_frame_of_its_own() {
      std::fs::remove_dir_all(dir).unwrap();
  }
  

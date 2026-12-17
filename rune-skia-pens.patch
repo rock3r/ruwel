@@ -1,5 +1,5 @@
 diff --git a/crates/rune-text/src/atlas/glyph_emit.rs b/crates/rune-text/src/atlas/glyph_emit.rs
-index f4ee129e65d4d3f51d4feb924803d53d0ff8fb7e..983fd2c9be1ce369d40540c300c729fc29c78f4b 100644
+index e856200fdbb0efceee289b9f60a9cc1085941428..a2ced8d116761e7dcbc5f6036e3866657a843aeb 100644
 --- a/crates/rune-text/src/atlas/glyph_emit.rs
 +++ b/crates/rune-text/src/atlas/glyph_emit.rs
 @@ -256,7 +256,7 @@ impl TextSystem {
@@ -12,10 +12,10 @@ index f4ee129e65d4d3f51d4feb924803d53d0ff8fb7e..983fd2c9be1ce369d40540c300c729fc
              font: font.data.id(),
              index: font.index,
 diff --git a/crates/rune-text/src/lib.rs b/crates/rune-text/src/lib.rs
-index 1121270884561da9198b902d838b556fe3427c4b..acec808716994292bab43f97603927624b7884e9 100644
+index 160ce3c1b6738c9462ed825722395f9ce45a0cd2..97b387c43843b4d778c058d28d032c3d6d044795 100644
 --- a/crates/rune-text/src/lib.rs
 +++ b/crates/rune-text/src/lib.rs
-@@ -461,6 +461,8 @@ pub struct TextSystem {
+@@ -464,6 +464,8 @@ pub struct TextSystem {
      has_unresolved_fallback: bool,
      /// The id of the layout at each address one was built or re-broken at (`layout::id`).
      layout_ids: LayoutIds,
@@ -25,7 +25,7 @@ index 1121270884561da9198b902d838b556fe3427c4b..acec808716994292bab43f9760392762
      families: (String, String),
      /// The `choose_families` change these slots follow.
 diff --git a/crates/rune-text/src/raster/windfoil.rs b/crates/rune-text/src/raster/windfoil.rs
-index f5cc701b04085f5a6c507eb6b247750160577bbf..99fa11b4cd89a29644eb8be60e174582cbafbf2c 100644
+index f6c3b6ed546f98b06fe85c576a2567d95ceb7969..f5d035bee5e1e87c079343a7bfa5bb5b1209a288 100644
 --- a/crates/rune-text/src/raster/windfoil.rs
 +++ b/crates/rune-text/src/raster/windfoil.rs
 @@ -46,7 +46,7 @@ impl TextSystem {
@@ -38,10 +38,10 @@ index f5cc701b04085f5a6c507eb6b247750160577bbf..99fa11b4cd89a29644eb8be60e174582
  
      /// Whether glyphs in this mode sit on whole-pixel pens: a TrueType-hinted outline's
 diff --git a/crates/rune-text/src/system/fonts.rs b/crates/rune-text/src/system/fonts.rs
-index af4651718c05c440d880fc26cf24b178ff66b968..91751c5fea11af09b93420695768747ad35cb226 100644
+index 8e7c4df8b174a06bd984df107f540cb9ca651365..8f6cc9d6bab69e033caadee67e37c151d648bad8 100644
 --- a/crates/rune-text/src/system/fonts.rs
 +++ b/crates/rune-text/src/system/fonts.rs
-@@ -229,6 +229,7 @@ impl TextSystem {
+@@ -230,6 +230,7 @@ impl TextSystem {
              shaped_epoch: 0,
              has_unresolved_fallback: false,
              layout_ids: LayoutIds::default(),
@@ -50,7 +50,7 @@ index af4651718c05c440d880fc26cf24b178ff66b968..91751c5fea11af09b93420695768747a
              chosen: 0,
              language: None,
 diff --git a/crates/rune-text/src/system/pipelines.rs b/crates/rune-text/src/system/pipelines.rs
-index f1934d7950bc8d545df7f4d14fa893945e9117c2..961b1e2e1326d22a40923f6a56bcbf607e661874 100644
+index 1182a63ab2c29264447487475d9d837e642617e6..1b78574e41dc03d9fc7ca75329a882e1d77ad849 100644
 --- a/crates/rune-text/src/system/pipelines.rs
 +++ b/crates/rune-text/src/system/pipelines.rs
 @@ -120,6 +120,16 @@ impl TextSystem {

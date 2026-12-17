@@ -1,5 +1,5 @@
 diff --git a/crates/rune-taffy/src/store.rs b/crates/rune-taffy/src/store.rs
-index fdd462fc3b63a697aa6027e748162c97b389c9fd..dcc2d90afd38504b7c79df8e317dc2588d717d67 100644
+index 62c94f251e3b5b37c8a00af9c94b8e424626b339..31fc3d37ba0d9096e97d7fc57444b1ae5ec3d1d2 100644
 --- a/crates/rune-taffy/src/store.rs
 +++ b/crates/rune-taffy/src/store.rs
 @@ -217,6 +217,9 @@ pub struct LayoutStore {
@@ -20,7 +20,7 @@ index fdd462fc3b63a697aa6027e748162c97b389c9fd..dcc2d90afd38504b7c79df8e317dc258
              last_computed: 0,
          }
      }
-@@ -620,6 +624,8 @@ impl LayoutStore {
+@@ -634,6 +638,8 @@ impl LayoutStore {
      where
          F: FnMut(LayoutInput, Option<usize>, &CompactStyle) -> LayoutOutput,
      {
@@ -29,7 +29,7 @@ index fdd462fc3b63a697aa6027e748162c97b389c9fd..dcc2d90afd38504b7c79df8e317dc258
          let mut view = LayoutStoreView {
              store: self,
              measure_leaf,
-@@ -645,6 +651,9 @@ impl LayoutStore {
+@@ -659,6 +665,9 @@ impl LayoutStore {
              let b = self.slots[subroot.0 as usize].box_layout;
              (b.x, b.y)
          };
@@ -299,7 +299,7 @@ index 0000000000000000000000000000000000000000..2918dbc7bed6ed24cb3b0f6677c06ccb
 +    }
 +}
 diff --git a/crates/rune/src/runtime/commit/apply/keep_epoch.rs b/crates/rune/src/runtime/commit/apply/keep_epoch.rs
-index d11c13a3fa0d7e2141b106129d48e3acf45bcaf9..e7fb4e3071b5b6f874a61655369f2564cd32a7b0 100644
+index 3853712e3c13de297b087912f99b0fdd807bce60..5465e568234585c0c04888582807093391bcfacc 100644
 --- a/crates/rune/src/runtime/commit/apply/keep_epoch.rs
 +++ b/crates/rune/src/runtime/commit/apply/keep_epoch.rs
 @@ -175,7 +175,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
@@ -321,10 +321,10 @@ index d11c13a3fa0d7e2141b106129d48e3acf45bcaf9..e7fb4e3071b5b6f874a61655369f2564
  }
  
 diff --git a/crates/rune/src/runtime/commit/text_layout.rs b/crates/rune/src/runtime/commit/text_layout.rs
-index c819753ca19888cc68f312e9c2354ab229ced561..b5bb9fad1b2a2d34145a805a7d659f333f6861ff 100644
+index ae75987a79592e16c5fe4dc7ec8d333bfc08c773..1ff0b67507074758407e09036e0ea459897d2b68 100644
 --- a/crates/rune/src/runtime/commit/text_layout.rs
 +++ b/crates/rune/src/runtime/commit/text_layout.rs
-@@ -314,7 +314,9 @@ fn compute_layout_inner(
+@@ -460,7 +460,9 @@ fn compute_layout_inner(
                  if let Some(w) = r.advance(*at, scale) {
                      let th = crate::text::text_height(TextFlow::Single(&r.layout), spec, scale) / scale;
                      if want_baseline
@@ -335,7 +335,7 @@ index c819753ca19888cc68f312e9c2354ab229ced561..b5bb9fad1b2a2d34145a805a7d659f33
                      {
                          leaf_baseline = Some((b, th));
                      }
-@@ -412,10 +414,12 @@ fn compute_layout_inner(
+@@ -558,10 +560,12 @@ fn compute_layout_inner(
              // Spaces hanging past a wrapped line's end take no room, as in CSS.
              let mut lw = text_width(if w.is_some() { l.width() } else { l.full_width() }) / scale;
              let text_h = text_height(spec, l, scale) / scale;
@@ -350,7 +350,7 @@ index c819753ca19888cc68f312e9c2354ab229ced561..b5bb9fad1b2a2d34145a805a7d659f33
              if let Some(trailing) = spec.cold.trailing_last_line
                  && let Some(single) = laid.single()
                  && let Some([child_w, child_h]) = inline::trailing_size(trailing_sizes, i)
-@@ -488,6 +492,28 @@ fn vertical_inset(style: &CompactStyle, parent_width: Option<f32>) -> (f32, f32)
+@@ -634,6 +638,28 @@ fn vertical_inset(style: &CompactStyle, parent_width: Option<f32>) -> (f32, f32)
      (top, bottom)
  }
  

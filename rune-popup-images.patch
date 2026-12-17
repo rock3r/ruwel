@@ -82,7 +82,7 @@ index d1f1ee379071d4b86bd36f71f9dc5b49015fc3e4..08c5a7372bf501b9c7371185aba06343
              panel.popup.submit(&gpu.queue, enc);
              gpu.queue.present(texture);
 diff --git a/crates/rune/src/native_popup/wayland.rs b/crates/rune/src/native_popup/wayland.rs
-index 93274833b738b630a0089b329cbac7f77f68e794..3d556c58d40cf677f452d1652b3b739cb2030c14 100644
+index c9e596adfcc334876447a09b030413f58f9740fe..cee930e8c10dfd1e63f619a347bc34e2309c5206 100644
 --- a/crates/rune/src/native_popup/wayland.rs
 +++ b/crates/rune/src/native_popup/wayland.rs
 @@ -65,7 +65,7 @@
@@ -234,7 +234,7 @@ index 4a5b7aa565106ac1374ddf85a5994d8091defa96..c351026a4cb100a60021c7786f259e76
          enc.copy_texture_to_buffer(
              wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
 diff --git a/crates/rune/src/popup_surface.rs b/crates/rune/src/popup_surface.rs
-index e887145c8344e92d41ddc2a2e358dca3a06b2aa7..51e14b72c08233a8ea1b03e44898fa3e9ed489b8 100644
+index 866c2dca1c1ba552b3b6cbcbf0efecfbb6079e55..3f7adce2b30eb74508f4e656b2df62d03171c5a2 100644
 --- a/crates/rune/src/popup_surface.rs
 +++ b/crates/rune/src/popup_surface.rs
 @@ -18,7 +18,7 @@
@@ -267,7 +267,7 @@ index e887145c8344e92d41ddc2a2e358dca3a06b2aa7..51e14b72c08233a8ea1b03e44898fa3e
      if kind == KIND_LAYER && i.border[1] != 0.0 {
          i.border[2] += dx;
          i.border[3] += dy;
-@@ -388,6 +393,10 @@ pub struct PopupRenderer {
+@@ -392,6 +397,10 @@ pub struct PopupRenderer {
      key: (wgpu::Device, wgpu::TextureFormat, bool),
  }
  
@@ -278,7 +278,7 @@ index e887145c8344e92d41ddc2a2e358dca3a06b2aa7..51e14b72c08233a8ea1b03e44898fa3e
  /// How many closed popups' renderers wait for the next popup.
  pub const SPARE_RENDERERS: usize = 2;
  
-@@ -417,25 +426,27 @@ impl PopupRenderer {
+@@ -421,25 +430,27 @@ impl PopupRenderer {
      }
  
      /// Uploads `popup`'s run of `instances`, moved to the surface's origin with its glyphs in
@@ -312,7 +312,7 @@ index e887145c8344e92d41ddc2a2e358dca3a06b2aa7..51e14b72c08233a8ea1b03e44898fa3e
          self.renderer.prepare(&gpu.device, &gpu.queue, &mut self.atlas.atlas, &self.shifted, size);
          self.renderer.draw(encoder, view, [0.0; 4]);
      }
-@@ -447,7 +458,9 @@ impl Drop for PopupRenderer {
+@@ -451,7 +462,9 @@ impl Drop for PopupRenderer {
      #[allow(unsafe_code)]
      fn drop(&mut self) {
          // SAFETY: taken once, here, and not used after.
@@ -323,7 +323,33 @@ index e887145c8344e92d41ddc2a2e358dca3a06b2aa7..51e14b72c08233a8ea1b03e44898fa3e
          let key = self.key.clone();
          SPARE.with_borrow_mut(|s| if s.len() < SPARE_RENDERERS { s.push((key, renderer)); });
      }
-@@ -522,26 +535,28 @@ impl crate::runtime::RuntimeCore {
+@@ -488,11 +501,11 @@ impl crate::runtime::RuntimeCore {
+             let roots: Vec<usize> = self.popup_runs.popups.iter()
+                 .filter(|p| wants.iter().any(|(n, w)| *w == k && *n == p.name)).map(|p| p.node).collect();
+             let texts: Vec<usize> = (0..self.tree.nodes.len())
+-                .filter(|&i| self.tree.nodes[i].text.is_some() && roots.iter().any(|&r| descends(i, r, |j| self.tree.nodes[j].parent)))
++                .filter(|&i| self.tree.nodes[i].text().is_some() && roots.iter().any(|&r| descends(i, r, |j| self.tree.nodes[j].parent())))
+                 .collect();
+             let saved: Vec<_> = texts.iter().map(|&i| {
+                 let n = &self.tree.nodes[i];
+-                (i, n.text_layout.clone(), n.elided.clone(), n.run_layout.clone())
++                (i, n.text_layout().cloned(), n.elided.clone(), n.run_layout.clone())
+             }).collect();
+             for &i in &texts { crate::runtime::commit::relayout::lay_out_text_in_place(&mut self.text, &mut self.tree.nodes[i], k); }
+             let mut glides = self.popup_runs.glides.remove(&k.to_bits()).unwrap_or_default();
+@@ -506,9 +519,9 @@ impl crate::runtime::RuntimeCore {
+             self.popup_runs.glides.insert(k.to_bits(), glides);
+             for (i, layout, elided, run) in saved {
+                 let n = &mut self.tree.nodes[i];
+-                n.text_layout = layout;
++                n.set_text_layout(layout);
+                 n.set_elided(elided);
+-                if run.is_some() || n.run_layout.is_some() { n.cold_mut().run_layout = run; }
++                if run.is_some() || n.run_layout.is_some() { n.cold_mut().rare_mut().run_layout = run; }
+             }
+             for (name, _) in wants.iter().filter(|(_, w)| *w == k) {
+                 let Some(p) = self.popup_runs.popups.iter().find(|p| &p.name == name && !p.exiting) else { continue };
+@@ -526,26 +539,28 @@ impl crate::runtime::RuntimeCore {
  /// Renders a popup painted at another scale (`Split::scaled`) headless, as
  /// [`render_offscreen`] does for one at its window's scale.
  #[cfg(not(target_arch = "wasm32"))]
@@ -358,7 +384,7 @@ index e887145c8344e92d41ddc2a2e358dca3a06b2aa7..51e14b72c08233a8ea1b03e44898fa3e
      popups.submit(&gpu.queue, encoder);
      (target.read(&gpu.device), size)
 diff --git a/crates/rune/src/popup_surface/tests.rs b/crates/rune/src/popup_surface/tests.rs
-index 8e0740535d96e672d65048f157bc04bfd9956cd2..f95ec764da9c1685d8b199e6b7a0649657129990 100644
+index b602c2f109a3173cc11c3fe0970b09d9ab597b4e..68cbca00c6d19970d70eb2ede20717b4c07ced9d 100644
 --- a/crates/rune/src/popup_surface/tests.rs
 +++ b/crates/rune/src/popup_surface/tests.rs
 @@ -218,9 +218,9 @@ fn a_second_popup_takes_the_first_ones_renderer_and_draws_the_same() {
@@ -405,7 +431,7 @@ index 8e0740535d96e672d65048f157bc04bfd9956cd2..f95ec764da9c1685d8b199e6b7a06496
      if matches!(crate::FontSmoothing::Windfoil.support(), crate::SmoothingSupport::Fallback(_)) {
          eprintln!("skipped: this GPU can't build the outline shader");
          return;
-@@ -433,7 +433,7 @@ fn a_popup_draws_text_drawn_from_its_outlines() {
+@@ -470,7 +470,7 @@ fn a_popup_draws_text_drawn_from_its_outlines() {
          outlines += 1;
      }
      assert!(outlines > 20, "the labels' glyphs draw from outlines now: {outlines}");
@@ -414,7 +440,7 @@ index 8e0740535d96e672d65048f157bc04bfd9956cd2..f95ec764da9c1685d8b199e6b7a06496
      if matches!(crate::FontSmoothing::Windfoil.support(), crate::SmoothingSupport::Fallback(_)) {
          eprintln!("skipped: this GPU can't build the outline shader");
          return;
-@@ -475,3 +475,102 @@ fn the_popup_page_counts_the_rows_of_its_copies() {
+@@ -512,3 +512,102 @@ fn the_popup_page_counts_the_rows_of_its_copies() {
      popup.remap(&window, &mut run);
      assert!(popup.atlas.page_rows(0) as f32 >= run[0].uv[1] + 3.0, "rows {} for a copy at {}", popup.atlas.page_rows(0), run[0].uv[1]);
  }
@@ -518,10 +544,10 @@ index 8e0740535d96e672d65048f157bc04bfd9956cd2..f95ec764da9c1685d8b199e6b7a06496
 +    assert!(!next.renderer.has_images(), "a spare renderer keeps none of the window's textures");
 +}
 diff --git a/crates/rune/src/render/upload.rs b/crates/rune/src/render/upload.rs
-index 9b1343660aada14ed90133a8a60e9676d03f270d..62c3a0f997080c70db2e17bb8ad015489364c4ce 100644
+index 75d2f92492056fe0e92f6e558377758b194e903c..13b71300ee7bc5e8a4cd86845b1528bf5bd04c2d 100644
 --- a/crates/rune/src/render/upload.rs
 +++ b/crates/rune/src/render/upload.rs
-@@ -299,6 +299,31 @@ impl Renderer {
+@@ -398,6 +398,31 @@ impl Renderer {
          self.refresh_layer_bindings(device);
      }
  
@@ -541,7 +567,7 @@ index 9b1343660aada14ed90133a8a60e9676d03f270d..62c3a0f997080c70db2e17bb8ad01548
 +            return self.refresh_layer_bindings(device);
 +        }
 +        self.images = textures.iter().map(|page| page.as_ref().map(|texture| {
-+            let bind = Self::bind_group(device, &self.bind_layout, &self.globals, self.uber.outlines(), &self.atlas, texture, None);
++            let bind = Self::bind_group(device, &self.bind_layout, &self.globals, self.uber.outlines(), &self.atlas, texture, &self.image_sampler, None);
 +            (texture.clone(), bind)
 +        })).collect();
 +        self.layers.resize_image_versions(self.images.len());
@@ -575,10 +601,10 @@ index a47d2d1ba04581d235e5a458bcd651516de0c283..5fa5c8cf0cba5f678de3eb68dfff9979
          let file = format!("{stem}.popup.{}.png", p.name);
          let path = dir.join(&file);
 diff --git a/crates/rune/src/tooling/headless/frame.rs b/crates/rune/src/tooling/headless/frame.rs
-index 92bcebdbf72e9445e9fcd0d60fab142c718c5bd0..826a4efdffff502337062702d4a58eb6b2e65e5d 100644
+index 6f4a508fff37834829cf3992fc6eda867742b693..687a3e1221451d6072c788c930804b67a3b389b2 100644
 --- a/crates/rune/src/tooling/headless/frame.rs
 +++ b/crates/rune/src/tooling/headless/frame.rs
-@@ -701,7 +701,7 @@ impl<F: FnMut(FrameShot, Vec<u8>) -> Result<(), String>> FrameHost for HeadlessF
+@@ -702,7 +702,7 @@ impl<F: FnMut(FrameShot, Vec<u8>) -> Result<(), String>> FrameHost for HeadlessF
          // Native popup hosts and their offscreen surfaces exist only off the web.
          #[cfg(not(target_arch = "wasm32"))]
          if self.k == s.snap_frame && self.app.rt().popups_hosted() && let Some(path) = &s.args.snap {

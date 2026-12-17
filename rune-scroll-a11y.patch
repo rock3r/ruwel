@@ -1,8 +1,8 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index c69a9b3dbc0c95450512a9f79e65c767bbe7a388..126966ba0da1b136616c0990f7cff5f185d80890 100644
+index b71278a1e787b13d198a895b66975dbe6f09f886..8af135e6c905afd2e8315a743136d4fb212d6c92 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -4353,6 +4353,7 @@ version = "0.0.1"
+@@ -4355,6 +4355,7 @@ version = "0.0.1"
  dependencies = [
   "accesskit",
   "accesskit_android",
@@ -11,10 +11,10 @@ index c69a9b3dbc0c95450512a9f79e65c767bbe7a388..126966ba0da1b136616c0990f7cff5f1
   "accesskit_unix",
   "accesskit_windows",
 diff --git a/crates/rune/Cargo.toml b/crates/rune/Cargo.toml
-index 8efdbc16b49b500f2b1138c027e8001dada166e0..92ea99af6342150936491af714bf6ac577261ab8 100644
+index 80a9e591a5de25fe5e0f7dff4aa72232b421ab9f..51b085134b8214576e02d9554975e35ec9533234 100644
 --- a/crates/rune/Cargo.toml
 +++ b/crates/rune/Cargo.toml
-@@ -320,6 +320,8 @@ blake3 = { workspace = true }
+@@ -305,6 +305,8 @@ blake3 = { workspace = true }
  [dev-dependencies]
  # Binary16 assertions in unit tests (production f16 helpers live in `rune-paint`).
  half = { workspace = true }
@@ -40,7 +40,7 @@ index 99219b8ac22859d78e0ac6c109a34448e94106b7..811fed308ee336127c61e328c1d3c900
          let actions: Vec<&str> = ACTIONS.iter().filter(|(a, _)| n.supports_action(*a)).map(|(_, s)| *s).collect();
          if !actions.is_empty() { v["actions"] = json!(actions); }
 diff --git a/crates/rune/src/a11y/node.rs b/crates/rune/src/a11y/node.rs
-index b07307f6635034c511ffa3073061c95674101a08..5cd280ea308ec5cce5679b6b7863b2b61db31637 100644
+index c7724fbdcdebd9bc63d928986c77163fe52ba8ab..a74bd7de05d33ff4eda63ab701076ccc62f18227 100644
 --- a/crates/rune/src/a11y/node.rs
 +++ b/crates/rune/src/a11y/node.rs
 @@ -483,7 +483,9 @@ pub(super) fn build_node(view: SemanticView<'_>, i: usize, resolved_role: Role,
@@ -55,7 +55,7 @@ index b07307f6635034c511ffa3073061c95674101a08..5cd280ea308ec5cce5679b6b7863b2b6
          .or_else(|| more.and_then(|m| m.proxy.scroll_y))
      {
 diff --git a/crates/rune/src/a11y/tests.rs b/crates/rune/src/a11y/tests.rs
-index 367bc642d941faf972408148692362fafd0f6bd7..c3505ec19bb2f36ff7e00371552af850af3bcf0f 100644
+index c0514fed426761e51053a74402fc9c22a51ceb4f..201725ea9bcbf7308729d13687a3bac7f4675406 100644
 --- a/crates/rune/src/a11y/tests.rs
 +++ b/crates/rune/src/a11y/tests.rs
 @@ -998,3 +998,33 @@ fn settings_notification_updates_reduced_transparency_and_queues_rebuild() {

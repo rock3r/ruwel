@@ -1,5 +1,5 @@
 diff --git a/crates/rune/src/runtime/anchor.rs b/crates/rune/src/runtime/anchor.rs
-index 6b8aa0257ccb44dac7b09d19b638b572dcb54769..4d320830233bfd2b551a0889955740d2fb0c789e 100644
+index d1e17ed45a794b12af34e14047fec1b6e2c011e4..e7345148a64dabf7c2aa94c34fbbe3316c534510 100644
 --- a/crates/rune/src/runtime/anchor.rs
 +++ b/crates/rune/src/runtime/anchor.rs
 @@ -325,6 +325,30 @@ pub(super) fn resolved_placement(
@@ -14,7 +14,7 @@ index 6b8aa0257ccb44dac7b09d19b638b572dcb54769..4d320830233bfd2b551a0889955740d2
 +fn centred_on_pixels(taffy: &LayoutEngine, nodes: &[Node], i: usize, (x, y): (f32, f32), (px, py): (f32, f32), scale: f32) -> (f32, f32) {
 +    use taffy::style::{AlignContentKeyword, AlignItemsKeyword};
 +    use taffy::{FlexboxContainerStyle, FlexboxItemStyle};
-+    let Some(p) = nodes[i].parent else { return (x, y) };
++    let Some(p) = nodes[i].parent() else { return (x, y) };
 +    let (parent, child) = (taffy.style(nodes[p].taffy), taffy.style(nodes[i].taffy));
 +    if scale <= 0.0 || child.position() == taffy::Position::Absolute || parent.display() != taffy::Display::Flex {
 +        return (x, y);
@@ -38,7 +38,7 @@ index 6b8aa0257ccb44dac7b09d19b638b572dcb54769..4d320830233bfd2b551a0889955740d2
                  l.inset.swap(0, 2);
              }
 -            nodes[i].local = MRect::new(l.x, l.y, l.w, l.h);
-             let (px, py) = nodes[i].parent.map_or((0.0, 0.0), |p| (nodes[p].target[0], nodes[p].target[1]));
+             let (px, py) = nodes[i].parent().map_or((0.0, 0.0), |p| (nodes[p].target[0], nodes[p].target[1]));
 +            (l.x, l.y) = centred_on_pixels(taffy, nodes, i, (l.x, l.y), (px, py), self.env.scale);
 +            nodes[i].local = MRect::new(l.x, l.y, l.w, l.h);
              let mut x = px + l.x;

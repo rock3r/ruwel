@@ -1,5 +1,5 @@
 diff --git a/crates/rune/src/lib.rs b/crates/rune/src/lib.rs
-index 98df5174add07ef1eaafa69ffe3932caca0b9656..0fd002b33896bd5c5831610f92328404787b4d27 100644
+index 718b0ff6b7cde01b1472ebaf22acdde7489610cc..9046ecb9e7f2f87ea098af59b7bab0afc59ecf04 100644
 --- a/crates/rune/src/lib.rs
 +++ b/crates/rune/src/lib.rs
 @@ -45,6 +45,9 @@ pub mod login_item;

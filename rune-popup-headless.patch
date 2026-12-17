@@ -35,10 +35,10 @@ index cd4fa236aeb528b425424599270121b15778b2df..f68cfbf8911f9e712c4e1877eedac006
      pub fn popups_open(&self) -> Vec<String> {
          if !self.native_popups.0.borrow().hosted { return Vec::new(); }
 diff --git a/crates/rune/src/popup_surface.rs b/crates/rune/src/popup_surface.rs
-index 058a4f89133d01ae355c9952d3126a229436ff46..e887145c8344e92d41ddc2a2e358dca3a06b2aa7 100644
+index 540055f7168b4416652d565ed7e1bb06f390eff5..866c2dca1c1ba552b3b6cbcbf0efecfbb6079e55 100644
 --- a/crates/rune/src/popup_surface.rs
 +++ b/crates/rune/src/popup_surface.rs
-@@ -444,6 +444,7 @@ impl PopupRenderer {
+@@ -448,6 +448,7 @@ impl PopupRenderer {
  }
  
  impl Drop for PopupRenderer {
@@ -46,7 +46,7 @@ index 058a4f89133d01ae355c9952d3126a229436ff46..e887145c8344e92d41ddc2a2e358dca3
      fn drop(&mut self) {
          // SAFETY: taken once, here, and not used after.
          let renderer = unsafe { std::mem::ManuallyDrop::take(&mut self.renderer) };
-@@ -474,7 +475,7 @@ impl crate::runtime::RuntimeCore {
+@@ -478,7 +479,7 @@ impl crate::runtime::RuntimeCore {
          self.popup_runs.scaled.retain(|n, _| wants.iter().any(|(w, _)| w == n));
          self.popup_runs.scaled_atlas.retain(|n, _| wants.iter().any(|(w, _)| w == n));
          self.popup_runs.glides.retain(|k, _| wants.iter().any(|(_, w)| w.to_bits() == *k));
@@ -55,7 +55,7 @@ index 058a4f89133d01ae355c9952d3126a229436ff46..e887145c8344e92d41ddc2a2e358dca3
          let mut scales: Vec<f32> = Vec::new();
          for (_, k) in &wants { if !scales.contains(k) { scales.push(*k); } }
          for k in scales {
-@@ -482,25 +483,25 @@ impl crate::runtime::RuntimeCore {
+@@ -486,25 +487,25 @@ impl crate::runtime::RuntimeCore {
              // as a window at `k` would, and put the window's own back after it.
              let roots: Vec<usize> = self.popup_runs.popups.iter()
                  .filter(|p| wants.iter().any(|(n, w)| *w == k && *n == p.name)).map(|p| p.node).collect();
@@ -88,7 +88,7 @@ index 058a4f89133d01ae355c9952d3126a229436ff46..e887145c8344e92d41ddc2a2e358dca3
                  n.text_layout = layout;
                  n.set_elided(elided);
                  if run.is_some() || n.run_layout.is_some() { n.cold_mut().run_layout = run; }
-@@ -535,7 +536,7 @@ pub fn render_scaled_offscreen(gpu: &Gpu, scaled: (&ScaledRun, &Atlas), srgb_ble
+@@ -539,7 +540,7 @@ pub fn render_scaled_offscreen(gpu: &Gpu, scaled: (&ScaledRun, &Atlas), srgb_ble
  /// Renders `popup`, as `rt`'s last frame painted it, headless: RGBA8 rows of its surface and the
  /// surface's size in pixels.
  #[cfg(not(target_arch = "wasm32"))]
@@ -228,7 +228,7 @@ index 0d4e72a28ba80742dbb32030515f927d878bc4fb..a47d2d1ba04581d235e5a458bcd65151
  #[path = "headless/await_key_tests.rs"]
  mod await_key_tests;
 diff --git a/crates/rune/src/tooling/headless/frame.rs b/crates/rune/src/tooling/headless/frame.rs
-index c9d63eb19a0235167b92bc250f68f546e4439f49..92bcebdbf72e9445e9fcd0d60fab142c718c5bd0 100644
+index 56ffffa2ffc17dbbdb2b4d75bc6a44f2d6cf09f5..6f4a508fff37834829cf3992fc6eda867742b693 100644
 --- a/crates/rune/src/tooling/headless/frame.rs
 +++ b/crates/rune/src/tooling/headless/frame.rs
 @@ -482,16 +482,24 @@ impl<F: FnMut(FrameShot, Vec<u8>) -> Result<(), String>> FrameHost for HeadlessF
@@ -265,7 +265,7 @@ index c9d63eb19a0235167b92bc250f68f546e4439f49..92bcebdbf72e9445e9fcd0d60fab142c
              }
              false
          };
-@@ -690,6 +698,11 @@ impl<F: FnMut(FrameShot, Vec<u8>) -> Result<(), String>> FrameHost for HeadlessF
+@@ -691,6 +699,11 @@ impl<F: FnMut(FrameShot, Vec<u8>) -> Result<(), String>> FrameHost for HeadlessF
          {
              report_traffic_light_overlaps(self.app.rt(), &lights);
          }

@@ -971,7 +971,8 @@ field's clear button stays enabled" in [JEWEL_FINDINGS.md](JEWEL_FINDINGS.md)).
 The clear button has to stay inside the box: the box is the field's keyed node, with the field's
 bounds, and a press on a slot belongs to the field. So Ruwel cannot fix this by moving the button.
 
-The patch adds `El::keeps_enabled()`. `node_disabled` walks up from an element as before, but
+The patch adds `El::keeps_enabled()`. Its flag lives in `A11yMore`, not in `A11y`: since Rune
+5fc94a9c, `NodeCold` must stay within 160 bytes, and one more byte in `A11y` takes it to 168. `node_disabled` walks up from an element as before, but
 above a `keeps_enabled` element only a hard `El::disabled` ancestor counts, not an
 `aria_disabled` one. The element itself, and what is between it and the node asked about, still
 count with both. A hard `El::disabled` ancestor still disables everything inside it, as it also
@@ -1039,7 +1040,7 @@ Ruwel's `.cargo/config.toml` patches all of them to the copies in `vendor/rune/v
 winit: `setup.sh` copies Rune's winit at `REV` into `vendor/winit` and applies `winit-popup.patch`
 to it ([POPUP_HOSTS.md](POPUP_HOSTS.md), section 5). When Rune vendors another crate, add it to
 `.cargo/config.toml`: `rune-intui/tests/clippy_ban.rs` reads that file. Without them `rune-intui`
-does not build against Rune 3c430c61.
+does not build against Rune 5fc94a9c.
 
 ### When a patch no longer applies
 

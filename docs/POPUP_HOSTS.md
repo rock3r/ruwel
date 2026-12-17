@@ -519,6 +519,25 @@ an outline glyph kept its pen in window pixels (`shifted()` did not move it).
   page.
 - `shifted()` moves an outline glyph's pen with the glyph.
 
+**CPU copies while a popup exists.** Since Rune 5fc94a9c (its #4945), the renderer drops the
+atlas's CPU pages and the outline store's CPU texels after each upload (`AtlasBacking::Gpu`,
+`OutlineBacking::Gpu`). The two copies above read those CPU data, so they would copy nothing.
+The patch adds `Atlas::set_retain_cpu`. While it is on, the renderer keeps the CPU copies, as
+for the Windows CPU-to-GPU handover (`retain_cpu`). `begin_paint_frame` turns it on when the tree
+has a native popup, before that frame makes its glyphs. If the copies were already dropped, the
+atlas goes back to `AtlasBacking::Cpu`, and its glyphs are made again once. It is never turned
+off again, so an app that has shown a popup keeps the CPU copies (the memory #4945 saves).
+`OutlineStore::mirror` asserts, in debug builds, that the store it copies has them. Read in code
+and compiled.
+
+Measured on a headless GPU in Rune's tests: `a_popup_opened_after_the_window_uploaded_still_draws_its_text`
+uploads the window first, opens the popup, prepares the window again, and compares the popup's
+pixels with the window's (within one step a channel). With the `retains_cpu` line in
+`render/upload.rs` removed, the test fails: the window's page has no CPU rows and the popup draws
+no text. A window whose masks are all GPU fills (Windfoil) has no CPU rows to copy either, so the
+copy takes only the fill (`a_popup_draws_text_whose_masks_the_gpu_fills`). Not run with a real
+popup window on Windows or Linux.
+
 macOS does not take this path (read in code): its default smoothing uses CoreText CPU masks, and
 `look()` returns `None`, so nothing draws from outlines.
 

@@ -12,24 +12,24 @@ index 7b90a204ba09fe0364d2ad3eed8366f3a216ffd4..446eb526d7e2c21fd8d885498fde6e8b
                  )
              {
 diff --git a/crates/rune/src/runtime/paint/content/text/deco.rs b/crates/rune/src/runtime/paint/content/text/deco.rs
-index dbc2d41dc572b004749af90e84002bb01187e7b8..24abf61ad9049283337b6228b03de16840b66082 100644
+index b36b7486a79423fa450848fefff984f1f2effc3a..2fbc490b001c6c1b414bd65e23b0d66300e1d34b 100644
 --- a/crates/rune/src/runtime/paint/content/text/deco.rs
 +++ b/crates/rune/src/runtime/paint/content/text/deco.rs
-@@ -313,7 +313,7 @@ impl RuntimeCore {
-                 && rect[2] > 0.0 && rect[3] > 0.0
+@@ -315,7 +315,7 @@ impl RuntimeCore {
                  && rect[0] + rect[2] > shown_x[0] && rect[0] < shown_x[1]
                  && rect[1] + rect[3] > shown[0] && rect[1] < shown[1];
--            if visible && let Some((image, next)) = self.images.place_at(&pixels, [rect[2], rect[3]], Some(now)) {
-+            if visible && let Some((image, next)) = self.images.place_at(&pixels, [rect[2], rect[3]], (!self.reduced_motion).then_some(now)) {
-                 if let Some(at) = next {
-                     self.paint.fast.had_unkeepable_image = true;
-                     inline_image_wake = Some(inline_image_wake.map_or(at, |prev| prev.min(at)));
-@@ -357,7 +357,7 @@ impl RuntimeCore {
-                     && rect[2] > 0.0 && rect[3] > 0.0
-                     && rect[0] + rect[2] > shown_x[0] && rect[0] < shown_x[1]
-                     && rect[1] + rect[3] > shown[0] && rect[1] < shown[1];
--                if visible && let Some((image, next)) = self.images.place_at(pixels, [rect[2], rect[3]], Some(now)) {
-+                if visible && let Some((image, next)) = self.images.place_at(pixels, [rect[2], rect[3]], (!self.reduced_motion).then_some(now)) {
+             if visible {
+-                if let Some((image, next)) = self.images.place_at(&pixels, [rect[2], rect[3]], Some(now)) {
++                if let Some((image, next)) = self.images.place_at(&pixels, [rect[2], rect[3]], (!self.reduced_motion).then_some(now)) {
                      if let Some(at) = next {
                          self.paint.fast.had_unkeepable_image = true;
                          inline_image_wake = Some(inline_image_wake.map_or(at, |prev| prev.min(at)));
+@@ -361,7 +361,7 @@ impl RuntimeCore {
+                         && rect[0] + rect[2] > shown_x[0] && rect[0] < shown_x[1]
+                         && rect[1] + rect[3] > shown[0] && rect[1] < shown[1];
+                     if visible {
+-                        if let Some((image, next)) = self.images.place_at(pixels, [rect[2], rect[3]], Some(now)) {
++                        if let Some((image, next)) = self.images.place_at(pixels, [rect[2], rect[3]], (!self.reduced_motion).then_some(now)) {
+                             if let Some(at) = next {
+                                 self.paint.fast.had_unkeepable_image = true;
+                                 inline_image_wake = Some(inline_image_wake.map_or(at, |prev| prev.min(at)));

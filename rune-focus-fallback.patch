@@ -86,7 +86,7 @@ index 06803ab61f8f93a615681f7f26892a19f4405f12..dea058a1d8e3fc4d77057d0e86615b90
      #[inline(always)]
      pub fn set_subpixel_order(&mut self, order: crate::SubpixelOrder) { self.core_mut().set_subpixel_order(order); }
 diff --git a/crates/rune/src/runtime/input/focus/mod.rs b/crates/rune/src/runtime/input/focus/mod.rs
-index 50afe8e90e99b067df1708df18f9e227df2dbd70..7925d86e26564e9900cd068a08d96724526139cb 100644
+index ca8bf8b9de7bedaf842249a4fd730d705d1b2a83..7a9586323e87b1c493cab057d4018005ed0d7d5c 100644
 --- a/crates/rune/src/runtime/input/focus/mod.rs
 +++ b/crates/rune/src/runtime/input/focus/mod.rs
 @@ -670,6 +670,10 @@ mod tab_always_tests;
@@ -101,7 +101,7 @@ index 50afe8e90e99b067df1708df18f9e227df2dbd70..7925d86e26564e9900cd068a08d96724
  #[path = "../focus_tests.rs"]
  mod tests;
 diff --git a/crates/rune/src/runtime/input/focus/set.rs b/crates/rune/src/runtime/input/focus/set.rs
-index b9faa3438cf0f54d9a97172b4fb99b9f5e44d27e..4af9de7c9d13c81461f79d7664722a49a6ed5260 100644
+index 1226fdd57845aa362252b9a51e4b8ef9d4b60367..705f69f5504aed4884b1ee3058132389aebc7300 100644
 --- a/crates/rune/src/runtime/input/focus/set.rs
 +++ b/crates/rune/src/runtime/input/focus/set.rs
 @@ -3,6 +3,13 @@

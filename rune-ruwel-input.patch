@@ -206,7 +206,7 @@ index ab28c969e84b718dff8b66e9d8e85e86f77af691..2887724466844dfeecd5afcd954f759e
 +    }
 +}
 diff --git a/crates/rune/src/lib.rs b/crates/rune/src/lib.rs
-index 3e6b2d24e2ea37a210d24ae543f726b735132d51..98df5174add07ef1eaafa69ffe3932caca0b9656 100644
+index d22b2dc9ffe3723a99bb121febc778fbb7ddc475..718b0ff6b7cde01b1472ebaf22acdde7489610cc 100644
 --- a/crates/rune/src/lib.rs
 +++ b/crates/rune/src/lib.rs
 @@ -724,6 +724,7 @@ pub use runtime::{TouchHandleAnchor, TouchPhase, TouchSelectionHandle, TouchSele
@@ -244,7 +244,7 @@ index 9786e9f0ca85c23a61158bd671c79b74d8d93738..491b5c483f2efac0e6c0dd7696db7f82
  
  // Moving a non-Copy field out fails with E0509 if `RuntimeCore` or `Runtime<S>` ever implements `Drop`.
 diff --git a/crates/rune/src/runtime/commit/apply/keep_epoch.rs b/crates/rune/src/runtime/commit/apply/keep_epoch.rs
-index 30f66c371a3efd7ca74d4d7a8ef7561e9b0da906..731878b1b49fae1bcfe702efbec48e2314a113da 100644
+index 8dcad4879da386d93552b2429d5210c650311bda..7e8ccbad1c2967fe993730759e14f0875fcbbc08 100644
 --- a/crates/rune/src/runtime/commit/apply/keep_epoch.rs
 +++ b/crates/rune/src/runtime/commit/apply/keep_epoch.rs
 @@ -228,10 +228,12 @@ fn same_focus(a: &crate::cold::Cold<crate::el::FocusSpec>, b: &crate::cold::Cold
@@ -281,10 +281,10 @@ index 0b4e4559ea491d60c7e1ef821c7641ac82d1e787..21361d7de0a261b5480c98de732d4c16
  
  /// How many commits (runs of a view that go on to the screen) have started on this thread,
 diff --git a/crates/rune/src/runtime/frame.rs b/crates/rune/src/runtime/frame.rs
-index 391a9097b2a82912a49fa471b907a6f1cb438ccc..e92af3ed82af89c7e3d691c457125e88cd3af748 100644
+index 03d20f03386df53348e28c686e1d9d8a416a7d19..5f9045c0c3a68a391ed0fc68ccfa282412f156ef 100644
 --- a/crates/rune/src/runtime/frame.rs
 +++ b/crates/rune/src/runtime/frame.rs
-@@ -322,6 +322,8 @@ impl RuntimeCore {
+@@ -335,6 +335,8 @@ impl RuntimeCore {
          if self.commit.commits == 0 && self.frame.queue.iter().any(|a| matches!(a, Action::WindowFocus(_))) {
              self.commit(app, &Tx::default());
          }
@@ -294,7 +294,7 @@ index 391a9097b2a82912a49fa471b907a6f1cb438ccc..e92af3ed82af89c7e3d691c457125e88
          self.report_visible_rows();
          // Hosts take a drag-out inside the move that asked for it; by now nothing will.
 diff --git a/crates/rune/src/runtime/frame/wakes.rs b/crates/rune/src/runtime/frame/wakes.rs
-index 30311b21bd478852a7e5273695bdb84cd1897e01..b9ec1f98a50846f4437a705cea9b4615cfc76ff9 100644
+index 791a0190aaeec78680bdc5e3b341dde734e55ab5..b17ff31a4c415440c3024fd502cb6199392e11ea 100644
 --- a/crates/rune/src/runtime/frame/wakes.rs
 +++ b/crates/rune/src/runtime/frame/wakes.rs
 @@ -112,6 +112,7 @@ impl RuntimeCore {
@@ -331,7 +331,7 @@ index 997a8d29adc8466e3bb281d46b1b7ea37297e30b..1dbc3caf896df73670a518b918bd4e37
  pub(super) mod press_run;
  #[cfg(any(target_os = "linux", test))]
 diff --git a/crates/rune/src/runtime/input/gesture.rs b/crates/rune/src/runtime/input/gesture.rs
-index 24992d51c6d09569c3f2e15cd9853443fbc14acf..c161cfbb412a4eaf23d32662ae968e9ab3cb1bb1 100644
+index b630f353122e79a60167b778616057aa00e63ca9..458d9ecafd74f27158e98a502d99186c440c7267 100644
 --- a/crates/rune/src/runtime/input/gesture.rs
 +++ b/crates/rune/src/runtime/input/gesture.rs
 @@ -590,6 +590,9 @@ impl RuntimeCore {
@@ -345,7 +345,7 @@ index 24992d51c6d09569c3f2e15cd9853443fbc14acf..c161cfbb412a4eaf23d32662ae968e9a
          if self.pointer.autoscroll_press(button) { self.pointer.clear_press_clicks(); self.pointer.pos = Some((x, y)); return; }
          if self.pointer.press.is_held() { self.pointer.clear_press_clicks(); return; }
 diff --git a/crates/rune/src/runtime/input/hit/register.rs b/crates/rune/src/runtime/input/hit/register.rs
-index c1d6fd3dc2580ef8cf22f8b03d53f0e20949b895..582c7ab37c1031c831b91be722ffffe18b0db9b8 100644
+index a046a285e100b0146329204f54f35872e7ae7b33..a2806f96e7d38e66e5379dc551031dd6c3f9b340 100644
 --- a/crates/rune/src/runtime/input/hit/register.rs
 +++ b/crates/rune/src/runtime/input/hit/register.rs
 @@ -11,6 +11,14 @@ impl RuntimeCore {
@@ -354,17 +354,17 @@ index c1d6fd3dc2580ef8cf22f8b03d53f0e20949b895..582c7ab37c1031c831b91be722ffffe1
          let s = self.env.scale;
 +        // `El::on_any_press_seen` observers: their clipped rect and place in the draw order, rebuilt
 +        // with the hits, which the root starts.
-+        if self.tree.nodes[i].parent.is_none() { self.press_observer_hits.clear(); }
++        if self.tree.nodes[i].parent().is_none() { self.press_observer_hits.clear(); }
 +        if self.tree.nodes[i].focus.get().is_some_and(|f| f.press_observer.is_some()) && !self.subtree_exiting(i) && self.allowed(i) && visible {
-+            let c = if self.tree.nodes[i].parent.is_some() { pinh_clip } else { self.paint.inh_scratch[0].clip };
++            let c = if self.tree.nodes[i].parent().is_some() { pinh_clip } else { self.paint.inh_scratch[0].clip };
 +            let r = [rect_pt[0].max(c[0] / s), rect_pt[1].max(c[1] / s), rect_pt[2].min(c[2] / s), rect_pt[3].min(c[3] / s)];
 +            self.press_observer_hits.push((self.tree.nodes[i].id, r, self.hit.hits_len()));
 +        }
          let n = &self.tree.nodes[i];
          let hits_before = self.hit.hits_len();
-         if (n.vis_flags.hit() || n.handlers.get().is_some_and(crate::el::Handlers::takes_hit) || n.input.is_some() || n.role == "textbox" || n.window_drag() != crate::el::WindowDrag::None || n.focus.get().is_some_and(|f| f.enabled)
+         if (n.vis_flags.hit() || n.handlers.get().is_some_and(crate::el::Handlers::takes_hit) || n.input.is_some() || n.role() == "textbox" || n.window_drag() != crate::el::WindowDrag::None || n.focus.get().is_some_and(|f| f.enabled)
 diff --git a/crates/rune/src/runtime/input/keys.rs b/crates/rune/src/runtime/input/keys.rs
-index eb4967a20c7d06edbf2d318173bf3ae357246e55..25594c3994b4d85397ca21b43a00331460ae2aed 100644
+index a94e3854e658cb61b4f4fb4a2098c8dd75891144..27ef6f19e0bd952bd3c192b4fb6472fadccc977c 100644
 --- a/crates/rune/src/runtime/input/keys.rs
 +++ b/crates/rune/src/runtime/input/keys.rs
 @@ -11,6 +11,17 @@ impl RuntimeCore {
@@ -396,7 +396,7 @@ index eb4967a20c7d06edbf2d318173bf3ae357246e55..25594c3994b4d85397ca21b43a003314
          let layer_scope = active_layer.filter(|&l| self.focus_inside_layer(l));
          if let Some(layer) = active_layer && layer_scope.is_none() && self.run_key_layer(app, layer, ev, one) {
 diff --git a/crates/rune/src/runtime/input/pointer/press.rs b/crates/rune/src/runtime/input/pointer/press.rs
-index 1fd16766f75bb63259a28f0a67d8ad0407629ba6..7738e52fc1f77f6d35d97dd753b50084b0497602 100644
+index 0847e8cfa5dab00a2790a61d5c928cff3a557732..a661e0a5e2f49fa07ed6731fe96f23df17e9d3f9 100644
 --- a/crates/rune/src/runtime/input/pointer/press.rs
 +++ b/crates/rune/src/runtime/input/pointer/press.rs
 @@ -120,6 +120,9 @@ impl RuntimeCore {
@@ -748,7 +748,7 @@ index 0000000000000000000000000000000000000000..d21eceb086c1722afcc8e7c0262cb193
 +    }
 +}
 diff --git a/crates/rune/src/runtime/input/secondary.rs b/crates/rune/src/runtime/input/secondary.rs
-index d13e24ebaf4e9d21abb4bdeea2a8cd5203934d57..78a94b76cb6f548e60422d6daf6a8b856ae19567 100644
+index 0f72a5e071b8f1057694641c223c9655fa7d1927..28a35bed55d91ffa2ba83690a72bff5ee83ef28a 100644
 --- a/crates/rune/src/runtime/input/secondary.rs
 +++ b/crates/rune/src/runtime/input/secondary.rs
 @@ -203,6 +203,9 @@ impl RuntimeCore {
@@ -762,7 +762,7 @@ index d13e24ebaf4e9d21abb4bdeea2a8cd5203934d57..78a94b76cb6f548e60422d6daf6a8b85
          self.pointer.pos = Some((x, y));
          self.queue_press_finish_ime();
 diff --git a/crates/rune/src/runtime/input_click_tests.rs b/crates/rune/src/runtime/input_click_tests.rs
-index 881c378f3d31f140cd1295dfb987ef5c7eae76de..97e46b309122d3e236bc53247e007c8e4384c011 100644
+index 24923b19345ffb36404c9d395aaba6777efec315..ea18d6d446fe683436a824d85e17fc648a4ed82b 100644
 --- a/crates/rune/src/runtime/input_click_tests.rs
 +++ b/crates/rune/src/runtime/input_click_tests.rs
 @@ -14,6 +14,8 @@ struct Form {
@@ -940,7 +940,7 @@ index 881c378f3d31f140cd1295dfb987ef5c7eae76de..97e46b309122d3e236bc53247e007c8e
 +    assert!(rt.state.full.anchor != rt.state.full.focus, "the drag selected");
 +}
 diff --git a/crates/rune/src/runtime/paint/build/snapshot/text/field.rs b/crates/rune/src/runtime/paint/build/snapshot/text/field.rs
-index 37ebbfa4c3a6a53b89e5d57c14a041ff0026e04e..7973c8d3d6a7fbb874396006d47368a5ac5f290f 100644
+index 19aa39bf2be97af938c5bb0232cad62a2c0a02e0..76c8379c810ef97e8c137967d3b6c5653345d3b0 100644
 --- a/crates/rune/src/runtime/paint/build/snapshot/text/field.rs
 +++ b/crates/rune/src/runtime/paint/build/snapshot/text/field.rs
 @@ -166,7 +166,9 @@ impl RuntimeCore {
@@ -955,7 +955,7 @@ index 37ebbfa4c3a6a53b89e5d57c14a041ff0026e04e..7973c8d3d6a7fbb874396006d47368a5
              let (highlight, ink) = inp
                  .selection_style
 diff --git a/crates/rune/src/runtime/paint/content/text/field.rs b/crates/rune/src/runtime/paint/content/text/field.rs
-index 4558032f2194668e705b3a63b3ee4ac65d847057..1b253fa57857f12096861a35d28ba2289174d770 100644
+index 2aee7aacfdc146e598524b1a50c60f646fe74e1c..109cd29ca27cd69c7e9f52186512f5c0aa7b90a0 100644
 --- a/crates/rune/src/runtime/paint/content/text/field.rs
 +++ b/crates/rune/src/runtime/paint/content/text/field.rs
 @@ -110,7 +110,9 @@ impl RuntimeCore {
@@ -970,7 +970,7 @@ index 4558032f2194668e705b3a63b3ee4ac65d847057..1b253fa57857f12096861a35d28ba228
              let (highlight, ink) = inp
                  .selection_style
 diff --git a/crates/rune/src/runtime/selection/click.rs b/crates/rune/src/runtime/selection/click.rs
-index b2af5f7fb8fa96557f22b7bbb85121227b28e766..2a1758745b043d18968e79369a9f61a71e0e1c7a 100644
+index ddc9b3e94cba1aafe476744950f9d966d977455f..bb43a5d18c171baa147e58402dbe8c5f071caeab 100644
 --- a/crates/rune/src/runtime/selection/click.rs
 +++ b/crates/rune/src/runtime/selection/click.rs
 @@ -47,6 +47,9 @@ pub(in crate::runtime) struct InputClick {

@@ -109,7 +109,7 @@ index 534a5b1f07a18f8bcdd1be313af7b38ee09970e4..fcb32ac9e3a38d4018af07cfad37dc52
      /// Whether any beat moves the element (a translate or a rotate), so the runtime drives
      /// its offset and rotation from this sequence.
 diff --git a/crates/rune/src/runtime/motion/tracks.rs b/crates/rune/src/runtime/motion/tracks.rs
-index 3b6f04b9d8007a51591fa3728dd32a950c85b3f1..cf8afd214138988ed090429323b298d49179b05d 100644
+index 9a958c2f21a9d5a49698feb55a36a2a210eb495c..349cabafb44dd089e697136960d22b34192653f6 100644
 --- a/crates/rune/src/runtime/motion/tracks.rs
 +++ b/crates/rune/src/runtime/motion/tracks.rs
 @@ -252,6 +252,11 @@ impl MotionState {
@@ -125,10 +125,19 @@ index 3b6f04b9d8007a51591fa3728dd32a950c85b3f1..cf8afd214138988ed090429323b298d4
      pub(in crate::runtime) fn has_loop(&self, id: NodeId) -> bool {
          self.loops.contains_key(&id)
 diff --git a/crates/rune/src/runtime/paint/build.rs b/crates/rune/src/runtime/paint/build.rs
-index 41ddb76033cc33d61017856e426cd1c857e238d5..448730cf059bedf8bd4a9bceec8a3397d379e32a 100644
+index ab269fb589137edc8d5e5d4cb06c8534ba18cb62..7be44f456e1f76d119647f11dd5f0f517fbf7c9d 100644
 --- a/crates/rune/src/runtime/paint/build.rs
 +++ b/crates/rune/src/runtime/paint/build.rs
-@@ -684,6 +684,9 @@ impl RuntimeCore {
+@@ -48,7 +48,7 @@ impl RuntimeCore {
+             self.keep_open(i, glyph_count);
+             // A popup's run of the stream starts here (`runtime::popup_surface`). It paints
+             // outside the window, so the viewport doesn't cull it, nor its ancestors' clips.
+-            let popup = self.popup_runs.visit(i, self.tree.nodes[i].key.as_deref(), |j| self.tree.nodes[j].parent,
++            let popup = self.popup_runs.visit(i, self.tree.nodes[i].key.as_deref(), |j| self.tree.nodes[j].parent(),
+                 |j| matches!(self.scene.phase(self.tree.nodes[j].id), Some(PresencePhase::Exiting { .. })), &self.instances);
+             let vp = if popup == popup_surface::Visit::Window { vp } else { NO_CLIP };
+             let n = &self.tree.nodes[i];
+@@ -679,6 +679,9 @@ impl RuntimeCore {
                  Some(_) => false,
              };
              if self.frame.live.visible() && base_opacity >= 1.0 / 255.0 && !self.reduced_motion && loop_vis {

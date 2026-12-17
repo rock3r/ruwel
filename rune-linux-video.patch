@@ -2636,7 +2636,7 @@ index 0000000000000000000000000000000000000000..8ad95d7cb799329403ed5aec58dc37f2
 +    }
 +}
 diff --git a/crates/rune-media/src/video/mod.rs b/crates/rune-media/src/video/mod.rs
-index 4e59c49c4f730140a9ba3ae4801476ef43e9d5e7..266f02ae95679164d18833dc05b8c2532e2724a3 100644
+index 9785378dce17bcd3372b77a7a5e04852f27b57c9..e3a2a3f28d31deefbbede5d1a4e243bd63364015 100644
 --- a/crates/rune-media/src/video/mod.rs
 +++ b/crates/rune-media/src/video/mod.rs
 @@ -35,11 +35,15 @@

@@ -382,7 +382,7 @@ index 1cf56ff66a6a3854f401c03909c02264c9f51cc6..018c57b30c2fa9a998bbd4baef3ab09d
  
  // Moving a non-Copy field out fails with E0509 if `RuntimeCore` or `Runtime<S>` ever implements `Drop`.
 diff --git a/crates/rune/src/runtime/commit/apply/keep_epoch.rs b/crates/rune/src/runtime/commit/apply/keep_epoch.rs
-index addb007b57927770763dc36eb987a18a277e6221..d11c13a3fa0d7e2141b106129d48e3acf45bcaf9 100644
+index 740f546a59c7a944e9d7db92e993030b439d627b..3853712e3c13de297b087912f99b0fdd807bce60 100644
 --- a/crates/rune/src/runtime/commit/apply/keep_epoch.rs
 +++ b/crates/rune/src/runtime/commit/apply/keep_epoch.rs
 @@ -232,11 +232,12 @@ fn same_focus(a: &crate::cold::Cold<crate::el::FocusSpec>, b: &crate::cold::Cold
@@ -400,10 +400,10 @@ index addb007b57927770763dc36eb987a18a277e6221..d11c13a3fa0d7e2141b106129d48e3ac
          && a.enabled == *enabled
          && a.opt_out == *opt_out
 diff --git a/crates/rune/src/runtime/frame.rs b/crates/rune/src/runtime/frame.rs
-index e92af3ed82af89c7e3d691c457125e88cd3af748..bb741392f0bc9283639b4f2db9b4d1f4adf61582 100644
+index 5f9045c0c3a68a391ed0fc68ccfa282412f156ef..eaa56cd27184958bb13ddbddf8193abea282b9f1 100644
 --- a/crates/rune/src/runtime/frame.rs
 +++ b/crates/rune/src/runtime/frame.rs
-@@ -393,6 +393,8 @@ impl RuntimeCore {
+@@ -406,6 +406,8 @@ impl RuntimeCore {
                  &mut ran_other,
              );
          }
@@ -426,10 +426,10 @@ index d09d698a600820028d3042fec41bdb5ceed45bb9..257b615895039128f51aef2d3fff4de3
              press_observer_hits: Vec::new(),
              _core_end: CoreEnd,
 diff --git a/crates/rune/src/runtime/input/capture.rs b/crates/rune/src/runtime/input/capture.rs
-index 90cb0156065d2ed75d5db979ab8a725708ea1ec9..8fab115a482e3c16fcc4db0dd90441314ee3fdbf 100644
+index ca35a6c1ac8ec5e2d941749210f2877db1ba2eb5..e88b520f41b86d29f6afed004620160dc3dc7424 100644
 --- a/crates/rune/src/runtime/input/capture.rs
 +++ b/crates/rune/src/runtime/input/capture.rs
-@@ -538,6 +538,15 @@ impl PointerState {
+@@ -539,6 +539,15 @@ impl PointerState {
          }
      }
  
@@ -446,7 +446,7 @@ index 90cb0156065d2ed75d5db979ab8a725708ea1ec9..8fab115a482e3c16fcc4db0dd9044131
      pub(in crate::runtime) fn note_button_up(&mut self, button: PointerButton) {
          if let PointerButton::Other(id) = button {
 diff --git a/crates/rune/src/runtime/input/gesture.rs b/crates/rune/src/runtime/input/gesture.rs
-index c161cfbb412a4eaf23d32662ae968e9ab3cb1bb1..91396a8d3d020eed72aff780d6071e90fe964898 100644
+index 458d9ecafd74f27158e98a502d99186c440c7267..99de423cf2dbeedb322812bc660e5509215a4d4b 100644
 --- a/crates/rune/src/runtime/input/gesture.rs
 +++ b/crates/rune/src/runtime/input/gesture.rs
 @@ -669,6 +669,7 @@ impl RuntimeCore {
@@ -458,7 +458,7 @@ index c161cfbb412a4eaf23d32662ae968e9ab3cb1bb1..91396a8d3d020eed72aff780d6071e90
          self.pointer.release_tint(button);
          if button == PointerButton::Middle { self.frame.queue.note_middle_button_up(x, y); }
 diff --git a/crates/rune/src/runtime/input/pointer/press.rs b/crates/rune/src/runtime/input/pointer/press.rs
-index 7738e52fc1f77f6d35d97dd753b50084b0497602..86c6fd4fa246f99a52155c5664e65abb1b613989 100644
+index a661e0a5e2f49fa07ed6731fe96f23df17e9d3f9..ce18b58ea2cdfd6b3e8c485427d221e5b4c4d132 100644
 --- a/crates/rune/src/runtime/input/pointer/press.rs
 +++ b/crates/rune/src/runtime/input/pointer/press.rs
 @@ -301,6 +301,7 @@ impl RuntimeCore {
@@ -470,7 +470,7 @@ index 7738e52fc1f77f6d35d97dd753b50084b0497602..86c6fd4fa246f99a52155c5664e65abb
          self.pointer.long_press.disarm_mouse();
          if self.pointer.autoscroll_release(crate::PointerButton::Primary) { self.pointer.pos = Some((x, y)); return; }
 diff --git a/crates/rune/src/runtime/input/press_observer.rs b/crates/rune/src/runtime/input/press_observer.rs
-index d21eceb086c1722afcc8e7c0262cb19332eadfa7..0874bea26ceef8b1ca7676590961ea9ba0ce325d 100644
+index d21eceb086c1722afcc8e7c0262cb19332eadfa7..befe3351885a004127c644da6745ac18fd5f3cb4 100644
 --- a/crates/rune/src/runtime/input/press_observer.rs
 +++ b/crates/rune/src/runtime/input/press_observer.rs
 @@ -21,6 +21,21 @@ impl El {
@@ -495,7 +495,27 @@ index d21eceb086c1722afcc8e7c0262cb19332eadfa7..0874bea26ceef8b1ca7676590961ea9b
  }
  
  impl RuntimeCore {
-@@ -76,6 +91,46 @@ impl RuntimeCore {
+@@ -51,11 +66,11 @@ impl RuntimeCore {
+     /// caret.
+     fn press_text_offset(&self, app: &mut dyn AppDriver, top: &str, x: f32, y: f32) -> Option<usize> {
+         let t = self.live_index(top)?;
+-        let i = std::iter::successors(Some(t), |&j| self.tree.nodes[j].parent)
++        let i = std::iter::successors(Some(t), |&j| self.tree.nodes[j].parent())
+             .find(|&j| self.tree.nodes[j].input.as_deref().is_some_and(|input| input.access.is_some()))?;
+         let input = self.tree.nodes[i].input.as_deref()?;
+         let (access, single) = (input.access.clone()?, input.single_line);
+-        let layout = self.tree.nodes[i].text_layout.clone()?;
++        let layout = self.tree.nodes[i].text_layout().cloned()?;
+         let [tx, ty] = self.input_text_point(i, x, y)?;
+         let s = self.env.scale;
+         let e = access(app.states())?;
+@@ -71,11 +86,51 @@ impl RuntimeCore {
+         let Some(&(_, r, before)) = self.press_observer_hits.iter().find(|h| h.0 == id) else { return false };
+         if !(x >= r[0] && y >= r[1] && x < r[2] && y < r[3]) { return false }
+         match top {
+-            Some((k, t)) if k >= before => std::iter::successors(Some(t), |&j| self.tree.nodes[j].parent).any(|j| j == i),
++            Some((k, t)) if k >= before => std::iter::successors(Some(t), |&j| self.tree.nodes[j].parent()).any(|j| j == i),
+             _ => true,
          }
      }
  
@@ -586,7 +606,7 @@ index d21eceb086c1722afcc8e7c0262cb19332eadfa7..0874bea26ceef8b1ca7676590961ea9b
 +    }
 +}
 diff --git a/crates/rune/src/runtime/input/secondary.rs b/crates/rune/src/runtime/input/secondary.rs
-index 78a94b76cb6f548e60422d6daf6a8b856ae19567..a04bd5e7a24e00b977cb9ec87411f531617e85f0 100644
+index 28a35bed55d91ffa2ba83690a72bff5ee83ef28a..60061fadf1e83a535d66605314c302470e0e1f71 100644
 --- a/crates/rune/src/runtime/input/secondary.rs
 +++ b/crates/rune/src/runtime/input/secondary.rs
 @@ -364,6 +364,7 @@ impl RuntimeCore {

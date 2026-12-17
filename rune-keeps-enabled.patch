@@ -1,26 +1,18 @@
 diff --git a/crates/rune/src/el/a11y.rs b/crates/rune/src/el/a11y.rs
-index 51662b9917a3ec029c96c404a4ceadec61728d94..2d9d6f805ccbeae32bf060bda12faa99bfeb1688 100644
+index 51662b9917a3ec029c96c404a4ceadec61728d94..7f1cd9ff6db6431835893aad1ea0f7d6810806dd 100644
 --- a/crates/rune/src/el/a11y.rs
 +++ b/crates/rune/src/el/a11y.rs
-@@ -262,6 +262,8 @@ pub(crate) struct A11y {
-     pub secure: bool,
-     pub checked: Option<Checked>,
-     pub disabled: bool,
-+    /// `El::keeps_enabled`: an ancestor's `El::aria_disabled` stops here.
+@@ -217,6 +217,9 @@ pub(crate) struct A11yMore {
+     pub described_by: Option<Cow<'static, str>>,
+     /// `El::busy`.
+     pub busy: bool,
++    /// `El::keeps_enabled`: an ancestor's `El::aria_disabled` stops here. Here, and not in `A11y`,
++    /// so that `A11y` stays the size `NodeCold` is held to.
 +    pub keeps_enabled: bool,
-     pub hidden: bool,
-     /// `El::unselectable`: a web page's mirror leaves this subtree's text out of the selection.
-     pub unselectable: bool,
-@@ -274,7 +276,7 @@ pub(crate) struct A11y {
- 
- impl A11y {
-     pub(crate) const EMPTY: A11y = A11y {
--        level: None, expanded: None, secure: false, checked: None, disabled: false, hidden: false, unselectable: false,
-+        level: None, expanded: None, secure: false, checked: None, disabled: false, keeps_enabled: false, hidden: false, unselectable: false,
-         live: None, explicit_group: false, more: None,
-     };
- 
-@@ -531,6 +533,19 @@ impl El {
+     /// Total rows in a `table`, `grid` or `treegrid` (`El::row_count`).
+     pub row_count: Option<usize>,
+     /// Total columns in a `table`, `grid` or `treegrid` (`El::column_count`).
+@@ -531,6 +534,19 @@ impl El {
          }
          self
      }
@@ -34,14 +26,14 @@ index 51662b9917a3ec029c96c404a4ceadec61728d94..2d9d6f805ccbeae32bf060bda12faa99
 +    /// disabled search field: mark the box `aria_disabled` and the control's slot
 +    /// `keeps_enabled`.
 +    pub fn keeps_enabled(mut self) -> Self {
-+        self.cold_mut().a11y.keeps_enabled = true;
++        self.cold_mut().a11y.more().keeps_enabled = true;
 +        self
 +    }
      /// Whether users may select more than one item in a `listbox`, `tree`, `grid`, or
      /// `tablist` (ARIA `aria-multiselectable`).
      ///
 diff --git a/crates/rune/src/runtime/input/secondary.rs b/crates/rune/src/runtime/input/secondary.rs
-index a04bd5e7a24e00b977cb9ec87411f531617e85f0..096df5f0e1c26cc459302b473616b3af7efbed6d 100644
+index 60061fadf1e83a535d66605314c302470e0e1f71..9abe08c07c516fdd9082a2d9984128312573d127 100644
 --- a/crates/rune/src/runtime/input/secondary.rs
 +++ b/crates/rune/src/runtime/input/secondary.rs
 @@ -73,10 +73,16 @@ impl capture::PointerState {
@@ -52,13 +44,13 @@ index a04bd5e7a24e00b977cb9ec87411f531617e85f0..096df5f0e1c26cc459302b473616b3af
 +    /// `El::aria_disabled`). Above an `El::keeps_enabled` element, only a hard `El::disabled`
 +    /// ancestor counts.
      pub(crate) fn node_disabled(&self, i: usize) -> bool {
--        std::iter::successors(Some(i), |&p| self.tree.nodes[p].parent)
+-        std::iter::successors(Some(i), |&p| self.tree.nodes[p].parent())
 -            .any(|k| self.tree.nodes[k].a11y.disabled)
 +        let mut kept = false;
-+        for k in std::iter::successors(Some(i), |&p| self.tree.nodes[p].parent) {
++        for k in std::iter::successors(Some(i), |&p| self.tree.nodes[p].parent()) {
 +            let n = &self.tree.nodes[k];
 +            if if kept { n.focus.get().is_some_and(|f| f.disabled) } else { n.a11y.disabled } { return true; }
-+            kept |= n.a11y.keeps_enabled;
++            kept |= n.a11y.more.as_deref().is_some_and(|m| m.keeps_enabled);
 +        }
 +        false
      }

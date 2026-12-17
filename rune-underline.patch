@@ -37,10 +37,10 @@ index 37fd16d51ac4e296de5ae91af0938cc18fa31a3e..e3e8e7324ef31a25935049b9fa1d2c38
 +    (baseline + below - thickness / 2.0, thickness)
 +}
 diff --git a/crates/rune-text/src/lib.rs b/crates/rune-text/src/lib.rs
-index 093b4e1c7e6048b96ee5d092b211f2ae2555c74d..1ee8cd70a0442cbc5d5717631a5ef95316539959 100644
+index fa1da2cf907ca242bae25946d2d8d4368a4aeeed..cadcc6aadb354bfa906cebb7922926d7e6a2d083 100644
 --- a/crates/rune-text/src/lib.rs
 +++ b/crates/rune-text/src/lib.rs
-@@ -293,6 +293,8 @@ pub use layout::underline::line_end;
+@@ -296,6 +296,8 @@ pub use layout::underline::line_end;
  pub use layout::underline::underline_edges;
  #[doc(hidden)]
  pub use layout::underline::underline_edges_with_end;
@@ -106,7 +106,7 @@ index eb30cfb25d226d31b9f5241f9f70b402e3e07c18..20e1396fbf2fcc6095d92d5791fb307b
                              index.insert(idx, &out[idx]);
                          }
 diff --git a/crates/rune/src/runtime/selection/links_tests.rs b/crates/rune/src/runtime/selection/links_tests.rs
-index 459918bbc700b05226395ca78db0fd95dc47073e..1a3ea3e6951067977c6d1a30add9204aee0c3c42 100644
+index 9f77298790b7eef5e2fda2e9b906f73c198df3c1..c2d76be8d3146d9a62bf0f12d111ea77476891f3 100644
 --- a/crates/rune/src/runtime/selection/links_tests.rs
 +++ b/crates/rune/src/runtime/selection/links_tests.rs
 @@ -417,12 +417,13 @@ fn link_fx_decos_scans_each_lines_end_once_and_matches_underline_edges() {

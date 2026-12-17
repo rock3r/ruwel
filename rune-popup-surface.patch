@@ -1,8 +1,8 @@
 diff --git a/crates/rune-text/src/atlas.rs b/crates/rune-text/src/atlas.rs
-index 81294b7d970438e7dac6a32162537ebbe789a5c3..303aa7efdbcdcae424dcd8414cde66e14b72b4e1 100644
+index 0a859d69b181e432c88a82e527ac9bf36a956e51..fc4afdf1fbadf6fd7ab148fbee5b751435280b90 100644
 --- a/crates/rune-text/src/atlas.rs
 +++ b/crates/rune-text/src/atlas.rs
-@@ -256,7 +256,8 @@ pub struct Atlas {
+@@ -273,10 +273,14 @@ pub struct Atlas {
      /// Secondary and overflow shelf pages (`page >= 1` lives at `pages[page - 1]`).
      #[doc(hidden)]
      pub pages: Vec<AtlasPage>,
@@ -11,8 +11,14 @@ index 81294b7d970438e7dac6a32162537ebbe789a5c3..303aa7efdbcdcae424dcd8414cde66e1
 +    pub resets: u64,
      pub(crate) rasterized: u64,
      shelf: Shelf,
+     backing: AtlasBacking,
++    /// Whether the CPU copies of the pages and of the outline store are kept after an upload: a
++    /// popup surface copies its masks and outline records from them (`set_retain_cpu`).
++    retain_cpu: bool,
+     sparse: SparsePage,
      page0_gen: u64,
-@@ -383,6 +384,20 @@ impl Atlas {
+     /// Monotonic atlas-wide page generation counter so popped and recreated overflow pages never
+@@ -415,6 +419,20 @@ impl Atlas {
          })
      }
  
@@ -33,12 +39,20 @@ index 81294b7d970438e7dac6a32162537ebbe789a5c3..303aa7efdbcdcae424dcd8414cde66e1
      /// Rows of `page` its shelves have placed masks in, with the gutter below, and its explicit
      /// rows still pending (clamped to [`ATLAS_SIZE`]): what a texture of that page must hold.
      #[doc(hidden)]
+@@ -472,6 +490,7 @@ impl Atlas {
+             rasterized: 0,
+             shelf: Shelf::new(1),
+             backing: AtlasBacking::Cpu,
++            retain_cpu: false,
+             sparse: SparsePage::default(),
+             page0_gen: 1,
+             next_page_gen: 2,
 diff --git a/crates/rune-text/src/atlas/fill.rs b/crates/rune-text/src/atlas/fill.rs
-index b8f8530966731fb53e4e18e8fa2d2a3104625727..92a7383789f7e83b7e7f249e5ec2769884f99340 100644
+index 3501ad27d1e427a40e5862ec35607ec65a1a2764..eb8cd8700af5f27cebfbe8162eb811215c3b917a 100644
 --- a/crates/rune-text/src/atlas/fill.rs
 +++ b/crates/rune-text/src/atlas/fill.rs
-@@ -193,9 +193,36 @@ impl Atlas {
-         for (page, key) in queued { self.queue(page, key); }
+@@ -210,9 +210,36 @@ impl Atlas {
+         }
      }
  
 +    /// The GPU-filled mask that lies inside texels `[x0, y0, x1, y1)` of `page`, and its fill:
@@ -48,8 +62,8 @@ index b8f8530966731fb53e4e18e8fa2d2a3104625727..92a7383789f7e83b7e7f249e5ec27698
 +    pub fn filled_in(&self, page: usize, [x0, y0, x1, y1]: [u32; 4]) -> Option<QueuedFill> {
 +        self.map.values().find_map(|e| match *e {
 +            Residency::Pending(g, fill) | Residency::Filled(g, fill)
-+                if g.page as usize == page && g.x >= x0 && g.y >= y0 && g.x + g.w <= x1 && g.y + g.h <= y1 =>
-+                Some(QueuedFill { rect: [g.x, g.y, g.w, g.h], fill }),
++                if g.page as usize == page && u32::from(g.x) >= x0 && u32::from(g.y) >= y0 && u32::from(g.x) + u32::from(g.w) <= x1 && u32::from(g.y) + u32::from(g.h) <= y1 =>
++                Some(QueuedFill { rect: [g.x, g.y, g.w, g.h].map(u32::from), fill }),
 +            _ => None,
 +        })
 +    }
@@ -62,7 +76,7 @@ index b8f8530966731fb53e4e18e8fa2d2a3104625727..92a7383789f7e83b7e7f249e5ec27698
 +        let [x, y, w, h] = fill.rect;
 +        // A key no glyph has: copies are found by place, not by key.
 +        let key = GlyphKey { font: u64::MAX, index: x, glyph: y, size: 0, coords: 0, subpx: 0, subpy: 0, dilation: 0, apple: 0, skew: 0, bold: false };
-+        let g = AtlasGlyph { page: 0, x, y, w, h, left: 0, top: 0, lcd: fill.fill.coverage == 3 };
++        let g = AtlasGlyph { page: 0, x: x as u16, y: y as u16, w: w as u16, h: h as u16, left: 0, top: 0, lcd: fill.fill.coverage == 3 };
 +        self.map.insert(key, Residency::Pending(g, fill.fill));
 +        self.queue(0, key);
 +    }
@@ -75,11 +89,73 @@ index b8f8530966731fb53e4e18e8fa2d2a3104625727..92a7383789f7e83b7e7f249e5ec27698
          self.map.retain(|_, e| !e.outline_filled());
          self.outline_fills = false;
          self.fills.clear();
+diff --git a/crates/rune-text/src/atlas/sparse.rs b/crates/rune-text/src/atlas/sparse.rs
+index 912b66dcc265bb59a02a63ec97e4378bb8a7a833..44fb23e2ed8b5ad2e1076c1b3bd9bf2d36e799c5 100644
+--- a/crates/rune-text/src/atlas/sparse.rs
++++ b/crates/rune-text/src/atlas/sparse.rs
+@@ -502,6 +502,25 @@ impl Atlas {
+         self.mark_dirty_rect(page, (x - 1, y - 1, x + w + 1, y + h + 1));
+     }
+ 
++    /// Keeps the CPU copies of the pages and of the outline store, as `AtlasBacking::Cpu` does,
++    /// while `retain` is true: the renderer does not release them after an upload. A popup
++    /// surface draws the window's text by copying masks and outline records from them, and
++    /// they are gone once released. When they are released already, this takes the atlas back to
++    /// `AtlasBacking::Cpu` (its glyphs are drawn again, as in any such switch).
++    #[doc(hidden)]
++    pub fn set_retain_cpu(&mut self, retain: bool) {
++        self.retain_cpu = retain;
++        if retain && self.backing == AtlasBacking::Gpu {
++            self.set_backing(AtlasBacking::Cpu);
++        }
++    }
++
++    /// Whether [`Self::set_retain_cpu`] keeps the CPU copies.
++    #[doc(hidden)]
++    pub fn retains_cpu(&self) -> bool {
++        self.retain_cpu
++    }
++
+     /// Switches between flat CPU page shadows ([`AtlasBacking::Cpu`]) and compact GPU-backed
+     /// sparse storage ([`AtlasBacking::Gpu`]). Switching back to `Cpu` materializes any live
+     /// sparse masks into `page.data` so the CPU painter can borrow them directly.
+diff --git a/crates/rune-text/src/atlas/sparse_tests.rs b/crates/rune-text/src/atlas/sparse_tests.rs
+index fed2c35b1f4c4e2f6f590e7b2c1588bcee34a2d4..4cf119e903e7dc6ad8bc785c4f44f9c668de2b8b 100644
+--- a/crates/rune-text/src/atlas/sparse_tests.rs
++++ b/crates/rune-text/src/atlas/sparse_tests.rs
+@@ -306,4 +306,25 @@ fn set_backing_cpu_materializes_sparse_pages_and_mixed_external_writes_preserve_
+     assert_eq!(atlas.data[50 * ATLAS_SIZE as usize + 500], 231, "external row 50 write preserved");
+     atlas.release_cpu_pages();
+     assert!(!atlas.data.is_empty(), "external_data latched after non-atlas dirty edit");
+-}
+\ No newline at end of file
++}
++#[test]
++fn retaining_the_cpu_copies_takes_a_released_atlas_back_and_keeps_it_there() {
++    // A popup surface copies glyph masks from the window's CPU pages: they must not stay released.
++    let mut atlas = Atlas::new();
++    let bytes: Vec<u8> = (0..12 * 10).map(|i| (i as u8).wrapping_mul(7).wrapping_add(1)).collect();
++    let g = atlas.put(12, 10, &bytes, 1, 2).expect("mask");
++    atlas.release_cpu_pages();
++    assert_eq!(atlas.backing(), AtlasBacking::Gpu);
++    assert!(!atlas.retains_cpu());
++
++    atlas.set_retain_cpu(true);
++    assert!(atlas.retains_cpu());
++    assert_eq!(atlas.backing(), AtlasBacking::Cpu, "released copies come back");
++    let at = usize::from(g.y) * ATLAS_SIZE as usize + usize::from(g.x);
++    assert_eq!(&atlas.data[at..at + 12], &bytes[..12], "the mask's rows are on the CPU again");
++
++    // Setting it again changes nothing, and turning it off does not release by itself.
++    atlas.set_retain_cpu(true);
++    atlas.set_retain_cpu(false);
++    assert_eq!(atlas.backing(), AtlasBacking::Cpu);
++}
 diff --git a/crates/rune-text/src/outline/store.rs b/crates/rune-text/src/outline/store.rs
-index bb2c8edd1783e7c34fad7537c5280fa41a220ae5..1a27b525ac6aecaafdd459854a54b07908f76888 100644
+index 785761c1c92dfd2d0efd1c2f7e17e300730f580e..a8f4eb48fdf393898ef6ed1ec1b846f916921791 100644
 --- a/crates/rune-text/src/outline/store.rs
 +++ b/crates/rune-text/src/outline/store.rs
-@@ -99,8 +99,15 @@ pub struct OutlineStore {
+@@ -112,8 +112,15 @@ pub struct OutlineStore {
      /// Bounded LRU cache, current-generation residency table and negative rejection cache.
      diagrams: DiagramPathCache,
      gauge: procwatch::Lease,
@@ -95,7 +171,7 @@ index bb2c8edd1783e7c34fad7537c5280fa41a220ae5..1a27b525ac6aecaafdd459854a54b079
  impl Default for OutlineStore {
      fn default() -> Self {
          // Grown lazily on first `push` so measure-only and non-outline text systems allocate 0 B.
-@@ -126,6 +133,8 @@ impl OutlineStore {
+@@ -141,6 +148,8 @@ impl OutlineStore {
              max_diagram_texels: DEFAULT_MAX_DIAGRAM_STORE_TEXELS,
              diagrams: DiagramPathCache::default(),
              gauge: procwatch::Lease::empty(&OUTLINE_GAUGE),
@@ -104,7 +180,7 @@ index bb2c8edd1783e7c34fad7537c5280fa41a220ae5..1a27b525ac6aecaafdd459854a54b079
          }
      }
  
-@@ -489,6 +498,28 @@ impl OutlineStore {
+@@ -587,6 +596,29 @@ impl OutlineStore {
          if self.used > (self.max_rows * WIDTH) as usize { self.full = true; }
      }
  
@@ -117,6 +193,7 @@ index bb2c8edd1783e7c34fad7537c5280fa41a220ae5..1a27b525ac6aecaafdd459854a54b079
 +    #[doc(hidden)]
 +    pub fn mirror(&mut self, from: &OutlineStore) -> bool {
 +        // Records are only appended within a generation, so `used` stands for the records held.
++        debug_assert!(from.has_full_cpu_texels(), "a mirrored store keeps its CPU texels: the window's atlas is held on the CPU while a popup surface exists");
 +        let now = (from.id, from.used, from.generation);
 +        if self.mirrored == Some(now) { return false; }
 +        let restarted = self.mirrored.is_none_or(|(id, _, generation)| id != from.id || generation != from.generation);
@@ -125,20 +202,20 @@ index bb2c8edd1783e7c34fad7537c5280fa41a220ae5..1a27b525ac6aecaafdd459854a54b079
 +        self.texels.extend_from_slice(&from.texels);
 +        self.used = from.used;
 +        self.sync_gauge();
-+        self.dirty = Some((first, self.rows()));
++        self.dirty_texels = Some(((first * WIDTH) as usize, self.used));
 +        self.mirrored = Some(now);
 +        restarted
 +    }
 +
-     /// Rows the texture needs.
+     /// Rows the texture needs (rounding up any partial last row from `from_texels`).
      #[doc(hidden)]
-     pub fn rows(&self) -> u32 { (self.texels.len() / WIDTH as usize) as u32 }
+     pub fn rows(&self) -> u32 {
 diff --git a/crates/rune/src/popup_surface.rs b/crates/rune/src/popup_surface.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..058a4f89133d01ae355c9952d3126a229436ff46
+index 0000000000000000000000000000000000000000..540055f7168b4416652d565ed7e1bb06f390eff5
 --- /dev/null
 +++ b/crates/rune/src/popup_surface.rs
-@@ -0,0 +1,547 @@
+@@ -0,0 +1,551 @@
 +//! Drawing a subtree on a second surface.
 +//!
 +//! A popup is a subtree of a window's own element tree, marked with [`El::native_popup`]: it
@@ -478,8 +555,9 @@ index 0000000000000000000000000000000000000000..058a4f89133d01ae355c9952d3126a22
 +    /// time: what to add to its `uv`.
 +    fn copy(&mut self, window: &Atlas, i: &Instance) -> Option<[f32; 2]> {
 +        let page = i.params[2] as usize;
-+        // A window atlas that holds no mask yet has no CPU copy of its first page.
-+        let src = window.page_data(page).filter(|d| !d.is_empty())?;
++        // A window atlas that holds no mask yet has no CPU copy of its first page. One whose masks
++        // are all GPU fills has none either: its rows are not allocated, and the copy is the fill.
++        let src = window.page_data(page).filter(|d| !d.is_empty());
 +        // What the shader reads: `uv.zw` texels when set, else the quad's size; three texels a
 +        // pixel for a subpixel mask; one more each way for filtering.
 +        let mut span = if i.uv[2] > 0.0 { [i.uv[2], i.uv[3]] } else { [i.rect[2], i.rect[3]] };
@@ -488,6 +566,8 @@ index 0000000000000000000000000000000000000000..058a4f89133d01ae355c9952d3126a22
 +        let x1 = ((i.uv[0] + span[0]).ceil() as u32 + 2).min(ATLAS_SIZE);
 +        let y1 = ((i.uv[1] + span[1]).ceil() as u32 + 2).min(ATLAS_SIZE);
 +        let key = [page as u32, x0, y0, x1, y1];
++        let fill = window.filled_in(page, [x0, y0, x1, y1]);
++        if src.is_none() && fill.is_none() { return None; }
 +        let at = match self.copies.get(&key) {
 +            Some(at) => *at,
 +            None => {
@@ -496,6 +576,7 @@ index 0000000000000000000000000000000000000000..058a4f89133d01ae355c9952d3126a22
 +                self.atlas.hold_rows(at[1] + (y1 - y0) + 1);
 +                let row = ATLAS_SIZE as usize;
 +                for y in 0..(y1 - y0) as usize {
++                    let Some(src) = src else { break };
 +                    let from = (y0 as usize + y) * row + x0 as usize;
 +                    let to = (at[1] as usize + y) * row + at[0] as usize;
 +                    self.atlas.data[to..to + (x1 - x0) as usize].copy_from_slice(&src[from..from + (x1 - x0) as usize]);
@@ -503,7 +584,7 @@ index 0000000000000000000000000000000000000000..058a4f89133d01ae355c9952d3126a22
 +                let rows = (at[1], at[1] + (y1 - y0));
 +                self.atlas.dirty = Some(self.atlas.dirty.map_or(rows, |d| (d.0.min(rows.0), d.1.max(rows.1))));
 +                // A mask the window's GPU fills: fill its copy here too.
-+                if let Some(mut fill) = window.filled_in(page, [x0, y0, x1, y1]) {
++                if let Some(mut fill) = fill {
 +                    fill.rect[0] = fill.rect[0] - x0 + at[0];
 +                    fill.rect[1] = fill.rect[1] - y0 + at[1];
 +                    self.atlas.fill_copy(fill);
@@ -688,10 +769,10 @@ index 0000000000000000000000000000000000000000..058a4f89133d01ae355c9952d3126a22
 +}
 diff --git a/crates/rune/src/popup_surface/tests.rs b/crates/rune/src/popup_surface/tests.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..8e0740535d96e672d65048f157bc04bfd9956cd2
+index 0000000000000000000000000000000000000000..b602c2f109a3173cc11c3fe0970b09d9ab597b4e
 --- /dev/null
 +++ b/crates/rune/src/popup_surface/tests.rs
-@@ -0,0 +1,477 @@
+@@ -0,0 +1,514 @@
 +use super::*;
 +use crate::render::{KIND_GLYPH, KIND_RECT};
 +use crate::runtime::{Env, Runtime};
@@ -1100,6 +1181,43 @@ index 0000000000000000000000000000000000000000..8e0740535d96e672d65048f157bc04bf
 +    assert_eq!(differ, 0, "the popup's surface draws what the window does: {differ} pixels differ");
 +}
 +
++/// The window uploads, which releases its CPU copies of the glyph masks, and only then a popup
++/// opens: the next `prepare` of the window must keep the CPU copies, or the popup's surface has
++/// no masks to copy and draws no text. The popup draws what the window does, pixel for pixel.
++#[test]
++fn a_popup_opened_after_the_window_uploaded_still_draws_its_text() {
++    let gpu = Gpu::headless();
++    let mut rt = Runtime::new(S { open: false, base: 0, popup: 0 }, text_view, (600.0, 600.0), Env::new(true, 2.0));
++    for _ in 0..10 { rt.frame(1.0 / 60.0); }
++    let target = Offscreen::with_format(&gpu.device, 1200, 1200, wgpu::TextureFormat::Rgba8Unorm);
++    let mut renderer = Renderer::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm);
++    // The window uploads before any popup exists: this releases the atlas's CPU pages.
++    renderer.render_runtime_to_offscreen(&gpu.device, &gpu.queue, &target, &mut rt);
++    assert!(!rt.text.atlas.retains_cpu(), "no popup yet, so nothing keeps the CPU copies");
++    rt.update(|s, _| s.open = true);
++    for _ in 0..60 { rt.frame(1.0 / 60.0); }
++    assert!(rt.text.atlas.retains_cpu(), "the popup's frame asks the atlas to keep its CPU copies");
++    // The window prepares again with the popup in its stream, then the popup draws from it.
++    renderer.render_runtime_to_offscreen(&gpu.device, &gpu.queue, &target, &mut rt);
++    let window = target.read(&gpu.device);
++    let popup = rt.popup_runs.popups()[0].clone();
++    let (pixels, (w, h)) = render_offscreen(&gpu, rt.core_mut(), &mut renderer, &popup);
++    assert_eq!((w, h), (440, 600));
++    let (ox, oy) = (40usize, 364usize);
++    let (mut text, mut differ) = (0, 0);
++    for y in 0..h as usize {
++        for x in 0..w as usize {
++            let p = &pixels[(y * w as usize + x) * 4..][..4];
++            let q = &window[((oy + y) * 1200 + ox + x) * 4..][..4];
++            // The window's second render rounds an antialiased edge one step apart in some pixels.
++            if p.iter().zip(q).any(|(a, b)| a.abs_diff(*b) > 1) { differ += 1; }
++            if p[0] > 128 { text += 1; }
++        }
++    }
++    assert!(text > 500, "the popup's surface draws the items' text: {text} bright pixels");
++    assert_eq!(differ, 0, "and draws what the window does, within one step a channel: {differ} pixels differ");
++}
++
 +/// Text drawn straight from its outlines (text whose scale moves): its glyphs carry their pen in
 +/// window device pixels and read the window's outline store. Each of the popup's settled mask
 +/// glyphs is turned into the outline glyph that draws the same coverage, as
@@ -1169,11 +1287,24 @@ index 0000000000000000000000000000000000000000..8e0740535d96e672d65048f157bc04bf
 +    popup.remap(&window, &mut run);
 +    assert!(popup.atlas.page_rows(0) as f32 >= run[0].uv[1] + 3.0, "rows {} for a copy at {}", popup.atlas.page_rows(0), run[0].uv[1]);
 +}
+diff --git a/crates/rune/src/render/upload.rs b/crates/rune/src/render/upload.rs
+index 2e7735a18d03239e58715a90ce1a8bd65949ed40..75d2f92492056fe0e92f6e558377758b194e903c 100644
+--- a/crates/rune/src/render/upload.rs
++++ b/crates/rune/src/render/upload.rs
+@@ -538,6 +538,8 @@ impl Renderer {
+     #[allow(clippy::too_many_arguments)]
+     fn prepare_inner(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, atlas: &mut Atlas,
+         instances: &[Instance], viewport: (u32, u32), byte_source: bool, is_ui: bool, retain_cpu: bool) -> bool {
++        // A popup surface copies from the CPU copies, so they stay while it can exist.
++        let retain_cpu = retain_cpu || atlas.retains_cpu();
+         // The pinned pipelines (`variant::start_pinned`): asked for at the first prepare, taken once their thread has them.
+         if self.pinned.is_none() && self.pinned_building.is_none() { self.start_pinned(device); }
+         self.take_pinned();
 diff --git a/crates/rune/src/runtime/paint/build.rs b/crates/rune/src/runtime/paint/build.rs
-index 4861cfecc2592d3f19372e1a8ee6c5f3125571d0..41ddb76033cc33d61017856e426cd1c857e238d5 100644
+index 7c47ef27d83f1c918ee3f8506e21477ef96b6f52..ab269fb589137edc8d5e5d4cb06c8534ba18cb62 100644
 --- a/crates/rune/src/runtime/paint/build.rs
 +++ b/crates/rune/src/runtime/paint/build.rs
-@@ -56,6 +56,11 @@ impl RuntimeCore {
+@@ -46,6 +46,11 @@ impl RuntimeCore {
              self.keep_close(Some(node_parent), &mut layers, &mut active_cache, &mut glyph_count);
              self.close_layers(Some(node_parent), &mut layers, &mut active_cache, &mut glyph_count);
              self.keep_open(i, glyph_count);
@@ -1185,7 +1316,7 @@ index 4861cfecc2592d3f19372e1a8ee6c5f3125571d0..41ddb76033cc33d61017856e426cd1c8
              let n = &self.tree.nodes[i];
              if n.material.is_some() { self.paint.has_materials = true; }
              if n.vis.surface.is_some() { self.paint.fast.had_any_surface = true; }
-@@ -76,6 +81,16 @@ impl RuntimeCore {
+@@ -66,6 +71,16 @@ impl RuntimeCore {
                  continue;
              }
              let mut pcold_buf: Option<InhCold> = None;
@@ -1203,30 +1334,36 @@ index 4861cfecc2592d3f19372e1a8ee6c5f3125571d0..41ddb76033cc33d61017856e426cd1c8
              if parent_cold != 0 {
                  let first_fade = self.paint.inh_cold_of(&pinh).first_fade;
 diff --git a/crates/rune/src/runtime/paint/build/finish.rs b/crates/rune/src/runtime/paint/build/finish.rs
-index 858424f068e91f37773ee7429d3836481bde236d..a77efb9f00f25a535259cc6dbc32dd43fdc23232 100644
+index 8c9036621e159e58c65fb27b2935d71a6b4ca758..83542520760d1c54534d88b960a0151a6a115e20 100644
 --- a/crates/rune/src/runtime/paint/build/finish.rs
 +++ b/crates/rune/src/runtime/paint/build/finish.rs
-@@ -105,6 +105,7 @@ impl RuntimeCore {
+@@ -105,6 +105,13 @@ impl RuntimeCore {
          // Quads a text hasn't drawn with for a while go, with the layouts they hold.
          self.paint.text_quads.begin_frame();
          self.paint.gradient_glyphs.begin_frame();
 +        self.popup_runs.begin();
++        // A popup surface copies glyph masks and outline records from the window's CPU copies, which
++        // the renderer drops after an upload (Rune #4945) unless told to keep them. They are kept
++        // from the frame before a popup first paints, as that frame's glyphs are made after this.
++        if !self.text.atlas.retains_cpu() && self.tree.nodes.iter().any(|n| n.key.as_deref().is_some_and(|k| k.starts_with(crate::runtime::popup_surface::KEY_PREFIX))) {
++            self.text.atlas.set_retain_cpu(true);
++        }
          let mut pinned_pages = 0u32;
          for f in self.motion.flights() {
              for q in &f.glyphs {
-@@ -544,6 +545,7 @@ impl RuntimeCore {
+@@ -544,6 +551,7 @@ impl RuntimeCore {
              eprintln!("{}", crate::system_material::fallback_notice(fallen, total, self.paint.max_native_materials));
          }
          self.close_layers(None, &mut layers, &mut active_cache, &mut glyph_count);
 +        self.popup_runs.finish(&self.instances, &self.paint.drawn);
-         // A moving chip can enter a stationary pointer. Re-evaluate against this frame's
-         // geometry without inventing pointer-move or drag events on animation frames. Tooltips
-         // follow the hold this decides.
+         self.paint.layer_scratch = layers;
+         let was_built = self.tree.built && self.tree.built_matches();
+         let hit_changed = self.update_hit_geom_gens(was_built);
 diff --git a/crates/rune/src/runtime/paint/keep_scan.rs b/crates/rune/src/runtime/paint/keep_scan.rs
-index 9668e39509bc7bca242040c7d1b80325c3210318..2a54c4d160c578f65d8c750a4a41919c346fe5f5 100644
+index 88c33118f9dde5ad60eecba58933512329be80fb..a05431a5383c3d29974e52fe77174032cd1e6786 100644
 --- a/crates/rune/src/runtime/paint/keep_scan.rs
 +++ b/crates/rune/src/runtime/paint/keep_scan.rs
-@@ -429,6 +429,9 @@ pub(super) fn static_ok(n: &Node) -> bool {
+@@ -480,6 +480,9 @@ pub(super) fn static_ok(n: &Node) -> bool {
          && node_cold_ok
          && vis_cold_ok
          && text_cold_ok
@@ -1237,10 +1374,10 @@ index 9668e39509bc7bca242040c7d1b80325c3210318..2a54c4d160c578f65d8c750a4a41919c
  
  /// What the runtime holds for a node besides it: selection and marks (`ranged`, per node),
 diff --git a/crates/rune/src/runtime/paint/state.rs b/crates/rune/src/runtime/paint/state.rs
-index 616623318008f199b42b4b61444322cfe682f013..e5ef4391edddcab200f009d522b25af99f9ccc3c 100644
+index 54baeede026c4d927cc557f3ce57521a0d007652..9343aa5e59632fe8c50711e99f2b452a0388a2a9 100644
 --- a/crates/rune/src/runtime/paint/state.rs
 +++ b/crates/rune/src/runtime/paint/state.rs
-@@ -70,7 +70,7 @@ pub(crate) struct PaintState {
+@@ -74,7 +74,7 @@ pub(crate) struct PaintState {
      pub(super) seen: Vec<bool>,
      /// Drawn videos' state generations; a change re-runs the view.
      pub(super) video_signature: u64,

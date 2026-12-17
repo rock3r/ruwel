@@ -110,7 +110,7 @@ index 650d4d59533a6243d439d2afdd56630cbed05b81..eaaf86136f08814c7ad858e9c314f3b8
  mod window_requests;
  mod zoom;
 diff --git a/crates/rune/src/runtime/commit/apply/keep_epoch.rs b/crates/rune/src/runtime/commit/apply/keep_epoch.rs
-index e7fb4e3071b5b6f874a61655369f2564cd32a7b0..7bc3f8462567166320428be032c86bebe35270c9 100644
+index 5465e568234585c0c04888582807093391bcfacc..c33130a00cddf0582be82a35a861652a67a5e01a 100644
 --- a/crates/rune/src/runtime/commit/apply/keep_epoch.rs
 +++ b/crates/rune/src/runtime/commit/apply/keep_epoch.rs
 @@ -391,7 +391,7 @@ fn same_handlers(a: &crate::cold::Cold<crate::el::Handlers>, b: &crate::cold::Co
@@ -131,7 +131,7 @@ index e7fb4e3071b5b6f874a61655369f2564cd32a7b0..7bc3f8462567166320428be032c86beb
              (None, None) => true,
              (Some(ia), Some(ib)) => ia.same_spec(ib),
 diff --git a/crates/rune/src/runtime/commit/memo_reuse/same.rs b/crates/rune/src/runtime/commit/memo_reuse/same.rs
-index 58b30b9d898f2477da78c870684bc9f69f6f8c6a..21a89871748730f710bf34f3d9f8c96f4e1eb81d 100644
+index 360c8c2be8df90111a5a679c393e382905b2087d..87b5956cfa09e43251407569357733da2ecf5136 100644
 --- a/crates/rune/src/runtime/commit/memo_reuse/same.rs
 +++ b/crates/rune/src/runtime/commit/memo_reuse/same.rs
 @@ -366,6 +366,7 @@ fn same_handlers(
@@ -151,7 +151,7 @@ index 58b30b9d898f2477da78c870684bc9f69f6f8c6a..21a89871748730f710bf34f3d9f8c96f
              (None, None) => true,
              (Some(ia), Some(ib)) => ia.same(ib),
 diff --git a/crates/rune/src/runtime/frame.rs b/crates/rune/src/runtime/frame.rs
-index bb741392f0bc9283639b4f2db9b4d1f4adf61582..9e0555dd52cc6ce1dfd2feb51c2f19ae1971b703 100644
+index eaa56cd27184958bb13ddbddf8193abea282b9f1..b46984e8318e4d5fb5b9cd55275ead51fc086d92 100644
 --- a/crates/rune/src/runtime/frame.rs
 +++ b/crates/rune/src/runtime/frame.rs
 @@ -78,6 +78,7 @@ impl RuntimeCore {
@@ -162,7 +162,7 @@ index bb741392f0bc9283639b4f2db9b4d1f4adf61582..9e0555dd52cc6ce1dfd2feb51c2f19ae
                      | Action::Intersection(..)
                      | Action::VisibleRows(..)
                      | Action::AtBottom(..)
-@@ -172,7 +173,7 @@ impl RuntimeCore {
+@@ -185,7 +186,7 @@ impl RuntimeCore {
                      q.action,
                      Action::HoverChange(..) | Action::LinkHover(..) | Action::HoverFocus(..)
                          | Action::Layout(..) | Action::ScreenLayout(..) | Action::DrawnLayout(..)
@@ -172,10 +172,10 @@ index bb741392f0bc9283639b4f2db9b4d1f4adf61582..9e0555dd52cc6ce1dfd2feb51c2f19ae
                          | Action::SelectionChange(..)
                  ) || (!q.input && matches!(q.action, Action::Hover(..)))
 diff --git a/crates/rune/src/runtime/frame/motion.rs b/crates/rune/src/runtime/frame/motion.rs
-index 45cb46549fcc925434e15b456f05ff892dc30bd3..e84040f40fc728ecb570bee5229df2a3e1745454 100644
+index 8571e8bf79ed6a117bed3743ff0cbca96ecae609..b7a6c7884bd4c793eec370a754c3df370388250f 100644
 --- a/crates/rune/src/runtime/frame/motion.rs
 +++ b/crates/rune/src/runtime/frame/motion.rs
-@@ -244,7 +244,7 @@ impl RuntimeCore {
+@@ -247,7 +247,7 @@ impl RuntimeCore {
          self.report_layout();
          let lock_changed = self.sync_pointer_lock();
          // A report waits for the next frame: draw one to deliver it.
@@ -210,7 +210,7 @@ index 0a485fe2b81740add7cdff3623f8a9965bfd0caf..5cc604fabd96c63654a7fbd9fe3eb3ac
                  let Some(f) = self.node(&path).and_then(|n| n.handlers.on_hover.clone()) else { return false };
                  f(app.states(), one);
 diff --git a/crates/rune/src/runtime/input/action/queue.rs b/crates/rune/src/runtime/input/action/queue.rs
-index b949cdfe3570d4db52d8b74625a5fca9a060f5ad..b1e4ff2a68a6617e6aad590b9d3b9b91283252a8 100644
+index 1748e934f427ea9e649d5127c8595edc4127c701..01fec476abf3899f44d7db3fd7168b0821affe99 100644
 --- a/crates/rune/src/runtime/input/action/queue.rs
 +++ b/crates/rune/src/runtime/input/action/queue.rs
 @@ -70,6 +70,7 @@ impl RuntimeCore {
@@ -256,7 +256,7 @@ index b949cdfe3570d4db52d8b74625a5fca9a060f5ad..b1e4ff2a68a6617e6aad590b9d3b9b91
          | Action::SelectionChange(..) | Action::Press(..) | Action::DoublePress(..) | Action::MiddlePress(..)
          | Action::AnyPress(..) | Action::Link(..) | Action::LinkSecondary(..) | Action::LinkHover(..)
 diff --git a/crates/rune/src/runtime/motion/tracks.rs b/crates/rune/src/runtime/motion/tracks.rs
-index cf8afd214138988ed090429323b298d49179b05d..1924bc7a3ed4810b512254d4717d13cfa2ee54f2 100644
+index 349cabafb44dd089e697136960d22b34192653f6..543ceeb2a6fdbef23331ff61a6b024b4e00114b0 100644
 --- a/crates/rune/src/runtime/motion/tracks.rs
 +++ b/crates/rune/src/runtime/motion/tracks.rs
 @@ -252,6 +252,11 @@ impl MotionState {
@@ -273,7 +273,7 @@ index cf8afd214138988ed090429323b298d49179b05d..1924bc7a3ed4810b512254d4717d13cf
          if let Some(track) = self.loops.get_mut(&id) { track.drawn(t); }
 diff --git a/crates/rune/src/runtime/sequence_end.rs b/crates/rune/src/runtime/sequence_end.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..be3475a9b27ddc6bfff4be1e23a5aa75e18bf9f6
+index 0000000000000000000000000000000000000000..e71d3b7166593616b8cfc7f4977bed454bbeaf90
 --- /dev/null
 +++ b/crates/rune/src/runtime/sequence_end.rs
 @@ -0,0 +1,21 @@
@@ -291,7 +291,7 @@ index 0000000000000000000000000000000000000000..be3475a9b27ddc6bfff4be1e23a5aa75
 +            if n.handlers.get().is_none_or(|h| h.on_sequence_end.is_none()) { continue; }
 +            let now = self.scene.store().node_time(n.id);
 +            if self.motion.take_loop_end(n.id, now) {
-+                self.frame.queue.push(Action::SequenceEnd(n.path.clone()));
++                self.frame.queue.push(Action::SequenceEnd(n.path.as_str().to_owned()));
 +                queued = true;
 +            }
 +        }

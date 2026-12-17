@@ -2599,10 +2599,10 @@ index 4205348c2a0a78287e231821cbbe7024f7efc375..1cf56ff66a6a3854f401c03909c02264
  
  // Moving a non-Copy field out fails with E0509 if `RuntimeCore` or `Runtime<S>` ever implements `Drop`.
 diff --git a/crates/rune/src/runtime/commit.rs b/crates/rune/src/runtime/commit.rs
-index 7103288419fc5569a6fad9a00e000fcc675fa99f..949f01386f970a1f86ff03504c6536e3e0879dbb 100644
+index 3114c3e538a452a30eea92f0d53d5ab6e9bae993..4506d125de7217c4b9e35ba3b9b7c7c260e7ff0a 100644
 --- a/crates/rune/src/runtime/commit.rs
 +++ b/crates/rune/src/runtime/commit.rs
-@@ -751,6 +751,7 @@ impl RuntimeCore {
+@@ -719,6 +719,7 @@ impl RuntimeCore {
          let budget = crate::tooling::perf_warn::budget::Commit::start();
          self.apply_playground(app);
          let _history = crate::memo::snapshot::enter();
@@ -2633,7 +2633,7 @@ index 2bcb03e26fe1a67d684ead8f03ad1a5fdc330f2a..d7e929c1b666578c892811337ba13bcc
                      self.kbd.set_defer_modifier_releases(input::modifier_keys::upcoming_physical_releases(iter.as_slice()));
                  }
 diff --git a/crates/rune/src/runtime/frame/motion.rs b/crates/rune/src/runtime/frame/motion.rs
-index 8dda1abc6d8bf5ee110ec85d29b928e6a897c056..45cb46549fcc925434e15b456f05ff892dc30bd3 100644
+index 90a3dbc6311bf3511aae29a69f7bc56f3bad49be..8571e8bf79ed6a117bed3743ff0cbca96ecae609 100644
 --- a/crates/rune/src/runtime/frame/motion.rs
 +++ b/crates/rune/src/runtime/frame/motion.rs
 @@ -223,6 +223,8 @@ impl RuntimeCore {
@@ -2998,7 +2998,7 @@ index c7c4c678159f2363833f3df1a993766b8479b421..acbe244a9dbb962ec59ce2ab2a789162
              gpu: None,
              #[cfg(not(any(target_os = "macos", target_arch = "wasm32")))]
 diff --git a/crates/rune/src/window/host/lifecycle/close.rs b/crates/rune/src/window/host/lifecycle/close.rs
-index 35e7c24047689d2e9bbbd0a959c2ed45fb15f7d5..1740642a19fef71ec83cda875f1c85f69c9bf780 100644
+index 50c055314bde1d93f41d86da2023486af9012a73..bec9c9cb3104c51ac718d27befc440d80e244bd0 100644
 --- a/crates/rune/src/window/host/lifecycle/close.rs
 +++ b/crates/rune/src/window/host/lifecycle/close.rs
 @@ -441,10 +441,11 @@ impl Host {
@@ -3030,10 +3030,10 @@ index 35e7c24047689d2e9bbbd0a959c2ed45fb15f7d5..1740642a19fef71ec83cda875f1c85f6
          self.app.file_dialog_cancel(&mut self.file_dialog);
          self.app.share_cancel();
 diff --git a/crates/rune/src/window/host/render.rs b/crates/rune/src/window/host/render.rs
-index 9a742f41aad1edaeaafe10715c2b397ebcb35aec..2cfc3f879a56ecf78e85c127354bafef343d4c53 100644
+index a65acad813e25c056c3ed86f5251b88a4858b593..d3660e1434444229b643454454dacf4687bb6278 100644
 --- a/crates/rune/src/window/host/render.rs
 +++ b/crates/rune/src/window/host/render.rs
-@@ -343,6 +343,7 @@ pub(super) fn render_window_frame(
+@@ -345,6 +345,7 @@ pub(super) fn render_window_frame(
      corners: f32,
      profile: &mut FrameProfile,
      info: &StepInfo,
@@ -3041,7 +3041,7 @@ index 9a742f41aad1edaeaafe10715c2b397ebcb35aec..2cfc3f879a56ecf78e85c127354bafef
  ) -> bool {
      let _encode = StageGuard::enter(FrameStage::Encode);
      if host.poll_gpu_loss() { return false; }
-@@ -363,7 +364,14 @@ pub(super) fn render_window_frame(
+@@ -365,7 +366,14 @@ pub(super) fn render_window_frame(
      } else {
          let rt = host.app.rt_mut();
          let clear = rt.clear_color();

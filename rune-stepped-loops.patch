@@ -23,7 +23,7 @@ index fda7a1e1d8d3f69605a52f26bf96df6470eaca25..90c0ae6aecd91a449a3092988a5ae1d9
      pub fn frame_interval(&self) -> Option<f64> {
          match self.spec.kind {
 diff --git a/crates/rune/src/runtime/paint/build/pose.rs b/crates/rune/src/runtime/paint/build/pose.rs
-index dbbffb1158711f9a5388fe02b7338101290bd2c2..d0cee0355a46d514ad2ffe1a62502ddb2f921611 100644
+index c90899cc71ec5ab04feca1b7a048d48776cf86cd..7797aafa8384e5b1f81464759adfcfa23bdc6af2 100644
 --- a/crates/rune/src/runtime/paint/build/pose.rs
 +++ b/crates/rune/src/runtime/paint/build/pose.rs
 @@ -610,6 +610,13 @@ impl crate::runtime::tracks::MotionState {
