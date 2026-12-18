@@ -399,6 +399,22 @@ jobs:
           echo "Linux native build and unit tests (informational): exit $s" >> "$GITHUB_STEP_SUMMARY"
           exit $s
 
+      # The tests of rune-linux-video.patch live in rune-media, which Ruwel's own tests do not run.
+      # The backend loads GStreamer at run time; the decode test needs the H.264 decoder of libav.
+      - name: Linux video patch tests
+        if: always()
+        working-directory: vendor/rune
+        env:
+          CARGO_PROFILE_DEV_DEBUG: line-tables-only
+          CARGO_BUILD_JOBS: "2"
+        run: |
+          sudo apt-get install -yq --no-install-recommends gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good gstreamer1.0-libav
+          set +e
+          cargo test -p rune-media --lib video::linux 2>&1 | tee ../../out-linux-video.log; s=${PIPESTATUS[0]}
+          echo "Linux video patch tests (informational): exit $s" >> "$GITHUB_STEP_SUMMARY"
+          exit $s
+
       - name: Upload artefacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -406,4 +422,6 @@ jobs:
           name: linux-native-${{ github.run_number }}
           retention-days: 30
           if-no-files-found: warn
-          path: out-linux-build.log
+          path: |
+            out-linux-build.log
+            out-linux-video.log

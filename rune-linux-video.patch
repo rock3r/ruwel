@@ -560,10 +560,10 @@ index 0000000000000000000000000000000000000000..a5d7f5d8bc826541511d9806c3369c12
 +}
 diff --git a/crates/rune-media/src/video/linux/gst.rs b/crates/rune-media/src/video/linux/gst.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..d7e224f0bcb50d3c7e210ae320981024ebe5aa9e
+index 0000000000000000000000000000000000000000..e86f37c9f583f48565efbd8b93e3478823ba045c
 --- /dev/null
 +++ b/crates/rune-media/src/video/linux/gst.rs
-@@ -0,0 +1,1128 @@
+@@ -0,0 +1,1130 @@
 +//! Runtime-`dlopen` bindings to GStreamer 1.x (`libgstreamer-1.0.so.0`, `libgstapp-1.0.so.0`,
 +//! `libgstvideo-1.0.so.0`, `libgobject-2.0.so.0`, `libglib-2.0.so.0`).
 +//!
@@ -996,6 +996,8 @@ index 0000000000000000000000000000000000000000..d7e224f0bcb50d3c7e210ae320981024
 +            Ok(url.clone())
 +        }
 +        MediaSource::File(path) => path_to_uri(api, path),
++        // In-memory media has no URI: this backend plays files and URLs only.
++        MediaSource::Stream(_) => Err("in-memory media streams are not supported on Linux".into()),
 +    }
 +}
 +
@@ -1694,10 +1696,10 @@ index 0000000000000000000000000000000000000000..d7e224f0bcb50d3c7e210ae320981024
 +}
 diff --git a/crates/rune-media/src/video/linux/mod.rs b/crates/rune-media/src/video/linux/mod.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..4aee31a8ee69d504160ae5055633b555a778dbd4
+index 0000000000000000000000000000000000000000..3d23e0d75d56d8e8dcf46df1024e2da844dab70b
 --- /dev/null
 +++ b/crates/rune-media/src/video/linux/mod.rs
-@@ -0,0 +1,571 @@
+@@ -0,0 +1,582 @@
 +//! Linux video and audio playback via runtime-loaded (`dlopen`) system GStreamer 1.x.
 +//!
 +//! No GStreamer libraries or C headers are linked at build time. Headless runs (`Clock::Virtual`)
@@ -2064,6 +2066,17 @@ index 0000000000000000000000000000000000000000..4aee31a8ee69d504160ae5055633b555
 +        assert!(ameta.sound);
 +        assert!(ameta.size.is_none());
 +        assert!(ameta.duration > 0.0);
++    }
++
++    /// In-memory media has no GStreamer URI: opening it fails with an error, not a hang or a panic.
++    #[test]
++    fn linux_gstreamer_rejects_an_in_memory_stream() {
++        let bytes = std::fs::read(fixture("rgbw.mp4")).unwrap();
++        let stream = MediaSource::from(crate::video::MediaStream::from_bytes(bytes.into(), "video/mp4", "mp4"));
++        for kind in [Kind::Video, Kind::Audio] {
++            let err = probe(&mut Native::default(), &stream, &[], kind).unwrap_err();
++            assert_eq!(err, "in-memory media streams are not supported on Linux", "{kind:?}");
++        }
 +    }
 +
 +    #[test]
