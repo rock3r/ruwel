@@ -2797,9 +2797,15 @@ mod tests {
             .with_loader(icons::Ppm)
             .blocking()
         };
+        // The Icon animation page's deferred icon finishes on a worker after 1.5 s of wall-clock
+        // time, not on the window's clock: on a slow machine it grew from its placeholder to its
+        // result between the two looks. Every section gets the icon already finished.
+        let deferred = icons::slow_icon();
+        let work = deferred.take_work().expect("a new deferred icon has its work");
+        deferred.finish(work());
         let mut failures = Vec::new();
         for (section, &section_name) in SECTIONS.iter().enumerate() {
-            let app = App { section, icons: Some(make_icons()), ..App::default() };
+            let app = App { section, icons: Some(make_icons()), deferred: deferred.clone(), ..App::default() };
             let mut rt = crate::ruwel::fonts::runtime(app, view, (960.0, 640.0), Env::new(false, 2.0));
             // The window's animation clock stands still, so what moves by itself (the Layout page's
             // spinners and indeterminate bar) stays where it was between the two looks. Hover
@@ -2825,7 +2831,7 @@ mod tests {
                         && !e.inert
                         && e.visible[2] > 2.0
                         && e.visible[3] > 2.0
-                        && (section == 0 || !e.key.as_deref().is_some_and(|k| k.starts_with("nav_")))
+                        && (section == 0 || !e.key.as_deref().is_some_and(|k| NAV_KEYS.contains(&k)))
                         && (matches!(
                             e.role,
                             "button"
