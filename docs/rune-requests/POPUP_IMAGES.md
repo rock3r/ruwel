@@ -1,5 +1,9 @@
 # Request: images on a popup's surface
 
+**Withdrawn on 2026-12-22. Do not file it.** The problem was measured only with Ruwel's popup patches.
+In the source of Rune's `dev` branch at `6b12813ddc`, a popup has a runtime of its own and uploads its
+own images. That was read, not measured.
+
 Draft of a request to Rune, for #548. Not filed. It builds on the popup surface of
 [POPUP_SURFACE.md](POPUP_SURFACE.md), filed with the popup host as
 [anomalyco/rune#1369](https://github.com/anomalyco/rune/issues/1369): without that surface there is

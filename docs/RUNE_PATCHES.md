@@ -1410,6 +1410,8 @@ playback and thumbnails with a `dlopen`ed GStreamer. Of that, the playback code 
   0.625 s for the frame at 0.50 s. The frame's end is still right, so its start is one frame before its
   end. This changes only a frame that starts exactly at the segment's start and is shorter than a frame
   of the stream's rate. In a clip with a variable frame rate the start is therefore an estimate.
+  The draft of the issue is [rune-requests/LINUX_VIDEO_SEEK.md](rune-requests/LINUX_VIDEO_SEEK.md),
+  not filed.
 
 ## rune-image-loader.patch
 
@@ -1468,7 +1470,7 @@ measures the first row; `a_first_draw_sequence_starts_when_it_is_drawn` the seco
 waiting square asks for no frames; a square partly in the window starts at once; one in a scroll
 viewport starts in the frame that scrolls it in; Reduce Motion lands it at 1. The request this
 patch prototypes is [rune-requests/SEQUENCE_FIRST_DRAW.md](rune-requests/SEQUENCE_FIRST_DRAW.md),
-a draft that is not filed.
+withdrawn because Rune's own API covers it.
 
 The patch changes `rune-motion/src/looping.rs` and `sequence.rs`, which `rune-stepped-loops.patch`
 changes too (`looping.rs`), in other lines, `rune-runtime-paint/src/runtime/paint/build.rs`, which
@@ -1631,7 +1633,8 @@ A crop that starts between two texels needs `rune-crop-origin.patch` as well.
 renderer had no image pages: an image in a popup, so a menu item's icon or check mark, a submenu
 item's chevron or a Got It balloon's picture, drew nothing (#548). With this patch the popup's
 renderer draws them from the window's own textures. The draft of the request is
-[rune-requests/POPUP_IMAGES.md](rune-requests/POPUP_IMAGES.md), not filed.
+[rune-requests/POPUP_IMAGES.md](rune-requests/POPUP_IMAGES.md), withdrawn: Rune's own popups upload
+their own images.
 
 - Every popup host draws on its window's GPU device: the window passes the host its own `Gpu`,
   and `rune-popup-api.patch` closes every popup before the window drops a lost device. So the
@@ -1742,7 +1745,7 @@ Chromium makes that first frame when a `requestVideoFrameCallback` waits while t
 has the callback, but asked for it only while a clip plays. In
 `crates/rune-media-av/src/video/web/element.rs` the patch asks for it before it sets the element's `src`.
 `preload` stays `metadata`: `auto` works too, but downloaded about twice as much of a 68 MB clip. The
-measurements and the draft of the request are in
+draft of the request is
 [rune-requests/WEB_VIDEO_FIRST_FRAME.md](rune-requests/WEB_VIDEO_FIRST_FRAME.md), not filed.
 
 `rune-intui/tests/web/media.mjs` opens two paused clips, one loaded after the other, and the Media page

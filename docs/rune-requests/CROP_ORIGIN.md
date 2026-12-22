@@ -1,38 +1,35 @@
-# Request: draw a cropped image from where the crop starts
+# A cropped image is drawn up to half a texel off
 
-Draft of a request to Rune, for #647. Not filed. The prototype is `rune-crop-origin.patch`
-([RUNE_PATCHES.md](../RUNE_PATCHES.md)).
+Draft of an issue for Rune, for #647. Not filed. The prototype is `rune-crop-origin.patch`
+([RUNE_PATCHES.md](../RUNE_PATCHES.md)). The text below is the issue. It was measured again on Rune's
+unpatched `dev` branch on 2026-12-22.
 
-## Goal
+**Version:** `dev` at `6b12813ddc`.
 
-An image cropped by `El::pixels_fit` draws the same pixels as that window of the whole image, also
-when the crop starts between two texels, as Compose and CSS `object-fit: cover` draw it.
+`El::pixels_fit` with `SurfaceFit::Fill` rounds the start of the crop to a whole texel. When the crop starts between two texels, the image is drawn up to half a texel away from its place. It shows most when the image is scaled up.
 
-## The gap, measured at Rune `5fc94a9c` with the earlier patches
+## Measured
 
-The paint code rounds the crop's start to a whole texel (`runtime/paint/content/shape.rs`, "the
-shader samples from a whole-texel origin"). A cropped, scaled image then sits up to half a texel off,
-which shows when it is scaled up, and in an image whose crop changes size.
+The same picture drawn two ways at 2x with the CPU painter (`cpu_boot`): with `Fill`, and as the whole image with `Stretch` behind a clipped box of the same size. The whole image lands on whole pixels each time. The difference is the mean over the color channels, out of 255, without the outer pixel.
 
-Measured headless on macOS, in a debug build, with the `async_image_scale` parity fixture: a 160 by
-96 px image in boxes of 72 by 40, 40 by 72 and 96 by 64 dp at 2x. The numbers are the mean colour
-difference from Coil 3.2.0's `AsyncImage` in the Jewel oracle; the parity budget is 1.0.
+| Image | Box, pt | The crop starts at texel | Drawn from | Mean difference | Largest |
+| --- | --- | --- | --- | --- | --- |
+| 20 × 12 | 40 × 16 | 2.00 | 2 | 0.30 | 9 |
+| 20 × 12 | 40 × 15 | 2.25 | 2 | 10.52 | 81 |
+| 20 × 12 | 40 × 14 | 2.50 | 3 | 16.52 | 58 |
+| 80 × 48 | 80 × 32 | 8.00 | 8 | 0.04 | 1 |
+| 80 × 48 | 80 × 33 | 7.50 | 8 | 4.53 | 12 |
+| 180 × 120 | 60 × 24 | 24.00 | 24 | 0.00 | 0 |
+| 180 × 120 | 60 × 25 | 22.50 | 23 | 1.95 | 6 |
 
-| Cell | Before | After |
-| --- | --- | --- |
-| wide_crop | 1.17 | 0.29 |
-| tall_crop | 1.79 | 0.87 |
-| large_crop | 1.47 | 0.62 |
-| crop_end | 1.31 | 0.29 |
+Crops that start on a whole texel match closely, with a largest difference of 9. The others don't.
 
-The cells that are not cropped, and the crops that start on a whole texel, draw as before. What is
-left comes from the shader mixing texels in linear light, where Compose mixes them in sRGB.
+## Cause, read in the source
+
+`rune-runtime-paint/src/runtime/paint/content/shape.rs` adds `(crop[0] * iw).round()` and `(crop[1] * ih).round()` to the image's origin in the atlas. It does not round the size of the crop. `SurfaceFit::source_point` (`rune-image/src/place.rs`) maps points with the exact crop, so it and the drawn image disagree. When a smaller mip level is drawn, the rounding is to that level's texels.
 
 ## Request
 
-A crop that starts between two texels samples from there. The prototype draws it as
-`PixelsWrap::Extend` draws an image: the whole image placed around the node, with the node as the
-window. It needs no change to the shaders. A crop on whole texels keeps today's instance, so an image
-drawn texel for texel still takes the fast path. On Vulkan's pinned pipelines, a crop between
-texels draws with the general shader and not with `image_fast.wgsl`, which takes no wrapped images;
-an origin with a fraction in the shaders would avoid that.
+Draw a crop that starts between two texels from there. Crops on whole texels can keep today's path.
+
+Until then, an app can place the image itself with `pixels_wrap` and `PixelsWrap::Extend`.

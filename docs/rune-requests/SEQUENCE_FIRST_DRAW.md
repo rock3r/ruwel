@@ -1,5 +1,10 @@
 # Request: a one-shot sequence that starts at its first draw, and says when it ends
 
+**Withdrawn on 2026-12-22. Do not file it.** The gap is real, but Rune's own API covers it. Measured
+on Rune's unpatched `dev` branch at `6b12813ddc`: `on_intersection_any` on a wrapper tells when the
+element enters the view, `opacity_motion` then fades its child in 200 ms, and `on_anim_complete`
+reports the end at 233 ms. #804 tracks whether Ruwel can use that and drop its two patches.
+
 Draft of a request to Rune, from #635 (an image's crossfade, as Coil's `CrossfadePainter`). It is not
 filed. `rune-sequence-first-draw.patch` prototypes its first part (#727) and
 `rune-sequence-end.patch` its second (#729), see [RUNE_PATCHES.md](../RUNE_PATCHES.md). The sections below are the text for Rune.

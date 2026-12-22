@@ -1,30 +1,31 @@
-# Request: line breaks by Unicode's rules alone
+# Let an app break lines by Unicode's rules, without Chromium's table
 
-Draft of a request to Rune, for #792. Not filed. The prototype is `rune-unicode-line-breaks.patch`
-([RUNE_PATCHES.md](../RUNE_PATCHES.md)).
+Draft of an issue for Rune, for #792. Not filed. The prototype is `rune-unicode-line-breaks.patch`
+([RUNE_PATCHES.md](../RUNE_PATCHES.md)). The text below is the issue. It was measured again on Rune's
+unpatched `dev` branch on 2026-12-22.
 
-## Goal
+**Version:** `dev` at `6b12813ddc`. Compared with ICU4J 77.1.
 
-An app that matches a toolkit built on ICU, such as Compose, Android's or Flutter's, wraps its texts at
-the same places.
+Some apps must wrap their text at the same places as a toolkit that uses ICU, as Android and Flutter do. Rune takes the break between two ASCII characters from Chromium's table before it asks the Unicode rules (UAX #14). That is right for an app that matches the web, but there is no way to turn it off.
 
-## The gap, measured at Rune `8d5f8571`
+## Measured
 
-Rune takes the break between two ASCII characters from Chromium's table (`chromium_break_override`)
-before it asks UAX #14. That is right for an app that matches the web. ICU's line break iterator (the one
-in Skiko 0.150.1, on macOS arm64) has no such table. Of all pairs of printable ASCII characters without
-the space, between two letters:
+`measure_lines_styled` with a width of 1 pt, so that a line ends at every place where it can:
 
-- 352 break in ICU and not in Rune. After a `/`, before letters and digits: `and/or`, a path, a URL.
-- 53 break in Rune and not in ICU. After a `-`, before a digit: `UTF-8`, `2026-12-22`.
+| Text | Rune's pieces | ICU's pieces |
+| --- | --- | --- |
+| `and/or` | `and/or` | `and/`, `or` |
+| `https://a.b/guide/first` | `https://a.b/guide/first` | `https://`, `a.b/`, `guide/`, `first` |
+| `UTF-8` | `UTF-`, `8` | `UTF-8` |
+| `2026-12-22` | `2026-`, `12-`, `22` | `2026-12-22` |
 
-With the table left out, `rune_unicode::line_break_boundaries` gave ICU's answer in all 35,344 cases
-(those pairs in four contexts).
+Then every pair of printable ASCII characters without the space, 8,836 pairs, each between the letters `a` and `b`:
+
+- 353 pairs break in ICU and not in Rune. The first character is `/` in 80 of them, and `!`, `|` or `}` in 76 each. The other 45 have another sign first.
+- 53 pairs break in Rune and not in ICU. The first character is `-` in 14 of them.
+
+`rune_unicode::line_break_boundaries` does not use the table. It gave the same answer as ICU for all 8,836 pairs.
 
 ## Request
 
-`rune::text::set_unicode_line_breaks(bool)`, off by default and for the whole process, or an option of a
-text system. With it, no line break comes from the table, in the fast paths for ASCII too.
-
-The prototype gives up the deferred wrapping of a long field's paragraphs. A version inside Rune could
-keep it, with a second table for the pairs whose break doesn't depend on more context.
+An option to leave the table out, off by default. For example, `rune::text::set_unicode_line_breaks(bool)` for the whole process, or an option of a text system. With it, every path takes its breaks from the Unicode rules, also the fast paths for ASCII.

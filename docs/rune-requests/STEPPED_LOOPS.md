@@ -1,51 +1,33 @@
-# Request: let a stepped loop sleep between its steps
+# A loop on `Easing::Steps` draws every refresh, though the same steps as `Easing::Piecewise` sleep
 
-Draft of a request to Rune, written for Ruwel's spinner (#434). It is not filed. The patch
-`rune-stepped-loops.patch` prototypes it, and [RUNE_PATCHES.md](../RUNE_PATCHES.md) describes the
-patch.
+Draft of an issue for Rune, for #434. Not filed. The prototype is `rune-stepped-loops.patch`
+([RUNE_PATCHES.md](../RUNE_PATCHES.md)). The text below is the issue. It was measured again on Rune's
+unpatched `dev` branch on 2026-12-22.
 
-## Goal
+**Version:** `dev` at `6b12813ddc`.
 
-A periodic loop whose value changes only at known times asks for a frame only at those times. Ruwel's
-spinner is a slide on `Easing::Steps(8, End)` over one second, as Jewel's spinner moves a frame
-every 125 ms: its picture changes 8 times a second, and the window should draw 8 frames a second
-for it, not one on every display refresh.
+A slide on `Easing::Steps(8, End)` with a period of 1 s changes its picture 8 times a second, but it asks for a frame on every refresh. The same eight steps written as `Easing::Piecewise` with flat segments ask for a frame only when the picture changes.
 
-## The gap, read in source and measured at Rune `ba5e7c80` with the earlier patches
+## Measured
 
-- `runtime/paint/build.rs` sets `loops_active` for every visible running loop that has no
-  `frame_interval`, and `runtime/frame.rs` then counts the frame as animating, so the window draws
-  on every refresh. Nothing asks the loop when its value next changes.
-- The one loop kind with a lower rate, `LoopKind::OpacityCycle`, wakes every `1 / fps` from the
-  last frame, not at the loop's own times, so a stepped loop on it would drift off its steps and
-  could skip one.
+A headless `Runtime`, driven as a 60 Hz window drives it: it gets a frame only while `frame` returns true or `wake_deadline` is due. Three seconds each.
 
-Measured with a window holding only Ruwel's 16 point spinner, counting `App::on_frame_drawn` calls
-over 3 s after a 1 s warm-up, on macOS at 60 Hz: 180 frames, 60.0 a second, without the patch, and
-24 frames, 8.0 a second, with it. Headless, a window-like run of 250 ms
-(`the_spinner_turns_by_itself_at_jewels_pace` in `rune-intui/src/ruwel/progress_motion_tests.rs`)
-draws 15 frames, 2 of them new pictures, without the patch, and 2 frames with it.
+| Loop | Frames in 3 s | Refreshes that show another step than a loop drawn on every refresh |
+| --- | --- | --- |
+| `Steps(8, End)` | 180 | – |
+| `Steps(8, End)` with `.fps(8.0)` | 22 | 70 of 180 |
+| The same steps as `Piecewise` | 24 | 2 of 180 |
+
+`.fps(8.0)` counts from the last frame and not from the loop's own steps, so it falls behind them.
+
+```rust
+LoopSpec::slide(1.0, [0.0, 0.0], [-1.0, 0.0]).easing(Easing::Steps(8, StepPosition::End))
+```
+
+## Cause, read in the source
+
+`LoopTrack::dwell_remaining` (`rune-motion/src/looping.rs`) gives the time left in a flat segment. It returns `None` for every easing except `Piecewise`.
 
 ## Request
 
-`LoopTrack::next_change(now)`: for a running slide on `Easing::Steps(n, _)` at full amplitude, the
-time of its next step boundary; `None` for every other loop and while a stepped slide waits for its
-delay, warms up or cools down. Where a visible loop would set `loops_active`, a loop with a next
-change sets the loop wake to that time instead, converted to the window clock as a pending start
-is. The visibility, hidden window, Reduce Motion and time scale checks stay as they are. The
-prototype wakes at the boundary itself, so a frame there samples the step a frame drawn on every
-refresh would; a boundary that rounds a hair early wakes again at once and the next refresh draws
-the step.
-
-The same hook could later serve other loops whose values are piecewise constant.
-
-## Evidence
-
-`crates/rune/src/runtime/tests/stepped_loops.rs`, two tests, both passing with the patch:
-
-| Test | What it shows |
-| --- | --- |
-| `a_stepped_slide_wakes_only_at_its_steps` | A 1 s slide on 8 steps asks for no continuous frame and first wakes at 0.125 s. A 60 Hz window-like run over 1.1 s draws 8 frames, each within one refresh of its step. Stepped refresh by refresh next to a slide drawn every frame, it shows the same offset at every refresh. |
-| `an_eased_slide_still_draws_every_frame` | An ease-in-out slide still draws all 30 frames of a 0.5 s run. |
-
-Run them with `cargo test -p rune --lib stepped_loops` in `vendor/rune` after `./setup.sh`.
+Let `dwell_remaining` also answer for `Easing::Steps`, with the time to the next step.

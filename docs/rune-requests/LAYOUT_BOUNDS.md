@@ -1,52 +1,29 @@
-# Request: how layout bounds an element, in `on_layout`
+# Let an `on_layout` handler know how the layout bounds each axis
 
-Draft of a request to Rune, for #743. Not filed. The prototype is `rune-layout-bounds.patch`
-([RUNE_PATCHES.md](../RUNE_PATCHES.md)).
+Draft of an issue for Rune, for #743. Not filed. The prototype is `rune-layout-bounds.patch`
+([RUNE_PATCHES.md](../RUNE_PATCHES.md)). The text below is the issue. It was measured again on Rune's
+unpatched `dev` branch on 2026-12-22.
 
-## Goal
+**Version:** `dev` at `6b12813ddc`.
 
-An `El::on_layout` handler can tell, for each axis, whether the element's size is fixed, bounded
-by its parent or left unbounded by a scroll viewport, as Compose's constraints say. An image
-loader needs it to load an image at the size a Compose loader would: Coil's
-`ConstraintsSizeResolver` loads an unbounded axis at the source's own size, a bounded one at the
-element's size, and waits while a fixed size is 0.
+A component that loads an image picks the size to decode from its layout. It must tell "this axis has no limit, use the image's own size" from "this axis is 0, wait". `on_layout` gives only the rectangle, and different cases give the same one.
 
-## The gap, read in source and measured at Rune `3c430c61`
+## Measured
 
-- `on_layout` gets the laid-out rect and a `Tx`. Neither says how the rect was bounded, and a view
-  or handler can't read an element's ancestors or its scroll viewport.
-- The rect can't tell the cases apart. Measured in a 400 × 300 window, with an image of height 40
-  and no width of its own:
+`on_layout_tx` on an element with a height of 40 and no width of its own, in a 400 × 300 window:
 
-| Where the image is | Laid-out width | Compose's width constraint |
+| Where the element is | Width reported | What the component needs to know |
 | --- | --- | --- |
-| Straight inside a 200 pt row with `scroll_x` | 200 | unbounded |
-| In a row of its own inside that row | 0 | unbounded |
-| Fixed at 0 × 40 | 0 | fixed at 0 |
-| In a 200 pt row after a 50 pt sibling | 0 | at most 150 |
+| The only child of a 200 pt row with `scroll_x` | 200 | no limit |
+| In a row of its own inside that row | 0 | no limit |
+| With `w(0.0)` | 0 | fixed at 0 |
+| After a 50 pt sibling in a 200 pt row | 0 | at most 150 |
 | With `w_full` in a 200 pt row | 200 | 200 |
 
-- Taffy's available space, recorded in `compute_child_layout_inner` on a layout pass, doesn't
-  either: a scroll container's children get the container's own size as a definite space, never
-  `MaxContent`, so the first row reads as bounded at 200.
+Three different cases report 0, and two report 200.
 
 ## Request
 
-`Tx::layout_bounds() -> [LayoutBound; 2]` in an `on_layout` handler, with `LayoutBound` one of:
+For an element that asks for it, give its layout handler the room it has on each axis: a fixed size, at most a given size, or no limit. Run the handler again when that room changes, also when the rectangle stays the same. For example, `Tx::layout_bounds()` in an `on_layout_tx` handler.
 
-1. `Fixed`: the element's own size on the axis is a length.
-2. `Unbounded`: walking up, a scroll viewport on the axis comes before any length size or maximum
-   size on the element or an ancestor.
-3. `Bounded`: otherwise. A maximum size bounds an axis as Compose's `widthIn(max)` does, so an
-   element under a `max_w` box inside a row that scrolls is bounded, and Coil loads it at most
-   that wide.
-
-`on_layout` runs again when the bounds change and the rect doesn't, as it does for a new display
-scale. The prototype walks the ancestors only for elements with an `on_layout` handler, once per
-layout report.
-
-## What stays different
-
-The fourth row: Compose gives the image the width left in the row, 150 pt, and taffy lays it out
-0 wide with no width left to report. Ruwel loads it at the source's own width, which for a wide
-image costs more memory than Coil's load (docs/image-loading.md).
+The 150 in the fourth row is the room that the component needs to know. It is not a value measured in the solver: a flex row can measure a child's own width first and then give it a width of 0. A walk up the ancestors can't find it, because it depends on the sibling.
