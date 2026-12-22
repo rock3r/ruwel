@@ -65,5 +65,5 @@ choosing the fit in `on_layout`; "after" is this request.
 3. At unscaled rest, the image's size and offset round to whole device pixels for every fit and for
    an unscaled image, half a pixel up, as Compose does. `Fit` draws exactly as it does today.
 
-Not asked: a crop that starts between two texels. Rune's shader samples from a whole-texel origin,
-which shifts a cropped, scaled-up image by up to half a pixel (`large_crop`, 0.93).
+Not asked here: a crop that starts between two texels, which is
+[CROP_ORIGIN.md](CROP_ORIGIN.md).

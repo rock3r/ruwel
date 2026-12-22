@@ -34,6 +34,7 @@ parity run says which ones were applied (`rune.patches`, see [PROVENANCE.md](PRO
 | `rune-popup-images.patch` | Images on a native popup's surface, drawn from the window's own textures (#548) |
 | `rune-popup-corners.patch` | The right colour on the anti-aliased corners of a popup's snap (#550) |
 | `rune-layout-bounds.patch` | `Tx::layout_bounds` in `El::on_layout`: whether each axis is fixed, bounded or left unbounded by a scroll viewport, as Compose's constraints would say (#743) |
+| `rune-crop-origin.patch` | A cropped image that starts between two texels drawn from there, not from the nearest whole texel (#647) |
 
 A patch keeps to files of its own where it can, because that keeps it separable from the others
 when Rune moves on. Many patches still change files that earlier patches change too. Each patch is
@@ -1462,10 +1463,7 @@ the first frame drew them as `Fit`. This patch is the prototype of
 - `fit_in_places_compose_content_scales_on_whole_pixels` in `pixels_tests.rs` fails without the
   patch.
 
-Rune's image shader samples from a whole-texel origin (`runtime/paint/content.rs`), so a crop that
-starts between texels still starts on a whole one. For an image scaled up 4/3 and cropped, as the
-`async_image_scale` fixture's `large_crop` cell, this moves the image by up to half a pixel from
-where Compose draws it, inside the image budget (`IMAGE_MEAN_BUDGET`, mean 0.93 of 1.0).
+A crop that starts between two texels needs `rune-crop-origin.patch` as well.
 
 `rune-sequence-first-draw.patch`, last.
 
@@ -1545,4 +1543,26 @@ taffy has no width left in a row to give it. Compose gives it the width left, so
 there; Ruwel loads it at the source's width (docs/image-loading.md, differences from Coil).
 
 It changes files that `rune-ruwel-input.patch`, `rune-popup-probe.patch`, `rune-popup-api.patch`
-and `rune-sequence-end.patch` change too, in lines of its own, and goes on last.
+and `rune-sequence-end.patch` change too, in lines of its own, and goes on after them.
+
+## rune-crop-origin.patch
+
+Rune's image shader samples a cropped image from a whole texel (`runtime/paint/content/shape.rs`),
+so a crop that starts between two texels moved the image by up to half a texel from where Compose
+draws it. Since Rune #4971 the shader also mixes texels in linear light, where Compose mixes them in
+sRGB. The two differences together took the cropped cells of the `async_image_scale` fixture over
+the image budget (`IMAGE_MEAN_BUDGET`, 1.0). The draft of the request is
+[rune-requests/CROP_ORIGIN.md](rune-requests/CROP_ORIGIN.md), not filed.
+
+- `crates/rune/src/runtime/paint/content/shape.rs`: a crop that starts more than 1/512 of a texel
+  from a whole one draws as `El::pixels_wrap` draws an image with `PixelsWrap::Extend`: the whole
+  image placed around the node, which samples at any offset. Other crops draw as before. The shaders
+  don't change.
+- `crates/rune-image/src/place.rs`: the note about the whole-texel start goes.
+- `crates/rune/src/render/cpu_boot/shade_tests.rs`: `sub_texel_and_degenerate_image_never_panics`
+  counts the texels the node shows, as such an instance now holds the whole image.
+
+`rune-intui/tests/image_crop.rs` checks that a crop draws the same pixels as that window of the whole
+image, and fails without the patch. The linear mixing stays, inside the budget.
+
+It changes `place.rs` after `rune-content-scales.patch`, so it goes on after it.
