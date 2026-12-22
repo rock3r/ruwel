@@ -94,8 +94,6 @@ mod tests {
         use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
         let scale = 1.25_f32;
         let mut rt = ruwel::fonts::runtime(State::default(), view, <State as Spec>::SIZE, rune::Env::new(false, scale));
-        // The parity snaps blend in sRGB, as a Rune app does by default (`App::new`).
-        rt.set_srgb_blend(true);
         settle(&mut rt);
         let gpu = Gpu::headless();
         let (w, h) = ((rt.viewport.0 * scale).round() as u32, (rt.viewport.1 * scale).round() as u32);

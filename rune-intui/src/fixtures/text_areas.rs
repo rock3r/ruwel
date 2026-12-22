@@ -95,3 +95,33 @@ impl Spec for State {
         into.insert("area_long_offset".into(), self.scrolls.offset(LONG.container).into());
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A headless runtime blends a translucent colour as the screen and Jewel do, in sRGB (#446):
+    /// the long area's scrollbar thumb, black at 20 %, is #CCCCCC on the area's white. Measured on
+    /// the headless oracle (`text_areas/normal.png`, device pixel 216, 400). Linear light gives #E7E7E7.
+    #[test]
+    fn a_translucent_scrollbar_thumb_has_jewels_colour_headless() {
+        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        let mut rt = crate::tests::runtime::<State>();
+        crate::tests::settle(&mut rt);
+        let gpu = Gpu::headless();
+        let (w, h) = ((rt.viewport.0 * 2.0) as u32, (rt.viewport.1 * 2.0) as u32);
+        // Rune's own defaults, as an app or a test gets them.
+        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let target = Offscreen::new(&gpu.device, w, h);
+        renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+        renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, (w, h));
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        renderer.draw(&mut enc, &target.view, rt.clear_color());
+        target.copy(&mut enc);
+        renderer.submit(&gpu.queue, enc);
+        let px = target.read(&gpu.device);
+        let at = |x: u32, y: u32| { let i = ((y * w + x) * 4) as usize; [px[i], px[i + 1], px[i + 2]] };
+        assert_eq!(at(202, 400), [0xFF; 3], "the area's white, beside the thumb");
+        assert!(at(216, 400).iter().all(|c| c.abs_diff(0xCC) <= 1), "the thumb is {:02X?}, Jewel's is CC", at(216, 400));
+    }
+}

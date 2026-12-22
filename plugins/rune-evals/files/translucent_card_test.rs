@@ -56,6 +56,7 @@ mod tests {
             (240.0, 120.0),
             Env::new(false, 2.0),
         );
+        rt.set_srgb_blend(false);
         rt.frame(0.0);
         assert!(rt.find("preview.card").is_some());
     }

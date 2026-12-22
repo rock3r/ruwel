@@ -88,10 +88,10 @@ full list.
 - **`rune::Color` is linear-light sRGB:** Never write `Color { r: 37.0 / 255.0, .. }` with raw sRGB bytes; colors will
   gamma-encode twice and look washed out. Decode sRGB with `rune::color::hex("#2563EB")` or
   `rune::color::srgb_decode(v)`.
-- **`srgb_blend` defaults differ (`#446`):** `rune::App` defaults to `srgb_blend: true`, whereas `rune::Runtime`,
-  `rune::render::Renderer`, and `rune::native_surface::SurfaceRenderer` default to `false` (linear light). Call
-  `rt.set_srgb_blend(true)` (and `renderer.set_srgb_blend(true)` when rendering pixels) to match on-screen windows, or
-  compensate translucent colors in linear-light mode with `rune::theme::for_blend(color, bg)`.
+- **Everything blends in sRGB by default (`#446`):** `rune::App`, a headless `rune::Runtime`, and a
+  `rune::render::Renderer` for `OFFSCREEN_FORMAT` all do, as Jewel does, so a headless test needs no setting. Don't turn
+  it off: with `srgb_blend(false)` Ruwel's translucent tokens come out lighter on light surfaces. A window that must
+  blend in linear light compensates each one with `rune::theme::for_blend(color, bg)`.
 - **Headless `Runtime` basics:** Call `rt.frame(0.0)` before `rt.find(key)`. Input methods (`pointer_down`,
   `pointer_up`, `pointer_move`, `key`, `key_up`) only queue actions; always call `rt.frame(0.0)` after input before
   reading `rt.state` or layout, and advance timers or springs only while `moving || rt.wake_deadline().is_some()`.
@@ -104,6 +104,6 @@ full list.
   (`#488`), handling `Enter` vs. `Space` activation, cancelling `on_drag` gestures, or routing keys with
   `on_key_preview`.
 - Read [references/color-and-testing.md](references/color-and-testing.md) when decoding sRGB into linear `Color`,
-  aligning `srgb_blend` across `App`, `Runtime`, and `Renderer` (`#446`), or writing headless `Runtime` tests.
+  checking how `App`, `Runtime`, and `Renderer` blend (`srgb_blend`, `#446`), or writing headless `Runtime` tests.
 - Read [references/ruwel-patches.md](references/ruwel-patches.md) when checking which `rune` APIs and behaviour changes
   come from Ruwel's patches (`docs/RUNE_PATCHES.md`).

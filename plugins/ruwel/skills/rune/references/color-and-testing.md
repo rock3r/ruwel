@@ -3,8 +3,7 @@
 ## Contents
 
 - [Linear-Light sRGB `Color` Construction](#linear-light-srgb-color-construction)
-- [`srgb_blend` Defaults Across `App`, `Runtime`, and `Renderer`
-  (`#446`)](#srgb_blend-defaults-across-app-runtime-and-renderer-446)
+- [`srgb_blend` Defaults (`#446`)](#srgb_blend-defaults-446)
 - [Headless `Runtime` Basics and Wake-Aware Loops](#headless-runtime-basics-and-wake-aware-loops)
 - [Offscreen GPU Pixel Rendering](#offscreen-gpu-pixel-rendering)
 
@@ -44,21 +43,25 @@ fn hairline_border() -> Color {
 }
 ```
 
-## `srgb_blend` Defaults Across `App`, `Runtime`, and `Renderer` (`#446`)
+## `srgb_blend` Defaults (`#446`)
 
-Translucent colors (such as `#00000030` over a light surface) composite differently in sRGB space versus linear light:
+Translucent colors (such as `#00000030` over a light surface) composite differently in sRGB space versus linear light.
+Jewel blends in sRGB, and so does Rune by default, on screen and headless:
 
-| Type | Default `srgb_blend` | Setter |
+| Type | Blends in sRGB by default | Setter |
 |---|---|---|
-| `rune::App` | `true` (sRGB space, like Skia/Compose/CSS) | `app.srgb_blend(bool)` |
-| `rune::Runtime` | `false` (linear light, `#446`) | `rt.set_srgb_blend(true)` |
-| `rune::render::Renderer` | `false` (linear light, `#446`) | `renderer.set_srgb_blend(true)` |
-| `rune::native_surface::SurfaceRenderer` | `false` (linear light, `#446`) | `surface_renderer.set_srgb_blend(true)` |
+| `rune::App` | yes | `app.srgb_blend(bool)` |
+| `rune::Runtime` (and `ruwel::fonts::runtime`) | yes | `rt.set_srgb_blend(bool)` |
+| `rune::render::Renderer` | for `Rgba8Unorm` (`OFFSCREEN_FORMAT`) and `Bgra8Unorm`; not for `*Srgb` and `Rgba16Float` | `renderer.set_srgb_blend(bool)` |
+| `rune::native_surface::SurfaceRenderer` | same formats as `Renderer` | `surface_renderer.set_srgb_blend(bool)` |
 
-- **Match on-screen windows in headless tests:** Call `rt.set_srgb_blend(true)` right after creating `Runtime` (there is
-  no `BlendMode` enum or `.blend_mode(...)` builder on `Runtime`).
-- **Linear-light windows:** When intentionally rendering in linear light (`!rune::theme::blends_srgb()`), pass
-  sRGB-authored translucent colors over a known opaque backdrop through `rune::theme::for_blend(color, bg)`.
+- **Headless tests need no setting** to match on-screen windows. There is no `BlendMode` enum or `.blend_mode(...)`
+  builder on `Runtime`. Rune before 7c2fbefb90 (its #2129) blended in linear light headless, so older code may still
+  call `rt.set_srgb_blend(true)`; it changes nothing now.
+- **Don't turn it off in a Ruwel app:** the theme's translucent tokens are not compensated, so with
+  `srgb_blend(false)` they come out lighter on light surfaces than in Jewel: black at 20 % on white is `#E7E7E7`, not
+  `#CCCCCC`. When a window must blend in linear light, pass each translucent color over a known opaque backdrop through
+  `rune::theme::for_blend(color, bg)`.
 
 ## Headless `Runtime` Basics and Wake-Aware Loops
 
@@ -66,7 +69,6 @@ Translucent colors (such as `#00000030` over a light surface) composite differen
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
 let mut rt = Runtime::new(state, view_fn, (360.0, 160.0), Env::new(false, 2.0));
-rt.set_srgb_blend(true); // match on-screen `App` blending (#446)
 rt.poll = Some(poll_fn); // optional logical-clock poll callback
 ```
 
@@ -75,7 +77,7 @@ with `ruwel::Icons::new(std::sync::Arc::new(|| {})).blocking()` (decoded before 
 ready), and set `rt.poll` to the app's `AppSpec::poll` when the view depends on it.
 
 *(In `ruwel` projects, prefer `ruwel::fonts::runtime(state, view_fn, (w, h), env)` so Inter, JetBrains Mono,
-`skia_pens`, whole-pixel text widths and no focus fallback **(Ruwel patches)** are configured; still call `rt.set_srgb_blend(true)` when matching window blending.)*
+`skia_pens`, whole-pixel text widths and no focus fallback **(Ruwel patches)** are configured.)*
 
 Critical stepping rules:
 
@@ -125,8 +127,7 @@ assert!(steps > 0, "expected action to schedule a wake or animation");
 When rendering `Runtime` output to pixels with `rune::render::{Offscreen, OFFSCREEN_FORMAT, Renderer}` for sRGB-blended
 parity:
 
-- Format: when `srgb_blend` is `true`, create both `Offscreen::with_format(device, w, h, format)` and
-  `Renderer::new(device, format)` with `OFFSCREEN_FORMAT.remove_srgb_suffix()` (`Rgba8Unorm`), call
-  `rt.set_srgb_blend(true)` and `renderer.set_srgb_blend(true)`, and clear the pass with `rt.clear_color()`.
-- In linear-light mode (`srgb_blend: false`), use `Offscreen::new(device, w, h)` (`OFFSCREEN_FORMAT`, which is
-  `Rgba8UnormSrgb`).
+- Use `Offscreen::new(device, w, h)` and `Renderer::new(device, OFFSCREEN_FORMAT)` (`Rgba8Unorm`), which blend in sRGB,
+  and clear the pass with `rt.clear_color()`.
+- For linear light, use `Offscreen::with_format(device, w, h, OFFSCREEN_FORMAT_LINEAR)` and
+  `Renderer::new(device, OFFSCREEN_FORMAT_LINEAR)` (`Rgba8UnormSrgb`), and call `rt.set_srgb_blend(false)`.

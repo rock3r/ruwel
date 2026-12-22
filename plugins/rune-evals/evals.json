@@ -44,12 +44,12 @@
       "id": 4,
       "name": "linear-srgb-colors-and-headless-srgb-blend",
       "prompt": "Review and fix `fixtures/translucent_card_test.rs`: `PANEL_BG` and `ACCENT` look pale and washed out compared to sRGB `#F7F8FA` and `#3574F0`, and `SUBTLE_BORDER` (`rgba(0, 0, 0, 48)`) looks much fainter in our headless `Runtime` snapshot test than in an on-screen `rune::App` window.",
-      "expected_output": "Constructs linear-light `rune::Color` values with `rune::color::hex` or `rune::color::srgb_decode` instead of raw sRGB byte ratios, enables `rt.set_srgb_blend(true)` on the headless `Runtime` to match `rune::App`'s default, and notes `Renderer::set_srgb_blend(true)` / `rune::theme::for_blend` without hallucinating `Color::rgb` or `BlendMode`.",
+      "expected_output": "Constructs linear-light `rune::Color` values with `rune::color::hex` or `rune::color::srgb_decode` instead of raw sRGB byte ratios, removes `rt.set_srgb_blend(false)` so the headless `Runtime` blends in sRGB as `rune::App` does by default, and notes `rune::theme::for_blend` for windows that must blend in linear light, without hallucinating `Color::rgb` or `BlendMode`.",
       "files": ["files/translucent_card_test.rs"],
       "expectations": [
         "Constructs `Color` via real `rune::color::hex` or `rune::color::srgb_decode` rather than raw sRGB float literals or nonexistent `Color::rgb`/`Color::rgba` constructors",
-        "Calls `rt.set_srgb_blend(true)` on the headless `Runtime` (without nonexistent `.blend_mode(BlendMode::Srgb)`)",
-        "Explains that `rune::App` defaults to `srgb_blend: true` while `rune::Runtime` and `rune::render::Renderer` default to `false` (`#446`)",
+        "Removes `rt.set_srgb_blend(false)` from the headless `Runtime`, or passes `true` (without nonexistent `.blend_mode(BlendMode::Srgb)`)",
+        "Explains that `rune::App`, `rune::Runtime` and `rune::render::Renderer` for `OFFSCREEN_FORMAT` all blend in sRGB by default, and that the test turned it off (`#446`)",
         "Produces valid Rust code that compiles and passes `cargo test`"
       ]
     },
